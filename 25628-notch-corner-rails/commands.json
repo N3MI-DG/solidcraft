@@ -1,0 +1,3031 @@
+[
+ {
+  "command": "file.new",
+  "params": {
+   "name": "#25628 \u2014 the rails' crossing at the notch's inner corner",
+   "width": 1500,
+   "height": 830,
+   "units": "Points",
+   "backgroundContents": "white",
+   "created": 1796256000
+  }
+ },
+ {
+  "command": "shape.rectangle",
+  "params": {
+   "x": 0,
+   "y": 0,
+   "width": 1500,
+   "height": 830
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$1.id",
+   "color": "#ffffff"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$1.id",
+   "none": true
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40,
+   "y": 45,
+   "text": "#25628: where the two chamfers' rails cross at the notch's inner corner",
+   "size": 20,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$4.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40,
+   "y": 72,
+   "text": "Plan view of the top face, looking down, +y up; 1 mm = 500 points. The chamfers run 0.4 along the top face, so each rail lies 0.4 from its edge.",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$6.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40,
+   "y": 118,
+   "text": "main: the side wall's chain listed arc first (SolidCraft's order)",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$8.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "shape.rectangle",
+  "params": {
+   "x": 40,
+   "y": 289.975,
+   "width": 640.0,
+   "height": 310.025
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$10.id",
+   "color": "#f0f0f0"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$10.id",
+   "none": true
+  }
+ },
+ {
+  "command": "shape.rectangle",
+  "params": {
+   "x": 40,
+   "y": 189.975,
+   "width": 640.0,
+   "height": 100.00000000000003
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$13.id",
+   "color": "#e2e2e2"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$13.id",
+   "none": true
+  }
+ },
+ {
+  "command": "shape.rectangle",
+  "params": {
+   "x": 290.0,
+   "y": 169.975,
+   "width": 240.0,
+   "height": 140.025
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$16.id",
+   "color": "#ffffff"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$16.id",
+   "none": true
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 40,
+     "y": 289.975
+    },
+    {
+     "x": 290.0,
+     "y": 289.975
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$19.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$19.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$19.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 530.0,
+     "y": 289.975
+    },
+    {
+     "x": 680.0,
+     "y": 289.975
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$23.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$23.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$23.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 40,
+     "y": 189.975
+    },
+    {
+     "x": 290.0,
+     "y": 189.975
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$27.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$27.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$27.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 530.0,
+     "y": 189.975
+    },
+    {
+     "x": 680.0,
+     "y": 189.975
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$31.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$31.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$31.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 290.0,
+     "y": 310.0
+    },
+    {
+     "x": 530.0,
+     "y": 310.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$35.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$35.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$35.id",
+   "weight": 2.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 290.0,
+     "y": 310.0
+    },
+    {
+     "x": 290.0,
+     "y": 289.975
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$39.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$39.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$39.id",
+   "weight": 2.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 530.0,
+     "y": 310.0
+    },
+    {
+     "x": 530.0,
+     "y": 289.975
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$43.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$43.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$43.id",
+   "weight": 2.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 290.0,
+     "y": 289.975
+    },
+    {
+     "x": 290.0,
+     "y": 169.975
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$47.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$47.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$47.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 530.0,
+     "y": 289.975
+    },
+    {
+     "x": 530.0,
+     "y": 169.975
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$51.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$51.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$51.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 390.0,
+   "y": 205.0,
+   "text": "notch",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#555555",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$55.id",
+   "fill": "#555555",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 290.0,
+     "y": 510.0
+    },
+    {
+     "x": 530.0,
+     "y": 510.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$57.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$57.id",
+   "color": "#1f6fb2"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$57.id",
+   "weight": 3.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 90.0,
+     "y": 310.0
+    },
+    {
+     "x": 90.0,
+     "y": 189.975
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$61.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$61.id",
+   "color": "#1f6fb2"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$61.id",
+   "weight": 3.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 90.0,
+     "y": 510.0
+    },
+    {
+     "x": 290.0,
+     "y": 510.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$65.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$65.id",
+   "color": "#999999"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$65.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [
+    7,
+    5
+   ],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 90.0,
+     "y": 510.0
+    },
+    {
+     "x": 90.0,
+     "y": 310.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$69.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$69.id",
+   "color": "#999999"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$69.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [
+    7,
+    5
+   ],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 290.0,
+     "y": 310.0
+    },
+    {
+     "x": 90.0,
+     "y": 510.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$73.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$73.id",
+   "color": "#999999"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$73.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [
+    3,
+    4
+   ],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "shape.ellipse",
+  "params": {
+   "x": 85.5,
+   "y": 505.5,
+   "width": 9.0,
+   "height": 9.0
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$77.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$77.id",
+   "none": true
+  }
+ },
+ {
+  "command": "shape.ellipse",
+  "params": {
+   "x": 285.5,
+   "y": 305.5,
+   "width": 9.0,
+   "height": 9.0
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$80.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$80.id",
+   "none": true
+  }
+ },
+ {
+  "command": "shape.ellipse",
+  "params": {
+   "x": 286.5,
+   "y": 506.5,
+   "width": 7.0,
+   "height": 7.0
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$83.id",
+   "color": "#ffffff"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$83.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$83.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "shape.ellipse",
+  "params": {
+   "x": 86.5,
+   "y": 306.5,
+   "width": 7.0,
+   "height": 7.0
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$87.id",
+   "color": "#ffffff"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$87.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$87.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "shape.ellipse",
+  "params": {
+   "x": 185.5,
+   "y": 405.5,
+   "width": 9.0,
+   "height": 9.0
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$91.id",
+   "color": "#ffffff"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$91.id",
+   "color": "#1f6fb2"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$91.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 294.0,
+     "y": 314.0
+    },
+    {
+     "x": 330.0,
+     "y": 350.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$95.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$95.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$95.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 334.0,
+   "y": 360.0,
+   "text": "the corner (-0.24, 89.76)",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$99.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 293.0,
+     "y": 300.0
+    },
+    {
+     "x": 304.0,
+     "y": 272.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$101.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$101.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$101.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 306.0,
+   "y": 256.0,
+   "text": "edge 14: 0.04 long,",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$105.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 306.0,
+   "y": 274.0,
+   "text": "a line on a B-spline",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$107.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 540.0,
+   "y": 283.975,
+   "text": "the round starts",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#555555",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$109.id",
+   "fill": "#555555",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 540.0,
+   "y": 183.975,
+   "text": "the outline",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#555555",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$111.id",
+   "fill": "#555555",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 310.0,
+   "y": 500.0,
+   "text": "the back wall's rail, leaving along +x",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$113.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 102.0,
+   "y": 231.975,
+   "text": "the side wall's rail,",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$115.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 102.0,
+   "y": 249.975,
+   "text": "leaving along +y",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$117.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 50,
+   "y": 540.0,
+   "text": "as lines they cross here, behind both: the mitre",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$119.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 204.0,
+   "y": 426.0,
+   "text": "the guess: the midpoint of",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$121.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 204.0,
+   "y": 442.0,
+   "text": "the rails' points at the corner",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$123.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 530.0,
+     "y": 510.0
+    },
+    {
+     "x": 666.0,
+     "y": 510.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$125.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$125.id",
+   "color": "#999999"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$125.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [
+    7,
+    5
+   ],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 620.0,
+     "y": 510.0
+    },
+    {
+     "x": 678.0,
+     "y": 510.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$129.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$129.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$129.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 678.0,
+     "y": 510.0
+    },
+    {
+     "x": 667.0,
+     "y": 515.0
+    },
+    {
+     "x": 667.0,
+     "y": 505.0
+    }
+   ],
+   "closed": true
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$133.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$133.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$133.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 445.0,
+   "y": 540.0,
+   "text": "taken: the side rail as a circle",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$137.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 445.0,
+   "y": 556.0,
+   "text": "meets this line again at",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$139.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 445.0,
+   "y": 572.0,
+   "text": "x = 8.6e24 mm, ahead along both",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$141.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40,
+   "y": 630,
+   "text": "listed arc first, the chain reaches the corner along edge 14",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$143.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40,
+   "y": 646,
+   "text": "reversed: its curvature evaluates to -2.3e-25 per mm and it",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$145.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40,
+   "y": 662,
+   "text": "leaves 3.7e-15 off +y. The point taken drops onto no face",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$147.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40,
+   "y": 720,
+   "text": "chamfer: Fillet Corner Error: Unable to Compute Geometry",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$149.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 790,
+   "y": 118,
+   "text": "this PR: a rail within its tolerance of its line is the line",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$151.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "shape.rectangle",
+  "params": {
+   "x": 790,
+   "y": 289.975,
+   "width": 640.0,
+   "height": 310.025
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$153.id",
+   "color": "#f0f0f0"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$153.id",
+   "none": true
+  }
+ },
+ {
+  "command": "shape.rectangle",
+  "params": {
+   "x": 790,
+   "y": 189.975,
+   "width": 640.0,
+   "height": 100.00000000000003
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$156.id",
+   "color": "#e2e2e2"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$156.id",
+   "none": true
+  }
+ },
+ {
+  "command": "shape.rectangle",
+  "params": {
+   "x": 1040.0,
+   "y": 169.975,
+   "width": 240.0,
+   "height": 140.025
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$159.id",
+   "color": "#ffffff"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$159.id",
+   "none": true
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 790,
+     "y": 289.975
+    },
+    {
+     "x": 1040.0,
+     "y": 289.975
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$162.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$162.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$162.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 1280.0,
+     "y": 289.975
+    },
+    {
+     "x": 1430.0,
+     "y": 289.975
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$166.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$166.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$166.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 790,
+     "y": 189.975
+    },
+    {
+     "x": 1040.0,
+     "y": 189.975
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$170.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$170.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$170.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 1280.0,
+     "y": 189.975
+    },
+    {
+     "x": 1430.0,
+     "y": 189.975
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$174.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$174.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$174.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 1040.0,
+     "y": 310.0
+    },
+    {
+     "x": 1280.0,
+     "y": 310.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$178.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$178.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$178.id",
+   "weight": 2.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 1040.0,
+     "y": 310.0
+    },
+    {
+     "x": 1040.0,
+     "y": 289.975
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$182.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$182.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$182.id",
+   "weight": 2.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 1280.0,
+     "y": 310.0
+    },
+    {
+     "x": 1280.0,
+     "y": 289.975
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$186.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$186.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$186.id",
+   "weight": 2.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 1040.0,
+     "y": 289.975
+    },
+    {
+     "x": 1040.0,
+     "y": 169.975
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$190.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$190.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$190.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 1280.0,
+     "y": 289.975
+    },
+    {
+     "x": 1280.0,
+     "y": 169.975
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$194.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$194.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$194.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 1140.0,
+   "y": 205.0,
+   "text": "notch",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#555555",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$198.id",
+   "fill": "#555555",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 1040.0,
+     "y": 510.0
+    },
+    {
+     "x": 1280.0,
+     "y": 510.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$200.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$200.id",
+   "color": "#1f6fb2"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$200.id",
+   "weight": 3.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 840.0,
+     "y": 310.0
+    },
+    {
+     "x": 840.0,
+     "y": 189.975
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$204.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$204.id",
+   "color": "#1f6fb2"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$204.id",
+   "weight": 3.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 840.0,
+     "y": 510.0
+    },
+    {
+     "x": 1040.0,
+     "y": 510.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$208.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$208.id",
+   "color": "#999999"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$208.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [
+    7,
+    5
+   ],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 840.0,
+     "y": 510.0
+    },
+    {
+     "x": 840.0,
+     "y": 310.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$212.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$212.id",
+   "color": "#999999"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$212.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [
+    7,
+    5
+   ],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 1040.0,
+     "y": 310.0
+    },
+    {
+     "x": 840.0,
+     "y": 510.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$216.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$216.id",
+   "color": "#999999"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$216.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [
+    3,
+    4
+   ],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "shape.ellipse",
+  "params": {
+   "x": 835.5,
+   "y": 505.5,
+   "width": 9.0,
+   "height": 9.0
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$220.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$220.id",
+   "none": true
+  }
+ },
+ {
+  "command": "shape.ellipse",
+  "params": {
+   "x": 1035.5,
+   "y": 305.5,
+   "width": 9.0,
+   "height": 9.0
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$223.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$223.id",
+   "none": true
+  }
+ },
+ {
+  "command": "shape.ellipse",
+  "params": {
+   "x": 1036.5,
+   "y": 506.5,
+   "width": 7.0,
+   "height": 7.0
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$226.id",
+   "color": "#ffffff"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$226.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$226.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "shape.ellipse",
+  "params": {
+   "x": 836.5,
+   "y": 306.5,
+   "width": 7.0,
+   "height": 7.0
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$230.id",
+   "color": "#ffffff"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$230.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$230.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "shape.ellipse",
+  "params": {
+   "x": 935.5,
+   "y": 405.5,
+   "width": 9.0,
+   "height": 9.0
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$234.id",
+   "color": "#ffffff"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$234.id",
+   "color": "#1f6fb2"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$234.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 1044.0,
+     "y": 314.0
+    },
+    {
+     "x": 1080.0,
+     "y": 350.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$238.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$238.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$238.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 1084.0,
+   "y": 360.0,
+   "text": "the corner (-0.24, 89.76)",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$242.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 1043.0,
+     "y": 300.0
+    },
+    {
+     "x": 1054.0,
+     "y": 272.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$244.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$244.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$244.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 1056.0,
+   "y": 256.0,
+   "text": "edge 14: 0.04 long,",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$248.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 1056.0,
+   "y": 274.0,
+   "text": "a line on a B-spline",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$250.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 1290.0,
+   "y": 283.975,
+   "text": "the round starts",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#555555",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$252.id",
+   "fill": "#555555",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 1290.0,
+   "y": 183.975,
+   "text": "the outline",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#555555",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$254.id",
+   "fill": "#555555",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 1060.0,
+   "y": 500.0,
+   "text": "the back wall's rail, leaving along +x",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$256.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 852.0,
+   "y": 231.975,
+   "text": "the side wall's rail,",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$258.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 852.0,
+   "y": 249.975,
+   "text": "leaving along +y",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$260.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 800,
+   "y": 540.0,
+   "text": "as lines they cross here, behind both: the mitre",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$262.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 954.0,
+   "y": 426.0,
+   "text": "the guess: the midpoint of",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$264.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 954.0,
+   "y": 442.0,
+   "text": "the rails' points at the corner",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$266.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 934.0,
+     "y": 416.0
+    },
+    {
+     "x": 849.0,
+     "y": 501.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$268.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$268.id",
+   "color": "#1f6fb2"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$268.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 849.0,
+     "y": 501.0
+    },
+    {
+     "x": 853.243,
+     "y": 489.686
+    },
+    {
+     "x": 860.314,
+     "y": 496.757
+    }
+   ],
+   "closed": true
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$272.id",
+   "color": "#1f6fb2"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$272.id",
+   "color": "#1f6fb2"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$272.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 790,
+   "y": 630,
+   "text": "edge 14's curvature, rounding noise, bends its rail less than its",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$276.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 790,
+   "y": 646,
+   "text": "tolerance (1e-5) over the corner's reach (0.8): the rail is a line.",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$278.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 790,
+   "y": 662,
+   "text": "No crossing lies ahead along both, so the guess is the midpoint,",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$280.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 790,
+   "y": 678,
+   "text": "and the solve from it finds the mitre's crossing",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$282.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 790,
+   "y": 720,
+   "text": "chamfer builds in either order: 0.0837 mm^3 off, 15 faces",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$284.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 770,
+     "y": 100
+    },
+    {
+     "x": 770,
+     "y": 735
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$286.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$286.id",
+   "color": "#999999"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$286.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40,
+   "y": 780,
+   "text": "The 1000 x 200 spline extruded 1, its top rim rounded 0.2, the 0.48 x 0.48 notch 0.5 deep; chamfer 0.4 along the top, 0.198 down the walls, with the tangent chains. In chain order (edge 14 first) the noise was +1.1e-13, the far crossing lay behind, and main built it.",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$290.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.fonts",
+  "params": {}
+ },
+ {
+  "command": "document.save",
+  "params": {
+   "path": "25628/25628-notch-corner-rails.vectorcraft",
+   "format": "vectorcraft",
+   "compress": false,
+   "preview": false,
+   "pdfCompatible": false,
+   "modified": 1796256000
+  }
+ },
+ {
+  "command": "document.export",
+  "params": {
+   "path": "25628/25628-notch-corner-rails.png",
+   "format": "png",
+   "scale": 1.5,
+   "background": "white",
+   "artboard": 0
+  }
+ }
+]

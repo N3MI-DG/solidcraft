@@ -1,0 +1,13 @@
+# #25628: where the two chamfers' rails cross at the notch's inner corner
+
+![Two panels in plan view of the top face at the inner corner of a square notch cut through a rounded rim, +y up. Each shows the notch's back edge along x and its 0.04 long side edge (edge 14, a line on a B-spline curve) up to where the round starts, the back wall's chamfer rail 0.4 below the back edge leaving along +x, and the side wall's rail 0.4 left of the side edge leaving along +y. As lines the two rails cross behind both, at the mitre's corner; the guess is the midpoint of the rails' points at the corner. Left, main, with the side wall's chain listed arc first as SolidCraft lists it: edge 14 reaches the corner reversed, its curvature evaluates to -2.3e-25 per mm and it leaves 3.7e-15 off +y. Taken as a circle, the side rail meets the back rail's line again at x = 8.6e24 mm, ahead along both rails. That crossing is taken, drops onto no face, and the chamfer fails with Fillet Corner Error: Unable to Compute Geometry. Right, this PR: the noise bends the rail less than its edge's tolerance, 1e-5, over the corner's reach, 0.8, so the rail is a line. No crossing lies ahead along both, so the guess is the midpoint, and the solve goes from it to the mitre's crossing. The chamfer builds in either order, taking off 0.0837 mm^3, with 15 faces.](25628-notch-corner-rails.svg)
+
+Look at where each panel's guess ends up: on main it is the far crossing off the page, and with the change it is the midpoint, from which the solve finds the mitre's corner.
+
+The editable `.vectorcraft` document and the live-text SVG were made and exported by the official VectorCraft 0.24.1 headless CLI (Linux x86_64 release archive, SHA-256 checked against the release's digest). No SVG was written by hand. Every drawing step is in `commands.json`, and `provenance.json` records the commands, the release and file hashes, and the export.
+
+The figure is a schematic of the mechanism at 1 mm = 500 points; the far crossing is off the page. Its values come from tangency-labs/solidcraft#25628's part and the tests of its PR (branch `fix-25628` on main `8d27de0258`): solidcore-ops `chamfers_of_a_notch_through_a_rounded_spline_rim_build_in_either_order` and solidcore-blend `a_rail_straight_within_its_tolerance_is_its_line_at_a_concave_corner`.
+
+The source and the SVG ask for Helvetica (20 pt bold title, 14 pt labels, 12 pt notes) on a white artboard, in the palette of `solidcore/docs/agent-style.md`. The SVG has 41 live text nodes (`outlineText: false`), exported after the rendered PNG was inspected.
+
+**Preview font:** Helvetica is not installed on the machine that drew this. VectorCraft drew the PNG preview in its bundled Source Sans 3; the editable source and the SVG keep Helvetica.
