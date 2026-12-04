@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1500" height="720" viewBox="0 0 1500 720">
+  <title>Artboard 1</title>
+  <metadata>
+    <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/">
+      <rdf:Description rdf:about="">
+        <dc:format>image/svg+xml</dc:format>
+        <dc:title>#26485 — two separate rounds picked together</dc:title>
+        <dc:date>2026-12-05T00:00:00Z</dc:date>
+      </rdf:Description>
+    </rdf:RDF>
+  </metadata>
+  <g id="Layer_1" data-name="Layer 1">
+    <rect x="0" y="0" width="1500" height="720" fill="#ffffff"/>
+    <text transform="matrix(1 0 0 1 40 45)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000"><tspan x="0" y="0">#26485: two separate rounds picked together</tspan></text>
+    <text transform="matrix(1 0 0 1 40 72)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">Section y = 0 of a box 24 wide joined to a cylinder of R 12.5 about the z axis (z from -5 to 25), the box&apos;s top (z = 18) and bottom (z = 0) rounded 3 where they meet the cylinder. To scale.</tspan></text>
+    <text transform="matrix(1 0 0 1 40 118)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" font-weight="bold" fill="#000000"><tspan x="0" y="0">main: the pick read as one chain</tspan></text>
+    <polyline points="330,440 415,440 415,440 416.962,440.064 418.916,440.257 420.853,440.576 422.765,441.022 424.643,441.592 426.481,442.284 428.269,443.094 430,444.019 431.667,445.056 433.263,446.199 434.78,447.445 436.213,448.787 437.555,450.22 438.801,451.737 439.944,453.333 440.981,455 441.906,456.731 442.716,458.519 443.408,460.357 443.978,462.235 444.424,464.147 444.743,466.084 444.936,468.038 445,470 445,490 695,490 695,190 445,190 445,230 444.936,231.962 444.743,233.916 444.424,235.853 443.978,237.765 443.408,239.643 442.716,241.481 441.906,243.269 440.981,245 439.944,246.667 438.801,248.263 437.555,249.78 436.213,251.213 434.78,252.555 433.263,253.801 431.667,254.944 430,255.981 428.269,256.906 426.481,257.716 424.643,258.408 422.765,258.978 420.853,259.424 418.916,259.743 416.962,259.936 415,260 330,260" fill="#f4f4f4" stroke="#555555" stroke-width="1.5" stroke-miterlimit="10"/>
+    <line x1="330" y1="260" x2="330" y2="440" fill="none" stroke="#999999" stroke-miterlimit="10" stroke-dasharray="3 4"/>
+    <polygon points="445,230 444.936,231.962 444.743,233.916 444.424,235.853 443.978,237.765 443.408,239.643 442.716,241.481 441.906,243.269 440.981,245 439.944,246.667 438.801,248.263 437.555,249.78 436.213,251.213 434.78,252.555 433.263,253.801 431.667,254.944 430,255.981 428.269,256.906 426.481,257.716 424.643,258.408 422.765,258.978 420.853,259.424 418.916,259.743 416.962,259.936 415,260 445,260" fill="#dce9f5"/>
+    <polyline points="445,230 444.936,231.962 444.743,233.916 444.424,235.853 443.978,237.765 443.408,239.643 442.716,241.481 441.906,243.269 440.981,245 439.944,246.667 438.801,248.263 437.555,249.78 436.213,251.213 434.78,252.555 433.263,253.801 431.667,254.944 430,255.981 428.269,256.906 426.481,257.716 424.643,258.408 422.765,258.978 420.853,259.424 418.916,259.743 416.962,259.936 415,260" fill="none" stroke="#1f6fb2" stroke-width="3" stroke-miterlimit="10"/>
+    <polygon points="415,440 416.962,440.064 418.916,440.257 420.853,440.576 422.765,441.022 424.643,441.592 426.481,442.284 428.269,443.094 430,444.019 431.667,445.056 433.263,446.199 434.78,447.445 436.213,448.787 437.555,450.22 438.801,451.737 439.944,453.333 440.981,455 441.906,456.731 442.716,458.519 443.408,460.357 443.978,462.235 444.424,464.147 444.743,466.084 444.936,468.038 445,470 445,440" fill="#dce9f5"/>
+    <polyline points="415,440 416.962,440.064 418.916,440.257 420.853,440.576 422.765,441.022 424.643,441.592 426.481,442.284 428.269,443.094 430,444.019 431.667,445.056 433.263,446.199 434.78,447.445 436.213,448.787 437.555,450.22 438.801,451.737 439.944,453.333 440.981,455 441.906,456.731 442.716,458.519 443.408,460.357 443.978,462.235 444.424,464.147 444.743,466.084 444.936,468.038 445,470" fill="none" stroke="#1f6fb2" stroke-width="3" stroke-miterlimit="10"/>
+    <line x1="424" y1="246" x2="308" y2="196" fill="none" stroke="#555555" stroke-miterlimit="10"/>
+    <text transform="matrix(1 0 0 1 130 178)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" font-weight="bold" fill="#1f6fb2"><tspan x="0" y="0">round 1 (picked)</tspan></text>
+    <text transform="matrix(1 0 0 1 130 194)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">between the top and</tspan></text>
+    <text transform="matrix(1 0 0 1 130 210)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">the cylinder</tspan></text>
+    <line x1="424" y1="454" x2="308" y2="500" fill="none" stroke="#555555" stroke-miterlimit="10"/>
+    <text transform="matrix(1 0 0 1 130 494)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" font-weight="bold" fill="#1f6fb2"><tspan x="0" y="0">round 2 (picked)</tspan></text>
+    <text transform="matrix(1 0 0 1 130 510)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">between the bottom</tspan></text>
+    <text transform="matrix(1 0 0 1 130 526)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">and the cylinder</tspan></text>
+    <text transform="matrix(1 0 0 1 40 584)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">The two rounds share no edge. Each round&apos;s ends lie on the box&apos;s sides, not on</tspan></text>
+    <text transform="matrix(1 0 0 1 40 600)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">the other picked round, so the chain removal finds no chain through them:</tspan></text>
+    <text transform="matrix(1 0 0 1 40 624)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" font-weight="bold" fill="#b2381f"><tspan x="0" y="0">refused (NotOneTangentChain). SolidCraft: &quot;select all the round faces&quot;.</tspan></text>
+    <line x1="745" y1="100" x2="745" y2="650" fill="none" stroke="#999999" stroke-miterlimit="10"/>
+    <text transform="matrix(1 0 0 1 780 118)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" font-weight="bold" fill="#000000"><tspan x="0" y="0">this PR: one group per set of faces joined by edges</tspan></text>
+    <polyline points="1070,440 1155,440 1185,440 1185,490 1435,490 1435,190 1185,190 1185,260 1070,260" fill="#f4f4f4" stroke="#555555" stroke-width="1.5" stroke-miterlimit="10"/>
+    <line x1="1070" y1="260" x2="1070" y2="440" fill="none" stroke="#999999" stroke-miterlimit="10" stroke-dasharray="3 4"/>
+    <polyline points="1185,230 1184.936,231.962 1184.743,233.916 1184.424,235.853 1183.978,237.765 1183.408,239.643 1182.716,241.481 1181.906,243.269 1180.981,245 1179.944,246.667 1178.801,248.263 1177.555,249.78 1176.213,251.213 1174.78,252.555 1173.263,253.801 1171.667,254.944 1170,255.981 1168.269,256.906 1166.481,257.716 1164.643,258.408 1162.765,258.978 1160.853,259.424 1158.916,259.743 1156.962,259.936 1155,260" fill="none" stroke="#1f6fb2" stroke-width="1.5" stroke-miterlimit="10" stroke-dasharray="7 5"/>
+    <polyline points="1155,440 1156.962,440.064 1158.916,440.257 1160.853,440.576 1162.765,441.022 1164.643,441.592 1166.481,442.284 1168.269,443.094 1170,444.019 1171.667,445.056 1173.263,446.199 1174.78,447.445 1176.213,448.787 1177.555,450.22 1178.801,451.737 1179.944,453.333 1180.981,455 1181.906,456.731 1182.716,458.519 1183.408,460.357 1183.978,462.235 1184.424,464.147 1184.743,466.084 1184.936,468.038 1185,470" fill="none" stroke="#1f6fb2" stroke-width="1.5" stroke-miterlimit="10" stroke-dasharray="7 5"/>
+    <line x1="1174" y1="244" x2="1048" y2="196" fill="none" stroke="#555555" stroke-miterlimit="10"/>
+    <text transform="matrix(1 0 0 1 800 178)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" font-weight="bold" fill="#000000"><tspan x="0" y="0">group 1: round 1, taken off</tspan></text>
+    <text transform="matrix(1 0 0 1 800 194)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">by the single-face removal;</tspan></text>
+    <text transform="matrix(1 0 0 1 800 210)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">the sharp edge comes back</tspan></text>
+    <line x1="1174" y1="456" x2="1048" y2="500" fill="none" stroke="#555555" stroke-miterlimit="10"/>
+    <text transform="matrix(1 0 0 1 800 494)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" font-weight="bold" fill="#000000"><tspan x="0" y="0">group 2: round 2, then</tspan></text>
+    <text transform="matrix(1 0 0 1 800 510)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">taken off the same way</tspan></text>
+    <text transform="matrix(1 0 0 1 780 584)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">Both groups are removed under one rollback: if either is refused, the body</tspan></text>
+    <text transform="matrix(1 0 0 1 780 600)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">is restored. A pick that is one chain is one group and runs as before.</tspan></text>
+    <text transform="matrix(1 0 0 1 780 624)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" font-weight="bold" fill="#000000"><tspan x="0" y="0">The sharp body: 31 950.52 mm³, the closed form within 1e-9.</tspan></text>
+    <text transform="matrix(1 0 0 1 40 690)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">Dashed blue: the rounds that were taken off. Values from the solidcore-ops test delete_fillet_chain_takes_separate_rounds_off_together.</tspan></text>
+  </g>
+</svg>
