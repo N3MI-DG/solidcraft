@@ -1,0 +1,56 @@
+{
+ "release_url": "https://github.com/storytold/vectorcraft/releases/tag/v0.24.1",
+ "license_url": "https://github.com/storytold/vectorcraft/blob/v0.24.1/LICENSE-MIT",
+ "release_archive": "vectorcraft-0.24.1-linux-x86_64.tar.gz",
+ "release_archive_sha256": "a090514252fde145495ac6fc65d6ff1311d698998e57ba434d5d0896c3d1fbfa",
+ "cli_sha256": "de5a334c0519b7f90fa65965b98a8c2c444bbe4460b937e1902beb84dd47259d",
+ "command": [
+  "nice",
+  "-n",
+  "10",
+  "vectorcraft-0.24.1/vectorcraft-cli",
+  "--safe-mode",
+  "run",
+  "--commands",
+  "26484-touching-end-corner/commands.json"
+ ],
+ "environment": {
+  "VECTORCRAFT_NO_PREFS": "1",
+  "XDG_CONFIG_HOME": "vectorcraft-0.24.1/config",
+  "XDG_CACHE_HOME": "vectorcraft-0.24.1/cache",
+  "RAYON_NUM_THREADS": "2"
+ },
+ "exit": 0,
+ "font_warnings": [
+  "fonts that aren't available were written in the fallback font, Source Sans 3: Helvetica (install them, or replace them with Find Font)"
+ ],
+ "svg_command": [
+  "nice",
+  "-n",
+  "10",
+  "vectorcraft-0.24.1/vectorcraft-cli",
+  "--safe-mode",
+  "run",
+  "--in",
+  "26484-touching-end-corner/26484-touching-end-corner.vectorcraft",
+  "--cmd",
+  "document.export",
+  "--params",
+  "{\"path\": \"26484-touching-end-corner/26484-touching-end-corner.svg\", \"format\": \"svg\", \"artboard\": 0, \"svg\": {\"outlineText\": false, \"decimals\": 7, \"metadata\": true}}"
+ ],
+ "svg_export_exit": 0,
+ "svg_live_text_count": 32,
+ "rendered_preview_inspected": true,
+ "svg_exported_after_inspection": true,
+ "source_values": {
+  "test": "solidcore-ops tests/blend.rs delete_fillet_chain_takes_a_round_off_where_its_end_is_tangent_to_the_cylinder",
+  "branch": "fix-26484",
+  "main": "0f7a41f842"
+ },
+ "files_sha256": {
+  "commands.json": "04a685ded5c79a9f9ab6753bb29cb0800e69aef550ecf49d1c0d17b844fd7ace",
+  "26484-touching-end-corner.vectorcraft": "9101f889f41a96aa86c3982bba38bcbc7258ffeff790462956e2ec6eb7785797",
+  "26484-touching-end-corner.svg": "0ab76bc20d0e325b7881868c71bf21a754a6cc2f4b8d26f68103c18ff52f4258",
+  "26484-touching-end-corner.png": "b8d20934aae21abf60e2bd919fd2a330f407005a583769f9a205014fd2371f44"
+ }
+}
