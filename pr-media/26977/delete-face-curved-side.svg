@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1300" height="700" viewBox="0 0 1300 700">
+  <title>delete-face-curved-side</title>
+  <g id="Layer_1" data-name="Layer 1">
+    <rect x="0" y="0" width="1300" height="700" fill="#ffffff"/>
+    <text transform="matrix(1 0 0 1 40 40)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000"><tspan x="0" y="0">Before: the face is refused</tspan></text>
+    <text transform="matrix(1 0 0 1 40 68)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">A section through the groove of a round post (r 10, 20 high).</tspan></text>
+    <polygon points="170,560 490,560 490,240 426,240 330,336 234,240 170,240" fill="#f0f0f0" stroke="#000000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <line x1="426" y1="240" x2="490" y2="240" fill="none" stroke="#1f6fb2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <line x1="560" y1="150" x2="467.6" y2="240" fill="none" stroke="#555555" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <text transform="matrix(1 0 0 1 566 155)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">the picked top face</tspan></text>
+    <line x1="560" y1="260" x2="381.2" y2="284.8" fill="none" stroke="#555555" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <text transform="matrix(1 0 0 1 566 255)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">the groove&apos;s wall:</tspan></text>
+    <text transform="matrix(1 0 0 1 566 273)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">a plane, it can extend</tspan></text>
+    <line x1="560" y1="400" x2="490" y2="368" fill="none" stroke="#555555" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <text transform="matrix(1 0 0 1 566 395)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">the side: a cylinder or a spline.</tspan></text>
+    <text transform="matrix(1 0 0 1 566 413)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">The healer could only move flat</tspan></text>
+    <text transform="matrix(1 0 0 1 566 431)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">faces, so Delete Face refused:</tspan></text>
+    <text transform="matrix(1 0 0 1 566 449)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">&quot;requires planar neighbours&quot;</tspan></text>
+    <text transform="matrix(1 0 0 1 700 40)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000"><tspan x="0" y="0">After: the neighbours run on until they meet</tspan></text>
+    <text transform="matrix(1 0 0 1 700 68)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">The same section once the face is deleted.</tspan></text>
+    <polygon points="770,560 1090,560 1090,176 930,336 834,240 770,240" fill="#f0f0f0" stroke="#000000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <polygon points="1026,240 1090,240 1090,176" fill="#dce9f5"/>
+    <line x1="1026" y1="240" x2="1090" y2="240" fill="none" stroke="#999999" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4"/>
+    <line x1="1026" y1="240" x2="1090" y2="176" fill="none" stroke="#1f6fb2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <line x1="1090" y1="240" x2="1090" y2="176" fill="none" stroke="#1f6fb2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="1090" cy="176" r="4" fill="#555555"/>
+    <line x1="898" y1="168" x2="1051.6" y2="211.2" fill="none" stroke="#555555" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <text transform="matrix(1 0 0 1 780 165)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">the wall extended</tspan></text>
+    <text transform="matrix(1 0 0 1 780 183)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">on its own plane</tspan></text>
+    <line x1="1130" y1="150" x2="1090" y2="198.4" fill="none" stroke="#555555" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <text transform="matrix(1 0 0 1 1136 145)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">the side extended</tspan></text>
+    <text transform="matrix(1 0 0 1 1136 163)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">on its own surface</tspan></text>
+    <line x1="1130" y1="95" x2="1090" y2="176" fill="none" stroke="#555555" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <text transform="matrix(1 0 0 1 1136 100)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">where they meet</tspan></text>
+    <line x1="1130" y1="260" x2="1072.4" y2="230.4" fill="none" stroke="#555555" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <text transform="matrix(1 0 0 1 1136 255)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">material where</tspan></text>
+    <text transform="matrix(1 0 0 1 1136 273)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">the face was</tspan></text>
+    <line x1="1130" y1="330" x2="1061.2" y2="240" fill="none" stroke="#555555" stroke-width="0.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <text transform="matrix(1 0 0 1 1136 335)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">the old top</tspan></text>
+    <text transform="matrix(1 0 0 1 700 610)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">SolidCore extends each neighbour on its own surface and trims them where they</tspan></text>
+    <text transform="matrix(1 0 0 1 700 628)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">meet: in 3D, along an ellipse on a cylinder, or a curve on a spline. A plane&apos;s or a</tspan></text>
+    <text transform="matrix(1 0 0 1 700 646)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">cylinder&apos;s extension joins the face it came from. The result is taken only when no</tspan></text>
+    <text transform="matrix(1 0 0 1 700 664)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">face you did not pick is lost; otherwise the refusal stands.</tspan></text>
+  </g>
+</svg>
