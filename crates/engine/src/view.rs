@@ -6,7 +6,7 @@ use solidcraft_geom::prelude::*;
 use std::sync::Arc;
 
 use cad_values::{Plane, Vec2, Vec3};
-use solidcraft_color::AnalysisColors;
+use solidcraft_color::{AnalysisColors, KernelKindColors};
 use solidcraft_geom::Aabb3;
 use solidcraft_sketch::{CurveKind, Sketch};
 use solidcraft_viewport::{AnalysisMode, Camera, Rgb, Scene, SceneAnalysis, SceneLine, SceneMesh};
@@ -186,6 +186,8 @@ pub struct Palette {
     pub isocurve: Rgb,
     /// The surface analysis colours.
     pub analysis: AnalysisColors,
+    /// The Kernel Debug view's colour of each kind of face.
+    pub kernel_kinds: KernelKindColors,
 }
 
 impl Palette {
@@ -212,6 +214,7 @@ impl Palette {
         hatch: solidcraft_viewport::SECTION_HATCH,
         isocurve: colors::ISOCURVE,
         analysis: AnalysisColors::DEFAULT,
+        kernel_kinds: KernelKindColors::DEFAULT,
     };
 
     /// Built-in dark theme viewport palette (matching `solidcraft_theme`'s dark viewport tokens).
@@ -233,6 +236,23 @@ impl Default for Palette {
     fn default() -> Self {
         Palette::DEFAULT
     }
+}
+
+/// Each face of `body` the Kernel Debug view colours, with its kind's colour: every face but the
+/// kinds drawn in the body's own colour (a plane).
+pub fn kernel_debug_face_colors(
+    body: &solidcraft_kernel::Body,
+    colors: &KernelKindColors,
+) -> Vec<(u32, Rgb, Option<solidcraft_viewport::surface::OpaqueSurface>)> {
+    solidcraft_kernel::face_kinds(body)
+        .into_iter()
+        .enumerate()
+        .filter_map(|(f, kind)| {
+            let at = solidcraft_kernel::FaceKind::ALL.iter().position(|k| *k == kind)?;
+            let [r, g, b] = colors.of(at)?;
+            Some((u32::try_from(f).ok()?, Rgb(r, g, b), None))
+        })
+        .collect()
 }
 
 /// Pre-warms the display meshes of unmeshed visible bodies in parallel so framing a large assembly
@@ -1380,6 +1400,9 @@ fn build_scene(
         let to8 = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
         let color = if selected {
             p.body_selected
+        } else if s.kernel_debug {
+            // Kernel Debug: a plane keeps the stock grey, whatever look the body has.
+            p.body
         } else if let Some([r, g, b]) = component_color(s, body.component) {
             Rgb(r, g, b)
         } else {
@@ -1388,6 +1411,10 @@ fn build_scene(
         let mut all_faces_opaque: Option<bool> = None;
         let face_colors = if selected || s.colored_components.is_some() {
             Vec::new()
+        } else if s.kernel_debug {
+            // Kernel Debug: each face in its kind's colour, whatever look the design gives it.
+            all_faces_opaque = Some(true);
+            kernel_debug_face_colors(&body.body, &p.kernel_kinds)
         } else {
             let mut out = Vec::new();
             let mut opaque = true;
@@ -1408,7 +1435,7 @@ fn build_scene(
         // The body's finish (metallic, roughness, IOR), if its appearance has one: the picture
         // shades the body with it, as the modelling viewport does. A body drawn in another
         // colour (a selection, a coloured component) or drawn see-through has none.
-        let finish = if selected || s.colored_components.is_some() || component_color(s, body.component).is_some() {
+        let finish = if selected || s.kernel_debug || s.colored_components.is_some() || component_color(s, body.component).is_some() {
             None
         } else {
             let look = s.doc.model_body_look(body).map(|l| l.opaque_surface()).transpose().map_err(|e| EngineError::Other(e.to_string()))?;
