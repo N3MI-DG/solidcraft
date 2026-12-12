@@ -118,6 +118,7 @@ mod tests {
         neutral::Model {
             units: neutral::LengthUnit::Millimetre,
             tolerance: None,
+            description: Vec::new(),
             bodies: Vec::new(),
             regions: Vec::new(),
             shells: Vec::new(),

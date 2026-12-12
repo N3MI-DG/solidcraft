@@ -112,7 +112,7 @@ pub fn to_neutral(b: &ScxBody) -> Result<NeutralBody, BackendError> {
     let ids = b.ids();
     let faces = written.faces.iter().filter_map(|(f, name)| Some((ids.face_index(*f)? as u64, name.clone()))).collect();
     let edges = written.edges.iter().filter_map(|(e, name)| Some((ids.edge_index(*e)? as u64, name.clone()))).collect();
-    Ok(NeutralBody { model: written.model, faces, edges })
+    Ok(NeutralBody { model: written.into_parts().0, faces, edges })
 }
 
 /// An scx body as STEP text, each face named by its index. The writer does not say which

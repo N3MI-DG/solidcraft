@@ -28,8 +28,12 @@ pub fn iges_export_bodies(bodies: &[ExportBody], header: &StepHeader) -> Result<
         ..scx_p21::FileName::default()
     };
     let opts = scx_iges::WriteOptions::default().with_file_name(file_name);
-    crate::scx::with_cx(|cx| scx_iges::write_bodies(&list, &opts, cx)).map_err(|e| match e {
+    let written = crate::scx::with_cx(|cx| scx_iges::write_bodies(&list, &opts, cx)).map_err(|e| match e {
         scx_iges::IgesError::Nothing => KernelError::Invalid("nothing to export".into()),
         e => KernelError::Failed(format!("IGES export: {e}")),
-    })
+    })?;
+    // A sampled or deferred body is written as built, and the file says so (scx's Provenance).
+    let (text, provenance) = written.into_parts();
+    crate::validation::note_export_provenance(provenance.lines());
+    Ok(text)
 }

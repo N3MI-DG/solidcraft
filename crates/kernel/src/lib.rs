@@ -884,6 +884,7 @@ pub use validation::kept_check_intact;
 pub use validation::not_recordable;
 pub use validation::take_check_warnings;
 pub use validation::take_feature_notices;
+pub use validation::take_export_provenance;
 pub use validation::validating;
 pub use validation::validating_recorded;
 pub use validity::Validity;

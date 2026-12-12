@@ -35,7 +35,7 @@ pub fn step_brep_with_forms(body: &scx_brep::Brep, name: &str, use_form: fn(&scx
     let bodies = [scx_step::write::Body::new(name, body)];
     let opts = scx_step::write::WriteOptions::default();
     let written = crate::scx::with_cx(|cx| scx_step::write::write_bodies("body.step", &bodies, &opts, cx)).map_err(|e| StepRefused(e.to_string()))?;
-    Ok(written.text)
+    Ok(written.into_parts().0.text)
 }
 
 #[cfg(test)]

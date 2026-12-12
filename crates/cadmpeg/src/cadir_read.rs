@@ -189,6 +189,7 @@ pub(crate) fn model_of(cad: &CadIr) -> x::Model {
     x::Model {
         units: x::LengthUnit::Millimetre,
         tolerance: Some(cad.tolerances.linear.get()),
+        description: Vec::new(),
         bodies: m
             .bodies
             .iter()

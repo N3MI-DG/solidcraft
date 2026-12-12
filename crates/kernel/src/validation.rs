@@ -310,6 +310,26 @@ pub fn take_feature_notices() -> Vec<String> {
     NOTICES.with(|n| std::mem::take(&mut *n.borrow_mut()))
 }
 
+thread_local! {
+    /// The `not certified` lines of the files the writers on this thread wrote
+    /// ([`take_export_provenance`]).
+    static EXPORT_PROVENANCE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A writer wrote a file that says what in it is not certified (scx's `Provenance`, its
+/// `not certified: ..` lines; research 105 §5.3): kept for the export to report.
+pub(crate) fn note_export_provenance(lines: Vec<String>) {
+    if !lines.is_empty() {
+        EXPORT_PROVENANCE.with(|p| p.borrow_mut().extend(lines));
+    }
+}
+
+/// The `not certified` lines of the files written on this thread since the last call, taken:
+/// empty when every body written was certified.
+pub fn take_export_provenance() -> Vec<String> {
+    EXPORT_PROVENANCE.with(|p| std::mem::take(&mut *p.borrow_mut()))
+}
+
 /// The words a step's refusal has when the check refuses its result.
 const REFUSES_RESULT: &str = "the check refuses the result:";
 

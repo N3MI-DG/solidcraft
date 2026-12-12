@@ -146,6 +146,7 @@ impl ProbeBox {
         let mut model = n::Model {
             units: n::LengthUnit::Millimetre,
             tolerance: Some(TOLERANCE),
+            description: Vec::new(),
             bodies: vec![n::Body { id: "b".into(), name: None, kind: n::BodyKind::Solid, regions: vec!["r".into()], placement: None }],
             regions: vec![n::Region { id: "r".into(), body: "b".into(), shells: vec!["s".into()] }],
             shells: vec![n::Shell { id: "s".into(), region: "r".into(), faces: (0..6).map(face).collect(), wire_edges: Vec::new(), free_vertices: Vec::new() }],

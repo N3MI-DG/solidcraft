@@ -136,7 +136,7 @@ pub fn step_export_products(products: &[ExportProduct], root: usize, header: &St
         parts.push(sw::Part { name: &p.name, bodies: bodies.iter().map(written_body).collect(), children, pmi: scx_step::pmi::Pmi::default() });
     }
     let opts = options(header);
-    crate::scx::with_cx(|cx| sw::write(&parts, root, &opts, cx)).map(|w| w.text).map_err(kernel_error)
+    crate::scx::with_cx(|cx| sw::write(&parts, root, &opts, cx)).map(written_text).map_err(kernel_error)
 }
 
 /// STEP text for bodies of one part, named after the file.
@@ -171,7 +171,8 @@ pub fn step_export_bodies_with_face_names(
     // The part is named after the file without its .step/.stp ending, as before the port.
     let name = if header.file_name.is_empty() { "Part" } else { strip_suffix(strip_suffix(&header.file_name, ".step"), ".stp") };
     let written = crate::scx::with_cx(|cx| sw::write_bodies(name, &list, &opts, cx)).map_err(kernel_error)?;
-    let by_body = written.faces.into_iter().next().ok_or_else(|| KernelError::Failed("STEP export omitted its product face map".into()))?;
+    let by_body = written.faces.first().cloned().ok_or_else(|| KernelError::Failed("STEP export omitted its product face map".into()))?;
+    let text = written_text(written);
     let mut face_ids = Vec::with_capacity(bodies.len());
     for (bi, b) in bodies.iter().enumerate() {
         let ids = b.body.scx_held()?.ids();
@@ -183,7 +184,16 @@ pub fn step_export_bodies_with_face_names(
         }
         face_ids.push(out);
     }
-    Ok(StepExport { text: written.text, face_ids })
+    Ok(StepExport { text, face_ids })
+}
+
+/// The file's text, its `not certified` lines kept for the export to report
+/// ([`crate::take_export_provenance`]): a sampled or deferred body is written as built and says
+/// so in the file (scx's `Provenance`).
+fn written_text(written: sw::Written) -> String {
+    let (file, provenance) = written.into_parts();
+    crate::validation::note_export_provenance(provenance.lines());
+    file.text
 }
 
 /// `name` without every trailing `suffix`, compared without regard to ASCII case.

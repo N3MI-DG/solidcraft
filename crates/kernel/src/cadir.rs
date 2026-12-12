@@ -107,5 +107,8 @@ pub fn write(body: &crate::Body) -> Result<Written, String> {
     let mut cx = plain.cx(&doc);
     let written = scx_cadir::write(held.brep(), &mut cx).map_err(|e| format!("scx's CADIR writer: {e}"))?;
     let faces = written.faces.iter().filter_map(|(f, id)| Some((held.ids().face_index(*f)?, id.clone()))).collect();
-    Ok(Written { model: written.model, faces })
+    // A sampled or deferred body is written as built; its model's description says so.
+    let (model, provenance) = written.into_parts();
+    crate::validation::note_export_provenance(provenance.lines());
+    Ok(Written { model, faces })
 }
