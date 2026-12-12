@@ -83,6 +83,12 @@ Each entry says:
 - **Decided:** Brett, 2026-12-12: "A" (per-edge names plus the lookup fallback, over reverting to first-edge naming).
 - **Status:** to implement on scx-prototype after round 2.
 
+### 34. A piece named after its body follows the body's rename, whichever operation split it off
+- **Rule:** when an operation splits a body into pieces named after it ("Body1 (1)"), renaming the body renames those pieces to match ("Board (1)"). This holds for a cut, a split or a join alike. A piece the user has renamed keeps their name.
+- **Why:** under PF2957 ruling 3 a line-touch join no longer splits off a piece, which exposed that only join-split pieces followed the rename and cut pieces did not. One rule for all is clearer for users, and fits the "no legacy modes" principle.
+- **Decided:** by Claude for the port, 2026-12-12, as the more consistent behaviour; open to the owner's review.
+- **Status:** being implemented on scx-prototype (round 3/4).
+
 ## Checking and certainty
 
 ### 7. Check scope: per-feature checks are cheaper, and the full check warns at save and export
