@@ -88,7 +88,7 @@ const USAGE_TEXTCONV: &str = "  solidcraft-cli textconv <design.sc|design.json|d
 /// `export-snapshot`'s lines in the usage.
 const USAGE_EXPORT_SNAPSHOT: &str = "  solidcraft-cli export-snapshot <design.sc> --out snapshot.json [--param NAME=VALUE]... [--tolerance MM | --relative-tolerance SHARE] [--body NAME]... [--suppress ID]... [--edits edits.json] [--record]\n      (the design evaluated at the parameter values given, as the exchange snapshot analysis tools read: parameters, materials,\n       a welded mesh per body with named, typed faces, edges and corners, and the feature timeline; docs/formats/exchange-snapshot.md.\n       --suppress F<ID> rebuilds without that feature; --edits applies a JSON array of edits (suppress, partition, split_face) after it. VALUE is a number in the parameter's\n       own unit or an expression (`3 cm`, `width / 2`); --tolerance is the chord tolerance in mm, --relative-tolerance a share\n       of each body's size (default 2e-4); --body keeps only the bodies named; --record adds each body's exact B-rep; the JSON is the same bytes for the same input)\n";
 /// `bench-open`'s lines in the usage.
-const USAGE_BENCH_OPEN: &str = "  solidcraft-cli bench-open <design.sc | part.step> [--parse-only] [--save OUT.sc] [--display LEVEL [--edit NAME EXPR]] [--ops script.json] [--sampled] [--profile] [--profile-out trace.json]\n      (--profile and --profile-out as for run)\n      (--sampled: first time the sampled display meshes a viewport draws first, then the proved)\n      (--ops: after opening, run each command of the script and undo it, timing the command, the\n       evaluations it caused and the view it leaves: placing and meshing what changed)\n";
+const USAGE_BENCH_OPEN: &str = "  solidcraft-cli bench-open <design.sc | part.step> [--parse-only] [--save OUT.sc] [--display LEVEL [--edit NAME EXPR]] [--ops script.json] [--sampled] [--profile] [--profile-out trace.json]\n      (--profile and --profile-out as for run)\n      (--sampled: first time the sampled display meshes a viewport draws first, then the proved;\n       then a line per body with each one's time and triangles)\n      (--ops: after opening, run each command of the script and undo it, timing the command, the\n       evaluations it caused and the view it leaves: placing and meshing what changed)\n";
 /// `bench-agent`'s lines in the usage.
 const USAGE_BENCH_AGENT: &str = "  solidcraft-cli bench-agent [--scale F] [--save design.sc] [--script-out script.json]\n";
 /// `bench-assistant`'s lines in the usage.
@@ -2304,6 +2304,14 @@ fn bench_ops(mut s: Session, script: &str) -> Result<Session, String> {
 }
 
 /// Separate file reading, JSON decoding/repair, timeline evaluation and display meshing.
+/// One body's `bench-open --sampled` times: its sampled display's (Defer) and its proved
+/// mesh's (Prove), each in ms with its triangle count; `None` when not made by the step.
+#[derive(Default)]
+struct BodyTimes {
+    defer: Option<(f64, usize)>,
+    prove: Option<(f64, usize)>,
+}
+
 pub(crate) fn cmd_bench_open(args: &[String]) -> Result<(), String> {
     let path = args.first().ok_or("usage: solidcraft-cli bench-open <design.sc | part.step> [--parse-only]")?;
     let t = std::time::Instant::now();
@@ -2353,20 +2361,30 @@ pub(crate) fn cmd_bench_open(args: &[String]) -> Result<(), String> {
     // until each body's proved mesh is made (behaviour decision 20), as its background mesher
     // makes them: the time to the first picture of every body (a body whose proved mesh evaluating
     // made is drawn with it at once). The `mesh` step after is then the
-    // upgrade to the proved meshes (without the placing, which it times otherwise).
-    let t = if args.iter().any(|a| a == "--sampled") {
+    // upgrade to the proved meshes (without the placing, which it times otherwise). Each body then
+    // gets a `body` line: its faces, and the time and triangles of its sampled display (Defer) and
+    // of its proved mesh (Prove), each timed on its own thread among the 16 meshing at once.
+    let sampled = args.iter().any(|a| a == "--sampled");
+    let per_body: Vec<std::sync::Mutex<BodyTimes>> = st.bodies.iter().map(|_| std::sync::Mutex::new(BodyTimes::default())).collect();
+    let indexed: Vec<_> = st.bodies.iter().enumerate().collect();
+    let t = if sampled {
         let t = std::time::Instant::now();
         let q = solidcraft_engine::doc::display_quality::current();
         let made = std::sync::atomic::AtomicUsize::new(0);
         let triangles = std::sync::atomic::AtomicUsize::new(0);
-        solidcraft_engine::kernel::for_each_on_threads(&st.bodies, 16, |b| {
+        solidcraft_engine::kernel::for_each_on_threads(&indexed, 16, |&(i, b)| {
             // A body whose proved mesh is made already is drawn with it, as the app does.
             if b.proved_display_made(q, false) {
                 return;
             }
+            let one = std::time::Instant::now();
             if let Some(s) = b.sampled_display_at(q) {
+                let n = s.drawing_mesh().triangles.len();
                 made.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                triangles.fetch_add(s.drawing_mesh().triangles.len(), std::sync::atomic::Ordering::Relaxed);
+                triangles.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+                if let Some(Ok(mut times)) = per_body.get(i).map(|m| m.lock()) {
+                    times.defer = Some((one.elapsed().as_secs_f64() * 1000.0, n));
+                }
             }
         });
         println!(
@@ -2377,13 +2395,34 @@ pub(crate) fn cmd_bench_open(args: &[String]) -> Result<(), String> {
     } else {
         t
     };
-    // As the desktop app prepares a design it opened.
+    // As the desktop app prepares a design it opened (with `--sampled`, each body's proved mesh
+    // is timed as it is made, on as many threads).
+    if sampled {
+        solidcraft_engine::kernel::for_each_on_threads(&indexed, 16, |&(i, b)| {
+            let one = std::time::Instant::now();
+            let n = b.mesh().triangles.len();
+            if let Some(Ok(mut times)) = per_body.get(i).map(|m| m.lock()) {
+                times.prove = Some((one.elapsed().as_secs_f64() * 1000.0, n));
+            }
+        });
+    }
     st.warm_meshes(|| true);
     let triangles: usize = st.bodies.iter().map(|b| b.mesh().triangles.len()).sum();
     println!(
         "{}",
         json!({"step": "mesh", "ms": t.elapsed().as_secs_f64() * 1000.0, "place_ms": place_ms, "bodies": st.bodies.len(), "triangles": triangles})
     );
+    if sampled {
+        for (b, times) in st.bodies.iter().zip(&per_body) {
+            let Ok(times) = times.lock() else { continue };
+            let (defer_ms, defer_triangles) = times.defer.unzip();
+            let (prove_ms, prove_triangles) = times.prove.unzip();
+            println!(
+                "{}",
+                json!({"step": "body", "name": b.name, "faces": b.body.face_count(), "defer_ms": defer_ms, "defer_triangles": defer_triangles, "prove_ms": prove_ms, "prove_triangles": prove_triangles})
+            );
+        }
+    }
     // The imports' checks run on after the design shows, as in the app, which then takes the
     // parts they healed (an evaluation); each checked import is kept for the next open
     // (`use_step_import_store`). Waited for here, after the open's own steps are timed, so what
