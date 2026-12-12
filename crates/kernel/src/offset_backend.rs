@@ -41,6 +41,13 @@ fn refused(op: &str, wall: Option<f64>, e: OffsetError) -> KernelError {
             let wall = wall.map(|t| format!(" of {} mm", mm(t))).unwrap_or_default();
             KernelError::Invalid(format!("{op}: a wall{wall} does not fit: the walls offset from this body do not close into a solid"))
         }
+        // PF3453: the offset result has a face that runs round its closed direction onto itself
+        // (a fold the offset made): scx refuses to finish it.
+        OffsetError::Defect(scx_offset::OffsetDefect::Finish(scx_brep::FinishCause::Geometry(scx_brep::GeometryCause::FaceWraps { .. }))) => {
+            KernelError::Invalid(format!(
+                "{op}: a face of the result would fold round onto itself and cover the same place twice; a thinner wall or a smaller distance builds ({e})"
+            ))
+        }
         OffsetError::Stopped => KernelError::Failed(format!("{op}: cancelled")),
         OffsetError::Unsupported(why) => KernelError::Failed(format!("not supported yet: {op}: {why}")),
         e => KernelError::Failed(format!("{op}: {e}")),
@@ -78,6 +85,9 @@ fn ids(b: &Body, faces: &[usize]) -> Result<Vec<FaceId>> {
 
 /// `brep` and `changes` from an operation on `input`, held with its history over `[input]`.
 fn result(input: &Body, done: scx_brep::op::Done<impl Sized>) -> Result<Body> {
+    // A region the offset left out as thinner than the resolution (a shell's cavity under half
+    // the zone, PF3415-3418; an offset step under the zone, PF3447/3448) is a feature notice.
+    crate::scx::removed_notices(&done.report.warnings);
     let held = made(done.body, &done.changes, &[input.scx_held()?])?;
     Ok(Body::held(held))
 }

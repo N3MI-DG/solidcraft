@@ -761,7 +761,7 @@ pub(crate) fn squeezed_operands(
 /// A feature notice for each kind of region an operation left out as thinner than the model's
 /// resolution (scx's `FeatureRemoved` warnings, decisions 17 and 32; a rim strip beside a rod a
 /// hair into a thread, PF3006): what it did, and how many times. The body is valid all the same.
-fn removed_notices(warnings: &[scx_brep::op::Warning]) {
+pub(crate) fn removed_notices(warnings: &[scx_brep::op::Warning]) {
     use scx_brep::op::{Removal, WarningKind};
     let mut opened = 0usize;
     let mut closed = 0usize;
