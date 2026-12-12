@@ -4767,6 +4767,12 @@ fn write_export_reply(
     write_export_file(path, bytes)?;
     let skipped = skipped_from_warnings(&warnings);
     warnings.extend(proof_notes);
+    // The file says what in it is not certified (scx's Provenance, its `not certified` lines):
+    // the reply says it too.
+    let provenance = solidcraft_kernel::take_export_provenance();
+    if !provenance.is_empty() {
+        warnings.push(format!("the file is marked as holding geometry not certified: {}", provenance.join("; ")));
+    }
     let reply = ExportResult {
         path: path.to_string(),
         bytes: bytes.len(),
@@ -4824,21 +4830,25 @@ fn full_check_line(name: &str, found: Option<solidcraft_kernel::Result<Option<St
 
 fn prove_for_export(s: &Session, bodies: &[String]) -> Result<Vec<String>> {
     // The STEP export's report carries the full check's failures, and the file is written.
+    // Provenance left by an earlier write on this thread is not this file's.
+    let _ = solidcraft_kernel::take_export_provenance();
     let mut notes = full_check_warnings(s, bodies);
-    if !s.doc.certify_geometry {
-        return Ok(notes);
-    }
     let state = s.model.state();
     for b in state.bodies.iter().filter(|b| bodies.is_empty() || bodies.contains(&b.name)) {
-        #[cfg(test)]
-        EXPORT_PROOFS.with(|n| n.set(n.get() + 1));
-        let proof = b.body.prove(None).map_err(|e| EngineError::Other(format!("{}: {e}", b.name)))?;
-        let unchecked = proof.count(solidcraft_kernel::rigor::Certainty::Unchecked);
-        if unchecked > 0 {
-            notes.push(format!(
-                "{}: {unchecked} of its blend faces built with Certify Geometry off could not be proved within their bounds; they are written as built",
-                b.name
-            ));
+        // Off, the faces built with Certify Geometry off are written as built (decision 8); on,
+        // the export proves them first, and those it cannot are written as built too. Either way
+        // the file marks them (scx's Provenance), and the reply names them.
+        let unproved: Vec<usize> = if s.doc.certify_geometry {
+            #[cfg(test)]
+            EXPORT_PROOFS.with(|n| n.set(n.get() + 1));
+            let proof = b.body.prove(None).map_err(|e| EngineError::Other(format!("{}: {e}", b.name)))?;
+            proof.faces.iter().filter(|(_, c)| *c == solidcraft_kernel::rigor::Certainty::Unchecked).map(|(f, _)| *f).collect()
+        } else {
+            b.body.unchecked_faces()
+        };
+        if !unproved.is_empty() {
+            let list = unproved.iter().map(|f| format!("face {}", f + 1)).collect::<Vec<_>>().join(", ");
+            notes.push(format!("{}: {list} built with Certify Geometry off, not proved, written as built", b.name));
         }
     }
     Ok(notes)
