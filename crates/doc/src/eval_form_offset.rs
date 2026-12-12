@@ -299,8 +299,11 @@ mod tests {
             model.evaluate(&document);
             let result = model.results.last().unwrap();
             let error = result.error.clone().unwrap();
+            // The kernel's words, then the note on which fit of the Form it was (an invalid
+            // input's words come first, `kernel::failure::and_said`).
             let words = refused.to_string().split_once("shell").unwrap().1.to_string();
-            assert!(error.contains(which) && error.ends_with(&words), "{error}");
+            let (said, note) = error.split_once(&words).unwrap_or_else(|| panic!("{error}"));
+            assert!(said.ends_with("shell") && note.contains(which), "{error}");
             assert_eq!(result.error_code, code);
         }
     }
