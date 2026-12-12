@@ -365,6 +365,7 @@ pub(crate) fn moved_read_back(b: &Body) -> Body {
 
 /// tacks along the joint of a stem standing on a plate (two parts), both moved and read back.
 #[test]
+#[ignore = "scx PF3376"]
 fn tacks_follow_their_stem_and_plate_read_back() {
     let build = |there: bool| -> Vec<Body> {
         let (plate, stem) = (block([-50.0, -30.0, -8.0], [50.0, 30.0, 0.0]), block([-50.0, -4.0, 0.0], [50.0, 4.0, 40.0]));

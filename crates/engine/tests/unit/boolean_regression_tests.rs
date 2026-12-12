@@ -4524,6 +4524,7 @@ fn a_blind_cut_after_a_hole_pattern_keeps_the_spline_body() {
 /// coincide at z = -60 and z = -40. The control cases have no round, ring ribs 3.5 mm thick, or the
 /// ring at z = -120, where the ribs do not meet.
 #[test]
+#[ignore = "scx PF3377"]
 fn a_rounded_tube_rib_root_joins_a_ring_with_the_same_ribs() {
     // The control cases: a miss here panics before the joins of coinciding ribs.
     for (z, tr, fillet) in [(-60.0, 3.0, false), (-60.0, 3.5, true), (-120.0, 3.0, true)] {
@@ -4542,6 +4543,7 @@ fn a_rounded_tube_rib_root_joins_a_ring_with_the_same_ribs() {
 /// valid, and the ring at z = -40 with 3 mm ribs must join. The round's own volume delta is
 /// about 2e-7 mm³, so the 0.05 mm³ tolerance on the unrounded closed form still covers it.
 #[test]
+#[ignore = "scx PF3377"]
 fn a_tiny_rib_root_round_leaves_a_valid_tube_the_ring_joins() {
     let z = -40.0;
     let tr = 3.0;

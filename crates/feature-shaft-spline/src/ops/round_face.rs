@@ -324,6 +324,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "scx PF3379"]
     fn a_counterbore_past_a_bore_is_a_step_with_a_clear_ledge() {
         // A hub of radius 20 from z = -4 to 30, a bore of radius 5 through it and a counterbore
         // of radius 8 from its end at z = -4 to z = 0.

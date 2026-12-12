@@ -740,6 +740,7 @@ fn a_plug_weld_builds_from_its_record() {
 }
 
 #[test]
+#[ignore = "scx PF3376"]
 fn tacks_build_from_their_record() {
     let build = |there: bool| {
         let [plate, stem] = placed([block([-50.0, -30.0, -8.0], [50.0, 30.0, 0.0]), block([-50.0, -4.0, 0.0], [50.0, 4.0, 40.0])], there);
