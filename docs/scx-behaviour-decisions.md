@@ -81,13 +81,13 @@ Each entry says:
   - When a stored edge or face name refers to a blend face `F{n}:blend(E)…#[…]` whose qualified group (base plus `#[…]` qualifiers, ignoring a trailing #k) has no members today, the lookup considers only the faces feature n made. It takes the entity, between the pick's other named face and one of those faces, nearest the stored point (exact distance), accepted only within half the blend band's width at the pick, and refusing ties. It is resolved on each evaluation, as the other fallbacks are; there is no rewrite pass at open.
   - The fallback applies only when that group is wholly absent. It never chooses between existing same-named siblings, so #15226 (a respaced pattern follows its number) and decision 27's revision stand.
 - **Decided:** Brett, 2026-12-12: "A" (per-edge names plus the lookup fallback, over reverting to first-edge naming).
-- **Status:** to implement on scx-prototype after round 2.
+- **Status:** done on scx-prototype (9f1b5d9886): `name_lookup::lost_chain_blend_edge` and `lost_chain_blend_face`; test `a_round_named_after_its_chamfers_first_edge_is_found_by_its_saved_point`. hell.sc F21's picks resolve; scx then refuses the fillet (PF3165).
 
 ### 34. A piece named after its body follows the body's rename, whichever operation split it off
 - **Rule:** when an operation splits a body into pieces named after it ("Body1 (1)"), renaming the body renames those pieces to match ("Board (1)"). This holds for a cut, a split or a join alike. A piece the user has renamed keeps their name.
 - **Why:** under PF2957 ruling 3 a line-touch join no longer splits off a piece, which exposed that only join-split pieces followed the rename and cut pieces did not. One rule for all is clearer for users, and fits the "no legacy modes" principle.
 - **Decided:** by Claude for the port, 2026-12-12, as the more consistent behaviour; open to the owner's review.
-- **Status:** being implemented on scx-prototype (round 3/4).
+- **Status:** done on scx-prototype (6b2c5795b2): `body.rename` follows each piece through the same rename, one command that evaluates nothing (undo and redo too). Test changes: `split_pieces_are_renamed_on_their_own`, `a_canvas_on_a_split_off_piece_stays_on_it_through_a_body_rename`, `renaming_a_split_body_evaluates_nothing`.
 
 ## Checking and certainty
 
