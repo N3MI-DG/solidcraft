@@ -1092,3 +1092,63 @@ fn bench_fillet_edge_index_counts() {
         println!("| {what}: bodies' edges listed | {before} | {after} | {:.1}x |", before as f64 / after.max(1) as f64);
     }
 }
+
+/// A 25 × 25 × 10 block with its four upright edges rounded R3 and the top's loop of edges, one
+/// tangent chain, chamfered 1 mm from one pick; then a 0.2 mm round of the edge between the right
+/// side (x = 25) and the chamfer, picked at (25, 12.5, 9). Returns the session, the chamfer's id
+/// and the round's.
+fn chamfered_rim() -> (Session, u64, u64) {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XY"}));
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [25, 25]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"distance": "10 mm", "body_name": "Block"}));
+    run(&mut s, "solid.fillet", json!({"edges": [[0, 0, 5], [25, 0, 5], [25, 25, 5], [0, 25, 5]], "radius": "3 mm"}));
+    let chamfer = run(&mut s, "solid.chamfer", json!({"edges": [[12.5, 0, 10]], "distance": 1}))["feature"].as_u64().unwrap();
+    let round = run(&mut s, "solid.fillet", json!({"edges": [[25, 12.5, 9]], "radius": "0.2 mm"}))["feature"].as_u64().unwrap();
+    (s, chamfer, round)
+}
+
+/// The round's saved name as solidcore wrote it (decision 33): its chamfer face named after the
+/// chamfer's chain's first edge, told apart by the face beside it (`#[<side>]`), where scx names
+/// each chamfer face after its own edge. The same edge, the same saved point.
+fn named_after_the_chains_first_edge(s: &Session, chamfer: u64, round: u64) -> String {
+    use solidcraft_doc::persistent_name::{Base, EdgeName, FaceName};
+    let first = s.doc.feature(chamfer).unwrap().edge_names[0].clone();
+    let saved = s.doc.feature(round).unwrap().edge_names[0].clone();
+    let edge = EdgeName::parse(&saved).unwrap_or_else(|e| panic!("{saved}: {e:?}"));
+    let side = edge.faces.iter().find(|f| !matches!(f.base, Base::Blend { .. })).map(FaceName::to_string).unwrap();
+    format!("{side}|F{chamfer}:blend({first})#[{side}]")
+}
+
+/// Decision 33: a round saved against a chained chamfer's face named after the chain's first
+/// edge, as solidcore named every face of the chain (`F{n}:blend(<first edge>)#[…]`), finds its
+/// edge by its saved point among the chamfer's faces: that name's group (its base and `#[…]`)
+/// has no face today, though the base alone does (the chamfer's face over its first edge). The
+/// round builds as it did, at the same volume. A saved point far from every edge between the side
+/// and the chamfer's faces (on the side, 7 mm below the chamfer, past half the band's width) is
+/// still a reselect.
+#[test]
+fn a_round_named_after_its_chamfers_first_edge_is_found_by_its_saved_point() {
+    let (mut s, chamfer, round) = chamfered_rim();
+    let built = volume(&mut s);
+    let old = named_after_the_chains_first_edge(&s, chamfer, round);
+    let first = s.doc.feature(chamfer).unwrap().edge_names[0].clone();
+    assert!(old.contains(&first) && s.doc.feature(round).unwrap().edge_names[0] != old, "{old}");
+    if let Some(f) = s.doc_mut().features.iter_mut().find(|f| f.id == round) {
+        f.edge_names = vec![old.clone()];
+    }
+    s.refresh();
+    let result = s.model.results.iter().find(|r| r.id == round).unwrap();
+    assert!(result.error.is_none(), "{old}: {:?}", result.error);
+    assert!((volume(&mut s) - built).abs() < 1e-9 * built, "the same edge is rounded");
+    // Far from it: nothing is taken.
+    if let Some(f) = s.doc_mut().features.iter_mut().find(|f| f.id == round)
+        && let solidcraft_doc::FeatureKind::Fillet { edges, .. } = &mut f.kind
+    {
+        edges[0] = solidcraft_doc::Position(solidcraft_values::Vec3::new(25.0, 12.5, 2.0));
+    }
+    s.refresh();
+    let result = s.model.results.iter().find(|r| r.id == round).unwrap();
+    assert!(result.error.as_deref().is_some_and(|e| e.contains("reselect")), "{:?}", result.error);
+}

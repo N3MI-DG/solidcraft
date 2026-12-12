@@ -178,6 +178,10 @@ pub fn locate_edge(b: &ModelBody, name: &str, near: Vec3) -> Result<EdgeHit, Str
         if let Some(hit) = recover_numbered_sphere_edge(b, &faces, wanted, near) {
             return hit;
         }
+        // A blend face named after its chain's first edge, whose name no face has (decision 33).
+        if let Some(hit) = lost_chain_blend_edge(b, name, near) {
+            return Ok(hit);
+        }
         if loose {
             return resuffixed_edge(b, &m, &faces, wanted, near, !numbered)
                 .map(resuffixed)
@@ -197,6 +201,100 @@ pub fn locate_edge(b: &ModelBody, name: &str, near: Vec3) -> Result<EdgeHit, Str
             .or_else(|| numbered.then(|| retied_piece(b, &m, &faces, &edges.names, &cands, wanted, near)).flatten().map(|i| Ok(at_pick(i))))
             .unwrap_or_else(|| Err(format!("edge `{name}` is no longer one edge"))),
     }
+}
+
+/// The group a stored face name `lost` is one of: its base and its piece qualifiers (`#[…]`),
+/// without the number that tells the group's members apart (a qualifier's tie, or a trailing
+/// `#k`), as text (decision 33).
+fn qualified_group(lost: &crate::persistent_name::FaceName) -> String {
+    use crate::persistent_name::Suffix;
+    let mut group = lost.clone();
+    match group.suffixes.last_mut() {
+        Some(Suffix::Numbered(_)) => {
+            group.suffixes.pop();
+        }
+        Some(Suffix::Piece(q)) => q.tie = None,
+        _ => {}
+    }
+    group.to_string()
+}
+
+/// Whether any face of `faces` is a member of `group` (a [`qualified_group`]): the group's face or
+/// a piece of it told apart by the faces around it ([`Match::Piece`] or closer). A face that only
+/// shares the root stem (the bare base) is not one.
+fn group_has_members(faces: &Names, group: &str) -> bool {
+    (0..faces.faces.len()).any(|f| crate::history_names::matches(faces, f, group).is_some_and(|m| m >= Match::Piece))
+}
+
+/// The edge a blend's stored edge name meant when one of its two faces is a blend face
+/// `F{n}:blend(E)…` whose group (its base and piece qualifiers, without the number among them,
+/// see [`qualified_group`]) has no member on body `b`, and the other is still one face exactly
+/// (decision 33). solidcore named every face of a
+/// chained chamfer or round after the chain's first edge (`F20:blend(<first>)#[…]#2`); scx's
+/// faces are named after their own edges, so such a name finds nothing although the faces are
+/// there. Only the faces feature n made are looked at: of the edges between the kept face and one
+/// of them, the one nearest the reference's point `near` (exactly, `kernel::edge_distance`),
+/// accepted only within half the band's width there, the distance from `near` to that face's
+/// nearest other edge, which a blend's face spans (its distance or radius). Two candidates
+/// equally near are not chosen between, and nothing is chosen while any face is still a member of
+/// the group: that is a same-named sibling's lookup, which follows its number (#15226). `None` for a
+/// mesh body, a point that is not finite, or a name that does not read as two faces.
+fn lost_chain_blend_edge(b: &ModelBody, name: &str, near: Vec3) -> Option<EdgeHit> {
+    use crate::persistent_name::{Base, EdgeName, FaceName};
+    if b.body.is_mesh() || !near.is_finite() {
+        return None;
+    }
+    let wanted = EdgeName::parse(strip_edge_number(name)).ok()?;
+    let [fa, fb] = wanted.faces.as_slice() else { return None };
+    let faces = naming::names(b);
+    let parsed: Vec<Option<FaceName>> = faces.faces.iter().map(|n| FaceName::parse(n).ok()).collect();
+    let mut sides = Vec::new();
+    for (kept, lost) in [(fa, fb), (fb, fa)] {
+        let Base::Blend { feature, .. } = &lost.base else { continue };
+        if group_has_members(&faces, &qualified_group(lost)) {
+            continue;
+        }
+        let kept = kept.to_string();
+        let mut hits = (0..faces.faces.len()).filter(|f| crate::history_names::matches(&faces, *f, &kept).is_some_and(exactly));
+        let (Some(face), None) = (hits.next(), hits.next()) else { continue };
+        sides.push((face, *feature));
+    }
+    let [(face, feature)] = sides.as_slice() else { return None };
+    let made = |f: usize| parsed.get(f).and_then(Option::as_ref).and_then(FaceName::made_by) == Some(*feature);
+    let m = b.mesh();
+    let distance = |i: usize| solidcraft_kernel::edge_distance(&b.body, i, near).ok().flatten();
+    let mut candidates: Vec<(f64, usize, usize)> = Vec::new();
+    for (i, fs) in m.edge_faces.iter().enumerate() {
+        let [x, y] = fs.as_slice() else { continue };
+        let band = match (*x as usize, *y as usize) {
+            (x, y) if x == *face && made(y) => y,
+            (x, y) if y == *face && made(x) => x,
+            _ => continue,
+        };
+        if let Some(d) = distance(i) {
+            candidates.push((d, i, band));
+        }
+    }
+    candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let &(d, edge, band) = candidates.first()?;
+    let reach = pick_reach(b);
+    if candidates.get(1).is_some_and(|next| next.0 - d <= reach) {
+        return None;
+    }
+    // The band's width at the pick: from `near` to the blend face's nearest edge but those it
+    // shares with the kept face.
+    let width = m
+        .edge_faces
+        .iter()
+        .enumerate()
+        .filter(|(_, fs)| fs.contains(&(band as u32)) && !fs.contains(&(*face as u32)))
+        .filter_map(|(j, _)| distance(j))
+        .fold(f64::INFINITY, f64::min);
+    if !(width.is_finite() && d <= width / 2.0) {
+        return None;
+    }
+    let point = solidcraft_kernel::edge_closest_point(&b.body, edge, near).ok().flatten().unwrap_or(near);
+    Some(EdgeHit { edge, point, verified: false, on_point: d <= reach })
 }
 
 /// The piece a numbered edge name (`~k`) meant when its number finds no edge, but several edges
@@ -1766,9 +1864,44 @@ fn locate_face_with(st: &ModelState, name: &str, p: Vec3, round: bool) -> Option
             .or_else(|| replaced_side_line(st, name, p))
             .or_else(|| numbered_sheet_face(st, name, p))
             .or_else(|| numbered_rib_face(st, name, p))
-            .or_else(|| recover_positional_face(st, name, p)),
+            .or_else(|| recover_positional_face(st, name, p))
+            .or_else(|| lost_chain_blend_face(st, name, p)),
         Err(Miss::Several) => None,
     }
+}
+
+/// The face a stored blend face name `F{n}:blend(E)…` meant when its group (see
+/// [`qualified_group`]) has no member on any body (decision 33, as [`lost_chain_blend_edge`]
+/// for an edge): solidcore named every face of a chained chamfer or round after the chain's first
+/// edge, scx names each after its own. Only the faces feature n made are looked at: the one face
+/// of them the saved point `p` lies on (within the pick's reach, see [`on_face`]). A point on none
+/// of them, or on two, finds nothing.
+fn lost_chain_blend_face(st: &ModelState, name: &str, p: Vec3) -> Option<FaceHit> {
+    use crate::persistent_name::{Base, FaceName};
+    if !p.is_finite() {
+        return None;
+    }
+    let lost = FaceName::parse(name).ok()?;
+    let Base::Blend { feature, .. } = &lost.base else { return None };
+    let mut found: Option<FaceHit> = None;
+    for (bi, b) in st.bodies.iter().enumerate().filter(|(_, b)| !b.body.is_mesh()) {
+        let names = naming::names(b);
+        if group_has_members(&names, &qualified_group(&lost)) {
+            return None;
+        }
+        let parsed: Vec<Option<FaceName>> = names.faces.iter().map(|n| FaceName::parse(n).ok()).collect();
+        for (face, own) in parsed.iter().enumerate() {
+            if own.as_ref().and_then(FaceName::made_by) != Some(*feature) {
+                continue;
+            }
+            let Some((_, point)) = on_face(b, face, p) else { continue };
+            if found.is_some() {
+                return None;
+            }
+            found = Some(FaceHit { body: bi, face, point, verified: false, on_point: true });
+        }
+    }
+    found
 }
 
 /// The `F2` of a face named by its number among the faces feature `F2` made (`F2:face:1`): `None`
