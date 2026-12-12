@@ -4797,18 +4797,29 @@ fn write_export_file(path: &str, bytes: &[u8]) -> Result<()> {
 /// The full check of each of `bodies` (every body when empty): one line per body it fails or
 /// can't run on, naming what it found. Save and STEP export carry these as warnings and never
 /// refuse.
+///
+/// The bodies are checked at once on up to [`FULL_CHECK_THREADS`] threads, each under the
+/// caller's rigor, validation and stop token (`kernel::map_on_threads`), and the lines are in
+/// body order: a design's slowest body bounds the check, not the sum of them all.
 fn full_check_warnings(s: &Session, bodies: &[String]) -> Vec<String> {
     let state = s.model.state();
-    state
-        .bodies
-        .iter()
-        .filter(|b| bodies.is_empty() || bodies.contains(&b.name))
-        .filter_map(|b| match solidcraft_kernel::full_check_findings(&b.body) {
-            Ok(None) => None,
-            Ok(Some(found)) => Some(format!("{}: the full check finds:\n{found}", b.name)),
-            Err(e) => Some(format!("{}: the full check could not run: {e}", b.name)),
-        })
-        .collect()
+    let checked: Vec<&solidcraft_doc::ModelBody> = state.bodies.iter().filter(|b| bodies.is_empty() || bodies.contains(&b.name)).collect();
+    let found = solidcraft_kernel::map_on_threads(&checked, FULL_CHECK_THREADS, |b| solidcraft_kernel::full_check_findings(&b.body));
+    checked.iter().zip(found).filter_map(|(b, found)| full_check_line(&b.name, found)).collect()
+}
+
+/// At most this many bodies' full checks run at once ([`full_check_warnings`]).
+const FULL_CHECK_THREADS: usize = 8;
+
+/// The warning line for body `name`'s full check (`None` from a worker that failed: the check
+/// could not run), or `None` when it passes.
+fn full_check_line(name: &str, found: Option<solidcraft_kernel::Result<Option<String>>>) -> Option<String> {
+    match found {
+        Some(Ok(None)) => None,
+        Some(Ok(Some(found))) => Some(format!("{name}: the full check finds:\n{found}")),
+        Some(Err(e)) => Some(format!("{name}: the full check could not run: {e}")),
+        None => Some(format!("{name}: the full check could not run: it failed in the kernel")),
+    }
 }
 
 fn prove_for_export(s: &Session, bodies: &[String]) -> Result<Vec<String>> {
@@ -10720,5 +10731,34 @@ Shape { geometry Box { size 2 2 2 } }",
         let (other, _, read) = open(Session::default(), Validation::Off);
         assert_eq!((other.model.recomputed > 0, read), (true, 1), "a kept model not taken: the stale cache is read and compared");
         assert_eq!(volumes(&other), volumes(&first));
+    }
+
+    /// The full checks run at once on several bodies give the lines checking them one after
+    /// another gives, in body order (and only for the bodies asked).
+    #[test]
+    fn full_check_warnings_in_parallel_are_the_serial_ones_in_body_order() {
+        let mut s = Session::default();
+        for (i, name) in ["A", "B", "C", "D", "E", "F"].into_iter().enumerate() {
+            let x = 30.0 * i as f64;
+            s.execute("solid.box", &json!({"length": 10, "width": 10, "height": 10, "corner": [x, 0, 0], "body_name": name})).unwrap();
+            s.execute("solid.fillet", &json!({"body": name, "edges": [[x + 5.0, 0, 10]], "radius": 2})).unwrap();
+        }
+        let serial = |bodies: &[String]| -> Vec<String> {
+            let state = s.model.state();
+            state
+                .bodies
+                .iter()
+                .filter(|b| bodies.is_empty() || bodies.contains(&b.name))
+                .filter_map(|b| super::full_check_line(&b.name, Some(solidcraft_kernel::full_check_findings(&b.body))))
+                .collect()
+        };
+        assert_eq!(super::full_check_warnings(&s, &[]), serial(&[]));
+        let some = vec!["E".to_string(), "B".to_string()];
+        assert_eq!(super::full_check_warnings(&s, &some), serial(&some));
+        assert_eq!(
+            super::full_check_line("Pin", Some(Ok(Some("FacesCross: f1 f2".into())))).as_deref(),
+            Some("Pin: the full check finds:\nFacesCross: f1 f2")
+        );
+        assert!(super::full_check_line("Pin", None).is_some_and(|l| l.contains("could not run")));
     }
 }
