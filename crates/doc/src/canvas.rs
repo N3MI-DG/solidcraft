@@ -222,6 +222,22 @@ impl crate::Document {
         }
     }
 
+    /// Whether any canvas is placed on a face of body `body` by its name.
+    pub fn canvases_on_body(&self, body: &str) -> bool {
+        self.canvases.iter().any(|c| crate::face_anchor::plane_face_anchor(&c.plane).is_some_and(|a| a.target.body == body))
+    }
+
+    /// Every canvas placed on a face of body `old` is placed on it as `new`, whichever body the
+    /// face is on now: once a body's split pieces follow its rename (decision 34), a canvas left on
+    /// the old name, on a face one of them took, finds that face under the new name.
+    pub fn rename_canvas_body_everywhere(&mut self, old: &str, new: &str) {
+        for c in &mut self.canvases {
+            if let Some(plane) = crate::clipboard::renamed_face_plane(&c.plane, old, new) {
+                c.plane = plane;
+            }
+        }
+    }
+
     /// Whether `c` follows a sketch the timeline is rolled back past (#24326): the canvas takes
     /// its place in history from that sketch, so it is not shown until the sketch is.
     pub fn canvas_rolled_back(&self, c: &Canvas) -> bool {
