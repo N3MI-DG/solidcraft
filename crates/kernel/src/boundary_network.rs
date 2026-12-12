@@ -89,6 +89,14 @@ fn describe(e: BridgeError, u: &[BoundaryCurve], v: &[BoundaryCurve]) -> KernelE
         BridgeError::Curves { .. } => invalid("a boundary surface needs two curves in one direction, or crossing curves".into()),
         BridgeError::NoSharedEdge => invalid("the surface shares no edge with the body it joins".into()),
         BridgeError::Unsupported(why) => invalid(format!("not supported yet: {why:?}")),
+        // PF3068: the surface's boundaries are certified within the document's resolution of its
+        // curves before it is joined; past it, it is not sewn on.
+        BridgeError::GapPastZone { gap, stations } => invalid(format!(
+            "the surface's edges stray {} to {} mm from its curves (read at {stations} stations), more than the model's resolution, \
+             so it is not joined to them; curves that meet the faces they join and change direction smoothly fit closer",
+            crate::blend::trimmed_mm(gap.lower()),
+            crate::blend::trimmed_mm(gap.upper())
+        )),
         other => invalid(format!("boundary surface: {other}")),
     }
 }
