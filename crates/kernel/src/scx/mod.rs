@@ -482,6 +482,7 @@ impl HeldKernel for ScxKernel {
                 let rule = scx_boolean::Rule { solid: &*solid, faces: scx_boolean::Faces::Where(&*faces) };
                 scx_boolean::combine(&sa, &sb, &rule, cx).map_err(|e| failed("boolean", e))
             })?;
+            removed_notices(&done.report.warnings);
             if done.body.faces().len() == 0 {
                 return Ok(None);
             }
@@ -755,6 +756,39 @@ pub(crate) fn squeezed_operands(
     let b = scx_repair::squeezed_into(b, a, cx)?.body;
     let a = scx_repair::squeezed_into(a, &b, cx)?.body;
     Ok((a, b))
+}
+
+/// A feature notice for each kind of region an operation left out as thinner than the model's
+/// resolution (scx's `FeatureRemoved` warnings, decisions 17 and 32; a rim strip beside a rod a
+/// hair into a thread, PF3006): what it did, and how many times. The body is valid all the same.
+fn removed_notices(warnings: &[scx_brep::op::Warning]) {
+    use scx_brep::op::{Removal, WarningKind};
+    let mut opened = 0usize;
+    let mut closed = 0usize;
+    let mut collapsed = 0usize;
+    let mut other = 0usize;
+    for w in warnings {
+        match w.kind {
+            WarningKind::FeatureRemoved { how: Removal::Opened } => opened += 1,
+            WarningKind::FeatureRemoved { how: Removal::Closed } => closed += 1,
+            WarningKind::FeatureRemoved { how: Removal::Collapsed } => collapsed += 1,
+            WarningKind::FeatureRemoved { .. } => other += 1,
+            _ => {}
+        }
+    }
+    let times = |n: usize| if n == 1 { String::new() } else { format!(" ({n} places)") };
+    if opened > 0 {
+        crate::validation::notice(format!("a wall thinner than the model's resolution was opened{}", times(opened)));
+    }
+    if closed > 0 {
+        crate::validation::notice(format!("a gap thinner than the model's resolution was closed{}", times(closed)));
+    }
+    if collapsed > 0 {
+        crate::validation::notice(format!("a face narrower than the model's resolution was merged into the faces beside it{}", times(collapsed)));
+    }
+    if other > 0 {
+        crate::validation::notice(format!("a region thinner than the model's resolution was left out{}", times(other)));
+    }
 }
 
 /// A body of sheets only: some face, and no solid region.
