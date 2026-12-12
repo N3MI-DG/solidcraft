@@ -1326,12 +1326,21 @@ fn an_older_face_extrude_saved_by_its_outline_curves_opens_as_the_whole_face() {
     assert!((got - want).abs() < want * 1e-6, "{got} vs {want}");
 }
 
+/// Test change (the owner's ruling 3, scx PF2957 slice 1, gate 764). The test split the cylinder
+/// off the slab by shrinking it to d = 40, where it touched the slab along the line x = 50 alone,
+/// and the join left it a body of its own. A union now closes such a line crevice: at d = 40 the
+/// join is one body (asserted below). So the piece is now split off by a cut, as a cut leaving
+/// pieces does under ruling B: a box x 45…55, y −60…−60 + w, z −10…20, made after the join and
+/// before the pads. At w = 20 it only notches the slab's corner (y −50…−40, 500 mm³), clear of
+/// the cylinder (y −30…30); at w = 120 it cuts right through between the slab and the cylinder,
+/// so the cylinder's side beyond x = 55 is a piece of its own, which the pads must follow.
 #[test]
 fn a_face_attachment_follows_its_face_into_the_piece_a_join_splits_off() {
     // A 100 x 100 x 10 slab (x and y −50…50) and a cylinder of diameter d round (70, 0), z −10…20,
-    // joined; both of the cylinder's caps then face-extruded 5 mm outward.
+    // joined, a cut of width w; both of the cylinder's caps then face-extruded 5 mm outward.
     let mut s = Session::default();
     run(&mut s, "parameters.add", json!({"name": "d", "expression": "60 mm"}));
+    run(&mut s, "parameters.add", json!({"name": "w", "expression": "20 mm"}));
     run(&mut s, "sketch.create", json!({"plane": "XY"}));
     run(&mut s, "sketch.rectangle.two_point", json!({"p0": [-50, -50], "p1": [50, 50]}));
     run(&mut s, "sketch.finish", json!({}));
@@ -1341,6 +1350,7 @@ fn a_face_attachment_follows_its_face_into_the_piece_a_join_splits_off() {
     run(&mut s, "sketch.circle.center", json!({"center": [70, 0], "radius": "d/2"}));
     run(&mut s, "sketch.finish", json!({}));
     run(&mut s, "solid.extrude", json!({"distance": 30, "direction": "symmetric", "operation": "join"}));
+    run(&mut s, "solid.box", json!({"length": 10, "width": "w", "height": 30, "corner": [45, -60, -10], "operation": "cut", "targets": ["Body1"]}));
     let top = run(&mut s, "solid.extrude", json!({"face": [70, 0, 20], "distance": 5, "operation": "join", "name": "Top pad"}))["feature"]
         .as_u64()
         .unwrap();
@@ -1353,17 +1363,25 @@ fn a_face_attachment_follows_its_face_into_the_piece_a_join_splits_off() {
     };
     let sketches = [sketch_of(&s, top), sketch_of(&s, bottom)];
     let total = |s: &Session| -> f64 { s.model.state().bodies.iter().map(|b| solidcraft_kernel::measure(&b.body).unwrap().volume).sum() };
+    // The segment of the circle of radius 30 beyond a chord `a` from its centre.
+    let segment = |a: f64| 900.0 * (a / 30.0).det_acos() - a * (900.0 - a * a).sqrt();
     // d = 60: the disc (A = 900 pi) overlaps the slab's x ≤ 50 in a segment 20 from its centre,
     // O = 900 acos(2/3) − 20 sqrt(500). Slab 100000, cylinder 30 A less the 10 O inside the
-    // slab, two pads 5 A each: 100000 + 40 A − 10 O.
+    // slab, two pads 5 A each: 100000 + 40 A − 10 O, less the 500 the cut notches.
     let a = 900.0 * PI;
     let o = 900.0 * (2.0f64 / 3.0).det_acos() - 20.0 * 500.0f64.sqrt();
     s.refresh();
-    let want = 100_000.0 + 40.0 * a - 10.0 * o;
-    assert!((total(&s) - want).abs() < want * 1e-6, "{} vs {want}", total(&s));
-    // d = 40: the cylinder touches the slab along the line x = 50 alone, so the join splits it off
-    // into a body of its own with both caps. The pads stay on its caps: 100000 + 40 (400 pi).
+    let joined = 100_000.0 + 40.0 * a - 10.0 * o - 500.0;
+    assert!((total(&s) - joined).abs() < joined * 1e-6, "{} vs {joined}", total(&s));
+    // d = 40: the cylinder touches the slab along the line x = 50 alone, and the union closes the
+    // crevice there (ruling 3): one body.
     run(&mut s, "parameters.change", json!({"name": "d", "expression": "40 mm"}));
+    s.refresh();
+    assert!(s.model.results.iter().all(|r| r.error.is_none()), "{:?}", s.model.results);
+    assert_eq!(s.model.state().bodies.len(), 1, "a line touch joins into one body");
+    run(&mut s, "parameters.change", json!({"name": "d", "expression": "60 mm"}));
+    // w = 120: the cut parts the cylinder beyond x = 55 (15 from its centre) from the slab.
+    run(&mut s, "parameters.change", json!({"name": "w", "expression": "120 mm"}));
     s.refresh();
     for id in sketches {
         let result = s.model.results.iter().find(|r| r.id == id).unwrap();
@@ -1377,21 +1395,29 @@ fn a_face_attachment_follows_its_face_into_the_piece_a_join_splits_off() {
     let state = s.model.state();
     let names: Vec<&str> = state.bodies.iter().map(|b| b.name.as_str()).collect();
     assert_eq!(names.len(), 2, "{names:?}");
-    // The slab keeps its name; the piece is named after it, as a cut's pieces are.
-    let piece = state.bodies.iter().find(|b| b.name.starts_with("Body1 (")).unwrap_or_else(|| panic!("{names:?}"));
-    // The cylinder and its pads: 40 (400 pi).
+    // One piece keeps the body's name, the other is named after it, as a cut's pieces are; the
+    // cylinder's piece is the one beyond the cut (x ≥ 55).
+    assert!(names.contains(&"Body1") && names.contains(&"Body1 (1)"), "{names:?}");
+    let piece = state
+        .bodies
+        .iter()
+        .find(|b| solidcraft_kernel::measure(&b.body).is_ok_and(|m| m.bbox.min.x > 54.0))
+        .unwrap_or_else(|| panic!("{names:?}"));
+    // The piece: the disc beyond the chord 15 from its centre, 30 high and two 5 mm pads on it.
+    let beyond = a - segment(15.0);
     let v = solidcraft_kernel::measure(&piece.body).unwrap().volume;
-    assert!((v - 16_000.0 * PI).abs() < 16_000.0 * PI * 1e-6, "{v}");
+    assert!((v - 40.0 * beyond).abs() < 40.0 * beyond * 1e-6, "{v} vs {}", 40.0 * beyond);
     let planes: Vec<f64> = sketches.iter().map(|id| state.sketch(*id).unwrap().plane.origin.z).collect();
     assert!((planes[0] - 20.0).abs() < 1e-9 && (planes[1] + 10.0).abs() < 1e-9, "{planes:?}");
-    let want = 100_000.0 + 40.0 * 400.0 * PI;
+    // The slab less the cut's x 45…50, with the cylinder's part short of x = 45 (its segment 25
+    // from the centre) standing 20 above and below the slab.
+    let want = 95_000.0 + 20.0 * segment(25.0) + 40.0 * beyond;
     assert!((total(&s) - want).abs() < want * 1e-6, "{} vs {want}", total(&s));
-    // Back to 60: the piece is part of the slab's body again, and so are the caps.
-    run(&mut s, "parameters.change", json!({"name": "d", "expression": "60 mm"}));
+    // Back to 20: the piece is part of the slab's body again, and so are the caps.
+    run(&mut s, "parameters.change", json!({"name": "w", "expression": "20 mm"}));
     s.refresh();
     assert!(s.model.results.iter().all(|r| r.error.is_none()), "{:?}", s.model.results);
-    let want = 100_000.0 + 40.0 * a - 10.0 * o;
-    assert!((total(&s) - want).abs() < want * 1e-6, "{} vs {want}", total(&s));
+    assert!((total(&s) - joined).abs() < joined * 1e-6, "{} vs {joined}", total(&s));
 }
 
 #[test]

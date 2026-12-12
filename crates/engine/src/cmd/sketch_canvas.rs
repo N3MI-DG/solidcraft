@@ -1004,8 +1004,15 @@ mod tests {
         check(&s);
     }
 
-    /// A piece a join split off a body is named after it, so a canvas on the piece follows the
-    /// body's rename.
+    /// A piece split off a body is named after it, so a canvas on the piece follows the body's
+    /// rename.
+    ///
+    /// Test change (the owner's ruling 3, scx PF2957 slice 1, gate 764): the piece was split off by
+    /// shrinking the cylinder to d = 40, where it touched the slab along a line alone and the join
+    /// left it apart; a union now closes such a crevice, one body. The piece is now split off by a
+    /// cut (as a cut leaving pieces does under ruling B): a box x 45…55 through the slab and the
+    /// cylinder's side, which leaves the cylinder beyond x = 55 a body of its own, its top cap (and
+    /// the canvas on it) at z = 20.
     #[test]
     fn a_canvas_on_a_piece_a_join_splits_off_follows_the_body_rename() {
         let mut s = Session::default();
@@ -1021,8 +1028,8 @@ mod tests {
             ("sketch.finish", json!({})),
             ("solid.extrude", json!({"distance": 30, "direction": "symmetric", "operation": "join"})),
             ("canvas.decal", json!({"path": png(40, 20), "face": [70, 0, 20], "width": 8})),
-            // The cylinder touches the slab along a line alone: a body of its own.
-            ("parameters.change", json!({"name": "d", "expression": "40 mm"})),
+            // The cut parts the cylinder's side beyond x = 55 from the slab: a body of its own.
+            ("solid.box", json!({"length": 10, "width": 120, "height": 30, "corner": [45, -60, -10], "operation": "cut", "targets": ["Body1"]})),
         ] {
             s.execute(command, &params).unwrap_or_else(|e| panic!("{command}: {e}"));
         }
