@@ -214,6 +214,12 @@ pub(super) fn refusal(what: &str, chamfer_scale: bool, e: &InsertError) -> Kerne
             let note = if chamfer_scale { String::new() } else { format!("; {}", crate::blend::largest_fit_note(word, *fits)) };
             KernelError::TooLarge(format!("the {what} is larger than the faces beside its edges allow ({e}){note}"))
         }
+        // The same refusals where scx names no size that builds (PF3343: a fit is named only
+        // where the blend builds at it): still too large, with no size offered.
+        InsertError::Plan(scx_blend::PlanError::Trace {
+            cause: scx_blend::TraceError::TooTight { .. } | scx_blend::TraceError::OffsetCollapses { .. } | scx_blend::TraceError::RollsPastEnd { .. },
+            ..
+        }) => KernelError::TooLarge(format!("the {what} is larger than the faces beside its edges allow ({e})")),
         // A varying round whose balls fold over one another: its radius is too large there.
         InsertError::Plan(scx_blend::PlanError::Trace {
             cause: scx_blend::TraceError::Blend { cause: scx_surface::blend::BlendError::BallsFold { .. } },
