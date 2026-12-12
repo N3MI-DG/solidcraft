@@ -6632,8 +6632,11 @@ Shape { geometry Box { size 2 2 2 } }",
             }
             assert!(!s.doc.certify_geometry, "a new design: off");
             let unchecked = marked(&s);
-            // scx proves every face it builds, the round's too: none is left unchecked.
-            assert_eq!(unchecked, 0, "built off, scx leaves no face unchecked");
+            // Test change (decision 8): this read "scx proves every face it builds", from a stub
+            // that marked no face. Built off, scx defers the round's refinement-only proofs
+            // (`Proofs::Defer`) and its records say so: the round's faces are marked, as the doc
+            // comment above has it.
+            assert!(unchecked > 0, "built off, the round is marked");
             let face = s.execute("model.faces", &json!({"body": "S"})).unwrap()["faces"][0]["name"].as_str().unwrap().to_string();
             let exports = [
                 ("file.export", json!({"path": path})),

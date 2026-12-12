@@ -158,14 +158,17 @@ impl Proved {
 
 impl crate::Body {
     /// The faces the kernel built with [`Rigor::Fast`] and has not proved
-    /// ([`Certainty::Unchecked`]): none, since scx proves every face it builds.
+    /// ([`Certainty::Unchecked`]), in face order: those whose scx records are Sampled or Deferred
+    /// (a skipped gap proof on an edge or vertex of the face, or the face's own skipped fit
+    /// proof). Read from the body's records, so it costs no check; none for a body built
+    /// certified, a mesh body or another kernel's.
     #[must_use]
     pub fn unchecked_faces(&self) -> Vec<usize> {
-        Vec::new()
+        self.scx_held().map(crate::scx::queries::unchecked).unwrap_or_default()
     }
 
-    /// This body with `faces` unchecked, as a saved model reports them: scx proves every face it
-    /// holds, so the body as it is.
+    /// This body with `faces` unchecked, as a saved model reports them. The body's records come
+    /// back with it (`scx_record`) and say which faces are unchecked, so the body as it is.
     #[must_use]
     pub fn with_unchecked_faces(self, faces: Vec<usize>) -> crate::Body {
         let _ = faces;
@@ -173,15 +176,29 @@ impl crate::Body {
     }
 
     /// Proves the body's unchecked faces, `faces` of them or every one: what an export, a check
-    /// on request and a feature run again certified ask before they read the body as proved. scx
-    /// leaves no face unchecked, so the answer is empty and comes at once.
+    /// on request and a feature run again certified ask before they read the body as proved.
+    /// scx's full check under `Proofs::Prove` proves every bound it reads, a Deferred record's
+    /// too: where it proves the body (finds nothing and leaves nothing undecided), each face
+    /// looked at is [`Certainty::Proved`], else [`Certainty::Unchecked`], kept as built. The
+    /// records are the body's and stay as they are, so the faces stay marked. A body with no
+    /// unchecked face answers at once.
     ///
     /// # Errors
     ///
-    /// None today; kept for a kernel that leaves faces unchecked.
+    /// The check's own failure (cancelled, or scx could not run it).
     pub fn prove(&self, faces: Option<&[usize]>) -> crate::Result<Proved> {
-        let _ = faces;
-        Ok(Proved::default())
+        let open = self.unchecked_faces();
+        let looked: Vec<usize> = match faces {
+            Some(f) => open.into_iter().filter(|x| f.contains(x)).collect(),
+            None => open,
+        };
+        if looked.is_empty() {
+            return Ok(Proved::default());
+        }
+        let held = self.scx_held()?;
+        let proved = crate::scx::queries::proves_under_prove(held).map_err(crate::KernelError::from)?;
+        let certainty = if proved { Certainty::Proved } else { Certainty::Unchecked };
+        Ok(Proved { faces: looked.into_iter().map(|f| (f, certainty)).collect() })
     }
 }
 

@@ -105,10 +105,12 @@ Each entry says:
 ### 8. "Certify geometry" off runs scx's fast mode
 - **Before:** on solidcore it skipped proofs, and blends were proved later.
 - **Now:** each scx call runs under `Proofs::Defer`. Refinement-only proofs are deferred; every proof that decides a result still runs, so shapes are the same. Faces built that way report as Unchecked.
-  - Not yet: proving them later at export (`scx_brep::op::settle`).
+  - Which faces: read from the body's records (`Body::unchecked_faces`): a face with a Sampled or Deferred record on it, on one of its edges or vertices, or its own skipped fit proof (`Owed::OffsetFit`, PF3341). No check runs to list them, and the model cache keeps them with the body's records.
+  - Proving them (`Body::prove`: a check on request, `diagnostics.validation` with `prove`, and an export with the setting on): scx's full check under `Proofs::Prove`, which proves every bound it reads, Deferred records' too. Where it proves the body, each face looked at is Proved, else Unchecked and kept as built. The records are not rewritten, so the faces stay marked; a feature is never run again certified for them (decision 16).
+  - An export with the setting off writes the bodies as built and proves nothing. From scx gate 776 the writers say which faces they wrote sampled or deferred (`Written` with its `Provenance`): the export's notes take that list then, in place of the check.
 - **Decided:** Brett asked for fast mode wired in, 2026-12-09.
-- **Tracking:** commit cc848c3a58.
-- **Status:** done, except proving at export.
+- **Tracking:** commit cc848c3a58; the marking and proof, branch scx-unchecked (2026-12-12). Until then `unchecked_faces` was a stub that marked no face, so PF3341 looked like scx's.
+- **Status:** done. Export provenance follows at gate 776.
 
 ### 16. A feature refused with "Certify geometry" off is not run again certified
 - **Before:** on solidcore, a feature that failed in fast mode ran again certified, except for a few error types measured to fail the same way, because solidcore's proofs could refine a failure away.
@@ -116,6 +118,7 @@ Each entry says:
 - **Decided:** the coordinator, on the scx proofs contract, 2026-12-10.
 - **Why:** each refusal took twice as long. The sliver-rim round's two fillets refused after 39 s and 66 s, then again, the same way.
 - **Tracking:** `proofs_cannot_change` in `crates/doc/src/eval.rs`.
+- **Unchecked faces (2026-12-12):** a feature built off whose faces stay Unchecked is not run again certified either: `Body::prove` checks the body under `Proofs::Prove` and reports what held; the feature's result stands as built (decision 8).
 - **Status:** done (the numbers are in the order decided, not by section).
 
 ### 19. App maths' transcendental functions are scx's correctly rounded ones

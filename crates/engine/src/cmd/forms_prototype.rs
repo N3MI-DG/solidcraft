@@ -7063,7 +7063,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "SolidCraft: Body::unchecked_faces is a stub that lists none (kernel rigor.rs), so Defer's deferred offset fits (scx PF3341) are not read; asked the coordinator"]
     fn a_finished_form_moved_into_a_component_shells_under_its_own_names() {
         // #24961, as a new design runs it: "Certify geometry" off. A long box has straight seams.
         solidcraft_kernel::rigor::following_designs(|| {

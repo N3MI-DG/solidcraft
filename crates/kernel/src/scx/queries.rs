@@ -567,37 +567,57 @@ fn validity(found: &scx_check::Findings) -> Validity {
     Validity::Warned(format!("scx check {}", warn.join("\n")))
 }
 
-pub(crate) fn prove(b: &ScxBody, faces: Option<&[u64]>) -> Option<Result<Vec<(u64, Certainty)>, BackendError>> {
-    // A face is Unchecked where an edge or vertex on it carries a Sampled accuracy record (a
-    // build kept a sampled answer, `scx_brep::op::sampled_warnings`) or a Deferred one (built
-    // with "Certify geometry" off, scx's `Proofs::Defer`, `scx_brep::op::deferred`); every other
-    // face is Proved.
+/// The faces of `b` (indices, in order) whose records are not proved: a face, or an edge or
+/// vertex on it, carries a Sampled accuracy record (a build kept a sampled answer,
+/// `scx_brep::op::sampled_warnings`) or a Deferred one (built with "Certify geometry" off,
+/// scx's `Proofs::Defer`, `scx_brep::op::deferred`: a skipped gap proof on an edge or vertex,
+/// or a face's skipped fit proof, `Owed::OffsetFit`, PF3341).
+pub(crate) fn unchecked(b: &ScxBody) -> Vec<usize> {
     let ids = b.ids();
-    let mut sampled = std::collections::BTreeSet::new();
-    let mut edge_faces = |e: scx_brep::EdgeId| {
+    let mut faces = std::collections::BTreeSet::new();
+    let edge_faces = |faces: &mut std::collections::BTreeSet<usize>, e: scx_brep::EdgeId| {
         if let Some(edge) = b.body.edge(e) {
-            sampled.extend(edge.fins().filter_map(|fin| ids.face_index(fin.face)));
+            faces.extend(edge.fins().filter_map(|fin| ids.face_index(fin.face)));
         }
     };
     let entities = scx_brep::op::sampled_warnings(&b.body).into_iter().map(|w| w.entity).chain(scx_brep::op::deferred(&b.body).into_iter().map(|(e, _)| e));
     for entity in entities {
         match entity {
-            Entity::Edge(e) => edge_faces(e),
+            Entity::Face(f) => faces.extend(ids.face_index(f)),
+            Entity::Edge(e) => edge_faces(&mut faces, e),
             Entity::Vertex(v) => {
                 let edges: Vec<scx_brep::EdgeId> = b.body.vertex(v).map(|x| x.edges().map(|e| e.id()).collect()).unwrap_or_default();
                 for e in edges {
-                    edge_faces(e);
+                    edge_faces(&mut faces, e);
                 }
             }
             _ => {}
         }
     }
+    faces.into_iter().collect()
+}
+
+/// Whether scx's full check of `b`, under `Proofs::Prove`, proves it: every bound it reads,
+/// a Deferred record's too, is proved, and it finds nothing (a vertex that is not manifold
+/// alone aside, as the per-feature check passes it). `Err` where the check cannot run.
+pub(crate) fn proves_under_prove(b: &ScxBody) -> Result<bool, BackendError> {
+    let found = crate::rigor::with_rigor(crate::rigor::Rigor::Certified, || with_cx(|cx| scx_check::check(&b.body, cx, scx_check::Scope::Full)));
+    match found {
+        Ok(found) => Ok(found.undecided.is_empty() && found.unchecked.is_empty() && found.list.iter().all(|f| matches!(f, scx_check::Finding::VertexNotManifold { .. }))),
+        Err(scx_check::CheckError::Cancelled) => Err(BackendError::Cancelled("scx check".into())),
+        Err(e) => Err(BackendError::Failed(format!("scx check: {e:?}"))),
+    }
+}
+
+pub(crate) fn prove(b: &ScxBody, faces: Option<&[u64]>) -> Option<Result<Vec<(u64, Certainty)>, BackendError>> {
+    // A face is Unchecked where its records are not proved ([`unchecked`]); every other face is
+    // Proved.
+    let open: std::collections::BTreeSet<u64> = unchecked(b).into_iter().map(|f| f as u64).collect();
     let all: Vec<u64> = match faces {
         Some(f) => f.to_vec(),
-        None => (0..ids.faces.len() as u64).collect(),
+        None => (0..b.ids().faces.len() as u64).collect(),
     };
-    let certainty = |f: u64| if usize::try_from(f).is_ok_and(|f| sampled.contains(&f)) { Certainty::Unchecked } else { Certainty::Proved };
-    Some(Ok(all.into_iter().map(|f| (f, certainty(f))).collect()))
+    Some(Ok(all.into_iter().map(|f| (f, if open.contains(&f) { Certainty::Unchecked } else { Certainty::Proved })).collect()))
 }
 
 /// The model cache's form of an scx body: scx's own record (`scx_record`) under a header that
