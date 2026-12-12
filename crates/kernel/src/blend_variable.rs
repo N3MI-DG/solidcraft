@@ -811,10 +811,15 @@ mod tests {
         removed_by_balls(len, &|u| law.eval(u), &open, &[])
     }
 
-    /// The volume of a fine tessellation: at a blend closed to a point `measure` takes a
-    /// coarser mesh of the blend, a few mm³ off on these parts.
+    /// The body's exact volume (`measure`, scx's integral over the B-rep).
+    ///
+    /// Test change (scx PF3378, gate 764): this was the volume of a 5e-4 mm chord mesh, from when
+    /// `measure` took a coarser mesh at a blend closed to a point. A B-rep's volume is the exact
+    /// integral; a display mesh that leaves a face out (a hole the plan names, decision 30) is
+    /// short by that face's share, which is what failed here (5552.5 against 5957.7). Measured
+    /// exactly, the tests' bounds are unchanged.
     fn fine_volume(b: &Body) -> f64 {
-        b.mesh(&crate::MeshTolerance::chord(5e-4)).unwrap().measure().volume
+        crate::measure(b).unwrap().volume
     }
 
     /// A taper on the top front edge of a wedge, whose top face narrows to a point, and of a
