@@ -6114,6 +6114,7 @@ dependencies = [
  "scx-num",
  "scx-planar",
  "scx-record",
+ "scx-surface",
 ]
 
 [[package]]
