@@ -365,14 +365,25 @@ pub(super) fn decode(bytes: &[u8]) -> Result<StepImport> {
     for h in kept.check.iter().flat_map(|c| &c.healed) {
         heal_breps.push(take(&mut rest, h.bytes)?);
     }
-    let shares = kept
-        .shares
-        .iter()
-        .map(|len| Ok(crate::DisplayShare::new(crate::decode_native_body(&take(&mut rest, *len)?)?)))
-        .collect::<Result<Vec<_>>>()?;
+    let mut share_breps = Vec::with_capacity(kept.shares.len());
+    for len in &kept.shares {
+        share_breps.push(take(&mut rest, *len)?);
+    }
     if !rest.is_empty() {
         return Err(invalid("bytes after the last body"));
     }
+    // Every B-rep decoded, each told to the watch as done ("stored", done of all of them).
+    let total = body_breps.len() + heal_breps.len() + share_breps.len();
+    let decoded = crate::watch::Counter::new("stored", total);
+    let decode_body = |brep: &[u8]| -> Result<crate::Body> {
+        if crate::watch::cancelled() {
+            return Err(crate::watch::cancelled_error("STEP import"));
+        }
+        let body = crate::decode_native_body(brep);
+        decoded.add();
+        body
+    };
+    let shares = share_breps.iter().map(|b| decode_body(b).map(crate::DisplayShare::new)).collect::<Result<Vec<_>>>()?;
     let shared = |body: crate::Body, share: Option<(usize, [[f64; 4]; 4])>| -> Result<crate::Body> {
         Ok(match share {
             Some((index, t)) => body.with_display_share(shares.get(index).ok_or_else(|| invalid("shared part index"))?, t),
@@ -381,7 +392,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<StepImport> {
     };
     let mut bodies = Vec::with_capacity(count);
     for (b, brep) in kept.bodies.into_iter().zip(body_breps) {
-        let body = shared(crate::decode_native_body(&brep)?, b.share)?;
+        let body = shared(decode_body(&brep)?, b.share)?;
         bodies.push(ImportedBody {
             source_item: b.source_item,
             face_origin: b.face_origin,
@@ -405,7 +416,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<StepImport> {
                 if h.index >= count {
                     return Err(invalid("healed body index"));
                 }
-                let body = shared(crate::decode_native_body(&brep)?, h.share)?;
+                let body = shared(decode_body(&brep)?, h.share)?;
                 healed.push(HealedBody { index: h.index, body, face_origin: h.face_origin, face_source: h.face_source });
             }
             ImportChecks::ended(check.issues, healed)

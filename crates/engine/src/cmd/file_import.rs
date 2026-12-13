@@ -495,6 +495,12 @@ pub(crate) fn realign_imports(doc: &mut solidcraft_doc::Document) -> Vec<std::sy
     if targets.is_empty() {
         return Vec::new();
     }
+    // The reads are the work of the features they belong to, counted as the rebuild's: the card
+    // says which feature of how many is read and how far, from the start of the open.
+    let features = doc.features.len();
+    if let Some(&first) = targets.first() {
+        solidcraft_doc::progress::reading_ahead(first, features);
+    }
     #[cfg(not(target_arch = "wasm32"))]
     let cores = std::thread::available_parallelism().map(usize::from).unwrap_or(1);
     #[cfg(target_arch = "wasm32")]
@@ -577,6 +583,7 @@ pub(crate) fn realign_imports(doc: &mut solidcraft_doc::Document) -> Vec<std::sy
     }
     let mut reads = Vec::with_capacity(targets.len());
     for idx in targets {
+        solidcraft_doc::progress::reading_ahead(idx, features);
         let f = &mut doc.features[idx];
         let FeatureKind::Import { step, records, .. } = &f.kind else { continue };
         // A file that doesn't read fails the feature when it is evaluated, which reports it.

@@ -469,11 +469,8 @@ fn step_error_message(e: &scx_step::StepError) -> String {
 }
 
 fn import_bodies(ex: &Exchange, opts: &scx_step::ReadOptions, workers: usize) -> std::result::Result<Built, scx_step::StepError> {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     let mut read = scx_step::read(ex, opts)?;
-    let total = read.bodies.len();
-    let done = AtomicUsize::new(0);
-    let watch = crate::watch::current();
+    let counter = crate::watch::Counter::new("converting", read.bodies.len());
     let made = crate::par::map_on_threads(&read.bodies, workers.max(1), |body| {
         // Once the work is stopped no further body is started (scx's own import does the same),
         // and none is reported done.
@@ -483,10 +480,7 @@ fn import_bodies(ex: &Exchange, opts: &scx_step::ReadOptions, workers: usize) ->
         // On a worker thread: the span says which item of the file it builds (#22473).
         let _span = solidcraft_profile::span("import", "step.body").arg("item", format_args!("#{}", body.entity));
         let made = crate::scx::with_cx(|cx| scx_step::build_body(ex, body, opts, cx));
-        let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-        if let Some(w) = &watch {
-            w.progress("converting", n, total);
-        }
+        counter.add();
         made
     });
     let mut built = Vec::new();
@@ -811,7 +805,15 @@ impl Reading {
         // The check of each part, once per class of its placements ([`check_class`]).
         let mut jobs: Vec<checks::Job> = Vec::new();
         let mut job_of: HashMap<(u64, Option<[u64; 16]>), usize> = HashMap::new();
-        for slot in &slots {
+        let watch = crate::watch::current();
+        let placing = |n: usize| {
+            if let Some(w) = &watch {
+                w.progress("placing", n, slots.len());
+            }
+        };
+        placing(0);
+        for (n, slot) in slots.iter().enumerate() {
+            placing(n);
             if crate::watch::cancelled() {
                 return Err(crate::watch::cancelled_error("STEP import"));
             }
@@ -903,6 +905,7 @@ impl Reading {
                 layer: self.layers.get(&item).or_else(|| rep_of.get(&item).and_then(|r| self.layers.get(r))).cloned(),
             });
         }
+        placing(slots.len());
         // Each part's metadata (its product definition's fields and properties), and what
         // reading them left out.
         let properties = metadata::Properties::index(&self.ex);

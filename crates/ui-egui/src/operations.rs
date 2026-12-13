@@ -414,19 +414,36 @@ fn evaluation_steps(progress: &solidcraft_engine::doc::progress::Progress) -> Op
 /// Steps per feature in [`overall_steps`]: the share of the feature it is on.
 const PER_FEATURE: usize = 1000;
 
+/// Where a stage of a feature's long work lies within the feature's share of the bar, in
+/// thousandths of it: a STEP import reads its bytes, converts its parts and places them, one
+/// after the other, so the bar doesn't go back between them. Work taken from what an earlier read
+/// kept (`stored`), or any other, fills the whole share.
+fn stage_span(stage: &str) -> (usize, usize) {
+    match stage {
+        "reading" => (0, 400),
+        "converting" => (400, 850),
+        "placing" => (850, PER_FEATURE),
+        _ => (0, PER_FEATURE),
+    }
+}
+
 /// How far an evaluation is over all its features, as steps that only grow: the features done
 /// and the share of the current one's long work done. A bar that showed the long work's own
 /// count (a STEP file's bytes, then its parts) went back to the start at each import, and to the
-/// features' count between them. A STEP import's reading (bytes) and converting (parts) are each
-/// half of its feature's share, so the bar doesn't go back between the two either. A total of 0
-/// features (a STEP file opened itself) counts as one feature while there is long work.
+/// features' count between them. The stages of a STEP import each fill their part of the
+/// feature's share ([`stage_span`]), and a stage that has ended stays counted until the next one
+/// begins: the bar neither goes back nor turns indeterminate between them. The watched progress
+/// forgets a feature's work when the next feature begins, so nothing of it is counted again. A
+/// total of 0 features (a STEP file opened itself) counts as one feature while there is long
+/// work.
 pub(crate) fn overall_steps(features: (usize, usize), work: Option<(&str, usize, usize)>) -> Option<(usize, usize)> {
     let (done, total) = if features.1 == 0 { (0, 1) } else { features };
     let share = |d: usize, t: usize, of: usize| (d.min(t) as u128 * of as u128 / t.max(1) as u128) as usize;
-    let within = match work.filter(|(_, d, t)| *t > 0 && d < t) {
-        Some(("reading", d, t)) => share(d, t, PER_FEATURE / 2),
-        Some(("converting", d, t)) => PER_FEATURE / 2 + share(d, t, PER_FEATURE / 2),
-        Some((_, d, t)) => share(d, t, PER_FEATURE),
+    let within = match work.filter(|(_, _, t)| *t > 0) {
+        Some((stage, d, t)) => {
+            let (from, to) = stage_span(stage);
+            from + share(d, t, to - from)
+        }
         None if features.1 == 0 => return None,
         None => 0,
     };
@@ -434,14 +451,17 @@ pub(crate) fn overall_steps(features: (usize, usize), work: Option<(&str, usize,
 }
 
 /// The count over an open's bar: the feature it is on of how many, then how far it is through
-/// the file it reads in MB, or the part it converts (`Feature 12 of 40 · 123.4 / 470.0 MB`).
+/// the file it reads in MB, the part it converts or places, or the part it takes as an earlier
+/// read kept it (`Feature 12 of 40 · 123.4 / 470.0 MB`).
 pub(crate) fn overall_text(features: (usize, usize), work: Option<(&str, usize, usize)>) -> Option<String> {
     let (done, total) = features;
     let count = |key: &str, d: usize, t: usize| solidcraft_ui_text::format(key, &[("done", &(d + 1).min(t).to_string()), ("total", &t.to_string())]);
     let feature = (total > 0).then(|| count("file_load.step_feature", done, total));
-    let inner = work.filter(|(_, d, t)| *t > 0 && d < t).map(|(stage, d, t)| match stage {
-        s if bytes_stage(s) => format!("{} / {} MB", mb(d), mb(t)),
+    let inner = work.filter(|(_, _, t)| *t > 0).map(|(stage, d, t)| match stage {
+        s if bytes_stage(s) => format!("{} / {} MB", mb(d.min(t)), mb(t)),
         "converting" => count("file_load.step_part", d, t),
+        "placing" => count("file_load.step_placing", d, t),
+        "stored" => count("file_load.step_stored", d, t),
         _ => format!("{} / {t}", (d + 1).min(t)),
     });
     match (feature, inner) {
@@ -982,8 +1002,9 @@ mod tests {
     }
 
     /// An open's bar only moves forward through the STEP files its features read: each file's
-    /// bytes and then its parts fill the share of its feature, and the stale end of the last
-    /// import's count is not counted again.
+    /// bytes, then its parts converted, then placed fill the share of its feature; a stage that
+    /// ended stays counted until the next begins, so the bar never turns indeterminate or goes
+    /// back between them (the watched progress forgets a feature's work when the next begins).
     #[test]
     fn an_opens_bar_only_moves_forward_through_its_imports() {
         let at = |features, work| {
@@ -994,17 +1015,22 @@ mod tests {
             at((3, 10), None),
             at((3, 10), Some(("reading", 10, 100))),
             at((3, 10), Some(("reading", 99, 100))),
+            at((3, 10), Some(("reading", 100, 100))),
             at((3, 10), Some(("converting", 0, 8))),
             at((3, 10), Some(("converting", 7, 8))),
-            at((4, 10), Some(("converting", 8, 8))),
+            at((3, 10), Some(("converting", 8, 8))),
+            at((3, 10), Some(("placing", 0, 20))),
+            at((3, 10), Some(("placing", 20, 20))),
             at((4, 10), None),
             at((4, 10), Some(("reading", 1, 100))),
             at((10, 10), None),
         ];
         assert!(seen.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
-        assert!(seen[1] > seen[0] && seen[4] < 0.4 && (seen[8] - 1.0).abs() < 1e-9, "{seen:?}");
+        assert!(seen[1] > seen[0] && seen[8] < 0.4 && (seen[11] - 1.0).abs() < 1e-9, "{seen:?}");
         assert_eq!(overall_steps((0, 0), None), None);
-        assert_eq!(overall_steps((0, 0), Some(("reading", 1, 2))), Some((250, 1000)));
+        assert_eq!(overall_steps((0, 0), Some(("reading", 1, 2))), Some((200, 1000)));
+        assert_eq!(overall_steps((0, 0), Some(("converting", 2, 2))), Some((850, 1000)), "a finished stage stays counted");
+        assert_eq!(overall_steps((0, 0), Some(("stored", 1, 2))), Some((500, 1000)), "parts kept by an earlier read fill the share");
     }
 
     /// A text wider than its bar keeps the part that counts up (#29122): the parts before it go,
@@ -1029,7 +1055,9 @@ mod tests {
         crate::i18n::install();
         assert_eq!(overall_text((2, 5), Some(("reading", 3 << 20, 10 << 20))).as_deref(), Some("Feature 3 of 5 · 3.0 / 10.0 MB"));
         assert_eq!(overall_text((2, 5), Some(("converting", 3, 9))).as_deref(), Some("Feature 3 of 5 · Part 4 of 9"));
-        assert_eq!(overall_text((2, 5), Some(("reading", 9, 9))).as_deref(), Some("Feature 3 of 5"));
+        assert_eq!(overall_text((2, 5), Some(("converting", 9, 9))).as_deref(), Some("Feature 3 of 5 · Part 9 of 9"), "a stage ended stays said");
+        assert_eq!(overall_text((0, 1), Some(("placing", 4, 10))).as_deref(), Some("Feature 1 of 1 · Placing part 5 of 10"));
+        assert_eq!(overall_text((0, 1), Some(("stored", 0, 10))).as_deref(), Some("Feature 1 of 1 · Loading converted part 1 of 10"));
         assert_eq!(overall_text((0, 0), Some(("reading", 1 << 20, 4 << 20))).as_deref(), Some("1.0 / 4.0 MB"));
         let mut open = row("open", Some((3500, 10000)));
         open.text = overall_text((3, 10), Some(("reading", 1 << 20, 4 << 20)));

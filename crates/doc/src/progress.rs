@@ -19,6 +19,9 @@ pub struct Progress {
     total: AtomicUsize,
     /// The feature the evaluation waits at until cancelled ([`Progress::hold_at`]).
     hold: AtomicUsize,
+    /// An opening read a feature's file before evaluating the timeline ([`reading_ahead`]): the
+    /// evaluation that follows keeps the feature count and that feature's long work.
+    ahead: AtomicBool,
     /// Long work inside one feature (reading a large STEP file): its step and how far it is.
     work_stage: std::sync::Mutex<&'static str>,
     work_done: AtomicUsize,
@@ -56,6 +59,7 @@ impl Default for Progress {
             done: AtomicUsize::new(0),
             total: AtomicUsize::new(0),
             hold: AtomicUsize::new(usize::MAX),
+            ahead: AtomicBool::new(false),
             work_stage: std::sync::Mutex::new(""),
             work_done: AtomicUsize::new(0),
             work_total: AtomicUsize::new(0),
@@ -119,6 +123,39 @@ impl Progress {
     pub fn item(&self) -> Option<(String, usize, usize)> {
         self.item.lock().ok().and_then(|i| i.clone())
     }
+
+    /// Forget the long work of the feature before: the next feature's starts from nothing, so a
+    /// watcher never reads the last stage of one feature's work as the next one's.
+    fn clear_work(&self) {
+        if let Ok(mut s) = self.work_stage.lock() {
+            *s = "";
+        }
+        self.work_total.store(0, Ordering::Relaxed);
+        self.work_done.store(0, Ordering::Relaxed);
+    }
+}
+
+/// An opening reads the file of feature `index` (from 0) of a timeline of `total` features
+/// before it evaluates the timeline (the STEP files an Open realigns its stored body names
+/// with): a watcher counts that read as the feature's own work, so the card says which feature
+/// of how many it is on while the file is read and converted, rather than nothing. The
+/// evaluation that follows keeps the count and that feature's work ([`begin`]). Nothing happens
+/// inside an evaluation, or unless the work is watched ([`watch`]).
+pub fn reading_ahead(index: usize, total: usize) {
+    CURRENT.with(|c| {
+        let c = c.borrow();
+        let Some(cur) = c.as_ref().filter(|cur| cur.depth == 0) else { return };
+        let p = &cur.progress;
+        let index = index.min(total.saturating_sub(1));
+        let was_ahead = p.ahead.swap(true, Ordering::Relaxed);
+        if !was_ahead || p.total.load(Ordering::Relaxed) != total {
+            p.total.store(total, Ordering::Relaxed);
+            p.done.store(index, Ordering::Relaxed);
+            p.clear_work();
+        } else if p.done.fetch_max(index, Ordering::Relaxed) < index {
+            p.clear_work();
+        }
+    });
 }
 
 /// Tell a watcher which item a command is on (`name`, `index` from 0 of `count`), such as the
@@ -231,8 +268,14 @@ pub(crate) fn begin(total: usize) -> Evaluation {
         let Some(cur) = c.as_mut() else { return false };
         cur.depth += 1;
         if cur.depth == 1 {
-            cur.progress.total.store(total, Ordering::Relaxed);
-            cur.progress.done.store(0, Ordering::Relaxed);
+            let p = &cur.progress;
+            // After a read ahead of the same timeline ([`reading_ahead`]) the count goes on from
+            // the feature read: the bar never goes back.
+            if !(p.ahead.swap(false, Ordering::Relaxed) && p.total.load(Ordering::Relaxed) == total) {
+                p.total.store(total, Ordering::Relaxed);
+                p.done.store(0, Ordering::Relaxed);
+                p.clear_work();
+            }
             true
         } else {
             false
@@ -265,7 +308,11 @@ impl Evaluation {
             let c = c.borrow();
             let Some(cur) = c.as_ref() else { return false };
             if self.outer {
-                cur.progress.done.store(index, Ordering::Relaxed);
+                // A feature past the one counted starts its own long work. The count never goes
+                // back, past a feature read ahead ([`reading_ahead`]) too.
+                if cur.progress.done.fetch_max(index, Ordering::Relaxed) < index {
+                    cur.progress.clear_work();
+                }
                 while index == cur.progress.hold.load(Ordering::Relaxed) && !cur.progress.is_cancelled() {
                     #[cfg(not(target_arch = "wasm32"))]
                     std::thread::sleep(std::time::Duration::from_millis(1));
@@ -408,6 +455,40 @@ mod tests {
         let report = watch(p, || solidcraft_sketch::solve(&mut direct));
         assert_eq!((report.status, report.iterations), (SolveStatus::Failed, 0), "{report:?}");
         assert_eq!(direct.points, sk.points);
+    }
+
+    /// An opening's read of a feature's file ahead of the evaluation is that feature's work: the
+    /// watcher sees the timeline's count from the read on, the evaluation that follows goes on
+    /// from it without going back, and the feature's work is forgotten when the next begins.
+    #[test]
+    fn a_read_ahead_is_its_features_work_and_the_count_never_goes_back() {
+        let p = Arc::new(Progress::default());
+        watch(p.clone(), || {
+            let report = |stage, done, total| {
+                if let Some(w) = solidcraft_kernel::watch::current() {
+                    w.progress(stage, done, total);
+                }
+            };
+            assert_eq!(p.features(), (0, 0));
+            reading_ahead(1, 3);
+            assert_eq!(p.features(), (1, 3), "counted from the read on");
+            report("converting", 5, 5);
+            let e = begin(3);
+            assert!(!e.step(0));
+            assert_eq!(p.features(), (1, 3), "the evaluation does not go back before the feature read");
+            assert_eq!(p.work(), Some(("converting", 5, 5)), "and keeps its work");
+            assert!(!e.step(1));
+            assert_eq!(p.work(), Some(("converting", 5, 5)));
+            assert!(!e.step(2));
+            assert_eq!((p.features(), p.work()), ((2, 3), None), "the next feature starts from nothing");
+            drop(e);
+            assert_eq!(p.features(), (3, 3));
+            // Another evaluation, with no read ahead, counts from its start.
+            report("reading", 1, 2);
+            let e = begin(4);
+            assert_eq!((p.features(), p.work()), ((0, 4), None));
+            drop(e);
+        });
     }
 
     /// The item a command is on reaches its watcher, and only a watcher.
