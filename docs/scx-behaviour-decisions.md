@@ -112,6 +112,13 @@ Each entry says:
 - **Decided:** Brett, 2026-12-12 (via the coordinator).
 - **Status:** done on scx-prototype (round 8).
 
+### 36. A sweep mitre-trims its legs at a sharp path corner
+- **Rule:** at a sharp corner of the path, a sweep trims each leg on the corner's bisecting plane, a mitre, as the pin does. It does not fill the corner with the union of the profile's swept positions (the SG1/PF3572 behaviour scx has had since gate 781).
+- **Why:** it matches what users expect for tubes and frame members swept along a path, and keeps existing designs unchanged.
+- **Decided:** Brett, 2026-12-13 (scx row PF3469, via the coordinator).
+- **Effect:** `sweeps_tests::non_coplanar_arc_corner_trims_cleanly_along_corner_axis` (its analytic volume is the mitred corner's) needs no test change: it fails at gates 781-782 (59.26 against 57.13 mm³) and passes once scx's mitre change lands.
+- **Status:** scx is changing the kernel to match; the test is left failing until that gate.
+
 ### 8. "Certify geometry" off runs scx's fast mode
 - **Before:** on solidcore it skipped proofs, and blends were proved later.
 - **Now:** each scx call runs under `Proofs::Defer` (`Proofs::Sample` since decision 35). Refinement-only proofs are deferred; every proof that decides a result still runs, so shapes are the same, except at scx's sampled decision sites under Sample. Faces built that way report as Unchecked.
