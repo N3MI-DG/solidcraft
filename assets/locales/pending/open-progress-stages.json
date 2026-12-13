@@ -1,34 +1,42 @@
 {
   "en": {
     "file_load.step_placing": "Placing part {done} of {total}",
-    "file_load.step_stored": "Loading converted part {done} of {total}"
+    "file_load.step_stored": "Loading converted part {done} of {total}",
+    "operations.meshing_count": "{drawn} of {total} shown, {done} finished"
   },
   "ar": {
     "file_load.step_placing": "وضع الجزء {done} من {total}",
-    "file_load.step_stored": "تحميل الجزء المحوَّل {done} من {total}"
+    "file_load.step_stored": "تحميل الجزء المحوَّل {done} من {total}",
+    "operations.meshing_count": "عُرض {drawn} من {total}، واكتمل {done}"
   },
   "de": {
     "file_load.step_placing": "Teil {done} von {total} wird platziert",
-    "file_load.step_stored": "Konvertiertes Teil {done} von {total} wird geladen"
+    "file_load.step_stored": "Konvertiertes Teil {done} von {total} wird geladen",
+    "operations.meshing_count": "{drawn} von {total} angezeigt, {done} fertig"
   },
   "he": {
     "file_load.step_placing": "מיקום חלק {done} מתוך {total}",
-    "file_load.step_stored": "טעינת חלק מומר {done} מתוך {total}"
+    "file_load.step_stored": "טעינת חלק מומר {done} מתוך {total}",
+    "operations.meshing_count": "הוצגו {drawn} מתוך {total}, {done} הושלמו"
   },
   "ja": {
     "file_load.step_placing": "パーツを配置中 {done}/{total}",
-    "file_load.step_stored": "変換済みパーツを読み込み中 {done}/{total}"
+    "file_load.step_stored": "変換済みパーツを読み込み中 {done}/{total}",
+    "operations.meshing_count": "{drawn}/{total} 表示、{done} 完了"
   },
   "ko": {
     "file_load.step_placing": "부품 배치 중 {done}/{total}",
-    "file_load.step_stored": "변환된 부품 불러오는 중 {done}/{total}"
+    "file_load.step_stored": "변환된 부품 불러오는 중 {done}/{total}",
+    "operations.meshing_count": "{drawn}/{total} 표시됨, {done} 완료"
   },
   "vi": {
     "file_load.step_placing": "Đang đặt chi tiết {done} trong {total}",
-    "file_load.step_stored": "Đang tải chi tiết đã chuyển đổi {done} trong {total}"
+    "file_load.step_stored": "Đang tải chi tiết đã chuyển đổi {done} trong {total}",
+    "operations.meshing_count": "Đã hiển thị {drawn} trong {total}, {done} đã hoàn tất"
   },
   "zh": {
     "file_load.step_placing": "正在放置零件 {done}/{total}",
-    "file_load.step_stored": "正在加载已转换的零件 {done}/{total}"
+    "file_load.step_stored": "正在加载已转换的零件 {done}/{total}",
+    "operations.meshing_count": "已显示 {drawn}/{total}，已完成 {done}"
   }
 }

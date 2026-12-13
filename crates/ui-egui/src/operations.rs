@@ -209,8 +209,15 @@ fn command_name(id: &str) -> String {
 pub fn current(app: &SolveApp) -> Vec<Row> {
     let mut rows = Vec::new();
     // The bodies of a design just opened, meshed for the view.
-    if let Some((done, total)) = crate::open_meshing::progress(app) {
-        rows.push(Row { steps: Some((done, total)), ..Row::new("meshing".into(), tr!("operations.meshing").to_string()) });
+    // Two stages, one bar: each body drawn (from its sampled display, or its proved one), then
+    // finished (its proved display made). Both counts go up whatever one body takes.
+    if let Some((drawn, done, total)) = crate::open_meshing::stages(app) {
+        rows.push(Row {
+            steps: Some((drawn + done, total * 2)),
+            completed: true,
+            text: Some(crate::open_meshing::stages_text(drawn, done, total)),
+            ..Row::new("meshing".into(), tr!("operations.meshing").to_string())
+        });
     }
     // A drawing being read for the Insert SVG/DXF window before its placement window opens.
     if let Some(read) = &app.insert_read {

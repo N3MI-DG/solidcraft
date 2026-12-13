@@ -8,6 +8,7 @@ mod overlap;
 mod parallel;
 #[path = "placed_mesh.rs"]
 mod placed_mesh;
+pub use placed_mesh::{HeldSampled, MAX_ABANDONED, SampledWithin, abandoned_sampled_displays, hold_sampled_display_for_tests};
 #[path = "placement_reuse.rs"]
 mod placement_reuse;
 

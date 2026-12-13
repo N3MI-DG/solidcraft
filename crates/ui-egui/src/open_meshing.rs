@@ -32,6 +32,36 @@ use solidcraft_engine::doc::{ModelBody, ModelState};
 
 use crate::SolveApp;
 
+/// How long one body's sampled display may take before the body is drawn from its proved
+/// display instead (behaviour decision 37). A sampled display is made in a fraction of the proved
+/// one's time, so a body past this is one scx is stuck on: its proved display, which the meshing
+/// makes anyway, draws it.
+const SAMPLED_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// [`SAMPLED_BUDGET`], or the one a test set on this thread ([`with_sampled_budget`]).
+fn sampled_budget() -> std::time::Duration {
+    #[cfg(test)]
+    if let Some(budget) = BUDGET.with(std::cell::Cell::get) {
+        return budget;
+    }
+    SAMPLED_BUDGET
+}
+
+#[cfg(test)]
+thread_local! {
+    static BUDGET: std::cell::Cell<Option<std::time::Duration>> = const { std::cell::Cell::new(None) };
+}
+
+/// Run `f` with the meshing it starts on this thread giving each body's sampled display at most
+/// `budget`.
+#[cfg(test)]
+pub(crate) fn with_sampled_budget<R>(budget: std::time::Duration, f: impl FnOnce() -> R) -> R {
+    BUDGET.with(|b| b.set(Some(budget)));
+    let r = f();
+    BUDGET.with(|b| b.set(None));
+    r
+}
+
 /// How often a growing picture is remade at most (s).
 const REFRESH: f64 = 0.25;
 /// A remake waits this many times as long as the last scene build took, so remakes take at most
@@ -114,6 +144,7 @@ impl Meshing {
         first.extend(rest);
         let repeated = repeated_parts(&world);
         let parts = crate::viewport::WarmedParts::default();
+        let budget = sampled_budget();
         let job = (world.clone(), ready.clone(), done.clone(), drawable.clone(), stop.clone(), repeated, parts.clone());
         let spawned = threads()
             && std::thread::Builder::new()
@@ -128,35 +159,37 @@ impl Meshing {
                             d.push(i);
                         }
                     };
-                    // First every body that has one drawn from its sampled display mesh, so the
-                    // whole design shows soon; a body whose proved display is made already (an
-                    // unchanged body) is drawable as it is.
-                    solidcraft_engine::kernel::for_each_on_threads(&first, 16, |&i| {
+                    // Every body's sampled display, then every body's proved display, as one list
+                    // the threads take in order: the sampled ones are all started first, so the
+                    // whole design shows soon, and a thread done with them goes on to the proved
+                    // ones while others still make theirs. A body whose sampled display takes past
+                    // its budget is drawn once its proved display is made (behaviour decision 37):
+                    // one body cannot hold back the picture or the count.
+                    let jobs: Vec<(bool, usize)> = first.iter().map(|&i| (true, i)).chain(first.iter().map(|&i| (false, i))).collect();
+                    solidcraft_engine::kernel::for_each_on_threads(&jobs, 16, |&(sampled_stage, i)| {
                         if stop.load(Ordering::Relaxed) {
                             return;
                         }
                         let Some(b) = world.bodies.get(i) else { return };
-                        if b.proved_display_made(quality, plans) {
-                            drawn(i);
-                        } else if let Some(sampled) = b.sampled_display_at(quality) {
-                            // A large one is drawn from shared vertices: made here, not on the
-                            // window's thread.
-                            if shared {
-                                crate::viewport::warm_shared_tris(sampled.drawing_mesh(), b);
+                        if sampled_stage {
+                            // A body whose proved display is made already (an unchanged body) is
+                            // drawable as it is.
+                            if b.proved_display_made(quality, plans) {
+                                drawn(i);
+                            } else if let solidcraft_engine::doc::SampledWithin::Made(sampled) = b.sampled_display_within(quality, budget) {
+                                // A large one is drawn from shared vertices: made here, not on
+                                // the window's thread.
+                                if shared {
+                                    crate::viewport::warm_shared_tris(sampled.drawing_mesh(), b);
+                                }
+                                drawn(i);
                             }
-                            drawn(i);
-                        }
-                    });
-                    // Then the proved display, swapped in body by body as it is made.
-                    solidcraft_engine::kernel::for_each_on_threads(&first, 16, |&i| {
-                        if stop.load(Ordering::Relaxed) {
                             return;
                         }
-                        if let Some(b) = world.bodies.get(i) {
-                            warm(b, plans, shared, &repeated, quality);
-                            if shared && b.placed_definition().is_some_and(|id| repeated.contains(&id)) {
-                                warm_part(b, &parts, edges, quality);
-                            }
+                        // The proved display, swapped in body by body as it is made.
+                        warm(b, plans, shared, &repeated, quality);
+                        if shared && b.placed_definition().is_some_and(|id| repeated.contains(&id)) {
+                            warm_part(b, &parts, edges, quality);
                         }
                         // Drawable from the proved display at the latest; ready after it, so a
                         // picture never holds a ready body it cannot draw.
@@ -244,8 +277,24 @@ pub(crate) fn keep_camera(app: &mut SolveApp) {
 }
 
 /// How far the meshing is: bodies done, and of how many.
+#[cfg(test)]
 pub(crate) fn progress(app: &SolveApp) -> Option<(usize, usize)> {
-    app.open_meshing.as_ref().filter(|m| !m.complete).map(|m| (m.done.load(Ordering::Acquire).min(m.world.bodies.len()), m.world.bodies.len()))
+    stages(app).map(|(_, done, total)| (done, total))
+}
+
+/// How far the meshing is through its two stages: bodies drawn (from their sampled display or
+/// their proved one), bodies whose proved display is made, and of how many.
+pub(crate) fn stages(app: &SolveApp) -> Option<(usize, usize, usize)> {
+    let m = app.open_meshing.as_ref().filter(|m| !m.complete)?;
+    let total = m.world.bodies.len();
+    let drawn = m.drawable.lock().map_or(0, |d| d.len()).min(total);
+    Some((drawn, m.done.load(Ordering::Acquire).min(total), total))
+}
+
+/// The meshing row's count: bodies drawn and bodies finished (their proved display made), of
+/// how many.
+pub(crate) fn stages_text(drawn: usize, done: usize, total: usize) -> String {
+    tr!("operations.meshing_count", drawn = &drawn.to_string(), done = &done.to_string(), total = &total.to_string()).to_string()
 }
 
 /// A small "Loading parts n/N" note at the foot of the viewport while bodies are being meshed:
@@ -255,7 +304,7 @@ pub(crate) fn show(app: &SolveApp, ctx: &egui::Context) {
     if app.preferences.operations_panel {
         return;
     }
-    let (Some((done, total)), Some(view)) = (progress(app), app.viewport.rect) else { return };
+    let (Some((drawn, done, total)), Some(view)) = (stages(app), app.viewport.rect) else { return };
     let t = solidcraft_theme::Tokens::get();
     let at = egui::pos2(view.left() + 12.0, view.bottom() - 12.0);
     Container::new(ctx, Surface::Toast)
@@ -269,7 +318,8 @@ pub(crate) fn show(app: &SolveApp, ctx: &egui::Context) {
             Container::show_backing(ui, frame, |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(egui::RichText::new(format!("Loading parts {done}/{total}")).color(t.text));
+                    let text = format!("{} · {}", tr!("operations.meshing"), stages_text(drawn, done, total));
+                    ui.label(egui::RichText::new(text).color(t.text));
                 });
             });
         });
