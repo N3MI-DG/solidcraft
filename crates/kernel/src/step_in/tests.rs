@@ -3426,7 +3426,7 @@ fn watched_import_reports_progress_and_stops_on_cancel_without_caching() {
     let imp = crate::watch::watching(watch.clone(), || step_import(&text)).unwrap();
     assert_eq!(imp.bodies.len(), 40);
     let (stage, done, total) = *watch.last.lock().unwrap();
-    assert_eq!((stage, total), ("converting", 40));
+    assert_eq!((stage, total), ("placing", 40), "the last stage: each body placed");
     assert!(done <= total && watch.reports.load(std::sync::atomic::Ordering::Relaxed) > 1);
 
     // Cancelled part way: an error, no partial result, and nothing cached for the text.
@@ -3440,6 +3440,69 @@ fn watched_import_reports_progress_and_stops_on_cancel_without_caching() {
     assert_eq!(step_import_shared(&text).unwrap().bodies.len(), 41);
     // Without a watch nothing is reported or stopped.
     assert_eq!(step_import(&boxes_step(2, "unwatched")).unwrap().bodies.len(), 2);
+}
+
+/// Every report a watch is given, in order.
+#[derive(Default)]
+struct Recorded(std::sync::Mutex<Vec<(&'static str, usize, usize)>>);
+
+impl crate::watch::Watch for Recorded {
+    fn cancelled(&self) -> bool {
+        false
+    }
+    fn progress(&self, stage: &'static str, done: usize, total: usize) {
+        self.0.lock().unwrap().push((stage, done, total));
+    }
+}
+
+impl Recorded {
+    /// The reports went through `stages` in that order, each once (a stage never comes back
+    /// after the next began), its count never going back and ending at its total; the totals.
+    fn went_forward_through(&self, stages: &[&str]) -> Vec<usize> {
+        let reports = self.0.lock().unwrap().clone();
+        let seen: Vec<&str> = reports.iter().map(|r| r.0).fold(Vec::new(), |mut v, s| {
+            if v.last() != Some(&s) {
+                v.push(s);
+            }
+            v
+        });
+        assert_eq!(seen, stages, "{reports:?}");
+        stages
+            .iter()
+            .map(|stage| {
+                let of: Vec<_> = reports.iter().filter(|r| r.0 == *stage).collect();
+                assert!(of.windows(2).all(|w| w[0].1 <= w[1].1 && w[0].2 == w[1].2), "{stage} went back: {of:?}");
+                let last = of.last().unwrap();
+                assert_eq!(last.1, last.2, "{stage} ends at its total: {of:?}");
+                last.2
+            })
+            .collect()
+    }
+}
+
+/// An import tells its watch how far it is through each stage in turn, never going back: the
+/// file's bytes read, its parts converted, then placed (one count a placed body); read again
+/// from what a store kept, the kept parts loaded. Three parts placed twelve times, generated.
+#[test]
+fn an_imports_progress_goes_forward_through_each_stage() {
+    use std::sync::atomic::Ordering;
+    let text = instanced_assembly_of(3, 12);
+    let store = Arc::new(MemoryStore::default());
+    let cold = Arc::new(Recorded::default());
+    let first = super::with_import_store(store.clone(), || crate::watch::watching(cold.clone(), || step_import_shared(&text))).unwrap();
+    assert_eq!(first.bodies.len(), 12);
+    assert_eq!(cold.went_forward_through(&["reading", "converting", "placing"])[1..], [3, 12]);
+    first.report.checks.wait();
+    store.wait_for(1);
+    drop(first);
+    super::forget_recent_step_imports();
+    let warm = Arc::new(Recorded::default());
+    let again = super::with_import_store(store.clone(), || crate::watch::watching(warm.clone(), || step_import_shared(&text))).unwrap();
+    assert_eq!(store.hits.load(Ordering::SeqCst), 1, "the second read is the kept import");
+    assert_eq!(again.bodies.len(), 12);
+    // Every body kept, and the part each display share shows.
+    let [loaded] = warm.went_forward_through(&["stored"])[..] else { panic!("one stage") };
+    assert!(loaded >= 12, "{loaded}");
 }
 
 #[test]

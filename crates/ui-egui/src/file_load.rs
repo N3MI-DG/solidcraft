@@ -771,7 +771,9 @@ pub(crate) struct FileOperation {
 /// The long work inside one feature the running request is in (a large STEP file read), if any.
 fn work(r: &Running) -> Option<(&'static str, usize, usize)> {
     let phase = r.phase.load(Ordering::Relaxed);
-    r.work().filter(|(_, d, t)| matches!(r.request.kind, Kind::ExportDxf | Kind::ExportMesh | Kind::Export { .. }) || (phase == 0 && d < t))
+    // An open's work counts while it rebuilds: the watched progress forgets a feature's work when
+    // the next one begins, so a stage that ended stays counted until the next stage begins.
+    r.work().filter(|_| matches!(r.request.kind, Kind::ExportDxf | Kind::ExportMesh | Kind::Export { .. }) || phase == 0)
 }
 
 fn steps(r: &Running) -> Option<(usize, usize)> {
@@ -3119,14 +3121,19 @@ fn load_steps(
     let percent = |d: usize, t: usize| Some(tr!("file_load.step_percent", percent = &(d * 100 / t.max(1)).to_string()));
     let (current, detail) = match (phase, work) {
         (1.., _) => (2, None),
+        // A STEP or IGES file opened itself: its bytes read, its parts converted, then placed.
+        // Parts an earlier read of the same bytes kept are taken as they are, as the file is read.
         (_, Some(("reading", d, t))) if cad => {
-            (0, percent(d, t).map(|p| format!("{} / {} MB · {p}", crate::operations::mb(d), crate::operations::mb(t))))
+            (0, percent(d, t).map(|p| format!("{} / {} MB · {p}", crate::operations::mb(d.min(t)), crate::operations::mb(t))))
         }
-        (_, Some((_, d, t))) if cad && d < t => (1, count("file_load.step_part", d, t)),
-        (_, Some(_)) if cad => (2, None),
-        _ if total == 0 => (0, None),
+        (_, Some(("converting", d, t))) if cad => (1, count("file_load.step_part", d, t)),
+        (_, Some((stage, d, t))) if cad => (usize::from(stage != "stored") * 2, crate::operations::overall_text((0, 0), Some((stage, d, t)))),
+        _ if cad && total == 0 => (0, None),
         _ if cad => (1, None),
-        // With the STEP file a feature is reading, if any: `Feature 3 of 5 · 1.0 / 4.0 MB`.
+        // A design: the feature it rebuilds and how far through that feature's file it is, from
+        // the start of the open (an Open reads its STEP files before the rebuild proper, and
+        // counts each read as its feature's work), as `Feature 3 of 5 · 1.0 / 4.0 MB`.
+        _ if total == 0 => (0, crate::operations::overall_text((0, 0), work)),
         _ => (1, crate::operations::overall_text((done, total), work).or_else(|| count("file_load.step_feature", done, total))),
     };
     (labels, current, detail)
@@ -3168,7 +3175,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
         Kind::ExportSheet => tr!("drawing_export.cancelled"),
         _ => tr!("file_load.cancelled"),
     };
-    let work = r.work().filter(|(_, d, t)| export || (phase == 0 && d < t));
+    let work = r.work().filter(|_| export || phase == 0);
     let screen = ctx.content_rect();
     // Leave the title bar to the window. The resize edges are a foreground layer above this.
     let cover = egui::Rect::from_min_max(egui::pos2(screen.left(), screen.top() + crate::toolbar::APP_BAR_HEIGHT), screen.max);
@@ -3254,7 +3261,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
             } else if stepped {
                 let cad = matches!(r.request.kind, Kind::Open | Kind::Insert)
                     && (solidcraft_engine::io::is_step_path(&r.request.path) || solidcraft_engine::io::is_iges_path(&r.request.path));
-                let (labels, current, detail) = load_steps(cad, phase, r.progress.work(), (done, total));
+                let (labels, current, detail) = load_steps(cad, phase, crate::file_load::work(r), (done, total));
                 let labels = labels.map(solidcraft_ui_text::tr_by_id);
                 ui_kit::steps(ui, "file_load", &labels, current, detail.as_deref());
             } else if !matches!(r.request.kind, Kind::ExportMesh | Kind::Export { .. }) || cancelled || work.is_some() {
@@ -3483,12 +3490,19 @@ mod tests {
         assert_eq!(step(0, None, (0, 0)), (0, None));
         assert_eq!(step(0, Some(("reading", 40 << 20, 80 << 20)), (0, 0)), (0, Some("40.0 / 80.0 MB · 50%".into())));
         assert_eq!(step(0, Some(("converting", 11, 140)), (0, 1)), (1, Some("Part 12 of 140".into())));
-        assert_eq!(step(0, Some(("converting", 140, 140)), (0, 1)), (2, None));
+        assert_eq!(step(0, Some(("converting", 140, 140)), (0, 1)), (1, Some("Part 140 of 140".into())), "until the placing begins");
+        assert_eq!(step(0, Some(("placing", 3, 300)), (0, 1)), (2, Some("Placing part 4 of 300".into())));
+        assert_eq!(step(0, Some(("stored", 3, 300)), (0, 0)), (0, Some("Loading converted part 4 of 300".into())));
         assert_eq!(step(1, Some(("converting", 140, 140)), (1, 1)), (2, None));
         let (labels, current, detail) = load_steps(false, 0, None, (2, 5));
         assert_eq!((labels[1], current, detail.as_deref()), ("file_load.step_rebuild", 1, Some("Feature 3 of 5")));
         let (_, _, detail) = load_steps(false, 0, Some(("reading", 1 << 20, 4 << 20)), (2, 5));
         assert_eq!(detail.as_deref(), Some("Feature 3 of 5 · 1.0 / 4.0 MB"), "a design's feature with the file it reads");
+        // A design's file read before the rebuild proper is its feature's work: never "step 0".
+        let (_, current, detail) = load_steps(false, 0, Some(("converting", 4, 1947)), (0, 1));
+        assert_eq!((current, detail.as_deref()), (1, Some("Feature 1 of 1 · Part 5 of 1947")));
+        let (_, current, detail) = load_steps(false, 0, Some(("reading", 1 << 20, 4 << 20)), (0, 0));
+        assert_eq!((current, detail.as_deref()), (0, Some("1.0 / 4.0 MB")), "the detail shows for any open");
     }
 
     fn completed_open(app: &mut SolveApp, request: Request, session: Session) {

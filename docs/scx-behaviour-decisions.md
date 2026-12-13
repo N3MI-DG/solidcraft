@@ -89,12 +89,12 @@ Each entry says:
 - **Decided:** by Claude for the port, 2026-12-12, as the more consistent behaviour; open to the owner's review.
 - **Status:** done on scx-prototype (6b2c5795b2): `body.rename` follows each piece through the same rename, one command that evaluates nothing (undo and redo too). Test changes: `split_pieces_are_renamed_on_their_own`, `a_canvas_on_a_split_off_piece_stays_on_it_through_a_body_rename`, `renaming_a_split_body_evaluates_nothing`.
 
-### 37. Crossing rounds in one fillet request round one after the other, larger first
+### 38. Crossing rounds in one fillet request round one after the other, larger first
 - **Rule:** where rounds in one fillet request cross, the result is the pin's body: the rounds are made one after the other, the larger first. Rounding them together (both rounds at once) is used only where no sequential body exists.
 - **Decided:** Brett, 2026-12-13 (relayed by scx, via the coordinator).
 - **Status:** decided; scx builds it.
 
-### 39. A hole clears all start-face material inside its footprint, even past a slot
+### 40. A hole clears all start-face material inside its footprint, even past a slot
 - **Rule:** a hole removes all the start face's material inside its footprint, including material lying beyond a slot the footprint crosses.
 - **Decided:** Brett, 2026-12-13 (scx row PF3801, relayed by scx, via the coordinator).
 - **Status:** decided; scx builds it.
@@ -110,7 +110,7 @@ Each entry says:
   - The desktop shows a failing full check at save as a plain status, not the red error line: "Saved, with a warning: the full check found {findings} in {bodies}."
 - **Decided:** Brett, 2026-12-09 (the scope and warn-not-refuse); the status-line wording was approved 2026-12-10.
 - **Tracking:** commits 8376c4db58, 226389b7c3 and 425d481754.
-- **Amended by decision 38 (2026-12-13):** the per-feature check is a Full check over the new feature's faces with the setting off, and the whole-body Full check with it on (PF3765).
+- **Amended by decision 39 (2026-12-13):** the per-feature check is a Full check over the new feature's faces with the setting off, and the whole-body Full check with it on (PF3765).
 - **Amended by decision 35 (2026-12-12):** with Certify Geometry off, a save runs no full check: it writes the model as built, its unchecked faces marked. With it on, save and STEP export keep the full check and the proof.
 - **Status:** done.
 
@@ -130,7 +130,7 @@ Each entry says:
 - **Effect:** `sweeps_tests::non_coplanar_arc_corner_trims_cleanly_along_corner_axis` (its analytic volume is the mitred corner's) needs no test change: it fails at gates 781-782 (59.26 against 57.13 mm³) and passes once scx's mitre change lands.
 - **Status:** scx is changing the kernel to match; the test is left failing until that gate.
 
-### 38. With "Certify geometry" off the per-feature check covers only the new feature's faces
+### 39. With "Certify geometry" off the per-feature check covers only the new feature's faces
 - **Rule (scx row PF3765):**
   - Under `Proofs::Defer`/`Proofs::Sample` (Certify geometry off), the per-feature Full check covers only the new feature's faces. The face pairs it leaves alone are recorded on the body as owed (`CrossPairs`), like the other unchecked work (decision 35).
   - Under `Proofs::Prove` (Certify geometry on), the per-feature check stays the whole-body Full check.
@@ -210,7 +210,7 @@ Each entry says:
 - **Before:** solidcore's check after each feature checked the whole body. On scx (entry 7), `Scope::Feature` asked every edge's gaps of the whole body after every feature.
 - **Now:** a body a feature changed is checked against the body of the same name it started from: scx's `check_edit(after, before, cx, Scope::Feature)`. It asks plain `Scope::Feature`'s questions, but asks the edge gaps only of the edges changed since `before` (`Brep::edges_since`). A body the feature made new, a mesh body and a body another kernel holds are checked as before. Save, STEP export and explicit validation still run `Scope::Full`.
   - A gap the body already had on an edge the feature left alone is no longer reported again at each later feature. Its own feature reported it, and the full check at save still does.
-- **Amended by decision 38 (2026-12-13).**
+- **Amended by decision 39 (2026-12-13).**
 - **Decided:** the coordinator, with scx (PF2822), 2026-12-10. scx advised against `check_since`, which also asks the changed face pairs (about 26 times the plain check on a lofted body).
 - **Why:** on the owner's aircraft design the per-feature check re-checked the whole fuselage about 71 times, at about 21 s each. 77% of that was edge gaps.
 - **Tracking:** scx gate 734 (PF2822); `kernel::check_kept_since`, `crates/kernel/src/validation.rs`.
@@ -371,3 +371,16 @@ Each entry says:
 - **Why.** A hole the user cannot see named is a wrong picture or a wrong file passed on as right; a refusal that names the face can be acted on.
 - **Tests:** kernel `display_plan_tests::a_face_a_display_plan_leaves_out_is_kept_with_the_body`; io `glb::tests::a_body_displayed_with_a_face_left_out_is_refused_not_written_with_a_hole`; ui `browser_defects::tests::a_body_drawn_with_a_face_left_out_says_so_on_its_row`. A refused face is made by `kernel::with_last_display_face_refused_for_test`, which returns scx's own plan with its last face moved to `unmeshed`, the shape scx returns a refusal in.
 - **Status:** done.
+
+### 37. A body whose sampled display takes past its budget is drawn from its proved display
+- **Before:** an opened design's background mesher made every body's sampled display (decision 20) before any proved one, and counted only the proved ones ("Loading parts n/N"). One body whose sampled display scx never finished (a deferred plan stuck in `scx_tess` curved refinement, cdt `constrain`/`orient2d`, for over ten minutes on a large STEP import) held back the proved pass, so the row stayed at "1/5110" and the bodies after it were never drawn proved.
+- **Now:**
+  - each body's sampled display gets 5 s (`open_meshing::SAMPLED_BUDGET`), made on a worker thread of its own under a stop token (`ModelBody::sampled_display_within`). Past the budget the stop is set, the worker is left to end on its own, and what it makes late is never kept; the body is drawn once its proved display is made, which the mesher makes anyway. scx's `display_plan` takes a stop and a work budget, but a stuck call need not reach its next check, so the caller does not wait on it.
+  - at most two such workers may still run (`MAX_ABANDONED`); past that no other sampled display is started, and those bodies too are drawn proved. Threads stuck in scx cannot grow without bound.
+  - the mesher works through one list, every body's sampled display then every body's proved display; a thread done with the sampled ones goes on to the proved ones while others still make theirs.
+  - the operations row counts both stages ("n of N shown, m finished", one bar over both), so it moves whatever one body takes.
+  - a body past its budget is logged with its name, its part and the budget; its worker logs how long it took when it ends. `solidcraft-cli bench-open --sampled [--sampled-budget S]` reports each as a `sampled_over_budget` line.
+- **Decided:** Brett (asked for the budget and the fallback), 2026-12-13.
+- **Why.** The sampled display only makes the first picture sooner; the proved display is the one the body needs anyway. A defect in one body's sampled display must cost that body its early picture, never the rest of the design its picture and the count.
+- **Tests:** doc `placed_mesh::tests::a_sampled_display_past_its_budget_is_left_and_the_left_ones_are_bounded`; ui `viewport::navigation_cache_tests::a_body_whose_sampled_display_takes_past_its_budget_is_drawn_proved`.
+- **Status:** done. The stuck body is an scx defect, to be filed with its name.

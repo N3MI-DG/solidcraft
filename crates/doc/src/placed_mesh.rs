@@ -233,6 +233,139 @@ impl ModelBody {
     }
 }
 
+/// What became of a sampled display asked for within a budget ([`ModelBody::sampled_display_within`]).
+#[derive(Clone, Debug)]
+pub enum SampledWithin {
+    /// Made in time (or made before): draw the body from it until its proved display is made.
+    Made(kernel::SampledDisplay),
+    /// The body has none (a placed copy, a mesh body, or the kernel refused it).
+    None,
+    /// Not made within the budget: draw the body from its proved display.
+    OverBudget,
+    /// Not tried: [`MAX_ABANDONED`] sampled displays past their budget still run.
+    Busy,
+}
+
+/// How many sampled displays left past their budget may still run before no other is started.
+pub const MAX_ABANDONED: usize = 2;
+
+/// Sampled displays left past their budget that still run.
+pub fn abandoned_sampled_displays() -> usize {
+    within::ABANDONED.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// Make the sampled display of `body` (and of the copies sharing its display) wait, on its
+/// worker, until the guard is dropped, whatever stops it: a body whose sampled display never
+/// ends, for tests of the budget ([`ModelBody::sampled_display_within`]).
+#[doc(hidden)]
+pub fn hold_sampled_display_for_tests(body: &ModelBody) -> HeldSampled {
+    let id = Arc::as_ptr(&body.sampled) as usize;
+    if let Ok(mut held) = within::HELD.lock() {
+        held.push(id);
+    }
+    HeldSampled(id)
+}
+
+/// Holds a body's sampled display until dropped ([`hold_sampled_display_for_tests`]).
+#[doc(hidden)]
+pub struct HeldSampled(usize);
+
+impl Drop for HeldSampled {
+    fn drop(&mut self) {
+        if let Ok(mut held) = within::HELD.lock() {
+            held.retain(|id| *id != self.0);
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod within {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+
+    use solidcraft_kernel as kernel;
+
+    use super::{MAX_ABANDONED, ModelBody, SampledWithin};
+
+    pub(super) static ABANDONED: AtomicUsize = AtomicUsize::new(0);
+    /// The bodies (their sampled cells' address) whose sampled display waits for a test.
+    pub(super) static HELD: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
+    fn held(id: usize) -> bool {
+        HELD.lock().is_ok_and(|h| h.contains(&id))
+    }
+
+    /// The worker's result, or that its caller left it.
+    enum Handoff {
+        Waiting,
+        Done(kernel::Result<kernel::SampledDisplay>),
+        Left,
+    }
+
+    pub(super) fn sampled(
+        b: &ModelBody,
+        cell: &OnceLock<Option<kernel::SampledDisplay>>,
+        q: crate::display_quality::DisplayQuality,
+        budget: Duration,
+    ) -> SampledWithin {
+        if ABANDONED.load(Ordering::Acquire) >= MAX_ABANDONED {
+            return SampledWithin::Busy;
+        }
+        let t = kernel::MeshTolerance { chord: q.chord(b.body.size()), angle: Some(q.angle()) };
+        let body = b.body.clone();
+        let id = Arc::as_ptr(&b.sampled) as usize;
+        let name = b.name.clone();
+        let stop = kernel::Stop::new();
+        let handoff = Arc::new((Mutex::new(Handoff::Waiting), std::sync::Condvar::new()));
+        let (worker_stop, worker_handoff) = (stop.clone(), handoff.clone());
+        let started = Instant::now();
+        let spawned = kernel::kernel_thread("sampled-display").spawn(move || {
+            while held(id) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let made = worker_stop.within(|| kernel::guard("sampled display", || body.sampled_display(&t)));
+            let (lock, ready) = &*worker_handoff;
+            let Ok(mut h) = lock.lock() else { return };
+            if matches!(*h, Handoff::Left) {
+                ABANDONED.fetch_sub(1, Ordering::AcqRel);
+                log::warn!("{name}: its sampled display ended {:.1} s after it began, past its budget", started.elapsed().as_secs_f64());
+                return;
+            }
+            *h = Handoff::Done(made);
+            ready.notify_all();
+        });
+        if spawned.is_err() {
+            // No thread: made here, as it was before there was a budget.
+            return b.sampled_display_at(q).map_or(SampledWithin::None, SampledWithin::Made);
+        }
+        let (lock, ready) = &*handoff;
+        let Ok(guard) = lock.lock() else { return SampledWithin::OverBudget };
+        let Ok((mut h, _)) = ready.wait_timeout_while(guard, budget, |h| matches!(h, Handoff::Waiting)) else {
+            return SampledWithin::OverBudget;
+        };
+        match std::mem::replace(&mut *h, Handoff::Left) {
+            Handoff::Done(made) => {
+                let made = made.map_err(|e| log::debug!("{}: no sampled display mesh ({e})", b.name)).ok();
+                let _ = cell.set(made.clone());
+                made.map_or(SampledWithin::None, SampledWithin::Made)
+            }
+            _ => {
+                // Left to end on its own: asked to stop, and counted until it ends.
+                ABANDONED.fetch_add(1, Ordering::AcqRel);
+                stop.stop();
+                log::warn!(
+                    "{} (part {}): its sampled display took over its budget of {:.1} s; drawn from its proved display",
+                    b.name,
+                    b.definition_name(),
+                    budget.as_secs_f64()
+                );
+                SampledWithin::OverBudget
+            }
+        }
+    }
+}
+
 impl ModelBody {
     /// The sampled display at display quality `q` ([`kernel::SampledDisplay`], behaviour
     /// decision 20: the display plan with its chord proofs deferred, and its mesh): what a
@@ -257,6 +390,30 @@ impl ModelBody {
             }
         })
         .clone()
+    }
+
+    /// [`ModelBody::sampled_display_at`] given at most `budget` to be made (behaviour decision
+    /// 37): made on a worker thread of its own, and kept as `sampled_display_at` keeps it when it
+    /// is made in time. Past the budget the work is asked to stop and left to end on its own,
+    /// never kept: the caller draws the body from its proved display instead. While
+    /// [`MAX_ABANDONED`] such workers still run, no other is started ([`SampledWithin::Busy`]):
+    /// threads stuck in one body's sampled display cannot grow without bound. The browser build,
+    /// which cannot start a thread, makes it in place with no budget.
+    pub fn sampled_display_within(&self, q: crate::display_quality::DisplayQuality, budget: std::time::Duration) -> SampledWithin {
+        if self.mesh_placement.is_some() {
+            return SampledWithin::None;
+        }
+        let Some(cell) = self.sampled.get(q.index()) else { return SampledWithin::None };
+        if let Some(made) = cell.get() {
+            return made.clone().map_or(SampledWithin::None, SampledWithin::Made);
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = budget;
+            return self.sampled_display_at(q).map_or(SampledWithin::None, SampledWithin::Made);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        within::sampled(self, cell, q, budget)
     }
 
     /// A mesh to draw this body's picture with (a design's thumbnail), never kept with it: its
@@ -883,6 +1040,33 @@ mod tests {
             p
         };
         assert!(placed.sampled_display_at(q).is_none(), "a placed copy is drawn from its definition's meshes");
+    }
+
+    /// Behaviour decision 37: a sampled display made in its budget is kept as one made without
+    /// a budget; one past it is left running, never kept, and while [`MAX_ABANDONED`] are left
+    /// running no other is started, so threads stuck in it are bounded.
+    #[test]
+    fn a_sampled_display_past_its_budget_is_left_and_the_left_ones_are_bounded() {
+        let q = crate::display_quality::current();
+        let budget = std::time::Duration::from_millis(50);
+        let quick = ModelBody::new("Quick".into(), kernel::sphere(Vec3::ZERO, 6.).unwrap(), 1);
+        assert!(matches!(quick.sampled_display_within(q, std::time::Duration::from_secs(120)), SampledWithin::Made(_)));
+        assert!(quick.sampled_display_made(q).is_some(), "kept");
+        let stuck: Vec<ModelBody> = (0..=MAX_ABANDONED).map(|i| ModelBody::new(format!("Stuck{i}"), kernel::sphere(Vec3::ZERO, 6.).unwrap(), 1)).collect();
+        let held: Vec<_> = stuck.iter().map(hold_sampled_display_for_tests).collect();
+        let before = abandoned_sampled_displays();
+        let outcomes: Vec<_> = stuck.iter().map(|b| b.sampled_display_within(q, budget)).collect();
+        let left = outcomes.iter().filter(|o| matches!(o, SampledWithin::OverBudget)).count();
+        assert_eq!(left, MAX_ABANDONED - before.min(MAX_ABANDONED), "{outcomes:?}");
+        assert!(matches!(outcomes.last(), Some(SampledWithin::Busy)), "none started past the limit: {outcomes:?}");
+        assert_eq!(abandoned_sampled_displays(), MAX_ABANDONED);
+        drop(held);
+        let began = std::time::Instant::now();
+        while abandoned_sampled_displays() > before {
+            assert!(began.elapsed().as_secs() < 60, "the left workers end once let go");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(stuck.iter().all(|b| b.sampled_display_made(q).is_none()), "nothing made late is kept");
     }
 
     /// #3745: a highlight never waits for a body's plan mesh: the first ask starts it on a

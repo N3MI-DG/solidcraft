@@ -790,6 +790,50 @@ fn opening_draws_the_sampled_display_first_then_swaps_in_the_proved_one() {
     assert_eq!(shown.bodies.len(), 2, "both picked from now on");
 }
 
+/// Behaviour decision 37: a body whose sampled display does not end within its budget (held here
+/// for good, as scx was stuck on one) holds back neither the picture nor the meshing row: it is
+/// drawn once its proved display is made, the other body is drawn from its sampled display, and
+/// both of the row's counts reach the end while the stuck one still runs. Its worker is counted
+/// while it runs, and no more are started past the limit.
+#[test]
+fn a_body_whose_sampled_display_takes_past_its_budget_is_drawn_proved() {
+    let mut app = sampled_first_app();
+    let world = crate::open_meshing::session_world(&app.session);
+    let q = crate::prefs::drawn_quality(&app);
+    let (block, sphere) = (&world.bodies[0], &world.bodies[1]);
+    let held = solidcraft_engine::doc::hold_sampled_display_for_tests(sphere);
+    let before = solidcraft_engine::doc::abandoned_sampled_displays();
+    // Ample for the box's sampled display on a loaded machine; the sphere's never ends.
+    crate::open_meshing::with_sampled_budget(std::time::Duration::from_secs(10), || crate::open_meshing::start(&mut app, None));
+    let row = |app: &SolveApp| crate::operations::current(app).into_iter().find(|r| r.key == "meshing");
+    let first = row(&app).and_then(|r| r.steps).expect("the meshing row counts");
+    let began = std::time::Instant::now();
+    while crate::open_meshing::stages(&app).is_some_and(|(drawn, done, all)| drawn < all || done < all) {
+        assert!(began.elapsed().as_secs() < 120, "meshed while the stuck sampled display still runs: {:?}", crate::open_meshing::stages(&app));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let last = row(&app).and_then(|r| r.steps).expect("still counting until the picture is complete");
+    assert!(last.0 >= first.0 && last == (4, 4), "the row went to its end: {first:?} -> {last:?}");
+    assert!(block.sampled_display_made(q).is_some(), "the other body drawn from its sampled display");
+    assert!(sphere.sampled_display_made(q).is_none(), "the stuck one never kept one");
+    assert!(sphere.proved_display_made(q, false), "it is drawn proved");
+    // Past its budget the stuck worker is left running, and counted.
+    let began = std::time::Instant::now();
+    while solidcraft_engine::doc::abandoned_sampled_displays() == before {
+        assert!(began.elapsed().as_secs() < 60, "left past its budget");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(solidcraft_engine::doc::abandoned_sampled_displays(), before + 1);
+    assert!(before < solidcraft_engine::doc::MAX_ABANDONED);
+    drop(held);
+    let began = std::time::Instant::now();
+    while solidcraft_engine::doc::abandoned_sampled_displays() > before {
+        assert!(began.elapsed().as_secs() < 60, "the stuck worker ends once let go");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(sphere.sampled_display_made(q).is_none(), "and what it made late is not kept");
+}
+
 /// Behaviour decision 20: an upgrade the design has moved on from is dropped. The body changed
 /// while its proved display was being made is drawn from its own meshes, never from the
 /// upgrade made for the body it replaced; the old meshing is stopped.

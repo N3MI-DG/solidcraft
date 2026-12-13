@@ -88,7 +88,7 @@ const USAGE_TEXTCONV: &str = "  solidcraft-cli textconv <design.sc|design.json|d
 /// `export-snapshot`'s lines in the usage.
 const USAGE_EXPORT_SNAPSHOT: &str = "  solidcraft-cli export-snapshot <design.sc> --out snapshot.json [--param NAME=VALUE]... [--tolerance MM | --relative-tolerance SHARE] [--body NAME]... [--suppress ID]... [--edits edits.json] [--record]\n      (the design evaluated at the parameter values given, as the exchange snapshot analysis tools read: parameters, materials,\n       a welded mesh per body with named, typed faces, edges and corners, and the feature timeline; docs/formats/exchange-snapshot.md.\n       --suppress F<ID> rebuilds without that feature; --edits applies a JSON array of edits (suppress, partition, split_face) after it. VALUE is a number in the parameter's\n       own unit or an expression (`3 cm`, `width / 2`); --tolerance is the chord tolerance in mm, --relative-tolerance a share\n       of each body's size (default 2e-4); --body keeps only the bodies named; --record adds each body's exact B-rep; the JSON is the same bytes for the same input)\n";
 /// `bench-open`'s lines in the usage.
-const USAGE_BENCH_OPEN: &str = "  solidcraft-cli bench-open <design.sc | part.step> [--parse-only] [--save OUT.sc] [--display LEVEL [--edit NAME EXPR]] [--ops script.json] [--sampled] [--profile] [--profile-out trace.json]\n      (--profile and --profile-out as for run)\n      (--sampled: first time the sampled display meshes a viewport draws first, then the proved;\n       then a line per body with each one's time and triangles)\n      (--ops: after opening, run each command of the script and undo it, timing the command, the\n       evaluations it caused and the view it leaves: placing and meshing what changed)\n";
+const USAGE_BENCH_OPEN: &str = "  solidcraft-cli bench-open <design.sc | part.step> [--parse-only] [--save OUT.sc] [--display LEVEL [--edit NAME EXPR]] [--ops script.json] [--sampled [--sampled-budget S]] [--profile] [--profile-out trace.json]\n      (--profile and --profile-out as for run)\n      (--sampled: first time the sampled display meshes a viewport draws first, then the proved;\n       then a line per body with each one's time and triangles; each sampled display is given\n       S seconds, 5 by default as in the app, and a body past it is reported)\n      (--ops: after opening, run each command of the script and undo it, timing the command, the\n       evaluations it caused and the view it leaves: placing and meshing what changed)\n";
 /// `bench-agent`'s lines in the usage.
 const USAGE_BENCH_AGENT: &str = "  solidcraft-cli bench-agent [--scale F] [--save design.sc] [--script-out script.json]\n";
 /// `bench-assistant`'s lines in the usage.
@@ -2397,6 +2397,15 @@ pub(crate) fn cmd_bench_open(args: &[String]) -> Result<(), String> {
     // gets a `body` line: its faces, and the time and triangles of its sampled display (Defer) and
     // of its proved mesh (Prove), each timed on its own thread among the 16 meshing at once.
     let sampled = args.iter().any(|a| a == "--sampled");
+    // `--sampled-budget S`: each body's sampled display is given S seconds (the app's 5 by
+    // default), a body past it reported with its time.
+    let budget = args
+        .iter()
+        .position(|a| a == "--sampled-budget")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|s| s.is_finite() && *s > 0.0)
+        .map_or(std::time::Duration::from_secs(5), |s| std::time::Duration::from_secs_f64(s.min(86_400.0)));
     let per_body: Vec<std::sync::Mutex<BodyTimes>> = st.bodies.iter().map(|_| std::sync::Mutex::new(BodyTimes::default())).collect();
     let indexed: Vec<_> = st.bodies.iter().enumerate().collect();
     let t = if sampled {
@@ -2410,7 +2419,17 @@ pub(crate) fn cmd_bench_open(args: &[String]) -> Result<(), String> {
                 return;
             }
             let one = std::time::Instant::now();
-            if let Some(s) = b.sampled_display_at(q) {
+            // Given the budget the app gives it, past which the app draws the body proved.
+            let s = match b.sampled_display_within(q, budget) {
+                solidcraft_engine::doc::SampledWithin::Made(s) => s,
+                solidcraft_engine::doc::SampledWithin::OverBudget => {
+                    let ms = one.elapsed().as_secs_f64() * 1000.0;
+                    println!("{}", json!({"step": "sampled_over_budget", "body": b.name, "part": b.definition_name(), "ms": ms}));
+                    return;
+                }
+                _ => return,
+            };
+            {
                 let n = s.drawing_mesh().triangles.len();
                 made.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 triangles.fetch_add(n, std::sync::atomic::Ordering::Relaxed);

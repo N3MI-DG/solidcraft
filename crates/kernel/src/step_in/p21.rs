@@ -38,7 +38,13 @@ pub fn max_bytes() -> usize {
 /// [`check_memory`] first, to warn when it may need more than there is (#15588).
 pub fn parse(text: &str) -> Result<scx_p21::Parsed, String> {
     let watch = Watched(crate::watch::current());
-    scx_p21::parse_with(text, scx_p21::Limits::for_bytes(max_bytes()), &watch).map_err(|e| e.to_string())
+    let parsed = scx_p21::parse_with(text, scx_p21::Limits::for_bytes(max_bytes()), &watch).map_err(|e| e.to_string())?;
+    // The parser reports at checkpoints, not at its end: the whole text is read, so a watcher's
+    // count ends at its total rather than short of it until the next stage begins.
+    if let Some(w) = &watch.0 {
+        w.progress("reading", text.len(), text.len());
+    }
+    Ok(parsed)
 }
 
 /// Whether reading a STEP text of `len` bytes fits in [`memory_to_spare`]: the memory it would

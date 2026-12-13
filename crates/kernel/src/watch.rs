@@ -52,3 +52,33 @@ pub fn cancelled() -> bool {
 pub(crate) fn cancelled_error(what: &str) -> crate::KernelError {
     crate::KernelError::Failed(format!("{what} cancelled"))
 }
+
+/// Counts the units of one stage of long work done on several threads, telling the watch over
+/// the thread that made it (if any) each count in order: a watcher never sees the count go back
+/// when two threads finish units at once.
+pub(crate) struct Counter {
+    watch: Option<Arc<dyn Watch>>,
+    stage: &'static str,
+    total: usize,
+    done: std::sync::Mutex<usize>,
+}
+
+impl Counter {
+    /// A count of `total` units of `stage`, at 0 (told to the watch).
+    pub(crate) fn new(stage: &'static str, total: usize) -> Self {
+        let watch = current();
+        if let Some(w) = &watch {
+            w.progress(stage, 0, total);
+        }
+        Counter { watch, stage, total, done: std::sync::Mutex::new(0) }
+    }
+
+    /// One more unit done.
+    pub(crate) fn add(&self) {
+        let mut done = self.done.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        *done = (*done + 1).min(self.total);
+        if let Some(w) = &self.watch {
+            w.progress(self.stage, *done, self.total);
+        }
+    }
+}
