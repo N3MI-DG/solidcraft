@@ -6734,6 +6734,11 @@ pub struct Document {
     /// This is informational, not verified provenance, and is not part of document.json.
     #[serde(skip)]
     pub container_generator: Option<serde_json::Value>,
+    /// What the upgrade that rewrote this design's numbered references as it opened evaluated,
+    /// for its first evaluation to take ([`crate::UpgradeEvaluation`]). Never saved; equal in
+    /// every document.
+    #[serde(skip)]
+    pub upgrade_evaluation: crate::UpgradeEvaluation,
     /// Named image intent and immutable embedded HDR sources. Active jobs and device state are not saved.
     #[serde(default, skip_serializing_if = "crate::render_settings::RenderSettings::is_empty")]
     pub render: std::sync::Arc<crate::render_settings::RenderSettings>,
@@ -7286,6 +7291,7 @@ impl Document {
             load_warnings: Vec::new(),
             newer_file: None,
             container_generator: None,
+            upgrade_evaluation: Default::default(),
             render: Default::default(),
             format: default_format(),
             format_pending: crate::format::pending_names(),

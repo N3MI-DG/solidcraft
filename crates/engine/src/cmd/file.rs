@@ -8206,6 +8206,62 @@ Shape { geometry Box { size 2 2 2 } }",
         assert_eq!(provisional.world_state().unwrap().bodies.len(), shown);
     }
 
+    /// An older design holding a name with a number in it (`#2`, as a numbered reference's) is
+    /// evaluated as it is read, to rewrite its numbered references to today's numbers (`format/pending/exact-piece-numbers.rs`). `doc.open` and
+    /// the window's stepped open take that evaluation as the design's, so opening it builds each
+    /// feature once, and gives the bodies a design opened without the rewrite's results does.
+    #[test]
+    fn opening_a_design_with_numbered_references_builds_each_feature_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let kind = |v: Value| -> solidcraft_doc::FeatureKind { serde_json::from_value(v).unwrap() };
+        let mut doc = solidcraft_doc::Document::new("numbered");
+        let add = |doc: &mut solidcraft_doc::Document, v: Value| {
+            doc.add_feature(kind(v), None).unwrap();
+        };
+        add(&mut doc, json!({"type": "box", "corner": [-20.0, -20.0, 0.0], "length": "40", "width": "40", "height": "10", "operation": "new_body"}));
+        add(&mut doc, json!({"type": "torus", "center": [0.0, 0.0, 10.0], "major": "8", "minor": "3", "operation": "cut"}));
+        add(&mut doc, json!({"type": "fillet", "edges": [[20.0, 20.0, 5.0]], "radius": "0.5"}));
+        add(&mut doc, json!({"type": "box", "corner": [30.0, 0.0, 0.0], "length": "5", "width": "5", "height": "5", "operation": "new_body"}));
+        // A name with a number in it, as a numbered reference's (`F1:top#2`).
+        doc.features[2].name = "Round #2".into();
+        let n = doc.features.len();
+        // As a build before the rewrite saved it.
+        let mut file: Value = serde_json::from_str(&doc.to_json()).unwrap();
+        let pending: Vec<String> = solidcraft_doc::format::pending_names().into_iter().filter(|n| n != "exact-piece-numbers").collect();
+        file["format_pending"] = json!(pending);
+        let volumes = |m: &solidcraft_doc::Model| -> Vec<(String, f64)> {
+            m.state().bodies.iter().map(|b| (b.name.clone(), solidcraft_kernel::measure(&b.body).unwrap().volume)).collect()
+        };
+        let mut fresh = solidcraft_doc::Model::new();
+        fresh.no_cache = true;
+        fresh.evaluate(&solidcraft_doc::Document::from_json(&file.to_string()).unwrap());
+        let want = volumes(&fresh);
+        let errors = |m: &solidcraft_doc::Model| m.results.iter().map(|r| r.error.clone()).collect::<Vec<_>>();
+        for stepped in [false, true] {
+            let path = dir.path().join(if stepped { "stepped.sc" } else { "opened.sc" });
+            std::fs::write(&path, file.to_string()).unwrap();
+            let built = solidcraft_doc::features_built_here();
+            let mut s = Session::default();
+            // Not from a model an earlier open kept: the open evaluates the design.
+            let p = json!({"path": path, "reuse_import": false});
+            if stepped {
+                let mut steps = super::open_steps::OpenSteps::start(&p, solidcraft_kernel::Validation::default()).unwrap().unwrap();
+                while steps.step() {}
+                steps.finish(&mut s).unwrap();
+            } else {
+                s.execute("doc.open", &p).unwrap();
+            }
+            assert_eq!(solidcraft_doc::features_built_here() - built, n, "stepped {stepped}: each feature is built once");
+            assert_eq!(errors(&s.model), errors(&fresh));
+            let got = volumes(&s.model);
+            assert_eq!(got.len(), want.len());
+            for (g, w) in got.iter().zip(&want) {
+                assert_eq!(g.0, w.0);
+                assert!((g.1 - w.1).abs() <= 1e-12 * w.1.abs(), "{g:?} {w:?}");
+            }
+        }
+    }
+
     /// A design whose file keeps no model this build takes (saved without one, or another build
     /// saved it and a feature failed there) is rebuilt on its first open only: that open keeps
     /// the model in the local cache, and every later open in this build takes it, evaluating

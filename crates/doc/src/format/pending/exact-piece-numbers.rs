@@ -24,9 +24,15 @@ pub fn step(v: &mut Value) -> crate::Result<()> {
         return Ok(());
     }
     // Deserialize directly: calling the public reader here would reenter upgrades.
-    let Ok(doc) = serde_json::from_value::<crate::Document>(v.clone()) else {
+    let Ok(mut doc) = serde_json::from_value::<crate::Document>(v.clone()) else {
         return Ok(());
     };
+    // The last feature that holds a numbered name: only the states before it are read, so the
+    // features from it on are left to the design's own evaluation (the history marker stops
+    // there), which takes every feature built here whose inputs the rewrite left as they were
+    // ([`crate::UpgradeEvaluation`]): opening the design builds each of those once.
+    let last = v.get("features").and_then(Value::as_array).and_then(|a| a.iter().rposition(contains)).unwrap_or(0);
+    doc.marker = Some(doc.marker.map_or(last, |m| m.min(last)));
     let mut model = crate::Model::new();
     model.evaluate(&doc);
     fn rewrite(v: &mut Value, map: &BTreeMap<String, String>) {
@@ -46,7 +52,6 @@ pub fn step(v: &mut Value) -> crate::Result<()> {
     // it unchanged, its pieces named after their operands' former names at every depth.
     let former = crate::naming::Former::default();
     let mut seen: BTreeMap<usize, Vec<(String, String)>> = BTreeMap::new();
-    let last = v.get("features").and_then(Value::as_array).and_then(|a| a.iter().rposition(contains)).unwrap_or(0);
     for (index, feature) in doc.features.iter().enumerate() {
         let before = model.state_before(feature.id);
         let holds = v.get("features").and_then(Value::as_array).and_then(|a| a.get(index)).is_some_and(contains);
@@ -97,5 +102,6 @@ pub fn step(v: &mut Value) -> crate::Result<()> {
             rewrite(slot, &map);
         }
     }
+    crate::UpgradeEvaluation::hand_on(model);
     Ok(())
 }
