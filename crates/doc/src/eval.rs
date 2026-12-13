@@ -2414,6 +2414,75 @@ impl EvalCache {
     pub fn is_empty(&self) -> bool {
         self.states.map.is_empty()
     }
+
+    /// No model sharing this cache has built, taken or kept anything in it yet.
+    fn unused(&self) -> bool {
+        self.built == 0 && self.hits == 0 && self.states.map.is_empty() && self.changes.map.is_empty() && self.imports.is_empty()
+    }
+}
+
+/// The evaluation an upgrade made of a design as it opened ([`Document::upgrade_evaluation`]):
+/// the open-time pass that rewrites numbered references evaluates the design to work out its
+/// former names (`format/pending/exact-piece-numbers.rs`). Its results by inputs go on to the
+/// design's first evaluation, which takes each feature whose inputs are the same instead of
+/// building it again, so opening the design builds its features once. Taken by that first
+/// evaluation (or by an adopted model), whichever copy of the document it evaluates; never saved,
+/// and no part of what the design is: two documents are equal whatever they hold here.
+#[derive(Clone, Default)]
+pub struct UpgradeEvaluation(Arc<std::sync::Mutex<Option<EvalCache>>>);
+
+impl PartialEq for UpgradeEvaluation {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl std::fmt::Debug for UpgradeEvaluation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("UpgradeEvaluation")
+    }
+}
+
+thread_local! {
+    /// What the upgrade running on this thread evaluated ([`UpgradeEvaluation::hand_on`]), until
+    /// the read that runs it takes it ([`UpgradeEvaluation::upgrading`]).
+    static UPGRADE_EVALUATION: std::cell::RefCell<Option<EvalCache>> = const { std::cell::RefCell::new(None) };
+    /// Features built on this thread, by every model ([`features_built_here`]).
+    static BUILT_HERE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many features the models evaluating on this thread have built so far (ran their kernel
+/// work, as [`EvalCache::built`] counts them): for tests that count what opening a design builds,
+/// the evaluation its upgrade made included.
+#[doc(hidden)]
+pub fn features_built_here() -> usize {
+    BUILT_HERE.with(std::cell::Cell::get)
+}
+
+impl UpgradeEvaluation {
+    /// Run `upgrade` (a design's format steps), giving what a step evaluated on the way
+    /// ([`UpgradeEvaluation::hand_on`]) for the document it makes.
+    pub(crate) fn upgrading(upgrade: impl FnOnce() -> crate::Result<()>) -> crate::Result<UpgradeEvaluation> {
+        UPGRADE_EVALUATION.with(|slot| slot.borrow_mut().take());
+        let done = upgrade();
+        let made = UPGRADE_EVALUATION.with(|slot| slot.borrow_mut().take());
+        done.map(|()| UpgradeEvaluation(Arc::new(std::sync::Mutex::new(made))))
+    }
+
+    /// Hand `model`'s results on from a format step to the document being read
+    /// ([`UpgradeEvaluation::upgrading`]).
+    pub(crate) fn hand_on(model: Model) {
+        let cache = match Arc::try_unwrap(model.cache) {
+            Ok(cache) => cache.into_inner().unwrap_or_else(|e| e.into_inner()),
+            Err(shared) => std::mem::take(&mut *shared.lock().unwrap_or_else(|e| e.into_inner())),
+        };
+        UPGRADE_EVALUATION.with(|slot| *slot.borrow_mut() = Some(cache));
+    }
+
+    /// The results, taken: later copies of the document hold nothing.
+    pub(crate) fn take(&self) -> Option<EvalCache> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
 }
 
 /// The results an evaluation ahead on a copy of a model computed or took from the cache, kept for
@@ -9596,6 +9665,23 @@ impl Model {
         self.lay_weld_beads(doc);
     }
 
+    /// Take the evaluation the upgrade made of `doc` as it opened ([`UpgradeEvaluation`]) into
+    /// this model's cache, when nothing has used that cache yet: its features with the same
+    /// inputs here are taken from it, as an undo takes a cached result, instead of being built a
+    /// second time. A model already in use keeps its own cache; the evaluation is dropped either
+    /// way, so no copy of the document holds it after.
+    fn take_upgrade_evaluation(&mut self, doc: &Document) {
+        let Some(mut handed) = doc.upgrade_evaluation.take() else { return };
+        if self.no_cache {
+            return;
+        }
+        let Ok(mut mine) = self.cache.lock() else { return };
+        if mine.unused() {
+            handed.set_budget(mine.budget());
+            *mine = handed;
+        }
+    }
+
     /// [`Model::evaluate`] at `rigor`, which the calling thread's kernel work already runs at.
     fn evaluate_at(&mut self, doc: &Document, rigor: kernel::rigor::Rigor) {
         // A model that only shows another build's state is replaced, never evaluated.
@@ -9604,6 +9690,7 @@ impl Model {
         }
         // The checks the last evaluation left running stand before anything is built on them.
         self.settle_feature_checks(true);
+        self.take_upgrade_evaluation(doc);
         self.feature_refusal_owed = false;
         let carried = self.carried_refusal.take();
         let prepared_meshes = self.prepared_meshes.take();
@@ -10386,6 +10473,7 @@ impl Model {
                                     if let Ok(mut c) = self.cache.lock() {
                                         c.built += 1;
                                     }
+                                    BUILT_HERE.with(|n| n.set(n.get().saturating_add(1)));
                                     let (r, steps) = kernel::validating_recorded(validation, records, || {
                                         IMPORT_HEALS.with(|h| *h.borrow_mut() = self.import_digests.heals(f.id).cloned());
                                         let meshes = prepared_meshes.as_ref().filter(|(id, _)| *id == f.id).map(|(_, meshes)| meshes);

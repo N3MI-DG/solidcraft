@@ -2928,11 +2928,84 @@ mod tests {
         let mut file: serde_json::Value = serde_json::from_str(&doc.to_json()).unwrap();
         let pending: Vec<String> = crate::format::pending_names().into_iter().filter(|n| n != "exact-piece-numbers").collect();
         file["format_pending"] = serde_json::json!(pending);
+        let built = crate::features_built_here();
         let opened = crate::Document::from_json(&file.to_string()).unwrap();
         assert_eq!(opened.features[n - 2].edge_names, vec![new.clone()], "{old}");
         assert_eq!(opened.features[n - 1].edge_names, vec![new2.clone()], "{old2}");
+        // Its evaluation takes what the rewrite built before the first feature it rewrote; that
+        // feature and the ones after it are built on the rewritten references.
+        let first = (0..n).find(|&i| opened.features[i].edge_names != doc.features[i].edge_names).unwrap_or(n);
+        assert_opens_building(&opened, built, n + (n - 1).saturating_sub(first));
         // A file saved now keeps its names as they are.
         let again = crate::Document::from_json(&doc.to_json()).unwrap();
         assert_eq!(again.features[n - 1].edge_names, vec![old2]);
+    }
+
+    /// Evaluate `opened`, read from a file when [`features_built_here`] was `built`: it builds
+    /// `features` in all, the upgrade's evaluation as it opened included, and comes out as the
+    /// design evaluated from scratch does, feature for feature, body for body, name for name.
+    fn assert_opens_building(opened: &crate::Document, built: usize, features: usize) {
+        let mut model = crate::Model::new();
+        model.evaluate(opened);
+        assert_eq!(crate::features_built_here() - built, features, "features built opening the design");
+        let mut fresh = crate::Model::new();
+        fresh.no_cache = true;
+        fresh.evaluate(opened);
+        let errors = |m: &crate::Model| m.results.iter().map(|r| r.error.clone()).collect::<Vec<_>>();
+        assert_eq!(errors(&model), errors(&fresh));
+        let looks = |m: &crate::Model| {
+            m.state()
+                .bodies
+                .iter()
+                .map(|b| (b.name.clone(), (*face_names(b)).clone(), edge_names(b), solidcraft_kernel::measure(&b.body).unwrap().volume))
+                .collect::<Vec<_>>()
+        };
+        let (got, want) = (looks(&model), looks(&fresh));
+        assert_eq!(got.len(), want.len());
+        for (g, w) in got.iter().zip(&want) {
+            assert_eq!((&g.0, &g.1, &g.2), (&w.0, &w.1, &w.2));
+            assert!((g.3 - w.3).abs() <= 1e-12 * w.3.abs(), "{} {} {}", g.0, g.3, w.3);
+        }
+    }
+
+    /// An older design holding a name with a number in it (`#2`): the rewrite that opening it
+    /// runs evaluates the features before the last such name to work out the former names, and
+    /// the design's own evaluation takes those results ([`crate::UpgradeEvaluation`]), so opening
+    /// it builds each feature once, that feature and the one after it included, and gives what a
+    /// fresh evaluation gives. Without a numbered name nothing is evaluated as it opens. (With a
+    /// reference rewritten, the features from it on are built again on the rewritten reference:
+    /// [`an_old_designs_numbered_edge_references_follow_their_edges_at_every_depth`].)
+    #[test]
+    fn opening_an_old_design_with_numbered_references_builds_each_feature_once() {
+        use serde_json::json;
+        let kind = |v: serde_json::Value| -> crate::FeatureKind { serde_json::from_value(v).unwrap() };
+        let mut doc = crate::Document::new("numbered");
+        let add = |doc: &mut crate::Document, v: serde_json::Value| {
+            doc.add_feature(kind(v), None).unwrap();
+        };
+        add(&mut doc, json!({"type": "box", "corner": [-20.0, -20.0, 0.0], "length": "40", "width": "40", "height": "10", "operation": "new_body"}));
+        add(&mut doc, json!({"type": "torus", "center": [0.0, 0.0, 10.0], "major": "8", "minor": "3", "operation": "cut"}));
+        add(&mut doc, json!({"type": "fillet", "edges": [[20.0, 20.0, 5.0]], "radius": "0.5"}));
+        add(&mut doc, json!({"type": "box", "corner": [30.0, 0.0, 0.0], "length": "5", "width": "5", "height": "5", "operation": "new_body"}));
+        let n = doc.features.len();
+        let pending: Vec<String> = crate::format::pending_names().into_iter().filter(|n| n != "exact-piece-numbers").collect();
+        // As a build before the rewrite saved it, with the round named "Round #2".
+        let saved = |doc: &crate::Document| {
+            let mut file: serde_json::Value = serde_json::from_str(&doc.to_json()).unwrap();
+            file["format_pending"] = json!(pending);
+            file.to_string()
+        };
+        doc.features[2].name = "Round #2".into();
+        let built = crate::features_built_here();
+        let opened = crate::Document::from_json(&saved(&doc)).unwrap();
+        assert!(crate::features_built_here() > built, "the rewrite evaluated the design as it opened");
+        assert_eq!(opened.features[2].name, "Round #2");
+        assert_opens_building(&opened, built, n);
+        // A design whose features hold no number is not evaluated as it opens.
+        doc.features[2].name = "Round".into();
+        let built = crate::features_built_here();
+        let opened = crate::Document::from_json(&saved(&doc)).unwrap();
+        assert_eq!(crate::features_built_here(), built, "nothing is built reading it");
+        assert_opens_building(&opened, built, n);
     }
 }
