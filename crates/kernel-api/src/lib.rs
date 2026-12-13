@@ -266,6 +266,11 @@ pub enum BackendError {
         /// What the operation needed.
         why: String,
     },
+    /// The input's geometry refuses the operation, for the reason the kernel gives in its own
+    /// words (a knife edge, faces that fold, a rail that grazes an edge). Unlike
+    /// [`Self::Unsupported`] and [`Self::Unported`], nothing is missing from the kernel.
+    #[error("refused: {0}")]
+    Refused(String),
     /// A size too large for the geometry around it, with the largest size that builds where the
     /// kernel names one.
     #[error("{why}")]

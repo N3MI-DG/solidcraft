@@ -3796,8 +3796,8 @@ mod tests {
         );
         // One that no smaller radius builds either is not told to try a smaller radius: the kernel
         // tried them down to its least.
-        let none = "not supported yet: the fillet is larger than the faces beside its edges allow; no smaller radius builds either \
-                    (down to 0.001 mm: the operation failed: not supported yet: the fillet is larger than the faces beside its edges allow)";
+        let none = "too large: the fillet is larger than the faces beside its edges allow; no smaller radius builds either \
+                    (down to 0.001 mm: too large: the fillet is larger than the faces beside its edges allow)";
         assert_eq!(
             crate::dialogs::fillet_plain_error(none, false),
             Some(crate::dialogs::FilletRefusal::Plain(solidcraft_ui_text::tr_by_id("ui.fillet_error_no_radius").to_string()))
@@ -3821,6 +3821,21 @@ mod tests {
         let narrows = "invalid input: the fillet cannot be built: a face beside its edge narrows to a point at (-33.000, -13.000, \
                        12.000), where the edge touches another edge of that face tangentially, so no fillet of any size fits there";
         assert_eq!(crate::dialogs::fillet_plain_error(narrows, false), None);
+        // Decision 38: each kind of the kernel's answer begins with its own words, and each is still
+        // told as the kernel's: a refusal of the geometry in scx's words, a step scx does not build.
+        let failed = Some(crate::dialogs::FilletRefusal::Plain(solidcraft_ui_text::tr_by_id("ui.fillet_error_failed").to_string()));
+        for kernel in [
+            "body `Body1`: refused: the fillet cannot be built on the faces beside its edge: the edge is a knife edge: no first \
+             station can be seeded (trace_knife_edge)",
+            "unported (adapter ScxRefuses): scx refuses the fillet (trace_roll_on): a chain of ask 0: the rail along the edge \
+             crosses the boundary edge and rolls on onto the face: the roll-on piece is not built",
+        ] {
+            assert_eq!(crate::dialogs::fillet_plain_error(kernel, false), failed, "{kernel}");
+        }
+        assert_eq!(
+            crate::dialogs::fillet_plain_error("too large: the fillet is larger than the faces beside its edges allow", false),
+            Some(crate::dialogs::FilletRefusal::Plain(solidcraft_ui_text::tr_by_id("ui.fillet_error_too_large").to_string()))
+        );
     }
 
     /// #10849: an oversized fillet refusal carrying the kernel's largest fitting size names that size
@@ -3831,14 +3846,14 @@ mod tests {
         crate::i18n::install();
         assert_eq!(
             crate::dialogs::fillet_plain_error(
-                "not supported yet: the fillet is larger than the faces beside its edges allow; the largest radius that fits is 3 mm",
+                "too large: the fillet is larger than the faces beside its edges allow; the largest radius that fits is 3 mm",
                 false
             ),
             Some(crate::dialogs::FilletRefusal::FitSize { size_mm: 3.0 })
         );
         assert_eq!(
             crate::dialogs::fillet_plain_error(
-                "not supported yet: the chord fillet is larger than the faces beside its edges allow; the largest chord width that fits is 1.5 mm",
+                "too large: the chord fillet is larger than the faces beside its edges allow; the largest chord width that fits is 1.5 mm",
                 false
             ),
             Some(crate::dialogs::FilletRefusal::FitSize { size_mm: 1.5 })

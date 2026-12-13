@@ -89,12 +89,12 @@ Each entry says:
 - **Decided:** by Claude for the port, 2026-12-12, as the more consistent behaviour; open to the owner's review.
 - **Status:** done on scx-prototype (6b2c5795b2): `body.rename` follows each piece through the same rename, one command that evaluates nothing (undo and redo too). Test changes: `split_pieces_are_renamed_on_their_own`, `a_canvas_on_a_split_off_piece_stays_on_it_through_a_body_rename`, `renaming_a_split_body_evaluates_nothing`.
 
-### 38. Crossing rounds in one fillet request round one after the other, larger first
+### 39. Crossing rounds in one fillet request round one after the other, larger first
 - **Rule:** where rounds in one fillet request cross, the result is the pin's body: the rounds are made one after the other, the larger first. Rounding them together (both rounds at once) is used only where no sequential body exists.
 - **Decided:** Brett, 2026-12-13 (relayed by scx, via the coordinator).
 - **Status:** decided; scx builds it.
 
-### 40. A hole clears all start-face material inside its footprint, even past a slot
+### 41. A hole clears all start-face material inside its footprint, even past a slot
 - **Rule:** a hole removes all the start face's material inside its footprint, including material lying beyond a slot the footprint crosses.
 - **Decided:** Brett, 2026-12-13 (scx row PF3801, relayed by scx, via the coordinator).
 - **Status:** decided; scx builds it.
@@ -110,7 +110,7 @@ Each entry says:
   - The desktop shows a failing full check at save as a plain status, not the red error line: "Saved, with a warning: the full check found {findings} in {bodies}."
 - **Decided:** Brett, 2026-12-09 (the scope and warn-not-refuse); the status-line wording was approved 2026-12-10.
 - **Tracking:** commits 8376c4db58, 226389b7c3 and 425d481754.
-- **Amended by decision 39 (2026-12-13):** the per-feature check is a Full check over the new feature's faces with the setting off, and the whole-body Full check with it on (PF3765).
+- **Amended by decision 40 (2026-12-13):** the per-feature check is a Full check over the new feature's faces with the setting off, and the whole-body Full check with it on (PF3765).
 - **Amended by decision 35 (2026-12-12):** with Certify Geometry off, a save runs no full check: it writes the model as built, its unchecked faces marked. With it on, save and STEP export keep the full check and the proof.
 - **Status:** done.
 
@@ -130,7 +130,19 @@ Each entry says:
 - **Effect:** `sweeps_tests::non_coplanar_arc_corner_trims_cleanly_along_corner_axis` (its analytic volume is the mitred corner's) needs no test change: it fails at gates 781-782 (59.26 against 57.13 mm³) and passes once scx's mitre change lands.
 - **Status:** scx is changing the kernel to match; the test is left failing until that gate.
 
-### 39. With "Certify geometry" off the per-feature check covers only the new feature's faces
+### 38. A refusal of the input's geometry reads as a refusal, with scx's own reason
+- **Before:** a fillet or chamfer too large for its faces read "the operation failed: not supported yet: …", and every trace cause scx files as not built (a knife edge, faces that fold or osculate, a rail that grazes an edge) read "the operation failed: unported (adapter ScxRefuses): …", as if a feature were missing.
+- **Rule:**
+  - Each kind of kernel error begins with its own words, once: `too large: ` (a size too large for the geometry, or past a cap), `refused: ` (the input's geometry refuses the operation, in scx's words with its name for the cause, `KernelError::Refused`, `BackendError::Refused`), `not supported yet: ` and `unported (<gap>): ` (what scx truly lacks, their own kinds now, no longer wrapped in "the operation failed: "), `the operation failed: ` (any other failure).
+  - A blend's refusal is sorted once (`crates/kernel/src/scx/ops/blend/refusal.rs`) for the kernel's blends and the held kernel's alike. scx's `Refused` kinds, and the trace causes KnifeEdge, Osculating, RoundFades, NoFoot, TangentEnd, AtSeam, Folds, LeavesWedge, NoCrossing and Grazing, are refusals; a ball that folds where scx names the radius that fits is too large. "Unported" stays for the rest (a roll-on piece, a crease on a closed chain, a procedural face, a station or rail span not certified, a march that stalls, …).
+  - A carried-face chamfer refused for its geometry gives that refusal, not "no carried-face blend".
+  - Callers that tried another way where the operation failed (a face carried on, a smaller size) read all four of failed, refused, not supported and unported alike (`KernelError::failed_or_refused`), as they read "failed" before, so no design that built stops building.
+- **Why:** a radius too large or a knife edge is the user's geometry, not a missing feature; telling them it is unported sends them to wait for a fix that will not come, and hides the real reason.
+- **Decided:** Brett, 2026-12-13 (via the coordinator). scx reclassifies the geometric trace causes as `Refused` and passes their names through `PlanError::name()` (asked of solidcorex); this works before and after that change.
+- **Tests:** `scx::ops::blend::tests::{a_fillet_too_large_for_its_faces_is_refused_as_too_large_not_unported, a_round_beside_a_face_narrowing_to_a_point_is_refused_in_scxs_words, every_held_blend_path_classifies_refusals_as_the_kernel_does}`, `scx::ops::blend::refusal::tests`; the old wording changed in `route::tests::unsupported_reads_as_not_supported_yet`, the Fillet dialog's refusal tests and `a_two_distance_chamfer_failed_inside_the_blend_is_refused_with_the_scale_that_fits`.
+- **Status:** done on branch `scx-fillet-errors`.
+
+### 40. With "Certify geometry" off the per-feature check covers only the new feature's faces
 - **Rule (scx row PF3765):**
   - Under `Proofs::Defer`/`Proofs::Sample` (Certify geometry off), the per-feature Full check covers only the new feature's faces. The face pairs it leaves alone are recorded on the body as owed (`CrossPairs`), like the other unchecked work (decision 35).
   - Under `Proofs::Prove` (Certify geometry on), the per-feature check stays the whole-body Full check.
@@ -210,7 +222,7 @@ Each entry says:
 - **Before:** solidcore's check after each feature checked the whole body. On scx (entry 7), `Scope::Feature` asked every edge's gaps of the whole body after every feature.
 - **Now:** a body a feature changed is checked against the body of the same name it started from: scx's `check_edit(after, before, cx, Scope::Feature)`. It asks plain `Scope::Feature`'s questions, but asks the edge gaps only of the edges changed since `before` (`Brep::edges_since`). A body the feature made new, a mesh body and a body another kernel holds are checked as before. Save, STEP export and explicit validation still run `Scope::Full`.
   - A gap the body already had on an edge the feature left alone is no longer reported again at each later feature. Its own feature reported it, and the full check at save still does.
-- **Amended by decision 39 (2026-12-13).**
+- **Amended by decision 40 (2026-12-13).**
 - **Decided:** the coordinator, with scx (PF2822), 2026-12-10. scx advised against `check_since`, which also asks the changed face pairs (about 26 times the plain check on a lofted body).
 - **Why:** on the owner's aircraft design the per-feature check re-checked the whole fuselage about 71 times, at about 21 s each. 77% of that was edge gaps.
 - **Tracking:** scx gate 734 (PF2822); `kernel::check_kept_since`, `crates/kernel/src/validation.rs`.

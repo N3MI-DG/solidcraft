@@ -337,7 +337,7 @@ pub fn fillet_g2(body: &Body, edges: &[Vec3], radius: f64) -> Result<Body> {
 /// as for [`concave_overflow_round`].
 pub(crate) fn or_carried_on(plain: Result<Body>, body: &Body, edges: &[Vec3], reach: f64, blend: impl Fn(&Body) -> Result<Body>) -> Result<Body> {
     match (plain, edges) {
-        (Err(e @ (KernelError::TooLarge(_) | KernelError::Failed(_))), [pick]) => {
+        (Err(e), [pick]) if matches!(e, KernelError::TooLarge(_)) || e.failed_or_refused() => {
             concave_overflow_round(body, *pick, reach, blend)?.ok_or(e)
         }
         (plain, _) => plain,
@@ -393,7 +393,7 @@ pub fn fillet_removing(body: &Body, edges: &[Vec3], radius: f64, turn: FilletTur
         Ok((b, gone)) => Ok((closed(body, b)?, gone)),
         // Just past the largest round that fits, the kernel may fail it as an operation rather
         // than size it as too large, as with the chamfer ([`chamfer_carrying_face`]).
-        Err(e @ (KernelError::TooLarge(_) | KernelError::Failed(_))) => match edges {
+        Err(e) if matches!(e, KernelError::TooLarge(_)) || e.failed_or_refused() => match edges {
             [pick] => {
                 let code = crate::failure::code_for(&e);
                 match concave_overflow_round(body, *pick, radius, |carried| crate::scx::ops::blend::fillet(carried, &[*pick], radius, turn))? {
@@ -1231,7 +1231,7 @@ fn largest_that_fits_within(size: f64, hint: Option<f64>, blend: impl Fn(f64) ->
                     None
                 };
             }
-            Err(e @ (KernelError::TooLarge(_) | KernelError::Failed(_))) => {
+            Err(e) if matches!(e, KernelError::TooLarge(_)) || e.failed_or_refused() => {
                 // The initial midpoint can fail below a working band. Keep the upper
                 // interval for exploration, as with an unvalidated estimate. Its width
                 // fits in 14 bits, within the remaining calls' initial cap of 2^21.
@@ -1415,7 +1415,7 @@ pub fn chamfer_carrying_face(body: &Body, edges: &[Vec3], distance: f64) -> Resu
     match (chamfer(body, edges, distance), edges) {
         // Just past the largest that fits, the kernel may fail the chamfer as an operation rather
         // than size it as too large; the error kinds say no more than that.
-        (Err(e @ (KernelError::TooLarge(_) | KernelError::Failed(_))), _) => {
+        (Err(e), _) if matches!(e, KernelError::TooLarge(_)) || e.failed_or_refused() => {
             if let [pick] = edges
                 && let Some(b) = concave_overflow_round(body, *pick, distance, |carried| chamfer(carried, &[*pick], distance))?
             {
@@ -1443,7 +1443,7 @@ pub fn chamfer_sides_carrying_face(body: &Body, edges: &[Vec3], d1: f64, side: C
     match (chamfer_sides(body, edges, d1, side, flip), edges) {
         // As the equal chamfer: past its face scx refuses it as too large, and just past the
         // largest that fits it may fail it as an operation.
-        (Err(e @ (KernelError::TooLarge(_) | KernelError::Failed(_))), [pick]) => {
+        (Err(e), [pick]) if matches!(e, KernelError::TooLarge(_)) || e.failed_or_refused() => {
             // Deliberate: where the first face cannot be told, scx's refusal stands.
             let Some(first) = first_face_normal(body, *pick, flip) else { return Err(e) };
             // The reach sizes only the slab the flat face is carried on as (four times the
@@ -1814,7 +1814,7 @@ pub(crate) fn with_continuation(e: KernelError, next: Option<Vec3>) -> KernelErr
     );
     let error = match e {
         KernelError::Invalid(m) => KernelError::Invalid(m + &why),
-        e @ KernelError::Failed(_) => e.failed_and(&why),
+        e if e.failed_or_refused() => e.failed_and(&why),
         KernelError::TooLarge(m) => KernelError::TooLarge(m + &why),
         e => e,
     };
@@ -1909,7 +1909,7 @@ mod tests {
     /// scx's refusal of a blend whose overflow past its face it does not build (row BL16, the
     /// concave chain): where, before the port to scx, the old kernel sized the blend as too large.
     fn scx_overflow_gap(e: &KernelError) -> bool {
-        matches!(e, KernelError::Failed(why) if why.contains("row BL16"))
+        e.failed_or_refused() && e.to_string().contains("row BL16")
     }
 
     /// The chamfer `d` of the boss's base edge on the rounded plate, each foot the straight

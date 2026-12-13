@@ -452,7 +452,10 @@ fn law(body: &Body, at: &[Vec3], count: usize, angle: f64, distance: f64) -> Res
 fn strip_folds(e: &KernelError) -> bool {
     match e {
         KernelError::Invalid(m) => m.contains("fold over itself") || m.contains("cut a strip away entirely"),
-        KernelError::Failed(m) => m.contains("ruled strip") && m.contains("not longer than the resolution"),
+        e if e.failed_or_refused() => {
+            let m = e.to_string();
+            m.contains("ruled strip") && m.contains("not longer than the resolution")
+        }
         _ => false,
     }
 }

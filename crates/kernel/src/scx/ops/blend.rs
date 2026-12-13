@@ -12,12 +12,12 @@
 
 pub(crate) mod held;
 mod imp;
+mod refusal;
 #[cfg(test)]
 mod tests;
 
 use scx_blend::{BlendAsk, BlendOptions, Chamfer, EdgeLaw, InsertError, SetBack, Size, TurnChoice};
 use scx_brep::{EdgeId, FaceId, VertexId};
-use scx_num::error::ErrorKind;
 use scx_num::units::Length;
 use scx_surface::blend::{Fullness, LawRound, Measure, Section, SmoothOrder};
 use solidcraft_values::Vec3;
