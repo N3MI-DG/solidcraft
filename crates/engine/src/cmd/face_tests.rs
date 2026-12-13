@@ -1326,10 +1326,10 @@ fn an_older_face_extrude_saved_by_its_outline_curves_opens_as_the_whole_face() {
     assert!((got - want).abs() < want * 1e-6, "{got} vs {want}");
 }
 
-/// Test change (the owner's ruling 3, scx PF2957 slice 1, gate 764). The test split the cylinder
-/// off the slab by shrinking it to d = 40, where it touched the slab along the line x = 50 alone,
-/// and the join left it a body of its own. A union now closes such a line crevice: at d = 40 the
-/// join is one body (asserted below). So the piece is now split off by a cut, as a cut leaving
+/// Test change (the owner's ruling 3, scx PF2957 slice 1, gate 764; PF3404, gate 778). The test
+/// split the cylinder off the slab by shrinking it to d = 40, where it touched the slab along the
+/// line x = 50 alone. Whether such a touch joins depends on scx's line-meet ruling (at gate 778 it
+/// is two shells sharing the edge, asserted below), so the piece is now split off by a cut, as a cut leaving
 /// pieces does under ruling B: a box x 45…55, y −60…−60 + w, z −10…20, made after the join and
 /// before the pads. At w = 20 it only notches the slab's corner (y −50…−40, 500 mm³), clear of
 /// the cylinder (y −30…30); at w = 120 it cuts right through between the slab and the cylinder,
@@ -1373,12 +1373,17 @@ fn a_face_attachment_follows_its_face_into_the_piece_a_join_splits_off() {
     s.refresh();
     let joined = 100_000.0 + 40.0 * a - 10.0 * o - 500.0;
     assert!((total(&s) - joined).abs() < joined * 1e-6, "{} vs {joined}", total(&s));
-    // d = 40: the cylinder touches the slab along the line x = 50 alone, and the union closes the
-    // crevice there (ruling 3): one body.
+    // d = 40: the cylinder touches the slab along the line x = 50 alone. Test change (scx PF3404,
+    // gate 778; scx's PF3639 answer, the line-meet ruling): a free cylinder touching a slab only
+    // along one line is two shells sharing that edge, its crevice closed into one solid only where
+    // the pieces also meet elsewhere, so two bodies (as solidcore gave). The volume is the slab
+    // less the notch, 99500, and the cylinder with its pads, 40 (400 pi).
     run(&mut s, "parameters.change", json!({"name": "d", "expression": "40 mm"}));
     s.refresh();
     assert!(s.model.results.iter().all(|r| r.error.is_none()), "{:?}", s.model.results);
-    assert_eq!(s.model.state().bodies.len(), 1, "a line touch joins into one body");
+    assert_eq!(s.model.state().bodies.len(), 2, "a line touch alone is two shells sharing the edge");
+    let touching = 99_500.0 + 40.0 * 400.0 * PI;
+    assert!((total(&s) - touching).abs() < touching * 1e-6, "{} vs {touching}", total(&s));
     run(&mut s, "parameters.change", json!({"name": "d", "expression": "60 mm"}));
     // w = 120: the cut parts the cylinder beyond x = 55 (15 from its centre) from the slab.
     run(&mut s, "parameters.change", json!({"name": "w", "expression": "120 mm"}));
