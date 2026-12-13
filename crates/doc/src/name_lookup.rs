@@ -261,12 +261,21 @@ fn lost_chain_blend_edge(b: &ModelBody, name: &str, near: Vec3) -> Option<EdgeHi
     }
     let [(face, feature)] = sides.as_slice() else { return None };
     let made = |f: usize| parsed.get(f).and_then(Option::as_ref).and_then(FaceName::made_by) == Some(*feature);
-    let m = b.mesh();
+    // The faces each edge lies between, from the B-rep's own uses (exact topology, no mesh).
+    let topology = b.body.topology();
+    let edge_faces: Vec<Vec<usize>> = (0..b.body.edge_count())
+        .map(|i| {
+            let mut fs: Vec<usize> = topology.edge_uses(i).map(|uses| uses.map(|u| u.face as usize).collect()).unwrap_or_default();
+            fs.sort_unstable();
+            fs.dedup();
+            fs
+        })
+        .collect();
     let distance = |i: usize| solidcraft_kernel::edge_distance(&b.body, i, near).ok().flatten();
     let mut candidates: Vec<(f64, usize, usize)> = Vec::new();
-    for (i, fs) in m.edge_faces.iter().enumerate() {
+    for (i, fs) in edge_faces.iter().enumerate() {
         let [x, y] = fs.as_slice() else { continue };
-        let band = match (*x as usize, *y as usize) {
+        let band = match (*x, *y) {
             (x, y) if x == *face && made(y) => y,
             (x, y) if y == *face && made(x) => x,
             _ => continue,
@@ -283,11 +292,10 @@ fn lost_chain_blend_edge(b: &ModelBody, name: &str, near: Vec3) -> Option<EdgeHi
     }
     // The band's width at the pick: from `near` to the blend face's nearest edge but those it
     // shares with the kept face.
-    let width = m
-        .edge_faces
+    let width = edge_faces
         .iter()
         .enumerate()
-        .filter(|(_, fs)| fs.contains(&(band as u32)) && !fs.contains(&(*face as u32)))
+        .filter(|(_, fs)| fs.contains(&band) && !fs.contains(face))
         .filter_map(|(j, _)| distance(j))
         .fold(f64::INFINITY, f64::min);
     if !(width.is_finite() && d <= width / 2.0) {
