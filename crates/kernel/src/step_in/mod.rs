@@ -805,22 +805,14 @@ impl Reading {
         // The check of each part, once per class of its placements ([`check_class`]).
         let mut jobs: Vec<checks::Job> = Vec::new();
         let mut job_of: HashMap<(u64, Option<[u64; 16]>), usize> = HashMap::new();
-        let watch = crate::watch::current();
-        let placing = |n: usize| {
-            if let Some(w) = &watch {
-                w.progress("placing", n, slots.len());
-            }
-        };
-        placing(0);
-        for (n, slot) in slots.iter().enumerate() {
-            placing(n);
+        // Each slot's part, read once per item, in the slots' order (what cannot be read is noted
+        // as it was met).
+        let mut slot_parts: Vec<Option<Arc<part::Part>>> = Vec::with_capacity(slots.len());
+        for slot in &slots {
             if crate::watch::cancelled() {
                 return Err(crate::watch::cancelled_error("STEP import"));
             }
             let item = slot.item;
-            let path = slot.instance.map(path_of).unwrap_or_default();
-            let product = path.last().cloned().unwrap_or_else(|| "Import".to_string());
-            let instance = slot.instance.and_then(|i| products.instances.get(i)).and_then(|i| i.by.as_ref()).and_then(|u| occurrence_name(&u.name, &u.id));
             let first = reported.insert(item);
             let part = match parts.iter().find(|(i, _)| *i == item) {
                 Some((_, p)) => Ok(p.clone()),
@@ -833,20 +825,56 @@ impl Reading {
                     Err(e) => Err(e),
                 },
             };
-            let part = match part {
-                Ok(p) => p,
+            match part {
+                Ok(p) => slot_parts.push(Some(p)),
                 Err(why) => {
                     let why = why_not.get(&item).cloned().unwrap_or(why);
+                    let product = slot.instance.map(path_of).and_then(|p| p.last().cloned()).unwrap_or_else(|| "Import".to_string());
                     let label = if self.meshes.contains_key(&item) { format!("product '{product}', tessellated item #{item}") } else { self.label(item) };
                     self.note(IssueKind::NotImported, Some(item), 0, format!("{label}: not imported: {why}"));
+                    slot_parts.push(None);
+                }
+            }
+        }
+        // Each slot's part placed: independent of every other slot, so on the import's threads,
+        // each told to the watch as done ("placing", one count a slot).
+        let placing = crate::watch::Counter::new("placing", slots.len());
+        let to_place: Vec<(&Slot, Option<&Arc<part::Part>>)> = slots.iter().zip(slot_parts.iter().map(Option::as_ref)).collect();
+        let placed: Vec<Option<Result<Body>>> = crate::par::map_on_threads(&to_place, part::workers(), |(slot, part)| {
+            let placed = match part {
+                Some(_) if crate::watch::cancelled() => None,
+                Some(p) => Some(part::placed(&p.body, &slot.m)),
+                None => None,
+            };
+            placing.add();
+            placed
+        })
+        .into_iter()
+        .map(Option::flatten)
+        .collect();
+        drop(to_place);
+        if crate::watch::cancelled() {
+            return Err(crate::watch::cancelled_error("STEP import"));
+        }
+        for ((slot, part), placed) in slots.iter().zip(slot_parts).zip(placed) {
+            let Some(part) = part else {
+                made.push(None);
+                continue;
+            };
+            let item = slot.item;
+            let path = slot.instance.map(path_of).unwrap_or_default();
+            let product = path.last().cloned().unwrap_or_else(|| "Import".to_string());
+            let instance = slot.instance.and_then(|i| products.instances.get(i)).and_then(|i| i.by.as_ref()).and_then(|u| occurrence_name(&u.name, &u.id));
+            let body = match placed {
+                Some(Ok(b)) => b,
+                Some(Err(e)) => {
+                    self.note(IssueKind::Refused, Some(item), 0, format!("{}: not imported: {e}", self.label(item)));
                     made.push(None);
                     continue;
                 }
-            };
-            let body = match part::placed(&part.body, &slot.m) {
-                Ok(b) => b,
-                Err(e) => {
-                    self.note(IssueKind::Refused, Some(item), 0, format!("{}: not imported: {e}", self.label(item)));
+                // The placing stopped part way through a panic (caught by its thread's guard).
+                None => {
+                    self.note(IssueKind::Refused, Some(item), 0, format!("{}: not imported: its placement failed", self.label(item)));
                     made.push(None);
                     continue;
                 }
@@ -905,7 +933,6 @@ impl Reading {
                 layer: self.layers.get(&item).or_else(|| rep_of.get(&item).and_then(|r| self.layers.get(r))).cloned(),
             });
         }
-        placing(slots.len());
         // Each part's metadata (its product definition's fields and properties), and what
         // reading them left out.
         let properties = metadata::Properties::index(&self.ex);
@@ -1088,15 +1115,17 @@ impl Reading {
             parts.push(PartBodies { definition: part.definition, name: name.to_string(), assembly, items });
         }
         let wanted = covered(&stated, &parts);
-        let own: Vec<(usize, Body)> = wanted
-            .iter()
-            .filter_map(|k| {
-                let b = bodies.get(*k)?;
-                let m = world_of.get(k).copied().unwrap_or(IDENTITY);
-                let body = if m == IDENTITY { b.body.clone() } else { crate::transform_matrix(&b.body, placement_inverse(&m)).ok()? };
-                Some((*k, body))
-            })
-            .collect();
+        // Each part taken back into its own coordinates, independently: on the import's threads.
+        let own: Vec<(usize, Body)> = crate::par::map_on_threads(&wanted, part::workers(), |k| {
+            let b = bodies.get(*k)?;
+            let m = world_of.get(k).copied().unwrap_or(IDENTITY);
+            let body = if m == IDENTITY { b.body.clone() } else { crate::transform_matrix(&b.body, placement_inverse(&m)).ok()? };
+            Some((*k, body))
+        })
+        .into_iter()
+        .flatten()
+        .flatten()
+        .collect();
         let masses = crate::measure_mass_many(&own.iter().map(|(_, b)| b).collect::<Vec<_>>());
         let measured: BTreeMap<usize, Measured> = own
             .iter()
