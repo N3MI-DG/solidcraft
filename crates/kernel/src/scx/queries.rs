@@ -569,7 +569,8 @@ fn validity(found: &scx_check::Findings) -> Validity {
 
 /// The faces of `b` (indices, in order) whose records are not proved: a face, or an edge or
 /// vertex on it, carries a Sampled accuracy record (a build kept a sampled answer,
-/// `scx_brep::op::sampled_warnings`) or a Deferred one (built with "Certify geometry" off,
+/// `scx_brep::op::sampled_warnings`), a Decided one (a decision taken on a sample under
+/// `Proofs::Sample`, `scx_brep::op::decided`) or a Deferred one (built with "Certify geometry" off,
 /// scx's `Proofs::Defer`, `scx_brep::op::deferred`: a skipped gap proof on an edge or vertex,
 /// or a face's skipped fit proof, `Owed::OffsetFit`, PF3341).
 pub(crate) fn unchecked(b: &ScxBody) -> Vec<usize> {
@@ -580,7 +581,12 @@ pub(crate) fn unchecked(b: &ScxBody) -> Vec<usize> {
             faces.extend(edge.fins().filter_map(|fin| ids.face_index(fin.face)));
         }
     };
-    let entities = scx_brep::op::sampled_warnings(&b.body).into_iter().map(|w| w.entity).chain(scx_brep::op::deferred(&b.body).into_iter().map(|(e, _)| e));
+    // A decision taken on a sample under `Proofs::Sample` (decision 35) is recorded Decided.
+    let entities = scx_brep::op::sampled_warnings(&b.body)
+        .into_iter()
+        .map(|w| w.entity)
+        .chain(scx_brep::op::deferred(&b.body).into_iter().map(|(e, _)| e))
+        .chain(scx_brep::op::decided(&b.body).into_iter().map(|(e, _)| e));
     for entity in entities {
         match entity {
             Entity::Face(f) => faces.extend(ids.face_index(f)),

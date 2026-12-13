@@ -3268,8 +3268,11 @@ fn write(
     let mut r = solidcraft_io::with_saved_model_level(Some(level), || write_file(s, path, format, compression, preview, cache, sign, signing_key));
     // The full check of each body (with the face pairs the per-feature check leaves out): a
     // failure warns, naming what it found, and the save stands (the owner's ruling of 2026-12-09).
+    // With Certify Geometry off the save writes the model as built, its unchecked faces marked,
+    // and runs no full check: the per-feature check ran on each feature (decision 35).
     if let Ok(reply) = r.as_mut()
         && let Some(reply) = reply.as_object_mut()
+        && s.doc.certify_geometry
     {
         let found = full_check_warnings(s, &[]);
         if !found.is_empty() {
@@ -6644,7 +6647,7 @@ Shape { geometry Box { size 2 2 2 } }",
             let unchecked = marked(&s);
             // Test change (decision 8): this read "scx proves every face it builds", from a stub
             // that marked no face. Built off, scx defers the round's refinement-only proofs
-            // (`Proofs::Defer`) and its records say so: the round's faces are marked, as the doc
+            // (`Proofs::Sample`, decision 35) and its records say so: the round's faces are marked, as the doc
             // comment above has it.
             assert!(unchecked > 0, "built off, the round is marked");
             let face = s.execute("model.faces", &json!({"body": "S"})).unwrap()["faces"][0]["name"].as_str().unwrap().to_string();

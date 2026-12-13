@@ -266,11 +266,13 @@ pub fn with_cx<T>(f: impl FnOnce(&mut scx_brep::op::Cx<'_>) -> T) -> T {
 }
 
 /// scx's proofs for this thread's rigor: "Certify geometry" off ([`crate::rigor::Rigor::Fast`])
-/// defers the refinement-only proofs (scx's fast mode, `Proofs::Defer`), so bounds a build only
-/// records are stated, not proved; a proof whose answer picks a branch runs either way.
+/// is scx's `Proofs::Sample` (decision 35): the refinement-only proofs are deferred, as
+/// `Proofs::Defer` does, and at scx's named sites a decision is taken on a sample as the pin
+/// took it, recorded Decided; such faces are marked unchecked ([`crate::Body::unchecked_faces`])
+/// until a check proves them. Certified is `Proofs::Prove`.
 fn proofs() -> scx_brep::op::Proofs {
     match crate::rigor::rigor() {
-        crate::rigor::Rigor::Fast => scx_brep::op::Proofs::Defer,
+        crate::rigor::Rigor::Fast => scx_brep::op::Proofs::Sample,
         crate::rigor::Rigor::Certified => scx_brep::op::Proofs::Prove,
     }
 }

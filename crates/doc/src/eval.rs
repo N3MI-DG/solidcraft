@@ -8739,8 +8739,9 @@ fn now() -> web_time::Instant {
 /// when run again certified, so the evaluation reports the fast run's failure instead of running
 /// the feature a second time. On scx it always does, so the answer is `true` for every failure.
 ///
-/// The fast run is scx's `Proofs::Defer` (`kernel::rigor`). Under it only refinement-only proofs
-/// are skipped: ones whose answer is a recorded number, never one that picks a branch (split,
+/// The fast run is scx's `Proofs::Sample` (`kernel::rigor`, decision 35): `Proofs::Defer` plus a
+/// sampled decision at scx's named sites (research 104, PF3301; until a site samples, the same as
+/// Defer). Under Defer only refinement-only proofs are skipped: ones whose answer is a recorded number, never one that picks a branch (split,
 /// cross, inside, refuse), which runs under both (scx_num::cert::Proofs). The feature runs on the
 /// same input bodies either way, and the per-feature check ignores the rigor
 /// (`scx::queries::check`). So every refusal, error and check finding of the fast run is the

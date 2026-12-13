@@ -15,10 +15,10 @@
 //! ([`solidcraft_kernel_api::runtime::Runtime::set_thread_rigor`]). Outside [`with_rigor`] every
 //! call is [`Rigor::Certified`].
 //!
-//! On scx, [`Rigor::Fast`] runs each call under scx's fast mode (`Proofs::Defer`, set in
+//! On scx, [`Rigor::Fast`] runs each call under scx's `Proofs::Sample` (decision 35, set in
 //! [`crate::scx::with_cx`]): refinement-only proofs (a net's or trim's recorded bound) are
-//! deferred and the entity's record says so, while every proof that picks a branch still runs, so
-//! the shape built is the same. A build that keeps a sampled or deferred answer marks the edge or
+//! deferred and the entity's record says so, and at scx's named sites a decision is taken on a
+//! sample, as the pin took it, its record Decided. A build that keeps a sampled or deferred answer marks the edge or
 //! vertex, and [`crate::Body::prove`] reports the faces on such an entity as
 //! [`Certainty::Unchecked`].
 //!
