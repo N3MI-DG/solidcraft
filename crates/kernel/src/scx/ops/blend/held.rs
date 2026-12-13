@@ -7,12 +7,12 @@
 //! chamfer [`Size::Chamfer`] with a chord. The result's history is scx's changes ([`made`]): a
 //! blend face comes from the edge it rounds (`Origin::Edge`).
 //!
-//! Refusals keep solidcore's kinds, so that a feature's search for the largest size that builds
-//! (`fillet_max`) reads them alike: a blend too large for its faces is
-//! [`BackendError::TooLarge`] (with scx's largest size that builds where it names one), one whose
-//! bands cross or that breaks through a wall too. What scx does not build yet is
-//! [`BackendError::Unsupported`] naming scx's refusal and its row; every refusal falls back to
-//! solidcore, which gives its own answer.
+//! Refusals are sorted as the kernel's own blends sort them ([`super::refusal::sort`]), so that a
+//! feature's search for the largest size that builds (`fillet_max`) reads them alike: a blend too
+//! large for its faces is [`BackendError::TooLarge`] (with scx's largest size that builds where it
+//! names one), one whose bands cross or that breaks through a wall too; a refusal of the input's
+//! geometry is [`BackendError::Refused`] in scx's words (decision 37); what scx does not build yet
+//! is [`BackendError::Unported`] naming scx's refusal and its row.
 //!
 //! Not taken (solidcore runs them, counted): the face carried on past a concave blend's flat face
 //! (`chamfer_carrying_face`, `chamfer_sides_carrying_face`) where scx refuses the plain blend, and
@@ -25,7 +25,6 @@ use std::sync::Arc;
 
 use scx_blend::{BlendAsk, BlendOptions, Chamfer, InsertError, SetBack, Size, TurnChoice};
 use scx_brep::{EdgeId, FaceId, VertexId};
-use scx_num::error::ErrorKind;
 use scx_num::units::Length;
 use scx_surface::blend::Section;
 use solidcraft_kernel_api::{BackendError, ChamferSide, FilletTurn, HeldBody, Vec3};
@@ -68,38 +67,18 @@ fn inputs_ok(what: What, edges: &[Vec3], sizes: &[f64]) -> Result<(), BackendErr
     Ok(())
 }
 
-/// scx's refusal of a blend as SolidCraft's kind of refusal.
+/// scx's refusal of a blend as SolidCraft's kind of refusal ([`super::refusal::sort`], shared
+/// with the kernel's own blends so the two classify alike).
 fn refusal(what: What, e: &InsertError) -> BackendError {
-    crate::failure::record_blend(e);
-    let word = what.word();
-    match e {
-        InsertError::TooLarge { fits, .. } => {
-            let note = match what {
-                What::Fillet => format!("the largest radius that fits is {} mm", crate::blend::trimmed_mm(*fits)),
-                What::Chamfer => format!("the largest distance that fits is {} mm", crate::blend::trimmed_mm(*fits)),
-                What::ChamferSides => format!("the largest that fits is {} mm on the larger side", crate::blend::trimmed_mm(*fits)),
-            };
-            BackendError::TooLarge { why: format!("the {word} is larger than the faces beside its edges allow; {note}"), largest: Some(*fits) }
-        }
-        InsertError::BandsCross { .. } => BackendError::TooLarge {
-            why: format!("the {word} is larger than the faces beside its edges allow: the blends of two edges overlap on a face they share ({e})"),
-            largest: None,
-        },
-        InsertError::BreaksThrough(b) => BackendError::TooLarge {
-            why: format!("the {word} is larger than the faces beside its edges allow: it would cut through into a hollow behind its edge ({e})"),
-            largest: b.fit().map(Length::mm),
-        },
-        InsertError::TooSmall { .. } => BackendError::Invalid(format!("the {word} is too small to change the part ({e})")),
-        _ => {
-            let row = e.row().map(|r| format!(", row {r}")).unwrap_or_default();
-            let text = format!("scx: scx_blend::blend_with refuses the {word} ({}{row}): {e}", e.name());
-            match e.kind() {
-                ErrorKind::Unsupported => unported(Gap::ScxRefuses, text),
-                ErrorKind::Cancelled => BackendError::Cancelled(word.into()),
-                ErrorKind::Exhausted => BackendError::Numerical(text),
-                _ => BackendError::Failed(text),
-            }
-        }
+    use super::refusal::Refusal;
+    match super::refusal::sort(what.word(), matches!(what, What::ChamferSides), e) {
+        Refusal::TooLarge { why, largest } => BackendError::TooLarge { why, largest },
+        Refusal::TooSmall(why) => BackendError::Invalid(why),
+        Refusal::Refused(why) => BackendError::Refused(why),
+        Refusal::Unported(why) => unported(Gap::ScxRefuses, why),
+        Refusal::Cancelled => BackendError::Cancelled(what.word().into()),
+        Refusal::Exhausted(why) => BackendError::Numerical(why),
+        Refusal::Failed(why) => BackendError::Failed(why),
     }
 }
 
@@ -355,15 +334,15 @@ fn setback_on_scx(body: &dyn HeldBody, edges: &[Vec3], radius: f64, setbacks: &[
 /// carried-face query, so that falls back.
 fn or_carried(made: Made, edges: &[Vec3]) -> Made {
     match (made, edges) {
-        (Err(e @ (BackendError::TooLarge { .. } | BackendError::Failed(_) | BackendError::Unsupported(_) | BackendError::Unported { .. })), [_]) => {
-            Err(unported(
-                Gap::CarriedFace,
-                format!(
-                    "no carried-face blend (the flat face carried on past a concave blend that runs off it; inventory `CarriedFace`, \
+        // A refusal of the geometry (too large, too small, or scx's reason) is the answer as it is
+        // (decision 37); only a failure, or what scx does not build, is the missing carried face.
+        (Err(e @ (BackendError::Failed(_) | BackendError::Unsupported(_) | BackendError::Unported { .. })), [_]) => Err(unported(
+            Gap::CarriedFace,
+            format!(
+                "no carried-face blend (the flat face carried on past a concave blend that runs off it; inventory `CarriedFace`, \
              ledger PT204), and the plain blend is refused: {e}"
-                ),
-            ))
-        }
+            ),
+        )),
         (made, _) => made,
     }
 }

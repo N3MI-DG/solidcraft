@@ -900,10 +900,22 @@ pub enum KernelError {
     CoordinateCeiling,
     #[error("the operation failed: {0}")]
     Failed(String),
-    /// A blend or other size too large for the geometry around it (a smaller size may work);
-    /// shown like any feature that isn't supported yet.
-    #[error("the operation failed: not supported yet: {0}")]
+    /// A blend or other size too large for the geometry around it (a smaller size may work), or
+    /// work past one of the kernel's caps. A refusal of the input, not a missing feature
+    /// (decision 37 in `docs/scx-behaviour-decisions.md`).
+    #[error("too large: {0}")]
     TooLarge(String),
+    /// The input's geometry refuses the operation, for the reason the kernel gives in its own
+    /// words (a knife edge, faces that fold, a rail that grazes an edge): decision 37.
+    #[error("refused: {0}")]
+    Refused(String),
+    /// What the kernel does not build yet.
+    #[error("not supported yet: {0}")]
+    Unsupported(String),
+    /// Not ported to scx: `gap` names the missing piece (`docs/scx-gaps.md`), `why` what the
+    /// operation needed of it.
+    #[error("unported ({gap}): {why}")]
+    Unported { gap: String, why: String },
     /// The kernel panicked; the model is unchanged.
     #[error("kernel internal error: {0}")]
     Internal(String),
@@ -953,6 +965,11 @@ pub(crate) fn fold_words(op: &str, largest: &Option<f64>, at: &Option<[f64; 3]>)
 
 pub type Result<T> = std::result::Result<T, KernelError>;
 
+/// The words each kind of the kernel's refusal or failure begins with ([`KernelError`]'s
+/// `Display`), other than a refusal of the input's values ("invalid input: "): for a caller that
+/// holds only an error's words, as a dialog does, to tell the kernel's answer by its kind.
+pub const KERNEL_ERROR_PREFIXES: [&str; 6] = ["too large: ", "refused: ", "not supported yet: ", "unported (", "the operation failed", "kernel internal error"];
+
 const BREP_COORDINATE_CEILING: &str = "non-finite or excessive coordinate";
 
 /// Most guide rails a loft takes.
@@ -994,8 +1011,22 @@ impl KernelError {
     pub fn failed_and(self, words: &str) -> KernelError {
         match self {
             KernelError::Failed(m) => KernelError::Failed(m + words),
+            KernelError::Refused(m) => KernelError::Refused(m + words),
+            KernelError::Unsupported(m) => KernelError::Unsupported(m + words),
+            KernelError::Unported { gap, why } => KernelError::Unported { gap, why: why + words },
             e => e,
         }
+    }
+
+    /// Whether this is the operation's failure ([`KernelError::Failed`],
+    /// [`KernelError::Unsupported`], [`KernelError::Unported`]) or the geometry's refusal
+    /// ([`KernelError::Refused`]): not a refusal of the input's values or of its size, nor a
+    /// panic. All four were [`KernelError::Failed`] before decision 37 gave each its own kind, so
+    /// a caller that tries another way to build where the operation failed (a face carried on,
+    /// a smaller size) reads all four alike.
+    #[must_use]
+    pub fn failed_or_refused(&self) -> bool {
+        matches!(self, KernelError::Failed(_) | KernelError::Refused(_) | KernelError::Unsupported(_) | KernelError::Unported { .. })
     }
 
     /// A kernel step's failure, `context` before its cause: a caught panic stays an internal
@@ -1009,10 +1040,12 @@ impl KernelError {
     }
 
     /// The words after "the operation failed: " of the operation's failure
-    /// ([`KernelError::Failed`]). `None` for any other error.
+    /// ([`KernelError::Failed`]), and the whole words of the others
+    /// [`KernelError::failed_or_refused`] takes. `None` for any other error.
     pub fn failed_words(&self) -> Option<String> {
         match self {
             KernelError::Failed(m) => Some(m.clone()),
+            e if e.failed_or_refused() => Some(e.to_string()),
             _ => None,
         }
     }

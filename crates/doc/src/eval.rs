@@ -1306,10 +1306,10 @@ fn with_largest_fit(
         }
         Ok(kernel::FitSearch {
             found: None,
-            smallest_refused: Some((at, e @ kernel::KernelError::Failed(_))),
+            smallest_refused: Some((at, e)),
             tried,
             ..
-        }) => no_size_builds(&format!("no {size} tried builds ({tried} tried, down to {} mm)", show_mm(at)), e.failed_words().unwrap_or_default()),
+        }) if e.failed_or_refused() => no_size_builds(&format!("no {size} tried builds ({tried} tried, down to {} mm)", show_mm(at)), e.failed_words().unwrap_or_default()),
         // The search samples sizes and building is not monotone in the size, so it says what it
         // tried, not that nothing smaller builds.
         Ok(kernel::FitSearch { found: None, smallest_refused: Some((at, e)), tried, .. }) => kernel::KernelError::TooLarge(format!(
@@ -11850,7 +11850,7 @@ mod largest_fit_tests {
         assert!(failed.to_string().contains("the blend failed (status 1001): "), "{failed}");
         let sixteen = Some(crate::Expr::new("16 mm"));
         let refused = chamfer_with(&BTreeMap::new(), &body, &[edge], 5.0, &sixteen, &None, false).unwrap_err().to_string();
-        let words = "the operation failed: not supported yet: the chamfer is larger than the faces beside its edges allow; the largest that fits is ";
+        let words = "too large: the chamfer is larger than the faces beside its edges allow; the largest that fits is ";
         assert!(refused.starts_with(words) && refused.ends_with(" times the distances given"), "{refused}");
     }
 
@@ -15645,7 +15645,7 @@ fn with_propagation_hint(e: DocError) -> DocError {
     match e {
         DocError::Kernel(kernel::KernelError::TooLarge(m)) => DocError::Kernel(kernel::KernelError::TooLarge(m + HINT)),
         DocError::Kernel(kernel::KernelError::Invalid(m)) => DocError::Kernel(kernel::KernelError::Invalid(m + HINT)),
-        DocError::Kernel(e @ kernel::KernelError::Failed(_)) => DocError::Kernel(e.failed_and(HINT)),
+        DocError::Kernel(e) if e.failed_or_refused() => DocError::Kernel(e.failed_and(HINT)),
         DocError::Invalid(m) => DocError::Invalid(m + HINT),
         e => e,
     }
@@ -28399,10 +28399,10 @@ fn chamfer_with(
                     },
                     Ok(kernel::FitSearch {
                         found: None,
-                        smallest_refused: Some((at, e @ kernel::KernelError::Failed(_))),
+                        smallest_refused: Some((at, e)),
                         tried,
                         ..
-                    }) => {
+                    }) if e.failed_or_refused() => {
                         let tried = format!("no scale of its sizes tried builds ({tried} tried, down to {} times)", show_mm(at));
                         return Err(no_size_builds(&tried, e.failed_words().unwrap_or_default()).into());
                     }
@@ -28428,7 +28428,7 @@ fn chamfer_with(
             // it is refused as too large naming that distance, keeping the blend's own words for
             // why (a threaded rim's cone that runs off a face into the material); where none
             // does, the failure stands.
-            Err(e @ kernel::KernelError::Failed(_)) if EVAL_VALIDATION.get() != kernel::Validation::Off => {
+            Err(e) if e.failed_or_refused() && EVAL_VALIDATION.get() != kernel::Validation::Off => {
                 match kernel::chamfer_max_why(b, edges, d, None) {
                     Ok(kernel::FitSearch { found: Some((largest, _)), .. }) => {
                         let fits = kernel::largest_fit_note("distance", largest);

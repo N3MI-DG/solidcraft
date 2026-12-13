@@ -1,3 +1,4 @@
+use super::refusal::{Refusal, size_word};
 use super::*;
 
 /// The most edges or corners one blend takes.
@@ -164,89 +165,15 @@ fn side_edge_search(brep: &scx_brep::Brep, asks: &[BlendAsk], opts: &BlendOption
     None
 }
 
-fn size_word(what: &str) -> &'static str {
-    if what.contains("chamfer") {
-        "distance"
-    } else if what.contains("chord") {
-        "chord width"
-    } else {
-        "radius"
-    }
-}
-
-/// scx's refusal of a blend as the kernel's error.
+/// scx's refusal of a blend as the kernel's error ([`super::refusal::sort`]).
 pub(super) fn refusal(what: &str, chamfer_scale: bool, e: &InsertError) -> KernelError {
-    crate::failure::record_blend(e);
-    let word = size_word(what);
-    match e {
-        InsertError::TooLarge { fits, .. } => {
-            let note = if chamfer_scale {
-                format!("the largest that fits is {} mm on the larger side", crate::blend::trimmed_mm(*fits))
-            } else {
-                crate::blend::largest_fit_note(word, *fits)
-            };
-            KernelError::TooLarge(format!("the {what} is larger than the faces beside its edges allow; {note}"))
-        }
-        InsertError::BandsCross { .. } => KernelError::TooLarge(format!(
-            "the {what} is larger than the faces beside its edges allow: the blends of two edges overlap on a face they share ({e})"
-        )),
-        InsertError::BreaksThrough(b) => {
-            let note = b.fit().map(|f| format!("; {}", crate::blend::largest_fit_note(word, f.mm()))).unwrap_or_default();
-            let at = b.at();
-            let at = format!("({:.3}, {:.3}, {:.3})", at.x, at.y, at.z);
-            KernelError::TooLarge(format!(
-                "the {what} is larger than the faces beside its edges allow: it would cut through into the hollow at {at} and open the part ({e}){note}"
-            ))
-        }
-        InsertError::TooSmall { .. } => KernelError::Invalid(format!("the {what} is too small to change the part ({e})")),
-        // A blend wider than a face curving tighter than it, or than a face as wide as it,
-        // or past the part beside its run-on: too large, scx naming the size that fits.
-        InsertError::Plan(
-            scx_blend::PlanError::Trace {
-                cause:
-                    scx_blend::TraceError::TooTight { fits, .. }
-                    | scx_blend::TraceError::OffsetCollapses { fits, .. }
-                    | scx_blend::TraceError::RollsPastEnd { fits: Some(fits), .. },
-                ..
-            }
-            | scx_blend::PlanError::IntoThePart { fits, .. },
-        ) if *fits > 0.0 => {
-            let note = if chamfer_scale { String::new() } else { format!("; {}", crate::blend::largest_fit_note(word, *fits)) };
-            KernelError::TooLarge(format!("the {what} is larger than the faces beside its edges allow ({e}){note}"))
-        }
-        // The same refusals where scx names no size that builds (PF3343: a fit is named only
-        // where the blend builds at it): still too large, with no size offered.
-        InsertError::Plan(scx_blend::PlanError::Trace {
-            cause: scx_blend::TraceError::TooTight { .. } | scx_blend::TraceError::OffsetCollapses { .. } | scx_blend::TraceError::RollsPastEnd { .. },
-            ..
-        }) => KernelError::TooLarge(format!("the {what} is larger than the faces beside its edges allow ({e})")),
-        // A varying round whose balls fold over one another: its radius is too large there.
-        InsertError::Plan(scx_blend::PlanError::Trace {
-            cause: scx_blend::TraceError::Blend { cause: scx_surface::blend::BlendError::BallsFold { .. } },
-            ..
-        }) => KernelError::TooLarge(format!("the {what} is larger than the faces beside its edges allow ({e})")),
-        // A blend that runs on past the face it ends on, or past that face's side edge, is
-        // too large, and scx names the size below which it ends there.
-        InsertError::Geom { cause: scx_blend::GeomError::PassesOverEndFace { fits, .. }, .. } if *fits > 0.0 => KernelError::TooLarge(format!(
-            "the {what} is larger than the faces beside its edges allow: the round passes over the face it ends on ({e}); {}",
-            crate::blend::largest_fit_note(word, *fits)
-        )),
-        InsertError::Geom {
-            cause: scx_blend::GeomError::PastSideEdge { fits, .. } | scx_blend::GeomError::OverflowsSideEdge { fits, .. }, ..
-        } if *fits > 0.0 => KernelError::TooLarge(format!(
-            "the {what} is larger than the faces beside its edges allow: it runs past the side edge of the face it ends on ({e}); \
-             only a {word} below {} mm can end there",
-            crate::blend::trimmed_mm(*fits)
-        )),
-        _ => {
-            let row = e.row().map(|r| format!(", row {r}")).unwrap_or_default();
-            let text = format!("scx refuses the {what} ({}{row}): {e}", e.name());
-            match e.kind() {
-                ErrorKind::Unsupported => KernelError::from(unported(Gap::ScxRefuses, text)),
-                ErrorKind::Cancelled => crate::watch::cancelled_error(what),
-                _ => KernelError::Failed(text),
-            }
-        }
+    match super::refusal::sort(what, chamfer_scale, e) {
+        Refusal::TooLarge { why, .. } => KernelError::TooLarge(why),
+        Refusal::TooSmall(why) => KernelError::Invalid(why),
+        Refusal::Refused(why) => KernelError::Refused(why),
+        Refusal::Unported(why) => KernelError::from(unported(Gap::ScxRefuses, why)),
+        Refusal::Cancelled => crate::watch::cancelled_error(what),
+        Refusal::Exhausted(why) | Refusal::Failed(why) => KernelError::Failed(why),
     }
 }
 

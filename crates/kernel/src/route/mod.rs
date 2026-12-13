@@ -67,6 +67,9 @@ impl From<KernelError> for BackendError {
             }
             KernelError::Internal(m) => BackendError::Internal(m),
             KernelError::Failed(m) => BackendError::Failed(m),
+            KernelError::Refused(m) => BackendError::Refused(m),
+            KernelError::Unsupported(m) => BackendError::Unsupported(m),
+            KernelError::Unported { gap, why } => BackendError::Unported { gap, why },
             other => {
                 let words = bare_words(&other);
                 if other.to_string().starts_with("invalid input: ") { BackendError::Invalid(words) } else { BackendError::Failed(words) }
@@ -89,7 +92,11 @@ impl From<BackendError> for KernelError {
                 KernelError::TooLarge(why)
             }
             BackendError::Internal(m) => KernelError::Internal(m),
-            e @ (BackendError::Cancelled(_) | BackendError::Unsupported(_) | BackendError::Unported { .. }) => KernelError::Failed(e.to_string()),
+            // Each its own kind, so its words carry one prefix (decision 37).
+            BackendError::Refused(m) => KernelError::Refused(m),
+            BackendError::Unsupported(m) => KernelError::Unsupported(m),
+            BackendError::Unported { gap, why } => KernelError::Unported { gap, why },
+            e @ BackendError::Cancelled(_) => KernelError::Failed(e.to_string()),
             BackendError::NoRoom { why: m, .. }
             | BackendError::Numerical(m)
             | BackendError::InvalidResult(m)
@@ -122,16 +129,22 @@ mod tests {
             KernelError::Failed("boolean cancelled".into()),
             KernelError::TooLarge("the radius is too large for the faces".into()),
             KernelError::Internal("caught a panic".into()),
+            KernelError::Refused("the edge is a knife edge".into()),
+            KernelError::Unsupported("swept corners".into()),
+            KernelError::Unported { gap: "adapter ScxRefuses".into(), why: "a roll-on piece".into() },
         ] {
             assert_eq!(KernelError::from(BackendError::from(e.clone())), e);
         }
     }
 
+    /// Decision 37: a missing feature, an unported step and a refusal of the geometry each carry
+    /// one prefix of their own, never "the operation failed: " before it.
     #[test]
     fn unsupported_reads_as_not_supported_yet() {
-        assert_eq!(
-            KernelError::from(BackendError::Unsupported("swept corners".into())).to_string(),
-            "the operation failed: not supported yet: swept corners"
-        );
+        assert_eq!(KernelError::from(BackendError::Unsupported("swept corners".into())).to_string(), "not supported yet: swept corners");
+        let unported = BackendError::Unported { gap: "adapter ScxRefuses".into(), why: "a roll-on piece".into() };
+        assert_eq!(KernelError::from(unported).to_string(), "unported (adapter ScxRefuses): a roll-on piece");
+        assert_eq!(KernelError::from(BackendError::Refused("the edge is a knife edge".into())).to_string(), "refused: the edge is a knife edge");
+        assert_eq!(KernelError::TooLarge("the fillet is larger than the faces beside its edges allow".into()).to_string(), "too large: the fillet is larger than the faces beside its edges allow");
     }
 }

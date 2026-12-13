@@ -6203,11 +6203,11 @@ pub(crate) fn fillet_plain_error(error: &str, setback_in_field: bool) -> Option<
     let any_size = error.contains("at any size") || error.contains("of any size fits");
     let fit_mm = solidcraft_engine::kernel::named_blend_fit(error).and_then(solidcraft_engine::kernel::BlendFit::length_mm);
     let corner = error.contains("setback") || error.contains("G2 corner") || error.contains("corner patch");
-    // "SMLib": refusals recorded before the port to scx.
+    // The kernel's answer by the words its kind begins with (decision 37: one for each kind, so a
+    // refusal of the geometry is told from a missing feature); "SMLib": refusals recorded before
+    // the port to scx.
     let kernel = error.contains("SMLib")
-        || error.contains("the operation failed")
-        || error.contains("not supported yet")
-        || error.contains("kernel internal error")
+        || solidcraft_engine::kernel::KERNEL_ERROR_PREFIXES.iter().any(|kind| error.contains(kind))
         || error.contains("the rounds would leave openings");
     if none_fits || (any_size && kernel) {
         Some(FilletRefusal::Plain(tr!("ui.fillet_error_no_radius").to_string()))

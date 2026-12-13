@@ -119,6 +119,18 @@ Each entry says:
 - **Effect:** `sweeps_tests::non_coplanar_arc_corner_trims_cleanly_along_corner_axis` (its analytic volume is the mitred corner's) needs no test change: it fails at gates 781-782 (59.26 against 57.13 mm³) and passes once scx's mitre change lands.
 - **Status:** scx is changing the kernel to match; the test is left failing until that gate.
 
+### 37. A refusal of the input's geometry reads as a refusal, with scx's own reason
+- **Before:** a fillet or chamfer too large for its faces read "the operation failed: not supported yet: …", and every trace cause scx files as not built (a knife edge, faces that fold or osculate, a rail that grazes an edge) read "the operation failed: unported (adapter ScxRefuses): …", as if a feature were missing.
+- **Rule:**
+  - Each kind of kernel error begins with its own words, once: `too large: ` (a size too large for the geometry, or past a cap), `refused: ` (the input's geometry refuses the operation, in scx's words with its name for the cause, `KernelError::Refused`, `BackendError::Refused`), `not supported yet: ` and `unported (<gap>): ` (what scx truly lacks, their own kinds now, no longer wrapped in "the operation failed: "), `the operation failed: ` (any other failure).
+  - A blend's refusal is sorted once (`crates/kernel/src/scx/ops/blend/refusal.rs`) for the kernel's blends and the held kernel's alike. scx's `Refused` kinds, and the trace causes KnifeEdge, Osculating, RoundFades, NoFoot, TangentEnd, AtSeam, Folds, LeavesWedge, NoCrossing and Grazing, are refusals; a ball that folds where scx names the radius that fits is too large. "Unported" stays for the rest (a roll-on piece, a crease on a closed chain, a procedural face, a station or rail span not certified, a march that stalls, …).
+  - A carried-face chamfer refused for its geometry gives that refusal, not "no carried-face blend".
+  - Callers that tried another way where the operation failed (a face carried on, a smaller size) read all four of failed, refused, not supported and unported alike (`KernelError::failed_or_refused`), as they read "failed" before, so no design that built stops building.
+- **Why:** a radius too large or a knife edge is the user's geometry, not a missing feature; telling them it is unported sends them to wait for a fix that will not come, and hides the real reason.
+- **Decided:** Brett, 2026-12-13 (via the coordinator). scx reclassifies the geometric trace causes as `Refused` and passes their names through `PlanError::name()` (asked of solidcorex); this works before and after that change.
+- **Tests:** `scx::ops::blend::tests::{a_fillet_too_large_for_its_faces_is_refused_as_too_large_not_unported, a_round_beside_a_face_narrowing_to_a_point_is_refused_in_scxs_words, every_held_blend_path_classifies_refusals_as_the_kernel_does}`, `scx::ops::blend::refusal::tests`; the old wording changed in `route::tests::unsupported_reads_as_not_supported_yet`, the Fillet dialog's refusal tests and `a_two_distance_chamfer_failed_inside_the_blend_is_refused_with_the_scale_that_fits`.
+- **Status:** done on branch `scx-fillet-errors`.
+
 ### 8. "Certify geometry" off runs scx's fast mode
 - **Before:** on solidcore it skipped proofs, and blends were proved later.
 - **Now:** each scx call runs under `Proofs::Defer` (`Proofs::Sample` since decision 35). Refinement-only proofs are deferred; every proof that decides a result still runs, so shapes are the same, except at scx's sampled decision sites under Sample. Faces built that way report as Unchecked.

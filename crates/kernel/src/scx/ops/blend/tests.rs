@@ -449,3 +449,109 @@ fn a_chamfer_picks_the_rim_it_is_given_not_a_cavity_rim() {
     assert!(out.validity().is_empty(), "{:?}", out.validity());
     assert!((volume(&out) - want).abs() < 1e-7 * want, "{} against {want}", volume(&out));
 }
+
+/// The words no refusal of the input's geometry may carry (decision 37): those of a missing
+/// feature, or the operation's failure said twice.
+fn reads_as_missing(words: &str) -> bool {
+    words.contains("unported") || words.contains("not supported") || words.matches("the operation failed").count() > 1
+}
+
+/// A 14 x 6 x 10 bar and a point on each of its four upright edges: rounds of radius r on two
+/// uprights of a 6 mm end face meet when 2r = 6, so 3 mm is the largest radius that fits.
+fn bar() -> (Body, [Vec3; 4]) {
+    let b = box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(14.0, 6.0, 10.0)).unwrap();
+    (b, [Vec3::new(0.0, 0.0, 5.0), Vec3::new(14.0, 0.0, 5.0), Vec3::new(0.0, 6.0, 5.0), Vec3::new(14.0, 6.0, 5.0)])
+}
+
+/// A 20 x 20 x 10 block with a boss of radius 10 standing on it, its axis through the block's
+/// centre: the boss's foot circle touches each side face of the block, where the top face beside
+/// it narrows to a point, so no round of the foot's arc fits there at any size. The pick is on
+/// the arc nearest the origin.
+fn boss_touching_its_block() -> (Body, Vec3) {
+    let block = box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(20.0, 20.0, 10.0)).unwrap();
+    let boss = crate::cylinder(Vec3::new(10.0, 10.0, 0.0), Vec3::new(0.0, 0.0, 1.0), 10.0, 20.0).unwrap();
+    let b = crate::boolean(&block, &boss, crate::BoolOp::Union).unwrap().unwrap();
+    let c = 10.0 - 10.0 * std::f64::consts::FRAC_1_SQRT_2;
+    (b, Vec3::new(c, c, 10.0))
+}
+
+/// Decision 37: rounds wider than the faces beside their edges are refused as too large, naming
+/// the 3 mm that fits, and never as a missing feature.
+#[test]
+fn a_fillet_too_large_for_its_faces_is_refused_as_too_large_not_unported() {
+    let (b, ups) = bar();
+    assert!(fillet(&b, &ups, 2.5, FilletTurn::Mitre).is_ok(), "2.5 mm rounds fit the 6 mm end faces");
+    let e = fillet(&b, &ups, 3.5, FilletTurn::Mitre).unwrap_err();
+    let KernelError::TooLarge(why) = &e else { panic!("{e:?}") };
+    let fit = crate::named_fit(why).unwrap();
+    assert!(fit > 2.5 && fit <= 3.0 + 1e-6, "{why}");
+    let words = e.to_string();
+    assert!(words.starts_with("too large: the fillet is larger than the faces beside its edges allow"), "{words}");
+    assert!(!reads_as_missing(&words), "{words}");
+    // Through the router, as a feature calls it.
+    let routed = crate::fillet(&b, &ups, 3.5).unwrap_err().to_string();
+    assert!(routed.contains("larger than the faces beside its edges allow") && !reads_as_missing(&routed), "{routed}");
+}
+
+/// Decision 37: a round beside a face that narrows to a point is refused for that, in scx's
+/// words and with its name for the cause, never as unported or as the operation failing.
+#[test]
+fn a_round_beside_a_face_narrowing_to_a_point_is_refused_in_scxs_words() {
+    let (b, at) = boss_touching_its_block();
+    let e = imp::blend(&b, "fillet", Kind::Round(FilletTurn::Mitre), &[at], &[1.0]).unwrap_err();
+    let words = e.to_string();
+    assert!(matches!(e, KernelError::Refused(_)), "{e:?}");
+    assert!(words.starts_with("refused: the fillet cannot be built on the faces beside its edge: "), "{words}");
+    assert!(words.contains("narrows to a point") && words.contains("(blend_face_closes_to_point)"), "{words}");
+    assert!(!reads_as_missing(&words) && !words.contains("the operation failed"), "{words}");
+}
+
+/// The held kernel's blends ([`held`]) sort scx's answers as the kernel's own ([`imp`]) do, on
+/// every path that runs scx: both build, or both refuse with the same kind, and never as a
+/// missing feature where the geometry refuses. A chamfer by two sides is asked of the bar's two
+/// long top edges (3.5 mm along the 6 mm top face from each side: too large), whose faces lean
+/// apart along the chooser's direction, as the held kernel asks. (A set-back round runs on
+/// solidcore until scx's corners agree, `SETBACK_CORNERS_AGREE`, so it has no scx refusal to
+/// sort.)
+#[test]
+fn every_held_blend_path_classifies_refusals_as_the_kernel_does() {
+    use solidcraft_kernel_api::{BackendError, HeldBody};
+    let k = crate::scx::ScxKernel;
+    let kind = |r: &std::result::Result<(), KernelError>| r.as_ref().err().map(std::mem::discriminant);
+    let held = |r: Option<std::result::Result<std::sync::Arc<dyn HeldBody>, BackendError>>| -> std::result::Result<(), KernelError> {
+        r.expect("scx takes the blend").map(|_| ()).map_err(KernelError::from)
+    };
+    let ours = |r: Result<Body>| r.map(|_| ());
+    let round = Kind::Round(FilletTurn::Mitre);
+    let sides = crate::ChamferSide::Distance(3.5);
+    let (block, ups) = bar();
+    let (boss, foot) = boss_touching_its_block();
+    let mut refused = 0;
+    let tops = [Vec3::new(7.0, 0.0, 10.0), Vec3::new(7.0, 6.0, 10.0)];
+    for (body, picks, size, side_picks) in [(&block, &ups[..], 3.5, &tops[..]), (&boss, &[foot][..], 1.0, &[foot][..])] {
+        let h = body.scx_held().unwrap();
+        let sizes = vec![size; picks.len()];
+        let fillet = ours(imp::blend(body, "fillet", round, picks, &sizes));
+        let chamfer = ours(imp::blend(body, "chamfer", Kind::Chamfer, picks, &sizes));
+        let by_sides = ours(imp::sides(body, side_picks, size, sides, false));
+        assert_eq!(kind(&fillet), kind(&imp::blend_dropping(body, "fillet", round, picks, &sizes).map(|_| ())));
+        let removing =
+            held::fillet_removing(&k, h, picks, size, FilletTurn::Mitre).expect("scx takes the blend").map(|_| ()).map_err(KernelError::from);
+        for (path, got, want) in [
+            ("fillet", held(held::fillet(&k, h, picks, size, FilletTurn::Mitre)), &fillet),
+            ("fillet_removing", removing, &fillet),
+            ("fillet_each", held(held::fillet_each(&k, h, picks, &sizes, FilletTurn::Mitre)), &fillet),
+            ("chamfer", held(held::chamfer(&k, h, picks, size)), &chamfer),
+            ("chamfer_carrying_face", held(held::chamfer_carrying_face(&k, h, picks, size)), &chamfer),
+            ("chamfer_sides", held(held::chamfer_sides(&k, h, side_picks, size, sides, false)), &by_sides),
+            ("chamfer_sides_carrying_face", held(held::chamfer_sides_carrying_face(&k, h, side_picks, size, sides, false)), &by_sides),
+        ] {
+            assert_eq!(kind(&got), kind(want), "{path} at {picks:?}: held {got:?}, kernel {want:?}");
+            if let Err(e @ (KernelError::TooLarge(_) | KernelError::Refused(_))) = &got {
+                refused += 1;
+                assert!(!reads_as_missing(&e.to_string()), "{path}: {e}");
+            }
+        }
+    }
+    assert!(refused >= 4, "both bodies' rounds are refused on each round path: {refused}");
+}
