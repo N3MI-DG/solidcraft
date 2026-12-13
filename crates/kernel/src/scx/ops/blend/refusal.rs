@@ -49,18 +49,18 @@ fn trace_cause(e: &InsertError) -> Option<&TraceError> {
 }
 
 /// Whether a trace cause scx files as not built ([`ErrorKind::Unsupported`]) is the input's
-/// geometry: faces that fold back onto each other or osculate, a round that fades where the
-/// faces touch, a face with no normal at the edge, faces that meet tangentially at an end, a
-/// closed rail across a face's own seam, stations' planes that fold, setbacks that leave their
-/// wedge, and a rail that leaves its face where no boundary edge is crossed cleanly or that
-/// grazes one. The rest (a roll-on piece, a crease on a closed chain, a procedural face, a
-/// station or rail span not certified, a march that stalls, ...) stay unported.
+/// geometry all the same: a round that fades where the faces touch, a face with no normal at
+/// the edge, faces that meet tangentially at an end, a closed rail across a face's own seam,
+/// stations' planes that fold, setbacks not shown to stay in their wedge, and a rail that
+/// leaves its face where no boundary edge is crossed cleanly or that grazes one. scx files the
+/// other geometric causes (a knife edge, osculating faces, a wedge that turns over, ...) as
+/// [`ErrorKind::Refused`] itself since PF3727. The rest (a roll-on piece, a crease on a closed
+/// chain, a procedural face, a station or rail span not certified, a march that stalls, ...)
+/// stay unported.
 fn geometric(cause: &TraceError) -> bool {
     matches!(
         cause,
-        TraceError::Osculating { .. }
-            | TraceError::RoundFades { .. }
-            | TraceError::KnifeEdge { .. }
+        TraceError::RoundFades { .. }
             | TraceError::NoFoot { .. }
             | TraceError::TangentEnd { .. }
             | TraceError::AtSeam { .. }
@@ -220,7 +220,8 @@ mod tests {
             TraceError::TangentEnd { edge, t: 0.5 },
             TraceError::AtSeam { edge, face },
             TraceError::Folds { edge, t: 0.5 },
-            TraceError::LeavesWedge { edge, t: [0.0, 1.0] },
+            TraceError::LeavesWedge { edge, t: [0.0, 1.0], turns: true },
+            TraceError::LeavesWedge { edge, t: [0.0, 1.0], turns: false },
             TraceError::NoCrossing { edge, face },
             TraceError::Grazing { edge, boundary: edge },
             TraceError::NotTwoFaces { edge },
