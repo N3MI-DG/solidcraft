@@ -2461,13 +2461,16 @@ impl Body {
 
     /// Faces with no triangles in a coarse plan.
     pub fn unmeshed_faces(&self) -> usize {
+        self.unmeshed_faces_or_why().unwrap_or_else(|_| self.face_count())
+    }
+
+    /// [`Body::unmeshed_faces`], with the plan's error where no plan can be made (every face is
+    /// then left out): for the validity report to name it.
+    pub(crate) fn unmeshed_faces_or_why(&self) -> Result<usize> {
         if self.is_mesh() {
-            return 0;
+            return Ok(0);
         }
-        match self.mesh_plan(&MeshTolerance::chord(coarse_tolerance(self.size()))) {
-            Ok(plan) => self.faces_without_triangles(&plan),
-            Err(_) => self.face_count(),
-        }
+        self.mesh_plan(&MeshTolerance::chord(coarse_tolerance(self.size()))).map(|plan| self.faces_without_triangles(&plan))
     }
 
     /// How many of the body's faces `plan` gives no triangles.
@@ -3366,9 +3369,12 @@ impl Body {
                 }
             }
         }
-        let missing = self.unmeshed_faces();
-        if missing > 0 {
-            out.push(format!("{missing} face(s) don't mesh"));
+        // A plan that cannot be made is named, its error said; one that leaves faces out says
+        // how many ([`Body::unmeshed_faces`]).
+        match self.unmeshed_faces_or_why() {
+            Ok(0) => {}
+            Ok(missing) => out.push(format!("{missing} face(s) don't mesh")),
+            Err(e) => out.push(format!("the body does not mesh: {e}")),
         }
         match self.validated_volume() {
             Ok(volume) if volume.is_finite() && volume > 0.0 => {}
