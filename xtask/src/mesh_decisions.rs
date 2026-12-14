@@ -110,6 +110,7 @@ pub const SKIPPED_FUNCTIONS: &[(&str, &str)] = &[
     ),
     ("crates/engine/src/cmd/plugin.rs:mesh", "a plugin's model.mesh export: a bounded copy of a body's display tessellation"),
     ("crates/kernel/src/body.rs:Body::classify_point", "mesh bodies: its mesh-body branch (a B-rep is classified by the kernel)"),
+    ("crates/kernel/src/body.rs:Body::faces", "mesh bodies: its mesh-body branch (a B-rep's faces are measured exactly)"),
     ("crates/kernel/src/body.rs:Body::mesh_plan_and_mesh", "the mesher: a display plan and its mesh, for a refined display"),
     ("crates/kernel/src/body.rs:Body::mesh_untimed", "the mesher: a body's tessellation"),
     ("crates/kernel/src/body.rs:Body::retained_bytes", "the evaluation cache's memory estimate"),

@@ -2740,9 +2740,22 @@ impl Body {
         })
     }
 
-    /// Each face's area, centroid and plane normal (when flat), from its mesh at `tol`.
-    pub fn faces(&self, tol: f64) -> Result<Vec<FaceInfo>> {
-        let m = self.mesh(&MeshTolerance::chord(tol))?;
+    /// Each face's area, centroid and plane normal (when flat). A B-rep's are exact (no tolerance):
+    /// the area and its centroid integrated over the face's surface and trim
+    /// ([`Body::face_centroid`]), the outward normal of a face on a plane
+    /// (`scx_bodyq::face_plane_normal`). A face of no area has area 0 and its centroid at the
+    /// origin. A mesh body's are its triangles'.
+    pub fn faces(&self, _tol: f64) -> Result<Vec<FaceInfo>> {
+        let Some(mb) = &self.mesh else {
+            return (0..self.face_count())
+                .map(|index| {
+                    let (area, centroid) = self.face_centroid(index)?.unwrap_or((0.0, Vec3::ZERO));
+                    let plane_normal = self.face_plane_normal(index)?.map(|n| Vec3::new(n.value[0], n.value[1], n.value[2]));
+                    Ok(FaceInfo { index, area, centroid, plane_normal })
+                })
+                .collect();
+        };
+        let m = mb.to_mesh();
         let nf = self.face_count();
         let mut acc: Vec<(f64, Vec3, Vec3, bool)> = vec![(0.0, Vec3::ZERO, Vec3::ZERO, true); nf];
         for (t, f) in m.triangles.iter().zip(&m.tri_face) {

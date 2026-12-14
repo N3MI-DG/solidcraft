@@ -2975,6 +2975,27 @@ fn nearest_edge_is_exact_whatever_the_tolerance() {
     }
 }
 
+/// A body's faces are measured on their exact surfaces, whatever tolerance is asked: a cylinder
+/// of radius 5 and height 10 has a side of area 100π centred on its axis at half height (a mesh's
+/// facets lie inside the circle and gave less), two caps of 25π with their outward normals, and
+/// no normal for the side. Nothing is meshed.
+#[test]
+fn faces_are_measured_exactly() {
+    let body = cylinder(Vec3::ZERO, Vec3::Z, 5.0, 10.0).unwrap().keeping_meshes();
+    let faces = body.faces(1.0).unwrap();
+    assert_eq!(faces.len(), 3);
+    let rel = |a: f64, b: f64| (a - b).abs() / b;
+    let side = faces.iter().find(|f| f.plane_normal.is_none()).unwrap();
+    assert!(rel(side.area, 100.0 * PI) < 1e-7, "{}", side.area);
+    assert!(side.centroid.dist(Vec3::new(0.0, 0.0, 5.0)) < 1e-6, "{:?}", side.centroid);
+    for (z, n) in [(0.0, -1.0), (10.0, 1.0)] {
+        let cap = faces.iter().find(|f| f.plane_normal.is_some_and(|m| (m.z - n).abs() < 1e-12)).unwrap();
+        assert!(rel(cap.area, 25.0 * PI) < 1e-7, "{}", cap.area);
+        assert!(cap.centroid.dist(Vec3::new(0.0, 0.0, z)) < 1e-6, "{:?}", cap.centroid);
+    }
+    assert_eq!(body.cached_mesh_count(), 0);
+}
+
 /// Boolean identities on primitives the robustness runs found failing: cylinders tangent to box
 /// faces from inside and out, crossing cylinders touching along a line (their seams used to lie
 /// exactly where the other body cut them).
