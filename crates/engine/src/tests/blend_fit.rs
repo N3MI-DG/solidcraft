@@ -1063,7 +1063,6 @@ fn a_round_ending_on_an_earlier_round_meshes_every_face_at_ultra() {
 /// and every refinement step a zoom can ask gives every face triangles, and the body notes no
 /// face the display left out.
 #[test]
-#[ignore = "scx PF4069 (PF3866 on our ladder): at gate 817 face 0 has no triangles (Defect(Refinement)) at Normal step 4, Fine steps 2-4 and Ultra steps 2-3, and Ultra step 4 runs past 300 s"]
 fn thin_round_corner_patches_mesh_every_face_at_every_quality_and_refinement() {
     use crate::doc::display_quality::{DisplayQuality, MAX_REFINE};
     solidcraft_kernel::rigor::following_designs(|| {
