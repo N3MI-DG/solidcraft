@@ -58,6 +58,18 @@ pub(crate) fn unhonoured(before: &scx_brep::Brep, what: &str, warnings: &[scx_br
                 Some(v) => format!("the {what}: the setback at {} is along an edge that is not rounded, so it was not used", at(v)),
                 None => format!("the {what}: a setback along an edge that is not rounded was not used"),
             },
+            NotHonoured::CornerAtLarger { by, asked, built } => {
+                let edge = |e: EdgeId| scx_bodyq::edge_middle(before, e).map_or_else(|| "an edge".to_string(), |p| format!("the edge at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z));
+                let picked = match w.entity {
+                    scx_brep::Entity::Edge(e) => edge(e),
+                    _ => "an edge".to_string(),
+                };
+                let (asked, built) = (crate::blend::trimmed_mm(asked.mm()), crate::blend::trimmed_mm(built.mm()));
+                format!(
+                    "the {what}: the {asked} mm round on {picked} meets the {built} mm round on {} across a face too narrow for both, so the corner has one {built} mm round; the {asked} mm round was not made",
+                    edge(by)
+                )
+            }
             other => format!("the {what}: a pick was not used ({other:?})"),
         };
         crate::validation::notice(said);

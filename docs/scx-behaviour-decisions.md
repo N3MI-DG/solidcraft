@@ -107,6 +107,12 @@ Each entry says:
 - **Tracking:** scx PF3141(a) (14562f97e, gate 836). Test change: engine `forms_prototype::tests::a_finished_open_box_thickens_into_a_closed_wall` (14/28/16 to 11/24/16, derivation in the test). It stays ignored: at gate 836 the thicken is built but the check refuses 8 rim edges (EdgeOffFace about 6.8e-4 mm against 1e-5), a new finding for scx. No other SolidCraft test asserts the bent-flange or sculpted-sheet counts.
 - **Status:** decided; the test's counts follow it at gate 836, and it runs again once scx's check passes the box.
 
+### 44. Rounds of two radii across a narrow face round the corner once, at the larger radius
+- **Rule:** where a fillet asks rounds of different radii on the two edges of a face too narrow for both (their bands overlap on it), the corner gets one round at the larger radius and the narrow face goes with it. The smaller pick is not honoured, and the feature says so: its notice names the smaller pick's edge (by its middle point), the radius asked, the other edge and the radius built.
+- **Decided:** Brett, 2026-12-14 (scx row PF4027, `NotHonoured::CornerAtLarger`, gate 833). The notice follows decision 29: picks carry user intent, so the pick not honoured is named.
+- **Tracking:** kernel `scx::ops::blend::unhonoured`; test `scx::ops::blend::tests::a_smaller_round_across_a_narrow_face_is_built_at_the_larger_and_named`.
+- **Status:** done at gate 836.
+
 ## Checking and certainty
 
 ### 7. Check scope: per-feature checks are cheaper, and the full check warns at save and export

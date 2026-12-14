@@ -555,3 +555,27 @@ fn every_held_blend_path_classifies_refusals_as_the_kernel_does() {
     }
     assert!(refused >= 4, "both bodies' rounds are refused on each round path: {refused}");
 }
+
+/// Rounds of 1 and 1.2 on the two edges of a narrow face (a 0.1 chamfer along a cube's edge)
+/// overlap on it, so the corner holds one round at the larger radius (scx PF4027, decision 44).
+/// The body is that round's: the cube less 20 R² (1 - π/4), R = 1.2, the chamfer inside it.
+/// The smaller pick is not honoured, and the feature says so, naming that pick's edge, the
+/// radius asked and the radius built.
+#[test]
+fn a_smaller_round_across_a_narrow_face_is_built_at_the_larger_and_named() {
+    let c = 0.1;
+    let chamfered = chamfer(&cube(), &[Vec3::new(20.0, 20.0, 10.0)], c).unwrap();
+    let (small, large) = (Vec3::new(20.0, 20.0 - c, 10.0), Vec3::new(20.0 - c, 20.0, 10.0));
+    let _ = crate::take_feature_notices();
+    let r = fillet_each(&chamfered, &[small, large], &[1.0, 1.2], FilletTurn::Mitre).unwrap();
+    assert!(r.validity().is_empty(), "{:?}", r.validity());
+    let want = 8000.0 - QUARTER * 1.44 * 20.0;
+    assert!((volume(&r) - want).abs() <= 1e-6 * want, "{} vs {want}", volume(&r));
+    let notices = crate::take_feature_notices();
+    let [said] = notices.as_slice() else { panic!("{notices:?}") };
+    let small_at = format!("({:.3}, {:.3}, {:.3})", small.x, small.y, small.z);
+    let large_at = format!("({:.3}, {:.3}, {:.3})", large.x, large.y, large.z);
+    assert!(said.contains(&format!("the 1 mm round on the edge at {small_at}")), "{said}");
+    assert!(said.contains(&format!("the 1.2 mm round on the edge at {large_at}")), "{said}");
+    assert!(said.contains("the 1 mm round was not made"), "{said}");
+}
