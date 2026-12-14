@@ -2958,6 +2958,23 @@ fn edges_may_reach_never_rules_out_an_edge_within_reach() {
     assert!(ruled_out > checked / 4, "{ruled_out} of {checked} ruled out");
 }
 
+/// The edge nearest a point is measured to the edge's own curve, not to a polyline drawn within
+/// the tolerance asked: a point 1 mm out from a cylinder's top rim and 1 mm above it, between two
+/// chords of a coarse drawing, is √2 from the rim, whatever the tolerance; the rim is the edge.
+#[test]
+fn nearest_edge_is_exact_whatever_the_tolerance() {
+    let body = cylinder(Vec3::ZERO, Vec3::Z, 5.0, 10.0).unwrap();
+    // Off the seam (the primitives start their circles at an odd angle) and off any chord's end.
+    let a = 1.234_f64;
+    let p = Vec3::new(6.0 * a.det_cos(), 6.0 * a.det_sin(), 11.0);
+    for tol in [1.0, 0.1, 1e-3] {
+        let (edge, d) = body.nearest_edge(p, tol).unwrap().unwrap();
+        assert!((d - 2f64.sqrt()).abs() < 1e-9, "tolerance {tol}: {d}");
+        let on = body.edge_polyline(edge, 1e-3).unwrap().unwrap();
+        assert!(on.iter().all(|q| (q.z - 10.0).abs() < 1e-9 && ((q.x * q.x + q.y * q.y).sqrt() - 5.0).abs() < 1e-6), "the top rim");
+    }
+}
+
 /// Boolean identities on primitives the robustness runs found failing: cylinders tangent to box
 /// faces from inside and out, crossing cylinders touching along a line (their seams used to lie
 /// exactly where the other body cut them).

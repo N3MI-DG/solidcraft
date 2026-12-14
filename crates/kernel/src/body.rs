@@ -2773,8 +2773,15 @@ impl Body {
             .collect())
     }
 
-    /// The edge nearest `p` among the edges drawn within `tol`, and its distance.
+    /// The edge nearest `p` and its distance: for a B-rep, the exact distance to each edge's own
+    /// curve over its interval (`scx_bodyq::edge_distance`), the edges read nearest box first and
+    /// none whose box lies farther than the nearest found; an edge whose curve scx can't invert is
+    /// measured to its polyline within `tol`. Ties go to the lower index. A mesh body's edges are
+    /// its polylines.
     pub fn nearest_edge(&self, p: Vec3, tol: f64) -> Result<Option<(usize, f64)>> {
+        if self.mesh.is_none() && p.is_finite() {
+            return self.nearest_edge_exact(p, tol);
+        }
         let edges = self.edge_polylines(tol)?;
         let mut best: Option<(usize, f64)> = None;
         for (index, points) in edges.iter().enumerate() {
@@ -2785,6 +2792,48 @@ impl Body {
                         best = Some((index, d));
                     }
                 }
+            }
+        }
+        Ok(best)
+    }
+
+    /// [`Body::nearest_edge`] of a B-rep body, exactly.
+    fn nearest_edge_exact(&self, p: Vec3, tol: f64) -> Result<Option<(usize, f64)>> {
+        let body = self.scx()?;
+        let at = xp(p);
+        // Each edge by how near its box comes to `p`, a lower bound on its distance (scx's edge
+        // box holds the edge, grown by its accuracy); an edge with no box is read first.
+        let mut order: Vec<(f64, usize, EdgeId)> = body
+            .edges()
+            .enumerate()
+            .map(|(index, edge)| {
+                let below = edge.bounding_box().map_or(0.0, |b| {
+                    let (lo, hi) = (b.min(), b.max());
+                    let gap = |v: f64, l: f64, h: f64| (l - v).max(v - h).max(0.0);
+                    let d = Vec3::new(gap(p.x, lo.x, hi.x), gap(p.y, lo.y, hi.y), gap(p.z, lo.z, hi.z));
+                    if d.is_finite() { d.len() } else { 0.0 }
+                });
+                (below, index, edge.id())
+            })
+            .collect();
+        order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let mut best: Option<(usize, f64)> = None;
+        for (below, index, id) in order {
+            if best.is_some_and(|(_, d)| below > d) {
+                break;
+            }
+            let (mut budget, stop) = work();
+            let d = match scx_bodyq::edge_distance(body, id, at, &mut budget, &stop) {
+                Ok(d) if d.mm().is_finite() => d.mm(),
+                // A curve scx can't invert: its polyline within `tol`.
+                _ => self
+                    .edge_points(id, tol)?
+                    .windows(2)
+                    .filter_map(|w| Some(p.dist_to_segment(*w.first()?, *w.get(1)?)))
+                    .fold(f64::INFINITY, f64::min),
+            };
+            if d.is_finite() && best.is_none_or(|(bi, bd)| d < bd || (d == bd && index < bi)) {
+                best = Some((index, d));
             }
         }
         Ok(best)
