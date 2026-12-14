@@ -15670,8 +15670,10 @@ mod plan_mesh_once_tests {
                 let reference = after.mesh();
                 let new = after.plan_mesh_at(q);
                 assert!(same(&new, &old), "{name} {q:?}: asked after the reference mesh");
-                let shared = new.as_ref().is_some_and(|m| Arc::ptr_eq(m, &reference));
-                assert_eq!(shared, q == DisplayQuality::Normal, "{name} {q:?}: the reference mesh is taken at Normal only");
+                // Test change (behaviour decision 42): this read "the reference mesh is taken at
+                // Normal only". The plan mesh is the sampled display's at every level now, and the
+                // proved reference mesh is never drawn, so it is never taken.
+                assert!(!new.as_ref().is_some_and(|m| Arc::ptr_eq(m, &reference)), "{name} {q:?}: the reference mesh is never drawn");
 
                 let before = fresh(&name, &body);
                 let new = before.plan_mesh_at(q);
@@ -15693,8 +15695,9 @@ mod plan_mesh_once_tests {
                     let reference = mb.mesh();
                     let new = mb.plan_mesh_at(q);
                     assert!(same(&new, &old), "{name} keeping {how}, {q:?}");
-                    let shared = new.as_ref().is_some_and(|m| Arc::ptr_eq(m, &reference));
-                    assert_eq!(shared, q == DisplayQuality::Normal, "{name} keeping {how}, {q:?}");
+                    // Test change (behaviour decision 42): this shared the reference mesh at
+                    // Normal. The plan mesh is the sampled display's now; the reference is not drawn.
+                    assert!(!new.as_ref().is_some_and(|m| Arc::ptr_eq(m, &reference)), "{name} keeping {how}, {q:?}");
                 }
             }
         }
@@ -15735,8 +15738,10 @@ mod plan_mesh_once_tests {
         }
     }
 
-    /// The count this change is for: with the reference mesh made, Normal evaluates nothing more;
-    /// the other levels, and Normal asked first, evaluate their plan once, as before.
+    /// The count this change is for: with the reference mesh made, Normal evaluates nothing more.
+    /// Test change (behaviour decision 42): this read "the other levels, and Normal asked first,
+    /// evaluate their plan once". The plan at every level is the sampled display's, whose mesh is
+    /// made with it, so no level evaluates a plan mesh, and the proved reference mesh is not taken.
     #[test]
     fn normal_evaluates_no_plan_once_the_reference_mesh_is_made() {
         let body = kernel::cylinder(Vec3::ZERO, Vec3::Z, 20.0, 50.0).unwrap();
@@ -15744,16 +15749,15 @@ mod plan_mesh_once_tests {
         let reference = mb.mesh();
         for q in DisplayQuality::ALL {
             let (mesh, evaluated) = plan_meshes(|| mb.plan_mesh_at(q));
-            let expected = usize::from(q != DisplayQuality::Normal);
-            assert_eq!(evaluated, expected, "{q:?}");
+            assert_eq!(evaluated, 0, "{q:?}: the sampled display's own mesh");
             let (again, evaluated) = plan_meshes(|| mb.plan_mesh_at(q));
             assert_eq!(evaluated, 0, "{q:?}: made once per level");
             assert!(Arc::ptr_eq(&mesh.unwrap(), &again.unwrap()));
         }
-        assert!(Arc::ptr_eq(&mb.plan_mesh_at(DisplayQuality::Normal).unwrap(), &reference));
+        assert!(!Arc::ptr_eq(&mb.plan_mesh_at(DisplayQuality::Normal).unwrap(), &reference), "the reference mesh is not drawn");
         let first = fresh("Body1", &body);
         let (_, evaluated) = plan_meshes(|| first.plan_mesh_at(DisplayQuality::Normal));
-        assert_eq!(evaluated, 1, "no reference mesh made yet: the plan is evaluated, as before");
+        assert_eq!(evaluated, 0, "no reference mesh made yet: the sampled display's own mesh too");
     }
 
     /// The bench's bodies: the fixed-seed solids, a plate with a grid of 20 holes cut through it and

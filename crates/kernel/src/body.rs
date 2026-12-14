@@ -2420,8 +2420,8 @@ impl Body {
     }
 
     /// What the display plans made of this body left out (scx PF2907): a line per face with no
-    /// triangles, with scx's cause where it gave one, in the order found: the proved plans' once
-    /// one is made, the sampled display's before (behaviour decision 20). A placed copy's are its
+    /// triangles, with scx's cause where it gave one, in the order found: the sampled display's
+    /// once one is made, which is what is drawn (behaviour decision 42), else the proved plans'. A placed copy's are its
     /// original's, which is planned for it. Empty while what is drawn is whole; asking never
     /// plans it.
     pub fn display_holes(&self) -> Vec<String> {
@@ -2430,6 +2430,20 @@ impl Body {
         }
         let Ok(held) = self.scx_held() else { return Vec::new() };
         held.display_holes.lock().map(|kept| kept.drawn()).unwrap_or_default()
+    }
+
+    /// How many plans of this body were made so far, (proved, sampled): display plans under
+    /// `Proofs::Prove` and proved export meshes, and display plans under `Proofs::Defer` and
+    /// sampled export meshes. Shared by its clones; a placed copy's are its original's. For the
+    /// tests of behaviour decision 42 (the display is never proved; an export is proved only when
+    /// certified).
+    #[doc(hidden)]
+    pub fn display_plans_made(&self) -> (usize, usize) {
+        if let Some((shared, _)) = self.display_of.as_deref() {
+            return shared.original.display_plans_made();
+        }
+        let Ok(held) = self.scx_held() else { return (0, 0) };
+        held.display_holes.lock().map(|kept| kept.made()).unwrap_or_default()
     }
 
     /// A line per face of this body that `mesh`, a mesh of it, has no triangles for: what a

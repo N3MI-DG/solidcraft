@@ -249,6 +249,7 @@ pub use eval::HeldSampled;
 pub use eval::KeptResults;
 pub use eval::KeptSeparate;
 pub use eval::MAX_ABANDONED;
+pub use eval::SAMPLED_BUDGET;
 pub use eval::MAX_PATTERN_INSTANCES;
 pub use eval::Model;
 pub use eval::ModelBody;

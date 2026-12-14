@@ -174,36 +174,55 @@ pub(crate) fn display_plan_with(body: &Body, t: &MeshTolerance, proofs: scx_num:
 /// The faces a body's display plans left out (scx PF2907: a plan can be returned with faces in
 /// `unmeshed`), a line each ([`display_notes`]), so the UI can say the body is drawn with holes
 /// ([`crate::Body::display_holes`]). The sampled plans' and the proved plans' are kept apart: the
-/// sampled display is drawn only until the proved one replaces it (behaviour decision 20), so
-/// once a proved plan is made its holes are the ones drawn.
+/// display is the sampled plan (behaviour decision 42), and a body is drawn from a proved plan
+/// only where it has no sampled one, so the sampled plans' holes, once one is made, are the ones
+/// drawn.
 #[derive(Debug, Default)]
 pub(crate) struct DisplayHoles {
-    /// Each face a sampled (`Proofs::Defer`) plan left out, in the order found.
-    sampled: Vec<String>,
+    /// Each face a sampled (`Proofs::Defer`) plan left out, in the order found; `None` until one
+    /// is made.
+    sampled: Option<Vec<String>>,
     /// Each face a proved plan left out, in the order found; `None` until one is made.
     proved: Option<Vec<String>>,
+    /// How many plans of the body were made proved (display plans under `Proofs::Prove` and
+    /// export meshes) and sampled: what the tests of decision 42 count.
+    made: (usize, usize),
 }
 
 impl DisplayHoles {
-    /// The holes of what is drawn: the proved plans' once one is made, else the sampled ones'.
+    /// The holes of what is drawn: the sampled plans' once one is made, else the proved ones'.
     pub(crate) fn drawn(&self) -> Vec<String> {
-        self.proved.as_ref().unwrap_or(&self.sampled).clone()
+        self.sampled.as_ref().or(self.proved.as_ref()).cloned().unwrap_or_default()
+    }
+
+    /// How many plans were made, (proved, sampled).
+    pub(crate) fn made(&self) -> (usize, usize) {
+        self.made
+    }
+}
+
+/// Counts a plan of `body` made `proved` or not ([`DisplayHoles::made`]).
+fn count_plan(body: &Body, proved: bool) {
+    let Ok(held) = body.scx_held() else { return };
+    let Ok(mut kept) = held.display_holes.lock() else { return };
+    if proved {
+        kept.made.0 += 1;
+    } else {
+        kept.made.1 += 1;
     }
 }
 
 /// Keeps with `body` a line for each face `plan`, a display plan of it made under `proofs`, has
-/// no triangles for ([`DisplayHoles`]). A face noted once stays noted (a plan at another
-/// tolerance may mesh it, but the one drawn may be either).
+/// no triangles for ([`DisplayHoles`]), and counts the plan. A face noted once stays noted (a
+/// plan at another tolerance may mesh it, but the one drawn may be either).
 pub(crate) fn note_display_holes(body: &Body, plan: &scx_tess::TessPlan, proofs: scx_num::cert::Proofs) {
     let holes = display_notes(body, plan, &plan.unmeshed, &[]);
     let proved = matches!(proofs, scx_num::cert::Proofs::Prove);
-    if holes.is_empty() && !proved {
-        return;
-    }
+    count_plan(body, proved);
     let Ok(held) = body.scx_held() else { return };
     let Ok(mut kept) = held.display_holes.lock() else { return };
     let kept = &mut *kept;
-    let list = if proved { kept.proved.get_or_insert_with(Vec::new) } else { &mut kept.sampled };
+    let list = if proved { kept.proved.get_or_insert_with(Vec::new) } else { kept.sampled.get_or_insert_with(Vec::new) };
     for hole in holes {
         if !list.contains(&hole) {
             list.push(hole);
@@ -317,7 +336,22 @@ pub(crate) fn export_mesh(body: &Body, t: &MeshTolerance, size: Option<f64>, min
     }
     let stop = crate::scx::call_stop();
     let mut budget = scx_num::budget::Budget::new(TESS_WORK);
+    // Proved only for a certified export (behaviour decision 42): with "Certify geometry" off
+    // (this thread's rigor, [`crate::rigor`]) the mesh is the plan under `Proofs::Sample`, its
+    // NURBS and procedural faces held to the chord by the sag measured, as the design was built.
+    if crate::rigor::rigor() == crate::rigor::Rigor::Fast {
+        let (plan, stats) =
+            scx_tess::display_plan(brep, &spec, scx_num::cert::Proofs::Sample, &mut budget, &stop).map_err(|e| tess_failed("mesh", e))?;
+        count_plan(body, false);
+        // Strict: a mesh with a hole is never exported.
+        let missing = holes(body, &plan.faces_with_triangles(brep.face_slots()), &plan.unmeshed, &stats.unsampled_edges);
+        if !missing.is_empty() {
+            return Err(KernelError::Failed(format!("mesh: {}", missing.join("; "))));
+        }
+        return Ok((mesh_of_plan(body, &plan)?, stats));
+    }
     let (m, stats) = scx_tess::plan(brep, &spec, &mut budget, &stop).map_err(|e| tess_failed("mesh", e))?;
+    count_plan(body, true);
     // Strict: a mesh with a hole is never exported.
     let missing = holes(body, &m.faces_with_triangles(brep.face_slots()), &stats.unmeshed, &stats.unsampled_edges);
     if !missing.is_empty() {

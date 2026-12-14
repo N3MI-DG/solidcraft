@@ -209,15 +209,17 @@ mod tests {
             assert!(std::sync::Arc::ptr_eq(&mesh, &mb.plan_mesh_at(q).unwrap()), "made once per level");
         }
         assert!(std::sync::Arc::ptr_eq(&reference, &mb.mesh()));
+        // Test change (behaviour decision 42): this compared with the proved plan at the reference
+        // tolerance. The display plan is the sampled display's now, at that same tolerance.
         assert_eq!(mb.display_plan_at(DisplayQuality::Normal).unwrap().vertex_count(), {
-            let plan = mb
+            let sampled = mb
                 .body
-                .mesh_plan(&solidcraft_kernel::MeshTolerance {
+                .sampled_display(&solidcraft_kernel::MeshTolerance {
                     chord: (mb.body.size() * 1e-3).max(1e-3),
                     angle: Some(solidcraft_kernel::DISPLAY_ANGLE),
                 })
                 .unwrap();
-            plan.vertex_count()
+            sampled.drawing_plan().vertex_count()
         });
     }
 
