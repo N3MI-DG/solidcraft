@@ -7471,6 +7471,102 @@ fn a_failed_step_import_names_each_rejected_solid_despite_a_property_warning() {
     assert!(!selected.contains("solid 'First'"), "{selected}");
 }
 
+/// An assembly of a block and two pins, `Pin A` and `Pin B`, each pin's one solid named `Body1`
+/// (as most writers name a part's solid) with a shell that lists no face. Both pins are refused
+/// for the same reason. Each warning names its part: the solid's own name alone read as one
+/// solid not imported twice ("solid 'Body1': not imported: … (×2)"), its one report issue held
+/// the first pin only, and the import summary counted one part missing where two were (a
+/// Stealthchanger import named six of nine missing parts, all `Body1`).
+#[test]
+fn parts_whose_solids_are_named_alike_and_refused_alike_are_each_named() {
+    let block = bezier_block("20.", 1e-3);
+    let rep = "#60=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#101),#20);\n";
+    assert!(block.contains(rep));
+    let mut t = block.replace(rep, "#60=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#101,#65),#20);\n").replace(TAIL, "");
+    t += "#8=PRODUCT_DEFINITION_CONTEXT('part definition',#9,'design');\n#9=APPLICATION_CONTEXT('');\n";
+    t += &product(50, "Block");
+    t += &product(70, "Assembly");
+    t += "#61=SHAPE_DEFINITION_REPRESENTATION(#54,#60);\n#65=AXIS2_PLACEMENT_3D('',#66,$,$);\n#66=CARTESIAN_POINT('',(0.,0.,0.));\n";
+    t += "#80=SHAPE_REPRESENTATION('',(#81),#20);\n#81=AXIS2_PLACEMENT_3D('',#82,$,$);\n#82=CARTESIAN_POINT('',(0.,0.,0.));\n";
+    t += "#88=SHAPE_DEFINITION_REPRESENTATION(#74,#80);\n";
+    // Each pin: its solid `b`, empty shell `b + 1`, representation `b + 2` with its frame
+    // `b + 3`, and its product from `b + 10` (its shape definition `b + 14`).
+    let pins = [(5100u64, "Pin A"), (5200, "Pin B")];
+    for (b, name) in pins {
+        t += &format!("#{b}=MANIFOLD_SOLID_BREP('Body1',#{});\n#{}=CLOSED_SHELL('',());\n", b + 1, b + 1);
+        t += &format!("#{}=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#{b},#{}),#20);\n", b + 2, b + 3);
+        t += &format!("#{}=AXIS2_PLACEMENT_3D('',#{},$,$);\n#{}=CARTESIAN_POINT('',(0.,0.,0.));\n", b + 3, b + 4, b + 4);
+        t += &product(b + 10, name);
+        t += &format!("#{}=SHAPE_DEFINITION_REPRESENTATION(#{},#{});\n", b + 5, b + 14, b + 2);
+    }
+    let placed = [(50u64, 60u64, 65u64), (5110, 5102, 5103), (5210, 5202, 5203)];
+    for (k, (pd, rep, frame)) in placed.into_iter().enumerate() {
+        let n = 600 + k * 10;
+        t += &format!("#{n}=NEXT_ASSEMBLY_USAGE_OCCURRENCE('{k}','Part:{k}','',#70,#{pd},$);\n");
+        t += &format!("#{}=PRODUCT_DEFINITION_SHAPE('','',#{n});\n#{}=ITEM_DEFINED_TRANSFORMATION('','',#{frame},#81);\n", n + 1, n + 2);
+        t += &format!(
+            "#{}=(REPRESENTATION_RELATIONSHIP('','',#{rep},#80)REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#{})SHAPE_REPRESENTATION_RELATIONSHIP());\n",
+            n + 3,
+            n + 2
+        );
+        t += &format!("#{}=CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#{},#{});\n", n + 4, n + 3, n + 1);
+    }
+    t += TAIL;
+    let imp = step_import(&t).unwrap();
+    assert_eq!(imp.bodies.len(), 1, "the block: {:?}", imp.warnings);
+    let refused: Vec<&String> = imp.warnings.iter().filter(|w| w.contains(": not imported:")).collect();
+    assert_eq!(refused.len(), 2, "one warning a pin: {:?}", imp.warnings);
+    for (_, name) in pins {
+        let said = format!("solid 'Body1' of part '{name}': not imported: ");
+        assert!(refused.iter().any(|w| w.starts_with(&said) && !w.contains("(×")), "{said} once: {refused:?}");
+    }
+    let issues: Vec<&ImportIssue> = imp.report.issues.iter().filter(|i| i.kind == IssueKind::NotImported).collect();
+    assert_eq!(issues.len(), 2, "{:?}", imp.report.issues);
+    let paths: HashSet<&Vec<Vec<String>>> = issues.iter().map(|i| &i.paths).collect();
+    let want = |name: &str| vec![vec!["Assembly".to_string(), name.to_string()]];
+    assert_eq!(paths, [want("Pin A"), want("Pin B")].iter().collect(), "each issue places its own pin");
+}
+
+/// A rod (radius 3.2, 10 high) whose top rim is a closed circle with its vertex 1e-3 rad round
+/// the axis from the seam ruling the wall's loop runs up: 3.2 µm off it, within the 0.01 mm the
+/// file states. The rim's pcurve then starts 1e-3 past the seam, the wall's loop spans a period
+/// and that hair, and scx's check refuses the solid ("face f0 covers a place twice across a
+/// period in u"); the pin reads it whole. The Stealthchanger assembly's Spring, Stock 250 (two
+/// solids), Z Motor Mount and Z Bearing Block Bottom parts (12 bodies) are refused so, their
+/// seam vertices 21 nm to 3.2 µm off a cylinder's, a cone's or a swept tube's seam.
+#[test]
+#[ignore = "scx gap: a closed face whose seam vertex stands off the seam by more than the 1e-5 mm zone (within the file's accuracy) is refused as FaceWraps; the pin reads it whole"]
+fn a_rod_whose_rim_vertex_stands_a_hair_off_the_seam_imports_whole() {
+    use std::f64::consts::PI;
+    let (r, h, turn) = (3.2_f64, 10.0_f64, 1e-3_f64);
+    let mut t = String::from(HEAD);
+    t += "#1=CARTESIAN_POINT('',(0.,0.,0.));\n#2=DIRECTION('',(0.,0.,1.));\n#3=DIRECTION('',(1.,0.,0.));\n#4=AXIS2_PLACEMENT_3D('',#1,#2,#3);\n";
+    t += &format!("#5=CYLINDRICAL_SURFACE('',#4,{r:.17E});\n#6=CARTESIAN_POINT('',(0.,0.,{h:.17E}));\n");
+    t += "#7=AXIS2_PLACEMENT_3D('',#6,#2,#3);\n#8=PLANE('',#7);\n#9=PLANE('',#4);\n";
+    t += &format!("#10=CIRCLE('',#4,{r:.17E});\n#11=CIRCLE('',#7,{r:.17E});\n#12=CARTESIAN_POINT('',({r:.17E},0.,0.));\n");
+    t += &format!("#13=CARTESIAN_POINT('',({:.17E},{:.17E},{h:.17E}));\n", r * turn.det_cos(), r * turn.det_sin());
+    t += "#14=VERTEX_POINT('',#12);\n#15=VERTEX_POINT('',#13);\n#16=VECTOR('',#2,1.);\n#17=LINE('',#12,#16);\n";
+    t += "#18=EDGE_CURVE('',#14,#14,#10,.T.);\n#19=EDGE_CURVE('',#15,#15,#11,.T.);\n#20=EDGE_CURVE('',#14,#15,#17,.T.);\n";
+    t += "#21=ORIENTED_EDGE('',*,*,#18,.T.);\n#22=ORIENTED_EDGE('',*,*,#20,.T.);\n#23=ORIENTED_EDGE('',*,*,#19,.F.);\n#24=ORIENTED_EDGE('',*,*,#20,.F.);\n";
+    t += "#25=EDGE_LOOP('',(#21,#22,#23,#24));\n#26=FACE_OUTER_BOUND('',#25,.T.);\n#27=ADVANCED_FACE('',(#26),#5,.T.);\n";
+    t += "#28=ORIENTED_EDGE('',*,*,#19,.T.);\n#29=EDGE_LOOP('',(#28));\n#30=FACE_OUTER_BOUND('',#29,.T.);\n#31=ADVANCED_FACE('',(#30),#8,.T.);\n";
+    t += "#32=ORIENTED_EDGE('',*,*,#18,.F.);\n#33=EDGE_LOOP('',(#32));\n#34=FACE_OUTER_BOUND('',#33,.T.);\n#35=ADVANCED_FACE('',(#34),#9,.F.);\n";
+    t += "#36=CLOSED_SHELL('',(#27,#31,#35));\n#37=MANIFOLD_SOLID_BREP('Rod',#36);\n#38=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#37),#70);\n";
+    t += "#70=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#71))GLOBAL_UNIT_ASSIGNED_CONTEXT((#72,#73))REPRESENTATION_CONTEXT('',''));\n";
+    t += "#71=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(0.01),#72,'','');\n#72=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n";
+    t += "#73=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));\n";
+    t += TAIL;
+    let imp = step_import(&t).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(imp.bodies.len(), 1, "{:?}", imp.warnings);
+    assert!(imp.bodies[0].closed, "{:?}", imp.warnings);
+    // The wall is the cylinder's whole turn: the vertex's 3.2 µm moves no face by more than that.
+    let m = measure(&imp.bodies[0].body).unwrap();
+    let (volume, area) = (PI * r * r * h, 2.0 * PI * r * (r + h));
+    let held = r * turn / r.min(h);
+    assert!(rel(m.volume, volume) < held, "volume {} vs {volume}", m.volume);
+    assert!(rel(m.area, area) < held, "area {} vs {area}", m.area);
+}
+
 /// `body_index` selects one body occurrence: an index past the last is refused, a selection is
 /// cached apart from the whole read, and the selected body is the one the whole read has there.
 #[test]

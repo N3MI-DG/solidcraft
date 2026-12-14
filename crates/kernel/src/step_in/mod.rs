@@ -631,6 +631,18 @@ impl Reading {
         }
     }
 
+    /// How a warning that item `id` was not imported names it: [`Self::label`], and the part
+    /// (`product`, the product that holds it) when the file names one other than the solid's own
+    /// name. Writers name most solids `Body1`, so the solid's name alone does not say which part
+    /// is missing, and two parts whose solids are refused alike would read as one.
+    fn refused_label(&self, id: u64, product: Option<&str>) -> String {
+        let label = self.label(id);
+        match product.map(str::trim) {
+            Some(p) if !p.is_empty() && p != self.own_name(id) => format!("{label} of part '{p}'"),
+            _ => label,
+        }
+    }
+
     /// The import, every body placed, selecting the slot `body_index` when given, with the check
     /// of its parts started on up to `check` threads (under `over` too, when given:
     /// [`ImportReport::checks`]); no check when `check` is `None`.
@@ -829,8 +841,12 @@ impl Reading {
                 Ok(p) => slot_parts.push(Some(p)),
                 Err(why) => {
                     let why = why_not.get(&item).cloned().unwrap_or(why);
-                    let product = slot.instance.map(path_of).and_then(|p| p.last().cloned()).unwrap_or_else(|| "Import".to_string());
-                    let label = if self.meshes.contains_key(&item) { format!("product '{product}', tessellated item #{item}") } else { self.label(item) };
+                    let product = slot.instance.map(path_of).and_then(|p| p.last().cloned());
+                    let label = if self.meshes.contains_key(&item) {
+                        format!("product '{}', tessellated item #{item}", product.as_deref().unwrap_or("Import"))
+                    } else {
+                        self.refused_label(item, product.as_deref())
+                    };
                     self.note(IssueKind::NotImported, Some(item), 0, format!("{label}: not imported: {why}"));
                     slot_parts.push(None);
                 }
@@ -868,13 +884,15 @@ impl Reading {
             let body = match placed {
                 Some(Ok(b)) => b,
                 Some(Err(e)) => {
-                    self.note(IssueKind::Refused, Some(item), 0, format!("{}: not imported: {e}", self.label(item)));
+                    let label = self.refused_label(item, path.last().map(String::as_str));
+                    self.note(IssueKind::Refused, Some(item), 0, format!("{label}: not imported: {e}"));
                     made.push(None);
                     continue;
                 }
                 // The placing stopped part way through a panic (caught by its thread's guard).
                 None => {
-                    self.note(IssueKind::Refused, Some(item), 0, format!("{}: not imported: its placement failed", self.label(item)));
+                    let label = self.refused_label(item, path.last().map(String::as_str));
+                    self.note(IssueKind::Refused, Some(item), 0, format!("{label}: not imported: its placement failed"));
                     made.push(None);
                     continue;
                 }
