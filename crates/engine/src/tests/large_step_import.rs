@@ -24,15 +24,20 @@ fn step_file(name: &str, count: usize) -> String {
 /// Cancel `progress` from another thread as soon as it reports work (a file being read). Joined,
 /// it fails the test when no work came within a minute, instead of waiting for ever: an
 /// evaluation that reads nothing never reports any.
-fn cancel_once_working(progress: &Arc<Progress>) -> std::thread::JoinHandle<()> {
+/// Cancels `progress` once it reports long work, and gives that work (stage, done, total) as it
+/// was when the cancel was sent.
+fn cancel_once_working(progress: &Arc<Progress>) -> std::thread::JoinHandle<(&'static str, usize, usize)> {
     let progress = progress.clone();
     std::thread::spawn(move || {
         let began = std::time::Instant::now();
-        while progress.work().is_none() {
+        loop {
+            if let Some(work) = progress.work() {
+                progress.cancel();
+                return work;
+            }
             assert!(began.elapsed() < std::time::Duration::from_secs(60), "nothing was read within a minute: there was nothing to cancel");
             std::thread::yield_now();
         }
-        progress.cancel();
     })
 }
 
@@ -109,10 +114,14 @@ fn a_cancelled_preview_import_leaves_no_failure_in_the_shared_cache() {
     let mut scratch = s.scratch();
     let progress = Arc::new(Progress::default());
     let canceller = cancel_once_working(&progress);
-    let _ = solidcraft_doc::progress::watch(progress.clone(), || scratch.execute("document.units", &change_units));
-    canceller.join().expect("the read was cancelled");
-    let (_, done, total) = progress.work().unwrap();
-    assert!(done < total, "the preview's import stopped part way ({done} of {total})");
+    let r = solidcraft_doc::progress::watch(progress.clone(), || scratch.execute("document.units", &change_units));
+    // The preview's import was cut short in its read, and the preview came back cancelled. (The
+    // read's work is not looked at after the command: what the command evaluates after the cancel
+    // starts its own work, which clears the import's, progress.rs.)
+    let (_, done, total) = canceller.join().expect("the read was cancelled");
+    assert!(done < total, "the preview's import was cancelled part way ({done} of {total})");
+    let err = r.unwrap_err().to_string();
+    assert!(err.contains("cancelled"), "{err}");
     s.execute("document.units", &change_units).unwrap();
     let result = &s.model.results[import];
     assert!(result.error.is_none() && !result.skipped, "the design imports in full: {:?}", result.error);
