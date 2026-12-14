@@ -139,12 +139,19 @@ fn what_is_not_a_plain_corner_is_refused() {
     assert!(refused(&[Vec3::ZERO], [0.0, 1.0, 1.0]).contains("more than 0"));
     assert!(refused(&[Vec3::ZERO], [-1.0; 3]).contains("more than 0"));
     assert!(refused(&[Vec3::ZERO], [f64::NAN; 3]).contains("more than 0"));
-    // As long as the X edge (10) or longer.
-    assert!(refused(&[Vec3::ZERO], [10.0, 1.0, 1.0]).contains("reaches the end"));
+    // Test change (main #32077 / #32097, ported to scx in 9c50ea1c7, gate 840): a distance as
+    // long as its edge cuts through the far vertex, and two corners whose distances sum to their
+    // edge's length meet there, as on main; only longer ones are refused. Longer than the X edge
+    // (10): refused.
+    assert!(refused(&[Vec3::ZERO], [10.1, 1.0, 1.0]).contains("longer than"));
     // The same vertex twice.
     assert!(refused(&[Vec3::ZERO, Vec3::ZERO], [1.0; 3]).contains("twice"));
-    // Two corners whose cuts meet on the 10 long X edge between them: 5 + 5 reaches it.
-    assert!(refused(&[Vec3::ZERO, v(10.0, 0.0, 0.0)], [5.0, 1.0, 1.0]).contains("meet on the edge"));
+    // Two corners whose cuts overlap on the 10 long X edge between them: 5.1 + 5.1 passes it.
+    assert!(refused(&[Vec3::ZERO, v(10.0, 0.0, 0.0)], [5.1, 1.0, 1.0]).contains("overlap on the edge"));
+    // As long as the X edge: the cut's triangle runs to the far vertex, taking the tetrahedron
+    // 10 x 1 x 1 / 6.
+    let full = chamfer_vertices(&b, &[Vec3::ZERO], [10.0, 1.0, 1.0]).unwrap();
+    close(volume(&b) - volume(&full), 10.0 / 6.0, "a cut to the far vertex");
     // 4.9 + 4.9 does not.
     let both = chamfer_vertices(&b, &[Vec3::ZERO, v(10.0, 0.0, 0.0)], [4.9, 1.0, 1.0]).unwrap();
     close(volume(&b) - volume(&both), 2.0 * 4.9 / 6.0, "two corners sharing an edge");
