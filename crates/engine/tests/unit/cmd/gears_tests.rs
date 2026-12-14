@@ -310,6 +310,61 @@ fn a_double_helical_gear_is_one_body_of_two_mirrored_halves() {
     assert!(b[0]["bbox"]["min"][2].as_f64().unwrap_or(1.0).abs() < 1e-6);
 }
 
+/// The volume and z extent of the body named `name`.
+fn body_volume_and_height(s: &mut Session, name: &str) -> (f64, f64, f64) {
+    let b = bodies(s).into_iter().find(|b| b["name"] == name).unwrap_or_default();
+    let z = |end: &str| b["bbox"][end][2].as_f64().unwrap_or(f64::NAN);
+    (b["volume_mm3"].as_f64().unwrap_or(0.0), z("min"), z("max"))
+}
+
+#[test]
+fn a_double_helical_gear_mirrors_its_own_half_not_a_body_already_in_the_design() {
+    // The mirror once named the first body in the design: here the box, mirrored onto itself,
+    // leaving the gear one half high.
+    let mut s = crate::session();
+    run(&mut s, "solid.box", json!({"length": 4, "width": 4, "height": 10, "center": [100, 0, 5], "body_name": "Box"}));
+    let (box_volume, _, _) = body_volume_and_height(&mut s, "Box");
+    let mut twin = crate::session();
+    run(&mut twin, "gear.insert", json!({"module": 2, "teeth": 20, "face_width": 10}));
+    let straight = volume(&mut twin);
+    run(&mut s, "gear.insert", json!({"module": 2, "teeth": 20, "face_width": 10, "helix_angle": 25, "double_helical": true}));
+    let b = bodies(&mut s);
+    assert_eq!(b.len(), 2, "{b:?}");
+    let (v, _, top) = body_volume_and_height(&mut s, "Box");
+    assert!((v - box_volume).abs() < 1e-9 * box_volume && (top - 10.0).abs() < 1e-9, "{v} {top}");
+    let gear = b.iter().find(|x| x["name"] != "Box").and_then(|x| x["name"].as_str()).unwrap_or_default().to_string();
+    let (v, low, top) = body_volume_and_height(&mut s, &gear);
+    // Both halves: the straight twin's volume over the whole face width.
+    assert!((v - straight).abs() < 0.005 * straight, "{v} vs {straight}");
+    assert!(low.abs() < 1e-6 && (top - 10.0).abs() < 1e-6, "{low}..{top}");
+}
+
+#[test]
+fn editing_a_double_helical_gear_mirrors_the_new_half_and_costs_about_two_builds() {
+    // An edit first builds the saved gear in a throwaway copy of the design to learn its feature
+    // kinds. That copy still holds the old gear, so a mirror naming the first body in the design
+    // united the old whole gear with its own mirror image (two coincident gears), not the probe's
+    // half with its mirror.
+    let mut twin = crate::session();
+    run(&mut twin, "gear.insert", json!({"module": 2, "teeth": 22, "face_width": 10}));
+    let straight = volume(&mut twin);
+    let mut s = crate::session();
+    let start = std::time::Instant::now();
+    run(&mut s, "gear.insert", json!({"module": 2, "teeth": 20, "face_width": 10, "helix_angle": 20, "double_helical": true, "name": "G"}));
+    let insert = start.elapsed();
+    let start = std::time::Instant::now();
+    run(&mut s, "gear.edit", json!({"component": "G", "teeth": 22}));
+    let edit = start.elapsed();
+    let b = bodies(&mut s);
+    assert_eq!(b.len(), 1, "{b:?}");
+    assert!((volume(&mut s) - straight).abs() < 0.005 * straight, "{straight}");
+    assert!(b[0]["bbox"]["min"][2].as_f64().unwrap_or(1.0).abs() < 1e-6);
+    assert!((b[0]["bbox"]["max"][2].as_f64().unwrap_or(0.0) - 10.0).abs() < 1e-6);
+    // The edit builds the gear twice (the probe and the new teeth), each with 10% more teeth than
+    // the insert built: twice that, for removing the old teeth and a busy machine, is 4.4 inserts.
+    assert!(edit.as_secs_f64() <= 4.4 * insert.as_secs_f64(), "edit {edit:?}, insert {insert:?}");
+}
+
 #[test]
 fn an_internal_gear_can_be_helical_and_an_axle_hole_can_sit_off_centre() {
     let mut s = crate::session();
