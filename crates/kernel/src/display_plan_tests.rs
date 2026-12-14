@@ -461,8 +461,8 @@ fn the_sampled_display_draws_the_body_as_the_proved_one_does() {
 
 /// scx PF2907: a display plan returned with a face scx could not mesh draws the rest, and the
 /// body keeps a line naming the face for the UI ([`Body::display_holes`]), shared by its clones.
-/// The sampled display's holes last only until a proved plan is made (behaviour decision 20): a
-/// whole proved plan clears them, a holed one keeps its own. A mesh with the face left out is
+/// The sampled display's holes are the ones drawn once it is made (behaviour decision 42); a body
+/// drawn only from a proved plan shows that plan's. A mesh with the face left out is
 /// named by [`Body::mesh_holes`], what an export checks.
 #[test]
 fn a_face_a_display_plan_leaves_out_is_kept_with_the_body() {
@@ -483,13 +483,33 @@ fn a_face_a_display_plan_leaves_out_is_kept_with_the_body() {
 
     let proved = ok(block.mesh(&t));
     assert!(block.mesh_holes(&proved).is_empty(), "the proved mesh is whole");
-    assert!(block.display_holes().is_empty(), "the whole proved display replaces the holed sampled one");
+    // Test change (behaviour decision 42): this read "the whole proved display replaces the holed
+    // sampled one". The display is the sampled plan now, a proved plan drawn only where a body
+    // has none, so a whole proved mesh made beside it does not hide the hole that is drawn.
+    assert_eq!(block.display_holes(), holes, "the sampled display is what is drawn: its hole stays named");
 
     let other = ok(crate::box_solid(Vec3::new(10.0, 0.0, 0.0), Vec3::new(12.0, 3.0, 4.0)));
     let holed = crate::with_last_display_face_refused_for_test(|| ok(other.mesh(&t)));
     assert_eq!(other.mesh_holes(&holed), vec![format!("face {last}: no triangles")]);
     let holes = other.display_holes();
     assert!(matches!(holes.as_slice(), [only] if only.starts_with(&hole)), "{holes:?}");
+}
+
+/// Behaviour decision 42: an export mesh is proved only for a certified export. With "Certify
+/// geometry" off (`Rigor::Fast`) it is the plan under `Proofs::Sample`, as the design was built:
+/// no proved plan is made, and the mesh is still whole and strict. Certified, it is the proved
+/// plan. Counted by [`Body::display_plans_made`].
+#[test]
+fn an_export_mesh_is_proved_only_when_certified() {
+    let pin = ok(crate::cylinder(Vec3::ZERO, Vec3::Z, 4.0, 10.0));
+    let spec = crate::MeshSpec::chord(0.05);
+    assert_eq!(pin.display_plans_made(), (0, 0), "nothing meshed yet");
+    let (fast, _) = ok(crate::with_rigor(crate::rigor::Rigor::Fast, || pin.export_mesh(&spec)));
+    assert_eq!(pin.display_plans_made(), (0, 1), "with the setting off, sampled: no proved plan");
+    assert!(pin.mesh_holes(&fast).is_empty() && !fast.triangles.is_empty(), "a whole mesh");
+    let (certified, _) = ok(crate::with_rigor(crate::rigor::Rigor::Certified, || pin.export_mesh(&spec)));
+    assert_eq!(pin.display_plans_made(), (1, 1), "certified, proved");
+    assert!(pin.mesh_holes(&certified).is_empty() && !certified.triangles.is_empty());
 }
 
 // Modelled threads: a screw-swept groove cut from a bore or a shaft. The groove's walls wind

@@ -21,8 +21,17 @@
 //! after, in the background; the viewport swaps it in when it is made. The sampled mesh is only
 //! drawn ([`drawn_world`], [`sampled_stage`]): a body still drawn from it is not in the world
 //! picks, hover, framing and the rest read ([`shown_world`]), which holds only bodies whose
-//! proved display is made, as before. An upgrade for a world the design has left is dropped:
+//! reference mesh is made, as before. An upgrade for a world the design has left is dropped:
 //! the meshing stops, and what it made stays with the old bodies, which nothing draws.
+//!
+//! Sampled for good (behaviour decision 42): a body's display plan and plan mesh are its sampled
+//! display's ([`ModelBody::gpu_plan_at`], [`ModelBody::plan_mesh_at`]), so the display is never
+//! made again proved, and the "Loading parts" row ends once every body is drawn for good, after
+//! the sampled pass. The second pass then makes only the reference mesh picks, hover and framing
+//! read ([`ModelBody::mesh`], proved as the model reads it); until then a body is drawn but not
+//! picked. A body without a sampled display (a mesh body, one the kernel refuses, one past its
+//! budget) is drawn from its proved display, made there, as decision 37 has it, and the row
+//! waits for it.
 
 use crate::ui_kit::{Container, Surface};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -36,7 +45,7 @@ use crate::SolveApp;
 /// display instead (behaviour decision 37). A sampled display is made in a fraction of the proved
 /// one's time, so a body past this is one scx is stuck on: its proved display, which the meshing
 /// makes anyway, draws it.
-const SAMPLED_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
+const SAMPLED_BUDGET: std::time::Duration = solidcraft_engine::doc::SAMPLED_BUDGET;
 
 /// [`SAMPLED_BUDGET`], or the one a test set on this thread ([`with_sampled_budget`]).
 fn sampled_budget() -> std::time::Duration {
@@ -62,6 +71,29 @@ pub(crate) fn with_sampled_budget<R>(budget: std::time::Duration, f: impl FnOnce
     r
 }
 
+#[cfg(test)]
+thread_local! {
+    static HOLD_PICKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `f` with the meshing it starts on this thread holding back its reference meshes (what
+/// picks read) until [`release_picks`].
+#[cfg(test)]
+pub(crate) fn with_picks_held<R>(f: impl FnOnce() -> R) -> R {
+    HOLD_PICKS.with(|h| h.set(true));
+    let r = f();
+    HOLD_PICKS.with(|h| h.set(false));
+    r
+}
+
+/// Let the meshing make the reference meshes it held back ([`with_picks_held`]).
+#[cfg(test)]
+pub(crate) fn release_picks(app: &SolveApp) {
+    if let Some(m) = app.open_meshing.as_ref() {
+        m.picks_held.store(false, Ordering::Release);
+    }
+}
+
 /// How often a growing picture is remade at most (s).
 const REFRESH: f64 = 0.25;
 /// A remake waits this many times as long as the last scene build took, so remakes take at most
@@ -74,7 +106,12 @@ pub(crate) struct Meshing {
     /// The bodies of `world` whose display (mesh, and plans when drawn from them) is made, in
     /// the order they were made.
     ready: Arc<Mutex<Vec<usize>>>,
+    /// How many bodies are drawn for good (the meshing row's second count): from their sampled
+    /// display, or their proved one where they have none (behaviour decision 42).
     done: Arc<AtomicUsize>,
+    /// The meshing row ended: every body is drawn for good, and only the reference meshes picks
+    /// read are still being made.
+    row_ended: bool,
     /// The bodies of `world` that can be drawn, in the order they came: from their sampled
     /// display mesh, or once their proved display is made. Every body comes here, and only once.
     drawable: Arc<Mutex<Vec<usize>>>,
@@ -106,6 +143,9 @@ pub(crate) struct Meshing {
     /// What the viewport drew with when it started ([`Caps`]): a viewport that changes (its GPU
     /// pipelines ready after the design opened) meshes again for the new one.
     caps: Caps,
+    /// The reference meshes wait while set ([`with_picks_held`]).
+    #[cfg(test)]
+    picks_held: Arc<AtomicBool>,
 }
 
 /// What a viewport draws bodies from, which the meshing makes ahead: display plans (`plans`),
@@ -145,6 +185,10 @@ impl Meshing {
         let repeated = repeated_parts(&world);
         let parts = crate::viewport::WarmedParts::default();
         let budget = sampled_budget();
+        #[cfg(test)]
+        let picks_held = Arc::new(AtomicBool::new(HOLD_PICKS.with(std::cell::Cell::get)));
+        #[cfg(test)]
+        let hold = picks_held.clone();
         let job = (world.clone(), ready.clone(), done.clone(), drawable.clone(), stop.clone(), repeated, parts.clone());
         let spawned = threads()
             && std::thread::Builder::new()
@@ -164,7 +208,15 @@ impl Meshing {
                     // whole design shows soon, and a thread done with them goes on to the proved
                     // ones while others still make theirs. A body whose sampled display takes past
                     // its budget is drawn once its proved display is made (behaviour decision 37):
-                    // one body cannot hold back the picture or the count.
+                    // one body cannot hold back the picture or the count. A body drawn from its
+                    // sampled display is drawn for good (behaviour decision 42): it counts as done
+                    // in the first pass, and the second makes only its reference mesh, for picks.
+                    let for_good: Vec<AtomicBool> = (0..n).map(|_| AtomicBool::new(false)).collect();
+                    let finished = |i: usize| {
+                        if for_good.get(i).is_some_and(|f| !f.swap(true, Ordering::AcqRel)) {
+                            done.fetch_add(1, Ordering::Release);
+                        }
+                    };
                     let jobs: Vec<(bool, usize)> = first.iter().map(|&i| (true, i)).chain(first.iter().map(|&i| (false, i))).collect();
                     solidcraft_engine::kernel::for_each_on_threads(&jobs, 16, |&(sampled_stage, i)| {
                         if stop.load(Ordering::Relaxed) {
@@ -176,6 +228,7 @@ impl Meshing {
                             // drawable as it is.
                             if b.proved_display_made(quality, plans) {
                                 drawn(i);
+                                finished(i);
                             } else if let solidcraft_engine::doc::SampledWithin::Made(sampled) = b.sampled_display_within(quality, budget) {
                                 // A large one is drawn from shared vertices: made here, not on
                                 // the window's thread.
@@ -183,21 +236,31 @@ impl Meshing {
                                     crate::viewport::warm_shared_tris(sampled.drawing_mesh(), b);
                                 }
                                 drawn(i);
+                                finished(i);
                             }
                             return;
                         }
-                        // The proved display, swapped in body by body as it is made.
-                        warm(b, plans, shared, &repeated, quality);
+                        // What it is drawn from: the sampled display's plan (made already), or
+                        // for a body without one its proved display.
+                        warm_display(b, plans, shared, &repeated, quality);
                         if shared && b.placed_definition().is_some_and(|id| repeated.contains(&id)) {
                             warm_part(b, &parts, edges, quality);
                         }
-                        // Drawable from the proved display at the latest; ready after it, so a
-                        // picture never holds a ready body it cannot draw.
                         drawn(i);
+                        finished(i);
+                        #[cfg(test)]
+                        while hold.load(Ordering::Acquire) {
+                            if stop.load(Ordering::Relaxed) {
+                                return;
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(2));
+                        }
+                        // What picks read; ready after it, so a picture never holds a ready body
+                        // it cannot draw or pick.
+                        warm_picks(b);
                         if let Ok(mut r) = ready.lock() {
                             r.push(i);
                         }
-                        done.fetch_add(1, Ordering::Release);
                     });
                 })
                 .is_ok();
@@ -216,6 +279,7 @@ impl Meshing {
             world,
             ready,
             done,
+            row_ended: false,
             drawable,
             drawn: None,
             sampled: Arc::default(),
@@ -231,11 +295,21 @@ impl Meshing {
             first_shown: false,
             parts,
             caps,
+            #[cfg(test)]
+            picks_held,
         }
     }
 
+    /// Every body is drawn for good and its reference mesh, which picks read, is made.
     fn finished(&self) -> bool {
-        self.done.load(Ordering::Acquire) >= self.world.bodies.len()
+        self.ready.lock().is_ok_and(|r| r.len() >= self.world.bodies.len())
+    }
+
+    /// Every body is drawn for good and in the picture: the meshing row's end, which does not wait
+    /// for the reference meshes (behaviour decision 42).
+    fn drawn_for_good(&self) -> bool {
+        let n = self.world.bodies.len();
+        self.done.load(Ordering::Acquire) >= n && self.drawn.as_ref().is_some_and(|(d, _, _)| *d >= n)
     }
 }
 
@@ -283,15 +357,15 @@ pub(crate) fn progress(app: &SolveApp) -> Option<(usize, usize)> {
 }
 
 /// How far the meshing is through its two stages: bodies drawn (from their sampled display or
-/// their proved one), bodies whose proved display is made, and of how many.
+/// their proved one), bodies drawn for good, and of how many. `None` once the row has ended.
 pub(crate) fn stages(app: &SolveApp) -> Option<(usize, usize, usize)> {
-    let m = app.open_meshing.as_ref().filter(|m| !m.complete)?;
+    let m = app.open_meshing.as_ref().filter(|m| !m.complete && !m.row_ended)?;
     let total = m.world.bodies.len();
     let drawn = m.drawable.lock().map_or(0, |d| d.len()).min(total);
     Some((drawn, m.done.load(Ordering::Acquire).min(total), total))
 }
 
-/// The meshing row's count: bodies drawn and bodies finished (their proved display made), of
+/// The meshing row's count: bodies drawn and bodies finished (drawn for good), of
 /// how many.
 pub(crate) fn stages_text(drawn: usize, done: usize, total: usize) -> String {
     tr!("operations.meshing_count", drawn = &drawn.to_string(), done = &done.to_string(), total = &total.to_string()).to_string()
@@ -356,12 +430,28 @@ pub(crate) fn tick(app: &mut SolveApp, ctx: &egui::Context) {
         app.open_meshing = Some(next);
     }
     let Some(m) = app.open_meshing.as_ref().filter(|m| !m.complete) else { return };
+    // Every body drawn for good ends the meshing row; the reference meshes picks read go on
+    // being made (behaviour decision 42).
+    if !m.row_ended && m.drawn_for_good() {
+        let (began, total) = (m.began, m.world.bodies.len());
+        if let Some(m) = app.open_meshing.as_mut() {
+            m.row_ended = true;
+        }
+        crate::operations::ended(app, "meshing", crate::operations::Outcome::Done);
+        if profiling() {
+            let ms = began.map_or(0.0, |t| (ctx.input(|i| i.time) - t) * 1000.0);
+            solidcraft_engine::note!("SolidCraft open meshing: all {total} bodies drawn for good after {ms:.0} ms");
+        }
+    }
+    let Some(m) = app.open_meshing.as_ref().filter(|m| !m.complete) else { return };
     if m.finished() && m.shown.as_ref().is_some_and(|(n, _)| *n >= m.world.bodies.len()) {
-        let (framed, remember, began) = (m.framed, m.remember.clone(), m.began);
+        let (framed, remember, began, row_ended) = (m.framed, m.remember.clone(), m.began, m.row_ended);
         if let Some(m) = app.open_meshing.as_mut() {
             m.complete = true;
         }
-        crate::operations::ended(app, "meshing", crate::operations::Outcome::Done);
+        if !row_ended {
+            crate::operations::ended(app, "meshing", crate::operations::Outcome::Done);
+        }
         if profiling() {
             let ms = began.map_or(0.0, |t| (ctx.input(|i| i.time) - t) * 1000.0);
             solidcraft_engine::note!("SolidCraft open meshing: all {} bodies shown proved after {ms:.0} ms", world.bodies.len());
@@ -560,14 +650,15 @@ pub(crate) fn repeated_parts(world: &ModelState) -> std::collections::HashSet<us
     placements.into_iter().filter(|(_, n)| *n > 1).map(|(id, _)| id).collect()
 }
 
-/// Make what the viewport draws `b` from, so its first frames do not make it on the window's
-/// thread: the reference mesh (a placed part's shared one), with its shared vertices for a GPU
-/// viewport (`shared`), and the display plan's mesh, which a finer display quality draws (a placed
-/// copy's is its definition's, made once for every copy). A body drawn from display plans
+/// Make what the viewport draws `b` from and what picks read, as the meshing's two passes do
+/// ([`warm_display`], [`warm_picks`]), for tests: the display plan's mesh (a placed copy's is its
+/// definition's, made once for every copy), with its shared vertices for a GPU viewport
+/// (`shared`), and the reference mesh picks read. A body drawn from display plans
 /// (`plans`) has its GPU plan made too, unless it is a placement of a part placed more than once
 /// (`repeated`): those are drawn as instances of the part's triangles, never from plans of their
 /// own, and each such plan is a moved copy of the part's (a large assembly placed a hundred times
 /// took tens of gigabytes while it opened). `q` is the display quality the viewport draws at.
+#[cfg(test)]
 pub(crate) fn warm(
     b: &ModelBody,
     plans: bool,
@@ -575,35 +666,44 @@ pub(crate) fn warm(
     repeated: &std::collections::HashSet<usize>,
     q: solidcraft_engine::doc::display_quality::DisplayQuality,
 ) {
-    use solidcraft_engine::doc::display_quality::DisplayQuality;
-    let (mesh, _) = b.mesh_in_place();
-    // A part placed more than once has its shared vertices made with its part ([`warm_part`]).
-    if shared && b.placed_definition().is_none_or(|id| !repeated.contains(&id)) {
-        crate::viewport::warm_shared_tris(&mesh, b);
-    }
-    // Its box, which framing the view reads for every body once they are all shown: worked out
-    // there, on the window thread, it moved every point of every placement (a second for a
-    // hundred copies of a large assembly).
-    let _ = b.mesh_bounds();
-    // A sampled display that defers no face's proof is drawn for good: the display plan is not
-    // made again under proof for it (behaviour decision 20). Picks read the reference mesh,
-    // made above.
-    if b.sampled_display_final(q) {
-        return;
-    }
-    if plans && b.placed_definition().is_none_or(|id| !repeated.contains(&id)) {
+    warm_display(b, plans, shared, repeated, q);
+    warm_picks(b);
+}
+
+/// What `b` is drawn from ([`warm`]): its display plan and the plan's mesh, the sampled display's
+/// (behaviour decision 42), made proved only for a body that has no sampled display (decision
+/// 37), with the mesh's shared vertices for a GPU viewport.
+fn warm_display(
+    b: &ModelBody,
+    plans: bool,
+    shared: bool,
+    repeated: &std::collections::HashSet<usize>,
+    q: solidcraft_engine::doc::display_quality::DisplayQuality,
+) {
+    let own = b.placed_definition().is_none_or(|id| !repeated.contains(&id));
+    if plans && own {
         let _ = b.gpu_plan_at(q);
     }
-    if plans || q != DisplayQuality::Normal {
-        let _ = b.plan_mesh_in_place_at(q);
+    let Some((mesh, _)) = b.plan_mesh_in_place_at(q) else { return };
+    // A part placed more than once has its shared vertices made with its part ([`warm_part`]).
+    if shared && own {
+        crate::viewport::warm_shared_tris(&mesh, b);
     }
+}
+
+/// What picks, hover and framing read of `b` ([`warm`]): its reference mesh, proved as the model
+/// reads it, and its box, which framing the view reads for every body once they are all shown:
+/// worked out there, on the window thread, it moved every point of every placement (a second for
+/// a hundred copies of a large assembly).
+fn warm_picks(b: &ModelBody) {
+    let _ = b.mesh_in_place();
+    let _ = b.mesh_bounds();
 }
 
 /// Make the part `b` places (its mesh as the viewport draws it at display quality `q`) for the
 /// scenes that draw it as an instance ([`crate::viewport::warm_part`]).
 fn warm_part(b: &ModelBody, parts: &crate::viewport::WarmedParts, edges: bool, q: solidcraft_engine::doc::display_quality::DisplayQuality) {
-    use solidcraft_engine::doc::display_quality::DisplayQuality;
-    let mesh = if q == DisplayQuality::Normal { b.mesh_in_place().0 } else { b.plan_mesh_in_place_at(q).unwrap_or_else(|| b.mesh_in_place()).0 };
+    let mesh = b.plan_mesh_in_place_at(q).unwrap_or_else(|| b.mesh_in_place()).0;
     crate::viewport::warm_part(parts, &mesh, edges, Some(b));
 }
 

@@ -4979,7 +4979,19 @@ fn export_laid_to(
     serde_json::to_value(reply).map_err(|e| EngineError::Other(e.to_string()))
 }
 
+/// Runs a mesh export at the rigor of `s`'s design ("Certify geometry", as the application
+/// follows it): its meshes proved when it is on, sampled as the design was built when it is off
+/// (behaviour decision 42). Proved meshes are made only for a certified export.
+fn at_export_rigor<R>(s: &mut Session, f: impl FnOnce(&mut Session) -> R) -> R {
+    let rigor = solidcraft_kernel::rigor::for_design(s.doc.certify_geometry);
+    solidcraft_kernel::with_rigor(rigor, || f(s))
+}
+
 fn export(s: &mut Session, p: &Value) -> Result<Value> {
+    at_export_rigor(s, |s| export_built(s, p))
+}
+
+fn export_built(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.export";
     let path = path_arg(p, cmd)?;
     // An installed exporter id takes precedence over native file-name formats such as `part.step`.
@@ -5168,6 +5180,10 @@ fn export_step(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn export_stl(s: &mut Session, p: &Value) -> Result<Value> {
+    at_export_rigor(s, |s| export_stl_built(s, p))
+}
+
+fn export_stl_built(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.export_stl";
     let path = path_arg(p, cmd)?;
     let (bodies, quality) = (string_list(cmd, p, "bodies")?, mesh_quality(p, cmd)?);
@@ -5226,6 +5242,10 @@ fn export_face_solids(s: &Session, path: &str, bodies: &[String], quality: solid
 }
 
 fn export_3mf(s: &mut Session, p: &Value) -> Result<Value> {
+    at_export_rigor(s, |s| export_3mf_built(s, p))
+}
+
+fn export_3mf_built(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.export_3mf";
     let path = path_arg(p, cmd)?;
     let parts = mesh_parts(s, p, cmd, Format::ThreeMf)?;
@@ -5237,27 +5257,47 @@ fn export_3mf(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn export_obj_cmd(s: &mut Session, p: &Value) -> Result<Value> {
+    at_export_rigor(s, |s| export_obj_cmd_built(s, p))
+}
+
+fn export_obj_cmd_built(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.export_obj";
     let path = path_arg(p, cmd)?;
     export_to(s, cmd, path, Format::Obj, &string_list(cmd, p, "bodies")?, &[], mesh_quality(p, cmd)?, true)
 }
 
 fn export_urdf_cmd(s: &mut Session, p: &Value) -> Result<Value> {
+    at_export_rigor(s, |s| export_urdf_cmd_built(s, p))
+}
+
+fn export_urdf_cmd_built(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.export_urdf";
     export_urdf(s, cmd, path_arg(p, cmd)?, p)
 }
 
 fn export_mjcf_cmd(s: &mut Session, p: &Value) -> Result<Value> {
+    at_export_rigor(s, |s| export_mjcf_cmd_built(s, p))
+}
+
+fn export_mjcf_cmd_built(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.export_mjcf";
     export_mjcf(s, cmd, path_arg(p, cmd)?, p)
 }
 
 fn export_urdf_options_cmd(s: &mut Session, p: &Value) -> Result<Value> {
+    at_export_rigor(s, |s| export_urdf_options_cmd_built(s, p))
+}
+
+fn export_urdf_options_cmd_built(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.export_urdf_options";
     export_urdf(s, cmd, path_arg(p, cmd)?, p)
 }
 
 fn export_sdf_cmd(s: &mut Session, p: &Value) -> Result<Value> {
+    at_export_rigor(s, |s| export_sdf_cmd_built(s, p))
+}
+
+fn export_sdf_cmd_built(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.export_sdf";
     export_sdf(s, cmd, path_arg(p, cmd)?, p)
 }
@@ -5912,6 +5952,10 @@ fn export_mjcf(s: &Session, cmd: &str, path: &str, p: &Value) -> Result<Value> {
 }
 
 fn save_mesh(s: &mut Session, p: &Value) -> Result<Value> {
+    at_export_rigor(s, |s| save_mesh_built(s, p))
+}
+
+fn save_mesh_built(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.save_mesh";
     let path = path_arg(p, cmd)?;
     let format = match str_(p, "format").map(str::to_ascii_lowercase).as_deref() {
@@ -6670,6 +6714,46 @@ Shape { geometry Box { size 2 2 2 } }",
             s.execute("document.certify_geometry", &json!({"on": true})).unwrap();
             for (cmd, p) in &exports {
                 assert_eq!(proofs(&mut s, cmd, p), 1, "Certify Geometry on: {cmd} {p} proves the one body first");
+            }
+        });
+    }
+
+    /// Behaviour decision 42: proved meshes are made only for a certified export. With
+    /// "Certify geometry" off, each mesh export (STL, 3MF, OBJ, GLB, and `file.export` and
+    /// `file.save_mesh` to them) meshes the body as it was built, under `Proofs::Sample`, and
+    /// makes no proved plan; with it on, each is meshed proved.
+    #[test]
+    fn mesh_exports_are_proved_only_with_certify_geometry_on() {
+        solidcraft_kernel::rigor::following_designs(|| {
+            let dir = tempfile::tempdir().unwrap();
+            let mut s = Session::default();
+            s.execute("solid.cylinder", &json!({"radius": 8, "height": 20, "body_name": "Pin"})).unwrap();
+            assert!(!s.doc.certify_geometry, "a new design: off");
+            let exports = [
+                ("file.export_stl", json!({"path": dir.path().join("pin.stl")})),
+                ("file.export_3mf", json!({"path": dir.path().join("pin.3mf")})),
+                ("file.export_obj", json!({"path": dir.path().join("pin.obj")})),
+                ("file.export", json!({"path": dir.path().join("pin.glb")})),
+                ("file.export", json!({"path": dir.path().join("again.stl")})),
+                ("file.save_mesh", json!({"path": dir.path().join("saved.stl")})),
+            ];
+            let made = |s: &Session| s.model.state().body("Pin").map(|b| b.body.display_plans_made()).unwrap();
+            for certify in [false, true] {
+                if certify {
+                    s.execute("document.certify_geometry", &json!({"on": true})).unwrap();
+                }
+                for (cmd, p) in &exports {
+                    let before = made(&s);
+                    s.execute(cmd, p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
+                    let after = made(&s);
+                    let (proved, sampled) = (after.0 - before.0, after.1 - before.1);
+                    if certify {
+                        assert!(proved > 0, "Certify Geometry on: {cmd} {p} meshes proved");
+                    } else {
+                        assert_eq!(proved, 0, "Certify Geometry off: {cmd} {p} makes no proved plan");
+                        assert!(sampled > 0, "Certify Geometry off: {cmd} {p} meshes the body as built");
+                    }
+                }
             }
         });
     }

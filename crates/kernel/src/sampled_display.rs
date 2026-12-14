@@ -6,12 +6,14 @@
 //! plan the GPU viewport draws, whose NURBS and procedural faces are held to the chord by the
 //! sag measured at sample points rather than by bounds proved over each face's net (most of a
 //! freeform body's planning time). Those faces are listed as deferred; a plan with none is
-//! proved throughout. Its accuracy is measured, not proved, so it is only ever drawn. It is its
-//! own type, never a [`Mesh`] or plan given out where one is asked for: picking, nearness,
-//! export, mass, the checks, `unrecorded_touches` and saved caches take the proved mesh, and the
-//! only ways to reach it are [`SampledDisplay::drawing_plan`] and
-//! [`SampledDisplay::drawing_mesh`], which `cargo xtask mesh-decisions` names as decision sites
-//! anywhere in the model crates outside the display modules.
+//! proved throughout. Its accuracy is measured, not proved. It is its own type, never a [`Mesh`]
+//! or plan given out where one is asked for: the only ways to reach it are
+//! [`SampledDisplay::drawing_plan`] and [`SampledDisplay::drawing_mesh`], which
+//! `cargo xtask mesh-decisions` names as decision sites anywhere in the model crates outside the
+//! display modules. Since behaviour decision 42 it is a body's display for good: the display
+//! modules make the display plans, their meshes and every refinement from it, and a body is drawn
+//! proved only where it has none. The reference mesh picks and the model read, export, mass, the
+//! checks and saved caches keep their own meshes ([`Body::mesh`], [`Body::export_mesh`]).
 
 use std::sync::Arc;
 

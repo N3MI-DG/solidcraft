@@ -455,8 +455,18 @@ fn wireframe_silhouettes_follow_orbit_without_changing_rims_or_model_buffers() {
     assert!(!rims.is_empty(), "circular rims were already drawn");
     settle_wireframe(&mut app);
     let sides = app.viewport.wireframe.segments().to_vec();
-    let vertical_length: f64 = sides.iter().filter(|[a, b]| (a.z - b.z).abs() > 1e-6).map(|[a, b]| a.dist(*b)).sum();
-    assert!((vertical_length - 40.0).abs() < 1e-6, "two 20 mm cylinder sides: {vertical_length}");
+    // Test change (behaviour decision 42): this summed the sides' 3D length to 40 mm. The display
+    // mesh is the sampled one now, whose cylinder has rows of nodes joined by diagonals, so a side
+    // may step to the next node across a facet: what is drawn is still each side's full height,
+    // seen within the display chord of the true silhouette (|x| = 10 mm, the view along y).
+    let vertical: Vec<_> = sides.iter().filter(|[a, b]| (a.z - b.z).abs() > 1e-6).collect();
+    let height: f64 = vertical.iter().map(|[a, b]| (a.z - b.z).abs()).sum();
+    assert!((height - 40.0).abs() < 1e-6, "two 20 mm cylinder sides: {height}");
+    let chord = crate::open_meshing::session_world(&app.session).bodies[0].display_tol();
+    assert!(
+        vertical.iter().flat_map(|[a, b]| [a, b]).all(|p| (p.x.abs() - 10.0).abs() <= chord),
+        "on the silhouette, within the display chord {chord}: {vertical:?}"
+    );
     let drawn = app.viewport.sketch_slot.lock().unwrap().as_ref().unwrap().clone().merged();
     assert_eq!(drawn.lines.len(), sides.len() * crate::gpu::LINE_SIZE);
     assert!(drawn.tris.is_empty(), "wireframe outlines must not restore shaded faces");
@@ -725,14 +735,14 @@ fn sampled_first_app() -> SolveApp {
     app
 }
 
-/// Behaviour decision 20: an opened body is drawn from its sampled display first (the display
-/// plan with its chord proofs deferred, on the GPU's plan path), and the proved display is swapped
-/// in when the background has made it, for a body with a deferred face (the coil's swept faces).
-/// A body whose sampled display defers nothing (the box's planes) keeps it: the background makes
-/// only its reference mesh, which picks read. Drawing a sampled body neither makes its proved
-/// display on the window's thread nor lets a pick see it before its reference mesh is made.
+/// Behaviour decision 42 (replacing decision 20's upgrade): an opened body is drawn from its
+/// sampled display (the display plan with its chord proofs deferred, on the GPU's plan path),
+/// the coil's deferred swept faces included, and stays drawn from it. The second pass makes only
+/// its reference mesh, proved as the model reads it, for picks: it is not drawn. Before that a
+/// drawn body is not picked, and nothing is made on the window's thread. The only plan of either
+/// body made proved is that reference mesh.
 #[test]
-fn opening_draws_the_sampled_display_first_then_swaps_in_the_proved_one() {
+fn opening_draws_every_body_from_its_sampled_display_and_proves_only_what_picks_read() {
     let mut s = solidcraft_engine_app::session();
     s.execute("solid.box", &json!({"length":10,"width":10,"height":10,"corner":[-60,0,0],"operation":"new"})).unwrap();
     s.execute("solid.coil", &json!({"diameter":40,"revolutions":2,"pitch":8,"section_size":2})).unwrap();
@@ -745,10 +755,9 @@ fn opening_draws_the_sampled_display_first_then_swaps_in_the_proved_one() {
     let q = crate::prefs::drawn_quality(&app);
     assert!(world.bodies.iter().all(|b| !b.proved_display_made(q, true)), "nothing meshed yet");
     crate::open_meshing::without_threads(|| crate::open_meshing::start(&mut app, None));
-    // As the meshing thread leaves it after its first pass: both sampled, none proved.
+    // As the meshing thread leaves it after its first pass: both sampled.
     let sampled: Vec<_> = world.bodies.iter().map(|b| b.sampled_display_at(q).expect("a B-rep has a sampled display")).collect();
     let (block, coil) = (&world.bodies[0], &world.bodies[1]);
-    assert_eq!(sampled[0].deferred_faces(), 0, "the box's faces are proved");
     assert!(sampled[1].deferred_faces() > 0, "the coil's swept faces are held by measured sag");
     crate::open_meshing::set_ready(&mut app, &[]);
     crate::open_meshing::set_drawable(&mut app, &[0, 1]);
@@ -761,33 +770,86 @@ fn opening_draws_the_sampled_display_first_then_swaps_in_the_proved_one() {
         let plan = drawn_plan(&app, b, true).expect("drawn from a plan on the GPU");
         assert!(std::sync::Arc::ptr_eq(&plan, s.drawing_plan()), "the sampled display's plan");
     }
-    let key = scene_key_base(&app);
     assert!(!build_scene(&app).planned.is_empty(), "the sampled bodies are in the model scene");
     let proj = projection(&app, Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0)));
     let middle = proj.rect.center();
     assert!(
         pick(&app, &proj, middle).iter().all(|h| !matches!(h, Hit::Face { .. } | Hit::Edge { .. } | Hit::Vertex { .. })),
-        "a sampled body is never picked"
+        "a body without its reference mesh is never picked"
     );
-    assert!(world.bodies.iter().all(|b| b.cached_mesh().is_none() && !b.proved_display_made(q, true)), "no proved display made on the window's thread");
-    // The background upgrades the coil: it is swapped to its proved plan.
-    crate::open_meshing::warm(coil, true, true, &Default::default(), q);
-    crate::open_meshing::set_ready(&mut app, &[1]);
-    crate::open_meshing::refresh(&mut app, 2e6);
-    assert!(crate::open_meshing::sampled_stage(&app, coil).is_none(), "the coil is swapped");
-    let proved = coil.gpu_plan_at(q).expect("its proved plan");
-    assert!(std::sync::Arc::ptr_eq(&drawn_plan(&app, coil, true).expect("on the GPU"), &proved), "drawn from its proved plan");
-    assert!(!std::sync::Arc::ptr_eq(&proved, sampled[1].drawing_plan()));
-    assert!(crate::open_meshing::sampled_stage(&app, block).is_some(), "the box is not made yet");
-    assert_ne!(scene_key_base(&app), key, "the swap builds the model scene again");
-    // The box: only its reference mesh is made, and it keeps its sampled display, proved as it is.
-    crate::open_meshing::warm(block, true, true, &Default::default(), q);
+    assert!(world.bodies.iter().all(|b| b.cached_mesh().is_none()), "nothing made on the window's thread");
+    // The second pass.
+    for b in [coil, block] {
+        crate::open_meshing::warm(b, true, true, &Default::default(), q);
+    }
     crate::open_meshing::set_ready(&mut app, &[1, 0]);
-    crate::open_meshing::refresh(&mut app, 3e6);
-    assert!(block.cached_mesh().is_some() && block.proved_display_made(q, true), "its reference mesh, for picks");
-    assert!(std::sync::Arc::ptr_eq(&drawn_plan(&app, block, true).expect("on the GPU"), sampled[0].drawing_plan()), "drawn as it was");
-    let shown = crate::open_meshing::shown_world(&app);
-    assert_eq!(shown.bodies.len(), 2, "both picked from now on");
+    crate::open_meshing::refresh(&mut app, 2e6);
+    for (b, s) in world.bodies.iter().zip(&sampled) {
+        assert!(b.proved_display_made(q, true), "{}: its display and reference mesh are made", b.name);
+        assert!(std::sync::Arc::ptr_eq(&drawn_plan(&app, b, true).expect("on the GPU"), s.drawing_plan()), "{}: drawn as it was", b.name);
+        assert!(std::sync::Arc::ptr_eq(&drawn_mesh(&app, b), s.drawing_mesh()), "{}: its triangles as they were", b.name);
+        assert!(!std::sync::Arc::ptr_eq(&b.mesh(), s.drawing_mesh()), "{}: picks read the proved reference mesh", b.name);
+        assert_eq!(b.body.display_plans_made().0, 1, "{}: the reference mesh is the only plan made proved", b.name);
+    }
+    assert_eq!(crate::open_meshing::shown_world(&app).bodies.len(), 2, "both picked from now on");
+}
+
+/// Behaviour decision 42: whatever "Certify geometry" says, an opened design is drawn from its
+/// sampled displays alone. The meshing row goes to its end after the sampled pass, while the
+/// reference meshes picks read are still held back, with no plan of any body made proved; the
+/// bodies are drawn, and refined on zooming in, from sampled displays. Once the reference meshes
+/// are made, those are the only proved plans.
+#[test]
+fn the_display_is_sampled_and_its_row_ends_without_proving_whether_or_not_geometry_is_certified() {
+    for certify in [false, true] {
+        solidcraft_engine::kernel::rigor::following_designs(|| {
+            let mut s = solidcraft_engine_app::session();
+            if certify {
+                s.execute("document.certify_geometry", &json!({"on": true})).unwrap();
+            }
+            s.execute("solid.box", &json!({"length":10,"width":10,"height":10,"corner":[-60,0,0],"operation":"new"})).unwrap();
+            s.execute("solid.coil", &json!({"diameter":40,"revolutions":2,"pitch":8,"section_size":2})).unwrap();
+            assert_eq!(s.doc.certify_geometry, certify);
+            let mut app = SolveApp::new(s, crate::Services::default());
+            app.home.open = false;
+            app.viewport.gpu =
+                Some(GpuTarget { format: egui_wgpu::wgpu::TextureFormat::Rgba8Unorm, depth: None, samples: 1, tess: true, oit: false, edges: false });
+            let world = crate::open_meshing::session_world(&app.session);
+            let q = crate::prefs::drawn_quality(&app);
+            let ctx = crate::fonts::test_context();
+            crate::open_meshing::with_picks_held(|| crate::open_meshing::start(&mut app, None));
+            let row = |app: &SolveApp| crate::operations::current(app).into_iter().any(|r| r.key == "meshing");
+            assert!(row(&app), "certify {certify}: the row shows while the bodies are drawn");
+            let began = std::time::Instant::now();
+            while crate::open_meshing::stages(&app).is_some() {
+                assert!(began.elapsed().as_secs() < 240, "certify {certify}: drawn: {:?}", crate::open_meshing::stages(&app));
+                crate::open_meshing::refresh(&mut app, began.elapsed().as_secs_f64() + 1.0);
+                crate::open_meshing::tick(&mut app, &ctx);
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            assert!(!row(&app), "certify {certify}: the row ended after the sampled pass");
+            assert!(crate::open_meshing::active(&app), "certify {certify}: the reference meshes are still held back");
+            for b in &world.bodies {
+                assert_eq!(b.body.display_plans_made().0, 0, "certify {certify}: {}: nothing proved for the display", b.name);
+            }
+            crate::open_meshing::release_picks(&app);
+            while crate::open_meshing::active(&app) {
+                assert!(began.elapsed().as_secs() < 240, "certify {certify}: meshed");
+                crate::open_meshing::refresh(&mut app, began.elapsed().as_secs_f64() + 1.0);
+                crate::open_meshing::tick(&mut app, &ctx);
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            for b in &world.bodies {
+                let sampled = b.sampled_display_made(q).expect("drawn from its sampled display");
+                let plan = drawn_plan(&app, b, true).expect("on the GPU");
+                assert!(std::sync::Arc::ptr_eq(&plan, sampled.drawing_plan()), "certify {certify}: {}", b.name);
+                assert!(app.viewport.lod.lock().unwrap().force(b, q, 1), "refined");
+                let (refined_plan, _) = refined(&app, b).expect("drawn refined");
+                assert!(std::sync::Arc::ptr_eq(&drawn_plan(&app, b, true).expect("on the GPU"), &refined_plan));
+                assert_eq!(b.body.display_plans_made().0, 1, "certify {certify}: {}: only the reference mesh picks read is proved", b.name);
+            }
+        });
+    }
 }
 
 /// Behaviour decision 37: a body whose sampled display does not end within its budget (held here

@@ -8,7 +8,7 @@ mod overlap;
 mod parallel;
 #[path = "placed_mesh.rs"]
 mod placed_mesh;
-pub use placed_mesh::{HeldSampled, MAX_ABANDONED, SampledWithin, abandoned_sampled_displays, hold_sampled_display_for_tests};
+pub use placed_mesh::{HeldSampled, MAX_ABANDONED, SAMPLED_BUDGET, SampledWithin, abandoned_sampled_displays, hold_sampled_display_for_tests};
 #[path = "placement_reuse.rs"]
 mod placement_reuse;
 
@@ -724,7 +724,7 @@ impl ModelBody {
         match self.mesh_placement.as_deref() {
             // A placed part shows its definition's plan, moved (planned once for every placement).
             Some(placed) => cell.get_or_init(|| placed.plan(q, &self.name)).clone(),
-            None => placed_mesh::definition_plan(&self.body, cell, q, &self.name),
+            None => placed_mesh::definition_plan(&self.body, &self.sampled, cell, q, &self.name),
         }
     }
 
@@ -755,6 +755,11 @@ impl ModelBody {
                     // Planned first, as before: no plan is still no mesh, and the plan's cell is
                     // filled as it was.
                     let plan = self.display_plan_at(q)?;
+                    // The sampled display's plan (behaviour decision 42): its own mesh, never the
+                    // proved reference mesh.
+                    if let Some(sampled) = placed_mesh::sampled_plan_mesh(&self.sampled, q, &plan) {
+                        return Some(sampled);
+                    }
                     // The reference mesh is `self.body.mesh(t)` at `t` = (display_tol,
                     // DISPLAY_ANGLE) ([`placed_mesh::reference_mesh`]), and for a body solidcore
                     // plans itself (not a mesh body, not one another kernel holds, not a placed
@@ -973,9 +978,19 @@ impl ModelBody {
     /// what [`ModelBody::refinement_identity`] names: a rigidly placed copy's definition, or the
     /// body itself. Every placement of a part, and every pose a motion study moves it to, is
     /// drawn from the one refinement ([`ModelBody::refined_in_place`]).
+    ///
+    /// Each step is the body's sampled display at the finer tolerance (`Proofs::Defer`,
+    /// behaviour decision 42), made within its budget; a body that has none, or whose sampled
+    /// display takes past its budget, is refined proved, logged.
     pub fn refined_source(&self, q: crate::display_quality::DisplayQuality, k: u8) -> Option<(Arc<TessPlan>, Arc<Mesh>)> {
         let body = self.mesh_placement.as_deref().map_or(&self.body, placed_mesh::PlacedMesh::body);
-        match body.mesh_plan_and_mesh(&solidcraft_kernel::MeshTolerance { chord: q.refined_chord(body.size(), k), angle: Some(q.refined_angle(k)) }) {
+        let t = solidcraft_kernel::MeshTolerance { chord: q.refined_chord(body.size(), k), angle: Some(q.refined_angle(k)) };
+        if !body.is_mesh()
+            && let Some(sampled) = placed_mesh::sampled_once(body, Arc::as_ptr(&self.sampled) as usize, &self.name, t)
+        {
+            return Some(sampled);
+        }
+        match body.mesh_plan_and_mesh(&t) {
             Ok((plan, mesh)) => Some((plan, Arc::new(mesh))),
             Err(e) => {
                 log::debug!("{}: no display plan refined {k} steps ({e})", self.name);

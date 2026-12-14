@@ -2122,9 +2122,9 @@ const SS_SETTLE: f64 = 0.25;
 /// or polygon (#1630); a shorter drag is a click that moved on the way (#2448).
 const DRAW_DRAG_MIN: f32 = 24.0;
 
-/// The sampled display `b` is drawn from (behaviour decision 20; [`crate::open_meshing`]): while
-/// its proved display is made in the background, and for good when it defers no face's proof
-/// (unless the view has it drawn finer, [`refined`]). For drawing only, never for a pick.
+/// The sampled display `b` is drawn from (behaviour decisions 20 and 42; [`crate::open_meshing`]):
+/// once made, for good (unless the view has it drawn finer, [`refined`], which is sampled too).
+/// For drawing only, never for a pick.
 fn sampled_drawing(app: &SolveApp, b: &solidcraft_engine::doc::ModelBody) -> Option<solidcraft_engine::kernel::SampledDisplay> {
     if let Some(stage) = crate::open_meshing::sampled_stage(app, b) {
         return Some(stage);
@@ -2132,7 +2132,7 @@ fn sampled_drawing(app: &SolveApp, b: &solidcraft_engine::doc::ModelBody) -> Opt
     if refined(app, b).is_some() {
         return None;
     }
-    b.sampled_display_made(crate::prefs::drawn_quality(app)).filter(|s| s.deferred_faces() == 0)
+    b.sampled_display_made(crate::prefs::drawn_quality(app))
 }
 
 /// The display plan the model scene draws `b` from on the GPU, or `None` when its faces are built
@@ -2303,10 +2303,9 @@ fn drawn_mesh(app: &SolveApp, b: &solidcraft_engine::doc::ModelBody) -> std::syn
     if let Some((_, mesh)) = refined(app, b) {
         return mesh;
     }
-    match crate::prefs::drawn_quality(app) {
-        solidcraft_engine::doc::display_quality::DisplayQuality::Normal => b.mesh(),
-        q => b.plan_mesh_at(q).unwrap_or_else(|| b.mesh()),
-    }
+    // The display plan's mesh, sampled (behaviour decision 42), at every quality; the reference
+    // mesh only for a body without a plan (a mesh body).
+    b.plan_mesh_at(crate::prefs::drawn_quality(app)).unwrap_or_else(|| b.mesh())
 }
 
 /// [`thickness_of`], for the tests of [`crate::thickness_job`].
@@ -3649,15 +3648,16 @@ fn shared_mesh(
     app: &SolveApp,
     b: &solidcraft_engine::doc::ModelBody,
 ) -> Option<(std::sync::Arc<solidcraft_engine::geom::Mesh>, solidcraft_engine::doc::Mat)> {
-    use solidcraft_engine::doc::display_quality::DisplayQuality;
     if let Some(sampled) = sampled_drawing(app, b) {
         return Some((sampled.drawing_mesh().clone(), solidcraft_engine::doc::IDENTITY));
     }
     if refined(app, b).is_some() {
         return None;
     }
+    // The display plan's mesh, sampled (behaviour decision 42), at every quality: the reference
+    // mesh, proved for the model, is not drawn.
     let q = crate::prefs::drawn_quality(app);
-    Some(if q == DisplayQuality::Normal { b.mesh_in_place() } else { b.plan_mesh_in_place_at(q).unwrap_or_else(|| b.mesh_in_place()) })
+    Some(b.plan_mesh_in_place_at(q).unwrap_or_else(|| b.mesh_in_place()))
 }
 
 /// Build the model scene (whose key is `key`) and hand it to the renderer, keeping it to fill in
@@ -19061,7 +19061,9 @@ mod tests {
             assert_eq!(geometry.len(), 1, "{command}: {geometry:?}");
             let Sel::Face { body, index, .. } = &geometry[0] else { panic!("a modifier must highlight its face") };
             let st = h.app.session.world_state().unwrap();
-            let m = st.body(body).unwrap().mesh();
+            // Test change (behaviour decision 42): this counted the reference mesh's triangles. The
+            // highlight lies on what is drawn, the display plan's mesh (the sampled display's).
+            let m = st.body(body).unwrap().plan_mesh().expect("a display plan's mesh");
             let triangles = m.tri_face.iter().filter(|f| **f as usize == *index).count();
             assert!(triangles > 0 && triangles < m.triangles.len());
             let p = crate::scenario::handle_at("timeline:Blend").unwrap();
@@ -19842,8 +19844,10 @@ mod tests {
         let vertex = |b: &[u8]| -> [f32; 6] { std::array::from_fn(|i| f32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]])) };
         let mut drawn: Vec<[f32; 6]> = merged.tris.as_chunks::<{ crate::gpu::TRI_SIZE }>().0.iter().map(|v| vertex(v)).collect();
         let mut expected: Vec<[f32; 6]> = Vec::new();
+        // Test change (behaviour decision 42): this read each placement's reference mesh. What is
+        // drawn is the display plan's mesh, the sampled display's.
         for b in &st.bodies {
-            let m = b.mesh();
+            let m = b.plan_mesh().expect("a display plan's mesh");
             for i in m.triangles.iter().flatten().map(|i| *i as usize) {
                 let (p, n) = (m.positions[i].to_f32(), m.normals[i].to_f32());
                 expected.push([p[0], p[1], p[2], n[0], n[1], n[2]]);
@@ -19857,7 +19861,7 @@ mod tests {
             assert!(d.iter().zip(e).all(|(x, y)| (x - y).abs() < 1e-3), "{d:?} vs {e:?}");
         }
         // Each placement's edges are drawn where it stands.
-        let one = st.bodies[0].mesh();
+        let one = st.bodies[0].plan_mesh().expect("a display plan's mesh");
         let segments: usize = one
             .edges
             .iter()
@@ -23366,7 +23370,9 @@ mod tests {
         app.ui.ground_shadow = false;
         let st = app.session.world_state().unwrap();
         let b = st.bodies.first().unwrap();
-        let mesh = b.mesh();
+        // Test change (behaviour decision 42): this read the reference mesh. What is drawn is the
+        // display plan's mesh, the sampled display's.
+        let mesh = b.plan_mesh().expect("a display plan's mesh");
         // Each spline extrudes as one wall: eight walls and two caps. Edges: the eight-piece loop
         // on each cap and one upright edge where each two walls meet: 24.
         assert_eq!(mesh.edges.len(), 24);

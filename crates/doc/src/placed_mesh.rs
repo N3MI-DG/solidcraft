@@ -30,6 +30,9 @@ pub(super) struct PlacedMesh {
     /// each placement draws them moved, so a part is planned once however often it is placed.
     plans: Arc<[OnceLock<Option<Arc<TessPlan>>>; 4]>,
     plan_meshes: Arc<[OnceLock<Option<Arc<Mesh>>>; 4]>,
+    /// The definition's sampled displays by display quality (its own cells), which its display
+    /// plans, plan meshes and reference mesh are (behaviour decision 42).
+    sampled: SampledCells,
     /// The definition's own opposite hand: a copy of a copy is a rigid move of that.
     opposite_hand: Arc<OnceLock<OppositeHand>>,
     transform: crate::Mat,
@@ -80,6 +83,7 @@ impl PlacedMesh {
                 mesh: original.mesh.clone(),
                 plans: original.plans.clone(),
                 plan_meshes: original.plan_meshes.clone(),
+                sampled: original.sampled.clone(),
                 opposite_hand: original.opposite_hand.clone(),
                 transform: crate::mat_mul(transform, &original.transform),
                 tolerance: original.tolerance,
@@ -89,6 +93,7 @@ impl PlacedMesh {
                 mesh: source.mesh.clone(),
                 plans: source.plan.clone(),
                 plan_meshes: source.plan_mesh.clone(),
+                sampled: source.sampled.clone(),
                 opposite_hand: source.opposite_hand.clone(),
                 transform: *transform,
                 tolerance: source.display_tol(),
@@ -127,7 +132,7 @@ impl PlacedMesh {
 
     /// The definition's display plan at quality `q` (made once, in its own cell), moved here.
     pub(super) fn plan(&self, q: crate::display_quality::DisplayQuality, name: &str) -> Option<Arc<TessPlan>> {
-        let source = definition_plan(&self.body, self.plans.get(q.index())?, q, name)?;
+        let source = definition_plan(&self.body, &self.sampled, self.plans.get(q.index())?, q, name)?;
         match source.transformed(&crate::scx_values::affine_of(&self.transform)) {
             Ok(plan) => Some(Arc::new(plan)),
             Err(e) => {
@@ -159,8 +164,8 @@ impl PlacedMesh {
         let cell = self.plan_meshes.get(q.index())?;
         let source = cell
             .get_or_init(|| {
-                let plan = definition_plan(&self.body, self.plans.get(q.index())?, q, name)?;
-                self.body.mesh_of(&plan).ok().map(Arc::new)
+                let plan = definition_plan(&self.body, &self.sampled, self.plans.get(q.index())?, q, name)?;
+                plan_mesh_of(&self.body, &self.sampled, q, &plan)
             })
             .clone()?;
         Some((source, self.transform))
@@ -249,6 +254,70 @@ pub enum SampledWithin {
 /// How many sampled displays left past their budget may still run before no other is started.
 pub const MAX_ABANDONED: usize = 2;
 
+/// How long one body's sampled display may take before the body is drawn from its proved
+/// display instead (behaviour decisions 37 and 42). A sampled display is made in a fraction of
+/// the proved one's time, so a body past this is one scx is stuck on.
+pub const SAMPLED_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// A body's sampled displays by display quality ([`ModelBody::sampled_display_at`]).
+pub(super) type SampledCells = Arc<[OnceLock<Option<kernel::SampledDisplay>>; 4]>;
+
+/// The sampled display of `body` at display quality `q`, kept in its cell of `cells` (made once,
+/// within `budget`, [`ModelBody::sampled_display_within`]). What is kept is what came of the one
+/// try: the display, or none (refused, past its budget, or not started while
+/// [`MAX_ABANDONED`] run), so the body is drawn proved from then on and no later ask waits out a
+/// budget again; an ask while it is being made waits for that one. `names`: the body's and its
+/// part's, for the log. The browser build, which cannot start a thread, makes it in place.
+fn sampled_at(
+    body: &Body,
+    cells: &SampledCells,
+    names: (&str, &str),
+    q: crate::display_quality::DisplayQuality,
+    budget: std::time::Duration,
+) -> SampledWithin {
+    let Some(cell) = cells.get(q.index()) else { return SampledWithin::None };
+    let mut tried = None;
+    let made = cell
+        .get_or_init(|| {
+            let t = kernel::MeshTolerance { chord: q.chord(body.size()), angle: Some(q.angle()) };
+            #[cfg(target_arch = "wasm32")]
+            let outcome = {
+                let _ = (budget, names);
+                body.sampled_display(&t).map_or(SampledWithin::None, SampledWithin::Made)
+            };
+            #[cfg(not(target_arch = "wasm32"))]
+            let outcome = within::sampled(body, Arc::as_ptr(cells) as usize, names, t, budget);
+            let made = match &outcome {
+                SampledWithin::Made(made) => Some(made.clone()),
+                SampledWithin::None | SampledWithin::OverBudget | SampledWithin::Busy => None,
+            };
+            tried = Some(outcome);
+            made
+        })
+        .clone();
+    tried.unwrap_or_else(|| made.map_or(SampledWithin::None, SampledWithin::Made))
+}
+
+/// The sampled display of `body` at `t`, made now within `budget` and kept nowhere: a refined
+/// display ([`ModelBody::refined_source`]). `None` where the body has none or it took past its
+/// budget: the caller draws it proved, so it is logged.
+pub(super) fn sampled_once(body: &Body, id: usize, name: &str, t: kernel::MeshTolerance) -> Option<(Arc<TessPlan>, Arc<Mesh>)> {
+    #[cfg(target_arch = "wasm32")]
+    let made = {
+        let _ = id;
+        body.sampled_display(&t).map_or(SampledWithin::None, SampledWithin::Made)
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let made = within::sampled(body, id, (name, name), t, SAMPLED_BUDGET);
+    match made {
+        SampledWithin::Made(sampled) => Some((Arc::clone(sampled.drawing_plan()), Arc::clone(sampled.drawing_mesh()))),
+        other => {
+            log::info!("{name}: no sampled display refined ({other:?}); drawn refined from its proved plan");
+            None
+        }
+    }
+}
+
 /// Sampled displays left past their budget that still run.
 pub fn abandoned_sampled_displays() -> usize {
     within::ABANDONED.load(std::sync::atomic::Ordering::Acquire)
@@ -281,12 +350,12 @@ impl Drop for HeldSampled {
 #[cfg(not(target_arch = "wasm32"))]
 mod within {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{Arc, Mutex, OnceLock};
+    use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
     use solidcraft_kernel as kernel;
 
-    use super::{MAX_ABANDONED, ModelBody, SampledWithin};
+    use super::{MAX_ABANDONED, SampledWithin};
 
     pub(super) static ABANDONED: AtomicUsize = AtomicUsize::new(0);
     /// The bodies (their sampled cells' address) whose sampled display waits for a test.
@@ -303,19 +372,16 @@ mod within {
         Left,
     }
 
-    pub(super) fn sampled(
-        b: &ModelBody,
-        cell: &OnceLock<Option<kernel::SampledDisplay>>,
-        q: crate::display_quality::DisplayQuality,
-        budget: Duration,
-    ) -> SampledWithin {
+    /// `body`'s sampled display at `t` within `budget`, made on a worker of its own; past the
+    /// budget the worker is asked to stop and left to end on its own, counted until it does, and
+    /// what it makes is not used. `id` names the body for [`HELD`]; `name` and `part` for the log.
+    pub(super) fn sampled(body: &kernel::Body, id: usize, (name, part): (&str, &str), t: kernel::MeshTolerance, budget: Duration) -> SampledWithin {
         if ABANDONED.load(Ordering::Acquire) >= MAX_ABANDONED {
             return SampledWithin::Busy;
         }
-        let t = kernel::MeshTolerance { chord: q.chord(b.body.size()), angle: Some(q.angle()) };
-        let body = b.body.clone();
-        let id = Arc::as_ptr(&b.sampled) as usize;
-        let name = b.name.clone();
+        let worker_body = body.clone();
+        let worker_name = name.to_string();
+        let worker_t = t;
         let stop = kernel::Stop::new();
         let handoff = Arc::new((Mutex::new(Handoff::Waiting), std::sync::Condvar::new()));
         let (worker_stop, worker_handoff) = (stop.clone(), handoff.clone());
@@ -324,12 +390,12 @@ mod within {
             while held(id) {
                 std::thread::sleep(Duration::from_millis(5));
             }
-            let made = worker_stop.within(|| kernel::guard("sampled display", || body.sampled_display(&t)));
+            let made = worker_stop.within(|| kernel::guard("sampled display", || worker_body.sampled_display(&worker_t)));
             let (lock, ready) = &*worker_handoff;
             let Ok(mut h) = lock.lock() else { return };
             if matches!(*h, Handoff::Left) {
                 ABANDONED.fetch_sub(1, Ordering::AcqRel);
-                log::warn!("{name}: its sampled display ended {:.1} s after it began, past its budget", started.elapsed().as_secs_f64());
+                log::warn!("{worker_name}: its sampled display ended {:.1} s after it began, past its budget", started.elapsed().as_secs_f64());
                 return;
             }
             *h = Handoff::Done(made);
@@ -337,7 +403,7 @@ mod within {
         });
         if spawned.is_err() {
             // No thread: made here, as it was before there was a budget.
-            return b.sampled_display_at(q).map_or(SampledWithin::None, SampledWithin::Made);
+            return body.sampled_display(&t).map_or(SampledWithin::None, SampledWithin::Made);
         }
         let (lock, ready) = &*handoff;
         let Ok(guard) = lock.lock() else { return SampledWithin::OverBudget };
@@ -346,18 +412,20 @@ mod within {
         };
         match std::mem::replace(&mut *h, Handoff::Left) {
             Handoff::Done(made) => {
-                let made = made.map_err(|e| log::debug!("{}: no sampled display mesh ({e})", b.name)).ok();
-                let _ = cell.set(made.clone());
-                made.map_or(SampledWithin::None, SampledWithin::Made)
+                match made {
+                    Ok(made) => SampledWithin::Made(made),
+                    Err(e) => {
+                        log::info!("{name}: no sampled display mesh ({e}); drawn from its proved display");
+                        SampledWithin::None
+                    }
+                }
             }
             _ => {
                 // Left to end on its own: asked to stop, and counted until it ends.
                 ABANDONED.fetch_add(1, Ordering::AcqRel);
                 stop.stop();
                 log::warn!(
-                    "{} (part {}): its sampled display took over its budget of {:.1} s; drawn from its proved display",
-                    b.name,
-                    b.definition_name(),
+                    "{name} (part {part}): its sampled display took over its budget of {:.1} s; drawn from its proved display",
                     budget.as_secs_f64()
                 );
                 SampledWithin::OverBudget
@@ -403,17 +471,7 @@ impl ModelBody {
         if self.mesh_placement.is_some() {
             return SampledWithin::None;
         }
-        let Some(cell) = self.sampled.get(q.index()) else { return SampledWithin::None };
-        if let Some(made) = cell.get() {
-            return made.clone().map_or(SampledWithin::None, SampledWithin::Made);
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            let _ = budget;
-            return self.sampled_display_at(q).map_or(SampledWithin::None, SampledWithin::Made);
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        within::sampled(self, cell, q, budget)
+        sampled_at(&self.body, &self.sampled, (&self.name, self.definition_name()), q, budget)
     }
 
     /// A mesh to draw this body's picture with (a design's thumbnail), never kept with it: its
@@ -485,25 +543,51 @@ impl ModelBody {
     }
 }
 
-/// The display plan of a definition `body` at quality `q`, made once in `cell`.
+/// The display plan of a definition `body` at quality `q`, made once in `cell`: its sampled
+/// display's plan (behaviour decision 42, made once in its cell of `sampled`, within
+/// [`SAMPLED_BUDGET`]), or for a body that has none, or whose sampled display takes past its
+/// budget, its proved plan (decision 37), logged where it is made.
 pub(super) fn definition_plan(
     body: &Body,
+    sampled: &SampledCells,
     cell: &OnceLock<Option<Arc<TessPlan>>>,
     q: crate::display_quality::DisplayQuality,
     name: &str,
 ) -> Option<Arc<TessPlan>> {
-    // Shared: an imported part keeps the plan its import's check made at Normal quality
-    // ([`solidcraft_kernel::Body::keeping_plans`]), which this takes rather than planning again.
-    cell.get_or_init(|| match body.mesh_plan_shared(&solidcraft_kernel::MeshTolerance { chord: q.chord(body.size()), angle: Some(q.angle()) }) {
-        Ok(plan) => Some(plan),
-        Err(e) => {
-            log::debug!("{name}: no display plan ({e})");
-            None
+    cell.get_or_init(|| {
+        if let SampledWithin::Made(made) = sampled_at(body, sampled, (name, name), q, SAMPLED_BUDGET) {
+            return Some(Arc::clone(made.drawing_plan()));
+        }
+        // Shared: an imported part keeps the plan its import's check made at Normal quality
+        // ([`solidcraft_kernel::Body::keeping_plans`]), which this takes rather than planning
+        // again.
+        match body.mesh_plan_shared(&solidcraft_kernel::MeshTolerance { chord: q.chord(body.size()), angle: Some(q.angle()) }) {
+            Ok(plan) => Some(plan),
+            Err(e) => {
+                log::debug!("{name}: no display plan ({e})");
+                None
+            }
         }
     })
     .clone()
 }
 
+/// The sampled display's mesh at quality `q` when `plan` is that display's plan
+/// ([`definition_plan`]); `None` for a proved plan.
+pub(super) fn sampled_plan_mesh(sampled: &SampledCells, q: crate::display_quality::DisplayQuality, plan: &Arc<TessPlan>) -> Option<Arc<Mesh>> {
+    let made = sampled.get(q.index())?.get()?.as_ref()?;
+    Arc::ptr_eq(made.drawing_plan(), plan).then(|| Arc::clone(made.drawing_mesh()))
+}
+
+/// The mesh of `plan`, `body`'s display plan at quality `q`: its sampled display's mesh when it
+/// is that display's plan, else the plan evaluated.
+pub(super) fn plan_mesh_of(body: &Body, sampled: &SampledCells, q: crate::display_quality::DisplayQuality, plan: &Arc<TessPlan>) -> Option<Arc<Mesh>> {
+    sampled_plan_mesh(sampled, q, plan).or_else(|| body.mesh_of(plan).ok().map(Arc::new))
+}
+
+/// The reference mesh of a definition `body` at `tolerance`, made once in `mesh`: proved, as the
+/// model reads it (holes finding their surface, picks naming their face, sketch planes). It is
+/// not drawn (behaviour decision 42: the display is the sampled display).
 pub(super) fn reference_mesh(body: &Body, mesh: &OnceLock<Arc<Mesh>>, tolerance: f64) -> Arc<Mesh> {
     mesh.get_or_init(|| {
         let mut mesh = body.mesh(&solidcraft_kernel::MeshTolerance { chord: tolerance, angle: Some(kernel::DISPLAY_ANGLE) }).unwrap_or_default();
@@ -1011,35 +1095,55 @@ mod tests {
         }
     }
 
-    /// Behaviour decision 20: making a body's sampled display mesh makes none of its proved
-    /// display, and everything a decision reads (the reference mesh, the display plan and its
-    /// mesh) is the proved one, made as it would be without the sampled mesh. The sampled mesh
-    /// is kept in its own cell, shared by the body's copies, and asked for without making it
-    /// only once made. A placed copy has none: it is drawn from its definition's meshes.
+    /// Behaviour decision 42 (replacing decision 20's upgrade): a body's display is its sampled
+    /// display. Its display plan and the plan's mesh at every quality, Normal included and
+    /// whether or not the reference mesh is made first, and every refinement step are the sampled
+    /// display's, made under `Proofs::Defer`, and no plan of the body is made proved for them.
+    /// The reference mesh the model and picks read stays proved, made only when asked for, and is
+    /// never what is drawn. A placed copy is drawn from its definition's sampled display, moved.
     #[test]
-    fn a_bodys_sampled_display_mesh_is_never_its_proved_mesh() {
-        let q = crate::display_quality::current();
+    fn a_bodys_display_is_its_sampled_display_and_nothing_is_proved_for_it() {
+        let q = crate::display_quality::DisplayQuality::Normal;
         let body = ModelBody::new("Ball".into(), kernel::sphere(Vec3::ZERO, 6.).unwrap(), 1);
         assert!(body.sampled_display_made(q).is_none(), "asking does not make it");
         let copy = body.clone();
-        let sampled = body.sampled_display_at(q).expect("a B-rep has one");
-        assert!(Arc::ptr_eq(copy.sampled_display_made(q).unwrap().drawing_mesh(), sampled.drawing_mesh()), "shared by the copies");
-        assert!(body.cached_mesh().is_none() && !body.proved_display_made(q, true), "no proved display made with it");
-        let t = solidcraft_kernel::MeshTolerance { chord: body.display_tol(), angle: Some(kernel::DISPLAY_ANGLE) };
-        let fresh = body.body.mesh(&t).unwrap();
-        let mesh = body.mesh();
-        assert!(!Arc::ptr_eq(&mesh, sampled.drawing_mesh()), "the reference mesh is not the sampled one");
-        assert_eq!((&mesh.positions, &mesh.triangles), (&fresh.positions, &fresh.triangles), "the reference mesh is the proved mesh");
-        let plan_mesh = body.plan_mesh_at(q).unwrap();
-        assert!(!Arc::ptr_eq(&plan_mesh, sampled.drawing_mesh()));
-        assert!(body.proved_display_made(q, true), "the proved display is made once asked for");
+        let plan = body.display_plan_at(q).unwrap();
+        let sampled = copy.sampled_display_made(q).expect("the display plan made it, in the cell the copies share");
+        assert!(Arc::ptr_eq(&plan, sampled.drawing_plan()), "the display plan is the sampled display's");
+        assert!(Arc::ptr_eq(&body.plan_mesh_at(q).unwrap(), sampled.drawing_mesh()), "and so is its mesh");
+        let fine = crate::display_quality::DisplayQuality::Fine;
+        let fine_plan = body.display_plan_at(fine).unwrap();
+        assert!(Arc::ptr_eq(&fine_plan, body.sampled_display_made(fine).unwrap().drawing_plan()), "at every quality");
+        assert!(Arc::ptr_eq(&body.plan_mesh_at(fine).unwrap(), body.sampled_display_made(fine).unwrap().drawing_mesh()));
+        for k in 1..=2 {
+            let (_, refined) = body.refined_source(q, k).expect("a refinement");
+            let t = kernel::MeshTolerance { chord: q.refined_chord(body.body.size(), k), angle: Some(q.refined_angle(k)) };
+            let fresh = body.body.sampled_display(&t).unwrap();
+            assert_eq!(
+                (&refined.positions, &refined.triangles),
+                (&fresh.drawing_mesh().positions, &fresh.drawing_mesh().triangles),
+                "step {k} is the sampled display there"
+            );
+        }
+        assert_eq!(body.body.display_plans_made().0, 0, "no plan of the body was proved for its display");
+        // The reference mesh, for the model and picks, is proved and is not drawn.
+        let reference = body.mesh();
+        assert_eq!(body.body.display_plans_made().0, 1, "the reference mesh is proved");
+        assert!(!Arc::ptr_eq(&reference, sampled.drawing_mesh()));
+        let later = ModelBody::new("Later".into(), kernel::sphere(Vec3::ZERO, 6.).unwrap(), 1);
+        let _ = later.mesh();
+        assert!(Arc::ptr_eq(&later.plan_mesh_at(q).unwrap(), later.sampled_display_made(q).unwrap().drawing_mesh()), "made after the reference mesh, still sampled");
         let placed = {
-            let m = crate::IDENTITY;
+            let m = crate::rigid(Vec3::new(20., 0., 0.), Vec3::ZERO, Vec3::Z, 0.0);
             let mut p = ModelBody::new("Copy".into(), body.body.clone(), 1);
             p.mesh_placement = Some(Arc::new(PlacedMesh::new(&body, &m).unwrap()));
             p
         };
-        assert!(placed.sampled_display_at(q).is_none(), "a placed copy is drawn from its definition's meshes");
+        assert!(placed.sampled_display_at(q).is_none(), "a placed copy has no sampled display of its own");
+        let moved = placed.plan_mesh_at(q).unwrap();
+        assert_eq!(moved.triangles, sampled.drawing_mesh().triangles, "it is drawn from its definition's, moved");
+        assert!(placed.display_plan_at(q).is_some() && placed.refined_source(q, 1).is_some());
+        assert_eq!(body.body.display_plans_made().0, 1, "nothing more proved");
     }
 
     /// Behaviour decision 37: a sampled display made in its budget is kept as one made without
@@ -1060,6 +1164,16 @@ mod tests {
         assert_eq!(left, MAX_ABANDONED - before.min(MAX_ABANDONED), "{outcomes:?}");
         assert!(matches!(outcomes.last(), Some(SampledWithin::Busy)), "none started past the limit: {outcomes:?}");
         assert_eq!(abandoned_sampled_displays(), MAX_ABANDONED);
+        // A body past its budget has none from then on: it is drawn proved (decisions 37 and 42),
+        // and asked again it answers at once rather than wait out another budget.
+        for (b, outcome) in stuck.iter().zip(&outcomes) {
+            if matches!(outcome, SampledWithin::OverBudget) {
+                let began = std::time::Instant::now();
+                assert!(matches!(b.sampled_display_within(q, std::time::Duration::from_secs(120)), SampledWithin::None));
+                assert!(began.elapsed() < std::time::Duration::from_secs(60), "answered without waiting");
+                assert!(b.display_plan_at(q).is_some(), "drawn from its proved plan");
+            }
+        }
         drop(held);
         let began = std::time::Instant::now();
         while abandoned_sampled_displays() > before {

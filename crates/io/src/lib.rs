@@ -1273,12 +1273,22 @@ fn mesh_notes(body: &solidcraft_kernel::Body, stats: &solidcraft_kernel::PlanSta
     notes
 }
 
-/// The display mesh of a body at `quality`'s chord ([`solidcraft_kernel::Body::mesh`]): for the
-/// GLB export and the native CAD file's preview, formats for viewing. Strict as the export path
-/// is ([`export_mesh_noted`]): a mesh with a face left out is an error naming it
-/// ([`whole_display_mesh`]), never written with a hole (scx PF2907).
+/// The display mesh of a body at `quality`'s chord: for the GLB export and the native CAD file's
+/// preview, formats for viewing. Proved ([`solidcraft_kernel::Body::mesh`]) only for a certified
+/// export; with "Certify geometry" off (this thread's rigor) the sampled display
+/// ([`solidcraft_kernel::Body::sampled_display`], behaviour decision 42), or the proved mesh
+/// for a body that has none. Strict as the export path is ([`export_mesh_noted`]): a mesh with a
+/// face left out is an error naming it ([`whole_display_mesh`]), never written with a hole (scx
+/// PF2907).
 pub(crate) fn display_mesh_at(b: &solidcraft_kernel::Body, quality: MeshQuality) -> Result<Mesh> {
-    whole_display_mesh(b, b.mesh(&solidcraft_kernel::MeshTolerance::chord(quality.chord(b.size())))?)
+    let t = solidcraft_kernel::MeshTolerance::chord(quality.chord(b.size()));
+    if solidcraft_kernel::rigor::rigor() == solidcraft_kernel::rigor::Rigor::Fast {
+        match b.sampled_display(&t) {
+            Ok(sampled) => return whole_display_mesh(b, Mesh::clone(sampled.drawing_mesh())),
+            Err(e) => log::debug!("no sampled display mesh to export ({e}); exported proved"),
+        }
+    }
+    whole_display_mesh(b, b.mesh(&t)?)
 }
 
 /// `mesh`, a display mesh of `b`, if it has triangles for every face of `b`; else an error
