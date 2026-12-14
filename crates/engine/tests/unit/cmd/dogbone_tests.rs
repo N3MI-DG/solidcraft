@@ -119,8 +119,21 @@ fn a_face_pick_beside_a_round_wall_relieves_the_face_it_is_exactly_nearest() {
     let pick = {
         let st = s.model.state();
         let b = st.body("Plate").unwrap();
-        let mesh_face = |p: [f64; 3]| solidcraft_doc::appearance::nearest_face(b, Vec3::new(p[0], p[1], p[2])).unwrap().1;
+        // The face of the display mesh's nearest triangle (what a pick read before the model
+        // decided on exact faces).
+        let m = b.mesh();
+        let mesh_face = |p: [f64; 3]| {
+            let p = Vec3::new(p[0], p[1], p[2]);
+            m.triangles
+                .iter()
+                .zip(&m.tri_face)
+                .filter_map(|(t, f)| m.tri(t).map(|[a, bb, c]| (solidcraft_geom::Vec3Geom::dist(solidcraft_geom::compare::closest_on_triangle(p, a, bb, c), p), *f)))
+                .min_by(|x, y| x.0.total_cmp(&y.0))
+                .unwrap()
+                .1 as usize
+        };
         let floor = mesh_face([20.0, 25.0, 4.0]);
+        assert_eq!(solidcraft_doc::appearance::nearest_face(b, Vec3::new(20.0, 25.0, 4.0)).unwrap().1, floor);
         [0.02, 0.05, 0.1]
             .into_iter()
             .flat_map(|off: f64| {
@@ -132,6 +145,14 @@ fn a_face_pick_beside_a_round_wall_relieves_the_face_it_is_exactly_nearest() {
             .find(|p| mesh_face(*p) != floor)
             .expect("a point the display mesh gives to the bay's wall")
     };
+    // The exact faces give that point to the floor (Picks carry user intent: the floor is the
+    // face it is nearest).
+    {
+        let st = s.model.state();
+        let b = st.body("Plate").unwrap();
+        let exact = |p: [f64; 3]| solidcraft_doc::appearance::nearest_face(b, Vec3::new(p[0], p[1], p[2])).unwrap().1;
+        assert_eq!(exact(pick), exact([20.0, 25.0, 4.0]), "{pick:?}");
+    }
     let mut mid = bayed();
     let want = run(&mut mid, "solid.dogbone", json!({"faces": [[20, 25, 4]], "diameter": 3}));
     assert!(want["relieved"].as_u64().is_some_and(|n| n >= 1), "{want}");
