@@ -984,10 +984,18 @@ mod tests;
 pub(crate) fn snap_point(st: &solidcraft_doc::ModelState, kind: &str, at: Vec3) -> Option<Vec3> {
     let near = |pts: Vec<Vec3>| pts.into_iter().min_by(|a, b| a.dist(at).total_cmp(&b.dist(at)));
     match kind {
+        // A B-rep's vertices, exactly; a mesh body's edges' ends.
         "vertex" => near(
             st.bodies
                 .iter()
-                .flat_map(|b| b.mesh().edges.iter().flat_map(|e| [e.first().copied(), e.last().copied()]).flatten().collect::<Vec<_>>())
+                .flat_map(|b| {
+                    if b.body.is_mesh() {
+                        let lines = b.body.edge_polylines(b.display_tol()).unwrap_or_default();
+                        lines.iter().flat_map(|e| [e.first().copied(), e.last().copied()]).flatten().collect::<Vec<_>>()
+                    } else {
+                        (0..b.body.vertex_count()).filter_map(|v| b.body.vertex_point(v)).collect()
+                    }
+                })
                 .collect(),
         ),
         "edge_mid" => edge_mid(st, at),
