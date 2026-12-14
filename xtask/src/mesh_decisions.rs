@@ -110,6 +110,7 @@ pub const SKIPPED_FUNCTIONS: &[(&str, &str)] = &[
         "mesh bodies: File > Package without history keeps a body the user chose as a mesh, as the mesh exports write it",
     ),
     ("crates/engine/src/cmd/plugin.rs:mesh", "a plugin's model.mesh export: a bounded copy of a body's display tessellation"),
+    ("crates/engine/src/frames.rs:mesh_body_gap", "mesh bodies: how near a point lies to an imported mesh's triangles"),
     ("crates/kernel/src/body.rs:Body::classify_point", "mesh bodies: its mesh-body branch (a B-rep is classified by the kernel)"),
     ("crates/kernel/src/body.rs:Body::faces", "mesh bodies: its mesh-body branch (a B-rep's faces are measured exactly)"),
     ("crates/kernel/src/body.rs:Body::mesh_plan_and_mesh", "the mesher: a display plan and its mesh, for a refined display"),

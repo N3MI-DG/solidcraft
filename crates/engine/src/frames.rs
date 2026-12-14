@@ -310,8 +310,7 @@ fn frame_at(
     let mut placements: Vec<String> = Vec::new();
     for wb in &world.bodies {
         let Some((_, own, m)) = f.bodies(s).iter().find(|(w, _, _)| *w == wb.name) else { continue };
-        let mesh = wb.mesh();
-        let bb = mesh.bounds();
+        let bb = wb.tight_box();
         let tol = (bb.diagonal() * 1e-3).max(1e-3);
         if p.x < bb.min.x - tol
             || p.y < bb.min.y - tol
@@ -322,7 +321,8 @@ fn frame_at(
         {
             continue;
         }
-        let d = mesh.triangles.iter().filter_map(|t| mesh.tri(t)).map(|[a, b, c]| tri_dist(p, a, b, c)).fold(f64::INFINITY, f64::min);
+        // How near the body's faces come to the point: exactly, on their surfaces and trims.
+        let d = if wb.body.is_mesh() { mesh_body_gap(wb, p) } else { wb.body.face_and_dist_at(p, tol).map_or(f64::INFINITY, |(d, _)| d) };
         if d > tol {
             continue;
         }
@@ -349,6 +349,12 @@ fn frame_at(
         *shown = placements;
     }
     best.map(|(_, m, names)| (m, names))
+}
+
+/// How near mesh body `wb`'s triangles come to `p`.
+fn mesh_body_gap(wb: &solidcraft_doc::ModelBody, p: Vec3) -> f64 {
+    let mesh = wb.mesh();
+    mesh.triangles.iter().filter_map(|t| mesh.tri(t)).map(|[a, b, c]| tri_dist(p, a, b, c)).fold(f64::INFINITY, f64::min)
 }
 
 fn tri_dist(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> f64 {
