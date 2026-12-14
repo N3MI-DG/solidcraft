@@ -1490,7 +1490,7 @@ impl Body {
 
     /// The exact distance from `p` to each face whose box comes within `reach` of it, in face
     /// order.
-    fn face_distances_near(&self, p: Vec3, reach: f64) -> Result<Vec<(usize, f64)>> {
+    pub(crate) fn face_distances_near(&self, p: Vec3, reach: f64) -> Result<Vec<(usize, f64)>> {
         if self.is_mesh() {
             return Ok(Vec::new());
         }

@@ -602,35 +602,27 @@ pub fn cylinder_between_rims(b: &Body, face: usize) -> Option<CylinderFace> {
     (end > start).then_some(CylinderFace { axis_point: o, axis, radius: r, start, end, internal: !convex })
 }
 
+/// The face of body `b` at point `p` when it lies on a cylinder, as that cylinder: of the faces
+/// nearest `p` (each by its exact distance, `None` past a twentieth of the body's size), the one
+/// whose own surface `p` lies nearest (a cylinder's within its extent), a cylinder winning a tie.
 pub fn cylinder_face_at(b: &Body, p: Vec3) -> Option<CylinderFace> {
     let size = b.size();
     let tol = (size * 1e-3).max(1e-3);
-    let mesh = b.mesh(&crate::display_tolerance(size)).ok()?;
-    // Each face's distance from the point (its nearest triangle).
-    let mut near: HashMap<u32, f64> = HashMap::new();
-    for (t, f) in mesh.triangles.iter().zip(&mesh.tri_face) {
-        let Some([a, bb, c]) = mesh.tri(t) else { continue };
-        let d = solidcraft_geom::compare::closest_on_triangle(p, a, bb, c).dist(p);
-        near.entry(*f).and_modify(|x| *x = x.min(d)).or_insert(d);
-    }
-    let nearest = near.values().copied().fold(f64::INFINITY, f64::min);
-    if nearest > size * 0.05 {
+    let reach = size * 0.05;
+    let near = b.face_distances_near(p, reach + tol).ok()?;
+    let nearest = near.iter().map(|(_, d)| *d).fold(f64::INFINITY, f64::min);
+    if nearest > reach {
         return None;
     }
     let faces = Faces::of(b, (size * 1e-4).max(1e-6) * 10.0);
-    // The facets of a curved face lie off it by up to the mesh's tolerance, so the triangle
-    // nearest a point on a hole's wall can be one of the face round its rim (they share the
-    // rim's points; in a thin plate the wall is a few long facets). Of the faces within that
-    // tolerance of the nearest, the point lies on the one whose own surface it is nearest (a
-    // cylinder: within its extent; a planar face's triangles are already exact, so never score it
-    // against its unbounded infinite plane).
-    let mut candidates: Vec<(u32, f64)> = near.into_iter().filter(|(_, d)| *d <= nearest + tol).collect();
-    candidates.sort_by_key(|(f, _)| *f);
+    // A point on a hole's rim is as near the face round the rim as the wall: of the faces within
+    // a pick's tolerance of the nearest, the point lies on the one whose own surface it is nearest
+    // (a cylinder: within its extent), a cylinder winning a tie.
+    let candidates: Vec<(usize, f64)> = near.into_iter().filter(|(_, d)| *d <= nearest + tol).collect();
     let eps = (size * 1e-12).max(1e-12);
     let mut best: Option<(f64, Option<CylinderFace>)> = None;
     for (face, d) in candidates {
-        let cylinder =
-            cylinder_of(&faces, face as usize).map(|(axis, o, r, internal)| CylinderFace { internal, ..cylinder_extent(&mesh, face, axis, o, r) });
+        let cylinder = cylinder_of(&faces, face).and_then(|(axis, o, r, internal)| cylinder_extent(b, face, axis, o, r, internal));
         let (off, cyl) = match cylinder {
             Some(c) => (d.min(c.off(p)), Some(c)),
             None => (d, None),
@@ -642,13 +634,16 @@ pub fn cylinder_face_at(b: &Body, p: Vec3) -> Option<CylinderFace> {
     best?.1
 }
 
-/// Face `face` of a body as a cylinder: the axis and radius of its own surface, and its extent
-/// along the axis and side read from `mesh` (the body's tessellation, whose faces are the
-/// body's). `None` when the face is not part of a cylinder, or has no triangles.
-pub fn cylinder_face(b: &Body, mesh: &Mesh, face: usize) -> Option<CylinderFace> {
+/// Face `face` of a body as a cylinder: the axis and radius of its own surface, its extent along
+/// the axis from its rim's exact curves and its side from the surface's. `None` when the face is
+/// not part of a cylinder or has no rim. `_mesh` is no longer read: the extent and side are exact.
+pub fn cylinder_face(b: &Body, _mesh: &Mesh, face: usize) -> Option<CylinderFace> {
     let crate::FaceSurface::Cylinder { origin, axis, radius } = crate::face_surface(b, face)? else { return None };
-    let c = cylinder_extent(mesh, u32::try_from(face).ok()?, axis, origin, radius);
-    (c.start.is_finite() && c.end.is_finite()).then_some(c)
+    let internal = match surf_of(b, face)? {
+        Surf::Cylinder { convex, .. } => !convex,
+        _ => return None,
+    };
+    cylinder_extent(b, face, axis, origin, radius, internal)
 }
 
 /// Face `face` of a body as a cone from exact B-rep topology: its apex (`axis_point`), unit axis
@@ -737,12 +732,11 @@ pub fn material_in_ring(b: &Body, c: &CylinderFace, r_in: f64, r_out: f64, along
 pub fn cylinder_end_at(b: &Body, p: Vec3) -> Option<CylinderFace> {
     let size = b.size();
     let tol = (size * 1e-3).max(1e-3);
-    let mesh = b.mesh(&crate::MeshTolerance::chord(tol)).ok()?;
     let faces = Faces::of(b, (size * 1e-4).max(1e-6) * 10.0);
     let mut best: Option<(f64, CylinderFace)> = None;
     for face in 0..faces.face_count() {
         let Some((axis, o, r, internal)) = cylinder_of(&faces, face) else { continue };
-        let c = CylinderFace { internal, ..cylinder_extent(&mesh, u32::try_from(face).ok()?, axis, o, r) };
+        let Some(c) = cylinder_extent(b, face, axis, o, r, internal) else { continue };
         let v = p - c.axis_point;
         let along = v.dot(c.axis);
         let off = (v - c.axis * along).len() + (along - c.start).abs().min((c.end - along).abs());
@@ -753,24 +747,19 @@ pub fn cylinder_end_at(b: &Body, p: Vec3) -> Option<CylinderFace> {
     best.map(|(_, c)| c)
 }
 
-/// The extent along its axis of a cylindrical face of a tessellated body, and its side as the
-/// mesh's normals have it.
-fn cylinder_extent(mesh: &Mesh, face: u32, axis: UnitVec3, ap: Vec3, r: f64) -> CylinderFace {
-    let mut lo = f64::INFINITY;
-    let mut hi = f64::NEG_INFINITY;
-    let mut inward = 0.0;
-    for (t, f) in mesh.triangles.iter().zip(&mesh.tri_face) {
-        if *f != face {
-            continue;
-        }
-        for k in t {
-            let (Some(q), Some(n)) = (mesh.positions.get(*k as usize), mesh.normals.get(*k as usize)) else { continue };
-            let s = (*q - ap).dot(axis);
+/// Face `face` of `b`, on the cylinder about `axis` through `ap` of radius `r`, as that cylinder:
+/// its extent along the axis is its rim's, as the distance along the axis is linear over the
+/// surface, read at points on the rim edges' exact curves (every vertex among them, a hundredth
+/// of the display chord apart). `None` for a face with no rim points.
+fn cylinder_extent(b: &Body, face: usize, axis: UnitVec3, ap: Vec3, r: f64, internal: bool) -> Option<CylinderFace> {
+    let chord = (b.size() * 1e-5).max(1e-6);
+    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    for edge in crate::face_edge_indices(b, face) {
+        for q in b.edge_polyline(edge, chord).ok().flatten().unwrap_or_default() {
+            let s = (q - ap).dot(axis);
             lo = lo.min(s);
             hi = hi.max(s);
-            let radial = *q - ap - axis * s;
-            inward += n.dot(radial);
         }
     }
-    CylinderFace { axis_point: ap, axis, radius: r, start: lo, end: hi, internal: inward < 0.0 }
+    (lo.is_finite() && hi.is_finite()).then_some(CylinderFace { axis_point: ap, axis, radius: r, start: lo, end: hi, internal })
 }
