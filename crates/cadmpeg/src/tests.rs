@@ -1,5 +1,4 @@
-// They read and write exact shapes through solidcore-cadir (the `cadir` feature).
-#![cfg(feature = "cadir")]
+// They read and write exact shapes through scx's CADIR model (`solidcraft_kernel::cadir`).
 use super::*;
 
 /// A 10 × 20 × 30 mm box called "Block", saved by FreeCAD 1.1.4 (`fixtures/make_block_fcstd.py`).
