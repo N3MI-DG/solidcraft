@@ -1842,7 +1842,7 @@ impl<'a> Lookup<'a> {
         };
         let whole = named || indices.len() == 1;
         let exact = named && indices.iter().all(|e| names.verified(*e));
-        let placed = |e: &usize| names.mesh.edges.get(*e).map(|line| (*e, line.iter().map(|p| apply_point(&frame, *p)).collect()));
+        let placed = |e: &usize| names.view.edges.get(*e).map(|line| (*e, line.iter().map(|p| apply_point(&frame, *p)).collect()));
         Ok(Edges { pieces: indices.iter().filter_map(placed).collect(), whole, exact, body: i, frame })
     }
 
@@ -2088,7 +2088,7 @@ impl<'a> Lookup<'a> {
                 && let [e] = indices.as_slice()
             {
                 first_end = point.end_of_first.and_then(|end| {
-                    let line = names.mesh.edges.get(*e)?;
+                    let line = names.view.edges.get(*e)?;
                     match end {
                         EdgeEnd::Start => line.first(),
                         EdgeEnd::End => line.last(),
@@ -2096,7 +2096,7 @@ impl<'a> Lookup<'a> {
                     .copied()
                 });
             }
-            let lines = indices.iter().filter_map(|e| names.mesh.edges.get(*e));
+            let lines = indices.iter().filter_map(|e| names.view.edges.get(*e));
             ends.push(lines.flat_map(|line| [line.first(), line.last()]).flatten().copied().collect());
         }
         let shared = shared_ends(&ends);

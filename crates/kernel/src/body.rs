@@ -1312,6 +1312,30 @@ impl Body {
             .collect()
     }
 
+    /// For each edge of `self` (in its edge order), the faces it bounds (sorted, each once) and
+    /// its polyline within `chord` of its curve (empty where scx can't sample it): a display
+    /// mesh's `edge_faces` and `edges`, read from the B-rep with no face tessellated. A mesh
+    /// body's are its triangles' edges.
+    pub fn edge_faces_and_lines(&self, chord: f64) -> (Vec<Vec<u32>>, Vec<Vec<Vec3>>) {
+        if let Some(mb) = &self.mesh {
+            let m = mb.to_mesh();
+            return (m.edge_faces, m.edges);
+        }
+        let Some(ids) = self.ids() else { return (Vec::new(), Vec::new()) };
+        let topology = self.topology();
+        let sampler = self.edge_sampler(chord);
+        ids.edges
+            .iter()
+            .enumerate()
+            .map(|(i, &e)| {
+                let mut fs: Vec<u32> = topology.edge_faces(i).into_iter().filter_map(|f| u32::try_from(f).ok()).collect();
+                fs.sort_unstable();
+                fs.dedup();
+                (fs, self.edge_points_by(e, chord, sampler.as_ref()).unwrap_or_default())
+            })
+            .unzip()
+    }
+
     /// The polylines [`Body::edge_faces_and_points`] samples, for the edges `edges` alone (empty
     /// for an edge it can't sample or past the edges): what numbered same-named edges before
     /// decision 27, for working out the names a design saved then holds.

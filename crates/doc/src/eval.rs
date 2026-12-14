@@ -130,6 +130,10 @@ pub struct ModelBody {
     /// every pick and size (T-4536: over half a second each on a spline rim). Shared by
     /// snapshots of this geometry; the body's shape guards direct replacement.
     blend_edge_lines: Arc<OnceLock<(Body, Option<Arc<Vec<kernel::EdgeInfo>>>)>>,
+    /// The body's edges and the faces each bounds, from the exact B-rep
+    /// ([`ModelBody::edge_view`]), worked out once. Shared by snapshots of this geometry; the
+    /// body's shape guards direct replacement.
+    edge_view: Arc<OnceLock<(Body, Arc<crate::name_lookup::EdgeView>)>>,
     /// For a mirrored copy: its faces as a world state shows them, a rigid move of the source's
     /// [`placed_mesh::OppositeHand`]. Display only: the model reads the copy's own triangles.
     mirrored_mesh: Option<Arc<placed_mesh::PlacedMesh>>,
@@ -413,6 +417,7 @@ impl ModelBody {
             edge_lines: Arc::new(OnceLock::new()),
             running_on: Arc::new(OnceLock::new()),
             blend_edge_lines: Arc::new(OnceLock::new()),
+            edge_view: Arc::new(OnceLock::new()),
             mirrored_mesh: None,
             opposite_hand: Arc::new(OnceLock::new()),
             plan: Arc::new(Default::default()),
@@ -694,6 +699,19 @@ impl ModelBody {
         };
         let (body, lines) = self.blend_edge_lines.get_or_init(|| (self.body.clone(), work()));
         if placed_mesh::same_triangles(body, &self.body) { lines.clone() } else { work() }
+    }
+
+    /// The body's edges as edge name lookups read them: each edge's polyline at the display
+    /// chord and the faces it bounds, by the body's edge order, read from the exact B-rep
+    /// ([`kernel::Body::edge_faces_and_lines`]) with no face tessellated. A display mesh's edges
+    /// are these; meshing the body for them took 24 s for one edge name on hell.sc (PF4258).
+    pub(crate) fn edge_view(&self) -> Arc<crate::name_lookup::EdgeView> {
+        let work = || {
+            let (edge_faces, edges) = self.body.edge_faces_and_lines(self.display_tol());
+            Arc::new(crate::name_lookup::EdgeView { edges, edge_faces })
+        };
+        let (body, view) = self.edge_view.get_or_init(|| (self.body.clone(), work()));
+        if placed_mesh::same_triangles(body, &self.body) { view.clone() } else { work() }
     }
 
     /// The display edges that are one edge to the user with display edge `edge`, sorted, `edge`
@@ -15452,7 +15470,7 @@ pub(crate) fn blend_edges_on(
         let unmoved = moved_since == Some(false) && !placed;
         let dir = f.edge_refs.get(i).map_or(Vec3::ZERO, |r| r.dir);
         let at_pick = |name: &str, found: Option<usize>| {
-            let m = mb.mesh();
+            let m = mb.edge_view();
             crate::name_lookup::retied_edge(mb, &m, name, found, p)
                 .or_else(|| crate::name_lookup::renumbered_positional_edge(mb, &m, name, found, p, dir))
         };
