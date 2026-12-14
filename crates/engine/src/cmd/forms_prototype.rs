@@ -7109,7 +7109,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "scx PF4144: the thicken builds, but its check refuses the 8 rim edges off their faces (EdgeOffFace about 6.8e-4 mm at gate 836, allowed 1e-5; PF3141(a) gave the counts)"]
     fn a_finished_open_box_thickens_into_a_closed_wall() {
         // #24961
         let mut s = Session::default();
