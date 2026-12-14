@@ -389,6 +389,39 @@ fn fillet_ending_across_two_faces() {
     assert!((lost - removed).abs() < 0.07, "{lost} vs {removed}");
 }
 
+/// Rule B (decision 39, Brett's 12-14 ruling via scx RB3 80e0e45151, row PF3326): the area two
+/// equal rounds of radius `r` take from the section of a face `w` wide, on its two parallel
+/// edges, square to both neighbours, built as their `A ∩ B` (each edge rounded alone, the bodies
+/// intersected). Each corner alone takes `r² (1 − π/4)`. Past half the width (`r > h = w/2`) the
+/// two corner sections overlap across the face's middle: with `u` the distance back from the
+/// rounds' axes along the face, both take the strip `2 (r − h) − 2 √(r² − u²)` deep for `u` from
+/// `u0 = √(r² − (r − h)²)` (where the arcs cross, on the face's middle) to `r`, so the overlap is
+/// `2 (r − h)(r − u0) − 2 (F(r) − F(u0))`, `F(u) = (u √(r² − u²) + r² asin(u / r)) / 2` the
+/// antiderivative of `√(r² − u²)`. At `r = h` it is the full round, `2 h² (1 − π/4)`. (scx's own
+/// closed form, scx-blend `tests/x::crossing_corners`, docs/12
+/// `equal-crossing-rounds-built-a-and-b`.)
+pub(crate) fn crossing_corners(r: f64, w: f64) -> f64 {
+    let h = 0.5 * w;
+    let both = 2.0 * r * r * (1.0 - PI / 4.0);
+    if r <= h {
+        return both;
+    }
+    let f = |u: f64| 0.5 * (u * (r * r - u * u).max(0.0).sqrt() + r * r * (u / r).clamp(-1.0, 1.0).det_asin());
+    let u0 = (r * r - (r - h) * (r - h)).sqrt();
+    both - (2.0 * (r - h) * (r - u0) - 2.0 * (f(r) - f(u0)))
+}
+
+/// Test change (decision 39 / rule B, scx RB3 80e0e45151, on origin since gate 831): past 3 the
+/// rounds on each 6 mm end used to be refused as too large naming 3, the body unchanged. Rule B
+/// builds each end's two rounds as their `A ∩ B`: a pointed arch, two rounds of radius r, each
+/// tangent to its long side, meeting at a ridge along the middle of the end, continuous with the
+/// full round at r = 3. Derivation: the faces are the top, bottom, two long sides and four
+/// cylinders of radius r (8, the ends gone); a round tangent to the side y = 0 (or y = 6) and
+/// running off the end x = 14 (or 28) has its axis r in from both, at (14 + r or 28 − r,
+/// r or 6 − r); the volume is `840 − 2 · 10 · crossing_corners(r, 6)` (two ends, 10 high),
+/// 735.083930 at 3.5. The faces are exact planes and cylinders and the volume is integrated
+/// exactly, so it holds to the 1e-9 the full round above does. Both rounds are built as asked,
+/// so the fillet raises no notice (no PickNotHonoured).
 #[test]
 fn fillet_consuming_a_side_face_makes_a_full_round() {
     // 14 x 6 x 10: r = 3 on the four vertical edges uses up both 6 mm end faces (#199).
@@ -415,26 +448,69 @@ fn fillet_consuming_a_side_face_makes_a_full_round() {
     let c = fillet(&post, &corners, 3.0).unwrap();
     assert!(rel(measure(&c).unwrap().volume, PI * 9.0 * 10.0) < 2e-4, "{}", measure(&c).unwrap().volume);
     assert!(c.validity().is_empty());
-    // Past the limit the two rounds on each 6 mm end would cross: still refused as too large,
-    // the body unchanged.
+    // Past 3 the two rounds on each 6 mm end cross: rule B builds their A ∩ B, a pointed arch.
+    let at_three = 840.0 - 2.0 * 10.0 * crossing_corners(3.0, 6.0);
+    assert!(rel(at_three, full) < 1e-12, "the closed form meets the full round at 3: {at_three} vs {full}");
     for r in [3.0 + 1e-3, 3.5] {
-        let e = fillet(&b, &mids, r).unwrap_err();
-        assert!(matches!(e, KernelError::TooLarge(_)), "{r}: {e}");
+        let _ = take_feature_notices();
+        let f = fillet(&b, &mids, r).unwrap_or_else(|e| panic!("{r}: {e}"));
+        assert!(take_feature_notices().is_empty(), "{r}: every pick is honoured");
+        let m = measure(&f).unwrap();
+        let want = 840.0 - 2.0 * 10.0 * crossing_corners(r, 6.0);
+        assert!(rel(m.volume, want) < 1e-9, "{r}: {} vs {want}", m.volume);
+        assert_eq!(m.faces, 8, "{r}: {m:?}");
+        assert_eq!(f.lumps().unwrap().len(), 1);
+        assert!(f.validity().is_empty(), "{r}: {:?}", f.validity());
+        let mut axes: Vec<[f64; 2]> = (0..f.face_count())
+            .filter_map(|i| match face_surface(&f, i) {
+                Some(FaceSurface::Cylinder { origin, axis, radius }) => {
+                    assert!((radius - r).abs() < 1e-9 && axis.z.abs() > 1.0 - 1e-12, "{r}: face {i} radius {radius} axis {axis:?}");
+                    Some([origin.x, origin.y])
+                }
+                _ => None,
+            })
+            .collect();
+        axes.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let want_axes = [[14.0 + r, r], [14.0 + r, 6.0 - r], [28.0 - r, r], [28.0 - r, 6.0 - r]];
+        let mut want_axes = want_axes.to_vec();
+        want_axes.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        assert_eq!(axes.len(), 4, "{r}: four rounds");
+        for (got, want) in axes.iter().zip(&want_axes) {
+            assert!((got[0] - want[0]).abs() < 1e-9 && (got[1] - want[1]).abs() < 1e-9, "{r}: axis {got:?}, tangent to its side at {want:?}");
+        }
     }
     assert_eq!(measure(&b).unwrap().volume, before);
 }
 
+/// A 20 x 16 x 10 block with a slot 6 wide and 5 deep along x (y 5 to 11, from z 5 up), and a
+/// point on each of the slot floor's two concave edges. A concave round's ball rests on the floor
+/// and its own wall, its centre r from both, and must clear the other wall 6 away: both rounds fit
+/// up to r = 3, a half-round floor adding `2 · 9 (1 − π/4)` of section along the 20 mm slot, and
+/// past 3 no round fits at all, alone or with the other.
+fn slotted_block() -> (Body, [Vec3; 2]) {
+    let b = box_solid(Vec3::ZERO, Vec3::new(20.0, 16.0, 10.0)).unwrap();
+    let cutter = box_solid(Vec3::new(-1.0, 5.0, 5.0), Vec3::new(21.0, 11.0, 11.0)).unwrap();
+    (boolean(&b, &cutter, BoolOp::Cut).unwrap().unwrap(), [Vec3::new(10.0, 5.0, 5.0), Vec3::new(10.0, 11.0, 5.0)])
+}
+
+/// The slotted block's volume, 3200 less the 6 x 20 x 5 slot, with its floor rounded at r = 3.
+const SLOT_FULL_ROUND: f64 = 3200.0 - 600.0 + 20.0 * 18.0 * (1.0 - PI / 4.0);
+
+/// Test change (decision 39 / rule B, Brett's 12-14 ruling via scx RB3 80e0e45151): the search
+/// ran on the 14 x 6 x 10 bar's uprights at 3.5, refused then and found 3; rule B now builds
+/// 3.5 there (a pointed arch, [`fillet_consuming_a_side_face_makes_a_full_round`]), so the search
+/// has nothing to find. It runs on a round still too large under rule B: the 6 mm slot's floor
+/// ([`slotted_block`]), refused at 3.5, where it finds 3, the half-round floor.
 #[test]
 fn fillet_max_finds_the_largest_radius_that_works() {
     let too_large = |b: &Body, edges: &[Vec3], r: f64| matches!(fillet(b, edges, r), Err(KernelError::TooLarge(_)));
-    // Two rounds on a 6 mm face: up to 3 (a full round), although after the first round at
-    // 3.5 the next edge alone would take only 2.5.
-    let b = box_solid(Vec3::new(14.0, 0.0, 0.0), Vec3::new(28.0, 6.0, 10.0)).unwrap();
-    let mids = [Vec3::new(14.0, 0.0, 5.0), Vec3::new(28.0, 0.0, 5.0), Vec3::new(14.0, 6.0, 5.0), Vec3::new(28.0, 6.0, 5.0)];
-    assert!(too_large(&b, &mids, 3.5));
-    let (r, body) = fillet_max(&b, &mids, 3.5, FilletTurn::Mitre).unwrap().unwrap();
+    // Two concave rounds in a 6 mm slot: up to 3 (a half-round floor); past that neither ball fits.
+    let (b, floor) = slotted_block();
+    assert!(too_large(&b, &floor, 3.5));
+    let (r, body) = fillet_max(&b, &floor, 3.5, FilletTurn::Mitre).unwrap().unwrap();
     assert_eq!(r, 3.0);
-    assert!(rel(measure(&body).unwrap().volume, 840.0 - (4.0 - PI) * 90.0) < 2e-4);
+    assert!(rel(measure(&body).unwrap().volume, SLOT_FULL_ROUND) < 1e-9, "{} vs {SLOT_FULL_ROUND}", measure(&body).unwrap().volume);
+    assert!(body.validity().is_empty(), "{:?}", body.validity());
     // No edge there: the fillet's own error, not a smaller radius (only a refusal as too large
     // narrows the search).
     let e = fillet(&b, &[Vec3::new(500.0, 0.0, 5.0)], 1.0).unwrap_err();
@@ -465,7 +541,7 @@ fn reduced_rounds_of_a_thin_tube_start_from_the_size_the_refusal_names() {
 
 /// Edges that share no face get their own largest radius: a 2 mm fin's top edge takes at most
 /// its thickness, while a corner of the block it stands on, far from it, keeps the 4 asked for.
-/// Edges that limit each other (the post's four, sharing faces) still share one.
+/// Edges that limit each other (a slot floor's two, sharing its floor) still share one.
 #[test]
 fn fillet_max_each_reduces_only_where_the_radius_does_not_fit() {
     let (block, fin) = (40.0 * 30.0 * 20.0, 2.0 * 30.0 * 10.0);
@@ -490,10 +566,15 @@ fn fillet_max_each_reduces_only_where_the_radius_does_not_fit() {
     let removed = fin_section * 30.0 + (1.0 - PI / 4.0) * 16.0 * 20.0;
     assert!(rel(measure(&both).unwrap().volume, block + fin - removed) < 1e-6, "{}", measure(&both).unwrap().volume);
     assert!(rel(measure(&b).unwrap().volume, block + fin - removed) < 1e-6);
-    // The post's four edges limit each other: one radius, as `fillet_max`.
-    let post = box_solid(Vec3::new(14.0, 0.0, 0.0), Vec3::new(28.0, 6.0, 10.0)).unwrap();
-    let mids = [Vec3::new(14.0, 0.0, 5.0), Vec3::new(28.0, 0.0, 5.0), Vec3::new(14.0, 6.0, 5.0), Vec3::new(28.0, 6.0, 5.0)];
-    assert_eq!(fillet_max_each(&post, &mids, 3.5, FilletTurn::Mitre, None).unwrap().map(|x| x.0), Some(vec![3.0; 4]));
+    // Test change (decision 39 / rule B, scx RB3 80e0e45151): the edges that limit each other
+    // were the 14 x 6 x 10 post's four uprights at 3.5, which rule B now builds (a pointed arch
+    // on each 6 mm end), so the search no longer reduced them to 3. Two edges that still limit
+    // each other: the 6 mm slot's floor ([`slotted_block`]), past 3 too large for either ball.
+    // One radius, as `fillet_max`, the half-round floor.
+    let (slot, floor) = slotted_block();
+    let (radii, b) = fillet_max_each(&slot, &floor, 3.5, FilletTurn::Mitre, None).unwrap().unwrap();
+    assert_eq!(radii, vec![3.0; 2]);
+    assert!(rel(measure(&b).unwrap().volume, SLOT_FULL_ROUND) < 1e-9, "{}", measure(&b).unwrap().volume);
 }
 
 /// R21 on an edge of a 20 mm cube overflows on its tangent sides, which a round may, taking all

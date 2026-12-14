@@ -475,12 +475,31 @@ fn boss_touching_its_block() -> (Body, Vec3) {
     (b, Vec3::new(c, c, 10.0))
 }
 
+/// A 20 x 16 x 10 block with a slot 6 wide and 5 deep along x (y 5 to 11, from z 5 up), and a
+/// point on each of the slot floor's two concave edges. A concave round's ball rests on the
+/// floor and on its own wall, its centre r from both; it must clear the other wall, 6 away, so
+/// the two rounds fit up to r = 3 (a half-round floor) and no round past 3 fits at all, alone or
+/// with the other: past 3 the ball does not fit in the slot.
+fn slot() -> (Body, [Vec3; 2]) {
+    let b = box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(20.0, 16.0, 10.0)).unwrap();
+    let cutter = box_solid(Vec3::new(-1.0, 5.0, 5.0), Vec3::new(21.0, 11.0, 11.0)).unwrap();
+    let b = crate::boolean(&b, &cutter, crate::BoolOp::Cut).unwrap().unwrap();
+    (b, [Vec3::new(10.0, 5.0, 5.0), Vec3::new(10.0, 11.0, 5.0)])
+}
+
 /// Decision 38: rounds wider than the faces beside their edges are refused as too large, naming
 /// the 3 mm that fits, and never as a missing feature.
+///
+/// Test change (decision 39 / rule B, Brett's 12-14 ruling via scx RB3 80e0e45151): the bar's
+/// four uprights at 3.5 used to be refused naming 3; rule B now builds each 6 mm end's two
+/// rounds as their `A ∩ B` (a pointed arch, `tests::fillet_consuming_a_side_face_makes_a_full_round`),
+/// so they no longer show a refusal. The contract is kept on a round still too large under rule
+/// B: the two concave rounds of a 6 mm slot's floor ([`slot`]), whose balls do not fit in the
+/// slot past r = 3 (the half width), so 3.5 is refused naming 3.
 #[test]
 fn a_fillet_too_large_for_its_faces_is_refused_as_too_large_not_unported() {
-    let (b, ups) = bar();
-    assert!(fillet(&b, &ups, 2.5, FilletTurn::Mitre).is_ok(), "2.5 mm rounds fit the 6 mm end faces");
+    let (b, ups) = slot();
+    assert!(fillet(&b, &ups, 2.5, FilletTurn::Mitre).is_ok(), "2.5 mm rounds fit the 6 mm slot");
     let e = fillet(&b, &ups, 3.5, FilletTurn::Mitre).unwrap_err();
     let KernelError::TooLarge(why) = &e else { panic!("{e:?}") };
     let fit = crate::named_fit(why).unwrap();

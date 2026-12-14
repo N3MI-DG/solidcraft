@@ -267,14 +267,21 @@ fn a_pocket_floor_round_larger_than_its_corner_rounds_builds() {
     assert!(added > walls && added < walls + arcs, "{added}: walls {walls}, arcs at most {arcs}");
 }
 
-/// A 2 thick wall, 30 x 2 x 10: past 1 mm its two top edges' rounds overlap on the 2 wide top.
+/// A 30 x 8 x 10 block with a slot 2 wide and 5 deep along its length (y 3 to 5, from z 5 up):
+/// a concave round of the slot floor's edges rests its ball on the floor and its own wall, its
+/// centre r from both, and must clear the other wall 2 away, so both floor edges take 1 mm at most
+/// (a half-round floor); past 1 the ball does not fit in the slot, alone or with the other.
+///
+/// Test change (decision 39 / rule B, Brett's 12-14 ruling via scx RB3 80e0e45151): this was a
+/// 30 x 2 x 10 wall whose two top edges' rounds past 1 mm were refused; rule B now builds them as
+/// their `A ∩ B` (a pointed arch along the top), so they no longer show a refusal. The slot's
+/// floor keeps the same sizes (0.5 builds, 1.5 and 1.8 are too large) on a round still too large
+/// under rule B.
 fn wall() -> Session {
     let mut s = Session::default();
     run(&mut s, "parameters.change", json!({"name":"top_radius", "expression":"0.5 mm"}));
-    run(&mut s, "sketch.create", json!({"plane":"XY", "name":"Wall"}));
-    run(&mut s, "sketch.rectangle.two_point", json!({"p0":[0,0], "p1":[30,2]}));
-    run(&mut s, "sketch.finish", json!({}));
-    run(&mut s, "solid.extrude", json!({"distance":"10 mm", "body_name":"Wall"}));
+    run(&mut s, "solid.box", json!({"length": 30, "width": 8, "height": 10, "body_name": "Wall"}));
+    run(&mut s, "solid.box", json!({"corner": [-1, 3, 5], "length": 32, "width": 2, "height": 6, "operation": "cut"}));
     s
 }
 
@@ -285,7 +292,7 @@ fn wall() -> Session {
 #[test]
 fn a_refused_fillet_carries_the_kernel_calls_code() {
     let mut s = wall();
-    let edges = json!([[15, 0, 10], [15, 2, 10]]);
+    let edges = json!([[15, 3, 5], [15, 5, 5]]);
     let e = s.execute("solid.fillet", &json!({"edges":edges, "radius":"1.5 mm"})).unwrap_err();
     let code = e.error_code().cloned().unwrap_or_else(|| panic!("no code: {e}"));
     assert_ne!(code.kind, 0, "{code}");

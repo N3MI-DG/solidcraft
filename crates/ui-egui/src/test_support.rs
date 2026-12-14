@@ -259,3 +259,28 @@ pub(crate) fn capture_tool_panel_with_card(app: &mut SolveApp, path: std::ffi::O
         }
     }
 }
+
+/// The feature [`failing_sample_steps`] makes fail.
+pub(crate) const FAILING_SAMPLE_FEATURE: &str = "GrooveRound";
+
+/// The commands that, run after the sample design's script, leave it with a failing feature that
+/// is not the latest: a groove 6 wide and 4 deep across the plate (x 20 to 26, clear of the holes
+/// and the boss), its floor's two edges rounded at the parameter `groove_round`, then a chamfer
+/// of the bore's bottom rim, then `groove_round` raised from 2 to 4 mm. A concave round's ball
+/// rests on the floor and its own wall, its centre r from both, and must clear the other wall 6
+/// away, so past 3 neither round fits, alone or with the other: GrooveRound fails as too large,
+/// naming 3 mm, under the current rules too (decision 39's rule B builds only convex equal pairs
+/// past a face between parallel sides).
+///
+/// Test change (decision 39 / rule B, Brett's 12-14 ruling via scx RB3 80e0e45151): the failing
+/// sample was the plate made 5 mm wide, narrower than Fillet1's 6 mm corner rounds; rule B now
+/// builds those as each end's `A ∩ B` (a pointed arch), so the sample no longer failed.
+pub(crate) fn failing_sample_steps() -> Vec<(&'static str, Value)> {
+    vec![
+        ("parameters.change", json!({"name": "groove_round", "expression": "2 mm"})),
+        ("solid.box", json!({"corner": [20, -1, 4], "length": 6, "width": 52, "height": 5, "operation": "cut", "name": "Groove"})),
+        ("solid.fillet", json!({"edges": [[20, 25, 4], [26, 25, 4]], "radius": "groove_round", "name": FAILING_SAMPLE_FEATURE})),
+        ("solid.chamfer", json!({"edges": [[46, 25, 0]], "distance": 0.5})),
+        ("parameters.change", json!({"name": "groove_round", "expression": "4 mm"})),
+    ]
+}

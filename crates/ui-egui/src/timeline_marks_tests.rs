@@ -9,13 +9,17 @@ use crate::SolveApp;
 
 use crate::test_support::each_shape as each;
 
-/// The sample with Fillet1 failing (the plate made narrower than its fillets).
+/// The sample with a failing feature ([`crate::test_support::failing_sample_steps`]).
 fn failing_sample() -> SolveApp {
     let mut s = solidcraft_engine_app::session();
     s.run_script(&solidcraft_engine::sample::script()).unwrap();
-    s.execute("parameters.change", &json!({"name": "width", "expression": "5 mm"})).unwrap();
+    for (c, p) in crate::test_support::failing_sample_steps() {
+        s.execute(c, &p).unwrap_or_else(|e| panic!("{c}: {e}"));
+    }
     SolveApp::new(s, crate::Services::default())
 }
+
+use crate::test_support::FAILING_SAMPLE_FEATURE as FAILING;
 
 /// Each feature's name and whether it failed.
 fn features(app: &SolveApp) -> Vec<(String, bool)> {
@@ -63,11 +67,17 @@ fn marked_by(app: &mut SolveApp, draw: fn(&mut SolveApp, &mut egui::Ui), prefix:
         .collect()
 }
 
+/// The bottom timeline marks each failed feature and no other.
+///
+/// Test change (decision 39 / rule B, scx RB3 80e0e45151): the sample's failing feature was
+/// Fillet1, its corner rounds wider than the plate made 5 mm wide, which rule B now builds (a
+/// pointed arch on each end). It is now GrooveRound, a groove floor's rounds too large for the
+/// groove under rule B too ([`crate::test_support::failing_sample_steps`], derivation there).
 #[test]
 fn a_failed_feature_is_marked_in_the_bottom_timeline() {
     let mut app = failing_sample();
     let want = features(&app);
-    assert!(want.iter().any(|(n, failed)| *failed && n == "Fillet1"), "the sample's Fillet1 fails: {want:?}");
+    assert!(want.iter().any(|(n, failed)| *failed && n == FAILING), "the sample's {FAILING} fails: {want:?}");
     assert!(want.iter().filter(|(_, failed)| !failed).count() >= 3, "and others don't");
     // The mark sits in the item's top-right corner: 10 points square, inside the 28-point item.
     let got = marked(&mut app, crate::timeline::panel_inline, |item, d| (d.x - (item.x + 9.0)).abs() < 1.5 && (d.y - (item.y - 9.0)).abs() < 1.5);
@@ -340,14 +350,21 @@ fn painted_as(h: &mut crate::scenario::Harness, text: &str) -> Option<(egui::Col
 /// A failed feature's tooltip has its whole error, in the error colour, on lines that wrap,
 /// wherever its mark shows (#8834): the left History cut it off after the summary line, and the
 /// bottom History and the browser painted it like any other line, so it read like a warning.
+///
+/// Test change (decision 39 / rule B, scx RB3 80e0e45151): the sample's failing feature was
+/// Fillet1, its corner rounds wider than the plate made 5 mm wide, which rule B now builds (a
+/// pointed arch on each end). It is now GrooveRound, a groove floor's rounds too large for the
+/// groove under rule B too ([`crate::test_support::failing_sample_steps`], derivation there).
 #[test]
 fn a_failed_features_tooltip_shows_its_whole_error_in_the_error_colour_wherever_its_mark_shows() {
     let mut h = crate::scenario::Harness::new();
     h.app.home.open = false;
     h.app.session.run_script(&solidcraft_engine::sample::script()).unwrap();
-    h.app.run("parameters.change", json!({"name": "width", "expression": "5 mm"})).unwrap();
+    for (c, p) in crate::test_support::failing_sample_steps() {
+        h.app.run(c, p).unwrap_or_else(|e| panic!("{c}: {e}"));
+    }
     h.settle();
-    let fillet = h.app.session.doc.find_feature("Fillet1").unwrap().id;
+    let fillet = h.app.session.doc.find_feature(FAILING).unwrap().id;
     let tip = crate::timeline::feature_tip(&h.app, fillet).unwrap();
     let error = tip.error.clone().unwrap();
     // Copy Error Message still copies it as plain text.
@@ -359,7 +376,8 @@ fn a_failed_features_tooltip_shows_its_whole_error_in_the_error_colour_wherever_
         painted_as(h, &error).unwrap_or_else(|| panic!("{handle}: `{error}` not painted"))
     };
     h.app.tree.expanded.insert("c0/features".into());
-    for (place, handle) in [("bottom History", "timeline:Fillet1"), ("browser row", "row:Fillet1")] {
+    let (timeline, row) = (format!("timeline:{FAILING}"), format!("row:{FAILING}"));
+    for (place, handle) in [("bottom History", timeline.as_str()), ("browser row", row.as_str())] {
         let (colour, cut, _) = hover(&mut h, handle);
         assert_eq!((colour, cut), (red, false), "{place}");
     }
@@ -373,7 +391,7 @@ fn a_failed_features_tooltip_shows_its_whole_error_in_the_error_colour_wherever_
     h.app.preferences.timeline_left = true;
     for width in [56.0, 260.0] {
         h.app.preferences.timeline_left_width = width;
-        let (colour, cut, _) = hover(&mut h, "timeline:Fillet1");
+        let (colour, cut, _) = hover(&mut h, &timeline);
         assert_eq!((colour, cut), (red, false), "left History {width} wide");
     }
 }

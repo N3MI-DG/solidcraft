@@ -2309,12 +2309,20 @@ fn chamfer_types_send_their_values() {
 
 /// Radius Fit: the fillet reduces a radius too large for its edges, the preview shows the radius
 /// it used, and editing the feature keeps the choice (#293).
+///
+/// Test change (decision 39 / rule B, Brett's 12-14 ruling via scx RB3 80e0e45151): the edges
+/// were a 14 x 6 x 10 bar's four uprights at 3.5, reduced to 3; rule B now builds 3.5 there
+/// (each 6 mm end a pointed arch), so the exact radius no longer refuses. They are now the two
+/// floor edges of a slot 6 wide and 5 deep along a 20 x 16 x 10 block (y 5 to 11, z 5 up): a
+/// concave round's ball rests on the floor and its own wall, its centre r from both, and must
+/// clear the other wall 6 away, so 3.5 is too large and 3 (a half-round floor) is what fits.
 #[test]
 fn fillet_radius_fit_reduces_and_shows_the_applied_radius() {
     let mut app = app_with(serde_json::json!([
-        {"command": "solid.box", "params": {"length": 14, "width": 6, "height": 10, "corner": [14, 0, 0]}}
+        {"command": "solid.box", "params": {"length": 20, "width": 16, "height": 10}},
+        {"command": "solid.box", "params": {"corner": [-1, 5, 5], "length": 22, "width": 6, "height": 6, "operation": "cut"}}
     ]));
-    let edges: Vec<Sel> = [Vec3::new(14.0, 0.0, 5.0), Vec3::new(28.0, 0.0, 5.0), Vec3::new(14.0, 6.0, 5.0), Vec3::new(28.0, 6.0, 5.0)]
+    let edges: Vec<Sel> = [Vec3::new(10.0, 5.0, 5.0), Vec3::new(10.0, 11.0, 5.0)]
         .into_iter()
         .map(|p| edge(&app, p))
         .collect();

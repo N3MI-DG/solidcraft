@@ -68,10 +68,22 @@ fn a_round_far_from_the_joined_loft_works() {
 }
 
 /// A round that does cross faces is still refused, joined loft or not (#871's check stands).
+///
+/// Test change (decision 39 / rule B, Brett's 12-14 ruling via scx RB3 80e0e45151): the rounds
+/// were the slab's two long top edges at 2, over half its 3.5 mm thickness, which rule B now
+/// builds as their `A ∩ B` (a pointed arch along the top). The rounds still too large are those
+/// of a notch 2 wide and 5 deep cut through the slab's top (x −45 to −43, z 90 up), far from the
+/// window and the loft: a concave round of its floor's two edges rests its ball on the floor and
+/// its own wall, its centre r from both, and must clear the other wall 2 away, so past 1 neither
+/// fits. At 1.5 they are refused as too large, naming 1, and 0.5 builds.
 #[test]
 fn rounds_that_overlap_are_still_refused() {
     let mut s = slab_with_pleat(3.5);
-    // Both long top edges of the 3.5 mm slab with a radius over half its thickness.
-    let r = s.execute("solid.fillet", &json!({"body": "Wall", "edges": [[-40, 0, 95], [-40, 3.5, 95]], "radius": 2}));
-    assert!(r.is_err(), "{r:?}");
+    run(&mut s, "solid.box", json!({"corner": [-45, -1, 90], "length": 2, "width": 5.5, "height": 6, "operation": "cut", "targets": ["Wall"]}));
+    let floor = json!([[-45, 1.75, 90], [-43, 1.75, 90]]);
+    let r = s.execute("solid.fillet", &json!({"body": "Wall", "edges": floor, "radius": 1.5}));
+    let e = r.expect_err("rounds too large for the notch are refused");
+    assert_eq!(e.largest_fit(), Some(solidcraft_kernel::BlendFit::Radius(1.0)), "{e}");
+    let r = s.execute("solid.fillet", &json!({"body": "Wall", "edges": floor, "radius": 0.5}));
+    assert!(r.is_ok(), "{r:?}");
 }

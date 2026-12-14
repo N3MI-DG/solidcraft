@@ -199,36 +199,58 @@ fn chamfering_a_plate_and_a_hole_past_where_their_chamfers_meet_takes_the_overla
 
 /// #10849: an oversized `solid.fillet` reports the kernel's largest fitting radius directly in its
 /// error payload (without searching by retrying builds), and applying that radius builds cleanly.
+///
+/// Test change (decision 39 / rule B, Brett's 12-14 ruling via scx RB3 80e0e45151): the two
+/// oversized fillets were the 14 x 6 x 10 bar's four uprights at 3.5 (fit 3) and the 80 x 15 x
+/// 20 bar's two end uprights at 10 (fit just under 7.5). Rule B now builds both, each end a
+/// pointed arch, so neither reports a fit. The contract is kept on two fillets still too large
+/// under rule B, each fit derived:
+/// - the two floor edges of a slot 6 wide and 5 deep across a 30 x 30 x 10 block (x 12 to 18,
+///   z 5 up): a concave round's ball rests on the floor and its own wall, its centre r from both,
+///   and must clear the other wall 6 away, so the fit is 3, a half-round floor adding
+///   2 · 9 (1 − π/4) of section along the slot's 30 mm;
+/// - the two top rims of a tube, radii 5 and 4, 10 high: rounds of both rims of its 1 mm ring
+///   meet at the ring's middle at 0.5 (its faces beside are cylinders, not parallel planes, so
+///   rule B does not apply), the fit. Each round takes the corner's section r² (1 − π/4) round
+///   the axis (Pappus), at its centroid's radius: the section's centroid lies
+///   c = r (10 − 3π) / (3 (4 − π)) in from the corner along each side, so at 5 − c and 4 + c.
+///   (scx's `sc_kernel_rounds::reduced_rounds_of_a_thin_tube_start_from_the_size_the_refusal_names`
+///   holds the same closed form.) Both bodies are exact planes, cylinders and tori, integrated
+///   exactly, so each volume holds to 1e-9.
 #[test]
 fn oversized_fillet_reports_the_fit_size_that_applies_cleanly() {
     use solidcraft_kernel::BlendFit;
 
-    // 14 x 6 x 10 bar, four upright edges: the kernel reports 3 mm directly, and applying 3 mm builds
-    // the full round cleanly.
     let mut s = Session::default();
-    run(&mut s, "solid.box", json!({"length": 14, "width": 6, "height": 10, "corner": [14, 0, 0]}));
-    let uprights = json!([[14, 0, 5], [28, 0, 5], [14, 6, 5], [28, 6, 5]]);
-    let err = s.execute("solid.fillet", &json!({"edges": uprights, "radius": 3.5})).unwrap_err();
+    run(&mut s, "solid.box", json!({"length": 30, "width": 30, "height": 10}));
+    run(&mut s, "solid.box", json!({"corner": [12, -1, 5], "length": 6, "width": 32, "height": 6, "operation": "cut"}));
+    let floor = json!([[12, 15, 5], [18, 15, 5]]);
+    let err = s.execute("solid.fillet", &json!({"edges": floor, "radius": 3.5})).unwrap_err();
     let Some(BlendFit::Radius(fit)) = err.largest_fit() else {
         panic!("expected a largest fitting radius: {err}");
     };
     assert!((fit - 3.0).abs() < 1e-9, "got {fit}: {err}");
-    run(&mut s, "solid.fillet", json!({"edges": uprights, "radius": fit}));
-    let full = 840.0 - (4.0 - std::f64::consts::PI) * 9.0 * 10.0;
-    assert!((volume(&mut s) - full).abs() / full < 2e-4, "{} vs {full}", volume(&mut s));
+    run(&mut s, "solid.fillet", json!({"edges": floor, "radius": fit}));
+    let full = 9000.0 - 6.0 * 30.0 * 5.0 + 2.0 * 9.0 * (1.0 - PI / 4.0) * 30.0;
+    assert!((volume(&mut s) - full).abs() / full < 1e-9, "{} vs {full}", volume(&mut s));
+    assert!(s.model.state().bodies.iter().all(|b| b.body.validity().is_empty()));
 
-    // 80 x 15 x 20 bar, two upright edges on the 15 mm end: the kernel reports the open-margin fit
-    // size just below 7.5 mm directly, and applying it builds cleanly.
     let mut s = Session::default();
-    run(&mut s, "solid.box", json!({"length": 80, "width": 15, "height": 20}));
-    let end_edges = json!([[80, 0, 10], [80, 15, 10]]);
-    let err = s.execute("solid.fillet", &json!({"edges": end_edges, "radius": 10})).unwrap_err();
+    run(&mut s, "solid.cylinder", json!({"radius": 5, "height": 10}));
+    run(&mut s, "solid.cylinder", json!({"base": [0, 0, -1], "radius": 4, "height": 12, "operation": "cut"}));
+    let rims = json!([[5, 0, 10], [4, 0, 10]]);
+    let err = s.execute("solid.fillet", &json!({"edges": rims, "radius": 1})).unwrap_err();
     let Some(BlendFit::Radius(fit)) = err.largest_fit() else {
         panic!("expected a largest fitting radius: {err}");
     };
-    assert!(fit > 7.4 && fit <= 7.5, "got {fit}: {err}");
-    run(&mut s, "solid.fillet", json!({"edges": end_edges, "radius": fit}));
-    assert!(volume(&mut s) < 24000.0 && volume(&mut s) > 20000.0, "{}", volume(&mut s));
+    assert!((fit - 0.5).abs() < 1e-9, "got {fit}: {err}");
+    run(&mut s, "solid.fillet", json!({"edges": rims, "radius": fit}));
+    let r = fit;
+    let c = r * (10.0 - 3.0 * PI) / (3.0 * (4.0 - PI));
+    let section = r * r * (1.0 - PI / 4.0);
+    let want = PI * (25.0 - 16.0) * 10.0 - section * 2.0 * PI * ((5.0 - c) + (4.0 + c));
+    assert!((volume(&mut s) - want).abs() / want < 1e-9, "{} vs {want}", volume(&mut s));
+    assert!(s.model.state().bodies.iter().all(|b| b.body.validity().is_empty()));
 }
 
 /// A 20 x 20 x 2 plate with a 0.3 mm boss, whose foot passes through [4, 0, 2].

@@ -932,8 +932,25 @@ fn diagnostics_part() -> BTreeMap<String, bool> {
         let mut diagnostics = harness();
         diagnostics.app.home.open = false;
         if failing {
+            // Test change (decision 39 / rule B, scx RB3 80e0e45151): the sample failed with its
+            // plate made 5 mm wide, narrower than Fillet1's 6 mm corner rounds, which rule B now
+            // builds (a pointed arch on each end), so no feature failed and the error mark was no
+            // longer requested. The sample now fails as the UI tests' failing sample does
+            // (`test_support::failing_sample_steps`): a groove 6 wide whose floor rounds, raised
+            // from 2 to 4 mm, no longer fit (a concave round's ball, resting on the floor and its
+            // own wall, must clear the other wall 6 away: past 3 neither fits).
             diagnostics.app.session.run_script(&solidcraft_engine::sample::script()).unwrap();
-            diagnostics.app.run("parameters.change", json!({"name":"width","expression":"5 mm"})).unwrap();
+            for (c, p) in [
+                ("parameters.change", json!({"name":"groove_round","expression":"2 mm"})),
+                ("solid.box", json!({"corner":[20,-1,4],"length":6,"width":52,"height":5,"operation":"cut","name":"Groove"})),
+                ("solid.fillet", json!({"edges":[[20,25,4],[26,25,4]],"radius":"groove_round","name":"GrooveRound"})),
+                ("solid.chamfer", json!({"edges":[[46,25,0]],"distance":0.5})),
+                ("parameters.change", json!({"name":"groove_round","expression":"4 mm"})),
+            ] {
+                diagnostics.app.run(c, p).unwrap_or_else(|e| panic!("{c}: {e}"));
+            }
+            let failed = diagnostics.app.session.doc.find_feature("GrooveRound").and_then(|f| diagnostics.app.session.model.result(f.id)).and_then(|r| r.error.clone());
+            assert!(failed.as_deref().is_some_and(|e| e.contains("too large")), "the failing sample's GrooveRound fails: {failed:?}");
         } else {
             diagnostics.app.run("solid.box", json!({"length":10,"width":10,"height":10,"body_name":"One"})).unwrap();
             diagnostics.app.run("solid.fillet", json!({"edges":[[5,0,10]],"radius":20,"fit":"reduce","body":"One"})).unwrap();

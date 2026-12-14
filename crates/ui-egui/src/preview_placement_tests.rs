@@ -313,19 +313,27 @@ fn a_placed_tools_ghost_goes_from_the_tool_as_shown_to_where_the_cut_is() {
 /// its tapers and Delete Face's grown faces, read the same way) must come from the feature's own
 /// result, as the command's reply reads it. A design whose component sits where it was made is
 /// previewed whole (one moved away takes the assembly's world preview), so the rail stays in
-/// place here: a fillet of radius 12 on its four long edges, 20 × 18 in section, fits at 9 at
-/// most, and the preview says what it used.
+/// place here: a fillet of radius 12 on the two floor edges of a slot 6 wide and 5 deep along
+/// the rail fits at 3 at most, and the preview says what it used.
+///
+/// Test change (decision 39 / rule B, Brett's 12-14 ruling via scx RB3 80e0e45151): the fillet
+/// was on the rail's four long edges, 20 × 18 in section, expected to fit at 9 at most; rule B
+/// now builds the rounds past 9 on each 18 mm face as their `A ∩ B` (a pointed arch), so the
+/// reduced radius was no longer bounded by 9. The slot's floor is still too large past 3 under
+/// rule B: a concave round's ball rests on the floor and its own wall, its centre r from both,
+/// and must clear the other wall 6 away; at 3 the floor is a half round.
 #[test]
 fn a_fillet_reduced_in_a_component_reports_the_radius_it_used() {
     let colors = crate::preview::Colors::from_tokens(&solidcraft_theme::Tokens::dark());
     let mut s = solidcraft_engine_app::session();
     run(&mut s, "component.create", json!({"name": "Rail", "grounded": false}));
     run(&mut s, "solid.box", json!({"length": 20, "width": 18, "height": 200, "corner": [-10, -9, 0], "body_name": "Rail"}));
+    run(&mut s, "solid.box", json!({"length": 6, "width": 6, "height": 202, "corner": [-3, 4, -1], "operation": "cut", "targets": ["Rail"]}));
     assert!(!s.doc.occurrences.is_empty() && !solidcraft_engine::frames::placed(&s), "the rail's occurrence is where it was made");
-    let edges = json!([[10.0, 9.0, 100.0], [-10.0, 9.0, 100.0], [10.0, -9.0, 100.0], [-10.0, -9.0, 100.0]]);
+    let edges = json!([[-3.0, 4.0, 100.0], [3.0, 4.0, 100.0]]);
     let commands = vec![("solid.fillet".to_string(), json!({"edges": edges, "radius": 12, "fit": "reduce"}))];
     let built = crate::preview::compute(&s, &commands, colors).unwrap();
     assert_eq!(built.error, None);
     let (lo, hi) = built.applied.expect("the preview reports the radius the fillet used");
-    assert!(lo > 0.0 && hi <= 9.0 + 1e-9, "applied {lo} … {hi}");
+    assert_eq!((lo, hi), (3.0, 3.0), "applied {lo} … {hi}");
 }

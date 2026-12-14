@@ -1856,21 +1856,30 @@ mod tests {
         assert_eq!(before, (app.session.doc.to_json(), app.session.revision, app.session.undo.len(), app.session.redo.len(), app.cam));
     }
 
-    /// The sample with Fillet1 failing (the plate made narrower than its fillets).
+    /// The sample with a failing feature that is not the latest
+    /// ([`crate::test_support::failing_sample_steps`]).
     fn failing_sample() -> SolveApp {
         let mut s = solidcraft_engine_app::session();
         s.run_script(&solidcraft_engine::sample::script()).unwrap();
-        s.execute("parameters.change", &json!({"name": "width", "expression": "5 mm"})).unwrap();
+        for (c, p) in crate::test_support::failing_sample_steps() {
+            s.execute(c, &p).unwrap_or_else(|e| panic!("{c}: {e}"));
+        }
         SolveApp::new(s, Default::default())
     }
 
+    /// Test change (decision 39 / rule B, scx RB3 80e0e45151): the failing feature was the
+    /// sample's Fillet1, its corner rounds wider than the plate made 5 mm wide, which rule B now
+    /// builds (a pointed arch on each end). It is now GrooveRound, a groove floor's rounds too
+    /// large for the groove under rule B too, with a chamfer after it
+    /// ([`crate::test_support::failing_sample_steps`], derivation there).
     #[test]
     fn issue_report_lists_the_last_messages_and_a_failing_feature_that_is_not_the_latest() {
         let mut app = failing_sample();
-        let fillet = app.session.doc.features.iter().find(|f| f.name == "Fillet1").unwrap();
+        let name = crate::test_support::FAILING_SAMPLE_FEATURE;
+        let fillet = app.session.doc.features.iter().find(|f| f.name == name).unwrap();
         let error = app.session.model.result(fillet.id).and_then(|r| r.error.clone()).unwrap();
         let latest = app.session.doc.features.iter().rev().find(|f| reportable(f)).unwrap();
-        assert_ne!(latest.id, fillet.id, "Fillet1 must not be the latest operation");
+        assert_ne!(latest.id, fillet.id, "{name} must not be the latest operation");
         assert!(!app.session.has_selection());
         let at = crate::now_ms() - 125_000.0;
         for i in 0..12 {
@@ -1878,7 +1887,7 @@ mod tests {
         }
         app.messages.push("message number 11", false, at);
         let draft = draft_for(&app, None, None);
-        let line = format!("Feature {} \"Fillet1\" (FilletFeature): {:?}", fillet.id, error);
+        let line = format!("Feature {} \"{name}\" (FilletFeature): {:?}", fillet.id, error);
         assert!(draft.body.contains("Failing features (1):") && draft.body.contains(&line), "missing {line}: {}", draft.body);
         assert!(draft.body.contains("Messages (last 8 of 12):"), "{}", draft.body);
         for i in 0..4 {
@@ -3601,22 +3610,27 @@ mod tests {
     /// stable code of the kernel call the failure came from: the same code the failed command's
     /// error has, and the same for a fillet of the timeline that fails so. A failure made from no
     /// kernel call sends none.
+    ///
+    /// Test change (decision 39 / rule B, Brett's 12-14 ruling via scx RB3 80e0e45151): the
+    /// refused fillet was the two top edges of a 30 x 2 x 10 wall past 1 mm, which rule B now
+    /// builds as their `A ∩ B` (a pointed arch). It is now the two floor edges of a slot 2 wide
+    /// in a 30 x 8 x 10 block: a concave round's ball rests on the floor and its own wall, its
+    /// centre r from both, and must clear the other wall 2 away, so past 1 mm it does not fit at
+    /// all; 0.5 builds and 1.5 and 1.8 are refused, as before.
     #[test]
     fn a_failed_fillets_report_carries_its_kernel_code() {
         let wall = || {
             let mut s = solidcraft_engine_app::session();
             for (c, p) in [
                 ("parameters.change", json!({"name":"top_radius", "expression":"0.5 mm"})),
-                ("sketch.create", json!({"plane":"XY", "name":"Wall"})),
-                ("sketch.rectangle.two_point", json!({"p0":[0,0], "p1":[30,2]})),
-                ("sketch.finish", json!({})),
-                ("solid.extrude", json!({"distance":"10 mm", "body_name":"Wall"})),
+                ("solid.box", json!({"length": 30, "width": 8, "height": 10, "body_name": "Wall"})),
+                ("solid.box", json!({"corner": [-1, 3, 5], "length": 32, "width": 2, "height": 6, "operation": "cut"})),
             ] {
                 s.execute(c, &p).unwrap();
             }
             s
         };
-        let edges = json!([[15, 0, 10], [15, 2, 10]]);
+        let edges = json!([[15, 3, 5], [15, 5, 5]]);
         let sent = |app: &mut SolveApp, error: &str| {
             let draft = draft_for(app, None, Some(error));
             let t = ticket::new_ticket(app, &draft, None);

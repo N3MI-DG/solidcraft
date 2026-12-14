@@ -11531,17 +11531,24 @@ fn spline_fillet_takes_over_a_taper() {
     assert!(s.execute("solid.fillet", &bad).is_err());
 }
 
+/// Test change (decision 39 / rule B, Brett's 12-14 ruling via scx RB3 80e0e45151): the edges
+/// too large were a 14 x 6 x 10 post's four uprights at 3.5, reduced to 3; rule B now builds
+/// 3.5 there (each 6 mm end a pointed arch), so nothing was reduced. They are now the two floor
+/// edges of a slot 6 wide and 5 deep across the block's top (x 2 to 8, z 15 up, along y): a
+/// concave round's ball rests on the floor and its own wall, its centre r from both, and must
+/// clear the other wall 6 away, so past 3 neither fits, alone or with the other; at 3 the floor
+/// is a half round, adding 2 · 9 (1 − π/4) of section along the slot's 30 mm.
 #[test]
 fn fillet_fit_reduce_keeps_the_radius_where_it_fits() {
-    // A 14 x 6 x 10 post on a block: its four vertical edges can't take 3.5 (two rounds on its
-    // 6 mm ends would cross), a corner of the block far from it can. Only the post's edges are
-    // reduced, to 3 (a full round); the reply gives each edge's radius.
+    // A slot 6 wide in a block: its two floor edges can't take 3.5, a corner of the block far from
+    // it can. Only the slot's edges are reduced, to 3 (a half-round floor); the reply gives each
+    // edge's radius.
     let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20}));
-    run(&mut s, "solid.box", json!({"length": 14, "width": 6, "height": 10, "corner": [2, 2, 20], "operation": "join"}));
+    run(&mut s, "solid.box", json!({"corner": [2, -1, 15], "length": 6, "width": 32, "height": 6, "operation": "cut"}));
     assert_eq!(s.model.state().bodies.len(), 1);
-    let post = [[2.0, 2.0, 25.0], [16.0, 2.0, 25.0], [2.0, 8.0, 25.0], [16.0, 8.0, 25.0]];
-    let edges = json!([post[0], post[1], post[2], post[3], [40, 0, 10]]);
+    let floor = [[2.0, 15.0, 15.0], [8.0, 15.0, 15.0]];
+    let edges = json!([floor[0], floor[1], [40, 0, 10]]);
     let out = run(&mut s, "solid.fillet", json!({"edges": edges, "radius": 3.5, "fit": "reduce"}));
     assert_eq!(out["radius_applied"].as_f64(), Some(3.0), "{out}");
     let each: Vec<(Vec<f64>, f64)> = out["radii_applied"]
@@ -11550,17 +11557,17 @@ fn fillet_fit_reduce_keeps_the_radius_where_it_fits() {
         .iter()
         .map(|x| (x["edge"].as_array().unwrap().iter().filter_map(Value::as_f64).collect(), x["radius"].as_f64().unwrap()))
         .collect();
-    let mut want_each: Vec<(Vec<f64>, f64)> = post.iter().map(|p| (p.to_vec(), 3.0)).collect();
+    let mut want_each: Vec<(Vec<f64>, f64)> = floor.iter().map(|p| (p.to_vec(), 3.0)).collect();
     want_each.push((vec![40.0, 0.0, 10.0], 3.5));
     assert_eq!(each, want_each, "{out}");
-    // The post's full round takes (4 − π)·9 of its section along its 10 mm height, the block's
-    // corner (1 − π/4)·3.5² along 20.
-    let removed = (4.0 - PI) * 9.0 * 10.0 + (1.0 - PI / 4.0) * 3.5 * 3.5 * 20.0;
-    let want = 40.0 * 30.0 * 20.0 + 14.0 * 6.0 * 10.0 - removed;
-    assert!(rel(volume(&mut s), want) < 2e-4, "{} vs {want}", volume(&mut s));
+    // The half-round floor adds 2 · 9 (1 − π/4) of section along the slot's 30 mm, the block's
+    // corner takes (1 − π/4)·3.5² along 20; the slot took 6 x 30 x 5.
+    let section = |r: f64| (1.0 - PI / 4.0) * r * r;
+    let want = 40.0 * 30.0 * 20.0 - 6.0 * 30.0 * 5.0 + 2.0 * section(3.0) * 30.0 - section(3.5) * 20.0;
+    assert!(rel(volume(&mut s), want) < 1e-9, "{} vs {want}", volume(&mut s));
     let id = out["feature"].as_u64().unwrap();
     let warning = s.model.result(id).and_then(|r| r.warning.clone()).unwrap_or_default();
-    assert!(warning.contains("on 4 of 5 edges"), "{warning}");
+    assert!(warning.contains("on 2 of 3 edges"), "{warning}");
 }
 
 /// A 2 mm fin's top edge at R4 runs over the fin's top, past its far edge (a cliff): it is cut
@@ -11583,18 +11590,25 @@ fn fillet_fit_reduce_keeps_a_round_over_a_cliff() {
     assert!(rel(volume(&mut s), want) < 1e-6, "{} vs {want}", volume(&mut s));
 }
 
+/// Test change (decision 39 / rule B, Brett's 12-14 ruling via scx RB3 80e0e45151): the copies
+/// were a 6 mm wide post on the plate with its four uprights at 3.5 reduced to 3; rule B now
+/// builds 3.5 there (each 6 mm end a pointed arch), so nothing was reduced. The reduced fillet is
+/// now the floor of a slot 6 wide and 5 deep across the plate (x 2 to 8, z 3 up, along y): past
+/// 3 a concave round's ball, resting on the floor and its own wall, does not clear the other wall
+/// 6 away, so 3.5 is reduced to 3, a half-round floor adding 2 · 9 (1 − π/4) of section along the
+/// slot's 20 mm. Every copy of the slot and its round is alike.
 #[test]
 fn a_pattern_of_a_reduced_fillet_rounds_each_copy_alike() {
-    // #293: a 6 mm wide post on a plate, its four vertical edges at 3.5 reduced to 3, patterned
-    // three times: every copy is a full round.
+    // #293: a reduced fillet patterned three times: every copy is reduced alike.
     let mut s = Session::default();
-    run(&mut s, "solid.box", json!({"length": 60, "width": 20, "height": 2}));
-    run(&mut s, "solid.box", json!({"length": 14, "width": 6, "height": 10, "corner": [2, 7, 2], "operation": "join", "name": "Post"}));
-    let mids = json!([[2, 7, 7], [16, 7, 7], [2, 13, 7], [16, 13, 7]]);
-    run(&mut s, "solid.fillet", json!({"edges": mids, "radius": 3.5, "fit": "reduce", "name": "Round"}));
-    run(&mut s, "solid.pattern.rectangular", json!({"features": ["Post", "Round"], "dir1": [1, 0, 0], "count1": 3, "spacing1": 20}));
-    let expect = 60.0 * 20.0 * 2.0 + 3.0 * (840.0 - (4.0 - PI) * 9.0 * 10.0);
-    assert!(rel(volume(&mut s), expect) < 2e-4, "{} vs {expect}", volume(&mut s));
+    run(&mut s, "solid.box", json!({"length": 60, "width": 20, "height": 8}));
+    run(&mut s, "solid.box", json!({"corner": [2, -1, 3], "length": 6, "width": 22, "height": 6, "operation": "cut", "name": "Slot"}));
+    let floor = json!([[2, 10, 3], [8, 10, 3]]);
+    let out = run(&mut s, "solid.fillet", json!({"edges": floor, "radius": 3.5, "fit": "reduce", "name": "Round"}));
+    assert_eq!(out["radius_applied"].as_f64(), Some(3.0), "{out}");
+    run(&mut s, "solid.pattern.rectangular", json!({"features": ["Slot", "Round"], "dir1": [1, 0, 0], "count1": 3, "spacing1": 20}));
+    let expect = 60.0 * 20.0 * 8.0 + 3.0 * (-6.0 * 20.0 * 5.0 + 2.0 * 9.0 * (1.0 - PI / 4.0) * 20.0);
+    assert!(rel(volume(&mut s), expect) < 1e-9, "{} vs {expect}", volume(&mut s));
 }
 
 #[test]
