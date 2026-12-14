@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1500" height="860" viewBox="0 0 1500 860">
+  <title>Artboard 1</title>
+  <metadata>
+    <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/">
+      <rdf:Description rdf:about="">
+        <dc:format>image/svg+xml</dc:format>
+        <dc:title>A drafted side stopping a hair inside a box&apos;s wall</dc:title>
+        <dc:date>2026-12-14T00:00:00Z</dc:date>
+      </rdf:Description>
+    </rdf:RDF>
+  </metadata>
+  <g id="Layer_1" data-name="Layer 1">
+    <rect x="0" y="0" width="1500" height="860" fill="#ffffff"/>
+    <text transform="matrix(1 0 0 1 40 45)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000"><tspan x="0" y="0">A drafted side that stops a hair inside the other body&apos;s wall: two strips, classified by the side each lies on</tspan></text>
+    <text transform="matrix(1 0 0 1 40 72)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">A 60 x 40 x 25 block, its sides drafted to lean in by s = (3 + g) / 25, less the box over [3, 57] x [3, 37] from z = 3 to 28. Tolerance 1e-5; g from 5e-6 to 2e-5 failed.</tspan></text>
+    <text transform="matrix(1 0 0 1 50 125)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" font-weight="bold" fill="#000000"><tspan x="0" y="0">1. the section at the side, to scale</tspan></text>
+    <polygon points="110,700 290,700 290,200 170,200" fill="#eeeeee" stroke="#000000" stroke-width="1.5" stroke-miterlimit="10"/>
+    <line x1="110" y1="700" x2="170" y2="200" fill="none" stroke="#b2381f" stroke-width="2" stroke-miterlimit="10"/>
+    <polygon points="170,640 290,640 290,140 170,140" fill="none" stroke="#1f6fb2" stroke-width="1.5" stroke-miterlimit="10" stroke-dasharray="5 3"/>
+    <text transform="matrix(1 0 0 1 22 414)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#b2381f"><tspan x="0" y="0">drafted side (A)</tspan></text>
+    <line x1="90" y1="420" x2="143.6" y2="420" fill="none" stroke="#b2381f" stroke-miterlimit="10"/>
+    <text transform="matrix(1 0 0 1 178 160)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#1f6fb2"><tspan x="0" y="0">box B, its wall x = 3</tspan></text>
+    <text transform="matrix(1 0 0 1 190 500)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#555555"><tspan x="0" y="0">the block A</tspan></text>
+    <circle cx="170" cy="200" r="4" fill="#000000"/>
+    <line x1="172" y1="198" x2="1008" y2="326" fill="none" stroke="#555555" stroke-miterlimit="10" stroke-dasharray="4 3"/>
+    <text transform="matrix(1 0 0 1 92 728)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#555555"><tspan x="0" y="0">the top edge stops g inside the wall; enlarged on the right</tspan></text>
+    <text transform="matrix(1 0 0 1 560 125)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" font-weight="bold" fill="#000000"><tspan x="0" y="0">2. the crossing, enlarged (x five times more than z)</tspan></text>
+    <line x1="900" y1="690" x2="900" y2="258" fill="none" stroke="#1f6fb2" stroke-width="2" stroke-miterlimit="10"/>
+    <line x1="828" y1="650" x2="1020" y2="330" fill="none" stroke="#b2381f" stroke-width="2" stroke-miterlimit="10"/>
+    <line x1="1020" y1="330" x2="1212" y2="330" fill="none" stroke="#b2381f" stroke-width="2" stroke-miterlimit="10"/>
+    <polygon points="900,530 1020,330 900,330" fill="#f4dcd6"/>
+    <line x1="900" y1="530" x2="1020" y2="330" fill="none" stroke="#b2381f" stroke-width="4" stroke-miterlimit="10"/>
+    <line x1="900" y1="530" x2="900" y2="330" fill="none" stroke="#1f6fb2" stroke-width="4" stroke-miterlimit="10"/>
+    <circle cx="900" cy="530" r="5" fill="#000000"/>
+    <circle cx="1020" cy="330" r="5" fill="#000000"/>
+    <circle cx="900" cy="330" r="4" fill="#1f6fb2"/>
+    <text transform="matrix(1 0 0 1 918 580)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" font-weight="bold" fill="#000000"><tspan x="0" y="0">the crossing line, g / s = 8.3e-5 below the top</tspan></text>
+    <text transform="matrix(1 0 0 1 972 248.4)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" font-weight="bold" fill="#000000"><tspan x="0" y="0">the top edge, g = 1e-5 inside the wall: imprinted on it</tspan></text>
+    <text transform="matrix(1 0 0 1 972 267.6)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">(within the two tolerances added)</tspan></text>
+    <line x1="1014" y1="282" x2="1020" y2="322.8" fill="none" stroke="#555555" stroke-miterlimit="10"/>
+    <text transform="matrix(1 0 0 1 1020 420)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" font-weight="bold" fill="#b2381f"><tspan x="0" y="0">A&apos;s strip: inside B</tspan></text>
+    <text transform="matrix(1 0 0 1 1020 440)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#b2381f"><tspan x="0" y="0">(on B&apos;s side of the wall, within g of it)</tspan></text>
+    <text transform="matrix(1 0 0 1 594 420)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" font-weight="bold" fill="#1f6fb2"><tspan x="0" y="0">B&apos;s strip: outside A</tspan></text>
+    <text transform="matrix(1 0 0 1 594 440)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#1f6fb2"><tspan x="0" y="0">(on the far side of A&apos;s side)</tspan></text>
+    <line x1="732" y1="424" x2="890.4" y2="424" fill="none" stroke="#1f6fb2" stroke-miterlimit="10"/>
+    <text transform="matrix(1 0 0 1 1032 678)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#555555"><tspan x="0" y="0">A below the crossing: outside B, kept</tspan></text>
+    <text transform="matrix(1 0 0 1 594 678)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#555555"><tspan x="0" y="0">B&apos;s wall below: inside A, kept</tspan></text>
+    <text transform="matrix(1 0 0 1 1104 354)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#555555"><tspan x="0" y="0">A&apos;s top: inside B</tspan></text>
+    <text transform="matrix(1 0 0 1 594 306)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#555555"><tspan x="0" y="0">between them: outside A, inside B</tspan></text>
+    <line x1="786" y1="324" x2="930" y2="380" fill="none" stroke="#555555" stroke-miterlimit="10"/>
+    <text transform="matrix(1 0 0 1 40 770)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" font-weight="bold" fill="#b2381f"><tspan x="0" y="0">main: the radial sector at the top edge, stepped off along A&apos;s strip, reads past the crossing (where A is outside B); both strips kept, four faces at the crossing line, the merge refused.</tspan></text>
+    <text transform="matrix(1 0 0 1 40 794)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" font-weight="bold" fill="#1f6fb2"><tspan x="0" y="0">this PR: a plane strip whose vertices all lie within the intersection tolerance of the other plane, on one side, with an edge on it, takes the class of that side: both strips dropped by a cut.</tspan></text>
+    <text transform="matrix(1 0 0 1 40 818)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">solidcore-ops boolean.rs a_drafted_block_less_a_box_whose_walls_its_top_stops_a_hair_inside: 144 rows (3 scales, 2 poses, 8 gaps, cut, union, intersection);</tspan></text>
+    <text transform="matrix(1 0 0 1 40 838)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">main fails 54 (30 cuts, 11 intersections, 13 unions), this PR 3 (the union at g exactly 2e-5, open).</tspan></text>
+  </g>
+</svg>

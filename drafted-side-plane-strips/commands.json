@@ -1,0 +1,1251 @@
+[
+ {
+  "command": "file.new",
+  "params": {
+   "name": "A drafted side stopping a hair inside a box's wall",
+   "width": 1500,
+   "height": 860,
+   "units": "Points",
+   "backgroundContents": "white",
+   "created": 1797206400
+  }
+ },
+ {
+  "command": "shape.rectangle",
+  "params": {
+   "x": 0,
+   "y": 0,
+   "width": 1500,
+   "height": 860
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$1.id",
+   "color": "#ffffff"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$1.id",
+   "none": true
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40,
+   "y": 45,
+   "text": "A drafted side that stops a hair inside the other body's wall: two strips, classified by the side each lies on",
+   "size": 20,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$4.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40,
+   "y": 72,
+   "text": "A 60 x 40 x 25 block, its sides drafted to lean in by s = (3 + g) / 25, less the box over [3, 57] x [3, 37] from z = 3 to 28. Tolerance 1e-5; g from 5e-6 to 2e-5 failed.",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$6.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 50,
+   "y": 125,
+   "text": "1. the section at the side, to scale",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$8.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 110.0,
+     "y": 700.0
+    },
+    {
+     "x": 290.0,
+     "y": 700.0
+    },
+    {
+     "x": 290.0,
+     "y": 200.0
+    },
+    {
+     "x": 170.0,
+     "y": 200.0
+    }
+   ],
+   "closed": true
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$10.id",
+   "color": "#eeeeee"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$10.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$10.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 110.0,
+     "y": 700.0
+    },
+    {
+     "x": 170.0,
+     "y": 200.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$14.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$14.id",
+   "color": "#b2381f"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$14.id",
+   "weight": 2.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 170.0,
+     "y": 640.0
+    },
+    {
+     "x": 290.0,
+     "y": 640.0
+    },
+    {
+     "x": 290.0,
+     "y": 140.0
+    },
+    {
+     "x": 170.0,
+     "y": 140.0
+    }
+   ],
+   "closed": true
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$18.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$18.id",
+   "color": "#1f6fb2"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$18.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [
+    5,
+    3
+   ],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 22.0,
+   "y": 414.0,
+   "text": "drafted side (A)",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#b2381f",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$22.id",
+   "fill": "#b2381f",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 90.0,
+     "y": 420.0
+    },
+    {
+     "x": 143.6,
+     "y": 420.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$24.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$24.id",
+   "color": "#b2381f"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$24.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 178.0,
+   "y": 160.0,
+   "text": "box B, its wall x = 3",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#1f6fb2",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$28.id",
+   "fill": "#1f6fb2",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 190.0,
+   "y": 500.0,
+   "text": "the block A",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#555555",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$30.id",
+   "fill": "#555555",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "shape.ellipse",
+  "params": {
+   "x": 166.0,
+   "y": 196.0,
+   "width": 8.0,
+   "height": 8.0
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$32.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$32.id",
+   "none": true
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 172.0,
+     "y": 198.0
+    },
+    {
+     "x": 1008.0,
+     "y": 326.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$35.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$35.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$35.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [
+    4,
+    3
+   ],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 92.0,
+   "y": 728.0,
+   "text": "the top edge stops g inside the wall; enlarged on the right",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#555555",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$39.id",
+   "fill": "#555555",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 560,
+   "y": 125,
+   "text": "2. the crossing, enlarged (x five times more than z)",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$41.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 900.0,
+     "y": 690.0
+    },
+    {
+     "x": 900.0,
+     "y": 258.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$43.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$43.id",
+   "color": "#1f6fb2"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$43.id",
+   "weight": 2.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 828.0,
+     "y": 650.0
+    },
+    {
+     "x": 1020.0,
+     "y": 330.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$47.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$47.id",
+   "color": "#b2381f"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$47.id",
+   "weight": 2.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 1020.0,
+     "y": 330.0
+    },
+    {
+     "x": 1212.0,
+     "y": 330.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$51.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$51.id",
+   "color": "#b2381f"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$51.id",
+   "weight": 2.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 900.0,
+     "y": 530.0
+    },
+    {
+     "x": 1020.0,
+     "y": 330.0
+    },
+    {
+     "x": 900.0,
+     "y": 330.0
+    }
+   ],
+   "closed": true
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$55.id",
+   "color": "#f4dcd6"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$55.id",
+   "none": true
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 900.0,
+     "y": 530.0
+    },
+    {
+     "x": 1020.0,
+     "y": 330.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$58.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$58.id",
+   "color": "#b2381f"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$58.id",
+   "weight": 4.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 900.0,
+     "y": 530.0
+    },
+    {
+     "x": 900.0,
+     "y": 330.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$62.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$62.id",
+   "color": "#1f6fb2"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$62.id",
+   "weight": 4.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "shape.ellipse",
+  "params": {
+   "x": 895.0,
+   "y": 525.0,
+   "width": 10.0,
+   "height": 10.0
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$66.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$66.id",
+   "none": true
+  }
+ },
+ {
+  "command": "shape.ellipse",
+  "params": {
+   "x": 1015.0,
+   "y": 325.0,
+   "width": 10.0,
+   "height": 10.0
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$69.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$69.id",
+   "none": true
+  }
+ },
+ {
+  "command": "shape.ellipse",
+  "params": {
+   "x": 896.0,
+   "y": 326.0,
+   "width": 8.0,
+   "height": 8.0
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$72.id",
+   "color": "#1f6fb2"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$72.id",
+   "none": true
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 918.0,
+   "y": 580.0,
+   "text": "the crossing line, g / s = 8.3e-5 below the top",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$75.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 972.0,
+   "y": 248.4,
+   "text": "the top edge, g = 1e-5 inside the wall: imprinted on it",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$77.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 972.0,
+   "y": 267.6,
+   "text": "(within the two tolerances added)",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$79.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 1014.0,
+     "y": 282.0
+    },
+    {
+     "x": 1020.0,
+     "y": 322.8
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$81.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$81.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$81.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 1020.0,
+   "y": 420.0,
+   "text": "A's strip: inside B",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#b2381f",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$85.id",
+   "fill": "#b2381f",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 1020.0,
+   "y": 440.0,
+   "text": "(on B's side of the wall, within g of it)",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#b2381f",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$87.id",
+   "fill": "#b2381f",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 594.0,
+   "y": 420.0,
+   "text": "B's strip: outside A",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#1f6fb2",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$89.id",
+   "fill": "#1f6fb2",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 594.0,
+   "y": 440.0,
+   "text": "(on the far side of A's side)",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#1f6fb2",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$91.id",
+   "fill": "#1f6fb2",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 732.0,
+     "y": 424.0
+    },
+    {
+     "x": 890.4,
+     "y": 424.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$93.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$93.id",
+   "color": "#1f6fb2"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$93.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 1032.0,
+   "y": 678.0,
+   "text": "A below the crossing: outside B, kept",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#555555",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$97.id",
+   "fill": "#555555",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 594.0,
+   "y": 678.0,
+   "text": "B's wall below: inside A, kept",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#555555",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$99.id",
+   "fill": "#555555",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 1104.0,
+   "y": 354.0,
+   "text": "A's top: inside B",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#555555",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$101.id",
+   "fill": "#555555",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 594.0,
+   "y": 306.0,
+   "text": "between them: outside A, inside B",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#555555",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$103.id",
+   "fill": "#555555",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 786.0,
+     "y": 324.0
+    },
+    {
+     "x": 930.0,
+     "y": 380.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$105.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$105.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$105.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40,
+   "y": 770,
+   "text": "main: the radial sector at the top edge, stepped off along A's strip, reads past the crossing (where A is outside B); both strips kept, four faces at the crossing line, the merge refused.",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#b2381f",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$109.id",
+   "fill": "#b2381f",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40,
+   "y": 794,
+   "text": "this PR: a plane strip whose vertices all lie within the intersection tolerance of the other plane, on one side, with an edge on it, takes the class of that side: both strips dropped by a cut.",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#1f6fb2",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$111.id",
+   "fill": "#1f6fb2",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40,
+   "y": 818,
+   "text": "solidcore-ops boolean.rs a_drafted_block_less_a_box_whose_walls_its_top_stops_a_hair_inside: 144 rows (3 scales, 2 poses, 8 gaps, cut, union, intersection);",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$113.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40,
+   "y": 838,
+   "text": "main fails 54 (30 cuts, 11 intersections, 13 unions), this PR 3 (the union at g exactly 2e-5, open).",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$115.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.fonts",
+  "params": {}
+ },
+ {
+  "command": "document.save",
+  "params": {
+   "path": "/home/davo/fig/strips/drafted-side-plane-strips/drafted-side-plane-strips.vectorcraft",
+   "format": "vectorcraft",
+   "compress": false,
+   "preview": false,
+   "pdfCompatible": false,
+   "modified": 1797206400
+  }
+ },
+ {
+  "command": "document.export",
+  "params": {
+   "path": "/home/davo/fig/strips/drafted-side-plane-strips/drafted-side-plane-strips.png",
+   "format": "png",
+   "scale": 1.5,
+   "background": "white",
+   "artboard": 0
+  }
+ }
+]
