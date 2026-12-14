@@ -99,6 +99,14 @@ Each entry says:
 - **Decided:** Brett, 2026-12-13 (scx row PF3801, relayed by scx, via the coordinator).
 - **Status:** decided; scx builds it.
 
+### 43. Thicken folds adjacent coplanar rim walls into one face
+- **Before:** solidcore gave a wall face per rim edge of a thickened sheet. A finished Forms open box (40 mm, its top deleted) thickened by -0.8 mm had four coplanar faces round its lip: 14 faces, 28 edges, 16 vertices.
+- **Now:** where the walls of adjacent rim edges lie in one plane they are one planar face. The open box's lip is one flat ring face: 11 faces, 24 edges, 16 vertices, one shell. Walls that are not coplanar stay separate (scx's bent flange 10/24/16 and sculpted sheet 9/19/12, as on scx main).
+- **Decided:** Brett, 2026-12-14, option A ("thicken rim walls, final"), via scx row PF3141(a).
+- **Why:** one plane is one face; four coplanar strips add seams nobody drew.
+- **Tracking:** scx PF3141(a) (14562f97e, gate 836). Test change: engine `forms_prototype::tests::a_finished_open_box_thickens_into_a_closed_wall` (14/28/16 to 11/24/16, derivation in the test). It stays ignored: at gate 836 the thicken is built but the check refuses 8 rim edges (EdgeOffFace about 6.8e-4 mm against 1e-5), a new finding for scx. No other SolidCraft test asserts the bent-flange or sculpted-sheet counts.
+- **Status:** decided; the test's counts follow it at gate 836, and it runs again once scx's check passes the box.
+
 ## Checking and certainty
 
 ### 7. Check scope: per-feature checks are cheaper, and the full check warns at save and export

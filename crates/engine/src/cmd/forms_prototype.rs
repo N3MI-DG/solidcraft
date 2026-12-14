@@ -7109,7 +7109,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "scx PF3141"]
+    #[ignore = "scx PF3141(a) at gate 836: the thicken builds, but its check refuses 8 rim edges (EdgeOffFace about 6.8e-4 mm, allowed 1e-5)"]
     fn a_finished_open_box_thickens_into_a_closed_wall() {
         // #24961
         let mut s = Session::default();
@@ -7119,7 +7119,13 @@ mod tests {
         s.execute("surface.thicken", &json!({"bodies":["Body1"],"thickness":-0.8})).unwrap();
         let measured = s.execute("inspect.measure", &json!({})).unwrap();
         let wall = measured["bodies"].as_array().unwrap().iter().find(|b| b["closed"] == true).cloned().unwrap_or_default();
-        // Five patches, their offsets and the four strips round the rim.
-        assert_eq!(wall["kernel"], json!({"faces": 14, "edges": 28, "vertices": 16, "shells": 1}), "{measured}");
+        // Five patches, their offsets and one flat ring round the rim (decision 43).
+        // Test change (decision 43, scx PF3141(a)): the four rim walls lie in the rim's plane
+        // and meet edge to edge, so they fold into one planar ring face with two loops (14
+        // faces to 11). Edges: each side has the box's 8 edges below the rim and the 4 rim
+        // edges, 12 each, and the ring adds none, so 24 (the 4 seams between rim strips are
+        // gone, 28 to 24). Vertices: 8 each side, 16, unchanged. Euler-Poincare for one shell
+        // of genus 0 with the ring's one inner loop: 16 - 24 + 11 - 1 = 2.
+        assert_eq!(wall["kernel"], json!({"faces": 11, "edges": 24, "vertices": 16, "shells": 1}), "{measured}");
     }
 }
