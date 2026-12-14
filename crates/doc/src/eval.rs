@@ -571,6 +571,14 @@ impl ModelBody {
         found
     }
 
+    /// The body's tight exact box ([`kernel::Body::exact_bounds`], measured once per body; a
+    /// mesh body's is its triangles'), or scx's slightly larger certified box
+    /// ([`ModelBody::outline_bounds`]) where the tight one can't be measured. No mesh: what
+    /// decides whether a body moved since a pick.
+    pub fn tight_box(&self) -> solidcraft_geom::Aabb3 {
+        self.body.exact_bounds().unwrap_or_else(|_| self.outline_bounds())
+    }
+
     /// A box around the body without meshing it ([`Body::outline_bounds`]), worked out once.
     pub fn outline_bounds(&self) -> solidcraft_geom::Aabb3 {
         match self.outline.get_or_init(|| (self.body.clone(), self.body.outline_bounds())) {
@@ -14807,7 +14815,7 @@ pub fn edge_refs(st: &ModelState, body: &Option<crate::BodyName>, pts: &[Vec3]) 
     for (p, ti) in pts.iter().zip(on) {
         let found = seen.entry(ti).or_insert_with(|| {
             let mb = st.bodies.get(ti)?;
-            Some((mb.blend_edge_lines()?, mb.mesh().bounds()))
+            Some((mb.blend_edge_lines()?, mb.tight_box()))
         });
         let Some((edges, bb)) = found else { return Vec::new() };
         let e = edges.iter().min_by(|x, y| {
@@ -15428,7 +15436,9 @@ pub(crate) fn blend_edges_on(
         // The body changed since the pick: the pick may now sit at an end of the edge. `None`: no
         // box was saved with the pick.
         let moved_since = f.edge_refs.get(i).map(|r| {
-            let now = mb.mesh().bounds();
+            // The exact box, as `edge_refs` saves it. A box saved from a display mesh (before
+            // this) is within the mesh's chord (a thousandth of the size) of it: inside `tight`.
+            let now = mb.tight_box();
             let tight = (mb.body.size() * 2e-3).max(1e-3);
             now.min.dist(r.min) > tight || now.max.dist(r.max) > tight
         });
