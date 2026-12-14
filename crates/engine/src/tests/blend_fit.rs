@@ -1034,3 +1034,44 @@ fn a_round_ending_on_an_earlier_round_meshes_every_face_at_ultra() {
         assert!(meshed.iter().all(|&m| m), "faces left out of the mesh: {meshed:?}");
     });
 }
+
+/// scx PF3866: a 0.5 mm round along the floor a box cuts into a cylinder runs out as thin
+/// corner patches where the floor's straight sides meet the cylinder wall. Their nets meshed
+/// with holes. The display (the sampled one, behaviour decision 42) at every display quality
+/// and every refinement step a zoom can ask gives every face triangles, and the body notes no
+/// face the display left out.
+#[test]
+#[ignore = "scx PF4069 (PF3866 on our ladder): at gate 817 face 0 has no triangles (Defect(Refinement)) at Normal step 4, Fine steps 2-4 and Ultra steps 2-3, and Ultra step 4 runs past 300 s"]
+fn thin_round_corner_patches_mesh_every_face_at_every_quality_and_refinement() {
+    use crate::doc::display_quality::{DisplayQuality, MAX_REFINE};
+    solidcraft_kernel::rigor::following_designs(|| {
+        let mut s = Session::default();
+        run(&mut s, "solid.cylinder", json!({"radius": 29.786, "height": 10}));
+        run(&mut s, "solid.box", json!({"length": 54.8, "width": 45.6, "height": 10, "center": [0, 0, 11], "operation": "cut"}));
+        run(&mut s, "solid.fillet", json!({"faces": [[0, 0, 6]], "radius": 0.5}));
+        let state = s.model.state();
+        assert_eq!(state.bodies.len(), 1);
+        let mb = &state.bodies[0];
+        let mut holed = Vec::new();
+        for q in DisplayQuality::ALL {
+            for k in 0..=MAX_REFINE {
+                let Some((plan, _)) = mb.refined_display(q, k) else { panic!("{q:?} step {k}: no display") };
+                // The plan names faces by scx id, which can have gaps: each is mapped to the
+                // body's own face index.
+                let drawn: Vec<usize> = plan.faces.iter().filter(|f| !f.triangles.is_empty()).filter_map(|f| mb.body.face_of_plan(f.face)).collect();
+                let left_out: Vec<usize> = (0..mb.body.face_count()).filter(|f| !drawn.contains(f)).collect();
+                if !left_out.is_empty() || !plan.unmeshed.is_empty() {
+                    holed.push(format!("{q:?} step {k}: faces with no triangles {left_out:?}, unmeshed {:?}", plan.unmeshed));
+                }
+            }
+        }
+        let notes = mb.body.display_holes();
+        assert!(
+            holed.is_empty() && notes.is_empty(),
+            "{} of {} displays left faces out:\n{}\nthe body notes: {notes:?}",
+            holed.len(),
+            DisplayQuality::ALL.len() * usize::from(MAX_REFINE + 1),
+            holed.join("\n")
+        );
+    });
+}
