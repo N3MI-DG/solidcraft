@@ -687,4 +687,27 @@ mod tests {
         #[cfg(not(target_arch = "wasm32"))]
         assert_eq!(lod.jobs[0].key.0, body_id(&b).0, "the larger error first");
     }
+
+    /// Behaviour decision 45 (scx PF3866): a refinement whose sampled display takes past its
+    /// budget leaves the body drawn at the step it has, and no plan of it is made proved; asked
+    /// again, the step is not tried, until the body changes.
+    #[test]
+    fn a_refinement_past_its_budget_keeps_the_step_drawn_and_proves_nothing() {
+        let b = cylinder();
+        let q = DisplayQuality::Normal;
+        let mut lod = Lod::default();
+        assert!(lod.force(&b, q, 1), "step 1 is made");
+        let held = solidcraft_engine::doc::hold_sampled_display_for_tests(&b);
+        assert!(!lod.force(&b, q, 2), "step 2 takes past its budget");
+        drop(held);
+        assert_eq!(lod.step(&b), 1, "the coarser step stays drawn");
+        assert!(lod.refined(&b, q).is_some());
+        let began = std::time::Instant::now();
+        assert!(!lod.force(&b, q, 2), "not tried again");
+        assert!(began.elapsed() < std::time::Duration::from_secs(4), "answered without another budget");
+        assert_eq!(b.body.display_plans_made().0, 0, "nothing proved for the display");
+        let changed = cylinder();
+        assert!(lod.force(&changed, q, 2), "a changed body is refined again");
+        assert_eq!(changed.body.display_plans_made().0, 0);
+    }
 }

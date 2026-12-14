@@ -33,6 +33,9 @@ pub(super) struct PlacedMesh {
     /// The definition's sampled displays by display quality (its own cells), which its display
     /// plans, plan meshes and reference mesh are (behaviour decision 42).
     sampled: SampledCells,
+    /// The definition's refinement steps refused (behaviour decision 45), which every placement
+    /// shares.
+    refine_refused: RefineRefused,
     /// The definition's own opposite hand: a copy of a copy is a rigid move of that.
     opposite_hand: Arc<OnceLock<OppositeHand>>,
     transform: crate::Mat,
@@ -84,6 +87,7 @@ impl PlacedMesh {
                 plans: original.plans.clone(),
                 plan_meshes: original.plan_meshes.clone(),
                 sampled: original.sampled.clone(),
+                refine_refused: original.refine_refused.clone(),
                 opposite_hand: original.opposite_hand.clone(),
                 transform: crate::mat_mul(transform, &original.transform),
                 tolerance: original.tolerance,
@@ -94,6 +98,7 @@ impl PlacedMesh {
                 plans: source.plan.clone(),
                 plan_meshes: source.plan_mesh.clone(),
                 sampled: source.sampled.clone(),
+                refine_refused: source.refine_refused.clone(),
                 opposite_hand: source.opposite_hand.clone(),
                 transform: *transform,
                 tolerance: source.display_tol(),
@@ -109,6 +114,11 @@ impl PlacedMesh {
     /// The definition's display cells, whose address is [`PlacedMesh::definition_id`].
     pub(super) fn definition_cell(&self) -> Arc<OnceLock<Arc<Mesh>>> {
         self.mesh.clone()
+    }
+
+    /// The definition's refinement steps refused ([`ModelBody::refined_source`]).
+    pub(super) fn refine_refused(&self) -> &RefineRefused {
+        &self.refine_refused
     }
 
     /// Whether the definition's reference mesh is made.
@@ -220,6 +230,7 @@ impl ModelBody {
             self.plan = old.plan.clone();
             self.plan_mesh = old.plan_mesh.clone();
             self.sampled = old.sampled.clone();
+            self.refine_refused = old.refine_refused.clone();
             self.opposite_hand = old.opposite_hand.clone();
         }
     }
@@ -286,7 +297,8 @@ fn sampled_at(
                 body.sampled_display(&t).map_or(SampledWithin::None, SampledWithin::Made)
             };
             #[cfg(not(target_arch = "wasm32"))]
-            let outcome = within::sampled(body, Arc::as_ptr(cells) as usize, names, t, budget);
+            let outcome =
+                within::sampled(body, Arc::as_ptr(cells) as usize, names, t, budget, ("its sampled display", "drawn from its proved display"));
             let made = match &outcome {
                 SampledWithin::Made(made) => Some(made.clone()),
                 SampledWithin::None | SampledWithin::OverBudget | SampledWithin::Busy => None,
@@ -298,21 +310,58 @@ fn sampled_at(
     tried.unwrap_or_else(|| made.map_or(SampledWithin::None, SampledWithin::Made))
 }
 
-/// The sampled display of `body` at `t`, made now within `budget` and kept nowhere: a refined
-/// display ([`ModelBody::refined_source`]). `None` where the body has none or it took past its
-/// budget: the caller draws it proved, so it is logged.
-pub(super) fn sampled_once(body: &Body, id: usize, name: &str, t: kernel::MeshTolerance) -> Option<(Arc<TessPlan>, Arc<Mesh>)> {
+/// The refinement steps of a body whose sampled display failed or took past its budget, by
+/// display quality: the least such step at each (0: none). Behaviour decision 45.
+pub(super) type RefineRefused = Arc<[std::sync::atomic::AtomicU8; 4]>;
+
+/// `body`'s display refined `k` steps finer than `q` ([`ModelBody::refined_source`]): its sampled
+/// display at `t`, made now within `budget` and kept nowhere. Never proved (behaviour decision
+/// 45): `None` where the sampled display fails or takes past its budget, and the viewport keeps
+/// the coarser display it draws. That is noted in `refused` and logged once, naming the body and
+/// its part (`names`); from then on this step and every finer one at `q` answer `None` at once,
+/// untried, until the body changes (a changed body has cells of its own). `id` names the body
+/// for [`hold_sampled_display_for_tests`]. Not tried while [`MAX_ABANDONED`] sampled displays
+/// past their budget still run, which is not noted: a later ask tries it.
+pub(super) fn refined_sampled(
+    body: &Body,
+    id: usize,
+    (name, part): (&str, &str),
+    (q, k): (crate::display_quality::DisplayQuality, u8),
+    t: kernel::MeshTolerance,
+    budget: std::time::Duration,
+    refused: &RefineRefused,
+) -> Option<(Arc<TessPlan>, Arc<Mesh>)> {
+    use std::sync::atomic::Ordering;
+    let cell = refused.get(q.index())?;
+    let from = cell.load(Ordering::Acquire);
+    if from != 0 && k >= from {
+        log::debug!("{name}: not refined {k} steps; its sampled display refined {from} steps was not made");
+        return None;
+    }
     #[cfg(target_arch = "wasm32")]
     let made = {
-        let _ = id;
-        body.sampled_display(&t).map_or(SampledWithin::None, SampledWithin::Made)
+        let _ = (id, budget, part);
+        match body.sampled_display(&t) {
+            Ok(made) => SampledWithin::Made(made),
+            Err(e) => {
+                log::info!("{name} (part {part}): no sampled display refined {k} steps ({e}); kept at the coarser display drawn");
+                SampledWithin::None
+            }
+        }
     };
     #[cfg(not(target_arch = "wasm32"))]
-    let made = within::sampled(body, id, (name, name), t, SAMPLED_BUDGET);
+    let made = {
+        let what = format!("its sampled display refined {k} steps");
+        within::sampled(body, id, (name, part), t, budget, (&what, "kept at the coarser display drawn"))
+    };
     match made {
         SampledWithin::Made(sampled) => Some((Arc::clone(sampled.drawing_plan()), Arc::clone(sampled.drawing_mesh()))),
-        other => {
-            log::info!("{name}: no sampled display refined ({other:?}); drawn refined from its proved plan");
+        SampledWithin::Busy => {
+            log::debug!("{name}: not refined {k} steps now: sampled displays past their budget still run");
+            None
+        }
+        SampledWithin::None | SampledWithin::OverBudget => {
+            let _ = cell.try_update(Ordering::AcqRel, Ordering::Acquire, |was| (was == 0 || k < was).then_some(k));
             None
         }
     }
@@ -375,12 +424,21 @@ mod within {
     /// `body`'s sampled display at `t` within `budget`, made on a worker of its own; past the
     /// budget the worker is asked to stop and left to end on its own, counted until it does, and
     /// what it makes is not used. `id` names the body for [`HELD`]; `name` and `part` for the log.
-    pub(super) fn sampled(body: &kernel::Body, id: usize, (name, part): (&str, &str), t: kernel::MeshTolerance, budget: Duration) -> SampledWithin {
+    /// `what` names the display in the log, and `instead` what is drawn without it.
+    pub(super) fn sampled(
+        body: &kernel::Body,
+        id: usize,
+        (name, part): (&str, &str),
+        t: kernel::MeshTolerance,
+        budget: Duration,
+        (what, instead): (&str, &str),
+    ) -> SampledWithin {
         if ABANDONED.load(Ordering::Acquire) >= MAX_ABANDONED {
             return SampledWithin::Busy;
         }
         let worker_body = body.clone();
         let worker_name = name.to_string();
+        let worker_what = what.to_string();
         let worker_t = t;
         let stop = kernel::Stop::new();
         let handoff = Arc::new((Mutex::new(Handoff::Waiting), std::sync::Condvar::new()));
@@ -395,7 +453,7 @@ mod within {
             let Ok(mut h) = lock.lock() else { return };
             if matches!(*h, Handoff::Left) {
                 ABANDONED.fetch_sub(1, Ordering::AcqRel);
-                log::warn!("{worker_name}: its sampled display ended {:.1} s after it began, past its budget", started.elapsed().as_secs_f64());
+                log::warn!("{worker_name}: {worker_what} ended {:.1} s after it began, past its budget", started.elapsed().as_secs_f64());
                 return;
             }
             *h = Handoff::Done(made);
@@ -415,7 +473,7 @@ mod within {
                 match made {
                     Ok(made) => SampledWithin::Made(made),
                     Err(e) => {
-                        log::info!("{name}: no sampled display mesh ({e}); drawn from its proved display");
+                        log::info!("{name} (part {part}): {what} was not made ({e}); {instead}");
                         SampledWithin::None
                     }
                 }
@@ -424,10 +482,7 @@ mod within {
                 // Left to end on its own: asked to stop, and counted until it ends.
                 ABANDONED.fetch_add(1, Ordering::AcqRel);
                 stop.stop();
-                log::warn!(
-                    "{name} (part {part}): its sampled display took over its budget of {:.1} s; drawn from its proved display",
-                    budget.as_secs_f64()
-                );
+                log::warn!("{name} (part {part}): {what} took over its budget of {:.1} s; {instead}", budget.as_secs_f64());
                 SampledWithin::OverBudget
             }
         }
@@ -1181,6 +1236,57 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert!(stuck.iter().all(|b| b.sampled_display_made(q).is_none()), "nothing made late is kept");
+    }
+
+    /// Behaviour decision 45 (scx PF3866: a proved plan at a fine refinement never returned): a
+    /// refinement whose sampled display takes past its budget is `None`, so the viewport keeps
+    /// the coarser display it draws, and no plan of the body is ever made proved for it. That
+    /// step and the finer ones are not tried again while the body is unchanged, the coarser steps
+    /// still are, and a changed body is refined again. A body's first display past its budget is
+    /// still drawn from its proved plan (decisions 37 and 42).
+    #[test]
+    fn a_refinement_past_its_budget_keeps_the_coarser_display_and_proves_nothing() {
+        let q = crate::display_quality::DisplayQuality::Normal;
+        let budget = std::time::Duration::from_millis(50);
+        let generous = std::time::Duration::from_secs(120);
+        let before = abandoned_sampled_displays();
+        let let_go = || {
+            let began = std::time::Instant::now();
+            while abandoned_sampled_displays() > before {
+                assert!(began.elapsed().as_secs() < 60, "the left worker ends once let go");
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        };
+        let body = ModelBody::new("Corner".into(), kernel::sphere(Vec3::ZERO, 6.).unwrap(), 1);
+        let coarse = body.display_plan_at(q).unwrap();
+        assert_eq!(body.body.display_plans_made(), (0, 1), "drawn from its sampled display");
+        let held = hold_sampled_display_for_tests(&body);
+        assert!(body.refined_within(q, 2, budget).is_none(), "past its budget: no refinement");
+        drop(held);
+        let_go();
+        assert_eq!(body.body.display_plans_made().0, 0, "no proved plan was made in its place");
+        let sampled_made = body.body.display_plans_made().1;
+        for k in [2, 3] {
+            let began = std::time::Instant::now();
+            assert!(body.refined_within(q, k, generous).is_none(), "step {k} is not tried again");
+            assert!(began.elapsed() < std::time::Duration::from_secs(10), "answered at once");
+        }
+        assert_eq!(body.body.display_plans_made(), (0, sampled_made), "nothing planned for them");
+        assert!(Arc::ptr_eq(&body.display_plan_at(q).unwrap(), &coarse), "the coarser display stays");
+        assert!(body.refined_within(q, 1, generous).is_some(), "a coarser step is still refined");
+        assert_eq!(body.body.display_plans_made().0, 0, "sampled");
+        // The body changed (an edit makes a new one): refined again.
+        let changed = ModelBody::new("Corner".into(), kernel::sphere(Vec3::ZERO, 7.).unwrap(), 1);
+        assert!(changed.refined_within(q, 2, generous).is_some(), "a changed body is refined again");
+        assert_eq!(changed.body.display_plans_made(), (0, 1), "from its sampled display");
+        // A first display past its budget is still drawn proved.
+        let first = ModelBody::new("First".into(), kernel::sphere(Vec3::ZERO, 5.).unwrap(), 1);
+        let held = hold_sampled_display_for_tests(&first);
+        assert!(matches!(first.sampled_display_within(q, budget), SampledWithin::OverBudget));
+        drop(held);
+        let_go();
+        assert!(first.display_plan_at(q).is_some(), "drawn");
+        assert_eq!(first.body.display_plans_made().0, 1, "from its proved plan");
     }
 
     /// #3745: a highlight never waits for a body's plan mesh: the first ask starts it on a

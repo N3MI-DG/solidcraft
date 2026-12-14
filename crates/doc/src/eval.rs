@@ -145,6 +145,10 @@ pub struct ModelBody {
     /// drawn while the proved one is made in the background, never read by a decision. Shared
     /// like the mesh.
     sampled: Arc<[OnceLock<Option<kernel::SampledDisplay>>; 4]>,
+    /// The refinement steps whose sampled display failed or took past its budget, by display
+    /// quality ([`ModelBody::refined_source`], behaviour decision 45): not tried again while the
+    /// body is unchanged. Shared like the sampled displays.
+    refine_refused: placed_mesh::RefineRefused,
     /// Identity of this body's content for the evaluation cache: the key of the evaluation
     /// that produced it (kept while later features pass it through unchanged).
     key: u64,
@@ -414,6 +418,7 @@ impl ModelBody {
             plan: Arc::new(Default::default()),
             plan_mesh: Arc::new(Default::default()),
             sampled: Arc::new(Default::default()),
+            refine_refused: Arc::new(Default::default()),
             key: 0,
             names: Default::default(),
             made: Default::default(),
@@ -980,23 +985,28 @@ impl ModelBody {
     /// drawn from the one refinement ([`ModelBody::refined_in_place`]).
     ///
     /// Each step is the body's sampled display at the finer tolerance (`Proofs::Defer`,
-    /// behaviour decision 42), made within its budget; a body that has none, or whose sampled
-    /// display takes past its budget, is refined proved, logged.
+    /// behaviour decision 42), made within its budget ([`crate::SAMPLED_BUDGET`]). A refinement
+    /// is never made proved (behaviour decision 45): where the sampled display fails or takes past
+    /// its budget this is `None` and the viewport keeps the coarser display it draws, logged once
+    /// for the body and step. That step and every finer one at `q` are then not tried again while
+    /// the body is unchanged: asked again, this answers `None` at once.
     pub fn refined_source(&self, q: crate::display_quality::DisplayQuality, k: u8) -> Option<(Arc<TessPlan>, Arc<Mesh>)> {
-        let body = self.mesh_placement.as_deref().map_or(&self.body, placed_mesh::PlacedMesh::body);
+        self.refined_within(q, k, placed_mesh::SAMPLED_BUDGET)
+    }
+
+    /// [`ModelBody::refined_source`] with `budget` for its sampled display.
+    pub(crate) fn refined_within(&self, q: crate::display_quality::DisplayQuality, k: u8, budget: std::time::Duration) -> Option<(Arc<TessPlan>, Arc<Mesh>)> {
+        let (body, refused) = match self.mesh_placement.as_deref() {
+            Some(placed) => (placed.body(), placed.refine_refused()),
+            None => (&self.body, &self.refine_refused),
+        };
+        if body.is_mesh() {
+            // A mesh body has no surfaces to refine: it is drawn from its own triangles.
+            return None;
+        }
         let t = solidcraft_kernel::MeshTolerance { chord: q.refined_chord(body.size(), k), angle: Some(q.refined_angle(k)) };
-        if !body.is_mesh()
-            && let Some(sampled) = placed_mesh::sampled_once(body, Arc::as_ptr(&self.sampled) as usize, &self.name, t)
-        {
-            return Some(sampled);
-        }
-        match body.mesh_plan_and_mesh(&t) {
-            Ok((plan, mesh)) => Some((plan, Arc::new(mesh))),
-            Err(e) => {
-                log::debug!("{}: no display plan refined {k} steps ({e})", self.name);
-                None
-            }
-        }
+        let id = Arc::as_ptr(&self.sampled) as usize;
+        placed_mesh::refined_sampled(body, id, (&self.name, self.definition_name()), (q, k), t, budget, refused)
     }
 
     /// A refinement [`ModelBody::refined_source`] made, in this body's place: moved by its
