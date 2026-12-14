@@ -1,0 +1,1684 @@
+[
+ {
+  "command": "file.new",
+  "params": {
+   "name": "A shelled block's sides drafted past its inner walls",
+   "width": 1500,
+   "height": 900,
+   "units": "Points",
+   "backgroundContents": "white",
+   "created": 1797206400
+  }
+ },
+ {
+  "command": "shape.rectangle",
+  "params": {
+   "x": 0,
+   "y": 0,
+   "width": 1500,
+   "height": 900
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$1.id",
+   "color": "#ffffff"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$1.id",
+   "none": true
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40,
+   "y": 45,
+   "text": "A shelled block's sides drafted past its inner walls: fill the pocket, draft, cut the pocket again",
+   "size": 20,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$4.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40,
+   "y": 72,
+   "text": "Section y = 20 through the x = 0 side of the 60 x 40 x 25 block hollowed to walls 3 thick, its top open, its sides drafted about the base. To scale, drawn for w = -1 (lean s = 0.16); the issue's rows, w = 0 to -0.01, cross at the top instead.",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$6.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40.0,
+   "y": 125,
+   "text": "1. main: the local operation trims the top of the wall",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$8.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 540.0,
+   "y": 125,
+   "text": "2. this PR: the pocket filled, the faces drafted",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$10.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 1040.0,
+   "y": 125,
+   "text": "3. the pocket cut again, from its floor up past the top",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$12.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 110.0,
+     "y": 700.0
+    },
+    {
+     "x": 270.0,
+     "y": 700.0
+    },
+    {
+     "x": 270.0,
+     "y": 640.0
+    },
+    {
+     "x": 170.0,
+     "y": 640.0
+    },
+    {
+     "x": 170.0,
+     "y": 200.0
+    },
+    {
+     "x": 110.0,
+     "y": 200.0
+    }
+   ],
+   "closed": true
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$14.id",
+   "color": "#eeeeee"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$14.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$14.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 270.0,
+     "y": 700.0
+    },
+    {
+     "x": 270.0,
+     "y": 640.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$18.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$18.id",
+   "color": "#eeeeee"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$18.id",
+   "weight": 2.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 110.0,
+     "y": 700.0
+    },
+    {
+     "x": 190.0,
+     "y": 200.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$22.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$22.id",
+   "color": "#b2381f"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$22.id",
+   "weight": 2.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [
+    7,
+    4
+   ],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 110.0,
+     "y": 200.0
+    },
+    {
+     "x": 170.0,
+     "y": 200.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$26.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$26.id",
+   "color": "#1f6fb2"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$26.id",
+   "weight": 4.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 112.0,
+     "y": 176.0
+    },
+    {
+     "x": 189.0,
+     "y": 176.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$30.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$30.id",
+   "color": "#b2381f"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$30.id",
+   "weight": 2.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 189.0,
+     "y": 176.0
+    },
+    {
+     "x": 178.0,
+     "y": 180.95
+    },
+    {
+     "x": 178.0,
+     "y": 171.05
+    }
+   ],
+   "closed": true
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$34.id",
+   "color": "#b2381f"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$34.id",
+   "color": "#b2381f"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$34.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "shape.ellipse",
+  "params": {
+   "x": 165.5,
+   "y": 195.5,
+   "width": 9.0,
+   "height": 9.0
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$38.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$38.id",
+   "none": true
+  }
+ },
+ {
+  "command": "shape.ellipse",
+  "params": {
+   "x": 185.5,
+   "y": 195.5,
+   "width": 9.0,
+   "height": 9.0
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$41.id",
+   "color": "#b2381f"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$41.id",
+   "none": true
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 98.0,
+   "y": 152.0,
+   "text": "the top of the wall's outer end, trimmed to",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#b2381f",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$44.id",
+   "fill": "#b2381f",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 98.0,
+   "y": 166.0,
+   "text": "the drafted side, passes its inner end",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#b2381f",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$46.id",
+   "fill": "#b2381f",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 198.0,
+   "y": 208.0,
+   "text": "top of the wall:",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#b2381f",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$48.id",
+   "fill": "#b2381f",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 198.0,
+   "y": 222.0,
+   "text": "outer loop inside the inner,",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#b2381f",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$50.id",
+   "fill": "#b2381f",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 198.0,
+   "y": 236.0,
+   "text": "inside out (face test 37)",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#b2381f",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$52.id",
+   "fill": "#b2381f",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 178.0,
+   "y": 460.0,
+   "text": "inner wall",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#555555",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$54.id",
+   "fill": "#555555",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 194.0,
+   "y": 676.0,
+   "text": "floor",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#555555",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$56.id",
+   "fill": "#555555",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 18.0,
+   "y": 414.0,
+   "text": "drafted side",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#b2381f",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$58.id",
+   "fill": "#b2381f",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 88.0,
+     "y": 420.0
+    },
+    {
+     "x": 154.8,
+     "y": 420.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$60.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$60.id",
+   "color": "#b2381f"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$60.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 92.0,
+   "y": 724.0,
+   "text": "outer side x = 0",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#555555",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$64.id",
+   "fill": "#555555",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40.0,
+   "y": 760,
+   "text": "at w = 0 the ends meet: 'the walls would meet along a line';",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#b2381f",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$66.id",
+   "fill": "#b2381f",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40.0,
+   "y": 776,
+   "text": "further in: 'the drafted face would cut through the face'.",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#b2381f",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$68.id",
+   "fill": "#b2381f",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 610.0,
+     "y": 700.0
+    },
+    {
+     "x": 770.0,
+     "y": 700.0
+    },
+    {
+     "x": 770.0,
+     "y": 200.0
+    },
+    {
+     "x": 610.0,
+     "y": 200.0
+    }
+   ],
+   "closed": true
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$70.id",
+   "color": "#eeeeee"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$70.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$70.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 670.0,
+     "y": 640.0
+    },
+    {
+     "x": 770.0,
+     "y": 640.0
+    },
+    {
+     "x": 770.0,
+     "y": 200.0
+    },
+    {
+     "x": 670.0,
+     "y": 200.0
+    }
+   ],
+   "closed": true
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$74.id",
+   "color": "#dce9f5"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$74.id",
+   "color": "#1f6fb2"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$74.id",
+   "weight": 1.2,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [
+    5,
+    3
+   ],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 610.0,
+     "y": 700.0
+    },
+    {
+     "x": 690.0,
+     "y": 200.0
+    },
+    {
+     "x": 610.0,
+     "y": 200.0
+    }
+   ],
+   "closed": true
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$78.id",
+   "color": "#f4dcd6"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$78.id",
+   "color": "#b2381f"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$78.id",
+   "weight": 1.2,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 610.0,
+     "y": 700.0
+    },
+    {
+     "x": 690.0,
+     "y": 200.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$82.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$82.id",
+   "color": "#b2381f"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$82.id",
+   "weight": 2.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 780.0,
+   "y": 390.0,
+   "text": "P: the pocket, filled",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#1f6fb2",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$86.id",
+   "fill": "#1f6fb2",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 780.0,
+   "y": 404.0,
+   "text": "(the top of the wall run",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#1f6fb2",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$88.id",
+   "fill": "#1f6fb2",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 780.0,
+   "y": 418.0,
+   "text": "on across its mouth)",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#1f6fb2",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$90.id",
+   "fill": "#1f6fb2",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 592.0,
+   "y": 156.0,
+   "text": "W: what the draft",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#b2381f",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$92.id",
+   "fill": "#b2381f",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 592.0,
+   "y": 170.0,
+   "text": "takes away",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#b2381f",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$94.id",
+   "fill": "#b2381f",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 622.0,
+     "y": 270.0
+    },
+    {
+     "x": 602.0,
+     "y": 180.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$96.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$96.id",
+   "color": "#b2381f"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$96.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 638.0,
+   "y": 628.0,
+   "text": "O - W",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$100.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 540.0,
+   "y": 760,
+   "text": "O, the filled block, drafts as a plain block does: the local operation",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$102.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 540.0,
+   "y": 776,
+   "text": "trims its top, which keeps no inner loop to pass.",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$104.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 1110.0,
+     "y": 700.0
+    },
+    {
+     "x": 1270.0,
+     "y": 700.0
+    },
+    {
+     "x": 1270.0,
+     "y": 640.0
+    },
+    {
+     "x": 1170.0,
+     "y": 640.0
+    },
+    {
+     "x": 1170.0,
+     "y": 325.0
+    }
+   ],
+   "closed": true
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$106.id",
+   "color": "#eeeeee"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$106.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$106.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 1270.0,
+     "y": 700.0
+    },
+    {
+     "x": 1270.0,
+     "y": 640.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$110.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$110.id",
+   "color": "#eeeeee"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$110.id",
+   "weight": 2.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 1170.0,
+     "y": 640.0
+    },
+    {
+     "x": 1170.0,
+     "y": 140.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$114.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$114.id",
+   "color": "#1f6fb2"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$114.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [
+    5,
+    3
+   ],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 1170.0,
+     "y": 640.0
+    },
+    {
+     "x": 1270.0,
+     "y": 640.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$118.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$118.id",
+   "color": "#1f6fb2"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$118.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [
+    5,
+    3
+   ],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 1110.0,
+     "y": 200.0
+    },
+    {
+     "x": 1270.0,
+     "y": 200.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$122.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$122.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$122.id",
+   "weight": 0.8,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [
+    2,
+    3
+   ],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 1238.0,
+   "y": 190.0,
+   "text": "z = 25",
+   "size": 11,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#555555",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$126.id",
+   "fill": "#555555",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 1178.0,
+   "y": 156.0,
+   "text": "the pocket's prism, from its floor",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#1f6fb2",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$128.id",
+   "fill": "#1f6fb2",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 1178.0,
+   "y": 170.0,
+   "text": "up past the top",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#1f6fb2",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$130.id",
+   "fill": "#1f6fb2",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "shape.ellipse",
+  "params": {
+   "x": 1165.5,
+   "y": 320.5,
+   "width": 9.0,
+   "height": 9.0
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$132.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$132.id",
+   "none": true
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 1180.0,
+   "y": 321.0,
+   "text": "the wall ends in a knife edge where",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$135.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 1180.0,
+   "y": 335.0,
+   "text": "the drafted side meets the inner wall,",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$137.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 1180.0,
+   "y": 349.0,
+   "text": "z* = t / s = 18.75",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$139.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 1178.0,
+   "y": 676.0,
+   "text": "(O - W) - P = B - W",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$141.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 1040.0,
+   "y": 760,
+   "text": "The cut must take material and no more than the pocket holds;",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$143.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 1040.0,
+   "y": 776,
+   "text": "any failure leaves the first refusal standing.",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$145.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40,
+   "y": 822,
+   "text": "B the body, O the filled body, P the pocket (B = O - P), W what the draft takes away or adds. Leaning out, (O + W) - P = B + W, since W lies outside O.",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$147.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40,
+   "y": 846,
+   "text": "Block 60 x 40 x 25, walls 3, volume against the closed form: w = 0 -> 12408, -0.0001 -> 12407.7700076664, -1 -> 10683, -3 -> 8958. 36 of the issue's 48 rows build; w = -0.00002 (12 rows) is still refused: the cut's merge fails.",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#1f6fb2",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$149.id",
+   "fill": "#1f6fb2",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40,
+   "y": 870,
+   "text": "Values from the solidcore-ops test drafts::a_shelled_blocks_sides_drafted_past_its_walls_cut_them_down and solidcraft-cli on the issue's cases.",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$151.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.fonts",
+  "params": {}
+ },
+ {
+  "command": "document.save",
+  "params": {
+   "path": "/home/davo/fig/32349/draft-closed-off-pocket/draft-closed-off-pocket.vectorcraft",
+   "format": "vectorcraft",
+   "compress": false,
+   "preview": false,
+   "pdfCompatible": false,
+   "modified": 1797206400
+  }
+ },
+ {
+  "command": "document.export",
+  "params": {
+   "path": "/home/davo/fig/32349/draft-closed-off-pocket/draft-closed-off-pocket.png",
+   "format": "png",
+   "scale": 1.5,
+   "background": "white",
+   "artboard": 0
+  }
+ }
+]

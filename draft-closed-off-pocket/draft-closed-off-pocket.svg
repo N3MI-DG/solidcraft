@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1500" height="900" viewBox="0 0 1500 900">
+  <title>Artboard 1</title>
+  <metadata>
+    <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/">
+      <rdf:Description rdf:about="">
+        <dc:format>image/svg+xml</dc:format>
+        <dc:title>A shelled block&apos;s sides drafted past its inner walls</dc:title>
+        <dc:date>2026-12-14T00:00:00Z</dc:date>
+      </rdf:Description>
+    </rdf:RDF>
+  </metadata>
+  <g id="Layer_1" data-name="Layer 1">
+    <rect x="0" y="0" width="1500" height="900" fill="#ffffff"/>
+    <text transform="matrix(1 0 0 1 40 45)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000"><tspan x="0" y="0">A shelled block&apos;s sides drafted past its inner walls: fill the pocket, draft, cut the pocket again</tspan></text>
+    <text transform="matrix(1 0 0 1 40 72)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">Section y = 20 through the x = 0 side of the 60 x 40 x 25 block hollowed to walls 3 thick, its top open, its sides drafted about the base. To scale, drawn for w = -1 (lean s = 0.16); the issue&apos;s rows, w = 0 to -0.01, cross at the top instead.</tspan></text>
+    <text transform="matrix(1 0 0 1 40 125)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" font-weight="bold" fill="#000000"><tspan x="0" y="0">1. main: the local operation trims the top of the wall</tspan></text>
+    <text transform="matrix(1 0 0 1 540 125)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" font-weight="bold" fill="#000000"><tspan x="0" y="0">2. this PR: the pocket filled, the faces drafted</tspan></text>
+    <text transform="matrix(1 0 0 1 1040 125)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" font-weight="bold" fill="#000000"><tspan x="0" y="0">3. the pocket cut again, from its floor up past the top</tspan></text>
+    <polygon points="110,700 270,700 270,640 170,640 170,200 110,200" fill="#eeeeee" stroke="#000000" stroke-width="1.5" stroke-miterlimit="10"/>
+    <line x1="270" y1="700" x2="270" y2="640" fill="none" stroke="#eeeeee" stroke-width="2" stroke-miterlimit="10"/>
+    <line x1="110" y1="700" x2="190" y2="200" fill="none" stroke="#b2381f" stroke-width="2" stroke-miterlimit="10" stroke-dasharray="7 4"/>
+    <line x1="110" y1="200" x2="170" y2="200" fill="none" stroke="#1f6fb2" stroke-width="4" stroke-miterlimit="10"/>
+    <line x1="112" y1="176" x2="189" y2="176" fill="none" stroke="#b2381f" stroke-width="2" stroke-miterlimit="10"/>
+    <polygon points="189,176 178,180.95 178,171.05" fill="#b2381f" stroke="#b2381f" stroke-miterlimit="10"/>
+    <circle cx="170" cy="200" r="4.5" fill="#000000"/>
+    <circle cx="190" cy="200" r="4.5" fill="#b2381f"/>
+    <text transform="matrix(1 0 0 1 98 152)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#b2381f"><tspan x="0" y="0">the top of the wall&apos;s outer end, trimmed to</tspan></text>
+    <text transform="matrix(1 0 0 1 98 166)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#b2381f"><tspan x="0" y="0">the drafted side, passes its inner end</tspan></text>
+    <text transform="matrix(1 0 0 1 198 208)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" font-weight="bold" fill="#b2381f"><tspan x="0" y="0">top of the wall:</tspan></text>
+    <text transform="matrix(1 0 0 1 198 222)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#b2381f"><tspan x="0" y="0">outer loop inside the inner,</tspan></text>
+    <text transform="matrix(1 0 0 1 198 236)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#b2381f"><tspan x="0" y="0">inside out (face test 37)</tspan></text>
+    <text transform="matrix(1 0 0 1 178 460)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#555555"><tspan x="0" y="0">inner wall</tspan></text>
+    <text transform="matrix(1 0 0 1 194 676)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#555555"><tspan x="0" y="0">floor</tspan></text>
+    <text transform="matrix(1 0 0 1 18 414)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#b2381f"><tspan x="0" y="0">drafted side</tspan></text>
+    <line x1="88" y1="420" x2="154.8" y2="420" fill="none" stroke="#b2381f" stroke-miterlimit="10"/>
+    <text transform="matrix(1 0 0 1 92 724)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#555555"><tspan x="0" y="0">outer side x = 0</tspan></text>
+    <text transform="matrix(1 0 0 1 40 760)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#b2381f"><tspan x="0" y="0">at w = 0 the ends meet: &apos;the walls would meet along a line&apos;;</tspan></text>
+    <text transform="matrix(1 0 0 1 40 776)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#b2381f"><tspan x="0" y="0">further in: &apos;the drafted face would cut through the face&apos;.</tspan></text>
+    <rect x="610" y="200" width="160" height="500" fill="#eeeeee" stroke="#000000" stroke-miterlimit="10"/>
+    <polygon points="670,640 770,640 770,200 670,200" fill="#dce9f5" stroke="#1f6fb2" stroke-width="1.2" stroke-miterlimit="10" stroke-dasharray="5 3"/>
+    <polygon points="610,700 690,200 610,200" fill="#f4dcd6" stroke="#b2381f" stroke-width="1.2" stroke-miterlimit="10"/>
+    <line x1="610" y1="700" x2="690" y2="200" fill="none" stroke="#b2381f" stroke-width="2" stroke-miterlimit="10"/>
+    <text transform="matrix(1 0 0 1 780 390)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" font-weight="bold" fill="#1f6fb2"><tspan x="0" y="0">P: the pocket, filled</tspan></text>
+    <text transform="matrix(1 0 0 1 780 404)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#1f6fb2"><tspan x="0" y="0">(the top of the wall run</tspan></text>
+    <text transform="matrix(1 0 0 1 780 418)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#1f6fb2"><tspan x="0" y="0">on across its mouth)</tspan></text>
+    <text transform="matrix(1 0 0 1 592 156)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" font-weight="bold" fill="#b2381f"><tspan x="0" y="0">W: what the draft</tspan></text>
+    <text transform="matrix(1 0 0 1 592 170)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#b2381f"><tspan x="0" y="0">takes away</tspan></text>
+    <line x1="622" y1="270" x2="602" y2="180" fill="none" stroke="#b2381f" stroke-miterlimit="10"/>
+    <text transform="matrix(1 0 0 1 638 628)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" font-weight="bold" fill="#000000"><tspan x="0" y="0">O - W</tspan></text>
+    <text transform="matrix(1 0 0 1 540 760)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">O, the filled block, drafts as a plain block does: the local operation</tspan></text>
+    <text transform="matrix(1 0 0 1 540 776)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">trims its top, which keeps no inner loop to pass.</tspan></text>
+    <polygon points="1110,700 1270,700 1270,640 1170,640 1170,325" fill="#eeeeee" stroke="#000000" stroke-width="1.5" stroke-miterlimit="10"/>
+    <line x1="1270" y1="700" x2="1270" y2="640" fill="none" stroke="#eeeeee" stroke-width="2" stroke-miterlimit="10"/>
+    <line x1="1170" y1="640" x2="1170" y2="140" fill="none" stroke="#1f6fb2" stroke-width="1.5" stroke-miterlimit="10" stroke-dasharray="5 3"/>
+    <line x1="1170" y1="640" x2="1270" y2="640" fill="none" stroke="#1f6fb2" stroke-width="1.5" stroke-miterlimit="10" stroke-dasharray="5 3"/>
+    <line x1="1110" y1="200" x2="1270" y2="200" fill="none" stroke="#555555" stroke-width="0.8" stroke-miterlimit="10" stroke-dasharray="2 3"/>
+    <text transform="matrix(1 0 0 1 1238 190)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="11" fill="#555555"><tspan x="0" y="0">z = 25</tspan></text>
+    <text transform="matrix(1 0 0 1 1178 156)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" font-weight="bold" fill="#1f6fb2"><tspan x="0" y="0">the pocket&apos;s prism, from its floor</tspan></text>
+    <text transform="matrix(1 0 0 1 1178 170)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#1f6fb2"><tspan x="0" y="0">up past the top</tspan></text>
+    <circle cx="1170" cy="325" r="4.5" fill="#000000"/>
+    <text transform="matrix(1 0 0 1 1180 321)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" font-weight="bold" fill="#000000"><tspan x="0" y="0">the wall ends in a knife edge where</tspan></text>
+    <text transform="matrix(1 0 0 1 1180 335)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">the drafted side meets the inner wall,</tspan></text>
+    <text transform="matrix(1 0 0 1 1180 349)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">z* = t / s = 18.75</tspan></text>
+    <text transform="matrix(1 0 0 1 1178 676)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" font-weight="bold" fill="#000000"><tspan x="0" y="0">(O - W) - P = B - W</tspan></text>
+    <text transform="matrix(1 0 0 1 1040 760)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">The cut must take material and no more than the pocket holds;</tspan></text>
+    <text transform="matrix(1 0 0 1 1040 776)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">any failure leaves the first refusal standing.</tspan></text>
+    <text transform="matrix(1 0 0 1 40 822)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">B the body, O the filled body, P the pocket (B = O - P), W what the draft takes away or adds. Leaning out, (O + W) - P = B + W, since W lies outside O.</tspan></text>
+    <text transform="matrix(1 0 0 1 40 846)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" font-weight="bold" fill="#1f6fb2"><tspan x="0" y="0">Block 60 x 40 x 25, walls 3, volume against the closed form: w = 0 -&gt; 12408, -0.0001 -&gt; 12407.7700076664, -1 -&gt; 10683, -3 -&gt; 8958. 36 of the issue&apos;s 48 rows build; w = -0.00002 (12 rows) is still refused: the cut&apos;s merge fails.</tspan></text>
+    <text transform="matrix(1 0 0 1 40 870)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">Values from the solidcore-ops test drafts::a_shelled_blocks_sides_drafted_past_its_walls_cut_them_down and solidcraft-cli on the issue&apos;s cases.</tspan></text>
+  </g>
+</svg>
