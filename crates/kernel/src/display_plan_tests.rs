@@ -422,8 +422,9 @@ fn display_plans_stay_within_the_chord_tolerance() {
 /// chord proofs deferred) is the proved display's drawing in all but its triangles: closed, every
 /// face with triangles, the same edges in the same order with the same faces and seams, within
 /// the chord, its plan the one its mesh is of, and never the proved mesh itself (its own
-/// allocation, not kept as the body's mesh). Analytic faces keep their proved bounds, so these
-/// bodies defer nothing.
+/// allocation, not kept as the body's mesh). Its curved faces, analytic ones included, are held
+/// by measured sag as the pin's display samples them (scx PF4407), so each is named deferred;
+/// a plane's triangles are exact and are not.
 #[test]
 fn the_sampled_display_draws_the_body_as_the_proved_one_does() {
     let ball = ok(crate::sphere(Vec3::ZERO, 12.0));
@@ -448,7 +449,16 @@ fn the_sampled_display_draws_the_body_as_the_proved_one_does() {
         assert_eq!(m.seams, proved.seams, "{name}: the same seams");
         let chord = max_chord(body, m);
         assert!(chord <= tol * 1.05, "{name}: sampled chord {chord}");
-        assert_eq!(sampled.deferred_faces(), 0, "{name}: analytic faces are proved");
+        // Test change (scx PF4407, behaviour decision 20 amended): this read "analytic faces are
+        // proved", deferred_faces() == 0. scx now holds an analytic curved face's display
+        // triangles by the sag measured at sample points, as the pin's display does, and names
+        // every such face drawn as deferred; a plane's triangles are exact. So the faces deferred
+        // are the body's curved faces with triangles: the sphere's and the torus's one face each,
+        // and the pocketed sphere's sphere face, not the box's flat pocket walls. The chord
+        // assertion above still holds every face to the tolerance as drawn.
+        let curved_drawn = faces(m).iter().filter(|&&f| body.planar_face(f as usize).is_none()).count();
+        assert!(curved_drawn > 0, "{name}: a curved face is drawn");
+        assert_eq!(sampled.deferred_faces(), curved_drawn, "{name}: each curved face is held by measured sag, as the pin's display holds it");
         assert_eq!(sampled.drawing_plan().mesh.triangles.len(), m.triangles.len(), "{name}: the mesh is the plan's");
         let again = ok(body.sampled_display(&t));
         assert!(!std::sync::Arc::ptr_eq(again.drawing_mesh(), m), "{name}: made for drawing, kept by no cache a mesh is asked from");

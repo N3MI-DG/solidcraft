@@ -3,9 +3,9 @@
 //! (behaviour decision 20 in `docs/scx-behaviour-decisions.md`).
 //!
 //! It is scx's display plan under [`Proofs::Defer`] (`scx_tess::display_plan`, PF2835): the
-//! plan the GPU viewport draws, whose NURBS and procedural faces are held to the chord by the
-//! sag measured at sample points rather than by bounds proved over each face's net (most of a
-//! freeform body's planning time). Those faces are listed as deferred; a plan with none is
+//! plan the GPU viewport draws, whose curved faces (NURBS, procedural and, since scx PF4407, as
+//! the pin's, analytic) are held to the chord by the sag measured at sample points rather than
+//! by bounds proved over each face's net (most of a freeform body's planning time). Those faces are listed as deferred; a plan with none is
 //! proved throughout. Its accuracy is measured, not proved. It is its own type, never a [`Mesh`]
 //! or plan given out where one is asked for: the only ways to reach it are
 //! [`SampledDisplay::drawing_plan`] and [`SampledDisplay::drawing_mesh`], which
