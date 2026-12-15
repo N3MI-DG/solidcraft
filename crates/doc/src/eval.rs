@@ -648,9 +648,10 @@ impl ModelBody {
     /// curved face or edge turning more than [`kernel::DISPLAY_ANGLE`], so that a bend or a
     /// hole that is small beside the body is still drawn round.
     pub fn mesh(&self) -> Arc<Mesh> {
-        // The reference mesh, not the display plan: the model reads this mesh (holes finding
-        // their surface, picks naming their face, sketch planes). Sampled, as the display is
-        // (behaviour decision 49); a GPU viewport draws the plan ([`ModelBody::display_plan`]).
+        // From the reference mesher, not the display plan: the model reads this mesh (holes
+        // finding their surface, picks naming their face, sketch planes), and a different
+        // triangulation moved those and changed what designs build. A GPU viewport draws the
+        // plan ([`ModelBody::display_plan`]).
         if let Some(mesh) = self.mesh.get() {
             return mesh.clone();
         }
@@ -786,7 +787,7 @@ impl ModelBody {
                     // filled as it was.
                     let plan = self.display_plan_at(q)?;
                     // The sampled display's plan (behaviour decision 42): its own mesh, never the
-                    // reference mesh.
+                    // proved reference mesh.
                     if let Some(sampled) = placed_mesh::sampled_plan_mesh(&self.sampled, q, &plan) {
                         return Some(sampled);
                     }

@@ -2166,9 +2166,8 @@ impl Body {
         topology.face_count() * 2048 + topology.loop_places() * (512 + 96)
     }
 
-    /// The body's triangles, `t` from its exact surfaces: scx's display plan, sampled
-    /// (`Proofs::Defer`, behaviour decision 49; [`Body::proved_mesh`] for a certified export),
-    /// evaluated on the CPU, with its edges flagged for display (seams, tangent joins, protected creases).
+    /// The body's triangles, `t` from its exact surfaces: scx's display plan, evaluated on the
+    /// CPU, with its edges flagged for display (seams, tangent joins, protected creases).
     /// Triangles carry their face index and the edges their polylines, in the body's order;
     /// neighbouring faces share every boundary node, so the mesh is watertight wherever the
     /// B-rep is. A mesh body gives its own triangles.
@@ -2264,8 +2263,8 @@ impl Body {
         crate::mesh_cache::display_plan(self, t)
     }
 
-    /// The sampled display mesh at `t` ([`crate::SampledDisplay`]): what is drawn, never read by
-    /// a decision (the model reads [`Body::mesh`]). An error for a body
+    /// The sampled display mesh at `t` ([`crate::SampledDisplay`]): drawn while the proved mesh
+    /// ([`Body::mesh`]) is made in the background, never read by a decision. An error for a body
     /// that has none (a mesh body, one another kernel draws from its own triangles, a placed
     /// copy): it is drawn from the mesh it has.
     pub fn sampled_display(&self, t: &MeshTolerance) -> Result<crate::SampledDisplay> {
@@ -2284,28 +2283,6 @@ impl Body {
     /// gives at the plan's tolerance.
     pub fn mesh_of(&self, plan: &scx_tess::TessPlan) -> Result<Mesh> {
         self.flagged(crate::mesh_cache::mesh_of_plan(self, plan)?)
-    }
-
-    /// The body's triangles at `t` from a proved plan (`Proofs::Prove`, every chord bound
-    /// proved), flagged as [`Body::mesh`]'s are. Only for a certified export (behaviour decisions
-    /// 42 and 49): [`Body::mesh`] and everything the model reads are sampled. Neither kept nor
-    /// found in the meshes kept for [`Body::mesh`]. A mesh body and a body another kernel draws
-    /// from its own triangles give [`Body::mesh`]'s, as they have no plan to prove; a placed copy
-    /// gives its original's proved mesh, moved, as [`Body::mesh`] gives the original's.
-    pub fn proved_mesh(&self, t: &MeshTolerance) -> Result<Mesh> {
-        crate::profile::timed(crate::profile::Kind::Tessellate, "proved_mesh", || self.proved_mesh_untimed(t))
-    }
-
-    fn proved_mesh_untimed(&self, t: &MeshTolerance) -> Result<Mesh> {
-        if self.is_mesh() || crate::mesh_cache::held_triangles(self, t).is_some() {
-            return self.mesh_untimed(t);
-        }
-        if let Some((shared, m)) = self.display_of.as_deref()
-            && let Some(placed) = placed_mesh(&shared.original.proved_mesh_untimed(t)?, m)
-        {
-            return Ok(placed);
-        }
-        self.flagged(crate::mesh_cache::mesh_of_plan(self, &crate::mesh_cache::proved_plan(self, t)?)?)
     }
 
     /// The body meshed for export to `spec`, with what the tessellator reported about the faces:
