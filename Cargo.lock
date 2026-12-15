@@ -6054,6 +6054,7 @@ dependencies = [
  "scx-curve",
  "scx-local",
  "scx-make",
+ "scx-mass",
  "scx-num",
  "scx-nurbs",
  "scx-nurbs-surface",
