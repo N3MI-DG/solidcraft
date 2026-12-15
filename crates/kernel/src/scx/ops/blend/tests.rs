@@ -179,6 +179,7 @@ fn chamfered_rounded_block(d: f64) -> (Result<Body>, f64) {
 ///   still tangent to both straight sides (its centre is r + (d - r) s / d = s + rho(s) in from
 ///   each), and integral (4 - pi) r^2 (1 - s / d)^2 ds = (4 - pi) r^2 d / 3.
 ///   Both give (4 - pi)(2/3) r^3 at d = r.
+///
 /// With integral (L - 2s)(W - 2s) ds = L W d - (L + W) d^2 + 4 d^3 / 3, the chamfer takes away
 /// (L + W) d^2 - 4 d^3 / 3 - (4 - pi) r^2 d + that corner integral.
 fn chamfered_rounded_block_volume(d: f64) -> f64 {
