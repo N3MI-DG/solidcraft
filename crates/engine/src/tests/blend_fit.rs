@@ -951,8 +951,13 @@ fn a_sliver_rim_rounded_with_certify_off_meshes_every_face() {
         let body = &state.body("Body1").unwrap().body;
         assert!(body.validity().is_empty(), "{:?}", body.validity());
         let plan = body.mesh_plan(&solidcraft_kernel::display_tolerance(body.size())).unwrap();
-        let meshed = plan.faces_with_triangles(body.face_count());
-        assert!(meshed.iter().all(|&m| m), "faces left out of the mesh: {meshed:?}");
+        // The plan answers by face slot (a face id's index), and a body's live faces need not
+        // fill its slots: every live face's slot has triangles.
+        let faces = &body.ids().unwrap().faces;
+        let slots = faces.iter().map(|f| f.index() + 1).max().unwrap_or(0);
+        let has = plan.faces_with_triangles(slots);
+        let left_out: Vec<usize> = faces.iter().filter(|f| !has[f.index()]).map(|f| f.index()).collect();
+        assert!(left_out.is_empty(), "face slots left out of the mesh: {left_out:?} of {faces:?}");
     });
 }
 
@@ -1072,8 +1077,13 @@ fn a_round_ending_on_an_earlier_round_meshes_every_face_at_ultra() {
         let ultra = DisplayQuality::Ultra;
         let tolerance = solidcraft_kernel::MeshTolerance { chord: ultra.chord(body.size()), angle: Some(ultra.angle()) };
         let plan = body.mesh_plan(&tolerance).unwrap();
-        let meshed = plan.faces_with_triangles(body.face_count());
-        assert!(meshed.iter().all(|&m| m), "faces left out of the mesh: {meshed:?}");
+        // The plan answers by face slot (a face id's index), and a body's live faces need not
+        // fill its slots: every live face's slot has triangles.
+        let faces = &body.ids().unwrap().faces;
+        let slots = faces.iter().map(|f| f.index() + 1).max().unwrap_or(0);
+        let has = plan.faces_with_triangles(slots);
+        let left_out: Vec<usize> = faces.iter().filter(|f| !has[f.index()]).map(|f| f.index()).collect();
+        assert!(left_out.is_empty(), "face slots left out of the mesh: {left_out:?} of {faces:?}");
     });
 }
 
