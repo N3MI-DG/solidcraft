@@ -737,8 +737,18 @@ pub fn faces_within(b: &crate::ModelBody, p: Vec3, tolerance: f64) -> Vec<usize>
     (0..b.body.face_count()).filter(|&face| b.body.point_lies_on_face(face, p, tolerance).ok().flatten().is_some()).collect()
 }
 
-/// The face of `b` nearest `p` and how far it is, however far.
+/// The face of `b` nearest `p` and how far it is (up to a hundred times the body's size): by each
+/// face's exact distance, on its surface and trim ([`solidcraft_kernel::Body::nearest_face`]), the lower face
+/// of two equally near. A mesh body's by its triangles.
 pub fn nearest_face(b: &crate::ModelBody, p: Vec3) -> Option<(f64, usize)> {
+    if b.body.is_mesh() {
+        return nearest_mesh_body_face(b, p);
+    }
+    b.body.nearest_face(p)
+}
+
+/// The face of mesh body `b` nearest `p` and how far it is, however far, by its triangles.
+fn nearest_mesh_body_face(b: &crate::ModelBody, p: Vec3) -> Option<(f64, usize)> {
     let m = b.mesh();
     let mut best: Option<(f64, u32)> = None;
     for (t, f) in m.triangles.iter().zip(&m.tri_face) {

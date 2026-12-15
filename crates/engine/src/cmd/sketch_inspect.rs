@@ -265,22 +265,22 @@ fn min_of(teeth: &[(Vec3, f64, Vec3)]) -> Option<(f64, Vec3)> {
     teeth.iter().filter(|t| t.1.abs() > 1e-9).max_by(|a, b| a.1.abs().total_cmp(&b.1.abs())).map(|t| (1.0 / t.1.abs(), t.0))
 }
 
-/// The face of a body at `at` (nearest triangle): (body index, face index).
+/// The face of a body at `at`: (body index, face index), the face nearest it by its exact
+/// distance ([`solidcraft_doc::appearance::nearest_face`]; a mesh body's by its triangles), the
+/// first body's of two equally near. None past 1 mm.
 fn face_at(st: &solidcraft_doc::ModelState, at: Vec3) -> Option<(usize, u32)> {
     let mut best: Option<(f64, usize, u32)> = None;
     for (bi, b) in st.bodies.iter().enumerate() {
-        let m = b.mesh();
-        for (ti, t) in m.triangles.iter().enumerate() {
-            let [a, bb, c] = t.map(|i| m.positions.get(i as usize).copied().unwrap_or_default());
-            let d = at.dist(closest_on_triangle(at, a, bb, c));
-            if best.is_none_or(|x| d < x.0) {
-                best = Some((d, bi, m.tri_face.get(ti).copied().unwrap_or(0)));
-            }
+        let Some((d, f)) = solidcraft_doc::appearance::nearest_face(b, at) else { continue };
+        let Ok(f) = u32::try_from(f) else { continue };
+        if best.is_none_or(|x| d < x.0) {
+            best = Some((d, bi, f));
         }
     }
     best.filter(|b| b.0 < 1.0).map(|b| (b.1, b.2))
 }
 
+#[cfg(test)]
 fn closest_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
     // Project onto the plane, then clamp to the edges if outside.
     let n = (b - a).cross(c - a);

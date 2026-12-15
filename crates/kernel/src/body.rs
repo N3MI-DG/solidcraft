@@ -1312,6 +1312,30 @@ impl Body {
             .collect()
     }
 
+    /// For each edge of `self` (in its edge order), the faces it bounds (sorted, each once) and
+    /// its polyline within `chord` of its curve (empty where scx can't sample it): a display
+    /// mesh's `edge_faces` and `edges`, read from the B-rep with no face tessellated. A mesh
+    /// body's are its triangles' edges.
+    pub fn edge_faces_and_lines(&self, chord: f64) -> (Vec<Vec<u32>>, Vec<Vec<Vec3>>) {
+        if let Some(mb) = &self.mesh {
+            let m = mb.to_mesh();
+            return (m.edge_faces, m.edges);
+        }
+        let Some(ids) = self.ids() else { return (Vec::new(), Vec::new()) };
+        let topology = self.topology();
+        let sampler = self.edge_sampler(chord);
+        ids.edges
+            .iter()
+            .enumerate()
+            .map(|(i, &e)| {
+                let mut fs: Vec<u32> = topology.edge_faces(i).into_iter().filter_map(|f| u32::try_from(f).ok()).collect();
+                fs.sort_unstable();
+                fs.dedup();
+                (fs, self.edge_points_by(e, chord, sampler.as_ref()).unwrap_or_default())
+            })
+            .unzip()
+    }
+
     /// The polylines [`Body::edge_faces_and_points`] samples, for the edges `edges` alone (empty
     /// for an edge it can't sample or past the edges): what numbered same-named edges before
     /// decision 27, for working out the names a design saved then holds.
@@ -1490,7 +1514,7 @@ impl Body {
 
     /// The exact distance from `p` to each face whose box comes within `reach` of it, in face
     /// order.
-    fn face_distances_near(&self, p: Vec3, reach: f64) -> Result<Vec<(usize, f64)>> {
+    pub(crate) fn face_distances_near(&self, p: Vec3, reach: f64) -> Result<Vec<(usize, f64)>> {
         if self.is_mesh() {
             return Ok(Vec::new());
         }
@@ -2740,9 +2764,22 @@ impl Body {
         })
     }
 
-    /// Each face's area, centroid and plane normal (when flat), from its mesh at `tol`.
-    pub fn faces(&self, tol: f64) -> Result<Vec<FaceInfo>> {
-        let m = self.mesh(&MeshTolerance::chord(tol))?;
+    /// Each face's area, centroid and plane normal (when flat). A B-rep's are exact (no tolerance):
+    /// the area and its centroid integrated over the face's surface and trim
+    /// ([`Body::face_centroid`]), the outward normal of a face on a plane
+    /// (`scx_bodyq::face_plane_normal`). A face of no area has area 0 and its centroid at the
+    /// origin. A mesh body's are its triangles'.
+    pub fn faces(&self, _tol: f64) -> Result<Vec<FaceInfo>> {
+        let Some(mb) = &self.mesh else {
+            return (0..self.face_count())
+                .map(|index| {
+                    let (area, centroid) = self.face_centroid(index)?.unwrap_or((0.0, Vec3::ZERO));
+                    let plane_normal = self.face_plane_normal(index)?.map(|n| Vec3::new(n.value[0], n.value[1], n.value[2]));
+                    Ok(FaceInfo { index, area, centroid, plane_normal })
+                })
+                .collect();
+        };
+        let m = mb.to_mesh();
         let nf = self.face_count();
         let mut acc: Vec<(f64, Vec3, Vec3, bool)> = vec![(0.0, Vec3::ZERO, Vec3::ZERO, true); nf];
         for (t, f) in m.triangles.iter().zip(&m.tri_face) {
@@ -2773,8 +2810,15 @@ impl Body {
             .collect())
     }
 
-    /// The edge nearest `p` among the edges drawn within `tol`, and its distance.
+    /// The edge nearest `p` and its distance: for a B-rep, the exact distance to each edge's own
+    /// curve over its interval (`scx_bodyq::edge_distance`), the edges read nearest box first and
+    /// none whose box lies farther than the nearest found; an edge whose curve scx can't invert is
+    /// measured to its polyline within `tol`. Ties go to the lower index. A mesh body's edges are
+    /// its polylines.
     pub fn nearest_edge(&self, p: Vec3, tol: f64) -> Result<Option<(usize, f64)>> {
+        if self.mesh.is_none() && p.is_finite() {
+            return self.nearest_edge_exact(p, tol);
+        }
         let edges = self.edge_polylines(tol)?;
         let mut best: Option<(usize, f64)> = None;
         for (index, points) in edges.iter().enumerate() {
@@ -2785,6 +2829,48 @@ impl Body {
                         best = Some((index, d));
                     }
                 }
+            }
+        }
+        Ok(best)
+    }
+
+    /// [`Body::nearest_edge`] of a B-rep body, exactly.
+    fn nearest_edge_exact(&self, p: Vec3, tol: f64) -> Result<Option<(usize, f64)>> {
+        let body = self.scx()?;
+        let at = xp(p);
+        // Each edge by how near its box comes to `p`, a lower bound on its distance (scx's edge
+        // box holds the edge, grown by its accuracy); an edge with no box is read first.
+        let mut order: Vec<(f64, usize, EdgeId)> = body
+            .edges()
+            .enumerate()
+            .map(|(index, edge)| {
+                let below = edge.bounding_box().map_or(0.0, |b| {
+                    let (lo, hi) = (b.min(), b.max());
+                    let gap = |v: f64, l: f64, h: f64| (l - v).max(v - h).max(0.0);
+                    let d = Vec3::new(gap(p.x, lo.x, hi.x), gap(p.y, lo.y, hi.y), gap(p.z, lo.z, hi.z));
+                    if d.is_finite() { d.len() } else { 0.0 }
+                });
+                (below, index, edge.id())
+            })
+            .collect();
+        order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let mut best: Option<(usize, f64)> = None;
+        for (below, index, id) in order {
+            if best.is_some_and(|(_, d)| below > d) {
+                break;
+            }
+            let (mut budget, stop) = work();
+            let d = match scx_bodyq::edge_distance(body, id, at, &mut budget, &stop) {
+                Ok(d) if d.mm().is_finite() => d.mm(),
+                // A curve scx can't invert: its polyline within `tol`.
+                _ => self
+                    .edge_points(id, tol)?
+                    .windows(2)
+                    .filter_map(|w| Some(p.dist_to_segment(*w.first()?, *w.get(1)?)))
+                    .fold(f64::INFINITY, f64::min),
+            };
+            if d.is_finite() && best.is_none_or(|(bi, bd)| d < bd || (d == bd && index < bi)) {
+                best = Some((index, d));
             }
         }
         Ok(best)

@@ -64,9 +64,19 @@ pub struct EdgeHit {
 
 /// A body's edge names and face names, worked out once for every edge name looked up on it.
 pub(crate) struct BodyEdges {
-    pub(crate) mesh: Arc<Mesh>,
+    pub(crate) view: Arc<EdgeView>,
     edges: Arc<naming::EdgeNameIndex>,
     faces: Arc<Names>,
+}
+
+/// A body's edges as the edge lookups read them, by the body's edge order
+/// ([`ModelBody::edge_view`]): each edge's polyline at the display chord and the faces it bounds
+/// (sorted, each once), from the exact B-rep. They were the display mesh's edges, the same edges
+/// in the same order, but making the mesh tessellated every face for them.
+#[derive(Debug)]
+pub(crate) struct EdgeView {
+    pub(crate) edges: Vec<Vec<Vec3>>,
+    pub(crate) edge_faces: Vec<Vec<u32>>,
 }
 
 /// The edges of a body a stored edge name matches, before a picked point decides between them.
@@ -80,7 +90,7 @@ pub(crate) enum EdgeMatch {
 
 impl BodyEdges {
     pub(crate) fn new(b: &ModelBody) -> BodyEdges {
-        BodyEdges { mesh: b.mesh(), edges: naming::edge_name_index(b), faces: naming::names(b) }
+        BodyEdges { view: b.edge_view(), edges: naming::edge_name_index(b), faces: naming::names(b) }
     }
 
     /// Edge `i`'s persistent name.
@@ -91,7 +101,7 @@ impl BodyEdges {
     /// Whether edge `i`'s name follows exact history: the faces it separates do, and it isn't one
     /// of several edges between them, numbered by where they lie.
     pub(crate) fn verified(&self, i: usize) -> bool {
-        self.mesh.edge_faces.get(i).is_some_and(|fs| fs.iter().all(|f| self.faces.verified(*f as usize)))
+        self.view.edge_faces.get(i).is_some_and(|fs| fs.iter().all(|f| self.faces.verified(*f as usize)))
             && self.edges.names.get(i).is_some_and(|n| strip_edge_number(n).len() == n.len())
     }
 
@@ -106,7 +116,7 @@ impl BodyEdges {
         let wanted = strip_edge_number(name);
         let read = WantedEdge::read(wanted);
         let mut best: Option<(Match, Vec<usize>)> = None;
-        for (i, fs) in self.mesh.edge_faces.iter().enumerate() {
+        for (i, fs) in self.view.edge_faces.iter().enumerate() {
             let [fa, fb] = fs.as_slice() else { continue };
             let Some(level) = read.matches(&self.faces, *fa as usize, *fb as usize) else { continue };
             keep_best(&mut best, level, i);
@@ -136,7 +146,7 @@ pub fn locate_edge(b: &ModelBody, name: &str, near: Vec3) -> Result<EdgeHit, Str
     if legacy_name(name).is_some() {
         return Err(format!("edge `{name}` was named by a build before format 14"));
     }
-    let m = b.mesh();
+    let m = b.edge_view();
     let edges = naming::edge_name_index(b);
     let faces = naming::names(b);
     let mid = |i: usize| edge_mid(&m, i);
@@ -318,7 +328,7 @@ fn lost_chain_blend_edge(b: &ModelBody, name: &str, near: Vec3) -> Option<EdgeHi
 /// faces that only answer to the name's as numbered siblings (`top#2` for a saved `top#1`): the
 /// edge's own number told it apart from that one, and the saved number is not its (#22418). A face
 /// the name writes by a synonym (a standalone sphere's `F1:face:0`) is that face (#25687).
-fn retied_piece(b: &ModelBody, m: &Mesh, faces: &Names, names: &[String], cands: &[usize], wanted: &str, near: Vec3) -> Option<usize> {
+fn retied_piece(b: &ModelBody, m: &EdgeView, faces: &Names, names: &[String], cands: &[usize], wanted: &str, near: Vec3) -> Option<usize> {
     if b.body.is_mesh() || !near.is_finite() {
         return None;
     }
@@ -388,7 +398,7 @@ fn without_face_ties(name: &str) -> Option<crate::persistent_name::EdgeName> {
 /// was picked on: a pick is not updated when an edit moves the body, and then it can lie on the
 /// other cap's edge. The caller checks that the body has not moved: its box is the saved one, and
 /// no earlier feature places bodies whole.
-pub(crate) fn retied_edge(b: &ModelBody, m: &Mesh, name: &str, found: Option<usize>, near: Vec3) -> Option<usize> {
+pub(crate) fn retied_edge(b: &ModelBody, m: &EdgeView, name: &str, found: Option<usize>, near: Vec3) -> Option<usize> {
     if b.body.is_mesh() || !near.is_finite() || found.is_some_and(|found| edge_near(b, m, found, near)) {
         return None;
     }
@@ -408,7 +418,7 @@ pub(crate) fn retied_edge(b: &ModelBody, m: &Mesh, name: &str, found: Option<usi
 /// build finds a bottom edge, and the bottom round saved after it finds no edge at all. The point
 /// was picked on the edge the name was given to, so, as for [`retied_edge`], it says which one
 /// that is on the body it was picked on. The caller checks that the body has not moved.
-pub(crate) fn renumbered_positional_edge(b: &ModelBody, m: &Mesh, name: &str, found: Option<usize>, near: Vec3, dir: Vec3) -> Option<usize> {
+pub(crate) fn renumbered_positional_edge(b: &ModelBody, m: &EdgeView, name: &str, found: Option<usize>, near: Vec3, dir: Vec3) -> Option<usize> {
     if b.body.is_mesh() || !near.is_finite() || !by_face_numbers(b, name) || found.is_some_and(|found| edge_near(b, m, found, near)) {
         return None;
     }
@@ -1198,7 +1208,7 @@ pub(crate) fn pick_reach(b: &ModelBody) -> f64 {
 
 /// Whether the picked point `near` lies on edge `i` of body `b` (whose mesh is `m`): then a
 /// reference keeps it.
-fn edge_near(b: &ModelBody, m: &Mesh, i: usize, near: Vec3) -> bool {
+fn edge_near(b: &ModelBody, m: &EdgeView, i: usize, near: Vec3) -> bool {
     m.edges.get(i).is_some_and(|e| e.windows(2).any(|w| near.dist_to_segment(w[0], w[1]) < pick_reach(b)))
 }
 
@@ -1207,7 +1217,7 @@ fn edge_near(b: &ModelBody, m: &Mesh, i: usize, near: Vec3) -> bool {
 /// checked too). A point at an end of the edge is on the edges that meet there as well, so it
 /// names none. `None` too for a mesh body, a point that is not finite, or a point a pick's reach
 /// from every edge but a periodic face's seam or a pole.
-fn edge_through(b: &ModelBody, m: &Mesh, near: Vec3) -> Option<usize> {
+fn edge_through(b: &ModelBody, m: &EdgeView, near: Vec3) -> Option<usize> {
     let reach = pick_reach(b);
     let (d, i) = solidcraft_kernel::comb_edge_near(&b.body, near).ok().flatten()?;
     let topology = b.body.topology();
@@ -1266,7 +1276,7 @@ fn history_feature(b: &ModelBody, fid: u64) -> Option<&crate::Feature> {
     None
 }
 
-fn renamed_edge(b: &ModelBody, m: &Mesh, faces: &Names, wanted: &str, near: Vec3) -> Option<usize> {
+fn renamed_edge(b: &ModelBody, m: &EdgeView, faces: &Names, wanted: &str, near: Vec3) -> Option<usize> {
     let count = faces.faces.len();
     let found = |x: &str| {
         let mut hits = (0..count).filter(|f| crate::history_names::matches(faces, *f, x).is_some_and(exactly));
@@ -1416,7 +1426,7 @@ pub fn successor_edge(b: &ModelBody, name: &str, near: Vec3, dir: Vec3, taken: &
 /// on none and `allow_moved` is set, a single unique candidate backed by surviving qualifier
 /// context is taken so upstream edits that shift the edge also preserve it. None or several, and
 /// the name finds nothing.
-fn resuffixed_edge(b: &ModelBody, m: &Mesh, faces: &Names, wanted: &str, near: Vec3, allow_moved: bool) -> Option<(usize, bool)> {
+fn resuffixed_edge(b: &ModelBody, m: &EdgeView, faces: &Names, wanted: &str, near: Vec3, allow_moved: bool) -> Option<(usize, bool)> {
     if b.body.is_mesh() || (!allow_moved && !near.is_finite()) {
         return None;
     }
@@ -1609,7 +1619,7 @@ fn nearest_on_face(m: &Mesh, face: usize, p: Vec3) -> Option<(f64, Vec3)> {
 }
 
 /// The middle of edge `i` of a mesh (along its polyline).
-fn edge_mid(m: &Mesh, i: usize) -> Option<Vec3> {
+fn edge_mid(m: &EdgeView, i: usize) -> Option<Vec3> {
     let e = m.edges.get(i)?;
     let total: f64 = e.windows(2).map(|w| w[0].dist(w[1])).sum();
     let mut acc = 0.0;
@@ -3437,7 +3447,7 @@ mod tests {
         model.evaluate(&doc);
         let st = model.state();
         let body = &st.bodies[0];
-        let m = body.mesh();
+        let m = body.edge_view();
         let mut found = 0;
         for (i, name) in edge_name_index(body).names.iter().enumerate() {
             let Some(rest) = name.strip_prefix("F1:side|").filter(|_| strip_edge_number(name).len() != name.len()) else { continue };
@@ -3593,7 +3603,7 @@ mod tests {
         }
         let mut retied_body = ModelBody::new("Retied".into(), solid, 1);
         retied_body.names = NameCell::known(Arc::new(names));
-        let m = retied_body.mesh();
+        let m = retied_body.edge_view();
         let ridx = edge_name_index(&retied_body);
         let e1 = ridx.names.iter().position(|n| n == "F2:side:l1|F2:top#1").unwrap();
         let e2 = ridx.names.iter().position(|n| n == "F2:side:l1|F2:top#2").unwrap();

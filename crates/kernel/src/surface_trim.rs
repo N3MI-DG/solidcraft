@@ -542,22 +542,10 @@ fn face_sides(body: &Body, side: &ToolSide) -> Result<Vec<f64>> {
     Ok(sides)
 }
 
-/// For each point, the face of `body` nearest it (over one tessellation).
+/// For each point, the face of `body` nearest it, by each face's exact distance
+/// ([`Body::nearest_face`]; the lower face of two equally near).
 fn nearest_faces(body: &Body, at: &[Vec3]) -> Result<Vec<usize>> {
-    let m = body.mesh(&crate::MeshTolerance::chord(body.size() * 2e-3))?;
-    at.iter()
-        .map(|p| {
-            let mut best: Option<(f64, u32)> = None;
-            for (t, f) in m.triangles.iter().zip(&m.tri_face) {
-                let Some([a, b, c]) = m.tri(t) else { continue };
-                let d = ((a + b + c) / 3.0).dist(*p).min(a.dist(*p)).min(b.dist(*p)).min(c.dist(*p));
-                if best.is_none_or(|(x, _)| d < x) {
-                    best = Some((d, *f));
-                }
-            }
-            best.map(|(_, f)| f as usize).ok_or_else(|| KernelError::Invalid("no face there".into()))
-        })
-        .collect()
+    at.iter().map(|p| body.nearest_face(*p).map(|(_, f)| f).ok_or_else(|| KernelError::Invalid("no face there".into()))).collect()
 }
 
 /// Two surface bodies trimmed by each other: `a` cut where `b`'s surface (extended) meets it,

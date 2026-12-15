@@ -2958,6 +2958,44 @@ fn edges_may_reach_never_rules_out_an_edge_within_reach() {
     assert!(ruled_out > checked / 4, "{ruled_out} of {checked} ruled out");
 }
 
+/// The edge nearest a point is measured to the edge's own curve, not to a polyline drawn within
+/// the tolerance asked: a point 1 mm out from a cylinder's top rim and 1 mm above it, between two
+/// chords of a coarse drawing, is √2 from the rim, whatever the tolerance; the rim is the edge.
+#[test]
+fn nearest_edge_is_exact_whatever_the_tolerance() {
+    let body = cylinder(Vec3::ZERO, Vec3::Z, 5.0, 10.0).unwrap();
+    // Off the seam (the primitives start their circles at an odd angle) and off any chord's end.
+    let a = 1.234_f64;
+    let p = Vec3::new(6.0 * a.det_cos(), 6.0 * a.det_sin(), 11.0);
+    for tol in [1.0, 0.1, 1e-3] {
+        let (edge, d) = body.nearest_edge(p, tol).unwrap().unwrap();
+        assert!((d - 2f64.sqrt()).abs() < 1e-9, "tolerance {tol}: {d}");
+        let on = body.edge_polyline(edge, 1e-3).unwrap().unwrap();
+        assert!(on.iter().all(|q| (q.z - 10.0).abs() < 1e-9 && ((q.x * q.x + q.y * q.y).sqrt() - 5.0).abs() < 1e-6), "the top rim");
+    }
+}
+
+/// A body's faces are measured on their exact surfaces, whatever tolerance is asked: a cylinder
+/// of radius 5 and height 10 has a side of area 100π centred on its axis at half height (a mesh's
+/// facets lie inside the circle and gave less), two caps of 25π with their outward normals, and
+/// no normal for the side. Nothing is meshed.
+#[test]
+fn faces_are_measured_exactly() {
+    let body = cylinder(Vec3::ZERO, Vec3::Z, 5.0, 10.0).unwrap().keeping_meshes();
+    let faces = body.faces(1.0).unwrap();
+    assert_eq!(faces.len(), 3);
+    let rel = |a: f64, b: f64| (a - b).abs() / b;
+    let side = faces.iter().find(|f| f.plane_normal.is_none()).unwrap();
+    assert!(rel(side.area, 100.0 * PI) < 1e-7, "{}", side.area);
+    assert!(side.centroid.dist(Vec3::new(0.0, 0.0, 5.0)) < 1e-6, "{:?}", side.centroid);
+    for (z, n) in [(0.0, -1.0), (10.0, 1.0)] {
+        let cap = faces.iter().find(|f| f.plane_normal.is_some_and(|m| (m.z - n).abs() < 1e-12)).unwrap();
+        assert!(rel(cap.area, 25.0 * PI) < 1e-7, "{}", cap.area);
+        assert!(cap.centroid.dist(Vec3::new(0.0, 0.0, z)) < 1e-6, "{:?}", cap.centroid);
+    }
+    assert_eq!(body.cached_mesh_count(), 0);
+}
+
 /// Boolean identities on primitives the robustness runs found failing: cylinders tangent to box
 /// faces from inside and out, crossing cylinders touching along a line (their seams used to lie
 /// exactly where the other body cut them).
