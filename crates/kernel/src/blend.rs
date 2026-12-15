@@ -2738,8 +2738,8 @@ mod tests {
     }
 
     /// By a wall the first distance is along the wall's side, for either `flip`. 5 along it and
-    /// 15 along the plate's top runs 5 past the top's end at x 30, which scx refuses plain; carried
-    /// on it is the triangle of its two sides less its tip past x 30, 5 long and as high as its
+    /// 15 along the plate's top runs 5 past the top's end at x 30, which scx builds plain (gate 911)
+    /// as carried on: it is the triangle of its two sides less its tip past x 30, 5 long and as high as its
     /// line stands off the top there, also where the wall leans back and the chamfer stands over
     /// its foot (a wedge of 120°). One face, one shell.
     #[test]
@@ -2755,12 +2755,16 @@ mod tests {
             for flip in [false, true] {
                 let first = first_face_normal(&body, WALL_EDGE, flip).expect("the first face");
                 assert!(first.dist(Vec3::new(sin, -cos, 0.0)) < 1e-12, "{wedge}° flip {flip}: {first:?}");
-                // scx does not build the concave chain's overflow (BL16) where the old kernel sized it as too large
-                assert!(matches!(chamfer_sides(&body, &[WALL_EDGE], 5.0, side, flip), Err(ref e) if scx_overflow_gap(e)));
-                let out = chamfer_sides_carrying_face(&body, &[WALL_EDGE], 5.0, side, flip).unwrap_or_else(|e| panic!("{wedge}° flip {flip}: {e}"));
-                let m = crate::measure(&out).unwrap();
-                assert!(m.shells == 1 && (full - (m.volume - before)).abs() < 1e-6, "{wedge}° flip {flip}: added {} of {full}", m.volume - before);
-                assert_eq!(faces_from_edge(&out, &body, WALL_EDGE), 1, "{wedge}° flip {flip}");
+                // Test change (scx gate 911): this asserted scx refuses the chamfer plain (the
+                // concave chain's overflow, row BL16, not built). scx builds it now, and plain it
+                // is the carried-on body derived above: the same triangle less its tip, one face.
+                let plain = chamfer_sides(&body, &[WALL_EDGE], 5.0, side, flip).unwrap_or_else(|e| panic!("{wedge}° flip {flip} plain: {e}"));
+                let carried = chamfer_sides_carrying_face(&body, &[WALL_EDGE], 5.0, side, flip).unwrap_or_else(|e| panic!("{wedge}° flip {flip}: {e}"));
+                for (how, out) in [("plain", &plain), ("carried on", &carried)] {
+                    let m = crate::measure(out).unwrap();
+                    assert!(m.shells == 1 && (full - (m.volume - before)).abs() < 1e-6, "{wedge}° flip {flip} {how}: added {} of {full}", m.volume - before);
+                    assert_eq!(faces_from_edge(out, &body, WALL_EDGE), 1, "{wedge}° flip {flip} {how}");
+                }
             }
         }
     }
@@ -2769,7 +2773,7 @@ mod tests {
     /// `flip`: the chamfer's contact on the plate's top is `d sin(angle) / sin(wedge + angle)`
     /// from the edge. 8 at 60° and 5 at 80° by an upright wall (13.86 and 28.36 along the top),
     /// and 8 at 45° by a wall leaning back 30° (21.86, the chamfer standing over the wall's
-    /// foot), run past the top's end at x 30, which scx refuses plain. Carried on, each is the
+    /// foot), run past the top's end at x 30, which scx builds plain (gate 911) as it is carried on: each is the
     /// triangle of its two sides less its tip past x 30, its contact line on the wall is the
     /// distance up it, and its line meets the plane of the top's end as high as the tip is. With
     /// the angle taken from the top instead, 8 at 60° would reach 4.62 along the top and fit.
@@ -2788,17 +2792,21 @@ mod tests {
             for flip in [false, true] {
                 let what = format!("{wedge}°, {d} at {degrees}°, flip {flip}");
                 let side = ChamferSide::Angle(angle);
-                // scx does not build the concave chain's overflow (BL16) where the old kernel sized it as too large
-                assert!(matches!(chamfer_sides(&body, &[WALL_EDGE], d, side, flip), Err(ref e) if scx_overflow_gap(e)));
-                let out = chamfer_sides_carrying_face(&body, &[WALL_EDGE], d, side, flip).unwrap_or_else(|e| panic!("{what}: {e}"));
-                let m = crate::measure(&out).unwrap();
-                assert!(m.shells == 1 && (full - (m.volume - before)).abs() < 1e-6, "{what}: added {} of {full}", m.volume - before);
-                for z in [0.0, 20.0] {
-                    for v in [Vec3::new(20.0 + d * cos, 10.0 + d * sin, z), Vec3::new(30.0, 10.0 + tip, z)] {
-                        assert!(has_vertex(&out, v, 1e-6), "{what}: no vertex at {v:?}");
+                // Test change (scx gate 911): this asserted scx refuses the chamfer plain (the
+                // concave chain's overflow, row BL16, not built). scx builds it now, and plain it
+                // is the carried-on body derived above, with the same vertices and one face.
+                let plain = chamfer_sides(&body, &[WALL_EDGE], d, side, flip).unwrap_or_else(|e| panic!("{what} plain: {e}"));
+                let carried = chamfer_sides_carrying_face(&body, &[WALL_EDGE], d, side, flip).unwrap_or_else(|e| panic!("{what}: {e}"));
+                for (how, out) in [("plain", &plain), ("carried on", &carried)] {
+                    let m = crate::measure(out).unwrap();
+                    assert!(m.shells == 1 && (full - (m.volume - before)).abs() < 1e-6, "{what} {how}: added {} of {full}", m.volume - before);
+                    for z in [0.0, 20.0] {
+                        for v in [Vec3::new(20.0 + d * cos, 10.0 + d * sin, z), Vec3::new(30.0, 10.0 + tip, z)] {
+                            assert!(has_vertex(out, v, 1e-6), "{what} {how}: no vertex at {v:?}");
+                        }
                     }
+                    assert_eq!(faces_from_edge(out, &body, WALL_EDGE), 1, "{what} {how}");
                 }
-                assert_eq!(faces_from_edge(&out, &body, WALL_EDGE), 1, "{what}");
             }
         }
     }
