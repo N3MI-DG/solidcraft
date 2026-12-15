@@ -1605,16 +1605,31 @@ fn a_sweep_ending_back_to_back_on_its_start_bounds_one_solid() {
 }
 
 #[test]
-fn a_sweep_whose_ends_lie_apart_in_one_plane_is_swept_in_one_piece() {
+fn a_sweep_whose_ends_lie_apart_in_one_plane_keeps_both_caps_whole() {
     // The same path with the triangle 0.2 across: the ends lie in one plane 0.02 apart and
-    // share nothing, so nothing is joined and each wall keeps its two faces, one along each
-    // half circle: six walls and two caps.
+    // share nothing, so nothing is joined: each cap is the whole triangle, one face. The path
+    // turns a whole turn and scx's self-clearance guard cannot part two sections in one plane
+    // (scx PF4127, gate 875), so it is swept in halves and united. The cylinder and cone walls
+    // keep a face along each half circle (the arcs have different centres, so neither surface
+    // goes on into the other), but the flat ring under the leg square to the axis lies in one
+    // plane along both and meets itself at the joint: one face. Six walls in five faces and
+    // two caps.
     let b = corner_swept_round_the_strip(1, 0.2).unwrap();
-    assert_eq!(b.face_count(), 8);
+    assert_eq!(b.face_count(), 7);
+    let o = origins(&b);
+    let count = |k: usize| o.iter().filter(|f| **f == profile(k)).count();
+    assert_eq!((count(0), count(1), count(2)), (1, 2, 2), "{o:?}");
+    let caps = |end: bool| o.iter().filter(|f| **f == cap(end)).count();
+    assert_eq!((caps(false), caps(true)), (1, 1), "{o:?}");
     assert_eq!(crate::validation::failing_check(&b).unwrap(), None);
     // Pappus: the triangle's centroid lies a third of the leg in from the path.
     let m = crate::measure_mass(&b).unwrap();
     close(m.volume, PI * (0.5 * 0.2 * 0.7) * ((1.25 - 0.2 / 3.0) + (1.14 - 0.2 / 3.0)), 1e-7, "volume");
+    // Both caps whole: the walls round each half circle (as in the back-to-back sweep, the leg
+    // 0.2) and two whole triangles.
+    let slant = (0.2f64 * 0.2 + 0.7 * 0.7).sqrt();
+    let walls = |r: f64| PI * (0.5 * (r * r - (r - 0.2) * (r - 0.2)) + r * 0.7 + (r - 0.1) * slant);
+    close(m.area, walls(1.25) + walls(1.14) + 2.0 * (0.5 * 0.2 * 0.7), 1e-7, "area");
 }
 
 #[test]

@@ -115,6 +115,13 @@ Each entry says:
 - **Tracking:** kernel `scx::ops::blend::unhonoured`; test `scx::ops::blend::tests::a_smaller_round_across_a_narrow_face_is_built_at_the_larger_and_named`.
 - **Status:** done at gate 836.
 
+### 46. A whole-turn sweep the self-clearance guard cannot prove clear is swept in halves and united
+- **Before:** a sweep whose path turns a whole turn with its ends 0.02 mm apart in one plane (the triangle 0.2 across, round two half circles of different centres) was swept in one piece: 8 faces, the flat wall under the leg square to the axis one face along each half circle.
+- **Now:** scx's self-clearance guard cannot part two sections in one plane, so the sweep is made in halves and united (as the pin's swept set, its volume the Pappus sum). The flat wall lies in one plane along both halves and meets itself at the joint, so it is one face (one plane is one face, as decision 43): 7 faces, both caps whole.
+- **Decided:** scx PF4127 (1fabdad22, gate 875), which changed its own copy of the test the same way. SolidCraft follows; nothing new for the user to rule on: the body and its volume are unchanged, a seam nobody drew is gone.
+- **Tracking:** Test change: kernel `sweeps_tests::a_sweep_whose_ends_lie_apart_in_one_plane_is_swept_in_one_piece` becomes `..._keeps_both_caps_whole` (7 faces: the leg square to the axis once, the other two legs twice, each cap once; the check passes; volume by Pappus and area by the walls round each half circle plus two whole triangles, 1e-7).
+- **Status:** done at gate 875.
+
 ## Checking and certainty
 
 ### 7. Check scope: per-feature checks are cheaper, and the full check warns at save and export
