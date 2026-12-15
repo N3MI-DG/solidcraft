@@ -151,6 +151,15 @@ pub(super) fn sort(what: &str, scale: bool, e: &InsertError) -> Refusal {
                 None,
             )
         }
+        // A lone round bigger than a face beside its edge that keeps the face's far edge (scx's
+        // default, PF3892) and whose region or Boolean does not finish: the input's geometry
+        // refuses keeping that edge, so a refusal in scx's words, whatever kind scx files the
+        // cause as; a stop or a spent budget stays what it is.
+        InsertError::KeptEdge { .. } => match e.kind() {
+            ErrorKind::Cancelled => Refusal::Cancelled,
+            ErrorKind::Exhausted => Refusal::Exhausted(failed_words(what, e, e.name())),
+            ErrorKind::Refused | ErrorKind::Unsupported | ErrorKind::Defect => Refusal::Refused(refused_words(what, e, e.name())),
+        },
         _ => {
             let cause = trace_cause(e);
             // The trace's own cause names the refusal (the plan's name is only "plan_trace").
@@ -238,6 +247,19 @@ mod tests {
         for cause in [TraceError::RollOn { edge, boundary: edge, face }, TraceError::Procedural { face }] {
             assert!(matches!(sort("fillet", false, &traced(cause)), Refusal::Unported(_)), "{cause:?}");
         }
+    }
+
+    /// A lone round that keeps a face's far edge and does not finish (PF3892) is a refusal of
+    /// the geometry in scx's words and name, even where scx files its cause as a defect; a stop
+    /// stays a stop.
+    #[test]
+    fn a_kept_edge_that_does_not_finish_is_a_refusal() {
+        let e = InsertError::KeptEdge { chain: 0, cause: scx_blend::CreaseError::NoRound };
+        let Refusal::Refused(words) = sort("fillet", false, &e) else { panic!("{:?}", sort("fillet", false, &e)) };
+        assert!(words.contains("blend_kept_edge") && words.contains("PF3892"), "{words}");
+        assert!(!words.contains("unported") && !words.contains("scx refuses"), "{words}");
+        let stopped = InsertError::KeptEdge { chain: 0, cause: scx_blend::CreaseError::Stopped };
+        assert_eq!(sort("fillet", false, &stopped), Refusal::Cancelled);
     }
 
     /// A ball that folds over itself, scx naming the radius that fits, is too large and names

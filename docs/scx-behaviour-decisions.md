@@ -122,6 +122,16 @@ Each entry says:
 - **Tracking:** Test change: kernel `sweeps_tests::a_sweep_whose_ends_lie_apart_in_one_plane_is_swept_in_one_piece` becomes `..._keeps_both_caps_whole` (7 faces: the leg square to the axis once, the other two legs twice, each cap once; the check passes; volume by Pappus and area by the walls round each half circle plus two whole triangles, 1e-7).
 - **Status:** done at gate 875.
 
+### 48. A lone round bigger than a face beside its edge keeps that face's far edge
+- **Before:** a round of one convex edge bigger than a face beside it rolled past that face's far edge: it was built on the face continued past the edge and trimmed at its crease with the face beyond (scx row BL36c).
+- **Now:** scx's default `BlendOptions::edge_overflow` is `EdgeOverflow::KeepEdges` (scx PF3892, gate 893, the pin's default for a new fillet): the ball touches the far edge and stays tangent to the other face, the edge is kept, and the round ends on the body's outline (an exact cylinder or torus). Only a request of one edge keeps the edge; a round of several edges rolls past, as before.
+  - Where the kept-edge round's region or its Boolean does not finish, scx refuses it (`InsertError::KeptEdge`, `blend_kept_edge`). SolidCraft shows that as a refusal of the geometry in scx's words (decision 38), whatever kind scx files the cause as; a stop and a spent budget stay what they are.
+  - No SolidCraft path asks again with `EdgeOverflow::RollPast`: the only retry after a refused single-edge round, the concave carried-face round (`blend::or_carried_on`, `blend::fillet_removing`), applies only to concave edges, and scx keeps an edge only for a convex one.
+- **Open:** main's Fillet has a per-feature overflow setting, and a keep-edges fillet that fails is built again rolling past with a warning (#30466). The port has neither yet; a lone round that kept-edge refuses now stays refused.
+- **Decided:** scx's default (the pin's); SolidCraft follows.
+- **Tests:** kernel `scx::ops::blend::refusal::tests::a_kept_edge_that_does_not_finish_is_a_refusal`.
+- **Status:** done at gate 893.
+
 ## Checking and certainty
 
 ### 7. Check scope: per-feature checks are cheaper, and the full check warns at save and export
