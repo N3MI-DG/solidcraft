@@ -23949,7 +23949,11 @@ mod tests {
         for single in minus.iter().chain(&floor_arcs).chain(&wall_line) {
             assert_eq!(edge_indices(&grouped_selection(&app.session, &edge(*single))), vec![*single]);
         }
-        let lines = |pieces: &[usize]| pieces.iter().map(|&i| 2 * (m.edges[i].len() - 1) * crate::gpu::LINE_SIZE).sum::<usize>();
+        // Test change (scx PF4335): this counted the hover's lines from the reference mesh
+        // (`b.mesh()`); hover draws the edge from the drawn (sampled) display mesh, whose edges have
+        // their own points since PF4335, same edges by index. The lines are the drawn mesh's.
+        let drawn = drawn_mesh(&app, b);
+        let lines = |pieces: &[usize]| pieces.iter().map(|&i| 2 * (drawn.edges[i].len() - 1) * crate::gpu::LINE_SIZE).sum::<usize>();
         for (picked, whole) in plus.iter().map(|&h| (h, plus.clone())).chain([(minus[0], minus.clone())]) {
             // Hover lights the whole edge.
             let mid = polyline_mid(&m.edges[picked]);
@@ -24041,7 +24045,11 @@ mod tests {
         // With Measure open, hovering a half lights that half; with it closed, the whole arc.
         let mid = polyline_mid(&m.edges[plus[1]]);
         app.viewport.hover = Some(Hit::Edge { body: b.name.clone(), index: plus[1], mid, point: mid });
-        let lines = |pieces: &[usize]| pieces.iter().map(|&i| 2 * (m.edges[i].len() - 1) * crate::gpu::LINE_SIZE).sum::<usize>();
+        // Test change (scx PF4335): this counted the hover's lines from the reference mesh
+        // (`b.mesh()`); hover draws the edge from the drawn (sampled) display mesh, whose edges have
+        // their own points since PF4335, same edges by index. The lines are the drawn mesh's.
+        let drawn = drawn_mesh(&app, b);
+        let lines = |pieces: &[usize]| pieces.iter().map(|&i| 2 * (drawn.edges[i].len() - 1) * crate::gpu::LINE_SIZE).sum::<usize>();
         assert_eq!(build_highlight(&app).merged().lines.len(), lines(&plus));
         let closed = highlight_key(&app);
         app.dialog = Some(crate::dialogs::Dialog::for_command(&app, "inspect.measure").unwrap());
@@ -24170,6 +24178,9 @@ mod tests {
             let st = app.session.world_state().unwrap();
             let b = st.body("B").unwrap();
             let m = b.mesh();
+            // Test change (scx PF4335): the hover's lines are counted from the drawn (sampled)
+            // display mesh, which hover draws, not the reference mesh: same edges by index.
+            let drawn = drawn_mesh(app, b);
             for (i, e) in m.edges.iter().enumerate() {
                 if !m.edge_pickable(i) {
                     continue;
@@ -24178,7 +24189,7 @@ mod tests {
                 assert_eq!(grouped_selection(&app.session, &item), vec![item.clone()]);
                 let mid = polyline_mid(e);
                 app.viewport.hover = Some(Hit::Edge { body: b.name.clone(), index: i, mid, point: mid });
-                assert_eq!(build_highlight(app).merged().lines.len(), 2 * (e.len() - 1) * crate::gpu::LINE_SIZE, "hovering {i}");
+                assert_eq!(build_highlight(app).merged().lines.len(), 2 * (drawn.edges[i].len() - 1) * crate::gpu::LINE_SIZE, "hovering {i}");
                 select(app, Some(item.clone()), false, false);
                 assert_eq!(app.session.selection, vec![item]);
                 select(app, None, false, false);
@@ -24218,6 +24229,7 @@ mod tests {
         let st = app.session.world_state().unwrap();
         let b = &st.bodies[0];
         let m = b.mesh();
+        let drawn = drawn_mesh(&app, b);
         for side in [1.0, -1.0] {
             let arc = mesh_edges_where(&m, |p| p.len() > 2 && p.iter().all(|q| (q.z - 20.0).abs() < 1e-6 && q.x * side > 5.0 - 1e-6));
             assert!(arc.len() >= 2, "the split line cuts the arc at x = {}: {arc:?}", 5.0 * side);
@@ -24232,7 +24244,9 @@ mod tests {
                 assert!(off.iter().all(|d| *d >= -1e-6) || off.iter().all(|d| *d <= 1e-6), "piece {piece} joins {whole:?} across the split");
                 let mid = polyline_mid(&m.edges[piece]);
                 app.viewport.hover = Some(Hit::Edge { body: b.name.clone(), index: piece, mid, point: mid });
-                let lines = edge_indices(&whole).iter().map(|&i| 2 * (m.edges[i].len() - 1) * crate::gpu::LINE_SIZE).sum::<usize>();
+                // Test change (scx PF4335): counted from the drawn (sampled) display mesh, which
+                // hover draws, not the reference mesh.
+                let lines = edge_indices(&whole).iter().map(|&i| 2 * (drawn.edges[i].len() - 1) * crate::gpu::LINE_SIZE).sum::<usize>();
                 assert_eq!(build_highlight(&app).merged().lines.len(), lines, "hovering {piece}");
                 select(&mut app, Some(item), false, false);
                 assert_eq!(edge_indices(&app.session.selection), edge_indices(&whole));
