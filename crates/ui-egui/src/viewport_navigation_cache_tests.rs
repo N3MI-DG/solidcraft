@@ -788,8 +788,10 @@ fn opening_draws_every_body_from_its_sampled_display_and_proves_only_what_picks_
         assert!(b.proved_display_made(q, true), "{}: its display and reference mesh are made", b.name);
         assert!(std::sync::Arc::ptr_eq(&drawn_plan(&app, b, true).expect("on the GPU"), s.drawing_plan()), "{}: drawn as it was", b.name);
         assert!(std::sync::Arc::ptr_eq(&drawn_mesh(&app, b), s.drawing_mesh()), "{}: its triangles as they were", b.name);
-        assert!(!std::sync::Arc::ptr_eq(&b.mesh(), s.drawing_mesh()), "{}: picks read the proved reference mesh", b.name);
-        assert_eq!(b.body.display_plans_made().0, 1, "{}: the reference mesh is the only plan made proved", b.name);
+        assert!(!std::sync::Arc::ptr_eq(&b.mesh(), s.drawing_mesh()), "{}: picks read the reference mesh", b.name);
+        // Test change (behaviour decision 49): this asserted one proved plan, the reference
+        // mesh's. The reference mesh is sampled now (`Proofs::Defer`), so none is proved.
+        assert_eq!(b.body.display_plans_made().0, 0, "{}: no plan made proved", b.name);
     }
     assert_eq!(crate::open_meshing::shown_world(&app).bodies.len(), 2, "both picked from now on");
 }
@@ -797,8 +799,8 @@ fn opening_draws_every_body_from_its_sampled_display_and_proves_only_what_picks_
 /// Behaviour decision 42: whatever "Certify geometry" says, an opened design is drawn from its
 /// sampled displays alone. The meshing row goes to its end after the sampled pass, while the
 /// reference meshes picks read are still held back, with no plan of any body made proved; the
-/// bodies are drawn, and refined on zooming in, from sampled displays. Once the reference meshes
-/// are made, those are the only proved plans.
+/// bodies are drawn, and refined on zooming in, from sampled displays. The reference meshes are
+/// sampled too (decision 49): no plan is ever proved.
 #[test]
 fn the_display_is_sampled_and_its_row_ends_without_proving_whether_or_not_geometry_is_certified() {
     for certify in [false, true] {
@@ -846,7 +848,9 @@ fn the_display_is_sampled_and_its_row_ends_without_proving_whether_or_not_geomet
                 assert!(app.viewport.lod.lock().unwrap().force(b, q, 1), "refined");
                 let (refined_plan, _) = refined(&app, b).expect("drawn refined");
                 assert!(std::sync::Arc::ptr_eq(&drawn_plan(&app, b, true).expect("on the GPU"), &refined_plan));
-                assert_eq!(b.body.display_plans_made().0, 1, "certify {certify}: {}: only the reference mesh picks read is proved", b.name);
+                // Test change (behaviour decision 49): this asserted one proved plan, the
+                // reference mesh's. It is sampled now, certified or not: none is proved.
+                assert_eq!(b.body.display_plans_made().0, 0, "certify {certify}: {}: not even the reference mesh picks read is proved", b.name);
             }
         });
     }
@@ -854,7 +858,7 @@ fn the_display_is_sampled_and_its_row_ends_without_proving_whether_or_not_geomet
 
 /// Behaviour decision 37: a body whose sampled display does not end within its budget (held here
 /// for good, as scx was stuck on one) holds back neither the picture nor the meshing row: it is
-/// drawn once its proved display is made, the other body is drawn from its sampled display, and
+/// drawn once its own plan is made (sampled with no time budget, decision 49), the other body is drawn from its sampled display, and
 /// both of the row's counts reach the end while the stuck one still runs. Its worker is counted
 /// while it runs, and no more are started past the limit.
 #[test]
@@ -878,7 +882,7 @@ fn a_body_whose_sampled_display_takes_past_its_budget_is_drawn_proved() {
     assert!(last.0 >= first.0 && last == (4, 4), "the row went to its end: {first:?} -> {last:?}");
     assert!(block.sampled_display_made(q).is_some(), "the other body drawn from its sampled display");
     assert!(sphere.sampled_display_made(q).is_none(), "the stuck one never kept one");
-    assert!(sphere.proved_display_made(q, false), "it is drawn proved");
+    assert!(sphere.proved_display_made(q, false), "it is drawn from its own plan");
     // Past its budget the stuck worker is left running, and counted.
     let began = std::time::Instant::now();
     while solidcraft_engine::doc::abandoned_sampled_displays() == before {

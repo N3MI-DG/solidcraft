@@ -1,6 +1,5 @@
-//! A body's sampled display ([`SampledDisplay`]): what a viewport draws a new or changed body
-//! from while its proved display ([`Body::mesh`], [`Body::mesh_plan`]) is made beside it
-//! (behaviour decision 20 in `docs/scx-behaviour-decisions.md`).
+//! A body's sampled display ([`SampledDisplay`]): what a viewport draws a body from (behaviour
+//! decisions 20 and 42 in `docs/scx-behaviour-decisions.md`).
 //!
 //! It is scx's display plan under [`Proofs::Defer`] (`scx_tess::display_plan`, PF2835): the
 //! plan the GPU viewport draws, whose NURBS and procedural faces are held to the chord by the
@@ -12,8 +11,10 @@
 //! `cargo xtask mesh-decisions` names as decision sites anywhere in the model crates outside the
 //! display modules. Since behaviour decision 42 it is a body's display for good: the display
 //! modules make the display plans, their meshes and every refinement from it, and a body is drawn
-//! proved only where it has none. The reference mesh picks and the model read, export, mass, the
-//! checks and saved caches keep their own meshes ([`Body::mesh`], [`Body::export_mesh`]).
+//! from its own plan ([`Body::mesh_plan`]) only where it has none. The reference mesh picks and
+//! the model read, export, mass, the checks and saved caches keep their own meshes
+//! ([`Body::mesh`], [`Body::export_mesh`]); since decision 49 [`Body::mesh`] is sampled too,
+//! and only a certified export is proved ([`Body::proved_mesh`]).
 
 use std::sync::Arc;
 
@@ -41,7 +42,7 @@ impl SampledDisplay {
 
     /// The plan's triangles and edge lines (what the GPU evaluates it to), in the body's face
     /// and edge numbering, as [`Body::mesh_of`] gives them. For drawing only: what the model
-    /// decides is worked out from the exact body or from the proved mesh.
+    /// decides is worked out from the exact body or from the reference mesh ([`Body::mesh`]).
     #[must_use]
     pub fn drawing_mesh(&self) -> &Arc<Mesh> {
         &self.mesh

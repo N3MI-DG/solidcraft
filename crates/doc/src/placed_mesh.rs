@@ -252,11 +252,12 @@ impl ModelBody {
 /// What became of a sampled display asked for within a budget ([`ModelBody::sampled_display_within`]).
 #[derive(Clone, Debug)]
 pub enum SampledWithin {
-    /// Made in time (or made before): draw the body from it until its proved display is made.
+    /// Made in time (or made before): draw the body from it.
     Made(kernel::SampledDisplay),
     /// The body has none (a placed copy, a mesh body, or the kernel refused it).
     None,
-    /// Not made within the budget: draw the body from its proved display.
+    /// Not made within the budget: draw the body from its own plan, sampled with no time budget
+    /// (behaviour decision 49).
     OverBudget,
     /// Not tried: [`MAX_ABANDONED`] sampled displays past their budget still run.
     Busy,
@@ -265,9 +266,9 @@ pub enum SampledWithin {
 /// How many sampled displays left past their budget may still run before no other is started.
 pub const MAX_ABANDONED: usize = 2;
 
-/// How long one body's sampled display may take before the body is drawn from its proved
-/// display instead (behaviour decisions 37 and 42). A sampled display is made in a fraction of
-/// the proved one's time, so a body past this is one scx is stuck on.
+/// How long one body's sampled display may take before the body is drawn from its own plan
+/// ([`kernel::Body::mesh_plan`], sampled too since behaviour decision 49, made with no time
+/// budget) instead (behaviour decisions 37 and 42). A body past this is one scx is stuck on.
 pub const SAMPLED_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// A body's sampled displays by display quality ([`ModelBody::sampled_display_at`]).
@@ -600,8 +601,11 @@ impl ModelBody {
 
 /// The display plan of a definition `body` at quality `q`, made once in `cell`: its sampled
 /// display's plan (behaviour decision 42, made once in its cell of `sampled`, within
-/// [`SAMPLED_BUDGET`]), or for a body that has none, or whose sampled display takes past its
-/// budget, its proved plan (decision 37), logged where it is made.
+/// [`SAMPLED_BUDGET`]), or for a body whose sampled display takes past its budget, its own plan
+/// (decision 37; [`kernel::Body::mesh_plan_shared`], the same sampled plan with no time budget
+/// since decision 49, where it was proved), logged where it is made. A body whose sampled display
+/// failed has none: the kernel does not ask scx for that plan again, the body is drawn with no
+/// triangles, and its row names every face as a hole (`Body::display_holes`, decision 49).
 pub(super) fn definition_plan(
     body: &Body,
     sampled: &SampledCells,
@@ -640,9 +644,11 @@ pub(super) fn plan_mesh_of(body: &Body, sampled: &SampledCells, q: crate::displa
     sampled_plan_mesh(sampled, q, plan).or_else(|| body.mesh_of(plan).ok().map(Arc::new))
 }
 
-/// The reference mesh of a definition `body` at `tolerance`, made once in `mesh`: proved, as the
-/// model reads it (holes finding their surface, picks naming their face, sketch planes). It is
-/// not drawn (behaviour decision 42: the display is the sampled display).
+/// The reference mesh of a definition `body` at `tolerance`, made once in `mesh`: what the model
+/// still reads from a mesh (holes finding their surface, picks naming their face, sketch
+/// planes). Sampled ([`kernel::Body::mesh`], `Proofs::Defer`, behaviour decision 49): a proved
+/// mesh is made only for a certified export. It is not drawn (decision 42: the display is the
+/// sampled display).
 pub(super) fn reference_mesh(body: &Body, mesh: &OnceLock<Arc<Mesh>>, tolerance: f64) -> Arc<Mesh> {
     mesh.get_or_init(|| {
         let mut mesh = body.mesh(&solidcraft_kernel::MeshTolerance { chord: tolerance, angle: Some(kernel::DISPLAY_ANGLE) }).unwrap_or_default();
@@ -1154,8 +1160,8 @@ mod tests {
     /// display. Its display plan and the plan's mesh at every quality, Normal included and
     /// whether or not the reference mesh is made first, and every refinement step are the sampled
     /// display's, made under `Proofs::Defer`, and no plan of the body is made proved for them.
-    /// The reference mesh the model and picks read stays proved, made only when asked for, and is
-    /// never what is drawn. A placed copy is drawn from its definition's sampled display, moved.
+    /// The reference mesh the model and picks read is made only when asked for, is never what is
+    /// drawn, and is sampled too (decision 49): nothing of the body is proved. A placed copy is drawn from its definition's sampled display, moved.
     #[test]
     fn a_bodys_display_is_its_sampled_display_and_nothing_is_proved_for_it() {
         let q = crate::display_quality::DisplayQuality::Normal;
@@ -1181,10 +1187,20 @@ mod tests {
             );
         }
         assert_eq!(body.body.display_plans_made().0, 0, "no plan of the body was proved for its display");
-        // The reference mesh, for the model and picks, is proved and is not drawn.
+        // The reference mesh, for the model and picks, is not drawn.
+        // Test change (behaviour decision 49): this asserted one proved plan, "the reference mesh
+        // is proved". The reference mesh is the body's plan under `Proofs::Defer` now, so no plan
+        // is proved, and at Normal it plans at the sampled display's own tolerance (chord
+        // `display_tol`, `DISPLAY_ANGLE`) under the same proofs: the same triangles.
+        let sampled_before = body.body.display_plans_made().1;
         let reference = body.mesh();
-        assert_eq!(body.body.display_plans_made().0, 1, "the reference mesh is proved");
+        assert_eq!(body.body.display_plans_made(), (0, sampled_before + 1), "the reference mesh is one more sampled plan");
         assert!(!Arc::ptr_eq(&reference, sampled.drawing_mesh()));
+        assert_eq!(
+            (&reference.positions, &reference.triangles, &reference.tri_face),
+            (&sampled.drawing_mesh().positions, &sampled.drawing_mesh().triangles, &sampled.drawing_mesh().tri_face),
+            "the sampled display's triangulation at Normal"
+        );
         let later = ModelBody::new("Later".into(), kernel::sphere(Vec3::ZERO, 6.).unwrap(), 1);
         let _ = later.mesh();
         assert!(Arc::ptr_eq(&later.plan_mesh_at(q).unwrap(), later.sampled_display_made(q).unwrap().drawing_mesh()), "made after the reference mesh, still sampled");
@@ -1198,7 +1214,27 @@ mod tests {
         let moved = placed.plan_mesh_at(q).unwrap();
         assert_eq!(moved.triangles, sampled.drawing_mesh().triangles, "it is drawn from its definition's, moved");
         assert!(placed.display_plan_at(q).is_some() && placed.refined_source(q, 1).is_some());
-        assert_eq!(body.body.display_plans_made().0, 1, "nothing more proved");
+        assert_eq!(body.body.display_plans_made().0, 0, "nothing proved");
+    }
+
+    /// Behaviour decision 49: a body whose sampled display failed (here as scx fails one whose
+    /// work budget is spent) is not planned again the same way for its display or its reference
+    /// mesh: it has no display plan, no plan is made at all, and every face is named as a hole.
+    /// A body with a sampled display made is drawn as before.
+    #[test]
+    fn a_body_whose_sampled_display_failed_is_not_planned_again_and_shows_its_holes() {
+        let q = crate::display_quality::DisplayQuality::Normal;
+        let body = ModelBody::new("Ball".into(), kernel::sphere(Vec3::ZERO, 6.).unwrap(), 1);
+        assert!(kernel::with_sampled_display_failing_for_test(|| body.sampled_display_at(q)).is_none(), "failed");
+        // Asked again with scx able to plan it: the failure is kept, so nothing is planned.
+        assert!(body.display_plan_at(q).is_none(), "no display plan");
+        assert!(body.mesh().triangles.is_empty(), "nor a reference mesh at the same tolerance");
+        assert_eq!(body.body.display_plans_made(), (0, 0), "no plan made, sampled or proved");
+        let holes = body.body.display_holes();
+        assert_eq!(holes.len(), body.body.face_count(), "{holes:?}");
+        assert!(holes.iter().all(|h| h.contains("the sampled display plan failed")), "{holes:?}");
+        let other = ModelBody::new("Other".into(), kernel::sphere(Vec3::ZERO, 6.).unwrap(), 1);
+        assert!(other.display_plan_at(q).is_some() && other.body.display_holes().is_empty(), "another body is drawn");
     }
 
     /// Behaviour decision 37: a sampled display made in its budget is kept as one made without
@@ -1219,14 +1255,15 @@ mod tests {
         assert_eq!(left, MAX_ABANDONED - before.min(MAX_ABANDONED), "{outcomes:?}");
         assert!(matches!(outcomes.last(), Some(SampledWithin::Busy)), "none started past the limit: {outcomes:?}");
         assert_eq!(abandoned_sampled_displays(), MAX_ABANDONED);
-        // A body past its budget has none from then on: it is drawn proved (decisions 37 and 42),
+        // A body past its budget has none from then on: it is drawn from its own plan (decisions
+        // 37 and 42; sampled with no time budget since decision 49),
         // and asked again it answers at once rather than wait out another budget.
         for (b, outcome) in stuck.iter().zip(&outcomes) {
             if matches!(outcome, SampledWithin::OverBudget) {
                 let began = std::time::Instant::now();
                 assert!(matches!(b.sampled_display_within(q, std::time::Duration::from_secs(120)), SampledWithin::None));
                 assert!(began.elapsed() < std::time::Duration::from_secs(60), "answered without waiting");
-                assert!(b.display_plan_at(q).is_some(), "drawn from its proved plan");
+                assert!(b.display_plan_at(q).is_some(), "drawn from its own plan");
             }
         }
         drop(held);
@@ -1243,7 +1280,7 @@ mod tests {
     /// the coarser display it draws, and no plan of the body is ever made proved for it. That
     /// step and the finer ones are not tried again while the body is unchanged, the coarser steps
     /// still are, and a changed body is refined again. A body's first display past its budget is
-    /// still drawn from its proved plan (decisions 37 and 42).
+    /// still drawn from its own plan (decisions 37 and 42), sampled since decision 49.
     #[test]
     fn a_refinement_past_its_budget_keeps_the_coarser_display_and_proves_nothing() {
         let q = crate::display_quality::DisplayQuality::Normal;
@@ -1279,14 +1316,18 @@ mod tests {
         let changed = ModelBody::new("Corner".into(), kernel::sphere(Vec3::ZERO, 7.).unwrap(), 1);
         assert!(changed.refined_within(q, 2, generous).is_some(), "a changed body is refined again");
         assert_eq!(changed.body.display_plans_made(), (0, 1), "from its sampled display");
-        // A first display past its budget is still drawn proved.
+        // A first display past its budget is still drawn, from its own plan.
+        // Test change (behaviour decision 49): this asserted one proved plan, "from its proved
+        // plan". The body's own plan (`Body::mesh_plan_shared`) is made under `Proofs::Defer`
+        // now: nothing is proved, and the plan drawn is a sampled one.
         let first = ModelBody::new("First".into(), kernel::sphere(Vec3::ZERO, 5.).unwrap(), 1);
         let held = hold_sampled_display_for_tests(&first);
         assert!(matches!(first.sampled_display_within(q, budget), SampledWithin::OverBudget));
         drop(held);
         let_go();
+        let sampled_before = first.body.display_plans_made().1;
         assert!(first.display_plan_at(q).is_some(), "drawn");
-        assert_eq!(first.body.display_plans_made().0, 1, "from its proved plan");
+        assert_eq!(first.body.display_plans_made(), (0, sampled_before + 1), "from its own plan, sampled");
     }
 
     /// #3745: a highlight never waits for a body's plan mesh: the first ask starts it on a

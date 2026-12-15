@@ -134,7 +134,7 @@ mod split_cone_tests;
 #[cfg(test)]
 mod split_curves3d_tests;
 pub use memory::{available_memory_bytes, with_available_memory_for_test};
-pub use mesh_cache::with_last_display_face_refused_for_test;
+pub use mesh_cache::{with_last_display_face_refused_for_test, with_sampled_display_failing_for_test};
 pub use par::KERNEL_STACK;
 pub use par::for_each_on_threads;
 pub use par::kernel_thread;

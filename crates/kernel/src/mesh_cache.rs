@@ -140,10 +140,19 @@ pub(crate) fn finest_chord(chord: f64, resolution: scx_num::units::Resolution) -
     if chord.is_finite() && chord > 0.0 && chord <= zone { zone * (1.0 + 1e-9) } else { chord }
 }
 
-/// `body`'s display plan at `t` (`scx_tess::display_plan`): every face it meshes. A face or
-/// edge it leaves out is a hole in the display; each is logged as a warning ([`display_notes`]),
-/// and each face is kept with the body for the UI to show ([`note_display_holes`]).
+/// `body`'s plan at `t` (`scx_tess::display_plan`), the one [`Body::mesh`] and
+/// [`Body::mesh_plan`] give: sampled, under `Proofs::Defer` as the display is (behaviour
+/// decision 49: the reference mesh the model reads is sampled; a proved plan is made only for
+/// a certified export, [`proved_plan`]). A face or edge it leaves out is a hole; each is logged
+/// as a warning ([`display_notes`]), and each face is kept with the body for the UI to show
+/// ([`note_display_holes`]).
 pub(crate) fn display_plan(body: &Body, t: &MeshTolerance) -> Result<scx_tess::TessPlan> {
+    display_plan_with(body, t, scx_num::cert::Proofs::Defer).map(|(plan, _)| plan)
+}
+
+/// `body`'s display plan at `t` under `Proofs::Prove`: every chord bound proved. Only for a
+/// certified export ([`Body::proved_mesh`], behaviour decisions 42 and 49).
+pub(crate) fn proved_plan(body: &Body, t: &MeshTolerance) -> Result<scx_tess::TessPlan> {
     display_plan_with(body, t, scx_num::cert::Proofs::Prove).map(|(plan, _)| plan)
 }
 
@@ -153,9 +162,28 @@ pub(crate) fn display_plan(body: &Body, t: &MeshTolerance) -> Result<scx_tess::T
 pub(crate) fn display_plan_with(body: &Body, t: &MeshTolerance, proofs: scx_num::cert::Proofs) -> Result<(scx_tess::TessPlan, usize)> {
     let brep = body.scx()?;
     let spec = spec(body, brep, t)?;
+    let sampled = !matches!(proofs, scx_num::cert::Proofs::Prove);
+    // A sampled plan that failed at this tolerance is not asked for again: the same call fails
+    // the same way (behaviour decision 49).
+    if sampled && let Some(why) = sampled_failure(body, t) {
+        return Err(tess_failed("display plan", why));
+    }
     let stop = crate::scx::call_stop();
     let mut budget = scx_num::budget::Budget::new(TESS_WORK);
-    let (plan, stats) = scx_tess::display_plan(brep, &spec, proofs, &mut budget, &stop).map_err(|e| tess_failed("display plan", e))?;
+    let made = if sampled && failing_sampled_for_test() {
+        Err(scx_tess::TessError::Exhausted { limit: 0 })
+    } else {
+        scx_tess::display_plan(brep, &spec, proofs, &mut budget, &stop)
+    };
+    let (plan, stats) = match made {
+        Ok(made) => made,
+        Err(e) => {
+            if sampled && !matches!(e, scx_tess::TessError::Cancelled) {
+                note_sampled_failure(body, t, &e.to_string());
+            }
+            return Err(tess_failed("display plan", e));
+        }
+    };
     let plan = refused_for_test(plan);
     for f in &stats.lenient {
         log::warn!("display plan: face {:?} filled leniently: {}", f.face, f.reason);
@@ -187,6 +215,9 @@ pub(crate) struct DisplayHoles {
     /// How many plans of the body were made proved (display plans under `Proofs::Prove` and
     /// export meshes) and sampled: what the tests of decision 42 count.
     made: (usize, usize),
+    /// The sampled plans that failed (not stopped), by tolerance ([`MeshTolerance::key`]), with
+    /// scx's reason: not asked for again (behaviour decision 49).
+    failed: Vec<((u64, u64), String)>,
 }
 
 impl DisplayHoles {
@@ -199,6 +230,57 @@ impl DisplayHoles {
     pub(crate) fn made(&self) -> (usize, usize) {
         self.made
     }
+}
+
+/// Why `body`'s sampled plan at `t` failed, if it did ([`DisplayHoles::failed`]).
+fn sampled_failure(body: &Body, t: &MeshTolerance) -> Option<String> {
+    let held = body.scx_held().ok()?;
+    let kept = held.display_holes.lock().ok()?;
+    kept.failed.iter().find(|(k, _)| *k == t.key()).map(|(_, why)| why.clone())
+}
+
+/// Keeps with `body` that its sampled plan at `t` failed for `why` (not asked for again), and a
+/// hole for each of its faces, none of which is drawn: the body's row names them as it names a
+/// face a plan leaves out (decisions 30, 42 and 49).
+fn note_sampled_failure(body: &Body, t: &MeshTolerance, why: &str) {
+    log::warn!("display plan: the sampled plan failed, so the body is not drawn: {why}");
+    let Ok(held) = body.scx_held() else { return };
+    let Ok(mut kept) = held.display_holes.lock() else { return };
+    let kept = &mut *kept;
+    if !kept.failed.iter().any(|(k, _)| *k == t.key()) {
+        kept.failed.push((t.key(), why.to_string()));
+    }
+    let count = body.ids().map_or(0, |ids| ids.faces.len());
+    let list = kept.sampled.get_or_insert_with(Vec::new);
+    for i in 0..count {
+        let hole = format!("face {i}: no triangles (the sampled display plan failed: {why})");
+        if !list.iter().any(|h| h.starts_with(&format!("face {i}: "))) {
+            list.push(hole);
+        }
+    }
+}
+
+thread_local! {
+    /// Set by [`with_sampled_display_failing_for_test`].
+    static FAIL_SAMPLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn failing_sampled_for_test() -> bool {
+    FAIL_SAMPLED.with(std::cell::Cell::get)
+}
+
+/// Runs `f` on the current thread with every sampled display plan made in it failing as scx fails
+/// one (its work budget spent), before scx is asked. For tests of what a failed sampled display does.
+#[doc(hidden)]
+pub fn with_sampled_display_failing_for_test<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            FAIL_SAMPLED.with(|slot| slot.set(self.0));
+        }
+    }
+    let _restore = Restore(FAIL_SAMPLED.with(|slot| slot.replace(true)));
+    f()
 }
 
 /// Counts a plan of `body` made `proved` or not ([`DisplayHoles::made`]).

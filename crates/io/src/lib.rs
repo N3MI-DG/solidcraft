@@ -1274,10 +1274,10 @@ fn mesh_notes(body: &solidcraft_kernel::Body, stats: &solidcraft_kernel::PlanSta
 }
 
 /// The display mesh of a body at `quality`'s chord: for the GLB export and the native CAD file's
-/// preview, formats for viewing. Proved ([`solidcraft_kernel::Body::mesh`]) only for a certified
-/// export; with "Certify geometry" off (this thread's rigor) the sampled display
-/// ([`solidcraft_kernel::Body::sampled_display`], behaviour decision 42), or the proved mesh
-/// for a body that has none. Strict as the export path is ([`export_mesh_noted`]): a mesh with a
+/// preview, formats for viewing. Proved ([`solidcraft_kernel::Body::proved_mesh`]) only for a
+/// certified export; with "Certify geometry" off (this thread's rigor) the sampled display
+/// ([`solidcraft_kernel::Body::sampled_display`], behaviour decision 42), or the body's mesh
+/// ([`solidcraft_kernel::Body::mesh`], sampled too: decision 49) for a body that has none. Strict as the export path is ([`export_mesh_noted`]): a mesh with a
 /// face left out is an error naming it ([`whole_display_mesh`]), never written with a hole (scx
 /// PF2907).
 pub(crate) fn display_mesh_at(b: &solidcraft_kernel::Body, quality: MeshQuality) -> Result<Mesh> {
@@ -1285,10 +1285,12 @@ pub(crate) fn display_mesh_at(b: &solidcraft_kernel::Body, quality: MeshQuality)
     if solidcraft_kernel::rigor::rigor() == solidcraft_kernel::rigor::Rigor::Fast {
         match b.sampled_display(&t) {
             Ok(sampled) => return whole_display_mesh(b, Mesh::clone(sampled.drawing_mesh())),
-            Err(e) => log::debug!("no sampled display mesh to export ({e}); exported proved"),
+            Err(e) => log::debug!("no sampled display mesh to export ({e}); exported from its mesh"),
         }
+        return whole_display_mesh(b, b.mesh(&t)?);
     }
-    whole_display_mesh(b, b.mesh(&t)?)
+    // Certified: proved (behaviour decisions 42 and 49; `Body::mesh` is sampled).
+    whole_display_mesh(b, b.proved_mesh(&t)?)
 }
 
 /// `mesh`, a display mesh of `b`, if it has triangles for every face of `b`; else an error
