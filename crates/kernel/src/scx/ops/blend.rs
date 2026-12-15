@@ -28,6 +28,58 @@ use crate::scx::ScxBody;
 use crate::scx::gaps::{Gap, unported};
 use crate::{FilletTurn, KernelError, Result};
 
+/// The feature notice of a lone round that could not keep the far edge of a face beside its
+/// edge and rolls past it instead (main's wording, #30466; behaviour decision 51).
+pub const KEEP_EDGES_ROLLED_PAST: &str = "Couldn't keep the edge here, so the round rolls past it.";
+
+/// scx's blend of `asks` on `brep` under `opts`. Where scx refuses a lone round keeping the far
+/// edge of a face beside its edge (`InsertError::KeptEdge`, scx PF3892's default) for anything
+/// but a stop or a spent budget, the blend is asked again rolling past that edge
+/// (`EdgeOverflow::RollPast`), as main's Fillet does (#30466, behaviour decision 51): where that
+/// builds it is the result, with the feature notice [`KEEP_EDGES_ROLLED_PAST`]; where it fails
+/// too, the refusal is the first one's. Keeping the edge never refuses a round rolling past
+/// builds.
+pub(crate) fn blend_keeping_or_rolling_past(brep: &scx_brep::Brep, asks: &[BlendAsk], opts: &BlendOptions) -> std::result::Result<scx_blend::Blended, InsertError> {
+    let first = match kept_edge_fails_for_test(opts) {
+        Some(forced) => Err(forced),
+        None => crate::scx::with_cx(|cx| scx_blend::blend_with(brep, asks, opts, cx)),
+    };
+    let Err(e @ InsertError::KeptEdge { .. }) = &first else { return first };
+    if matches!(e.kind(), scx_num::error::ErrorKind::Cancelled | scx_num::error::ErrorKind::Exhausted) || opts.edge_overflow == scx_blend::EdgeOverflow::RollPast {
+        return first;
+    }
+    let rolling = BlendOptions { edge_overflow: scx_blend::EdgeOverflow::RollPast, ..opts.clone() };
+    match crate::scx::with_cx(|cx| scx_blend::blend_with(brep, asks, &rolling, cx)) {
+        Ok(rolled) => {
+            log::info!("a lone round could not keep the edge past its face ({e}); it rolls past it");
+            crate::validation::notice(KEEP_EDGES_ROLLED_PAST.to_string());
+            Ok(rolled)
+        }
+        Err(_) => first,
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: a blend keeping the far edge is refused as scx refuses one whose region does not
+    /// finish (`InsertError::KeptEdge`), before scx is asked ([`blend_keeping_or_rolling_past`]).
+    pub(crate) static KEPT_EDGE_FAILS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The refusal a test forces on a blend keeping the far edge ([`KEPT_EDGE_FAILS`]).
+fn kept_edge_fails_for_test(opts: &BlendOptions) -> Option<InsertError> {
+    #[cfg(test)]
+    {
+        (KEPT_EDGE_FAILS.with(std::cell::Cell::get) && opts.edge_overflow == scx_blend::EdgeOverflow::KeepEdges)
+            .then_some(InsertError::KeptEdge { chain: 0, cause: scx_blend::CreaseError::NoRound })
+    }
+    #[cfg(not(test))]
+    {
+        let _ = opts;
+        None
+    }
+}
+
 /// The picks a blend built without honouring (scx's `PickNotHonoured` warnings, decision 29,
 /// PF3114): the asked edges a larger round of the same request took away whole (PF3045), for
 /// the caller to name as removed, and a feature notice for each other pick, naming where it is

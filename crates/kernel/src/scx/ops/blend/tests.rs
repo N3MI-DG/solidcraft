@@ -143,11 +143,9 @@ fn a_pick_where_a_bosss_seam_meets_its_base_takes_the_base_circle() {
     }
 }
 
-/// The reporter's case of #12128: a chamfer wider than the rounds at the corners of a block's
-/// top edge is refused, naming the largest distance that fits (the rounds' radius), in a
-/// chamfer's words: no rolling ball, which a chamfer has not.
-#[test]
-fn a_chamfer_too_wide_for_the_rounded_corners_is_refused_in_its_own_words() {
+/// The 60 x 30 x 10 block with its four uprights rounded at r = 2.5 and a chamfer of distance d
+/// round all eight edges of its top (four straight, four corner arcs), and the volume it leaves.
+fn chamfered_rounded_block(d: f64) -> (Result<Body>, f64) {
     let block = box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(60.0, 30.0, 10.0)).unwrap();
     let uprights = [Vec3::new(0.0, 0.0, 5.0), Vec3::new(60.0, 0.0, 5.0), Vec3::new(60.0, 30.0, 5.0), Vec3::new(0.0, 30.0, 5.0)];
     let rounded = crate::fillet(&block, &uprights, 2.5).unwrap();
@@ -162,13 +160,97 @@ fn a_chamfer_too_wide_for_the_rounded_corners_is_refused_in_its_own_words() {
         Vec3::new(60.0 - c, 30.0 - c, 10.0),
         Vec3::new(c, 30.0 - c, 10.0),
     ];
-    assert!(imp::blend(&rounded, "chamfer", Kind::Chamfer, &top, &[2.0; 8]).is_ok(), "a 2 mm chamfer fits the 2.5 mm rounds");
-    let e = imp::blend(&rounded, "chamfer", Kind::Chamfer, &top, &[3.0; 8]).unwrap_err();
+    (imp::blend(&rounded, "chamfer", Kind::Chamfer, &top, &[d; 8]), chamfered_rounded_block_volume(d))
+}
+
+/// The volume [`chamfered_rounded_block`] leaves, derived. The block's plan is the 60 x 30
+/// rectangle with corners rounded at r = 2.5: area A0 = L W - (4 - pi) r^2, so the rounded block
+/// holds 10 A0. The chamfer of distance d cuts the top by planes at 45 degrees along the straight
+/// edges, so at depth d - s below its top edge (s from 0 at the side to d at the top) the
+/// section is the rectangle (L - 2s)(W - 2s) with each corner rounded at rho(s), and the chamfer
+/// takes away the integral over s in [0, d] of A0 - A(s), A(s) = (L - 2s)(W - 2s) - (4 - pi) rho(s)^2.
+/// At a corner the chamfer face joins the corner's round on the side (radius r) to the corner of
+/// the top's setback, where the straight setbacks meet:
+/// - d <= r: a right cone about the round's axis, rho(s) = r - s, and
+///   integral (4 - pi)(r - s)^2 ds = (4 - pi)(r^3 - (r - d)^3) / 3.
+/// - d > r: the straight setbacks meet at a sharp corner d in from both sides, and the face is the
+///   cone from the round to that point (the pin's chamfer past its corner rounds, #12127): the
+///   section of the cone at s is the round shrunk towards the point, rho(s) = r (1 - s / d),
+///   still tangent to both straight sides (its centre is r + (d - r) s / d = s + rho(s) in from
+///   each), and integral (4 - pi) r^2 (1 - s / d)^2 ds = (4 - pi) r^2 d / 3.
+///   Both give (4 - pi)(2/3) r^3 at d = r.
+/// With integral (L - 2s)(W - 2s) ds = L W d - (L + W) d^2 + 4 d^3 / 3, the chamfer takes away
+/// (L + W) d^2 - 4 d^3 / 3 - (4 - pi) r^2 d + that corner integral.
+fn chamfered_rounded_block_volume(d: f64) -> f64 {
+    let (l, w, h, r) = (60.0, 30.0, 10.0, 2.5);
+    let k = 4.0 - std::f64::consts::PI;
+    let corners = if d <= r { k * (r * r * r - (r - d) * (r - d) * (r - d)) / 3.0 } else { k * r * r * d / 3.0 };
+    let removed = (l + w) * d * d - 4.0 * d * d * d / 3.0 - k * r * r * d + corners;
+    h * (l * w - k * r * r) - removed
+}
+
+/// The reporter's case of #12128: a chamfer round the top of a block whose upright corners are
+/// rounded at 2.5 mm. Test change (scx PF3899, behaviour decision 50): this asserted a 3 mm
+/// chamfer is refused naming a fit of at most 2.5 (the rounds' radius). scx now builds an equal
+/// chamfer past its corner rounds, as the pin does (#12127): each corner face is the cone from
+/// the corner's round to the corner of the top's setback. It asserts the build at 2 (inside the
+/// rounds), 3 and 9.5 (past them): a valid body, Full check clean, 18 faces (the block's 6 and
+/// the 4 rounds, a face for each of the 8 chamfered edges), and the volume derived in
+/// [`chamfered_rounded_block_volume`] to 1e-9 of it.
+#[test]
+fn a_chamfer_wider_than_the_rounded_corners_builds_a_cone_to_the_setback_corner() {
+    for d in [2.0, 3.0, 9.5] {
+        let (built, expected) = chamfered_rounded_block(d);
+        let b = built.unwrap_or_else(|e| panic!("d {d}: {e:?}"));
+        assert_eq!(crate::validation::full_check_findings(&b).unwrap(), None, "d {d}: Full check");
+        assert_eq!(b.face_count(), 18, "d {d}");
+        let v = b.volume_at(0.0).unwrap();
+        assert!((v - expected).abs() <= 1e-9 * expected, "d {d}: volume {v}, derived {expected}");
+    }
+}
+
+/// The refusal kept from the test above, on a chamfer that is still too large: at d = 10 the
+/// chamfer reaches the bottom of the 10 mm sides, so it is refused as too large, in a chamfer's
+/// words (no rolling ball, which a chamfer has not), naming the largest distance that fits. A
+/// distance of 9.5 builds (the test above), so the fit named lies in [9.5, 10).
+#[test]
+fn a_chamfer_too_wide_for_the_rounded_corners_is_refused_in_its_own_words() {
+    let (built, _) = chamfered_rounded_block(10.0);
+    let e = built.unwrap_err();
     let KernelError::TooLarge(text) = &e else { panic!("{e:?}") };
     assert!(text.contains("the largest distance that fits is "), "{text}");
-    let fit = crate::named_fit(text).unwrap();
-    assert!(fit > 2.0 && fit <= 2.5 + 1e-6, "{text}");
     assert!(!text.contains("ball") && !text.contains("roll"), "{text}");
+    let fit = crate::named_fit(text).unwrap();
+    assert!((9.5..10.0).contains(&fit), "{text}");
+}
+
+/// Behaviour decision 51 (main's #30466): a lone round scx refuses keeping a face's far edge
+/// (`InsertError::KeptEdge`, forced here as scx refuses one whose region does not finish) is
+/// built again rolling past the edge, with main's notice; unforced, the same round says nothing.
+/// The round of one edge of a 20 mm cube at 3 mm takes 20 x 3^2 (1 - pi/4) away either way (no
+/// face beside it is narrower than the radius, so rolling past and keeping build the same).
+#[test]
+fn a_lone_round_that_cannot_keep_the_edge_rolls_past_it_with_a_notice() {
+    let cube = box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(20.0, 20.0, 20.0)).unwrap();
+    let edge = [Vec3::new(10.0, 0.0, 20.0)];
+    let r = 3.0;
+    let expected = 8000.0 - 20.0 * r * r * (1.0 - std::f64::consts::FRAC_PI_4);
+    let _ = crate::validation::take_feature_notices();
+    let kept = crate::fillet(&cube, &edge, r).unwrap();
+    assert!(crate::validation::take_feature_notices().is_empty(), "kept: no notice");
+    let forced = {
+        super::KEPT_EDGE_FAILS.with(|f| f.set(true));
+        let out = crate::fillet(&cube, &edge, r);
+        super::KEPT_EDGE_FAILS.with(|f| f.set(false));
+        out
+    };
+    let rolled = forced.expect("rolled past");
+    assert_eq!(crate::validation::take_feature_notices(), vec![super::KEEP_EDGES_ROLLED_PAST.to_string()]);
+    for (what, b) in [("kept", &kept), ("rolled", &rolled)] {
+        let v = b.volume_at(0.0).unwrap();
+        assert!((v - expected).abs() <= 1e-9 * expected, "{what}: {v} vs {expected}");
+        assert_eq!(b.face_count(), 7, "{what}");
+    }
 }
 
 /// #16404: a 35 mm boss on a 50 mm base, 7.5 mm off its centre, so the boss's base circle
@@ -598,3 +680,4 @@ fn a_smaller_round_across_a_narrow_face_is_built_at_the_larger_and_named() {
     assert!(said.contains(&format!("the 1.2 mm round on the edge at {large_at}")), "{said}");
     assert!(said.contains("the 1 mm round was not made"), "{said}");
 }
+

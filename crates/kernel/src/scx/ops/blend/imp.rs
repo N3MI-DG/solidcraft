@@ -188,7 +188,7 @@ pub(super) fn held_result(body: &Body, brep: scx_brep::Brep, changes: &scx_brep:
 /// took away whole.
 fn run(body: &Body, what: &str, chamfer_scale: bool, asks: &[BlendAsk], opts: &BlendOptions) -> Result<(Body, Vec<EdgeId>)> {
     let brep = body.scx()?;
-    let done = crate::scx::with_cx(|cx| scx_blend::blend_with(brep, asks, opts, cx)).map_err(|e| {
+    let done = super::blend_keeping_or_rolling_past(brep, asks, opts).map_err(|e| {
         let refused = refusal(what, chamfer_scale, &e);
         // scx names the radius below which the end reaches the side edge, not one that builds:
         // the largest a short search builds is the one offered.
