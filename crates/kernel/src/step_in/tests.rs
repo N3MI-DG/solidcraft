@@ -7529,13 +7529,13 @@ fn parts_whose_solids_are_named_alike_and_refused_alike_are_each_named() {
 
 /// A rod (radius 3.2, 10 high) whose top rim is a closed circle with its vertex 1e-3 rad round
 /// the axis from the seam ruling the wall's loop runs up: 3.2 µm off it, within the 0.01 mm the
-/// file states. The rim's pcurve then starts 1e-3 past the seam, the wall's loop spans a period
-/// and that hair, and scx's check refuses the solid ("face f0 covers a place twice across a
-/// period in u"); the pin reads it whole. The Stealthchanger assembly's Spring, Stock 250 (two
-/// solids), Z Motor Mount and Z Bearing Block Bottom parts (12 bodies) are refused so, their
-/// seam vertices 21 nm to 3.2 µm off a cylinder's, a cone's or a swept tube's seam.
+/// file states. The rim's pcurve then starts 1e-3 past the seam and the wall's loop spans a
+/// period and that hair. Until scx PF4226 (gate 875) scx's check refused the solid ("face f0
+/// covers a place twice across a period in u"), as it refused the Stealthchanger assembly's
+/// Spring, Stock 250 (two solids), Z Motor Mount and Z Bearing Block Bottom parts (12 bodies),
+/// their seam vertices 21 nm to 3.2 µm off a cylinder's, a cone's or a swept tube's seam. The
+/// pin reads it whole, and so does scx now.
 #[test]
-#[ignore = "scx gap: a closed face whose seam vertex stands off the seam by more than the 1e-5 mm zone (within the file's accuracy) is refused as FaceWraps; the pin reads it whole"]
 fn a_rod_whose_rim_vertex_stands_a_hair_off_the_seam_imports_whole() {
     use std::f64::consts::PI;
     let (r, h, turn) = (3.2_f64, 10.0_f64, 1e-3_f64);
