@@ -629,9 +629,10 @@ fn cubic_curve(p: &[Vec2; 4]) -> Result<Curve, CurveRefused> {
 
 /// Every meet of the planar pieces `a` and `b` on their bounded ranges, and whether they share a
 /// stretch, from scx's exact crossings (`scx_planar::crossings`: lines, conic and circular arcs,
-/// and a Bézier against any of those, certified). Two cubics, which that waits on its planar
-/// widening for (`Pending::BezierPair`), meet where scx's curve meetings say (`Curve::meetings`,
-/// within the zone). A meet that is a cluster is given at the middle of the parameters holding it.
+/// and Béziers against any of those and each other, certified; scx CBX1, PF4894). Two cubics on
+/// one line, which those leave pending (`Pending::BezierPair`), meet where scx's curve meetings
+/// say (`Curve::meetings`, within the zone). A meet that is a cluster is given at the middle of
+/// the parameters holding it.
 pub fn planar_meets(a: &Seg2, b: &Seg2) -> Result<PlanarMeets, CurveRefused> {
     if let Some(found) = arcs_of_one_circle(a, b) {
         return Ok(found);
@@ -643,22 +644,19 @@ pub fn planar_meets(a: &Seg2, b: &Seg2) -> Result<PlanarMeets, CurveRefused> {
     let middle = |t: [f64; 2]| 0.5 * (t[0] + t[1]);
     for x in &pa {
         for y in &pb {
-            if let (CrossPart::Cubic(p), CrossPart::Cubic(q)) = (x, y) {
-                let (cp, cq) = (cubic_curve(p)?, cubic_curve(q)?);
-                let unit = extent([0.0, 1.0])?;
-                let met = cp.meetings(unit, &cq, unit, ZONE, &mut budget, &stop).map_err(refused)?;
-                for m in met.meets {
-                    match m {
-                        scx_curve::Meeting::Point { t: [s, t], .. } => {
-                            let at = cp.point(s);
-                            out.meets.push(PlanarMeet { a: s.clamp(0.0, 1.0), b: t.clamp(0.0, 1.0), at: Vec2::new(at.x, at.y) });
-                        }
-                        scx_curve::Meeting::Overlap { .. } => out.overlap = true,
-                    }
+            let found = match scx_planar::crossings(&x.planar(), &y.planar(), res, &mut budget, &stop) {
+                Ok(found) => found,
+                // Two cubics lying on one line, which scx's certified crossings leave pending
+                // (`Pending::BezierPair`): they meet where scx's curve meetings say.
+                Err(scx_planar::CrossError::Pending(scx_planar::Pending::BezierPair)) => {
+                    let (CrossPart::Cubic(p), CrossPart::Cubic(q)) = (x, y) else {
+                        return Err(refused("scx's crossings left a pair pending that is not two cubics"));
+                    };
+                    cubics_on_one_line(p, q, &mut out, &mut budget, &stop)?;
+                    continue;
                 }
-                continue;
-            }
-            let found = scx_planar::crossings(&x.planar(), &y.planar(), res, &mut budget, &stop).map_err(refused)?;
+                Err(e) => return Err(refused(e)),
+            };
             out.overlap |= !found.overlaps.is_empty();
             for m in found.meets {
                 let at = Vec2::new(m.at.x, m.at.y);
@@ -667,6 +665,24 @@ pub fn planar_meets(a: &Seg2, b: &Seg2) -> Result<PlanarMeets, CurveRefused> {
         }
     }
     Ok(out)
+}
+
+/// Two cubics on one line, which scx's certified crossings leave pending: where scx's curve
+/// meetings say they meet (`Curve::meetings`, within the zone), and whether they share a stretch.
+fn cubics_on_one_line(p: &[Vec2; 4], q: &[Vec2; 4], out: &mut PlanarMeets, budget: &mut crate::scx::WorkBudget, stop: &crate::scx::CallStop) -> Result<(), CurveRefused> {
+    let (cp, cq) = (cubic_curve(p)?, cubic_curve(q)?);
+    let unit = extent([0.0, 1.0])?;
+    let met = cp.meetings(unit, &cq, unit, ZONE, budget, stop).map_err(refused)?;
+    for m in met.meets {
+        match m {
+            scx_curve::Meeting::Point { t: [s, t], .. } => {
+                let at = cp.point(s);
+                out.meets.push(PlanarMeet { a: s.clamp(0.0, 1.0), b: t.clamp(0.0, 1.0), at: Vec2::new(at.x, at.y) });
+            }
+            scx_curve::Meeting::Overlap { .. } => out.overlap = true,
+        }
+    }
+    Ok(())
 }
 
 /// Two arcs of one circle (centres and radii within the zone), which an implicit crossing cannot
