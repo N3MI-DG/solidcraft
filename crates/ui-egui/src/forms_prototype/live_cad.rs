@@ -410,7 +410,11 @@ pub(super) fn compute_context_body(
 }
 fn compute_with_body(definition: solidcraft_engine::doc::forms::Definition, tolerance: f64) -> WorkerOutcome {
     let (body, report, guides, frames) = solidcraft_engine::doc::forms::convert_with_selection(&definition, tolerance).map_err(|e| e.to_string())?;
-    let mut mesh = body.mesh(&solidcraft_engine::doc::kernel::MeshTolerance::chord(tolerance.min(0.05))).map_err(|e| e.to_string())?;
+    // The preview draws, and its face visibility occludes with, the body's sampled display: the
+    // mesh a view draws (behaviour decision 42), not the proved reference mesh, which is several
+    // times denser and made the visibility work run past its budget (scx sc-911 G30, PF4624).
+    let chord = solidcraft_engine::doc::kernel::MeshTolerance::chord(tolerance.min(0.05));
+    let mut mesh = Mesh::clone(body.sampled_display(&chord).map_err(|e| e.to_string())?.drawing_mesh());
     if mesh.triangle_count() == 0 || mesh.tri_face.len() != mesh.triangle_count() {
         return Err("the CAD preview has no usable face tessellation".into());
     }
