@@ -250,6 +250,7 @@ pub use sketch2d::Geom2;
 pub use sketch2d::MAX_DRAWING_BYTES;
 pub use step_pmi::PmiReport;
 pub use svg::CurveWarning;
+pub use svg_fill::{FillUnsettled, FillWarning};
 pub use svg::SVG_DEFAULT_DPI;
 pub use svg::SvgDrawing;
 pub use svg::decode_svg;

@@ -294,10 +294,12 @@ fn length_mm(s: &str, px_mm: f64) -> Option<f64> {
 struct Out {
     g: Vec<Geom2>,
     warnings: Vec<CurveWarning>,
+    /// The filled paths that cross or touch themselves and come in as drawn (decision 62).
+    fill_warnings: Vec<svg_fill::FillWarning>,
     /// The texts marked as fields: each one's place in `g` and its field's name.
     fields: Vec<(usize, String)>,
     /// The places in `g` of the arcs drawn clockwise (an arc is kept counter-clockwise, so it
-    /// runs against the way its path does), for reading a path's fill (decision 58).
+    /// runs against the way its path does), for reading a path's fill (decision 62).
     clockwise: Vec<usize>,
 }
 
@@ -336,6 +338,9 @@ pub struct SvgDrawing {
     pub geometry: Vec<Geom2>,
     /// One warning for each cubic the curve check refuses or could not check, in order.
     pub warnings: Vec<CurveWarning>,
+    /// One warning for each filled path that crosses or touches itself, or may, and comes in as
+    /// drawn because its filled shape could not be settled (decision 62), in order.
+    pub fill_warnings: Vec<svg_fill::FillWarning>,
 }
 
 /// How an element paints the inside of its shapes, as it inherits it from the elements round it:
@@ -387,6 +392,15 @@ impl Paint {
     }
 }
 
+/// Where a piece of a path starts, as drawn (an arc from its first end).
+fn start_of(g: &Geom2) -> Option<Vec2> {
+    match g {
+        Geom2::Line(a, _) | Geom2::Arc { a, .. } | Geom2::Conic { a, .. } => Some(*a),
+        Geom2::Spline { pts, .. } => pts.first().copied(),
+        _ => None,
+    }
+}
+
 /// Where a shape's geometry starts in [`Out`]: its first piece and its first warning.
 #[derive(Clone, Copy)]
 struct Mark {
@@ -399,16 +413,34 @@ impl Out {
         Mark { geometry: self.g.len(), warnings: self.warnings.len() }
     }
     /// A filled shape drawn since `mark` whose outline crosses or touches itself is replaced by
-    /// the outline of what its fill rule fills (decision 58, [`svg_fill`]): simple loops, its
-    /// pieces cut exactly where they cross. A shape not filled, one that does not cross itself,
-    /// one with a curve kept with a warning, and one the fill cannot be settled for stay as drawn.
+    /// the outline of what its fill rule fills (decision 62, [`svg_fill`]): simple loops, its
+    /// pieces cut exactly where they cross. A shape not filled and one that does not cross itself
+    /// stay as drawn; so does one that crosses itself through a curve kept with a warning, or
+    /// whose fill cannot be settled, with a warning ([`svg_fill::FillWarning`]).
     fn fill(&mut self, mark: Mark, paint: Paint) -> Result<()> {
-        if !paint.filled || self.warnings.len() != mark.warnings {
+        if !paint.filled {
             return Ok(());
         }
         let Some(drawn) = self.g.get(mark.geometry..) else { return Ok(()) };
+        let Some(at) = drawn.first().and_then(start_of) else { return Ok(()) };
         let backwards: Vec<bool> = (mark.geometry..self.g.len()).map(|i| self.clockwise.contains(&i)).collect();
-        let Some(loops) = svg_fill::filled_loops(drawn, &backwards, paint.rule) else { return Ok(()) };
+        let warn = |why| svg_fill::FillWarning { number: mark.geometry + 1, at, why };
+        if self.warnings.len() != mark.warnings {
+            match svg_fill::crosses_itself(drawn, &backwards) {
+                Ok(false) => {}
+                Ok(true) => self.fill_warnings.push(warn(svg_fill::FillUnsettled::CurveKept)),
+                Err(why) => self.fill_warnings.push(warn(why)),
+            }
+            return Ok(());
+        }
+        let loops = match svg_fill::fill_of(drawn, &backwards, paint.rule) {
+            svg_fill::Fill::AsDrawn => return Ok(()),
+            svg_fill::Fill::Unsettled(why) => {
+                self.fill_warnings.push(warn(why));
+                return Ok(());
+            }
+            svg_fill::Fill::Loops(loops) => loops,
+        };
         self.g.truncate(mark.geometry);
         self.clockwise.retain(|&i| i < mark.geometry);
         for piece in loops.into_iter().flatten() {
@@ -1294,7 +1326,7 @@ pub fn read_svg_drawing(text: &str) -> Result<SvgDrawing> {
 /// it was drawn at (#20240). Lengths with their own unit (`mm`, `in`, `pt`…) keep it.
 pub fn read_svg_drawing_at(text: &str, dpi: f64) -> Result<SvgDrawing> {
     let out = read_svg_out(text, dpi)?;
-    Ok(SvgDrawing { geometry: out.g, warnings: out.warnings })
+    Ok(SvgDrawing { geometry: out.g, warnings: out.warnings, fill_warnings: out.fill_warnings })
 }
 
 /// [`read_svg`], with the texts a template marks as fields that fill in: each one's place in the
@@ -1318,7 +1350,7 @@ fn read_svg_out(text: &str, dpi: f64) -> Result<Out> {
         px_mm: px_mm_at(dpi),
         ids: HashMap::new(),
         indexed: false,
-        out: Out { g: Vec::new(), warnings: Vec::new(), fields: Vec::new(), clockwise: Vec::new() },
+        out: Out { g: Vec::new(), warnings: Vec::new(), fill_warnings: Vec::new(), fields: Vec::new(), clockwise: Vec::new() },
         chain: Vec::new(),
         work: 0,
         use_bytes: 0,
@@ -1554,7 +1586,7 @@ mod tests {
         </svg>"#;
         let g = read_svg(svg).unwrap();
         // rect 4 lines, circle, the path, ellipse. The path's closing line crosses its cubic and
-        // its arc, so it comes in as the three loops it fills (decision 58): the cubic's start
+        // its arc, so it comes in as the three loops it fills (decision 62): the cubic's start
         // and the line, the cubic's rest, the quad, the arc's start and the line, and the arc's
         // end and the line.
         assert_eq!(g.len(), 4 + 1 + 8 + 1, "{g:?}");
@@ -1707,7 +1739,7 @@ mod tests {
     /// split exactly into pieces the check passes, with no warning, and the outline extrudes to
     /// a valid solid of the drawn volume. g, a hook about 0.00007 mm across, and n's clearly
     /// curved cubics pass the check and stay one curve each. h's second cubic loops over the
-    /// closing line, and its outline is the area it fills (decision 58).
+    /// closing line, and its outline is the area it fills (decision 62).
     #[test]
     fn imported_cubic_outlines_extrude_to_valid_solids() {
         let svg = |path: &str| format!(r#"<svg width="2480px" height="3508px" viewBox="0 0 2480 3508"><path d="{path}"/></svg>"#);
@@ -1759,6 +1791,55 @@ mod tests {
     /// Decision 58: a path that crosses itself comes in as the area its fill rule fills, its
     /// boundary simple loops of the exact pieces cut where they cross. Volumes are of the drawing
     /// extruded 2 mm, at 1 mm a unit.
+    #[test]
+    /// A filled path that crosses or touches itself but whose filled shape cannot be settled comes
+    /// in as drawn with a warning naming it and why (decision 62), never silently: one that does
+    /// not close, one with pieces running along each other, one through a curve kept with its own
+    /// warning, one too large to check. A path that does not cross itself, and a crossing path
+    /// that is not filled, come in as drawn with none.
+    fn a_crossing_path_whose_fill_cannot_be_settled_comes_in_as_drawn_with_a_warning() {
+        use crate::{FillUnsettled, FillWarning};
+        let svg = |body: &str| format!(r#"<svg width="200mm" height="200mm" viewBox="0 0 200 200">{body}</svg>"#);
+        let read = |body: &str| read_svg_drawing(&svg(body)).unwrap();
+        let whys = |d: &SvgDrawing| d.fill_warnings.iter().map(|w| w.why).collect::<Vec<_>>();
+        // A bow tie left open: its first and third sides cross at (5, 5) mm, but nothing closes
+        // it, so its fill is not settled. Its three lines come in as drawn.
+        let open = read(r#"<path d="M0 0 L10 10 L10 0 L0 10"/>"#);
+        assert_eq!(open.geometry.len(), 3, "{:?}", open.geometry);
+        assert_eq!(open.fill_warnings, [FillWarning { number: 1, at: Vec2::new(0.0, 0.0), why: FillUnsettled::Open }]);
+        let said = open.fill_warnings[0].to_string();
+        assert!(said.starts_with("the filled path from curve 1 of the drawing, at (0.0000, 0.0000) mm, ") && said.contains("comes in as drawn"), "{said}");
+        // Its third piece runs back along its first, (5, 0) to (2, 0) on (0, 0) to (10, 0).
+        let along = read(r#"<path d="M0 0 L10 0 L10 5 L5 5 L5 0 L2 0 L2 -3 Z"/>"#);
+        assert_eq!(whys(&along), [FillUnsettled::Overlap]);
+        assert_eq!(along.geometry.len(), 7);
+        // A closed path whose cubic stops and turns back on itself (the curve check refuses it,
+        // as in `a_cubic_within_the_zone_tolerance_of_its_chord_is_a_line`) and is crossed by the
+        // closing line: kept as drawn with its curve warning, and the fill warning.
+        let kept = read(r#"<path d="M0 5 C-10 5 20 5 1 5 L5 0 L5 10 Z"/>"#);
+        assert_eq!(kept.warnings.len(), 1, "{:?}", kept.warnings);
+        assert_eq!(whys(&kept), [FillUnsettled::CurveKept]);
+        // More than 4096 sides: too many to cross every pair, so whether it crosses itself is not
+        // checked; it comes in as drawn, and says so.
+        let n = 4100;
+        let points: Vec<String> = (0..n)
+            .map(|k| {
+                let a = std::f64::consts::TAU * k as f64 / n as f64;
+                format!("{} {}", 100.0 + 90.0 * a.det_cos(), 100.0 + 90.0 * a.det_sin())
+            })
+            .collect();
+        let many = read(&format!(r#"<polygon points="{}"/>"#, points.join(" ")));
+        assert_eq!(whys(&many), [FillUnsettled::TooMany]);
+        assert_eq!(many.geometry.len(), n);
+        // No warning: an open path that does not cross itself, a closed one, and a crossing path
+        // drawn only as a stroke.
+        assert!(read(r#"<path d="M0 0 L10 0 L10 10"/>"#).fill_warnings.is_empty());
+        assert!(read(r#"<path d="M0 0 L10 0 L10 10 Z"/>"#).fill_warnings.is_empty());
+        assert!(read(r#"<path fill="none" stroke="black" d="M0 0 L10 10 L10 0 L0 10"/>"#).fill_warnings.is_empty());
+        // A crossing path the import settles carries no warning either.
+        assert!(read(r#"<path d="M0 0 L10 10 L10 0 L0 10 Z"/>"#).fill_warnings.is_empty());
+    }
+
     #[test]
     fn a_self_crossing_path_comes_in_as_its_fill_rule_fills_it() {
         let svg = |body: &str| format!(r#"<svg width="200mm" height="200mm" viewBox="0 0 200 200">{body}</svg>"#);
@@ -1817,7 +1898,7 @@ mod tests {
 
     /// Decision 54 holds for a sketch's own outline: a loop that crosses itself reaching the
     /// kernel is refused, never built by its signed area. Only an SVG's path is read by its fill
-    /// rule (decision 58).
+    /// rule (decision 62).
     #[test]
     fn an_outline_that_crosses_itself_is_refused_outside_svg_import() {
         use solidcraft_values::{Loop2, Plane, Region2, Seg2};
@@ -2346,7 +2427,7 @@ mod tests {
                 px_mm: PX_MM,
                 ids: ids.clone(),
                 indexed: true,
-                out: Out { g: Vec::new(), warnings: Vec::new(), fields: Vec::new(), clockwise: Vec::new() },
+                out: Out { g: Vec::new(), warnings: Vec::new(), fill_warnings: Vec::new(), fields: Vec::new(), clockwise: Vec::new() },
                 chain: Vec::new(),
                 work: 0,
                 use_bytes: initial,

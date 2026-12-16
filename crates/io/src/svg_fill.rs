@@ -19,9 +19,11 @@
 //!    a point are two loops meeting there. Parts between two filled faces (nonzero's overlapping
 //!    lobes) and parts between two empty ones are left out.
 //!
-//! A path that does not cross or touch itself is left as drawn. So is one this cannot settle:
-//! a subpath that does not close, pieces that run along each other, a crossing or a winding
-//! scx cannot decide, or a piece of another kind.
+//! A path that does not cross or touch itself is left as drawn, and so is a piece of another
+//! kind. One that crosses or touches itself and that this cannot settle is left as drawn with a
+//! warning ([`FillWarning`]): a subpath that does not close, pieces that run along each other, a
+//! crossing or a winding scx cannot decide, a curve kept as drawn with its own warning, or more
+//! than [`MAX_PIECES`] pieces (too many to cross every pair, so not checked at all).
 
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::curves::{planar_meets, planar_winding};
@@ -97,9 +99,8 @@ fn piece_of(g: &Geom2) -> Option<Piece> {
     (finite(from) && finite(to)).then_some(Piece { seg, from, to })
 }
 
-/// The path's pieces as its closed subpaths, each piece the way the path runs (`backwards`: the
-/// pieces given against it, its clockwise arcs); `None` when a piece is of a kind this does not
-/// read or a subpath does not close.
+/// The path's pieces as its subpaths, each piece the way the path runs (`backwards`: the pieces
+/// given against it, its clockwise arcs); `None` when a piece is of a kind this does not read.
 fn subpaths(geometry: &[Geom2], backwards: &[bool]) -> Option<Vec<Vec<Piece>>> {
     let pieces: Vec<Piece> = geometry
         .iter()
@@ -118,8 +119,125 @@ fn subpaths(geometry: &[Geom2], backwards: &[bool]) -> Option<Vec<Vec<Piece>>> {
     if !chain.is_empty() {
         out.push(chain);
     }
-    let closed = |c: &Vec<Piece>| matches!((c.first(), c.last()), (Some(f), Some(l)) if near(f.from, l.to));
-    out.iter().all(closed).then_some(out)
+    Some(out)
+}
+
+/// Whether every subpath closes.
+fn all_closed(subpaths: &[Vec<Piece>]) -> bool {
+    subpaths.iter().all(|c| matches!((c.first(), c.last()), (Some(f), Some(l)) if f.from.dist(l.to) <= JOIN))
+}
+
+/// Why a filled path that crosses or touches itself, or may, comes in as drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FillUnsettled {
+    /// A subpath of it does not close.
+    Open,
+    /// Pieces of it run along each other.
+    Overlap,
+    /// Where it crosses itself, or how often it winds about an area, could not be decided.
+    Undecided,
+    /// It has more than [`MAX_PIECES`] pieces: whether it crosses itself was not checked.
+    TooMany,
+    /// A curve of it is kept as drawn with a curve warning of its own.
+    CurveKept,
+}
+
+/// A filled path of an imported drawing that crosses or touches itself, or may, and comes in as
+/// drawn because its filled shape could not be settled (decision 62): a profile made from it may
+/// be refused, or not be the area the drawing shows filled.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FillWarning {
+    /// The number of the path's first curve or line among the drawing's imported ones, from 1.
+    pub number: usize,
+    /// Where the path starts, in the drawing's millimetres.
+    pub at: Vec2,
+    /// Why its fill could not be settled.
+    pub why: FillUnsettled,
+}
+
+impl std::fmt::Display for FillWarning {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (n, a) = (self.number, self.at);
+        write!(f, "the filled path from curve {n} of the drawing, at ({:.4}, {:.4}) mm, ", a.x, a.y)?;
+        f.write_str(match self.why {
+            FillUnsettled::Open => "crosses or touches itself, but a part of it does not close",
+            FillUnsettled::Overlap => "has pieces that run along each other",
+            FillUnsettled::Undecided => "crosses or touches itself, and where it does, or which areas it fills, could not be decided exactly",
+            FillUnsettled::TooMany => "has more than 4096 pieces, too many to check whether it crosses itself",
+            FillUnsettled::CurveKept => "crosses or touches itself through a curve kept as drawn with a warning",
+        })?;
+        f.write_str(": it comes in as drawn, not as the area its fill rule fills, so a profile made from it may be refused or differ from the drawing. Redraw it as separate shapes that do not cross")
+    }
+}
+
+/// What a filled path comes in as.
+pub(crate) enum Fill {
+    /// As drawn: it does not cross or touch itself (or has a piece of a kind this does not read).
+    AsDrawn,
+    /// The boundary loops of its filled shape.
+    Loops(Vec<Vec<Piece>>),
+    /// As drawn, with a warning: it crosses or touches itself (or may), and its fill could not be
+    /// settled.
+    Unsettled(FillUnsettled),
+}
+
+/// Whether the path drawn by `geometry` (as [`filled_loops`] reads it) crosses or touches
+/// itself anywhere but where one piece runs on into the next.
+pub(crate) fn crosses_itself(geometry: &[Geom2], backwards: &[bool]) -> Result<bool, FillUnsettled> {
+    let Some(subs) = subpaths(geometry, backwards) else { return Ok(false) };
+    crossing(&subs)
+}
+
+fn crossing(subs: &[Vec<Piece>]) -> Result<bool, FillUnsettled> {
+    // Each piece with its subpath and its place in it.
+    let pieces: Vec<(Piece, usize, usize)> = subs.iter().enumerate().flat_map(|(k, s)| s.iter().enumerate().map(move |(i, p)| (*p, k, i))).collect();
+    if pieces.len() > MAX_PIECES {
+        return Err(FillUnsettled::TooMany);
+    }
+    if pieces.iter().any(|(p, ..)| matches!(p.seg, Seg2::Cubic { p0, p1, p2, p3 } if loop_cut([p0, p1, p2, p3]).is_some())) {
+        return Ok(true);
+    }
+    let boxes: Vec<[f64; 4]> = pieces.iter().map(|(p, ..)| bounds(&p.seg)).collect();
+    for (i, (a, ka, ia)) in pieces.iter().enumerate() {
+        for (j, (b, kb, ib)) in pieces.iter().enumerate().skip(i + 1) {
+            let (Some(ba), Some(bb)) = (boxes.get(i), boxes.get(j)) else { return Err(FillUnsettled::Undecided) };
+            if !boxes_meet(ba, bb) {
+                continue;
+            }
+            let met = planar_meets(&a.seg, &b.seg).map_err(|_| FillUnsettled::Undecided)?;
+            if met.overlap {
+                return Ok(true);
+            }
+            // Where one piece runs on into the next of its subpath (the last into the first in a
+            // closed one) they share that end and no more.
+            let same = ka == kb;
+            let on = same && *ib == ia + 1;
+            let round = same && *ia == 0 && subs.get(*ka).is_some_and(|sub| *ib + 1 == sub.len() && all_closed(std::slice::from_ref(sub)));
+            let joint = |m: Vec2| (on && m.dist(a.to) <= VERTEX && m.dist(b.from) <= VERTEX) || (round && m.dist(a.from) <= VERTEX && m.dist(b.to) <= VERTEX);
+            if met.meets.iter().any(|m| !joint(m.at)) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// What the filled path drawn by `geometry` comes in as under `rule` ([`Fill`]).
+pub(crate) fn fill_of(geometry: &[Geom2], backwards: &[bool], rule: FillRule) -> Fill {
+    let Some(subs) = subpaths(geometry, backwards) else { return Fill::AsDrawn };
+    if !all_closed(&subs) {
+        return match crossing(&subs) {
+            Ok(false) => Fill::AsDrawn,
+            Ok(true) => Fill::Unsettled(FillUnsettled::Open),
+            Err(why) => Fill::Unsettled(why),
+        };
+    }
+    let (mut why, mut simple) = (FillUnsettled::Undecided, false);
+    match filled_loops(subs, rule, &mut why, &mut simple) {
+        Some(loops) => Fill::Loops(loops),
+        None if simple => Fill::AsDrawn,
+        None => Fill::Unsettled(why),
+    }
 }
 
 /// Where the cubic `p` passes its double point between the two passes, if it loops over itself
@@ -218,12 +336,11 @@ fn leaving(seg: &Seg2) -> Option<(f64, f64)> {
     Some((dir.y.det_atan2(dir.x).rem_euclid(TAU), k))
 }
 
-/// The filled shape of the path drawn by `geometry` (its pieces in the order the path draws
-/// them, those flagged in `backwards` given against its way) under `rule`: the boundary loops, each with the filled side on its left. `None` leaves
-/// the path as drawn: it does not cross or touch itself, or it is one this cannot settle
-/// (module docs).
-pub(crate) fn filled_loops(geometry: &[Geom2], backwards: &[bool], rule: FillRule) -> Option<Vec<Vec<Piece>>> {
-    let subpaths = subpaths(geometry, backwards)?;
+/// The filled shape of the path whose closed `subpaths` are given (each piece the way the path
+/// runs) under `rule`: the boundary loops, each with the filled side on its left. `None` leaves
+/// the path as drawn: `simple` set where it does not cross or touch itself, else `why` says why
+/// it cannot be settled (left `Undecided` where the arrangement does not close up).
+fn filled_loops(subpaths: Vec<Vec<Piece>>, rule: FillRule, why: &mut FillUnsettled, simple: &mut bool) -> Option<Vec<Vec<Piece>>> {
     // No piece crosses itself: a looping cubic is two.
     let mut pieces: Vec<(Piece, usize)> = Vec::new();
     for (k, sub) in subpaths.iter().enumerate() {
@@ -241,6 +358,7 @@ pub(crate) fn filled_loops(geometry: &[Geom2], backwards: &[bool], rule: FillRul
         }
     }
     if pieces.len() > MAX_PIECES {
+        *why = FillUnsettled::TooMany;
         return None;
     }
     let mut vertices = Vertices::default();
@@ -258,6 +376,7 @@ pub(crate) fn filled_loops(geometry: &[Geom2], backwards: &[bool], rule: FillRul
             }
             let met = planar_meets(&pieces.get(i)?.0.seg, &pieces.get(j)?.0.seg).ok()?;
             if met.overlap {
+                *why = FillUnsettled::Overlap;
                 return None;
             }
             for m in met.meets {
@@ -310,6 +429,7 @@ pub(crate) fn filled_loops(geometry: &[Geom2], backwards: &[bool], rule: FillRul
     }
     // A path that neither crosses nor touches itself is left as drawn.
     if out.iter().all(|o| o.len() == 2) && edges.len() == pieces.len() {
+        *simple = true;
         return None;
     }
     let mut place = vec![0usize; n_half];
