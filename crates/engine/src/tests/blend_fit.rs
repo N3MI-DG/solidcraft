@@ -1014,17 +1014,21 @@ fn crease_round_that_fits_the_narrow_round_builds() {
     assert!(removed > 0.0, "{removed}");
 }
 
-/// With `fit: reduce` the same round is reduced to a radius that builds: the search for the
-/// largest that builds starts from the fit named (between 0.38 and 0.4 mm) and may end a
-/// little past it, short of 0.41 mm, which the report found failing. The section a round takes
-/// grows as its radius squared, so it takes off between 0.38²/0.39² and 0.41²/0.39² of what
-/// the 0.39 mm round does.
+/// With `fit: reduce` a round that builds as asked is not reduced: `reduce` only searches when
+/// the asked radius is refused.
+///
+/// Test change (round 25, scx sc-911 G5 [61]): the pin refused 0.5 (its rail leaves the strip)
+/// and reduced it to between 0.38 and 0.41, taking off about what 0.39 does. On scx 0.5 builds as
+/// asked, rolling past the strip onto the side wall (G1 [157], the test above; best for users
+/// over the pin), so `reduce` keeps 0.5 and takes off the closed form's material at 0.5,
+/// [`crease_round_past_the_strip_takes`] (4.942832), to 1e-9 of the plate's volume.
 #[test]
 fn crease_round_too_large_for_a_narrow_round_reduces_to_fit() {
     let reduced = crease_round_removes("0.5", Some("reduce"));
-    let at_039 = crease_round_removes("0.39", None);
-    let ratio = reduced / at_039;
-    assert!(ratio > 0.94 && ratio < 1.11, "{reduced} vs {at_039}");
+    let mut plate = plate_with_cut_round_top();
+    let before = volume(&mut plate);
+    let want = crease_round_past_the_strip_takes(0.5);
+    assert!((reduced - want).abs() < 1e-9 * before, "reduce took {reduced} vs 0.5's {want}");
 }
 
 /// [T-4812](https://tickets.solidcraft.io/t/4812): a block with its long top edges rounded, cut
@@ -1110,8 +1114,9 @@ fn a_sliver_rim_along_a_round_on_an_extended_spline_wall_is_certified() {
 /// #851's knife-edge part, its three edges at the arc's front corner (the front's top edge, the
 /// arc's top edge and the front upright at the arc) rounded R1000: no corner where the rounds
 /// meet is found ("Unable to Compute Geometry"), which solidcore refuses as too large naming no
-/// size. The exact fit is refused saying so; `fit: reduce` searches down and builds (the rounds
-/// build at 2, 5 and 9 and fail from 10), where before it failed with the corner's bare status.
+/// size. The exact fit is refused naming the largest radius that fits; `fit: reduce` searches
+/// down and builds (the rounds build at 2, 5 and 9 and fail from 10), where before it failed with
+/// the corner's bare status.
 #[test]
 fn a_huge_round_whose_corner_fails_is_reduced_to_one_that_builds() {
     let mut s = Session::default();
@@ -1124,7 +1129,16 @@ fn a_huge_round_whose_corner_fails_is_reduced_to_one_that_builds() {
     let before = volume(&mut s);
     let edges = json!([[20, -21, 10], [47.3174, -6.1508, 10], [41.1667, -21, 5]]);
     let e = s.execute("solid.fillet", &json!({"edges": edges, "radius": 1000})).unwrap_err().to_string();
-    assert!(e.contains("no corner where its rounds meet could be built at this size"), "{e}");
+    // Test change (round 25, scx sc-911 G5 [154], PF2590): the pin could not build the corner
+    // and named no size; scx refuses the exact fit naming the largest radius that fits, 9.99:
+    // between the 9 that builds and the 10 that fails, as the search below finds them.
+    let fit = e
+        .split("the largest radius that fits is ")
+        .nth(1)
+        .and_then(|rest| rest.split(" mm").next())
+        .and_then(|r| r.parse::<f64>().ok())
+        .unwrap_or_else(|| panic!("no fit named: {e}"));
+    assert!(fit > 9.0 && fit < 10.0, "{e}");
     assert!(!e.contains("status 1001"), "{e}");
     let out = run(&mut s, "solid.fillet", json!({"edges": edges, "radius": 1000, "fit": "reduce"}));
     let applied = out["radius_applied"].as_f64().unwrap_or_else(|| panic!("{out}"));

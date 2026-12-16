@@ -4135,11 +4135,17 @@ fn fillet_edges_meeting_at_the_front_corner_of_the_arc() {
     let together = [(vec![0, 2], 3.886936), (vec![0, 1], 4.971256), (vec![1, 2], 4.19864), (vec![0, 1, 2], 6.3332)];
     let [x, y] = KNIFE_ARC_MID;
     let (long, arc, upright) = ([20.0, -21.0, 10.0], [x, y, 10.0], [41.1667, -21.0, 5.0]);
+    // Test change (round 25, scx sc-911 G15 [36]): what a set takes off is measured on the exact
+    // bodies, not on display meshes. The grid's 0.03 is the accuracy of the CSG reference alone;
+    // the meshes (chord 2e-4 on every round face) added their own error to each of the four
+    // terms (scx's display planning is not the pin's), 0.033 for all three. scx's exact removed
+    // volumes agree with the pin's to 1e-9.
+    let exact = |s: &Session| -> f64 { s.model.state().bodies.iter().map(|b| solidcraft_kernel::measure(&b.body).unwrap().volume).sum() };
     let off = |edges: Vec<[f64; 3]>| {
         let mut s = knife_edge_part();
-        let before = planned(&s);
+        let before = exact(&s);
         run(&mut s, "solid.fillet", json!({"edges": edges, "radius": 2}));
-        before - planned(&s)
+        before - exact(&s)
     };
     let edges = [long, arc, upright];
     let alone = edges.map(|e| off(vec![e]));
@@ -5844,14 +5850,21 @@ fn a_pick_where_a_seam_splits_a_rim_is_on_that_rim_on_a_large_body() {
     }
 }
 
-/// The index of an edge of `body` that ends at `at`.
+/// The index of an edge of `body` that ends at `at` and is not a seam (a seam ends there too
+/// where it splits a rim; the user picks the rim, not the seam).
+///
+/// Test change (round 25, scx sc-911 G6 [92]): the seam is left out. The test asks for the rim
+/// the seam splits; scx's seam (edge 1) comes before the rim's pieces in edge order and also ends
+/// at the joint, so the first edge ending there was the seam, whose whole edge is itself.
 fn edge_at(s: &Session, body: &str, at: [f64; 3]) -> usize {
     let st = s.model.state();
     let m = st.body(body).map(|b| b.mesh()).expect("the body");
     m.edges
         .iter()
-        .position(|e| {
-            [e.first(), e.last()].into_iter().flatten().any(|p| (p.x - at[0]).abs().max((p.y - at[1]).abs()).max((p.z - at[2]).abs()) < 1e-6)
+        .enumerate()
+        .position(|(i, e)| {
+            !m.seams.get(i).copied().unwrap_or(false)
+                && [e.first(), e.last()].into_iter().flatten().any(|p| (p.x - at[0]).abs().max((p.y - at[1]).abs()).max((p.z - at[2]).abs()) < 1e-6)
         })
         .expect("an edge ends there")
 }

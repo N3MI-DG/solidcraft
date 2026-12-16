@@ -220,8 +220,20 @@ fn free_form_faces_are_nurbs_patches_their_mesh_lies_on() {
         }
     }
     assert_eq!(patches, 1, "{:?}", b.faces.iter().map(|f| (&f.name, &f.surface)).collect::<Vec<_>>());
-    // The outlines and the seam are B-splines in the record (the seam a straight one): no line
-    // or circle.
-    assert_eq!(b.edges.iter().filter(|e| matches!(e.curve, Curve::Other)).count(), 3);
+    // Test change (round 25, scx sc-911 G8 [175]): the two outlines are B-splines in the record;
+    // the seam, where the side patch closes on itself, is the straight run of the extrusion from
+    // the outline's start: scx records it in its exact form, a line 15 mm long (the pin recorded
+    // a straight B-spline). So 2 free-form edges and 1 line of the extrusion's length, no circle.
+    assert_eq!(b.edges.len(), 3, "{:?}", b.edges.iter().map(|e| &e.curve).collect::<Vec<_>>());
+    assert_eq!(b.edges.iter().filter(|e| matches!(e.curve, Curve::Other)).count(), 2);
+    let seams: Vec<f64> = b
+        .edges
+        .iter()
+        .filter_map(|e| match &e.curve {
+            Curve::Line { start: Point(a), end: Point(c) } => Some(dist(*a, *c)),
+            _ => None,
+        })
+        .collect();
+    assert!(seams.len() == 1 && (seams[0] - 15.0).abs() < 1e-9, "the seam is one line of the extrusion's 15 mm: {seams:?}");
     assert!(b.edges.iter().all(|e| !e.path.is_empty()), "every edge is traced");
 }
