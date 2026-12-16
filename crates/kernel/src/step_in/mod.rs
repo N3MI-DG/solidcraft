@@ -1057,7 +1057,7 @@ impl Reading {
                         None => "the file's geometry context states several uncertainties; the largest was taken".to_string(),
                     },
                 ),
-                other => self.note(IssueKind::File, None, 0, format!("{other:?}")),
+                other => self.note(IssueKind::File, None, 0, other.to_string()),
             }
         }
         if body_index.is_none() {
@@ -1193,7 +1193,14 @@ impl Reading {
         let closed = b.kind == scx_step::SolidOrSheet::Solid && part::closed(&b.body);
         // No solid could be made of the part: it is a sheet of the faces that could be, and this
         // is why.
-        let refused = b.surfaces.as_ref().map(|s| build_error(&s.refused));
+        // The face whose refusal it is is named, as solidcore named it.
+        let refused = b.surfaces.as_ref().map(|s| {
+            let why = build_error(&s.refused);
+            match s.left_out.iter().find(|f| f.why == s.refused) {
+                Some(f) => format!("face #{}: {why}", f.entity),
+                None => why,
+            }
+        });
         if first {
             let label = self.label(item);
             for said in notes_said(b) {
