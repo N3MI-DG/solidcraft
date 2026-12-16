@@ -701,12 +701,12 @@ mod tests {
         let inner_area = inner_radius * length * std::f64::consts::FRAC_PI_4;
         let plate_angle = (1.0 - PLATE_TOLERANCE_MM / outer_radius).det_acos();
         let outer_area = outer_radius * length * (std::f64::consts::FRAC_PI_4 - plate_angle);
-        for (direction, plate_level, count, expected_area) in
-            [(Vec3::Z, 0.0, 1, inner_area), (Vec3::Y, 0.0, 2, inner_area), (-Vec3::Z, -outer_radius, 1, outer_area)]
-        {
+        // The overhang in each direction is its area: how many faces carry it depends on where
+        // the kernel splits a cylinder (the pin splits each quarter at its seam, scx does not).
+        for (direction, plate_level, expected_area) in [(Vec3::Z, 0.0, inner_area), (Vec3::Y, 0.0, inner_area), (-Vec3::Z, -outer_radius, outer_area)] {
             let report = report_body(&bend, Settings { direction, ..DEFAULTS }, plate_level)?;
             assert!(report.unchecked_faces.is_empty(), "{direction:?}: {report:?}");
-            assert_eq!(report.faces.len(), count, "{direction:?}: {report:?}");
+            assert!(!report.faces.is_empty(), "{direction:?}: {report:?}");
             let area = report.faces.iter().map(|face| face.area_mm2).sum::<f64>();
             assert!((area - expected_area).abs() < 0.1, "{direction:?}: {area}, expected {expected_area}");
         }
