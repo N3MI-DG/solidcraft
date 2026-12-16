@@ -638,7 +638,6 @@ mod tests {
     /// bottom r. The shell's cavity, 38 x 78 x 26, lies clear of both rounds (the bottom round's
     /// arc passes 2 − √2 from the outer corner along the diagonal, the cavity's corner 1).
     #[test]
-    #[ignore = "scx gap: ScxRefuses — a bottom round ending on the end arc of the round beside it is refused (geom_past_face: a rail end lies past the far end of the end face's other edge); with the tangent chain the round runs on through that arc and up the vertical edge, so the vertical pick is already smooth"]
     fn issue2422_vertical_after_separate_bottom_rounds() {
         use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
         let origin = Vec3::new(-5.0, 7.2, -2.0);

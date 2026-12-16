@@ -24,7 +24,6 @@ fn rounded_loft(s: &mut Session) {
 }
 
 #[test]
-#[ignore = "scx gap: scx_blend (blend_trim), fillet r 3 on the four loft edges at (±18.84, ±18.84, 20): \"the edge at the vertex cannot be trimmed back to a rail's end\" (scx 235922e35); repro repros-235922e35/fillet_blend_trim_rail_end"]
 fn a_sketch_on_either_end_of_a_rounded_loft_takes_the_whole_face() {
     let mut s = Session::default();
     rounded_loft(&mut s);

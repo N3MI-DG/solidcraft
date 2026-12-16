@@ -218,7 +218,7 @@ fn a_chamfer_wider_than_the_rounded_corners_builds_a_cone_to_the_setback_corner(
 /// Ignored: scx names 2.5 mm (the rounds' radius) here, exactly as the pin does; the true fit is
 /// just under 10. scx filed it as PF4477 (tier X, beyond the pin).
 #[test]
-#[ignore = "scx PF4477 (tier X): the pin names 2.5 mm too; the true fit is just under 10"]
+#[ignore = "scx PF4477: a chamfer too wide names 2.5 where 9.5 fits (was: scx PF4477 (tier X): the pin names 2.5 mm too; the true fit is just under 10)"]
 fn a_chamfer_too_wide_for_the_rounded_corners_is_refused_in_its_own_words() {
     let (built, _) = chamfered_rounded_block(10.0);
     let e = built.unwrap_err();
@@ -294,7 +294,6 @@ fn a_fillet_overflow_scope_sets_the_blends_overflow_and_restores_the_one_before(
 /// there. A round of the boss's base circle is refused at any radius; with the boss 1 mm
 /// clear of the rim it is too large, with the largest radius that fits.
 #[test]
-#[ignore = "scx gap: ScxRefuses — scx_blend does not build the concave chain's overflow (blend_unrolled, row BL16) for the boss 1 mm clear of the rim, so it names no largest radius"]
 fn a_round_beside_a_face_that_narrows_to_a_point_is_refused() {
     let on_base = |offset: f64| {
         let base = crate::cylinder(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 1.0), 25.0, 15.0).unwrap();
@@ -485,7 +484,6 @@ fn oblique_chamfer_end_fillet_after_joined_boss_succeeds() {
 /// by through-bores: a 0.5 mm chamfer on the clipped pocket edge runs over the bore's wall
 /// and is the same on both sides.
 #[test]
-#[ignore = "scx gap: ScxRefuses — scx_blend does not build the chamfer's overflow over the bore's wall (blend_unrolled, row BL16: the face is not a plane)"]
 fn a_pocket_edge_clipped_by_symmetric_through_bores_chamfers_both_sides() {
     let plate = box_solid(Vec3::new(-100.0, -40.0, 0.0), Vec3::new(100.0, 40.0, 12.0)).unwrap();
     let pocket = box_solid(Vec3::new(-60.0, -20.0, -1.0), Vec3::new(60.0, 20.0, 4.0)).unwrap();

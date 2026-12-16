@@ -41,7 +41,6 @@ fn close(got: f64, want: f64, what: &str) {
 }
 
 #[test]
-#[ignore = "scx gap: ScxRefuses — scx_make::sweep: a path arc tighter than the profile reaches towards its axis"]
 fn a_profile_past_the_centre_of_a_bend_sweeps_round_it() {
     // The square reaches 2 mm towards the bend's centre, which is 1.5 mm away. The run is a
     // 4 x 4 x 20 box; the bend adds a quarter turn of the 3.5 mm the square reaches beyond the
@@ -100,7 +99,6 @@ fn origins(b: &crate::Body) -> Vec<String> {
 }
 
 #[test]
-#[ignore = "scx gap: ScxRefuses — scx_make::sweep: a path arc tighter than the profile reaches towards its axis"]
 fn a_sweep_round_a_closed_path_whose_sides_meet_comes_out_filled() {
     // The bar reaches 25 mm in from each side of a 40 mm square with 3 mm corners: the sides meet,
     // and the result is the solid inside the path's 1 mm outward offset (a 42 mm square with 4 mm
@@ -123,7 +121,6 @@ fn a_sweep_round_a_closed_path_whose_sides_meet_comes_out_filled() {
 }
 
 #[test]
-#[ignore = "scx gap: ScxRefuses — scx_make::sweep: a path arc tighter than the profile reaches towards its axis"]
 fn a_sweep_round_a_closed_path_past_its_corners_keeps_its_hole() {
     // 5 mm in from 3 mm corners: past their centres, though a 30 mm square hole stays (the
     // inward offset of the path has sharp corners).
@@ -133,7 +130,6 @@ fn a_sweep_round_a_closed_path_past_its_corners_keeps_its_hole() {
 }
 
 #[test]
-#[ignore = "scx gap: ScxRefuses — scx_make::sweep: a path piece too short for the mitres at its ends"]
 fn a_sweep_round_a_sharp_closed_path_whose_sides_meet_comes_out_filled() {
     let (plane, bar) = bar_across(40.0, 25.0);
     let b = sweep(&plane, &bar, &rounded_square(40.0, 0.0)).unwrap();
@@ -149,7 +145,6 @@ fn a_sweep_clear_of_its_bends_is_swept_whole() {
 }
 
 #[test]
-#[ignore = "scx gap: ScxRefuses — scx_make::sweep: a path arc tighter than the profile reaches towards its axis"]
 fn a_profile_reaching_far_from_where_it_starts_is_swept_whole_round_a_bend() {
     // A 12.5 mm circle drawn from its point nearest the path, 0.5 mm behind it, turned a quarter
     // round a 1.5 mm bend: the cut along the bend's axis has to reach the circle's far side, 24.5

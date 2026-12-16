@@ -441,7 +441,6 @@ fn bottom_notch_edges_fillet_at_matching_radius_between_outline_fillets() {
 /// support rotated 90° from the recogniser's x-axis must certify on boolean re-import (`12` faces,
 /// closed) and match its `solid.mirror` image's volume.
 #[test]
-#[ignore = "scx gap: scx_blend::blend_with refuses the r 0.85 round of the tab rod (plan_trace): \"a chain of ask 0: along the edge: the station at t = 5.497787143782138 is not proved (no Newton root)\" (repro fillet_rod_tab_station_unproved)"]
 fn combine_cut_with_rounded_rod_tongue_tab_certifies_and_matches_mirror() {
     let build_and_cut = |use_mirror: bool| -> (f64, u64, bool) {
         let mut s = Session::default();

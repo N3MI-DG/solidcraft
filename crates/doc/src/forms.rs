@@ -652,7 +652,6 @@ mod tests {
         }
     }
     #[test]
-    #[ignore = "scx bug: too slow: still past the 300 s cap on scx ebf96d678 after PF2024's stitch fix (repro perf_stitch_forms_cad)"]
     fn ngon_source_edge_curves_retain_original_ids_over_first_step_quad_charts() {
         use solidcraft_values::Vec3;
         let parameters = Parameters::default();
@@ -1003,7 +1002,6 @@ mod tests {
         assert_eq!(parameter(source, f64::NAN, [low, high]), None);
     }
     #[test]
-    #[ignore = "scx bug: scx_repair::patch_loop reports the hole's rim edges as new (origins [Free], no merge), so the Form's quilt cannot read a rim edge back to its source curve: 'native rim requires one original operand edge' (scx 0b747d470; repro patch_loop_rim_edges_lose_their_history)"]
     fn circular_surface_guides_fit_across_the_cad_quilt_and_display_on_its_exact_charts() {
         use solidcraft_values::Vec3;
         let mut state = crate::ModelState::default();
@@ -1182,7 +1180,6 @@ mod tests {
         assert!(rim.sample(edge, 0.5).unwrap().is_none());
     }
     #[test]
-    #[ignore = "scx bug: scx_repair::patch_loop reports the hole's rim edges as new (origins [Free], no merge), so the Form's quilt cannot read a rim edge back to its source curve: 'native rim requires one original operand edge' (scx 0b747d470; repro patch_loop_rim_edges_lose_their_history)"]
     fn circular_surface_default_and_denser_guides_share_the_native_skin_before_and_after_sculpt() {
         use solidcraft_values::Vec3;
         let mut state = crate::ModelState::default();
@@ -1258,7 +1255,6 @@ mod tests {
         }
     }
     #[test]
-    #[ignore = "scx bug: scx_repair::patch_loop reports the hole's 9 rim edges as new (origins [Free], no merge), so the Form's quilt cannot read a rim edge back to its source curve: 'native rim requires one original operand edge' (scx 0b747d470; repro patch_loop_rim_edges_lose_their_history)"]
     fn surface_fixed_rim_keeps_more_source_corners_than_logical_boundary_controls() {
         use solidcraft_values::{Loop2, Plane, Region2, Vec2};
         let polygon: Vec<_> = (0..9)
@@ -1722,7 +1718,6 @@ mod tests {
         assert_eq!(definition, before);
     }
     #[test]
-    #[ignore = "scx gap: Profile::fit patches through its guides (PF1797), then scx_stitch::stitch of the open body and the patch faces refuses: 'operand 0: e1: a proved join or split waits on fit' (scx eef7f0719)"]
     fn moved_circular_surface_quilt_retains_the_resized_source_rim_at_saved_tolerance() {
         use solidcraft_values::Vec3;
         let mut doc = crate::Document::new("Moved circular Surface display");
@@ -2958,7 +2953,6 @@ mod tests {
         assert!(!SelectionFrames::from_faces(&authored, &fitted).faces.contains_key(&face));
     }
     #[test]
-    #[ignore = "scx bug: scx_check still finds a definite TrimShape (face 131, edge 73, Sharp) on the repro's own body after PF2216 (scx 0b747d470; repro forms_quad_cap_trimshape)"]
     fn nonplanar_cap_on_original_rounded_rim_keeps_one_logical_owner() {
         use solidcraft_feature_forms::hierarchy::Hierarchy;
         use solidcraft_values::Vec3;
@@ -3500,7 +3494,6 @@ mod tests {
         assert!(report.patch_roots.iter().filter(|&&root| root == 22).count() > 1);
     }
     #[test]
-    #[ignore = "scx bug: the Form's stitch now finishes, but its display plan refuses 'f1: a chord of its triangles is another face's too' (scx ebf96d678; repro to make: the display plan runs in doc, outside the kernel's call capture)"]
     fn sculpted_open_form_preserves_logical_owners_and_the_total_cad_fit_budget() {
         for picked in [2, 4] {
             let parameters = Parameters { kind: "face".into(), dimensions: [10.0; 3], segments: [2; 3], ..Default::default() };
@@ -3556,7 +3549,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "scx bug: too slow: still past the 300 s cap on scx ebf96d678 after PF2024's stitch fix (repro perf_stitch_forms_cad)"]
     fn sphere_converts_at_tight_tolerance_without_losing_source_faces() {
         let parameters = Parameters { kind: "sphere".into(), dimensions: [10.0; 3], segments: [4, 4, 2], ..Default::default() };
         let definition = Definition {
@@ -3582,7 +3574,6 @@ mod tests {
     /// A Form with over a thousand patches still sews to one closed solid.
     /// 6x6x1 is 1,104 patches; 8x6x1 is 1,472.
     #[test]
-    #[ignore = "scx bug: too slow: still past the 300 s cap on scx ebf96d678 after PF2024's stitch fix (repro perf_stitch_forms_cad)"]
     fn sphere_with_more_patches_than_the_record_shell_cap_finishes() {
         const MAX_SHELLS: usize = 1_000;
         for segments in [[6, 6, 1], [8, 6, 1]] {

@@ -249,7 +249,10 @@ fn path_refused(e: scx_paths::PathCause) -> KernelError {
 /// curve exactly, from its start vertex to its end (`scx_paths::edge_segs`): a line, an arc,
 /// rational quadratic spans of an ellipse, the Bézier spans of a NURBS curve between its knots.
 pub fn edge_path(body: &Body, edge: usize) -> Result<Vec<PathSeg>> {
-    let segs = scx_paths::edge_segs(body.scx()?, body.edge_id(edge)?).map_err(path_refused)?;
+    let brep = body.scx()?;
+    // At the body's resolution: a NURBS span stored as a line or arc within its zone comes back as
+    // that line or arc, so a sweep along it is exact.
+    let segs = scx_paths::edge_segs(brep, body.edge_id(edge)?, brep.resolution()).map_err(path_refused)?;
     segs.iter().map(of_scx).collect()
 }
 
@@ -309,7 +312,9 @@ pub fn face_section_along(body: &Body, face: usize, at: Vec3, along: Vec3) -> Re
 
 /// The curve `c` on `[t0, t1]` as path segments ([`edge_path`], `scx_paths::curve_segs`).
 pub fn curve_path(c: &Curve, interval: [f64; 2]) -> Result<Vec<PathSeg>> {
-    let segs = scx_paths::curve_segs(c, interval).map_err(path_refused)?;
+    // A free curve belongs to no body: read it at the document's resolution.
+    let res = crate::scx::with_cx(|cx| cx.doc.resolution());
+    let segs = scx_paths::curve_segs(c, interval, res).map_err(path_refused)?;
     segs.iter().map(of_scx).collect()
 }
 

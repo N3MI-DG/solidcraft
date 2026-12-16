@@ -82,12 +82,34 @@ fn export_snapshot_writes_the_design_at_the_values_given() {
     assert_eq!(w["value"]["quantity"]["length"].as_f64(), Some(35.0));
     assert!(snapshot["bodies"][0].get("record").is_none_or(Value::is_null), "no record unless asked");
 
-    // `--record`: each body's exact B-rep, as many faces as the body lists.
+    // `--record`: each body's exact B-rep as scx's kernel-neutral model (scx-cadir-model, its
+    // JSON form; decision 69), as many faces as the body lists, read back as the same body.
+    // Test change (round 26, coordinator ruling 1 of round 25): the record was scx's text record;
+    // it is now the neutral model, and the test proves it by a round trip rather than by its
+    // bytes: the model read back (kernel::cadir::json::from_json, then scx's reader through
+    // kernel::cadir::read) is one solid region of the body's 7 faces whose volume is the block's
+    // closed form, w h d less the fillet's corner strip (r^2 - pi r^2 / 4) w:
+    // 20 x 20 x 10 - (4 - pi) x 20 = 3920 + 20 pi, within MASS_ACCURACY of it.
     let exact = dir.0.join("exact.json");
     let o = export(&design, &exact, &["--record"]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let exact: Value = serde_json::from_slice(&std::fs::read(&exact).unwrap()).unwrap();
-    assert_eq!(exact["bodies"][0]["record"]["faces"].as_array().map(Vec::len), Some(7));
+    let record = &exact["bodies"][0]["record"];
+    assert_eq!(record["format"].as_str(), Some(solidcraft_kernel::cadir::json::FORMAT));
+    assert_eq!(record["faces"].as_array().map(Vec::len), Some(7));
+    let model = solidcraft_kernel::cadir::json::from_json(record).unwrap();
+    assert_eq!(solidcraft_kernel::cadir::json::to_json(&model).unwrap(), *record, "the model writes back as read");
+    let read = solidcraft_kernel::cadir::read(&model).unwrap();
+    assert_eq!(read.len(), 1, "one body");
+    let (_, regions) = read[0].outcome.as_ref().unwrap();
+    assert_eq!(regions.len(), 1, "one region");
+    let region = regions[0].as_ref().unwrap();
+    assert!(!region.sheet && region.refused.is_empty(), "a whole solid: {:?}", region.refused);
+    assert_eq!(region.face_origin.len(), 7);
+    let body = solidcraft_kernel::body_of_scx_record_text(&region.record).unwrap();
+    let volume = solidcraft_kernel::measure(&body).unwrap().volume;
+    let truth = 3920.0 + 20.0 * std::f64::consts::PI;
+    assert!((volume - truth).abs() <= solidcraft_kernel::MASS_ACCURACY * truth, "volume {volume}, closed form {truth}");
     // A switch before the design path is still a switch.
     let first = dir.0.join("first.json");
     let o = cli().arg("export-snapshot").arg("--record").arg(&design).arg("--out").arg(&first).output().unwrap();

@@ -2014,7 +2014,6 @@ fn a_join_in_the_flat_is_kept_like_a_cut() {
 /// edge at (-5, 0), the triangle on the bend or on the base, or in the line's middle. The refold
 /// failed ("sew: face 10: This wire is not simple.").
 #[test]
-#[ignore = "scx gap: scx_planar::boolean_chorded at the body's resolution refuses the cut-out's outline (a degree-7 Bezier) against the same curve as cubics: 'planar boolean: a meet or a point test is undecided' (scx 235922e35; repro planar_undecided_sheet_cuts)"]
 fn a_cut_out_with_a_corner_on_a_bend_line_refolds() {
     // The base (10, -20) (-5, 0) (-100, 0) (-100, -20): 2050; the bend 25 x 3π/2; the flange 25 x 16.
     let area = 2450.0 + 37.5 * PI;
@@ -2075,7 +2074,6 @@ fn a_cut_out_with_a_corner_on_a_bend_line_refolds() {
 /// two cells of the 1e-6 mm grid the sew finds vertices on. The refold failed ("sew: a
 /// degenerate edge", "sew: face 13: This wire is not closed."); it loses the triangle.
 #[test]
-#[ignore = "scx gap: scx_planar::boolean_chorded at the body's resolution refuses the cut-out's outline (a degree-7 Bezier) against the same curve as cubics: 'planar boolean: a meet or a point test is undecided' (scx 235922e35; repro planar_undecided_sheet_cuts)"]
 fn a_cut_corner_a_hair_from_a_bend_line_refolds() {
     let root820 = 820f64.sqrt();
     let cases = [
@@ -6372,7 +6370,6 @@ fn fold_along_a_slit_or_past_a_square_holes_end_bends_the_whole_line() {
 /// A fold drawn wholly inside a hole on its line takes the stretches either side of the hole: the
 /// plate's whole width folds, as for the line drawn across it.
 #[test]
-#[ignore = "scx gap: scx_planar::boolean_with_sources at Resolution 1e-9 mm refuses sheet.fold drawn inside a hole at x = 0: 'planar boolean: a meet or a point test is undecided' (the outline less the bend zone, which shares stretches of the outline's curves; scx 235922e35; repro planar_undecided_fold_zone)"]
 fn fold_drawn_inside_a_hole_bends_either_side_of_it() {
     let hole: &[([f64; 2], f64)] = &[([0.0, 0.0], 20.0)];
     let (inside, _) = al2_fold(json!(AL2_PLATE), &[], hole, json!([[0, -5, 2], [0, 5, 2]]), json!([-30, 0, 2]));
@@ -6670,7 +6667,6 @@ fn same_box(a: &Value, b: &Value) -> bool {
 /// runs round it; drawn up to a slot from the plate's edge, it bends the flap beside the slot
 /// alone.
 #[test]
-#[ignore = "scx gap: scx_planar::boolean_with_sources at Resolution 1e-9 mm refuses sheet.fold across cut-outs at x = 0: 'planar boolean: a meet or a point test is undecided' (the outline less the bend zone, which shares stretches of the outline's curves; scx 235922e35; repro planar_undecided_fold_zone)"]
 fn fold_bends_the_stretches_of_its_line_the_cut_outs_part() {
     let fixed = json!([-30, 0, 2]);
     // The +x half folds: the plate no longer reaches x = 60.
@@ -7078,7 +7074,6 @@ fn a_fold_across_a_round_outer_outline_is_compensated() {
 /// Any curve, not only conics: a closed spline, an open spline closed by a line, an arc with lines,
 /// each folded where its curves cross the zone, then folded again.
 #[test]
-#[ignore = "scx gap: scx_planar::boolean_with_sources at Resolution 1e-9 mm refuses sheet.fold of a closed-spline outline across x = 5: 'planar boolean: a meet or a point test is undecided' (the outline less the bend zone, which shares stretches of the outline's curves; scx 235922e35; repro planar_undecided_fold_zone)"]
 fn a_fold_crosses_any_curve_of_the_outer_outline() {
     let spline = vec![(
         "sketch.spline.fit_point",
@@ -7175,7 +7170,6 @@ fn flanges_go_on_a_curved_outline_folded_across_its_straight_part() {
 /// wall is a face per curve, far from the cut as well as beside it. It folds the same, and a
 /// piece the cut parts stays, a loose piece, as the cut says.
 #[test]
-#[ignore = "scx gap: scx_planar::boolean_with_sources at Resolution 1e-9 mm refuses sheet.fold of a free-form rim across x = -20: 'planar boolean: a meet or a point test is undecided' (the outline less the bend zone, which shares stretches of the outline's curves; scx 235922e35; repro planar_undecided_fold_zone)"]
 fn a_cut_across_a_free_form_rim_keeps_its_curves() {
     use solidcraft_values::Seg2;
     let spline = (
@@ -12867,7 +12861,6 @@ fn a_cut_passing_a_hair_off_a_flange_corner_builds() {
 /// sheet, the fold is one sound body and adds the same bend volume to the flat sheet, so the
 /// notch is kept as cut.
 #[test]
-#[ignore = "scx gap: scx_planar::boolean_with_sources at Resolution 1e-9 mm refuses sheet.fold of a spline sheet with a notch across x = 12: 'planar boolean: a meet or a point test is undecided' (the outline less the bend zone, which shares stretches of the outline's curves; scx 235922e35; repro planar_undecided_fold_zone)"]
 fn a_spline_sheet_with_a_notch_at_its_edge_folds() {
     let sheet = |notch: Option<f64>, fold: bool| {
         let mut s = Session::default();
@@ -14101,7 +14094,6 @@ fn a_fold_carries_a_slot_lip_without_filling_its_root() {
 /// the same part. Blank 200 x 100, t 2, r 3, K 0.44, folded 90° at y 30 (centerline): the zone's
 /// lower edge is at y 26.952655126018.
 #[test]
-#[ignore = "scx gap: scx_planar::boolean_with_sources at Resolution 1e-7 mm refuses a 200 x 26.95 rectangle (corners 2e-7 apart in y) less a zone strip touching its edge: 'planar boolean: a meet or a point test is undecided' (it builds at 1e-6; scx 235922e35; repro planar_undecided_hair)"]
 fn a_fold_builds_with_an_outline_vertex_a_hair_beside_the_zone_edge() {
     let edge = 26.952655126018;
     let folded = |vertex: Option<f64>| {

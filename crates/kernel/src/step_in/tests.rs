@@ -128,7 +128,6 @@ fn reversed_seam_only_sphere_imports_as_a_whole_ball() {
 }
 
 #[test]
-#[ignore = "scx gap: StepSeamless — scx_step refuses a face that winds round its periodic surface with no seam (step_waits_seamless, not built yet)"]
 fn spherical_band_with_a_placement_pole_on_its_inner_rim_stays_closed() {
     // A radius-5 ball sliced at z=3 and z=4. Its arbitrary placement puts the south
     // parameter pole on the upper rim, although the face is a regular spherical band.
@@ -1898,7 +1897,7 @@ fn a_spline_face_whose_control_net_steps_back_within_the_tolerance_imports_check
 /// #17689: the block with one edge lifted 2 µm off its face reads as the block, its topology as the
 /// file writes it, and the block as written (its edge on the plane) reads with nothing to repair.
 #[test]
-#[ignore = "scx bug: scx_step raises an edge's accuracy to its 2e-3 mm lift, then refuses its own body: edge e4 is 1e-3 mm long, no longer than its accuracy (lifted_bezier_block(2e-3))"]
+#[ignore = "scx PF5011: STEP import raises the accuracy then refuses its own edge (was: scx bug: scx_step raises an edge's accuracy to its 2e-3 mm lift, then refuses its own body: edge e4 is 1e-3 mm long, no longer than its a...)"]
 fn a_block_with_an_edge_lifted_off_its_face_reads_as_written() {
     let text = lifted_bezier_block(2e-3);
     // The engine's tests read the same block from the regression file.
@@ -1923,7 +1922,7 @@ fn a_block_with_an_edge_lifted_off_its_face_reads_as_written() {
 /// A read for a caller that only meshes what it reads ([`step_import_unchecked`]) runs no check:
 /// the part the kernel's check fails comes in as the file writes it, with no repair asked for.
 #[test]
-#[ignore = "scx bug: scx_step raises an edge's accuracy to its 2e-3 mm lift, then refuses its own body: edge e4 is 1e-3 mm long, no longer than its accuracy (lifted_bezier_block(2e-3))"]
+#[ignore = "scx PF5011: STEP import raises the accuracy then refuses its own edge (was: scx bug: scx_step raises an edge's accuracy to its 2e-3 mm lift, then refuses its own body: edge e4 is 1e-3 mm long, no longer than its a...)"]
 fn a_read_without_the_check_keeps_the_part_its_check_fails_as_read() {
     let imp = step_import_unchecked(&lifted_bezier_block(2e-3)).unwrap();
     assert_eq!(imp.bodies.len(), 1, "{:?}", imp.warnings);
@@ -1971,7 +1970,7 @@ fn with_scaled_instance(block: &str, (sx, sy, sz): (f64, f64, f64)) -> String {
 /// 100 times along z, comes in as two bodies of the block's topology, the second stretched; a
 /// uniform scale of 10 places the second ten times as large.
 #[test]
-#[ignore = "scx bug: Draft::transform by a non-uniform scale (1, 1, 100) grows every accuracy by the largest scale, then refuses a 1e-3 mm edge as shorter than its 0.02 mm accuracy (lifted_bezier_block(2e-4) stretched)"]
+#[ignore = "scx PF5011: STEP import raises the accuracy then refuses its own edge (was: scx bug: Draft::transform by a non-uniform scale (1, 1, 100) grows every accuracy by the largest scale, then refuses a 1e-3 mm edge as sh...)"]
 fn a_placement_that_scales_a_part_places_it_scaled() {
     let z_extent = |b: &Body| {
         let m = measure(b).unwrap();
@@ -2288,7 +2287,6 @@ fn product(pd: u64, name: &str) -> String {
 /// own, the open one a surface body, each in the model's colour. It once came in as one body,
 /// open for its sheet's edges.
 #[test]
-#[ignore = "scx gap: StepSurfaceModelSolids — scx_step reads a SHELL_BASED_SURFACE_MODEL as one sheet body; a closed shell in it does not come in as a solid of its own"]
 fn a_surface_models_closed_shell_beside_a_sheet_is_a_solid_of_its_own() {
     let mut t = String::from(HEAD);
     t += &cube_entities();
@@ -2961,7 +2959,7 @@ fn a_placeholder_product_takes_its_shape_representations_name() {
 /// comes in as a surface body of the faces that read, with no "open body" warning on top (as
 /// `a_refused_solid_comes_in_as_a_surface_body_of_the_faces_that_read`).
 #[test]
-#[ignore = "scx gap: StepPartialSolids — scx_step builds a solid whole or not at all: no faces left out, no refused solid read as surfaces of the faces that build"]
+#[ignore = "scx PF5012: STEP import drops the whole file for one refused part or structure (was: scx gap: StepPartialSolids — scx_step builds a solid whole or not at all: no faces left out, no refused solid read as surfaces of the fac...)"]
 fn unsupported_face_is_left_out_and_reported() {
     let mut t = String::from(HEAD);
     let cube = cube_entities().replace("#410=PLANE('',#409);", "#410=CURVE_BOUNDED_SURFACE('',#409,(),.F.);");
@@ -3014,7 +3012,7 @@ fn hostile_files_never_panic() {
 }
 
 #[test]
-#[ignore = "scx gap: StepLenientProducts — scx_step::read refuses the whole product structure (a cycle, too many instances, an unreadable mapped item) where the file's solids could still be read"]
+#[ignore = "scx PF5012: STEP import drops the whole file for one refused part or structure (was: scx gap: StepLenientProducts — scx_step::read refuses the whole product structure (a cycle, too many instances, an unreadable mapped item...)"]
 fn assembly_cycles_are_bounded() {
     let mut t = String::from(HEAD);
     t += "#8=PRODUCT_DEFINITION_CONTEXT('part definition',#9,'design');\n#9=APPLICATION_CONTEXT('');\n";
@@ -3033,7 +3031,7 @@ fn assembly_cycles_are_bounded() {
 }
 
 #[test]
-#[ignore = "scx gap: StepLenientProducts — scx_step::read refuses the whole product structure (a cycle, too many instances, an unreadable mapped item) where the file's solids could still be read"]
+#[ignore = "scx PF5012: STEP import drops the whole file for one refused part or structure (was: scx gap: StepLenientProducts — scx_step::read refuses the whole product structure (a cycle, too many instances, an unreadable mapped item...)"]
 fn exponential_assemblies_are_bounded() {
     // P0 uses P1 twice, P1 uses P2 twice, … 30 levels: 2^30 occurrences if followed blindly.
     let mut t = String::from(HEAD);
@@ -3346,7 +3344,7 @@ fn pin_with_cylinder(major: f64, minor: f64) -> (f64, f64) {
 /// circle about the axis is 1.2e-6 mm across: a pole to within the uncertainty, so each half's
 /// loop jumps from one meridian to the other there. Volume and area as [`pin_end`].
 #[test]
-#[ignore = "scx bug: scx_step builds an edge 5.3e-7 mm long and refuses its body for it (no longer than its 1e-5 mm accuracy) instead of collapsing it"]
+#[ignore = "scx PF5011: STEP import raises the accuracy then refuses its own edge (was: scx bug: scx_step builds an edge 5.3e-7 mm long and refuses its body for it (no longer than its 1e-5 mm accuracy) instead of collapsing it)"]
 fn nearly_round_spindle_torus_pin_end_in_halves_imports_whole() {
     let (major, minor) = (0.005, 0.345);
     let outer = major + minor;
@@ -3753,7 +3751,7 @@ fn a_shell_the_sewing_closes_has_no_incomplete_import_note() {
 /// close it. It is now read as one sheet with all five of its faces, which share the edges they
 /// do (12 minus the 4 of the top face are each used twice, the top's 4 once).
 #[test]
-#[ignore = "scx gap: StepPartialSolids — scx_step builds a solid whole or not at all: no faces left out, no refused solid read as surfaces of the faces that build"]
+#[ignore = "scx PF5012: STEP import drops the whole file for one refused part or structure (was: scx gap: StepPartialSolids — scx_step builds a solid whole or not at all: no faces left out, no refused solid read as surfaces of the fac...)"]
 fn an_open_shell_the_sewing_leaves_open_is_read_as_a_sheet_with_all_its_faces() {
     let cube = cube_entities();
     assert!(cube.contains("#431,"), "the cube's top face");
@@ -3910,7 +3908,7 @@ fn countersink_exports_one_cone() {
 /// a new wire that the face extent then samples. A face naming the same loop a million times
 /// held 1e11 handles.
 #[test]
-#[ignore = "scx gap: StepPartialSolids — scx_step builds a solid whole or not at all: no faces left out, no refused solid read as surfaces of the faces that build"]
+#[ignore = "scx PF5012: STEP import drops the whole file for one refused part or structure (was: scx gap: StepPartialSolids — scx_step builds a solid whole or not at all: no faces left out, no refused solid read as surfaces of the fac...)"]
 fn faces_with_too_many_bounds_are_refused() {
     let good = step_export(&[&box_solid(Vec3::ZERO, Vec3::new(5.0, 5.0, 5.0)).unwrap()], "t").unwrap();
     // One extra face on the cube's shell, listing its outer bound 100,000 times.
@@ -4472,7 +4470,6 @@ fn sheets_on_one_edge(directions: &[[f64; 2]]) -> String {
 /// Sheets standing on one edge, three of them (a "T"): the edge has three face uses, which an
 /// open body may have, so the model is one open body with every face, not refused.
 #[test]
-#[ignore = "scx gap: StepNonManifold — scx_step refuses a surface model with an edge of three faces (step_waits_non_manifold, not built yet)"]
 fn a_surface_model_with_an_edge_of_three_faces_imports_as_one_open_body() {
     let imp = step_import(&sheets_on_one_edge(&[[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0]])).unwrap();
     assert_eq!(imp.bodies.len(), 1, "{:?}", imp.warnings);
@@ -4783,7 +4780,6 @@ fn a_tube_whose_closed_patch_is_shorter_than_its_face_keeps_its_wall() {
 /// wall's areas by at most that times its length, their volume terms (p · n / 3: 10 / 3 and 5 / 3)
 /// by 5 times it: under 1e-7 of the volume for any tolerance below 1.5e-5 mm.
 #[test]
-#[ignore = "scx gap: StepEdgeWithoutCurve — scx_step refuses an EDGE_CURVE whose curve is $ ('#54: parameter 3: expected an entity reference') where the curve could be traced from its two faces"]
 fn a_block_whose_bore_rim_edge_has_no_curve_reads_closed() {
     let text = include_str!("../../../../tests/step-regressions/block_bore_rim_edge_without_curve.step");
     let imp = step_import(text).unwrap_or_else(|e| panic!("{e}"));
@@ -5499,7 +5495,7 @@ fn a_file_whose_only_face_cannot_be_made_names_it_and_how_far_off() {
 /// faceted samples hold) is a one-face sheet. Ported from step-brep's
 /// `tests/issue_2581_faceted_brep.rs` (`standalone_face_without_shell_is_single_face_sheet`).
 #[test]
-#[ignore = "scx gap: StepLooseFaces — scx_step reads no body of a face no shell lists"]
+#[ignore = "scx PF5012: STEP import drops the whole file for one refused part or structure (was: scx gap: StepLooseFaces — scx_step reads no body of a face no shell lists)"]
 fn a_face_no_shell_lists_is_a_one_face_sheet() {
     let text = format!(
         "{HEAD}
@@ -5543,7 +5539,7 @@ fn a_face_no_shell_lists_is_a_one_face_sheet() {
 /// the bottom and the wall come in sharing their rim, and the existing surface tools close the
 /// can again (the rim patched, the patch stitched on): a solid with the can's volume.
 #[test]
-#[ignore = "scx gap: StepPartialSolids — scx_step builds a solid whole or not at all: the face off its edges is now refused (GapPastBody, PF1659), but with it the whole solid, not read as surfaces of the faces that build"]
+#[ignore = "scx PF5012: STEP import drops the whole file for one refused part or structure (was: scx gap: StepPartialSolids — scx_step builds a solid whole or not at all: the face off its edges is now refused (GapPastBody, PF1659), bu...)"]
 fn a_refused_solid_comes_in_as_a_surface_body_of_the_faces_that_read() {
     let pi = std::f64::consts::PI;
     let whole = step_import(&can_with_its_lid_at(10.0)).unwrap();
@@ -5605,7 +5601,7 @@ fn hollow_can_with_its_lid_at(lid_z: f64) -> String {
 /// out and named. An engine block and a cylinder head of an assembly, both written with voids,
 /// were lost whole on one face each.
 #[test]
-#[ignore = "scx gap: StepPartialSolids — scx_step builds a solid whole or not at all: the face off its edges is now refused (GapPastBody, PF1659), but with it the whole solid, not read as surfaces of the faces that build"]
+#[ignore = "scx PF5012: STEP import drops the whole file for one refused part or structure (was: scx gap: StepPartialSolids — scx_step builds a solid whole or not at all: the face off its edges is now refused (GapPastBody, PF1659), bu...)"]
 fn a_refused_solid_with_a_cavity_comes_in_as_surfaces() {
     let pi = std::f64::consts::PI;
     let whole = step_import(&hollow_can_with_its_lid_at(10.0)).unwrap();
@@ -7596,7 +7592,6 @@ fn a_coil_spring_wire_bounded_by_two_closed_edges_and_no_seam_imports_closed() {
 /// edges, each shared with the floor on its side. Both pairings are the same closed solid; the
 /// second was refused as a shell with contradictory edge orientations.
 #[test]
-#[ignore = "scx gap: StepSeamless — scx_step refuses a face that winds round its periodic surface with no seam (step_waits_seamless, not built yet)"]
 fn a_bore_tangent_to_a_floor_imports_whichever_way_its_line_edges_are_paired() {
     let (zc, big, small) = (0.5_f64, 8.0_f64, 5.0_f64);
     let dy = |z: f64| (big * big - (z - zc) * (z - zc)).sqrt();
@@ -8158,7 +8153,6 @@ fn nested_scaled_cube(mapped_items: &str) -> String {
 }
 
 #[test]
-#[ignore = "scx gap: StepLenientProducts — scx_step::read refuses the whole product structure (a cycle, too many instances, an unreadable mapped item) where the file's solids could still be read"]
 fn a_later_placement_can_reach_the_cube_when_the_first_overflows() {
     // The first outer scale and the nested scale multiply to a non-finite X scale.
     // The second outer scale is the inverse of the nested one and leaves a unit cube.
@@ -8182,7 +8176,7 @@ fn a_product_with_an_unmapped_shape_stays_in_the_import() {
 }
 
 #[test]
-#[ignore = "scx gap: StepLenientProducts — scx_step::read refuses the whole product structure (a cycle, too many instances, an unreadable mapped item) where the file's solids could still be read"]
+#[ignore = "scx PF5012: STEP import drops the whole file for one refused part or structure (was: scx gap: StepLenientProducts — scx_step::read refuses the whole product structure (a cycle, too many instances, an unreadable mapped item...)"]
 fn failed_mappings_keep_the_source_product() {
     let missing = mapped_cube_row(MAPPED_CUBE_PRODUCT).replace("REPRESENTATION_MAP(#4000,#60)", "REPRESENTATION_MAP(#99999,#60)");
     for text in [missing, nested_scaled_cube("#5003")] {
@@ -8787,7 +8781,7 @@ fn a_part_with_a_solid_not_imported_is_said_not_checked() {
 /// A part whose solid could not be closed, come in as an open surface of the faces that read, is
 /// said not checked against the volume and centre its file states, not left out of them unsaid.
 #[test]
-#[ignore = "scx gap: StepPartialSolids — scx_step builds a solid whole or not at all: the face off its edges is now refused (GapPastBody, PF1659), but with it the whole solid, not read as surfaces of the faces that build"]
+#[ignore = "scx PF5012: STEP import drops the whole file for one refused part or structure (was: scx gap: StepPartialSolids — scx_step builds a solid whole or not at all: the face off its edges is now refused (GapPastBody, PF1659), bu...)"]
 fn a_part_whose_solid_came_in_open_is_said_not_checked() {
     let v = 1125.0 * std::f64::consts::PI;
     // The bottom face's plane moved 5 mm off its edges: that face is left out.
@@ -8851,7 +8845,7 @@ fn hidden_bodies_and_reads_of_one_body_are_not_checked() {
 /// both halves as one surface across their seam edges for `seam_flags`, `surface_patch`, and
 /// `with_same_surface`, and recognises the analytic cylinder and torus walls.
 #[test]
-#[ignore = "scx gap: StepRevolutionRecognition — scx_step states only quadrics (Recognized); the barrel's two rational halves stay two B-spline surfaces, so seam_flags cannot tell they are one"]
+#[ignore = "scx PF5013: STEP reads only quadrics: rational B-spline revolution halves do not merge (was: scx gap: StepRevolutionRecognition — scx_step states only quadrics (Recognized); the barrel's two rational halves stay two B-spline surfa...)"]
 fn rational_bspline_revolution_halves_merge_as_one_surface() {
     use solidcraft_geom::prelude::*;
     let build_step = |profile: [([f64; 2], f64); 3]| -> String {

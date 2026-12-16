@@ -656,7 +656,6 @@ fn a_thread_root_band_running_out_through_an_end_face_lies_on_its_surface() {
 /// more cells than a grid may have, and its cut grid gave up for an under-refined Delaunay (the
 /// halves measured 1.5% short of the whole). The cut grid now thins its lines to fit.
 #[test]
-#[ignore = "scx gap: Splits — boolean of a screw-swept coil (NURBS) with a box: NURBS geometry is not intersected yet (imprint)"]
 fn the_halves_of_a_split_coil_measure_as_the_whole() {
     let coil = screw(Loop2::circle(Vec2::new(20.0, 0.0), 1.0), 0.0, 4.0, 6.0);
     let top = ok(crate::box_solid(Vec3::new(-30.0, -30.0, 12.5), Vec3::new(30.0, 30.0, 42.5)));
@@ -800,7 +799,6 @@ fn a_ring_touching_itself_at_a_vertex_meshes_strictly() {
 /// plan and named with the edge; the other four faces are meshed, at the display and the export
 /// tolerance alike, where before the whole body was refused.
 #[test]
-#[ignore = "scx gap: STEP import — rod_doubled_edge.step: #1644 needs step_waits_seamless, not built yet"]
 fn a_face_whose_edge_cannot_be_sampled_is_left_out_and_the_rest_meshed() {
     let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/step-regressions/rod_doubled_edge.step")).unwrap();
     let import = ok(crate::step_import(&text));
@@ -950,7 +948,7 @@ fn oblique_parameter_trims_stay_on_the_exact_surface_and_split_sewing_keeps_rim_
     assert!(crate::stitch_split(&[&skin], f64::NAN).is_err());
 }
 #[test]
-#[ignore = "scx gap: FormWallContacts — surface replace of a skin face coincident with a base wall"]
+#[ignore = "scx KS-40: replace_matched_face of a skin face coincident with a wall (was: scx gap: FormWallContacts — surface replace of a skin face coincident with a base wall)"]
 fn matched_face_replacement_qualifies_half_spaces_and_keeps_history() {
     use solidcraft_geom::bspline::{HPoint, NurbsSurface};
     use solidcraft_values::{Loop2, Plane, Vec2};

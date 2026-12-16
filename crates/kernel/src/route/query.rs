@@ -18,6 +18,16 @@ use crate::scx::Ids;
 /// The work one query may do (scx's budget units).
 const WORK: u64 = 1 << 28;
 
+/// The foot of `p` on face `id` of `b` when `p` lies on the face within `accept` mm, inside its
+/// loops or on one of its edges (`scx_bodyq::point_on_face`); `None` for no foot, a refused
+/// read or an `accept` that is not positive (coincidence alone is `face_contains`).
+fn on_face_within(b: &Brep, id: FaceId, p: Vec3, accept: f64, stop: &scx_num::budget::Stop) -> Option<Point3> {
+    if !(accept.is_finite() && accept > 0.0) {
+        return None;
+    }
+    scx_bodyq::point_on_face(b, id, p3(p), Length::from_mm(accept), &mut budget(), stop).ok().flatten()
+}
+
 fn budget() -> Budget {
     Budget::new(WORK)
 }
@@ -358,15 +368,16 @@ impl<'a> Query<'a> {
     }
 
     /// Whether `p` lies on face `f`: on it as scx reads it (within coincidence), or within
-    /// `accept` mm of its surface inside its loops.
+    /// `accept` mm of its surface inside its loops or on one of its edges
+    /// (`scx_bodyq::point_on_face`, the pin's `point_on_face`: a foot a rounding error outside
+    /// a seam's boundary is on the face by that edge, sc-911 G35a [130]).
     #[must_use]
     pub fn face_contains(&self, f: usize, p: Vec3, accept: f64) -> bool {
         let Some((b, id)) = self.face(f) else { return false };
         if scx_bodyq::face_contains(b, id, p3(p), &mut budget(), &self.stop).unwrap_or(false) {
             return true;
         }
-        scx_bodyq::face_uv(b, id, p3(p), &mut budget(), &self.stop)
-            .is_ok_and(|foot| foot.gap.mm() <= accept && foot.side == Some(scx_brep::UvSide::Inside))
+        on_face_within(b, id, p, accept, &self.stop).is_some()
     }
 
     /// The faces `p` lies on, nearest first, each with how far `p` is from it.
@@ -384,11 +395,8 @@ impl<'a> Query<'a> {
                 continue;
             }
             let Some((b, id)) = self.face(i) else { continue };
-            if let Ok(foot) = scx_bodyq::face_uv(b, id, p3(p), &mut budget(), &self.stop)
-                && foot.gap.mm() <= accept
-                && foot.side == Some(scx_brep::UvSide::Inside)
-            {
-                out.push((foot.gap.mm(), i));
+            if let Some(foot) = on_face_within(b, id, p, accept, &self.stop) {
+                out.push((p3(p).distance(foot), i));
             }
         }
         out.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));

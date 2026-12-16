@@ -64,7 +64,7 @@ fn mirrored_pleat_joins_into_a_thick_case_wall() {
 /// (a cut and a loft of their own, the mirror suppressed) failed to join as well: the end rounds
 /// they meet had folded faces (#1667).
 #[test]
-#[ignore = "scx bug: the loft join PleatNear into Case builds a body scx's own check refuses: \"TrimShape { face 7, edge 194, fault: Slow, at: 1.0, value: 0.0 }\" (scx 235922e35); repro repros-235922e35/trimshape_slow_after_join"]
+#[ignore = "scx PF5004: a joined loft or pleat builds a body the Full check refuses (was: scx bug: the loft join PleatNear into Case builds a body scx's own check refuses: 'TrimShape { face 7, edge 194, fault: Slow, at: 1.0, va...)"]
 fn pleat_built_at_the_far_end_joins_the_finished_case() {
     let mut s = replay(include_str!("../../../examples/regressions/battery_case_pleats.json"));
     s.execute("parameters.change", &json!({"name": "wall", "expression": "3 mm"})).unwrap();

@@ -281,6 +281,11 @@ fn proofs() -> scx_brep::op::Proofs {
     }
 }
 
+/// scx's proofs for this thread's rigor ([`proofs`]), for a query that takes them directly.
+pub(crate) fn call_proofs() -> scx_brep::op::Proofs {
+    proofs()
+}
+
 /// A work budget for scx routines that take one directly: [`work_budget`] units, and, when it is
 /// dropped having run out of the token's work limit, that token spent as [`with_cx`] spends it.
 pub struct WorkBudget {

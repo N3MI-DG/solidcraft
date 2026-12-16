@@ -2164,7 +2164,6 @@ fn flat_area_and_bends(s: &mut Session) -> (f64, Vec<f64>) {
 /// tear) step down to the bend there, and a round relief's arc stays; also with the short walls
 /// made in a second feature, which closes its corners as one feature does.
 #[test]
-#[ignore = "scx gap: scx_planar::boolean_chorded at the body's resolution refuses the flat of a tray converted back (tear, one feature): 'planar boolean: a meet or a point test is undecided' (scx 235922e35; repro planar_undecided_sheet_cuts)"]
 fn trays_of_its_own_sheet_metal_convert_back() {
     // A round relief's edge on a bend is a circle of the flat folded round the bend: its angle
     // round the bend runs as the circle's sine does along it, which no spline holds exactly. The

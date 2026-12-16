@@ -10368,7 +10368,6 @@ fn a_cope_template_follows_edits_to_both_stock_diameters() {
 }
 
 #[test]
-#[ignore = "scx gap: scx_make::sweep of a round tube through a line-arc corner: \"operand 0 f0 (cylinder) and operand 1 f2 (torus) meet in no closed form yet: a region of size 8.4e-6 at (100.03, 0, 20) is neither proved apart nor loop-free\""]
 fn a_bend_whose_tangent_join_is_a_hair_off_still_copes_at_its_far_end() {
     let mut s = Session::default();
     run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Chassis"}));
@@ -11538,6 +11537,61 @@ fn a_tube_meeting_only_an_earlier_box_tube_beside_an_i_beam_is_not_built_on() {
     run(&mut s, "sketch.finish", json!({}));
     run(&mut s, "frame.member", json!({"sketch": "T", "profile": tube(), "corner": "butt", "fit_ends": true, "body_name": "B"}));
     assert_box_tube_fit_as_on_main(&mut s, "F5");
+}
+
+/// HIDES? check for solidcorex (exact-value tests, round 26): beside the two tests above, whose
+/// face-name lists read the fitted end's name `corner_start:Beam:face:k` with k read off the world
+/// body. That name is an index into the earlier member's own (traced) body, so if the two held
+/// faces in different orders a saved name could point at the wrong face. Whether it does: the
+/// face of B carrying the name is the one coplanar with Beam's +y side, the plane y = 12.5 (normal
+/// along y), exactly one face of B carries it, and both hold again after the design is saved and
+/// reopened (a rebuild from the file).
+fn assert_fitted_end_name_is_on_the_beams_side(s: &Session, feature: &str) {
+    let check = |s: &Session, when: &str| {
+        let state = s.model.state();
+        let b = state.bodies.iter().find(|b| b.name == "B").unwrap_or_else(|| panic!("{when}: no body B"));
+        let names = solidcraft_doc::naming::face_names(b);
+        let prefix = format!("{feature}:l1:corner_start:Beam:face:");
+        let named: Vec<usize> = (0..names.len()).filter(|&f| names[f].starts_with(&prefix) && !names[f].contains('#')).collect();
+        assert_eq!(named.len(), 1, "{when}: faces named {prefix}k: {named:?} of {names:?}");
+        let f = named[0];
+        match solidcraft_kernel::face_surface(&b.body, f) {
+            Some(solidcraft_kernel::FaceSurface::Plane { normal, point }) => {
+                assert!(normal.vec().y.abs() > 1.0 - 1e-9 && (point.y - 12.5).abs() < 1e-6, "{when}: {} is on {normal:?} through {point:?}", names[f]);
+            }
+            other => panic!("{when}: {} is not planar: {other:?}", names[f]),
+        }
+        names[f].clone()
+    };
+    let before = check(s, "as built");
+    let saved = s.doc.to_json();
+    let reopened = Session::new(solidcraft_doc::Document::from_json(&saved).unwrap());
+    assert!(reopened.model.results.iter().all(|r| r.error.is_none()), "reopened with errors");
+    let after = check(&reopened, "reopened");
+    assert_eq!(before, after, "the fitted end's name changed on reopening");
+}
+
+#[test]
+fn a_tube_fitted_at_an_angle_to_an_earlier_tube_names_the_beams_side_geometry_check() {
+    let s = tube_onto(box_25_60(), 40.0);
+    assert_fitted_end_name_is_on_the_beams_side(&s, "F4");
+}
+
+#[test]
+fn a_tube_meeting_only_an_earlier_box_tube_beside_an_i_beam_names_the_beams_side_geometry_check() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+    run(&mut s, "sketch.line", json!({"points": [[0, 0], [1000, 0]], "ids": ["l1"]}));
+    run(&mut s, "sketch.line", json!({"points": [[0, -45], [1000, -45]], "ids": ["l2"]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "frame.member", json!({"sketch": "S", "lines": ["l1"], "profile": box_25_60(), "corner": "butt", "body_name": "Beam"}));
+    run(&mut s, "frame.member", json!({"sketch": "S", "lines": ["l2"], "profile": i_beam_100(), "corner": "butt", "body_name": "IBeam"}));
+    let end = [500.0 + 400.0 * 40f64.to_radians().det_cos(), 400.0 * 40f64.to_radians().det_sin()];
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "T"}));
+    run(&mut s, "sketch.line", json!({"points": [[500, 0], end]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "frame.member", json!({"sketch": "T", "profile": tube(), "corner": "butt", "fit_ends": true, "body_name": "B"}));
+    assert_fitted_end_name_is_on_the_beams_side(&s, "F5");
 }
 
 /// A 25 wide, 60 tall box tube (2 wall).

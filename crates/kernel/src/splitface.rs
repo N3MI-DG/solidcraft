@@ -1121,7 +1121,6 @@ mod tests {
 
     /// A single-face open sheet that crosses the body cuts it through into closed solids (#18891).
     #[test]
-    #[ignore = "scx gap: ObliqueProfile — a surface sweep of curves scx does not place on the path"]
     fn a_single_face_sheet_that_crosses_the_body_splits_it() {
         use crate::{PathPiece, PointPath, SweepControl};
         let d = 20.0 / std::f64::consts::SQRT_2;
@@ -1460,8 +1459,20 @@ mod tests {
     /// #21864: a split-in pocket whose tangent spline outline merges a degree-2 vertex during
     /// pre-offset healing must remain separate from the raised face regardless of loop direction
     /// (both forward and reversed outlines must cut the same 4 mm recess instead of filling it).
+    ///
+    /// Test change (round 26, scx OPK1 builds both directions): the volume is now the closed form
+    /// within a derived band, not 1_477_519.984 within 0.05, and the two directions give the same
+    /// faces. The pocket is the outline projected along the sketch normal N (22.5 degrees) onto the
+    /// r 99 wall and left there while the rest of the wall moves to r 95: a sketch point (u, v)
+    /// lands at angle asin(u / 99) from N and height v, so the recess is (99^2 - 95^2) / 2 = 388
+    /// times the outline's area in (angle, height), A = closed integral of asin(u / 99) dv over
+    /// its nine pieces = 0.7350534812776 (Gauss-Legendre 20 and 40 points per piece agree to
+    /// 1e-15), and V = 470400 pi - 388 A = 1_477_519.983_497_9 (scx's 1477519.9835). Band: the
+    /// measure's MASS_ACCURACY (1e-9 x V = 1.48e-3) plus the recess's walls placed within the
+    /// body's resolution zone (1e-5) along the outline (31.8 mm on the wall) 4 mm deep (1.27e-3):
+    /// 2.75e-3, rounded up to 3e-3. scx gives 14 faces either way; the pin's reversed run gave 15
+    /// (best for users: the outline's direction does not change the part).
     #[test]
-    #[ignore = "scx gap: CurveSheetTools — a split tool's strip as a sheet: a face on a NURBS surface whose boundary meets itself is not made yet"]
     fn offset_face_keeps_split_pocket_regardless_of_spline_outline_direction() {
         use solidcraft_values::{Loop2, Region2};
         use std::f64::consts::TAU;
@@ -1543,8 +1554,12 @@ mod tests {
         let (fwd_faces, fwd_vol) = run_case(forward);
         let (rev_faces, rev_vol) = run_case(reversed);
         assert!(fwd_vol < PLAIN_TUBE_VOL - 200.0, "forward pocket was filled: {fwd_vol:.3} vs plain {PLAIN_TUBE_VOL:.3}");
-        assert!((fwd_vol - 1_477_519.984).abs() < 0.05, "forward volume {fwd_vol:.3}");
-        assert!((fwd_vol - rev_vol).abs() < 1e-3, "forward ({fwd_vol:.3}) and reversed ({rev_vol:.3}) volumes must match");
+        let closed_form = 1_477_519.983_497_9;
+        let band = crate::MASS_ACCURACY * closed_form + 31.8 * 1e-5 * 4.0;
+        assert!(band < 3e-3, "{band}");
+        assert!((fwd_vol - closed_form).abs() < 3e-3, "forward volume {fwd_vol:.6} vs {closed_form}");
+        assert!((rev_vol - closed_form).abs() < 3e-3, "reversed volume {rev_vol:.6} vs {closed_form}");
         assert!(fwd_faces > 6 && rev_faces > 6, "recess walls must exist: fwd={fwd_faces}, rev={rev_faces}");
+        assert_eq!(fwd_faces, rev_faces, "the outline's direction does not change the faces");
     }
 }

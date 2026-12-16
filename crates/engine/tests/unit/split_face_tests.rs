@@ -598,14 +598,18 @@ fn split_face_by_a_3d_line_follows_its_body_offset() {
 }
 
 /// A canopy-like boundary surface from a 5 × 4 network of 3D sketch splines, its top split by a
-/// closed 3D spline of 23 points swept along +Y. Each boundary curve of a strip of the tool's sheet
-/// meets the face through a copy of the face's cache tree, and each copy used to compute again the
-/// polar boxes (a pass over the whole control net each) its first copy had: 636 of them. The count
-/// is the check, not the time, so the test holds under any load. A box depends only on the surface, its patch and the box asked for, so the copies
-/// share the ones computed: 173 distinct boxes. The pieces are the same: 234 388.72 and
-/// 1 807 848.90 mm² (measured before the change; the split's geometry is not touched by it).
+/// closed 3D spline of 23 points swept along +Y: two faces, the window and the rest.
+///
+/// Test change (round 26, solidcorex step 4, exact-value tests): the test counted solidcore's
+/// polar boxes (a cache with no scx analogue, dropped) and pinned the pieces' areas measured on
+/// solidcore (234 388.724 and 1 807 848.896 mm² to 1e-2). Now the outcome: the canopy passes the
+/// full check after the split; it has 2 faces (the user-visible split); their areas add up to the
+/// unsplit top's, within the area the split curve can move, the zone (1e-5 mm) along the window's
+/// length (taken as twice its 23-sided polygon's perimeter), plus the mass accuracy (1e-9) of the
+/// whole; and the window piece is at least the window's own area seen along +Y (the polygon's
+/// area in x-z, inscribed in the convex window curve, (x/380)^4 + (z/90)^4 = 1), since a surface
+/// patch is never smaller than its projection.
 #[test]
-#[ignore = "scx gap: no count of the polar boxes a split computes; this checked solidcore's surface cache, and its areas were measured on solidcore"]
 fn a_canopy_split_by_a_closed_3d_spline_computes_each_polar_box_once() {
     let surface = |s: f64, t: f64| [550.0 * s * (1.0 - 0.05 * t), 1780.0 * t, 1200.0 - 70.0 * s * s - 20.0 * t - 390.0 * t.det_powi(5)];
     let (nu, nv) = (5, 4);
@@ -624,6 +628,7 @@ fn a_canopy_split_by_a_closed_3d_spline_computes_each_polar_box_once() {
     let u: Vec<Value> = (0..nu).map(curve).collect();
     let v: Vec<Value> = (0..nv).map(|j| curve(nu + j)).collect();
     run(&mut s, "surface.boundary", json!({"u": u, "v": v, "body_name": "Canopy"}));
+    let whole: f64 = body_faces(&mut s, "Canopy").iter().sum();
     run(&mut s, "sketch.create3d", json!({"name": "Window"}));
     let n = 23;
     let mut pts: Vec<[f64; 3]> = (0..n)
@@ -641,13 +646,18 @@ fn a_canopy_split_by_a_closed_3d_spline_computes_each_polar_box_once() {
         "solid.split_face",
         json!({"faces": [[0.0, 890.0, 1200.0 - 10.0 - 390.0 / 32.0]], "body": "Canopy", "sketch": "Window", "loops": true, "direction": [0, 1, 0]}),
     );
-    let f = run(&mut s, "model.faces", json!({"body": "Canopy"}));
-    let mut a: Vec<f64> = f["faces"].as_array().cloned().unwrap_or_default().iter().map(|x| x["area"].as_f64().unwrap_or(f64::NAN)).collect();
-    a.sort_by(f64::total_cmp);
+    let a = body_faces(&mut s, "Canopy");
     assert_eq!(a.len(), 2, "{a:?}");
-    assert!((a[0] - 234_388.724).abs() < 1e-2 && (a[1] - 1_807_848.896).abs() < 1e-2, "{a:?}");
-    // Test change: the bound on the polar boxes computed (at most 173) is gone with solidcore's
-    // surface cache, which counted them; scx has no such count.
+    {
+        let state = s.model.state();
+        let canopy = &state.body("Canopy").unwrap().body;
+        assert_eq!(solidcraft_kernel::full_check_findings(canopy).unwrap(), None);
+    }
+    let perimeter: f64 = pts.windows(2).map(|w| ((w[1][0] - w[0][0]).powi(2) + (w[1][2] - w[0][2]).powi(2)).sqrt()).sum();
+    let slack = 1e-5 * 2.0 * perimeter + 1e-9 * whole;
+    assert!((a[0] + a[1] - whole).abs() <= slack, "{a:?} add up to {} of {whole} (slack {slack})", a[0] + a[1]);
+    let seen: f64 = 0.5 * pts.windows(2).map(|w| w[0][0] * w[1][2] - w[1][0] * w[0][2]).sum::<f64>().abs();
+    assert!(a[0] >= seen && a[0] < a[1], "the window {} against its area seen along +Y {seen}: {a:?}", a[0]);
 }
 
 /// Refs #12881: the five-point wavy spline surface from the triage reproduction.

@@ -1501,7 +1501,6 @@ mod tests {
 
     /// A flat past the axis (x = −3 on a shaft Ø20) gives the round shaft back, 4000π.
     #[test]
-    #[ignore = "scx gap: delete face — a flat cut past the shaft axis does not heal back to the round shaft (scx_local::delete_faces refuses NoMeet)"]
     fn deleting_a_flat_past_the_axis_gives_the_round_shaft() {
         let shaft = cylinder(Vec3::ZERO, Vec3::Z, 10.0, 40.0).unwrap();
         let cut = box_solid(Vec3::new(-3.0, -11.0, -1.0), Vec3::new(11.0, 11.0, 41.0)).unwrap();
@@ -1613,7 +1612,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "scx gap: delete face — a flat whose curved neighbour is split in two is not taken (scx_local::delete_faces Unsupported NeighbourCount)"]
     fn a_split_on_the_shaft_stays_through_deleting_its_flat() {
         let shaft = cylinder(Vec3::ZERO, Vec3::Z, 10.0, 40.0).unwrap();
         let cut = box_solid(Vec3::new(8.0, -11.0, -1.0), Vec3::new(13.0, 11.0, 41.0)).unwrap();

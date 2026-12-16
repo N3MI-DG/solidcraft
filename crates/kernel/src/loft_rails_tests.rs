@@ -584,7 +584,6 @@ fn cubic_rail(pieces: &[[[f64; 3]; 4]]) -> Vec<Vec3> {
 /// point of each rail is within 0.5 mm of the sheet, half the loft's tolerance (1e-4 of its size).
 /// With only even stations the stem strayed 2.7 mm from the sheet in the forefoot.
 #[test]
-#[ignore = "scx bug: loft_rails_space with a stem and transom rail leaves the stem 42.659 mm off the loft (rails oriented to the first section); sampled finer it runs past 2 min"]
 fn a_hull_side_follows_a_stem_that_turns_tightly() {
     let keel_plane = Plane { origin: Vec3::ZERO, x: Vec3::X, y: Vec3::new(0.0, 0.0, 1.0) };
     let sections = [(keel_plane, cubics(&KEEL)), (at(1200.0), cubics(&SHEER))];
@@ -1048,7 +1047,6 @@ fn hull_sections() -> Vec<(Plane, Vec<Seg2>)> {
 /// between the sections where their spans' speed ratios differ, and the hull came out in three
 /// faces meeting at 10.5° and 16.7°.
 #[test]
-#[ignore = "scx gap: the keel rail misses the mid section by 4.1e-5 mm; SolidCraft passes loft_guided its tolerance, size x 1e-4, but the rail-crossing check holds a crossing to the document's resolution (scx-make loft/rails.rs Railed::new); requested in scx-answers-0b7, and with exact points scx refuses Shrinks (PF1775)"]
 fn a_loft_through_one_spline_a_section_is_one_smooth_face() {
     let sections = hull_sections();
     let rails = [cubic_rail(&HULL_SHEER), cubic_rail(&HULL_KEEL)];
@@ -1071,26 +1069,6 @@ fn a_loft_through_one_spline_a_section_is_one_smooth_face() {
     }
 }
 
-/// The number of distinct interior knots of `b`'s spline faces, in both directions: the knot
-/// lines of a loft's walls.
-fn knot_lines(b: &crate::Body) -> usize {
-    use scx_nurbs_surface::ParamAxis;
-    let distinct = |k: &[f64]| {
-        let (lo, hi) = (k[0], k[k.len() - 1]);
-        let mut v: Vec<f64> = k.iter().copied().filter(|x| *x > lo && *x < hi).collect();
-        v.dedup();
-        v.len()
-    };
-    b.scx()
-        .unwrap()
-        .faces()
-        .map(|f| match f.surface() {
-            scx_surface::Surface::Nurbs(n) => distinct(n.knots(ParamAxis::U)) + distinct(n.knots(ParamAxis::V)),
-            _ => 0,
-        })
-        .sum()
-}
-
 /// The sketch's fit point spline through `points`, open with natural ends or closed
 /// (`periodic`), chord-length parametrised, as its cubic Bézier spans: the kernel's fit
 /// (`crate::curves::fit_beziers`), which the sketch's spline is.
@@ -1110,6 +1088,13 @@ fn all_joined(sections: &[(Plane, Vec<Seg2>)]) -> Vec<Vec<bool>> {
 /// about 1e-7 where the first's are equal): their joint knots fall some 1e-8 apart, which would
 /// put control points closer than the kernel holds them apart; they share one knot instead, and
 /// the loft builds as one face.
+///
+/// Test change (round 26, solidcorex step 4, exact-value tests; scx PF4876): the outcome, not the
+/// count of knot lines (an internal of how the joint is held). The loft builds as one face, passes
+/// the full check, goes through both sections (each section's curves at 9 points a span within
+/// the body's zone, 1e-5 mm, of the wall), and no two neighbouring control points of the wall are
+/// closer than the zone, the distance below which the kernel holds two points as one. Knots 1e-8
+/// apart would put a pair about 1e-8 x the curve's speed (some tens of mm) apart, under it.
 #[test]
 fn sections_alike_within_a_millionth_share_their_knots_and_build() {
     let round = [[0.0, 5.0], [7.5, 7.009618943], [12.990381057, 12.5], [15.0, 20.0], [12.990381057, 27.5], [7.5, 32.990381057], [0.0, 35.0]];
@@ -1119,8 +1104,35 @@ fn sections_alike_within_a_millionth_share_their_knots_and_build() {
     let sections = [(at(0.0), fit_cubics(&pts(&round), false)), (at(60.0), fit_cubics(&pts(&flatter), false))];
     let b = crate::loft_sheet_with_rails_joined(&sections, &all_joined(&sections), &[], RailFit::Scale).unwrap();
     assert_eq!(b.face_count(), 1);
-    // One knot line at each of the five inner fit points, shared by both sections.
-    assert_eq!(knot_lines(&b), 5);
+    assert_eq!(crate::full_check_findings(&b).unwrap(), None);
+    let zone = b.scx().unwrap().resolution().zone().mm();
+    for (plane, segs) in &sections {
+        for seg in segs {
+            let Seg2::Cubic { p0, p1, p2, p3 } = *seg else { panic!("a fitted section is cubics: {seg:?}") };
+            for k in 0..=8 {
+                let t = k as f64 / 8.0;
+                let u = 1.0 - t;
+                let q = p0 * (u * u * u) + p1 * (3.0 * u * u * t) + p2 * (3.0 * u * t * t) + p3 * (t * t * t);
+                let p = plane.origin + plane.x * q.x + plane.y * q.y;
+                assert!(off(&b, p) <= zone, "{p:?} is {} off the wall", off(&b, p));
+            }
+        }
+    }
+    let mut closest = f64::INFINITY;
+    for f in b.scx().unwrap().faces() {
+        let scx_surface::Surface::Nurbs(n) = f.surface() else { continue };
+        let net = n.points();
+        let gap = |a: &[f64; 3], c: &[f64; 3]| ((a[0] - c[0]).powi(2) + (a[1] - c[1]).powi(2) + (a[2] - c[2]).powi(2)).sqrt();
+        for row in net.rows() {
+            row.windows(2).for_each(|w| closest = closest.min(gap(&w[0], &w[1])));
+        }
+        for j in 0..net.ncols() {
+            let Some(col) = net.column(j) else { continue };
+            let col: Vec<&[f64; 3]> = col.collect();
+            col.windows(2).for_each(|w| closest = closest.min(gap(w[0], w[1])));
+        }
+    }
+    assert!(closest > zone, "two control points {closest} apart, under the zone {zone}");
 }
 
 /// Two cubics meeting tangent at the origin of a section plane, along the direction `ang` in it,

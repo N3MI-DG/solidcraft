@@ -160,6 +160,7 @@ pub mod sdf;
 mod sketch2d;
 mod step_pmi;
 mod svg;
+mod svg_fill;
 mod svg_out;
 /// Explicit development-test seams; absent from ordinary production builds.
 #[cfg(any(test, feature = "dxf-legacy-baseline-tests"))]
@@ -252,6 +253,7 @@ pub use sketch2d::Geom2;
 pub use sketch2d::MAX_DRAWING_BYTES;
 pub use step_pmi::PmiReport;
 pub use svg::CurveWarning;
+pub use svg_fill::{FillUnsettled, FillWarning};
 pub use svg::SVG_DEFAULT_DPI;
 pub use svg::SvgDrawing;
 pub use svg::decode_svg;

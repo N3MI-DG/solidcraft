@@ -1512,7 +1512,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "scx bug: too slow: still past the 300 s cap on scx ebf96d678 after PF2024's stitch fix (repro perf_stitch_forms_cad)"]
     fn form_checking_reports_fit_and_independent_coverage_without_authoring_or_checkpoint_capture() {
         for primitive in ["face", "box", "sphere", "tube", "pipe"] {
             let mut s = Session::default();
@@ -1576,7 +1575,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "scx bug: too slow: still past the 300 s cap on scx ebf96d678 after PF2024's stitch fix (repro perf_stitch_forms_cad)"]
     fn browser_form_check_uses_the_canonical_report_and_keeps_authored_state() {
         use crate::forms_prototype::validation::BrowserCheck;
         for primitive in ["face", "box", "sphere", "torus"] {
@@ -2476,7 +2474,6 @@ mod tests {
         }
     }
     #[test]
-    #[ignore = "scx: runs past 300 s (long profile) once Profile::fit patches through its guides on scx eef7f0719 (PF1797); not yet narrowed"]
     fn retained_surface_all_eight_explicit_mappings_preserve_sculpt_frames_and_cad_cell_identity() {
         use solidcraft_values::Vec3;
         let (mut template, feature, top) = retained_support_fixture(true);
@@ -2861,7 +2858,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "scx gap: FormWallContacts — kernel::replace_matched_face(2x2x2 box at z -2..0, its top face, the matched 3x3x3-segment Form skin with its top deleted moved down 1, true, 0.001) is unported: a skin face coincident with a base wall (the supported cap and the stitch before it now build). Also slow: the Form's convert stitch takes ~6 min in debug"]
+    #[ignore = "scx KS-40: replace_matched_face of a skin face coincident with a wall (was: scx gap: FormWallContacts — kernel::replace_matched_face(2x2x2 box at z -2..0, its top face, the matched 3x3x3-segment Form skin with its...)"]
     fn a_matched_cut_trims_coincident_form_walls_and_conserves_volume() {
         use crate::kernel::history::BodyHistory;
         use solidcraft_values::Vec3;
@@ -7483,7 +7480,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "scx PF3141"]
+    #[ignore = "scx PF3141: shell of a finished Form with a hole is refused (was: scx PF3141)"]
     fn a_finished_form_with_a_hole_shells_as_it_is() {
         // #24961: its patches' offsets part at each star point, and an edge spans the gap there.
         // "Certify geometry" off, as a new design has it.

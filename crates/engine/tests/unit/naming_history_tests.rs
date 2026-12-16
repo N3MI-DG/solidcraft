@@ -1017,7 +1017,6 @@ fn grooved_disc() -> Value {
 /// whole), and a grooved disc's top is two pieces of one name. Pieces are numbered by where they
 /// lie, so every fresh evaluation gives each face the same name.
 #[test]
-#[ignore = "scx gap: scx_paths::sweep_point_path (step 11, solid.sweep, the same closed sweep as closed_sweep_redefines_to_a_half_turn_torus_cut) refuses: \"the closed path brings the profile back 8 mm from itself: its ends need a twist to meet\" (scx 235922e35); repro repros-235922e35/sweep_closed_path_twist"]
 fn split_pieces_keep_their_numbers_across_evaluations() {
     let torus: Value = serde_json::from_str(include_str!("../../../../examples/regressions/closed_sweep_torus_cut.json")).unwrap();
     for (script, pieces) in [(torus, false), (grooved_disc(), true)] {
@@ -1897,7 +1896,6 @@ fn revolve_with_two_cuts_projected() -> (Session, u64) {
 }
 
 #[test]
-#[ignore = "scx gap: scx_boolean::boolean(body, 360 deg revolve cut about Z, Subtract): \"operand 0: e1: NURBS geometry is not intersected yet (imprint)\" (scx 235922e35); repro repros-235922e35/nurbs_edge_not_intersected"]
 fn saved_projections_of_a_revolve_cuts_flanks_open_with_0_45_numbered_names() {
     let (s, profile) = revolve_with_two_cuts_projected();
     let (first, cut) = (id(&s, "Revolve1"), id(&s, "Revolve3"));

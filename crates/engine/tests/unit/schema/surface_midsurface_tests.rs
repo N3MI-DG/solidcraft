@@ -578,10 +578,36 @@ fn the_acceptance_stiffened_panel_pairs_its_drafted_walls_and_reports_its_lofts(
     let count = |k: &str| c.get(k).and_then(Value::as_u64).unwrap_or_else(|| panic!("{k}: {c}"));
     let uncovered = c.get("uncovered").and_then(Value::as_array).map_or(0, Vec::len) as u64;
     assert_eq!((count("faces"), count("paired") + count("rims") + uncovered), (67, 67), "{c}");
-    assert_eq!((count("paired"), count("rims")), (40, 14), "{c}");
+    // Test change (round 26, solidcorex step 4, [173]): (40, 14) was measured on the pin's
+    // analysis (9949bc5912), which left untested a freeform face whose control box met the ray:
+    // the web bay under the lofted fairing. scx_bodyq::pick certifies that bay (its rays meet the
+    // fairing only past their reach), so that one pair moves from untested to paired: 41 pairs,
+    // the 14 rims as before, and completeness (paired + rims + uncovered = 67) holds. The same
+    // cause as round 25's review count 3 -> 2 (sc-911 G9 [173]).
+    assert_eq!((count("paired"), count("rims")), (41, 14), "{c}");
+    // The web bay under the fairing (x 3..100 between the cap wall and the x = 100 stiffener, y
+    // 150..297 above the y = 150 one; the fairing's sections stand at y 160..200, x 15..85): the
+    // web there is 2 thick, flat, its top at z 2. Its pair is a certified pick, so high.
+    let in_bay = |q: &Value| {
+        let v = |i: usize| q.get(i).and_then(Value::as_f64).unwrap_or(f64::NAN);
+        (3.0..100.0).contains(&v(0)) && (150.0..297.0).contains(&v(1)) && (v(2) - 2.0).abs() < 1e-6
+    };
+    let bay: Vec<&Value> = pairs
+        .iter()
+        .filter(|p| num(p, "draft") == 0.0 && (num(p, "thickness") - 2.0).abs() < 1e-6)
+        .filter(|p| p.get("points").and_then(Value::as_array).is_some_and(|q| q.iter().any(in_bay)))
+        .collect();
+    assert_eq!(bay.len(), 1, "{bay:?}");
+    assert!(high(&bay[0]), "the web bay under the fairing: {}", bay[0]);
     // The confident pairs build: the sheets of the stiffened panel.
     let built = s.execute("surface.midsurface", &json!({"body": "Panel", "max_thickness": "5 mm"})).unwrap_or_else(|e| panic!("{e}"));
     assert!(built.get("created_bodies").and_then(Value::as_array).is_some_and(|b| !b.is_empty()), "{built}");
+    // And the web bay's pair alone builds its sheet.
+    let points = bay[0].get("points").cloned().unwrap_or_else(|| panic!("{}", bay[0]));
+    let alone = s
+        .execute("surface.midsurface", &json!({"body": "Panel", "max_thickness": "5 mm", "pairs": [points], "stitch": false}))
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(alone.get("created_bodies").and_then(Value::as_array).is_some_and(|b| b.len() == 1), "{alone}");
 }
 
 /// The drafted iso-grid joint (`examples/acceptance/midsurface_isogrid_drafted.json`): a floor 4

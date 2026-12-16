@@ -540,7 +540,6 @@ fn a_join_that_keeps_a_swept_fold_is_refused_naming_the_fold() {
 /// it), so the offset still finds its face and builds the same strip; saved and reopened, it
 /// stays so. A new sweep along the same spline is one face along the spline itself.
 #[test]
-#[ignore = "scx gap 21 ObliqueProfile: scx_make::sweep_open does not place the profile on the 3D spline path (its z axis 1.414 from the start tangent: the profile lies along the path)"]
 fn an_older_sweep_along_a_3d_spline_keeps_its_faces_for_what_refers_to_them() {
     let fit: Vec<[f64; 3]> = (0..=8)
         .map(|i| {
@@ -776,7 +775,6 @@ fn an_open_sweep_whose_inner_edge_lies_on_the_corner_centres_builds() {
 /// `measure` integrates at the kernel's measure accuracy (1e-9 relative; the bound assumed 1e-8, about 3e-4 mm³)
 /// on this volume, which is coarser than 1e-6 absolute, so the bound is 1e-3.
 #[test]
-#[ignore = "scx gap: scx_boolean cut of a r 3.1 cylinder tangent to a swept groove floor: \"operand 0 f9 (sphere) and operand 1 f0 (cylinder) meet in no closed form yet: a region of size 6.7e-6 at (0, 12.8, -6) is neither proved apart nor loop-free\" (repro sphere_cylinder_tangent_no_closed_form)"]
 fn hole_touches_the_floor_of_a_swept_groove() {
     let (big_r, radius, straight, height) = (4.0_f64, 3.1_f64, 6.0_f64, 20.0_f64);
     let b = (radius / big_r).sqrt().det_asin();

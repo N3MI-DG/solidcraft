@@ -5636,7 +5636,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "scx gap: kernel offset_faces (scx offset) of the r 10 face of a tube (r 10 / r 8, 50 long) drilled through by an r 1 bore along y, by 1 mm in: 'offset faces: an edge of a face: a nurbs curve has no closed-form image' (scx 235922e35; repro offset_round_wall_drilled_edge)"]
     fn a_round_wall_with_holes_is_refused_when_its_holes_were_asked_to_be_filled() {
         // The tube of radii 10 and 8, 50 long, drilled across at z = 25 (radius 1) through both
         // sides: the outer face has holes, which the offset carries; it cannot fill them. (The
@@ -7388,7 +7387,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "scx gap: scx_planar::boolean_chorded at the body's resolution refuses the overlap of faces 0 and 2: two 10 x 0.01 diamonds offset 0.087 along their length, at 7.2e-5 (builds at 1e-7..1e-5): 'planar boolean: a meet or a point test is undecided' (scx 235922e35; repro planar_undecided_sheet_cuts)"]
     fn a_lens_shaped_hole_of_two_shallow_arcs_is_not_dropped_from_a_drafted_wall() {
         // The 3 degree wedge plate drilled along y by a lens 10 long and 0.01 wide at x = 30,
         // z = 20: two arcs of radius 2500 bulging 0.005 each, under the outlines' sag (1e-4 of

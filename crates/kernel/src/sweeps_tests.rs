@@ -568,7 +568,6 @@ fn a_round_section_keeps_only_the_last_rounds_corner_arcs() {
 }
 
 #[test]
-#[ignore = "scx gap: ScxRefuses — scx_paths::sweep_point_path closes a twisted closed sweep only where each segment lands on itself, not on its neighbour (a square turned a quarter)"]
 fn a_twisted_sweep_round_a_closed_path_joins_its_ends() {
     // An 8 x 8 square round a circle of radius 30, a quarter turn of twist (onto itself): Pappus.
     let xz = Plane { origin: Vec3::ZERO, x: Vec3::X, y: Vec3::Z };
@@ -619,7 +618,6 @@ fn a_profile_lying_along_the_path_is_refused_when_it_turns_with_it() {
 /// r satisfies r^2 = 900 + y^2, so each (r, z) comes from one point). Its volume is the integral
 /// of 2 pi r dr dz over the region, and r dr = y dy, so V = 2 pi (2) (12^2 - 10^2) / 2 = 88 pi.
 #[test]
-#[ignore = "scx gap: ObliqueProfile — scx_make::sweep places no profile whose plane holds the path's direction at its start round a closed path"]
 fn a_profile_off_the_path_in_a_plane_holding_its_direction_still_sweeps() {
     let yz = Plane { origin: Vec3::new(30.0, 0.0, 0.0), x: Vec3::Y, y: Vec3::Z };
     let rect = region(Loop2::polygon(&[Vec2::new(10.0, -1.0), Vec2::new(12.0, -1.0), Vec2::new(12.0, 1.0), Vec2::new(10.0, 1.0)]));
@@ -769,7 +767,6 @@ fn a_sweep_follows_the_whole_path_from_a_profile_drawn_part_way_along_it() {
 }
 
 #[test]
-#[ignore = "scx gap: ObliqueProfile — scx_make::sweep carries back no profile whose plane misses the path (solidcore tied it to the path's nearest point)"]
 fn a_profile_beside_the_path_travels_beside_it() {
     let path = [
         crate::PathSeg::Line { a: Vec3::new(-20.0, -15.0, 0.0), b: Vec3::new(-20.0, 15.0, 0.0) },
@@ -1592,7 +1589,6 @@ fn a_loft_from_a_blob_to_a_folded_outline_does_not_pass_through_itself() {
 /// circle's tangent would have to stay within 180° of both ends of that 450° swing), so the
 /// walls fold through themselves for every pairing. The loft is refused, saying so.
 #[test]
-#[ignore = "scx gap: scx's loft does not refuse walls that fold through themselves for every start (main's \"would fold through themselves between sections 1 and 2\")"]
 fn a_loft_whose_walls_fold_for_every_start_is_refused() {
     let circle: Vec<[f64; 2]> = (0..24).map(|k| f64::from(k) * TAU / 24.0).map(|a| [100.0 * a.det_cos(), 100.0 * a.det_sin()]).collect();
     // The outline: an arc from 40° to 320°, then into the slot along its outer wall and back out

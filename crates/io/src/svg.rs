@@ -14,6 +14,8 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use crate::sketch2d::{Geom2, MAX_DRAWING_BYTES, MAX_ENTITIES};
+use crate::svg_fill::{self, FillRule};
+use solidcraft_values::Seg2;
 use crate::{IoError, Result};
 
 const MAX_DEPTH: usize = 256;
@@ -292,6 +294,8 @@ fn length_mm(s: &str, px_mm: f64) -> Option<f64> {
 struct Out {
     g: Vec<Geom2>,
     warnings: Vec<CurveWarning>,
+    /// The filled paths that cross or touch themselves and come in as drawn (decision 62).
+    fill_warnings: Vec<svg_fill::FillWarning>,
     /// The texts marked as fields: each one's place in `g` and its field's name.
     fields: Vec<(usize, String)>,
     /// Whether a text marked as a field is kept with no characters, as a template's blank to fill
@@ -300,6 +304,9 @@ struct Out {
     /// The `text` elements with characters after their first run, which are not read: the text is
     /// what comes before the first element in it, or else what that element holds.
     unread_runs: usize,
+    /// The places in `g` of the arcs drawn clockwise (an arc is kept counter-clockwise, so it
+    /// runs against the way its path does), for reading a path's fill (decision 62).
+    clockwise: Vec<usize>,
 }
 
 /// A cubic of an imported drawing that is kept as drawn although SolidCraft's curve check
@@ -337,9 +344,126 @@ pub struct SvgDrawing {
     pub geometry: Vec<Geom2>,
     /// One warning for each cubic the curve check refuses or could not check, in order.
     pub warnings: Vec<CurveWarning>,
+    /// One warning for each filled path that crosses or touches itself, or may, and comes in as
+    /// drawn because its filled shape could not be settled (decision 62), in order.
+    pub fill_warnings: Vec<svg_fill::FillWarning>,
+}
+
+/// How an element paints the inside of its shapes, as it inherits it from the elements round it:
+/// whether it fills them (`fill` not `none`) and by which rule (`fill-rule`).
+#[derive(Clone, Copy, Debug)]
+struct Paint {
+    filled: bool,
+    rule: FillRule,
+}
+
+impl Default for Paint {
+    /// SVG's initial values: filled black, by the nonzero rule.
+    fn default() -> Paint {
+        Paint { filled: true, rule: FillRule::NonZero }
+    }
+}
+
+impl Paint {
+    /// The paint of an element with attributes `a` inside one painting with `parent`: its own
+    /// `fill` and `fill-rule`, as presentation attributes and then in its `style` (which wins).
+    fn of(a: &[(String, String)], parent: Paint) -> Paint {
+        let mut p = parent;
+        let mut set = |k: &str, v: &str| {
+            let v = v.trim().trim_end_matches("!important").trim();
+            if v.is_empty() || v.eq_ignore_ascii_case("inherit") {
+                return;
+            }
+            if k.eq_ignore_ascii_case("fill") {
+                p.filled = !v.eq_ignore_ascii_case("none");
+            } else if k.eq_ignore_ascii_case("fill-rule") {
+                if v.eq_ignore_ascii_case("evenodd") {
+                    p.rule = FillRule::EvenOdd;
+                } else if v.eq_ignore_ascii_case("nonzero") {
+                    p.rule = FillRule::NonZero;
+                }
+            }
+        };
+        for k in ["fill", "fill-rule"] {
+            if let Some(v) = attr(a, k) {
+                set(k, v);
+            }
+        }
+        if let Some(style) = attr(a, "style") {
+            for (k, v) in style.split(';').filter_map(|d| d.split_once(':')) {
+                set(k.trim(), v);
+            }
+        }
+        p
+    }
+}
+
+/// Where a piece of a path starts, as drawn (an arc from its first end).
+fn start_of(g: &Geom2) -> Option<Vec2> {
+    match g {
+        Geom2::Line(a, _) | Geom2::Arc { a, .. } | Geom2::Conic { a, .. } => Some(*a),
+        Geom2::Spline { pts, .. } => pts.first().copied(),
+        _ => None,
+    }
+}
+
+/// Where a shape's geometry starts in [`Out`]: its first piece and its first warning.
+#[derive(Clone, Copy)]
+struct Mark {
+    geometry: usize,
+    warnings: usize,
 }
 
 impl Out {
+    fn mark(&self) -> Mark {
+        Mark { geometry: self.g.len(), warnings: self.warnings.len() }
+    }
+    /// A filled shape drawn since `mark` whose outline crosses or touches itself is replaced by
+    /// the outline of what its fill rule fills (decision 62, [`svg_fill`]): simple loops, its
+    /// pieces cut exactly where they cross. A shape not filled and one that does not cross itself
+    /// stay as drawn; so does one that crosses itself through a curve kept with a warning, or
+    /// whose fill cannot be settled, with a warning ([`svg_fill::FillWarning`]).
+    fn fill(&mut self, mark: Mark, paint: Paint) -> Result<()> {
+        if !paint.filled {
+            return Ok(());
+        }
+        let Some(drawn) = self.g.get(mark.geometry..) else { return Ok(()) };
+        let Some(at) = drawn.first().and_then(start_of) else { return Ok(()) };
+        let backwards: Vec<bool> = (mark.geometry..self.g.len()).map(|i| self.clockwise.contains(&i)).collect();
+        let warn = |why| svg_fill::FillWarning { number: mark.geometry + 1, at, why };
+        if self.warnings.len() != mark.warnings {
+            match svg_fill::crosses_itself(drawn, &backwards) {
+                Ok(false) => {}
+                Ok(true) => self.fill_warnings.push(warn(svg_fill::FillUnsettled::CurveKept)),
+                Err(why) => self.fill_warnings.push(warn(why)),
+            }
+            return Ok(());
+        }
+        let loops = match svg_fill::fill_of(drawn, &backwards, paint.rule) {
+            svg_fill::Fill::AsDrawn => return Ok(()),
+            svg_fill::Fill::Unsettled(why) => {
+                self.fill_warnings.push(warn(why));
+                return Ok(());
+            }
+            svg_fill::Fill::Loops(loops) => loops,
+        };
+        self.g.truncate(mark.geometry);
+        self.clockwise.retain(|&i| i < mark.geometry);
+        for piece in loops.into_iter().flatten() {
+            let (from, to) = (piece.from, piece.to);
+            match piece.seg {
+                Seg2::Line { .. } => self.line(Tf::ID, from, to)?,
+                Seg2::Cubic { p1, p2, .. } => self.cubic(Tf::ID, [from, p1, p2, to])?,
+                Seg2::Conic { apex, w, .. } => self.push(Geom2::Conic { a: from, apex, b: to, rho: w / (1.0 + w) })?,
+                Seg2::Arc { center, sweep, .. } => {
+                    let (a, b) = if sweep > 0.0 { (from, to) } else { (to, from) };
+                    self.push(Geom2::Arc { c: center, a, b })?;
+                }
+                Seg2::Bezier { .. } => {}
+            }
+        }
+        Ok(())
+    }
     fn push(&mut self, g: Geom2) -> Result<()> {
         if self.g.len() >= MAX_ENTITIES {
             return Err(IoError::Invalid(format!(
@@ -433,6 +557,9 @@ impl Out {
             let ccw = (dt > 0.0) != t.flips();
             if dt.abs() >= std::f64::consts::TAU - 1e-9 {
                 return self.push(Geom2::Circle(cc, rx * k));
+            }
+            if !ccw {
+                self.clockwise.push(self.g.len());
             }
             return self.push(if ccw { Geom2::Arc { c: cc, a: p0, b: p1 } } else { Geom2::Arc { c: cc, a: p1, b: p0 } });
         }
@@ -890,12 +1017,14 @@ impl SvgReader<'_> {
     /// Read the elements of the file in the byte range `span`, drawn with `base` in place.
     /// `target` says the range holds the element a reference points at, with what the reference
     /// gives it.
-    fn read_span(&mut self, span: Range<usize>, base: Tf, depth: usize, target: Option<Reference>) -> Result<()> {
+    fn read_span(&mut self, span: Range<usize>, (base, base_paint): (Tf, Paint), depth: usize, target: Option<Reference>) -> Result<()> {
         let Some(part) = self.text.get(span.clone()) else { return Ok(()) };
         // Text is read untrimmed: a reference (`&amp;`) splits it, and the space beside one counts.
         let mut rd = Reader::from_reader(part.as_bytes());
         let mut buf = Vec::new();
         let mut stack: Vec<Tf> = Vec::new();
+        // How each open element paints its shapes' insides, inherited by what it holds.
+        let mut paints: Vec<Paint> = Vec::new();
         let mut root: Option<Tf> = None;
         // The viewport the elements of this range stand in, in user units: the one the reference
         // that points at them stands in, else the one the root element establishes.
@@ -925,6 +1054,7 @@ impl SvgReader<'_> {
                     if after_text.is_some_and(|d| stack.len() <= d) {
                         after_text = None;
                     }
+                    paints.pop();
                     if skip_from.is_some_and(|d| stack.len() <= d) {
                         skip_from = None;
                     }
@@ -995,6 +1125,7 @@ impl SvgReader<'_> {
             }
             let a = attrs(&e);
             let parent = stack.last().copied().or(root).unwrap_or(base);
+            let paint = Paint::of(&a, paints.last().copied().unwrap_or(base_paint));
             let name = String::from_utf8_lossy(e.local_name().as_ref()).to_string();
             // A `symbol` or `svg` a reference points at is drawn in the box the reference gives it,
             // not where it is defined (#15538).
@@ -1032,6 +1163,7 @@ impl SvgReader<'_> {
                 if !empty {
                     skip_from = skip_from.or(Some(stack.len()));
                     stack.push(parent);
+                    paints.push(paint);
                     if stack.len() > MAX_DEPTH {
                         return Err(IoError::Invalid("SVG nested too deeply".into()));
                     }
@@ -1065,7 +1197,11 @@ impl SvgReader<'_> {
             // What the element gives as coordinates and lengths, in user units.
             let l = Lengths { a: &a, px_mm: self.px_mm, viewport: containing };
             match name.as_str() {
-                "path" => path(&mut self.out, tf, attr(&a, "d").unwrap_or(""))?,
+                "path" => {
+                    let mark = self.out.mark();
+                    path(&mut self.out, tf, attr(&a, "d").unwrap_or(""))?;
+                    self.out.fill(mark, paint)?;
+                }
                 "line" => self.out.line(tf, Vec2::new(l.x("x1"), l.y("y1")), Vec2::new(l.x("x2"), l.y("y2")))?,
                 "rect" => {
                     let (x, y, w, h) = (l.x("x"), l.y("y"), l.x("width"), l.y("height"));
@@ -1103,6 +1239,7 @@ impl SvgReader<'_> {
                     }
                 }
                 "polyline" | "polygon" => {
+                    let mark = self.out.mark();
                     let pts = points_list(attr(&a, "points").unwrap_or(""));
                     for w in pts.windows(2) {
                         self.out.line(tf, w[0], w[1])?;
@@ -1111,6 +1248,7 @@ impl SvgReader<'_> {
                         && let (Some(f), Some(l)) = (pts.first(), pts.last())
                     {
                         self.out.line(tf, *l, *f)?;
+                        self.out.fill(mark, paint)?;
                     }
                 }
                 "text" => {
@@ -1142,7 +1280,7 @@ impl SvgReader<'_> {
                         };
                         // The reference's own placement, appended to its transformation.
                         let at = tf.mul(Tf::translate(l.x("x"), l.y("y")));
-                        self.read_reference(id, at, depth, Reference { size, containing })?;
+                        self.read_reference(id, (at, paint), depth, Reference { size, containing })?;
                     }
                 }
                 _ => {}
@@ -1165,6 +1303,7 @@ impl SvgReader<'_> {
                     containing = inside;
                 }
                 stack.push(tf);
+                paints.push(paint);
                 if stack.len() > MAX_DEPTH {
                     return Err(IoError::Invalid("SVG nested too deeply".into()));
                 }
@@ -1179,7 +1318,7 @@ impl SvgReader<'_> {
     }
 
     /// Read the element a reference points at, drawn where the reference stands (#15538).
-    fn read_reference(&mut self, id: &str, at: Tf, depth: usize, reference: Reference) -> Result<()> {
+    fn read_reference(&mut self, id: &str, at: (Tf, Paint), depth: usize, reference: Reference) -> Result<()> {
         // A reference that leads back to itself is not read again.
         if self.chain.iter().any(|r| r == id) {
             return Ok(());
@@ -1220,7 +1359,7 @@ pub fn read_svg_drawing(text: &str) -> Result<SvgDrawing> {
 /// it was drawn at (#20240). Lengths with their own unit (`mm`, `in`, `pt`…) keep it.
 pub fn read_svg_drawing_at(text: &str, dpi: f64) -> Result<SvgDrawing> {
     let out = read_svg_out(text, dpi, false)?;
-    Ok(SvgDrawing { geometry: out.g, warnings: out.warnings })
+    Ok(SvgDrawing { geometry: out.g, warnings: out.warnings, fill_warnings: out.fill_warnings })
 }
 
 /// [`read_svg`], with the texts a template marks as fields that fill in: each one's place in the
@@ -1246,12 +1385,12 @@ fn read_svg_out(text: &str, dpi: f64, keep_empty_fields: bool) -> Result<Out> {
         px_mm: px_mm_at(dpi),
         ids: HashMap::new(),
         indexed: false,
-        out: Out { g: Vec::new(), warnings: Vec::new(), fields: Vec::new(), keep_empty_fields, unread_runs: 0 },
+        out: Out { g: Vec::new(), warnings: Vec::new(), fill_warnings: Vec::new(), fields: Vec::new(), clockwise: Vec::new(), keep_empty_fields, unread_runs: 0 },
         chain: Vec::new(),
         work: 0,
         use_bytes: 0,
     };
-    reader.read_span(0..text.len(), Tf::ID, 0, None)?;
+    reader.read_span(0..text.len(), (Tf::ID, Paint::default()), 0, None)?;
     Ok(reader.out)
 }
 
@@ -1481,8 +1620,11 @@ mod tests {
             <ellipse cx="80" cy="40" rx="6" ry="3"/>
         </svg>"#;
         let g = read_svg(svg).unwrap();
-        // rect 4 lines, circle, cubic, quad, arc, closing line, ellipse
-        assert_eq!(g.len(), 4 + 1 + 4 + 1, "{g:?}");
+        // rect 4 lines, circle, the path, ellipse. The path's closing line crosses its cubic and
+        // its arc, so it comes in as the three loops it fills (decision 62): the cubic's start
+        // and the line, the cubic's rest, the quad, the arc's start and the line, and the arc's
+        // end and the line.
+        assert_eq!(g.len(), 4 + 1 + 8 + 1, "{g:?}");
         // y flipped: the circle centre is at (50, -25) in mm.
         assert!(g.iter().any(|x| matches!(x, Geom2::Circle(c, r) if c.dist(Vec2::new(50.0, -25.0)) < 1e-9 && (r - 5.0).abs() < 1e-9)));
         assert!(g.iter().any(|x| matches!(x, Geom2::Spline { control: true, .. })));
@@ -1553,15 +1695,88 @@ mod tests {
         assert_eq!(d.warnings.iter().map(|w| (w.number, w.unchecked.is_none())).collect::<Vec<_>>(), [(1, true)]);
     }
 
+    /// The geometry read from a drawing as its loops (pieces end to end, in the order read), each
+    /// turned into profile segments.
+    fn loops_of(name: &str, geometry: &[Geom2]) -> Vec<solidcraft_values::Loop2> {
+        use solidcraft_values::{Loop2, Seg2};
+        let mut loops: Vec<Loop2> = Vec::new();
+        let mut segs: Vec<Seg2> = Vec::new();
+        for g in geometry {
+            let seg = match g {
+                Geom2::Line(a, b) => Seg2::Line { a: *a, b: *b },
+                Geom2::Spline { pts, control: true, degree: 3 } => {
+                    let [p0, p1, p2, p3] = pts.as_slice() else { panic!("four cubic controls") };
+                    Seg2::Cubic { p0: *p0, p1: *p1, p2: *p2, p3: *p3 }
+                }
+                Geom2::Arc { c, a, b } => {
+                    let start = (*a - *c).angle();
+                    Seg2::Arc { center: *c, radius: a.dist(*c), start, sweep: ((*b - *c).angle() - start).rem_euclid(std::f64::consts::TAU) }
+                }
+                other => panic!("{name}: unexpected imported geometry: {other:?}"),
+            };
+            // An arc is read counter-clockwise: it runs the loop's way from the end it meets.
+            let seg = match segs.last() {
+                Some(last) if last.end().dist(seg.start()) > 1e-6 && last.end().dist(seg.end()) <= 1e-6 => seg.reversed(),
+                _ => seg,
+            };
+            segs.push(seg);
+            if segs.first().is_some_and(|f| f.start().dist(seg.end()) <= 1e-6) && (segs.len() > 1 || matches!(seg, Seg2::Arc { .. })) {
+                loops.push(Loop2 { segs: std::mem::take(&mut segs) });
+            }
+        }
+        assert!(segs.is_empty(), "{name}: an open loop is left: {segs:?}");
+        loops
+    }
+
+    /// The drawing's loops made into regions (a loop running counter-clockwise an outline, one
+    /// running clockwise a hole of the least outline round it), each extruded 2 mm on its own to
+    /// a valid solid: the regions' count and their total volume.
+    fn extruded(name: &str, geometry: &[Geom2]) -> (usize, f64) {
+        use solidcraft_values::{Plane, Region2};
+        let loops = loops_of(name, geometry);
+        let area = |l: &solidcraft_values::Loop2| l.segs.iter().map(|s| s.area_term()).sum::<f64>();
+        let inside = |p: Vec2, l: &solidcraft_values::Loop2| {
+            // Winding by the loop's chords, fine enough for these test outlines.
+            let pts: Vec<Vec2> = l.segs.iter().flat_map(|s| (0..64).map(move |i| s.point_at(f64::from(i) / 64.0))).collect();
+            let turn: f64 = pts.iter().zip(pts.iter().cycle().skip(1)).map(|(a, b)| (*a - p).cross(*b - p).det_atan2((*a - p).dot(*b - p))).sum();
+            turn.abs() > 1.0
+        };
+        // A loop inside an even number of others is an outline; one inside an odd number a hole
+        // of the least loop round it (each loop's middle point tested).
+        let within = |i: usize| -> Vec<usize> {
+            let at = loops[i].segs[0].point_at(0.5);
+            (0..loops.len()).filter(|&j| j != i && area(&loops[j]).abs() > area(&loops[i]).abs() && inside(at, &loops[j])).collect()
+        };
+        let mut regions: Vec<(usize, Region2)> = Vec::new();
+        for i in (0..loops.len()).filter(|&i| within(i).len() % 2 == 0) {
+            regions.push((i, Region2 { outer: loops[i].clone(), holes: Vec::new() }));
+        }
+        for i in (0..loops.len()).filter(|&i| within(i).len() % 2 == 1) {
+            let owner = within(i).into_iter().min_by(|&a, &b| area(&loops[a]).abs().total_cmp(&area(&loops[b]).abs())).unwrap();
+            let r = regions.iter_mut().find(|(o, _)| *o == owner).unwrap_or_else(|| panic!("{name}: a hole in no outline"));
+            r.1.holes.push(loops[i].clone());
+        }
+        let regions: Vec<Region2> = regions.into_iter().map(|(_, r)| r).collect();
+        let mut volume = 0.0;
+        for region in &regions {
+            let bodies = solidcraft_kernel::extrude(&Plane::XY, std::slice::from_ref(region), 0.0, 2.0).unwrap_or_else(|e| panic!("{name}: {e:?}: {region:?} of {geometry:?}"));
+            assert_eq!(bodies.len(), 1, "{name}");
+            volume += solidcraft_kernel::measure_mass(&bodies[0]).unwrap().volume;
+            let check = solidcraft_kernel::validity(&bodies[0]);
+            assert!(check.ok(), "{name}: {check:?}");
+        }
+        (regions.len(), volume)
+    }
+
     /// Synthetic outlines (#16190). e and f each have a cubic whose inner control points almost
     /// meet its start: about 0.00053 mm off its chord, above the zone tolerance, so it is no line,
     /// and its bend there is too sharp for the curve check at the curve's size. It is imported
     /// split exactly into pieces the check passes, with no warning, and the outline extrudes to
-    /// a valid solid of the drawn volume. g, a hook about 0.00007 mm across, and h's clearly
-    /// curved cubics pass the check and stay one curve each.
+    /// a valid solid of the drawn volume. g, a hook about 0.00007 mm across, and n's clearly
+    /// curved cubics pass the check and stay one curve each. h's second cubic loops over the
+    /// closing line, and its outline is the area it fills (decision 62).
     #[test]
     fn imported_cubic_outlines_extrude_to_valid_solids() {
-        use solidcraft_values::{Loop2, Plane, Region2, Seg2};
         let svg = |path: &str| format!(r#"<svg width="2480px" height="3508px" viewBox="0 0 2480 3508"><path d="{path}"/></svg>"#);
         let splines = |g: &[Geom2]| g.iter().filter(|g| matches!(g, Geom2::Spline { .. })).count();
 
@@ -1575,39 +1790,158 @@ mod tests {
         let e =
             "M200 200 L2000 200 L2000 1500 C 1990 1500.01, 1980 1500.02, 1900 1500.03 C 1899.99 1500.031, 1899.98 1500.032, 1800 1500 L200 1500 Z";
         let f = "M200 200 L2000 200 C 2100 200, 2200 300, 2200 400 C 2200.001 400.002, 2200.002 400.001, 2200 500 L2000 1500 L200 1500 Z";
-        // h: a second cubic that leaves the first's end and comes back 0.01 short of it, a thin
+        // n: a second cubic that leaves the first's end and comes back 0.01 short of it, a thin
         // notch right of x = 1000 (x = 1000 + 150 t (1 - t)), its upper side first, so it crosses
         // neither itself, the first cubic (y >= 1500) nor the closing line (x <= 1000).
-        let h = "M200 200 L2000 200 L2000 1500 C 1500 1500, 1200 1600, 1000 1500 C 1050 1495, 1050 1490, 1000 1499.99 L200 1500 Z";
-        for (name, path, volume) in [("e", e, 327620.81656275195), ("f", f, 348691.6294241992), ("h", h, 330764.66595030384)] {
+        let n = "M200 200 L2000 200 L2000 1500 C 1500 1500, 1200 1600, 1000 1500 C 1050 1495, 1050 1490, 1000 1499.99 L200 1500 Z";
+        // h: the second cubic, ending 0.01 short of the first's end, crosses the closing line at
+        // t 0.0000666828 (x 999.97999917) and 0.3323397997 (x 977.76842704) and the first cubic
+        // at its own t 0.9999333433 (the first's 0.9999666789, x 1000.01999300): a lobe above the
+        // closing line that the path winds round no times (empty, a notch in the outline) and one
+        // below it wound round backwards (filled, at nonzero as at evenodd), meeting the rest
+        // of the outline only at those three points. The pin built the signed area, the lower
+        // lobe counted negative (330664.92026605903 mm^3); filled, the lobe's 592.96301247771
+        // px^2 counts once more instead: the signed area 2361745.85 px^2 plus twice the lobe's,
+        // times (25.4/96)^2 and the depth. The crossings to 80 digits (bisection on the line's
+        // cubic in rationals, Newton on the two cubics) and the same exact integration over the
+        // pieces between them, which reproduces the signed area to the digit.
+        let h = "M200 200 L2000 200 L2000 1500 C 1500 1500, 1200 1600, 1000 1500 C 900 1450, 1100 1600, 1000 1499.99 L200 1500 Z";
+        for (name, path, volume, regions) in
+            [("e", e, 327620.81656275195, 1), ("f", f, 348691.6294241992, 1), ("n", n, 330764.66595030384, 1), ("h", h, 330830.96020404953, 2)]
+        {
             let d = read_svg_drawing(&svg(path)).unwrap();
             assert!(d.warnings.is_empty(), "{name}: {:?}", d.warnings);
-            if name == "h" {
+            if name == "n" {
                 assert_eq!(splines(&d.geometry), 2);
-            } else {
+            } else if name != "h" {
                 // The refused cubic is now more than one piece.
                 assert!(d.geometry.len() > 6, "{name}: {:?}", d.geometry);
             }
-            let segs = d
-                .geometry
-                .iter()
-                .map(|g| match g {
-                    Geom2::Line(a, b) => Seg2::Line { a: *a, b: *b },
-                    Geom2::Spline { pts, control: true, degree: 3 } => {
-                        let [p0, p1, p2, p3] = pts.as_slice() else { panic!("four cubic controls") };
-                        Seg2::Cubic { p0: *p0, p1: *p1, p2: *p2, p3: *p3 }
-                    }
-                    other => panic!("{name}: unexpected imported geometry: {other:?}"),
-                })
-                .collect();
-            let region = Region2 { outer: Loop2 { segs }, holes: Vec::new() };
-            let bodies = solidcraft_kernel::extrude(&Plane::XY, &[region], 0.0, 2.0).unwrap();
-            assert_eq!(bodies.len(), 1, "{name}");
-            let measured = solidcraft_kernel::measure_mass(&bodies[0]).unwrap();
-            assert!((measured.volume - volume).abs() < 0.005, "{name}: {measured:?}");
-            let check = solidcraft_kernel::validity(&bodies[0]);
-            assert!(check.ok(), "{name}: {check:?}");
+            let (count, measured) = extruded(name, &d.geometry);
+            assert_eq!(count, regions, "{name}: {:?}", d.geometry);
+            assert!((measured - volume).abs() < 0.005, "{name}: {measured} against {volume}");
         }
+    }
+
+    /// Decision 58: a path that crosses itself comes in as the area its fill rule fills, its
+    /// boundary simple loops of the exact pieces cut where they cross. Volumes are of the drawing
+    /// extruded 2 mm, at 1 mm a unit.
+    #[test]
+    /// A filled path that crosses or touches itself but whose filled shape cannot be settled comes
+    /// in as drawn with a warning naming it and why (decision 62), never silently: one that does
+    /// not close, one with pieces running along each other, one through a curve kept with its own
+    /// warning, one too large to check. A path that does not cross itself, and a crossing path
+    /// that is not filled, come in as drawn with none.
+    fn a_crossing_path_whose_fill_cannot_be_settled_comes_in_as_drawn_with_a_warning() {
+        use crate::{FillUnsettled, FillWarning};
+        let svg = |body: &str| format!(r#"<svg width="200mm" height="200mm" viewBox="0 0 200 200">{body}</svg>"#);
+        let read = |body: &str| read_svg_drawing(&svg(body)).unwrap();
+        let whys = |d: &SvgDrawing| d.fill_warnings.iter().map(|w| w.why).collect::<Vec<_>>();
+        // A bow tie left open: its first and third sides cross at (5, 5) mm, but nothing closes
+        // it, so its fill is not settled. Its three lines come in as drawn.
+        let open = read(r#"<path d="M0 0 L10 10 L10 0 L0 10"/>"#);
+        assert_eq!(open.geometry.len(), 3, "{:?}", open.geometry);
+        assert_eq!(open.fill_warnings, [FillWarning { number: 1, at: Vec2::new(0.0, 0.0), why: FillUnsettled::Open }]);
+        let said = open.fill_warnings[0].to_string();
+        assert!(said.starts_with("the filled path from curve 1 of the drawing, at (0.0000, 0.0000) mm, ") && said.contains("comes in as drawn"), "{said}");
+        // Its third piece runs back along its first, (5, 0) to (2, 0) on (0, 0) to (10, 0).
+        let along = read(r#"<path d="M0 0 L10 0 L10 5 L5 5 L5 0 L2 0 L2 -3 Z"/>"#);
+        assert_eq!(whys(&along), [FillUnsettled::Overlap]);
+        assert_eq!(along.geometry.len(), 7);
+        // A closed path whose cubic stops and turns back on itself (the curve check refuses it,
+        // as in `a_cubic_within_the_zone_tolerance_of_its_chord_is_a_line`) and is crossed by the
+        // closing line: kept as drawn with its curve warning, and the fill warning.
+        let kept = read(r#"<path d="M0 5 C-10 5 20 5 1 5 L5 0 L5 10 Z"/>"#);
+        assert_eq!(kept.warnings.len(), 1, "{:?}", kept.warnings);
+        assert_eq!(whys(&kept), [FillUnsettled::CurveKept]);
+        // More than 4096 sides: too many to cross every pair, so whether it crosses itself is not
+        // checked; it comes in as drawn, and says so.
+        let n = 4100;
+        let points: Vec<String> = (0..n)
+            .map(|k| {
+                let a = std::f64::consts::TAU * k as f64 / n as f64;
+                format!("{} {}", 100.0 + 90.0 * a.det_cos(), 100.0 + 90.0 * a.det_sin())
+            })
+            .collect();
+        let many = read(&format!(r#"<polygon points="{}"/>"#, points.join(" ")));
+        assert_eq!(whys(&many), [FillUnsettled::TooMany]);
+        assert_eq!(many.geometry.len(), n);
+        // No warning: an open path that does not cross itself, a closed one, and a crossing path
+        // drawn only as a stroke.
+        assert!(read(r#"<path d="M0 0 L10 0 L10 10"/>"#).fill_warnings.is_empty());
+        assert!(read(r#"<path d="M0 0 L10 0 L10 10 Z"/>"#).fill_warnings.is_empty());
+        assert!(read(r#"<path fill="none" stroke="black" d="M0 0 L10 10 L10 0 L0 10"/>"#).fill_warnings.is_empty());
+        // A crossing path the import settles carries no warning either.
+        assert!(read(r#"<path d="M0 0 L10 10 L10 0 L0 10 Z"/>"#).fill_warnings.is_empty());
+    }
+
+    #[test]
+    fn a_self_crossing_path_comes_in_as_its_fill_rule_fills_it() {
+        let svg = |body: &str| format!(r#"<svg width="200mm" height="200mm" viewBox="0 0 200 200">{body}</svg>"#);
+        let read = |body: &str| read_svg_drawing(&svg(body)).unwrap();
+        // A figure eight of two cubics that cross at their middles, (50, 0): x = 100 t^2 (3 - 2 t),
+        // y = 150 t (1 - t) (1 - 2 t), and back. Its lobes are wound opposite ways, so its signed
+        // area is 0; both are filled under both rules. Each lobe is 1875/2 (the exact integral of
+        // (x dy - y dx) / 2 over the halves), 3750 mm^3 in all. The crossing is of two cubics.
+        let eight = r#"M0 0 C0 50 100 -50 100 0 C100 50 0 -50 0 0 Z"#;
+        for rule in ["nonzero", "evenodd"] {
+            let d = read(&format!(r#"<path fill-rule="{rule}" d="{eight}"/>"#));
+            assert_eq!(d.geometry.iter().filter(|g| matches!(g, Geom2::Spline { .. })).count(), 4, "{rule}: {:?}", d.geometry);
+            let (regions, volume) = extruded(rule, &d.geometry);
+            assert_eq!(regions, 2, "{rule}: {:?}", d.geometry);
+            assert!((volume - 3750.0).abs() < 1e-6, "{rule}: {volume}");
+        }
+
+        // A pentagram over the convex pentagon (50, 0), (100, 40), (80, 100), (20, 100), (0, 40),
+        // drawn through every second corner. Its centre is wound round twice: nonzero fills it,
+        // evenodd leaves it out and the five points are five regions meeting at its corners. In
+        // rationals, the star is 157245/49 and its centre pentagon (the edges' crossings) 48555/49,
+        // which sum to the path's signed area 4200; so the volumes are 314490/49 and 217380/49,
+        // apart by twice the centre's area.
+        let star = "M50 0 L80 100 L0 40 L100 40 L20 100 Z";
+        let filled = |rule: &str| extruded(rule, &read(&format!(r#"<path style="fill-rule: {rule}" d="{star}"/>"#)).geometry);
+        let (nonzero, evenodd) = (filled("nonzero"), filled("evenodd"));
+        assert_eq!((nonzero.0, evenodd.0), (1, 5));
+        assert!((nonzero.1 - 314490.0 / 49.0).abs() < 1e-6, "{nonzero:?}");
+        assert!((evenodd.1 - 217380.0 / 49.0).abs() < 1e-6, "{evenodd:?}");
+        assert!((nonzero.1 - evenodd.1 - 2.0 * 48555.0 / 49.0).abs() < 1e-6);
+        // The rule is inherited from a group, and a polygon is filled the same way.
+        let grouped = read(&format!(r#"<g fill-rule="evenodd"><path d="{star}"/></g>"#));
+        assert_eq!(extruded("grouped", &grouped.geometry).0, 5);
+        let polygon = read(r#"<g style="fill-rule:evenodd"><polygon points="50 0 80 100 0 40 100 40 20 100"/></g>"#);
+        assert_eq!(extruded("polygon", &polygon.geometry).0, 5);
+
+        // A bow tie crossing at (20, 20), lobes of 400 each, with a circle of radius 4 about
+        // (32, 20) in its right lobe drawn the other way round as two arcs: wound round no times,
+        // a hole under both rules. (800 - 16 pi) 2 mm^3.
+        let tie = "M0 0 L40 40 L40 0 L0 40 Z M36 20 A4 4 0 0 1 28 20 A4 4 0 0 1 36 20 Z";
+        let expected = (800.0 - 16.0 * std::f64::consts::PI) * 2.0;
+        for rule in ["nonzero", "evenodd"] {
+            let d = read(&format!(r#"<path fill-rule="{rule}" d="{tie}"/>"#));
+            assert_eq!(d.geometry.iter().filter(|g| matches!(g, Geom2::Arc { .. })).count(), 2, "{rule}: {:?}", d.geometry);
+            let (regions, volume) = extruded(rule, &d.geometry);
+            assert_eq!(regions, 2, "{rule}");
+            assert!((volume - expected).abs() < 1e-6, "{rule}: {volume} against {expected}");
+        }
+
+        // A path that is not filled is its outline, as drawn: the star's five lines.
+        let stroked = read(&format!(r#"<path fill="none" stroke="black" d="{star}"/>"#));
+        assert_eq!(stroked.geometry.len(), 5, "{:?}", stroked.geometry);
+        let inherited = read(&format!(r#"<g style="fill:none"><path d="{star}"/></g>"#));
+        assert_eq!(inherited.geometry.len(), 5, "{:?}", inherited.geometry);
+    }
+
+    /// Decision 54 holds for a sketch's own outline: a loop that crosses itself reaching the
+    /// kernel is refused, never built by its signed area. Only an SVG's path is read by its fill
+    /// rule (decision 62).
+    #[test]
+    fn an_outline_that_crosses_itself_is_refused_outside_svg_import() {
+        use solidcraft_values::{Loop2, Plane, Region2, Seg2};
+        let p = |x: f64, y: f64| Vec2::new(x, y);
+        let corners = [p(0.0, 0.0), p(40.0, 40.0), p(40.0, 0.0), p(0.0, 40.0)];
+        let segs = (0..4).map(|i| Seg2::Line { a: corners[i], b: corners[(i + 1) % 4] }).collect();
+        let region = Region2 { outer: Loop2 { segs }, holes: Vec::new() };
+        assert!(solidcraft_kernel::extrude(&Plane::XY, &[region], 0.0, 2.0).is_err());
     }
 
     /// #9641: a file with nothing to import says why (an embedded picture, shapes from another
@@ -2161,12 +2495,12 @@ mod tests {
                 px_mm: PX_MM,
                 ids: ids.clone(),
                 indexed: true,
-                out: Out { g: Vec::new(), warnings: Vec::new(), fields: Vec::new(), keep_empty_fields: false, unread_runs: 0 },
+                out: Out { g: Vec::new(), warnings: Vec::new(), fill_warnings: Vec::new(), fields: Vec::new(), clockwise: Vec::new(), keep_empty_fields: false, unread_runs: 0 },
                 chain: Vec::new(),
                 work: 0,
                 use_bytes: initial,
             };
-            let res = reader.read_span(0..tiny.len(), Tf::ID, 0, None);
+            let res = reader.read_span(0..tiny.len(), (Tf::ID, Paint::default()), 0, None);
             assert_eq!(res.is_ok(), ok, "initial={initial}, span_len={span_len}, res={res:?}");
         }
     }

@@ -433,7 +433,6 @@ mod tests {
     /// through `sweep_helix` (passing the solid result check's certified `volume_sign`) with
     /// Pappus's volume within the wall tolerance bound.
     #[test]
-    #[ignore = "scx gap: ScxRefuses — scx_make::screw caps a turn at 12001 spans to hold the walls within the resolution"]
     fn a_lead_screw_coil_of_281_turns_builds() {
         use std::f64::consts::TAU;
         let pl = Plane { origin: Vec3::ZERO, x: Vec3::X, y: Vec3::Z };

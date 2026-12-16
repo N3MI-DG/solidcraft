@@ -644,6 +644,198 @@ pub(crate) fn planar_segment(seg: &Seg2) -> Option<scx_planar::Segment> {
     })
 }
 
+/// Where two planar pieces meet ([`planar_meets`]): each piece's own parameter there (the one
+/// `Seg2Geom::point_at` reads: a line's or a Bézier's, an arc's fraction of its sweep) and the
+/// point.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlanarMeet {
+    /// The first piece's parameter.
+    pub a: f64,
+    /// The second piece's parameter.
+    pub b: f64,
+    /// The point, on the first piece.
+    pub at: Vec2,
+}
+
+/// Every meet of two planar pieces, and whether they share a stretch ([`planar_meets`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlanarMeets {
+    /// The isolated meets: crossings, touches and shared ends.
+    pub meets: Vec<PlanarMeet>,
+    /// Whether the pieces run together somewhere (no meet is given for that stretch).
+    pub overlap: bool,
+}
+
+/// One part of a piece as scx's exact crossing reads it, and how its parameter maps back.
+enum CrossPart {
+    /// The piece itself, parameter for parameter.
+    Whole(scx_planar::Curve2),
+    /// Part `k` of `n` equal parts of an arc, as its conic.
+    ArcPart { curve: scx_planar::Curve2, k: usize, n: usize, centre: Vec2, start: f64, step: f64 },
+    /// A cubic, crossed against another cubic as a curve in space.
+    Cubic([Vec2; 4]),
+}
+
+fn cross_parts(seg: &Seg2) -> Option<Vec<CrossPart>> {
+    use scx_planar::Curve2 as C;
+    Some(match *seg {
+        Seg2::Line { a, b } => vec![CrossPart::Whole(C::Line { start: p2(a), end: p2(b) })],
+        Seg2::Cubic { p0, p1, p2: c2, p3 } => vec![CrossPart::Cubic([p0, p1, c2, p3])],
+        Seg2::Conic { a, apex, b, w } => vec![CrossPart::Whole(C::Conic { start: p2(a), apex: p2(apex), end: p2(b), weight: w })],
+        Seg2::Arc { center, radius, start, sweep } => {
+            if !(radius.is_finite() && radius > 0.0 && start.is_finite() && sweep.is_finite() && sweep != 0.0) {
+                return None;
+            }
+            // Parts of at most a quarter turn, each the conic of weight cos(h) on its half-angle h.
+            let n = ((sweep.abs() / std::f64::consts::FRAC_PI_2).ceil() as usize).max(1);
+            let step = sweep / n as f64;
+            let h = 0.5 * step;
+            let at = |a: f64| Point2::new(center.x + radius * a.det_cos(), center.y + radius * a.det_sin());
+            (0..n)
+                .map(|k| {
+                    let a0 = start + step * k as f64;
+                    let mid = a0 + h;
+                    let reach = radius / h.det_cos();
+                    let apex = Point2::new(center.x + reach * mid.det_cos(), center.y + reach * mid.det_sin());
+                    let curve = C::Conic { start: at(a0), apex, end: at(a0 + step), weight: h.abs().det_cos() };
+                    CrossPart::ArcPart { curve, k, n, centre: center, start, step }
+                })
+                .collect()
+        }
+        Seg2::Bezier { .. } => return None,
+    })
+}
+
+impl CrossPart {
+    fn planar(&self) -> scx_planar::Curve2 {
+        match self {
+            CrossPart::Whole(c) | CrossPart::ArcPart { curve: c, .. } => c.clone(),
+            CrossPart::Cubic(p) => scx_planar::Curve2::Bezier { points: p.iter().map(|q| p2(*q)).collect(), weights: vec![1.0; 4] },
+        }
+    }
+
+    /// The piece's parameter at this part's parameter `t`, where the point `at` is.
+    fn piece_param(&self, t: f64, at: Vec2) -> f64 {
+        match *self {
+            CrossPart::Whole(_) | CrossPart::Cubic(_) => t.clamp(0.0, 1.0),
+            CrossPart::ArcPart { k, n, centre, start, step, .. } => {
+                // The angle from the part's start to the point, read in the arc's sense.
+                let a0 = start + step * k as f64;
+                let u = Vec2::new(a0.det_cos(), a0.det_sin());
+                let d = at - centre;
+                let turned = (u.x * d.y - u.y * d.x).det_atan2(u.x * d.x + u.y * d.y);
+                ((k as f64 + (turned / step).clamp(0.0, 1.0)) / n as f64).clamp(0.0, 1.0)
+            }
+        }
+    }
+}
+
+/// The cubic as a curve in space, on `[0, 1]`.
+fn cubic_curve(p: &[Vec2; 4]) -> Result<Curve, CurveRefused> {
+    let knots = KnotVector::new(3, vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]).map_err(refused)?;
+    let points = p.iter().map(|q| [q.x, q.y, 0.0]).collect();
+    Ok(Curve::Nurbs(Arc::new(NurbsCurve::new(knots, points, None).map_err(refused)?)))
+}
+
+/// Every meet of the planar pieces `a` and `b` on their bounded ranges, and whether they share a
+/// stretch, from scx's exact crossings (`scx_planar::crossings`: lines, conic and circular arcs,
+/// and Béziers against any of those and each other, certified; scx CBX1, PF4894). Two cubics on
+/// one line, which those leave pending (`Pending::BezierPair`), meet where scx's curve meetings
+/// say (`Curve::meetings`, within the zone). A meet that is a cluster is given at the middle of
+/// the parameters holding it.
+pub fn planar_meets(a: &Seg2, b: &Seg2) -> Result<PlanarMeets, CurveRefused> {
+    if let Some(found) = arcs_of_one_circle(a, b) {
+        return Ok(found);
+    }
+    let (pa, pb) = (cross_parts(a).ok_or_else(|| refused("a piece scx does not cross"))?, cross_parts(b).ok_or_else(|| refused("a piece scx does not cross"))?);
+    let res = Resolution::DEFAULT;
+    let (mut budget, stop) = work();
+    let mut out = PlanarMeets::default();
+    let middle = |t: [f64; 2]| 0.5 * (t[0] + t[1]);
+    for x in &pa {
+        for y in &pb {
+            let found = match scx_planar::crossings(&x.planar(), &y.planar(), res, &mut budget, &stop) {
+                Ok(found) => found,
+                // Two cubics lying on one line, which scx's certified crossings leave pending
+                // (`Pending::BezierPair`): they meet where scx's curve meetings say.
+                Err(scx_planar::CrossError::Pending(scx_planar::Pending::BezierPair)) => {
+                    let (CrossPart::Cubic(p), CrossPart::Cubic(q)) = (x, y) else {
+                        return Err(refused("scx's crossings left a pair pending that is not two cubics"));
+                    };
+                    cubics_on_one_line(p, q, &mut out, &mut budget, &stop)?;
+                    continue;
+                }
+                Err(e) => return Err(refused(e)),
+            };
+            out.overlap |= !found.overlaps.is_empty();
+            for m in found.meets {
+                let at = Vec2::new(m.at.x, m.at.y);
+                out.meets.push(PlanarMeet { a: x.piece_param(middle(m.a), at), b: y.piece_param(middle(m.b), at), at });
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Two cubics on one line, which scx's certified crossings leave pending: where scx's curve
+/// meetings say they meet (`Curve::meetings`, within the zone), and whether they share a stretch.
+fn cubics_on_one_line(p: &[Vec2; 4], q: &[Vec2; 4], out: &mut PlanarMeets, budget: &mut crate::scx::WorkBudget, stop: &crate::scx::CallStop) -> Result<(), CurveRefused> {
+    let (cp, cq) = (cubic_curve(p)?, cubic_curve(q)?);
+    let unit = extent([0.0, 1.0])?;
+    let met = cp.meetings(unit, &cq, unit, ZONE, budget, stop).map_err(refused)?;
+    for m in met.meets {
+        match m {
+            scx_curve::Meeting::Point { t: [s, t], .. } => {
+                let at = cp.point(s);
+                out.meets.push(PlanarMeet { a: s.clamp(0.0, 1.0), b: t.clamp(0.0, 1.0), at: Vec2::new(at.x, at.y) });
+            }
+            scx_curve::Meeting::Overlap { .. } => out.overlap = true,
+        }
+    }
+    Ok(())
+}
+
+/// Two arcs of one circle (centres and radii within the zone), which an implicit crossing cannot
+/// part (each lies on the other's conic): they meet where an end of one lies on the other, and
+/// share a stretch where the middle of either lies on the other. `None` for any other pair.
+fn arcs_of_one_circle(a: &Seg2, b: &Seg2) -> Option<PlanarMeets> {
+    let (Seg2::Arc { center: ca, radius: ra, start: sa, sweep: wa }, Seg2::Arc { center: cb, radius: rb, start: sb, sweep: wb }) = (*a, *b) else {
+        return None;
+    };
+    if (ca.x - cb.x).det_hypot(ca.y - cb.y) > ZONE || (ra - rb).abs() > ZONE {
+        return None;
+    }
+    // The fraction of an arc's sweep at angle `t`, if the angle is on it (within the zone's angle).
+    let on = |start: f64, sweep: f64, radius: f64, t: f64| -> Option<f64> {
+        let slack = ZONE / radius.max(ZONE);
+        let along = if sweep > 0.0 { (t - start).rem_euclid(std::f64::consts::TAU) } else { (start - t).rem_euclid(std::f64::consts::TAU) };
+        let along = if along > std::f64::consts::TAU - slack { along - std::f64::consts::TAU } else { along };
+        (along >= -slack && along <= sweep.abs() + slack).then(|| (along / sweep.abs()).clamp(0.0, 1.0))
+    };
+    let overlap = on(sb, wb, rb, sa + 0.5 * wa).is_some_and(|f| f > 0.0 && f < 1.0) || on(sa, wa, ra, sb + 0.5 * wb).is_some_and(|f| f > 0.0 && f < 1.0);
+    let mut out = PlanarMeets { meets: Vec::new(), overlap };
+    let point = |t: f64| Vec2::new(ca.x + ra * t.det_cos(), ca.y + ra * t.det_sin());
+    for (ta, angle) in [(0.0, sa), (1.0, sa + wa)] {
+        if let Some(tb) = on(sb, wb, rb, angle) {
+            out.meets.push(PlanarMeet { a: ta, b: tb, at: point(angle) });
+        }
+    }
+    for (tb, angle) in [(0.0, sb), (1.0, sb + wb)] {
+        if let Some(ta) = on(sa, wa, ra, angle) {
+            out.meets.push(PlanarMeet { a: ta, b: tb, at: point(angle) });
+        }
+    }
+    Some(out)
+}
+
+/// How many times the closed loops `segs` (pieces end to end, in any number of loops) wind about
+/// `p` counter-clockwise, by scx's winding number; `None` where it is not decided (`p` within
+/// the resolution of a piece) or a piece is one scx does not read.
+pub fn planar_winding(segs: &[Seg2], p: Vec2) -> Option<i64> {
+    let segments: Option<Vec<scx_planar::Segment>> = segs.iter().map(planar_segment).collect();
+    scx_planar::loop_winding(&segments?, p2(p))
+}
+
 /// Exact squared distance from `q` to the axis-aligned box of `seg`'s control points (a lower
 /// bound on its squared distance from `seg`); 0 for a segment scx does not read.
 #[must_use]

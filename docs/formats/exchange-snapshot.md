@@ -166,11 +166,19 @@ objects (`{"type": "cylinder", …}`), each with an `other` for kinds the reader
   axis; `other`, a B-spline among them, even a straight one),
   the corners at its `ends`, and its `path`: the mesh vertices along it from start to end, the
   weld's own (the triangle sides on the edge, exactly).
-- **Record.** With `Options::with_record` (CLI `--record`), each body's exact B-rep as
-  solidcore's record (`solidcore_record::brep::Brep`, its own serde form and version, solidcore's
-  docs/native-brep.md): every surface and curve as the kernel holds it, pcurves, loops and shells,
-  its faces, edges and vertices numbered as the body's `faces`, `edges` and `vertices`. `null`
-  without `--record` and for a mesh body. Surfaces, curves and corners above come from it.
+- **Record.** With `Options::with_record` (CLI `--record`), each body's exact B-rep as scx's
+  kernel-neutral model (scx-cadir-model, written by `scx_cadir::write`), in its JSON form
+  (`solidcraft_kernel::cadir::json`, `"format": "scx-cadir-model/1"`): `units`, `tolerance`,
+  `description`, then `bodies`, `regions`, `shells`, `faces`, `loops`, `coedges`, `edges`,
+  `vertices`, `curves` and `surfaces`, each entity named by its string `id` and naming the others
+  by id, every field as the model names it; a kind is an object of one key (`{"cylinder":
+  {"frame": .., "radius": ..}}`, `{"bounded": {"curve": .., "interval": [..]}}`), a kind with no
+  data its name (`"millimetre"`, `"free"`). Numbers are written to read back to the same bits.
+  Its `faces` are listed in the body's `faces` order; it has as many edges and vertices as the
+  body's `edges` and `vertices`. The reader (`from_json`) reads the record back through scx's
+  model reader and refuses a snapshot whose record does not come back as the body. `null`
+  without `--record` and for a mesh body. Surfaces, curves and corners above come from the body
+  it was written from.
 - **Corners.** The B-rep's vertices: named after the faces that meet there (`~k` when repeated),
   with the mesh vertex at the point and the edges that end there.
 - **Features.** The timeline's modelling features in order (sketches and construction geometry

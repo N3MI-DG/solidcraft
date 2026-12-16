@@ -659,7 +659,6 @@ fn a_plane_dimension_is_a_driven_sketch_dimension_and_a_position_frame_goes_on_i
 /// on the faces and edges they control (the hole's position on its Ø dimension's cylinder, datum D
 /// on an edge's `EDGE_CURVE`), and the file still imports as the same box.
 #[test]
-#[ignore = "scx gap: STEP PMI is not written or read on scx (Gap::StepPmi)"]
 fn step_export_with_pmi_writes_datums_and_frames_on_their_faces_and_lists_the_rest() {
     let mut s = model_fixture();
     let plane = run(&mut s, "annotation.plane.add", json!({"on": {"view": "front"}}))["plane"].as_u64().unwrap();
@@ -718,7 +717,6 @@ fn step_export_with_pmi_writes_datums_and_frames_on_their_faces_and_lists_the_re
 /// letters, characteristics, zones, modifiers and datums, every reference found; the second
 /// export writes the same datums and tolerances. Dimensions are listed as not brought in yet.
 #[test]
-#[ignore = "scx gap: STEP PMI is not written or read on scx (Gap::StepPmi)"]
 fn step_insert_with_pmi_brings_the_datums_and_frames_an_export_wrote_back_in() {
     let mut s = model_fixture();
     let plane = run(&mut s, "annotation.plane.add", json!({"on": {"view": "front"}}))["plane"].as_u64().unwrap();
@@ -787,7 +785,6 @@ fn step_insert_with_pmi_brings_the_datums_and_frames_an_export_wrote_back_in() {
 /// feature and the straightness frame's toleranced feature each have one usage, of an
 /// `EDGE_CURVE`, the frame's a different one from the datum's.
 #[test]
-#[ignore = "scx gap: STEP PMI is not written or read on scx (Gap::StepPmi)"]
 fn step_export_with_pmi_writes_datums_and_frames_on_edges_on_their_edge_curves() {
     let mut s = model_fixture();
     let plane = run(&mut s, "annotation.plane.add", json!({"on": {"view": "front"}}))["plane"].as_u64().unwrap();
@@ -829,7 +826,6 @@ fn step_export_with_pmi_writes_datums_and_frames_on_edges_on_their_edge_curves()
 /// RFC 0025 S3: a dimension is written with what it measures on the model exported, not the
 /// value it was saved with: the 80 between the box's side edges reads 100 after the box grows.
 #[test]
-#[ignore = "scx gap: STEP PMI is not written or read on scx (Gap::StepPmi)"]
 fn step_export_with_pmi_writes_what_a_dimension_measures_now() {
     let mut s = model_fixture();
     let plane = run(&mut s, "annotation.plane.add", json!({"on": {"view": "front"}}))["plane"].as_u64().unwrap();
@@ -862,7 +858,6 @@ fn step_export_with_pmi_writes_what_a_dimension_measures_now() {
 /// `DIMENSIONAL_SIZE_WITH_DATUM_FEATURE` (no separate datum feature or size), and a frame on the
 /// bottom face names that datum.
 #[test]
-#[ignore = "scx gap: STEP PMI is not written or read on scx (Gap::StepPmi)"]
 fn step_export_with_pmi_writes_a_datum_on_a_size_as_a_size_with_datum_feature() {
     let mut s = model_fixture();
     let plane = run(&mut s, "annotation.plane.add", json!({"on": {"view": "front"}}))["plane"].as_u64().unwrap();
@@ -910,7 +905,6 @@ fn step_export_with_pmi_writes_a_datum_on_a_size_as_a_size_with_datum_feature() 
 /// as an AP242 angular location between those very edges: the 90° +0.5°/-0.25° between the box's
 /// left side edge and its bottom front edge, value and limits in radians, `.SMALL.`.
 #[test]
-#[ignore = "scx gap: STEP PMI is not written or read on scx (Gap::StepPmi)"]
 fn step_export_with_pmi_writes_an_angle_between_two_model_edges() {
     let mut s = model_fixture();
     let plane = run(&mut s, "annotation.plane.add", json!({"on": {"view": "front"}}))["plane"].as_u64().unwrap();
@@ -977,7 +971,6 @@ fn step_export_with_pmi_writes_an_angle_between_two_model_edges() {
 /// as a linear distance between the two corners' `VERTEX_POINT`s. Then the Ø gets the class H7 and the 80 becomes basic: the class is a
 /// limits-and-fits tolerance and the 80 is qualified as theoretical, with no tolerance.
 #[test]
-#[ignore = "scx gap: STEP PMI is not written or read on scx (Gap::StepPmi)"]
 fn step_export_with_pmi_writes_plane_dimensions_on_their_faces_and_edges() {
     let mut s = model_fixture();
     let plane = run(&mut s, "annotation.plane.add", json!({"on": {"view": "front"}}))["plane"].as_u64().unwrap();
@@ -1078,7 +1071,6 @@ fn step_export_with_pmi_writes_plane_dimensions_on_their_faces_and_edges() {
 /// A distance from the hole's centre (its projected circle's centre point) to the left side edge
 /// ends on the hole's axis, a centre of symmetry derived from its cylinder face.
 #[test]
-#[ignore = "scx gap: STEP PMI is not written or read on scx (Gap::StepPmi)"]
 fn step_export_with_pmi_writes_a_distance_from_a_hole_s_centre_on_its_axis() {
     let mut s = model_fixture();
     let plane = run(&mut s, "annotation.plane.add", json!({"on": {"view": "front"}}))["plane"].as_u64().unwrap();
@@ -1123,7 +1115,6 @@ fn step_export_with_pmi_writes_a_distance_from_a_hole_s_centre_on_its_axis() {
 /// A Ø with a count (`2×`) is written on a pattern of the body's like holes, which the kernel finds;
 /// a count that does not match them is listed, not written.
 #[test]
-#[ignore = "scx gap: STEP PMI is not written or read on scx (Gap::StepPmi)"]
 fn step_export_with_pmi_writes_a_counted_diameter_on_a_pattern_of_like_holes() {
     let mut s = model_fixture();
     for x in [15, 65] {

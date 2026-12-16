@@ -1279,7 +1279,7 @@ fn shallow_cylinder_wrap_emboss_and_deboss_keep_distinct_face_names_and_appearan
 }
 
 #[test]
-#[ignore = "scx gap: thicken of the projected emboss sheet on a full revolve: \"not supported yet: thicken: this sheet is not built yet\""]
+#[ignore = "scx PF5015: thicken of an emboss or spot-mark sheet is not built (was: scx gap: thicken of the projected emboss sheet on a full revolve: 'not supported yet: thicken: this sheet is not built yet')"]
 fn projected_emboss_on_a_full_revolve_changes_only_the_sketch_side() {
     use solidcraft_kernel::PointClass;
     use solidcraft_values::Vec3;
@@ -1336,7 +1336,6 @@ fn projected_emboss_keeps_a_tilted_profile_that_already_fit() {
 }
 
 #[test]
-#[ignore = "scx gap: scx_planar::Region::new refuses overlapping glyph outlines solidcore took: \"segment 1 of hole 0 crosses segment 5 of hole 0\""]
 fn overlapping_text_glyphs_deboss_and_emboss() {
     // #20422: negative letter_spacing crosses curved glyph outlines, leaving vertical self-touching
     // polynomial spline edges across sequential profile booleans. Both with and without an explicit
@@ -3902,7 +3901,7 @@ fn letters(s: &Session) -> Vec<solidcraft_values::Region2> {
 /// into each other on the block: the whole word is checked for what holds exactly, one closed
 /// body with the block, every letter's section half-way up holding the straight letter.
 #[test]
-#[ignore = "scx gap: scx_taper::extrude of the text \"tres long\" (height 8 at [5, 12], 2 mm, taper 3 deg, joined to a 200x40x10 block): \"the seam of two walls has no closed form\"; 84 s (repro taper_text_seam_no_closed_form)"]
+#[ignore = "scx PF5014: tapered text: the seam of two walls has no closed form (was: scx gap: scx_taper::extrude of the text 'tres long' (height 8 at [5, 12], 2 mm, taper 3 deg, joined to a 200x40x10 block): 'the seam of t...)"]
 fn a_tapered_text_joins_a_block_on_its_face_or_hanging_over_its_edge() {
     let h = 2.0;
     for (text, degs) in [("t", &[3.0f64][..]), ("s", &[3.0, 15.0]), ("l", &[3.0, 15.0]), ("o", &[3.0, 15.0])] {
@@ -5367,7 +5366,7 @@ fn coil_profile_plane_redefined_onto_xy_rebuilds_as_a_twisted_extrusion() {
 /// Each cut is a twisted extrusion of its sector, removing π·5²/8·100; four leave half the shaft,
 /// in four flutes of π·5²/8·100 = 981.748 each, as 0.50 built them.
 #[test]
-#[ignore = "scx gap: scx_make::screw refuses a profile with a vertex on the axis: \"segment 2 of the outer loop comes within the resolution of the axis, or crosses it\" (a sector touching the axis, pitch 50, 2 turns)"]
+#[ignore = "scx PF5007: scx_make::screw refuses a profile touching the axis (was: scx gap: scx_make::screw refuses a profile with a vertex on the axis: 'segment 2 of the outer loop comes within the resolution of the axi...)"]
 fn coil_cuts_from_end_face_sectors_make_helical_flutes() {
     use std::f64::consts::PI;
     let mut s = Session::default();
@@ -5404,7 +5403,7 @@ fn coil_cuts_from_end_face_sectors_make_helical_flutes() {
 /// (#23298). Across the axis this is a twisted extrusion, not an invalid axial section.
 /// Four turns at pitch 8 directed into the shaft remove area π·25/4 times height 32 = 200π.
 #[test]
-#[ignore = "scx gap: scx_make::screw refuses a quarter disc with a corner on the axis: \"segment 2 of the outer loop comes within the resolution of the axis, or crosses it\" (pitch 8, 4 turns)"]
+#[ignore = "scx PF5007: scx_make::screw refuses a profile touching the axis (was: scx gap: scx_make::screw refuses a quarter disc with a corner on the axis: 'segment 2 of the outer loop comes within the resolution of th...)"]
 fn coil_quarter_disk_on_the_top_end_with_a_picked_rim_cuts_and_reopens() {
     let mut s = Session::default();
     run(&mut s, "solid.cylinder", json!({"radius": 5, "height": 100, "body_name": "Shaft"}));
@@ -6879,7 +6878,7 @@ fn a_draft_on_a_pocket_wall_beside_rounds_never_fails_with_a_bare_status() {
 /// 36140.077 mm³. Still the three faces. It was refused: "a drafted face is neither a plane nor
 /// a cone or cylinder".
 #[test]
-#[ignore = "scx gap: draft 3 deg of the periodic fit spline wall of a 20 mm prism about XY: \"a swept face's drafted wall's net is not certified\"; 119 s (repro draft_swept_spline_side)"]
+#[ignore = "scx PF5002: draft of a periodic fit-spline wall: net not certified (was: scx gap: draft 3 deg of the periodic fit spline wall of a 20 mm prism about XY: 'a swept face's drafted wall's net is not certified'; 119...)"]
 fn a_spline_sides_draft_narrows_each_section_by_its_inward_offset() {
     let mut s = Session::default();
     run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Outline"}));
@@ -8878,22 +8877,36 @@ fn edge_mid_ties_go_to_the_first_body_read_or_not() {
     same_as_before(&twice, at);
 }
 
+/// The first box's nearest edge is 1 from the point; the second's top edge is `1 + g` from it,
+/// and its box less the margin is the floor. Around that floor's reach and at a tie the second
+/// box is read or left out; the snap is the full scan's either way.
+///
+/// Test change (round 26, solidcorex step 4, exact-value tests): the gaps were fixed around the
+/// old kernel's edge boxes, as tight as the edges, so the margin (`1e-6` of the coordinates)
+/// alone decided. scx's edge boxes are grown by the edge's accuracy and the body's resolution
+/// (`Body::edge_point_bounds`), past those gaps, so the far box was always read. The sweep is now
+/// derived from the body: the growth `w` is read off the second box's edge boxes at g = 0 (how far
+/// past its top edge, y = -2, they reach), and the floor passes 1 at g* = w + 1e-6 x scale + 1e-9
+/// (`box_floor`'s margin, scale the largest coordinate, 3 + w). The gaps straddle g* from 0.5 g*
+/// to 1.5 g*, with the old ones near 0 kept. Every gap past 1.05 g* must leave the box out (its
+/// floor is over 1, the nearest distance found), and at every gap the snap equals the full scan.
 #[test]
-#[ignore = "scx port: needs edge-point boxes as tight as solidcore's; scx's `Edge::bounding_box` is grown by the edge's accuracy and the body's resolution, past this test's 1e-5 gaps, so the far box is always read (the snap still equals the full scan)"]
 fn edge_mid_at_a_floor_just_past_or_short_of_the_nearest_edge() {
-    // The first box's nearest edge is 1 from the point; the second's top edge is `1 + g` from it,
-    // and so is its box, less the margin. Around the margin (`1e-6` of the coordinates, about 3
-    // here) and at a tie it is read or left out; the snap is the full scan's either way.
     let at = Vec3::new(0.5, -1.0, 0.0);
+    let below = |g: f64| block([0.0, -3.0 - g, 0.0], [1.0, -2.0 - g, 1.0]);
+    let [moved, own] = below(0.0).edge_point_bounds().unwrap();
+    let grow = (moved.max.y + 2.0).max(own.max.y + 2.0).max(0.0);
+    let star = grow + 1e-6 * (3.0 + grow) + 1e-9;
     let mut gaps = vec![0.0, 1e-15, -1e-15, 1e-12, -1e-12, f64::EPSILON, -f64::EPSILON];
-    gaps.extend((-40..=40).map(|k| f64::from(k) * 2.5e-7));
+    gaps.extend((-10..=10).map(|k| star * (1.0 + f64::from(k) / 20.0)));
     let mut left_out = 0;
     for g in gaps {
-        let below = block([0.0, -3.0 - g, 0.0], [1.0, -2.0 - g, 1.0]);
-        let st = state(vec![block([0.0, 0.0, 0.0], [2.0, 1.0, 1.0]), below]);
+        let st = state(vec![block([0.0, 0.0, 0.0], [2.0, 1.0, 1.0]), below(g)]);
         let (_, counts) = same_as_before(&st, at);
-        left_out += usize::from(counts.0 == 1);
-        let swapped = state(vec![block([0.0, -3.0 - g, 0.0], [1.0, -2.0 - g, 1.0]), block([0.0, 0.0, 0.0], [2.0, 1.0, 1.0])]);
+        let out = counts.0 == 1;
+        left_out += usize::from(out);
+        assert!(out || g < 1.05 * star, "g {g}: a box past the floor's reach ({star}) is read");
+        let swapped = state(vec![below(g), block([0.0, 0.0, 0.0], [2.0, 1.0, 1.0])]);
         same_as_before(&swapped, at);
     }
     assert!(left_out > 0, "a box past the margin is left out");

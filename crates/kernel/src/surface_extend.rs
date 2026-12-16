@@ -846,7 +846,6 @@ mod tests {
     /// 5 up takes its tangent neighbours with it, the whole spline 25 tall. The faces stay three,
     /// sewn as before, each the face it was.
     #[test]
-    #[ignore = "scx gap: ScxRefuses — scx_local::extend_sheet refuses three tangent spline spans extruded as separate faces: Extend(NotPieces), not the pieces of one surface"]
     fn a_sheet_of_tangent_faces_grows_face_by_face() {
         let s = spline_spans();
         assert_eq!(s.face_count(), 3);
@@ -1028,7 +1027,7 @@ mod tests {
     /// and away from the face; its area ∫∫ |C' × D + v D' × D| dv dφ is integrated here from those
     /// formulas (the far edge is the kernel's fair curve through the rulings' ends, so 1e-3).
     #[test]
-    #[ignore = "scx gap: Offsets — scx_offset::offset_sheets has no closed-form image of an ellipse edge (a cylinder face trimmed by a slanted plane, offset 2)"]
+    #[ignore = "scx PF4939: law extension of a trimmed curved edge (was: scx gap: Offsets — scx_offset::offset_sheets has no closed-form image of an ellipse edge (a cylinder face trimmed by a slanted plane, off...)"]
     fn a_law_extension_of_a_trimmed_curved_edge() {
         let c = cylinder_strip(FRAC_PI_2);
         let cut = SplitTool::Plane(Plane::from_normal(Vec3::new(0.0, 0.0, 15.0), Vec3::new(0.0, 0.5, 1.0)).unwrap());

@@ -107,7 +107,6 @@ fn two_walls(n: usize, r: f64) -> (Vec<Frame>, Vec<Frame>) {
 }
 
 #[test]
-#[ignore = "scx gap: NURBS faces — a face on a NURBS surface whose boundary meets itself is not made yet"]
 fn a_two_sided_patch_is_a_bridge_that_holds_both_ends() {
     let n = 9;
     let r = 10.0;
@@ -142,7 +141,6 @@ fn square_loop(n: usize) -> Vec<Boundary> {
 }
 
 #[test]
-#[ignore = "scx gap: NURBS faces — a face on a NURBS surface whose boundary meets itself is not made yet"]
 fn a_two_sided_patch_meets_its_walls_up_to_the_curvature() {
     let n = 11;
     let r = 10.0;
@@ -166,7 +164,6 @@ fn a_two_sided_patch_meets_its_walls_up_to_the_curvature() {
 }
 
 #[test]
-#[ignore = "scx gap: NURBS faces — a face on a NURBS surface whose boundary meets itself is not made yet"]
 fn a_crown_shapes_the_middle_without_touching_the_boundary_rows() {
     let n = 9;
     let r = 10.0;

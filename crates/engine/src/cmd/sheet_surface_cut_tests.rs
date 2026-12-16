@@ -456,7 +456,6 @@ fn a_small_notch_cut_into_a_large_base_flanges_edge_is_a_pocket() {
 /// supported yet: a loop whose turning its area does not decide" because the trimmed spline edge
 /// on the notch floor was flattened to its chord under the body-scaled reading tolerance).
 #[test]
-#[ignore = "scx gap: scx_planar::boolean_chorded at the body's resolution refuses the flange outline of degree-7 Beziers intersected with the same curve as cubics: 'planar boolean: a meet or a point test is undecided' (scx 235922e35; repro planar_undecided_sheet_cuts)"]
 fn a_half_depth_edge_notch_on_a_large_spline_flange_is_a_pocket() {
     let mut s = session();
     rule(&mut s, "Stock", 6.0, 0.44, 6.0, 1.0);
@@ -722,7 +721,6 @@ fn spread(s: f64, d: f64) -> f64 {
 /// face the old kernel's own boolean refused; 2e-4 and 1e-3 past it are read within 1.5e-5 of the cut,
 /// short of this test's 1e-5: the curve through the fold's points guesses its ends' tangents.)
 #[test]
-#[ignore = "scx gap: scx_boolean::boolean cut of the converted half roll (r 50, 2 thick, 40 long) by a sphere r 6 at [0, 49.9998, 20], tangent-near to the roll's inner face: 'operand 0 f1 (cylinder) and operand 1 f0 (sphere) meet in no closed form yet: a span ... could not be certified' (scx 235922e35; repro sphere_cylinder_tangent_no_closed_form)"]
 fn a_ball_stepped_through_a_rolls_face_is_cut_alike_either_side() {
     for off in [-2e-4, -1e-4, 0.0, 1e-2] {
         let d = 50.0 + off;
@@ -739,7 +737,6 @@ fn a_ball_stepped_through_a_rolls_face_is_cut_alike_either_side() {
 /// the metal; and on a plate, a drill at a slant through its edge that scoops into its bend and
 /// flange without going through them.
 #[test]
-#[ignore = "scx gap: scx_planar::boolean_chorded at the body's resolution refuses a cylinder cut's shadow (conic arcs) against a spline outline: 'planar boolean: a meet or a point test is undecided' (scx 235922e35; repro planar_undecided_sheet_cuts)"]
 fn shadows_a_sheet_cannot_keep_are_refused_with_the_reason() {
     let mut s = half_roll();
     let v = exact_volume(&s);
@@ -2161,7 +2158,6 @@ fn a_flange_whose_bend_zone_reaches_an_existing_countersink_is_refused() {
 /// thickness open the flat pattern where they break through, while keeping material where the
 /// overlap does not break through and around each single cone.
 #[test]
-#[ignore = "scx gap: scx_planar::boolean_chorded at the body's resolution refuses the countersinks' shadows (conic arcs) on the flat: 'planar boolean: a meet or a point test is undecided' (scx 235922e35; repro planar_undecided_sheet_cuts)"]
 fn overlapping_countersinks_from_opposite_faces_open_the_flat_where_they_break_through() {
     use solidcraft_geom::prelude::*;
     let mut s = plate();

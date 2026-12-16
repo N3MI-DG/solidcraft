@@ -42,7 +42,6 @@ fn open_bottom_shell_volume(o: f64, t: f64) -> f64 {
 /// Seed 83 (minimised): the overhang is 2.5 mm, and the shell opens the top box's left face.
 /// The shell refused the saddle corner (`a corner whose faces don't meet the same way`).
 #[test]
-#[ignore = "scx bug: scx shell (thickness 1.5, face at (7.5, 17.5, 38.75) removed) of the box on box with a saddle corner: \"a wall of 1.5 mm does not fit: the walls offset from this body do not close into a solid\" (the closed-form cavity exists) (scx 235922e35); repro repros-235922e35/shell_saddle_walls_do_not_close"]
 fn shell_box_on_box_overhanging_saddle_corner() {
     let mut s = box_on_box(2.5);
     run(&mut s, "solid.shell", json!({"faces": [[7.5, 17.5, 38.75]], "thickness": 1.5}));
@@ -168,11 +167,21 @@ fn a_shell_that_opens_no_face_seals_its_void() {
     }
 }
 
-/// #29727: a cone from R2 down to R1, 3 mm tall, with a variable round (0.14 to 0.28 mm) on its
-/// top rim, shelled 0.12 mm with no face opened. The shell came back as the solid it started from
-/// (21.96 mm³) with no error. The kernel does not build this hollow yet, so the shell is refused
-/// and the solid stays. When it builds, expect two shells and between 4 and 5.46 mm³: the outside
-/// is about 45.5 mm² (base 4π, top under π, side 3π√10) and the wall 0.12 mm.
+/// #29727 (pin 45f4a1dfd5): a cone from R2 down to R1, 3 mm tall, with a variable round (0.14 to
+/// 0.28 mm) on its top rim, shelled 0.12 mm with no face opened. The shell came back as the solid
+/// it started from (21.96 mm³) with no error; it must never do that.
+///
+/// Test change (round 26, scx PF4819): the pin's test wants the shell refused for its cavity and
+/// the solid kept; scx builds the hollow (best for users: the pin's own kernel gives 5.000196 mm³
+/// in two shells that fail its full check). The law round's offset is the law less the wall, so
+/// the cavity is the frustum moved in by the wall with the rim law r - 0.12 on the same centres.
+/// Truth: `tests/truth/pf4819-truth.py` (sha256 60ede123f55db66b76ac7794e4bbf7de9d142b5f60511a6db9801e85e30f20c4,
+/// scx's script, re-run here) integrates both by meridian sections, Gauss-Legendre 80/8/16 and
+/// 160/16/32 agreeing to 9 decimals: solid 21.964164063, cavity 16.963968498, hollow 5.000195565
+/// (quadrature error under 1e-9). The test runs at the default rigor (Certified, Prove), whose
+/// measure meets MASS_ACCURACY (1e-9 relative) on each of the two volumes the hollow is the
+/// difference of: 1e-9 x (21.97 + 16.97) = 3.9e-8, rounded up to 4e-8. Two shells (outside and
+/// sealed cavity), a sound body, and never the solid's volume.
 #[test]
 fn a_closed_shell_of_a_cone_with_a_variable_rim_round_is_never_the_solid_unchanged() {
     let mut s = crate::session();
@@ -183,9 +192,18 @@ fn a_closed_shell_of_a_cone_with_a_variable_rim_round_is_never_the_solid_unchang
         json!({"edges": [[0, -1, 3]], "radius": 0.14, "type": "variable", "radius2": 0.14, "start": [1, 0, 3], "mid": [[0.5, 0.28]]}),
     );
     let solid = volume(&s);
-    let error = s.execute("solid.shell", &json!({"faces": [], "thickness": 0.12, "body": "Part"})).unwrap_err().to_string();
-    assert!(error.contains("cavity"), "{error}");
-    assert_eq!(volume(&s), solid, "the solid stays as it was");
+    assert!((solid - 21.964164063).abs() <= 1e-9 * 21.97 + 1e-9, "the rounded cone: {solid}");
+    run(&mut s, "solid.shell", json!({"faces": [], "thickness": 0.12, "body": "Part"}));
+    let errors: Vec<_> = s.model.results.iter().filter_map(|r| r.error.clone()).collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    let st = s.model.state();
+    assert_eq!(st.bodies.len(), 1, "one body");
+    assert_eq!(st.bodies[0].body.shell_count(), 2, "an outer shell and the sealed cavity's");
+    assert!(st.bodies[0].body.validity().is_empty(), "{:?}", st.bodies[0].body.validity());
+    let hollow = volume(&s);
+    let within = (solidcraft_kernel::MASS_ACCURACY * (21.97 + 16.97) * 1e8).ceil() / 1e8;
+    assert!((hollow - 5.000195565).abs() <= within, "hollow {hollow}, want 5.000195565 within {within}");
+    assert!((hollow - solid).abs() > 1.0, "the shell is not the solid unchanged: {hollow} vs {solid}");
 }
 
 /// #17158: a box with a round pocket cut into its top through two of its sides, and the two
@@ -194,7 +212,6 @@ fn a_closed_shell_of_a_cone_with_a_variable_rim_round_is_never_the_solid_unchang
 /// tangent along a line and meet the pocket's floor there. The shell was refused (`how far its
 /// neighbours extend to meet it has no certified bound`); it builds one closed sound body.
 #[test]
-#[ignore = "scx gap: scx_blend (blend_unrolled, row BL16), fillet r 2 on the edges at (40, 13.66, 8) and (26.34, 0, 8): \"the overflow is not built: a rail does not end on the end face at the vertex\" (scx 235922e35); repro repros-235922e35/fillet_overflow_bl16_not_built"]
 fn an_outside_shell_of_a_round_tangent_to_a_pocket_wall_builds() {
     let mut s = crate::session();
     run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 10}));
@@ -447,7 +464,6 @@ fn shell_of_a_stitched_railed_loft_with_split_rims() {
 /// A boolean difference can create cellular decomposition in void space outside
 /// the solid; the export must omit void-void partition faces rather than failing.
 #[test]
-#[ignore = "scx gap: scx_boolean::boolean(Part, cylinder r 1.9 at (30.07, 1.90, 12.5) up 12.5, Subtract) on a shelled spline extrusion: \"operand 0 f3 (NURBS surface) and operand 1 f0 (cylinder) meet in no closed form yet: a region of size 0.166 at (28.17, 1.82, 12.42) is neither proved apart nor loop-free\" (scx 235922e35); repro repros-235922e35/nurbs_cylinder_shelled_spline_no_closed_form"]
 fn cut_into_shelled_spline_extrusion_void() {
     let mut s = crate::session();
     s.param_check = solidcraft_engine::schema::ParamCheck::Strict;

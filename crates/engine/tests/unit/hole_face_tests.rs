@@ -2478,6 +2478,41 @@ fn countersunk_hole_on_plane_tangent_to_cylinder_with_flip_succeeds_across_toler
     }
 }
 
+/// HIDES? check for solidcorex (exact-value tests, round 26): beside
+/// `countersunk_hole_on_plane_tangent_to_cylinder_with_flip_succeeds_across_tolerance_band`,
+/// whose "remove no material" warning scx words as a sub-resolution merge at inward=false,
+/// eps=4e-7. Whether the flipped hole really took nothing: drilled away from the cylinder into the
+/// air, it must leave the ring sector as it was. The sector's faces are its two cylinders (r 988
+/// and 1000 + eps, about the z axis), its two end planes and its top and bottom: 6 faces, none of
+/// them the hole's (a bore of r 3.3 or a countersink cone). A hole that took even a sub-resolution
+/// sliver would leave faces of its own. The volume is the sector's within the test's 1e-3, and the
+/// body passes the full check. eps = 0 is the control.
+#[test]
+fn countersunk_flip_on_a_tangent_plane_takes_no_material_geometry_check() {
+    for eps in [0.0, 4e-7] {
+        let (mut s, base_vol) = ring_sector_with_tangent_countersink(eps, false, true);
+        {
+            let state = s.model.state();
+            let body = &state.body("SectorBody").unwrap().body;
+            assert_eq!(solidcraft_kernel::full_check_findings(body).unwrap(), None, "eps={eps:e}");
+            let (mut planes, mut radii, mut others) = (0, Vec::new(), Vec::new());
+            for f in body.scx().unwrap().faces() {
+                match f.surface() {
+                    scx_surface::Surface::Plane(_) => planes += 1,
+                    scx_surface::Surface::Cylinder(c) => radii.push(c.radius().mm()),
+                    other => others.push(format!("{other:?}")),
+                }
+            }
+            radii.sort_by(f64::total_cmp);
+            assert!(others.is_empty(), "eps={eps:e}: the hole left faces of its own: {others:?}");
+            assert_eq!((planes, radii.len()), (4, 2), "eps={eps:e}: {planes} planes, cylinders {radii:?}");
+            assert!((radii[0] - 988.0).abs() < 1e-10 && (radii[1] - (1000.0 + eps)).abs() < 1e-10, "eps={eps:e}: {radii:?}");
+        }
+        let after_vol = body_volume(&mut s, "SectorBody");
+        assert!((after_vol - base_vol).abs() < 1e-3, "eps={eps:e}: {base_vol} -> {after_vol}");
+    }
+}
+
 /// A start 1.5 mm in the air beside a cylinder's side is in the air whatever the cylinder's size:
 /// beside one of radius 10 and one of radius 1000 alike, the start moves the 1.5 mm along the
 /// radial axis (-1, 0, 0) to the side, and the bore of radius 2, 3 deep from there, ends on the

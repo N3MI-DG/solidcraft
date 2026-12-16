@@ -9,7 +9,6 @@ use super::*;
 /// The join used to be an error: the walls' flat tops and bottoms are B-spline faces, so nothing
 /// saw that they coincide. Now they are prisms, and the join is decided in 2D.
 #[test]
-#[ignore = "scx gap: scx_paths::sweep_point_path of profile ProfA along spiral spline s1 of PathA refuses: \"path piece 0's arc of radius 47.42 mm is too tight: the profile reaches 60.30 mm towards its axis\" (the path is one spline, not an arc) (scx 235922e35); repro repros-235922e35/sweep_spiral_arc_too_tight"]
 fn two_interleaved_spiral_walls_join_into_one_body() {
     let (pitch, turns, points) = (22.0, 0.75, 19usize);
     let (thickness, height, start) = (12.0, 60.0, 60.0);

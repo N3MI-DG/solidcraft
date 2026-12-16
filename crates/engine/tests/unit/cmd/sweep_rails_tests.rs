@@ -68,7 +68,6 @@ fn face_names(s: &mut Session, body: &str) -> Vec<String> {
 /// an edit (the circle then widens only toward the rail: an elliptic cone, sections πr²k); the
 /// rails are saved with the feature.
 #[test]
-#[ignore = "scx gap: scx_make::sweep_open with a guide rail path frame refuses the circle profile: \"segment 0 of the outer loop is of a kind not swept yet\" (surface.sweep of a r 10 circle up 40 along a rail to r 5)"]
 fn a_rail_sweeps_a_frustum_and_stretching_is_an_edit() {
     let mut s = setup();
     let volume = PI * 40.0 / 3.0 * (100.0 + 50.0 + 25.0);

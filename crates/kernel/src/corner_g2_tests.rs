@@ -279,7 +279,7 @@ fn past_the_box(body: &Body, face: usize) -> (f64, f64, [f64; 2]) {
 /// up to rounding (1e-9 mm, the patch's seams lie on the planes to 1e-13). Measured on the
 /// patch's exact surface within its trim ([`past_the_box`]), not on a mesh of it.
 #[test]
-#[ignore = "scx parity (known solidcore bug g2-fill-bulges-past-planes, PF2211): at setbacks 11 to 15 the G2 fill reaches past the box planes inside its trim (5.9e-4 mm at 11), as the pin's does; a fix is tracked in scx after the swap (scx 0b747d470; repro g2_corner_long_setback)"]
+#[ignore = "scx PF2211: a long setback bulges the G2 corner patch (the pin fails the same) (was: scx parity (known solidcore bug g2-fill-bulges-past-planes, PF2211): at setbacks 11 to 15 the G2 fill reaches past the box planes inside...)"]
 fn a_long_setback_keeps_the_g2_patch_inside_the_box() {
     let (body, edges) = box_corner();
     let mut wrong = Vec::new();
@@ -443,7 +443,6 @@ fn issue_20961_corner() -> Body {
 /// the face's least radius: on the face, near where a round's section ends on the side, the
 /// patch bends to about 1.46).
 #[test]
-#[ignore = "scx gap: scx_offset's shell of the G2 corner (bottom face open, wall 1.25) refuses \"not supported yet: shell: a NURBS face's offset has no certified net\" (PF2212, pending; scx ebf96d678; repro shell_under_g2_corner)"]
 fn a_shell_under_a_g2_corner_is_sized_by_the_patch_on_its_face() {
     let t = std::time::Instant::now();
     let g2 = issue_20961_corner();

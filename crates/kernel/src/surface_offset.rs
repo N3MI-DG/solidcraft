@@ -125,7 +125,6 @@ mod tests {
     /// A doubly curved patch (a saddle, a B-spline height field) moved by 1.5: every point of the
     /// offset lies 1.5 from the patch, within the tolerance.
     #[test]
-    #[ignore = "scx gap: ScxRefuses — scx_repair::patch_loop takes open edges only: a cover over a solid's edge loop (a box cut by a cylinder) is refused as 'not an open edge'"]
     fn a_bspline_patch_is_offset_within_the_tolerance() {
         let b = box_solid(Vec3::new(-14.0, -14.0, 0.0), Vec3::new(14.0, 14.0, 20.0)).unwrap();
         let tool = cylinder(Vec3::new(0.0, -60.0, 50.0), Vec3::Y, 40.0, 120.0).unwrap();
@@ -145,7 +144,7 @@ mod tests {
     /// down by 4 in turn) is one face, closed round the path on its seam. Offset by 1 it stays one
     /// face closed on its seam, not a loop with a gap where the path's ends meet (#18117).
     #[test]
-    #[ignore = "scx gap: ObliqueProfile — a surface sweep of curves scx does not place on the path"]
+    #[ignore = "scx PF3087: offset of a wall swept round a closed spline (was: scx gap: ObliqueProfile — a surface sweep of curves scx does not place on the path)"]
     fn a_wall_swept_round_a_closed_spline_keeps_its_seam() {
         use crate::{PathPiece, PointPath, SweepControl};
         use solidcraft_values::{Plane, Seg2, Vec2};

@@ -92,9 +92,14 @@ impl BodyProbe for Session<'_> {
         if scx_bodyq::face_contains(self.body, f, p3(p), &mut budget, &self.stop).unwrap_or(false) {
             return true;
         }
+        // Within `tolerance` of the face, inside its loops or on one of its edges
+        // (`scx_bodyq::point_on_face`, the pin's `point_on_face`; sc-911 G35a [130]).
+        if !(tolerance.is_finite() && tolerance > 0.0) {
+            return false;
+        }
         let mut budget = Self::budget();
-        scx_bodyq::face_uv(self.body, f, p3(p), &mut budget, &self.stop)
-            .is_ok_and(|foot| foot.gap.mm() <= tolerance && foot.side == Some(scx_brep::UvSide::Inside))
+        scx_bodyq::point_on_face(self.body, f, p3(p), scx_num::units::Length::from_mm(tolerance), &mut budget, &self.stop)
+            .is_ok_and(|foot| foot.is_some())
     }
 
     fn classifier(&mut self) -> Box<dyn PointMaterial + '_> {

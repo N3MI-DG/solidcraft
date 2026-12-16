@@ -151,6 +151,31 @@ fn kept_edge_fails_for_test(opts: &BlendOptions) -> Option<InsertError> {
     }
 }
 
+/// The feature warning of a chamfer scx built at other sizes than asked (scx PF4823, CHS1: where
+/// the faces bend on an exact section and no chamfer of the asked sizes fits their curves, the
+/// chamfer is measured on its straight section, as the pin builds it without saying so). The
+/// English text of the interface's `diagnostic.chamfer_built_at`, which translates it where the
+/// warning is shown: `{edge}` is the edge's middle `(x, y, z)`, `{built}` and `{asked}` the sizes
+/// ([`chamfer_size`]).
+pub const CHAMFER_BUILT_AT: &str = "Chamfer at {edge}: built at {built} instead of {asked}, as no chamfer of the asked size fits the curved faces there";
+
+/// [`CHAMFER_BUILT_AT`] with its values.
+fn chamfer_built_at(edge: &str, built: &str, asked: &str) -> String {
+    CHAMFER_BUILT_AT.replace("{edge}", edge).replace("{built}", built).replace("{asked}", asked)
+}
+
+/// A chamfer's sizes in a warning: two distances `a mm × b mm`, the first along the warning's
+/// face, or a distance and an angle `d mm, a°`; millimetres and degrees to 6 decimals, trimmed.
+fn chamfer_size(size: scx_brep::op::ChamferSize) -> String {
+    use crate::blend::trimmed_mm;
+    use scx_brep::op::ChamferSize;
+    match size {
+        ChamferSize::Distances { first, second } => format!("{} mm × {} mm", trimmed_mm(first.mm()), trimmed_mm(second.mm())),
+        ChamferSize::DistanceAngle { distance, angle } => format!("{} mm, {}°", trimmed_mm(distance.mm()), trimmed_mm(angle.rad().to_degrees())),
+        other => format!("{other:?}"),
+    }
+}
+
 /// The picks a blend built without honouring (scx's `PickNotHonoured` warnings, decision 29,
 /// PF3114): the asked edges a larger round of the same request took away whole (PF3045), for
 /// the caller to name as removed, and a feature notice for each other pick, naming where it is
@@ -192,6 +217,13 @@ pub(crate) fn unhonoured(before: &scx_brep::Brep, what: &str, warnings: &[scx_br
                     "the {what}: the {asked} mm round on {picked} meets the {built} mm round on {} across a face too narrow for both, so the corner has one {built} mm round; the {asked} mm round was not made",
                     edge(by)
                 )
+            }
+            NotHonoured::ChamferOnStraightSection { asked, built, .. } => {
+                let edge = match w.entity {
+                    scx_brep::Entity::Edge(e) => scx_bodyq::edge_middle(before, e).map(|p| format!("({:.3}, {:.3}, {:.3})", p.x, p.y, p.z)),
+                    _ => None,
+                };
+                chamfer_built_at(edge.as_deref().unwrap_or("an edge"), &chamfer_size(built), &chamfer_size(asked))
             }
             other => format!("the {what}: a pick was not used ({other:?})"),
         };

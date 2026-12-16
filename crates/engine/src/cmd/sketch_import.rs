@@ -342,7 +342,8 @@ fn read_drawing(p: &Value, cmd: &str, svg: bool) -> Result<Drawing> {
     let text = source_text(p, cmd, svg)?;
     let dpi = dpi_of(p, cmd, svg)?;
     let (geom, warnings) = if svg {
-        solidcraft_io::read_svg_drawing_at(&text, dpi).map(|d| (d.geometry, d.warnings.iter().map(ToString::to_string).collect()))
+        solidcraft_io::read_svg_drawing_at(&text, dpi)
+            .map(|d| (d.geometry, d.warnings.iter().map(ToString::to_string).chain(d.fill_warnings.iter().map(ToString::to_string)).collect()))
     } else {
         solidcraft_io::read_dxf(&text).map(|g| (g, Vec::new()))
     }
@@ -1614,7 +1615,6 @@ mod tests {
 
     /// #15408: an SVG can repeat the same cubic outline backwards without losing its profile.
     #[test]
-    #[ignore = "scx gap: scx_planar::Region::new of the imported SVG cubic outline: \"segment 0 of the outer loop is not proved to turn less than a half turn\" (solidcore took it) (scx 235922e35); repro repros-235922e35/region_half_turn_unproved"]
     fn repeated_svg_cubic_outlines_keep_their_curves_and_extrude() {
         let mut s = Session::default();
         let svg = r#"<svg xmlns="http://www.w3.org/2000/svg">

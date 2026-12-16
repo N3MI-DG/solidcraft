@@ -4,6 +4,8 @@
 //! scx's. Each region read comes back as scx's text record ([`crate::scx_record_text`]'s form),
 //! with the model face each of its faces came from.
 
+pub mod json;
+
 use scx_brep::Document;
 use scx_brep::op::PlainCx;
 use scx_cadir_model as x;
@@ -111,4 +113,19 @@ pub fn write(body: &crate::Body) -> Result<Written, String> {
     let (model, provenance) = written.into_parts();
     crate::validation::note_export_provenance(provenance.lines());
     Ok(Written { model, faces })
+}
+
+/// `body` written as scx's neutral model in its JSON form ([`json::to_json`]), the model's faces
+/// listed in the body's face order (each face still named by its id, so nothing else moves).
+///
+/// # Errors
+/// As [`write`], or a face the writer did not name, or a number that is not finite.
+pub fn write_json(body: &crate::Body) -> Result<serde_json::Value, String> {
+    let Written { mut model, faces } = write(body)?;
+    let place: std::collections::HashMap<&str, usize> = faces.iter().map(|(i, id)| (id.as_str(), *i)).collect();
+    if model.faces.iter().any(|f| !place.contains_key(f.id.as_str())) {
+        return Err("a face of the model names no face of the body".into());
+    }
+    model.faces.sort_by_key(|f| place.get(f.id.as_str()).copied().unwrap_or(usize::MAX));
+    json::to_json(&model)
 }

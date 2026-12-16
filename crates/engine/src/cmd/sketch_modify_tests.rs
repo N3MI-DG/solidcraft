@@ -7399,7 +7399,6 @@ fn mirror_uses_the_projection_of_an_origin_axis_outside_the_sketch_plane() {
 }
 
 #[test]
-#[ignore = "scx gap: scx_paths::project_onto_face(sphere r 20, face_at (0,0,20), plane z 50, line (-10,0)-(10,0), dir -Z) gives NoFace: the face lookup keeps only points contains_uv calls Inside, and the pole (or a point on the seam) is Boundary; off the seam it works; repro project_onto_face_sphere_seam_pole"]
 fn corner_tools_refuse_all_spatial_curves_with_an_unsupported_message() {
     let mut s = Session::default();
     run(&mut s, "solid.sphere", json!({"radius":20}));

@@ -2019,7 +2019,6 @@ fn a_mesh_without_normals_is_round_only_where_its_facets_follow_a_round_closely(
 }
 
 #[test]
-#[ignore = "scx gap: scx_paths::project_onto_face(sphere r 20, face_at (0,0,20), plane z 50, line (-10,0)-(10,0), dir -Z) gives NoFace: the face lookup keeps only points contains_uv calls Inside, and the pole (or a point on the seam) is Boundary; off the seam it works; repro project_onto_face_sphere_seam_pole"]
 fn three_d_sketch_curves() {
     let mut s = Session::default();
     // Include keeps an out-of-plane edge 3D.
@@ -2811,7 +2810,6 @@ fn project_to_surface_along_the_curves_sketch() {
 }
 
 #[test]
-#[ignore = "scx gap: scx_paths::project_onto_face(sphere r 20, face_at (0,0,20), plane z 50, line (-10,0)-(10,0), dir -Z) gives NoFace: the face lookup keeps only points contains_uv calls Inside, and the pole (or a point on the seam) is Boundary; off the seam it works; repro project_onto_face_sphere_seam_pole"]
 fn sweeps_and_pipes_follow_3d_sketch_curves() {
     // A line projected onto a sphere: a 3D arc on its top.
     let mut s = Session::default();
@@ -4298,7 +4296,7 @@ fn saved_shelled_cap_projection(through: f64, spline: bool) -> (Session, u64, so
 #[test]
 fn a_saved_offset_of_a_shelled_major_arc_reopens_with_its_sources() {
     use solidcraft_doc::{Document, FeatureKind, ProfileSel, WholeProfileBoundary};
-    use solidcraft_sketch::{CurveKind, LinkKind, LinkSource, OffsetChain};
+    use solidcraft_sketch::{LinkKind, LinkSource, OffsetChain};
 
     // Both a shelled arc of less than half a turn (through 25) and one of more (through 55, whose
     // inner rim the kernel gives back as a spline on reopen: #21018).
@@ -4349,13 +4347,25 @@ fn a_saved_offset_of_a_shelled_major_arc_reopens_with_its_sources() {
             let sk = &rebuilt.sketch(id).unwrap().sketch;
             let sources = if spline { &sk.freeform_chain_offsets[0].sources } else { &sk.offsets[0].sources };
             assert_eq!(sources, &expected);
-            // The inner rim reopens as an arc, except where it was saved as the spline a fresh
-            // projection of the major arc also gives.
-            let rim = &sk.curves[sk.curve_index(source_ids[0]).unwrap()].kind;
-            if spline && through == 55. {
-                assert!(matches!(rim, CurveKind::Spline { .. }), "{rim:?}");
-            } else {
-                assert!(matches!(rim, CurveKind::Arc { .. }), "through={through}, spline={spline}: {rim:?}");
+            // The inner rim reopens on its circle, whatever kind holds it. Test change (round 26,
+            // solidcorex step 4, [139]): the test asserted the kind (a spline at through = 55 when
+            // saved as one, else an arc). Curve ids name entities independently of their
+            // geometric kind (main 069be11ea6), and what #21018 asks is reopen stability: the
+            // sources and ids above. The pin's spline was a fit of the exact arc scx gives
+            // (PF4602). The circle from the fixture: the cap arc through (-20, 18), (20, 18) and
+            // (0, t) has its centre on x = 0 at c = (t^2 - 724) / (2 t - 36) (equal distances to
+            // (20, 18) and (0, t)) and radius t - c; the shell takes 2 off it inward, so the rim
+            // has radius t - c - 2 about the same centre, (0, -c) in the rim sketch's (-X, +Z)
+            // frame (the XZ sketch's y is -Z). Every point of the curve lies on it within the
+            // sketch's end tolerance (END_TOL, the distance at which the sketch joins curves).
+            let ci = sk.curve_index(source_ids[0]).unwrap();
+            let c = (through * through - 724.0) / (2.0 * through - 36.0);
+            let (centre, radius) = (solidcraft_values::Vec2::new(0.0, -c), through - c - 2.0);
+            let rim = sk.polyline(ci);
+            assert!(rim.len() >= 2, "through={through}, spline={spline}: {:?}", sk.curves[ci].kind);
+            for q in &rim {
+                let off = ((q.x - centre.x).hypot(q.y - centre.y) - radius).abs();
+                assert!(off <= solidcraft_sketch::END_TOL, "through={through}, spline={spline}: {q:?} is {off} off the rim circle r {radius}");
             }
             assert!(outputs.iter().all(|id| sk.curve_index(id).is_some()));
             assert!(
@@ -6655,9 +6665,10 @@ fn a_design_saved_with_the_rim_as_one_spline_keeps_its_constraints() {
 /// holding the end face (lines, arcs and two helical rims s1 and s2, each a whole edge with no
 /// edge name) and a 6.315 mm circle, and two pads picked by their curves: Extrude2 on the profile
 /// inside the circle, whose loop names each rim once a knot span, and Extrude3 on the one bounded
-/// by l1, a1, s2 and the circle. The rims are read with fewer knot copies now (#23883); the
-/// sketch keeps each as it was saved, so its curves keep their ids, both pads find their profiles
-/// and the rod is the one body 0.51.2 made.
+/// by l1, a1, s2 and the circle. The rims are read as other curves now (#23883's fewer knot
+/// copies; on scx, the exact screw's rim): the sketch tells its curves by their shape (decision
+/// 65), so they keep their ids and take the fresh rims, both pads find their profiles and the rod
+/// is the one body 0.51.2 made.
 #[test]
 fn a_design_saved_with_two_projected_coil_rims_keeps_its_picked_profiles() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/coil-cap-rims-0.51.2.sc");
@@ -6671,11 +6682,27 @@ fn a_design_saved_with_two_projected_coil_rims_keeps_its_picked_profiles() {
     assert!(!cap.sketch.links[0].lost);
     let linked: Vec<&str> = cap.sketch.curves.iter().filter(|c| c.link.is_some()).map(|c| c.id.as_str()).collect();
     assert_eq!(linked, ["l1", "a1", "a2", "s1", "s2", "l2"]);
+    // Test change (round 26, sc-911 [134], decision 65, Brett's D39): the rims kept their ids by
+    // keeping the knots they were saved with, which the pin's kernel read on its coil nets (within
+    // pitch x 1e-4 = 8e-3 of the screw). scx reads them on the exact screw, so the sketch keeps s1
+    // and s2 (told by their shape, no edge naming them) and takes the exact rims: each now ends on
+    // the rod's r 6.5 circle where the coil's wall meets it, at the angle
+    // 2 pi sqrt(10.5^2 - 5.5^2) / 80 = 0.70248 rad (scx PF4809, its closed form), where the saved
+    // rim ended 3.08e-3 along the circle from it. Within the body's resolution zone, 1e-5.
+    let t = std::f64::consts::TAU * (10.5f64 * 10.5 - 5.5 * 5.5).sqrt() / 80.0;
+    let true_end = solidcraft_values::Vec2::new(6.5 * t.cos(), 6.5 * t.sin());
     for id in ["s1", "s2"] {
         let c = cap.sketch.curves.iter().find(|c| c.id == id).unwrap();
-        let solidcraft_sketch::CurveKind::Spline { nurbs: Some(n), .. } = &c.kind else { panic!("{:?}", c.kind) };
+        let solidcraft_sketch::CurveKind::Spline { pts, nurbs: Some(_), .. } = &c.kind else { panic!("{:?}", c.kind) };
         let saved_knots = held.as_array().unwrap().iter().find(|c| c["id"] == id).unwrap()["nurbs"]["knots"].clone();
-        assert_eq!(json!(n.knots), saved_knots, "{id} keeps the knots it was saved with");
+        assert!(!saved_knots.is_null(), "{id} was saved as a control spline");
+        let on_rod = [pts.first().unwrap(), pts.last().unwrap()]
+            .into_iter()
+            .map(|p| cap.sketch.points[*p].pos)
+            .find(|p| (p.x.hypot(p.y) - 6.5).abs() < 1e-3)
+            .unwrap_or_else(|| panic!("{id} ends on the rod's circle"));
+        let off = (on_rod.x.abs() - true_end.x).hypot(on_rod.y.abs() - true_end.y);
+        assert!(off < 1e-5, "{id} ends at the exact crossing: {on_rod:?} against ±{true_end:?} ({off})");
     }
     assert_eq!(st.bodies.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Body1"]);
 }

@@ -393,6 +393,45 @@ fn a_ball_as_wide_as_the_round_it_rolls_on_is_refused_saying_why() {
     assert!(largest < 2.0 && largest > 1.9, "{why}");
 }
 
+/// HIDES? check for solidcorex (exact-value tests, round 26): beside
+/// `a_ball_as_wide_as_the_round_it_rolls_on_is_refused_saying_why`, ignored since scx PF3343 names
+/// a fit only where the blend builds at it. Whether that hides a missing fit: the r 2 round of the
+/// edge between the first r 2 round and the arc wall is refused as too large; rounds at 1.9, 1.95
+/// and 1.99 (the bracket below 2 where solidcore named 2 less its fit margin) are built, and each
+/// that builds must pass the full check. If any builds, the refusal at 2 must name a fit (a fit
+/// that builds and is not named is the missing fit), and a named fit must itself build and pass
+/// the full check. What each size did is printed for the report.
+#[test]
+fn a_ball_as_wide_as_the_round_it_rolls_on_geometry_check() {
+    let rounded = fillet(&part(), &[tf()], 2.0).unwrap();
+    let middle = Vec3::new(41.17486688363082, -20.41321806796856, 9.415188112149071);
+    let e = fillet(&rounded, &[middle], 2.0).map(|b| b.face_count()).unwrap_err();
+    assert!(matches!(e, KernelError::TooLarge(_)), "{e}");
+    let named = match e.blend_fit() {
+        Some(crate::BlendFit::Radius(f)) => Some(f),
+        None => None,
+        Some(other) => panic!("a fit of another kind: {other:?}"),
+    };
+    eprintln!("851 geometry check: refused at 2, named fit {named:?}");
+    let mut any_built = false;
+    for r in [1.9, 1.95, 1.99] {
+        match fillet(&rounded, &[middle], r) {
+            Ok(b) => {
+                any_built = true;
+                let full = crate::full_check_findings(&b).unwrap();
+                eprintln!("851 geometry check: r {r} builds, {} faces, full check {full:?}", b.face_count());
+                assert_eq!(full, None, "r {r} builds but fails the full check");
+            }
+            Err(e) => eprintln!("851 geometry check: r {r} refused: {e}"),
+        }
+    }
+    assert!(!any_built || named.is_some(), "a round below 2 builds but the refusal at 2 names no fit: {e}");
+    if let Some(f) = named {
+        let b = fillet(&rounded, &[middle], f).unwrap_or_else(|e| panic!("the named fit {f} does not build: {e}"));
+        assert_eq!(crate::full_check_findings(&b).unwrap(), None, "the named fit {f}");
+    }
+}
+
 /// A round of radius 1000 on the three edges at the arc's front corner: no corner geometry is
 /// found where they meet ("Unable to Compute Geometry"), which the kernel refuses as too large,
 /// naming no size, so a fillet with `fit: reduce` searches for a radius that builds rather than

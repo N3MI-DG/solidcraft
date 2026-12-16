@@ -1876,17 +1876,23 @@ fn rails_space(
     counts: &[usize],
     sides: Option<&[Side]>,
     count: usize,
+    open: Option<&[scx_make::loft::OpenSection]>,
 ) -> Result<Body> {
     crate::sweeps::check_rail_count(rails.len())?;
     let first = planes.first().and_then(Option::as_ref);
     let rails = rails.iter().map(|r| loft_shape::rail_curve(r, first)).collect::<Result<Vec<_>>>()?;
     let made = with_cx(|cx| {
         let zone = cx.doc.resolution().zone().mm();
-        let joined = curves
-            .iter()
-            .enumerate()
-            .map(|(k, c)| scx_make::loft::joined_pieces(c, zone).map_err(|e| invalid(format!("loft section {}: {e}", k + 1))))
-            .collect::<Result<Vec<_>>>()?;
+        let joined = match open {
+            // Matched as the pin's app matches open sections (`open_sections` / `open_space_sections`:
+            // runs paired, a section running against the one before it turned round).
+            Some(given) => scx_make::loft::open_space_curves(given, cx).map_err(|e| sheet_loft_error(e, count))?.into_iter().map(|c| c.curve).collect::<Vec<_>>(),
+            None => curves
+                .iter()
+                .enumerate()
+                .map(|(k, c)| scx_make::loft::joined_pieces(c, zone).map_err(|e| invalid(format!("loft section {}: {e}", k + 1))))
+                .collect::<Result<Vec<_>>>()?,
+        };
         let lines: Vec<Option<Vec3>> = joined.iter().map(|c| straight(c, zone)).collect();
         let middles: Vec<Vec3> = joined.iter().map(middle).collect();
         let mut given = Vec::with_capacity(curves.len());
@@ -1974,7 +1980,8 @@ fn lofted_sheet(
             let curves = sections.iter().map(|(p, c)| chain_curves(p, c)).collect::<Result<Vec<_>>>()?;
             if !rails.is_empty() {
                 let planes = sections.iter().map(|(p, _)| Some(*p)).collect::<Vec<_>>();
-                return rails_space(&curves, &planes, rails, fit, &counts, sides.as_deref(), sections.len());
+                let open: Vec<scx_make::loft::OpenSection> = given.iter().cloned().map(scx_make::loft::OpenSection::Flat).collect();
+                return rails_space(&curves, &planes, rails, fit, &counts, sides.as_deref(), sections.len(), Some(&open));
             }
             // End angles: the sheet through the sections' curves as given (`loft_sheet`), its
             // ends left as the shape says.
@@ -2146,9 +2153,35 @@ fn lofted_sheet_space(sections: &[SpaceLoftSection], joins: Option<&[Vec<bool>]>
             Some(SpaceLoftSection::Planar { plane, segs }) if face => Some(first_section_sides(plane, segs, false)),
             _ => None,
         };
-        return rails_space(&curves, &planes, rails, fit, &counts, sides.as_deref(), sections.len());
+        // Open sections are paired and turned as the pin's app does (`open_space_sections`, the
+        // twin of sc-911 G7 [71]'s planar route); with a closed section, every section is
+        // lofted as drawn (1e-6, the sketch's closing tolerance, as `loft_section_closed`).
+        let closed = |s: &SpaceLoftSection| match s {
+            SpaceLoftSection::Planar { segs, .. } => loft_section_closed(segs),
+            SpaceLoftSection::Space(path) => {
+                let points = path.points();
+                points.first().zip(points.last()).is_some_and(|(a, b)| points.len() > 2 && a.dist(*b) <= 1e-6)
+            }
+        };
+        let open = if sections.iter().any(closed) {
+            None
+        } else {
+            Some(open_space_sections(sections, joins.filter(|j| !j.is_empty()))?.0)
+        };
+        return rails_space(&curves, &planes, rails, fit, &counts, sides.as_deref(), sections.len(), open.as_deref());
     }
-    let joins = joins.filter(|j| !j.is_empty());
+    let (given, counts) = open_space_sections(sections, joins.filter(|j| !j.is_empty()))?;
+    let made = with_cx(|cx| scx_make::loft::loft_open_space(&given, cx)).map_err(|e| sheet_loft_error(e, sections.len()))?;
+    let sides = match sections.first() {
+        Some(SpaceLoftSection::Planar { plane, segs }) if face => Some(first_section_sides(plane, segs, false)),
+        _ => None,
+    };
+    open_sheet(made, &section_bases(counts), sides.as_deref())
+}
+
+/// Open loft sections, planar or in space, as scx's open sections, with each one's curve
+/// count; `joins` as the loft gives them. A closed planar section is refused.
+fn open_space_sections(sections: &[SpaceLoftSection], joins: Option<&[Vec<bool>]>) -> Result<(Vec<scx_make::loft::OpenSection>, Vec<usize>)> {
     let mut given = Vec::with_capacity(sections.len());
     let mut counts = Vec::with_capacity(sections.len());
     for (k, sec) in sections.iter().enumerate() {
@@ -2179,12 +2212,7 @@ fn lofted_sheet_space(sections: &[SpaceLoftSection], joins: Option<&[Vec<bool>]>
             }
         }
     }
-    let made = with_cx(|cx| scx_make::loft::loft_open_space(&given, cx)).map_err(|e| sheet_loft_error(e, sections.len()))?;
-    let sides = match sections.first() {
-        Some(SpaceLoftSection::Planar { plane, segs }) if face => Some(first_section_sides(plane, segs, false)),
-        _ => None,
-    };
-    open_sheet(made, &section_bases(counts), sides.as_deref())
+    Ok((given, counts))
 }
 
 /// The end frames of the sheet [`loft_sheet_shaped`] builds ([`crate::loft_sheet_end_frames`]),
@@ -2519,7 +2547,6 @@ mod tests {
     /// turn, a line out from it in the plane of the path's start (a plane holding the path's
     /// direction there). Its frame closes round the path, so the wall does too.
     #[test]
-    #[ignore = "scx gap: ObliqueProfile — a profile in a plane holding the path's direction; scx places it square to the plane's normal and refuses the arc as too tight"]
     fn sweep_sheet_along_a_wavy_closed_spline_closes_its_wall() {
         use crate::{PathPiece, PointPath, SweepControl};
         let ring = |z: &dyn Fn(usize) -> f64| -> Vec<Vec3> {
@@ -3000,7 +3027,6 @@ mod tests {
     /// the offset's area is quadratic in the distance, so Simpson's rule over sampled offsets
     /// (Offset Surface at 0, ¾ and 1.5) is exact.
     #[test]
-    #[ignore = "scx gap: SheetsAndWires — a patch over a loop of a closed solid's edges (the cup's rim): scx_repair::patch_loop takes only open edges (\"e19: not an open edge of the body\")"]
     fn thicken_a_bspline_patch_by_its_sampled_offsets() {
         let b = box_solid(Vec3::new(-14.0, -14.0, 0.0), Vec3::new(14.0, 14.0, 20.0)).unwrap();
         let tool = crate::cylinder(Vec3::new(0.0, -60.0, 50.0), Vec3::Y, 40.0, 120.0).unwrap();
