@@ -1150,8 +1150,26 @@ fn fillet_replies_match_its_output_schema() {
     );
     run(json!({"edges": boss, "radius": "1 mm", "turn": "Swept"}));
     run(json!({"edges": boss, "radius": 1, "turn": "swept", "fit": "reduce"}));
-    let reduced = run(json!({"edges": [[20, 0, 10]], "radius": 15, "fit": "reduce"}));
+    // Test change (round 25, decision 39 / rule B): r 15 on the plate's edge builds under rule B,
+    // so it applies no reduced radius. The reduced reply is taken where a round is still too large
+    // under rule B: the two floor edges of a slot 6 wide and 5 deep across a 30 x 30 x 10 block at
+    // 3.5. A concave round's ball rests on the floor and its own wall, its centre r from both, and
+    // must clear the other wall 6 away, so the largest that fits is 3 (as the engine's
+    // `oversized_fillet_reports_the_fit_size_that_applies_cleanly` derives); reduced, it applies 3.
+    let reduced = {
+        let mut s = Session { param_check: ParamCheck::Warn, ..Session::default() };
+        s.execute("solid.box", &json!({"length": 30, "width": 30, "height": 10})).unwrap_or_else(|e| panic!("{e}"));
+        s.execute("solid.box", &json!({"corner": [12, -1, 5], "length": 6, "width": 32, "height": 6, "operation": "cut"}))
+            .unwrap_or_else(|e| panic!("{e}"));
+        let p = json!({"edges": [[12, 15, 5], [18, 15, 5]], "radius": 3.5, "fit": "reduce"});
+        let r = s.execute("solid.fillet", &p).unwrap_or_else(|e| panic!("{p}: {e}"));
+        assert!(conforms(schema, schema, &r), "{r} doesn't match {schema}");
+        assert!(r.get("param_warnings").is_none(), "{p}: {r}");
+        r
+    };
     assert!(reduced.get("radius_applied").is_some_and(Value::is_number) && reduced.get("radii_applied").is_some_and(Value::is_array), "{reduced}");
+    let applied = reduced["radius_applied"].as_f64().unwrap_or(f64::NAN);
+    assert!(applied > 0.0 && applied <= 3.0 + 1e-9, "the reduced round is at most the fit 3: {reduced}");
     run(json!({"edges": [[20, 0, 10]], "radius": 1, "type": "chord"}));
     run(json!({"edges": [[20, 0, 10]], "type": "two_distance", "distance": 1, "distance2": "2 mm", "flip": true}));
     run(json!({"edges": [{"body": "B", "index": 0}], "radius": 0.5, "tangent_chain": false}));
