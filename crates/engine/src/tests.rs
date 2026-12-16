@@ -10732,9 +10732,10 @@ fn every_pattern_tooth_touching_a_ring_at_points_extrudes_beside_it() {
     // arc to the next tooth; with the caps 163 faces, 322 vertices, 483 edges. A tooth is a
     // four-sided prism (its two arcs on one circle are one wall).
     let ring_body = (163, 483, 322, 6.0 * ring_area);
-    // scx keeps the vertex where the ring touches the outer arc, so the arc wall is two faces:
-    // one face, three edges and two vertices more than a four-sided prism.
-    let tooth_body = (7, 15, 10, 6.0 * tooth_area);
+    // Test change (round 24, scx KS57S1): back to the pin's four-sided prism. Before KS57 the
+    // adapter extruded the tooth's two arcs as two walls (one face, three edges and two vertices
+    // more); it now joins a circle's arcs into one wall, as the pin's `join_circle_runs` does.
+    let tooth_body = (6, 12, 8, 6.0 * tooth_area);
     for &k in &teeth {
         let mut s2 = Session::new((*s.doc).clone());
         let p = json!({"sketch": id, "distance": 6, "operation": "new", "profiles": [ring[0], k], "exact_regions": true});

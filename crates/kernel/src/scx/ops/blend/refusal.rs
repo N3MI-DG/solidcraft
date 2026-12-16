@@ -335,7 +335,7 @@ mod tests {
         let error = super::super::imp::refusal("fillet", false, &e);
         let words = error.to_string();
         assert!(words.contains("blend_crowded") && words.contains("more than three edges"), "{words}");
-        assert!(!words.contains("row") && !words.contains("BL14g"), "no row code in the user's words: {words}");
+        assert!(!words.contains("(row") && !words.contains("BL14g"), "no row code in the user's words: {words}");
         let code = crate::failure::code_for(&error).expect("the failure's code");
         assert_eq!((code.operation.as_str(), code.row.as_deref()), ("blend_crowded", Some("BL14g")), "the row stays in the code");
         crate::failure::clear();

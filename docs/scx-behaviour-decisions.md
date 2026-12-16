@@ -556,7 +556,7 @@ Each entry says:
 
 ### 57. A sphere's pole is not an edge on screen
 - **Before:** scx's sphere keeps a collapsed edge (no curve) at each pole. The display mesh gave it a polyline, so it was a pickable edge and, with vertex markers on, a marker was drawn at the pole.
-- **Now:** a collapsed edge's display polyline is empty (`Body::flag_mesh_edges`): nothing of it is drawn, marked or picked. The B-rep keeps the edge; only the screen leaves it out.
+- **Now:** a collapsed edge is flagged as a seam, not sharp, in the display mesh (`Body::flag_mesh_edges`): nothing of it is drawn, marked or picked. Its polyline (the pole's point) stays, so every edge keeps one; the B-rep keeps the edge.
 - **Decided:** round 24 (gate 948), parity with the pin, whose sphere has no pole edge (only its seam reaches the pole); scx swap-time sc-911 G6 [104].
 - **Why:** a pole has no length; to the user it is a point on a smooth face, not an edge to pick.
 - **Tests:** ui-egui `viewport::appearance_tests::vertex_markers_leave_out_where_a_seam_splits_a_rim` (the slotted ball's four roof corners, no pole marker).

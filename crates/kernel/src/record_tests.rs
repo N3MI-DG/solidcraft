@@ -249,8 +249,14 @@ fn revolve_partial_and_full() {
 }
 
 /// Loops given clockwise, a hole that is a full circle of three arcs: extrude and revolve
-/// number every face by the segments as given. Extruded, each of the circle's arcs sweeps a
-/// wall of its own, as the rectangle's sides do.
+/// number every face by the segments as given. Extruded, the circle's arcs sweep one wall
+/// named by all three, as the pin joins a circle's arcs before it extrudes.
+///
+/// Test change (round 24, scx KS57S1, sc-911 G6): back to the pin's expectation. Before KS57
+/// the adapter's extrusion kept each arc as its own wall and this test said so; the adapter now
+/// joins runs of arcs of one circle (`extrude_arcs_joined`), as the pin's `join_circle_runs`
+/// does, so the hole is one cylinder face carrying segments 4, 5 and 6, and the body has seven
+/// faces (the pin's kernel-solidcore record_tests, unchanged).
 #[test]
 fn clockwise_loops_and_a_circle_of_arcs_keep_their_numbers() {
     let (c, rad) = (Vec2::new(20.0, 10.0), 4.0);
@@ -264,12 +270,8 @@ fn clockwise_loops_and_a_circle_of_arcs_keep_their_numbers() {
     for k in 0..4 {
         assert_eq!(got.iter().filter(|o| **o == [P(k)]).count(), 1, "segment {k}");
     }
-    // scx extrudes each arc as a wall of its own (one cylinder, three faces), as it does the
-    // rectangle's sides.
-    for k in 4..7 {
-        assert_eq!(got.iter().filter(|o| **o == [P(k)]).count(), 1, "arc {k}: {got:?}");
-    }
-    assert_eq!(got.len(), 9, "four sides, the three arcs' walls, two caps");
+    assert_eq!(got.iter().filter(|o| **o == [P(4), P(5), P(6)]).count(), 1, "the circle's one wall: {got:?}");
+    assert_eq!(got.len(), 7, "four sides, the wall, two caps");
     // Revolved, each arc turns into a face of its own, as the rectangle's sides do.
     for angle in [FRAC_PI_2, TAU] {
         let b = crate::revolve(&SIDE, std::slice::from_ref(&r), Vec2::ZERO, Vec2::Y, angle).unwrap().pop().unwrap();

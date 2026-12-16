@@ -536,12 +536,21 @@ mod real_walls {
     }
 
     /// Test change: main's record held the two half faces and four half circles by hand. Here the
-    /// hole is drawn as two half circles (as `two_halves_of_one_cylinder_close_into_one_round_hole`),
-    /// which the extrusion makes two half faces of one cylinder: the expected faces are those two,
-    /// the expected rims the four half circles, two at z = 0 and two at z = 2.5.
+    /// hole is drawn as two half circles (as `two_halves_of_one_cylinder_close_into_one_round_hole`)
+    /// and its wall split along the plane y = 0 through the axis, where the halves meet: the
+    /// expected faces are the two half faces of one cylinder, the expected rims the four half
+    /// circles, two at z = 0 and two at z = 2.5.
+    ///
+    /// Test change (round 24, scx KS57S1): the extrusion now joins a circle's arcs into one wall
+    /// as the pin does (`join_circle_runs`), so the two drawn halves extrude to one face; the
+    /// split face along y = 0 gives the two halves the test is about.
     #[test]
     fn two_half_walls_name_both_faces_and_all_four_arcs() {
-        let body = holed(Loop2 { segs: vec![arc(Vec2::ZERO, 2.5, 0.0, -PI), arc(Vec2::ZERO, 2.5, PI, -PI)] }, 0.0, 2.5);
+        let drawn = holed(Loop2 { segs: vec![arc(Vec2::ZERO, 2.5, 0.0, -PI), arc(Vec2::ZERO, 2.5, PI, -PI)] }, 0.0, 2.5);
+        let whole = cylinder_faces(&drawn);
+        assert_eq!(whole.len(), 1, "the drawn halves of one circle extrude as one wall: {whole:?}");
+        let along_axis = SplitTool::Plane(Plane { origin: Vec3::ZERO, x: Vec3::X, y: Vec3::Z });
+        let body = split_faces(&drawn, &whole, &along_axis).unwrap();
         let (wall, rims) = (cylinder_faces(&body), rims_on(&body, &[(Vec2::ZERO, 2.5)]));
         assert_eq!(wall.len(), 2, "{wall:?}");
         assert_eq!(rims.len(), 4, "{rims:?}");
