@@ -155,17 +155,13 @@ impl Lineage {
         if history.operands != inputs.len() {
             return None;
         }
-        // From the last operand back: each one's operands come in at its place. (Main composes
-        // them all in one pass, `History::substitute_all`, #28865; the port's history has
-        // `substitute` only.)
-        for (k, input) in inputs.iter().enumerate().rev() {
-            // Each step walks every face and edge: counted per step, so a test sees the work.
-            #[cfg(test)]
-            COMPOSED.with(|c| c.set(c.get() + history.faces.len() + history.edges.len()));
-            if let Err(e) = history.substitute(k, &input.history) {
-                log::debug!("no lineage: {e}");
-                return None;
-            }
+        // Each operand's operands come in at its place, all in one pass (#28865, PF5052).
+        let inners: Vec<&History> = inputs.iter().map(|input| &input.history).collect();
+        #[cfg(test)]
+        COMPOSED.with(|c| c.set(c.get() + history.faces.len() + history.edges.len()));
+        if let Err(e) = history.substitute_all(&inners) {
+            log::debug!("no lineage: {e}");
+            return None;
         }
         let operands: Vec<Arc<Operand>> = inputs.iter().flat_map(|l| l.operands.iter().cloned()).collect();
         (history.operands == operands.len()).then_some(Lineage { history, operands, cap_pieces: Vec::new(), pieces: None })
