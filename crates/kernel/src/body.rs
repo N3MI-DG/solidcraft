@@ -1570,7 +1570,15 @@ impl Body {
         let interval = scx_num::extent1d::Extent1d::new(interval[0], interval[1])
             .ok_or_else(|| KernelError::Invalid("outline cuts: the interval is not finite and ordered".into()))?;
         let (mut budget, stop) = work();
-        scx_bodyq::outline_cuts(b, &faces, outline, &interval, xp(point), xv(normal), &mut budget, &stop).map_err(|e| bodyq_error("outline cuts", e))
+        scx_bodyq::outline_cuts(b, &faces, outline, &interval, xp(point), xv(normal), &mut budget, &stop).map_err(|e| match e {
+            // A free sheet edge or an edge of more than two faces on the rim (scx RBE1): the pin's
+            // words for a rim edge without exactly one face across it.
+            e @ (scx_bodyq::BodyqError::Refused(scx_bodyq::BodyqRefusal::OneSided { .. })
+            | scx_bodyq::BodyqError::Unsupported(scx_bodyq::BodyqUnsupported::NonManifold { .. })) => {
+                KernelError::Invalid(format!("outline cuts: a rim edge without exactly one face across it ({e:?})"))
+            }
+            e => bodyq_error("outline cuts", e),
+        })
     }
 
     /// Exact polyline samples for each edge bordering `face` of `self`.
