@@ -1426,7 +1426,11 @@ echo 'RESULT'
         assert_eq!(runs, "1", "no confirming runs");
         let (changed, runs) = run(json!({"features": feature("x1"), "result_versions": {"blend": 1}}), "changed");
         let changed = changed.unwrap_err();
-        assert!(changed.contains("**FAIL** | result changed without a new result number") && changed.contains("RESULT_VERSIONS"), "{changed}");
+        // Test change (scx port): every result number is scx's results epoch (one number for
+        // every family, crates/kernel/src/result_versions.rs), so with scx unchanged no number can
+        // be raised: what to change is the feature kind's fingerprint, which the words name, not
+        // solidcore's RESULT_VERSIONS table.
+        assert!(changed.contains("**FAIL** | result changed without a new result number") && changed.contains("fingerprint()"), "{changed}");
         assert_eq!(runs, "1");
         // Without main's recorded run there is nothing to compare with.
         assert!(crate::kernel_cases::options(&["--versions-only"], "x").is_err());
@@ -2187,8 +2191,12 @@ echo 'RESULT'
             &[("a", json!({"make": 1}), "d1"), ("b", json!({"blend": 1, "boolean": 1}), "x2"), ("c", json!({"make": 1}), "x3")],
         );
         let m = unversioned(&changed, &base).expect("fails");
+        // Test change (scx port): every result number is scx's results epoch (one number for
+        // every family, crates/kernel/src/result_versions.rs), so with scx unchanged no number can
+        // be raised: what to change is the feature kind's fingerprint, which the words name, not
+        // solidcore's RESULT_VERSIONS table.
         assert!(
-            m.contains("feature 2 (F2)") && m.contains("blend 1, boolean 1") && m.contains("blend or boolean") && m.contains("RESULT_VERSIONS"),
+            m.contains("feature 2 (F2)") && m.contains("blend 1, boolean 1") && m.contains("blend or boolean") && m.contains("fingerprint()"),
             "{m}"
         );
         assert!(cmp(&changed, &base).unversioned.is_some());
@@ -2232,7 +2240,14 @@ echo 'RESULT'
             Finding { case: "a/x".into(), unversioned: Some("result changed without a new result number: feature 2".into()), ..Finding::default() };
         let accepted: BTreeMap<String, String> = [("a/x".to_string(), "3x why".to_string())].into();
         let (md, pass) = verdict("a", std::slice::from_ref(&f), &accepted, 1);
-        assert!(!pass && md.contains("**FAIL** | result changed without a new result number") && md.contains("RESULT_VERSIONS"), "{md}");
+        // Test change (scx port): every result number is scx's results epoch (one number for
+        // every family, crates/kernel/src/result_versions.rs), so with scx unchanged no number can
+        // be raised: what to change is the feature kind's fingerprint, which the words name, not
+        // solidcore's RESULT_VERSIONS table.
+        assert!(
+            !pass && md.contains("**FAIL** | result changed without a new result number") && md.contains("result_versions.rs") && md.contains("fingerprint()"),
+            "{md}"
+        );
         assert!(md.contains("1 cases compared: 0 dramatically slower or worse, 1 with another result and no new result number"), "{md}");
         assert!(md.contains("**Why this case fails on its result number.**"), "{md}");
         let notes = annotations(std::slice::from_ref(&f), &BTreeMap::new());
