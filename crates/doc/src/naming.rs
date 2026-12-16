@@ -2016,7 +2016,15 @@ pub fn face_on_body(body: &ModelBody, name: &str, p: Vec3) -> Option<(usize, Vec
     if body.body.is_mesh() {
         return None;
     }
-    crate::name_lookup::locate_on(body, name, p).map(|hit| (hit.face, hit.point))
+    let hit = crate::name_lookup::locate_on(body, name, p).map(|hit| (hit.face, hit.point));
+    // A saved index name (`F2:face:7`) of a thread built in half-turn pieces may now name another
+    // face (scx builds each flank whole, so the indices moved): where the named face does not
+    // hold the saved pick, the flank that does is taken (sc-911 G21 [162]).
+    let tolerance = (body.body.size() * 1e-3).max(1e-3);
+    match hit {
+        Some((_, q)) if q.dist(p) <= tolerance => hit,
+        _ => crate::name_lookup::recover_segmented_flank_face(body, name, p).or(hit),
+    }
 }
 
 #[cfg(test)]

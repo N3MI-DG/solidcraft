@@ -1600,6 +1600,20 @@ fn unqualified_piece(b: &ModelBody, names: &Names, faces: &[usize], name: &str, 
     on.next().filter(|_| on.next().is_none())
 }
 
+/// The point of face `face` of body `b` nearest `p`, and how far it is: on the exact face
+/// (`Body::closest_to_point`), so a reference found again keeps its point on the true surface,
+/// not on a facet of the display mesh a chord inside it (decisions 47 and 58; sc-911 G21 [214]).
+/// A mesh body, which has no exact faces, answers from its own triangles.
+fn nearest_on_body_face(b: &ModelBody, face: usize, p: Vec3) -> Option<(f64, Vec3)> {
+    if b.body.is_mesh() {
+        return nearest_on_face(&b.mesh(), face, p);
+    }
+    let near = b.body.closest_to_point(&[face], &[], [p.x, p.y, p.z]).ok()??;
+    let point = Vec3::new(near.to[0], near.to[1], near.to[2]);
+    let distance = point.dist(p);
+    (distance.is_finite() && point.is_finite()).then_some((distance, point))
+}
+
 /// The point of face `face` of a mesh nearest `p`, and how far it is.
 fn nearest_on_face(m: &Mesh, face: usize, p: Vec3) -> Option<(f64, Vec3)> {
     let mut best: Option<(f64, Vec3)> = None;
@@ -2720,7 +2734,7 @@ fn locate_in<'a>(bodies: impl Iterator<Item = (usize, &'a ModelBody)> + Clone, n
         }
     }
     let found = |(body, b, face): (usize, &ModelBody, usize)| {
-        let (distance, point) = nearest_on_face(&b.mesh(), face, p)?;
+        let (distance, point) = nearest_on_body_face(b, face, p)?;
         Some(FaceHit { body, face, point, verified: naming::names(b).verified(face), on_point: distance <= (b.body.size() * 1e-3).max(1e-3) })
     };
     let Some((level, faces)) = best else {
@@ -2754,7 +2768,7 @@ fn locate_in<'a>(bodies: impl Iterator<Item = (usize, &'a ModelBody)> + Clone, n
         // one was picked (a respaced pattern puts another wall at the old place).
         let ranked: Vec<usize> = pieces.iter().copied().filter(|&face| crate::history_names::rank_kept(&names, face, name)).collect();
         if let [face] = ranked.as_slice() {
-            let (distance, point) = nearest_on_face(&b.mesh(), *face, p).ok_or(Miss::Gone)?;
+            let (distance, point) = nearest_on_body_face(b, *face, p).ok_or(Miss::Gone)?;
             return Ok(FaceHit {
                 body: *only,
                 face: *face,
@@ -3234,6 +3248,40 @@ fn recover_renumbered_round_face(body: &ModelBody, name: &str, pick: Vec3) -> Op
     let face = found?;
     let round = matches!(body.body.face_exact(face)?, scx_surface::Surface::Cylinder(_) | scx_surface::Surface::Cone(_));
     (round && names.info.get(face)?.verified).then(|| on_face(body, face, pick)).flatten()
+}
+
+/// A segmented thread's flank piece saved by index (`F2:face:12`) that the body no longer has,
+/// or whose index now names another face: scx builds each flank as one face across all turns
+/// (`scx_make::screw`, PF1713), where the pin's segmented build broke it at every half turn, so
+/// the saved index is gone or moved (sc-911 G21 [162]). The flank is found again as the one
+/// free-form (NURBS or procedural) face of the same feature's `face` stem that the saved pick lies
+/// on (picks carry intent). `None` for any other name, and when no face or several hold the pick.
+pub(crate) fn recover_segmented_flank_face(body: &ModelBody, name: &str, pick: Vec3) -> Option<(usize, Vec3)> {
+    let (stem, index) = name.rsplit_once(':')?;
+    if body.body.is_mesh()
+        || body.body.face_count() > MAX_PROJECTION_RECOVERY_FACES
+        || !pick.is_finite()
+        || !stem.ends_with(":face")
+        || !stem.starts_with('F')
+        || index.is_empty()
+        || !index.bytes().all(|digit| digit.is_ascii_digit())
+        || strip_piece(name) != name
+    {
+        return None;
+    }
+    let names = naming::names(body);
+    let mut found = None;
+    for (face, face_name) in names.faces.iter().enumerate() {
+        let Some((other, _)) = face_name.rsplit_once(':') else { continue };
+        if other != stem || !matches!(body.body.face_exact(face), Some(scx_surface::Surface::Nurbs(_) | scx_surface::Surface::Procedural(_))) {
+            continue;
+        }
+        let Some(hit) = on_face(body, face, pick) else { continue };
+        if found.replace(hit).is_some() {
+            return None;
+        }
+    }
+    found
 }
 
 /// The point of face `face` nearest `pick`, when `pick` lies on that face itself (the exact
