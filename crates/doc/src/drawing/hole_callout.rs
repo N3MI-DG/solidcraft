@@ -662,15 +662,26 @@ fn measure(
     let start_hit = |st: &ModelState, from: Vec3, along: Vec3| {
         first_face(st, &bore, &[], from, along).filter(|(_, name)| !start_face.is_empty() && *name == start_face).map(|(hit, _)| hit)
     };
-    let beside = made
+    // Four sides round the rim, a quarter turn apart from the direction out to the wall: which
+    // way that direction points comes from where a wall's face lies (its spot), so the check may
+    // not hang on one side of it. The start face still starts the hole where any side that met
+    // it just after the hole meets it as far down now; it is moved or covered only where every
+    // such side is.
+    let beside: Vec<(Vec3, f64)> = made
         .outward
         .into_iter()
-        .flat_map(|u| [1.0, -1.0].map(|side| at + u * (side * rim) - dir * (2.0 * rim)))
-        .find_map(|from| start_hit(&own, from, dir).map(|hit| (from, hit)));
-    let Some((from, hit)) = beside else {
+        .flat_map(|u| {
+            let w = dir.cross(u).normalized().unwrap_or(u);
+            [u, u * -1.0, w, w * -1.0].map(|side| at + side * rim - dir * (2.0 * rim))
+        })
+        .filter_map(|from| start_hit(&own, from, dir).map(|hit| (from, hit)))
+        .collect();
+    if beside.is_empty() {
         return Ok(Resolution::Failed { reason: "could not check the face the hole starts on: it is not just outside the hole's rim".into() });
-    };
-    let still = start_hit(after, crate::apply_point(&m, from), direction).is_some_and(|now| (now - hit).abs() <= 1e-4 * (1.0 + hit));
+    }
+    let still = beside.iter().any(|&(from, hit)| {
+        start_hit(after, crate::apply_point(&m, from), direction).is_some_and(|now| (now - hit).abs() <= 1e-4 * (1.0 + hit))
+    });
     if !still {
         return Ok(Resolution::Failed { reason: "a later feature moved or covered the face the hole starts on".into() });
     }
