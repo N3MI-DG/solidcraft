@@ -2248,16 +2248,20 @@ fn a_round_is_not_kept_without_the_note_of_a_body_added_by_its_pick() {
     same_as_opened(&m, &doc, "a rail added by the pick");
 }
 
-/// The design whose join the kernel's check refuses: an imported block with an edge off its face, and a
-/// box joined to it.
+/// The design whose join the kernel's check refuses: an imported block the check fails, and a box
+/// joined to it. Test change (round 26, scx PF4969): the block is `STEP_BLOCK_WITH_A_SLIT` (the
+/// block `[0, 10]^3`, its top cut by a slit from (0, 0, 10) to (3, 3, 10)), which import keeps
+/// faulty, where scx's import took up the edge-off-face block's 2 um gap; the joined box moves
+/// from (15, 25, 5) to (5, 5, 5) so that it still overlaps a corner of the block (then
+/// 20 x 30 x 10, now 10 x 10 x 10), away from the slit.
 fn block_with_a_refused_join() -> Document {
     let mut doc = Document::new("refused join");
     boxed(&mut doc, 0, "Before", -60.0, &["Before"]);
-    let step: std::sync::Arc<str> = std::fs::read_to_string(solidcraft_kernel::STEP_BLOCK_EDGE_OFF_ITS_FACE_PATH).unwrap().into();
+    let step: std::sync::Arc<str> = solidcraft_kernel::STEP_BLOCK_WITH_A_SLIT.into();
     let kind = FeatureKind::Import { file: "block.step".into(), step, components: Vec::new(), skip: Vec::new(), records: None, body_index: None };
     let block = doc.add_feature(kind, Some("Block")).unwrap();
     doc.feature_mut(block).unwrap().body_names = vec!["Block".into()];
-    let join = serde_json::json!({"type": "box", "corner": [15.0, 25.0, 5.0], "length": "10", "width": "10", "height": "10", "operation": "join"});
+    let join = serde_json::json!({"type": "box", "corner": [5.0, 5.0, 5.0], "length": "10", "width": "10", "height": "10", "operation": "join"});
     add_in(&mut doc, 0, "Join", join);
     let join = doc.find_feature("Join").unwrap().id;
     doc.feature_mut(join).unwrap().participants = vec!["Block".into()];

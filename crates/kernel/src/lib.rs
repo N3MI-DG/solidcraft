@@ -1428,6 +1428,13 @@ pub const STEP_BLOCK_EDGE_OFF_ITS_FACE: &str =
     include_str!(concat!(env!("OUT_DIR"), "/package-inputs/tests/step-regressions/block_edge_off_its_face.step"));
 /// Path for file-based readers of `tests/step-regressions/block_edge_off_its_face.step`.
 pub const STEP_BLOCK_EDGE_OFF_ITS_FACE_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/step-regressions/block_edge_off_its_face.step");
+/// A STEP file of the block `[0, 10]^3` whose top face a slit cuts (scx PF4969,
+/// `scx_check::faulty::STEP_BLOCK_WITH_A_SLIT`): scx's import reads it with the slit and no
+/// accuracy raised, and the full check fails it (`Slit`). For tests of a file-reading path that
+/// wants a part the check fails after import, which [`STEP_BLOCK_EDGE_OFF_ITS_FACE`] no longer
+/// gives (import takes up its 2 um gap).
+pub const STEP_BLOCK_WITH_A_SLIT: &str = scx_check::faulty::STEP_BLOCK_WITH_A_SLIT;
+
 /// A unit block with one straight edge lifted off its face (scx PF4877,
 /// `scx_check::faulty::edge_off_face`: 10 zones, 1e-5 mm at the default resolution): the
 /// kernel's check fails it (`EdgeOffFace`) at every scope. scx's STEP import heals

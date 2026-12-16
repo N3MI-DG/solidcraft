@@ -857,11 +857,14 @@ mod tests {
         assert_eq!((again.id, again.key), (101, 11));
     }
 
-    /// A design whose join the kernel's check refuses: a box joined to an imported block with one
-    /// edge off its face (the block already fails the check).
+    /// A design whose join the kernel's check refuses: an imported block the check fails (the
+    /// block already fails the check). Test change (round 26, scx PF4969): the block is
+    /// `STEP_BLOCK_WITH_A_SLIT`, which import keeps faulty; the edge-off-face block's 2 um gap is
+    /// taken up at import by scx (the accuracy raised), so its check passed and nothing was
+    /// refused.
     fn refused_join() -> crate::Document {
         let mut doc = crate::Document::new("refused join");
-        let step: Arc<str> = std::fs::read_to_string(solidcraft_kernel::STEP_BLOCK_EDGE_OFF_ITS_FACE_PATH).unwrap().into();
+        let step: Arc<str> = solidcraft_kernel::STEP_BLOCK_WITH_A_SLIT.into();
         let kind =
             crate::FeatureKind::Import { file: "block.step".into(), step, components: Vec::new(), skip: Vec::new(), records: None, body_index: None };
         doc.add_feature(kind, Some("Block")).unwrap();
@@ -917,10 +920,12 @@ mod tests {
             doc
         };
         let mut refused = refused_join();
+        // Over a corner of the 10 mm slit block, away from its slit (Test change, round 26: the
+        // box was at (15, 25, 5) over the 20 x 30 x 10 edge-off-face block's corner).
         refused
             .add_feature(
                 crate::FeatureKind::Box {
-                    corner: crate::point_expr(solidcraft_values::Vec3::new(15.0, 25.0, 5.0)),
+                    corner: crate::point_expr(solidcraft_values::Vec3::new(5.0, 5.0, 5.0)),
                     length: "10".into(),
                     width: "10".into(),
                     height: "10".into(),
