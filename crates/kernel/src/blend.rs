@@ -2424,13 +2424,11 @@ mod tests {
     /// x 30. A chamfer `d` is the triangle of its two sides, `d^2 sin(wedge) / 2`, and past the
     /// end it loses its tip there, `d - 10` long and as high as its line stands off the top at
     /// x 30. Up to 10 it is the plain chamfer; past it carrying the top on builds it.
-    /// A round whose contacts are `c` from the edge (radius `c tan(wedge / 2)`) is the kite of
-    /// the edge, its contacts and its centre less its sector, and loses what stands past x 30:
-    /// `r - sqrt(r^2 - w^2)` off the top, `w` from 0 to `c - 10` short of its contact. With its
-    /// contacts 10.01 and 10.02 from the edge that is under 5e-5 thick at x 30, thinner than the
-    /// boolean that cuts it there takes, and the round is built without cutting it on its own
-    /// (with no history). Each blend is in one shell and none stands past x 30; the chamfers and
-    /// the round 12 from the edge are one face each.
+    /// A round whose contacts would be `c` from the edge (radius `c tan(wedge / 2)`) with `c`
+    /// past 10 cannot touch the top past its end at x 30: its ball rolls on the end, tangent to
+    /// the wall and through (30, 10), at every `c` > 10 ([`wall_round_on_the_tops_end`]). Each
+    /// blend is in one shell and none stands past x 30; the chamfers and the round 12 from the
+    /// edge are one face each.
     fn wall_blends_run_on_past_the_tops_end(wedge: f64) {
         let body = walled_plate(wedge);
         let before = crate::measure(&body).unwrap().volume;
@@ -2482,16 +2480,21 @@ mod tests {
             }
             let (out, gone) = fillet_removing(&body, &[WALL_EDGE], r, FilletTurn::Mitre).unwrap_or_else(|e| panic!("{wedge}°, r {r}: {e}"));
             assert!(gone.is_empty());
-            let full = if onto_edge {
+            if onto_edge {
                 let plain = plain.unwrap();
                 assert_eq!(crate::encode_native_body(&out).unwrap(), crate::encode_native_body(&plain).unwrap(), "{wedge}°, r {r}");
-                20.0 * wall_round_on_the_tops_end(wedge, r)
-            } else {
-                let section = c * r - r * r * (std::f64::consts::FRAC_PI_2 - half);
-                let w = c - 10.0;
-                let past = w * r - 0.5 * w * (r * r - w * w).sqrt() - 0.5 * r * r * (w / r).det_asin();
-                20.0 * (section - past)
-            };
+            }
+            // Test change (PF1798, closed by design 12-07; scx docs/12
+            // `wall-round-just-past-face-end-carried`): every contact here lies past the top's end
+            // (c > 10), where a constant-radius ball cannot touch the top, so it rolls on the end
+            // (30, 10): its circle is tangent to the wall and passes through the end, and the
+            // section is [`wall_round_on_the_tops_end`] at every c, by construction. The pin
+            // rolled it only from about 0.09 mm past the end (its angle tolerance) and below that
+            // carried the top on and cut the full round off at x 30, a lip about e^2 / 2r high
+            // that is not the round asked (10 e^2 mm3 over the 20 mm wall: 1e-3 at c 10.01). The
+            // bound stays 1e-6.
+            assert!(c > 10.0, "{wedge}°: the contact {c} is past the top's end");
+            let full = 20.0 * wall_round_on_the_tops_end(wedge, r);
             let m = crate::measure(&out).unwrap();
             crate::test_repro::note(&case, &format!("c {c}: round r {r} at {WALL_EDGE:?}: added {} mm3, closed form {full}", m.volume - before));
             assert!(
@@ -2531,20 +2534,18 @@ mod tests {
     }
 
     /// With the wall's side leaning back 30° (a wedge of 120°) a blend stands over the wall's
-    /// foot, behind the line of the edge, and is whole there: where it runs past the top's end
-    /// it continues the plain blend below it.
+    /// foot, behind the line of the edge, and is whole there; past the top's end a round's ball
+    /// rolls on the end (PF1798).
     #[test]
-    #[ignore = "scx: the wall round falls short of the closed form by about 10·e² mm³ (e = c − 10) just past the face end, a route difference from the pin; scx may align it (PF1798; scx ebf96d678)"]
     fn a_blend_in_a_wedge_wider_than_square_is_whole_over_the_other_face() {
         wall_blends_run_on_past_the_tops_end(120.0);
     }
 
     /// With the wall's side upright, or leaning 30° over the top (wedges of 90° and 60°), no
-    /// blend stands behind the line of the edge, and the blends run on past the top's end as
-    /// they did, but for the 60° round 12 from the edge, whose ball rolls on the top's sharp
-    /// end ([`wall_round_on_the_tops_end`]).
+    /// blend stands behind the line of the edge; the chamfers run on past the top's end, and a
+    /// round whose contact would lie past it rolls its ball on the top's sharp end
+    /// ([`wall_round_on_the_tops_end`], PF1798).
     #[test]
-    #[ignore = "scx: the wall round falls short of the closed form by about 10·e² mm³ (e = c − 10) just past the face end, a route difference from the pin; scx may align it (PF1798; scx ebf96d678)"]
     fn a_blend_in_a_wedge_up_to_square_runs_on_past_its_face() {
         for wedge in [90.0, 60.0] {
             wall_blends_run_on_past_the_tops_end(wedge);
@@ -2558,7 +2559,6 @@ mod tests {
     /// the plate. The face found to be first is the one the plain chamfer takes: the chamfer asked along its
     /// normal is that same body (with the other face's normal it would be the other chamfer).
     #[test]
-    #[ignore = "scx bug: scx_blend refuses Chamfer::DistanceAngle (5 along the plate's front face, 60°) on boss_on_rounded_plate's BOSS_EDGE: plan_trace says the chamfer's line at the edge never meets the other face (the boss's cylinder, which it does meet)"]
     fn a_two_sided_chamfer_that_fits_its_face_is_the_plain_chamfer() {
         let body = boss_on_rounded_plate();
         let before = crate::measure(&body).unwrap().volume;
@@ -2672,7 +2672,6 @@ mod tests {
     /// across x = 0 (`center_of_mass.x == 0`), instead of applying d1 on the front face on one
     /// edge and d2 on the other.
     #[test]
-    #[ignore = "scx gap: ChamferSides — the tie rule of a two-distance chamfer's side (scx_blend::sides_kept_along_chains): the two upright edges' faces tie and each takes a different first face"]
     fn two_distance_chamfer_on_symmetric_upright_edges_is_symmetric() {
         let body = crate::box_solid(Vec3::new(-10.0, 0.0, 0.0), Vec3::new(10.0, 10.0, 10.0)).unwrap();
         let edges = [Vec3::new(-10.0, 0.0, 5.0), Vec3::new(10.0, 0.0, 5.0)];
@@ -2861,7 +2860,6 @@ mod tests {
     /// At 88.7° it would reach 220.33, past the slab: it runs off the slab's end as it ran off
     /// the top's, and the plain chamfer's refusal stands.
     #[test]
-    #[ignore = "scx gap: ScxRefuses — scx_blend does not build the concave chain's overflow (blend_unrolled, row BL16) for the carried-on chamfer at 88.6°"]
     fn a_distance_and_angle_chamfer_reaching_past_the_carried_on_slab_keeps_the_plain_refusal() {
         let body = walled_plate(90.0);
         let before = crate::measure(&body).unwrap().volume;
@@ -2994,7 +2992,6 @@ mod tests {
     /// round a valid solid. (G2 8 was refused while a boolean of the build failed on its face,
     /// #15417; it builds since the curved-strip drop reads a curve's end on the edge it leaves.)
     #[test]
-    #[ignore = "scx bug: the carried-on G2 round (r 5) fails at the Boolean cutting the carried-on body from the blended one: operand 0 v44, a tangent hit of the other operand's e19 is not decided as touch or apart (the chord rounds now build)"]
     fn concave_chord_and_g2_rounds_run_on_past_where_their_face_turns_into_a_round() {
         let body = boss_on_rounded_plate();
         let before = crate::measure(&body).unwrap();
@@ -3216,7 +3213,6 @@ mod tests {
     /// This asserts search behaviour, not a geometry golden: its returned body must be one of
     /// the validated blends it actually built, regardless of where the kernel's limit moves.
     #[test]
-    #[ignore = "scx gap: ScxRefuses — scx's shell refuses the 2 mm wall of the revolved ring whose edges are rounded r1 (it leaves no room inside; the largest wall that fits is 1 mm)"]
     fn a_fit_search_finds_a_round_on_the_revolved_shelled_ring() {
         let region = Region2 {
             outer: Loop2::polygon(&[Vec2::new(10.0, 0.0), Vec2::new(17.5, 0.0), Vec2::new(17.5, 12.5), Vec2::new(10.0, 12.5)]),
@@ -4244,7 +4240,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "scx gap: ScxRefuses — scx_blend refuses the kinked chained chamfer (blend_mitre: a tangential contact at (978, 35, 66) is not traced)"]
     fn stepped_plate_outline_chamfers_after_step_moves_and_near_tangent_turns() {
         use std::f64::consts::PI;
 
