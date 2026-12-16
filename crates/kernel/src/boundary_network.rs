@@ -97,8 +97,42 @@ fn describe(e: BridgeError, u: &[BoundaryCurve], v: &[BoundaryCurve]) -> KernelE
             crate::blend::trimmed_mm(gap.lower()),
             crate::blend::trimmed_mm(gap.upper())
         )),
+        // PF4615: the pin's `NotFitted` naming the curve's sharpest joint
+        BridgeError::Corner { curve, at, turn } => invalid(format!(
+            "not supported yet: {} can't be fitted closely enough; its curves meet at {} turning by {:.1}°: a curve with a sharp corner, or one that turns very sharply, can't be part of a boundary surface",
+            label(curve),
+            crate::text::point_text(Vec3::new(at.x, at.y, at.z)),
+            turn.to_degrees()
+        )),
+        BridgeError::PointInside { curve } => invalid(format!("{} lies inside the network: a point can only stand for a side", label(curve))),
+        BridgeError::Miss { a, b, gap } => {
+            invalid(format!("{} and {} don't meet: their ends are {} mm apart", label(a), label(b), crate::blend::trimmed_mm(gap.mm())))
+        }
+        BridgeError::Patch(scx_make::PatchError::Refused(scx_make::PatchRefusal::NotOpen { curve })) => {
+            invalid(format!("{}: G1 and G2 need an open edge of a surface (an edge with a face on one side only)", label(curve)))
+        }
+        BridgeError::Patch(scx_make::PatchError::Refused(scx_make::PatchRefusal::StrengthFolds { curve, strength, largest })) => invalid(format!(
+            "{}: a tangent strength of {strength} would fold the surface; try a lower strength, about {}",
+            label(curve),
+            below_in_tenths(largest)
+        )),
+        BridgeError::Patch(scx_make::PatchError::Unsupported(scx_make::PatchUnsupported::StrengthNotProved { curve, strength, largest })) => invalid(format!(
+            "{}: a tangent strength of {strength} could not be shown to keep the surface from folding; try a lower strength, about {}",
+            label(curve),
+            at_most_in_tenths(largest)
+        )),
         other => invalid(format!("boundary surface: {other}")),
     }
+}
+
+/// The largest number of tenths below `bound`: a strength that fits where `bound` folds.
+fn below_in_tenths(bound: f64) -> f64 {
+    ((bound * 10.0).ceil() - 1.0) / 10.0
+}
+
+/// The largest number of tenths at most `shown`: a strength that fits where `shown` was shown to fit.
+fn at_most_in_tenths(shown: f64) -> f64 {
+    (shown * 10.0).floor() / 10.0
 }
 
 /// The side of the sketch segments `segs` of the curve `label` on `plane`, chained into one
