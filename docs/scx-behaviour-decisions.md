@@ -511,3 +511,14 @@ Each entry says:
 - **Why:** the void is the shell the user asked for, exactly; refusing it reports a gap that is not there.
 - **Tests:** kernel `tests/shell_barrel.rs::barrel_shell_opens_either_or_both_caps_keeps_a_lemon_void_at_11_and_refuses_a_vanished_cavity` (renamed from `..._and_refuses_a_vanished_cavity`; Test change: the 11 mm shell builds, valid, Full clean, the closed-form volume to (1e-9 + 1e-12) of it, the lemon's middle empty and material below its tip and round it; 24 still refused). Fails at gate 911 (refused); passes from the gate carrying PF4466 (924+).
 - **Status:** test and record on branch `scx-prototype` (round 21, gate 911); behaviour arrives with the next gate move.
+
+### 53. A refused inward shell says the pin's cause: crossing bosses' insets part, or opposite walls meet
+- **Before:** a closed inward shell of two round bosses whose sides cross was refused by scx as a change of topology, and SolidCraft said "the walls offset from this body do not close into a solid", with a thinner wall tried at half and a quarter of the one asked.
+- **Now:** scx PF4420 (gate 928) names the pin's causes. `OffsetError::BossInsetsPart { below }`: the wall parts the insets of two bosses whose sides cross, and every wall thinner than `below` keeps them crossing (#18284). `OffsetError::WallsMeetAcross { largest }`: two opposite faces of a boss are twice the wall apart (#18239). SolidCraft takes both as refusals of the input, as it takes a change of topology:
+  - the message names the cause in the user's words ("the wall parts the insets of two bosses whose sides cross, so there is no offset where the sides meet", "the wall reaches half the width between two opposite faces of a boss");
+  - the thinner walls tried are measured from the wall scx names (0.95, 0.75 and 0.5 of it), and the first that builds is named, as for a wall too thin;
+  - the failure code names the cause (`scx_offset::shell::BossInsetsPart`, `...::WallsMeetAcross`).
+- **Decided:** the coordinator's round-22 brief (fix SolidCraft-side issues), under the parity-first rule: the pin names these causes.
+- **Why:** the message says what is wrong where it is, and the wall it offers is one that was tried and built.
+- **Tests:** kernel `modify_history_tests::scx_offset_ops::a_closed_shell_of_crossing_bosses_says_their_insets_part` (renamed from `..._says_it_does_not_close_into_a_solid`. Test change: the refusal is `BossInsetsPart` with `below` = 1 mm, derived from insets of radius 10 - w on axes 18 apart, which cross while 2 (10 - w) > 18. The wall named is under 1 mm and builds) and `a_shell_hint_names_the_kernels_own_cause` (both causes added).
+- **Status:** done on branch `scx-prototype` (round 22, gate 928).

@@ -816,6 +816,18 @@ mod scx_offset_ops {
             (OffsetError::NoSolid, "the walls offset from this body do not close into a solid", 1.2),
             // An overshoot of 1 leaves 1.4 as the largest wall: the first tried is 0.95 of it.
             (OffsetError::Collapses { short: 1.0 }, "the wall's inner side closes up before it reaches that depth", 1.33),
+            // scx PF4420, the pin's causes: each names the wall the hint tries under (1.4), so the
+            // first tried is 0.95 of it.
+            (
+                OffsetError::BossInsetsPart { face: scx_brep::FaceId::from_raw(0), below: scx_num::units::Length::from_mm(1.4) },
+                "the wall parts the insets of two bosses whose sides cross, so there is no offset where the sides meet",
+                1.33,
+            ),
+            (
+                OffsetError::WallsMeetAcross { face: scx_brep::FaceId::from_raw(0), largest: scx_num::units::Length::from_mm(1.4) },
+                "the wall reaches half the width between two opposite faces of a boss",
+                1.33,
+            ),
         ];
         for (failure, why, wall) in cases.clone() {
             let (cause, largest) = shell_cause(&failure, 2.4);
@@ -853,22 +865,34 @@ mod scx_offset_ops {
     /// #18284: a 100 × 100 × 50 block with two r 10 bosses on top, 18 apart, shelled closed by
     /// 2. The bosses' insets, of radius 8, are 16 across, so they miss each other where the
     /// bosses' sides cross: the reflex edge there has no offset, and the kernel refuses a body
-    /// that is not a manifold solid. The hint says that (a wall of 0.5, whose insets of
-    /// 9.5 still cross, builds), never that a face curves too tightly.
+    /// that is not a manifold solid. The hint says that (a wall the hint names, whose insets
+    /// still cross, builds), never that a face curves too tightly.
     #[test]
-    fn a_closed_shell_of_crossing_bosses_says_it_does_not_close_into_a_solid() {
+    fn a_closed_shell_of_crossing_bosses_says_their_insets_part() {
         let block = box_solid(Vec3::new(-50.0, -50.0, 0.0), Vec3::new(50.0, 50.0, 50.0)).unwrap();
         let boss = |y: f64| cylinder(Vec3::new(20.0, y, 50.0), Vec3::Z, 10.0, 20.0).unwrap();
         let b = boolean(&block, &boss(-9.0), BoolOp::Union).unwrap().unwrap();
         let b = boolean(&b, &boss(9.0), BoolOp::Union).unwrap().unwrap();
         let refusal = closed_shell_refusal(&b, 2.0);
-        // scx refuses the parting concave walls as a change of topology, as the pin does (PF1700).
-        assert!(
-            matches!(refusal, scx_offset::OffsetError::Unsupported(scx_offset::OffsetUnsupported::TopologyChanges { .. })),
-            "{refusal:?}"
-        );
+        // Test change (scx PF4420, gate 928): this read TopologyChanges, scx's general refusal.
+        // scx now names the pin's own cause, BossInsetsPart, with the wall below which the insets
+        // still cross. Insets of radius 10 - w on axes 18 apart cross while 2 (10 - w) > 18, so
+        // every wall under 1 mm keeps them crossing: `below` is 1 mm.
+        match &refusal {
+            scx_offset::OffsetError::BossInsetsPart { below, .. } => {
+                assert!((below.mm() - 1.0).abs() <= 1e-9, "the insets cross below 1 mm: {refusal:?}");
+            }
+            other => panic!("the pin's cause, the bosses' insets parting: {other:?}"),
+        }
         let e = offset_backend::shell(&b, &[], 2.0).unwrap_err().to_string();
-        assert!(e.contains("shell: a wall of 2 mm does not fit: the walls offset from this body do not close into a solid; a wall of"), "{e}");
+        let said = "shell: a wall of 2 mm does not fit: the wall parts the insets of two bosses whose sides cross, so there is no offset where the sides meet; a wall of ";
+        let w: f64 = e
+            .split_once(said)
+            .and_then(|(_, rest)| rest.strip_suffix(" mm builds"))
+            .and_then(|w| w.parse().ok())
+            .unwrap_or_else(|| panic!("names the cause and a wall that builds: {e}"));
+        assert!(w > 0.0 && w < 1.0, "the wall named keeps the insets crossing: {w}");
+        assert!(offset_backend::shell(&b, &[], w).is_ok(), "the wall named builds: {w}");
         assert!(!e.contains("curves"), "{e}");
     }
 

@@ -41,6 +41,12 @@ fn refused(op: &str, wall: Option<f64>, e: OffsetError) -> KernelError {
             let wall = wall.map(|t| format!(" of {} mm", mm(t))).unwrap_or_default();
             KernelError::Invalid(format!("{op}: a wall{wall} does not fit: the walls offset from this body do not close into a solid"))
         }
+        // scx PF4420: a refused inward shell named by the pin's cause (#18284, #18239).
+        OffsetError::BossInsetsPart { .. } | OffsetError::WallsMeetAcross { .. } => {
+            let wall = wall.map(|t| format!(" of {} mm", mm(t))).unwrap_or_default();
+            let (cause, _) = shell_cause(&e, 0.0);
+            KernelError::Invalid(format!("{op}: a wall{wall} does not fit: {cause}"))
+        }
         // PF3453: the offset result has a face that runs round its closed direction onto itself
         // (a fold the offset made): scx refuses to finish it.
         OffsetError::Defect(scx_offset::OffsetDefect::Finish(scx_brep::FinishCause::Geometry(scx_brep::GeometryCause::FaceWraps { .. }))) => {
@@ -122,6 +128,8 @@ pub(crate) fn shell(b: &Body, open: &[Vec3], thickness: f64) -> Result<Body> {
             e @ (OffsetError::WallTooThin { .. }
             | OffsetError::Collapses { .. }
             | OffsetError::NoSolid
+            | OffsetError::BossInsetsPart { .. }
+            | OffsetError::WallsMeetAcross { .. }
             | OffsetError::Unsupported(OffsetUnsupported::TopologyChanges { .. })),
         ) => {
             let (cause, largest) = shell_cause(&e, thickness);
@@ -144,6 +152,8 @@ fn shell_error_name(e: &OffsetError) -> &'static str {
         OffsetError::Collapses { .. } => "scx_offset::shell::Collapses",
         OffsetError::NoSolid => "scx_offset::shell::NoSolid",
         OffsetError::WallsTouch { .. } => "scx_offset::shell::WallsTouch",
+        OffsetError::BossInsetsPart { .. } => "scx_offset::shell::BossInsetsPart",
+        OffsetError::WallsMeetAcross { .. } => "scx_offset::shell::WallsMeetAcross",
         OffsetError::Unsupported(OffsetUnsupported::TopologyChanges { .. }) => "scx_offset::shell::TopologyChanges",
         OffsetError::Unsupported(_) => "scx_offset::shell::Unsupported",
         _ => "scx_offset::shell",
@@ -157,6 +167,12 @@ pub(crate) fn shell_cause(e: &OffsetError, thickness: f64) -> (&'static str, Opt
         OffsetError::Collapses { short } => ("the wall's inner side closes up before it reaches that depth", Some(thickness - short)),
         // `room` is the bound, not a wall proved to build (#20781): the hint tries under it.
         OffsetError::WallTooThin { room, .. } => ("it leaves no room inside the body", Some(room.mm())),
+        // scx PF4420, the pin's causes. Every wall thinner than `below` keeps the bosses' insets
+        // crossing; at `largest` two opposite faces' insets meet, so the hint tries under it.
+        OffsetError::BossInsetsPart { below, .. } => {
+            ("the wall parts the insets of two bosses whose sides cross, so there is no offset where the sides meet", Some(below.mm()))
+        }
+        OffsetError::WallsMeetAcross { largest, .. } => ("the wall reaches half the width between two opposite faces of a boss", Some(largest.mm())),
         _ => ("the walls offset from this body do not close into a solid", None),
     }
 }
