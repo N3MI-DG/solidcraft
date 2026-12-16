@@ -31,10 +31,12 @@ fn refused(op: &str, wall: Option<f64>, e: OffsetError) -> KernelError {
             mm(asked.mm()),
             mm(room.mm())
         )),
-        OffsetError::Collapses { .. } | OffsetError::NoSolid if op == "offset faces" => {
+        // scx PF4533: a face moved in, or a wall, past the room the pin's sampled room test finds
+        // is NoRoom, as the pin names it; the same words as a wall that collapses.
+        OffsetError::Collapses { .. } | OffsetError::NoSolid | OffsetError::NoRoom { .. } if op == "offset faces" => {
             KernelError::Invalid(format!("{op}: the face moves in too far: it leaves no room inside the body"))
         }
-        OffsetError::Collapses { .. } | OffsetError::NoSolid => {
+        OffsetError::Collapses { .. } | OffsetError::NoSolid | OffsetError::NoRoom { .. } => {
             KernelError::Invalid(format!("{op}: the wall is too thick: it leaves no room inside the body"))
         }
         OffsetError::Unsupported(OffsetUnsupported::TopologyChanges { .. }) if op == "shell" => {
@@ -151,6 +153,7 @@ fn shell_error_name(e: &OffsetError) -> &'static str {
         OffsetError::WallTooThin { .. } => "scx_offset::shell::WallTooThin",
         OffsetError::Collapses { .. } => "scx_offset::shell::Collapses",
         OffsetError::NoSolid => "scx_offset::shell::NoSolid",
+        OffsetError::NoRoom { .. } => "scx_offset::shell::NoRoom",
         OffsetError::WallsTouch { .. } => "scx_offset::shell::WallsTouch",
         OffsetError::BossInsetsPart { .. } => "scx_offset::shell::BossInsetsPart",
         OffsetError::WallsMeetAcross { .. } => "scx_offset::shell::WallsMeetAcross",
