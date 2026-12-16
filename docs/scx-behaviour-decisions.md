@@ -38,8 +38,9 @@ Each entry says:
 - **Before:** solidcore carried the corner chamfer's plane on as the end cap, which cut a notch into a boss beside it.
 - **Now:** the chamfer continues and ends flat on the end face's plane, as other CAD systems do.
 - **Decided:** Brett, 2026-12-10 (hell_with_a_chamfer, Chamfer5).
-- **Tracking:** scx PF2702.
-- **Status:** filed. Designs that relied on the notch rebuild differently.
+- **Tracking:** scx PF2702 (`crates/scx-blend/src/narrow_end.rs`), docs/12 `chamfer-notch-past-narrow-end-face`; scx ruled PF4646 no gap (round 24).
+- **Effect:** hell_with_a_chamfer after Chamfer5 is 99811.8006 mm3 on scx against the current pin's (v0.64) 99770.1340: the pin's carried-on cap notches the boss by `int_0^8 s (8 - s) ds = 256/3` at each end, `125/6` more than the chamfer's own section reaches, so scx keeps `2 x 125/6 = 41.667` mm3 more (99770.1340 + 41.6667 = 99811.8007, the last digit the two bodies' own rounding). Benchmarks expect this difference; no test asserts hwc's volume (checked round 24).
+- **Status:** done (scx PF2702, best for users over the pin, as asked in our 12-08 repro-hell-chamfer README). Designs that relied on the notch rebuild differently.
 
 ### 5. A chamfer continuous across a support's seam is one face
 - **Before:** solidcore split it into one face per picked edge piece at the seam.
