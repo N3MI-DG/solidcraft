@@ -9583,7 +9583,7 @@ fn frame_member_refusals_keep_their_geometry_data_and_session_failure_code() {
     use solidcraft_kernel::runtime::{ErrorClass, FailureCode, take_failure_code};
 
     // A stock line with no length is refused for its input: a Refusal (guarded_refusable), not Unclassed.
-    let expected_code = FailureCode { call: "frame_member", kind: FailureCode::OPS, operation: "FrameMember", class: ErrorClass::Refusal };
+    let expected_code = FailureCode { call: "frame_member", kind: FailureCode::OPS, operation: "FrameMember", class: ErrorClass::Refusal, row: None };
     let origin = solidcraft_values::Vec3::ZERO;
     let error = stock_line(origin, origin).unwrap_err();
     assert!(matches!(&error, PathFailure::Refused { why: PathRefusal::Line, .. }), "{error:?}");

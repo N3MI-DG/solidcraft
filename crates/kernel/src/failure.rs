@@ -32,6 +32,11 @@ pub struct ErrorCode {
     /// class that claims nothing, so a report or result saved then still opens.
     #[serde(default = "unclassed")]
     pub class: String,
+    /// The kernel's own row for the case that failed (scx's plan row), where it names one: kept
+    /// here and in the log, never in the error's words. Left out when there is none, so a code
+    /// saved without it reads the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row: Option<String>,
 }
 
 /// The class of a code saved without one: `unclassed`.
@@ -41,7 +46,13 @@ pub(crate) fn unclassed() -> String {
 
 impl From<solidcraft_kernel_api::runtime::FailureCode> for ErrorCode {
     fn from(c: solidcraft_kernel_api::runtime::FailureCode) -> Self {
-        ErrorCode { call: c.call.to_owned(), kind: c.kind, operation: c.operation.to_owned(), class: c.class.name().to_owned() }
+        ErrorCode {
+            call: c.call.to_owned(),
+            kind: c.kind,
+            operation: c.operation.to_owned(),
+            class: c.class.name().to_owned(),
+            row: c.row.map(str::to_owned),
+        }
     }
 }
 
@@ -87,6 +98,7 @@ pub(crate) fn record_blend(e: &scx_blend::InsertError) {
         kind: scx_kind(kind),
         operation: e.name(),
         class: scx_class(kind),
+        row: e.row(),
     });
 }
 
@@ -169,8 +181,8 @@ mod tests {
             (ErrorClass::PortFailure, "port_failure"),
             (ErrorClass::Unclassed, "unclassed"),
         ] {
-            let code = ErrorCode::from(FailureCode { call: "blend", kind: 6, operation: "blend::op", class });
-            assert_eq!(code, ErrorCode { call: "blend".into(), kind: 6, operation: "blend::op".into(), class: name.into() });
+            let code = ErrorCode::from(FailureCode { call: "blend", kind: 6, operation: "blend::op", class, row: None });
+            assert_eq!(code, ErrorCode { call: "blend".into(), kind: 6, operation: "blend::op".into(), class: name.into(), row: None });
             assert_eq!(serde_json::to_value(&code).unwrap()["class"], name);
         }
     }
@@ -181,10 +193,10 @@ mod tests {
         use solidcraft_values::Vec3;
 
         clear();
-        let code = ErrorCode::from(FailureCode { call: "blend", kind: 6, operation: "blend::original", class: ErrorClass::Refusal });
+        let code = ErrorCode::from(FailureCode { call: "blend", kind: 6, operation: "blend::original", class: ErrorClass::Refusal, row: None });
         let original = remember(KernelError::Failed("original refusal".into()), Some(code.clone()));
         let saved = code_for(&original);
-        let fallback_code = ErrorCode::from(FailureCode { call: "blend", kind: 7, operation: "blend::fallback", class: ErrorClass::Refusal });
+        let fallback_code = ErrorCode::from(FailureCode { call: "blend", kind: 7, operation: "blend::fallback", class: ErrorClass::Refusal, row: None });
         let fallback = remember(KernelError::Failed("fallback refusal".into()), Some(fallback_code.clone()));
         assert_eq!(code_for(&fallback), Some(fallback_code));
         let restored = remember(original, saved);
@@ -201,7 +213,7 @@ mod tests {
     #[test]
     fn an_error_with_more_said_keeps_its_kind_and_code() {
         use crate::KernelError as E;
-        let code = ErrorCode::from(FailureCode { call: "shell", kind: 5, operation: "offset::face", class: ErrorClass::Refusal });
+        let code = ErrorCode::from(FailureCode { call: "shell", kind: 5, operation: "offset::face", class: ErrorClass::Refusal, row: None });
         let folds = |op: &str| E::WallFolds { op: op.into(), largest: Some(1.6), at: None };
         for (error, said) in [
             (E::Invalid("no".into()), E::Invalid("no (as it is)".into())),
@@ -220,6 +232,6 @@ mod tests {
     fn a_code_saved_before_the_class_still_reads_as_unclassed() {
         let saved = r#"{"call":"blend","kind":7,"operation":"smlib::blend::rolling"}"#;
         let code: ErrorCode = serde_json::from_str(saved).expect("an old code reads");
-        assert_eq!(code, ErrorCode { call: "blend".into(), kind: 7, operation: "smlib::blend::rolling".into(), class: "unclassed".into() });
+        assert_eq!(code, ErrorCode { call: "blend".into(), kind: 7, operation: "smlib::blend::rolling".into(), class: "unclassed".into(), row: None });
     }
 }

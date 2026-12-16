@@ -1908,8 +1908,16 @@ mod tests {
 
     /// scx's refusal of a blend whose overflow past its face it does not build (row BL16, the
     /// concave chain): where, before the port to scx, the old kernel sized the blend as too large.
-    fn scx_overflow_gap(e: &KernelError) -> bool {
-        e.failed_or_refused() && e.to_string().contains("row BL16")
+    /// The row is read from the failure's code (`row`), read right after the call: the error's
+    /// words no longer carry scx's row (Test change, round 24: row codes are kept out of the
+    /// user's words, in the log and the code alone).
+    fn scx_overflow_gap(e: &KernelError, row: Option<&str>) -> bool {
+        e.failed_or_refused() && row == Some("BL16")
+    }
+
+    /// The row of the last failed kernel call on this thread ([`crate::failure::last`]).
+    fn last_row() -> Option<String> {
+        crate::failure::last().and_then(|c| c.row)
     }
 
     /// The chamfer `d` of the boss's base edge on the rounded plate, each foot the straight
@@ -2397,14 +2405,16 @@ mod tests {
         let (sin, cos) = wedge.to_radians().det_sin_cos();
         let mut last = before;
         for d in [9.0, 9.9, 10.1, 12.0] {
+            crate::failure::clear();
             let plain = chamfer(&body, &[WALL_EDGE], d);
+            let plain_row = last_row();
             let out = chamfer_carrying_face(&body, &[WALL_EDGE], d).unwrap_or_else(|e| panic!("{wedge}°, {d}: {e}"));
             match plain {
                 Ok(plain) if d < 10.0 => {
                     assert_eq!(crate::encode_native_body(&out).unwrap(), crate::encode_native_body(&plain).unwrap(), "{wedge}°, {d}")
                 }
                 // scx does not build the concave chain's overflow (BL16): carrying the top on does.
-                Err(e) if d > 10.0 && scx_overflow_gap(&e) => {}
+                Err(e) if d > 10.0 && scx_overflow_gap(&e, plain_row.as_deref()) => {}
                 other => panic!("{wedge}°, {d}: the plain chamfer gave {:?}", other.map(|_| ())),
             }
             let tip = (d - 10.0).max(0.0);
@@ -2425,7 +2435,9 @@ mod tests {
         crate::test_repro::dump(&case, &[("walled_plate", &body)]);
         for c in [10.01, 10.02, 12.0] {
             let r = c * half.det_tan();
+            crate::failure::clear();
             let plain = fillet(&body, &[WALL_EDGE], r);
+            let plain_row = last_row();
             // in the 60° wedge the ball 12 from the edge reaches the top's sharp end and rolls on it
             let onto_edge = wedge == 60.0 && c == 12.0;
             match &plain {
@@ -2433,7 +2445,7 @@ mod tests {
                 // scx builds the round run on past the top's end itself (before the port to scx,
                 // the old kernel sized it too large): the body checked below is scx's
                 Ok(_) => {}
-                Err(e) if !onto_edge && scx_overflow_gap(e) => {}
+                Err(e) if !onto_edge && scx_overflow_gap(e, plain_row.as_deref()) => {}
                 other => panic!("{wedge}°, r {r}: the plain round gave {:?}", other.as_ref().map(|_| ())),
             }
             let (out, gone) = fillet_removing(&body, &[WALL_EDGE], r, FilletTurn::Mitre).unwrap_or_else(|e| panic!("{wedge}°, r {r}: {e}"));

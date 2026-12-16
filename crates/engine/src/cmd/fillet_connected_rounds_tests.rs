@@ -346,7 +346,7 @@ fn a_failures_class_reaches_the_timeline_json() {
     }
     // a kernel class reaches the reply as the code names it, never as `unclassed`
     for class in ["refusal", "defect", "port_failure"] {
-        let code = solidcraft_kernel::ErrorCode { call: "blend".into(), kind: 6, operation: "blend::op".into(), class: class.into() };
+        let code = solidcraft_kernel::ErrorCode { call: "blend".into(), kind: 6, operation: "blend::op".into(), class: class.into(), row: None };
         let reply = crate::schema::inspect::ErrorCodeReply::from(&code);
         assert_eq!(json!(reply)["class"], class);
     }

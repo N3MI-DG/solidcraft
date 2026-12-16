@@ -19,6 +19,9 @@ pub struct FailureCode {
     pub operation: &'static str,
     /// The kernel's class of the error, as the kernel gives it.
     pub class: ErrorClass,
+    /// The kernel's own row for the case that failed (scx's plan row, `"BL16"`), where it names
+    /// one: for reports and logs, never the user's words.
+    pub row: Option<&'static str>,
 }
 
 impl FailureCode {

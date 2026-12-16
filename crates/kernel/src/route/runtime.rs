@@ -99,7 +99,7 @@ pub fn guarded_refusable<T, R: std::fmt::Display>(
     let done = crate::guard(call, || Ok(f()))?;
     match &done {
         Ok(_) => FAILURE.with(|c| c.set(None)),
-        Err(_) => record_failure(FailureCode { call, kind: FailureCode::OPS, operation: kind, class: ErrorClass::Refusal }),
+        Err(_) => record_failure(FailureCode { call, kind: FailureCode::OPS, operation: kind, class: ErrorClass::Refusal, row: None }),
     }
     Ok(done)
 }
