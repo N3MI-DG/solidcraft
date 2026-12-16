@@ -4018,8 +4018,9 @@ mod tests {
         let e = fillet(&case, &[top], 7.0).unwrap_err();
         assert!(matches!(e, KernelError::TooLarge(_)), "{e}");
         let e = e.to_string();
-        // scx names a point of the crossing, by the hollow's corner edge (y 30, z 40).
-        assert!(e.contains("into the hollow at (") && e.contains("29.950, 39.950) and open the part"), "{e}");
+        // scx names a point of the crossing, by the hollow's corner edge (y 30, z 40), and the
+        // cause in the pin's words (sc-911 G5 [113]).
+        assert!(e.contains("allow, at (") && e.contains("29.950, 39.950): the blend would break through a wall into the hollow behind it"), "{e}");
         // The refusal names the radius it opens at, 4 + 2 sqrt2 to the micrometre, so a fillet
         // feature searches for the largest that fits from there.
         let named = named_fit(&e).unwrap();
