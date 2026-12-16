@@ -350,10 +350,14 @@ pub(crate) fn keep_camera(app: &mut SolveApp) {
     }
 }
 
-/// How far the meshing is: bodies done, and of how many.
+/// How far the meshing is: bodies done, and of how many, for as long as it is [`active`]. The
+/// meshing row ends before that, once every body is drawn for good, while the reference meshes
+/// picks read are still being made (decision 42), so this does not read [`stages`].
 #[cfg(test)]
 pub(crate) fn progress(app: &SolveApp) -> Option<(usize, usize)> {
-    stages(app).map(|(_, done, total)| (done, total))
+    let m = app.open_meshing.as_ref().filter(|m| !m.complete)?;
+    let total = m.world.bodies.len();
+    Some((m.done.load(Ordering::Acquire).min(total), total))
 }
 
 /// How far the meshing is through its two stages: bodies drawn (from their sampled display or

@@ -878,7 +878,9 @@ fn a_body_whose_sampled_display_takes_past_its_budget_is_drawn_proved() {
     assert!(last.0 >= first.0 && last == (4, 4), "the row went to its end: {first:?} -> {last:?}");
     assert!(block.sampled_display_made(q).is_some(), "the other body drawn from its sampled display");
     assert!(sphere.sampled_display_made(q).is_none(), "the stuck one never kept one");
-    assert!(sphere.proved_display_made(q, false), "it is drawn proved");
+    // Drawn from its proved display. The row ends once every body is drawn for good, before the
+    // reference mesh picks read is made (decision 42), so the reference mesh is not asked here.
+    assert!(sphere.plan_mesh_in_place_made(q), "it is drawn proved");
     // Past its budget the stuck worker is left running, and counted.
     let began = std::time::Instant::now();
     while solidcraft_engine::doc::abandoned_sampled_displays() == before {

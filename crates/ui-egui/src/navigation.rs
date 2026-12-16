@@ -2983,8 +2983,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        let _ =
-            ctx.run_ui(raw, |ui| {
+        ctx.run_ui(raw, |ui| {
                 assert_eq!(super::modifier_wheel(ui.ctx(), 600.0, |m| m.matches_exact(egui::Modifiers::ALT)), 1.5);
                 ui.input(|i| {
                     assert!(i.events.iter().any(
@@ -2993,10 +2992,14 @@ mod tests {
                     assert!(i.events.iter().any(|e| matches!(e, egui::Event::MouseWheel { delta, .. } if delta.x == 1.0 && delta.y == 0.0)));
                     assert!(i.events.iter().any(|e| matches!(e, egui::Event::Zoom(f) if *f == 1.2)));
                 });
-            });
-        let _ = ctx.run_ui(Default::default(), |ui| {
+            })
+            .textures_delta
+            .clear();
+        ctx.run_ui(Default::default(), |ui| {
             assert_eq!(super::modifier_wheel(ui.ctx(), 600.0, |_| true), 0.0, "no smoothed replay");
-        });
+        })
+        .textures_delta
+        .clear();
     }
 
     use solidcraft_engine::geom::prelude::*;

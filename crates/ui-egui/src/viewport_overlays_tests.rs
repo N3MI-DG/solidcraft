@@ -2348,7 +2348,7 @@ fn analysis_status_escape_owner_survives_egui_layout_repasses() {
         // One tap, like ui.key, rather than a held Escape that makes the next press a repeat.
         let mut escape = crate::test_support::key(egui::Key::Escape);
         escape.push(egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: false, repeat: false, modifiers: Default::default() });
-        let _output = h.ctx.run_ui(
+        let mut output = h.ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(h.ctx.content_rect()),
                 time: Some(h.ctx.input(|input| input.time) + 1.0 / 60.0),
@@ -2365,6 +2365,7 @@ fn analysis_status_escape_owner_survives_egui_layout_repasses() {
                 }
             },
         );
+        output.textures_delta.clear();
         assert!(passes >= 2, "the frame must actually repeat its layout");
         assert_eq!(h.app.session.status_items(), before, "{owner} owns one Escape over every pass");
         assert!(!h.app.prefs_window.shell.open && h.app.dialog.is_none() && h.app.tool.is_none() && !h.app.ui.palette_open);
@@ -2487,7 +2488,7 @@ fn analysis_escape_relayout_frame(h: &mut Harness, mut first_pass: impl FnMut(&c
     let mut tap = crate::test_support::key(egui::Key::Escape);
     tap.push(egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: false, repeat: false, modifiers: Default::default() });
     let mut passes = 0;
-    let _output = ctx.run_ui(
+    let mut output = ctx.run_ui(
         egui::RawInput {
             screen_rect: Some(ctx.content_rect()),
             time: Some(ctx.input(|input| input.time) + 1.0 / 60.0),
@@ -2505,6 +2506,7 @@ fn analysis_escape_relayout_frame(h: &mut Harness, mut first_pass: impl FnMut(&c
             }
         },
     );
+    output.textures_delta.clear();
     assert!(passes >= 2, "the policy transition must actually cross a layout re-pass");
 }
 
