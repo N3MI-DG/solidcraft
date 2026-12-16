@@ -161,7 +161,7 @@ fn renamed(what: &str, made: Arc<dyn HeldBody>, numbers: Option<&[Vec<usize>]>, 
             prov.origins = out;
         }
     }
-    made_from_nothing(what, Body::of_scx(ScxBody { body: Arc::clone(b.shared()), history, ids: std::sync::OnceLock::new(), joins: std::sync::OnceLock::new(), display_holes: Arc::default() }))
+    made_from_nothing(what, Body::of_scx(ScxBody { body: Arc::clone(b.shared()), history, ids: std::sync::OnceLock::new(), joins: std::sync::OnceLock::new(), display_holes: Arc::default(), folded: b.folded.clone() }))
 }
 
 /// `body`, `what` made from no operands, with the history scx gave it as the body's own

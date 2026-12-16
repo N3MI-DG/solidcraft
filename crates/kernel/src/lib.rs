@@ -13,6 +13,12 @@
 mod dome;
 pub mod lip_refusal;
 pub use lip_refusal::LipRefusal;
+
+/// The refusal of a sweep whose walls fold through themselves round a bend tighter than its
+/// profile reaches, used other than as a cut (a join, an intersect or a new body): only a cut
+/// takes such a sweep (`scx_paths::combine_folded`, sc-911 G16).
+pub const FOLDED_SWEEP: &str =
+    "the swept body folds through itself where the path bends tighter than the profile reaches; use a smaller profile, a path with gentler bends, or a cut";
 pub mod assemble;
 pub mod bead;
 /// The scx kernel: bodies scx holds ([`scx::ScxBody`]) and the operations SolidCraft runs on it.

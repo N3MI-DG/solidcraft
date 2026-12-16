@@ -301,8 +301,13 @@ pub(crate) fn sweep_joined(
         // faces by role (the body carries no history).
         let route = scx_paths::PointPath { pieces: vec![scx_paths::PathPiece::Segs(segs.clone())] };
         let mut budget = crate::scx::budget();
-        let made = scx_paths::sweep_point_path_joined(&profile, joins, &frame, &route, &frame_kind, cx, &mut budget).map_err(|e| path_sweep_refused(&e))?;
-        Ok(held(ScxBody::hold(made.body)))
+        let made = scx_paths::sweep_point_path_with(&profile, joins, &frame, &route, &frame_kind, scx_paths::SweepFold::Allow, cx, &mut budget).map_err(|e| path_sweep_refused(&e))?;
+        if made.faces.folds.is_empty() {
+            return Ok(held(ScxBody::hold(made.body)));
+        }
+        let mut body = ScxBody::hold(made.body.clone());
+        body.folded = Some(Arc::new(made));
+        Ok(held(body))
     })
 }
 

@@ -58,6 +58,9 @@ pub struct ScxBody {
     /// (scx PF2907): kept with the body, and shared by its clones, so the UI can say it is drawn
     /// with holes ([`crate::Body::display_holes`]).
     pub(crate) display_holes: Arc<std::sync::Mutex<crate::mesh_cache::DisplayHoles>>,
+    /// A sweep whose walls fold through themselves round a bend tighter than the profile
+    /// (`scx_paths::SweepFold::Allow`): only a cut may take it, by `scx_paths::combine_folded`.
+    pub(crate) folded: Option<Arc<scx_make::Made<scx_paths::PathSwept>>>,
 }
 
 /// A body's live face, edge and vertex ids in id order ([`ScxBody::ids`]). SolidCraft's face,
@@ -96,12 +99,12 @@ pub(crate) fn failed(stage: &str, e: impl std::fmt::Display) -> BackendError {
 impl ScxBody {
     /// The scx body as SolidCraft holds it, with no history.
     pub(crate) fn hold(body: scx_brep::Brep) -> ScxBody {
-        ScxBody { body: Arc::new(body), history: None, ids: std::sync::OnceLock::new(), joins: std::sync::OnceLock::new(), display_holes: Arc::default() }
+        ScxBody { body: Arc::new(body), history: None, ids: std::sync::OnceLock::new(), joins: std::sync::OnceLock::new(), display_holes: Arc::default(), folded: None }
     }
 
     /// The scx body as SolidCraft holds it, with the history of the operation that made it.
     pub(crate) fn hold_with(body: scx_brep::Brep, history: Option<HeldHistory>) -> ScxBody {
-        ScxBody { body: Arc::new(body), history, ids: std::sync::OnceLock::new(), joins: std::sync::OnceLock::new(), display_holes: Arc::default() }
+        ScxBody { body: Arc::new(body), history, ids: std::sync::OnceLock::new(), joins: std::sync::OnceLock::new(), display_holes: Arc::default(), folded: None }
     }
 
     /// The body's live ids in id order: what SolidCraft's face, edge and vertex indices index.
@@ -126,7 +129,7 @@ impl ScxBody {
     /// The same scx body as a SolidCraft body (no history), for the queries SolidCraft resolves
     /// picks with.
     pub(crate) fn as_body(&self) -> crate::Body {
-        crate::Body::of_scx(ScxBody { body: Arc::clone(&self.body), history: None, ids: self.ids.clone(), joins: self.joins.clone(), display_holes: Arc::clone(&self.display_holes) })
+        crate::Body::of_scx(ScxBody { body: Arc::clone(&self.body), history: None, ids: self.ids.clone(), joins: self.joins.clone(), display_holes: Arc::clone(&self.display_holes), folded: self.folded.clone() })
     }
 }
 
@@ -474,6 +477,20 @@ impl HeldKernel for ScxKernel {
             // Two sheets meet in curves: their intersection has no faces.
             if sheet_a && sheet_b && op == scx_boolean::BooleanOp::Intersect {
                 return Ok(None);
+            }
+            if let Some(tool) = &b.folded {
+                let done = with_cx(|cx| scx_paths::combine_folded(&a.body, tool, op, cx)).map_err(|e| match e {
+                    scx_paths::PathSweepCause::Folds(_) => BackendError::Invalid(crate::FOLDED_SWEEP.into()),
+                    e => failed("boolean of a folded sweep", format!("{e:?}")),
+                })?;
+                removed_notices(&done.report.warnings);
+                if done.body.faces().len() == 0 {
+                    return Ok(None);
+                }
+                let (body, changes) = split_crease_turns(done.body, done.changes);
+                let mut made = ScxBody::hold(body);
+                made.history = Some(history::of(&made, &changes, &[a, b]));
+                return Ok(Some(held(made)));
             }
             let done = with_cx(|cx| {
                 let (sa, sb) = squeezed_operands(&a.body, &b.body, cx).map_err(|e| failed("boolean: squeezing the operands", e))?;

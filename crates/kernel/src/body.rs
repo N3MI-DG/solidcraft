@@ -192,6 +192,13 @@ impl Body {
         self.scx_held().map(crate::scx::ScxBody::brep)
     }
 
+    /// Whether this body is a sweep whose walls fold through themselves round a bend tighter
+    /// than its profile reaches (`scx_paths::SweepFold::Allow`): only a cut may take it
+    /// ([`crate::FOLDED_SWEEP`] otherwise).
+    pub fn is_folded_sweep(&self) -> bool {
+        self.held.as_deref().and_then(|h| h.as_any().downcast_ref::<crate::scx::ScxBody>()).is_some_and(|b| b.folded.is_some())
+    }
+
     /// The scx body as SolidCraft holds it (its body, history and ids), for kernel code that
     /// calls scx directly; refused as [`Body::scx`] refuses.
     pub fn scx_held(&self) -> Result<&crate::scx::ScxBody> {

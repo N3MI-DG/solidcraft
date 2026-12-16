@@ -13360,6 +13360,10 @@ fn apply_traced_with(
         if op == Operation::Cut || op == Operation::Intersect {
             return Err(empty_boolean_targets(doc, state, f, &tools, targets.is_empty()));
         }
+        // A sweep that folds through itself is taken by a cut only (sc-911 G16).
+        if tools.iter().any(|t| t.body.is_folded_sweep()) {
+            return Err(DocError::Invalid(kernel::FOLDED_SWEEP.into()));
+        }
         for (k, t) in tools.into_iter().enumerate() {
             let name = new_name(state, f, name_slots.get(k).copied().unwrap_or(k));
             // A standalone pipe or sphere, including a patterned or mirrored copy, still answers
