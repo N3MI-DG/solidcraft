@@ -168,7 +168,7 @@ fn classify(body: &Body, mesh: &Mesh) -> Flags {
         } else {
             joins.push(current);
             let Join { smooth: g2, crease, tangent } = proved.get(current).copied().unwrap_or_default();
-            if let (true, Some(flag)) = (g2, smooth.get_mut(current)) {
+            if let (true, Some(flag)) = (g2 && one_kind(brep, ids, current), smooth.get_mut(current)) {
                 *flag = true;
             }
             if let (true, Some(flag)) = (tangent, tangent_joins.get_mut(current)) {
@@ -182,6 +182,25 @@ fn classify(body: &Body, mesh: &Mesh) -> Flags {
     }
     whole_joins(brep, ids, &joins, &mut smooth);
     Flags { smooth, sharp, tangent: tangent_joins }
+}
+
+/// Whether edge `e`'s faces are of one kind: all analytic (plane, cylinder, cone, sphere, torus)
+/// or all free-form. Only such a join is hidden as smooth (pieces of one analytic surface, or of
+/// one sweep or spline). A free-form face meeting an analytic one with G2 is a curvature-
+/// continuous round or loft ending on the part's own faces: a feature line, drawn (the pin's
+/// rule, SolidCraft a7fa6d70729 "a G2 round's boundary on a plane or a cylinder is drawn").
+fn one_kind(brep: &Brep, ids: &crate::scx::Ids, e: usize) -> bool {
+    use scx_surface::Surface;
+    let Some(edge) = ids.edges.get(e).and_then(|&id| brep.edge(id)) else { return true };
+    let kinds: Vec<Option<bool>> = edge
+        .fins()
+        .map(|f| {
+            brep.face(f.face).map(|face| {
+                matches!(face.surface(), Surface::Plane(_) | Surface::Cylinder(_) | Surface::Cone(_) | Surface::Sphere(_) | Surface::Torus(_))
+            })
+        })
+        .collect();
+    kinds.windows(2).all(|w| matches!(w, [Some(a), Some(b)] if a == b))
 }
 
 /// The most pairs of edge ends [`whole_joins`] compares.

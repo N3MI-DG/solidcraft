@@ -23551,7 +23551,24 @@ mod tests {
                     && mesh.smooth_edges[i]
             })
             .count();
-        assert!(thread_joins > 0, "the thread's cylinder-with-cylinder joins are smooth");
+        // Test change (round 25, sc-911 G21 [216]): the pin's screw sweep broke each root and
+        // crest cylinder every half turn (its bounded cylinder's domain), so the thread had
+        // cylinder-with-cylinder joins to hide and this asserted `thread_joins > 0`. scx's screw
+        // builds each such cylinder as one periodic face (scx_make::screw, PF1713: no construction
+        // splits), so what it builds is: no edge between two faces of one cylinder, and so no
+        // smooth thread join on the root or crest radius.
+        let brep = body.body.scx().unwrap();
+        let split_cylinders = brep
+            .edges()
+            .filter(|e| {
+                let faces: Vec<_> = e.fins().map(|f| f.face).collect();
+                let [a, b] = faces[..] else { return false };
+                let (Some(fa), Some(fb)) = (brep.face(a), brep.face(b)) else { return false };
+                a != b && matches!(fa.surface(), scx_surface::Surface::Cylinder(_)) && fa.surface() == fb.surface()
+            })
+            .count();
+        assert_eq!(split_cylinders, 0, "every cylinder of the thread is one face");
+        assert_eq!(thread_joins, 0, "no join between pieces of one root or crest cylinder");
         for i in (0..mesh.edges.len()).filter(|&i| mesh.smooth_edges[i] && mesh.edges[i].iter().all(|p| p.z < 9.)) {
             assert!(!mesh.shaded_edge_visible(i), "smooth thread join {i} stays hidden");
         }
