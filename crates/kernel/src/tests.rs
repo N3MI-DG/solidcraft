@@ -125,6 +125,35 @@ fn chamfer_never_removes_a_joined_bar() {
     }
 }
 
+/// HIDES? check for solidcorex (exact-value tests, round 26): beside `chamfer_never_removes_a_joined_bar`
+/// (ignored: solidcore refused d >= 1 by its crease trim, scx has no such refusal). Whether scx
+/// takes the bar away instead (T-5609, the user's report): at d 1.0 and 1.2 the chamfer is either
+/// refused, or built with the bar kept (the top at z 14 and the bar's inside point (0, -1.6, 12)
+/// solid), one lump, passing the full check, and removing no more than the rim's chamfer can:
+/// its triangle d^2/2 round the rim, d^2/2 x 2 pi x 5. What each size did is printed for the
+/// report.
+#[test]
+fn chamfer_never_removes_a_joined_bar_geometry_check() {
+    let body = tube_with_a_bar_on_top();
+    let before = measure(&body).unwrap().volume;
+    let rim = [Vec3::new(0.0, 5.0, 10.0)];
+    for d in [1.0, 1.2] {
+        match chamfer_carrying_face(&body, &rim, d) {
+            Err(e) => eprintln!("joined bar geometry check: d {d} refused: {e}"),
+            Ok(b) => {
+                let m = measure(&b).unwrap();
+                eprintln!("joined bar geometry check: d {d} built, {} faces, volume {} of {before}", b.face_count(), m.volume);
+                assert!((m.bbox.max.z - 14.0).abs() < 1e-6, "{d}: the bar is gone: {:?}", m.bbox);
+                assert!(b.contains(Vec3::new(0.0, -1.6, 12.0)), "{d}: the bar is gone");
+                assert_eq!(b.lumps().unwrap().len(), 1, "{d}: the bar came apart from the tube");
+                assert_eq!(crate::full_check_findings(&b).unwrap(), None, "{d}");
+                let most = 0.5 * d * d * 2.0 * PI * 5.0;
+                assert!(m.volume < before && m.volume > before - most, "{d}: {} of {before}", m.volume);
+            }
+        }
+    }
+}
+
 #[test]
 fn box_fillet_cut_volume() {
     let b = box_solid(Vec3::ZERO, Vec3::new(40.0, 30.0, 20.0)).unwrap();
