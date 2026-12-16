@@ -287,9 +287,11 @@ pub fn memory_short(path: &str, size: u64) -> Option<(u64, u64)> {
 /// always opened, from the app, scripts, the control channel and the CLI alike.
 pub fn memory_warning(path: &str, size: u64) -> Option<String> {
     let (needed, available) = memory_short(path, size)?;
+    // SolidCraft's own words for scx's `Limit::NeedsMemory` (the pin's), whole MB as scx counts them.
     let message = format!(
-        "{}; opening it anyway, but SolidCraft may slow down or run out of memory",
-        scx_p21::P21Error::from(scx_p21::Limit::NeedsMemory { needed: needed as usize, available: available as usize })
+        "STEP file needs about {} MB of memory to read, more than the {} MB available for it; opening it anyway, but SolidCraft may slow down or run out of memory",
+        needed >> 20,
+        available >> 20
     );
     log::warn!("{path}: {message}");
     Some(message)
