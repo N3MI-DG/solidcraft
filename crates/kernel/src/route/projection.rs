@@ -246,111 +246,47 @@ pub fn projected_edge_within(
 const TIDY_COINCIDE: f64 = 1e-9;
 
 /// The projected pieces of one stretch of an edge, tidied: a point (an edge seen end on)
-/// dropped, then as [`tidy_silhouette`].
+/// dropped, then as [`tidy_silhouette`] (`scx_planar::tidy::tidy_stretch`, the pin's).
 ///
 /// # Errors
 ///
-/// A rational Bézier piece, which scx's tidy does not read.
+/// A piece scx's tidy does not read (a rational Bézier past degree 2).
 pub fn tidy_stretch(geom: Vec<OutlinePiece>) -> Result<Vec<Seg2>, ProjectionRefused> {
-    let kept = geom.into_iter().filter(|g| !is_point(g)).collect();
-    tidy_silhouette(kept)
+    sketch_segments(scx_planar::tidy::tidy_stretch(geom, TIDY_COINCIDE).map_err(refused)?)
 }
 
-/// One silhouette's pieces, tidied, as sketch segments: a conic seen edge on as its line,
-/// circular conics as arcs of their circle, arcs of one circle that follow each other joined
-/// (a run that closes as the whole circle) (`scx_planar::tidy::round_conics`). Pieces the tidy
-/// leaves as they are come back as given.
+/// One silhouette's pieces, tidied, as sketch segments: a conic seen edge on as the line it
+/// covers, circular conics as arcs of their circle, arcs of one circle that follow each other
+/// joined (a run that closes as the whole circle); every other piece as it was given
+/// (`scx_planar::tidy::tidy_silhouette`, the pin's). scx computes; this only converts.
 ///
 /// # Errors
 ///
-/// A rational Bézier piece, which scx's tidy does not read.
+/// A piece scx's tidy does not read (a rational Bézier past degree 2).
 pub fn tidy_silhouette(geom: Vec<OutlinePiece>) -> Result<Vec<Seg2>, ProjectionRefused> {
-    let geom: Vec<OutlinePiece> = geom.into_iter().map(edge_on_as_line).collect();
-    let segments = geom.iter().map(segment_of).collect::<Result<Vec<_>, _>>()?;
-    let rounded = scx_planar::tidy::round_conics(segments.clone(), TIDY_COINCIDE);
-    // A piece the tidy left alone is given back as it came; one it changed is an arc or a
-    // circle, which a sketch segment holds.
-    let mut out = Vec::with_capacity(rounded.len());
-    let mut from = 0;
-    for piece in &rounded {
-        if let Some(k) = segments.iter().skip(from).position(|s| s == piece) {
-            let k = from + k;
-            from = k + 1;
-            if let Some(g) = geom.get(k) {
-                out.push(seg2_of_piece(g)?);
-                continue;
-            }
-        }
-        out.push(crate::scx_values::seg2_of(piece).ok_or_else(|| refused(format!("a tidied {} has no sketch segment", piece.kind())))?);
+    sketch_segments(scx_planar::tidy::tidy_silhouette(geom, TIDY_COINCIDE).map_err(refused)?)
+}
+
+/// scx's tidied segments as sketch segments (an ellipse arc as its conic arcs).
+fn sketch_segments(segments: Vec<scx_planar::Segment>) -> Result<Vec<Seg2>, ProjectionRefused> {
+    let mut out = Vec::with_capacity(segments.len());
+    for s in &segments {
+        out.extend(crate::prism::loose::segment(s).map_err(refused)?);
     }
     Ok(out)
 }
 
-/// Whether the piece is a point: every control point within the coincidence of its start.
-fn is_point(g: &OutlinePiece) -> bool {
-    use scx_planar::Curve2;
-    let all_at = |ps: &[Point2]| ps.first().is_none_or(|&a| ps.iter().all(|p| p.distance(a) <= TIDY_COINCIDE));
-    match g {
-        Curve2::Line { start, end } => all_at(&[*start, *end]),
-        Curve2::Conic { start, apex, end, .. } => all_at(&[*start, *apex, *end]),
-        Curve2::Bezier { points, .. } => all_at(points),
-        _ => false,
-    }
-}
-
-/// A conic whose apex lies on its chord (seen edge on) as the line of its chord.
-fn edge_on_as_line(g: OutlinePiece) -> OutlinePiece {
-    use scx_planar::Curve2;
-    match g {
-        Curve2::Conic { start, apex, end, .. } => {
-            let chord = end - start;
-            let len = chord.length();
-            let r = apex - start;
-            let off = if len > 0.0 { (r.x * chord.y - r.y * chord.x).abs() / len } else { apex.distance(start) };
-            if off <= TIDY_COINCIDE { Curve2::Line { start, end } } else { g }
-        }
-        other => other,
-    }
-}
-
-/// The piece as scx's checked segment, for the tidy.
-fn segment_of(g: &OutlinePiece) -> Result<scx_planar::Segment, ProjectionRefused> {
-    use scx_planar::{Curve2, Segment};
-    let unread = || refused("an outline piece scx's tidy does not read");
-    match g {
-        Curve2::Line { start, end } => Ok(Segment::Line { start: *start, end: *end }),
-        Curve2::Conic { start, apex, end, weight } => Segment::conic(*start, *apex, *end, *weight).ok_or_else(unread),
-        Curve2::Bezier { points, weights } if weights.iter().all(|w| *w == 1.0) => match points.as_slice() {
-            [a, b] => Ok(Segment::Line { start: *a, end: *b }),
-            [a, apex, b] => Segment::conic(*a, *apex, *b, 1.0).ok_or_else(unread),
-            [a, c1, c2, b] => Ok(Segment::Cubic { start: *a, c1: *c1, c2: *c2, end: *b }),
-            more => Segment::bezier(more).ok_or_else(unread),
-        },
-        _ => Err(unread()),
-    }
-}
-
-/// The piece as a sketch segment, as it is.
-fn seg2_of_piece(g: &OutlinePiece) -> Result<Seg2, ProjectionRefused> {
-    use scx_planar::Curve2;
-    let v = |p: Point2| Vec2::new(p.x, p.y);
-    match g {
-        Curve2::Line { start, end } => Ok(Seg2::Line { a: v(*start), b: v(*end) }),
-        Curve2::Conic { start, apex, end, weight } => Ok(Seg2::Conic { a: v(*start), apex: v(*apex), b: v(*end), w: *weight }),
-        Curve2::Bezier { points, .. } => match points.as_slice() {
-            [a, b] => Ok(Seg2::Line { a: v(*a), b: v(*b) }),
-            [a, c1, c2, b] => Ok(Seg2::Cubic { p0: v(*a), p1: v(*c1), p2: v(*c2), p3: v(*b) }),
-            more if more.len() <= solidcraft_values::MAX_BEZIER_CTRL => {
-                let mut p = [Vec2::ZERO; solidcraft_values::MAX_BEZIER_CTRL];
-                for (slot, q) in p.iter_mut().zip(more) {
-                    *slot = v(*q);
-                }
-                let n = u8::try_from(more.len().saturating_sub(1)).map_err(|_| refused("a Bézier piece of too high a degree"))?;
-                Ok(Seg2::Bezier { n, p })
-            }
-            _ => Err(refused("a Bézier piece of too high a degree")),
-        },
-        _ => Err(refused("an outline piece with no sketch segment")),
+/// Indexes, in order, of the straight pieces of `geom` whose two ends lie strictly inside two
+/// different other pieces within `tol` (a partial cylinder seen edge on: its rim's line across
+/// the outline), for the caller to drop (`scx_planar::tidy::interior_line_indexes`, the pin's
+/// `interior_line_indexes`). `None` where there is none, past the pin's cap of pieces, or where
+/// scx gives no answer.
+#[must_use]
+pub fn interior_line_indexes(geom: &[OutlinePiece], tol: f64) -> Option<Vec<usize>> {
+    let mut budget = crate::scx::budget();
+    match scx_planar::tidy::interior_line_indexes(geom, tol, &mut budget) {
+        Ok(v) if !v.is_empty() => Some(v),
+        _ => None,
     }
 }
 
@@ -484,57 +420,19 @@ fn sampled(curve: &scx_hlr::SilhouetteCurve, piece: Extent1d, samples: usize) ->
     (0..=steps).map(|k| curve.point(lo + (hi - lo) * k as f64 / steps as f64)).collect()
 }
 
-/// Whether `p` lies within `tol` of the piece `g`. False where scx does not read the piece or
-/// runs out of work before it decides.
+/// Whether `p` lies within `tol` of the piece `g` (`scx_planar::tidy::near_curve`). False where
+/// scx does not read the piece or runs out of work before it decides.
 pub fn near(g: &OutlinePiece, p: Vec2, tol: f64) -> bool {
-    use scx_planar::Segment;
-    let piece = match g {
-        scx_planar::Curve2::Line { start, end } => Some(Segment::Line { start: *start, end: *end }),
-        scx_planar::Curve2::Conic { start, apex, end, weight } => Segment::conic(*start, *apex, *end, *weight),
-        scx_planar::Curve2::Bezier { points, weights } if weights.iter().all(|w| *w == 1.0) => Segment::bezier(points),
-        _ => None,
-    };
     let mut budget = crate::scx::budget();
-    piece.is_some_and(|s| scx_planar::tidy::near(&s, p2(p), tol, &mut budget).unwrap_or(false))
+    scx_planar::tidy::near_curve(g, p2(p), tol, &mut budget).unwrap_or(false)
 }
 
 /// The pieces, each end within `gap` of an end met before moved onto it, in order: each piece's
-/// start, then its end. scx's rule (`scx_planar::tidy::meet_at_shared_ends`), applied to the
-/// pieces as they are: a line takes its new ends, a conic keeps its apex and weight, and a
-/// Bézier keeps its inner control points.
+/// start, then its end (`scx_planar::tidy::meet_curves_at_shared_ends`): a line takes its new
+/// ends, a conic keeps its apex and weight, and a Bézier keeps its inner control points.
+#[must_use]
 pub fn meet_at_shared_ends(geom: Vec<OutlinePiece>, gap: f64) -> Vec<OutlinePiece> {
-    use scx_planar::Curve2;
-    let mut seen: Vec<Point2> = Vec::new();
-    let mut snap = |p: Point2| {
-        if let Some(&q) = seen.iter().find(|q| q.distance(p) <= gap) {
-            q
-        } else {
-            seen.push(p);
-            p
-        }
-    };
-    geom.into_iter()
-        .map(|piece| match piece {
-            Curve2::Line { start, end } => {
-                let start = snap(start);
-                Curve2::Line { start, end: snap(end) }
-            }
-            Curve2::Conic { start, apex, end, weight } => {
-                let start = snap(start);
-                Curve2::Conic { start, apex, end: snap(end), weight }
-            }
-            Curve2::Bezier { mut points, weights } => {
-                if let Some(first) = points.first_mut() {
-                    *first = snap(*first);
-                }
-                if let Some(last) = points.last_mut() {
-                    *last = snap(*last);
-                }
-                Curve2::Bezier { points, weights }
-            }
-            other => other,
-        })
-        .collect()
+    scx_planar::tidy::meet_curves_at_shared_ends(geom, gap)
 }
 
 /// The pieces, those that coincide within `tol` drawn once.
