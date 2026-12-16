@@ -7,10 +7,11 @@
 //! body it selects, the tolerance heal preference, the check mode and rigor it is read under,
 //! and that identity: other bytes, settings, kernel or source are another entry, so the file is
 //! read again. An import is kept once the check of its parts has ended, unless a token
-//! stopped it: the import as read, with what the check found and the parts it healed. It comes
-//! back as the read did with that check run ended, so the design takes what the check found
-//! and healed as it does when a check ends after a read ([`crate::ImportChecks`]), without
-//! running it again. Bodies are kept in the native B-rep encoding the model cache uses, which
+//! stopped it: the import as read, with what the check found, the parts it healed, and each
+//! body's exact mass properties and tight box. It comes back as the read did with that check run
+//! ended, so the design takes what the check found and healed as it does when a check ends after
+//! a read ([`crate::ImportChecks`]), without running it again, and its bodies' mass and box are
+//! not worked out again. Bodies are kept in the native B-rep encoding the model cache uses, which
 //! gives back each body number for number, and the copies of a part placed more than once
 //! still share one display. An entry that cannot be read back whole is a miss, and the file is
 //! read.
@@ -72,7 +73,8 @@ pub(super) fn find(text: &str, body_index: Option<usize>, heal: bool) -> Option<
 }
 
 /// The bytes' format: a reader of another one finds nothing.
-const MAGIC: &[u8; 8] = b"SCSTEPI2";
+/// 3: bodies keep their exact mass properties and tight bounding box (the pin's #22667).
+const MAGIC: &[u8; 8] = b"SCSTEPI3";
 
 fn key(identity: &str, text: &str, body_index: Option<usize>, heal: bool, mode: &str, rigor: &str) -> String {
     let text = Sha256::digest(text.as_bytes());
@@ -195,6 +197,53 @@ struct KeptHeal {
     face_source: Vec<usize>,
     bytes: u64,
     share: Option<(usize, [[f64; 4]; 4])>,
+    #[serde(default, skip_serializing_if = "KeptMeasure::is_empty")]
+    measure: KeptMeasure,
+}
+
+/// A kept body's exact mass properties and tight box ([`crate::measure_mass`],
+/// [`crate::Body::exact_bounds`]) as raw IEEE-754 bit patterns, so a warm hit gives them back bit
+/// for bit without measuring the body again (the pin's #22667).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct KeptMeasure {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mass_bits: Option<[u64; 5]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bounds_bits: Option<[u64; 6]>,
+}
+
+impl KeptMeasure {
+    fn of(body: &crate::Body) -> Self {
+        let (mass_bits, bounds_bits) = body.cached_measure_bits();
+        Self { mass_bits, bounds_bits }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.mass_bits.is_none() && self.bounds_bits.is_none()
+    }
+
+    fn seed(self, body: &crate::Body) -> Result<()> {
+        if !body.seed_cached_measure_bits(self.mass_bits, self.bounds_bits) {
+            return Err(invalid("body mass properties or bounds"));
+        }
+        Ok(())
+    }
+}
+
+/// Works out the mass properties and tight box of each of `bodies` not measured yet, on the
+/// kernel's threads, so they are kept with the import. A body that cannot be measured is kept
+/// without them (they are worked out when asked for), and its box is still tried.
+fn warm_measures(bodies: &[&crate::Body]) {
+    let to_measure: Vec<&crate::Body> = bodies.iter().copied().filter(|b| !b.is_mesh() && !(b.has_cached_mass() && b.has_cached_exact_bounds())).collect();
+    if to_measure.is_empty() {
+        return;
+    }
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    crate::par::map_on_threads(&to_measure, threads, |b| {
+        if crate::measure_mass(b).is_err() || !b.has_cached_exact_bounds() {
+            let _ = b.exact_bounds();
+        }
+    });
 }
 
 /// An [`ImportedBody`] but its B-rep, which follows the record in the bytes.
@@ -217,6 +266,9 @@ struct KeptBody {
     /// The shared display it shows (an index into [`Kept::shares`]) and where it places it, when
     /// it is a placed copy of a part the import read once.
     share: Option<(usize, [[f64; 4]; 4])>,
+    /// Its exact mass properties and tight box, when they were worked out.
+    #[serde(default, skip_serializing_if = "KeptMeasure::is_empty")]
+    measure: KeptMeasure,
 }
 
 fn invalid(detail: impl std::fmt::Display) -> KernelError {
@@ -255,6 +307,11 @@ impl Shares {
 /// model cache keeps placed copies the same way).
 fn encode_with(read: &StepImport, check: Option<(&[ImportIssue], &[HealedBody])>) -> Result<Vec<u8>> {
     let _span = solidcraft_profile::span("import", "step.keep");
+    let mut all_bodies: Vec<&crate::Body> = read.bodies.iter().map(|b| &b.body).collect();
+    if let Some((_, healed)) = check {
+        all_bodies.extend(healed.iter().map(|h| &h.body));
+    }
+    warm_measures(&all_bodies);
     let mut breps = Vec::new();
     let mut shares = Shares::default();
     let mut bodies = Vec::with_capacity(read.bodies.len());
@@ -275,6 +332,7 @@ fn encode_with(read: &StepImport, check: Option<(&[ImportIssue], &[HealedBody])>
             layer: b.layer.clone(),
             bytes: brep.len() as u64,
             share: shares.of(&b.body),
+            measure: KeptMeasure::of(&b.body),
         });
         breps.push(brep);
     }
@@ -289,6 +347,7 @@ fn encode_with(read: &StepImport, check: Option<(&[ImportIssue], &[HealedBody])>
                     face_source: h.face_source.clone(),
                     bytes: brep.len() as u64,
                     share: shares.of(&h.body),
+                    measure: KeptMeasure::of(&h.body),
                 });
                 breps.push(brep);
             }
@@ -401,6 +460,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<StepImport> {
     let mut bodies = Vec::with_capacity(count);
     for b in kept.bodies {
         let body = shared(body_bodies.next().ok_or_else(|| invalid("a body did not decode"))?, b.share)?;
+        b.measure.seed(&body)?;
         bodies.push(ImportedBody {
             source_item: b.source_item,
             face_origin: b.face_origin,
@@ -425,6 +485,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<StepImport> {
                     return Err(invalid("healed body index"));
                 }
                 let body = shared(heal_bodies.next().ok_or_else(|| invalid("a healed body did not decode"))?, h.share)?;
+                h.measure.seed(&body)?;
                 healed.push(HealedBody { index: h.index, body, face_origin: h.face_origin, face_source: h.face_source });
             }
             ImportChecks::ended(check.issues, healed)
