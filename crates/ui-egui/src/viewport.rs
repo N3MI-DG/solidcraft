@@ -23873,14 +23873,22 @@ mod tests {
         let mut app = arcs_cylinder_app();
         let st = app.session.world_state().unwrap();
         let b = &st.bodies[0];
-        let m = b.mesh();
-        let top = m.edges.iter().position(|e| e.len() > 3 && e.iter().all(|p| (p.z - 20.0).abs() < 1e-6)).unwrap();
-        // The rim is one closed edge round the whole circle.
+        // Test change (round 25, sc-911 G6 [106], swap-time option 1): the highlight draws the
+        // rim from the mesh the model is drawn from (`drawn_mesh`, the sampled display of decision
+        // 42), and picks read the reference mesh (`b.mesh()`, proved). On the pin those were one
+        // mesh; on scx they are two meshes of one rim, so the line count comes from the drawn
+        // mesh and the rim's points and middle (what a pick lands on) from the reference mesh.
+        let reference = b.mesh();
+        let m = drawn_mesh(&app, b);
+        let top = reference.edges.iter().position(|e| e.len() > 3 && e.iter().all(|p| (p.z - 20.0).abs() < 1e-6)).unwrap();
+        // The rim is one closed edge round the whole circle, in both meshes.
+        assert_eq!(reference.circular_rim(top), vec![top]);
         assert_eq!(m.circular_rim(top), vec![top]);
-        let rim = &m.edges[top];
+        let rim = &reference.edges[top];
         assert!(rim.first().zip(rim.last()).is_some_and(|(a, b)| a.dist(*b) < 1e-9));
         assert!(rim.iter().all(|p| (p.x.det_hypot(p.y) - 10.0).abs() < 1e-6));
-        let line_count = rim.len() - 1;
+        assert!(m.edges[top].iter().all(|p| (p.z - 20.0).abs() < 1e-6 && (p.x.det_hypot(p.y) - 10.0).abs() < 1e-6));
+        let line_count = m.edges[top].len() - 1;
         let mid = polyline_mid(rim);
         app.viewport.hover = Some(Hit::Edge { body: b.name.clone(), index: top, mid, point: mid });
         assert_eq!(build_highlight(&app).merged().lines.len(), 2 * line_count * crate::gpu::LINE_SIZE);
@@ -24282,7 +24290,11 @@ mod tests {
         let mut app = arcs_cylinder_app();
         let st = app.session.world_state().unwrap();
         let b = &st.bodies[0];
-        let m = b.mesh();
+        // Test change (round 25, sc-911 G6 [107], swap-time option 1): the hover highlight lights
+        // the wall's triangles of the mesh the model is drawn from (`drawn_mesh`, the sampled
+        // display of decision 42), not the proved reference mesh `b.mesh()`; on the pin those were
+        // one mesh. So the wall, its seam and its triangles are read from the drawn mesh.
+        let m = drawn_mesh(&app, b);
         let seam = m.seams.iter().position(|seam| *seam).unwrap();
         let faces = &m.edge_faces[seam];
         assert_eq!(faces.len(), 1, "the seam is inside the one wall");
