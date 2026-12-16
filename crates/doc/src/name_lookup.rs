@@ -470,6 +470,7 @@ pub(crate) fn locate_projected_edge_from(b: &ModelBody, saved_body: &str, name: 
             .or_else(|| recover_numbered_edge_of_split_face(b, name, near))
             .or_else(|| recover_positional_edge(b, name, near))
             .or_else(|| recover_numbered_rib_edge(b, name, near))
+            .or_else(|| recover_index_named_tool_edge(b, name, near))
             .ok_or(miss)
     })
 }
@@ -980,7 +981,89 @@ pub fn locate_vertex(b: &ModelBody, name: &str, near: Vec3) -> Result<VertexHit,
 /// Find a saved Sketch Project vertex in its body, recovering numbered face pieces when the
 /// faces around it now evaluate whole at the saved point.
 pub(crate) fn locate_projected_vertex(b: &ModelBody, name: &str, near: Vec3) -> Result<VertexHit, String> {
-    locate_vertex(b, name, near).or_else(|miss| recover_numbered_projected_vertex(b, name, near).ok_or(miss))
+    locate_vertex(b, name, near).or_else(|miss| {
+        recover_numbered_projected_vertex(b, name, near).or_else(|| recover_merged_pieces_vertex(b, name, near)).ok_or(miss)
+    })
+}
+
+/// A saved edge between a face and a face a tool without roles made (a thread's groove), named by
+/// that face's place among the feature's faces (`F2:side:l5|F4:face:9`, see
+/// `history_names::derive`). The place is the kernel's face order, which says nothing a later
+/// build keeps: a kernel that builds the tool with fewer or other faces numbers them differently.
+/// The saved point decides: the one exact edge within a pick's reach of it between a face that
+/// answers exactly to the other saved face and a face the same feature named by place.
+fn recover_index_named_tool_edge(b: &ModelBody, name: &str, near: Vec3) -> Option<EdgeHit> {
+    use crate::persistent_name::{Base, EdgeName, FaceName, Role};
+    if b.body.is_mesh() || !near.is_finite() {
+        return None;
+    }
+    let read = EdgeName::parse(name).ok()?;
+    let by_place = |f: &FaceName| match &f.base {
+        Base::Made { feature, role: Role::Index(_) } if f.suffixes.is_empty() => Some(*feature),
+        _ => None,
+    };
+    let [first, second] = read.faces.as_slice() else { return None };
+    let (feature, other) = match (by_place(first), by_place(second)) {
+        (Some(f), None) => (f, second.to_string()),
+        (None, Some(f)) => (f, first.to_string()),
+        _ => return None,
+    };
+    let faces = naming::names(b);
+    let placed = |f: u32| faces.faces.get(f as usize).and_then(|n| FaceName::parse(n).ok()).and_then(|n| by_place(&n)) == Some(feature);
+    let answers = |f: u32| crate::history_names::matches(&faces, f as usize, &other).is_some_and(exactly);
+    let reach = pick_reach(b);
+    let topology = b.body.topology();
+    let mut on = (0..topology.edge_count()).filter(|&i| {
+        let Some([p, q]) = topology.edge_face_pair(i) else { return false };
+        ((answers(p) && placed(q)) || (answers(q) && placed(p)))
+            && solidcraft_kernel::edge_distance(&b.body, i, near).ok().flatten().is_some_and(|d| d <= reach)
+    });
+    let edge = on.next().filter(|_| on.next().is_none())?;
+    Some(EdgeHit { edge, point: near, verified: false, on_point: true })
+}
+
+/// A saved vertex that named two pieces of one face (`F2:side:l2|F2:side:l2#[…]`), where that
+/// face is one face now: a kernel that keeps a periodic face whole across its seam has no edge
+/// there, so the pieces a seam split are one face. Each stem named more than once is read once,
+/// and the saved point decides: the one vertex within a pick's reach of it whose faces answer
+/// exactly to the names so read, each merged stem a single face of the body.
+fn recover_merged_pieces_vertex(b: &ModelBody, name: &str, near: Vec3) -> Option<VertexHit> {
+    if b.body.is_mesh() || !near.is_finite() {
+        return None;
+    }
+    let (wanted, _) = parse_vertex_wanted(name);
+    let mut merged: Vec<String> = Vec::with_capacity(wanted.len());
+    let mut any = false;
+    for part in &wanted {
+        let stem = strip_piece(part);
+        if wanted.iter().filter(|w| strip_piece(w) == stem).count() > 1 {
+            any = true;
+            if faces_with_stem(b, stem).len() != 1 {
+                return None;
+            }
+            if !merged.iter().any(|m| m == stem) {
+                merged.push(stem.to_string());
+            }
+        } else {
+            merged.push(part.clone());
+        }
+    }
+    if !any {
+        return None;
+    }
+    let parsed: Vec<(String, Option<crate::persistent_name::FaceName>)> =
+        merged.iter().map(|w| (w.clone(), crate::persistent_name::FaceName::parse(w).ok())).collect();
+    let vertices = naming::vertex_name_index(b);
+    let faces = naming::names(b);
+    let reach = pick_reach(b);
+    let mut on = vertices.incident.iter().enumerate().filter(|(v, fs)| {
+        b.body.vertex_point(*v).is_some_and(|p| p.is_finite() && p.dist(near) <= reach)
+            && vertex_match(fs, &parsed, |face, (part, read)| crate::history_names::matches_read(&faces, face, part, read.as_ref()))
+                .is_some_and(exactly)
+    });
+    let (vertex, _) = on.next().filter(|_| on.next().is_none())?;
+    let point = b.body.vertex_point(vertex)?;
+    Some(VertexHit { vertex, point, verified: false, on_point: true })
 }
 
 fn recover_numbered_projected_vertex(b: &ModelBody, name: &str, near: Vec3) -> Option<VertexHit> {
