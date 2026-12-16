@@ -36,13 +36,8 @@ pub(super) fn face_normal_in(s: &Session, p: Vec3, body: Option<&str>) -> Option
     if let Some(exact) = exact_plane_normal(&s.model.state(), &name, f) {
         return exact;
     }
-    // A mesh body has no exact faces: its facet's own triangles give the normal.
-    m.triangles
-        .iter()
-        .zip(&m.tri_face)
-        .filter(|(_, tf)| **tf == f)
-        .filter_map(|(t, _)| m.tri(t))
-        .find_map(|[a, b, c]| (b - a).cross(c - a).normalized())
+    // A mesh body has no exact faces: the facet under the pick gives the normal.
+    facet_normal_near(&m, f, p)
 }
 
 /// The outward normal of face `f` of body `name` in `st` from the face's exact plane, as the
@@ -88,13 +83,39 @@ pub(super) fn face_normal_world(s: &Session, p: Vec3) -> Option<Vec3> {
     if let Some(exact) = exact_plane_normal(&world, &name, f) {
         return exact;
     }
-    // A mesh body has no exact faces: its facet's own triangles give the normal.
+    // A mesh body has no exact faces: the facet under the pick gives the normal.
+    facet_normal_near(&m, f, p)
+}
+
+/// The normal of a mesh body's facet under the pick `p`: the triangle of face `f` nearest `p`.
+/// A mesh body's triangles may all be one face, so its first triangle says nothing of the pick
+/// (sc-911 G35a [128]: picks carry intent).
+fn facet_normal_near(m: &Mesh, f: u32, p: Vec3) -> Option<Vec3> {
     m.triangles
         .iter()
         .zip(&m.tri_face)
         .filter(|(_, tf)| **tf == f)
         .filter_map(|(t, _)| m.tri(t))
-        .find_map(|[a, b, c]| (b - a).cross(c - a).normalized())
+        .filter_map(|[a, b, c]| Some((triangle_distance(p, a, b, c)?, (b - a).cross(c - a).normalized()?)))
+        .min_by(|x, y| x.0.total_cmp(&y.0))
+        .map(|(_, n)| n)
+}
+
+/// The distance from `p` to the triangle `a b c` (its closest point: in its plane inside it, else
+/// on its nearest side); `None` for a triangle with no area.
+fn triangle_distance(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Option<f64> {
+    let n = (b - a).cross(c - a).normalized()?;
+    let q = p - n * (p - a).dot(n);
+    let inside = |u: Vec3, v: Vec3| (v - u).cross(q - u).dot(n) >= 0.0;
+    if inside(a, b) && inside(b, c) && inside(c, a) {
+        return Some(q.dist(p));
+    }
+    let side = |u: Vec3, v: Vec3| {
+        let d = v - u;
+        let t = if d.dot(d) > 0.0 { ((p - u).dot(d) / d.dot(d)).clamp(0.0, 1.0) } else { 0.0 };
+        (u + d * t).dist(p)
+    };
+    Some(side(a, b).min(side(b, c)).min(side(c, a)))
 }
 
 /// Is the face at `p` of `body` (any body when `None`) planar (`None`: no face there)? A face
