@@ -291,16 +291,20 @@ impl<'a> Query<'a> {
     /// Where the ray from `o` along `d` meets the faces ahead of `o`, further than `accept` (a
     /// meeting nearer than that is the face the ray starts on) and no further than `reach`
     /// (`f64::INFINITY` for the whole ray): each meeting's distance, face and point, nearest first.
-    /// A `reach` no further than `accept` holds no meeting. scx meets every kind of face exactly,
-    /// so no face is left untested.
+    /// A `reach` no further than `accept` holds no meeting. scx meets every kind of face exactly
+    /// (a certified pick), so a face is left untested only where scx cannot decide the ray there.
     ///
     /// # Errors
-    /// Never on an scx body; kept for callers that read an untested face.
+    /// The index of a face scx could not decide the ray against (`RayUndecided`).
     pub fn ray(&self, o: Vec3, d: Vec3, accept: f64, reach: f64) -> Result<Vec<(f64, usize, Vec3)>, usize> {
-        Ok(self.ray_known(o, d, accept, reach).0)
+        match self.ray_known(o, d, accept, reach) {
+            (_, Some(face)) => Err(face),
+            (hits, None) => Ok(hits),
+        }
     }
 
-    /// As [`Query::ray`]: the meetings, and no untested face.
+    /// As [`Query::ray`]: the meetings, and the face scx could not decide the ray against
+    /// (`BodyqUnsupported::RayUndecided`), untested, with no meetings claimed.
     #[must_use]
     pub fn ray_known(&self, o: Vec3, d: Vec3, accept: f64, reach: f64) -> (Vec<(f64, usize, Vec3)>, Option<usize>) {
         let Some(b) = self.body else { return (Vec::new(), None) };
@@ -311,8 +315,14 @@ impl<'a> Query<'a> {
             return (Vec::new(), None);
         }
         let aperture = Length::from_mm(accept.max(b.resolution().zone().mm()));
-        let Ok(picked) = scx_bodyq::pick(b, p3(o), dir / len, EntityKind::Face, aperture, &mut budget(), &self.stop) else {
-            return (Vec::new(), None);
+        let picked = match scx_bodyq::pick(b, p3(o), dir / len, EntityKind::Face, aperture, &mut budget(), &self.stop) {
+            Ok(picked) => picked,
+            // A face the certified pick could not decide is untested (sc-911 G9), not "nothing
+            // in reach".
+            Err(scx_bodyq::BodyqError::Unsupported(scx_bodyq::BodyqUnsupported::RayUndecided { at: Entity::Face(f) })) => {
+                return (Vec::new(), self.ids().face_index(f));
+            }
+            Err(_) => return (Vec::new(), None),
         };
         let mut hits: Vec<(f64, usize, Vec3)> = picked
             .into_iter()

@@ -410,24 +410,29 @@ fn the_acceptance_stiffened_panel_pairs_its_drafted_walls_and_reports_its_lofts(
         assert!(flat.iter().any(|x| (x - t).abs() < 1e-6), "no flat wall {t} thick: {flat:?}");
     }
     // Only real decisions wait: the pad against the web bay it stands in (two thicknesses over the
-    // pad's footprint), and the web bay under the lofted fairing (a freeform face over it cannot
-    // be ruled out exactly).
+    // pad's footprint), the two pairs that compete. Test change (sc-911 G9 [173]): the web bay
+    // under the lofted fairing is no longer a third, unchecked, decision. Its rays (from the
+    // web's face up, reach 2) meet the fairing only at 12.33, past the reach, and scx's ray test
+    // is a certified pick, so the fairing is proved not to block the bay and the pair is high.
+    // The pin left any freeform face whose control-point box met the ray untested ("unchecked"),
+    // a bound of its test, not of the panel. A face the pick cannot decide is still untested
+    // (`ray_known`'s RayUndecided), so the unchecked note stays possible; here none is due.
     let confidence = |p: &&Value| p.get("confidence").and_then(Value::as_str).map(str::to_string);
     assert!(pairs.iter().all(|p| matches!(confidence(&p).as_deref(), Some("high" | "review"))), "{pairs:?}");
     let review: Vec<&Value> = pairs.iter().filter(|p| confidence(p).as_deref() == Some("review")).collect();
-    assert_eq!(review.len(), 3, "{review:?}");
+    assert_eq!(review.len(), 2, "{review:?}");
     let notes = |p: &Value| {
         p.get("notes")
             .and_then(Value::as_array)
             .map(|n| n.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>())
             .unwrap_or_default()
     };
-    // Three distinct decisions: two pairs that compete (and are not unchecked), and a third,
-    // unchecked, that competes with nothing.
+    // The two pairs that compete, and no pair anywhere is unchecked: every face the analysis
+    // tested for blocking was decided exactly.
     let has = |p: &Value, start: &str| notes(p).iter().any(|n| n.starts_with(start));
     let competing = review.iter().filter(|p| has(p, "competes") && !has(p, "unchecked")).count();
-    let unchecked = review.iter().filter(|p| has(p, "unchecked") && !has(p, "competes")).count();
-    assert!(competing == 2 && unchecked == 1, "{review:?}");
+    let unchecked = pairs.iter().filter(|p| has(p, "unchecked")).count();
+    assert!(competing == 2 && unchecked == 0, "{review:?}");
     // The lofted faces are reported, nothing is left out unaccounted, and no candidate failed.
     let leftovers = a.get("leftovers").and_then(Value::as_array).unwrap_or_else(|| panic!("{a}"));
     let reason = |r: &str| leftovers.iter().filter(|l| l.get("reason").and_then(Value::as_str) == Some(r)).count();
