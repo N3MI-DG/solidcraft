@@ -284,3 +284,77 @@ fn spline_outline_rim_by_two_distances() {
     let expected = base - rim_volume(perimeter, 2.0, 2.0 * 60f64.to_radians().det_tan());
     assert!(rel(volume(&out), expected) < 1e-4, "{} vs {expected}", volume(&out));
 }
+
+/// scx's sphere-ended pin (scx-blend `sc_curved_chamfers::sphere_ended_pin`), standing on Z: a
+/// cylinder of radius 2 from z = -6 to z = 2 + √5, where it meets the sphere of radius 3 about
+/// (0, 0, 2), which caps it at z = 5.
+fn sphere_ended_pin() -> Body {
+    let p = Vec2::new;
+    let end = 2.0 + 5f64.sqrt();
+    let start = 5f64.sqrt().det_atan2(2.0);
+    let segs = vec![
+        Seg2::Line { a: p(0.0, -6.0), b: p(2.0, -6.0) },
+        Seg2::Line { a: p(2.0, -6.0), b: p(2.0, end) },
+        Seg2::Arc { center: p(0.0, 2.0), radius: 3.0, start, sweep: PI / 2.0 - start },
+        Seg2::Line { a: p(0.0, 5.0), b: p(0.0, -6.0) },
+    ];
+    let region = Region2 { outer: Loop2 { segs }, holes: vec![] };
+    // The right plane: sketch x is +Y, sketch y is +Z, so the cap faces up.
+    crate::revolve(&Plane::YZ, &[region], Vec2::ZERO, Vec2::Y, 2.0 * PI).unwrap().pop().unwrap()
+}
+
+/// A shallow distance-and-angle chamfer of the sphere-ended pin's rim (scx CHS1, PF4823): no
+/// chamfer of the asked sizes fits the sphere's curve, so scx builds the pin's chamfer measured on
+/// the straight section, and the feature says so: "built at X instead of Y", the built sizes
+/// those of scx's closed form, never silently another size.
+#[test]
+fn a_chamfer_built_on_its_straight_section_warns_with_the_sizes_built_and_asked() {
+    let pin = sphere_ended_pin();
+    let end = 2.0 + 5f64.sqrt();
+    let (s1, c1) = (1f64.det_sin(), 1f64.det_cos());
+    let rim = Vec3::new(2.0 * c1, 2.0 * s1, end);
+    // The sphere is the rim's face facing up most, so it is the first face (`flip` false): the
+    // distance and the angle are measured on it, as scx's test asks them.
+    for (d, degrees) in [(0.3, 5.0_f64), (1.0, 5.0), (1.0, 15.0)] {
+        let what = format!("{d} at {degrees} degrees");
+        let a = degrees.to_radians();
+        let _ = crate::take_feature_notices();
+        let out = chamfer_sides(&pin, &[rim], d, ChamferSide::Angle(a), false).unwrap();
+        sound(&out);
+        let notices = crate::take_feature_notices();
+        // The built sizes in closed form (scx-blend `a_shallow_angle_on_the_sphere_that_folds_on_
+        // its_curve_keeps_the_straight_section`), in the section's (axial, radial) plane: the
+        // point standing off the cylinder and the sphere by the chamfer's feet, the sphere's foot
+        // `on_sphere`, the cylinder's `(x, 2)`; built: the chord from the rim (end, 2) to the
+        // sphere's foot, and the chamfer line's angle to the sphere's tangent there.
+        let wedge = (-2.0f64 / 3.0).det_acos();
+        let (s, c) = (wedge.det_sin(), wedge.det_cos());
+        let on_cylinder = d * a.det_sin() / (wedge + a).det_sin();
+        let (r_s, r_c) = ((on_cylinder - d * c) / s, (d - on_cylinder * c) / s);
+        let height = 2.0 - r_c;
+        let x = 2.0 + ((3.0 - r_s) * (3.0 - r_s) - height * height).sqrt();
+        let out_to = 3.0 / (3.0 - r_s);
+        let on_sphere = [2.0 + (x - 2.0) * out_to, height * out_to];
+        let built_d = (on_sphere[0] - end).det_hypot(on_sphere[1] - 2.0);
+        let phi = on_sphere[1].det_atan2(on_sphere[0] - 2.0);
+        let (sp, cp) = (phi.det_sin(), phi.det_cos());
+        let line = [x - on_sphere[0], 2.0 - on_sphere[1]];
+        let built_a = (-(line[0] * cp + line[1] * sp)).det_atan2(-line[0] * sp + line[1] * cp).to_degrees();
+        let [notice] = &notices[..] else { panic!("{what}: one notice: {notices:?}") };
+        // "Chamfer at (x, y, z): built at <d> mm, <a>° instead of <d> mm, <a>°, as ..."
+        let sizes = |text: &str| -> (f64, f64) {
+            let (mm, deg) = text.split_once(" mm, ").unwrap_or_else(|| panic!("{what}: {text}"));
+            (mm.parse().unwrap(), deg.trim_end_matches('°').parse().unwrap())
+        };
+        let rest = notice.strip_prefix("Chamfer at (").unwrap_or_else(|| panic!("{what}: {notice}"));
+        let (_, rest) = rest.split_once("): built at ").unwrap_or_else(|| panic!("{what}: {notice}"));
+        let (built, rest) = rest.split_once(" instead of ").unwrap();
+        let (asked, tail) = rest.split_once(", as ").unwrap();
+        assert!(crate::CHAMFER_BUILT_AT.ends_with(tail), "{what}: {notice}");
+        // Shown to 6 decimals: within half a unit of the last.
+        let ((bd, ba), (ad, aa)) = (sizes(built), sizes(asked));
+        assert!((ad - d).abs() <= 5e-7 && (aa - degrees).abs() <= 5e-7, "{what}: asked {asked}");
+        assert!((bd - built_d).abs() <= 5e-7 && (ba - built_a).abs() <= 5e-7, "{what}: built {built}, wants {built_d} mm, {built_a}°");
+        assert!((bd - d).abs() > 1e-3 || (ba - degrees).abs() > 1e-3, "{what}: built at another size than asked");
+    }
+}

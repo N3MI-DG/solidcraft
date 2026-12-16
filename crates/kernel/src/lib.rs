@@ -228,6 +228,7 @@ pub mod watch;
 
 pub use blend::BlendFit;
 pub use blend::ChamferSide;
+pub use scx::ops::blend::CHAMFER_BUILT_AT;
 pub use ops::EndChamfer;
 pub use ops::chamfer_end;
 pub use ops::mirror_symmetric;
@@ -1286,6 +1287,21 @@ pub const STEP_BLOCK_EDGE_OFF_ITS_FACE: &str =
     include_str!(concat!(env!("OUT_DIR"), "/package-inputs/tests/step-regressions/block_edge_off_its_face.step"));
 /// Path for file-based readers of `tests/step-regressions/block_edge_off_its_face.step`.
 pub const STEP_BLOCK_EDGE_OFF_ITS_FACE_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/step-regressions/block_edge_off_its_face.step");
+/// A unit block with one straight edge lifted off its face (scx PF4877,
+/// `scx_check::faulty::edge_off_face`: 10 zones, 1e-5 mm at the default resolution): the
+/// kernel's check fails it (`EdgeOffFace`) at every scope. scx's STEP import heals
+/// [`STEP_BLOCK_EDGE_OFF_ITS_FACE`] (its 2 um gap is within the accuracy a reader may take up),
+/// so a test that wants a body the check fails after it is made takes this one. For tests.
+///
+/// # Errors
+///
+/// The block or the lift refused (neither is expected for a unit block).
+pub fn faulty_block() -> Result<Body> {
+    let good = box_solid(solidcraft_values::Vec3::new(0.0, 0.0, 0.0), solidcraft_values::Vec3::new(1.0, 1.0, 1.0))?;
+    let made = scx_check::faulty::edge_off_face(good.scx()?).map_err(|e| KernelError::Invalid(format!("faulty block: {e}")))?;
+    Ok(Body::of_brep(made.body))
+}
+
 /// Shared compile-time input: `tests/step-conformance/cylinder_seam.step`.
 pub const STEP_CYLINDER_SEAM: &str = include_str!(concat!(env!("OUT_DIR"), "/package-inputs/tests/step-conformance/cylinder_seam.step"));
 /// Path for file-based readers of `tests/step-conformance/cylinder_seam.step`.
