@@ -425,6 +425,8 @@ pub(crate) struct SharedDisplay {
     pub(crate) original: Body,
     meshes: Remembered,
     plans: Remembered<scx_tess::TessPlan>,
+    /// The validity check's plans of the original ([`Body::unmeshed_faces`]), one per tolerance.
+    check_plans: Remembered<scx_tess::TessPlan>,
 }
 
 impl SharedDisplay {
@@ -433,6 +435,7 @@ impl SharedDisplay {
             original: Body { display_of: None, meshes: None, ..original },
             meshes: std::sync::Mutex::new(Vec::new()),
             plans: std::sync::Mutex::new(Vec::new()),
+            check_plans: std::sync::Mutex::new(Vec::new()),
         }
     }
 }
@@ -2627,17 +2630,33 @@ impl Body {
     /// [`Body::unmeshed_faces`], with the plan's error where no plan can be made (every face is
     /// then left out): for the validity report to name it.
     ///
-    /// The coarse plan is a display plan, planned as the pin's mesher plans it: sampled
-    /// (`Proofs::Defer`), not proved (decision 42: the display is never proved). Under Prove a
-    /// face scx's proved refinement cannot hold (a crescent closing tangentially at a cusp, scx
-    /// PF4997, sc-964 [68]) has no triangles though the body is sound; whether the body is valid
-    /// is the check's to say, this counts only faces the display cannot draw.
+    /// The coarse plan is planned as the pin's mesher plans it, sampled (decision 42: the
+    /// display is never proved; [`crate::mesh_cache::check_plan`]). Under Prove a face scx's
+    /// proved refinement cannot hold (a crescent closing tangentially at a cusp, scx PF4997,
+    /// sc-964 [68]) has no triangles though the body is sound. The check's plan is never drawn,
+    /// so it leaves the body's display holes as they are.
     pub(crate) fn unmeshed_faces_or_why(&self) -> Result<usize> {
         if self.is_mesh() {
             return Ok(0);
         }
         let t = MeshTolerance::chord(coarse_tolerance(self.size()));
-        crate::mesh_cache::display_plan_with(self, &t, scx_num::cert::Proofs::Defer).map(|(plan, _)| self.faces_without_triangles(&plan))
+        self.check_plan_untimed(&t).map(|plan| self.faces_without_triangles(&plan))
+    }
+
+    /// The validity check's plan at `t`, routed as [`Body::mesh_plan`] routes a display plan:
+    /// refused for a body another kernel draws from its own triangles (scx has no plan of it; the
+    /// pin asks that kernel), and a rigidly placed copy planned once as its original, moved.
+    fn check_plan_untimed(&self, t: &MeshTolerance) -> Result<std::sync::Arc<scx_tess::TessPlan>> {
+        if crate::mesh_cache::held_triangles(self, t).is_some() {
+            return Err(KernelError::Invalid("drawn from its own kernel's triangles: no display plan".into()));
+        }
+        if let Some((shared, m)) = self.display_of.as_deref()
+            && crate::placement::Rigid::of_matrix(m).is_some()
+        {
+            let plan = remembered(&shared.check_plans, t, || shared.original.check_plan_untimed(t).map(std::sync::Arc::unwrap_or_clone))?;
+            return plan.transformed(&affine_of(m)).map(std::sync::Arc::new).map_err(KernelError::from);
+        }
+        crate::mesh_cache::check_plan(self, t).map(std::sync::Arc::new)
     }
 
     /// How many of the body's faces `plan` gives no triangles.

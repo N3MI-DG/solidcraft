@@ -151,6 +151,23 @@ pub(crate) fn display_plan(body: &Body, t: &MeshTolerance) -> Result<scx_tess::T
 /// `Proofs::Prove`. Under `Proofs::Defer` (PF2835) the NURBS and procedural faces are held by the
 /// sag measured at sample points: such a plan is only drawn ([`crate::SampledDisplay`]).
 pub(crate) fn display_plan_with(body: &Body, t: &MeshTolerance, proofs: scx_num::cert::Proofs) -> Result<(scx_tess::TessPlan, usize)> {
+    let (plan, deferred) = planned(body, t, proofs)?;
+    note_display_holes(body, &plan, proofs);
+    Ok((plan, deferred))
+}
+
+/// The plan the validity check counts undrawable faces on ([`Body::unmeshed_faces`]): the
+/// sampled display plan (`Proofs::Defer`, the plan [`crate::SampledDisplay`] draws), as the pin
+/// counts faces on its sampled mesher's plan (behaviour decision 42). It is never drawn, so it
+/// records no display holes (they stay those of what is drawn); it is counted as a sampled plan.
+pub(crate) fn check_plan(body: &Body, t: &MeshTolerance) -> Result<scx_tess::TessPlan> {
+    let (plan, _) = planned(body, t, scx_num::cert::Proofs::Defer)?;
+    count_plan(body, false);
+    Ok(plan)
+}
+
+/// [`display_plan_with`]'s plan and its deferred proofs, with nothing kept with the body.
+fn planned(body: &Body, t: &MeshTolerance, proofs: scx_num::cert::Proofs) -> Result<(scx_tess::TessPlan, usize)> {
     let brep = body.scx()?;
     let spec = spec(body, brep, t)?;
     let stop = crate::scx::call_stop();
@@ -167,7 +184,6 @@ pub(crate) fn display_plan_with(body: &Body, t: &MeshTolerance, proofs: scx_num:
     for note in display_notes(body, &plan, &plan.unmeshed, &stats.unsampled_edges) {
         log::warn!("display mesh: {note}");
     }
-    note_display_holes(body, &plan, proofs);
     Ok((plan, stats.deferred_sag.len()))
 }
 
