@@ -63,6 +63,15 @@ use crate::mesh_decisions::{module_files, relative, test_only, type_name};
 
 pub const LIST: &str = "xtask/app-geometry.txt";
 
+/// The scx prototype's own baseline (branch `scx-prototype` only, coordinator's ruling in round 25):
+/// one commit, the start of the current integration round. With no `--base`, the prototype is judged
+/// against this commit, NOT against its merge base with main: the port moved geometry between
+/// SolidCraft and scx wholesale, so against main every such site reads as new (273 at round 25),
+/// and those are debt to move into scx helpers over time, not this round's additions. Judged from
+/// here, the prototype adds no new app geometry from one round to the next. Each round moves the
+/// commit to its own start.
+pub const PROTOTYPE_BASE: &str = "xtask/app-geometry-prototype-base.txt";
+
 /// The operations of one site, by name, with how often each is used.
 pub type Ops = BTreeMap<&'static str, usize>;
 
@@ -246,8 +255,9 @@ struct Base<'a> {
 }
 
 /// The base this tree started from, its sites and its ledger: `git merge-base HEAD <base_ref>`
-/// when a base is given, else the first of `git merge-base HEAD origin/main` and `HEAD~1` that git
-/// has, its crates read with `git archive`.
+/// when a base is given, else the scx prototype's round baseline ([`PROTOTYPE_BASE`]) when the
+/// tree has one, else the first of `git merge-base HEAD origin/main` and `HEAD~1` that git has,
+/// its crates read with `git archive`.
 fn base(root: &Path, base_ref: Option<&str>, crates: &[AppCrate]) -> Result<BaseTree, String> {
     let git = |args: &[&str]| -> Option<String> {
         let out = Command::new("git").arg("-C").arg(root).args(args).stderr(Stdio::null()).output().ok()?;
@@ -257,8 +267,12 @@ fn base(root: &Path, base_ref: Option<&str>, crates: &[AppCrate]) -> Result<Base
         Some(r) => git(&["merge-base", "HEAD", r])
             .map(|rev| (rev, format!("merge base with {r}")))
             .ok_or_else(|| format!("app-geometry: `git merge-base HEAD {r}` found no merge base: is `{r}` a commit git has (fetched)?"))?,
-        None => git(&["merge-base", "HEAD", "origin/main"])
-            .map(|r| (r, "merge base with origin/main".to_string()))
+        None => std::fs::read_to_string(root.join(PROTOTYPE_BASE))
+            .ok()
+            .and_then(|text| text.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).map(str::to_owned))
+            .and_then(|r| git(&["rev-parse", "--verify", "-q", &format!("{r}^{{commit}}")]))
+            .map(|r| (r, format!("the prototype's round baseline ({PROTOTYPE_BASE}), not main")))
+            .or_else(|| git(&["merge-base", "HEAD", "origin/main"]).map(|r| (r, "merge base with origin/main".to_string())))
             .or_else(|| git(&["rev-parse", "--verify", "-q", "HEAD~1^{commit}"]).map(|r| (r, "HEAD~1".to_string())))
             .ok_or("neither `git merge-base HEAD origin/main` nor HEAD~1 is available")?,
     };
