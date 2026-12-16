@@ -66,7 +66,7 @@ fn a_setback_off_the_rounded_corner_is_refused_or_noted() {
 fn a_setback_not_past_the_radius_is_refused_naming_the_least() {
     for s in [2.0, 5.0] {
         match corner_case(Some(s)) {
-            Err(KernelError::Invalid(why)) => assert!(why.contains("setback must be more than the radius (5 mm)"), "{why}"),
+            Err(KernelError::Invalid(why)) => assert!(why.contains("setback must be more than 5 mm") && why.contains("contact lines meet 5 mm from it"), "{why}"),
             other => panic!("setback {s}: {:?}", other.map(|b| b.face_count())),
         }
     }

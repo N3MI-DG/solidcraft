@@ -44,9 +44,17 @@ pub fn scale_fit_note(scale: f64) -> String {
     format!("the largest that fits is {} times the distances given", trimmed_mm(scale))
 }
 
-/// Whether a refusal already names the largest size that fits ([`largest_fit_note`]).
+/// The note on a blend's refusal as too large that names a smaller `size` it builds at: "it
+/// builds at a radius of 2.5 mm" (the pin's `built_fit_note`). Not "the largest": building is not
+/// monotone in the size.
+pub fn built_fit_note(size: &str, builds: f64) -> String {
+    format!("it builds at a {size} of {} mm", trimmed_mm(builds))
+}
+
+/// Whether a refusal already names the largest size that fits ([`largest_fit_note`]) or one it
+/// builds at ([`built_fit_note`]).
 pub fn names_largest_fit(why: &str) -> bool {
-    why.contains("that fits is ")
+    why.contains("that fits is ") || why.contains("it builds at a ")
 }
 
 /// `why` with the largest size that fits it names ([`largest_fit_note`]) replaced by `largest`:
@@ -760,10 +768,10 @@ fn setbacks_reach(body: &Body, edges: &[Vec3], radius: f64, setbacks: &[(Vec3, f
         if *distance <= least * (1.0 + 1e-9) {
             let p = faces.point(v).unwrap_or(*at);
             let shown = format!("{:.4}", least).trim_end_matches('0').trim_end_matches('.').to_string();
-            let why =
-                if (least - radius).abs() <= radius * 1e-9 { format!("more than the radius ({shown} mm)") } else { format!("more than {shown} mm") };
+            // The pin's words (kernel-solidcore `SetbackTooShort { rails_cross }`): the least by
+            // its number, whether or not it equals the radius, so the dialog's flag reads it.
             return Err(KernelError::Invalid(format!(
-                "the setback must be {why} at the corner ({:.3}, {:.3}, {:.3}): the rounds' contact lines meet {shown} mm from it along its edges, \
+                "the setback must be more than {shown} mm at the corner ({:.3}, {:.3}, {:.3}): the rounds' contact lines meet {shown} mm from it along its edges, \
                  and the corner's patch starts past that",
                 p.x, p.y, p.z
             )));
@@ -1059,8 +1067,9 @@ impl BlendFit {
 
 /// The largest size in mm a refusal names ([`largest_fit_note`]): 3 for "...; the largest radius
 /// that fits is 3 mm". `None` where it names none, or names a scale ("2 times the distances").
+/// A size it builds at ([`built_fit_note`]) is read alike: 2.5 for "it builds at a radius of 2.5 mm".
 pub fn named_fit(why: &str) -> Option<f64> {
-    let (_, rest) = why.split_once("that fits is ")?;
+    let rest = why.split_once("that fits is ").map(|(_, r)| r).or_else(|| why.split_once("it builds at a ").and_then(|(_, r)| r.split_once(" of ")).map(|(_, r)| r))?;
     let (number, _) = rest.split_once(" mm")?;
     number.parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0)
 }
@@ -1068,8 +1077,20 @@ pub fn named_fit(why: &str) -> Option<f64> {
 /// The typed largest fitting size a refusal names ([`largest_fit_note`] or [`scale_fit_note`]).
 /// `None` where the refusal names no usable positive size.
 pub fn named_blend_fit(why: &str) -> Option<BlendFit> {
-    let (_, rest) = why.split_once("the largest ")?;
     let positive = |n: &str| n.parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0);
+    // A size it builds at ([`built_fit_note`]), typed as the largest that fits is.
+    if let Some((_, built)) = why.split_once("it builds at a ") {
+        let (kind, after) = built.split_once(" of ")?;
+        let (number, _) = after.split_once(" mm")?;
+        let v = positive(number)?;
+        return match kind {
+            "radius" => Some(BlendFit::Radius(v)),
+            "chord width" => Some(BlendFit::Chord(v)),
+            "distance" => Some(BlendFit::Distance(v)),
+            _ => None,
+        };
+    }
+    let (_, rest) = why.split_once("the largest ")?;
     if let Some(after) = rest.strip_prefix("radius that fits is ") {
         let (number, _) = after.split_once(" mm")?;
         return positive(number).map(BlendFit::Radius);

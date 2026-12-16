@@ -108,13 +108,15 @@ fn sorted(what: &str, scale: bool, e: &InsertError) -> Refusal {
             None,
         ),
         InsertError::BreaksThrough(b) => {
+            // scx names the opening radius less the pin's fit margin (BDF3, `BreaksThrough::fit`):
+            // worded as the pin's NoRoom/TooLarge, a size it builds at.
             let largest = b.fit().map(scx_num::units::Length::mm);
-            let note = largest.map(|f| format!("; {}", crate::blend::largest_fit_note(word, f))).unwrap_or_default();
+            let note = largest.map(|f| format!("; {}", crate::blend::built_fit_note(word, f))).unwrap_or_default();
             let at = b.at();
             let at = format!("({:.3}, {:.3}, {:.3})", at.x, at.y, at.z);
             too_large(
                 format!(
-                    "the {what} is larger than the faces beside its edges allow: it would cut through into the hollow at {at} and open the part ({shown}){note}"
+                    "the {what} is larger than the faces beside its edges allow, at {at}: the blend would break through a wall into the hollow behind it and open the part ({shown}){note}"
                 ),
                 largest,
             )
