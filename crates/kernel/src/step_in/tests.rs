@@ -2972,9 +2972,9 @@ fn unsupported_face_is_left_out_and_reported() {
     assert!(!imp.bodies[0].closed);
     assert_eq!(imp.bodies[0].body.face_count(), 5);
     assert!(imp.bodies[0].body.is_surface() && !imp.bodies[0].body.is_mesh());
-    let unsupported = "face #411: not supported yet: surface CURVE_BOUNDED_SURFACE";
+    let unsupported = "`CURVE_BOUNDED_SURFACE` is not read here";
     assert!(imp.warnings.iter().any(|w| w.contains("'Cube': imported as surfaces: ") && w.contains(unsupported)), "{:?}", imp.warnings);
-    assert!(imp.warnings.iter().any(|w| w.contains("'Cube': left out: ") && w.contains(unsupported)), "{:?}", imp.warnings);
+    assert!(imp.warnings.iter().any(|w| w.contains("'Cube': left out: ") && w.contains("#411") && w.contains(unsupported)), "{:?}", imp.warnings);
     assert!(!imp.warnings.iter().any(|w| w.contains("open body")), "{:?}", imp.warnings);
 }
 
