@@ -157,7 +157,8 @@ fn a_round_through_the_wall_into_a_cavity_is_refused_and_a_smaller_one_builds() 
     // Where the r 7 round first opens it: its arc, about (33, 13) in the section, crosses the
     // cavity's top z = 18 at x = 33 + sqrt(7² − 5²) = 37.899, just short of the corner.
     let x = 33.0 + 24f64.sqrt();
-    assert!(why.contains(&format!("into the hollow at ({x:.3}, 10.000, 18.000)")), "{why}");
+    // Worded as the pin words it (sc-911 G5 [113]): the point, then the hollow it breaks into.
+    assert!(why.contains(&format!("at ({x:.3}, 10.000, 18.000): the blend would break through a wall into the hollow behind it")), "{why}");
     // Well under the radius it opens at it builds, the round removing
     // (1 − π/4) r² of section along the 20 mm edge.
     let r = 5.0;

@@ -4021,10 +4021,11 @@ mod tests {
         // scx names a point of the crossing, by the hollow's corner edge (y 30, z 40), and the
         // cause in the pin's words (sc-911 G5 [113]).
         assert!(e.contains("allow, at (") && e.contains("29.950, 39.950): the blend would break through a wall into the hollow behind it"), "{e}");
-        // The refusal names the radius it opens at, 4 + 2 sqrt2 to the micrometre, so a fillet
-        // feature searches for the largest that fits from there.
+        // The refusal names the radius it builds at: the radius it opens at, 4 + 2 sqrt2, less the
+        // pin's fit margin (1000 x the rails' accuracy, 0.01 mm at the default zone; scx BDF3,
+        // sc-911 G5 [113]), to the micrometre, so a fillet feature searches from there.
         let named = named_fit(&e).unwrap();
-        assert!((named - (4.0 + 2.0 * std::f64::consts::SQRT_2)).abs() <= 5e-7, "{e}");
+        assert!((named - (4.0 + 2.0 * std::f64::consts::SQRT_2 - 0.01)).abs() <= 5e-7, "{e}");
         let (largest, _) = fillet_max(&case, &[top], 7.0, FilletTurn::Mitre).unwrap().unwrap();
         assert!((largest - 6.828).abs() < 1e-9, "{largest}");
 
@@ -4041,7 +4042,8 @@ mod tests {
         assert!(fillet(&case, &[top, inside], 7.0).is_ok());
         assert!(fillet_each(&case, &[top, inside], &[13.8, 7.0], FilletTurn::Mitre).is_ok());
         let e = fillet_each(&case, &[top, inside], &[13.9, 7.0], FilletTurn::Mitre).unwrap_err().to_string();
-        assert!(e.contains("into the hollow at"), "{e}");
+        // In the pin's words (sc-911 G5 [113]).
+        assert!(e.contains("the blend would break through a wall into the hollow behind it"), "{e}");
     }
 
     #[test]
