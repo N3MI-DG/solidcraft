@@ -172,8 +172,9 @@ pub(crate) fn transform_face_owner<'a>(
 /// The body a command that works on one body's faces applies to: `body` when given, or else the
 /// one body every picked point lies on, so the feature keeps it (its evaluation otherwise takes
 /// the body whose box is nearest the first point, and coincident faces tie there).
-/// A point on coincident faces of several bodies (bodies touching flush) says none of them:
-/// evaluation decides as it always has, and the command's result warns and names them
+/// A point on coincident faces of several bodies (bodies touching flush) is decided by the other
+/// picks: the one body all of them lie on. When every pick is shared by the same bodies, none is
+/// chosen: evaluation decides as it always has, and the command's result warns and names them
 /// ([`FacesBody::warn`]). With one body, names among the picks or picks on no face, nothing is
 /// chosen here and evaluation decides as before.
 /// Which bodies a point lies on is decided by each body's exact boundary
@@ -188,22 +189,31 @@ pub(super) fn faces_body(s: &Session, p: &Value, refs: &[Value], points: &[Vec3]
     if st.bodies.len() < 2 || refs.iter().any(Value::is_string) {
         return none;
     }
-    let mut found: Option<String> = None;
+    // The bodies every pick lies on: a pick only one body holds decides for the picks a body
+    // touching flush shares (scx PF4738: a box's bottom, listed first, is shared with the base
+    // it stands on, while its walls are its own).
+    let mut common: Option<Vec<String>> = None;
+    let mut shared_at: Option<Vec3> = None;
     for &pt in points {
-        let mut on = bodies_on_boundary(&st, pt);
-        let name = match on.len() {
-            0 => return none,
-            1 => on.remove(0),
-            // Evaluation still decides, as it always has; the result says the pick was shared.
-            _ => return FacesBody { body: None, tie: Some((pt, on)) },
-        };
-        match &found {
-            Some(f) if *f != name => return none,
-            Some(_) => {}
-            None => found = Some(name),
+        let on = bodies_on_boundary(&st, pt);
+        if on.is_empty() {
+            return none;
         }
+        if on.len() > 1 && shared_at.is_none() {
+            shared_at = Some(pt);
+        }
+        common = Some(match common {
+            None => on,
+            Some(c) => c.into_iter().filter(|n| on.contains(n)).collect(),
+        });
     }
-    FacesBody { body: found, tie: None }
+    match (common, shared_at) {
+        (Some(mut c), _) if c.len() == 1 => FacesBody { body: c.pop(), tie: None },
+        // Every pick shared by the same bodies: evaluation still decides, as it always has; the
+        // result says the pick was shared.
+        (Some(c), Some(pt)) if c.len() > 1 => FacesBody { body: None, tie: Some((pt, c)) },
+        _ => none,
+    }
 }
 
 /// The bodies whose exact boundary holds `p`, in model order. A pick of the running command
