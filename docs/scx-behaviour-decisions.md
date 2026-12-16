@@ -585,3 +585,11 @@ Each entry says:
 - **Why:** the dot is printed at the paper writer's scale; the model's resolution says nothing about ink.
 - **Tests:** engine `drawing_scene::tests::sheet_fill_dots_are_checked_on_every_paper_writers_grid`.
 - **Status:** round 25 (gate 964), branch `scx-prototype` (e199f8c0b3).
+
+### 61. The prototype's app-geometry check is judged against the prototype's own baseline, not main
+- **Before:** `cargo xtask app-geometry` judged a tree against its merge base with main. On `scx-prototype` every geometry function the port added, moved or renamed read as new (273 problems at round 25), so the gate failed whatever a round did.
+- **Now:** on the prototype, with no `--base`, the check reads `xtask/app-geometry-prototype-base.txt` (one commit) first: the baseline is the prototype's, not main's. The ledger `xtask/app-geometry.txt` was regenerated in round 25 to hold the port's sites against main and round 25's own additions as debt; the baseline file names that commit. From then on a round that adds app geometry fails the gate. `--base REF` still judges against REF, and a tree without the file still uses main.
+- **Decided:** the coordinator (round 25), ruling (a); standing direction: scx is the full CAD geometry base, so the debt moves into scx helpers over time (plans/scx-port handoff-pending).
+- **Why:** the gate's purpose (no new maths in the app) only holds on the prototype if it is measured from the prototype's own state.
+- **Tests:** xtask `app_geometry::tests::the_workspace_has_no_new_app_geometry`.
+- **Status:** round 25 (gate 964), branch `scx-prototype` (320a80b1ea, 404ea794c3).
