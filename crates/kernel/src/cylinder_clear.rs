@@ -5,6 +5,7 @@
 use scx_brep::{EdgeShape, Face};
 use scx_curve::Curve;
 use scx_surface::Surface;
+use solidcraft_geom::Aabb3;
 use solidcraft_values::Vec3;
 
 use crate::Body;
@@ -139,6 +140,162 @@ impl Body {
     }
 }
 
+impl Body {
+    /// Whether every face of this body is proved to lie clear of the run-on cylinder (`radius`
+    /// about the axis segment from `origin` to `origin + normal * top`, strictly above
+    /// `(p - origin) · normal > plane_limit`) within `column_box`: `true` only when every face is
+    /// proved either disjoint from `column_box` (its box grown by `margin`), wholly at or below
+    /// `plane_limit` along `normal`, or radially clear of the cylinder.
+    ///
+    /// Combined with a point inside the upper cylinder classifying outside the body, this proves
+    /// no material of the body enters the run-on column above `plane_limit`, so a hole's run-on
+    /// check can skip `boolean(Intersect)` even when distant features (such as cylindrical lugs
+    /// 15 mm away) raise the whole body's box above the entry plane (#2974, the pin's
+    /// kernel-solidcore `cylinder_clear.rs`). Each face is placed by its exact surface (a plane,
+    /// a cylinder) or by scx's face box, which holds the face and its rim grown by their
+    /// accuracies and the body's resolution (`scx_brep` `Face::bounding_box`): the pin read a
+    /// record's control-point hull for that. `false` for any doubt (a mesh body, non-finite
+    /// inputs, a face scx cannot box).
+    #[allow(clippy::too_many_arguments)]
+    pub fn faces_clear_above_plane_in_box(
+        &self,
+        origin: Vec3,
+        normal: Vec3,
+        radius: f64,
+        top: f64,
+        column_box: Aabb3,
+        plane_limit: f64,
+        margin: f64,
+    ) -> bool {
+        if self.is_mesh()
+            || column_box.is_empty()
+            || !vec3_finite(column_box.min)
+            || !vec3_finite(column_box.max)
+            || !(radius.is_finite() && radius > 0.0)
+            || !(top.is_finite() && top > 0.0)
+            || !(plane_limit.is_finite() && plane_limit >= 0.0)
+            || !(margin.is_finite() && margin > 0.0)
+        {
+            return false;
+        }
+        let o = [origin.x, origin.y, origin.z];
+        let Some(n) = unit([normal.x, normal.y, normal.z]) else { return false };
+        if !finite(o) {
+            return false;
+        }
+        let (Ok(brep), Some(ids)) = (self.scx(), self.ids()) else { return false };
+        let tol = self.tolerance();
+        if !tol.is_finite() {
+            return false;
+        }
+        let col = RunOnColumn { o, n, radius, top, box3: column_box, plane_limit, margin: margin + tol, tol };
+        ids.faces.iter().all(|&f| brep.face(f).is_some_and(|face| face_clear_of_run_on(face, &col)))
+    }
+}
+
+/// The run-on column tested by [`Body::faces_clear_above_plane_in_box`]: `margin` already holds
+/// the body's resolution (`tol`).
+struct RunOnColumn {
+    o: V3,
+    n: V3,
+    radius: f64,
+    top: f64,
+    box3: Aabb3,
+    plane_limit: f64,
+    margin: f64,
+    tol: f64,
+}
+
+fn vec3_finite(p: Vec3) -> bool {
+    p.x.is_finite() && p.y.is_finite() && p.z.is_finite()
+}
+
+/// Whether `face` is proved clear of `col` strictly above `col.plane_limit`: by its plane or
+/// cylinder, else by its box.
+fn face_clear_of_run_on(face: Face<'_>, col: &RunOnColumn) -> bool {
+    match face.surface() {
+        Surface::Plane(plane) => {
+            let fr = plane.frame();
+            let (po, z) = (fr.origin(), fr.z());
+            if plane_clear_of_run_on([po.x, po.y, po.z], [z.x, z.y, z.z], col) {
+                return true;
+            }
+        }
+        Surface::Cylinder(cyl) => {
+            let fr = cyl.frame();
+            let (co, zv, r) = (fr.origin(), fr.z(), cyl.radius().mm());
+            let origin = [co.x, co.y, co.z];
+            if finite(origin)
+                && r.is_finite()
+                && r > 0.0
+                && let Some(z) = unit([zv.x, zv.y, zv.z])
+            {
+                let c_cross = cross(z, col.n);
+                let tilt = len(c_cross);
+                if tilt <= PARALLEL {
+                    // The distance from the column's axis to the cylinder's axis; along the column
+                    // it changes by at most `tilt * top`.
+                    let d = len(cross(sub(origin, col.o), z));
+                    let drift = tilt * col.top;
+                    if d.is_finite() && drift.is_finite() && ((d - col.radius - drift) - r > col.margin || r - (d + col.radius + drift) > col.margin) {
+                        return true;
+                    }
+                } else if let Some(sep_dir) = unit(c_cross) {
+                    let sep = dot(sub(origin, col.o), sep_dir).abs();
+                    if sep.is_finite() && sep - r - col.radius > col.margin {
+                        return true;
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    face.bounding_box().is_some_and(|e| {
+        let (lo, hi) = (e.min(), e.max());
+        aabb_clear_of_run_on(Aabb3 { min: Vec3::new(lo.x, lo.y, lo.z), max: Vec3::new(hi.x, hi.y, hi.z) }, col)
+    })
+}
+
+/// Whether the whole plane through `po` square to `pn` is clear of `col`: wholly on one side of
+/// the column, or square to its axis at or below `col.plane_limit`.
+fn plane_clear_of_run_on(po: V3, pn: V3, col: &RunOnColumn) -> bool {
+    let Some(pn) = unit(pn) else { return false };
+    if !finite(po) {
+        return false;
+    }
+    let top_pt = along(col.o, col.n, col.top);
+    let (s0, s1) = (dot(pn, sub(col.o, po)), dot(pn, sub(top_pt, po)));
+    let tilt = len(cross(pn, col.n));
+    let spread = col.radius * tilt;
+    if s0.min(s1) - spread > col.margin || s0.max(s1) + spread < -col.margin {
+        return true;
+    }
+    if tilt <= PARALLEL {
+        let h = dot(sub(po, col.o), col.n);
+        if h.is_finite() && h + col.tol <= col.plane_limit {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether a face's box (which holds the face, grown by scx) is clear of `col`: apart from the
+/// column's box by more than `col.margin`, or wholly at or below `col.plane_limit` along `col.n`.
+fn aabb_clear_of_run_on(aabb: Aabb3, col: &RunOnColumn) -> bool {
+    if aabb.is_empty() || !vec3_finite(aabb.min) || !vec3_finite(aabb.max) {
+        return false;
+    }
+    let grown = aabb.inflated(col.margin);
+    if vec3_finite(grown.min) && vec3_finite(grown.max) && !grown.meets(&col.box3) {
+        return true;
+    }
+    let mx = if col.n[0] >= 0.0 { aabb.max.x } else { aabb.min.x };
+    let my = if col.n[1] >= 0.0 { aabb.max.y } else { aabb.min.y };
+    let mz = if col.n[2] >= 0.0 { aabb.max.z } else { aabb.min.z };
+    let top_dot = (mx - col.o[0]) * col.n[0] + (my - col.o[1]) * col.n[1] + (mz - col.o[2]) * col.n[2];
+    top_dot.is_finite() && top_dot <= col.plane_limit
+}
+
 /// The pencil: the axis from `top` to `bottom` (unit direction `a`, `length` long), its radius
 /// and the margin the faces must clear it by.
 struct Pencil {
@@ -180,5 +337,49 @@ fn edge_beyond(curve: &Curve, c: V3, a: V3, near: f64) -> bool {
             lateral.is_finite() && (lateral - radius).abs() > near
         }
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{BoolOp, PointClass, boolean, box_solid, cylinder, fillet};
+    use solidcraft_geom::Aabb3;
+    use solidcraft_values::Vec3;
+
+    fn column_box(origin: Vec3, radius: f64, top: f64, tol: f64) -> Aabb3 {
+        Aabb3 { min: Vec3::new(origin.x - radius, origin.y - radius, origin.z), max: Vec3::new(origin.x + radius, origin.y + radius, origin.z + top) }
+            .inflated(2.0 * tol + 1e-6)
+    }
+
+    /// #2974 on scx: lugs 15 mm from a hole's run-on column leave it clear by the faces alone; a
+    /// lug across it does not; a lug that swallows it is clear by faces and caught by the point.
+    #[test]
+    fn distant_cylindrical_lugs_leave_run_on_column_clear() {
+        let plate = box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(80.0, 60.0, 8.0)).unwrap();
+        let filleted =
+            fillet(&plate, &[Vec3::new(0.0, 0.0, 4.0), Vec3::new(80.0, 0.0, 4.0), Vec3::new(80.0, 60.0, 4.0), Vec3::new(0.0, 60.0, 4.0)], 4.0)
+                .unwrap();
+        let lug1 = cylinder(Vec3::new(65.0, 15.0, 8.0), Vec3::Z, 5.0, 12.0).unwrap();
+        let lug2 = cylinder(Vec3::new(65.0, 45.0, 8.0), Vec3::Z, 5.0, 12.0).unwrap();
+        let with_lug1 = boolean(&filleted, &lug1, BoolOp::Union).unwrap().unwrap();
+        let body = boolean(&with_lug1, &lug2, BoolOp::Union).unwrap().unwrap();
+
+        let slack = 2.0 * body.tolerance() + 1e-6;
+        let plane_limit = 2.0 * slack;
+        let top = 1.0;
+
+        let far_origin = Vec3::new(25.0, 20.0, 8.0);
+        let far_box = column_box(far_origin, 5.0, top, body.tolerance());
+        assert!(body.faces_clear_above_plane_in_box(far_origin, Vec3::Z, 5.0, top, far_box, plane_limit, slack));
+        assert_eq!(body.classify_point(far_origin + Vec3::Z * (0.5 * (plane_limit + top))).unwrap(), PointClass::Outside);
+
+        let hit_origin = Vec3::new(62.0, 15.0, 8.0);
+        let hit_box = column_box(hit_origin, 5.0, top, body.tolerance());
+        assert!(!body.faces_clear_above_plane_in_box(hit_origin, Vec3::Z, 5.0, top, hit_box, plane_limit, slack));
+
+        let wide_lug = cylinder(Vec3::new(25.0, 20.0, 8.0), Vec3::Z, 12.0, 12.0).unwrap();
+        let engulfed = boolean(&filleted, &wide_lug, BoolOp::Union).unwrap().unwrap();
+        assert!(engulfed.faces_clear_above_plane_in_box(far_origin, Vec3::Z, 5.0, top, far_box, plane_limit, slack));
+        assert_eq!(engulfed.classify_point(far_origin + Vec3::Z * (0.5 * (plane_limit + top))).unwrap(), PointClass::Inside);
     }
 }
