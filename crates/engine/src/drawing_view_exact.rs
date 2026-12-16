@@ -396,93 +396,10 @@ pub(super) fn lines(
             calls.draw(&scene, true, &cancel, &mut exact)?;
         }
         stage.advance(placed.len()).ok()?;
-        drop_covered(&mut exact);
         Some(exact)
     })();
     prepared.found = found.take();
     exact
-}
-
-/// How near on paper (mm) a straight hidden piece must lie to a line to be drawn by it.
-const COVER_MM: f64 = 1e-6;
-
-/// Leaves out the parts of straight hidden pieces that lie along a visible straight piece, or
-/// along a hidden one kept before them: `hlr` draws every edge, so the back edges of a box lie
-/// on its front outline. Counts each piece trimmed in `exact.covered`.
-fn drop_covered(exact: &mut Exact) {
-    let line = |seg: &Seg2| match seg {
-        Seg2::Line { a, b } => Some((*a, *b)),
-        _ => None,
-    };
-    let mut covers: Vec<(Vec2, Vec2)> = Vec::new();
-    for lines in exact.drawn.iter().flatten() {
-        for piece in lines.iter().flat_map(|l| &l.pieces).filter(|p| p.visibility == Visibility::Visible) {
-            covers.extend(piece.path.iter().filter_map(line));
-        }
-    }
-    let mut covered = 0;
-    for lines in exact.drawn.iter_mut().flatten() {
-        for view_line in lines.iter_mut() {
-            let mut kept = Vec::with_capacity(view_line.pieces.len());
-            for piece in std::mem::take(&mut view_line.pieces) {
-                let (Visibility::Hidden, [Seg2::Line { a, b }]) = (piece.visibility, piece.path.as_slice()) else {
-                    kept.push(piece);
-                    continue;
-                };
-                let (a, b) = (*a, *b);
-                let left = uncovered(a, b, &covers);
-                if left.len() == 1 && left.first().is_some_and(|&(s, t)| s <= COVER_MM && t >= a.dist(b) - COVER_MM) {
-                    covers.push((a, b));
-                    kept.push(piece);
-                    continue;
-                }
-                covered += 1;
-                let along = (b - a) * (1.0 / a.dist(b));
-                for (s, t) in left {
-                    let part = (a + along * s, a + along * t);
-                    covers.push(part);
-                    kept.push(Piece { visibility: piece.visibility, path: vec![Seg2::Line { a: part.0, b: part.1 }], accuracy: piece.accuracy });
-                }
-            }
-            view_line.pieces = kept;
-        }
-        lines.retain(|l| !l.pieces.is_empty());
-    }
-    exact.covered += covered;
-}
-
-/// The stretches of the line from `a` to `b` (as distances from `a`) that no line of `covers`
-/// lies along, within [`COVER_MM`]; each longer than that.
-fn uncovered(a: Vec2, b: Vec2, covers: &[(Vec2, Vec2)]) -> Vec<(f64, f64)> {
-    let len = a.dist(b);
-    if !(len > COVER_MM) {
-        return Vec::new();
-    }
-    let along = (b - a) * (1.0 / len);
-    let off = |p: Vec2| {
-        let d = p - a;
-        (d.x * along.x + d.y * along.y, (d.x * along.y - d.y * along.x).abs())
-    };
-    let mut gone: Vec<(f64, f64)> = covers
-        .iter()
-        .filter_map(|&(p, q)| {
-            let ((s, ds), (t, dt)) = (off(p), off(q));
-            (ds <= COVER_MM && dt <= COVER_MM).then(|| (s.min(t).max(0.0), s.max(t).min(len))).filter(|(s, t)| t - s > 0.0)
-        })
-        .collect();
-    gone.sort_by(|x, y| x.0.total_cmp(&y.0));
-    let mut left = Vec::new();
-    let mut from = 0.0;
-    for (s, t) in gone {
-        if s > from + COVER_MM {
-            left.push((from, s));
-        }
-        from = f64::max(from, t);
-    }
-    if len > from + COVER_MM {
-        left.push((from, len));
-    }
-    left
 }
 
 /// SolidCraft's vector as scx's.
@@ -563,6 +480,11 @@ impl Calls<'_> {
         let body = &self.placed.get(g.first)?.body.body;
         let ids = |edges: &mut dyn Iterator<Item = usize>| edges.map(|e| body.edge_id(e).ok()).collect::<Option<Vec<_>>>();
         omissions.omit_edges(at, ids(&mut g.left_out.iter().copied())?);
+        // Every edge the view does not draw (a seam, a split between faces of one surface) is an
+        // omission: it covers no coincident line, so a free-form face's rim along it is drawn as
+        // its own silhouette, exact, and the face stays on the exact route (the pin's
+        // `Prepared::omit_edges`, scx PF4651).
+        omissions.omit_edges(at, ids(&mut g.drawn.iter().enumerate().filter(|(_, d)| !**d).map(|(e, _)| e))?);
         let Some(omit) = self.shown.bodies.get(g.first).and_then(|b| self.shown.section_edges.get(&b.index)) else { return Some(()) };
         omissions.omit_edges(at, ids(&mut omit.omitted.iter().copied())?);
         omissions.clip_silhouettes(at, omit.silhouettes.iter().cloned());
@@ -717,10 +639,26 @@ impl Calls<'_> {
                 }
             };
             let Some(Ok(lines)) = exact.drawn.get_mut(i) else { continue };
-            let mut pieces = Vec::with_capacity(line.spans.len());
+            // The spans drawn, neighbours shown alike merged into one run: `hlr` names the face
+            // that hides a span, so two hidden spans behind different faces come apart, where the
+            // drawing shows one line. A span `hlr` finds lying on another that draws the same
+            // place is left out (`Cover::Under`, the pin's covered piece): a box's back edges on
+            // its front outline, a seam's silhouette on an omitted edge.
+            let mut runs_shown: Vec<([f64; 2], Visibility)> = Vec::with_capacity(line.spans.len());
             for span in &line.spans {
+                if span.cover != hlr::Cover::Drawn {
+                    exact.covered += 1;
+                    continue;
+                }
                 let Some(visibility) = shown_as(span.visibility, hidden, &mut exact.uncertain) else { continue };
-                let (geometry, accuracy) = curve.on_plane([span.t.min(), span.t.max()], place, &self.basis, self.model_chord);
+                match runs_shown.last_mut() {
+                    Some((t, shown)) if *shown == visibility && t[1] == span.t.min() => t[1] = span.t.max(),
+                    _ => runs_shown.push(([span.t.min(), span.t.max()], visibility)),
+                }
+            }
+            let mut pieces = Vec::with_capacity(runs_shown.len());
+            for (t, visibility) in runs_shown {
+                let (geometry, accuracy) = curve.on_plane(t, place, &self.basis, self.model_chord);
                 let runs = match clip {
                     Some(area) => clipped(&geometry, &area, self.model_chord),
                     None => vec![(geometry, false)],
