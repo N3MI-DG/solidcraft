@@ -9131,6 +9131,23 @@ mod corner_tests {
         found
     }
 
+    /// How many of the corners of the rim's outline `[0, l] x [0, w]` have a mitre edge (as
+    /// [`mitres`] finds them).
+    fn mitre_corners(s: &mut Session, body: &str, l: f64, w: f64, top: f64) -> usize {
+        let edges = run(s, "model.edges", &json!({"body": body}));
+        let point = |v: &Value| [v[0].as_f64().unwrap(), v[1].as_f64().unwrap(), v[2].as_f64().unwrap()];
+        [(0.0, 0.0), (l, 0.0), (0.0, w), (l, w)]
+            .into_iter()
+            .filter(|(cx, cy)| {
+                edges["edges"].as_array().unwrap().iter().any(|e| {
+                    let (a, m, b) = (point(&e["start"]), point(&e["mid"]), point(&e["end"]));
+                    let on = |p: [f64; 3]| ((p[0] - cx).abs() - (p[1] - cy).abs()).abs() < 1e-9 && (p[0] - cx).abs() < 12.0;
+                    (m[2] - top).abs() <= 5.0 && (a[0] - b[0]).abs() >= 1e-9 && (a[1] - b[1]).abs() >= 1e-9 && on(a) && on(m) && on(b)
+                })
+            })
+            .count()
+    }
+
     /// T-4834: rounds all round a rim turn in a mitre by default, at the outside corners and at
     /// the inside ones, where the rounds turn round the rim's concave upright edges. On a
     /// 100 x 60 x 30 box shelled with its top removed (walls 2 and 3), a square tube (a box less
@@ -9184,8 +9201,25 @@ mod corner_tests {
             assert!(near(v, v0 - a * rims), "{shape} {w}: {v} against {}", v0 - a * rims);
             let types = face_types(&mut s, "T");
             assert_eq!(types.get("torus"), None, "{shape} {w}: {types:?}");
-            assert_eq!(types.get("cylinder"), Some(&8), "{shape} {w}: {types:?}");
-            assert_eq!(mitres(&mut s, "T", 100.0, 60.0, 30.0), 8, "{shape} {w}");
+            // Test change (round 25, scx sc-911 G8 [91], PF4667): where the wall is 2 r wide the
+            // outer round (edge y = 0) and the inner one (edge y = w) of a wall both have the axis
+            // (y = r, z = 30 - r) and radius r: one cylinder, which meets the wall top only along
+            // its crest line. scx makes it one half-cylinder face per side (4); the pin kept two
+            // quarters with a smooth seam at the crest (8). The outer and inner mitres at a corner
+            // lie in one plane (|x - cx| = |y - cy| holds at both the corner and (w, w) on the
+            // diagonal), and on the one face per side they are one curve from the outer corner
+            // over the crest to the inner one, held in one or two edges (split or not where it
+            // crosses the crest), so every corner keeps its mitre but the count is not 8. The
+            // volume above is the same body (exact, 1e-9).
+            let consumed = w == 2.0;
+            assert_eq!(types.get("cylinder"), Some(&if consumed { 4 } else { 8 }), "{shape} {w}: {types:?}");
+            if consumed {
+                let n = mitres(&mut s, "T", 100.0, 60.0, 30.0);
+                assert!((4..=8).contains(&n), "{shape} {w}: {n} mitre edges");
+                assert_eq!(mitre_corners(&mut s, "T", 100.0, 60.0, 30.0), 4, "{shape} {w}: a mitre at every corner");
+            } else {
+                assert_eq!(mitres(&mut s, "T", 100.0, 60.0, 30.0), 8, "{shape} {w}");
+            }
             assert!(s.doc.to_json().contains("\"turn\": \"auto\""));
             // Mitre is the same body.
             let (_, mitred) = build(shape, w, Some("mitre"));
@@ -9232,7 +9266,18 @@ mod corner_tests {
         assert!(saved.validity().is_empty(), "{:?}", saved.validity());
         let saved_volume = solidcraft_kernel::measure(&saved).unwrap().volume;
         let types = face_types(&mut old, "Body2");
-        assert_eq!((types.get("torus"), types.get("cylinder"), types.get("plane")), (Some(&4), Some(&16), Some(&12)), "{types:?}");
+        // Test change (round 26, scx sc-911 G35a [127], PF4761 fixed by PRT9): the walls are 10
+        // wide and the rounds r 5, so each wall is 2 r wide, as [91]'s consumed case: a rim
+        // round's outer edge (y = 0) and inner edge (y = 10) both round about the axis
+        // (y = 5, z = 5 or 45) at radius 5. At the mitred bottom those two rounds are one
+        // cylinder face per side on scx (4), where the pin kept two quarters with a smooth seam
+        // at the crest (8). At the swept top the inner round ends on its corner's torus and the
+        // outer one on the outside mitre, so they stay two faces per side (8, as the pin). So
+        // 4 tori, 8 + 4 = 12 cylinders and the pin's 12 planes; the pin's 16 cylinders were
+        // 8 + 8. The volume below is still the swept tube's to 1e-9, and every corner keeps its
+        // mitre at the bottom.
+        assert_eq!((types.get("torus"), types.get("cylinder"), types.get("plane")), (Some(&4), Some(&12), Some(&12)), "{types:?}");
+        assert_eq!(mitre_corners(&mut old, "Body2", 100.0, 100.0, 0.0), 4, "a mitre at every corner of the bottom rim");
         let tube = |top: Option<&str>| {
             let mut s = Session::default();
             run(&mut s, "solid.box", &json!({"length": 100, "width": 100, "height": 50, "corner": [0, 0, 0], "body_name": "Body2"}));
@@ -9255,7 +9300,12 @@ mod corner_tests {
         let want = 50.0 * (100.0f64.det_powi(2) - 80.0f64.det_powi(2)) - 2.0 * (1.0 - PI / 4.0) * 25.0 * 720.0;
         assert!((mitred - want).abs() < 1e-9 * want, "{mitred} against {want}");
         assert_eq!(face_types(&mut fresh, "Body2").get("torus"), None);
-        assert_eq!(mitres(&mut fresh, "Body2", 100.0, 100.0, 50.0), 8);
+        // Test change (round 26, [127] as [91]): the mitred top's outer and inner rounds of a wall
+        // are one cylinder face per side (w = 2 r), and its mitres one curve over the crest at
+        // each corner, held in one or two edges: a mitre at every corner, 4..8 edges, not 8.
+        let n = mitres(&mut fresh, "Body2", 100.0, 100.0, 50.0);
+        assert!((4..=8).contains(&n), "{n} mitre edges");
+        assert_eq!(mitre_corners(&mut fresh, "Body2", 100.0, 100.0, 50.0), 4, "a mitre at every corner of the top rim");
     }
 
     /// The default never refuses a fillet the swept turn builds. The boss of
