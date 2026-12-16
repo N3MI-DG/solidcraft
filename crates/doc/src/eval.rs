@@ -11883,27 +11883,54 @@ mod largest_fit_tests {
         assert!(e.contains("a smaller radius fails otherwise: "), "{e}");
     }
 
-    /// #18545, #25053: a two-sided chamfer that failed inside the blend (status 1001) before the
-    /// port to scx, instead of being refused as too large, is refused naming the scale of its
-    /// sizes that builds. The
-    /// chamfer is 5 mm along the plate and 16 mm along the boss at the boss's base edge of a plate
-    /// with a 16 mm round and a boss (the kernel's `boss_on_rounded_plate`): its contact on the
-    /// boss reaches past the rails, and carrying the plate's face on does not change that.
+    /// #18545, #25053: a two-sided chamfer 5 mm along the plate and 16 mm along the boss at the
+    /// boss's base edge of a plate with a 16 mm round and a boss (the kernel's
+    /// `boss_on_rounded_plate`), whose line meets the boss before its foot there: it builds, plain
+    /// and through the feature's chamfer, one valid solid adding the chamfer's section over the
+    /// boss's 24 mm.
+    ///
+    /// Test change (sc-911 G1 [117], gate 947): it failed inside the blend (status 1001) before the
+    /// port to scx and was then refused naming the scale of its sizes that fits; the test asserted
+    /// both. The chamfer exists, and scx builds it (scx
+    /// `sc_past_rim::a_two_distance_chamfer_whose_line_meets_the_boss_before_its_foot_builds`, row
+    /// PF4599), taking off the sliver of the boss past the chamfer's face as the kernel's re-truthed
+    /// 6 and 12 does (`blend::tests`, `boss_chamfer_sides_section`). Its section is the triangle of
+    /// the edge `e` (where the boss's circle, centre c, radius R, meets the plate's face y = −10.5),
+    /// the foot `p = e + (5, 0)` on the plate and the foot `q` the chord 16 round the circle from
+    /// `e` (a turn of `2 asin(16 / 2R)`), less the boss's segment cut off by the chord `e q`,
+    /// `R² (turn − sin turn) / 2`; over the boss's 24 mm: 159.183646. Its foot on the plate, at
+    /// x 31.797, stays short of the corner's round (from x 32.5), so nothing is cut there. Planes and
+    /// cylinders, integrated exactly: to 1e-6 mm³ (1e-9 of the 5e4 mm³ both volumes are
+    /// differences of, far below the section's 6.6 per mm).
     #[test]
-    fn a_two_distance_chamfer_failed_inside_the_blend_is_refused_with_the_scale_that_fits() {
+    fn a_two_distance_chamfer_whose_line_meets_the_boss_before_its_foot_builds() {
         let plate = kernel::box_solid(Vec3::new(0.0, -10.5, -100.0), Vec3::new(48.5, 0.0, 0.0)).unwrap();
         let plate = kernel::fillet(&plate, &[Vec3::new(48.5, -5.25, 0.0)], 16.0).unwrap();
-        let boss = kernel::cylinder(Vec3::new(14.388009991673611, -14.038301415494109, -24.0), Vec3::Z, 12.90348790056394, 24.0).unwrap();
+        let (cx, cy, big, yp) = (14.388009991673611_f64, -14.038301415494109_f64, 12.90348790056394_f64, -10.5_f64);
+        let boss = kernel::cylinder(Vec3::new(cx, cy, -24.0), Vec3::Z, big, 24.0).unwrap();
         let body = kernel::boolean(&plate, &boss, kernel::BoolOp::Union).unwrap().unwrap();
         let cut = kernel::box_solid(Vec3::new(-1.0, -11.0, -64.0), Vec3::new(26.796894836538296, 1.0, -24.0)).unwrap();
         let body = kernel::boolean(&body, &cut, kernel::BoolOp::Cut).unwrap().unwrap();
+        let before = kernel::measure(&body).unwrap().volume;
         let edge = Vec3::new(26.796894836538296, -10.5, -12.0);
-        let failed = kernel::chamfer_sides_carrying_face(&body, &[edge], 5.0, kernel::ChamferSide::Distance(16.0), false).unwrap_err();
-        assert!(failed.to_string().contains("the blend failed (status 1001): "), "{failed}");
+        // the section: the triangle e p q less the boss's segment on the chord e q
+        let turn = 2.0 * (16.0 / (2.0 * big)).det_asin();
+        let ex = cx + (big * big - (yp - cy) * (yp - cy)).sqrt();
+        let from = (yp - cy).det_atan2(ex - cx);
+        let q = (cx + big * (from - turn).det_cos(), cy + big * (from - turn).det_sin());
+        let triangle = 0.5 * (5.0 * (q.1 - yp)).abs();
+        let want = 24.0 * (triangle - 0.5 * big * big * (turn - turn.det_sin()));
+        let plain =
+            kernel::chamfer_sides_carrying_face(&body, &[edge], 5.0, kernel::ChamferSide::Distance(16.0), false).unwrap_or_else(|e| panic!("{e}"));
         let sixteen = Some(crate::Expr::new("16 mm"));
-        let refused = chamfer_with(&BTreeMap::new(), &body, &[edge], 5.0, &sixteen, &None, false).unwrap_err().to_string();
-        let words = "too large: the chamfer is larger than the faces beside its edges allow; the largest that fits is ";
-        assert!(refused.starts_with(words) && refused.ends_with(" times the distances given"), "{refused}");
+        let feature = chamfer_with(&BTreeMap::new(), &body, &[edge], 5.0, &sixteen, &None, false).unwrap_or_else(|e| panic!("{e}"));
+        for (what, out) in [("plain", &plain), ("feature", &feature)] {
+            assert!(kernel::validity(out).ok(), "{what}: {:?}", kernel::validity(out));
+            let m = kernel::measure(out).unwrap();
+            assert_eq!(m.shells, 1, "{what}");
+            let added = m.volume - before;
+            assert!((added - want).abs() < 1e-6, "{what}: added {added} vs {want}");
+        }
     }
 
     /// A refusal naming 0 mm as the largest radius that fits names no size at all: the clause is

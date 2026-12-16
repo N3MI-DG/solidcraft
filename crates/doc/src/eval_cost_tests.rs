@@ -10575,11 +10575,39 @@ fn body_transfer_cache_invalidates_when_destination_component_is_added() {
     assert!(cached.last_recomputed >= 1);
 }
 
+/// A feature's error code is the kernel call's that made its error, not that of a call it
+/// recovered from.
+///
+/// Test change (sc-911 G1 [116], gate 947; decision 39 / rule B): the refused kernel call was a
+/// 30 x 2 x 10 wall's two top edges rounded 1.5, past half its 2 mm top. Rule B builds them as
+/// their `A ∩ B` (a pointed arch along the top; scx docs/12 `equal-crossing-rounds-built-a-and-b`,
+/// its `t_fillets` truth 571.876557235): asserted below, the Full check clean and the volume
+/// `600 − 30 · crossing_corners(1.5, 2)`, planes and cylinders integrated exactly, to 1e-9. The
+/// refused call is now the two floor edges of a slot 6 wide and 5 deep across a 30 x 30 x 10
+/// block at 3.5: a concave round's ball rests on the floor and its own wall and must clear the
+/// other wall 6 away, so past 3 neither fits (the engine's
+/// `oversized_fillet_reports_the_fit_size_that_applies_cleanly` names that fit).
 #[test]
 fn feature_error_codes_do_not_describe_recovered_kernel_failures() {
+    // Rule B: two equal rounds wider together than the top build their A ∩ B. With u back from
+    // the rounds' axes along the top (h half its width), both take 2 (r − h) − 2 √(r² − u²) for u
+    // from u0 = √(r² − (r − h)²) to r, so the overlap is 2 (r − h)(r − u0) − 2 (F(r) − F(u0)),
+    // F the antiderivative of √(r² − u²); each corner alone takes r² (1 − π/4).
+    let (r, h) = (1.5_f64, 1.0_f64);
+    let f = |u: f64| 0.5 * (u * (r * r - u * u).max(0.0).sqrt() + r * r * (u / r).clamp(-1.0, 1.0).det_asin());
+    let u0 = (r * r - (r - h) * (r - h)).sqrt();
+    let crossing = 2.0 * r * r * (1.0 - std::f64::consts::PI / 4.0) - (2.0 * (r - h) * (r - u0) - 2.0 * (f(r) - f(u0)));
+    let wall = kernel::box_solid(Vec3::ZERO, Vec3::new(30.0, 2.0, 10.0)).unwrap();
+    let arch = kernel::fillet(&wall, &[Vec3::new(15.0, 0.0, 10.0), Vec3::new(15.0, 2.0, 10.0)], 1.5).unwrap();
+    assert!(kernel::validity(&arch).ok(), "{:?}", kernel::validity(&arch));
+    let (got, want) = (kernel::measure(&arch).unwrap().volume, 600.0 - 30.0 * crossing);
+    assert!((got - want).abs() < 1e-9 * want, "{got} vs {want}");
+
     kernel::failure::clear();
-    let body = kernel::box_solid(Vec3::ZERO, Vec3::new(30.0, 2.0, 10.0)).unwrap();
-    let failure = kernel::fillet(&body, &[Vec3::new(15.0, 0.0, 10.0), Vec3::new(15.0, 2.0, 10.0)], 1.5).unwrap_err();
+    let block = kernel::box_solid(Vec3::ZERO, Vec3::new(30.0, 30.0, 10.0)).unwrap();
+    let slot = kernel::box_solid(Vec3::new(12.0, -1.0, 5.0), Vec3::new(18.0, 31.0, 11.0)).unwrap();
+    let body = kernel::boolean(&block, &slot, kernel::BoolOp::Cut).unwrap().unwrap();
+    let failure = kernel::fillet(&body, &[Vec3::new(12.0, 15.0, 5.0), Vec3::new(18.0, 15.0, 5.0)], 3.5).unwrap_err();
     let code = kernel::failure::last().expect("the refused round records its kernel code");
     assert_eq!(super::feature_failure_code(&DocError::Kernel(failure)), Some(code));
     // The feature recovered from that call and later refused unrelated input.
@@ -13731,6 +13759,18 @@ fn sketch_on_face_and_edge_projection_do_not_scan_prior_states_or_move_unrelated
 /// Multi-body cuts, joins, cavity/join-apart notices, duplicate-name first-match lookups, and the
 /// `Rigor::Fast` certified-retry path produce identical `ModelState`, warnings, and errors without
 /// quadratic `ModelState::body` scans.
+///
+/// Test change (sc-911 G1 [115], gate 947): the certified-retry part's refused feature was the
+/// sphere-trimmed block's four top edges rounded 5 (`TooLargeFillet`), which the pin refuses.
+/// The round exists (each top edge's cylinder, the neighbours mitred where their bands cross,
+/// trimmed by the sphere) and scx builds it a valid solid (scx
+/// `pin_move_pm1_3cbd::rounds_on_a_sphere_trimmed_blocks_four_top_edges_at_5_meet_the_closed_form`,
+/// row PF4599). It is now `Round5`, built alike with Certify geometry on and off, Full-check
+/// clean, at the pin's closed form ([`mitred_sphere_block_volume`]) to 1e-9 (its faces are
+/// planes, cylinders and the sphere, integrated exactly; the Simpson sum converges to 1e-12).
+/// The refused feature whose words both paths must agree on is now a slot floor's two concave
+/// rounds at 3.5 in a separate 30 x 30 x 10 block (`TooLargeFillet`): their balls rest on the
+/// floor and their own wall and must clear the other wall 6 away, so past 3 neither fits.
 #[test]
 fn eval_cut_join_and_certified_retry_stay_identical_without_quadratic_body_scans() {
     let mut doc = Document::new("cut join notices and parity");
@@ -13908,24 +13948,36 @@ fn eval_cut_join_and_certified_retry_stay_identical_without_quadratic_body_scans
                 Some("Trim"),
             )
             .unwrap();
-            let top = [Vec3::new(30.0, -10.0, 25.0), Vec3::new(-30.0, 10.0, 25.0), Vec3::new(-15.0, -20.0, 25.0), Vec3::new(15.0, 20.0, 25.0)];
+            let fillet = |edges: Vec<Vec3>, radius: &str| FeatureKind::Fillet {
+                faces: Vec::new(),
+                edges: edges.into_iter().map(Position).collect(),
+                radius: radius.into(),
+                body: None,
+                style: Default::default(),
+                fit: Default::default(),
+                corner: Default::default(),
+                setbacks: Vec::new(),
+                turn: Default::default(),
+                tangent_chain: true,
+                edge_radii: Vec::new(),
+            };
+            let top = vec![Vec3::new(30.0, -10.0, 25.0), Vec3::new(-30.0, 10.0, 25.0), Vec3::new(-15.0, -20.0, 25.0), Vec3::new(15.0, 20.0, 25.0)];
+            d.add_feature(fillet(top, "5"), Some("Round5")).unwrap();
+            block(&mut d, "Slotted", Vec3::new(100.0, 0.0, 0.0), [30.0, 30.0, 10.0]);
             d.add_feature(
-                FeatureKind::Fillet {
-                    faces: Vec::new(),
-                    edges: top.into_iter().map(Position).collect(),
-                    radius: "5".into(),
-                    body: None,
-                    style: Default::default(),
-                    fit: Default::default(),
-                    corner: Default::default(),
-                    setbacks: Vec::new(),
-                    turn: Default::default(),
-                    tangent_chain: true,
-                    edge_radii: Vec::new(),
+                FeatureKind::Box {
+                    corner: point_expr(Vec3::new(112.0, -1.0, 5.0)),
+                    length: "6".into(),
+                    width: "32".into(),
+                    height: "6".into(),
+                    operation: Operation::Cut,
+                    centred: false,
+                    turn: None,
                 },
-                Some("TooLargeFillet"),
+                Some("Slot"),
             )
             .unwrap();
+            d.add_feature(fillet(vec![Vec3::new(112.0, 15.0, 5.0), Vec3::new(118.0, 15.0, 5.0)], "3.5"), Some("TooLargeFillet")).unwrap();
             let mut m = Model::new();
             m.evaluate(&d);
             m
@@ -13934,8 +13986,77 @@ fn eval_cut_join_and_certified_retry_stay_identical_without_quadratic_body_scans
         let certified = build(true);
         assert_eq!(full_eval_snapshot(&fast), full_eval_snapshot(&certified));
         assert_eq!(notes(&fast), notes(&certified));
-        assert!(fast.results.last().unwrap().error.is_some());
+        let named = |m: &Model, name: &str| m.results.iter().find(|r| r.name == name).unwrap().error.clone();
+        for m in [&fast, &certified] {
+            assert_eq!(named(m, "Round5"), None);
+            assert!(named(m, "TooLargeFillet").is_some());
+            let state = m.state();
+            let part = &state.body("Part").unwrap().body;
+            assert!(kernel::validity(part).ok(), "{:?}", kernel::validity(part));
+            let (got, want) = (kernel::measure(part).unwrap().volume, mitred_sphere_block_volume(5.0));
+            assert!((got - want).abs() < 1e-9 * want, "{got} vs {want}");
+        }
     });
+}
+
+/// The pin's closed form (`mitred_sphere_block_volume`, solidcore-ops `tests/blend_crossing.rs`;
+/// scx `pin_move_pm1_3cbd`) of the block `[-30, 30] x [-20, 20] x [0, 25]` cut by the sphere of
+/// radius 35.75 about `(0, 0, 12.5)`, its four top edges rounded `r`, neighbouring rounds meeting
+/// in mitres where their bands cross. The section at height `z` is the block's rectangle, each
+/// side moved in by `g(z)` (0 below `z = 25 − r`, the round's quarter circle above), cut by the
+/// sphere's disc of radius `rho(z)`; the area of an axis-aligned rectangle in a centred disc is
+/// closed form, and the volume its integral over `z` by Simpson's rule in 20 000 steps, below
+/// the rounds in `z` and across them in `t` with `z = 25 − r + r sin t`.
+fn mitred_sphere_block_volume(r: f64) -> f64 {
+    // the area under the circle y = √(rho² − x²) from 0 to x
+    let f = |x: f64, rho: f64| {
+        let x = x.clamp(-rho, rho);
+        0.5 * (x * (rho * rho - x * x).max(0.0).sqrt() + rho * rho * (x / rho).det_asin())
+    };
+    // the area of [xl, xh] x [yl, yh] inside the disc of radius rho
+    let area = |rho: f64, [xl, xh, yl, yh]: [f64; 4]| {
+        if rho <= 0.0 {
+            return 0.0;
+        }
+        let mut cuts = vec![xl, xh, -rho, rho];
+        for b in [yl, yh] {
+            if b.abs() < rho {
+                let w = (rho * rho - b * b).sqrt();
+                cuts.extend([w, -w]);
+            }
+        }
+        cuts.retain(|&c| (xl..=xh).contains(&c));
+        cuts.sort_by(f64::total_cmp);
+        let mut sum = 0.0;
+        for w in cuts.windows(2) {
+            let (a, c) = (w[0], w[1]);
+            let m = 0.5 * (a + c);
+            if m.abs() >= rho {
+                continue;
+            }
+            let h = (rho * rho - m * m).sqrt();
+            let upper = if yh <= h { yh * (c - a) } else { f(c, rho) - f(a, rho) };
+            let lower = if yl >= -h { yl * (c - a) } else { f(a, rho) - f(c, rho) };
+            sum += upper - lower;
+        }
+        sum
+    };
+    let section = |z: f64, g: f64| {
+        let rho = (35.75 * 35.75 - (z - 12.5) * (z - 12.5)).max(0.0).sqrt();
+        area(rho, [-30.0 + g, 30.0 - g, -20.0 + g, 20.0 - g])
+    };
+    let simpson = |f: &dyn Fn(f64) -> f64, a: f64, b: f64| {
+        let n = 20_000;
+        let h = (b - a) / f64::from(n);
+        let mut sum = f(a) + f(b);
+        for i in 1..n {
+            sum += if i % 2 == 1 { 4.0 } else { 2.0 } * f(a + f64::from(i) * h);
+        }
+        sum * h / 3.0
+    };
+    let below = simpson(&|z| section(z, 0.0), 0.0, 25.0 - r);
+    let across = simpson(&|t: f64| section(25.0 - r + r * t.det_sin(), r - r * t.det_cos()) * r * t.det_cos(), 0.0, std::f64::consts::FRAC_PI_2);
+    below + across
 }
 
 #[test]

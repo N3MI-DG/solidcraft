@@ -3841,6 +3841,16 @@ mod tests {
     /// #10849: an oversized fillet refusal carrying the kernel's largest fitting size names that size
     /// in the Fillet dialog and offers a button to use it; clicking the button updates the radius
     /// field, clears the refusal, and applying the resulting command builds cleanly.
+    ///
+    /// Test change (sc-911 G1 [196], gate 947; decision 39 / rule B): the oversized fillet was the
+    /// 14 x 6 x 10 bar's four uprights at 3.5 (fit 3). Rule B builds 3.5 there (each 6 mm end a
+    /// pointed arch, `840 − 2 · 10 · crossing_corners(3.5, 6)` = 735.083930, asserted below with
+    /// the Full check), so it names no fit. The dialog's flow is kept on a fillet still too large
+    /// under rule B: the two floor edges of a slot 6 wide and 5 deep across a 30 x 30 x 10 block
+    /// (x 12 to 18, z 5 up), whose concave rounds' balls rest on the floor and their own wall and
+    /// must clear the other wall 6 away, so the fit is 3; at 3 the floor is a half round, adding
+    /// `2 · 9 (1 − π/4)` of section along the slot's 30 mm. Planes and cylinders, integrated
+    /// exactly: each volume to 1e-9.
     #[test]
     fn a_too_large_fillet_names_the_fit_size_and_asks_whether_to_use_it() {
         crate::i18n::install();
@@ -3866,14 +3876,31 @@ mod tests {
             Some(crate::dialogs::FilletRefusal::FitSize { size_mm: 6.828427 })
         );
 
+        let pi = std::f64::consts::PI;
+        let volume = |s: &mut solidcraft_engine::Session| s.execute("inspect.measure", &json!({})).unwrap()["total"]["volume_mm3"].as_f64().unwrap();
+        let full_check_clean = |s: &solidcraft_engine::Session| {
+            for b in &s.model.state().bodies {
+                let v = solidcraft_engine::kernel::validity(&b.body);
+                assert!(v.ok(), "{}: {v:?}", b.name);
+            }
+        };
+        // Rule B: the bar's four uprights at 3.5 build, each 6 mm end a pointed arch
+        // (`crossing_corners`, the engine's `tests::crossing_corners`).
+        let mut bar = solidcraft_engine::Session::default();
+        bar.execute("solid.box", &json!({"length": 14, "width": 6, "height": 10, "corner": [14, 0, 0]})).unwrap();
+        bar.execute("solid.fillet", &json!({"edges": [[14, 0, 5], [28, 0, 5], [14, 6, 5], [28, 6, 5]], "radius": 3.5})).unwrap();
+        full_check_clean(&bar);
+        let (r, half) = (3.5_f64, 3.0_f64);
+        let f = |u: f64| 0.5 * (u * (r * r - u * u).max(0.0).sqrt() + r * r * (u / r).clamp(-1.0, 1.0).det_asin());
+        let u0 = (r * r - (r - half) * (r - half)).sqrt();
+        let crossing = 2.0 * r * r * (1.0 - pi / 4.0) - (2.0 * (r - half) * (r - u0) - 2.0 * (f(r) - f(u0)));
+        let arch = 840.0 - 2.0 * 10.0 * crossing;
+        assert!((volume(&mut bar) - arch).abs() < 1e-9 * arch, "{} vs {arch}", volume(&mut bar));
+
         let mut h = Harness::new();
-        h.app.run("solid.box", json!({"length": 14, "width": 6, "height": 10, "corner": [14, 0, 0], "body_name": "Bar"})).unwrap();
-        let picks = [
-            edge_sel(&h.app.session, Vec3::new(14.0, 0.0, 5.0)).unwrap(),
-            edge_sel(&h.app.session, Vec3::new(28.0, 0.0, 5.0)).unwrap(),
-            edge_sel(&h.app.session, Vec3::new(14.0, 6.0, 5.0)).unwrap(),
-            edge_sel(&h.app.session, Vec3::new(28.0, 6.0, 5.0)).unwrap(),
-        ];
+        h.app.run("solid.box", json!({"length": 30, "width": 30, "height": 10, "body_name": "Block"})).unwrap();
+        h.app.run("solid.box", json!({"corner": [12, -1, 5], "length": 6, "width": 32, "height": 6, "operation": "cut"})).unwrap();
+        let picks = [edge_sel(&h.app.session, Vec3::new(12.0, 15.0, 5.0)).unwrap(), edge_sel(&h.app.session, Vec3::new(18.0, 15.0, 5.0)).unwrap()];
         h.app.session.selection = picks.to_vec();
         h.step(&json!({"start": "solid.fillet"})).unwrap();
         h.frames(3);
@@ -3881,9 +3908,11 @@ mod tests {
             *radius = "3.5 mm".into();
         }
         let mut copy = solidcraft_engine::Session::new((*h.app.session.doc).clone());
-        let refused = copy.execute("solid.fillet", &parameters(&h)).unwrap_err().to_string();
-        // the two rounds on each 6 mm end face meet at r = 3 (a full round): solidcore built that size before naming it
-        assert!(refused.contains("it builds at a radius of 3 mm"), "{refused}");
+        let refused = copy.execute("solid.fillet", &parameters(&h)).unwrap_err();
+        // the slot's two floor rounds fit up to half its 6 mm width: a half-round floor at 3
+        let Some(solidcraft_engine::kernel::BlendFit::Radius(fit)) = refused.largest_fit() else { panic!("no fit named: {refused}") };
+        assert!((fit - 3.0).abs() < 1e-9, "{fit}: {refused}");
+        let refused = refused.to_string();
         let mut dialog = h.app.dialog.take().unwrap();
         dialog.refuse(&h.app, refused);
         h.app.dialog = Some(dialog);
@@ -3901,6 +3930,10 @@ mod tests {
         }
         let st = crate::open_meshing::session_world(&h.app.session);
         assert!(st.bodies.iter().all(|b| b.body.validity().is_empty()), "applying the offered fit size builds a valid body");
+        let mut applied = solidcraft_engine::Session::new((*h.app.session.doc).clone());
+        full_check_clean(&applied);
+        let floor = 9000.0 - 6.0 * 30.0 * 5.0 + 2.0 * 9.0 * (1.0 - pi / 4.0) * 30.0;
+        assert!((volume(&mut applied) - floor).abs() < 1e-9 * floor, "{} vs {floor}", volume(&mut applied));
     }
 
     #[test]

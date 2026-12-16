@@ -114,15 +114,31 @@ fn hinge_barrel_joins_a_filleted_lid() {
 /// #871: the fillet from the report (its feature as saved) on a plate with a block on top and
 /// a window through both. Radius 1 on the window's edges and on the block's sides overlaps in
 /// the 1.26 mm wall between them; the result had openings in its end faces and was accepted.
-/// It is refused now, and the part is left as it was.
+/// The rounds now meet in a mitre along the wall: one closed valid body, no face crossing
+/// another, and with the turns mitred the closed form's volume.
+///
+/// Test change (sc-911 G1 [63], gate 947; decision 39): radius 1 was refused, as the pin
+/// refuses it. The rounds exist: past half the wall the two rounds' bands meet along the wall
+/// and the crease trim mitres them there, taking what lies in both once, the same geometry as
+/// rule B (scx `bands_cross::issue_871_rounds_wider_than_half_the_wall_are_mitred`). The
+/// report's fillet (the default turn, `auto`) now builds, passes the Full check and leaves no
+/// crossed face loop (what #871 was). Mitred (`turn: mitre`), its volume is the closed form's:
+/// a section the rounds are `g = r (1 − cos t)` in from takes `107.6 g` (the outline's 83 and the
+/// window's 24.6 of edge, their mitred corners cancelling) less the strip of the 1.26 wall both
+/// take, `(2g − 1.26)⁺ (4.1 + 2g)` (the wall 4.1 high from the step to the window's top, the
+/// strip's ends grown by the rounds); integrated over `t` by Simpson in two pieces split where
+/// the bands meet (`cos t = 1 − 0.63 / r`), 2000 steps each (converged to 1e-12), for both ends:
+/// 3839.912804 at 1. Planes, cylinders and the mitre's planar cuts, integrated exactly: to 1e-9.
 #[test]
-fn fillet_that_would_open_the_surface_is_refused() {
+fn rounds_wider_than_half_the_wall_meet_in_a_mitre_and_never_open_the_surface() {
     let (a, b) = (12.74437365538526, 22.69275963366936);
-    let mut s = script(json!([
-        {"command": "solid.box", "params": {"length": 14, "width": 21.5, "height": 10, "corner": [9.5, 8, 0]}},
-        {"command": "solid.box", "params": {"length": 14, "width": b - a, "height": 10, "corner": [9.5, a, 10], "operation": "join", "targets": ["Body1"]}},
-        {"command": "solid.box", "params": {"length": 14, "width": 5.2, "height": 7.1, "corner": [9.5, 14, 7], "operation": "cut", "targets": ["Body1"]}}
-    ]));
+    let part = || {
+        script(json!([
+            {"command": "solid.box", "params": {"length": 14, "width": 21.5, "height": 10, "corner": [9.5, 8, 0]}},
+            {"command": "solid.box", "params": {"length": 14, "width": b - a, "height": 10, "corner": [9.5, a, 10], "operation": "join", "targets": ["Body1"]}},
+            {"command": "solid.box", "params": {"length": 14, "width": 5.2, "height": 7.1, "corner": [9.5, 14, 7], "operation": "cut", "targets": ["Body1"]}}
+        ]))
+    };
     let feature = json!({
         "type": "fillet",
         "edges": [
@@ -135,18 +151,50 @@ fn fillet_that_would_open_the_surface_is_refused() {
         ],
         "radius": "1"
     });
-    let before = total_volume(&s);
-    let result = s.execute("solid.fillet", &json!({"edges": feature["edges"], "radius": feature["radius"]}));
-    assert!(result.is_err(), "a fillet with openings in the model was accepted");
-    assert!((total_volume(&s) - before).abs() < 1e-9);
-    for body in &s.model.state().bodies {
-        assert!(body.body.validity().is_empty() && body.body.crossed_face_loops().unwrap() == 0);
+    let whole = 14.0 * 21.5 * 10.0 + 14.0 * (b - a) * 10.0 - 14.0 * 5.2 * 7.1;
+    let sound = |s: &Session, what: &str| {
+        let bodies = &s.model.state().bodies;
+        assert_eq!(bodies.len(), 1, "{what}");
+        for body in bodies {
+            let v = solidcraft_kernel::validity(&body.body);
+            assert!(v.ok(), "{what}: {v:?}");
+            assert!(body.body.validity().is_empty() && body.body.crossed_face_loops().unwrap() == 0, "{what}");
+        }
+    };
+    // The report's fillet, as saved.
+    let mut s = part();
+    assert!((total_volume(&s) - whole).abs() < 1e-9 * whole, "{}", total_volume(&s));
+    if let Err(e) = s.execute("solid.fillet", &json!({"edges": feature["edges"], "radius": feature["radius"]})) {
+        panic!("the report's fillet: {e}");
     }
-    // At half the radius the rounds fit.
+    sound(&s, "the report's fillet");
+    assert!(total_volume(&s) < whole, "{}", total_volume(&s));
+    // Mitred: the closed form.
+    let wall = 14.0 - a;
+    let r = 1.0;
+    let taken = |t: f64| {
+        let g = r * (1.0 - t.det_cos());
+        let both = (2.0 * g - wall).max(0.0) * (4.1 + 2.0 * g);
+        (107.6 * g - both) * r * t.det_cos()
+    };
+    let simpson = |a: f64, b: f64| {
+        let n = 2000;
+        let h = (b - a) / n as f64;
+        let inner: f64 = (1..n).map(|i| if i % 2 == 1 { 4.0 } else { 2.0 } * taken(a + h * i as f64)).sum();
+        (taken(a) + taken(b) + inner) * h / 3.0
+    };
+    let meet = (1.0 - 0.5 * wall / r).max(0.0).det_acos();
+    let want = whole - 2.0 * (simpson(0.0, meet) + simpson(meet, 0.5 * PI));
+    let mut s = part();
+    if let Err(e) = s.execute("solid.fillet", &json!({"edges": feature["edges"], "radius": r, "turn": "mitre"})) {
+        panic!("the mitred fillet: {e}");
+    }
+    sound(&s, "mitred");
+    assert!((total_volume(&s) - want).abs() < 1e-9 * want, "mitred: {} vs {want}", total_volume(&s));
+    // At half the radius the rounds fit apart.
+    let mut s = part();
     run(&mut s, "solid.fillet", json!({"edges": feature["edges"], "radius": "0.5"}));
-    for body in &s.model.state().bodies {
-        assert!(body.body.validity().is_empty() && body.body.crossed_face_loops().unwrap() == 0);
-    }
+    sound(&s, "half the radius");
 }
 
 /// Shell of a body in two pieces (a cylinder joined clear of a ring): each piece is shelled.

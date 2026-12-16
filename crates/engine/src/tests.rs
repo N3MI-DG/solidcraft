@@ -306,6 +306,45 @@ fn rel(a: f64, b: f64) -> f64 {
     (a - b).abs() / b.abs().max(1e-12)
 }
 
+/// Every body of the session passes scx's Full check (`solidcraft_kernel::validity`, strict:
+/// any finding fails, undecided ones too).
+fn full_check_clean(s: &Session) {
+    for b in &s.model.state().bodies {
+        let v = solidcraft_kernel::validity(&b.body);
+        assert!(v.ok(), "{}: {v:?}", b.name);
+    }
+}
+
+/// Rule B (decision 39, Brett's 12-14 ruling, scx row PF3326, docs/12
+/// `equal-crossing-rounds-built-a-and-b`): the area two equal rounds of radius `r` take from the
+/// section of a face `w` wide, on its two parallel edges, square to both neighbours, built as
+/// their `A ∩ B`. Each corner alone takes `r² (1 − π/4)`. Past half the width (`r > h = w/2`) the
+/// two corner sections overlap across the face's middle: with `u` the distance back from the
+/// rounds' axes along the face, both take the strip `2 (r − h) − 2 √(r² − u²)` deep for `u` from
+/// `u0 = √(r² − (r − h)²)` (where the arcs cross, on the face's middle) to `r`, so the overlap is
+/// `2 (r − h)(r − u0) − 2 (F(r) − F(u0))`, `F(u) = (u √(r² − u²) + r² asin(u / r)) / 2`. At
+/// `r = h` it is the full round, `2 h² (1 − π/4)`. (The kernel's `tests::crossing_corners`.)
+fn crossing_corners(r: f64, w: f64) -> f64 {
+    let h = 0.5 * w;
+    let both = 2.0 * r * r * (1.0 - PI / 4.0);
+    if r <= h {
+        return both;
+    }
+    let f = |u: f64| 0.5 * (u * (r * r - u * u).max(0.0).sqrt() + r * r * (u / r).clamp(-1.0, 1.0).det_asin());
+    let u0 = (r * r - (r - h) * (r - h)).sqrt();
+    both - (2.0 * (r - h) * (r - u0) - 2.0 * (f(r) - f(u0)))
+}
+
+/// Rule B for chamfers (scx row PF3953): the area two equal chamfers of setback `d` take from the
+/// section of a face `w` wide on its two parallel edges, square to both neighbours, built as
+/// their `A ∩ B`: two triangles of `d² / 2`, less the triangle both take past half the width
+/// (`2d > w`), on the base `2d − w` and half as high, its apex the ridge where the two chamfer
+/// planes meet.
+fn crossing_chamfers(d: f64, w: f64) -> f64 {
+    let past = (2.0 * d - w).max(0.0);
+    d * d - 0.25 * past * past
+}
+
 #[test]
 fn round_as_tall_as_a_disc_uses_up_its_wall() {
     // #190: a disc 13 in radius and 2 high, its top edge rounded by 2.
@@ -11089,11 +11128,7 @@ fn a_round_as_large_as_the_round_it_runs_along_is_refused_not_failed() {
 /// #17224: a sphere of radius 25 with a cylinder of radius 15 cut through it along Y, its axis 10.1
 /// above the centre, so the cylinder comes out at the top and meets the sphere in one loop of three
 /// edges (split where the cylinder's seam, at +X, crosses it). Rounding the loop, the two rounds
-/// that meet at a seam vertex end on one section where their contact lines cross the seam. The
-/// ball touching the cylinder on the seam (x = 15, z = 10.1) and the sphere inside has radius
-/// (297.99 - y^2) / 80, at most 3.725: a larger round's contact line never reaches the seam, and
-/// it failed there with "Unable to Compute Geometry". It is refused naming the largest radius
-/// that fits (297.99 / 80 less the fit margin, 3.724 mm, which builds); 2 mm builds as before.
+/// that meet at a seam vertex end on one section where their contact lines cross the seam.
 fn sphere_with_a_cylindrical_cut() -> Session {
     let mut s = Session::default();
     run(&mut s, "sketch.create", json!({"plane": "XZ", "flip": true}));
@@ -11108,38 +11143,109 @@ fn sphere_with_a_cylindrical_cut() -> Session {
     s
 }
 
+/// The body of [`sphere_with_a_cylindrical_cut`] with its loop rounded `r`, by another route: the
+/// round of its one convex edge is its opening, the points within `r` of the set `E` of centres
+/// of balls of radius `r` inside it (`|c| <= 25 − r`, `c` at least `15 + r` from the hole's
+/// axis). `E`'s reach is the hole's offset radius `15 + r`, past `r`, so Steiner's formula holds:
+/// `V + A r + M r² + 4 π r³ / 3` (`E` a topological ball), `V` its volume, `A` its area and `M`
+/// its mean curvature integral (`1/R` on the sphere part, `−1/(2b)` on the cylinder part, half
+/// the exterior angle `θ` along the edge where they meet). Each is integrated over y-slices of
+/// `E`, `y = y_m sin t` (which takes the slices' square-root ends smooth), by composite
+/// Gauss-Legendre (24 nodes on each of 64 panels; it agrees with 32 x 128 to 1e-10). Also gives
+/// `∫ θ ds` along `E`'s edge, which bounds the round's area (see the test). (scx's
+/// `knife_tip_loop::opened_volume`, the same derivation.)
+fn opened_sphere_cut(r: f64) -> (f64, f64) {
+    let (big, b, h) = (25.0 - r, 15.0 + r, 10.1);
+    let ym = (big * big - (b - h) * (b - h)).sqrt();
+    let n = 24;
+    // Gauss-Legendre nodes and weights on [-1, 1] (Newton on P_n)
+    let nodes: Vec<(f64, f64)> = (0..n)
+        .map(|i| {
+            let nf = n as f64;
+            let mut x = (PI * (i as f64 + 0.75) / (nf + 0.5)).det_cos();
+            let mut dp = 0.0;
+            for _ in 0..100 {
+                let (mut p0, mut p1) = (1.0, x);
+                for k in 2..=n {
+                    let kf = k as f64;
+                    (p0, p1) = (p1, ((2.0 * kf - 1.0) * x * p1 - (kf - 1.0) * p0) / kf);
+                }
+                dp = nf * (x * p1 - p0) / (x * x - 1.0);
+                let dx = p1 / dp;
+                x -= dx;
+                if dx.abs() < 1e-16 {
+                    break;
+                }
+            }
+            (x, 2.0 / ((1.0 - x * x) * dp * dp))
+        })
+        .collect();
+    let panels = 64;
+    let acos = |c: f64| c.clamp(-1.0, 1.0).det_acos();
+    let (mut vol, mut a_s, mut a_c, mut edge) = (0.0, 0.0, 0.0, 0.0);
+    for k in 0..panels {
+        let (t0, t1) = (-0.5 * PI + PI * k as f64 / panels as f64, -0.5 * PI + PI * (k + 1) as f64 / panels as f64);
+        for &(u, wu) in &nodes {
+            let t = 0.5 * (t0 + t1) + 0.5 * (t1 - t0) * u;
+            let w = 0.5 * (t1 - t0) * wu * ym * t.det_cos();
+            let y = ym * t.det_sin();
+            let rho2 = big * big - y * y;
+            let rho = rho2.sqrt();
+            let zs = (rho2 + h * h - b * b) / (2.0 * h);
+            // the disc of radius rho less its lens with the hole's circle
+            let lens = rho2 * acos((h * h + rho2 - b * b) / (2.0 * h * rho)) + b * b * acos((h * h + b * b - rho2) / (2.0 * h * b))
+                - 0.5 * ((-h + rho + b) * (h + rho - b) * (h - rho + b) * (h + rho + b)).max(0.0).sqrt();
+            vol += (PI * rho2 - lens) * w;
+            a_s += big * (2.0 * PI - 2.0 * acos(zs / rho)) * w;
+            a_c += b * (2.0 * PI - 2.0 * acos((zs - h) / b)) * w;
+            let x = (rho2 - zs * zs).max(0.0).sqrt();
+            let dz = -y / h;
+            let dx = -y * (1.0 - zs / h) / x;
+            let ds = (dx * dx + 1.0 + dz * dz).sqrt() * w;
+            let theta = acos((-x * x + zs * (h - zs)) / (big * b));
+            edge += 2.0 * theta * ds;
+        }
+    }
+    let m = a_s / big - a_c / (2.0 * b) + 0.5 * edge;
+    (vol + r * (a_s + a_c) + r * r * m + 4.0 * PI * r * r * r / 3.0, 0.5 * edge)
+}
+
+/// The loop of [`sphere_with_a_cylindrical_cut`] rounds to the opening's volume
+/// ([`opened_sphere_cut`]) at 2, as it always built, and at 6.
+///
+/// Test change (sc-911 G1 [153], gate 947; decision 39): at 6 the pin refuses the round as too
+/// large, naming about 3.72, the largest ball that touches the cylinder's seam,
+/// `(297.99 − y²) / 80`, since its contact lines no longer cross that seam; the test asserted
+/// that refusal. The seam is no edge of the solid: the balls' centres at 6 are the closed loop
+/// `y² = 22.01 − 20.2 z` on the sphere of radius 19 and the cylinder of radius 21, so the round
+/// exists, and scx builds it (its `knife_tip_loop::a_loop_through_two_knife_tips_rounds_past_the_cylinder_seam`,
+/// and with the sphere's seam at −X, as this body has it, `the_round_with_the_seam_at_minus_x_at_6_builds_to_the_opening`).
+/// The round now builds, passes the Full check, and holds the opening's volume (29812.248 at 6;
+/// 36554.029 at 2, the pin's recorded 36554.03 replaced by its derivation). Tolerance: each round
+/// face is traced within the approximation tolerance of the rolling ball's surface, which the
+/// body's resolution (1e-5 mm) bounds, so the volume stands within 1e-5 times the round's area;
+/// that area is at most `2 r ∫ θ ds` (the ball's arc `r θ` swept along the centres' path, doubled
+/// for the path's curvature), plus 1e-9 of the volume for the volume's own integration.
 #[test]
-fn a_round_whose_contact_line_misses_the_seam_it_joins_across_names_the_radius_that_fits() {
+fn a_round_whose_contact_line_misses_the_seam_it_joins_across_builds_to_the_opening() {
     let loop_edges = json!([
         [-11.698264765965028, -22.08234508421787, 0.7117938036342516],
         [2.716453680812133, 0, 24.851978818427593],
         [-11.69826476596502, 22.08234508421787, 0.7117938036342424]
     ]);
-    let mut s = sphere_with_a_cylindrical_cut();
-    run(&mut s, "solid.fillet", json!({"edges": loop_edges, "radius": 2}));
-    assert!(rel(volume(&mut s), 36554.03) < 1e-5, "{}", volume(&mut s));
-    // The kernel's own refusal: without the search that builds candidates to confirm the size.
-    let mut s = sphere_with_a_cylindrical_cut();
-    s.set_validation(solidcraft_kernel::Validation::Off);
-    let e = s.execute("solid.fillet", &json!({"edges": loop_edges, "radius": 6})).unwrap_err().to_string();
-    assert!(!e.contains("Unable to Compute Geometry"), "{e}");
-    assert!(e.contains("larger than the faces beside its edges allow"), "{e}");
-    // The size named: the largest ball touching the seam, 297.99 / 80 at y = 0, less the fit
-    // margin (a thousand of the edge's tolerances, about 1.2e-5 here: 0.012).
-    let named: f64 = e
-        .split_once("it builds at a radius of ")
-        .and_then(|(_, rest)| rest.split_once(" mm"))
-        .and_then(|(n, _)| n.parse().ok())
-        .unwrap_or_else(|| panic!("no radius named: {e}"));
-    let bound = 297.99 / 80.0;
-    assert!(named < bound && bound - named < 0.02, "named {named}, bound {bound}: {e}");
-    // The size named builds: its contact line crosses the seam just inside the bound.
-    let mut s = sphere_with_a_cylindrical_cut();
-    if let Err(e) = s.execute("solid.fillet", &json!({"edges": loop_edges, "radius": named})) {
-        panic!("the named radius {named} does not build: {e}");
+    let (cut, _) = opened_sphere_cut(0.0);
+    for r in [2.0, 6.0] {
+        let mut s = sphere_with_a_cylindrical_cut();
+        assert!(rel(volume(&mut s), cut) < 1e-9, "the cut: {} vs {cut}", volume(&mut s));
+        if let Err(e) = s.execute("solid.fillet", &json!({"edges": loop_edges, "radius": r})) {
+            panic!("r {r}: the round past the seam does not build: {e}");
+        }
+        full_check_clean(&s);
+        let (want, turned) = opened_sphere_cut(r);
+        let tol = 1e-5 * 2.0 * r * turned + 1e-9 * want;
+        let got = volume(&mut s);
+        assert!((got - want).abs() < tol, "r {r}: {got} vs the opening's {want} (within {tol})");
     }
-    let v = volume(&mut s);
-    assert!(v > 0.0 && v < 36554.03, "{v}");
 }
 
 fn block_with_a_square_notch() -> Session {
@@ -11325,21 +11431,37 @@ fn a_chamfer_whose_band_overlaps_a_chain_chamfer_is_refused_naming_a_size_that_b
     }
 }
 
+/// #293: `fit: reduce` gives the largest radius that fits where the asked one does not, says so,
+/// and refits when the part changes.
+///
+/// Test change (sc-911 G1 [159], gate 947; decision 39 / rule B): the edges too large were the
+/// 14 x 6 x 10 box's four uprights at 3.5, reduced to 3, the box then widened to 8. Rule B now
+/// builds 3.5 there (each 6 mm end a pointed arch, `blend_fit::a_round_past_a_full_round_builds_the_pointed_arch_of_both_rounds`),
+/// so nothing was reduced. The rounds too large are now the two floor edges of a slot `w` wide
+/// and 5 deep across a 40 x 30 x 20 block (x 2 to 2 + w, z 15 up, along y): a concave round's
+/// ball rests on the floor and its own wall, its centre r from both, and must clear the other
+/// wall `w` away, so past `w / 2` neither fits, alone or with the other. At w = 6, 3.5 is refused
+/// naming 3 and reduced to 3, a half-round floor adding `2 · 9 (1 − π/4)` of section along the
+/// slot's 30 mm; widened to 8, 3.5 fits (7 < 8), nothing is reduced, and each floor edge adds
+/// `3.5² (1 − π/4)` of section. Planes and cylinders, integrated exactly: each volume to 1e-9.
 #[test]
 fn fillet_fit_reduce_uses_the_largest_radius_that_fits() {
-    // #293: 3.5 is too large for the 6 mm end faces of a 14 x 6 x 10 box; reduce gives 3 (a full
-    // round), says so, and refits when the box changes.
     let mut s = Session::default();
     run(&mut s, "parameters.add", json!({"name": "w", "expression": "6 mm"}));
-    run(&mut s, "solid.box", json!({"length": 14, "width": "w", "height": 10, "corner": [14, 0, 0]}));
-    let mids = json!([[14, 0, 5], [28, 0, 5], [14, 6, 5], [28, 6, 5]]);
-    // The exact fit refuses it, naming the full round's 3 mm, which solidcore built.
-    let e = s.execute("solid.fillet", &json!({"edges": mids, "radius": 3.5})).unwrap_err().to_string();
-    assert!(e.contains("it builds at a radius of 3 mm"), "{e}");
-    let out = run(&mut s, "solid.fillet", json!({"edges": mids, "radius": 3.5, "fit": "reduce", "name": "Round"}));
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20}));
+    run(&mut s, "solid.box", json!({"corner": [2, -1, 15], "length": "w", "width": 32, "height": 6, "operation": "cut"}));
+    let floor = json!([[2, 15, 15], [8, 15, 15]]);
+    // The exact fit refuses it, naming the half-round floor's 3 mm.
+    let e = s.execute("solid.fillet", &json!({"edges": floor, "radius": 3.5})).unwrap_err();
+    let Some(solidcraft_kernel::BlendFit::Radius(fit)) = e.largest_fit() else { panic!("expected a largest fitting radius: {e}") };
+    assert!((fit - 3.0).abs() < 1e-9, "{fit}: {e}");
+    let out = run(&mut s, "solid.fillet", json!({"edges": floor, "radius": 3.5, "fit": "reduce", "name": "Round"}));
     assert_eq!(out["radius_applied"].as_f64(), Some(3.0), "{out}");
-    let full = 840.0 - (4.0 - PI) * 9.0 * 10.0;
-    assert!(rel(volume(&mut s), full) < 2e-4, "{} vs {full}", volume(&mut s));
+    let section = |r: f64| (1.0 - PI / 4.0) * r * r;
+    let slotted = |w: f64| 40.0 * 30.0 * 20.0 - w * 30.0 * 5.0;
+    let half_round = slotted(6.0) + 2.0 * section(3.0) * 30.0;
+    assert!(rel(volume(&mut s), half_round) < 1e-9, "{} vs {half_round}", volume(&mut s));
+    full_check_clean(&s);
     let id = out["feature"].as_u64().unwrap();
     let warning = s.model.result(id).and_then(|r| r.warning.clone()).unwrap_or_default();
     assert!(warning.contains("reduced to 3 mm"), "{warning}");
@@ -11348,13 +11470,16 @@ fn fillet_fit_reduce_uses_the_largest_radius_that_fits() {
     assert_eq!(r["errors"].as_array().map(Vec::len), Some(0), "{r}");
     assert_eq!(s.model.result(id).and_then(|r| r.state.fitted_radius(id)), None);
     assert!(s.model.result(id).and_then(|r| r.warning.clone()).is_none());
+    let wide = slotted(8.0) + 2.0 * section(3.5) * 30.0;
+    assert!(rel(volume(&mut s), wide) < 1e-9, "{} vs {wide}", volume(&mut s));
+    full_check_clean(&s);
     // Saved only when set.
     let json = serde_json::to_string(&s.doc.features).unwrap();
     assert_eq!(json.matches("\"fit\":\"reduce\"").count(), 1, "{json}");
     // An unknown mode is refused, and so are reduce and taper with a radius that is not constant.
-    assert!(s.execute("solid.fillet", &json!({"edges": mids, "radius": 1, "fit": "stretch"})).is_err());
-    assert!(s.execute("solid.fillet", &json!({"edges": mids, "radius": 1, "fit": "reduce", "type": "chord"})).is_err());
-    assert!(s.execute("solid.fillet", &json!({"edges": mids, "radius": 1, "fit": "taper", "type": "chord"})).is_err());
+    assert!(s.execute("solid.fillet", &json!({"edges": floor, "radius": 1, "fit": "stretch"})).is_err());
+    assert!(s.execute("solid.fillet", &json!({"edges": floor, "radius": 1, "fit": "reduce", "type": "chord"})).is_err());
+    assert!(s.execute("solid.fillet", &json!({"edges": floor, "radius": 1, "fit": "taper", "type": "chord"})).is_err());
 }
 
 /// A plate 15 high whose top narrows from 20 to `tip` mm along 40 mm (a wedge at 0), and, with

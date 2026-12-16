@@ -8,7 +8,7 @@ use std::path::Path;
 
 use solidcraft_derive::json;
 
-use super::{run, volume};
+use super::{crossing_chamfers, crossing_corners, full_check_clean, run, volume};
 use crate::Session;
 
 fn open_fixture() -> Session {
@@ -92,37 +92,62 @@ fn an_equal_chamfer_wider_than_its_wall_is_refused_naming_the_largest_that_fits(
     run(&mut s, "solid.chamfer", json!({"edges": edge, "distance": fits}));
 }
 
-/// #199's bar, 14 x 6 x 10, its four upright edges rounded: past a full round of its 6 mm ends
-/// the two rounds on each end would cross. Refused, naming 3 mm: the kernel's refusal carries a
-/// size and the edge it was found for (`SolidError::FilletRefused`), and the message names the
-/// edge.
+/// #199's bar, 14 x 6 x 10, its four upright edges rounded past a full round of its 6 mm ends:
+/// each end's two rounds build as their `A ∩ B`, a pointed arch.
+///
+/// Test change (sc-911 G1 [155], gate 947; decision 39 / rule B): past 3 the two rounds on each
+/// 6 mm end were refused as too large, naming 3 mm and the edge. Rule B (Brett's 12-14 ruling,
+/// scx row PF3326) builds them: two rounds of radius r, each tangent to its long side, meeting at
+/// a ridge along the end's middle, continuous with the full round at r = 3 (scx
+/// `sc_blend_fit::a_round_past_a_full_round_builds_a_and_b`). The volume is
+/// `840 − 2 · 10 · crossing_corners(r, 6)` (two ends, 10 high): 762.691826 at 3.001, 735.083930 at
+/// 3.5. The faces are exact planes and cylinders and the volume is integrated exactly, so it
+/// holds to 1e-9 of the volume, as the kernel's `fillet_consuming_a_side_face_makes_a_full_round`
+/// holds it. A round still too large under rule B (a slot floor's) names its fit in
+/// `oversized_fillet_reports_the_fit_size_that_applies_cleanly`.
 #[test]
-fn a_round_past_a_full_round_is_refused_naming_the_largest_that_fits_and_its_edge() {
-    let mut s = Session::default();
-    run(&mut s, "solid.box", json!({"length": 14, "width": 6, "height": 10, "corner": [14, 0, 0]}));
+fn a_round_past_a_full_round_builds_the_pointed_arch_of_both_rounds() {
     let uprights = json!([[14, 0, 5], [28, 0, 5], [14, 6, 5], [28, 6, 5]]);
     for r in [3.001, 3.5] {
-        let e = s.execute("solid.fillet", &json!({"edges": uprights, "radius": r})).unwrap_err().to_string();
-        // 3, the full round, a radius solidcore built the rounds at
-        assert!(e.contains("it builds at a radius of 3 mm"), "{r}: {e}");
-        assert!(e.contains("allow, at the edge at ("), "{r}: {e}");
-        assert_eq!(e.matches("it builds at").count(), 1, "{r}: {e}");
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length": 14, "width": 6, "height": 10, "corner": [14, 0, 0]}));
+        assert!((volume(&mut s) - 840.0).abs() < 1e-9);
+        if let Err(e) = s.execute("solid.fillet", &json!({"edges": uprights, "radius": r})) {
+            panic!("{r}: {e}");
+        }
+        full_check_clean(&s);
+        let want = 840.0 - 2.0 * 10.0 * crossing_corners(r, 6.0);
+        assert!((volume(&mut s) - want).abs() < 1e-9 * want, "{r}: {} vs {want}", volume(&mut s));
     }
-    assert!((volume(&mut s) - 840.0).abs() < 1e-6, "the part stays as it was");
 }
 
-/// A rib 4 mm wide: blends of its two top edges meet in its top's middle at 2 mm and past that
-/// would cross each other. Refused as too large, naming the largest size that fits.
+/// A rib 4 mm wide: blends of its two top edges meet in its top's middle at 2 mm, and past that
+/// build as their `A ∩ B`: a ridge (chamfers) or a crease (rounds) along the top's middle.
+///
+/// Test change (sc-911 G1 [156], gate 947; decision 39 / rule B): at 3 both were refused as too
+/// large, naming 2 mm. Rule B (scx rows PF3326 rounds, PF3953 chamfers; scx
+/// `sc_blend_fit::blends_crossing_each_other_build_a_and_b`) builds them. The chamfers take
+/// `crossing_chamfers(3, 4) = 9 − 1 = 8` of section (two triangles of 4.5, less the triangle on
+/// the base 2, 1 high, that both take past the middle) along 40: 2880. The rounds take
+/// `crossing_corners(3, 4)` along 40: 3050.008305. Planes and cylinders, integrated exactly: to
+/// 1e-9 of the volume.
 #[test]
-fn blends_crossing_each_other_are_refused_naming_the_largest_that_fits() {
-    let mut s = Session::default();
-    run(&mut s, "solid.box", json!({"length": 40, "width": 4, "height": 20}));
+fn blends_crossing_each_other_build_their_ridge_and_crease() {
     let edges = json!([[20, 0, 20], [20, 4, 20]]);
-    let e = s.execute("solid.chamfer", &json!({"edges": edges, "distance": 3})).unwrap_err().to_string();
-    assert!(e.contains("the largest distance that fits is 2 mm"), "{e}");
-    let e = s.execute("solid.fillet", &json!({"edges": edges, "radius": 3})).unwrap_err().to_string();
-    assert!(e.contains("it builds at a radius of 2 mm"), "{e}");
-    assert!((volume(&mut s) - 3200.0).abs() < 1e-6, "the part stays as it was");
+    for (command, size, taken) in [("solid.chamfer", "distance", crossing_chamfers(3.0, 4.0)), ("solid.fillet", "radius", crossing_corners(3.0, 4.0))]
+    {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length": 40, "width": 4, "height": 20}));
+        assert!((volume(&mut s) - 3200.0).abs() < 1e-9);
+        let mut params = json!({"edges": edges});
+        params[size] = json!(3);
+        if let Err(e) = s.execute(command, &params) {
+            panic!("{command}: {e}");
+        }
+        full_check_clean(&s);
+        let want = 3200.0 - 40.0 * taken;
+        assert!((volume(&mut s) - want).abs() < 1e-9 * want, "{command}: {} vs {want}", volume(&mut s));
+    }
 }
 
 /// #15984: a 42.2 x 30.2 plate 4 thick with R4 corners and two 3.2 mm square holes, one by a
@@ -306,14 +331,45 @@ fn shallow_ellipse_boss_round_builds_at_and_below_its_height() {
     }
 }
 
+/// What the round of the circle boss's foot (radius 4, 0.3 high, on the plate) adds at radius
+/// `r`, its tangent chain the whole foot: the section between the boss's wall, the plate and the
+/// circle of radius `r` tangent to the plate, revolved round the boss's axis. Above the height
+/// (`r > h`) the circle passes through the wall's top edge (the edge-contact round), its centre
+/// `c = √(r² − (r − h)²)` out from the wall; at or below it the ordinary round, `c = r`. With `u`
+/// back from the centre towards the wall, the section is `r − √(r² − u²)` high at `u` in `[0, c]`,
+/// `R + c − u` from the axis, so by Pappus the volume is
+/// `2π ((R + c)(r c − F(c)) − (r c²/2 − G(c)))`, `F(u) = (u √(r² − u²) + r² asin(u/r)) / 2` and
+/// `G(c) = (r³ − (r² − c²)^{3/2}) / 3` the integrals of `√(r² − u²)` and `u √(r² − u²)`.
+fn boss_foot_round_added(r: f64, h: f64, boss: f64) -> f64 {
+    let c = if r > h { (r * r - (r - h) * (r - h)).sqrt() } else { r };
+    let f = (c * (r * r - c * c).sqrt() + r * r * (c / r).clamp(-1.0, 1.0).det_asin()) / 2.0;
+    let g = (r * r * r - (r * r - c * c) * (r * r - c * c).sqrt()) / 3.0;
+    2.0 * PI * ((boss + c) * (r * c - f) - (r * c * c / 2.0 - g))
+}
+
+/// The shallow circle boss's foot round, its tangent chain the whole foot: at and below the
+/// boss's height the ordinary round, above it the edge-contact round (the circle tangent to the
+/// plate through the wall's top edge) revolved round the boss, continuous with it at 0.3.
+///
+/// Test change (sc-911 G1 [158], gate 947): 0.6 was refused naming 0.29 mm, as the pin refuses
+/// it. The edge-contact round exists (the rib's of `edge_contact_round_on_a_single_wall_adds_the_circle_section`,
+/// revolved), and scx builds it a valid solid (scx `sc_blend_fit::a_round_boss_foot_round_above_its_height_is_the_edge_contact_round`,
+/// row PF4599, best for users over the pin). The volume is the plate and boss,
+/// `800 + 0.3 · 16 π`, plus [`boss_foot_round_added`]: 0.460942 at 0.29, 0.493550 at 0.3,
+/// 1.174202 at 0.6. Planes, cylinders and tori, integrated exactly: to 1e-9 of the volume.
 #[test]
-fn shallow_circle_boss_refuses_a_round_above_its_height() {
-    let mut s = shallow_boss_on_plate("sketch.circle.center", json!({"center": [0, 0], "radius": 4}));
-    let error = s.execute("solid.fillet", &json!({"edges": [[4, 0, 2]], "radius": 0.6, "tangent_chain": true})).unwrap_err().to_string();
-    // A circular boss already refused through the rail-misses-edge fit, which keeps a margin of
-    // a thousand edge tolerances below the 0.3 mm height, so it names 0.29 mm.
-    assert!(error.contains("the largest radius that fits is 0.29 mm"), "{error}");
-    assert!(!error.contains("SMLib"), "{error}");
+fn shallow_circle_boss_round_above_its_height_is_the_edge_contact_round() {
+    for r in [0.29, 0.3, 0.6] {
+        let mut s = shallow_boss_on_plate("sketch.circle.center", json!({"center": [0, 0], "radius": 4}));
+        let before = 800.0 + 0.3 * 16.0 * PI;
+        assert!((volume(&mut s) - before).abs() < 1e-9 * before, "{}", volume(&mut s));
+        if let Err(e) = s.execute("solid.fillet", &json!({"edges": [[4, 0, 2]], "radius": r, "tangent_chain": true})) {
+            panic!("{r}: {e}");
+        }
+        full_check_clean(&s);
+        let want = before + boss_foot_round_added(r, 0.3, 4.0);
+        assert!((volume(&mut s) - want).abs() < 1e-9 * want, "{r}: {} vs {want}", volume(&mut s));
+    }
 }
 
 #[test]
@@ -882,17 +938,54 @@ fn plate_with_cut_round_top() -> Session {
     s
 }
 
-/// A round of the crease just too large for the strip is refused naming the radius that fits,
-/// not failed with SMLib's corner error (status 1001).
+/// The material the crease's round of `r` takes off [`plate_with_cut_round_top`] where the round
+/// rolls past the strip onto the side wall (`r` from 0.4, the strip's own bound, up to where the
+/// ball would leave the plate): in a section square to a long side (x out from the plate's
+/// middle, the side x 10, the r 1 round's axis at x 9, z 2), the ball touching the top
+/// (z 2.4) and the side (x 10) has its centre at (10 − r, 2.4 − r); it stays inside the
+/// material (above the strip's lower edge, z ≥ 2, within 1 of the round's axis for r 0.4 and
+/// 0.5; below it, short of the side), so the section taken is the material in the quadrant x ≥ 10 − r,
+/// z ≥ 2.4 − r less the ball's quarter: the side's rectangle `r (r − 0.4)`, the strip
+/// `0.4 (r − 1) + F(0.4)` (`F(t) = (t √(1 − t²) + asin t) / 2`), less `π r² / 4`. Swept along
+/// the straight sides (2 (16 + 36) = 104) and, by Pappus, about the four corners' axes (the
+/// corners are the same section turned, at x̄ − 8 from each axis, x̄ its centroid).
+fn crease_round_past_the_strip_takes(r: f64) -> f64 {
+    let f = |t: f64| 0.5 * (t * (1.0 - t * t).sqrt() + t.det_asin());
+    let (rect, quarter) = (r * (r - 0.4), PI * r * r / 4.0);
+    let area = rect + 0.4 * (r - 1.0) + f(0.4) - quarter;
+    // first moments about x = 0: the rectangle's, the strip's (∫ (x_out² − (10 − r)²) / 2 over
+    // its 0.4, x_out = 9 + √(1 − s²)), less the quarter disc's (centroid 4r / 3π in from its
+    // centre's x)
+    let strip = 0.5 * (82.0 * 0.4 - 0.4 * 0.4 * 0.4 / 3.0 + 18.0 * f(0.4) - 0.4 * (10.0 - r) * (10.0 - r));
+    let moment = rect * (10.0 - r / 2.0) + strip - quarter * (10.0 - r + 4.0 * r / (3.0 * PI));
+    area * 104.0 + 2.0 * PI * (moment - 8.0 * area)
+}
+
+/// The crease's round too large for the strip (0.5) rolls past the strip's lower edge onto the
+/// side wall: one closed valid body, taking off the closed form's material.
+///
+/// Test change (sc-911 G1 [157], gate 947): 0.5 was refused naming a fit between 0.38 and 0.4,
+/// as the pin refuses it (its rail leaves the strip). The crease loop (SolidCraft's default
+/// `tangent_chain`) at 0.5 rolls past the strip onto the side wall, a valid solid (scx
+/// `crease_strip_fit::a_crease_round_past_a_narrow_strip_builds_with_and_without_holes`, row
+/// PF3745; best for users over the pin). Its material is [`crease_round_past_the_strip_takes`]:
+/// 4.942832 at 0.5; at 0.4, where the ball touches the strip's lower edge, the same form gives
+/// the pin's own 2.709822591 (scx `a_crease_round_as_wide_as_the_strip_builds_by_its_closed_form`),
+/// so it is checked there too. Planes, cylinders and tori, integrated exactly: the material to
+/// 1e-9 of the plate's volume.
 #[test]
-fn crease_round_too_large_for_a_narrow_round_names_the_fit() {
-    let mut s = plate_with_cut_round_top();
-    let error = s.execute("solid.fillet", &json!({"body": "plate", "radius": "0.5", "edges": [[-9.9165, 0, 2.4]]})).unwrap_err().to_string();
-    assert!(error.contains("larger than the faces beside its edges allow"), "{error}");
-    assert!(error.contains("it builds at a radius of 0.3"), "{error}");
-    assert!(!error.contains("status 1001"), "{error}");
-    let named: f64 = error.split_once("it builds at a radius of ").and_then(|(_, r)| r.split(' ').next()).and_then(|r| r.parse().ok()).unwrap();
-    assert!(named > 0.38 && named < 0.4, "{error}");
+fn crease_round_too_large_for_a_narrow_round_rolls_onto_the_side_wall() {
+    for r in [0.4, 0.5] {
+        let mut s = plate_with_cut_round_top();
+        let before = volume(&mut s);
+        if let Err(e) = s.execute("solid.fillet", &json!({"body": "plate", "radius": r, "edges": [[-9.9165, 0, 2.4]]})) {
+            panic!("{r}: {e}");
+        }
+        full_check_clean(&s);
+        assert_eq!(s.model.state().body("plate").unwrap().body.shell_count(), 1, "{r}");
+        let (taken, want) = (before - volume(&mut s), crease_round_past_the_strip_takes(r));
+        assert!((taken - want).abs() < 1e-9 * before, "{r}: took {taken} vs {want}");
+    }
 }
 
 /// The material the crease's round of `radius` takes off the plate (`fit` as the fillet's),
