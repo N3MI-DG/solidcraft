@@ -696,6 +696,14 @@ pub(crate) fn planar_edges_tolerance_at(size: f64) -> f64 {
     (size * 1e-7).max(1e-9) * 10.0
 }
 
+/// How far a round's end edge may stand off the ball it ends on and still be read as that ball's
+/// circle ([`Body::end_tangent_circle_projection`]): the pin's tolerance for the read (its
+/// kernel-solidcore body.rs), ten times [`planar_edges_tolerance_at`]. The body's own zone is
+/// tighter than the gap a variable round's end keeps (0.00064 mm on the 5-5-3 round, scx PF4616).
+pub(crate) fn round_edge_tolerance_at(size: f64) -> f64 {
+    (size * 1e-7).max(1e-9) * 100.0
+}
+
 /// Equal shared values: the same allocation (a clone of the body), else equal contents.
 /// What [`Body::nearest_in_section`] finds.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -2749,7 +2757,8 @@ impl Body {
             if !scx_bodyq::edge_has_parallel_projection(body, e, &frame, cx)? {
                 return Ok(None);
             }
-            scx_bodyq::end_tangent_circle_projection(body, e, &frame, cx)
+            let tolerance = scx_num::units::Length::from_mm(round_edge_tolerance_at(self.size()));
+            scx_bodyq::end_tangent_circle_projection(body, e, &frame, tolerance, cx)
         });
         read.ok().flatten().map(|seg| vec![scx_planar::SketchPiece::Seg(seg)])
     }

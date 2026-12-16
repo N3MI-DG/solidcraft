@@ -79,7 +79,7 @@ pub struct MeshRepair {
 /// Repair a damaged source mesh (holes, flipped, doubled and stray facets, corners a hair apart,
 /// edges of more than two facets, slivers, folds) keeping its shape (no triangle uses a corner
 /// more than 10 µm from where its own was), under the stop of the kernel work it runs under
-/// (Cancel in the app): `scx_interchange::repair`. A mesh it cannot close comes back as far as
+/// (Cancel in the app) and within its work budget: `scx_interchange::repair`. A mesh it cannot close comes back as far as
 /// it got; its report counts what is still open.
 ///
 /// # Errors
@@ -89,7 +89,10 @@ pub fn repair_mesh(positions: &[Vec3], triangles: &[[u32; 3]]) -> Result<MeshRep
     let token = solidcraft_kernel::stop_token();
     let own = scx_num::budget::Stop::new();
     let stop = token.as_ref().map_or(&own, solidcraft_kernel::runtime::CancelToken::scx_stop);
-    let repaired = scx_interchange::repair::repair(&points, triangles, stop).map_err(|error| match error {
+    // The operation's own work budget (the token's work limit, scx PF4625): a repair past it is
+    // refused `Exhausted`, and the doc layer reads the spent token as cancelled.
+    let mut budget = solidcraft_kernel::scx::budget();
+    let repaired = scx_interchange::repair::repair(&points, triangles, &mut budget, stop).map_err(|error| match error {
         RepairRefusal::Cancelled => Error::Cancelled,
         other => Error::Mesh(other.to_string()),
     })?;
