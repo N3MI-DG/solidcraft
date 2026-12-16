@@ -569,3 +569,11 @@ Each entry says:
 - **Why:** where a pick lands is the user's intent; a hole, sketch plane or dimension taken from it should start on the face the user clicked, not on a facet a chord inside it.
 - **Tests:** ui-egui `hole_direction_ui_tests::a_hole_picked_on_a_round_bar_drills_to_its_axis_as_its_arrow_shows` and `hole_place_ui_tests::several_holes_on_a_round_face_are_one_per_pick` (sc-911 G17 [207]/[209]): Test change: they assert the picked entity and that the pick point lies on the face within the kernel's stated tolerance, not the mesh depth within 0.025.
 - **Status:** round 25 (gate 964), branch `scx-prototype`.
+
+### 59. Rotate Member's edit works from the side facing the profile's x, not the first side in mesh order
+- **Before:** a frame member's Rotate step saves no face, so its edit dialog took the first planar side face in display-mesh triangle order as the side Parallel To works from. That is the kernel's face order: on the pin it happened to be the +X side the step was made on, on scx it is the post's -Y side, so the dry run read +30° where the step was -60°.
+- **Now:** the edit dialog offers the side whose outward normal is nearest the member profile's x axis (`end_cap::member_profile_x`), the outermost of equals; the kernel's face order no longer decides.
+- **Decided:** round 25 (gate 964), scx swap-time sc-911 G5 [200]: the kernel answer was right for the face it was given; the choice of face hung on face order.
+- **Why:** the side the user turned the member against is the profile's own x side; it must not change with the kernel's numbering.
+- **Tests:** ui-egui `dialogs_frame::tests::rotate_member_edit_works_parallel_to_out_with_another_component_active`.
+- **Status:** round 25 (gate 964), branch `scx-prototype` (fd0f4f5fd2).
