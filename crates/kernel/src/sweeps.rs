@@ -427,11 +427,10 @@ pub(crate) fn loft_to_point_tangent(plane: &Plane, pieces: &[Piece], apex: Vec3)
     renamed("a dome loft", made, Some(&numbers_of(pieces)), false)
 }
 
-/// [`loft_to_point`] following one or two guide `rails` (polylines from the section to the apex).
+/// [`loft_to_point`] following 1…[`crate::MAX_LOFT_RAILS`] guide `rails` (polylines from the
+/// section to the apex), as the pin's loft takes them.
 pub(crate) fn loft_to_point_with_rails(plane: &Plane, pieces: &[Piece], apex: Vec3, rails: &[Vec<Vec3>], fit: crate::RailFit) -> Result<Body> {
-    if rails.is_empty() || rails.len() > 2 {
-        return Err(KernelError::Invalid("a loft to a point takes one or two guide rails".into()));
-    }
+    check_rail_count(rails.len())?;
     let made = xsweeps::loft_to_point(plane, &loop_of(pieces)?, apex, rails, fit, "a loft to a point along rails")?;
     renamed("a loft to a point along rails", made, Some(&numbers_of(pieces)), false)
 }

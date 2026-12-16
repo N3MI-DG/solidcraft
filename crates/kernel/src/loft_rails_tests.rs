@@ -682,7 +682,6 @@ fn to_apex_from(x: f64, y: f64, r: impl Fn(f64) -> f64) -> Vec<Vec3> {
 /// Straight rails up all four corners of a square of half side 10 to the point 30 mm up: the
 /// pyramid, 20² · 30 / 3 = 4000, as with two (#20985: more than two rails were refused).
 #[test]
-#[ignore = "scx gap: a loft to a point takes one or two guide rails in the adapter (sweeps.rs loft_to_point_with_rails); three or more (#20985) are not wired to scx"]
 fn four_rails_to_the_apex_of_a_pyramid() {
     let apex = Vec3::new(0.0, 0.0, 30.0);
     let rails: Vec<Vec<Vec3>> =
@@ -696,7 +695,6 @@ fn four_rails_to_the_apex_of_a_pyramid() {
 /// Three straight rails a third of a turn apart up a cone of radius 20 and height 30: the cone,
 /// π r² h / 3 = 4000π.
 #[test]
-#[ignore = "scx gap: a loft to a point takes one or two guide rails in the adapter (sweeps.rs loft_to_point_with_rails); three or more (#20985) are not wired to scx"]
 fn three_rails_up_a_cone_leave_the_cone() {
     let apex = Vec3::new(0.0, 0.0, 30.0);
     let rails: Vec<Vec<Vec3>> =
@@ -712,7 +710,6 @@ fn three_rails_up_a_cone_leave_the_cone() {
 /// at t = z / 30: each station is the square of half side 10 (1 − t²), so the volume is
 /// 12000 ∫₀¹ (1 − t²)² dt = 6400.
 #[test]
-#[ignore = "scx gap: a loft to a point takes one or two guide rails in the adapter (sweeps.rs loft_to_point_with_rails); three or more (#20985) are not wired to scx"]
 fn four_curved_rails_to_the_apex_shape_every_station() {
     let apex = Vec3::new(0.0, 0.0, 30.0);
     let rails: Vec<Vec<Vec3>> =
@@ -726,7 +723,6 @@ fn four_curved_rails_to_the_apex_shape_every_station() {
 /// Three rails of which two start at the same corner of the base cannot be told apart there:
 /// refused, naming why.
 #[test]
-#[ignore = "scx gap: a loft to a point takes one or two guide rails in the adapter (sweeps.rs loft_to_point_with_rails); three or more (#20985) are not wired to scx"]
 fn three_rails_two_from_one_point_are_refused() {
     let apex = Vec3::new(0.0, 0.0, 30.0);
     let rails: Vec<Vec<Vec3>> = [(10.0, 10.0), (10.0, 10.0), (-10.0, -10.0)].iter().map(|&(x, y)| to_apex_from(x, y, |t| 1.0 - t)).collect();
