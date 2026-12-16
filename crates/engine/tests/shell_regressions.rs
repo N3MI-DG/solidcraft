@@ -168,6 +168,45 @@ fn a_shell_that_opens_no_face_seals_its_void() {
     }
 }
 
+/// #29727 (pin 45f4a1dfd5): a cone from R2 down to R1, 3 mm tall, with a variable round (0.14 to
+/// 0.28 mm) on its top rim, shelled 0.12 mm with no face opened. The shell came back as the solid
+/// it started from (21.96 mm³) with no error; it must never do that.
+///
+/// Test change (round 26, scx PF4819): the pin's test wants the shell refused for its cavity and
+/// the solid kept; scx builds the hollow (best for users: the pin's own kernel gives 5.000196 mm³
+/// in two shells that fail its full check). The law round's offset is the law less the wall, so
+/// the cavity is the frustum moved in by the wall with the rim law r - 0.12 on the same centres.
+/// Truth: `tests/truth/pf4819-truth.py` (sha256 60ede123f55db66b76ac7794e4bbf7de9d142b5f60511a6db9801e85e30f20c4,
+/// scx's script, re-run here) integrates both by meridian sections, Gauss-Legendre 80/8/16 and
+/// 160/16/32 agreeing to 9 decimals: solid 21.964164063, cavity 16.963968498, hollow 5.000195565
+/// (quadrature error under 1e-9). The test runs at the default rigor (Certified, Prove), whose
+/// measure meets MASS_ACCURACY (1e-9 relative) on each of the two volumes the hollow is the
+/// difference of: 1e-9 x (21.97 + 16.97) = 3.9e-8, rounded up to 4e-8. Two shells (outside and
+/// sealed cavity), a sound body, and never the solid's volume.
+#[test]
+fn a_closed_shell_of_a_cone_with_a_variable_rim_round_is_never_the_solid_unchanged() {
+    let mut s = Session::default();
+    run(&mut s, "solid.cone", json!({"radius": 2, "top_radius": 1, "height": 3, "base": [0, 0, 0], "body_name": "Part"}));
+    run(
+        &mut s,
+        "solid.fillet",
+        json!({"edges": [[0, -1, 3]], "radius": 0.14, "type": "variable", "radius2": 0.14, "start": [1, 0, 3], "mid": [[0.5, 0.28]]}),
+    );
+    let solid = volume(&s);
+    assert!((solid - 21.964164063).abs() <= 1e-9 * 21.97 + 1e-9, "the rounded cone: {solid}");
+    run(&mut s, "solid.shell", json!({"faces": [], "thickness": 0.12, "body": "Part"}));
+    let errors: Vec<_> = s.model.results.iter().filter_map(|r| r.error.clone()).collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    let st = s.model.state();
+    assert_eq!(st.bodies.len(), 1, "one body");
+    assert_eq!(st.bodies[0].body.shell_count(), 2, "an outer shell and the sealed cavity's");
+    assert!(st.bodies[0].body.validity().is_empty(), "{:?}", st.bodies[0].body.validity());
+    let hollow = volume(&s);
+    let within = (solidcraft_kernel::MASS_ACCURACY * (21.97 + 16.97) * 1e8).ceil() / 1e8;
+    assert!((hollow - 5.000195565).abs() <= within, "hollow {hollow}, want 5.000195565 within {within}");
+    assert!((hollow - solid).abs() > 1.0, "the shell is not the solid unchanged: {hollow} vs {solid}");
+}
+
 /// #17158: a box with a round pocket cut into its top through two of its sides, and the two
 /// edges where the pocket's wall meets those sides rounded, so each round is tangent to the
 /// pocket's wall. An outside shell moves the round and the wall out together: they stay
