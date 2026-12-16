@@ -72,9 +72,6 @@ pub(crate) enum Gap {
     /// radius and length (`scx_bodyq::bores` gives holes and slots without their faces, and no
     /// bosses).
     LikeFeatures,
-    /// The findings on a face's control net: nearly coincident points, uneven crease runs and
-    /// removable knots with a certified bound (`scx_local::surface_net` reads the net only).
-    NetCheck,
 }
 
 impl Gap {
@@ -102,8 +99,7 @@ impl Gap {
             | Self::Helper
             | Self::FormWallContacts
             | Self::StepPmi
-            | Self::LikeFeatures
-            | Self::NetCheck => return None,
+            | Self::LikeFeatures => return None,
         })
     }
 
@@ -118,8 +114,7 @@ impl Gap {
             | Self::Helper
             | Self::FormWallContacts
             | Self::StepPmi
-            | Self::LikeFeatures
-            | Self::NetCheck => Owner::Scx,
+            | Self::LikeFeatures => Owner::Scx,
             Self::CarriedFace
             | Self::OpenCorners
             | Self::ChamferSides

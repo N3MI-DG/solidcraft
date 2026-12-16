@@ -6,8 +6,8 @@
 //! The net is `count[0]` points along u by `count[1]` along v. `points[i * count[1] + j]` is the
 //! point of the i-th u index and the j-th v index: row `i` holds the points of u index `i`.
 //!
-//! The findings on a net ([`check_net`]: near points, uneven crease runs, removable knots) have no
-//! scx route yet and are refused ([`crate::scx::gaps::Gap::NetCheck`]).
+//! The findings on a net ([`check_net`]: near points, uneven crease runs, removable knots) are
+//! scx's (`scx_local::face_net_check`).
 
 use scx_local::{LocalError, LocalRefusal, NetRefusal, NetUnsupported};
 use scx_nurbs_surface::ParamAxis;
@@ -334,14 +334,13 @@ fn kind(body: &scx_brep::Brep, face: scx_brep::FaceId) -> &'static str {
     }
 }
 
-/// The control net of the B-spline surface face `face` of `body` lies on (its index in the body's
-/// face order), at most `max_points` points ([`MAX_NET_POINTS`] for a client to draw):
-/// `scx_local::surface_net`.
-///
-/// # Errors
-/// [`NetRefused`]: no such face, a face not on a B-spline surface, a net of more than
-/// `max_points` points, a mesh body, a surface the kernel does not read.
-pub fn face_net(body: &crate::Body, face: usize, max_points: usize) -> Result<FaceNet, NetRefused> {
+/// Face `face` of `body` (its index in the body's face order) read by scx (`read`), with scx's
+/// refusals in the interface's words: [`face_net`] and [`check_net`] read alike.
+fn read_face<T>(
+    body: &crate::Body,
+    face: usize,
+    read: impl FnOnce(&scx_brep::Brep, scx_brep::FaceId) -> Result<T, LocalError>,
+) -> Result<T, NetRefused> {
     if body.is_mesh() {
         return Err(NetRefused::NoRecord);
     }
@@ -349,18 +348,22 @@ pub fn face_net(body: &crate::Body, face: usize, max_points: usize) -> Result<Fa
     let faces = held.ids().faces.len();
     let Some(&id) = held.ids().faces.get(face) else { return Err(NetRefused::NoFace { face, faces }) };
     let brep = held.brep();
-    let read = scx_local::surface_net(brep, id, max_points).map_err(|e| match e {
+    read(brep, id).map_err(|e| match e {
         LocalError::Refused(LocalRefusal::NoFace(_)) => NetRefused::NoFace { face, faces },
         LocalError::Refused(LocalRefusal::Net(NetRefusal::TooLarge { count, max })) => NetRefused::TooLarge { count, max },
         LocalError::Unsupported(scx_local::LocalCause::Net(NetUnsupported::NotNurbs(_))) => NetRefused::NotSpline { kind: kind(brep, id) },
         _ => NetRefused::Unreadable,
-    })?;
+    })
+}
+
+/// The net scx read, as the interface gives it.
+fn net_of(read: &scx_local::SurfaceNet) -> FaceNet {
     let s = &read.surface;
     let net = s.points();
     let (rows, cols) = (net.nrows(), net.ncols());
     let domain = s.domain();
     let (lo, hi) = (domain.min(), domain.max());
-    Ok(FaceNet {
+    FaceNet {
         rational: read.is_rational(),
         trimmed: read.trimmed.is_some(),
         same_sense: read.same_sense,
@@ -374,19 +377,98 @@ pub fn face_net(body: &crate::Body, face: usize, max_points: usize) -> Result<Fa
         weights: s.weights().map(|w| w.points().to_vec()),
         ties: read.ties.iter().map(|g| g.iter().map(|&(i, j)| [i, j]).collect()).collect(),
         editable: read.edit_refusal().map_or(Ok(()), |u| Err(unsupported(u))),
-    })
+    }
+}
+
+/// The control net of the B-spline surface face `face` of `body` lies on (its index in the body's
+/// face order), at most `max_points` points ([`MAX_NET_POINTS`] for a client to draw):
+/// `scx_local::surface_net`.
+///
+/// # Errors
+/// [`NetRefused`]: no such face, a face not on a B-spline surface, a net of more than
+/// `max_points` points, a mesh body, a surface the kernel does not read.
+pub fn face_net(body: &crate::Body, face: usize, max_points: usize) -> Result<FaceNet, NetRefused> {
+    read_face(body, face, |brep, id| scx_local::surface_net(brep, id, max_points)).map(|read| net_of(&read))
 }
 
 /// The findings on the control net of the B-spline surface face `face` of `body` lies on: nearly
 /// coincident control points, uneven crease runs, and the knots that can be removed within
-/// `tolerance`. Refused after the net reads ([`face_net`]'s refusals first): scx has no net
-/// check ([`crate::scx::gaps::Gap::NetCheck`]).
+/// `tolerance` (`scx_local::face_net_check`, the pin's `surface_cvs::face_net_check`). The net
+/// reads as [`face_net`] reads it. scx certifies a removal as it makes it, so a kept removal is
+/// always within the tolerance ([`KnotSkip::PastTolerance`] does not arise).
 ///
 /// # Errors
-/// As [`face_net`]; else [`NetRefused::Unported`].
+/// As [`face_net`].
 pub fn check_net(body: &crate::Body, face: usize, max_points: usize, tolerance: f64) -> Result<NetCheck, NetRefused> {
-    let _ = (face_net(body, face, max_points)?, tolerance);
-    Err(NetRefused::Unported {
-        why: crate::scx::gaps::unported(crate::scx::gaps::Gap::NetCheck, "a control net's findings (near points, crease runs, removable knots)").to_string(),
+    let check = read_face(body, face, |brep, id| scx_local::face_net_check(brep, id, max_points, tolerance))?;
+    let f = check.findings;
+    Ok(NetCheck {
+        net: net_of(&check.net),
+        spacing: f.spacing,
+        near_limit: f.near_limit,
+        crease_limit: f.crease_limit,
+        near: f
+            .near
+            .into_iter()
+            .map(|p| NearPair { a: [p.a.0, p.a.1], b: [p.b.0, p.b.1], distance: p.distance, midpoint: p.midpoint, join_bound: p.join_bound })
+            .collect(),
+        near_truncated: f.near_truncated,
+        creases: f.creases.into_iter().map(crease_run).collect(),
+        knots: knot_check(check.knots),
     })
+}
+
+/// A crease run scx found, field for field.
+fn crease_run(c: scx_nurbs_surface::net_check::CreaseRun) -> CreaseRun {
+    use scx_nurbs_surface::net_check::GapTrend as T;
+    CreaseRun {
+        direction: if c.direction == ParamAxis::U { NetDirection::U } else { NetDirection::V },
+        lines: c.lines,
+        run: c.run,
+        gaps: c.gaps.into_iter().map(|g| RunGap { index: g.index, position: g.position, gap: g.gap }).collect(),
+        law: GapLaw {
+            trend: match c.law.trend {
+                T::Steady => GapTrend::Steady,
+                T::Rising => GapTrend::Rising,
+                T::Falling => GapTrend::Falling,
+                T::Turning => GapTrend::Turning,
+            },
+            start: c.law.start,
+            end: c.law.end,
+            hard: c.law.hard,
+        },
+        outliers: c
+            .outliers
+            .into_iter()
+            .map(|o| GapOutlier {
+                index: o.index,
+                point: [o.point.0, o.point.1],
+                gap: o.gap,
+                law_gap: o.law_gap,
+                off: o.off,
+                along: o.along,
+                across: o.across,
+                along_run: o.along_run,
+            })
+            .collect(),
+        turns: c.turns,
+        parameter: c.parameter,
+        multiplicity: c.multiplicity,
+        midpoint: c.midpoint,
+    }
+}
+
+/// scx's knot findings in the interface's words.
+fn knot_check(k: scx_local::KnotCheck) -> KnotCheck {
+    let removed = |r: Vec<scx_local::RemovedKnot>| r.into_iter().map(|r| RemovedKnot { value: r.value, times: r.times }).collect();
+    match k {
+        scx_local::KnotCheck::Removable { removed: [u, v], count, bound } => KnotCheck::Removable { removed: [removed(u), removed(v)], count, bound },
+        scx_local::KnotCheck::NoneRemovable => KnotCheck::NoneRemovable,
+        scx_local::KnotCheck::Skipped(why) => KnotCheck::Skipped(match why {
+            scx_local::KnotSkip::Rational => KnotSkip::Rational,
+            scx_local::KnotSkip::Unclamped => KnotSkip::Unclamped,
+            scx_local::KnotSkip::Tolerance => KnotSkip::Tolerance,
+            _ => KnotSkip::Failed,
+        }),
+    }
 }
