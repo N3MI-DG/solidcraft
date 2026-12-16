@@ -64,9 +64,9 @@ fn type_into(h: &mut Harness, key: &str, text: &str) {
     h.step(&json!({"text": text})).unwrap();
 }
 
-fn ok(h: &mut Harness) {
-    // The preview computes off the window thread and the window's height changes while it says
-    // so: wait for it, as a person does, so the click lands where OK now is.
+/// Waits, as a person does, for the preview that computes off the window thread (and anything
+/// being applied), then draws two frames: what is read next is what the settled dialog shows.
+fn settle_preview(h: &mut Harness) {
     for _ in 0..3000 {
         if !h.app.preview.busy && h.app.applying.is_none() {
             break;
@@ -75,6 +75,12 @@ fn ok(h: &mut Harness) {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     h.frames(2);
+}
+
+fn ok(h: &mut Harness) {
+    // The window's height changes while the preview says it is working: wait for it, so the
+    // click lands where OK now is.
+    settle_preview(h);
     h.step(&json!({"click": {"handle": "dialog:OK"}})).unwrap();
     h.frames(2);
     assert!(h.app.dialog.is_none(), "OK closes the dialog: {:?}", h.app.dialog.as_ref().and_then(|d| d.error.clone()));
@@ -965,7 +971,11 @@ fn wedge_dialog_makes_a_wedge_and_edits_it_into_a_prismatoid() {
         *operation = 2;
     }
     h.app.dialog = Some(d);
-    h.frames(2);
+    // Test change (round 25, PF4766): this read the fields after two frames while the preview
+    // of the new wedge was still running off the window thread, so the accesskit update it read
+    // could predate the frame that draws the picked corner (about 1 run in 3 on one binary). It
+    // now waits for the preview first, as ok() does.
+    settle_preview(&mut h);
     assert_shown(&h, &[("X", "10 mm".into()), ("Y", "20 mm".into()), ("Z", "30 mm".into())]);
     let (_, params) = apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap().remove(0);
     assert_eq!(params["corner"], json!(["10 mm", "20 mm", "30 mm"]));
