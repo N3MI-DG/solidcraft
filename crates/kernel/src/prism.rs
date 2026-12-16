@@ -392,14 +392,16 @@ fn scx_plane(plane: &Plane) -> Result<scx_surface::Plane> {
 }
 
 /// Every planar face of `body` lying in `plane`, with its outward unit normal and its regions in
-/// the plane's coordinates, in the body's face order (`scx_boolean::planar_faces_on`, at the
-/// body's own resolution: `tolerance` is not used). A face with material on both sides or
-/// neither (a sheet's) has no outward side and is left out.
+/// the plane's coordinates, in the body's face order (`scx_boolean::planar_faces_on`: a face
+/// lies in the plane within `tolerance` mm or the body's resolution, whichever is larger, as the
+/// pin reads it). A face with material on both sides or neither (a sheet's) has no outward side
+/// and is left out.
 pub fn planar_faces_on(body: &Body, plane: &Plane, tolerance: f64) -> Result<Vec<solidcraft_kernel_api::PlanarFaceOn>> {
-    let _ = tolerance;
+    let tol = scx_num::units::Resolution::new(scx_num::units::Length::from_mm(tolerance))
+        .ok_or_else(|| KernelError::Invalid(format!("planar faces on a plane: a tolerance of {tolerance} mm is not a length")))?;
     let brep = body.scx()?;
     let held = body.scx_held()?;
-    let faces = scx_boolean::planar_faces_on(brep, &scx_plane(plane)?).map_err(|e| KernelError::Failed(format!("planar faces on a plane: {e}")))?;
+    let faces = scx_boolean::planar_faces_on(brep, &scx_plane(plane)?, tol).map_err(|e| KernelError::Failed(format!("planar faces on a plane: {e}")))?;
     let mut out = Vec::with_capacity(faces.len());
     for f in faces {
         let Some(outward) = f.outward else { continue };
