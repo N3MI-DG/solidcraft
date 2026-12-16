@@ -3250,7 +3250,14 @@ fn editing_a_coil_in_a_moved_component_uses_the_picked_world_plane() {
         let preview = h.app.session.preview_world(&commands).unwrap();
         assert_eq!(h.app.session.doc.to_json(), before, "preview preserves the design");
         assert_eq!(preview.after.bodies.len(), 1);
-        let bounds = preview.after.bodies[0].mesh().bounds();
+        // Test change (round 25, sc-911 G35a [194]): the coil's extent is read from its exact
+        // geometry (`Body::exact_bounds`, the decision-47 direction), not from a mesh. The coil
+        // centre line has diameter 40 and the section is 3 across, so the exact box is x and y
+        // within 21.5 of the axis and z from -1.5 to 4 turns x pitch 8 + 1.5 = 33.5. A mesh only
+        // reaches those extremes when it has a node on the quarter turns: scx's proved reference
+        // mesh has none there (min x -21.49923), the pin's did by chance of its bisection.
+        let bounds = preview.after.bodies[0].body.exact_bounds().unwrap();
+        assert!((bounds.max.x - bounds.min.x - 43.0).abs() < 1e-5 && (bounds.max.y - bounds.min.y - 43.0).abs() < 1e-5, "{bounds:?}");
         assert!(bounds.center().x.abs() < 1e-5 && bounds.center().y.abs() < 1e-5, "world-plane preview, turned={turned}: {bounds:?}");
         assert!((bounds.min.z + 1.5).abs() < 1e-5 && (bounds.max.z - 33.5).abs() < 1e-5, "world Z preview, turned={turned}: {bounds:?}");
         h.step(&json!({"click":{"handle":"dialog:ok"}})).unwrap();
@@ -3263,7 +3270,7 @@ fn editing_a_coil_in_a_moved_component_uses_the_picked_world_plane() {
         let local_axis = axis.each_ref().map(|component| h.app.session.doc.eval(component, solidcraft_engine::doc::expr::Kind::Unitless).unwrap());
         let local_axis = solidcraft_engine::doc::unit_direction(Vec3::from(local_axis)).unwrap();
         assert!((apply_vector(&frame, local_axis) - Vec3::Z).len() < 1e-9, "the applied axis follows world XY, turned={turned}");
-        assert_eq!(h.app.session.world_state().unwrap().bodies[0].mesh().bounds(), bounds, "OK matches the actual world preview");
+        assert_eq!(h.app.session.world_state().unwrap().bodies[0].body.exact_bounds().unwrap(), bounds, "OK matches the actual world preview");
     }
 }
 
