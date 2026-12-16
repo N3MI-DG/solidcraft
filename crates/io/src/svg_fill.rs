@@ -1,4 +1,4 @@
-//! An SVG path's filled shape where its outline crosses itself (decision 58): the path is read as
+//! An SVG path's filled shape where its outline crosses itself (decision 62): the path is read as
 //! a browser fills it, by its fill rule (`fill-rule`: `nonzero`, the default, or `evenodd`), and
 //! what reaches the sketch is the boundary of that shape, simple loops that do not cross.
 //!
