@@ -748,10 +748,35 @@ pub fn cylinder_end_at(b: &Body, p: Vec3) -> Option<CylinderFace> {
 }
 
 /// Face `face` of `b`, on the cylinder about `axis` through `ap` of radius `r`, as that cylinder:
-/// its extent along the axis is its rim's, as the distance along the axis is linear over the
-/// surface, read at points on the rim edges' exact curves (every vertex among them, a hundredth
-/// of the display chord apart). `None` for a face with no rim points.
+/// its extent along the axis is its boundary's, read by `scx_bodyq::cylinder_extent` on the
+/// exact curves to within the body's resolution (the pin's certified `cylinder_face`; scx
+/// PF4754, TPX1), measured here from `ap` along `axis`. A face with material on both sides or
+/// neither (a sheet's), which scx refuses as having no material side, is read at points on its
+/// rim edges' exact curves, a hundredth of the display chord apart, as before. `None` for a
+/// face with no extent.
 fn cylinder_extent(b: &Body, face: usize, axis: UnitVec3, ap: Vec3, r: f64, internal: bool) -> Option<CylinderFace> {
+    let brep = b.scx().ok()?;
+    let id = b.face_id(face).ok()?;
+    let tol = scx_num::units::Length::from_mm(brep.resolution().zone().mm());
+    let (lo, hi) = match scx_bodyq::cylinder_extent(brep, id, tol) {
+        Ok(e) => {
+            let k = e.cylinder.axis.normalized()?;
+            let height = |h: scx_num::units::Length| {
+                let q = e.cylinder.axis_point + k.as_vec() * h.mm();
+                (Vec3::new(q.x, q.y, q.z) - ap).dot(axis)
+            };
+            let (a, c) = (height(e.range[0]), height(e.range[1]));
+            (a.min(c), a.max(c))
+        }
+        Err(scx_bodyq::BodyqError::Refused(scx_bodyq::BodyqRefusal::NoMaterialSide { .. })) => rim_extent(b, face, axis, ap),
+        Err(_) => return None,
+    };
+    (lo.is_finite() && hi.is_finite()).then_some(CylinderFace { axis_point: ap, axis, radius: r, start: lo, end: hi, internal })
+}
+
+/// The lowest and highest heights along `axis` from `ap` of points on face `face`'s rim edges'
+/// exact curves (every vertex among them, a hundredth of the display chord apart).
+fn rim_extent(b: &Body, face: usize, axis: UnitVec3, ap: Vec3) -> (f64, f64) {
     let chord = (b.size() * 1e-5).max(1e-6);
     let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
     for edge in crate::face_edge_indices(b, face) {
@@ -761,5 +786,5 @@ fn cylinder_extent(b: &Body, face: usize, axis: UnitVec3, ap: Vec3, r: f64, inte
             hi = hi.max(s);
         }
     }
-    (lo.is_finite() && hi.is_finite()).then_some(CylinderFace { axis_point: ap, axis, radius: r, start: lo, end: hi, internal })
+    (lo, hi)
 }
