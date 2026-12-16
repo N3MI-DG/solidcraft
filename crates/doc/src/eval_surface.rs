@@ -734,7 +734,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                 kernel::revolve_sheet_legacy_sides(&ss.plane, &chains, o, d, start, sweep)?
             };
             push_sheet(st, f, crate::lineage::ChainRoles { sketch: &ss, chains: &chains }.tool(body));
-            stays_a_surface(st, *stays_surface);
+            stays_a_surface(st, *stays_surface)?;
             Ok(())
         }
         FeatureKind::Unstitch { body, faces } => {
@@ -857,7 +857,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             };
             let traced = crate::lineage::ChainRoles { sketch: ss, chains: &chains }.tool(body);
             push_sheet(st, f, traced);
-            stays_a_surface(st, *stays_surface);
+            stays_a_surface(st, *stays_surface)?;
             Ok(())
         }
         FeatureKind::SurfaceLoft { sections, continuity, crown, rails, rail_fit, faced, stays_surface, connectors, leave, sampled_ends } => {
@@ -911,7 +911,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                     let traced =
                         crate::lineage::SectionRoles { sections: sketches.iter().zip(&loops).map(|(s, lp)| (s, vec![lp])).collect() }.tool(body);
                     push_sheet(st, f, traced);
-                    stays_a_surface(st, *stays_surface);
+                    stays_a_surface(st, *stays_surface)?;
                     return Ok(());
                 }
             }
@@ -961,12 +961,12 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                 };
                 let name = new_name(st, f, 0);
                 st.bodies.push(ModelBody::new(name, body, f.id));
-                stays_a_surface(st, *stays_surface);
+                stays_a_surface(st, *stays_surface)?;
                 return Ok(());
             }
             if !plain && tangent_end.is_none() {
                 loft_blend(st, f, sections, *continuity, *crown, doc)?;
-                stays_a_surface(st, *stays_surface);
+                stays_a_surface(st, *stays_surface)?;
                 return Ok(());
             }
             let mut secs = Vec::with_capacity(sections.len());
@@ -985,7 +985,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                     // Open sections still use the frame construction. A closed pair,
                     // on the other hand, must never be rebuilt from sampled points.
                     loft_blend(st, f, sections, *continuity, *crown, doc)?;
-                    stays_a_surface(st, *stays_surface);
+                    stays_a_surface(st, *stays_surface)?;
                     return Ok(());
                 }
                 kernel::loft_sheet_planar_g1(pair, at, end_crown, *faced)?
@@ -1009,7 +1009,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             let loops: Vec<solidcraft_values::Loop2> = secs.iter().map(|(_, c)| solidcraft_values::Loop2 { segs: c.clone() }).collect();
             let traced = crate::lineage::SectionRoles { sections: sketches.iter().zip(&loops).map(|(s, lp)| (s, vec![lp])).collect() }.tool(body);
             push_sheet(st, f, traced);
-            stays_a_surface(st, *stays_surface);
+            stays_a_surface(st, *stays_surface)?;
             Ok(())
         }
         FeatureKind::SurfaceOffset { faces, body, distance, chain, tolerance, stays_surface } => {
@@ -1032,7 +1032,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             let made = Traced::step(kernel::offset_surface(&mb.body, &picked, d, tol)?, &[&mb.traced()]);
             let name = new_name(st, f, 0);
             st.bodies.push(ModelBody::traced_new(name, made, f.id));
-            stays_a_surface(st, *stays_surface);
+            stays_a_surface(st, *stays_surface)?;
             Ok(())
         }
         FeatureKind::SurfaceMidsurface {
@@ -1118,7 +1118,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             let made = Traced::step(kernel::ruled_surface_with(&mb.body, &crate::plain(edges), &r, &handles)?, &[&mb.traced()]);
             let name = new_name(st, f, 0);
             st.bodies.push(ModelBody::traced_new(name, made, f.id));
-            stays_a_surface(st, *stays_surface);
+            stays_a_surface(st, *stays_surface)?;
             Ok(())
         }
         FeatureKind::SurfaceUntrim { face, holes, outer, in_place } => {
@@ -1335,10 +1335,17 @@ fn sheet_to_next(
 /// The body a surface feature just made is a surface body even where its shells close, when the
 /// feature says so (`stays_surface`, #21969); without it (designs saved before), a result that
 /// closes is a solid, as it always was.
-fn stays_a_surface(st: &mut ModelState, stays_surface: bool) {
-    if stays_surface && let Some(made) = st.bodies.last_mut() {
+fn stays_a_surface(st: &mut ModelState, stays_surface: bool) -> Result<()> {
+    let Some(made) = st.bodies.last_mut() else { return Ok(()) };
+    if stays_surface {
         made.sheet = true;
+    } else if !made.body.is_mesh() && made.body.is_surface() && matches!(made.body.open_edge_count(), Ok(0)) {
+        // A design saved before `stays_surface` keeps the solid its closed surface built:
+        // solidcore made a closed shell a solid, scx keeps a sheet a sheet until it is stitched.
+        let solid = made.traced().then(kernel::stitch(&[&made.body], 0.0)?);
+        *made = made.remade(solid);
     }
+    Ok(())
 }
 
 /// A surface the feature built whose faces have no role of their own (a Patch, a Boundary Surface

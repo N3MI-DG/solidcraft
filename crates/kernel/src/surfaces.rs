@@ -297,17 +297,20 @@ pub(crate) fn all_new(body: Body, operands: &[&Body]) -> Result<Body> {
 pub(crate) fn taken(body: &Body, picked: &[(usize, bool)]) -> Result<Body> {
     body.require_brep("faces of a body")?;
     let ids = body.ids().ok_or_else(|| invalid("a mesh body has no faces"))?;
-    let mut keep = BTreeSet::new();
+    let b = body.scx()?;
+    let keep: BTreeSet<FaceId> = picked.iter().map(|&(f, _)| body.face_id(f)).collect::<Result<_>>()?;
+    let rest: Vec<FaceId> = ids.faces.iter().copied().filter(|f| !keep.contains(f)).collect();
     let mut turn = Vec::new();
     for &(f, flip) in picked {
         let id = body.face_id(f)?;
-        keep.insert(id);
-        if flip {
+        // A sheet faces along its faces' natural normals: a face taken out of a solid whose
+        // material lies along its natural normal (its front side solid) is turned over, so it
+        // faces the way it faced out of the solid, as solidcore's copied faces do.
+        let inward = !rest.is_empty() && b.face(id).is_some_and(|x| x.shell(scx_brep::FaceSide::Front).region().is_solid());
+        if flip != inward && !turn.contains(&id) {
             turn.push(id);
         }
     }
-    let rest: Vec<FaceId> = ids.faces.iter().copied().filter(|f| !keep.contains(f)).collect();
-    let b = body.scx()?;
     with_cx(|cx| {
         let (brep, changes) = if rest.is_empty() {
             (b.clone(), Changes::default())
