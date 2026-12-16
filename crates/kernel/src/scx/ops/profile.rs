@@ -559,11 +559,12 @@ fn revolve_region(
         for (i, w) in ws.iter().enumerate() {
             let numbers =
                 planned.numbers.get(l).and_then(|l| l.get(i)).ok_or_else(|| BackendError::Failed("scx revolve: more walls than segments".into()))?;
-            match *w {
-                // A revolve never names a buried wall (scx_make::Wall::Buried is a sweep's).
+            match w {
+                // A revolve never names a buried wall or a bend cut's pieces (scx_make::Wall::Buried
+                // and Wall::Pieces are a sweep's).
                 scx_make::Wall::OnAxis | scx_make::Wall::Buried => {}
-                scx_make::Wall::Face(f) => walls.entry(f).or_default().extend(numbers),
-                scx_make::Wall::Split { .. } => {
+                scx_make::Wall::Face(f) => walls.entry(*f).or_default().extend(numbers),
+                scx_make::Wall::Split { .. } | scx_make::Wall::Pieces(_) => {
                     return Err(unported(
                         Gap::RevolveOptions,
                         "scx_make::revolve splits a segment touching the axis inside itself into two walls: not compared against solidcore's one",
