@@ -7,7 +7,9 @@ use crate::SolveApp;
 use crate::ui_kit;
 use crate::ui_kit::BackingTooltipExt as _;
 
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// This build's version: the package's, with the scx prototype's `-scx` (decision 55; the same as
+/// `update::current_version` without `SOLIDCRAFT_VERSION`).
+pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-scx");
 static BUILD: std::sync::OnceLock<(&'static str, &'static str)> = std::sync::OnceLock::new();
 
 /// Records the running program's commit (short, with `+` when its tree had changes) and its UTC
@@ -89,7 +91,7 @@ fn policy_line_for(policy: &crate::policy::Policy) -> String {
 pub fn listed(item: &str) -> bool {
     match item {
         "install_cli" => cfg!(target_os = "macos"),
-        "updates" => !crate::update::STORE_BUILD,
+        "updates" => crate::update::self_updates(),
         _ => true,
     }
 }
@@ -97,7 +99,7 @@ pub fn listed(item: &str) -> bool {
 /// Whether a Help menu item can run now: behind an open bug report, the items that open a
 /// window would cover it (#7188). Report an Issue… shows the report.
 pub fn available(app: &SolveApp, item: &str) -> bool {
-    if item == "updates" && crate::update::STORE_BUILD {
+    if item == "updates" && !crate::update::self_updates() {
         return false;
     }
     app.issue_report.draft.is_none() || !matches!(item, "about" | "shortcuts" | "messages" | "crashes" | "connect" | "updates")

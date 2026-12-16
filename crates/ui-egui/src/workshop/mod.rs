@@ -109,7 +109,16 @@ pub fn open_link(app: &mut SolveApp, ctx: &egui::Context, text: &str) {
     let (send, done) = std::sync::mpsc::channel();
     let ctx = ctx.clone();
     let spawned = std::thread::Builder::new().name("workshop-lookup".into()).spawn(move || {
-        let app_version = crate::update::parse_version(crate::help::VERSION).unwrap_or_else(|| semver::Version::new(0, 0, 0));
+        // Plugins are checked against the release the build is numbered from: the scx prototype's
+        // `-scx` (decision 55) would otherwise read as a pre-release before it.
+        let app_version = crate::update::parse_version(crate::help::VERSION)
+            .map(|mut v| {
+                if v.pre.as_str() == crate::update::FLAVOUR_SUFFIX.trim_start_matches('-') {
+                    v.pre = semver::Prerelease::EMPTY;
+                }
+                v
+            })
+            .unwrap_or_else(|| semver::Version::new(0, 0, 0));
         let _ = send.send(lookup(index::KEYS, &|url: &str| get(url), &link, seen.as_deref(), unix_now(), &app_version));
         ctx.request_repaint();
     });

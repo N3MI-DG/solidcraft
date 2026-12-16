@@ -1769,3 +1769,39 @@ fn every_other_build_keeps_the_updater() {
     check_now(&mut h.app, &ctx);
     assert!(h.app.updater.open, "Check now shows the update window");
 }
+
+/// Decision 55: the scx prototype's version ends in `-scx`, everywhere it is read, and parses.
+#[test]
+fn the_prototypes_version_ends_in_scx() {
+    let v = current_version();
+    assert!(v.ends_with(FLAVOUR_SUFFIX), "{v}");
+    assert_eq!(crate::help::VERSION, format!("{}{FLAVOUR_SUFFIX}", env!("CARGO_PKG_VERSION")));
+    let parsed = parse_version(v).expect("the version parses");
+    assert_eq!(parsed.pre.as_str(), "scx");
+    assert!(parse_version(&format!("v{v}")).is_some());
+}
+
+/// Decision 55: the scx prototype never updates itself: no release build, no check, no offer, no
+/// install method and no update entry in Help or Preferences, though a newer stable release is
+/// known.
+#[test]
+fn the_prototype_does_not_update_itself() {
+    PREVIEW_IN_TESTS.with(|p| p.set(true));
+    assert!(SCX_PREVIEW);
+    assert!(!self_updates());
+    assert!(!release_build());
+    assert!(!crate::help::listed("updates"));
+    let mut h = crate::scenario::Harness::new();
+    let ctx = h.ctx.clone();
+    let newer = parse_version(current_version()).map(|v| format!("v{}.0.0", v.major + 1)).unwrap();
+    h.app.updater.release = Some(Release::parse(json!({"tag_name": newer, "assets": []}).to_string().as_bytes()).unwrap());
+    assert!(is_newer(&newer, current_version()), "a newer stable release is known");
+    assert!(offered(&h.app).is_none(), "and not offered");
+    assert!(!available(&mut h.app));
+    assert!(install_method(&mut h.app).is_none());
+    check_now(&mut h.app, &ctx);
+    tick(&mut h.app, &ctx);
+    assert!(h.app.updater.job.is_none() && h.app.updater.rx.is_none(), "no check started");
+    assert!(!crate::help::available(&h.app, "updates"));
+    PREVIEW_IN_TESTS.with(|p| p.set(false));
+}

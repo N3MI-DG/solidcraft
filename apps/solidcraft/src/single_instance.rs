@@ -88,13 +88,36 @@ impl Endpoint {
     /// The endpoint of the instance that uses `settings`: two instances with different settings
     /// folders (`SOLIDCRAFT_SETTINGS_DIR`) are separate apps. `None` where a socket path would be
     /// too long for the system.
+    ///
+    /// The endpoint is this flavour's (`solidcraft_engine::recovery::FLAVOUR`, the scx prototype):
+    /// a normal SolidCraft using the same settings folder listens on its own, so the two never hand
+    /// over to each other and run side by side; two prototypes still do (decision 55).
     pub fn in_settings(settings: &Path) -> Option<Self> {
-        let socket = settings.join("open.sock");
+        Self::of_flavour(settings, Some(solidcraft_engine::recovery::FLAVOUR))
+    }
+
+    /// The endpoint of `flavour` in `settings`: `open-<flavour>.sock` and `.token`, or a normal
+    /// SolidCraft's `open.sock` and `open.token` for `None`.
+    fn of_flavour(settings: &Path, flavour: Option<&str>) -> Option<Self> {
+        let stem = flavour.map_or_else(|| "open".to_owned(), |f| format!("open-{f}"));
+        let socket = settings.join(format!("{stem}.sock"));
         // sockaddr_un holds about 104 bytes on macOS and 108 on Linux.
         if cfg!(unix) && socket.as_os_str().len() > 100 {
             return None;
         }
-        Some(Self { socket, token: settings.join("open.token") })
+        Some(Self { socket, token: settings.join(format!("{stem}.token")) })
+    }
+
+    /// The pipe's name on Windows: one per settings folder, and per flavour (the flavour's socket
+    /// path is hashed, and the flavour named in front).
+    #[cfg_attr(all(unix, not(test)), allow(dead_code))]
+    fn pipe_name(&self) -> String {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.socket.hash(&mut hasher);
+        let release = self.socket.file_name().is_some_and(|n| n == "open.sock");
+        let prefix = if release { "solidcraft-open".to_owned() } else { format!("solidcraft-{}-open", solidcraft_engine::recovery::FLAVOUR) };
+        format!("{prefix}-{:016x}", hasher.finish())
     }
 
     fn name(&self) -> std::io::Result<interprocess::local_socket::Name<'static>> {
@@ -106,11 +129,8 @@ impl Endpoint {
         #[cfg(not(unix))]
         {
             use interprocess::local_socket::{GenericNamespaced, ToNsName};
-            use std::hash::{Hash, Hasher};
-            // The pipe's name is flat: one per settings folder.
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            self.socket.hash(&mut hasher);
-            format!("solidcraft-open-{:016x}", hasher.finish()).to_ns_name::<GenericNamespaced>()
+            // The pipe's name is flat: one per settings folder and flavour.
+            self.pipe_name().to_ns_name::<GenericNamespaced>()
         }
     }
 }
@@ -537,6 +557,39 @@ mod tests {
         // Files that do not exist are dropped, though the request is answered.
         assert!(forward(&endpoint, &[dir.join("none.sc").to_string_lossy().into_owned()]));
         assert_eq!(got.lock().unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Decision 55: the scx prototype's endpoint is not a normal SolidCraft's, by file and pipe.
+    #[test]
+    fn the_prototypes_endpoint_is_not_the_releases() {
+        let dir = temp("flavour");
+        let own = Endpoint::in_settings(&dir).unwrap();
+        let release = Endpoint::of_flavour(&dir, None).unwrap();
+        assert_eq!(release.socket, dir.join("open.sock"));
+        assert_eq!(release.token, dir.join("open.token"));
+        assert_ne!(own.socket, release.socket);
+        assert_ne!(own.token, release.token);
+        assert!(release.pipe_name().starts_with("solidcraft-open-"), "{}", release.pipe_name());
+        assert!(own.pipe_name().starts_with("solidcraft-scx-open-"), "{}", own.pipe_name());
+    }
+
+    /// Decision 55: a hand-off to a normal SolidCraft's endpoint is not answered by a running
+    /// prototype, nor the other way round, so neither launch ends in the other's window.
+    #[test]
+    fn a_hand_off_to_the_other_flavour_is_not_answered() {
+        let dir = temp("flavours");
+        let own = Endpoint::in_settings(&dir).unwrap();
+        let release = Endpoint::of_flavour(&dir, None).unwrap();
+        let (sink, got) = collecting();
+        assert!(listen(&own, sink));
+        let file = dir.join("part.sc");
+        std::fs::write(&file, b"x").unwrap();
+        let file = file.to_string_lossy().into_owned();
+        assert!(!forward(&release, std::slice::from_ref(&file)), "the release's endpoint has no listener");
+        assert!(!forward_raise(&release));
+        assert!(forward(&own, std::slice::from_ref(&file)), "the prototype's own still takes it");
+        assert_eq!(wait_for(&got, 1), vec![file]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

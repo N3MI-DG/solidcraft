@@ -112,7 +112,7 @@ impl Protocol for SolidCraft {
     /// desktop joint drive.
     fn capabilities(&self) -> Value {
         json!({
-            "version": env!("CARGO_PKG_VERSION"),
+            "version": solidcraft_ui_egui::help::VERSION,
             "param_check": solidcraft_engine::schema::ParamCheck::ALL.map(|l| l.name()),
             "plugin_tools": true,
             "joint_drive": true,
@@ -358,7 +358,7 @@ mod tests {
         // The Assistant bridge's methods (#23624) are advertised, so a client need not probe them.
         assert_eq!(r["result"]["assistant_bridge"], true, "{r}");
         // The app's version (#25220), so a client can check it before it changes anything.
-        assert_eq!(r["result"]["version"], env!("CARGO_PKG_VERSION"), "{r}");
+        assert_eq!(r["result"]["version"], solidcraft_ui_egui::help::VERSION, "{r}");
 
         let mut export = open();
         let path = "/private/part.step";

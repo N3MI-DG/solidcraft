@@ -34,6 +34,32 @@ use solidcraft_theme::Tokens;
 /// update entries out (App Review guideline 2.4.5(vii)). Every other build leaves it false.
 pub const STORE_BUILD: bool = cfg!(feature = "mas");
 
+/// The scx prototype (decision 55): a preview of SolidCraft on the scx kernel, released on the
+/// fork's own pages. It never checks for, offers, downloads or installs an update (a normal
+/// SolidCraft release would replace it), and Help and Preferences leave the update entries out,
+/// as the store build does.
+pub const SCX_PREVIEW: bool = true;
+
+/// What the prototype's version carries after the release's: `0.64.0-scx` (decision 55).
+pub const FLAVOUR_SUFFIX: &str = "-scx";
+
+#[cfg(test)]
+thread_local! {
+    /// Tests of the release's updater run it as a release build would: the prototype's own
+    /// gate is tested by setting this ([`self_updates`]).
+    pub(crate) static PREVIEW_IN_TESTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether this build updates itself: neither the store build nor the scx prototype does. Every
+/// update check, offer, download, install and update entry is behind this.
+pub fn self_updates() -> bool {
+    #[cfg(test)]
+    let preview = PREVIEW_IN_TESTS.with(std::cell::Cell::get);
+    #[cfg(not(test))]
+    let preview = SCX_PREVIEW;
+    !STORE_BUILD && !preview
+}
+
 /// The repository releases come from.
 pub const REPO: &str = "tangency-labs/solidcraft";
 /// The one request an update check makes.
@@ -121,13 +147,18 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
 /// This build's version: the release workflow's `SOLIDCRAFT_VERSION` (with any nightly suffix)
 /// when it built this binary, else the crate version.
 pub fn current_version() -> &'static str {
-    option_env!("SOLIDCRAFT_VERSION").filter(|v| !v.is_empty()).unwrap_or(env!("CARGO_PKG_VERSION"))
+    static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    VERSION.get_or_init(|| {
+        let release = option_env!("SOLIDCRAFT_VERSION").filter(|v| !v.is_empty()).unwrap_or(env!("CARGO_PKG_VERSION"));
+        format!("{release}{FLAVOUR_SUFFIX}")
+    })
 }
 
 /// The release workflow built this binary (`SOLIDCRAFT_VERSION` is set there). Anything else is a
 /// development build, which never checks for updates.
 pub fn release_build() -> bool {
-    option_env!("SOLIDCRAFT_VERSION").is_some_and(|v| !v.is_empty() && !is_test_version(v)) && !cfg!(debug_assertions)
+    self_updates()
+        && option_env!("SOLIDCRAFT_VERSION").is_some_and(|v| !v.is_empty() && !is_test_version(v)) && !cfg!(debug_assertions)
 }
 
 /// A one-off test build (`0.43.0-test+abc1234`, from test-build.yml): it is not a release, so it
@@ -745,6 +776,9 @@ impl Updater {
 
 /// The Update button shows.
 pub fn offered(app: &SolveApp) -> Option<&Release> {
+    if !self_updates() {
+        return None;
+    }
     let r = app.updater.release.as_ref()?;
     app.preferences.update.offers(r, current_version(), unix_now()).then_some(r)
 }
@@ -752,7 +786,7 @@ pub fn offered(app: &SolveApp) -> Option<&Release> {
 /// Checks may run here: a release build with the host's HTTP client, or a test feed, unless the
 /// organization's policy turned checks off.
 pub fn available(app: &mut SolveApp) -> bool {
-    !STORE_BUILD
+    self_updates()
         && !app.updater.off
         && app.policy.mandatory.check_for_updates() != Some(false)
         && (app.updater.feed.is_some() || (app.services.http_get.is_some() && app.updater.kind().checks()))
@@ -761,7 +795,7 @@ pub fn available(app: &mut SolveApp) -> bool {
 /// Per frame: the first frame of each launch starts an automatic check, the open app checks
 /// again once a day (an hour after a failure), and a finished check is collected.
 pub fn tick(app: &mut SolveApp, ctx: &egui::Context) {
-    if STORE_BUILD {
+    if !self_updates() {
         return;
     }
     poll_install(app);
@@ -799,7 +833,7 @@ pub fn tick(app: &mut SolveApp, ctx: &egui::Context) {
 /// Check now (Help or Preferences): show progress and the result, ignoring the daily interval,
 /// but not GitHub's rate limit. A check already in flight serves the manual request too.
 pub fn check_now(app: &mut SolveApp, ctx: &egui::Context) {
-    if STORE_BUILD {
+    if !self_updates() {
         return;
     }
     app.updater.open = true;
@@ -919,7 +953,7 @@ fn poll(app: &mut SolveApp) {
 
 /// How this installation updates in place, when the host can download (None: Download only).
 pub fn install_method(app: &mut SolveApp) -> Option<install::Method> {
-    if STORE_BUILD {
+    if !self_updates() {
         return None;
     }
     // A launcher updates its copies itself: no Update now, no replacing the AppImage under it.

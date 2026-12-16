@@ -80,10 +80,16 @@ pub fn cache_dir() -> Option<PathBuf> {
     }
 }
 
-/// The recovery folder under the per-user data `root`. Windows and macOS name the app's folder
-/// in title case, other systems in lower case.
+/// Which SolidCraft this is: the scx prototype runs beside a normal SolidCraft install, so its
+/// per-run state (recovery, crash reports, its log, its single-instance endpoint) lives apart from
+/// a normal SolidCraft's, under this name (decision 55). Preferences stay shared.
+pub const FLAVOUR: &str = "scx";
+
+/// The recovery folder under the per-user data `root`: the flavour's own folder in the app's
+/// (so the crash reports beside it are its own too). Windows and macOS name the app's folder in
+/// title case, other systems in lower case.
 fn dir_under(root: &Path, title_case: bool) -> PathBuf {
-    root.join(if title_case { "SolidCraft" } else { "solidcraft" }).join("recovery")
+    root.join(if title_case { "SolidCraft" } else { "solidcraft" }).join(FLAVOUR).join("recovery")
 }
 
 /// What an entry's `<id>.json` holds.
@@ -905,8 +911,8 @@ mod tests {
 
     #[test]
     fn recovery_dirs_are_named_per_platform() {
-        assert_eq!(super::dir_under(Path::new("/data"), false), Path::new("/data/solidcraft/recovery"));
-        assert_eq!(super::dir_under(Path::new("/data"), true), Path::new("/data/SolidCraft/recovery"));
+        assert_eq!(super::dir_under(Path::new("/data"), false), Path::new("/data/solidcraft/scx/recovery"));
+        assert_eq!(super::dir_under(Path::new("/data"), true), Path::new("/data/SolidCraft/scx/recovery"));
     }
 
     use super::*;

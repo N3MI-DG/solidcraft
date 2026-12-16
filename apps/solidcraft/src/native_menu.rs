@@ -205,12 +205,13 @@ fn menu_bar(app: &SolveApp, recent: &[String]) -> MenuBar {
     // The Mac App Store build has no Check for Updates (`update::STORE_BUILD`).
     let help = HELP
         .iter()
-        .filter(|h| **h != "updates" || !solidcraft_ui_egui::update::STORE_BUILD)
+        .filter(|h| **h != "updates" || solidcraft_ui_egui::update::self_updates())
         .map(|h| Item::action(HELP_ID, help_label(app, h), "").with(json!({ "item": h })))
         .collect();
     MenuBar {
         title: "SolidCraft".into(),
-        version: env!("CARGO_PKG_VERSION").into(),
+        // With the scx prototype's `-scx`, as everywhere (decision 55).
+        version: solidcraft_ui_egui::help::VERSION.into(),
         app: vec![item(&more("ui.preferences"), &FileAction::Settings), item(&more("ui.keyboard_shortcuts"), &FileAction::Shortcuts)],
         quit: item(&format!("{} SolidCraft", solidcraft_ui_egui::tr!(app, "ui.quit")), &FileAction::Quit),
         menus: vec![

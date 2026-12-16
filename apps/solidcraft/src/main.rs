@@ -2012,7 +2012,7 @@ fn main() -> eframe::Result {
                 per_run = true;
             }
             "--version" | "-V" => {
-                println!("solidcraft {}", env!("CARGO_PKG_VERSION"));
+                println!("solidcraft {}", solidcraft_ui_egui::help::VERSION);
                 return Ok(());
             }
             "--crash-log" => {
@@ -2092,11 +2092,14 @@ fn main() -> eframe::Result {
     // An organization's `LogFolder` policy moves it; when that folder can't be written the log
     // stays in the data folder and says so. Read here because the logger comes first: the app's
     // own read of the policy later logs any value it ignores.
-    let managed = solidcraft_ui_egui::policy::load().log_folder().map(std::path::Path::to_path_buf);
+    // The scx prototype keeps its log in a folder of its own (decision 55): a normal SolidCraft
+    // running beside it keeps its log, and neither moves the other's aside.
+    let flavour = solidcraft_engine::recovery::FLAVOUR;
+    let managed = solidcraft_ui_egui::policy::load().log_folder().map(|folder| folder.join(flavour));
     let moved = managed.as_deref().and_then(solidcraft_ui_egui::log_file::install);
     if moved.is_none() {
         if let Some(dir) = solidcraft_engine::recovery::data_dir() {
-            solidcraft_ui_egui::log_file::install(&dir.join("logs"));
+            solidcraft_ui_egui::log_file::install(&dir.join("logs").join(flavour));
         }
         if let Some(folder) = &managed {
             log::warn!("policy: LogFolder {} can't be written; the log stays in the data folder", folder.display());
