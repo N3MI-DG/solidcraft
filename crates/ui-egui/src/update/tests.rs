@@ -1787,7 +1787,7 @@ fn the_prototypes_version_ends_in_scx() {
 #[test]
 fn the_prototype_does_not_update_itself() {
     PREVIEW_IN_TESTS.with(|p| p.set(true));
-    assert!(SCX_PREVIEW);
+    const { assert!(SCX_PREVIEW) };
     assert!(!self_updates());
     assert!(!release_build());
     assert!(!crate::help::listed("updates"));
