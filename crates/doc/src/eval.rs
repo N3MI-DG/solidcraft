@@ -33466,10 +33466,10 @@ mod chain_tests {
     }
 
     /// A 40 × 40 × 10 plate with a ball socket: a sphere of radius 3 cut from its front face
-    /// (y 0), centred on it at (20, 0, 5). The body stores the socket's rim as three arcs, a
-    /// quarter, a half and a quarter. A round or a chamfer of the rim with tangent_chain: false,
-    /// picked halfway along the first quarter, blends that quarter alone and says that the 2 arcs
-    /// it runs on into are still sharp (#18827). A sphere joined on the plate's top face has a rim
+    /// (y 0), centred on it at (20, 0, 5). The body stores the socket's rim in pieces where the
+    /// sphere's seam crosses it. A round or a chamfer of the rim with tangent_chain: false, picked
+    /// at 45° below the centre's level, blends that piece alone and says that the arcs it runs on
+    /// into are still sharp (#18827). A sphere joined on the plate's top face has a rim
     /// split by the sphere's seam, which the kernel rounds whole from one pick: no note.
     #[test]
     fn a_blend_without_tangent_propagation_says_which_smooth_continuations_it_left_sharp() {
@@ -33501,16 +33501,52 @@ mod chain_tests {
         };
         let socket = (Vec3::new(20.0, 0.0, 5.0), Operation::Cut);
         let quarter = Vec3::new(20.0 + 3.0 * FRAC_1_SQRT_2, 0.0, 5.0 - 3.0 * FRAC_1_SQRT_2);
+        // Test change (round 25, scx sc-911 G6 [111]): how many pieces the rim is stored in
+        // follows where the sphere's seam crosses it: three on the pin (a quarter, a half and a
+        // quarter), two on scx, whose seam lies elsewhere. Both are the same circle. So the
+        // pieces are read from the body: the edges on the rim's circle (r 3 about (20, 0, 5) in
+        // y = 0; a collapsed pole edge of the sphere, a point on the circle, is no piece), the
+        // picked one the piece through the pick. The note counts the others; the
+        // round of the picked piece takes its share of the whole rim's 1.05 mm³, its length over
+        // the circle's, within the window the quarter had (0.57 to 1.52 of that share).
+        let (pieces, share) = {
+            let mut doc = Document::new("T");
+            let plate = FeatureKind::Box {
+                corner: crate::point_expr(Vec3::ZERO),
+                length: "40".into(),
+                width: "40".into(),
+                height: "10".into(),
+                operation: Operation::NewBody,
+                centred: false,
+                turn: None,
+            };
+            doc.add_feature(plate, None).unwrap();
+            doc.add_feature(FeatureKind::Sphere { center: crate::point_expr(socket.0), radius: "3".into(), operation: socket.1 }, None).unwrap();
+            let mut m = Model::new();
+            m.evaluate(&doc);
+            let body = &m.state().bodies[0].body;
+            let on_rim = |p: Vec3| p.y.abs() < 1e-6 && (p.dist(socket.0) - 3.0).abs() < 1e-6;
+            let rim: Vec<kernel::EdgeInfo> = body.edges(1e-4).unwrap().into_iter().filter(|e| e.length > 1e-9 && on_rim(e.mid) && e.points.iter().all(|p| on_rim(*p))).collect();
+            let near = |e: &kernel::EdgeInfo| e.points.iter().map(|p| p.dist(quarter)).fold(f64::INFINITY, f64::min);
+            let picked = rim.iter().min_by(|a, b| near(a).total_cmp(&near(b))).expect("a rim piece");
+            (rim.len(), picked.length / (std::f64::consts::TAU * 3.0))
+        };
+        assert!(pieces >= 2, "a seam splits the rim: {pieces} pieces");
+        let others = pieces - 1;
+        let (them, it) = if others == 1 { ("it", "edge that the picked edge runs on into smoothly is") } else { ("them", "edges that the picked edge runs on into smoothly are") };
         let (warning, removed) = build(socket, fillet(quarter, "0.5", false));
         assert_eq!(
             warning.as_deref(),
             Some(
-                "2 edges that the picked edge runs on into smoothly are still sharp because tangent_chain: false rounds only the \
-                 picked edges (to blend them too, pick them in another fillet, which may fail where the edges meet)"
+                format!(
+                    "{others} {it} still sharp because tangent_chain: false rounds only the picked edges (to blend {them} too, pick {them} in \
+                     another fillet, which may fail where the edges meet)"
+                )
+                .as_str()
             )
         );
-        // A quarter of the rim rounded: about a quarter of the 1.05 mm³ the whole rim's round takes.
-        assert!(removed < -0.15 && removed > -0.4, "{removed}");
+        // The picked piece rounded: about its share of the 1.05 mm³ the whole rim's round takes.
+        assert!(removed < -0.57 * share * 1.05 && removed > -1.52 * share * 1.05, "{removed} for a share {share}");
         let bevel = FeatureKind::Chamfer {
             edges: vec![crate::Position(quarter)],
             distance: "0.5".into(),
@@ -33521,7 +33557,7 @@ mod chain_tests {
             tangent_chain: false,
         };
         let warning = build(socket, bevel).0.unwrap_or_default();
-        assert!(warning.starts_with("2 edges that the picked edge runs on into smoothly are still sharp"), "{warning}");
+        assert!(warning.starts_with(&format!("{others} {it} still sharp")), "{warning}");
         assert!(warning.contains("tangent_chain: false chamfers only the picked edges") && warning.contains("in another chamfer"), "{warning}");
         let ball = (Vec3::new(20.0, 20.0, 10.0), Operation::Join);
         let (warning, added) = build(ball, fillet(Vec3::new(20.0 + 3.0 * FRAC_1_SQRT_2, 20.0 + 3.0 * FRAC_1_SQRT_2, 10.0), "0.5", false));

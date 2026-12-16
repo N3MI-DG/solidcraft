@@ -9131,6 +9131,23 @@ mod corner_tests {
         found
     }
 
+    /// How many of the corners of the rim's outline `[0, l] x [0, w]` have a mitre edge (as
+    /// [`mitres`] finds them).
+    fn mitre_corners(s: &mut Session, body: &str, l: f64, w: f64, top: f64) -> usize {
+        let edges = run(s, "model.edges", &json!({"body": body}));
+        let point = |v: &Value| [v[0].as_f64().unwrap(), v[1].as_f64().unwrap(), v[2].as_f64().unwrap()];
+        [(0.0, 0.0), (l, 0.0), (0.0, w), (l, w)]
+            .into_iter()
+            .filter(|(cx, cy)| {
+                edges["edges"].as_array().unwrap().iter().any(|e| {
+                    let (a, m, b) = (point(&e["start"]), point(&e["mid"]), point(&e["end"]));
+                    let on = |p: [f64; 3]| ((p[0] - cx).abs() - (p[1] - cy).abs()).abs() < 1e-9 && (p[0] - cx).abs() < 12.0;
+                    (m[2] - top).abs() <= 5.0 && (a[0] - b[0]).abs() >= 1e-9 && (a[1] - b[1]).abs() >= 1e-9 && on(a) && on(m) && on(b)
+                })
+            })
+            .count()
+    }
+
     /// T-4834: rounds all round a rim turn in a mitre by default, at the outside corners and at
     /// the inside ones, where the rounds turn round the rim's concave upright edges. On a
     /// 100 x 60 x 30 box shelled with its top removed (walls 2 and 3), a square tube (a box less
@@ -9184,8 +9201,25 @@ mod corner_tests {
             assert!(near(v, v0 - a * rims), "{shape} {w}: {v} against {}", v0 - a * rims);
             let types = face_types(&mut s, "T");
             assert_eq!(types.get("torus"), None, "{shape} {w}: {types:?}");
-            assert_eq!(types.get("cylinder"), Some(&8), "{shape} {w}: {types:?}");
-            assert_eq!(mitres(&mut s, "T", 100.0, 60.0, 30.0), 8, "{shape} {w}");
+            // Test change (round 25, scx sc-911 G8 [91], PF4667): where the wall is 2 r wide the
+            // outer round (edge y = 0) and the inner one (edge y = w) of a wall both have the axis
+            // (y = r, z = 30 - r) and radius r: one cylinder, which meets the wall top only along
+            // its crest line. scx makes it one half-cylinder face per side (4); the pin kept two
+            // quarters with a smooth seam at the crest (8). The outer and inner mitres at a corner
+            // lie in one plane (|x - cx| = |y - cy| holds at both the corner and (w, w) on the
+            // diagonal), and on the one face per side they are one curve from the outer corner
+            // over the crest to the inner one, held in one or two edges (split or not where it
+            // crosses the crest), so every corner keeps its mitre but the count is not 8. The
+            // volume above is the same body (exact, 1e-9).
+            let consumed = w == 2.0;
+            assert_eq!(types.get("cylinder"), Some(&if consumed { 4 } else { 8 }), "{shape} {w}: {types:?}");
+            if consumed {
+                let n = mitres(&mut s, "T", 100.0, 60.0, 30.0);
+                assert!((4..=8).contains(&n), "{shape} {w}: {n} mitre edges");
+                assert_eq!(mitre_corners(&mut s, "T", 100.0, 60.0, 30.0), 4, "{shape} {w}: a mitre at every corner");
+            } else {
+                assert_eq!(mitres(&mut s, "T", 100.0, 60.0, 30.0), 8, "{shape} {w}");
+            }
             assert!(s.doc.to_json().contains("\"turn\": \"auto\""));
             // Mitre is the same body.
             let (_, mitred) = build(shape, w, Some("mitre"));

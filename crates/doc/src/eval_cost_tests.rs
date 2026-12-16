@@ -6808,22 +6808,25 @@ fn round_of_every_edge(doc: &mut Document, body: &kernel::Body, radius: &str) ->
 /// It is reported as the fast run gives it. A live preview shows the fast run's refusal too
 /// (T-4536), and since nothing would run it again it is the feature's result, cached as any
 /// other: the feature's OK on the design reads it from the cache the preview shares.
-/// The round is the one of [`a_refused_round_that_names_no_radius_to_try_does_not_search_for_one`].
+///
+/// Test change (round 25, scx sc-911 G5 [114]): the round was the ball-trimmed block's r 5 of
+/// [`a_refused_round_that_names_no_radius_to_try_does_not_search_for_one`], which scx builds (the
+/// mitred body the pin could not make). The round too large is now a 10 mm cube's four top edges
+/// at r 6: two opposite rounds of the 10 mm top meet at r = 5, so 6 is refused as too large for
+/// the faces beside its edges, from the fit's geometry, as before.
 #[test]
 fn a_round_too_large_is_refused_once_with_certify_geometry_off() {
     kernel::rigor::following_designs(|| {
-        let mut doc = Document::new("ball-trimmed block");
-        block(&mut doc, "Part", Vec3::new(-30.0, -20.0, 0.0), [60.0, 40.0, 25.0]);
-        let ball = FeatureKind::Sphere { center: point_expr(Vec3::new(0.0, 0.0, 12.5)), radius: "35.75".into(), operation: Operation::Intersect };
-        doc.add_feature(ball, None).unwrap();
+        let mut doc = Document::new("cube");
+        block(&mut doc, "Part", Vec3::new(0.0, 0.0, 0.0), [10.0, 10.0, 10.0]);
         let mut model = Model::new();
         model.evaluate(&doc);
         assert!(model.results.iter().all(|r| r.error.is_none()), "{:?}", model.results.iter().map(|r| &r.error).collect::<Vec<_>>());
-        let top = [Vec3::new(30.0, -10.0, 25.0), Vec3::new(-30.0, 10.0, 25.0), Vec3::new(-15.0, -20.0, 25.0), Vec3::new(15.0, 20.0, 25.0)];
+        let top = [Vec3::new(5.0, 0.0, 10.0), Vec3::new(5.0, 10.0, 10.0), Vec3::new(0.0, 5.0, 10.0), Vec3::new(10.0, 5.0, 10.0)];
         let kind = FeatureKind::Fillet {
             faces: Vec::new(),
             edges: top.into_iter().map(Position).collect(),
-            radius: "5".into(),
+            radius: "6".into(),
             body: None,
             style: Default::default(),
             fit: Default::default(),
@@ -6860,8 +6863,8 @@ fn a_round_too_large_is_refused_once_with_certify_geometry_off() {
 /// blends every edge again for each of the sizes it tries. On the design of #4282 (a cube with
 /// a hole through each axis, a 2 mm round of every edge) those ten blends of the forty-one edges
 /// took 77 s, fifteen times the blend that failed, and they found nothing. That round now builds
-/// ([`the_round_of_every_edge_of_a_cube_holed_along_each_axis_builds`]); the refusal here is
-/// one the kernel still cannot size.
+/// ([`the_round_of_every_edge_of_a_cube_holed_along_each_axis_builds`]). The round here was one
+/// the pin refused and could not size; scx builds it, at the cost of its one blend.
 #[test]
 fn a_refused_round_that_names_no_radius_to_try_does_not_search_for_one() {
     // A 60 x 40 x 25 block cut down to a ball of radius 35.75 about (0, 0, 12.5), and a 5 mm
@@ -6874,8 +6877,8 @@ fn a_refused_round_that_names_no_radius_to_try_does_not_search_for_one() {
     // above r = 25 - sqrt(625 - (1300 - rho^2) / 2) = 1.850. Since #22798 the mitre handles that
     // crossing: such rounds are built in turns and meet in the conic where their cylinders
     // cross, so 2 mm builds (59677.698 mm^3). At 5 mm the mitred body exists too (the same
-    // section integral gives 58861.194 mm^3), but the kernel cannot build it: its turns are
-    // refused, and the round is refused as having no room, without naming a radius that fits.
+    // section integral gives 58861.194 mm^3); the pin could not build it (its turns were
+    // refused, and the round refused as having no room, naming no radius that fits).
     let mut doc = Document::new("ball-trimmed block");
     block(&mut doc, "Part", Vec3::new(-30.0, -20.0, 0.0), [60.0, 40.0, 25.0]);
     let ball = FeatureKind::Sphere { center: point_expr(Vec3::new(0.0, 0.0, 12.5)), radius: "35.75".into(), operation: Operation::Intersect };
@@ -6900,9 +6903,15 @@ fn a_refused_round_that_names_no_radius_to_try_does_not_search_for_one() {
     let fillet = doc.add_feature(kind, None).unwrap();
     let work = counted(|| model.evaluate(&doc));
     let r = model.result(fillet);
-    let error = r.and_then(|r| r.error.clone()).unwrap_or_default();
-    assert!(error.contains("larger than the faces beside its edges allow"), "{error}");
-    // The blend the kernel refused, and no search for a radius that fits.
+    // Test change (round 25, scx sc-911 G5 [112]): scx builds the 5 mm round the pin refused
+    // (the mitred body above, a valid solid of the section integral's 58861.194 mm^3, to its
+    // three decimals), so there is no refusal to search from; what the test is about still
+    // holds: the round costs the one blend and no search for a radius.
+    assert_eq!(r.and_then(|r| r.error.clone()), None);
+    let body = &model.state().bodies[0].body;
+    assert!(body.validity().is_empty(), "{:?}", body.validity());
+    let volume = kernel::measure(body).unwrap().volume;
+    assert!((volume - 58861.194).abs() < 1e-3, "{volume}");
     assert_eq!(work.blends, 1, "{work:?}");
     assert_eq!(work.fit_searches, 0, "{work:?}");
 }
