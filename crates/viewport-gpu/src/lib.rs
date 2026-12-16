@@ -758,7 +758,7 @@ fn push3(data: &mut Vec<f32>, v: [f64; 3]) {
     data.extend(v.map(|x| x as f32));
 }
 
-/// scx's point as SolidCraft's.
+/// scx's point as the value crate's.
 fn point(p: scx_num::vector3d::Point3) -> Vec3 {
     Vec3::new(p.x, p.y, p.z)
 }

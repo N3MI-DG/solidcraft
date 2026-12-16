@@ -135,8 +135,15 @@ mod tests {
                 }
                 scanned += 1;
                 for (n, line) in std::fs::read_to_string(&path).unwrap().lines().enumerate() {
+                    // The shared crates they build on are no variable of the apps: colours, the
+                    // viewport's own, and the value and vector-math crates (the pin's cad-values and
+                    // cad-geom, which the scx port names solidcraft-values and solidcraft-math).
                     let lower = line
                         .to_ascii_lowercase()
+                        .replace("solidcraft_values", "")
+                        .replace("solidcraft-values", "")
+                        .replace("solidcraft_math", "")
+                        .replace("solidcraft-math", "")
                         .replace("solidcraft_color", "")
                         .replace("solidcraft-color", "")
                         .replace("solidcraft_viewport", "")
