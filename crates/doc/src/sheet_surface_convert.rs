@@ -373,6 +373,9 @@ fn face_chart(b: &Body, q: &Query, shape: &Shape, f: usize, sag: f64, tol: f64) 
         if !closes {
             return Err("an outline of the face does not close round it".into());
         }
+        if !shape.angular() {
+            lines_meet_their_neighbours(&mut segs, tol * 10.0);
+        }
         loops.push((Loop2 { segs }, uses));
     }
     let area = |l: &Loop2| l.signed_area().abs();
@@ -415,6 +418,30 @@ fn face_chart(b: &Body, q: &Query, shape: &Shape, f: usize, sag: f64, tol: f64) 
         uses.extend(hole_uses);
     }
     Ok((Region2 { outer: outer.ccw(), holes: holes.iter().map(|h| h.ccw().reversed()).collect() }, uses))
+}
+
+/// Each straight piece of a closed loop whose end lies within `gap` of its neighbour's (and not on
+/// it) moved onto that end. An edge's exact image ends where its curve does, which may stand up
+/// to the body's resolution off the vertex a straight neighbour ends at (a hole whose wall scx
+/// opened onto a wall's end as a mouth: the arc at r 4.00001, the mouth's lines at the vertices,
+/// sc-911 G26 [42]); the loop the face's outline is must close exactly for the planar booleans.
+/// A line takes the curve's end (a curve's own image is kept exact); two curves are left as
+/// they are.
+fn lines_meet_their_neighbours(segs: &mut [Seg2], gap: f64) {
+    let n = segs.len();
+    for k in 0..n {
+        let next = (k + 1) % n;
+        let (Some(end), Some(start)) = (segs.get(k).map(|s| s.end()), segs.get(next).map(|s| s.start())) else { continue };
+        let d = end.dist(start);
+        if d == 0.0 || d > gap {
+            continue;
+        }
+        if let Some(Seg2::Line { a, .. }) = segs.get_mut(next) {
+            *a = end;
+        } else if let Some(Seg2::Line { b, .. }) = segs.get_mut(k) {
+            *b = start;
+        }
+    }
 }
 
 /// The normal of the plane halfway between panels `x` and `y` through the edge between them,
