@@ -385,6 +385,19 @@ fn draft_refused(b: &Body, e: scx_local::LocalError) -> KernelError {
         LocalError::Unsupported(LocalCause::Draft(DraftUnsupported::WallNet { face: f, ref cause })) => {
             KernelError::Failed(format!("not supported yet: draft: the drafted wall of {} is not built yet ({cause})", face(f)))
         }
+        // A point of the face broken into, in the band the draft sweeps (scx RBE2, the pin's
+        // `drafted_through` witness): the pin's words. A break-through proved by sections with
+        // no such point keeps scx's words below.
+        LocalError::Refused(LocalRefusal::Draft(DraftRefusal::BreaksThrough { through: Some(t), .. })) => {
+            use crate::blend::trimmed_mm;
+            KernelError::Invalid(format!(
+                "draft: the drafted face would cut through the face at ({}, {}, {}), which reaches at least {} mm past it without meeting it (a hole's or pocket's wall near the side); a draft only extends or trims the faces around the drafted face: use a smaller draft angle, or move that face farther from the drafted one",
+                trimmed_mm(t.at.x),
+                trimmed_mm(t.at.y),
+                trimmed_mm(t.at.z),
+                trimmed_mm(t.depth)
+            ))
+        }
         LocalError::Refused(_) => KernelError::Invalid(format!("draft: {e}")),
         LocalError::Stopped => KernelError::Failed("draft: cancelled".into()),
         e => KernelError::Failed(format!("draft: {e}")),
