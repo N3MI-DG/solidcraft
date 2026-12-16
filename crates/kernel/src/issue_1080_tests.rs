@@ -24,14 +24,6 @@ fn pocketed() -> Body {
 
 const EDGE: Vec3 = Vec3 { x: 40.0, y: 10.0, z: 20.0 };
 
-fn too_large(r: crate::Result<Body>) -> String {
-    match r {
-        Err(KernelError::TooLarge(m)) => m,
-        Err(e) => panic!("refused, but not as too large: {e}"),
-        Ok(_) => panic!("a blend that runs into another was accepted"),
-    }
-}
-
 /// The pocketed block's volume: 16000 less the 1000 mm³ pocket.
 const POCKETED: f64 = 15000.0;
 
@@ -153,17 +145,33 @@ fn chamfers_meeting_at_a_corner_still_build() {
 fn a_round_through_the_wall_into_a_cavity_is_refused_and_a_smaller_one_builds() {
     let b = box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(40.0, 20.0, 20.0)).unwrap();
     let hollow = cut(&b, [30.0, 2.0, 10.0], [38.0, 18.0, 18.0]);
-    let why = too_large(crate::fillet(&hollow, &[EDGE], 7.0));
-    // Where the r 7 round first opens it: its arc, about (33, 13) in the section, crosses the
-    // cavity's top z = 18 at x = 33 + sqrt(7² − 5²) = 37.899, just short of the corner.
+    // Test change (round 26, solidcorex step 4: outcomes, not words; 42c2a33b10 had re-pinned
+    // this to the pin's wording): the refusal is the TooLarge kind, read from the typed error.
+    let e = crate::fillet(&hollow, &[EDGE], 7.0).unwrap_err();
+    assert!(matches!(e, KernelError::TooLarge(_)), "{e}");
+    // Its typed fit is the radius it opens at, 4 + 2√2, less the fit margin: scx's FIT_MARGIN
+    // (1000) accuracies of the round's rails, the block's straight edges held to the zone 1e-5,
+    // so 0.01 mm. Carried to 6 decimals (`trimmed_mm`): within half a unit there, 5e-7.
+    let opens = 4.0 + 2.0 * std::f64::consts::SQRT_2;
+    let Some(crate::BlendFit::Radius(fit)) = e.blend_fit() else { panic!("no typed radius fit: {e}") };
+    assert!((fit - (opens - 1000.0 * 1e-5)).abs() <= 5e-7, "{fit} vs {}", opens - 0.01);
+    // A round at that radius builds and passes the full check.
+    let at_fit = crate::fillet(&hollow, &[EDGE], fit).unwrap();
+    assert_eq!(crate::validation::full_check_findings(&at_fit).unwrap(), None, "r {fit}");
+    // Where the r 7 round first opens it: its arc, centre (33, 13) in the section, crosses the
+    // cavity's top z = 18 at x = 33 + √(7² − 5²) = 37.899, just short of the corner, in the
+    // middle of the edge (y 10). Named to 3 decimals (no typed point in KernelError yet): within
+    // half a unit there, 5e-4, plus the zone.
     let x = 33.0 + 24f64.sqrt();
-    // Worded as the pin words it (sc-911 G5 [113]): the point, then the hollow it breaks into.
-    assert!(why.contains(&format!("at ({x:.3}, 10.000, 18.000): the blend would break through a wall into the hollow behind it")), "{why}");
+    let Some(p) = crate::blend::named_point(&e.to_string()) else { panic!("no point named: {e}") };
+    let near = |a: f64, b: f64| (a - b).abs() <= 5e-4 + 1e-5;
+    assert!(near(p.x, x) && near(p.y, 10.0) && near(p.z, 18.0), "{p:?} vs ({x}, 10, 18)");
     // Well under the radius it opens at it builds, the round removing
     // (1 − π/4) r² of section along the 20 mm edge.
     let r = 5.0;
     let f = crate::fillet(&hollow, &[EDGE], r).unwrap();
     assert!(f.validity().is_empty(), "{:?}", f.validity());
+    assert_eq!(crate::validation::full_check_findings(&f).unwrap(), None, "r {r}");
     let want = 16000.0 - 8.0 * 16.0 * 8.0 - (1.0 - std::f64::consts::FRAC_PI_4) * r * r * 20.0;
     let v = crate::measure(&f).unwrap().volume;
     assert!((v - want).abs() < 1e-6 * want, "{v} vs {want}");

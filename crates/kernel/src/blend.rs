@@ -1074,6 +1074,17 @@ pub fn named_fit(why: &str) -> Option<f64> {
     number.parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0)
 }
 
+/// The point a blend refusal names, `at (x, y, z)`, as its words carry it (3 decimals). For tests:
+/// `KernelError::TooLarge` carries no typed point yet.
+#[cfg(test)]
+pub(crate) fn named_point(why: &str) -> Option<Vec3> {
+    let (_, rest) = why.split_once(" at (")?;
+    let (inside, _) = rest.split_once(')')?;
+    let mut n = inside.split(',').map(|v| v.trim().parse::<f64>().ok().filter(|v| v.is_finite()));
+    let p = Vec3::new(n.next()??, n.next()??, n.next()??);
+    n.next().is_none().then_some(p)
+}
+
 /// The typed largest fitting size a refusal names ([`largest_fit_note`] or [`scale_fit_note`]).
 /// `None` where the refusal names no usable positive size.
 pub fn named_blend_fit(why: &str) -> Option<BlendFit> {
@@ -4016,16 +4027,32 @@ mod tests {
         // The round's centre is at (32 - r, 42 - r); the hollow's corner (30, 40) leaves its circle
         // where sqrt2 (r - 2) = r: r = 4 + 2 sqrt2 = 6.8284.
         let e = fillet(&case, &[top], 7.0).unwrap_err();
+        // Test change (round 26, solidcorex step 4: outcomes, not the pin's words; was re-pinned
+        // to them by 42c2a33b10): the refusal is the TooLarge kind, read from the typed error.
         assert!(matches!(e, KernelError::TooLarge(_)), "{e}");
-        let e = e.to_string();
-        // scx names a point of the crossing, by the hollow's corner edge (y 30, z 40), and the
-        // cause in the pin's words (sc-911 G5 [113]).
-        assert!(e.contains("allow, at (") && e.contains("29.950, 39.950): the blend would break through a wall into the hollow behind it"), "{e}");
-        // The refusal names the radius it builds at: the radius it opens at, 4 + 2 sqrt2, less the
-        // pin's fit margin (1000 x the rails' accuracy, 0.01 mm at the default zone; scx BDF3,
-        // sc-911 G5 [113]), to the micrometre, so a fillet feature searches from there.
-        let named = named_fit(&e).unwrap();
-        assert!((named - (4.0 + 2.0 * std::f64::consts::SQRT_2 - 0.01)).abs() <= 5e-7, "{e}");
+        // The typed fit (`KernelError::blend_fit`) is the radius the round builds at: the radius
+        // it opens at, 4 + 2 sqrt2, less the fit margin. The margin is scx's FIT_MARGIN (1000)
+        // accuracies of the round's rails (scx-blend room.rs `BreaksThrough::fit`); the block's
+        // edges are straight lines held to the zone, 1e-5 mm, so it is 1000 x 1e-5 = 0.01 mm. The
+        // fit is carried to 6 decimals (`trimmed_mm`), so it is within half a unit there, 5e-7.
+        let opens = 4.0 + 2.0 * std::f64::consts::SQRT_2;
+        let margin = 1000.0 * 1e-5;
+        let Some(BlendFit::Radius(fit)) = e.blend_fit() else { panic!("no typed radius fit: {e}") };
+        assert!((fit - (opens - margin)).abs() <= 5e-7, "{fit} vs {}", opens - margin);
+        // A round at that radius builds and passes the full check (the margin keeps it short of
+        // the corner it opens at).
+        let at_fit = fillet(&case, &[top], fit).unwrap();
+        assert_eq!(crate::validation::full_check_findings(&at_fit).unwrap(), None, "r {fit}");
+        // The crossing point named is where the r 7 round dips furthest into the hollow: its
+        // section circle about (32 - r, 42 - r) at 45 degrees, (32 - r + r/sqrt2, 42 - r + r/sqrt2)
+        // = (29.9497, 39.9497) in (y, z), by the hollow's corner edge (y 30, z 40). The point is
+        // carried to 3 decimals (no typed point in KernelError yet), so it is within half a unit
+        // there, 5e-4, plus the zone.
+        let r = 7.0;
+        let deepest = 32.0 - r + r / std::f64::consts::SQRT_2;
+        let Some(p) = named_point(&e.to_string()) else { panic!("no point named: {e}") };
+        assert!((p.y - deepest).abs() <= 5e-4 + 1e-5 && (p.z - (deepest + 10.0)).abs() <= 5e-4 + 1e-5, "{p:?} vs ({deepest}, {})", deepest + 10.0);
+        assert!((-52.0..=52.0).contains(&p.x), "{p:?} is not along the 104 mm edge");
         let (largest, _) = fillet_max(&case, &[top], 7.0, FilletTurn::Mitre).unwrap().unwrap();
         assert!((largest - 6.828).abs() < 1e-9, "{largest}");
 
@@ -4041,9 +4068,8 @@ mod tests {
         let inside = Vec3::new(0.0, 30.0, 40.0);
         assert!(fillet(&case, &[top, inside], 7.0).is_ok());
         assert!(fillet_each(&case, &[top, inside], &[13.8, 7.0], FilletTurn::Mitre).is_ok());
-        let e = fillet_each(&case, &[top, inside], &[13.9, 7.0], FilletTurn::Mitre).unwrap_err().to_string();
-        // In the pin's words (sc-911 G5 [113]).
-        assert!(e.contains("the blend would break through a wall into the hollow behind it"), "{e}");
+        let e = fillet_each(&case, &[top, inside], &[13.9, 7.0], FilletTurn::Mitre).unwrap_err();
+        assert!(matches!(e, KernelError::TooLarge(_)), "{e}");
     }
 
     #[test]
