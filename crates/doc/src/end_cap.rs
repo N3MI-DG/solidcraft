@@ -64,6 +64,14 @@ pub fn member_axis(doc: &Document, st: &ModelState, member: &Member) -> Result<s
     Ok(section.normal())
 }
 
+/// The x axis of `member`'s profile as its section lays it (the member's own sideways
+/// direction, square to its line), in its component's frame as [`member_axis`] is.
+pub fn member_profile_x(doc: &Document, st: &ModelState, member: &Member) -> Result<solidcraft_values::Vec3> {
+    let source = doc.feature(member.feature.0).ok_or_else(|| invalid("the member's feature no longer exists"))?;
+    let (section, ..) = crate::eval::frame_member::member_section(doc, &doc.evaluation_values(), source, st, &member.line)?;
+    Ok(section.x)
+}
+
 /// [`member_axis`] of each of `lines` of the Frame Member feature `source`, one answer each: the
 /// frame laid out once rather than once per member.
 pub fn member_axes(doc: &Document, st: &ModelState, source: &crate::Feature, lines: &[&str]) -> Vec<Result<solidcraft_values::Vec3>> {

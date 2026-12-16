@@ -14,7 +14,7 @@ use solidcraft_engine::{
     Sel, Session,
     doc::{
         FeatureKind, apply_point, apply_vector,
-        end_cap::{Member, member_axis, member_pivot},
+        end_cap::{Member, member_axis, member_pivot, member_profile_x},
         expr::{Kind as ValueKind, references},
         frame::{member_line_ids, member_turns},
     },
@@ -244,10 +244,16 @@ fn side_pick(app: &SolveApp, step: Option<u64>, member: &Member) -> Option<Sel> 
     let state = s.model.state();
     let body = state.body(&name)?;
     let axis = member_axis(&s.doc, &state, member).ok()?;
+    // The side facing the profile's own x (outermost first): a choice made by the member's
+    // geometry, not by which side the kernel lists or meshes first (sc-911 G5 [200]).
+    let x = member_profile_x(&s.doc, &state, member).ok()?;
+    let side = (0..body.body.face_count())
+        .filter_map(|i| body.body.planar_face(i).filter(|pl| pl.normal().dot(axis).abs() < 1e-6).map(|pl| (i, pl.normal().dot(x), pl.origin.dot(x))))
+        .max_by(|a, b| a.1.total_cmp(&b.1).then(a.2.total_cmp(&b.2)).then(b.0.cmp(&a.0)))?
+        .0;
     let mesh = body.mesh();
-    mesh.triangles.iter().zip(&mesh.tri_face).find_map(|(tri, index)| {
-        let side = body.body.planar_face(*index as usize).is_some_and(|pl| pl.normal().dot(axis).abs() < 1e-6);
+    mesh.triangles.iter().zip(&mesh.tri_face).filter(|(_, f)| **f as usize == side).find_map(|(tri, _)| {
         let [a, b, c] = mesh.tri(tri)?;
-        side.then(|| Sel::Face { body: name.clone(), index: *index as usize, point: (a + b + c) / 3. })
+        Some(Sel::Face { body: name.clone(), index: side, point: (a + b + c) / 3. })
     })
 }
