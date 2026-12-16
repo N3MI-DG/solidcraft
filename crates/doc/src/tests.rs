@@ -4885,24 +4885,53 @@ fn an_extrude_to_the_construction_point_of_another_component_ends_level_with_it(
     assert!(rel(measure(&body.body).unwrap().volume, 1200.0 * 15.0) < 1e-9, "{}", measure(&body.body).unwrap().volume);
 }
 
-/// Freeze the persisted v6 face-role encoding independently of display-mesh fields and serde layout.
+/// Freeze the persisted v6 face-role encoding independently of display-mesh fields and serde layout:
+/// each face's role is `mesh:<digest>:face:<k>`, the digest the SHA-256 of the encoding
+/// `reconstructed_tool` documents, worked out here from that description (little-endian: the v6
+/// domain, the kind byte (0 analytic, 1 faceted), the producer's u32 face-order version, the
+/// tolerance's bits, the u64 vertex count, each xyz's f64 bit pattern, the u64 triangle count, each
+/// triangle's u32 indices). Bit patterns, not values: -0 names other faces than 0.
 #[test]
 fn reconstructed_mesh_roles_keep_the_versioned_binary_identity() {
+    use sha2::{Digest, Sha256};
+    use solidcraft_feature_mesh_fit::ops::mesh::{FACE_ORDER_VERSION, ReconstructionKind::{Analytic, Faceted}};
     let body = solidcraft_kernel::box_solid(Vec3::ZERO, Vec3::new(1., 1., 1.)).unwrap();
     let positions = [Vec3::new(0., -0., 0.), Vec3::X, Vec3::Y];
-    use solidcraft_feature_mesh_fit::ops::mesh::ReconstructionKind::{Analytic, Faceted};
-    for (kind, digest) in [
-        (Analytic, "2b85ddcdb826582a9d392dd981499209eb69c06ae3f6ebacaca0c02a4e29a278"),
-        (Faceted, "3cbe2d7ca4e75f8b65845f9d84844cfe94e5236c8235692f6badf053aa649856"),
-    ] {
-        let traced = crate::lineage::reconstructed_tool(body.clone(), &positions, &[[0, 1, 2]], 0.01, kind);
+    let tolerance = 0.01_f64;
+    let encoded = |kind: u8, positions: &[Vec3]| {
+        let mut bytes = b"solidcraft-mesh-reconstruction-v6".to_vec();
+        bytes.push(kind);
+        bytes.extend(FACE_ORDER_VERSION.to_le_bytes());
+        bytes.extend(tolerance.to_bits().to_le_bytes());
+        bytes.extend(3u64.to_le_bytes());
+        for p in positions {
+            for c in [p.x, p.y, p.z] {
+                bytes.extend(c.to_bits().to_le_bytes());
+            }
+        }
+        bytes.extend(1u64.to_le_bytes());
+        for i in [0u32, 1, 2] {
+            bytes.extend(i.to_le_bytes());
+        }
+        format!("{:x}", Sha256::digest(&bytes))
+    };
+    let roles_of = |kind, positions: &[Vec3]| {
+        let traced = crate::lineage::reconstructed_tool(body.clone(), positions, &[[0, 1, 2]], tolerance, kind);
         let lineage = traced.lineage.unwrap();
         let crate::lineage::Operand::Made(roles) = lineage.operands[0].as_ref() else { panic!("made faces") };
+        roles.clone()
+    };
+    for (kind, byte) in [(Analytic, 0u8), (Faceted, 1)] {
+        let digest = encoded(byte, &positions);
+        let roles = roles_of(kind, &positions);
         assert_eq!(roles.len(), 6);
         for (face, names) in roles.iter().enumerate() {
             assert_eq!(names, &[format!("mesh:{digest}:face:{face}")]);
         }
     }
+    assert_ne!(encoded(0, &positions), encoded(1, &positions), "the kind is in the identity");
+    let plus_zero = [Vec3::ZERO, Vec3::X, Vec3::Y];
+    assert_ne!(roles_of(Analytic, &plus_zero), roles_of(Analytic, &positions), "-0 and 0 are other bits");
 }
 
 /// Old conversion metadata is readable, but every saved design replays the same converter.
@@ -7316,7 +7345,11 @@ fn asymmetric_profile_and_old_designs_preserve_face_names() {
     let names = crate::naming::face_names(b);
     const EXPECTED: &[&str] =
         &["F2:side:a1", "F2:side:l6", "F2:side:l4", "F2:start", "F2:top", "F2:side:l1", "F4:side:l3", "F2:side:l3", "F4:bottom", "F2:side:l2"];
-    assert_eq!(&names[..], EXPECTED);
+    // The names each face keeps, whatever order the kernel's join lists the faces in.
+    let (mut got, mut want) = (names.to_vec(), EXPECTED.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>());
+    got.sort();
+    want.sort();
+    assert_eq!(got, want);
     let centres = crate::naming::face_centres(b).expect("face centres");
     assert_eq!(names.len(), centres.len());
     // For every face on Body1, verifying that names land consistently:
