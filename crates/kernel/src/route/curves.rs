@@ -625,8 +625,34 @@ pub fn spline_max_degree() -> usize {
 /// # Errors
 /// scx's refusal of the degree, knots or points.
 pub fn spline(degree: usize, knots: &[f64], control: &[[f64; 2]]) -> Result<Spline, CurveRefused> {
+    let (knots, control) = without_surplus_end_knots(degree, knots, control);
     let kv = KnotVector::new(degree, knots.to_vec()).map_err(refused)?;
     NurbsCurve::new(kv, control.to_vec(), None).map_err(refused)
+}
+
+/// `knots` and `control` without the end knots that stand more than `degree + 1` times (a curve
+/// clamped over ends already repeated), each with the control point whose basis function is zero
+/// on the whole range: the same curve, evaluated from the same knot values, which scx's knot
+/// vector takes (it refuses an end multiplicity past `degree + 1`; the pin's checked none).
+fn without_surplus_end_knots<'a>(degree: usize, mut knots: &'a [f64], mut control: &'a [[f64; 2]]) -> (&'a [f64], &'a [[f64; 2]]) {
+    // Each drop keeps `knots.len() == control.len() + degree + 1` and at least degree + 1 points;
+    // inputs of other lengths go to scx as given, to be refused there.
+    if knots.len() != control.len() + degree + 1 {
+        return (knots, control);
+    }
+    while control.len() > degree + 1 && knots.len() > degree + 2 && knots.get(degree + 1) == knots.get(degree) {
+        knots = knots.get(1..).unwrap_or(knots);
+        control = control.get(1..).unwrap_or(control);
+    }
+    while control.len() > degree + 1 && knots.len() > degree + 2 {
+        let n = knots.len();
+        if knots.get(n - degree - 2) != knots.get(n - degree - 1) {
+            break;
+        }
+        knots = knots.get(..n - 1).unwrap_or(knots);
+        control = control.get(..control.len() - 1).unwrap_or(control);
+    }
+    (knots, control)
 }
 
 /// Planar Bézier `pieces` of one degree, each starting where the one before ends, joined into

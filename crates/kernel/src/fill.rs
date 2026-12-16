@@ -317,6 +317,11 @@ pub fn patch_alone(body: &Body, closed: &Body) -> Result<Body> {
     if kept.len() == closed.face_count() {
         return Err(KernelError::Failed("the patch made no face".into()));
     }
+    // Every face is the patch's own (scx returns the patch alone when the loop is a solid's rim,
+    // not a hole, PF2701): `closed` already is the sheet, its history over `[body]`.
+    if kept.is_empty() {
+        return Ok(closed.clone());
+    }
     let faces = crate::surfaces::remove_faces(closed, &kept)?;
     let over = faces.history().ok_or_else(|| KernelError::Failed("the patch's faces have no history".into()))?.clone().substituted(0, history)?;
     faces.with_history(over, &[body])
