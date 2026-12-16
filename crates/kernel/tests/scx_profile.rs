@@ -273,7 +273,8 @@ fn conics_and_high_beziers_extrude() {
 }
 
 /// One wall over a run of pieces of one curve (gap 5, `extrude_joined`/`revolve_joined`) and a
-/// revolve that keeps an arc per wall or joins arcs of one circle (gap 7, `RevolveOptions`).
+/// revolve that keeps an arc per wall or joins arcs of one circle (gap 7, `revolve_joined` /
+/// `revolve_arcs_joined`).
 #[test]
 fn runs_join_as_solidcore_joins_them() {
     use solidcraft_kernel_api::Seg2;

@@ -213,8 +213,10 @@ fn extrude_region(
     let built = drawn.built_numbers()?;
     if drawn.drawn.lobes().is_empty() {
         let joins = drawn.built_joins(&joins);
-        let made = with_cx(|cx| scx_make::extrude_joined(drawn.drawn.region(), &joins, &frame, span, cx))
-            .map_err(|e| unported(Gap::ScxRefuses, format!("scx_make::extrude_joined: {e}")))?;
+        // Arcs of one circle in a run are one wall, as the pin's `join_circle_runs` makes them
+        // before it extrudes (sc-911 G6, scx KS57S1).
+        let made = with_cx(|cx| scx_make::extrude_arcs_joined(drawn.drawn.region(), &joins, &frame, span, cx))
+            .map_err(|e| unported(Gap::ScxRefuses, format!("scx_make::extrude_arcs_joined: {e}")))?;
         let roles = wall_roles(&made.faces.walls, &built, made.faces.start, Some(made.faces.end))?;
         return hold(made.body, &roles);
     }
@@ -227,8 +229,8 @@ fn extrude_region(
             "a profile with a circle outside its outline and a run of one curve's pieces: scx_make::extrude_drawn takes no joins",
         ));
     }
-    let made = with_cx(|cx| scx_make::extrude_drawn(&drawn.drawn, &frame, span, cx))
-        .map_err(|e| unported(Gap::ScxRefuses, format!("scx_make::extrude_drawn: {e}")))?;
+    let made = with_cx(|cx| scx_make::extrude_drawn_arcs_joined(&drawn.drawn, &frame, span, cx))
+        .map_err(|e| unported(Gap::ScxRefuses, format!("scx_make::extrude_drawn_arcs_joined: {e}")))?;
     let mut roles = wall_roles(&made.faces.region.walls, &built, made.faces.region.start, Some(made.faces.region.end))?;
     for (j, lobe) in made.faces.lobes.iter().enumerate() {
         let circle = drawn.drawn.lobe_given(j).and_then(|g| drawn.numbers_of(g)).ok_or_else(|| BackendError::Failed(format!("scx extrude: lobe {j} has no circle given")))?;
@@ -534,7 +536,6 @@ fn revolve_region(
     let n = given.oriented();
     let loops: Vec<&NumberedLoop> = n.loops().collect();
     let joins = if let RevolveSides::JoinFreeForm(one_curve) = sides { free_form_joins(&loops, one_curve) } else { Vec::new() };
-    let options = scx_make::RevolveOptions { join_arcs: matches!(sides, RevolveSides::JoinArcs) };
     // Sketch coordinates onto the frame's: x from the axis toward the profile, y along the axis.
     let px = axis_origin;
     let m = [[plane.x.dot(x), plane.y.dot(x)], [plane.x.dot(k), plane.y.dot(k)]];
@@ -543,9 +544,16 @@ fn revolve_region(
     let frame = Frame::new(point(arr(o)), vector(arr(x.cross(k))), vector(arr(x))).ok_or_else(|| invalid("revolve frame"))?;
     let full = turn >= TAU - 1e-9;
     let t = if full { scx_make::Turn::Full } else { scx_make::Turn::Partial { from: 0.0, to: turn } };
-    let made = with_cx(|cx| scx_make::revolve_joined(&planned.region, &joins, &frame, t, options, cx))
-        .map_err(|e| unported(Gap::ScxRefuses, format!("scx_make::revolve_joined: {e}")))?;
-    // Each wall's segments: a run of arcs of one circle (`join_arcs`) or of one curve (`joins`).
+    // `revolve_arcs_joined` makes a run of arcs of one circle one wall; `revolve_joined` keeps
+    // each arc as its own wall (scx KS57S3).
+    let made = if matches!(sides, RevolveSides::JoinArcs) {
+        with_cx(|cx| scx_make::revolve_arcs_joined(&planned.region, &joins, &frame, t, cx))
+            .map_err(|e| unported(Gap::ScxRefuses, format!("scx_make::revolve_arcs_joined: {e}")))?
+    } else {
+        with_cx(|cx| scx_make::revolve_joined(&planned.region, &joins, &frame, t, cx))
+            .map_err(|e| unported(Gap::ScxRefuses, format!("scx_make::revolve_joined: {e}")))?
+    };
+    // Each wall's segments: a run of arcs of one circle (`JoinArcs`) or of one curve (`joins`).
     let mut walls: HashMap<FaceId, Vec<usize>> = HashMap::new();
     for (l, ws) in made.faces.walls.iter().enumerate() {
         for (i, w) in ws.iter().enumerate() {

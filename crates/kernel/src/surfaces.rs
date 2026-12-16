@@ -845,7 +845,8 @@ fn polycurve(chain: &[Seg2], f: impl Fn(Vec2) -> Vec2 + Copy, res: scx_num::unit
 }
 
 /// A surface extruded from chains of sketch segments on `plane`: each chain moved straight from
-/// `start` to `end` along the plane normal (`scx_make::extrude_sheet`). The walls form one
+/// `start` to `end` along the plane normal (`scx_make::extrude_sheet_arcs_joined`: a run of arcs of
+/// one circle is one wall, as the pin joins them before it extrudes). The walls form one
 /// surface body with no caps. Its history has no operands: each face is new, from the segment it
 /// was swept from (numbered on across the chains).
 pub fn extrude_sheet(plane: &Plane, chains: &[Vec<Seg2>], start: f64, end: f64) -> Result<Body> {
@@ -853,7 +854,7 @@ pub fn extrude_sheet(plane: &Plane, chains: &[Vec<Seg2>], start: f64, end: f64) 
 }
 
 /// [`extrude_sheet`] with each run of segments that `one_curve` says are pieces of one curve
-/// swept into one face (`scx_make::extrude_sheet_joined`).
+/// swept into one face (`scx_make::extrude_sheet_arcs_joined`).
 pub fn extrude_sheet_whole_curves(plane: &Plane, chains: &[Vec<Seg2>], start: f64, end: f64, one_curve: &dyn Fn(&Seg2, &Seg2) -> bool) -> Result<Body> {
     extruded_sheet(plane, chains, start, end, Some(one_curve))
 }
@@ -896,7 +897,7 @@ fn extruded_sheet(plane: &Plane, chains: &[Vec<Seg2>], start: f64, end: f64, one
         let joins = chain_joins(chain, one_curve);
         let made = with_cx(|cx| {
             let profile = polycurve(chain, |p| p, cx.doc.resolution())?;
-            scx_make::extrude_sheet_joined(&profile, &joins, &frame, span, cx).map_err(|e| make_error("surface extrude", e))
+            scx_make::extrude_sheet_arcs_joined(&profile, &joins, &frame, span, cx).map_err(|e| make_error("surface extrude", e))
         })?;
         let mut roles = Roles::new();
         wall_roles(&mut roles, made.faces.walls.iter().copied().enumerate(), base);

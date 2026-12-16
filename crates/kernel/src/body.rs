@@ -2915,13 +2915,15 @@ impl Body {
         }
     }
 
-    /// The point of face `face_index` within `tolerance` of `point`, if `point` lies on it.
+    /// The point of face `face_index` within `tolerance` of `point`, if `point` lies on it: the
+    /// foot inside the face's loops or on one of its edges, as the pin's `point_on_face`
+    /// (`scx_bodyq::point_on_face`, sc-911 G10 [170]). A tolerance not above 0 finds nothing.
     pub fn point_lies_on_face(&self, face_index: usize, point: Vec3, tolerance: f64) -> Result<Option<Vec3>> {
         let (Ok(body), Ok(face)) = (self.scx(), self.face_id(face_index)) else { return Ok(None) };
         let (mut budget, stop) = work();
-        match scx_bodyq::face_uv(body, face, xp(point), &mut budget, &stop) {
-            Ok(at) if at.gap.mm() <= tolerance && !matches!(at.side, Some(scx_brep::UvSide::Outside)) => Ok(Some(sp(at.point))),
-            Ok(_) | Err(scx_bodyq::BodyqError::Refused(_)) => Ok(None),
+        match scx_bodyq::point_on_face(body, face, xp(point), Length::from_mm(tolerance), &mut budget, &stop) {
+            Ok(found) => Ok(found.map(sp)),
+            Err(scx_bodyq::BodyqError::Refused(_)) => Ok(None),
             Err(e) => Err(bodyq_error("point on face", e)),
         }
     }

@@ -160,10 +160,9 @@ pub fn revolve_curves(
         let r = one_region(WHAT, &pieces, &frame, cx)?;
         let full = angle >= std::f64::consts::TAU - 1e-9;
         let turn = if full { scx_make::Turn::Full } else { scx_make::Turn::Partial { from: 0.0, to: angle } };
-        // Each arc its own wall, as each curve is.
-        let options = scx_make::RevolveOptions { join_arcs: false };
+        // Each arc its own wall, as each curve is (`revolve_joined` keeps arcs as given).
         if full || cap {
-            let made = scx_make::revolve_joined(&r.region, &r.joins, &frame, turn, options, cx).map_err(|e| refused(format!("{WHAT}: {e}")))?;
+            let made = scx_make::revolve_joined(&r.region, &r.joins, &frame, turn, cx).map_err(|e| refused(format!("{WHAT}: {e}")))?;
             Ok(made.body)
         } else if r.joins.iter().flatten().any(|j| *j) {
             Err(not_made(
