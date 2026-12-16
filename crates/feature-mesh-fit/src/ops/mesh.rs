@@ -56,7 +56,9 @@ pub fn reconstruct_mesh(positions: &[Vec3], triangles: &[[u32; 3]], tolerance: f
         Ok(made) => Ok(MeshReconstruction { body: made.body, kind: made.kind }),
         Err(ReconstructionError::Invalid(reason)) => Err(Error::Mesh(reason)),
         Err(ReconstructionError::Cancelled) => Err(Error::Cancelled),
-        Err(error @ ReconstructionError::MeshTopology { .. }) => Err(Error::Mesh(error.to_string())),
+        // A mesh that does not close is refused as the pin's mesh conversion worded it
+        // ("mesh conversion: …", its `Error::Mesh`), so the user reads which step refused it.
+        Err(error @ ReconstructionError::MeshTopology { .. }) => Err(Error::Mesh(format!("mesh conversion: {error}"))),
         Err(error @ ReconstructionError::Kernel(_)) => Err(Error::Kernel(error.to_string())),
     }
 }
