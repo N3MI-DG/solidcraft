@@ -14678,6 +14678,14 @@ fn hole_faces_near(st: &ModelState, p: Vec3, reach: f64, on: f64, scope: &[Strin
 /// of the bodies in `scope` (the bodies the hole drills; empty for every body) decide.
 pub fn hole_direction_at(st: &ModelState, p: Vec3, scope: &[String]) -> Option<Vec3> {
     let size = st.bodies.iter().map(|b| b.body.size()).fold(1.0, f64::max);
+    // The faces `p` lies on, read on the exact geometry: the nearest by exact distance that has
+    // a normal there decides (sc-911 G1 [76]). Where faces tie (a cone's apex on another body's
+    // face), the one with no normal at `p` (an apex, a sphere's centre) gives way, so its
+    // display facets never tilt the hole. The facet rules below answer only where no face
+    // within reach has an exact normal at `p`.
+    if let Some(n) = hole_exact_normal(st, p, size * 1e-4, scope) {
+        return Some(-n);
+    }
     // Every face of the model, nearest first; each surface is classified only when the rules
     // below reach it. Classifying all of them first took most of a hole's time in an assembly
     // of hundreds of parts, where the nearest face nearly always answers.
@@ -14694,6 +14702,41 @@ pub fn hole_direction_at(st: &ModelState, p: Vec3, scope: &[String]) -> Option<V
     }
     let reach = st.bodies.iter().map(crate::appearance::pick_tolerance).fold(0.0, f64::max);
     first.filter(|(d, _, _)| *d <= reach).map(|(_, n, _)| -n)
+}
+
+/// The outward normal of the face a hole placed at `p` starts on, from the exact geometry: of
+/// the B-rep faces within `on` of `p` (those of the bodies in `scope` when any of them is that
+/// near, else those of every body, as [`hole_faces_near`]), nearest by exact distance first (body
+/// then face order among equals), the first whose surface has a normal at `p`. None when no such
+/// face has one, or the kernel cannot say: the caller then reads the display facets.
+fn hole_exact_normal(st: &ModelState, p: Vec3, on: f64, scope: &[String]) -> Option<Vec3> {
+    let near = |scope: &[String]| -> Vec<(f64, usize, usize)> {
+        let mut out = Vec::new();
+        for (i, b) in st.bodies.iter().enumerate().filter(|(_, b)| !b.body.is_mesh() && in_hole_scope(scope, b)) {
+            if let Ok(bb) = b.body.exact_bounds()
+                && !bb.is_empty()
+                && bb.min.is_finite()
+                && bb.max.is_finite()
+                && !bb.inflated(on).contains(p)
+            {
+                continue;
+            }
+            let Ok(faces) = b.body.faces_within(p, on) else { continue };
+            out.extend(faces.into_iter().map(|(f, d)| (d, i, f)));
+        }
+        out.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+        out
+    };
+    let mut faces = if scope.is_empty() { Vec::new() } else { near(scope) };
+    if faces.is_empty() {
+        faces = near(&[]);
+    }
+    faces.into_iter().find_map(|(_, i, f)| {
+        #[cfg(test)]
+        cost_tests::count(|c| c.surfaces += 1);
+        let b = st.bodies.get(i)?;
+        hole_face_normal(&b.body, f, p, on).ok().flatten().and_then(|n| n.normalized())
+    })
 }
 
 /// Whether a hole mirrors a direction that leaves its face: only a design saved before an
