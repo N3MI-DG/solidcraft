@@ -26,10 +26,21 @@ struct Frame {
 
 /// The arc of the circle about `frame`'s z of radius `r` from angle `a0` to `a1`, on scx's NURBS
 /// form (rational quadratic arcs); run backwards when `reverse`.
-fn arc(frame: Frame, r: f64, [a0, a1]: [f64; 2], reverse: bool) -> IsoEdge {
+fn arc(frame: Frame, r: f64, angles: [f64; 2], reverse: bool) -> IsoEdge {
+    arc_with(frame, r, angles, reverse, false)
+}
+
+/// [`arc`], with a double knot at its middle when `split`: for an arc about angle 0 that is the
+/// pin's form of it, a piece of the circle in quarter arcs, which holds a double knot at angle 0.
+fn arc_with(frame: Frame, r: f64, [a0, a1]: [f64; 2], reverse: bool, split: bool) -> IsoEdge {
     let v = |v: Vec3| [v.x, v.y, v.z];
     let circle = scx_nurbs::CircularArc { center: v(frame.origin), x: v(frame.x), y: v(frame.y), radius: r, start: a0.to_degrees(), end: a1.to_degrees() };
-    let form = scx_nurbs::NurbsCurve::<3>::circular_arc(&circle, 1e-9, scx_nurbs::ConicDegree::Quadratic).unwrap();
+    let mut form = scx_nurbs::NurbsCurve::<3>::circular_arc(&circle, 1e-9, scx_nurbs::ConicDegree::Quadratic).unwrap();
+    if split {
+        let ends = form.knots();
+        let mid = 0.5 * (ends[0] + ends[ends.len() - 1]);
+        form = form.insert_knot(mid, 2).unwrap();
+    }
     let mut knots = form.knots().to_vec();
     let mut points: Vec<Vec3> = form.points().iter().map(|p| Vec3::new(p[0], p[1], p[2])).collect();
     let mut weights = form.weights().map(<[f64]>::to_vec);
@@ -52,6 +63,13 @@ fn frame(origin: Vec3, x: Vec3, y: Vec3) -> Frame {
 /// A window in a sphere of radius `R` about the origin: longitudes `±ALPHA`, latitudes `±BETA`;
 /// the bottom latitude east, the east meridian up, the top latitude west, the west meridian down.
 fn window() -> Vec<IsoEdge> {
+    window_with(false)
+}
+
+/// [`window`], each side with a double knot at its middle, at angle 0 ([`arc_with`]): the pin's
+/// form of the sides, which leaves a crown a row of control points clear of the held rows.
+fn window_with(split: bool) -> Vec<IsoEdge> {
+    let arc = |frame, r, angles, reverse| arc_with(frame, r, angles, reverse, split);
     let radial = |u: f64| Vec3::new(u.det_cos(), u.det_sin(), 0.0);
     let latitude = |v: f64| frame(Vec3::Z * (R * v.det_sin()), Vec3::X, Vec3::Y);
     let meridian = |u: f64| frame(Vec3::ZERO, radial(u), Vec3::Z);
@@ -405,7 +423,9 @@ fn a_loop_whose_edges_run_straight_on_at_seams_is_one_patch_on_its_corners() {
 /// from the centre; given them inward, it sinks.
 #[test]
 fn a_crown_fills_out_to_the_side_the_neighbours_face() {
-    let edges = window();
+    // A crown needs a control row clear of the rows each side holds (n + 1 for G^n): a side of
+    // one span has none, so the sides are in the pin's form, two spans each.
+    let edges = window_with(true);
     let middle = |f: &IsoFill| f.patches[0].surface.eval(0.5, 0.5).unwrap().len();
     let plain = middle(&iso_fill(&edges, &mut sphere_beside(&edges, 1), &spec()).unwrap());
     let crowned = IsoSpec { crown: 0.1, ..spec() };
