@@ -2460,25 +2460,26 @@ fn variable_fillet_mid_radii_round_trip() {
 pub(crate) fn thread_face(app: &SolveApp, body: &str) -> Sel {
     let state = app.session.world_state().unwrap();
     let body_state = state.body(body).unwrap();
-    let index = solidcraft_engine::doc::naming::face_spots(body_state)
+    let (index, axis) = solidcraft_engine::doc::naming::face_spots(body_state)
         .into_iter()
         .enumerate()
-        .find_map(|(index, spot)| {
-            spot.filter(|spot| matches!(spot.surface, Some(solidcraft_engine::kernel::FaceSurface::Cylinder { .. }))).map(|_| index)
+        .find_map(|(index, spot)| match spot?.surface {
+            Some(solidcraft_engine::kernel::FaceSurface::Cylinder { axis, .. }) => Some((index, axis.vec())),
+            _ => None,
         })
         .unwrap();
+    // Test change (round 25, sc-911 G5 [201]): the pick was the centroid of the face's first
+    // mesh triangle, so where along the face it lay (and so which end a thread starts from) hung
+    // on the kernel's triangle order. It is now a point of the exact cylinder a tenth of the
+    // face's length in from its end lowest along the axis: the face's lowest rim point moved
+    // along the axis (a rim point moved along a cylinder's axis stays on the cylinder).
     let mesh = body_state.mesh();
-    let point = mesh
-        .triangles
-        .iter()
-        .zip(&mesh.tri_face)
-        .find_map(|(triangle, face)| {
-            if *face as usize != index {
-                return None;
-            }
-            mesh.tri(triangle).map(|[a, b, c]| (a + b + c) / 3.0)
-        })
-        .unwrap();
+    let along = |p: Vec3| p.dot(axis);
+    let points: Vec<Vec3> =
+        mesh.triangles.iter().zip(&mesh.tri_face).filter(|(_, f)| **f as usize == index).filter_map(|(t, _)| mesh.tri(t)).flatten().collect();
+    let low = points.iter().copied().min_by(|a, b| along(*a).total_cmp(&along(*b))).unwrap();
+    let high = points.iter().map(|p| along(*p)).fold(f64::NEG_INFINITY, f64::max);
+    let point = low + axis * ((high - along(low)) / 10.0);
     Sel::Face { body: body.into(), index, point }
 }
 
