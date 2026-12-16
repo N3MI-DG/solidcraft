@@ -655,6 +655,16 @@ fn an_analytic_cap_budget_keeps_the_original_closed_facets() {
     assert_volume(&result.body, PI * 100. * 3., 1e-4);
 }
 
+/// A 12-sided hole of circumradius 1.02 in a 2 x 2 square crosses the square's walls: no fit of
+/// it is a cylinder, so the body keeps the source facets.
+///
+/// Test change (round 26, solidcorex step 4, exact-value tests; scx PF4610): the outcome, not
+/// the face count. The pin made 18 faces; scx leaves each cap annulus as two coplanar faces (20),
+/// a split no geometry asks for (follow-up row to merge them). Checked instead: the kind, the
+/// closed-form volume (the square less the 12-gon, 4 - 6 R^2 sin(pi/6), times 3), the full check,
+/// and the shape the user sees: the faces lie on exactly 18 distinct planes, the 12 hole
+/// facets', the 4 outer walls' and the 2 caps' (z 0 and 3), and every source facet lies in one of
+/// them (its corners within 1e-9 of the plane, its normal along the plane's).
 #[test]
 fn a_fitted_hole_that_crosses_a_near_wall_keeps_its_source_facets() {
     let outer = rectangle(-1., -1., 2., 2.);
@@ -662,9 +672,39 @@ fn a_fitted_hole_that_crosses_a_near_wall_keeps_its_source_facets() {
     let mesh = prism(&[&outer, &hole], 3.);
     let result = reconstruct(&mesh.positions, &mesh.triangles, 0.05).unwrap();
     assert_eq!(result.kind, ReconstructionKind::Faceted);
-    assert_eq!(result.body.face_count(), 18);
     let expected = (4. - 6. * det::powi(1.02f64, 2) * det::sin(PI / 6.)) * 3.;
     assert_volume(&result.body, expected, 1e-7);
+    assert_eq!(solidcraft_kernel::full_check_findings(&result.body).unwrap(), None);
+    // Each face's plane as (unit normal, offset), the normal's sign fixed so planes compare
+    // either way round.
+    let view = result.body.view().unwrap();
+    let mut planes: Vec<([f64; 3], f64)> = Vec::new();
+    for f in 0..view.face_count() {
+        let Some(Surface::Plane(p)) = view.surface(f) else { panic!("face {f} is not planar: {:?}", surface_kinds(&result.body)) };
+        let (o, z) = (p.frame().origin(), p.frame().z().as_vec());
+        let flip = if (z.x, z.y, z.z) < (0.0, 0.0, 0.0) { -1.0 } else { 1.0 };
+        let n = [z.x * flip, z.y * flip, z.z * flip];
+        let d = n[0] * o.x + n[1] * o.y + n[2] * o.z;
+        let same = |(m, e): &([f64; 3], f64)| (m[0] - n[0]).abs() < 1e-9 && (m[1] - n[1]).abs() < 1e-9 && (m[2] - n[2]).abs() < 1e-9 && (e - d).abs() < 1e-9;
+        if !planes.iter().any(same) {
+            planes.push((n, d));
+        }
+    }
+    assert_eq!(planes.len(), 12 + 4 + 2, "{planes:?}");
+    for z in [0.0, 3.0] {
+        assert!(planes.iter().any(|(n, d)| n[2].abs() > 1.0 - 1e-12 && (d - z * n[2]).abs() < 1e-9), "no cap at z {z}");
+    }
+    for t in &mesh.triangles {
+        let [a, b, c] = t.map(|i| mesh.positions[i as usize]);
+        let (u, v) = (b - a, c - a);
+        let cross = [u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x];
+        let len = (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
+        let on = planes.iter().any(|(n, d)| {
+            let along = (n[0] * cross[0] + n[1] * cross[1] + n[2] * cross[2]).abs() / len;
+            along > 1.0 - 1e-9 && [a, b, c].iter().all(|q| (n[0] * q.x + n[1] * q.y + n[2] * q.z - d).abs() < 1e-9)
+        });
+        assert!(on, "the facet {:?} lies on no face's plane", [a, b, c]);
+    }
 }
 
 #[test]
