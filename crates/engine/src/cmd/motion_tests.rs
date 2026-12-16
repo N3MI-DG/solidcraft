@@ -4711,7 +4711,6 @@ fn route_check_reports_where_the_solved_cable_overlaps_a_part() {
 /// Poses the cable cannot reach have no body, and say so: the check reports them unbuilt with
 /// the shortfall, counts them undecided, and never reads their absence as clear.
 #[test]
-#[ignore = "scx PF3147"]
 fn solved_interference_marks_poses_where_no_cable_body_stands() {
     let mut s = r20_hinge(0.0);
     let checked = run(

@@ -73,7 +73,7 @@ fn protection_is_identity_and_survives_tool_operand_and_compounds() {
 }
 
 #[test]
-#[ignore = "scx gap: FormWallContacts — surface replace of a skin face coincident with a base wall"]
+#[ignore = "scx KS-40: replace_matched_face of a skin face coincident with a wall (was: scx gap: FormWallContacts — surface replace of a skin face coincident with a base wall)"]
 fn matched_replacement_retains_sticky_protection_and_authored_lines_from_both_operands() {
     use crate::history::BodyHistory;
     fn protected(body: Body) -> Body {

@@ -4301,7 +4301,6 @@ fn grouped_thread_work(mode: kernel::Validation, refuse_trim: bool, continuous_f
 
 /// Separate tools share one target cut and one full native-result validity check.
 #[test]
-#[ignore = "scx bug: on scx 235922e35 a modelled thread's cut does not finish in 300 s: the groove sweep (0.3 s) and scx_boolean cut (2.4 s) end, then the feature check, which meshes the body, runs on (scx_tess meshes a thread run-out with about 5.7 M triangles, as display_plan_tests says); repro perf_thread_runout_band"]
 fn a_grouped_modelled_thread_cuts_and_checks_each_target_once() {
     use scx_surface::Surface;
     for continuous_flanks in [false, true] {
@@ -5272,7 +5271,6 @@ fn shaft_with_coil_pattern(doc: &mut Document, count: Option<usize>) -> (f64, Co
 /// with one union of all of them, not with a union for every pair of them, and they are cut in
 /// one go.
 #[test]
-#[ignore = "scx bug: on scx 235922e35 a modelled thread's cut does not finish in 300 s: the groove sweep (0.3 s) and scx_boolean cut (2.4 s) end, then the feature check, which meshes the body, runs on (scx_tess meshes a thread run-out with about 5.7 M triangles, as display_plan_tests says); repro perf_thread_runout_band"]
 fn a_circular_pattern_of_a_coil_cut_cuts_its_copies_at_once() {
     // The groove wraps round the shaft, so every copy's box is the whole cylinder and the
     // copies' boxes meet: their exact shapes decide whether they are apart. Telling the

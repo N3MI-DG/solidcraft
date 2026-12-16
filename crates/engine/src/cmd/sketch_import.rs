@@ -1321,7 +1321,6 @@ mod tests {
 
     /// #15408: an SVG can repeat the same cubic outline backwards without losing its profile.
     #[test]
-    #[ignore = "scx gap: scx_planar::Region::new of the imported SVG cubic outline: \"segment 0 of the outer loop is not proved to turn less than a half turn\" (solidcore took it) (scx 235922e35); repro repros-235922e35/region_half_turn_unproved"]
     fn repeated_svg_cubic_outlines_keep_their_curves_and_extrude() {
         let mut s = Session::default();
         let svg = r#"<svg xmlns="http://www.w3.org/2000/svg">

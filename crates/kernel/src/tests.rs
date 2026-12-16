@@ -2018,7 +2018,6 @@ fn draft_of_arc_slightly_past_semicircle() {
 /// same draft angle, so the offset intersection is a shallow-cone parabola) must build and
 /// certify under both `Rigor::Certified` and `Rigor::Fast` across radii.
 #[test]
-#[ignore = "scx gap: ScxRefuses — scx_blend refuses the R2 round where a drafted plane meets a drafted cylinder (geom_rib_trace, row BL7n: no traced cut by the end face)"]
 fn fillet_drafted_plane_meets_drafted_cylinder() {
     use solidcraft_values::Seg2;
     let disk = cylinder(Vec3::new(0.0, -8.0, 0.0), Vec3::Y, 50.0, 16.0).unwrap();
@@ -2408,7 +2407,6 @@ fn fillet_tabbed_plate_rim_and_one_corner_arc_together() {
 }
 
 #[test]
-#[ignore = "scx gap: ScxRefuses — scx_blend refuses the vertex blend at a mitre turn between rounds not between two planes (blend_via_setback, row BL14g)"]
 fn fillet_tabbed_plate_outer_loop_and_partial_selection_after_hole() {
     // The hole's dimensions come from the public reproduction, not an original design file.
     let theta = (4.0_f64 / 25.0).det_acos();
@@ -3889,7 +3887,6 @@ fn mitred_elbow(upright: &Body, level: &Body) -> Body {
 /// turned through one end of the half, its pieces joined), and Delete Face takes each off,
 /// both together giving back the elbow.
 #[test]
-#[ignore = "scx PF3145"]
 fn a_mitred_elbows_halves_are_blended_and_deleted_as_one_face_each() {
     let rect = |u0: f64, u1: f64, v0: f64, v1: f64| Region2 {
         outer: Loop2::polygon(&[Vec2::new(u0, v0), Vec2::new(u1, v0), Vec2::new(u1, v1), Vec2::new(u0, v1)]),
@@ -3961,7 +3958,6 @@ fn a_mitred_elbows_halves_are_blended_and_deleted_as_one_face_each() {
 /// ball on those three edges and let them pass; it went on for 18 s to refuse two of the chain's
 /// bands as overlapping, with 0.158 mm as the radius that fits.
 #[test]
-#[ignore = "scx gap: Scx — scx_blend refuses the foot round's chain (plan_trace: the face or its boundary is procedural, no enclosure certifies a crossing)"]
 fn a_foot_round_wider_than_a_narrow_concave_round_on_its_chain_is_refused_naming_it() {
     let bar_plane = Plane { origin: Vec3::new(0.0, 0.0, 3.0), x: Vec3::new(1.0, 0.0, 0.0), y: Vec3::new(0.0, 0.0, 1.0) };
     let bar_loop = Loop2 {

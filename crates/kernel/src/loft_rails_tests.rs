@@ -566,7 +566,6 @@ fn cubic_rail(pieces: &[[[f64; 3]; 4]]) -> Vec<Vec3> {
 /// point of each rail is within 0.5 mm of the sheet, half the loft's tolerance (1e-4 of its size).
 /// With only even stations the stem strayed 2.7 mm from the sheet in the forefoot.
 #[test]
-#[ignore = "scx bug: loft_rails_space with a stem and transom rail leaves the stem 42.659 mm off the loft (rails oriented to the first section); sampled finer it runs past 2 min"]
 fn a_hull_side_follows_a_stem_that_turns_tightly() {
     let keel_plane = Plane { origin: Vec3::ZERO, x: Vec3::X, y: Vec3::new(0.0, 0.0, 1.0) };
     let sections = [(keel_plane, cubics(&KEEL)), (at(1200.0), cubics(&SHEER))];
@@ -1030,7 +1029,6 @@ fn hull_sections() -> Vec<(Plane, Vec<Seg2>)> {
 /// between the sections where their spans' speed ratios differ, and the hull came out in three
 /// faces meeting at 10.5° and 16.7°.
 #[test]
-#[ignore = "scx gap: the keel rail misses the mid section by 4.1e-5 mm; SolidCraft passes loft_guided its tolerance, size x 1e-4, but the rail-crossing check holds a crossing to the document's resolution (scx-make loft/rails.rs Railed::new); requested in scx-answers-0b7, and with exact points scx refuses Shrinks (PF1775)"]
 fn a_loft_through_one_spline_a_section_is_one_smooth_face() {
     let sections = hull_sections();
     let rails = [cubic_rail(&HULL_SHEER), cubic_rail(&HULL_KEEL)];

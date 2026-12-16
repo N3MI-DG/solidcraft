@@ -468,7 +468,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "scx gap: ObliqueProfile — scx_make::sweep does not place a profile whose plane is oblique to the path start (the sweep part of this test; its revolve part passes)"]
     fn provenance_of_sweeps_blends_and_shells() {
         use solidcraft_values::{Loop2, Plane, Region2, Vec2};
 

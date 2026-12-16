@@ -1903,7 +1903,6 @@ fn a_mesh_without_normals_is_round_only_where_its_facets_follow_a_round_closely(
 }
 
 #[test]
-#[ignore = "scx gap: scx_paths::project_onto_face(sphere r 20, face_at (0,0,20), plane z 50, line (-10,0)-(10,0), dir -Z) gives NoFace: the face lookup keeps only points contains_uv calls Inside, and the pole (or a point on the seam) is Boundary; off the seam it works; repro project_onto_face_sphere_seam_pole"]
 fn three_d_sketch_curves() {
     let mut s = Session::default();
     // Include keeps an out-of-plane edge 3D.
@@ -2667,7 +2666,6 @@ fn project_to_surface_along_the_curves_sketch() {
 }
 
 #[test]
-#[ignore = "scx gap: scx_paths::project_onto_face(sphere r 20, face_at (0,0,20), plane z 50, line (-10,0)-(10,0), dir -Z) gives NoFace: the face lookup keeps only points contains_uv calls Inside, and the pole (or a point on the seam) is Boundary; off the seam it works; repro project_onto_face_sphere_seam_pole"]
 fn sweeps_and_pipes_follow_3d_sketch_curves() {
     // A line projected onto a sphere: a 3D arc on its top.
     let mut s = Session::default();

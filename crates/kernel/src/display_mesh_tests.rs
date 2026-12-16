@@ -274,7 +274,6 @@ fn a_radius_far_below_the_tolerance_keeps_its_chord_facets() {
 }
 
 #[test]
-#[ignore = "scx gap: Queries — scx_tess::display_plan has no coarser display angle for a face crowded with holes: 1000 holes bound the plate's face with 18 004 segments (bound 4096)"]
 fn a_face_crowded_with_holes_gets_a_coarser_angle_and_bounded_work() {
     // 1000 holes of diameter 4 in a 3 m plate. At the full angle the top and bottom faces
     // would each be bounded by more than 20 000 segments, and the work of triangulating a

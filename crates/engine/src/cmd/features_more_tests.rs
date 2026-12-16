@@ -1045,7 +1045,7 @@ fn shallow_cylinder_wrap_emboss_and_deboss_keep_distinct_face_names_and_appearan
 }
 
 #[test]
-#[ignore = "scx gap: thicken of the projected emboss sheet on a full revolve: \"not supported yet: thicken: this sheet is not built yet\""]
+#[ignore = "scx PF5015: thicken of an emboss or spot-mark sheet is not built (was: scx gap: thicken of the projected emboss sheet on a full revolve: 'not supported yet: thicken: this sheet is not built yet')"]
 fn projected_emboss_on_a_full_revolve_changes_only_the_sketch_side() {
     use solidcraft_kernel::PointClass;
     use solidcraft_values::Vec3;
@@ -1102,7 +1102,6 @@ fn projected_emboss_keeps_a_tilted_profile_that_already_fit() {
 }
 
 #[test]
-#[ignore = "scx gap: scx_planar::Region::new refuses overlapping glyph outlines solidcore took: \"segment 1 of hole 0 crosses segment 5 of hole 0\""]
 fn overlapping_text_glyphs_deboss_and_emboss() {
     // #20422: negative letter_spacing crosses curved glyph outlines, leaving vertical self-touching
     // polynomial spline edges across sequential profile booleans. Both with and without an explicit
@@ -3515,7 +3514,7 @@ fn letters(s: &Session) -> Vec<solidcraft_values::Region2> {
 /// into each other on the block: the whole word is checked for what holds exactly, one closed
 /// body with the block, every letter's section half-way up holding the straight letter.
 #[test]
-#[ignore = "scx gap: scx_taper::extrude of the text \"tres long\" (height 8 at [5, 12], 2 mm, taper 3 deg, joined to a 200x40x10 block): \"the seam of two walls has no closed form\"; 84 s (repro taper_text_seam_no_closed_form)"]
+#[ignore = "scx PF5014: tapered text: the seam of two walls has no closed form (was: scx gap: scx_taper::extrude of the text 'tres long' (height 8 at [5, 12], 2 mm, taper 3 deg, joined to a 200x40x10 block): 'the seam of t...)"]
 fn a_tapered_text_joins_a_block_on_its_face_or_hanging_over_its_edge() {
     let h = 2.0;
     for (text, degs) in [("t", &[3.0f64][..]), ("s", &[3.0, 15.0]), ("l", &[3.0, 15.0]), ("o", &[3.0, 15.0])] {
@@ -4949,7 +4948,7 @@ fn coil_profile_plane_redefined_onto_xy_rebuilds_as_a_twisted_extrusion() {
 /// Each cut is a twisted extrusion of its sector, removing π·5²/8·100; four leave half the shaft,
 /// in four flutes of π·5²/8·100 = 981.748 each, as 0.50 built them.
 #[test]
-#[ignore = "scx gap: scx_make::screw refuses a profile with a vertex on the axis: \"segment 2 of the outer loop comes within the resolution of the axis, or crosses it\" (a sector touching the axis, pitch 50, 2 turns)"]
+#[ignore = "scx PF5007: scx_make::screw refuses a profile touching the axis (was: scx gap: scx_make::screw refuses a profile with a vertex on the axis: 'segment 2 of the outer loop comes within the resolution of the axi...)"]
 fn coil_cuts_from_end_face_sectors_make_helical_flutes() {
     use std::f64::consts::PI;
     let mut s = Session::default();
@@ -4986,7 +4985,7 @@ fn coil_cuts_from_end_face_sectors_make_helical_flutes() {
 /// (#23298). Across the axis this is a twisted extrusion, not an invalid axial section.
 /// Four turns at pitch 8 directed into the shaft remove area π·25/4 times height 32 = 200π.
 #[test]
-#[ignore = "scx gap: scx_make::screw refuses a quarter disc with a corner on the axis: \"segment 2 of the outer loop comes within the resolution of the axis, or crosses it\" (pitch 8, 4 turns)"]
+#[ignore = "scx PF5007: scx_make::screw refuses a profile touching the axis (was: scx gap: scx_make::screw refuses a quarter disc with a corner on the axis: 'segment 2 of the outer loop comes within the resolution of th...)"]
 fn coil_quarter_disk_on_the_top_end_with_a_picked_rim_cuts_and_reopens() {
     let mut s = Session::default();
     run(&mut s, "solid.cylinder", json!({"radius": 5, "height": 100, "body_name": "Shaft"}));
@@ -6410,7 +6409,7 @@ fn a_draft_on_a_pocket_wall_beside_rounds_never_fails_with_a_bare_status() {
 /// 36140.077 mm³. Still the three faces. It was refused: "a drafted face is neither a plane nor
 /// a cone or cylinder".
 #[test]
-#[ignore = "scx gap: draft 3 deg of the periodic fit spline wall of a 20 mm prism about XY: \"a swept face's drafted wall's net is not certified\"; 119 s (repro draft_swept_spline_side)"]
+#[ignore = "scx PF5002: draft of a periodic fit-spline wall: net not certified (was: scx gap: draft 3 deg of the periodic fit spline wall of a 20 mm prism about XY: 'a swept face's drafted wall's net is not certified'; 119...)"]
 fn a_spline_sides_draft_narrows_each_section_by_its_inward_offset() {
     let mut s = Session::default();
     run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Outline"}));

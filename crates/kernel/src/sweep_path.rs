@@ -193,7 +193,6 @@ mod tests {
     /// section square to the path times the path's length, `16 cos(slant) L`; a line carried
     /// short of a mitre leaves a notch with a face of its section in it. Every face is named.
     #[test]
-    #[ignore = "scx gap: ObliqueProfile — scx_make::sweep carries a profile oblique to the path only along a smooth open path, not a polyline"]
     fn a_slanted_profile_meets_itself_at_every_mitre() {
         use crate::history::FaceOrigin;
         let path: Vec<Vec3> = (0..=20).map(|i| Vec3::new((f64::from(i) * 0.2).det_sin() * 10.0, 0.0, f64::from(i))).collect();
@@ -301,7 +300,6 @@ mod tests {
     /// path): its far end stands along Z, and its area is the strip's,
     /// 40 ∫₀²⁰ √(1 + (kr)²) dr with k = (π/2)/40, which is 875.9.
     #[test]
-    #[ignore = "scx gap: ObliqueProfile — a twisted surface sweep of a profile whose plane is not square to the path"]
     fn twist_turns_about_the_path_whatever_the_profiles_plane() {
         let ctl = SweepControl { twist: FRAC_PI_2, ..SweepControl::default() };
         let path = [crate::PathSeg::Line { a: Vec3::ZERO, b: Vec3::new(40.0, 0.0, 0.0) }];
@@ -357,7 +355,6 @@ mod tests {
     /// A direction keeps the square's sides lined up with it along a curved path; in a plane
     /// square to the direction, that is the rotation-minimising frame too.
     #[test]
-    #[ignore = "scx gap: ObliqueProfile — scx_make::sweep refuses a profile not square to a polyline path's first chord under a direction orientation"]
     fn direction_orientation_follows_the_vector() {
         let r = 30.0;
         let path: Vec<Vec3> = (0..=60)

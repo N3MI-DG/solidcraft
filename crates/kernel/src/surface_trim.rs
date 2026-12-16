@@ -875,7 +875,7 @@ mod tests {
     /// than the arcs they come from, 2πa together: the area is within 45e-6 · 2πa < 1e-3 of the
     /// closed form.
     #[test]
-    #[ignore = "scx gap: ScxRefuses — trim: a circle has no closed drop onto a cylinder"]
+    #[ignore = "scx PF5016: trim of a sheet by a circle projected on a cylinder: no closed drop (was: scx gap: ScxRefuses — trim: a circle has no closed drop onto a cylinder)"]
     fn a_slot_dropped_square_onto_a_cylinder() {
         let (r, a, d): (f64, f64, f64) = (10.0, 3.0, 20.0);
         let half = extrude_sheet(&Plane::XY, &[vec![Seg2::Arc { center: Vec2::ZERO, radius: r, start: 0.0, sweep: PI }]], 0.0, 40.0).unwrap();

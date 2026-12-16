@@ -9186,7 +9186,6 @@ mod tests {
     /// failed, so the block came back open (14 faces, no volume). Each body is now written with
     /// its own accuracy, and the block comes back as the design holds it.
     #[test]
-    #[ignore = "scx gap: scx_step import of the written sheet.step: \"solid 'Sheet': not imported: edge #500 lies up to 0.15 mm off its face, past what a body 42.43 mm across carries as accuracy\" where solidcore read each body at its own accuracy (scx 235922e35); repro repros-235922e35/step_edge_off_face_accuracy"]
     fn insert_design_reads_each_body_at_its_own_accuracy_beside_a_loose_sheet() {
         let dir = std::env::temp_dir().join(format!("solidcraft-link-accuracy-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

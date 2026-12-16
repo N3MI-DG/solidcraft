@@ -10368,7 +10368,6 @@ fn a_cope_template_follows_edits_to_both_stock_diameters() {
 }
 
 #[test]
-#[ignore = "scx gap: scx_make::sweep of a round tube through a line-arc corner: \"operand 0 f0 (cylinder) and operand 1 f2 (torus) meet in no closed form yet: a region of size 8.4e-6 at (100.03, 0, 20) is neither proved apart nor loop-free\""]
 fn a_bend_whose_tangent_join_is_a_hair_off_still_copes_at_its_far_end() {
     let mut s = Session::default();
     run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Chassis"}));

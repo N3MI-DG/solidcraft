@@ -1095,7 +1095,6 @@ mod tests {
 
     /// A single-face open sheet that crosses the body cuts it through into closed solids (#18891).
     #[test]
-    #[ignore = "scx gap: ObliqueProfile — a surface sweep of curves scx does not place on the path"]
     fn a_single_face_sheet_that_crosses_the_body_splits_it() {
         use crate::{PathPiece, PointPath, SweepControl};
         let d = 20.0 / std::f64::consts::SQRT_2;

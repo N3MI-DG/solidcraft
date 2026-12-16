@@ -1268,7 +1268,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "scx gap: SheetsAndWires — scx_surfacing::fair::fair_faces fairs a solid's faces; this sheet fails its exit contract (face_not_bounding)"]
+    #[ignore = "scx PF5003: fair_faces on a sheet fails its exit contract (face_not_bounding) (was: scx gap: SheetsAndWires — scx_surfacing::fair::fair_faces fairs a solid's faces; this sheet fails its exit contract (face_not_bounding))"]
     fn a_face_whose_edges_hold_its_whole_net_is_left_as_it_is() {
         // A single-span bicubic with its edges kept: every row is a boundary row or the one next
         // to it, so there is nothing to move. The body is the one it was and the report says no
@@ -1286,7 +1286,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "scx gap: SheetsAndWires — scx_surfacing::fair::fair_faces fairs a solid's faces; this sheet fails its exit contract (face_not_bounding)"]
+    #[ignore = "scx PF5003: fair_faces on a sheet fails its exit contract (face_not_bounding) (was: scx gap: SheetsAndWires — scx_surfacing::fair::fair_faces fairs a solid's faces; this sheet fails its exit contract (face_not_bounding))"]
     fn a_body_face_is_faired_with_its_edges_untouched_and_its_history_kept() {
         // A sheet whose middle is bumped: fairing the face smooths it without moving an edge or
         // vertex of the body, and leaves a history saying so.

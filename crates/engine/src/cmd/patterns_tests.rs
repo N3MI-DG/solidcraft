@@ -5322,7 +5322,6 @@ fn circular_pattern_of_a_groove_and_its_fillet_rounds_every_copy_alike() {
 /// the pattern joins its three rib copies in one union, and the round at the last of them fails
 /// there, while the same copies joined one at a time round.
 #[test]
-#[ignore = "scx gap: scx_blend::blend_with refuses the r 0.75 round where the rib meets the ring (blend_end_faces, row BL14h): \"the round ending on two end faces at the vertex is not built: the overflow is not built: the chain is more than one edge (row BL16)\" (repro fillet_end_faces_bl14h_rib_on_ring)"]
 fn circular_pattern_of_a_rib_and_its_round_on_a_ring_builds_at_four_copies() {
     let script: Value = serde_json::from_str(include_str!("../../../../examples/regressions/ring_rib_round_circular_pattern.json")).unwrap();
     let build = |count: u32| {

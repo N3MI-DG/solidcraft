@@ -381,7 +381,6 @@ mod tests {
     /// are its handles. Lifting every handle 1 mm in z lifts the strip's far edge in the middle;
     /// a handle list of the wrong length is refused.
     #[test]
-    #[ignore = "scx gap: SheetsAndWires — a patch over a loop of a closed solid's edges (the cup's rim): scx_repair::patch_loop takes only open edges (\"e19: not an open edge of the body\")"]
     fn a_strip_off_a_curved_face_is_ruled_to_its_far_curve() {
         let b = box_solid(Vec3::new(-14.0, -14.0, 0.0), Vec3::new(14.0, 14.0, 20.0)).unwrap();
         let tool = cylinder(Vec3::new(0.0, -60.0, 50.0), Vec3::Y, 40.0, 120.0).unwrap();

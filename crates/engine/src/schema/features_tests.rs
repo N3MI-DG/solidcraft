@@ -960,7 +960,6 @@ fn sweep_replies_keep_their_old_shape_whatever_the_check() {
 
 /// What the handlers ignore or read as left out, strict refuses; off and warn run it as before.
 #[test]
-#[ignore = "scx gap: scx_make::sweep_open with a guide rail path frame refuses the circle profile: \"segment 0 of the outer loop is of a kind not swept yet\" (the rail case of surface.sweep)"]
 fn sweep_wrong_typed_keys_are_reported() {
     let mut cases: Vec<(&str, Value, Value)> = Vec::new();
     for id in ["solid.sweep", "surface.sweep"] {
@@ -1325,7 +1324,7 @@ fn mirror_replies_with_feature_result() {
 /// their contracts take every form these calls use: in Warn, a contract that refused one would
 /// still run the command, so the replies are checked for warnings too.
 #[test]
-#[ignore = "scx gap: solid.scale (a non-uniform transform) of a body with an ellipse edge on a NURBS face: \"face f0, use of edge e0: no exact pcurve of this ellipse on a NURBS surface\""]
+#[ignore = "scx PF5006: non-uniform scale of an ellipse edge on a NURBS face: no exact pcurve (was: scx gap: solid.scale (a non-uniform transform) of a body with an ellipse edge on a NURBS face: 'face f0, use of edge e0: no exact pcurve...)"]
 fn converted_primitives_and_body_commands_reply_with_feature_result() {
     let schema = output_schema_for::<FeatureResult>();
     let schema = schema.as_value();

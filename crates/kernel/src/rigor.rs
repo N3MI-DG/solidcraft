@@ -242,7 +242,6 @@ mod tests {
     /// certified: scx proves every face it builds, so neither has an unchecked face, proving
     /// either gives nothing, and both are the same round.
     #[test]
-    #[ignore = "scx PF2772"]
     fn a_round_built_fast_is_proved_like_one_built_certified() {
         use crate::{BoolOp, boolean, cylinder, fillet};
         use solidcraft_values::Vec3;

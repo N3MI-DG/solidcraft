@@ -2246,7 +2246,6 @@ mod tests {
     /// turn, a line out from it in the plane of the path's start (a plane holding the path's
     /// direction there). Its frame closes round the path, so the wall does too.
     #[test]
-    #[ignore = "scx gap: ObliqueProfile — a profile in a plane holding the path's direction; scx places it square to the plane's normal and refuses the arc as too tight"]
     fn sweep_sheet_along_a_wavy_closed_spline_closes_its_wall() {
         use crate::{PathPiece, PointPath, SweepControl};
         let ring = |z: &dyn Fn(usize) -> f64| -> Vec<Vec3> {
@@ -2727,7 +2726,6 @@ mod tests {
     /// the offset's area is quadratic in the distance, so Simpson's rule over sampled offsets
     /// (Offset Surface at 0, ¾ and 1.5) is exact.
     #[test]
-    #[ignore = "scx gap: SheetsAndWires — a patch over a loop of a closed solid's edges (the cup's rim): scx_repair::patch_loop takes only open edges (\"e19: not an open edge of the body\")"]
     fn thicken_a_bspline_patch_by_its_sampled_offsets() {
         let b = box_solid(Vec3::new(-14.0, -14.0, 0.0), Vec3::new(14.0, 14.0, 20.0)).unwrap();
         let tool = crate::cylinder(Vec3::new(0.0, -60.0, 50.0), Vec3::Y, 40.0, 120.0).unwrap();

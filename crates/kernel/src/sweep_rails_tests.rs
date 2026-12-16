@@ -131,7 +131,6 @@ fn a_parallel_rail_along_a_curved_path_keeps_the_section() {
 /// sections parallel to the profile are the r5 circle (the rail stays 5 mm out in those planes):
 /// volume πr² · L · cos(d/2) over the polyline's length L.
 #[test]
-#[ignore = "scx gap: ObliqueProfile — scx_paths::sweep_point_path refuses a profile not square to a polyline path's first chord"]
 fn a_parallel_rail_along_a_polyline_turns_with_its_corners() {
     let n = 8;
     let arc = |radius: f64| -> Vec<Vec3> {
@@ -153,7 +152,6 @@ fn a_parallel_rail_along_a_polyline_turns_with_its_corners() {
 /// A densely sampled polyline (#14451): 33 points, 32 runs, 31 mitres; the solid is the same
 /// oblique cylinders: volume πr² · L · cos(d/2).
 #[test]
-#[ignore = "scx gap: ObliqueProfile — scx_paths::sweep_point_path refuses a profile not square to a polyline path's first chord"]
 fn a_rail_along_a_dense_polyline_sweeps_its_runs() {
     let n = 32;
     let arc = |radius: f64| -> Vec<Vec3> {

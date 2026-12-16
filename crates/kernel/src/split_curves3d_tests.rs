@@ -105,7 +105,6 @@ fn a_spline_across_the_sheet_splits_it_in_two() {
 /// The sheet's own cross-section at y = 15, an exact 3D arc from edge to edge over the top:
 /// swept along the mean normal (in the arc's plane), it is that plane, which halves the sheet.
 #[test]
-#[ignore = "scx gap: CurveSheetTools — scx_boolean::curve_sweep refuses an arc swept along a direction in its own plane (AlongSweep): the planar band it sweeps is not built"]
 fn an_arc_on_the_sheet_halves_it() {
     let s = sheet();
     let arc = vec![PathSeg::Arc { a: Vec3::new(-20.0, 15.0, 0.0), center: Vec3::new(0.0, 15.0, -21.0), axis: Vec3::Y, angle: 2.0 * half() }];

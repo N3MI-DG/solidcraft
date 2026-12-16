@@ -199,7 +199,7 @@ fn rounds_wider_than_half_the_wall_meet_in_a_mitre_and_never_open_the_surface() 
 
 /// Shell of a body in two pieces (a cylinder joined clear of a ring): each piece is shelled.
 #[test]
-#[ignore = "scx gap: scx shell (solid.shell thickness 2, face at (-22.5, 22.5, 0) removed) of a body in two pieces: \"this shell is not built yet\" (scx 235922e35); repro repros-235922e35/shell_two_pieces_not_built"]
+#[ignore = "scx PF5010: shell of a body in two pieces is not built (was: scx gap: scx shell (solid.shell thickness 2, face at (-22.5, 22.5, 0) removed) of a body in two pieces: 'this shell is not built yet' (sc...)"]
 fn shell_of_a_body_in_two_pieces() {
     script(json!([
         {"command": "sketch.create", "params": {"plane": "XZ"}},
@@ -308,7 +308,6 @@ fn shell_of_a_filleted_box() {
 /// edges (the intended behaviour); at 1.5 mm the top's round, tangent to the open top, keeps its
 /// tangency (every face moves in, the opening is swept out through the top).
 #[test]
-#[ignore = "scx gap: scx shell (solid.shell thickness 2, face at (30, 20, 15) removed) of the tutorial plate: \"a blend cannot be carried through the offset\" (scx 235922e35); repro repros-235922e35/shell_blend_not_carried"]
 fn shell_of_the_tutorial_plate() {
     let base = json!([
         {"command": "solid.box", "params": {"length": 60, "width": 40, "height": 15}},

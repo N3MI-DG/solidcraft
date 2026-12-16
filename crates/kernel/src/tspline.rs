@@ -393,7 +393,6 @@ mod tests {
     /// An open subdivision face with a corner raised: each patch is sheeted exactly (no added
     /// error), and the sheets sew into one open sheet of 20 faces and 44 edges.
     #[test]
-    #[ignore = "scx bug: scx_stitch leaves shared edges of the 20 fitted subdivision sheets unsewn (52 edges, not 44), in 10 s (repro stitch_sculpted_subdivision_2)"]
     fn sculpted_open_subdivision_charts_sew_into_one_sheet() {
         use solidcraft_feature_forms::primitives::Parameters;
         for picked in [2, 4] {
@@ -421,7 +420,7 @@ mod tests {
     /// A cube with an edge dissolved (a face of more than four sides): the patches, sheeted with
     /// no added error, close into a valid solid of 38 faces.
     #[test]
-    #[ignore = "scx gap: SheetsAndWires — a subdivision patch's NURBS sheet with a collapsed (pole) row fails scx's validation (DegenerateRow, owed SurfaceHealth)"]
+    #[ignore = "scx PF2551: T-spline dissolved cusp pole row is degenerate (was: scx gap: SheetsAndWires — a subdivision patch's NURBS sheet with a collapsed (pole) row fails scx's validation (DegenerateRow, owed Surfa...)"]
     fn dissolved_subdivision_cusps_close_as_cad() {
         use solidcraft_feature_forms::primitives::Parameters;
         let cube = Parameters { segments: [1; 3], dimensions: [10.0; 3], ..Default::default() }.build().unwrap();
@@ -443,7 +442,7 @@ mod tests {
     /// Trimmed leaves of a sculpted patch, recharted within 0.04 mm: each a sheet within its
     /// error budget.
     #[test]
-    #[ignore = "scx gap: Helper — a fitted regular chart over a singular subdivision chart's rim (scx_forms rechart Source::fit)"]
+    #[ignore = "scx PF2551: T-spline recharted leaf trims over a singular rim (was: scx gap: Helper — a fitted regular chart over a singular subdivision chart's rim (scx_forms rechart Source::fit))"]
     fn recharted_leaf_trims_stay_within_their_budget() {
         use solidcraft_feature_forms::primitives::Parameters;
         let mut cage = Parameters { kind: "face".into(), dimensions: [10.0; 3], segments: [2; 3], ..Default::default() }.build().unwrap();

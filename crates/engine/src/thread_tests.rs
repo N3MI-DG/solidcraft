@@ -3050,7 +3050,6 @@ fn a_modelled_thread_keeps_each_flank_as_one_face() {
 }
 
 #[test]
-#[ignore = "scx PF3146"]
 fn offset_face_moves_a_named_m10_flank_and_reopens() {
     use scx_surface::Surface;
     let mut s = Session::default();

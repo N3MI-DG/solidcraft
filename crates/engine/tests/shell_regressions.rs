@@ -212,7 +212,6 @@ fn a_closed_shell_of_a_cone_with_a_variable_rim_round_is_never_the_solid_unchang
 /// tangent along a line and meet the pocket's floor there. The shell was refused (`how far its
 /// neighbours extend to meet it has no certified bound`); it builds one closed sound body.
 #[test]
-#[ignore = "scx gap: scx_blend (blend_unrolled, row BL16), fillet r 2 on the edges at (40, 13.66, 8) and (26.34, 0, 8): \"the overflow is not built: a rail does not end on the end face at the vertex\" (scx 235922e35); repro repros-235922e35/fillet_overflow_bl16_not_built"]
 fn an_outside_shell_of_a_round_tangent_to_a_pocket_wall_builds() {
     let mut s = crate::session();
     run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 10}));
@@ -465,7 +464,6 @@ fn shell_of_a_stitched_railed_loft_with_split_rims() {
 /// A boolean difference can create cellular decomposition in void space outside
 /// the solid; the export must omit void-void partition faces rather than failing.
 #[test]
-#[ignore = "scx gap: scx_boolean::boolean(Part, cylinder r 1.9 at (30.07, 1.90, 12.5) up 12.5, Subtract) on a shelled spline extrusion: \"operand 0 f3 (NURBS surface) and operand 1 f0 (cylinder) meet in no closed form yet: a region of size 0.166 at (28.17, 1.82, 12.42) is neither proved apart nor loop-free\" (scx 235922e35); repro repros-235922e35/nurbs_cylinder_shelled_spline_no_closed_form"]
 fn cut_into_shelled_spline_extrusion_void() {
     let mut s = crate::session();
     s.param_check = solidcraft_engine::schema::ParamCheck::Strict;

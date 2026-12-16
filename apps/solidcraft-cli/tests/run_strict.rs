@@ -262,7 +262,6 @@ fn run_update_links_saves_design_when_chamfer_loses_reference_but_refuses_step_e
 /// are written either way. Both branches of that check are covered on every platform by
 /// `a_body_left_out_of_the_measurement_fails_the_run`.
 #[test]
-#[ignore = "scx gap: scx refuses the chamfer (plan_trace): a station along the bored rounded rim is not proved (scx eef7f0719; repro chamfer_plan_trace_bored_round_rim)"]
 fn the_run_fails_exactly_when_the_measurement_leaves_a_body_out() {
     let dir = Scratch::new();
     let script = dir.unmeasurable_script();
@@ -321,7 +320,6 @@ fn the_run_fails_exactly_when_the_measurement_leaves_a_body_out() {
 /// out. The box is made after the part and broken last: a failing feature leaves the bodies as they
 /// were before it, so the part is still there to be measured.
 #[test]
-#[ignore = "scx gap: scx refuses the chamfer (plan_trace): a station along the bored rounded rim is not proved (scx eef7f0719; repro chamfer_plan_trace_bored_round_rim)"]
 fn eval_names_a_failing_feature_and_what_the_measurement_left_out() {
     let dir = Scratch::new();
     let script = dir.0.join("both.json");

@@ -810,7 +810,6 @@ fn a_plate_widened_by_a_strip_a_hair_off_its_faces_keeps_the_strip() {
 /// the wall's end face it leaves uncovered, 0.2 µm high: recognized, it flattens as the L with the
 /// strip flush does, the strip kept, its volume as it was.
 #[test]
-#[ignore = "scx gap: scx_planar::boolean_chorded at the body's resolution refuses the bent wall's outline against the strip 2e-4 off it (builds at 1e-7..1e-5): 'planar boolean: a meet or a point test is undecided' (scx 235922e35; repro planar_undecided_sheet_cuts)"]
 fn a_bent_wall_widened_by_a_strip_a_hair_off_its_faces_keeps_the_strip() {
     let recognized = |d: f64| {
         let mut s = Session::default();

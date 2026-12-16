@@ -154,7 +154,6 @@ fn rounded_bodies() -> Vec<(&'static str, Body)> {
 /// A rounded body moves as any other: the same topology and volume, and it is an operand like any
 /// other (cut through a round, as the source is cut).
 #[test]
-#[ignore = "scx PF2772"]
 fn a_rounded_body_moves_exactly() {
     let (c, s) = (0.7f64.det_cos(), 0.7f64.det_sin());
     let matrices = [

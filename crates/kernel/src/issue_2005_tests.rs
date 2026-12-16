@@ -42,7 +42,6 @@ fn tube(body: &Body, volume: f64, genus: usize) {
 }
 
 #[test]
-#[ignore = "scx gap: ScxRefuses — scx_paths::sweep_point_path: a closed path whose ends need a twist to meet"]
 fn closed_circle_sweeps_have_no_caps() {
     for twist in [0.0, FRAC_PI_2, PI, TAU, -PI] {
         let ctl = SweepControl { twist, ..SweepControl::default() };
@@ -52,7 +51,6 @@ fn closed_circle_sweeps_have_no_caps() {
 }
 
 #[test]
-#[ignore = "scx gap: ObliqueProfile — scx_make::sweep does not place this profile on the path"]
 fn one_full_arc_closes_like_a_sketch_circle() {
     for angle in [TAU, -TAU] {
         let path = [PathSeg::Arc { a: Vec3::new(30.0, 0.0, 0.0), center: Vec3::ZERO, axis: Vec3::Z, angle }];
@@ -62,7 +60,6 @@ fn one_full_arc_closes_like_a_sketch_circle() {
 }
 
 #[test]
-#[ignore = "scx gap: ObliqueProfile — scx_make::sweep does not place this profile on the path"]
 fn closed_polyline_sweep_shares_its_starting_section() {
     let path = crate::path_polyline(&circle_path()).unwrap();
     let b = crate::sweep_path(&profile_plane(), &square(4.0), &path).unwrap();
@@ -78,7 +75,6 @@ fn closed_sweep_refuses_an_end_section_that_does_not_match() {
 }
 
 #[test]
-#[ignore = "scx gap: ScxRefuses — scx_paths::sweep_point_path: a closed path whose ends need a twist to meet"]
 fn closed_holed_sweep_joins_every_loop() {
     let region = Region2 { holes: vec![square(2.0).outer], ..square(4.0) };
     let ctl = SweepControl { twist: PI, ..SweepControl::default() };
@@ -90,7 +86,6 @@ fn closed_holed_sweep_joins_every_loop() {
 }
 
 #[test]
-#[ignore = "scx gap: ScxRefuses — scx_paths::sweep_point_path: a closed path whose ends need a twist to meet"]
 fn half_turn_sweep_cuts_a_torus() {
     let base = crate::torus(Vec3::ZERO, 30.0, 8.0).unwrap();
     let tool = sweep_with(&profile_plane(), &square(4.0), &circle_path(), &SweepControl { twist: PI, ..SweepControl::default() }).unwrap();

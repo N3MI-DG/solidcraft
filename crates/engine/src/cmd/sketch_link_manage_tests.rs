@@ -918,7 +918,6 @@ fn part_of_a_projection_without_source_edges_breaks_off_the_rest() {
 /// pocket's walls are named from the cut's exact history, so the deleted member is recorded and
 /// the rest of the projection stays linked.
 #[test]
-#[ignore = "scx gap: scx_planar::Region::new refuses the projected spline profile solidcore took: \"segment 1 of the outer loop is not proved to turn less than a half turn\""]
 fn a_deleted_exact_spline_member_is_matched_to_its_source_edge() {
     let mut s = Session::default();
     let a1 = run(&mut s, "component.create", json!({"name":"A"}))["occurrence"].as_u64().unwrap();

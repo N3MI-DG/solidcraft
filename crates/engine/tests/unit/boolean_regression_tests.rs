@@ -137,7 +137,6 @@ fn a_two_sided_cut_on_a_bore_half_filled_by_a_plate_clears_the_bore() {
 /// loop left open. The curve now ends on the point: one valid body, which holds the shell and
 /// part of the block (less than all of it: the block overlaps the wall).
 #[test]
-#[ignore = "scx gap: scx_tess display plan of the circle r 50 to 100 x 25 rectangle loft (chord 0.1774, angle 20 deg) refuses walls 0, 1, 2 and the end cap, Unsupported(NoBound { edge 1, 4, 7, 1 }); with no triangles the shell's pick `F3:end` is not found (repro shell_loft_circle_to_rectangle_unmeshed)"]
 fn a_block_joined_across_a_shelled_circle_to_rectangle_loft_builds() {
     let mut s = crate::session();
     let steps = json!([
@@ -1844,7 +1843,6 @@ fn revolve_cut_of_a_half_slot_about_its_centreline_in_the_face() {
 /// #2005: changing a circular sweep from a separate body to a half-turn cut must create the
 /// internal channel, rather than failing the Boolean on coincident end caps.
 #[test]
-#[ignore = "scx gap: scx_paths::sweep_point_path of the circle profile along the closed path of examples/regressions (step 11, solid.sweep) refuses: \"the closed path brings the profile back 8 mm from itself: its ends need a twist to meet\"; solidcore swept it (scx 235922e35); repro repros-235922e35/sweep_closed_path_twist"]
 fn closed_sweep_redefines_to_a_half_turn_torus_cut() {
     let s = replay(include_str!("../../../../examples/regressions/closed_sweep_torus_cut.json"));
     assert_eq!(s.model.state().bodies.len(), 1);
@@ -3332,7 +3330,6 @@ fn a_pipe_joined_to_a_pipe_of_lines_and_arcs_builds_one_body_of_both_volumes() {
 /// failed with "an exact net's NURBS form is not a surface of revolution's parametrisation". The
 /// design is #16948's; a 1 mm round on the cylinder's top rim, far from those pieces, now builds.
 #[test]
-#[ignore = "scx gap: scx_blend chamfer (blend_unrolled, row BL16), pick #1 at (61, -9, 0): \"the overflow is not built: a rail does not end on the end face at the vertex\"; the later rounds then lose their references (scx 235922e35); repro repros-235922e35/fillet_overflow_bl16_not_built"]
 fn a_body_with_round_pieces_swept_under_a_degree_takes_a_later_round() {
     use std::f64::consts::PI;
     let mut s = replay(include_str!("../../../../examples/regressions/round_pieces_swept_under_a_degree.json"));
@@ -3562,7 +3559,7 @@ fn a_loft_of_arches_offset_to_97_and_193_points_runs_foot_to_foot_and_cuts_its_l
 /// warnings on the intersection curves (Bad CurveCusp, Bad CurveKink)
 /// ([T-69](https://tickets.solidcraft.io/t/69), #14150).
 #[test]
-#[ignore = "scx bug: scx_boolean::boolean(Vane, Vane (2), Union) of two crossed hollow twisted vanes (3 mm thickened ruled loft of two 40 mm lines a quarter turn apart, 50 mm apart, shelled 3 mm open on both broad faces; the second turned 90 deg about z) refuses: a section of f8 and f8 ends at no merged point (repro boolean_vanes_section_no_merged_point)"]
+#[ignore = "scx PF5017: crossed hollow twisted vanes: a section ends at no merged point (was: scx bug: scx_boolean::boolean(Vane, Vane (2), Union) of two crossed hollow twisted vanes (3 mm thickened ruled loft of two 40 mm lines a...)"]
 fn crossed_hollow_twisted_vanes_join() {
     let mut s = crate::session();
     for (command, params) in [
@@ -3699,7 +3696,7 @@ fn a_twisted_strip_joins_its_turned_copy_through_the_end_faces_branch_point() {
 /// ([T-73](https://tickets.solidcraft.io/t/73)). The same cuts made the other way round (the
 /// revolve first, then the bore) build, so the volume must match that.
 #[test]
-#[ignore = "scx gap: scx_boolean::boolean(body, revolve cut, Subtract): \"operand 0 f9 (torus) and operand 1 f0 (cylinder) meet in no closed form yet: a region of size 5.1e-6 at (20, 0, 0) is neither proved apart nor loop-free\" (the torus is tangent to the bore) (scx 235922e35); repro repros-235922e35/torus_cylinder_tangent_no_closed_form"]
+#[ignore = "scx PF4758: torus x cylinder tangent meet has no closed form (was: scx gap: scx_boolean::boolean(body, revolve cut, Subtract): 'operand 0 f9 (torus) and operand 1 f0 (cylinder) meet in no closed form yet:...)"]
 fn two_sided_revolve_cut_tangent_to_a_bore_matches_the_other_order() {
     let revolve = json!({"sketch": "S", "profiles": [{"curves": ["c1"]}], "axis": "l4", "angle": "90 deg", "angle2": "90 deg", "operation": "cut", "targets": ["Cube"]});
     let sketch = |s: &mut Session| {
@@ -3742,7 +3739,6 @@ fn two_sided_revolve_cut_tangent_to_a_bore_matches_the_other_order() {
 /// The issue's 4 mm outline and the same outline 600 times larger, each with the boss's side
 /// 1e-4, 1e-5 and 1e-6 mm inside the rim, join into one valid body that holds both volumes.
 #[test]
-#[ignore = "scx gap: scx_boolean::boolean(spline-outlined rim, boss whose side is 1e-5 mm inside the rim, Unite) at scale 1: \"operand 1: f0: a new loop needs a fitted pcurve\" (scx 235922e35); repro repros-235922e35/loop_needs_fitted_pcurve"]
 fn a_boss_a_hair_inside_a_spline_outlines_rim_joins() {
     let outline = [[2.0, 0.0], [1.51, 1.14], [0.0, 1.35], [-1.51, 1.14], [-2.0, 0.0], [-1.31, -0.986], [0.0, -1.65], [1.31, -0.986]];
     for scale in [1.0, 600.0] {
@@ -3781,7 +3777,6 @@ fn a_boss_a_hair_inside_a_spline_outlines_rim_joins() {
 /// across the closing point all cut one valid body that loses about half the notch's disc, and
 /// the three agree.
 #[test]
-#[ignore = "scx gap: scx_boolean::boolean(spline extrusion, notch extrude at y 1.90001, Subtract): \"operand 0: e1: NURBS geometry is not intersected yet (after a foot)\" (scx 235922e35); repro repros-235922e35/nurbs_edge_not_intersected"]
 fn a_notch_beside_an_extruded_splines_closing_point_is_cut() {
     let outline = json!([[30, 0], [22.7, 15.1], [0, 18], [-22.7, 15.1], [-30, 0], [-19.7, -13.1], [0, -22], [19.7, -13.1]]);
     let disc = std::f64::consts::PI * 1.9 * 1.9 * 12.5;
@@ -4920,7 +4915,6 @@ fn cutting_revolved_band_with_debossed_pocket_chamfer_meeting_rim() {
 /// #19256: two radius-0.18 bosses on a radius-1.5 cylindrical base.
 /// The bosses' centres are 0.35999 mm apart: their walls almost touch.
 #[test]
-#[ignore = "scx PF3144"]
 fn joining_almost_overlapping_cylindrical_bosses_builds() {
     let mut s = crate::session();
     s.execute("solid.cylinder", &json!({"radius": 1.5, "height": 4, "body_name": "Base"})).unwrap();

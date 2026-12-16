@@ -239,7 +239,6 @@ fn a_spline_cut_out_is_the_splines_it_was() {
 }
 
 #[test]
-#[ignore = "scx gap: ScxRefuses: scx_planar::Region::new refuses the cut-out of three sides of a 20 x 20 square closed by a G4 sketch.blend_curve (one Bezier of degree 9 from (40, 20) to (40, 40), its end tangents opposite): 'segment 0 of the outer loop is not proved to turn less than a half turn' (scx 235922e35; repro region_bezier_half_turn)"]
 fn a_g4_blend_cut_out_is_one_spline_of_degree_nine_and_closes() {
     // Three sides of a 20 × 20 square, closed on the right by a G4 blend from (40, 20) to (40, 40):
     // one Bézier of degree 9 over ten control points (solidcraft#5269).
@@ -1011,7 +1010,6 @@ fn a_dxf_profile_that_cannot_be_used_is_refused_and_writes_nothing() {
 /// The DXF of a sheet folded across a curved outer outline has the curve as drawn, not arcs fitted
 /// to it, and no seams where the fold cut it: the blank, with its bend line where the bend is.
 #[test]
-#[ignore = "scx gap: scx_planar::boolean_with_sources at Resolution 1e-9 mm refuses sheet.fold of a curved outline across x = 10: 'planar boolean: a meet or a point test is undecided' (the outline less the bend zone, which shares stretches of the outline's curves; scx 235922e35; repro planar_undecided_fold_zone)"]
 fn a_curved_outline_folded_across_stays_its_curve_in_the_dxf() {
     let blanks: [(&str, &str, Value, &str); 3] = [
         ("circle", "sketch.circle.center", json!({"center": [0, 0], "radius": 50}), "CIRCLE"),

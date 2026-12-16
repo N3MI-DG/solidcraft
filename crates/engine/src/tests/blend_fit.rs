@@ -303,7 +303,6 @@ fn assert_shallow_boss_fillet_refusal(error: &str) {
 
 /// The contact line on this vertical wall reaches the top when the radius equals the boss height.
 #[test]
-#[ignore = "scx gap: scx_blend (blend_unrolled, row BL16) on the ellipse boss rim with a radius above the boss height: \"the overflow is not built: the edge is not a line\" where a refusal naming the largest radius is wanted (scx 235922e35); repro repros-235922e35/fillet_overflow_bl16_not_built"]
 fn shallow_ellipse_boss_refuses_a_round_above_its_height() {
     let mut s = shallow_ellipse_boss_on_plate();
     let error = s.execute("solid.fillet", &json!({"edges": [[4, 0, 2]], "radius": 0.6, "tangent_chain": true})).unwrap_err().to_string();
@@ -373,7 +372,6 @@ fn shallow_circle_boss_round_above_its_height_is_the_edge_contact_round() {
 }
 
 #[test]
-#[ignore = "scx gap: scx_blend (blend_unrolled, row BL16) on the ellipse boss rim: \"the overflow is not built: the edge is not a line\" (scx 235922e35); repro repros-235922e35/fillet_overflow_bl16_not_built"]
 fn shallow_ellipse_boss_round_keeps_its_fit_through_history() {
     let mut s = shallow_ellipse_boss_on_plate();
     run(&mut s, "parameters.add", json!({"name": "round_radius", "expression": "0.29 mm"}));
@@ -1162,7 +1160,6 @@ fn a_huge_round_whose_corner_fails_is_reduced_to_one_that_builds() {
 /// the section out of the mesh. Built as the app builds a design without Certify geometry (a few
 /// seconds; certified, these rounds take minutes), every face meshes at Ultra.
 #[test]
-#[ignore = "scx PF3142"]
 fn a_round_ending_on_an_earlier_round_meshes_every_face_at_ultra() {
     use crate::doc::display_quality::DisplayQuality;
     solidcraft_kernel::rigor::following_designs(|| {
