@@ -2345,6 +2345,61 @@ fn surface_dxf_at(
     drawing.dxf(o, profile)
 }
 
+/// `lp` with each line and arc cut where one of `ends` lies on it strictly between its ends
+/// (within 1e-9 mm of it): a slit's end on the outline is a vertex of it.
+fn split_at_ends(lp: &solidcraft_values::Loop2, ends: &[Vec2]) -> solidcraft_values::Loop2 {
+    use solidcraft_values::Seg2;
+    const ON: f64 = 1e-9;
+    let mut segs = Vec::with_capacity(lp.segs.len());
+    for seg in &lp.segs {
+        match *seg {
+            Seg2::Line { a, b } => {
+                let d = b - a;
+                let len2 = d.dot(d);
+                let mut ts: Vec<f64> = ends
+                    .iter()
+                    .filter_map(|&p| {
+                        let t = (p - a).dot(d) / len2;
+                        (len2 > 0.0 && (a + d * t).dist(p) <= ON && p.dist(a) > ON && p.dist(b) > ON && t > 0.0 && t < 1.0).then_some(t)
+                    })
+                    .collect();
+                ts.sort_by(f64::total_cmp);
+                let mut from = a;
+                for t in ts {
+                    let to = a + d * t;
+                    segs.push(Seg2::Line { a: from, b: to });
+                    from = to;
+                }
+                segs.push(Seg2::Line { a: from, b });
+            }
+            Seg2::Arc { center, radius, start, sweep } => {
+                let tau = std::f64::consts::TAU;
+                let at = |u: f64| center + Vec2::from_angle(start + sweep * u) * radius;
+                let mut us: Vec<f64> = ends
+                    .iter()
+                    .filter_map(|&p| {
+                        if ((p - center).len() - radius).abs() > ON || sweep == 0.0 {
+                            return None;
+                        }
+                        let th = (p.y - center.y).atan2(p.x - center.x);
+                        let u = ((th - start) * sweep.signum()).rem_euclid(tau) / sweep.abs();
+                        (u > 0.0 && u < 1.0 && p.dist(at(0.0)) > ON && p.dist(at(1.0)) > ON).then_some(u)
+                    })
+                    .collect();
+                us.sort_by(f64::total_cmp);
+                let mut u0 = 0.0;
+                for u in us {
+                    segs.push(Seg2::Arc { center, radius, start: start + sweep * u0, sweep: sweep * (u - u0) });
+                    u0 = u;
+                }
+                segs.push(Seg2::Arc { center, radius, start: start + sweep * u0, sweep: sweep * (1.0 - u0) });
+            }
+            other => segs.push(other),
+        }
+    }
+    solidcraft_values::Loop2 { segs }
+}
+
 /// What a flat pattern's DXF draws: the flat material, the pockets machined in it, which of its
 /// loops are text, the perforation's holes, the bends, their notes' angles read as `display`, the
 /// rolls' lines (where each starts and ends, and its middle), the cuts with no width along the
@@ -2381,7 +2436,19 @@ struct FlatBead {
 impl FlatDrawing {
     fn dxf(&self, o: &DxfOptions, profile: Option<&solidcraft_io::DxfExportProfile>) -> Result<String> {
         use solidcraft_io::{DxfFile, DxfPathStyle, DxfShape};
-        let (regions, pockets, letters) = (&self.regions, &self.pockets, &self.letters);
+        // The outline is cut along each slit: where a slit ends on a segment of it, the segment
+        // ends there too (scx joins two operands' arcs of one circle into one arc where nothing
+        // else of the flat's union meets them; the slit is not an operand of that union).
+        let ends: Vec<Vec2> = self.slits.iter().flat_map(|(a, b)| [*a, *b]).collect();
+        let regions: &Vec<solidcraft_values::Region2> = &self
+            .regions
+            .iter()
+            .map(|r| solidcraft_values::Region2 {
+                outer: split_at_ends(&r.outer, &ends),
+                holes: r.holes.iter().map(|h| split_at_ends(h, &ends)).collect(),
+            })
+            .collect();
+        let (pockets, letters) = (&self.pockets, &self.letters);
         let pocket_layer = |p: &solidcraft_doc::sheet::SheetPocket| {
             let side = if p.z0 == 0.0 {
                 "BOTTOM"
