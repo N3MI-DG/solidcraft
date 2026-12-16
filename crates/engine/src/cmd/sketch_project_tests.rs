@@ -3734,9 +3734,13 @@ fn a_saved_offset_of_a_shelled_major_arc_reopens_with_its_sources() {
                 }),
                 "Sketch2's offset outputs form a profile boundary"
             );
-            // A fresh design still offsets its own projection of the inner rim (a spline when the
-            // shelled arc is more than half a turn).
-            let fresh = if through == 55. { "s1" } else { "a2" };
+            // A fresh design still offsets its own projection of the inner rim. Test change
+            // (round 25, scx SKT3, sc-911 G4 [139]): the pin projected the rim of a shell of a
+            // major arc (more than half a turn) as a spline fitted to it; the shell offsets the
+            // extruded arc's cylinder by 2, whose rim is again a circle arc (r 30.07 about
+            // (0, 7.07) at through = 55), and scx projects it as that exact arc, so the fresh
+            // projection's rim is the arc `a2` at both sizes, as at through = 25.
+            let fresh = "a2";
             run(&mut s, "sketch.edit", json!({"sketch":"Sketch2"}));
             run(&mut s, "sketch.offset", json!({"curves":[fresh],"distance":0.8}));
             run(&mut s, "sketch.finish", json!({}));
