@@ -2530,11 +2530,18 @@ impl Body {
 
     /// [`Body::unmeshed_faces`], with the plan's error where no plan can be made (every face is
     /// then left out): for the validity report to name it.
+    ///
+    /// The coarse plan is a display plan, planned as the pin's mesher plans it: sampled
+    /// (`Proofs::Defer`), not proved (decision 42: the display is never proved). Under Prove a
+    /// face scx's proved refinement cannot hold (a crescent closing tangentially at a cusp, scx
+    /// PF4997, sc-964 [68]) has no triangles though the body is sound; whether the body is valid
+    /// is the check's to say, this counts only faces the display cannot draw.
     pub(crate) fn unmeshed_faces_or_why(&self) -> Result<usize> {
         if self.is_mesh() {
             return Ok(0);
         }
-        self.mesh_plan(&MeshTolerance::chord(coarse_tolerance(self.size()))).map(|plan| self.faces_without_triangles(&plan))
+        let t = MeshTolerance::chord(coarse_tolerance(self.size()));
+        crate::mesh_cache::display_plan_with(self, &t, scx_num::cert::Proofs::Defer).map(|(plan, _)| self.faces_without_triangles(&plan))
     }
 
     /// How many of the body's faces `plan` gives no triangles.
