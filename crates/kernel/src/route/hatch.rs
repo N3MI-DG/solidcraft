@@ -23,12 +23,26 @@ pub fn clip_line_family(families: &[LineFamily], region: &Region2) -> Result<Vec
 }
 
 /// The filled disk of a dot drawn by a pen `width` across, centred at `at`; `None` for a width
-/// that makes no disk there.
+/// that makes no disk there (not positive and finite, or too small to move `at`'s coordinates,
+/// as the pin's `dot_region`).
+///
+/// A dot is ink on paper, not model geometry: a pen finer than the model's resolution (a dot of
+/// 0.00001 mm for a writer's 1e6 steps/mm grid) is still a disk. So the disk is held at a
+/// resolution of [`DOT_RESOLUTION_SHARE`] of its radius when that is finer than the default;
+/// whether a paper writer's grid keeps it is the caller's check (the engine's `fill::dot_item`).
 #[must_use]
 pub fn dot_region(at: Vec2, width: f64) -> Option<Region2> {
-    let disk = scx_drawing::line_family::dot_region(super::planar::pt(at), width, Resolution::DEFAULT)?;
+    let radius = width * 0.5;
+    let res = scx_num::units::Length::from_mm(radius * DOT_RESOLUTION_SHARE);
+    let res = Resolution::new(res).filter(|r| r.zone() < Resolution::DEFAULT.zone()).unwrap_or(Resolution::DEFAULT);
+    let disk = scx_drawing::line_family::dot_region(super::planar::pt(at), width, res)?;
     super::planar::region2_of(&disk)
 }
+
+/// The share of a dot's radius its disk is held at when the model's resolution is coarser: well
+/// inside the radius, so the circle is not degenerate at it (scx's `Region::new` wants a radius
+/// above the resolution).
+const DOT_RESOLUTION_SHARE: f64 = 1.0 / 64.0;
 
 #[cfg(test)]
 mod tests {
@@ -44,5 +58,10 @@ mod tests {
         assert!(!marks.is_empty());
         assert!(dot_region(p(1.0, 2.0), 0.5).is_some());
         assert!(dot_region(p(1.0, 2.0), 0.0).is_none());
+        // A pen finer than the model's resolution still draws its disk, of its own radius.
+        let fine = dot_region(p(1.0, 2.0), 1e-5).unwrap();
+        assert!(fine.outer.segs.iter().all(|s| matches!(s, solidcraft_values::Seg2::Arc { radius, .. } if (*radius - 5e-6).abs() < 1e-18)));
+        // Too small to move the centre's coordinates: no disk, as the pin.
+        assert!(dot_region(p(99_900.0, 99_900.0), 1e-11).is_none());
     }
 }
