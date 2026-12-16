@@ -1,0 +1,1 @@
+takes a mesh body's facet normal from the triangle under the pick (a B-rep face's comes from its exact plane)
