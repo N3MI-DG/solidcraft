@@ -1398,8 +1398,16 @@ fn one_fillet_over_stacked_boxes_saved_named_on_the_lower_asks_for_the_upper_edg
 /// seam split that edge (#21997): the join turns its tool off the body's seam, and the turned
 /// seam vertex lands on the closed edge where the ring's outer surface meets the joined wedge's
 /// base, splitting it into numbered pieces. The saved whole-edge name finds the pieces that join
-/// back into that one closed curve, and every piece is rounded. A pick on another edge still
-/// asks for the saved edge again, and rounds nothing.
+/// back into that one closed curve, and every piece is rounded. A saved name no edge has, with a
+/// pick on another edge, asks for the saved edge again, and rounds nothing.
+///
+/// Test change (sc-911 G6 [100], scx PF4665): on scx the circle at r 30, z -5 is one whole edge
+/// (no seam vertex lands on it) carrying the saved whole name exactly, so `locate_edge` finds it
+/// by that name whatever the pick, and a pick on the top rim could never ask for reselection
+/// there. The pin's seam splits the circle into `~1` and `~2` pieces, so no pin edge has the
+/// whole name and the lookup goes by its faces. The reselection block now saves the pin's piece
+/// name (`<whole>~1`), which no scx edge has, so the lookup goes by the name's faces exactly as
+/// on the pin, and the top-rim pick lies on none of the candidates: reselection is still tested.
 #[test]
 fn a_round_saved_on_a_whole_closed_edge_builds_again_where_a_seam_split_it() {
     let mut s = crate::session();
@@ -1438,10 +1446,10 @@ fn a_round_saved_on_a_whole_closed_edge_builds_again_where_a_seam_split_it() {
     let both_pieces = volume(&mut s);
     assert!(both_pieces > sharp + 0.1, "the round on both pieces adds material: {sharp} -> {both_pieces}");
     // As a design saved before the split stored it: one whole-edge name and one pick on it.
-    let mut reopen = |picks: Vec<[f64; 3]>| {
+    let mut reopen = |name: &str, picks: Vec<[f64; 3]>| {
         let round = id(&s, "Round");
         let feature = s.doc_mut().feature_mut(round).unwrap();
-        feature.edge_names = vec![whole.to_string()];
+        feature.edge_names = vec![name.to_string()];
         feature.edge_refs = Vec::new();
         let solidcraft_doc::FeatureKind::Fillet { edges, .. } = &mut feature.kind else { panic!("Round is not a fillet") };
         *edges = picks.iter().map(|p| solidcraft_doc::Position(Vec3::new(p[0], p[1], p[2]))).collect();
@@ -1450,7 +1458,7 @@ fn a_round_saved_on_a_whole_closed_edge_builds_again_where_a_seam_split_it() {
         cold.refresh();
         cold
     };
-    let mut cold = reopen(vec![on_circle(std::f64::consts::PI)]);
+    let mut cold = reopen(whole, vec![on_circle(std::f64::consts::PI)]);
     assert_eq!(error(&cold, "Round"), None, "the whole-edge name finds the pieces of the split circle");
     assert_eq!(reselect(&cold, "Round"), None);
     let whole_edge = volume(&mut cold);
@@ -1458,10 +1466,12 @@ fn a_round_saved_on_a_whole_closed_edge_builds_again_where_a_seam_split_it() {
         (whole_edge - both_pieces).abs() < 1e-6 * both_pieces,
         "the whole-edge name rounds the same as both pieces: {both_pieces} vs {whole_edge}"
     );
-    // A pick on the ring's top rim, an edge the saved name never named: the reference asks for
-    // the saved edge again, and nothing is rounded.
-    let mut cold = reopen(vec![[-30.0, 0.0, -20.0]]);
-    assert_eq!(reselect(&cold, "Round").as_deref(), Some(whole));
+    // The pin's name for a piece of the split circle, which no edge has here, and a pick on the
+    // ring's top rim, an edge the saved name never named: the reference asks for the saved edge
+    // again, and nothing is rounded.
+    let piece = format!("{whole}~1");
+    let mut cold = reopen(&piece, vec![[-30.0, 0.0, -20.0]]);
+    assert_eq!(reselect(&cold, "Round").as_deref(), Some(piece.as_str()));
     assert!((volume(&mut cold) - sharp).abs() < 1e-6 * sharp, "nothing is rounded");
 }
 

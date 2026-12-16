@@ -2523,11 +2523,20 @@ impl Body {
         Ok(m)
     }
 
-    /// Sets a mesh's seam, smooth and sharp edge flags from this body.
+    /// Sets a mesh's seam, smooth and sharp edge flags from this body, and leaves a collapsed
+    /// edge's polyline empty: a pole has no curve, so there is nothing of it to draw, mark or
+    /// pick (the pin's sphere has no pole edge, only its seam reaching the pole; sc-911 G6 [104]).
     pub fn flag_mesh_edges(&self, mesh: &mut Mesh) {
         if !self.is_mesh() {
             mesh.seams = crate::topo::seam_flags(self, mesh);
             (mesh.smooth_edges, mesh.sharp_edges) = crate::smooth_edges::flags(self, mesh);
+            if let Ok(view) = self.view() {
+                for (e, line) in mesh.edges.iter_mut().enumerate() {
+                    if view.is_collapsed(e) {
+                        line.clear();
+                    }
+                }
+            }
         }
     }
 
