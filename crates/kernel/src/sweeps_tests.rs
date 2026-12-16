@@ -499,7 +499,6 @@ fn a_profile_off_the_path_in_a_plane_holding_its_direction_still_sweeps() {
 /// the refusal says so, where SMLib failed with a bare status (#29057). Its plane holding the
 /// direction at the start alone is no reason (the profile off the path above still sweeps).
 #[test]
-#[ignore = "scx gap: the scx adapter does not word this refusal (main's \"the profile lies in the path's own plane\", #29057, was in the solidcore adapter's sweep)"]
 fn a_profile_off_the_path_in_the_paths_own_plane_is_refused() {
     let xz = Plane { origin: Vec3::ZERO, x: Vec3::X, y: Vec3::Z };
     let square = region(Loop2::polygon(&[Vec2::new(50.0, -4.0), Vec2::new(58.0, -4.0), Vec2::new(58.0, 4.0), Vec2::new(50.0, 4.0)]));
