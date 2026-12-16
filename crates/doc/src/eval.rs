@@ -14285,10 +14285,13 @@ pub(crate) fn body_at(st: &ModelState, body: &Option<crate::BodyName>, points: &
     if let [_] = st.bodies.as_slice() {
         return Ok(0);
     }
+    // A pick within a body's resolution of its box is in it: scx measures the tight box within
+    // its search tolerance, so a point on two bodies touching flush may land a hair outside one
+    // box and not the other. Ties go to the first body in model order, as they always have.
     st.bodies
         .iter()
         .enumerate()
-        .map(|(i, b)| (i, box_dist(b, *p)))
+        .map(|(i, b)| (i, Some(box_dist(b, *p)).filter(|d| *d > b.body.tolerance()).unwrap_or(0.0)))
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(i, _)| i)
         .ok_or_else(|| DocError::Invalid("there is no body".into()))
