@@ -141,6 +141,13 @@ fn sweep_refused(what: &str, e: &scx_make::MakeError) -> BackendError {
         let along = if (tilt - std::f64::consts::SQRT_2).abs() <= 1e-9 { " (the profile lies along the path where it starts)" } else { "" };
         return unported(Gap::ObliqueProfile, format!("{what} does not place this profile on the path{along}: {e}"));
     }
+    // A profile off the path whose plane the whole path runs in stays in that plane carried
+    // along it and sweeps no volume: scx names it (scx PF5046), main's words (#29057).
+    if let scx_make::MakeError::Refused(scx_make::Refusal::Law(scx_make::LawFault::InPathPlane)) = e {
+        return BackendError::Invalid(
+            "the profile lies in the path's own plane, so carried along the path it would stay in that plane and sweep no volume: draw the profile across the path".into(),
+        );
+    }
     // A profile carried as drawn (scx PF3080/3091, gate 778) that the path does not cross where
     // the sweep starts lies along the path there: it sweeps no volume.
     if let scx_make::MakeError::Refused(scx_make::Refusal::Law(scx_make::LawFault::Crossing { .. })) = e {
@@ -152,55 +159,6 @@ fn sweep_refused(what: &str, e: &scx_make::MakeError) -> BackendError {
         return BackendError::Invalid(format!("the sweep's guide rails or laws: {e}"));
     }
     refused(what, e)
-}
-
-/// Directions of travel read along each path segment for [`in_path_plane`]: the pin
-/// adapter's `CROSSING_SAMPLES` (32).
-const PLANE_SAMPLES: usize = 32;
-
-/// The sine of the angle within which a direction of travel counts as square to the profile's
-/// normal in [`in_path_plane`]: the pin adapter's (`in_path_plane_check`, 1e-6).
-const PLANE_SINE: f64 = 1e-6;
-
-/// scx's refusal of a plain sweep (perpendicular, no twist or scale, no rails) whose path does
-/// not cross the profile's plane ([`scx_make::LawFault::Crossing`]), in the app's words where
-/// the profile sits off the path and the path runs in the profile's own plane all the way (every
-/// direction of travel square to its normal, at [`PLANE_SAMPLES`] + 1 stations a segment): such a
-/// profile stays in that plane at every station and sweeps no volume, where SMLib failed with a
-/// bare status (#29057). The pin's adapter refused it up front (`in_path_plane_check`); here
-/// scx decides the refusal and this only words it. A profile the path starts in keeps
-/// [`sweep_refused`]'s "lies along the path", as the pin's `turning_check` answered it first;
-/// `None` for anything else.
-fn in_path_plane(
-    e: &scx_make::MakeError,
-    frame_kind: &scx_make::PathFrame,
-    profile: &scx_planar::Region,
-    frame: &Frame,
-    segs: &[scx_paths::PathSeg],
-    res: scx_num::units::Resolution,
-) -> Option<BackendError> {
-    if !matches!(e, scx_make::MakeError::Refused(scx_make::Refusal::Law(scx_make::LawFault::Crossing { .. })))
-        || *frame_kind != scx_make::PathFrame::Shaped(scx_make::Shape::PLAIN)
-    {
-        return None;
-    }
-    let n = *frame.z();
-    let square = |s: &scx_paths::PathSeg, i: usize| s.along(i as f64 / PLANE_SAMPLES as f64).is_some_and(|(_, t)| n.dot(t).abs() < PLANE_SINE);
-    let in_plane = !segs.is_empty() && segs.iter().all(|s| (0..=PLANE_SAMPLES).all(|i| square(s, i)));
-    if !in_plane {
-        return None;
-    }
-    // The path's start against the profile: on its plane (within the zone) and inside it or on
-    // its outline (an undecided winding is near the outline) is a profile the path starts in.
-    let start = segs.first()?.start();
-    let d = start - frame.origin();
-    let starts_in = d.dot(n).abs() <= res.zone().mm()
-        && !matches!(profile.classify(scx_num::vector2d::Point2::new(d.dot(*frame.x()), d.dot(*frame.y()))), Ok(scx_planar::Place::Outside));
-    (!starts_in).then(|| {
-        BackendError::Invalid(
-            "the profile lies in the path's own plane, so carried along the path it would stay in that plane and sweep no volume: draw the profile across the path".into(),
-        )
-    })
 }
 
 /// [`sweep_refused`] for `scx_paths::sweep_point_path`.
@@ -342,8 +300,7 @@ pub(crate) fn sweep_joined(
             // joints only when it knows the profile's reach.
             let route = scx_make::sweep_path(pieces, &profile, res).map_err(|e| refused("scx_make::sweep_path", e))?;
             if scx_make::has_walls(&route, &frame_kind, res) {
-                let made = scx_make::sweep_joined(&profile, joins, &frame, &route, &frame_kind, cx)
-                    .map_err(|e| in_path_plane(&e, &frame_kind, &profile, &frame, &segs, res).unwrap_or_else(|| sweep_refused("scx_make::sweep_joined", &e)))?;
+                let made = scx_make::sweep_joined(&profile, joins, &frame, &route, &frame_kind, cx).map_err(|e| sweep_refused("scx_make::sweep_joined", &e))?;
                 return sweep_roles(&made.faces, region).and_then(|roles| roles.held(made.body));
             }
         }
@@ -351,13 +308,7 @@ pub(crate) fn sweep_joined(
         // faces by role (the body carries no history).
         let route = scx_paths::PointPath { pieces: vec![scx_paths::PathPiece::Segs(segs.clone())] };
         let mut budget = crate::scx::budget();
-        let made = scx_paths::sweep_point_path_with(&profile, joins, &frame, &route, &frame_kind, scx_paths::SweepFold::Allow, cx, &mut budget).map_err(|e| {
-            let plane_case = match &e {
-                scx_paths::PathSweepCause::Make(m) => in_path_plane(m, &frame_kind, &profile, &frame, &segs, res),
-                _ => None,
-            };
-            plane_case.unwrap_or_else(|| path_sweep_refused(&e))
-        })?;
+        let made = scx_paths::sweep_point_path_with(&profile, joins, &frame, &route, &frame_kind, scx_paths::SweepFold::Allow, cx, &mut budget).map_err(|e| path_sweep_refused(&e))?;
         if made.faces.folds.is_empty() {
             return Ok(held(ScxBody::hold(made.body)));
         }
