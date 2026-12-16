@@ -522,3 +522,12 @@ Each entry says:
 - **Why:** the message says what is wrong where it is, and the wall it offers is one that was tried and built.
 - **Tests:** kernel `modify_history_tests::scx_offset_ops::a_closed_shell_of_crossing_bosses_says_their_insets_part` (renamed from `..._says_it_does_not_close_into_a_solid`. Test change: the refusal is `BossInsetsPart` with `below` = 1 mm, derived from insets of radius 10 - w on axes 18 apart, which cross while 2 (10 - w) > 18. The wall named is under 1 mm and builds) and `a_shell_hint_names_the_kernels_own_cause` (both causes added).
 - **Status:** done on branch `scx-prototype` (round 22, gate 928).
+
+### 54. An outline that crosses itself is refused, where the pin built its signed area
+- **Before (the pin):** an imported or drawn outline whose curves cross each other (an SVG path whose second cubic loops over the closing line in a lobe about 22 px wide) extruded into a body whose volume was the outline's signed area: the lobe counted negative.
+- **Now:** scx reads the outline as drawn (`Region::drawn`) and refuses it, naming the two segments that touch ("segment 1 touches segment 2"); SolidCraft passes the refusal on. Outlines that do not cross themselves build as before.
+- **Decided:** round 23 (gate 938), under best-for-users-over-the-pin: a self-crossing outline is no solid, and its signed area is not what was drawn. scx's sc-911 G9 triage ([83]) rules scx's refusal correct.
+- **Why:** a body whose volume quietly subtracts a lobe is wrong in a way the user cannot see; a refusal naming where the outline crosses itself can be fixed.
+- **Tests:** io `svg::tests::imported_cubic_outlines_extrude_to_valid_solids` (Test change: path h, whose second cubic `C 900 1450, 1100 1600, 1000 1499.99` crossed the closing line at x 999.979 and 977.768, becomes `C 1050 1495, 1050 1490, 1000 1499.99`: x = 1000 + 150 t (1 - t) keeps it right of the closing line, its upper side first, so it crosses neither itself nor the first cubic; still two cubics ending 0.01 px short of the line; volume 330764.66595030384 from the exact (x dy - y dx) / 2 integral times (25.4 / 96)^2 x 2 mm, the same integration reproducing e, f and the old h to the last digit).
+- **Status:** done on branch `scx-prototype` (round 23, gate 938).
+

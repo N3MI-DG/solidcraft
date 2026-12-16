@@ -1540,8 +1540,11 @@ mod tests {
         let e =
             "M200 200 L2000 200 L2000 1500 C 1990 1500.01, 1980 1500.02, 1900 1500.03 C 1899.99 1500.031, 1899.98 1500.032, 1800 1500 L200 1500 Z";
         let f = "M200 200 L2000 200 C 2100 200, 2200 300, 2200 400 C 2200.001 400.002, 2200.002 400.001, 2200 500 L2000 1500 L200 1500 Z";
-        let h = "M200 200 L2000 200 L2000 1500 C 1500 1500, 1200 1600, 1000 1500 C 900 1450, 1100 1600, 1000 1499.99 L200 1500 Z";
-        for (name, path, volume) in [("e", e, 327620.81656275195), ("f", f, 348691.6294241992), ("h", h, 330664.92026605905)] {
+        // h: a second cubic that leaves the first's end and comes back 0.01 short of it, a thin
+        // notch right of x = 1000 (x = 1000 + 150 t (1 - t)), its upper side first, so it crosses
+        // neither itself, the first cubic (y >= 1500) nor the closing line (x <= 1000).
+        let h = "M200 200 L2000 200 L2000 1500 C 1500 1500, 1200 1600, 1000 1500 C 1050 1495, 1050 1490, 1000 1499.99 L200 1500 Z";
+        for (name, path, volume) in [("e", e, 327620.81656275195), ("f", f, 348691.6294241992), ("h", h, 330764.66595030384)] {
             let d = read_svg_drawing(&svg(path)).unwrap();
             assert!(d.warnings.is_empty(), "{name}: {:?}", d.warnings);
             if name == "h" {
