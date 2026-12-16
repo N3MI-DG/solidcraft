@@ -14734,7 +14734,7 @@ fn previewed(m: &Model, doc: &Document) -> Model {
 /// #27101: OK after a live preview takes the preview's build of a round and runs only the
 /// check, beside the features after it, as it checks a round it builds: the round is not built
 /// again, and the model is the one building it gives, its bodies keyed the same. A second
-/// evaluation offered the same build, whose check has taken it, builds the round again.
+/// evaluation offered the same build takes it too: scx's check takes nothing from it.
 #[test]
 fn ok_takes_its_previews_round_and_only_checks_it() {
     if one_core("ok_takes_its_previews_round_and_only_checks_it") {
@@ -14774,15 +14774,23 @@ fn ok_takes_its_previews_round_and_only_checks_it() {
     assert_eq!(m.state().digest(), fresh.state().digest(), "the bodies keyed as building the round keys them");
     let volume = |m: &Model| kernel::measure(&m.state().bodies[0].body).unwrap().volume;
     assert_eq!(volume(&m), volume(&fresh));
-    // The model takes its result from now on, and the check took the preview's operands: another
-    // copy offered the same build builds the round itself.
+    // The model takes its result from now on. Another copy offered the same build takes it too,
+    // and checks it beside the evaluation as OK did.
+    //
+    // Test change (scx port): on solidcore a kept check took the recorded step's operands, so a
+    // second copy found the build spent (`kept_check_intact` false) and built the round itself:
+    // (1, 0). scx's kept check reads the whole body the feature keeps and takes nothing from it
+    // (`kernel::validation::kept_check_intact` is always true, `KeptCheck` holds clones that share
+    // the kernel's body), so the build is as whole as before the first check and taking it is
+    // right: no blend, one build taken and one check beside the evaluation, and the bodies are
+    // those building the round gives (the digest below).
     m.evaluate(&rounded);
     assert_eq!(m.last_recomputed, 0);
     let mut other = untouched.clone();
     other.cache = Arc::new(std::sync::Mutex::new(super::EvalCache::default()));
     other.prime_also(&preview);
     let again = counted(|| other.evaluate(&rounded));
-    assert_eq!((again.blends, again.unchecked_builds_taken), (1, 0));
+    assert_eq!((again.blends, again.unchecked_builds_taken, again.detached_checks), (0, 1, 1));
     assert_eq!(other.state().digest(), fresh.state().digest());
     // A preview that built the block again under off built the round on another model (its
     // bodies keyed otherwise), whatever its definitions: its round is not taken.
