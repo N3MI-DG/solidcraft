@@ -128,9 +128,17 @@ pub(crate) mod loose {
         Ok(scx_profile::Region2::new(lp(&r.outer)?, r.holes.iter().map(lp).collect::<Result<_>>()?))
     }
 
-    /// `r` as scx's checked region at `res`.
+    /// `r` as scx's checked region at `res`, read at that resolution's zone ([`checked_read`]).
     pub(crate) fn checked(r: &Region2, res: scx_num::units::Resolution) -> Result<scx_planar::Region> {
-        scx_planar::Region::from_loose(&region(r)?, res).map_err(|e| KernelError::Invalid(format!("profile: {e}")))
+        checked_read(r, res.zone(), res)
+    }
+
+    /// `r` as scx's checked region at `res`, its loops read at `read` as the pin's reader
+    /// (`region_loops_with_data`) does: segments shorter than the read merged away, a loop
+    /// through a point twice split into loops pinched there, circles and half-turn cubics redrawn
+    /// (`scx_planar::Region::from_loose_drawn`, sc-911 G9).
+    pub(crate) fn checked_read(r: &Region2, read: scx_num::units::Length, res: scx_num::units::Resolution) -> Result<scx_planar::Region> {
+        scx_planar::Region::from_loose_drawn(&region(r)?, read, res).map_err(|e| KernelError::Invalid(format!("profile: {e}")))
     }
 
     /// The angle of `q` about `c`.
@@ -253,16 +261,20 @@ fn planar_error(e: scx_planar::RegionBooleanError) -> KernelError {
     }
 }
 
-/// The operands of a planar boolean, checked at `res`.
-fn checked_all(regions: &[Region2], res: scx_num::units::Resolution) -> Result<Vec<scx_planar::Region>> {
-    regions.iter().map(|r| loose::checked(r, res)).collect()
+/// The operands of a planar boolean, read at `read` and checked at `res`.
+fn checked_all(regions: &[Region2], read: scx_num::units::Length, res: scx_num::units::Resolution) -> Result<Vec<scx_planar::Region>> {
+    regions.iter().map(|r| loose::checked_read(r, read, res)).collect()
 }
 
 /// The pieces of the planar boolean `op` of `a` and `b`, with sources when `sources`.
 fn arrange(a: &[Region2], b: &[Region2], op: BoolOp, tolerance: f64, sources: bool) -> Result<Vec<scx_planar::RegionPiece>> {
-    let res = resolution(tolerance)?;
+    // The pin's two scales: the operands' loops are read at the call's tolerance (closure within
+    // ten of it, repeats), then built and combined at the kernel's fixed resolution (the pin's
+    // zone 1e-5), so a sliver the tolerance would merge is still decided (sc-911 G9, PF4662).
+    let read = resolution(tolerance)?.zone();
+    let res = scx_num::units::Resolution::DEFAULT;
     check_regions(a.iter().chain(b), tolerance)?;
-    let (ca, cb) = (checked_all(a, res)?, checked_all(b, res)?);
+    let (ca, cb) = (checked_all(a, read, res)?, checked_all(b, read, res)?);
     let (ra, rb): (Vec<&scx_planar::Region>, Vec<&scx_planar::Region>) = (ca.iter().collect(), cb.iter().collect());
     metered(|budget, stop| {
         if sources {
