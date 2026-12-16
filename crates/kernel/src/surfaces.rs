@@ -1575,17 +1575,26 @@ fn rails_space(
     counts: &[usize],
     sides: Option<&[Side]>,
     count: usize,
+    flat: Option<&[scx_make::loft::Section]>,
 ) -> Result<Body> {
     crate::sweeps::check_rail_count(rails.len())?;
     let first = planes.first().and_then(Option::as_ref);
     let rails = rails.iter().map(|r| loft_shape::rail_curve(r, first)).collect::<Result<Vec<_>>>()?;
     let made = with_cx(|cx| {
         let zone = cx.doc.resolution().zone().mm();
-        let joined = curves
-            .iter()
-            .enumerate()
-            .map(|(k, c)| scx_make::loft::joined_pieces(c, zone).map_err(|e| invalid(format!("loft section {}: {e}", k + 1))))
-            .collect::<Result<Vec<_>>>()?;
+        let joined = match flat {
+            // Matched as the pin's app matches open sections (`open_sections`: runs paired, a
+            // section running against the one before it turned round).
+            Some(given) => {
+                let open: Vec<scx_make::loft::OpenSection> = given.iter().cloned().map(scx_make::loft::OpenSection::Flat).collect();
+                scx_make::loft::open_space_curves(&open, cx).map_err(|e| sheet_loft_error(e, count))?.into_iter().map(|c| c.curve).collect::<Vec<_>>()
+            }
+            None => curves
+                .iter()
+                .enumerate()
+                .map(|(k, c)| scx_make::loft::joined_pieces(c, zone).map_err(|e| invalid(format!("loft section {}: {e}", k + 1))))
+                .collect::<Result<Vec<_>>>()?,
+        };
         let lines: Vec<Option<Vec3>> = joined.iter().map(|c| straight(c, zone)).collect();
         let middles: Vec<Vec3> = joined.iter().map(middle).collect();
         let mut given = Vec::with_capacity(curves.len());
@@ -1673,7 +1682,7 @@ fn lofted_sheet(
             let curves = sections.iter().map(|(p, c)| chain_curves(p, c)).collect::<Result<Vec<_>>>()?;
             if !rails.is_empty() {
                 let planes = sections.iter().map(|(p, _)| Some(*p)).collect::<Vec<_>>();
-                return rails_space(&curves, &planes, rails, fit, &counts, sides.as_deref(), sections.len());
+                return rails_space(&curves, &planes, rails, fit, &counts, sides.as_deref(), sections.len(), Some(&given));
             }
             // End angles: the sheet through the sections' curves as given (`loft_sheet`), its
             // ends left as the shape says.
@@ -1845,7 +1854,7 @@ fn lofted_sheet_space(sections: &[SpaceLoftSection], joins: Option<&[Vec<bool>]>
             Some(SpaceLoftSection::Planar { plane, segs }) if face => Some(first_section_sides(plane, segs, false)),
             _ => None,
         };
-        return rails_space(&curves, &planes, rails, fit, &counts, sides.as_deref(), sections.len());
+        return rails_space(&curves, &planes, rails, fit, &counts, sides.as_deref(), sections.len(), None);
     }
     let joins = joins.filter(|j| !j.is_empty());
     let mut given = Vec::with_capacity(sections.len());
