@@ -9189,6 +9189,9 @@ mod corner_tests {
             assert_eq!(reply["warning"], json!(null), "{reply}");
             let body = s.world_state().unwrap().body("T").unwrap().body.clone();
             assert!(body.validity().is_empty(), "{shape} {w}: {:?}", body.validity());
+            // Test change (round 26, solidcorex step 4): the full check too, not only the
+            // per-feature one.
+            assert_eq!(solidcraft_kernel::full_check_findings(&body).unwrap(), None, "{shape} {w}");
             let volume = solidcraft_kernel::measure(&body).unwrap().volume;
             (s, volume)
         };
