@@ -3028,7 +3028,12 @@ fn a_modelled_thread_keeps_each_flank_as_one_face() {
             .iter()
             .map(|&flank| {
                 assert!(mesh.tri_face.iter().any(|f| *f as usize == flank), "flank {flank} must tessellate");
-                (names[flank].clone(), solidcraft_doc::naming::face_spot(shaft, flank).unwrap().point)
+                // Test change (round 25, decision 58): the saved pick is a point of the exact
+                // flank (the face's spot projected onto it, as a named face's point is), not the
+                // spot on a display triangle a chord off it: a reference found again keeps its
+                // point on the exact face, so only an on-face pick is found again unmoved.
+                let pick = solidcraft_doc::naming::named_face_point(&st, Some("Shaft"), &names[flank]).unwrap();
+                (names[flank].clone(), pick)
             })
             .collect();
         // The named picks downstream face commands store must still find the same kind of face
