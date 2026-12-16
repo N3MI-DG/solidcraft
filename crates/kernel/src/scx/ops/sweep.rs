@@ -141,6 +141,13 @@ fn sweep_refused(what: &str, e: &scx_make::MakeError) -> BackendError {
         let along = if (tilt - std::f64::consts::SQRT_2).abs() <= 1e-9 { " (the profile lies along the path where it starts)" } else { "" };
         return unported(Gap::ObliqueProfile, format!("{what} does not place this profile on the path{along}: {e}"));
     }
+    // A profile off the path whose plane the whole path runs in stays in that plane carried
+    // along it and sweeps no volume: scx names it (scx PF5046), main's words (#29057).
+    if let scx_make::MakeError::Refused(scx_make::Refusal::Law(scx_make::LawFault::InPathPlane)) = e {
+        return BackendError::Invalid(
+            "the profile lies in the path's own plane, so carried along the path it would stay in that plane and sweep no volume: draw the profile across the path".into(),
+        );
+    }
     // A profile carried as drawn (scx PF3080/3091, gate 778) that the path does not cross where
     // the sweep starts lies along the path there: it sweeps no volume.
     if let scx_make::MakeError::Refused(scx_make::Refusal::Law(scx_make::LawFault::Crossing { .. })) = e {
