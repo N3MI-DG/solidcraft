@@ -719,7 +719,6 @@ fn a_part_with_one_body_imported_and_one_not_is_said_not_checked() {
 /// A part whose solid could not be closed, come in as an open surface of the faces that read, is
 /// said not checked against the volume and centre its file states, not left out of them unsaid.
 #[test]
-#[ignore = "scx PF5012: STEP import drops the whole file for one refused part or structure (was: scx gap: scx_cadir::read (Gaps::Closing) of tests/step-conformance/washer.step with #50 changed to CARTESIAN_POINT('',(0.0,0.0,-5.0)) (on...)"]
 fn a_part_whose_solid_came_in_open_is_said_not_checked() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/step-conformance");
     let ours = solidcraft_kernel::step_import(&std::fs::read_to_string(dir.join("washer.step")).unwrap()).unwrap();

@@ -2959,7 +2959,6 @@ fn a_placeholder_product_takes_its_shape_representations_name() {
 /// comes in as a surface body of the faces that read, with no "open body" warning on top (as
 /// `a_refused_solid_comes_in_as_a_surface_body_of_the_faces_that_read`).
 #[test]
-#[ignore = "scx PF5012: STEP import drops the whole file for one refused part or structure (was: scx gap: StepPartialSolids — scx_step builds a solid whole or not at all: no faces left out, no refused solid read as surfaces of the fac...)"]
 fn unsupported_face_is_left_out_and_reported() {
     let mut t = String::from(HEAD);
     let cube = cube_entities().replace("#410=PLANE('',#409);", "#410=CURVE_BOUNDED_SURFACE('',#409,(),.F.);");
@@ -3012,7 +3011,6 @@ fn hostile_files_never_panic() {
 }
 
 #[test]
-#[ignore = "scx PF5012: STEP import drops the whole file for one refused part or structure (was: scx gap: StepLenientProducts — scx_step::read refuses the whole product structure (a cycle, too many instances, an unreadable mapped item...)"]
 fn assembly_cycles_are_bounded() {
     let mut t = String::from(HEAD);
     t += "#8=PRODUCT_DEFINITION_CONTEXT('part definition',#9,'design');\n#9=APPLICATION_CONTEXT('');\n";
@@ -3031,7 +3029,6 @@ fn assembly_cycles_are_bounded() {
 }
 
 #[test]
-#[ignore = "scx PF5012: STEP import drops the whole file for one refused part or structure (was: scx gap: StepLenientProducts — scx_step::read refuses the whole product structure (a cycle, too many instances, an unreadable mapped item...)"]
 fn exponential_assemblies_are_bounded() {
     // P0 uses P1 twice, P1 uses P2 twice, … 30 levels: 2^30 occurrences if followed blindly.
     let mut t = String::from(HEAD);
@@ -3751,7 +3748,6 @@ fn a_shell_the_sewing_closes_has_no_incomplete_import_note() {
 /// close it. It is now read as one sheet with all five of its faces, which share the edges they
 /// do (12 minus the 4 of the top face are each used twice, the top's 4 once).
 #[test]
-#[ignore = "scx PF5012: STEP import drops the whole file for one refused part or structure (was: scx gap: StepPartialSolids — scx_step builds a solid whole or not at all: no faces left out, no refused solid read as surfaces of the fac...)"]
 fn an_open_shell_the_sewing_leaves_open_is_read_as_a_sheet_with_all_its_faces() {
     let cube = cube_entities();
     assert!(cube.contains("#431,"), "the cube's top face");
@@ -3908,7 +3904,6 @@ fn countersink_exports_one_cone() {
 /// a new wire that the face extent then samples. A face naming the same loop a million times
 /// held 1e11 handles.
 #[test]
-#[ignore = "scx PF5012: STEP import drops the whole file for one refused part or structure (was: scx gap: StepPartialSolids — scx_step builds a solid whole or not at all: no faces left out, no refused solid read as surfaces of the fac...)"]
 fn faces_with_too_many_bounds_are_refused() {
     let good = step_export(&[&box_solid(Vec3::ZERO, Vec3::new(5.0, 5.0, 5.0)).unwrap()], "t").unwrap();
     // One extra face on the cube's shell, listing its outer bound 100,000 times.
@@ -5495,7 +5490,6 @@ fn a_file_whose_only_face_cannot_be_made_names_it_and_how_far_off() {
 /// faceted samples hold) is a one-face sheet. Ported from step-brep's
 /// `tests/issue_2581_faceted_brep.rs` (`standalone_face_without_shell_is_single_face_sheet`).
 #[test]
-#[ignore = "scx PF5012: STEP import drops the whole file for one refused part or structure (was: scx gap: StepLooseFaces — scx_step reads no body of a face no shell lists)"]
 fn a_face_no_shell_lists_is_a_one_face_sheet() {
     let text = format!(
         "{HEAD}
@@ -5539,7 +5533,6 @@ fn a_face_no_shell_lists_is_a_one_face_sheet() {
 /// the bottom and the wall come in sharing their rim, and the existing surface tools close the
 /// can again (the rim patched, the patch stitched on): a solid with the can's volume.
 #[test]
-#[ignore = "scx PF5012: STEP import drops the whole file for one refused part or structure (was: scx gap: StepPartialSolids — scx_step builds a solid whole or not at all: the face off its edges is now refused (GapPastBody, PF1659), bu...)"]
 fn a_refused_solid_comes_in_as_a_surface_body_of_the_faces_that_read() {
     let pi = std::f64::consts::PI;
     let whole = step_import(&can_with_its_lid_at(10.0)).unwrap();
@@ -5601,7 +5594,6 @@ fn hollow_can_with_its_lid_at(lid_z: f64) -> String {
 /// out and named. An engine block and a cylinder head of an assembly, both written with voids,
 /// were lost whole on one face each.
 #[test]
-#[ignore = "scx PF5012: STEP import drops the whole file for one refused part or structure (was: scx gap: StepPartialSolids — scx_step builds a solid whole or not at all: the face off its edges is now refused (GapPastBody, PF1659), bu...)"]
 fn a_refused_solid_with_a_cavity_comes_in_as_surfaces() {
     let pi = std::f64::consts::PI;
     let whole = step_import(&hollow_can_with_its_lid_at(10.0)).unwrap();
@@ -8176,7 +8168,6 @@ fn a_product_with_an_unmapped_shape_stays_in_the_import() {
 }
 
 #[test]
-#[ignore = "scx PF5012: STEP import drops the whole file for one refused part or structure (was: scx gap: StepLenientProducts — scx_step::read refuses the whole product structure (a cycle, too many instances, an unreadable mapped item...)"]
 fn failed_mappings_keep_the_source_product() {
     let missing = mapped_cube_row(MAPPED_CUBE_PRODUCT).replace("REPRESENTATION_MAP(#4000,#60)", "REPRESENTATION_MAP(#99999,#60)");
     for text in [missing, nested_scaled_cube("#5003")] {
@@ -8781,7 +8772,6 @@ fn a_part_with_a_solid_not_imported_is_said_not_checked() {
 /// A part whose solid could not be closed, come in as an open surface of the faces that read, is
 /// said not checked against the volume and centre its file states, not left out of them unsaid.
 #[test]
-#[ignore = "scx PF5012: STEP import drops the whole file for one refused part or structure (was: scx gap: StepPartialSolids — scx_step builds a solid whole or not at all: the face off its edges is now refused (GapPastBody, PF1659), bu...)"]
 fn a_part_whose_solid_came_in_open_is_said_not_checked() {
     let v = 1125.0 * std::f64::consts::PI;
     // The bottom face's plane moved 5 mm off its edges: that face is left out.
