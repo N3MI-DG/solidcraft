@@ -137,7 +137,8 @@ impl Space {
             return Err(SplineError::TooLarge("spline-space operation exceeds its dimension bound".into()));
         }
         let space = scx_nurbs::KnotVector::new(degree, knots).map_err(|_| SplineError::Invalid("the knot spaces are invalid or incompatible".into()))?;
-        if !space.is_clamped() {
+        // The splines of the space are continuous: no interior knot more than `degree` times.
+        if !space.is_clamped() || space.check_continuous().is_err() {
             return Err(SplineError::Invalid("the knot spaces are invalid or incompatible".into()));
         }
         Ok(Self(space))
@@ -274,11 +275,22 @@ impl Interpolant {
         }
         Ok(Self { space, conds, lu: a, index: lu.index })
     }
-    /// Interpolation by the lowest polynomial or averaged-knot cubic space that meets `conds`.
-    /// Not available: scx has no confluent interpolation space chooser (a gap), so this refuses.
+    /// Interpolation by the lowest polynomial or averaged-knot cubic space that meets `conds`
+    /// (scx `scx_nurbs::fit::Confluent::lowest`, which chooses the space; a lone value gets a
+    /// zero-slope condition after it).
     pub fn lowest(conds: Vec<Cond>, a: f64, b: f64) -> SplineResult<Self> {
-        let _ = (conds, a, b);
-        Err(SplineError::Unsupported("the lowest confluent interpolant is not available in scx yet".into()))
+        if conds.len() > MAX_SPACE_DIMENSION {
+            return Err(SplineError::TooLarge("spline-space operation exceeds its dimension bound".into()));
+        }
+        let scx: Vec<scx_nurbs::fit::Cond> = conds.iter().map(|c| scx_nurbs::fit::Cond { t: c.t, der: c.der }).collect();
+        let chosen = scx_nurbs::fit::Confluent::lowest(&scx, a, b).map_err(|error| match error {
+            scx_nurbs::fit::FitError::Condition { .. } => SplineError::Invalid("an interpolation parameter is invalid".into()),
+            scx_nurbs::fit::FitError::Singular { .. } => SplineError::Invalid("the interpolation conditions do not determine a spline".into()),
+            other => refused(other),
+        })?;
+        let space = Space::new(chosen.knot_vector().degree(), chosen.knot_vector().knots().to_vec())?;
+        let conds = chosen.conds().iter().map(|c| Cond { t: c.t, der: c.der }).collect();
+        Self::new(space, conds)
     }
     pub fn space(&self) -> &Space {
         &self.space
