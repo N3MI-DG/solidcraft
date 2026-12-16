@@ -615,3 +615,11 @@ Each entry says:
 - **Why:** a size the user typed that the part does not have is a size they would otherwise find only by measuring.
 - **Tests:** kernel `chamfer_sides_curved_tests::a_chamfer_built_on_its_straight_section_warns_with_the_sizes_built_and_asked` (scx's three shallow chamfers of the sphere-ended pin; the built sizes from scx's closed form, to the 6 decimals shown); ui-egui `i18n::tests::a_chamfer_built_at_other_sizes_is_said_in_every_language`.
 - **Status:** round 26 (gate 988), branch `scx-prototype`.
+
+### 69. An exchange snapshot's record is the body as scx's kernel-neutral model
+- **Before:** `export-snapshot --record` (`Options::with_record`) gave each body's exact B-rep as scx's text record (`scx_record::write_text`), a kernel-private form; at the pin it was solidcore's record.
+- **Now:** the record is the body as scx-cadir-model (`scx_cadir::write`, through `solidcraft_kernel::cadir::write_json`), in a JSON form of that model's own types (`solidcraft_kernel::cadir::json`, `"format": "scx-cadir-model/1"`): every field of every type as the model names it, its faces in the body's face order. The snapshot reader reads it back through scx's model reader (`kernel::cadir::read`) and refuses a record that does not come back as the body. docs/formats/exchange-snapshot.md.
+- **Decided:** the coordinator (round 25 ruling 1), Brett: scx-cadir-model is the kernel-neutral body format, not a new SolidCraft type and not scx's text record.
+- **Why:** analysis tools read the snapshot without SolidCraft's kernel; a neutral model (STEP's topology, carriers by kind) is one they can read field by field and that no kernel change reshapes. scx-cadir-model has no serialisation of its own (std only), so the JSON form is SolidCraft's, a field-for-field writing of scx's types with no types of its own (scx ask: a serialisation in scx-cadir-model would replace it).
+- **Tests:** cli `export_snapshot::export_snapshot_writes_the_design_at_the_values_given` (Test change: a round trip, written, read back by kernel::cadir, one solid of 7 faces at the closed form 3920 + 20 pi within MASS_ACCURACY); exchange `contract::the_record_comes_when_asked_numbered_as_the_body` (Test change: the model's face, edge and vertex counts are the body's and each vertex is a body corner).
+- **Status:** round 26 (gate 988), branch `scx-prototype`.

@@ -173,7 +173,7 @@ pub(crate) fn body(doc: &Document, b: &ModelBody, tolerance: Tolerance, mass: bo
         edges,
         vertices,
         record: match brep.filter(|_| with_record) {
-            Some(body) => Some(solidcraft_kernel::scx_record_text(body).map_err(|e| Error::Invalid(format!("body {}: its record: {e}", b.name)))?),
+            Some(body) => Some(solidcraft_kernel::cadir::write_json(body).map_err(|e| Error::Invalid(format!("body {}: its record: {e}", b.name)))?),
             None => None,
         },
         attributes: Default::default(),

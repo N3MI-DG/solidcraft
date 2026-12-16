@@ -38,10 +38,11 @@ pub struct Body {
     pub shells: u32,
     /// Mass properties from the kernel, when asked for ([`crate::Options::with_mass`]).
     pub mass: Option<Mass>,
-    /// The exact B-rep, when asked for ([`crate::Options::with_record`]): scx's text record of
-    /// the body (`scx_record::write_text`), its faces, edges and vertices in the order of
-    /// [`Self::faces`], [`Self::edges`] and [`Self::vertices`]. None for a mesh body.
-    pub record: Option<String>,
+    /// The exact B-rep, when asked for ([`crate::Options::with_record`]): the body as scx's
+    /// kernel-neutral model (scx-cadir-model, written by `scx_cadir::write`) in its JSON form
+    /// (`solidcraft_kernel::cadir::json`, format `scx-cadir-model/1`; decision 69), its `faces`
+    /// listed in the order of [`Self::faces`]. None for a mesh body.
+    pub record: Option<serde_json::Value>,
 }
 
 /// A body's mass properties, as the kernel measures them (converged tessellations, closer than

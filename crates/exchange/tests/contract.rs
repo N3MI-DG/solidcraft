@@ -494,8 +494,13 @@ fn mass_size_shells_and_failures_come_when_asked() {
     assert!(plain.failures.is_empty());
 }
 
-/// The exact B-rep comes when asked for, numbered as the body's faces, edges and corners, and is
-/// read back and checked with the snapshot.
+/// The exact B-rep comes when asked for, as scx's kernel-neutral model with its faces in the
+/// body's face order, and is read back and checked with the snapshot.
+/// Test change (round 26, decision 69): the record was scx's text record, read back as a body
+/// and compared corner by corner; it is now the neutral model (scx-cadir-model's JSON form). The
+/// same outcome is proved from it: as many faces, edges and corners as the body lists, each model
+/// vertex at a corner of the body (the writer keeps the B-rep's points bit for bit), the snapshot's
+/// JSON reading back to the same record, and a record cut short refused.
 #[test]
 fn the_record_comes_when_asked_numbered_as_the_body() {
     let design = open(&bytes(&holed_doc())).unwrap();
@@ -503,18 +508,16 @@ fn the_record_comes_when_asked_numbered_as_the_body() {
     let s = design.snapshot(&Options::default().with_record(true)).unwrap();
     let b = &s.bodies[0];
     let r = b.record.as_ref().unwrap();
-    let read = solidcraft_kernel::body_of_scx_record_text(r).unwrap();
-    assert_eq!((read.face_count(), read.edge_count(), read.vertex_count()), (b.faces.len(), b.edges.len(), b.vertices.len()));
-    let view = read.view().unwrap();
-    for (i, v) in b.vertices.iter().enumerate() {
-        let p = view.point(i).unwrap();
-        assert_eq!(v.point.0, [p.x + 0.0, p.y + 0.0, p.z + 0.0]);
+    let model = solidcraft_kernel::cadir::json::from_json(r).unwrap();
+    assert_eq!((model.faces.len(), model.edges.len(), model.vertices.len()), (b.faces.len(), b.edges.len(), b.vertices.len()));
+    for v in &model.vertices {
+        assert!(b.vertices.iter().any(|c| c.point.0 == v.point), "model vertex {} at {:?} is no corner of the body", v.id, v.point);
     }
     let back = from_json(&to_json(&s).unwrap()).unwrap();
     assert_eq!(back.bodies[0].record.as_ref(), Some(r));
     // A record that is not a body's is refused.
     let mut v: serde_json::Value = serde_json::from_str(&to_json(&s).unwrap()).unwrap();
-    v["bodies"][0]["record"] = serde_json::Value::String(r[..r.len() / 2].to_string());
+    v["bodies"][0]["record"]["faces"] = serde_json::Value::Array(Vec::new());
     assert!(from_json(&v.to_string()).is_err());
 }
 

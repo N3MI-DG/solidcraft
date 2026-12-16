@@ -46,11 +46,23 @@ fn body(b: &Body) -> Result {
         check(v.position.is_none_or(|p| p.index() < np), || format!("corner `{}`: its mesh vertex is out of range", v.name))?;
         check(v.edges.iter().all(|e| e.index() < ne), || format!("corner `{}`: an edge is out of range", v.name))?;
     }
-    if let Some(text) = &b.record {
-        // The record read back as a body (scx's own checks), numbered as the body's lists are.
-        let r = solidcraft_kernel::body_of_scx_record_text(text).map_err(|e| format!("its record: {e}"))?;
-        let (rf, re, rv) = (r.face_count(), r.edge_count(), r.vertex_count());
+    if let Some(record) = &b.record {
+        // The record read back as a body (scx's own reader and checks): as many faces as the
+        // body lists, its edges and corners too.
+        let model = solidcraft_kernel::cadir::json::from_json(record).map_err(|e| format!("its record: {e}"))?;
+        let (rf, re, rv) = (model.faces.len(), model.edges.len(), model.vertices.len());
         check((rf, re, rv) == (nf, ne, nv), || format!("its record has {rf} faces, {re} edges and {rv} corners, not {nf}, {ne} and {nv}"))?;
+        let read = solidcraft_kernel::cadir::read(&model).map_err(|e| format!("its record: {e}"))?;
+        let mut built = 0;
+        for body in &read {
+            let (_, regions) = body.outcome.as_ref().map_err(|e| format!("its record: body {}: {e}", body.id))?;
+            for region in regions {
+                let region = region.as_ref().map_err(|e| format!("its record: body {}: {e}", body.id))?;
+                check(region.refused.is_empty(), || format!("its record: body {} came in without {}", body.id, region.refused.join("; ")))?;
+                built += region.face_origin.len();
+            }
+        }
+        check(built == nf, || format!("its record reads back as {built} faces, not {nf}"))?;
     }
     Ok(())
 }
