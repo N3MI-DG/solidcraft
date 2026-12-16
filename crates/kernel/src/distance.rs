@@ -2,10 +2,12 @@
 //!
 //! The display meshes prune pairs that are far apart: they lie within their chord tolerance of
 //! the faces, so a mesh distance bounds the exact one from both sides. The answer itself is
-//! scx_bodyq's certified contact search over the two bodies' faces, edges and vertices
-//! ([`body_distance`]), as are the named measurements ([`edges_closest`] and the rest) and the
-//! touch verdict ([`bodies_touch`]). A search the budget cuts short gives what it reached, not
-//! marked exact.
+//! scx_bodyq's `faces_nearest` over the two bodies' faces, edges and vertices
+//! ([`body_distance`]): its certified contact search under Certified rigor, and under Fast the
+//! pin adapter's projections settled from the nearest mesh triangles (scx PF4730). The named
+//! measurements ([`edges_closest`] and the rest) and the touch verdict ([`bodies_touch`]) are
+//! the certified search. A search the budget cuts short gives what it reached, not marked
+//! exact.
 
 use solidcraft_geom::prelude::*;
 use std::sync::OnceLock;
@@ -123,6 +125,17 @@ pub fn body_distance(a: &DistanceShape, b: &DistanceShape, limit: f64) -> Result
     }
     let (Some(ra), Some(rb)) = (a.brep(), b.brep()) else { return Ok(Some(mesh)) };
     let (Some(fa), Some(fb)) = (a.face_ids(), b.face_ids()) else { return Ok(Some(mesh)) };
+    // The face pairs near the nearest mesh points, each with its nearest triangle pair: the
+    // seeds of scx's sampled arm (the pin adapter's mesh walk, `body_distance_from_mesh`;
+    // scx dedupes the pairs, keeps the 128 nearest and tries the edges near each seed).
+    let mut seeds: Vec<scx_bodyq::NearSeed> = Vec::new();
+    a.set.within(&b.set, m.distance + slack, |c| {
+        let face = |s: &DistanceShape, ids: &[FaceId], t: u32| s.set.face(t).and_then(|f| ids.get(f as usize).copied());
+        if let (Some(x), Some(y)) = (face(a, fa, c.tri_a), face(b, fb, c.tri_b)) {
+            seeds.push(scx_bodyq::NearSeed { a: (x, p3(c.a)), b: (y, p3(c.b)) });
+        }
+    });
+    let seeds = scx_bodyq::Seeds { pairs: &seeds, chord: [a.chord, b.chord] };
     let stop = crate::scx::call_stop();
     let mut budget = Budget::new(WORK);
     // Bracketed to a 64th of the bodies' resolution (scx's zone, 1e-5 mm by default), as scx
@@ -131,12 +144,21 @@ pub fn body_distance(a: &DistanceShape, b: &DistanceShape, limit: f64) -> Result
     // rims) is not chased to a few ulps (1e-13 of the size took over 300 s for the 51 angles of
     // the hinge clearance test, a 64th of the zone 16 s).
     let width = ra.resolution().zone().mm().max(rb.resolution().zone().mm()) / 64.0;
-    let found = guard("body distance", || Ok(scx_bodyq::faces_contact(ra, fa, rb, fb, scx_surface::Aim::Width(width), &mut budget, &stop)))?;
+    // Under the call's rigor (scx PF4730, DST3): Certified is scx's certified contact search;
+    // Fast settles from the mesh seeds by projections, as the pin's adapter does.
+    let proofs = crate::scx::call_proofs();
+    let found = guard("body distance", || {
+        Ok(scx_bodyq::faces_nearest(ra, fa, rb, fb, &seeds, scx_surface::Aim::Width(width), proofs, &mut budget, &stop))
+    })?;
     // A search cut short gives the points it reached, measured on the exact faces but not
     // certified to the aim: not exact.
-    let (gap, exact) = match found {
-        Ok(g) => (g, true),
-        Err(scx_bodyq::ContactError::Short { reached, .. }) => (reached, false),
+    let (gap, exact, sampled) = match found {
+        Ok(d) => {
+            let sampled = d.is_sampled();
+            let gap = d.settle_with(|mark| log::debug!("body distance taken on a sample: {:?}", mark.site()));
+            (gap, true, sampled)
+        }
+        Err(scx_bodyq::ContactError::Short { reached, .. }) => (reached, false, proofs != scx_brep::op::Proofs::Prove),
         Err(scx_bodyq::ContactError::Query(e)) => return Err(failed(&e)),
     };
     let Some(w) = gap.witness else { return Ok(Some(mesh)) };
@@ -144,6 +166,12 @@ pub fn body_distance(a: &DistanceShape, b: &DistanceShape, limit: f64) -> Result
     // A gap no wider than the bracket is a contact: points that close are one point to scx.
     let distance = from.dist(to);
     let distance = if distance <= width { 0.0 } else { distance };
+    // A sampled answer lies within the chords of the meshes' (the pin's rule): one outside
+    // that went astray, and the mesh answer stands.
+    let chords = a.chord + b.chord + 1e-9 * a.body.size().max(b.body.size()).max(1.0);
+    if sampled && !(distance <= m.distance + chords && distance >= m.distance - chords) {
+        return Ok(Some(mesh));
+    }
     Ok(Some(BodyDistance { distance, from, to, exact }))
 }
 
