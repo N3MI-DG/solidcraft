@@ -2631,7 +2631,13 @@ mod tests {
         model.evaluate(&doc);
         let fillet = model.results[1].results.expect("evaluated here");
         assert!(fillet.has(Family::Blend), "{:?}", fillet.families().collect::<Vec<_>>());
-        assert!(!fillet.has(Family::Exchange));
+        // Test change (scx port): solidcore's adapter marked each operation's family, so a fillet
+        // used no Exchange. On scx every family's number is scx's one results epoch
+        // (`kernel::result_versions::version`), so a tag holds exactly when the build's scx is the
+        // same whichever families it names, and the adapter counts every feature as using every
+        // family (`take_used`): never a result kept from a build that may make another. The
+        // fillet's tag names them all.
+        assert!(Family::ALL.iter().all(|f| fillet.has(*f)), "{:?}", fillet.families().collect::<Vec<_>>());
 
         let saved = model.saved(&doc).expect("saved model");
         assert_eq!(saved.records["features"][1]["results"]["blend"], json!(version(Family::Blend)));
