@@ -7124,7 +7124,12 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, options: PickOptions<'_>) -
         }
         if let Some((t, ti)) = nearest {
             let fi = m.tri_face.get(ti).copied().unwrap_or(0) as usize;
-            let hit = Hit::Face { body: b.name.clone(), index: fi, point: o + d * t };
+            // The mesh chose the face; the pick's point and depth are the exact face's
+            // (behaviour decision 58): the ray met on face `fi` nearest the mesh hit, in the
+            // body's own frame (past any Move a dialog chains on). A read scx does not settle
+            // keeps the mesh hit.
+            let (t, point) = refined_face_pick(b, carry(b).as_ref(), fi, o, d, t).unwrap_or((t, o + d * t));
+            let hit = Hit::Face { body: b.name.clone(), index: fi, point };
             if best.as_ref().is_none_or(|(bt, _)| t < *bt) {
                 *best = Some((t, hit.clone()));
             }
@@ -10940,6 +10945,23 @@ pub(crate) fn local_ray(place: &solidcraft_engine::doc::Mat, o: Vec3, d: Vec3) -
     }
     let back = solidcraft_engine::doc::mat_inverse(place)?;
     Some((solidcraft_engine::doc::apply_point(&back, o), solidcraft_engine::doc::apply_vector(&back, d)))
+}
+
+/// A mesh pick at depth `t` along the ray `o + d t` on face `face` of `b`, refined onto the exact
+/// face (behaviour decision 58, [`solidcraft_kernel::Body::refined_face_pick`]): its depth along
+/// the ray and its world point. `motion` is a Move a dialog chains on `b` (its exact body stands
+/// before it). `None` for a mesh body, or when scx does not settle the read: the caller keeps the
+/// mesh hit.
+fn refined_face_pick(b: &solidcraft_engine::doc::ModelBody, motion: Option<&solidcraft_engine::doc::Mat>, face: usize, o: Vec3, d: Vec3, t: f64) -> Option<(f64, Vec3)> {
+    if b.body.is_mesh() {
+        return None;
+    }
+    let (bo, bd) = motion.map_or(Some((o, d)), |m| local_ray(m, o, d))?;
+    let seed = bo + bd * t;
+    let (depth, p) = b.body.refined_face_pick(face, bo.into(), bd.into(), seed.into()).ok()??;
+    let p = Vec3::from(p);
+    let point = motion.map_or(p, |m| solidcraft_engine::doc::apply_point(m, p));
+    (depth.is_finite() && point.is_finite()).then_some((depth, point))
 }
 
 pub(crate) fn seg_dist(p: Pos2, a: Pos2, b: Pos2) -> f32 {

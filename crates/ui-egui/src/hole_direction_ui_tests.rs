@@ -31,6 +31,37 @@ fn last_hole_direction(h: &Harness) -> Vec3 {
     }
 }
 
+/// Test change (round 25, sc-911 G17, behaviour decision 58): the dialog's face picks, each
+/// asserted to be on the round bar's wall and to lie on that exact face within the body's
+/// tolerance (scx's resolution zone, `Body::tolerance`). On the pin a pick was the display mesh's
+/// hit, a chord inside the face; a pick's point now comes from the exact face, so it is on the
+/// surface, and no mesh depth band is asserted.
+fn picks_on_the_exact_wall(h: &Harness) -> Vec<Vec3> {
+    use solidcraft_math::det::DetMath as _;
+    let st = h.app.session.model.state();
+    let body = &st.bodies[0].body;
+    let picks: Vec<(usize, Vec3)> = h
+        .app
+        .dialog
+        .as_ref()
+        .expect("the hole dialog")
+        .inputs
+        .iter()
+        .flat_map(|i| &i.items)
+        .filter_map(|s| if let solidcraft_engine::Sel::Face { index, point, .. } = s { Some((*index, *point)) } else { None })
+        .collect();
+    let tol = body.tolerance();
+    for (index, p) in &picks {
+        assert!(
+            matches!(solidcraft_engine::kernel::face_surface(body, *index), Some(solidcraft_engine::kernel::FaceSurface::Cylinder { .. })),
+            "the round wall is picked: face {index}"
+        );
+        assert!((p.x.det_hypot(p.y) - 10.0).abs() <= tol, "the pick {p:?} is on the r 10 wall within {tol}");
+        assert!(body.point_lies_on_face(*index, *p, tol).unwrap().is_some(), "the pick {p:?} lies on face {index}");
+    }
+    picks.into_iter().map(|(_, p)| p).collect()
+}
+
 #[test]
 fn a_hole_picked_under_a_thin_plate_on_xy_drills_up_into_it_as_its_arrow_shows() {
     let mut h = Harness::new();
@@ -74,6 +105,8 @@ fn a_hole_picked_on_a_round_bar_drills_to_its_axis_as_its_arrow_shows() {
     let click = screen(&mut h, Vec3::new(0.0, -10.0, 20.0));
     h.step(&json!({"click": click})).unwrap();
     h.frames(2);
+    let picks = picks_on_the_exact_wall(&h);
+    assert_eq!(picks.len(), 1, "one pick: {picks:?}");
     let (at, n) = arrow(&h);
     assert!((at.dist(Vec3::new(0.0, -10.0, 20.0))) < 0.5, "the round face is picked where clicked: {at:?}");
     assert!(n.dist(Vec3::new(0.0, -1.0, 0.0)) < 0.05, "the arrow stands out of the face, radially: {n:?}");

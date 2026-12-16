@@ -399,6 +399,37 @@ fn with_several_holes_on_a_face_undo_takes_back_the_last_hole_picked() {
     assert_eq!(h.app.session.undo.len(), depth, "the design is left as it was");
 }
 
+/// Test change (round 25, sc-911 G17, behaviour decision 58): the dialog's face picks, each
+/// asserted to be on the round bar's wall and to lie on that exact face within the body's
+/// tolerance (scx's resolution zone, `Body::tolerance`). On the pin a pick was the display mesh's
+/// hit, a chord inside the face; a pick's point now comes from the exact face, so it is on the
+/// surface, and no mesh depth band is asserted.
+fn picks_on_the_exact_wall(h: &Harness) -> Vec<Vec3> {
+    use solidcraft_math::det::DetMath as _;
+    let st = h.app.session.model.state();
+    let body = &st.bodies[0].body;
+    let picks: Vec<(usize, Vec3)> = h
+        .app
+        .dialog
+        .as_ref()
+        .expect("the hole dialog")
+        .inputs
+        .iter()
+        .flat_map(|i| &i.items)
+        .filter_map(|s| if let solidcraft_engine::Sel::Face { index, point, .. } = s { Some((*index, *point)) } else { None })
+        .collect();
+    let tol = body.tolerance();
+    for (index, p) in &picks {
+        assert!(
+            matches!(solidcraft_engine::kernel::face_surface(body, *index), Some(solidcraft_engine::kernel::FaceSurface::Cylinder { .. })),
+            "the round wall is picked: face {index}"
+        );
+        assert!((p.x.det_hypot(p.y) - 10.0).abs() <= tol, "the pick {p:?} is on the r 10 wall within {tol}");
+        assert!(body.point_lies_on_face(*index, *p, tol).unwrap().is_some(), "the pick {p:?} lies on face {index}");
+    }
+    picks.into_iter().map(|(_, p)| p).collect()
+}
+
 #[test]
 fn several_holes_on_a_round_face_are_one_per_pick() {
     // A round face split at its seam is picked whole (both halves), but each pick is one hole.
@@ -412,6 +443,11 @@ fn several_holes_on_a_round_face_are_one_per_pick() {
     for z in [12.0, 28.0] {
         let at = screen(&mut h, Vec3::new(0.0, -10.0, z));
         h.step(&json!({"click": at})).unwrap();
+    }
+    let picks = picks_on_the_exact_wall(&h);
+    assert_eq!(picks.len(), 2, "one pick per click: {picks:?}");
+    for (p, z) in picks.iter().zip([12.0, 28.0]) {
+        assert!((p.z - z).abs() < 0.5 && p.y < 0.0, "the pick {p:?} is where clicked, z {z}");
     }
     if let Some(Kind::Hole { depth, diameter, opts, .. }) = h.app.dialog.as_mut().map(|d| &mut d.kind) {
         *depth = "5 mm".into();

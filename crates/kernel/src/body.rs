@@ -3192,6 +3192,37 @@ impl Body {
             .collect()
     }
 
+    /// A display-mesh pick on face `face` refined onto the exact face (behaviour decision 58):
+    /// `seed` is where the ray from `origin` along `direction` met the face's mesh. The answer is
+    /// where that line meets the exact face nearest the seed (`scx_bodyq::face_line_hits`, within
+    /// the face's trim), else the face's point nearest the seed (`scx_bodyq::closest_to_point`),
+    /// as `(depth along the ray from origin, point)`. `None` for a mesh body; an error when scx
+    /// does not settle the read, so the caller keeps the mesh hit and never a guessed point.
+    pub fn refined_face_pick(&self, face: usize, origin: [f64; 3], direction: [f64; 3], seed: [f64; 3]) -> Result<Option<(f64, [f64; 3])>> {
+        if self.is_mesh() {
+            return Ok(None);
+        }
+        let body = self.scx()?;
+        let f = self.face_id(face)?;
+        let d = Vec3::from(direction).normalized().ok_or_else(|| KernelError::Invalid("a refined pick: the ray has no direction".into()))?;
+        let (o, s) = (Vec3::from(origin), Vec3::from(seed));
+        if !o.is_finite() || !s.is_finite() {
+            return Err(KernelError::Invalid("a refined pick: the ray or its mesh hit is not finite".into()));
+        }
+        let depth = |p: Vec3| (p - o).dot(d);
+        let (mut budget, stop) = work();
+        let hits = scx_bodyq::face_line_hits(body, f, xp(s), xv(d), &mut budget, &stop).map_err(|e| bodyq_error("a refined pick", e))?;
+        if let Some(h) = hits.iter().min_by(|a, b| a.t.abs().total_cmp(&b.t.abs())) {
+            let p = Vec3::new(h.point.x, h.point.y, h.point.z);
+            return Ok(Some((depth(p), [p.x, p.y, p.z])));
+        }
+        let near = scx_bodyq::closest_to_point(body, &[f], &[], xp(s), &mut budget, &stop).map_err(|e| bodyq_error("a refined pick", e))?;
+        Ok(near.map(|n| {
+            let p = Vec3::new(n.point.x, n.point.y, n.point.z);
+            (depth(p), [p.x, p.y, p.z])
+        }))
+    }
+
     /// Face `face`'s outward normal when it is flat (`scx_bodyq::face_plane_normal`).
     pub fn face_plane_normal(&self, face: usize) -> Result<Option<solidcraft_kernel_api::UnitNormal>> {
         let body = self.scx()?;
