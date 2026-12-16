@@ -5552,7 +5552,7 @@ fn a_refused_solid_comes_in_as_a_surface_body_of_the_faces_that_read() {
     let can = &imp.bodies[0];
     assert!(!can.body.is_mesh() && can.body.is_surface() && !can.closed, "{:?}", imp.warnings);
     let why = can.refused.as_deref().unwrap_or_default();
-    assert!(why.contains("face #45") && why.contains("off the face's surface"), "{why}");
+    assert!(why.contains("face #45") && why.contains("off its face"), "{why}");
     assert_eq!((can.file_faces, can.body.face_count()), (3, 2));
     assert_eq!(can.face_origin, [15, 20]);
     // The report keeps the refusal and names the face left out; no "open body" warning on top.
