@@ -7228,8 +7228,12 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, options: PickOptions<'_>) -
                 for v in vertex_ends(e, ei, &running_on()).map(|v| at(*v)) {
                     if let Some(sp) = proj.to_screen(v) {
                         let dd = sp.distance(pos);
-                        if dd < 7.0 && visible(v, body_slack) && bestv.wants(dd) {
-                            bestv.offer(dd, Hit::Vertex { body: b.name.clone(), point: v });
+                        // A tie on screen (two corners one above the other, seen end on) goes
+                        // to the vertex nearer the eye, not to whichever the body's edge order
+                        // offers first (sc-911 G35c [215], G5 [199]).
+                        let key = (dd, (v - o).dot(d));
+                        if dd < 7.0 && visible(v, body_slack) && bestv.wants(key) {
+                            bestv.offer(key, Hit::Vertex { body: b.name.clone(), point: v });
                         }
                     }
                 }
@@ -7260,8 +7264,9 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, options: PickOptions<'_>) -
         && let Some(sp) = proj.to_screen(Vec3::ZERO)
     {
         let dd = sp.distance(pos);
-        if dd < 7.0 && bestv.wants(dd) {
-            bestv.offer(dd, Hit::Vertex { body: String::new(), point: Vec3::ZERO });
+        let key = (dd, (Vec3::ZERO - o).dot(d));
+        if dd < 7.0 && bestv.wants(key) {
+            bestv.offer(key, Hit::Vertex { body: String::new(), point: Vec3::ZERO });
         }
     }
     // Woken snap points (a hole's centre, a line's middle) come first: right under the
@@ -7285,7 +7290,7 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, options: PickOptions<'_>) -
         .v
         .iter()
         .filter(|(_, h)| matches!(h, Hit::Vertex { body, .. } if !body.is_empty() && woken_body.is_some_and(|w| w != body)))
-        .map(|x| x.0)
+        .map(|x| x.0.0)
         .fold(f32::INFINITY, f32::min);
     let (woken, behind_points): (Vec<_>, Vec<_>) = crate::snap_wake::hits(app, proj, pos)
         .into_iter()
