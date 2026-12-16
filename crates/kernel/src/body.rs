@@ -113,11 +113,14 @@ pub struct FaceOrderTies {
 impl Body {
     /// A body with `held` (or a mesh) and nothing else set.
     pub(crate) fn bare(held: Option<std::sync::Arc<dyn HeldBody>>, mesh: Option<std::sync::Arc<crate::meshbody::TriMesh>>) -> Body {
-        // The size from scx's own box (each entity grown by its accuracy): cheap, and what the
-        // tolerances scale with. The tight box is measured when asked ([`Body::exact_bounds`]).
+        // The size the tolerances scale with (a display chord is a thousandth of it): scx's
+        // `Brep::span`, the pin's measure (the box of the vertices and of points along each edge),
+        // not scx's bounding box, which grows each face by its accuracy (a circle's control net)
+        // and so planned a coarser display than the pin's (sc-911 G17, scx PF4710/MTS1). The tight
+        // box is measured when asked ([`Body::exact_bounds`]).
         let scx = held.as_deref().and_then(|h| h.as_any().downcast_ref::<crate::scx::ScxBody>());
         let size = match scx {
-            Some(b) => b.brep().bounding_box().map_or(0.0, |e| (e.max() - e.min()).length()),
+            Some(b) => b.brep().span(),
             // Another kernel's body: the box its kernel gives, so its size needs no handover.
             None => held.as_deref().and_then(HeldBody::bounds).map_or(0.0, |[lo, hi]| Vec3::new(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]).length()),
         };
