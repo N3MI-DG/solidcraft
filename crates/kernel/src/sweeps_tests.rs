@@ -1446,7 +1446,6 @@ fn a_loft_from_a_blob_to_a_folded_outline_does_not_pass_through_itself() {
 /// circle's tangent would have to stay within 180° of both ends of that 450° swing), so the
 /// walls fold through themselves for every pairing. The loft is refused, saying so.
 #[test]
-#[ignore = "scx PF5005: a loft whose walls fold for every start is built, not refused (was: scx gap: scx's loft does not refuse walls that fold through themselves for every start (main's 'would fold through themselves between sec...)"]
 fn a_loft_whose_walls_fold_for_every_start_is_refused() {
     let circle: Vec<[f64; 2]> = (0..24).map(|k| f64::from(k) * TAU / 24.0).map(|a| [100.0 * a.det_cos(), 100.0 * a.det_sin()]).collect();
     // The outline: an arc from 40° to 320°, then into the slot along its outer wall and back out
