@@ -152,12 +152,18 @@ pub(crate) fn shell(b: &Body, open: &[Vec3], thickness: f64) -> Result<Body> {
             // A certified run of the same shell follows: its refusal is the one shown, so no
             // thinner wall is tried for this one (each is a whole shell).
             if crate::rigor::certified_retry_follows() {
-                return Err(first);
+                return Err(shell_said(first));
             }
-            Err(thinner_shell_hint(thickness, largest, cause, first, |t| attempt(t).is_ok()))
+            Err(shell_said(thinner_shell_hint(thickness, largest, cause, first, |t| attempt(t).is_ok())))
         }
-        Err(e) => Err(refused("shell", Some(thickness), e)),
+        Err(e) => Err(shell_said(refused("shell", Some(thickness), e))),
     }
+}
+
+/// The shell's refusal `e`, its words kept with the shell's failure code ([`crate::failure::said`]).
+fn shell_said(e: KernelError) -> KernelError {
+    crate::failure::said(&e.to_string());
+    e
 }
 
 /// The name of scx's shell error, for its failure code.

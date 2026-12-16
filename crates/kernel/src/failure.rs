@@ -16,6 +16,9 @@ use std::cell::RefCell;
 
 thread_local! {
     static TRANSLATED: RefCell<Option<(crate::KernelError, ErrorCode)>> = const { RefCell::new(None) };
+    /// The words of the error the last failed call became, with that call's code: what
+    /// [`code_in`] reads an error's text against, so only an error carrying them takes the code.
+    static WORDS: RefCell<Option<(String, ErrorCode)>> = const { RefCell::new(None) };
 }
 
 /// A failed kernel call's code as data to keep and send: the call (`"blend"`), the kernel's
@@ -115,6 +118,7 @@ pub fn corner_edges_not_computed(code: &ErrorCode) -> bool {
 pub fn clear() {
     let _ = crate::route::runtime::take_failure_code();
     let _ = TRANSLATED.try_with(|entry| entry.replace(None));
+    let _ = WORDS.try_with(|w| w.replace(None));
 }
 
 /// The code of the last kernel call that failed on this thread since [`clear`]: for work that
@@ -128,11 +132,25 @@ pub fn last() -> Option<ErrorCode> {
 }
 
 /// The code of the last kernel call that failed on this thread, for `error` (an error's text, as
-/// the application words it): the failure `error` was made from. scx keeps no words with a code,
-/// so any error that has words takes the last code.
+/// the application words it): only where `error` carries, word for word, the words that call's
+/// failure became ([`said`], [`remember`]), so the failure `error` was made from. An error the
+/// work met after it recovered from that call (unrelated input, say) takes no code (sc-911 G1
+/// [116]).
 #[must_use]
 pub fn code_in(error: &str) -> Option<ErrorCode> {
-    if error.is_empty() { None } else { last() }
+    WORDS
+        .try_with(|w| w.borrow().as_ref().filter(|(words, _)| !words.is_empty() && error.contains(words.as_str())).map(|(_, code)| code.clone()))
+        .ok()
+        .flatten()
+}
+
+/// Keeps `words`, the words the last failed call's failure became, with that call's code
+/// ([`last`]): an error carrying them is that failure ([`code_in`]). Nothing is kept when no
+/// call has failed since [`clear`].
+pub(crate) fn said(words: &str) {
+    if let Some(code) = last() {
+        let _ = WORDS.try_with(|w| w.replace(Some((words.to_owned(), code))));
+    }
 }
 
 /// The code associated with this error, including an adapter's translated refusal.
@@ -147,6 +165,9 @@ pub fn code_for(error: &crate::KernelError) -> Option<ErrorCode> {
 
 /// Associate a translated error with a code captured before changing its wording.
 pub(crate) fn remember(error: crate::KernelError, code: Option<ErrorCode>) -> crate::KernelError {
+    if let Some(code) = &code {
+        let _ = WORDS.try_with(|w| w.replace(Some((error.to_string(), code.clone()))));
+    }
     let _ = TRANSLATED.try_with(|entry| entry.replace(code.map(|code| (error.clone(), code))));
     error
 }

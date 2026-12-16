@@ -76,6 +76,16 @@ fn geometric(cause: &TraceError) -> bool {
 /// distances rather than one size.
 pub(super) fn sort(what: &str, scale: bool, e: &InsertError) -> Refusal {
     crate::failure::record_blend(e);
+    let refusal = sorted(what, scale, e);
+    // The words this failure becomes, kept with its code: only an error carrying them is it.
+    if let Refusal::TooLarge { why, .. } | Refusal::TooSmall(why) | Refusal::Refused(why) | Refusal::Unported(why) | Refusal::Exhausted(why) | Refusal::Failed(why) = &refusal {
+        crate::failure::said(why);
+    }
+    refusal
+}
+
+/// [`sort`]'s refusal, before its words are kept.
+fn sorted(what: &str, scale: bool, e: &InsertError) -> Refusal {
     // scx's plan row stays in the log and the failure's code, never in the user's words.
     if let Some(row) = e.row() {
         log::info!("scx refused the {what} ({}, row {row}): {e}", e.name());
