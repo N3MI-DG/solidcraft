@@ -423,6 +423,9 @@ pub fn plane_silhouettes(
             let curve = match &s.curve {
                 scx_hlr::SilhouetteCurve::Line(l) => Some(Curve::Line(*l)),
                 scx_hlr::SilhouetteCurve::Circle(c) => Some(Curve::Circle(*c)),
+                // A revolution's meridian turned onto its outline (seen square to its axis):
+                // projected as the spline it is.
+                scx_hlr::SilhouetteCurve::Spline(c) => Some(Curve::Nurbs(std::sync::Arc::clone(c))),
                 _ => None,
             };
             if let Some(curve) = curve {
@@ -543,6 +546,17 @@ pub fn drop_coincident(geom: Vec<OutlinePiece>, tol: f64) -> Vec<OutlinePiece> {
 /// `tol` times (1 + its size); `None` when none of them cuts it.
 pub fn split_spline_at(spline: &PlanarSpline, at: &[Vec2], tol: f64) -> Result<Option<Vec<PlanarSpline>>, ProjectionRefused> {
     scx_planar::split_spline_at(spline, &points2(at), tol).map_err(refused)
+}
+
+/// A rational quadratic spline whose inner knots are all double (a circle's stretch at a
+/// slant), as its conic spans (`scx_planar::tidy::conic_spans`); `None` for any other spline.
+pub fn conic_spans(spline: &PlanarSpline) -> Option<Vec<Seg2>> {
+    let spans = scx_planar::tidy::conic_spans(spline)?;
+    let mut out = Vec::new();
+    for s in &spans {
+        out.extend(crate::prism::loose::segment(s).ok()?);
+    }
+    Some(out)
 }
 
 #[cfg(test)]

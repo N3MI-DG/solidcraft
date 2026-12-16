@@ -630,8 +630,9 @@ pub fn spline(degree: usize, knots: &[f64], control: &[[f64; 2]]) -> Result<Spli
 }
 
 /// Planar Bézier `pieces` of one degree, each starting where the one before ends, joined into
-/// one spline (each joint a knot of multiplicity `degree`: the same curve) with the joints it
-/// does not need taken out, each point within `tolerance` of where it was
+/// one spline (each piece over the knot width that keeps the speed through its joint, as the
+/// pin's `sweep::join_profile_pieces`: `scx_make::loft::joined_pieces`; the same curve) with the
+/// joints it does not need taken out, each point within `tolerance` of where it was
 /// (`scx_nurbs::NurbsCurve::without_smooth_joints`).
 ///
 /// # Errors
@@ -642,15 +643,35 @@ pub fn join_bezier_pieces(pieces: &[Vec<[f64; 2]>], tolerance: f64) -> Result<Sp
     if degree == 0 || pieces.iter().any(|p| p.len() != degree + 1) {
         return Err(refused("the pieces are not all Bézier spans of one degree"));
     }
-    let mut points: Vec<[f64; 2]> = first.clone();
-    let mut knots: Vec<f64> = vec![0.0; degree + 1];
-    for (i, piece) in pieces.iter().enumerate().skip(1) {
-        knots.extend(std::iter::repeat_n(i as f64, degree));
-        points.extend(piece.iter().skip(1).copied());
-    }
-    knots.extend(std::iter::repeat_n(pieces.len() as f64, degree + 1));
-    let joined = spline(degree, &knots, &points)?;
-    joined.without_smooth_joints(tolerance).map(|r| r.curve).map_err(refused)
+    // Each piece over the width that keeps the speed through its joint (the pin's
+    // `sweep::join_profile_pieces`, scx `loft::joined_pieces`), so a smooth joint comes out.
+    let unit = KnotVector::new(degree, [vec![0.0; degree + 1], vec![1.0; degree + 1]].concat()).map_err(refused)?;
+    let placed = pieces
+        .iter()
+        .map(|p| NurbsCurve::new(unit.clone(), p.iter().map(|q| [q[0], q[1], 0.0]).collect(), None).map_err(refused))
+        .collect::<Result<Vec<NurbsCurve<3>>, _>>()?;
+    let joined = scx_make::loft::joined_pieces(&placed, tolerance).map_err(refused)?;
+    let flat = spline(degree, joined.knots(), &joined.points().iter().map(|q| [q[0], q[1]]).collect::<Vec<_>>())?;
+    flat.without_smooth_joints(tolerance).map(|r| r.curve).map_err(refused)
+}
+
+/// Loose planar Bézier `pieces` of one degree sorted into the chains that run on smoothly
+/// (`scx_nurbs::bezier_chain::chains`: ends within `tolerance`, tangents within about a
+/// microradian, never round a corner), each chain joined as [`join_bezier_pieces`] joins it.
+/// Each chain is its pieces in order, each with whether it runs backwards, and its curve.
+#[must_use]
+pub fn join_bezier_chains(pieces: &[Vec<[f64; 2]>], tolerance: f64) -> Vec<(Vec<(usize, bool)>, Result<Spline, CurveRefused>)> {
+    scx_nurbs::bezier_chain::chains(pieces, tolerance)
+        .into_iter()
+        .map(|chain| {
+            let run: Vec<Vec<[f64; 2]>> = chain
+                .iter()
+                .filter_map(|m| pieces.get(m.piece).map(|p| if m.backwards { p.iter().rev().copied().collect() } else { p.clone() }))
+                .collect();
+            let curve = join_bezier_pieces(&run, tolerance);
+            (chain.into_iter().map(|m| (m.piece, m.backwards)).collect(), curve)
+        })
+        .collect()
 }
 
 /// The spline's degree.

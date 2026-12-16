@@ -4619,14 +4619,14 @@ fn exact_silhouette_traced(body: &crate::ModelBody, plane: &Plane) -> Option<Vec
         edges.extend(tidied(geom, true)?);
     }
     let mut sils = Vec::new();
+    let mut exact_runs = Vec::new();
     let mut chord: f64 = 0.0;
     for s in sil.curves {
         chord = chord.max(s.deviation);
         if !s.exact.is_empty() {
-            sils.extend(tidied(projection_links(s.exact).ok()?, false)?);
+            exact_runs.extend(tidied(projection_links(s.exact).ok()?, false)?);
             continue;
         }
-        // SCX-MERGE: main reads an exact spline silhouette (a revolved spline's turned profile, #27331) exactly and joins its Bézier runs (join_bezier_chains); our plane_silhouettes has no exact spline images, so these are fitted to their points
         for pts in s.points {
             // A traced silhouette along an edge already in the outline (a round's end, where the
             // view grazes the round) is that edge.
@@ -4640,12 +4640,15 @@ fn exact_silhouette_traced(body: &crate::ModelBody, plane: &Plane) -> Option<Vec
             }
         }
     }
+    // Exact silhouettes whose cubic Bézier pieces run on into each other (a revolved spline's
+    // profile, one piece per face) are one spline again (the pin's joined_cubic_runs).
+    sils.extend(joined_cubic_links(exact_runs, (size * 1e-9).max(1e-9)));
     // A silhouette ends where it meets an edge, on the face's trim: within its chords of the
     // edge's own end there. Edges come first, so their exact ends are the ones kept.
     let mut out = edges;
     out.extend(sils);
     meet_at_shared_ends(&mut out, 8.0 * chord + size * 1e-7);
-    Some(without_coincident(out, (size * 1e-9).max(1e-7)))
+    Some(outline_drawn_once(out, (size * 1e-9).max(1e-7)))
 }
 
 /// `geom` tidied by the kernel (`stretch`: as an edge's stretch, its points dropped; else as a
@@ -4654,6 +4657,9 @@ fn exact_silhouette_traced(body: &crate::ModelBody, plane: &Plane) -> Option<Vec
 /// circle or a spline, already in its sketch form); `None` when the tidy refuses.
 fn tidied(geom: Vec<LinkGeom>, stretch: bool) -> Option<Vec<LinkGeom>> {
     let geom: Vec<LinkGeom> = if stretch { geom.into_iter().filter(|g| !matches!(g, LinkGeom::Point(_))).collect() } else { geom };
+    // A stretch of a circle at a slant is read as a rational quadratic spline with double
+    // inner knots: its conic spans (the pin's tidy_stretch, conic_spans).
+    let geom: Vec<LinkGeom> = if stretch { geom.into_iter().flat_map(conic_spans_of).collect() } else { geom };
     let Some(pieces) = geom.iter().cloned().map(outline_piece).collect::<Option<Vec<_>>>() else { return Some(geom) };
     let segs = if stretch { solidcraft_kernel::projection::tidy_stretch(pieces) } else { solidcraft_kernel::projection::tidy_silhouette(pieces) };
     segs.ok()?.iter().map(LinkGeom::from_seg).collect()
@@ -4683,6 +4689,105 @@ fn near_piece(g: &LinkGeom, p: Vec2, tol: f64) -> bool {
         }
         other => outline_piece(other.clone()).is_some_and(|piece| solidcraft_kernel::projection::near(&piece, p, tol)),
     }
+}
+
+/// The outline's pieces drawn once, as the pin's `drop_coincident`: lines on one line become
+/// the stretches they cover together (`solidcraft_kernel::projection::drop_coincident`, scx's
+/// `scx_hlr::drop_coincident`), first; the other pieces then, each that coincides with one
+/// before it left out ([`without_coincident`]). A chamfer's end, seen square to the wall it
+/// stops on, is a short line on the wall's top edge: one line with it, as at the pin.
+fn outline_drawn_once(geom: Vec<LinkGeom>, tol: f64) -> Vec<LinkGeom> {
+    use solidcraft_kernel::projection::OutlinePiece as Piece;
+    let p = |v: Vec2| scx_num::vector2d::Point2::new(v.x, v.y);
+    let v = |q: scx_num::vector2d::Point2| Vec2::new(q.x, q.y);
+    let (lines, rest): (Vec<LinkGeom>, Vec<LinkGeom>) = geom.into_iter().partition(|g| matches!(g, LinkGeom::Line(..)));
+    let lines = lines.into_iter().filter_map(|g| match g {
+        LinkGeom::Line(a, b) => Some(Piece::Line { start: p(a), end: p(b) }),
+        _ => None,
+    });
+    let mut out: Vec<LinkGeom> = solidcraft_kernel::projection::drop_coincident(lines.collect(), tol)
+        .into_iter()
+        .filter_map(|c| match c {
+            Piece::Line { start, end } => Some(LinkGeom::Line(v(start), v(end))),
+            _ => None,
+        })
+        .collect();
+    out.extend(without_coincident(rest, tol));
+    out
+}
+
+/// A rational quadratic spline with double inner knots (a circle's stretch read at a slant) as
+/// its conic spans ([`solidcraft_kernel::projection::conic_spans`]); any other piece, or one the
+/// kernel does not cut, as it came.
+fn conic_spans_of(g: LinkGeom) -> Vec<LinkGeom> {
+    let LinkGeom::Spline { pts, control: true, degree: 2, periodic: false, nurbs: Some(n) } = &g else { return vec![g] };
+    let Ok(kv) = scx_nurbs::KnotVector::new(2, n.knots.clone()) else { return vec![g] };
+    let weights = (!n.weights.is_empty()).then(|| n.weights.clone());
+    let Ok(curve) = scx_nurbs::NurbsCurve::new(kv, pts.iter().map(|p| [p.x, p.y]).collect(), weights) else { return vec![g] };
+    match solidcraft_kernel::projection::conic_spans(&curve) {
+        Some(segs) => match segs.iter().map(LinkGeom::from_seg).collect::<Option<Vec<_>>>() {
+            Some(links) => links,
+            None => vec![g],
+        },
+        None => vec![g],
+    }
+}
+
+/// `geom` with the runs of cubic Bézier pieces that run on into each other one spline: the
+/// pieces handed to the kernel loose, which sorts them into the chains that run on smoothly and
+/// joins each ([`solidcraft_kernel::curves::join_bezier_chains`]). A spline whose every interior
+/// knot is held three times is its Bézier pieces. Other pieces stay as they are; a chain of one
+/// piece, or one the kernel does not join, stays its Bézier pieces. The pin's
+/// `joined_cubic_runs`, on link geometry.
+fn joined_cubic_links(geom: Vec<LinkGeom>, tol: f64) -> Vec<LinkGeom> {
+    let beziers = |g: &LinkGeom| -> Option<Vec<Vec<[f64; 2]>>> {
+        let LinkGeom::Spline { pts, control: true, degree: 3, periodic: false, nurbs } = g else { return None };
+        let n = pts.len();
+        if n < 4 || (n - 1) % 3 != 0 {
+            return None;
+        }
+        let knots: Vec<f64> = match nurbs {
+            Some(k) if k.weights.iter().all(|w| *w == 1.0) => k.knots.clone(),
+            Some(_) => return None,
+            None if n == 4 => vec![0., 0., 0., 0., 1., 1., 1., 1.],
+            None => return None,
+        };
+        let held_three = |k: &[f64]| k.windows(2).all(|w| w[0] == w[1]);
+        let chain = knots.len() == n + 4 && held_three(&knots[..4]) && held_three(&knots[n..]) && knots[4..n].chunks(3).all(|k| k.len() == 3 && held_three(k));
+        chain.then(|| (0..(n - 1) / 3).map(|i| (0..4).map(|j| [pts[3 * i + j].x, pts[3 * i + j].y]).collect()).collect())
+    };
+    let mut out = Vec::new();
+    let mut loose: Vec<Vec<[f64; 2]>> = Vec::new();
+    // A piece that was a whole spline of one span, kept as it came where it joins nothing.
+    let mut whole: Vec<Option<LinkGeom>> = Vec::new();
+    for g in geom {
+        match beziers(&g) {
+            Some(run) => {
+                let one = run.len() == 1;
+                loose.extend(run);
+                whole.resize(loose.len() - 1, None);
+                whole.push(one.then_some(g));
+            }
+            None => out.push(g),
+        }
+    }
+    let v = |p: &[f64; 2]| Vec2::new(p[0], p[1]);
+    for (pieces, curve) in solidcraft_kernel::curves::join_bezier_chains(&loose, tol) {
+        match curve {
+            Ok(c) if pieces.len() > 1 => out.push(LinkGeom::Spline {
+                pts: c.points().iter().map(v).collect(),
+                control: true,
+                degree: 3,
+                periodic: false,
+                nurbs: Some(solidcraft_sketch::Nurbs { knots: c.knots().to_vec(), weights: Vec::new() }),
+            }),
+            _ => out.extend(pieces.iter().filter_map(|(i, _)| match whole.get(*i).cloned().flatten() {
+                Some(g) => Some(g),
+                None => loose.get(*i).map(|b| LinkGeom::Spline { pts: b.iter().map(v).collect(), control: true, degree: 3, periodic: false, nurbs: None }),
+            })),
+        }
+    }
+    out
 }
 
 /// `geom` with each piece that coincides within `tol` with one before it left out: the same kind,
@@ -4799,7 +4904,7 @@ fn closed_by_silhouettes(body: &crate::ModelBody, plane: &Plane, face: usize, ge
         if s.face != face || s.exact.is_empty() {
             continue;
         }
-        // SCX-MERGE: our plane_silhouettes gives exact images for lines and circles only; main also reads a free-form face's exact spline silhouette here (#27331) and reaches its trim chords
+        // SCX-MERGE: our plane_silhouettes gives exact images for lines, circles and a revolution's turned meridian (sc-911 G4); main also reads a free-form (NURBS) face's exact spline silhouette here (#27331; scx PF4680) and reaches its trim chords
         let Some(pieces) = projection_links(s.exact).ok().and_then(|g| tidied(g, false)) else { continue };
         if whole {
             sides.extend(pieces);
