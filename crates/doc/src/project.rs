@@ -1956,6 +1956,102 @@ fn recover_old_extruded_rim(
     candidates.next().filter(|_| candidates.next().is_none())
 }
 
+/// How far (mm) a curve a saved projection link holds may lie from the fresh reading of the same
+/// edge and still be told to be it by its shape alone, where no edge name identifies it
+/// (decision 65, sc-911 [134], Brett's D39). Designs saved by the pin hold the rims of a coil cut
+/// as the pin's kernel read them: it built a coil's walls as control nets within pitch x 1e-4 of
+/// the true screw (`smlib_sweeps::screw`), 8e-3 mm at the 80 mm pitch of the coils such designs
+/// hold, and a rim is where those nets meet the face. scx reads the rim on the exact screw (its
+/// end on the rod's circle in closed form, to 2e-6), so a held rim lies within the net's reach of
+/// the fresh one, and where it ends on another curve almost tangent to it, its end slides along
+/// that curve (3.08e-3 mm in `coil-cap-rims-0.51.2.sc`): within the same 8e-3. The match is by
+/// the whole curve both ways, never its ends alone, and a curve two fresh curves answer is
+/// matched to neither.
+const SAVED_SHAPE_REACH: f64 = 8e-3;
+
+/// The most curves a link may hold for [`saved_curves_by_shape`] to look at it.
+const SAVED_SHAPE_MAX_CURVES: usize = 64;
+
+/// Which held curve of link `id` each curve of `geom` is, by its shape (held index in
+/// [`Sketch::link_curves`] order, index in `geom`), where no edge name identifies them and the
+/// kernel reads a spline the link holds as another curve: every held curve answered by exactly one
+/// fresh curve of its kind within [`SAVED_SHAPE_REACH`] and every fresh curve taken (decision 65).
+/// The link then keeps its curves' ids and takes the fresh, exact geometry, so a profile picked by
+/// those ids is still found and the curves meeting a rim move to its fresh ends. `None` when a name
+/// identifies any curve, when every fresh spline is one the link holds (the readings agree, and
+/// the usual matching keeps them), and when any curve has no answer or two.
+fn saved_curves_by_shape(sk: &Sketch, id: &str, geom: &[LinkGeom], names: &[String]) -> Option<Vec<(usize, usize)>> {
+    let held_names = sk.link(id).map(|l| l.curve_edges.clone()).unwrap_or_default();
+    if names.iter().chain(&held_names).any(|n| !n.is_empty()) {
+        return None;
+    }
+    let held: Vec<LinkGeom> = sk.link_curves(id).into_iter().map(|ci| sk.curve_link_geom(ci)).collect::<Option<_>>()?;
+    if held.len() != geom.len() || held.is_empty() || held.len() > SAVED_SHAPE_MAX_CURVES {
+        return None;
+    }
+    let spline = |g: &LinkGeom| matches!(g, LinkGeom::Spline { .. });
+    if !geom.iter().any(|g| spline(g) && !held.contains(g)) {
+        return None;
+    }
+    let mut taken = vec![false; geom.len()];
+    let mut out = Vec::with_capacity(held.len());
+    for (k, h) in held.iter().enumerate() {
+        let mut answers = geom.iter().enumerate().filter(|(_, g)| same_shape_within(h, g, SAVED_SHAPE_REACH));
+        let (Some((j, _)), None) = (answers.next(), answers.next()) else { return None };
+        if std::mem::replace(taken.get_mut(j)?, true) {
+            return None;
+        }
+        out.push((k, j));
+    }
+    taken.iter().all(|t| *t).then_some(out)
+}
+
+/// Whether `a` and `b` are one curve within `reach` mm: of one kind, lines and arcs with their
+/// ends (either way along a line) and an arc's centre and radius within it, a circle's centre and
+/// radius, and a control spline's ends within it either way and every point of each, sampled
+/// densely, within it of the other (see [`spline_reaches`]). Any other kind is not matched.
+fn same_shape_within(a: &LinkGeom, b: &LinkGeom, reach: f64) -> bool {
+    let near = |p: Vec2, q: Vec2| p.dist(q) <= reach;
+    match (a, b) {
+        (LinkGeom::Line(a0, a1), LinkGeom::Line(b0, b1)) => (near(*a0, *b0) && near(*a1, *b1)) || (near(*a0, *b1) && near(*a1, *b0)),
+        (LinkGeom::Circle(c, r), LinkGeom::Circle(d, q)) => near(*c, *d) && (r - q).abs() <= reach,
+        (LinkGeom::Arc { c, a: a0, b: a1 }, LinkGeom::Arc { c: d, a: b0, b: b1 }) => {
+            near(*c, *d) && (a0.dist(*c) - b0.dist(*d)).abs() <= reach && near(*a0, *b0) && near(*a1, *b1)
+        }
+        (
+            LinkGeom::Spline { pts: ap, control: true, degree: ad, periodic: false, nurbs: Some(an) },
+            LinkGeom::Spline { pts: bp, control: true, degree: bd, periodic: false, nurbs: Some(bn) },
+        ) => {
+            let (Some(a0), Some(a1), Some(b0), Some(b1)) = (ap.first(), ap.last(), bp.first(), bp.last()) else { return false };
+            let ends = (near(*a0, *b0) && near(*a1, *b1)) || (near(*a0, *b1) && near(*a1, *b0));
+            ends && spline_reaches((ap, *ad, an), (bp, *bd, bn), reach) && spline_reaches((bp, *bd, bn), (ap, *ad, an), reach)
+        }
+        _ => false,
+    }
+}
+
+/// Points of the spline `from` sampled at each spline: how many, and how many the other is read
+/// as a polyline at (a chord of a rim tens of mm long sags well under a micrometre at that count).
+const SHAPE_SAMPLES: (u32, u32) = (256, 4096);
+
+/// Whether every sampled point of spline `from` lies within `reach` of spline `to` (read as a
+/// dense polyline). `false` when either cannot be evaluated.
+fn spline_reaches(from: (&[Vec2], u8, &solidcraft_sketch::Nurbs), to: (&[Vec2], u8, &solidcraft_sketch::Nurbs), reach: f64) -> bool {
+    let sample = |(p, d, n): (&[Vec2], u8, &solidcraft_sketch::Nurbs), count: u32| -> Option<Vec<Vec2>> {
+        (0..=count).map(|i| n.point(p, d, f64::from(i) / f64::from(count))).collect()
+    };
+    let (Some(points), Some(line)) = (sample(from, SHAPE_SAMPLES.0), sample(to, SHAPE_SAMPLES.1)) else { return false };
+    points.iter().all(|q| {
+        line.windows(2).any(|w| {
+            let &[a, b] = w else { return false };
+            let ab = b - a;
+            let len2 = ab.dot(ab);
+            let t = if len2 > 0.0 { ((*q - a).dot(ab) / len2).clamp(0.0, 1.0) } else { 0.0 };
+            (a + ab * t).dist(*q) <= reach
+        })
+    })
+}
+
 /// How far (times 1 + the spline's size) a held spline may lie from a fresh reading and still be
 /// it with more knot copies: a removed copy moves the curve by at most 1e-12 (1 + size) (solidcore's
 /// `EFF_ZERO`, certified), and a rim has hundreds; an edge an edit moved lies well outside.
@@ -3526,6 +3622,9 @@ pub(crate) fn refresh_sketch_links_with(
                     }
                     let geom = saved_spline_copies(sk, &l.id, geom);
                     let (geom, edge_names, pieces) = saved_spline_pieces(sk, &l.id, geom, &r.edge_names);
+                    // A link no name identifies, whose rims the kernel now reads as other curves
+                    // (decision 65): its curves are told by their shape.
+                    let pieces = if pieces.is_empty() { saved_curves_by_shape(sk, &l.id, &geom, &edge_names).unwrap_or_default() } else { pieces };
                     // Match a face by its saved model-edge names while retaining the occurrence
                     // motion and the exact list of constraints a rebuild removed.
                     if renew {
