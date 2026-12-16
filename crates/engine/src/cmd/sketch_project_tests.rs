@@ -1778,7 +1778,13 @@ fn off_the_plate(p: [f64; 2]) -> f64 {
 fn noisy_mount(amp: f64) -> Session {
     let mut src = Session::default();
     mount(&mut src);
-    let mesh = src.model.state().bodies[0].body.mesh(&solidcraft_kernel::MeshTolerance::chord(0.01)).unwrap();
+    // Test change (round 25, scx PF4764; decision 42): the scan is the part's sampled display
+    // mesh, the mesh it is drawn with, faces sized and lines split along curved faces as a scan of
+    // the part is, as the pin's one display mesher gave `Body::mesh`. scx's reference mesh
+    // (`Body::mesh`, Prove) stays boundary-only by ruling: long sliver walls a scan never has.
+    // Every assertion is kept.
+    let display = src.model.state().bodies[0].body.sampled_display(&solidcraft_kernel::MeshTolerance::chord(0.01)).unwrap();
+    let mesh = display.drawing_mesh();
     let jitter = |p: solidcraft_values::Vec3, axis: f64| {
         let x = (p.x * 12.9898 + p.y * 78.233 + p.z * 37.719 + axis * 4.581).det_sin() * 43758.5453;
         (x - x.floor()) * 2.0 - 1.0
