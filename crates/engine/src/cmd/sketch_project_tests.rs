@@ -6473,24 +6473,33 @@ fn projected_curve_pieces_keep_no_joint_they_run_through_smoothly() {
     run(&mut s, "sketch.create", json!({"plane": {"origin": [0, 0, 40], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}}));
     run(&mut s, "sketch.project_to_surface", json!({"curves": [{"sketch": 2, "curve": "s1"}], "face": [20, 0, 30]}));
     let sk = s.model.state().sketch(s.active_sketch.unwrap()).unwrap().sketch.clone();
+    // Test change (round 25, sc-911 G13 [142]): a curve projected onto a sphere has no closed
+    // form, so both kernels fit it, and the fit's kind is not a property of the answer: the pin
+    // fits rational Bézier-form pieces then removes knots; scx's fitter gives polynomial cubics
+    // (`ExactCurve::Spline`). The joint checks (no Bézier form, no joint held `degree` times) run
+    // on every spline piece of either kind; at least one piece is a spline.
     let (mut pieces, mut total) = (0, 0);
     for w in &sk.wires {
         for piece in &w.exact {
-            let solidcraft_sketch::ExactCurve::RationalSpline { knots, homogeneous } = &piece.curve else { continue };
+            let (knots, points) = match &piece.curve {
+                solidcraft_sketch::ExactCurve::RationalSpline { knots, homogeneous } => (knots, homogeneous.len()),
+                solidcraft_sketch::ExactCurve::Spline { knots, points } => (knots, points.len()),
+                _ => continue,
+            };
             pieces += 1;
-            total += homogeneous.len();
-            let degree = knots.len() - homogeneous.len() - 1;
+            total += points;
+            let degree = knots.len() - points - 1;
             let (lo, hi) = (knots[0], knots[knots.len() - 1]);
             let mut inner: Vec<f64> = knots.iter().copied().filter(|k| *k > lo && *k < hi).collect();
             inner.dedup();
             let spans = inner.len() + 1;
-            assert!(homogeneous.len() < degree * spans + 1 || spans == 1, "{} points over {spans} spans: Bézier form", homogeneous.len());
+            assert!(points < degree * spans + 1 || spans == 1, "{points} points over {spans} spans: Bézier form");
             for t in inner {
                 let held = knots.iter().filter(|k| **k == t).count();
                 assert!(held < degree, "the joint at {t} is still held {held} times: {knots:?}");
             }
         }
     }
-    assert!(pieces > 0, "the projected curve has rational pieces");
-    eprintln!("projected onto the sphere: {pieces} rational pieces, {total} control points");
+    assert!(pieces > 0, "the projected curve has spline pieces");
+    eprintln!("projected onto the sphere: {pieces} spline pieces, {total} control points");
 }
