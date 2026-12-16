@@ -1054,7 +1054,13 @@ fn revolved_sheet(
         let frame = scx_num::frame::Frame::new(xp(o), xv(n), xv(x)).ok_or_else(|| invalid("revolve frame"))?;
         // The chain as it stands `start` round, where the sheet passes through it.
         let round = |v: Vec3, point: bool| if point { crate::build::rotate_about(v, o, y, start) } else { crate::build::rotate_about(v, Vec3::ZERO, y, start) };
-        sides.extend(sides_of(plane, chain, base, false, round));
+        if face {
+            sides.extend(sides_of(plane, chain, base, false, round));
+        } else {
+            // The pin's turn axis k: the frame's y, against it for a negative sweep.
+            let k = if sweep < 0.0 { y * -1.0 } else { y };
+            sides.extend(legacy_revolve_sides(plane, chain, base, (axis_origin, d), k, round));
+        }
         let to_frame = |p: Vec2| {
             let w = plane.to_world(p) - o;
             Vec2::new(w.dot(x), w.dot(y))
@@ -1079,7 +1085,53 @@ fn revolved_sheet(
         base += chain.len();
         pieces.push((made.body, roles));
     }
-    sheet_of(pieces, face.then_some(sides.as_slice()))
+    sheet_of(pieces, Some(sides.as_slice()))
+}
+
+/// The sides of the walls the pin's legacy revolve (designs saved before `faced`) gives, each
+/// along its surface's own normal there, whichever way the curve runs (sc-911 G29, scx PF4623;
+/// solidcore's raw SMLib revolve, kernel-solidcore `revolved_sheet` without `faced_by_curves`):
+/// a plane square to the axis faces against the turn axis `k`; a cylinder or cone away from the
+/// axis; a sphere or torus away from its arc's centre. Free-form walls are left as scx builds
+/// them (not probed on the pin).
+fn legacy_revolve_sides(
+    plane: &Plane,
+    chain: &[Seg2],
+    base: usize,
+    (axis_origin, d): (Vec2, Vec2),
+    k: Vec3,
+    place: impl Fn(Vec3, bool) -> Vec3,
+) -> Vec<Side> {
+    chain
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| {
+            let m = s.point_at(0.5);
+            let want = match *s {
+                Seg2::Line { a, b } => {
+                    let t = b - a;
+                    let len = (t.x * t.x + t.y * t.y).sqrt();
+                    if len <= 0.0 || !len.is_finite() {
+                        return None;
+                    }
+                    if ((t.x * d.x + t.y * d.y) / len).abs() < 1e-9 {
+                        k * -1.0
+                    } else {
+                        let w = m - axis_origin;
+                        let along = w.x * d.x + w.y * d.y;
+                        let r = w - d * along;
+                        if (r.x * r.x + r.y * r.y).sqrt() < 1e-9 {
+                            return None;
+                        }
+                        place(plane.dir_to_world(r), false)
+                    }
+                }
+                Seg2::Arc { center, .. } => place(plane.dir_to_world(m - center), false),
+                _ => return None,
+            };
+            Some((base + i, place(plane.to_world(m), true), want))
+        })
+        .collect()
 }
 
 /// A surface swept from chains of sketch segments on `plane` along a path
@@ -1429,6 +1481,40 @@ fn open_sheet(made: scx_make::Made<scx_make::loft::LoftSheet>, bases: &[usize], 
     Ok(fresh(brep, &roles, &[]))
 }
 
+/// The sides of the walls the pin's legacy loft (designs saved before `faced`) gives: SMLib's
+/// skin normal, the way across the sections crossed with the way the first section runs, the
+/// sections in solidcore's canonical order (kernel-solidcore `lofted_sheet` / `sheet_matched`
+/// without `faced_at_section`; `build::loft_reversed`: last first when the step from the first
+/// section's centre to the last's has a negative largest component; each section wound as the
+/// first). Sampled at the middle of each segment of that first section (sc-911 G29, scx PF4623).
+fn legacy_loft_sides(sections: &[(Plane, Vec<Seg2>)], closed: bool) -> Option<Vec<Side>> {
+    let centre = |(plane, segs): &(Plane, Vec<Seg2>)| {
+        let n = segs.len().max(1) as f64;
+        let sum = segs.iter().fold(Vec2::ZERO, |acc, s| acc + s.point_at(0.5));
+        plane.to_world(sum * (1.0 / n))
+    };
+    let (first, last) = (sections.first()?, sections.last()?);
+    let step = centre(last) - centre(first);
+    let big = [step.x, step.y, step.z].into_iter().max_by(|a, b| a.abs().total_cmp(&b.abs())).unwrap_or(0.0);
+    let reversed = closed && big < 0.0;
+    let (lead, next, base) = if reversed {
+        (last, sections.get(sections.len().checked_sub(2)?)?, section_bases(sections.iter().map(|(_, c)| c.len())).last().copied()?)
+    } else {
+        (first, sections.get(1)?, 0)
+    };
+    let across = centre(next) - centre(lead);
+    let (plane, segs) = lead;
+    Some(
+        segs.iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let t = plane.dir_to_world(s.derivative(0.5));
+                (base + i, plane.to_world(s.point_at(0.5)), across.cross(t))
+            })
+            .collect(),
+    )
+}
+
 /// The sides the walls of a loft face at its first section (`segs` on `plane`): its segments'
 /// directions crossed with its normal, counted counter-clockwise about the normal when `closed`
 /// (so out of the region it bounds).
@@ -1563,7 +1649,7 @@ fn lofted_sheet(
     let all_closed = sheet_sections_closed(sections)?;
     let sides = match sections.first() {
         Some((plane, segs)) if face => Some(first_section_sides(plane, segs, all_closed)),
-        _ => None,
+        _ => legacy_loft_sides(sections, all_closed),
     };
     let joins = joins.filter(|j| !j.is_empty());
     if joins.is_none() && !shape.is_plain() {
@@ -2795,9 +2881,11 @@ mod tests {
                 near(normal(&ring, p), out);
             }
         }
-        // The legacy build is scx's own facing now (solidcore's faced two walls into the square):
-        // only that it builds is asked of it.
-        revolve_sheet_legacy_sides(&Plane::XY, std::slice::from_ref(&sq.segs), Vec2::ZERO, Vec2::new(0.0, 1.0), 0.0, FRAC_PI_2).unwrap();
+        // The legacy build (designs saved before `faced`) keeps the pin's sides: solidcore faced
+        // two walls into the square (sc-911 G29, ruling 12-16 'older designs keep their sides').
+        let legacy = revolve_sheet_legacy_sides(&Plane::XY, std::slice::from_ref(&sq.segs), Vec2::ZERO, Vec2::new(0.0, 1.0), 0.0, FRAC_PI_2).unwrap();
+        let inward = walls.iter().filter(|(p, out)| normal(&legacy, *p).dot(*out) < 0.0).count();
+        assert_eq!(inward, 2, "the legacy build faces two walls into the square");
         for (a, b, side) in [((3.0, 0.0), (3.0, 1.0), 1.0), ((3.0, 1.0), (3.0, 0.0), -1.0)] {
             let wall = revolve_sheet(&Plane::XY, &[vec![line(a, b)]], Vec2::ZERO, Vec2::new(0.0, 1.0), 0.0, FRAC_PI_2).unwrap();
             near(normal(&wall, Vec3::new(3.0, 0.5, 0.0)), Vec3::new(side, 0.0, 0.0));
@@ -2875,9 +2963,9 @@ mod tests {
             let n = normal(&cone, on_cone);
             assert!(n.dot(out) > 0.999, "{a:?} to {b:?}: {n:?}");
         }
-        // The legacy build is scx's own facing now, not solidcore's inward cone: only that it
-        // builds is asked of it.
-        loft_sheet_with_rails_legacy_sides(&[(at(0.0), circle(10.0, TAU)), (at(20.0), circle(6.0, TAU))], &[], &[], crate::RailFit::Scale).unwrap();
+        // The legacy build (designs saved before `faced`) keeps the pin's inward cone (sc-911 G29).
+        let legacy = loft_sheet_with_rails_legacy_sides(&[(at(0.0), circle(10.0, TAU)), (at(20.0), circle(6.0, TAU))], &[], &[], crate::RailFit::Scale).unwrap();
+        assert!(normal(&legacy, on_cone).dot(out) < -0.999);
         let line = |a: f64, b: f64| Seg2::Line { a: Vec2::new(a, 0.0), b: Vec2::new(b, 0.0) };
         for (first, side) in [(line(0.0, 10.0), -1.0), (line(10.0, 0.0), 1.0)] {
             let strip = loft_sheet(&[(at(0.0), vec![first]), (at(5.0), vec![line(0.0, 10.0)])]).unwrap();

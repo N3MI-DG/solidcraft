@@ -6,7 +6,7 @@
 
 use scx_brep::FaceId;
 use scx_num::units::Length;
-use scx_offset::{Join, OffsetError, OffsetUnsupported, Thicken};
+use scx_offset::{Join, OffsetError, OffsetFacesError, OffsetSurfaceError, OffsetUnsupported, Part, Thicken};
 use solidcraft_values::Vec3;
 
 use crate::body::Body;
@@ -56,6 +56,19 @@ fn refused(op: &str, wall: Option<f64>, e: OffsetError) -> KernelError {
                 "{op}: a face of the result would fold round onto itself and cover the same place twice; a thinner wall or a smaller distance builds ({e})"
             ))
         }
+        // sc-911 G28 (scx PF4622): a face whose offset passes a radius of curvature of its surface,
+        // as the pin names it: a fold is its WallFolds (the largest wall that works on that side
+        // is where the radius of curvature reaches zero); a radius that reaches zero is its
+        // OffsetRefusal::Collapses at the face.
+        OffsetError::Faces(OffsetFacesError::Face { cause: OffsetSurfaceError::Collapses { part: Part::Fold { .. }, at, .. }, .. }) => {
+            KernelError::WallFolds { op: op.into(), largest: Some(at.abs()), at: None }
+        }
+        OffsetError::Faces(OffsetFacesError::Face { face, cause: OffsetSurfaceError::Collapses { at, .. } }) => KernelError::Invalid(format!(
+            "{op}: the offset is refused at face {}: its offset by {} mm collapses (a radius of curvature {} mm)",
+            face.index(),
+            mm(wall.unwrap_or(at.abs())),
+            mm(at.abs())
+        )),
         OffsetError::Stopped => KernelError::Failed(format!("{op}: cancelled")),
         OffsetError::Unsupported(why) => KernelError::Failed(format!("not supported yet: {op}: {why}")),
         e => KernelError::Failed(format!("{op}: {e}")),
