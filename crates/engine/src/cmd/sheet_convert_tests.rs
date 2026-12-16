@@ -2268,13 +2268,30 @@ fn converted_plate_side_accepts_an_exact_face_sketch_attachment() {
         // scx's box lists its faces bottom, top, then the sides from y = 0: the y = 0 side is 2.
         (false, json!({"face": [100, 0, 1.75], "body": "Body1", "index": 2})),
         (true, json!({"face": [100, 50, 3], "body": "Body1", "index": 1})),
-        (true, json!({"face": [100, 0, 1.75], "body": "Body1", "index": 4})),
+        // Test change (round 25, scx sc-911 G32 [95]): the pin's convert listed the y = 0 side as
+        // face 4, the index the report's pick carried; scx's converted plate lists it elsewhere.
+        // A pick carries the index of the face under its point, so this one takes the index the
+        // converted body gives its y = 0 side (`null` is filled in below).
+        (true, json!({"face": [100, 0, 1.75], "body": "Body1", "index": null})),
     ] {
         let mut s = Session::default();
         run(&mut s, "solid.box", json!({"length": 200, "width": 100, "height": 3, "body_name": "Body1"}));
         if convert {
             // The default sheet rule is part of the reproduction.
             run(&mut s, "sheet.convert", json!({"body": "Body1", "face": [100, 50, 3]}));
+        }
+        let mut pick = pick;
+        if pick["index"].is_null() {
+            let faces = run(&mut s, "model.faces", json!({"body": "Body1"}));
+            let side: Vec<u64> = faces["faces"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|f| f["plane_normal"].as_array().is_some_and(|n| n.len() == 3 && (n[1].as_f64().unwrap() + 1.0).abs() < 1e-9))
+                .filter_map(|f| f["index"].as_u64())
+                .collect();
+            let [side] = side.as_slice() else { panic!("one face faces -y: {faces}") };
+            pick["index"] = json!(side);
         }
         let made = run(&mut s, "sketch.create", json!({"plane": pick}));
         assert_eq!(made["attachment"], json!("exact_face"), "{made}");

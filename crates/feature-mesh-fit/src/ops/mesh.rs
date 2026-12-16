@@ -149,11 +149,18 @@ mod tests {
         // A closed pyramid with a base folded over a narrow triangle on the base plane.
         let positions = [[0., 0., 0.], [5., 8., 0.], [10., 0., 0.], [5., 1e-5, 0.], [5., 4., 6.]].map(|[x, y, z]| Vec3::new(x, y, z));
         let triangles = [[0, 2, 3], [0, 1, 2], [1, 0, 4], [2, 1, 4], [3, 2, 4], [0, 3, 4]];
-        let Err(Error::Mesh(reason)) = reconstruct_mesh(&positions, &triangles, 0.05) else {
-            panic!("the sliver must be refused");
-        };
-        // The words are scx's own now (the old ones named solidcore's validity check).
-        assert!(!reason.is_empty() && !reason.contains("rebuilt face"), "{reason}");
+        // Test change (round 25, scx sc-911 G14 [182], PF4610): the pin refused the sliver (its
+        // check failed on the folded base). The two base triangles lie in one plane and face
+        // opposite ways, so where they overlap they cancel: the base is the large triangle
+        // (area 40) less the sliver (area 10 x 1e-5 / 2 = 5e-5), a concave quadrilateral, and
+        // the solid is the pyramid on it, apex 6 above. scx cancels the fold exactly and builds
+        // that valid body (best for users over the pin's refusal). Its volume is the base's
+        // area times 6 / 3: 80 less at most the sliver's 1e-4 (the sliver's tip lies within the
+        // model's resolution of the base edge, so it may be kept or merged).
+        let fitted = reconstruct_mesh(&positions, &triangles, 0.05).unwrap();
+        assert!(fitted.body.validity().is_empty(), "{:?}", fitted.body.validity());
+        let volume = solidcraft_kernel::measure_mass(&fitted.body).unwrap().volume;
+        assert!((80.0 - 1e-4 - 1e-9..=80.0 + 1e-9).contains(&volume), "{volume}");
     }
 
     #[test]

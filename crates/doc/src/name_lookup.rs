@@ -3433,9 +3433,17 @@ mod tests {
             assert!(hit.on_point && !hit.verified);
             // On the right face's opposite edge, which does not touch the sphere.
             assert!(locate_projected_edge(body, edge, Vec3::new(375., 0., 260.)).is_err());
-            // The left rim crosses the sphere seam here. Two arcs touch the saved point.
+            // Test change (round 25, scx sc-911 G3 [87]): the pin's sphere seam crossed the left
+            // rim here, so two arcs touched the saved point and the old piece number could not
+            // choose between them (a refusal). scx's sphere seam does not reach the x = 45 face:
+            // its rim on the sphere is one whole edge, the only edge between that face and the
+            // sphere, so the saved piece is that rim, found at its point (no guess between
+            // pieces is left to make).
             let shared = Vec3::new(45., edge_pick.y, 260.);
-            assert!(locate_projected_edge(body, "F1:-x|F2:face:4~1", shared).is_err());
+            let names = edge_name_index(body);
+            assert_eq!(names.names.iter().filter(|n| n.as_str() == "F1:-x|F2:side").count(), 1, "the left rim is one edge");
+            let hit = locate_projected_edge(body, "F1:-x|F2:face:4~1", shared).unwrap();
+            assert_eq!(names.names[hit.edge], "F1:-x|F2:side");
 
             let vertex = "F1:+x|F1:+z|F2:face:4";
             let corner = Vec3::new(375., 1400. - (1428_f64.det_powi(2) - 165_f64.det_powi(2) - 140_f64.det_powi(2)).sqrt(), 400.);

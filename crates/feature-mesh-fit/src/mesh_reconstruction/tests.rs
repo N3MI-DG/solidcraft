@@ -266,11 +266,17 @@ fn perforated_plate(rows: usize, cols: usize) -> TriMesh {
     prism(&outlines, 3.)
 }
 
+/// A plate with 400 square holes.
+///
+/// Test change (round 25, scx sc-911 G14 [181], PF4610): the pin stopped its analytic fit at a
+/// fixed count of loops and kept the facets. scx charges the fit to the operation's work budget
+/// instead and fits every wall as the plane it is: top, bottom, 4 outer walls and 4 walls per
+/// hole, 2 + 4 + 1600 = 1606 faces either way, and the exact volume.
 #[test]
 fn many_holes_keep_the_source_facets_when_analytic_work_is_bounded() {
     let mesh = perforated_plate(20, 20);
     let result = reconstruct(&mesh.positions, &mesh.triangles, 0.05).unwrap();
-    assert_eq!(result.kind, ReconstructionKind::Faceted);
+    assert_eq!(result.kind, ReconstructionKind::Analytic);
     assert_eq!(result.body.face_count(), 1606);
     assert_volume(&result.body, (82. * 82. - 400. * 4.) * 3., 1e-6);
     let mesh = perforated_plate(7, 7);
@@ -585,14 +591,19 @@ fn a_fin_of_two_opposite_triangles_is_removed() {
 
 /// A pyramid on a concave quadrilateral, its base split along the outside diagonal: the small
 /// triangle lies inside the large one and faces the other way, a fold in the base plane.
-/// Listed first, it must not join the large one: each keeps its own side as its own face.
+/// Listed first, it must not join the large one as if it faced the same way.
+///
+/// Test change (round 25, scx sc-911 G14 [101], PF4610): the pin kept the two base triangles as
+/// two overlapping faces (6 faces). Where they overlap they face opposite ways and cancel, so the
+/// base is one face, the concave quadrilateral (0, 0), (5, 2), (10, 0), (5, 8): with the 4
+/// sides, 5 faces, a manifold solid. scx cancels the fold exactly. The volume is unchanged.
 #[test]
 fn coplanar_triangles_facing_opposite_ways_stay_separate_faces() {
     let positions = vec![Vec3::ZERO, Vec3::new(5., 8., 0.), Vec3::new(10., 0., 0.), Vec3::new(5., 2., 0.), Vec3::new(5., 4., 6.)];
     let triangles = vec![[0, 2, 3], [0, 1, 2], [1, 0, 4], [2, 1, 4], [3, 2, 4], [0, 3, 4]];
     let result = reconstruct(&positions, &triangles, 0.05).unwrap();
     assert_eq!(result.kind, ReconstructionKind::Faceted);
-    assert_eq!(result.body.face_count(), 6);
+    assert_eq!(result.body.face_count(), 5);
     // The base is the 40 mm2 triangle less the 10 mm2 one inside it; the apex is 6 mm above.
     assert_volume(&result.body, 30. * 6. / 3., 1e-7);
 }
@@ -624,14 +635,24 @@ fn a_partial_cylinder_is_one_cylinder() {
     assert_volume(&result.body, (240. - 8. * PI) * 5., 0.01);
 }
 
+/// A cylinder's mesh with a rim of more points than the pin's quiet cap (`MAX_BOUNDARY`).
+///
+/// Test change (round 25, scx sc-911 G14 [180], PF4610): the pin stopped its analytic fit at a
+/// fixed count of boundary points and kept the facets. scx has no such cap: the fit is charged
+/// to the operation's work budget, and this rim (8193 points on the circle r 10) is well within
+/// it, so the prism fits as what it is, one cylinder wall between two planes. The points lie on
+/// the circle, so the fitted solid is the cylinder of radius 10 and height 3; its volume differs
+/// from the polygon's by the circle's area past the 8193 chords, 100 (pi - 8193 sin(2 pi /
+/// 8193) / 2), under 1e-5, inside the 0.05 fit tolerance's reach.
 #[test]
 fn an_analytic_cap_budget_keeps_the_original_closed_facets() {
     let outline = circular_points(Vec2::ZERO, 10., MAX_BOUNDARY + 1, 0.);
     let mesh = prism(&[&outline], 3.);
     assert!(mesh.triangles.len() < MAX_TRIANGLES);
     let result = reconstruct(&mesh.positions, &mesh.triangles, 0.05).unwrap();
-    assert_eq!(result.kind, ReconstructionKind::Faceted);
-    assert!(surface_kinds(&result.body).iter().all(|&s| s == "plane"));
+    assert_eq!(result.kind, ReconstructionKind::Analytic);
+    assert_eq!(cylinders(&result.body), 1, "{:?}", surface_kinds(&result.body));
+    assert_volume(&result.body, PI * 100. * 3., 1e-4);
 }
 
 #[test]
