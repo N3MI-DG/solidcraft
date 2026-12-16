@@ -1070,8 +1070,14 @@ mod tests {
         }
 
         /// A block the kernel's check refuses.
+        ///
+        /// Test change (sc-911 [118]/[119], scx PF4877): was the imported
+        /// `STEP_BLOCK_EDGE_OFF_ITS_FACE`, whose 2 um gap scx's import takes up by raising the
+        /// edge's accuracy, so its check passes it and no case refused. `kernel::faulty_block`
+        /// is a unit block with one straight edge lifted 10 zones off its face, which scx's
+        /// check fails (`EdgeOffFace`) at Feature and Full scope: the body the test means.
         fn bad() -> Body {
-            kernel::step_import(kernel::STEP_BLOCK_EDGE_OFF_ITS_FACE).unwrap().bodies.remove(0).body
+            kernel::faulty_block().unwrap()
         }
 
         fn named(bodies: &[(&str, &Body)]) -> Vec<(String, Body)> {
