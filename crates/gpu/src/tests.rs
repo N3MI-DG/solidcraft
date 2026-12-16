@@ -756,7 +756,8 @@ fn bench_plate() {
 }
 
 /// Plans that use every packed field: a plane face with a pinned node and a flipped rational
-/// NURBS face closed along u. (scx's plans have no revolved form: a revolution is drawn on its
+/// NURBS face closed along u. (A face reaching a pole is a revolved form, PF4705: the sphere and
+/// cone tests above pack it; a band of a revolution is drawn on its
 /// NURBS net.)
 fn synthetic_plans() -> Vec<TessPlan> {
     let plane = PlanSurface::Plane {

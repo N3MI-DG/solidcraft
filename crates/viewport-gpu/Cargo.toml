@@ -10,8 +10,10 @@ workspace = true
 
 [dependencies]
 log = { workspace = true }
-# scx: the display plans it evaluates (scx-tess-model), their nets (scx-nurbs-surface) and points (scx-num).
+# scx: the display plans it evaluates (scx-tess-model), their nets (scx-nurbs-surface), a revolved
+# form's profile (scx-nurbs) and points (scx-num).
 scx-num = { workspace = true }
+scx-nurbs = { workspace = true }
 scx-nurbs-surface = { workspace = true }
 scx-tess-model = { workspace = true }
 serde = { workspace = true }
@@ -32,7 +34,6 @@ wgpu = { workspace = true, features = ["metal", "vulkan", "dx12"] }
 wgpu = { workspace = true, features = ["gles"] }
 
 [dev-dependencies]
-scx-nurbs = { workspace = true }
 # The HLSL the D3D12 backend compiles (tests check it suits FXC), and the GLSL the OpenGL
 # backend compiles (tests check fragment shaders omit `invariant gl_FragCoord`).
 naga = { workspace = true, features = ["wgsl-in", "hlsl-out", "glsl-out"] }
