@@ -42,7 +42,6 @@ fn open_bottom_shell_volume(o: f64, t: f64) -> f64 {
 /// Seed 83 (minimised): the overhang is 2.5 mm, and the shell opens the top box's left face.
 /// The shell refused the saddle corner (`a corner whose faces don't meet the same way`).
 #[test]
-#[ignore = "scx bug: scx shell (thickness 1.5, face at (7.5, 17.5, 38.75) removed) of the box on box with a saddle corner: \"a wall of 1.5 mm does not fit: the walls offset from this body do not close into a solid\" (the closed-form cavity exists) (scx 235922e35); repro repros-235922e35/shell_saddle_walls_do_not_close"]
 fn shell_box_on_box_overhanging_saddle_corner() {
     let mut s = box_on_box(2.5);
     run(&mut s, "solid.shell", json!({"faces": [[7.5, 17.5, 38.75]], "thickness": 1.5}));

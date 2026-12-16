@@ -85,7 +85,6 @@ fn a_straight_line_on_the_sheet_splits_along_itself() {
 /// ∫ (5 + x²/80) · 29 / sqrt(29² − x²) dx over -20..20
 /// = 29 · (10 asin(20/29) + (29² asin(20/29) − 20 · 21) / 80).
 #[test]
-#[ignore = "scx gap: CurveSheetTools — a split tool's strip as a sheet: a face on a NURBS surface whose boundary meets itself is not made yet"]
 fn a_spline_across_the_sheet_splits_it_in_two() {
     let s = sheet();
     let ctrl = [

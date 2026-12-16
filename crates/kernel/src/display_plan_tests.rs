@@ -656,7 +656,6 @@ fn a_thread_root_band_running_out_through_an_end_face_lies_on_its_surface() {
 /// more cells than a grid may have, and its cut grid gave up for an under-refined Delaunay (the
 /// halves measured 1.5% short of the whole). The cut grid now thins its lines to fit.
 #[test]
-#[ignore = "scx gap: Splits — boolean of a screw-swept coil (NURBS) with a box: NURBS geometry is not intersected yet (imprint)"]
 fn the_halves_of_a_split_coil_measure_as_the_whole() {
     let coil = screw(Loop2::circle(Vec2::new(20.0, 0.0), 1.0), 0.0, 4.0, 6.0);
     let top = ok(crate::box_solid(Vec3::new(-30.0, -30.0, 12.5), Vec3::new(30.0, 30.0, 42.5)));
