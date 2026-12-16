@@ -577,3 +577,11 @@ Each entry says:
 - **Why:** the side the user turned the member against is the profile's own x side; it must not change with the kernel's numbering.
 - **Tests:** ui-egui `dialogs_frame::tests::rotate_member_edit_works_parallel_to_out_with_another_component_active`.
 - **Status:** round 25 (gate 964), branch `scx-prototype` (fd0f4f5fd2).
+
+### 60. A hatch dot finer than the model's resolution is still drawn
+- **Before:** a sheet's hatch fill dot was built at the model resolution (1e-5 mm), so a dot of radius 0.00001 mm was refused as smaller than the resolution, where the pin draws it.
+- **Now:** a hatch dot is paper ink, not model geometry: it is held at 1/64 of its radius when that is finer than the model resolution (`route/hatch.rs`). Only the pin's own representability rules refuse a dot.
+- **Decided:** round 25 (gate 964), parity with the pin (swap-time app list, `sheet_fill_dots_are_checked_on_every_paper_writers_grid`).
+- **Why:** the dot is printed at the paper writer's scale; the model's resolution says nothing about ink.
+- **Tests:** engine `drawing_scene::tests::sheet_fill_dots_are_checked_on_every_paper_writers_grid`.
+- **Status:** round 25 (gate 964), branch `scx-prototype` (e199f8c0b3).
