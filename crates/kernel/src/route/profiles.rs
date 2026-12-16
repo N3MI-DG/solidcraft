@@ -164,13 +164,10 @@ pub fn revolve_curves(
         if full || cap {
             let made = scx_make::revolve_joined(&r.region, &r.joins, &frame, turn, cx).map_err(|e| refused(format!("{WHAT}: {e}")))?;
             Ok(made.body)
-        } else if r.joins.iter().flatten().any(|j| *j) {
-            Err(not_made(
-                WHAT,
-                "an uncapped part turn of a curve in several spans: scx_make::revolve_sheet takes no joins, so each span would be a wall of its own",
-            ))
         } else {
-            let made = scx_make::revolve_sheet(&r.region, &frame, turn, cx).map_err(|e| refused(format!("{WHAT}: {e}")))?;
+            // The pin's uncapped part turn: arcs as given, a curve's spans one wall by `joins`
+            // (scx KS57S4, PF4682).
+            let made = scx_make::revolve_sheet_joined(&r.region, &r.joins, &frame, turn, cx).map_err(|e| refused(format!("{WHAT}: {e}")))?;
             Ok(made.body)
         }
     })?;
