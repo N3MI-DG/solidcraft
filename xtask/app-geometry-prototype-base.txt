@@ -3,4 +3,6 @@
 # what the port carries against main is debt to move into scx helpers (plans/scx-port
 # handoff-pending, round 25). Each round sets it to its own start.
 # Round 25 (gate 964): the commit that regenerated the ledger at the end of round 25.
-320a80b1ea
+# Catch-up to main 22d4cd3e4c (2026-12-16): the merge commit, whose regenerated ledger holds main's
+# own new app geometry (+101 sites net); round 26 merges onto it.
+7ad6f5a93e
