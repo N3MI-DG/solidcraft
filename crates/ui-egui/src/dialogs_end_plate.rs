@@ -285,7 +285,19 @@ fn fitting_faces(inspect: &Value, picked: &[Sel]) -> Vec<LitEnd> {
 /// lights them (`viewport::build_highlight`).
 pub(crate) fn lit_ends(app: &SolveApp) -> Vec<LitEnd> {
     match app.dialog.as_ref().map(|d| (&d.kind, &d.inputs)) {
-        Some((Kind::EndPlate(EndPlate { inspect: Some(inspect), .. }), inputs)) => fitting_faces(inspect, crate::selection::items(inputs, 0)),
+        Some((Kind::EndPlate(EndPlate { inspect: Some(inspect), .. }), inputs)) => {
+            // The reply numbers faces as the preview built the design, the picks as the design
+            // numbers them: a member the preview rebuilt can give another of its ends a picked
+            // face's number. A pick drops a lit end only when it is that very face.
+            let picked = crate::selection::items(inputs, 0);
+            fitting_faces(inspect, &[])
+                .into_iter()
+                .filter(|(body, index, [x, y, z])| {
+                    let at = solidcraft_kernel::api::Vec3::new(*x, *y, *z);
+                    !picked.iter().any(|s| is_face(s, body, *index)) || design_face(app, body, *index, at) != Some(*index)
+                })
+                .collect()
+        }
         _ => Vec::new(),
     }
 }
@@ -345,7 +357,7 @@ fn ends_buttons(app: &SolveApp, host: &mut impl ToolBody, k: &EndPlate, inputs: 
     let lit: Vec<Sel> = k
         .inspect
         .as_ref()
-        .map(|i| fitting_faces(i, picked))
+        .map(|i| fitting_faces(i, &[]))
         .unwrap_or_default()
         .into_iter()
         .filter_map(|(body, index, [x, y, z])| {
