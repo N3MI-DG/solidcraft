@@ -3668,7 +3668,7 @@ fn saved_shelled_cap_projection(through: f64, spline: bool) -> (Session, u64, so
 #[test]
 fn a_saved_offset_of_a_shelled_major_arc_reopens_with_its_sources() {
     use solidcraft_doc::{Document, FeatureKind, ProfileSel, WholeProfileBoundary};
-    use solidcraft_sketch::{CurveKind, LinkKind, LinkSource, OffsetChain};
+    use solidcraft_sketch::{LinkKind, LinkSource, OffsetChain};
 
     // Both a shelled arc of less than half a turn (through 25) and one of more (through 55, whose
     // inner rim the kernel gives back as a spline on reopen: #21018).
@@ -3719,13 +3719,25 @@ fn a_saved_offset_of_a_shelled_major_arc_reopens_with_its_sources() {
             let sk = &rebuilt.sketch(id).unwrap().sketch;
             let sources = if spline { &sk.freeform_chain_offsets[0].sources } else { &sk.offsets[0].sources };
             assert_eq!(sources, &expected);
-            // The inner rim reopens as an arc, except where it was saved as the spline a fresh
-            // projection of the major arc also gives.
-            let rim = &sk.curves[sk.curve_index(source_ids[0]).unwrap()].kind;
-            if spline && through == 55. {
-                assert!(matches!(rim, CurveKind::Spline { .. }), "{rim:?}");
-            } else {
-                assert!(matches!(rim, CurveKind::Arc { .. }), "through={through}, spline={spline}: {rim:?}");
+            // The inner rim reopens on its circle, whatever kind holds it. Test change (round 26,
+            // solidcorex step 4, [139]): the test asserted the kind (a spline at through = 55 when
+            // saved as one, else an arc). Curve ids name entities independently of their
+            // geometric kind (main 069be11ea6), and what #21018 asks is reopen stability: the
+            // sources and ids above. The pin's spline was a fit of the exact arc scx gives
+            // (PF4602). The circle from the fixture: the cap arc through (-20, 18), (20, 18) and
+            // (0, t) has its centre on x = 0 at c = (t^2 - 724) / (2 t - 36) (equal distances to
+            // (20, 18) and (0, t)) and radius t - c; the shell takes 2 off it inward, so the rim
+            // has radius t - c - 2 about the same centre, (0, -c) in the rim sketch's (-X, +Z)
+            // frame (the XZ sketch's y is -Z). Every point of the curve lies on it within the
+            // sketch's end tolerance (END_TOL, the distance at which the sketch joins curves).
+            let ci = sk.curve_index(source_ids[0]).unwrap();
+            let c = (through * through - 724.0) / (2.0 * through - 36.0);
+            let (centre, radius) = (solidcraft_values::Vec2::new(0.0, -c), through - c - 2.0);
+            let rim = sk.polyline(ci);
+            assert!(rim.len() >= 2, "through={through}, spline={spline}: {:?}", sk.curves[ci].kind);
+            for q in &rim {
+                let off = ((q.x - centre.x).hypot(q.y - centre.y) - radius).abs();
+                assert!(off <= solidcraft_sketch::END_TOL, "through={through}, spline={spline}: {q:?} is {off} off the rim circle r {radius}");
             }
             assert!(outputs.iter().all(|id| sk.curve_index(id).is_some()));
             assert!(
