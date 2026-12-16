@@ -73,11 +73,12 @@ pub(super) struct Exact {
     /// The edges of bodies drawn exact that the view draws and `hlr` doesn't, by shown body and edge:
     /// splits between two faces of one surface (#2455). The caller draws them from the mesh.
     pub split: Vec<(usize, usize)>,
-    /// Pieces drawn by another piece, left out ([`drop_covered`]).
+    /// Spans `hlr` finds lying on another span that draws the same place, left out (`Cover::Under`).
     pub covered: usize,
     /// Pieces whose visibility `hlr` couldn't tell, drawn as visible.
     pub uncertain: usize,
-    /// Bodies this view looked over for `hlr`; an earlier view of the sheet had looked over the rest.
+    /// Bodies this view prepared for `hlr` (not those drawn from the mesh whatever the view); an
+    /// earlier view of the sheet had prepared the rest.
     pub prepared: usize,
     /// Scenes this view had `hlr` draw; it took the rest as `hlr` drew them before.
     pub scenes: usize,
@@ -310,7 +311,10 @@ pub(super) fn lines(
     let cancel = || stage.check().is_err();
     let mut own = PreparedBodies::default();
     let prepared = if prepared.serves(&shown.state) { prepared } else { &mut own };
-    let known = prepared.bodies.len();
+    // Bodies prepared for `hlr`, as the pin counts them (the definitions it made): a body drawn
+    // from the mesh whatever the view (a mesh body, one `hlr` can't read) is not prepared.
+    let ready = |p: &PreparedBodies| p.bodies.values().filter(|b| b.is_ok()).count();
+    let known = ready(prepared);
     let groups = prepare(
         placed,
         shown,
@@ -322,7 +326,7 @@ pub(super) fn lines(
         },
         prepared,
     )?;
-    let newly = prepared.bodies.len() - known;
+    let newly = ready(prepared).saturating_sub(known);
     // What `hlr` drew before, for [`Calls::draw`] to read and add to.
     let found = RefCell::new(std::mem::take(&mut prepared.found));
     let groups = groups.as_slice();
