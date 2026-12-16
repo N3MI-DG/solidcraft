@@ -305,8 +305,18 @@ fn a_whole_turn_revolve_cut_from_a_whole_turn_revolve_body_builds() {
     let errors: Vec<_> = s.model.results.iter().filter_map(|r| r.error.clone()).collect();
     assert_eq!(opened["errors"], 0, "{opened} {errors:?}");
     // The body's volume with the cut: what the 360° cut leaves of the part.
+    //
+    // Test change (round 26, sc-911 G12 [67]): was the pin's 8854.30886576782 within 1e-6. The
+    // whole difference is Thread1's: its exact screw walls leave 13955.215819726393 after it (the
+    // closed form, two methods agreeing to 1e-12; Revolve1 is pi (7.75^2 43 + 13^2 12) =
+    // 14484.9019779...), and Extrude1, Mirror1 and Revolve2 then take the same volumes on both
+    // kernels, so the part is 8854.308883448. The pin is 1.77e-5 low: its groove walls are 16
+    // rational arcs per turn, not helices (best for users: the true screw). The band is the
+    // mass contract's: MASS_ACCURACY (1e-9 relative) on 8854.31, rounded up to 9e-6.
     let volume = volume(&s, "Body1");
-    assert!((volume - 8854.30886576782).abs() < 1e-6, "{volume}");
+    let within = (solidcraft_kernel::MASS_ACCURACY * 8854.31 * 1e6).ceil() / 1e6;
+    assert!((within - 9e-6).abs() < 1e-15, "{within}");
+    assert!((volume - 8854.308883448).abs() <= within, "{volume}");
     let body = s.model.state().body("Body1").unwrap().body.clone();
     assert!(body.validity().is_empty(), "{:?}", body.validity());
 }
