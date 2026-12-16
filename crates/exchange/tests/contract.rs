@@ -457,8 +457,12 @@ fn mass_size_shells_and_failures_come_when_asked() {
     let b = &plain.bodies[0];
     assert_eq!(b.mass, None);
     assert_eq!(b.shells, 1);
-    // The kernel's size: the diagonal of the 20 × 20 × 10 box's corners.
-    assert!((b.size.0 - (20f64 * 20.0 + 20.0 * 20.0 + 10.0 * 10.0).sqrt()).abs() < 1e-9, "{}", b.size);
+    // The kernel's size: the diagonal of the 20 × 20 × 10 box's corners, as the kernel's box of
+    // the body holds them: each entity grown by the body's resolution r (its tolerance), so no
+    // shorter than the corners' diagonal and no longer than that of the box 2 r longer each way.
+    let r = solidcraft_kernel::box_solid(Vec3::ZERO, Vec3::new(1.0, 1.0, 1.0)).unwrap().tolerance();
+    let diagonal = |grow: f64| ((20.0 + grow) * (20.0 + grow) * 2.0 + (10.0 + grow) * (10.0 + grow)).sqrt();
+    assert!(b.size.0 >= diagonal(0.0) - 1e-9 && b.size.0 <= diagonal(2.0 * r) + 1e-9, "{} (resolution {r})", b.size);
     assert!(b.faces.iter().all(|f| !f.inferred));
     let measured = design.snapshot(&Options::default().with_mass(true)).unwrap();
     let m = measured.bodies[0].mass.unwrap();

@@ -603,7 +603,11 @@ fn a_thin_groove_with_spline_corner_walls_chamfers_past_its_rim() {
     close(volume(&mut deep), by_plain);
     run(&mut deep, "solid.cylinder", json!({"radius": 20, "height": 60, "base": [0, 0, -55], "operation": "intersect", "targets": ["Main"]}));
     let want = volume(&mut deep) - before;
-    assert!(added > 0.0 && (added - want).abs() <= 1e-9 * want, "added {added}, want {want}");
+    // Each is a difference of two whole rods' volumes, each measured to the kernel's relative
+    // accuracy, so they agree to that share of the four volumes' sum.
+    let after = before + added;
+    let within = solidcraft_kernel::MASS_ACCURACY * (after + before + (before + want) + before);
+    assert!(added > 0.0 && (added - want).abs() <= within, "added {added}, want {want}, within {within}");
     let bound = d * d / 2.0 * (island_floor_loop_length(19.75) + std::f64::consts::TAU * d);
     assert!(added < bound, "added {added}, bound {bound}");
 }

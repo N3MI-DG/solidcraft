@@ -528,7 +528,14 @@ fn rounded_enclosure_shell_side_and_floor_attach_through_width_wall_and_reopen()
         assert!(!mesh.contains(Vec3::new(0., 0., 6.)), "the cavity remains hollow");
         let area = |w: f64, d: f64, r: f64| w * d - (4. - std::f64::consts::PI) * r * r;
         let expected = area(100., 60., 6.) * 30. - area(94., 54., 3.) * 27. - 12. * 7. * 3. + 4. * std::f64::consts::PI * 3.5 * 3.5 * 12.;
-        assert!((mesh.measure().volume - expected).abs() < 0.1, "actual {}, analytic {expected}", mesh.measure().volume);
+        // The mesh lies within its chord (1e-4) of the curved faces and on the planar ones, so its
+        // volume is the body's within the chord times the curved faces' area.
+        let curved: f64 = (0..case.face_count())
+            .filter(|&i| !matches!(solidcraft_kernel::face_surface(case, i), Some(solidcraft_kernel::FaceSurface::Plane { .. })))
+            .map(|i| case.face_area(i).unwrap().unwrap())
+            .sum();
+        let within = 1e-4 * curved;
+        assert!((mesh.measure().volume - expected).abs() < within, "actual {}, analytic {expected}, within {within}", mesh.measure().volume);
     }
     run(&mut s, "timeline.suppress", json!({"feature":"Hollow","suppressed":true}));
     assert!(s.model.result(side).unwrap().error.is_some());

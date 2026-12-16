@@ -50,8 +50,10 @@ pub struct MassMeasure {
     pub notes: Vec<String>,
 }
 
-/// The relative accuracy scx integrates at (`scx_mass::mass`).
-const ACCURACY: f64 = 1e-9;
+/// The relative accuracy scx integrates at (`scx_mass::mass`): a measured volume, area or centre
+/// is held to this share of its own size, so a difference of two volumes to this share of their sum.
+pub const MASS_ACCURACY: f64 = 1e-9;
+const ACCURACY: f64 = MASS_ACCURACY;
 /// The work one mass integration may do (scx's budget units).
 const MASS_WORK: u64 = 1 << 32;
 
