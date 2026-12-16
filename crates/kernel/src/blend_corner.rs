@@ -688,7 +688,7 @@ mod tests {
         assert!(r.validity().is_empty(), "{:?}", r.validity());
         assert!((vol(&r) - sphere).abs() < 1e-11 * sphere, "{} vs {sphere}", vol(&r));
         assert!(kink(&r) < 0.01);
-        // Different radii: the kernel's setback corner. Each round runs whole up to
+        // Three distinct radii: the kernel's setback corner. Each round runs whole up to
         // its section square to its edge at its setback, the owner's rule's (at least 1.5 r, more
         // where the rails beside it cross later, scaled to the least at which the corner's G1 fill
         // is certified convex), and the hole between the three sections is filled by the setback
@@ -696,10 +696,12 @@ mod tests {
         // quadrilaterals, so 6 planes, 3 rounds and 6 patches (15 faces), G1 across every seam.
         // Outside the box the sections span ([20 - d_b, 20] x [0, d_a] x [20 - d_c, 20], d each
         // edge's setback) the body is the three strips', so its volume is theirs within that box's.
-        // The rounds a and b of one radius lie mirrored about the plane x + y = 20 with c: one
-        // setback. (2, 2, 3): 3.6155, 3.6155, 4.6485; (2, 3, 4): 4.7745, 5.03975, 6.366 (a, b, c).
-        for (rs, sel) in [((2.0, 2.0, 3.0), fillet(&ab, &[c], 3.0)), ((2.0, 3.0, 4.0), fillet_radii(&bx, &[(a, 2.0), (b, 3.0), (c, 4.0)]))] {
-            let r = sel.unwrap();
+        // (2, 3, 4): 4.7745, 5.03975, 6.366 (a, b, c). Two equal radii and a third, (2, 2, 3), are
+        // one exact torus as the pin builds them since 7b734a1394
+        // (two_equal_radii_and_a_third_build_one_exact_torus).
+        {
+            let rs = (2.0, 3.0, 4.0);
+            let r = fillet_radii(&bx, &[(a, 2.0), (b, 3.0), (c, 4.0)]).unwrap();
             assert_eq!(r.face_count(), 15);
             assert_eq!(r.unmeshed_faces(), 0);
             assert!(r.validity().is_empty(), "{:?}", r.validity());
@@ -718,9 +720,6 @@ mod tests {
             let dc = setback(&|d| [Vec3::new(20.0 - rc, 0.0, 20.0 - d), Vec3::new(20.0, rc, 20.0 - d)], rc);
             eprintln!("{rs:?}: setbacks {da:?} {db:?} {dc:?}");
             let (Some(da), Some(db), Some(dc)) = (da, db, dc) else { panic!("{rs:?}: a round's setback section is missing: {da:?} {db:?} {dc:?}") };
-            if ra == rb {
-                assert!((da - db).abs() < 1e-9, "{da} vs {db}");
-            }
             let (v, s) = (vol(&r), strips(ra, rb, rc));
             assert!((v - s).abs() < db * da * dc, "{v} vs {s}");
         }
@@ -733,7 +732,6 @@ mod tests {
     ///   V = 20^3 - 20 R^2 (1 - pi/4) - 2 (20 - R) r^2 (1 - pi/4)
     ///       - (pi/2) (R r^2 (1 - pi/4) - r^3 (5/6 - pi/4)).
     #[test]
-    #[ignore = "scx gap: scx-blend's suitcase corner takes R >= 2 r only (SetbackWhy::SpindleTorus for r < R < 2 r), so (2, 2, 3) is the setback corner (15 faces), not one spindle torus"]
     fn two_equal_radii_and_a_third_build_one_exact_torus() {
         let (bx, a, b, c) = setup();
         let ab = fillet(&bx, &[a, b], 2.0).unwrap();
@@ -969,22 +967,23 @@ mod tests {
         assert!(has_face_at(&h2, top_mitre_pt) && !has_face_at(&h2, top_swept_pt), "top Corner B from f1 must remain Mitred");
         assert!(has_face_at(&h2, bot_swept_pt), "new bottom Corner B from h2 must be Swept");
 
-        // 4. Clean 90° box (`30 x 20 x 10`): two sequential unequal-radius 6-patch Setback corners
-        //    (R=3 vertical after r=2 top loop) followed by the remaining two R=2 vertical corners
-        //    compose and rebase cleanly, leaving every curved seam G1 (`kink < 0.01°`).
+        // 4. Clean 90° box (`30 x 20 x 10`): two sequential unequal-radius exact ring-torus corners
+        //    (R=3 vertical after r=2 top loop, +2 faces per corner) followed by the remaining two
+        //    R=2 vertical corners (+2 faces per corner) compose and rebase cleanly, leaving every
+        //    curved seam G1 (`kink < 0.01°`), as the pin since 7b734a1394.
         let bx = box_solid(Vec3::ZERO, Vec3::new(30.0, 20.0, 10.0)).unwrap();
         let bx_top = [Vec3::new(15.0, 0.0, 10.0), Vec3::new(30.0, 10.0, 10.0), Vec3::new(15.0, 20.0, 10.0), Vec3::new(0.0, 10.0, 10.0)];
         let (v1, v2, v3, v4) = (Vec3::new(30.0, 0.0, 5.0), Vec3::new(30.0, 20.0, 5.0), Vec3::new(0.0, 0.0, 5.0), Vec3::new(0.0, 20.0, 5.0));
         let s1 = crate::scx::ops::blend::fillet(&bx, &bx_top, 2.0, crate::FilletTurn::Mitre).unwrap();
         let s2 = crate::scx::ops::blend::fillet(&s1, &[v1], 3.0, crate::FilletTurn::Auto).unwrap();
         assert!(s2.validity().is_empty() && s2.history().is_some());
-        assert_eq!(s2.face_count(), 17);
+        assert_eq!(s2.face_count(), 12);
         let s3 = crate::scx::ops::blend::fillet(&s2, &[v2], 3.0, crate::FilletTurn::Auto).unwrap();
         assert!(s3.validity().is_empty() && s3.history().is_some());
-        assert_eq!(s3.face_count(), 24);
+        assert_eq!(s3.face_count(), 14);
         let s4 = crate::scx::ops::blend::fillet(&s3, &[v3, v4], 2.0, crate::FilletTurn::Auto).unwrap();
         assert!(s4.validity().is_empty() && s4.history().is_some());
-        assert_eq!(s4.face_count(), 28);
+        assert_eq!(s4.face_count(), 18);
         assert!(kink(&s4) < 0.01);
         let mut bx_all: Vec<Vec3> = bx_top.to_vec();
         bx_all.extend([v1, v2, v3, v4]);
