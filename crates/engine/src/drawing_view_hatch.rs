@@ -23,7 +23,6 @@
 use std::collections::BTreeMap;
 use std::f64::consts::FRAC_PI_4;
 
-use solidcraft_doc::drawing::cutting_line::SectionKind;
 use solidcraft_doc::drawing::hatch::{LineFamily, Pattern};
 use solidcraft_doc::drawing::view::Cut;
 use solidcraft_feature_drawing::ops::section_reach::{self as section, JogEdge as Drawn};
@@ -141,7 +140,7 @@ pub fn hatches(set: &ShownSet, cut: &Cut, frame: &ViewFrame, group: LineGroup) -
         return Hatching::default();
     };
     let (basis, map) = (frame.basis(), frame.paper_map());
-    let offset = cut.line.kind() == SectionKind::Offset;
+    let offset = cut.line.kind().cuts_by_region();
     let mut out = Hatching::default();
     let mut candidates: Vec<(usize, &solidcraft_doc::ModelBody, &CutFaces)> = Vec::new();
     for (at, shown) in set.bodies.iter().enumerate() {

@@ -2,6 +2,7 @@
 //! anchors and checks against parts; this crate computes only on the placed points.
 
 pub mod arc_fit;
+mod lean_wall;
 pub mod shape;
 
 use std::f64::consts::PI;

@@ -8,9 +8,10 @@ use scx_num::budget::Budget;
 use scx_num::units::Length;
 use scx_num::vector2d::Point2;
 use scx_num::vector3d::{Point3, Vec3 as XVec3};
+use solidcraft_geom::prelude::*;
 use solidcraft_values::Vec3;
 
-pub use solidcraft_kernel_api::query::{OutlineStretch, QueryRefused, SurfacePoint};
+pub use solidcraft_kernel_api::query::{AxialExtent, OutlineStretch, QueryRefused, SurfacePoint};
 
 use crate::scx::Ids;
 
@@ -203,6 +204,129 @@ impl<'a> Query<'a> {
         scx_bodyq::edge_distance(b, id, p3(p), &mut budget(), &self.stop).ok().map(|d| d.mm())
     }
 
+    /// Parameter spans `[t_lo, t_hi]` along edges whose two faces meet convexly by more than
+    /// `min_angle_rad` radians: each edge scx proves convex all along, or within that angle of
+    /// tangent, and convex past it somewhere (`scx_bodyq::convex_along` with the angle as its
+    /// smooth angle, clamped into scx's range), as its whole interval. `accept` is not needed:
+    /// scx's reading is a proof. An edge scx cannot decide is left out.
+    #[must_use]
+    pub fn sharp_convex_edges(&self, min_angle_rad: f64, accept: f64) -> Vec<(usize, [f64; 2])> {
+        let _ = accept;
+        let Some(b) = self.body else { return Vec::new() };
+        let smooth = min_angle_rad.clamp(1e-9, std::f64::consts::FRAC_PI_2 - 1e-9);
+        if !smooth.is_finite() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for (e, &id) in self.ids().edges.iter().enumerate() {
+            if crate::watch::cancelled() {
+                break;
+            }
+            let Some(edge) = b.edge(id) else { continue };
+            let EdgeShape::Curve { interval, .. } = edge.shape() else { continue };
+            if matches!(scx_bodyq::convex_along(b, id, smooth, &mut budget(), &self.stop), Ok(scx_bodyq::ConvexAlong::Convex)) {
+                out.push((e, [interval.min(), interval.max()]));
+            }
+        }
+        out
+    }
+
+    /// Whether `p` lies within `margin` mm of any edge span `(edge, [t_lo, t_hi])` in `edges`:
+    /// a span that is the whole edge by scx's exact distance, a part of one by 64 points along
+    /// it.
+    #[must_use]
+    pub fn point_near_edges(&self, edges: &[(usize, [f64; 2])], p: Vec3, margin: f64) -> bool {
+        const STEPS: usize = 64;
+        if !(margin.is_finite() && p.is_finite()) {
+            return false;
+        }
+        edges.iter().any(|&(e, [lo, hi])| {
+            let Some([a, b]) = self.edge_interval(e) else { return false };
+            if lo <= a && hi >= b {
+                return self.edge_distance(e, p, 0.0).is_some_and(|d| d <= margin);
+            }
+            let points: Vec<Vec3> = (0..=STEPS).filter_map(|k| self.edge_at(e, lo + (hi - lo) * k as f64 / STEPS as f64).map(|(q, _)| q)).collect();
+            points.windows(2).any(|w| match w {
+                [q, r] => {
+                    let d = *r - *q;
+                    let len2 = d.dot(d);
+                    let t = if len2 > 0.0 { ((p - *q).dot(d) / len2).clamp(0.0, 1.0) } else { 0.0 };
+                    p.dist(*q + d * t) <= margin
+                }
+                _ => false,
+            })
+        })
+    }
+
+    /// The display mesh `source` with long edges of its flat faces split for analysis sampling
+    /// (main's `subdivide_flat_edges`). Not ported: scx's tessellator gives no subdivision of a
+    /// mesh it did not plan, so `None`, and the caller samples `source` as it is.
+    #[must_use]
+    pub fn subdivide_flat_edges(&self, source: &solidcraft_geom::Mesh, max_edge: f64, max_verts: usize) -> Option<solidcraft_geom::Mesh> {
+        let _ = (source, max_edge, max_verts);
+        None
+    }
+
+    /// The body's tolerance (mm): scx's resolution zone; the default zone for a body with no scx
+    /// form.
+    #[must_use]
+    pub fn tolerance(&self) -> f64 {
+        self.body.map_or(scx_num::units::Resolution::DEFAULT, Brep::resolution).zone().mm()
+    }
+
+    /// How many faces the body has.
+    #[must_use]
+    pub fn face_count(&self) -> usize {
+        self.ids().faces.len()
+    }
+
+    /// The exact point on face `f`'s surface at its parameters `uv`; `None` past the body's faces
+    /// or where the point is not finite.
+    #[must_use]
+    pub fn face_point(&self, f: usize, uv: [f64; 2]) -> Option<Vec3> {
+        let (b, id) = self.face(f)?;
+        let p = b.face(id)?.surface().point(Point2::new(uv[0], uv[1]));
+        (p.x.is_finite() && p.y.is_finite() && p.z.is_finite()).then(|| v3(p))
+    }
+
+    /// Whether cylinder face `f`'s parameters put the angle round its axis in `v` and its axial
+    /// coordinate in `u`: never for scx's cylinder (the angle is `u`). `None` when `f` is out of
+    /// range or not a cylinder.
+    #[must_use]
+    pub fn cylinder_angle_in_v(&self, f: usize) -> Option<bool> {
+        let (b, id) = self.face(f)?;
+        matches!(b.face(id)?.surface(), scx_surface::Surface::Cylinder(_)).then_some(false)
+    }
+
+    /// The axial extent of cylinder face `f` along its axis from its frame's origin: the face's
+    /// certified range along the axis (`scx_bodyq::face_range_along`), within `tolerance` when
+    /// that range is no wider than the face's box says plus `tolerance`. `None` when `f` is out of
+    /// range, not a cylinder, `tolerance` is not finite and positive, or the face has no axial
+    /// height.
+    #[must_use]
+    pub fn cylinder_axial_extent(&self, f: usize, tolerance: f64) -> Option<AxialExtent> {
+        if !(tolerance.is_finite() && tolerance > 0.0) {
+            return None;
+        }
+        let (b, id) = self.face(f)?;
+        let face = b.face(id)?;
+        let scx_surface::Surface::Cylinder(c) = face.surface() else { return None };
+        let frame = c.frame();
+        let axis = *frame.z();
+        let origin = frame.origin();
+        let at = axis.x * origin.x + axis.y * origin.y + axis.z * origin.z;
+        let range = scx_bodyq::face_range_along(face, axis).ok()?;
+        let [lo, hi] = [range.lo - at, range.hi - at];
+        if !(lo.is_finite() && hi.is_finite() && lo < hi) {
+            return None;
+        }
+        let within_tolerance = face.bounding_box().is_some_and(|bx| {
+            let seen = scx_bodyq::box_along(bx, axis);
+            seen.lo - range.lo <= tolerance && range.hi - seen.hi <= tolerance
+        });
+        Some(AxialExtent { range: [lo, hi], within_tolerance })
+    }
+
     /// The parameters on face `f` of `p`, a point within `accept` mm of its surface.
     #[must_use]
     pub fn face_uv(&self, f: usize, p: Vec3, accept: f64) -> Option<[f64; 2]> {
@@ -335,6 +459,60 @@ impl<'a> Query<'a> {
         hits.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         (hits, None)
     }
+
+    /// The nearest point found on the body's analytic faces (plane, cylinder, cone, sphere,
+    /// torus) strictly inside the ball about `center` of `radius` mm, as `(distance, face,
+    /// point)`, and the faces left untested: every other face whose box comes within the ball,
+    /// and an analytic one scx could not read. Each analytic face's point is scx's nearest point
+    /// of it (`scx_bodyq::closest_to_point`): its surface's foot inside it, else its boundary's
+    /// nearest point, an upper bound either way. `accept` is not needed: scx's distances are
+    /// exact. A body with no scx form, or a ball that is no number, has none and leaves nothing
+    /// untested.
+    #[must_use]
+    pub fn closest_in_ball_known(&self, center: Vec3, radius: f64, accept: f64) -> (Option<(f64, usize, Vec3)>, Vec<usize>) {
+        let _ = accept;
+        let Some(b) = self.body else { return (None, Vec::new()) };
+        if !(center.is_finite() && radius.is_finite() && radius > 0.0) {
+            return (None, Vec::new());
+        }
+        let c = p3(center);
+        let mut best: Option<(f64, usize, Vec3)> = None;
+        let mut untested = Vec::new();
+        for (i, &id) in self.ids().faces.iter().enumerate() {
+            let Some(face) = b.face(id) else { continue };
+            // A face whose box stays out of the ball has no point in it.
+            if let Some(bx) = face.bounding_box() {
+                let gap = |lo: f64, hi: f64, x: f64| (lo - x).max(x - hi).max(0.0);
+                let (dx, dy, dz) = (gap(bx.x_min(), bx.x_max(), c.x), gap(bx.y_min(), bx.y_max(), c.y), gap(bx.z_min(), bx.z_max(), c.z));
+                if dx * dx + dy * dy + dz * dz >= radius * radius {
+                    continue;
+                }
+            }
+            let analytic = matches!(
+                face.surface(),
+                scx_surface::Surface::Plane(_)
+                    | scx_surface::Surface::Cylinder(_)
+                    | scx_surface::Surface::Cone(_)
+                    | scx_surface::Surface::Sphere(_)
+                    | scx_surface::Surface::Torus(_)
+            );
+            if !analytic {
+                untested.push(i);
+                continue;
+            }
+            match scx_bodyq::closest_to_point(b, &[id], &[], c, &mut budget(), &self.stop) {
+                Ok(Some(near)) => {
+                    let d = near.distance.mm();
+                    if d < radius && best.is_none_or(|(x, ..)| d < x) {
+                        best = Some((d, i, v3(near.point)));
+                    }
+                }
+                Ok(None) => {}
+                Err(_) => untested.push(i),
+            }
+        }
+        (best, untested)
+    }
 }
 
 /// A body face's exact surface: the point of it nearest a given point (scx-bodyq's).
@@ -373,6 +551,20 @@ impl<'a> FaceSurface<'a> {
             .map_err(|e| QueryRefused(format!("{e:?}")))?;
         Ok(SurfacePoint { uv: [c.uv.x, c.uv.y], point: [c.point.x, c.point.y, c.point.z], distance: c.distance.mm() })
     }
+}
+
+/// The points of face `face`'s surface nearest each of `points` (each searched from the middle of
+/// the face's parameter box), `None` for one scx's search does not answer.
+///
+/// # Errors
+/// [`QueryRefused`] for a mesh body, a face past the body's faces, or a face whose surface scx
+/// cannot box.
+pub fn face_surface_points(body: &crate::Body, face: usize, points: &[[f64; 3]]) -> Result<Vec<Option<[f64; 3]>>, QueryRefused> {
+    let brep = body.scx().map_err(|e| QueryRefused(format!("face surface points: {e}")))?;
+    let surface = FaceSurface::of(brep, face)?;
+    let [[u0, u1], [v0, v1]] = surface.domain();
+    let mid = [0.5 * (u0 + u1), 0.5 * (v0 + v1)];
+    Ok(points.iter().map(|&p| surface.closest_point(p, mid).ok().map(|c| c.point)).collect())
 }
 
 /// Whether face `face` (its index in id order) of `body` has a parameter form that turns its

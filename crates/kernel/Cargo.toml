@@ -87,6 +87,8 @@ solidcraft-kernel-probe = { workspace = true }
 solidcraft-feature-forms = { workspace = true }
 solidcraft-profile = { workspace = true, features = ["enabled"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
+# The heap profiler of the kept-import test (tests/kept_import_reads_in_place.rs, #31395).
+dhat = "0.3.3"
 
 [[example]]
 # The Open CASCADE experiment's row of the kernel support matrix (docs/kernel-support.md).

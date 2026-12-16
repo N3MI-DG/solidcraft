@@ -10,6 +10,7 @@ mod capping;
 mod collapse;
 mod edge_curve;
 mod pipe;
+pub mod pipe_network;
 mod placement;
 mod planar_wall;
 mod preview_compaction;
@@ -42,7 +43,7 @@ pub use weld_seam::RefinedWeldSeam;
 /// Whether `body` passes the check as evaluation rules it (definite findings fail; undecided
 /// ones and a lone non-manifold vertex pass with a warning). A check that cannot run fails.
 fn passes_check(body: &crate::kernel::Body) -> bool {
-    crate::kernel::failing_check(body).is_ok_and(|failure| failure.is_none())
+    crate::kernel::failing_check(body).and_then(crate::kernel::Checked::gate).is_ok_and(|failure| failure.is_none())
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -776,8 +777,166 @@ mod tests {
         assert!(second.points.iter().any(|p| p.x > 34.9));
     }
     #[test]
+    fn network_pipe_build_covers_the_prepared_chains_once_in_requested_order() {
+        use crate::kernel::api::Vec3;
+        use solidcraft_feature_forms::pipe_network::{BranchSettings, Network, PathEdge};
+        let geometry = solidcraft_kernel::pipe_geometry().unwrap();
+        let network = Network::new(
+            geometry,
+            vec![
+                PathEdge { key: "left".into(), points: vec![Vec3::ZERO, Vec3::X * 10.0] },
+                PathEdge { key: "right".into(), points: vec![Vec3::Y * 20.0, Vec3::Y * 20.0 + Vec3::X * 10.0] },
+            ],
+        )
+        .unwrap();
+        assert_eq!(network.chains().len(), 2);
+        let setting = |chain| BranchSettings { chain, diameter: 2.0, samples: 2 };
+        assert!(network.build(geometry, &[setting(0)], 1).is_err());
+        assert!(network.build(geometry, &[setting(0), setting(0)], 1).is_err());
+        assert!(network.build(geometry, &[setting(0), setting(2)], 1).is_err());
+        let built = network.build(geometry, &[setting(1), setting(0)], 1).unwrap();
+        assert_eq!(built.segments.len(), 2);
+        assert_eq!(built.segments[0].path, network.sample(geometry, 1, 2).unwrap());
+        assert_eq!(built.segments[1].path, network.sample(geometry, 0, 2).unwrap());
+        assert!(built.cage.boundary_loops().unwrap().is_empty());
+    }
+
+    #[test]
+    fn network_pipe_sweeps_have_quad_caps_and_closed_frames_on_nonplanar_paths() {
+        use crate::kernel::api::Vec3;
+        use solidcraft_feature_forms::pipe_network::swept_path;
+        let geometry = solidcraft_kernel::pipe_geometry().unwrap();
+        let open = [Vec3::ZERO, Vec3::new(0.0, 0.0, 5.0), Vec3::new(3.0, 0.0, 10.0)];
+        for density in [1, 2, 3] {
+            let cage = swept_path(geometry, &open, 0.8, density, false, [true; 2]).unwrap();
+            assert!(cage.boundary_loops().unwrap().is_empty());
+            assert!(cage.faces.iter().all(|face| face.len() == 4));
+            assert_eq!(cage.faces.len(), 16 * density + 8 * density * density);
+            let mesh = cage.mesh(1).unwrap();
+            let volume: f64 = mesh
+                .triangles
+                .iter()
+                .map(|t| {
+                    let [a, b, c] = t.map(|i| mesh.positions[i as usize]);
+                    a.dot(b.cross(c)) / 6.0
+                })
+                .sum();
+            assert!(volume > 0.1);
+            let open_end = swept_path(geometry, &open, 0.8, density, false, [false, true]).unwrap();
+            let loops = open_end.boundary_loops().unwrap();
+            assert_eq!(loops.len(), 1);
+            assert_eq!(loops[0].len(), 8 * density);
+        }
+        let mut loop_points: Vec<_> = (0..32)
+            .map(|i| {
+                let a = std::f64::consts::TAU * i as f64 / 32.0;
+                Vec3::new(8.0 * a.det_cos(), 8.0 * a.det_sin(), (2.0 * a).det_sin())
+            })
+            .collect();
+        loop_points.push(loop_points[0]);
+        let cage = swept_path(geometry, &loop_points, 0.5, 2, true, [false; 2]).unwrap();
+        assert!(cage.boundary_loops().unwrap().is_empty());
+        assert_eq!(cage.faces.len(), 32 * 16);
+        assert!(cage.mesh(1).unwrap().normals.iter().all(|p| p.is_finite()));
+        assert!(swept_path(geometry, &open, f64::NAN, 1, false, [true; 2]).is_err());
+        assert!(swept_path(geometry, &[Vec3::ZERO, Vec3::X, Vec3::ZERO], 0.5, 1, false, [true; 2]).is_err());
+        assert!(swept_path(geometry, &open, 0.5, usize::MAX, false, [true; 2]).is_err());
+        assert!(swept_path(geometry, &[Vec3::ZERO, Vec3::X, Vec3::ZERO], 0.5, 1, true, [false; 2]).is_err());
+    }
+
+    #[test]
+    fn network_pipe_junctions_share_quad_rims_for_three_to_six_branches_and_overrides() {
+        use super::pipe_network::Network;
+        use crate::kernel::api::Vec3;
+        use solidcraft_feature_forms::pipe_network::{PathEdge, PipeSettings, SegmentOverride};
+        let axes = [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z];
+        for directions in [
+            vec![Vec3::X, Vec3::new(-0.5, 0.866025403784, 0.0), Vec3::new(-0.5, -0.866025403784, 0.0)],
+            vec![Vec3::X, -Vec3::X, Vec3::Y],
+            vec![Vec3::X, Vec3::Y, Vec3::Z],
+            axes[..4].to_vec(),
+            axes[..5].to_vec(),
+            axes.to_vec(),
+        ] {
+            let network = Network::new(
+                directions.iter().enumerate().map(|(i, &d)| PathEdge { key: format!("edge{i}"), points: vec![Vec3::ZERO, d * 20.0] }).collect(),
+            )
+            .unwrap();
+            let mut settings = PipeSettings { diameter: 2.0, ..Default::default() };
+            settings.overrides.insert(network.chains()[0].key.clone(), SegmentOverride { diameter: Some(3.0), samples: Some(5) });
+            let built = network.build(&settings).unwrap();
+            assert!(built.cage.faces.iter().all(|f| f.len() == 4));
+            assert!(built.cage.boundary_loops().unwrap().is_empty());
+            assert_eq!(built.cage.points.len() as i64 - built.cage.edges().unwrap().len() as i64 + built.cage.faces.len() as i64, 2);
+            assert_eq!(built.segments[0].diameter, 3.0);
+            assert_eq!(built.segments[0].samples, 5);
+            assert_eq!(built.segments.len(), directions.len());
+            assert!(built.cage.mesh(1).unwrap().normals.iter().all(|p| p.is_finite()));
+        }
+        let short = Network::new(vec![
+            PathEdge { key: "a".into(), points: vec![Vec3::ZERO, Vec3::X] },
+            PathEdge { key: "b".into(), points: vec![Vec3::ZERO, Vec3::Y] },
+            PathEdge { key: "c".into(), points: vec![Vec3::ZERO, Vec3::Z] },
+        ])
+        .unwrap();
+        assert!(short.build(&PipeSettings::default()).is_err());
+        assert!(short.build(&PipeSettings { diameter: f64::INFINITY, ..Default::default() }).is_err());
+    }
+    #[test]
+    fn network_pipe_chains_keep_source_identity_and_distribute_intervals_by_length() {
+        use super::pipe_network::Network;
+        use crate::kernel::api::Vec3;
+        use solidcraft_feature_forms::pipe_network::PathEdge;
+        let edge = |key: &str, a: Vec3, b: Vec3| PathEdge { key: key.into(), points: vec![a, b] };
+        let source = vec![edge("a", Vec3::ZERO, Vec3::X), edge("b", Vec3::X, Vec3::X * 10.0)];
+        let network = Network::new(source.clone()).unwrap();
+        assert_eq!(network.chains().len(), 1);
+        assert!(!network.chains()[0].closed);
+        let points = network.sample(0, 3).unwrap();
+        assert_eq!(points.len(), 7);
+        assert_eq!(points[0], Vec3::ZERO);
+        assert_eq!(points[1], Vec3::X);
+        assert_eq!(points[6], Vec3::X * 10.0);
+        let uneven =
+            Network::new(vec![edge("a", Vec3::ZERO, Vec3::X), edge("b", Vec3::X, Vec3::X * 11.0), edge("c", Vec3::X * 11.0, Vec3::X * 111.0)])
+                .unwrap();
+        let samples = uneven.sample(0, 3).unwrap();
+        assert_eq!(samples.len(), 10);
+        assert_eq!(samples[2], Vec3::X * 11.0, "short edges retain one interval each while the long edge receives seven");
+        let moved = source
+            .into_iter()
+            .rev()
+            .map(|mut e| {
+                for p in &mut e.points {
+                    *p += Vec3::Y;
+                }
+                e
+            })
+            .collect();
+        assert_eq!(Network::new(moved).unwrap().chains()[0].key, network.chains()[0].key);
+        let branch =
+            Network::new(vec![edge("a", Vec3::ZERO, Vec3::X * 10.0), edge("b", Vec3::ZERO, Vec3::Y * 10.0), edge("c", Vec3::ZERO, Vec3::Z * 10.0)])
+                .unwrap();
+        assert_eq!(branch.chains().len(), 3);
+        assert!(branch.degree().contains(&3));
+        let circle = (0..=16)
+            .map(|i| {
+                let a = std::f64::consts::TAU * i as f64 / 16.0;
+                Vec3::new(a.det_cos(), a.det_sin(), 0.0)
+            })
+            .collect();
+        let closed = Network::new(vec![PathEdge { key: "circle".into(), points: circle }]).unwrap();
+        assert!(closed.chains()[0].closed);
+        assert_eq!(closed.sample(0, 1).unwrap().len(), 4);
+        assert!(network.sample(usize::MAX, 3).is_err());
+        assert!(network.sample(0, usize::MAX).is_err());
+        assert!(Network::new(vec![]).is_err());
+        assert!(Network::new(vec![edge("a", Vec3::ZERO, Vec3::X), edge("a", Vec3::Y, Vec3::Z)]).is_err());
+    }
+    #[test]
     fn network_pipe_cages_fit_closed_cad_at_junctions_and_closed_paths() {
-        use solidcraft_feature_forms::pipe_network::{Network, PathEdge, PipeSettings};
+        use super::pipe_network::Network;
+        use solidcraft_feature_forms::pipe_network::{PathEdge, PipeSettings};
         use solidcraft_values::Vec3;
         let mut paths =
             vec![vec![Vec3::X, -Vec3::X, Vec3::Y], vec![Vec3::X, Vec3::new(-0.5, 0.866025403784, 0.0), Vec3::new(-0.5, -0.866025403784, 0.0)]];
@@ -2441,7 +2600,7 @@ mod tests {
             assert_eq!(prepared.body.face_count(), 2);
             assert_eq!(prepared.body.edge_count(), 6);
             assert_eq!(prepared.body.shell_count(), 1);
-            assert!(prepared.body.is_surface() && kernel::failing_check(&prepared.body).is_ok_and(|f| f.is_none()));
+            assert!(prepared.body.is_surface() && kernel::failing_check(&prepared.body).is_ok_and(|c| c.passed()));
             let old = convert(&source, 0.05).unwrap().0;
             let old_area = kernel::measure(&old).unwrap().area;
             let new_area = kernel::measure(&prepared.body).unwrap().area;
@@ -2474,7 +2633,7 @@ mod tests {
         assert_eq!((prepared.site.face, prepared.site.retained_neighbor), (1, 3));
         assert_eq!(prepared.face_owners.iter().copied().collect::<std::collections::BTreeSet<_>>(), [1, 3, 4].into_iter().collect());
         assert_eq!((prepared.body.face_count(), prepared.body.edge_count()), (3, 9));
-        assert!(kernel::failing_check(&prepared.body).is_ok_and(|f| f.is_none()));
+        assert!(kernel::failing_check(&prepared.body).is_ok_and(|c| c.passed()));
         assert_eq!(source, source_before);
         println!("preserved mixed-depth owners 1,3,4 and fine source sculpt");
     }
@@ -2657,7 +2816,7 @@ mod tests {
         let made = prepare_refined_weld(&doc, &seam, [0.05; 2]).unwrap();
         assert_eq!((made.body.face_count(), made.body.edge_count(), made.body.shell_count()), (28, 64, 1));
         assert!(!made.body.is_surface());
-        assert!(crate::kernel::failing_check(&made.body).is_ok_and(|f| f.is_none()));
+        assert!(crate::kernel::failing_check(&made.body).is_ok_and(|c| c.passed()));
         for (source, count) in [(a, 8), (b, 20)] {
             let FeatureKind::Form { definition, .. } = &doc.feature(source.0).unwrap().kind else { panic!("expected Form") };
             let expected = definition
@@ -2753,7 +2912,7 @@ mod tests {
         let mut expected: std::collections::BTreeSet<_> = original_report.patch_roots.into_iter().collect();
         expected.insert(cap.face);
         assert_eq!(cap.face_owners.iter().copied().collect::<std::collections::BTreeSet<_>>(), expected);
-        assert!(crate::kernel::failing_check(&cap.body).is_ok_and(|f| f.is_none()));
+        assert!(crate::kernel::failing_check(&cap.body).is_ok_and(|c| c.passed()));
         let face = cap.face_owners.iter().position(|&owner| owner == cap.face).unwrap();
         let edges = crate::kernel::face_boundaries(&cap.body, face).unwrap();
         let record = crate::forms::scx_read::rec(&cap.body).unwrap();
@@ -2826,7 +2985,7 @@ mod tests {
         let prepared = prepare_quad_cap(&definition, 0.05, &[seed], &[]).unwrap();
         assert_eq!(prepared.face, face);
         assert_eq!(prepared.rim, rim);
-        assert!(prepared.body.is_surface() && crate::kernel::failing_check(&prepared.body).is_ok_and(|f| f.is_none()));
+        assert!(prepared.body.is_surface() && crate::kernel::failing_check(&prepared.body).is_ok_and(|c| c.passed()));
         assert!(prepared.face_owners.iter().filter(|&&id| id == face).count() > 1);
 
         let authored = author_quad_cap(&definition, 0.05, &[seed], &[]).unwrap();
@@ -2956,7 +3115,7 @@ mod tests {
         assert!(state.bodies[0].body.is_surface());
         let (body, report) = convert(saved, 0.05).unwrap();
         assert_eq!(report.patch_roots.iter().filter(|&&owner| owner == face).count(), 1);
-        assert!(crate::kernel::failing_check(&body).is_ok_and(|f| f.is_none()));
+        assert!(crate::kernel::failing_check(&body).is_ok_and(|c| c.passed()));
 
         let mut hostile = serde_json::to_value(saved).unwrap();
         hostile["hierarchy"]["quad_cap"]["sides"][0]["owner"] = serde_json::json!(face);
@@ -3025,7 +3184,7 @@ mod tests {
         assert_eq!(reopened.feature(feature), document.feature(feature));
 
         let (body, report, fitted) = convert_source(&both, 0.05).unwrap();
-        assert!(crate::kernel::failing_check(&body).is_ok_and(|f| f.is_none()));
+        assert!(crate::kernel::failing_check(&body).is_ok_and(|c| c.passed()));
         let frames = SelectionFrames::from_faces(&both, &fitted);
         for cap in &fitted.quad_caps {
             let frame = frames.faces[&cap.face];
@@ -3041,7 +3200,7 @@ mod tests {
         sculpted_h.add_deltas(&[rims[0].1.sides[0].edge[0]], &[Vec3::X * 0.05]).unwrap();
         sculpted.cage = sculpted_h.evaluate().unwrap();
         let (body, report, sculpted_fit) = convert_source(&sculpted, 0.05).unwrap();
-        assert!(crate::kernel::failing_check(&body).is_ok_and(|f| f.is_none()));
+        assert!(crate::kernel::failing_check(&body).is_ok_and(|c| c.passed()));
         assert_eq!(sculpted_fit.quad_caps.iter().map(|cap| cap.face).collect::<Vec<_>>(), [first, second]);
         let movement = center(&sculpted_fit.quad_caps[0]) - center(&fitted.quad_caps[0]);
         assert!((0.01..0.05).contains(&movement.x), "{movement:?}");
@@ -3102,7 +3261,7 @@ mod tests {
         let single = author_quad_cap(&source, 0.05, &[a], &[]).unwrap();
         let both = author_quad_cap(&single, 0.05, &[b], &[]).unwrap();
         let (body, report) = convert(&both, 0.05).unwrap();
-        assert!(report.solid && !body.is_surface() && crate::kernel::failing_check(&body).is_ok_and(|f| f.is_none()));
+        assert!(report.solid && !body.is_surface() && crate::kernel::failing_check(&body).is_ok_and(|c| c.passed()));
         assert_eq!(report.patch_roots.len(), 6);
         assert!(report.patch_roots.contains(&first) && report.patch_roots.contains(&second));
         let hierarchy = both.hierarchy.as_ref().unwrap();
@@ -3110,7 +3269,7 @@ mod tests {
             let mut reopened = both.clone();
             reopened.hierarchy = Some(hierarchy.delete_faces(&[removed]).unwrap());
             let (body, report) = convert(&reopened, 0.05).unwrap();
-            assert!(!report.solid && body.is_surface() && crate::kernel::failing_check(&body).is_ok_and(|f| f.is_none()));
+            assert!(!report.solid && body.is_surface() && crate::kernel::failing_check(&body).is_ok_and(|c| c.passed()));
             assert!(report.patch_roots.contains(&retained) && !report.patch_roots.contains(&removed));
         }
     }
@@ -3143,7 +3302,7 @@ mod tests {
         let face = next.quad_cap_face().unwrap();
         let after = Definition { hierarchy: Some(next), ..before.clone() };
         let (body, report, current) = convert_source(&after, 0.05).unwrap();
-        assert!(body.is_surface() && crate::kernel::failing_check(&body).is_ok_and(|f| f.is_none()));
+        assert!(body.is_surface() && crate::kernel::failing_check(&body).is_ok_and(|c| c.passed()));
         assert!(current.trimmed_roots);
         for (root, (old, new)) in previous.fit.patches.iter().zip(&current.fit.patches).enumerate() {
             if root != 10 {
@@ -3256,7 +3415,7 @@ mod tests {
         let (preview, new, preview_guides, _) = convert_with_selection(&definition, 0.05).unwrap();
         assert_eq!(saved.face_count(), 260);
         assert!(preview.face_count() < saved.face_count());
-        assert!(preview.is_surface() && crate::kernel::failing_check(&preview).is_ok_and(|f| f.is_none()));
+        assert!(preview.is_surface() && crate::kernel::failing_check(&preview).is_ok_and(|c| c.passed()));
         assert!(old.sampled_deviation_mm <= new.sampled_deviation_mm && new.sampled_deviation_mm <= 0.05);
         assert_eq!(old.patch_roots.iter().copied().collect::<BTreeSet<_>>(), new.patch_roots.iter().copied().collect());
 

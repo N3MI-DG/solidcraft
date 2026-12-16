@@ -13,7 +13,7 @@
         ]
       }
     },
-    "field": ".p0",
+    "field": ".p0<CornerPoint>[]",
     "read": {
       "path": "curves.0.radius",
       "query": {
@@ -22,9 +22,8 @@
       }
     },
     "recorded": {
-      "number": "taken",
-      "text": "refused",
-      "units": "takes no units"
+      "number": "mm",
+      "text": "design"
     },
     "setup": [
       {
@@ -50,7 +49,7 @@
         ]
       }
     },
-    "field": ".p1",
+    "field": ".p1<CornerPoint>[]",
     "read": {
       "path": "curves.0.radius",
       "query": {
@@ -59,9 +58,8 @@
       }
     },
     "recorded": {
-      "number": "taken",
-      "text": "refused",
-      "units": "takes no units"
+      "number": "mm",
+      "text": "design"
     },
     "setup": [
       {

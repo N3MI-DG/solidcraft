@@ -89,6 +89,9 @@ pub enum ExtendLimit<'a> {
     /// Back to the surface's own bounds (natural only), undoing a trim: a free-form surface's
     /// parameter box, an analytic surface's the box of the face's own span.
     Bounds,
+    /// Two faces at a corner they share, each continued until it reaches the other's surface,
+    /// both cut and sewn where they meet (main #31078). Not ported to scx: it stops as unported.
+    EachOther,
 }
 
 /// What [`extend_surface`] does.
@@ -134,6 +137,12 @@ pub fn extend_surface(body: &Body, at: &[Vec3], opts: &ExtendOptions) -> Result<
         }
         _ => {}
     }
+    if let ExtendLimit::EachOther = opts.limit {
+        return Err(KernelError::from(crate::scx::gaps::unported(
+            crate::scx::gaps::Gap::ScxRefuses,
+            "extending two faces at a corner up to each other: their meeting curve cut and sewn (scx has no such extension)",
+        )));
+    }
     if opts.mode == ExtendMode::Law && ruling_angle(opts.angle).is_err() {
         return Err(KernelError::Invalid("the law extension's angle must lie between -90° and 90°".into()));
     }
@@ -147,6 +156,7 @@ pub fn extend_surface(body: &Body, at: &[Vec3], opts: &ExtendOptions) -> Result<
             ExtendLimit::UpToBody(target) => law_up_to_body(body, at, &edges, opts.angle, target),
             // Refused above: a strip leaving the surface has no point of its bounds to stop at.
             ExtendLimit::Bounds => Err(KernelError::Invalid("only a natural extension goes back to the surface's bounds".into())),
+            ExtendLimit::EachOther => Err(KernelError::Invalid("extending up to each other is refused above".into())),
         };
     }
     // A plane's straight edges pushed out with their neighbours lengthened: the exact planar
@@ -165,6 +175,31 @@ pub fn extend_surface(body: &Body, at: &[Vec3], opts: &ExtendOptions) -> Result<
         ExtendLimit::Distance(d) => continued(body, &picked, d, opts.mode).map(|(out, _)| out),
         ExtendLimit::UpTo(tool) => up_to(body, &picked, tool, opts.mode),
         ExtendLimit::UpToBody(target) => up_to_body(body, at, &picked, target, opts.mode),
+        ExtendLimit::EachOther => Err(KernelError::Invalid("extending up to each other is refused above".into())),
+    }
+}
+
+/// [`extend_surface`] up to a whole body (`opts.limit` [`ExtendLimit::UpToBody`]), with the target
+/// body's faces grown to meet it where it is smaller than the extension (#31077): the extended
+/// surface, and the grown target (its history over `[target]`), or `None` where the extension
+/// stops on the target's faces as they are and nothing need grow. Growing the target's faces is
+/// not ported to scx: where the extension never meets the target as it is, that stops as
+/// unported.
+///
+/// # Errors
+/// A limit other than a whole body; [`extend_surface`]'s refusals; an extension that would need
+/// the target grown.
+pub fn extend_surface_growing_target(body: &Body, at: &[Vec3], opts: &ExtendOptions) -> Result<(Body, Option<Body>)> {
+    let ExtendLimit::UpToBody(_) = opts.limit else {
+        return Err(KernelError::Invalid("only an extension up to a whole body grows the body it extends up to".into()));
+    };
+    match extend_surface(body, at, opts) {
+        Ok(out) => Ok((out, None)),
+        Err(e) if e.to_string().contains("never meets") => Err(KernelError::from(crate::scx::gaps::unported(
+            crate::scx::gaps::Gap::ScxRefuses,
+            format!("growing the target's faces to meet the extension ({e})"),
+        ))),
+        Err(e) => Err(e),
     }
 }
 

@@ -747,6 +747,95 @@ pub fn edge_circle(b: &Body, edge: usize) -> Option<EdgeCircle> {
     circle_through(&samples, tol)
 }
 
+/// A circular edge with its axis out of the body ([`rim_circle`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RimCircle {
+    pub center: Vec3,
+    /// The circle's axis, pointing out of the body the edge bounds.
+    pub axis: UnitVec3,
+    pub radius: f64,
+}
+
+/// The circular edge of `b` (in the order of [`Body::edges`]) point `p` picks, of the edges in
+/// `among` (every edge when it is empty), with its distance: the edge whose circle
+/// ([`edge_circle`]) is nearest `p` within `reach`, measured to the edge
+/// ([`crate::edge_closest_point`]) or to the circle's centre, whichever is nearer, so a pick on a
+/// rim or at its centre takes it. The first of equally near edges. `None` for none, and for a
+/// mesh body.
+///
+/// # Errors
+/// An index past the edges, a point or a reach that is not finite; the kernel's error.
+pub fn circle_edge_at(b: &Body, p: Vec3, reach: f64, among: &[usize]) -> Result<Option<(usize, f64)>> {
+    if b.is_mesh() {
+        return Ok(None);
+    }
+    if !(p.is_finite() && reach.is_finite()) {
+        return Err(KernelError::Invalid("circle edge at a point: the point or the reach is not finite".into()));
+    }
+    let count = b.edge_count();
+    let all: Vec<usize> = (0..count).collect();
+    let among = if among.is_empty() { &all[..] } else { among };
+    let mut best: Option<(usize, f64)> = None;
+    for &i in among {
+        if i >= count {
+            return Err(KernelError::Invalid(format!("circle edge at a point: no edge {i}")));
+        }
+        let Some(c) = edge_circle(b, i) else { continue };
+        let to_centre = p.dist(c.center);
+        let d = match crate::edge_closest_point(b, i, p)? {
+            Some(on) if on.dist(p) < to_centre => on.dist(p),
+            _ => to_centre,
+        };
+        if d <= reach && best.is_none_or(|(_, x)| d < x) {
+            best = Some((i, d));
+        }
+    }
+    Ok(best)
+}
+
+/// Edge `edge`'s circle ([`edge_circle`]) with its axis pointing out of the body: the way the
+/// outward normals of the faces along the edge, at its middle, lean along the circle's axis
+/// (main's `circle_edge::axis_out_of_material`): out of a hole's or a boss's cap. `None` for an
+/// edge that is no circle, for a circle between faces that lean neither way along its axis (two
+/// walls) and for a mesh body.
+///
+/// # Errors
+/// An index past the edges; the kernel's error.
+pub fn rim_circle(b: &Body, edge: usize) -> Result<Option<RimCircle>> {
+    /// How far the summed normals must lean along the axis, beyond the bodies' tolerance (the
+    /// pin's model tolerance).
+    const LEAN: f64 = 1e-7;
+    if b.is_mesh() {
+        return Ok(None);
+    }
+    let id = b.edge_id(edge)?;
+    let Some(c) = edge_circle(b, edge) else { return Ok(None) };
+    let Some(mid) = crate::edge_middle(b, edge)? else { return Ok(None) };
+    let brep = b.scx()?;
+    let Some(e) = brep.edge(id) else { return Ok(None) };
+    let mut faces: Vec<usize> = e.fins().filter_map(|fin| b.face_index(fin.face)).collect();
+    faces.sort_unstable();
+    faces.dedup();
+    let axis = Vec3::from(c.axis);
+    let mut lean = 0.0;
+    for f in faces {
+        let Some(n) = b.face_normal_at(f, mid)? else { continue };
+        lean += n.dot(axis);
+    }
+    let bound = LEAN + b.tolerance();
+    if !lean.is_finite() {
+        return Err(KernelError::Failed("a rim's circle: a face normal along the edge is not finite".into()));
+    }
+    let out = if lean > bound {
+        c.axis
+    } else if lean < -bound {
+        -c.axis
+    } else {
+        return Ok(None);
+    };
+    Ok(Some(RimCircle { center: c.center, axis: out, radius: c.radius }))
+}
+
 /// The circle through evenly spaced samples of a curve (first to last), if they all lie on one.
 fn circle_through(s: &[Vec3], tol: f64) -> Option<EdgeCircle> {
     let (start, end) = (*s.first()?, *s.last()?);

@@ -389,6 +389,116 @@ pub fn point_at_arc_length(curve: &Curve, interval: Option<[f64; 2]>, from_end: 
     Ok(CurveSample { parameter, point: arr(curve.point(parameter)), tangent, past_end })
 }
 
+/// `curve`'s arc length over `interval` (or its natural range when `None`) and the point halfway
+/// along it, as [`arc_length`] and [`point_at_arc_length`] give them; `None` where either refuses,
+/// the length is not finite and positive, or the point is not finite.
+pub fn length_and_midpoint(curve: &Curve, interval: Option<[f64; 2]>) -> Option<(f64, [f64; 3])> {
+    let length = arc_length(curve, interval).ok()?;
+    if !(length.is_finite() && length > 0.0) {
+        return None;
+    }
+    let mid = point_at_arc_length(curve, interval, false, 0.5 * length).ok()?.point;
+    mid.iter().all(|c| c.is_finite()).then_some((length, mid))
+}
+
+/// Exact length of the whole ellipse about `center` in the plane of unit `normal`, its major axis
+/// running to `major_end` and its minor radius `minor_radius` ([`arc_length`] over a full turn of
+/// scx's ellipse), so a caller measures one without naming the kernel's curve types.
+pub fn ellipse_length_in_plane(center: [f64; 3], major_end: [f64; 3], normal: [f64; 3], minor_radius: f64) -> Result<f64, CurveRefused> {
+    let ellipse = ellipse_in_plane(center, major_end, normal, minor_radius)?;
+    arc_length(&ellipse, Some([0.0, std::f64::consts::TAU]))
+}
+
+/// The whole ellipse about `center` with its major axis to `major_end`, in the plane square to
+/// `normal`, of minor radius `minor_radius` (`scx_curve::Ellipse` in that frame): the curve
+/// [`ellipse_length_in_plane`] measures, for [`ellipse_closest`].
+///
+/// # Errors
+/// A centre, normal or major axis that gives no frame; scx's refusal of the radii.
+pub fn ellipse_in_plane(center: [f64; 3], major_end: [f64; 3], normal: [f64; 3], minor_radius: f64) -> Result<Curve, CurveRefused> {
+    let c = Point3::new(center[0], center[1], center[2]);
+    let major = Point3::new(major_end[0], major_end[1], major_end[2]) - c;
+    let frame = Frame::new(c, XVec3::new(normal[0], normal[1], normal[2]), major)
+        .ok_or_else(|| CurveRefused("the ellipse's centre, normal or major axis is not usable".into()))?;
+    let ellipse =
+        scx_curve::Ellipse::new(frame, Length::from_mm(major.length()), Length::from_mm(minor_radius), Sense::Forward).map_err(refused)?;
+    Ok(Curve::Ellipse(ellipse))
+}
+
+/// What an ellipse is measured against ([`ellipse_closest`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum EllipseTarget {
+    /// A point.
+    Point {
+        /// The point.
+        point: [f64; 3],
+    },
+    /// The segment between two points.
+    Segment {
+        /// One end.
+        start: [f64; 3],
+        /// The other end.
+        end: [f64; 3],
+    },
+    /// A circle (`angle` a full turn) or a circular arc: from `center + radius * start`,
+    /// `angle` radians round `normal` by the right hand.
+    Arc {
+        /// Its centre.
+        center: [f64; 3],
+        /// The normal of its plane.
+        normal: [f64; 3],
+        /// The direction from the centre to its start, perpendicular to `normal`.
+        start: [f64; 3],
+        /// Its radius.
+        radius: f64,
+        /// How far round it runs, in radians, in `(0, 2π]`.
+        angle: f64,
+    },
+    /// A plane that runs on for ever.
+    Plane {
+        /// A point on it.
+        point: [f64; 3],
+        /// Its normal.
+        normal: [f64; 3],
+    },
+    /// Another whole ellipse (or circle).
+    Ellipse {
+        /// The ellipse.
+        curve: Curve,
+    },
+}
+
+/// The closest points of an ellipse, over a range of its parameter, and an [`EllipseTarget`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EllipseClosest {
+    /// The ellipse's parameter at `on_ellipse` (radians), within the range asked.
+    pub parameter: f64,
+    /// The point on the ellipse.
+    pub on_ellipse: [f64; 3],
+    /// The point on the target.
+    pub on_target: [f64; 3],
+    /// The distance between the two.
+    pub distance: f64,
+    /// Whether the answer is proved closest.
+    pub certified: bool,
+    /// How much lower than `distance` the true closest distance could be.
+    pub gap: f64,
+}
+
+/// The closest points of `ellipse` over `range` of its parameter and `target`, with whether they
+/// are proved closest ([`EllipseClosest::certified`]) and how much lower the true distance could
+/// be ([`EllipseClosest::gap`]).
+///
+/// # Errors
+/// Unported: scx has no certified ellipse-to-target distance the adapter calls yet.
+pub fn ellipse_closest(ellipse: &Curve, range: [f64; 2], target: &EllipseTarget) -> Result<EllipseClosest, CurveRefused> {
+    let _ = (ellipse, range, target);
+    Err(CurveRefused(
+        crate::scx::gaps::unported(crate::scx::gaps::Gap::Helper, "the certified closest points of an ellipse and a point, line, arc, plane or ellipse")
+            .to_string(),
+    ))
+}
+
 /// What a fit spline of cubic `pieces` certifies against the points `near` its fit points.
 pub fn fit_spline_bounds(pieces: &[[[f64; 3]; 4]], near: &[(usize, [f64; 3])]) -> Result<FitSplineBounds, CurveRefused> {
     scx_nurbs::fit::fit_spline_bounds(pieces, near).map_err(refused)

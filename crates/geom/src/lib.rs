@@ -101,6 +101,8 @@ pub use solidcraft_math::UnitVec3;
 pub use solidcraft_math::Vec2Geom;
 pub use solidcraft_math::Vec3Geom;
 pub use solidcraft_math::bezier;
+pub use solidcraft_math::chord_step;
+pub use solidcraft_math::cubic_cleanup_chord;
 pub use solidcraft_math::regions_apart;
 
 /// The geometry traits of the record's plain data ([`solidcraft_values::Vec3`],

@@ -19,17 +19,23 @@ pub enum Family {
     Boolean,
     /// Fillets and chamfers.
     Blend,
-    /// Shells, thickening, face offsets and moves, drafts.
+    /// Shells, thickening, face offsets and moves, drafts, Delete Face's heals; and surface
+    /// extensions (Surface Extend, and the sheet ends Midsurface carries with it), which move a
+    /// face's edges out along its surface ([`crate::extend_surface`]).
     Offset,
     /// Splits.
     Split,
     /// Reading and writing exchange files (STEP).
     Exchange,
+    /// What a sketch feature makes of its curves, constraints and links: the solve, offsets and
+    /// profiles. No kernel operation belongs to it: the design's evaluation names it in each
+    /// sketch feature's tag.
+    Sketch,
 }
 
 impl Family {
     /// Every family.
-    pub const ALL: [Family; 6] = [Family::Make, Family::Boolean, Family::Blend, Family::Offset, Family::Split, Family::Exchange];
+    pub const ALL: [Family; 7] = [Family::Make, Family::Boolean, Family::Blend, Family::Offset, Family::Split, Family::Exchange, Family::Sketch];
 
     /// The family's stable name, as a saved tag writes it.
     #[must_use]
@@ -41,6 +47,7 @@ impl Family {
             Family::Offset => "offset",
             Family::Split => "split",
             Family::Exchange => "exchange",
+            Family::Sketch => "sketch",
         }
     }
 
@@ -95,6 +102,12 @@ impl Used {
 #[must_use]
 pub fn take_used() -> Used {
     Family::ALL.into_iter().fold(Used::default(), Used::with)
+}
+
+/// Marks `family` used on this thread. Nothing to keep: [`take_used`] gives every family, as the
+/// adapter does not mark them per operation (module notes).
+pub fn mark_family(family: Family) {
+    let _ = family;
 }
 
 /// `used` with this build's number for each family: what a saved result keeps as its tag.

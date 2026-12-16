@@ -23,8 +23,6 @@ print_stderr = "deny"
 
 [features]
 default = []
-# solidcore, the kernel we ship (crates/kernel's `solidcore`); off in the kernel stub build
-# (`cargo xtask kernel-stub`, docs/design/kernel-layer.md §3).
 # Test binaries only, turned on from [dev-dependencies]: install() runs when the binary loads, so
 # every test sees every command family without calling it. Never a normal dependency's feature:
 # a program that forgets install() must still panic at its first lookup.

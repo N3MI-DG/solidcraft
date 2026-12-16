@@ -126,9 +126,9 @@ pub(crate) struct Slab<'a> {
 /// from (a roll's angle within half a turn of 0).
 #[derive(Clone, Copy)]
 pub(crate) struct Depth {
-    w: f64,
+    pub(crate) w: f64,
     deeper: Vec3,
-    at: Vec2,
+    pub(crate) at: Vec2,
 }
 
 /// The sheet's material as a shadow is read in it: for a point of space, how deep it lies into
@@ -381,7 +381,7 @@ pub(crate) fn reached(q: &Query, folded: &Folded, walls: &[usize], sag: f64) -> 
 /// [`solidcraft_kernel::same_exact_surface`] for spline and blend surfaces): a cut leaves
 /// the faces it didn't make on the surfaces they had, even when a boolean shifts operands far from
 /// the origin and back to the last few units of floating-point rounding.
-fn same_surface(
+pub(crate) fn same_surface(
     a: (Option<FaceSurface>, Option<&scx_surface::Surface>),
     b: (Option<FaceSurface>, Option<&scx_surface::Surface>),
     tol: f64,
@@ -401,6 +401,8 @@ fn same_surface(
 /// others are read at their inner points (a line at its middle), where a face it left holds them
 /// apart from its outline, which its loops draw only to their pcurves' rounding.
 pub(crate) fn walls(was: &Body, now: &Body, tol: f64) -> Vec<usize> {
+    // Each body's loops, exact surfaces and queries through the router and Body::face_exact:
+    // no record is made of a body another kernel holds.
     let (qa, qb) = (Query::of(was), Query::of(now));
     let (Some(ra), Some(rb)) = (crate::scx_values::Walk::of_query(&qa), crate::scx_values::Walk::of_query(&qb)) else { return Vec::new() };
     let (sag, accept) = ((was.size() * 1e-4).max(1e-4), tol * 10.0);

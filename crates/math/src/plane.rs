@@ -20,8 +20,14 @@ pub trait PlaneGeom {
     fn to_local(&self, p: Vec3) -> Vec2;
     /// Signed distance of `p` above the plane (along the normal).
     fn height(&self, p: Vec3) -> f64;
+    /// Whether a planar face point and unit normal agree with this oriented plane.
+    /// Alignment must exceed `min_alignment`; absolute height may equal `max_height`.
+    fn matches_oriented_face(&self, point: Vec3, normal: Vec3, min_alignment: f64, max_height: f64) -> bool;
     /// The plane moved along its normal by `d`.
     fn offset(&self, d: f64) -> Plane;
+    /// The plane turned about its normal by `angle` (radians, from its x axis towards its y axis):
+    /// the same origin and normal.
+    fn turned(&self, angle: f64) -> Plane;
     /// Intersection of the ray `o + t·dir` with the plane (t may be negative).
     fn intersect_ray(&self, o: Vec3, dir: Vec3) -> Option<Vec3>;
 }
@@ -59,8 +65,15 @@ impl PlaneGeom for Plane {
     fn height(&self, p: Vec3) -> f64 {
         (p - self.origin).dot(self.normal())
     }
+    fn matches_oriented_face(&self, point: Vec3, normal: Vec3, min_alignment: f64, max_height: f64) -> bool {
+        normal.dot(self.normal()) > min_alignment && self.height(point).abs() <= max_height
+    }
     fn offset(&self, d: f64) -> Plane {
         Plane { origin: self.origin + self.normal() * d, ..*self }
+    }
+    fn turned(&self, angle: f64) -> Plane {
+        let (s, c) = crate::det::DetMath::det_sin_cos(angle);
+        Plane { origin: self.origin, x: self.x * c + self.y * s, y: self.y * c - self.x * s }
     }
     fn intersect_ray(&self, o: Vec3, dir: Vec3) -> Option<Vec3> {
         let n = self.normal();

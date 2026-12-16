@@ -81,10 +81,6 @@ pub(crate) fn circle(centre: Vec3, x: Vec3, y: Vec3, radius: f64) -> Option<scx_
     Some(scx_curve::Curve::Circle(circle))
 }
 
-/// The arc's end angle and its nearest point to a ray, as the kernel's curves give them (shared
-/// with feature-weld's spot projection).
-pub(crate) use solidcraft_kernel::curves::{arc_end, arc_nearest_ray};
-
 /// scx's curves of saved sketch pieces, each over its interval; `None` when one has no scx form
 /// (an older design's intersection curve, or numbers that make no curve).
 pub(crate) fn scx_pieces(pieces: &[solidcraft_sketch::WireCurve]) -> Option<Vec<(scx_curve::Curve, [f64; 2])>> {

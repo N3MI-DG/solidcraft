@@ -223,20 +223,24 @@ pub(crate) fn heal_given_check(body: &Body, own: Option<&CheckFailure>) -> Resul
     let old_faces = held.ids();
     heal.face_source = done.body.faces().enumerate().map(|(i, f)| old_faces.face_index(f.id()).unwrap_or(i)).collect();
     let out = Body::held(crate::scx::made(done.body, &done.changes, &[held])?).with_color(body.color()).inherit_regularization_protection(body);
-    let check = crate::validation::failing_check(&out).map_err(|e| match e {
-        e @ KernelError::Internal(_) => e,
-        e => KernelError::Heal(HealFailure::CouldNotRun(format!("the check of the healed body: {e}"))),
-    })?;
+    let check = crate::validation::failing_check(&out)
+        .map_err(|e| match e {
+            e @ KernelError::Internal(_) => e,
+            e => KernelError::Heal(HealFailure::CouldNotRun(format!("the check of the healed body: {e}"))),
+        })?
+        .into_failure();
     // The healed body stands only when its check is better than the body's.
     if check.is_some() {
         let checked;
         let own = match own {
             Some(own) => Some(own),
             None => {
-                checked = crate::validation::failing_check(body).map_err(|e| match e {
-                    e @ KernelError::Internal(_) => e,
-                    e => KernelError::Heal(HealFailure::CouldNotRun(format!("the check of the body: {e}"))),
-                })?;
+                checked = crate::validation::failing_check(body)
+                    .map_err(|e| match e {
+                        e @ KernelError::Internal(_) => e,
+                        e => KernelError::Heal(HealFailure::CouldNotRun(format!("the check of the body: {e}"))),
+                    })?
+                    .into_failure();
                 checked.as_ref()
             }
         };

@@ -15,13 +15,22 @@
 //! - A polyline's chordal deflection, and the fit a procedural cache is stated to be within, are
 //!   tolerances of the edges and faces on them.
 //! - CADIR is in millimetres; its linear tolerance is the model's.
+//! - CADIR 11 states a face's shell and a region's body, not a shell's faces or a body's regions:
+//!   scx's lists of them are the model's, in its order.
+//! - What the file does not state whole (CADIR 11 §5.6, unstated children) is not read as if it
+//!   were. A region it marks, or whose body or a shell it marks, is refused whole, as its stated
+//!   shells could close a solid it is not. A face whose boundary it does not state whole, and an
+//!   edge it gives no vertex (a closed edge on a closed carrier), name besides what is stated a
+//!   loop or vertex no entity has, which the reader refuses by its id, saying what is missing:
+//!   the faces on them are refused alone and their region comes in without them.
 //!
 //! Wire bodies have no faces and are not read.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use cadmpeg_ir::document::CadIr;
-use cadmpeg_ir::geometry::{CurveGeometry, ProceduralSurfaceDefinition, SolvedCurveGeometry, SolvedSurfaceGeometry, SurfaceGeometry};
+use cadmpeg_ir::document::{CadIr, Topology};
+use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
+use cadmpeg_ir::geometry::{CurveGeometry, SolvedCurveGeometry, SolvedSurfaceGeometry, SurfaceGeometry};
 use cadmpeg_ir::topology as ir;
 use scx_cadir_model as x;
 
@@ -63,8 +72,8 @@ pub(crate) struct Bodies {
 
 /// Every region of every solid, sheet or general body of `ir`, read by scx.
 pub(crate) fn read_bodies(ir: &CadIr) -> Bodies {
-    let model = model_of(ir);
-    let mut out = Bodies::default();
+    let (model, unstated) = model_of(ir);
+    let mut out = Bodies { read: Vec::new(), failures: unstated };
     let read = match solidcraft_kernel::cadir::read(&model) {
         Ok(read) => read,
         Err(e) => {
@@ -153,10 +162,61 @@ fn tolerance(stated: Option<f64>, more: f64) -> Option<f64> {
     }
 }
 
+/// What a loop or vertex reference holds where the file states none: an id no entity has, saying
+/// what is missing, which scx's reader refuses the faces through it by.
+fn unstated_id(owner: &str, what: &str) -> String {
+    format!("{owner}: {what}")
+}
+
+/// The regions of `m` that the file does not state whole (CADIR 11 §5.6): a region it marks, or
+/// whose body or one of whose shells it marks. Each is refused whole, with why; a marked body
+/// with no region stated is refused itself. Wire bodies' regions are not read, so not refused.
+fn unstated_regions(m: &Topology) -> (HashSet<&str>, Vec<Failure>) {
+    let marked_shells: HashSet<&str> = m.shells.iter().filter(|s| s.unstated.is_some()).map(|s| s.id.as_str()).collect();
+    let wire: HashSet<&str> = m.bodies.iter().filter(|b| b.kind == ir::BodyKind::Wire).map(|b| b.id.as_str()).collect();
+    let marked_bodies: HashSet<&str> =
+        m.bodies.iter().filter(|b| b.unstated.is_some() && b.kind != ir::BodyKind::Wire).map(|b| b.id.as_str()).collect();
+    let mut left_out = HashSet::new();
+    let mut failures = Vec::new();
+    let mut with_region = HashSet::new();
+    for r in &m.regions {
+        let body = r.body.as_str();
+        if wire.contains(body) {
+            continue;
+        }
+        with_region.insert(body);
+        let message = if marked_bodies.contains(body) {
+            format!("region {}: not every region of its body is stated in the file", r.id)
+        } else if r.unstated.is_some() || r.stated_shells().any(|s| marked_shells.contains(s.as_str())) {
+            format!("region {}: not every shell or face of it is stated in the file", r.id)
+        } else {
+            continue;
+        };
+        left_out.insert(r.id.as_str());
+        failures.push(Failure { body: body.to_string(), message });
+    }
+    for b in m.bodies.iter().map(|b| b.id.as_str()).filter(|b| marked_bodies.contains(b) && !with_region.contains(b)) {
+        failures.push(Failure { body: b.to_string(), message: "no region of it is stated in the file".into() });
+    }
+    (left_out, failures)
+}
+
 /// `ir`'s model as scx's neutral model, in the same order kind by kind (so a face's index in one
-/// is its index in the other).
-pub(crate) fn model_of(cad: &CadIr) -> x::Model {
-    let m = &cad.model;
+/// is its index in the other), and the regions left out of its bodies as the file does not state
+/// them whole ([`unstated_regions`]), each refused.
+pub(crate) fn model_of(cad: &CadIr) -> (x::Model, Vec<Failure>) {
+    let m = &cad.geometry;
+    let (left_out, unstated) = unstated_regions(m);
+    // CADIR states a region's body and a face's shell; each body's regions and each shell's faces
+    // are the model's, in its order.
+    let mut body_regions: HashMap<&str, Vec<String>> = HashMap::new();
+    for r in m.regions.iter().filter(|r| !left_out.contains(r.id.as_str())) {
+        body_regions.entry(r.body.as_str()).or_default().push(r.id.as_str().to_string());
+    }
+    let mut shell_faces: HashMap<&str, Vec<String>> = HashMap::new();
+    for f in &m.faces {
+        shell_faces.entry(f.shell.as_str()).or_default().push(f.id.as_str().to_string());
+    }
     let mut curves = Vec::with_capacity(m.curves.len());
     // How far each curve's carrier may be from the curve, as its producer states it.
     let mut curve_slack: HashMap<&str, f64> = HashMap::new();
@@ -186,7 +246,7 @@ pub(crate) fn model_of(cad: &CadIr) -> x::Model {
         sides.insert(s.id.as_str(), (reversed, fit));
     }
     let points: HashMap<&str, [f64; 3]> = m.points.iter().map(|p| (p.id.as_str(), point(p.position().get()))).collect();
-    x::Model {
+    let model = x::Model {
         units: x::LengthUnit::Millimetre,
         tolerance: Some(cad.tolerances.linear.get()),
         description: Vec::new(),
@@ -203,7 +263,7 @@ pub(crate) fn model_of(cad: &CadIr) -> x::Model {
                     ir::BodyKind::Wire => x::BodyKind::Wire,
                     ir::BodyKind::General => x::BodyKind::General,
                 },
-                regions: b.regions.iter().map(|r| r.as_str().to_string()).collect(),
+                regions: body_regions.remove(b.id.as_str()).unwrap_or_default(),
                 placement: b.transform.as_ref().map(placement),
             })
             .collect(),
@@ -213,7 +273,9 @@ pub(crate) fn model_of(cad: &CadIr) -> x::Model {
             .map(|r| x::Region {
                 id: r.id.as_str().to_string(),
                 body: r.body.as_str().to_string(),
-                shells: r.shells.iter().map(|s| s.as_str().to_string()).collect(),
+                // Every shell it names: a region whose shells are not all stated is left out of its
+                // body's regions ([`unstated_regions`]).
+                shells: r.stated_shells().map(|s| s.as_str().to_string()).collect(),
             })
             .collect(),
         shells: m
@@ -222,9 +284,9 @@ pub(crate) fn model_of(cad: &CadIr) -> x::Model {
             .map(|s| x::Shell {
                 id: s.id.as_str().to_string(),
                 region: s.region.as_str().to_string(),
-                faces: s.faces().iter().map(|f| f.as_str().to_string()).collect(),
-                wire_edges: s.wire_edges().iter().map(|e| e.as_str().to_string()).collect(),
-                free_vertices: s.free_vertices().iter().map(|v| v.as_str().to_string()).collect(),
+                faces: shell_faces.remove(s.id.as_str()).unwrap_or_default(),
+                wire_edges: s.wire_edges().map(|e| e.as_str().to_string()).collect(),
+                free_vertices: s.free_vertices().map(|v| v.as_str().to_string()).collect(),
             })
             .collect(),
         faces: m
@@ -244,6 +306,15 @@ pub(crate) fn model_of(cad: &CadIr) -> x::Model {
                             outer: outer.as_str().to_string(),
                             inner: inner.iter().map(|l| l.as_str().to_string()).collect(),
                         },
+                        // A boundary the file does not state whole: its stated loops and one it
+                        // does not state, by which the reader refuses the face alone.
+                        ir::FaceLoops::PartialUnspecified { .. } | ir::FaceLoops::PartialClassified { .. } => x::FaceLoops::Unspecified(
+                            f.loops
+                                .stated()
+                                .map(|l| l.as_str().to_string())
+                                .chain(std::iter::once(unstated_id(f.id.as_str(), "a loop of its boundary the file does not state")))
+                                .collect(),
+                        ),
                     },
                     tolerance: tolerance(f.tolerance.map(|t| t.get()), fit),
                 }
@@ -286,11 +357,20 @@ pub(crate) fn model_of(cad: &CadIr) -> x::Model {
                         curve_slack.get(c.as_str()).copied().unwrap_or(0.0),
                     ),
                 };
+                // A closed edge the file gives no vertex has none scx's model can hold: it names
+                // one no vertex has, by which the reader refuses the faces through it.
+                let (start, end) = match &e.ends {
+                    Some(ends) => (ends.start.as_str().to_string(), ends.end.as_str().to_string()),
+                    None => {
+                        let none = unstated_id(e.id.as_str(), "a closed edge with no vertex");
+                        (none.clone(), none)
+                    }
+                };
                 x::Edge {
                     id: e.id.as_str().to_string(),
                     carrier,
-                    start: e.start.as_str().to_string(),
-                    end: e.end.as_str().to_string(),
+                    start,
+                    end,
                     tolerance: tolerance(e.tolerance.map(|t| t.get()), slack),
                 }
             })
@@ -307,7 +387,8 @@ pub(crate) fn model_of(cad: &CadIr) -> x::Model {
             .collect(),
         curves,
         surfaces,
-    }
+    };
+    (model, unstated)
 }
 
 /// A polyline's chordal deflection, through the placements it is under: how far its producer
@@ -316,7 +397,8 @@ fn deflection(g: &CurveGeometry) -> f64 {
     let mut at = g.solved();
     for _ in 0..=MAX_PLACEMENTS {
         match at {
-            Some(SolvedCurveGeometry::Polyline(p)) => return p.chordal_deflection().get(),
+            // A polyline whose producer states no deflection has none to add.
+            Some(SolvedCurveGeometry::Polyline(p)) => return p.chordal_deflection().map_or(0.0, |d| d.get()),
             Some(SolvedCurveGeometry::Transformed(placed)) => at = Some(placed.basis()),
             _ => return 0.0,
         }
@@ -440,10 +522,11 @@ fn solved_surface(id: &str, g: &SolvedSurfaceGeometry, depth: usize, out: &mut V
             let r = s.radius().get();
             (S::Sphere { frame: frame(point(s.center().get()), s.frame()), radius: r.abs() }, r < 0.0)
         }
-        // A negative tube radius is the same surface with v moved by π, on the same side.
+        // A negative tube radius is the same surface with v moved by π, on the same side. A
+        // reversed parameter frame is the same surface at (u + π, π − v), whose normal is turned.
         SolvedSurfaceGeometry::Torus(t) => (
             S::Torus { frame: frame(point(t.center().get()), t.frame()), major: t.major_radius().get(), minor: t.minor_radius().get().abs() },
-            false,
+            t.parameter_frame_reversed(),
         ),
         SolvedSurfaceGeometry::Nurbs(n) => (
             S::Nurbs(x::NurbsSurface {

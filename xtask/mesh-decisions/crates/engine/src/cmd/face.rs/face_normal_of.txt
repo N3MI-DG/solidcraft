@@ -1,0 +1,1 @@
+mesh bodies: a mesh body's facet normal under the pick, read from its mesh (a B-rep face's comes from its exact plane); main's face_normal_of with ours' facet under the pick

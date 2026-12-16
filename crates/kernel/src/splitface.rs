@@ -26,7 +26,7 @@ use scx_num::extent1d::Extent1d;
 use scx_num::extent2d::Extent2d;
 use scx_num::extent3d::Extent3d;
 use scx_num::frame::{Frame, Sense};
-use scx_num::units::Length;
+use scx_num::units::{Length, Resolution};
 use scx_num::vector2d::Point2;
 use scx_num::vector3d::{Point3, Vec3 as XVec3};
 use scx_nurbs::{Approach, KnotVector, NurbsCurve};
@@ -280,10 +280,11 @@ fn path_piece(s: &PathSeg) -> Result<Piece> {
     }
 }
 
-/// A chain of pieces swept along `dir` across `reach`, as patches whose fronts are its left.
-fn swept_patches(pieces: &[Piece], dir: Vec3, reach: &Extent3d) -> Result<Vec<Patch>> {
+/// A chain of pieces swept along `dir` across `reach`, as patches whose fronts are its left, at
+/// the split body's resolution `res` (no strip thinner than it, scx FDF1).
+fn swept_patches(pieces: &[Piece], dir: Vec3, reach: &Extent3d, res: Resolution) -> Result<Vec<Patch>> {
     let d = xv(dir).normalized().ok_or_else(|| invalid("the split direction must be a nonzero vector"))?;
-    let strips = cs::sweep(pieces, d, reach).map_err(|e| match e {
+    let strips = cs::sweep(pieces, d, reach, res).map_err(|e| match e {
         SweepError::Refused(SweepRefusal::AlongSweep(_)) => invalid("a piece of the split curve runs along the split direction"),
         SweepError::Refused(SweepRefusal::EndAlongSweep(_)) => invalid("an end of the split curve runs along the split direction"),
         SweepError::Refused(r) => invalid(format!("the split curve cannot be swept ({r:?})")),
@@ -294,8 +295,9 @@ fn swept_patches(pieces: &[Piece], dir: Vec3, reach: &Extent3d) -> Result<Vec<Pa
     Ok(strips.into_iter().map(|swept| Patch { swept, flip: false }).collect())
 }
 
-/// The tool as patches, one group for each field (a sketch tool: one for each curve).
-fn cutters(tool: &SplitTool, reach: &Extent3d) -> Result<Vec<Vec<Patch>>> {
+/// The tool as patches, one group for each field (a sketch tool: one for each curve), at the
+/// resolution `res` of the body it splits.
+fn cutters(tool: &SplitTool, reach: &Extent3d, res: Resolution) -> Result<Vec<Vec<Patch>>> {
     match tool {
         SplitTool::Plane(p) => {
             let frame = Frame::new(xp(p.origin), xv(p.normal()), xv(p.x)).ok_or_else(|| invalid("a split plane with no normal"))?;
@@ -314,7 +316,7 @@ fn cutters(tool: &SplitTool, reach: &Extent3d) -> Result<Vec<Vec<Patch>>> {
                         return Err(invalid("an empty split curve"));
                     }
                     let pieces = c.iter().map(|s| seg_piece(plane, s)).collect::<Result<Vec<_>>>()?;
-                    swept_patches(&pieces, sweep, reach)
+                    swept_patches(&pieces, sweep, reach, res)
                 })
                 .collect()
         }
@@ -330,11 +332,16 @@ fn cutters(tool: &SplitTool, reach: &Extent3d) -> Result<Vec<Vec<Patch>>> {
                         return Err(invalid("an empty 3D split curve"));
                     }
                     let pieces = segs.iter().map(path_piece).collect::<Result<Vec<_>>>()?;
-                    swept_patches(&pieces, w.along, reach)
+                    swept_patches(&pieces, w.along, reach, res)
                 })
                 .collect()
         }
     }
+}
+
+/// The resolution of the body a tool splits (a held body's own).
+fn resolution_of(body: &Body) -> Result<Resolution> {
+    Ok(body.scx()?.resolution())
 }
 
 /// The surface of face `face` of `body`, whole, facing out of the body.
@@ -409,7 +416,7 @@ impl ToolSide {
     /// The side field of `tool` (one field: a sketch tool with one curve), its patches reaching
     /// past `near`.
     pub(crate) fn of(tool: &SplitTool, near: &Body) -> Result<ToolSide> {
-        let mut groups = cutters(tool, &reach_of(near)?)?;
+        let mut groups = cutters(tool, &reach_of(near)?, resolution_of(near)?)?;
         match (groups.pop(), groups.is_empty()) {
             (Some(g), true) => Ok(ToolSide::of_group(&g)),
             _ => Err(invalid("one tool at a time")),
@@ -463,7 +470,7 @@ pub struct PieceSides {
 /// every field, so one point says which; a face that lies on a field says nothing, and nor does
 /// any piece about a closed 3D curve that turns no one way about its sweep.
 pub fn split_piece_sides(split: &Body, faces: &[usize], tool: &SplitTool) -> Result<PieceSides> {
-    let fields: Vec<ToolSide> = cutters(tool, &reach_of(split)?)?.iter().map(|g| ToolSide::of_group(g)).collect();
+    let fields: Vec<ToolSide> = cutters(tool, &reach_of(split)?, resolution_of(split)?)?.iter().map(|g| ToolSide::of_group(g)).collect();
     // Each patch's positive side is a sketch curve's left: inside a counter-clockwise loop,
     // outside a clockwise one. `None`: which side is which cannot be told for any piece.
     let kinds: Vec<(FieldKind, Option<bool>)> = match tool {
@@ -542,7 +549,7 @@ pub(crate) fn regions(split: &Body, tool: &SplitTool) -> Result<(Vec<usize>, usi
     let b = split.scx()?;
     let ids: Vec<FaceId> = b.faces().map(|f| f.id()).collect();
     let index = |f: FaceId| ids.binary_search(&f).ok();
-    let fields: Vec<ToolSide> = cutters(tool, &reach_of(split)?)?.iter().map(|g| ToolSide::of_group(g)).collect();
+    let fields: Vec<ToolSide> = cutters(tool, &reach_of(split)?, resolution_of(split)?)?.iter().map(|g| ToolSide::of_group(g)).collect();
     let tol = (split.size() * 2e-3).max(1e-4);
     let n = ids.len();
     let mut parent: Vec<usize> = (0..n).collect();
@@ -673,7 +680,7 @@ fn split(body: &Body, faces: &[usize], tool: &SplitTool) -> Result<(Body, Vec<us
     let held = body.scx_held()?;
     let reach = reach_of(body)?;
     let cutters: Vec<Cutter> =
-        cutters(tool, &reach)?.iter().flatten().map(|p| cutter(p, &reach)).collect::<Result<Vec<_>>>()?.into_iter().flatten().collect();
+        cutters(tool, &reach, held.body.resolution())?.iter().flatten().map(|p| cutter(p, &reach)).collect::<Result<Vec<_>>>()?.into_iter().flatten().collect();
     let missed = || invalid("the tool does not cross the selected faces");
     if cutters.is_empty() {
         return Err(missed());
@@ -869,6 +876,32 @@ pub fn has_cap_at(body: &Body, plane: &Plane, height: f64, span: f64) -> bool {
         let at = PlaneAt { origin: xp(p.origin), normal: xv(p.normal()) };
         is_square_plane_at_height(&at, xp(plane.origin), n, Length::from_mm(height), &near).unwrap_or(false)
     })
+}
+
+/// Whether the swept body's end cap (the face its history names `Cap { end: true }`) lies on
+/// `plane` and faces its positive side (`positive`) or its negative one: a plane face square to
+/// the plane's normal within 1e-12, its outward normal along it or against it as asked, at the
+/// plane's height within the body's tolerance, never over a quarter of its size (main's
+/// `has_sweep_end_cap_at`, Revolve to a plane through the axis).
+pub fn has_sweep_end_cap_at(body: &Body, plane: &Plane, positive: bool) -> bool {
+    let Some(history) = body.history() else { return false };
+    let tol = body.tolerance().min(0.25 * body.size());
+    let normal = plane.normal();
+    if !(tol.is_finite() && normal.is_finite() && plane.origin.is_finite()) {
+        return false;
+    }
+    history
+        .faces
+        .iter()
+        .enumerate()
+        .filter(|(_, face)| face.origins.contains(&crate::history::FaceOrigin::Cap { end: true }))
+        .filter_map(|(i, _)| body.planar_face(i))
+        .any(|cap| {
+            let n = cap.normal();
+            let (along, across) = (n.dot(normal), n.cross(normal).length());
+            let height = (cap.origin - plane.origin).dot(normal);
+            along.is_finite() && across.is_finite() && height.is_finite() && (along > 0.0) == positive && across <= 1e-12 && height.abs() <= tol
+        })
 }
 
 /// The edges of the section a split made: those of the faces with no origin in the body it

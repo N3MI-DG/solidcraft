@@ -92,6 +92,9 @@ pub fn rigor() -> Rigor {
 thread_local! {
     /// A failure of this thread's work is run again certified ([`CertifiedRetry`]).
     static RETRY_FOLLOWS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// This thread's fast work worded a refusal by its rigor inside a [`CertifiedRetry`]
+    /// ([`worded_by_rigor`]).
+    static WORDING_LEFT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// While it lives, a failure of this thread's work is run again certified: the evaluation runs a
@@ -105,7 +108,17 @@ pub struct CertifiedRetry(bool);
 impl CertifiedRetry {
     /// A failure of this thread's work from now on is run again certified when `retried`.
     pub fn follows(retried: bool) -> Self {
+        WORDING_LEFT.with(|c| c.set(false));
         Self(RETRY_FOLLOWS.with(|c| c.replace(retried)))
+    }
+
+    /// Whether work inside this scope worded its refusal by its rigor (left to the certified run,
+    /// or tried fast where none follows): the fast run's refusal is then not what the certified
+    /// run would say, whatever its kind, so it is neither final nor kept, and the certified run
+    /// must follow.
+    #[must_use]
+    pub fn worded_by_rigor(&self) -> bool {
+        WORDING_LEFT.with(std::cell::Cell::get)
     }
 }
 
@@ -125,8 +138,39 @@ pub fn with_certified_retry<R>(f: impl FnOnce() -> R) -> R {
 /// ([`CertifiedRetry`]): fast work inside it. Certified work is never run again, so its
 /// refusals are always worded in full.
 #[must_use]
-pub(crate) fn certified_retry_follows() -> bool {
+pub fn certified_retry_follows() -> bool {
     rigor() == Rigor::Fast && RETRY_FOLLOWS.with(std::cell::Cell::get)
+}
+
+/// Whether this thread is inside a [`CertifiedRetry`] scope whose failures are run again
+/// certified, for the work it hands to other threads ([`within_retry`]).
+#[must_use]
+pub fn retry_follows() -> bool {
+    RETRY_FOLLOWS.with(std::cell::Cell::get)
+}
+
+/// Runs `f` on this thread inside the [`CertifiedRetry`] scope of the thread that handed it the
+/// work (`retried`, its [`retry_follows`]), this thread's own scope back afterwards, also on a
+/// panic. Whether `f` worded a refusal by its rigor ([`worded_by_rigor`]) comes back with its
+/// result, for the handing thread to note in its own scope.
+pub fn within_retry<R>(retried: bool, f: impl FnOnce() -> R) -> (R, bool) {
+    struct Restore(bool, bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            RETRY_FOLLOWS.with(|c| c.set(self.0));
+            WORDING_LEFT.with(|c| c.set(self.1));
+        }
+    }
+    let _restore = Restore(RETRY_FOLLOWS.with(|c| c.replace(retried)), WORDING_LEFT.with(|c| c.replace(false)));
+    let r = f();
+    (r, WORDING_LEFT.with(std::cell::Cell::get))
+}
+
+/// Notes that this thread's fast work worded a refusal by its rigor: it left the wording to the
+/// certified run that follows it ([`certified_retry_follows`]), or worded it from fast work where
+/// none follows ([`CertifiedRetry::worded_by_rigor`]).
+pub fn worded_by_rigor() {
+    WORDING_LEFT.with(|c| c.set(true));
 }
 
 /// Sets this thread's rigor, and tells the kernels the router reaches, giving the one before.

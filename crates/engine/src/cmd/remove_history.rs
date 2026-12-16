@@ -59,7 +59,9 @@ pub(super) struct Frozen {
 }
 
 fn try_freeze_native(body: &ModelBody) -> Option<FrozenPayload> {
-    if !matches!(solidcraft_kernel::failing_check(&body.body), Ok(None)) {
+    // Kept native only on a check that ran and passed (a mesh as always): `gate` takes a check
+    // that did not run as not verified.
+    if !matches!(solidcraft_kernel::failing_check(&body.body).and_then(solidcraft_kernel::Checked::gate), Ok(None)) {
         return None;
     }
     let entry = solidcraft_kernel::NativeRecordBody { name: body.name.clone(), body: &body.body, issues: Vec::new() };

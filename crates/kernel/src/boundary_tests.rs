@@ -3,6 +3,7 @@
 //! approximation.
 
 use super::*;
+use crate::bridge::Continuity;
 use solidcraft_math::det::DetMath;
 
 /// The angle between two vectors, in degrees.

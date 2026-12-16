@@ -427,6 +427,56 @@ pub fn planar_faces_on(body: &Body, plane: &Plane, tolerance: f64) -> Result<Vec
     Ok(out)
 }
 
+/// `body`'s faces seen along `plane`'s normal: its planar faces parallel to the plane as regions
+/// in the plane's coordinates ([`planar_faces_on`] at the face's level), each with its level and
+/// whether it faces along the normal, and the counts of walls (planes square to the plane,
+/// cylinders about its normal) and other faces, read to the body's own tolerance. A mesh body and
+/// a body without edges are [`KernelError::Invalid`]. A NURBS or procedural extrusion along the
+/// normal counts as another face here, not a wall (solidcore read those as walls too).
+pub fn parallel_faces(body: &Body, plane: &Plane) -> Result<solidcraft_kernel_api::ParallelFaces> {
+    let brep = body.scx().map_err(|_| KernelError::Invalid("parallel faces need an exact body".into()))?;
+    if brep.edges().next().is_none() {
+        return Err(KernelError::Invalid("parallel faces: a body without edges".into()));
+    }
+    let held = body.scx_held()?;
+    let n = plane.normal();
+    let dot = |v: &scx_num::vector3d::Vec3| v.x * n.x + v.y * n.y + v.z * n.z;
+    let tolerance = body.tolerance();
+    let mut out = solidcraft_kernel_api::ParallelFaces { tolerance, ..Default::default() };
+    for face in brep.faces() {
+        match face.surface() {
+            scx_surface::Surface::Plane(p) => {
+                let up = dot(&p.frame().z());
+                if up.abs() >= 1.0 - 1e-9 {
+                    let o = p.frame().origin();
+                    let level = (solidcraft_values::Vec3::new(o.x, o.y, o.z) - plane.origin).dot(n);
+                    let index = held.ids().face_index(face.id()).ok_or_else(|| KernelError::Internal("parallel faces: a face not in the body".into()))?;
+                    // The face's outward side, not its surface's normal (a boolean keeps a face on
+                    // a surface facing the other way).
+                    let on = planar_faces_on(body, &plane.offset(level), tolerance)?;
+                    let read = on
+                        .into_iter()
+                        .find(|f| f.face == index)
+                        .ok_or_else(|| KernelError::Failed("parallel faces: a face whose outward side is not known".into()))?;
+                    out.faces.push(solidcraft_kernel_api::ParallelFace { regions: read.regions, level, up: read.outward.dot(n) > 0.0 });
+                    continue;
+                }
+                if up.abs() <= 1e-9 {
+                    out.walls += 1;
+                    continue;
+                }
+            }
+            scx_surface::Surface::Cylinder(c) if dot(&c.frame().z()).abs() >= 1.0 - 1e-9 => {
+                out.walls += 1;
+                continue;
+            }
+            _ => {}
+        }
+        out.other += 1;
+    }
+    Ok(out)
+}
+
 /// `body`'s section by `plane` as closed regions in the plane's coordinates
 /// (`scx_boolean::plane_section_regions`, at the body's own resolution: `tolerance` is not used).
 pub fn plane_section_regions(body: &Body, plane: &Plane, tolerance: f64) -> Result<Vec<Region2>> {

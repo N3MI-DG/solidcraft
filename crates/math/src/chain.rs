@@ -108,12 +108,17 @@ impl Planar for [f64; 2] {
 }
 
 impl<P: Planar> Ring<P> {
-    /// The area the ring encloses, positive when it runs counter-clockwise.
+    /// The area the ring encloses, positive when it runs counter-clockwise. Summed about the
+    /// first point, so that a small ring far from the origin keeps its digits.
     pub fn signed_area(&self) -> f64 {
+        let Some((ox, oy)) = self.first().map(|o| o.xy()) else {
+            return 0.0;
+        };
         0.5 * self
             .edges()
             .map(|(a, b)| {
                 let ((ax, ay), (bx, by)) = (a.xy(), b.xy());
+                let (ax, ay, bx, by) = (ax - ox, ay - oy, bx - ox, by - oy);
                 ax * by - ay * bx
             })
             .sum::<f64>()
@@ -139,7 +144,11 @@ impl Ring<Vec3> {
     /// its length the area it encloses when flat; `area_vector().dot(n)` is the area seen along
     /// the unit vector `n`, positive when the ring runs counter-clockwise about it.
     pub fn area_vector(&self) -> Vec3 {
-        self.edges().fold(Vec3::ZERO, |s, (a, b)| s + a.cross(*b)) * 0.5
+        // About the first point, as `signed_area`.
+        let Some(&o) = self.first() else {
+            return Vec3::ZERO;
+        };
+        self.edges().fold(Vec3::ZERO, |s, (a, b)| s + (*a - o).cross(*b - o)) * 0.5
     }
 }
 
@@ -221,5 +230,19 @@ mod tests {
         assert!(uv.contains([1.0, 1.0]) && !uv.contains([3.0, 1.0]));
         assert_eq!(square.bounds(), Aabb2 { min: Vec2::new(0.0, 0.0), max: Vec2::new(2.0, 2.0) });
         assert!(Path::<Vec2>::default().bounds().is_empty());
+    }
+
+    /// A small ring far from the origin keeps its area: the sums run about its first point.
+    #[test]
+    fn a_ring_far_from_the_origin_keeps_its_area() {
+        for far in [1e3, 1e5, 1e7] {
+            let corners = [(0.0, 0.0), (0.01, 0.0), (0.01, 0.01), (0.0, 0.01)];
+            let square = Ring::from(corners.map(|(x, y)| Vec2::new(far + x, 0.7 * far + y)));
+            let area = square.signed_area();
+            assert!((area - 1e-4).abs() < 1e-10, "{far}: {area}");
+            let lifted = Ring::from(corners.map(|(x, y)| Vec3::new(far + x, 0.7 * far + y, far)));
+            let n = lifted.area_vector();
+            assert!(n.dist(Vec3::new(0.0, 0.0, 1e-4)) < 1e-10, "{far}: {n:?}");
+        }
     }
 }

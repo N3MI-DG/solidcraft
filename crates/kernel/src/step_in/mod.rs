@@ -26,10 +26,11 @@ use crate::{KernelError, Result};
 pub use checks::HealedBody;
 pub use checks::ImportCheckProgress;
 pub use checks::ImportCheckStage;
+pub use checks::ImportCheckWait;
 pub use checks::ImportChecks;
 pub use checks::ImportHeals;
 use p21::{Exchange, Param};
-pub use store::{ImportStore, set_import_store, wait_for_kept_imports, with_import_store};
+pub use store::{ImportStore, finish_kept_imports, set_import_store, wait_for_kept_imports, with_import_store};
 
 
 /// A body read from a STEP file.
@@ -66,6 +67,19 @@ pub struct ImportedBody {
     /// The presentation layer the file puts the body on (`PRESENTATION_LAYER_ASSIGNMENT`), by
     /// its name; `None` when it is on none.
     pub layer: Option<String>,
+    /// The physical material the file states for the body (main's: on its solid's shape aspect,
+    /// else on its part). Not read from the file yet: the port's STEP reader reads no material
+    /// entities (main's `solidcore_step::material`, scx-step has none), so it is `None`.
+    pub material: Option<FileMaterial>,
+}
+
+/// A physical material as a STEP file states it: its name, its density, or both.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FileMaterial {
+    /// The material's name.
+    pub name: Option<String>,
+    /// Its density (g/cm³).
+    pub density: Option<f64>,
 }
 
 /// Product metadata a STEP file gives a product (part number, description, revision, material,
@@ -949,6 +963,7 @@ impl Reading {
                 hidden: self.invisible.contains(&item),
                 // On the layer that lists it, else the one that lists its representation.
                 layer: self.layers.get(&item).or_else(|| rep_of.get(&item).and_then(|r| self.layers.get(r))).cloned(),
+                material: None,
             });
         }
         // Each part's metadata (its product definition's fields and properties), and what

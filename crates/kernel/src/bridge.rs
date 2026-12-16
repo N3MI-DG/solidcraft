@@ -466,6 +466,16 @@ pub fn frames(body: &Body, face: usize, chain: &Chain, leave: Vec3, count: usize
     frames_on(body, &vec![face; chain.len()], &stations, &line, Leave::Along(leave))
 }
 
+/// The points of `count` stations along `chain`, as [`frames`] places them: the same walk and the
+/// same arc lengths, with no face read.
+pub(crate) fn station_points(body: &Body, chain: &Chain, count: usize) -> Result<Vec<Vec3>> {
+    if !(2..=4097).contains(&count) {
+        return Err(KernelError::Invalid("a bridge needs 2 to 4097 stations".into()));
+    }
+    let line = ChainLine::of(body, chain)?;
+    Ok(line.stations(count, 0.0, false)?.into_iter().map(|s| s.p).collect())
+}
+
 /// The frames at `stations` (on `line`), each read on the support face of its own edge (`faces`, faces of `body`, one per chain edge): a
 /// chain may run along the boundaries of several faces, a tube's rim along the halves of its wall.
 /// A station on the vertex where two of those faces meet sits at a corner of one face's

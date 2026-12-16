@@ -172,6 +172,15 @@ pub(crate) fn remember(error: crate::KernelError, code: Option<ErrorCode>) -> cr
     error
 }
 
+/// `error` kept with `code` ([`code_for`] gives it for `error`), a code read before the error was
+/// reworded and before other kernel calls failed after it: the code of the failure `error` tells
+/// of, in the application's words. With no code, no error keeps one by association (its text may
+/// still carry the last failed call's, [`code_in`]).
+#[must_use]
+pub fn with_code(error: crate::KernelError, code: Option<ErrorCode>) -> crate::KernelError {
+    remember(error, code)
+}
+
 /// `error` with `words` said after its own: [`crate::KernelError::failed_and`] for a refusal of the
 /// input or the size as well, and for a fold, which says them after its operation. It keeps its
 /// kind and its code ([`code_for`]).

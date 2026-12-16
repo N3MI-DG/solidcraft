@@ -15,19 +15,49 @@ pub use scx_bodyq::Near;
 /// The work one region question may do (scx's budget units).
 const WORK: u64 = 1 << 28;
 
-/// A refusal of one of these questions, in scx's words.
+/// A refusal of one of these questions, in scx's words, or work stopped before it answered
+/// (cancelled, out of budget): main's `MidRefused { words, stopped }`, so a caller tells a stop
+/// from a refusal of the input.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Error(String);
+pub struct Error {
+    words: String,
+    stopped: bool,
+}
+
+/// A refusal in `words` (the tuple form the module's own refusals are made with).
+#[allow(non_snake_case)]
+fn Error(words: String) -> Error {
+    Error { words, stopped: false }
+}
+
+impl Error {
+    /// A refusal of the input, in `words`.
+    pub fn refusal(words: impl Into<String>) -> Error {
+        Error { words: words.into(), stopped: false }
+    }
+
+    /// Work stopped before it answered, in `words`.
+    pub fn stop(words: impl Into<String>) -> Error {
+        Error { words: words.into(), stopped: true }
+    }
+
+    /// Whether the work was stopped (cancelled, out of budget), not refused.
+    #[must_use]
+    pub fn stopped(&self) -> bool {
+        self.stopped
+    }
+}
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.words)
     }
 }
 
 impl From<bq::BodyqError> for Error {
     fn from(e: bq::BodyqError) -> Self {
-        Error(e.to_string())
+        let stopped = matches!(e, bq::BodyqError::Cancelled | bq::BodyqError::Exhausted { .. });
+        Error { words: e.to_string(), stopped }
     }
 }
 
@@ -212,6 +242,23 @@ pub fn axial_range_in(a: &CylinderFace, b: &CylinderFace, range: [f64; 2]) -> Re
     Ok([lo.mm(), hi.mm()])
 }
 
+/// The unit directions that stay inside a round wall from one of its points, where `across` points
+/// across the wall at right angles to `axis`: both ways along the axis, then both ways round it.
+///
+/// # Errors
+/// A vector that is not finite, an axis of zero length or an `across` along the axis.
+pub fn wall_steps(axis: [f64; 3], across: [f64; 3], near: &Near) -> Result<Vec<[f64; 3]>> {
+    let _ = near;
+    if !(axis.iter().chain(&across).all(|c| c.is_finite())) {
+        return Err(fail("wall steps: the axis and the direction across the wall must be finite"));
+    }
+    // The shortest vector made unit (mm): a billionth.
+    let unit = |v: Vec3| v.length_and_unit().filter(|(len, _)| *len > 1e-9).map(|(_, u)| *u);
+    let u = unit(v3(axis)).ok_or_else(|| fail("wall steps: the axis must not be of zero length"))?;
+    let round = unit(u.cross(v3(across))).ok_or_else(|| fail("wall steps: the direction across the wall must not run along the axis"))?;
+    Ok(vec![av(u), av(-u), av(round), av(-round)])
+}
+
 // ---- Joints ----
 
 /// A line in space.
@@ -219,6 +266,92 @@ pub fn axial_range_in(a: &CylinderFace, b: &CylinderFace, range: [f64; 2]) -> Re
 pub struct Line {
     pub point: [f64; 3],
     pub direction: [f64; 3],
+}
+
+/// The angle between two planes ([`planes_angle`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlanesAngle {
+    /// The angle between the planes, radians, from 0 to a right angle.
+    pub angle: f64,
+    /// Whether they are square to each other within the angular tolerance (half a degree,
+    /// `scx_num::consts::PARALLEL_ANGLE_RAD`).
+    pub square: bool,
+}
+
+/// The angle between planes `a` and `b`, from 0 (parallel) to a right angle, and whether they are
+/// square to each other within the angular tolerance.
+///
+/// # Errors
+/// A normal that is not finite or of zero length.
+pub fn planes_angle(a: &OutwardPlane, b: &OutwardPlane, near: &Near) -> Result<PlanesAngle> {
+    let _ = near;
+    if !(a.outward.iter().chain(&b.outward).all(|c| c.is_finite())) {
+        return Err(fail("planes angle: a plane's normal must be finite"));
+    }
+    let unit = |v: [f64; 3]| v3(v).length_and_unit().map(|(_, u)| *u).ok_or_else(|| fail("planes angle: a plane's normal has zero length"));
+    let (ua, ub) = (unit(a.outward)?, unit(b.outward)?);
+    let between = scx_num::fmath::atan2(ua.cross(ub).length(), ua.dot(ub));
+    let half = std::f64::consts::FRAC_PI_2;
+    let angle = if between > half { std::f64::consts::PI - between } else { between };
+    let square = ua.dot(ub).abs() <= scx_num::fmath::sin(scx_num::consts::PARALLEL_ANGLE_RAD);
+    Ok(PlanesAngle { angle, square })
+}
+
+/// A flat sheet as [`joint_lines`] reads it: its corners in order and the halfway plane it lies
+/// in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SheetOnPlane {
+    /// The polygon's corners, in order.
+    pub corners: Vec<[f64; 3]>,
+    /// The halfway plane the sheet lies in.
+    pub plane: OutwardPlane,
+}
+
+/// Where two walls' sheets were joined, or tried: the line their halfway planes meet in
+/// ([`planes_meeting`]) and the sheets of both walls there (indices into the sheets given).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Meeting {
+    /// The line the two halfway planes meet in.
+    pub line: Line,
+    /// The sheets of both walls, as indices into the sheets given.
+    pub sheets: Vec<usize>,
+}
+
+/// How the walls on a joint line meet ([`joint_lines`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WallsMeet {
+    /// Two walls, each ending on the line: a corner (an L).
+    Corner,
+    /// Two walls, one ending on the line and one running on past it on both sides: a T.
+    Tee,
+    /// Two walls, each running on past the line on both sides: an X.
+    Cross,
+    /// Three walls or more on the line.
+    Star,
+}
+
+/// Sheets that meet on one joint line ([`joint_lines`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct JointLine {
+    /// The sheets on the line, as indices into the sheets given, in increasing order.
+    pub sheets: Vec<usize>,
+    /// The line's two ends: where the stretch on which the same walls meet the same way starts
+    /// and ends.
+    pub ends: [[f64; 3]; 2],
+    /// How the walls meet on it.
+    pub meet: WallsMeet,
+}
+
+/// The joint lines `meetings` make among `sheets`: each stretch of a line on which the same walls
+/// meet the same way, with a sheet's edge on it all along, the sheets on it, its two ends and how
+/// the walls meet. A stretch with fewer than two walls is left out.
+///
+/// # Errors
+/// Unported: scx has no joint-line reading of midsurface sheets yet.
+pub fn joint_lines(sheets: &[SheetOnPlane], meetings: &[Meeting], near: &Near) -> Result<Vec<JointLine>> {
+    let _ = near;
+    let _ = (sheets, meetings);
+    Err(Error(crate::scx::gaps::unported(crate::scx::gaps::Gap::Helper, "midsurface joint lines: how walls meet along the lines their sheets share").to_string()))
 }
 
 /// Where halfway planes `a` and `b` meet; `None` where they are parallel or meet nowhere either

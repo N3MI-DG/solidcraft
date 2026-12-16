@@ -100,6 +100,16 @@ impl BodyProbe for Session<'_> {
     fn classifier(&mut self) -> Box<dyn PointMaterial + '_> {
         Box::new(Material { body: self.body, stop: &self.stop })
     }
+
+    /// Main's wall scan (end-plate mating, `solidcore_ops::wall_scan`: rays square to a mating
+    /// face judging each wall flat, a root radius or a tube) has no scx counterpart in this
+    /// adapter yet: the query is refused (`None`, the trait's refusal), so end-plate mating
+    /// finds no scan, and the stop is logged under its gap tag.
+    fn wall_scan(&mut self, _q: &solidcraft_kernel_api::WallQuery) -> Option<solidcraft_kernel_api::WallScan> {
+        let gap = crate::scx::gaps::unported(crate::scx::gaps::Gap::Queries, "a wall scan of an end plate's mating face (main's solidcore_ops::wall_scan)");
+        log::debug!("{gap}");
+        None
+    }
 }
 
 /// An scx body's point classifier.

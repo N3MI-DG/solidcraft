@@ -411,6 +411,11 @@ pub(crate) fn resume_document(app: &mut SolveApp) {
         *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(GpuScene::default());
     }
 }
+/// Whether the Form's source curves are being prepared on their worker. Until they are, the
+/// panel's header shows "Updating preview…", and the rows below it move up when that line goes.
+pub(crate) fn source_curves_busy(app: &SolveApp) -> bool {
+    curves::busy(app)
+}
 pub(crate) fn background_tick(app: &mut SolveApp, ctx: &egui::Context) {
     selection::drain_region(app);
     repair_entry_tick(app);
@@ -524,12 +529,21 @@ fn repair_entry_error(app: &mut SolveApp, feature: u64, error: String) {
 }
 
 pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
+    // Forms replaces the Design ribbon. Its last card bounds would otherwise
+    // shield the navigator and the top of the form from pointer input.
+    app.shell.cards.clear();
     finish::tick(app);
     if app.session.forms_prototype.is_none() {
         app.forms_prototype.tool_panel = None;
         app.forms_prototype.matching_preview = false;
         ui.ctx().request_repaint();
         return;
+    }
+    // The ribbon is not drawn while a form is open, so its Search commands slot would stay at the
+    // last place and paint the closed box over the panel title (#32734). A search field in the
+    // application bar publishes its own slot every frame, so it is left alone.
+    if !crate::toolbar::search_in_header(app) {
+        ui.ctx().data_mut(|d| d.remove::<egui::Rect>(egui::Id::unique("sc_ribbon_search")));
     }
     tool_panel::tick(app);
     live_cad::tick(app, ui.ctx());
@@ -1318,6 +1332,7 @@ fn render(app: &mut SolveApp, ui: &egui::Ui, proj: &Proj) {
             fallback(ui, proj, ghost.map(|p| &p.mesh).or_else(|| live_cad::mesh(app)).unwrap_or(&form.surface.mesh), tokens.body);
             extrusion::scene_submitted(app, proj);
         }
+        crate::ref_images::show(app, ui, ui.painter(), proj);
         return;
     }
     let mut hash = std::collections::hash_map::DefaultHasher::new();
@@ -1452,12 +1467,13 @@ fn viewport_frame(app: &SolveApp, proj: &Proj, ppp: f32, key: u64) -> Frame {
         clip: [[0.0; 4]; solidcraft_viewport_gpu::view::MAX_SECTION_PLANES],
         clip_hatch: [0; solidcraft_viewport_gpu::view::MAX_SECTION_PLANES],
         cap: [0.0; 4],
-        images: Vec::new(),
+        images: crate::ref_images::gpu_images(app),
         clouds: Vec::new(),
         analysis: [0.0; 8],
-        analysis_colors: [0.0; 36],
+        analysis_colors: [0.0; 44],
         access: None,
         outline: false,
+        coarse_lod_px: None,
         edge_px: solidcraft_viewport_gpu::view::EDGE_PX,
         eye: [eye.x as f32, eye.y as f32, eye.z as f32, if app.cam.fov > 0.0 { 1.0 } else { 0.0 }],
         ao_radius: 0.0,
@@ -1499,6 +1515,65 @@ fn fallback(ui: &egui::Ui, proj: &Proj, mesh: &Mesh, color: egui::Color32) {
 mod tests {
     use super::*;
     use solidcraft_math::det::DetMath;
+
+    #[test]
+    fn forms_viewport_preserves_visible_canvas_guides_on_both_renderers() {
+        let mut h = crate::scenario::Harness::new();
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(4, 2, image::Rgba([90, 180, 220, 255])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let data = crate::scenario::image_file(png.get_ref());
+        for name in ["Guide", "Hidden"] {
+            h.app.run("canvas.insert", json!({"path":data,"name":name,"plane":"XY","width":16,"opacity":0.5})).unwrap();
+        }
+        h.app.run("canvas.edit", json!({"canvas":"Hidden","visible":false})).unwrap();
+        let guide = h.app.session.doc.canvases[0].id;
+        h.app.run("form.prototype.create", json!({"primitive":"face","dimensions":[12,12,1],"segments":[2,2,1],"levels":0})).unwrap();
+        h.frames(3);
+        let proj = crate::viewport::projection(&h.app, h.app.viewport.rect.unwrap());
+        let frame = viewport_frame(&h.app, &proj, 1.0, 0);
+        assert_eq!(frame.images.len(), 1);
+        assert_eq!(frame.images[0].id, crate::ref_images::gpu_key(guide));
+        assert_eq!(frame.images[0].opacity, 0.5);
+        assert_eq!(frame.images[0].corners[0], [-8.0, -4.0, 0.0]);
+
+        let textures = h.ctx.tex_manager();
+        let textures = textures.read();
+        let painted: Vec<_> = h
+            .shapes
+            .iter()
+            .filter_map(|s| {
+                let egui::Shape::Mesh(mesh) = &s.shape else { return None };
+                textures.meta(mesh.texture_id)?.name.strip_prefix("sc_canvas_")
+            })
+            .collect();
+        assert_eq!(painted, [guide.to_string()]);
+    }
+
+    #[test]
+    fn an_open_form_leaves_no_search_commands_box_over_its_panel() {
+        let mut h = crate::scenario::Harness::new();
+        let slot = egui::Id::unique("sc_ribbon_search");
+        h.ctx.data_mut(|d| d.insert_temp(slot, egui::Rect::from_min_size(egui::pos2(900.0, 4.0), egui::vec2(200.0, 24.0))));
+        h.app.run("form.prototype.create", json!({"primitive":"face","dimensions":[12,12,1],"segments":[2,2,1],"levels":0})).unwrap();
+        h.frames(3);
+        assert!(h.ctx.data(|d| d.get_temp::<egui::Rect>(slot)).is_none(), "the ribbon's search slot is cleared while a form is open");
+    }
+
+    #[test]
+    fn forms_viewport_axis_click_switches_to_top() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.preferences.look_at_anim = false;
+        h.app.home.open = false;
+        h.frames(3);
+        assert!(!h.app.shell.cards.is_empty());
+        h.app.run("form.prototype.create", json!({"primitive":"face","dimensions":[12,12,1],"segments":[2,2,1],"levels":0})).unwrap();
+        h.frames(3);
+        let p = crate::scenario::handle_at("axis_view:z").unwrap();
+        h.call("ui.move", json!({"x":p.x,"y":p.y}));
+        assert_eq!(crate::scenario::count_of("axis_view_highlights"), Some(1.0));
+        h.call("ui.click", json!({"x":p.x,"y":p.y}));
+        assert!(h.app.cam.back().dist(Vec3::Z) < 1e-6);
+    }
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn create_capped_form(app: &mut SolveApp) -> usize {

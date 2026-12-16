@@ -17,6 +17,7 @@
 //! read.
 
 use std::io::{Read, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use serde::{Deserialize, Serialize};
@@ -120,6 +121,29 @@ pub fn wait_for_kept_imports() {
     }
 }
 
+/// Whether the program is ending ([`finish_kept_imports`]).
+static ENDING: AtomicBool = AtomicBool::new(false);
+
+/// For a program about to end, such as a command-line run: wait until every import read so far is
+/// kept or let go, as [`wait_for_kept_imports`] does, but without the mass properties and boxes of
+/// its bodies not worked out yet ([`warm_measures`]): on a large import they take longer than the
+/// read itself. An import kept without them comes back without them, and they are worked out when
+/// asked for. From now on imports are kept that way.
+pub fn finish_kept_imports() {
+    ENDING.store(true, Ordering::Relaxed);
+    wait_for_kept_imports();
+}
+
+/// Stops the work of [`warm_measures`] when the program ends.
+struct UntilTheEnd;
+
+impl crate::watch::Watch for UntilTheEnd {
+    fn cancelled(&self) -> bool {
+        ENDING.load(Ordering::Relaxed)
+    }
+    fn progress(&self, _: &'static str, _: usize, _: usize) {}
+}
+
 /// Keep `imp` under `key` once its check has ended, with what the check found and healed,
 /// unless a token stopped it. Encoded and written on a thread of its own: neither the check nor
 /// the caller waits. What is kept is a copy of the import as read, without its check, held until
@@ -135,7 +159,7 @@ pub(super) fn keep_when_checked(store: Arc<dyn ImportStore>, key: String, imp: &
         let write = move || {
             let _pending = pending;
             let healed = heals.as_deref().map_or(&[][..], super::ImportHeals::bodies);
-            match encode_with(&read, checked.then_some((&issues[..], healed))) {
+            match encode_with(&read, checked.then_some((&issues[..], healed)), Arc::new(UntilTheEnd)) {
                 Ok(bytes) => store.write(&key, &bytes),
                 Err(e) => log::info!("a STEP import was not kept: {e}"),
             }
@@ -232,18 +256,22 @@ impl KeptMeasure {
 
 /// Works out the mass properties and tight box of each of `bodies` not measured yet, on the
 /// kernel's threads, so they are kept with the import. A body that cannot be measured is kept
-/// without them (they are worked out when asked for), and its box is still tried.
-fn warm_measures(bodies: &[&crate::Body]) {
+/// without them (they are worked out when asked for), and its box is still tried. Stopped when
+/// `until` is cancelled: the bodies left stay unmeasured.
+fn warm_measures(bodies: &[&crate::Body], until: Arc<dyn crate::watch::Watch>) {
     let to_measure: Vec<&crate::Body> = bodies.iter().copied().filter(|b| !b.is_mesh() && !(b.has_cached_mass() && b.has_cached_exact_bounds())).collect();
     if to_measure.is_empty() {
         return;
     }
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
-    crate::par::map_on_threads(&to_measure, threads, |b| {
+    crate::watch::watching(until.clone(), || crate::par::map_on_threads(&to_measure, threads, |b| {
+        if until.cancelled() {
+            return;
+        }
         if crate::measure_mass(b).is_err() || !b.has_cached_exact_bounds() {
             let _ = b.exact_bounds();
         }
-    });
+    }));
 }
 
 /// An [`ImportedBody`] but its B-rep, which follows the record in the bytes.
@@ -278,12 +306,18 @@ fn invalid(detail: impl std::fmt::Display) -> KernelError {
 /// `imp` as it is, its check (if any) ended: for tests.
 #[cfg(test)]
 pub(super) fn encode(imp: &StepImport) -> Result<Vec<u8>> {
+    encode_until(imp, Arc::new(UntilTheEnd))
+}
+
+/// [`encode`], its bodies measured until `until` is cancelled.
+#[cfg(test)]
+pub(super) fn encode_until(imp: &StepImport, until: Arc<dyn crate::watch::Watch>) -> Result<Vec<u8>> {
     let found = imp.report.checks.issues().ok_or_else(|| invalid("its check is still running"))?;
     let heals = imp.report.checks.heals();
     let healed = heals.as_deref().map_or(&[][..], super::ImportHeals::bodies);
     let mut read = imp.clone();
     read.report.checks = ImportChecks::default();
-    encode_with(&read, (!imp.report.checks.is_empty()).then_some((&found[..], healed)))
+    encode_with(&read, (!imp.report.checks.is_empty()).then_some((&found[..], healed)), until)
 }
 
 /// Shared displays, numbered as first seen.
@@ -304,14 +338,17 @@ impl Shares {
 /// `read` (the import as read, without its check) and how its check ended (`check`: what it
 /// found and the parts it healed). The magic, the record's length and the record (JSON), then
 /// the native encoding of each body, of each healed part, and of each shared display's part (the
-/// model cache keeps placed copies the same way).
-fn encode_with(read: &StepImport, check: Option<(&[ImportIssue], &[HealedBody])>) -> Result<Vec<u8>> {
+/// model cache keeps placed copies the same way). The bodies are measured first, until `until` is
+/// cancelled ([`warm_measures`]).
+fn encode_with(read: &StepImport, check: Option<(&[ImportIssue], &[HealedBody])>, until: Arc<dyn crate::watch::Watch>) -> Result<Vec<u8>> {
     let _span = solidcraft_profile::span("import", "step.keep");
     let mut all_bodies: Vec<&crate::Body> = read.bodies.iter().map(|b| &b.body).collect();
     if let Some((_, healed)) = check {
         all_bodies.extend(healed.iter().map(|h| &h.body));
     }
-    warm_measures(&all_bodies);
+    warm_measures(&all_bodies, until.clone());
+    // Not asked of a body once `until` is cancelled: one being measured elsewhere is waited for.
+    let measure = |body: &crate::Body| if until.cancelled() { KeptMeasure::default() } else { KeptMeasure::of(body) };
     let mut breps = Vec::new();
     let mut shares = Shares::default();
     let mut bodies = Vec::with_capacity(read.bodies.len());
@@ -332,7 +369,7 @@ fn encode_with(read: &StepImport, check: Option<(&[ImportIssue], &[HealedBody])>
             layer: b.layer.clone(),
             bytes: brep.len() as u64,
             share: shares.of(&b.body),
-            measure: KeptMeasure::of(&b.body),
+            measure: measure(&b.body),
         });
         breps.push(brep);
     }
@@ -347,7 +384,7 @@ fn encode_with(read: &StepImport, check: Option<(&[ImportIssue], &[HealedBody])>
                     face_source: h.face_source.clone(),
                     bytes: brep.len() as u64,
                     share: shares.of(&h.body),
-                    measure: KeptMeasure::of(&h.body),
+                    measure: measure(&h.body),
                 });
                 breps.push(brep);
             }
@@ -475,6 +512,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<StepImport> {
             refused: b.refused,
             hidden: b.hidden,
             layer: b.layer,
+            material: None,
         });
     }
     let checks = match kept.check {

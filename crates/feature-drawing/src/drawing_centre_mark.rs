@@ -53,6 +53,51 @@ pub fn centre_line(a: Vec2, b: Vec2, overshoot_mm: f64) -> Result<Seg2, Invalid>
     Ok(Seg2::Line { a: start, b: end })
 }
 
+/// A pitch circle through hole centres, on paper: two half circles of `radius_mm` about
+/// `centre_mm`, split a quarter turn either side of the first hole, so a dash centred on each half
+/// sits on the first hole and opposite it. Also a radial centre line through each hole, running
+/// `overshoot_mm` past its rim. `holes` are each hole's projected centre and radius, in paper mm.
+pub fn pitch_circle(centre_mm: Vec2, radius_mm: f64, holes: &[(Vec2, f64)], overshoot_mm: f64) -> Result<([Seg2; 2], Vec<Seg2>), Invalid> {
+    use std::f64::consts::{FRAC_PI_2, PI};
+    if !centre_mm.is_finite() {
+        return Err(Invalid("the centre must be finite"));
+    }
+    if !radius_mm.is_finite() || radius_mm <= 0.0 || [centre_mm.x, centre_mm.y].iter().any(|v| v.abs() + radius_mm > MAX_COORDINATE_MM) {
+        return Err(Invalid("the paper radius must be above zero and the circle within the paper scene's coordinate limit"));
+    }
+    // Each hole's diameter along the radius through it, and the first hole's angle about the centre.
+    let radial = |&(at, hole_mm): &(Vec2, f64)| {
+        if !hole_mm.is_finite() || hole_mm <= 0.0 {
+            return Err(Invalid("a hole's paper radius must be finite and above zero"));
+        }
+        radial_through(centre_mm, at, hole_mm).ok_or(Invalid("a hole must be finite and away from the circle's centre"))
+    };
+    let (_, at_first) = radial(holes.first().ok_or(Invalid("a pitch circle needs at least one hole"))?)?;
+    let halves = [at_first - FRAC_PI_2, at_first + FRAC_PI_2].map(|start| Seg2::Arc { center: centre_mm, radius: radius_mm, start, sweep: PI });
+    let mut lines = Vec::with_capacity(holes.len());
+    for hole in holes {
+        let ([a, b], _) = radial(hole)?;
+        lines.push(centre_line(a, b, overshoot_mm)?);
+    }
+    Ok((halves, lines))
+}
+
+/// The line through `at` straight out from `centre`, reaching `half` either side of `at`, and the
+/// angle `at` stands at about `centre` (radians from +x, as `atan2` gives it). `None` when `at` is
+/// on the centre, or a value isn't finite. Main's cad-geom `circle_points::radial_through`, plain
+/// maths kept here as the port has no cad-geom (a candidate for `solidcraft_math`).
+fn radial_through(centre: Vec2, at: Vec2, half: f64) -> Option<([Vec2; 2], f64)> {
+    let out = at - centre;
+    let len = out.len();
+    if !(at.is_finite() && half.is_finite() && len.is_finite() && len > 0.0) {
+        return None;
+    }
+    // The unit direction first, as the drawing code this came from did, so its strokes are unchanged.
+    let unit = out * (1.0 / len);
+    let reach = unit * half;
+    Some(([at - reach, at + reach], unit.angle()))
+}
+
 #[cfg(test)]
 #[path = "drawing_centre_mark_tests.rs"]
 mod tests;

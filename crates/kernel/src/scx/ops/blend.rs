@@ -27,6 +27,7 @@ use crate::body::Body;
 use crate::scx::ScxBody;
 use crate::scx::gaps::{Gap, unported};
 use crate::{FilletTurn, KernelError, Result};
+use solidcraft_kernel_api::modelling::FilletOverflow;
 
 /// The feature notice of a lone round that could not keep the far edge of a face beside its
 /// edge and rolls past it instead (main's wording, #30466; behaviour decision 51).
@@ -39,16 +40,27 @@ pub const KEEP_EDGES_ROLLED_PAST: &str = "Couldn't keep the edge here, so the ro
 /// builds it is the result, with the feature notice [`KEEP_EDGES_ROLLED_PAST`]; where it fails
 /// too, the refusal is the first one's. Keeping the edge never refuses a round rolling past
 /// builds.
+///
+/// Under a [`FilletOverflowScope`] the blend first takes the scope's overflow
+/// ([`scoped_options`]); a blend asked keeping edges that keeps one is counted for
+/// [`FilletOverflowScope::kept_edges`].
 pub(crate) fn blend_keeping_or_rolling_past(brep: &scx_brep::Brep, asks: &[BlendAsk], opts: &BlendOptions) -> std::result::Result<scx_blend::Blended, InsertError> {
+    let opts = &scoped_options(opts);
     let first = match kept_edge_fails_for_test(opts) {
         Some(forced) => Err(forced),
         None => crate::scx::with_cx(|cx| scx_blend::blend_with(brep, asks, opts, cx)),
     };
+    if let Ok(done) = &first
+        && opts.edge_overflow == scx_blend::EdgeOverflow::KeepEdges
+        && done.made.iter().any(|m| matches!(m.blend(), scx_blend::MadeBlend::OnEdge(_)))
+    {
+        EDGES_KEPT.with(|n| n.set(n.get().wrapping_add(1)));
+    }
     let Err(e @ InsertError::KeptEdge { .. }) = &first else { return first };
     if matches!(e.kind(), scx_num::error::ErrorKind::Cancelled | scx_num::error::ErrorKind::Exhausted) || opts.edge_overflow == scx_blend::EdgeOverflow::RollPast {
         return first;
     }
-    let rolling = BlendOptions { edge_overflow: scx_blend::EdgeOverflow::RollPast, ..opts.clone() };
+    let rolling = BlendOptions { edge_overflow: scx_blend::EdgeOverflow::RollPast, ..(**opts).clone() };
     match crate::scx::with_cx(|cx| scx_blend::blend_with(brep, asks, &rolling, cx)) {
         Ok(rolled) => {
             log::info!("a lone round could not keep the edge past its face ({e}); it rolls past it");
@@ -57,6 +69,65 @@ pub(crate) fn blend_keeping_or_rolling_past(brep: &scx_brep::Brep, asks: &[Blend
         }
         Err(_) => first,
     }
+}
+
+thread_local! {
+    /// The overflow this thread's blends take while a [`FilletOverflowScope`] is held; `None`
+    /// (no scope) leaves each blend's own options, scx's default keeping the edge (decision 48).
+    static OVERFLOW: std::cell::Cell<Option<FilletOverflow>> = const { std::cell::Cell::new(None) };
+    /// The blends made on this thread that kept a face's far edge (a made face rolling on that
+    /// edge, `MadeBlend::OnEdge`, of a blend asked keeping edges).
+    static EDGES_KEPT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// `opts` with the edge overflow of the [`FilletOverflowScope`] this thread holds, if any.
+pub(crate) fn scoped_options(opts: &BlendOptions) -> std::borrow::Cow<'_, BlendOptions> {
+    let overflow = match OVERFLOW.with(std::cell::Cell::get) {
+        Some(FilletOverflow::KeepEdges) => scx_blend::EdgeOverflow::KeepEdges,
+        Some(FilletOverflow::RollPast) => scx_blend::EdgeOverflow::RollPast,
+        None => return std::borrow::Cow::Borrowed(opts),
+    };
+    if opts.edge_overflow == overflow {
+        std::borrow::Cow::Borrowed(opts)
+    } else {
+        std::borrow::Cow::Owned(BlendOptions { edge_overflow: overflow, ..opts.clone() })
+    }
+}
+
+/// What [`fillet_overflow_scope`] holds: this thread's fillets take its overflow until it is
+/// dropped, when the one held before it is back.
+#[must_use = "the overflow holds only while the scope is kept"]
+#[derive(Debug)]
+pub struct FilletOverflowScope {
+    before: Option<FilletOverflow>,
+    /// [`EDGES_KEPT`] when the scope was made.
+    kept_at: u64,
+}
+
+impl FilletOverflowScope {
+    /// Whether a blend made on this thread since the scope was made kept a face's far edge.
+    /// Where none did, every blend made meanwhile ran as it runs rolling past
+    /// ([`FilletOverflow::RollPast`]): keeping edges changed nothing, so asking again rolling past
+    /// would fail the same way. A lone round scx refused keeping the edge and that rolled past
+    /// instead ([`blend_keeping_or_rolling_past`], decision 51) kept none.
+    #[must_use]
+    pub fn kept_edges(&self) -> bool {
+        EDGES_KEPT.with(std::cell::Cell::get) != self.kept_at
+    }
+}
+
+impl Drop for FilletOverflowScope {
+    fn drop(&mut self) {
+        OVERFLOW.with(|o| o.set(self.before));
+    }
+}
+
+/// Every fillet this thread makes takes `overflow` until the returned scope is dropped: what a
+/// lone constant round bigger than a face beside its edge does at that face's far edge (#30466),
+/// as scx's `BlendOptions::edge_overflow`. With no scope held a round keeps the edge first, scx's
+/// default (decision 48), and rolls past where scx refuses keeping it (decision 51).
+pub fn fillet_overflow_scope(overflow: FilletOverflow) -> FilletOverflowScope {
+    FilletOverflowScope { before: OVERFLOW.with(|o| o.replace(Some(overflow))), kept_at: EDGES_KEPT.with(std::cell::Cell::get) }
 }
 
 #[cfg(test)]

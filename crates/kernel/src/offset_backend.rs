@@ -46,7 +46,8 @@ fn refused(op: &str, wall: Option<f64>, e: OffsetError) -> KernelError {
         // scx PF4420: a refused inward shell named by the pin's cause (#18284, #18239).
         OffsetError::BossInsetsPart { .. } | OffsetError::WallsMeetAcross { .. } => {
             let wall = wall.map(|t| format!(" of {} mm", mm(t))).unwrap_or_default();
-            let (cause, _) = shell_cause(&e, 0.0);
+            let (cause, below) = shell_cause(&e, 0.0);
+            let cause = with_wall_limit(cause, below);
             KernelError::Invalid(format!("{op}: a wall{wall} does not fit: {cause}"))
         }
         // PF3453: the offset result has a face that runs round its closed direction onto itself
@@ -148,6 +149,11 @@ pub(crate) fn shell(b: &Body, open: &[Vec3], thickness: f64) -> Result<Body> {
             | OffsetError::Unsupported(OffsetUnsupported::TopologyChanges { .. })),
         ) => {
             let (cause, largest) = shell_cause(&e, thickness);
+            let cause = match &e {
+                OffsetError::BossInsetsPart { .. } | OffsetError::WallsMeetAcross { .. } => with_wall_limit(cause, largest),
+                _ => cause.to_string(),
+            };
+            let cause = cause.as_str();
             let first = refused("shell", Some(thickness), e);
             // A certified run of the same shell follows: its refusal is the one shown, so no
             // thinner wall is tried for this one (each is a whole shell).
@@ -196,6 +202,15 @@ pub(crate) fn shell_cause(e: &OffsetError, thickness: f64) -> (&'static str, Opt
         }
         OffsetError::WallsMeetAcross { largest, .. } => ("the wall reaches half the width between two opposite faces of a boss", Some(largest.mm())),
         _ => ("the walls offset from this body do not close into a solid", None),
+    }
+}
+
+/// `cause` (a [`shell_cause`] of the bosses' insets or of opposite walls) with the limit the
+/// kernel names, as main words it (#18284): "; a wall there must be thinner than {limit} mm".
+fn with_wall_limit(cause: &str, limit: Option<f64>) -> String {
+    match limit.filter(|l| l.is_finite() && *l > 0.0) {
+        Some(l) => format!("{cause}; a wall there must be thinner than {} mm", crate::blend::trimmed_mm(l)),
+        None => cause.to_string(),
     }
 }
 

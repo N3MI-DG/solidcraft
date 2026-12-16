@@ -70,3 +70,60 @@ fn faces_naming_what_is_not_there_are_refused_not_panicked_on() {
     assert!(solid_from_faces(&open).is_err());
     assert!(solid_from_faces(&faces::Solid::default()).is_err());
 }
+
+/// A solid of plane faces, each given as its corners in order round its outward normal (the
+/// plane is through the first corner, its normal by Newell's sum), its edges lines.
+fn planar_solid(vertices: Vec<[f64; 3]>, polygons: &[&[usize]], tolerance: f64) -> faces::Solid {
+    let mut edges: Vec<faces::Edge> = Vec::new();
+    let mut faces_out = Vec::new();
+    for c in polygons {
+        let mut lp = Vec::new();
+        let mut normal = [0.0; 3];
+        for k in 0..c.len() {
+            let (from, to) = (c[k], c[(k + 1) % c.len()]);
+            let (p, q) = (vertices[from], vertices[to]);
+            normal =
+                [normal[0] + (p[1] - q[1]) * (p[2] + q[2]), normal[1] + (p[2] - q[2]) * (p[0] + q[0]), normal[2] + (p[0] - q[0]) * (p[1] + q[1])];
+            let (start, end) = (from.min(to), from.max(to));
+            let e = match edges.iter().position(|e| (e.start, e.end) == (start, end)) {
+                Some(e) => e,
+                None => {
+                    let d = sub(vertices[end], vertices[start]);
+                    let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+                    edges.push(faces::Edge { start, end, curve: faces::Curve::Line { origin: vertices[start], dir: unit(d), length } });
+                    edges.len() - 1
+                }
+            };
+            lp.push((e, start == from));
+        }
+        let (a, b) = (vertices[c[0]], vertices[c[1]]);
+        let frame = Frame { origin: a, axis: unit(normal), ref_dir: unit(sub(b, a)) };
+        faces_out.push(faces::Face { surface: faces::Surface::Plane { frame }, same_sense: true, loops: vec![lp] });
+    }
+    faces::Solid { tolerance, vertices, edges, faces: faces_out }
+}
+
+/// A 10 mm box whose front face (y = 0) has a spike at its bottom right corner, as a
+/// Reconstruct of RPI-TOP.STL left one (#31225): its outline runs the whole bottom edge to the
+/// corner, then `back` mm back along it to M, `off` mm above it, before it goes up. The sliver
+/// between M, the corner and the corner above is a face of its own on the same plane, so the
+/// solid closes.
+fn box_with_a_spike(back: f64, off: f64, tolerance: f64) -> faces::Solid {
+    let s = 10.0;
+    let mut vertices: Vec<[f64; 3]> = (0..8).map(|i| [(i & 1) as f64 * s, ((i >> 1) & 1) as f64 * s, ((i >> 2) & 1) as f64 * s]).collect();
+    vertices.push([s - back, 0.0, off]); // M, vertex 8
+    planar_solid(vertices, &[&[0, 2, 3, 1], &[4, 5, 7, 6], &[0, 1, 8, 5, 4], &[1, 5, 8], &[2, 6, 7, 3], &[0, 4, 6, 2], &[1, 3, 7, 5]], tolerance)
+}
+
+/// A spike like the one that failed Test #34 in RPI-TOP.STL's solid (#31225), in a box: the
+/// import's heal folds it, the check passes, and the solid builds as before, with its volume.
+#[test]
+fn a_spike_the_import_heals_still_builds() {
+    for tolerance in [1e-6, 0.01] {
+        let body = solid_from_faces(&box_with_a_spike(0.22, 0.003, tolerance)).unwrap();
+        let check = crate::validation::failing_check(&body).unwrap();
+        assert!(check.passed(), "tolerance {tolerance}: {check:?}");
+        let volume = body.volume_at(1e-6).unwrap();
+        assert!((volume - 1000.0).abs() < 1e-3, "tolerance {tolerance}: volume {volume}");
+    }
+}

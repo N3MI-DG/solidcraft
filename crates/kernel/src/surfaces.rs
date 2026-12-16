@@ -597,29 +597,176 @@ pub(crate) fn face_sheet(body: &Body, face: usize) -> Result<Body> {
     taken(body, &[(face, false)])
 }
 
-/// The rounds of a body: the faces its history says a fillet or chamfer made from an edge.
-fn rounds_of(body: &Body) -> Result<Vec<usize>> {
-    let history = body.history().ok_or_else(|| invalid("the body has no history to tell its round by"))?;
-    Ok(history.faces.iter().enumerate().filter(|(_, f)| f.origins.iter().any(|o| matches!(o, FaceOrigin::Edge { .. }))).map(|(k, _)| k).collect())
+/// The faces of a surface body sewn between, by their edges: each edge's two faces when it has
+/// two uses, of different faces.
+fn face_pairs(body: &Body) -> Vec<(usize, usize)> {
+    (0..body.edge_count())
+        .filter_map(|e| match use_faces(body, e).as_slice() {
+            [u, v] if u != v => Some((*u, *v)),
+            _ => None,
+        })
+        .collect()
 }
 
-/// The three faces of a surface body rounded between two surfaces, each as its own surface body:
-/// the face at `a`, the face at `b` and the round, in that order. Their histories are over
-/// `[body]`. A point nearer the round than to its own face, or two points on one face, are refused.
-pub fn rounded_parts(body: &Body, a: Vec3, b: Vec3) -> Result<[Body; 3]> {
+/// The faces a fillet or chamfer made, by the body's history (its rounds), in face order: each
+/// face made from an edge, and each face that lies on no input face and borders one of those (a
+/// corner the rounds meet at); refused when there are none, and when a face that borders no
+/// round lies on no input face either (main's `rounds_of`).
+fn rounds_of(body: &Body) -> Result<Vec<usize>> {
+    let history = body.history().ok_or_else(|| invalid("the body has no history to tell its round by"))?;
+    let from_edge = |f: &crate::history::FaceProv| f.origins.iter().any(|o| matches!(o, FaceOrigin::Edge { .. }));
+    let from_face = |f: &crate::history::FaceProv| f.origins.iter().any(|o| matches!(o, FaceOrigin::Face { .. }));
+    let by_edge: Vec<bool> = history.faces.iter().map(from_edge).collect();
+    let mut borders_a_round = vec![false; history.faces.len()];
+    for (u, v) in face_pairs(body) {
+        for (x, y) in [(u, v), (v, u)] {
+            if by_edge.get(y).copied().unwrap_or(false)
+                && let Some(slot) = borders_a_round.get_mut(x)
+            {
+                *slot = true;
+            }
+        }
+    }
+    let mut rounds = Vec::new();
+    for (k, f) in history.faces.iter().enumerate() {
+        if from_edge(f) {
+            rounds.push(k);
+        } else if !from_face(f) {
+            if !borders_a_round.get(k).copied().unwrap_or(false) {
+                return Err(invalid("the rounded body's history does not say where one of its faces came from"));
+            }
+            rounds.push(k);
+        }
+    }
+    if rounds.is_empty() {
+        return Err(invalid("the body has no round"));
+    }
+    Ok(rounds)
+}
+
+/// The root of `k`'s set in the union-find forest `up`, halving the path on the way.
+fn set_root(up: &mut [usize], mut k: usize) -> usize {
+    while let Some(&p) = up.get(k).filter(|&&p| p != k) {
+        let grand = up.get(p).copied().unwrap_or(p);
+        if let Some(slot) = up.get_mut(k) {
+            *slot = grand;
+        }
+        k = grand;
+    }
+    k
+}
+
+/// `i`'s and `j`'s sets in `up` joined under the smaller root.
+fn set_join(up: &mut [usize], i: usize, j: usize) {
+    let (ri, rj) = (set_root(up, i), set_root(up, j));
+    if let Some(slot) = up.get_mut(ri.max(rj)) {
+        *slot = ri.min(rj);
+    }
+}
+
+/// The faces of a rounded body besides its rounds, in the pieces they make: faces that share an
+/// edge are in one piece, and the rounds between two surfaces part them.
+struct Pieces {
+    /// Each face's piece (numbered in the order of each piece's first face), `None` for a round.
+    piece: Vec<Option<usize>>,
+    /// How many pieces there are.
+    count: usize,
+}
+
+impl Pieces {
+    fn of(body: &Body, rounds: &[usize]) -> Pieces {
+        let n = body.face_count();
+        let kept = |f: usize| f < n && !rounds.contains(&f);
+        let mut up: Vec<usize> = (0..n).collect();
+        for (u, v) in face_pairs(body) {
+            if kept(u) && kept(v) {
+                set_join(&mut up, u, v);
+            }
+        }
+        let mut number: Vec<Option<usize>> = vec![None; n];
+        let mut piece = vec![None; n];
+        let mut count = 0;
+        for f in (0..n).filter(|&f| kept(f)) {
+            let k = set_root(&mut up, f);
+            let id = match number.get(k).copied().flatten() {
+                Some(id) => id,
+                None => {
+                    if let Some(slot) = number.get_mut(k) {
+                        *slot = Some(count);
+                    }
+                    count += 1;
+                    count - 1
+                }
+            };
+            if let Some(slot) = piece.get_mut(f) {
+                *slot = Some(id);
+            }
+        }
+        Pieces { piece, count }
+    }
+
+    fn piece_of(&self, f: usize) -> Option<usize> {
+        self.piece.get(f).copied().flatten()
+    }
+}
+
+/// `rounds` in groups that share edges, each group in face order, the groups in the order of the
+/// first input edge any of their faces was made from.
+fn round_groups(body: &Body, rounds: &[usize]) -> Result<Vec<Vec<usize>>> {
+    let history = body.history().ok_or_else(|| invalid("the body has no history to tell its round by"))?;
+    let mut up: Vec<usize> = (0..rounds.len()).collect();
+    for (u, v) in face_pairs(body) {
+        if let (Some(i), Some(j)) = (rounds.iter().position(|&f| f == u), rounds.iter().position(|&f| f == v)) {
+            set_join(&mut up, i, j);
+        }
+    }
+    let seam_of = |face: usize| {
+        history.faces.get(face).and_then(|f| f.origins.iter().filter_map(|o| if let FaceOrigin::Edge { edge, .. } = o { Some(*edge) } else { None }).min())
+    };
+    let mut groups: Vec<(Option<usize>, Vec<usize>)> = Vec::new();
+    for (i, &face) in rounds.iter().enumerate() {
+        let root = set_root(&mut up, i);
+        let root_face = rounds.get(root).copied().ok_or_else(|| invalid("round group"))?;
+        match groups.iter_mut().find(|(_, g)| g.first() == Some(&root_face)) {
+            Some((seam, g)) => {
+                g.push(face);
+                *seam = match (*seam, seam_of(face)) {
+                    (Some(x), Some(y)) => Some(x.min(y)),
+                    (x, y) => x.or(y),
+                };
+            }
+            None => groups.push((seam_of(face), vec![face])),
+        }
+    }
+    groups.sort_by_key(|(seam, _)| seam.unwrap_or(usize::MAX));
+    Ok(groups.into_iter().map(|(_, g)| g).collect())
+}
+
+/// The faces of a surface body rounded between two surfaces along one seam or more, as surface
+/// bodies: the surface at `a` (every face joined to the face nearest `a` other than through the
+/// rounds), then the rounds, rounds that share an edge together as one body, in the order of the
+/// seam edges they were made from. Their histories are over `[body]`. A point nearer a round than
+/// its own face, two points on one piece, and a body whose faces besides the rounds make more
+/// than two pieces are refused (main's multi-seam `rounded_parts`).
+pub fn rounded_parts(body: &Body, a: Vec3, b: Vec3) -> Result<(Body, Vec<Body>)> {
     body.require_brep("rounded parts")?;
     let rounds = rounds_of(body)?;
-    if rounds.len() > 1 {
-        return Err(invalid("a blend with more than one seam is not supported yet: pick surfaces that meet along one edge"));
+    let pieces = Pieces::of(body, &rounds);
+    let (fa, _) = picks_off_the_rounds(body, a, b, &rounds, &pieces)?;
+    if pieces.count > 2 {
+        return Err(invalid(format!(
+            "the body is not two surfaces and the rounds between them: its faces besides the rounds are {} separate pieces (a surface cut into more than one piece, or a body of separate sheets), which only trim `both` keeps",
+            pieces.count
+        )));
     }
-    if body.face_count() != 3 {
-        return Err(invalid("the body is not two surfaces and a round between them"));
-    }
-    let Some(&round) = rounds.first() else {
-        return Err(invalid("the body has no round"));
-    };
-    let (fa, fb) = picks_off_the_rounds(body, a, b, &[round])?;
-    Ok([taken(body, &[(fa, false)])?, taken(body, &[(fb, false)])?, taken(body, &[(round, false)])?])
+    let piece = pieces.piece_of(fa).ok_or_else(|| invalid("the face at the first point is a round"))?;
+    let faces: Vec<(usize, bool)> = (0..body.face_count()).filter(|&f| pieces.piece_of(f) == Some(piece)).map(|f| (f, false)).collect();
+    let face = taken(body, &faces)?;
+    let groups = round_groups(body, &rounds)?
+        .iter()
+        .map(|g| taken(body, &g.iter().map(|&k| (k, false)).collect::<Vec<_>>()))
+        .collect::<Result<Vec<_>>>()?;
+    Ok((face, groups))
 }
 
 /// The faces at `a` and `b` of a surface body rounded between two surfaces, refused as
@@ -627,17 +774,20 @@ pub fn rounded_parts(body: &Body, a: Vec3, b: Vec3) -> Result<[Body; 3]> {
 pub fn check_round_picks(body: &Body, a: Vec3, b: Vec3) -> Result<()> {
     body.require_brep("rounded picks")?;
     let rounds = rounds_of(body)?;
-    if rounds.is_empty() {
-        return Err(invalid("the body has no round"));
-    }
-    picks_off_the_rounds(body, a, b, &rounds).map(|_| ())
+    picks_off_the_rounds(body, a, b, &rounds, &Pieces::of(body, &rounds)).map(|_| ())
 }
 
-/// The faces nearest `a` and `b`, when neither is one of `rounds` and they differ.
-fn picks_off_the_rounds(body: &Body, a: Vec3, b: Vec3, rounds: &[usize]) -> Result<(usize, usize)> {
+/// The faces nearest `a` and `b`, when neither is one of `rounds` and they lie on different
+/// `pieces`.
+fn picks_off_the_rounds(body: &Body, a: Vec3, b: Vec3, rounds: &[usize], pieces: &Pieces) -> Result<(usize, usize)> {
     let (fa, fb) = (nearest_face(body, a)?, nearest_face(body, b)?);
-    if rounds.contains(&fa) || rounds.contains(&fb) || fa == fb {
+    if rounds.contains(&fa) || rounds.contains(&fb) {
         return Err(invalid("pick a point on each surface that is farther from the seam than the radius"));
+    }
+    if pieces.piece_of(fa) == pieces.piece_of(fb) {
+        return Err(invalid(
+            "the body is not two surfaces and the rounds between them: the faces at the two points are joined other than through the rounds (pick a point on each surface)",
+        ));
     }
     Ok((fa, fb))
 }
@@ -682,6 +832,157 @@ pub fn remove_faces(body: &Body, faces: &[usize]) -> Result<Body> {
     let ids = faces.iter().map(|f| body.face_id(*f)).collect::<Result<Vec<_>>>()?;
     let r = with_cx(|cx| scx_local::remove_faces(body.scx()?, &ids, cx).map_err(|e| scx_err("Delete Face", e)))?;
     made_body(r.done.body, &r.done.changes, &[body])
+}
+
+/// Why an emboss on a freeform face has no slab of only the part of the face under its profiles
+/// ([`emboss_slab_under`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoCroppedSlab {
+    /// A piece of the face under the profiles reaches a pole, where the face cannot be offset.
+    Pole,
+    /// The pick is as near two sides of the body under a profile.
+    TwoSides,
+    /// No piece of the face was found under the profiles, or no slab came of those found.
+    NoPiece,
+}
+
+/// The slab between offsets `lo` and `hi` of only the part of freeform face `face` of `body`
+/// under the profiles `regions` on `plane`, picked near `at` (main's #21347 emboss of a large
+/// freeform face). scx offsets no cropped piece of a face yet: the caller offsets the whole face,
+/// as before.
+///
+/// # Errors
+/// Unported (`Gap::Offsets`).
+pub fn emboss_slab_under(
+    body: &Body,
+    face: usize,
+    at: Vec3,
+    plane: &Plane,
+    regions: &[Region2],
+    lo: f64,
+    hi: f64,
+) -> Result<std::result::Result<Body, NoCroppedSlab>> {
+    let _ = (body, face, at, plane, regions, lo, hi);
+    Err(KernelError::from(crate::scx::gaps::unported(crate::scx::gaps::Gap::Offsets, "the slab of only the part of a freeform face under an emboss's profiles")))
+}
+
+/// The faces of edge `e`'s uses in `sewn`, one per use.
+fn use_faces(sewn: &Body, e: usize) -> Vec<usize> {
+    sewn.topology().edge_uses(e).into_iter().flatten().map(|u| u.face as usize).collect()
+}
+
+/// The seams of a surface body sewn from two (by [`stitch`], whose history it carries): each
+/// seam its edges between a face sewn from the first body and a face sewn from the second (in
+/// the body's edge order), edges that meet at a vertex, directly or through other such edges, in
+/// one seam; the seams in the order of their first edge. Each body's own edges (a crease, or a
+/// periodic face's own seam) and free edges are no seam's (main's `sewn_seams`, Surface
+/// Fillet/Chamfer of a multi-face seam). Without the history saying which body a face was sewn
+/// from, a body of two faces has every edge between them as its seam; a body of more faces is
+/// refused.
+///
+/// # Errors
+/// A mesh body; a body of more than two faces whose history does not say where each came from.
+pub fn sewn_seams(sewn: &Body) -> Result<Vec<Vec<usize>>> {
+    sewn.require_brep("sewn seams")?;
+    let topology = sewn.topology();
+    let history = sewn.history();
+    let operand = |face: usize| -> Option<usize> {
+        let mut operands = history?.faces.get(face)?.origins.iter().filter_map(|o| match o {
+            crate::history::FaceOrigin::Face { operand, .. } => Some(*operand),
+            _ => None,
+        });
+        let first = operands.next()?;
+        operands.all(|o| o == first).then_some(first)
+    };
+    let two_faces = topology.face_count() == 2;
+    let mut seam_edges = Vec::new();
+    for e in 0..topology.edge_count() {
+        let [u, v] = use_faces(sewn, e)[..] else { continue };
+        if u == v {
+            continue;
+        }
+        let across = match (operand(u), operand(v)) {
+            (Some(ou), Some(ov)) => ou != ov,
+            _ if two_faces => true,
+            _ => {
+                return Err(invalid(
+                    "the sewn body's history does not say which surface each face was sewn from, so its seams can't be told from a surface's own edges",
+                ));
+            }
+        };
+        if across {
+            seam_edges.push(e);
+        }
+    }
+    // Edges that share a vertex are one seam: each edge joined to the first seam edge seen at
+    // each of its vertices, the smaller root kept.
+    fn root(up: &mut [usize], mut i: usize) -> usize {
+        while let Some(&next) = up.get(i) {
+            if next == i {
+                break;
+            }
+            i = next;
+        }
+        i
+    }
+    let mut up: Vec<usize> = (0..seam_edges.len()).collect();
+    let mut at_vertex: std::collections::BTreeMap<u32, usize> = std::collections::BTreeMap::new();
+    for (i, &e) in seam_edges.iter().enumerate() {
+        let Some(ends) = topology.edge_vertices(e) else { continue };
+        for v in ends {
+            match at_vertex.get(&v).copied() {
+                Some(j) => {
+                    let (ri, rj) = (root(&mut up, i), root(&mut up, j));
+                    if let Some(slot) = up.get_mut(ri.max(rj)) {
+                        *slot = ri.min(rj);
+                    }
+                }
+                None => {
+                    at_vertex.insert(v, i);
+                }
+            }
+        }
+    }
+    let mut seams: Vec<Vec<usize>> = Vec::new();
+    let mut seam_of_root: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+    for (i, &e) in seam_edges.iter().enumerate() {
+        let k = root(&mut up, i);
+        match seam_of_root.get(&k).and_then(|&s| seams.get_mut(s)) {
+            Some(seam) => seam.push(e),
+            None => {
+                seam_of_root.insert(k, seams.len());
+                seams.push(vec![e]);
+            }
+        }
+    }
+    Ok(seams)
+}
+
+/// Whether two surface bodies sewn into `sewn` (by [`stitch`], whose history it carries) were
+/// sewn along whole edges: no edge of either input is sewn in part and left free in part (as a
+/// cut edge longer than the edge it meets is, split where the shorter one ends; main's
+/// `sewn_along_whole_edges`).
+///
+/// # Errors
+/// A body with no history.
+pub fn sewn_along_whole_edges(sewn: &Body) -> Result<bool> {
+    let history = sewn.history().ok_or_else(|| invalid("the sewn body has no history"))?;
+    let inputs = |e: usize| {
+        history.edges.get(e).into_iter().flat_map(|h| h.origins.iter()).filter_map(|o| match o {
+            crate::history::EdgeOrigin::Edge { operand, edge } => Some((*operand, *edge)),
+            crate::history::EdgeOrigin::Meet { .. } => None,
+        })
+    };
+    let mut sewn_inputs = BTreeSet::new();
+    let mut free_inputs = BTreeSet::new();
+    for e in 0..sewn.topology().edge_count() {
+        match use_faces(sewn, e)[..] {
+            [u, v] if u != v => sewn_inputs.extend(inputs(e)),
+            [_] => free_inputs.extend(inputs(e)),
+            _ => {}
+        }
+    }
+    Ok(sewn_inputs.is_disjoint(&free_inputs))
 }
 
 /// Sew surface bodies along edges that coincide (`scx_stitch::stitch`): one body, a solid when
@@ -2511,7 +2812,7 @@ mod tests {
         let patch = copy_faces(&cap, &[Vec3::new(0.0, 0.0, 10.0)]).unwrap();
         let sector = thicken(&patch, -10.0, false).unwrap();
         assert!(!sector.is_surface());
-        assert!(crate::validation::failing_check(&sector).unwrap().is_none());
+        assert!(crate::validation::failing_check(&sector).unwrap().passed());
         let want = 2.0 / 3.0 * std::f64::consts::PI * 100.0 * 5.0;
         let v = measure(&sector).unwrap().volume;
         assert!(rel(v, want) < 3e-3, "{v} vs {want}");

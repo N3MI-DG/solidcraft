@@ -17,6 +17,7 @@ pub mod handover;
 pub(crate) mod history;
 pub(crate) mod ops;
 pub(crate) mod picks;
+pub(crate) mod pipe;
 pub(crate) mod queries;
 
 use std::sync::Arc;

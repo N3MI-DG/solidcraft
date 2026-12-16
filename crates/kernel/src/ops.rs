@@ -455,6 +455,50 @@ pub fn half_space(body: &Body, plane: &solidcraft_values::Plane, positive: bool)
     Ok((boolean(body, &tool, BoolOp::Intersect)?, tool))
 }
 
+/// [`half_space`] with a box sized from the body alone: its square covers the body around the
+/// body's own centre and its depth reaches past the body's farthest point, so where the plane's
+/// origin sits does not matter. A box beyond the build limit is refused with
+/// [`KernelError::HalfSpaceOutOfRange`]. Revolve to a plane cuts with it; [`half_space`] keeps its box, so
+/// a split's result does not change.
+pub fn half_space_body_sized(body: &Body, plane: &solidcraft_values::Plane, positive: bool) -> Result<(Option<Body>, Body)> {
+    let _span = solidcraft_profile::span("kernel", "half_space_body_sized");
+    let tool = body_sized_half_box(body, plane, positive)?.with_face_sources(None);
+    if let Some(on_kept_side) = wholly_on_one_side(body, plane, positive)? {
+        if !on_kept_side {
+            return Ok((None, tool));
+        }
+        let mut kept = <crate::history::History as crate::history::BodyHistory>::identity(body);
+        kept.operands = 2;
+        return Ok((Some(body.clone().with_history(kept, &[body, &tool])?), tool));
+    }
+    Ok((boolean(body, &tool, BoolOp::Intersect)?, tool))
+}
+
+/// A box covering everything of `body` on one side of a plane, its start cap in the plane, sized
+/// from the body alone (see [`half_space_body_sized`]).
+fn body_sized_half_box(body: &Body, plane: &solidcraft_values::Plane, positive: bool) -> Result<Body> {
+    body.require_brep("split")?;
+    let bb = body.exact_bounds()?;
+    // The same plane, its origin moved to the body's centre seen along the normal.
+    let frame = solidcraft_values::Plane { origin: plane.to_world(plane.to_local(bb.center())), ..*plane };
+    let side = bb.diagonal() * 2.0;
+    let reach = (bb.diagonal() + plane.height(bb.center()).abs()) * 2.0;
+    if ![side, reach].iter().all(|&x| crate::build::build_parameter_in_range(x)) {
+        return Err(KernelError::HalfSpaceOutOfRange);
+    }
+    let sq = solidcraft_values::Region2 {
+        outer: solidcraft_values::Loop2::polygon(&[
+            solidcraft_values::Vec2::new(-side, -side),
+            solidcraft_values::Vec2::new(side, -side),
+            solidcraft_values::Vec2::new(side, side),
+            solidcraft_values::Vec2::new(-side, side),
+        ]),
+        holes: vec![],
+    };
+    let (lo, hi) = if positive { (0.0, reach) } else { (-reach, 0.0) };
+    crate::build::extrude(&frame, std::slice::from_ref(&sq), lo, hi)?.pop().ok_or_else(|| KernelError::Failed("half space".into()))
+}
+
 /// The part of `body` inside the extruded section region. The prism is an auxiliary tool, so its
 /// construction face roles are cleared before the intersection.
 pub fn intersect_prism(

@@ -412,7 +412,7 @@ fn a_part_the_check_passes_after_the_import_shows_raises_no_chip_and_no_status()
     let dir = std::env::temp_dir().join(format!("solidcraft-17697-ui-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("block.step");
-    std::fs::write(&path, solidcraft_kernel::STEP_BLOCK_EDGE_OFF_ITS_FACE).unwrap();
+    std::fs::copy(solidcraft_kernel::STEP_BLOCK_EDGE_OFF_ITS_FACE_PATH, &path).unwrap();
     let mut app = SolveApp::new(solidcraft_engine::Session::default(), crate::Services::default());
     app.insert_path_with(&path.to_string_lossy(), &Default::default(), false).unwrap();
     let id = app.session.doc.features.iter().find(|f| matches!(f.kind, solidcraft_engine::doc::FeatureKind::Import { .. })).expect("the import").id;
@@ -449,7 +449,7 @@ fn a_running_imports_check_asks_for_no_frames_and_its_end_wakes_the_window_once(
     let dir = std::env::temp_dir().join(format!("solidcraft-20633-ui-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("block.step");
-    std::fs::write(&path, solidcraft_kernel::STEP_BLOCK_EDGE_OFF_ITS_FACE).unwrap();
+    std::fs::copy(solidcraft_kernel::STEP_BLOCK_EDGE_OFF_ITS_FACE_PATH, &path).unwrap();
     let mut app = SolveApp::new(solidcraft_engine::Session::default(), crate::Services::default());
     app.insert_path_with(&path.to_string_lossy(), &Default::default(), false).unwrap();
     let id = app.session.doc.features.iter().find(|f| matches!(f.kind, solidcraft_engine::doc::FeatureKind::Import { .. })).expect("the import").id;

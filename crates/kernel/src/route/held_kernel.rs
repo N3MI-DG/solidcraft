@@ -5,11 +5,18 @@
 //! ([`unported_counts`]).
 
 use std::cell::RefCell;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 use solidcraft_kernel_api::{BackendError, HeldKernel};
 
 static REGISTERED: RwLock<Option<Arc<dyn HeldKernel>>> = RwLock::new(None);
+
+/// The kernels the program may be switched to while it runs ([`offer`], [`switch`]).
+static OFFERED: RwLock<Vec<Arc<dyn HeldKernel>>> = RwLock::new(Vec::new());
+
+/// The kernel registered before the first [`switch`] ([`switch_to_start`]): `None` before any
+/// switch, `Some(None)` when scx ran everything.
+static START: RwLock<Option<Option<Arc<dyn HeldKernel>>>> = RwLock::new(None);
 
 thread_local! {
     static SCOPED: RefCell<Option<Arc<dyn HeldKernel>>> = const { RefCell::new(None) };
@@ -27,6 +34,155 @@ pub const KERNEL_ENV: &str = "SOLIDCRAFT_KERNEL";
 /// The kernel the router runs by default, never registered by name: scx.
 const BUILT_IN: &[&str] = &[crate::scx::NAME];
 
+/// Whether `name` is one the router handles itself ([`BUILT_IN`]): a kernel registered from
+/// outside the tree may not take it.
+pub fn reserved(name: &str) -> bool {
+    BUILT_IN.contains(&name.trim())
+}
+
+/// The kernels the program may be switched to while it runs (Preferences' Kernel), scx not among
+/// them: the composition root's [`install`] offers every kernel the binary has.
+pub fn offer(kernels: Vec<Arc<dyn HeldKernel>>) {
+    *OFFERED.write().unwrap_or_else(PoisonError::into_inner) = kernels;
+}
+
+/// The names of the kernels the program may be switched to ([`offer`]), scx not among them: none
+/// in the builds we ship.
+pub fn offered() -> Vec<&'static str> {
+    OFFERED.read().unwrap_or_else(PoisonError::into_inner).iter().map(|k| k.backend().0).collect()
+}
+
+/// Switches the program to the offered kernel `name`: every operation from now on is asked of it
+/// ([`register`]). `None`, an empty name or scx's switches back to scx. The bodies already made
+/// stay whose they are: a design is built again to move to the new kernel. An error names a
+/// kernel the program was not offered, and changes nothing.
+///
+/// # Errors
+/// `name` is no kernel the program was offered.
+pub fn switch(name: Option<&str>) -> Result<(), String> {
+    {
+        let mut start = START.write().unwrap_or_else(PoisonError::into_inner);
+        if start.is_none() {
+            *start = Some(REGISTERED.read().unwrap_or_else(PoisonError::into_inner).clone());
+        }
+    }
+    let Some(name) = name.map(str::trim).filter(|n| !n.is_empty() && !BUILT_IN.contains(n)) else {
+        *REGISTERED.write().unwrap_or_else(PoisonError::into_inner) = None;
+        return Ok(());
+    };
+    let kernel = OFFERED.read().unwrap_or_else(PoisonError::into_inner).iter().find(|k| k.backend().0 == name).cloned();
+    match kernel {
+        Some(kernel) => {
+            register(kernel);
+            Ok(())
+        }
+        None => Err(format!("no kernel {name} to switch to (this program has {:?} besides scx)", offered())),
+    }
+}
+
+/// Switches the program back to the kernel it started with (the composition root's [`install`]
+/// or [`register`]), as it was before the first [`switch`]. `false`, changing nothing, when no
+/// switch was made or the program runs it already; `true` when it switched, and a design is built
+/// again to move back.
+pub fn switch_to_start() -> bool {
+    let Some(start) = START.read().unwrap_or_else(PoisonError::into_inner).clone() else { return false };
+    let name = |k: &Option<Arc<dyn HeldKernel>>| k.as_ref().map(|k| k.backend().0);
+    let mut registered = REGISTERED.write().unwrap_or_else(PoisonError::into_inner);
+    if name(&registered) == name(&start) {
+        return false;
+    }
+    *registered = start;
+    true
+}
+
+/// The kernel the program asks for every operation, by name, when one is registered: `None` while
+/// scx runs them ([`switch`], [`install`]).
+pub fn first() -> Option<String> {
+    REGISTERED.read().unwrap_or_else(PoisonError::into_inner).as_ref().map(|k| k.backend().0.to_owned())
+}
+
+/// What a kernel did with an operation asked of it, as the op sink hears it ([`OpEvent`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// It made the result.
+    Made,
+    /// It does not take the operation (or these operands): the step's error.
+    Declined,
+    /// It failed or panicked: the step's error.
+    Failed,
+}
+
+/// One operation the router asked of a kernel other than scx and what came of it, as the op sink
+/// receives it ([`set_op_sink`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OpEvent<'a> {
+    /// The feature being built on this thread when it was asked ([`feature_scope`]), if any. It is
+    /// the user's own name for the feature: a sink that reports anything off the machine leaves it
+    /// out.
+    pub feature: Option<&'a str>,
+    /// The operation, as the router names it (`fillet`, `boolean`).
+    pub op: &'a str,
+    /// The kernel asked, by name.
+    pub kernel: &'a str,
+    /// What it did ([`Outcome`]).
+    pub outcome: Outcome,
+    /// When it did not make it, the router's words for why. `None` when it made it.
+    pub reason: Option<&'a str>,
+}
+
+/// Where each operation asked of a kernel other than scx is reported ([`set_op_sink`]).
+pub type OpSink = Box<dyn Fn(&OpEvent<'_>) + Send + Sync>;
+
+static OP_SINK: OnceLock<OpSink> = OnceLock::new();
+
+thread_local! {
+    static FEATURE: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// Reports every operation asked of a kernel other than scx to `sink` from now on, with the
+/// feature it was asked for. Set once per program: a second sink is refused.
+///
+/// # Errors
+/// A sink was set already.
+pub fn set_op_sink(sink: OpSink) -> Result<(), String> {
+    OP_SINK.set(sink).map_err(|_| "an operation sink is set already".to_owned())
+}
+
+/// The feature named `name` is being built on this thread until the returned guard drops: the
+/// operations asked meanwhile are reported with it ([`OpEvent::feature`]). Nothing is kept when no
+/// op sink is set ([`set_op_sink`]).
+pub fn feature_scope(name: &str) -> FeatureScope {
+    if OP_SINK.get().is_none() {
+        return FeatureScope(None);
+    }
+    FeatureScope(Some(FEATURE.with(|f| f.borrow_mut().replace(name.to_owned()))))
+}
+
+/// The feature reported before a [`feature_scope`], back when the scope ends, even when the
+/// feature's build panics.
+#[must_use = "the feature is reported only while the scope lives"]
+pub struct FeatureScope(Option<Option<String>>);
+
+impl Drop for FeatureScope {
+    fn drop(&mut self) {
+        if let Some(before) = self.0.take() {
+            FEATURE.with(|f| *f.borrow_mut() = before);
+        }
+    }
+}
+
+/// Tells the op sink, if one is set, what `kernel` did with `op`; scx's own work is not reported.
+fn report(op: &str, kernel: &dyn HeldKernel, outcome: Outcome, reason: Option<&str>) {
+    let name = kernel.backend().0;
+    if BUILT_IN.contains(&name) {
+        return;
+    }
+    if let Some(sink) = OP_SINK.get() {
+        let feature = FEATURE.with(|f| f.borrow().clone());
+        sink(&OpEvent { feature: feature.as_deref(), op, kernel: name, outcome, reason });
+    }
+}
+
 /// Of the kernels a binary is built with (`compiled`), the one `name` asks for; `None` for no
 /// name, a kernel the router handles itself ([`BUILT_IN`]), or one this binary does not have.
 pub fn choose(name: Option<&str>, compiled: &[Arc<dyn HeldKernel>]) -> Option<Arc<dyn HeldKernel>> {
@@ -38,6 +194,8 @@ pub fn choose(name: Option<&str>, compiled: &[Arc<dyn HeldKernel>]) -> Option<Ar
 /// in the builds we ship), registers the one [`KERNEL_ENV`] names, and says which. A name this
 /// binary has no kernel for is logged and scx runs every operation.
 pub fn install(compiled: Vec<Arc<dyn HeldKernel>>) -> Option<&'static str> {
+    // Every kernel this binary has may be switched to while it runs (Preferences' Kernel).
+    offer(compiled.clone());
     let name = std::env::var(KERNEL_ENV).ok();
     match choose(name.as_deref(), &compiled) {
         Some(kernel) => {
@@ -94,12 +252,17 @@ pub(crate) fn active_kernel() -> Arc<dyn HeldKernel> {
 /// ([`unported_counts`]).
 pub(crate) fn run_with<T>(kernel: &dyn HeldKernel, what: &str, ask: impl FnOnce(&dyn HeldKernel) -> Option<Result<T, BackendError>>) -> Option<crate::Result<T>> {
     match crate::guard(what, || ask(kernel).transpose().map_err(crate::KernelError::from)) {
-        Ok(made) => made.map(Ok),
+        Ok(made) => {
+            let outcome = if made.is_some() { Outcome::Made } else { Outcome::Declined };
+            report(what, kernel, outcome, made.is_none().then_some("does not take it"));
+            made.map(Ok)
+        }
         // Stopped by the token over this work (a closed design, a cancelled dialog): the
         // kernel's own stop, not a gap.
         Err(_) if crate::Stop::current().is_some_and(|s| s.is_stopped()) => Some(Err(crate::KernelError::from(BackendError::Cancelled(what.to_owned())))),
         Err(e) => {
             unported(&format!("{what}: {} failed", kernel.backend()));
+            report(what, kernel, Outcome::Failed, Some(&format!("failed ({e})")));
             Some(Err(e))
         }
     }

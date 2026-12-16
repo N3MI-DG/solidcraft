@@ -166,7 +166,7 @@ pub const TABLE: &[(&str, Class)] = &[
 /// Explicit orderings *within* a layer (earlier may be used by later).
 /// geom uses math, the kernel services and the kernel interface's eval traits; the kernel services use math and those traits and re-export kernel-api's forms. The GPU crate is used by the UI and the MCP server. The
 /// kernel adapter uses `step` and is used by sketch and by every feature crate. io is used by the
-/// exchange snapshot and uses cadmpeg. holes is used by fabrication, and sheet metal by plastic.
+/// exchange snapshot and uses cadmpeg. holes is used by fabrication, and sheet metal by plastic and welds.
 pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["math", "geom"],
     &["kernel-services", "geom"],
@@ -184,6 +184,8 @@ pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["kernel", "feature-cell-grid"],
     &["kernel", "feature-contact"],
     &["kernel", "feature-fabrication"],
+    // feature-forms takes solidcore's Forms maths through the router (`form_services`)
+    &["kernel", "feature-forms"],
     &["kernel", "feature-frames"],
     &["kernel", "feature-holes"],
     &["kernel", "feature-mesh-fit"],
@@ -193,6 +195,8 @@ pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["kernel", "feature-weld"],
     &["feature-holes", "feature-fabrication"],
     &["feature-sheet-metal", "feature-plastic"],
+    // a stake weld crosses its path's corners the way sheet metal routes them
+    &["feature-sheet-metal", "feature-weld"],
     // a command family builds on the engine; engine-app installs every family
     &["engine", "engine-cam", "engine-app"],
     // the engine's integration tests install every family first (dev only: cargo refuses a normal cycle)
@@ -317,10 +321,11 @@ pub enum Violation {
 /// adapter needs that the interface does not export fails their build.
 pub const PROBE_CRATES: &[&str] = &["solidcraft-kernel-probe"];
 
-/// The one crate that may use Rhai (docs/design/scripting.md, section 1).
+/// The one crate that may embed a script engine (docs/design/scripting.md, section 1): Rhai, and
+/// TypeScript on QuickJS-NG (RFC #32260).
 pub const SCRIPT_CRATE: &str = "craft-script";
 /// Embedded script engines: only [`SCRIPT_CRATE`] may depend on one.
-pub const SCRIPT_ENGINES: &[&str] = &["rhai"];
+pub const SCRIPT_ENGINES: &[&str] = &["rhai", "rquickjs"];
 
 impl std::fmt::Display for Violation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -375,8 +380,47 @@ pub fn check(crates: &[Crate]) -> Vec<String> {
         Ok(found) => violations.extend(found),
         Err(error) => violations.push(error),
     }
+    match std::fs::read_to_string(crate::root().join(CAD_VALUES_MANIFEST)) {
+        Ok(text) => violations.extend(cad_values_deps(&text)),
+        Err(error) => violations.push(format!("{CAD_VALUES_MANIFEST}: {error}")),
+    }
     violations.sort();
     violations
+}
+
+/// The neutral values crate's manifest (docs/design/kernel-layer.md §3, "The neutral crate").
+const CAD_VALUES_MANIFEST: &str = "solidcore/crates/cad-values/Cargo.toml";
+
+/// `cad-values` names no solidcore crate in any dependency table (normal, build, dev, or a
+/// target's), the neutral maths crates included (its manifest: serde only): the record's schema moves into it, and kernel-api will depend on it alone, so it must
+/// never pull a kernel back in (§3, steps 4 and 5). It is not in the app workspace, so the
+/// metadata rules above never see its dependencies.
+fn cad_values_deps(manifest: &str) -> Vec<String> {
+    let doc: toml::Table = match manifest.parse() {
+        Ok(doc) => doc,
+        Err(error) => return vec![format!("{CAD_VALUES_MANIFEST}: {error}")],
+    };
+    let kinds = ["dependencies", "build-dependencies", "dev-dependencies"];
+    let mut tables: Vec<&toml::Table> = kinds.iter().filter_map(|k| doc.get(*k).and_then(toml::Value::as_table)).collect();
+    if let Some(targets) = doc.get("target").and_then(toml::Value::as_table) {
+        for target in targets.values().filter_map(toml::Value::as_table) {
+            tables.extend(kinds.iter().filter_map(|k| target.get(*k).and_then(toml::Value::as_table)));
+        }
+    }
+    let mut out: Vec<String> = tables
+        .iter()
+        .flat_map(|t| t.iter())
+        .filter(|(name, spec)| {
+            let package = spec.get("package").and_then(toml::Value::as_str).unwrap_or(name);
+            [package, name.as_str()].iter().any(|n| *n == "solidcore" || n.starts_with("solidcore-") || n.starts_with("step-"))
+        })
+        .map(|(name, _)| {
+            format!("cad-values depends on `{name}`; the neutral values crate names no solidcore crate (docs/design/kernel-layer.md §3)")
+        })
+        .collect();
+    out.sort();
+    out.dedup();
+    out
 }
 
 /// The workspace-only metadata used for layer ordering stops at external packages. Ask Cargo

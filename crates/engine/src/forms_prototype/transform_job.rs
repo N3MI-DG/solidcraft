@@ -315,7 +315,7 @@ mod tests {
                     );
                 }
                 let (body, report) = doc::forms::convert(&after, 0.05).unwrap();
-                assert!(!body.is_mesh() && crate::kernel::failing_check(&body).is_ok_and(|f| f.is_none()));
+                assert!(!body.is_mesh() && crate::kernel::failing_check(&body).is_ok_and(|f| f.passed()));
                 assert!(report.patch_roots.contains(&cap));
                 worker.execute("form.prototype.undo", &serde_json::json!({})).unwrap();
                 assert_eq!(worker.forms_prototype.as_ref().unwrap().definition(), original);

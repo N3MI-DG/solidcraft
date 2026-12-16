@@ -362,6 +362,36 @@ impl Shared {
             g = self.done.wait(g).unwrap_or_else(PoisonError::into_inner);
         }
     }
+
+    /// [`Shared::wait`], polling `stop` every [`WAIT_POLL`]: `None` once it says stop while the
+    /// run has not ended.
+    fn wait_until(&self, mut stop: impl FnMut() -> bool) -> Option<Settled> {
+        let mut g = self.settled.lock().unwrap_or_else(PoisonError::into_inner);
+        loop {
+            if let Some(s) = g.as_ref() {
+                return Some(s.clone());
+            }
+            if stop() {
+                return None;
+            }
+            let (next, _) = self.done.wait_timeout(g, WAIT_POLL).unwrap_or_else(PoisonError::into_inner);
+            g = next;
+        }
+    }
+}
+
+/// How often [`ImportChecks::wait_until`] asks its caller whether to stop waiting.
+const WAIT_POLL: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// How a caller's interruptible wait for an import's check ended ([`ImportChecks::wait_until`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum ImportCheckWait {
+    /// The checks ran to the end, finding these issues.
+    Finished(Arc<Vec<ImportIssue>>),
+    /// The check run itself was stopped (Cancel); nothing it found is kept.
+    Cancelled,
+    /// The caller's stop fired while the checks are still running; the run itself was left running.
+    Stopped,
 }
 
 /// Held by every copy of the import's report: the checks stop when the last copy goes.
@@ -562,6 +592,20 @@ impl ImportChecks {
                 let s = h.0.wait();
                 (!s.stopped).then_some(s.issues)
             }
+        }
+    }
+
+    /// Wait for the checks to end, polling `stop` (as well as this thread's stop token and watch)
+    /// on a timed wait, so a caller that cancels returns [`ImportCheckWait::Stopped`] without
+    /// cancelling a run other sessions share.
+    pub fn wait_until(&self, mut stop: impl FnMut() -> bool) -> ImportCheckWait {
+        match &self.0 {
+            None => ImportCheckWait::Finished(Arc::default()),
+            Some(h) => match h.0.wait_until(|| stop() || crate::stop::current().is_some_and(|s| s.is_stopped()) || crate::watch::cancelled()) {
+                Some(s) if s.stopped => ImportCheckWait::Cancelled,
+                Some(s) => ImportCheckWait::Finished(s.issues),
+                None => ImportCheckWait::Stopped,
+            },
         }
     }
 }

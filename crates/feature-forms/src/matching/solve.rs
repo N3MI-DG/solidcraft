@@ -15,6 +15,12 @@ fn mirror_columns(controls: &[usize], symmetry: &Symmetry) -> Result<kernel::Mir
             controls.binary_search(partner).map_err(|_| bad("missing Match mirror control"))
         })
         .collect::<Result<Vec<_>>>()?;
+    // scx's columns mirror about a coordinate axis; a plane that stands on none (main's
+    // Make Symmetric about any plane) has no scx Match yet.
+    symmetry.plane()?;
+    if symmetry.normal.is_some() {
+        return Err(bad("unported (scx): a Match on a Form mirrored about a plane off its coordinate axes (scx_forms' MirrorColumns mirrors about an axis only)"));
+    }
     kernel::MirrorColumns::new(partners, symmetry.axis).map_err(|error| bad(&error.to_string()))
 }
 

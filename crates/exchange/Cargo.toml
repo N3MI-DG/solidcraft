@@ -30,5 +30,3 @@ zip = { workspace = true }
 
 [features]
 default = []
-# solidcore, the kernel we ship (crates/kernel's `solidcore`); off in the kernel stub build
-# (`cargo xtask kernel-stub`, docs/design/kernel-layer.md §3).

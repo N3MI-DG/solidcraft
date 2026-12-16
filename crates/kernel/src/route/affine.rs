@@ -320,6 +320,111 @@ pub fn same_sense(direction: [f64; 3], like: [f64; 3]) -> Option<[f64; 3]> {
     v(direction).with_sense_of(v(like)).map(a3)
 }
 
+/// The least turn taking direction `from` onto `to`: the unit axis it turns about, along `from` ×
+/// `to`, and its angle, 0 to pi. Where they are parallel or opposite (the cross product of the
+/// units no longer than 1e-9) the axis is one square to `from`, so a half turn about it reverses
+/// `from`. `None` when either has no length or a number not finite.
+pub fn turn_between(from: [f64; 3], to: [f64; 3]) -> Option<([f64; 3], f64)> {
+    if !finite(&from) || !finite(&to) {
+        return None;
+    }
+    let (_, a) = v(from).length_and_unit()?;
+    let (_, b) = v(to).length_and_unit()?;
+    let (a, b) = (*a, *b);
+    let cross = a.cross(b);
+    let dot = a.dot(b);
+    match cross.length_and_unit() {
+        Some((len, axis)) if len > 1e-9 => Some((a3(*axis), scx_num::fmath::atan2(len, dot))),
+        _ => {
+            // Square to `from`: its cross with the world axis it leans along least.
+            let least = if a.x.abs() <= a.y.abs() && a.x.abs() <= a.z.abs() {
+                XVec3::new(1.0, 0.0, 0.0)
+            } else if a.y.abs() <= a.z.abs() {
+                XVec3::new(0.0, 1.0, 0.0)
+            } else {
+                XVec3::new(0.0, 0.0, 1.0)
+            };
+            let (_, square) = a.cross(least).length_and_unit()?;
+            Some((a3(*square), if dot > 0.0 { 0.0 } else { std::f64::consts::PI }))
+        }
+    }
+}
+
+/// The rotation part of rigid `m` as a unit quaternion `[w, x, y, z]` (row-vector matrix: row `i`
+/// is the image of axis `i`).
+fn turn_of(m: &Matrix) -> [f64; 4] {
+    let (c0, c1, c2) = ([m[0][0], m[0][1], m[0][2]], [m[1][0], m[1][1], m[1][2]], [m[2][0], m[2][1], m[2][2]]);
+    let trace = c0[0] + c1[1] + c2[2];
+    let q = if trace > 0.0 {
+        let s = (trace + 1.0).sqrt() * 2.0;
+        [0.25 * s, (c1[2] - c2[1]) / s, (c2[0] - c0[2]) / s, (c0[1] - c1[0]) / s]
+    } else if c0[0] > c1[1] && c0[0] > c2[2] {
+        let s = (1.0 + c0[0] - c1[1] - c2[2]).sqrt() * 2.0;
+        [(c1[2] - c2[1]) / s, 0.25 * s, (c1[0] + c0[1]) / s, (c2[0] + c0[2]) / s]
+    } else if c1[1] > c2[2] {
+        let s = (1.0 + c1[1] - c0[0] - c2[2]).sqrt() * 2.0;
+        [(c2[0] - c0[2]) / s, (c1[0] + c0[1]) / s, 0.25 * s, (c2[1] + c1[2]) / s]
+    } else {
+        let s = (1.0 + c2[2] - c0[0] - c1[1]).sqrt() * 2.0;
+        [(c0[1] - c1[0]) / s, (c2[0] + c0[2]) / s, (c2[1] + c1[2]) / s, 0.25 * s]
+    };
+    quat_unit(q)
+}
+
+fn quat_dot(a: [f64; 4], b: [f64; 4]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
+}
+
+fn quat_unit(q: [f64; 4]) -> [f64; 4] {
+    let l = quat_dot(q, q).sqrt();
+    if l > 0.0 { q.map(|c| c / l) } else { [1.0, 0.0, 0.0, 0.0] }
+}
+
+/// Shortest-arc spherical interpolation of unit quaternions.
+fn quat_slerp(a: [f64; 4], b: [f64; 4], t: f64) -> [f64; 4] {
+    let mut d = quat_dot(a, b);
+    let b = if d < 0.0 {
+        d = -d;
+        b.map(|c| -c)
+    } else {
+        b
+    };
+    let mix = |ka: f64, kb: f64| [a[0] * ka + b[0] * kb, a[1] * ka + b[1] * kb, a[2] * ka + b[2] * kb, a[3] * ka + b[3] * kb];
+    if d > 0.9995 {
+        return quat_unit(mix(1.0 - t, t));
+    }
+    let th = scx_num::fmath::acos(d.clamp(-1.0, 1.0));
+    let s = scx_num::fmath::sin(th);
+    quat_unit(mix(scx_num::fmath::sin((1.0 - t) * th) / s, scx_num::fmath::sin(t * th) / s))
+}
+
+/// The images of the X, Y and Z axes under the turn of a unit quaternion.
+fn turn_axes([w, x, y, z]: [f64; 4]) -> [[f64; 3]; 3] {
+    [
+        [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + w * z), 2.0 * (x * z - w * y)],
+        [2.0 * (x * y - w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + w * x)],
+        [2.0 * (x * z + w * y), 2.0 * (y * z - w * x), 1.0 - 2.0 * (x * x + y * y)],
+    ]
+}
+
+/// The part of the way from rigid move `from` to rigid move `to` that an eased move shows at `t`
+/// (0 to 1 of its time), eased out (`1 - (1 - t)^3`): the turn by the shortest arc, `centre` (the
+/// moved bodies' middle) along a straight line. At `t >= 1`, `to` itself; before 0, `from`.
+pub fn eased_pose(from: &Matrix, to: &Matrix, centre: [f64; 3], t: f64) -> Matrix {
+    if t >= 1.0 {
+        return *to;
+    }
+    let u = 1.0 - t.max(0.0);
+    let e = 1.0 - u * u * u;
+    let [c0, c1, c2] = turn_axes(quat_slerp(turn_of(from), turn_of(to), e));
+    let (a, b) = (apply_point(from, centre), apply_point(to, centre));
+    let at = [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * e);
+    let [cx, cy, cz] = centre;
+    let turned = [0, 1, 2].map(|i| c0[i] * cx + c1[i] * cy + c2[i] * cz);
+    let [sx, sy, sz] = [0, 1, 2].map(|i| at[i] - turned[i]);
+    [[c0[0], c0[1], c0[2], 0.0], [c1[0], c1[1], c1[2], 0.0], [c2[0], c2[1], c2[2], 0.0], [sx, sy, sz, 1.0]]
+}
+
 /// The corners (bottom-left, bottom-right, top-right, top-left) of a parallelogram on a plane:
 /// its bottom edge from `bl` to `br`, its top-left corner `top_left` when it may stretch, else
 /// `aspect` (height over width) times as high as wide. `None` for no area.

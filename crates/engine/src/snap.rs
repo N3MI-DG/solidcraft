@@ -254,7 +254,7 @@ fn face_points(s: &Session, sel: &Sel) -> Vec<Found> {
     let verts: Vec<Vec3> = tris.iter().flat_map(|t| t.iter().copied()).collect();
     let on = SnapSource { face: Some(*point), ..SnapSource::default() };
     let tagged = |points: Vec<(Vec3, SnapKind)>| -> Vec<Found> { points.into_iter().map(|(at, kind)| (at, kind, on.clone())).collect() };
-    match solidcraft_kernel::face_surface(&b.body, *index) {
+    match crate::cmd::face_surface_of(b, *index) {
         Some(solidcraft_kernel::FaceSurface::Sphere { center, .. } | solidcraft_kernel::FaceSurface::Torus { center, .. }) => {
             return tagged(vec![(center, SnapKind::Centre)]);
         }
@@ -273,7 +273,7 @@ fn face_points(s: &Session, sel: &Sel) -> Vec<Found> {
     }
 }
 
-/// A flat face's outline from the exact record: every corner (where one edge ends and another
+/// A flat face's outline from the body's exact edges: every corner (where one edge ends and another
 /// begins, but not where a round edge runs on into the next piece of its circle, nor on a closed
 /// circle's seam), the middle of every straight edge and the centre of every round edge, holes
 /// included. Each comes with a point inside the edge it belongs to, which finds that edge again.

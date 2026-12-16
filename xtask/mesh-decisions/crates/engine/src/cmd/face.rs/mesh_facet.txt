@@ -1,0 +1,1 @@
+mesh bodies: the facet under a pick on a mesh body, from its mesh (none for a B-rep body)

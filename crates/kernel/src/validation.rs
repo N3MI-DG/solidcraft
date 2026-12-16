@@ -227,14 +227,14 @@ pub fn full_check_findings(body: &Body) -> Result<Option<String>> {
     }
     with_full_check(|| {
         Ok(match held_check(body)? {
-            Checked::Valid => None,
-            Checked::Refused(detail) => Some(detail),
+            Verdict::Valid => None,
+            Verdict::Refused(detail) => Some(detail),
         })
     })
 }
 
-/// Outcome of the kernel's check of a body.
-enum Checked {
+/// Outcome of the kernel's check of a body, as [`held_check`] reads it.
+enum Verdict {
     /// The check accepted the body.
     Valid,
     /// The check refused the body: each finding, one per `Kind: detail` line.
@@ -245,7 +245,7 @@ enum Checked {
 /// at the rigor the work runs at. A check that passes with a warning is kept for
 /// [`take_check_warnings`]. A mesh body, or a kernel that gives no check, is valid. A check that
 /// cannot run is the error why.
-fn held_check(body: &Body) -> Result<Checked> {
+fn held_check(body: &Body) -> Result<Verdict> {
     held_check_since(body, None)
 }
 
@@ -253,8 +253,8 @@ fn held_check(body: &Body) -> Result<Checked> {
 /// both, its check of the edit (`scx_check::check_edit`), which asks the edge gaps only of the
 /// edges the feature changed and every other question of the per-feature check as before; else,
 /// and with no `base`, [`held_check`]'s.
-fn held_check_since(body: &Body, base: Option<&Body>) -> Result<Checked> {
-    let Some(held) = body.held_body() else { return Ok(Checked::Valid) };
+fn held_check_since(body: &Body, base: Option<&Body>) -> Result<Verdict> {
+    let Some(held) = body.held_body() else { return Ok(Verdict::Valid) };
     let rigor = crate::rigor::rigor();
     fn scx_of(h: &dyn solidcraft_kernel_api::HeldBody) -> Option<&crate::scx::ScxBody> {
         h.as_any().downcast_ref::<crate::scx::ScxBody>()
@@ -265,11 +265,11 @@ fn held_check_since(body: &Body, base: Option<&Body>) -> Result<Checked> {
         None => crate::guard("body check", || held.check(None, rigor).transpose().map_err(KernelError::from))?,
     };
     Ok(match given {
-        None | Some(solidcraft_kernel_api::Validity::Valid) => Checked::Valid,
-        Some(solidcraft_kernel_api::Validity::Invalid(why)) => Checked::Refused(why),
+        None | Some(solidcraft_kernel_api::Validity::Valid) => Verdict::Valid,
+        Some(solidcraft_kernel_api::Validity::Invalid(why)) => Verdict::Refused(why),
         Some(solidcraft_kernel_api::Validity::Warned(why)) => {
             warn(why);
-            Checked::Valid
+            Verdict::Valid
         }
     })
 }
@@ -357,10 +357,10 @@ pub fn check_kept_since(body: &Body, base: Option<&Body>) -> Result<()> {
 }
 
 /// What [`check_kept`] makes of the check of what step `what` made.
-fn verdict(what: &str, check: Result<Checked>) -> Result<()> {
+fn verdict(what: &str, check: Result<Verdict>) -> Result<()> {
     match check? {
-        Checked::Valid => Ok(()),
-        Checked::Refused(detail) => Err(KernelError::Failed(format!("{what}: {REFUSES_RESULT} {detail}"))),
+        Verdict::Valid => Ok(()),
+        Verdict::Refused(detail) => Err(KernelError::Failed(format!("{what}: {REFUSES_RESULT} {detail}"))),
     }
 }
 
@@ -376,16 +376,94 @@ pub fn largest_gap(body: &Body) -> std::result::Result<Option<f64>, String> {
     Ok(scx_check::largest_gap(brep).map(|g| g.gap))
 }
 
-/// The kernel's check of a body: what it fails, or `None` when it passes or there is nothing to
-/// check (a mesh body). A check that cannot run is the error why. The token over this thread's
-/// work stops it.
-pub fn failing_check(body: &Body) -> Result<Option<CheckFailure>> {
+/// What the kernel's check of a body found ([`failing_check`]): it passed, it failed, or it did
+/// not run on the body. A check that did not run did not pass.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Checked {
+    /// The check ran and passed.
+    Passed,
+    /// The check ran and failed: what it found.
+    Failed(CheckFailure),
+    /// The check did not run on the body: why.
+    NotChecked(NotChecked),
+}
+
+/// Why the kernel's check did not run on a body ([`Checked::NotChecked`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum NotChecked {
+    /// A mesh body: the check is of a B-rep, and does not apply.
+    Mesh,
+    /// The kernel refuses to check the body outright: why, as it words it.
+    Refused(String),
+}
+
+impl std::fmt::Display for NotChecked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NotChecked::Mesh => write!(f, "not applicable: a mesh body has no B-rep for the kernel's check"),
+            NotChecked::Refused(why) => write!(f, "not checked: the kernel refuses the body ({why})"),
+        }
+    }
+}
+
+impl std::fmt::Display for Checked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Checked::Passed => write!(f, "the kernel's check passes it"),
+            Checked::Failed(failure) => write!(f, "the kernel's check fails it: {failure}"),
+            Checked::NotChecked(why) => write!(f, "{why}"),
+        }
+    }
+}
+
+impl Checked {
+    /// The check's failure, when it ran and failed.
+    pub fn failure(&self) -> Option<&CheckFailure> {
+        match self {
+            Checked::Failed(failure) => Some(failure),
+            Checked::Passed | Checked::NotChecked(_) => None,
+        }
+    }
+
+    /// [`Checked::failure`], taken.
+    pub fn into_failure(self) -> Option<CheckFailure> {
+        match self {
+            Checked::Failed(failure) => Some(failure),
+            Checked::Passed | Checked::NotChecked(_) => None,
+        }
+    }
+
+    /// Whether the check ran and passed. A check that did not run did not pass.
+    pub fn passed(&self) -> bool {
+        matches!(self, Checked::Passed)
+    }
+
+    /// The check as a step that keeps a result only once it passes reads it: `None` when it
+    /// passed, the failure when it failed, and the error why when it did not run on a B-rep, so
+    /// the step does not take an unchecked result as verified. A mesh body reads `None`: the
+    /// check does not apply to it.
+    ///
+    /// # Errors
+    /// [`KernelError::Failed`] when the check did not run on a B-rep.
+    pub fn gate(self) -> Result<Option<CheckFailure>> {
+        match self {
+            Checked::Passed | Checked::NotChecked(NotChecked::Mesh) => Ok(None),
+            Checked::Failed(failure) => Ok(Some(failure)),
+            Checked::NotChecked(why @ NotChecked::Refused(_)) => Err(KernelError::Failed(format!("the kernel's check did not run: {why}"))),
+        }
+    }
+}
+
+/// The kernel's check of a body: [`Checked::Passed`], [`Checked::Failed`] with what it fails, or
+/// [`Checked::NotChecked`] for a mesh body. A check that cannot run is the error why. The token
+/// over this thread's work stops it.
+pub fn failing_check(body: &Body) -> Result<Checked> {
     if body.is_mesh() {
-        return Ok(None);
+        return Ok(Checked::NotChecked(NotChecked::Mesh));
     }
     Ok(match held_check(body)? {
-        Checked::Valid => None,
-        Checked::Refused(detail) => CheckFailure::of(&detail),
+        Verdict::Valid => Checked::Passed,
+        Verdict::Refused(detail) => CheckFailure::of(&detail).map_or(Checked::Passed, Checked::Failed),
     })
 }
 
@@ -595,7 +673,7 @@ mod tests {
         assert_eq!(f.failures, 3);
         assert_eq!(f.to_string(), "3 failed tests: FacesCross (×2); OpenEdge");
         assert!(CheckFailure::of("").is_none());
-        let refusal = verdict("boolean", Ok(Checked::Refused("FacesCross: a".into()))).unwrap_err();
+        let refusal = verdict("boolean", Ok(Verdict::Refused("FacesCross: a".into()))).unwrap_err();
         assert!(is_result_only_check_refusal(&refusal), "{refusal}");
         assert!(!is_result_only_check_refusal(&KernelError::Failed("boolean: operation failed".into())));
     }

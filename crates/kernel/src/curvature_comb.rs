@@ -155,3 +155,90 @@ pub fn iso_comb(body: &Body, face: usize, line: &IsoLine, density: usize) -> Res
     let teeth = scx_bodyq::iso_comb(body.scx()?, id, running, line.fixed, line.span, density, &mut budget, &stop).map_err(failed)?;
     Ok(teeth.iter().map(tooth).collect())
 }
+
+/// Rows across a face, and stations along each, of the first look for its smallest radius.
+const RADIUS_GRID: usize = 32;
+/// Most steps of the search that closes in on the sharpest point found by the first look.
+const RADIUS_STEPS: usize = 400;
+/// Curvatures this small (1/mm) are a face with no bend: no radius.
+const FLAT: f64 = 1e-6;
+
+/// The smallest radius of curvature the search finds on face `face` of `body`, and where: the
+/// largest principal curvature (either sign) it meets on the face's exact surface, from the
+/// surface's own derivatives (`scx_surface::Surface::principal_curvatures`, never the display
+/// mesh; main's `face_min_radius`, #32050). A first look samples a grid of [`RADIUS_GRID`] by
+/// [`RADIUS_GRID`] points of the face's uv box that its trims do not prove outside; a compass
+/// search then climbs from the sharpest of them, staying inside the face, until its step is a
+/// billionth of the box. A sampled search, not a proved maximum: a bend sharper than the grid
+/// sees, away from where it climbs, can be missed. `None` for a face that does not bend (every
+/// curvature under [`FLAT`]) or with no point inside its trims to sample.
+///
+/// # Errors
+/// A face the body does not have, a mesh body.
+pub fn face_min_radius(body: &Body, face: usize) -> Result<Option<(f64, Vec3)>> {
+    use scx_brep::UvSide;
+    use scx_num::vector2d::Point2;
+    const ABOVE: [scx_nurbs::Approach; 2] = [scx_nurbs::Approach::Above, scx_nurbs::Approach::Above];
+    let brep = body.scx()?;
+    let id = body.face_id(face)?;
+    let f = brep.face(id).ok_or_else(|| KernelError::Invalid(format!("the body has no face {face}")))?;
+    let Some(uv) = f.uv_box() else { return Ok(None) };
+    let (u0, u1, v0, v1) = (uv.x_min(), uv.x_max(), uv.y_min(), uv.y_max());
+    if !(u1 > u0 && v1 > v0 && (u1 - u0).is_finite() && (v1 - v0).is_finite()) {
+        return Ok(None);
+    }
+    let surface = f.surface();
+    let inside = |u: f64, v: f64| f.contains_uv(Point2::new(u, v)).is_some_and(|s| s != UvSide::Outside);
+    let sharpness = |u: f64, v: f64| -> Option<(f64, Vec3)> {
+        let q = Point2::new(u, v);
+        let [k1, k2] = surface.principal_curvatures(q, ABOVE)?;
+        let p = surface.point(q);
+        let (k, at) = (k1.abs().max(k2.abs()), Vec3::new(p.x, p.y, p.z));
+        (k.is_finite() && at.is_finite()).then_some((k, at))
+    };
+    let (du, dv) = ((u1 - u0) / RADIUS_GRID as f64, (v1 - v0) / RADIUS_GRID as f64);
+    let mut best: Option<(f64, [f64; 2], Vec3)> = None;
+    for row in 0..RADIUS_GRID {
+        if crate::watch::cancelled() {
+            return Err(crate::watch::cancelled_error("minimum radius"));
+        }
+        let v = v0 + dv * (row as f64 + 0.5);
+        for col in 0..RADIUS_GRID {
+            let u = u0 + du * (col as f64 + 0.5);
+            if !inside(u, v) {
+                continue;
+            }
+            if let Some((k, at)) = sharpness(u, v)
+                && best.is_none_or(|b| k > b.0)
+            {
+                best = Some((k, [u, v], at));
+            }
+        }
+    }
+    let Some((mut k, mut uv, mut at)) = best else { return Ok(None) };
+    // Close in: a step each way in u and v, the sharpest that stays in the face; the step halved
+    // when none is sharper.
+    let (mut su, mut sv) = (du, dv);
+    let stop = 1e-9;
+    for _ in 0..RADIUS_STEPS {
+        if su < (u1 - u0) * stop && sv < (v1 - v0) * stop {
+            break;
+        }
+        let mut moved = false;
+        for [mu, mv] in [[su, 0.0], [-su, 0.0], [0.0, sv], [0.0, -sv]] {
+            let q = [uv[0] + mu, uv[1] + mv];
+            if let Some((c, p)) = sharpness(q[0], q[1])
+                && c > k
+                && inside(q[0], q[1])
+            {
+                (k, uv, at) = (c, q, p);
+                moved = true;
+            }
+        }
+        if !moved {
+            su *= 0.5;
+            sv *= 0.5;
+        }
+    }
+    Ok((k > FLAT).then(|| (1.0 / k, at)))
+}

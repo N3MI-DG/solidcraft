@@ -55,7 +55,7 @@ use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 
 use crate::sheet::FlatWork;
 use crate::sheet_surface::{Piece, holds_clear};
-use crate::sheet_surface_shadow::{Carrier, Folded, Slab, around, components, reached, shadow, walls as made, within};
+use crate::sheet_surface_shadow::{Carrier, Fibers, Folded, Slab, around, components, reached, same_surface, shadow, walls as made, within};
 use crate::{DocError, Feature, FeatureKind, ModelState, Result, SurfaceSheet};
 
 fn err<T>(msg: impl Into<String>) -> Result<T> {
@@ -134,6 +134,20 @@ struct OnPanel {
     near_floors: Vec<(f64, Region2)>,
     far_floors: Vec<(f64, Region2)>,
     countersinks: Vec<(Countersink, Vec<usize>)>,
+}
+
+/// Whether a panel's faces show in `after` what they showed in `before`, to `tol`: the same
+/// regions on each face, the same floors as deep, and as many countersinks.
+fn untouched(before: &OnPanel, after: &OnPanel, tol: f64) -> bool {
+    let floors = |a: &[(f64, Region2)], b: &[(f64, Region2)]| {
+        a.len() == b.len()
+            && a.iter().zip(b).all(|(x, y)| (x.0 - y.0).abs() <= tol && same_regions(std::slice::from_ref(&x.1), std::slice::from_ref(&y.1), tol))
+    };
+    same_regions(&before.near, &after.near, tol)
+        && same_regions(&before.far, &after.far, tol)
+        && floors(&before.near_floors, &after.near_floors)
+        && floors(&before.far_floors, &after.far_floors)
+        && before.countersinks.len() == after.countersinks.len()
 }
 
 /// An extrude as it was drawn: its sketch plane and the interval along the plane's normal it ran
@@ -446,6 +460,139 @@ fn through_flat_panel(body: &Body, q: &Query, walls: &[usize], frame: &Rigid3, t
         through = true;
     }
     through
+}
+
+/// Whether `group`'s walls come from cutting a single flat panel whose new wall face(s) merged
+/// coplanarly with untouched faces of `was` (such as a bend or adjacent flange end wall).
+/// Each wall must be square or flush on that panel, every point outside that panel's developed
+/// region and thickness must already belong to a coplanar face of `was`, and at least one point
+/// inside the panel must be newly cut.
+#[allow(clippy::too_many_arguments)]
+fn coplanar_flat_panel_wall(
+    sk: &SurfaceSheet,
+    dev: &Development,
+    frames: &[Option<Rigid3>],
+    pieces: &[(Piece, Region2)],
+    (was, qa): (&Body, &Query),
+    (now, qb): (&Body, &Query),
+    group: &[usize],
+    reach: &BTreeSet<usize>,
+    t: f64,
+    tol: f64,
+    sag: f64,
+) -> bool {
+    let mut candidates: Vec<usize> = reach
+        .iter()
+        .filter_map(|&k| match pieces.get(k).map(|x| x.0) {
+            Some(Piece::Panel(p))
+                if sk.sheet.panels.get(p).is_some_and(|panel| matches!(panel.surface, Surface::Plane)) && matches!(frames.get(p), Some(Some(_))) =>
+            {
+                Some(p)
+            }
+            _ => None,
+        })
+        .collect();
+    candidates.sort_unstable();
+    candidates.dedup();
+    if candidates.is_empty() {
+        return false;
+    }
+    let bounds = |b: &Body| b.exact_bounds().unwrap_or_else(|_| b.outline_bounds());
+    let region_bounds = bounds(was).union(&bounds(now));
+    let (near, accept) = (tol * 100.0, tol * 10.0);
+    let old_tol = sag.max(accept);
+    let (Some(ra), Some(rb)) = (crate::scx_values::Walk::of_query(qa), crate::scx_values::Walk::of_query(qb)) else { return false };
+    let edges_of = |loops: &[Vec<(usize, bool)>]| -> Vec<usize> { loops.iter().flatten().map(|&(e, _)| e).collect() };
+    let was_faces: Vec<(usize, (Option<FaceSurface>, Option<&scx_surface::Surface>), Vec<usize>)> =
+        (0..ra.face_count()).map(|o| (o, (face_surface(was, o), ra.surface(o)), edges_of(&ra.loops(o).unwrap_or_default()))).collect();
+
+    let mut wall_info = Vec::with_capacity(group.len());
+    for &wall in group {
+        let Some(loops) = rb.loops(wall) else {
+            return false;
+        };
+        let mut pts = Vec::new();
+        for edges in &loops {
+            for &(e, _) in edges {
+                let Some(edge_pts) = qb.edge_points(e, sag) else {
+                    return false;
+                };
+                pts.extend(edge_pts.into_iter().map(|(_, pt)| pt));
+                if let Some([t0, t1]) = qb.edge_interval(e)
+                    && let Some((mid, _)) = qb.edge_at(e, 0.5 * (t0 + t1))
+                {
+                    pts.push(mid);
+                }
+            }
+        }
+        if pts.is_empty() {
+            return false;
+        }
+        let under: Vec<(usize, Vec<usize>)> = if matches!(face_surface(now, wall), Some(FaceSurface::Plane { .. })) {
+            let here = (face_surface(now, wall), rb.surface(wall));
+            was_faces.iter().filter(|(_, old, _)| same_surface(here, *old, accept, &region_bounds)).map(|(o, _, edges)| (*o, edges.clone())).collect()
+        } else {
+            Vec::new()
+        };
+        wall_info.push((wall, pts, under));
+    }
+    let in_under = |under: &[(usize, Vec<usize>)], pt: Vec3| -> bool {
+        under.iter().any(|(o, edges)| {
+            qa.face_contains(*o, pt, old_tol) || edges.iter().any(|&oe| qa.edge_distance(oe, pt, sag).is_some_and(|d| d <= old_tol))
+        })
+    };
+
+    let mut matched = 0usize;
+    for &p in &candidates {
+        let Some(Some(frame)) = frames.get(p) else { continue };
+        let Some(panel) = sk.sheet.panels.get(p) else { continue };
+        let Some(back) = dev.placements.get(p).copied().flatten().map(|pl| pl.inverse()) else { continue };
+        let flat_regions: Vec<Region2> = pieces.iter().filter(|(kind, _)| *kind == Piece::Panel(p)).map(|(_, r)| back.region(r)).collect();
+        if flat_regions.is_empty() {
+            continue;
+        }
+        let slab = Slab::new(&panel.surface, *frame, t);
+        let on_region = |r: &Region2, p: Vec2| {
+            let near_outline =
+                r.loops().flat_map(|l| &l.segs).any(|s| solidcraft_kernel::affine::segment_distance(s, p).is_some_and(|dist| dist <= near));
+            near_outline
+                || (solidcraft_kernel::affine::loop_holds(&r.outer, p) != Some(false)
+                    && !r.holes.iter().any(|h| solidcraft_kernel::affine::loop_holds(h, p) == Some(true)))
+        };
+        let in_panel = |pt: Vec3| slab.depth(pt).is_some_and(|d| d.w >= -near && d.w <= t + near && flat_regions.iter().any(|r| on_region(r, d.at)));
+        let (mut any_coplanar, mut has_new_panel_part) = (false, false);
+        let mut ok = true;
+        for &(wall, ref pts, ref under) in &wall_info {
+            match lean(now, wall, frame, t, tol) {
+                Lean::Parallel(depth) if depth.abs() <= tol || (depth - t).abs() <= tol => {
+                    if !pts.iter().all(|&pt| in_panel(pt)) {
+                        ok = false;
+                        break;
+                    }
+                }
+                Lean::Square => {
+                    if pts.iter().any(|&pt| in_panel(pt) && !in_under(under, pt)) {
+                        has_new_panel_part = true;
+                    }
+                    if !pts.iter().all(|&pt| in_panel(pt)) {
+                        if under.is_empty() || !pts.iter().all(|&pt| in_panel(pt) || in_under(under, pt)) {
+                            ok = false;
+                            break;
+                        }
+                        any_coplanar = true;
+                    }
+                }
+                _ => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if ok && any_coplanar && has_new_panel_part {
+            matched += 1;
+        }
+    }
+    matched == 1
 }
 
 /// What the cut takes through flat panel `name` (its frame `frame`, `t` thick) with each bore
@@ -1678,7 +1825,7 @@ fn outline_edge(body: &str, f: &Feature) -> Option<String> {
 /// What [`absorb`] made of a sheet: the sheet read with its body built again, or why the sheet
 /// can't hold the change.
 pub(crate) enum Absorbed {
-    Read(Box<SurfaceSheet>, Body),
+    Read(Box<(SurfaceSheet, Body)>),
     Refused(String),
 }
 
@@ -1726,7 +1873,7 @@ pub(crate) fn absorb(before: &ModelState, after: &ModelState, f: &Feature, weigh
                 if drilled_tip {
                     out.push((i, Absorbed::Refused(format!("`{}`: what {} cut {NOT_SQUARE}: not supported yet (a drill point)", sk.body, f.name))));
                 } else {
-                    out.push((i, Absorbed::Read(Box::new(cut), built)));
+                    out.push((i, Absorbed::Read(Box::new((cut, built)))));
                 }
             }
             Err(e) => {
@@ -1974,13 +2121,37 @@ fn left(
     let holder = |p: Vec2| (0..left.len()).min_by(|&i, &j| gap(&left[i], p).total_cmp(&gap(&left[j], p)));
     let held: BTreeSet<usize> = holders.iter().filter_map(|p| holder(*p)).collect();
     let keep = match held.len() {
-        0 => (0..left.len()).max_by(|&i, &j| left[i].area().total_cmp(&left[j].area())).unwrap_or(0),
+        0 => largest(&left, tol),
         1 => held.first().copied().unwrap_or(0),
         _ => return Ok(Left::Apart),
     };
     let kept = left.swap_remove(keep);
     let origin = origins.swap_remove(keep);
     Ok(Left::Kept(kept, origin, left))
+}
+
+/// The index of the largest of `pieces`. Of pieces as large to rounding (the halves a cut parts a
+/// panel into down its middle), the one with the lowest left edge, then the lowest bottom edge,
+/// then the first: what the cut leaves must not turn on the order the pieces come in, or on the
+/// rounding of where the panel lies.
+fn largest(pieces: &[Region2], tol: f64) -> usize {
+    let areas: Vec<f64> = pieces.iter().map(Region2::area).collect();
+    let corners: Vec<Vec2> = pieces.iter().map(|r| loop_box(&r.outer).min).collect();
+    pick_largest(&areas, &corners, tol)
+}
+
+/// [`largest`] of pieces with these areas and lower left corners. Each tie is measured from the
+/// largest area or the lowest edge still left, not from one piece to the next, so near ties in a
+/// row can't carry the choice away from them.
+fn pick_largest(areas: &[f64], corners: &[Vec2], tol: f64) -> usize {
+    let top = areas.iter().copied().max_by(f64::total_cmp).unwrap_or(0.0);
+    let mut left: Vec<(usize, Vec2)> =
+        areas.iter().zip(corners).enumerate().filter(|(_, (a, _))| top - **a <= 1e-9 * top).map(|(i, (_, c))| (i, *c)).collect();
+    for axis in [|c: Vec2| c.x, |c: Vec2| c.y] {
+        let low = left.iter().map(|(_, c)| axis(*c)).min_by(f64::total_cmp).unwrap_or(0.0);
+        left.retain(|(_, c)| axis(*c) - low <= tol);
+    }
+    left.first().map_or(0, |(i, _)| *i)
 }
 
 /// What is left of panel `p` of `sk` without `through` (in the panel's chart): the piece that
@@ -2119,6 +2290,11 @@ fn onto_panels(
             {
                 continue;
             }
+            if !sk.unfolded && coplanar_flat_panel_wall(sk, &dev, &frames, &pieces, (was, &qa), (now, &qb), &group, &reach, t, tol, sag) {
+                crossing.extend(group.iter().copied());
+                taken.claimed.extend(group);
+                continue;
+            }
             touched.extend(reach.iter().copied());
             let through = shadow(now, &qb, &folded, &group, &names(sk, &pieces, &reach), 0.0, tol, sag)?;
             // Each region is kept in the chart of the panel where it lies (see `holder`).
@@ -2189,6 +2365,13 @@ fn onto_panels(
         let (bands, bored) = lying(now, &qb, frame, t, &here, &panel.name, tol)?;
         let read = |b: &Body, q: &Query| on_panel(b, q, frame, t, std::slice::from_ref(&region), tol, level, drawn).map_err(|e| e.to_string());
         let (before, after) = (read(was, &qa)?, read(now, &qb)?);
+        // A panel the cut left as it was, none of its walls here and each of its faces showing
+        // what it showed before, stays as it is (#32780): whatever its faces show unevenly was
+        // there before the cut (the end of a flange beside it standing in its slab, say), and is
+        // not the cut's to answer for.
+        if strict && here.is_empty() && bands.is_empty() && untouched(&before, &after, tol) {
+            continue;
+        }
         let cs_faces: BTreeSet<usize> = after.countersinks.iter().flat_map(|(_, faces)| faces.iter().copied()).collect();
         let others: Vec<usize> = here.iter().copied().filter(|f| !bored.contains(f) && !cs_faces.contains(f)).collect();
         // A wall that leans by so little that it moves no farther across the thickness than the
@@ -2642,7 +2825,7 @@ mod tests {
     use solidcraft_geom::prelude::*;
     use solidcraft_values::{Loop2, Region2, Seg2, Vec2, Vec3};
 
-    use super::{holds, loop_box_in, ray_crossings, reaches, seg_box};
+    use super::{Left, holds, left, loop_box_in, pick_largest, ray_crossings, reaches, seg_box};
 
     /// How near points are one, as a body reads them.
     const NEAR: f64 = 1e-6;
@@ -2852,6 +3035,46 @@ mod tests {
                     let p = Vec2::new(x, y);
                     assert_eq!(ray_crossings(&s, end, p), ref_arc_crossings(&s, end, p), "arc={s:?} p={p:?}");
                 }
+            }
+        }
+    }
+
+    /// Which half of a lone 20 by 10 panel a slot across its middle leaves, as the left edge of
+    /// the kept piece from the panel's own: the panel at `dx`, its outline starting at corner `turn`.
+    fn kept_half(dx: f64, turn: usize) -> f64 {
+        let corners = [(0.0, 0.0), (20.0, 0.0), (20.0, 10.0), (0.0, 10.0)];
+        let pts: Vec<(f64, f64)> = (0..4).map(|k| (corners[(k + turn) % 4].0 + dx, corners[(k + turn) % 4].1)).collect();
+        let panel = polygon(&pts);
+        let slot = polygon(&[(9.9 + dx, -1.0), (10.1 + dx, -1.0), (10.1 + dx, 11.0), (9.9 + dx, 11.0)]);
+        let origins = crate::sheet_surface::RegionOrigins::unknown(&panel);
+        match left(&panel, origins, &[slot], &[], 1e-7) {
+            Ok(Left::Kept(kept, _, _)) => loop_box_in(&kept.outer, |p| Vec3::new(p.x, p.y, 0.0)).min.x - dx,
+            _ => panic!("the cut left no piece"),
+        }
+    }
+
+    /// Areas each within rounding of the next, the ends not: the largest and the one as large as
+    /// it are tied, the third is not, in any order.
+    #[test]
+    fn near_ties_in_a_row_do_not_carry_the_choice_away_from_the_largest() {
+        let pieces = [(1_000_000.0, 0.0), (1_000_000.000_75, 2000.0), (1_000_000.001_5, 4000.0)];
+        for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+            let areas: Vec<f64> = order.iter().map(|&i| pieces[i].0).collect();
+            let corners: Vec<Vec2> = order.iter().map(|&i| Vec2::new(pieces[i].1, 0.0)).collect();
+            assert_eq!(order[pick_largest(&areas, &corners, 1e-7)], 1, "{order:?}");
+        }
+    }
+
+    /// A slot across the middle of a lone panel leaves two equal halves, and the panel keeps one.
+    /// Which it keeps used to follow where the panel lay (on main, the right half with the panel
+    /// at x = 0, 0.1 and 1234.567, the left at 1/3 and 7.7): the kept half is now the left one,
+    /// wherever the panel is and whichever corner its outline begins at.
+    #[test]
+    fn of_two_equal_halves_a_lone_panel_keeps_the_left_one_wherever_it_lies() {
+        for dx in [0.0, 0.1, 1.0 / 3.0, 7.7, 1234.567] {
+            for turn in 0..4 {
+                let edge = kept_half(dx, turn);
+                assert!(edge.abs() < 1e-6, "panel at {dx}, outline from corner {turn}: kept the half from {edge}");
             }
         }
     }

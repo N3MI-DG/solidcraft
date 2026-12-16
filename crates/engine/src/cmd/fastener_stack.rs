@@ -163,12 +163,12 @@ impl Scene {
         let cmd = "hole stacks";
         let st = s.world_state()?;
         let mut solids = Vec::new();
-        let mut records = Vec::new();
+        let mut bodies = Vec::new();
         for (i, b) in st.bodies.iter().enumerate() {
             // A mesh body has no holes to stack.
             if !s.doc.parts.contains_key(&s.doc.model_body_component(b)) && !b.body.is_mesh() {
                 solids.push(i);
-                records.push(b.body.view().map_err(|e| bad(cmd, format!("body `{}`: {e}", b.name)))?);
+                bodies.push(&b.body);
             }
         }
         let o = solidcraft_feature_holes::hole_stacks_data::Options {
@@ -177,7 +177,7 @@ impl Scene {
             slots: true,
             diameters: Vec::new(),
         };
-        let out = solidcraft_feature_holes::hole_stacks_route::hole_stacks(&records, &o).map_err(|e| bad(cmd, e.to_string()))?;
+        let out = solidcraft_feature_holes::hole_stacks_route::hole_stacks(&bodies, &o).map_err(|e| bad(cmd, e.to_string()))?;
         let mut runs = Vec::new();
         for stack in &out.stacks {
             let mut layers: Vec<Layer> =
@@ -190,7 +190,7 @@ impl Scene {
                 runs.push(Run { axis: h.axis, start: h.at, layers: vec![Layer { t0: 0.0, t1: h.depth, d: h.d }] });
             }
         }
-        drop(records);
+        drop(bodies);
         Ok(Self { st, solids, runs })
     }
 

@@ -339,15 +339,17 @@ pub fn fillet_g2(body: &Body, edges: &[Vec3], radius: f64) -> Result<Body> {
 /// `plain` (a blend of `edges` as scx builds it), and where scx refuses the blend of a
 /// single edge as too large or fails it as an operation, the concave blend whose contact line
 /// runs off the flat face it rolls on, built by carrying that face on
-/// ([`concave_overflow_round`]) as [`fillet_removing`] builds such a round; where that does not
-/// apply, scx's error, and where a step of it fails, that step's failure (scx's refusal
-/// would name a largest size that fits, which a larger one may still beat). `reach` and `blend`
-/// as for [`concave_overflow_round`].
+/// ([`concave_overflow_round`]) as [`fillet_removing`] builds such a round, or for a closed loop
+/// of edges round a boss's foot, by carrying the foot's face on ([`concave_loop_round`]); where
+/// that does not apply, scx's error, and where a step of it fails, that step's failure (scx's
+/// refusal would name a largest size that fits, which a larger one may still beat). `reach` and
+/// `blend` as for [`concave_overflow_round`].
 pub(crate) fn or_carried_on(plain: Result<Body>, body: &Body, edges: &[Vec3], reach: f64, blend: impl Fn(&Body) -> Result<Body>) -> Result<Body> {
     match (plain, edges) {
         (Err(e), [pick]) if matches!(e, KernelError::TooLarge(_)) || e.failed_or_refused() => {
             concave_overflow_round(body, *pick, reach, blend)?.ok_or(e)
         }
+        (Err(e), [_, _, ..]) if loop_may_carry(&e) => concave_loop_round(body, edges, reach, blend)?.ok_or(e),
         (plain, _) => plain,
     }
 }
@@ -393,26 +395,267 @@ pub(crate) fn fillet_turning(body: &Body, edges: &[Vec3], radius: f64, turn: Fil
 /// one of them removes whole is not rounded (the others round what is left of their edges).
 /// Where scx refuses the round of a single edge as too large or fails it as an operation, the
 /// concave round whose contact line runs off the flat face it rolls on is built by carrying that
-/// face on ([`concave_overflow_round`]); where that does not apply, scx's error.
+/// face on ([`concave_overflow_round`]), and the round of a closed loop of edges round a boss's
+/// foot by carrying the foot's face on ([`concave_loop_round`]). Where scx refuses several
+/// edges together, the picks whose round carries a face on are rounded one at a time, after the
+/// others ([`lone_rounds_in_turn`]). Where none of that applies, scx's error.
 pub fn fillet_removing(body: &Body, edges: &[Vec3], radius: f64, turn: FilletTurn) -> Result<(Body, Vec<Vec3>)> {
     let _span = solidcraft_profile::span("kernel", "fillet");
     body.require_brep("fillet")?;
+    match fillet_carrying(body, edges, radius, turn) {
+        Err(e) if stopped() => Err(stopped_error(e)),
+        Err(e) if edges.len() > 1 && (matches!(e, KernelError::TooLarge(_)) || e.failed_or_refused()) => {
+            if crate::watch::cancelled() {
+                return Err(crate::watch::cancelled_error("fillet"));
+            }
+            or_refused(e, || lone_rounds_in_turn(body, edges, radius, turn))
+        }
+        out => out,
+    }
+}
+
+/// [`fillet_removing`] in one go: scx's rounds of `edges`, or where it refuses them, the round
+/// of a single edge or of a closed loop carried on past its flat face.
+fn fillet_carrying(body: &Body, edges: &[Vec3], radius: f64, turn: FilletTurn) -> Result<(Body, Vec<Vec3>)> {
     match crate::scx::ops::blend::fillet_removing(body, edges, radius, turn) {
         Ok((b, gone)) => Ok((closed(body, b)?, gone)),
+        Err(e) if stopped() => Err(stopped_error(e)),
         // Just past the largest round that fits, the kernel may fail it as an operation rather
         // than size it as too large, as with the chamfer ([`chamfer_carrying_face`]).
         Err(e) if matches!(e, KernelError::TooLarge(_)) || e.failed_or_refused() => match edges {
             [pick] => {
-                let code = crate::failure::code_for(&e);
-                match concave_overflow_round(body, *pick, radius, |carried| crate::scx::ops::blend::fillet(carried, &[*pick], radius, turn))? {
-                    Some(b) => Ok((b, Vec::new())),
-                    None => Err(crate::failure::remember(e, code)),
+                if crate::watch::cancelled() {
+                    return Err(crate::watch::cancelled_error("fillet"));
                 }
+                let blend = |carried: &Body| crate::scx::ops::blend::fillet(carried, &[*pick], radius, turn);
+                or_refused(e, || concave_overflow_round(body, *pick, radius, blend)).map(|b| (b, Vec::new()))
+            }
+            _ if loop_may_carry(&e) => {
+                if crate::watch::cancelled() {
+                    return Err(crate::watch::cancelled_error("fillet"));
+                }
+                let blend = |carried: &Body| crate::scx::ops::blend::fillet(carried, edges, radius, turn);
+                or_refused(e, || concave_loop_round(body, edges, radius, blend)).map(|b| (b, Vec::new()))
             }
             _ => Err(e),
         },
         Err(e) => Err(e),
     }
+}
+
+/// Whether the stop token over this thread's work was stopped.
+fn stopped() -> bool {
+    crate::stop::current().is_some_and(|s| s.is_stopped())
+}
+
+/// Whether the caller's watch or stop token asked this thread's work to stop.
+fn cancelled() -> bool {
+    crate::watch::cancelled() || stopped()
+}
+
+/// `e`, a failure under a stopped token, as a cancellation: `e` itself where it says so, else
+/// the fillet's cancelled error (never a refusal of the geometry, which would carry its code).
+fn stopped_error(e: KernelError) -> KernelError {
+    if e.to_string().contains("cancelled") { e } else { crate::watch::cancelled_error("fillet") }
+}
+
+/// The edges `picks` select, as [`crate::scx::ops::blend::picked_edges`], and the point halfway
+/// along each, on its curve: the point a blend picks it by.
+fn picked_middles(body: &Body, picks: &[Vec3]) -> Result<(Vec<usize>, Vec<Vec3>)> {
+    let rec = Faces::of(body)?;
+    let (edges, _) = crate::scx::ops::blend::picked_edges(body, picks)?;
+    let middles: Vec<Vec3> =
+        edges.iter().map(|&e| edge_middle(&rec, e).ok_or_else(|| KernelError::Failed("a point on a picked edge".into()))).collect::<Result<_>>()?;
+    Ok((edges, middles))
+}
+
+/// Whether the edge a pick at `at` selects on `body` runs through `at`, within a millionth of
+/// the body's size: an edge picked by its middle on an earlier body is still there, where it was.
+fn edge_still_at(body: &Body, at: Vec3) -> bool {
+    let Ok((picked, _)) = crate::scx::ops::blend::picked_edges(body, &[at]) else { return false };
+    let tol = (body.size() * 1e-6).max(1e-6);
+    picked.first().and_then(|&e| crate::edge_distance(body, e, at).ok().flatten()).is_some_and(|d| d <= tol)
+}
+
+/// Several picks scx refuses to round together, where some of them round a straight concave
+/// edge whose round can carry a flat face of it on (`scx_blend::carried_faces`) and that stands
+/// alone among the picks (no other pick takes it or an edge meeting it at a vertex): the other
+/// picks rounded together first, then each of those on its own, picked by its middle, on the
+/// body the step before made, so that each can be carried on past its face where scx refuses it
+/// ([`fillet_carrying`]). A round of one such edge whose face has an opening under it (a hole
+/// coming up through the floor of a window, by its corner) is built only that way. Rounds that
+/// stand alone meet no other round at a corner, so in turn they are the rounds scx would make
+/// together. The result has the history of the steps composed over `body`, and the picks a step
+/// said were removed whole. `Ok(None)` where no pick is such an edge, where a step fails, or
+/// where a step's edge is no longer whole where it was (an earlier round reached it): the
+/// caller keeps scx's refusal. A cancellation from the watch or stop token is returned as an
+/// error instead.
+fn lone_rounds_in_turn(body: &Body, edges: &[Vec3], radius: f64, turn: FilletTurn) -> Result<Option<(Body, Vec<Vec3>)>> {
+    if cancelled() {
+        return Err(crate::watch::cancelled_error("fillet"));
+    }
+    let (picked, middles) = match picked_middles(body, edges) {
+        Ok(picked) => picked,
+        Err(e) if stopped() => return Err(stopped_error(e)),
+        Err(_) if crate::watch::cancelled() => return Err(crate::watch::cancelled_error("fillet")),
+        Err(_) => return Ok(None),
+    };
+    let rec = Faces::of(body)?;
+    let apart = |e: usize, f: usize| match (rec.edge_vertices(e), rec.edge_vertices(f)) {
+        (Some(a), Some(b)) => e != f && !a.iter().any(|v| b.contains(v)),
+        _ => false,
+    };
+    let mut lone = Vec::new();
+    for (i, &e) in picked.iter().enumerate() {
+        if !picked.iter().enumerate().all(|(j, &f)| j == i || apart(e, f)) {
+            continue;
+        }
+        if cancelled() {
+            return Err(crate::watch::cancelled_error("fillet"));
+        }
+        let Some(id) = rec.edge_id(e) else { continue };
+        let found = crate::scx::with_cx(|cx| {
+            let mut budget = cx.budget();
+            scx_blend::carried_faces(rec.brep(), id, radius, &mut budget, cx.stop)
+        });
+        if carries_a_face(found)? {
+            lone.push(i);
+        }
+    }
+    if lone.is_empty() {
+        return Ok(None);
+    }
+    // each step: its picks, and the pick each stands for
+    let mut steps: Vec<(Vec<Vec3>, Vec<usize>)> = Vec::new();
+    let rest: Vec<usize> = (0..edges.len()).filter(|i| !lone.contains(i)).collect();
+    if !rest.is_empty() {
+        steps.push((rest.iter().filter_map(|&i| edges.get(i).copied()).collect(), rest));
+    }
+    for &i in &lone {
+        let Some(&mid) = middles.get(i) else { return Ok(None) };
+        steps.push((vec![mid], vec![i]));
+    }
+    let mut out = body.clone();
+    let mut history: Option<crate::history::History> = None;
+    let mut gone = Vec::new();
+    for (k, (at, stands_for)) in steps.iter().enumerate() {
+        if cancelled() {
+            return Err(crate::watch::cancelled_error("fillet"));
+        }
+        // a lone edge is picked by its middle, which an earlier round must have left on it
+        if let [mid] = at.as_slice()
+            && k > 0
+            && !edge_still_at(&out, *mid)
+        {
+            return Ok(None);
+        }
+        let (next, step_gone) = match fillet_carrying(&out, at, radius, turn) {
+            Ok(step) => step,
+            Err(e) if stopped() => return Err(stopped_error(e)),
+            Err(_) if crate::watch::cancelled() => return Err(crate::watch::cancelled_error("fillet")),
+            Err(_) => return Ok(None),
+        };
+        if cancelled() {
+            return Err(crate::watch::cancelled_error("fillet"));
+        }
+        for (p, &i) in at.iter().zip(stands_for) {
+            if step_gone.contains(p)
+                && let Some(&pick) = edges.get(i)
+            {
+                gone.push(pick);
+            }
+        }
+        history = match (k, next.history(), history) {
+            (0, Some(h), _) => Some(h.clone()),
+            (_, Some(outer), Some(inner)) => outer.clone().substituted(0, &inner).ok(),
+            _ => None,
+        };
+        out = next;
+    }
+    Ok(Some((out.with_checked_history(history, &crate::record::counts(&[body])), gone)))
+}
+
+/// Whether a pick's round carries a face on, from `scx_blend::carried_faces`'s answer for it
+/// ([`lone_rounds_in_turn`]). A cancellation or a spent budget stops the work
+/// ([`KernelError::Stopped`]), so the caller does not get scx's refusal instead; any other
+/// failure leaves the pick with the rest.
+fn carries_a_face(found: std::result::Result<Vec<scx_blend::CarriedFace>, scx_blend::CarryError>) -> Result<bool> {
+    use scx_num::error::ErrorKind;
+    match found {
+        Ok(found) => Ok(!found.is_empty()),
+        Err(e) => match e.kind() {
+            ErrorKind::Cancelled => Err(crate::watch::cancelled_error("fillet")),
+            ErrorKind::Exhausted => Err(KernelError::Stopped(format!("rounding lone picks in turn: {e}"))),
+            _ if cancelled() => Err(crate::watch::cancelled_error("fillet")),
+            _ => Ok(false),
+        },
+    }
+}
+
+/// What `instead` builds after a blend failed with `e`, or, where it builds nothing, `e` with
+/// the code it had before (`instead`'s own calls that fail replace the kernel's record of the
+/// last failure, so `e` would lose its code). A failure of `instead` itself is its own.
+fn or_refused<T>(e: KernelError, instead: impl FnOnce() -> Result<Option<T>>) -> Result<T> {
+    let code = crate::failure::code_for(&e);
+    match instead()? {
+        Some(built) => Ok(built),
+        None if cancelled() => Err(crate::watch::cancelled_error("blend")),
+        None => Err(crate::failure::remember(e, code)),
+    }
+}
+
+/// Whether a refusal of a round of several edges may be a loop round a boss's foot running off
+/// its flat face ([`concave_loop_round`]): scx sized it as too large (a contact line leaves the
+/// face it rolls on). Never a refusal of the input, and not a failure of the operation, whose
+/// cause may lie elsewhere (a rollover at a notch beside the foot, which carrying the face on
+/// would build over).
+fn loop_may_carry(e: &KernelError) -> bool {
+    matches!(e, KernelError::TooLarge(_))
+}
+
+/// A concave round of a closed loop of edges round a boss standing on a flat face (its foot),
+/// whose contact line runs off that face where the face turns away within the round's width (a
+/// boss's foot near a block's rounded edge), which scx refuses: [`concave_overflow_round`] for
+/// a whole loop. Main's recipe: the kernel says where it applies and measures the slab, the face
+/// is carried on behind its plane as that slab, the loop rounded on that body, and of the
+/// material the round adds, what stands over the plane's faces joined to the body. So the round
+/// ends where the face ends, carried on square to it. `Ok(None)` where that does not apply or
+/// the round fails on the carried-on body too; also while scx does not measure the loop's slab
+/// ([`carried_on_loop`] stops unported, logged here): the caller keeps scx's refusal. Its steps
+/// are checked as they are built whatever the evaluation checks.
+fn concave_loop_round(body: &Body, picks: &[Vec3], reach: f64, blend: impl Fn(&Body) -> Result<Body>) -> Result<Option<Body>> {
+    match crate::validation::validating(crate::Validation::EachStep, || carried_on_loop(body, picks, reach, blend)).0 {
+        Err(e @ KernelError::Unported { .. }) => {
+            log::debug!("fillet: a closed loop round a boss's foot not carried on: {e}");
+            Ok(None)
+        }
+        out => out,
+    }
+}
+
+/// [`concave_loop_round`]'s steps: where it applies (two or more picks, each edge once), the
+/// slab under the loop measured by scx, then main's recipe. scx PF4919: the loop's slab
+/// (main's `carried_loop`: every edge with a use on flat faces of one plane, each vertex at two
+/// of them) is not in gate 988, so where the picks could be such a loop this stops unported
+/// (`Gap::CarriedFace`) and no body is built.
+fn carried_on_loop(body: &Body, picks: &[Vec3], reach: f64, blend: impl Fn(&Body) -> Result<Body>) -> Result<Option<Body>> {
+    if picks.len() < 2 {
+        return Ok(None);
+    }
+    let Ok((mut picked, _)) = crate::scx::ops::blend::picked_edges(body, picks) else { return Ok(None) };
+    // several picks along one edge are that edge once
+    picked.sort_unstable();
+    picked.dedup();
+    if picked.len() < 2 {
+        return Ok(None);
+    }
+    // The blend runs on the carried-on body once scx measures the slab (PF4919).
+    let _ = &blend;
+    Err(crate::scx::gaps::unported(
+        crate::scx::gaps::Gap::CarriedFace,
+        format!("PF4919: the slab carrying a boss's foot face on under a closed loop of {} edges rounded {reach}", picked.len()),
+    )
+    .into())
 }
 
 /// A concave blend (a round or a chamfer) on one straight edge whose contact line runs off the
@@ -1340,6 +1583,16 @@ pub fn fillet_each(body: &Body, edges: &[Vec3], radii: &[f64], turn: FilletTurn)
     crate::scx::ops::blend::fillet_each(body, edges, radii, turn).and_then(|b| closed(body, b))
 }
 
+/// The edges a blend picks at `pts` (each point's nearest edge), in groups whose rounds may meet:
+/// edges that share a face or a vertex, directly or through other picked edges. Indices into
+/// `pts`, each in exactly one group. Edges in different groups touch no common face or vertex, so
+/// one blend of all of them changes each group's faces as a blend of that group alone does (a
+/// pattern's copies of a round are blended together on this, #27889). `None` when a point has no
+/// edge near it or the body is not a B-rep.
+pub fn blend_edge_groups(body: &Body, pts: &[Vec3]) -> Option<Vec<Vec<usize>>> {
+    interacting_groups(body, pts)
+}
+
 /// The points' edges (each the edge a blend's pick there takes) grouped where they share a face
 /// or a vertex, directly or through other points' edges: indices into `pts`. `None` when a point
 /// has no edge near it.
@@ -1397,6 +1650,87 @@ pub fn fillet_two_distances(body: &Body, edges: &[Vec3], distances: [f64; 2], fl
         return Err(KernelError::Invalid("select 1…1000 edges".into()));
     }
     crate::scx::ops::blend::fillet_two_distances(body, edges, distances, flip)
+}
+
+/// For a two-sided chamfer of `seams` (each its edges, by a point on each) of a surface body
+/// sewn from two (by [`crate::stitch`], whose history it carries), all chamfered together with
+/// `flip` as [`chamfer_sides`] builds them: the first seam across more than one face of either
+/// body whose first distance would run along one body at some of its edges and along the other
+/// at the rest, by its index in `seams`; `None` when each such seam keeps one. A seam between one
+/// face of each body is never asked: it keeps the side each of its edges takes, so a body of two
+/// faces (one surface each) is `None` before anything else is read. The face each edge takes its
+/// first distance along is the one the chamfer takes (the one leaning most along up, down with
+/// `flip`: `scx_blend::edge_faces_along`), and its body the stitch operand the history gives it.
+///
+/// # Errors
+/// Only where a seam crosses more than two faces: its points do not each take their own edge, the
+/// kernel cannot tell the faces or the history does not say which body a face was sewn from
+/// (invalid input), or the edge's two faces lean alike, which the scx adapter does not order yet
+/// (unported, as the chamfer itself).
+pub fn sewn_seam_changing_chamfer_side(sewn: &Body, seams: &[Vec<Vec3>], flip: bool) -> Result<Option<usize>> {
+    sewn.require_brep("chamfer sides")?;
+    // One face of each surface, as before #32028: nothing to ask, the old result kept.
+    if sewn.face_count() <= 2 {
+        return Ok(None);
+    }
+    let untold = || KernelError::Invalid("the chamfer's reference surface could not be told along a seam across several faces".into());
+    let picks: Vec<Vec3> = seams.concat();
+    let (picked, _) = crate::scx::ops::blend::picked_edges(sewn, &picks).map_err(|_| untold())?;
+    if picked.len() != picks.len() {
+        return Err(untold());
+    }
+    // The seams across more than one face of either body, each with its edges; the rest keep
+    // each edge's own side.
+    let topology = sewn.topology();
+    let mut asked: Vec<(usize, &[usize])> = Vec::new();
+    let mut at = 0;
+    for (k, seam) in seams.iter().enumerate() {
+        let these = picked.get(at..at + seam.len()).ok_or_else(untold)?;
+        at += seam.len();
+        let faces: BTreeSet<usize> = these.iter().flat_map(|&e| topology.edge_faces(e)).collect();
+        if faces.len() > 2 {
+            asked.push((k, these));
+        }
+    }
+    if asked.is_empty() {
+        return Ok(None);
+    }
+    let history = sewn.history().ok_or_else(untold)?;
+    let brep = sewn.scx()?;
+    let up = to_scx(Vec3::new(0.0, 0.0, if flip { -1.0 } else { 1.0 }));
+    // The stitch operand of the face edge `e` takes its first distance along.
+    let side = |e: usize| -> Result<usize> {
+        let id = sewn.edge_id(e)?;
+        let [(f0, l0), (f1, l1)] = crate::scx::with_cx(|cx| {
+            let mut budget = cx.budget();
+            scx_blend::edge_faces_along(brep, id, up, &mut budget, cx.stop)
+        })
+        .map_err(|_| untold())?;
+        if (l1 - l0).abs() <= scx_blend::SIDES_LEAN_APART {
+            return Err(KernelError::from(crate::scx::gaps::unported(
+                crate::scx::gaps::Gap::ChamferSides,
+                "scx adapter: a seam's edge has two faces that lean alike along the chooser's direction",
+            )));
+        }
+        let face = sewn.face_index(if l1 > l0 { f1 } else { f0 }).ok_or_else(untold)?;
+        history
+            .faces
+            .get(face)
+            .and_then(|f| {
+                f.origins.iter().find_map(|o| match o {
+                    crate::history::FaceOrigin::Face { operand, .. } => Some(*operand),
+                    _ => None,
+                })
+            })
+            .ok_or_else(untold)
+    };
+    for (k, these) in asked {
+        let sides = these.iter().map(|&e| side(e)).collect::<Result<Vec<usize>>>()?;
+        if sides.iter().any(|s| Some(s) != sides.first()) {
+            return Ok(Some(k));
+        }
+    }
+    Ok(None)
 }
 
 pub use solidcraft_kernel_api::ChamferSide;
@@ -4345,6 +4679,132 @@ mod tests {
         }
         let too_large = crate::chamfer(&body, &pick, 85.0).map(|_| ()).unwrap_err().to_string();
         assert!(too_large.contains("that fits"), "{too_large}");
+    }
+
+    /// A D-shaped boss (R17.5, flats 16.5 from its axis, 18.5 tall) on a block 67.5 x 40.5 x 47
+    /// whose face it stands on is rounded R6.5 at its edges, so the face is flat only to 17 from
+    /// its middle. Its whole base rounded R4: the round's contact runs 4 mm out on the face, past
+    /// the flat part along the flats and the arcs' ends; carried on round the whole loop it
+    /// builds. Bounds by hand: no more than the round on an unbounded face, A L0 + M x turning =
+    /// 395.30 (A = (1 - pi/4) 16, M = 64 (5/6 - pi/4), L0 the D outline 109.5011, turning 4.9238
+    /// rad of arc and four mitres of 2 tan(0.16985)); no less than the arcs' stretches whose
+    /// whole section stays on the flat face, 21.5 |sin phi| <= 17, |phi| <= 52.25 deg each side:
+    /// 4 x 0.91193 x (17.5 A + M) = 230.4. One closed shell, in the block and boss's box (main's
+    /// test, its solidcore-only first assertion left out). Built through [`concave_loop_round`]
+    /// where scx refuses the loop: waits on scx PF4919 (the loop's slab) unless scx builds it
+    /// directly.
+    #[test]
+    fn a_round_round_a_boss_foot_runs_on_past_where_its_face_turns_into_a_round() {
+        let (cx, cz, back) = (33.75, 23.5, 40.5);
+        let block = crate::box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(67.5, back, 47.0)).unwrap();
+        let block =
+            fillet(&block, &[Vec3::new(cx, back, 0.0), Vec3::new(cx, back, 47.0), Vec3::new(0.0, back, cz), Vec3::new(67.5, back, cz)], 6.5).unwrap();
+        let boss = crate::cylinder(Vec3::new(cx, back, cz), Vec3::Y, 17.5, 18.5).unwrap();
+        let mut body = crate::boolean(&block, &boss, crate::BoolOp::Union).unwrap().unwrap();
+        for (lo, hi) in [(cz + 16.5, cz + 40.0), (cz - 40.0, cz - 16.5)] {
+            let cut = crate::box_solid(Vec3::new(cx - 25.0, back, lo), Vec3::new(cx + 25.0, back + 25.0, hi)).unwrap();
+            body = crate::boolean(&body, &cut, crate::BoolOp::Cut).unwrap().unwrap();
+        }
+        let before = crate::measure(&body).unwrap();
+        let at = |deg: f64| Vec3::new(cx + 17.5 * deg.to_radians().det_cos(), back, cz + 17.5 * deg.to_radians().det_sin());
+        // every piece of the loop (the cuts split the base's arcs): points along both arcs, and
+        // the flats' lines
+        let mut picks: Vec<Vec3> =
+            (-6..=6).map(|k| at(f64::from(k) * 10.0 + 5.0)).chain((-6..=6).map(|k| at(180.0 + f64::from(k) * 10.0 + 5.0))).collect();
+        picks.retain(|p| (p.z - cz).abs() < 16.0);
+        picks.extend([Vec3::new(cx, back, cz + 16.5), Vec3::new(cx, back, cz - 16.5)]);
+        let (rounded, gone) = fillet_removing(&body, &picks, 4.0, FilletTurn::Mitre).unwrap();
+        assert!(gone.is_empty());
+        let m = crate::measure(&rounded).unwrap();
+        let added = m.volume - before.volume;
+        assert!(m.shells == 1 && (230.4..=395.31).contains(&added), "added {added}");
+        assert!(m.bbox.min.dist(before.bbox.min) < 1e-6 && m.bbox.max.dist(before.bbox.max) < 1e-6, "{:?}", m.bbox);
+        let valid = crate::validity(&rounded);
+        assert!(valid.ok(), "{valid:?}");
+    }
+
+    /// A blind hole that breaks out through a plate's side, saved as STEP and read back: the round
+    /// of its rim goes all the way round (#32169). `removed` is the volume between the ball's
+    /// surface and the hole's wall, cut off at the side: the integral over the depth z of the
+    /// discs of radius r + f - sqrt(z (2 f - z)) less those of r.
+    #[test]
+    fn a_round_goes_all_the_way_round_the_rim_of_an_open_hole_after_step() {
+        // the hole's radius and depth, its axis to the side, the round, the volume it removes
+        for (r, deep, to_side, f, removed) in [
+            (8.0, 3.0, 7.0, 3.0, 84.2417),
+            (8.0, 3.0, 7.0, 1.0, 9.1420),
+            (6.0, 4.0, 5.0, 4.0, 113.0711),
+            (6.0, 4.0, 5.5, 4.0, 118.6886),
+            (4.0, 2.0, 3.5, 2.0, 18.9599),
+            (5.0, 5.0, 4.5, 5.0, 158.2852),
+            (10.0, 4.0, 9.0, 4.0, 190.7491),
+        ] {
+            for side in [Vec3::new(-1.0, 0.0, 0.0), Vec3::new(0.0, -1.0, 0.0)] {
+                let plate = crate::box_solid(Vec3::new(-30.0, -30.0, 0.0), Vec3::new(30.0, 30.0, 12.0)).unwrap();
+                let at = side * (30.0 - to_side);
+                let hole = crate::cylinder(Vec3::new(at.x, at.y, 12.0 - deep), Vec3::new(0.0, 0.0, 1.0), r, deep + 1.0).unwrap();
+                let built = crate::boolean(&plate, &hole, crate::BoolOp::Cut).unwrap().unwrap();
+                let body = crate::step_import(&crate::step_export(&[&built], "test").unwrap()).unwrap().bodies.remove(0).body;
+                let rim = tangent_chain(&body, &[Vec3::new(at.x - side.x * r, at.y - side.y * r, 12.0)]).unwrap();
+                let case = format!("radius {r}, depth {deep}, {to_side} from the side {side:?}, round {f}");
+                let rounded = fillet(&body, &rim, f).unwrap_or_else(|e| panic!("{case}: {e}"));
+                assert!(rounded.validity().is_empty(), "{case}: {:?}", rounded.validity());
+                let off = crate::measure(&body).unwrap().volume - crate::measure(&rounded).unwrap().volume;
+                assert!((off - removed).abs() < 1e-3, "{case}: {off} for {removed}");
+            }
+        }
+    }
+
+    /// Part of #31631: rounding the foot of the larger of two overlapping cylinder bosses builds
+    /// across the 0.7–1.0 mm window and matches the exact slice-integrated volume.
+    #[test]
+    fn issue_31631_overlapping_bosses_default_cylinder_seam() {
+        let disc_union_area = |r1: f64, r2: f64, d: f64| -> f64 {
+            let pi = std::f64::consts::PI;
+            let a1 = ((d * d + r1 * r1 - r2 * r2) / (2.0 * d * r1)).clamp(-1.0, 1.0).det_acos();
+            let a2 = ((d * d + r2 * r2 - r1 * r1) / (2.0 * d * r2)).clamp(-1.0, 1.0).det_acos();
+            let overlap = r1 * r1 * a1 + r2 * r2 * a2 - 0.5 * ((-d + r1 + r2) * (d + r1 - r2) * (d - r1 + r2) * (d + r1 + r2)).max(0.0).sqrt();
+            pi * (r1 * r1 + r2 * r2) - overlap
+        };
+        let expected_added_volume = |r1: f64, r2: f64, d: f64, r: f64| -> f64 {
+            let base_area = disc_union_area(r1, r2, d);
+            // Substitute h = r * (1 - sin(theta)), w = r * (1 - cos(theta)) so the integrand is smooth.
+            let n = 128_u32;
+            let dt = std::f64::consts::FRAC_PI_2 / f64::from(n);
+            let mut sum = 0.0;
+            for i in 0..=n {
+                let theta = f64::from(i) * dt;
+                let c = theta.det_cos();
+                let w = r * (1.0 - c);
+                let extra = (disc_union_area(r1 + w, r2, d) - base_area) * r * c;
+                let weight = if i == 0 || i == n {
+                    1.0
+                } else if i % 2 == 1 {
+                    4.0
+                } else {
+                    2.0
+                };
+                sum += weight * extra;
+            }
+            sum * dt / 3.0
+        };
+
+        let plate = crate::box_solid(Vec3::new(-40.0, -40.0, 0.0), Vec3::new(40.0, 40.0, 20.0)).unwrap();
+        let b1 = crate::cylinder(Vec3::new(0.0, 0.0, 20.0), Vec3::Z, 9.0, 12.0).unwrap();
+        let b2 = crate::cylinder(Vec3::new(-13.0, 0.0, 20.0), Vec3::Z, 4.5, 12.0).unwrap();
+        let part = crate::boolean(&plate, &b1, crate::BoolOp::Union).unwrap().unwrap();
+        let part = crate::boolean(&part, &b2, crate::BoolOp::Union).unwrap().unwrap();
+        let base_vol = crate::measure(&part).unwrap().volume;
+
+        for r in [0.7, 0.8, 1.0] {
+            let rounded = fillet(&part, &[Vec3::new(9.0, 0.0, 20.0)], r).unwrap_or_else(|e| panic!("r={r} failed: {e}"));
+            assert!(rounded.validity().is_empty(), "r={r}: {:?}", rounded.validity());
+            let v = crate::validity(&rounded);
+            assert!(v.ok(), "r={r}: {v:?}");
+            let added = crate::measure(&rounded).unwrap().volume - base_vol;
+            let expected = expected_added_volume(9.0, 4.5, 13.0, r);
+            assert!((added - expected).abs() < 1e-3, "r={r}: added {added:.6} != expected {expected:.6}");
+        }
     }
 }
 

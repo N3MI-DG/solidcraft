@@ -28,7 +28,7 @@ pub const LIST: &str = "xtask/mesh-decisions";
 pub const CRATES: &[&str] = &["crates/doc", "crates/engine", "crates/feature-drawing", "crates/feature-plastic", "crates/kernel"];
 
 /// The crates where `ModelBody::mesh()` (no argument) is a display mesh. In the kernel, the
-/// one argument-less `mesh()` is a T-spline's control net (`geom::tspline::TSpline::mesh`),
+/// one argument-less `mesh()` is a T-spline's control net (`solidcore_nurbs::tspline::TSpline::mesh`),
 /// which is exact geometry, and `ModelBody` does not exist there.
 const MODEL_BODY_CRATES: &[&str] = &["crates/doc", "crates/engine"];
 
@@ -90,6 +90,7 @@ pub const SKIPPED_FUNCTIONS: &[(&str, &str)] = &[
     ("crates/doc/src/eval.rs:ModelBody::plan_mesh_in_place_at", "the display plan's mesh where the body stands"),
     ("crates/doc/src/eval.rs:ModelBody::plan_mesh_soon", "the display plan's mesh, made ahead"),
     ("crates/doc/src/eval.rs:ModelBody::refined_display", "the display plan at a finer quality"),
+    ("crates/doc/src/eval.rs:ModelBody::warm_plan_in_place", "the display plan, made ahead"),
     ("crates/doc/src/eval.rs:ModelState::warm_display", "display meshes made ahead"),
     ("crates/doc/src/eval.rs:ModelState::warm_display_at", "display meshes made ahead"),
     ("crates/doc/src/eval.rs:ModelState::warm_meshes", "display meshes made ahead"),
@@ -110,7 +111,6 @@ pub const SKIPPED_FUNCTIONS: &[(&str, &str)] = &[
         "mesh bodies: File > Package without history keeps a body the user chose as a mesh, as the mesh exports write it",
     ),
     ("crates/engine/src/cmd/plugin.rs:mesh", "a plugin's model.mesh export: a bounded copy of a body's display tessellation"),
-    ("crates/engine/src/frames.rs:mesh_body_gap", "mesh bodies: how near a point lies to an imported mesh's triangles"),
     ("crates/kernel/src/body.rs:Body::classify_point", "mesh bodies: its mesh-body branch (a B-rep is classified by the kernel)"),
     ("crates/kernel/src/body.rs:Body::faces", "mesh bodies: its mesh-body branch (a B-rep's faces are measured exactly)"),
     ("crates/kernel/src/body.rs:Body::mesh_plan_and_mesh", "the mesher: a display plan and its mesh, for a refined display"),

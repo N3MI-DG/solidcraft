@@ -352,7 +352,7 @@ fn check_result(status: params::CheckStatus, message: Option<String>) -> params:
 /// The kernel's check of `body` as evaluation rules it: definite findings fail; undecided ones
 /// and a lone non-manifold vertex pass with a warning (not the regression rig's strict check).
 pub(crate) fn evaluation_validity(body: &doc::kernel::Body) -> doc::kernel::Validity {
-    let check = match doc::kernel::failing_check(body) {
+    let check = match doc::kernel::failing_check(body).and_then(doc::kernel::Checked::gate) {
         Ok(None) => Ok(()),
         Ok(Some(failure)) => Err(failure.to_string()),
         Err(e) => Err(e.to_string()),

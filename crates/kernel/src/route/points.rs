@@ -122,12 +122,17 @@ fn stored_tolerance(body: &Brep) -> Result<f64, PointsRefused> {
     if allowance.is_finite() { Ok(allowance) } else { Err(PointsRefused("the body's box is not finite".into())) }
 }
 
-/// Whether `point` still lies on face `face` (its index in `body`'s id order), within its trims
-/// and within a thousandth of the body's box diagonal of its surface.
-pub fn stored_face(body: &Brep, face: usize, point_at: [f64; 3]) -> Result<bool, PointsRefused> {
+/// Whether `point` still lies on face `face` of `body` (its index in the body's id order), within
+/// its trims and within a thousandth of the body's box diagonal of its surface: a stored face pick
+/// still names that face. A mesh body has no exact faces: `false`.
+pub fn stored_face(body: &Body, face: usize, point_at: [f64; 3]) -> Result<bool, PointsRefused> {
     if !finite(&point_at) {
         return Err(not_finite());
     }
+    if body.is_mesh() {
+        return Ok(false);
+    }
+    let body = body.scx().map_err(|e| PointsRefused(e.to_string()))?;
     let Some(id) = body.faces().nth(face).map(|f| f.id()) else { return Ok(false) };
     let stop = crate::scx::call_stop();
     if scx_bodyq::face_contains(body, id, point(point_at), &mut budget(), &stop).map_err(|e| PointsRefused(e.to_string()))? {
@@ -139,12 +144,17 @@ pub fn stored_face(body: &Brep, face: usize, point_at: [f64; 3]) -> Result<bool,
     Ok(foot.gap.mm() <= tolerance && matches!(foot.side, Some(scx_brep::UvSide::Inside | scx_brep::UvSide::Near)))
 }
 
-/// Whether `point` still lies on edge `edge` (its index in `body`'s id order), its distance
-/// within a thousandth of the body's box diagonal.
-pub fn stored_edge(body: &Brep, edge: usize, point_at: [f64; 3]) -> Result<bool, PointsRefused> {
+/// Whether `point` still lies on edge `edge` of `body` (its index in the body's id order), its
+/// distance within a thousandth of the body's box diagonal: a stored edge pick still names that
+/// edge. A mesh body has no exact edges: `false`.
+pub fn stored_edge(body: &Body, edge: usize, point_at: [f64; 3]) -> Result<bool, PointsRefused> {
     if !finite(&point_at) {
         return Err(not_finite());
     }
+    if body.is_mesh() {
+        return Ok(false);
+    }
+    let body = body.scx().map_err(|e| PointsRefused(e.to_string()))?;
     let Some(id) = body.edges().nth(edge).map(|e| e.id()) else { return Ok(false) };
     let tolerance = stored_tolerance(body)?;
     let stop = crate::scx::call_stop();

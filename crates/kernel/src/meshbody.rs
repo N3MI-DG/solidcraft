@@ -119,10 +119,25 @@ pub fn mesh_body(positions: &[Vec3], triangles: &[[u32; 3]]) -> Result<Body> {
 const REDUCE_WORK: u64 = 1 << 36;
 
 /// Create a reduced copy (`scx_mesh::reduce`), without import-time welding. Exact repeated
-/// facets are removed before simplification; closed results repaired by duplicate removal use
-/// the outward-winding convention. Returns the mesh and its achieved triangle count; it may
-/// exceed the target.
+/// facets and proven zero-area facets are removed before simplification; closed results
+/// repaired by that cleanup use the outward-winding convention. Returns the mesh and its
+/// achieved triangle count; it may exceed the target.
 pub fn reduce_mesh(body: &Body, target: usize) -> Result<(Body, usize)> {
+    reduce_mesh_with_cleanup(body, target).map(|(mesh, achieved, _)| (mesh, achieved))
+}
+
+/// Whether the triangle `t` has exactly zero area: its three corners on one line (or two of them
+/// the same point), decided exactly on each coordinate plane (`scx_num::predicates::orient2d`).
+fn zero_area(t: &[scx_num::vector3d::Point3; 3]) -> bool {
+    use scx_num::vector2d::Point2;
+    let on = |pick: fn(&scx_num::vector3d::Point3) -> Point2| {
+        scx_num::predicates::orient2d(pick(&t[0]), pick(&t[1]), pick(&t[2])) == std::cmp::Ordering::Equal
+    };
+    on(|p| Point2 { x: p.x, y: p.y }) && on(|p| Point2 { x: p.y, y: p.z }) && on(|p| Point2 { x: p.z, y: p.x })
+}
+
+/// Like [`reduce_mesh`], also returning how many exact zero-area facets were dropped.
+pub fn reduce_mesh_with_cleanup(body: &Body, target: usize) -> Result<(Body, usize, usize)> {
     use scx_num::vector3d::{Point3, Vec3 as XVec3};
     let (positions, triangles) = body.triangle_mesh().ok_or_else(|| KernelError::Invalid("select a mesh body".into()))?;
     let point = |i: u32| positions.get(i as usize).map(|p| Point3::new(p.x, p.y, p.z));
@@ -133,6 +148,12 @@ pub fn reduce_mesh(body: &Body, target: usize) -> Result<(Body, usize)> {
         .ok_or_else(|| KernelError::Invalid("mesh reduction failed: a triangle names no vertex".into()))?;
     let normals: Vec<[XVec3; 3]> =
         body.triangle_corner_normals().unwrap_or_default().iter().map(|c| c.map(|n| XVec3::new(n.x, n.y, n.z))).collect();
+    // Proven zero-area facets go first (with their corner normals), as main's reduction drops them.
+    let flat: Vec<bool> = soup.iter().map(zero_area).collect();
+    let degenerate = flat.iter().filter(|f| **f).count();
+    let soup: Vec<[Point3; 3]> = soup.into_iter().zip(&flat).filter(|(_, f)| !**f).map(|(t, _)| t).collect();
+    let normals: Vec<[XVec3; 3]> =
+        if normals.len() == flat.len() { normals.into_iter().zip(&flat).filter(|(_, f)| !**f).map(|(n, _)| n).collect() } else { normals };
     let normals = (!normals.is_empty()).then_some(normals.as_slice());
     let words = |e: scx_mesh::MeshError| match e {
         e @ scx_mesh::MeshError::Refused(_) => KernelError::Invalid(format!("mesh reduction failed: {e}")),
@@ -159,10 +180,10 @@ pub fn reduce_mesh(body: &Body, target: usize) -> Result<(Body, usize)> {
         corner_normals: reduced.normals.unwrap_or_default().iter().map(|c| c.map(|n| Vec3::new(n.x, n.y, n.z))).collect(),
         // Reduction re-topologizes the mesh: a marked diagonal no longer names one of its sides.
         fan_diagonals: Vec::new(),
-        // Duplicate cleanup can repair closure; the reduction restores its winding.
-        closed: if unrepeated.removed > 0 { unrepeated.closed } else { body.is_closed_mesh() },
+        // Facet cleanup can repair closure; the reduction restores its winding.
+        closed: if unrepeated.removed > 0 || degenerate > 0 { unrepeated.closed } else { body.is_closed_mesh() },
     };
-    Ok((Body::of_mesh(mesh).with_color(body.color()), count))
+    Ok((Body::of_mesh(mesh).with_color(body.color()), count, degenerate))
 }
 
 /// A mesh with optional independent, finite nonzero shading normals per triangle corner.

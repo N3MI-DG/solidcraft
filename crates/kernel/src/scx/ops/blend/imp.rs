@@ -146,6 +146,7 @@ const SIDE_EDGE_TRIES: usize = 4;
 /// tenth less. `None` for more than one size, or where none tried builds.
 fn side_edge_search(brep: &scx_brep::Brep, asks: &[BlendAsk], opts: &BlendOptions, fits: f64) -> Option<f64> {
     let [ask] = asks else { return None };
+    let opts = &super::scoped_options(opts);
     let mut bound = fits;
     for _ in 0..SIDE_EDGE_TRIES {
         let x = (bound * (1.0 - 1e-3) * 1e6).floor() / 1e6;
@@ -348,6 +349,7 @@ pub(super) fn blend_setback(body: &Body, edges: &[Vec3], sizes: &[f64], setbacks
     let what = "fillet with corner setbacks";
     let (asks, opts, next) = setback_plan(body, what, Kind::Round(FilletTurn::Mitre), edges, sizes, setbacks)?;
     let brep = body.scx()?;
+    let opts = super::scoped_options(&opts).into_owned();
     let done = crate::scx::with_cx(|cx| scx_blend::blend_with(brep, &asks, &opts, cx))
         .map_err(|e| {
             setback_too_short(brep, what, &opts, &e).or_else(|| setback_too_long(brep, what, &e)).unwrap_or_else(|| refusal(what, false, &e))

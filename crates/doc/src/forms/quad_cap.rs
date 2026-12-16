@@ -140,7 +140,7 @@ pub(super) fn qualify(caps: &[FittedQuadCap], body: &kernel::Body, face_owners: 
         }
     }
     // The check as evaluation rules it: definite findings fail, undecided ones pass with a warning.
-    if let Some(failure) = kernel::failing_check(body)? {
+    if let Some(failure) = kernel::failing_check(body)?.gate()? {
         return Err(invalid(format!("quad caps failed native validity: {failure}")));
     }
     Ok(())

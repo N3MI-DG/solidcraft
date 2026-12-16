@@ -235,7 +235,7 @@ pub fn fillet_variable_spline_chain(body: &Body, edges: &[Vec3], start: Vec3, sp
     let made = crate::scx::ops::blend::fillet_variable_chain(body, edges, start, spline)?;
     // A law along a chain through a curved edge may leave its round's edges off its surfaces;
     // refused here, so a caller can round the picked edge alone instead
-    if let Some(failure) = crate::validation::failing_check(&made)? {
+    if let Some(failure) = crate::validation::failing_check(&made)?.into_failure() {
         return Err(KernelError::Failed(format!("the body check refuses the round along the chain: {failure}")));
     }
     Ok(made)

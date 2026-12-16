@@ -96,7 +96,7 @@ fn the_box_corner_g2_patch_is_a_closed_solid_curvature_continuous_to_its_neighbo
     assert!(g2.validity().is_empty(), "{:?}", g2.validity());
     // The check as evaluation rules it: scx leaves 6 seams of the patch undecided (a check
     // quality item for scx, repro g2_corner_box_60x40x20_r5), which pass with a warning.
-    assert_eq!(crate::failing_check(&g2).unwrap(), None);
+    assert_eq!(crate::failing_check(&g2).unwrap(), crate::validation::Checked::Passed);
     let m = measure(&g2).unwrap();
     let mb = measure(&ball).unwrap();
     eprintln!("G2 corner: faces {} edges {} vertices {}, volume {:.6} (ball {:.6})", m.faces, m.edges, m.vertices, m.volume, mb.volume);
@@ -320,7 +320,7 @@ fn a_box_with_every_edge_rounded_has_eight_g2_corners() {
     let v = crate::failing_check(&g2).unwrap();
     let m = measure(&g2).unwrap();
     eprintln!("eight G2 corners: {} faces, volume {:.4}, failing {v:?}", m.faces, m.volume);
-    assert_eq!(v, None);
+    assert_eq!(v, crate::validation::Checked::Passed);
     assert_eq!(m.faces, 6 + 12 + 8);
 }
 
@@ -360,7 +360,7 @@ fn a_concave_corner_takes_the_g2_patch_too() {
     assert!(g2.validity().is_empty(), "{:?}", g2.validity());
     // The check as evaluation rules it: scx leaves 6 seams of the patch undecided (a check
     // quality item for scx, repro g2_corner_concave_notch), which pass with a warning.
-    assert_eq!(crate::failing_check(&g2).unwrap(), None);
+    assert_eq!(crate::failing_check(&g2).unwrap(), crate::validation::Checked::Passed);
     let (m, mb) = (measure(&g2).unwrap(), measure(&ball).unwrap());
     let (_, clear, n) = corner_seams(&g2, 0.15);
     let (_, ball_clear, _) = corner_seams(&ball, 0.15);
@@ -398,7 +398,7 @@ fn curvature_rounds_meet_at_a_g2_corner() {
     let g2 = fillet_g2_with_g2_corners(&body, &edges, 5.0, &[]).unwrap();
     assert!(g2.validity().is_empty(), "{:?}", g2.validity());
     // The check as evaluation rules it (undecided findings pass with a warning).
-    assert_eq!(crate::failing_check(&g2).unwrap(), None);
+    assert_eq!(crate::failing_check(&g2).unwrap(), crate::validation::Checked::Passed);
     let (_, clear, n) = corner_seams(&g2, 0.15);
     let (_, own_clear, own_n) = corner_seams(&own_corner, 0.15);
     assert!(n > 0 && clear <= CURVATURE_SHARE / 5.0, "{clear} over {n} stations");

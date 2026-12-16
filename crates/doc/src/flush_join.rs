@@ -1,74 +1,23 @@
 //! Join of two solids that only touch along a face.
 //!
-//! The kernel separates coincident faces by a shift scaled to the whole body (a couple of
-//! percent of its size) and refuses the solid when that result's volume is off. A manual move
-//! of the tool a fraction of a millimetre into the target makes the same join succeed, because
-//! the contact is then an overlap the kernel can finish. Moving the whole tool also shifts its
-//! far faces. Here only the back-to-back contact faces move, outward into the target, and only
-//! the result whose volume is the flush union (the two volumes added) is kept. The overlap sits
-//! inside the target, so the outer shape is the flush join.
+//! The pin's kernel separated coincident faces by a body-scaled shift and refused the solid when
+//! that result's volume was off, so this module retried a refusal (matched by its message) with
+//! the tool's back-to-back faces overlapped a fraction of a millimetre into the target. scx's
+//! Boolean joins a flush contact itself and never gives that refusal, so the retry was dead code
+//! keyed to the pin's words and is gone (catch-up 22d4cd3e4c, scx retry inventory): the join is
+//! the kernel's union. The tests keep the outcome: a flush rail joins a drilled wall unmoved.
 
-use solidcraft_values::Vec3;
 use solidcraft_kernel::{self as kernel, Body, BoolOp};
 
 use crate::{DocError, Result};
 
-/// Depths tried, smallest first. Each is far more than the coincidence tolerance and far less
-/// than the body-scaled separation (several millimetres on a part a few hundred millimetres long).
-const DEPTHS_MM: [f64; 3] = [0.05, 0.2, 0.5];
-
-/// Join `tool` onto `target`. A flush contact that the kernel refuses is retried with the
-/// tool's back-to-back faces overlapped a fraction of a millimetre into the target.
-/// `empty` is the message when the kernel reports an empty union.
+/// Join `tool` onto `target`. `empty` is the message when the kernel reports an empty union.
 pub(crate) fn join_bodies(target: &Body, tool: &Body, empty: &str) -> Result<Body> {
     match kernel::boolean(target, tool, BoolOp::Union) {
         Ok(Some(body)) => Ok(body),
         Ok(None) => Err(DocError::Invalid(empty.into())),
-        Err(error) if flush_refusal(&error) => flush_overlap_join(target, tool).ok_or(error.into()),
         Err(error) => Err(error.into()),
     }
-}
-
-fn flush_refusal(error: &kernel::KernelError) -> bool {
-    let text = error.to_string();
-    text.contains("could not be computed reliably") && text.contains("coincident-face separation")
-}
-
-fn flush_overlap_join(target: &Body, tool: &Body) -> Option<Body> {
-    let contacts = contact_points(target, tool);
-    if contacts.is_empty() {
-        return None;
-    }
-    for depth in DEPTHS_MM {
-        let Ok(grown) = kernel::offset_faces(tool, &contacts, depth) else { continue };
-        let Ok(Some(joined)) = kernel::boolean(target, &grown, BoolOp::Union) else { continue };
-        if joined.validity().is_empty() && volumes_agree(target, tool, &joined) {
-            return Some(joined);
-        }
-    }
-    None
-}
-
-/// Centroids of the tool's planar faces that lie back-to-back on a planar face of the target
-/// ([`solidcraft_kernel::points::flush_contact_points`]).
-fn contact_points(target: &Body, tool: &Body) -> Vec<Vec3> {
-    let Some(points) = kernel::points::flush_contact_points(target, tool) else {
-        return Vec::new();
-    };
-    points.into_iter().map(|[x, y, z]| Vec3::new(x, y, z)).collect()
-}
-
-/// The flush union adds the two volumes. A result that grew or lost material is not it.
-fn volumes_agree(target: &Body, tool: &Body, joined: &Body) -> bool {
-    let (Ok(target_m), Ok(tool_m), Ok(joined_m)) = (kernel::measure(target), kernel::measure(tool), kernel::measure(joined)) else {
-        return false;
-    };
-    let (a, b, got) = (target_m.volume, tool_m.volume, joined_m.volume);
-    if !(a.is_finite() && b.is_finite() && got.is_finite()) {
-        return false;
-    }
-    let slack = 2e-4 * (a.abs() + b.abs()) + 1e-6;
-    (got - (a + b)).abs() <= slack
 }
 
 #[cfg(test)]
@@ -101,14 +50,12 @@ mod tests {
     fn a_flush_rail_joins_a_drilled_wall_without_moving_the_rail() {
         let wall = drilled_wall();
         let rail = rail();
-        // On older kernels this pair was refused after coincident-face separation; current main
-        // may accept it directly. Either way join_bodies must return the flush union, and must
-        // not move the rail's outer face the way a whole-body offset would.
+        // The pin's kernel refused this pair after coincident-face separation; scx joins it
+        // directly (the retry is gone). join_bodies must return the flush union, and must not
+        // move the rail's outer face the way a whole-body offset would.
         let direct = kernel::boolean(&wall, &rail, BoolOp::Union);
-        let joined = join_bodies(&wall, &rail, "join produced nothing").expect("overlap of the contact face joins them");
-        if let Err(error) = &direct {
-            assert!(flush_refusal(error), "unexpected refusal (not coincident-face separation): {error}");
-        }
+        assert!(matches!(direct, Ok(Some(_))), "scx's union joins the flush pair itself: {direct:?}");
+        let joined = join_bodies(&wall, &rail, "join produced nothing").expect("the union joins them");
         let want = kernel::measure(&wall).unwrap().volume + kernel::measure(&rail).unwrap().volume;
         let got = kernel::measure(&joined).unwrap().volume;
         let slack = 2e-4 * want.abs() + 1e-6;

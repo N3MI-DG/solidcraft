@@ -105,6 +105,12 @@ impl ImportRecords {
     }
 }
 
+/// The records' hash, byte length and SHA-256 ([`ImportRecords::digest`]), under the name main's
+/// router gives it.
+pub fn records_digest(records: &ImportRecords) -> Result<&RecordsDigest> {
+    records.digest()
+}
+
 /// Shared [`ImportRecords`] whose equality short-circuits on [`Arc::ptr_eq`]: `ImportRecords`
 /// holds floating-point geometry (`!Eq`), so `Arc::eq` cannot specialize on pointer identity and
 /// would otherwise walk every NURBS control point and triangle on every document comparison.
@@ -472,6 +478,7 @@ pub(crate) fn records_import_with_workers(records: &ImportRecords, workers: usiz
             refused: None,
             hidden: r.hidden,
             layer: None,
+            material: None,
         });
     }
     if crate::watch::cancelled() {
@@ -642,6 +649,7 @@ pub fn records_from_bodies(root_name: &str, bodies: &[NativeRecordBody<'_>]) -> 
             refused: None,
             hidden: false,
             layer: None,
+            material: None,
         });
     }
     let tree = vec![StepNode {

@@ -36,7 +36,8 @@ pub struct BodyRayHit {
 /// whole list gives; bodies behind it may be left out, with their hits and their errors.
 pub fn fire_rays_at(bodies: &[&Body], rays: &[(Vec3, Vec3)], nearest: bool) -> Vec<Vec<BodyRayHit>> {
     // Each body's exact box, measured once and kept with the body: those not measured yet, side
-    // by side (on a large assembly's first pick, most of the call's time).
+    // by side (on a large assembly's first pick, most of the call's time). Main's loose ray box
+    // (`ray_box`, solidcore's `ray_bounds`) has no scx equivalent; the exact box culls the same.
     let cold: Vec<&Body> = bodies.iter().copied().filter(|b| !b.has_cached_bounds()).collect();
     if cold.len() > 1 {
         crate::par::for_each_on_threads(&cold, THREADS, |b| {

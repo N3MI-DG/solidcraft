@@ -11,18 +11,41 @@
 #![forbid(unsafe_code)]
 
 mod aabb2;
+pub mod affine;
+pub mod annotation;
 mod chain;
+/// The spacing of copies along a path by a straight line (a Pattern on Path's chain links).
+pub mod chord_step;
+pub mod circle_points;
+pub mod cylinder;
 pub mod det;
+pub mod dimension;
+pub mod ellipse_distance;
+pub mod exact;
 pub mod interval;
-pub mod tangent_chain;
+pub mod loop_corner;
+pub mod loop_flatten;
+pub mod mass;
+pub mod path;
+pub mod placed_copy;
+pub mod placement3;
 pub mod planar;
 mod plane;
+pub mod plane_geom;
+pub mod plate_samples;
 mod profile;
 pub mod rigid;
 pub mod sketch;
+pub mod tangent_chain;
+pub mod torus_view;
 mod unit_vec3;
 mod vec;
+/// The vector maths under main's module name (`cad_geom::vec_geom`).
+pub mod vec_geom {
+    pub use crate::vec::*;
+}
 pub mod vector;
+pub mod view_orientation;
 
 pub use aabb2::Aabb2;
 pub use chain::*;
@@ -38,6 +61,7 @@ pub use profile::Similarity2;
 pub use profile::bezier;
 pub use profile::binom;
 pub use profile::coordinates;
+pub use profile::cubic_cleanup_chord;
 pub use profile::regions_apart;
 pub use rigid::{Rigid2, Rigid3};
 pub use solidcraft_values::{Loop2, MAX_BEZIER_CTRL, MAX_BEZIER_DEGREE, Plane, Region2, Seg2, Vec2, Vec3};
@@ -45,7 +69,20 @@ pub use unit_vec3::UnitVec3;
 pub use vec::UNIT_ZERO_SQ;
 pub use vec::Vec2Geom;
 pub use vec::Vec3Geom;
-pub use vec::{line_point_distance, span_along};
+pub use vec::{line_point_distance, nearest_on_polylines, span_along};
+
+/// A computation refused for its input (numbers that are not finite, a map that cannot be
+/// formed): main's `cad_geom::Refused`, for the maths moved here from it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Refused;
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("invalid argument")
+    }
+}
+
+impl std::error::Error for Refused {}
 
 /// What two lengths or coordinates may differ by and still be taken as equal.
 pub const EPS: f64 = 1e-9;

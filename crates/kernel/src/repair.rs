@@ -236,7 +236,7 @@ pub fn repair(body: &Body, opts: &RepairOptions) -> Result<(Body, RepairReport)>
             // The part is whole: its check says whether the operations on it will take their
             // results, so "nothing to repair" is said only when it passes. A heal that failed
             // inside the kernel might have fixed what the check fails: the repair says that.
-            return Err(match (crate::validation::failing_check(&current)?, report.heal_failed.take()) {
+            return Err(match (crate::validation::failing_check(&current)?.into_failure(), report.heal_failed.take()) {
                 (None, _) => RepairRefusal::NothingToRepair.into(),
                 (Some(_), Some(e)) => KernelError::Internal(format!("the tolerance heal failed: {e}")),
                 (Some(check), None) => RepairRefusal::CheckFails(check).into(),

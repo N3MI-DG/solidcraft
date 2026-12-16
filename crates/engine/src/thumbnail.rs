@@ -181,18 +181,18 @@ fn scene(s: &Session, size: [usize; 2], exported: Option<&[String]>) -> Option<(
     if bodies.len() > MAX_BODIES {
         return None;
     }
-    let mut scene = Scene::default();
+    // A picture of the design shows it as the view does; one of an export, as it is exported.
+    let bodies: Vec<_> = bodies.into_iter().map(|b| (b, if exported.is_some() { 1.0 } else { s.display_opacity(&b.name) as f32 })).collect();
     let began = Instant::now();
+    let mut scene = Scene::default();
     let quality = solidcraft_doc::display_quality::current();
     let mut triangles = 0usize;
-    for body in bodies {
-        let left = MESHING.checked_sub(began.elapsed())?;
-        // A picture of the design shows it as the view does; one of an export, as it is exported.
-        let shown = if exported.is_some() { 1.0 } else { s.display_opacity(&body.name) as f32 };
+    let meshes = picture_meshes(&bodies, quality, began);
+    for ((body, shown), mesh) in bodies.into_iter().zip(meshes) {
         if shown <= 0.0 {
             continue;
         }
-        let mesh = picture_mesh(body, quality, left)?;
+        let mesh = mesh?;
         triangles = triangles.saturating_add(mesh.triangles.len());
         if triangles > MAX_TRIANGLES {
             return None;
@@ -237,6 +237,22 @@ fn scene(s: &Session, size: [usize; 2], exported: Option<&[String]>) -> Option<(
     let (camera, radius) = framed(points, size)?;
     scene.radius = radius;
     Some((scene, camera))
+}
+
+/// The meshes the shown `bodies` are pictured with ([`picture_mesh`]), made on all cores at once
+/// rather than one after another, which held up the save of a design no view had drawn (#29801),
+/// each under what is left of [`MESHING`]. In `bodies`' order; `None` for a body shown at 0 (not
+/// meshed), and for one whose time ran out.
+fn picture_meshes(
+    bodies: &[(&solidcraft_doc::ModelBody, f32)],
+    quality: solidcraft_doc::display_quality::DisplayQuality,
+    began: Instant,
+) -> Vec<Option<Arc<Mesh>>> {
+    let made = solidcraft_kernel::map_on_threads(bodies, 16, |(body, shown)| {
+        let left = MESHING.checked_sub(began.elapsed())?;
+        if *shown > 0.0 { picture_mesh(body, quality, left) } else { None }
+    });
+    made.into_iter().map(Option::flatten).collect()
 }
 
 /// The mesh `body` is pictured with: the mesh made already, else its sampled display, which is
@@ -427,7 +443,41 @@ mod tests {
         assert!(shadow(&huge).is_none());
     }
 
-    /// #9449: a selected-body export pictures only those bodies.
+    /// Bodies no view has drawn are meshed for the picture on all cores, and the picture holds the
+    /// meshes made one by one would give (#29801). A hidden body is not meshed for it.
+    ///
+    /// Test change (scx port, behaviour decision 20): main's warmed each body's reference mesh
+    /// (`mesh_in_place`) on threads and checked it was kept. On the port a picture draws a body's
+    /// sampled display, never kept with it, so the parallel meshes are checked against
+    /// [`picture_mesh`] made one by one, and nothing is kept.
+    #[test]
+    fn a_picture_meshes_its_bodies_at_once_and_draws_what_one_by_one_would() {
+        let mut session = Session::default();
+        for (i, size) in [8, 12, 20, 30].into_iter().enumerate() {
+            let corner = [i as f64 * 40.0, 0.0, 0.0];
+            session.execute("solid.box", &json!({"length":size,"width":size,"height":size,"corner":corner,"body_name":format!("B{i}")})).unwrap();
+        }
+        session.execute("solid.cylinder", &json!({"radius":6,"height":50,"body_name":"Hidden"})).unwrap();
+        session.execute("browser.visibility", &json!({"items":["Hidden"],"visible":false})).unwrap();
+        let world = session.world_state().unwrap();
+        let quality = solidcraft_doc::display_quality::current();
+        let bodies: Vec<_> = world.bodies.iter().map(|b| (b, if b.name == "B0" || b.name == "Hidden" { 0.0 } else { 1.0 })).collect();
+        let at_once = picture_meshes(&bodies, quality, Instant::now());
+        assert_eq!(at_once.len(), bodies.len());
+        for ((body, shown), mesh) in bodies.iter().zip(&at_once) {
+            if *shown > 0.0 {
+                let mesh = mesh.as_ref().unwrap_or_else(|| panic!("{} is meshed", body.name));
+                let one = picture_mesh(body, quality, MESHING).expect("a picture mesh");
+                assert_eq!((mesh.positions.len(), mesh.triangles.len()), (one.positions.len(), one.triangles.len()), "{}", body.name);
+            } else {
+                assert!(mesh.is_none(), "{} shown at 0 is not meshed", body.name);
+            }
+            assert!(!body.mesh_in_place_made(), "nothing a picture makes is kept with {}", body.name);
+        }
+        let (scene, _) = scene(&session, SIZE, None).unwrap();
+        assert_eq!(scene.meshes.len(), 4, "the four shown boxes, not the hidden cylinder");
+    }
+
     #[test]
     fn an_export_thumbnail_shows_only_the_exported_bodies() {
         let mut session = Session::default();

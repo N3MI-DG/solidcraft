@@ -43,3 +43,26 @@ pub struct PlanarFaceOn {
     pub regions: Vec<Region2>,
 }
 
+/// One planar face of a body parallel to a plane (the router's `parallel_faces`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ParallelFace {
+    /// The face as regions in the plane's coordinates, holes included.
+    pub regions: Vec<Region2>,
+    /// The face's level along the plane's normal (0 in the plane).
+    pub level: f64,
+    /// Whether the face's outward normal is the plane's normal.
+    pub up: bool,
+}
+
+/// A body's faces seen along a plane's normal (the router's `parallel_faces`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ParallelFaces {
+    /// The planar faces parallel to the plane, in the body's face order.
+    pub faces: Vec<ParallelFace>,
+    /// Faces along the normal (walls).
+    pub walls: usize,
+    /// Faces neither parallel to the plane nor along its normal: counted, not read.
+    pub other: usize,
+    /// The tolerance the faces were read to (mm), the body's own.
+    pub tolerance: f64,
+}

@@ -258,6 +258,37 @@ fn a_lone_round_that_cannot_keep_the_edge_rolls_past_it_with_a_notice() {
     }
 }
 
+/// #30466: a fillet overflow scope sets the overflow of the blends made while it is held and
+/// restores the one before when dropped. Rolling past, the forced kept-edge refusal (which only
+/// a blend keeping edges meets) is never met, so the round builds with no notice; a round with
+/// room on both faces keeps no edge, so neither scope reports one kept.
+#[test]
+fn a_fillet_overflow_scope_sets_the_blends_overflow_and_restores_the_one_before() {
+    let asked = BlendOptions::default();
+    assert_eq!(scoped_options(&asked).edge_overflow, asked.edge_overflow, "no scope: the blend's own");
+    {
+        let rolling = fillet_overflow_scope(FilletOverflow::RollPast);
+        assert_eq!(scoped_options(&asked).edge_overflow, scx_blend::EdgeOverflow::RollPast);
+        {
+            let _keeping = fillet_overflow_scope(FilletOverflow::KeepEdges);
+            assert_eq!(scoped_options(&asked).edge_overflow, scx_blend::EdgeOverflow::KeepEdges);
+        }
+        assert_eq!(scoped_options(&asked).edge_overflow, scx_blend::EdgeOverflow::RollPast, "the outer scope is back");
+        let _ = crate::validation::take_feature_notices();
+        KEPT_EDGE_FAILS.with(|f| f.set(true));
+        let out = crate::fillet(&cube(), &[Vec3::new(10.0, 0.0, 20.0)], 3.0);
+        KEPT_EDGE_FAILS.with(|f| f.set(false));
+        let rolled = out.expect("rolling past is not refused as keeping the edge");
+        assert!(crate::validation::take_feature_notices().is_empty(), "asked rolling past: no notice");
+        assert!(near(volume(&rolled), 8000.0 - 20.0 * 9.0 * QUARTER));
+        assert!(!rolling.kept_edges(), "a round with room keeps no edge");
+    }
+    assert_eq!(scoped_options(&asked).edge_overflow, asked.edge_overflow, "every scope dropped: the blend's own");
+    let keeping = fillet_overflow_scope(FilletOverflow::KeepEdges);
+    crate::fillet(&cube(), &[Vec3::new(10.0, 0.0, 20.0)], 3.0).expect("round");
+    assert!(!keeping.kept_edges(), "a round with room keeps no edge");
+}
+
 /// #16404: a 35 mm boss on a 50 mm base, 7.5 mm off its centre, so the boss's base circle
 /// touches the base's rim at (0, -25, 15) and the top face between them narrows to a point
 /// there. A round of the boss's base circle is refused at any radius; with the boss 1 mm

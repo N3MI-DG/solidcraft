@@ -210,8 +210,11 @@ pub fn current(app: &SolveApp) -> Vec<Row> {
     let mut rows = Vec::new();
     // The bodies of a design just opened, meshed for the view.
     // Two stages, one bar: each body drawn (from its sampled display, or its proved one), then
-    // finished (its proved display made). Both counts go up whatever one body takes.
-    if let Some((drawn, done, total)) = crate::open_meshing::stages(app) {
+    // finished (its proved display made). Both counts go up whatever one body takes. The live
+    // staged preview already has a cancellable file row.
+    if !crate::file_load::browser_preview(app)
+        && let Some((drawn, done, total)) = crate::open_meshing::stages(app)
+    {
         rows.push(Row {
             steps: Some((drawn + done, total * 2)),
             completed: true,
@@ -1291,7 +1294,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("solidcraft-import-check-operation-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("block.step");
-        std::fs::write(&path, solidcraft_kernel::STEP_BLOCK_EDGE_OFF_ITS_FACE).unwrap();
+        std::fs::copy(solidcraft_kernel::STEP_BLOCK_EDGE_OFF_ITS_FACE_PATH, &path).unwrap();
         let mut app = SolveApp::new(solidcraft_engine::Session::default(), crate::Services::default());
         app.insert_path_with(&path.to_string_lossy(), &Default::default(), false).unwrap();
         let id =

@@ -12,6 +12,42 @@ use solidcraft_values::Vec3;
 use super::ModelBody;
 
 impl ModelBody {
+    /// The immutable definition the browser mesher receives. Its reference tolerance
+    /// is `display_tol`, independent of placement and of the viewport's display quality.
+    pub fn reference_body(&self) -> &Body {
+        self.mesh_placement.as_deref().map_or(&self.body, PlacedMesh::body)
+    }
+
+    fn reference_cell(&self) -> &OnceLock<Arc<Mesh>> {
+        self.mesh_placement.as_deref().map_or(&self.mesh, |placed| &placed.mesh)
+    }
+
+    /// Has this placement's source already been meshed? Does not make a moved copy.
+    pub fn reference_ready(&self) -> bool {
+        self.reference_cell().get().is_some()
+    }
+
+    /// Publish the reference tessellation returned by the browser's worker. Never
+    /// replace a mesh another reader has already made. Approximate levels belong
+    /// only to the viewport, never to this cell.
+    pub fn accept_reference(&self, mesh: Mesh) -> bool {
+        let body = self.reference_body();
+        if mesh.triangle_count() == 0
+            || !mesh.buffers_within(solidcraft_geom::MeshBufferLimits {
+                positions: 1_000_000,
+                triangles: 1_000_000,
+                edges: body.edge_count(),
+                stations: 1_000_000,
+                faces: body.face_count(),
+                unowned_face: None,
+            })
+        {
+            return false;
+        }
+        let _ = self.reference_cell().set(Arc::new(mesh));
+        true
+    }
+
     /// [`ModelBody::mesh`] without keeping a placement's moved copy with the body: for a one-off
     /// reader (a thumbnail), which must not leave every placed part's triangles in memory.
     pub fn mesh_uncached(&self) -> Arc<Mesh> {
@@ -149,6 +185,14 @@ impl PlacedMesh {
                 log::debug!("{name}: no placed display plan ({e})");
                 None
             }
+        }
+    }
+
+    /// The definition's display plan at quality `q`, made once in its own cell
+    /// ([`ModelBody::warm_plan_in_place`]).
+    pub(super) fn warm_plan(&self, q: crate::display_quality::DisplayQuality, name: &str) {
+        if let Some(cell) = self.plans.get(q.index()) {
+            let _ = definition_plan(&self.body, &self.sampled, cell, q, name);
         }
     }
 

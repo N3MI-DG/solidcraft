@@ -75,13 +75,17 @@ pub fn map_with_local_pools<T: Sync, R: Send>(items: &[T], max_threads: usize, f
 /// item panicked).
 pub fn map_on_threads<T: Sync, R: Send>(items: &[T], max_threads: usize, f: impl Fn(&T) -> R + Sync) -> Vec<Option<R>> {
     // The threads run under the caller's validation mode (`crate::validation`), rigor
-    // (`crate::rigor`), watch (`crate::watch`), test heal preference and stop token.
+    // (`crate::rigor`), watch (`crate::watch`), test heal preference, stop token and
+    // certified-retry scope (`crate::rigor::CertifiedRetry`): a chamfer over two bodies blends
+    // each on its own thread, and a fast failure there is still run again certified (#25210).
     let scope = crate::validation::current();
     let stop = crate::stop::current();
     let watch = crate::watch::current();
     let held_heal = crate::tolerance_heal::held_current();
     let rigor = crate::rigor::rigor();
+    let retried = crate::rigor::certified_retry_follows();
     let one = |item: &T| {
+        let _retry = crate::rigor::CertifiedRetry::follows(retried);
         crate::rigor::with_rigor(rigor, || {
             crate::tolerance_heal::within_held(held_heal, || {
                 crate::watch::scoped(watch.clone(), || {
@@ -229,5 +233,26 @@ mod tests {
         assert!(active.iter().all(|r| *r == Some(false)));
         let cancelled = crate::watch::watching(std::sync::Arc::new(Flag(true)), || map_on_threads(&items, 4, |_| crate::watch::cancelled()));
         assert!(cancelled.iter().all(|r| *r == Some(true)));
+    }
+
+    /// A fast feature whose failure is run again certified hands that to its worker threads: a
+    /// chamfer over two bodies blends each on its own thread (#25210). (Main's test also checks
+    /// that a refusal a worker words by its rigor reaches the feature's scope; the port has no
+    /// worded-by-rigor note, its fast refusals are dropped for the certified run as a whole.)
+    #[test]
+    fn map_on_threads_carries_the_certified_retry_scope() {
+        use crate::rigor::{CertifiedRetry, Rigor, with_rigor};
+        let items: Vec<u32> = (0..64).collect();
+        with_rigor(Rigor::Fast, || {
+            let retry = CertifiedRetry::follows(true);
+            let out = map_on_threads(&items, 4, |_| {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                crate::rigor::certified_retry_follows()
+            });
+            assert!(out.iter().all(|r| *r == Some(true)), "{out:?}");
+            drop(retry);
+            // Outside the scope its items are not run again, and the caller's own setting is back.
+            assert!(map_on_threads(&items, 4, |_| crate::rigor::certified_retry_follows()).iter().all(|r| *r == Some(false)));
+        });
     }
 }

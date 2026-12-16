@@ -95,6 +95,18 @@ pub struct Body {
     /// again with it. Anything else that makes a body leaves it out, and so does every new
     /// history: the rounds are over the body its history is over.
     pub(crate) rounds: Option<std::sync::Arc<crate::blend_corner::Rounds>>,
+    /// The physical material an export states for the body ([`Body::with_material`]); set by the
+    /// document on export copies, dropped by operations.
+    pub(crate) material: Option<std::sync::Arc<PhysicalMaterial>>,
+}
+
+/// A physical material as a STEP file states it (the CAx-IF practice for material identification
+/// and density): its name and its density in g/cm³ (main's #25169).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PhysicalMaterial {
+    pub name: String,
+    /// Density (g/cm³).
+    pub density: f64,
 }
 
 /// What tells apart tied face pieces after their area centroids ([`Body::face_order_ties`]).
@@ -143,6 +155,7 @@ impl Body {
             history: None,
             display_of: None,
             meshes: None,
+            material: None,
             rounds: None,
         }
     }
@@ -662,6 +675,44 @@ impl MeshSpec {
     }
 }
 
+/// How [`Body::export_mesh_with`] meshes a face that lies on a plane.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlanarFaces {
+    /// As every face ([`Body::export_mesh`]): shaped to the smallest angle, inner points too.
+    #[default]
+    Shaped,
+    /// As few triangles as the boundary allows (#24520): any triangulation of a flat face's
+    /// boundary is exact. For print exports, where the count matters more than the shape.
+    Compact,
+}
+
+/// How [`Body::export_mesh_with`] meshes a face that does not lie on a plane (#25950).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CurvedFaces {
+    /// Refined to the chord and the size asked, then shaped to the smallest angle.
+    #[default]
+    Shaped,
+    /// Refined to the chord and the size asked alone, with no shaping to an angle: every facet
+    /// within the chord, in far fewer triangles on a narrow or long face.
+    Chord,
+}
+
+/// How [`Body::export_mesh_with`] meshes each kind of face. A [`PlanarFaces`] alone leaves the
+/// curved faces shaped.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FaceModes {
+    /// How a face on a plane is meshed.
+    pub planar: PlanarFaces,
+    /// How a curved face is meshed.
+    pub curved: CurvedFaces,
+}
+
+impl From<PlanarFaces> for FaceModes {
+    fn from(planar: PlanarFaces) -> Self {
+        FaceModes { planar, curved: CurvedFaces::Shaped }
+    }
+}
+
 pub(crate) fn polyline_mid(pts: &[Vec3]) -> (Vec3, f64) {
     let len: f64 = pts.windows(2).map(|w| w.first().zip(w.get(1)).map(|(a, b)| a.dist(*b)).unwrap_or(0.0)).sum();
     let mut acc = 0.0;
@@ -900,6 +951,13 @@ impl Body {
         Some(sp(b.vertex(self.vertex_id(vertex).ok()?)?.point()))
     }
 
+    /// The kind the kernel holds edge `edge` as ([`EdgeCurve::kind`]): a circle with its centre,
+    /// axis (counter-clockwise from start to end), radius and span; [`EdgeCurveKind::Other`] past
+    /// the edges and for a mesh body (main's `Body::edge_curve_kind`).
+    pub fn edge_curve_kind(&self, edge: usize) -> EdgeCurveKind {
+        self.edge_curve(edge).map_or(EdgeCurveKind::Other, |c| c.kind())
+    }
+
     /// The curve edge `edge` runs on, over the edge ([`EdgeCurve`]); `None` past the body's
     /// edges, or for an edge collapsed to a point.
     pub fn edge_curve(&self, edge: usize) -> Option<EdgeCurve> {
@@ -1089,7 +1147,7 @@ impl Body {
     }
 
     /// Whether face `index`'s outward normal is its surface's natural normal.
-    pub(crate) fn face_forward(&self, index: usize) -> bool {
+    pub fn face_forward(&self, index: usize) -> bool {
         self.face_sense(index).unwrap_or(true)
     }
 
@@ -1777,6 +1835,20 @@ impl Body {
         self.color
     }
 
+    /// The physical material an export states for the body, if one was set
+    /// ([`Body::with_material`]).
+    pub fn material(&self) -> Option<&PhysicalMaterial> {
+        self.material.as_deref()
+    }
+
+    /// The same body with the physical material an export states for it (`None`: none). A name
+    /// that is blank or a density that is not finite and positive is not kept.
+    #[must_use]
+    pub fn with_material(mut self, material: Option<PhysicalMaterial>) -> Body {
+        self.material = material.filter(|m| !m.name.trim().is_empty() && m.density.is_finite() && m.density > 0.0).map(std::sync::Arc::new);
+        self
+    }
+
     /// The same body with a display colour.
     pub fn with_color(mut self, c: Option<[f32; 3]>) -> Body {
         self.color = c.filter(|c| c.iter().all(|x| x.is_finite())).map(|c| c.map(|x| x.clamp(0.0, 1.0)));
@@ -2315,11 +2387,35 @@ impl Body {
     /// never the viewport ([`Body::mesh`]). Strict: a face it cannot mesh is an error naming it.
     /// A mesh body gives its own triangles.
     pub fn export_mesh(&self, spec: &MeshSpec) -> Result<(Mesh, PlanStats)> {
+        self.export_mesh_with(spec, FaceModes::default())
+    }
+
+    /// [`Body::export_mesh`], with the faces meshed as `faces` says (main's #24520, #25950).
+    /// scx shapes every face of a mesh to the smallest angle or none (`TessSpec::with_min_angle`;
+    /// unshaped, a flat face takes no inner points and a curved one is refined to the chord and
+    /// size alone): every face shaped is [`Body::export_mesh`]; flat faces compact with curved
+    /// faces to the chord is the mesh unshaped.
+    ///
+    /// # Errors
+    /// As [`Body::export_mesh`]; unported for one kind of face shaped and the other not (scx
+    /// takes no shaping per kind of face).
+    pub fn export_mesh_with(&self, spec: &MeshSpec, faces: impl Into<FaceModes>) -> Result<(Mesh, PlanStats)> {
+        let faces = faces.into();
         crate::profile::timed(crate::profile::Kind::Tessellate, "export_mesh", || {
             if let Some(m) = &self.mesh {
                 return Ok((m.to_mesh(), PlanStats::default()));
             }
-            crate::mesh_cache::export_mesh(self, &MeshTolerance::chord(spec.chord), spec.size, Some(spec.min_angle))
+            let shaped = match (faces.planar, faces.curved) {
+                (PlanarFaces::Shaped, CurvedFaces::Shaped) => Some(spec.min_angle),
+                (PlanarFaces::Compact, CurvedFaces::Chord) => None,
+                _ => {
+                    return Err(KernelError::from(crate::scx::gaps::unported(
+                        crate::scx::gaps::Gap::Helper,
+                        "an export mesh with its flat faces and its curved faces meshed differently (scx_tess shapes every face to the smallest angle or none)",
+                    )));
+                }
+            };
+            crate::mesh_cache::export_mesh(self, &MeshTolerance::chord(spec.chord), spec.size, shaped)
         })
     }
 
@@ -2650,6 +2746,16 @@ impl Body {
                 Some(Aabb3 { min: Vec3::new(lo.x, lo.y, lo.z), max: Vec3::new(hi.x, hi.y, hi.z) })
             })
             .collect()
+    }
+
+    /// For each face, in face order, whether its box ([`Body::face_boxes`]) lies within `tol` plus
+    /// the body's tolerance of `p` (main's #31281 culling): [`Body::point_lies_on_face`] takes a
+    /// foot within `tol` of the face, so a face whose box is further than that cannot hold `p`.
+    /// `None` for a mesh body, or one scx cannot box.
+    #[must_use]
+    pub fn faces_near(&self, p: Vec3, tol: f64) -> Option<Vec<bool>> {
+        let reach = tol + self.tolerance().max(tol);
+        Some(self.face_boxes()?.iter().map(|b| b.distance_to(p) <= reach).collect())
     }
 
     fn each_edge<T>(&self, tol: f64, mut make: impl FnMut(usize, Option<scx_brep::Edge<'_>>, Vec<Vec3>) -> T) -> Result<Vec<T>> {
@@ -3038,6 +3144,71 @@ impl Body {
         }
     }
 
+    /// Points strictly inside the body's material, at most one just under each face, from at most
+    /// `max` faces spread evenly over its face list (main's `Body::material_points`, #31598):
+    /// from a face's inner point (`scx_brep::Face::inner_point`) the probe steps along the
+    /// face's normal there, to either side, and keeps the first point that classifies inside
+    /// ([`Body::classify_point`]). The first step is a hundredth of the body box's diagonal (at
+    /// least four times the body's tolerance); each round that finds no material tries a
+    /// quarter as far (a thin wall), down to that floor, six rounds at most. Unlike points of
+    /// the body's box these lie in the walls of a hollow body too. A face whose point, normal
+    /// or classification fails gives none. Exact, no mesh.
+    ///
+    /// # Errors
+    /// A mesh body; a cancelled evaluation.
+    pub fn material_points(&self, max: usize) -> Result<Vec<Vec3>> {
+        const ROUNDS: usize = 6;
+        let body = self.scx()?;
+        let count = self.face_count();
+        if max == 0 || count == 0 {
+            return Ok(Vec::new());
+        }
+        let stride = count.div_ceil(max).max(1);
+        let floor = 4.0 * self.tolerance();
+        if !(floor.is_finite() && floor > 0.0) {
+            return Ok(Vec::new());
+        }
+        let first = body.bounding_box().map_or(0.0, |e| 0.01 * (e.max() - e.min()).length());
+        let mut out = Vec::new();
+        for index in (0..count).step_by(stride) {
+            if crate::watch::cancelled() {
+                return Err(crate::watch::cancelled_error("material points"));
+            }
+            let Some(p) = self.face_id(index).ok().and_then(|f| body.face(f)).and_then(|f| f.inner_point()).map(sp) else { continue };
+            let Ok(Some(n)) = self.face_normal_at(index, p) else { continue };
+            let mut step = if first.is_finite() && first > floor { first } else { floor };
+            'rounds: for _ in 0..ROUNDS {
+                for q in [p - n * step, p + n * step] {
+                    if matches!(self.classify_point(q), Ok(PointClass::Inside)) {
+                        out.push(q);
+                        break 'rounds;
+                    }
+                }
+                if step <= floor {
+                    break;
+                }
+                step = (step * 0.25).max(floor);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The faces among `among` flush with face `face`: on one plane with it, their outward sides
+    /// the same way round, with or without an edge between them (`scx_bodyq::faces_flush_with`,
+    /// main's `Body::faces_flush_with`, #24180 W19). `face` itself and a face that is not flat
+    /// are never among them: the pieces of a plate's face a notch or a slot splits apart.
+    ///
+    /// # Errors
+    /// An index past the faces; a mesh body; scx's errors.
+    pub fn faces_flush_with(&self, face: usize, among: &[usize]) -> Result<Vec<usize>> {
+        let body = self.scx()?;
+        let f = self.face_id(face)?;
+        let ids = among.iter().map(|&g| self.face_id(g).map(|id| (g, id))).collect::<Result<Vec<_>>>()?;
+        let asked: Vec<FaceId> = ids.iter().map(|&(_, id)| id).collect();
+        let flush = scx_bodyq::faces_flush_with(body, f, &asked).map_err(|e| bodyq_error("faces flush with a face", e))?;
+        Ok(ids.into_iter().filter(|(_, id)| *id != f && flush.contains(id)).map(|(g, _)| g).collect())
+    }
+
     /// Face `face_index`'s principal curvatures at `point`, signed by its outward normal; `None`
     /// past the faces or where `point` is not on the face (`scx_bodyq::face_normal_at` decides
     /// that, within the face's coincidence: `scx_bodyq::principal_curvatures` reads the
@@ -3168,6 +3339,66 @@ impl Body {
             Err(scx_bodyq::BodyqError::Refused(_)) => Ok(None),
             Err(e) => Err(bodyq_error("face normal angle", e)),
         }
+    }
+
+    /// The walls between faces `faces` (each paired with any of `any_of`) read point by point,
+    /// with how each pair's thickness is known (main's freeform wall reading for Midsurface,
+    /// `query::offset_wall`). scx has no reading of an offset wall between freeform faces yet.
+    ///
+    /// # Errors
+    /// Unported (`Gap::Queries`).
+    pub fn offset_walls(
+        &self,
+        faces: &[usize],
+        any_of: &[usize],
+        limits: &solidcraft_kernel_api::WallLimits,
+    ) -> Result<Vec<solidcraft_kernel_api::OffsetWall>> {
+        let _ = (faces, any_of, limits);
+        Err(KernelError::from(crate::scx::gaps::unported(crate::scx::gaps::Gap::Queries, "the offset walls between freeform faces (Midsurface)")))
+    }
+
+    /// Whether `points` lie in the wall between faces `faces` of `thickness`, within `slack`
+    /// (main's freeform pair rims). scx proves this for flat, drafted and round walls
+    /// (`scx_bodyq::wall_holds`), not between freeform faces.
+    ///
+    /// # Errors
+    /// Unported (`Gap::Queries`).
+    pub fn offset_wall_holds(&self, faces: [usize; 2], thickness: f64, points: &[[f64; 3]], slack: f64) -> Result<bool> {
+        let _ = (faces, thickness, points, slack);
+        Err(KernelError::from(crate::scx::gaps::unported(crate::scx::gaps::Gap::Queries, "whether points lie in the wall between two freeform faces")))
+    }
+
+    /// A proved bound on how far face `sheet_face` of `sheet` lies from face `face`'s exact offset
+    /// by `depth`, `None` where not proved within `budget` (main's Midsurface check).
+    ///
+    /// # Errors
+    /// Unported (`Gap::Queries`).
+    pub fn offset_sheet_bound(&self, face: usize, sheet: &Body, sheet_face: usize, depth: f64, budget: f64) -> Result<Option<f64>> {
+        let _ = (face, sheet, sheet_face, depth, budget);
+        Err(KernelError::from(crate::scx::gaps::unported(crate::scx::gaps::Gap::Queries, "a proved bound of a sheet face from a face's exact offset")))
+    }
+
+    /// The whole analytic surface halfway through a sphere, cone or torus wall of `thickness`
+    /// from face `face` towards `inside`, and a point halfway across (main's Midsurface of round
+    /// walls); `None` for other faces.
+    ///
+    /// # Errors
+    /// Unported (`Gap::Queries`).
+    pub fn offset_mid_surface(&self, face: usize, span: &[usize], inside: [f64; 3], thickness: f64) -> Result<Option<(Body, [f64; 3])>> {
+        let _ = (face, span, inside, thickness);
+        Err(KernelError::from(crate::scx::gaps::unported(crate::scx::gaps::Gap::Queries, "the halfway surface of a sphere, cone or torus wall")))
+    }
+
+    /// [`Body::face_normal_angle_interval`], for a caller that needs a face on a round that runs
+    /// a whole turn (a ring torus) bounded too (main's overhang report, #31821). scx's interval
+    /// already is: it is proved over the face's normal cones piece by piece, so a whole tube or
+    /// ring is bounded where the pin's one cone over the face (which main's own entry tightened
+    /// by the face's heights over the torus's major circle) proved nothing. The same answer.
+    ///
+    /// # Errors
+    /// As [`Body::face_normal_angle_interval`].
+    pub fn face_normal_angle_interval_on_rounds(&self, face_index: usize, direction: Vec3) -> Result<Option<[f64; 2]>> {
+        self.face_normal_angle_interval(face_index, direction)
     }
 
     /// Read the surface and trims of face `face` while holding the body once (scx-bodyq's
@@ -3678,6 +3909,130 @@ impl Body {
         }
         Ok(contacts)
     }
+}
+
+/// The chord of the meshes [`Body::meets`] tests `a` and `b` with: a ten-thousandth of the larger.
+fn contact_tolerance(a: &Body, b: &Body) -> f64 {
+    (a.size().max(b.size()) * 1e-4).max(1e-6)
+}
+
+/// Meshes kept at most at once by [`ContactMeshes`], in bytes.
+const CONTACT_MESH_BYTES: usize = 256 << 20;
+
+/// Contact tests ([`Body::meets`]) of many pairs among the same bodies, sharing their meshes:
+/// each body is meshed once at each chord its pairs need, rather than once for every pair it is
+/// in, and its mesh is let go after the last pair listed for it (main's #31598). The answers are
+/// [`Body::meets`]'s: the meshes are the ones it makes. At most [`CONTACT_MESH_BYTES`] of meshes
+/// are kept at once; past that, a mesh serves only the pairs testing with it at that moment.
+pub struct ContactMeshes<'a> {
+    bodies: Vec<&'a Body>,
+    kept: std::sync::Mutex<ContactKept>,
+}
+
+/// The meshes a [`ContactMeshes`] keeps, by body position and chord bits.
+#[derive(Default)]
+struct ContactKept {
+    slots: std::collections::HashMap<(usize, u64), ContactSlot>,
+    bytes: usize,
+}
+
+/// One body's mesh at one chord: the listed pairs still to test with it, and the mesh once made.
+#[derive(Default)]
+struct ContactSlot {
+    left: usize,
+    mesh: std::sync::Arc<std::sync::OnceLock<Result<std::sync::Arc<Mesh>>>>,
+    bytes: usize,
+}
+
+impl<'a> ContactMeshes<'a> {
+    /// For the contact tests of `pairs`, positions in `bodies`.
+    pub fn new(bodies: Vec<&'a Body>, pairs: &[(usize, usize)]) -> Self {
+        let mut kept = ContactKept::default();
+        for key in pairs.iter().filter_map(|&(i, j)| contact_keys(&bodies, i, j)).flatten() {
+            kept.slots.entry(key).or_default().left += 1;
+        }
+        ContactMeshes { bodies, kept: std::sync::Mutex::new(kept) }
+    }
+
+    /// Whether bodies `i` and `j` meet, as [`Body::meets`] answers it. Each listed pair is
+    /// tested, or [`ContactMeshes::skip`]ped, once.
+    ///
+    /// # Errors
+    /// A position past the bodies; [`Body::meets`]'s errors.
+    pub fn meets(&self, i: usize, j: usize) -> Result<bool> {
+        let (Some(&a), Some(&b)) = (self.bodies.get(i), self.bodies.get(j)) else {
+            return Err(KernelError::Invalid(format!("contact test: no bodies {i} and {j}")));
+        };
+        let r = (|| {
+            a.require_brep("contact test")?;
+            b.require_brep("contact test")?;
+            let tol = contact_tolerance(a, b);
+            let gap = 2.0 * tol;
+            if exact_boxes_separate(a, b, gap, tol) {
+                return Ok(false);
+            }
+            let t = MeshTolerance::chord(tol);
+            let ma = self.mesh(i, &t, || a.mesh(&t))?;
+            let mb = self.mesh(j, &t, || b.mesh(&t))?;
+            shell_groups::meshes_meet(&ma, &mb, gap)
+        })();
+        self.skip(i, j);
+        r
+    }
+
+    /// A listed pair done with, or not tested after all: its meshes are no longer kept for it.
+    pub fn skip(&self, i: usize, j: usize) {
+        let Some(keys) = contact_keys(&self.bodies, i, j) else { return };
+        let mut kept = self.kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for key in keys {
+            let Some(slot) = kept.slots.get_mut(&key) else { continue };
+            slot.left = slot.left.saturating_sub(1);
+            if slot.left == 0
+                && let Some(gone) = kept.slots.remove(&key)
+            {
+                kept.bytes = kept.bytes.saturating_sub(gone.bytes);
+            }
+        }
+    }
+
+    /// Body `k`'s mesh at `t`: the one kept, else the one `make` makes, kept while within the
+    /// budget.
+    fn mesh(&self, k: usize, t: &MeshTolerance, make: impl FnOnce() -> Result<Mesh>) -> Result<std::sync::Arc<Mesh>> {
+        let key = (k, t.chord.to_bits());
+        let cell = self.kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner).slots.get(&key).map(|s| s.mesh.clone());
+        let Some(cell) = cell else {
+            return make().map(std::sync::Arc::new);
+        };
+        cell.get_or_init(|| {
+            let made = make().map(std::sync::Arc::new);
+            if let Ok(m) = &made {
+                let bytes = crate::mesh_cache::bytes(m);
+                let mut kept = self.kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                if kept.bytes.saturating_add(bytes) > CONTACT_MESH_BYTES {
+                    // Over the budget: the pairs testing with it now share it, later ones mesh afresh.
+                    kept.slots.remove(&key);
+                } else if let Some(slot) = kept.slots.get_mut(&key) {
+                    slot.bytes = bytes;
+                    kept.bytes = kept.bytes.saturating_add(bytes);
+                }
+            }
+            made
+        })
+        .clone()
+    }
+
+    /// The meshes kept now.
+    #[cfg(test)]
+    pub(crate) fn kept(&self) -> usize {
+        self.kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner).slots.values().filter(|s| s.mesh.get().is_some()).count()
+    }
+}
+
+/// The keys ([`ContactMeshes`]) of the two meshes the pair `i`, `j` of `bodies` is tested with.
+fn contact_keys(bodies: &[&Body], i: usize, j: usize) -> Option<[(usize, u64); 2]> {
+    let (a, b) = (bodies.get(i)?, bodies.get(j)?);
+    let chord = contact_tolerance(a, b).to_bits();
+    Some([(i, chord), (j, chord)])
 }
 
 fn exact_boxes_separate(a: &Body, b: &Body, gap: f64, tol: f64) -> bool {

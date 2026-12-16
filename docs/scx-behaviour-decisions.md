@@ -500,7 +500,7 @@ Each entry says:
 - **Before (decision 48):** a lone convex round scx refuses keeping a face's far edge (`InsertError::KeptEdge`: the kept-edge round's region or its Boolean does not finish) stayed refused, in scx's words, though rolling past the edge (the older crease trim) may build.
 - **Now:** every scx blend SolidCraft asks for (`scx::ops::blend::blend_keeping_or_rolling_past`, used by `imp::run` and `held::blended`) asks again with `BlendOptions::edge_overflow = EdgeOverflow::RollPast` when the first answer is `InsertError::KeptEdge` other than a stop or a spent budget. Where rolling past builds, that is the result and the feature shows main's warning, "Couldn't keep the edge here, so the round rolls past it." (`KEEP_EDGES_ROLLED_PAST`, a feature notice, decision 29). Where it fails too, the refusal is the first one's (decision 48's words). A blend already rolling past is not asked again.
   - The wording is main's, as main shows it: a feature warning in English, as every other feature warning and notice is (they are not catalog messages), so no catalog entry is added.
-  - The port still has no per-feature overflow setting (main's `overflow: keep_edges | roll_past`, its Fillet option and file field): every lone round keeps the edge first, as scx's default and main's default for a new fillet do.
+  - Since the catch-up to main 22d4cd3e4c the port has main's per-feature overflow setting: see decision 80.
 - **Decided:** the coordinator, round 20, under Brett's parity-first direction (2026-12-15): port main's #30466 retry (main 90626e61bd: "Valid input never becomes a refusal").
 - **Why:** keeping the edge is the better round where it builds; where it does not, the round the design asked for still builds, as on main and the pin, and says why it differs.
 - **Tests:** kernel `scx::ops::blend::tests::a_lone_round_that_cannot_keep_the_edge_rolls_past_it_with_a_notice` (the kept-edge refusal forced as scx gives it, `KEPT_EDGE_FAILS`, test builds only: the round builds rolling past with the closed-form volume and main's notice; unforced, no notice).
@@ -593,3 +593,35 @@ Each entry says:
 - **Why:** the gate's purpose (no new maths in the app) only holds on the prototype if it is measured from the prototype's own state.
 - **Tests:** xtask `app_geometry::tests::the_workspace_has_no_new_app_geometry`.
 - **Status:** round 25 (gate 964), branch `scx-prototype` (320a80b1ea, 404ea794c3).
+
+<!-- Decisions 80-85: the catch-up merge with main 22d4cd3e4c (2026-12-16), numbered from 80 to stay clear of round 26's (62 on). -->
+
+### 80. A Fillet keeps or rolls past the far edge as the feature says (main's per-fillet overflow over scx)
+- **Before (decisions 48, 51):** every lone round kept the far edge first and rolled past where scx refused, with no per-feature setting.
+- **Now:** main's Fillet `overflow` (`keep_edges` / `roll_past`, format 92 field, #30466) is taken whole in doc. `solidcraft_kernel::fillet_overflow_scope(FilletOverflow)` holds a thread-local overflow; every scx blend made under it (`blend_keeping_or_rolling_past`, the largest-fit search, setback blends) takes it as `BlendOptions::edge_overflow` (`KeepEdges` -> `EdgeOverflow::KeepEdges`, `RollPast` -> `EdgeOverflow::RollPast`). Outside a scope a blend keeps its own options (scx's default keeps the edge, decision 48). `FilletOverflowScope::kept_edges()` is true when a blend under the scope was asked to keep edges and built a face rolling on the far edge.
+  - The two retries do not double: decision 51's per-blend retry answers scx's own `InsertError::KeptEdge` by rolling past (that blend then does not count as having kept edges); main's document-level retry re-evaluates the whole feature rolling past only when a blend did keep an edge and the feature still failed later (its Boolean or check). A blend asked to roll past is never asked again. Designs saved before the field load as `roll_past` (main's MISSING), so they skip both.
+- **Decided:** the coordinator, catch-up 22d4cd3e4c (Brett: take main's format 92 and per-fillet overflow; map it to scx `edge_overflow`).
+- **Tests:** kernel `scx::ops::blend::tests::a_fillet_overflow_scope_sets_the_blends_overflow_and_restores_the_one_before`; main's doc `eval_cost_tests` overflow tests.
+- **Status:** branch `catchup-22d4cd3e4c`.
+
+### 81. CADIR 11 parts (cadmpeg 0.7) keep the port's per-face refusals
+- **Now:** with main's move to cadmpeg 0.7.3 (CADIR 11), `crates/io` cadir_read refuses a face whose boundary the file states only in part alone (decision 21; main refuses the whole region); a closed edge with no vertex refuses only the faces using it; a torus whose parameter frame is marked reversed turns its faces' sense (main ignores the flag); a body marked unstated with no region stated gets one body-level failure.
+- **Why:** decision 21 (a part with faces left out imports as surfaces Repair Part is offered for); the torus flag is geometry the file states.
+- **Decided:** the coordinator, catch-up 22d4cd3e4c (rest resolver's port of cadir_read/cadir_write).
+- **Status:** branch `catchup-22d4cd3e4c`; untested on files beyond main's cadmpeg tests.
+
+### 82. The viewport's meshing note shows the two-stage counts, not "Loading parts n/N"
+- **Now:** main's notices module reads the port's two-stage meshing (decisions 37, 42): drawn and drawn for good, in place of main's "Loading parts n/N".
+- **Decided:** the coordinator, catch-up 22d4cd3e4c.
+- **Status:** branch `catchup-22d4cd3e4c`.
+
+### 83. An exported mesh shapes flat and curved faces alike or not at all
+- **Now:** main's export face modes (#24520/#25950, `PlanarFaces`/`CurvedFaces`/`FaceModes`) are taken as pairs scx can mesh (shaped+shaped, compact+chord); a mix (compact flat faces with shaped curved ones) is unported (`Gap::Helper`): scx shapes every face of a mesh or none.
+- **Decided:** the coordinator, catch-up 22d4cd3e4c.
+- **Status:** branch `catchup-22d4cd3e4c`; main's `mesh_memo_tests` compact-flat test fails naming the gap.
+
+### 84. A picture's meshes are sampled and not kept (the port's form of main's #29801)
+- **Now:** main's thumbnail/picture warming makes picture meshes on all cores, but as sampled display meshes (decision 20), never kept as a body's mesh.
+- **Decided:** the coordinator, catch-up 22d4cd3e4c.
+- **Status:** branch `catchup-22d4cd3e4c`.
+

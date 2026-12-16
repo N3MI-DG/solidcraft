@@ -543,11 +543,11 @@ fn wall(record: &View<'_>, face: usize, frame: &Frame, sense: Sense, radius: f64
     let mut rim = None;
     for (e, n) in &uses {
         let ([a, b], mid) = edges.get(*e).and_then(|x| x.as_ref())?;
-        let along = (*b - *a).dot(axis);
-        let perp = (*b - *a) - axis * along;
         if *n >= 2 {
             continue; // the seam, in its two uses
         }
+        let along = (*b - *a).dot(axis);
+        let perp = (*b - *a) - axis * along;
         if perp.len() <= NEAR {
             if along.abs() > NEAR {
                 sides.push(*a); // an edge along the axis: its end carries its angle

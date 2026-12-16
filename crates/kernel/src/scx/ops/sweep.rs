@@ -396,14 +396,10 @@ fn sweep_roles(faces: &scx_make::SweepFaces, region: &Region2) -> Result<Roles, 
         for (l, walls) in piece.iter().enumerate() {
             let base = bases.get(l).copied().ok_or_else(|| BackendError::Failed(format!("scx: sweep wall of loop {l}, which the profile has not")))?;
             for (s, wall) in walls.iter().enumerate() {
-                match *wall {
-                    // A buried wall (a bend's inside past its axis) has no face of the body.
-                    scx_make::Wall::OnAxis | scx_make::Wall::Buried => {}
-                    scx_make::Wall::Face(f) => roles.wall(f, base + s),
-                    scx_make::Wall::Split { before, after } => {
-                        roles.wall(before, base + s);
-                        roles.wall(after, base + s);
-                    }
+                // A buried wall (a bend's inside past its axis) has no face of the body; a
+                // split or a bend cut's pieces (WHV1) are each a face named by the segment.
+                for f in wall.faces() {
+                    roles.wall(f, base + s);
                 }
             }
         }

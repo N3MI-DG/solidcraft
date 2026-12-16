@@ -1,7 +1,8 @@
 //! The router: SolidCraft's entry points for the operations of the kernel interface, one module
-//! per family ([`modelling`], [`exchange`], [`projection`], [`affine`], [`curves`],
-//! [`developables`], [`points`], [`probe`], [`query`], [`planar`], [`hatch`], [`threads`],
-//! [`dxf`], [`sections`], [`tessellate`], [`runtime`], [`profiles`]).
+//! per family ([`modelling`], [`exchange`], [`projection`], [`affine`], [`axes`], [`curves`],
+//! [`developables`], [`evaluate`], [`lines`], [`mesh_edit`], [`points`], [`probe`], [`query`],
+//! [`planar`], [`hatch`], [`threads`], [`dxf`], [`sections`], [`tessellate`], [`runtime`],
+//! [`profiles`]).
 //!
 //! scx is the kernel. Body-making operations go through the active [`held_kernel`] (scx unless a
 //! test or the composition root names another); everything else calls scx directly.
@@ -11,11 +12,15 @@ use solidcraft_kernel_api::{BackendError, OpKind};
 use crate::KernelError;
 
 pub mod affine;
+pub mod axes;
 pub mod curves;
 pub mod developables;
 pub mod dxf;
+pub mod evaluate;
 pub mod hatch;
 pub mod held_kernel;
+pub mod lines;
+pub mod mesh_edit;
 pub mod planar;
 pub mod points;
 pub mod probe;
@@ -70,6 +75,10 @@ impl From<KernelError> for BackendError {
             KernelError::Refused(m) => BackendError::Refused(m),
             KernelError::Unsupported(m) => BackendError::Unsupported(m),
             KernelError::Unported { gap, why } => BackendError::Unported { gap, why },
+            e @ KernelError::HalfSpaceOutOfRange => BackendError::Invalid(e.to_string()),
+            // The interface's `Cancelled` names an operation, not these words: a stop crossing
+            // back keeps its words as a failure (main's).
+            KernelError::Stopped(m) => BackendError::Failed(m),
             other => {
                 let words = bare_words(&other);
                 if other.to_string().starts_with("invalid input: ") { BackendError::Invalid(words) } else { BackendError::Failed(words) }

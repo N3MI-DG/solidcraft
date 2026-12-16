@@ -4,6 +4,8 @@ use solidcraft_geom::prelude::*;
 use solidcraft_values::Vec3;
 use solidcraft_values::wire::Arr;
 
+use solidcraft_kernel_api::pull_side::{FaceFacts, PlaneFaces, Pull};
+
 use crate::Result;
 use crate::body::Body;
 use crate::topo::{TopoCounts, merged_topology};
@@ -478,6 +480,26 @@ pub fn reach_past(b: &Body, end: solidcraft_values::Vec3, toward: solidcraft_val
     let _span = solidcraft_profile::span("kernel", "reach_past");
     let [_, hi] = levels_along_direction(b, end, toward)?;
     Ok(hi.max(0.0))
+}
+
+/// The facts about each face of `b` against `pull`, in the body's face order: how it lies
+/// against the pull, its normals' proved angles to it, what keeps it from pulling free and the
+/// faces it is tangent to ([`FaceFacts`]).
+///
+/// # Errors
+/// Unported: scx has no pull-side reading of a body's faces yet.
+pub fn pull_side_facts(b: &Body, pull: &Pull) -> Result<Vec<FaceFacts>> {
+    let _ = (b, pull);
+    Err(crate::route::unported(crate::scx::gaps::Gap::Queries, "pull side: the facts about each face against a pull (draft, catches, tangents)"))
+}
+
+/// The faces of `b` in the plane `pull` starts from, by the way each faces.
+///
+/// # Errors
+/// Unported: scx has no pull-side reading of a body's faces yet.
+pub fn faces_on_pull_plane(b: &Body, pull: &Pull) -> Result<PlaneFaces> {
+    let _ = (b, pull);
+    Err(crate::route::unported(crate::scx::gaps::Gap::Queries, "pull side: the faces in the plane a pull starts from"))
 }
 
 #[cfg(test)]

@@ -31,14 +31,3 @@ pub(crate) fn points(v: &[Vec3]) -> Vec<scx_num::vector3d::Point3> {
 pub(crate) fn from_points(v: &[scx_num::vector3d::Point3]) -> Vec<Vec3> {
     v.iter().copied().map(from_point).collect()
 }
-
-/// A coordinate index (0, 1, 2) as scx's axis.
-pub(crate) fn axis(index: usize) -> Option<scx_num::vector3d::Axis> {
-    use scx_num::vector3d::Axis;
-    match index {
-        0 => Some(Axis::X),
-        1 => Some(Axis::Y),
-        2 => Some(Axis::Z),
-        _ => None,
-    }
-}

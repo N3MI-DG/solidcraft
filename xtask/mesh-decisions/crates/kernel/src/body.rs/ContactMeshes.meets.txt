@@ -1,0 +1,1 @@
+decides whether two of a body set meet by their meshes, as Body::meets does (main's ContactMeshes, #31331 contact checks; came with the catch-up merge 22d4cd3e4c)
