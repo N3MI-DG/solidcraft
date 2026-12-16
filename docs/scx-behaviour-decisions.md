@@ -561,3 +561,11 @@ Each entry says:
 - **Why:** a pole has no length; to the user it is a point on a smooth face, not an edge to pick.
 - **Tests:** ui-egui `viewport::appearance_tests::vertex_markers_leave_out_where_a_seam_splits_a_rim` (the slotted ball's four roof corners, no pole marker).
 - **Status:** done on branch `scx-prototype` (round 24, gate 948).
+
+### 58. A pick's point and depth come from the exact face, not the display mesh
+- **Before:** a click chose the face or edge from the display mesh and kept the mesh hit as the pick's point and depth. On scx the display mesh is planned differently from the pin's (decision 42), so a pick on a curved face lay up to a chord below the surface: on the r10 bar a hole's start point was 0.054 deep, outside the curved-face band (scx PF4710/PF4723).
+- **Now:** the display mesh still chooses the entity (what is under the cursor is what is drawn). The hit is then refined onto that exact face with scx's queries (`scx_bodyq`: the ray's intersection with the face, else the face's closest point, seeded from the mesh hit), so the pick's point and depth are on the true surface. A refinement that does not settle keeps the mesh hit (never a guessed point).
+- **Decided:** Brett via the coordinator (2026-12-16, accepted; the exact-geometry direction of decision 47). scx PF4723 keeps display facet counts as the pin's but no longer matches triangles for pick depth.
+- **Why:** where a pick lands is the user's intent; a hole, sketch plane or dimension taken from it should start on the face the user clicked, not on a facet a chord inside it.
+- **Tests:** ui-egui `hole_direction_ui_tests::a_hole_picked_on_a_round_bar_drills_to_its_axis_as_its_arrow_shows` and `hole_place_ui_tests::several_holes_on_a_round_face_are_one_per_pick` (sc-911 G17 [207]/[209]): Test change: they assert the picked entity and that the pick point lies on the face within the kernel's stated tolerance, not the mesh depth within 0.025.
+- **Status:** round 25 (gate 964), branch `scx-prototype`.
