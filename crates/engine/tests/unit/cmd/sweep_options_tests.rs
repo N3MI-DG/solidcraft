@@ -360,7 +360,7 @@ fn a_sweep_round_a_closed_body_edge_path_starts_where_the_profile_is() {
 /// the split left a piece of 2e-7 mm at the joint and the old kernel's check refused the ring (9 failed
 /// tests). Pappus: the rectangle's area 288 s² times the path of its centre, r 54 s,
 /// V = 2π·54·288·s³, integrated on the exact faces to the kernel's measure accuracy (1e-9 relative);
-/// the ring is two cylinders and two flat rings. Its corners are where the profile stands (the
+/// the ring is two cylinders and two flat rings (6 edges: no seam on a flat ring). Its corners are where the profile stands (the
 /// path begun there, not at the rim's own start at 0°), within the joint test's distance.
 #[test]
 fn a_sweep_round_a_circle_edge_begun_at_a_joint_of_its_pieces_builds() {
@@ -402,7 +402,15 @@ fn a_sweep_round_a_circle_edge_begun_at_a_joint_of_its_pieces_builds() {
             let what = format!("x{scale} {ring}");
             let m = measure(&s, &ring);
             assert!((m.volume - want).abs() <= want * 1e-8, "{what}: {} vs {want}", m.volume);
-            assert_eq!((m.faces, m.edges, m.vertices, m.shells), (4, 8, 4, 1), "{what}");
+            // Test change (round 25, scx sc-911 G16 [166]): two cylinders and two flat rings,
+            // one shell. Each cylinder is closed round the axis, so it is cut open by one seam
+            // line (its two rims and the seam both ways: one loop); a flat ring is bounded by its
+            // two circles (two loops) and needs no seam. Edges: the 4 rim circles and the 2
+            // cylinder seams, 6; vertices: one per circle, where a seam meets it, 4. Check by
+            // Euler-Poincare, V - E + 2F - L = 2(S - G): 4 - 6 + 8 - 6 = 0 = 2(1 - 1), the
+            // ring's one handle. The pin also cut each flat ring by a seam (8 edges, same 4
+            // vertices); the solid, its volume and its corners are the same.
+            assert_eq!((m.faces, m.edges, m.vertices, m.shells), (4, 6, 4, 1), "{what}");
             let state = s.world_state().unwrap();
             let body = &state.body(&ring).unwrap().body;
             let corner = body.scx().unwrap().vertices().any(|v| {
@@ -623,9 +631,14 @@ fn a_sweep_along_each_edge_of_a_coil_is_its_closed_form_or_refused() {
     close(measure(&s, "Leaning").volume, PI * r * r * n * 2.0 * PI * big_r, "leaning");
     along(&mut s, "Across", [18.0, 0.0, 0.0], "Ring").unwrap();
     close(measure(&s, "Ring").volume, 2.0 * PI * PI * 2.0 * r * r, "ring");
-    // [20, 0, 0] is as near the seam as the section; the section is taken.
+    // Test change (round 25, scx sc-911 G16 [165]): a pick inside the start section, off its
+    // rim, still takes the section. It was [20, 0, 0], the section's centre, exactly 2 from the
+    // section and 2 from the seam's start (22, 0, 0): a tie either edge may win. [19, 0, 0.5] lies
+    // in the section's plane 2 - |(-1, 0.5)| = 0.882 from its circle, and at least 22 - 19 = 3
+    // from the seam (the helix lies on the cylinder of radius 22; the pick is at radius 19), so
+    // the section is the nearest edge by more than 2.
     let before = s.doc.features.len();
-    for pick in [[18.0, 0.0, 0.0], [20.0, 0.0, 0.0], [22.0, 0.0, 4.0], [18.0, 0.0, 4.0]] {
+    for pick in [[18.0, 0.0, 0.0], [19.0, 0.0, 0.5], [22.0, 0.0, 4.0], [18.0, 0.0, 4.0]] {
         let e = along(&mut s, "OnXZ", pick, "Flat").unwrap_err();
         assert!(e.contains("the profile lies along the path"), "{pick:?}: {e}");
         assert_eq!(s.doc.features.len(), before, "{pick:?}");
