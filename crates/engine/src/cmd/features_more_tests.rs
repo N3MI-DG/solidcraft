@@ -7820,22 +7820,36 @@ fn edge_mid_ties_go_to_the_first_body_read_or_not() {
     same_as_before(&twice, at);
 }
 
+/// The first box's nearest edge is 1 from the point; the second's top edge is `1 + g` from it,
+/// and its box less the margin is the floor. Around that floor's reach and at a tie the second
+/// box is read or left out; the snap is the full scan's either way.
+///
+/// Test change (round 26, solidcorex step 4, exact-value tests): the gaps were fixed around the
+/// old kernel's edge boxes, as tight as the edges, so the margin (`1e-6` of the coordinates)
+/// alone decided. scx's edge boxes are grown by the edge's accuracy and the body's resolution
+/// (`Body::edge_point_bounds`), past those gaps, so the far box was always read. The sweep is now
+/// derived from the body: the growth `w` is read off the second box's edge boxes at g = 0 (how far
+/// past its top edge, y = -2, they reach), and the floor passes 1 at g* = w + 1e-6 x scale + 1e-9
+/// (`box_floor`'s margin, scale the largest coordinate, 3 + w). The gaps straddle g* from 0.5 g*
+/// to 1.5 g*, with the old ones near 0 kept. Every gap past 1.05 g* must leave the box out (its
+/// floor is over 1, the nearest distance found), and at every gap the snap equals the full scan.
 #[test]
-#[ignore = "scx port: needs edge-point boxes as tight as solidcore's; scx's `Edge::bounding_box` is grown by the edge's accuracy and the body's resolution, past this test's 1e-5 gaps, so the far box is always read (the snap still equals the full scan)"]
 fn edge_mid_at_a_floor_just_past_or_short_of_the_nearest_edge() {
-    // The first box's nearest edge is 1 from the point; the second's top edge is `1 + g` from it,
-    // and so is its box, less the margin. Around the margin (`1e-6` of the coordinates, about 3
-    // here) and at a tie it is read or left out; the snap is the full scan's either way.
     let at = Vec3::new(0.5, -1.0, 0.0);
+    let below = |g: f64| block([0.0, -3.0 - g, 0.0], [1.0, -2.0 - g, 1.0]);
+    let [moved, own] = below(0.0).edge_point_bounds().unwrap();
+    let grow = (moved.max.y + 2.0).max(own.max.y + 2.0).max(0.0);
+    let star = grow + 1e-6 * (3.0 + grow) + 1e-9;
     let mut gaps = vec![0.0, 1e-15, -1e-15, 1e-12, -1e-12, f64::EPSILON, -f64::EPSILON];
-    gaps.extend((-40..=40).map(|k| f64::from(k) * 2.5e-7));
+    gaps.extend((-10..=10).map(|k| star * (1.0 + f64::from(k) / 20.0)));
     let mut left_out = 0;
     for g in gaps {
-        let below = block([0.0, -3.0 - g, 0.0], [1.0, -2.0 - g, 1.0]);
-        let st = state(vec![block([0.0, 0.0, 0.0], [2.0, 1.0, 1.0]), below]);
+        let st = state(vec![block([0.0, 0.0, 0.0], [2.0, 1.0, 1.0]), below(g)]);
         let (_, counts) = same_as_before(&st, at);
-        left_out += usize::from(counts.0 == 1);
-        let swapped = state(vec![block([0.0, -3.0 - g, 0.0], [1.0, -2.0 - g, 1.0]), block([0.0, 0.0, 0.0], [2.0, 1.0, 1.0])]);
+        let out = counts.0 == 1;
+        left_out += usize::from(out);
+        assert!(out || g < 1.05 * star, "g {g}: a box past the floor's reach ({star}) is read");
+        let swapped = state(vec![below(g), block([0.0, 0.0, 0.0], [2.0, 1.0, 1.0])]);
         same_as_before(&swapped, at);
     }
     assert!(left_out > 0, "a box past the margin is left out");
