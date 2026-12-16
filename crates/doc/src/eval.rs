@@ -9515,6 +9515,18 @@ impl Model {
                         || stored.wires.iter().zip(&s.sketch.wires).any(|(a, b)| a.link.is_none() && a.id == b.id && a.fit != b.fit)
                         || s.sketch.texts_follow_other_values(stored)
                         || s.sketch.points.iter().zip(&stored.points).any(|(p, q)| p.link.is_some() && p.id == q.id && p.pos != q.pos)
+                        // A linked circle or ellipse resized upstream about a centre that stayed
+                        // put: its radius moved and no point did (sc-911 G8 [97]/[98]; the pin
+                        // stored it only through its centre's rounding drift between rebuilds).
+                        || s.sketch.curves.iter().zip(&stored.curves).any(|(c, d)| {
+                            c.link.is_some()
+                                && c.id == d.id
+                                && match (&c.kind, &d.kind) {
+                                    (CurveKind::Circle { r, .. }, CurveKind::Circle { r: q, .. })
+                                    | (CurveKind::Ellipse { r, .. }, CurveKind::Ellipse { r: q, .. }) => r != q,
+                                    _ => false,
+                                }
+                        })
                 })
         })
     }
