@@ -164,6 +164,10 @@ pub(super) fn sort(what: &str, scale: bool, e: &InsertError) -> Refusal {
             let cause = trace_cause(e);
             // The trace's own cause names the refusal (the plan's name is only "plan_trace").
             let name = cause.map_or(e.name(), TraceError::name);
+            // An open rim, as the pin explains it: what to pick instead, then scx's words.
+            if let Some(why @ TraceError::NotTwoFaces { .. }) = cause {
+                return Refusal::Refused(format!("{OPEN_RIM} ({why}, {name})"));
+            }
             match e.kind() {
                 ErrorKind::Refused => Refusal::Refused(refused_words(what, e, name)),
                 ErrorKind::Unsupported if cause.is_some_and(geometric) => Refusal::Refused(refused_words(what, e, name)),
@@ -175,6 +179,9 @@ pub(super) fn sort(what: &str, scale: bool, e: &InsertError) -> Refusal {
         }
     }
 }
+
+/// The pin's words for a blend on an edge of one face only (a sheet's open rim).
+const OPEN_RIM: &str = "This open rim belongs to only one face. Pick an edge shared by two faces, or thicken the surface first.";
 
 /// A refusal of the geometry: what cannot be built, scx's reason, and scx's name for it.
 fn refused_words(what: &str, e: &InsertError, name: &str) -> String {
