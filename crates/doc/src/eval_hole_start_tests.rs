@@ -11,6 +11,13 @@ thread_local! {
     static CLASSIFIED: Cell<usize> = const { Cell::new(0) };
     static KERNEL_CALLS: Cell<usize> = const { Cell::new(0) };
     static RUN_ON_COLUMNS: Cell<usize> = const { Cell::new(0) };
+    static REFUSE_LEAVE_OUT: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether [`leave_out_above`] is to take its subtraction of the material over a hole's start as
+/// refused, as the kernel may refuse it.
+pub(super) fn leave_out_refused() -> bool {
+    REFUSE_LEAVE_OUT.with(Cell::get)
 }
 
 /// Counts one classification of a target body for the mouth test.
@@ -573,4 +580,41 @@ fn one_run_on_column_finds_the_nearest_overhang_across_bodies() {
     let (top, near) = hole_run_on(&state, &Plane::XY, 3.0, 1.0, &["Far".into()]);
     assert!((top - 0.4).abs() < 1e-6, "top {top}");
     assert!(near.is_empty());
+}
+
+/// A wall standing on a plate beside a hole's start reaches into the hole's run-on (the hole of
+/// radius 2 at x = 50, the wall from x = 51), so the wall is left out of the hole's tool. When the
+/// kernel refuses that subtraction, the hole is refused, naming the cause, and neither body
+/// changes: the whole tool once cut on with no word of it, leaving a pocket in the wall. Built
+/// normally, the hole drills the plate and leaves the wall's 20 x 100 x 10 whole.
+#[test]
+fn a_refused_leave_out_refuses_the_hole_and_leaves_every_body_unchanged() {
+    for refuse in [false, true] {
+        let mut doc = Document::new("leave out");
+        for (name, corner, length) in [("Plate", [0.0, 0.0, 0.0], "100"), ("Wall", [51.0, 0.0, 10.0], "20")] {
+            let block =
+                serde_json::json!({"type": "box", "corner": corner, "length": length, "width": "100", "height": "10", "operation": "new_body"});
+            let id = doc.add_feature(feature(block), Some(name)).unwrap();
+            doc.feature_mut(id).unwrap().body_names = vec![name.into()];
+        }
+        let hole = serde_json::json!({"type": "hole", "position": [50, 50, 10], "direction": [0, 0, -1], "diameter": "4", "depth": "5"});
+        let id = doc.add_feature(feature(hole), Some("Hole")).unwrap();
+        let mut model = Model::new();
+        REFUSE_LEAVE_OUT.with(|r| r.set(refuse));
+        model.evaluate(&doc);
+        REFUSE_LEAVE_OUT.with(|r| r.set(false));
+        let error = model.result(id).unwrap().error.clone();
+        let state = model.state();
+        let volume = |name: &str| kernel::measure(&state.body(name).unwrap().body).unwrap().volume;
+        assert!((volume("Wall") - 20_000.0).abs() < 1e-6, "refuse={refuse}: the wall lost {}", 20_000.0 - volume("Wall"));
+        if refuse {
+            let error = error.unwrap_or_default();
+            assert!(error.contains("can't leave out the material over its start") && error.contains("refused for the test"), "{error}");
+            assert!((volume("Plate") - 100_000.0).abs() < 1e-6, "the plate lost {}", 100_000.0 - volume("Plate"));
+        } else {
+            assert_eq!(error, None);
+            // At least the bore's flat-bottomed cylinder, 4 pi x 5, whatever its tip.
+            assert!(100_000.0 - volume("Plate") > 4.0 * std::f64::consts::PI * 5.0 - 1e-6, "{}", volume("Plate"));
+        }
+    }
 }
