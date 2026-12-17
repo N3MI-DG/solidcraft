@@ -13,6 +13,9 @@
 # xtask/app-geometry-prototype-base.txt, not main. Regenerated in round 25 (gate 964): the sites the
 # port carries against main (273 at round 25) and round 25's own additions are debt to move into
 # scx helpers (plans/scx-port handoff-pending); from here on the prototype adds no new line.
+# Round 26 debt (coordinator ruling (a)): route/curves.rs CrossPart::piece_param and arcs_of_one_circle,
+# svg-fill-rule branch (b4769c653c, merged fdf63c99c9), written before decision 61's baseline; to move to
+# scx queries (two arcs of one circle meeting or overlapping; an arc part's parameter on the whole arc).
 apps/solidcraft-cli/src/kernel_cases.rs:check_case triangles=3
 apps/solidcraft-cli/src/kernel_cases.rs:check_construction cross=1,dot=2,normalized=4
 apps/solidcraft-cli/src/kernel_cases.rs:curvature_jumps dot=1,normalized=2
@@ -1688,8 +1691,10 @@ crates/kernel/src/route/affine.rs:points_along_segment components=4
 crates/kernel/src/route/affine.rs:region_extent_along normalized=1
 crates/kernel/src/route/affine.rs:turn_between cross=2,dot=1
 crates/kernel/src/route/axes.rs:lines_meet components=3,dot=5
+crates/kernel/src/route/curves.rs:CrossPart::piece_param components=6
 crates/kernel/src/route/curves.rs:arc_end dot=2
 crates/kernel/src/route/curves.rs:arc_through cross=1
+crates/kernel/src/route/curves.rs:arcs_of_one_circle components=2
 crates/kernel/src/route/curves.rs:crossings normalized=1
 crates/kernel/src/route/curves.rs:in_plane dot=2
 crates/kernel/src/route/curves.rs:natural_spans components=4
