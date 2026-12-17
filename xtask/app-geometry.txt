@@ -16,6 +16,29 @@
 # Round 26 debt (coordinator ruling (a)): route/curves.rs CrossPart::piece_param and arcs_of_one_circle,
 # svg-fill-rule branch (b4769c653c, merged fdf63c99c9), written before decision 61's baseline; to move to
 # scx queries (two arcs of one circle meeting or overlapping; an arc part's parameter on the whole arc).
+# Round 26 debt (coordinator ruling, 2026-12-17), named with the commit that brought each site in:
+# catch-up regression fixes (7ad6f5a93e..), solidcorex's to move under PF4995:
+#   crates/kernel/src/midsurface_ops.rs:WallOn::holds (02d171527e)
+#   crates/kernel/src/midsurface_ops.rs:joint_lines (02d171527e)
+#   crates/kernel/src/midsurface_ops.rs:piece (02d171527e)
+#   crates/kernel/src/midsurface_ops.rs:read_sheet (02d171527e)
+#   crates/kernel/src/revolve_plane/geom.rs:Vec3::add (cedd6e1fc6)
+#   crates/kernel/src/revolve_plane/geom.rs:Vec3::cross (cedd6e1fc6)
+#   crates/kernel/src/revolve_plane/geom.rs:Vec3::dot (cedd6e1fc6)
+#   crates/kernel/src/revolve_plane/geom.rs:Vec3::length (cedd6e1fc6)
+#   crates/kernel/src/revolve_plane/geom.rs:Vec3::sub (cedd6e1fc6)
+#   crates/kernel/src/revolve_plane/geom.rs:World::height (cedd6e1fc6)
+#   crates/kernel/src/revolve_plane/geom.rs:World::prepare (cedd6e1fc6)
+#   crates/kernel/src/revolve_plane/geom.rs:World::radial (cedd6e1fc6)
+#   crates/kernel/src/revolve_plane/geom.rs:extremum_result (cedd6e1fc6)
+#   crates/kernel/src/revolve_plane/geom.rs:through_axis (cedd6e1fc6)
+# round 26:
+#   crates/doc/src/eval.rs:hole_exact_normal (2ea94a631f)
+#   crates/doc/src/project.rs:spline_reaches (260ac2667d)
+#   crates/engine/src/cmd/sheet.rs:split_at_ends (e724cac767)
+#   crates/io/src/svg_fill.rs:leaving (b4769c653c)
+#   crates/io/src/svg_fill.rs:loop_cut (b4769c653c)
+# Their maths and the scx query each awaits: plans/scx-port/runs/rel1007/app-geometry-debt-1007.md.
 apps/solidcraft-cli/src/kernel_cases.rs:check_case triangles=3
 apps/solidcraft-cli/src/kernel_cases.rs:check_construction cross=1,dot=2,normalized=4
 apps/solidcraft-cli/src/kernel_cases.rs:curvature_jumps dot=1,normalized=2
@@ -134,6 +157,7 @@ crates/doc/src/eval.rs:flat_to_end dot=1
 crates/doc/src/eval.rs:footprint_points components=4
 crates/doc/src/eval.rs:hole_depth_to dot=1
 crates/doc/src/eval.rs:hole_dir_into_face dot=5,normalized=2
+crates/doc/src/eval.rs:hole_exact_normal normalized=1
 crates/doc/src/eval.rs:hole_threads dot=3
 crates/doc/src/eval.rs:least_turn cross=2,dot=1
 crates/doc/src/eval.rs:level_along dot=1
@@ -343,6 +367,7 @@ crates/doc/src/project.rs:same_spline_more_copies components=2
 crates/doc/src/project.rs:section_segments acos=1,dot=4,normalized=3,triangles=5
 crates/doc/src/project.rs:silhouette cross=1,dot=4,normalized=2,triangles=1
 crates/doc/src/project.rs:snap_tangent_arcs components=2,cross=1,dot=2,normalized=3
+crates/doc/src/project.rs:spline_reaches dot=2
 crates/doc/src/project.rs:stitch_ends dot=1,normalized=1
 crates/doc/src/project.rs:surface_facing dot=1,normalized=2
 crates/doc/src/project.rs:tilted_circle cross=2,dot=3,normalized=2
@@ -659,6 +684,7 @@ crates/engine/src/cmd/render/transmission.rs:certify_box triangles=2
 crates/engine/src/cmd/section.rs:change dot=1
 crates/engine/src/cmd/section.rs:plane normalized=1
 crates/engine/src/cmd/sheet.rs:bend_note normalized=1
+crates/engine/src/cmd/sheet.rs:split_at_ends components=2,dot=2
 crates/engine/src/cmd/silhouette.rs:outline dot=5,triangles=2
 crates/engine/src/cmd/silhouette.rs:run triangles=1
 crates/engine/src/cmd/sketch.rs:angle_by_sector cross=2,normalized=2
@@ -1510,6 +1536,8 @@ crates/io/src/svg.rs:Tf::apply components=2
 crates/io/src/svg.rs:Tf::uniform dot=1
 crates/io/src/svg.rs:Tf::vec components=2
 crates/io/src/svg.rs:arc_to components=15,cross=1,dot=1,powi=2
+crates/io/src/svg_fill.rs:leaving cross=1
+crates/io/src/svg_fill.rs:loop_cut cross=2,dot=1
 crates/io/src/svg_out.rs:write_svg components=2
 crates/io/src/threemf.rs:apply components=6
 crates/io/src/threemf.rs:compose components=6
@@ -1646,7 +1674,11 @@ crates/kernel/src/meshbody.rs:mesh_ray cross=1,dot=1,normalized=1,raycast=1,tria
 crates/kernel/src/meshbody.rs:unify_winding triangles=7
 crates/kernel/src/meshbody.rs:weld_mesh normalized=1,triangles=2
 crates/kernel/src/midsurface_ops.rs:Frame::x cross=1
+crates/kernel/src/midsurface_ops.rs:WallOn::holds cross=1,dot=1
+crates/kernel/src/midsurface_ops.rs:joint_lines cross=2,dot=1
+crates/kernel/src/midsurface_ops.rs:piece cross=1,dot=1
 crates/kernel/src/midsurface_ops.rs:planes_angle cross=1,dot=2
+crates/kernel/src/midsurface_ops.rs:read_sheet cross=4,dot=8
 crates/kernel/src/midsurface_ops.rs:wall_steps cross=1
 crates/kernel/src/native/preview.rs:native_preview_mesh triangles=2
 crates/kernel/src/offset.rs:Surf::same dot=5
@@ -1684,6 +1716,16 @@ crates/kernel/src/provenance.rs:revolve_origins cross=1,dot=5,normalized=2
 crates/kernel/src/repair.rs:hole dot=1
 crates/kernel/src/repair.rs:pair_up components=6
 crates/kernel/src/repair.rs:plane_through cross=1,normalized=1
+crates/kernel/src/revolve_plane/geom.rs:Vec3::add components=3
+crates/kernel/src/revolve_plane/geom.rs:Vec3::cross components=9
+crates/kernel/src/revolve_plane/geom.rs:Vec3::dot components=5
+crates/kernel/src/revolve_plane/geom.rs:Vec3::length dot=1,sqrt=1
+crates/kernel/src/revolve_plane/geom.rs:Vec3::sub components=3
+crates/kernel/src/revolve_plane/geom.rs:World::height dot=3
+crates/kernel/src/revolve_plane/geom.rs:World::prepare cross=2,dot=2
+crates/kernel/src/revolve_plane/geom.rs:World::radial dot=2
+crates/kernel/src/revolve_plane/geom.rs:extremum_result dot=2
+crates/kernel/src/revolve_plane/geom.rs:through_axis dot=2
 crates/kernel/src/route/affine.rs:compose_turn cross=1,dot=1
 crates/kernel/src/route/affine.rs:counterclockwise_sweep components=4
 crates/kernel/src/route/affine.rs:plane_onto_line cross=1
