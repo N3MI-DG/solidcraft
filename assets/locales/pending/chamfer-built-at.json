@@ -41,6 +41,9 @@
   "he": {
     "diagnostic.chamfer_built_at": "פאזה ב-{edge}: נבנתה במידה {built} במקום {asked}, כי שום פאזה במידה המבוקשת לא נכנסת בפאות המעוקלות שם"
   },
+  "hi": {
+    "diagnostic.chamfer_built_at": "{edge} पर शैम्फ़र: माँगे गए {asked} के बजाय {built} पर बनाया गया, क्योंकि माँगे गए आकार का कोई शैम्फ़र वहाँ की घुमावदार सतहों पर नहीं बैठता"
+  },
   "hr": {
     "diagnostic.chamfer_built_at": "Skošenje kod {edge}: izrađeno s {built} umjesto {asked}, jer skošenje tražene veličine ne stane na zakrivljene plohe ondje"
   },
