@@ -19957,7 +19957,7 @@ fn hole_tools_reaching(
             tools.extend(bore(tip_angle.as_ref())?);
         }
     }
-    let mut tools = leave_out_above(tools, above, full_run_on, &plane, rise);
+    let mut tools = leave_out_above(tools, above, full_run_on, &plane, rise)?;
     // The far-side seat (#17908) at the face the hole comes out of, built as the entry's seats
     // are in a frame turned about: its run-on goes on past that face, never into what lies beyond.
     if let (Some(seat), Some(fr)) = (far, far_reach) {
@@ -19991,7 +19991,7 @@ fn hole_tools_reaching(
             )));
         }
         if let Some(far_plane) = Plane::from_normal(exit_at, dir) {
-            tools.extend(leave_out_above(far_tools, &fr.above, false, &far_plane, fr.rise));
+            tools.extend(leave_out_above(far_tools, &fr.above, false, &far_plane, fr.rise)?);
         } else {
             tools.extend(far_tools);
         }
@@ -20002,16 +20002,18 @@ fn hole_tools_reaching(
 /// `tools` with the material `above` their face (at `plane.origin`) left out, as [`hole_run_on`]
 /// found it; `full_run_on` when nothing shortened the run-on, so the first (widest) tool holds
 /// the whole column. If masking fails on a piece above `rise`, the tool is stopped cleanly below
-/// that piece instead of cutting it.
+/// that piece instead of cutting it. If it fails on a piece reaching down to `rise`, or stopping
+/// the tool fails too, the hole is refused, naming the cause: the whole tool would cut a pocket
+/// in the material it was to leave alone.
 fn leave_out_above(
     tools: Vec<(Traced, Option<more::PrimitivePrism>)>,
     above: &[(Body, f64)],
     full_run_on: bool,
     plane: &Plane,
     rise: f64,
-) -> Vec<(Traced, Option<more::PrimitivePrism>)> {
+) -> Result<Vec<(Traced, Option<more::PrimitivePrism>)>> {
     if above.is_empty() {
-        return tools;
+        return Ok(tools);
     }
     // The material above the face the run-on would reach, left out of each tool it meets; such
     // a tool is no longer a plain cylinder. It still holds its cylinder whole up to the lowest
@@ -20033,14 +20035,23 @@ fn leave_out_above(
                     continue;
                 }
             }
-            if let Ok(Some(cut)) = kernel::boolean(&tool.body, piece, BoolOp::Cut) {
-                tool = Traced::step(cut, &[&tool, &Traced::unnamed(piece.clone())]);
-                // The face lies `(position - base) · axis` along the cylinder from its base, and what
-                // was left out lies in the run-on's column, at or above it.
-                if let Some(more::PrimitivePrism::Cylinder { base, axis, height, .. }) = &mut prism {
-                    *height = solidcraft_feature_holes::entry_rise_body::prism_min_height(*height, position, *base, *axis, *low);
+            let cut = kernel::boolean(&tool.body, piece, BoolOp::Cut);
+            #[cfg(test)]
+            let cut = if hole_start_tests::leave_out_refused() { Err(kernel::KernelError::Failed("refused for the test".into())) } else { cut };
+            let refused = match cut {
+                Ok(Some(cut)) => {
+                    tool = Traced::step(cut, &[&tool, &Traced::unnamed(piece.clone())]);
+                    // The face lies `(position - base) · axis` along the cylinder from its base, and what
+                    // was left out lies in the run-on's column, at or above it.
+                    if let Some(more::PrimitivePrism::Cylinder { base, axis, height, .. }) = &mut prism {
+                        *height = solidcraft_feature_holes::entry_rise_body::prism_min_height(*height, position, *base, *axis, *low);
+                    }
+                    continue;
                 }
-            } else if *low > rise {
+                Ok(None) => "nothing of the hole's tool was left".to_owned(),
+                Err(e) => e.to_string(),
+            };
+            if *low > rise {
                 // Masking failed on material strictly above `rise` (e.g. within `RUN_ON_CLEAR`):
                 // stop the tool cleanly below `low` (while still clearing `rise`) instead of cutting it.
                 let cap = rise + (*low - rise) * 0.5;
@@ -20053,12 +20064,18 @@ fn leave_out_above(
                     if let Some(more::PrimitivePrism::Cylinder { base, axis, height, .. }) = &mut prism {
                         *height = solidcraft_feature_holes::entry_rise_body::prism_min_height(*height, position, *base, *axis, cap);
                     }
+                    continue;
                 }
             }
+            // Never the whole tool instead: its run-on would cut a pocket in the material it was to
+            // leave alone, with no word of it.
+            return Err(DocError::Invalid(format!(
+                "the hole can't leave out the material over its start: subtracting it from the hole's tool failed ({refused}), so the hole would cut a pocket in it"
+            )));
         }
         kept.push((tool, prism));
     }
-    kept
+    Ok(kept)
 }
 
 /// The tools of a far-side seat (#17908) at `exit_at`, where a hole of radius `r` drilling along
