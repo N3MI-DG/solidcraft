@@ -1348,8 +1348,15 @@ mod tests {
         let distant = wall(&[[1000.0, -1.0], [1000.0, 11.0]]);
         let out = to(&distant, ExtendMode::Natural).unwrap();
         assert!(rel(area(&out), 10_000.0) < 1e-9, "{}", area(&out));
+        // A wall across half the edge (#31077): the faces the extension meets first stop it, so
+        // the 10 x 10 sheet grows to x = 15 all along its edge, 15 x 10 = 150.
         let half = wall(&[[15.0, -1.0], [15.0, 5.0]]);
-        let e = to(&half, ExtendMode::Natural).unwrap_err();
+        let out = to(&half, ExtendMode::Natural).unwrap();
+        assert!(rel(area(&out), 150.0) < 1e-9, "{}", area(&out));
+        assert!((measure(&out).unwrap().bbox.max.x - 15.0).abs() < 1e-9);
+        // A wall beside the edge, which the extension never meets, is refused.
+        let aside = wall(&[[15.0, 20.0], [15.0, 30.0]]);
+        let e = to(&aside, ExtendMode::Natural).unwrap_err();
         assert!(e.to_string().contains("never meets"), "{e}");
         let through = wall(&[[5.0, -1.0], [5.0, 11.0]]);
         assert!(to(&through, ExtendMode::Natural).is_err());
