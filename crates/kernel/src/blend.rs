@@ -4384,7 +4384,7 @@ mod tests {
         let r = 7.0;
         let tol = 5e-4 + 1e-5;
         let Some(p) = named_point(&e.to_string()) else { panic!("no point named: {e}") };
-        let off_round = ((p.y - (32.0 - r)).hypot(p.z - (42.0 - r)) - r).abs();
+        let off_round = ((p.y - (32.0 - r)).det_hypot(p.z - (42.0 - r)) - r).abs();
         assert!(off_round <= tol, "{p:?} is {off_round} off the r {r} round");
         let within = |v: f64, lo: f64, hi: f64| (lo - tol..=hi + tol).contains(&v);
         assert!(within(p.x, -50.0, 50.0) && within(p.y, -30.0, 30.0) && within(p.z, -1.0, 40.0), "{p:?} is outside the hollow");
