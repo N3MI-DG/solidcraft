@@ -1002,7 +1002,9 @@ pub(crate) fn recover_split_edge(b: &ModelBody, name: &str, near: Vec3) -> Optio
 /// passes within pick reach of the saved point, or is open and each of its two free ends is an end
 /// of a taken edge: the saved edge ran from where the feature's other picks end. Exactly one chain
 /// must answer; more than one, or none, or a branched group that could have answered (within reach,
-/// or touching two taken edges' ends), asks for the edge to be picked again.
+/// or touching two taken edges' ends), asks for the edge to be picked again. The chain that answers
+/// must have two pieces or more: a saved edge replaced by pieces keeps its pick, but one piece is
+/// the whole edge again, and a pick of part of an edge never widens to the whole of it.
 pub(crate) fn recover_stem_chain(b: &ModelBody, name: &str, near: Vec3, taken: &[usize]) -> Option<Vec<EdgeHit>> {
     if b.body.is_mesh() || !near.is_finite() || !name.contains("#[") {
         return None;
@@ -1068,6 +1070,11 @@ pub(crate) fn recover_stem_chain(b: &ModelBody, name: &str, near: Vec3, taken: &
         }
     }
     let [(chain, on)] = <[_; 1]>::try_from(answers).ok()?;
+    // One piece is the whole edge again, not pieces of it: a piece's saved name never stands
+    // for the whole edge, so that edge is asked for again (the pinned naming tests).
+    if chain.len() < 2 {
+        return None;
+    }
     let named_by_pick = on.iter().filter(|o| **o).count() == 1;
     let mut hits = Vec::new();
     for (&i, &on_it) in chain.iter().zip(&on) {
@@ -4344,6 +4351,31 @@ mod tests {
         assert!(recover_stem_chain(&body, name, far, &taken[..1]).is_none());
         // A name without a qualifier is read by the split-edge repair, not here.
         assert!(recover_stem_chain(&body, "F1:top|F2:side", Vec3::new(10., 3., 4.), &[]).is_none());
+    }
+
+    #[test]
+    fn a_saved_edge_whose_face_is_whole_again_is_asked_for_again() {
+        // The box of the test above, its side face now one face of the saved stem again: the
+        // edge it met the top in is one piece, the whole edge, so the saved pick of part of an
+        // edge is not widened to it (SolidCraft's naming contract: the edge is asked for again).
+        let solid = solidcraft_kernel::box_solid(Vec3::ZERO, Vec3::new(10., 6., 4.)).unwrap();
+        let mut body = ModelBody::new("Stem".into(), solid, 1);
+        let faces = body.body.faces(0.01).unwrap();
+        let mut names = vec![String::new(); faces.len()];
+        for face in &faces {
+            let n = face.plane_normal.unwrap();
+            names[face.index] = if n.z > 0.9 {
+                "F1:top".into()
+            } else if n.x > 0.9 {
+                "F2:side#[F5:a]".into()
+            } else {
+                format!("F3:face:{}", face.index)
+            };
+        }
+        body.names = NameCell::known(Arc::new(names));
+        let name = "F1:top|F2:side#[F9:gone]";
+        assert!(recover_split_edge(&body, name, Vec3::new(10., 3., 4.)).is_none());
+        assert!(recover_stem_chain(&body, name, Vec3::new(10., 3., 4.), &[]).is_none());
     }
 
     #[test]
