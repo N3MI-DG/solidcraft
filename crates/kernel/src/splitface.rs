@@ -556,12 +556,23 @@ pub(crate) fn field_count(tool: &SplitTool) -> Result<usize> {
 /// and how many there are. Faces are in one region when they meet at an edge the tool does not
 /// run along; an edge along the tool (a split line) parts them.
 pub(crate) fn regions(split: &Body, tool: &SplitTool) -> Result<(Vec<usize>, usize)> {
-    let b = split.scx()?;
-    let ids: Vec<FaceId> = b.faces().map(|f| f.id()).collect();
-    let index = |f: FaceId| ids.binary_search(&f).ok();
     let fields: Vec<ToolSide> = cutters(tool, &reach_of(split)?, resolution_of(split)?)?.iter().map(|g| ToolSide::of_group(g)).collect();
     let tol = (split.size() * 2e-3).max(1e-4);
-    let n = ids.len();
+    regions_where(split, |_, e| {
+        let scx_brep::EdgeShape::Curve { curve, interval } = e.shape() else { return Ok(false) };
+        let (t0, t1) = (interval.min(), interval.max());
+        let at: Vec<Vec3> = [0.25, 0.5, 0.75].iter().map(|s| v3(curve.point(t0 + (t1 - t0) * s))).collect();
+        Ok(fields.iter().any(|g| at.iter().all(|p| g.at(*p).abs() <= tol)))
+    })
+}
+
+/// The regions of a body: for each face (in face order), the region it lies in, and how many
+/// there are. Faces are in one region when they meet at an edge `parts` (given the edge's index
+/// in the body's edge order, and the edge) does not say parts them.
+pub(crate) fn regions_where(split: &Body, mut parts: impl FnMut(usize, scx_brep::Edge<'_>) -> Result<bool>) -> Result<(Vec<usize>, usize)> {
+    let b = split.scx()?;
+    let ids = split.ids().ok_or_else(|| KernelError::Failed("regions: the body has no scx ids".into()))?;
+    let n = ids.faces.len();
     let mut parent: Vec<usize> = (0..n).collect();
     fn root(parent: &mut [usize], mut i: usize) -> usize {
         while let Some(&p) = parent.get(i).filter(|p| **p != i) {
@@ -569,15 +580,12 @@ pub(crate) fn regions(split: &Body, tool: &SplitTool) -> Result<(Vec<usize>, usi
         }
         i
     }
-    for e in b.edges() {
-        if let scx_brep::EdgeShape::Curve { curve, interval } = e.shape() {
-            let (t0, t1) = (interval.min(), interval.max());
-            let at: Vec<Vec3> = [0.25, 0.5, 0.75].iter().map(|s| v3(curve.point(t0 + (t1 - t0) * s))).collect();
-            if fields.iter().any(|g| at.iter().all(|p| g.at(*p).abs() <= tol)) {
-                continue;
-            }
+    for (k, id) in ids.edges.iter().enumerate() {
+        let Some(e) = b.edge(*id) else { continue };
+        if parts(k, e)? {
+            continue;
         }
-        let faces: Vec<usize> = e.uses().filter_map(|u| index(u.face().id())).collect();
+        let faces: Vec<usize> = e.uses().filter_map(|u| ids.face_index(u.face().id())).collect();
         for pair in faces.windows(2) {
             let (a, c) = (root(&mut parent, pair[0]), root(&mut parent, pair[1]));
             if let Some(slot) = parent.get_mut(a.max(c)) {
@@ -630,6 +638,12 @@ pub(crate) fn split_any(body: &Body, faces: &[usize], tool: &SplitTool) -> Resul
     split(body, faces, tool).map(|(b, map, _)| (b, map))
 }
 
+/// [`split_any`], `None` where the tool misses every listed face instead of that refusal; a tool
+/// that stops inside the faces, and every other failure, is still an error.
+pub(crate) fn split_if_crossed(body: &Body, faces: &[usize], tool: &SplitTool) -> Result<Option<(Body, Vec<usize>)>> {
+    Ok(split_or_none(body, faces, tool)?.and_then(|(b, map, made)| made.iter().any(|m| *m > 0).then_some((b, map))))
+}
+
 /// A tool scx cuts faces with: a surface, or a sheet of one face that it owns.
 enum Cutter {
     Surface(Surface),
@@ -678,6 +692,11 @@ fn cutter(p: &Patch, reach: &Extent3d) -> Result<Option<Cutter>> {
 /// The split, the body face each result face came from, and for each listed face how many faces
 /// it became besides itself.
 fn split(body: &Body, faces: &[usize], tool: &SplitTool) -> Result<(Body, Vec<usize>, Vec<usize>)> {
+    split_or_none(body, faces, tool)?.ok_or_else(|| invalid(format!("{NOT_CROSSED} the selected faces")))
+}
+
+/// [`split`], `None` where the tool, bounded past the body, leaves nothing to cut with.
+fn split_or_none(body: &Body, faces: &[usize], tool: &SplitTool) -> Result<Option<(Body, Vec<usize>, Vec<usize>)>> {
     const NAME: &str = "split face";
     body.require_brep(NAME)?;
     let total = body.face_count();
@@ -691,9 +710,8 @@ fn split(body: &Body, faces: &[usize], tool: &SplitTool) -> Result<(Body, Vec<us
     let reach = reach_of(body)?;
     let cutters: Vec<Cutter> =
         cutters(tool, &reach, held.body.resolution())?.iter().flatten().map(|p| cutter(p, &reach)).collect::<Result<Vec<_>>>()?.into_iter().flatten().collect();
-    let missed = || invalid(format!("{NOT_CROSSED} the selected faces"));
     if cutters.is_empty() {
-        return Err(missed());
+        return Ok(None);
     }
     let tools: Vec<Tool<'_>> = cutters
         .iter()
@@ -757,7 +775,7 @@ fn split(body: &Body, faces: &[usize], tool: &SplitTool) -> Result<(Body, Vec<us
     }
     let out =
         Body::held(crate::scx::made(done.body, &done.changes, &[held])?).with_color(body.color()).with_split_lines(Some(std::sync::Arc::new(lines)));
-    Ok((out, map, made))
+    Ok(Some((out, map, made)))
 }
 
 /// The refusal for a tool that runs into the faces and ends inside them, so it cuts nothing off.
