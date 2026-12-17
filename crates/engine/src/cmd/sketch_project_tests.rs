@@ -4364,7 +4364,7 @@ fn a_saved_offset_of_a_shelled_major_arc_reopens_with_its_sources() {
             let rim = sk.polyline(ci);
             assert!(rim.len() >= 2, "through={through}, spline={spline}: {:?}", sk.curves[ci].kind);
             for q in &rim {
-                let off = ((q.x - centre.x).hypot(q.y - centre.y) - radius).abs();
+                let off = ((q.x - centre.x).det_hypot(q.y - centre.y) - radius).abs();
                 assert!(off <= solidcraft_sketch::END_TOL, "through={through}, spline={spline}: {q:?} is {off} off the rim circle r {radius}");
             }
             assert!(outputs.iter().all(|id| sk.curve_index(id).is_some()));
@@ -6690,7 +6690,7 @@ fn a_design_saved_with_two_projected_coil_rims_keeps_its_picked_profiles() {
     // 2 pi sqrt(10.5^2 - 5.5^2) / 80 = 0.70248 rad (scx PF4809, its closed form), where the saved
     // rim ended 3.08e-3 along the circle from it. Within the body's resolution zone, 1e-5.
     let t = std::f64::consts::TAU * (10.5f64 * 10.5 - 5.5 * 5.5).sqrt() / 80.0;
-    let true_end = solidcraft_values::Vec2::new(6.5 * t.cos(), 6.5 * t.sin());
+    let true_end = solidcraft_values::Vec2::new(6.5 * t.det_cos(), 6.5 * t.det_sin());
     for id in ["s1", "s2"] {
         let c = cap.sketch.curves.iter().find(|c| c.id == id).unwrap();
         let solidcraft_sketch::CurveKind::Spline { pts, nurbs: Some(_), .. } = &c.kind else { panic!("{:?}", c.kind) };
@@ -6699,9 +6699,9 @@ fn a_design_saved_with_two_projected_coil_rims_keeps_its_picked_profiles() {
         let on_rod = [pts.first().unwrap(), pts.last().unwrap()]
             .into_iter()
             .map(|p| cap.sketch.points[*p].pos)
-            .find(|p| (p.x.hypot(p.y) - 6.5).abs() < 1e-3)
+            .find(|p| (p.x.det_hypot(p.y) - 6.5).abs() < 1e-3)
             .unwrap_or_else(|| panic!("{id} ends on the rod's circle"));
-        let off = (on_rod.x.abs() - true_end.x).hypot(on_rod.y.abs() - true_end.y);
+        let off = (on_rod.x.abs() - true_end.x).det_hypot(on_rod.y.abs() - true_end.y);
         assert!(off < 1e-5, "{id} ends at the exact crossing: {on_rod:?} against ±{true_end:?} ({off})");
     }
     assert_eq!(st.bodies.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Body1"]);

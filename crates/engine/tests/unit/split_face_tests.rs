@@ -653,7 +653,7 @@ fn a_canopy_split_by_a_closed_3d_spline_computes_each_polar_box_once() {
         let canopy = &state.body("Canopy").unwrap().body;
         assert_eq!(solidcraft_kernel::full_check_findings(canopy).unwrap(), None);
     }
-    let perimeter: f64 = pts.windows(2).map(|w| ((w[1][0] - w[0][0]).powi(2) + (w[1][2] - w[0][2]).powi(2)).sqrt()).sum();
+    let perimeter: f64 = pts.windows(2).map(|w| (w[1][0] - w[0][0]).det_hypot(w[1][2] - w[0][2])).sum();
     let slack = 1e-5 * 2.0 * perimeter + 1e-9 * whole;
     assert!((a[0] + a[1] - whole).abs() <= slack, "{a:?} add up to {} of {whole} (slack {slack})", a[0] + a[1]);
     let seen: f64 = 0.5 * pts.windows(2).map(|w| w[0][0] * w[1][2] - w[1][0] * w[0][2]).sum::<f64>().abs();
