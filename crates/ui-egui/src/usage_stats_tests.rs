@@ -342,6 +342,7 @@ fn failures_count_the_kind_of_error_only_and_operations_their_time() {
             row: None,
         }),
         unretried: false,
+        location: None,
     }));
     assert_eq!(error_kind(&feature).as_deref(), Some("kernel.blend.7"), "the call and the kernel's number only");
 }

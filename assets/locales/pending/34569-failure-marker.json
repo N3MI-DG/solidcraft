@@ -1,0 +1,34 @@
+{
+  "en": {
+    "ui.failure_marker_tip": "Where it failed. Click to zoom to it.",
+    "ui.failure_show_where": "Show where it failed"
+  },
+  "ar": {
+    "ui.failure_marker_tip": "موضع الإخفاق. انقر للتكبير إليه.",
+    "ui.failure_show_where": "إظهار موضع الإخفاق"
+  },
+  "de": {
+    "ui.failure_marker_tip": "Hier ist es fehlgeschlagen. Zum Heranzoomen klicken.",
+    "ui.failure_show_where": "Zeigen, wo es fehlgeschlagen ist"
+  },
+  "he": {
+    "ui.failure_marker_tip": "המקום שבו זה נכשל. לחץ כדי להתקרב אליו.",
+    "ui.failure_show_where": "הצג היכן זה נכשל"
+  },
+  "ja": {
+    "ui.failure_marker_tip": "失敗した位置です。クリックするとズームします。",
+    "ui.failure_show_where": "失敗した位置を表示"
+  },
+  "ko": {
+    "ui.failure_marker_tip": "실패한 위치입니다. 클릭하면 확대합니다.",
+    "ui.failure_show_where": "실패한 위치 표시"
+  },
+  "vi": {
+    "ui.failure_marker_tip": "Vị trí thao tác thất bại. Bấm để phóng to đến đó.",
+    "ui.failure_show_where": "Hiện vị trí thất bại"
+  },
+  "zh": {
+    "ui.failure_marker_tip": "失败的位置。单击可放大到此处。",
+    "ui.failure_show_where": "显示失败的位置"
+  }
+}

@@ -13703,6 +13703,8 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
     crate::sketch_move_ui::refresh(app);
     crate::sketch_transform_ui::show(app, ui, &proj);
     hover_highlight(app, &painter, &proj);
+    // Where an operation failed, over everything of the model (decision 86).
+    crate::failure_marker::show(app, ui, &painter, &proj);
     crate::drag_extrude::tick(app);
     crate::drag_extrude::show(app, &painter);
     points_2d(app, &painter, &proj, navigating);
