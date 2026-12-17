@@ -595,6 +595,7 @@ Each entry says:
 - **Why:** the gate's purpose (no new maths in the app) only holds on the prototype if it is measured from the prototype's own state.
 - **Tests:** xtask `app_geometry::tests::the_workspace_has_no_new_app_geometry`.
 - **Status:** round 25 (gate 964), branch `scx-prototype` (320a80b1ea, 404ea794c3).
+- **D48 (Brett, round 26):** scx-profile and scx-planar join scx's base crates (`SCX_BASE` in xtask/src/layers.rs; `xtask/scx-base.txt` still only shrinks), so any SolidCraft crate may call them directly. The working rule: [base] means value types and pure maths with no body state; anything that touches a body goes through the kernel, by the capability traits of scx research 107 §9 once D49 names their crate.
 
 ### 62. An SVG path that crosses itself comes in as the area its fill rule fills
 - **Before:** an SVG path whose outline crosses itself came into the sketch as drawn. Extruded as one loop, scx refused it (decision 54, "segment 1 touches segment 2"); the pin built its signed area, so a lobe wound the other way counted negative.
