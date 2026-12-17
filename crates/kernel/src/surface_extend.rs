@@ -306,7 +306,10 @@ fn continued(body: &Body, picked: &[(usize, usize)], distance: f64, mode: Extend
 /// Refuses a pick whose side runs along a crease onto a face whose own edge there is not
 /// picked too. scx grows a whole side from one pick (every boundary edge at a seam's end is
 /// taken along); across a smooth join that is the faces of one surface growing as one, but
-/// across a crease the face next door would grow though nobody picked it.
+/// across a crease the face next door would grow though nobody picked it. Only the picked
+/// edge's own face's sides count (the pin's `grown` reads `next_to`): another seam at the
+/// corner (between the base and a second strip) is not lengthened, and a side whose face across
+/// can't grow there runs on free past the corner (scx_local's `runs_free`, PF5136).
 fn across_creases(body: &Body, picked: &[EdgeId]) -> Result<()> {
     let brep = body.scx()?;
     let stop = crate::scx::call_stop();
@@ -315,7 +318,8 @@ fn across_creases(body: &Body, picked: &[EdgeId]) -> Result<()> {
     for &e in picked {
         let edge = brep.edge(e).ok_or_else(|| failed("pick", "a picked edge is missing"))?;
         for v in [edge.start(), edge.end()] {
-            for side in v.edges().filter(|s| s.id() != e && s.uses().len() == 2) {
+            let own = |s: &scx_brep::Edge<'_>| s.uses().any(|u| edge.uses().any(|w| w.face().id() == u.face().id()));
+            for side in v.edges().filter(|s| s.id() != e && s.uses().len() == 2 && own(s)) {
                 let tol = scx_bodyq::ContinuityTolerances {
                     gap: brep.resolution().zone(),
                     angle: crate::smooth_edges::ANGLE,

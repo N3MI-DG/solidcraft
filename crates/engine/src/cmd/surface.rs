@@ -6167,10 +6167,9 @@ mod tests {
     }
 
     /// The first strip's end edge at the corner extends 5 by a distance, alone, its side running on
-    /// free past the corner (#31078): 660 + 5 x 5. scx refuses it today (the side runs along a crease
-    /// with the next strip's face: `across_creases`), apart from the each-other extension.
+    /// free past the corner (#31078): 660 + 5 x 5. The seam between the base and the next strip is
+    /// no side of the picked face, so `across_creases` doesn't read it (PF5136).
     #[test]
-    #[ignore = "PF5136: a distance extension of one strip's end edge at a corner refuses across the crease (across_creases), not the each-other extension"]
     fn extend_one_strip_alone_at_a_corner() {
         let mut s = Session::default();
         run(&mut s, "sketch.create", json!({"plane": "XY", "name": "F"}));
