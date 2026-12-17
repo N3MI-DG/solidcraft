@@ -990,6 +990,96 @@ pub(crate) fn recover_split_edge(b: &ModelBody, name: &str, near: Vec3) -> Optio
     Some(hits)
 }
 
+/// The pieces of a saved edge whose second face was cut into pieces told apart by other faces
+/// since (hell.sc Fillet5: a chamfer moved, and the edge between the slot wall and the chamfer now
+/// runs as three pieces, each qualified by a face the saved name does not list). Read only when
+/// the name finds nothing exactly and [`recover_split_edge`] finds nothing either.
+///
+/// The candidates are the edges between a face the name's one face answers to exactly and a face
+/// of the other face's stem, under any qualifier ([`Match::Stem`]), less the edges `taken` (the
+/// edges the feature's other picks found: they are blended already). They are grouped into chains
+/// through the vertices they share in the B-rep. A chain answers when it is unbranched and either
+/// passes within pick reach of the saved point, or is open and each of its two free ends is an end
+/// of a taken edge: the saved edge ran from where the feature's other picks end. Exactly one chain
+/// must answer; more than one, or none, or a branched group that could have answered (within reach,
+/// or touching two taken edges' ends), asks for the edge to be picked again.
+pub(crate) fn recover_stem_chain(b: &ModelBody, name: &str, near: Vec3, taken: &[usize]) -> Option<Vec<EdgeHit>> {
+    if b.body.is_mesh() || !near.is_finite() || !name.contains("#[") {
+        return None;
+    }
+    if strip_edge_number(name).len() != name.len() {
+        return None;
+    }
+    let faces = naming::names(b);
+    let topology = b.body.topology();
+    let read = WantedEdge::read(name);
+    let mut cands: Vec<usize> = Vec::new();
+    for i in 0..topology.edge_count() {
+        if taken.contains(&i) {
+            continue;
+        }
+        let Some([p, q]) = topology.edge_face_pair(i) else { continue };
+        if read.one_exactly_one_stem(&faces, p as usize, q as usize) {
+            cands.push(i);
+        }
+    }
+    let verts = |i: usize| topology.edge_vertices(i);
+    let anchors: Vec<u32> = taken.iter().filter_map(|&i| verts(i)).flatten().collect();
+    let reach = pick_reach(b);
+    let on_curve = |i: usize| solidcraft_kernel::edge_distance(&b.body, i, near).ok().flatten().is_some_and(|d| d <= reach);
+    // The chains: the candidates grouped through shared vertices.
+    let mut left = cands;
+    let mut answers: Vec<(Vec<usize>, Vec<bool>)> = Vec::new();
+    while let Some(start) = left.pop() {
+        let mut chain = vec![start];
+        let mut grew = true;
+        while grew {
+            grew = false;
+            let mut k = 0;
+            while k < left.len() {
+                let i = left[k];
+                let shares = chain.iter().any(|&j| verts(j).zip(verts(i)).is_some_and(|(a, e)| a.iter().any(|v| e.contains(v))));
+                if shares {
+                    chain.push(left.swap_remove(k));
+                    grew = true;
+                } else {
+                    k += 1;
+                }
+            }
+        }
+        let mut ends: Vec<u32> = chain.iter().filter_map(|&i| verts(i)).flatten().collect();
+        ends.sort_unstable();
+        let groups: Vec<&[u32]> = ends.chunk_by(|a, b| a == b).collect();
+        let tips: Vec<u32> = groups.iter().filter(|g| g.len() == 1).map(|g| g[0]).collect();
+        let on: Vec<bool> = chain.iter().map(|&i| on_curve(i)).collect();
+        if groups.iter().any(|g| g.len() > 2) || !matches!(tips.len(), 0 | 2) {
+            // Not one run of edges (branched, or with one tip or more than two): it cannot be the
+            // saved edge, but if it could have answered (within reach, or touching two taken
+            // edges' ends) the saved edge is ambiguous, so nothing answers.
+            let touches = groups.iter().filter(|g| anchors.contains(&g[0])).count();
+            if on.iter().any(|o| *o) || touches >= 2 {
+                return None;
+            }
+            continue;
+        }
+        let anchored = tips.len() == 2 && tips.iter().all(|v| anchors.contains(v));
+        if on.iter().any(|o| *o) || anchored {
+            answers.push((chain, on));
+        }
+    }
+    let [(chain, on)] = <[_; 1]>::try_from(answers).ok()?;
+    let named_by_pick = on.iter().filter(|o| **o).count() == 1;
+    let mut hits = Vec::new();
+    for (&i, &on_it) in chain.iter().zip(&on) {
+        // The saved point names a piece only when it lies on that one alone; every other piece
+        // takes its own middle, so the blend receives each piece as its own pick.
+        let on_point = on_it && named_by_pick;
+        let point = if on_point { near } else { solidcraft_kernel::edge_middle(&b.body, i).ok().flatten()? };
+        hits.push(EdgeHit { edge: i, point, verified: false, on_point });
+    }
+    Some(hits)
+}
+
 /// Where a stored vertex name was found.
 #[derive(Clone, Copy, Debug)]
 pub struct VertexHit {
@@ -1863,6 +1953,18 @@ impl<'a> WantedEdge<'a> {
         let read = |n: &'a str| (n, crate::persistent_name::FaceName::parse(n).ok());
         let splits = wanted.match_indices('|').filter_map(|(i, _)| Some([read(wanted.get(..i)?), read(wanted.get(i + 1..)?)])).collect();
         Self { splits }
+    }
+
+    /// Whether, by some split of the name, one of faces `a` and `b` is exactly its face
+    /// ([`exactly`]) and the other a face of its other face's stem under any qualifier.
+    fn one_exactly_one_stem(&self, faces: &Names, a: usize, b: usize) -> bool {
+        self.splits.iter().any(|[(x, xr), (y, yr)]| {
+            [(a, b), (b, a)].into_iter().any(|(p, q)| {
+                let m1 = crate::history_names::matches_read(faces, p, x, xr.as_ref());
+                let m2 = crate::history_names::matches_read(faces, q, y, yr.as_ref());
+                (m1.is_some_and(exactly) && m2.is_some()) || (m2.is_some_and(exactly) && m1.is_some())
+            })
+        })
     }
 
     /// How well the name names the edge between faces `a` and `b`: the weaker of its two faces'
@@ -4184,6 +4286,126 @@ mod tests {
         }
         body.names = NameCell::known(Arc::new(names));
         assert!(recover_split_edge(&body, name, Vec3::new(10., 3., 4.)).is_none());
+    }
+
+    #[test]
+    fn a_saved_edge_whose_face_was_cut_by_other_faces_recovers_the_chain_between_the_other_picks() {
+        // hell.sc Fillet5 in plain values: the top met one side face, saved as qualified by a
+        // face that is gone (`F2:side#[F9:gone]`). The side is now two faces told apart by
+        // other faces (`#[F5:a]`, `#[F5:b]`), meeting the top in two edges joined at (10, 6, 4).
+        let solid = solidcraft_kernel::box_solid(Vec3::ZERO, Vec3::new(10., 6., 4.)).unwrap();
+        let mut body = ModelBody::new("Stem".into(), solid, 1);
+        let faces = body.body.faces(0.01).unwrap();
+        let mut names = vec![String::new(); faces.len()];
+        for face in &faces {
+            let n = face.plane_normal.unwrap();
+            names[face.index] = if n.z > 0.9 {
+                "F1:top".into()
+            } else if n.x > 0.9 {
+                "F2:side#[F5:a]".into()
+            } else if n.y > 0.9 {
+                "F2:side#[F5:b]".into()
+            } else {
+                format!("F3:face:{}", face.index)
+            };
+        }
+        body.names = NameCell::known(Arc::new(names.clone()));
+        let name = "F1:top|F2:side#[F9:gone]";
+        // The exact faces are gone, so the split-edge repair finds nothing.
+        assert!(recover_split_edge(&body, name, Vec3::new(10., 3., 4.)).is_none());
+        // On the chain: both pieces, the saved point on the one it lies on.
+        let hits = recover_stem_chain(&body, name, Vec3::new(10., 3., 4.), &[]).expect("the chain under the pick");
+        assert_eq!(hits.len(), 2);
+        assert_ne!(hits[0].edge, hits[1].edge);
+        for hit in &hits {
+            assert!(solidcraft_kernel::edge_distance(&body.body, hit.edge, hit.point).unwrap().unwrap() < 1e-6);
+        }
+        // Off the chain and with no other picks, nothing says which chain it was.
+        let far = Vec3::new(62., 0., 10.);
+        assert!(recover_stem_chain(&body, name, far, &[]).is_none());
+        // The feature's other picks end at the chain's free ends (10, 0, 4) and (0, 6, 4): the
+        // top's edges with the two unnamed sides at y = 0 and x = 0.
+        let topology = body.body.topology();
+        let between = |want: &dyn Fn(Vec3) -> bool| {
+            (0..topology.edge_count())
+                .find(|&i| {
+                    topology.edge_face_pair(i).is_some_and(|[p, q]| {
+                        let normal = |k: u32| faces.iter().find(|f| f.index == k as usize).and_then(|f| f.plane_normal);
+                        [p, q].iter().any(|&k| normal(k).is_some_and(|n| n.z > 0.9)) && [p, q].iter().any(|&k| normal(k).is_some_and(want))
+                    })
+                })
+                .unwrap()
+        };
+        let taken = [between(&|n| n.y < -0.9), between(&|n| n.x < -0.9)];
+        let hits = recover_stem_chain(&body, name, far, &taken).expect("the chain from the other picks' ends");
+        assert_eq!(hits.len(), 2);
+        assert!(hits.iter().all(|hit| !hit.on_point && !taken.contains(&hit.edge)));
+        // One other pick ends at only one free end: not enough to tell the chain.
+        assert!(recover_stem_chain(&body, name, far, &taken[..1]).is_none());
+        // A name without a qualifier is read by the split-edge repair, not here.
+        assert!(recover_stem_chain(&body, "F1:top|F2:side", Vec3::new(10., 3., 4.), &[]).is_none());
+    }
+
+    #[test]
+    fn a_branched_group_the_other_picks_reach_makes_the_stem_chain_ambiguous() {
+        // The box of the test above, beside a square pyramid (base 40 x 40 about (100, 0), apex
+        // (100, 0, 30)) whose x sides answer the saved name's face exactly (`F1:top`) and whose
+        // y sides are of its other face's stem: its four apex edges are one group, branched at
+        // the apex, ending at the four base corners. The box's chain between the other picks
+        // answers alone; once another pick ends at two of the pyramid's corners, the branched
+        // group could be the saved edge too, so nothing answers (a wrong pick is worse than none).
+        use solidcraft_values::{Loop2, Plane, Vec2};
+        let cube = solidcraft_kernel::box_solid(Vec3::ZERO, Vec3::new(10., 6., 4.)).unwrap();
+        let plane = Plane { origin: Vec3::new(100., 0., 0.), x: Vec3::X, y: Vec3::Y };
+        let square = Loop2::polygon(&[Vec2::new(-20., -20.), Vec2::new(20., -20.), Vec2::new(20., 20.), Vec2::new(-20., 20.)]);
+        let pyramid = solidcraft_kernel::loft_to_point(&plane, &square, Vec3::new(100., 0., 30.)).unwrap();
+        let solid = solidcraft_kernel::union_all(&[&cube, &pyramid]).unwrap();
+        let mut body = ModelBody::new("Stem".into(), solid, 1);
+        let faces = body.body.faces(0.01).unwrap();
+        let mut names = vec![String::new(); faces.len()];
+        for face in &faces {
+            let (n, c) = (face.plane_normal.unwrap(), face.centroid);
+            names[face.index] = if c.x < 50. && n.z > 0.9 {
+                "F1:top".into()
+            } else if c.x < 50. && n.x > 0.9 {
+                "F2:side#[F5:a]".into()
+            } else if c.x < 50. && n.y > 0.9 {
+                "F2:side#[F5:b]".into()
+            } else if c.x > 50. && n.z > 0.1 && n.x.abs() > 0.5 {
+                "F1:top".into()
+            } else if c.x > 50. && n.z > 0.1 && n.y.abs() > 0.5 {
+                format!("F2:side#[F5:p{}]", face.index)
+            } else {
+                format!("F3:face:{}", face.index)
+            };
+        }
+        body.names = NameCell::known(Arc::new(names));
+        let name = "F1:top|F2:side#[F9:gone]";
+        let topology = body.body.topology();
+        let between = |a: &dyn Fn(&solidcraft_kernel::FaceInfo) -> bool, b: &dyn Fn(&solidcraft_kernel::FaceInfo) -> bool| {
+            (0..topology.edge_count())
+                .find(|&i| {
+                    topology.edge_face_pair(i).is_some_and(|[p, q]| {
+                        let info = |k: u32| faces.iter().find(|f| f.index == k as usize);
+                        let (p, q) = (info(p), info(q));
+                        p.zip(q).is_some_and(|(p, q)| (a(p) && b(q)) || (a(q) && b(p)))
+                    })
+                })
+                .unwrap()
+        };
+        let n = |f: &solidcraft_kernel::FaceInfo| f.plane_normal.unwrap();
+        let box_top = |f: &solidcraft_kernel::FaceInfo| f.centroid.x < 50. && n(f).z > 0.9;
+        let box_low_y = |f: &solidcraft_kernel::FaceInfo| f.centroid.x < 50. && n(f).y < -0.9;
+        let box_low_x = |f: &solidcraft_kernel::FaceInfo| f.centroid.x < 50. && n(f).x < -0.9;
+        let base = |f: &solidcraft_kernel::FaceInfo| f.centroid.x > 50. && n(f).z < -0.9;
+        let high_x = |f: &solidcraft_kernel::FaceInfo| f.centroid.x > 50. && n(f).z > 0.1 && n(f).x > 0.5;
+        let far = Vec3::new(62., 0., 10.);
+        let box_picks = [between(&box_top, &box_low_y), between(&box_top, &box_low_x)];
+        let hits = recover_stem_chain(&body, name, far, &box_picks).expect("the box's chain alone");
+        assert_eq!(hits.len(), 2);
+        assert!(hits.iter().all(|hit| hit.point.x <= 10. + 1e-9));
+        let with_pyramid = [box_picks[0], box_picks[1], between(&base, &high_x)];
+        assert!(recover_stem_chain(&body, name, far, &with_pyramid).is_none());
     }
 
     #[test]

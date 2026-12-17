@@ -17284,6 +17284,24 @@ pub(crate) fn blend_edges_on(
                     notes.push(format!("edge `{stored}` no longer exists; using the edge that took its place on one of its faces"));
                     continue;
                 }
+                // A saved edge whose face was cut into pieces told apart by other faces since: the
+                // chain between its faces' stems that runs from where the feature's other picks end
+                // (hell.sc Fillet5). Blending every piece moves the error from "reselect", which
+                // the user cannot fix by picking, to the blend's own.
+                let taken: Vec<usize> = idx
+                    .iter()
+                    .filter(|&&j| j != i)
+                    .filter_map(|&j| {
+                        let q = pick(j);
+                        let n = trusted_edge_name(f, j, q)?;
+                        crate::name_lookup::locate_projected_edge(mb, n, q).ok().map(|hit| hit.edge)
+                    })
+                    .collect();
+                if let Some(pieces) = named.and_then(|n| crate::name_lookup::recover_stem_chain(mb, n, p, &taken)) {
+                    out.extend(pieces.iter().map(|hit| (i, off_the_ends(mb, hit.edge, hit.point))));
+                    notes.push(format!("the saved edge `{stored}` now exists as {} pieces; every piece is blended", pieces.len()));
+                    continue;
+                }
                 if collect_lost {
                     lost.push(i);
                     continue;
@@ -17479,11 +17497,16 @@ type Tapered = Vec<(Vec3, kernel::Taper)>;
 /// propagation, the default), saying so and how to blend the picked edges alone.
 fn with_propagation_hint(e: DocError) -> DocError {
     const HINT: &str = " (tangent propagation blended the picked edges' tangent chain with them; with it off, tangent_chain: false, only the picked edges are blended)";
+    with_hint(e, HINT)
+}
+
+/// `e` with `hint` added to its message, where it has one to add to.
+fn with_hint(e: DocError, hint: &str) -> DocError {
     match e {
-        DocError::Kernel(kernel::KernelError::TooLarge(m)) => DocError::Kernel(kernel::KernelError::TooLarge(m + HINT)),
-        DocError::Kernel(kernel::KernelError::Invalid(m)) => DocError::Kernel(kernel::KernelError::Invalid(m + HINT)),
-        DocError::Kernel(e) if e.failed_or_refused() => DocError::Kernel(e.failed_and(HINT)),
-        DocError::Invalid(m) => DocError::Invalid(m + HINT),
+        DocError::Kernel(kernel::KernelError::TooLarge(m)) => DocError::Kernel(kernel::KernelError::TooLarge(m + hint)),
+        DocError::Kernel(kernel::KernelError::Invalid(m)) => DocError::Kernel(kernel::KernelError::Invalid(m + hint)),
+        DocError::Kernel(e) if e.failed_or_refused() => DocError::Kernel(e.failed_and(hint)),
+        DocError::Invalid(m) => DocError::Invalid(m + hint),
         e => e,
     }
 }
@@ -34839,7 +34862,10 @@ fn eval_feature_kind(
             };
             let mut blended = Vec::with_capacity(group_results.len());
             for res in group_results {
-                let BlendGroupOut { ti, nb, edges, used, tapered, middles, group_notes } = res?;
+                // A failed blend still says how its picks were read (a saved edge now found as
+                // pieces, a reference skipped): the warning that would carry it is not kept on error.
+                let BlendGroupOut { ti, nb, edges, used, tapered, middles, group_notes } =
+                    res.map_err(|e| if notes.is_empty() { e } else { with_hint(e, &format!(" (reading the picks: {})", notes.join("; "))) })?;
                 notes.extend(group_notes);
                 reduced |= used.is_some();
                 fitted.extend(used.unwrap_or_else(|| vec![r; edges.len()]));
