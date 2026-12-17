@@ -19311,7 +19311,7 @@ const RUN_ON_CLEAR: f64 = 0.2;
 /// component's bodies in that component's own frame, so a part of another component placed far
 /// away may lie across the column there; cut out of the tools, it carried its edges, and the loose
 /// tolerances of an imported part with them, into the body the hole cuts, and the cut was refused.
-fn hole_run_on(st: &ModelState, plane: &Plane, reach: f64, top: f64, cut: &[String]) -> (f64, Vec<(Body, f64)>) {
+fn hole_run_on(st: &ModelState, plane: &Plane, reach: f64, top: f64, cut: &[String]) -> Result<(f64, Vec<(Body, f64)>)> {
     hole_run_on_clearing(st, plane, reach, top, 0.0, cut)
 }
 
@@ -19320,7 +19320,7 @@ fn hole_run_on(st: &ModelState, plane: &Plane, reach: f64, top: f64, cut: &[Stri
 /// `rise + (lowest - rise) / 2.0` (preserving clearance over the entire entry rise), and nearer
 /// overhanging material is returned to be cut out of the tools. When `piece` touches the entry
 /// point `o` inside `b`, only disconnected overhanging lumps of `b` inside the column are kept.
-fn hole_run_on_clearing(st: &ModelState, plane: &Plane, reach: f64, top: f64, rise: f64, cut: &[String]) -> (f64, Vec<(Body, f64)>) {
+fn hole_run_on_clearing(st: &ModelState, plane: &Plane, reach: f64, top: f64, rise: f64, cut: &[String]) -> Result<(f64, Vec<(Body, f64)>)> {
     // Build the exact column once, only if a body might rise above the entry plane.
     let clearance = std::cell::OnceCell::new();
     let (o, n, x) = (plane.origin, plane.normal(), plane.x);
@@ -19347,7 +19347,7 @@ fn hole_run_on_clearing(st: &ModelState, plane: &Plane, reach: f64, top: f64, ri
             let bounds = more::exact_box(&column);
             Some((column, bounds))
         }) else {
-            return (top, Vec::new());
+            return Ok((top, Vec::new()));
         };
         if more::boxes_apart(&bb, column_box) {
             continue;
@@ -19388,6 +19388,10 @@ fn hole_run_on_clearing(st: &ModelState, plane: &Plane, reach: f64, top: f64, ri
         let found = |reentry_floor: &mut f64| -> Result<Vec<(Body, f64)>> {
             #[cfg(test)]
             cost_tests::count(|c| c.run_on_intersects += 1);
+            #[cfg(test)]
+            if hole_start_tests::refused_at(hole_start_tests::RUN_ON_INTERSECT) {
+                return Err(DocError::Invalid("refused for the test".into()));
+            }
             let Some(piece) = kernel::boolean(&b.body, column, BoolOp::Intersect)? else { return Ok(Vec::new()) };
             // The body being drilled, around the entry point: drilled as before. The entry point
             // lies on the face, or just inside the body under a curved face's rim: the entry face's
@@ -19416,17 +19420,33 @@ fn hole_run_on_clearing(st: &ModelState, plane: &Plane, reach: f64, top: f64, ri
                 }
                 for lump in entry_lumps {
                     let reentry = solidcraft_feature_holes::entry_rise_body::entry_lump_reentry(&lump, o, n, reach, top, slack);
+                    // The test of the refusal below stands in a re-entry over the entry's rise.
+                    #[cfg(test)]
+                    let reentry = if hole_start_tests::refused_at(hole_start_tests::RUN_ON_UPPER) { reentry.or(Some(top)) } else { reentry };
                     if reentry.is_none() {
                         continue;
                     }
                     let upper_lo = rise + slack;
                     if top > upper_lo {
                         let upper_disc = Region2 { outer: Loop2::circle_from(Vec2::ZERO, reach, 0.0), holes: vec![] };
-                        if let Some(upper_col) = kernel::extrude(plane, &[upper_disc], upper_lo, top).ok().and_then(|mut c| c.pop())
-                            && let Ok(Some(upper_piece)) = kernel::boolean(&lump, &upper_col, BoolOp::Intersect)
-                        {
-                            pieces.push(upper_piece);
-                            continue;
+                        // The material over the entry's own rise is protected, or the hole is refused:
+                        // falling through to the re-entry floor below left it in the run-on's way.
+                        let upper = kernel::extrude(plane, &[upper_disc], upper_lo, top)
+                            .and_then(|mut c| c.pop().ok_or_else(|| kernel::KernelError::Failed("the column above the entry's rise came out empty".into())))
+                            .and_then(|upper_col| kernel::boolean(&lump, &upper_col, BoolOp::Intersect));
+                        #[cfg(test)]
+                        let upper = if hole_start_tests::refused_at(hole_start_tests::RUN_ON_UPPER) {
+                            Err(kernel::KernelError::Failed("refused for the test".into()))
+                        } else {
+                            upper
+                        };
+                        match upper {
+                            Ok(Some(upper_piece)) => {
+                                pieces.push(upper_piece);
+                                continue;
+                            }
+                            Ok(None) => {}
+                            Err(e) => return Err(run_on_refusal(&b.name, &e.to_string())),
                         }
                     }
                     if let Some(z_reenter) = reentry
@@ -19445,19 +19465,25 @@ fn hole_run_on_clearing(st: &ModelState, plane: &Plane, reach: f64, top: f64, ri
             }
             Ok(out)
         };
-        let Ok(pieces) = found(&mut reentry_floor) else {
-            // If the boolean failed for a body wholly above `rise`, still keep its run-on below it.
-            let body_z = body_z.or_else(|| kernel::transform_matrix(&b.body, frame).and_then(|t| t.exact_bounds()).ok());
-            if let Some(tz) = body_z
-                && tz.min.z > rise
-            {
-                if tz.min.z >= rise + RUN_ON_CLEAR {
-                    lowest = lowest.min(tz.min.z);
-                } else {
-                    cap_top = cap_top.min(rise + (tz.min.z - rise) * 0.5);
+        let pieces = match found(&mut reentry_floor) {
+            Ok(pieces) => pieces,
+            Err(e) => {
+                // If the boolean failed for a body wholly above `rise`, still keep its run-on below it.
+                let body_z = body_z.or_else(|| kernel::transform_matrix(&b.body, frame).and_then(|t| t.exact_bounds()).ok());
+                match body_z {
+                    Some(tz) if tz.min.z > rise => {
+                        if tz.min.z >= rise + RUN_ON_CLEAR {
+                            lowest = lowest.min(tz.min.z);
+                        } else {
+                            cap_top = cap_top.min(rise + (tz.min.z - rise) * 0.5);
+                        }
+                        continue;
+                    }
+                    // A body reaching down to the face, or one the kernel can't place: leaving it be
+                    // left it unprotected, and the hole's tool cut a pocket in it with no word.
+                    _ => return Err(run_on_refusal(&b.name, &e.to_string())),
                 }
             }
-            continue;
         };
         if reentry_floor.is_finite() {
             if reentry_floor >= rise + RUN_ON_CLEAR {
@@ -19475,7 +19501,16 @@ fn hole_run_on_clearing(st: &ModelState, plane: &Plane, reach: f64, top: f64, ri
         }
     }
     let shortened = if lowest.is_finite() { top.min(rise + (lowest - rise) / 2.0) } else { top };
-    (shortened.min(cap_top), near)
+    Ok((shortened.min(cap_top), near))
+}
+
+/// The refusal of a hole whose run-on can't be told from the material over its start: `body`
+/// may stand in it, and the kernel could not say which part (`cause`), so the tool would cut a
+/// pocket in it. Failing the feature leaves every body as it was.
+fn run_on_refusal(body: &str, cause: &str) -> DocError {
+    DocError::Invalid(format!(
+        "the hole can't leave out the material over its start: finding what of {body} lies in the hole's run-on failed ({cause}), so the hole would cut a pocket in it"
+    ))
 }
 
 /// Whether `n` is a world axis, either way (one component non-zero): a box's extent along it is
@@ -19600,7 +19635,7 @@ fn hole_reach(
     } else {
         let rise = if inside { 0.0 } else { entry_face_rise(st, position, &plane, wide) };
         let column_top = top + rise;
-        let (top, above) = hole_run_on_clearing(st, &plane, wide, column_top, rise, cut);
+        let (top, above) = hole_run_on_clearing(st, &plane, wide, column_top, rise, cut)?;
         (column_top, rise, top, above)
     };
     let bottom = match (depth, from_position) {
@@ -19629,7 +19664,7 @@ fn hole_reach(
     // beyond: a floor ending on that face, which is rarely square to the axis to the last 1e-5 rad,
     // crossed it and the cut left half of it across the exit (#17873).
     let bore_end = match (exits && from_position.is_none()).then(|| Plane::from_normal(at(bottom), dir)).flatten() {
-        Some(exit) => match hole_run_on(st, &exit, r, (size * 0.01).max(0.1), cut) {
+        Some(exit) => match hole_run_on(st, &exit, r, (size * 0.01).max(0.1), cut)? {
             (run, near) if near.is_empty() => bottom - run,
             _ => bottom,
         },
@@ -19665,7 +19700,7 @@ fn hole_reach(
             // As at the entry: clear of a slanted or curved exit face, and never into what lies beyond it.
             let far_rise = entry_face_rise(st, &exit_at, &exit_plane, wide);
             let column = (size * 0.01).max(0.1) + far_rise;
-            let (top, above) = hole_run_on_clearing(st, &exit_plane, wide, column, far_rise, cut);
+            let (top, above) = hole_run_on_clearing(st, &exit_plane, wide, column, far_rise, cut)?;
             Some(FarReach { exit, top, rise: far_rise, above })
         }
         _ => None,
@@ -19990,10 +20025,21 @@ fn hole_tools_reaching(
                 show_mm(fr.exit)
             )));
         }
-        if let Some(far_plane) = Plane::from_normal(exit_at, dir) {
-            tools.extend(leave_out_above(far_tools, &fr.above, false, &far_plane, fr.rise)?);
-        } else {
-            tools.extend(far_tools);
+        let far_plane = Plane::from_normal(exit_at, dir);
+        #[cfg(test)]
+        let far_plane = if hole_start_tests::refused_at(hole_start_tests::FAR_PLANE) { None } else { far_plane };
+        match far_plane {
+            Some(far_plane) => tools.extend(leave_out_above(far_tools, &fr.above, false, &far_plane, fr.rise)?),
+            // Nothing stands over the far face: the seat's tools are whole, as there is nothing to leave out.
+            None if fr.above.is_empty() => tools.extend(far_tools),
+            // Material stands over it, and with no frame to place it in it can't be left out: the
+            // seat's run-on would cut a pocket in it.
+            None => {
+                return Err(DocError::Invalid(
+                    "the hole can't leave out the material over its far side: no frame could be made at the face it comes out of, so the far seat would cut a pocket in it"
+                        .into(),
+                ));
+            }
         }
     }
     Ok(tools)
