@@ -3613,7 +3613,6 @@ mod layout_tests {
     }
 
     #[test]
-    #[ignore = "benchmark: run explicitly with -- --ignored --nocapture"]
     fn bench_sketch_link_layout_scaling() {
         let vertex = |k: usize| {
             let row = k / 100;

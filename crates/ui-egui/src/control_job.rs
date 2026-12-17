@@ -3786,7 +3786,6 @@ mod tests {
     /// third design measures what is left of the check at that point (`settle_feature_checks`).
     /// One untimed design of each size first, then two rounds, the sides in alternate order.
     #[test]
-    #[ignore = "measure: run with --include-ignored"]
     fn measure_window_held_by_an_agent_read_during_feature_checks() {
         const SIZES: [u32; 2] = [40, 60];
         fn ms(d: std::time::Duration) -> f64 {
@@ -4354,7 +4353,6 @@ mod tests {
     /// The median of three runs of each, each on a design of its own, in turns that start with
     /// each in turn.
     #[test]
-    #[ignore = "measurement"]
     fn measure_the_window_held_by_a_measure_first_batch() {
         const HOLES: u32 = 150;
         const CUTS: u32 = 20;

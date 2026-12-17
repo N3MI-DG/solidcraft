@@ -782,7 +782,6 @@ fn a_scene_in_one_dispatch_matches_each_body_on_the_cpu() {
 /// Display meshing of a 400-hole plate (#303's benchmark): reference mesher, plan, CPU and GPU
 /// evaluation. `cargo test --release -p solidcraft-gpu bench_plate -- --ignored --nocapture`.
 #[test]
-#[ignore]
 fn bench_plate() {
     use solidcraft_kernel_api::{Loop2, Plane, Region2, Seg2, Vec2};
     let rect = |w: f64| Loop2 {

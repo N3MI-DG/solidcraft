@@ -223,7 +223,6 @@ fn insert_reads_the_scene_once_for_all_the_holes() {
 /// Prints the scene reads for 25 and 100 holes, before and after.
 /// `cargo test -p solidcraft-engine --lib hole_scene_bench -- --ignored --nocapture`
 #[test]
-#[ignore]
 fn hole_scene_bench() {
     println!("| Scenario | Before | After | Speedup |");
     println!("| --- | --- | --- | --- |");

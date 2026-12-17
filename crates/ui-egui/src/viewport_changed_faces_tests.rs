@@ -109,7 +109,6 @@ fn grouping_cuts_the_comparisons_on_a_large_assembly() {
 
 /// `cargo test -p solidcraft-ui-egui --lib changed_faces_tests::bench -- --ignored --nocapture`
 #[test]
-#[ignore = "prints the counts"]
 fn bench_comparison_counts() {
     println!("| Bodies | Before (name comparisons) | After (key reads) |");
     for n in [100usize, 300, 1000] {

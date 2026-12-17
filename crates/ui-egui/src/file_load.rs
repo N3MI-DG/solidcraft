@@ -4332,7 +4332,6 @@ M30
     /// there when it returns. Every lock is then checked to be this app's, and closing removes them
     /// all. `cargo test -p solidcraft-ui-egui --lib -- file_load::tests::locks_tick_bench --ignored --nocapture`
     #[test]
-    #[ignore]
     fn locks_tick_bench() {
         use solidcraft_engine::io::design_lock;
         const DESIGNS: usize = 16;

@@ -240,7 +240,6 @@ fn a_part_asks_only_its_last_body() {
 
 /// Owners worked out and timeline features indexed per call, before and after.
 #[test]
-#[ignore = "bench: prints the counts"]
 fn bench_active_body_counts() {
     let (mut h, tf, tb) = templates();
     let features: Vec<(u64, u64)> = (1..=400).map(|id| (id, if id > 300 { 7 } else { 0 })).collect();

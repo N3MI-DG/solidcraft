@@ -277,7 +277,6 @@ fn a_pick_and_a_highlight_copy_the_session_once() {
 }
 
 #[test]
-#[ignore = "bench: prints the session copies per pick and highlight"]
 fn bench_interaction_session_copies() {
     let mut app = joint_preview();
     app.fit_view();

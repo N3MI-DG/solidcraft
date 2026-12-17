@@ -300,7 +300,6 @@ fn the_filter_cuts_the_outline_tests_by_a_large_factor() {
 }
 
 #[test]
-#[ignore = "bench: prints operation counts"]
 fn bench_counts() {
     for n in [5, 10, 20] {
         let (before, after, areas) = counts(n);

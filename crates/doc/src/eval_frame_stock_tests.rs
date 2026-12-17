@@ -333,7 +333,6 @@ fn random_frames_match_member_by_member() {
 
 /// Frame layouts and profile resolutions of stock certification, before and after.
 #[test]
-#[ignore = "bench: prints the counts table"]
 fn stock_certification_counts_bench() {
     let rect = json!({"kind": "rect_tube", "width": "40", "height": "40", "wall": "3"});
     let groups = json!([

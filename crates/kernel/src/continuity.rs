@@ -542,7 +542,6 @@ mod tests {
     /// dκ/dt = (x′y‴ − y′x‴) / |B′|³ = 2H / (3L²) and, at ds/dt = 3L, dκ/ds = 2H / (9L³): with
     /// L = H = 10, 2 / 900 per mm².
     #[test]
-    #[ignore = "scx AR-12: continuity reads no G3/G4 across a NURBS face (was: scx gap: Queries — scx_bodyq::continuity reads no curvature rates (G3, G4) across a NURBS face (an extruded spline wall): their drops com...)"]
     fn a_plane_into_a_g2_transition_is_curvature_continuous_but_not_g3() {
         use solidcraft_values::Vec2;
         let v = Vec2::new;
@@ -561,7 +560,6 @@ mod tests {
     /// so d²κ/dt² = (x′y⁗ − y′x⁗) / |B′|³ = 3H / (2L²) and, at ds/dt = 4L, d²κ/ds² = 3H / (32L⁴):
     /// with L = 5, H = 10, 3 / 2000 per mm³.
     #[test]
-    #[ignore = "scx AR-12: continuity reads no G3/G4 across a NURBS face (was: scx gap: Queries — scx_bodyq::continuity reads no curvature rates (G3, G4) across a NURBS face (an extruded spline wall): their drops com...)"]
     fn a_plane_into_a_g3_transition_holds_the_change_of_curvature_but_not_g4() {
         use solidcraft_values::Vec2;
         let mut p = [Vec2::new(0.0, 0.0); solidcraft_values::MAX_BEZIER_CTRL];

@@ -7480,7 +7480,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "scx PF3141: shell of a finished Form with a hole is refused (was: scx PF3141)"]
     fn a_finished_form_with_a_hole_shells_as_it_is() {
         // #24961: its patches' offsets part at each star point, and an edge spans the gap there.
         // "Certify geometry" off, as a new design has it.

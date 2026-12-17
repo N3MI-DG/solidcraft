@@ -521,7 +521,6 @@ fn rounds_and_tangents_keep_their_sides_on_dimension_edits() {
 
 /// The measurement the seed is judged against: without it, LM folds arcs and lines over.
 #[test]
-#[ignore = "measurement: run with --ignored --nocapture"]
 fn rounds_and_tangents_without_the_seed() {
     table(false);
 }

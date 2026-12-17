@@ -3285,7 +3285,6 @@ fn a_window_frame_runs_from_its_logic_to_the_end_of_its_ui() {
 /// bookkeeping only. Alternates frames without and with a watcher, so both sides see the same
 /// machine.
 #[test]
-#[ignore = "measurement"]
 fn measure_the_frame_watcher() {
     use crate::frame_watch::{self, LOOK_MS, Line, STUCK_MS};
     let median = |mut v: Vec<f64>| {

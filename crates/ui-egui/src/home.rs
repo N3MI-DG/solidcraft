@@ -1526,7 +1526,6 @@ mod tests {
     /// Rebuild the shipped pictures from the authoritative sample command scripts.
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
-    #[ignore = "asset authoring: writes assets/samples/exports"]
     fn regenerate_sample_thumbnails() {
         use sha2::{Digest, Sha256};
         assert!(crate::gpu::test_picture_renderer());

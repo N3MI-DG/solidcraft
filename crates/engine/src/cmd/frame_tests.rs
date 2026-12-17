@@ -5525,7 +5525,6 @@ fn a_join_after_a_frame_leaves_its_members_found() {
 /// fit_ends), timed through a full evaluation, which it prints (no time is asserted). Run on demand: `cargo test ...
 /// locost_sized_design_timing -- --ignored --nocapture`.
 #[test]
-#[ignore = "timing check, run on demand"]
 fn locost_sized_design_timing() {
     let mut s = Session::default();
     let frame = |s: &mut Session, name: &str, plane: &str, offset: f64| {

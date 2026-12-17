@@ -2078,7 +2078,6 @@ fn two_designs_evaluated_in_turn_write_out_only_what_changed() {
 /// evaluation: the texts written out, and, once both evaluators are dropped, how many of the
 /// last design's texts are still held (found again with no evaluator).
 #[test]
-#[ignore = "bench"]
 fn bench_fingerprint_texts_of_two_designs() {
     use std::time::Instant;
     let (n, rounds) = (200usize, 6usize);
@@ -5307,7 +5306,6 @@ fn set_box_height(doc: &mut Document, index: usize, height: usize) {
 /// cache, which holds 64 MB of models (each holds a copy of the sheets).
 /// `cargo test -p solidcraft-doc --lib -- cost_tests::sheet_state_digest_cost --ignored --nocapture`
 #[test]
-#[ignore]
 fn sheet_state_digest_cost() {
     let (sheets, boxes) = (40, 7);
     let (mut doc, mut model) = flanged_sheets_and_boxes(sheets, boxes);
@@ -11962,7 +11960,6 @@ fn shared_evaluation_reuses_component_local_threads() {
 /// against `Model::evaluate_shared` placement-only reuse on a 12-component parametric assembly
 /// (each component: Box + Cut + Fillet + Chamfer) driven across 20 motion steps.
 #[test]
-#[ignore]
 fn bench_placement_reuse_parametric() {
     let mut doc = Document::new("12-component parametric assembly");
     let mut comps = Vec::with_capacity(12);
@@ -15151,7 +15148,6 @@ fn cached_feature_replay_clones_carried_bodies_once() {
 /// scaling: builds a 240-body timeline + 40 cuts + 40 joins, plus a 400-body direct helper
 /// micro-benchmark, printing exact wall-clock ms and `body_searches`.
 #[test]
-#[ignore]
 fn bench_multibody_cut_join_eval_scaling() {
     const BLOCKS: usize = 240;
     const CUTS: usize = 40;
@@ -15492,7 +15488,6 @@ fn multi_point_counterbore_hole_batches_per_slot() {
 /// hole patterns on a 6x6 rectangular grid (35 copies = 70 tools) and a 24-copy circular pattern
 /// (23 copies = 46 tools) (#19378).
 #[test]
-#[ignore = "benchmark"]
 fn bench_counterbore_hole_patterns_rect_6x6_and_circular_24() {
     let plate = serde_json::json!({"type": "box", "corner": [0, 0, 0], "length": "160", "width": "160", "height": "10"});
     let rect_hole = serde_json::json!({
@@ -15705,7 +15700,6 @@ fn counterbored_hole_pattern_with_distant_cylindrical_lugs_skips_run_on_intersec
 /// hole pattern on a filleted plate without vs with two non-intersecting cylindrical lugs 15+ mm
 /// away on the same body. Run with `--ignored --nocapture`.
 #[test]
-#[ignore = "benchmark; run with --ignored --nocapture"]
 fn bench_2974_counterbored_hole_pattern_with_distant_cylinders() {
     let run_case = |label: &str, lugs: &[[f64; 2]]| -> (f64, f64, Counts) {
         let mut doc = filleted_plate_with_lugs(lugs);
@@ -16380,7 +16374,6 @@ mod chain_order_tests {
     /// [`SolvedSketch::chain_order`] (`N = 512, 1024`) and [`crate::eval::chain_order`] (`N = 1024, 4096`),
     /// asserting bit-identical outputs. Run with `--release --ignored --nocapture`.
     #[test]
-    #[ignore = "benchmark; run with --ignored --nocapture"]
     fn bench_chain_order_ab() {
         let median_ms = |mut samples: [f64; 3]| -> f64 {
             samples.sort_by(f64::total_cmp);
@@ -17066,7 +17059,6 @@ mod placement_component_table {
     /// The timeline searches of the proof, for the table and before it, on designs of n blocks
     /// and n cuts in one part.
     #[test]
-    #[ignore = "bench: prints the proof's timeline searches"]
     fn bench_28620_placement_proof_searches() {
         println!("| blocks and cuts | before | after |");
         println!("|---:|---:|---:|");
@@ -17715,7 +17707,6 @@ pub(in crate::eval) mod construction_state {
     /// Bodies placed by an evaluation of root datums on placed parts, before and after #28144.
     /// `cargo test -p solidcraft-doc --lib eval::cost_tests::construction_state -- --ignored --nocapture`
     #[test]
-    #[ignore = "bench: prints the bodies placed before and after"]
     fn bench_root_datums_on_placed_parts() {
         println!("| Scenario | Before | After | Speedup |");
         println!("|---|---|---|---|");
@@ -18201,7 +18192,6 @@ fn adopting_a_saved_model_writes_the_body_offsets_once_however_many_sketches_rea
 
 /// `cargo test -p solidcraft-doc --lib adopt_cost_ -- --ignored --nocapture`
 #[test]
-#[ignore]
 fn adopt_cost_offsets() {
     for (blocks, sketches) in [(100, 100), (300, 300)] {
         let (written, adopt_ms, write_ms) = adopt_offsets_written(blocks, sketches);
@@ -18424,7 +18414,6 @@ fn a_feature_that_leaves_a_sheet_as_it_was_shares_it() {
 /// sheet held as a copy of its own (a state's sheet at an address no earlier state's sheet has),
 /// the JSON size of those copies, and a clone of the last state.
 #[test]
-#[ignore = "measurement: cargo test -p solidcraft-doc --lib -- sheets_held_by_the_timeline_cost --ignored --nocapture"]
 fn sheets_held_by_the_timeline_cost() {
     let (sheets, boxes) = (10, 100);
     let start = std::time::Instant::now();
@@ -18521,7 +18510,6 @@ fn a_thinned_model_keys_its_features_only_where_it_caches_them() {
 /// Opening a saved model of many bodies missing one state: the cache keys worked out and the
 /// time taken, for a state missing halfway and one missing just before the final state.
 #[test]
-#[ignore = "benchmark: run explicitly with -- --ignored --nocapture"]
 fn thinned_model_opening_cost() {
     let n = 240;
     for unkept in [n / 2, n - 2] {

@@ -2652,7 +2652,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    #[ignore = "benchmark: run explicitly with -- --ignored --nocapture"]
     fn bench_threemf_parse_large_mesh() {
         use std::hint::black_box;
         use std::time::Instant;

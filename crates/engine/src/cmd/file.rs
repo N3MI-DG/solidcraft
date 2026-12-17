@@ -12365,7 +12365,6 @@ Shape { geometry Box { size 2 2 2 } }",
     /// A+B benchmark for Issue #22667: cold vs warm open + exact_bounds + measure_mass on the
     /// multi-face `plate_100_holes.step` fixture.
     #[test]
-    #[ignore = "benchmark: run explicitly with -- --ignored --nocapture"]
     fn bench_step_content_cache_cold_vs_warm() {
         use sha2::Digest as _;
         use std::time::Instant;

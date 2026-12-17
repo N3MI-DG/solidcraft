@@ -177,7 +177,6 @@ fn pruning_cuts_the_segment_distances_a_great_deal() {
 }
 
 #[test]
-#[ignore = "prints the segment distances before and after"]
 fn bench_counts() {
     let shape = loose_coil();
     for diameter in [1.0, 4.0, 8.0] {

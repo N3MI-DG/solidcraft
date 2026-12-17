@@ -7263,7 +7263,6 @@ mod tests {
     /// wall time per call on each: the scan as it was and as it is, alternated `RUNS` times. Run with
     /// `cargo test --profile profiling -p solidcraft-doc --lib sheet_surface_features::tests::bench_corner -- --ignored --nocapture`.
     #[test]
-    #[ignore = "benchmark; run with --ignored --nocapture"]
     fn bench_corner_join_source_lookups() {
         const RUNS: usize = 5;
         const CALLS: u32 = 1000;

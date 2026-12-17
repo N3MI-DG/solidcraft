@@ -1670,7 +1670,6 @@ mod byte_regressions {
     }
 
     #[test]
-    #[ignore = "bench for #25225: arc-fitted DXF export and the flat pattern, sampled against proved fits"]
     fn bench_arc_fit_sampled_against_proved() {
         let median = |mut ms: Vec<f64>| {
             ms.sort_by(f64::total_cmp);

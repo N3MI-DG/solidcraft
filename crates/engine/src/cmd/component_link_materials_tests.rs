@@ -181,7 +181,6 @@ fn median(times: &[f64]) -> f64 {
 /// (digests, evaluations), takes the old and the new paths in alternating order, and the median
 /// of the rounds is printed with how many rounds the new paths were faster in.
 #[test]
-#[ignore = "bench, run on its own with --ignored --nocapture"]
 fn bench_update_links_with_linked_materials() {
     const ROUNDS: usize = 5;
     let timed = |s: &mut Session, old: bool| {

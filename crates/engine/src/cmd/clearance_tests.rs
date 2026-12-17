@@ -2350,7 +2350,6 @@ fn a_grid_of_bodies_looks_at_far_fewer_bodies() {
 }
 
 #[test]
-#[ignore = "bench: prints the counts before and after"]
 fn nearest_lists_bench() {
     println!("| Scenario | Before | After | Speedup |");
     println!("|---|---|---|---|");
@@ -2462,7 +2461,6 @@ fn fingerprint(text: &str) -> u64 {
 /// spheres 0.3 mm apart (near), the pair cache emptied before each call. Prints the time per call
 /// and a fingerprint of the answer (overlaps, near, unchecked), which must not change.
 #[test]
-#[ignore = "bench: prints the clearance time and the answer's fingerprint"]
 fn clearance_mesh_walks_bench() {
     let mut s = Session::default();
     for k in 0..6 {

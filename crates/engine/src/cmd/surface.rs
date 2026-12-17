@@ -2392,7 +2392,6 @@ mod tests {
     /// On the -x side (45 between the faces) it turns through 3 pi/4: area 15 pi, set back
     /// 2 (sqrt 2 + 1). An equal chamfer of 2 on the +x side is a strip 2 * 2 sin(67.5 deg) wide.
     #[test]
-    #[ignore = "scx PF5009: fillet/chamfer of a sheet-on-solid edge: a face bounds no material (was: scx gap: scx_blend plan of a round of radius 2 between the sheet T (surface.extrude of the line (-5,-5)-(10,10) on XZ, 10 symmetric) and...)"]
     fn surface_fillet_and_chamfer_at_45_degrees_to_a_solid_face() {
         let mk = || {
             let mut s = Session::default();

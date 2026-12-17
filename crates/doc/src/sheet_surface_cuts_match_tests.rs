@@ -682,7 +682,6 @@ fn the_index_cuts_the_tests_on_a_realistic_panel() {
 
 /// `cargo test -p solidcraft-doc --lib sheet_surface_cuts::match_tests::bench -- --ignored --nocapture`
 #[test]
-#[ignore]
 fn bench() {
     println!("| Scenario | Before | After | Speedup |");
     println!("|---|---|---|---|");

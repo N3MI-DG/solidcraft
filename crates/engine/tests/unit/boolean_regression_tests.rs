@@ -3699,7 +3699,6 @@ fn a_loft_of_arches_offset_to_97_and_193_points_runs_foot_to_foot_and_cuts_its_l
 /// warnings on the intersection curves (Bad CurveCusp, Bad CurveKink)
 /// ([T-69](https://tickets.solidcraft.io/t/69), #14150).
 #[test]
-#[ignore = "scx PF5017: crossed hollow twisted vanes: a section ends at no merged point (was: scx bug: scx_boolean::boolean(Vane, Vane (2), Union) of two crossed hollow twisted vanes (3 mm thickened ruled loft of two 40 mm lines a...)"]
 fn crossed_hollow_twisted_vanes_join() {
     let mut s = crate::session();
     for (command, params) in [
@@ -3835,7 +3834,6 @@ fn a_twisted_strip_joins_its_turned_copy_through_the_end_faces_branch_point() {
 /// "no radial sector of the edge takes the new edge use"
 /// ([T-73](https://tickets.solidcraft.io/t/73)). Both cut orders must give the same volume.
 #[test]
-#[ignore = "scx PF4758: torus x cylinder tangent meet has no closed form (was: scx gap: scx_boolean::boolean(body, revolve cut, Subtract): 'operand 0 f9 (torus) and operand 1 f0 (cylinder) meet in no closed form yet:...)"]
 fn two_sided_revolve_cut_tangent_to_a_bore_matches_the_other_order() {
     let revolve = json!({"sketch": "S", "profiles": [{"curves": ["c1"]}], "axis": "l4", "angle": "90 deg", "angle2": "90 deg", "operation": "cut", "targets": ["Cube"]});
     let sketch = |s: &mut Session| {
@@ -4320,7 +4318,6 @@ fn own_process_leaked_env_does_not_hang_or_drop_isolation() {
 }
 
 #[test]
-#[ignore]
 fn own_process_probe_when_ignored() {
     let Some(own) = in_own_process("unit::boolean_regression_tests::own_process_probe_when_ignored") else {
         println!("ignored-parent");

@@ -416,7 +416,6 @@ fn gradient(side: u32) -> [Vec<u8>; 2] {
 /// The timing probe for the sheet page's image pixels (#18413): a decode, then the rows of a
 /// 100 mm and a 250 mm square at 300 dpi, for 1000², 4000² and 8000² files. Run by hand, `--ignored`.
 #[test]
-#[ignore = "a timing probe, run by hand"]
 fn probe_image_pixel_times() {
     for side in [1000, 4000, 8000] {
         for (format, bytes) in ["png", "jpeg"].into_iter().zip(gradient(side)) {

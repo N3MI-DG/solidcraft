@@ -305,7 +305,6 @@ fn a_real_body_answers_as_before() {
 }
 
 #[test]
-#[ignore = "bench: prints the counts before and after"]
 fn bench_edge_sides_counts() {
     // 48 faces of 800 triangles: 38 400 triangles, a part with a few curved faces.
     let m = patches(48, 20);

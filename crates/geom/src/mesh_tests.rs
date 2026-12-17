@@ -288,7 +288,6 @@ fn the_tree_tests_far_fewer_triangles_than_the_scan() {
 }
 
 #[test]
-#[ignore = "bench: cargo test -p solidcraft-geom --lib mesh::tests::bench -- --ignored --nocapture"]
 fn bench() {
     let (lo, hi) = (Vec3::new(0.0, 0.0, 0.0), Vec3::new(100.0, 60.0, 20.0));
     let mut rng = Lcg(28136);

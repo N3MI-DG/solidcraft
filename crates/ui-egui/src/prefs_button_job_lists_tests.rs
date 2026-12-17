@@ -234,7 +234,6 @@ fn a_held_job_picked_in_the_shared_rows_is_saved() {
 /// Prints the counts per frame of the Enterprise's Buttons table:
 /// `cargo test -p solidcraft-ui-egui --lib prefs::button_job_lists_tests -- --ignored --nocapture`.
 #[test]
-#[ignore = "bench: prints the counts"]
 fn bench_button_job_lists() {
     const FRAMES: usize = 20;
     let mut h = buttons_page(ENTERPRISE);

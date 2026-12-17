@@ -217,7 +217,6 @@ fn a_dragged_corner_still_follows_the_pointer_on_the_plane() {
 }
 
 #[test]
-#[ignore = "bench: prints the bytes copied before and after"]
 fn bench_on_plane_copies() {
     let calls = 120;
     println!("| Scenario | Before | After | Speedup |");

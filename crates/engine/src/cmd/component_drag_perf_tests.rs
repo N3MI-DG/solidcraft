@@ -376,7 +376,6 @@ fn a_drag_stops_at_the_cap_on_the_chain() {
 }
 
 #[test]
-#[ignore = "prints the counts: cargo test -p solidcraft-engine --lib component_drag::perf_tests::bench -- --ignored --nocapture"]
 fn bench_five_thousand_placements_a_thousand_joints() {
     let (before, after) = counts(5000, 988, 12);
     println!("| Scenario | Before | After | Speedup |");

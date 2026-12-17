@@ -3365,7 +3365,6 @@ fn measure_of_a_body_with_many_faces() {
 /// The time it takes (run alone, the suite's other tests share the machine):
 /// `cargo test --release -p solidcraft-kernel perf_measure_5000_faces -- --ignored`.
 #[test]
-#[ignore]
 fn perf_measure_5000_faces() {
     let pts: Vec<Vec2> = (0..5000)
         .map(|i| {
@@ -4846,7 +4845,6 @@ fn bulged_box_of(n: usize) -> Body {
 /// Each result's native B-rep encoding is written to `EVAL_BENCH_DUMP` (a directory) when that is set, to
 /// compare builds byte for byte; `EVAL_BENCH_ONLY=<case>` runs one case (for `perf stat`).
 #[test]
-#[ignore = "timing harness; run with --profile profiling -- --ignored --nocapture"]
 fn bench_nurbs_heavy_ops() {
     let dump = std::env::var_os("EVAL_BENCH_DUMP").map(std::path::PathBuf::from);
     let reps: usize = std::env::var("EVAL_BENCH_REPS").ok().and_then(|r| r.parse().ok()).unwrap_or(5);

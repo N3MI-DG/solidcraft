@@ -416,7 +416,6 @@ fn a_few_picks_are_still_searched_for() {
 }
 
 #[test]
-#[ignore = "bench: prints the curves visited before and after #28124"]
 fn bench_menu_over_a_dense_sketch() {
     let n = 10_000;
     let sketch = drawing(n, &mut Rng(3), &lines_and_circles);

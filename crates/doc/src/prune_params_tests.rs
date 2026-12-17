@@ -266,7 +266,6 @@ fn lookups_drop_by_a_large_factor() {
 /// list against membership tests in the set, each of which hashes the name. Building the list or
 /// the set is not counted.
 #[test]
-#[ignore = "prints the counts"]
 fn bench_prune_counts() {
     println!("| Scenario | Before | After | Operations ratio (not time) |");
     println!("|---|---|---|---|");

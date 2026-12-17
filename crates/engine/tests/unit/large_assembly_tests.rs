@@ -105,7 +105,6 @@ fn generated_assembly_opens_with_every_body_in_place() {
 
 /// Open-phase timings of a generated assembly (`SOLIDCRAFT_BENCH_PARTS` parts, default 200).
 #[test]
-#[ignore = "benchmark: run with --release --ignored --nocapture"]
 fn bench_generated_assembly() {
     let parts = std::env::var("SOLIDCRAFT_BENCH_PARTS").ok().and_then(|v| v.parse().ok()).unwrap_or(200);
     let bytes = solidcraft_io::write_design(&generated_assembly(parts)).unwrap();

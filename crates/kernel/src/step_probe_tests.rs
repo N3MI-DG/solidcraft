@@ -27,7 +27,6 @@ fn named(e: &scx_step::BuildError) -> String {
 }
 
 #[test]
-#[ignore = "probe: set SC_STEP_PROBE and SC_STEP_PROBE_OUT"]
 fn step_probe() {
     let Some(path) = std::env::var_os("SC_STEP_PROBE") else { return };
     let out_path = std::env::var_os("SC_STEP_PROBE_OUT").unwrap();
@@ -113,7 +112,6 @@ fn step_probe() {
 /// `SC_G2_SHEET=<sheet.scx.txt> SC_G2_EDGES=<edge ids, comma separated> SC_G2_OUT=<dir>`;
 /// optional `SC_G2_SECS` (cap per call, default 300).
 #[test]
-#[ignore = "probe: set SC_G2_SHEET, SC_G2_EDGES and SC_G2_OUT"]
 fn g2_stitch_probe() {
     let Some(sheet) = std::env::var_os("SC_G2_SHEET") else { return };
     let out = std::path::PathBuf::from(std::env::var_os("SC_G2_OUT").unwrap());

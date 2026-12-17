@@ -6876,7 +6876,6 @@ fn a_draft_on_a_pocket_wall_beside_rounds_never_fails_with_a_bare_status() {
 /// 36140.077 mm³. Still the three faces. It was refused: "a drafted face is neither a plane nor
 /// a cone or cylinder".
 #[test]
-#[ignore = "scx PF5002: draft of a periodic fit-spline wall: net not certified (was: scx gap: draft 3 deg of the periodic fit spline wall of a 20 mm prism about XY: 'a swept face's drafted wall's net is not certified'; 119...)"]
 fn a_spline_sides_draft_narrows_each_section_by_its_inward_offset() {
     let mut s = Session::default();
     run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Outline"}));

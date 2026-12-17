@@ -508,7 +508,6 @@ fn a_trim_drag_copies_nothing() {
 
 /// `cargo test -p solidcraft-engine --lib trim_drag_dry_run_bench -- --ignored --nocapture`
 #[test]
-#[ignore]
 fn trim_drag_dry_run_bench() {
     let ratio = |before: usize, after: usize| if after == 0 { "∞".to_string() } else { format!("{:.1}x", before as f64 / after as f64) };
     let mut rows = Vec::new();

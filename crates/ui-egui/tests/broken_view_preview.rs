@@ -14,7 +14,6 @@ use std::collections::HashMap;
 /// Capture the actual Drawing workspace with the same rail before and after the edit.
 /// Run explicitly for PR evidence. The workspace interaction tests exercise the clicks in CI.
 #[test]
-#[ignore = "renders full Drawing workspace images for review"]
 fn render_saved_broken_view_on_sheet() {
     use serde_json::json;
     let mut h = Harness::new();

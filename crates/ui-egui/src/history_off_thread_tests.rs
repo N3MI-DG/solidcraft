@@ -1304,7 +1304,6 @@ fn a_parameter_sweep_and_a_machinability_check_read_a_copy_off_the_window_thread
 /// many holes, and while it checks the plate's machinability: the longest frame until the reply.
 /// Run with `--ignored --nocapture` in a `profiling` build.
 #[test]
-#[ignore = "a measure, not a check"]
 fn bench_the_window_during_an_agents_sweep() {
     for n in [6, 12] {
         let (mut h, tx) = agent_harness();

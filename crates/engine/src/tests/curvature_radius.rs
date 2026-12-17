@@ -36,7 +36,6 @@ fn default_curvature_radius_makes_no_moved_mesh() {
 /// the moved meshes it made and the process's resident growth. Run with
 /// `--ignored --nocapture`.
 #[test]
-#[ignore = "manual memory measurement"]
 fn curvature_radius_memory() {
     let resident_mb = || {
         let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();

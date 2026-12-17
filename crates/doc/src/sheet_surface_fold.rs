@@ -1296,7 +1296,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "bench: prints the pairs of edges tested before and after #28138"]
     fn bench_twins_pairs_tested() {
         println!("| Scenario | Before | After | Speedup |");
         println!("|---|---|---|---|");

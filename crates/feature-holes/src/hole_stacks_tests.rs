@@ -748,7 +748,6 @@ mod real_walls {
     /// [0, 2]. The kernel decides a real body's face parameterisation, so no body with the
     /// parameters swapped can be built; the unswapped half is `a_round_hole_is_one_bore_with_its_extent`.
     #[test]
-    #[ignore = "scx gap: no body from loose faces: a cylinder face with its (u, v) parameters swapped cannot be built through the kernel"]
     fn circular_rims_give_depth_in_either_face_parameter_order() {}
 }
 
@@ -1197,7 +1196,6 @@ mod parity {
     /// Prints the counts before and after on a realistic input:
     /// `cargo test --profile profiling -p solidcraft-feature-holes --lib -- --ignored --nocapture hole_stacks`.
     #[test]
-    #[ignore = "bench: prints comparison counts"]
     fn bench_hole_stacks_comparison_counts() {
         let (n, o) = pairing_counts(&sheet(400, 100));
         println!("pairing (400 split holes + 100 slots, 1000 partial walls): one_cylinder {} -> {}, slot_of {} -> {}", o[0], n[0], o[1], n[1]);

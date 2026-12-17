@@ -311,7 +311,6 @@ fn the_sweep_tests_far_fewer_box_pairs_on_a_long_outline() {
 
 /// `cargo test -p solidcraft-sketch --lib --profile profiling -- --ignored --nocapture crossings_bench`
 #[test]
-#[ignore]
 fn crossings_bench() {
     for (name, coords, boxes) in [
         ("long outline, 2000 boxes", long_wave(60, 7), 2000),

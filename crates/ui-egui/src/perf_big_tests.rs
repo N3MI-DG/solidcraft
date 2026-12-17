@@ -481,7 +481,6 @@ fn open(path: &std::path::Path, t: &mut Timing) -> Harness {
 
 /// `cargo xtask perf-big`: the whole benchmark, printed as a table.
 #[test]
-#[ignore = "a benchmark: cargo xtask perf-big"]
 fn perf_big() {
     let scale = solidcraft_engine::geom::env::var("PERF_BIG_SCALE").and_then(|v| v.parse::<f64>().ok()).unwrap_or(1.2);
     let (cached, plain, built, count) = designs(scale);

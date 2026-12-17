@@ -7618,7 +7618,6 @@ fn supersampling_is_scene_linear_premultiplied_and_exact_coverage_rounds_up() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-#[ignore = "manual native renderer timing probe; run alone with --ignored --nocapture"]
 fn cpu_parallel_timing_probe() {
     use sha2::{Digest, Sha256};
     let mut reference = None;

@@ -243,7 +243,6 @@ fn a_shared_source_that_fails_fails_every_link_alike() {
 /// on the old paths and the new ones. The counts are what it measures; the times are only
 /// indicative.
 #[test]
-#[ignore = "bench: prints the counts before and after"]
 fn bench_update_links_of_many_links() {
     for links in [10usize, 50, 200] {
         let dir = scratch(&format!("bench-{links}"));
@@ -538,7 +537,6 @@ fn thinned_cache_final_only_pins_legacy_unpinned_body_names_like_full_path() {
 }
 
 #[test]
-#[ignore]
 fn bench_thinned_cache_linked_load_ab() {
     let source = build_synthetic_multi_feature_assembly(4);
     let thinned_bytes = thinned_sc_bytes(&source);
@@ -1122,7 +1120,6 @@ mod digests_keep {
 
     /// `cargo test -p solidcraft-engine --lib cmd::component_link::reads_tests::digests_keep::bench -- --ignored --nocapture`
     #[test]
-    #[ignore = "prints the counts; run by hand"]
     fn bench() {
         let dir = tempfile::tempdir().unwrap();
         let (mut s, written) = assembly(dir.path(), 12);

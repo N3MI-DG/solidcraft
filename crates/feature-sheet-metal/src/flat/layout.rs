@@ -2559,7 +2559,6 @@ mod tests {
     /// predicate was asked about and the calls of `meetings`, before the sweep and after.
     /// `cargo test --profile profiling -p solidcraft-feature-sheet-metal --lib -- --ignored --nocapture crossings_count`
     #[test]
-    #[ignore = "prints counts; run by hand"]
     fn crossings_count_before_and_after_on_a_long_unfolding() {
         for n in [100_usize, 400, 1600] {
             // A zigzag of n teeth along x, and the chain of the next piece, a tooth out of step,

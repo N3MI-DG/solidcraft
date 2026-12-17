@@ -323,7 +323,6 @@ mod slabs {
     /// and offset by 1e-7 to 2e-6 mm, the index against the full scan to the last bit under
     /// every budget. Loose, tilted and sub-resolution faces are no closed solid.
     #[test]
-    #[ignore = "scx gap: no body from loose faces: random soups of loose, tilted and sub-resolution rectangles cannot be built through the kernel"]
     fn the_plane_index_answers_as_the_full_scan_on_random_bodies() {}
 
     /// Test change: main's two loose squares are the top and bottom of a 10 mm box 1.5 mm tall
@@ -345,7 +344,6 @@ mod slabs {
     /// one. Both are thinner than scx's resolution (1e-5 mm, `scx_num::consts::ZONE_DEFAULT`), so
     /// neither can be a body.
     #[test]
-    #[ignore = "scx gap: no body from loose faces: walls 1e-6 and 2e-6 mm thick are below scx's 1e-5 mm resolution"]
     fn a_wall_of_the_levels_width_is_none() {}
 
     /// Test change: main's two loose squares facing each other 1 mm apart are here the jaws of a
@@ -372,7 +370,6 @@ mod slabs {
     /// other, and three squares facing the same way, two of them coincident. Its third case, faces
     /// facing each other across air, is `faces_facing_each_other_across_air_are_no_wall`.
     #[test]
-    #[ignore = "scx gap: no body from loose faces: coincident faces, and faces facing the same way over each other, are no closed solid"]
     fn coincident_and_inverted_faces_are_no_wall() {}
 
     /// A block 0.01 wide (along `across`, horizontal), 0.01 deep and about 0.005 tall: the
@@ -544,7 +541,6 @@ mod slabs {
     }
 
     #[test]
-    #[ignore = "benchmark: run explicitly with -- --ignored --nocapture"]
     fn bench_pair_counts_on_a_pocketed_plate() {
         for (nx, ny) in [(10, 10), (20, 20), (30, 30)] {
             let body = pocketed(nx, ny, 10.0, 1.0, 4.0);
@@ -723,7 +719,6 @@ mod slabs {
     /// the gap pass against the reference to the last bit. Loose, tilted and sub-resolution faces
     /// are no closed solid.
     #[test]
-    #[ignore = "scx gap: no body from loose faces: random soups of loose, tilted and sub-resolution rectangles cannot be built through the kernel"]
     fn the_gap_pass_answers_as_before_on_random_bodies() {}
 
     /// Test change: main's grooves were loose pairs of wall rectangles; here they are cut into a
@@ -760,6 +755,5 @@ mod slabs {
     /// so no ray that is not blocked is clear air: no gaps, and the pass says it could not check.
     /// A loose face through the grooves' air is no part of a closed solid.
     #[test]
-    #[ignore = "scx gap: no body from loose faces: a loose torus face spanning the grooves cannot be built through the kernel"]
     fn a_face_no_ray_can_test_leaves_the_gaps_unproven_as_before() {}
 }

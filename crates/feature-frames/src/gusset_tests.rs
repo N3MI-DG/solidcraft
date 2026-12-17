@@ -192,7 +192,6 @@ fn predicate_calls_drop_by_a_large_factor() {
 
 /// Prints the predicate counts before and after on a shuffled ring: `--ignored --nocapture`.
 #[test]
-#[ignore = "bench: prints counts"]
 fn bench_chain_counts() {
     for n in [500, 2000, 8000] {
         let mut rng = Lcg(9);

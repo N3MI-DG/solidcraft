@@ -1843,7 +1843,6 @@ mod tests {
     /// before). `SOLIDCRAFT_BENCH_STEP=<file.step> cargo test --profile profiling -p solidcraft-engine
     /// --lib recovery::tests::bench_recovery_copy_of_a_large_import -- --ignored --nocapture`
     #[test]
-    #[ignore]
     fn bench_recovery_copy_of_a_large_import() {
         use sha2::{Digest, Sha256};
         let Some(step) = std::env::var_os("SOLIDCRAFT_BENCH_STEP") else {

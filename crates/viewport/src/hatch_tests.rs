@@ -317,7 +317,6 @@ fn the_counts_fall_a_great_deal() {
 }
 
 #[test]
-#[ignore = "prints the counts before and after on a realistic cut"]
 fn bench_counts() {
     for (c, r) in [(4, 3), (8, 6), (16, 12)] {
         let (old, new) = same(&plate_with_pins(c, r), Vec3::Z);

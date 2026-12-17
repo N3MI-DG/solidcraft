@@ -11247,7 +11247,6 @@ fn raw_tiny_scroll_uses_real_card_layer_and_uncovered_content_gap_stays_navigabl
 }
 
 #[test]
-#[ignore = "opt-in resolver measurement; root records machine/profile after source review"]
 fn host_resolver_measurement_exercise_for_twenty_four_panels() {
     use std::hint::black_box;
     use std::time::Instant;

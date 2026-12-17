@@ -84,7 +84,6 @@ fn after_changes(n: usize) -> (usize, f64, f64) {
 }
 
 #[test]
-#[ignore = "PERF: cargo test --profile profiling -p solidcraft-ui-egui --lib browser::change_perf_tests -- --ignored --nocapture --test-threads 1"]
 fn frame_after_a_change_on_large_assemblies() {
     for n in [250, 500, 1000] {
         let (bodies, frame, rest) = after_changes(n);

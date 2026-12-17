@@ -219,7 +219,6 @@ fn a_frame_that_changes_nothing_copies_nothing() {
 /// Entries `apply_policy` copies over `FRAMES` frames with `K` approvals and 20 plugins turned off,
 /// when nothing changes and when one approval changes every tenth frame.
 #[test]
-#[ignore = "bench, run on its own with --ignored --nocapture"]
 fn bench_apply_policy_entries_copied() {
     const FRAMES: usize = 1000;
     let base = std::env::temp_dir().join("sc-plugin-policy-bench");

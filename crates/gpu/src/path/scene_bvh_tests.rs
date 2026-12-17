@@ -329,7 +329,6 @@ fn prepared_scene_cache_key_hit_miss_eviction_and_clear() {
 }
 
 #[test]
-#[ignore = "manual sequential vs parallel 16-bin SAH BVH benchmark"]
 fn bench_wt94_bvh_parallel_build() {
     // 256x256x2 = 131,072 triangles: representative mid-size CAD assembly mesh.
     let source = sphere_triangles(256, 256);

@@ -223,7 +223,6 @@ fn field_values_match_the_evaluation_of_every_parameter_to_the_bit() {
 /// The time of a field naming a parameter of a large design, evaluated as on every frame.
 /// `cargo test -p solidcraft-doc --lib -- param_lookup_tests::time_a_field_naming_a_parameter --ignored --nocapture`
 #[test]
-#[ignore = "timing, run by hand"]
 fn time_a_field_naming_a_parameter() {
     let mut doc = Document::new("Large");
     doc.params = (0..3000).map(|i| param(&format!("p{i}"), &format!("{} mm", i % 97 + 1), "mm")).collect();

@@ -8179,7 +8179,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "bench: cargo test -p solidcraft-doc --lib midsurface::tests::bench_round_joints_asks -- --ignored --nocapture"]
     fn bench_round_joints_asks() {
         let scenarios: Vec<(&str, Body)> = vec![
             ("tube on plate", tube_on_plate()),

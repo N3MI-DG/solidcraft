@@ -224,7 +224,6 @@ fn the_grid_matches_far_fewer_pieces() {
 /// Prints the match counts before and after on a realistic scene: `cargo test -p solidcraft-feature-mesh-fit --lib
 /// --profile profiling chain_counts -- --ignored --nocapture`.
 #[test]
-#[ignore]
 fn chain_counts() {
     for (runs, len) in [(20, 6), (100, 8), (400, 8), (1000, 6)] {
         let (before, after) = counts(runs, len);

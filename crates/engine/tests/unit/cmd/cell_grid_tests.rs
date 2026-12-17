@@ -445,7 +445,6 @@ fn a_raised_cell_that_bridges_two_plates_joins_them() {
 /// Run by hand, on a quiet machine: `cargo test --profile ci -p solidcraft-engine cell_grid_speed -- --ignored --nocapture`.
 /// `CELL_GRID_SPEED=cols x rows,...` (for example `16x16,45x44`) picks other grids.
 #[test]
-#[ignore = "timing: run by hand"]
 fn cell_grid_speed() {
     let spec = std::env::var("CELL_GRID_SPEED").unwrap_or_else(|_| "16x16,22x23,32x31".into());
     for grid in spec.split(',') {
@@ -470,7 +469,6 @@ fn cell_grid_speed() {
 /// Cuts hexagons of 5 mm through a 3 mm plate, from a few to about 300, and prints what it took.
 /// Run by hand, on a quiet machine: `cargo test --profile ci -p solidcraft-engine cell_grid_hex_speed -- --ignored --nocapture`.
 #[test]
-#[ignore = "timing: run by hand"]
 fn cell_grid_hex_speed() {
     for side in [40.0, 70.0, 100.0, 140.0] {
         let mut s = plate(side, 3.0);

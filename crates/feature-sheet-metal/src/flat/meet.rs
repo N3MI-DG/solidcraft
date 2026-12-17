@@ -327,7 +327,6 @@ mod tests {
     /// of lines the predicate was asked about, before the sweep and after.
     /// `cargo test --profile profiling -p solidcraft-feature-sheet-metal --lib -- --ignored --nocapture shared_edges_count`
     #[test]
-    #[ignore = "prints counts; run by hand"]
     fn shared_edges_count_before_and_after_on_a_long_unfolding() {
         let z = zone(Vec2::ZERO, Vec2::new(1.0, 0.0));
         for n in [50_usize, 200, 800] {

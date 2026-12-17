@@ -413,7 +413,6 @@ fn placing_many_looks_through_the_design_once() {
 /// run up to 20 000 placements; its count for more is the sum it makes (one pass over the design
 /// for each placement).
 #[test]
-#[ignore = "bench: prints the counts"]
 fn bench_occurrences_visited() {
     println!("| Scenario | Before | After | Speedup |");
     println!("|---|---|---|---|");

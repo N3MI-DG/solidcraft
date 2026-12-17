@@ -1691,7 +1691,6 @@ fn a_weld_with_no_symbol_keeps_no_tie() {
 /// them forgotten each time: `cargo test -p solidcraft-ui-egui --lib weld_symbols_bench -- --ignored
 /// --nocapture`. Run it in a `profiling` build for times that mean something.
 #[test]
-#[ignore = "a measure, not a check"]
 fn weld_symbols_bench() {
     const WELDS: usize = 100;
     const ROUNDS: usize = 5;

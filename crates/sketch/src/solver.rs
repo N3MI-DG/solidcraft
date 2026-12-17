@@ -6509,7 +6509,6 @@ mod touch_index_tests {
     }
 
     #[test]
-    #[ignore = "benchmark: run explicitly with -- --ignored --nocapture"]
     fn bench_sketch_solver_touch_point_scaling() {
         use std::time::Instant;
 

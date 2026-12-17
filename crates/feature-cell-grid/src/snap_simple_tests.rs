@@ -390,7 +390,6 @@ fn a_loop_that_fails_late_still_fails() {
 
 /// `cargo test -p solidcraft-feature-cell-grid --profile goldens --lib bench_simple_pairs -- --ignored --nocapture`
 #[test]
-#[ignore = "prints counts for the review"]
 fn bench_simple_pairs() {
     let mut rng = Rng(1);
     for n in [200, 800, 3000] {

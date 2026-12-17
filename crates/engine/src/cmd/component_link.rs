@@ -12972,7 +12972,6 @@ mod tests {
     /// `--release` A+B benchmark comparing cold full evaluation of a multi-feature errored linked
     /// `.sc` design against (B1) saved-cache fast-fail and (B2) repeated negative-cache hits.
     #[test]
-    #[ignore]
     fn bench_errored_linked_design_fast_fail_ab() {
         let _failed_guard = FAILED_DESIGN_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("solidcraft-bench-errored-link-{}", std::process::id()));
@@ -13363,7 +13362,6 @@ mod tests {
     /// `Session::refresh` (after) across K = 8 structured sub-assemblies, asserting bit-exact
     /// document and warning equality after every iteration.
     #[test]
-    #[ignore]
     fn bench_update_links_batched_tree_sync_ab() {
         let dir = std::env::temp_dir().join(format!("solidcraft-bench-tree-sync-ab-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -13871,7 +13869,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "manual A/B benchmark for #27254 single-pass ZIP inspection and shared cycle cache"]
     fn bench_update_links_single_pass_zip_ab() {
         let dir = std::env::temp_dir().join(format!("solidcraft-bench-27254-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

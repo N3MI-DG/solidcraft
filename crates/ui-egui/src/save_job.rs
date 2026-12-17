@@ -2271,7 +2271,6 @@ mod tests {
     ///
     /// `cargo test --profile profiling -p solidcraft-ui-egui --lib save_job::tests::agent_save_holds_the_window -- --ignored --exact --nocapture --test-threads=1`
     #[test]
-    #[ignore = "a measurement, in the profiling profile"]
     fn agent_save_holds_the_window() {
         let scale = solidcraft_engine::geom::env::var("PERF_BIG_SCALE").and_then(|v| v.parse::<f64>().ok()).unwrap_or(1.2);
         let mut h = crate::scenario::Harness::new();

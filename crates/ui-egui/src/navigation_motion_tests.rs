@@ -294,7 +294,6 @@ fn a_camera_motion_no_longer_walks_the_scene() {
 
 /// `cargo test -p solidcraft-ui-egui --lib navigation::motion_tests::bench -- --ignored --nocapture`
 #[test]
-#[ignore = "bench: prints the walks of the scene before and after"]
 fn bench_camera_motion_scene_walks() {
     let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 800.0));
     let scenarios: [(&str, Value); 4] = [

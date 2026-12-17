@@ -353,7 +353,6 @@ fn bench_row(name: &str, m: &Mesh) {
 
 /// Triangles read to measure every face, before and after (counts, the proof; times indicative).
 #[test]
-#[ignore = "bench: prints the counts"]
 fn bench_every_face_min_radius() {
     println!("| Scenario | Before | After | Speedup |");
     println!("|---|---|---|---|");

@@ -66,7 +66,6 @@ fn taking_the_rebuild_of_a_design_with_an_axis_keeps_its_model() {
 /// long: `cargo test -p solidcraft-engine --lib settle_recheck_passes -- --ignored --nocapture`
 /// (sizes in `SETTLE_SIZES`, comma separated).
 #[test]
-#[ignore = "bench: prints the passes and time of taking the rebuild"]
 fn settle_recheck_passes() {
     let sizes: Vec<usize> =
         std::env::var("SETTLE_SIZES").ok().map(|v| v.split(',').filter_map(|n| n.trim().parse().ok()).collect()).unwrap_or_else(|| vec![100, 400]);

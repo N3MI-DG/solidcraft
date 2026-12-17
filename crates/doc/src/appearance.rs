@@ -1602,7 +1602,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "benchmark: run explicitly with -- --ignored --nocapture"]
     fn bench_face_colors_overrides_scaling() {
         use crate::history_names::{FaceInfo, Names};
         use std::sync::Arc;

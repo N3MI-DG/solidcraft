@@ -283,7 +283,6 @@ fn regular_rims_of_three_to_eight_sides_close_the_cup() {
 }
 
 #[test]
-#[ignore = "open: the cup keeps its floor now (face picks by exact distance) and scx's patch closes the dart cup, but the volume check's grid integration finds no patch point over part of the dart; whether the patch folds or the check's point inversion fails in the notch is not yet decided (scx ebf96d678)"]
 fn concave_rims_close_the_cup() {
     let v = |x: f64, y: f64| Vec2::new(x, y);
     let shapes = [

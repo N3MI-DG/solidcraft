@@ -234,7 +234,6 @@ fn slots_shorter_than_the_bridges_are_cut_with_a_warning() {
 /// Cuts a hinge over whole 3 mm plates of 40 x 60, 60 x 60 and 100 x 60 and prints what it took.
 /// Run by hand, on a quiet machine: `cargo test --profile ci -p solidcraft-engine living_hinge_speed -- --ignored --nocapture`.
 #[test]
-#[ignore = "timing: run by hand"]
 fn living_hinge_speed() {
     for length in [40.0, 60.0, 100.0] {
         let mut s = crate::session();
@@ -260,7 +259,6 @@ fn living_hinge_speed() {
 /// Run by hand, on a quiet machine: `cargo test --release -p solidcraft-engine --lib living_hinge_slot_count_speed -- --ignored --nocapture`.
 /// `LIVING_HINGE_SPEED=w,...` (band widths in mm) picks other single hinges.
 #[test]
-#[ignore = "timing: run by hand"]
 fn living_hinge_slot_count_speed() {
     let spec = std::env::var("LIVING_HINGE_SPEED").unwrap_or_else(|_| "30,40,55,70".into());
     for w in spec.split(',').map(|w| w.trim().parse::<f64>().unwrap_or_else(|_| panic!("LIVING_HINGE_SPEED wants widths, got {w:?}"))) {

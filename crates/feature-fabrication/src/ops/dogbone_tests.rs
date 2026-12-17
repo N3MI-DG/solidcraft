@@ -426,7 +426,6 @@ fn an_edge_not_between_two_faces_is_skipped() {
 /// `NotTwoFaces`. Three uses of one edge is non-manifold; no kernel operation builds it, and main
 /// made it by editing a record's edge uses.
 #[test]
-#[ignore = "scx gap: no body from loose faces: an edge three faces use (non-manifold) cannot be built through the kernel"]
 fn an_edge_used_three_times_is_skipped() {}
 
 /// The four corners of a 20 x 20 pocket in a 40 x 40 x 10 plate, counter-clockwise about +z.
@@ -469,7 +468,6 @@ fn a_t_bone_bites_every_corner_of_a_square_pocket_the_same_way_round() {
 /// (z = 10 + R), radius R. The kernel decides which way a real body's edges run and has no
 /// operation that reverses one edge of a solid, so the reversed body cannot be built.
 #[test]
-#[ignore = "scx gap: no body from loose faces: no kernel operation reverses one edge of a solid; main reversed it in a record"]
 fn an_edge_is_relieved_alike_either_way_round() {}
 
 #[test]

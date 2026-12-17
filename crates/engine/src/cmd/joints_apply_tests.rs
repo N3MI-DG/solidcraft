@@ -221,7 +221,6 @@ fn an_empty_solution_leaves_the_design_alone() {
 
 /// Prints the copies of the design an applied solve makes, before and after.
 #[test]
-#[ignore = "prints the counts"]
 fn bench_copies_of_the_design_per_applied_solution() {
     println!("| Scenario | Before | After | Speedup |");
     println!("|---|---|---|---|");

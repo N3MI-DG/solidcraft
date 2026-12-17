@@ -43,7 +43,6 @@ fn big(n: usize) -> Session {
 }
 
 #[test]
-#[ignore]
 fn sketch_perf() {
     for n in [250usize, 500, 1000] {
         let t = Instant::now();
@@ -110,7 +109,6 @@ fn fill(doc: &mut solidcraft_doc::Document, id: u64, n: usize, x0: f64) {
 /// sketch (`first` rectangles) open for editing; per live drag frame: execute time and the
 /// time of one copy of the document.
 #[test]
-#[ignore]
 fn sketch_drag_frame_perf() {
     let cases: [(usize, usize, usize, usize); 3] = [(50, 10, 200, 2), (200, 20, 500, 2), (200, 20, 500, 50)];
     for (sketches, rects, params, first) in cases {

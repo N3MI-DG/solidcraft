@@ -102,7 +102,6 @@ fn the_sheet_metal_brackets_midsurface_is_its_volume_over_its_thickness() {
 }
 
 #[test]
-#[ignore = "survey of every sample, about ten minutes: run with --ignored --nocapture to see the table"]
 fn every_built_in_sample_survives_the_midsurface_chain() {
     let mut panics = Vec::new();
     // A sample that does not build is not surveyed: the survey would pass without it.

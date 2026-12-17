@@ -1248,7 +1248,6 @@ fn offset_face_moves_a_wall_in_past_a_tiny_notch_beside_a_plug() {
 /// #22808: timing benchmark for moving the top face of a periodic spline extrusion with a
 /// rounded top edge (`cargo test --release -p solidcraft-engine bench_issue_22808_offset_face_rounded_spline -- --ignored --nocapture`).
 #[test]
-#[ignore = "timing benchmark for #22808"]
 fn bench_issue_22808_offset_face_rounded_spline() {
     let mut s = Session::default();
     run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Outline"}));

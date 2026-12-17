@@ -3059,7 +3059,6 @@ fn hidden_joint_lookups_do_not_walk_the_hidden_joint_list() {
 /// The cost of a frame's worth of joint questions, with few and with many hidden joints: the
 /// manual measurement behind #3892. Run it with `--ignored --nocapture`.
 #[test]
-#[ignore = "manual scaling measurement"]
 fn joint_visibility_lookup_cost_by_hidden_joint_count() {
     use crate::occurrences::visibility_work;
 

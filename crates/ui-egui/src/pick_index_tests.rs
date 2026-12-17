@@ -156,7 +156,6 @@ fn indexes_follow_the_model_state() {
 /// above (rays passing near many hidden edges). Release, Apple M2 Max: tens of microseconds a
 /// pick through the indexes on each, 25 placements of a 2 M-triangle scan included.
 #[test]
-#[ignore]
 fn pick_timing_on_curved_models() {
     let mut many = solidcraft_engine_app::session();
     for i in 0..12 {
@@ -244,7 +243,6 @@ fn pick_timing_on_curved_models() {
 /// they are made are in `out/testdaten/README.md`). Each move is one whole UI frame, as the window
 /// runs it; the profile lookup under the cursor and the Trim piece are also timed on their own.
 #[test]
-#[ignore]
 fn sketch_hover_timing() {
     use std::time::Instant;
     let Some(path) = std::env::var_os("SOLIDCRAFT_BENCH_SKETCH") else { return };

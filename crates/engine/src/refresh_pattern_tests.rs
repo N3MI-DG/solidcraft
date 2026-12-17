@@ -216,7 +216,6 @@ fn the_lookups_drop_by_a_large_factor() {
 }
 
 #[test]
-#[ignore = "prints counts"]
 fn refresh_pattern_bench() {
     println!("| Scenario | Lookups before | Lookups after | Id comparisons before |");
     for (name, old_calls, new_calls, old_compared) in counts(5000) {

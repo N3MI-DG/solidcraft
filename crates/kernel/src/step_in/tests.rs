@@ -3950,7 +3950,6 @@ fn a_block_with_a_4400_point_spline_lid_imports_whole_facing_out() {
 /// `cargo test -p solidcraft-kernel --release --lib benchmark_spline_lid_block -- --ignored --nocapture`.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-#[ignore = "benchmark: run by hand"]
 fn benchmark_spline_lid_block() {
     let env = |name: &str, default: usize| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default);
     let (poles, degree) = (env("SPLINE_LID_POLES", 4_400), env("SPLINE_LID_DEGREE", 3));

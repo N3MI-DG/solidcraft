@@ -959,7 +959,6 @@ fn sphere(name: &str, colour: [u8; 3], centre: Vec3, radius: f64, bands: u32) ->
 /// --nocapture`): a 65,548-triangle front view drawn as the product image, as one picture at
 /// 300 dpi, in 64-row strips at 300 dpi and in 64-row strips at 1200 dpi (4096 px wide at most).
 #[test]
-#[ignore]
 fn picture_timing() {
     let scene = || {
         let mut glass = block("Glass", [40, 200, 120], Vec3::new(0.0, -60.0, 0.0), Vec3::new(30.0, 2.0, 20.0));

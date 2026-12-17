@@ -22,7 +22,6 @@ include!(concat!(env!("OUT_DIR"), "/scenario_tests.rs"));
 /// A scenario file named by `SOLIDCRAFT_SCENARIO_FILE` (for trying one out):
 /// `SOLIDCRAFT_SCENARIO_FILE=x.json cargo test --test scenarios adhoc -- --ignored --nocapture`.
 #[test]
-#[ignore]
 fn adhoc() {
     let Ok(path) = solidcraft_engine::geom::env::var("SCENARIO_FILE").ok_or(()) else { return };
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
