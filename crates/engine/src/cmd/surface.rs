@@ -8555,7 +8555,7 @@ mod tests {
             run(&mut s, "surface.unstitch", json!({"body": "A", "faces": [[5, 5, 50]]}));
             // The face taken out is the one on XY, not the upright one.
             let state = s.model.state();
-            let taken = state.bodies.iter().find(|b| b.name != "A").unwrap().body.outline_bounds();
+            let taken = state.bodies.iter().find(|b| b.name != "A").unwrap().body.exact_bounds().unwrap();
             assert!((taken.max.z - taken.min.z).abs() < 1e-6 && (taken.max.x - 10.0).abs() < 1e-6, "{active} {twice}: {taken:?}");
         }
     }
