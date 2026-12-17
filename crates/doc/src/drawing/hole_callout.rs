@@ -905,7 +905,7 @@ fn join_lumps(doc: &Document, model: &Model, id: u64, own: &ModelState) -> Vec<S
 }
 
 /// How far from the start `at` any point of `bodies` lies, at most: to the farthest corner of
-/// each one's exact box (solidcore-ops' `box_max_distance_to_point`), the farthest of them, so
+/// each one's exact box (cad-geom's `box_max_distance_to_point`), the farthest of them, so
 /// the hole's space followed this far along it leaves none of them out. `None` when no box
 /// can be measured.
 fn reach_from(bodies: &[&crate::ModelBody], at: Vec3) -> Option<f64> {

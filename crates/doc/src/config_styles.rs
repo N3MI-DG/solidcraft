@@ -40,7 +40,8 @@ pub struct ConfigFaceTarget {
     pub body: String,
     pub origin_feature: u64,
     pub name: String,
-    /// Definition-frame point for diagnostics and rendering; never a resolver fallback.
+    /// Definition-frame point for diagnostics and rendering, never a resolver fallback.
+    /// Anchored planes keep their own pick in PlaneRef::Face.at.
     #[serde_as(as = "Arr")]
     pub point: Vec3,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -2270,6 +2270,7 @@ fn shared_placements(sel: &[&solidcraft_doc::ModelBody]) -> Vec<Placed> {
 /// `copy` is `original` moved by `m`: as many faces, edges and vertices, at least one vertex
 /// (so the comparison says something), each of `copy`'s vertices `original`'s moved, in the
 /// same order, within the export's weld distance ([`weld_distance`]), and so their boxes too.
+/// A body with no record to compare (the stub build's) is no match: it is exported on its own.
 fn placed_vertices_match(original: &solidcraft_kernel::Body, copy: &solidcraft_kernel::Body, m: &solidcraft_doc::Mat) -> bool {
     let eps = weld_distance(copy.size());
     let points = |body: &solidcraft_kernel::Body| (0..body.vertex_count()).map(|v| body.vertex_point(v)).collect::<Option<Vec<Vec3>>>();

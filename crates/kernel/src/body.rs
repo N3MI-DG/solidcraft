@@ -3866,18 +3866,22 @@ impl Body {
             .collect()
     }
 
-    /// Whether the body touches or overlaps `other`, by their meshes within a ten-thousandth of
-    /// the larger.
+    /// Whether the body touches or overlaps `other` within two ten-thousandths of the larger,
+    /// certified on their exact geometry (main's #32820, over scx's contact search): every
+    /// material region of either is checked for containment in the other.
+    ///
+    /// # Errors
+    /// [`KernelError::Stopped`] when the job is stopped and [`KernelError::ContactUndecided`]
+    /// when the search proves neither answer.
     pub fn meets(&self, other: &Body) -> Result<bool> {
         self.require_brep("contact test")?;
         other.require_brep("contact test")?;
-        let tol = (self.size().max(other.size()) * 1e-4).max(1e-6);
-        let gap = 2.0 * tol;
-        if exact_boxes_separate(self, other, gap, tol) {
+        let tol = contact_tolerance(self, other);
+        let reach = 2.0 * tol;
+        if exact_boxes_separate(self, other, reach, tol) {
             return Ok(false);
         }
-        let (a, b) = (self.mesh(&MeshTolerance::chord(tol))?, other.mesh(&MeshTolerance::chord(tol))?);
-        shell_groups::meshes_meet(&a, &b, gap)
+        crate::distance::meets_within(self, other, reach)
     }
 
     /// [`Body::meets`] for each of `others`, this body meshed once per tolerance.
