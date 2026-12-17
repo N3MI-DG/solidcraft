@@ -452,7 +452,16 @@ mod tests {
     #[test]
     fn actual_authored_split_of_a_curved_ruled_wall_stays_visible() {
         let body = ring(4);
-        let face = body.scx().unwrap().faces().position(|face| matches!(face.surface(), Surface::Nurbs(_))).unwrap();
+        // Picked by where it is, not by index: the first NURBS face the plane x = 7 crosses
+        // (face order is the kernel's numbering, which is not part of the model).
+        let boxes = body.face_boxes().unwrap();
+        let face = body
+            .scx()
+            .unwrap()
+            .faces()
+            .enumerate()
+            .position(|(i, face)| matches!(face.surface(), Surface::Nurbs(_)) && boxes[i].min.x < 7. && boxes[i].max.x > 7.)
+            .unwrap();
         let tool = crate::SplitTool::Plane(Plane::new(Vec3::new(7., 0., 0.), Vec3::Y, Vec3::Z).unwrap());
         let split = crate::split_faces(&body, &[face], &tool).unwrap();
         assert!(split.face_count() > body.face_count());
