@@ -374,13 +374,53 @@ fn reach_of(body: &Body, at: &[Vec3], target: &Body) -> Result<f64> {
 fn up_to_body(body: &Body, at: &[Vec3], picked: &[(usize, usize)], target: &Body, mode: ExtendMode) -> Result<Body> {
     let (long, _) = continued(body, picked, reach_of(body, at, target)?, mode)?;
     let cut = match one_way(body, picked)? {
-        Some(along) => crate::surface_trim::stop_extension_along(&long, body, target, along)?,
+        Some(along) => match crate::surface_trim::stop_extension_along(&long, body, target, along) {
+            Ok(cut) => cut,
+            // A body that stands in front of only part of the edges (#31077): the extension stops
+            // on the plane of the face it meets first, extended across every picked edge, as up
+            // to that face alone.
+            Err(e) if missed(&e) => match first_face_met(body, picked, target, along)? {
+                Some(face) => return up_to(body, picked, &SplitTool::Face { body: target, face }, mode),
+                None => return Err(e),
+            },
+            Err(e) => return Err(e),
+        },
         None => {
             let inside = (0..body.face_count()).map(|f| crate::surface_untrim::face_point(body, f)).collect::<Result<Vec<_>>>()?;
             crate::surface_trim::stop_extension(&long, body, &inside, target)?
         }
     };
     Ok(crate::record::after(cut, &long, &crate::record::counts(&[body])))
+}
+
+/// Whether `e` is the stop's refusal of an extension part of which never meets the target.
+fn missed(e: &KernelError) -> bool {
+    matches!(e, KernelError::Invalid(m) if m.contains("never meets the body"))
+}
+
+/// The face of `target` the extension of the straight `picked` edges along `along` meets first:
+/// the nearest meeting of rays along `along` from points along each picked edge (its ends, its
+/// middle and between), where any meets it. `None` where no ray meets the target.
+fn first_face_met(body: &Body, picked: &[(usize, usize)], target: &Body, along: Vec3) -> Result<Option<usize>> {
+    const STATIONS: usize = 16;
+    let q = crate::route::query::Query::of(target);
+    let mine = crate::route::query::Query::of(body);
+    let reach = (body.size() + target.size()) * REACH;
+    let accept = target.tolerance().max(body.tolerance());
+    let mut best: Option<(f64, usize)> = None;
+    for &(e, _) in picked {
+        let Some([lo, hi]) = mine.edge_interval(e) else { continue };
+        for k in 0..=STATIONS {
+            let Some((o, _)) = mine.edge_at(e, lo + (hi - lo) * k as f64 / STATIONS as f64) else { continue };
+            let Ok(hits) = q.ray(o, along, accept, reach) else { continue };
+            if let Some(&(t, face, _)) = hits.iter().find(|(t, _, _)| *t > accept)
+                && best.is_none_or(|(b, _)| t < b)
+            {
+                best = Some((t, face));
+            }
+        }
+    }
+    Ok(best.map(|(_, face)| face))
 }
 
 /// The one direction a natural extension past `picked` (edge and face indices) runs, where it
