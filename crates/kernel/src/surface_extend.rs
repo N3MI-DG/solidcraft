@@ -174,7 +174,10 @@ fn extend_meeting(body: &Body, at: &[Vec3], opts: &ExtendOptions) -> Result<(Bod
             let faces: BTreeSet<usize> = picked.iter().map(|(_, f)| *f).collect();
             back_to_bounds(body, &faces.into_iter().collect::<Vec<_>>()).map(alone)
         }
-        ExtendLimit::Distance(d) => continued(body, &picked, d, opts.mode).map(|(out, _)| (out, Vec::new())),
+        ExtendLimit::Distance(d) => {
+            picked_once(at, &picked)?;
+            continued(body, &picked, d, opts.mode).map(|(out, _)| (out, Vec::new()))
+        }
         ExtendLimit::UpTo(tool) => up_to(body, &picked, tool, opts.mode).map(alone),
         ExtendLimit::UpToBody(target) => up_to_body(body, at, &picked, target, opts.mode),
         ExtendLimit::EachOther => each_other(body, &picked, opts.mode).map(alone),
@@ -276,6 +279,20 @@ fn picked_edges(body: &Body, at: &[Vec3]) -> Result<Vec<(usize, usize)>> {
         picked.push((index, face));
     }
     Ok(picked)
+}
+
+/// Refuses a point that picks an edge an earlier point picked (`picked`, each point's edge and
+/// face, in the order of `at`): the pin extends the edges one pick at a time, so its first pick
+/// moves the edge and the second finds no edge there (PF5181). The pin's second pick finds the
+/// moved edge again where the distance is within the pick's reach and extends it twice; here a
+/// repeated pick is refused at any distance (one behaviour: an edge is extended once).
+fn picked_once(at: &[Vec3], picked: &[(usize, usize)]) -> Result<()> {
+    for (k, ((edge, _), p)) in picked.iter().zip(at).enumerate() {
+        if picked.iter().take(k).any(|(e, _)| e == edge) {
+            return Err(KernelError::Invalid(format!("no edge at {p}: its edge is picked already, and the first pick moves it")));
+        }
+    }
+    Ok(())
 }
 
 /// The faces of `body` continued `distance` past the picked edges (`picked`, edge and face), as
