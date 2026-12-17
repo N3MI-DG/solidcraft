@@ -1344,6 +1344,29 @@ impl Body {
         self.edge_points_by(e, chord, None)
     }
 
+    /// The polyline of edge `e`'s curve alone within `chord` of it and turning at most
+    /// [`DISPLAY_ANGLE`] a segment, start to end, reading no face of the edge
+    /// ([`scx_tess::sample_edge_curve`]): for checks on the curve itself (a planar face's
+    /// boundary crossing itself), which must not depend on an adjacent face having a curvature
+    /// bound (a NURBS or procedural setback corner beside a plane). One point for an edge
+    /// collapsed to a point.
+    fn edge_curve_points(&self, e: EdgeId, chord: f64) -> Result<Vec<Vec3>> {
+        let b = self.scx()?;
+        let edge = b.edge(e).ok_or_else(|| KernelError::Invalid("edge reference".into()))?;
+        let (start, end) = (sp(edge.start().point()), sp(edge.end().point()));
+        if let EdgeShape::Collapsed = edge.shape() {
+            return Ok(vec![start]);
+        }
+        let (mut budget, stop) = work();
+        let samples = scx_tess::sample_edge_curve(edge, &edge_spec(b, chord)?, scx_num::cert::Proofs::Prove, &mut budget, &stop)
+            .map_err(|e| KernelError::Failed(format!("edge points: {e}")))?;
+        let mut points = Vec::with_capacity(samples.points().len() + 2);
+        points.push(start);
+        points.extend(samples.points().iter().map(|p| sp(*p)));
+        points.push(end);
+        Ok(points)
+    }
+
     /// One sampler of `self`'s edges at `chord` ([`scx_tess::EdgeSampler`]), for sampling many
     /// of them: it builds each NURBS face's grid once, where [`Body::edge_points`] builds the
     /// grids of an edge's faces again for every edge, and gives the same samples. `None` where
@@ -2500,7 +2523,7 @@ impl Body {
                 let mut segs = Vec::new();
                 for use_ in face.uses() {
                     let e = use_.record().edge;
-                    let pts = self.edge_points(e, if fine > 0.0 { edge_chord(e) / fine } else { chord })?;
+                    let pts = self.edge_curve_points(e, if fine > 0.0 { edge_chord(e) / fine } else { chord })?;
                     segs.extend(pts.windows(2).filter_map(|q| Some((flat(*q.first()?), flat(*q.get(1)?)))));
                     if segs.len() > MAX_SEGMENTS {
                         return Ok(None);

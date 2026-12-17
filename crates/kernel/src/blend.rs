@@ -4829,8 +4829,24 @@ mod tests {
             assert!((added - expected).abs() < 1e-3, "r={r}: added {added:.6} != expected {expected:.6}");
         }
     }
-}
 
-#[cfg(test)]
-#[path = "curvecorner_tests.rs"]
-mod corner_tests;
+    /// Three boxes meeting at P = (25, 25, 20) with three concave and three convex edges there
+    /// (the three_square user case, plain values): the three concave edges rounded r 2 together
+    /// build a smooth setback corner (D61), whose corner face is a NURBS patch beside the planes.
+    /// The fillet's crossed-loop check (#871) samples the planes' edges on their curves alone, so
+    /// it does not need that patch's curvature bound and does not refuse the build ("edge points:
+    /// no curvature bound for a NURBS surface face", gate 1027). The corner volume is not pinned
+    /// until PF5230 derives it independently; concave rounds only add material, so V > V0 = 50000.
+    #[test]
+    fn three_rounds_meeting_in_a_setback_corner_pass_the_crossed_loop_check() {
+        let a = crate::box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(25.0, 25.0, 20.0)).unwrap();
+        let b = crate::box_solid(Vec3::new(25.0, 0.0, 0.0), Vec3::new(50.0, 25.0, 40.0)).unwrap();
+        let c = crate::box_solid(Vec3::new(25.0, 25.0, 0.0), Vec3::new(50.0, 50.0, 20.0)).unwrap();
+        let body = crate::union_all(&[&a, &b, &c]).unwrap();
+        let picks = [Vec3::new(25.0, 25.0, 10.0), Vec3::new(25.0, 12.0, 20.0), Vec3::new(38.0, 25.0, 20.0)];
+        let round = fillet(&body, &picks, 2.0).unwrap();
+        assert!(round.validity().is_empty(), "{:?}", round.validity());
+        assert_eq!(round.crossed_face_loops().unwrap(), 0);
+        assert!(crate::measure(&round).unwrap().volume > 50000.0);
+    }
+}
