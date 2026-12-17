@@ -1360,9 +1360,18 @@ fn part_name(p: &scx_step::Part) -> String {
 }
 
 /// The name of an assembly occurrence: the usage's name, else its id, the first that is no
-/// placeholder ([`metadata::placeholder_occurrence`]).
+/// placeholder ([`metadata::placeholder_occurrence`]); an id a writer numbered (`NAUO1`,
+/// [`generated_usage_id`]) is no name either, so the product's name shows (main's).
 fn occurrence_name(name: &str, id: &str) -> Option<String> {
-    [name, id].into_iter().map(str::trim).find(|n| !metadata::placeholder_occurrence(n)).map(str::to_string)
+    let usable = |n: &&str| !metadata::placeholder_occurrence(n);
+    let (name, id) = (name.trim(), id.trim());
+    Some(name).filter(usable).or_else(|| Some(id).filter(usable).filter(|id| !generated_usage_id(id))).map(str::to_string)
+}
+
+/// Some STEP writers number their usage IDs `NAUO1`, `NAUO2`, and so on: `NAUO` and a nonempty
+/// run of digits.
+fn generated_usage_id(id: &str) -> bool {
+    id.strip_prefix("NAUO").is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Keep a node that holds anything: a body, a solid left out, or a child that does.
