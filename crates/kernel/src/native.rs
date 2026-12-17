@@ -135,6 +135,23 @@ fn restore(kernel: &str, stored: &solidcraft_kernel_api::StoredBody) -> Result<B
     Err(invalid(format!("a body of the kernel `{kernel}`, which this build does not have")))
 }
 
+/// A saved body's value tree as JSON, the form its metadata's records read from. A float JSON
+/// cannot hold (not finite) would become null, but `scx_import_sc`'s reader refuses those before
+/// this sees the tree, so none reaches here.
+fn json_of_saved(v: &scx_import_sc::Value) -> serde_json::Value {
+    use scx_import_sc::Value as V;
+    match v {
+        V::Null => serde_json::Value::Null,
+        V::Bool(b) => (*b).into(),
+        V::Negative(n) => (*n).into(),
+        V::Unsigned(n) => (*n).into(),
+        V::Float(x) => serde_json::Number::from_f64(*x).map_or(serde_json::Value::Null, serde_json::Value::Number),
+        V::Text(t) => t.clone().into(),
+        V::Array(a) => a.iter().map(json_of_saved).collect(),
+        V::Object(o) => o.iter().map(|(k, v)| (k.to_owned(), json_of_saved(v))).collect::<serde_json::Map<_, _>>().into(),
+    }
+}
+
 /// The metadata's references into the body: every face source, history entry and painted face
 /// names a face (and edge) the restored body has.
 fn check_held_metadata(saved: &wire::Metadata, faces: usize, edges: usize) -> Result<()> {
@@ -207,7 +224,24 @@ pub fn decode_native_body(bytes: &[u8]) -> Result<Body> {
         if bytes.len() > MAX_BYTES {
             return Err(invalid("version or size"));
         }
-        return guard("decode native B-rep", || Ok(Body::of_scx(crate::scx::read_saved(bytes)?)));
+        return guard("decode native B-rep", || {
+            let mut body = Body::of_scx(crate::scx::read_saved(bytes)?);
+            // `read_saved` above has already required `metadata` and `runtime` (scx_import_sc's
+            // `Saved` reads both), so a record without them never opens, as before this change.
+            let tree = scx_import_sc::decode_value(bytes, &scx_import_sc::Limits::FORMAT).map_err(invalid)?;
+            let field = |key: &str| match &tree {
+                scx_import_sc::Value::Object(o) => o.get(key).map(json_of_saved),
+                _ => None,
+            };
+            let saved: wire::Metadata = serde_json::from_value(field("metadata").ok_or_else(|| invalid("saved metadata"))?).map_err(invalid)?;
+            check_held_metadata(&saved, body.face_count(), body.edge_count())?;
+            let size = field("runtime").and_then(|r| r.get("size").and_then(serde_json::Value::as_f64)).unwrap_or(0.0);
+            if size.is_finite() && size > 0.0 {
+                body.size = size;
+            }
+            metadata::apply(&mut body, saved)?;
+            Ok(body)
+        });
     }
     Err(invalid("version or size"))
 }
