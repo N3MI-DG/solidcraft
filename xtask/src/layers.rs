@@ -912,21 +912,22 @@ pub const SCX_BASE_LIST: &str = "xtask/scx-base.txt";
 /// scx's base crates (the `[base]` list of scx's `layers.txt`): libraries on no topology,
 /// modelling or file crate. Any SolidCraft crate may depend on them. scx-profile and scx-planar
 /// joined it by Brett's ruling D48 (round 26): value types and pure maths with no body state;
-/// anything that touches a body goes through the kernel.
+/// anything that touches a body goes through the kernel. scx's own list holds both since scx
+/// 38785afab (c11), in its order here.
 pub const SCX_BASE: &[&str] = &[
     "scx-num",
+    "scx-profile",
     "scx-nurbs",
     "scx-nurbs-surface",
     "scx-algo",
     "scx-curve",
     "scx-surface",
+    "scx-planar",
     "scx-p21",
     "scx-interchange",
     "scx-cadir-model",
     "scx-tess-model",
     "scx-forms-model",
-    "scx-profile",
-    "scx-planar",
 ];
 
 /// The scx adapter: the one package that may depend on any scx crate (its tests and benches are
