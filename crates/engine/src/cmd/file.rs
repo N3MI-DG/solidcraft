@@ -9593,7 +9593,7 @@ Shape { geometry Box { size 2 2 2 } }",
     #[test]
     fn an_older_design_picking_lobes_by_place_takes_the_lobes_it_was_saved_with() {
         let (a, b) = (40.0_f64, 20.0_f64);
-        let lens = 4.0 * a * b * (b / a).atan();
+        let lens = 4.0 * a * b * solidcraft_math::det::atan(b / a);
         let lobe = (std::f64::consts::PI * a * b - lens) / 2.0;
         let open = |o: [f64; 2], first: Value, second: Value| {
             let mut s = Session::default();
