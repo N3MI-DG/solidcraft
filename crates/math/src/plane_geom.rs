@@ -32,7 +32,7 @@ impl FlatOutline {
 
     /// The box the outline covers in `plane`'s coordinates, seen along its normal: its points, and
     /// each circle as far as its radius reaches along the plane's two axes. Empty with no outline.
-    pub fn shadow(&self, plane: &Plane) -> Aabb2 {
+    pub fn footprint(&self, plane: &Plane) -> Aabb2 {
         let mut area = Aabb2::EMPTY;
         for p in &self.points {
             area.add(plane.to_local(*p));
@@ -71,7 +71,7 @@ impl FlatOutline {
     /// `None` with no outline or a degenerate normal.
     pub fn flush_target(&self) -> Option<FlushTarget> {
         let plane = self.plane()?;
-        let shadow = self.shadow(&plane);
+        let shadow = self.footprint(&plane);
         (!shadow.is_empty()).then_some(FlushTarget { plane, shadow })
     }
 
@@ -79,7 +79,7 @@ impl FlatOutline {
     /// or a ring's centre. `None` with no outline or a degenerate normal.
     pub fn centre(&self) -> Option<Vec3> {
         let plane = self.plane()?;
-        let area = self.shadow(&plane);
+        let area = self.footprint(&plane);
         (!area.is_empty())
             .then(|| plane.to_world(area.center()))
             .filter(|c| c.is_finite())
@@ -115,7 +115,7 @@ pub fn flush_gap(
         return None;
     }
     let moved = moving.moved(by);
-    if !moved.shadow(&target.plane).meets(&target.shadow) {
+    if !moved.footprint(&target.plane).meets(&target.shadow) {
         return None;
     }
     let gap = target.plane.height(moved.anchor()?);
@@ -552,7 +552,7 @@ mod outline_tests {
             ],
         };
         assert_eq!(ring.centre(), Some(Vec3::new(3.0, 4.0, 2.0)));
-        let shadow = ring.shadow(&ring.plane().expect("plane"));
+        let shadow = ring.footprint(&ring.plane().expect("plane"));
         assert_eq!(
             shadow.size(),
             Vec2::new(10.0, 10.0),

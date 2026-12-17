@@ -1,67 +1,48 @@
 //! Revolve-to-plane: how far to revolve a planar profile so it meets a plane, as
-//! `solidcraft_kernel::revolve_plane`. The values are the decision's ([`SweepToPlane`],
-//! [`Fallback`], [`Extremum`]); the decision itself ([`sweep_to_plane`]) is unported: scx has no
-//! revolve-to-plane sweep angle yet.
+//! `solidcraft_kernel::revolve_plane`. The decision is main's ([`geom`]: a plane through the
+//! axis is met within a half turn, any other plane at the first extremum of signed distance
+//! along the orbit, each profile segment read exactly), over the outer loop of a region and not
+//! its holes.
 
-use solidcraft_values::{Plane, Region2, Vec2, Vec3};
+mod geom;
+
+pub use geom::{Extremum, Fallback, SweepToPlane};
+use geom::ProfileSeg;
+use solidcraft_values::{Plane, Region2, Seg2, Vec2, Vec3};
 
 use crate::Result;
 
-/// A sweep to the extremum of signed distance, and which side of the plane the profile starts on.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Extremum {
-    /// Radians, in `(0, 2π)`.
-    pub radians: f64,
-    /// The profile starts on the positive side of the plane.
-    pub start_positive: bool,
+fn v2(p: Vec2) -> [f64; 2] {
+    [p.x, p.y]
 }
 
-/// What to build when neither half-turn through the axis lands its end cap on the plane.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Fallback {
-    /// Sweep to this extremum and trim.
-    Extremum(Extremum),
-    /// The plane is nearer the profile than a revolve can build.
-    TooClose,
-    /// The profile already lies in the plane.
-    ProfileInPlane,
-    /// The orbit never meets the plane.
-    OutOfReach,
+fn v3(p: Vec3) -> [f64; 3] {
+    [p.x, p.y, p.z]
 }
 
-/// How to revolve one outer loop onto a plane.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum SweepToPlane {
-    /// The plane contains the axis. `attempts` are `(radians, end cap faces the positive
-    /// normal)`, the shorter crossing of each radial side, in that order. `fallback` is used
-    /// when neither end cap lands on the plane.
-    ThroughAxis {
-        /// The two candidate sweeps.
-        attempts: [(f64, bool); 2],
-        /// Used when neither attempt's end cap is on the plane.
-        fallback: Fallback,
-    },
-    /// Sweep to this extremum of signed distance.
-    Extremum(Extremum),
-    /// Every point of the profile is on the axis.
-    OnAxis,
-    /// The profile already lies in the plane.
-    ProfileInPlane,
-    /// The plane is nearer the profile than a revolve can build.
-    TooClose,
-    /// The orbit never meets the plane.
-    OutOfReach,
-    /// The axis direction is zero or not finite.
-    Invalid,
+fn seg(s: Seg2) -> ProfileSeg {
+    match s {
+        Seg2::Line { a, b } => ProfileSeg::Line { a: v2(a), b: v2(b) },
+        Seg2::Arc { center, radius, start, sweep } => ProfileSeg::Arc { center: v2(center), radius, start, sweep },
+        Seg2::Cubic { p0, p1, p2, p3 } => ProfileSeg::Cubic { p0: v2(p0), p1: v2(p1), p2: v2(p2), p3: v2(p3) },
+        Seg2::Conic { a, apex, b, w } => ProfileSeg::Conic { a: v2(a), apex: v2(apex), b: v2(b), w },
+        Seg2::Bezier { n, p } => {
+            let mut out = [[0.0; 2]; 10];
+            for (slot, q) in out.iter_mut().zip(p) {
+                *slot = v2(q);
+            }
+            ProfileSeg::Bezier { n, p: out }
+        }
+    }
 }
 
-/// Where the outer loop of `region` on `sketch`, revolved about the axis through `axis_origin`
-/// along `axis_dir`, first meets the plane through `target_origin` with unit normal
-/// `target_normal`.
+/// Where the outer loop of `region` on `sketch`, revolved about the axis through
+/// `axis_origin` along `axis_dir` (sketch coordinates), first meets the plane through
+/// `target_origin` with unit normal `target_normal`.
 ///
 /// # Errors
-/// Unported: scx has no revolve-to-plane sweep angle yet (main's is solidcore's
-/// `geom::revolve_plane`, exact per profile segment), so no decision is made up.
+/// None: every input gives a decision ([`SweepToPlane::Invalid`] for an axis with no
+/// direction). The `Result` keeps the signature the document calls.
 pub fn sweep_to_plane(
     sketch: &Plane,
     axis_origin: Vec2,
@@ -70,9 +51,12 @@ pub fn sweep_to_plane(
     target_origin: Vec3,
     target_normal: Vec3,
 ) -> Result<SweepToPlane> {
-    let _ = (sketch, axis_origin, axis_dir, region, target_origin, target_normal);
-    Err(crate::route::unported(
-        crate::scx::gaps::Gap::Helper,
-        "revolve to a plane: the sweep angle at which a revolved profile first meets the plane",
+    let segments: Vec<ProfileSeg> = region.outer.segs.iter().copied().map(seg).collect();
+    Ok(geom::sweep_to_plane(
+        geom::Frame { origin: v3(sketch.origin), axis_x: v3(sketch.x), axis_y: v3(sketch.y) },
+        v2(axis_origin),
+        v2(axis_dir),
+        &segments,
+        geom::StopPlane { origin: v3(target_origin), normal: v3(target_normal) },
     ))
 }

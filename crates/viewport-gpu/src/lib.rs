@@ -17,7 +17,7 @@
 // platform's libm is fine here (the workspace bans it elsewhere, #13866).
 #![allow(clippy::disallowed_methods)]
 use scx_nurbs_surface::ParamAxis;
-use scx_nurbs_surface::parameter_line::homogeneous_net;
+use scx_nurbs_surface::parameter_line::{homogeneous_net, homogeneous_points};
 use scx_tess_model::{FacePlan, PlanSurface, TessPlan};
 #[cfg(not(target_arch = "wasm32"))]
 use solidcraft_values::Mesh;
@@ -739,23 +739,7 @@ fn face_surface(plan: &TessPlan, number: u32, face: &FacePlan) -> Result<u32> {
     let surface = face.surface.ok_or_else(|| GpuError::Unsupported("a face without an evaluable surface".into()))?;
     match plan.surfaces.get(surface as usize) {
         None => Err(GpuError::Failed("surface index out of range".into())),
-        Some(PlanSurface::Revolved { closed: true, .. }) => Err(revolved_closed()),
         Some(_) => Ok(surface),
-    }
-}
-
-/// The shader's revolved form does not wrap its profile's parameter, so a revolution whose
-/// profile joins itself stays on the mesh path, as a face without a form does. scx gives a
-/// revolved form only to a face reaching a pole or an apex, whose profile is open (PF4705).
-fn revolved_closed() -> GpuError {
-    GpuError::Unsupported("a revolved surface whose profile joins itself, which the GPU does not wrap".into())
-}
-
-/// A revolved form's profile in the shader's homogeneous form (`w P`, `w`).
-fn shader_profile(profile: &scx_nurbs::NurbsCurve<3>) -> Vec<[f64; 4]> {
-    match (profile.weighted_points(), profile.weights()) {
-        (Some(wp), Some(w)) => wp.iter().zip(w).map(|(p, w)| [p[0], p[1], p[2], *w]).collect(),
-        _ => profile.points().iter().map(|p| [p[0], p[1], p[2], 1.0]).collect(),
     }
 }
 
@@ -819,36 +803,30 @@ fn pack(plans: &[NumberedPlan<'_>]) -> Result<PackedPlans> {
                 data.extend(ctrl.iter().flat_map(|h| h.map(|x| x as f32)));
             }
             PlanSurface::Revolved { profile, origin, axis, angle, closed, placement } => {
-                // The pin's kind REVOLVED (sc-911 G18 [189], scx PF4705): the profile as a
-                // one-row B-spline along u, then origin, axis and the placement's rows.
-                if *closed {
-                    return Err(revolved_closed());
-                }
-                let ctrl = shader_profile(profile);
-                let count = profile.knots().len().checked_sub(profile.degree() + 1);
-                if count != Some(ctrl.len()) {
-                    return Err(GpuError::Failed("a revolved profile whose controls do not match its knots".into()));
-                }
+                // The shader's REVOLVED form: the profile as a one-row B-spline (its degree and
+                // count in pu, nu), then the axis's point and direction and the placement as a
+                // row-major 3×4 matrix; `swap` when the angle is the u parameter, `mirror` when
+                // the placement turns the surface inside out.
+                let ctrl = homogeneous_points(profile);
                 head[0] = 2;
                 head[1] = word(profile.degree())?;
                 head[3] = word(ctrl.len())?;
                 head[5] = word(data.len())?;
                 data.extend(profile.knots().iter().map(|k| *k as f32));
-                head[6] = head[5];
                 head[7] = word(data.len())?;
                 data.extend(ctrl.iter().flat_map(|h| h.map(|x| x as f32)));
                 head[8] = word(data.len())?;
                 push3(&mut data, [origin.x, origin.y, origin.z]);
                 let k = axis.as_vec();
                 push3(&mut data, [k.x, k.y, k.z]);
-                // Row-major 3 x 4: the linear part's rows (its columns are the axes' images),
-                // then the translation.
-                let [x, y, z, t] = [placement.x_axis(), placement.y_axis(), placement.z_axis(), placement.translation_part()];
-                data.extend([[x.x, y.x, z.x, t.x], [x.y, y.y, z.y, t.y], [x.z, y.z, z.z, t.z]].iter().flatten().map(|v| *v as f32));
-                // tess.wgsl reads (profile, angle) unless swapped; scx's forms put the angle on u.
+                let (x, y, z, t) = (placement.x_axis(), placement.y_axis(), placement.z_axis(), placement.translation_part());
+                for row in [[x.x, y.x, z.x, t.x], [x.y, y.y, z.y, t.y], [x.z, y.z, z.z, t.z]] {
+                    data.extend(row.map(|v| v as f32));
+                }
                 head[9] = u32::from(*angle == ParamAxis::U);
-                // The plan's `flip` already carries a reflection.
-                head[10] = 0;
+                let det = x.dot(y.cross(z));
+                head[10] = u32::from(det < 0.0);
+                head[11] = u32::from(*closed);
             }
         }
         surfaces.extend(head);

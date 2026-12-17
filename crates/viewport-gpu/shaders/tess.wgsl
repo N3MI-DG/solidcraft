@@ -258,6 +258,8 @@ fn revolved(s: Surface, u: f32, v: f32) -> Derivs {
         t = v;
         angle = u;
     }
+    // A profile that joins itself (bit 0 of `closed`) wraps its parameter into its domain.
+    t = wrap_closed(s.knots_u, s.pu, s.nu, t, (s.closed & 1u) != 0u);
     // The profile curve: a one-row B-spline.
     let span = span_of(s.knots_u, s.pu, s.nu, t);
     var b0 = basis_funs(s.knots_u, span, s.pu, t);
