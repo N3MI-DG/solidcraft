@@ -338,7 +338,11 @@ pub(crate) fn refusal(r: &LoftRefusal, count: usize, reversed: bool) -> KernelEr
             section(s)
         ),
         LoftRefusal::OffSection { rail, section: s } => {
-            format!("guide rail {} does not meet section {} where the loft can pair it", rail + 1, section(s))
+            format!(
+                "a guide rail crosses a section's plane away from its curves: a rail has to pass through every section (guide rail {} does not meet section {})",
+                rail + 1,
+                section(s)
+            )
         }
         LoftRefusal::RailCrossing { rail, at: scx_make::loft::WireAt::Section(s), fault } => {
             let why = match fault {

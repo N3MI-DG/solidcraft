@@ -214,7 +214,7 @@ pub(crate) fn meets_within(a: &Body, b: &Body, reach: f64) -> Result<bool> {
     let (ra, rb) = (a.scx()?, b.scx()?);
     let stop = crate::scx::call_stop();
     let mut budget = Budget::new(WORK);
-    let undecided = |words: String| KernelError::ContactUndecided(format!("{WHAT} at {reach} mm: {words}"));
+    let undecided = |words: String| KernelError::ContactUndecided(format!("{WHAT} at {reach} mm is undecided: {words}"));
     match guard(WHAT, || Ok(scx_bodyq::contact(ra, rb, scx_surface::Aim::near(reach), &mut budget, &stop)))? {
         Ok(c) => c.meets(reach).ok_or_else(|| {
             undecided(format!(
