@@ -664,3 +664,8 @@ Each entry says:
 - **Decided:** the coordinator, catch-up 22d4cd3e4c.
 - **Status:** branch `catchup-22d4cd3e4c`.
 
+
+### 85. STEP import leaves out what it cannot read, with a warning, and does not refuse the file (scx PF5012)
+- **Now:** an assembly cycle, nesting past the limit, too many instances or bodies, or a mapped item that cannot be placed no longer refuses the read of the product structure: the rest of the file comes in. A region refused on one face comes in as a sheet of the faces that build. A face with more than 10000 bounds is left out (the pin's cap). The user still sees which component or face was left out and why, in the import warnings: "assembly: some components were left out: ...", "mapped item #n: left out: ...", "more than 10000 bodies: the rest are left out", "solid 'Body1': left out: face #900000: 100000 bounds, more than the 10000 allowed", and a part read as surfaces says "face #45: edge #35 lies up to 1.5 mm off its face, ...".
+- **Decided:** the coordinator, scx PF5012 (the pin reads such files leniently; scx used to drop the whole file for one refused part or structure).
+- **Status:** branch `scx/PF5012-step-leniency`; needs the scx gate after 1004. The eleven tests that waited on PF5012 are un-ignored; not run here.
