@@ -1783,7 +1783,10 @@ mod tests {
 
     /// The largest leg a refusal as too large names.
     fn fit_named(e: &FilletRefusal) -> f64 {
-        let FilletRefusal::Kernel(KernelError::TooLarge(why)) = e else {
+        let FilletRefusal::Kernel(k) = e else {
+            panic!("not refused as too large: {e:?}");
+        };
+        let KernelError::TooLarge(why) = k.peeled() else {
             panic!("not refused as too large: {e:?}");
         };
         let (_, rest) = why.split_once("that fits is ").unwrap_or_else(|| panic!("names no size: {why}"));

@@ -90,6 +90,14 @@ fn err<T>(msg: impl Into<String>) -> Result<T> {
     Err(DocError::Invalid(msg.into()))
 }
 
+/// [`err`] with where it is, where that is known (decision 86).
+fn err_at<T>(msg: impl Into<String>, at: Option<crate::kernel::FailureLocation>) -> Result<T> {
+    Err(match at {
+        Some(at) => DocError::Invalid(msg.into()).at(at),
+        None => DocError::Invalid(msg.into()),
+    })
+}
+
 fn corner_tail_message(reason: solidcraft_feature_sheet_metal::CornerTailRefusal) -> &'static str {
     use solidcraft_feature_sheet_metal::CornerTailRefusal::*;
     match reason {
@@ -2517,7 +2525,7 @@ impl SurfaceSheet {
         // inside the zone and leaves two pieces beyond a chord; a cut-out crossing a zone that bends
         // is cut from it, as the outline past a slanted end is.
         let outline = outline_corners(&region.outer);
-        let corner_error = |of: &[usize], cut_outs: bool| -> Option<String> {
+        let corner_error = |of: &[usize], cut_outs: bool| -> Option<(String, crate::kernel::FailureLocation)> {
             let folds = |q: Vec2| of.iter().any(|c| spans.get(*c).is_some_and(|s| q.dot(u) >= s.0 - tol && q.dot(u) <= s.1 + tol));
             let mut all = outline.clone();
             if cut_outs {
@@ -2541,10 +2549,13 @@ impl SurfaceSheet {
                 // Where it lies on the sheet's surface.
                 let w = here.point(Vec3::new(c.x, c.y, 0.0));
                 let of = if outline.iter().any(|q| q.dist(c) <= tol) { "the sheet's outline" } else { "a cut-out" };
-                format!(
-                    "the bend zone ({ba:.3} mm wide) reaches a corner of {of} at ({:.3}, {:.3}, {:.3}): \
+                crate::kernel::failure::location::place(
+                    format!(
+                        "the bend zone ({ba:.3} mm wide) reaches a corner of {of} at ({:.3}, {:.3}, {:.3}): \
                      move the fold line at least {to_fold:.3} mm toward the side that folds or {to_stay:.3} mm toward the side that stays",
-                    w.x, w.y, w.z
+                        w.x, w.y, w.z
+                    ),
+                    crate::kernel::failure::location::Site::at([w.x, w.y, w.z]),
                 )
             })
         };
@@ -2583,17 +2594,25 @@ impl SurfaceSheet {
         }
         // Locate the conflict on the fold line where it crosses the chord.
         let contact = |c| {
-            let Some((lo, hi)) = on_line.get(c).copied().flatten() else { return String::new() };
+            let Some((lo, hi)) = on_line.get(c).copied().flatten() else { return (String::new(), None) };
             let height = if edge.is_some() { l } else { level };
             let q = n * height + u * f64::midpoint(lo, hi);
             let p = here.point(Vec3::new(q.x, q.y, 0.0));
-            format!(" at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z)
+            let (words, at) = crate::kernel::failure::location::place(
+                format!(" at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z),
+                crate::kernel::failure::location::Site::at([p.x, p.y, p.z]),
+            );
+            (words, Some(at))
         };
         // A chord holding two pieces beyond it: a cut-out ends inside the zone.
         if let Some(&chord) = split.first() {
-            return err(corner_error(&split, true).unwrap_or_else(|| {
-                format!("{FOLD_ROUND_MATERIAL}. One bend reaches two pieces{}. Move the fold line clear of the opening.", contact(chord))
-            }));
+            return match corner_error(&split, true) {
+                Some((why, at)) => err_at(why, Some(at)),
+                None => {
+                    let (words, at) = contact(chord);
+                    err_at(format!("{FOLD_ROUND_MATERIAL}. One bend reaches two pieces{words}. Move the fold line clear of the opening."), at)
+                }
+            };
         }
         // What stays: every piece not freed, which must be one.
         let mut history_work = crate::sheet::FlatWork::new();
@@ -2651,10 +2670,13 @@ impl SurfaceSheet {
                     .min_by(|&x, &y| along_way(x).total_cmp(&along_way(y)))
             });
             if let Some(chord) = intervening {
-                return err(format!(
-                    "{FOLD_ROUND_MATERIAL}. The bend would cross an intervening strip{}. Draw the fold across that strip alone, or add a relief cut to separate the pieces.",
-                    contact(chord)
-                ));
+                let (words, at) = contact(chord);
+                return err_at(
+                    format!(
+                        "{FOLD_ROUND_MATERIAL}. The bend would cross an intervening strip{words}. Draw the fold across that strip alone, or add a relief cut to separate the pieces."
+                    ),
+                    at,
+                );
             }
             let (lo, hi) = reach_of(cs);
             let (plo, phi) = extent(piece, u);
@@ -2701,8 +2723,8 @@ impl SurfaceSheet {
                 return err("not supported yet: material in the fold's bend zone that only one side of the bend holds");
             }
         }
-        if let Some(why) = corner_error(&cornered, false) {
-            return err(why);
+        if let Some((why, at)) = corner_error(&cornered, false) {
+            return err_at(why, Some(at));
         }
         // What each zone lacks of its reach (the outline past a slanted or a curved end, a cut-out
         // across it) is cut from the flat: the zone is the panel's own material, the flat as drawn.

@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 use solidcraft_math::det::DetMath as _;
+pub(crate) mod findings;
 pub(crate) mod gaps;
 pub mod handover;
 pub(crate) mod history;
@@ -136,7 +137,10 @@ impl ScxBody {
 
 /// scx's check of `after`, the result of a feature that started from `before`
 /// (`scx_check::check_edit` at the per-feature scope; the full check inside `with_full_check`).
-pub(crate) fn check_edit(after: &ScxBody, before: &ScxBody) -> Result<solidcraft_kernel_api::Validity, BackendError> {
+pub(crate) fn check_edit(
+    after: &ScxBody,
+    before: &ScxBody,
+) -> Result<(solidcraft_kernel_api::Validity, Option<crate::failure::location::Site>), BackendError> {
     queries::check_edit(after, before)
 }
 

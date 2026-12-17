@@ -1627,7 +1627,7 @@ pub(super) fn feature_reply(s: &mut Session, id: u64, before: &solidcraft_doc::M
     if let Some(r) = &r
         && let Some(e) = r.error.clone()
     {
-        return Err(EngineError::of_feature(r, e));
+        return Err(EngineError::of_feature(&s.doc, &s.model.state(), r, e));
     }
     // A sheet metal body is rebuilt from its sheet features, so a change another feature made to
     // it (a pad, a fillet) is lost when a later sheet feature runs (not supported yet). A new

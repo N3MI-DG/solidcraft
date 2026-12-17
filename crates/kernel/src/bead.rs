@@ -300,7 +300,7 @@ pub fn edge_near(body: &Body, point: [f64; 3]) -> Result<Option<usize>> {
     brep_of(body)?;
     match edges_at(body, &[point]) {
         Ok(edges) => Ok(edges.first().copied()),
-        Err(KernelError::Invalid(m)) if m.starts_with(crate::scx::ops::blend::NO_EDGE_NEAR) => Ok(None),
+        Err(e) if matches!(e.peeled(), KernelError::Invalid(m) if m.starts_with(crate::scx::ops::blend::NO_EDGE_NEAR)) => Ok(None),
         Err(e) => Err(e),
     }
 }

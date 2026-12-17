@@ -15,6 +15,7 @@ mod document_icons;
 mod drawing_corpus;
 mod drawing_standards;
 mod external_corpus;
+mod failure_locations;
 mod fast;
 mod features;
 mod i18n;
@@ -211,6 +212,11 @@ commands:
                   solidcore's adapter crates), each with its chain; with none left, cargo check of
                   the roots' `--no-default-features --features kernel-stub` build. Fails until
                   that build compiles. Not run in CI
+  failure-locations
+                  check that every message that says a point, `({}, {}, {})` in a format string,
+                  keeps that point as data (`with_site`, kernel::failure::location) so the view
+                  marks it; xtask/failure-locations.txt lists the functions whose points are no
+                  failure's place (the list only shrinks)
   mesh-decisions  check that model decisions in crates/doc, crates/engine and crates/kernel use exact
                   geometry: fails on a function outside display, export, previews and mesh bodies
                   that uses a mesh and xtask/mesh-decisions/ does not list, and on a listed one
@@ -327,6 +333,7 @@ fn main() -> ExitCode {
         Some("fold-pending") => pending::run(&root()),
         Some("skills") => skills::run(&root()),
         Some("mesh-decisions") => mesh_decisions::run(&root()),
+        Some("failure-locations") => failure_locations::run(&root()),
         Some("kernel-stub") => kernel_stub::run(&root()),
         Some("app-geometry") => app_geometry::run(&root(), &rest),
         Some("maths-copies") => maths_copies::run(&root(), &rest),

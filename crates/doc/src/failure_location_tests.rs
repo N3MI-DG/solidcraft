@@ -1,0 +1,107 @@
+use solidcraft_values::Vec3;
+
+use crate::kernel;
+
+use crate::*;
+
+/// The case: a 104 x 64 x 42 box from (-52, -32, 0), hollowed 2 mm from the inside and open at
+/// the bottom (the hollow 100 x 60 x 41 from (-50, -30, -1)), all in `component`; then an R7
+/// round of the outer top edge at y = 32, z = 42. Its arc, centred at (32 - r, 42 - r) in the
+/// yz section, uncovers the hollow's top corner (30, 40) for any r past 4 + 2√2 = 6.83: the
+/// kernel refuses it there, naming where the wall opens. The round's id.
+fn refused_round(doc: &mut Document, component: u64) -> u64 {
+    let feature = |doc: &mut Document, kind: FeatureKind| {
+        let id = doc.add_feature(kind, None).unwrap();
+        doc.feature_mut(id).unwrap().component = component;
+        id
+    };
+    let solid = |corner: Vec3, [l, w, h]: [f64; 3], operation| FeatureKind::Box {
+        corner: point_expr(corner),
+        length: l.to_string().into(),
+        width: w.to_string().into(),
+        height: h.to_string().into(),
+        operation,
+        centred: false,
+        turn: None,
+    };
+    feature(doc, solid(Vec3::new(-52.0, -32.0, 0.0), [104.0, 64.0, 42.0], Operation::NewBody));
+    feature(doc, solid(Vec3::new(-50.0, -30.0, -1.0), [100.0, 60.0, 41.0], Operation::Cut));
+    feature(
+        doc,
+        FeatureKind::Fillet {
+            faces: Vec::new(),
+            edges: vec![Position(Vec3::new(0.0, 32.0, 42.0))],
+            radius: "7".into(),
+            body: None,
+            style: Default::default(),
+            fit: Default::default(),
+            corner: Default::default(),
+            setbacks: Vec::new(),
+            turn: Default::default(),
+            tangent_chain: true,
+            edge_radii: Vec::new(),
+            overflow: crate::FilletOverflow::RollPast,
+        },
+    )
+}
+
+/// Where the round fails: the point it names lies where the wall opens, on the hollow's top
+/// corner line y = 30, z = 40, within the box's length (|x| <= 52).
+fn assert_where_the_wall_opens(location: &kernel::FailureLocation, shift: [f64; 3]) {
+    let [x, y, z] = location.point.expect("a point");
+    let tol = 1e-3;
+    assert!((y - shift[1] - 30.0).abs() < tol && (z - shift[2] - 40.0).abs() < tol && (x - shift[0]).abs() <= 52.0, "{:?}", location.point);
+}
+
+/// A round refused where it breaks through a wall carries the point of the break on its result,
+/// as the kernel's data (#34569); the world is the design's own frame.
+#[test]
+fn a_refused_round_carries_where_it_breaks_through() {
+    let mut doc = Document::new("thin wall");
+    let round = refused_round(&mut doc, 0);
+    let mut model = Model::new();
+    model.evaluate(&doc);
+    let r = model.result(round).expect("a result");
+    let error = r.error.clone().unwrap_or_default();
+    assert!(error.contains("break through a wall into the hollow"), "{error}");
+    let location = r.location.as_deref().expect("a location");
+    assert_where_the_wall_opens(location, [0.0; 3]);
+    let world = crate::failure_location::in_world(&doc, &model.state(), r).expect("in the world");
+    assert_eq!(world.point, location.point);
+}
+
+/// The same round in a part placed 100 mm along x and 5 down: its result keeps the place in the
+/// part's frame, and the world place moves with the placement.
+#[test]
+fn a_refused_round_in_a_moved_part_is_located_where_the_part_is() {
+    let mut doc = Document::new("thin wall, placed");
+    let component = doc.add_component(Some("Case"), 0).unwrap();
+    let placed = doc.occurrences.iter_mut().find(|o| o.component == component).expect("its placement");
+    placed.transform = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [100.0, 0.0, -5.0, 1.0]];
+    let round = refused_round(&mut doc, component);
+    let mut model = Model::new();
+    model.evaluate(&doc);
+    let r = model.result(round).expect("a result");
+    let location = r.location.as_deref().expect("a location");
+    assert_where_the_wall_opens(location, [0.0; 3]);
+    let world = crate::failure_location::in_world(&doc, &model.state(), r).expect("in the world");
+    assert_where_the_wall_opens(&world, [100.0, 0.0, -5.0]);
+    let [lx, ly, lz] = location.point.unwrap_or_default();
+    assert_eq!(world.point, Some([lx + 100.0, ly, lz - 5.0]));
+}
+
+/// A lost reference keeps its saved pick point, and the edge there on the body it was picked on:
+/// the box 10 x 20 x 30's edge along x at y = z = 0, picked at its middle.
+#[test]
+fn a_lost_reference_is_located_at_its_saved_pick_and_edge() {
+    kernel::failure::clear();
+    let body = kernel::box_solid(Vec3::ZERO, Vec3::new(10.0, 20.0, 30.0)).unwrap();
+    let e = crate::failure_location::reselect_at("Edge7", Vec3::new(5.0, 0.0, 0.0), Some(&body)).in_feature("Fillet1");
+    let location = crate::failure_location::of_error(&e, &ModelState::default()).expect("located");
+    assert_eq!(location.point, Some([5.0, 0.0, 0.0]));
+    let edge = location.edge.as_ref().expect("the edge");
+    let (expected, _) = body.nearest_edge(Vec3::new(5.0, 0.0, 0.0), 1e-6).unwrap().unwrap();
+    assert_eq!(edge.index, Some(expected));
+    assert!(edge.lines.iter().flatten().all(|p| p[1].abs() < 1e-9 && p[2].abs() < 1e-9), "{:?}", edge.lines);
+    kernel::failure::clear();
+}

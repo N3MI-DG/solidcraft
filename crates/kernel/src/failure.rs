@@ -14,6 +14,8 @@
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 
+pub mod location;
+
 thread_local! {
     static TRANSLATED: RefCell<Option<(crate::KernelError, ErrorCode)>> = const { RefCell::new(None) };
     /// The words of the error the last failed call became, with that call's code: what
@@ -187,6 +189,10 @@ pub fn with_code(error: crate::KernelError, code: Option<ErrorCode>) -> crate::K
 pub fn and_said(error: crate::KernelError, words: &str) -> crate::KernelError {
     use crate::KernelError as E;
     let code = code_for(&error);
+    if matches!(error, E::Located(_)) {
+        let said = error.map_peeled(|e| and_said(e, words));
+        return remember(said, code);
+    }
     let error = match error {
         E::Invalid(m) => E::Invalid(m + words),
         E::TooLarge(m) => E::TooLarge(m + words),

@@ -269,10 +269,10 @@ fn name_faces_taken_along(error: kernel::KernelError, took: &[usize]) -> kernel:
         [_] => format!(" (the pick also takes face {list}, which joins it on the same surface)"),
         _ => format!(" (the pick also takes faces {list}, which join it on the same surface)"),
     };
-    match error {
+    error.map_peeled(|error| match error {
         kernel::KernelError::Invalid(why) => kernel::KernelError::Invalid(why + &note),
         e => e.failed_and(&note),
-    }
+    })
 }
 
 #[cfg(test)]
@@ -1356,7 +1356,9 @@ fn fillet_fitted(
 ) -> std::result::Result<(kernel::Body, Option<Vec<f64>>, Vec<Vec3>), kernel::KernelError> {
     #[cfg(test)]
     cost_tests::count(|c| c.blends += 1);
-    match kernel::fillet_removing(body, edges, r, turn) {
+    // The refusal's kind decides; its place goes back on whatever it becomes (decision 86).
+    let (built, at) = kernel::failure::location::set_apart(kernel::fillet_removing(body, edges, r, turn));
+    let r_out = match built {
         Ok((b, gone)) => Ok((b, None, gone)),
         // The kernel's refusal already computes the largest fitting radius from the cause's own
         // geometry (never by retrying builds): return it directly instead of running a search,
@@ -1375,13 +1377,19 @@ fn fillet_fitted(
             kernel::fillet_tapered(body, edges, r).map(|(b, _)| (b, None, Vec::new()))
         }
         Err(e) => Err(e),
-    }
+    };
+    kernel::failure::location::placed_again(r_out, at)
 }
 
 /// The warning of a fillet some of whose edges a larger round, overflowing its faces, removed
 /// whole: they are gone, so they are not rounded.
 fn removed_note(gone: &[Vec3]) -> String {
-    let at = |p: &Vec3| format!("({}, {}, {})", show_mm(p.x), show_mm(p.y), show_mm(p.z));
+    let at = |p: &Vec3| {
+        crate::kernel::warned_at(
+            format!("({}, {}, {})", show_mm(p.x), show_mm(p.y), show_mm(p.z)),
+            crate::kernel::failure::location::Site::at([p.x, p.y, p.z]),
+        )
+    };
     match gone {
         [one] => format!("the edge at {} was removed by the larger round, so it is not rounded", at(one)),
         _ => format!("the edges at {} were removed by the larger round, so they are not rounded", gone.iter().map(at).collect::<Vec<_>>().join(", ")),
@@ -1409,7 +1417,12 @@ fn without_smooth(st: &ModelState, groups: Vec<(usize, Vec<Vec3>)>, notes: &mut 
     let mut kept = Vec::with_capacity(groups.len());
     for ((ti, picks), smooth) in groups.into_iter().zip(smooth) {
         let (skipped, rest): (Vec<_>, Vec<_>) = picks.into_iter().zip(smooth).partition(|(_, s)| *s);
-        at.extend(skipped.iter().map(|(p, _)| format!("({}, {}, {})", show_mm(p.x), show_mm(p.y), show_mm(p.z))));
+        at.extend(skipped.iter().map(|(p, _)| {
+            crate::kernel::warned_at(
+                format!("({}, {}, {})", show_mm(p.x), show_mm(p.y), show_mm(p.z)),
+                crate::kernel::failure::location::Site::at([p.x, p.y, p.z]),
+            )
+        }));
         if !rest.is_empty() {
             kept.push((ti, rest.into_iter().map(|(p, _)| p).collect()));
         }
@@ -1620,9 +1633,12 @@ fn law_by_law(
                 let made = kernel::fillet_variable_spline(&b.body, p, start, law)?;
                 append_warning(
                     warning,
-                    format!(
-                        "the radius could not run along the tangent chain of the edge at ({:.3}, {:.3}, {:.3}), so the round takes that edge alone ({e})",
-                        p.x, p.y, p.z
+                    crate::kernel::warned_at(
+                        format!(
+                            "the radius could not run along the tangent chain of the edge at ({:.3}, {:.3}, {:.3}), so the round takes that edge alone ({e})",
+                            p.x, p.y, p.z
+                        ),
+                        crate::kernel::failure::location::Site::at([p.x, p.y, p.z]),
                     ),
                 );
                 made
@@ -2661,6 +2677,8 @@ struct PinnedImport {
 struct CachedEval<S> {
     error: Option<String>,
     error_code: Option<kernel::ErrorCode>,
+    /// Where it failed, or where its warning is ([`FeatureResult::location`]).
+    location: Option<Arc<kernel::FailureLocation>>,
     warning: Option<String>,
     import_report: Option<Arc<kernel::ImportReport>>,
     repair: Option<Arc<kernel::RepairReport>>,
@@ -3488,6 +3506,7 @@ impl<S> CachedEval<S> {
         CachedEval {
             error: self.error.clone(),
             error_code: self.error_code.clone(),
+            location: self.location.clone(),
             warning: self.warning.clone(),
             import_report: self.import_report.clone(),
             repair: self.repair.clone(),
@@ -4016,6 +4035,13 @@ pub struct FeatureResult {
     /// made from one: to group and replay failures by, without reading `error`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_code: Option<kernel::ErrorCode>,
+    /// Where the feature failed, or, when it built with a warning, where the warning is: the
+    /// point, edge and face its error names, in the frame of its component's bodies (its part's
+    /// own frame, before the part is placed; [`crate::failure_location::in_world`] places it).
+    /// Always data, kept where the message was made (`kernel::failure::location::with_site`),
+    /// never read from the words (decision 86, #34569). `None` when it names no place.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<Arc<kernel::FailureLocation>>,
     /// `error` is the kernel's internal error (a panic it caught, [`kernel::KernelError::Internal`]),
     /// not the feature's failure: the command that made the feature reports it as one.
     #[serde(skip)]
@@ -11370,6 +11396,7 @@ impl Model {
                         name: f.name.clone(),
                         error: None,
                         error_code: None,
+                        location: None,
                         internal: false,
                         warning: None,
                         import_report: None,
@@ -11410,6 +11437,7 @@ impl Model {
                         name: f.name.clone(),
                         error: Some(e),
                         error_code: None,
+                        location: None,
                         internal: false,
                         warning: None,
                         import_report: None,
@@ -11477,6 +11505,7 @@ impl Model {
                             &CachedEval {
                                 error: r.error.clone(),
                                 error_code: r.error_code.clone(),
+                                location: r.location.clone(),
                                 warning: r.warning.clone(),
                                 import_report: r.import_report.clone(),
                                 repair: r.repair.clone(),
@@ -11541,6 +11570,7 @@ impl Model {
                         name: f.name.clone(),
                         error: c.error,
                         error_code: c.error_code,
+                        location: c.location,
                         internal: false,
                         warning,
                         import_report: c.import_report,
@@ -11643,6 +11673,7 @@ impl Model {
                             let whole = CachedEval {
                                 error: None,
                                 error_code: None,
+                                location: None,
                                 warning: build.warning.clone(),
                                 import_report: r.import_report.clone(),
                                 repair: r.repair.clone(),
@@ -11667,6 +11698,7 @@ impl Model {
                             name: f.name.clone(),
                             error: None,
                             error_code: None,
+                            location: None,
                             internal: false,
                             warning: with_retained_notes(doc, build.warning.clone(), f, &state),
                             import_report: r.import_report.clone(),
@@ -11757,6 +11789,7 @@ impl Model {
                 // notices its own.
                 kernel::failure::clear();
                 let _ = kernel::take_feature_notices();
+                let _ = kernel::take_warning_places();
                 let _ = kernel::result_versions::take_used();
                 let t0 = now();
                 let (mut next, cached, prefetched_change) = match (reused, prefetched_use) {
@@ -11816,6 +11849,8 @@ impl Model {
                 // Capture the code only if the returned error matches the failed call.
                 // A recovered failure earlier in this feature is not the feature's error.
                 let mut kernel_error_code = None;
+                // Where it failed, taken with the code (decision 86).
+                let mut failure_location = None;
                 // A fast run's refusal a preview did not run again certified: not cached.
                 let mut unretried = false;
                 // A live preview recorded for an `each_feature` evaluation
@@ -11906,12 +11941,18 @@ impl Model {
                                         crate::DocError::Kernel(kernel::KernelError::Internal(m)) => kernel::KernelError::Internal(m),
                                         e => {
                                             kernel_error_code = feature_failure_code(&e);
+                                            failure_location = crate::failure_location::of_error(&e, &state);
                                             settled = proofs_cannot_change(&f.kind, &e)
                                                 || kernel_error_code.as_ref().is_some_and(kernel::failure::corner_edges_not_computed);
                                             if let crate::DocError::LostProjections { links, .. } = &e {
                                                 lost_projections = Some(Arc::new(links.clone()));
                                             }
-                                            kernel::KernelError::Failed(e.in_feature(&f.name).to_string())
+                                            let at = e.location();
+                                            let failed = kernel::KernelError::Failed(e.in_feature(&f.name).to_string());
+                                            match at {
+                                                Some(at) => failed.at(at),
+                                                None => failed,
+                                            }
                                         }
                                     })?;
                                     // The checks the feature's steps left to its end: the bodies it keeps.
@@ -11939,6 +11980,8 @@ impl Model {
                                     }
                                     warning = notes.clone();
                                     (import_report, repair, lost_projections, kernel_error_code, apart) = (None, None, None, None, None);
+                                    failure_location = None;
+                                    let _ = kernel::take_warning_places();
                                     kernel::failure::clear();
                                     at = kernel::rigor::Rigor::Certified;
                                 }
@@ -12125,7 +12168,14 @@ impl Model {
                         });
                         None
                     }
-                    Err(e) => Some(e.to_string().trim_start_matches("the operation failed: ").to_string()),
+                    Err(e) => {
+                        // The place the error carries, where the evaluation did not take it
+                        // already (a refusal a check on another thread gave, decision 86).
+                        if failure_location.is_none() {
+                            failure_location = e.location().filter(|l| !l.is_empty()).map(Arc::new);
+                        }
+                        Some(e.to_string().trim_start_matches("the operation failed: ").to_string())
+                    }
                 };
                 if error.is_some()
                     && let Some(input_warning) = split_input_warning
@@ -12139,6 +12189,13 @@ impl Model {
                     (None, Some(_)) => kernel_error_code,
                     (_, None) => None,
                 };
+                // Where it failed, as the code is kept; else where its warning is.
+                let location = match (&cached, &error) {
+                    (Some(c), Some(_)) => c.location.clone(),
+                    (None, Some(_)) => failure_location,
+                    (_, None) if warning.is_some() => crate::failure_location::of_warning(),
+                    (_, None) => None,
+                };
                 let lost_projections = lost_projections.filter(|_| error.is_some());
                 // A panic is no result to reuse: the kernel was replaced after it. Work its watcher
                 // stopped may have been cut short (a boolean that gave up): it is not kept either.
@@ -12146,6 +12203,7 @@ impl Model {
                     let whole = CachedEval {
                         error: error.clone(),
                         error_code: error_code.clone(),
+                        location: location.clone(),
                         warning: warning.clone(),
                         import_report: import_report.clone(),
                         repair: repair.clone(),
@@ -12183,6 +12241,7 @@ impl Model {
                     name: f.name.clone(),
                     error,
                     error_code,
+                    location,
                     internal,
                     warning,
                     import_report,
@@ -16539,7 +16598,7 @@ fn hole_face_normal(body: &Body, face: usize, p: Vec3, tol: f64) -> kernel::Resu
 /// the point still answer. Only a kernel that fails to answer fails the hole.
 fn normal_if_the_face_has_one(found: kernel::Result<Option<Vec3>>) -> kernel::Result<Option<Vec3>> {
     match found {
-        Err(kernel::KernelError::Invalid(_)) => Ok(None),
+        Err(e) if matches!(e.peeled(), kernel::KernelError::Invalid(_)) => Ok(None),
         other => other,
     }
 }
@@ -17148,7 +17207,7 @@ fn blend_bodies(
     for (i, &p) in pts.iter().enumerate() {
         if let Some(stored) = f.edge_names.get(i).filter(|n| !n.is_empty()) {
             let Some(name) = trusted_edge_name(f, i, p) else {
-                return Err(DocError::reselect(stored.as_str()));
+                return Err(crate::failure_location::reselect_at(stored.as_str(), p, None));
             };
             if let Some(ti) = named_body(st, name, p) {
                 out.push(BlendPickTarget::Body(ti));
@@ -17157,7 +17216,7 @@ fn blend_bodies(
                 if !makers.is_empty() {
                     out.push(BlendPickTarget::Suppressed(makers.into_iter().map(str::to_string).collect()));
                 } else {
-                    return Err(DocError::reselect(stored.as_str()));
+                    return Err(crate::failure_location::reselect_at(stored.as_str(), p, None));
                 }
             }
         } else {
@@ -17324,7 +17383,7 @@ pub(crate) fn blend_edges_on(
                     lost.push(i);
                     continue;
                 }
-                return Err(DocError::reselect(stored.as_str()));
+                return Err(crate::failure_location::reselect_at(stored.as_str(), p, Some(&mb.body)));
             };
             out.extend(pieces.iter().map(|hit| (i, off_the_ends(mb, hit.edge, hit.point))));
             notes.push(format!("the saved edge `{stored}` now exists as {} pieces; every piece is blended", pieces.len()));
@@ -17521,6 +17580,15 @@ fn with_propagation_hint(e: DocError) -> DocError {
 /// `e` with `hint` added to its message, where it has one to add to.
 fn with_hint(e: DocError, hint: &str) -> DocError {
     match e {
+        // The words go on the error itself; its place stays (decision 86).
+        DocError::Kernel(k @ kernel::KernelError::Located(_)) => DocError::Kernel(k.map_peeled(|k| match with_hint(DocError::Kernel(k), hint) {
+            DocError::Kernel(k) => k,
+            other => kernel::KernelError::Failed(other.to_string()),
+        })),
+        DocError::Located(l) => {
+            let (e, at) = *l;
+            with_hint(e, hint).at(at)
+        }
         DocError::Kernel(kernel::KernelError::TooLarge(m)) => DocError::Kernel(kernel::KernelError::TooLarge(m + hint)),
         DocError::Kernel(kernel::KernelError::Invalid(m)) => DocError::Kernel(kernel::KernelError::Invalid(m + hint)),
         DocError::Kernel(e) if e.failed_or_refused() => DocError::Kernel(e.failed_and(hint)),
@@ -17593,13 +17661,17 @@ fn bisect_failing_pick(
 /// Matches a failing edge coordinate already reported by the kernel to the nearest pick in
 /// `picked_edges` (using resolved edge midpoints when available), formatting a pick-index hint
 /// to say after `msg`.
-fn annotate_failing_pick(msg: &str, body: &Body, picked_edges: &[Vec3]) -> Option<String> {
+fn annotate_failing_pick(msg: &str, body: &Body, picked_edges: &[Vec3]) -> Option<(String, kernel::FailureLocation)> {
     let at = parse_edge_point(msg)?;
     let refs = kernel::blend_edge_middles(body, picked_edges).unwrap_or_else(|_| picked_edges.to_vec());
     let tol = (body.size() * 0.05 + 1e-3).max(1e-2);
     let (idx, _) = refs.iter().enumerate().map(|(i, p)| (i, p.dist(at))).filter(|(_, d)| *d <= tol).min_by(|a, b| a.1.total_cmp(&b.1))?;
     let p = *picked_edges.get(idx)?;
-    Some(format!(" [pick #{}/{} at ({:.3}, {:.3}, {:.3})]", idx + 1, picked_edges.len(), p.x, p.y, p.z))
+    // The picked edge it failed on (decision 86).
+    Some(kernel::failure::location::place(
+        format!(" [pick #{}/{} at ({:.3}, {:.3}, {:.3})]", idx + 1, picked_edges.len(), p.x, p.y, p.z),
+        crate::failure_location::pick_site(p, None, Some(body)),
+    ))
 }
 
 /// On a failed multi-edge `Chamfer` or constant `Fillet`, identifies which picked edge failed so
@@ -17639,8 +17711,8 @@ fn with_failing_edge_hint(
     let Some(msg) = failed.failed_words() else {
         return DocError::Kernel(failed);
     };
-    if let Some(pick) = annotate_failing_pick(&msg, body, picked_edges) {
-        return DocError::Kernel(failed.failed_and(&pick));
+    if let Some((pick, place)) = annotate_failing_pick(&msg, body, picked_edges) {
+        return DocError::Kernel(crate::failure_location::with_pick(failed.failed_and(&pick), place));
     }
     if msg.contains("at (") || has_each_r || initial_elapsed > FAILING_PICK_INITIAL_LIMIT {
         return DocError::Kernel(failed);
@@ -17690,14 +17762,12 @@ fn with_failing_edge_hint(
     if let Some(idx) = found
         && let Some(p) = picked_edges.get(idx)
     {
-        return DocError::Kernel(failed.failed_and(&format!(
-            " (failing edge: pick #{}/{} at ({:.3}, {:.3}, {:.3}))",
-            idx + 1,
-            picked_edges.len(),
-            p.x,
-            p.y,
-            p.z
-        )));
+        // The picked edge that fails alone (decision 86).
+        let (words, place) = kernel::failure::location::place(
+            format!(" (failing edge: pick #{}/{} at ({:.3}, {:.3}, {:.3}))", idx + 1, picked_edges.len(), p.x, p.y, p.z),
+            crate::failure_location::pick_site(*p, None, Some(body)),
+        );
+        return DocError::Kernel(crate::failure_location::with_pick(failed.failed_and(&words), place));
     }
     DocError::Kernel(failed)
 }
@@ -24333,7 +24403,10 @@ fn grown_cut_tools(
                     slot.push(p);
                 }
             }
-            _ => return Err(DocError::Invalid(format!("no tool face at ({:.3}, {:.3}, {:.3}) to offset", p.x, p.y, p.z))),
+            _ => {
+                return Err(DocError::Invalid(format!("no tool face at ({:.3}, {:.3}, {:.3}) to offset", p.x, p.y, p.z))
+                    .at(crate::kernel::failure::location::Site::at([p.x, p.y, p.z])));
+            }
         }
     }
     tools
@@ -31596,10 +31669,12 @@ fn extrude_to_next(
                     }
                 }
                 kernel::ToNextEnd::Missed { near } => {
-                    return refused(format!(
+                    // Where it runs on past, as the refusal's place (decision 86).
+                    return Err(DocError::Invalid(format!(
                         "part of {which} meets no body To Next (it runs on past ({:.3}, {:.3}, {:.3})); use Through All or To Object",
                         near.x, near.y, near.z
-                    ));
+                    ))
+                    .at(crate::kernel::failure::location::Site::at([near.x, near.y, near.z])));
                 }
                 kernel::ToNextEnd::NoBody => {
                     return refused(format!("{which} meets no body To Next; use Through All or To Object"));
@@ -32550,8 +32625,35 @@ fn off_its_face(st: &ModelState, bi: usize, face: usize, at: Vec3, n: Vec3, off:
     }
 }
 
-/// A chamfer, equal or by its second distance or angle.
+/// A chamfer, equal or by its second distance or angle. A refusal keeps where the kernel
+/// refused it, whatever it is worded as (decision 86).
 fn chamfer_with(
+    vals: &BTreeMap<String, Value>,
+    b: &kernel::Body,
+    edges: &[Vec3],
+    d: f64,
+    distance2: &Option<crate::Expr>,
+    angle: &Option<crate::Expr>,
+    flip: bool,
+) -> Result<kernel::Body> {
+    let mut placed = None;
+    chamfer_with_placed(&mut placed, vals, b, edges, d, distance2, angle, flip).map_err(|e| match placed {
+        Some(at) => e.at(at),
+        None => e,
+    })
+}
+
+/// `r` with its error's place set apart into `placed`: the error itself for the caller to read
+/// its kind from ([`kernel::failure::location::set_apart`]).
+fn kept_apart<T>(placed: &mut Option<kernel::FailureLocation>, r: kernel::Result<T>) -> kernel::Result<T> {
+    let (r, at) = kernel::failure::location::set_apart(r);
+    *placed = at;
+    r
+}
+
+/// [`chamfer_with`], keeping in `placed` where the kernel refused it.
+fn chamfer_with_placed(
+    placed: &mut Option<kernel::FailureLocation>,
     vals: &BTreeMap<String, Value>,
     b: &kernel::Body,
     edges: &[Vec3],
@@ -32566,7 +32668,7 @@ fn chamfer_with(
         (None, None) => None,
     };
     Ok(match side {
-        Some(s) => match kernel::chamfer_sides_carrying_face(b, edges, d, s, flip) {
+        Some(s) => match kept_apart(placed, kernel::chamfer_sides_carrying_face(b, edges, d, s, flip)) {
             // A refusal as too large that names no fit: as for an equal chamfer, it names the
             // largest scale of its sizes that builds, or says that none tried builds (#19691).
             Err(kernel::KernelError::TooLarge(why)) if !kernel::names_largest_fit(&why) && EVAL_VALIDATION.get() != kernel::Validation::Off => {
@@ -32595,7 +32697,7 @@ fn chamfer_with(
             }
             other => other?,
         },
-        None => match kernel::chamfer_carrying_face(b, edges, d) {
+        None => match kept_apart(placed, kernel::chamfer_carrying_face(b, edges, d)) {
             Err(kernel::KernelError::TooLarge(why)) => {
                 let hint = kernel::named_fit(&why);
                 return Err(with_largest_fit(why, "distance", || kernel::chamfer_max_why(b, edges, d, hint)).into());
@@ -34158,7 +34260,16 @@ fn eval_feature_kind(
                         .iter()
                         .zip(&picked_at)
                         .filter(|(fi, _)| missed.contains(fi))
-                        .map(|(_, p)| format!("({:.3}, {:.3}, {:.3})", p.x, p.y, p.z))
+                        // Each missed face, where it was picked (decision 86).
+                        .map(|(fi, p)| {
+                            let site = kernel::failure::location::Site {
+                                point: Some(*p),
+                                face: Some(*fi),
+                                body: Some(mb.body.clone()),
+                                ..Default::default()
+                            };
+                            kernel::warned_at(format!("({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), site)
+                        })
                         .collect();
                     partial_splits.push(format!(
                         "the tool does not cross {} of the {} picked faces, left whole: at {}",
@@ -39485,8 +39596,11 @@ mod blend_failing_edge_diagnostic_tests {
         let plate = kernel::box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(40.0, 20.0, 10.0)).unwrap();
         let picks = [Vec3::new(20.0, 0.0, 10.0), Vec3::new(40.0, 10.0, 10.0), Vec3::new(20.0, 20.0, 10.0)];
         let msg = "chamfer: operation: the blend failed (status 1001): failed: a blend past its faces does not sew into the body along its creases and rails, at the edge at (40.000, 10.000, 10.000)";
-        let annotated = annotate_failing_pick(msg, &plate, &picks).unwrap();
+        let (annotated, place) = annotate_failing_pick(msg, &plate, &picks).unwrap();
         assert!(annotated.contains("[pick #2/3 at (40.000, 10.000, 10.000)]"), "{annotated}");
+        // Its place is the second pick and the edge it picked (decision 86).
+        let (edge, _) = plate.nearest_edge(picks[1], 1e-6).unwrap().unwrap();
+        assert_eq!((place.point, place.edge.and_then(|e| e.index)), (Some([40.0, 10.0, 10.0]), Some(edge)));
     }
 
     #[test]

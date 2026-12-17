@@ -29,6 +29,7 @@ pub mod hatch;
 pub mod held;
 pub mod history;
 pub mod lines;
+pub mod location;
 pub mod modelling;
 /// Path sampling, sweep and junction geometry behind a pipe feature ([`pipe::PipeGeometry`]).
 pub mod pipe;
@@ -318,6 +319,26 @@ pub enum BackendError {
     /// A body that can't be read from or written to an exchange format.
     #[error("{0}")]
     Exchange(String),
+    /// Another error with where it is ([`BackendError::at`]), in the same words.
+    #[error("{}", .0.0)]
+    Located(Box<(BackendError, location::FailureLocation)>),
+}
+
+impl BackendError {
+    /// This error with where it is: the point, edge and face of `at`, in the same words. A
+    /// caught panic or a cancel has no place; an empty `at` changes nothing.
+    #[must_use]
+    pub fn at(self, at: location::FailureLocation) -> BackendError {
+        match self {
+            e @ (BackendError::Internal(_) | BackendError::Cancelled(_)) => e,
+            e if at.is_empty() => e,
+            BackendError::Located(l) => {
+                let (e, was) = *l;
+                BackendError::Located(Box::new((e, at.or(was))))
+            }
+            e => BackendError::Located(Box::new((e, at))),
+        }
+    }
 }
 
 #[cfg(test)]

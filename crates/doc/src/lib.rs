@@ -50,6 +50,7 @@ mod envelope;
 mod eval;
 pub mod expr;
 pub mod face_anchor;
+pub mod failure_location;
 mod feature_geometry;
 mod feature_refs;
 mod flush_join;
@@ -418,6 +419,10 @@ pub enum DocError {
     /// 0; `what` is the curve or edge, as the user sees it.
     #[error("loft connector {} has no point on section {}: {what} is not on the section any more; move the connector or remove it", .connector + 1, .section + 1)]
     LoftConnectorLost { connector: usize, section: usize, what: String },
+    /// Another error with where it is (decision 86, [`DocError::at`]), in the same words: the
+    /// place travels with the error to the feature's result.
+    #[error("{}", .0.0)]
+    Located(Box<(DocError, kernel::FailureLocation)>),
 }
 
 /// A projection of a sketch whose named face or edge is gone ([`DocError::LostProjections`]).
@@ -470,10 +475,64 @@ impl DocError {
         DocError::Reselect { feature: String::new(), reference: reference.into() }
     }
 
+    /// This error with where it is (decision 86): the place of `at`, in the same words, what an
+    /// earlier place it carries names first. A kernel error carries it in its own value.
+    #[must_use]
+    pub fn at(self, at: impl Into<kernel::FailureLocation>) -> Self {
+        let at = at.into();
+        match self {
+            e if at.is_empty() => e,
+            DocError::Kernel(e) => DocError::Kernel(e.at(at)),
+            DocError::Located(l) => {
+                let (e, was) = *l;
+                DocError::Located(Box::new((e, was.or(at))))
+            }
+            e => DocError::Located(Box::new((e, at))),
+        }
+    }
+
+    /// Where this error is, when it names a place ([`DocError::at`], a kernel error's own).
+    #[must_use]
+    pub fn location(&self) -> Option<kernel::FailureLocation> {
+        match self {
+            DocError::Located(l) => Some(match l.0.location() {
+                Some(inner) => l.1.clone().or(inner),
+                None => l.1.clone(),
+            }),
+            DocError::Kernel(e) => e.location(),
+            _ => None,
+        }
+    }
+
+    /// The error itself, a kernel error's too, without the place it carries, and that place.
+    #[must_use]
+    pub fn into_parts(self) -> (DocError, Option<kernel::FailureLocation>) {
+        let at = self.location();
+        let e = match self {
+            DocError::Located(l) => l.0.into_parts().0,
+            DocError::Kernel(k) => DocError::Kernel(k.into_parts().0),
+            e => e,
+        };
+        (e, at)
+    }
+
+    /// The error itself, without the place it carries: what a caller reads its kind from.
+    #[must_use]
+    pub fn peeled(&self) -> &DocError {
+        match self {
+            DocError::Located(l) => l.0.peeled(),
+            e => e,
+        }
+    }
+
     /// This error, raised while feature `feature` was evaluated: a [`DocError::Reselect`] or
     /// [`DocError::LostProjections`] names it.
     pub fn in_feature(self, feature: &str) -> Self {
         match self {
+            DocError::Located(l) => {
+                let (e, at) = *l;
+                DocError::Located(Box::new((e.in_feature(feature), at)))
+            }
             DocError::Reselect { feature: f, reference } if f.is_empty() => DocError::Reselect { feature: feature.into(), reference },
             DocError::LostProjections { feature: f, links } if f.is_empty() => DocError::LostProjections { feature: feature.into(), links },
             other => other,

@@ -472,22 +472,24 @@ pub fn taper(body: &Body, edge_at: Vec3, radius: f64) -> Result<Taper> {
 /// edge (in `edges`' order; None where the radius is constant).
 pub fn fillet_tapered(body: &Body, edges: &[Vec3], radius: f64) -> Result<(Body, Vec<Option<Taper>>)> {
     let _span = solidcraft_profile::span("kernel", "fillet_tapered");
-    let why = match crate::fillet(body, edges, radius) {
+    let (filleted, at) = crate::failure::location::set_apart(crate::fillet(body, edges, radius));
+    let why = match filleted {
         Err(KernelError::TooLarge(why)) => why,
-        other => return other.map(|b| (b, vec![None; edges.len()])),
+        other => return crate::failure::location::placed_again(other, at).map(|b| (b, vec![None; edges.len()])),
     };
     let mut tapers = vec![None; edges.len()];
     let mut constant = Vec::new();
     for (p, slot) in edges.iter().zip(tapers.iter_mut()) {
-        match crate::fillet(body, &[*p], radius) {
+        let (alone, at_p) = crate::failure::location::set_apart(crate::fillet(body, &[*p], radius));
+        match alone {
             Ok(_) => constant.push(*p),
             Err(KernelError::TooLarge(_)) => *slot = Some(taper(body, *p, radius)?),
-            Err(e) => return Err(e),
+            Err(e) => return crate::failure::location::placed_again(Err(e), at_p),
         }
     }
     // Each edge fits alone but not together: nothing to taper.
     if tapers.iter().all(Option::is_none) {
-        return Err(KernelError::TooLarge(why));
+        return crate::failure::location::placed_again(Err(KernelError::TooLarge(why)), at);
     }
     // Each step's result carries its history over `[body]`.
     let counts = crate::record::counts(&[body]);

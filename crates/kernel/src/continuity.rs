@@ -277,7 +277,8 @@ fn nearest_edge(brep: &Brep, edges: &[EdgeId], p: Vec3, reach: f64) -> Result<us
     }
     match best {
         Some((d, index)) if d <= reach => Ok(index),
-        _ => Err(KernelError::Invalid(format!("no edge of the body is within {reach:.3} mm of ({}, {}, {})", p.x, p.y, p.z))),
+        _ => Err(KernelError::Invalid(format!("no edge of the body is within {reach:.3} mm of ({}, {}, {})", p.x, p.y, p.z))
+            .at(crate::failure::location::Site::at([p.x, p.y, p.z]))),
     }
 }
 

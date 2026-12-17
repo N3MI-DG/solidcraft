@@ -17,7 +17,10 @@ pub(crate) fn edge_indices(b: &ScxBody, points: &[Vec3]) -> Result<Vec<usize>, B
         .iter()
         .map(|&p| {
             let found = body.nearest_edge(p, EDGE_REACH).map_err(|e| BackendError::Failed(format!("scx picks: {e}")))?;
-            found.map(|(e, _)| e).ok_or_else(|| BackendError::Invalid(format!("no edge near ({}, {}, {})", p.x, p.y, p.z)))
+            found.map(|(e, _)| e).ok_or_else(|| {
+                BackendError::Invalid(format!("no edge near ({}, {}, {})", p.x, p.y, p.z))
+                    .at(crate::failure::location::Site::at([p.x, p.y, p.z]).into())
+            })
         })
         .collect()
 }

@@ -99,11 +99,11 @@ fn describe(e: BridgeError, u: &[BoundaryCurve], v: &[BoundaryCurve]) -> KernelE
         )),
         // PF4615: the pin's `NotFitted` naming the curve's sharpest joint
         BridgeError::Corner { curve, at, turn } => invalid(format!(
-            "not supported yet: {} can't be fitted closely enough; its curves meet at {} turning by {:.1}°: a curve with a sharp corner, or one that turns very sharply, can't be part of a boundary surface",
-            label(curve),
-            crate::text::point_text(Vec3::new(at.x, at.y, at.z)),
-            turn.to_degrees()
-        )),
+                "not supported yet: {} can't be fitted closely enough; its curves meet at {} turning by {:.1}°: a curve with a sharp corner, or one that turns very sharply, can't be part of a boundary surface",
+                label(curve),
+                crate::text::point_text(Vec3::new(at.x, at.y, at.z)),
+                turn.to_degrees()
+            )).at(crate::failure::location::Site::at([at.x, at.y, at.z])),
         BridgeError::PointInside { curve } => invalid(format!("{} lies inside the network: a point can only stand for a side", label(curve))),
         BridgeError::Miss { a, b, gap } => {
             invalid(format!("{} and {} don't meet: their ends are {} mm apart", label(a), label(b), crate::blend::trimmed_mm(gap.mm())))

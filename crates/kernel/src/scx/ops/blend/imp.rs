@@ -46,7 +46,8 @@ pub(super) fn resolve(body: &Body, picks: &[Vec3]) -> Result<Picked> {
     })
     .map_err(|e| match e {
         scx_bodyq::BodyqError::Refused(scx_bodyq::BodyqRefusal::PickNone { point, .. }) => match picks.get(point) {
-            Some(p) => KernelError::Invalid(format!("{} the pick at ({:.3}, {:.3}, {:.3})", super::NO_EDGE_NEAR, p.x, p.y, p.z)),
+            Some(p) => KernelError::Invalid(format!("{} the pick at ({:.3}, {:.3}, {:.3})", super::NO_EDGE_NEAR, p.x, p.y, p.z))
+                .at(crate::failure::location::Site::at([p.x, p.y, p.z])),
             None => KernelError::Invalid(format!("{} a pick", super::NO_EDGE_NEAR)),
         },
         e => KernelError::Failed(format!("picking the edges to blend: {e}")),
@@ -193,13 +194,15 @@ fn run(body: &Body, what: &str, chamfer_scale: bool, asks: &[BlendAsk], opts: &B
         let refused = refusal(what, chamfer_scale, &e);
         // scx names the radius below which the end reaches the side edge, not one that builds:
         // the largest a short search builds is the one offered.
-        match (side_edge_fit(&e), &refused) {
+        let refused = match (side_edge_fit(&e), &refused) {
             (Some(fits), KernelError::TooLarge(why)) if !chamfer_scale => match side_edge_search(brep, asks, opts, fits) {
                 Some(found) => KernelError::TooLarge(format!("{why}; {}", crate::blend::largest_fit_note(size_word(what), found))),
                 None => refused,
             },
             _ => refused,
-        }
+        };
+        // Where it is refused, from the refusal's own fields (decision 86).
+        refused.at(super::site::of(&e, body))
     })?;
     if done.made.is_empty() {
         return Err(KernelError::Failed(format!("scx made no change: the {what} built no face")));
@@ -285,7 +288,10 @@ fn corner_vertices(body: &Body, picks: impl Iterator<Item = Vec3>) -> Result<Vec
                 .filter(|(d, _)| *d <= reach)
                 .min_by(|a, b| a.0.total_cmp(&b.0))
                 .map(|(_, v)| v)
-                .ok_or_else(|| KernelError::Invalid(format!("no corner near the setback point ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z)))
+                .ok_or_else(|| {
+                    KernelError::Invalid(format!("no corner near the setback point ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z))
+                        .at(crate::failure::location::Site::at([p.x, p.y, p.z]))
+                })
         })
         .collect()
 }
@@ -307,7 +313,16 @@ fn setbacks_of(body: &Body, edges: &[EdgeId], corners: &[VertexId], distances: &
         // built without it, and the feature says so (decision 29: a pick no geometry honours
         // gives a valid body and a visible notice, never a silent drop).
         if !rounded {
-            let at = brep.vertex(v).map(|x| v3(x.point())).map(|p| format!(" at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z)).unwrap_or_default();
+            let at = brep
+                .vertex(v)
+                .map(|x| v3(x.point()))
+                .map(|p| {
+                    crate::validation::warned_at(
+                        format!(" at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z),
+                        crate::failure::location::Site::at([p.x, p.y, p.z]),
+                    )
+                })
+                .unwrap_or_default();
             crate::validation::notice(format!("the setback{at} is at a corner where no rounded edge ends, so it was not used"));
         }
     }
@@ -374,12 +389,20 @@ fn setback_too_short(brep: &scx_brep::Brep, what: &str, opts: &BlendOptions, e: 
     if !(least.is_finite() && least > 0.0) {
         return None;
     }
-    let at = brep.vertex(*vertex).map(|v| v3(v.point())).map(|p| format!(" at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z)).unwrap_or_default();
-    Some(KernelError::Invalid(format!(
-        "the setback{at} of the {what} is too short for its corner's fill; {}{} mm",
-        crate::blend::SETBACK_AT_LEAST,
-        crate::blend::trimmed_mm(least)
-    )))
+    // The corner's point, as the refusal's place (decision 86).
+    let (at, place) = brep
+        .vertex(*vertex)
+        .map(|v| v3(v.point()))
+        .map(|p| crate::failure::location::place(format!(" at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), crate::failure::location::Site::point(p)))
+        .unwrap_or_default();
+    Some(
+        KernelError::Invalid(format!(
+            "the setback{at} of the {what} is too short for its corner's fill; {}{} mm",
+            crate::blend::SETBACK_AT_LEAST,
+            crate::blend::trimmed_mm(least)
+        ))
+        .at(place),
+    )
 }
 
 /// A setback too short for its corner's fill, where the corner is left open for a patch: the
@@ -394,11 +417,19 @@ fn fill_setback_too_short(brep: &scx_brep::Brep, what: &str, opts: &BlendOptions
     if !(least.is_finite() && least > 0.0) {
         return None;
     }
-    let at = brep.vertex(*vertex).map(|v| v3(v.point())).map(|p| format!(" at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z)).unwrap_or_default();
-    Some(KernelError::Invalid(format!(
-        "the setback{at} of the {what} is too short for its corner's fill: the fill needs a setback of at least {} mm",
-        crate::blend::trimmed_mm(least)
-    )))
+    // The corner's point, as the refusal's place (decision 86).
+    let (at, place) = brep
+        .vertex(*vertex)
+        .map(|v| v3(v.point()))
+        .map(|p| crate::failure::location::place(format!(" at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), crate::failure::location::Site::point(p)))
+        .unwrap_or_default();
+    Some(
+        KernelError::Invalid(format!(
+            "the setback{at} of the {what} is too short for its corner's fill: the fill needs a setback of at least {} mm",
+            crate::blend::trimmed_mm(least)
+        ))
+        .at(place),
+    )
 }
 
 /// A setback longer than the room along its edge (scx's `SetbackError::TooLong`): too large,
@@ -412,11 +443,19 @@ fn setback_too_long(brep: &scx_brep::Brep, what: &str, e: &InsertError) -> Optio
     else {
         return None;
     };
-    let at = brep.vertex(*vertex).map(|v| v3(v.point())).map(|p| format!(" at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z)).unwrap_or_default();
-    Some(KernelError::TooLarge(format!(
-        "the setback{at} of the {what} reaches past the room along its edge: at most {} mm fits",
-        crate::blend::trimmed_mm(largest.mm())
-    )))
+    // The corner's point, as the refusal's place (decision 86).
+    let (at, place) = brep
+        .vertex(*vertex)
+        .map(|v| v3(v.point()))
+        .map(|p| crate::failure::location::place(format!(" at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), crate::failure::location::Site::point(p)))
+        .unwrap_or_default();
+    Some(
+        KernelError::TooLarge(format!(
+            "the setback{at} of the {what} reaches past the room along its edge: at most {} mm fits",
+            crate::blend::trimmed_mm(largest.mm())
+        ))
+        .at(place),
+    )
 }
 
 /// [`blend_setback`] with the set-back corners left open (`super::OpenCorners`).
