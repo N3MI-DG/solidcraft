@@ -90,7 +90,7 @@ pub enum ExtendLimit<'a> {
     /// parameter box, an analytic surface's the box of the face's own span.
     Bounds,
     /// Two faces at a corner they share, each continued until it reaches the other's surface,
-    /// both cut and sewn where they meet (main #31078). Not ported to scx: it stops as unported.
+    /// both cut and sewn where they meet (main #31078; scx_local::extend_each_other).
     EachOther,
 }
 
@@ -137,12 +137,6 @@ pub fn extend_surface(body: &Body, at: &[Vec3], opts: &ExtendOptions) -> Result<
         }
         _ => {}
     }
-    if let ExtendLimit::EachOther = opts.limit {
-        return Err(KernelError::from(crate::scx::gaps::unported(
-            crate::scx::gaps::Gap::ScxRefuses,
-            "extending two faces at a corner up to each other: their meeting curve cut and sewn (scx has no such extension)",
-        )));
-    }
     if opts.mode == ExtendMode::Law && ruling_angle(opts.angle).is_err() {
         return Err(KernelError::Invalid("the law extension's angle must lie between -90° and 90°".into()));
     }
@@ -156,7 +150,8 @@ pub fn extend_surface(body: &Body, at: &[Vec3], opts: &ExtendOptions) -> Result<
             ExtendLimit::UpToBody(target) => law_up_to_body(body, at, &edges, opts.angle, target),
             // Refused above: a strip leaving the surface has no point of its bounds to stop at.
             ExtendLimit::Bounds => Err(KernelError::Invalid("only a natural extension goes back to the surface's bounds".into())),
-            ExtendLimit::EachOther => Err(KernelError::Invalid("extending up to each other is refused above".into())),
+            // A strip leaving the surface has no corner to continue to the other face's surface.
+            ExtendLimit::EachOther => Err(KernelError::Invalid("a law extension can't go up to the other face: use a natural, tangent or curvature extension".into())),
         };
     }
     // A plane's straight edges pushed out with their neighbours lengthened: the exact planar
@@ -175,7 +170,7 @@ pub fn extend_surface(body: &Body, at: &[Vec3], opts: &ExtendOptions) -> Result<
         ExtendLimit::Distance(d) => continued(body, &picked, d, opts.mode).map(|(out, _)| out),
         ExtendLimit::UpTo(tool) => up_to(body, &picked, tool, opts.mode),
         ExtendLimit::UpToBody(target) => up_to_body(body, at, &picked, target, opts.mode),
-        ExtendLimit::EachOther => Err(KernelError::Invalid("extending up to each other is refused above".into())),
+        ExtendLimit::EachOther => each_other(body, &picked, opts.mode),
     }
 }
 
@@ -201,6 +196,32 @@ pub fn extend_surface_growing_target(body: &Body, at: &[Vec3], opts: &ExtendOpti
         ))),
         Err(e) => Err(e),
     }
+}
+
+/// Two faces at a corner they share, each continued until it reaches the other's surface, both
+/// cut and sewn where they meet (`scx_local::extend_each_other`; main #31078). `picked` is the
+/// two picked edges, each with its face. The refusals keep the pin's wording. The history is
+/// scx's: a face cut where it met is the face it was, bounded differently; a face scx did not
+/// touch is kept.
+fn each_other(body: &Body, picked: &[(usize, usize)], mode: ExtendMode) -> Result<Body> {
+    let how = match mode {
+        ExtendMode::Natural => scx_local::Continuation::Natural,
+        ExtendMode::Tangent => scx_local::Continuation::Tangent,
+        ExtendMode::Curvature => scx_local::Continuation::Curvature,
+        ExtendMode::Law => return Err(KernelError::Invalid("a law extension can't go up to the other face: use a natural, tangent or curvature extension".into())),
+    };
+    let mut picks = Vec::with_capacity(picked.len());
+    for &(e, f) in picked {
+        picks.push((body.edge_id(e)?, body.face_id(f)?));
+    }
+    let done = with_cx(|cx| {
+        scx_local::extend_each_other(body.scx()?, &picks, how, cx).map_err(|e| match e {
+            scx_local::LocalError::Refused(scx_local::LocalRefusal::Meet(why)) => KernelError::Invalid(why.to_string()),
+            scx_local::LocalError::Unsupported(scx_local::LocalCause::Meet(why)) => KernelError::Invalid(format!("not supported yet: {why}")),
+            e => failed("each other", e),
+        })
+    })?;
+    Ok(Body::held(made(done.body, &done.changes, &[body.scx_held()?])?))
 }
 
 /// Whether `body` is one plane face of one loop of straight edges.
