@@ -316,6 +316,11 @@ fn continued(body: &Body, picked: &[(usize, usize)], distance: f64, mode: Extend
         scx_local::extend_sheet(body.scx()?, &edges, Length::from_mm(distance), how, cx).map_err(|e| match e {
             // scx's extend causes carry the pin's words in their Display.
             scx_local::LocalError::Unsupported(scx_local::LocalCause::Extend(why)) => KernelError::Invalid(format!("not supported yet: extending this edge: {why}")),
+            // Too long to build (the pin's `too_long`): a shorter extension may build, so an
+            // up-to search shortens it ([`too_long`]).
+            scx_local::LocalError::Refused(scx_local::LocalRefusal::Extend(why)) if too_far(&why) => {
+                KernelError::TooLarge(format!("the surface cannot be extended {distance} mm there: {why}"))
+            }
             scx_local::LocalError::Refused(scx_local::LocalRefusal::Extend(why)) => KernelError::Invalid(format!("the surface cannot be extended {distance} mm there: {why}")),
             scx_local::LocalError::Unsupported(why) => KernelError::Invalid(format!("not supported yet: extending this edge: {why:?}")),
             scx_local::LocalError::Refused(why) => KernelError::Invalid(format!("the surface cannot be extended {distance} mm there: {why:?}")),
@@ -339,18 +344,37 @@ fn edge_middle(body: &Body, e: usize) -> Result<Vec3> {
 }
 
 /// The faces extended past the target and trimmed back where the target meets them, keeping the
-/// pieces the faces themselves lie in.
+/// pieces the faces themselves lie in. Where the extension long enough to pass the target is too
+/// long to build ([`too_long`]: a curved edge's offset folds first), a shorter one is built
+/// ([`scx_surface::ruled_strip::up_to_target`] picks the lengths, as a law extension's): only a
+/// target the extension reaches before it is too long is accepted.
 fn up_to(body: &Body, picked: &[(usize, usize)], tool: &SplitTool, mode: ExtendMode) -> Result<Body> {
-    let length = body.size().max(1e-6) * REACH;
-    let (long, faces) = continued(body, picked, length, mode)?;
+    let reach = body.size().max(1e-6) * REACH;
+    let mut faces: Vec<usize> = picked.iter().map(|(_, f)| *f).collect();
+    faces.sort_unstable();
+    faces.dedup();
     let inside = faces.iter().map(|f| crate::surface_untrim::face_point(body, *f)).collect::<Result<Vec<_>>>()?;
-    let cut = crate::trim_keep(&long, tool, TrimKeep::Regions(&inside))?;
-    // A target the extension never reaches (behind the edge, or beside it) leaves the long
-    // extension's far end on what is kept: refused, as a law extension's miss is.
-    if keeps_far_edge(body, &long, &cut, far_tolerance(body.size(), length))? {
-        return Err(KernelError::Invalid("part of the extension never reaches the face it extends up to".into()));
+    let counts = crate::record::counts(&[body]);
+    // The extension `length` long cut at the target, or `None` where a target it never reaches
+    // (behind the edge, or beside it) leaves its far end on what is kept.
+    let attempt = |length: f64| -> Result<Option<Body>> {
+        let (long, _) = continued(body, picked, length, mode)?;
+        let cut = match crate::trim_keep(&long, tool, TrimKeep::Regions(&inside)) {
+            Ok(cut) => cut,
+            // a shortened extension the target does not cross yet: too short
+            Err(KernelError::Invalid(m)) if m.contains("does not cross") && length < reach => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        if keeps_far_edge(body, &long, &cut, far_tolerance(body.size(), length))? {
+            return Ok(None);
+        }
+        Ok(Some(crate::record::after(cut, &long, &counts)))
+    };
+    match scx_surface::ruled_strip::up_to_target(reach, attempt, too_long)? {
+        Reach::Cut(cut) => Ok(cut),
+        Reach::Missed => Err(KernelError::Invalid("part of the extension never reaches the face it extends up to".into())),
+        Reach::Folded => Err(KernelError::TooLarge("the surface cannot be extended up to that face: it is too long to build before it gets there".into())),
     }
-    Ok(crate::record::after(cut, &long, &crate::record::counts(&[body])))
 }
 
 /// How far past its edges (picked at `at`) `body` extends to reach past all of `target`: its own
@@ -377,14 +401,18 @@ fn never_meets(e: &KernelError) -> bool {
     matches!(e, KernelError::Invalid(m) if m.contains("never meets the body"))
 }
 
-/// Whether `e` is an extension too long to build (the pin's `too_long`): a trimmed edge of a
-/// curved face whose offset folds past its radius of curvature (an arc shrinking past its centre,
-/// moved ends crossing, grown loops crossing), or one that leaves the surface (wraps onto itself,
-/// or past where it can be continued). scx says which by its typed refusal, carried in
-/// [`continued`]'s message.
+/// Whether scx refuses an extension as too long to build (the pin's `too_long`): a trimmed edge
+/// of a curved face whose offset folds past its radius of curvature (an arc shrinking past its
+/// centre, moved ends crossing, grown loops crossing, the offset folding over itself), or one that
+/// leaves the surface (wraps onto itself, or past where it can be continued).
+fn too_far(why: &scx_local::ExtendRefusal) -> bool {
+    use scx_local::ExtendRefusal as R;
+    matches!(why, R::PastCentre(_) | R::Flips(_) | R::Crosses(_) | R::Wraps(_) | R::TooFar(_) | R::Folds(_))
+}
+
+/// Whether `e` is an extension too long to build ([`too_far`]), as [`continued`] reports it.
 fn too_long(e: &KernelError) -> bool {
-    const LONG: [&str; 5] = ["Extend(PastCentre(", "Extend(Flips(", "Extend(Crosses(", "Extend(Wraps(", "Extend(TooFar("];
-    matches!(e, KernelError::Invalid(m) if LONG.iter().any(|k| m.contains(k)))
+    matches!(e, KernelError::TooLarge(m) if m.starts_with("the surface cannot be extended"))
 }
 
 /// The faces extended past the target body and cut where they first run into it, keeping the
