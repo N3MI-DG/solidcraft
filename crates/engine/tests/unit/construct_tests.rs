@@ -1290,7 +1290,9 @@ fn plane_along_a_chain_lies_against_the_back_wall_at_the_back_edges_middle() {
 fn plane_along_a_holes_rim_faces_out_of_the_material() {
     // A hole of radius 5 through the box at (20, 15): its top rim is a loop like a post's, but
     // the part is outside it, so a plane lying along the rim touches the hole's wall facing in,
-    // towards the axis (#26900).
+    // towards the axis (#26900). The rim is picked at (20, 20, 20), off any seam: at (25, 15, 20)
+    // the bore's straight seam meets the rim, and which of the two a pick there finds depends on
+    // the kernel's edge numbering.
     let mut s = crate::session();
     run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "body_name": "Box"}));
     run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Bore"}));
@@ -1298,7 +1300,7 @@ fn plane_along_a_holes_rim_faces_out_of_the_material() {
     run(&mut s, "sketch.finish", json!({}));
     run(&mut s, "solid.extrude", json!({"sketch": "Bore", "profiles": [0], "distance": 20, "operation": "cut", "targets": ["Box"]}));
     for (name, t) in [("Quarter", 0.25), ("Half", 0.5)] {
-        run(&mut s, "construct.plane.along_path", json!({"path": {"edge": [25, 15, 20]}, "t": t, "orientation": "along", "name": name}));
+        run(&mut s, "construct.plane.along_path", json!({"path": {"edge": [20, 20, 20]}, "t": t, "orientation": "along", "name": name}));
         let p = plane(&s, name);
         let axis = Vec3::new(20.0, 15.0, 20.0);
         let n = p.normal();
