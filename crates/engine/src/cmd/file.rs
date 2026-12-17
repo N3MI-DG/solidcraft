@@ -9609,8 +9609,9 @@ Shape { geometry Box { size 2 2 2 } }",
             let n = features.len();
             features[n - 2]["profiles"] = json!({"type": "indices", "indices": first});
             features[n - 1]["profiles"] = json!({"type": "indices", "indices": second});
-            let pending: Vec<String> = solidcraft_doc::format::pending_names().into_iter().filter(|n| n != "tied-profile-order").collect();
-            file["format_pending"] = json!(pending);
+            // Saved before #29898: format 88, the last one folded before it merged.
+            file["format"] = json!("solidcraft/88");
+            file.as_object_mut().unwrap().remove("format_pending");
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("lobes.sc");
             std::fs::write(&path, file.to_string()).unwrap();
@@ -9632,6 +9633,38 @@ Shape { geometry Box { size 2 2 2 } }",
         let want = 40.0 * (lens + lobe) + 20.0 * lobe;
         assert!((volume - want).abs() < 1e-6 * want, "volume {volume}, want {want}");
         assert!(x > 1.0 && y < -1.0, "centre off by ({x}, {y}): the +x and -y lobes");
+    }
+
+    /// A design saved from 0.62.0 on (format 89 and later) saved its picks by place in the order
+    /// after #29898, so they are kept as saved (`format/pending/tied-profile-order.rs`): two
+    /// crossed ellipses about (100, 70), the picks [0, 1] and [2] as 0.62.0 saved them.
+    #[test]
+    fn a_design_saved_after_the_lobe_order_changed_keeps_its_picks_by_place() {
+        let (a, b, o) = (40.0_f64, 20.0_f64, [100.0_f64, 70.0]);
+        let mut s = Session::default();
+        s.execute("sketch.create", &json!({"plane": "XY", "name": "E"})).unwrap();
+        s.execute("sketch.ellipse", &json!({"center": o, "major": [o[0], o[1] + a], "minor_radius": b})).unwrap();
+        s.execute("sketch.ellipse", &json!({"center": o, "major": [o[0] + a, o[1]], "minor_radius": b})).unwrap();
+        s.execute("sketch.finish", &json!({})).unwrap();
+        s.execute("solid.extrude", &json!({"sketch": "E", "profiles": [0], "distance": 40})).unwrap();
+        s.execute("solid.extrude", &json!({"sketch": "E", "profiles": [0], "distance": 20, "operation": "join"})).unwrap();
+        let mut file: Value = serde_json::from_str(&s.doc.to_json()).unwrap();
+        let features = file["features"].as_array_mut().unwrap();
+        let n = features.len();
+        features[n - 2]["profiles"] = json!({"type": "indices", "indices": [0, 1]});
+        features[n - 1]["profiles"] = json!({"type": "indices", "indices": [2]});
+        file["format"] = json!("solidcraft/89");
+        file.as_object_mut().unwrap().remove("format_pending");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lobes.sc");
+        std::fs::write(&path, file.to_string()).unwrap();
+        let mut opened = Session::default();
+        opened.execute("doc.open", &json!({"path": path})).unwrap();
+        let saved: Value = serde_json::from_str(&opened.doc.to_json()).unwrap();
+        let features = saved["features"].as_array().unwrap();
+        let n = features.len();
+        assert_eq!(features[n - 2]["profiles"], json!({"type": "indices", "indices": [0, 1]}));
+        assert_eq!(features[n - 1]["profiles"], json!({"type": "indices", "indices": [2]}));
     }
 
     /// An older design holding a name with a number in it (`#2`, as a numbered reference's) is
