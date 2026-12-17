@@ -395,8 +395,11 @@ impl<'a> Query<'a> {
                 continue;
             }
             let Some((b, id)) = self.face(i) else { continue };
-            if let Some(foot) = on_face_within(b, id, p, accept, &self.stop) {
-                out.push((p3(p).distance(foot), i));
+            // On the face (scx's point_on_face), at the gap scx measures to its foot.
+            if on_face_within(b, id, p, accept, &self.stop).is_some()
+                && let Ok(foot) = scx_bodyq::face_uv(b, id, p3(p), &mut budget(), &self.stop)
+            {
+                out.push((foot.gap.mm(), i));
             }
         }
         out.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));

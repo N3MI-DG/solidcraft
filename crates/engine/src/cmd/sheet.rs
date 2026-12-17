@@ -2520,7 +2520,7 @@ fn split_at_ends(lp: &solidcraft_values::Loop2, ends: &[Vec2]) -> solidcraft_val
                         if ((p - center).len() - radius).abs() > ON || sweep == 0.0 {
                             return None;
                         }
-                        let th = (p.y - center.y).atan2(p.x - center.x);
+                        let th = (p.y - center.y).det_atan2(p.x - center.x);
                         let u = ((th - start) * sweep.signum()).rem_euclid(tau) / sweep.abs();
                         (u > 0.0 && u < 1.0 && p.dist(at(0.0)) > ON && p.dist(at(1.0)) > ON).then_some(u)
                     })
