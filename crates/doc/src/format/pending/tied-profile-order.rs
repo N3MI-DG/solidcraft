@@ -2,18 +2,34 @@
 //! ellipses cut, mirror images of each other) in the order their loops are found, not by the
 //! rounding in their areas (PF5292); nothing new is saved. Before, that rounding decided their
 //! order, and #29898 (areas summed about a loop's first point, not the origin) changed it, so an
-//! older design's pick of such a lobe by its place in the list took another lobe. An older
-//! design's picks by place (`indices`) are rewritten as it opens, from the order the profiles had
-//! when areas were summed about the origin to their order now. A design saved after #29898 and
-//! before this change has the same format number as one saved before #29898, so it is read as
-//! saved before #29898: a pick by place of such a lobe from those builds is taken as that order's.
-//! The last release warns about the newer format number and opens the design, its picks as this
-//! build saved them.
+//! older design's pick of such a lobe by its place in the list took another lobe. A design saved
+//! before #29898 has its picks by place (`indices`) rewritten as it opens, from the order the
+//! profiles had when areas were summed about the origin to their order now.
+//!
+//! Which designs that is: format 88 and older. #29898 merged after 0.61.0 folded format 88 and
+//! before 0.62.0 folded format 89, so every release from 0.62.0 on (formats 89 to 94), the
+//! nightlies from 2026-12-12 and every later build saved picks in the new order, and the step
+//! leaves them alone. A design saved by a main build between the two folds says format 89 with
+//! changes pending and may come from either side of #29898; it is taken as saved after it, as
+//! most such builds were. The last release warns about the newer format number and opens the
+//! design, its picks as this build saved them.
 use serde_json::Value;
 use solidcraft_geom::Seg2Geom;
 use std::collections::BTreeMap;
 
+/// The last design format written before #29898 changed the order of tied profiles.
+const LAST_FORMAT_BEFORE_29898: u32 = 88;
+
+/// Runs once per design, as every pending step does (`format_pending` records it), and a design
+/// this build saves says a format past 88, so it never runs on picks already in the new order.
 pub fn step(v: &mut Value) -> crate::Result<()> {
+    let version = match v.get("format").and_then(Value::as_str) {
+        Some(format) => crate::format::version_of(format),
+        None => Some(1),
+    };
+    if !version.is_some_and(|n| n <= LAST_FORMAT_BEFORE_29898) {
+        return Ok(());
+    }
     fn holds_indices(v: &Value) -> bool {
         match v {
             Value::Object(o) => o.get("type").and_then(Value::as_str) == Some("indices") || o.values().any(holds_indices),
