@@ -7062,7 +7062,7 @@ mod tests {
         run(&mut s, "occurrence.move", json!({"occurrence": "SheetPart:1", "space": "world", "translate": [-5, 0, 0]}));
         run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [[5, 5, 0]], "up_to": {"body": "Stop"}}));
         assert!((area(&s, "Sheet") - 200.0).abs() < 1e-6, "{}", area(&s, "Sheet"));
-        let b = s.model.state().body("Sheet").unwrap().body.outline_bounds();
+        let b = s.model.state().body("Sheet").unwrap().body.exact_bounds().unwrap();
         assert!((b.min.x - 0.0).abs() < 1e-6 && (b.max.x - 20.0).abs() < 1e-6, "kept in the part's frame: {b:?}");
         let cold = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
         assert!((area(&cold, "Sheet") - 200.0).abs() < 1e-6, "{}", area(&cold, "Sheet"));
@@ -7091,7 +7091,7 @@ mod tests {
             assert!((area(s, "Wall") - 100.0).abs() < 1e-6, "the wall grows across the sheet: {}", area(s, "Wall"));
             let shown = bbox(s, "Wall");
             assert!((shown.min.x - 20.0).abs() < 1e-6 && (shown.max.x - 20.0).abs() < 1e-6, "shown at x = 20: {shown:?}");
-            let own = s.model.state().body("Wall").unwrap().body.outline_bounds();
+            let own = s.model.state().body("Wall").unwrap().body.exact_bounds().unwrap();
             assert!((own.min.x - 15.0).abs() < 1e-6 && (own.max.x - 15.0).abs() < 1e-6, "kept in its part's frame: {own:?}");
             assert!(own.min.y.abs() < 1e-6 && (own.max.y - 10.0).abs() < 1e-6, "{own:?}");
         };
@@ -8603,7 +8603,7 @@ mod tests {
             run(&mut s, "surface.unstitch", json!({"body": "A", "faces": [[5, 5, 50]]}));
             // The face taken out is the one on XY, not the upright one.
             let state = s.model.state();
-            let taken = state.bodies.iter().find(|b| b.name != "A").unwrap().body.outline_bounds();
+            let taken = state.bodies.iter().find(|b| b.name != "A").unwrap().body.exact_bounds().unwrap();
             assert!((taken.max.z - taken.min.z).abs() < 1e-6 && (taken.max.x - 10.0).abs() < 1e-6, "{active} {twice}: {taken:?}");
         }
     }
