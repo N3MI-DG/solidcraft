@@ -135,7 +135,9 @@ fn restore(kernel: &str, stored: &solidcraft_kernel_api::StoredBody) -> Result<B
     Err(invalid(format!("a body of the kernel `{kernel}`, which this build does not have")))
 }
 
-/// A saved body's value tree as JSON, the form its metadata's records read from.
+/// A saved body's value tree as JSON, the form its metadata's records read from. A float JSON
+/// cannot hold (not finite) would become null, but `scx_import_sc`'s reader refuses those before
+/// this sees the tree, so none reaches here.
 fn json_of_saved(v: &scx_import_sc::Value) -> serde_json::Value {
     use scx_import_sc::Value as V;
     match v {
@@ -224,6 +226,8 @@ pub fn decode_native_body(bytes: &[u8]) -> Result<Body> {
         }
         return guard("decode native B-rep", || {
             let mut body = Body::of_scx(crate::scx::read_saved(bytes)?);
+            // `read_saved` above has already required `metadata` and `runtime` (scx_import_sc's
+            // `Saved` reads both), so a record without them never opens, as before this change.
             let tree = scx_import_sc::decode_value(bytes, &scx_import_sc::Limits::FORMAT).map_err(invalid)?;
             let field = |key: &str| match &tree {
                 scx_import_sc::Value::Object(o) => o.get(key).map(json_of_saved),
