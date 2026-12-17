@@ -12,6 +12,19 @@ thread_local! {
     static KERNEL_CALLS: Cell<usize> = const { Cell::new(0) };
     static RUN_ON_COLUMNS: Cell<usize> = const { Cell::new(0) };
     static REFUSE_LEAVE_OUT: Cell<bool> = const { Cell::new(false) };
+    static REFUSE_SITE: Cell<u8> = const { Cell::new(0) };
+}
+
+/// The sites of a hole's run-on search the kernel's answer is forced to fail at, for the tests
+/// of their refusals: the intersect of a body with the run-on's column, the intersect with the
+/// column over the entry's own rise, and the frame at the face a far seat comes out of.
+pub(super) const RUN_ON_INTERSECT: u8 = 1;
+pub(super) const RUN_ON_UPPER: u8 = 2;
+pub(super) const FAR_PLANE: u8 = 3;
+
+/// Whether `site` is to fail, as the kernel may fail there.
+pub(super) fn refused_at(site: u8) -> bool {
+    REFUSE_SITE.with(Cell::get) == site
 }
 
 /// Whether [`leave_out_above`] is to take its subtraction of the material over a hole's start as
@@ -571,13 +584,13 @@ fn one_run_on_column_finds_the_nearest_overhang_across_bodies() {
         state.bodies.push(ModelBody::new(name.into(), body, 0));
     }
     let columns = run_on_columns(|| {
-        let (top, near) = hole_run_on(&state, &Plane::XY, 3.0, 1.0, &[]);
+        let (top, near) = hole_run_on(&state, &Plane::XY, 3.0, 1.0, &[]).unwrap();
         assert!((top - 0.25).abs() < 1e-6, "top {top}");
         assert!(near.is_empty());
     });
     assert_eq!(columns, 1);
     // A nearer body outside the cut scope must not shorten the run-on.
-    let (top, near) = hole_run_on(&state, &Plane::XY, 3.0, 1.0, &["Far".into()]);
+    let (top, near) = hole_run_on(&state, &Plane::XY, 3.0, 1.0, &["Far".into()]).unwrap();
     assert!((top - 0.4).abs() < 1e-6, "top {top}");
     assert!(near.is_empty());
 }
@@ -617,4 +630,111 @@ fn a_refused_leave_out_refuses_the_hole_and_leaves_every_body_unchanged() {
             assert!(100_000.0 - volume("Plate") > 4.0 * std::f64::consts::PI * 5.0 - 1e-6, "{}", volume("Plate"));
         }
     }
+}
+
+/// Adds a box named `name` (a new body) to `doc`.
+fn add_box(doc: &mut Document, name: &str, corner: [f64; 3], size: [&str; 3]) -> u64 {
+    let block = serde_json::json!({"type": "box", "corner": corner, "length": size[0], "width": size[1], "height": size[2], "operation": "new_body"});
+    let id = doc.add_feature(feature(block), Some(name)).unwrap();
+    doc.feature_mut(id).unwrap().body_names = vec![name.into()];
+    id
+}
+
+/// Evaluates `doc` with the run-on search forced to fail at `site` (none when 0): the error of
+/// feature `id`, and each body's volume.
+fn evaluated_refusing(doc: &Document, id: u64, site: u8) -> (Option<String>, Vec<(String, f64)>) {
+    let mut model = Model::new();
+    REFUSE_SITE.with(|r| r.set(site));
+    model.evaluate(doc);
+    REFUSE_SITE.with(|r| r.set(0));
+    let error = model.result(id).unwrap().error.clone();
+    let state = model.state();
+    let volumes = state.bodies.iter().map(|b| (b.name.clone(), kernel::measure(&b.body).unwrap().volume)).collect();
+    (error, volumes)
+}
+
+fn volume_of(volumes: &[(String, f64)], name: &str) -> f64 {
+    volumes.iter().find(|(n, _)| n == name).unwrap_or_else(|| panic!("no body {name}")).1
+}
+
+/// A wall standing on a plate beside a hole's start reaches into the run-on, as in the test
+/// above. When the kernel can't intersect the wall with the run-on's column, the wall can't be
+/// told from the part the hole is to leave alone; it used to be left unprotected and the tool cut
+/// a pocket in it. Now the hole is refused, naming the cause, and the plate and wall keep their
+/// volumes. Built normally the hole drills the plate and the wall stays 20 x 100 x 10.
+#[test]
+fn a_failed_run_on_intersect_refuses_the_hole_and_leaves_every_body_unchanged() {
+    let mut doc = Document::new("run on intersect");
+    add_box(&mut doc, "Plate", [0.0, 0.0, 0.0], ["100", "100", "10"]);
+    add_box(&mut doc, "Wall", [51.0, 0.0, 10.0], ["20", "100", "10"]);
+    let hole = serde_json::json!({"type": "hole", "position": [50, 50, 10], "direction": [0, 0, -1], "diameter": "4", "depth": "5"});
+    let id = doc.add_feature(feature(hole), Some("Hole")).unwrap();
+    let (error, volumes) = evaluated_refusing(&doc, id, 0);
+    assert_eq!(error, None);
+    assert!((volume_of(&volumes, "Wall") - 20_000.0).abs() < 1e-6, "{volumes:?}");
+    assert!(volume_of(&volumes, "Plate") < 100_000.0 - 4.0 * std::f64::consts::PI * 5.0 + 1e-6, "{volumes:?}");
+    let (error, volumes) = evaluated_refusing(&doc, id, RUN_ON_INTERSECT);
+    let error = error.unwrap_or_default();
+    assert!(
+        error.contains("can't leave out the material over its start")
+            && error.contains("what of Wall lies")
+            && error.contains("refused for the test"),
+        "{error}"
+    );
+    assert!((volume_of(&volumes, "Wall") - 20_000.0).abs() < 1e-6, "{volumes:?}");
+    assert!((volume_of(&volumes, "Plate") - 100_000.0).abs() < 1e-6, "{volumes:?}");
+}
+
+/// A plate with a hole drilled 10 degrees off square: the entry's own rise (the face standing
+/// above the slanted start plane) touches the start, so its lump is checked for material over the
+/// rise. With the test standing in a re-entry there and the kernel unable to cut the column over
+/// the rise out of the lump, the hole is refused, naming the cause, with the plate's volume
+/// unchanged; it used to go on to the re-entry height with that material left in the run-on's
+/// way. Built normally the hole drills the plate.
+#[test]
+fn a_failed_upper_column_refuses_the_hole_and_leaves_the_part_unchanged() {
+    let mut doc = Document::new("upper column");
+    add_box(&mut doc, "Part", [0.0, 0.0, 0.0], ["100", "100", "10"]);
+    let (sin, cos) = 10f64.to_radians().det_sin_cos();
+    let hole =
+        serde_json::json!({"type": "hole", "position": [50, 50, 10], "direction": [sin, 0, -cos], "diameter": "4", "depth": "5"});
+    let id = doc.add_feature(feature(hole), Some("Hole")).unwrap();
+    let (error, volumes) = evaluated_refusing(&doc, id, 0);
+    assert_eq!(error, None);
+    assert!(volume_of(&volumes, "Part") < 100_000.0 - 1.0, "{volumes:?}");
+    let (error, volumes) = evaluated_refusing(&doc, id, RUN_ON_UPPER);
+    let error = error.unwrap_or_default();
+    assert!(
+        error.contains("can't leave out the material over its start")
+            && error.contains("what of Part lies")
+            && error.contains("refused for the test"),
+        "{error}"
+    );
+    assert!((volume_of(&volumes, "Part") - 100_000.0).abs() < 1e-6, "{volumes:?}");
+}
+
+/// A through hole with a far-side counterbore, under which a wall hangs against the plate's
+/// underside inside the seat's run-on. With no frame to place the far face in, the wall can't be
+/// left out of the seat's tools: the hole is refused, naming the cause, and both bodies keep their
+/// volumes; it used to keep the tools whole and cut a pocket in the wall. Built normally the wall
+/// stays whole.
+#[test]
+fn a_far_seat_with_no_frame_refuses_the_hole_and_leaves_every_body_unchanged() {
+    let mut doc = Document::new("far plane");
+    add_box(&mut doc, "Plate", [0.0, 0.0, 0.0], ["100", "100", "10"]);
+    add_box(&mut doc, "Wall", [51.0, 0.0, -10.0], ["20", "100", "10"]);
+    let hole = serde_json::json!({
+        "type": "hole", "position": [50, 50, 10], "direction": [0, 0, -1], "diameter": "4", "depth": "10",
+        "far": {"type": "counterbore", "cb_diameter": "6", "cb_depth": "3"}
+    });
+    let id = doc.add_feature(feature(hole), Some("Hole")).unwrap();
+    let (error, volumes) = evaluated_refusing(&doc, id, 0);
+    assert_eq!(error, None);
+    assert!((volume_of(&volumes, "Wall") - 20_000.0).abs() < 1e-6, "{volumes:?}");
+    assert!(volume_of(&volumes, "Plate") < 100_000.0 - 1.0, "{volumes:?}");
+    let (error, volumes) = evaluated_refusing(&doc, id, FAR_PLANE);
+    let error = error.unwrap_or_default();
+    assert!(error.contains("can't leave out the material over its far side"), "{error}");
+    assert!((volume_of(&volumes, "Wall") - 20_000.0).abs() < 1e-6, "{volumes:?}");
+    assert!((volume_of(&volumes, "Plate") - 100_000.0).abs() < 1e-6, "{volumes:?}");
 }
