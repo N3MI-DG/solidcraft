@@ -198,10 +198,13 @@ impl<'a> Faces<'a> {
     }
 }
 
-/// How far apart two faces' surfaces may be and still be one surface, for [`seam_flags`] and
-/// [`whole_edge`].
+/// How far apart two faces' surfaces may be and still be one surface, for [`seam_flags`],
+/// [`whole_edge`] and [`merged_topology`]: the body's own resolution, so only truly coincident
+/// surfaces are one (PF5227: two fillets whose cylinder axes are 0.02 mm apart meet at a real
+/// crease, which a tolerance scaled by the body's size took for a seam).
 fn surface_tol(b: &Body) -> f64 {
-    (b.size() * 1e-4).max(1e-6) * 10.0
+    // Without a kernel body there are no surfaces to compare, so no two faces are one.
+    b.scx().map_or(0.0, |brep| brep.resolution().zone().mm())
 }
 
 /// Is edge `e` (separating `fs`, [`faces_of`]) a seam of a curved surface: between two pieces of
@@ -512,7 +515,7 @@ fn polygon_area(faces: &Faces, f: usize) -> f64 {
 /// Merged face/edge/vertex counts (see module docs). Faces of zero area don't count.
 pub fn merged_topology(b: &Body) -> Result<TopoCounts> {
     let tol = (b.size() * 1e-4).max(1e-6);
-    let faces = Faces::of(b, tol * 10.0);
+    let faces = Faces::of(b, surface_tol(b));
     let nf = faces.face_count();
     let tiny = (b.size() * 1e-6).det_powi(2);
     let degenerate: Vec<bool> = (0..nf).map(|f| polygon_area(&faces, f) < tiny && face_area_exact(b, f) < tiny).collect();
