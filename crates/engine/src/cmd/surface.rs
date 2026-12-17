@@ -6145,9 +6145,6 @@ mod tests {
         let (a, b) = (30f64.to_radians(), 15f64.to_radians());
         let first = [20.0 + 2.5 * a.det_cos(), 20.0, 2.5 * a.det_sin()];
         let second = [20.0, 20.0 + 4.0 * b.det_cos(), 4.0 * b.det_sin()];
-        run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [first], "distance": 5}));
-        assert!((area(&s, "Sheet") - 685.0).abs() < 1e-9, "{}", area(&s, "Sheet"));
-        run(&mut s, "edit.undo", json!({}));
         let before = s.doc.features.len();
         for p in [
             json!({"body": "Sheet", "edges": [first], "up_to": "each_other"}),
@@ -6166,6 +6163,24 @@ mod tests {
         assert!(saved.contains("\"each_other\""), "the limit is saved");
         let cold = Session::new(solidcraft_doc::Document::from_json(&saved).unwrap());
         assert!((area(&cold, "Sheet") - want).abs() < 1e-9);
+    }
+
+    /// The first strip's end edge at the corner extends 5 by a distance, alone, its side running on
+    /// free past the corner (#31078): 660 + 5 x 5. The seam between the base and the next strip is
+    /// no side of the picked face, so `across_creases` doesn't read it (PF5136).
+    #[test]
+    fn extend_one_strip_alone_at_a_corner() {
+        let mut s = Session::default();
+        run(&mut s, "sketch.create", json!({"plane": "XY", "name": "F"}));
+        run(&mut s, "sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [20, 20]}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "surface.patch", json!({"sketch": "F", "body_name": "Sheet"}));
+        run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [[20, 10, 0]], "distance": 5, "mode": "law", "angle": "30 deg"}));
+        run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [[10, 20, 0]], "distance": 8, "mode": "law", "angle": "15 deg"}));
+        let a = 30f64.to_radians();
+        let first = [20.0 + 2.5 * a.det_cos(), 20.0, 2.5 * a.det_sin()];
+        run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [first], "distance": 5}));
+        assert!((area(&s, "Sheet") - 685.0).abs() < 1e-9, "{}", area(&s, "Sheet"));
     }
 
     /// Law extension up to a face, as the Extend window sends it (#22415): the square sheet's edge
