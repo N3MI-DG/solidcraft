@@ -5557,6 +5557,7 @@ mod header_report_tests {
     /// alternated, with the time until the file is said. Both files are compared byte for byte.
     /// `SOLIDCRAFT_EXPORT_BENCH_SCALE` (1.0: about 2,160 bodies) and `SOLIDCRAFT_EXPORT_BENCH_ROUNDS` (3).
     #[test]
+    #[ignore = "a benchmark: the window held by File › Export STEP, main against head"]
     fn bench_file_menu_export_holds_the_window() {
         fn median(mut v: Vec<f64>) -> f64 {
             v.sort_by(f64::total_cmp);

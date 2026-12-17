@@ -239,6 +239,7 @@ fn horizontal_vertical_takes_a_line_middle_without_shift() {
 /// Review pictures of #20442: the circle's centre and the middle of a vertical line, with the
 /// Horizontal/Vertical tool taking that middle as the point it aligns.
 #[test]
+#[ignore = "writes review images; run explicitly for visual verification"]
 fn horizontal_vertical_line_middle_review_images() {
     let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/point-alignment-review");
     std::fs::create_dir_all(&dir).unwrap();
@@ -535,6 +536,7 @@ fn context_menu_alignment_requires_exactly_two_points_and_preserves_conflicts() 
 
 /// Reproducible review images of the actual menu and glyphs, using the app's egui meshes.
 #[test]
+#[ignore = "writes review images; run explicitly for visual verification"]
 fn context_menu_alignment_review_images() {
     use solidcraft_engine::Sel;
     use solidcraft_ui_egui::{
@@ -778,6 +780,7 @@ fn midpoint_menu_aligns_rectangle_sides_and_refuses_conflicts_atomically() {
 }
 
 #[test]
+#[ignore = "writes MID review images; run explicitly for visual verification"]
 fn midpoint_selection_review_images() {
     use solidcraft_ui_egui::{
         context_menu::{self, Target},

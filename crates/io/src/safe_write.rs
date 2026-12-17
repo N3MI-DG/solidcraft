@@ -1221,6 +1221,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "manual save measurement"]
     fn save_time_with_the_backup_linked_or_copied() {
         let Some(file) = std::env::var_os("SOLIDCRAFT_SAVE_BENCH_FILE") else { return };
         let bytes = fs::read(file).unwrap();

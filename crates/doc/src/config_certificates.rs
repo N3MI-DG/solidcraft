@@ -1197,6 +1197,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "manual optimized certification microbenchmark; no timing assertion"]
     fn benchmark_prepared_extrude_sources() {
         use Vec2;
         let mut sketch = solidcraft_sketch::Sketch::new();

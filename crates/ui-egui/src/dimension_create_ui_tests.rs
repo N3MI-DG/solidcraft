@@ -5040,6 +5040,7 @@ fn a_refused_or_cancelled_shown_dimension_value_off_the_window_thread() {
 /// `app.run` on the window thread) and computed off the window thread after the desktop's wait
 /// (`APPLY_AT_ONCE`), and how long from Enter until the plate is rebuilt. Alternated, 3 runs each.
 #[test]
+#[ignore = "a measurement: --include-ignored"]
 fn measure_the_window_held_by_a_shown_dimension_value() {
     fn plate_with_holes(off_thread: bool) -> Harness {
         crate::dim_view::cancel();

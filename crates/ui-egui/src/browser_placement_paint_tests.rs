@@ -192,6 +192,7 @@ fn off_screen_placement_rows_skip_their_paint() {
 }
 
 #[test]
+#[ignore = "bench: prints the placement rows' paint work before and after #28118"]
 fn bench_placement_row_paint() {
     println!("| Scenario | Before | After | Speedup |");
     println!("|---|---|---|---|");

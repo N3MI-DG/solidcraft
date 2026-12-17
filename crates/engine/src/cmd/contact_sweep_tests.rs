@@ -1119,6 +1119,7 @@ fn a_reach_box_holds_every_placed_point() {
 
 /// `cargo test -p solidcraft-engine --lib cmd::motion::contact_sweep::tests::bench_still_pairs -- --ignored --nocapture`
 #[test]
+#[ignore = "bench: prints the measures before and after"]
 fn bench_still_pairs() {
     println!("| Scenario | Before | After | Speedup |");
     println!("|---|---|---|---|");

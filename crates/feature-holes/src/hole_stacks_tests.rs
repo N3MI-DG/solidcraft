@@ -1196,6 +1196,7 @@ mod parity {
     /// Prints the counts before and after on a realistic input:
     /// `cargo test --profile profiling -p solidcraft-feature-holes --lib -- --ignored --nocapture hole_stacks`.
     #[test]
+    #[ignore = "bench: prints comparison counts"]
     fn bench_hole_stacks_comparison_counts() {
         let (n, o) = pairing_counts(&sheet(400, 100));
         println!("pairing (400 split holes + 100 slots, 1000 partial walls): one_cylinder {} -> {}, slot_of {} -> {}", o[0], n[0], o[1], n[1]);

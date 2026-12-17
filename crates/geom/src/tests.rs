@@ -572,6 +572,7 @@ fn tangent_chain_indexed_fallback_matches_unindexed_seam_queries() {
 }
 
 #[test]
+#[ignore = "benchmark: run explicitly with -- --ignored --nocapture"]
 fn bench_tangent_chain_g1_unflagged_scaling() {
     const FACES: usize = 500;
     const TRIS_PER_FACE: usize = 100;
@@ -931,6 +932,7 @@ fn circular_rim_matches_reference_for_many_arcs_open_mismatched_and_large_coords
 }
 
 #[test]
+#[ignore = "benchmark: run explicitly with -- --ignored --nocapture"]
 fn bench_surface_patch_and_circular_rim_ab() {
     // 1) `surface_patch` A/B benchmark: P = 1024 seam-connected patch inside E = 4096 edges.
     const PATCH_FACES: usize = 1024;

@@ -7163,6 +7163,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "timing"]
     fn palette_hasher_timing() {
         use super::*;
         let keys = stream();

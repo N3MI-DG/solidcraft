@@ -1183,6 +1183,7 @@ mod tests {
     /// Manual timing up to about 2000 reordered faces (44 x 44 holes): `cargo test --profile ci -p solidcraft-engine
     /// --lib reordered_faces_timing -- --ignored --nocapture`.
     #[test]
+    #[ignore = "manual timing of the comparison on a large reordered body"]
     fn reordered_faces_timing() {
         let sizes: Vec<usize> = std::env::var("PLATE_SIZES")
             .ok()

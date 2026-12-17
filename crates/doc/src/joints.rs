@@ -6463,6 +6463,7 @@ mod tests {
     /// The grouping's work before and after on large inputs (counts, not times):
     /// `cargo test -p solidcraft-doc --lib loop_groups_bench -- --ignored --nocapture`.
     #[test]
+    #[ignore]
     fn loop_groups_bench() {
         let mut rng = Rng(27953);
         let scenarios = [

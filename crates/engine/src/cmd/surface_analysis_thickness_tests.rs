@@ -283,6 +283,7 @@ fn asking_for_kept_maps_reads_no_share() {
 /// Bodies whose share is read (faces counted, mesh read) as a view asks for every shown body's
 /// map: `cargo test -p solidcraft-engine --lib thickness_tests -- --ignored --nocapture`.
 #[test]
+#[ignore = "bench: prints counts"]
 fn bench_thickness_map_share_reads() {
     let speedup = |before: usize, after: usize| match (before, after) {
         (0, 0) => "1.0x".to_string(),

@@ -340,6 +340,7 @@ fn distant_bodies_are_not_classified() {
 }
 
 #[test]
+#[ignore = "prints the classification counts of a spot among many bodies"]
 fn bench_hole_start_classifications() {
     println!("| Scenario | Before | After | Speedup |");
     println!("|---|---|---|---|");

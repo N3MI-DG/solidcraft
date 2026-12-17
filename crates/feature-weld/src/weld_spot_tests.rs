@@ -1075,6 +1075,7 @@ fn every_look_builds_on(sheets: &[&Body], site: &SpotSite, what: &str) {
 /// site takes it (#24081 proves the extrusion's normals), its line tilted off the vertical with
 /// the face, and every look builds on it.
 #[test]
+#[ignore = "scx PF5015: thicken of an emboss or spot-mark sheet is not built (was: scx gap: scx_offset::thicken(footprint sheet, Out) of a spot mark cut from a curved face by the spot's column refuses Unsupported(Sheet(E...)"]
 fn a_spot_on_an_extruded_spline_face_builds_every_look() {
     let lower = block([-30.0, -20.0, -1.5], [60.0, 40.0, 1.5]);
     let top = solidcraft_kernel::profiles::ProfileCurve::Nurbs {

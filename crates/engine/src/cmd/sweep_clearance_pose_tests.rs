@@ -383,6 +383,7 @@ fn random_joint_sweeps_match_the_reference() {
 /// Positions posed, before and after: `cargo test -p solidcraft-engine --lib
 /// cmd::sweep_clearance::pose_tests -- --ignored --nocapture`.
 #[test]
+#[ignore = "bench: prints the poses before and after"]
 fn bench_sweep_clearance_poses() {
     let mut rows = Vec::new();
     let mut slid = slider();

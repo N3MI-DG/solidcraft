@@ -541,6 +541,7 @@ mod slabs {
     }
 
     #[test]
+    #[ignore = "benchmark: run explicitly with -- --ignored --nocapture"]
     fn bench_pair_counts_on_a_pocketed_plate() {
         for (nx, ny) in [(10, 10), (20, 20), (30, 30)] {
             let body = pocketed(nx, ny, 10.0, 1.0, 4.0);

@@ -5137,6 +5137,7 @@ mod tests {
     /// its document, and the fastest read.
     /// `cargo test -p solidcraft-io --lib -- design::tests::kept_design_read_cost --ignored --nocapture`
     #[test]
+    #[ignore = "measurement"]
     fn kept_design_read_cost() {
         let validated = || native_cache::VALIDATED.with(std::cell::Cell::get);
         let root = std::env::var_os("CARGO_TARGET_DIR").map_or_else(std::env::temp_dir, |d| std::path::PathBuf::from(d).join("perf-tmp"));
@@ -7591,6 +7592,7 @@ mod tests {
     /// Public-safe generated data, no geometry evaluation. Print medians without
     /// timing assertions, which would be unreliable on shared build machines.
     #[test]
+    #[ignore = "manual IO performance measurement"]
     fn benchmark_design_storage() {
         let mut doc = Document::new("Generated mesh benchmark");
         let mut large = mesh();
@@ -7601,6 +7603,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "manual IO performance measurement"]
     fn benchmark_step_storage() {
         use solidcraft_values::Vec3;
         let bodies: Vec<_> = (0..512)

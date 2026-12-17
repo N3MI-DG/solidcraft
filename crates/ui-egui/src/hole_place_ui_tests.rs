@@ -1233,6 +1233,7 @@ mod face_scan_boxes {
     /// then over one body, measuring every body (as before) and the boxes' reach, alternately.
     /// `cargo test -p solidcraft-ui-egui --lib face_scan_boxes::bench -- --ignored --nocapture`
     #[test]
+    #[ignore = "bench: prints ms per call"]
     fn bench_ten_holes_over_many_bodies_and_over_one() {
         for (label, spheres) in [("30 bodies", 30), ("300 bodies", 300), ("one body", 0)] {
             let mut h = crowd(spheres);

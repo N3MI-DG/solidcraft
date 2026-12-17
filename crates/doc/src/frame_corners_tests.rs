@@ -576,6 +576,7 @@ fn the_index_cuts_the_scans_by_count() {
 
 /// `cargo test -p solidcraft-doc --lib --profile profiling bench_meetings_and_tees -- --ignored --nocapture`
 #[test]
+#[ignore = "bench: prints counts and times"]
 fn bench_meetings_and_tees() {
     use std::time::Instant;
     for n in [512usize, crate::frame::MAX_MEMBERS] {

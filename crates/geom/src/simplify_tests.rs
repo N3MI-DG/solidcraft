@@ -187,6 +187,7 @@ fn hostile_meshes_never_panic() {
 /// Timing, not a check (`SOLIDCRAFT_BENCH_STL=part.stl cargo test --release -p solidcraft-geom
 /// --lib simplify_timing -- --ignored --nocapture`): the levels of a binary STL.
 #[test]
+#[ignore]
 fn simplify_timing() {
     let Some(path) = std::env::var_os("SOLIDCRAFT_BENCH_STL") else { return };
     let bytes = std::fs::read(path).unwrap();

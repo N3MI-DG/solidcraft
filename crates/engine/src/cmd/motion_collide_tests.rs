@@ -129,6 +129,7 @@ fn each_body_is_tessellated_once_not_once_per_pair() {
 
 /// `cargo test -p solidcraft-engine --lib --profile goldens -- --ignored --nocapture collide_counts`
 #[test]
+#[ignore]
 fn collide_counts() {
     let bodies = scatter(7, 60, 120.0);
     let ids: Vec<u64> = (0..bodies.len() as u64).collect();

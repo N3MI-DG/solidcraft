@@ -4318,6 +4318,7 @@ fn own_process_leaked_env_does_not_hang_or_drop_isolation() {
 }
 
 #[test]
+#[ignore]
 fn own_process_probe_when_ignored() {
     let Some(own) = in_own_process("unit::boolean_regression_tests::own_process_probe_when_ignored") else {
         println!("ignored-parent");

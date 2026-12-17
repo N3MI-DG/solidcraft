@@ -183,6 +183,7 @@ fn thread_display_mesh_has_no_degenerate_or_flipped_triangles() {
 
 /// Writes the M10 thread as STEP to `$THREAD_STEP` (for looking at it in the app).
 #[test]
+#[ignore]
 fn write_thread_step() {
     if let Ok(path) = std::env::var("THREAD_STEP") {
         std::fs::write(path, crate::step_export(&[&ridge_thread(10.0, 1.5, 6.0)], "M10x1.5 thread").unwrap()).unwrap();

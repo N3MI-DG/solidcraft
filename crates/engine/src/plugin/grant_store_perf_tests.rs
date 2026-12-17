@@ -274,6 +274,7 @@ fn a_frame_that_changes_nothing_copies_no_ids() {
 /// Ids copied by `persist` over `FRAMES` frames with `K` approved plugins, when nothing changes
 /// and when one grant changes every tenth frame.
 #[test]
+#[ignore = "bench, run on its own with --ignored --nocapture"]
 fn bench_persist_ids_copied() {
     const FRAMES: usize = 1000;
     println!("| Scenario | Before | After | Speedup |");

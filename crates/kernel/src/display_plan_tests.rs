@@ -208,6 +208,7 @@ fn faces_and_edges_keep_the_body_order() {
 /// display angle (right):
 /// `SOLIDCRAFT_TESS_SVG=<dir> cargo test -p solidcraft-kernel render_wireframes -- --ignored`.
 #[test]
+#[ignore]
 fn render_wireframes() {
     let Ok(dir) = std::env::var("SOLIDCRAFT_TESS_SVG") else { return };
     let tol = 0.02;

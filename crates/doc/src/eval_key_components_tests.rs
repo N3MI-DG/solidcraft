@@ -208,6 +208,7 @@ fn a_pass_maps_the_timeline_once_not_for_each_key() {
 
 /// `cargo test -p solidcraft-doc --lib eval_key_components_bench -- --ignored --nocapture`
 #[test]
+#[ignore]
 fn eval_key_components_bench() {
     println!("| Features | Timelines mapped before (at least) | Timelines mapped after | Reduction |");
     for features in [64, 256, 1024] {
@@ -262,6 +263,7 @@ fn adopting_a_saved_model_maps_the_timeline_once_and_keeps_its_keys() {
 
 /// `cargo test -p solidcraft-doc --lib adopt_cost_ -- --ignored --nocapture`
 #[test]
+#[ignore]
 fn adopt_cost_maps() {
     for features in [256, 1024] {
         let mut doc = Document::new("adopt key components cost");

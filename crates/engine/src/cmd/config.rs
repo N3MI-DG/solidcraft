@@ -2639,6 +2639,7 @@ mod tests {
     /// (#31847's design), and what a rule that drives half the rows to one width costs. Run with
     /// `--ignored --nocapture`.
     #[test]
+    #[ignore = "manual rule check measurement"]
     fn rule_check_cost() {
         let mut s = Session::default();
         run(&mut s, "parameters.add", json!({"name":"W","expression":"500 mm"}));

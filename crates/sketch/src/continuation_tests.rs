@@ -286,6 +286,7 @@ fn linkage_edits_are_solved_by_continuation_or_refused_with_reason() {
 /// Measurement, not a gate: the two families, 500 edits each, every refusal and failure
 /// explained (run with `--ignored --nocapture`).
 #[test]
+#[ignore]
 fn linkage_family_counter() {
     for (seed, lo, hi, lines) in [(2026, 0.8, 1.25, false), (7, 0.5, 2.5, true)] {
         let c = run_family(seed, 500, lo, hi, lines);

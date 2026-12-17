@@ -1017,6 +1017,7 @@ fn large_inputs_are_capped() {
 /// solver before the decomposition was part of the seed) and with the full seed. `gap`: cases
 /// propagation cannot place (see [`propagation_places_all`]) that the solve mirrors.
 #[test]
+#[ignore]
 fn gap_counter() {
     let mut rng = Lcg(2026);
     let n = 500;

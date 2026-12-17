@@ -10229,6 +10229,7 @@ fn a_chain_is_copied_with_one_lookup_per_point_and_one_id_index() {
 }
 
 #[test]
+#[ignore = "bench: cargo test -p solidcraft-engine --lib cmd::sketch_modify::tests::bench_copy_through_counts -- --ignored --nocapture"]
 fn bench_copy_through_counts() {
     println!("| Scenario | Before | After | Speedup |");
     println!("|---|---|---|---|");
@@ -10731,6 +10732,7 @@ fn ellipse_offset_band_keeps_whole_walls_and_chamfers() {
 }
 
 #[test]
+#[ignore = "bench: cargo test -p solidcraft-engine --lib cmd::sketch_modify::tests::bench_offset_leaves_out_corner_tests -- --ignored --nocapture"]
 fn bench_offset_leaves_out_corner_tests() {
     let (polygon, sides, stray, apart) = polygon_among_lines(120, 1500);
     let (line, lines) = zigzag(400);

@@ -217,6 +217,7 @@ fn assembly(top: u64, parts: u64, pins: u64) -> Document {
 }
 
 #[test]
+#[ignore = "manual optimized walk microbenchmark; no timing assertion"]
 fn benchmark_placements_walk() {
     // About 10,000 and 97,500 placements, under MAX_PLACEMENTS.
     for (top, parts, pins) in [(10, 100, 9), (39, 250, 9)] {

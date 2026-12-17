@@ -226,6 +226,7 @@ fn the_placements_are_walked_once_not_once_per_body() {
 /// Prints the counts of the table in the ticket: `cargo test -p solidcraft-ui-egui --lib
 /// placed_geometry_pick_bench -- --ignored --nocapture`.
 #[test]
+#[ignore = "a measure, not a check"]
 fn placed_geometry_pick_bench() {
     println!("| Scenario | Before | After | Speedup |");
     println!("|---|---|---|---|");

@@ -262,6 +262,7 @@ fn pin_grid() -> Session {
 }
 
 #[test]
+#[ignore = "bench: prints what inspect.free_occurrences and inspect.clearance with nearest cost, called twice"]
 fn clearance_kept_bench() {
     let mut s = pin_grid();
     let bodies = s.world_state().unwrap().bodies.len();

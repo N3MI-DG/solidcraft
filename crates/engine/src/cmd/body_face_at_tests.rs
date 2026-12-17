@@ -371,6 +371,7 @@ fn the_interior_weights_are_never_negative() {
 /// Triangles read by picks on a ring of 64 posts beside a block, before and after #28134.
 /// `cargo test -p solidcraft-engine --lib cmd::features::body_face_at_tests -- --ignored --nocapture`
 #[test]
+#[ignore = "bench: prints the triangles read"]
 fn bench_triangles_read_by_a_pick() {
     let s = model(64, 150.0);
     let st = s.model.state();

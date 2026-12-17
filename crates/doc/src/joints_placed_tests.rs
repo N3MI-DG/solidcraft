@@ -767,6 +767,7 @@ fn the_design_is_searched_once_and_the_steps_drop_by_a_large_factor() {
 }
 
 #[test]
+#[ignore = "prints the step counts of the 5000-occurrence design"]
 fn bench_three_levels() {
     let doc = three_levels(5000);
     let (old, new) = (old_comparisons(&doc), new_steps(&doc));

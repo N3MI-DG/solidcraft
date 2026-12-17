@@ -427,6 +427,7 @@ fn listing_a_flat_views_holes_works_out_no_flat() {
 /// The panel open on a flat pattern view for two seconds at 60 frames a second, on a plate with seven
 /// hardware holes (four nuts and a pattern of three): how many flats are worked out, before and after.
 #[test]
+#[ignore = "bench: cargo test -p solidcraft-engine --lib cmd::drawing_hardware_callout::tests::bench -- --ignored --nocapture"]
 fn bench_holes_per_frame() {
     let mut s = sheet_plate();
     for (thread, x, y) in [("M3", 15.0, 45.0), ("M4", 40.0, 45.0), ("M5", 65.0, 45.0), ("M4", 85.0, 45.0)] {
@@ -490,6 +491,7 @@ fn plates(count: u32, nuts: u32) -> (Session, u64) {
 /// view of 30 flanged plates, three with a flush nut: the first call, then the time per call over the next
 /// ones, and a digest of the list (the same before and after).
 #[test]
+#[ignore = "measure: cargo test -p solidcraft-engine --lib -- cmd::drawing_hardware_callout::tests::measure_drawunfold --ignored --nocapture"]
 fn measure_drawunfold_holes_per_frame() {
     let (s, front) = plates(30, 3);
     assert_eq!(s.model.state().surface_sheets.len(), 30);

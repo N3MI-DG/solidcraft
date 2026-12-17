@@ -6778,6 +6778,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "bench: prints the edge readings before and after"]
     fn strip_steps_bench() {
         let mut rng = Lcg(0x2813_9000_5EED_0001);
         let random: Vec<Case> = (0..4000).map(|_| random_case(&mut rng)).collect();

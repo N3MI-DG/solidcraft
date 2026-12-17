@@ -164,6 +164,7 @@ fn counts_drop_by_a_large_factor() {
 }
 
 #[test]
+#[ignore = "prints the counts before and after on a realistic input"]
 fn bench_counts() {
     for m in [200, 1000, 3000] {
         let (steepest, members) = realistic(m);

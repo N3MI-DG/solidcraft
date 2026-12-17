@@ -37,6 +37,7 @@ fn ms(f: impl FnOnce()) -> f64 {
 
 /// Times per body count; run with `--ignored --nocapture` (not a pass/fail check).
 #[test]
+#[ignore = "manual scaling measurement"]
 fn frame_and_cheap_command_cost_by_body_count() {
     for n in [50, 500, 5000] {
         let mut h = grid(n);
@@ -75,6 +76,7 @@ fn frame_and_cheap_command_cost_by_body_count() {
 /// selection (a revision bump with no model change), an appearance colour and an opacity class
 /// change, a theme switch, and one body's geometry edit. Run with `--ignored --nocapture`.
 #[test]
+#[ignore = "manual palette measurement"]
 fn appearance_and_selection_rebuild_cost() {
     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
     for n in [200usize, 1000, 5000] {
@@ -113,6 +115,7 @@ fn appearance_and_selection_rebuild_cost() {
 /// The same edits on a design of few, large meshes: the case where rebuilding a block rebuilt and
 /// re-uploaded a large part of the model. Run with `--ignored --nocapture`.
 #[test]
+#[ignore = "manual palette measurement"]
 fn large_body_scene_rebuild_cost() {
     for n in [20usize, 100] {
         let mut h = Harness::new();
@@ -171,6 +174,7 @@ fn assembly(unique: usize, placed: usize) -> Harness {
 /// opacity, a component's colour (every placement), a theme switch, hiding a part, and moving one
 /// part. Run with `--ignored --nocapture`.
 #[test]
+#[ignore = "manual palette measurement"]
 fn assembly_scene_rebuild_cost() {
     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
     for (unique, placed) in [(100, 100), (300, 500)] {
@@ -216,6 +220,7 @@ fn assembly_scene_rebuild_cost() {
 /// from row to row (one part, one placement of the component, the component's every placement,
 /// the whole design), then back over rows it has lit before. Run with `--ignored --nocapture`.
 #[test]
+#[ignore = "manual highlight measurement"]
 fn assembly_tree_hover_highlight_cost() {
     for (unique, placed) in [(100, 100), (300, 500)] {
         let mut h = assembly(unique, placed);
@@ -270,6 +275,7 @@ fn nested_bolts(each: usize) -> Harness {
 /// The browser's search on an assembly: one keystroke's search, and a whole frame with the tree
 /// unfiltered, listing a few rows and listing many. Run with `--ignored --nocapture`.
 #[test]
+#[ignore = "manual search measurement"]
 fn browser_search_cost() {
     use solidcraft_engine::browser_find::{Pattern, find};
     for each in [5, 10, 15] {
@@ -422,6 +428,7 @@ fn hover_rows(h: &mut Harness, frames: &mut crate::gpu::OffscreenFrames, size: u
 /// Skipped without a GPU adapter. Run with `--ignored --nocapture`.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
+#[ignore = "manual highlight measurement"]
 fn assembly_tree_hover_frame_cost() {
     const SIZE: u32 = 1024;
     let Some(mut frames) = crate::gpu::OffscreenFrames::new(SIZE, true) else {
@@ -448,6 +455,7 @@ fn assembly_tree_hover_frame_cost() {
 /// A design from a file (`SOLIDCRAFT_SCALE_DESIGN`), every browser folder open: the time of an
 /// idle frame and of the cheap commands, as [`frame_and_cheap_command_cost_by_body_count`].
 #[test]
+#[ignore = "manual measurement on a design file"]
 fn frame_cost_of_a_design_file() {
     let Some(path) = std::env::var_os("SOLIDCRAFT_SCALE_DESIGN") else { return };
     let bytes = std::fs::read(&path).unwrap();
@@ -484,6 +492,7 @@ fn frame_cost_of_a_design_file() {
 /// appearance is): the time of an idle frame, and of one unsaved-changes check
 /// (`Session::is_dirty`, which the tab strip and the autosave ask every frame).
 #[test]
+#[ignore = "manual measurement on a design file"]
 fn idle_frame_cost_of_two_unsaved_tabs() {
     let Some(path) = std::env::var_os("SOLIDCRAFT_SCALE_DESIGN") else { return };
     let path = path.to_string_lossy().to_string();
@@ -514,6 +523,7 @@ fn idle_frame_cost_of_two_unsaved_tabs() {
 /// A whole assembly's hover highlight: the model's own triangles (its display plans on the GPU)
 /// against the copy of every triangle it used to build here. Run with `--ignored --nocapture`.
 #[test]
+#[ignore = "manual scaling measurement"]
 fn whole_body_highlight_cost_from_the_models_own_triangles() {
     let mut h = Harness::new();
     let mut names = Vec::new();
@@ -550,6 +560,7 @@ fn whole_body_highlight_cost_from_the_models_own_triangles() {
 /// (skipped without an adapter). Run with `--ignored --nocapture`.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
+#[ignore = "manual measurement on a STEP file"]
 fn step_file_cost() {
     let Some(path) = std::env::var_os("SOLIDCRAFT_SCALE_STEP") else { return };
     let mut h = Harness::new();
@@ -645,6 +656,7 @@ fn step_file_cost() {
 /// blocks' draws. Skipped without a GPU adapter. Run with `--ignored --nocapture`.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
+#[ignore = "manual culling measurement"]
 fn zoomed_view_frame_cost() {
     const SIZE: u32 = 1024;
     let Some(mut frames) = crate::gpu::OffscreenFrames::new(SIZE, false) else {
@@ -688,6 +700,7 @@ fn zoomed_view_frame_cost() {
 /// change's highlight build, headless and as the app builds it on a GPU (bodies drawn from their
 /// plans, and from the model's own blocks). Run with `--ignored --nocapture`.
 #[test]
+#[ignore = "manual highlight measurement"]
 fn many_selected_bodies_hover_cost() {
     use solidcraft_values::Vec3;
     let mut h = match std::env::var_os("SOLIDCRAFT_SCALE_DESIGN") {
@@ -777,6 +790,7 @@ fn blob_logo(k: usize) -> String {
 /// imported drawing): the scene alone on each new view, again on the same view (its sampled
 /// curves cached), and a whole headless frame after it. Run with `--ignored --nocapture`.
 #[test]
+#[ignore = "manual sketch scene measurement"]
 fn sketch_scene_cost_while_the_camera_moves() {
     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 1000.0));
     for k in [10, 20, 32] {
@@ -828,6 +842,7 @@ fn sketch_scene_cost_while_the_camera_moves() {
 /// `SOLIDCRAFT_SCALE_SKETCHES` sketches (default 300) of 4 × 4 blobs each. Run with
 /// `--ignored --nocapture`.
 #[test]
+#[ignore = "manual sketch scene measurement"]
 fn orbit_over_many_finished_sketches() {
     let n: usize = std::env::var("SOLIDCRAFT_SCALE_SKETCHES").ok().and_then(|v| v.parse().ok()).unwrap_or(300);
     let mut h = Harness::new();
@@ -881,6 +896,7 @@ fn orbit_over_many_finished_sketches() {
 /// the view rests, to compare two builds. Run with `--ignored --nocapture`.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
+#[ignore = "manual measurement on a design file"]
 fn orbit_frame_cost() {
     const SIZE: u32 = 1024;
     let mut h = if let Some(path) = std::env::var_os("SOLIDCRAFT_SCALE_STEP") {
@@ -992,6 +1008,7 @@ fn orbit_frame_cost() {
 /// opacity edits, with the preview's cache kept as the live preview keeps it. Run with
 /// `--ignored --nocapture`.
 #[test]
+#[ignore = "manual product preview measurement"]
 fn product_preview_rebuild_cost() {
     for (unique, placed) in [(100, 100), (300, 500)] {
         let mut h = assembly(unique, placed);
@@ -1081,6 +1098,7 @@ fn placed_wheels(placed: usize) -> Harness {
 /// on the window's thread at each pick; with the memory each leaves held. Run with
 /// `--ignored --nocapture`.
 #[test]
+#[ignore = "manual preview measurement"]
 fn assembly_preview_cost() {
     for placed in [400usize, 1600] {
         let h = placed_wheels(placed);
@@ -1128,6 +1146,7 @@ fn assembly_preview_cost() {
 /// What the joints' marks cost the frame drawn after a click on an assembly: the first one, and
 /// the median of nine. Run with `--ignored --nocapture`.
 #[test]
+#[ignore = "manual joint mark measurement"]
 fn joint_marks_cost() {
     let mut h = placed_wheels(1600);
     for (name, x) in [("Frame", 200), ("Arm", 230)] {
@@ -1186,6 +1205,7 @@ fn pop_out_interface_scales_only_its_own_viewport_and_pointer() {
 /// placement of each selected body is looked up for Isolate and Enable), with and without an
 /// uncaptured move. Run with `--ignored --nocapture`.
 #[test]
+#[ignore = "manual menu measurement"]
 fn viewport_menu_items_cost_by_selected_bodies() {
     for moved in [false, true] {
         let mut h = assembly(300, 500);

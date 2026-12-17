@@ -20059,6 +20059,7 @@ mod tests {
     /// 2. First hover of a multi-body `Move` feature (`feature_geometry` vs `faces_at`).
     /// 3. Move dialog triad drag with GPU `MovingLayer` (pointer hold + highlight key stability).
     #[test]
+    #[ignore]
     fn bench_wt112_history_grouping_and_move_highlight() {
         // --- 1. History bar grouping on 3,324 features ---
         let mut h = crate::scenario::Harness::new();
@@ -20738,6 +20739,7 @@ mod tests {
     /// before instancing) and as instances. Prints the median frame time of each.
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
+    #[ignore = "manual: SOLIDCRAFT_BENCH_MESH=part.stl cargo test --release -p solidcraft-ui-egui --lib -- --ignored instanced_scene_gpu_benchmark --nocapture"]
     fn instanced_scene_gpu_benchmark() {
         use egui_wgpu::wgpu;
         let Some(path) = std::env::var_os("SOLIDCRAFT_BENCH_MESH") else { return };
@@ -23201,6 +23203,7 @@ mod tests {
     /// `SOLIDCRAFT_SCALE_DESIGN=... cargo nextest run -p solidcraft-ui-egui --cargo-profile ci
     /// --profile ci scene_rebuild_cost --run-ignored ignored-only --no-capture`.
     #[test]
+    #[ignore = "manual timing on a design file"]
     fn scene_rebuild_cost() {
         use solidcraft_engine::doc::display_quality::current;
         let Some(path) = std::env::var_os("SOLIDCRAFT_SCALE_DESIGN") else { return };

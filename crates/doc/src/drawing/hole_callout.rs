@@ -2853,6 +2853,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "A+B performance benchmark for hole_callout::count_copies (#27244)"]
     fn bench_hole_callout_count_copies_ab() {
         let at = Vec3::new(0.0, 0.0, 0.0);
         let dir = Vec3::new(0.0, 0.0, -1.0);

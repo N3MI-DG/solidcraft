@@ -1521,6 +1521,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "benchmark: run explicitly with -- --ignored --nocapture"]
     fn bench_drawing_auto_marks_group_candidates_scaling() {
         const ITERS: usize = 10;
         for edge_count in [512usize, 1024, MAX_GROUP_EDGES] {

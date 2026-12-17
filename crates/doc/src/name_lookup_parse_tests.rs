@@ -344,6 +344,7 @@ fn reads_of_the_wanted_name_drop_by_the_number_of_faces() {
 }
 
 #[test]
+#[ignore = "a bench: prints the counts"]
 fn bench_reads_of_the_wanted_name() {
     let (bodies, faces, searches) = (1000, 20, 100);
     let started = std::time::Instant::now();

@@ -127,6 +127,7 @@ fn the_open_palette_does_not_rank_again_at_every_frame() {
 /// PERF: what the open palette's results cost a frame, for a few queries.
 /// `cargo test -p solidcraft-ui-egui --lib -- modules::command_search_tests::palette_results_per_frame --ignored --nocapture`
 #[test]
+#[ignore = "measurement"]
 fn palette_results_per_frame() {
     let mut app = app();
     app.sbox.used("solid.extrude");

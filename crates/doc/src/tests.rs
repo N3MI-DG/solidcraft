@@ -9445,6 +9445,7 @@ pub(crate) mod copy_lineage {
     }
 
     #[test]
+    #[ignore = "bench: prints the names compared before and after"]
     fn bench_copy_lineage_counts() {
         println!("| Scenario | Before | After | Speedup |");
         println!("|---|---|---|---|");

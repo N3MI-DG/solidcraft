@@ -725,6 +725,7 @@ fn graph_looks_at_far_fewer_pairs() {
 
 /// `cargo test -p solidcraft-doc --lib --profile profiling bench_graph -- --ignored --nocapture`
 #[test]
+#[ignore = "bench: prints counts and times"]
 fn bench_graph() {
     use std::time::Instant;
     for n in [512usize, crate::frame::MAX_MEMBERS] {

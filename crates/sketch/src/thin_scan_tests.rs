@@ -417,6 +417,7 @@ fn the_scans_do_a_fraction_of_the_comparisons() {
 /// One long chain of S segments, then C chains of two segments: counts and times, before (the
 /// reference scans) and after, and whether the walls are the same bit for bit.
 #[test]
+#[ignore = "a measurement, not a check"]
 fn thin_scan_bench() {
     let sizes = std::env::var("THIN_SCAN_BENCH")
         .ok()

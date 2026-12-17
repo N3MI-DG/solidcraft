@@ -2845,6 +2845,7 @@ mod tests {
     /// bench_history_panel -- --ignored --nocapture`. Prints one JSON line per case. The folders
     /// cases add 120 folders of 20 features (every fourth nested in the one before).
     #[test]
+    #[ignore = "timing, run by hand with SOLIDCRAFT_HISTORY_BENCH"]
     fn bench_history_panel_frames() {
         let Some(path) = std::env::var_os("SOLIDCRAFT_HISTORY_BENCH") else { return };
         let frames: usize = std::env::var("SOLIDCRAFT_HISTORY_BENCH_FRAMES").ok().and_then(|n| n.parse().ok()).unwrap_or(40);

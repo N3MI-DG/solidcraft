@@ -2967,6 +2967,7 @@ fn native_host_cancel_never_publishes_a_frame() {
 
 /// Explicit benchmark: large allocation and sustained GPU load must not run in ordinary CI.
 #[test]
+#[ignore = "manual 1M-triangle 1920x1080 GPU performance measurement"]
 fn path_performance() {
     let executor = executor().expect("benchmark requires an adapter");
     let samples = std::env::var("SOLIDCRAFT_PATH_BENCH_SAMPLES").ok().map(|s| s.parse::<u32>().unwrap()).unwrap_or(1);
@@ -8532,6 +8533,7 @@ fn batched_samples_render_the_same_film_bit_for_bit_as_one_submission_per_sample
 
 /// Explicit micro-benchmark: one submission per sample against batched submissions, same film.
 #[test]
+#[ignore = "manual GPU measurement of multi-sample submissions"]
 fn sample_batching_benchmark() {
     let executor = executor().expect("benchmark requires an adapter");
     let samples = std::env::var("SOLIDCRAFT_PATH_BENCH_SAMPLES").ok().map(|s| s.parse::<u32>().unwrap()).unwrap_or(64);

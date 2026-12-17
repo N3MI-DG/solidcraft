@@ -225,6 +225,7 @@ fn pairs_tested_drop_by_a_large_factor() {
 }
 
 #[test]
+#[ignore = "prints the pair counts"]
 fn bench_pair_counts() {
     for p in [100, 400, 1600, 3200] {
         let (old, new) = counts(p);

@@ -126,6 +126,7 @@ fn a_full_sketch_matches_and_tests_far_fewer_pairs() {
 }
 
 #[test]
+#[ignore = "prints the counts"]
 fn bench_pairs_tested() {
     for n in [500, 1000, 2000] {
         let keys = chain(n);

@@ -406,6 +406,7 @@ fn samples_the_same_points_bit_for_bit_as_the_reference() {
 /// Times the sampler against the reference on a few thousand cubic Béziers in a fitted view.
 /// Run with `--ignored --nocapture` in a release build.
 #[test]
+#[ignore = "manual sampler measurement"]
 fn sampler_cost_against_the_reference() {
     let segments: Vec<Seg2> = (0..4096)
         .map(|i| {

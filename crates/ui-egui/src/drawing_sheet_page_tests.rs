@@ -6475,6 +6475,7 @@ fn fills_and_pictures_paint_in_the_scenes_order() {
 /// How long making a sheet picture's textures takes on the window thread: 16 Mpx (the provider's
 /// largest) and a view at 300 dpi on A3. Ignored: a measure, not a check (`cargo test -- --ignored`).
 #[test]
+#[ignore]
 fn picture_upload_timing() {
     let ctx = egui::Context::default();
     // A desktop GPU's largest side, so the 16 Mpx picture is one texture, as `sync` is told.

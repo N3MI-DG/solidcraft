@@ -5899,6 +5899,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore]
     fn perf_stress_text_counters_and_open_chain() {
         // (A) 1,500 text-tagged rings/counters (750 outer circles + 750 inner counters in a 30x25 grid).
         let mut sk_text = Sketch::new();

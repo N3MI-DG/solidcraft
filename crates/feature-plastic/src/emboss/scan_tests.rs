@@ -850,6 +850,7 @@ fn the_filters_do_far_less_work_than_the_scans_on_a_modest_input() {
 
 /// `cargo test --offline -j 4 -p solidcraft-feature-plastic --profile profiling --lib bench_counts -- --ignored --nocapture`
 #[test]
+#[ignore = "prints counts; run by hand"]
 fn bench_counts() {
     println!("  {:<22}{:<16}{:>14}{:>14}", "input", "count", "before", "after");
     for (w, h) in [(16, 16), (24, 24), (36, 36)] {

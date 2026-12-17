@@ -529,6 +529,7 @@ fn a_paste_searches_the_sketch_ids_once_instead_of_once_per_entity() {
 
 /// The counts for 500 rectangles pasted among 2,000 (times are indicative only).
 #[test]
+#[ignore = "bench: prints the counts before and after"]
 fn paste_bench() {
     let (doc, sk, clip) = grid(2000, 500);
     let run = both(&sk, &doc, &clip, Vec2::new(0.0, -40.0), true, false);

@@ -159,6 +159,7 @@ fn feature_visits_drop_by_a_large_factor() {
 }
 
 #[test]
+#[ignore = "prints feature-visit counts before and after"]
 fn bench_suppressed_lookup() {
     println!("| Scenario | Before | After | Speedup |");
     println!("|---|---|---|---|");

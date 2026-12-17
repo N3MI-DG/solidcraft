@@ -1314,6 +1314,7 @@ fn sparse_3d_wire_chain_matches_dense_across_threshold() {
 }
 
 #[test]
+#[ignore = "A+B benchmark comparing dense vs sparse Cholesky on a 150-point 3D wire chain (n = 450)"]
 fn bench_3d_wire_lm_150_point_chain_sparse_vs_dense() {
     use std::time::Instant;
 

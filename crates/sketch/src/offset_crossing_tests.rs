@@ -234,6 +234,7 @@ fn the_sweep_visits_far_fewer_pairs() {
 }
 
 #[test]
+#[ignore = "prints counts"]
 fn pairs_bench() {
     for n in [100, 300, 1000] {
         let ((old_pairs, old_boxed), (pairs, boxed)) = both(&wavy(n));

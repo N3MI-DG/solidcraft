@@ -679,6 +679,7 @@ fn outcome(design: &str, entity: &str, action: &str, r: &Result<(), (String, Str
 /// The child: run design `ACTION_MATRIX_DESIGN`'s actions from index `ACTION_MATRIX_FROM`,
 /// writing `{"start": i}` before and an outcome after each one to `ACTION_MATRIX_OUT`.
 #[test]
+#[ignore = "run by the action matrix tests, one design per process"]
 fn action_matrix_worker() {
     let (Ok(design), Ok(out)) = (std::env::var("ACTION_MATRIX_DESIGN"), std::env::var("ACTION_MATRIX_OUT")) else { return };
     let from: usize = std::env::var("ACTION_MATRIX_FROM").ok().and_then(|v| v.parse().ok()).unwrap_or(0);

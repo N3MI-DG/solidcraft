@@ -1093,6 +1093,7 @@ fn edge_index_random_picks_give_the_same_points_body_and_errors() {
 }
 
 #[test]
+#[ignore = "bench: prints the bodies whose edges were listed before and after"]
 fn bench_fillet_edge_index_counts() {
     let s = two_bodies();
     let edges = midpoints(&s, "Block").len() as u64;

@@ -58,6 +58,7 @@ fn drag(side: u32) -> (f64, f64, Vec<crate::Profile>) {
 /// that finds the holes it does not move in the cache costs a fraction of the first search;
 /// one that finds none costs as much.
 #[test]
+#[ignore]
 fn island_cache_drag_cost() {
     let (cold_56, frame_56, last_56) = drag(56);
     let (cold_70, frame_70, last_70) = drag(70);

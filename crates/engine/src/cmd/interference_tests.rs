@@ -1893,6 +1893,7 @@ fn a_full_cache_starts_over() {
 /// The counts behind the cache on a random scene of 40 bodies, the old handler against the first
 /// and a repeated call. Run with `-- --ignored --nocapture`; the counts are what prove the gain.
 #[test]
+#[ignore]
 fn pair_cache_bench() {
     let mut s = scene(0x9E37_79B9_7F4A_7C15, 40, 90);
     let p = json!({});
@@ -1946,6 +1947,7 @@ fn pins_through_plates_answer_as_the_old_handler_does() {
 /// meshed for them (kernel `mesh` calls and the plans that made a mesh afresh) and the time. Run
 /// with `-- --ignored --nocapture`.
 #[test]
+#[ignore]
 fn contact_meshes_bench() {
     let mut s = pinned_plates(30);
     s.world_state().unwrap();
