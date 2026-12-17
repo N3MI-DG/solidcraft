@@ -151,7 +151,7 @@ pub fn extend_surface(body: &Body, at: &[Vec3], opts: &ExtendOptions) -> Result<
             // Refused above: a strip leaving the surface has no point of its bounds to stop at.
             ExtendLimit::Bounds => Err(KernelError::Invalid("only a natural extension goes back to the surface's bounds".into())),
             // A strip leaving the surface has no corner to continue to the other face's surface.
-            ExtendLimit::EachOther => Err(KernelError::Invalid("a law extension can't go up to the other face: use a natural, tangent or curvature extension".into())),
+            ExtendLimit::EachOther => Err(KernelError::Invalid("extending at each other continues each face in its own surface (natural, tangent or curvature): a law extension builds a new strip off the edges".into())),
         };
     }
     // A plane's straight edges pushed out with their neighbours lengthened: the exact planar
@@ -208,7 +208,7 @@ fn each_other(body: &Body, picked: &[(usize, usize)], mode: ExtendMode) -> Resul
         ExtendMode::Natural => scx_local::Continuation::Natural,
         ExtendMode::Tangent => scx_local::Continuation::Tangent,
         ExtendMode::Curvature => scx_local::Continuation::Curvature,
-        ExtendMode::Law => return Err(KernelError::Invalid("a law extension can't go up to the other face: use a natural, tangent or curvature extension".into())),
+        ExtendMode::Law => return Err(KernelError::Invalid("extending at each other continues each face in its own surface (natural, tangent or curvature): a law extension builds a new strip off the edges".into())),
     };
     let mut picks = Vec::with_capacity(picked.len());
     for &(e, f) in picked {
