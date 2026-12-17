@@ -902,6 +902,11 @@ pub const SCX_BASE: &[&str] = &[
     "scx-planar",
 ];
 
+/// The crates of [`SCX_BASE`] a ruling added before scx's own `layers.txt` lists them in `[base]`:
+/// scx-profile and scx-planar by Brett's D48 (round 26). The check that SCX_BASE is scx's list
+/// leaves these out until scx lists them (then they read as scx's own).
+pub const SCX_BASE_BY_RULING: &[&str] = &["scx-profile", "scx-planar"];
+
 /// The scx adapter: the one package that may depend on any scx crate (its tests and benches are
 /// its own targets, so they may too).
 pub const SCX_ADAPTER: &str = "crates/kernel";

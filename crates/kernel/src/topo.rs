@@ -897,33 +897,32 @@ fn cylinder_extent(b: &Body, face: usize, axis: UnitVec3, ap: Vec3, r: f64, inte
     let brep = b.scx().ok()?;
     let id = b.face_id(face).ok()?;
     let tol = scx_num::units::Length::from_mm(brep.resolution().zone().mm());
+    // A point's height above `ap` along `axis`.
+    let height = |q: Vec3| (q - ap).dot(axis);
     let (lo, hi) = match scx_bodyq::cylinder_extent(brep, id, tol) {
         Ok(e) => {
-            let k = e.cylinder.axis.normalized()?;
-            let height = |h: scx_num::units::Length| {
-                let q = e.cylinder.axis_point + k.as_vec() * h.mm();
-                (Vec3::new(q.x, q.y, q.z) - ap).dot(axis)
+            // scx's axis is unit (`CylinderExtent`): its heights are lengths along it.
+            let at = |h: scx_num::units::Length| {
+                let q = e.cylinder.axis_point + e.cylinder.axis * h.mm();
+                height(Vec3::new(q.x, q.y, q.z))
             };
-            let (a, c) = (height(e.range[0]), height(e.range[1]));
+            let (a, c) = (at(e.range[0]), at(e.range[1]));
             (a.min(c), a.max(c))
         }
-        Err(scx_bodyq::BodyqError::Refused(scx_bodyq::BodyqRefusal::NoMaterialSide { .. })) => rim_extent(b, face, axis, ap),
+        Err(scx_bodyq::BodyqError::Refused(scx_bodyq::BodyqRefusal::NoMaterialSide { .. })) => {
+            // The face's rim edges' exact curves, every vertex among them, a hundredth of the
+            // display chord apart.
+            let chord = (b.size() * 1e-5).max(1e-6);
+            let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+            for edge in crate::face_edge_indices(b, face) {
+                for q in b.edge_polyline(edge, chord).ok().flatten().unwrap_or_default() {
+                    lo = lo.min(height(q));
+                    hi = hi.max(height(q));
+                }
+            }
+            (lo, hi)
+        }
         Err(_) => return None,
     };
     (lo.is_finite() && hi.is_finite()).then_some(CylinderFace { axis_point: ap, axis, radius: r, start: lo, end: hi, internal })
-}
-
-/// The lowest and highest heights along `axis` from `ap` of points on face `face`'s rim edges'
-/// exact curves (every vertex among them, a hundredth of the display chord apart).
-fn rim_extent(b: &Body, face: usize, axis: UnitVec3, ap: Vec3) -> (f64, f64) {
-    let chord = (b.size() * 1e-5).max(1e-6);
-    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-    for edge in crate::face_edge_indices(b, face) {
-        for q in b.edge_polyline(edge, chord).ok().flatten().unwrap_or_default() {
-            let s = (q - ap).dot(axis);
-            lo = lo.min(s);
-            hi = hi.max(s);
-        }
-    }
-    (lo, hi)
 }

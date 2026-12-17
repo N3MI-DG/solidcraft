@@ -805,8 +805,7 @@ fn pack(plans: &[NumberedPlan<'_>]) -> Result<PackedPlans> {
             PlanSurface::Revolved { profile, origin, axis, angle, closed, placement } => {
                 // The shader's REVOLVED form: the profile as a one-row B-spline (its degree and
                 // count in pu, nu), then the axis's point and direction and the placement as a
-                // row-major 3×4 matrix; `swap` when the angle is the u parameter, `mirror` when
-                // the placement turns the surface inside out.
+                // row-major 3×4 matrix; `swap` when the angle is the u parameter.
                 let ctrl = homogeneous_points(profile);
                 head[0] = 2;
                 head[1] = word(profile.degree())?;
@@ -824,8 +823,9 @@ fn pack(plans: &[NumberedPlan<'_>]) -> Result<PackedPlans> {
                     data.extend(row.map(|v| v as f32));
                 }
                 head[9] = u32::from(*angle == ParamAxis::U);
-                let det = x.dot(y.cross(z));
-                head[10] = u32::from(det < 0.0);
+                // Not mirrored: the plan's `flip` already carries a reflection (scx PF4705, swap
+                // sc-911 G18), and the app computes no geometry of its own here.
+                head[10] = 0;
                 head[11] = u32::from(*closed);
             }
         }
