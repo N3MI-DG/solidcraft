@@ -164,7 +164,7 @@ pub(crate) fn split_faces(
                 .filter(|g| g.id() == f || done.changes.faces.origins(g.id()).is_some_and(|o| o.contains(scx_brep::Origin::Face(f))))
                 .count();
             if pieces < 2 {
-                return Err(BackendError::Invalid(format!("the tool does not cross face {id}")));
+                return Err(BackendError::Invalid(format!("{} face {id}", crate::splitface::NOT_CROSSED)));
             }
         }
         made(done.body, &done.changes, &[b])

@@ -168,6 +168,16 @@ fn chain_points(segs: &[PathSeg], tol: f64) -> Vec<Vec3> {
 /// Most segments a sketch tool may hold.
 pub(crate) const MAX_SEGMENTS: usize = 4096;
 
+/// How every refusal of a tool that crosses none (or not all) of the faces it is asked to split
+/// begins: callers that take such a miss as an answer (an extension too short to reach its
+/// target) read it by [`not_crossed`], so the words and the reading cannot drift apart.
+pub(crate) const NOT_CROSSED: &str = "the tool does not cross";
+
+/// Whether `e` is a split's refusal of a tool that does not cross the faces ([`NOT_CROSSED`]).
+pub(crate) fn not_crossed(e: &KernelError) -> bool {
+    matches!(e, KernelError::Invalid(m) if m.starts_with(NOT_CROSSED))
+}
+
 fn invalid(what: impl Into<String>) -> KernelError {
     KernelError::Invalid(what.into())
 }
@@ -595,7 +605,7 @@ pub fn split_faces_with_map(body: &Body, faces: &[usize], tool: &SplitTool) -> R
     let _span = solidcraft_profile::span("kernel", "split_faces_with_map");
     let (b, map, made) = split(body, faces, tool)?;
     if let Some((missed, _)) = faces.iter().zip(&made).find(|(_, m)| **m == 0) {
-        return Err(invalid(format!("the tool does not cross face {missed}")));
+        return Err(invalid(format!("{NOT_CROSSED} face {missed}")));
     }
     Ok((b, map))
 }
@@ -608,7 +618,7 @@ pub fn split_faces_where_crossed(body: &Body, faces: &[usize], tool: &SplitTool)
     let (b, map, made) = split(body, faces, tool)?;
     let missed: Vec<usize> = faces.iter().zip(&made).filter(|(_, m)| **m == 0).map(|(f, _)| *f).collect();
     if missed.len() == faces.len() {
-        return Err(invalid("the tool does not cross the selected faces"));
+        return Err(invalid(format!("{NOT_CROSSED} the selected faces")));
     }
     Ok((b, map, missed))
 }
@@ -681,7 +691,7 @@ fn split(body: &Body, faces: &[usize], tool: &SplitTool) -> Result<(Body, Vec<us
     let reach = reach_of(body)?;
     let cutters: Vec<Cutter> =
         cutters(tool, &reach, held.body.resolution())?.iter().flatten().map(|p| cutter(p, &reach)).collect::<Result<Vec<_>>>()?.into_iter().flatten().collect();
-    let missed = || invalid("the tool does not cross the selected faces");
+    let missed = || invalid(format!("{NOT_CROSSED} the selected faces"));
     if cutters.is_empty() {
         return Err(missed());
     }
