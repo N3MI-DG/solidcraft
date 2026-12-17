@@ -883,7 +883,9 @@ pub fn cadmpeg_check(manifests: &[(String, String)], allow: &str) -> Vec<String>
 pub const SCX_BASE_LIST: &str = "xtask/scx-base.txt";
 
 /// scx's base crates (the `[base]` list of scx's `layers.txt`): libraries on no topology,
-/// modelling or file crate. Any SolidCraft crate may depend on them.
+/// modelling or file crate. Any SolidCraft crate may depend on them. scx-profile and scx-planar
+/// joined it by Brett's ruling D48 (round 26): value types and pure maths with no body state;
+/// anything that touches a body goes through the kernel.
 pub const SCX_BASE: &[&str] = &[
     "scx-num",
     "scx-nurbs",
@@ -896,6 +898,8 @@ pub const SCX_BASE: &[&str] = &[
     "scx-cadir-model",
     "scx-tess-model",
     "scx-forms-model",
+    "scx-profile",
+    "scx-planar",
 ];
 
 /// The scx adapter: the one package that may depend on any scx crate (its tests and benches are

@@ -593,6 +593,7 @@ Each entry says:
 - **Why:** the gate's purpose (no new maths in the app) only holds on the prototype if it is measured from the prototype's own state.
 - **Tests:** xtask `app_geometry::tests::the_workspace_has_no_new_app_geometry`.
 - **Status:** round 25 (gate 964), branch `scx-prototype` (320a80b1ea, 404ea794c3).
+- **D48 (Brett, round 26):** scx-profile and scx-planar join scx's base crates (`SCX_BASE` in xtask/src/layers.rs; `xtask/scx-base.txt` still only shrinks), so any SolidCraft crate may call them directly. The working rule: [base] means value types and pure maths with no body state; anything that touches a body goes through the kernel, by the capability traits of scx research 107 §9 once D49 names their crate.
 
 <!-- Decisions 80-85: the catch-up merge with main 22d4cd3e4c (2026-12-16), numbered from 80 to stay clear of round 26's (62 on). -->
 
