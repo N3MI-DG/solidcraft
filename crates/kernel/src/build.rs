@@ -1243,7 +1243,8 @@ pub fn planar_face_record(plane: &Plane, r: &Region2) -> Result<scx_brep::Brep> 
 /// is named by the section segments it runs over (`LoftFaces::sources`), numbered section after
 /// section in the order given; the first section's cap is the start cap.
 ///
-/// Here every segment is a curve of its own. [`loft_regions_joined`] and
+/// Here every segment is a curve of its own: each matched piece is skinned at its own parameter
+/// (`scx_make::loft::loft_piecewise`, solidcore's plain skin). [`loft_regions_joined`] and
 /// [`loft_with_rails_joined`] take which segments come from one drawn curve, as the app gives
 /// them: each such run is one curve for the skin (#22319, #17014).
 pub fn loft(sections: &[(Plane, Loop2)]) -> Result<Body> {
@@ -1366,7 +1367,12 @@ fn loft_with_rails_by(sections: &[(Plane, Loop2)], joins: LoftJoins, rails: &[Ve
         RailFit::Stretch => scx_make::RailFit::Stretch,
     };
     let made = crate::scx::with_cx(|cx| {
-        if rails.is_empty() {
+        if rails.is_empty() && joins.is_none() {
+            // Every segment a curve of its own (no joins, so no shape control either): each
+            // matched piece skinned at its own parameter, as solidcore's plain skin
+            // (`smlib_sweeps::loft`) builds it.
+            scx_make::loft::loft_piecewise(&given, cx)
+        } else if rails.is_empty() {
             scx_make::loft::loft(&given, &how, cx)
         } else {
             let size = loft_shape::sections_size(sections.iter().map(|(p, l)| (p, l.segs.as_slice())));

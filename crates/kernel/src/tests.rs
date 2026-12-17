@@ -3712,6 +3712,13 @@ fn joins(body: &Body, p: Vec3, q: Vec3) -> bool {
 /// account for the 2065 mm3. The remaining 12.72 mm3 is not the pairing points, which are exact
 /// (radius 55.76, and the corner directions to the last digit); the arc-length spans give
 /// 1 313 109.39 mm3 and the chord-length spans 1 313 370.97 mm3 on the kernel's walls.
+///
+/// This is the loft without joins (every segment a curve of its own), which scx builds by
+/// `scx_make::loft::loft_piecewise`, solidcore's plain skin `smlib_sweeps::loft`: the same value
+/// in scx's `sc_b16_loft::piecewise_loft_rectangle_to_circle_pairs_each_span_on_its_own_parameter`
+/// (1e-9) and on the pin. scx's ordinary loft (runs and tangent joints) gives 1 312 919.94 mm3 on
+/// these sections; that is the joined route, not this one. A region loft without holes is the
+/// same loft.
 #[test]
 fn loft_rectangle_to_circle_pairs_each_span_on_its_own_parameter() {
     let rect = Loop2::polygon(&[Vec2::new(56.12, -74.17), Vec2::new(56.12, 74.17), Vec2::new(-56.12, 74.17), Vec2::new(-56.12, -74.17)]);
@@ -3719,6 +3726,9 @@ fn loft_rectangle_to_circle_pairs_each_span_on_its_own_parameter() {
     let secs = [(Plane::XY, rect), (Plane::XY.offset(100.0), Loop2::circle(Vec2::ZERO, r))];
     let body = loft(&secs).unwrap();
     assert!(body.validity().is_empty(), "{:?}", body.validity());
+    let regions = secs.clone().map(|(p, outer)| (p, Region2 { outer, holes: vec![] }));
+    let region_volume = measure(&loft_regions(&regions).unwrap()).unwrap().volume;
+    assert!(rel(region_volume, 1_312_579.221_340_877) < 1e-9, "region loft: {region_volume}");
     // Four side walls and two caps: scx keeps each x-side's wall one face, though its arc runs
     // as two conic spans (the same ruled surface: the volume below is the rule's to 1e-9).
     assert_eq!(body.face_count(), 6);
