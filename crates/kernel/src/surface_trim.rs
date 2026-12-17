@@ -262,18 +262,7 @@ pub(crate) fn stop_extension(long: &Body, original: &Body, inside: &[Vec3], targ
         return Err(missed());
     }
     let tol = (long.size() * 1e-6).max(long.tolerance());
-    // The seeds: the faces of `long` the inside points lie on.
-    let mut seeds: Vec<FaceId> = Vec::new();
-    for p in inside {
-        for f in 0..long.face_count() {
-            if long.point_lies_on_face(f, *p, tol)?.is_some() {
-                let id = long.face_id(f)?;
-                if !seeds.contains(&id) {
-                    seeds.push(id);
-                }
-            }
-        }
-    }
+    let seeds = seeds_of(long, inside, tol)?;
     // The far edges: the boundary edges of `long` with neither end on the original (its far
     // end, or a piece of it). A side the extension carried along runs from a corner of the
     // original, so it is no far edge: the piece of it the stop keeps is the extension's side.
@@ -300,6 +289,48 @@ pub(crate) fn stop_extension(long: &Body, original: &Body, inside: &[Vec3], targ
         Stop::Clear { .. } => Err(missed()),
         Stop::Stopped(done) => held(long, *done),
     }
+}
+
+/// The seeds of an extension's stop: the faces of `long` the points `inside` lie on (within
+/// `tol`).
+fn seeds_of(long: &Body, inside: &[Vec3], tol: f64) -> Result<Vec<FaceId>> {
+    let mut seeds: Vec<FaceId> = Vec::new();
+    for p in inside {
+        for f in 0..long.face_count() {
+            if long.point_lies_on_face(f, *p, tol)?.is_some() {
+                let id = long.face_id(f)?;
+                if !seeds.contains(&id) {
+                    seeds.push(id);
+                }
+            }
+        }
+    }
+    Ok(seeds)
+}
+
+/// The faces of `target` (by index, least first) that `long`, the surface body `original`
+/// extended past some of its edges, first meets, as [`stop_extension`] cuts it
+/// (`scx_boolean::stop::faces_met_first`, the pin's ops `stop::faces_met_first`, #31077): those
+/// the kept extension lies before, not a side it runs along or a far side it runs on past, each
+/// with points along where the extension meets it. `inside` are points inside the original's
+/// faces. Empty where the target is a mesh body, lies apart from the extension, or is met from in
+/// front nowhere.
+pub(crate) fn faces_met_first(long: &Body, original: &Body, inside: &[Vec3], target: &Body) -> Result<Vec<(usize, Vec<Vec3>)>> {
+    const NAME: &str = "the faces of the body the extension first meets";
+    let _span = solidcraft_profile::span("kernel", "faces_met_first");
+    if target.is_mesh() || crate::apart(long, target)? {
+        return Ok(Vec::new());
+    }
+    let points: Vec<_> = inside.iter().map(|p| crate::scx::point([p.x, p.y, p.z])).collect();
+    let (l, o, t) = (long.scx()?, original.scx()?, target.scx()?);
+    let met = with_cx(|cx| scx_boolean::stop::faces_met_first(l, o, &points, t, cx)).map_err(|e| stop_error(NAME, e))?;
+    let mut out = Vec::with_capacity(met.faces.len());
+    for m in met.faces {
+        let face = target.face_index(m.face).ok_or_else(|| KernelError::Failed(format!("{NAME}: a face met is not the body's")))?;
+        out.push((face, m.points.iter().map(|p| v3(*p)).collect()));
+    }
+    out.sort_by_key(|(f, _)| *f);
+    Ok(out)
 }
 
 /// What an extrude To Next found ([`extrude_to_next`]). Bodies are named by their position in
@@ -367,12 +398,16 @@ pub fn extrude_to_next(prism: &Body, bodies: &[&Body], along: Vec3) -> Result<To
         return Ok(ToNextEnd::NoBody);
     }
     let from = prism.scx_held()?;
-    let held: Vec<&crate::scx::ScxBody> = given.iter().map(|&j| bodies.get(j).ok_or_else(|| KernelError::Internal(format!("{NAME}: no body {j}"))).and_then(|b| b.scx_held())).collect::<Result<_>>()?;
+    let held: Vec<&crate::scx::ScxBody> = given
+        .iter()
+        .map(|&j| bodies.get(j).ok_or_else(|| KernelError::Internal(format!("{NAME}: no body {j}"))).and_then(|b| b.scx_held()))
+        .collect::<Result<_>>()?;
     let breps: Vec<&scx_brep::Brep> = held.iter().map(|h| &*h.body).collect();
     // scx's body `k` is `bodies[given[k]]`.
     let body_of = |k: usize| given.get(k).copied().ok_or_else(|| KernelError::Internal(format!("{NAME}: no body {k}")));
     let face_of = |k: usize, f: FaceId| -> Result<(usize, usize)> {
-        let face = held.get(k).and_then(|h| h.ids().face_index(f)).ok_or_else(|| KernelError::Internal(format!("{NAME}: no face {f:?} of body {k}")))?;
+        let face =
+            held.get(k).and_then(|h| h.ids().face_index(f)).ok_or_else(|| KernelError::Internal(format!("{NAME}: no face {f:?} of body {k}")))?;
         Ok((body_of(k)?, face))
     };
     let dir = XVec3::new(along.x, along.y, along.z);
@@ -635,8 +670,8 @@ mod tests {
     use crate::PointClass::{OnBoundary, Outside};
     use crate::history::{Change, FaceOrigin};
     use crate::{extrude_sheet, measure, patch_region, stitch};
-    use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2};
     use solidcraft_math::det::DetMath;
+    use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2};
     use std::f64::consts::PI;
 
     fn rel(a: f64, b: f64) -> f64 {
