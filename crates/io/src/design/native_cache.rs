@@ -824,18 +824,29 @@ pub enum CacheStanding {
     Stale,
 }
 
+/// The kernel whose caches scx reads as stale ones: solidcore, the kernel SolidCraft saved
+/// designs with before scx. Its bodies are `SCBREP05` files, which
+/// [`solidcraft_kernel::decode_native_body`] opens through `scx_import_sc` (scx PF5137).
+const SAVED_BEFORE_SCX: &str = "solidcore";
+
 /// How `manifest` stands to this build for `document`: `None` when it is not a model cache of
 /// this format, producer and kernel for exactly `document`. The application version and commit
 /// that wrote it are not asked: another version of the same evaluation source computed the
-/// same model.
+/// same model. On scx, a cache solidcore computed for exactly `document` (a design saved by a
+/// release before scx) is read too, as [`CacheStanding::Stale`] and never as current: it is
+/// shown as saved while scx rebuilds the design, which then says what came out differently
+/// (scx PF5137).
 fn standing(manifest: &Value, document: &[u8]) -> Option<CacheStanding> {
     let kernel = solidcraft_kernel::persistent_cache_backend()?;
     let is = |key: &str, value: &str| manifest.get(key).and_then(Value::as_str) == Some(value);
-    if !(is("format", FORMAT) && is("producer", PRODUCER) && is("kernel", kernel) && is("document", &digest(document))) {
+    let own = is("kernel", kernel);
+    let before_scx = kernel == "scx" && is("kernel", SAVED_BEFORE_SCX);
+    if !(is("format", FORMAT) && is("producer", PRODUCER) && (own || before_scx) && is("document", &digest(document))) {
         return None;
     }
-    let ours =
-        is("evaluation", &evaluation()) && source_trusted(env!("SOLIDCRAFT_EVALUATION_SOURCE"), cfg!(any(test, feature = "trust-unknown-source")));
+    let ours = own
+        && is("evaluation", &evaluation())
+        && source_trusted(env!("SOLIDCRAFT_EVALUATION_SOURCE"), cfg!(any(test, feature = "trust-unknown-source")));
     Some(if ours { CacheStanding::Current } else { CacheStanding::Stale })
 }
 
