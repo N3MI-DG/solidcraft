@@ -418,13 +418,7 @@ fn read_sheet(s: &SheetOnPlane, point: Vec3, along: Vec3, zone: f64, sine: f64) 
         return Err(fail("joint lines: a sheet's outline crosses the line an odd number of times"));
     }
     crossings.sort_by(f64::total_cmp);
-    let inside = crossings
-        .chunks_exact(2)
-        .filter_map(|c| match c {
-            [x, y] => Some((*x, *y)),
-            _ => None,
-        })
-        .collect();
+    let inside = crossings.as_chunks::<2>().0.iter().map(|[x, y]| (*x, *y)).collect();
     Ok(Some(Reading { normal, edges, inside }))
 }
 
