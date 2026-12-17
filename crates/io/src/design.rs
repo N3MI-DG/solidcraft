@@ -5275,6 +5275,13 @@ mod tests {
         let bytes = with(&[("kernel", "smlib")]);
         assert!(read_design_geometry(&bytes).is_none(), "the C++ kernel's cache");
         assert_eq!(crate::read_design(&bytes).unwrap().to_json(), doc.to_json());
+        // A model solidcore computed (a design saved by a release before scx) is read on scx as
+        // stale, even with this build's evaluation: shown as saved while scx evaluates the
+        // design, never taken as the model (scx PF5137).
+        let bytes = with(&[("kernel", "solidcore")]);
+        assert!(read_design_geometry(&bytes).is_none(), "solidcore's cache is never current on scx");
+        let standing = DesignContainerReader::new(Cursor::new(&bytes)).unwrap().cache_before_document().map(|(_, s)| s);
+        assert_eq!(standing, (solidcraft_kernel::active_backend() == "scx").then_some(CacheStanding::Stale));
         let mut entries = original.clone();
         let mut manifest = written(&entries);
         manifest.as_object_mut().unwrap().remove("kernel");
