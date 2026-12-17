@@ -13,6 +13,16 @@
 # xtask/app-geometry-prototype-base.txt, not main. Regenerated in round 25 (gate 964): the sites the
 # port carries against main (273 at round 25) and round 25's own additions are debt to move into
 # scx helpers (plans/scx-port handoff-pending); from here on the prototype adds no new line.
+# Main-merge fallout, 22d4cd3e4c / 0c0da31e54 catch-up; to move into scx via PF4995 (coordinator's
+# ruling, decision 61's merge baseline): restoring main's behaviour after the merge added 15 sites,
+#   crates/kernel/src/revolve_plane/geom.rs (10: Vec3::{add,cross,dot,length,sub},
+#     World::{height,prepare,radial}, extremum_result, through_axis): cedd6e1fc6, main's
+#     revolve-to-plane sweep angle;
+#   crates/kernel/src/midsurface_ops.rs (4: WallOn::holds, joint_lines, piece, read_sheet):
+#     02d171527e, main's mid_joint joint lines;
+#   crates/viewport-gpu/src/lib.rs:pack (1): 309e138a39, scx's revolved plan surface packed for
+#     the shader (round 26's 54c15e73be removes the viewport-gpu determinant; this line may go
+#     when that merges).
 apps/solidcraft-cli/src/kernel_cases.rs:check_case triangles=3
 apps/solidcraft-cli/src/kernel_cases.rs:check_construction cross=1,dot=2,normalized=4
 apps/solidcraft-cli/src/kernel_cases.rs:curvature_jumps dot=1,normalized=2
@@ -1643,7 +1653,11 @@ crates/kernel/src/meshbody.rs:mesh_ray cross=1,dot=1,normalized=1,raycast=1,tria
 crates/kernel/src/meshbody.rs:unify_winding triangles=7
 crates/kernel/src/meshbody.rs:weld_mesh normalized=1,triangles=2
 crates/kernel/src/midsurface_ops.rs:Frame::x cross=1
+crates/kernel/src/midsurface_ops.rs:WallOn::holds cross=1,dot=1
+crates/kernel/src/midsurface_ops.rs:joint_lines cross=2,dot=1
+crates/kernel/src/midsurface_ops.rs:piece cross=1,dot=1
 crates/kernel/src/midsurface_ops.rs:planes_angle cross=1,dot=2
+crates/kernel/src/midsurface_ops.rs:read_sheet cross=4,dot=8
 crates/kernel/src/midsurface_ops.rs:wall_steps cross=1
 crates/kernel/src/native/preview.rs:native_preview_mesh triangles=2
 crates/kernel/src/offset.rs:Surf::same dot=5
@@ -1681,6 +1695,16 @@ crates/kernel/src/provenance.rs:revolve_origins cross=1,dot=5,normalized=2
 crates/kernel/src/repair.rs:hole dot=1
 crates/kernel/src/repair.rs:pair_up components=6
 crates/kernel/src/repair.rs:plane_through cross=1,normalized=1
+crates/kernel/src/revolve_plane/geom.rs:Vec3::add components=3
+crates/kernel/src/revolve_plane/geom.rs:Vec3::cross components=9
+crates/kernel/src/revolve_plane/geom.rs:Vec3::dot components=5
+crates/kernel/src/revolve_plane/geom.rs:Vec3::length dot=1,sqrt=1
+crates/kernel/src/revolve_plane/geom.rs:Vec3::sub components=3
+crates/kernel/src/revolve_plane/geom.rs:World::height dot=3
+crates/kernel/src/revolve_plane/geom.rs:World::prepare cross=2,dot=2
+crates/kernel/src/revolve_plane/geom.rs:World::radial dot=2
+crates/kernel/src/revolve_plane/geom.rs:extremum_result dot=2
+crates/kernel/src/revolve_plane/geom.rs:through_axis dot=2
 crates/kernel/src/route/affine.rs:compose_turn cross=1,dot=1
 crates/kernel/src/route/affine.rs:counterclockwise_sweep components=4
 crates/kernel/src/route/affine.rs:plane_onto_line cross=1
@@ -2830,6 +2854,7 @@ crates/viewport-gpu/src/environment.rs:studio_radiance atan2=1
 crates/viewport-gpu/src/environment.rs:uv atan2=1
 crates/viewport-gpu/src/lib.rs:TessGpu::evaluate triangles=2
 crates/viewport-gpu/src/lib.rs:TessGpu::prepare_many triangles=1
+crates/viewport-gpu/src/lib.rs:pack cross=1,dot=1
 crates/viewport-gpu/src/view.rs:AccessMap::build cross=2,dot=5,normalized=2,triangles=1
 crates/viewport-gpu/src/view.rs:SharedTris::new triangles=3
 crates/viewport-gpu/src/view.rs:Tally::add_triangles triangles=2
