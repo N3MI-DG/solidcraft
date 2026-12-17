@@ -312,9 +312,11 @@ fn continued(body: &Body, picked: &[(usize, usize)], distance: f64, mode: Extend
             edges.push(id);
         }
     }
-    across_creases(body, &edges)?;
     let done = with_cx(|cx| {
         scx_local::extend_sheet(body.scx()?, &edges, Length::from_mm(distance), how, cx).map_err(|e| match e {
+            // scx's extend causes carry the pin's words in their Display.
+            scx_local::LocalError::Unsupported(scx_local::LocalCause::Extend(why)) => KernelError::Invalid(format!("not supported yet: extending this edge: {why}")),
+            scx_local::LocalError::Refused(scx_local::LocalRefusal::Extend(why)) => KernelError::Invalid(format!("the surface cannot be extended {distance} mm there: {why}")),
             scx_local::LocalError::Unsupported(why) => KernelError::Invalid(format!("not supported yet: extending this edge: {why:?}")),
             scx_local::LocalError::Refused(why) => KernelError::Invalid(format!("the surface cannot be extended {distance} mm there: {why:?}")),
             e => failed("extend", e),
@@ -325,55 +327,6 @@ fn continued(body: &Body, picked: &[(usize, usize)], distance: f64, mode: Extend
     faces.sort_unstable();
     faces.dedup();
     Ok((out, faces))
-}
-
-/// Refuses a pick whose side runs along a crease onto a face whose own edge there is not
-/// picked too. scx grows a whole side from one pick (every boundary edge at a seam's end is
-/// taken along); across a smooth join that is the faces of one surface growing as one, but
-/// across a crease the face next door would grow though nobody picked it. Only the picked
-/// edge's own face's sides count (the pin's `grown` reads `next_to`): another seam at the
-/// corner (between the base and a second strip) is not lengthened, and a side whose face across
-/// can't grow there runs on free past the corner (scx_local's `runs_free`, PF5136).
-fn across_creases(body: &Body, picked: &[EdgeId]) -> Result<()> {
-    let brep = body.scx()?;
-    let stop = crate::scx::call_stop();
-    let mut budget = crate::scx::budget();
-    let index = |id: EdgeId| body.ids().and_then(|ids| ids.edges.iter().position(|e| *e == id));
-    for &e in picked {
-        let edge = brep.edge(e).ok_or_else(|| failed("pick", "a picked edge is missing"))?;
-        for v in [edge.start(), edge.end()] {
-            let own = |s: &scx_brep::Edge<'_>| s.uses().any(|u| edge.uses().any(|w| w.face().id() == u.face().id()));
-            for side in v.edges().filter(|s| s.id() != e && s.uses().len() == 2 && own(s)) {
-                let tol = scx_bodyq::ContinuityTolerances {
-                    gap: brep.resolution().zone(),
-                    angle: crate::smooth_edges::ANGLE,
-                    curvature: f64::MAX,
-                    curvature_rate: f64::MAX,
-                    curvature_accel: f64::MAX,
-                };
-                let tangent = scx_bodyq::continuity(brep, side.id(), &tol, &mut budget, &stop).is_ok_and(|c| c.proved >= Some(scx_bodyq::Order::G1));
-                if tangent {
-                    continue;
-                }
-                // The face across the crease, and its boundary edge at the vertex.
-                let across: Vec<_> = side.uses().map(|u| u.face().id()).filter(|f| !edge.uses().any(|u| u.face().id() == *f)).collect();
-                for g in across {
-                    let cont = v.edges().find(|c| c.id() != side.id() && c.uses().len() == 1 && c.uses().all(|u| u.face().id() == g));
-                    if let Some(cont) = cont
-                        && !picked.contains(&cont.id())
-                    {
-                        let name = |id| index(id).map_or_else(String::new, |i| format!(" {i}"));
-                        return Err(KernelError::Invalid(format!(
-                            "extending the edge lengthens its face along edge{}, a crease with the face next to it: pick that face's edge{} too",
-                            name(side.id()),
-                            name(cont.id())
-                        )));
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
 }
 
 /// The point halfway along edge `e` (an index) of `body`.
