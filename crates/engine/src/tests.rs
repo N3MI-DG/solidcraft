@@ -12901,21 +12901,42 @@ fn tapering_plate_volume(tip: f64, wall: bool) -> f64 {
 
 #[test]
 fn fillet_fit_taper_follows_the_room_along_the_edge() {
-    // #293: the top front edge of a plate whose top narrows from 20 to `tip` mm along 40 mm,
-    // against a wall. At a 2 mm tip it can't take 3 mm; taper keeps 3 where it fits and comes
-    // down to 0.9 of the 2 mm there. With an 8 mm tip 3 fits and stays constant. The warning
-    // says what was done.
+    // #293: the top front edge of a plate whose top narrows from 20 to `tip` mm along 40 mm.
+    // With an 8 mm tip against the wall 3 fits and stays constant. With a 2 mm tip 3 runs past
+    // the top's far side at the narrow end: without the wall that side is a cliff and R3 is cut
+    // from the plate as if the top went on (the blend-overflow decision, 237f0ae74); against
+    // the wall it runs under the wall's foot and is cut off by the wall carried on down (scx's
+    // into-wall rule). Either way R3 builds, the taper leaves it constant and says nothing, and
+    // the material removed is the same: at x the plate's section is [0, w] × [0, 15],
+    // w = 20 − 0.45 x, and the round takes the part of the 3 × 3 corner outside the circle
+    // about (3, 3) with s <= m = min(3, w), 3 m − (F(3) − F(3 − m)),
+    // F(v) = (v √(9 − v²) + 9 asin(v/3)) / 2 (the whole (1 − π/4)·9 where w >= 3).
+    //
+    // Test change (PF5401, scx PF5378/TWL1, round 31): against the wall R3 was asserted refused
+    // and tapered down to 1.8 mm. scx builds it by the into-wall rule (rows IW2/TWL1), the R3 the
+    // user asked for meeting the wall, where the pin refuses; the taper to a point is still
+    // [`fillet_fit_taper_closes_to_a_point`].
     let (k, edge) = (1.0 - PI / 4.0, json!([[20, 0, 15]]));
     let warning = |s: &Session, out: &Value| out["feature"].as_u64().and_then(|id| s.model.result(id)).and_then(|r| r.warning.clone());
+    let f = |v: f64| 0.5 * (v * (9.0 - v * v).max(0.0).sqrt() + 9.0 * (v / 3.0).det_asin());
+    let n = 20000;
+    let taken: f64 = (0..n)
+        .map(|i| {
+            let m = (20.0 - 0.45 * 40.0 * (i as f64 + 0.5) / n as f64).min(3.0);
+            3.0 * m - (f(3.0) - f(3.0 - m))
+        })
+        .sum::<f64>()
+        * 40.0
+        / n as f64;
 
     let mut s = tapering_plate(2.0, true);
-    assert!(s.execute("solid.fillet", &json!({"edges": edge, "radius": 3})).is_err());
+    run(&mut s, "solid.fillet", json!({"edges": edge, "radius": 3}));
+    let want = tapering_plate_volume(2.0, true) - taken;
+    assert!(rel(volume(&mut s), want) < 1e-6, "{} vs {want}", volume(&mut s));
+    let mut s = tapering_plate(2.0, true);
     let out = run(&mut s, "solid.fillet", json!({"edges": edge, "radius": 3, "fit": "taper"}));
-    let w = warning(&s, &out).unwrap_or_default();
-    assert!(w.contains("tapers to the room on 1 of 1 edges, down to 1.8 mm"), "{w}");
-    // Between the material a constant 1.8 and a constant 3 would remove.
-    let (v, full) = (volume(&mut s), tapering_plate_volume(2.0, true));
-    assert!(v < full - k * 1.8 * 1.8 * 40.0 && v > full - k * 9.0 * 40.0, "{v}");
+    assert_eq!(warning(&s, &out), None);
+    assert!(rel(volume(&mut s), want) < 1e-6, "{} vs {want}", volume(&mut s));
     let json = serde_json::to_string(&s.doc.features).unwrap();
     assert_eq!(json.matches("\"fit\":\"taper\"").count(), 1, "{json}");
 
@@ -12924,25 +12945,9 @@ fn fillet_fit_taper_follows_the_room_along_the_edge() {
     assert_eq!(warning(&s, &out), None);
     assert!(rel(volume(&mut s), tapering_plate_volume(8.0, true) - k * 9.0 * 40.0) < 2e-4);
 
-    // Without the wall the 2 mm top's far edge is a cliff: R3 runs over it and is cut from the
-    // plate as if the top went on (the blend-overflow decision, 237f0ae74), so it fits and the
-    // taper leaves it constant. At x the plate's section is [0, w] × [0, 15], w = 20 − 0.45 x:
-    // the round takes its whole (1 − π/4)·9 where w >= 3, and where w < 3 the part of the
-    // 3 × 3 corner outside the circle about (3, 3) with s <= w, 3 w − (F(3) − F(3 − w)),
-    // F(v) = (v √(9 − v²) + 9 asin(v/3)) / 2.
     let mut s = tapering_plate(2.0, false);
     let out = run(&mut s, "solid.fillet", json!({"edges": edge, "radius": 3, "fit": "taper"}));
     assert_eq!(warning(&s, &out), None);
-    let f = |v: f64| 0.5 * (v * (9.0 - v * v).max(0.0).sqrt() + 9.0 * (v / 3.0).det_asin());
-    let n = 20000;
-    let taken: f64 = (0..n)
-        .map(|i| {
-            let w = 20.0 - 0.45 * 40.0 * (i as f64 + 0.5) / n as f64;
-            if w >= 3.0 { 9.0 * k } else { 3.0 * w - (f(3.0) - f(3.0 - w)) }
-        })
-        .sum::<f64>()
-        * 40.0
-        / n as f64;
     let want = tapering_plate_volume(2.0, false) - taken;
     assert!(rel(volume(&mut s), want) < 1e-6, "{} vs {want}", volume(&mut s));
 }
