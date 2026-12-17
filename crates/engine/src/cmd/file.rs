@@ -9584,6 +9584,56 @@ Shape { geometry Box { size 2 2 2 } }",
         assert_eq!(provisional.world_state().unwrap().bodies.len(), shown);
     }
 
+    /// Two ellipses crossed at right angles about one centre (a = 40, b = 20) cut a lens of area
+    /// 4ab atan(b/a) and four lobes of (pi ab - lens) / 2 each. Builds before #29898 listed the
+    /// lobes in an order the rounding of their areas decided, which changed with where they were
+    /// drawn (recorded from such a build): about (0, 0) lens, +y, -x, -y, +x; about (100, 70)
+    /// lens, +x, -y, -x, +y. An older design picking them by place takes the same lobes now
+    /// (`format/pending/tied-profile-order.rs`).
+    #[test]
+    fn an_older_design_picking_lobes_by_place_takes_the_lobes_it_was_saved_with() {
+        let (a, b) = (40.0_f64, 20.0_f64);
+        let lens = 4.0 * a * b * (b / a).atan();
+        let lobe = (std::f64::consts::PI * a * b - lens) / 2.0;
+        let open = |o: [f64; 2], first: Value, second: Value| {
+            let mut s = Session::default();
+            s.execute("sketch.create", &json!({"plane": "XY", "name": "E"})).unwrap();
+            s.execute("sketch.ellipse", &json!({"center": o, "major": [o[0], o[1] + a], "minor_radius": b})).unwrap();
+            s.execute("sketch.ellipse", &json!({"center": o, "major": [o[0] + a, o[1]], "minor_radius": b})).unwrap();
+            s.execute("sketch.finish", &json!({})).unwrap();
+            s.execute("solid.extrude", &json!({"sketch": "E", "profiles": [0], "distance": 40})).unwrap();
+            s.execute("solid.extrude", &json!({"sketch": "E", "profiles": [0], "distance": 20, "operation": "join"})).unwrap();
+            // As a build before the rewrite saved it: the picks by place.
+            let mut file: Value = serde_json::from_str(&s.doc.to_json()).unwrap();
+            let features = file["features"].as_array_mut().unwrap();
+            let n = features.len();
+            features[n - 2]["profiles"] = json!({"type": "indices", "indices": first});
+            features[n - 1]["profiles"] = json!({"type": "indices", "indices": second});
+            let pending: Vec<String> = solidcraft_doc::format::pending_names().into_iter().filter(|n| n != "tied-profile-order").collect();
+            file["format_pending"] = json!(pending);
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("lobes.sc");
+            std::fs::write(&path, file.to_string()).unwrap();
+            let mut opened = Session::default();
+            opened.execute("doc.open", &json!({"path": path})).unwrap();
+            let st = opened.model.state();
+            assert_eq!(st.bodies.len(), 1);
+            let body = st.bodies[0].body.clone();
+            let m = solidcraft_kernel::measure(&body).unwrap();
+            (m.volume, m.centroid.x - o[0], m.centroid.y - o[1])
+        };
+        // About the origin: the lens with the -x and +x lobes 40 high, the -y lobe 20 high.
+        let (volume, x, y) = open([0.0, 0.0], json!([0, 2, 4]), json!([3]));
+        let want = 40.0 * (lens + 2.0 * lobe) + 20.0 * lobe;
+        assert!((volume - want).abs() < 1e-6 * want, "volume {volume}, want {want}");
+        assert!(x.abs() < 1e-6 && y < -1.0, "centre off by ({x}, {y})");
+        // About (100, 70): the lens with the +x lobe 40 high, the -y lobe 20 high.
+        let (volume, x, y) = open([100.0, 70.0], json!([0, 1]), json!([2]));
+        let want = 40.0 * (lens + lobe) + 20.0 * lobe;
+        assert!((volume - want).abs() < 1e-6 * want, "volume {volume}, want {want}");
+        assert!(x > 1.0 && y < -1.0, "centre off by ({x}, {y}): the +x and -y lobes");
+    }
+
     /// An older design holding a name with a number in it (`#2`, as a numbered reference's) is
     /// evaluated as it is read, to rewrite its numbered references to today's numbers (`format/pending/exact-piece-numbers.rs`). `doc.open` and
     /// the window's stepped open take that evaluation as the design's, so opening it builds each

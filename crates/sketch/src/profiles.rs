@@ -3333,12 +3333,49 @@ fn assemble(sk: &Sketch, islands: &[Arc<Island>]) -> Vec<Profile> {
             }
         })
         .collect();
+    in_list_order(sk, out)
+}
+
+/// The sketch's profiles, found in loop order, in the order the sketch lists them: by the first of
+/// their outer curves in sketch order, then largest first.
+fn in_list_order(sk: &Sketch, out: Vec<Profile>) -> Vec<Profile> {
     let index: std::collections::HashMap<&str, usize> = sk.curves.iter().enumerate().map(|(i, c)| (c.id.as_str(), i)).collect();
     let first_curve = |p: &Profile| p.outer_curves.iter().filter_map(|id| index.get(id.as_str()).copied()).min().unwrap_or(usize::MAX);
-    let mut keyed: Vec<(usize, Profile)> = out.into_iter().map(|p| (first_curve(&p), p)).collect();
-    keyed.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.area.total_cmp(&a.1.area)));
-    let out: Vec<Profile> = keyed.into_iter().map(|x| x.1).collect();
-    out
+    // Largest first for each first curve. Areas the same within the sketch's tolerance keep the
+    // loop order above (the order of each traced face's first edge): two lobes cut from the same
+    // curves are often mirror images, and the rounding in their areas must not decide which is
+    // listed first, as it did (a design picks profiles by their place in this list; #29898
+    // changed that rounding and so the order of such lobes, PF5292).
+    let mut keyed: Vec<(usize, usize, f64, Profile)> =
+        out.into_iter().enumerate().map(|(pos, p)| (first_curve(&p), pos, outer_length(&p.region.outer), p)).collect();
+    keyed.sort_by(|a, b| a.0.cmp(&b.0).then(b.3.area.total_cmp(&a.3.area)));
+    let mut start = 0;
+    while start < keyed.len() {
+        let mut end = start + 1;
+        while let (Some(a), Some(b)) = (keyed.get(end - 1), keyed.get(end)) {
+            if a.0 != b.0 || !areas_tie(a.3.area, b.3.area, a.2.max(b.2)) {
+                break;
+            }
+            end += 1;
+        }
+        if let Some(run) = keyed.get_mut(start..end) {
+            run.sort_by_key(|x| x.1);
+        }
+        start = end;
+    }
+    keyed.into_iter().map(|x| x.3).collect()
+}
+
+/// The length of a loop: the `size` the sketch's tolerance `1e-7 * (1 + size)` scales with.
+fn outer_length(l: &Loop2) -> f64 {
+    l.segs.iter().map(Seg2::length).sum()
+}
+
+/// Whether two areas are the same within the sketch's tolerance, `1e-7 * (1 + size)` of length
+/// for loops of length up to `size`, taken over that length: as [`without_repeated_loops`] tells
+/// a repeated loop by its area.
+fn areas_tie(a: f64, b: f64, size: f64) -> bool {
+    (a - b).abs() <= 1e-7 * (1.0 + size) * (1.0 + size)
 }
 
 #[cfg(test)]
@@ -3358,7 +3395,7 @@ fn without_repeated_loops<'a>(kids: &[usize], loop_of: impl Fn(usize) -> Option<
         .iter()
         .map(|&k| {
             let l = loop_of(k)?;
-            let size: f64 = l.segs.iter().map(Seg2::length).sum();
+            let size = outer_length(l);
             let outer = l.ccw();
             // Every point `same_region` measures on it, grown by twice its tolerance.
             let reach = solidcraft_math::sketch::segs_reach(&outer.segs, 2.0 * (1e-7 * (1.0 + size))).map(|(min, max)| Aabb2 { min, max });
@@ -3377,7 +3414,7 @@ fn without_repeated_loops<'a>(kids: &[usize], loop_of: impl Fn(usize) -> Option<
         let Some(Some((rk, size, reach))) = loops.get(n) else { continue };
         let tol = 1e-7 * (1.0 + size);
         let ak = areas.get(n).copied().unwrap_or(0.0);
-        let close = |aj: f64| (ak - aj).abs() <= tol * (1.0 + size);
+        let close = |aj: f64| areas_tie(ak, aj, *size);
         // The loops just before this one in area order that are as large within the tolerance:
         // positions `lo..n`. With finite areas the ones that are not form a prefix.
         let before = areas.get(..n).unwrap_or(&[]);
@@ -5129,11 +5166,7 @@ mod tests {
                 }
             })
             .collect();
-        let index: std::collections::HashMap<&str, usize> = sk.curves.iter().enumerate().map(|(i, c)| (c.id.as_str(), i)).collect();
-        let first_curve = |p: &Profile| p.outer_curves.iter().filter_map(|id| index.get(id.as_str()).copied()).min().unwrap_or(usize::MAX);
-        let mut keyed: Vec<(usize, Profile)> = out.into_iter().map(|p| (first_curve(&p), p)).collect();
-        keyed.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.area.total_cmp(&a.1.area)));
-        keyed.into_iter().map(|x| x.1).collect()
+        in_list_order(sk, out)
     }
 
     /// Reference O(N^2) `without_repeats` matching the original linear scan verbatim.
@@ -6429,6 +6462,43 @@ mod tests {
                 computed.push(count);
             }
             assert_eq!(computed, [fit + extra, extra + 1, extra + 1, extra + 1]);
+        }
+    }
+
+    /// Two ellipses crossed at right angles about one centre (major 40, minor 20) cut the lens
+    /// where they overlap and four lobes of one area. The lens is listed first, the larger; the
+    /// lobes after it in one order wherever the drawing is: rounding in their areas, which
+    /// changes with the distance from the origin, never decides it (PF5292).
+    #[test]
+    fn the_lobes_of_two_crossed_ellipses_are_listed_in_one_order_wherever_they_are() {
+        let lobes_at = |o: Vec2| {
+            let mut sk = Sketch::new();
+            for m in [Vec2::new(0.0, 40.0), Vec2::new(40.0, 0.0)] {
+                let c = sk.add_point(o, None).unwrap();
+                let m = sk.add_point(o + m, None).unwrap();
+                sk.add_curve(CurveKind::Ellipse { c, m, r: 20.0 }, None).unwrap();
+            }
+            find_profiles(&sk)
+        };
+        let order = |o: Vec2| -> Vec<(i64, i64)> {
+            let profiles = lobes_at(o);
+            assert_eq!(profiles.len(), 5, "at {o:?}");
+            // Centres are of the loops drawn to 1e-3.
+            assert!((profiles[0].centroid - o).length() < 1e-3, "at {o:?}: the lens first, centre {:?}", profiles[0].centroid - o);
+            let lobe = profiles[1].area;
+            for p in &profiles[1..] {
+                assert!((p.area - lobe).abs() < 1e-6 * lobe, "at {o:?}: lobe areas {} and {lobe}", p.area);
+            }
+            assert!(profiles[0].area > lobe, "at {o:?}: lens {} lobe {lobe}", profiles[0].area);
+            // Each lobe by the side of the centre it lies on.
+            profiles[1..].iter().map(|p| ((p.centroid.x - o.x).round() as i64 / 10, (p.centroid.y - o.y).round() as i64 / 10)).collect()
+        };
+        let here = order(Vec2::ZERO);
+        // +y, -x, -y, +x: the order of the traced faces' first edges, as before #29898.
+        assert_eq!(here, [(0, 2), (-2, 0), (0, -2), (2, 0)]);
+        for far in [1e3, 1e5, 1e6] {
+            assert_eq!(order(Vec2::new(far, 0.7 * far)), here, "{far}");
+            assert_eq!(order(Vec2::new(-0.3 * far, far)), here, "{far}");
         }
     }
 }
