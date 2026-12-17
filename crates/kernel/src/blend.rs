@@ -4373,16 +4373,21 @@ mod tests {
         // the corner it opens at).
         let at_fit = fillet(&case, &[top], fit).unwrap();
         assert_eq!(crate::validation::full_check_findings(&at_fit).unwrap(), None, "r {fit}");
-        // The crossing point named is where the r 7 round dips furthest into the hollow: its
-        // section circle about (32 - r, 42 - r) at 45 degrees, (32 - r + r/sqrt2, 42 - r + r/sqrt2)
-        // = (29.9497, 39.9497) in (y, z), by the hollow's corner edge (y 30, z 40). The point is
-        // carried to 3 decimals (no typed point in KernelError yet), so it is within half a unit
-        // there, 5e-4, plus the zone.
+        // Test change (PF5315, ruled 12-17 by the coordinator and the SolidCraft peer): the
+        // refusal's contract is to name a point where the round breaks through, not which one.
+        // The 45-degree deepest point this asserted (8dd870df82) was our own derived choice in
+        // step 4, not a promise of the pin, which names no point; the r 7 round crosses the hollow
+        // along the ceiling z 40 and at the end walls x +-50 too. So the point named lies on the
+        // r 7 round, its section circle about (y, z) = (32 - r, 42 - r), and on or inside the
+        // hollow's box (x +-50, y +-30, z -1 to 40). It is carried to 3 decimals (no typed point
+        // in KernelError yet): within half a unit there, 5e-4, plus the zone, as before.
         let r = 7.0;
-        let deepest = 32.0 - r + r / std::f64::consts::SQRT_2;
+        let tol = 5e-4 + 1e-5;
         let Some(p) = named_point(&e.to_string()) else { panic!("no point named: {e}") };
-        assert!((p.y - deepest).abs() <= 5e-4 + 1e-5 && (p.z - (deepest + 10.0)).abs() <= 5e-4 + 1e-5, "{p:?} vs ({deepest}, {})", deepest + 10.0);
-        assert!((-52.0..=52.0).contains(&p.x), "{p:?} is not along the 104 mm edge");
+        let off_round = ((p.y - (32.0 - r)).hypot(p.z - (42.0 - r)) - r).abs();
+        assert!(off_round <= tol, "{p:?} is {off_round} off the r {r} round");
+        let within = |v: f64, lo: f64, hi: f64| (lo - tol..=hi + tol).contains(&v);
+        assert!(within(p.x, -50.0, 50.0) && within(p.y, -30.0, 30.0) && within(p.z, -1.0, 40.0), "{p:?} is outside the hollow");
         let (largest, _) = fillet_max(&case, &[top], 7.0, FilletTurn::Mitre).unwrap().unwrap();
         assert!((largest - 6.828).abs() < 1e-9, "{largest}");
 
