@@ -17185,6 +17185,24 @@ pub(crate) fn blend_edges_on(
                     notes.push(format!("edge `{stored}` no longer exists; using the edge that took its place on one of its faces"));
                     continue;
                 }
+                // A saved edge whose face was cut into pieces told apart by other faces since: the
+                // chain between its faces' stems that runs from where the feature's other picks end
+                // (hell.sc Fillet5). Blending every piece moves the error from "reselect", which
+                // the user cannot fix by picking, to the blend's own.
+                let taken: Vec<usize> = idx
+                    .iter()
+                    .filter(|&&j| j != i)
+                    .filter_map(|&j| {
+                        let q = pick(j);
+                        let n = trusted_edge_name(f, j, q)?;
+                        crate::name_lookup::locate_projected_edge(mb, n, q).ok().map(|hit| hit.edge)
+                    })
+                    .collect();
+                if let Some(pieces) = named.and_then(|n| crate::name_lookup::recover_stem_chain(mb, n, p, &taken)) {
+                    out.extend(pieces.iter().map(|hit| (i, off_the_ends(mb, hit.edge, hit.point))));
+                    notes.push(format!("the saved edge `{stored}` now exists as {} pieces; every piece is blended", pieces.len()));
+                    continue;
+                }
                 if collect_lost {
                     lost.push(i);
                     continue;
