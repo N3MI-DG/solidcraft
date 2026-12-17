@@ -106,14 +106,44 @@ impl BodyProbe for Session<'_> {
         Box::new(Material { body: self.body, stop: &self.stop })
     }
 
-    /// Main's wall scan (end-plate mating, `solidcore_ops::wall_scan`: rays square to a mating
-    /// face judging each wall flat, a root radius or a tube) has no scx counterpart in this
-    /// adapter yet: the query is refused (`None`, the trait's refusal), so end-plate mating
-    /// finds no scan, and the stop is logged under its gap tag.
-    fn wall_scan(&mut self, _q: &solidcraft_kernel_api::WallQuery) -> Option<solidcraft_kernel_api::WallScan> {
-        let gap = crate::scx::gaps::unported(crate::scx::gaps::Gap::Queries, "a wall scan of an end plate's mating face (main's solidcore_ops::wall_scan)");
-        log::debug!("{gap}");
-        None
+    /// Main's wall scan (end-plate mating, `solidcore_ops::wall_scan`) on `scx_bodyq::wall_scan`: a
+    /// face the record does not name, or any scan error, is the trait's refusal (`None`).
+    fn wall_scan(&mut self, q: &solidcraft_kernel_api::WallQuery) -> Option<solidcraft_kernel_api::WallScan> {
+        use solidcraft_kernel_api::{WallRun, WallScan, WallVerdict as V};
+        let faces = q.faces.iter().map(|&i| self.face(i)).collect::<Option<Vec<_>>>()?;
+        let v3 = |a: [f64; 3]| Vec3::new(a[0], a[1], a[2]);
+        let p2 = |a: [f64; 2]| Point2::new(a[0], a[1]);
+        let sq = scx_bodyq::WallQuery {
+            faces,
+            origin: p3(q.origin),
+            x: v3(q.x),
+            y: v3(q.y),
+            section_axis: v3(q.section_axis),
+            reach: scx_num::units::Length::from_mm(q.reach),
+            front: scx_num::units::Length::from_mm(q.front),
+            points: q.points.iter().map(|&p| p2(p)).collect(),
+            lines: q.lines.iter().map(|&(a, b)| (p2(a), p2(b))).collect(),
+        };
+        // one budget for the whole scan
+        let mut budget = Self::budget();
+        let s = scx_bodyq::wall_scan(self.body, &sq, &mut budget, &self.stop).ok()?;
+        let v = |w: scx_bodyq::WallVerdict| match w {
+            scx_bodyq::WallVerdict::Flat => V::Flat,
+            scx_bodyq::WallVerdict::RootRadius => V::RootRadius,
+            scx_bodyq::WallVerdict::CornerRadius => V::CornerRadius,
+            scx_bodyq::WallVerdict::Behind => V::Behind,
+            scx_bodyq::WallVerdict::Off => V::Off,
+            scx_bodyq::WallVerdict::Open => V::Open,
+            scx_bodyq::WallVerdict::Proud => V::Proud,
+        };
+        Some(WallScan {
+            thickness: s.thickness.mm(),
+            tube: s.tube,
+            taper: s.taper,
+            points: s.points.into_iter().map(v).collect(),
+            exits: s.exits.into_iter().map(|e| e.mm()).collect(),
+            lines: s.lines.into_iter().map(|r| r.into_iter().map(|r| WallRun { from: r.from, verdict: v(r.verdict) }).collect()).collect(),
+        })
     }
 }
 
