@@ -4850,3 +4850,7 @@ mod tests {
         assert!(crate::measure(&round).unwrap().volume > 50000.0);
     }
 }
+
+#[cfg(test)]
+#[path = "curvecorner_tests.rs"]
+mod corner_tests;
