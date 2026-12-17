@@ -319,7 +319,7 @@ fn continued(body: &Body, picked: &[(usize, usize)], distance: f64, mode: Extend
             // Too long to build (the pin's `too_long`): a shorter extension may build, so an
             // up-to search shortens it ([`too_long`]).
             scx_local::LocalError::Refused(scx_local::LocalRefusal::Extend(why)) if too_far(&why) => {
-                KernelError::TooLarge(format!("the surface cannot be extended {distance} mm there: {why}"))
+                KernelError::TooLarge(format!("{TOO_LONG} {distance} mm there: {why}"))
             }
             scx_local::LocalError::Refused(scx_local::LocalRefusal::Extend(why)) => KernelError::Invalid(format!("the surface cannot be extended {distance} mm there: {why}")),
             scx_local::LocalError::Unsupported(why) => KernelError::Invalid(format!("not supported yet: extending this edge: {why:?}")),
@@ -362,7 +362,7 @@ fn up_to(body: &Body, picked: &[(usize, usize)], tool: &SplitTool, mode: ExtendM
         let cut = match crate::trim_keep(&long, tool, TrimKeep::Regions(&inside)) {
             Ok(cut) => cut,
             // a shortened extension the target does not cross yet: too short
-            Err(KernelError::Invalid(m)) if m.contains("does not cross") && length < reach => return Ok(None),
+            Err(e) if crate::splitface::not_crossed(&e) && length < reach => return Ok(None),
             Err(e) => return Err(e),
         };
         if keeps_far_edge(body, &long, &cut, far_tolerance(body.size(), length))? {
@@ -410,9 +410,13 @@ fn too_far(why: &scx_local::ExtendRefusal) -> bool {
     matches!(why, R::PastCentre(_) | R::Flips(_) | R::Crosses(_) | R::Wraps(_) | R::TooFar(_) | R::Folds(_))
 }
 
+/// How [`continued`] begins its refusal of an extension too long to build ([`too_far`]), read
+/// back by [`too_long`].
+const TOO_LONG: &str = "the surface cannot be extended";
+
 /// Whether `e` is an extension too long to build ([`too_far`]), as [`continued`] reports it.
 fn too_long(e: &KernelError) -> bool {
-    matches!(e, KernelError::TooLarge(m) if m.starts_with("the surface cannot be extended"))
+    matches!(e, KernelError::TooLarge(m) if m.starts_with(TOO_LONG))
 }
 
 /// The faces extended past the target body and cut where they first run into it, keeping the
@@ -526,7 +530,7 @@ fn stopping_faces(body: &Body, target: &Body, met: Vec<(usize, Vec<Vec3>)>, miss
     for (face, points) in met {
         let tool = SplitTool::Face { body: target, face };
         match crate::splitface::split_faces_where_crossed(body, &all, &tool) {
-            Err(KernelError::Invalid(m)) if m.contains("does not cross") => kept.push((face, points)),
+            Err(e) if crate::splitface::not_crossed(&e) => kept.push((face, points)),
             // It crosses the surface, or runs into it and ends there.
             Ok(_) | Err(KernelError::Invalid(_)) => {
                 crossing.get_or_insert(face);
@@ -613,7 +617,7 @@ fn past_the_body(body: &Body, long: &Body, inside: &[Vec3], target: &Body, met: 
         cut = match crate::trim_keep(&cut, &tool, TrimKeep::Regions(inside)) {
             Ok(next) => crate::record::after(next, &cut, &counts),
             // Already cut short of this face's surface by another's.
-            Err(KernelError::Invalid(m)) if m.contains("does not cross") => cut,
+            Err(e) if crate::splitface::not_crossed(&e) => cut,
             Err(KernelError::Invalid(_)) => return Err(runs_past_the_body()),
             Err(e) => return Err(e),
         };
@@ -912,7 +916,7 @@ fn law_up_to_tools(body: &Body, at: &[Vec3], edges: &BTreeSet<usize>, angle: f64
         for tool in tools {
             cut = match crate::trim_keep(&cut, tool, TrimKeep::Regions(&on_edges)) {
                 Ok(next) => crate::record::after(next, &cut, &counts),
-                Err(KernelError::Invalid(m)) if m.contains("does not cross") && tools.len() > 1 => cut,
+                Err(e) if crate::splitface::not_crossed(&e) && tools.len() > 1 => cut,
                 Err(KernelError::Invalid(_)) => return Ok(None),
                 Err(e) => return Err(e),
             };
