@@ -1001,7 +1001,8 @@ pub(crate) fn recover_split_edge(b: &ModelBody, name: &str, near: Vec3) -> Optio
 /// through the vertices they share in the B-rep. A chain answers when it is unbranched and either
 /// passes within pick reach of the saved point, or is open and each of its two free ends is an end
 /// of a taken edge: the saved edge ran from where the feature's other picks end. Exactly one chain
-/// must answer; more than one, or none, asks for the edge to be picked again.
+/// must answer; more than one, or none, or a branched group that could have answered (within reach,
+/// or touching two taken edges' ends), asks for the edge to be picked again.
 pub(crate) fn recover_stem_chain(b: &ModelBody, name: &str, near: Vec3, taken: &[usize]) -> Option<Vec<EdgeHit>> {
     if b.body.is_mesh() || !near.is_finite() || !name.contains("#[") {
         return None;
@@ -1049,14 +1050,18 @@ pub(crate) fn recover_stem_chain(b: &ModelBody, name: &str, near: Vec3, taken: &
         let mut ends: Vec<u32> = chain.iter().filter_map(|&i| verts(i)).flatten().collect();
         ends.sort_unstable();
         let groups: Vec<&[u32]> = ends.chunk_by(|a, b| a == b).collect();
-        if groups.iter().any(|g| g.len() > 2) {
-            continue;
-        }
         let tips: Vec<u32> = groups.iter().filter(|g| g.len() == 1).map(|g| g[0]).collect();
-        if !matches!(tips.len(), 0 | 2) {
+        let on: Vec<bool> = chain.iter().map(|&i| on_curve(i)).collect();
+        if groups.iter().any(|g| g.len() > 2) || !matches!(tips.len(), 0 | 2) {
+            // Not one run of edges (branched, or with one tip or more than two): it cannot be the
+            // saved edge, but if it could have answered (within reach, or touching two taken
+            // edges' ends) the saved edge is ambiguous, so nothing answers.
+            let touches = groups.iter().filter(|g| anchors.contains(&g[0])).count();
+            if on.iter().any(|o| *o) || touches >= 2 {
+                return None;
+            }
             continue;
         }
-        let on: Vec<bool> = chain.iter().map(|&i| on_curve(i)).collect();
         let anchored = tips.len() == 2 && tips.iter().all(|v| anchors.contains(v));
         if on.iter().any(|o| *o) || anchored {
             answers.push((chain, on));
@@ -4339,6 +4344,68 @@ mod tests {
         assert!(recover_stem_chain(&body, name, far, &taken[..1]).is_none());
         // A name without a qualifier is read by the split-edge repair, not here.
         assert!(recover_stem_chain(&body, "F1:top|F2:side", Vec3::new(10., 3., 4.), &[]).is_none());
+    }
+
+    #[test]
+    fn a_branched_group_the_other_picks_reach_makes_the_stem_chain_ambiguous() {
+        // The box of the test above, beside a square pyramid (base 40 x 40 about (100, 0), apex
+        // (100, 0, 30)) whose x sides answer the saved name's face exactly (`F1:top`) and whose
+        // y sides are of its other face's stem: its four apex edges are one group, branched at
+        // the apex, ending at the four base corners. The box's chain between the other picks
+        // answers alone; once another pick ends at two of the pyramid's corners, the branched
+        // group could be the saved edge too, so nothing answers (a wrong pick is worse than none).
+        use solidcraft_values::{Loop2, Plane, Vec2};
+        let cube = solidcraft_kernel::box_solid(Vec3::ZERO, Vec3::new(10., 6., 4.)).unwrap();
+        let plane = Plane { origin: Vec3::new(100., 0., 0.), x: Vec3::X, y: Vec3::Y };
+        let square = Loop2::polygon(&[Vec2::new(-20., -20.), Vec2::new(20., -20.), Vec2::new(20., 20.), Vec2::new(-20., 20.)]);
+        let pyramid = solidcraft_kernel::loft_to_point(&plane, &square, Vec3::new(100., 0., 30.)).unwrap();
+        let solid = solidcraft_kernel::union_all(&[&cube, &pyramid]).unwrap();
+        let mut body = ModelBody::new("Stem".into(), solid, 1);
+        let faces = body.body.faces(0.01).unwrap();
+        let mut names = vec![String::new(); faces.len()];
+        for face in &faces {
+            let (n, c) = (face.plane_normal.unwrap(), face.centroid);
+            names[face.index] = if c.x < 50. && n.z > 0.9 {
+                "F1:top".into()
+            } else if c.x < 50. && n.x > 0.9 {
+                "F2:side#[F5:a]".into()
+            } else if c.x < 50. && n.y > 0.9 {
+                "F2:side#[F5:b]".into()
+            } else if c.x > 50. && n.z > 0.1 && n.x.abs() > 0.5 {
+                "F1:top".into()
+            } else if c.x > 50. && n.z > 0.1 && n.y.abs() > 0.5 {
+                format!("F2:side#[F5:p{}]", face.index)
+            } else {
+                format!("F3:face:{}", face.index)
+            };
+        }
+        body.names = NameCell::known(Arc::new(names));
+        let name = "F1:top|F2:side#[F9:gone]";
+        let topology = body.body.topology();
+        let between = |a: &dyn Fn(&solidcraft_kernel::FaceInfo) -> bool, b: &dyn Fn(&solidcraft_kernel::FaceInfo) -> bool| {
+            (0..topology.edge_count())
+                .find(|&i| {
+                    topology.edge_face_pair(i).is_some_and(|[p, q]| {
+                        let info = |k: u32| faces.iter().find(|f| f.index == k as usize);
+                        let (p, q) = (info(p), info(q));
+                        p.zip(q).is_some_and(|(p, q)| (a(p) && b(q)) || (a(q) && b(p)))
+                    })
+                })
+                .unwrap()
+        };
+        let n = |f: &solidcraft_kernel::FaceInfo| f.plane_normal.unwrap();
+        let box_top = |f: &solidcraft_kernel::FaceInfo| f.centroid.x < 50. && n(f).z > 0.9;
+        let box_low_y = |f: &solidcraft_kernel::FaceInfo| f.centroid.x < 50. && n(f).y < -0.9;
+        let box_low_x = |f: &solidcraft_kernel::FaceInfo| f.centroid.x < 50. && n(f).x < -0.9;
+        let base = |f: &solidcraft_kernel::FaceInfo| f.centroid.x > 50. && n(f).z < -0.9;
+        let high_x = |f: &solidcraft_kernel::FaceInfo| f.centroid.x > 50. && n(f).z > 0.1 && n(f).x > 0.5;
+        let far = Vec3::new(62., 0., 10.);
+        let box_picks = [between(&box_top, &box_low_y), between(&box_top, &box_low_x)];
+        let hits = recover_stem_chain(&body, name, far, &box_picks).expect("the box's chain alone");
+        assert_eq!(hits.len(), 2);
+        assert!(hits.iter().all(|hit| hit.point.x <= 10. + 1e-9));
+        let with_pyramid = [box_picks[0], box_picks[1], between(&base, &high_x)];
+        assert!(recover_stem_chain(&body, name, far, &with_pyramid).is_none());
     }
 
     #[test]

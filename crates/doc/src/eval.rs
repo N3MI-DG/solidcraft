@@ -17398,11 +17398,16 @@ type Tapered = Vec<(Vec3, kernel::Taper)>;
 /// propagation, the default), saying so and how to blend the picked edges alone.
 fn with_propagation_hint(e: DocError) -> DocError {
     const HINT: &str = " (tangent propagation blended the picked edges' tangent chain with them; with it off, tangent_chain: false, only the picked edges are blended)";
+    with_hint(e, HINT)
+}
+
+/// `e` with `hint` added to its message, where it has one to add to.
+fn with_hint(e: DocError, hint: &str) -> DocError {
     match e {
-        DocError::Kernel(kernel::KernelError::TooLarge(m)) => DocError::Kernel(kernel::KernelError::TooLarge(m + HINT)),
-        DocError::Kernel(kernel::KernelError::Invalid(m)) => DocError::Kernel(kernel::KernelError::Invalid(m + HINT)),
-        DocError::Kernel(e) if e.failed_or_refused() => DocError::Kernel(e.failed_and(HINT)),
-        DocError::Invalid(m) => DocError::Invalid(m + HINT),
+        DocError::Kernel(kernel::KernelError::TooLarge(m)) => DocError::Kernel(kernel::KernelError::TooLarge(m + hint)),
+        DocError::Kernel(kernel::KernelError::Invalid(m)) => DocError::Kernel(kernel::KernelError::Invalid(m + hint)),
+        DocError::Kernel(e) if e.failed_or_refused() => DocError::Kernel(e.failed_and(hint)),
+        DocError::Invalid(m) => DocError::Invalid(m + hint),
         e => e,
     }
 }
@@ -34668,7 +34673,10 @@ fn eval_feature_kind(
             };
             let mut blended = Vec::with_capacity(group_results.len());
             for res in group_results {
-                let BlendGroupOut { ti, nb, edges, used, tapered, middles, group_notes } = res?;
+                // A failed blend still says how its picks were read (a saved edge now found as
+                // pieces, a reference skipped): the warning that would carry it is not kept on error.
+                let BlendGroupOut { ti, nb, edges, used, tapered, middles, group_notes } =
+                    res.map_err(|e| if notes.is_empty() { e } else { with_hint(e, &format!(" (reading the picks: {})", notes.join("; "))) })?;
                 notes.extend(group_notes);
                 reduced |= used.is_some();
                 fitted.extend(used.unwrap_or_else(|| vec![r; edges.len()]));
