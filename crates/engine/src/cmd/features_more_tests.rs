@@ -5366,7 +5366,6 @@ fn coil_profile_plane_redefined_onto_xy_rebuilds_as_a_twisted_extrusion() {
 /// Each cut is a twisted extrusion of its sector, removing π·5²/8·100; four leave half the shaft,
 /// in four flutes of π·5²/8·100 = 981.748 each, as 0.50 built them.
 #[test]
-#[ignore = "scx PF5007: scx_make::screw refuses a profile touching the axis (was: scx gap: scx_make::screw refuses a profile with a vertex on the axis: 'segment 2 of the outer loop comes within the resolution of the axi...)"]
 fn coil_cuts_from_end_face_sectors_make_helical_flutes() {
     use std::f64::consts::PI;
     let mut s = Session::default();
@@ -5403,7 +5402,6 @@ fn coil_cuts_from_end_face_sectors_make_helical_flutes() {
 /// (#23298). Across the axis this is a twisted extrusion, not an invalid axial section.
 /// Four turns at pitch 8 directed into the shaft remove area π·25/4 times height 32 = 200π.
 #[test]
-#[ignore = "scx PF5007: scx_make::screw refuses a profile touching the axis (was: scx gap: scx_make::screw refuses a quarter disc with a corner on the axis: 'segment 2 of the outer loop comes within the resolution of th...)"]
 fn coil_quarter_disk_on_the_top_end_with_a_picked_rim_cuts_and_reopens() {
     let mut s = Session::default();
     run(&mut s, "solid.cylinder", json!({"radius": 5, "height": 100, "body_name": "Shaft"}));
