@@ -834,9 +834,9 @@ fn bench_plate() {
     }
 }
 
-/// Plans that use every packed field: a plane face with a pinned node and a flipped rational
-/// NURBS face closed along u. (scx's plans have no revolved form: a revolution is drawn on its
-/// NURBS net.)
+/// Plans that use the plane and NURBS packed fields: a plane face with a pinned node and a
+/// flipped rational NURBS face closed along u. (scx's revolved form, a sphere's or a cone's pole
+/// face, is packed by the tests on real bodies: the sphere and the cone.)
 fn synthetic_plans() -> Vec<TessPlan> {
     let plane = PlanSurface::Plane {
         origin: scx_num::vector3d::Point3::new(1.0, 2.0, 3.0),

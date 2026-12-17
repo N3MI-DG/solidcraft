@@ -17,7 +17,7 @@
 // platform's libm is fine here (the workspace bans it elsewhere, #13866).
 #![allow(clippy::disallowed_methods)]
 use scx_nurbs_surface::ParamAxis;
-use scx_nurbs_surface::parameter_line::homogeneous_net;
+use scx_nurbs_surface::parameter_line::{homogeneous_net, homogeneous_points};
 use scx_tess_model::{FacePlan, PlanSurface, TessPlan};
 #[cfg(not(target_arch = "wasm32"))]
 use solidcraft_values::Mesh;
@@ -739,15 +739,8 @@ fn face_surface(plan: &TessPlan, number: u32, face: &FacePlan) -> Result<u32> {
     let surface = face.surface.ok_or_else(|| GpuError::Unsupported("a face without an evaluable surface".into()))?;
     match plan.surfaces.get(surface as usize) {
         None => Err(GpuError::Failed("surface index out of range".into())),
-        Some(PlanSurface::Revolved { .. }) => Err(revolved()),
         Some(_) => Ok(surface),
     }
-}
-
-/// The shader has no revolved form, so a plan with one stays on the mesh path, as a face
-/// without a form does. scx's own plans never hold one.
-fn revolved() -> GpuError {
-    GpuError::Unsupported("a revolved surface the GPU does not evaluate".into())
 }
 
 fn word(x: usize) -> Result<u32> {
@@ -809,7 +802,32 @@ fn pack(plans: &[NumberedPlan<'_>]) -> Result<PackedPlans> {
                 head[7] = word(data.len())?;
                 data.extend(ctrl.iter().flat_map(|h| h.map(|x| x as f32)));
             }
-            PlanSurface::Revolved { .. } => return Err(revolved()),
+            PlanSurface::Revolved { profile, origin, axis, angle, closed, placement } => {
+                // The shader's REVOLVED form: the profile as a one-row B-spline (its degree and
+                // count in pu, nu), then the axis's point and direction and the placement as a
+                // row-major 3×4 matrix; `swap` when the angle is the u parameter, `mirror` when
+                // the placement turns the surface inside out.
+                let ctrl = homogeneous_points(profile);
+                head[0] = 2;
+                head[1] = word(profile.degree())?;
+                head[3] = word(ctrl.len())?;
+                head[5] = word(data.len())?;
+                data.extend(profile.knots().iter().map(|k| *k as f32));
+                head[7] = word(data.len())?;
+                data.extend(ctrl.iter().flat_map(|h| h.map(|x| x as f32)));
+                head[8] = word(data.len())?;
+                push3(&mut data, [origin.x, origin.y, origin.z]);
+                let k = axis.as_vec();
+                push3(&mut data, [k.x, k.y, k.z]);
+                let (x, y, z, t) = (placement.x_axis(), placement.y_axis(), placement.z_axis(), placement.translation_part());
+                for row in [[x.x, y.x, z.x, t.x], [x.y, y.y, z.y, t.y], [x.z, y.z, z.z, t.z]] {
+                    data.extend(row.map(|v| v as f32));
+                }
+                head[9] = u32::from(*angle == ParamAxis::U);
+                let det = x.dot(y.cross(z));
+                head[10] = u32::from(det < 0.0);
+                head[11] = u32::from(*closed);
+            }
         }
         surfaces.extend(head);
     }
