@@ -373,9 +373,36 @@ impl std::fmt::Display for Violation {
     }
 }
 
+/// Layer violations already on the scx prototype, named as debt so they do not block it (round
+/// 26, coordinator): `(crate, dependency)`. Each is handed on to be removed; a violation not
+/// listed still fails, and a listed one that is gone fails too, so the list only shrinks.
+pub const KNOWN_LAYER_DEBT: &[(&str, &str)] = &[
+    // The T-spline tests take feature-forms' primitives::Parameters (47806dcb92).
+    ("solidcraft-kernel", "solidcraft-feature-forms"),
+    // point_snap's flush_gap maths (baea50d438): belongs behind a kernel or scx query.
+    ("solidcraft-viewport", "solidcraft-math"),
+];
+
+/// Whether violation `v` is one of [`KNOWN_LAYER_DEBT`].
+fn known_debt(v: &Violation) -> Option<(&'static str, &'static str)> {
+    let (krate, dep) = match v {
+        Violation::Upward { krate, dep, .. } | Violation::SharedDependsOnApp { krate, dep } => (krate.as_str(), dep.as_str()),
+        _ => return None,
+    };
+    KNOWN_LAYER_DEBT.iter().copied().find(|(k, d)| *k == krate && *d == dep)
+}
+
 /// Check all rules. Returns violations sorted for stable output.
 pub fn check(crates: &[Crate]) -> Vec<String> {
-    let mut violations: Vec<_> = check_with(crates, classify).into_iter().map(|v| v.to_string()).collect();
+    let found = check_with(crates, classify);
+    let seen: Vec<(&str, &str)> = found.iter().filter_map(known_debt).collect();
+    let mut violations: Vec<_> = found.iter().filter(|v| known_debt(v).is_none()).map(ToString::to_string).collect();
+    violations.extend(
+        KNOWN_LAYER_DEBT
+            .iter()
+            .filter(|d| !seen.contains(d))
+            .map(|(k, d)| format!("{k} -> {d}: listed in KNOWN_LAYER_DEBT but no longer a violation: take it off the list")),
+    );
     match toolkit_free_check(&crate::root()) {
         Ok(found) => violations.extend(found),
         Err(error) => violations.push(error),
