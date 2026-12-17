@@ -870,7 +870,8 @@ pub fn emboss_slab_under(
     }
     let id = body.face_id(face)?;
     let frame = crate::route::planar::frame(plane).ok_or_else(|| invalid("the emboss's sketch plane has no frame"))?;
-    let res = scx_num::units::Resolution::default();
+    // The profiles at the body's own resolution, as the slab is cut from that body.
+    let res = body.scx()?.resolution();
     let profiles = regions.iter().map(|r| crate::prism::loose::checked(r, res)).collect::<Result<Vec<_>>>()?;
     let at = crate::scx::point([at.x, at.y, at.z]);
     let slab = with_cx(|cx| scx_offset::slab_under(body.scx()?, id, at, &frame, &profiles, lo, hi, cx).map_err(|e| scx_err("emboss", e)))?;
