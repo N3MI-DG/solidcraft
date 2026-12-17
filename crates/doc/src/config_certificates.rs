@@ -438,7 +438,7 @@ impl<'a> ExactSketchCurves<'a> {
     }
 
     /// The one free-form sketch curve (an ellipse, conic or spline) a generated segment is a
-    /// whole piece of, or a trimmed part of a cubic span, either way round. A segment
+    /// whole piece of, or a trimmed part of a cubic or conic span, either way round. A segment
     /// two curves share stays ambiguous.
     pub(crate) fn find_free_form(&self, generated: &Seg2) -> Option<String> {
         let reversed = generated.reversed();
@@ -447,7 +447,10 @@ impl<'a> ExactSketchCurves<'a> {
             let mut holds = false;
             for original in originals {
                 // A containment the kernel cannot decide leaves the segment's source unknown.
-                holds |= *original == *generated || *original == reversed || solidcraft_kernel::affine::cubic_contains(original, generated).ok()?;
+                holds |= *original == *generated
+                    || *original == reversed
+                    || solidcraft_kernel::affine::cubic_contains(original, generated).ok()?
+                    || solidcraft_kernel::affine::conic_contains(original, generated).ok()?;
             }
             if holds {
                 found = Some(if found.is_some() { None } else { Some(*id) });
@@ -1134,6 +1137,23 @@ mod tests {
         let Seg2::Cubic { p0, p1, p2, p3 } = trimmed else { panic!("a trimmed cubic remains cubic") };
         let different = Seg2::Cubic { p0, p1: p1 + Vec2::Y, p2, p3 };
         assert_eq!(sources.find_free_form(&different), None);
+        sources.free_form.push(("s2", vec![trimmed]));
+        assert_eq!(sources.find_free_form(&trimmed), None);
+    }
+
+    #[test]
+    fn a_conic_cut_by_a_sketch_crossing_keeps_its_source() {
+        use Vec2;
+        // A quarter of the ellipse of semi-axes 10 and 5 (PF5122), trimmed at two crossings.
+        let span = Seg2::Conic { a: Vec2::new(10., 0.), apex: Vec2::new(10., 5.), b: Vec2::new(0., 5.), w: 0.5_f64.sqrt() };
+        let trimmed = span.part(0.2, 0.7);
+        assert!(matches!(trimmed, Seg2::Conic { .. }), "{trimmed:?}");
+        let mut sources = ExactSketchCurves { segments: vec![], free_form: vec![("s1", vec![span])] };
+        assert_eq!(sources.find_free_form(&trimmed).as_deref(), Some("s1"));
+        assert_eq!(sources.find_free_form(&trimmed.reversed()).as_deref(), Some("s1"));
+        let Seg2::Conic { a, apex, b, w } = trimmed else { panic!("a trimmed conic remains a conic") };
+        assert_eq!(sources.find_free_form(&Seg2::Conic { a, apex: apex + Vec2::Y * 1e-6, b, w }), None, "off the ellipse");
+        assert_eq!(sources.find_free_form(&Seg2::Conic { a, apex, b, w: w * 1.001 }), None, "another conic's weight");
         sources.free_form.push(("s2", vec![trimmed]));
         assert_eq!(sources.find_free_form(&trimmed), None);
     }

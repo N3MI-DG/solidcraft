@@ -5166,14 +5166,12 @@ fn feature_kind_key_and_type_name_mappings() {
     }
 }
 
-/// An extruded ellipse has one side face, and a spline in a profile one wall, each named by its
-/// sketch curve alone (no piece number): the same names on a second build and after reopening.
-#[test]
-fn an_extruded_ellipse_or_spline_is_one_wall_named_by_its_curve() {
-    let extrude = |sketch: u64| FeatureKind::Extrude {
+/// Extrude `profiles` of `sketch` 20 mm as a new body.
+fn extrude_20(sketch: u64, profiles: ProfileSel) -> FeatureKind {
+    FeatureKind::Extrude {
         thin: None,
         sketch: crate::SketchId(sketch),
-        profiles: ProfileSel::All,
+        profiles,
         extent: Extent {
             convention: crate::ExtrudeConvention::LegacyPerSide,
             distance: "20".into(),
@@ -5209,7 +5207,14 @@ fn an_extruded_ellipse_or_spline_is_one_wall_named_by_its_curve() {
         },
         operation: Operation::NewBody,
         targets: vec![],
-    };
+    }
+}
+
+/// An extruded ellipse has one side face, and a spline in a profile one wall, each named by its
+/// sketch curve alone (no piece number): the same names on a second build and after reopening.
+#[test]
+fn an_extruded_ellipse_or_spline_is_one_wall_named_by_its_curve() {
+    let extrude = |sketch: u64| extrude_20(sketch, ProfileSel::All);
     for spline in [false, true] {
         let mut sk = Sketch::new();
         let curve = if spline {
@@ -5258,6 +5263,34 @@ fn an_extruded_ellipse_or_spline_is_one_wall_named_by_its_curve() {
         assert_eq!(names(&doc), first, "a second build");
         assert_eq!(names(&Document::from_json(&doc.to_json()).unwrap()), first, "reopened");
     }
+}
+
+/// PF5122 (stacked_ovals): an ellipse crossed by a line at points off its axes, the profile
+/// below the line extruded, has one wall along the ellipse. The profile holds the ellipse's
+/// quarter spans, the two at the crossings trimmed; a trimmed conic span is a piece of its
+/// sketch ellipse (`affine::conic_contains`), so the wall does not split at the span joints.
+#[test]
+fn an_ellipse_cut_by_a_line_off_its_axes_extrudes_to_one_wall() {
+    let mut sk = Sketch::new();
+    let m = sk.add_point(Vec2::new(10., 0.), None).unwrap();
+    let ellipse = sk.add_curve(solidcraft_sketch::CurveKind::Ellipse { c: 0, m, r: 5. }, None).unwrap();
+    // y = 3 + x / 12 meets x^2/100 + y^2/25 = 1 off both axes, at x near -9.1 and 8.5.
+    sk.add_line(Vec2::new(-12., 2.), Vec2::new(12., 4.), None, None, Some("cut")).unwrap();
+    let id = sk.curves[ellipse].id.clone();
+    let mut doc = Document::new("one wall past a crossing");
+    let s = doc.add_feature(FeatureKind::Sketch { plane: PlaneRef::Origin { name: "XY".into() }, sketch: sk }, None).unwrap();
+    let f = doc.add_feature(extrude_20(s, ProfileSel::Points { points: vec![Vec2::new(0., -2.)] }), None).unwrap();
+    let mut model = Model::new();
+    model.evaluate(&doc);
+    assert!(model.results.iter().all(|r| r.error.is_none()), "{:?}", model.results);
+    let st = model.state();
+    assert_eq!(st.bodies.len(), 1);
+    let mut names = crate::naming::face_names(&st.bodies[0]).as_ref().clone();
+    names.sort();
+    let wall = format!("F{f}:side:{id}");
+    assert_eq!(names.iter().filter(|n| **n == wall).count(), 1, "{names:?}");
+    assert_eq!(names.len(), 4, "two caps, the line's wall and the ellipse's: {names:?}");
+    assert!(names.iter().all(|n| !n.contains('#')), "no piece names: {names:?}");
 }
 
 /// A spline in a revolved profile turns into one face named by its sketch curve alone, as an

@@ -529,6 +529,32 @@ pub fn cubic_contains(source: &Seg2, piece: &Seg2) -> Result<bool, AffineRefused
     Ok(source.contains_piece(&piece))
 }
 
+/// Whether the conic arc `piece` is a trimmed interval of the conic arc `source` (rational
+/// quadratics of end weights 1), either way round, within control-point roundoff and the
+/// weight that moves the piece by it (`scx_planar::Segment::contains_piece`, PF5122). Other
+/// segment kinds are not.
+///
+/// # Errors
+///
+/// When a control point or a weight is not finite, or a weight is not positive.
+pub fn conic_contains(source: &Seg2, piece: &Seg2) -> Result<bool, AffineRefused> {
+    let conic = |s: &Seg2| match *s {
+        Seg2::Conic { a, apex, b, w } => Some((a, apex, b, w)),
+        _ => None,
+    };
+    let (Some(s), Some(c)) = (conic(source), conic(piece)) else {
+        return Ok(false);
+    };
+    let segment = |(a, apex, b, w): (Vec2, Vec2, Vec2, f64)| {
+        (finite(&[a.x, a.y, apex.x, apex.y, b.x, b.y, w]) && w > 0.0)
+            .then(|| scx_planar::Segment::Conic { start: pt(a), apex: pt(apex), end: pt(b), weight: w })
+    };
+    let (Some(source), Some(piece)) = (segment(s), segment(c)) else {
+        return Err(not_finite());
+    };
+    Ok(source.contains_piece(&piece))
+}
+
 /// The circle of a loop of arcs making one directed turn on one stored support: its centre
 /// and radius.
 pub fn loop_circle(lp: &Loop2) -> Option<(Vec2, f64)> {
