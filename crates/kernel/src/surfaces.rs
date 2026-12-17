@@ -831,7 +831,7 @@ pub fn remove_faces(body: &Body, faces: &[usize]) -> Result<Body> {
     }
     let ids = faces.iter().map(|f| body.face_id(*f)).collect::<Result<Vec<_>>>()?;
     let r = with_cx(|cx| scx_local::remove_faces(body.scx()?, &ids, cx).map_err(|e| scx_err("Delete Face", e)))?;
-    made_body(r.done.body, &r.done.changes, &[body])
+    Ok(made_body(r.done.body, &r.done.changes, &[body])?.inherit_split_lines(&[body]))
 }
 
 /// Why an emboss on a freeform face has no slab of only the part of the face under its profiles
