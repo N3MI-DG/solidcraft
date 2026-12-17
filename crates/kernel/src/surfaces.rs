@@ -848,11 +848,13 @@ pub enum NoCroppedSlab {
 
 /// The slab between offsets `lo` and `hi` of only the part of freeform face `face` of `body`
 /// under the profiles `regions` on `plane`, picked near `at` (main's #21347 emboss of a large
-/// freeform face). scx offsets no cropped piece of a face yet: the caller offsets the whole face,
-/// as before.
+/// freeform face; `scx_offset::slab_under`, the pin's `emboss_slab_under`): the body cut to the
+/// profiles' boxes widened by `hi - lo`, the piece of the face nearest `at` under each, offset by
+/// `lo` and thickened out by `hi - lo`. The slab has no history: the caller joins it to the body.
 ///
 /// # Errors
-/// Unported (`Gap::Offsets`).
+/// Bad input (no profiles, `lo` and `hi` not finite or not in order, a face that is not one of
+/// `body`'s), or the cut, the offset or the thicken refused.
 pub fn emboss_slab_under(
     body: &Body,
     face: usize,
@@ -862,8 +864,22 @@ pub fn emboss_slab_under(
     lo: f64,
     hi: f64,
 ) -> Result<std::result::Result<Body, NoCroppedSlab>> {
-    let _ = (body, face, at, plane, regions, lo, hi);
-    Err(KernelError::from(crate::scx::gaps::unported(crate::scx::gaps::Gap::Offsets, "the slab of only the part of a freeform face under an emboss's profiles")))
+    body.require_brep("emboss")?;
+    if regions.is_empty() || !(lo.is_finite() && hi.is_finite() && lo < hi) {
+        return Err(invalid("an emboss needs profiles and a height range from low to high"));
+    }
+    let id = body.face_id(face)?;
+    let frame = crate::route::planar::frame(plane).ok_or_else(|| invalid("the emboss's sketch plane has no frame"))?;
+    let res = scx_num::units::Resolution::default();
+    let profiles = regions.iter().map(|r| crate::prism::loose::checked(r, res)).collect::<Result<Vec<_>>>()?;
+    let at = crate::scx::point([at.x, at.y, at.z]);
+    let slab = with_cx(|cx| scx_offset::slab_under(body.scx()?, id, at, &frame, &profiles, lo, hi, cx).map_err(|e| scx_err("emboss", e)))?;
+    Ok(match slab {
+        Ok(brep) => Ok(Body::of_brep(brep)),
+        Err(scx_offset::NoCroppedSlab::Pole) => Err(NoCroppedSlab::Pole),
+        Err(scx_offset::NoCroppedSlab::TwoSides) => Err(NoCroppedSlab::TwoSides),
+        Err(scx_offset::NoCroppedSlab::NoPiece) => Err(NoCroppedSlab::NoPiece),
+    })
 }
 
 /// The faces of edge `e`'s uses in `sewn`, one per use.
