@@ -59,6 +59,29 @@ fn region_with_hole() {
     assert!(rel(m.volume, (1200.0 - PI * 25.0) * 10.0) < 5e-4, "{}", m.volume);
 }
 
+/// Two fillets on the two vertical edges of a 20 mm block's x = 20 side. At r = 10 their
+/// cylinders share one axis, (10, 10), and are one face; at r = 10.01 the axes are 0.02 mm apart
+/// and the fillets meet at a real crease (0.11 deg), so they stay two faces (PF5227).
+#[test]
+fn fillets_meeting_on_one_axis_are_one_face_and_a_hair_apart_are_two() {
+    let block = box_solid(Vec3::ZERO, Vec3::new(20.0, 20.0, 20.0)).unwrap();
+    let edges = [Vec3::new(20.0, 0.0, 10.0), Vec3::new(20.0, 20.0, 10.0)];
+    let at = |r: f64| measure(&fillet(&block, &edges, r).unwrap()).unwrap();
+    let one = at(10.0);
+    assert_eq!(one.merged.faces, 6, "{:?}", one.merged);
+    let r = 10.01;
+    let apart = at(r);
+    assert_eq!((apart.merged.faces, apart.merged.edges, apart.merged.vertices), (7, 15, 10), "{:?}", apart.merged);
+    // The block's section across x is 20 wide up to c = 20 - r; past it the two rounds leave
+    // 20 - 2r + 2 sqrt(r^2 - u^2) (u = x - c), which closes at U = sqrt(r^2 - (r - 10)^2).
+    // Integrated over x and times the height 20: 7139.874981155512 at r = 10.01.
+    let c = 20.0 - r;
+    let big_u = (r * r - (r - 10.0).det_powi(2)).sqrt();
+    let truth = 20.0 * (20.0 * c + (20.0 - 2.0 * r) * big_u + big_u * (r * r - big_u * big_u).sqrt() + r * r * (big_u / r).det_asin());
+    assert!(rel(apart.volume, truth) < 1e-9, "{} vs {truth}", apart.volume);
+    assert_eq!(at(10.5).merged.faces, 7);
+}
+
 #[test]
 fn through_cut_preserves_a_larger_blind_pocket() {
     let plate = box_solid(Vec3::new(-30.0, -28.0, 0.0), Vec3::new(60.0, 22.0, 8.0)).unwrap();
