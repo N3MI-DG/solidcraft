@@ -2076,7 +2076,7 @@ pub fn named_face_picks<'a>(st: &ModelState, body: Option<&str>, requested: &[&'
     }
     let mut bodies = st.bodies.iter().filter(|b| !b.body.is_mesh() && body.is_none_or(|n| b.name == n));
     let Some(b) = bodies.next() else { return HashMap::new() };
-    if bodies.next().is_some() || b.body.held_body().is_some() {
+    if bodies.next().is_some() || b.body.held_elsewhere() {
         return HashMap::new();
     }
     let names = names(b);

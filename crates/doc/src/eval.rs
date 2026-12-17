@@ -26515,7 +26515,7 @@ fn has_a_new_surface(old: &Body, new: &Body) -> bool {
 /// caller asks [`new_surface_faces`]. Only bodies this kernel holds, not meshes.
 fn a_plane_surely_new(old: &Body, new: &Body) -> bool {
     use kernel::FaceSurface as S;
-    if old.is_mesh() || new.is_mesh() || old.held_body().is_some() || new.held_body().is_some() {
+    if old.is_mesh() || new.is_mesh() || old.held_elsewhere() || new.held_elsewhere() {
         return false;
     }
     let mut corners = solidcraft_geom::Aabb3::EMPTY;
