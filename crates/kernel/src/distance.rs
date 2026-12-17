@@ -197,6 +197,39 @@ pub fn bodies_touch(a: &Body, b: &Body, tol: f64) -> Result<Option<bool>> {
     }
 }
 
+/// Whether bodies `a` and `b` (both exact) meet within `reach` (mm): their boundaries come within
+/// it or their interiors share material, certified by scx_bodyq's contact search on the exact
+/// geometry ([`Body::meets`], main's #32820).
+///
+/// # Errors
+/// [`KernelError::Stopped`] when the job is stopped, [`KernelError::ContactUndecided`] when the
+/// search proves neither answer (the gap straddles `reach`, the interiors are undecided or the
+/// budget ran out), [`KernelError::Failed`] for a query scx refuses.
+pub(crate) fn meets_within(a: &Body, b: &Body, reach: f64) -> Result<bool> {
+    const WHAT: &str = "contact test";
+    let stopped = || KernelError::Stopped(format!("{WHAT} cancelled"));
+    if crate::stop::current().is_some_and(|s| s.is_stopped()) {
+        return Err(stopped());
+    }
+    let (ra, rb) = (a.scx()?, b.scx()?);
+    let stop = crate::scx::call_stop();
+    let mut budget = Budget::new(WORK);
+    let undecided = |words: String| KernelError::ContactUndecided(format!("{WHAT} at {reach} mm: {words}"));
+    match guard(WHAT, || Ok(scx_bodyq::contact(ra, rb, scx_surface::Aim::near(reach), &mut budget, &stop)))? {
+        Ok(c) => c.meets(reach).ok_or_else(|| {
+            undecided(format!(
+                "the boundaries' gap is between {} and {} mm and the interiors are {:?}",
+                c.closest.gap.lower(),
+                c.closest.gap.upper(),
+                c.interiors
+            ))
+        }),
+        Err(scx_bodyq::ContactError::Short { why: scx_surface::Short::Stopped, .. }) => Err(stopped()),
+        Err(e @ scx_bodyq::ContactError::Short { .. }) => Err(undecided(e.to_string())),
+        Err(scx_bodyq::ContactError::Query(e)) => Err(failed(&e)),
+    }
+}
+
 /// The faces of `body` (indices in its face order) that can hold a point within `reach` (mm) of
 /// `other`: those whose certified boxes meet the region where the two bodies' certified boxes,
 /// each grown by `reach`, overlap. In id order; empty where the boxes are farther apart than

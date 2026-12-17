@@ -309,7 +309,7 @@ pub(crate) fn within_time<R>(limit: Duration, f: impl FnOnce() -> R) -> (R, bool
             .then(|| {
                 let timer = timer.clone();
                 std::thread::Builder::new()
-                    .name("solidcraft-cut-timer".into())
+                    .name("solidcraft-kernel-timer".into())
                     .stack_size(64 << 10)
                     .spawn_scoped(scope, move || {
                         // Woken when `f` ends (its sender dropped), else stops it at the limit.

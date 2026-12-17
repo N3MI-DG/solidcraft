@@ -5,4 +5,7 @@
 # Round 25 (gate 964): the commit that regenerated the ledger at the end of round 25.
 # Catch-up to main 22d4cd3e4c (2026-12-16): the merge commit, whose regenerated ledger holds main's
 # own new app geometry (+101 sites net); round 26 merges onto it.
-7ad6f5a93e
+# c10 (0c0da31e54): the ledger commit recording the merge's fallout as debt (PF4995).
+# c11 (5f720d856c): the merge commit; main's new maths (cad-geom loop_lines, vec_geom span_through /
+# reach_from_middle, ported into crates/math) is main's own app geometry.
+f583e82bca

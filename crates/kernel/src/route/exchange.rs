@@ -5,9 +5,11 @@ use solidcraft_kernel_api::StepRefused;
 
 use crate::scx::gaps::{Gap, unported};
 
-/// `text` as a STEP string literal, quoted and escaped as scx-p21 writes one.
+/// `text` as a STEP string literal, quoted and escaped as scx-p21 writes one; `None` where
+/// scx-p21 did not write it, so a caller keeps what it had rather than write a blank name (main's
+/// `Option`, #33790).
 #[must_use]
-pub fn step_string(text: &str) -> String {
+pub fn step_string(text: &str) -> Option<String> {
     use scx_p21::{Exchange, Header, Param, Record};
     let ex = Exchange { header: Header { records: vec![Record::new("S", vec![Param::Str(text.to_owned())])] }, ..Exchange::default() };
     // The header record is written as `S(<literal>);`.
@@ -16,10 +18,10 @@ pub fn step_string(text: &str) -> String {
         let end = start + file.get(start..)?.find(");\n")?;
         file.get(start..end).map(str::to_owned)
     });
-    literal.unwrap_or_else(|| {
+    if literal.is_none() {
         log::warn!("step_string: scx-p21 did not write the text as a string");
-        "''".to_owned()
-    })
+    }
+    literal
 }
 
 /// `body` as native STEP geometry, the solid or sheet named `name`. `use_form` names surfaces to
@@ -44,7 +46,7 @@ mod tests {
 
     #[test]
     fn step_strings_are_quoted() {
-        assert_eq!(step_string("plain"), "'plain'");
-        assert_eq!(step_string("it's"), "'it''s'");
+        assert_eq!(step_string("plain").as_deref(), Some("'plain'"));
+        assert_eq!(step_string("it's").as_deref(), Some("'it''s'"));
     }
 }

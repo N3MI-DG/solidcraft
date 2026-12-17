@@ -38,6 +38,8 @@
 #   crates/engine/src/cmd/sheet.rs:split_at_ends (e724cac767)
 #   crates/io/src/svg_fill.rs:leaving (b4769c653c)
 #   crates/io/src/svg_fill.rs:loop_cut (b4769c653c)
+#   crates/viewport-gpu/src/lib.rs:pack (c11 catch-up, 309e138a39): scx's revolved plan surface packed
+#     for the shader; solidcorex's to move under PF4995.
 # Their maths and the scx query each awaits: plans/scx-port/runs/rel1007/app-geometry-debt-1007.md.
 apps/solidcraft-cli/src/kernel_cases.rs:check_case triangles=3
 apps/solidcraft-cli/src/kernel_cases.rs:check_construction cross=1,dot=2,normalized=4
@@ -2877,6 +2879,7 @@ crates/viewport-gpu/src/environment.rs:studio_radiance atan2=1
 crates/viewport-gpu/src/environment.rs:uv atan2=1
 crates/viewport-gpu/src/lib.rs:TessGpu::evaluate triangles=2
 crates/viewport-gpu/src/lib.rs:TessGpu::prepare_many triangles=1
+crates/viewport-gpu/src/lib.rs:pack cross=1,dot=1
 crates/viewport-gpu/src/view.rs:AccessMap::build cross=2,dot=5,normalized=2,triangles=1
 crates/viewport-gpu/src/view.rs:SharedTris::new triangles=3
 crates/viewport-gpu/src/view.rs:Tally::add_triangles triangles=2

@@ -25,6 +25,7 @@ pub mod exact;
 pub mod interval;
 pub mod loop_corner;
 pub mod loop_flatten;
+pub mod loop_lines;
 pub mod mass;
 pub mod path;
 pub mod placed_copy;

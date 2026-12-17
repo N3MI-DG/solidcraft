@@ -79,6 +79,7 @@ impl From<KernelError> for BackendError {
             // The interface's `Cancelled` names an operation, not these words: a stop crossing
             // back keeps its words as a failure (main's).
             KernelError::Stopped(m) => BackendError::Failed(m),
+            KernelError::ContactUndecided(m) => BackendError::ContactUndecided(m),
             other => {
                 let words = bare_words(&other);
                 if other.to_string().starts_with("invalid input: ") { BackendError::Invalid(words) } else { BackendError::Failed(words) }
@@ -105,6 +106,7 @@ impl From<BackendError> for KernelError {
             BackendError::Refused(m) => KernelError::Refused(m),
             BackendError::Unsupported(m) => KernelError::Unsupported(m),
             BackendError::Unported { gap, why } => KernelError::Unported { gap, why },
+            BackendError::ContactUndecided(m) => KernelError::ContactUndecided(m),
             e @ BackendError::Cancelled(_) => KernelError::Failed(e.to_string()),
             BackendError::NoRoom { why: m, .. }
             | BackendError::Numerical(m)

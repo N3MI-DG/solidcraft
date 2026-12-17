@@ -1035,6 +1035,10 @@ pub enum KernelError {
     HalfSpaceOutOfRange,
     #[error("the operation failed: {0}")]
     Failed(String),
+    /// The contact query could not prove whether the bodies meet. Carries the query's bounds in
+    /// words (main's #32820).
+    #[error("the operation failed: {0}")]
+    ContactUndecided(String),
     /// Work that stopped before it gave an answer: cancelled, out of budget, or a call made
     /// inside another. Not a refusal of the input: a caller passes it on rather than reading it
     /// as an answer. The same words as [`KernelError::Failed`] of the same words, so what a user

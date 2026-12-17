@@ -518,12 +518,10 @@ fn cmd_layers() -> Result<(), String> {
     violations.extend(layers::cadmpeg_check(&layers::read_all_manifests(&root())?, &cadmpeg));
     let scx_base = std::fs::read_to_string(root().join(layers::SCX_BASE_LIST)).map_err(|e| format!("{}: {e}", layers::SCX_BASE_LIST))?;
     violations.extend(layers::scx_base_check(&crates, &scx_base));
-    // The base list is scx's, with the crates rulings added ahead of scx's own list
-    // (`SCX_BASE_BY_RULING`): where the sibling checkout is there, the two must agree.
+    // The base list is scx's: where the sibling checkout is there, the two must agree.
     if let Ok(scx_layers) = std::fs::read_to_string(root().join("../scx/layers.txt")) {
         let theirs = layers::scx_base_section(&scx_layers);
-        let ours: Vec<&str> = layers::SCX_BASE.iter().copied().filter(|c| theirs.iter().any(|t| t == c) || !layers::SCX_BASE_BY_RULING.contains(c)).collect();
-        if !theirs.is_empty() && theirs != ours {
+        if !theirs.is_empty() && theirs != layers::SCX_BASE {
             violations.push(format!("xtask/src/layers.rs SCX_BASE {:?} differs from ../scx/layers.txt [base] {theirs:?}", layers::SCX_BASE));
         }
     }
