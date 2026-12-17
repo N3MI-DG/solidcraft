@@ -263,16 +263,18 @@ pub(crate) fn stop_extension(long: &Body, original: &Body, inside: &[Vec3], targ
     }
     let tol = (long.size() * 1e-6).max(long.tolerance());
     let seeds = seeds_of(long, inside, tol)?;
-    // The far edges: the boundary edges of `long` with neither end on the original (its far
-    // end, or a piece of it). A side the extension carried along runs from a corner of the
-    // original, so it is no far edge: the piece of it the stop keeps is the extension's side.
+    // The far edges: the edges of `long` one face uses with neither end on the original (its far
+    // end, or a piece of it), as the pin's ops `far_edges` takes every edge of one use. A far
+    // end shrunk to a point under the resolution (a law strip built just short of its fold) is
+    // a collapsed edge, still far: `boundary_edges` leaves it out. A side the extension carried
+    // along runs from a corner of the original, so it is no far edge: the piece of it the stop
+    // keeps is the extension's side.
     let l = long.scx()?;
     let mut far = Vec::new();
-    for e in boundary_edges(l) {
-        let EdgeShape::Curve { curve, interval } = e.shape() else { continue };
+    for e in l.edges().filter(|e| e.fins().len() == 1) {
         let mut on = false;
-        for t in [interval.min(), interval.max()] {
-            let end = v3(curve.point(t));
+        for end in [e.start().point(), e.end().point()] {
+            let end = v3(end);
             for f in 0..original.face_count() {
                 if original.point_lies_on_face(f, end, tol)?.is_some() {
                     on = true;

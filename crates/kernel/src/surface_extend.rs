@@ -1709,7 +1709,6 @@ mod tests {
     /// strip that was built short of the fold, π (120 − 2√3) again. A slab z 26…26.2 over
     /// x −1…3 lies past the fold: refused as one.
     #[test]
-    #[ignore = "PF5156: scx's stop refuses the shortened strips as a partial shadow (a kept piece runs on past the slab's side) where the pin's stop says the strip never meets the body, so the faces met first are never tried"]
     fn a_law_extension_up_to_a_slab_over_part_of_the_arc() {
         let c = cylinder_strip(FRAC_PI_2);
         let top = [Vec3::new(10.0 * FRAC_PI_4.det_cos(), 10.0 * FRAC_PI_4.det_sin(), 20.0)];
