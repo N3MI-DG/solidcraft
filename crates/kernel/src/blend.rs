@@ -2632,7 +2632,9 @@ mod tests {
         let picks = tangent_chain(&body, &[Vec3::new(25.0, 3.0, 9.6)]).unwrap();
         assert_eq!(picks.len(), 2, "the line and the corner arc's half: {picks:?}");
         for r in [0.5, 1.0, 2.0] {
-            match fillet(&body, &picks, r) {
+            // The refusal may carry the place it failed (KernelError::Located): its kind is read
+            // through peeled().
+            match fillet(&body, &picks, r).as_ref().map_err(KernelError::peeled) {
                 Err(KernelError::TooLarge(why)) => {
                     assert!(
                         why.contains("the round passes over the face it ends on") || why.contains("runs past the side edge of the face it ends on"),
@@ -2643,7 +2645,7 @@ mod tests {
                     // The radius offered builds.
                     assert!(fillet(&body, &picks, fits).is_ok(), "{r}: {why}");
                 }
-                other => panic!("{r}: not refused as too large: {:?}", other.map(|b| crate::measure(&b).map(|m| m.volume))),
+                other => panic!("{r}: not refused as too large: {:?}", other.map(|b| crate::measure(b).map(|m| m.volume))),
             }
         }
         let rounded = fillet(&body, &picks, 0.4).unwrap();
