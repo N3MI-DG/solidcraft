@@ -1,7 +1,7 @@
 //! Explicit assembly Move: only the selected part's allowed joint axes are shown. Distances
 //! and angles are relative to the current drag, and each drag is one cancellable undo step.
-use solidcraft_math::det::DetMath;
 use solidcraft_engine::geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec3;
 use std::{
     collections::{BTreeMap, BTreeSet},

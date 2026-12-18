@@ -47,9 +47,14 @@ impl Parameters {
         Ok(())
     }
     pub fn build(&self) -> Result<Cage> {
-        let solidcraft_geom::form_services::form_cage::CageGeometry { points, faces } =
-            solidcraft_geom::form_services::form_cage::build(self.family()?, self.dimensions, self.segments, self.radii, &crate::scx_values::points(&self.path))
-                .map_err(|error| bad(&error.to_string()))?;
+        let solidcraft_geom::form_services::form_cage::CageGeometry { points, faces } = solidcraft_geom::form_services::form_cage::build(
+            self.family()?,
+            self.dimensions,
+            self.segments,
+            self.radii,
+            &crate::scx_values::points(&self.path),
+        )
+        .map_err(|error| bad(&error.to_string()))?;
         let cage = Cage { points: crate::scx_values::from_points(&points), faces, ..Default::default() };
         cage.validate()?;
         Ok(cage)

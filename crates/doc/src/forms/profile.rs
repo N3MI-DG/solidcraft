@@ -1,14 +1,14 @@
 //! A CAD face's fixed rim and an editable grid of interior guide positions.
+use super::scx_read;
 use super::{
     Definition, Placement, SupportRef,
     support::{BoundaryBinding, BoundaryCoordinate, BoundarySupport},
 };
 use crate::{DocError, ModelBody, ModelState, Result, kernel};
-use solidcraft_math::det::DetMath;
 use serde::{Deserialize, Serialize};
 use solidcraft_feature_forms::Cage;
 use solidcraft_geom::prelude::*;
-use super::scx_read;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec3;
 use solidcraft_values::wire::Arr;
 use std::collections::BTreeSet;

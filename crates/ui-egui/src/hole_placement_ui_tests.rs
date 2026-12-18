@@ -7,14 +7,14 @@
 //! Only points the sketch shows are snapped to (not lettering's outline points), and Select Other
 //! looks the face up once for every point near the cursor.
 
-use solidcraft_math::det::DetMath;
-use solidcraft_values::{Vec2, Vec3};
 use serde_json::{Value, json};
 use solidcraft_engine::Sel;
 use solidcraft_engine::doc::FeatureKind;
 use solidcraft_engine::geom::Aabb3;
 use solidcraft_engine::geom::prelude::*;
 use solidcraft_engine::sketch::{CurveKind, LinkKind, SPoint};
+use solidcraft_math::det::DetMath;
+use solidcraft_values::{Vec2, Vec3};
 
 use crate::dialogs::Kind;
 use crate::scenario::Harness;

@@ -2,10 +2,10 @@
 //! D6 clips hatch centre-lines and dot centres; explicit physical pen width
 //! paints lines and filled circular dots. No zero becomes a degenerate stroke.
 
+use solidcraft_doc::drawing::hatch::Mark;
 use solidcraft_doc::drawing::{Drawing, FillPaint, ResolvedSketchFill};
 use solidcraft_doc::ids;
 use solidcraft_geom::paper::{GridItem, Group, Item, MAX_RECORDS, ObjectKind, Piece, Scene};
-use solidcraft_doc::drawing::hatch::Mark;
 use solidcraft_values::{Seg2, Vec2};
 
 use crate::Result;

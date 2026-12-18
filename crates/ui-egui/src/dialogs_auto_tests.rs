@@ -2,10 +2,10 @@
 //! changing that method in the open window (#17274), rather than cancelling it and running
 //! another command.
 
-use solidcraft_values::Vec3;
 use serde_json::json;
 use solidcraft_engine::Sel;
 use solidcraft_engine::geom::prelude::*;
+use solidcraft_values::Vec3;
 
 use super::*;
 use crate::dialogs::Kind;

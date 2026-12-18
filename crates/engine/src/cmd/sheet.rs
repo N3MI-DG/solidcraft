@@ -1,7 +1,6 @@
 //! Sheet metal: rules, Flange (base, edge, contour), Path Flange, Tab, Hem, Unfold/Refold, Convert to Sheet Metal,
 //! the flat pattern (outline, bend lines, bend table) and its DXF export.
 
-use solidcraft_math::det::DetMath;
 use serde_json::{Value, json};
 use solidcraft_doc::expr::Kind;
 use solidcraft_doc::hardware_catalog::{HOLE_TOLERANCE, HardwareKind, hardware_size, hardware_sizes_of};
@@ -12,6 +11,7 @@ use solidcraft_doc::{FacePick, Position};
 use solidcraft_doc::{FeatureKind, FlangeEdge, FlangeSegment};
 use solidcraft_geom::prelude::*;
 use solidcraft_geom::{Aabb2, Ring};
+use solidcraft_math::det::DetMath;
 use solidcraft_values::{Vec2, Vec3};
 
 use super::CommandSpec;

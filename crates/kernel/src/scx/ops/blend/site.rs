@@ -55,10 +55,12 @@ pub(super) fn of(e: &InsertError, body: &Body) -> Site {
 /// refusal's cause can name an intermediate body's entity, which is left out).
 pub(super) fn site_of(loci: &[Locus], body: &Body) -> Site {
     let brep = body.scx().ok();
-    let vertex_point = || loci.iter().find_map(|l| match l {
-        Locus::Vertex(v) => brep.and_then(|b| b.vertex(*v)).map(|v| v.point()),
-        _ => None,
-    });
+    let vertex_point = || {
+        loci.iter().find_map(|l| match l {
+            Locus::Vertex(v) => brep.and_then(|b| b.vertex(*v)).map(|v| v.point()),
+            _ => None,
+        })
+    };
     let point = loci.iter().find_map(|l| match l {
         Locus::Point(p) => Some(*p),
         _ => None,

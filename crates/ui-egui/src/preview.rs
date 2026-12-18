@@ -21,8 +21,8 @@
 //! A Mirror of bodies shows its copies as green see-through ghosts, joined or not, and says
 //! whether a copy meets the body it was made from: the dialog sets its operation from that.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_engine::geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -1758,7 +1758,11 @@ fn compute_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors) -> Wor
 /// in the assembly upright beside it. Without components the world is the model.
 /// Tests: where the worker's refusal of `cmds` is, as the preview worker computes it.
 #[cfg(test)]
-pub(crate) fn worker_location(s: &Session, cmds: &[(String, Value)], colors: Colors) -> (bool, Option<Box<solidcraft_engine::kernel::FailureLocation>>) {
+pub(crate) fn worker_location(
+    s: &Session,
+    cmds: &[(String, Value)],
+    colors: Colors,
+) -> (bool, Option<Box<solidcraft_engine::kernel::FailureLocation>>) {
     let outcome = compute_candidate(s, cmds, colors, false, None, None);
     (outcome.job.is_err(), outcome.location)
 }

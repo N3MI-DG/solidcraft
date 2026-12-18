@@ -321,8 +321,12 @@ fn another_kernels_history_survives_the_handover() {
     let probe = solidcraft_kernel_probe::ProbeBox::new([0.0, 0.0, 0.0], [10.0, 20.0, 30.0]).unwrap();
     let topo = probe.topology().unwrap().unwrap();
     // Each face a profile segment numbered by its place in the probe's own list.
-    let faces: Vec<(u64, FaceProv)> =
-        topo.faces.iter().enumerate().map(|(k, f)| (f.id, FaceProv { origins: vec![FaceOrigin::Profile { segment: k }], change: Change::Generated })).collect();
+    let faces: Vec<(u64, FaceProv)> = topo
+        .faces
+        .iter()
+        .enumerate()
+        .map(|(k, f)| (f.id, FaceProv { origins: vec![FaceOrigin::Profile { segment: k }], change: Change::Generated }))
+        .collect();
     let edges = topo.edges.iter().map(|e| (e.id, Vec::new())).collect();
     let given = faces.clone();
     let body = Body::held(Arc::new(Storied { probe, history: solidcraft_kernel_api::HeldHistory { operands: 0, faces, edges } }));

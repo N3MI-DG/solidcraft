@@ -2,11 +2,11 @@ use solidcraft_math::det::DetMath;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use solidcraft_values::Vec3;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_geom::Aabb3;
 use solidcraft_geom::mesh_distance::box_gap;
+use solidcraft_values::Vec3;
 
 use super::nearest_lists;
 use crate::Session;

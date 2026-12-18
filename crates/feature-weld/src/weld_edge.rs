@@ -571,7 +571,8 @@ impl Section {
         } else {
             // the arc cut where the path's line, standing up along n, meets it
             // Searched far finer than the zone: a cut found only to the zone leaves the profile off the axis.
-            let (cut, top, distance) = solidcraft_kernel::curves::arc_nearest_ray(&arc, end, p(0.0, 0.0), self.n, 1e-12).map_err(curve::CurveRefused)?;
+            let (cut, top, distance) =
+                solidcraft_kernel::curves::arc_nearest_ray(&arc, end, p(0.0, 0.0), self.n, 1e-12).map_err(curve::CurveRefused)?;
             if distance > self.tol {
                 return bad("an edge weld cap not met over its path");
             }

@@ -126,21 +126,13 @@ pub fn arc_leaving(a: Vec3, t: Vec3, b: Vec3) -> PathSpan {
     };
     let radius = c.dot(c) / (2.0 * c.dot(normal));
     let center = a + normal * radius;
-    let axis = t
-        .cross(normal)
-        .normalized()
-        .unwrap_or(Vec3::new(0.0, 0.0, 1.0));
+    let axis = t.cross(normal).normalized().unwrap_or(Vec3::new(0.0, 0.0, 1.0));
     // The tangent–chord angle, doubled.
     let angle = 2.0 * off.det_atan2(ahead);
     if angle.is_nan() || angle < MIN_ARC_TURN {
         return line;
     }
-    PathSpan::Arc {
-        a,
-        center,
-        axis,
-        angle,
-    }
+    PathSpan::Arc { a, center, axis, angle }
 }
 
 /// The direction at `b` of the arc from `a` leaving along `t` (unit) through `b`: `t` mirrored
@@ -185,10 +177,7 @@ pub fn biarc(p0: Vec3, t0: Vec3, p1: Vec3, t1: Vec3) -> Option<[PathSpan; 2]> {
     }
     let joint = (p0 + t0 * d + p1 - t1 * d) * 0.5;
     // The second arc leaves the joint as the first arrives there.
-    Some([
-        arc_leaving(p0, t0, joint),
-        arc_leaving(joint, arriving(p0, t0, joint), p1),
-    ])
+    Some([arc_leaving(p0, t0, joint), arc_leaving(joint, arriving(p0, t0, joint), p1)])
 }
 
 #[cfg(test)]
@@ -209,31 +198,11 @@ mod tests {
     fn a_biarc_joins_tangent_and_ends_where_and_as_asked() {
         let s = 0.5f64.sqrt();
         let cases = [
-            (
-                v(0.0, 0.0, 0.0),
-                v(1.0, 0.0, 0.0),
-                v(10.0, 4.0, 1.0),
-                v(s, s, 0.0),
-            ),
-            (
-                v(10.0, 4.0, 1.0),
-                v(s, s, 0.0),
-                v(12.0, 15.0, -3.0),
-                v(0.0, 1.0, 0.0),
-            ),
-            (
-                v(12.0, 15.0, -3.0),
-                v(0.0, 1.0, 0.0),
-                v(0.0, 20.0, 0.0),
-                v(-1.0, 0.0, 0.0),
-            ),
+            (v(0.0, 0.0, 0.0), v(1.0, 0.0, 0.0), v(10.0, 4.0, 1.0), v(s, s, 0.0)),
+            (v(10.0, 4.0, 1.0), v(s, s, 0.0), v(12.0, 15.0, -3.0), v(0.0, 1.0, 0.0)),
+            (v(12.0, 15.0, -3.0), v(0.0, 1.0, 0.0), v(0.0, 20.0, 0.0), v(-1.0, 0.0, 0.0)),
             // Alike directions across the chord: an S.
-            (
-                v(0.0, 0.0, 0.0),
-                v(0.0, 1.0, 0.0),
-                v(10.0, 0.0, 0.0),
-                v(0.0, 1.0, 0.0),
-            ),
+            (v(0.0, 0.0, 0.0), v(0.0, 1.0, 0.0), v(10.0, 0.0, 0.0), v(0.0, 1.0, 0.0)),
         ];
         for (p0, t0, p1, t1) in cases {
             let [first, second] = biarc(p0, t0, p1, t1).unwrap();
@@ -241,10 +210,7 @@ mod tests {
             let (_, at_joint) = first.tangents().unwrap();
             let (from_joint, arriving) = second.tangents().unwrap();
             assert!(close(first.start(), p0) && close(leaving, t0), "{first:?}");
-            assert!(
-                close(first.end(), second.start()) && close(at_joint, from_joint),
-                "{first:?} {second:?}"
-            );
+            assert!(close(first.end(), second.start()) && close(at_joint, from_joint), "{first:?} {second:?}");
             assert!(close(second.end(), p1) && close(arriving, t1), "{second:?}");
         }
     }
@@ -253,26 +219,12 @@ mod tests {
     #[test]
     fn biarcs_through_points_on_a_circle_are_that_circle() {
         let z = v(0.0, 0.0, 1.0);
-        let on = |angle: f64| {
-            PathSpan::Arc {
-                a: v(7.0, 0.0, 0.0),
-                center: Vec3::ZERO,
-                axis: z,
-                angle,
-            }
-            .along(1.0)
-            .unwrap()
-        };
+        let on = |angle: f64| PathSpan::Arc { a: v(7.0, 0.0, 0.0), center: Vec3::ZERO, axis: z, angle }.along(1.0).unwrap();
         for (from, to) in [(0.0, 0.7), (0.7, 1.5), (1.5, 2.6)] {
             let ((p0, t0), (p1, t1)) = (on(from), on(to));
             for span in biarc(p0, t0, p1, t1).unwrap() {
-                let PathSpan::Arc { a, center, .. } = span else {
-                    panic!("{span:?}")
-                };
-                assert!(
-                    ((a - center).len() - 7.0).abs() < 1e-9 && center.len() < 1e-9,
-                    "{span:?}"
-                );
+                let PathSpan::Arc { a, center, .. } = span else { panic!("{span:?}") };
+                assert!(((a - center).len() - 7.0).abs() < 1e-9 && center.len() < 1e-9, "{span:?}");
             }
         }
     }
@@ -283,34 +235,14 @@ mod tests {
     fn straight_backward_and_coincident_cases() {
         let (o, e, x) = (Vec3::ZERO, v(10.0, 0.0, 0.0), v(1.0, 0.0, 0.0));
         let half = v(5.0, 0.0, 0.0);
-        assert_eq!(
-            biarc(o, x, e, x),
-            Some([
-                PathSpan::Line { a: o, b: half },
-                PathSpan::Line { a: half, b: e }
-            ])
-        );
+        assert_eq!(biarc(o, x, e, x), Some([PathSpan::Line { a: o, b: half }, PathSpan::Line { a: half, b: e }]));
         assert_eq!(biarc(o, x * -1.0, e, x * -1.0), None);
         assert_eq!(biarc(o, x, o, x), None);
         assert_eq!(biarc(o, x, v(f64::NAN, 0.0, 0.0), x), None);
         assert_eq!(arc_leaving(e, x, o), PathSpan::Line { a: e, b: o });
         // A quarter circle: leaving along x, through (5, 5) from the origin.
-        let PathSpan::Arc {
-            center,
-            axis,
-            angle,
-            ..
-        } = arc_leaving(o, x, v(5.0, 5.0, 0.0))
-        else {
-            panic!()
-        };
-        assert!(
-            close(center, v(0.0, 5.0, 0.0)) && close(axis, v(0.0, 0.0, 1.0)),
-            "{center:?} {axis:?}"
-        );
-        assert!(
-            (angle - std::f64::consts::FRAC_PI_2).abs() < 1e-12,
-            "{angle}"
-        );
+        let PathSpan::Arc { center, axis, angle, .. } = arc_leaving(o, x, v(5.0, 5.0, 0.0)) else { panic!() };
+        assert!(close(center, v(0.0, 5.0, 0.0)) && close(axis, v(0.0, 0.0, 1.0)), "{center:?} {axis:?}");
+        assert!((angle - std::f64::consts::FRAC_PI_2).abs() < 1e-12, "{angle}");
     }
 }

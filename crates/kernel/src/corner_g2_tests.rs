@@ -1,6 +1,6 @@
 use scx_surface::Surface;
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec3;
 
 use crate::*;
@@ -24,8 +24,7 @@ fn corner_seams(body: &Body, share: f64) -> (f64, f64, usize) {
     let corner_faces: Vec<usize> = (0..rec.face_count())
         .filter(|f| !matches!(rec.brep().face(rec.face_id(*f).unwrap()).unwrap().surface(), Surface::Plane(_) | Surface::Cylinder(_)))
         .collect();
-    let edges: Vec<usize> =
-        (0..rec.edge_count()).filter(|e| rec.faces_of(*e).iter().any(|f| corner_faces.contains(&(*f as usize)))).collect();
+    let edges: Vec<usize> = (0..rec.edge_count()).filter(|e| rec.faces_of(*e).iter().any(|f| corner_faces.contains(&(*f as usize)))).collect();
     let report =
         seam_diagnostics(body, &edges, 65, ContinuityTolerances { gap_mm: 1e-3, angle_deg: 1.0, curvature_per_mm: 1e-6, ..Default::default() })
             .unwrap();
@@ -286,9 +285,8 @@ fn a_long_setback_keeps_the_g2_patch_inside_the_box() {
     for s in [11.0, 12.0, 13.0, 14.0, 15.0] {
         let g2 = fillet_g2_corners(&body, &edges, 5.0, &[(Vec3::new(60.0, 40.0, 20.0), s)]).unwrap();
         let rec = crate::blend::Faces::of(&g2).unwrap();
-        let patch: Vec<usize> = (0..rec.face_count())
-            .filter(|f| matches!(rec.brep().face(rec.face_id(*f).unwrap()).unwrap().surface(), Surface::Nurbs(_)))
-            .collect();
+        let patch: Vec<usize> =
+            (0..rec.face_count()).filter(|f| matches!(rec.brep().face(rec.face_id(*f).unwrap()).unwrap().surface(), Surface::Nurbs(_))).collect();
         assert_eq!(patch.len(), 1, "{s}: one patch");
         let (lo, hi, at) = past_the_box(&g2, patch[0]);
         let (_, clear, _) = corner_seams(&g2, 0.15);

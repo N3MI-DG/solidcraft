@@ -2011,9 +2011,7 @@ fn seam_that_does_not_fit(sewn: &kernel::Body, round: SeamBlend<'_>, seams: &[Ve
             Err(alone) if does_not_fit(&alone) => {
                 let alone = match alone.into_parts().0 {
                     DocError::Kernel(kernel::KernelError::TooLarge(why)) => kernel::without_fit_note(&why),
-                    DocError::Kernel(failed @ kernel::KernelError::Failed(_)) => {
-                        kernel::without_fit_note(&failed.failed_words().unwrap_or_default())
-                    }
+                    DocError::Kernel(failed @ kernel::KernelError::Failed(_)) => kernel::without_fit_note(&failed.failed_words().unwrap_or_default()),
                     other => other.to_string(),
                 };
                 misfit = Some((seam_point(*p), alone));
@@ -2628,8 +2626,13 @@ mod tests {
     #[test]
     fn a_refusal_across_seams_keeps_the_code_of_the_blend_of_them_all() {
         kernel::failure::clear();
-        let code =
-            |kind: u16, operation: &str| kernel::ErrorCode { call: "blend".into(), kind, operation: operation.into(), class: "refusal".into(), row: None };
+        let code = |kind: u16, operation: &str| kernel::ErrorCode {
+            call: "blend".into(),
+            kind,
+            operation: operation.into(),
+            class: "refusal".into(),
+            row: None,
+        };
         let coded = |e: kernel::KernelError, c: kernel::ErrorCode| DocError::Kernel(kernel::failure::with_code(e, Some(c)));
         let code_of = |e: &DocError| match e {
             DocError::Kernel(e) => kernel::failure::code_for(e),

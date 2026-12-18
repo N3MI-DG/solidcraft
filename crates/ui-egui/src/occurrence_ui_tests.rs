@@ -550,8 +550,9 @@ fn move_copy_on_a_component_moves_on_from_its_pending_move_and_keeps_the_others(
     h.app.run("occurrence.move", json!({"occurrence":first,"translate":[0,10,0],"capture":false})).unwrap();
     h.app.run("occurrence.move", json!({"occurrence":second,"translate":[5,0,0],"capture":false})).unwrap();
     let first_pending = h.app.session.pending_moves[&first];
-    let x =
-        |h: &Harness| solidcraft_engine::doc::apply_point(&h.app.session.occurrence_placement(&[second]).unwrap().world, solidcraft_values::Vec3::ZERO).x;
+    let x = |h: &Harness| {
+        solidcraft_engine::doc::apply_point(&h.app.session.occurrence_placement(&[second]).unwrap().world, solidcraft_values::Vec3::ZERO).x
+    };
     let items = context_menu::items(&h.app, &Target::Occurrence { path: vec![second] });
     let movement = items.iter().find(|i| i.id == "ui.moveOccurrence").unwrap();
     context_menu::run_item(&mut h.app, movement, egui::Pos2::ZERO);

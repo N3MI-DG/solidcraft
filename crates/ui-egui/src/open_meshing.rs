@@ -660,7 +660,11 @@ fn refresh_drawn(m: &mut Meshing, ready: &[usize], drawable: &[usize], since: f6
     if !m.all_drawn && n >= m.world.bodies.len() {
         m.all_drawn = true;
         if profiling() {
-            solidcraft_engine::note!("SolidCraft open meshing: all {n} bodies drawn after {:.0} ms ({} from the sampled mesh)", since * 1000.0, m.sampled.len());
+            solidcraft_engine::note!(
+                "SolidCraft open meshing: all {n} bodies drawn after {:.0} ms ({} from the sampled mesh)",
+                since * 1000.0,
+                m.sampled.len()
+            );
         }
     }
     m.drawn = Some((n, ready.len(), Arc::new(st)));

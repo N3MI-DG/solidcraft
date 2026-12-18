@@ -3,11 +3,11 @@ use std::collections::HashSet;
 use std::f64::consts::{FRAC_PI_4, TAU};
 use std::time::Instant;
 
-use solidcraft_math::det::DetMath;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::api::Vec3;
+use solidcraft_math::det::DetMath;
 use solidcraft_sketch::ExactCurve;
 use solidcraft_sketch::{ConstraintKind, Curve, CurveKind, LinkSource, Shape, Sketch};
 use solidcraft_values::Vec2;
@@ -1780,9 +1780,7 @@ fn extend_joins_the_end_of_a_freeform_curve() {
 /// piece the command adds. A fit point spline and a control point spline both grow, either end.
 #[test]
 fn extend_carries_an_open_spline_on_to_the_first_curve() {
-    let on = |q: Vec2, segs: &[solidcraft_values::Seg2]| {
-        segs.iter().map(|g| g.point_at(g.closest_param(q)).dist(q)).fold(f64::INFINITY, f64::min)
-    };
+    let on = |q: Vec2, segs: &[solidcraft_values::Seg2]| segs.iter().map(|g| g.point_at(g.closest_param(q)).dist(q)).fold(f64::INFINITY, f64::min);
     let points = json!([[0, 0], [10, 5], [20, -3], [30, 4], [40, 0]]);
     for (cmd, at, wall) in [
         ("sketch.spline.fit_point", [40.0, 0.0], [[46.0, -20.0], [46.0, 20.0]]),
@@ -1842,9 +1840,7 @@ fn extend_carries_an_open_spline_on_to_the_first_curve() {
 /// is shared with another curve, that end stays and a new conic of the same curve runs from it.
 #[test]
 fn extend_carries_a_conic_on_along_itself() {
-    let on = |q: Vec2, segs: &[solidcraft_values::Seg2]| {
-        segs.iter().map(|g| g.point_at(g.closest_param(q)).dist(q)).fold(f64::INFINITY, f64::min)
-    };
+    let on = |q: Vec2, segs: &[solidcraft_values::Seg2]| segs.iter().map(|g| g.point_at(g.closest_param(q)).dist(q)).fold(f64::INFINITY, f64::min);
     let pieces = |sk: &solidcraft_sketch::Sketch, ci: usize| sk.exact_segs(ci).unwrap_or_else(|| sk.exact_pieces(ci));
     for rho in [0.3, 0.5, 0.8] {
         for at in [[40.0, 0.0], [0.0, 0.0]] {
@@ -10150,19 +10146,13 @@ fn trim_and_extend_3d_previews_match_execution() {
     let _cutter = ids(&run(&mut s, "sketch.line3d", json!({"points": [[60, -20, 40], [60, 20, 40]]}))["curves"])[0].clone();
     let _stop = ids(&run(&mut s, "sketch.line3d", json!({"points": [[130, -20, 40], [130, 20, 40]]}))["curves"])[0].clone();
 
-    let trim_pv =
-        crate::cmd::trim_wire_piece(&s, sid, &line, solidcraft_sketch::WirePick::World(solidcraft_values::Vec3::new(80.0, 0.0, 40.0)))
-            .expect("trim preview for 3D wire");
+    let trim_pv = crate::cmd::trim_wire_piece(&s, sid, &line, solidcraft_sketch::WirePick::World(solidcraft_values::Vec3::new(80.0, 0.0, 40.0)))
+        .expect("trim preview for 3D wire");
     assert_eq!(trim_pv.first().copied(), Some(solidcraft_values::Vec3::new(60.0, 0.0, 40.0)));
     assert_eq!(trim_pv.last().copied(), Some(solidcraft_values::Vec3::new(100.0, 0.0, 40.0)));
 
-    let ext_pv = crate::cmd::extend_wire_preview(
-        &s,
-        sid,
-        &line,
-        solidcraft_sketch::WirePick::World(solidcraft_values::Vec3::new(95.0, 0.0, 40.0)),
-    )
-    .expect("extend preview for 3D wire");
+    let ext_pv = crate::cmd::extend_wire_preview(&s, sid, &line, solidcraft_sketch::WirePick::World(solidcraft_values::Vec3::new(95.0, 0.0, 40.0)))
+        .expect("extend preview for 3D wire");
     assert_eq!(ext_pv.first().copied(), Some(solidcraft_values::Vec3::new(100.0, 0.0, 40.0)));
     assert_eq!(ext_pv.last().copied(), Some(solidcraft_values::Vec3::new(130.0, 0.0, 40.0)));
 

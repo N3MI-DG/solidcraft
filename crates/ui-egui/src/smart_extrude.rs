@@ -18,9 +18,9 @@
 //!   the rest of the extrude. Choosing Cut by hand also turns the direction into the body when it
 //!   points away from it and the user has not set the direction (#18243).
 
-use solidcraft_values::Vec3;
 use solidcraft_engine::Sel;
 use solidcraft_engine::geom::prelude::*;
+use solidcraft_values::Vec3;
 
 /// The extrude window's automatic state.
 #[derive(Clone, Debug, Default, PartialEq)]

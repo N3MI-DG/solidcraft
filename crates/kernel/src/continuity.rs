@@ -13,9 +13,9 @@
 //! [`crate::smooth_edges`] decides whether a join needs a *display* line; this module measures
 //! the join, and backs the engine's `inspect.continuity`.
 
-use serde::Serialize;
 use scx_brep::{Brep, EdgeId, EdgeShape};
 use scx_num::units::Length;
+use serde::Serialize;
 use solidcraft_geom::prelude::*;
 use solidcraft_values::Vec3;
 use solidcraft_values::wire::Arr;

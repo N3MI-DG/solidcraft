@@ -290,8 +290,8 @@ fn refused(body: &Body, e: LocalError) -> KernelError {
 
 #[cfg(test)]
 mod tests {
-    use solidcraft_math::det::DetMath as _;
     use solidcraft_geom::MeshGeom;
+    use solidcraft_math::det::DetMath as _;
     use solidcraft_values::Vec3;
 
     use super::delete_faces;

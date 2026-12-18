@@ -3,8 +3,8 @@
 //! exclusively from the prepared source, including when a caller reorders branches.
 use super::PathEdge;
 use crate::{Cage, MAX_FACES, MAX_POINTS, SubdivisionError};
-use solidcraft_values::Vec3;
 use solidcraft_kernel_api::pipe::{JunctionPort, PipeGeometry, PreparedPaths};
+use solidcraft_values::Vec3;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 

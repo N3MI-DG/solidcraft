@@ -984,7 +984,10 @@ fn an_upgrade_for_a_body_changed_meanwhile_is_dropped() {
     let new_sphere = after.body(&old_sphere.name).expect("still there, larger");
     assert!(!std::sync::Arc::ptr_eq(&new_sphere.display_identity(), &old_sphere.display_identity()), "a new body");
     let drawn = crate::open_meshing::drawn_world(&app);
-    assert!(drawn.bodies.iter().all(|b| !std::sync::Arc::ptr_eq(&b.display_identity(), &old_sphere.display_identity())), "the old sphere is not drawn");
+    assert!(
+        drawn.bodies.iter().all(|b| !std::sync::Arc::ptr_eq(&b.display_identity(), &old_sphere.display_identity())),
+        "the old sphere is not drawn"
+    );
     let drawn_sphere = drawn.body(&old_sphere.name).map_or_else(|| drawn_mesh(&app, new_sphere), |b| drawn_mesh(&app, b));
     assert!(!std::sync::Arc::ptr_eq(&drawn_sphere, &old_sphere.mesh()), "never from the upgrade made for the old sphere");
     let size = drawn_sphere.bounds().size();
@@ -1037,14 +1040,17 @@ fn the_last_picture_is_the_last_one_drawn_of_the_same_body_where_it_stands() {
     with_last_picture(&app, &other, Some(two.clone()));
     let mut gone = other.clone();
     gone.name = "No such body".into();
-    app.viewport.last_drawn.lock().unwrap().insert(gone.name.clone(), LastDrawn {
-        session: app.session.uid,
-        feature: gone.feature,
-        identity: Arc::downgrade(&gone.display_identity()),
-        frame: gone.support_frame(),
-        mesh: two.clone(),
-        place: solidcraft_engine::doc::IDENTITY,
-    });
+    app.viewport.last_drawn.lock().unwrap().insert(
+        gone.name.clone(),
+        LastDrawn {
+            session: app.session.uid,
+            feature: gone.feature,
+            identity: Arc::downgrade(&gone.display_identity()),
+            frame: gone.support_frame(),
+            mesh: two.clone(),
+            place: solidcraft_engine::doc::IDENTITY,
+        },
+    );
     forget_last_pictures_gone(&app);
     assert!(with_last_picture(&app, &gone, None).triangles.is_empty(), "a deleted body's picture goes");
     assert!(!with_last_picture(&app, &other, None).triangles.is_empty(), "a shown body's stays");

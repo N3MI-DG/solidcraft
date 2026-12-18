@@ -315,13 +315,17 @@ fn continued(body: &Body, picked: &[(usize, usize)], distance: f64, mode: Extend
     let done = with_cx(|cx| {
         scx_local::extend_sheet(body.scx()?, &edges, Length::from_mm(distance), how, cx).map_err(|e| match e {
             // scx's extend causes carry the pin's words in their Display.
-            scx_local::LocalError::Unsupported(scx_local::LocalCause::Extend(why)) => KernelError::Invalid(format!("not supported yet: extending this edge: {why}")),
+            scx_local::LocalError::Unsupported(scx_local::LocalCause::Extend(why)) => {
+                KernelError::Invalid(format!("not supported yet: extending this edge: {why}"))
+            }
             // Too long to build (the pin's `too_long`): a shorter extension may build, so an
             // up-to search shortens it ([`too_long`]).
             scx_local::LocalError::Refused(scx_local::LocalRefusal::Extend(why)) if too_far(&why) => {
                 KernelError::TooLarge(format!("{TOO_LONG} {distance} mm there: {why}"))
             }
-            scx_local::LocalError::Refused(scx_local::LocalRefusal::Extend(why)) => KernelError::Invalid(format!("the surface cannot be extended {distance} mm there: {why}")),
+            scx_local::LocalError::Refused(scx_local::LocalRefusal::Extend(why)) => {
+                KernelError::Invalid(format!("the surface cannot be extended {distance} mm there: {why}"))
+            }
             scx_local::LocalError::Unsupported(why) => KernelError::Invalid(format!("not supported yet: extending this edge: {why:?}")),
             scx_local::LocalError::Refused(why) => KernelError::Invalid(format!("the surface cannot be extended {distance} mm there: {why:?}")),
             e => failed("extend", e),
@@ -373,7 +377,9 @@ fn up_to(body: &Body, picked: &[(usize, usize)], tool: &SplitTool, mode: ExtendM
     match scx_surface::ruled_strip::up_to_target(reach, attempt, too_long)? {
         Reach::Cut(cut) => Ok(cut),
         Reach::Missed => Err(KernelError::Invalid("part of the extension never reaches the face it extends up to".into())),
-        Reach::Folded => Err(KernelError::TooLarge("the surface cannot be extended up to that face: it is too long to build before it gets there".into())),
+        Reach::Folded => {
+            Err(KernelError::TooLarge("the surface cannot be extended up to that face: it is too long to build before it gets there".into()))
+        }
     }
 }
 

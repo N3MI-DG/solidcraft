@@ -2245,7 +2245,10 @@ echo 'RESULT'
         // be raised: what to change is the feature kind's fingerprint, which the words name, not
         // solidcore's RESULT_VERSIONS table.
         assert!(
-            !pass && md.contains("**FAIL** | result changed without a new result number") && md.contains("result_versions.rs") && md.contains("fingerprint()"),
+            !pass
+                && md.contains("**FAIL** | result changed without a new result number")
+                && md.contains("result_versions.rs")
+                && md.contains("fingerprint()"),
             "{md}"
         );
         assert!(md.contains("1 cases compared: 0 dramatically slower or worse, 1 with another result and no new result number"), "{md}");

@@ -6,10 +6,10 @@
 //! about the insertion point. A placement anchored to an edge or a corner is drawn from its view's
 //! centre like a view's, with no leader to what it points at.
 
-use solidcraft_math::det::DetMath;
-use solidcraft_values::{Loop2, Region2, Vec2};
 use solidcraft_geom::cell::HAlign;
+use solidcraft_math::det::DetMath;
 use solidcraft_sketch::{PaperFonts, TextAlign, TextStyle};
+use solidcraft_values::{Loop2, Region2, Vec2};
 
 use crate::drawing_dimension_paper::{OnPaper, TEXT_MM, Text, placed as set_runs};
 use solidcraft_doc::drawing::symbol::{Piece, PlacedSymbol, Symbol};

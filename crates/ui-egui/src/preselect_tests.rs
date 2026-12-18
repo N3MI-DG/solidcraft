@@ -2,11 +2,11 @@
 //! type, whether the command starts from a shortcut, the toolbar or a menu.
 
 use crate::test_support::app_with_script as app_with;
-use solidcraft_math::det::DetMath;
 use serde_json::json;
+use solidcraft_engine::Sel;
 use solidcraft_engine::doc::expr::Kind as ValueKind;
 use solidcraft_engine::geom::prelude::*;
-use solidcraft_engine::Sel;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::{Vec2, Vec3};
 
 #[test]
@@ -2440,10 +2440,7 @@ fn fillet_radius_fit_reduces_and_shows_the_applied_radius() {
         {"command": "solid.box", "params": {"length": 20, "width": 16, "height": 10}},
         {"command": "solid.box", "params": {"corner": [-1, 5, 5], "length": 22, "width": 6, "height": 6, "operation": "cut"}}
     ]));
-    let edges: Vec<Sel> = [Vec3::new(10.0, 5.0, 5.0), Vec3::new(10.0, 11.0, 5.0)]
-        .into_iter()
-        .map(|p| edge(&app, p))
-        .collect();
+    let edges: Vec<Sel> = [Vec3::new(10.0, 5.0, 5.0), Vec3::new(10.0, 11.0, 5.0)].into_iter().map(|p| edge(&app, p)).collect();
     let mut d = start(&mut app, edges, "solid.fillet");
     if let Kind::Fillet { radius, .. } = &mut d.kind {
         *radius = "3.5 mm".into();

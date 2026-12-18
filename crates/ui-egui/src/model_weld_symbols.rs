@@ -16,7 +16,6 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Weak};
 
-use solidcraft_values::Vec3;
 use egui::{FontId, Stroke, vec2};
 use solidcraft_engine::doc::weld::{WeldRecord, WeldSettings};
 use solidcraft_engine::doc::weld_symbol_place::{Resolved, Tie, weld_tie};
@@ -24,6 +23,7 @@ use solidcraft_engine::doc::{Document, ModelState};
 use solidcraft_engine::kernel::Body;
 use solidcraft_feature_weld::symbol_drawing as weld;
 use solidcraft_theme::Tokens;
+use solidcraft_values::Vec3;
 
 use crate::SolveApp;
 use crate::viewport::Proj;

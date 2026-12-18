@@ -8,8 +8,8 @@
 //! (`in_3d: false`), lifted back onto `basis` so its view-plane projection matches the crossing.
 //! Parallel lines (in 3D or in the view) and skew lines with one seen end-on are refused.
 
-use solidcraft_values::{Plane, Vec2, Vec3};
 use solidcraft_math::prelude::*;
+use solidcraft_values::{Plane, Vec2, Vec3};
 
 use crate::{Refused, Result};
 

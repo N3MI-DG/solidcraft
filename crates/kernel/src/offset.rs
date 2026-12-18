@@ -2,10 +2,10 @@
 //! continue a chosen face on the same surface (a hole's wall stored in halves). Moving faces
 //! along their normals (offset faces, shell, draft) is scx's (`crate::offset_backend`).
 
-use solidcraft_math::det::DetMath as _;
 use scx_brep::{EdgeShape, Face, FaceSide};
 use scx_surface::Surface as XSurface;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath as _;
 use solidcraft_values::Vec3;
 
 use crate::body::Body;
@@ -167,7 +167,9 @@ pub fn with_same_surface(b: &Body, chosen: &[usize]) -> Vec<usize> {
             let mine = edges.get(i).map(Vec::as_slice).unwrap_or(&[]);
             let joins = out.iter().any(|j| {
                 edges.get(*j).is_some_and(|theirs| {
-                    theirs.iter().any(|e| mine.binary_search(e).is_ok() && (keep.is_empty() || !crate::heal::on_split_line(&edge_points(b, *e), keep)))
+                    theirs
+                        .iter()
+                        .any(|e| mine.binary_search(e).is_ok() && (keep.is_empty() || !crate::heal::on_split_line(&edge_points(b, *e), keep)))
                 }) && same_pair(i, *j)
             });
             if joins {

@@ -17,12 +17,12 @@
 #![forbid(unsafe_code)]
 
 use solidcraft_kernel_api::history::{Change, EdgeOrigin, FaceOrigin, FaceProv, Side};
-use solidcraft_kernel_api::{Plane, Region2, Seg2, Vec3};
 use solidcraft_kernel_api::{
-    BackendError, BackendId, BoolOp, ClassifiedPoint, ExtrudeSides, FaceHit, HeldBody, HeldCurve, HeldCurveKind,
-    HeldEdge, HeldFace, HeldHistory, HeldKernel, HeldLoop, HeldMass, HeldMesh, HeldPlane, HeldRegion, HeldShell, HeldSplitTool, HeldSurface,
-    HeldTopology, NeutralBody, Primitive, StoredBody, UnitNormal, Validity,
+    BackendError, BackendId, BoolOp, ClassifiedPoint, ExtrudeSides, FaceHit, HeldBody, HeldCurve, HeldCurveKind, HeldEdge, HeldFace, HeldHistory,
+    HeldKernel, HeldLoop, HeldMass, HeldMesh, HeldPlane, HeldRegion, HeldShell, HeldSplitTool, HeldSurface, HeldTopology, NeutralBody, Primitive,
+    StoredBody, UnitNormal, Validity,
 };
+use solidcraft_kernel_api::{Plane, Region2, Seg2, Vec3};
 
 /// The probe kernel's name.
 pub const NAME: &str = "probe";
@@ -177,7 +177,13 @@ impl ProbeBox {
             description: Vec::new(),
             bodies: vec![n::Body { id: "b".into(), name: None, kind: n::BodyKind::Solid, regions: vec!["r".into()], placement: None }],
             regions: vec![n::Region { id: "r".into(), body: "b".into(), shells: vec!["s".into()] }],
-            shells: vec![n::Shell { id: "s".into(), region: "r".into(), faces: (0..6).map(face).collect(), wire_edges: Vec::new(), free_vertices: Vec::new() }],
+            shells: vec![n::Shell {
+                id: "s".into(),
+                region: "r".into(),
+                faces: (0..6).map(face).collect(),
+                wire_edges: Vec::new(),
+                free_vertices: Vec::new(),
+            }],
             faces: Vec::new(),
             loops: Vec::new(),
             coedges: Vec::new(),
@@ -205,12 +211,15 @@ impl ProbeBox {
             let (origin, x, y) = self.plane(f);
             let normal = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
             let (surface, lp) = (format!("p{}", face_id(f)), format!("l{}", face_id(f)));
-            model.surfaces.push(n::Surface { id: surface.clone(), carrier: n::SurfaceCarrier::Plane { frame: n::Frame { origin, axis: normal, x } } });
+            model
+                .surfaces
+                .push(n::Surface { id: surface.clone(), carrier: n::SurfaceCarrier::Plane { frame: n::Frame { origin, axis: normal, x } } });
             let c = face_corners(f);
             let mut ring = Vec::with_capacity(4);
             for k in 0..4 {
                 let (p, q) = (c[k], c[(k + 1) % 4]);
-                let e = all.iter().position(|e| *e == [p, q] || *e == [q, p]).ok_or_else(|| BackendError::Failed("a face side with no edge".into()))?;
+                let e =
+                    all.iter().position(|e| *e == [p, q] || *e == [q, p]).ok_or_else(|| BackendError::Failed("a face side with no edge".into()))?;
                 let id = format!("c{}_{k}", face_id(f));
                 let sense = if all.get(e).is_some_and(|x| x[0] == p) { n::Sense::Forward } else { n::Sense::Reversed };
                 model.coedges.push(n::Coedge { id: id.clone(), owner_loop: lp.clone(), edge: edge(e), sense, pcurve: None });
@@ -226,11 +235,7 @@ impl ProbeBox {
                 tolerance: Some(TOLERANCE),
             });
         }
-        Ok(NeutralBody {
-            model,
-            faces: (0..6).map(|f| (face_id(f), face(f))).collect(),
-            edges: (0..12).map(|e| (edge_id(e), edge(e))).collect(),
-        })
+        Ok(NeutralBody { model, faces: (0..6).map(|f| (face_id(f), face(f))).collect(), edges: (0..12).map(|e| (edge_id(e), edge(e))).collect() })
     }
 }
 

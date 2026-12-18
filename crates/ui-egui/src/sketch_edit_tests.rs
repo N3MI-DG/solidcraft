@@ -2342,8 +2342,8 @@ fn finish_sketch_drops_a_spline_with_fewer_than_two_points() {
 #[test]
 fn a_refused_spline_keeps_the_sketch_open_with_its_points() {
     use crate::scenario::Harness;
-    use solidcraft_values::Vec2;
     use serde_json::json;
+    use solidcraft_values::Vec2;
 
     let mut h = Harness::new();
     h.app.home.open = false;

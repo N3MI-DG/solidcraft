@@ -520,8 +520,12 @@ pub fn cubic_contains(source: &Seg2, piece: &Seg2) -> Result<bool, AffineRefused
         return Ok(false);
     };
     let segment = |(p0, p1, p2, p3): (Vec2, Vec2, Vec2, Vec2)| {
-        finite(&[p0.x, p0.y, p1.x, p1.y, p2.x, p2.y, p3.x, p3.y])
-            .then(|| scx_planar::Segment::Cubic { start: pt(p0), c1: pt(p1), c2: pt(p2), end: pt(p3) })
+        finite(&[p0.x, p0.y, p1.x, p1.y, p2.x, p2.y, p3.x, p3.y]).then(|| scx_planar::Segment::Cubic {
+            start: pt(p0),
+            c1: pt(p1),
+            c2: pt(p2),
+            end: pt(p3),
+        })
     };
     let (Some(source), Some(piece)) = (segment(s), segment(c)) else {
         return Err(not_finite());
@@ -546,8 +550,12 @@ pub fn conic_contains(source: &Seg2, piece: &Seg2) -> Result<bool, AffineRefused
         return Ok(false);
     };
     let segment = |(a, apex, b, w): (Vec2, Vec2, Vec2, f64)| {
-        (finite(&[a.x, a.y, apex.x, apex.y, b.x, b.y, w]) && w > 0.0)
-            .then(|| scx_planar::Segment::Conic { start: pt(a), apex: pt(apex), end: pt(b), weight: w })
+        (finite(&[a.x, a.y, apex.x, apex.y, b.x, b.y, w]) && w > 0.0).then(|| scx_planar::Segment::Conic {
+            start: pt(a),
+            apex: pt(apex),
+            end: pt(b),
+            weight: w,
+        })
     };
     let (Some(source), Some(piece)) = (segment(s), segment(c)) else {
         return Err(not_finite());

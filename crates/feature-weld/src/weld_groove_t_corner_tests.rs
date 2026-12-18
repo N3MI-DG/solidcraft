@@ -309,9 +309,8 @@ fn a_stem_bevel_drifting_past_the_tolerance_is_refused_with_or_without_a_fillet(
     let wedge = Loop2::polygon(&[Vec2::new(-5.0, -5.0), Vec2::new(13.0, -5.0), Vec2::new(-5.0, 13.0)]);
     let wedge = extrude_planar_regions(&tilted, &[Region2 { outer: wedge, holes: Vec::new() }], -10.0, 140.0).unwrap();
     let stem = boolean(&block, &wedge, BoolOp::Cut).unwrap().unwrap();
-    let bevel: Vec<usize> = (0..stem.face_count())
-        .filter(|&f| stem.face_plane_normal(f).unwrap().is_some_and(|n| n.value[0] < -0.5 && n.value[1] < -0.5))
-        .collect();
+    let bevel: Vec<usize> =
+        (0..stem.face_count()).filter(|&f| stem.face_plane_normal(f).unwrap().is_some_and(|n| n.value[0] < -0.5 && n.value[1] < -0.5)).collect();
     assert_eq!(bevel.len(), 1, "{bevel:?}");
     let top = facing(&through, UP);
     let [t, s] = t_picks(&through, &stem, &top, &bevel);

@@ -42,7 +42,11 @@ fn step_probe() {
     drop(bytes);
     let ex = parsed.exchange;
     // As SolidCraft's import reads it (step_in: each file to its own stated accuracy, healing on).
-    let opts = scx_step::ReadOptions::default().assuming_units(scx_p21::units::Units::default()).closing_gaps().proving_to(scx_step::ProvedTo::Source).healing();
+    let opts = scx_step::ReadOptions::default()
+        .assuming_units(scx_p21::units::Units::default())
+        .closing_gaps()
+        .proving_to(scx_step::ProvedTo::Source)
+        .healing();
     let read = scx_step::read(&ex, &opts).unwrap();
     let bodies: Vec<&scx_step::ImportedBody> = read.bodies.iter().filter(|b| only.as_ref().is_none_or(|o| o.contains(&b.entity))).collect();
     eprintln!("read: {} bodies, {} skipped; probing {}", read.bodies.len(), read.skipped.len(), bodies.len());

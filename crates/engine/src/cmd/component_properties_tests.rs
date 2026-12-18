@@ -1,8 +1,8 @@
 use crate::Session;
-use solidcraft_math::det::DetMath;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::{Vec2, Vec3};
 
 fn run(s: &mut Session, cmd: &str, params: Value) -> Value {

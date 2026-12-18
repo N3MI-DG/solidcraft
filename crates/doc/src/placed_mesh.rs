@@ -1,11 +1,11 @@
 //! Reference triangles belong to a definition, even while its occurrences move. Keep one lazy
 //! source mesh and map it into each pose; retain the exact placed B-rep separately in ModelBody.
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::sync::{Arc, OnceLock};
 
-use solidcraft_geom::Mesh;
 use scx_tess_model::TessPlan;
+use solidcraft_geom::Mesh;
 use solidcraft_kernel::{self as kernel, Body};
 use solidcraft_values::Vec3;
 
@@ -540,7 +540,6 @@ pub(super) fn kept_sampled(cells: &SampledCells, q: crate::display_quality::Disp
     }
 }
 
-
 /// The refinement steps of a body whose sampled display failed or took past its budget, by
 /// display quality: the least such step at each (0: none). Behaviour decision 45.
 pub(super) type RefineRefused = Arc<[std::sync::atomic::AtomicU8; 4]>;
@@ -741,15 +740,13 @@ mod within {
             return SampledWithin::OverBudget;
         };
         match std::mem::replace(&mut *h, Handoff::Left) {
-            Handoff::Done(made) => {
-                match made {
-                    Ok(made) => SampledWithin::Made(made),
-                    Err(e) => {
-                        log::info!("{name} (part {part}): {what} was not made ({e}); {instead}");
-                        SampledWithin::None
-                    }
+            Handoff::Done(made) => match made {
+                Ok(made) => SampledWithin::Made(made),
+                Err(e) => {
+                    log::info!("{name} (part {part}): {what} was not made ({e}); {instead}");
+                    SampledWithin::None
                 }
-            }
+            },
             _ => {
                 // Left to end on its own, and counted until it ends. Kept late: noted before the
                 // worker can see it left (this holds the handoff), and asked to stop at the late
@@ -1676,7 +1673,10 @@ mod tests {
         assert!(!Arc::ptr_eq(&reference, sampled.drawing_mesh()));
         let later = ModelBody::new("Later".into(), kernel::sphere(Vec3::ZERO, 6.).unwrap(), 1);
         let _ = later.mesh();
-        assert!(Arc::ptr_eq(&later.plan_mesh_at(q).unwrap(), later.sampled_display_made(q).unwrap().drawing_mesh()), "made after the reference mesh, still sampled");
+        assert!(
+            Arc::ptr_eq(&later.plan_mesh_at(q).unwrap(), later.sampled_display_made(q).unwrap().drawing_mesh()),
+            "made after the reference mesh, still sampled"
+        );
         let placed = {
             let m = crate::rigid(Vec3::new(20., 0., 0.), Vec3::ZERO, Vec3::Z, 0.0);
             let mut p = ModelBody::new("Copy".into(), body.body.clone(), 1);
@@ -1702,7 +1702,8 @@ mod tests {
         let quick = ModelBody::new("Quick".into(), kernel::sphere(Vec3::ZERO, 6.).unwrap(), 1);
         assert!(matches!(quick.sampled_display_within(q, std::time::Duration::from_secs(120)), SampledWithin::Made(_)));
         assert!(quick.sampled_display_made(q).is_some(), "kept");
-        let stuck: Vec<ModelBody> = (0..=MAX_ABANDONED).map(|i| ModelBody::new(format!("Stuck{i}"), kernel::sphere(Vec3::ZERO, 6.).unwrap(), 1)).collect();
+        let stuck: Vec<ModelBody> =
+            (0..=MAX_ABANDONED).map(|i| ModelBody::new(format!("Stuck{i}"), kernel::sphere(Vec3::ZERO, 6.).unwrap(), 1)).collect();
         let held: Vec<_> = stuck.iter().map(hold_sampled_display_for_tests).collect();
         let before = abandoned_sampled_displays();
         let outcomes: Vec<_> = stuck.iter().map(|b| b.sampled_display_within(q, budget)).collect();
@@ -1923,7 +1924,8 @@ mod tests {
         let m = crate::rigid(Vec3::new(10., 20., 30.), Vec3::ZERO, Vec3::Z, 0.7);
         let mut copy = ModelBody::new("Copy".into(), kernel::transform_matrix(&source.body, m).unwrap(), 1);
         copy.mesh_placement = Some(Arc::new(PlacedMesh::new(&source, &m).unwrap()));
-        let stuck: Vec<ModelBody> = (0..MAX_ABANDONED).map(|i| ModelBody::new(format!("Full{i}"), kernel::sphere(Vec3::ZERO, 6.).unwrap(), 1)).collect();
+        let stuck: Vec<ModelBody> =
+            (0..MAX_ABANDONED).map(|i| ModelBody::new(format!("Full{i}"), kernel::sphere(Vec3::ZERO, 6.).unwrap(), 1)).collect();
         let held: Vec<_> = stuck.iter().map(hold_sampled_display_for_tests).collect();
         for b in &stuck {
             let _ = b.sampled_display_within(q, budget);

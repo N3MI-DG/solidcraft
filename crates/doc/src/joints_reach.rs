@@ -2,14 +2,14 @@
 //! point of it reaches a target (and an axis of it points a given way), every value within its
 //! limits, motion links followed, and the closed loops those values are in kept closed.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::f64::consts::{PI, TAU};
 
-use solidcraft_values::Vec3;
 use solidcraft_sketch::linalg;
+use solidcraft_values::Vec3;
 
 use super::{
     Assembly, Held, JointKind, MAX_CLOSING, MAX_LOOP_VALUES, MAX_LOOP_WORK, MAX_LOOPS, Solution, Tree, Values, apply_links, bounded_step, build,

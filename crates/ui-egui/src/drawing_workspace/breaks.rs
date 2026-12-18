@@ -2,7 +2,6 @@
 //! engine command. Completed pairs remain while the tool takes another pair. Escape and Finish
 //! discard the pending pick. The scene's accepted frame owns all pick and marker geometry.
 
-use solidcraft_values::Vec2;
 use egui::Stroke;
 use serde_json::json;
 use solidcraft_engine::doc::drawing::view::ViewBreaks;
@@ -12,6 +11,7 @@ use solidcraft_engine::geom::drawing_break::Band;
 use solidcraft_engine::geom::paper::ObjectKind;
 use solidcraft_feature_drawing::view_break::same_shortening_axis;
 use solidcraft_theme::Tokens;
+use solidcraft_values::Vec2;
 
 use crate::SolveApp;
 use crate::drawing_sheet_page::{OnScreen, active_sheet};

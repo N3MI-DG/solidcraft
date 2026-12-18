@@ -5,11 +5,11 @@
 use std::f64::consts::PI;
 use std::sync::Arc;
 
+use solidcraft_geom::PlaneGeom as _;
 use solidcraft_kernel::history::FaceOrigin;
+use solidcraft_kernel::scx::{NAME, ScxKernel};
 use solidcraft_kernel::{Body, BoolOp, SplitTool, held_kernel};
 use solidcraft_kernel_api::{Plane, Seg2, Vec2, Vec3};
-use solidcraft_kernel::scx::{NAME, ScxKernel};
-use solidcraft_geom::PlaneGeom as _;
 
 fn close(a: f64, b: f64) -> bool {
     (a - b).abs() <= 1e-6 * b.abs().max(1.0)

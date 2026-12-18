@@ -591,7 +591,9 @@ fn transform(app: &mut SolveApp, ctx: &egui::Context) {
         .points
         .iter()
         .zip(&targets.weights)
-        .map(|(&point, &weight)| crate::forms_prototype::form_queries::transform::numeric(point, center, dirs, t, r, s, weight).map(|p| [p.x, p.y, p.z]))
+        .map(|(&point, &weight)| {
+            crate::forms_prototype::form_queries::transform::numeric(point, center, dirs, t, r, s, weight).map(|p| [p.x, p.y, p.z])
+        })
         .collect();
     let Some(positions) = positions else {
         app.set_status(tr!(app, "forms.prototype.invalid_number").to_owned(), true);

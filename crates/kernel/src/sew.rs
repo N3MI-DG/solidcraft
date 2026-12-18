@@ -11,8 +11,8 @@
 //! meeting along one geometric edge give the edge once for each wedge of material, which scx
 //! keeps as one edge of four uses.
 
-use solidcraft_math::det::DetMath as _;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -1125,7 +1125,8 @@ fn assemble_as(
             asm.add_face(AsmFace { entity: fi as u64, shell, surface: f.surface.clone(), natural: f.forward, bounds, points: Vec::new() });
         }
         let (body, said) = asm.finish(cx).map_err(|e| failed(&e))?;
-        let turned = said.notes.iter().filter_map(|n| if let Note::TurnedShell { shell } = n { usize::try_from(*shell).ok() } else { None }).collect();
+        let turned =
+            said.notes.iter().filter_map(|n| if let Note::TurnedShell { shell } = n { usize::try_from(*shell).ok() } else { None }).collect();
         let mut faces = vec![None; parts.faces.len()];
         for (key, id) in &said.faces {
             if let Some(slot) = usize::try_from(*key).ok().and_then(|k| faces.get_mut(k)) {

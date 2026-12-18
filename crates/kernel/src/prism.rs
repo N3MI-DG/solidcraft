@@ -53,10 +53,10 @@ pub struct RegionWithHistory {
 
 /// SolidCraft's profile values as scx's loose and checked profiles, and back.
 pub(crate) mod loose {
-    use solidcraft_math::det::DetMath as _;
     use scx_num::frame::Sense;
     use scx_num::vector2d::Point2;
     use scx_planar::Segment;
+    use solidcraft_math::det::DetMath as _;
     use solidcraft_values::{Loop2, Region2, Seg2, Vec2};
 
     use crate::{KernelError, Result};
@@ -78,9 +78,7 @@ pub(crate) mod loose {
             Seg2::Conic { a, apex, b, w } => scx_profile::Seg2::Conic { a: p(a), apex: p(apex), b: p(b), w },
             Seg2::Bezier { n, p: ctrl } => {
                 let pts: Vec<Point2> = ctrl.iter().take(usize::from(n) + 1).map(|q| p(*q)).collect();
-                scx_profile::Seg2::Bezier(
-                    scx_profile::Bezier::new(&pts).map_err(|e| KernelError::Invalid(format!("profile Bézier: {e}")))?,
-                )
+                scx_profile::Seg2::Bezier(scx_profile::Bezier::new(&pts).map_err(|e| KernelError::Invalid(format!("profile Bézier: {e}")))?)
             }
         })
     }
@@ -335,12 +333,7 @@ pub fn planar_regions_boolean_with_history(a: &[Region2], b: &[Region2], op: Boo
                 let (region, counts) = loose::region_from_counted(&p.region)?;
                 let src = p.sources.as_ref();
                 let outer = entries(src.map(|s| &s.outer), counts.first().map_or(&[][..], |c| &c[..]));
-                let holes = counts
-                    .iter()
-                    .skip(1)
-                    .enumerate()
-                    .map(|(h, c)| entries(src.and_then(|s| s.holes.get(h)), c))
-                    .collect();
+                let holes = counts.iter().skip(1).enumerate().map(|(h, c)| entries(src.and_then(|s| s.holes.get(h)), c)).collect();
                 Ok(RegionWithHistory { region, outer, holes })
             })
             .collect()
@@ -413,7 +406,8 @@ pub fn planar_faces_on(body: &Body, plane: &Plane, tolerance: f64) -> Result<Vec
         .ok_or_else(|| KernelError::Invalid(format!("planar faces on a plane: a tolerance of {tolerance} mm is not a length")))?;
     let brep = body.scx()?;
     let held = body.scx_held()?;
-    let faces = scx_boolean::planar_faces_on(brep, &scx_plane(plane)?, tol).map_err(|e| KernelError::Failed(format!("planar faces on a plane: {e}")))?;
+    let faces =
+        scx_boolean::planar_faces_on(brep, &scx_plane(plane)?, tol).map_err(|e| KernelError::Failed(format!("planar faces on a plane: {e}")))?;
     let mut out = Vec::with_capacity(faces.len());
     for f in faces {
         let Some(outward) = f.outward else { continue };
@@ -450,7 +444,8 @@ pub fn parallel_faces(body: &Body, plane: &Plane) -> Result<solidcraft_kernel_ap
                 if up.abs() >= 1.0 - 1e-9 {
                     let o = p.frame().origin();
                     let level = (solidcraft_values::Vec3::new(o.x, o.y, o.z) - plane.origin).dot(n);
-                    let index = held.ids().face_index(face.id()).ok_or_else(|| KernelError::Internal("parallel faces: a face not in the body".into()))?;
+                    let index =
+                        held.ids().face_index(face.id()).ok_or_else(|| KernelError::Internal("parallel faces: a face not in the body".into()))?;
                     // The face's outward side, not its surface's normal (a boolean keeps a face on
                     // a surface facing the other way).
                     let on = planar_faces_on(body, &plane.offset(level), tolerance)?;
@@ -483,8 +478,8 @@ pub fn plane_section_regions(body: &Body, plane: &Plane, tolerance: f64) -> Resu
     let _ = tolerance;
     let brep = body.scx()?;
     let p = scx_plane(plane)?;
-    let regions = crate::scx::with_cx(|cx| scx_boolean::plane_section_regions(brep, &p, cx))
-        .map_err(|e| KernelError::Failed(format!("plane section: {e}")))?;
+    let regions =
+        crate::scx::with_cx(|cx| scx_boolean::plane_section_regions(brep, &p, cx)).map_err(|e| KernelError::Failed(format!("plane section: {e}")))?;
     regions.iter().map(loose::region_from).collect()
 }
 
@@ -690,8 +685,8 @@ pub fn extrude_planar_regions(plane: &Plane, regions: &[Region2], start: f64, en
 #[allow(clippy::unwrap_used, clippy::panic)]
 mod planar_tests {
     use super::*;
-    use solidcraft_values::Loop2;
     use solidcraft_math::det::DetMath;
+    use solidcraft_values::Loop2;
     #[test]
     fn single_prism_intersection_uses_common_height_in_both_orders() {
         for k in [1.0, 0.05] {

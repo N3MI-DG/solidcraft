@@ -2,10 +2,10 @@
 //! corners of a constrained rectangle, several corners at once, and radii too large for the
 //! corner (a clear error that leaves the sketch as it was).
 
-use solidcraft_math::det::DetMath;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_sketch::CurveKind;
 use solidcraft_values::Vec2;
 
@@ -969,9 +969,7 @@ fn a_fillet_where_a_line_runs_on_smoothly_into_a_conic_is_refused() {
 /// the order the corner names them.
 #[test]
 fn a_chamfer_cuts_a_corner_with_a_curved_side_exactly() {
-    let on = |q: Vec2, segs: &[solidcraft_values::Seg2]| {
-        segs.iter().map(|g| g.point_at(g.closest_param(q)).dist(q)).fold(f64::INFINITY, f64::min)
-    };
+    let on = |q: Vec2, segs: &[solidcraft_values::Seg2]| segs.iter().map(|g| g.point_at(g.closest_param(q)).dist(q)).fold(f64::INFINITY, f64::min);
     // (how the curved side is drawn, its kind once cut, chamfer command and distances)
     let fit = |s: &mut Session| {
         curves(&run(s, "sketch.spline.fit_point", json!({"points": [[0, 0], [10, 5], [20, -3], [30, 4], [40, 0]], "connect": false})))[0].clone()
@@ -1096,9 +1094,7 @@ fn a_fit_point_spline_side_is_rounded_exactly() {
     let si = after.curve_index(&sp).unwrap();
     assert!(matches!(after.curves[si].kind, solidcraft_sketch::CurveKind::Spline { control: true, .. }), "{:?}", after.curves[si].kind);
     let kept = after.exact_segs(si).unwrap();
-    let on = |q: Vec2, segs: &[solidcraft_values::Seg2]| {
-        segs.iter().map(|g| g.point_at(g.closest_param(q)).dist(q)).fold(f64::INFINITY, f64::min)
-    };
+    let on = |q: Vec2, segs: &[solidcraft_values::Seg2]| segs.iter().map(|g| g.point_at(g.closest_param(q)).dist(q)).fold(f64::INFINITY, f64::min);
     for g in &kept {
         for k in 0..=40 {
             let q = g.point_at(k as f64 / 40.0);

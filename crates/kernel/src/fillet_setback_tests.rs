@@ -54,7 +54,11 @@ fn a_setback_off_the_rounded_corner_is_refused_or_noted() {
     assert!((m.volume - plain.volume).abs() < 1e-9 * plain.volume, "{} vs {}", m.volume, plain.volume);
     assert_eq!((m.faces, m.edges, m.vertices), (plain.faces, plain.edges, plain.vertices));
     let whole = corner_case(Some(20.0));
-    assert!(matches!(whole.as_ref().map_err(KernelError::peeled), Err(KernelError::TooLarge(_))), "{:?}", whole.map(|b| crate::measure(&b).map(|m| m.volume)));
+    assert!(
+        matches!(whole.as_ref().map_err(KernelError::peeled), Err(KernelError::TooLarge(_))),
+        "{:?}",
+        whole.map(|b| crate::measure(&b).map(|m| m.volume))
+    );
 }
 
 /// A setback that does not reach past where the corner's rounds meet without one (on faces square
@@ -66,7 +70,9 @@ fn a_setback_off_the_rounded_corner_is_refused_or_noted() {
 fn a_setback_not_past_the_radius_is_refused_naming_the_least() {
     for s in [2.0, 5.0] {
         match corner_case(Some(s)).map_err(|e| e.into_parts().0) {
-            Err(KernelError::Invalid(why)) => assert!(why.contains("setback must be more than 5 mm") && why.contains("contact lines meet 5 mm from it"), "{why}"),
+            Err(KernelError::Invalid(why)) => {
+                assert!(why.contains("setback must be more than 5 mm") && why.contains("contact lines meet 5 mm from it"), "{why}")
+            }
             other => panic!("setback {s}: {:?}", other.map(|b| b.face_count())),
         }
     }

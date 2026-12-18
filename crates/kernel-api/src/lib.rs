@@ -51,19 +51,22 @@ pub mod topology;
 pub use affine::{AffineRefused, AxisRefusal, LoopPlacement, Matrix, OffsetQuad, SignedArea, SquareFaceLevel};
 pub use curves::{CurveRefused, CurveSample};
 pub use developables::DevelopRefused;
-pub use exchange::{StepRefused};
-pub use held::{Certainty, Rigor};
-pub use held::{EdgeTaper, HeldBody, HeldCurve, HeldCurveKind, HeldEdge, HeldFace, HeldHistory, HeldKernel, HeldLoop, HeldMass, HeldMesh, HeldMorph, HeldPlane, HeldRegion, HeldShell, HeldSplitTool, HeldSurface, HeldTopology, RadiusLaw, StoredBody, Validity};
+pub use exchange::StepRefused;
 pub use handover::{HandedOver, Handover, NeutralBody, StepBody, hand_over, hand_to};
+pub use held::{Certainty, Rigor};
+pub use held::{
+    EdgeTaper, HeldBody, HeldCurve, HeldCurveKind, HeldEdge, HeldFace, HeldHistory, HeldKernel, HeldLoop, HeldMass, HeldMesh, HeldMorph, HeldPlane,
+    HeldRegion, HeldShell, HeldSplitTool, HeldSurface, HeldTopology, RadiusLaw, StoredBody, Validity,
+};
 pub use modelling::{
     Axis2, BoolOp, ChamferSide, DraftCorner, EndChamfer, ExtrudeSides, FilletOverflow, FilletTurn, OneCurve, Primitive, RevolveSides, SpaceSeg,
     SplitTool, SweptCurve, Taper, TrimKeep, UntrimHoles,
 };
-pub use planar::{PlanarRefused};
+pub use planar::PlanarRefused;
 pub use points::{ClassifiedPoint, Distance, PointNormalFace, PointSetSummary, PointsRefused, UnitNormal};
 pub use probe::{BodyProbe, PointMaterial, ProbeHit, SplineNet, WallQuery, WallRun, WallScan, WallVerdict};
 pub use profiles::{ProfileCurve, ProfileRefused};
-pub use projection::{ProjectionRefused};
+pub use projection::ProjectionRefused;
 pub use query::{
     AxialExtent, FaceHit, FaceSurfaceSample, MembersClosest, OffsetWall, OutlineStretch, QueryRefused, SurfacePoint, TrimmedFace, WallLimits,
     WallRelation, WallSide,

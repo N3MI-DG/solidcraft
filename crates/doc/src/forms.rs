@@ -3066,7 +3066,9 @@ mod tests {
         assert_eq!(report.patch_roots, prepared.face_owners);
         let frame = SelectionFrames::from_faces(&saved, &fitted).faces[&face];
         let (point, du, dv) = prepared.surface.derivs([0.5, 0.5]).unwrap();
-        assert!(point.is_finite() && crate::kernel::services::form_affine::proper_axes(frame.map(|v| scx_num::vector3d::Vec3::new(v.x, v.y, v.z)), 1e-12));
+        assert!(
+            point.is_finite() && crate::kernel::services::form_affine::proper_axes(frame.map(|v| scx_num::vector3d::Vec3::new(v.x, v.y, v.z)), 1e-12)
+        );
         let normal = du.cross(dv).normalized().unwrap();
         assert!(frame[0].dist(du.normalized().unwrap()) < 1e-12);
         assert!(frame[2].dist(normal) < 1e-12);

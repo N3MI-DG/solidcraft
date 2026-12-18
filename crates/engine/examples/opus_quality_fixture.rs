@@ -1,12 +1,12 @@
 //! Prepare an explicitly shaded OPUS copy and physical CPU/GPU reference setups.
 //! No render is started. Geometry and the original OPUS Master setup are retained.
-use solidcraft_math::det::DetMath;
 use serde_json::{Value, json};
 use solidcraft_engine::{
     Session,
     doc::{Document, FeatureKind, MeshData, render_settings::RenderSetup},
 };
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec3;
 use std::{error::Error, fs, path::PathBuf, sync::Arc};
 

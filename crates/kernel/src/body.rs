@@ -134,7 +134,9 @@ impl Body {
         let size = match scx {
             Some(b) => b.brep().span(),
             // Another kernel's body: the box its kernel gives, so its size needs no handover.
-            None => held.as_deref().and_then(HeldBody::bounds).map_or(0.0, |[lo, hi]| Vec3::new(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]).length()),
+            None => {
+                held.as_deref().and_then(HeldBody::bounds).map_or(0.0, |[lo, hi]| Vec3::new(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]).length())
+            }
         };
         Body {
             held,
@@ -681,7 +683,6 @@ pub struct FaceInfo {
     pub plane_normal: Option<Vec3>,
 }
 
-
 /// How closely [`Body::mesh`] follows the exact surfaces, and the facet angle a viewport draws
 /// at: scx's tessellator's own.
 pub use scx_tess::{DISPLAY_ANGLE, MeshTolerance};
@@ -890,8 +891,6 @@ fn same_shared<T: PartialEq>(a: &Option<std::sync::Arc<T>>, b: &Option<std::sync
     }
 }
 
-
-
 /// The largest normal angle and curvature jump along one seam ([`Body::seam_extremes`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SeamExtreme {
@@ -916,7 +915,6 @@ pub struct SeamExtremes {
     /// Seams between two faces of which no station measured, by edge index.
     pub unmeasured: Vec<usize>,
 }
-
 
 /// Where a ray first meets a body ([`Body::fire_ray`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -966,7 +964,6 @@ pub enum SurfaceKind {
     /// A B-spline or NURBS surface, or a revolution of a spline.
     Freeform,
 }
-
 
 /// Boundary samples per curve piece of the faces' trims when a body is prepared for its outline
 /// ([`Body::outline_prepared`]).
@@ -1565,13 +1562,13 @@ impl Body {
     /// The faces the ray from `origin` along `dir` crosses, nearest first, as scx picks them.
     fn face_picks(&self, origin: Vec3, dir: Vec3) -> Result<Vec<(FaceId, Point3, f64)>> {
         let b = self.scx()?;
-        let d = dir.normalized().filter(|_| origin.is_finite()).ok_or_else(|| {
-            KernelError::Invalid(format!("ray: the origin {origin} and direction {dir} must be finite, the direction not zero"))
-        })?;
+        let d = dir
+            .normalized()
+            .filter(|_| origin.is_finite())
+            .ok_or_else(|| KernelError::Invalid(format!("ray: the origin {origin} and direction {dir} must be finite, the direction not zero")))?;
         let (mut budget, stop) = work();
         let zone = b.resolution().zone();
-        let picked =
-            scx_bodyq::pick(b, xp(origin), xv(d), EntityKind::Face, zone, &mut budget, &stop).map_err(|e| bodyq_error("ray", e))?;
+        let picked = scx_bodyq::pick(b, xp(origin), xv(d), EntityKind::Face, zone, &mut budget, &stop).map_err(|e| bodyq_error("ray", e))?;
         let mut hits: Vec<(FaceId, Point3, f64)> = picked
             .into_iter()
             .filter(|p| p.distance <= zone.mm() && p.depth.is_finite())
@@ -1601,7 +1598,9 @@ impl Body {
         let Some(ids) = self.ids() else { return EdgeLines::default() };
         let chord = (self.size() * 1e-3).max(1e-4);
         let sampler = self.edge_sampler(chord);
-        EdgeLines(ids.edges.iter().enumerate().filter_map(|(i, &e)| self.edge_points_by(e, chord, sampler.as_ref()).ok().map(|pts| (i, pts))).collect())
+        EdgeLines(
+            ids.edges.iter().enumerate().filter_map(|(i, &e)| self.edge_points_by(e, chord, sampler.as_ref()).ok().map(|pts| (i, pts))).collect(),
+        )
     }
 
     /// The face of `self` nearest `p` and its exact distance, or `None` for a mesh body or empty body.
@@ -1661,8 +1660,7 @@ impl Body {
         let mut out = Vec::new();
         for face in b.faces_meeting(reach_box) {
             let Some(index) = self.face_index(face.id()) else { continue };
-            let near = scx_bodyq::closest_to_point(b, &[face.id()], &[], xp(p), &mut budget, &stop)
-                .map_err(|e| bodyq_error("face at point", e))?;
+            let near = scx_bodyq::closest_to_point(b, &[face.id()], &[], xp(p), &mut budget, &stop).map_err(|e| bodyq_error("face at point", e))?;
             if let Some(n) = near {
                 out.push((index, n.distance.mm()));
             }
@@ -1885,7 +1883,6 @@ impl Body {
         self
     }
 
-
     /// Display colour from an imported file.
     pub fn color(&self) -> Option<[f32; 3]> {
         self.color
@@ -1978,7 +1975,6 @@ impl Body {
         self.regularization_protected |= self.paint().is_some_and(|paint| !paint.faces.is_empty());
         self
     }
-
 
     /// Error for operations that need a B-rep.
     pub fn require_brep(&self, what: &str) -> Result<()> {
@@ -2538,9 +2534,8 @@ impl Body {
         let tol = (size * 1e-6).max(1e-9);
         let chord = (size * 1e-3).max(1e-4);
         // An edge's chord: a thousandth of its own box, at most the body's.
-        let edge_chord = |e: EdgeId| {
-            body.edge(e).and_then(|e| e.bounding_box()).map_or(chord, |b| chord.min(((b.max() - b.min()).length() * 1e-3).max(1e-9)))
-        };
+        let edge_chord =
+            |e: EdgeId| body.edge(e).and_then(|e| e.bounding_box()).map_or(chord, |b| chord.min(((b.max() - b.min()).length() * 1e-3).max(1e-9)));
         let mut crossed = Vec::new();
         for (fi, face) in body.faces().enumerate() {
             let Some(plane) = self.planar_face(fi) else { continue };
@@ -2976,11 +2971,20 @@ impl Body {
     /// # Errors
     /// An index past either body's faces, inputs not finite, a zero `along`, a `tol` not finite
     /// and positive, a mesh body, and scx's refusals.
-    pub fn nearest_in_section(&self, face: usize, other: &Body, other_face: usize, origin: [f64; 3], along: [f64; 3], tol: f64) -> Result<SectionNearest> {
+    pub fn nearest_in_section(
+        &self,
+        face: usize,
+        other: &Body,
+        other_face: usize,
+        origin: [f64; 3],
+        along: [f64; 3],
+        tol: f64,
+    ) -> Result<SectionNearest> {
         let faces = [(self.scx()?, self.face_id(face)?), (other.scx()?, other.face_id(other_face)?)];
         let (mut budget, stop) = work();
-        let found = scx_bodyq::faces_nearest_in_section(faces, crate::scx::point(origin), XVec3::new(along[0], along[1], along[2]), tol, &mut budget, &stop)
-            .map_err(|e| bodyq_error("nearest points in a section", e))?;
+        let found =
+            scx_bodyq::faces_nearest_in_section(faces, crate::scx::point(origin), XVec3::new(along[0], along[1], along[2]), tol, &mut budget, &stop)
+                .map_err(|e| bodyq_error("nearest points in a section", e))?;
         Ok(match found {
             scx_bodyq::SectionNearest::Found { points, gap, .. } => SectionNearest::Found { points: points.map(|p| [p.x, p.y, p.z]), gap },
             scx_bodyq::SectionNearest::NoAnswer => SectionNearest::NoAnswer,
@@ -3111,8 +3115,11 @@ impl Body {
         if let Some(m) = &self.mesh {
             let mesh = m.to_mesh();
             let tolerance = self.tolerance();
-            let near =
-                mesh.triangles.iter().filter_map(|t| mesh.tri(t)).any(|[a, b, c]| solidcraft_geom::compare::closest_on_triangle(p, a, b, c).dist(p) <= tolerance);
+            let near = mesh
+                .triangles
+                .iter()
+                .filter_map(|t| mesh.tri(t))
+                .any(|[a, b, c]| solidcraft_geom::compare::closest_on_triangle(p, a, b, c).dist(p) <= tolerance);
             return Ok(if near {
                 PointClass::OnBoundary
             } else if mesh.contains(p) {
@@ -3320,14 +3327,16 @@ impl Body {
             None => None,
         };
         let (mut budget, stop) = work();
-        let classes = scx_bodyq::classify_with_normals(body, &points, face, &mut budget, &stop).map_err(|e| bodyq_error("classify points with normals", e))?;
+        let classes =
+            scx_bodyq::classify_with_normals(body, &points, face, &mut budget, &stop).map_err(|e| bodyq_error("classify points with normals", e))?;
         classes
             .into_iter()
             .map(|c| match c {
                 scx_bodyq::ClassifiedPoint::Inside => Ok(ClassifiedPoint::Inside),
                 scx_bodyq::ClassifiedPoint::Outside => Ok(ClassifiedPoint::Outside),
                 scx_bodyq::ClassifiedPoint::On { face, normal } => {
-                    let face = self.face_index(face).ok_or_else(|| KernelError::Internal("a classified point on a face the body does not have".into()))?;
+                    let face =
+                        self.face_index(face).ok_or_else(|| KernelError::Internal("a classified point on a face the body does not have".into()))?;
                     // Rounded once from the exact normal: within a few ulps of it.
                     Ok(ClassifiedPoint::On { face, normal: UnitNormal { value: [normal.x, normal.y, normal.z], bound: 1e-12 } })
                 }
@@ -3472,7 +3481,10 @@ impl Body {
     /// Unported (`Gap::Queries`).
     pub fn offset_wall_holds(&self, faces: [usize; 2], thickness: f64, points: &[[f64; 3]], slack: f64) -> Result<bool> {
         let _ = (faces, thickness, points, slack);
-        Err(KernelError::from(crate::scx::gaps::unported(crate::scx::gaps::Gap::Queries, "whether points lie in the wall between two freeform faces")))
+        Err(KernelError::from(crate::scx::gaps::unported(
+            crate::scx::gaps::Gap::Queries,
+            "whether points lie in the wall between two freeform faces",
+        )))
     }
 
     /// A proved bound on how far face `sheet_face` of `sheet` lies from face `face`'s exact offset
@@ -3482,7 +3494,10 @@ impl Body {
     /// Unported (`Gap::Queries`).
     pub fn offset_sheet_bound(&self, face: usize, sheet: &Body, sheet_face: usize, depth: f64, budget: f64) -> Result<Option<f64>> {
         let _ = (face, sheet, sheet_face, depth, budget);
-        Err(KernelError::from(crate::scx::gaps::unported(crate::scx::gaps::Gap::Queries, "a proved bound of a sheet face from a face's exact offset")))
+        Err(KernelError::from(crate::scx::gaps::unported(
+            crate::scx::gaps::Gap::Queries,
+            "a proved bound of a sheet face from a face's exact offset",
+        )))
     }
 
     /// The whole analytic surface halfway through a sphere, cone or torus wall of `thickness`
@@ -3767,9 +3782,10 @@ impl Body {
     }
 
     fn fire_one(&self, origin: Vec3, dir: Vec3) -> Result<Option<RayPick>> {
-        let d = dir.normalized().filter(|d| origin.is_finite() && d.is_finite()).ok_or_else(|| {
-            KernelError::Invalid(format!("ray: the origin {origin} and direction {dir} must be finite, the direction not zero"))
-        })?;
+        let d = dir
+            .normalized()
+            .filter(|d| origin.is_finite() && d.is_finite())
+            .ok_or_else(|| KernelError::Invalid(format!("ray: the origin {origin} and direction {dir} must be finite, the direction not zero")))?;
         if let Some(m) = &self.mesh {
             return Ok(crate::meshbody::mesh_ray(m, origin, d).map(|(t, normal)| RayPick {
                 face: 0,
@@ -3841,9 +3857,10 @@ impl Body {
 
     /// The first point where the ray from `origin` along `dir` meets the body, and its distance.
     pub fn ray_meeting(&self, origin: Vec3, dir: Vec3) -> Result<Option<(Vec3, f64)>> {
-        let d = dir.normalized().filter(|_| origin.is_finite()).ok_or_else(|| {
-            KernelError::Invalid(format!("ray: the origin {origin} and direction {dir} must be finite, the direction not zero"))
-        })?;
+        let d = dir
+            .normalized()
+            .filter(|_| origin.is_finite())
+            .ok_or_else(|| KernelError::Invalid(format!("ray: the origin {origin} and direction {dir} must be finite, the direction not zero")))?;
         if let Some(m) = &self.mesh {
             return Ok(crate::meshbody::mesh_ray(m, origin, d).map(|(t, _)| (origin + d * t, t)));
         }
@@ -3965,7 +3982,9 @@ impl Body {
                 // A part keeps its faces' and edges' ids.
                 let history = crate::history::of_part(&part, &[(held.ids(), None)]);
                 let sources = self.face_sources.as_ref().map(|all| {
-                    std::sync::Arc::new(part.faces().map(|f| held.ids().face_index(f.id()).and_then(|i| all.get(i).cloned().flatten())).collect::<Vec<_>>())
+                    std::sync::Arc::new(
+                        part.faces().map(|f| held.ids().face_index(f.id()).and_then(|i| all.get(i).cloned().flatten())).collect::<Vec<_>>(),
+                    )
                 });
                 let piece = Body::of_brep(part).with_face_sources(sources).inherit_regularization_protection(self);
                 Ok(piece.with_checked_history(Some(history), &counts))
@@ -4210,10 +4229,11 @@ impl EdgeCurve {
             scx_curve::Curve::Line(_) => EdgeCurveKind::Line,
             scx_curve::Curve::Circle(circle) => {
                 let f = circle.frame();
-                let z = f.z().as_vec() * match circle.sense() {
-                    scx_num::frame::Sense::Forward => 1.0,
-                    scx_num::frame::Sense::Reversed => -1.0,
-                };
+                let z = f.z().as_vec()
+                    * match circle.sense() {
+                        scx_num::frame::Sense::Forward => 1.0,
+                        scx_num::frame::Sense::Reversed => -1.0,
+                    };
                 let Some(axis) = solidcraft_geom::UnitVec3::from_unit(sv(z)) else { return EdgeCurveKind::Other };
                 let span = if self.closed { std::f64::consts::TAU } else { (interval.max() - interval.min()).min(std::f64::consts::TAU) };
                 EdgeCurveKind::Circle { center: sp(f.origin()), axis, radius: circle.radius().mm(), span }.checked()

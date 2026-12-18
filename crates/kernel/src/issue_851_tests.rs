@@ -1,7 +1,7 @@
 //! Fillets and chamfers where a curved wall runs out into a flat face in a knife edge (#851).
 use crate::*;
-use solidcraft_values::Vec3;
 use solidcraft_math::det::DetMath;
+use solidcraft_values::Vec3;
 use std::f64::consts::PI;
 
 const R_WALL: f64 = 21.0;

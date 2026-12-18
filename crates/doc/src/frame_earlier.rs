@@ -40,9 +40,9 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use solidcraft_values::{Region2, Vec2, Vec3};
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::{self as kernel, PointClass};
+use solidcraft_values::{Region2, Vec2, Vec3};
 
 use super::super::{ModelState, mirror_matrix, own_copies, point, val};
 use super::{
@@ -280,7 +280,8 @@ fn span(tool: &Traced, (a, b): (Vec3, Vec3), piece: &solidcraft_geom::Aabb3, to_
     let _span = solidcraft_profile::span("doc", "earlier_span");
     let mut body = tool.body.clone();
     for (at, normal) in [(from, d), (to, -d)] {
-        let plane = solidcraft_values::Plane::from_normal(a + d * at, normal).ok_or_else(|| DocError::Invalid("an earlier piece has no span".into()))?;
+        let plane =
+            solidcraft_values::Plane::from_normal(a + d * at, normal).ok_or_else(|| DocError::Invalid("an earlier piece has no span".into()))?;
         body = kernel::half_space(&body, &plane, true)?.0.ok_or_else(|| DocError::Invalid("an earlier piece's tool is empty".into()))?;
     }
     Ok(crate::lineage::numbered_tool(body))

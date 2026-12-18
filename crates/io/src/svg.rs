@@ -4,19 +4,19 @@
 //! `viewBox`; y is flipped so the drawing reads upright in the sketch. A shape the file draws
 //! through a reference (a `use` element) is read where the reference stands (#15538).
 
-use solidcraft_math::det::DetMath;
-use solidcraft_values::Vec2;
 use quick_xml::Reader;
 use quick_xml::events::{BytesRef, BytesStart, Event};
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::curves::CubicStanding;
+use solidcraft_math::det::DetMath;
+use solidcraft_values::Vec2;
 use std::collections::HashMap;
 use std::ops::Range;
 
 use crate::sketch2d::{Geom2, MAX_DRAWING_BYTES, MAX_ENTITIES};
 use crate::svg_fill::{self, FillRule};
-use solidcraft_values::Seg2;
 use crate::{IoError, Result};
+use solidcraft_values::Seg2;
 
 const MAX_DEPTH: usize = 256;
 /// The deepest chain of references (`use` inside `use`) read (#15538).
@@ -537,8 +537,9 @@ impl Out {
         }
         // Text keeps its upright height: under a stretch (`preserveAspectRatio="none"`) or a
         // skew, the scale square to the baseline.
-        let k =
-            t.uniform().unwrap_or_else(|| solidcraft_math::sketch::width_across(Vec2::ZERO, Vec2::from_angle(t.vec(Vec2::X).angle()), t.vec(Vec2::Y)).abs());
+        let k = t
+            .uniform()
+            .unwrap_or_else(|| solidcraft_math::sketch::width_across(Vec2::ZERO, Vec2::from_angle(t.vec(Vec2::X).angle()), t.vec(Vec2::Y)).abs());
         self.push(Geom2::Text { text: text.to_string(), at: t.apply(at), height: h * 0.7 * k, angle: t.vec(Vec2::X).angle() })?;
         if let Some(field) = field {
             self.fields.push((self.g.len() - 1, field));
@@ -1385,7 +1386,15 @@ fn read_svg_out(text: &str, dpi: f64, keep_empty_fields: bool) -> Result<Out> {
         px_mm: px_mm_at(dpi),
         ids: HashMap::new(),
         indexed: false,
-        out: Out { g: Vec::new(), warnings: Vec::new(), fill_warnings: Vec::new(), fields: Vec::new(), clockwise: Vec::new(), keep_empty_fields, unread_runs: 0 },
+        out: Out {
+            g: Vec::new(),
+            warnings: Vec::new(),
+            fill_warnings: Vec::new(),
+            fields: Vec::new(),
+            clockwise: Vec::new(),
+            keep_empty_fields,
+            unread_runs: 0,
+        },
         chain: Vec::new(),
         work: 0,
         use_bytes: 0,
@@ -1759,7 +1768,8 @@ mod tests {
         let regions: Vec<Region2> = regions.into_iter().map(|(_, r)| r).collect();
         let mut volume = 0.0;
         for region in &regions {
-            let bodies = solidcraft_kernel::extrude(&Plane::XY, std::slice::from_ref(region), 0.0, 2.0).unwrap_or_else(|e| panic!("{name}: {e:?}: {region:?} of {geometry:?}"));
+            let bodies = solidcraft_kernel::extrude(&Plane::XY, std::slice::from_ref(region), 0.0, 2.0)
+                .unwrap_or_else(|e| panic!("{name}: {e:?}: {region:?} of {geometry:?}"));
             assert_eq!(bodies.len(), 1, "{name}");
             volume += solidcraft_kernel::measure_mass(&bodies[0]).unwrap().volume;
             let check = solidcraft_kernel::validity(&bodies[0]);
@@ -1843,7 +1853,10 @@ mod tests {
         assert_eq!(open.geometry.len(), 3, "{:?}", open.geometry);
         assert_eq!(open.fill_warnings, [FillWarning { number: 1, at: Vec2::new(0.0, 0.0), why: FillUnsettled::Open }]);
         let said = open.fill_warnings[0].to_string();
-        assert!(said.starts_with("the filled path from curve 1 of the drawing, at (0.0000, 0.0000) mm, ") && said.contains("comes in as drawn"), "{said}");
+        assert!(
+            said.starts_with("the filled path from curve 1 of the drawing, at (0.0000, 0.0000) mm, ") && said.contains("comes in as drawn"),
+            "{said}"
+        );
         // Its third piece runs back along its first, (5, 0) to (2, 0) on (0, 0) to (10, 0).
         let along = read(r#"<path d="M0 0 L10 0 L10 5 L5 5 L5 0 L2 0 L2 -3 Z"/>"#);
         assert_eq!(whys(&along), [FillUnsettled::Overlap]);
@@ -2495,7 +2508,15 @@ mod tests {
                 px_mm: PX_MM,
                 ids: ids.clone(),
                 indexed: true,
-                out: Out { g: Vec::new(), warnings: Vec::new(), fill_warnings: Vec::new(), fields: Vec::new(), clockwise: Vec::new(), keep_empty_fields: false, unread_runs: 0 },
+                out: Out {
+                    g: Vec::new(),
+                    warnings: Vec::new(),
+                    fill_warnings: Vec::new(),
+                    fields: Vec::new(),
+                    clockwise: Vec::new(),
+                    keep_empty_fields: false,
+                    unread_runs: 0,
+                },
                 chain: Vec::new(),
                 work: 0,
                 use_bytes: initial,

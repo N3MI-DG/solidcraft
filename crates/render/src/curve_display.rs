@@ -1,7 +1,7 @@
 //! Pixel-bounded display paths. CAD segments remain untouched; positive homogeneous
 //! control hulls bound perspective projection, including looping and rational curves.
-use solidcraft_values::{Plane, Seg2, Vec2, Vec3};
 use solidcraft_geom::prelude::*;
+use solidcraft_values::{Plane, Seg2, Vec2, Vec3};
 
 use solidcraft_viewport::Mat4;
 

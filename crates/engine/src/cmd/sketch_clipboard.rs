@@ -13,11 +13,11 @@ use solidcraft_math::det::DetMath;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use solidcraft_values::Vec2;
 use serde_json::{Value, json};
 use solidcraft_doc::Document;
 use solidcraft_geom::Aabb2;
 use solidcraft_sketch::{Analysis, ConstraintKind, CopiedOffsets, CurveKind, LinkKind, LinkSource, Sketch};
+use solidcraft_values::Vec2;
 
 use super::sketch::edit;
 use super::sketch_store;

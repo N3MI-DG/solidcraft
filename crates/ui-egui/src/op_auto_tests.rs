@@ -2,8 +2,8 @@
 
 use std::time::{Duration, Instant};
 
-use solidcraft_values::Vec3;
 use serde_json::json;
+use solidcraft_values::Vec3;
 
 use super::{CUT, JOIN, NEW};
 use crate::dialogs::Kind;

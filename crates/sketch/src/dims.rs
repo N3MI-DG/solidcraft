@@ -9,10 +9,10 @@
 //!
 //! [`Constraint::text`]: crate::Constraint::text
 
-use solidcraft_math::det::DetMath;
-use solidcraft_values::{Seg2, Vec2};
 use solidcraft_geom::prelude::*;
 use solidcraft_geom::{Aabb2, ArcMap};
+use solidcraft_math::det::DetMath;
+use solidcraft_values::{Seg2, Vec2};
 
 use crate::model::{ConstraintKind, CurveKind, MAX_COORD, Sketch, TwoCircles};
 use crate::union_find::{find, union};
@@ -197,7 +197,9 @@ pub fn dim_frame(sk: &Sketch, k: &ConstraintKind) -> Option<DimFrame> {
             }
         }
         ArcSweep { c, .. } => match sk.segs(c).first()? {
-            solidcraft_values::Seg2::Arc { center, start, sweep, .. } => DimFrame::Angular { vertex: *center, d0: Vec2::from_angle(*start), sweep: *sweep },
+            solidcraft_values::Seg2::Arc { center, start, sweep, .. } => {
+                DimFrame::Angular { vertex: *center, d0: Vec2::from_angle(*start), sweep: *sweep }
+            }
             _ => return None,
         },
         SlotOverallLength { a, b, .. } => {

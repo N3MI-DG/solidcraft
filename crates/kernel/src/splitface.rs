@@ -708,8 +708,14 @@ fn split_or_none(body: &Body, faces: &[usize], tool: &SplitTool) -> Result<Optio
     }
     let held = body.scx_held()?;
     let reach = reach_of(body)?;
-    let cutters: Vec<Cutter> =
-        cutters(tool, &reach, held.body.resolution())?.iter().flatten().map(|p| cutter(p, &reach)).collect::<Result<Vec<_>>>()?.into_iter().flatten().collect();
+    let cutters: Vec<Cutter> = cutters(tool, &reach, held.body.resolution())?
+        .iter()
+        .flatten()
+        .map(|p| cutter(p, &reach))
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .flatten()
+        .collect();
     if cutters.is_empty() {
         return Ok(None);
     }

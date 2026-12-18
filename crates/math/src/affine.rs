@@ -10,12 +10,7 @@ use solidcraft_values::Vec2;
 pub type Matrix = [[f64; 4]; 4];
 
 /// The identity map.
-pub const IDENTITY: Matrix = [
-    [1.0, 0.0, 0.0, 0.0],
-    [0.0, 1.0, 0.0, 0.0],
-    [0.0, 0.0, 1.0, 0.0],
-    [0.0, 0.0, 0.0, 1.0],
-];
+pub const IDENTITY: Matrix = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
 
 fn finite(v: &[f64]) -> bool {
     v.iter().all(|x| x.is_finite())
@@ -24,12 +19,7 @@ fn finite(v: &[f64]) -> bool {
 /// The images of the X, Y and Z axes, and the translation.
 #[inline]
 fn rows(m: &Matrix) -> [[f64; 3]; 4] {
-    [
-        [m[0][0], m[0][1], m[0][2]],
-        [m[1][0], m[1][1], m[1][2]],
-        [m[2][0], m[2][1], m[2][2]],
-        [m[3][0], m[3][1], m[3][2]],
-    ]
+    [[m[0][0], m[0][1], m[0][2]], [m[1][0], m[1][1], m[1][2]], [m[2][0], m[2][1], m[2][2]], [m[3][0], m[3][1], m[3][2]]]
 }
 
 /// Signed volume scale of the linear part (translation ignored); a reflection reverses its sign.
@@ -126,12 +116,7 @@ pub fn apply_point(m: &Matrix, p: [f64; 3]) -> [f64; 3] {
 /// A chord of the line through `on` along `axis` that spans the projection of the box onto
 /// that line, with its midpoint nearest the box's centre.
 #[must_use]
-pub fn line_covering_box(
-    on: [f64; 3],
-    axis: [f64; 3],
-    low: [f64; 3],
-    high: [f64; 3],
-) -> Option<[[f64; 3]; 3]> {
+pub fn line_covering_box(on: [f64; 3], axis: [f64; 3], low: [f64; 3], high: [f64; 3]) -> Option<[[f64; 3]; 3]> {
     let axis = directed_unit(axis)?;
     let size = vector::sub(high, low);
     let reach = vector::length(size);
@@ -149,14 +134,7 @@ pub fn line_covering_box(
 /// them, within `tol`. A body that is a whole solid of revolution about that line fills the same
 /// space under both. `false` for a `dir` of no length or a number that is not finite.
 #[must_use]
-pub fn turned_about_axis(
-    from: &Matrix,
-    to: &Matrix,
-    on: [f64; 3],
-    dir: [f64; 3],
-    reach: f64,
-    tol: f64,
-) -> bool {
+pub fn turned_about_axis(from: &Matrix, to: &Matrix, on: [f64; 3], dir: [f64; 3], reach: f64, tol: f64) -> bool {
     let Ok([along, side, _]) = vector::unit_ortho_vectors(dir, None) else {
         return false;
     };
@@ -166,10 +144,7 @@ pub fn turned_about_axis(
     let still = |v: [f64; 3]| apart(apply_point(from, v), apply_point(to, v)) <= tol;
     let (pf, qf) = (apply_point(from, p), apply_point(from, q));
     let (off_from, off_to) = (apply_point(from, off), apply_point(to, off));
-    still(p)
-        && still(q)
-        && (apart(off_from, pf) - apart(off_to, pf)).abs() <= tol
-        && (apart(off_from, qf) - apart(off_to, qf)).abs() <= tol
+    still(p) && still(q) && (apart(off_from, pf) - apart(off_to, pf)).abs() <= tol && (apart(off_from, qf) - apart(off_to, qf)).abs() <= tol
 }
 
 /// Whether every coordinate is finite.
@@ -207,17 +182,9 @@ pub fn directions_parallel(a: [f64; 3], b: [f64; 3], angle: f64) -> bool {
 /// The map with axes' images `x`, `y`, `z` that keeps `fixed` where it is.
 #[must_use]
 pub fn about(fixed: [f64; 3], x: [f64; 3], y: [f64; 3], z: [f64; 3]) -> Matrix {
-    let image = vector::add(
-        vector::add(vector::scaled(x, fixed[0]), vector::scaled(y, fixed[1])),
-        vector::scaled(z, fixed[2]),
-    );
+    let image = vector::add(vector::add(vector::scaled(x, fixed[0]), vector::scaled(y, fixed[1])), vector::scaled(z, fixed[2]));
     let t = vector::sub(fixed, image);
-    [
-        [x[0], x[1], x[2], 0.0],
-        [y[0], y[1], y[2], 0.0],
-        [z[0], z[1], z[2], 0.0],
-        [t[0], t[1], t[2], 1.0],
-    ]
+    [[x[0], x[1], x[2], 0.0], [y[0], y[1], y[2], 0.0], [z[0], z[1], z[2], 0.0], [t[0], t[1], t[2], 1.0]]
 }
 
 /// Why [`rotation`] refuses a turn.
@@ -265,8 +232,7 @@ pub fn frame_axes(d: [f64; 3], v: [f64; 3]) -> Option<[[f64; 3]; 2]> {
     }
     let (_, d) = vector::length_and_unit(d)?;
     let (_, v) = vector::length_and_unit(v)?;
-    let (square, y) =
-        vector::length_and_unit(vector::sub(v, vector::scaled(d, vector::dot(v, d))))?;
+    let (square, y) = vector::length_and_unit(vector::sub(v, vector::scaled(d, vector::dot(v, d))))?;
     if square <= FRAME_LEAN {
         return None;
     }
@@ -278,13 +244,8 @@ pub fn frame_axes(d: [f64; 3], v: [f64; 3]) -> Option<[[f64; 3]; 2]> {
 /// the largest) positive: one sign for an axis however it was drawn.
 #[must_use]
 pub fn canonical_axis_direction(direction: [f64; 3]) -> [f64; 3] {
-    let largest = direction
-        .iter()
-        .fold(0.0_f64, |size, coordinate| size.max(coordinate.abs()));
-    match direction
-        .iter()
-        .find(|coordinate| coordinate.abs() >= largest * (1.0 - 1e-9))
-    {
+    let largest = direction.iter().fold(0.0_f64, |size, coordinate| size.max(coordinate.abs()));
+    match direction.iter().find(|coordinate| coordinate.abs() >= largest * (1.0 - 1e-9)) {
         Some(coordinate) if *coordinate < 0.0 => [-direction[0], -direction[1], -direction[2]],
         _ => direction,
     }
@@ -295,13 +256,8 @@ pub fn canonical_axis_direction(direction: [f64; 3]) -> [f64; 3] {
 #[must_use]
 pub fn unit_axis_direction(direction: [f64; 3], min_length: f64) -> Option<[f64; 3]> {
     let length = vector::length(direction);
-    (length > min_length && length.is_finite()).then(|| {
-        canonical_axis_direction([
-            direction[0] / length,
-            direction[1] / length,
-            direction[2] / length,
-        ])
-    })
+    (length > min_length && length.is_finite())
+        .then(|| canonical_axis_direction([direction[0] / length, direction[1] / length, direction[2] / length]))
 }
 
 /// A plane's axes `x` and `y` with the coordinates smaller than `noise` dropped, each unit again:
@@ -328,10 +284,7 @@ pub fn axis_squared_axes(x: [f64; 3], y: [f64; 3], noise: f64) -> Option<[[f64; 
 pub fn similarity_preimage(c: f64, s: f64, shift: Vec2, p: Vec2) -> Vec2 {
     let (x, y) = (p.x - shift.x, p.y - shift.y);
     let inverse_scale2 = 1.0 / (c * c + s * s);
-    Vec2::new(
-        (c * x + s * y) * inverse_scale2,
-        (c * y - s * x) * inverse_scale2,
-    )
+    Vec2::new((c * x + s * y) * inverse_scale2, (c * y - s * x) * inverse_scale2)
 }
 
 #[cfg(test)]
@@ -342,26 +295,14 @@ mod tests {
     #[test]
     fn a_similarity_preimage_gives_each_point_back() {
         let shift = Vec2::new(185.0, -143.5);
-        for (scale, angle) in [
-            (0.5_f64, 0.0_f64),
-            (2.0, 1.0),
-            (1e-3, -2.5),
-            (1e3, std::f64::consts::PI),
-        ] {
+        for (scale, angle) in [(0.5_f64, 0.0_f64), (2.0, 1.0), (1e-3, -2.5), (1e3, std::f64::consts::PI)] {
             let (sin, cos) = crate::det::sin_cos(angle);
             let (c, s) = (cos * scale, sin * scale);
-            for q in [
-                Vec2::new(0.0, 0.0),
-                Vec2::new(-40.0, 10.0),
-                Vec2::new(1e6, -3.0),
-            ] {
+            for q in [Vec2::new(0.0, 0.0), Vec2::new(-40.0, 10.0), Vec2::new(1e6, -3.0)] {
                 let p = Vec2::new(c * q.x - s * q.y + shift.x, s * q.x + c * q.y + shift.y);
                 let back = similarity_preimage(c, s, shift, p);
                 let error = crate::det::hypot(back.x - q.x, back.y - q.y);
-                assert!(
-                    error <= 1e-9 * crate::det::hypot(q.x, q.y).max(1.0),
-                    "{scale} {angle}: {q:?} -> {back:?}"
-                );
+                assert!(error <= 1e-9 * crate::det::hypot(q.x, q.y).max(1.0), "{scale} {angle}: {q:?} -> {back:?}");
             }
         }
     }
@@ -383,47 +324,23 @@ fn turn_of(m: &Matrix) -> [f64; 4] {
     let tr = c0[0] + c1[1] + c2[2];
     let q = if tr > 0.0 {
         let s = crate::det::sqrt(tr + 1.0) * 2.0;
-        [
-            0.25 * s,
-            (c1[2] - c2[1]) / s,
-            (c2[0] - c0[2]) / s,
-            (c0[1] - c1[0]) / s,
-        ]
+        [0.25 * s, (c1[2] - c2[1]) / s, (c2[0] - c0[2]) / s, (c0[1] - c1[0]) / s]
     } else if c0[0] > c1[1] && c0[0] > c2[2] {
         let s = crate::det::sqrt(1.0 + c0[0] - c1[1] - c2[2]) * 2.0;
-        [
-            (c1[2] - c2[1]) / s,
-            0.25 * s,
-            (c1[0] + c0[1]) / s,
-            (c2[0] + c0[2]) / s,
-        ]
+        [(c1[2] - c2[1]) / s, 0.25 * s, (c1[0] + c0[1]) / s, (c2[0] + c0[2]) / s]
     } else if c1[1] > c2[2] {
         let s = crate::det::sqrt(1.0 + c1[1] - c0[0] - c2[2]) * 2.0;
-        [
-            (c2[0] - c0[2]) / s,
-            (c1[0] + c0[1]) / s,
-            0.25 * s,
-            (c2[1] + c1[2]) / s,
-        ]
+        [(c2[0] - c0[2]) / s, (c1[0] + c0[1]) / s, 0.25 * s, (c2[1] + c1[2]) / s]
     } else {
         let s = crate::det::sqrt(1.0 + c2[2] - c0[0] - c1[1]) * 2.0;
-        [
-            (c0[1] - c1[0]) / s,
-            (c2[0] + c0[2]) / s,
-            (c2[1] + c1[2]) / s,
-            0.25 * s,
-        ]
+        [(c0[1] - c1[0]) / s, (c2[0] + c0[2]) / s, (c2[1] + c1[2]) / s, 0.25 * s]
     };
     quat_unit(q)
 }
 
 fn quat_unit(q: [f64; 4]) -> [f64; 4] {
     let l = crate::det::sqrt(quat_dot(q, q));
-    if l > 0.0 {
-        q.map(|v| v / l)
-    } else {
-        [1.0, 0.0, 0.0, 0.0]
-    }
+    if l > 0.0 { q.map(|v| v / l) } else { [1.0, 0.0, 0.0, 0.0] }
 }
 
 fn quat_dot(a: [f64; 4], b: [f64; 4]) -> f64 {
@@ -442,42 +359,22 @@ fn quat_slerp(a: [f64; 4], b: [f64; 4], t: f64) -> [f64; 4] {
     let mix = |ka: f64, kb: f64| {
         let [aw, ax, ay, az] = a;
         let [bw, bx, by, bz] = b;
-        [
-            aw * ka + bw * kb,
-            ax * ka + bx * kb,
-            ay * ka + by * kb,
-            az * ka + bz * kb,
-        ]
+        [aw * ka + bw * kb, ax * ka + bx * kb, ay * ka + by * kb, az * ka + bz * kb]
     };
     if d > 0.9995 {
         return quat_unit(mix(1.0 - t, t));
     }
     let th = crate::det::acos(d.clamp(-1.0, 1.0));
     let s = crate::det::sin(th);
-    quat_unit(mix(
-        crate::det::sin((1.0 - t) * th) / s,
-        crate::det::sin(t * th) / s,
-    ))
+    quat_unit(mix(crate::det::sin((1.0 - t) * th) / s, crate::det::sin(t * th) / s))
 }
 
 /// The images of the X, Y and Z axes under the turn of a unit quaternion.
 fn turn_axes([w, x, y, z]: [f64; 4]) -> [[f64; 3]; 3] {
     [
-        [
-            1.0 - 2.0 * (y * y + z * z),
-            2.0 * (x * y + w * z),
-            2.0 * (x * z - w * y),
-        ],
-        [
-            2.0 * (x * y - w * z),
-            1.0 - 2.0 * (x * x + z * z),
-            2.0 * (y * z + w * x),
-        ],
-        [
-            2.0 * (x * z + w * y),
-            2.0 * (y * z - w * x),
-            1.0 - 2.0 * (x * x + y * y),
-        ],
+        [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + w * z), 2.0 * (x * z - w * y)],
+        [2.0 * (x * y - w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + w * x)],
+        [2.0 * (x * z + w * y), 2.0 * (y * z - w * x), 1.0 - 2.0 * (x * x + y * y)],
     ]
 }
 
@@ -496,17 +393,9 @@ pub fn eased_pose(from: &Matrix, to: &Matrix, centre: [f64; 3], t: f64) -> Matri
     let (a, b) = (apply_point(from, centre), apply_point(to, centre));
     let at = vector::add(a, vector::scaled(vector::sub(b, a), e));
     let [cx, cy, cz] = centre;
-    let turned = vector::add(
-        vector::add(vector::scaled(c0, cx), vector::scaled(c1, cy)),
-        vector::scaled(c2, cz),
-    );
+    let turned = vector::add(vector::add(vector::scaled(c0, cx), vector::scaled(c1, cy)), vector::scaled(c2, cz));
     let [sx, sy, sz] = vector::sub(at, turned);
-    [
-        [c0[0], c0[1], c0[2], 0.0],
-        [c1[0], c1[1], c1[2], 0.0],
-        [c2[0], c2[1], c2[2], 0.0],
-        [sx, sy, sz, 1.0],
-    ]
+    [[c0[0], c0[1], c0[2], 0.0], [c1[0], c1[1], c1[2], 0.0], [c2[0], c2[1], c2[2], 0.0], [sx, sy, sz, 1.0]]
 }
 
 #[cfg(test)]
@@ -514,12 +403,7 @@ mod eased_pose_tests {
     use super::*;
 
     fn quarter_turn_about_z() -> Matrix {
-        [
-            [0.0, 1.0, 0.0, 0.0],
-            [-1.0, 0.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-            [5.0, 0.0, 0.0, 1.0],
-        ]
+        [[0.0, 1.0, 0.0, 0.0], [-1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [5.0, 0.0, 0.0, 1.0]]
     }
 
     #[test]
@@ -541,11 +425,7 @@ mod eased_pose_tests {
         let e = 1.0 - 0.5_f64 * 0.5 * 0.5;
         let m = eased_pose(&IDENTITY, &to, centre, 0.5);
         let angle = e * std::f64::consts::FRAC_PI_2;
-        assert!(
-            (m[0][0] - crate::det::cos(angle)).abs() < 1e-12
-                && (m[0][1] - crate::det::sin(angle)).abs() < 1e-12,
-            "{m:?}"
-        );
+        assert!((m[0][0] - crate::det::cos(angle)).abs() < 1e-12 && (m[0][1] - crate::det::sin(angle)).abs() < 1e-12, "{m:?}");
         let (a, b) = (apply_point(&IDENTITY, centre), apply_point(&to, centre));
         let at = apply_point(&m, centre);
         for i in 0..3 {
@@ -569,9 +449,7 @@ mod turned_about_axis_tests {
         assert!(about_origin.is_ok_and(|m| !turned_about_axis(&IDENTITY, &m, on, dir, 50.0, 1e-6)));
         let shifted = translation([0.01, 0.0, 0.0]);
         assert!(shifted.is_ok_and(|m| !turned_about_axis(&IDENTITY, &m, on, dir, 50.0, 1e-3)));
-        assert!(!turned_about_axis(
-            &IDENTITY, &IDENTITY, on, [0.0; 3], 50.0, 1e-3
-        ));
+        assert!(!turned_about_axis(&IDENTITY, &IDENTITY, on, [0.0; 3], 50.0, 1e-3));
     }
 
     /// Both placements may move the body: only how the second differs from the first counts.
@@ -580,13 +458,8 @@ mod turned_about_axis_tests {
         let (on, dir) = ([0.0, 3.0, 0.0], [1.0, 0.0, 0.0]);
         let place = rotation([1.0, 2.0, 3.0], [0.0, 1.0, 1.0], 0.7);
         let turn = rotation(on, dir, 2.5);
-        let (Ok(place), Ok(turn)) = (place, turn) else {
-            panic!("rotations")
-        };
+        let (Ok(place), Ok(turn)) = (place, turn) else { panic!("rotations") };
         let turned = concat(&turn, &place);
-        assert!(
-            turned_about_axis(&place, &turned, on, dir, 20.0, 1e-9),
-            "{turned:?}"
-        );
+        assert!(turned_about_axis(&place, &turned, on, dir, 20.0, 1e-9), "{turned:?}");
     }
 }

@@ -10,11 +10,11 @@
 //! canvases must call `navigation::handle` rather than reading drags or the wheel themselves;
 //! `hand_rolled_camera_input_is_rejected` fails when they do.
 
-use solidcraft_math::det::DetMath;
 use egui::{Pos2, Rect, pos2, vec2};
 use serde_json::json;
 use solidcraft_engine::geom::prelude::*;
 use solidcraft_kernel::points::{centroid_and_mean_radius, point_displacement, point_distance};
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec3;
 use solidcraft_viewport::Camera;
 

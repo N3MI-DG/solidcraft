@@ -2,10 +2,10 @@
 //! placements in world coordinates using the same `from` / `to` / `flip` rules as `solid.align`,
 //! without modifying shared component geometry across other instances.
 
-use solidcraft_values::Vec3;
 use serde_json::{Value, json};
 use solidcraft_doc::{IDENTITY, mat_inverse, mat_mul, rigid};
 use solidcraft_geom::prelude::*;
+use solidcraft_values::Vec3;
 
 use super::{occurrence, occurrence_path, valid_position};
 use crate::params::{bad, vec3};

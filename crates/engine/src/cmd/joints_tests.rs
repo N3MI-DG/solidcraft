@@ -1,10 +1,10 @@
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::f64::consts::FRAC_PI_2;
 
-use solidcraft_values::Vec3;
 use serde_json::Value;
 use solidcraft_derive::json;
+use solidcraft_values::Vec3;
 
 use crate::Session;
 

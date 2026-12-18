@@ -228,9 +228,9 @@ pub fn step_export_bodies_with_pmi(
 
 #[cfg(test)]
 mod tests {
-    use solidcraft_math::det::DetMath as _;
     use super::*;
     use solidcraft_geom::prelude::*;
+    use solidcraft_math::det::DetMath as _;
     use solidcraft_values::Vec3;
 
     #[test]

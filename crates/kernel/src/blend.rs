@@ -1313,7 +1313,10 @@ impl BlendFit {
 /// that fits is 3 mm". `None` where it names none, or names a scale ("2 times the distances").
 /// A size it builds at ([`built_fit_note`]) is read alike: 2.5 for "it builds at a radius of 2.5 mm".
 pub fn named_fit(why: &str) -> Option<f64> {
-    let rest = why.split_once("that fits is ").map(|(_, r)| r).or_else(|| why.split_once("it builds at a ").and_then(|(_, r)| r.split_once(" of ")).map(|(_, r)| r))?;
+    let rest = why
+        .split_once("that fits is ")
+        .map(|(_, r)| r)
+        .or_else(|| why.split_once("it builds at a ").and_then(|(_, r)| r.split_once(" of ")).map(|(_, r)| r))?;
     let (number, _) = rest.split_once(" mm")?;
     number.parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0)
 }
@@ -2051,7 +2054,9 @@ fn smooth_join(rec: &Faces, e: usize) -> Result<bool> {
     match found {
         Ok(scx_bodyq::Tangency::Tangent { .. }) => Ok(true),
         Ok(_) => Ok(false),
-        Err(scx_bodyq::BodyqError::Exhausted { .. }) => Err(KernelError::Failed("deciding whether an edge is smooth: the work budget ran out".into())),
+        Err(scx_bodyq::BodyqError::Exhausted { .. }) => {
+            Err(KernelError::Failed("deciding whether an edge is smooth: the work budget ran out".into()))
+        }
         Err(_) => Ok(false),
     }
 }
@@ -3161,10 +3166,15 @@ mod tests {
                 // concave chain's overflow, row BL16, not built). scx builds it now, and plain it
                 // is the carried-on body derived above: the same triangle less its tip, one face.
                 let plain = chamfer_sides(&body, &[WALL_EDGE], 5.0, side, flip).unwrap_or_else(|e| panic!("{wedge}° flip {flip} plain: {e}"));
-                let carried = chamfer_sides_carrying_face(&body, &[WALL_EDGE], 5.0, side, flip).unwrap_or_else(|e| panic!("{wedge}° flip {flip}: {e}"));
+                let carried =
+                    chamfer_sides_carrying_face(&body, &[WALL_EDGE], 5.0, side, flip).unwrap_or_else(|e| panic!("{wedge}° flip {flip}: {e}"));
                 for (how, out) in [("plain", &plain), ("carried on", &carried)] {
                     let m = crate::measure(out).unwrap();
-                    assert!(m.shells == 1 && (full - (m.volume - before)).abs() < 1e-6, "{wedge}° flip {flip} {how}: added {} of {full}", m.volume - before);
+                    assert!(
+                        m.shells == 1 && (full - (m.volume - before)).abs() < 1e-6,
+                        "{wedge}° flip {flip} {how}: added {} of {full}",
+                        m.volume - before
+                    );
                     assert_eq!(faces_from_edge(out, &body, WALL_EDGE), 1, "{wedge}° flip {flip} {how}");
                 }
             }

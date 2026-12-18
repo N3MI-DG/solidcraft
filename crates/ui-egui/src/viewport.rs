@@ -2,7 +2,6 @@
 //! view and the navigation bar.
 
 use crate::ui_kit::BackingTooltipExt as _;
-use solidcraft_math::det::DetMath;
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, pos2, vec2};
 use serde_json::json;
 use solidcraft_engine::doc::Mat;
@@ -12,6 +11,7 @@ use solidcraft_engine::view::{
     GridFade, GridPlane, colors, grid_ext, grid_lines, grid_plane, grid_step, sketch_lines_in_own_color, sketch_lines_with_sampler,
 };
 use solidcraft_engine::{SectionPlane, Sel};
+use solidcraft_math::det::DetMath;
 use solidcraft_values::wire::Arr;
 use solidcraft_values::{Plane, Vec2, Vec3};
 use solidcraft_viewport::{Camera, Mat4, Rgb};
@@ -2266,11 +2266,7 @@ fn sampled_drawing(app: &SolveApp, b: &solidcraft_engine::doc::ModelBody) -> Opt
 /// ([`Instances`], [`repeated_copy`]). Evaluated from its own moved plan, every placement of a
 /// part took its own copy of the part's triangles on the GPU, so an assembly placed a few times
 /// ran out of memory.
-fn drawn_plan(
-    app: &SolveApp,
-    b: &solidcraft_engine::doc::ModelBody,
-    opaque: bool,
-) -> Option<std::sync::Arc<scx_tess_model::TessPlan>> {
+fn drawn_plan(app: &SolveApp, b: &solidcraft_engine::doc::ModelBody, opaque: bool) -> Option<std::sync::Arc<scx_tess_model::TessPlan>> {
     let shaded = app.ui.visual_style != 2;
     // Drawn from its sampled display's plan (behaviour decision 20).
     if let Some(sampled) = sampled_drawing(app, b) {
@@ -10436,10 +10432,7 @@ fn highlight_plan(
 /// every triangle of a whole hovered assembly took about 150 ms and 240 MB at each change of
 /// the hovered row. The highlight hands the GPU the body's plan instead, as the model does
 /// when it shades.
-fn wireframe_highlight_plan(
-    app: &SolveApp,
-    b: &solidcraft_engine::doc::ModelBody,
-) -> Option<std::sync::Arc<scx_tess_model::TessPlan>> {
+fn wireframe_highlight_plan(app: &SolveApp, b: &solidcraft_engine::doc::ModelBody) -> Option<std::sync::Arc<scx_tess_model::TessPlan>> {
     if app.ui.visual_style != 2 || crate::render_workspace::active(app) || app.preview.effective_replaced().contains(&b.name) {
         return None;
     }
@@ -12050,7 +12043,14 @@ pub(crate) fn local_ray(place: &solidcraft_engine::doc::Mat, o: Vec3, d: Vec3) -
 /// the ray and its world point. `motion` is a Move a dialog chains on `b` (its exact body stands
 /// before it). `None` for a mesh body, or when scx does not settle the read: the caller keeps the
 /// mesh hit.
-fn refined_face_pick(b: &solidcraft_engine::doc::ModelBody, motion: Option<&solidcraft_engine::doc::Mat>, face: usize, o: Vec3, d: Vec3, t: f64) -> Option<(f64, Vec3)> {
+fn refined_face_pick(
+    b: &solidcraft_engine::doc::ModelBody,
+    motion: Option<&solidcraft_engine::doc::Mat>,
+    face: usize,
+    o: Vec3,
+    d: Vec3,
+    t: f64,
+) -> Option<(f64, Vec3)> {
     if b.body.is_mesh() {
         return None;
     }
@@ -23759,10 +23759,7 @@ mod tests {
             assert!(mesh.triangles.len() > body.plan_mesh().unwrap().triangles.len() * 2);
             let scene = build_scene(&app).merged();
             if tess {
-                assert!(
-                    std::sync::Arc::ptr_eq(&scene.planned[0].plan, &plan),
-                    "faces drawn from the refined plan"
-                );
+                assert!(std::sync::Arc::ptr_eq(&scene.planned[0].plan, &plan), "faces drawn from the refined plan");
             } else {
                 assert_eq!(scene.tris.len(), mesh.triangles.len() * 3 * crate::gpu::TRI_SIZE, "faces built from the refined mesh");
                 assert!(scene.tris.len() > before.tris.len());

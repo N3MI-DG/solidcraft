@@ -10,8 +10,8 @@
 
 use super::*;
 use crate::thread_forms::{self as forms, ScrewThread, SteepFlank, ThreadGroove, ThreadGroup, ThreadHand, ThreadItem, ThreadTip};
-use solidcraft_math::det::DetMath;
 use solidcraft_kernel::threads::TipStandard;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::wire::Arr;
 
 /// A thread: on which cylinder, its thread, and the threaded part of the axis.
@@ -782,7 +782,9 @@ pub(super) fn thread_on_in(st: &ModelState, feature: u64, component: Option<u64>
     // drill.
     let narrow = groove
         .as_ref()
-        .filter(|g| ask.face_as_drawn && ask.modeled && cyl.internal && !ask.tapped && !taper && !(g.root_r.mm() - cyl.radius >= g.basic_depth.mm() / 4.0))
+        .filter(|g| {
+            ask.face_as_drawn && ask.modeled && cyl.internal && !ask.tapped && !taper && !(g.root_r.mm() - cyl.radius >= g.basic_depth.mm() / 4.0)
+        })
         .map(|g| g.crest_r.mm());
     // A taper thread starts at its free end at the major diameter its standard puts there
     // (`solidcraft_kernel::threads::groove_start_major`): an internal one at its gauge diameter, at

@@ -28,10 +28,7 @@ fn coderabbit_review_alignment_accepts_circular_edges_without_a_cylindrical_wall
         .position(|edge| {
             matches!(body.body.edge_exact(edge), Some((scx_curve::Curve::Circle(_), _)))
                 && body.body.topology().edge_faces(edge).into_iter().all(|f| {
-                    !matches!(
-                        solidcraft_engine::kernel::face_surface(&body.body, f),
-                        Some(solidcraft_engine::kernel::FaceSurface::Cylinder { .. })
-                    )
+                    !matches!(solidcraft_engine::kernel::face_surface(&body.body, f), Some(solidcraft_engine::kernel::FaceSurface::Cylinder { .. }))
                 })
         })
         .expect("the cone has an exact circular edge without a cylindrical wall");
@@ -103,10 +100,7 @@ fn coderabbit_review_no_cylinder_circle_marker_uses_edge_axis() {
         .position(|edge| {
             matches!(body.body.edge_exact(edge), Some((scx_curve::Curve::Circle(_), _)))
                 && body.body.topology().edge_faces(edge).into_iter().all(|f| {
-                    !matches!(
-                        solidcraft_engine::kernel::face_surface(&body.body, f),
-                        Some(solidcraft_engine::kernel::FaceSurface::Cylinder { .. })
-                    )
+                    !matches!(solidcraft_engine::kernel::face_surface(&body.body, f), Some(solidcraft_engine::kernel::FaceSurface::Cylinder { .. }))
                 })
         })
         .expect("the cone has an exact circular edge without a cylindrical wall");

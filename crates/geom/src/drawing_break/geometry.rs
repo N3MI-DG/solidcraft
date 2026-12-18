@@ -16,11 +16,11 @@
 //! indistinguishable definitions are refused. Centre view-plane coordinates
 //! near the geometry: the input caps are not a numerical-accuracy certificate.
 
-use solidcraft_math::det::DetMath as _;
-use crate::prelude::*;
 use crate::EPS;
-use solidcraft_values::Vec2;
+use crate::prelude::*;
 use serde::{Deserialize, Serialize};
+use solidcraft_math::det::DetMath as _;
+use solidcraft_values::Vec2;
 
 pub mod placed;
 
@@ -81,27 +81,16 @@ fn at_boundary(value: f64, boundary: f64, tolerance: f64) -> bool {
 }
 
 fn strictly_inside(value: f64, low: f64, high: f64, tolerance: f64) -> bool {
-    value > low
-        && value < high
-        && !at_boundary(value, low, tolerance)
-        && !at_boundary(value, high, tolerance)
+    value > low && value < high && !at_boundary(value, low, tolerance) && !at_boundary(value, high, tolerance)
 }
 
 impl BreakMap {
     /// `line_angle` is the cut's angle, anticlockwise in radians in the view plane.
     /// `shortening_axis` is normalized independently: (1, 0) preserves all y coordinates,
     /// (0, 1) preserves x. Cuts parallel or almost parallel to that axis are refused.
-    pub fn new(
-        line_angle: f64,
-        shortening_axis: Vec2,
-        factor: f64,
-        bands: &[Band],
-        paper_limit: f64,
-    ) -> Result<Self> {
+    pub fn new(line_angle: f64, shortening_axis: Vec2, factor: f64, bands: &[Band], paper_limit: f64) -> Result<Self> {
         if !factor.is_finite() || factor <= 0.0 || !paper_limit.is_finite() || paper_limit <= 0.0 {
-            return Err(Invalid(
-                "scale and paper coordinate limit must be finite and positive",
-            ));
+            return Err(Invalid("scale and paper coordinate limit must be finite and positive"));
         }
         if !line_angle.is_finite() || line_angle.abs() > 1e6 {
             return Err(Invalid("line angle must be finite and within 1e6 radians"));
@@ -111,85 +100,47 @@ impl BreakMap {
         }
         let length = shortening_axis.len();
         if !shortening_axis.is_finite() || !length.is_finite() || length <= EPS {
-            return Err(Invalid(
-                "shortening axis must have finite magnitude greater than 1e-9",
-            ));
+            return Err(Invalid("shortening axis must have finite magnitude greater than 1e-9"));
         }
         let axis = shortening_axis * (1.0 / length);
         let (sin, cos) = line_angle.det_sin_cos();
         let normal = Vec2::new(-sin, cos);
         let projection = normal.dot(axis);
         if projection.abs() < 1e-6 {
-            return Err(Invalid(
-                "break lines must cross the shortening axis, not run parallel to it",
-            ));
+            return Err(Invalid("break lines must cross the shortening axis, not run parallel to it"));
         }
         let mut checked = Vec::with_capacity(bands.len());
         for band in bands {
             let start = band.start.min(band.end);
             let end = band.start.max(band.end);
-            if ![band.start, band.end]
-                .into_iter()
-                .all(|v| v.is_finite() && v.abs() <= MAX_MODEL_MM)
+            if ![band.start, band.end].into_iter().all(|v| v.is_finite() && v.abs() <= MAX_MODEL_MM)
                 || end - start <= EPS
                 || !band.gap_mm.is_finite()
                 || band.gap_mm <= EPS
                 || band.gap_mm > paper_limit
                 || band.gap_mm * projection.abs() >= (end - start) * factor
             {
-                return Err(Invalid(
-                    "finite, distinct break lines must remove more paper than the positive gap",
-                ));
+                return Err(Invalid("finite, distinct break lines must remove more paper than the positive gap"));
             }
-            checked.push(Band {
-                start,
-                end,
-                gap_mm: band.gap_mm,
-            });
+            checked.push(Band { start, end, gap_mm: band.gap_mm });
         }
         checked.sort_by(|a, b| a.start.total_cmp(&b.start));
-        let shortening = checked.iter().fold(0.0, |sum, b| {
-            sum + ((b.end - b.start) * factor - b.gap_mm * projection.abs())
-        }) / projection.abs();
-        let extent = checked.iter().fold(paper_limit, |extent, b| {
-            extent.max(b.start.abs() * factor).max(b.end.abs() * factor)
-        });
+        let shortening = checked.iter().fold(0.0, |sum, b| sum + ((b.end - b.start) * factor - b.gap_mm * projection.abs())) / projection.abs();
+        let extent = checked.iter().fold(paper_limit, |extent, b| extent.max(b.start.abs() * factor).max(b.end.abs() * factor));
         // A small displayed gap can follow a large subtraction. Its classification must
         // account for the original coordinates and translation, not just its paper position.
         let paper_tolerance = 16.0 * f64::EPSILON * (extent + shortening);
         let model_tolerance = paper_tolerance / factor;
-        if checked
-            .iter()
-            .any(|b| b.end - b.start <= 4.0 * model_tolerance)
-        {
+        if checked.iter().any(|b| b.end - b.start <= 4.0 * model_tolerance) {
             return Err(Invalid("break span is numerically indistinguishable"));
         }
-        if checked.windows(2).any(|pair| {
-            pair.first()
-                .zip(pair.get(1))
-                .is_some_and(|(a, b)| b.start - a.end <= 4.0 * model_tolerance)
-        }) {
-            return Err(Invalid(
-                "breaks overlap, touch or have an indistinguishable retained span",
-            ));
+        if checked.windows(2).any(|pair| pair.first().zip(pair.get(1)).is_some_and(|(a, b)| b.start - a.end <= 4.0 * model_tolerance)) {
+            return Err(Invalid("breaks overlap, touch or have an indistinguishable retained span"));
         }
-        if checked
-            .iter()
-            .any(|band| band.gap_mm * projection.abs() <= 4.0 * paper_tolerance)
-        {
-            return Err(Invalid(
-                "paper gap is indistinguishable at these coordinates",
-            ));
+        if checked.iter().any(|band| band.gap_mm * projection.abs() <= 4.0 * paper_tolerance) {
+            return Err(Invalid("paper gap is indistinguishable at these coordinates"));
         }
-        Ok(Self {
-            normal,
-            axis,
-            projection,
-            factor,
-            bands: checked,
-            paper_tolerance,
-            paper_limit,
-        })
+        Ok(Self { normal, axis, projection, factor, bands: checked, paper_tolerance, paper_limit })
     }
 
     /// Cut-line unit normal in the model plane.
@@ -209,10 +160,7 @@ impl BreakMap {
 
     /// Total shortening along the selected axis, in paper millimetres.
     pub fn shortening_mm(&self) -> f64 {
-        self.bands
-            .iter()
-            .fold(0.0, |sum, b| sum + self.removed_normal_mm(b))
-            / self.projection.abs()
+        self.bands.iter().fold(0.0, |sum, b| sum + self.removed_normal_mm(b)) / self.projection.abs()
     }
 
     fn removed_normal_mm(&self, band: &Band) -> f64 {
@@ -261,9 +209,7 @@ impl BreakMap {
         if !point_ok(point, MAX_MODEL_MM) {
             return Err(Invalid("model point is non-finite or exceeds 1e9 mm"));
         }
-        self.shift_at(point.dot(self.normal))
-            .map(|shift| self.translated(point, shift))
-            .transpose()
+        self.shift_at(point.dot(self.normal)).map(|shift| self.translated(point, shift)).transpose()
     }
 
     /// Inverse for picking: a paper gap is empty, not a guessed model coordinate.
@@ -323,10 +269,7 @@ impl BreakMap {
             if let Some((&start, &end)) = pair.first().zip(pair.get(1))
                 && let Some(shift) = self.shift_at(origin + step * (start + (end - start) * 0.5))
             {
-                pieces.push([
-                    self.translated(a + delta * start, shift)?,
-                    self.translated(a + delta * end, shift)?,
-                ]);
+                pieces.push([self.translated(a + delta * start, shift)?, self.translated(a + delta * end, shift)?]);
             }
         }
         Ok(pieces)

@@ -1,7 +1,7 @@
 //! Stateless camera commands shared by the view navigators and programmatic callers.
-use solidcraft_math::det::DetMath;
 use serde_json::{Value, json};
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_viewport::{Camera, StandardView};
 
 use super::CommandSpec;

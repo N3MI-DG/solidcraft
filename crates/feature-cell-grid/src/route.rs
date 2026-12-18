@@ -221,7 +221,8 @@ mod tests {
     #[test]
     fn plate_outline_of_a_recessed_plate_fills_the_recess() {
         // the pocket x in [10, 30], y in [5, 15], from 1 below the top to 1 above it
-        let pocket = solidcraft_kernel::box_solid(solidcraft_values::Vec3::new(10.0, 5.0, -1.0), solidcraft_values::Vec3::new(30.0, 15.0, 1.0)).unwrap();
+        let pocket =
+            solidcraft_kernel::box_solid(solidcraft_values::Vec3::new(10.0, 5.0, -1.0), solidcraft_values::Vec3::new(30.0, 15.0, 1.0)).unwrap();
         let body = solidcraft_kernel::boolean(&plate(), &pocket, solidcraft_kernel::BoolOp::Cut).unwrap().unwrap();
         let o = living_hinge_plate_outline(&body, &solidcraft_values::Plane::XY).unwrap();
         let up: Vec<_> = o.faces.iter().filter(|f| f.up).collect();

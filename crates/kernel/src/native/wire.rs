@@ -27,26 +27,11 @@ pub struct Plane {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Segment {
-    Line {
-        start: [f64; 2],
-        end: [f64; 2],
-    },
-    Arc {
-        center: [f64; 2],
-        radius: f64,
-        start: f64,
-        sweep: f64,
-    },
-    Cubic {
-        points: [[f64; 2]; 4],
-    },
-    Conic {
-        points: [[f64; 2]; 3],
-        middle_weight: f64,
-    },
-    Bezier {
-        points: Vec<[f64; 2]>,
-    },
+    Line { start: [f64; 2], end: [f64; 2] },
+    Arc { center: [f64; 2], radius: f64, start: f64, sweep: f64 },
+    Cubic { points: [[f64; 2]; 4] },
+    Conic { points: [[f64; 2]; 3], middle_weight: f64 },
+    Bezier { points: Vec<[f64; 2]> },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -59,53 +44,14 @@ pub struct Region {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FaceSource {
-    ExtrusionSide {
-        segment: Segment,
-        plane: Option<Plane>,
-        coalesced: bool,
-    },
-    CertifiedExtrusionSide {
-        producer: u64,
-        sketch: u64,
-        curve: String,
-        plane: Option<Plane>,
-    },
-    ExtrusionCap {
-        high: bool,
-        region: Region,
-        plane: Plane,
-    },
-    CertifiedExtrusionCap {
-        producer: u64,
-        sketch: u64,
-        high: bool,
-        outer: Vec<String>,
-        holes: Vec<Vec<String>>,
-        plane: Plane,
-    },
-    CylinderCap {
-        producer: u64,
-        high: bool,
-        plane: Plane,
-    },
-    BoxFace {
-        producer: Option<u64>,
-        axis: u8,
-        high: bool,
-        plane: Plane,
-    },
-    PlanarShell {
-        producer: Option<u64>,
-        source: Box<FaceSource>,
-        inner: bool,
-        plane: Plane,
-    },
-    Imported {
-        item: u64,
-        face: u64,
-        payload_sha256: Option<String>,
-        producer: Option<u64>,
-    },
+    ExtrusionSide { segment: Segment, plane: Option<Plane>, coalesced: bool },
+    CertifiedExtrusionSide { producer: u64, sketch: u64, curve: String, plane: Option<Plane> },
+    ExtrusionCap { high: bool, region: Region, plane: Plane },
+    CertifiedExtrusionCap { producer: u64, sketch: u64, high: bool, outer: Vec<String>, holes: Vec<Vec<String>>, plane: Plane },
+    CylinderCap { producer: u64, high: bool, plane: Plane },
+    BoxFace { producer: Option<u64>, axis: u8, high: bool, plane: Plane },
+    PlanarShell { producer: Option<u64>, source: Box<FaceSource>, inner: bool, plane: Plane },
+    Imported { item: u64, face: u64, payload_sha256: Option<String>, producer: Option<u64> },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -6,12 +6,12 @@
 
 use std::f64::consts::PI;
 
-use solidcraft_values::{Loop2, Plane, Region2, Vec3};
 use solidcraft_feature_frames::frames_api::JointPlateFailure as Error;
 use solidcraft_feature_frames::joint_plate as kj;
 use solidcraft_feature_frames::ops::frame_joint_plate::{Edges, HoleSettings, Joint, Layout, Lines, Measured, Settings, Sides, Slab, joint, layout};
 use solidcraft_kernel::{BoolOp as BooleanOp, planar_regions_boolean};
 use solidcraft_math::prelude::*;
+use solidcraft_values::{Loop2, Plane, Region2, Vec3};
 
 fn v(x: f64, y: f64, z: f64) -> Vec3 {
     Vec3::new(x, y, z)

@@ -5,10 +5,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use solidcraft_values::Vec3;
 use egui::{Color32, Mesh, Shape, TextureHandle, TextureId, pos2};
 use solidcraft_engine::doc::ids::ObjectId;
 use solidcraft_engine::doc::{blob::Blob, canvas::Canvas};
+use solidcraft_values::Vec3;
 
 use crate::SolveApp;
 use crate::gpu::GpuImage;
@@ -659,8 +659,8 @@ mod codec_tests {
 
         // A region's triangles in image coordinates, their area, and whether one of them holds a
         // point, as the kernel reads them.
-        use solidcraft_values::{Loop2, Vec2};
         use solidcraft_kernel::affine::{loop_holds, loop_signed_area};
+        use solidcraft_values::{Loop2, Vec2};
         let loops = |r: &[[[f32; 5]; 3]]| -> Vec<Loop2> {
             r.iter().map(|tri| Loop2::polygon(&tri.map(|[_, _, _, s, t]| Vec2::new(f64::from(s), f64::from(t))))).collect()
         };

@@ -11,7 +11,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
-use solidcraft_values::Vec2;
 use serde_json::Value;
 use solidcraft_doc::bom::Tree;
 use solidcraft_doc::drawing::Drawing;
@@ -22,6 +21,7 @@ use solidcraft_doc::{ModelState, ids};
 use solidcraft_geom::paper::text::Font;
 use solidcraft_geom::paper::{Group, Item, MAX_RECORDS, ObjectKind, Scene};
 use solidcraft_geom::{Aabb2, EPS};
+use solidcraft_values::Vec2;
 
 use super::CommandSpec;
 use crate::drawing_dimension_paper::{path_over, shares_area};

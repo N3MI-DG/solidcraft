@@ -89,7 +89,15 @@ mod tests {
         use solidcraft_engine::doc::{FeatureKind, Operation, point_expr};
         let mut doc = Document::new("Block");
         let corner = point_expr(solidcraft_values::Vec3::ZERO);
-        let kind = FeatureKind::Box { corner, length: "2".into(), width: "3".into(), height: "4".into(), operation: Operation::NewBody, centred: false, turn: None };
+        let kind = FeatureKind::Box {
+            corner,
+            length: "2".into(),
+            width: "3".into(),
+            height: "4".into(),
+            operation: Operation::NewBody,
+            centred: false,
+            turn: None,
+        };
         doc.add_feature(kind, None).expect("a box feature is added");
         let mut model = Model::default();
         model.evaluate(&doc);

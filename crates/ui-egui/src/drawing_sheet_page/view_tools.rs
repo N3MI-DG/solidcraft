@@ -1,7 +1,6 @@
 //! Selection and move interaction on a drawing sheet. What is selected is the session's
 //! selection (`Sel::Drawing`), picked with the same click, Shift/Ctrl and box rules as the model,
 //! so Delete, Escape and Select All work on it through the shared paths.
-use solidcraft_values::Vec2;
 use egui::{Align2, PointerButton, Rect, Stroke, pos2};
 use serde_json::json;
 use solidcraft_engine::{
@@ -11,6 +10,7 @@ use solidcraft_engine::{
     geom::{Aabb2, paper::ObjectKind},
 };
 use solidcraft_theme::Tokens;
+use solidcraft_values::Vec2;
 
 use super::{HOVER_BAND, OnScreen};
 use crate::{SolveApp, drawing_workspace};

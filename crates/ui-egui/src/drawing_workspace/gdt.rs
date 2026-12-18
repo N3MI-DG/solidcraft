@@ -16,17 +16,17 @@
 //! The model's own Datum Feature and Feature Control Frame tools (RFC 0025, `model_gdt`) show these
 //! same fields ([`fields`]) on a [`Draft`] of their own: one editor for both.
 
-use solidcraft_math::det::DetMath;
 use serde_json::{Value, json};
 use solidcraft_engine::doc::drawing::gdt::{Controls, choices};
 use solidcraft_engine::doc::ids;
 use solidcraft_engine::drawing_scene::{self, SheetObject};
+use solidcraft_engine::drawing_view::Source;
 use solidcraft_engine::geom::gdt::{self, Characteristic, DatumReference, Feature, MaterialModifier, Standard, Style, Zone, ZoneShape};
 use solidcraft_engine::geom::paper::annotate::{ArrowShape, Leader, Terminator};
 use solidcraft_engine::geom::paper::{Group, Item, ObjectKind, Scene};
 use solidcraft_engine::geom::prelude::*;
 use solidcraft_kernel::api::{Seg2, Vec2};
-use solidcraft_engine::drawing_view::Source;
+use solidcraft_math::det::DetMath;
 use solidcraft_theme::Tokens;
 
 use super::close_panel;

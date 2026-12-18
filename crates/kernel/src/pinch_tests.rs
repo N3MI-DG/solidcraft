@@ -3,8 +3,8 @@
 //! along a line give separate shells, and near-tangent numbers from the sketch solver (a
 //! circle 1e-13 mm past the side) behave like exact ones.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::MeshGeom;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::{Loop2, Plane, Region2, Vec2, Vec3};
 
 use crate::*;
@@ -140,11 +140,15 @@ fn hole_tangent_inside_a_stepped_boss_cuts_exactly() {
                 crate::test_repro::dump(case, &[("stepped", &stepped), ("hole", &hole)]);
                 if let Ok(Some(res)) = boolean(&stepped, &hole, BoolOp::Cut) {
                     crate::test_repro::dump(case, &[("cut", &res)]);
-                    crate::test_repro::note(case, &format!("cut mesh at chord 0.01: {:?}", res.mesh(&crate::MeshTolerance::chord(0.01)).map(|m| m.triangles.len())));
+                    crate::test_repro::note(
+                        case,
+                        &format!("cut mesh at chord 0.01: {:?}", res.mesh(&crate::MeshTolerance::chord(0.01)).map(|m| m.triangles.len())),
+                    );
                     crate::test_repro::note(case, &format!("cut validity: {:?}", res.validity()));
                     let coarse = crate::MeshTolerance::chord(crate::body::coarse_tolerance(res.size()));
                     for (what, t) in [("coarse", coarse), ("display", crate::display_tolerance(res.size()))] {
-                        let unmeshed = res.mesh_plan(&t).map(|p| p.unmeshed.iter().map(|u| format!("{:?}: {}", u.face, u.reason)).collect::<Vec<_>>());
+                        let unmeshed =
+                            res.mesh_plan(&t).map(|p| p.unmeshed.iter().map(|u| format!("{:?}: {}", u.face, u.reason)).collect::<Vec<_>>());
                         crate::test_repro::note(case, &format!("unmeshed at the {what} chord {}: {unmeshed:?}", t.chord));
                     }
                 }

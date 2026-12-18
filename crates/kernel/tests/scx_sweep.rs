@@ -7,9 +7,9 @@ use std::f64::consts::PI;
 use std::sync::Arc;
 
 use solidcraft_kernel::history::FaceOrigin;
+use solidcraft_kernel::scx::{NAME, ScxKernel};
 use solidcraft_kernel::{Body, PathSeg, held_kernel};
 use solidcraft_kernel_api::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
-use solidcraft_kernel::scx::{NAME, ScxKernel};
 
 fn on_scx(b: &Body) -> bool {
     b.held_body().is_some_and(|h| h.backend().0 == NAME)

@@ -1,5 +1,5 @@
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::{MeshGeom, Vec3Geom};
+use solidcraft_math::det::DetMath;
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
 use std::sync::Arc;
@@ -9281,7 +9281,11 @@ fn assert_pattern_coordinate_message(message: &str, adjustment: &str) {
 #[test]
 fn pattern_coordinate_ceiling_reports_the_rectangular_threaded_shaft_refusal() {
     let mut s = shaft_for_coordinate_ceiling_patterns();
-    let error = reject_pattern_without_changing_design(&mut s, "solid.pattern.rectangular", &shaft_pattern_row(json!((PATTERN_COORDINATE_CEILING - 4.0).to_string()), json!(2)));
+    let error = reject_pattern_without_changing_design(
+        &mut s,
+        "solid.pattern.rectangular",
+        &shaft_pattern_row(json!((PATTERN_COORDINATE_CEILING - 4.0).to_string()), json!(2)),
+    );
     assert_pattern_coordinate_message(&error, "spacing");
 }
 

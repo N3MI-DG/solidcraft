@@ -15,8 +15,8 @@ use std::sync::{Arc, OnceLock};
 
 use serde_json::Value;
 use solidcraft_geom::Aabb3;
-use solidcraft_kernel::profile::KernelTimes;
 use solidcraft_kernel::Body;
+use solidcraft_kernel::profile::KernelTimes;
 
 use crate::params::{bad, num, string_list};
 use crate::schema::clearance::{Overlap, OverlapBounds, Unchecked};

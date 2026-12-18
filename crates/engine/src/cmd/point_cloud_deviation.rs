@@ -7,9 +7,9 @@
 //! how finely the body is drawn. A sign comes from the kernel's exact point classification
 //! ([`solidcraft_kernel::Body::classify_points`]), and only for a body that encloses a volume.
 
-use solidcraft_values::Vec3;
 use serde_json::Value;
 use solidcraft_kernel::{Members, PointClass};
+use solidcraft_values::Vec3;
 
 use super::CommandSpec;
 use crate::params::bad;
@@ -339,8 +339,8 @@ fn deviation(s: &mut Session, p: &Value) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
-    use solidcraft_math::det::DetMath;
     use serde_json::{Value, json};
+    use solidcraft_math::det::DetMath;
 
     use super::sample_step;
     use crate::Session;

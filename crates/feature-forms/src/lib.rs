@@ -234,9 +234,15 @@ impl Cage {
             })
             .collect();
         let corners: Vec<_> = (0..self.points.len()).map(|vertex| vertex_sharp.get(&vertex).copied().unwrap_or(0.0)).collect();
-        let points = solidcraft_geom::form_services::form_subdivision::step_points(&crate::scx_values::points(&self.points), &self.faces, &edges, &t.incident, &corners)
-            .map(|points| crate::scx_values::from_points(&points))
-            .map_err(|e| bad(&e.to_string()))?;
+        let points = solidcraft_geom::form_services::form_subdivision::step_points(
+            &crate::scx_values::points(&self.points),
+            &self.faces,
+            &edges,
+            &t.incident,
+            &corners,
+        )
+        .map(|points| crate::scx_values::from_points(&points))
+        .map_err(|e| bad(&e.to_string()))?;
         let edge_start = self.points.len();
         let face_start = edge_start + t.edges.len();
         let mut faces = Vec::with_capacity(self.faces.len() * 4);
@@ -321,9 +327,10 @@ impl Cage {
                 mesh.push_triangle(tri.map(|v| v as u32), roots.get(fi).copied().ok_or_else(|| bad("missing logical face"))? as u32);
             }
         }
-        mesh.normals = solidcraft_geom::form_services::form_subdivision::vertex_normals(&crate::scx_values::points(&mesh.positions), mesh.triangle_indices())
-            .map(|normals| normals.into_iter().map(crate::scx_values::from_vector).collect())
-            .map_err(|e| bad(&e.to_string()))?;
+        mesh.normals =
+            solidcraft_geom::form_services::form_subdivision::vertex_normals(&crate::scx_values::points(&mesh.positions), mesh.triangle_indices())
+                .map(|normals| normals.into_iter().map(crate::scx_values::from_vector).collect())
+                .map_err(|e| bad(&e.to_string()))?;
         let index = solidcraft_geom::MeshIndex::new(&mesh);
         Ok(SurfacePreview { mesh, vertices, boundaries, index })
     }

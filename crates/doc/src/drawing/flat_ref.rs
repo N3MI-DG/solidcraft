@@ -15,11 +15,11 @@
 //! measures another place. Coordinates are the flat's own, as `sheet.flat_pattern` reports them,
 //! before the view's quarter turn.
 
+use serde::{Deserialize, Serialize};
+use solidcraft_geom::prelude::*;
 use solidcraft_math::loop_lines::{LoopCorner, StraightRun, circle_marks, facing, foot, loop_circle, parallel, same_way, straight_runs};
 use solidcraft_math::vec_geom::reading_way;
 use solidcraft_values::{Seg2, Vec2};
-use serde::{Deserialize, Serialize};
-use solidcraft_geom::prelude::*;
 
 use super::require;
 use crate::config::MAX_REFERENCE_NAME_BYTES;

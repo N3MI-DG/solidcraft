@@ -24,7 +24,6 @@ use solidcraft_math::det::DetMath;
 use std::cell::RefCell;
 use std::sync::{Arc, Weak};
 
-use solidcraft_values::{Vec2, Vec3};
 use egui::{Pos2, vec2};
 use serde_json::Value;
 use solidcraft_engine::doc::expr::Kind as ValueKind;
@@ -32,6 +31,7 @@ use solidcraft_engine::doc::frame::{Anchor, SectionView};
 use solidcraft_engine::doc::{Document, ModelState};
 use solidcraft_engine::geom::prelude::*;
 use solidcraft_theme::Tokens;
+use solidcraft_values::{Vec2, Vec3};
 
 use super::look::{
     CARDINALS, CrossStyle, MARKER_ACTIVE, MARKER_HOT, RING_ACTIVE, RING_OPEN, RingStyle, angle_label, core, crosshair, offset_arrow, ring,

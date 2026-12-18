@@ -7,15 +7,15 @@ pub mod form_affine;
 
 /// The midsurface helpers' error.
 pub use scx_bodyq::BodyqError as Error;
-/// The sketch solver's forward-mode dual numbers.
-pub use scx_sketch::wire::num as constraint;
-/// Source facets and swept profile descriptors, before the importer builds bodies.
-pub use scx_interchange as faceted_exchange;
 pub use scx_deform::morph;
 pub use scx_forms::guide_curves as form_guide_curves;
 pub use scx_forms::transform as form_transform;
+/// Source facets and swept profile descriptors, before the importer builds bodies.
+pub use scx_interchange as faceted_exchange;
 pub use scx_num::mesh_edit;
 pub use scx_p21 as p21;
+/// The sketch solver's forward-mode dual numbers.
+pub use scx_sketch::wire::num as constraint;
 
 /// Faces that face each other: planes and cylinders.
 pub mod face_pair {
@@ -36,13 +36,13 @@ pub mod mid_sheet {
     pub use scx_num::frame::Frame;
 }
 
+pub use solidcraft_kernel_services::FormsError;
 pub use solidcraft_kernel_services::form_cage;
 pub use solidcraft_kernel_services::form_curves;
 pub use solidcraft_kernel_services::form_fill;
 pub use solidcraft_kernel_services::form_match;
 pub use solidcraft_kernel_services::form_pipe;
 pub use solidcraft_kernel_services::form_subdivision;
-pub use solidcraft_kernel_services::FormsError;
 pub use solidcraft_kernel_services::forms_view_queries;
 pub use solidcraft_kernel_services::ordered_solve;
 pub use solidcraft_kernel_services::parameter_line;

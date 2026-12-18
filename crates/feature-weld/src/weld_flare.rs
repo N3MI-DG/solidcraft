@@ -387,7 +387,10 @@ mod tests {
             assert!((b.min.z - 10.0).abs() < 1e-6 && (b.max.z - 15.0).abs() < 1e-6, "{b:?}");
             assert!((b.min.y - ys[0]).abs() < 1e-6 && (b.max.y - ys[1]).abs() < 1e-6, "{at:?}: {b:?}");
         }
-        assert!(solidcraft_kernel::encode_native_body(&rod).unwrap() == before.0 && solidcraft_kernel::encode_native_body(&plate).unwrap() == before.1, "a part changed");
+        assert!(
+            solidcraft_kernel::encode_native_body(&rod).unwrap() == before.0 && solidcraft_kernel::encode_native_body(&plate).unwrap() == before.1,
+            "a part changed"
+        );
     }
 
     /// A rod lifted 1 mm off the plate, a plate too narrow for the toe (it ends at y = 33, the

@@ -140,8 +140,8 @@ pub(crate) fn sweep_points(plane: &Plane, region: &Region2, path: &crate::PointP
 
 #[cfg(test)]
 mod tests {
-    use solidcraft_math::det::DetMath;
     use solidcraft_geom::prelude::*;
+    use solidcraft_math::det::DetMath;
     use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
     use solidcraft_values::{Loop2, Plane, Region2, Vec2, Vec3};

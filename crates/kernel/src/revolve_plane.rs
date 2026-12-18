@@ -6,8 +6,8 @@
 
 mod geom;
 
-pub use geom::{Extremum, Fallback, SweepToPlane};
 use geom::ProfileSeg;
+pub use geom::{Extremum, Fallback, SweepToPlane};
 use solidcraft_values::{Plane, Region2, Seg2, Vec2, Vec3};
 
 use crate::Result;

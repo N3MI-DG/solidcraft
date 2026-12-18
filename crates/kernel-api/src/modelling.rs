@@ -4,7 +4,6 @@
 use serde::{Deserialize, Serialize};
 use solidcraft_values::{Plane, Seg2, Vec2, Vec3};
 
-
 /// Which boolean: the names are saved in designs, so they never change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -342,4 +341,3 @@ impl TrimKeep<'_> {
         }
     }
 }
-

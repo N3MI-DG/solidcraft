@@ -3,11 +3,11 @@
 //! command's refusal and leaves the design as it was, and reopens on an offset curve with its
 //! stored values, OK changing that link in place.
 
-use solidcraft_values::Vec3;
 use serde_json::{Value, json};
 use solidcraft_engine::Sel;
 use solidcraft_engine::geom::prelude::*;
 use solidcraft_engine::sketch::LinkSource;
+use solidcraft_values::Vec3;
 
 use super::*;
 use crate::dialogs::{Kind, apply_commands};

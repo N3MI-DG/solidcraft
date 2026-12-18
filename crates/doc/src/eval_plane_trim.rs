@@ -5,8 +5,8 @@ use super::{
     plane_reads_geometry, square_to_axes,
 };
 use crate::{DocError, Document, MAX_PLANE_TRIM_PLANES, PlaneTrim, PlaneTrimPiece, Position, Result, expr, lineage::Lineage};
-use solidcraft_values::Vec3;
 use solidcraft_kernel::PointClass;
+use solidcraft_values::Vec3;
 use std::collections::BTreeMap;
 
 const MAX_PIECES: usize = 256;

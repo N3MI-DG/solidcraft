@@ -625,7 +625,14 @@ mod tests {
         assert_eq!(s["picks"], [".sampled_display()", ".drawing_mesh()"]);
         assert_eq!(s["touches"], [".sampled_display()"]);
         assert_eq!(s["framed"], [".picture_mesh(q)"]);
-        let e = grade(LISTED, &[("a.rs:decides", vec![".mesh(t)"]), ("b.rs:near", vec![".mesh(t)"]), ("c.rs:touches", vec![".sampled_display()"])].into_iter().map(|(k, v)| (k.to_string(), v)).collect()).unwrap_err();
+        let e = grade(
+            LISTED,
+            &[("a.rs:decides", vec![".mesh(t)"]), ("b.rs:near", vec![".mesh(t)"]), ("c.rs:touches", vec![".sampled_display()"])]
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v))
+                .collect(),
+        )
+        .unwrap_err();
         assert!(e.contains("NEW: c.rs:touches"), "{e}");
     }
 

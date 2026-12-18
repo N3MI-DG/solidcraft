@@ -7,8 +7,8 @@
 //! the bend and joined into one run (T347).
 
 use solidcraft_geom::prelude::*;
-use solidcraft_values::Vec3;
 use solidcraft_kernel::{BoolOp, affine, boolean, box_solid, transform_matrix};
+use solidcraft_values::Vec3;
 
 use super::*;
 

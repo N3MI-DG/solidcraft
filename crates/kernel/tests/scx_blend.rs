@@ -5,9 +5,9 @@
 use std::f64::consts::PI;
 use std::sync::Arc;
 
+use solidcraft_kernel::scx::{NAME, ScxKernel};
 use solidcraft_kernel::{Body, ChamferSide, FilletTurn, held_kernel};
 use solidcraft_kernel_api::Vec3;
-use solidcraft_kernel::scx::{NAME, ScxKernel};
 
 fn on_scx(b: &Body) -> bool {
     b.held_body().is_some_and(|h| h.backend().0 == NAME)
@@ -73,7 +73,9 @@ fn two_sided_chamfer_takes_the_first_distance_on_the_top() {
     // d1 along the top (y from 0 to 2), d2 down the front (z from 25 to 20): the front face's
     // top edge is at z = 20.
     let core_body = make();
-    let top = |b: &Body| (0..b.vertex_count()).filter_map(|i| b.vertex_point(i)).filter(|p| p.y.abs() < 1e-6).map(|p| p.z).fold(f64::NEG_INFINITY, f64::max);
+    let top = |b: &Body| {
+        (0..b.vertex_count()).filter_map(|i| b.vertex_point(i)).filter(|p| p.y.abs() < 1e-6).map(|p| p.z).fold(f64::NEG_INFINITY, f64::max)
+    };
     assert!(close(top(&made), top(&core_body), 1e-9), "{} vs {}", top(&made), top(&core_body));
     let angle = PI / 6.0;
     let (_, vol, core) = both(|| solidcraft_kernel::chamfer_sides(&block(), &[v(30.0, 0.0, 25.0)], d1, ChamferSide::Angle(angle), true).unwrap());

@@ -22,16 +22,16 @@ use std::collections::HashMap;
 use std::f64::consts::TAU;
 use std::sync::Arc;
 
+use crate::numbered::{NumberedLoop, NumberedRegion, number_regions};
 use scx_brep::FaceId;
 use scx_num::frame::Frame;
 use scx_num::units::Length;
 use scx_planar::{Region, Segment};
-use crate::numbered::{NumberedLoop, NumberedRegion, number_regions};
+use solidcraft_geom::prelude::*;
 use solidcraft_kernel_api::history::{Change, FaceOrigin, FaceProv};
 use solidcraft_kernel_api::{
     Axis2, BackendError, DraftCorner, ExtrudeSides, HeldBody, HeldHistory, Plane, Region2, RevolveSides, Seg2, Taper, Vec2, Vec3,
 };
-use solidcraft_geom::prelude::*;
 
 use crate::scx::{ScxBody, ScxKernel, held, point, vector, with_cx};
 use convert::Map2;
@@ -233,7 +233,11 @@ fn extrude_region(
         .map_err(|e| unported(Gap::ScxRefuses, format!("scx_make::extrude_drawn_arcs_joined: {e}")))?;
     let mut roles = wall_roles(&made.faces.region.walls, &built, made.faces.region.start, Some(made.faces.region.end))?;
     for (j, lobe) in made.faces.lobes.iter().enumerate() {
-        let circle = drawn.drawn.lobe_given(j).and_then(|g| drawn.numbers_of(g)).ok_or_else(|| BackendError::Failed(format!("scx extrude: lobe {j} has no circle given")))?;
+        let circle = drawn
+            .drawn
+            .lobe_given(j)
+            .and_then(|g| drawn.numbers_of(g))
+            .ok_or_else(|| BackendError::Failed(format!("scx extrude: lobe {j} has no circle given")))?;
         for w in lobe.walls.iter().flatten() {
             roles.entry(*w).or_insert_with(|| profile_prov(circle));
         }

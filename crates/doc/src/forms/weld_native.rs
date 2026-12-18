@@ -1,11 +1,11 @@
 //! Native qualification of a two-source refined Form seam.
+use super::scx_read;
 use super::{Definition, EdgeCurve, FittedSource, RefinedWeldSeam, convert_source, edge_curve};
 use crate::kernel::history::{BodyHistory, EdgeOrigin, FaceOrigin};
 use crate::{DocError, Document, FeatureId, FeatureKind, Result, kernel};
-use super::scx_read;
 use scx_curve::Curve;
-use solidcraft_geom::bspline::{CurveN, rational_rim_gap, rational_rim_to_native_gap};
 use solidcraft_feature_forms::hierarchy::FreeRimSide;
+use solidcraft_geom::bspline::{CurveN, rational_rim_gap, rational_rim_to_native_gap};
 use solidcraft_values::Vec3;
 use std::collections::{BTreeMap, BTreeSet};
 

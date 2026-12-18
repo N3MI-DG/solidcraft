@@ -1,12 +1,12 @@
 //! Canvases (reference images on planes) and decals (images on planar faces).
 
-use solidcraft_math::det::DetMath;
 use serde_json::{Value, json};
 use solidcraft_doc::PlaneRef;
 use solidcraft_doc::canvas::{Canvas, CanvasAnchor, MAX_CANVAS_BYTES};
 use solidcraft_geom::prelude::*;
-use solidcraft_values::{Plane, Vec2, Vec3};
+use solidcraft_math::det::DetMath;
 use solidcraft_render::image_orientation::{header, shown};
+use solidcraft_values::{Plane, Vec2, Vec3};
 
 use super::CommandSpec;
 use crate::params::{bad, bool_, num, str_, vec2};
@@ -678,10 +678,10 @@ mod outline_tests;
 
 #[cfg(test)]
 mod tests {
-    use solidcraft_math::det::DetMath;
     use serde_json::json;
     use solidcraft_doc::ids::ObjectId;
     use solidcraft_geom::PlaneGeom as _;
+    use solidcraft_math::det::DetMath;
     use solidcraft_values::Vec3;
 
     use crate::Session;

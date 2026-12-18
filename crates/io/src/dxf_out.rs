@@ -14,8 +14,8 @@
 //! 2000 file without them). Layers can be dashed and a drawing can carry TEXT (for annotations).
 //! Group codes follow Autodesk's public DXF reference.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::f64::consts::TAU;
 use std::fmt::Write as _;
 
@@ -530,8 +530,11 @@ pub(super) fn admit_bulged(vertices: &[DxfVertex], closed: bool) -> Result<()> {
     }
     let check = |from: DxfVertex, to: Vec2| -> Result<()> {
         if from.bulge != 0.0
-            && solidcraft_kernel::dxf::export::bulge_arc(solidcraft_kernel::dxf::export::Vertex { at: path::xp(from.at), bulge: from.bulge }, path::xp(to))
-                .is_err()
+            && solidcraft_kernel::dxf::export::bulge_arc(
+                solidcraft_kernel::dxf::export::Vertex { at: path::xp(from.at), bulge: from.bulge },
+                path::xp(to),
+            )
+            .is_err()
         {
             return Err(IoError::Invalid("bulged polyline arc has collapsed or non-finite geometry".into()));
         }
@@ -570,9 +573,11 @@ fn sample_bulged(vertices: &[DxfVertex], closed: bool, out: &mut Vec<Vec2>) -> R
 }
 
 fn sample_bulged_edge(from: DxfVertex, to: Vec2, out: &mut Vec<Vec2>) -> Result<()> {
-    let points =
-        solidcraft_kernel::dxf::export::bulged_edge_points(solidcraft_kernel::dxf::export::Vertex { at: path::xp(from.at), bulge: from.bulge }, path::xp(to))
-            .map_err(|error| IoError::Invalid(error.cause.to_string()))?;
+    let points = solidcraft_kernel::dxf::export::bulged_edge_points(
+        solidcraft_kernel::dxf::export::Vertex { at: path::xp(from.at), bulge: from.bulge },
+        path::xp(to),
+    )
+    .map_err(|error| IoError::Invalid(error.cause.to_string()))?;
     out.try_reserve(points.len()).map_err(|_| IoError::Invalid("cannot allocate bulged polyline bounds".into()))?;
     out.extend(points.into_iter().map(path::vp));
     Ok(())

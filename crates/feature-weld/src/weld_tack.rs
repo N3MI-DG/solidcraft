@@ -56,8 +56,8 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 
 use solidcraft_geom::PlaneGeom;
 use solidcraft_kernel::profiles::{self, ProfileCurve as Curve};
-use solidcraft_values::Plane;
 use solidcraft_kernel::{Body, BoolOp, KernelError, PointClass, SectionNearest, affine, half_space};
+use solidcraft_values::Plane;
 
 use crate::weld_joints::FoundJoint;
 use crate::weld_seam::{add, len, scale, sub};

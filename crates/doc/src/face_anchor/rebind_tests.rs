@@ -273,9 +273,9 @@ impl Document {
 // The batch against the rebinding it replaces.
 
 use crate::{Feature, Model};
-use solidcraft_values::Vec3;
 use solidcraft_kernel as kernel;
 use solidcraft_sketch::Sketch;
+use solidcraft_values::Vec3;
 use std::sync::Arc;
 
 fn step_box(x: f64, size: f64) -> Arc<str> {

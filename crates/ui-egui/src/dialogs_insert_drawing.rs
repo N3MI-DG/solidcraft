@@ -556,8 +556,8 @@ fn params(p: &Place) -> Result<serde_json::Map<String, Value>, String> {
 mod tests {
     use super::*;
     use crate::scenario::{Harness, handle_at};
-    use solidcraft_math::det::DetMath;
     use solidcraft_engine::geom::prelude::*;
+    use solidcraft_math::det::DetMath;
 
     fn svg_file(name: &str) -> String {
         svg_text_file(
@@ -772,7 +772,12 @@ mod tests {
             }
             other => panic!("an arc stays an arc: {other:?}"),
         }
-        let conic = Seg2::Conic { a: solidcraft_values::Vec2::ZERO, apex: solidcraft_values::Vec2::new(1.0, 1.0), b: solidcraft_values::Vec2::new(2.0, 0.0), w: 0.5 };
+        let conic = Seg2::Conic {
+            a: solidcraft_values::Vec2::ZERO,
+            apex: solidcraft_values::Vec2::new(1.0, 1.0),
+            b: solidcraft_values::Vec2::new(2.0, 0.0),
+            w: 0.5,
+        };
         match placed_seg(conic, &p) {
             Seg2::Conic { w, .. } => assert!((w - 0.5).abs() < 1e-12, "a conic keeps its weight"),
             other => panic!("a conic stays a conic: {other:?}"),

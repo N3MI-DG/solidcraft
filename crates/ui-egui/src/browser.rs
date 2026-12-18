@@ -5117,8 +5117,8 @@ pub(crate) fn sketch_dims(
     annotation: bool,
     drawn: &mut Vec<crate::dim_view::ModelDim>,
 ) {
-    use solidcraft_values::Vec2;
     use solidcraft_engine::sketch::{DimFrame, chain_centres, default_text, dim_layout_reaching, dim_reach};
+    use solidcraft_values::Vec2;
     let rect = painter.clip_rect();
     let tk = Tokens::get();
     let to = |p: Vec2| proj.to_screen(plane.to_world(p));

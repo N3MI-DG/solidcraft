@@ -112,12 +112,7 @@ pub(crate) fn read_bodies(ir: &CadIr) -> Bodies {
 
 /// `[R | t]`'s rows as a column-major 4 × 4 matrix, or `None` at the identity.
 fn column_major(r: [[f64; 4]; 3]) -> Option<[[f64; 4]; 4]> {
-    let m = [
-        [r[0][0], r[1][0], r[2][0], 0.0],
-        [r[0][1], r[1][1], r[2][1], 0.0],
-        [r[0][2], r[1][2], r[2][2], 0.0],
-        [r[0][3], r[1][3], r[2][3], 1.0],
-    ];
+    let m = [[r[0][0], r[1][0], r[2][0], 0.0], [r[0][1], r[1][1], r[2][1], 0.0], [r[0][2], r[1][2], r[2][2], 0.0], [r[0][3], r[1][3], r[2][3], 1.0]];
     let identity = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
     (m != identity).then_some(m)
 }
@@ -366,13 +361,7 @@ pub(crate) fn model_of(cad: &CadIr) -> (x::Model, Vec<Failure>) {
                         (none.clone(), none)
                     }
                 };
-                x::Edge {
-                    id: e.id.as_str().to_string(),
-                    carrier,
-                    start,
-                    end,
-                    tolerance: tolerance(e.tolerance.map(|t| t.get()), slack),
-                }
+                x::Edge { id: e.id.as_str().to_string(), carrier, start, end, tolerance: tolerance(e.tolerance.map(|t| t.get()), slack) }
             })
             .collect(),
         vertices: m
@@ -420,17 +409,13 @@ fn solved_curve(id: &str, g: &SolvedCurveGeometry, depth: usize, out: &mut Vec<x
     match g {
         SolvedCurveGeometry::Line(l) => C::Line { origin: point(l.origin().get()), direction: unit(&l.direction()) },
         SolvedCurveGeometry::Circle(c) => C::Circle { frame: frame(point(c.center().get()), c.frame()), radius: c.radius().get() },
-        SolvedCurveGeometry::Ellipse(e) => C::Ellipse {
-            frame: frame(point(e.center().get()), e.frame()),
-            major: e.major_radius().get(),
-            minor: e.minor_radius().get(),
-        },
+        SolvedCurveGeometry::Ellipse(e) => {
+            C::Ellipse { frame: frame(point(e.center().get()), e.frame()), major: e.major_radius().get(), minor: e.minor_radius().get() }
+        }
         SolvedCurveGeometry::Parabola(p) => C::Parabola { frame: frame(point(p.vertex().get()), p.frame()), focal: p.focal_distance().get() },
-        SolvedCurveGeometry::Hyperbola(h) => C::Hyperbola {
-            frame: frame(point(h.center().get()), h.frame()),
-            major: h.major_radius().get(),
-            minor: h.minor_radius().get(),
-        },
+        SolvedCurveGeometry::Hyperbola(h) => {
+            C::Hyperbola { frame: frame(point(h.center().get()), h.frame()), major: h.major_radius().get(), minor: h.minor_radius().get() }
+        }
         SolvedCurveGeometry::Degenerate(d) => C::Degenerate { point: point(d.point().get()) },
         SolvedCurveGeometry::Nurbs(n) => C::Nurbs(x::NurbsCurve {
             degree: n.degree(),
@@ -457,12 +442,7 @@ fn solved_curve(id: &str, g: &SolvedCurveGeometry, depth: usize, out: &mut Vec<x
 /// Surface `id` of geometry `g` (`procedural`, its construction where it is one) appended to
 /// `out`, with the bases of its placements before it; whether scx's side of it is opposite
 /// CADIR's.
-fn surface_of(
-    id: &str,
-    g: &SurfaceGeometry,
-    procedural: Option<&cadmpeg_ir::geometry::ProceduralSurface>,
-    out: &mut Vec<x::Surface>,
-) -> bool {
+fn surface_of(id: &str, g: &SurfaceGeometry, procedural: Option<&cadmpeg_ir::geometry::ProceduralSurface>, out: &mut Vec<x::Surface>) -> bool {
     let (carrier, reversed) = match g.solved() {
         Some(SolvedSurfaceGeometry::Unknown { .. }) | None if procedural.is_some() => match procedural {
             Some(p) => swept(p.definition()),

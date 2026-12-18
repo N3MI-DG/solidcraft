@@ -2880,8 +2880,12 @@ mod tests {
         // written without them, so the read still measures nothing and the measure is the one
         // run beside the check, which is what this test is about.
         let written = std::fs::read_to_string(&path.0).unwrap();
-        let stated: Vec<&str> =
-            written.lines().filter(|l| l.contains("PROPERTY_DEFINITION('geometric validation property'")).filter_map(|l| l.split_once('=')).map(|(id, _)| id).collect();
+        let stated: Vec<&str> = written
+            .lines()
+            .filter(|l| l.contains("PROPERTY_DEFINITION('geometric validation property'"))
+            .filter_map(|l| l.split_once('='))
+            .map(|(id, _)| id)
+            .collect();
         assert!(!stated.is_empty(), "the export states its validation properties");
         let unstated: String = written
             .lines()

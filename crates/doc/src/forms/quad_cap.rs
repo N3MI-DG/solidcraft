@@ -1,11 +1,11 @@
 //! A new exact-rim cap candidate, prepared without changing the editable Form.
+use super::scx_read;
 use super::{Definition, FittedSource, Placement, convert_source, edge_curve};
 use crate::kernel::history::{EdgeOrigin, FaceOrigin};
 use crate::{DocError, Result, kernel};
 use solidcraft_feature_forms::hierarchy::QuadCapRim;
 use solidcraft_geom::bspline::NurbsSurface;
 use solidcraft_geom::fill_iso::{CapSupport, QuadCapPiece, quad_cap_support};
-use super::scx_read;
 use std::collections::{BTreeMap, BTreeSet};
 
 const CORNERS: [[f64; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];

@@ -5,10 +5,10 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use solidcraft_values::Vec2;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 use solidcraft_sketch::{ConstraintKind, CurveKind, MAX_CONSTRAINTS, MAX_COORD, MAX_CURVES, MAX_POINTS, MAX_SPLINE_POINTS, Sketch};
+use solidcraft_values::Vec2;
 
 use super::{Drawing, MAX_DRAWING_BYTES, check_name, require};
 use crate::{DocError, Result};

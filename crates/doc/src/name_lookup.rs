@@ -1199,9 +1199,8 @@ pub fn locate_vertex(b: &ModelBody, name: &str, near: Vec3) -> Result<VertexHit,
 /// Find a saved Sketch Project vertex in its body, recovering numbered face pieces when the
 /// faces around it now evaluate whole at the saved point.
 pub(crate) fn locate_projected_vertex(b: &ModelBody, name: &str, near: Vec3) -> Result<VertexHit, String> {
-    locate_vertex(b, name, near).or_else(|miss| {
-        recover_numbered_projected_vertex(b, name, near).or_else(|| recover_merged_pieces_vertex(b, name, near)).ok_or(miss)
-    })
+    locate_vertex(b, name, near)
+        .or_else(|miss| recover_numbered_projected_vertex(b, name, near).or_else(|| recover_merged_pieces_vertex(b, name, near)).ok_or(miss))
 }
 
 /// A saved edge between a face and a face a tool without roles made (a thread's groove), named by

@@ -1,12 +1,12 @@
 //! Straight extrusion feedback from existing display triangles, without a scratch design.
-use solidcraft_math::det::DetMath;
 use solidcraft_engine::geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use solidcraft_values::{Seg2, Vec3};
 use serde_json::Value;
 use solidcraft_engine::{Sel, doc::Document, geom::Aabb3};
+use solidcraft_values::{Seg2, Vec3};
 
 use crate::{
     SolveApp,

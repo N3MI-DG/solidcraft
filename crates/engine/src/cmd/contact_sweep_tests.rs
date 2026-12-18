@@ -1,11 +1,11 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use solidcraft_math::det::DetMath;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_doc::{Mat, apply_point};
 use solidcraft_geom::{Aabb3, Bvh, Mesh, MeshGeom};
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec3;
 
 use super::{

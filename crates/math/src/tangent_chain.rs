@@ -52,11 +52,7 @@ pub fn tangent_chain_order(
         return Ok(None);
     };
     let mut taken = vec![false; curves.len()];
-    let mut take = |k: usize| {
-        taken
-            .get_mut(k)
-            .is_some_and(|t| !std::mem::replace(t, true))
-    };
+    let mut take = |k: usize| taken.get_mut(k).is_some_and(|t| !std::mem::replace(t, true));
     take(i);
     // Walk on from a point, travelling in a direction, through the curves not yet taken: each
     // entered at the end that meets the point, running on the way the walk goes. Each step takes
@@ -118,10 +114,7 @@ mod tests {
         let d = sub(b, a);
         let l = dot(d, d).sqrt();
         let t = times(d, 1.0 / l);
-        CurveEnds {
-            start: (a, t),
-            end: (b, t),
-        }
+        CurveEnds { start: (a, t), end: (b, t) }
     }
 
     fn tol(_: [f64; 3]) -> f64 {
@@ -130,26 +123,15 @@ mod tests {
 
     #[test]
     fn a_straight_run_is_walked_from_behind_to_ahead_whichever_way_each_curve_points() {
-        let curves = [
-            line([1.0, 0.0, 0.0], [2.0, 0.0, 0.0]),
-            line([3.0, 0.0, 0.0], [2.0, 0.0, 0.0]),
-            line([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]),
-        ];
-        assert_eq!(
-            tangent_chain_order(&curves, 0, 0.99, tol),
-            Ok(Some(vec![(2, false), (0, false), (1, true)]))
-        );
+        let curves = [line([1.0, 0.0, 0.0], [2.0, 0.0, 0.0]), line([3.0, 0.0, 0.0], [2.0, 0.0, 0.0]), line([0.0, 0.0, 0.0], [1.0, 0.0, 0.0])];
+        assert_eq!(tangent_chain_order(&curves, 0, 0.99, tol), Ok(Some(vec![(2, false), (0, false), (1, true)])));
     }
 
     #[test]
     fn a_corner_stops_the_chain_and_a_fork_is_refused() {
         let corner = [line([0.0, 0.0, 0.0], X), line(X, [1.0, 1.0, 0.0])];
         assert_eq!(tangent_chain_order(&corner, 0, 0.99, tol), Ok(None));
-        let fork = [
-            line([0.0, 0.0, 0.0], X),
-            line(X, [2.0, 0.0, 0.0]),
-            line(X, [2.0, 1e-9, 0.0]),
-        ];
+        let fork = [line([0.0, 0.0, 0.0], X), line(X, [2.0, 0.0, 0.0]), line(X, [2.0, 1e-9, 0.0])];
         assert_eq!(tangent_chain_order(&fork, 0, 0.99, tol), Err(Branches));
         assert_eq!(tangent_chain_order(&fork, 7, 0.99, tol), Ok(None));
     }
@@ -157,15 +139,7 @@ mod tests {
     #[test]
     fn a_closed_chain_starts_where_the_picked_curve_starts() {
         // a square's sides, each turning 90°: with a cos of -1 any turn continues
-        let sq = [
-            line([0.0; 3], X),
-            line(X, [1.0, 1.0, 0.0]),
-            line([1.0, 1.0, 0.0], Y),
-            line(Y, [0.0; 3]),
-        ];
-        assert_eq!(
-            tangent_chain_order(&sq, 1, -1.0, tol),
-            Ok(Some(vec![(1, false), (2, false), (3, false), (0, false)]))
-        );
+        let sq = [line([0.0; 3], X), line(X, [1.0, 1.0, 0.0]), line([1.0, 1.0, 0.0], Y), line(Y, [0.0; 3])];
+        assert_eq!(tangent_chain_order(&sq, 1, -1.0, tol), Ok(Some(vec![(1, false), (2, false), (3, false), (0, false)])));
     }
 }

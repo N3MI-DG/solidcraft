@@ -38,8 +38,8 @@ use crate::plate_layout::{
     lines_pass_near, meets_mean, member_frame, plane_is_orthonormal, plane_point, seg_distance, seg_length, strip_point,
 };
 use solidcraft_geom::Aabb3;
-use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 use solidcraft_math::prelude::*;
+use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 
 use crate::{Refused, Result};
 

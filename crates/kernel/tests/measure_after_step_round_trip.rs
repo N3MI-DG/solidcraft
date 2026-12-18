@@ -4,8 +4,8 @@
 //! came a rounding short of a whole turn, the cylinder's NURBS form started a quarter early and
 //! its last quarter was off the form: the tube measured 14 % over.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_kernel::{BoolOp, boolean, cylinder, measure_mass, step_export, step_import};
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec3;
 
 #[test]

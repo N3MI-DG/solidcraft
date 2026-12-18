@@ -55,7 +55,6 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use solidcraft_values::Vec2;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use solidcraft_geom::Aabb2;
@@ -66,6 +65,7 @@ use solidcraft_geom::paper::annotate::EndStyle;
 use solidcraft_geom::paper::line::LineGroup;
 use solidcraft_geom::revision::{RevisionRecord, Tag};
 use solidcraft_geom::title_block::{TitleBlock, TitleBlockLayout};
+use solidcraft_values::Vec2;
 
 use crate::display_units::{NumberFormat, unit_scale};
 use crate::drafting_profile::DraftingProfile;

@@ -72,8 +72,9 @@ fn trimmed_ruled_loft_faces_mesh_on_their_surfaces() {
     crate::test_repro::dump(case, &[("joined", &joined)]);
     crate::test_repro::time_queries(case, "joined", &joined);
     let tol = (joined.size() * 1e-3).max(1e-3);
-    let display_mesh =
-        crate::test_repro::timed(case, &format!("mesh chord {tol:.4} angle DISPLAY_ANGLE"), || joined.mesh(&crate::MeshTolerance { chord: tol, angle: Some(DISPLAY_ANGLE) }).unwrap());
+    let display_mesh = crate::test_repro::timed(case, &format!("mesh chord {tol:.4} angle DISPLAY_ANGLE"), || {
+        joined.mesh(&crate::MeshTolerance { chord: tol, angle: Some(DISPLAY_ANGLE) }).unwrap()
+    });
     crate::test_repro::note(case, &format!("display mesh: {} triangles", display_mesh.triangles.len()));
     let display = crate::test_repro::timed(case, "per_face (each triangle's foot)", || per_face(&joined, &display_mesh));
     let fine = per_face(&joined, &joined.mesh(&crate::MeshTolerance::chord(tol / 8.0)).unwrap());

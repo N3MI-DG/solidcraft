@@ -121,9 +121,7 @@ fn a_flat_sheet_keeps_its_outline() {
 
 /// A box's 12 triangles, each face's corners its own points, as a B-rep part's mesh has them.
 fn boxed(size: Vec3) -> (Vec<Vec3>, Vec<[u32; 3]>) {
-    let at = |i: u32| {
-        Vec3::new(if i & 1 != 0 { size.x } else { 0.0 }, if i & 2 != 0 { size.y } else { 0.0 }, if i & 4 != 0 { size.z } else { 0.0 })
-    };
+    let at = |i: u32| Vec3::new(if i & 1 != 0 { size.x } else { 0.0 }, if i & 2 != 0 { size.y } else { 0.0 }, if i & 4 != 0 { size.z } else { 0.0 });
     // Each face's corners in turn, counter-clockwise seen from outside.
     let faces = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
     let (mut pos, mut tris) = (Vec::new(), Vec::new());

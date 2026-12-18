@@ -6,10 +6,10 @@
 use solidcraft_geom::prelude::*;
 use std::collections::BTreeMap;
 
-use solidcraft_values::Vec3;
 use serde_json::{Map, Value, json};
 use solidcraft_doc::motion::MotionStudy;
 use solidcraft_doc::{Document, FeatureKind, apply_point};
+use solidcraft_values::Vec3;
 
 use super::contact_sweep::{ContactGeometry, Member, MemberKey};
 use super::{drive_with_contact, joint_id, keyed, occurrences_with_root, path_world, study_index, traced_point, values_at};

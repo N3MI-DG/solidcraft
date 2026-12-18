@@ -10,13 +10,13 @@
 //! and selected interval. Straight edges stay lines, and tilted circles become ellipses or
 //! conics. Unsupported native curves fail explicitly; mesh bodies retain polyline fitting.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::collections::BTreeMap;
 
 use solidcraft_geom::Mesh;
-use solidcraft_sketch::{CurveKind, Link, LinkGeom, LinkKind, LinkPlacement, LinkSource, Sketch, SurfaceDirection, WireCurve};
 use solidcraft_kernel::view::LoopUse;
+use solidcraft_sketch::{CurveKind, Link, LinkGeom, LinkKind, LinkPlacement, LinkSource, Sketch, SurfaceDirection, WireCurve};
 use solidcraft_values::{Plane, Seg2, Vec2, Vec3};
 
 use crate::eval::ModelState;
@@ -2419,7 +2419,9 @@ fn outline_piece(g: LinkGeom) -> Option<solidcraft_kernel::projection::OutlinePi
     match g {
         LinkGeom::Line(a, b) => Some(Piece::Line { start: p(a), end: p(b) }),
         // A sketch conic's `rho` is `w / (1 + w)` of its apex weight `w`.
-        LinkGeom::Conic { a, apex, b, rho } if rho > 0.0 && rho < 1.0 => Some(Piece::Conic { start: p(a), apex: p(apex), end: p(b), weight: rho / (1.0 - rho) }),
+        LinkGeom::Conic { a, apex, b, rho } if rho > 0.0 && rho < 1.0 => {
+            Some(Piece::Conic { start: p(a), apex: p(apex), end: p(b), weight: rho / (1.0 - rho) })
+        }
         _ => None,
     }
 }
@@ -3094,7 +3096,9 @@ fn merge_family_lines(geom: Vec<LinkGeom>) -> Result<Vec<LinkGeom>> {
     let scale = geom.iter().filter_map(&ends).flat_map(|(a, b)| [a.len(), b.len()]).fold(1., f64::max);
     let tol = scale * f64::EPSILON * 512.;
     let stations = solidcraft_kernel::endpoint_incidence::EndpointIncidence2::new(
-        geom.iter().enumerate().filter_map(|(index, curve)| ends(curve).map(|(a, b)| (index, [a, b].map(|p| scx_num::vector2d::Point2::new(p.x, p.y))))),
+        geom.iter()
+            .enumerate()
+            .filter_map(|(index, curve)| ends(curve).map(|(a, b)| (index, [a, b].map(|p| scx_num::vector2d::Point2::new(p.x, p.y))))),
         tol,
     );
     let mut used = vec![false; geom.len()];
@@ -4856,8 +4860,9 @@ fn exact_silhouette_traced(body: &crate::ModelBody, plane: &Plane) -> Option<Vec
                 &mut 262_144,
                 &mut nets,
             )?;
-            let classified = solidcraft_kernel::projection::classify_pieces(plane, &pieces, solidcraft_sketch::MAX_SPLINE_POINTS, solidcraft_sketch::MAX_COORD)
-            .ok()?;
+            let classified =
+                solidcraft_kernel::projection::classify_pieces(plane, &pieces, solidcraft_sketch::MAX_SPLINE_POINTS, solidcraft_sketch::MAX_COORD)
+                    .ok()?;
             projection_links(classified).ok()?
         };
         // Tidied by the kernel: an edge seen end on is a point of the outline, not a curve of it.
@@ -4998,7 +5003,10 @@ fn joined_cubic_links(geom: Vec<LinkGeom>, tol: f64) -> Vec<LinkGeom> {
             None => return None,
         };
         let held_three = |k: &[f64]| k.windows(2).all(|w| w[0] == w[1]);
-        let chain = knots.len() == n + 4 && held_three(&knots[..4]) && held_three(&knots[n..]) && knots[4..n].chunks(3).all(|k| k.len() == 3 && held_three(k));
+        let chain = knots.len() == n + 4
+            && held_three(&knots[..4])
+            && held_three(&knots[n..])
+            && knots[4..n].chunks(3).all(|k| k.len() == 3 && held_three(k));
         chain.then(|| (0..(n - 1) / 3).map(|i| (0..4).map(|j| [pts[3 * i + j].x, pts[3 * i + j].y]).collect()).collect())
     };
     let mut out = Vec::new();
@@ -5028,7 +5036,9 @@ fn joined_cubic_links(geom: Vec<LinkGeom>, tol: f64) -> Vec<LinkGeom> {
             }),
             _ => out.extend(pieces.iter().filter_map(|(i, _)| match whole.get(*i).cloned().flatten() {
                 Some(g) => Some(g),
-                None => loose.get(*i).map(|b| LinkGeom::Spline { pts: b.iter().map(v).collect(), control: true, degree: 3, periodic: false, nurbs: None }),
+                None => {
+                    loose.get(*i).map(|b| LinkGeom::Spline { pts: b.iter().map(v).collect(), control: true, degree: 3, periodic: false, nurbs: None })
+                }
             })),
         }
     }
@@ -5128,7 +5138,8 @@ fn extruded_along(body: &solidcraft_kernel::Body, f: usize, n: Vec3) -> bool {
 /// dropped, never more.
 fn interior_line_drops(geom: &[LinkGeom], tol: f64) -> Option<Vec<usize>> {
     let (at, pieces): (Vec<usize>, Vec<_>) = geom.iter().cloned().enumerate().filter_map(|(i, g)| Some((i, outline_piece(g)?))).unzip();
-    let dropped: Vec<usize> = solidcraft_kernel::projection::interior_line_indexes(&pieces, tol)?.into_iter().filter_map(|k| at.get(k).copied()).collect();
+    let dropped: Vec<usize> =
+        solidcraft_kernel::projection::interior_line_indexes(&pieces, tol)?.into_iter().filter_map(|k| at.get(k).copied()).collect();
     (!dropped.is_empty()).then_some(dropped)
 }
 

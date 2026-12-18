@@ -7,8 +7,8 @@ use solidcraft_geom::prelude::*;
 use solidcraft_values::wire::Arr;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use solidcraft_values::Vec3;
 use serde::{Deserialize, Serialize};
+use solidcraft_values::Vec3;
 
 use crate::Document;
 use crate::document::BodyCreators;

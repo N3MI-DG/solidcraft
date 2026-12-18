@@ -326,7 +326,8 @@ fn shared_records_wire_compatible_and_ptr_eq_short_circuit() {
         paint: None,
         hidden: false,
         placement: None,
-        brep: None, scx: None,
+        brep: None,
+        scx: None,
         face_origin: Vec::new(),
         mesh: Some(RecordMesh { positions: vec![[f64::NAN, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], triangles: vec![[0, 1, 2]] }),
         copy_of: None,
@@ -373,7 +374,8 @@ fn streaming_digest_matches_serialized_text_key_and_sha256_bit_for_bit() {
         paint: None,
         hidden: true,
         placement: None,
-        brep: None, scx: None,
+        brep: None,
+        scx: None,
         face_origin: Vec::new(),
         mesh: Some(RecordMesh { positions: vec![[0.0, 0.0, 0.0], [5.0, 0.0, 0.0], [0.0, 5.0, 0.0]], triangles: vec![[0, 1, 2]] }),
         copy_of: None,
@@ -447,12 +449,20 @@ fn parallel_records_import_preserves_order_geometry_copies_and_placements() {
     b3_nan.name = "CylNan3".into();
     b3_nan.placement = Some([[f64::NAN; 4]; 4]);
 
-    let b4_washer_copy =
-        RecordBody { name: "WasherCopy4".into(), brep: None, scx: None, face_origin: Vec::new(), copy_of: Some(0), placement: Some(rot_z_90_y25), ..b0.clone() };
+    let b4_washer_copy = RecordBody {
+        name: "WasherCopy4".into(),
+        brep: None,
+        scx: None,
+        face_origin: Vec::new(),
+        copy_of: Some(0),
+        placement: Some(rot_z_90_y25),
+        ..b0.clone()
+    };
 
     let b5_cyl_copy = RecordBody {
         name: "CylCopy5".into(),
-        brep: None, scx: None,
+        brep: None,
+        scx: None,
         face_origin: Vec::new(),
         copy_of: Some(3),
         placement: Some(translate(0.0, 0.0, 40.0)),
@@ -462,8 +472,15 @@ fn parallel_records_import_preserves_order_geometry_copies_and_placements() {
     let b6_broken_copy =
         RecordBody { name: "BrokenCopy6".into(), brep: None, scx: None, face_origin: Vec::new(), copy_of: Some(2), placement: None, ..b0.clone() };
 
-    let b7_washer_id =
-        RecordBody { name: "WasherIdentity7".into(), brep: None, scx: None, face_origin: Vec::new(), copy_of: Some(0), placement: Some(IDENTITY), ..b0.clone() };
+    let b7_washer_id = RecordBody {
+        name: "WasherIdentity7".into(),
+        brep: None,
+        scx: None,
+        face_origin: Vec::new(),
+        copy_of: Some(0),
+        placement: Some(IDENTITY),
+        ..b0.clone()
+    };
 
     let tree = vec![StepNode {
         metadata: Default::default(),
@@ -533,7 +550,10 @@ fn native_records_from_bodies_round_trip_exactly() {
     };
     let bx = crate::box_solid(Vec3::ZERO, Vec3::new(10.0, 20.0, 30.0)).unwrap().with_color(Some([0.2, 0.4, 0.6])).with_paint(Some(paint));
     let cyl = crate::cylinder(Vec3::new(40.0, 0.0, 0.0), Vec3::Z, 5.0, 12.0).unwrap();
-    let inputs = [super::NativeRecordBody { name: "Plate".into(), body: &bx, issues: Vec::new() }, super::NativeRecordBody { name: "Pin".into(), body: &cyl, issues: Vec::new() }];
+    let inputs = [
+        super::NativeRecordBody { name: "Plate".into(), body: &bx, issues: Vec::new() },
+        super::NativeRecordBody { name: "Pin".into(), body: &cyl, issues: Vec::new() },
+    ];
     let (records, imp) = super::records_from_bodies("Bracket", &inputs).unwrap();
     assert!(records.native);
     assert_eq!(records.bodies.len(), 2);
@@ -596,7 +616,8 @@ fn parallel_records_import_matches_serial_and_respects_cancellation() {
             paint: None,
             hidden: false,
             placement: Some([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [50.0 * (idx as f64 + 1.0), 0.0, 0.0, 1.0]]),
-            brep: None, scx: None,
+            brep: None,
+            scx: None,
             face_origin: Vec::new(),
             sheet: false,
             copy_of: Some(orig_index),

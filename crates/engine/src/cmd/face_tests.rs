@@ -1477,11 +1477,8 @@ fn a_face_attachment_follows_its_face_into_the_piece_a_join_splits_off() {
     // One piece keeps the body's name, the other is named after it, as a cut's pieces are; the
     // cylinder's piece is the one beyond the cut (x ≥ 55).
     assert!(names.contains(&"Body1") && names.contains(&"Body1 (1)"), "{names:?}");
-    let piece = state
-        .bodies
-        .iter()
-        .find(|b| solidcraft_kernel::measure(&b.body).is_ok_and(|m| m.bbox.min.x > 54.0))
-        .unwrap_or_else(|| panic!("{names:?}"));
+    let piece =
+        state.bodies.iter().find(|b| solidcraft_kernel::measure(&b.body).is_ok_and(|m| m.bbox.min.x > 54.0)).unwrap_or_else(|| panic!("{names:?}"));
     // The piece: the disc beyond the chord 15 from its centre, 30 high and two 5 mm pads on it.
     let beyond = a - segment(15.0);
     let v = solidcraft_kernel::measure(&piece.body).unwrap().volume;

@@ -685,7 +685,8 @@ fn a_fitted_hole_that_crosses_a_near_wall_keeps_its_source_facets() {
         let flip = if (z.x, z.y, z.z) < (0.0, 0.0, 0.0) { -1.0 } else { 1.0 };
         let n = [z.x * flip, z.y * flip, z.z * flip];
         let d = n[0] * o.x + n[1] * o.y + n[2] * o.z;
-        let same = |(m, e): &([f64; 3], f64)| (m[0] - n[0]).abs() < 1e-9 && (m[1] - n[1]).abs() < 1e-9 && (m[2] - n[2]).abs() < 1e-9 && (e - d).abs() < 1e-9;
+        let same =
+            |(m, e): &([f64; 3], f64)| (m[0] - n[0]).abs() < 1e-9 && (m[1] - n[1]).abs() < 1e-9 && (m[2] - n[2]).abs() < 1e-9 && (e - d).abs() < 1e-9;
         if !planes.iter().any(same) {
             planes.push((n, d));
         }

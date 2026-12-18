@@ -576,7 +576,12 @@ fn assert_faces_lie_flat(name: &str, body: &Body, tol: f64) {
         out
     };
     let boundary = |f: usize| -> f64 {
-        display.face_edges(f as u32).into_iter().filter_map(|e| display.edges.get(e)).map(|l| l.windows(2).map(|w| w[0].dist(w[1])).sum::<f64>()).sum()
+        display
+            .face_edges(f as u32)
+            .into_iter()
+            .filter_map(|e| display.edges.get(e))
+            .map(|l| l.windows(2).map(|w| w[0].dist(w[1])).sum::<f64>())
+            .sum()
     };
     for (f, (flat, surface)) in areas(&display).into_iter().zip(areas(&fine)).enumerate() {
         let sails = 2.0 / 3.0 * boundary(f) * tol;

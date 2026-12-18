@@ -2,8 +2,8 @@
 use solidcraft_math::det::DetMath;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
-use solidcraft_values::{Loop2, Vec2};
 use solidcraft_kernel::{BoolOp, boolean, extrude_planar_regions, measure_mass, transform_matrix};
+use solidcraft_values::{Loop2, Vec2};
 
 use super::*;
 use crate::segments::{area, box_gap, distance, inside};

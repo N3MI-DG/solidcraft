@@ -62,9 +62,9 @@ use crate::bspline::{self, MAX_DEGREE};
 use crate::outline::{Outline, Piece, Point, distance, less_gap, rotated};
 use crate::teeth_error::{FIT_DISTANCE, TeethFailure, Why};
 use crate::{MAX_CURVE_POINTS, MAX_LENGTH, in_range};
-use solidcraft_math::interval::{gamma, next_up};
 use solidcraft_kernel::affine::solve_banded;
 use solidcraft_kernel::curves::{self, Spline as KernelSpline};
+use solidcraft_math::interval::{gamma, next_up};
 use solidcraft_math::prelude::*;
 use solidcraft_values::{MAX_BEZIER_CTRL, Vec2};
 

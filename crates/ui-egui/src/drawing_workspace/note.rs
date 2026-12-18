@@ -1,5 +1,4 @@
 //! Placement and editing of plain-text sheet notes.
-use solidcraft_values::Vec2;
 use serde_json::json;
 use solidcraft_engine::{
     doc::{
@@ -9,6 +8,7 @@ use solidcraft_engine::{
     geom::cell::{HAlign, MAX_TEXT_BYTES, Part},
 };
 use solidcraft_theme::Tokens;
+use solidcraft_values::Vec2;
 use std::sync::Arc;
 
 use super::close_panel;

@@ -7,8 +7,8 @@
 //! circle of the profile's). Each sketch point is carried to the world and back into the frame,
 //! and an arc's sense turns over where the frame's z is the profile's normal reversed.
 
-use solidcraft_math::det::DetMath as _;
 use crate::scx::gaps::{Gap, unported};
+use solidcraft_math::det::DetMath as _;
 use std::f64::consts::TAU;
 
 use scx_num::frame::{Frame, Sense};

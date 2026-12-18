@@ -8,7 +8,6 @@ use crate::{
     dialogs::{Kind, shown_expr},
     selection::{BODIES, PROFILES, SelInput, SelectionExt as _},
 };
-use solidcraft_values::Vec3;
 use serde_json::{Map, Value, json};
 use solidcraft_engine::{
     Sel,
@@ -16,6 +15,7 @@ use solidcraft_engine::{
     geom::Vec3Geom as _,
 };
 use solidcraft_feature_cell_grid::data::{CellShape, Clip, DotGrid};
+use solidcraft_values::Vec3;
 
 /// The command's keywords, in the order of the choice rows.
 const SHAPES: [&str; 7] = ["hexagon", "square", "triangle", "circle", "polygon", "sketch", "voronoi"];

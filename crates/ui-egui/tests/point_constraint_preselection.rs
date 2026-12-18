@@ -1,8 +1,8 @@
-use solidcraft_values::{Vec2, Vec3};
 use serde_json::json;
 use solidcraft_engine::geom::prelude::*;
 use solidcraft_engine::{Sel, sketch::ConstraintKind};
 use solidcraft_ui_egui::scenario::Harness;
+use solidcraft_values::{Vec2, Vec3};
 
 fn setup() -> Harness {
     let mut h = Harness::new();

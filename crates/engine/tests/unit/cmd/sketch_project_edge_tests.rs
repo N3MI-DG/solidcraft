@@ -5,8 +5,8 @@
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_geom::prelude::*;
-use solidcraft_values::{Vec2, Vec3};
 use solidcraft_sketch::{CurveKind, Link, LinkSource, Shape};
+use solidcraft_values::{Vec2, Vec3};
 
 use crate::Session;
 

@@ -16,8 +16,8 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use solidcraft_values::{Plane, Region2, Vec2, Vec3};
 use solidcraft_geom::prelude::*;
+use solidcraft_values::{Plane, Region2, Vec2, Vec3};
 
 use crate::model::{Curve, CurveKind, Sketch};
 use crate::profiles::find_profiles;

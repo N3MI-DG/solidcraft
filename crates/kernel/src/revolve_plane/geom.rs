@@ -218,22 +218,12 @@ const ROOT_ROUNDING: f64 = 64.0 * f64::EPSILON;
 /// Where `segments` of `sketch` revolved about the axis through `axis_origin` along `axis_dir`
 /// (sketch coordinates) first meets `target`.
 #[must_use]
-pub fn sweep_to_plane(
-    sketch: Frame,
-    axis_origin: [f64; 2],
-    axis_dir: [f64; 2],
-    segments: &[ProfileSeg],
-    target: StopPlane,
-) -> SweepToPlane {
+pub fn sweep_to_plane(sketch: Frame, axis_origin: [f64; 2], axis_dir: [f64; 2], segments: &[ProfileSeg], target: StopPlane) -> SweepToPlane {
     let Some(world) = World::prepare(sketch, axis_origin, axis_dir, target) else {
         return SweepToPlane::Invalid;
     };
     let radial = world.radial();
-    let side = if world.through_axis {
-        dominant_sign(segments, radial, WITNESS)
-    } else {
-        first_outside_sign(segments, radial, WITNESS)
-    };
+    let side = if world.through_axis { dominant_sign(segments, radial, WITNESS) } else { first_outside_sign(segments, radial, WITNESS) };
     let Some(side) = side else {
         return SweepToPlane::OnAxis;
     };
@@ -248,10 +238,7 @@ pub fn sweep_to_plane(
 }
 
 fn xy(p: [f64; 2]) -> (f64, f64) {
-    (
-        p.first().copied().unwrap_or(0.0),
-        p.get(1).copied().unwrap_or(0.0),
-    )
+    (p.first().copied().unwrap_or(0.0), p.get(1).copied().unwrap_or(0.0))
 }
 
 /// Scalar `c + su u + sv v` on the sketch.
@@ -273,11 +260,7 @@ impl Aff {
     }
 
     fn map(self, k: f64, add: Aff) -> Aff {
-        Aff {
-            c: self.c * k + add.c,
-            su: self.su * k + add.su,
-            sv: self.sv * k + add.sv,
-        }
+        Aff { c: self.c * k + add.c, su: self.su * k + add.su, sv: self.sv * k + add.sv }
     }
 }
 
@@ -295,12 +278,7 @@ struct World {
 }
 
 impl World {
-    fn prepare(
-        sketch: Frame,
-        axis_origin: [f64; 2],
-        axis_dir: [f64; 2],
-        target: StopPlane,
-    ) -> Option<Self> {
+    fn prepare(sketch: Frame, axis_origin: [f64; 2], axis_dir: [f64; 2], target: StopPlane) -> Option<Self> {
         let (ou, ov) = xy(axis_origin);
         let (du, dv) = xy(axis_dir);
         if !ou.is_finite() || !ov.is_finite() || !du.is_finite() || !dv.is_finite() {
@@ -326,51 +304,25 @@ impl World {
         let roundoff = 4.0 * f64::EPSILON;
         let gap = (pivot - target_origin).length();
         let height = (pivot - target_origin).dot(normal);
-        let through_axis =
-            normal.dot(axis).abs() <= roundoff && height.abs() <= (roundoff * gap).min(1e-8);
-        Some(Self {
-            origin,
-            x,
-            y,
-            tangent,
-            r0,
-            normal,
-            target_origin,
-            ou,
-            ov,
-            through_axis,
-        })
+        let through_axis = normal.dot(axis).abs() <= roundoff && height.abs() <= (roundoff * gap).min(1e-8);
+        Some(Self { origin, x, y, tangent, r0, normal, target_origin, ou, ov, through_axis })
     }
 
     /// `(p - pivot) · R0`, with `p` the world point of a sketch point. Linear in `(u, v)`.
     fn radial(&self) -> Aff {
         let su = self.x.dot(self.r0);
         let sv = self.y.dot(self.r0);
-        Aff {
-            c: -self.ou * su - self.ov * sv,
-            su,
-            sv,
-        }
+        Aff { c: -self.ou * su - self.ov * sv, su, sv }
     }
 
     /// Signed distance of a sketch point above the target.
     fn height(&self) -> Aff {
         let d = self.origin - self.target_origin;
-        Aff {
-            c: d.dot(self.normal),
-            su: self.x.dot(self.normal),
-            sv: self.y.dot(self.normal),
-        }
+        Aff { c: d.dot(self.normal), su: self.x.dot(self.normal), sv: self.y.dot(self.normal) }
     }
 }
 
-fn through_axis(
-    world: &World,
-    radial: Aff,
-    radial_hat: Vec3,
-    side: f64,
-    segments: &[ProfileSeg],
-) -> SweepToPlane {
+fn through_axis(world: &World, radial: Aff, radial_hat: Vec3, side: f64, segments: &[ProfileSeg]) -> SweepToPlane {
     let roundoff = 4.0 * f64::EPSILON;
     let a = world.normal.dot(radial_hat);
     let b = world.normal.dot(world.tangent);
@@ -384,10 +336,7 @@ fn through_axis(
     let attempt = |end_side: f64| (det::atan2(a.abs(), end_side * b), end_side > 0.0);
     let attempts = [attempt(-sign), attempt(sign)];
     if det::atan2(a.abs(), b.abs()) < THIN {
-        return SweepToPlane::ThroughAxis {
-            attempts,
-            fallback: Fallback::TooClose,
-        };
+        return SweepToPlane::ThroughAxis { attempts, fallback: Fallback::TooClose };
     }
     // Both crossings stay available. A shallow plane is refused only after the caller has
     // tried each end cap, the same order as sweeping to the extremum.
@@ -395,23 +344,14 @@ fn through_axis(
         SweepToPlane::Extremum(end) => Fallback::Extremum(end),
         SweepToPlane::TooClose => Fallback::TooClose,
         SweepToPlane::ProfileInPlane => Fallback::ProfileInPlane,
-        SweepToPlane::OutOfReach
-        | SweepToPlane::OnAxis
-        | SweepToPlane::Invalid
-        | SweepToPlane::ThroughAxis { .. } => Fallback::OutOfReach,
+        SweepToPlane::OutOfReach | SweepToPlane::OnAxis | SweepToPlane::Invalid | SweepToPlane::ThroughAxis { .. } => Fallback::OutOfReach,
     };
     SweepToPlane::ThroughAxis { attempts, fallback }
 }
 
 /// The extremum of signed distance. A plane the orbit never meets is still this angle: the
 /// caller trims, and reports a miss only when the trimmed body has no cap on the plane.
-fn extremum_result(
-    world: &World,
-    radial: Aff,
-    radial_hat: Vec3,
-    side: f64,
-    segments: &[ProfileSeg],
-) -> SweepToPlane {
+fn extremum_result(world: &World, radial: Aff, radial_hat: Vec3, side: f64, segments: &[ProfileSeg]) -> SweepToPlane {
     let height = world.height();
     let Some(h_sign) = first_outside_sign(segments, height, WITNESS) else {
         return SweepToPlane::ProfileInPlane;
@@ -427,28 +367,11 @@ fn extremum_result(
     let sweep = det::atan2(b, a).rem_euclid(TWO_PI);
     if !(MIN_SWEEP..TWO_PI - MAX_SWEEP_GAP).contains(&sweep) {
         let gain = turn - a;
-        let reach = height.map(
-            -sigma,
-            radial.map(
-                side * gain,
-                Aff {
-                    c: 0.0,
-                    su: 0.0,
-                    sv: 0.0,
-                },
-            ),
-        );
+        let reach = height.map(-sigma, radial.map(side * gain, Aff { c: 0.0, su: 0.0, sv: 0.0 }));
         let reached = scalar_max(segments, reach) >= -ON_PLANE;
-        return if reached {
-            SweepToPlane::TooClose
-        } else {
-            SweepToPlane::OutOfReach
-        };
+        return if reached { SweepToPlane::TooClose } else { SweepToPlane::OutOfReach };
     }
-    SweepToPlane::Extremum(Extremum {
-        radians: sweep,
-        start_positive,
-    })
+    SweepToPlane::Extremum(Extremum { radians: sweep, start_positive })
 }
 
 fn dominant_sign(segments: &[ProfileSeg], aff: Aff, tol: f64) -> Option<f64> {
@@ -514,23 +437,13 @@ fn eval_scalar(seg: &ProfileSeg, aff: Aff, t: f64) -> f64 {
             let (bu, bv) = xy(b);
             aff.at(au + (bu - au) * t, av + (bv - av) * t)
         }
-        ProfileSeg::Arc {
-            center,
-            radius,
-            start,
-            sweep,
-        } => {
+        ProfileSeg::Arc { center, radius, start, sweep } => {
             let (s, c) = det::sin_cos(start + sweep * t);
             let (cu, cv) = xy(center);
             aff.at(cu + radius * c, cv + radius * s)
         }
-        ProfileSeg::Cubic { p0, p1, p2, p3 } => de_casteljau(
-            &[aff.at_pt(p0), aff.at_pt(p1), aff.at_pt(p2), aff.at_pt(p3)],
-            t,
-        ),
-        ProfileSeg::Conic { a, apex, b, w } => {
-            eval_conic(aff.at_pt(a), aff.at_pt(apex), aff.at_pt(b), w, t)
-        }
+        ProfileSeg::Cubic { p0, p1, p2, p3 } => de_casteljau(&[aff.at_pt(p0), aff.at_pt(p1), aff.at_pt(p2), aff.at_pt(p3)], t),
+        ProfileSeg::Conic { a, apex, b, w } => eval_conic(aff.at_pt(a), aff.at_pt(apex), aff.at_pt(b), w, t),
         ProfileSeg::Bezier { n, p } => {
             let mut c = [0.0; 10];
             let degree = bezier_degree(n);
@@ -560,12 +473,7 @@ fn critical_times(seg: &ProfileSeg, aff: Aff) -> Vec<f64> {
     let mut ts = vec![0.0, 1.0];
     match *seg {
         ProfileSeg::Line { .. } => {}
-        ProfileSeg::Arc {
-            radius,
-            start,
-            sweep,
-            ..
-        } => arc_extrema(aff, radius, start, sweep, &mut ts),
+        ProfileSeg::Arc { radius, start, sweep, .. } => arc_extrema(aff, radius, start, sweep, &mut ts),
         ProfileSeg::Cubic { p0, p1, p2, p3 } => {
             let b = [aff.at_pt(p0), aff.at_pt(p1), aff.at_pt(p2), aff.at_pt(p3)];
             push_roots(&derivative_controls(&b), &mut ts);
@@ -581,10 +489,7 @@ fn critical_times(seg: &ProfileSeg, aff: Aff) -> Vec<f64> {
                     *slot = aff.at_pt(*pt);
                 }
             }
-            push_roots(
-                &derivative_controls(b.get(..=degree).unwrap_or(b.as_slice())),
-                &mut ts,
-            );
+            push_roots(&derivative_controls(b.get(..=degree).unwrap_or(b.as_slice())), &mut ts);
         }
     }
     ts.retain(|t| t.is_finite() && (0.0..=1.0).contains(t));
@@ -604,17 +509,12 @@ fn arc_extrema(aff: Aff, radius: f64, start: f64, sweep: f64, ts: &mut Vec<f64>)
     // s(θ) = C + A cos θ + B sin θ, θ = start + sweep t. Extrema at atan2(B, A) + kπ.
     let a = radius * aff.su;
     let b = radius * aff.sv;
-    if !a.is_finite() || !b.is_finite() || !start.is_finite() || !sweep.is_finite() || sweep == 0.0
-    {
+    if !a.is_finite() || !b.is_finite() || !start.is_finite() || !sweep.is_finite() || sweep == 0.0 {
         return;
     }
     let alpha = det::atan2(b, a);
     let end = start + sweep;
-    let (lo, hi) = if start <= end {
-        (start, end)
-    } else {
-        (end, start)
-    };
+    let (lo, hi) = if start <= end { (start, end) } else { (end, start) };
     if !lo.is_finite() || !hi.is_finite() {
         return;
     }
@@ -656,12 +556,7 @@ fn conic_extrema(sa: f64, sapex: f64, sb: f64, w: f64, ts: &mut Vec<f64>) {
     let w2 = np0 * d2 + np1 * d1 - (n1 * dp1 + n2 * dp0);
     let w3 = np1 * d2 - n2 * dp1;
     // Power basis to Bernstein of degree 3.
-    let bern = [
-        w0,
-        w0 + w1 / 3.0,
-        w0 + (2.0 / 3.0) * w1 + w2 / 3.0,
-        w0 + w1 + w2 + w3,
-    ];
+    let bern = [w0, w0 + w1 / 3.0, w0 + (2.0 / 3.0) * w1 + w2 / 3.0, w0 + w1 + w2 + w3];
     push_roots(&bern, ts);
     let denom = [d0, d0 + d1 / 2.0, d0 + d1 + d2];
     for t in bernstein_roots(&denom) {
@@ -678,9 +573,7 @@ fn derivative_controls(b: &[f64]) -> Vec<f64> {
         return Vec::new();
     }
     let scale = n as f64;
-    b.windows(2)
-        .map(|w| scale * (w.get(1).copied().unwrap_or(0.0) - w.first().copied().unwrap_or(0.0)))
-        .collect()
+    b.windows(2).map(|w| scale * (w.get(1).copied().unwrap_or(0.0) - w.first().copied().unwrap_or(0.0))).collect()
 }
 
 fn push_roots(bernstein: &[f64], ts: &mut Vec<f64>) {
@@ -775,10 +668,7 @@ fn split_half(c: &[f64]) -> (Vec<f64>, Vec<f64>) {
         if q.len() < 2 {
             break;
         }
-        let next: Vec<f64> = q
-            .windows(2)
-            .map(|w| 0.5 * (w.first().copied().unwrap_or(0.0) + w.get(1).copied().unwrap_or(0.0)))
-            .collect();
+        let next: Vec<f64> = q.windows(2).map(|w| 0.5 * (w.first().copied().unwrap_or(0.0) + w.get(1).copied().unwrap_or(0.0))).collect();
         q = next;
     }
     after.reverse();

@@ -11,8 +11,8 @@
 use serde_json::Value;
 use solidcraft_geom::bspline::{self, HPoint};
 use solidcraft_geom::prelude::*;
-use solidcraft_values::{Seg2, Vec2, Vec3};
 use solidcraft_sketch::{ConstraintKind, CurveKind, Nurbs, Sketch};
+use solidcraft_values::{Seg2, Vec2, Vec3};
 
 use super::sketch::add_c;
 use crate::Result;

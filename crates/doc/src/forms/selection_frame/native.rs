@@ -74,9 +74,10 @@ pub(super) fn frames(definition: &Definition, body: &Body, owners: Option<&[usiz
 }
 
 fn agrees(normals: &BTreeMap<usize, Vec3>) -> bool {
-    normals.values().next().is_some_and(|first| {
-        normals.values().all(|other| crate::forms::scx_read::fc::component_along(*first, *other) >= SAME_DIRECTION)
-    })
+    normals
+        .values()
+        .next()
+        .is_some_and(|first| normals.values().all(|other| crate::forms::scx_read::fc::component_along(*first, *other) >= SAME_DIRECTION))
 }
 fn agreed_axes(samples: &[EdgeSample]) -> Option<[Vec3; 3]> {
     let (x, normals) = edge_samples(samples)?;

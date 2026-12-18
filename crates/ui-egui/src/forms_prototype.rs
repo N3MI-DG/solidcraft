@@ -1287,9 +1287,8 @@ fn displacement(d: &Drag, pos: Pos2) -> Option<Vec3> {
             return None;
         }
         Some(
-            axis * f64::from(
-                crate::forms_prototype::form_queries::view::pixel_component((pos - d.start).into(), screen.into()) / screen.length_sq(),
-            ) * 10.0,
+            axis * f64::from(crate::forms_prototype::form_queries::view::pixel_component((pos - d.start).into(), screen.into()) / screen.length_sq())
+                * 10.0,
         )
     } else {
         let hit = |at| crate::gizmo::on_plane(&d.proj, at, d.anchor, d.proj.cam.back());
