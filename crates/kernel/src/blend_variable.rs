@@ -828,18 +828,53 @@ mod tests {
     /// plate's narrow end; the volume integrates the spline. On the free-standing wedge R16 runs
     /// over the top's far edge and the front's bottom edge (cliffs), so it is built as if those
     /// faces went on and cut from the wedge (the blend-overflow decision, 237f0ae74), and a
-    /// tapered fillet keeps it; against the wall the plate's R3 has no room at the narrow end
-    /// and tapers.
+    /// tapered fillet keeps it. Against the wall the plate's R3 runs under the wall's foot at the
+    /// narrow end and is cut off by the wall carried on down (scx's into-wall rule), so it builds
+    /// constant; the taper the room gives it still runs from 3 down to 1.8 mm.
+    ///
+    /// Test change (PF5401, scx PF5378/TWL1, round 31): the ledge's R3 was asserted refused as
+    /// too large, the case the taper was written for (#293, #749). scx builds it now by the
+    /// into-wall rule (rows IW2/TWL1): a round that runs under a wall's foot is cut off by the
+    /// wall carried on down, as a user modelling the ledge expects of the R3 they asked for
+    /// (the pin refuses it). The test now asserts that build at its closed form, sound, with its
+    /// faces, and keeps the taper law and its round as a direct call.
     #[test]
     fn taper_follows_the_room_along_the_edge() {
         let (at, start) = (Vec3::new(20.0, 0.0, 15.0), Vec3::new(0.0, 0.0, 15.0));
         let plate = ledge();
         let full = 6600.0 + 20.0 * 38.0 * 45.0;
-        assert!(matches!(crate::fillet(&plate, &[at], 3.0), Err(KernelError::TooLarge(_))));
+        // R3 builds. At x the top is w = 20 − 0.45 x wide (narrower than 3 past x = 340/9), and
+        // the section removed is the edge's 3 × 3 corner less the ball's quarter disc, as far as
+        // m = min(3, w) from the front (the wall cuts off the rest): 3 m − (F(3) − F(3 − m)),
+        // F(v) = (v √(9 − v²) + 9 asin(v/3)) / 2, the area under the circle about (3, 3) from
+        // 3 − m to 3; integrated along the 40 mm edge (midpoint rule, the kink at 340/9 costs
+        // under 1e-9). Where m = 3 it is the full (1 − π/4)·9.
+        let big_f = |v: f64| 0.5 * (v * (9.0 - v * v).max(0.0).sqrt() + 9.0 * (v / 3.0).det_asin());
+        let n = 200_000;
+        let removed3: f64 = (0..n)
+            .map(|i| {
+                let m = (20.0 - 0.45 * 40.0 * (i as f64 + 0.5) / n as f64).min(3.0);
+                3.0 * m - (big_f(3.0) - big_f(3.0 - m))
+            })
+            .sum::<f64>()
+            * 40.0
+            / n as f64;
+        let r3 = crate::fillet(&plate, &[at], 3.0).unwrap();
+        let v = fine_volume(&r3);
+        assert!(rel(v, full - removed3) < 1e-6, "{v} vs {}", full - removed3);
+        assert!(r3.validity().is_empty(), "{:?}", r3.validity());
+        // The ledge's 10 faces and the round: 11 (the top and front are trimmed, none is lost).
+        assert_eq!(r3.face_count(), plate.face_count() + 1, "{} faces from {}", r3.face_count(), plate.face_count());
+        // It fits, so the tapered fillet keeps it constant.
         let (f, tapers) = fillet_tapered(&plate, &[at], 3.0).unwrap();
-        let t = tapers.into_iter().flatten().next().unwrap();
-        let law = if t.start.dist(start) < 1e-9 { t.spline } else { t.spline.reversed() };
+        assert_eq!(tapers, vec![None]);
+        assert!(rel(fine_volume(&f), v) < 1e-12);
+        // The taper the room gives R3 (0.9 of the 2 mm top at the narrow end), built as asked.
+        let t = taper(&plate, at, 3.0).unwrap();
+        let law = if t.start.dist(start) < 1e-9 { t.spline.clone() } else { t.spline.reversed() };
         assert!((law.eval(0.0) - 3.0).abs() < 1e-9 && (law.eval(1.0) - 1.8).abs() < 1e-9);
+        let f = fillet_variable_spline(&plate, at, t.start, &t.spline).unwrap();
+        assert!(f.validity().is_empty(), "{:?}", f.validity());
         let v = fine_volume(&f);
         assert!(rel(v, full - removed(&law, 40.0)) < 1e-4, "{v} vs {}", full - removed(&law, 40.0));
         // A radius that fits stays constant.
