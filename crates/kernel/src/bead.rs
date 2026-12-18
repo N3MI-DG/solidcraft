@@ -167,8 +167,21 @@ pub fn angle(body: &Body, edge: usize, faces: Option<[usize; 2]>) -> Result<f64>
     crate::scx::with_cx(|cx| scx_weld::pair_angle(brep, e, pair, cx)).map_err(|e| joint_error(&e))
 }
 
-fn beads_error(e: &scx_weld::BeadsError) -> KernelError {
-    use scx_weld::{BeadError, BeadsError};
+/// The error for scx's refusal of a `beads` call whose joint `j` (its index in the call) is
+/// sized by its throat where `by_throat[j]`.
+///
+/// A half past its bound names the half and keeps [`KernelError::TooLarge`]. The sagitta it
+/// offers must build when entered as it is shown:
+/// - legs given: the least fit over every joint the half is refused on (each fit is that
+///   joint's own, at its legs; a joint not refused takes any smaller sagitta), shown rounded
+///   down to the micrometre and strictly under the fit;
+/// - a throat given: no size is named. The legs follow the sagitta there (a concave half's dip
+///   widens them), so the fit scx finds at the legs built is no fit at the throat asked: a
+///   smaller dip narrows the legs and lowers the bound with it (the pin's `throat_fit` and
+///   `half_fit_at_throats`, which search at the throat, are not ported yet). scx's own words
+///   for the half ("... mm fits") are left out with it.
+fn beads_error(e: &scx_weld::BeadsError, by_throat: &[bool]) -> KernelError {
+    use scx_weld::{BeadError, BeadRefusal, BeadsError};
     match e {
         BeadsError::Stopped => crate::watch::cancelled_error(WHAT),
         BeadsError::NoJoints | BeadsError::NoPart { .. } | BeadsError::TwiceListed { .. } => KernelError::Invalid(format!("{WHAT}: {e}")),
@@ -180,13 +193,15 @@ fn beads_error(e: &scx_weld::BeadsError) -> KernelError {
             if let Some(leg) = fit {
                 return KernelError::TooLarge(format!("{WHAT}: {e}; {}", crate::blend::largest_fit_note("leg", leg.mm())));
             }
-            let half = all.iter().find_map(|f| match &f.error {
-                BeadError::Refused(scx_weld::BeadRefusal::HalfCutsFace { half, fit, .. }) if fit.mm() > 0.0 => Some((*half, *fit)),
-                _ => None,
-            });
-            if let Some((half, fit)) = half {
-                let kind = if half == 1 { "first half's sagitta" } else { "second half's sagitta" };
-                return KernelError::TooLarge(format!("{WHAT}: {e}; {}", crate::blend::largest_fit_note(kind, fit.mm())));
+            let halves: Vec<(usize, u8, f64)> = all
+                .iter()
+                .filter_map(|f| match &f.error {
+                    BeadError::Refused(BeadRefusal::HalfCutsFace { half, fit, .. }) => Some((f.joint, *half, fit.mm())),
+                    _ => None,
+                })
+                .collect();
+            if !halves.is_empty() {
+                return halves_error(all, &halves, by_throat);
             }
             if let Some(s) = e.largest_sagitta(Length::ZERO) {
                 return KernelError::TooLarge(format!("{WHAT}: {e}; the largest sagitta that fits is {} mm", crate::blend::trimmed_mm(s.mm())));
@@ -200,6 +215,51 @@ fn beads_error(e: &scx_weld::BeadsError) -> KernelError {
         }
         _ => KernelError::Failed(format!("{WHAT}: {e}")),
     }
+}
+
+/// [`beads_error`] where a half is past its bound on some joints: `halves` holds each such
+/// joint's index, the half (1 or 2) and its fit at the joint's legs (mm).
+fn halves_error(all: &[scx_weld::JointFailure], halves: &[(usize, u8, f64)], by_throat: &[bool]) -> KernelError {
+    use scx_weld::{BeadError, BeadRefusal};
+    use std::fmt::Write as _;
+    let mut text = format!("{WHAT}: {} joint(s) have no bead:", all.len());
+    for f in all {
+        // a half's own words without scx's "... mm fits", which is the fit at the legs built
+        let _ = match &f.error {
+            BeadError::Refused(BeadRefusal::HalfCutsFace { half, asked, .. }) => {
+                write!(text, " joint {}: half {half}'s sagitta {} mm cuts a face;", f.joint, crate::blend::trimmed_mm(asked.mm()))
+            }
+            other => write!(text, " joint {}: {other};", f.joint),
+        };
+    }
+    let throat = halves.iter().any(|&(j, ..)| by_throat.get(j).copied().unwrap_or(true));
+    let mut notes = Vec::new();
+    for half in [1u8, 2] {
+        let kind = if half == 1 { "first half's sagitta" } else { "second half's sagitta" };
+        let least = halves.iter().filter(|h| h.1 == half).map(|h| h.2).fold(f64::INFINITY, f64::min);
+        if !least.is_finite() {
+            continue;
+        }
+        match shown_under(least) {
+            Some(shown) if !throat => notes.push(crate::blend::largest_fit_note(kind, shown)),
+            _ => notes.push(format!("a smaller {kind} fits")),
+        }
+    }
+    if throat {
+        notes.push("the legs a throat gives change with the sagitta, so no size is named".into());
+    }
+    KernelError::TooLarge(format!("{text} {}", notes.join("; ")))
+}
+
+/// `fit` (mm, positive) as shown to the micrometre ([`crate::blend::trimmed_mm`]), rounded down
+/// and strictly under `fit`, so the value shown builds when entered; `None` when nothing
+/// positive is under it at that precision.
+fn shown_under(fit: f64) -> Option<f64> {
+    let mut micro = (fit * 1e6).floor();
+    if micro / 1e6 >= fit {
+        micro -= 1.0;
+    }
+    (micro >= 1.0).then_some(micro / 1e6)
 }
 
 /// One weld's beads along `runs` of `body`, as one body (`scx_weld::beads`): profile `face`
@@ -262,7 +322,9 @@ pub fn weld(body: &Body, runs: &[Run], face: BeadFace, spans: &[[f64; 2]], ends:
         let spans: Vec<(f64, f64)> = if spans.is_empty() { vec![(0.0, 1.0)] } else { spans.iter().map(|&[a, b]| (a, b)).collect() };
         scx_weld::BeadRun::new(&spans, ends.map(end)).map_err(|e| KernelError::Invalid(format!("{WHAT}: {e}")))?
     };
-    let welds = guard(WHAT, || crate::scx::with_cx(|cx| scx_weld::beads(&[brep], &joints, crown, &run, cx)).map_err(|e| beads_error(&e)))?;
+    let by_throat: Vec<bool> = runs.iter().map(|r| matches!(r.size, Size::Throat(_))).collect();
+    let welds =
+        guard(WHAT, || crate::scx::with_cx(|cx| scx_weld::beads(&[brep], &joints, crown, &run, cx)).map_err(|e| beads_error(&e, &by_throat)))?;
     let mut out: Option<Body> = None;
     for w in welds {
         let made = match w {
@@ -501,9 +563,9 @@ pub fn weld_among(parts: &[&Body], joints: &[Placed], face: BeadFace, spans: &[[
         return Err(KernelError::Invalid(format!("{WHAT}: joints, sizes and spans must be finite and positive")));
     }
     let crown = crown_of(face);
-    let out = placed_joints(parts, joints, crown)?;
+    let (out, by_throat) = placed_joints(parts, joints, crown)?;
     let run = run_of(spans, ends)?;
-    let welds = guard(WHAT, || crate::scx::with_cx(|cx| scx_weld::beads(&breps, &out, crown, &run, cx)).map_err(|e| beads_error(&e)))?;
+    let welds = guard(WHAT, || crate::scx::with_cx(|cx| scx_weld::beads(&breps, &out, crown, &run, cx)).map_err(|e| beads_error(&e, &by_throat)))?;
     let mut made: Option<Body> = None;
     for w in welds {
         let body = match w {
@@ -521,8 +583,8 @@ pub fn weld_among(parts: &[&Body], joints: &[Placed], face: BeadFace, spans: &[[
 }
 
 /// The scx joints of `joints` among `parts` for beads of profile `crown` ([`weld_among`],
-/// [`holes_under`]).
-fn placed_joints(parts: &[&Body], joints: &[Placed], crown: scx_weld::Crown) -> Result<Vec<scx_weld::BeadJoint>> {
+/// [`holes_under`]), and whether each is sized by its throat (for [`beads_error`]).
+fn placed_joints(parts: &[&Body], joints: &[Placed], crown: scx_weld::Crown) -> Result<(Vec<scx_weld::BeadJoint>, Vec<bool>)> {
     let legs_at = |size: Size, wedge: f64| -> Result<scx_weld::Legs> {
         match size {
             Size::Legs([a, b]) => Ok(scx_weld::Legs::Distances([Length::from_mm(a), Length::from_mm(b)])),
@@ -532,6 +594,7 @@ fn placed_joints(parts: &[&Body], joints: &[Placed], crown: scx_weld::Crown) -> 
     };
     let part = |i: usize| parts.get(i).copied().ok_or_else(|| KernelError::Invalid(format!("{WHAT}: there is no part {i}")));
     let mut out = Vec::with_capacity(joints.len());
+    let mut by_throat = Vec::with_capacity(joints.len());
     for p in joints {
         match p {
             Placed::Run { part: at, run } => {
@@ -551,6 +614,7 @@ fn placed_joints(parts: &[&Body], joints: &[Placed], crown: scx_weld::Crown) -> 
                 };
                 let joint = scx_weld::Joint { edge, legs, along: pair.map(|[f, _]| f), across: pair.map(|[_, g]| g) };
                 out.push(scx_weld::BeadJoint::Edge { part: *at, joint });
+                by_throat.push(matches!(run.size, Size::Throat(_)));
             }
             Placed::Meet(m) => {
                 let (pair, faces) = pair_of(parts, m.parts, m.faces)?;
@@ -572,11 +636,12 @@ fn placed_joints(parts: &[&Body], joints: &[Placed], crown: scx_weld::Crown) -> 
                 }
                 for (j, wedge) in found {
                     out.push(scx_weld::BeadJoint::Faces { parts: m.parts, faces, legs: legs_at(m.size, wedge)?, curve: j.curve, interval: j.interval });
+                    by_throat.push(matches!(m.size, Size::Throat(_)));
                 }
             }
         }
     }
-    Ok(out)
+    Ok((out, by_throat))
 }
 
 /// The run of a bead over `spans` of each joint with `ends` at each span's ends.
@@ -603,9 +668,9 @@ fn run_of(spans: &[[f64; 2]], ends: [End; 2]) -> Result<scx_weld::BeadRun> {
 pub fn holes_under(parts: &[&Body], joints: &[Placed], face: impl Into<BeadFace>, spans: &[[f64; 2]]) -> Result<Vec<HoleUnder>> {
     let breps = breps_of(parts)?;
     let crown = crown_of(face);
-    let out = placed_joints(parts, joints, crown)?;
+    let (out, by_throat) = placed_joints(parts, joints, crown)?;
     let run = run_of(spans, [End::Square; 2])?;
-    let found = crate::scx::with_cx(|cx| scx_weld::holes_under(&breps, &out, &run, cx)).map_err(|e| beads_error(&e))?;
+    let found = crate::scx::with_cx(|cx| scx_weld::holes_under(&breps, &out, &run, cx)).map_err(|e| beads_error(&e, &by_throat))?;
     Ok(found.into_iter().map(|h| HoleUnder { joint: h.joint, part: h.part }).collect())
 }
 
@@ -628,5 +693,74 @@ impl From<scx_bodyq::RunArc> for RunArc {
     fn from(a: scx_bodyq::RunArc) -> Self {
         let (c, k) = (a.centre, a.axis.as_vec());
         RunArc { centre: [c.x, c.y, c.z], axis: [k.x, k.y, k.z], radius: a.radius, sweep: a.sweep }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An L of two blocks: a 20 x 10 x 10 foot and a 10 x 10 x 20 post on it, whose inside
+    /// corner is the edge along y at x = 10, z = 10 (a right angle).
+    fn ell() -> (Body, usize) {
+        let foot = crate::build::box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(20.0, 10.0, 10.0)).unwrap();
+        let post = crate::build::box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(10.0, 10.0, 20.0)).unwrap();
+        let l = crate::boolean(&foot, &post, crate::BoolOp::Union).unwrap().unwrap();
+        let edge = edges_at(&l, &[[10.0, 5.0, 10.0]]).unwrap()[0];
+        (l, edge)
+    }
+
+    fn weld_ell(size: Size, face: BeadFace) -> Result<Body> {
+        let (l, edge) = ell();
+        weld(&l, &[Run { edge, faces: None, size }], face, &[], [End::Square; 2])
+    }
+
+    /// The sagitta a refusal names for `half` ("the largest first half's sagitta that fits is
+    /// 0.878679 mm"), if any.
+    fn named(why: &str, half: &str) -> Option<f64> {
+        let at = format!("the largest {half} half's sagitta that fits is ");
+        why.split(&at).nth(1)?.split(" mm").next()?.parse().ok()
+    }
+
+    /// Legs given (6 and 6 in the right angle): a concave first half past its bound is refused
+    /// as too large, naming the first half and a sagitta under its bound at the micrometre
+    /// shown; entered as shown, with the same legs, it builds (scx's bound at 6 mm legs is
+    /// (6 / (2 sqrt 2)) tan(pi / 8) = 0.87867965..., which shown rounded to the micrometre
+    /// would be 0.87868, past it).
+    #[test]
+    fn a_half_named_at_given_legs_builds_as_shown() {
+        let legs = Size::Legs([6.0, 6.0]);
+        let why = weld_ell(legs, BeadFace::Halves([-3.0, 0.0])).unwrap_err();
+        assert!(matches!(why, KernelError::TooLarge(_)), "{why}");
+        let why = why.to_string();
+        assert!(why.contains("half 1's sagitta 3 mm cuts a face"), "{why}");
+        assert!(!why.contains("mm fits"), "{why}");
+        let shown = named(&why, "first").unwrap_or_else(|| panic!("no sagitta named: {why}"));
+        assert!(shown > 0.0 && shown < 3.0, "{why}");
+        weld_ell(legs, BeadFace::Halves([-shown, 0.0])).unwrap_or_else(|e| panic!("{shown} as shown: {e}"));
+    }
+
+    /// A throat given (3 in the right angle): the legs follow a concave half's dip, so a fit
+    /// found at the legs one dip gives is past the bound at the legs a smaller dip gives
+    /// (1 -> 0.759 -> 0.719 ... each refused again). The refusal keeps too large and the half,
+    /// and names no size: neither its own nor scx's "mm fits".
+    #[test]
+    fn a_half_at_a_given_throat_names_no_size() {
+        let why = weld_ell(Size::Throat(3.0), BeadFace::Halves([-1.0, 0.0])).unwrap_err();
+        assert!(matches!(why, KernelError::TooLarge(_)), "{why}");
+        let why = why.to_string();
+        assert!(why.contains("half 1's sagitta 1 mm cuts a face") && why.contains("a smaller first half's sagitta fits"), "{why}");
+        assert!(!why.contains("mm fits") && !why.contains("that fits is"), "{why}");
+        // the fit at the legs 1 mm gave, entered at the same throat, is refused again
+        let again = weld_ell(Size::Throat(3.0), BeadFace::Halves([-0.759_040, 0.0])).unwrap_err();
+        assert!(matches!(again, KernelError::TooLarge(_)), "{again}");
+    }
+
+    /// Shown values sit strictly under the fit at the micrometre.
+    #[test]
+    fn a_fit_is_shown_under_itself() {
+        assert_eq!(shown_under(0.878_679_656_440_357_2), Some(0.878_679));
+        assert_eq!(shown_under(0.5), Some(0.499_999));
+        assert_eq!(shown_under(0.000_000_5), None);
     }
 }
