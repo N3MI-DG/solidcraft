@@ -247,17 +247,38 @@ fn a_round_through_the_wall_into_a_cavity_is_refused_and_a_smaller_one_builds() 
 }
 
 /// A chamfer at the foot of a ring standing on a plate (major radius 17, minor 3, its centre on
-/// the plate's top): the largest that fits is 3 mm, where its line touches the ring at its foot
-/// there. Every size above is refused and that one named, past the ring's top (4.243 mm from the
-/// edge) as short of it: there it built with another size than the one asked (#31445).
+/// the plate's top). In the section (rho, z) the tube is the circle about (17, 0) of radius 3, the
+/// plate's foot P = (20 + d, 0) and the tube's foot Q at chord d from E = (20, 0):
+/// cos t = 1 − d²/18, Q = (17 + 3 cos t, 3 sin t). Up to d = 3 the line PQ clears the tube (at 3
+/// it touches it at Q); from 3 to the tube's top, 3√2 = 4.24264 mm from the edge, it enters the
+/// tube before Q and the chamfer is built to the feet asked, the tube's sliver above its line
+/// taken off. Past the top there is no chamfer on the tube's curve: refused, and the largest that
+/// fits named just short of the top.
 #[test]
-fn a_chamfer_past_a_ring_s_top_names_the_one_that_fits() {
+fn a_chamfer_short_of_a_ring_s_top_builds_to_its_feet_and_past_it_names_the_one_that_fits() {
     let plate = box_solid(Vec3::new(-35.0, -35.0, -10.0), Vec3::new(35.0, 35.0, 0.0)).unwrap();
     let ring = crate::build::torus(Vec3::ZERO, 17.0, 3.0).unwrap();
     let body = boolean(&plate, &ring, BoolOp::Union).unwrap().unwrap();
     let edge = [Vec3::new(20.0, 0.0, 0.0)];
-    for d in [4.0, 4.3, 5.0, 6.0, 7.0] {
+    // Test change (PF5488 from scx PF5476; scx PF4599/PF4822, as SolidCraft's own 5.5 and 12 mm
+    // boss chamfer): 4 mm builds to its feet. The body is 50510.049473367 before; the chamfer adds
+    // 2π (triangle(E, P, Q) · its centroid's rho − segment(E..Q) · its centroid's rho), less the
+    // tube's sliver above the line PQ: 517.168111233 at d = 4, so 51027.217584600 in all. The pin
+    // (solidcore 3c52d2d4a3) refuses 3.01 to 4.24 as its solver fails (scx docs/12
+    // chamfer-line-through-bending-face-solver-fails), which is where the 3 mm asserted here before
+    // came from; it builds the same shape on the boss.
+    let four = crate::chamfer(&body, &edge, 4.0).unwrap();
+    assert_eq!(four.shell_count(), 1);
+    assert!(four.validity().is_empty(), "{:?}", four.validity());
+    let v = crate::measure(&four).unwrap().volume;
+    let want = 51027.217584600;
+    assert!((v - want).abs() <= 1e-9 * want, "{v} vs {want}");
+    // Past the tube's top: refused (#31445: there it once built at another size than the one
+    // asked), the largest that fits named below 3√2 = 4.24264 (to three significant digits, 4.24).
+    let top = 3.0 * std::f64::consts::SQRT_2;
+    for d in [4.3, 5.0, 6.0, 7.0] {
         assert!(crate::chamfer(&body, &edge, d).is_err(), "{d}");
-        assert_eq!(crate::chamfer_max(&body, &edge, d).unwrap().map(|x| x.0), Some(3.0), "{d}");
+        let fit = crate::chamfer_max(&body, &edge, d).unwrap().map(|x| x.0);
+        assert!(fit.is_some_and(|f| (4.24..top).contains(&f)), "{d}: {fit:?}");
     }
 }
