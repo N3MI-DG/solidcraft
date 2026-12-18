@@ -197,10 +197,13 @@ fn fail_on_import_warnings_stops_before_scripts_exports_and_reports() {
     assert!(control.status.success() && marker.exists(), "{}", String::from_utf8_lossy(&control.stderr));
 }
 
-/// SMLib's check of the imported parts ends after the read, so the reader's reply has no warning
-/// for a part that check fails. The strict gate waits for it and stops all the same, on a first
-/// read and on a reused import alike. The reader takes this block as it is, and the check fails
-/// the corner written 0.0005 mm off its edges (tests/step-regressions/README.md).
+/// A block whose corner is written 0.0005 mm off its edges (tests/step-regressions/README.md):
+/// the strict gate stops on its import, in every mode, with or without a script, on a first read
+/// and on a reused import alike, before any script, save, export or report. On scx the stop comes
+/// from the reader's own warning, in `read_input`, so this test no longer reaches the wait for the
+/// import's check and the stop after it; that stop is tested in the CLI's unit test
+/// `the_strict_load_stops_on_what_the_import_check_found`. The name is kept from solidcore,
+/// where the check failed the block.
 ///
 /// Test change (scx port, docs/scx-behaviour-decisions.md 11): on solidcore the reader was silent
 /// and SMLib's check failed the block, so the gate stopped on "needs repair before it can be
@@ -209,8 +212,9 @@ fn fail_on_import_warnings_stops_before_scripts_exports_and_reports() {
 /// reader's own warning says so. The gate stops on that warning instead, in every mode, on a first
 /// read and on a reused import alike; no part is said to need repair. No file in
 /// tests/step-regressions reads silent and then fails scx's check (decision 11's scan), so the
-/// stop on a check's finding alone is proved in the CLI's unit test
-/// `a_part_the_import_check_repaired_or_fails_is_an_import_warning`.
+/// stop on a check's finding alone is tested through the load's own wait and stop
+/// (`finish_load`) in the CLI's unit test `the_strict_load_stops_on_what_the_import_check_found`,
+/// with a check ended as Repaired and as NeedsRepair.
 #[test]
 fn fail_on_import_warnings_stops_on_a_part_the_import_check_fails() {
     let dir = Scratch::new();
