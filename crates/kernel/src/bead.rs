@@ -7,7 +7,6 @@
 use scx_brep::{EdgeId, FaceId};
 use scx_num::error::ErrorKind;
 use scx_num::units::Length;
-use solidcraft_math::det::DetMath as _;
 use solidcraft_values::Vec3;
 
 use crate::body::Body;
