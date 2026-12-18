@@ -354,12 +354,6 @@ fn sampled_at(
     let made = cell
         .get_or_init(|| {
             let t = kernel::MeshTolerance { chord: q.chord(body.size()), angle: Some(q.angle()) };
-            #[cfg(target_arch = "wasm32")]
-            let outcome = {
-                let _ = (budget, names);
-                body.sampled_display(&t).map_or(SampledWithin::None, SampledWithin::Made)
-            };
-            #[cfg(not(target_arch = "wasm32"))]
             let outcome = within::sampled(
                 body,
                 Arc::as_ptr(cells) as usize,
@@ -568,18 +562,6 @@ pub(super) fn refined_sampled(
         log::debug!("{name}: not refined {k} steps; its sampled display refined {from} steps was not made");
         return None;
     }
-    #[cfg(target_arch = "wasm32")]
-    let made = {
-        let _ = (id, budget, part);
-        match body.sampled_display(&t) {
-            Ok(made) => SampledWithin::Made(made),
-            Err(e) => {
-                log::info!("{name} (part {part}): no sampled display refined {k} steps ({e}); kept at the coarser display drawn");
-                SampledWithin::None
-            }
-        }
-    };
-    #[cfg(not(target_arch = "wasm32"))]
     let made = {
         let what = format!("its sampled display refined {k} steps");
         within::sampled(body, id, (name, part), t, budget, (&what, "kept at the coarser display drawn"), None)
@@ -647,6 +629,48 @@ impl Drop for HeldSampled {
     fn drop(&mut self) {
         if let Ok(mut held) = within::HELD.lock() {
             held.retain(|id| *id != self.0);
+        }
+    }
+}
+
+/// The browser build's `within`: it cannot start a thread, so a sampled display is made now,
+/// in place, with no budget; none is ever left past its budget, and nothing waits on `HELD`.
+#[cfg(target_arch = "wasm32")]
+mod within {
+    use std::sync::Mutex;
+    use std::sync::atomic::AtomicUsize;
+    use std::time::Duration;
+
+    use solidcraft_kernel as kernel;
+
+    use super::SampledWithin;
+
+    /// Always 0: nothing is left past its budget here.
+    pub(super) static ABANDONED: AtomicUsize = AtomicUsize::new(0);
+    /// Bodies held for a test; nothing here waits on them (no worker to hold).
+    pub(super) static HELD: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
+    /// A body's sampled cells (held weakly) and the quality a try is kept at when it ends late.
+    pub(super) type KeepLate = (std::sync::Weak<[std::sync::OnceLock<Option<kernel::SampledDisplay>>; 4]>, usize);
+
+    /// `body`'s sampled display at `t`, made now: `budget`, `id` and `keep_late` have nothing to
+    /// do here. Logged as the native build logs a display not made.
+    pub(super) fn sampled(
+        body: &kernel::Body,
+        id: usize,
+        (name, part): (&str, &str),
+        t: kernel::MeshTolerance,
+        budget: Duration,
+        (what, instead): (&str, &str),
+        keep_late: Option<KeepLate>,
+    ) -> SampledWithin {
+        let _ = (id, budget, keep_late);
+        match body.sampled_display(&t) {
+            Ok(made) => SampledWithin::Made(made),
+            Err(e) => {
+                log::info!("{name} (part {part}): {what} was not made ({e}); {instead}");
+                SampledWithin::None
+            }
         }
     }
 }
