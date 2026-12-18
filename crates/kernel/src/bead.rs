@@ -811,7 +811,8 @@ mod tests {
     /// along -x to x = 0. The corners' edges, 120 degrees first.
     fn stepped(slope: f64) -> (Body, [usize; 2]) {
         use solidcraft_values::{Loop2, Plane, Region2, Vec2};
-        let (c, s) = (3f64.sqrt() / 2.0, 0.5);
+        // cos and sin of 30 degrees
+        let (c, s) = (0.866_025_403_784_438_6, 0.5);
         let foot = Vec2::new(30.0 - c * slope, 20.0 - s * slope);
         let outer = Loop2::polygon(&[
             Vec2::new(0.0, 0.0),
