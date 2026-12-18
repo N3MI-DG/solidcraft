@@ -24,7 +24,15 @@ pub(super) enum Locus {
 /// shell or region names no place the view shows. Never read from the refusal's words.
 pub(super) fn loci(e: &InsertError) -> Vec<Locus> {
     use scx_brep::{Entity, Located as _};
-    e.loci()
+    let given = e.loci();
+    // A break through a wall holds its point (`BreaksThrough::at`), which scx's `loci()` does not
+    // list yet (gate 1051): taken from that field, never the words, until scx lists it.
+    if given.is_empty()
+        && let InsertError::BreaksThrough(b) = e
+    {
+        return vec![Locus::Point(b.at())];
+    }
+    given
         .into_iter()
         .filter_map(|l| match l {
             scx_brep::Locus::Point(p) => Some(Locus::Point(p)),
