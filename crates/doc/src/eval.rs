@@ -4248,6 +4248,12 @@ pub struct FeatureResult {
     #[serde(skip)]
     pub internal: bool,
     pub warning: Option<String>,
+    /// The sampled-not-proved notes that end `warning` (decision 68), exactly as added: worked
+    /// out from `state` and the design's "Certify geometry", never saved, and taken off as this
+    /// exact text when they are worked out again ([`FeatureResult::renote`]). `None` where it has
+    /// none.
+    #[serde(skip)]
+    pub(crate) sampled_notes: Option<Arc<str>>,
     /// An Import feature's warnings by kind and part, with what came in of the file's parts
     /// (`warning` is the first of them as the kernel words them).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -10780,7 +10786,8 @@ impl Model {
                 told.push((r.id, run.clone()));
             }
             let settled = report.current().into_owned();
-            r.warning = import_warning(&settled.issues.iter().map(|i| i.detail.as_str()).collect::<Vec<_>>());
+            r.warning =
+                with_sampled_notes(import_warning(&settled.issues.iter().map(|i| i.detail.as_str()).collect::<Vec<_>>()), r.sampled_notes.as_deref());
             r.import_report = (!settled.issues.is_empty()).then(|| Arc::new(settled));
             if fresh {
                 found.push(r.id);
@@ -11737,6 +11744,7 @@ impl Model {
                         location: None,
                         internal: false,
                         warning: None,
+                        sampled_notes: None,
                         import_report: None,
                         repair: None,
                         lost_projections: None,
@@ -11778,6 +11786,7 @@ impl Model {
                         location: None,
                         internal: false,
                         warning: None,
+                        sampled_notes: None,
                         import_report: None,
                         repair: None,
                         lost_projections: None,
@@ -11864,8 +11873,11 @@ impl Model {
                     }
                     reuse &= r.error.is_some() == unkept_error;
                     let ok = r.error.is_none();
-                    let warning = if ok { with_retained_notes(doc, r.warning.clone(), f, &state) } else { r.warning.clone() };
-                    out.push(FeatureResult { state: state.clone(), unkept: false, unkept_error: false, warning, ..r.clone() });
+                    let mut kept = FeatureResult { state: state.clone(), unkept: false, unkept_error: false, ..r.clone() };
+                    if ok {
+                        kept.renote(doc, f);
+                    }
+                    out.push(kept);
                     if ok && let (Some(s), Some(before_rolled)) = (stepper.as_mut(), before_rolled.as_ref()) {
                         s.advance(&mut resolved_joints, vals, f, before_rolled, &state);
                     }
@@ -11901,8 +11913,9 @@ impl Model {
                     }
                     let ok = c.error.is_none();
                     component_keys.insert(f.id, key.reached);
-                    // Not kept in the cached result: its notes follow the sketches as they are now.
-                    let warning = if ok { with_retained_notes(doc, c.warning, f, &state) } else { c.warning };
+                    // Not kept in the cached result: its notes follow the sketches as they are now
+                    // (`renote` below).
+                    let warning = c.warning;
                     out.push(FeatureResult {
                         id: f.id,
                         name: f.name.clone(),
@@ -11911,6 +11924,7 @@ impl Model {
                         location: c.location,
                         internal: false,
                         warning,
+                        sampled_notes: None,
                         import_report: c.import_report,
                         repair: c.repair,
                         lost_projections: c.lost_projections,
@@ -11925,6 +11939,9 @@ impl Model {
                         unchecked: c.unchecked,
                         unretried: false,
                     });
+                    if ok && let Some(r) = out.last_mut() {
+                        r.renote(doc, f);
+                    }
                     if ok && let (Some(s), Some(before_cache)) = (stepper.as_mut(), before_cache.as_ref()) {
                         s.advance(&mut resolved_joints, vals, f, before_cache, &state);
                     }
@@ -12040,7 +12057,8 @@ impl Model {
                             error_code: None,
                             location: None,
                             internal: false,
-                            warning: with_retained_notes(doc, build.warning.clone(), f, &state),
+                            warning: build.warning.clone(),
+                            sampled_notes: None,
                             import_report: r.import_report.clone(),
                             repair: r.repair.clone(),
                             lost_projections: None,
@@ -12055,6 +12073,9 @@ impl Model {
                             unchecked: None,
                             unretried: false,
                         });
+                        if let Some(r) = out.last_mut() {
+                            r.renote(doc, f);
+                        }
                         if let (Some(s), Some(before_taken)) = (stepper.as_mut(), before_taken.as_ref()) {
                             s.advance(&mut resolved_joints, vals, f, before_taken, &state);
                         }
@@ -12574,8 +12595,8 @@ impl Model {
                     // Held while a check before it, or its own, runs.
                     checks.store(i, entry, &self.cache, &self.kept);
                 }
-                // Not in the cached result: its notes follow the sketches as they are now.
-                let warning = if error.is_none() { with_retained_notes(doc, warning, f, &state) } else { warning };
+                // Not in the cached result: its notes follow the sketches as they are now (`renote`
+                // below).
                 reuse &= error.is_some() == unkept_error;
                 if reusing
                     && error.is_none()
@@ -12587,6 +12608,7 @@ impl Model {
                 }
                 component_keys.insert(f.id, key.reached);
                 let unretried = unretried && error.is_some();
+                let ok = error.is_none();
                 out.push(FeatureResult {
                     id: f.id,
                     name: f.name.clone(),
@@ -12595,6 +12617,7 @@ impl Model {
                     location,
                     internal,
                     warning,
+                    sampled_notes: None,
                     import_report,
                     repair,
                     lost_projections,
@@ -12609,6 +12632,9 @@ impl Model {
                     unchecked,
                     unretried,
                 });
+                if ok && let Some(r) = out.last_mut() {
+                    r.renote(doc, f);
+                }
             }
             // Every check still running ends before the results stand, unless they are left to end
             // beside the caller ([`Model::set_background_checks`]): those that ended are settled.
@@ -13340,7 +13366,7 @@ impl Model {
         // So may a warning (a mirror of it while it is suppressed: "`{name}` suppressed and not
         // copied"), apart from the notes worked out again below, and a sheet metal body it changed
         // keeps its name for the flat pattern's refusal ("can't include {name}").
-        let quoted = self.results.iter().any(|r| without_retained_notes(r.warning.clone()).is_some_and(|w| w.contains(&old)));
+        let quoted = self.results.iter().any(|r| without_retained_notes(r.ordinary_warning()).is_some_and(|w| w.contains(&old)));
         let altered = self.results.iter().any(|r| r.state.surface_sheets.iter().any(|sk| sk.altered_by.as_deref() == Some(old.as_str())));
         if quoted || altered {
             return false;
@@ -13372,7 +13398,7 @@ impl Model {
         // A note naming the sketch follows its new name.
         for (r, f) in self.results.iter_mut().zip(&doc.features).skip(at) {
             if r.error.is_none() && !r.skipped {
-                r.warning = with_retained_notes(doc, r.warning.take(), f, &r.state);
+                r.renote(doc, f);
             }
         }
         self.refingerprint(doc);
@@ -33869,12 +33895,9 @@ pub(crate) fn without_slow_cut_note(warning: Option<String>) -> Option<String> {
 
 /// `warning` with the retained-outline notes the feature has now (replacing any it held), read
 /// from `st`, the state after it: a saved model or a rename cannot leave an old one.
-///
-/// With the design's "Certify geometry" on, also each body the feature made whose steps owe a
-/// proof the kernel sampled instead ([`sampled_not_proved_notes`], decision 68).
 pub(crate) fn with_retained_notes(doc: &Document, warning: Option<String>, f: &Feature, st: &ModelState) -> Option<String> {
-    let mut warning = without_sampled_notes(without_retained_notes(warning));
-    for note in retained_outline_notes(doc, f, st).into_iter().chain(sampled_not_proved_notes(doc, f, st)) {
+    let mut warning = without_retained_notes(warning);
+    for note in retained_outline_notes(doc, f, st) {
         append_warning(&mut warning, note);
     }
     warning
@@ -33883,30 +33906,68 @@ pub(crate) fn with_retained_notes(doc: &Document, warning: Option<String>, f: &F
 /// What a sampled-not-proved note says after the body's name ([`sampled_not_proved_notes`]).
 const SAMPLED_NOT_PROVED: &str = ": sampled, not proved: ";
 
-/// A feature's warnings for the proofs the kernel sampled rather than proved in the bodies it
-/// made (`Body::sampled_not_proved`), one per body: `<body>: sampled, not proved: WallsFold,
-/// SurfaceHealth`, only with the design's "Certify geometry" on (decision 68). With it off these
-/// are no warning: they are listed with the body's details (Inspect), and the feature is not
-/// marked for a check that did not fail.
-fn sampled_not_proved_notes(doc: &Document, f: &Feature, st: &ModelState) -> Vec<String> {
+/// A feature's notes for the proofs the kernel sampled rather than proved in the bodies it made
+/// (`Body::sampled_not_proved`), one per body, joined as warnings are: `<body>: sampled, not
+/// proved: SurfaceHealth, WallsFold`, only with the design's "Certify geometry" on (decision 68).
+/// With it off these are no warning: they are listed with the body's details (Inspect), and the
+/// feature is not marked for a check that did not fail. `None` where there are none.
+fn sampled_not_proved_notes(doc: &Document, f: &Feature, st: &ModelState) -> Option<Arc<str>> {
     if !doc.certify_geometry {
-        return Vec::new();
+        return None;
     }
-    st.bodies
+    let notes: Vec<String> = st
+        .bodies
         .iter()
         .filter(|b| b.feature == f.id)
         .filter_map(|b| {
             let owed = b.body.sampled_not_proved();
             (!owed.is_empty()).then(|| format!("{}{SAMPLED_NOT_PROVED}{}", b.name, owed.join(", ")))
         })
-        .collect()
+        .collect();
+    (!notes.is_empty()).then(|| notes.join("; ").into())
 }
 
-/// `warning` without its sampled-not-proved notes ([`sampled_not_proved_notes`]), which
-/// [`with_retained_notes`] reads again from the state after the feature.
-fn without_sampled_notes(warning: Option<String>) -> Option<String> {
-    let kept = warning?.split("; ").filter(|part| !part.contains(SAMPLED_NOT_PROVED)).collect::<Vec<_>>().join("; ");
-    (!kept.is_empty()).then_some(kept)
+/// `warning` with `notes` (the feature's sampled-not-proved notes, [`sampled_not_proved_notes`])
+/// added at its end, as [`FeatureResult::sampled_notes`] records them.
+fn with_sampled_notes(mut warning: Option<String>, notes: Option<&str>) -> Option<String> {
+    if let Some(notes) = notes {
+        append_warning(&mut warning, notes.to_owned());
+    }
+    warning
+}
+
+/// `warning` without `notes`, the sampled-not-proved notes [`with_sampled_notes`] added at its
+/// end, removed as that exact text: never by what a part of the warning says, so a body name
+/// with "; " in it, or an ordinary warning that reads like a note, is kept whole. `warning` as
+/// it is where it does not end with them (it was replaced since).
+fn without_sampled_notes(warning: Option<String>, notes: Option<&str>) -> Option<String> {
+    let (Some(w), Some(notes)) = (warning.as_deref(), notes) else { return warning };
+    if w == notes {
+        return None;
+    }
+    match w.strip_suffix(notes).and_then(|rest| rest.strip_suffix("; ")) {
+        Some(rest) => Some(rest.to_owned()),
+        None => warning,
+    }
+}
+
+impl FeatureResult {
+    /// The feature's warning without the notes worked out from the state after it (its
+    /// sampled-not-proved notes): what a saved model keeps, the notes being worked out again on
+    /// opening.
+    pub(crate) fn ordinary_warning(&self) -> Option<String> {
+        without_sampled_notes(self.warning.clone(), self.sampled_notes.as_deref())
+    }
+
+    /// The warning with the notes the feature has now, read from its state (replacing any it
+    /// held): the retained-outline notes ([`with_retained_notes`]), then, with the design's
+    /// "Certify geometry" on, the sampled-not-proved notes of each body it made (decision 68),
+    /// which it records ([`FeatureResult::sampled_notes`]) to take them off again exactly.
+    pub(crate) fn renote(&mut self, doc: &Document, f: &Feature) {
+        let ordinary = with_retained_notes(doc, self.ordinary_warning(), f, &self.state);
+        self.sampled_notes = sampled_not_proved_notes(doc, f, &self.state);
+        self.warning = with_sampled_notes(ordinary, self.sampled_notes.as_deref());
+    }
 }
 
 /// `warning` with missing-glyph warnings for any active text links in a sketch feature `f`

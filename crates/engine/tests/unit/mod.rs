@@ -38,6 +38,7 @@ pub(crate) mod pattern_suppress_tests;
 pub(crate) mod profile_curves_tests;
 pub(crate) mod profile_fallback_tests;
 pub(crate) mod profile_refs_tests;
+pub(crate) mod sampled_not_proved_tests;
 pub(crate) mod schema;
 pub(crate) mod sketch_edit_removed_tests;
 pub(crate) mod split_face_tests;

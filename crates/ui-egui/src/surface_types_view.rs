@@ -261,6 +261,13 @@ pub(crate) fn describe(v: &Value) -> Lines {
         rows.push(tr!("ui.surface_types_built_by", feature = &feature, time = &ms).to_string());
         timed = true;
     }
+    // Sampled, not proved (decision 68): the proofs the steps that made the body owe, each a check
+    // the kernel sampled where it has no proof yet. Listed whatever "Certify geometry" says; a
+    // feature warns of them only with it on.
+    let owed: Vec<&str> = v["sampled_not_proved"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    if !owed.is_empty() {
+        rows.push(tr!("ui.surface_types_sampled_not_proved", proofs = &owed.join(", ")).to_string());
+    }
     Lines { rows, note: timed.then(|| tr!("ui.surface_types_time_note").to_string()) }
 }
 

@@ -616,25 +616,36 @@ pub(crate) fn unchecked(b: &ScxBody) -> Vec<usize> {
 }
 
 /// The proofs `b` was made without (decision 68): each step that kept a sampled answer, or took a
-/// decision on a sample, owes one. Read from the body's own notes (`Brep::noted`: a maker's
-/// whole-body note, a loft's `WallsFold` or `SurfaceHealth`, kept however later operations
-/// rebuilt its entities) and from its edge and vertex records (`scx_brep::op::sampled_warnings`,
-/// `scx_brep::op::decided`), each owed proof once, by its name, in scx's order. Empty for a body
-/// every step of which was proved. One pass over the edges and vertices, no check.
+/// decision on a sample, owes one. Read from every record the body holds, not from one summary per
+/// entity (`scx_brep::op::Marks` keeps only the least owed proof of an edge and its uses, so a
+/// second proof owed by another use of the same edge would be lost): the body's own notes
+/// (`Brep::noted`: a maker's whole-body note, a loft's `WallsFold` or `SurfaceHealth`, kept however
+/// later operations rebuilt its entities), each edge's record and its uses' bounds, and each
+/// vertex's record. Each owed proof once, by its name, in scx's order. Empty for a body every step
+/// of which was proved. One pass over the edges and vertices, no check.
 pub(crate) fn sampled_not_proved(b: &ScxBody) -> Vec<String> {
-    use scx_num::cert::{Basis, Owed};
-    let mut owed: std::collections::BTreeSet<Owed> = std::collections::BTreeSet::new();
-    for n in b.body.noted() {
-        if let Basis::Sampled { owed: o } | Basis::Decided { owed: o } = *n {
-            owed.insert(o);
-        }
-    }
-    for w in scx_brep::op::sampled_warnings(&b.body) {
-        if let scx_brep::op::WarningKind::Sampled { owed: o } = w.kind {
-            owed.insert(o);
-        }
-    }
-    owed.extend(scx_brep::op::decided(&b.body).into_iter().map(|(_, o)| o));
+    owed_by(sampled_records(&b.body))
+}
+
+/// The bases of every record of `body` that may owe a proof: its notes ([`Brep::noted`]), each
+/// edge's own record and its uses' bounds, and each vertex's record ([`sampled_not_proved`]).
+fn sampled_records(body: &Brep) -> impl Iterator<Item = &scx_num::cert::Basis> {
+    let edges = body.edges().flat_map(|e| e.accuracy().into_iter().chain(e.uses().filter_map(|u| u.bound())));
+    let vertices = body.vertices().filter_map(|v| v.accuracy());
+    body.noted().iter().chain(edges.chain(vertices).map(|r| &r.basis))
+}
+
+/// The proofs `bases` owe, Sampled and Decided alike, each once, by name, in scx's order. A
+/// Deferred record owes none here: it was skipped at the caller's choice and Prove proves it.
+fn owed_by<'a>(bases: impl IntoIterator<Item = &'a scx_num::cert::Basis>) -> Vec<String> {
+    use scx_num::cert::Basis;
+    let owed: std::collections::BTreeSet<scx_num::cert::Owed> = bases
+        .into_iter()
+        .filter_map(|b| match *b {
+            Basis::Sampled { owed } | Basis::Decided { owed } => Some(owed),
+            _ => None,
+        })
+        .collect();
     owed.into_iter().map(|o| format!("{o:?}")).collect()
 }
 
@@ -690,5 +701,51 @@ mod store {
         let doc = scx_brep::Document::default();
         let body = scx_record::decode(scx, &doc, scx_record::Limits::DEFAULT).map_err(|e| failed("restore: scx_record", e))?;
         Ok(ScxBody::hold(body))
+    }
+}
+
+#[cfg(test)]
+mod sampled_not_proved_tests {
+    use super::*;
+    use scx_num::cert::{Basis, Owed, Recorded};
+    use scx_num::units::Accuracy;
+
+    /// Every proof a body's records owe is listed (decision 68), not only the least per edge: a
+    /// 10 mm box whose first edge's own record owes `SurfaceHealth` and one of its uses' bounds
+    /// owes `WallsFold` (two Sampled proofs on one edge), whose other use of that edge was decided
+    /// by `MatchSeam`'s sampled arm and one vertex by `TracedSpan`'s, lists all four; a Deferred
+    /// record owes nothing here. `scx_brep::op::Marks`, one summary per edge, keeps only the least
+    /// of the two Sampled proofs and of the two decisions (the control that tells the two apart).
+    /// The box as made owes nothing (the clean control).
+    #[test]
+    fn every_proof_a_body_s_records_owe_is_listed_not_only_the_least_per_edge() {
+        let made = crate::box_solid(solidcraft_values::Vec3::ZERO, solidcraft_values::Vec3::new(10., 10., 10.)).unwrap();
+        let held = made.scx_held().unwrap();
+        assert_eq!(sampled_not_proved(held), Vec::<String>::new(), "a box as made owes no proof");
+        let brep = &held.body;
+        let acc = Accuracy::new(Length::from_mm(1e-6)).unwrap();
+        let rec = |basis| Some(Arc::new(Recorded { acc, basis }));
+        let edge = brep.edges().next().unwrap().id();
+        let vertex = brep.vertices().last().unwrap().id();
+        let faces: Vec<FaceId> = brep.faces().filter(|f| f.loops().any(|l| l.uses().any(|u| u.edge().id() == edge))).map(|f| f.id()).collect();
+        assert_eq!(faces.len(), 2, "the edge is used by two faces");
+        let mut draft = brep.edit();
+        draft.edge_mut(edge).unwrap().accuracy = rec(Basis::Sampled { owed: Owed::SurfaceHealth });
+        for (face, basis) in faces.iter().zip([Basis::Sampled { owed: Owed::WallsFold }, Basis::Decided { owed: Owed::MatchSeam }]) {
+            draft.edit_face(*face, |fr| {
+                for u in fr.loops.iter_mut().flat_map(|l| l.uses.iter_mut()).filter(|u| u.edge == edge) {
+                    u.bound = rec(basis);
+                }
+            });
+        }
+        draft.vertex_mut(vertex).unwrap().accuracy = rec(Basis::Decided { owed: Owed::TracedSpan });
+        let other = brep.edges().nth(1).unwrap().id();
+        draft.edge_mut(other).unwrap().accuracy = rec(Basis::Deferred { owed: Owed::ChannelFill });
+        let (marked, _) = draft.finish(&scx_brep::Document::default()).unwrap();
+        let marks = scx_brep::op::Marks::of_edge(marked.edges().find(|e| e.id() == edge).unwrap());
+        assert_eq!((marks.sampled, marks.decided), (Some(Owed::SurfaceHealth.min(Owed::WallsFold)), Some(Owed::MatchSeam)));
+        let owed = [Owed::SurfaceHealth, Owed::WallsFold, Owed::MatchSeam, Owed::TracedSpan];
+        let want: Vec<String> = owed.into_iter().collect::<std::collections::BTreeSet<_>>().iter().map(|o| format!("{o:?}")).collect();
+        assert_eq!(sampled_not_proved(&ScxBody::hold(marked)), want);
     }
 }
