@@ -14,8 +14,8 @@
 use serde::Serialize;
 use solidcraft_geom::UnitVec3;
 use solidcraft_geom::prelude::*;
-use solidcraft_values::Vec3;
 use solidcraft_kernel::{Body, EdgeCircle};
+use solidcraft_values::Vec3;
 use solidcraft_values::wire::Arr;
 
 use crate::cmd::Shape;

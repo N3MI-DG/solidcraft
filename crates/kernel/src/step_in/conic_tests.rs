@@ -201,4 +201,3 @@ fn a_cone_bounded_only_by_its_base_circle_reaches_its_point() {
         assert!((top - h).abs() < 1e-6, "vertex loop {apex_loop}: reaches z = {top}, not {h}");
     }
 }
-

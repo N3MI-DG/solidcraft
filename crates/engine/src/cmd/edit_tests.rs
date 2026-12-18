@@ -1,11 +1,11 @@
 //! Edit Feature must replace the selections as well as the numerical definition; the selection
 //! commands (`select.set`, `selection.get`).
 
-use solidcraft_math::det::DetMath;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_doc::ids::ObjectId;
 use solidcraft_geom::MeshGeom;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec3;
 
 use crate::{EngineError, Sel, Session};

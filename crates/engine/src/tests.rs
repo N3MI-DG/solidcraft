@@ -1,5 +1,5 @@
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::MeshGeom;
+use solidcraft_math::det::DetMath;
 use std::f64::consts::PI;
 
 use serde_json::Value;
@@ -1741,10 +1741,7 @@ fn rounds_on_a_bar_running_tangent_into_a_cylinder() {
         })
         .collect();
     let kinds: Vec<String> = on.iter().map(|s| format!("{s:?}").chars().take(48).collect()).collect();
-    assert!(
-        !on.is_empty() && on.iter().all(|s| matches!(s, scx_surface::Surface::Cylinder(c) if (c.radius().mm() - 8.0).abs() < 1e-9)),
-        "{kinds:?}"
-    );
+    assert!(!on.is_empty() && on.iter().all(|s| matches!(s, scx_surface::Surface::Cylinder(c) if (c.radius().mm() - 8.0).abs() < 1e-9)), "{kinds:?}");
 }
 
 /// After the peg's front top round, the edge where that round runs into the cylinder's wall: its
@@ -14297,11 +14294,7 @@ fn renaming_a_split_body_evaluates_nothing() {
     run(&mut s, "body.rename", json!({"body": "Caisson", "name": "Haut"}));
     assert_eq!(s.evaluations, 0, "a rename evaluates nothing");
     let after = looks(&s.model.state());
-    assert!(
-        after.iter().any(|b| b.0 == "Haut") && after.iter().any(|b| b.0 == "Haut (1)"),
-        "{:?}",
-        after.iter().map(|b| &b.0).collect::<Vec<_>>()
-    );
+    assert!(after.iter().any(|b| b.0 == "Haut") && after.iter().any(|b| b.0 == "Haut (1)"), "{:?}", after.iter().map(|b| &b.0).collect::<Vec<_>>());
     let mut fresh = Session::new((*s.doc).clone());
     fresh.refresh();
     assert_eq!(looks(&fresh.model.state()), after, "the bodies and face names evaluating the renamed design gives");

@@ -3,9 +3,9 @@
 //! refusal, and the indexed one must visit far fewer elements.
 use std::cell::Cell;
 
-use solidcraft_values::Vec3;
 use solidcraft_doc::joints::{Joint, JointKind, JointOrigin, Snap};
 use solidcraft_doc::{Component, Document, IDENTITY, Occurrence};
+use solidcraft_values::Vec3;
 
 use super::{MAX_MOVED, PROBES, refused};
 use crate::{Result, Session};

@@ -1,10 +1,10 @@
 //! `surface.offset_curve` (#22414): curves at a distance along a face, checked against closed-form
 //! values. The same three designs are the command-line examples in the pull request.
 
-use solidcraft_math::det::DetMath;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec3;
 
 use crate::Session;

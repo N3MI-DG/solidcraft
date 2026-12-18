@@ -1,8 +1,8 @@
 //! Experimental external optical pass feeding a certified matte CAD receiver.
 //! Only the named canonical fixture may consume this texture. The two optical
 //! stages still run outside ImageHost; no scene light is replaced or inferred.
-use super::{ImageRequest, JobOptions, ProductScene, Result, bounded, core, invalid, scene_error};
 use super::mesh_qualification::{Axis3, BoxCertificateError, certify_box_front};
+use super::{ImageRequest, JobOptions, ProductScene, Result, bounded, core, invalid, scene_error};
 use sha2::{Digest, Sha256};
 use solidcraft_render::ProductMesh;
 

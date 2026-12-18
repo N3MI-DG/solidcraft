@@ -2,8 +2,8 @@
 use crate::{DocError, Mat, Result};
 use serde::{Deserialize, Serialize};
 use solidcraft_geom::prelude::*;
-use solidcraft_values::Vec3;
 use solidcraft_kernel::services::form_affine as affine;
+use solidcraft_values::Vec3;
 use solidcraft_values::wire::Arr;
 
 #[serde_with::serde_as]

@@ -3,7 +3,7 @@
 
 use solidcraft_values::Vec3;
 
-use crate::{BoolOp, Body, ContactMeshes, boolean, box_solid, cylinder};
+use crate::{Body, BoolOp, ContactMeshes, boolean, box_solid, cylinder};
 
 /// A 60 × 40 × 5 plate with a Ø6.6 hole, and around it: a Ø6 pin through the hole (clear), a
 /// cube on the plate (touching), a cube 0.02 mm above it (clear, but close enough to be meshed),

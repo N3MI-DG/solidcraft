@@ -62,7 +62,8 @@ impl SurfaceJet {
             return None;
         }
         // The parameter-space components of a tangent vector (its least-squares coordinates).
-        let coefficients = |v: Vec3| [(v.dot(self.du) * g - v.dot(self.dv) * f) / determinant, (v.dot(self.dv) * e - v.dot(self.du) * f) / determinant];
+        let coefficients =
+            |v: Vec3| [(v.dot(self.du) * g - v.dot(self.dv) * f) / determinant, (v.dot(self.dv) * e - v.dot(self.du) * f) / determinant];
         let ([au, av], [bu, bv]) = (coefficients(a), coefficients(b));
         let value = self.normal()?.dot(self.duu * (au * bu) + self.duv * (au * bv + av * bu) + self.dvv * (av * bv));
         value.is_finite().then_some(value)

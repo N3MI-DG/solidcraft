@@ -1,8 +1,8 @@
-use solidcraft_math::det;
-use solidcraft_math::det::DetMath;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det;
+use solidcraft_math::det::DetMath;
 
 use crate::Session;
 
@@ -5141,8 +5141,10 @@ fn against_true_outline(s: &Session, sketch: u64) -> (f64, f64) {
     let off = got.iter().map(|p| truth.iter().map(|seg| to_segment(*p, *seg)).fold(f64::MAX, f64::min)).fold(0.0, f64::max);
     let short = (0..16)
         .map(|k| {
-            let u =
-                solidcraft_values::Vec2::new((f64::from(k) * std::f64::consts::PI / 8.0).det_cos(), (f64::from(k) * std::f64::consts::PI / 8.0).det_sin());
+            let u = solidcraft_values::Vec2::new(
+                (f64::from(k) * std::f64::consts::PI / 8.0).det_cos(),
+                (f64::from(k) * std::f64::consts::PI / 8.0).det_sin(),
+            );
             let reach = |pts: &mut dyn Iterator<Item = solidcraft_values::Vec2>| pts.map(|p| p.dot(u)).fold(f64::MIN, f64::max);
             reach(&mut truth.iter().flat_map(|(a, b)| [*a, *b])) - reach(&mut got.iter().copied())
         })
@@ -6650,7 +6652,9 @@ fn a_filleted_spline_walls_rim_is_the_profiles_offset_as_one_compact_spline() {
     let st = s.model.state();
     let body = &st.bodies.iter().find(|b| b.name == "Blob").unwrap().body;
     let topology = body.topology();
-    let at_height = |e: usize, z: f64| topology.edge_vertices(e).is_some_and(|vs| vs.iter().all(|v| (body.vertex_point(*v as usize).unwrap().z - z).abs() < 1e-6));
+    let at_height = |e: usize, z: f64| {
+        topology.edge_vertices(e).is_some_and(|vs| vs.iter().all(|v| (body.vertex_point(*v as usize).unwrap().z - z).abs() < 1e-6))
+    };
     // An edge on a NURBS curve: the curve, its interval and how many control points it holds.
     let spline = |e: usize| match body.edge_exact(e) {
         Some((scx_curve::Curve::Nurbs(n), interval)) => {
@@ -7848,8 +7852,11 @@ fn offset_curve_from_an_imported_ellipse_rim_lies_its_distance_away() {
     // ellipse rims are parameterised on their NURBS forms; that is solidcore's holding of them. The
     // offset's outcome below is the kernel's either way.
     assert!(!body.body.is_mesh());
-    let rim =
-        Ellipse { center: solidcraft_values::Vec3::new(0.0, 0.0, 5.0), u: solidcraft_values::Vec3::new(10.0, 0.0, 0.0), v: solidcraft_values::Vec3::new(0.0, 6.0, 0.0) };
+    let rim = Ellipse {
+        center: solidcraft_values::Vec3::new(0.0, 0.0, 5.0),
+        u: solidcraft_values::Vec3::new(10.0, 0.0, 0.0),
+        v: solidcraft_values::Vec3::new(0.0, 6.0, 0.0),
+    };
     let on_rim = solidcraft_values::Vec3::new(10.0 * 30f64.to_radians().det_cos(), 6.0 * 30f64.to_radians().det_sin(), 5.0);
     let from = LinkSource::Edge { body: String::new(), at: on_rim };
     let src = LinkSource::FaceOffset {

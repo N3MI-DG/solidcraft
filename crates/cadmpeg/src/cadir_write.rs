@@ -28,8 +28,7 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 
 use cadmpeg_ir::document::Topology;
 use cadmpeg_ir::geometry::analytic::{
-    CircleCurve, ConeSurface, CylinderSurface, EllipseCurve, HyperbolaCurve, LineCurve, ParabolaCurve, PlaneSurface, SphereSurface,
-    TorusSurface,
+    CircleCurve, ConeSurface, CylinderSurface, EllipseCurve, HyperbolaCurve, LineCurve, ParabolaCurve, PlaneSurface, SphereSurface, TorusSurface,
 };
 use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsPoleGrid, NurbsPoles3, NurbsSurface, NurbsSurfaceAxis, WeightedPole3};
 use cadmpeg_ir::geometry::pcurve::{
@@ -144,11 +143,7 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 /// `v` scaled to unit length, or why not.
 fn unit(v: [f64; 3], what: &str) -> W<Vector3> {
     let n = length(v);
-    if n.is_finite() && n > 0.0 {
-        Ok(Vector3::new(v[0] / n, v[1] / n, v[2] / n))
-    } else {
-        Err(format!("a degenerate {what}"))
-    }
+    if n.is_finite() && n > 0.0 { Ok(Vector3::new(v[0] / n, v[1] / n, v[2] / n)) } else { Err(format!("a degenerate {what}")) }
 }
 
 /// A frame's axis and x direction, each of unit length.

@@ -476,8 +476,7 @@ const EQUAL_MOMENTS: f64 = 1e-9;
 /// [`solidcraft_geom::inertia::principal`] finds them. `None` for a tensor with non-finite entries.
 pub(crate) fn principal(t: [[f64; 3]; 3]) -> Option<([f64; 3], Option<Transform>)> {
     let (moments, [a, b, c]) = solidcraft_geom::inertia::principal(&t, EQUAL_MOMENTS)?;
-    let own =
-        [a, b, c] == [solidcraft_values::Vec3::X, solidcraft_values::Vec3::Y, solidcraft_values::Vec3::Z];
+    let own = [a, b, c] == [solidcraft_values::Vec3::X, solidcraft_values::Vec3::Y, solidcraft_values::Vec3::Z];
     let axes = if own { None } else { Transform::affine([[a.x, b.x, c.x, 0.0], [a.y, b.y, c.y, 0.0], [a.z, b.z, c.z, 0.0]]) };
     Some((moments, axes))
 }
@@ -485,9 +484,9 @@ pub(crate) fn principal(t: [[f64; 3]; 3]) -> Option<([f64; 3], Option<Transform>
 #[cfg(test)]
 mod tests {
     use super::articulations;
-    use solidcraft_math::det::DetMath;
     use cadmpeg_ir::ids::OccurrenceId;
     use cadmpeg_ir::physics::PhysicsTarget;
+    use solidcraft_math::det::DetMath;
 
     fn occ(name: &str) -> OccurrenceId {
         OccurrenceId::try_from(format!("test:physics:occurrence#{name}")).unwrap()

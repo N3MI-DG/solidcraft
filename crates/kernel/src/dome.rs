@@ -21,10 +21,12 @@ pub fn dome(b: &Body, face: usize, height: f64, shape: DomeShape, reverse: bool)
         (DomeShape::Inward(p), true) => DomeShape::Outward(p),
         (shape, false) => shape,
     };
-    let done = with_cx(|cx| scx_local::dome(b.scx()?, id, Length::from_mm(height), how, cx).map_err(|e| match e {
-        scx_local::LocalError::Refused(scx_local::LocalRefusal::Dome(refusal)) => KernelError::Dome(refusal),
-        e => KernelError::Failed(format!("dome: {e}")),
-    }))?;
+    let done = with_cx(|cx| {
+        scx_local::dome(b.scx()?, id, Length::from_mm(height), how, cx).map_err(|e| match e {
+            scx_local::LocalError::Refused(scx_local::LocalRefusal::Dome(refusal)) => KernelError::Dome(refusal),
+            e => KernelError::Failed(format!("dome: {e}")),
+        })
+    })?;
     let domed = Body::held(made(done.body, &done.changes, &[b.scx_held()?])?);
     // Every face kept keeps its construction source; the dome, reshaped, is no longer what
     // its face's source describes (a plane), so it has none.

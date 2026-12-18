@@ -1,8 +1,8 @@
 //! Helical sweeps (coils, springs) and lofts to a point (pyramids, cones).
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::Mesh;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::{Loop2, Plane, Region2, Vec2, Vec3};
 
 use crate::body::Body;
@@ -43,7 +43,8 @@ pub fn require_unfolded_screw_section(plane: &Plane, region: &Region2, axis_orig
     }
     let points: Vec<[f64; 3]> =
         region.outer.segs.iter().flat_map(|s| (0..32).map(move |i| s.point_at(i as f64 / 32.0))).map(|q| arr(plane.to_world(q))).collect();
-    let (lo, hi) = screw_speed_range(plane, axis_origin, axis, pitch, &points).ok_or_else(|| KernelError::Invalid("the coil's profile plane or axis".into()))?;
+    let (lo, hi) =
+        screw_speed_range(plane, axis_origin, axis, pitch, &points).ok_or_else(|| KernelError::Invalid("the coil's profile plane or axis".into()))?;
     let scale = hi.abs().max(lo.abs()).max(f64::MIN_POSITIVE);
     if !(lo.is_finite() && hi.is_finite()) || !(lo > 1e-9 * scale || hi < -1e-9 * scale) {
         return Err(KernelError::Invalid(
@@ -293,8 +294,8 @@ pub fn loft_to_point_with_rails(plane: &Plane, lp: &Loop2, apex: Vec3, rails: &[
 #[cfg(test)]
 mod tests {
     use super::*;
-    use solidcraft_values::Seg2;
     use solidcraft_math::det::DetMath;
+    use solidcraft_values::Seg2;
 
     /// A plane across the axis (a circle on XY, axis Z): the speed across the plane is the rise
     /// alone, pitch / 2π, one sign everywhere, so it sweeps (a twisted extrusion). The axial plane

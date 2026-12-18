@@ -4282,49 +4282,52 @@ pub(crate) fn world_preview_placed(
     } else {
         WorldScene::Feature
     };
-    Some((build_world_scene(&mut preview, colors, scene).map(|mut built| {
-        if cmds.iter().any(|(id, _)| matches!(id.as_str(), "joint.create" | "joint.edit")) {
-            let raw = s.model.state();
-            let before_frames = s.placed_document().body_frames_with_source(&raw);
-            let mut to_document = std::collections::HashMap::new();
-            for (name, _, _, _, frame) in preview.shown_doc.body_frames_with_source(&raw) {
-                if let Some((_, _, _, _, before)) = before_frames.iter().find(|(old, ..)| old == &name)
-                    && let Ok(inverse) = solidcraft_kernel::affine::inverse(&frame)
-                    && let Ok(mapping) = solidcraft_kernel::affine::then(&inverse, before)
-                {
-                    to_document.insert(name, mapping);
+    Some((
+        build_world_scene(&mut preview, colors, scene).map(|mut built| {
+            if cmds.iter().any(|(id, _)| matches!(id.as_str(), "joint.create" | "joint.edit")) {
+                let raw = s.model.state();
+                let before_frames = s.placed_document().body_frames_with_source(&raw);
+                let mut to_document = std::collections::HashMap::new();
+                for (name, _, _, _, frame) in preview.shown_doc.body_frames_with_source(&raw) {
+                    if let Some((_, _, _, _, before)) = before_frames.iter().find(|(old, ..)| old == &name)
+                        && let Ok(inverse) = solidcraft_kernel::affine::inverse(&frame)
+                        && let Ok(mapping) = solidcraft_kernel::affine::then(&inverse, before)
+                    {
+                        to_document.insert(name, mapping);
+                    }
                 }
+                let fixed_occurrences = cmds
+                    .iter()
+                    .zip(&preview.replies)
+                    .find(|((id, _), _)| matches!(id.as_str(), "joint.create" | "joint.edit"))
+                    .and_then(|(_, reply)| reply["fixed"].as_array())
+                    .map(|items| items.iter().filter_map(Value::as_u64).collect())
+                    .unwrap_or_default();
+                built.interaction = Some(crate::preview::JointInteraction {
+                    source_revision: s.revision,
+                    fixed_occurrences,
+                    document: preview.doc.clone(),
+                    state: preview.after.clone(),
+                    to_document,
+                });
             }
-            let fixed_occurrences = cmds
-                .iter()
-                .zip(&preview.replies)
-                .find(|((id, _), _)| matches!(id.as_str(), "joint.create" | "joint.edit"))
-                .and_then(|(_, reply)| reply["fixed"].as_array())
-                .map(|items| items.iter().filter_map(Value::as_u64).collect())
-                .unwrap_or_default();
-            built.interaction = Some(crate::preview::JointInteraction {
-                source_revision: s.revision,
-                fixed_occurrences,
-                document: preview.doc.clone(),
-                state: preview.after.clone(),
-                to_document,
-            });
-        }
-        built.stopped = stopped;
-        built.placed = placed;
-        built.plugin_view = plugin_view;
-        if plugin {
-            // Match committed Fit with every sketch shown after the run, even unchanged ones.
-            // The preview diff separately retains changed geometry, including hidden sketches.
-            built.bounds = shown_after.iter().fold(built.bounds, |b, sketch| b.union(&solidcraft_engine::view::sketch_bounds(sketch)));
-        }
-        // Deleting the last body still draws its removed-material ghost.
-        if plugin && built.bounds.is_empty() && !built.replaced.is_empty() {
-            built.bounds = crate::preview::state_bounds(&before);
-        }
-        built.centrelines = centrelines;
-        built
-    }), None))
+            built.stopped = stopped;
+            built.placed = placed;
+            built.plugin_view = plugin_view;
+            if plugin {
+                // Match committed Fit with every sketch shown after the run, even unchanged ones.
+                // The preview diff separately retains changed geometry, including hidden sketches.
+                built.bounds = shown_after.iter().fold(built.bounds, |b, sketch| b.union(&solidcraft_engine::view::sketch_bounds(sketch)));
+            }
+            // Deleting the last body still draws its removed-material ghost.
+            if plugin && built.bounds.is_empty() && !built.replaced.is_empty() {
+                built.bounds = crate::preview::state_bounds(&before);
+            }
+            built.centrelines = centrelines;
+            built
+        }),
+        None,
+    ))
 }
 
 /// Draw a placed model before and after an assembly edit using the common preview scene.

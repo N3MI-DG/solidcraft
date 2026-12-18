@@ -11,10 +11,10 @@
 
 use std::f64::consts::FRAC_PI_4;
 
-use solidcraft_values::{Region2, Vec2};
 use serde::{Deserialize, Serialize};
-pub use solidcraft_kernel::hatch::{MAX_DASHES, MAX_FAMILIES};
 use solidcraft_kernel::hatch::{Dash, clip_line_family};
+pub use solidcraft_kernel::hatch::{MAX_DASHES, MAX_FAMILIES};
+use solidcraft_values::{Region2, Vec2};
 
 /// The largest stored coordinate, delta or dash magnitude, in millimetres.
 pub const MAX_LENGTH_MM: f64 = solidcraft_kernel::hatch::MAX_LENGTH;
@@ -61,8 +61,7 @@ impl LineFamily {
         }
         let dashes: Vec<Dash> = self.dashes.iter().map(|&d| Dash::from_signed(d)).collect();
         let origin = scx_num::vector2d::Point2::new(self.origin.x, self.origin.y);
-        solidcraft_kernel::hatch::LineFamily::new(self.angle, origin, self.delta_x, self.delta_y, &dashes)
-            .map_err(|e| Invalid(e.name()))
+        solidcraft_kernel::hatch::LineFamily::new(self.angle, origin, self.delta_x, self.delta_y, &dashes).map_err(|e| Invalid(e.name()))
     }
 }
 

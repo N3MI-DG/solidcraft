@@ -26,11 +26,7 @@ fn carrier(s: &Seg2, moved: Option<&Seg2>, d: f64, corner: Vec2) -> Option<Carri
             let len = a.dist(*b);
             (len > 0.0).then(|| {
                 let t = (*b - *a) * (1.0 / len);
-                let end = if a.dist(corner) <= b.dist(corner) {
-                    *a
-                } else {
-                    *b
-                };
+                let end = if a.dist(corner) <= b.dist(corner) { *a } else { *b };
                 Carrier::Line(end + Vec2::new(t.y, -t.x) * d, t)
             })
         }
@@ -43,35 +39,19 @@ fn carrier(s: &Seg2, moved: Option<&Seg2>, d: f64, corner: Vec2) -> Option<Carri
 /// `None` for a free curve, two lines (their corner is a line crossing, found elsewhere), or
 /// carriers that don't cross.
 #[must_use]
-pub fn moved_corner(
-    prev: &Seg2,
-    prev_moved: Option<&Seg2>,
-    next: &Seg2,
-    next_moved: Option<&Seg2>,
-    corner: Vec2,
-    d: f64,
-) -> Option<Vec2> {
+pub fn moved_corner(prev: &Seg2, prev_moved: Option<&Seg2>, next: &Seg2, next_moved: Option<&Seg2>, corner: Vec2, d: f64) -> Option<Vec2> {
     // How far the carriers may sit off where they should, from rounding alone: every point here
     // is made of the corner, the centres, the radii and the move `d` by a few operations, each off
     // by at most an ulp of the largest of them, so a gap below 16 ulps of their sum is a touch
     // (a line moved 99.99 onto a circle of radius 0.01 about a corner 100 away lands 1e-14 off,
     // while its distance to the circle is 1e-15).
     let size = |v: Vec2| v.x.abs() + v.y.abs();
-    let reach =
-        |c: Vec2, r: f64| 16.0 * f64::EPSILON * (size(corner) + size(c) + r.abs() + d.abs());
+    let reach = |c: Vec2, r: f64| 16.0 * f64::EPSILON * (size(corner) + size(c) + r.abs() + d.abs());
     let nearest = |p: Vec2, q: Vec2| {
-        if p.dist(corner) <= q.dist(corner) {
-            p
-        } else {
-            q
-        }
+        if p.dist(corner) <= q.dist(corner) { p } else { q }
     };
-    match (
-        carrier(prev, prev_moved, d, corner)?,
-        carrier(next, next_moved, d, corner)?,
-    ) {
-        (Carrier::Circle(c, r), Carrier::Line(p, t))
-        | (Carrier::Line(p, t), Carrier::Circle(c, r)) => {
+    match (carrier(prev, prev_moved, d, corner)?, carrier(next, next_moved, d, corner)?) {
+        (Carrier::Circle(c, r), Carrier::Line(p, t)) | (Carrier::Line(p, t), Carrier::Circle(c, r)) => {
             // In the circle's own frame: `h` runs from the centre square to the line (t a unit
             // vector), and the crossings lie `sqrt(r^2 - |h|^2)` either side of its foot. Not
             // `b^2 - (|w|^2 - r^2)`, which loses the crossing to cancellation when the line's
@@ -104,11 +84,7 @@ pub fn moved_corner(
 /// when the other is far larger (radii 1e6 and 0.002 gave a point 0.001 off the small circle).
 #[must_use]
 pub fn circles_cross(c0: Vec2, r0: f64, c1: Vec2, r1: f64, slack: f64, near: Vec2) -> Option<Vec2> {
-    let (cs, rs, cl, rl) = if r0.abs() <= r1.abs() {
-        (c0, r0, c1, r1)
-    } else {
-        (c1, r1, c0, r0)
-    };
+    let (cs, rs, cl, rl) = if r0.abs() <= r1.abs() { (c0, r0, c1, r1) } else { (c1, r1, c0, r0) };
     let l = cs.dist(cl);
     // (also a NaN distance)
     if l.is_nan() || l <= 1e-12 {
@@ -134,13 +110,7 @@ pub fn circles_cross(c0: Vec2, r0: f64, c1: Vec2, r1: f64, slack: f64, near: Vec
 /// is not an arc, or a cut that keeps no arc or turns it round (no section of its loop).
 #[must_use]
 pub fn arc_between(arc: &Seg2, a: Vec2, b: Vec2) -> Option<Seg2> {
-    let Seg2::Arc {
-        center,
-        radius,
-        start,
-        sweep,
-    } = *arc
-    else {
+    let Seg2::Arc { center, radius, start, sweep } = *arc else {
         return None;
     };
     let s0 = (a.y - center.y).det_atan2(a.x - center.x);
@@ -154,12 +124,7 @@ pub fn arc_between(arc: &Seg2, a: Vec2, b: Vec2) -> Option<Seg2> {
     // opposite the arc's. A long arc cut much shorter keeps its middle on the arc's side, so the
     // change in sweep alone is no test (an arc of TAU - 0.4 cut to 1.25 is right).
     let middle_turn = (s0 + sw / 2.0) - (start + sweep / 2.0);
-    (sw.abs() > 1e-9 && sw.abs() < turn && middle_turn.det_cos() > 0.0).then_some(Seg2::Arc {
-        center,
-        radius,
-        start: s0,
-        sweep: sw,
-    })
+    (sw.abs() > 1e-9 && sw.abs() < turn && middle_turn.det_cos() > 0.0).then_some(Seg2::Arc { center, radius, start: s0, sweep: sw })
 }
 
 /// A corner a tapered loop's walls open out at, closed as the draft's corner mode builds it
@@ -188,24 +153,13 @@ pub fn opening_corner(p: Vec2, tin: Vec2, q: Vec2, tout: Vec2, d: f64, round: bo
     let turn = tin.cross(tout);
     let pieces = if round {
         let from = end - q;
-        [
-            Some(Seg2::Arc {
-                center: q,
-                radius: d.abs(),
-                start: from.y.det_atan2(from.x),
-                sweep: turn.det_atan2(tin.dot(tout)),
-            }),
-            None,
-        ]
+        [Some(Seg2::Arc { center: q, radius: d.abs(), start: from.y.det_atan2(from.x), sweep: turn.det_atan2(tin.dot(tout)) }), None]
     } else if turn.abs() < 1e-12 {
         [Some(Seg2::Line { a: end, b: start }), None]
     } else {
         // end + t tin = start - u tout: t = ((start - end) x tout) / (tin x tout).
         let m = end + tin * ((start - end).cross(tout) / turn);
-        [
-            Some(Seg2::Line { a: end, b: m }),
-            Some(Seg2::Line { a: m, b: start }),
-        ]
+        [Some(Seg2::Line { a: end, b: m }), Some(Seg2::Line { a: m, b: start })]
     };
     OpenCorner { end, start, pieces }
 }
@@ -221,40 +175,15 @@ mod tests {
     /// cross, (1, -1).
     #[test]
     fn an_opening_corner_is_closed_round_or_by_its_tangents() {
-        let (o, tin, tout) = (
-            Vec2::new(0.0, 0.0),
-            Vec2::new(1.0, 0.0),
-            Vec2::new(0.0, 1.0),
-        );
+        let (o, tin, tout) = (Vec2::new(0.0, 0.0), Vec2::new(1.0, 0.0), Vec2::new(0.0, 1.0));
         let round = opening_corner(o, tin, o, tout, 1.0, true);
-        assert_eq!(
-            (round.end, round.start),
-            (Vec2::new(0.0, -1.0), Vec2::new(1.0, 0.0))
-        );
-        let [Some(arc), None] = round.pieces else {
-            panic!("{round:?}")
-        };
-        assert!(
-            matches!(arc, Seg2::Arc { radius, .. } if radius == 1.0),
-            "{arc:?}"
-        );
-        assert!(
-            arc.start().dist(round.end) < 1e-15 && arc.end().dist(round.start) < 1e-15,
-            "{arc:?}"
-        );
+        assert_eq!((round.end, round.start), (Vec2::new(0.0, -1.0), Vec2::new(1.0, 0.0)));
+        let [Some(arc), None] = round.pieces else { panic!("{round:?}") };
+        assert!(matches!(arc, Seg2::Arc { radius, .. } if radius == 1.0), "{arc:?}");
+        assert!(arc.start().dist(round.end) < 1e-15 && arc.end().dist(round.start) < 1e-15, "{arc:?}");
         let flat = opening_corner(o, tin, o, tout, 1.0, false);
-        let [Some(Seg2::Line { a, b }), Some(Seg2::Line { a: c, b: e })] = flat.pieces else {
-            panic!("{flat:?}")
-        };
-        assert_eq!(
-            (a, b, c, e),
-            (
-                flat.end,
-                Vec2::new(1.0, -1.0),
-                Vec2::new(1.0, -1.0),
-                flat.start
-            )
-        );
+        let [Some(Seg2::Line { a, b }), Some(Seg2::Line { a: c, b: e })] = flat.pieces else { panic!("{flat:?}") };
+        assert_eq!((a, b, c, e), (flat.end, Vec2::new(1.0, -1.0), Vec2::new(1.0, -1.0), flat.start));
     }
 
     /// A circle of radius 1e6 about (-1e6, 0) and one of radius 0.002 about (0, -0.001) cross
@@ -266,20 +195,9 @@ mod tests {
         let (c0, r0) = (Vec2::new(-1e6, 0.0), 1e6);
         let (c1, r1) = (Vec2::new(0.0, -0.001), 0.002);
         let p = circles_cross(c0, r0, c1, r1, 0.0, Vec2::new(0.0, 0.0)).unwrap();
-        assert!(
-            (p.dist(c1) - r1).abs() < 1e-12,
-            "{} off the small circle",
-            p.dist(c1) - r1
-        );
-        assert!(
-            (p.dist(c0) - r0).abs() < 1e-9,
-            "{} off the large circle",
-            p.dist(c0) - r0
-        );
-        assert_eq!(
-            circles_cross(c1, r1, c0, r0, 0.0, Vec2::new(0.0, 0.0)),
-            Some(p)
-        );
+        assert!((p.dist(c1) - r1).abs() < 1e-12, "{} off the small circle", p.dist(c1) - r1);
+        assert!((p.dist(c0) - r0).abs() < 1e-9, "{} off the large circle", p.dist(c0) - r0);
+        assert_eq!(circles_cross(c1, r1, c0, r0, 0.0, Vec2::new(0.0, 0.0)), Some(p));
     }
 
     /// Circles of radius 1 and 2 touch when their centres lie 1 or 3 apart, and the allowance is
@@ -290,19 +208,10 @@ mod tests {
     fn circles_touch_within_the_slack_on_their_centres_distance() {
         let o = Vec2::new(0.0, 0.0);
         let inner = circles_cross(o, 2.0, Vec2::new(1.0 - 0.75e-9, 0.0), 1.0, 1e-9, o);
-        assert!(
-            inner.is_some_and(|p| (p.dist(o) - 2.0).abs() < 1e-8),
-            "{inner:?}"
-        );
-        assert_eq!(
-            circles_cross(o, 2.0, Vec2::new(3.0 + 1.25e-9, 0.0), 1.0, 1e-9, o),
-            None
-        );
+        assert!(inner.is_some_and(|p| (p.dist(o) - 2.0).abs() < 1e-8), "{inner:?}");
+        assert_eq!(circles_cross(o, 2.0, Vec2::new(3.0 + 1.25e-9, 0.0), 1.0, 1e-9, o), None);
         assert!(circles_cross(o, 2.0, Vec2::new(3.0 + 0.75e-9, 0.0), 1.0, 1e-9, o).is_some());
-        assert_eq!(
-            circles_cross(o, 2.0, Vec2::new(1.0 - 1.25e-9, 0.0), 1.0, 1e-9, o),
-            None
-        );
+        assert_eq!(circles_cross(o, 2.0, Vec2::new(1.0 - 1.25e-9, 0.0), 1.0, 1e-9, o), None);
     }
 
     /// An arc of TAU - 0.4 (radius 0.11, from 0.2) cut between its circle's crossings with its
@@ -311,16 +220,8 @@ mod tests {
     /// the other way round give the arc over the other side, which is still refused.
     #[test]
     fn a_long_arc_cut_much_shorter_is_kept_and_one_turned_round_is_not() {
-        let arc = Seg2::Arc {
-            center: Vec2::new(0.0, 0.0),
-            radius: 0.11,
-            start: 0.2,
-            sweep: std::f64::consts::TAU - 0.4,
-        };
-        let (a, b) = (
-            Vec2::new(-0.089_334_22, 0.064_182_53),
-            Vec2::new(-0.089_334_22, -0.064_182_53),
-        );
+        let arc = Seg2::Arc { center: Vec2::new(0.0, 0.0), radius: 0.11, start: 0.2, sweep: std::f64::consts::TAU - 0.4 };
+        let (a, b) = (Vec2::new(-0.089_334_22, 0.064_182_53), Vec2::new(-0.089_334_22, -0.064_182_53));
         let Some(Seg2::Arc { sweep, .. }) = arc_between(&arc, a, b) else {
             panic!("the shortened arc must be kept");
         };
@@ -334,69 +235,27 @@ mod tests {
     #[test]
     fn a_moved_arc_and_line_meet_where_circle_and_line_cross() {
         let o = Vec2::new(0.0, 0.0);
-        let arc = Seg2::Arc {
-            center: o,
-            radius: 11.0,
-            start: 0.0,
-            sweep: std::f64::consts::PI,
-        };
-        let moved = Seg2::Arc {
-            center: o,
-            radius: 10.0,
-            start: 0.0,
-            sweep: std::f64::consts::PI,
-        };
+        let arc = Seg2::Arc { center: o, radius: 11.0, start: 0.0, sweep: std::f64::consts::PI };
+        let moved = Seg2::Arc { center: o, radius: 10.0, start: 0.0, sweep: std::f64::consts::PI };
         // the diameter from (-11, 0) to (11, 0): its right is -y, so a move of -1 lifts it to y = 1
-        let line = Seg2::Line {
-            a: Vec2::new(-11.0, 0.0),
-            b: Vec2::new(11.0, 0.0),
-        };
-        let at =
-            moved_corner(&arc, Some(&moved), &line, None, Vec2::new(-11.0, 0.0), -1.0).unwrap();
-        assert!(
-            (at.x + 99f64.sqrt()).abs() < 1e-12 && (at.y - 1.0).abs() < 1e-12,
-            "{at:?}"
-        );
+        let line = Seg2::Line { a: Vec2::new(-11.0, 0.0), b: Vec2::new(11.0, 0.0) };
+        let at = moved_corner(&arc, Some(&moved), &line, None, Vec2::new(-11.0, 0.0), -1.0).unwrap();
+        assert!((at.x + 99f64.sqrt()).abs() < 1e-12 && (at.y - 1.0).abs() < 1e-12, "{at:?}");
         let at = moved_corner(&line, None, &arc, Some(&moved), Vec2::new(11.0, 0.0), -1.0).unwrap();
-        assert!(
-            (at.x - 99f64.sqrt()).abs() < 1e-12 && (at.y - 1.0).abs() < 1e-12,
-            "{at:?}"
-        );
+        assert!((at.x - 99f64.sqrt()).abs() < 1e-12 && (at.y - 1.0).abs() < 1e-12, "{at:?}");
         // a line from far away to a small circle (the review of #32789): from (-100000, 0) to
         // (0.001, 0), moved 0.0001 to its right (y = -0.0001), meets the circle of radius 0.0011
         // at x = sqrt(0.0011^2 - 0.0001^2); the old `b^2 - (|w|^2 - r^2)` gave 0.00138
-        let small = Seg2::Arc {
-            center: o,
-            radius: 0.0011,
-            start: 0.0,
-            sweep: 1.0,
-        };
-        let far = Seg2::Line {
-            a: Vec2::new(-100_000.0, 0.0),
-            b: Vec2::new(0.001, 0.0),
-        };
-        let at = moved_corner(
-            &far,
-            None,
-            &small,
-            Some(&small),
-            Vec2::new(0.001, 0.0),
-            0.0001,
-        )
-        .unwrap();
+        let small = Seg2::Arc { center: o, radius: 0.0011, start: 0.0, sweep: 1.0 };
+        let far = Seg2::Line { a: Vec2::new(-100_000.0, 0.0), b: Vec2::new(0.001, 0.0) };
+        let at = moved_corner(&far, None, &small, Some(&small), Vec2::new(0.001, 0.0), 0.0001).unwrap();
         let x = (0.0011f64 * 0.0011 - 0.0001 * 0.0001).sqrt();
-        assert!(
-            (at.x - x).abs() < 1e-12 && (at.y + 0.0001).abs() < 1e-15,
-            "{at:?}, expected ({x}, -0.0001)"
-        );
+        assert!((at.x - x).abs() < 1e-12 && (at.y + 0.0001).abs() < 1e-15, "{at:?}, expected ({x}, -0.0001)");
         // a diagonal line from far away (the second review): from (-1e9, -1e9) to (s, s) on y = x,
         // moved 0.0001 to its right, meets the same circle at the foot of the origin on it plus
         // sqrt(r^2 - d^2) along it; anchored at its far end it was 1.7e-7 off
         let s = 0.000_707_106_781;
-        let diag = Seg2::Line {
-            a: Vec2::new(-1e9, -1e9),
-            b: Vec2::new(s, s),
-        };
+        let diag = Seg2::Line { a: Vec2::new(-1e9, -1e9), b: Vec2::new(s, s) };
         let at = moved_corner(&diag, None, &small, Some(&small), Vec2::new(s, s), 0.0001).unwrap();
         let u = std::f64::consts::FRAC_1_SQRT_2;
         let along = (0.0011f64 * 0.0011 - 0.0001 * 0.0001).sqrt();
@@ -405,61 +264,19 @@ mod tests {
         // nearly touching, from the third review: an arc of radius 100 about the origin, moved
         // -99.99 to radius 0.01, after a line from (99.980001000025, -0.9998) to its start (100, 0)
         // moved the same; the line lands 1e-14 off the circle by rounding, a touch, not a miss
-        let big = Seg2::Arc {
-            center: o,
-            radius: 100.0,
-            start: 0.0,
-            sweep: 1.0,
-        };
-        let shrunk = Seg2::Arc {
-            center: o,
-            radius: 100.0 - 99.99,
-            start: 0.0,
-            sweep: 1.0,
-        };
-        let chord = Seg2::Line {
-            a: Vec2::new(99.980_001_000_025, -0.9998),
-            b: Vec2::new(100.0, 0.0),
-        };
-        let at = moved_corner(
-            &chord,
-            None,
-            &big,
-            Some(&shrunk),
-            Vec2::new(100.0, 0.0),
-            -99.99,
-        )
-        .expect("the moved line touches the shrunk circle");
+        let big = Seg2::Arc { center: o, radius: 100.0, start: 0.0, sweep: 1.0 };
+        let shrunk = Seg2::Arc { center: o, radius: 100.0 - 99.99, start: 0.0, sweep: 1.0 };
+        let chord = Seg2::Line { a: Vec2::new(99.980_001_000_025, -0.9998), b: Vec2::new(100.0, 0.0) };
+        let at = moved_corner(&chord, None, &big, Some(&shrunk), Vec2::new(100.0, 0.0), -99.99).expect("the moved line touches the shrunk circle");
         assert!((at.dist(o) - (100.0 - 99.99)).abs() < 1e-12, "{at:?}");
         // a line touching the circle (y = -0.0011) still meets it, at its foot
-        let at = moved_corner(
-            &far,
-            None,
-            &small,
-            Some(&small),
-            Vec2::new(0.001, 0.0),
-            0.0011,
-        )
-        .unwrap();
+        let at = moved_corner(&far, None, &small, Some(&small), Vec2::new(0.001, 0.0), 0.0011).unwrap();
         assert!(at.x.abs() < 1e-9 && (at.y + 0.0011).abs() < 1e-15, "{at:?}");
         // circles of radius 5 about (0, 0) and (6, 0) cross at x = 3, y = ±4: the one nearest (3, 5)
-        let c1 = Seg2::Arc {
-            center: Vec2::new(6.0, 0.0),
-            radius: 5.0,
-            start: 0.0,
-            sweep: 1.0,
-        };
-        let c0 = Seg2::Arc {
-            center: o,
-            radius: 5.0,
-            start: 0.0,
-            sweep: 1.0,
-        };
+        let c1 = Seg2::Arc { center: Vec2::new(6.0, 0.0), radius: 5.0, start: 0.0, sweep: 1.0 };
+        let c0 = Seg2::Arc { center: o, radius: 5.0, start: 0.0, sweep: 1.0 };
         let at = moved_corner(&c0, Some(&c0), &c1, Some(&c1), Vec2::new(3.0, 5.0), 0.0).unwrap();
-        assert!(
-            (at.x - 3.0).abs() < 1e-12 && (at.y - 4.0).abs() < 1e-12,
-            "{at:?}"
-        );
+        assert!((at.x - 3.0).abs() < 1e-12 && (at.y - 4.0).abs() < 1e-12, "{at:?}");
         // two lines are not this corner's; a line that misses the circle has none
         assert!(moved_corner(&line, None, &line, None, o, 1.0).is_none());
         assert!(moved_corner(&arc, Some(&moved), &line, None, o, -20.0).is_none());
@@ -470,30 +287,13 @@ mod tests {
     #[test]
     fn an_arc_cut_between_two_points_keeps_its_turn() {
         let o = Vec2::new(0.0, 0.0);
-        let moved = Seg2::Arc {
-            center: o,
-            radius: 10.0,
-            start: 0.0,
-            sweep: std::f64::consts::PI,
-        };
-        let (a, b) = (
-            Vec2::new(99f64.sqrt(), 1.0),
-            Vec2::new(-(99f64.sqrt()), 1.0),
-        );
-        let Some(Seg2::Arc {
-            start,
-            sweep,
-            radius,
-            ..
-        }) = arc_between(&moved, a, b)
-        else {
+        let moved = Seg2::Arc { center: o, radius: 10.0, start: 0.0, sweep: std::f64::consts::PI };
+        let (a, b) = (Vec2::new(99f64.sqrt(), 1.0), Vec2::new(-(99f64.sqrt()), 1.0));
+        let Some(Seg2::Arc { start, sweep, radius, .. }) = arc_between(&moved, a, b) else {
             panic!("no arc");
         };
         let half = 1.0f64.det_atan2(99f64.sqrt());
-        assert!(
-            (start - half).abs() < 1e-12
-                && (sweep - (std::f64::consts::PI - 2.0 * half)).abs() < 1e-12
-        );
+        assert!((start - half).abs() < 1e-12 && (sweep - (std::f64::consts::PI - 2.0 * half)).abs() < 1e-12);
         assert!((radius - 10.0).abs() < 1e-15);
         assert!(arc_between(&moved, a, a).is_none());
         let line = Seg2::Line { a, b };

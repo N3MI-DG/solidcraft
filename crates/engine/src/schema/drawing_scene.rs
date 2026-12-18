@@ -2,12 +2,12 @@
 
 use std::borrow::Cow;
 
-use solidcraft_values::{MAX_BEZIER_CTRL, MAX_BEZIER_DEGREE, Seg2};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use solidcraft_doc::ids;
 use solidcraft_geom::paper::ObjectKind;
+use solidcraft_values::{MAX_BEZIER_CTRL, MAX_BEZIER_DEGREE, Seg2};
 
 use super::Point2;
 use super::drawing_sheet::sheet_ref;

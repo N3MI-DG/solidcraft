@@ -2337,7 +2337,8 @@ mod studio_browser_tests {
             let available = host.descriptor_for(Integrator::Raytrace).is_ok();
             h.app.session.set_render_job_host(Some(host.clone())).unwrap();
             h.app.run("solid.box", json!({"length":20,"width":15,"height":10,"body_name":"Sample"})).unwrap();
-            let saved_camera = solidcraft_viewport::Camera { distance: 60.0, target: solidcraft_values::Vec3::new(10.0, 7.5, 5.0), ..Default::default() };
+            let saved_camera =
+                solidcraft_viewport::Camera { distance: 60.0, target: solidcraft_values::Vec3::new(10.0, 7.5, 5.0), ..Default::default() };
             h.app.run("render.settings.set",json!({"name":"Studio","set":{"width":8,"height":8,"camera":saved_camera,"job":{"method":"cpu_raytrace","options":{"progressive":{"samples_per_pixel":2,"seed":47},"area_samples":4,"seed":731,"output":{"linear_exr":true}}}}})).unwrap();
             super::super::enter(&mut h.app, true).unwrap();
             h.app.render_workspace.view.live_paused = true;

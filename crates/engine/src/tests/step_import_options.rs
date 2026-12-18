@@ -3,8 +3,8 @@
 
 use serde_json::Value;
 use solidcraft_derive::json;
-use solidcraft_values::Vec3;
 use solidcraft_kernel::{ExportBody, ExportProduct, StepHeader, box_solid, step_export_bodies, step_export_products};
+use solidcraft_values::Vec3;
 
 use super::run;
 use crate::*;

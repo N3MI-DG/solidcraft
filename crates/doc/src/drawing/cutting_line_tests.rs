@@ -1,7 +1,7 @@
 use super::*;
+use solidcraft_geom::drawing_view::NamedView;
 use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec3;
-use solidcraft_geom::drawing_view::NamedView;
 
 /// A small deterministic generator for seeded test data.
 struct Lcg(u64);

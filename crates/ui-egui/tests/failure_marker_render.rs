@@ -76,7 +76,10 @@ fn a_failed_rounds_mark_is_drawn_over_the_model() {
         .expect("the mark's dot");
     out.shapes.insert(
         dot,
-        egui::epaint::ClippedShape::new(rect, egui::Shape::image(tex, rect, Rect::from_min_max(Pos2::ZERO, egui::pos2(1., 1.)), egui::Color32::WHITE)),
+        egui::epaint::ClippedShape::new(
+            rect,
+            egui::Shape::image(tex, rect, Rect::from_min_max(Pos2::ZERO, egui::pos2(1., 1.)), egui::Color32::WHITE),
+        ),
     );
     raster::raster(&mut h, &textures, out).save(dir.join("failure-marker.png")).unwrap();
 }

@@ -1,12 +1,12 @@
 //! Section Stack: the planes' spacing and the slabs' heights, and the command on mesh bodies
 //! made from kernel solids, measured against values derived by hand.
 
-use solidcraft_math::det::DetMath;
-use solidcraft_values::Vec3;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_doc::{Document, FeatureKind, MeshData};
+use solidcraft_math::det::DetMath;
 use solidcraft_sketch::CurveKind;
+use solidcraft_values::Vec3;
 
 use super::{stack_extrudes, stack_offsets};
 use crate::{Sel, Session};

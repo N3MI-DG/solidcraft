@@ -120,7 +120,6 @@ impl NumberedLoop {
         }
         out
     }
-
 }
 
 impl NumberedRegion {

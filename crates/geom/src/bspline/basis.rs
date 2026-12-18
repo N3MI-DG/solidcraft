@@ -125,9 +125,7 @@ pub fn basis_derivatives(knots: &[f64], degree: usize, count: usize, t: f64, ord
     let jet = vector.basis_jet::<ORDERS>(t, Approach::Above).ok()?;
     let ders = (0..=degree)
         .map(|j| {
-            (0..=order)
-                .map(|k| if k > degree { Some(0.0) } else { jet.row(k).and_then(|row| row.get(j)).copied() })
-                .collect::<Option<Vec<f64>>>()
+            (0..=order).map(|k| if k > degree { Some(0.0) } else { jet.row(k).and_then(|row| row.get(j)).copied() }).collect::<Option<Vec<f64>>>()
         })
         .collect::<Option<Vec<_>>>()?;
     Some((jet.first(), ders))

@@ -20,9 +20,7 @@ pub fn face_kinds(b: &Body) -> Vec<FaceKind> {
         return vec![FaceKind::Mesh; b.face_count()];
     }
     let Ok(brep) = b.scx() else { return vec![FaceKind::Other; b.face_count()] };
-    (0..b.face_count())
-        .map(|f| b.face_id(f).ok().and_then(|id| brep.face(id)).map_or(FaceKind::Other, |face| surface_kind(face.surface())))
-        .collect()
+    (0..b.face_count()).map(|f| b.face_id(f).ok().and_then(|id| brep.face(id)).map_or(FaceKind::Other, |face| surface_kind(face.surface()))).collect()
 }
 
 /// What scx keeps about face `face` of `b`; `None` past its faces.

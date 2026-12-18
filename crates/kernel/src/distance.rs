@@ -58,7 +58,6 @@ pub struct DistanceShape<'a> {
     ids: OnceLock<Option<(Vec<FaceId>, Vec<EdgeId>)>>,
 }
 
-
 impl<'a> DistanceShape<'a> {
     /// `mesh` is `body`'s mesh, within `chord` (mm) of its faces.
     pub fn new(body: &'a Body, mesh: &'a Mesh, chord: f64) -> DistanceShape<'a> {
@@ -147,9 +146,8 @@ pub fn body_distance(a: &DistanceShape, b: &DistanceShape, limit: f64) -> Result
     // Under the call's rigor (scx PF4730, DST3): Certified is scx's certified contact search;
     // Fast settles from the mesh seeds by projections, as the pin's adapter does.
     let proofs = crate::scx::call_proofs();
-    let found = guard("body distance", || {
-        Ok(scx_bodyq::faces_nearest(ra, fa, rb, fb, &seeds, scx_surface::Aim::Width(width), proofs, &mut budget, &stop))
-    })?;
+    let found =
+        guard("body distance", || Ok(scx_bodyq::faces_nearest(ra, fa, rb, fb, &seeds, scx_surface::Aim::Width(width), proofs, &mut budget, &stop)))?;
     // A search cut short gives the points it reached, measured on the exact faces but not
     // certified to the aim: not exact.
     let (gap, exact, sampled) = match found {
@@ -492,7 +490,14 @@ pub fn edges_closest(a: &Body, edges: &[usize], b: &Body, to: Members) -> Result
 }
 
 /// The closest points of `curve` over `over` and the faces and edges of `body`.
-pub(crate) fn curve_closest(curve: &scx_curve::Curve, over: Extent1d, body: &Brep, faces: &[FaceId], edges: &[EdgeId], size: f64) -> Result<BodyDistance> {
+pub(crate) fn curve_closest(
+    curve: &scx_curve::Curve,
+    over: Extent1d,
+    body: &Brep,
+    faces: &[FaceId],
+    edges: &[EdgeId],
+    size: f64,
+) -> Result<BodyDistance> {
     let stop = crate::scx::call_stop();
     let mut budget = Budget::new(WORK);
     let gap = match scx_bodyq::curve_contact(curve, over, body, faces, edges, aim(size), &mut budget, &stop) {
@@ -516,7 +521,15 @@ fn into_interval(c: &scx_curve::Curve, t: f64, over: Extent1d) -> f64 {
         let below = over.min() + ((t - over.min()) / turn).floor() * turn;
         // The two turns of `t` either side of the interval's start: the one in it, or nearer it.
         let (a, b) = (below, below + turn);
-        let gap = |x: f64| if x < over.min() { over.min() - x } else if x > over.max() { x - over.max() } else { 0.0 };
+        let gap = |x: f64| {
+            if x < over.min() {
+                over.min() - x
+            } else if x > over.max() {
+                x - over.max()
+            } else {
+                0.0
+            }
+        };
         if gap(a) <= gap(b) { a } else { b }
     } else {
         t

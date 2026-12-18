@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
-use solidcraft_values::Vec3;
 use solidcraft_doc::{Document, Model, ModelBody, ModelState};
+use solidcraft_values::Vec3;
 
 use crate::convert::{self, Budget};
 use crate::error::{Error, FeatureFailure, Result};

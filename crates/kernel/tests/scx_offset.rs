@@ -7,9 +7,9 @@ use std::f64::consts::PI;
 use std::sync::Arc;
 
 use solidcraft_kernel::history::FaceOrigin;
+use solidcraft_kernel::scx::{NAME, ScxKernel};
 use solidcraft_kernel::{Body, held_kernel};
 use solidcraft_kernel_api::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
-use solidcraft_kernel::scx::{NAME, ScxKernel};
 
 fn v(x: f64, y: f64, z: f64) -> Vec3 {
     Vec3::new(x, y, z)

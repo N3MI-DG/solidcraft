@@ -157,9 +157,9 @@ impl<'a> Query<'a> {
     /// than again for every edge of it, and gives the same samples.
     #[must_use]
     pub fn all_edge_points(&self, sag: f64) -> Vec<Option<Vec<(f64, Vec3)>>> {
-        let sampler = self
-            .body
-            .and_then(|b| scx_tess::TessSpec::new(Length::from_mm(sag), b.resolution()).ok().and_then(|spec| scx_tess::EdgeSampler::new(b, &spec).ok()));
+        let sampler = self.body.and_then(|b| {
+            scx_tess::TessSpec::new(Length::from_mm(sag), b.resolution()).ok().and_then(|spec| scx_tess::EdgeSampler::new(b, &spec).ok())
+        });
         (0..self.ids().edges.len()).map(|e| self.edge_points_by(e, sag, sampler.as_ref())).collect()
     }
 
@@ -614,8 +614,11 @@ mod tests {
     #[test]
     fn all_edge_points_are_each_edges_own() {
         let at = |z: f64| solidcraft_values::Plane { origin: Vec3::new(0.0, 0.0, z), x: Vec3::new(1.0, 0.0, 0.0), y: Vec3::new(0.0, 1.0, 0.0) };
-        let square = solidcraft_values::Loop2::polygon(&[[-12.0, -12.0], [12.0, -12.0], [12.0, 12.0], [-12.0, 12.0]].map(|[x, y]| solidcraft_values::Vec2::new(x, y)));
-        let b = crate::loft(&[(at(0.0), solidcraft_values::Loop2::circle(solidcraft_values::Vec2::new(0.0, 0.0), 10.0)), (at(30.0), square)]).unwrap();
+        let square = solidcraft_values::Loop2::polygon(
+            &[[-12.0, -12.0], [12.0, -12.0], [12.0, 12.0], [-12.0, 12.0]].map(|[x, y]| solidcraft_values::Vec2::new(x, y)),
+        );
+        let b =
+            crate::loft(&[(at(0.0), solidcraft_values::Loop2::circle(solidcraft_values::Vec2::new(0.0, 0.0), 10.0)), (at(30.0), square)]).unwrap();
         let q = Query::of(&b);
         assert!(b.scx().unwrap().faces().any(|f| matches!(f.surface(), scx_surface::Surface::Nurbs(_))));
         for sag in [0.05, 0.5] {

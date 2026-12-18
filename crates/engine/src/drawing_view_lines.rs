@@ -150,7 +150,15 @@ pub fn lines(s: &Session, shown: &ShownSet, frame: &ViewFrame, request: &LineReq
 }
 
 /// [`lines`], each `hlr` call doing `budget` work at most.
-fn lines_with(s: &Session, shown: &ShownSet, frame: &ViewFrame, request: &LineRequest, budget: u64, prepared: &mut PreparedBodies, cmd: &str) -> Result<Lines> {
+fn lines_with(
+    s: &Session,
+    shown: &ShownSet,
+    frame: &ViewFrame,
+    request: &LineRequest,
+    budget: u64,
+    prepared: &mut PreparedBodies,
+    cmd: &str,
+) -> Result<Lines> {
     let chord_mm = request.chord_mm;
     let scale = frame.scale();
     let model_chord_mm = chord_mm / scale.factor();

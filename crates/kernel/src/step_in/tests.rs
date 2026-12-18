@@ -1,5 +1,5 @@
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::{Loop2, Plane, Region2, Vec2, Vec3};
 
 use super::*;
@@ -1983,7 +1983,11 @@ fn a_placement_that_scales_a_part_places_it_scaled() {
         assert_eq!((b.face_count(), b.edge_count(), b.vertex_count()), (6, 13, 9), "the block's topology");
     }
     assert!((z_extent(part) - 10.0).abs() < 1e-9 && (z_extent(stretched) - 1000.0).abs() < 1e-6, "the second instance is the stretched one");
-    assert_eq!(crate::validation::failing_check(part).unwrap(), crate::validation::Checked::Passed, "the part as the file defines it passes the check");
+    assert_eq!(
+        crate::validation::failing_check(part).unwrap(),
+        crate::validation::Checked::Passed,
+        "the part as the file defines it passes the check"
+    );
     let scaled = step_import(&with_scaled_instance(&lifted_bezier_block(2e-3), (10.0, 10.0, 10.0))).unwrap();
     assert_eq!(scaled.bodies.len(), 2, "{:?}", scaled.warnings);
     assert!((z_extent(&scaled.bodies[1].body) - 100.0).abs() < 1e-9);
@@ -9515,7 +9519,6 @@ impl Synthetic {
         self.add(format_args!("EDGE_CURVE('',#{va},#{vb},#{l},.T.)"))
     }
 
-
     fn face(&mut self, uses: &[(u64, bool)], surface: u64) -> u64 {
         let oes: Vec<String> = uses
             .iter()
@@ -9525,8 +9528,6 @@ impl Synthetic {
         let b = self.add(format_args!("FACE_OUTER_BOUND('',#{l},.T.)"));
         self.add(format_args!("ADVANCED_FACE('',(#{b}),#{surface},.T.)"))
     }
-
-
 
     /// A clamped B-spline curve of `degree` on `poles`, uniform knots.
     fn spline_of_degree(&mut self, poles: &[[f64; 3]], degree: usize) -> u64 {
@@ -10099,4 +10100,3 @@ END-ISO-10303-21;
 "#
     )
 }
-

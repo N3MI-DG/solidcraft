@@ -358,7 +358,10 @@ fn compared_parts() -> Vec<(String, Vec<u8>)> {
     parts.extend(steps.iter().map(|p| (p.file_name().unwrap().to_string_lossy().to_string(), std::fs::read(p).unwrap())));
     let cases = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/kernel-cases/import");
     parts.extend(
-        KERNEL_CASES.iter().filter(|c| **c != WAITS_PCURVE_FIT).map(|c| (format!("{c}.step"), std::fs::read(cases.join(c).join("input.step")).unwrap())),
+        KERNEL_CASES
+            .iter()
+            .filter(|c| **c != WAITS_PCURVE_FIT)
+            .map(|c| (format!("{c}.step"), std::fs::read(cases.join(c).join("input.step")).unwrap())),
     );
     parts
 }

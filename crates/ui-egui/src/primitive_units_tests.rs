@@ -4,9 +4,9 @@
 //! places the box by its corner or centre, the Cylinder and Cone dialogs by their base and the
 //! Sphere and Torus dialogs by their centre, typed or picked.
 
-use solidcraft_math::det::DetMath;
 use serde_json::{Value, json};
 use solidcraft_engine::Session;
+use solidcraft_math::det::DetMath;
 
 use crate::dialogs::{Kind, apply_commands};
 use crate::scenario::Harness;
@@ -965,8 +965,8 @@ fn cone_dialog_makes_a_cone_and_edits_it_into_a_frustum() {
 /// corner point, and sends the chosen operation.
 #[test]
 fn wedge_dialog_makes_a_wedge_and_edits_it_into_a_prismatoid() {
-    use solidcraft_values::Vec3;
     use solidcraft_engine::Sel;
+    use solidcraft_values::Vec3;
     let sizes: &[(&str, &str)] =
         &[("length", "20"), ("width", "20"), ("height", "20"), ("top_x_min", "0"), ("top_x_max", "20"), ("top_z_min", "0"), ("top_z_max", "0")];
     let mut h = design("mm");

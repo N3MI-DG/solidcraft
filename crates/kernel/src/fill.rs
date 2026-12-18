@@ -244,7 +244,10 @@ pub fn patch_edges_report(body: &Body, at: &[Vec3], spec: &PatchSpec) -> Result<
     }
     let order = orders.first().copied().unwrap_or(spec.continuity);
     if orders.iter().any(|g| *g != order) {
-        return Err(KernelError::from(unported(Gap::ScxRefuses, "a patch whose edges ask different continuity (scx_repair::patch_loop takes one order for the loop)")));
+        return Err(KernelError::from(unported(
+            Gap::ScxRefuses,
+            "a patch whose edges ask different continuity (scx_repair::patch_loop takes one order for the loop)",
+        )));
     }
     let continuity = match order {
         Continuity::G0 => scx_repair::Continuity::G0,
@@ -255,7 +258,10 @@ pub fn patch_edges_report(body: &Body, at: &[Vec3], spec: &PatchSpec) -> Result<
         }
     };
     if spec.crown != 0.0 {
-        return Err(KernelError::from(unported(Gap::ScxRefuses, "a crowned patch (scx_repair::patch_loop's crown, PF1848, is not taken up here yet)")));
+        return Err(KernelError::from(unported(
+            Gap::ScxRefuses,
+            "a crowned patch (scx_repair::patch_loop's crown, PF1848, is not taken up here yet)",
+        )));
     }
     let points: Vec<scx_num::vector3d::Point3> = spec.points.iter().map(|p| scx_num::vector3d::Point3::new(p.x, p.y, p.z)).collect();
     patched(body, &picked, continuity, &points)
@@ -307,13 +313,7 @@ fn patched(body: &Body, edges: &[usize], continuity: scx_repair::Continuity, poi
 /// Its history is over `[body]`: its faces new, its edges `body`'s.
 pub fn patch_alone(body: &Body, closed: &Body) -> Result<Body> {
     let history = closed.history().ok_or_else(|| KernelError::Failed("the patch has no history".into()))?;
-    let kept: Vec<usize> = history
-        .faces
-        .iter()
-        .enumerate()
-        .filter(|(_, f)| f.change != crate::history::Change::Generated)
-        .map(|(i, _)| i)
-        .collect();
+    let kept: Vec<usize> = history.faces.iter().enumerate().filter(|(_, f)| f.change != crate::history::Change::Generated).map(|(i, _)| i).collect();
     if kept.len() == closed.face_count() {
         return Err(KernelError::Failed("the patch made no face".into()));
     }

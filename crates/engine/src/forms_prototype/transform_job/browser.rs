@@ -413,17 +413,16 @@ mod tests {
         let positions: Vec<_> = ids
             .iter()
             .map(|&id| {
-                let p =
-                    solidcraft_kernel::services::form_transform::numeric(
-                        crate::forms_prototype::xp(points[id]),
-                        crate::forms_prototype::xp(center),
-                        form.placement.axes.map(crate::forms_prototype::xv),
-                        move_by,
-                        turn,
-                        scale,
-                        1.0,
-                    )
-                    .unwrap();
+                let p = solidcraft_kernel::services::form_transform::numeric(
+                    crate::forms_prototype::xp(points[id]),
+                    crate::forms_prototype::xp(center),
+                    form.placement.axes.map(crate::forms_prototype::xv),
+                    move_by,
+                    turn,
+                    scale,
+                    1.0,
+                )
+                .unwrap();
                 [p.x, p.y, p.z]
             })
             .collect();

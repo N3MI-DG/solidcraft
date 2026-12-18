@@ -1,8 +1,8 @@
-use solidcraft_values::Vec2;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_geom::prelude::*;
 use solidcraft_sketch::{Constraint, ConstraintKind, CurveKind, LinkKind, Sketch};
+use solidcraft_values::Vec2;
 
 use crate::{Sel, Session};
 
@@ -914,8 +914,10 @@ fn a_pasted_closed_outline_offset_keeps_its_one_dimension() {
     let mut s = crate::session();
     run(&mut s, "sketch.create", json!({"plane": "XY"}));
     let sid = s.active_sketch.unwrap();
-    let corners: Vec<[f64; 2]> =
-        (0..6).map(|k| (f64::from(k) * 60.0).to_radians()).map(|a| [20.0 * solidcraft_math::det::cos(a), 20.0 * solidcraft_math::det::sin(a)]).collect();
+    let corners: Vec<[f64; 2]> = (0..6)
+        .map(|k| (f64::from(k) * 60.0).to_radians())
+        .map(|a| [20.0 * solidcraft_math::det::cos(a), 20.0 * solidcraft_math::det::sin(a)])
+        .collect();
     let hexagon = strs(&run(&mut s, "sketch.line", json!({"points": corners, "closed": true}))["curves"]);
     assert_eq!(hexagon.len(), 6);
     let inner = strs(&run(&mut s, "sketch.offset", json!({"curves": [hexagon[0]], "distance": 3, "side": [0, 0]}))["curves"]);

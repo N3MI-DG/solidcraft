@@ -274,9 +274,7 @@ fn halfway(s: &Session, out: &Value, r: f64, sweep: f64) {
     close(o.dist(a), r);
     close(o.dist(m), r);
     // Equal turns from each end, the two together the whole sweep.
-    let turn = |p: solidcraft_values::Vec2, q: solidcraft_values::Vec2| {
-        ((q - o).angle() - (p - o).angle()).rem_euclid(std::f64::consts::TAU)
-    };
+    let turn = |p: solidcraft_values::Vec2, q: solidcraft_values::Vec2| ((q - o).angle() - (p - o).angle()).rem_euclid(std::f64::consts::TAU);
     close(turn(a, b), sweep);
     close(turn(a, m), sweep / 2.0);
     close(turn(m, b), sweep / 2.0);

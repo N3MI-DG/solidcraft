@@ -1,8 +1,8 @@
 //! Persisted source topology of a qualified two-Form weld.
 use crate::{DocError, Document, FeatureId, FeatureKind, Operation, Result};
-use solidcraft_values::Vec3;
 use serde::{Deserialize, Serialize};
 use solidcraft_feature_forms::hierarchy::{FreeRimSide, Hierarchy};
+use solidcraft_values::Vec3;
 
 const MAX_RIM_SIDES: usize = 256;
 

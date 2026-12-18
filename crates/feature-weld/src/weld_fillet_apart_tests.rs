@@ -69,7 +69,11 @@ fn touching_and_within_the_silent_band_the_legs_are_as_asked_with_no_notice() {
         let w = weld(&p, &joint(&p, DEFAULT_REACH_MM), &iso()).unwrap();
         check(&w, 6.0, &format!("gap {z}"));
         assert!(w.notices.is_empty(), "gap {z}: {:?}", w.notices);
-        assert_eq!((&solidcraft_kernel::encode_native_body(&p[0]).unwrap(), &solidcraft_kernel::encode_native_body(&p[1]).unwrap()), (&ra, &rb), "gap {z}: a part changed");
+        assert_eq!(
+            (&solidcraft_kernel::encode_native_body(&p[0]).unwrap(), &solidcraft_kernel::encode_native_body(&p[1]).unwrap()),
+            (&ra, &rb),
+            "gap {z}: a part changed"
+        );
     }
 }
 
@@ -200,7 +204,11 @@ fn a_tab_through_a_slot_is_welded_round_on_top_in_one_piece() {
         assert!((got - RING).abs() <= 1e-6 * RING, "clearance {c}: volume {got} against {RING}");
         assert_eq!(w.body.lumps().unwrap().len(), 1, "clearance {c}: one piece");
         assert!(w.notices.is_empty(), "clearance {c}: {:?}", w.notices);
-        assert_eq!((solidcraft_kernel::encode_native_body(&p[0]).unwrap(), solidcraft_kernel::encode_native_body(&p[1]).unwrap()), (ra, rb), "clearance {c}: a part changed");
+        assert_eq!(
+            (solidcraft_kernel::encode_native_body(&p[0]).unwrap(), solidcraft_kernel::encode_native_body(&p[1]).unwrap()),
+            (ra, rb),
+            "clearance {c}: a part changed"
+        );
     }
     // one joint alone is the bead fillet_weld_between builds
     let p = tab_in_slot(0.3);

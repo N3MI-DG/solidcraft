@@ -6,10 +6,10 @@
 //! are not touched. Each body is placed on its own, so several land on the origin together and
 //! the slicer arranges them.
 
-use solidcraft_values::Vec3;
 use serde_json::Value;
 use solidcraft_doc::{ModelState, PrintFace};
 use solidcraft_geom::prelude::*;
+use solidcraft_values::Vec3;
 
 use super::CommandSpec;
 use crate::params::{bad, str_, string_list};

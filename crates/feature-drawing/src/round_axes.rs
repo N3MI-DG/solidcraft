@@ -9,8 +9,8 @@ use solidcraft_math::det::DetMath;
 use std::collections::BTreeMap;
 use std::f64::consts::{PI, TAU};
 
-use solidcraft_values::Vec3;
 use solidcraft_math::prelude::*;
+use solidcraft_values::Vec3;
 
 /// The most faces a body may have to be scanned (hole stacks' bound).
 pub const MAX_FACES: usize = 20_000;

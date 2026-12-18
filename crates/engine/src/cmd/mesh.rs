@@ -559,7 +559,12 @@ pub(crate) fn facet_normals(b: &solidcraft_doc::ModelBody, facet: u32) -> Vec<so
 }
 
 /// The distance from `p` to the triangle abc (to its nearest side for a degenerate one: infinite).
-pub(crate) fn point_triangle_dist(p: solidcraft_values::Vec3, a: solidcraft_values::Vec3, b: solidcraft_values::Vec3, c: solidcraft_values::Vec3) -> f64 {
+pub(crate) fn point_triangle_dist(
+    p: solidcraft_values::Vec3,
+    a: solidcraft_values::Vec3,
+    b: solidcraft_values::Vec3,
+    c: solidcraft_values::Vec3,
+) -> f64 {
     use solidcraft_geom::prelude::*;
     let n = (b - a).cross(c - a);
     let Some(nn) = n.normalized() else { return f64::INFINITY };

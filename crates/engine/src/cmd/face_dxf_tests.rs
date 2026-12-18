@@ -1,11 +1,11 @@
 //! `file.export_face_dxf`: the drawings read back and measured against sizes known by hand.
 
-use solidcraft_values::{Vec2, Vec3};
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_doc::{Document, FeatureKind, MeshData};
 use solidcraft_geom::prelude::*;
 use solidcraft_io::Geom2;
+use solidcraft_values::{Vec2, Vec3};
 
 use super::CMD;
 use crate::Session;

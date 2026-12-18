@@ -272,15 +272,9 @@ fn view_invalidation_does_not_hide_authored_source_context_or_support_changes() 
             4 => session.active_occurrence_path = Some(vec![1]),
             5 => session.selection.push(crate::Sel::Axis { name: "X".into(), feature: None }),
             6 => {
-                session.pending_moves.insert(
-                    41,
-                    crate::doc::rigid(
-                        solidcraft_values::Vec3::X,
-                        solidcraft_values::Vec3::ZERO,
-                        solidcraft_values::Vec3::Z,
-                        0.0,
-                    ),
-                );
+                session
+                    .pending_moves
+                    .insert(41, crate::doc::rigid(solidcraft_values::Vec3::X, solidcraft_values::Vec3::ZERO, solidcraft_values::Vec3::Z, 0.0));
             }
             7 => {
                 let document = session.doc.clone();

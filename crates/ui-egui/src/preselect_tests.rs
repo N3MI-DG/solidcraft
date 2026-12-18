@@ -2,11 +2,11 @@
 //! type, whether the command starts from a shortcut, the toolbar or a menu.
 
 use crate::test_support::app_with_script as app_with;
-use solidcraft_math::det::DetMath;
 use serde_json::json;
+use solidcraft_engine::Sel;
 use solidcraft_engine::doc::expr::Kind as ValueKind;
 use solidcraft_engine::geom::prelude::*;
-use solidcraft_engine::Sel;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::{Vec2, Vec3};
 
 #[test]
@@ -2440,10 +2440,7 @@ fn fillet_radius_fit_reduces_and_shows_the_applied_radius() {
         {"command": "solid.box", "params": {"length": 20, "width": 16, "height": 10}},
         {"command": "solid.box", "params": {"corner": [-1, 5, 5], "length": 22, "width": 6, "height": 6, "operation": "cut"}}
     ]));
-    let edges: Vec<Sel> = [Vec3::new(10.0, 5.0, 5.0), Vec3::new(10.0, 11.0, 5.0)]
-        .into_iter()
-        .map(|p| edge(&app, p))
-        .collect();
+    let edges: Vec<Sel> = [Vec3::new(10.0, 5.0, 5.0), Vec3::new(10.0, 11.0, 5.0)].into_iter().map(|p| edge(&app, p)).collect();
     let mut d = start(&mut app, edges, "solid.fillet");
     if let Kind::Fillet { radius, .. } = &mut d.kind {
         *radius = "3.5 mm".into();
@@ -6303,7 +6300,10 @@ fn delete_face_dialog_marks_and_names_the_floor_a_blind_holes_wall_takes() {
     let before = h.app.session.model.state();
     let plate = before.body("Plate").expect("the plate");
     let floor = solidcraft_engine::doc::appearance::face_index_at(plate, Vec3::new(30.0, 20.0, 5.0)).expect("the hole's floor");
-    let floor_tris = plate.mesh().tri_face.iter().filter(|f| **f as usize == floor).count();
+    // The floor's triangles in the mesh the preview draws the plate with: its sampled display
+    // at Normal quality, as the view draws a body (PF5397, behaviour decisions 20 and 42), not
+    // the proved reference mesh, which tiles the same face in other triangles.
+    let floor_tris = crate::preview::drawn_mesh(plate).tri_face.iter().filter(|f| **f as usize == floor).count();
     assert!(floor_tris > 0);
 
     h.app.session.selection = vec![crate::dialogs::face_sel(&h.app.session, Vec3::new(33.0, 20.0, 7.5)).expect("the hole's wall")];

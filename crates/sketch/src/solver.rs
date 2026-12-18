@@ -13,10 +13,10 @@
 //! the dense matrices: values the constructive seed placed stay constants for LM, and the rank
 //! analysis runs only on what remains.
 
-use solidcraft_math::det::DetMath;
-use solidcraft_values::{Seg2, Vec2};
 use serde::{Deserialize, Serialize};
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
+use solidcraft_values::{Seg2, Vec2};
 
 use crate::decompose::Budget;
 use crate::dims::LinearAxis;

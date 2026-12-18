@@ -3,8 +3,8 @@
 
 use std::cell::Cell;
 
-use solidcraft_values::Vec2;
 use solidcraft_sketch::{ConstraintKind, Sketch};
+use solidcraft_values::Vec2;
 
 use crate::expr::{self, Kind};
 use crate::{DocError, Document, FeatureKind, Param, PlaneRef};

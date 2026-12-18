@@ -70,10 +70,7 @@ impl MirrorPlane {
         let along = self.normal.any_perp();
         let normal = map(along).cross(map(self.normal.cross(along)));
         let side = normal.dot(map(self.normal));
-        Self::through(
-            map(self.normal * self.offset),
-            if side < 0.0 { -normal } else { normal },
-        )
+        Self::through(map(self.normal * self.offset), if side < 0.0 { -normal } else { normal })
     }
 }
 
@@ -84,27 +81,17 @@ mod tests {
     /// About z = 2, looked at from below: heights change sides, images do not.
     #[test]
     fn a_mirror_reflects_and_projects() {
-        let plane =
-            MirrorPlane::through(Vec3::new(7.0, 0.0, 2.0), Vec3::new(0.0, 0.0, -3.0)).unwrap();
+        let plane = MirrorPlane::through(Vec3::new(7.0, 0.0, 2.0), Vec3::new(0.0, 0.0, -3.0)).unwrap();
         assert_eq!((plane.normal(), plane.offset()), (-Vec3::Z, -2.0));
         let p = Vec3::new(1.0, 2.0, 5.0);
-        assert_eq!(
-            (plane.height(p), plane.reflect(p), plane.project(p)),
-            (-3.0, Vec3::new(1.0, 2.0, -1.0), Vec3::new(1.0, 2.0, 2.0))
-        );
-        assert_eq!(
-            (plane.reflect_vector(p), plane.along(p)),
-            (Vec3::new(1.0, 2.0, -5.0), Some(Vec3::new(1.0, 2.0, 0.0)))
-        );
+        assert_eq!((plane.height(p), plane.reflect(p), plane.project(p)), (-3.0, Vec3::new(1.0, 2.0, -1.0), Vec3::new(1.0, 2.0, 2.0)));
+        assert_eq!((plane.reflect_vector(p), plane.along(p)), (Vec3::new(1.0, 2.0, -5.0), Some(Vec3::new(1.0, 2.0, 0.0))));
         for v in [Vec3::Z, Vec3::new(1e-10, 0.0, 4.0), Vec3::X * f64::NAN] {
             assert_eq!(plane.along(v), None);
         }
         assert_eq!(MirrorPlane::new(Vec3::ZERO, 0.0), None);
         assert_eq!(MirrorPlane::new(Vec3::X, f64::NAN), None);
-        assert_eq!(
-            MirrorPlane::through(Vec3::new(f64::INFINITY, 0.0, 0.0), Vec3::X),
-            None
-        );
+        assert_eq!(MirrorPlane::through(Vec3::new(f64::INFINITY, 0.0, 0.0), Vec3::X), None);
     }
 
     /// x + y = 2 scaled by 3 is x + y = 6; x = 1 under (2x, y, -z) is x = 2, still facing +X.
@@ -117,10 +104,7 @@ mod tests {
         let diagonal = Vec3::new(1.0, 1.0, 0.0) / 2.0_f64.sqrt();
         let (normal, offset) = mapped(diagonal, 2.0_f64.sqrt(), |v| v * 3.0).unwrap();
         assert!(normal.dist(diagonal) < 1e-15 && (offset - 18.0_f64.sqrt()).abs() < 1e-12);
-        assert_eq!(
-            mapped(Vec3::X, 1.0, |v| Vec3::new(2.0 * v.x, v.y, -v.z)),
-            Some((Vec3::X, 2.0))
-        );
+        assert_eq!(mapped(Vec3::X, 1.0, |v| Vec3::new(2.0 * v.x, v.y, -v.z)), Some((Vec3::X, 2.0)));
         assert_eq!(mapped(Vec3::X, 1.0, |v| Vec3::new(v.x, 0.0, v.z)), None);
     }
 }

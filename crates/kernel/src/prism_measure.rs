@@ -57,8 +57,11 @@ pub fn certified_prism_section(body: &crate::Body, plane: &Plane) -> crate::Resu
         let Ok(brep) = body.scx() else { return Ok(None) };
         let (o, x, y) = (plane.origin, plane.x, plane.y);
         let z = solidcraft_values::Vec3::new(x.y * y.z - x.z * y.y, x.z * y.x - x.x * y.z, x.x * y.y - x.y * y.x);
-        let Ok(frame) = scx_num::frame::Frame::from_axes(crate::scx::point([o.x, o.y, o.z]), crate::scx::vector([x.x, x.y, x.z]), crate::scx::vector([z.x, z.y, z.z]))
-        else {
+        let Ok(frame) = scx_num::frame::Frame::from_axes(
+            crate::scx::point([o.x, o.y, o.z]),
+            crate::scx::vector([x.x, x.y, x.z]),
+            crate::scx::vector([z.x, z.y, z.z]),
+        ) else {
             return Err(crate::KernelError::Invalid("certified prism section: the plane is not orthonormal".into()));
         };
         let s = match crate::scx::with_cx(|cx| scx_bodyq::prism_section(brep, &frame, cx)) {

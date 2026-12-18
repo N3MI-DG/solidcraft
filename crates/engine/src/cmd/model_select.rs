@@ -11,13 +11,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use solidcraft_math::vector::{EFF_ZERO_SQ, angle_between, arc_reach_along, direction_between, reach_along, unit};
-use solidcraft_values::Vec3;
 use serde_json::Value;
 use solidcraft_doc::ModelBody;
 use solidcraft_doc::persistent_name::FaceName;
 use solidcraft_kernel::points::{ClassifiedPoint, PointNormalFace};
 use solidcraft_kernel::{EdgeCurveKind, FaceSurface};
+use solidcraft_math::vector::{EFF_ZERO_SQ, angle_between, arc_reach_along, direction_between, reach_along, unit};
+use solidcraft_values::Vec3;
 
 use super::CommandSpec;
 use super::inspect::{edge_rows, face_rows};

@@ -1,11 +1,11 @@
 use solidcraft_geom::prelude::*;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
-use solidcraft_values::{Loop2, Region2, Seg2, Vec2};
 use solidcraft_doc::canvas::base64_decode;
 use solidcraft_geom::Aabb2;
 use solidcraft_geom::paper::{Clip, Dashes, Group, Item, NoPictures, ObjectKind, Picture, Pictures, Scene};
 use solidcraft_geom::pixel_grid::GridWindow;
+use solidcraft_values::{Loop2, Region2, Seg2, Vec2};
 
 use super::*;
 use crate::paper::png::tests::{Image, Provider, read};

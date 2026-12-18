@@ -11,13 +11,13 @@
 
 use std::collections::HashMap;
 
-use solidcraft_values::Vec3;
 use serde_json::Value;
 use solidcraft_doc::expr::{Kind, is_bare_number};
 use solidcraft_doc::shaft_spline::{
     MasterArc, SplineCorner, SplineForm, SplineMake, SplineMaster as MasterKind, SplineNumbers, SplinePlan, ToothOutline, outline_points, plan,
 };
 use solidcraft_doc::{Expr, FacePick, FeatureKind};
+use solidcraft_values::Vec3;
 
 use super::CommandSpec;
 use super::features::add_feature;

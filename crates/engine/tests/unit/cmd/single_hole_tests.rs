@@ -1,13 +1,13 @@
 //! A Single hole at a sketch point follows the point when the sketch changes (#2110), drilled
 //! into the face it was placed on, and keeps doing so after the design is saved and reopened.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::f64::consts::PI;
 
-use solidcraft_values::Vec3;
 use serde_json::Value;
 use solidcraft_derive::json;
+use solidcraft_values::Vec3;
 
 use crate::Session;
 

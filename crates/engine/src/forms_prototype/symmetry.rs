@@ -1,7 +1,7 @@
 //! Mirror selection is resolved through stable controls and logical face identities.
 use super::*;
-use solidcraft_feature_forms::mirror_plane::MirrorPlane;
 use solidcraft_feature_forms::make_symmetric::{self, MirrorKeep, Report};
+use solidcraft_feature_forms::mirror_plane::MirrorPlane;
 use solidcraft_feature_forms::{hierarchy::Hierarchy, symmetry::Symmetry};
 use std::collections::{BTreeMap, BTreeSet};
 

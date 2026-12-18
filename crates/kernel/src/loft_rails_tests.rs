@@ -6,8 +6,8 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::f64::consts::PI;
 
 use solidcraft_values::{Loop2, Plane, Seg2, Vec2, Vec3};
@@ -1122,7 +1122,10 @@ fn sections_alike_within_a_millionth_share_their_knots_and_build() {
     for f in b.scx().unwrap().faces() {
         let scx_surface::Surface::Nurbs(n) = f.surface() else { continue };
         let net = n.points();
-        let gap = |a: &[f64; 3], c: &[f64; 3]| { let d = [a[0] - c[0], a[1] - c[1], a[2] - c[2]]; (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() };
+        let gap = |a: &[f64; 3], c: &[f64; 3]| {
+            let d = [a[0] - c[0], a[1] - c[1], a[2] - c[2]];
+            (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
+        };
         for row in net.rows() {
             row.windows(2).for_each(|w| closest = closest.min(gap(&w[0], &w[1])));
         }

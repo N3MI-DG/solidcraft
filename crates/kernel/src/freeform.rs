@@ -11,8 +11,8 @@ use scx_curve::{Curve, Curve2};
 use scx_num::vector2d::Point2;
 use scx_num::vector3d::Point3;
 use scx_nurbs::{KnotVector, NurbsCurve};
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::{Plane, Seg2, Vec2};
 
 use crate::{KernelError, Result};

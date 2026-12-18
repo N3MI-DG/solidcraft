@@ -253,7 +253,6 @@ pub use sketch2d::Geom2;
 pub use sketch2d::MAX_DRAWING_BYTES;
 pub use step_pmi::PmiReport;
 pub use svg::CurveWarning;
-pub use svg_fill::{FillUnsettled, FillWarning};
 pub use svg::SVG_DEFAULT_DPI;
 pub use svg::SvgDrawing;
 pub use svg::decode_svg;
@@ -264,6 +263,7 @@ pub use svg::read_svg_with_fields;
 pub use svg::svg_nothing_to_import;
 pub use svg::svg_sheet;
 pub use svg::svg_sheet_at;
+pub use svg_fill::{FillUnsettled, FillWarning};
 pub use svg_out::SvgShape;
 pub use svg_out::svg_unit;
 pub use svg_out::write_svg;
@@ -332,10 +332,10 @@ pub use vrml_in::VrmlMesh;
 pub use vrml_in::is_vrml_path;
 pub use vrml_in::read_vrml;
 
-use solidcraft_values::Vec3;
 use solidcraft_doc::{Document, Metadata, ModelState};
 use solidcraft_geom::prelude::*;
 use solidcraft_geom::{MassProperties, Mesh, weld_distance};
+use solidcraft_values::Vec3;
 
 static SOURCE_COMMIT: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
 
@@ -3058,9 +3058,9 @@ mod test_unmeshable {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use solidcraft_doc::{FeatureKind, Model, Operation, point_expr};
     use solidcraft_math::det::DetMath;
     use solidcraft_values::Vec3;
-    use solidcraft_doc::{FeatureKind, Model, Operation, point_expr};
 
     #[test]
     fn blend_editable_cages_preserve_units_faces_creases_and_multiple_objects() {
@@ -3507,8 +3507,8 @@ mod tests {
 
     #[test]
     fn a_3mf_weld_keeps_disjoint_edges_on_a_single_face() -> Result<()> {
-        use solidcraft_values::{Plane, Seg2, Vec2};
         use solidcraft_kernel::extrude_sheet;
+        use solidcraft_values::{Plane, Seg2, Vec2};
 
         let line = Seg2::Line { a: Vec2::new(0.0, 0.0), b: Vec2::new(1.0, 0.0) };
         let sheet = extrude_sheet(&Plane::XY, &[vec![line]], -2.0, 2.0)?;
@@ -4056,7 +4056,8 @@ mod tests {
         let (mesh, _) = body.export_mesh(&solidcraft_kernel::MeshSpec::chord(0.01)).unwrap();
         // Each point's first exact equal: a copy maps back to the point it copies.
         let mut first: std::collections::HashMap<[u64; 3], u32> = std::collections::HashMap::new();
-        let back: Vec<u32> = mesh.positions.iter().enumerate().map(|(i, p)| *first.entry([p.x, p.y, p.z].map(f64::to_bits)).or_insert(i as u32)).collect();
+        let back: Vec<u32> =
+            mesh.positions.iter().enumerate().map(|(i, p)| *first.entry([p.x, p.y, p.z].map(f64::to_bits)).or_insert(i as u32)).collect();
         let copies = back.iter().enumerate().filter(|(i, b)| **b as usize != *i).count();
         assert!(copies > 0, "corners shared by faces are copied");
         let shared = back.iter().enumerate().filter(|(i, b)| **b as usize == *i).count();
@@ -4478,8 +4479,8 @@ mod tests {
 
     fn thin_crescent_solid() -> solidcraft_kernel::Body {
         use solidcraft_kernel::BoolOp;
-        use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2};
         use solidcraft_kernel::{boolean, box_solid, extrude, revolve, transform_matrix};
+        use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2};
 
         let (a, through, c) = (Vec2::new(30.0, 15.0), Vec2::new(28.5355551, 18.5355551), Vec2::new(25.0, 20.0));
         let ([ux, uy], radius, mag) =

@@ -91,12 +91,9 @@ pub fn seg2_of(s: &scx_planar::Segment) -> Option<Seg2> {
             let sweep = if turn(sense) > 0.0 { ccw } else { ccw - std::f64::consts::TAU };
             Seg2::Arc { center: v2(centre), radius: start.distance(centre), start: a0, sweep }
         }
-        S::Circle { centre, radius, seam, sense } => Seg2::Arc {
-            center: v2(centre),
-            radius,
-            start: scx_num::fmath::atan2(seam.y, seam.x),
-            sweep: std::f64::consts::TAU * turn(sense),
-        },
+        S::Circle { centre, radius, seam, sense } => {
+            Seg2::Arc { center: v2(centre), radius, start: scx_num::fmath::atan2(seam.y, seam.x), sweep: std::f64::consts::TAU * turn(sense) }
+        }
         S::Cubic { start, c1, c2, end } => Seg2::Cubic { p0: v2(start), p1: v2(c1), p2: v2(c2), p3: v2(end) },
         _ => return None,
     })

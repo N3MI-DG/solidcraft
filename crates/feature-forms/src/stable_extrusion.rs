@@ -19,7 +19,9 @@ fn edges(face: &[usize]) -> impl Iterator<Item = [usize; 2]> + '_ {
 }
 
 pub(super) fn displaced(cage: &Cage, vertex: usize, delta: Vec3) -> Result<Vec3> {
-    kernel::displaced(crate::scx_values::point(cage.point(vertex)?), crate::scx_values::vector(delta)).map(crate::scx_values::from_point).map_err(|error| bad(&error.to_string()))
+    kernel::displaced(crate::scx_values::point(cage.point(vertex)?), crate::scx_values::vector(delta))
+        .map(crate::scx_values::from_point)
+        .map_err(|error| bad(&error.to_string()))
 }
 
 fn transfer_creases(source: &Cage, cage: &mut Cage, cap: &BTreeMap<usize, usize>) {
@@ -68,9 +70,14 @@ pub(super) fn boundary_influence(source: &Cage, selected: &[[usize; 2]]) -> Resu
 
 fn extrude(source: &Cage, selection: ExtrusionSelection<'_>, delta: Vec3, influence: bool) -> Result<Extrusion> {
     source.validate()?;
-    let result = kernel::extrude(&crate::scx_values::points(&source.points), &source.faces, selection, crate::scx_values::vector(delta), influence).map_err(|error| bad(&error.to_string()))?;
-    let mut cage =
-        Cage { points: crate::scx_values::from_points(&result.cage.points), faces: result.cage.faces, edge_creases: Vec::new(), vertex_creases: source.vertex_creases.clone() };
+    let result = kernel::extrude(&crate::scx_values::points(&source.points), &source.faces, selection, crate::scx_values::vector(delta), influence)
+        .map_err(|error| bad(&error.to_string()))?;
+    let mut cage = Cage {
+        points: crate::scx_values::from_points(&result.cage.points),
+        faces: result.cage.faces,
+        edge_creases: Vec::new(),
+        vertex_creases: source.vertex_creases.clone(),
+    };
     transfer_creases(source, &mut cage, &result.cap);
     cage.validate()?;
     Ok(Extrusion { cage, cap: result.cap, walls: result.walls })

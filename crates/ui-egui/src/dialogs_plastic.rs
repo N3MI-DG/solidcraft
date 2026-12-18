@@ -4,13 +4,13 @@
 use crate::dialogs::put;
 use crate::dialogs::tool_body::{ToolBody, render};
 use crate::tool_form::Field;
-use solidcraft_values::Vec3;
 use serde_json::{Map, Value, json};
 use solidcraft_engine::Sel;
 use solidcraft_engine::doc::FeatureKind;
 use solidcraft_engine::doc::expr::Kind as ValueKind;
 use solidcraft_engine::doc::plastic::PlasticRule;
 use solidcraft_engine::geom::prelude::*;
+use solidcraft_values::Vec3;
 
 use crate::SolveApp;
 use crate::dialogs::{Kind, saved_face_sel, shown_expr};

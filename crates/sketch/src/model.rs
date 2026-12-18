@@ -1,7 +1,7 @@
-use solidcraft_math::det::DetMath;
 use serde::{Deserialize, Serialize};
 use solidcraft_geom::Aabb2;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 /// The sketch's 2D point type, for the crate's other modules to take from here.
 pub(crate) use solidcraft_values::Vec2;
 use solidcraft_values::{Plane, Seg2, Vec3, wire::Arr};
@@ -2696,9 +2696,7 @@ impl Sketch {
                 let p: Vec<Vec2> = pts.iter().map(pt).collect::<Option<_>>()?;
                 nurbs.segs(&p, *degree)
             }
-            CurveKind::Spline { pts, control: true, degree, nurbs: None, .. }
-                if (*degree as usize) <= solidcraft_values::MAX_BEZIER_DEGREE =>
-            {
+            CurveKind::Spline { pts, control: true, degree, nurbs: None, .. } if (*degree as usize) <= solidcraft_values::MAX_BEZIER_DEGREE => {
                 let p: Vec<Vec2> = pts.iter().map(pt).collect::<Option<_>>()?;
                 let k = (*degree as usize).min(p.len().saturating_sub(1)).max(1);
                 Some(crate::curves::bspline_beziers(&p, k).iter().filter_map(|c| solidcraft_geom::bezier(c)).collect())
@@ -2789,9 +2787,7 @@ impl Sketch {
                     }
                     nurbs.check(pts.len(), *degree)?;
                 }
-                if pts.len() < 2
-                    || pts.len() > crate::curves::MAX_SPLINE_POINTS
-                    || !(1..=solidcraft_values::MAX_BEZIER_DEGREE as u8).contains(degree)
+                if pts.len() < 2 || pts.len() > crate::curves::MAX_SPLINE_POINTS || !(1..=solidcraft_values::MAX_BEZIER_DEGREE as u8).contains(degree)
                 {
                     return Err(SketchError::Invalid(format!(
                         "a spline needs 2 to 500 points and degree 1 to {}",

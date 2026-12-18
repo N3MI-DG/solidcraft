@@ -911,16 +911,7 @@ fn emboss_impl(body: &Body, anchor: Option<Vec3>, plane: &Plane, regions: &[Regi
         }
         let mut asm = rec.clone();
         let selected = asm.faces.get_mut(fi).and_then(Option::take).ok_or_else(|| fail("face"))?;
-        let wall = Wrap {
-            o,
-            axis,
-            radial,
-            tangent,
-            r,
-            tol,
-            fit: asm.tolerance * 0.25,
-            spans: std::cell::Cell::new(MAX_TOTAL_SPANS),
-        };
+        let wall = Wrap { o, axis, radial, tangent, r, tol, fit: asm.tolerance * 0.25, spans: std::cell::Cell::new(MAX_TOTAL_SPANS) };
         if !reached.is_empty() {
             let rebuilt = chain::Chain::new(&wall, reached, rr, depth).build(&mut asm, &selected, fi, &numbered, body, touch)?;
             let mut history: Vec<_> = (0..rec.faces.len())
@@ -2083,7 +2074,8 @@ impl Wrap {
         let (ta, tb) = (p.x / self.r, q.x / self.r);
         let forward = ta < tb;
         let (interval, ends) = if forward { ([ta, tb], (a, b)) } else { ([tb, ta], (b, a)) };
-        let circle = sx::circle(self.o + self.axis * p.y, self.radial.cross(self.tangent), self.radial, radius).ok_or_else(|| fail("an arc round the wall"))?;
+        let circle = sx::circle(self.o + self.axis * p.y, self.radial.cross(self.tangent), self.radial, radius)
+            .ok_or_else(|| fail("an arc round the wall"))?;
         Ok(AUse { edge: asm.edge(circle, interval, ends.0, ends.1)?, forward })
     }
 

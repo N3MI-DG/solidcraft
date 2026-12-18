@@ -8,8 +8,8 @@
 //! a dimension to it, a third curve joined there) goes to a 3D point kept at the corner on both
 //! lines, the way the planar Fillet keeps a virtual corner.
 
-use solidcraft_geom::prelude::*;
 use scx_num::vector3d::Point3;
+use solidcraft_geom::prelude::*;
 use solidcraft_kernel::curves::{CornerRefusal, round_corner};
 use solidcraft_values::Vec3;
 

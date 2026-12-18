@@ -5,10 +5,10 @@
 
 use std::time::Instant;
 
-use solidcraft_values::Vec2;
 use solidcraft_sketch::{
     Analysis, Budget, ConstraintKind, Hold, PatternAlignment, Sketch, SketchPattern, SketchPatternKind, SolveReport, solve, solve_with,
 };
+use solidcraft_values::Vec2;
 
 /// A small deterministic generator for the start offsets.
 struct Lcg(u64);

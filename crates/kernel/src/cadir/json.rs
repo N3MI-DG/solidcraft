@@ -288,7 +288,13 @@ fn degree(o: &Map<String, Value>, k: &str) -> R<u32> {
 }
 
 fn list<T>(o: &Map<String, Value>, k: &str, each: impl Fn(&Value) -> R<T>) -> R<Vec<T>> {
-    field(o, k)?.as_array().ok_or_else(|| format!("`{k}` is not a list"))?.iter().enumerate().map(|(i, v)| each(v).map_err(|e| format!("{k}[{i}]: {e}"))).collect()
+    field(o, k)?
+        .as_array()
+        .ok_or_else(|| format!("`{k}` is not a list"))?
+        .iter()
+        .enumerate()
+        .map(|(i, v)| each(v).map_err(|e| format!("{k}[{i}]: {e}")))
+        .collect()
 }
 
 fn floats(v: &Value, what: &str) -> R<Vec<f64>> {
@@ -489,7 +495,9 @@ fn read_surface(v: &Value) -> R<x::SurfaceCarrier> {
             let rows = field(i, "points")?.as_array().ok_or_else(|| "a net is not a list".to_string())?;
             let weights = match i.get("weights") {
                 None | Some(Value::Null) => None,
-                Some(w) => Some(w.as_array().ok_or_else(|| "weights are not a list".to_string())?.iter().map(|r| floats(r, "weights")).collect::<R<Vec<_>>>()?),
+                Some(w) => Some(
+                    w.as_array().ok_or_else(|| "weights are not a list".to_string())?.iter().map(|r| floats(r, "weights")).collect::<R<Vec<_>>>()?,
+                ),
             };
             x::SurfaceCarrier::Nurbs(x::NurbsSurface {
                 u_degree: degree(i, "u_degree")?,
@@ -503,7 +511,9 @@ fn read_surface(v: &Value) -> R<x::SurfaceCarrier> {
             })
         }
         "extrusion" => x::SurfaceCarrier::Extrusion { profile: s(i, "profile")?, vector: arr3(field(i, "vector")?)? },
-        "revolution" => x::SurfaceCarrier::Revolution { profile: s(i, "profile")?, origin: arr3(field(i, "origin")?)?, axis: arr3(field(i, "axis")?)? },
+        "revolution" => {
+            x::SurfaceCarrier::Revolution { profile: s(i, "profile")?, origin: arr3(field(i, "origin")?)?, axis: arr3(field(i, "axis")?)? }
+        }
         "placed" => x::SurfaceCarrier::Placed { basis: s(i, "basis")?, placement: read_placement(field(i, "placement")?)? },
         "other" => x::SurfaceCarrier::Other { kind: s(i, "kind")? },
         t => return Err(format!("a surface `{t}`")),

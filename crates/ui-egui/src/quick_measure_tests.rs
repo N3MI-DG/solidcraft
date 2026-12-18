@@ -1,10 +1,10 @@
 //! Quick measurement in the view's corner (#7000): what the selection measures, computed off the
 //! window thread, shown above History, copied on a click.
 
-use solidcraft_values::Vec3;
 use serde_json::json;
 use solidcraft_engine::Sel;
 use solidcraft_engine::geom::prelude::*;
+use solidcraft_values::Vec3;
 
 use crate::scenario::Harness;
 

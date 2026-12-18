@@ -12,8 +12,8 @@ use solidcraft_doc::drawing::balloon::Balloon;
 use solidcraft_geom::paper::annotate::{EndStyle, Leader};
 use solidcraft_geom::paper::{Group, Item, ObjectKind};
 use solidcraft_geom::prelude::*;
-use solidcraft_values::{Loop2, Vec2};
 use solidcraft_sketch::{PaperFonts, TextStyle};
+use solidcraft_values::{Loop2, Vec2};
 
 use crate::drawing_dimension_paper::{GAP_MM, Layout, LineRole, OnPaper, TEXT_MM, Text, placed, terminator};
 

@@ -1,14 +1,14 @@
 //! GLB export tests derived from glTF 2.0 and analytically known box geometry.
 
 use super::*;
-use solidcraft_math::det::DetMath;
-use solidcraft_values::Vec3;
 use solidcraft_color::srgb::decode8;
 use solidcraft_doc::appearance::{FaceLook, Look};
 use solidcraft_doc::pbr_appearance::PbrParameters;
 use solidcraft_doc::render_optics::OpticalMaterial;
 use solidcraft_doc::{FeatureKind, Model, Operation, point_expr};
 use solidcraft_geom::Vec3Geom;
+use solidcraft_math::det::DetMath;
+use solidcraft_values::Vec3;
 
 fn model(body_count: usize) -> (Document, Model) {
     let mut doc = Document::new("GLB box");
@@ -151,7 +151,10 @@ fn a_body_displayed_with_a_face_left_out_is_refused_not_written_with_a_hole() {
     let last = body.face_count() - 1;
     solidcraft_kernel::with_last_display_face_refused_for_test(|| {
         let opts = GlbOptions::new(MeshQuality::Standard, true);
-        assert_invalid(export_glb(&doc, &model.state(), &model.state(), &[], "GLB box", &opts), &["not exported with holes", &format!("face {last}: no triangles")]);
+        assert_invalid(
+            export_glb(&doc, &model.state(), &model.state(), &[], "GLB box", &opts),
+            &["not exported with holes", &format!("face {last}: no triangles")],
+        );
         let mass = crate::mass_properties(body).unwrap().expect("a closed box has mass properties");
         assert!((mass.volume - 6000.0).abs() <= 6000.0 * 1e-9, "{}", mass.volume);
         for (c, want) in [mass.centroid.x, mass.centroid.y, mass.centroid.z].into_iter().zip([5.0, 10.0, 15.0]) {

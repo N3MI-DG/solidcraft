@@ -12,10 +12,10 @@
 
 pub use crate::arc_fit::PathSpan;
 use crate::arc_fit::biarc;
+use solidcraft_math::Vec3Geom;
 use solidcraft_math::det::DetMath;
 use solidcraft_math::vector::{EFF_ZERO_SQ, angle_between};
 use solidcraft_values::Vec3;
-use solidcraft_math::Vec3Geom;
 
 /// How far the cable turns between two points the swept arcs pass through, radians: the finest
 /// the fitted arcs resolve a solved centreline for sweeping. Exact arcs sweep to tori, which

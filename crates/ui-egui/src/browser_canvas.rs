@@ -1505,9 +1505,9 @@ fn on_image([bl, br, _, tl]: [Vec2; 4], p: Vec2) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use solidcraft_math::det::DetMath;
     use serde_json::json;
     use solidcraft_engine::geom::prelude::*;
+    use solidcraft_math::det::DetMath;
 
     use super::ObjectId;
 

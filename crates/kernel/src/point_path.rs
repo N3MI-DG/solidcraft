@@ -10,11 +10,11 @@
 //! same segments: an app that selects the edges running parallel to one asks which edge is
 //! straight and which way it runs, and whether two directions run parallel ([`directions_parallel`]).
 
-use solidcraft_math::det::DetMath as _;
 use scx_curve::Curve;
 use solidcraft_geom::bspline::{HPoint, bezier_point};
 use solidcraft_geom::catmull_rom;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath as _;
 use solidcraft_values::{MAX_BEZIER_CTRL, MAX_BEZIER_DEGREE, Plane, Region2, Vec3};
 
 use crate::body::Body;
@@ -233,7 +233,9 @@ fn of_scx(s: &scx_paths::PathSeg) -> Result<PathSeg> {
     let v = |p: scx_num::vector3d::Point3| Vec3::new(p.x, p.y, p.z);
     Ok(match *s {
         scx_paths::PathSeg::Line { a, b } => PathSeg::Line { a: v(a), b: v(b) },
-        scx_paths::PathSeg::Arc { a, centre, axis, angle } => PathSeg::Arc { a: v(a), center: v(centre), axis: Vec3::new(axis.x, axis.y, axis.z), angle },
+        scx_paths::PathSeg::Arc { a, centre, axis, angle } => {
+            PathSeg::Arc { a: v(a), center: v(centre), axis: Vec3::new(axis.x, axis.y, axis.z), angle }
+        }
         scx_paths::PathSeg::Bezier(b) => {
             let ctrl: Vec<HPoint> = b.ctrl().iter().map(|q| HPoint { x: q[0], y: q[1], z: q[2], w: q[3] }).collect();
             PathSeg::Bezier(SpaceBezier::new(&ctrl).ok_or_else(|| KernelError::Invalid("a path span scx gave does not evaluate".into()))?)
@@ -272,7 +274,8 @@ pub fn project_onto_face(
     let p = |v: Vec3| scx_num::vector3d::Point3::new(v.x, v.y, v.z);
     let d = |v: Vec3| scx_num::vector3d::Vec3::new(v.x, v.y, v.z);
     let n = plane.x.cross(plane.y);
-    let frame = scx_num::frame::Frame::new(p(plane.origin), d(n), d(plane.x)).ok_or_else(|| KernelError::Invalid("curve projection: the sketch plane".into()))?;
+    let frame = scx_num::frame::Frame::new(p(plane.origin), d(n), d(plane.x))
+        .ok_or_else(|| KernelError::Invalid("curve projection: the sketch plane".into()))?;
     let segments = segs.iter().map(crate::scx::ops::sweeps::segment).collect::<Result<Vec<_>>>()?;
     let brep = body.scx()?;
     let projection = crate::scx::with_cx(|cx| {
@@ -297,7 +300,8 @@ pub fn face_section_along(body: &Body, face: usize, at: Vec3, along: Vec3) -> Re
     let d = scx_num::vector3d::Vec3::new(along.x, along.y, along.z);
     let brep = body.scx()?;
     let id = body.face_id(face)?;
-    let done = crate::scx::with_cx(|cx| scx_paths::face_section_along(brep, id, p, d, cx)).map_err(|e| KernelError::Invalid(format!("face section: {e:?}")))?;
+    let done = crate::scx::with_cx(|cx| scx_paths::face_section_along(brep, id, p, d, cx))
+        .map_err(|e| KernelError::Invalid(format!("face section: {e:?}")))?;
     let mut out = Vec::new();
     for e in done.body.edges() {
         if let scx_brep::EdgeShape::Curve { curve, interval } = e.shape() {

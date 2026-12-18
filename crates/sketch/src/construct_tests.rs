@@ -2,9 +2,9 @@
 //! points that keep a degree of freedom, drag continuity, and hostile input. Deterministic
 //! (fixed LCG seeds), no timing.
 
+use solidcraft_geom::prelude::*;
 use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec2;
-use solidcraft_geom::prelude::*;
 
 use crate::construct::{Placement, seed};
 use crate::decompose::Budget;

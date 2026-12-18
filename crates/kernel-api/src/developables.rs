@@ -5,8 +5,6 @@
 //! sheet is made of, and where its neutral surface lies through the thickness, is the
 //! application's.
 
-
-
 /// Why a kernel does not lay a surface's parameters flat ([`Developables`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DevelopRefused {
@@ -26,4 +24,3 @@ pub enum DevelopRefused {
     /// The build has no kernel to answer (the stub build, `docs/design/kernel-layer.md` §3).
     NoKernel,
 }
-

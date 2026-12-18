@@ -1,7 +1,7 @@
 //! Persistable opaque optical parameters, independent of engineering material data.
 
-use solidcraft_values::Vec3;
 use serde::{Deserialize, Serialize};
+use solidcraft_values::Vec3;
 use solidcraft_viewport::surface::{OpaqueSurface, SurfaceError, srgb8_to_linear};
 
 /// Explicitly selected opaque response. Existing scalar looks have no such record.

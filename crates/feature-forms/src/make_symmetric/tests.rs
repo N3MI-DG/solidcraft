@@ -2,8 +2,8 @@
 //! record and the refusals as the user reads them.
 use super::*;
 use crate::primitives::Parameters;
-use solidcraft_values::Vec3;
 use solidcraft_geom::prelude::*;
+use solidcraft_values::Vec3;
 
 fn block(dimensions: [f64; 3], segments: [usize; 3]) -> Cage {
     Parameters { dimensions, segments, ..Default::default() }.build().unwrap()

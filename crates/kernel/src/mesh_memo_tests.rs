@@ -427,3 +427,29 @@ fn a_full_memo_keeps_the_finer_plan_it_just_made() {
     let kept = share.0.plans.lock().unwrap();
     assert!(kept.iter().any(|(k, _)| *k == t.key()), "the display plan was pushed out");
 }
+
+/// A placed copy is drawn from its original's sampled display, moved (PF5448: drawing never
+/// makes the proved mesh): the same triangles, every point moved by the placement, the plan
+/// moved with it, and the part sampled once for both copies.
+#[test]
+fn a_copy_is_drawn_from_its_originals_sampled_display_moved() {
+    let (part, copy, share) = copy_sharing_its_display();
+    let t = display_tolerance(part.size());
+    let original = part.sampled_display(&t).expect("the part has a sampled display");
+    let moved = copy.sampled_display(&t).expect("a copy has its original's sampled display, moved");
+    let (a, b) = (original.drawing_mesh(), moved.drawing_mesh());
+    assert_eq!(a.triangles, b.triangles, "the original's triangles");
+    assert_eq!(a.positions.len(), b.positions.len());
+    let shift = Vec3::new(50.0, -20.0, 5.0);
+    for (p, q) in a.positions.iter().zip(&b.positions) {
+        assert!((*p + shift).dist(*q) < 1e-9, "{p:?} moved to {q:?}");
+    }
+    assert_eq!(a.edges.len(), b.edges.len(), "the original's edges");
+    assert_eq!(moved.deferred_faces(), original.deferred_faces());
+    assert_eq!(moved.drawing_plan().faces.len(), original.drawing_plan().faces.len(), "the original's plan");
+    assert_ne!(moved.drawing_plan(), original.drawing_plan(), "moved");
+    let again = copy.sampled_display(&t).expect("asked again");
+    assert_eq!(again.drawing_mesh().positions, b.positions);
+    assert_eq!(share.0.sampled.lock().unwrap().len(), 1, "the part is sampled once for every copy");
+    assert!(share.0.meshes.lock().unwrap().is_empty(), "no proved mesh of the part made for drawing");
+}

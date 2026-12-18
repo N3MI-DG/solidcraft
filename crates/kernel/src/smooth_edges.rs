@@ -15,11 +15,11 @@
 //! A drawing view's tangent edges are wider ([`tangent_joins`]): every join whose faces meet
 //! with one tangent plane (G1) at every station, a fillet's boundary included, and never an
 //! authored split.
-use solidcraft_math::det::DetMath as _;
 use scx_bodyq::{JoinTolerances, Leaving};
 use scx_brep::{Brep, EdgeId};
 use solidcraft_geom::Mesh;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath as _;
 use solidcraft_values::Vec3;
 
 use crate::body::Body;

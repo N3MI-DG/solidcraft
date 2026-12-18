@@ -89,7 +89,10 @@ pub(crate) fn scx_pieces(pieces: &[solidcraft_sketch::WireCurve]) -> Option<Vec<
 
 /// The saved form of scx pieces; `None` when one has none (a parabola or a hyperbola).
 pub(crate) fn wire_pieces(pieces: &[(scx_curve::Curve, [f64; 2])]) -> Option<Vec<solidcraft_sketch::WireCurve>> {
-    pieces.iter().map(|(c, interval)| Some(solidcraft_sketch::WireCurve { curve: solidcraft_sketch::ExactCurve::of_scx(c)?, interval: *interval })).collect()
+    pieces
+        .iter()
+        .map(|(c, interval)| Some(solidcraft_sketch::WireCurve { curve: solidcraft_sketch::ExactCurve::of_scx(c)?, interval: *interval }))
+        .collect()
 }
 
 /// The rigid matrix `t` (by columns, translation in `t[3]`, as [`crate::Mat`]) as scx's affine map.

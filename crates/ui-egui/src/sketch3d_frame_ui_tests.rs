@@ -1,8 +1,8 @@
 //! Real 3D drawing and triad input in a rotated second component occurrence.
 
-use solidcraft_math::det::DetMath;
 use serde_json::json;
 use solidcraft_engine::geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec3;
 
 #[test]

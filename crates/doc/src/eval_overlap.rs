@@ -1073,8 +1073,8 @@ mod tests {
     mod kept_side_by_side {
         use super::*;
         use crate::eval::{KEPT_THREADS, kept_refused_with_faces, run_kept};
-        use solidcraft_values::Vec3;
         use kernel::Body;
+        use solidcraft_values::Vec3;
 
         /// `run_kept` before #28622: the checks in order, the first that fails is the error.
         fn in_order(checks: Vec<(String, kernel::KeptCheck)>, inputs: &[(ModelBody, bool)]) -> kernel::Result<()> {

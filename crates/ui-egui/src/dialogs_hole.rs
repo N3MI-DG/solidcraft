@@ -9,10 +9,10 @@ use crate::dialogs::{HoleOpts, Kind};
 use crate::tool_form::{Accessory, Field};
 #[cfg(test)]
 use crate::ui_kit::hole_figure::paint;
-use solidcraft_math::det::DetMath;
 #[cfg(test)]
 use egui::{Pos2, Rect, Shape, pos2, vec2};
 use solidcraft_engine::doc::expr::Kind as ValueKind;
+use solidcraft_math::det::DetMath;
 pub(crate) use solidcraft_ui_intent::form::HoleDimension as Dim;
 use solidcraft_ui_intent::form::HoleSection as Section;
 

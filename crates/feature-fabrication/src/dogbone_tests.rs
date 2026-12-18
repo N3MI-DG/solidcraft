@@ -360,7 +360,9 @@ fn hostile_options_and_points_are_refused() {
     assert!(edge(Vec3::Z, Vec3::Z).lean(Vec3::Z).is_err());
     // Every scx plane has a frame, so no plane has axes in line; a surface that is no plane has
     // no outward normal here.
-    let cylinder = Surface::Cylinder(scx_surface::Cylinder::new(scx_frame(Vec3::Z, Vec3::X), scx_num::units::Length::from_mm(1.0), scx_num::frame::Sense::Forward).unwrap());
+    let cylinder = Surface::Cylinder(
+        scx_surface::Cylinder::new(scx_frame(Vec3::Z, Vec3::X), scx_num::units::Length::from_mm(1.0), scx_num::frame::Sense::Forward).unwrap(),
+    );
     assert_eq!(outward(&cylinder, true), None);
     let sides = [edge(Vec3::ZERO, Vec3::new(f64::NAN, 0.0, 0.0))];
     assert!(wall_length(&sides).is_err());

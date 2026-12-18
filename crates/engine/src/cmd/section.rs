@@ -2,9 +2,9 @@
 //! what lies on its positive side, so the part kept is what every plane keeps: two square to
 //! each other keep a quarter. It changes no geometry; each change is an undo step of its own.
 
-use solidcraft_values::{Plane, Vec3};
 use serde_json::{Value, json};
 use solidcraft_geom::prelude::*;
+use solidcraft_values::{Plane, Vec3};
 
 use super::CommandSpec;
 use crate::params::{bad, bool_, expr, str_};
@@ -617,7 +617,9 @@ fn delete(s: &mut Session, p: &Value) -> Result<Value> {
     // browser tells it: the same cut to a rounding (`same_cut`), and the same slice.
     let is_saved = |s: &Session, c: &SectionPlane| {
         gone.planes.iter().any(|p| {
-            !p.hidden && solidcraft_math::plane_geom::same_cut((c.origin, c.normal), (p.origin, p.normal)) && p.slice == s.section_slices.get(&c.id).copied()
+            !p.hidden
+                && solidcraft_math::plane_geom::same_cut((c.origin, c.normal), (p.origin, p.normal))
+                && p.slice == s.section_slices.get(&c.id).copied()
         })
     };
     let off: Vec<u64> = s.section.iter().chain(&s.section_hidden).filter(|c| is_saved(s, c)).map(|c| c.id).collect();

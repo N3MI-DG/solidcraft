@@ -21,12 +21,12 @@
 use solidcraft_engine::geom::prelude::*;
 use std::sync::Arc;
 
-use solidcraft_values::Vec3;
 use egui::Pos2;
 use serde_json::json;
 use solidcraft_engine::Sel;
 use solidcraft_engine::doc::Document;
 use solidcraft_engine::snap::SnapKind;
+use solidcraft_values::Vec3;
 
 use crate::SolveApp;
 use crate::viewport::Proj;

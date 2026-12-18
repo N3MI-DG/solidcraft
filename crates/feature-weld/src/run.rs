@@ -46,9 +46,7 @@ pub fn fractions(run: [[f64; 3]; 2], piece: [[f64; 3]; 2], tol: f64) -> Option<[
     let (s, e) = (t(piece[0]), t(piece[1]));
     let [s, e] = if s <= e { [s, e] } else { [e, s] };
     let slack = tol / len2.sqrt();
-    (s > slack || e < 1.0 - slack)
-        .then_some([s, e])
-        .filter(|[s, e]| s < e)
+    (s > slack || e < 1.0 - slack).then_some([s, e]).filter(|[s, e]| s < e)
 }
 
 /// The piece of `run` from fraction `s` to fraction `e` of its length, and the gap at its two ends,
@@ -86,13 +84,7 @@ pub fn beside(run: [[f64; 3]; 2], gap: [f64; 2], air: [f64; 3]) -> (Vec<[f64; 3]
 /// √2 at a square corner touching. None for a corner too narrow to look into, or a plane or `air`
 /// that is no direction.
 #[must_use]
-pub fn corner_standoff(
-    air: [f64; 3],
-    base: [[f64; 3]; 2],
-    rising: Option<[[f64; 3]; 2]>,
-    gap: [f64; 2],
-    reach: f64,
-) -> Option<f64> {
+pub fn corner_standoff(air: [f64; 3], base: [[f64; 3]; 2], rising: Option<[[f64; 3]; 2]>, gap: [f64; 2], reach: f64) -> Option<f64> {
     let off = |[x, y]: [[f64; 3]; 2], by: f64| {
         let normal = normalized(cross(x, y))?;
         let sine = dot(air, normal).abs();
@@ -135,10 +127,7 @@ pub fn joined(runs: &[[[f64; 3]; 2]], tol: f64) -> Vec<Vec<(usize, bool)>> {
         dot(d, d) <= tol * tol
     };
     // A run's first and last point as walked.
-    let ends = |(i, reversed): (usize, bool)| {
-        runs.get(i)
-            .map(|&[a, b]| if reversed { [b, a] } else { [a, b] })
-    };
+    let ends = |(i, reversed): (usize, bool)| runs.get(i).map(|&[a, b]| if reversed { [b, a] } else { [a, b] });
     let mut left: Vec<usize> = (0..runs.len()).collect();
     let mut out = Vec::new();
     while let Some(&first) = left.first() {
@@ -148,11 +137,7 @@ pub fn joined(runs: &[[[f64; 3]; 2]], tol: f64) -> Vec<Vec<(usize, bool)>> {
         while let Some([_, at]) = chain.back().and_then(|&p| ends(p)) {
             let next = left.iter().find_map(|&i| {
                 let [a, b] = *runs.get(i)?;
-                if near(a, at) {
-                    Some((i, false))
-                } else {
-                    near(b, at).then_some((i, true))
-                }
+                if near(a, at) { Some((i, false)) } else { near(b, at).then_some((i, true)) }
             });
             let Some(next) = next else { break };
             left.retain(|&i| i != next.0);
@@ -162,11 +147,7 @@ pub fn joined(runs: &[[[f64; 3]; 2]], tol: f64) -> Vec<Vec<(usize, bool)>> {
         while let Some([at, _]) = chain.front().and_then(|&p| ends(p)) {
             let before = left.iter().find_map(|&i| {
                 let [a, b] = *runs.get(i)?;
-                if near(b, at) {
-                    Some((i, false))
-                } else {
-                    near(a, at).then_some((i, true))
-                }
+                if near(b, at) { Some((i, false)) } else { near(a, at).then_some((i, true)) }
             });
             let Some(before) = before else { break };
             left.retain(|&i| i != before.0);
@@ -256,15 +237,8 @@ mod tests {
     fn runs_meeting_end_to_end_join_in_order_whichever_way_each_points() {
         // An L from (10,10) down to (10,0) and on to (0,0), its second leg given from (0,0), and a
         // run apart.
-        let runs = [
-            [[10.0, 10.0, 0.0], [10.0, 0.0, 0.0]],
-            [[50.0, 0.0, 0.0], [60.0, 0.0, 0.0]],
-            [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]],
-        ];
-        assert_eq!(
-            joined(&runs, 1e-6),
-            vec![vec![(0, false), (2, true)], vec![(1, false)]]
-        );
+        let runs = [[[10.0, 10.0, 0.0], [10.0, 0.0, 0.0]], [[50.0, 0.0, 0.0], [60.0, 0.0, 0.0]], [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]]];
+        assert_eq!(joined(&runs, 1e-6), vec![vec![(0, false), (2, true)], vec![(1, false)]]);
     }
 
     #[test]
@@ -275,14 +249,8 @@ mod tests {
             [[1.0, 1.0, 0.0], [0.0, 1.0, 0.0]],
             [[0.0, 1.0, 0.0], [0.0, 0.0, 0.0]],
         ];
-        assert_eq!(
-            joined(&square, 1e-6),
-            vec![vec![(0, false), (1, false), (2, false), (3, false)]]
-        );
-        let apart = [
-            [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]],
-            [[1.001, 0.0, 0.0], [2.0, 0.0, 0.0]],
-        ];
+        assert_eq!(joined(&square, 1e-6), vec![vec![(0, false), (1, false), (2, false), (3, false)]]);
+        let apart = [[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]], [[1.001, 0.0, 0.0], [2.0, 0.0, 0.0]]];
         assert_eq!(joined(&apart, 1e-6).len(), 2);
         assert!(joined(&[], 1e-6).is_empty());
     }
@@ -312,42 +280,13 @@ mod tests {
             }
         }
         close(
-            corner_standoff(
-                [0.0, -0.5_f64.sqrt(), 0.5_f64.sqrt()],
-                base,
-                Some([x, [0.0, 0.0, 1.0]]),
-                [0.0, 0.0],
-                5.0,
-            )
-            .unwrap(),
+            corner_standoff([0.0, -0.5_f64.sqrt(), 0.5_f64.sqrt()], base, Some([x, [0.0, 0.0, 1.0]]), [0.0, 0.0], 5.0).unwrap(),
             5.0 * std::f64::consts::SQRT_2,
         );
-        close(
-            corner_standoff(
-                [0.0, -(3.0_f64.sqrt()) / 2.0, 0.5],
-                base,
-                None,
-                [-4.0, -4.0],
-                5.0,
-            )
-            .unwrap(),
-            18.0,
-        );
-        assert_eq!(
-            corner_standoff([0.0, -1.0, 0.0], base, None, [0.0, 0.0], 5.0),
-            None,
-            "no angle to look into"
-        );
+        close(corner_standoff([0.0, -(3.0_f64.sqrt()) / 2.0, 0.5], base, None, [-4.0, -4.0], 5.0).unwrap(), 18.0);
+        assert_eq!(corner_standoff([0.0, -1.0, 0.0], base, None, [0.0, 0.0], 5.0), None, "no angle to look into");
         let run = [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]];
-        assert_eq!(
-            off_corner(
-                off_corner(run, [0.0, 0.0, 1.0], 3.0, false),
-                [0.0, 0.0, 1.0],
-                3.0,
-                true
-            ),
-            run
-        );
+        assert_eq!(off_corner(off_corner(run, [0.0, 0.0, 1.0], 3.0, false), [0.0, 0.0, 1.0], 3.0, true), run);
     }
 
     /// A tapered run: `air` does not halve the corner. With |`air` · n| 0.795768 off the base and
@@ -367,9 +306,6 @@ mod tests {
         close(corner_standoff(air, base, None, gap, 1.0).unwrap(), 1.0 / q);
         let d = corner_standoff(air, base, Some([u, v]), gap, 1.0).unwrap();
         close(d, 1.0 / t);
-        assert!(
-            d * q + gap[0].min(gap[1]) >= 1.0 - 1e-9 && d * t >= 1.0 - 1e-9,
-            "{d}"
-        );
+        assert!(d * q + gap[0].min(gap[1]) >= 1.0 - 1e-9 && d * t >= 1.0 - 1e-9, "{d}");
     }
 }

@@ -259,19 +259,22 @@ impl KeptMeasure {
 /// without them (they are worked out when asked for), and its box is still tried. Stopped when
 /// `until` is cancelled: the bodies left stay unmeasured.
 fn warm_measures(bodies: &[&crate::Body], until: Arc<dyn crate::watch::Watch>) {
-    let to_measure: Vec<&crate::Body> = bodies.iter().copied().filter(|b| !b.is_mesh() && !(b.has_cached_mass() && b.has_cached_exact_bounds())).collect();
+    let to_measure: Vec<&crate::Body> =
+        bodies.iter().copied().filter(|b| !b.is_mesh() && !(b.has_cached_mass() && b.has_cached_exact_bounds())).collect();
     if to_measure.is_empty() {
         return;
     }
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
-    crate::watch::watching(until.clone(), || crate::par::map_on_threads(&to_measure, threads, |b| {
-        if until.cancelled() {
-            return;
-        }
-        if crate::measure_mass(b).is_err() || !b.has_cached_exact_bounds() {
-            let _ = b.exact_bounds();
-        }
-    }));
+    crate::watch::watching(until.clone(), || {
+        crate::par::map_on_threads(&to_measure, threads, |b| {
+            if until.cancelled() {
+                return;
+            }
+            if crate::measure_mass(b).is_err() || !b.has_cached_exact_bounds() {
+                let _ = b.exact_bounds();
+            }
+        })
+    });
 }
 
 /// An [`ImportedBody`] but its B-rep, which follows the record in the bytes.

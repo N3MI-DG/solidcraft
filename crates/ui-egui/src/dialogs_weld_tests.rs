@@ -488,7 +488,10 @@ fn a_built_weld_s_bead_is_drawn_in_the_viewport_but_is_not_a_body() {
     let welded = drawn(&h);
     assert!(welded > parts, "the bead's triangles are drawn: {welded} vs {parts}");
     // the same picture state at every frame: the bead is meshed once, not again per frame
-    assert!(std::sync::Arc::ptr_eq(&crate::open_meshing::session_drawn_world(&h.app.session), &crate::open_meshing::session_drawn_world(&h.app.session)));
+    assert!(std::sync::Arc::ptr_eq(
+        &crate::open_meshing::session_drawn_world(&h.app.session),
+        &crate::open_meshing::session_drawn_world(&h.app.session)
+    ));
     h.app.run("edit.undo", json!({})).unwrap();
     assert_eq!(drawn(&h), parts, "undo takes the bead out of the picture");
     h.app.run("edit.redo", json!({})).unwrap();

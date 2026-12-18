@@ -67,7 +67,9 @@ fn placement(f: &Frame) -> Placement {
 
 fn curve(c: &faces::Curve) -> Curve {
     match c {
-        faces::Curve::Line { origin, dir, length } => Curve::Line { origin: *origin, vector: Vector { orientation: *dir, magnitude: *length, scale: [1.0; 3] } },
+        faces::Curve::Line { origin, dir, length } => {
+            Curve::Line { origin: *origin, vector: Vector { orientation: *dir, magnitude: *length, scale: [1.0; 3] } }
+        }
         faces::Curve::Circle { frame, radius } => Curve::Circle { position: placement(frame), radius: *radius },
         faces::Curve::BSpline { degree, control, knots } => {
             // STEP lists each distinct knot once, with how many times it counts.
@@ -136,19 +138,11 @@ fn step_text(b: &faces::Solid) -> Result<String> {
     )?;
     let rad = complex(
         &mut w,
-        vec![
-            ("NAMED_UNIT", vec![Param::Derived]),
-            ("PLANE_ANGLE_UNIT", vec![]),
-            ("SI_UNIT", vec![Param::Unset, Param::Enum("RADIAN".into())]),
-        ],
+        vec![("NAMED_UNIT", vec![Param::Derived]), ("PLANE_ANGLE_UNIT", vec![]), ("SI_UNIT", vec![Param::Unset, Param::Enum("RADIAN".into())])],
     )?;
     let sr = complex(
         &mut w,
-        vec![
-            ("NAMED_UNIT", vec![Param::Derived]),
-            ("SI_UNIT", vec![Param::Unset, Param::Enum("STERADIAN".into())]),
-            ("SOLID_ANGLE_UNIT", vec![]),
-        ],
+        vec![("NAMED_UNIT", vec![Param::Derived]), ("SI_UNIT", vec![Param::Unset, Param::Enum("STERADIAN".into())]), ("SOLID_ANGLE_UNIT", vec![])],
     )?;
     let unc = add(
         &mut w,

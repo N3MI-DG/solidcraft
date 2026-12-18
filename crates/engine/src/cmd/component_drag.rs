@@ -6,9 +6,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use solidcraft_values::Vec3;
 use serde_json::Value;
 use solidcraft_doc::{mat_inverse, mat_mul};
+use solidcraft_values::Vec3;
 
 use super::{move_vector, occurrence, occurrence_path, translation, valid_position};
 use crate::params::bad;

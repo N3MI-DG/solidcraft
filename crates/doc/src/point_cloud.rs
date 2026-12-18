@@ -10,8 +10,8 @@ use solidcraft_geom::prelude::*;
 use solidcraft_values::wire::Arr;
 use std::sync::Arc;
 
-use solidcraft_values::Vec3;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use solidcraft_values::Vec3;
 
 use crate::canvas::base64_decode;
 use crate::ids::ObjectId;

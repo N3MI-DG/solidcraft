@@ -4,7 +4,6 @@ use std::{
     sync::Arc,
 };
 
-use solidcraft_values::{Plane, Vec3};
 use egui::{Color32, Event, PointerButton, Pos2, Response, Shape, Stroke, Ui};
 use serde_json::{Value, json};
 use solidcraft_engine::schema::sketch_3d::CopiedInk;
@@ -15,6 +14,7 @@ use solidcraft_engine::{
     sketch::Wire,
 };
 use solidcraft_kernel::{affine, points};
+use solidcraft_values::{Plane, Vec3};
 
 use crate::ui_kit::BackingTooltipExt;
 

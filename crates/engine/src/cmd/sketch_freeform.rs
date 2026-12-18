@@ -2,11 +2,11 @@
 //! piece. The remaining intervals of a spline each form one editable control spline, and those of
 //! an ellipse one conic (inside one quarter) or one rational control spline.
 
+use scx_curve::Curve as RecordCurve;
 use serde_json::{Value, json};
 use solidcraft_geom::prelude::*;
-use scx_curve::Curve as RecordCurve;
-use solidcraft_values::{Plane, Seg2, Vec2, Vec3};
 use solidcraft_sketch::{ConstraintKind, CurveKind, Nurbs, Shape, Sketch};
+use solidcraft_values::{Plane, Seg2, Vec2, Vec3};
 
 use super::sketch_modify::{Boundary, boundary_points, pin, support};
 use super::sketch_rational;

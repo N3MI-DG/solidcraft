@@ -1,7 +1,6 @@
 //! What surface a face lies on (plane, cylinder, cone, sphere, torus), for construction
 //! geometry: axes through round faces, centres of spheres and tori.
 
-use solidcraft_math::det::DetMath as _;
 use scx_brep::EdgeShape;
 use scx_num::extent1d::Extent1d;
 use scx_num::extent2d::Extent2d;
@@ -18,6 +17,7 @@ pub use scx_surface::{AxialPiece, AxisSpread};
 use solidcraft_geom::UnitVec3;
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel_api::HeldSurface;
+use solidcraft_math::det::DetMath as _;
 use solidcraft_values::Vec3;
 
 use crate::{Body, KernelError, Result};
@@ -722,7 +722,8 @@ pub fn face_neighbours(b: &Body, face: usize) -> Vec<usize> {
     let Some(f) = brep.face(id) else {
         return Vec::new();
     };
-    let mut out: Vec<usize> = f.uses().flat_map(|u| u.edge().fins()).filter(|fin| fin.face != id).filter_map(|fin| ids.face_index(fin.face)).collect();
+    let mut out: Vec<usize> =
+        f.uses().flat_map(|u| u.edge().fins()).filter(|fin| fin.face != id).filter_map(|fin| ids.face_index(fin.face)).collect();
     out.sort_unstable();
     out.dedup();
     out
@@ -911,7 +912,6 @@ impl FaceSurface {
         }
     }
 }
-
 
 /// The levels along `plane`'s normal where the line through each of `points` (in the plane) along
 /// it meets `surface` carried on without end (a torus: the span of its bounding sphere, which
@@ -1192,7 +1192,8 @@ mod tests {
     fn same_record_surface_accepts_spline_rounding_and_rejects_shifted_spline() {
         let k = [0.0, 0.0, 1.0, 1.0];
         let base = net(k, [[-1200.0, 0.0, 0.0], [-1200.0, -2.0, 0.0], [-1204.0, -4.0, 3.0], [-1202.0, -4.0, 3.0]], None);
-        let rounded = net(k, [[-1200.0, 1.776e-15, 0.0], [-1200.0, -2.0 + 1.776e-15, 0.0], [-1204.0, -4.0, 3.0 - 1.776e-15], [-1202.0, -4.0, 3.0]], None);
+        let rounded =
+            net(k, [[-1200.0, 1.776e-15, 0.0], [-1200.0, -2.0 + 1.776e-15, 0.0], [-1204.0, -4.0, 3.0 - 1.776e-15], [-1202.0, -4.0, 3.0]], None);
         let shifted = net(k, [[-1200.0, 1e-3, 0.0], [-1200.0, -2.0, 0.0], [-1204.0, -4.0, 3.0], [-1202.0, -4.0, 3.0]], None);
         let diff_knots = net([0.0, 0.0, 2.0, 2.0], [[-1200.0, 0.0, 0.0], [-1200.0, -2.0, 0.0], [-1204.0, -4.0, 3.0], [-1202.0, -4.0, 3.0]], None);
         assert!(same_record_surface(&base, &rounded, 1e-6));
@@ -1290,7 +1291,9 @@ mod tests {
         assert_eq!(pieces.len(), 2, "{pieces:?}");
         for p in pieces {
             match p {
-                AxialPiece::Line { start, end } => assert!((start.y.abs() - 40.0).abs() < 1e-6 && (end.y.abs() - 40.0).abs() < 1e-6, "{start:?} {end:?}"),
+                AxialPiece::Line { start, end } => {
+                    assert!((start.y.abs() - 40.0).abs() < 1e-6 && (end.y.abs() - 40.0).abs() < 1e-6, "{start:?} {end:?}")
+                }
                 other => panic!("{other:?}"),
             }
         }
@@ -1346,5 +1349,9 @@ pub fn like_features(b: &Body) -> Result<Vec<Vec<RoundFeature>>> {
     if b.is_mesh() {
         return Err(KernelError::Failed("like features: a mesh body".into()));
     }
-    Err(crate::scx::gaps::unported(crate::scx::gaps::Gap::LikeFeatures, "like features: whole round holes and bosses grouped by way, radius and length").into())
+    Err(crate::scx::gaps::unported(
+        crate::scx::gaps::Gap::LikeFeatures,
+        "like features: whole round holes and bosses grouped by way, radius and length",
+    )
+    .into())
 }

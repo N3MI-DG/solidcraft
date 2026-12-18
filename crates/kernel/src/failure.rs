@@ -232,7 +232,8 @@ mod tests {
         let code = ErrorCode::from(FailureCode { call: "blend", kind: 6, operation: "blend::original", class: ErrorClass::Refusal, row: None });
         let original = remember(KernelError::Failed("original refusal".into()), Some(code.clone()));
         let saved = code_for(&original);
-        let fallback_code = ErrorCode::from(FailureCode { call: "blend", kind: 7, operation: "blend::fallback", class: ErrorClass::Refusal, row: None });
+        let fallback_code =
+            ErrorCode::from(FailureCode { call: "blend", kind: 7, operation: "blend::fallback", class: ErrorClass::Refusal, row: None });
         let fallback = remember(KernelError::Failed("fallback refusal".into()), Some(fallback_code.clone()));
         assert_eq!(code_for(&fallback), Some(fallback_code));
         let restored = remember(original, saved);
@@ -268,6 +269,9 @@ mod tests {
     fn a_code_saved_before_the_class_still_reads_as_unclassed() {
         let saved = r#"{"call":"blend","kind":7,"operation":"smlib::blend::rolling"}"#;
         let code: ErrorCode = serde_json::from_str(saved).expect("an old code reads");
-        assert_eq!(code, ErrorCode { call: "blend".into(), kind: 7, operation: "smlib::blend::rolling".into(), class: "unclassed".into(), row: None });
+        assert_eq!(
+            code,
+            ErrorCode { call: "blend".into(), kind: 7, operation: "smlib::blend::rolling".into(), class: "unclassed".into(), row: None }
+        );
     }
 }

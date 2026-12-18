@@ -260,8 +260,7 @@ pub(super) fn apply(object: View<'_, '_>, mesh: View<'_, '_>, points: &mut [Vec3
                 continue;
             }
             for (i, p) in points.iter_mut().enumerate() {
-                *p = deform(*p, point(numbers, &keys[key], i)?, Vec3::ZERO, weight)
-                    .ok_or_else(|| bad("non-finite absolute shape-key result"))?;
+                *p = deform(*p, point(numbers, &keys[key], i)?, Vec3::ZERO, weight).ok_or_else(|| bad("non-finite absolute shape-key result"))?;
             }
         }
         return Ok(());

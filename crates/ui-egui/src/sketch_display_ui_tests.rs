@@ -2,10 +2,10 @@
 use crate::scenario::Harness;
 use crate::sketch_display::{curve_sample, projection_key};
 use crate::viewport::{Hit, Proj, pick, projection};
-use solidcraft_math::det::DetMath;
 use serde_json::json;
 use solidcraft_engine::geom::prelude::*;
 use solidcraft_engine::render::{SampledPath, SamplingQuality};
+use solidcraft_math::det::DetMath;
 use solidcraft_values::{Plane, Vec2, Vec3};
 use std::sync::Arc;
 

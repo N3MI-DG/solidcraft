@@ -550,8 +550,9 @@ fn move_copy_on_a_component_moves_on_from_its_pending_move_and_keeps_the_others(
     h.app.run("occurrence.move", json!({"occurrence":first,"translate":[0,10,0],"capture":false})).unwrap();
     h.app.run("occurrence.move", json!({"occurrence":second,"translate":[5,0,0],"capture":false})).unwrap();
     let first_pending = h.app.session.pending_moves[&first];
-    let x =
-        |h: &Harness| solidcraft_engine::doc::apply_point(&h.app.session.occurrence_placement(&[second]).unwrap().world, solidcraft_values::Vec3::ZERO).x;
+    let x = |h: &Harness| {
+        solidcraft_engine::doc::apply_point(&h.app.session.occurrence_placement(&[second]).unwrap().world, solidcraft_values::Vec3::ZERO).x
+    };
     let items = context_menu::items(&h.app, &Target::Occurrence { path: vec![second] });
     let movement = items.iter().find(|i| i.id == "ui.moveOccurrence").unwrap();
     context_menu::run_item(&mut h.app, movement, egui::Pos2::ZERO);
@@ -1676,4 +1677,70 @@ fn a_parts_hidden_origin_axis_mirrors_and_patterns() {
     let dir = params["dir1"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect::<Vec<_>>();
     assert!(dir[0].abs() < 1e-9 && (dir[1] - 1.0).abs() < 1e-9 && dir[2].abs() < 1e-9, "{params}");
     assert!(h.app.session.visibility.shown_component_origins.is_empty(), "the folder stays off");
+}
+
+/// PF5448 (t2 1218u): the Bodies folders the Browser keeps (at the top and in a placement) warn
+/// as the view's published scene shows each body, with the document neither changed nor worked
+/// out again: hidden (nothing drawn, no warning), then shown while its display is put off and
+/// never made (not drawn), then drawn from its display (no warning); edited while its new display
+/// is put off (drawn from its last picture), then drawn from its new display (no warning).
+#[test]
+fn kept_body_rows_warn_as_the_published_scene_shows_each_body() {
+    let mut h = Harness::new();
+    h.app.viewport.gpu = Some(crate::gpu::GpuTarget {
+        format: egui_wgpu::wgpu::TextureFormat::Rgba8Unorm,
+        depth: None,
+        samples: 1,
+        tess: false,
+        oit: false,
+        edges: false,
+    });
+    h.app.preferences.browser_components_open = true;
+    h.app.run("parameters.change", json!({"name":"w","expression":"10 mm"})).unwrap();
+    h.app.run("solid.box", json!({"length":"w","width":10,"height":10,"body_name":"Top"})).unwrap();
+    let placed = h.app.run("component.create", json!({"name":"Part","grounded":false})).unwrap()["occurrence"].as_u64().unwrap();
+    h.app.run("solid.box", json!({"corner":[40,0,0],"length":"w","width":10,"height":10,"body_name":"Inner"})).unwrap();
+    h.app.run("component.activate", json!({"component":0})).unwrap();
+    let inner = h.app.session.occurrence_bodies(&[placed], false).unwrap().pop().unwrap();
+    // Each kept row's warning: the top Bodies folder's "Top", the placement's only body.
+    let warnings = |h: &Harness| -> [Option<String>; 2] {
+        let cache = h.app.tree.cache.as_ref().expect("the Browser keeps its rows");
+        let top = cache.root.folders[0].as_ref().expect("top bodies kept").entries().find(|e| e.key == "Top").expect("Top's row").defect.clone();
+        let node = cache.occurrences.get([placed].as_slice()).expect("the placement kept");
+        let inner = node.folders[0].as_ref().expect("its bodies kept").entries().next().expect("its body's row").defect.clone();
+        [top, inner].map(|tip| tip.and_then(|t| t.warning))
+    };
+    let model = |h: &Harness| std::sync::Arc::as_ptr(&h.app.session.model.state());
+    let redraw = |h: &mut Harness| {
+        h.app.viewport.key = 0;
+        h.frames(2);
+    };
+    let not_drawn = Some(tr!("browser.not_drawn").to_string());
+    let last_picture = Some(tr!("browser.last_picture").to_string());
+
+    // Hidden before anything is drawn, with no room for displays: nothing of either is drawn.
+    h.app.session.visibility.hidden_bodies.extend(["Top".to_string(), inner.clone()]);
+    let room = solidcraft_engine::doc::no_room_for_tests();
+    h.frames(2);
+    let evaluated = model(&h);
+    assert_eq!(warnings(&h), [None, None], "hidden: nothing to warn about");
+    // Shown: the scene has no display and no picture of either.
+    h.app.session.visibility.hidden_bodies.clear();
+    h.frames(2);
+    assert_eq!(warnings(&h), [not_drawn.clone(), not_drawn.clone()], "shown, not drawn");
+    drop(room);
+    redraw(&mut h);
+    assert_eq!(warnings(&h), [None, None], "drawn from their displays");
+    assert_eq!(model(&h), evaluated, "the same worked-out design throughout");
+
+    // Edited while the new displays are put off: drawn from their last pictures.
+    let room = solidcraft_engine::doc::no_room_for_tests();
+    h.app.run("parameters.change", json!({"name":"w","expression":"14 mm"})).unwrap();
+    h.frames(2);
+    drop(room);
+    let evaluated = model(&h);
+    assert_eq!(warnings(&h), [last_picture.clone(), last_picture], "drawn from their last pictures");
+    redraw(&mut h);
+    assert_eq!(warnings(&h), [None, None], "drawn from their new displays");
+    assert_eq!(model(&h), evaluated, "the same worked-out design");
 }

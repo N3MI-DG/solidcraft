@@ -7,9 +7,9 @@ use solidcraft_math::det::DetMath;
 use std::cell::Cell;
 use std::thread::LocalKey;
 
-use solidcraft_values::{Seg2, Vec2};
 use solidcraft_geom::Aabb2;
 use solidcraft_geom::prelude::*;
+use solidcraft_values::{Seg2, Vec2};
 
 use super::{MERGE_TOL, NearIndex, VertexIndex, touching_groups};
 use crate::thin_wall_regions;

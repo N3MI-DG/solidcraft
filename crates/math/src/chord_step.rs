@@ -10,8 +10,8 @@
 //! Pattern maths on plain values: a Pattern on Path whose spacing is a straight line turns these
 //! copies into placements.
 
-use crate::det;
 use crate::Vec3Geom as _;
+use crate::det;
 use solidcraft_values::Vec3;
 
 /// Most steps of `step` along the path [`next_station`] takes looking for a point `step` away
@@ -70,22 +70,13 @@ fn finite(v: Vec3) -> bool {
 /// [`ChordStepError::TooTight`] when none is found within [`MAX_REACH_STEPS`] steps,
 /// [`ChordStepError::Invalid`] for a point the path cannot give or a spacing that is not a
 /// positive finite number.
-pub fn next_station(
-    point: &impl Fn(f64) -> Option<Vec3>,
-    s: f64,
-    step: f64,
-    end: Option<f64>,
-) -> Result<f64, ChordStepError> {
+pub fn next_station(point: &impl Fn(f64) -> Option<Vec3>, s: f64, step: f64, end: Option<f64>) -> Result<f64, ChordStepError> {
     if !(step.is_finite() && step > 0.0 && s.is_finite()) {
         return Err(ChordStepError::Invalid);
     }
-    let at = point(s)
-        .filter(|p| finite(*p))
-        .ok_or(ChordStepError::Invalid)?;
+    let at = point(s).filter(|p| finite(*p)).ok_or(ChordStepError::Invalid)?;
     let gap = |d: f64| -> Result<f64, ChordStepError> {
-        let p = point(d)
-            .filter(|p| finite(*p))
-            .ok_or(ChordStepError::Invalid)?;
+        let p = point(d).filter(|p| finite(*p)).ok_or(ChordStepError::Invalid)?;
         Ok(p.distance(at) - step)
     };
     let probe = step / PROBES_PER_STEP as f64;
@@ -140,11 +131,7 @@ pub fn chord_copies(
     n: usize,
     end: Option<f64>,
 ) -> Result<Vec<ChordCopy>, ChordStepError> {
-    let point_at = |d: f64| {
-        point(d)
-            .filter(|p| finite(*p))
-            .ok_or(ChordStepError::Invalid)
-    };
+    let point_at = |d: f64| point(d).filter(|p| finite(*p)).ok_or(ChordStepError::Invalid);
     // The start of every copy.
     let mut starts = Vec::with_capacity(n.saturating_add(1).min(MAX_PREALLOCATED));
     let mut s = from;
@@ -172,16 +159,10 @@ pub fn chord_copies(
                 return Ok(d);
             }
         }
-        tangent(a)
-            .filter(|t| finite(*t))
-            .ok_or(ChordStepError::Invalid)
+        tangent(a).filter(|t| finite(*t)).ok_or(ChordStepError::Invalid)
     };
     let p0 = point_at(from)?;
-    let d0 = if orient {
-        along(0)?
-    } else {
-        Vec3::new(0.0, 0.0, 0.0)
-    };
+    let d0 = if orient { along(0)? } else { Vec3::new(0.0, 0.0, 0.0) };
     let mut out = Vec::with_capacity(n.saturating_sub(1).min(MAX_PREALLOCATED));
     for i in 1..n {
         let station = starts.get(i).copied().unwrap_or(from);
@@ -191,11 +172,7 @@ pub fn chord_copies(
         } else {
             0.0
         };
-        out.push(ChordCopy {
-            station,
-            offset: point_at(station)? - p0,
-            turn,
-        });
+        out.push(ChordCopy { station, offset: point_at(station)? - p0, turn });
     }
     Ok(out)
 }
@@ -228,10 +205,7 @@ mod tests {
         for (i, c) in copies.iter().enumerate() {
             let k = (i + 1) as f64;
             assert!((c.station - (2.0 + 5.0 * k)).abs() < 1e-9, "{c:?}");
-            assert!(
-                (c.offset.x - 5.0 * k).abs() < 1e-9 && c.offset.y.abs() < 1e-12,
-                "{c:?}"
-            );
+            assert!((c.offset.x - 5.0 * k).abs() < 1e-9 && c.offset.y.abs() < 1e-12, "{c:?}");
             assert!(c.turn.abs() < 1e-9, "{c:?}");
         }
     }
@@ -241,8 +215,7 @@ mod tests {
         // Each chord of 6 on a circle of radius 10 spans 2 asin(0.3) of turn.
         let (r, step) = (10.0_f64, 6.0_f64);
         let half = det::asin(step / (2.0 * r));
-        let copies =
-            chord_copies(circle(r), circle_tangent(r), Z, true, 0.0, step, 4, None).unwrap();
+        let copies = chord_copies(circle(r), circle_tangent(r), Z, true, 0.0, step, 4, None).unwrap();
         for (i, c) in copies.iter().enumerate() {
             let k = (i + 1) as f64;
             assert!((c.station - 2.0 * r * half * k).abs() < 1e-9, "{c:?}");
@@ -257,17 +230,7 @@ mod tests {
 
     #[test]
     fn copies_without_orient_are_only_moved() {
-        let copies = chord_copies(
-            circle(10.0),
-            circle_tangent(10.0),
-            Z,
-            false,
-            0.0,
-            6.0,
-            3,
-            None,
-        )
-        .unwrap();
+        let copies = chord_copies(circle(10.0), circle_tangent(10.0), Z, false, 0.0, 6.0, 3, None).unwrap();
         assert!(copies.iter().all(|c| c.turn == 0.0));
     }
 
@@ -275,15 +238,9 @@ mod tests {
     fn an_open_path_refuses_copies_past_its_end() {
         let end = |d: f64| Some(Vec3::new(d.min(12.0), 0.0, 0.0));
         let x = |_| Some(Vec3::new(1.0, 0.0, 0.0));
-        assert_eq!(
-            chord_copies(end, x, Z, true, 0.0, 5.0, 4, Some(12.0)),
-            Err(ChordStepError::PastEnd)
-        );
+        assert_eq!(chord_copies(end, x, Z, true, 0.0, 5.0, 4, Some(12.0)), Err(ChordStepError::PastEnd));
         // Three copies fit: starts 0, 5, 10.
-        assert_eq!(
-            chord_copies(end, x, Z, true, 0.0, 5.0, 3, Some(12.0)).map(|c| c.len()),
-            Ok(2)
-        );
+        assert_eq!(chord_copies(end, x, Z, true, 0.0, 5.0, 3, Some(12.0)).map(|c| c.len()), Ok(2));
     }
 
     #[test]
@@ -319,25 +276,10 @@ mod tests {
     fn hostile_input_is_refused_not_a_panic() {
         let nan = |_| Some(Vec3::new(f64::NAN, 0.0, 0.0));
         let x = |_| Some(Vec3::new(1.0, 0.0, 0.0));
-        assert_eq!(
-            chord_copies(nan, x, Z, true, 0.0, 5.0, 3, None),
-            Err(ChordStepError::Invalid)
-        );
-        assert_eq!(
-            chord_copies(line, x, Z, true, 0.0, f64::NAN, 3, None),
-            Err(ChordStepError::Invalid)
-        );
-        assert_eq!(
-            chord_copies(line, x, Z, true, 0.0, -1.0, 3, None),
-            Err(ChordStepError::Invalid)
-        );
-        assert_eq!(
-            chord_copies(|_| None, x, Z, true, 0.0, 5.0, 3, None),
-            Err(ChordStepError::Invalid)
-        );
-        assert_eq!(
-            chord_copies(line, x, Z, true, 0.0, 5.0, 0, None),
-            Ok(Vec::new())
-        );
+        assert_eq!(chord_copies(nan, x, Z, true, 0.0, 5.0, 3, None), Err(ChordStepError::Invalid));
+        assert_eq!(chord_copies(line, x, Z, true, 0.0, f64::NAN, 3, None), Err(ChordStepError::Invalid));
+        assert_eq!(chord_copies(line, x, Z, true, 0.0, -1.0, 3, None), Err(ChordStepError::Invalid));
+        assert_eq!(chord_copies(|_| None, x, Z, true, 0.0, 5.0, 3, None), Err(ChordStepError::Invalid));
+        assert_eq!(chord_copies(line, x, Z, true, 0.0, 5.0, 0, None), Ok(Vec::new()));
     }
 }

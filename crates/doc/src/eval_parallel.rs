@@ -1044,7 +1044,8 @@ mod tests {
         }
         let bracket = doc.add_component(Some("Bracket"), 0).unwrap();
         let mut sk = solidcraft_sketch::Sketch::new();
-        let p = [(0.0, -60.0), (40.0, -60.0), (40.0, -30.0), (0.0, -30.0)].map(|(x, y)| sk.add_point(solidcraft_values::Vec2::new(x, y), None).unwrap());
+        let p =
+            [(0.0, -60.0), (40.0, -60.0), (40.0, -30.0), (0.0, -30.0)].map(|(x, y)| sk.add_point(solidcraft_values::Vec2::new(x, y), None).unwrap());
         for k in 0..4 {
             sk.add_line_pts(p[k], p[(k + 1) % 4], None).unwrap();
         }

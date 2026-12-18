@@ -252,7 +252,12 @@ impl EngineError {
     /// A failed feature's error in its words alone ([`EngineError::Other`]'s, without the kernel
     /// call's code), keeping where it failed, in the world of `doc`, when its result names a place
     /// (decision 86).
-    pub(crate) fn located_words(doc: &solidcraft_doc::Document, st: &solidcraft_doc::ModelState, r: &solidcraft_doc::FeatureResult, error: String) -> EngineError {
+    pub(crate) fn located_words(
+        doc: &solidcraft_doc::Document,
+        st: &solidcraft_doc::ModelState,
+        r: &solidcraft_doc::FeatureResult,
+        error: String,
+    ) -> EngineError {
         match solidcraft_doc::failure_location::in_world(doc, st, r) {
             Some(at) => EngineError::Feature(Box::new(FeatureFailure { error, code: None, unretried: false, location: Some(Box::new(at)) })),
             None => EngineError::Other(error),
@@ -5101,7 +5106,8 @@ impl Session {
             return;
         }
         let state = Arc::downgrade(&self.model.state());
-        self.refreshed_doc = Some((Arc::as_ptr(&self.doc) as usize, state, self.model.validation(), solidcraft_doc::kernel::heals_tolerance_defects()));
+        self.refreshed_doc =
+            Some((Arc::as_ptr(&self.doc) as usize, state, self.model.validation(), solidcraft_doc::kernel::heals_tolerance_defects()));
     }
 
     /// Follow a [`BodyRenameChain`] from `previous` to the design now, or back (undo): each rename
@@ -6277,7 +6283,7 @@ impl Session {
         // lost link marked, so it can be repaired from inside it (#12085).
         if outermost {
             self.model.hold_failed_sketch(&self.doc, self.active_sketch);
-            }
+        }
         if let Some((before, changed, failed, seed)) = crash_outcome {
             // Refresh and body-name pinning can copy the shared document. Remember the final
             // document, so the next command does not mistake that work for an outside edit
@@ -8618,4 +8624,3 @@ pub const PLUGIN_DUSK_MANIFEST_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), 
 pub const PLUGIN_PANORAMA_MANIFEST: &str = include_str!(concat!(env!("OUT_DIR"), "/package-inputs/docs/plugin-examples/panorama/plugin.json"));
 /// Path for file-based readers of `docs/plugin-examples/panorama/plugin.json`.
 pub const PLUGIN_PANORAMA_MANIFEST_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/plugin-examples/panorama/plugin.json");
-

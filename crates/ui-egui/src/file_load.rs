@@ -4476,7 +4476,11 @@ M30
         let mut h = crate::scenario::Harness::new();
         let dxf = solidcraft_engine::io::write_dxf(&[
             solidcraft_engine::io::Geom2::Line(solidcraft_values::Vec2::ZERO, solidcraft_values::Vec2::new(10.0, 0.0)),
-            solidcraft_engine::io::Geom2::Arc { c: solidcraft_values::Vec2::ZERO, a: solidcraft_values::Vec2::new(5.0, 0.0), b: solidcraft_values::Vec2::new(0.0, 5.0) },
+            solidcraft_engine::io::Geom2::Arc {
+                c: solidcraft_values::Vec2::ZERO,
+                a: solidcraft_values::Vec2::new(5.0, 0.0),
+                b: solidcraft_values::Vec2::new(0.0, 5.0),
+            },
         ]);
         let svg = r#"<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0 L10 0 L10 10"/></svg>"#;
         for (file, text) in [("outline.DXF", dxf.as_str()), ("outline.SVG", svg)] {

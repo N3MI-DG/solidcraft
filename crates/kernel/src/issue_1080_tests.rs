@@ -6,8 +6,8 @@
 //! large are refused, and the largest size that fits is found by searching
 //! ([`crate::fillet_max`], [`crate::chamfer_max`]).
 
-use solidcraft_values::Vec3;
 use solidcraft_math::det::DetMath;
+use solidcraft_values::Vec3;
 
 use crate::{Body, BoolOp, ChamferSide, KernelError, boolean, box_solid};
 

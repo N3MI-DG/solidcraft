@@ -42,11 +42,8 @@ pub fn chamfer_vertices(body: &Body, vertices: &[Vec3], distances: [f64; 3]) -> 
         if !p.is_finite() {
             return Err(no_vertex());
         }
-        let (d, vertex) = brep
-            .vertices()
-            .map(|v| (crate::blend::of_point(v.point()).dist(*p), v.id()))
-            .min_by(|a, b| a.0.total_cmp(&b.0))
-            .ok_or_else(no_vertex)?;
+        let (d, vertex) =
+            brep.vertices().map(|v| (crate::blend::of_point(v.point()).dist(*p), v.id())).min_by(|a, b| a.0.total_cmp(&b.0)).ok_or_else(no_vertex)?;
         if d > reach {
             return Err(no_vertex());
         }

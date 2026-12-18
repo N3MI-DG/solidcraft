@@ -32,7 +32,6 @@ pub use checks::ImportHeals;
 use p21::{Exchange, Param};
 pub use store::{ImportStore, finish_kept_imports, set_import_store, wait_for_kept_imports, with_import_store};
 
-
 /// A body read from a STEP file.
 #[derive(Clone, Debug)]
 pub struct ImportedBody {
@@ -383,8 +382,6 @@ fn placement_inverse(m: &M4) -> M4 {
     out
 }
 
-
-
 /// The class of placements under which a part is checked once ([`checks`]): every rigid motion
 /// is one class (`None`), any other placement (a transformation operator's scale, shear or
 /// mirror) its own, by the matrix's exact bits. A rigid motion moves every point of the part and
@@ -612,8 +609,7 @@ impl Reading {
         let doc = scx_brep::Document::default();
         for t in scx_step::tessellated::tessellated(&ex, &opts, &doc) {
             let made = t.mesh.map_err(|e| e.to_string()).and_then(|mesh| {
-                let positions: Vec<solidcraft_values::Vec3> =
-                    mesh.positions().iter().map(|p| solidcraft_values::Vec3::new(p.x, p.y, p.z)).collect();
+                let positions: Vec<solidcraft_values::Vec3> = mesh.positions().iter().map(|p| solidcraft_values::Vec3::new(p.x, p.y, p.z)).collect();
                 let triangles: Vec<[u32; 3]> = mesh
                     .triangles()
                     .iter()
@@ -685,7 +681,12 @@ impl Reading {
                 None => {
                     world.push(IDENTITY);
                     let name = products.parts.get(inst.part).map(|p| p.name.clone()).unwrap_or_default();
-                    self.note(IssueKind::File, None, 0, format!("product '{name}' (instance {}): its placement is not known; placed at the origin", i + 1));
+                    self.note(
+                        IssueKind::File,
+                        None,
+                        0,
+                        format!("product '{name}' (instance {}): its placement is not known; placed at the origin", i + 1),
+                    );
                 }
             }
         }
@@ -703,9 +704,10 @@ impl Reading {
                 && !products.instances.iter().any(|c| c.parent == Some(i))
                 && products.bodies_of(i).next().is_some()
                 && products.bodies_of(i).all(|p| {
-                    products.placed.iter().any(|q| {
-                        q.instance != i && q.body == p.body && q.mapped_by.len() > p.mapped_by.len() && q.mapped_by.ends_with(&p.mapped_by)
-                    })
+                    products
+                        .placed
+                        .iter()
+                        .any(|q| q.instance != i && q.body == p.body && q.mapped_by.len() > p.mapped_by.len() && q.mapped_by.ends_with(&p.mapped_by))
                 })
         };
         let mut seen_placements: HashSet<(usize, u64, [[u64; 4]; 4])> = HashSet::new();
@@ -792,9 +794,8 @@ impl Reading {
                 slots.push(Slot { item: s.entity, instance: None, m: IDENTITY });
             }
         }
-        let source_single_root = products.instances.iter().filter(|i| i.parent.is_none()).count()
-            + usize::from(slots.iter().any(|s| s.instance.is_none()))
-            == 1;
+        let source_single_root =
+            products.instances.iter().filter(|i| i.parent.is_none()).count() + usize::from(slots.iter().any(|s| s.instance.is_none())) == 1;
         if let Some(index) = body_index {
             let count = slots.len();
             let Some(selected) = slots.into_iter().nth(index) else {
@@ -894,7 +895,8 @@ impl Reading {
             let item = slot.item;
             let path = slot.instance.map(path_of).unwrap_or_default();
             let product = path.last().cloned().unwrap_or_else(|| "Import".to_string());
-            let instance = slot.instance.and_then(|i| products.instances.get(i)).and_then(|i| i.by.as_ref()).and_then(|u| occurrence_name(&u.name, &u.id));
+            let instance =
+                slot.instance.and_then(|i| products.instances.get(i)).and_then(|i| i.by.as_ref()).and_then(|u| occurrence_name(&u.name, &u.id));
             let body = match placed {
                 Some(Ok(b)) => b,
                 Some(Err(e)) => {
@@ -970,8 +972,7 @@ impl Reading {
         // reading them left out.
         let properties = metadata::Properties::index(&self.ex);
         let mut said = properties.warnings.clone();
-        let metas: Vec<StepMetadata> =
-            products.parts.iter().map(|p| properties.metadata(&self.ex, p.definition, &mut |w| said.push(w))).collect();
+        let metas: Vec<StepMetadata> = products.parts.iter().map(|p| properties.metadata(&self.ex, p.definition, &mut |w| said.push(w))).collect();
         for w in said {
             self.note(IssueKind::File, None, 0, w);
         }
@@ -1030,19 +1031,24 @@ impl Reading {
                 continue;
             }
             if let Some(node) = slots_of.get_mut(i).and_then(Option::take)
-                && let Some(Some(p)) = slots_of.get_mut(parent) {
-                    p.children.insert(0, node);
-                }
+                && let Some(Some(p)) = slots_of.get_mut(parent)
+            {
+                p.children.insert(0, node);
+            }
         }
-        let mut tree: Vec<StepNode> =
-            slots_of.into_iter().zip(&parents).filter(|(_, p)| p.is_none()).filter_map(|(n, _)| n).collect();
+        let mut tree: Vec<StepNode> = slots_of.into_iter().zip(&parents).filter(|(_, p)| p.is_none()).filter_map(|(n, _)| n).collect();
         tree.push(loose);
         tree.retain_mut(prune);
         // What the file as a whole says.
         let duplicates: Vec<u64> =
             self.parse_warnings.iter().filter_map(|w| if let scx_p21::Warning::DuplicateId { id } = w { Some(*id) } else { None }).collect();
         if let Some(first) = duplicates.first() {
-            self.note(IssueKind::File, None, 0, format!("{} entity ids are defined twice (first #{first}); the first definitions were used", duplicates.len()));
+            self.note(
+                IssueKind::File,
+                None,
+                0,
+                format!("{} entity ids are defined twice (first #{first}); the first definitions were used", duplicates.len()),
+            );
         }
         for w in &imp.read.report.warnings {
             match w {
@@ -1075,11 +1081,8 @@ impl Reading {
                 .filter(|issue| matches!(issue.kind, IssueKind::NotImported | IssueKind::Refused))
                 .map(|issue| issue.detail.as_str())
                 .collect();
-            let why = if failures.is_empty() {
-                warnings.first().cloned().unwrap_or_else(|| "the file has no solids".into())
-            } else {
-                failures.join("; ")
-            };
+            let why =
+                if failures.is_empty() { warnings.first().cloned().unwrap_or_else(|| "the file has no solids".into()) } else { failures.join("; ") };
             return Err(KernelError::Failed(match body_index {
                 Some(index) => format!("STEP body_index {index} could not be imported ({why})"),
                 None => format!("STEP import: no bodies ({why})"),
@@ -1116,14 +1119,7 @@ impl Reading {
     /// (`scx_step::validation::check`). Bodies the file hides are not counted. Each body measured
     /// is taken back into its part's coordinates by the inverse of its instance's placement (so
     /// a placement that scales is undone too).
-    fn check_stated(
-        &mut self,
-        products: &scx_step::ProductTree,
-        world: &[M4],
-        slots: &[Slot],
-        made: &[Option<usize>],
-        bodies: &[ImportedBody],
-    ) {
+    fn check_stated(&mut self, products: &scx_step::ProductTree, world: &[M4], slots: &[Slot], made: &[Option<usize>], bodies: &[ImportedBody]) {
         use scx_step::validation::{Measured, PartBodies, PartItem, check, covered, read};
         let stated = read(&self.ex);
         if stated.is_empty() {
@@ -1300,9 +1296,7 @@ fn notes_said(b: &scx_step::Built) -> Vec<String> {
     }
     // A face turned and its shell turned back: a closed face (a whole torus bounded by its
     // seams alone) whose loops say no way round; the body is as the file wrote it.
-    let turned_back = b.notes.iter().any(|n| matches!(n, Note::TurnedShell { .. }))
-        && faces == b.faces.len()
-        && faces > 0;
+    let turned_back = b.notes.iter().any(|n| matches!(n, Note::TurnedShell { .. })) && faces == b.faces.len() && faces > 0;
     if turned_back {
         faces = 0;
     }
@@ -1643,7 +1637,6 @@ pub fn step_cache_alive() -> (usize, usize) {
     RECENT.lock().map(|c| c.iter().filter(|r| r.import.strong_count() > 0).fold((0, 0), |(n, b), r| (n + 1, b + r.key.1))).unwrap_or((0, 0))
 }
 
-
 /// Read a STEP file: its solids (as bodies, placed by the assembly structure) and the tree. scx
 /// checks each part as it builds it, healing a part its check faults when the preference says
 /// ([`crate::heals_tolerance_defects`]): what the check found is in the warnings.
@@ -1755,7 +1748,6 @@ impl StepReading {
         Ok(imp)
     }
 }
-
 
 #[cfg(test)]
 mod conic_tests;

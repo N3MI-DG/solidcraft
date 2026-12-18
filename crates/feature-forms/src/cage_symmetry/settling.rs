@@ -1,8 +1,8 @@
 //! Where the paired controls go.
 use super::Cage;
 use super::pairing::Pairing;
-use solidcraft_math::Ring;
 use crate::mirror_plane::MirrorPlane;
+use solidcraft_math::Ring;
 use solidcraft_math::Vec3Geom;
 use solidcraft_values::Vec3;
 
@@ -13,30 +13,17 @@ const APART: f64 = 2e-6;
 /// one stays, or both go to their mean. If that lies on the wrong side of the plane, the kept one
 /// has strayed; it is placed by its neighbours instead. An error counts the pairs that could not be
 /// placed, or all that strayed when the cage folds there.
-pub(super) fn settled(
-    cage: Cage<'_>,
-    plane: &MirrorPlane,
-    pairing: &Pairing,
-    kept: &[bool],
-) -> Result<Vec<Vec3>, usize> {
+pub(super) fn settled(cage: Cage<'_>, plane: &MirrorPlane, pairing: &Pairing, kept: &[bool]) -> Result<Vec<Vec3>, usize> {
     let position = |v: usize| cage.points.get(v).copied().unwrap_or(Vec3::ZERO);
     let placed = |v: usize, p: Vec3| {
-        if pairing.upper.get(v) == Some(&true) {
-            plane.height(p) > APART
-        } else {
-            plane.height(p) < -APART
-        }
+        if pairing.upper.get(v) == Some(&true) { plane.height(p) > APART } else { plane.height(p) < -APART }
     };
     let mut out = vec![None; cage.points.len()];
     let mut strays = Vec::new();
     let is_kept = |v: usize| kept.get(v) == Some(&true);
     let pairs = pairing.partners.iter().copied().enumerate();
     for (first, second) in pairs.filter(|(first, second)| first <= second) {
-        let [v, partner] = if is_kept(first) {
-            [first, second]
-        } else {
-            [second, first]
-        };
+        let [v, partner] = if is_kept(first) { [first, second] } else { [second, first] };
         let p = if v == partner {
             plane.project(position(v))
         } else if is_kept(partner) {
@@ -68,9 +55,7 @@ pub(super) fn settled(
         }
     }
     let placed = out.into_iter().enumerate();
-    let points: Vec<Vec3> = placed
-        .map(|(v, p)| p.unwrap_or_else(|| position(v)))
-        .collect();
+    let points: Vec<Vec3> = placed.map(|(v, p)| p.unwrap_or_else(|| position(v))).collect();
     if strayed > 0 && folded(cage, plane, &pairing.partners, &points) {
         return Err(strayed);
     }
@@ -89,12 +74,7 @@ fn spread(out: &mut [Option<Vec3>], plane: &MirrorPlane, [v, partner]: [usize; 2
 /// Where one `half` puts control `v`: moved as its neighbours in that half have to move to where they
 /// are settled. Of their moves the one nearest to all others counts, so one neighbour that was pulled
 /// away does not.
-fn beside(
-    out: &[Option<Vec3>],
-    pairing: &Pairing,
-    v: usize,
-    half: impl Fn(usize) -> Option<Vec3>,
-) -> Option<Vec3> {
+fn beside(out: &[Option<Vec3>], pairing: &Pairing, v: usize, half: impl Fn(usize) -> Option<Vec3>) -> Option<Vec3> {
     let moves: Vec<Vec3> = pairing
         .neighbours
         .get(v)?
@@ -118,10 +98,6 @@ fn folded(cage: Cage<'_>, plane: &MirrorPlane, partners: &[usize], after: &[Vec3
         // The image of a face runs around it the other way.
         let images = corners().rev().filter_map(|v| partners.get(v).copied());
         let now = area(after, &mut corners());
-        area(cage.points, &mut corners()).dot(now) < 0.0
-            && plane
-                .reflect_vector(area(cage.points, &mut images.into_iter()))
-                .dot(now)
-                < 0.0
+        area(cage.points, &mut corners()).dot(now) < 0.0 && plane.reflect_vector(area(cage.points, &mut images.into_iter())).dot(now) < 0.0
     })
 }
