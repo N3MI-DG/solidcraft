@@ -1703,13 +1703,15 @@ fn kept_body_rows_warn_as_the_published_scene_shows_each_body() {
     h.app.run("component.activate", json!({"component":0})).unwrap();
     let inner = h.app.session.occurrence_bodies(&[placed], false).unwrap().pop().unwrap();
     // Each kept row's warning: the top Bodies folder's "Top", the placement's only body.
-    let warnings = |h: &Harness| -> [Option<String>; 2] {
+    let named = |h: &Harness, name: &str| -> [Option<String>; 2] {
         let cache = h.app.tree.cache.as_ref().expect("the Browser keeps its rows");
-        let top = cache.root.folders[0].as_ref().expect("top bodies kept").entries().find(|e| e.key == "Top").expect("Top's row").defect.clone();
+        let top =
+            cache.root.folders[0].as_ref().expect("top bodies kept").entries().find(|e| e.key == name).expect("the top body's row").defect.clone();
         let node = cache.occurrences.get([placed].as_slice()).expect("the placement kept");
         let inner = node.folders[0].as_ref().expect("its bodies kept").entries().next().expect("its body's row").defect.clone();
         [top, inner].map(|tip| tip.and_then(|t| t.warning))
     };
+    let warnings = |h: &Harness| named(h, "Top");
     let model = |h: &Harness| std::sync::Arc::as_ptr(&h.app.session.model.state());
     let redraw = |h: &mut Harness| {
         h.app.viewport.key = 0;
@@ -1738,9 +1740,21 @@ fn kept_body_rows_warn_as_the_published_scene_shows_each_body() {
     h.app.run("parameters.change", json!({"name":"w","expression":"14 mm"})).unwrap();
     h.frames(2);
     drop(room);
+    assert_eq!(warnings(&h), [last_picture.clone(), last_picture.clone()], "drawn from their last pictures");
+    // t2 1218za: renamed, undone and redone in workspace frames, the published scene is kept and
+    // its record moves with the name before the Browser builds the row again: the kept row under
+    // each name still says it is the last picture.
+    let builds = h.app.viewport.scenes_built;
+    for (command, params, name) in
+        [("body.rename", json!({"body":"Top","name":"Lid"}), "Lid"), ("edit.undo", json!({}), "Top"), ("edit.redo", json!({}), "Lid")]
+    {
+        h.app.run(command, params).unwrap();
+        h.frames(2);
+        assert_eq!(h.app.viewport.scenes_built, builds, "{command} kept the published scene");
+        assert_eq!(named(&h, name), [last_picture.clone(), last_picture.clone()], "{command}: the kept rows");
+    }
     let evaluated = model(&h);
-    assert_eq!(warnings(&h), [last_picture.clone(), last_picture], "drawn from their last pictures");
     redraw(&mut h);
-    assert_eq!(warnings(&h), [None, None], "drawn from their new displays");
+    assert_eq!(named(&h, "Lid"), [None, None], "drawn from their new displays");
     assert_eq!(model(&h), evaluated, "the same worked-out design");
 }
