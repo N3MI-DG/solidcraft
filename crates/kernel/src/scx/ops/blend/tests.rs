@@ -321,9 +321,9 @@ fn a_distance_angle_refusal_names_the_largest_first_distance() {
     let angle = 80.0_f64.to_radians();
     for second in [crate::ChamferSide::Angle(angle), crate::ChamferSide::Distance(angle.det_tan())] {
         let e = imp::sides(&body, &picks, 1.0, second, false).unwrap_err();
-        let KernelError::TooLarge(text) = e else { panic!("{e:?}") };
+        let KernelError::TooLarge(text) = e.peeled() else { panic!("{e:?}") };
         if let crate::ChamferSide::Angle(_) = second {
-            let named = crate::named_fit(&text).unwrap();
+            let named = crate::named_fit(text).unwrap();
             assert!(named > 0.29 && named <= 0.3, "{text}");
         }
     }
@@ -617,7 +617,7 @@ fn a_fillet_too_large_for_its_faces_is_refused_as_too_large_not_unported() {
     let (b, ups) = slot();
     assert!(fillet(&b, &ups, 2.5, FilletTurn::Mitre).is_ok(), "2.5 mm rounds fit the 6 mm slot");
     let e = fillet(&b, &ups, 3.5, FilletTurn::Mitre).unwrap_err();
-    let KernelError::TooLarge(why) = &e else { panic!("{e:?}") };
+    let KernelError::TooLarge(why) = e.peeled() else { panic!("{e:?}") };
     let fit = crate::named_fit(why).unwrap();
     assert!(fit > 2.5 && fit <= 3.0 + 1e-6, "{why}");
     let words = e.to_string();
@@ -635,7 +635,7 @@ fn a_round_beside_a_face_narrowing_to_a_point_is_refused_in_scxs_words() {
     let (b, at) = boss_touching_its_block();
     let e = imp::blend(&b, "fillet", Kind::Round(FilletTurn::Mitre), &[at], &[1.0]).unwrap_err();
     let words = e.to_string();
-    assert!(matches!(e, KernelError::Refused(_)), "{e:?}");
+    assert!(matches!(e.peeled(), KernelError::Refused(_)), "{e:?}");
     assert!(words.starts_with("refused: the fillet cannot be built on the faces beside its edge: "), "{words}");
     assert!(words.contains("narrows to a point") && words.contains("(blend_face_closes_to_point)"), "{words}");
     assert!(!reads_as_missing(&words) && !words.contains("the operation failed"), "{words}");
@@ -652,7 +652,7 @@ fn a_round_beside_a_face_narrowing_to_a_point_is_refused_in_scxs_words() {
 fn every_held_blend_path_classifies_refusals_as_the_kernel_does() {
     use solidcraft_kernel_api::{BackendError, HeldBody};
     let k = crate::scx::ScxKernel;
-    let kind = |r: &std::result::Result<(), KernelError>| r.as_ref().err().map(std::mem::discriminant);
+    let kind = |r: &std::result::Result<(), KernelError>| r.as_ref().err().map(|e| std::mem::discriminant(e.peeled()));
     let held = |r: Option<std::result::Result<std::sync::Arc<dyn HeldBody>, BackendError>>| -> std::result::Result<(), KernelError> {
         r.expect("scx takes the blend").map(|_| ()).map_err(KernelError::from)
     };

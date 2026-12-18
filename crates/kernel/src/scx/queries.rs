@@ -494,6 +494,16 @@ pub(crate) fn mass(b: &ScxBody) -> Option<Result<HeldMass, BackendError>> {
 }
 
 pub(crate) fn check(b: &ScxBody, faces: Option<&[u64]>, rigor: Rigor) -> Option<Result<Validity, BackendError>> {
+    check_located(b, faces, rigor).map(|r| r.map(|(v, _)| v))
+}
+
+/// [`check`], with where its first failing finding is ([`crate::scx::findings::site`], decision
+/// 86): the face and edge by their index in `b`, without the body, which the caller holds.
+pub(crate) fn check_located(
+    b: &ScxBody,
+    faces: Option<&[u64]>,
+    rigor: Rigor,
+) -> Option<Result<(Validity, Option<crate::failure::location::Site>), BackendError>> {
     // The per-feature check is scx's `Scope::Feature`, every test but the face pairs; inside
     // `with_full_check` (save, STEP export) it is `Scope::Full` (the owner's ruling of
     // 2026-12-09). The rigor doesn't change the check. A check of some faces only is the whole
@@ -504,9 +514,9 @@ pub(crate) fn check(b: &ScxBody, faces: Option<&[u64]>, rigor: Rigor) -> Option<
         Ok(found) => found,
         Err(scx_check::CheckError::Cancelled) => return Some(Err(BackendError::Cancelled("scx check".into()))),
         // Out of budget: undecided, which passes with a warning.
-        Err(e) => return Some(Ok(Validity::Warned(format!("scx check undecided: {e:?}")))),
+        Err(e) => return Some(Ok((Validity::Warned(format!("scx check undecided: {e:?}")), None))),
     };
-    Some(Ok(validity(&found)))
+    Some(Ok(validity(b, &found)))
 }
 
 /// [`check`] of `b`, the result of a feature that started from `base`: scx's
@@ -515,16 +525,16 @@ pub(crate) fn check(b: &ScxBody, faces: Option<&[u64]>, rigor: Rigor) -> Option<
 /// is taken as `base` passed it, at its own feature's check). A gap `base` already had on an
 /// edge the feature left alone is not reported again. Inside `with_full_check` it is the full
 /// check, as [`check`]'s.
-pub(crate) fn check_edit(b: &ScxBody, base: &ScxBody) -> Result<Validity, BackendError> {
+pub(crate) fn check_edit(b: &ScxBody, base: &ScxBody) -> Result<(Validity, Option<crate::failure::location::Site>), BackendError> {
     if crate::validation::full_check() {
-        return check(b, None, Rigor::Certified).unwrap_or(Ok(Validity::Valid));
+        return check_located(b, None, Rigor::Certified).unwrap_or(Ok((Validity::Valid, None)));
     }
     let found = match with_cx(|cx| scx_check::check_edit(&b.body, &base.body, cx, scx_check::Scope::Feature)) {
         Ok(found) => found,
         Err(scx_check::CheckError::Cancelled) => return Err(BackendError::Cancelled("scx check".into())),
-        Err(e) => return Ok(Validity::Warned(format!("scx check undecided: {e:?}"))),
+        Err(e) => return Ok((Validity::Warned(format!("scx check undecided: {e:?}")), None)),
     };
-    Ok(validity(&found))
+    Ok(validity(b, &found))
 }
 
 /// The first word of a finding's debug form: its kind (`FacesCross`).
@@ -546,16 +556,18 @@ fn finding_line(f: &scx_check::Finding) -> String {
 /// What SolidCraft makes of scx's findings (the swap's ruling): definite findings fail, one
 /// per line as `Kind: detail`; a vertex that is not manifold alone, and anything undecided,
 /// pass with a warning naming them.
-fn validity(found: &scx_check::Findings) -> Validity {
+///
+/// With the place of the first failing finding ([`crate::scx::findings::site`]).
+fn validity(b: &ScxBody, found: &scx_check::Findings) -> (Validity, Option<crate::failure::location::Site>) {
     let lines = |list: &[String]| list.iter().map(|d| format!("{}: {d}", kind(d))).collect::<Vec<_>>().join("\n");
     let definite: Vec<String> = found.list.iter().map(finding_line).collect();
     let undecided: Vec<String> = found.undecided.iter().map(|u| format!("{u:?}")).collect();
     let failing: Vec<String> = definite.iter().filter(|d| kind(d) != "VertexNotManifold").cloned().collect();
-    if !failing.is_empty() {
-        return Validity::Invalid(lines(&failing));
+    if let Some((f, _)) = found.list.iter().zip(&definite).find(|(_, d)| kind(d) != "VertexNotManifold") {
+        return (Validity::Invalid(lines(&failing)), Some(crate::scx::findings::site(b, f)));
     }
     if definite.is_empty() && undecided.is_empty() {
-        return Validity::Valid;
+        return (Validity::Valid, None);
     }
     let mut warn = Vec::new();
     if !definite.is_empty() {
@@ -564,7 +576,7 @@ fn validity(found: &scx_check::Findings) -> Validity {
     if !undecided.is_empty() {
         warn.push(format!("{} undecided:\n{}", undecided.len(), lines(&undecided)));
     }
-    Validity::Warned(format!("scx check {}", warn.join("\n")))
+    (Validity::Warned(format!("scx check {}", warn.join("\n"))), None)
 }
 
 /// The faces of `b` (indices, in order) whose records are not proved: a face, or an edge or

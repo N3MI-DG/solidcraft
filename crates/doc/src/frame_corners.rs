@@ -429,6 +429,7 @@ fn meetings(segments: &[(String, Vec3, Vec3)]) -> Vec<(Vec3, Vec<(usize, bool)>)
 pub fn corner_error(p: Vec3, what: &str) -> DocError {
     let r = |c: f64| (c * 100.0).round() / 100.0 + 0.0;
     DocError::Invalid(format!("Corner at ({}, {}, {}) is {what}", r(p.x), r(p.y), r(p.z)))
+        .at(crate::kernel::failure::location::Site::at([p.x, p.y, p.z]))
 }
 
 /// Member `m`'s end at `corner`: (m, at_start).

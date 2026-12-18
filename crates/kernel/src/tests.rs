@@ -589,7 +589,7 @@ const SLOT_FULL_ROUND: f64 = 3200.0 - 600.0 + 20.0 * 18.0 * (1.0 - PI / 4.0);
 /// ([`slotted_block`]), refused at 3.5, where it finds 3, the half-round floor.
 #[test]
 fn fillet_max_finds_the_largest_radius_that_works() {
-    let too_large = |b: &Body, edges: &[Vec3], r: f64| matches!(fillet(b, edges, r), Err(KernelError::TooLarge(_)));
+    let too_large = |b: &Body, edges: &[Vec3], r: f64| matches!(fillet(b, edges, r).map_err(|e| e.into_parts().0), Err(KernelError::TooLarge(_)));
     // Two concave rounds in a 6 mm slot: up to 3 (a half-round floor); past that neither ball fits.
     let (b, floor) = slotted_block();
     assert!(too_large(&b, &floor, 3.5));
@@ -600,7 +600,7 @@ fn fillet_max_finds_the_largest_radius_that_works() {
     // No edge there: the fillet's own error, not a smaller radius (only a refusal as too large
     // narrows the search).
     let e = fillet(&b, &[Vec3::new(500.0, 0.0, 5.0)], 1.0).unwrap_err();
-    assert!(!matches!(e, KernelError::TooLarge(_)), "{e}");
+    assert!(!matches!(e.peeled(), KernelError::TooLarge(_)), "{e}");
     assert_eq!(fillet_max(&b, &[Vec3::new(500.0, 0.0, 5.0)], 1.0, FilletTurn::Mitre).unwrap_err().to_string(), e.to_string());
 }
 
@@ -614,7 +614,7 @@ fn reduced_rounds_of_a_thin_tube_start_from_the_size_the_refusal_names() {
     let bore = cylinder(Vec3::new(0.0, 0.0, -1.0), Vec3::Z, 4.0, 12.0).unwrap();
     let tube = boolean(&outer, &bore, BoolOp::Cut).unwrap().unwrap();
     let edges = [Vec3::new(5.0, 0.0, 0.0), Vec3::new(4.0, 0.0, 0.0)];
-    let Err(KernelError::TooLarge(why)) = fillet(&tube, &edges, 1.0) else { panic!("R1 on both rims of a 1 mm wall") };
+    let Err(KernelError::TooLarge(why)) = fillet(&tube, &edges, 1.0).map_err(|e| e.into_parts().0) else { panic!("R1 on both rims of a 1 mm wall") };
     let hint = named_fit(&why);
     assert_eq!(hint, Some(0.5), "{why}");
     let search = fillet_max_why(&tube, &edges, 1.0, FilletTurn::Auto, hint).unwrap();

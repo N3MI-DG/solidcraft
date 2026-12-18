@@ -80,6 +80,11 @@ impl From<KernelError> for BackendError {
             // back keeps its words as a failure (main's).
             KernelError::Stopped(m) => BackendError::Failed(m),
             KernelError::ContactUndecided(m) => BackendError::ContactUndecided(m),
+            // The same error, with where it is (decision 86).
+            KernelError::Located(l) => {
+                let crate::LocatedError { error, at } = *l;
+                BackendError::from(error).at(at.located())
+            }
             other => {
                 let words = bare_words(&other);
                 if other.to_string().starts_with("invalid input: ") { BackendError::Invalid(words) } else { BackendError::Failed(words) }
@@ -113,6 +118,11 @@ impl From<BackendError> for KernelError {
             | BackendError::InvalidResult(m)
             | BackendError::Failed(m)
             | BackendError::Exchange(m) => KernelError::Failed(m),
+            // The same error, with where it is (decision 86).
+            BackendError::Located(l) => {
+                let (e, at) = *l;
+                KernelError::from(e).at(at)
+            }
         }
     }
 }

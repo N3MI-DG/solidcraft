@@ -616,7 +616,7 @@ fn placed_edge<'a>(
     let body = st.body(body).filter(|body| !body.body.is_mesh()).ok_or_else(|| DocError::reselect(name))?;
     let frame = doc.path_transform(doc.model_body_component(body), path).ok_or_else(|| DocError::reselect(name))?;
     let frame = doc.model_body_offset(body).map_or(frame, |offset| crate::mat_mul(&frame, offset));
-    let hit = crate::name_lookup::locate_edge(body, name, at).map_err(|_| DocError::reselect(name))?;
+    let hit = crate::name_lookup::locate_edge(body, name, at).map_err(|_| crate::failure_location::reselect_at(name, at, Some(&body.body)))?;
     Ok((body, frame, hit))
 }
 
@@ -1801,7 +1801,7 @@ fn touched<'a>(ctx: &Ctx<'a>, g: &GeoRef) -> Result<Touched<'a>> {
 fn touched_surface<'a>(ctx: &Ctx<'a>, g: &GeoRef) -> Result<Touched<'a>> {
     let GeoRef::Face { at, name: Some(n), .. } = g else { return touched(ctx, g) };
     match touched(ctx, g) {
-        Err(DocError::Reselect { .. }) => {
+        Err(e) if matches!(e.peeled(), DocError::Reselect { .. }) => {
             let hit = crate::name_lookup::merged_surface_face(ctx.st, n, *at)
                 .or_else(|| crate::name_lookup::whole_again_surface_face(ctx.st, n, *at))
                 .or_else(|| crate::name_lookup::coplanar_level_face(ctx.st, n, *at))

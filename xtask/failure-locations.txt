@@ -1,0 +1,29 @@
+# Functions whose messages say a point without its place (cargo xtask failure-locations).
+# `<file>:<function> [helper|helper-crate] <why>`, one per line; the list only shrinks.
+# A `helper` formats a point for its callers: a message that calls it says a point too.
+crates/doc/src/sheet_surface_convert.rs:at helper Convert to Sheet's point words: its callers below say points through it
+crates/kernel/src/text.rs:point_text helper-crate formats a point for a message; each caller makes its error with `.at(..)`
+crates/engine/src/cmd/frame_cope.rs:export a cope template's printed datum labels (origin, axis, seam direction), not a failure
+crates/engine/src/selection_context.rs:point3 the selection's description for an agent: a picked point, not a failure
+crates/kernel/src/lib.rs:fold_words KernelError::WallFolds's words; its `at` is the error's data (KernelError::location)
+crates/ui-egui/src/sketch_tools.rs:center_label the Mass Center marker's label, not a failure
+crates/ui-egui/src/snap_wake.rs:label a snapped point's label in an input, not a failure
+crates/ui-egui/src/viewport.rs:analysis_legend_data a surface analysis legend's direction, not a failure
+crates/ui-egui/src/viewport_details.rs:axis a details readout's vector, not a failure
+crates/ui-egui/src/viewport_status.rs:direction the status bar's direction readout, not a failure
+crates/cadmpeg/src/validation.rs:check an import's validation warning (ImportReport text), no place in the report yet: follow-up
+crates/doc/src/midsurface.rs:edge_in_round_wall a Midsurface report note (text in the report), no place in the report yet: follow-up
+crates/doc/src/midsurface.rs:free_pair a Midsurface report note (text in the report), no place in the report yet: follow-up
+crates/doc/src/midsurface.rs:pair_of a Midsurface report note (text in the report), no place in the report yet: follow-up
+crates/doc/src/midsurface.rs:edge_block a Midsurface report note (text in the report), no place in the report yet: follow-up
+crates/doc/src/midsurface.rs:drafted_pair a Midsurface report note (text in the report), no place in the report yet: follow-up
+crates/doc/src/sheet_surface_convert.rs:read_surfaces Convert to Sheet's errors and notes say points through `at`: not converted yet, follow-up
+crates/doc/src/sheet_surface_convert.rs:settle Convert to Sheet's errors and notes say points through `at`: not converted yet, follow-up
+crates/doc/src/sheet_surface_convert.rs:unrelieved Convert to Sheet's notes say points through `at`: not converted yet, follow-up
+crates/engine/src/cmd/open_saved_model.rs:moved_edge why a saved result is not reused (a log reason), not a failure
+crates/engine/src/cmd/open_saved_model.rs:moved_vertex why a saved result is not reused (a log reason), not a failure
+crates/engine/src/cmd/open_saved_model.rs:changed_face why a saved result is not reused (a log reason), not a failure
+crates/engine/src/cmd/sheet.rs:settle_side a command's parameter error (EngineError::BadParams), not a feature failure
+crates/io/src/lib.rs:mesh_topology_note an export's note on the mesh written (reply text), not a feature failure
+crates/kernel/src/iges_in.rs:closed an IGES import warning (ImportReport text), no place in the report yet: follow-up
+crates/kernel/src/scx/ops/blend/refusal.rs:sorted BreaksThrough's words; its `at` is placed from the variant's field (scx::ops::blend::site)

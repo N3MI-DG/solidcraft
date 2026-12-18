@@ -6592,10 +6592,15 @@ pub(crate) fn error_rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog
                 Some(FilletRefusal::InField) => None,
                 None => Some(detail.clone()),
             };
-            let (mut apply_fit, mut copy, mut repair, mut report) = (false, false, false, false);
+            let (mut apply_fit, mut copy, mut repair, mut report, mut show_where) = (false, false, false, false, false);
             let mut fields = Vec::new();
             if let Some(message) = &msg {
                 fields.push(Field::content("error", Content::Error(message)).with_help(&detail));
+            }
+            // The preview's refusal names where it is: the view marks it, and this frames it
+            // (decision 86).
+            if d.error.is_none() && app.preview.error_location.is_some() {
+                fields.push(Field::action("show_failure", tr!("ui.failure_show_where"), true, &mut show_where).target("dialog:show_failure"));
             }
             let fit_label = fit.as_ref().map(|size| tr!("ui.fillet_use_fit_size", size = size));
             if let Some(label) = fit_label.as_ref().filter(|_| single_radius) {
@@ -6620,6 +6625,9 @@ pub(crate) fn error_rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog
                 fields.push(Field::action("issue", "Create Issue…", true, &mut report).target("dialog:create_issue"));
             }
             let rect = render_region(ui, fields);
+            if show_where {
+                crate::failure_marker::zoom_to_shown(app);
+            }
             if copy {
                 ui.ctx().copy_text(error.clone());
             }

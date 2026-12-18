@@ -159,7 +159,10 @@ pub fn offset_tool(b: &Body, faces: Option<&[Vec3]>, distance: f64, round: Optio
                             chosen.push(f);
                         }
                     }
-                    _ => return Err(KernelError::Invalid(format!("no face of the tool at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z))),
+                    _ => {
+                        return Err(KernelError::Invalid(format!("no face of the tool at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z))
+                            .at(crate::failure::location::Site::at([p.x, p.y, p.z])));
+                    }
                 }
             }
             let chosen = crate::offset::with_same_surface(&healed, &chosen);

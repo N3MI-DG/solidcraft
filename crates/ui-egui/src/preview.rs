@@ -287,15 +287,19 @@ type Job = Result<Built, String>;
 pub(crate) struct WorkerResult {
     job: Job,
     unretried: bool,
+    /// Where the refusal is, in the world, when the failed feature's result names a place
+    /// ([`PreviewState::error_location`]).
+    location: Option<Box<solidcraft_engine::kernel::FailureLocation>>,
 }
 
 impl WorkerResult {
     fn settled(job: Job) -> Self {
-        Self { job, unretried: false }
+        Self { job, unretried: false, location: None }
     }
 
     fn err(error: solidcraft_engine::EngineError) -> Self {
-        Self { unretried: error.is_unretried(), job: Err(error.to_string()) }
+        let location = error.failure_location().cloned().map(Box::new);
+        Self { unretried: error.is_unretried(), job: Err(error.to_string()), location }
     }
 }
 
@@ -430,6 +434,9 @@ pub struct PreviewState {
     pub sketches: Vec<SketchPreview>,
     /// Why the current inputs don't make a feature (nothing is previewed then).
     pub error: Option<String>,
+    /// Where `error` is, in the world, when the failed feature's result names a place: the view
+    /// marks it ([`crate::failure_marker`], decision 86). Read only while `error` stands.
+    pub error_location: Option<Box<solidcraft_engine::kernel::FailureLocation>>,
     /// What the previewed feature warns of while it builds (see [`Built::warning`]).
     pub warning: Option<String>,
     /// A preview is being computed.
@@ -708,6 +715,7 @@ impl PreviewState {
         self.polled = None;
         self.dropped_refusal = None;
         self.error = None;
+        self.error_location = None;
         self.plugin_view = None;
         self.warning = None;
         self.applied = None;
@@ -991,7 +999,10 @@ impl PreviewState {
                     // worker. Show completed joint/distance results from the same setup, and tools
                     // built for inputs since changed, then compute the latest. Errors still require
                     // an exact key.
+                    let located = outcome.job.is_err();
                     self.apply(k, outcome.job);
+                    // The place of this refusal; a built result has none.
+                    self.error_location = outcome.location.filter(|_| located && self.error.is_some());
                     if k != key {
                         if !self.flange_corners.is_empty() || !self.flange_faces.is_empty() {
                             self.shown_key = None;
@@ -1598,7 +1609,9 @@ fn spawn(pv: &mut PreviewState, key: u64, scratch: Session, cmds: Vec<(String, V
     if outcome.unretried && !certify {
         pv.certify_retry = Some(key);
     } else {
+        let located = outcome.job.is_err();
         pv.apply(key, outcome.job);
+        pv.error_location = outcome.location.filter(|_| located && pv.error.is_some());
     }
 }
 
@@ -1714,8 +1727,8 @@ fn compute_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors) -> Wor
         );
     }
     // Joints and drives move occurrences: shown on the placed model.
-    if let Some(job) = crate::dialogs_assembly::world_preview(s, cmds, colors) {
-        return WorkerResult::settled(job);
+    if let Some((job, location)) = crate::dialogs_assembly::world_preview_placed(s, cmds, colors) {
+        return WorkerResult { location, ..WorkerResult::settled(job) };
     }
     if let Some(p) = mirror_of(cmds) {
         return compute_mirror_outcome(s, p, colors);
@@ -1732,7 +1745,7 @@ fn compute_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors) -> Wor
                 unretried = e.is_unretried();
                 b.error = Some(e.to_string());
             }
-            WorkerResult { job: Ok(b), unretried }
+            WorkerResult { job: Ok(b), unretried, location: None }
         }
         None => compute_whole_outcome(s, cmds, colors, &[]),
     }
@@ -1743,6 +1756,13 @@ fn compute_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors) -> Wor
 /// the view draws it unchanged. It is drawn where the view shows it, placed through its
 /// component's occurrence (#29475): the model's own frame drew the joined body of a part turned
 /// in the assembly upright beside it. Without components the world is the model.
+/// Tests: where the worker's refusal of `cmds` is, as the preview worker computes it.
+#[cfg(test)]
+pub(crate) fn worker_location(s: &Session, cmds: &[(String, Value)], colors: Colors) -> (bool, Option<Box<solidcraft_engine::kernel::FailureLocation>>) {
+    let outcome = compute_candidate(s, cmds, colors, false, None, None);
+    (outcome.job.is_err(), outcome.location)
+}
+
 #[cfg(test)]
 pub(crate) fn compute_whole(s: &Session, cmds: &[(String, Value)], colors: Colors, lit: &[String]) -> Job {
     compute_whole_outcome(s, cmds, colors, lit).job
@@ -3825,7 +3845,7 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel::<WorkerResult>();
         pv.running = Some((1, rx));
         pv.poll_at(1, Some(42), 100.0);
-        tx.send(WorkerResult { job: Err("fast failed".into()), unretried: true }).unwrap();
+        tx.send(WorkerResult { job: Err("fast failed".into()), unretried: true, location: None }).unwrap();
         pv.poll_at(1, Some(42), 150.0);
         assert_eq!(pv.certify_retry, Some(1), "unretried fast refusal schedules a certified retry");
         assert!(pv.error.is_none(), "no premature refusal shown before certified retry");
@@ -3857,7 +3877,7 @@ mod tests {
         let (tx3, rx3) = std::sync::mpsc::channel::<WorkerResult>();
         pv.running = Some((3, rx3));
         pv.running_certified = true;
-        tx3.send(WorkerResult { job: Err("certified failed".into()), unretried: true }).unwrap();
+        tx3.send(WorkerResult { job: Err("certified failed".into()), unretried: true, location: None }).unwrap();
         pv.poll_at(3, Some(42), 600.0);
         assert_eq!(pv.certify_retry, None);
         assert_eq!(pv.error.as_deref(), Some("certified failed"));

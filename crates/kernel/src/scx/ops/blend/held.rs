@@ -273,12 +273,10 @@ fn nearest_vertex(b: &ScxBody, at: Vec3) -> Result<VertexId, BackendError> {
     }
     let size = (0..3).map(|i| (hi[i] - lo[i]).det_powi(2)).sum::<f64>().sqrt();
     let reach = if size.is_finite() { size * 0.05 + 1e-3 } else { 1e-3 };
-    pts.iter()
-        .map(|(v, q)| (q.distance(p), *v))
-        .filter(|(d, _)| *d <= reach)
-        .min_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|(_, v)| v)
-        .ok_or_else(|| BackendError::Invalid(format!("no corner near the setback point ({:.3}, {:.3}, {:.3})", at.x, at.y, at.z)))
+    pts.iter().map(|(v, q)| (q.distance(p), *v)).filter(|(d, _)| *d <= reach).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, v)| v).ok_or_else(|| {
+        BackendError::Invalid(format!("no corner near the setback point ({:.3}, {:.3}, {:.3})", at.x, at.y, at.z))
+            .at(crate::failure::location::Site::at([at.x, at.y, at.z]).into())
+    })
 }
 
 pub(crate) fn fillet_setback(k: &ScxKernel, body: &dyn HeldBody, edges: &[Vec3], radius: f64, setbacks: &[(Vec3, f64)]) -> Option<Made> {
@@ -316,7 +314,8 @@ fn setback_on_scx(body: &dyn HeldBody, edges: &[Vec3], radius: f64, setbacks: &[
                 return Err(unported(
                     Gap::OpenCorners,
                     format!("setting back the corner at ({:.3}, {:.3}, {:.3}): not every edge meeting it is rounded", at.x, at.y, at.z),
-                ));
+                )
+                .at(crate::failure::location::Site::at([at.x, at.y, at.z]).into()));
             }
             for e in at_corner {
                 asked_setbacks.push(SetBack { edge: e, vertex: Some(v), distance: Length::from_mm(distance) });

@@ -13,6 +13,7 @@
 pub(crate) mod held;
 mod imp;
 mod refusal;
+mod site;
 #[cfg(test)]
 mod tests;
 
@@ -183,7 +184,12 @@ fn chamfer_size(size: scx_brep::op::ChamferSize) -> String {
 pub(crate) fn unhonoured(before: &scx_brep::Brep, what: &str, warnings: &[scx_brep::op::Warning]) -> Vec<EdgeId> {
     use scx_brep::op::{NotHonoured, WarningKind};
     let at = |v: VertexId| {
-        before.vertex(v).map(|v| v.point()).map_or_else(|| "a corner".to_string(), |p| format!("({:.3}, {:.3}, {:.3})", p.x, p.y, p.z))
+        before.vertex(v).map(|v| v.point()).map_or_else(
+            || "a corner".to_string(),
+            |p| {
+                crate::validation::warned_at(format!("({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), crate::failure::location::Site::at([p.x, p.y, p.z]))
+            },
+        )
     };
     let mut taken = Vec::new();
     for w in warnings {
@@ -207,7 +213,14 @@ pub(crate) fn unhonoured(before: &scx_brep::Brep, what: &str, warnings: &[scx_br
                 None => format!("the {what}: a setback along an edge that is not rounded was not used"),
             },
             NotHonoured::CornerAtLarger { by, asked, built } => {
-                let edge = |e: EdgeId| scx_bodyq::edge_middle(before, e).map_or_else(|| "an edge".to_string(), |p| format!("the edge at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z));
+                let edge = |e: EdgeId| {
+                    scx_bodyq::edge_middle(before, e).map_or_else(
+                        || "an edge".to_string(),
+                        |p| {
+                            crate::validation::warned_at(format!("the edge at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), crate::failure::location::Site::at([p.x, p.y, p.z]))
+                        },
+                    )
+                };
                 let picked = match w.entity {
                     scx_brep::Entity::Edge(e) => edge(e),
                     _ => "an edge".to_string(),
@@ -220,7 +233,9 @@ pub(crate) fn unhonoured(before: &scx_brep::Brep, what: &str, warnings: &[scx_br
             }
             NotHonoured::ChamferOnStraightSection { asked, built, .. } => {
                 let edge = match w.entity {
-                    scx_brep::Entity::Edge(e) => scx_bodyq::edge_middle(before, e).map(|p| format!("({:.3}, {:.3}, {:.3})", p.x, p.y, p.z)),
+                    scx_brep::Entity::Edge(e) => scx_bodyq::edge_middle(before, e).map(|p| {
+                        crate::validation::warned_at(format!("({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), crate::failure::location::Site::at([p.x, p.y, p.z]))
+                    }),
                     _ => None,
                 };
                 chamfer_built_at(edge.as_deref().unwrap_or("an edge"), &chamfer_size(built), &chamfer_size(asked))

@@ -1,0 +1,147 @@
+//! The view's mark of where an operation failed (decision 86, #34569).
+
+use std::time::Duration;
+
+use serde_json::json;
+use solidcraft_engine::Sel;
+use solidcraft_engine::doc::{FeatureKind, FilletOverflow, Operation, Position, point_expr};
+use solidcraft_engine::kernel::{FailureLocation, LocatedEntity};
+use solidcraft_values::Vec3;
+
+use super::*;
+use crate::scenario::Harness;
+
+/// A 104 x 64 x 42 box from (-52, -32, 0), hollowed 2 mm from the inside and open at the bottom,
+/// then a round of radius 7 of the outer top edge at y = 32, z = 42, named "Round": all in a part
+/// placed `shift` from the design's origin. In the yz section the round's arc, centred at
+/// (32 - 7, 42 - 7), uncovers the hollow's top corner (30, 40) (it does past r = 4 + 2√2), so the
+/// kernel refuses it, naming where its face breaks into the hollow.
+fn refused_round_in_a_part(h: &mut Harness, shift: [f64; 3]) -> u64 {
+    let doc = h.app.session.doc_mut();
+    let component = doc.add_component(Some("Case"), 0).unwrap();
+    let placed = doc.occurrences.iter_mut().find(|o| o.component == component).unwrap();
+    placed.transform = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [shift[0], shift[1], shift[2], 1.0]];
+    let solid = |corner: Vec3, [l, w, h]: [f64; 3], operation| FeatureKind::Box {
+        corner: point_expr(corner),
+        length: l.to_string().into(),
+        width: w.to_string().into(),
+        height: h.to_string().into(),
+        operation,
+        centred: false,
+        turn: None,
+    };
+    let round = FeatureKind::Fillet {
+        faces: Vec::new(),
+        edges: vec![Position(Vec3::new(0.0, 32.0, 42.0))],
+        radius: "7".into(),
+        body: None,
+        style: Default::default(),
+        fit: Default::default(),
+        corner: Default::default(),
+        setbacks: Vec::new(),
+        turn: Default::default(),
+        tangent_chain: true,
+        edge_radii: Vec::new(),
+        overflow: FilletOverflow::RollPast,
+    };
+    let mut last = 0;
+    for kind in [
+        solid(Vec3::new(-52.0, -32.0, 0.0), [104.0, 64.0, 42.0], Operation::NewBody),
+        solid(Vec3::new(-50.0, -30.0, -1.0), [100.0, 60.0, 41.0], Operation::Cut),
+        round,
+    ] {
+        last = doc.add_feature(kind, None).unwrap();
+        doc.feature_mut(last).unwrap().component = component;
+    }
+    doc.feature_mut(last).unwrap().name = "Round".into();
+    h.app.session.refresh();
+    h.app.fit_view();
+    h.frames(3);
+    last
+}
+
+/// The marked point is where the round's face breaks into the hollow: the R7 arc (centred at
+/// y = 25, z = 35 in the section) crosses the hollow's top face z = 40 at y = 25 + √(7² − 5²) =
+/// 25 + √24, in the part, moved by the part's placement `shift`, within the box's length.
+fn assert_marked_where_the_wall_opens(marked: &Marked, shift: [f64; 3]) {
+    let [x, y, z] = marked.location.point.expect("a marked point");
+    let opens = 25.0 + 24.0_f64.sqrt();
+    assert!((y - shift[1] - opens).abs() < 1e-9 && (z - shift[2] - 40.0).abs() < 1e-9 && (x - shift[0]).abs() <= 52.0, "{:?}", marked.location.point);
+}
+
+/// A failed feature selected in the History is marked where it failed, in the world: inside a part
+/// placed 100 mm along x and 5 down, the mark moves with the part, and the view draws it.
+#[test]
+fn a_selected_failed_feature_in_a_moved_part_is_marked_where_the_part_is() {
+    let mut h = Harness::new();
+    let shift = [100.0, 0.0, -5.0];
+    let round = refused_round_in_a_part(&mut h, shift);
+    assert!(h.app.session.model.result(round).is_some_and(|r| r.error.is_some()), "the round is refused");
+    assert!(shown(&h.app).is_none(), "nothing is marked before the feature is picked");
+    h.app.session.selection = vec![Sel::Feature { id: round }];
+    h.frames(2);
+    let marked = shown(&h.app).expect("the failed round is marked");
+    assert!(!marked.warning);
+    assert_marked_where_the_wall_opens(&marked, shift);
+    assert!(crate::scenario::handle_at("failure_marker").is_some(), "the view draws the mark");
+}
+
+/// A feature window whose preview fails marks where it fails: the edit of the refused round, in
+/// the moved part, marks the same world point, and "Show where it failed" frames it.
+#[test]
+fn a_failed_preview_is_marked_at_its_world_point() {
+    let mut h = Harness::new();
+    let shift = [100.0, 0.0, -5.0];
+    refused_round_in_a_part(&mut h, shift);
+    h.step(&json!({"call": "ui.editFeature", "params": {"feature": "Round"}})).unwrap();
+    let began = std::time::Instant::now();
+    while h.app.preview.busy || h.app.preview.error.is_none() {
+        h.frame();
+        assert!(began.elapsed() < Duration::from_secs(300), "no refusal came: {:?}", h.app.preview.error);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let marked = shown(&h.app).unwrap_or_else(|| {
+        let cmds = h.app.dialog.as_ref().map(|d| crate::dialogs::apply_commands(&h.app, d));
+        let direct = cmds.as_ref().and_then(|c| c.as_ref().ok()).map(|c| {
+            (
+                h.app.session.preview(c).err().map(|e| format!("{e:?}")),
+                crate::preview::worker_location(&h.app.session.scratch(), c, crate::preview::colors(&h.app)),
+            )
+        });
+        panic!("the refused preview is not marked: {:?}, at {:?}; commands {cmds:?}; previewed {direct:?}", h.app.preview.error, h.app.preview.error_location)
+    });
+    assert!(!marked.warning);
+    assert_marked_where_the_wall_opens(&marked, shift);
+    h.frames(2);
+    assert!(crate::scenario::handle_at("failure_marker").is_some(), "the view draws the mark");
+    let before = h.app.cam;
+    zoom_to_shown(&mut h.app);
+    h.frames(40);
+    let [x, y, z] = marked.location.point.unwrap_or_default();
+    let target = h.app.cam.target;
+    let near = |a: f64, b: f64| (a - b).abs() < 5.0;
+    assert!(near(target.x, x) && near(target.y, y) && near(target.z, z), "the view frames the point: {target:?} from {:?}", before.target);
+}
+
+/// A located place made of `lines` alone, as an edge or a face names it.
+fn line_through(a: [f64; 3], b: [f64; 3]) -> LocatedEntity {
+    LocatedEntity { lines: vec![vec![a, [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (a[2] + b[2]) / 2.0], b]], ..LocatedEntity::default() }
+}
+
+/// An edge-only place is marked at its edge's middle point.
+#[test]
+fn an_edge_only_place_is_marked_on_its_edge() {
+    let h = Harness::new();
+    let proj = crate::viewport::projection(&h.app, Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0)));
+    let edge = FailureLocation { edge: Some(line_through([0.0; 3], [10.0, 0.0, 0.0])), ..FailureLocation::default() };
+    assert_eq!(anchor(&edge, &proj), proj.to_screen(Vec3::new(5.0, 0.0, 0.0)));
+}
+
+/// A face-only place is marked on its outline.
+#[test]
+fn a_face_only_place_is_marked_on_its_outline() {
+    let h = Harness::new();
+    let proj = crate::viewport::projection(&h.app, Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0)));
+    let face = FailureLocation { face: Some(line_through([0.0, 0.0, 30.0], [0.0, 20.0, 30.0])), ..FailureLocation::default() };
+    assert_eq!(anchor(&face, &proj), proj.to_screen(Vec3::new(0.0, 10.0, 30.0)));
+}

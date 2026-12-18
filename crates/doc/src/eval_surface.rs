@@ -1945,19 +1945,25 @@ fn round_the_seam(sewn: &Traced, round: SeamBlend<'_>) -> Result<Traced> {
 /// Whether `e` says a blend does not build (too large, or failed in the kernel), as opposed to a
 /// bad parameter, a cancelled evaluation or anything else, which no seam is to blame for.
 fn does_not_fit(e: &DocError) -> bool {
-    matches!(e, DocError::Kernel(kernel::KernelError::TooLarge(_) | kernel::KernelError::Failed(_)))
+    matches!(e.peeled(), DocError::Kernel(k) if matches!(k.peeled(), kernel::KernelError::TooLarge(_) | kernel::KernelError::Failed(_)))
         && !kernel::watch::cancelled()
 }
 
 /// `e` with its reason reworded by `say`, of the same kind (a refusal as too large stays one, so
 /// what reads its largest fit still finds it; a failure stays a failure, in the new words).
 fn reworded(e: DocError, say: impl FnOnce(&str) -> String) -> DocError {
-    match e {
+    // Reworded, it keeps where it is (decision 86).
+    let (e, at) = e.into_parts();
+    let said = match e {
         DocError::Kernel(kernel::KernelError::TooLarge(why)) => DocError::Kernel(kernel::KernelError::TooLarge(say(&why))),
         DocError::Kernel(failed @ kernel::KernelError::Failed(_)) => {
             DocError::Kernel(kernel::KernelError::Failed(say(&failed.failed_words().unwrap_or_default())))
         }
         other => DocError::Invalid(say(&other.to_string())),
+    };
+    match at {
+        Some(at) => said.at(at),
+        None => said,
     }
 }
 
@@ -1983,7 +1989,7 @@ fn seam_that_does_not_fit(sewn: &kernel::Body, round: SeamBlend<'_>, seams: &[Ve
         match round(sewn, std::slice::from_ref(seam)) {
             Ok(_) => {}
             Err(alone) if does_not_fit(&alone) => {
-                let alone = match alone {
+                let alone = match alone.into_parts().0 {
                     DocError::Kernel(kernel::KernelError::TooLarge(why)) => kernel::without_fit_note(&why),
                     DocError::Kernel(failed @ kernel::KernelError::Failed(_)) => {
                         kernel::without_fit_note(&failed.failed_words().unwrap_or_default())

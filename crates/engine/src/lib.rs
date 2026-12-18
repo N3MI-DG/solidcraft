@@ -227,17 +227,43 @@ impl EngineError {
     /// The error a failed feature's result reports: internal when the kernel caught a panic,
     /// with the kernel call's code when the result has one and whether a fast preview skipped
     /// its certified retry (#29568).
-    pub(crate) fn of_feature(r: &solidcraft_doc::FeatureResult, error: String) -> EngineError {
+    /// Where it failed is kept too, in the world of `doc` (decision 86).
+    pub(crate) fn of_feature(
+        doc: &solidcraft_doc::Document,
+        st: &solidcraft_doc::ModelState,
+        r: &solidcraft_doc::FeatureResult,
+        error: String,
+    ) -> EngineError {
         if r.internal {
             return EngineError::Internal(String::new(), error);
         }
+        let location = solidcraft_doc::failure_location::in_world(doc, st, r).map(Box::new);
         match &r.error_code {
             Some(code) => {
                 failure_codes::note(&error, code);
-                EngineError::Feature(Box::new(FeatureFailure { error, code: Some(code.clone()), unretried: r.unretried }))
+                EngineError::Feature(Box::new(FeatureFailure { error, code: Some(code.clone()), unretried: r.unretried, location }))
             }
-            None if r.unretried => EngineError::Feature(Box::new(FeatureFailure { error, code: None, unretried: true })),
+            None if r.unretried || location.is_some() => {
+                EngineError::Feature(Box::new(FeatureFailure { error, code: None, unretried: r.unretried, location }))
+            }
             None => EngineError::Other(error),
+        }
+    }
+    /// A failed feature's error in its words alone ([`EngineError::Other`]'s, without the kernel
+    /// call's code), keeping where it failed, in the world of `doc`, when its result names a place
+    /// (decision 86).
+    pub(crate) fn located_words(doc: &solidcraft_doc::Document, st: &solidcraft_doc::ModelState, r: &solidcraft_doc::FeatureResult, error: String) -> EngineError {
+        match solidcraft_doc::failure_location::in_world(doc, st, r) {
+            Some(at) => EngineError::Feature(Box::new(FeatureFailure { error, code: None, unretried: false, location: Some(Box::new(at)) })),
+            None => EngineError::Other(error),
+        }
+    }
+    /// Where the failure is, in the world, when a failed feature's result names a place
+    /// ([`EngineError::Feature`], decision 86).
+    pub fn failure_location(&self) -> Option<&solidcraft_kernel::FailureLocation> {
+        match self {
+            EngineError::Feature(f) => f.location.as_deref(),
+            _ => None,
         }
     }
     /// The stable code of the kernel call this error was made from, when it was made from one: a
@@ -273,6 +299,8 @@ pub struct FeatureFailure {
     pub code: Option<solidcraft_kernel::ErrorCode>,
     /// Whether this refusal came from a fast preview run that was not retried certified (#29568).
     pub unretried: bool,
+    /// Where it failed, in the world, when the feature's result names a place (decision 86).
+    pub location: Option<Box<solidcraft_kernel::FailureLocation>>,
 }
 impl From<serde_json::Error> for EngineError {
     fn from(e: serde_json::Error) -> Self {
@@ -7947,7 +7975,7 @@ impl Session {
                 if let Some(r) = self.model.result(fid)
                     && let Some(e) = r.error.clone()
                 {
-                    return Err(EngineError::of_feature(r, e));
+                    return Err(EngineError::of_feature(&self.doc, &self.model.state(), r, e));
                 }
             }
         }

@@ -406,12 +406,12 @@ fn draft_refused(b: &Body, e: scx_local::LocalError) -> KernelError {
         LocalError::Refused(LocalRefusal::Draft(DraftRefusal::BreaksThrough { through: Some(t), .. })) => {
             use crate::blend::trimmed_mm;
             KernelError::Invalid(format!(
-                "draft: the drafted face would cut through the face at ({}, {}, {}), which reaches at least {} mm past it without meeting it (a hole's or pocket's wall near the side); a draft only extends or trims the faces around the drafted face: use a smaller draft angle, or move that face farther from the drafted one",
-                trimmed_mm(t.at.x),
-                trimmed_mm(t.at.y),
-                trimmed_mm(t.at.z),
-                trimmed_mm(t.depth)
-            ))
+                    "draft: the drafted face would cut through the face at ({}, {}, {}), which reaches at least {} mm past it without meeting it (a hole's or pocket's wall near the side); a draft only extends or trims the faces around the drafted face: use a smaller draft angle, or move that face farther from the drafted one",
+                    trimmed_mm(t.at.x),
+                    trimmed_mm(t.at.y),
+                    trimmed_mm(t.at.z),
+                    trimmed_mm(t.depth)
+                )).at(crate::failure::location::Site::at([t.at.x, t.at.y, t.at.z]))
         }
         LocalError::Refused(_) => KernelError::Invalid(format!("draft: {e}")),
         LocalError::Stopped => KernelError::Failed("draft: cancelled".into()),

@@ -2730,8 +2730,10 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(e) = s.take_deferred_edit_error() {
         return Err(EngineError::Other(e));
     }
-    if let Some(e) = s.model.result(id).and_then(|r| r.error.clone()) {
-        return Err(EngineError::Other(e));
+    if let Some(r) = s.model.result(id)
+        && let Some(e) = r.error.clone()
+    {
+        return Err(EngineError::located_words(&s.doc, &s.model.state(), r, e));
     }
     if let Some(sources) = copy_sources {
         let _ = super::features::copy_keeps_appearance_for(s, id, &sources, Some(&previous_copy_sources), cmd);
@@ -5487,7 +5489,7 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
             trial.doc_mut().marker = marker;
             if let Some(res) = trial.model.result(id) {
                 if let Some(e) = res.error.clone() {
-                    return Err(EngineError::of_feature(res, e));
+                    return Err(EngineError::of_feature(&trial.doc, &trial.model.state(), res, e));
                 }
                 blend_warning = res.warning.clone();
             }
@@ -5499,7 +5501,7 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     {
         // A blend's only build is this one: its failure is the constructor's, with its code.
         // Preserve `unretried` for any feature so a live preview can retry certified (#29568).
-        return Err(if blend || res.unretried { EngineError::of_feature(res, e) } else { EngineError::Other(e) });
+        return Err(if blend || res.unretried { EngineError::of_feature(&trial.doc, &trial.model.state(), res, e) } else { EngineError::located_words(&trial.doc, &trial.model.state(), res, e) });
     }
     // What this edit rebuilt: the trial computed the edited feature and the features after it. The
     // session's evaluation below only takes those results from what the trial kept, so its own

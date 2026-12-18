@@ -49,10 +49,9 @@ fn picked(b: &ScxBody, points: &[Vec3]) -> Result<Vec<FaceId>, BackendError> {
     let reach = 2.0 * (body.size() * 1e-3 + 1e-6);
     let mut chosen: Vec<usize> = Vec::new();
     for &p in points {
-        let f = body
-            .face_within(p, reach)
-            .map_err(|e| BackendError::Failed(format!("scx picks: {e}")))?
-            .ok_or_else(|| BackendError::Invalid(format!("no face at ({}, {}, {})", p.x, p.y, p.z)))?;
+        let f = body.face_within(p, reach).map_err(|e| BackendError::Failed(format!("scx picks: {e}")))?.ok_or_else(|| {
+            BackendError::Invalid(format!("no face at ({}, {}, {})", p.x, p.y, p.z)).at(crate::failure::location::Site::at([p.x, p.y, p.z]).into())
+        })?;
         if !chosen.contains(&f) {
             chosen.push(f);
         }
@@ -169,10 +168,10 @@ pub(crate) fn transform_face(
         let body = &b.as_body();
         // One face, not widened: solidcore's transform face moves the face picked alone.
         let reach = 2.0 * (body.size() * 1e-3 + 1e-6);
-        let i = body
-            .face_within(at, reach)
-            .map_err(|e| BackendError::Failed(format!("scx picks: {e}")))?
-            .ok_or_else(|| BackendError::Invalid(format!("no face at ({}, {}, {})", at.x, at.y, at.z)))?;
+        let i = body.face_within(at, reach).map_err(|e| BackendError::Failed(format!("scx picks: {e}")))?.ok_or_else(|| {
+            BackendError::Invalid(format!("no face at ({}, {}, {})", at.x, at.y, at.z))
+                .at(crate::failure::location::Site::at([at.x, at.y, at.z]).into())
+        })?;
         let face = b.ids().faces.get(i).copied().ok_or_else(|| BackendError::Failed(format!("scx picks: face {i} is not the body's")))?;
         let turn = angle != 0.0;
         let shift = translate.x != 0.0 || translate.y != 0.0 || translate.z != 0.0;

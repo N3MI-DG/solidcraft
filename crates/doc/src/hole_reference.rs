@@ -186,7 +186,7 @@ pub fn circle_frame(st: &ModelState, at: Vec3, dir: Vec3, edge: (Vec3, Option<&s
     let b = body_for(st, at, &[p]).ok_or_else(|| DocError::Invalid("no body at the hole for its reference circle".into()))?;
     let size = b.body.size().max(1e-9);
     let index = match name.filter(|n| !n.is_empty()) {
-        Some(n) => crate::naming::locate_edge(b, n, p).map_err(|_| DocError::reselect(n))?.edge,
+        Some(n) => crate::naming::locate_edge(b, n, p).map_err(|_| crate::failure_location::reselect_at(n, p, Some(&b.body)))?.edge,
         None => {
             let reach = if exact { (size * 1e-2).max(1e-3) } else { size * 0.25 };
             match b.body.nearest_edge(p, reach) {
@@ -274,7 +274,7 @@ fn to_polyline(p: Vec3, e: &[Vec3]) -> f64 {
 fn find_edge(b: &ModelBody, m: &Mesh, k: usize, p: Vec3, name: Option<&str>, exact: bool) -> Result<(Vec3, Vec3, usize)> {
     let size = b.body.size().max(1e-9);
     let by_name = match name.filter(|n| !n.is_empty()) {
-        Some(n) => Some(crate::naming::locate_edge(b, n, p).map_err(|_| DocError::reselect(n))?.edge),
+        Some(n) => Some(crate::naming::locate_edge(b, n, p).map_err(|_| crate::failure_location::reselect_at(n, p, Some(&b.body)))?.edge),
         None => None,
     };
     let i = match by_name {

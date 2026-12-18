@@ -428,6 +428,7 @@ pub use eval_geometry::has_rectangular_trim;
 pub use eval_geometry::trimmed_guides;
 pub use faces_solid::solid_from_faces;
 pub use failure::ErrorCode;
+pub use failure::location::{FailureLocation, LocatedEntity};
 pub use fair::FairCurve;
 pub use fair::FairNet;
 pub use fair::FairOptions;
@@ -1015,6 +1016,9 @@ pub use validation::kept_check_intact;
 pub use validation::not_recordable;
 pub use validation::take_check_warnings;
 pub use validation::take_feature_notices;
+pub use validation::take_warning_places;
+pub use validation::warned_at;
+pub use validation::warning_at;
 pub use validation::take_export_provenance;
 pub use validation::validating;
 pub use validation::validating_recorded;
@@ -1096,6 +1100,20 @@ pub enum KernelError {
     /// circle, ...), as scx states it: the caller words it for the construct asked.
     #[error("invalid input: {0}")]
     Datum(crate::datum::DatumRefusal),
+    /// Another error with where it is: the point, edge and face it names (decision 86,
+    /// [`KernelError::at`]), in the same words. A caller that reads the error's kind reads
+    /// [`KernelError::peeled`]; the place travels with the error wherever it goes.
+    #[error("{}", .0.error)]
+    Located(Box<LocatedError>),
+}
+
+/// An error with where it is ([`KernelError::Located`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LocatedError {
+    /// The error.
+    pub error: KernelError,
+    /// Where it is, its shapes sampled when asked for ([`KernelError::location`]).
+    pub at: failure::location::Placed,
 }
 
 /// The words of [`KernelError::WallFolds`] after "invalid input: ". A largest wall that rounds
@@ -1169,10 +1187,78 @@ impl<T: Cause + ?Sized> Cause for &T {
 }
 
 impl KernelError {
+    /// This error with where it is (decision 86): the point, edge and face of `at`, in the same
+    /// words. A place it carries already comes first; `at` fills in what that one lacks. A caught
+    /// panic or a stop has no place; an empty `at` changes nothing.
+    #[must_use]
+    pub fn at(self, at: impl Into<failure::location::Placed>) -> KernelError {
+        let at = at.into();
+        match self {
+            e @ (KernelError::Internal(_) | KernelError::Stopped(_)) => e,
+            e if at.is_empty() => e,
+            KernelError::Located(l) => {
+                let LocatedError { error, at: was } = *l;
+                KernelError::Located(Box::new(LocatedError { error, at: was.or(at) }))
+            }
+            error => KernelError::Located(Box::new(LocatedError { error, at })),
+        }
+    }
+
+    /// Where this error is, when it names a place: the place it carries
+    /// ([`KernelError::Located`]), or the point a fold names ([`KernelError::WallFolds`]).
+    #[must_use]
+    pub fn location(&self) -> Option<failure::location::FailureLocation> {
+        match self {
+            KernelError::Located(l) => Some(l.at.located()),
+            KernelError::WallFolds { at: Some(p), .. } => Some(failure::location::FailureLocation { point: Some(*p), ..Default::default() }),
+            _ => None,
+        }
+    }
+
+    /// Whether it carries a place ([`KernelError::Located`]), without sampling its shapes.
+    #[must_use]
+    pub fn is_located(&self) -> bool {
+        matches!(self, KernelError::Located(_))
+    }
+
+    /// The error itself, without the place it carries: what a caller reads its kind from.
+    #[must_use]
+    pub fn peeled(&self) -> &KernelError {
+        match self {
+            KernelError::Located(l) => l.error.peeled(),
+            e => e,
+        }
+    }
+
+    /// The error itself and the place it carries.
+    #[must_use]
+    pub fn into_parts(self) -> (KernelError, Option<failure::location::Placed>) {
+        match self {
+            KernelError::Located(l) => {
+                let LocatedError { error, at } = *l;
+                let (error, inner) = error.into_parts();
+                (error, Some(inner.map_or_else(|| at.clone(), |i| at.clone().or(i))))
+            }
+            e => (e, None),
+        }
+    }
+
+    /// The error made by `f` from this one without its place, keeping the place.
+    #[must_use]
+    pub fn map_peeled(self, f: impl FnOnce(KernelError) -> KernelError) -> KernelError {
+        match self.into_parts() {
+            (e, Some(at)) => f(e).at(at),
+            (e, None) => f(e),
+        }
+    }
+
     /// The operation's failure ([`KernelError::Failed`]) with `words` said after its own. Any other
     /// error as it is ([`failure::and_said`] also extends a refusal of the input or the size).
     #[must_use]
     pub fn failed_and(self, words: &str) -> KernelError {
+        if matches!(self, KernelError::Located(_)) {
+            return self.map_peeled(|e| e.failed_and(words));
+        }
         match self {
             KernelError::Failed(m) => KernelError::Failed(m + words),
             KernelError::Stopped(m) => KernelError::Stopped(m + words),
@@ -1191,7 +1277,7 @@ impl KernelError {
     /// a smaller size) reads all four alike.
     #[must_use]
     pub fn failed_or_refused(&self) -> bool {
-        matches!(self, KernelError::Failed(_) | KernelError::Refused(_) | KernelError::Unsupported(_) | KernelError::Unported { .. })
+        matches!(self.peeled(), KernelError::Failed(_) | KernelError::Refused(_) | KernelError::Unsupported(_) | KernelError::Unported { .. })
     }
 
     /// A kernel step's failure, `context` before its cause: a caught panic stays an internal
@@ -1208,7 +1294,7 @@ impl KernelError {
     /// ([`KernelError::Failed`]), and the whole words of the others
     /// [`KernelError::failed_or_refused`] takes. `None` for any other error.
     pub fn failed_words(&self) -> Option<String> {
-        match self {
+        match self.peeled() {
             KernelError::Failed(m) | KernelError::Stopped(m) => Some(m.clone()),
             e if e.failed_or_refused() => Some(e.to_string()),
             _ => None,
@@ -1217,7 +1303,7 @@ impl KernelError {
 
     /// The largest fitting size in mm named by a [`KernelError::TooLarge`] refusal, if any.
     pub fn largest_fit(&self) -> Option<f64> {
-        match self {
+        match self.peeled() {
             KernelError::TooLarge(why) => blend::named_fit(why),
             _ => None,
         }
@@ -1225,7 +1311,7 @@ impl KernelError {
 
     /// The typed largest fitting size named by a [`KernelError::TooLarge`] refusal, if any.
     pub fn blend_fit(&self) -> Option<BlendFit> {
-        match self {
+        match self.peeled() {
             KernelError::TooLarge(why) => blend::named_blend_fit(why),
             _ => None,
         }

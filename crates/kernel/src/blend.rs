@@ -346,7 +346,7 @@ pub fn fillet_g2(body: &Body, edges: &[Vec3], radius: f64) -> Result<Body> {
 /// `blend` as for [`concave_overflow_round`].
 pub(crate) fn or_carried_on(plain: Result<Body>, body: &Body, edges: &[Vec3], reach: f64, blend: impl Fn(&Body) -> Result<Body>) -> Result<Body> {
     match (plain, edges) {
-        (Err(e), [pick]) if matches!(e, KernelError::TooLarge(_)) || e.failed_or_refused() => {
+        (Err(e), [pick]) if matches!(e.peeled(), KernelError::TooLarge(_)) || e.failed_or_refused() => {
             concave_overflow_round(body, *pick, reach, blend)?.ok_or(e)
         }
         (Err(e), [_, _, ..]) if loop_may_carry(&e) => concave_loop_round(body, edges, reach, blend)?.ok_or(e),
@@ -404,7 +404,7 @@ pub fn fillet_removing(body: &Body, edges: &[Vec3], radius: f64, turn: FilletTur
     body.require_brep("fillet")?;
     match fillet_carrying(body, edges, radius, turn) {
         Err(e) if stopped() => Err(stopped_error(e)),
-        Err(e) if edges.len() > 1 && (matches!(e, KernelError::TooLarge(_)) || e.failed_or_refused()) => {
+        Err(e) if edges.len() > 1 && (matches!(e.peeled(), KernelError::TooLarge(_)) || e.failed_or_refused()) => {
             if crate::watch::cancelled() {
                 return Err(crate::watch::cancelled_error("fillet"));
             }
@@ -422,7 +422,7 @@ fn fillet_carrying(body: &Body, edges: &[Vec3], radius: f64, turn: FilletTurn) -
         Err(e) if stopped() => Err(stopped_error(e)),
         // Just past the largest round that fits, the kernel may fail it as an operation rather
         // than size it as too large, as with the chamfer ([`chamfer_carrying_face`]).
-        Err(e) if matches!(e, KernelError::TooLarge(_)) || e.failed_or_refused() => match edges {
+        Err(e) if matches!(e.peeled(), KernelError::TooLarge(_)) || e.failed_or_refused() => match edges {
             [pick] => {
                 if crate::watch::cancelled() {
                     return Err(crate::watch::cancelled_error("fillet"));
@@ -610,7 +610,7 @@ fn or_refused<T>(e: KernelError, instead: impl FnOnce() -> Result<Option<T>>) ->
 /// cause may lie elsewhere (a rollover at a notch beside the foot, which carrying the face on
 /// would build over).
 fn loop_may_carry(e: &KernelError) -> bool {
-    matches!(e, KernelError::TooLarge(_))
+    matches!(e.peeled(), KernelError::TooLarge(_))
 }
 
 /// A concave round of a closed loop of edges round a boss standing on a flat face (its foot),
@@ -625,7 +625,7 @@ fn loop_may_carry(e: &KernelError) -> bool {
 /// are checked as they are built whatever the evaluation checks.
 fn concave_loop_round(body: &Body, picks: &[Vec3], reach: f64, blend: impl Fn(&Body) -> Result<Body>) -> Result<Option<Body>> {
     match crate::validation::validating(crate::Validation::EachStep, || carried_on_loop(body, picks, reach, blend)).0 {
-        Err(e @ KernelError::Unported { .. }) => {
+        Err(e) if matches!(e.peeled(), KernelError::Unported { .. }) => {
             log::debug!("fillet: a closed loop round a boss's foot not carried on: {e}");
             Ok(None)
         }
@@ -1014,10 +1014,10 @@ fn setbacks_reach(body: &Body, edges: &[Vec3], radius: f64, setbacks: &[(Vec3, f
             // The pin's words (kernel-solidcore `SetbackTooShort { rails_cross }`): the least by
             // its number, whether or not it equals the radius, so the dialog's flag reads it.
             return Err(KernelError::Invalid(format!(
-                "the setback must be more than {shown} mm at the corner ({:.3}, {:.3}, {:.3}): the rounds' contact lines meet {shown} mm from it along its edges, \
+                    "the setback must be more than {shown} mm at the corner ({:.3}, {:.3}, {:.3}): the rounds' contact lines meet {shown} mm from it along its edges, \
                  and the corner's patch starts past that",
-                p.x, p.y, p.z
-            )));
+                    p.x, p.y, p.z
+                )).at(crate::failure::location::Site::at([p.x, p.y, p.z])));
         }
     }
     Ok(())
@@ -1140,9 +1140,9 @@ fn g2_corners(body: &Body, edges: &[Vec3], radius: f64, setbacks: &[(Vec3, f64)]
         let p = point(*v).ok_or_else(|| KernelError::Failed("fillet: a vertex reference".into()))?;
         if rounded < around.len() {
             return Err(unsupported(&format!(
-                "a G2 corner at ({:.3}, {:.3}, {:.3}) where an edge is not rounded (the corner is set back, and scx sets back only a corner where every edge is)",
-                p.x, p.y, p.z
-            )));
+                    "a G2 corner at ({:.3}, {:.3}, {:.3}) where an edge is not rounded (the corner is set back, and scx sets back only a corner where every edge is)",
+                    p.x, p.y, p.z
+                )).at(crate::failure::location::Site::at([p.x, p.y, p.z])));
         }
         corners.push(p);
     }
@@ -1165,6 +1165,7 @@ fn g2_corners(body: &Body, edges: &[Vec3], radius: f64, setbacks: &[(Vec3, f64)]
                     "the setback at ({:.3}, {:.3}, {:.3}) names no G2 corner (a vertex where three or more rounded edges meet)",
                     p.x, p.y, p.z
                 ))
+                .at(crate::failure::location::Site::at([p.x, p.y, p.z]))
             })?;
         if let Some(slot) = distance.get_mut(k) {
             *slot = *d;
@@ -1506,7 +1507,7 @@ fn largest_that_fits_within(size: f64, hint: Option<f64>, blend: impl Fn(f64) ->
                     None
                 };
             }
-            Err(e) if matches!(e, KernelError::TooLarge(_)) || e.failed_or_refused() => {
+            Err(e) if matches!(e.peeled(), KernelError::TooLarge(_)) || e.failed_or_refused() => {
                 // The initial midpoint can fail below a working band. Keep the upper
                 // interval for exploration, as with an unvalidated estimate. Its width
                 // fits in 14 bits, within the remaining calls' initial cap of 2^21.
@@ -1518,7 +1519,7 @@ fn largest_that_fits_within(size: f64, hint: Option<f64>, blend: impl Fn(f64) ->
                     failed_hint = true;
                 }
                 climb = None;
-                if let KernelError::TooLarge(why) = &e {
+                if let KernelError::TooLarge(why) = e.peeled() {
                     next_hint = named_fit(why).and_then(|est| lead(est, n as f64 * q));
                 }
                 if smallest_refused.as_ref().is_none_or(|(at, _)| n as f64 * q < *at) {
@@ -1555,7 +1556,8 @@ pub fn fillet_max_each(body: &Body, edges: &[Vec3], radius: f64, turn: FilletTur
     let mut searches = 0;
     for g in &groups {
         let pts: Vec<Vec3> = g.iter().filter_map(|i| edges.get(*i).copied()).collect();
-        let r = match fillet_turning(body, &pts, radius, turn) {
+        let (tried, at) = crate::failure::location::set_apart(fillet_turning(body, &pts, radius, turn));
+        let r = match tried {
             Ok(_) => continue,
             Err(KernelError::TooLarge(why)) if searches < MAX_SEARCHES => {
                 searches += 1;
@@ -1565,7 +1567,7 @@ pub fn fillet_max_each(body: &Body, edges: &[Vec3], radius: f64, turn: FilletTur
                 }
             }
             Err(KernelError::TooLarge(_)) => return one(),
-            Err(e) => return Err(e),
+            Err(e) => return crate::failure::location::placed_again(Err(e), at),
         };
         for i in g {
             if let Some(x) = radii.get_mut(*i) {
@@ -1573,10 +1575,11 @@ pub fn fillet_max_each(body: &Body, edges: &[Vec3], radius: f64, turn: FilletTur
             }
         }
     }
-    match fillet_each(body, edges, &radii, turn) {
+    let (each, at) = crate::failure::location::set_apart(fillet_each(body, edges, &radii, turn));
+    match each {
         Ok(b) => Ok(Some((radii, b))),
         Err(KernelError::TooLarge(_)) => one(),
-        Err(e) => Err(e),
+        Err(e) => crate::failure::location::placed_again(Err(e), at),
     }
 }
 
@@ -1781,7 +1784,7 @@ pub fn chamfer_carrying_face(body: &Body, edges: &[Vec3], distance: f64) -> Resu
     match (chamfer(body, edges, distance), edges) {
         // Just past the largest that fits, the kernel may fail the chamfer as an operation rather
         // than size it as too large; the error kinds say no more than that.
-        (Err(e), _) if matches!(e, KernelError::TooLarge(_)) || e.failed_or_refused() => {
+        (Err(e), _) if matches!(e.peeled(), KernelError::TooLarge(_)) || e.failed_or_refused() => {
             if let [pick] = edges
                 && let Some(b) = concave_overflow_round(body, *pick, distance, |carried| chamfer(carried, &[*pick], distance))?
             {
@@ -1809,7 +1812,7 @@ pub fn chamfer_sides_carrying_face(body: &Body, edges: &[Vec3], d1: f64, side: C
     match (chamfer_sides(body, edges, d1, side, flip), edges) {
         // As the equal chamfer: past its face scx refuses it as too large, and just past the
         // largest that fits it may fail it as an operation.
-        (Err(e), [pick]) if matches!(e, KernelError::TooLarge(_)) || e.failed_or_refused() => {
+        (Err(e), [pick]) if matches!(e.peeled(), KernelError::TooLarge(_)) || e.failed_or_refused() => {
             // Deliberate: where the first face cannot be told, scx's refusal stands.
             let Some(first) = first_face_normal(body, *pick, flip) else { return Err(e) };
             // The reach sizes only the slab the flat face is carried on as (four times the
@@ -2152,10 +2155,19 @@ fn convex_at(rec: &Faces, e: usize, v: u32) -> Option<bool> {
 /// ending on the round it runs into); where it can't, [`with_continuation`] says why.
 pub(crate) fn unfinished_chain(body: &Body, picks: &[Vec3], edges: &[usize], hidden: &[bool]) -> Result<Option<Vec3>> {
     let rec = Faces::of(body)?;
-    let at = |i: usize| picks.get(i).map(|p| format!("({:.3}, {:.3}, {:.3})", p.x, p.y, p.z)).unwrap_or_default();
+    // The pick's point and the edge it picked, as the refusal's place (decision 86).
+    let at = |i: usize, e: usize| {
+        picks.get(i).map(|p| {
+            let site = crate::failure::location::Site { point: Some(*p), edge: Some(e), body: Some(body.clone()), ..Default::default() };
+            crate::failure::location::place(format!("({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), site)
+        })
+    };
     for (i, &e) in edges.iter().enumerate() {
         if smooth_join(&rec, e)? {
-            return Err(KernelError::Invalid(format!("the edge at {} is smooth: its faces meet tangentially, so there is nothing to round", at(i))));
+            let (words, place) = at(i, e).unwrap_or_default();
+            return Err(
+                KernelError::Invalid(format!("the edge at {words} is smooth: its faces meet tangentially, so there is nothing to round")).at(place)
+            );
         }
     }
     let mut seeds: Vec<usize> = Vec::new();
@@ -2173,17 +2185,28 @@ pub(crate) fn unfinished_chain(body: &Body, picks: &[Vec3], edges: &[usize], hid
 pub(crate) fn with_continuation(e: KernelError, next: Option<Vec3>) -> KernelError {
     let Some(p) = next else { return e };
     let code = crate::failure::code_for(&e);
-    let why = format!(
-        " (a picked edge continues tangentially into the edge at ({:.3}, {:.3}, {:.3}), which is not blended with it, and the blend \
+    let (why, place) = crate::failure::location::place(
+        format!(
+            " (a picked edge continues tangentially into the edge at ({:.3}, {:.3}, {:.3}), which is not blended with it, and the blend \
          cannot end there: with tangent propagation on, tangent_chain: true, its tangent chain is blended as one)",
-        p.x, p.y, p.z
+            p.x, p.y, p.z
+        ),
+        crate::failure::location::Site::at([p.x, p.y, p.z]),
     );
     let error = match e {
+        e @ KernelError::Located(_) => e.map_peeled(|e| match e {
+            KernelError::Invalid(m) => KernelError::Invalid(m + &why),
+            e if e.failed_or_refused() => e.failed_and(&why),
+            KernelError::TooLarge(m) => KernelError::TooLarge(m + &why),
+            e => e,
+        }),
         KernelError::Invalid(m) => KernelError::Invalid(m + &why),
         e if e.failed_or_refused() => e.failed_and(&why),
         KernelError::TooLarge(m) => KernelError::TooLarge(m + &why),
         e => e,
     };
+    // Where the edge it runs into is, where the refusal names no place of its own.
+    let error = if error.is_located() { error } else { error.at(place) };
     crate::failure::remember(error, code)
 }
 
@@ -4359,7 +4382,7 @@ mod tests {
         let e = fillet(&case, &[top], 7.0).unwrap_err();
         // Test change (round 26, solidcorex step 4: outcomes, not the pin's words; was re-pinned
         // to them by 42c2a33b10): the refusal is the TooLarge kind, read from the typed error.
-        assert!(matches!(e, KernelError::TooLarge(_)), "{e}");
+        assert!(matches!(e.peeled(), KernelError::TooLarge(_)), "{e}");
         // The typed fit (`KernelError::blend_fit`) is the radius the round builds at: the radius
         // it opens at, 4 + 2 sqrt2, less the fit margin. The margin is scx's FIT_MARGIN (1000)
         // accuracies of the round's rails (scx-blend room.rs `BreaksThrough::fit`); the block's
@@ -4404,7 +4427,7 @@ mod tests {
         assert!(fillet(&case, &[top, inside], 7.0).is_ok());
         assert!(fillet_each(&case, &[top, inside], &[13.8, 7.0], FilletTurn::Mitre).is_ok());
         let e = fillet_each(&case, &[top, inside], &[13.9, 7.0], FilletTurn::Mitre).unwrap_err();
-        assert!(matches!(e, KernelError::TooLarge(_)), "{e}");
+        assert!(matches!(e.peeled(), KernelError::TooLarge(_)), "{e}");
     }
 
     #[test]

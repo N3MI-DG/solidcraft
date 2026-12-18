@@ -1587,6 +1587,7 @@ fn no_free_edge(doc: &Document, st: &ModelState, body: &Option<crate::BodyName>,
                 "pick one on the sheet"
             };
             DocError::Invalid(format!("no free edge of the sheet lies at ({:.3}, {:.3}, {:.3}): {hint}", p.x, p.y, p.z))
+                .at(crate::kernel::failure::location::Site::at([p.x, p.y, p.z]))
         }
         None => DocError::Invalid("pick a free edge of the sheet".into()),
     }
@@ -2181,9 +2182,11 @@ pub(super) fn sheet_eval(
             let several = picks.len() > 1;
             // Each edge's error names it, among several.
             let named = |k: usize| {
-                move |e: DocError| match e {
-                    DocError::Invalid(m) if several => DocError::Invalid(format!("edge {}: {m}", k + 1)),
-                    e => e,
+                move |e: DocError| {
+                    e.map_peeled(|e| match e {
+                        DocError::Invalid(m) if several => DocError::Invalid(format!("edge {}: {m}", k + 1)),
+                        e => e,
+                    })
                 }
             };
             // Every flange is added before any corner is closed: a flange on a wall's end edge
@@ -2311,7 +2314,13 @@ pub(super) fn sheet_eval(
             // The corners on the outside of a bend that stay open (#20720): each pair of bends is
             // met once, so each corner once.
             for at in open {
-                append_warning(warning, format!("the flanges at ({:.3}, {:.3}, {:.3}) {}", at.x, at.y, at.z, crate::OUTSIDE_BEND_OPEN));
+                append_warning(
+                    warning,
+                    crate::kernel::warned_at(
+                        format!("the flanges at ({:.3}, {:.3}, {:.3}) {}", at.x, at.y, at.z, crate::OUTSIDE_BEND_OPEN),
+                        crate::kernel::failure::location::Site::at([at.x, at.y, at.z]),
+                    ),
+                );
             }
             let made: Vec<usize> = made.into_iter().flatten().collect();
             sk.clear_of_neighbours(&made)?;
@@ -2493,13 +2502,16 @@ pub(super) fn sheet_eval(
                 if back.iter().any(|&s| s > 1e-9) {
                     append_warning(
                         warning,
-                        format!(
-                            "the hem on the edge at ({:.3}, {:.3}, {:.3}) {} ({:.3} mm short of the edge's end)",
-                            p.0.x,
-                            p.0.y,
-                            p.0.z,
-                            crate::HEM_STOPS_AT_BEND,
-                            back[0].max(back[1])
+                        crate::kernel::warned_at(
+                            format!(
+                                "the hem on the edge at ({:.3}, {:.3}, {:.3}) {} ({:.3} mm short of the edge's end)",
+                                p.0.x,
+                                p.0.y,
+                                p.0.z,
+                                crate::HEM_STOPS_AT_BEND,
+                                back[0].max(back[1])
+                            ),
+                            crate::kernel::failure::location::Site::at([p.0.x, p.0.y, p.0.z]),
                         ),
                     );
                 }
@@ -3609,7 +3621,8 @@ pub(super) fn surface_corner_graze_refused(f: &Feature, st: &ModelState, targets
                     "the cut passes {near:.1e} mm from a corner of `{}` at ({:.4}, {:.4}, {:.4}): nearer than the model's tolerance ({reach:.1e} mm) \
                      but not through it, so it can't be built as drawn. Draw the cut through the corner, or at least {reach:.1e} mm from it",
                     sk.body, p.x, p.y, p.z
-                )));
+                ))
+                .at(crate::kernel::failure::location::Site::at([p.x, p.y, p.z])));
             }
         }
     }

@@ -1932,6 +1932,7 @@ impl Model {
                 name: f.name.clone(),
                 error: None,
                 error_code: None,
+                location: None,
                 internal: false,
                 warning: None,
                 import_report: None,
@@ -2179,6 +2180,7 @@ impl Model {
                 name: f.name.clone(),
                 error: error.filter(|_| failed),
                 error_code: error_code.filter(|_| failed),
+                location: None,
                 internal: false,
                 warning: r.get("warning").map(|w| text(Some(w))).transpose()?,
                 import_report: r
@@ -2606,6 +2608,7 @@ fn cache_adopted_result(
     let whole = CachedEval {
         error: None,
         error_code: None,
+        location: None,
         warning: crate::eval::without_retained_notes(r.warning.clone()),
         import_report: r.import_report.clone(),
         repair: r.repair.clone(),

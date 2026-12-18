@@ -54,7 +54,7 @@ fn a_setback_off_the_rounded_corner_is_refused_or_noted() {
     assert!((m.volume - plain.volume).abs() < 1e-9 * plain.volume, "{} vs {}", m.volume, plain.volume);
     assert_eq!((m.faces, m.edges, m.vertices), (plain.faces, plain.edges, plain.vertices));
     let whole = corner_case(Some(20.0));
-    assert!(matches!(whole, Err(KernelError::TooLarge(_))), "{:?}", whole.map(|b| crate::measure(&b).map(|m| m.volume)));
+    assert!(matches!(whole.as_ref().map_err(KernelError::peeled), Err(KernelError::TooLarge(_))), "{:?}", whole.map(|b| crate::measure(&b).map(|m| m.volume)));
 }
 
 /// A setback that does not reach past where the corner's rounds meet without one (on faces square
@@ -65,12 +65,12 @@ fn a_setback_off_the_rounded_corner_is_refused_or_noted() {
 #[test]
 fn a_setback_not_past_the_radius_is_refused_naming_the_least() {
     for s in [2.0, 5.0] {
-        match corner_case(Some(s)) {
+        match corner_case(Some(s)).map_err(|e| e.into_parts().0) {
             Err(KernelError::Invalid(why)) => assert!(why.contains("setback must be more than 5 mm") && why.contains("contact lines meet 5 mm from it"), "{why}"),
             other => panic!("setback {s}: {:?}", other.map(|b| b.face_count())),
         }
     }
-    let least = match corner_case(Some(5.5)) {
+    let least = match corner_case(Some(5.5)).map_err(|e| e.into_parts().0) {
         Err(KernelError::Invalid(why)) => {
             let named = why.split_once(SETBACK_AT_LEAST).and_then(|(_, rest)| rest.split_once(" mm")).and_then(|(n, _)| n.parse::<f64>().ok());
             named.unwrap_or_else(|| panic!("no least setback named: {why}"))
@@ -120,7 +120,7 @@ fn a_setback_too_short_for_the_fill_is_refused_naming_the_one_that_builds() {
     let b = box_solid(Vec3::ZERO, Vec3::new(40.0, 30.0, 20.0)).unwrap();
     let edges = [Vec3::new(20.0, 30.0, 20.0), Vec3::new(40.0, 15.0, 20.0), Vec3::new(40.0, 30.0, 10.0)];
     let corner = Vec3::new(40.0, 30.0, 20.0);
-    let why = match fillet_setback(&b, &edges, 3.0, &[(corner, 3.5)]) {
+    let why = match fillet_setback(&b, &edges, 3.0, &[(corner, 3.5)]).map_err(|e| e.into_parts().0) {
         Err(KernelError::Invalid(why)) => why,
         other => panic!("setback 3.5: {:?}", other.map(|b| b.face_count())),
     };

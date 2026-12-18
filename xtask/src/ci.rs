@@ -181,7 +181,7 @@ fn runner(check: &str) -> Option<Runner> {
 }
 
 /// The steps [`run`] always makes, whatever changed: one for each `p.step(` call there.
-const ALWAYS_STEPS: usize = 21;
+const ALWAYS_STEPS: usize = 22;
 
 /// How many steps a run makes: the ones every run makes and the path gates that are on.
 fn total_steps(plan: &[(&'static Gate, bool, String)]) -> usize {
@@ -284,6 +284,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
     p.step("ui-containers", || crate::ui_containers::run(root))?;
     p.step("ui-modules", || crate::ui_modules::run(root, o.base.as_deref()))?;
     p.step("mesh-decisions", || crate::mesh_decisions::run(root))?;
+    p.step("failure-locations", || crate::failure_locations::run(root))?;
     // The same base as the path-picked checks (#22688): a fork clone's `origin/main` may be weeks old.
     let base: Vec<&str> = o.base.as_deref().map(|b| vec!["--base", b]).unwrap_or_default();
     p.step("app-geometry", || crate::app_geometry::run(root, &base))?;

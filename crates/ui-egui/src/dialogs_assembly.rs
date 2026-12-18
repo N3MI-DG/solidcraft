@@ -4221,6 +4221,16 @@ pub fn animate(app: &SolveApp, k: &Asm, cmds: &mut Vec<(String, Value)>) {
 /// after is compared, so the components that move show where they go (`None`: not such
 /// commands).
 pub fn world_preview(s: &Session, cmds: &[(String, Value)], colors: Colors) -> Option<Result<Built, String>> {
+    world_preview_placed(s, cmds, colors).map(|(built, _)| built)
+}
+
+/// [`world_preview`], with where a refusal is, in the world, when the failed feature names a place
+/// (decision 86).
+pub(crate) fn world_preview_placed(
+    s: &Session,
+    cmds: &[(String, Value)],
+    colors: Colors,
+) -> Option<(Result<Built, String>, Option<Box<solidcraft_engine::kernel::FailureLocation>>)> {
     // Any feature, when components are placed away from their frames: the preview must show
     // the world the viewport shows.
     // An edited Capture Position too, renamed or not: it only places occurrences (#28548).
@@ -4236,7 +4246,7 @@ pub fn world_preview(s: &Session, cmds: &[(String, Value)], colors: Colors) -> O
     }
     let mut preview = match s.preview_visible_world(cmds) {
         Ok(preview) => preview,
-        Err(error) => return Some(Err(error.to_string())),
+        Err(error) => return Some((Err(error.to_string()), error.failure_location().cloned().map(Box::new))),
     };
     let stopped = cmds
         .iter()
@@ -4272,7 +4282,7 @@ pub fn world_preview(s: &Session, cmds: &[(String, Value)], colors: Colors) -> O
     } else {
         WorldScene::Feature
     };
-    Some(build_world_scene(&mut preview, colors, scene).map(|mut built| {
+    Some((build_world_scene(&mut preview, colors, scene).map(|mut built| {
         if cmds.iter().any(|(id, _)| matches!(id.as_str(), "joint.create" | "joint.edit")) {
             let raw = s.model.state();
             let before_frames = s.placed_document().body_frames_with_source(&raw);
@@ -4314,7 +4324,7 @@ pub fn world_preview(s: &Session, cmds: &[(String, Value)], colors: Colors) -> O
         }
         built.centrelines = centrelines;
         built
-    }))
+    }), None))
 }
 
 /// Draw a placed model before and after an assembly edit using the common preview scene.

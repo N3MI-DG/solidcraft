@@ -228,7 +228,7 @@ pub fn full_check_findings(body: &Body) -> Result<Option<String>> {
     with_full_check(|| {
         Ok(match held_check(body)? {
             Verdict::Valid => None,
-            Verdict::Refused(detail) => Some(detail),
+            Verdict::Refused(detail, _) => Some(detail),
         })
     })
 }
@@ -237,8 +237,9 @@ pub fn full_check_findings(body: &Body) -> Result<Option<String>> {
 enum Verdict {
     /// The check accepted the body.
     Valid,
-    /// The check refused the body: each finding, one per `Kind: detail` line.
-    Refused(String),
+    /// The check refused the body: each finding, one per `Kind: detail` line, and where the
+    /// first is, where the check names it (decision 86).
+    Refused(String, Option<Box<crate::failure::location::Site>>),
 }
 
 /// The check of `body` by the kernel that holds it ([`solidcraft_kernel_api::HeldBody::check`]),
@@ -260,14 +261,18 @@ fn held_check_since(body: &Body, base: Option<&Body>) -> Result<Verdict> {
         h.as_any().downcast_ref::<crate::scx::ScxBody>()
     }
     let edit = base.and_then(Body::held_body).and_then(scx_of).zip(scx_of(held));
-    let given = match edit {
-        Some((before, after)) => crate::guard("body check", || crate::scx::check_edit(after, before).map(Some).map_err(KernelError::from))?,
-        None => crate::guard("body check", || held.check(None, rigor).transpose().map_err(KernelError::from))?,
+    // The check, with where its first failing finding is where scx holds the body (decision 86).
+    let given = match (edit, scx_of(held)) {
+        (Some((before, after)), _) => crate::guard("body check", || crate::scx::check_edit(after, before).map(Some).map_err(KernelError::from))?,
+        (None, Some(b)) => crate::guard("body check", || crate::scx::queries::check_located(b, None, rigor).transpose().map_err(KernelError::from))?,
+        (None, None) => crate::guard("body check", || held.check(None, rigor).transpose().map_err(KernelError::from))?.map(|v| (v, None)),
     };
     Ok(match given {
-        None | Some(solidcraft_kernel_api::Validity::Valid) => Verdict::Valid,
-        Some(solidcraft_kernel_api::Validity::Invalid(why)) => Verdict::Refused(why),
-        Some(solidcraft_kernel_api::Validity::Warned(why)) => {
+        None | Some((solidcraft_kernel_api::Validity::Valid, _)) => Verdict::Valid,
+        Some((solidcraft_kernel_api::Validity::Invalid(why), site)) => {
+            Verdict::Refused(why, site.map(|site| Box::new(crate::failure::location::Site { body: Some(body.clone()), ..site })))
+        }
+        Some((solidcraft_kernel_api::Validity::Warned(why), _)) => {
             warn(why);
             Verdict::Valid
         }
@@ -295,6 +300,8 @@ thread_local! {
     /// What the operations on this thread built differently from what was asked, to say on the
     /// feature ([`take_feature_notices`]).
     static NOTICES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// Where the feature's warnings on this thread are, in the order said ([`warning_at`]).
+    static WARNING_PLACES: RefCell<Vec<crate::failure::location::FailureLocation>> = const { RefCell::new(Vec::new()) };
 }
 
 /// An operation built a valid body but not all of its ask: a pick no geometry honours
@@ -308,6 +315,30 @@ pub(crate) fn notice(why: String) {
 /// that ran them to show (decision 29). A feature clears them before it starts.
 pub fn take_feature_notices() -> Vec<String> {
     NOTICES.with(|n| std::mem::take(&mut *n.borrow_mut()))
+}
+
+/// Where a warning the feature running on this thread says is (decision 86): the place of the
+/// words it appends to its warning, said alongside them, as data. The feature takes them with
+/// [`take_warning_places`]; nothing is matched by words.
+pub fn warning_at(at: impl Into<crate::failure::location::FailureLocation>) {
+    let at = at.into();
+    if !at.is_empty() {
+        WARNING_PLACES.with(|p| p.borrow_mut().push(at));
+    }
+}
+
+/// `words`, a warning (or part of one) that says a place, with that place kept for the feature
+/// running on this thread ([`warning_at`]): what a warning that names a point is made with.
+#[must_use]
+pub fn warned_at(words: String, at: impl Into<crate::failure::location::FailureLocation>) -> String {
+    warning_at(at);
+    words
+}
+
+/// The places of the warnings said on this thread since the last call ([`warning_at`]), taken:
+/// a feature clears them before it starts, and its result takes the first.
+pub fn take_warning_places() -> Vec<crate::failure::location::FailureLocation> {
+    WARNING_PLACES.with(|p| std::mem::take(&mut *p.borrow_mut()))
 }
 
 thread_local! {
@@ -360,7 +391,11 @@ pub fn check_kept_since(body: &Body, base: Option<&Body>) -> Result<()> {
 fn verdict(what: &str, check: Result<Verdict>) -> Result<()> {
     match check? {
         Verdict::Valid => Ok(()),
-        Verdict::Refused(detail) => Err(KernelError::Failed(format!("{what}: {REFUSES_RESULT} {detail}"))),
+        // Where the check failed the body, as the refusal's place (decision 86).
+        Verdict::Refused(detail, site) => Err(match site {
+            Some(site) => KernelError::Failed(format!("{what}: {REFUSES_RESULT} {detail}")).at(*site),
+            None => KernelError::Failed(format!("{what}: {REFUSES_RESULT} {detail}")),
+        }),
     }
 }
 
@@ -463,7 +498,7 @@ pub fn failing_check(body: &Body) -> Result<Checked> {
     }
     Ok(match held_check(body)? {
         Verdict::Valid => Checked::Passed,
-        Verdict::Refused(detail) => CheckFailure::of(&detail).map_or(Checked::Passed, Checked::Failed),
+        Verdict::Refused(detail, _) => CheckFailure::of(&detail).map_or(Checked::Passed, Checked::Failed),
     })
 }
 
@@ -673,7 +708,7 @@ mod tests {
         assert_eq!(f.failures, 3);
         assert_eq!(f.to_string(), "3 failed tests: FacesCross (×2); OpenEdge");
         assert!(CheckFailure::of("").is_none());
-        let refusal = verdict("boolean", Ok(Verdict::Refused("FacesCross: a".into()))).unwrap_err();
+        let refusal = verdict("boolean", Ok(Verdict::Refused("FacesCross: a".into(), None))).unwrap_err();
         assert!(is_result_only_check_refusal(&refusal), "{refusal}");
         assert!(!is_result_only_check_refusal(&KernelError::Failed("boolean: operation failed".into())));
     }

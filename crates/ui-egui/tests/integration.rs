@@ -26,6 +26,8 @@ mod constraint_preselection;
 mod dialog_chip_hover;
 #[path = "disclosure_render.rs"]
 mod disclosure_render;
+#[path = "failure_marker_render.rs"]
+mod failure_marker_render;
 #[path = "joint_move_render.rs"]
 mod joint_move_render;
 #[path = "orbit_empty_space_pivot.rs"]
