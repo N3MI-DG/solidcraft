@@ -184,7 +184,6 @@ crates/math/src/sketch.rs:cross3 signature of scx-nurbs-surface/src/coincide.rs:
 crates/math/src/sketch.rs:perp signature of scx-surface/src/blend/exact.rs:perp
 crates/math/src/symmetry.rs:MirrorPlane::height signature of scx-algo/src/geom/cylinder_circle.rs:Cylinder::height
 crates/math/src/symmetry.rs:MirrorPlane::reflect signature of scx-nurbs-surface/src/matching.rs:Mirror::reflect
-crates/math/src/symmetry.rs:MirrorPlane::through signature of scx-curve/src/line.rs:Line::through
 crates/math/src/vec.rs:Vec2::normalized signature of scx-num/src/vector2d.rs:Vec2::normalized
 crates/math/src/vec.rs:Vec3::distance signature of scx-surface/src/blend/exact.rs:SpindleRound::distance
 crates/math/src/vec.rs:Vec3::normalized signature of scx-num/src/vector3d.rs:Vec3::normalized
