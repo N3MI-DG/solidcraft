@@ -3369,7 +3369,7 @@ crates/ui-egui/src/dialogs_assembly.rs:shown_to_design vector_fn=2
 crates/ui-egui/src/dialogs_assembly.rs:snap_of dot=2,normalized=8
 crates/ui-egui/src/dialogs_assembly.rs:straight_edge_axis cross=1,normalized=1
 crates/ui-egui/src/dialogs_assembly.rs:sync_joint_side_inputs components=1
-crates/ui-egui/src/dialogs_assembly.rs:world_preview vector_fn=2
+crates/ui-egui/src/dialogs_assembly.rs:world_preview_placed vector_fn=2
 crates/ui-egui/src/dialogs_cell_grid.rs:for_feature length=3
 crates/ui-egui/src/dialogs_constrain.rs:RecalledOffset::new unit=1
 crates/ui-egui/src/dialogs_constrain.rs:RecalledOffset::shown unit=1
