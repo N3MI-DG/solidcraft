@@ -12,6 +12,21 @@ with exact geometry (`Body::exact_bounds`, `kernel::apart`, the B-rep's faces an
 truck-era uses the kernel answers exactly. One file per function means two fixes never touch the same
 file, so they never conflict.
 
+## The exact-query map, and the repin step
+
+`xtask/mesh-decisions-exact.txt` names the sites here whose decision scx or the adapter answers
+exactly today, each with the query and why the site is still kept (`<path>:<function> <exact query>
+| kept: <reason>`); the check fails on a line without its reason and on a line whose site is gone.
+At each repin (a catch-up merge of main or a pin move of scx), after the merge commit:
+
+1. For every main or scx change that makes a listed decision exact (main's #33057 made `cut_by`
+   exact), add its line to the map.
+2. Re-check every line of the map: call the query and delete the site's file and its line, or
+   refresh the reason it stays.
+3. Run `cargo xtask app-geometry` (not only `--print`) on the merge commit itself, against the
+   previous baseline, before moving the baseline, and name the move's new sites in
+   `xtask/app-geometry-base-moves.txt` when that file is on the branch.
+
 The files marked "drawings branch only" are on the `drawings` branch alone and must be cleared
 before it lands on main.
 
