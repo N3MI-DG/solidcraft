@@ -1,8 +1,8 @@
 use std::f64::consts::FRAC_PI_4;
 
-use solidcraft_values::Vec2;
-use serde_json::json;
 use super::LineFamily;
+use serde_json::json;
+use solidcraft_values::Vec2;
 
 use super::Pattern;
 

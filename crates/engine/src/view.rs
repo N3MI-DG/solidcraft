@@ -2,8 +2,8 @@
 //! grid and the origin. Used by the headless snapshot renderer; the GPU viewport draws the same
 //! content.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::sync::Arc;
 
 use solidcraft_color::{AnalysisColors, KernelKindColors};

@@ -5,7 +5,6 @@
 
 use solidcraft_values::Vec2;
 
-
 /// A refused path conversion, with the original piece's index and the path's piece count where
 /// it is about one piece.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -132,4 +131,3 @@ pub enum EllipseSupport {
     /// The minor axis collapses in represented units.
     CollapsedMinor,
 }
-

@@ -28,8 +28,8 @@ use std::sync::Arc;
 use egui::{Align, Color32, ColorImage, Id, Layout, Pos2, Rect, RichText, Sense, Shape, Stroke, Vec2, pos2, vec2};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use solidcraft_values::Vec3;
 use solidcraft_theme::Tokens;
+use solidcraft_values::Vec3;
 
 use crate::SolveApp;
 use crate::ui_kit::{self, BackingTooltipExt as _, Container, Surface};

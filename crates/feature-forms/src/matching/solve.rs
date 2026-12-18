@@ -19,7 +19,9 @@ fn mirror_columns(controls: &[usize], symmetry: &Symmetry) -> Result<kernel::Mir
     // Make Symmetric about any plane) has no scx Match yet.
     symmetry.plane()?;
     if symmetry.normal.is_some() {
-        return Err(bad("unported (scx): a Match on a Form mirrored about a plane off its coordinate axes (scx_forms' MirrorColumns mirrors about an axis only)"));
+        return Err(bad(
+            "unported (scx): a Match on a Form mirrored about a plane off its coordinate axes (scx_forms' MirrorColumns mirrors about an axis only)",
+        ));
     }
     kernel::MirrorColumns::new(partners, symmetry.axis).map_err(|error| bad(&error.to_string()))
 }

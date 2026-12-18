@@ -206,8 +206,8 @@ pub(super) fn tangent_flats(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use solidcraft_kernel::offset::surf_of;
     use solidcraft_kernel::Body;
+    use solidcraft_kernel::offset::surf_of;
 
     fn surfs(body: &Body) -> Vec<Option<Surf>> {
         (0..body.face_count()).map(|f| surf_of(body, f)).collect()

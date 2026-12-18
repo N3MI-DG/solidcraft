@@ -2,13 +2,13 @@
 //! distances with the closest and farthest listed too, diameters and radii, slot sizes. Every
 //! expected value is worked out by hand from the part's dimensions.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::f64::consts::{PI, TAU};
 
-use solidcraft_values::Vec3;
 use serde_json::Value;
 use solidcraft_derive::json;
+use solidcraft_values::Vec3;
 
 use crate::Session;
 

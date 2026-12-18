@@ -1,7 +1,7 @@
 //! Sketch drawing exchange: Insert DXF, Insert SVG, Insert Airfoil and sketch DXF export.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
@@ -1440,10 +1440,10 @@ fn export_svg(s: &mut Session, p: &Value) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
-    use solidcraft_math::det::DetMath;
     use serde_json::json;
     use solidcraft_geom::prelude::*;
     use solidcraft_io::Geom2;
+    use solidcraft_math::det::DetMath;
     use solidcraft_values::Vec2;
 
     use crate::Session;

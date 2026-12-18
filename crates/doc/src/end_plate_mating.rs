@@ -10,10 +10,10 @@ use crate::end_plate::{EndFrame, HoleAt, PlateNums, along, both_hands, holes_at,
 use crate::expr::{Kind, Value};
 use crate::lineage::{Traced, numbered_tool};
 use crate::{DocError, Document, Feature, FeatureKind, ModelBody, ModelState, frame};
-use solidcraft_math::plate_samples::{PlateHole, plate_samples};
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::api::{Loop2, Plane, Region2, Vec2, Vec3, WallQuery, WallRun, WallScan, WallVerdict};
 use solidcraft_kernel::{self as kernel, BoolOp};
+use solidcraft_math::plate_samples::{PlateHole, plate_samples};
 use std::collections::BTreeMap;
 
 /// The farthest a plate stands off its mating face and still finds it, mm.

@@ -15,8 +15,8 @@ use scx_make::{EndOrder, PatchSide};
 use scx_num::extent1d::Extent1d;
 use scx_num::vector3d::Point3;
 use scx_surfacing::bridge::{BoundaryCurve as ScxCurve, BridgeError, CurveSource as ScxSource};
-use solidcraft_values::{Plane, Seg2, Vec3};
 use solidcraft_geom::prelude::*;
+use solidcraft_values::{Plane, Seg2, Vec3};
 
 use crate::body::Body;
 use crate::continuity_order::{Construction, Continuity};

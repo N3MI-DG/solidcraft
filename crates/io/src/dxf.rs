@@ -5,10 +5,10 @@
 //! arcs and points (free-form curves as polylines); the flat pattern's drawing, with ELLIPSE and SPLINE, is
 //! [`crate::write_dxf_file`].
 
-use solidcraft_math::det::DetMath;
-use solidcraft_values::{MAX_BEZIER_DEGREE, Vec2};
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::dxf::import::scale_value;
+use solidcraft_math::det::DetMath;
+use solidcraft_values::{MAX_BEZIER_DEGREE, Vec2};
 
 use crate::sketch2d::{Geom2, MAX_DRAWING_BYTES, MAX_ENTITIES, bulge_arc};
 // Shared X2 model; the partial reader below consumes the real metadata API.

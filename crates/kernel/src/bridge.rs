@@ -17,11 +17,11 @@
 //! Other supports and interior knots use the five-point stencils on the support.
 
 use scx_curve::Curve;
-use scx_nurbs::Approach;
 use scx_num::vector2d::Point2;
-use solidcraft_math::det::DetMath;
+use scx_nurbs::Approach;
 use solidcraft_geom::bspline::{CurveN, HPoint, NurbsSurface};
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec3;
 
 use crate::body::Body;

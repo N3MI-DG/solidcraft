@@ -166,6 +166,9 @@ mod tests {
         let unported = BackendError::Unported { gap: "adapter ScxRefuses".into(), why: "a roll-on piece".into() };
         assert_eq!(KernelError::from(unported).to_string(), "unported (adapter ScxRefuses): a roll-on piece");
         assert_eq!(KernelError::from(BackendError::Refused("the edge is a knife edge".into())).to_string(), "refused: the edge is a knife edge");
-        assert_eq!(KernelError::TooLarge("the fillet is larger than the faces beside its edges allow".into()).to_string(), "too large: the fillet is larger than the faces beside its edges allow");
+        assert_eq!(
+            KernelError::TooLarge("the fillet is larger than the faces beside its edges allow".into()).to_string(),
+            "too large: the fillet is larger than the faces beside its edges allow"
+        );
     }
 }

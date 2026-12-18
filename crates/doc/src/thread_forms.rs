@@ -23,12 +23,12 @@
 //! extents at a radius, its section for the sweep and its place along a taper are the service's
 //! (`solidcraft_kernel::threads::groove_width`, `groove_section`, `groove_at_major`, ...).
 
-use solidcraft_kernel::threads::{FamilyThread, Misread};
 use serde::{Deserialize, Serialize};
 use solidcraft_kernel::threads as kernel_threads;
-use solidcraft_kernel::threads::{CatalogueThread, TapDrillFrom, ThreadRefusal};
 pub use solidcraft_kernel::threads::SeriesFamily as ThreadFamily;
+use solidcraft_kernel::threads::{CatalogueThread, TapDrillFrom, ThreadRefusal};
 pub use solidcraft_kernel::threads::{CustomProfile, FitRule, ThreadClass, ThreadGroove, ThreadGroup, ThreadSide};
+use solidcraft_kernel::threads::{FamilyThread, Misread};
 
 /// An item of the thread service's catalogue: a series of threads, such as UNC or ISO metric
 /// coarse, in the catalogue's order, as a design saves it (`iso_metric_coarse`, `unc`). Its name,
@@ -1436,8 +1436,8 @@ fn show(v: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use solidcraft_math::det::DetMath;
     use solidcraft_kernel::threads::ThreadProfile;
+    use solidcraft_math::det::DetMath;
 
     const INCH: f64 = 25.4;
 
@@ -1478,7 +1478,8 @@ mod tests {
         assert_eq!(series.len(), 31);
         assert_eq!(series.first().map(|s| s.0), Some(ThreadItem::IsoMetricCoarse));
         assert_eq!(series.last(), Some(&(ThreadItem::Custom, "Custom".to_string())));
-        let custom_group: Vec<ThreadItem> = kernel_threads::items().into_iter().filter(|i| i.group() == ThreadGroup::Custom).map(ThreadItem::of_scx).collect();
+        let custom_group: Vec<ThreadItem> =
+            kernel_threads::items().into_iter().filter(|i| i.group() == ThreadGroup::Custom).map(ThreadItem::of_scx).collect();
         assert_eq!(custom_group, [ThreadItem::Custom]);
         assert_eq!(kernel_threads::items().last().map(|i| i.group()), Some(ThreadGroup::Custom));
         assert_eq!((series_name(ThreadItem::Custom), series_key(ThreadItem::Custom)), ("Custom".to_string(), "custom".to_string()));
@@ -2360,7 +2361,8 @@ mod tests {
 
         // Compound length expression (`ShaftD + 0 mm`), pitch parameter, and angle parameter.
         let (_, authored) =
-            custom_expr_designation(&doc, CustomProfile::V(45_000_000), 8.0, Some("ShaftD + 0 mm"), 1.25, Some("ThreadPitch"), Some("FlankAngle")).unwrap();
+            custom_expr_designation(&doc, CustomProfile::V(45_000_000), 8.0, Some("ShaftD + 0 mm"), 1.25, Some("ThreadPitch"), Some("FlankAngle"))
+                .unwrap();
         let resolved = doc.eval_thread_designation(&authored, &doc.param_values().0);
         assert_eq!(read_thread(&resolved).unwrap().designation, "Custom 8x1.25x45");
         assert_eq!(
@@ -2390,7 +2392,8 @@ mod tests {
         assert!(!eq_authored.contains("=ShaftD"), "{eq_authored}");
         assert_eq!(read_thread(&doc.eval_thread_designation(&eq_authored, &doc.param_values().0)).unwrap().designation, "Custom 8x1.25x60");
 
-        let (_, in_authored) = custom_expr_designation(&doc, CustomProfile::V(60_000_000), 8.254, Some("ShaftD + 0.01 \""), 1.25, None, None).unwrap();
+        let (_, in_authored) =
+            custom_expr_designation(&doc, CustomProfile::V(60_000_000), 8.254, Some("ShaftD + 0.01 \""), 1.25, None, None).unwrap();
         let in_thread = read_thread(&doc.eval_thread_designation(&in_authored, &doc.param_values().0)).unwrap();
         assert!((in_thread.major_diameter - 8.254).abs() < 1e-6, "{}", in_thread.major_diameter);
 

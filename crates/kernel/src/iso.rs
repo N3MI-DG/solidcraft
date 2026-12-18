@@ -6,9 +6,9 @@
 
 use scx_bodyq::Running;
 use scx_brep::{Brep, FaceId};
-use scx_nurbs::Approach;
 use scx_num::budget::Budget;
 use scx_num::vector2d::Point2;
+use scx_nurbs::Approach;
 use solidcraft_geom::prelude::*;
 use solidcraft_values::Vec3;
 

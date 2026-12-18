@@ -122,10 +122,7 @@ pub fn measure_inertia(b: &Body) -> Result<Option<[[f64; 3]; 3]>> {
     let mut budget = scx_num::budget::Budget::new(MASS_WORK);
     let mut scratch = scx_brep::op::Scratch::new();
     let m = scx_mass::mass(brep, &spec, &mut scratch, &mut budget, &stop).map_err(|e| failed(&e))?;
-    let i = m
-        .inertia()
-        .filter(|_| m.volume > 0.0)
-        .ok_or_else(|| crate::KernelError::Failed("the body has no inertia: it has no material".into()))?;
+    let i = m.inertia().filter(|_| m.volume > 0.0).ok_or_else(|| crate::KernelError::Failed("the body has no inertia: it has no material".into()))?;
     let tensor = [[i.xx, i.xy, i.zx], [i.xy, i.yy, i.yz], [i.zx, i.yz, i.zz]];
     if !tensor.iter().flatten().all(|x| x.is_finite()) {
         return Err(crate::KernelError::Failed("the body's inertia is not finite".into()));
@@ -402,7 +399,13 @@ pub fn levels_along(b: &Body, plane: &solidcraft_values::Plane) -> Result<[f64; 
     let brep = b.scx()?;
     let (o, x, y) = (plane.origin, plane.x, plane.y);
     crate::scx::with_cx(|cx| {
-        scx_bodyq::levels_along(brep, crate::scx::point([o.x, o.y, o.z]), crate::scx::vector([x.x, x.y, x.z]), crate::scx::vector([y.x, y.y, y.z]), cx)
+        scx_bodyq::levels_along(
+            brep,
+            crate::scx::point([o.x, o.y, o.z]),
+            crate::scx::vector([x.x, x.y, x.z]),
+            crate::scx::vector([y.x, y.y, y.z]),
+            cx,
+        )
     })
     .map_err(|e| crate::KernelError::Invalid(format!("the body's reach along the plane's normal can't be measured: {e}")))
 }
@@ -504,9 +507,9 @@ pub fn faces_on_pull_plane(b: &Body, pull: &Pull) -> Result<PlaneFaces> {
 
 #[cfg(test)]
 mod tests {
-    use solidcraft_math::det::DetMath as _;
     use super::*;
     use crate::{BoolOp, boolean, cylinder, torus};
+    use solidcraft_math::det::DetMath as _;
 
     /// A line meets a box when it passes through it or along a side, never when it passes by, and
     /// never an empty box or a zero direction.
@@ -530,9 +533,7 @@ mod tests {
         let a = cylinder(Vec3::ZERO, Vec3::Z, 20.0, 5.0).unwrap();
         let b = cylinder(Vec3::ZERO, Vec3::Z, 35.0, 5.0).unwrap();
         let side = |b: &Body| {
-            (0..b.face_count())
-                .filter(|&f| matches!(crate::face_surface(b, f), Some(crate::FaceSurface::Cylinder { .. })))
-                .collect::<Vec<_>>()
+            (0..b.face_count()).filter(|&f| matches!(crate::face_surface(b, f), Some(crate::FaceSurface::Cylinder { .. }))).collect::<Vec<_>>()
         };
         let (af, bf) = (side(&a), side(&b));
         assert!(!af.is_empty() && !bf.is_empty());

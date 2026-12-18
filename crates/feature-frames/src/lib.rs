@@ -5,8 +5,8 @@
 
 pub mod gusset;
 pub mod joint_plate;
-pub mod plate_layout;
 pub mod ops;
+pub mod plate_layout;
 pub mod prism_member;
 pub mod sweep_member;
 pub mod tube_cope;

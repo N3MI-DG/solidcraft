@@ -5718,7 +5718,8 @@ pub(crate) mod tests {
         assert!(same(&mut app, "the components' colours") != plain);
         app.session.colored_components = None;
         app.session.analysis = Some(solidcraft_engine::SurfaceAnalysis::Zebra { stripes: 12.0 });
-        app.session.isocurves = vec![solidcraft_engine::IsoPick { body: "Body1".into(), at: solidcraft_values::Vec3::new(20.0, 15.0, 20.0), count: 3 }];
+        app.session.isocurves =
+            vec![solidcraft_engine::IsoPick { body: "Body1".into(), at: solidcraft_values::Vec3::new(20.0, 15.0, 20.0), count: 3 }];
         assert!(same(&mut app, "a surface analysis and its curves") != plain);
         app.session.analysis = None;
         app.session.isocurves.clear();

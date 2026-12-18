@@ -1,8 +1,8 @@
 use std::cell::Cell;
 
-use solidcraft_math::det::DetMath;
 use serde_json::Value;
 use solidcraft_derive::json;
+use solidcraft_math::det::DetMath;
 
 use super::*;
 use crate::Session;
@@ -378,7 +378,11 @@ fn a_failures_class_reaches_the_timeline_json() {
     assert!(inspected["error"].is_null() && inspected.get("error_code").is_none(), "{inspected}");
     s.execute("parameters.change", &json!({"name":"wall", "expression":"12 mm"})).ok();
     let inspected = run(&mut s, "timeline.inspect", json!({"feature":id}));
-    assert_eq!(inspected["error_code"], json!({"call": code.call, "kind": 0, "operation": "scx_offset::shell::WallTooThin", "class": "refusal"}), "{inspected}");
+    assert_eq!(
+        inspected["error_code"],
+        json!({"call": code.call, "kind": 0, "operation": "scx_offset::shell::WallTooThin", "class": "refusal"}),
+        "{inspected}"
+    );
     for detail in [json!(true), json!("summary")] {
         let doc = run(&mut s, "document.inspect", json!({"timeline":detail}));
         let row = doc["timeline"].as_array().unwrap().iter().find(|r| r["id"] == id).cloned().unwrap();

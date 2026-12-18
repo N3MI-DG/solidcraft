@@ -1,8 +1,8 @@
 //! Explicit cyclic C2 fit splines. Missing periodic markers retain natural interpolation.
 use crate::{MAX_SPLINE_POINTS, Sketch, SketchError};
-use solidcraft_values::Vec2;
 #[cfg(test)]
 use solidcraft_geom::prelude::*;
+use solidcraft_values::Vec2;
 
 type Result<T> = std::result::Result<T, SketchError>;
 fn bad() -> SketchError {

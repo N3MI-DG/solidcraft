@@ -3,8 +3,8 @@
 //! ([`crate::offset_backend`]). A polyhedron is scx's, built from the corners its planes meet
 //! at (vertices are triple-plane intersections) and each plane's ring of them.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 
 use solidcraft_values::Vec3;
 
@@ -84,8 +84,7 @@ pub(crate) fn convex_polyhedron_sides(hs: &[HalfSpace]) -> Result<(Body, Vec<usi
     let (verts, faces) = combinatorics(hs)?;
     let corners: Vec<scx_num::vector3d::Point3> = verts.iter().map(|v| crate::scx::point([v.x, v.y, v.z])).collect();
     let rings: Vec<&[usize]> = faces.iter().map(|(_, ring)| ring.as_slice()).collect();
-    let made = crate::scx::with_cx(|cx| scx_make::polyhedron(&corners, &rings, cx))
-        .map_err(|e| KernelError::Failed(format!("polyhedron: {e}")))?;
+    let made = crate::scx::with_cx(|cx| scx_make::polyhedron(&corners, &rings, cx)).map_err(|e| KernelError::Failed(format!("polyhedron: {e}")))?;
     let held = crate::scx::ScxBody::hold(made.body);
     // The half-space of each face, in the body's face order.
     let sides = held

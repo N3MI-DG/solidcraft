@@ -1418,7 +1418,8 @@ fn extend(s: &mut Session, p: &Value) -> Result<Value> {
     if s.model.state().body(&body).is_none() {
         return Err(bad(cmd, format!("no body `{body}`")));
     }
-    let mut edges: Vec<solidcraft_values::Vec3> = p.get("edges").and_then(Value::as_array).map(|a| a.iter().filter_map(vec3).collect()).unwrap_or_default();
+    let mut edges: Vec<solidcraft_values::Vec3> =
+        p.get("edges").and_then(Value::as_array).map(|a| a.iter().filter_map(vec3).collect()).unwrap_or_default();
     if edges.is_empty() || edges.len() > 10_000 {
         return Err(bad(cmd, "`edges` must list points on the edges to extend"));
     }
@@ -1678,8 +1679,8 @@ mod tests {
         solidcraft_kernel::encode_native_body(b).unwrap()
     }
     use crate::Session;
-    use solidcraft_math::det::DetMath;
     use serde_json::json;
+    use solidcraft_math::det::DetMath;
 
     fn run(s: &mut Session, c: &str, p: Value) -> Value {
         s.execute(c, &p).unwrap_or_else(|e| panic!("{c}: {e}"))
@@ -1692,7 +1693,6 @@ mod tests {
     fn area(s: &Session, name: &str) -> f64 {
         solidcraft_kernel::measure(&s.world_state().unwrap().body(name).unwrap().body).unwrap().area
     }
-
 
     /// Surface Fillet (#769): two crossing sheets are cut at their seam, sewn into the first
     /// body, and the seam rounded with an exact quarter cylinder.
@@ -3434,7 +3434,8 @@ mod tests {
     /// and B in a part moved 7 mm, shown at x 10…20: sewn at x 0…20 whichever is picked first.
     #[test]
     fn stitch_sews_sheets_placed_by_a_body_offset_where_they_are_shown() {
-        let offset = solidcraft_doc::rigid(solidcraft_values::Vec3::new(-5.0, 0.0, 0.0), solidcraft_values::Vec3::ZERO, solidcraft_values::Vec3::Z, 0.0);
+        let offset =
+            solidcraft_doc::rigid(solidcraft_values::Vec3::new(-5.0, 0.0, 0.0), solidcraft_values::Vec3::ZERO, solidcraft_values::Vec3::Z, 0.0);
         let sewn = |s: &Session, kept: &str, x: [f64; 2], what: &str| {
             let st = s.world_state().unwrap();
             assert_eq!(st.bodies.len(), 1, "{what}");
@@ -4823,8 +4824,9 @@ mod tests {
             let b = &m["bodies"][0];
             (b["faces"].as_u64().unwrap(), b["face_types"]["plane"].as_u64().unwrap_or(0))
         };
-        let at =
-            |p: solidcraft_values::Vec3, want: [f64; 3], tol: f64| (p.x - want[0]).abs() < tol && (p.y - want[1]).abs() < tol && (p.z - want[2]).abs() < tol;
+        let at = |p: solidcraft_values::Vec3, want: [f64; 3], tol: f64| {
+            (p.x - want[0]).abs() < tol && (p.y - want[1]).abs() < tol && (p.z - want[2]).abs() < tol
+        };
         let close = |got: f64, want: f64, what: &str| assert!((got - want).abs() <= want * 1e-9, "{what}: {got} vs {want}");
         let loft = |s: &mut Session, a: (&str, &[String]), b: (&str, &[String]), extra: Value, name: &str| {
             let mut p = json!({"sections": [{"sketch": a.0, "curves": a.1}, {"sketch": b.0, "curves": b.1}], "body_name": name});
@@ -5332,7 +5334,8 @@ mod tests {
         for name in ["Strip", "Tube"] {
             let bb = |st: &solidcraft_doc::ModelState| solidcraft_kernel::measure(&st.body(name).unwrap().body).unwrap().bbox;
             let (kept, made) = (bb(&s.model.state()), bb(&fresh.state()));
-            let near = |a: solidcraft_values::Vec3, b: solidcraft_values::Vec3| (a.x - b.x).abs().max((a.y - b.y).abs()).max((a.z - b.z).abs()) < 1e-9;
+            let near =
+                |a: solidcraft_values::Vec3, b: solidcraft_values::Vec3| (a.x - b.x).abs().max((a.y - b.y).abs()).max((a.z - b.z).abs()) < 1e-9;
             assert!(near(kept.min, made.min) && near(kept.max, made.max), "{name}: kept {kept:?}, fresh {made:?}");
         }
         // Moved 10 mm more, the edges (now at x 13…23) leave both picks: the loft and the sweep
@@ -5579,8 +5582,7 @@ mod tests {
             let st = s.world_state().unwrap();
             let lip = &st.body(name).unwrap().body;
             assert!(lip.is_surface() && lip.face_count() == 1, "{mode}");
-            let corners: Vec<solidcraft_values::Vec3> =
-                (0..lip.vertex_count()).filter_map(|v| lip.vertex_point(v)).collect();
+            let corners: Vec<solidcraft_values::Vec3> = (0..lip.vertex_count()).filter_map(|v| lip.vertex_point(v)).collect();
             assert_eq!(corners.len(), 4, "{mode}: {corners:?}");
             let to_end = |p: &solidcraft_values::Vec3| p.dist(ends[0]).min(p.dist(ends[1]));
             let (near, far): (Vec<f64>, Vec<f64>) = corners.iter().map(to_end).partition(|d| *d < 10.0);
@@ -7003,7 +7005,9 @@ mod tests {
     /// and placed at -10…10, with the wall in the moved part.
     #[test]
     fn mutual_trim_cuts_sheets_placed_by_a_body_offset_where_they_are_shown() {
-        let offset = |x: f64, y: f64| solidcraft_doc::rigid(solidcraft_values::Vec3::new(x, y, 0.0), solidcraft_values::Vec3::ZERO, solidcraft_values::Vec3::Z, 0.0);
+        let offset = |x: f64, y: f64| {
+            solidcraft_doc::rigid(solidcraft_values::Vec3::new(x, y, 0.0), solidcraft_values::Vec3::ZERO, solidcraft_values::Vec3::Z, 0.0)
+        };
         let l = |s: &Session, x: [f64; 2], y: [f64; 2], what: &str| {
             let st = s.world_state().unwrap();
             let body = &st.body("Floor").unwrap().body;
@@ -7712,7 +7716,8 @@ mod tests {
         run(&mut s, "surface.extrude", json!({"sketch": "C", "distance": 40000, "body_name": "Tool"}));
         run(&mut s, "surface.trim", json!({"body": "Sheet", "tool": {"body": "Tool", "point": [h + 0.6 * r, h + 0.8 * r, 0]}, "keep": [h, h, 0]}));
         run(&mut s, "surface.thicken", json!({"bodies": ["Sheet"], "thickness": 2000, "body_name": "Slab"}));
-        let want = 2000.0 * (std::f64::consts::PI * r * r - 4.0 * (r * r * solidcraft_math::det::DetMath::det_acos(h / r) - h * (r * r - h * h).sqrt()));
+        let want =
+            2000.0 * (std::f64::consts::PI * r * r - 4.0 * (r * r * solidcraft_math::det::DetMath::det_acos(h / r) - h * (r * r - h * h).sqrt()));
         let v = volume(&s, "Slab");
         assert!((v - want).abs() < 1e-9 * want, "{v} against {want}");
     }
@@ -7733,7 +7738,8 @@ mod tests {
         // 0.64.0's trim kept 9 edges of the sheet, the rebuilt one 8: kept as saved until Undo.
         assert!(said.contains("A~sheet came out differently"), "{said}");
         let (h, r) = (10_000.0_f64, 10_000.000_02_f64);
-        let want = 2000.0 * (std::f64::consts::PI * r * r - 4.0 * (r * r * solidcraft_math::det::DetMath::det_acos(h / r) - h * (r * r - h * h).sqrt()));
+        let want =
+            2000.0 * (std::f64::consts::PI * r * r - 4.0 * (r * r * solidcraft_math::det::DetMath::det_acos(h / r) - h * (r * r - h * h).sqrt()));
         run(&mut s, "surface.thicken", json!({"bodies": ["A~sheet"], "thickness": 2000, "body_name": "Saved"}));
         let v = volume(&s, "Saved");
         assert!((v - want).abs() < 1e-9 * want, "as saved: {v} against {want}");

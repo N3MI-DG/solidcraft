@@ -2,8 +2,8 @@
 //! control points) and conics (rational quadratic Béziers). Evaluation works on positions so
 //! the solver can use it with trial values.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::f64::consts::TAU;
 
 use solidcraft_values::{Vec2, Vec3};

@@ -20,7 +20,6 @@ use solidcraft_math::det::DetMath;
 use std::cell::RefCell;
 use std::sync::{Arc, Weak};
 
-use solidcraft_values::{Vec2, Vec3};
 use egui::{Pos2, Rect, Stroke, pos2, vec2};
 use solidcraft_engine::doc::annotations::{AnnotationPlane, ModelControls};
 use solidcraft_engine::doc::drawing::dimension::Status;
@@ -29,6 +28,7 @@ use solidcraft_engine::drawing_scene;
 use solidcraft_engine::geom::gdt::{self, Style};
 use solidcraft_engine::geom::prelude::*;
 use solidcraft_theme::Tokens;
+use solidcraft_values::{Vec2, Vec3};
 
 use crate::SolveApp;
 use crate::viewport::Proj;

@@ -696,8 +696,7 @@ fn a_failed_upper_column_refuses_the_hole_and_leaves_the_part_unchanged() {
     let mut doc = Document::new("upper column");
     add_box(&mut doc, "Part", [0.0, 0.0, 0.0], ["100", "100", "10"]);
     let (sin, cos) = 10f64.to_radians().det_sin_cos();
-    let hole =
-        serde_json::json!({"type": "hole", "position": [50, 50, 10], "direction": [sin, 0, -cos], "diameter": "4", "depth": "5"});
+    let hole = serde_json::json!({"type": "hole", "position": [50, 50, 10], "direction": [sin, 0, -cos], "diameter": "4", "depth": "5"});
     let id = doc.add_feature(feature(hole), Some("Hole")).unwrap();
     let (error, volumes) = evaluated_refusing(&doc, id, 0);
     assert_eq!(error, None);

@@ -108,7 +108,10 @@ fn a_failed_preview_is_marked_at_its_world_point() {
                 crate::preview::worker_location(&h.app.session.scratch(), c, crate::preview::colors(&h.app)),
             )
         });
-        panic!("the refused preview is not marked: {:?}, at {:?}; commands {cmds:?}; previewed {direct:?}", h.app.preview.error, h.app.preview.error_location)
+        panic!(
+            "the refused preview is not marked: {:?}, at {:?}; commands {cmds:?}; previewed {direct:?}",
+            h.app.preview.error, h.app.preview.error_location
+        )
     });
     assert!(!marked.warning);
     assert_marked_where_the_wall_opens(&marked, shift);

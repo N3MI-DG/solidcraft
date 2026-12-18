@@ -3,9 +3,9 @@
 //! advances its pitch per turn.
 
 use super::*;
-use solidcraft_math::det::DetMath;
 use solidcraft_derive::json;
 use solidcraft_doc::joints::{Coupling, Size};
+use solidcraft_math::det::DetMath;
 
 /// A joint's value as `joint.list` gives it (degrees or mm).
 fn shown(s: &mut Session, joint: &str) -> f64 {

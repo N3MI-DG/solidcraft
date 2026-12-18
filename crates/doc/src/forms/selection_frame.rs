@@ -1,7 +1,7 @@
 //! Local axes from the accepted Form fitting charts and logical guide routes.
 use super::*;
-use solidcraft_values::Vec3;
 use solidcraft_feature_forms::{fitting::PatchChart, hierarchy::FaceFrameSite};
+use solidcraft_values::Vec3;
 use std::collections::BTreeMap;
 
 mod native;
@@ -49,9 +49,7 @@ fn edge_samples(samples: &[EdgeSample]) -> Option<(Vec3, BTreeMap<usize, Vec3>)>
     let x = unit(first.tangent)?;
     let mut normals = BTreeMap::new();
     for sample in samples {
-        if first.point.dist(sample.point) > 1e-7
-            || crate::forms::scx_read::fc::component_along(unit(sample.tangent)?, x) < SAME_DIRECTION
-        {
+        if first.point.dist(sample.point) > 1e-7 || crate::forms::scx_read::fc::component_along(unit(sample.tangent)?, x) < SAME_DIRECTION {
             return None;
         }
         insert_normal(&mut normals, sample)?;

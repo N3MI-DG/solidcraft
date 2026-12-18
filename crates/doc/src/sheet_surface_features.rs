@@ -15,7 +15,6 @@
 //!
 //! Not built yet: flanges on a curved edge or a roll's edge.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_feature_sheet_metal::Cut;
 use solidcraft_feature_sheet_metal::set_back_past_to_line;
 use solidcraft_feature_sheet_metal::{
@@ -23,6 +22,7 @@ use solidcraft_feature_sheet_metal::{
 };
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::BoolOp;
+use solidcraft_math::det::DetMath;
 pub(crate) use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 
 use crate::sheet::{HeightFrom, WHOLE_EDGE};
@@ -5455,11 +5455,11 @@ mod tests {
     use solidcraft_math::det::DetMath;
     use std::f64::consts::PI;
 
-    use solidcraft_values::{Loop2, Region2, Seg2, Vec2, Vec3};
     use solidcraft_feature_sheet_metal::{
         Anchor, Bend, CornerRelief, Datum, Joint, JointKind, Panel, Relief, Rigid2, Rigid3, Sheet, Tail, ZoneEnds, develop, fold,
     };
     use solidcraft_sketch::Sketch;
+    use solidcraft_values::{Loop2, Region2, Seg2, Vec2, Vec3};
 
     use super::*;
     use crate::{Document, FeatureKind, FlangeEdge, Model, ModelBody, PlaneRef, ProfileSel, SketchId};

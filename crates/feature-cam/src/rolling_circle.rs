@@ -53,13 +53,7 @@ pub fn rolling_circle_cut(
     margin: f64,
 ) -> Option<RollingCut> {
     let n = params.len();
-    if n < 3
-        || !(period.is_finite()
-            && period > 0.0
-            && radius.is_finite()
-            && radius > 0.0
-            && margin >= 0.0)
-    {
+    if n < 3 || !(period.is_finite() && period > 0.0 && radius.is_finite() && radius > 0.0 && margin >= 0.0) {
         return None;
     }
     let mut centres = Vec::new();
@@ -71,26 +65,14 @@ pub fn rolling_circle_cut(
     }
     // Where neighbouring squared distances are one value to rounding (samples closer than the
     // coordinates resolve, a circle far larger than the path), a run of them is one run.
-    let size = centres
-        .iter()
-        .chain(&traced)
-        .flatten()
-        .fold(0.0_f64, |m, v| m.max(v.abs()));
+    let size = centres.iter().chain(&traced).flatten().fold(0.0_f64, |m, v| m.max(v.abs()));
     let tie = SQUARED_ROUNDING_ULPS * f64::EPSILON * size * size;
     let prev = |i: usize| if i == 0 { n - 1 } else { i - 1 };
     let next = |i: usize| if i + 1 == n { 0 } else { i + 1 };
     // A sample's neighbours' parameters, the one across the period's seam shifted by it.
     let bracket = |i: usize| -> Option<(f64, f64)> {
-        let lo = if i == 0 {
-            params.last()? - period
-        } else {
-            *params.get(i - 1)?
-        };
-        let hi = if i + 1 == n {
-            params.first()? + period
-        } else {
-            *params.get(i + 1)?
-        };
+        let lo = if i == 0 { params.last()? - period } else { *params.get(i - 1)? };
+        let hi = if i + 1 == n { params.first()? + period } else { *params.get(i + 1)? };
         Some((lo, hi))
     };
     // The farther of a sample's two neighbours on its curve: between samples, a point of the curve
@@ -119,21 +101,13 @@ pub fn rolling_circle_cut(
                 continue;
             }
             if here < (radius - cut) * (radius - cut) {
-                keep(RollingCut {
-                    centre_at: *params.get(i)?,
-                    contact_at: *params.get(j)?,
-                    clearance: here.sqrt(),
-                });
+                keep(RollingCut { centre_at: *params.get(i)?, contact_at: *params.get(j)?, clearance: here.sqrt() });
             }
             // A run of nearest centres: no farther than either neighbour, and nearer than one of
             // them (only a run's ends, of values one to rounding, not each of its samples).
             let (before, after) = (*d2.get(prev(i))?, *d2.get(next(i))?);
-            let (tied_before, tied_after) =
-                ((here - before).abs() <= tie, (here - after).abs() <= tie);
-            if (here > before && !tied_before)
-                || (here > after && !tied_after)
-                || (tied_before && tied_after)
-            {
+            let (tied_before, tied_after) = ((here - before).abs() <= tie, (here - after).abs() <= tie);
+            if (here > before && !tied_before) || (here > after && !tied_after) || (tied_before && tied_after) {
                 continue;
             }
             // Between its neighbours the path lies within their spacing of this sample, and the
@@ -145,25 +119,13 @@ pub fn rolling_circle_cut(
             let (lo, hi) = bracket(i)?;
             let nearest = |q: [f64; 2]| narrowed(&|s| centre(s).map(|c| distance(q, c)), lo, hi);
             let (s, clearance) = nearest(p)?;
-            keep(RollingCut {
-                centre_at: s,
-                contact_at: *params.get(j)?,
-                clearance,
-            });
+            keep(RollingCut { centre_at: s, contact_at: *params.get(j)?, clearance });
             // The traced curve narrowed between its neighbours too, each of its points against
             // the path narrowed between this run's neighbours.
             let (t_lo, t_hi) = bracket(j)?;
-            let (t, _) = narrowed(
-                &|t| contact(t).and_then(|q| nearest(q).map(|(_, d)| d)),
-                t_lo,
-                t_hi,
-            )?;
+            let (t, _) = narrowed(&|t| contact(t).and_then(|q| nearest(q).map(|(_, d)| d)), t_lo, t_hi)?;
             let (s, clearance) = nearest(contact(t)?)?;
-            keep(RollingCut {
-                centre_at: s,
-                contact_at: t,
-                clearance,
-            });
+            keep(RollingCut { centre_at: s, contact_at: t, clearance });
         }
     }
     deepest
@@ -219,14 +181,7 @@ mod tests {
     fn a_circle_rolled_round_a_circle_cuts_nothing() {
         let params: Vec<f64> = (0..72).map(|k| f64::from(k) * 5.0).collect();
         for r in [0.5, 5.0, 50.0] {
-            let cut = rolling_circle_cut(
-                &|t| Some(polar(20.0 + r, t)),
-                &|t| Some(polar(20.0, t)),
-                360.0,
-                &params,
-                r,
-                1e-9,
-            );
+            let cut = rolling_circle_cut(&|t| Some(polar(20.0 + r, t)), &|t| Some(polar(20.0, t)), 360.0, &params, r, 1e-9);
             assert_eq!(cut, None, "r = {r}");
         }
     }
@@ -239,25 +194,10 @@ mod tests {
     #[test]
     fn a_circle_wider_than_its_path_cuts_the_far_side() {
         let params: Vec<f64> = (0..72).map(|k| f64::from(k) * 5.0).collect();
-        let narrow = rolling_circle_cut(
-            &|t| Some(polar(2.0, t)),
-            &|t| Some(polar(0.5, t)),
-            360.0,
-            &params,
-            1.5,
-            1e-9,
-        );
+        let narrow = rolling_circle_cut(&|t| Some(polar(2.0, t)), &|t| Some(polar(0.5, t)), 360.0, &params, 1.5, 1e-9);
         assert_eq!(narrow, None);
-        let cut = rolling_circle_cut(
-            &|t| Some(polar(2.0, t)),
-            &|t| Some(polar(-1.0, t)),
-            360.0,
-            &params,
-            3.0,
-            1e-9,
-        );
-        let cut =
-            cut.expect("a circle of radius 3 rolled inside a circle of radius 2 cuts across it");
+        let cut = rolling_circle_cut(&|t| Some(polar(2.0, t)), &|t| Some(polar(-1.0, t)), 360.0, &params, 3.0, 1e-9);
+        let cut = cut.expect("a circle of radius 3 rolled inside a circle of radius 2 cuts across it");
         assert!((cut.clearance - 1.0).abs() < 1e-9, "{cut:?}");
         // The distance is flat at its least (1 + d²), so the angle is found only to about the
         // square root of a double's resolution: half a turn apart to 1e-4 degrees.
@@ -272,24 +212,11 @@ mod tests {
     fn fewer_than_three_samples_or_a_missing_point_give_none() {
         let params: Vec<f64> = (0..72).map(|k| f64::from(k) * 5.0).collect();
         let at_samples = |t: f64| (t.rem_euclid(5.0) == 0.0).then(|| polar(2.0, t));
-        let between = rolling_circle_cut(
-            &at_samples,
-            &|t| Some(polar(-1.0, t)),
-            360.0,
-            &params,
-            3.0,
-            1e-9,
-        );
+        let between = rolling_circle_cut(&at_samples, &|t| Some(polar(-1.0, t)), 360.0, &params, 3.0, 1e-9);
         assert_eq!(between, None);
         let at = |t: f64| Some([t, 0.0]);
-        assert_eq!(
-            rolling_circle_cut(&at, &at, 1.0, &[0.0, 0.5], 1.0, 0.0),
-            None
-        );
+        assert_eq!(rolling_circle_cut(&at, &at, 1.0, &[0.0, 0.5], 1.0, 0.0), None);
         let missing = |t: f64| (t < 0.5).then_some([t, 0.0]);
-        assert_eq!(
-            rolling_circle_cut(&missing, &at, 1.0, &[0.0, 0.3, 0.6], 1.0, 0.0),
-            None
-        );
+        assert_eq!(rolling_circle_cut(&missing, &at, 1.0, &[0.0, 0.3, 0.6], 1.0, 0.0), None);
     }
 }

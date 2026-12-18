@@ -4,12 +4,12 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use solidcraft_math::circle_points::{first_off_circle, spread_three};
 use serde::{Deserialize, Serialize};
 use solidcraft_geom::paper::MAX_SIDE_MM;
 use solidcraft_geom::prelude::*;
-use solidcraft_values::{Plane, Vec2, Vec3};
 use solidcraft_kernel::planar;
+use solidcraft_math::circle_points::{first_off_circle, spread_three};
+use solidcraft_values::{Plane, Vec2, Vec3};
 
 use super::by_id::Record;
 use super::dimension::{Lookup, ModelEdge, Status, check_edge};

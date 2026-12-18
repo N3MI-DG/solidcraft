@@ -1,0 +1,34 @@
+{
+  "en": {
+    "browser.last_picture": "This part's new shape is not drawn yet: the view shows its last picture.",
+    "browser.not_drawn": "This part is not drawn: its display could not be made."
+  },
+  "ar": {
+    "browser.last_picture": "لم يُرسم الشكل الجديد لهذا الجزء بعد: يعرض العرض صورته الأخيرة.",
+    "browser.not_drawn": "هذا الجزء غير مرسوم: تعذّر إنشاء عرضه."
+  },
+  "de": {
+    "browser.last_picture": "Die neue Form dieses Teils ist noch nicht gezeichnet: Die Ansicht zeigt sein letztes Bild.",
+    "browser.not_drawn": "Dieses Teil wird nicht gezeichnet: Seine Darstellung konnte nicht erstellt werden."
+  },
+  "he": {
+    "browser.last_picture": "הצורה החדשה של חלק זה עדיין לא צוירה: התצוגה מציגה את התמונה האחרונה שלו.",
+    "browser.not_drawn": "חלק זה אינו מצויר: לא ניתן היה ליצור את התצוגה שלו."
+  },
+  "ja": {
+    "browser.last_picture": "この部品の新しい形状はまだ描画されていません: ビューには最後の画像が表示されています。",
+    "browser.not_drawn": "この部品は描画されていません: 表示を作成できませんでした。"
+  },
+  "ko": {
+    "browser.last_picture": "이 부품의 새 모양은 아직 그려지지 않았습니다: 보기에 마지막 그림이 표시됩니다.",
+    "browser.not_drawn": "이 부품은 그려지지 않았습니다: 표시를 만들 수 없었습니다."
+  },
+  "vi": {
+    "browser.last_picture": "Hình dạng mới của chi tiết này chưa được vẽ: khung nhìn hiển thị hình ảnh cuối cùng của nó.",
+    "browser.not_drawn": "Chi tiết này không được vẽ: không thể tạo hình hiển thị của nó."
+  },
+  "zh": {
+    "browser.last_picture": "此零件的新形状尚未绘制：视图显示其上一张图像。",
+    "browser.not_drawn": "此零件未绘制：无法生成其显示。"
+  }
+}

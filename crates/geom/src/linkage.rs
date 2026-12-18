@@ -35,8 +35,8 @@
 #[cfg(test)]
 use crate::prelude::*;
 use scx_nurbs::Approach;
-pub use solidcraft_kernel_services::form_fill::linkage::{Jet, MAX_CONTINUITY, Partials, Target, from_partials};
 use scx_surface::Surface;
+pub use solidcraft_kernel_services::form_fill::linkage::{Jet, MAX_CONTINUITY, Partials, Target, from_partials};
 use solidcraft_values::Vec3;
 
 /// Read the exact source partials of an scx surface (on the pieces that start at `uv` where it

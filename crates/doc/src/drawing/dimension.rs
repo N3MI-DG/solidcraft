@@ -77,11 +77,11 @@ use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
 
 use super::measure::{self, AngleFrom, Cone, Cylinder, LinearDirection, Measured, Reading, SilhouetteSide, Sphere, Torus};
-use solidcraft_values::{Plane, Seg2, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use solidcraft_geom::drawing_view::{Invalid, is_paper_coordinate};
 use solidcraft_geom::paper::MAX_SIDE_MM;
 use solidcraft_geom::prelude::*;
+use solidcraft_values::{Plane, Seg2, Vec2, Vec3};
 
 use super::coverage::{edge_makers, face_maker};
 use super::flat_ref::{self, FlatFeatures, FlatPlace, FlatRef};
@@ -1408,12 +1408,7 @@ impl Document {
             LinePick::Edge { pick, path } => {
                 let mut picker = Picker::new(self, model, path);
                 let (body, edge) = picker.edge(pick)?;
-                let straight = picker
-                    .state
-                    .bodies
-                    .get(body)
-                    .and_then(|b| b.body.view().ok().map(|view| view.is_line(edge)))
-                    .unwrap_or(false);
+                let straight = picker.state.bodies.get(body).and_then(|b| b.body.view().ok().map(|view| view.is_line(edge))).unwrap_or(false);
                 if !straight && picker.round(body, edge).is_err() {
                     let body_name = picker.state.bodies.get(body).map_or("", |b| b.name.as_str());
                     return Err(DocError::Invalid(format!(
@@ -2406,9 +2401,8 @@ impl<'a> Lookup<'a> {
         // an edge's centre is found round with (`edge_circle`). It is tried whenever no arc was
         // read, so also for a spline the kernel gives as one free-form segment.
         let read = |segs: Option<Vec<Seg2>>| segs.as_deref().and_then(one_arc);
-        let (radius, points) = read(segs)
-            .or_else(|| read(body.body.end_tangent_circle_projection(&local, *index).and_then(segments)))
-            .ok_or_else(not_round)?;
+        let (radius, points) =
+            read(segs).or_else(|| read(body.body.end_tangent_circle_projection(&local, *index).and_then(segments))).ok_or_else(not_round)?;
         Ok((radius, points.map(|p| apply_point(&found.frame, local.to_world(p)))))
     }
 

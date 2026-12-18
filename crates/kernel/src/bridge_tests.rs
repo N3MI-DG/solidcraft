@@ -7,10 +7,9 @@ use solidcraft_math::det::DetMath;
 
 #[test]
 fn nearest_distance_uses_a_point_on_the_curve_not_its_chord() {
-    let frame = scx_num::frame::Frame::new(crate::scx::point([0.0; 3]), crate::scx::vector([0.0, 0.0, 1.0]), crate::scx::vector([1.0, 0.0, 0.0])).unwrap();
-    let curve = Curve::Circle(
-        scx_curve::Circle::new(frame, scx_num::units::Length::from_mm(1.0), scx_num::frame::Sense::Forward).unwrap(),
-    );
+    let frame =
+        scx_num::frame::Frame::new(crate::scx::point([0.0; 3]), crate::scx::vector([0.0, 0.0, 1.0]), crate::scx::vector([1.0, 0.0, 0.0])).unwrap();
+    let curve = Curve::Circle(scx_curve::Circle::new(frame, scx_num::units::Length::from_mm(1.0), scx_num::frame::Sense::Forward).unwrap());
     let end = std::f64::consts::FRAC_PI_2;
     let line = ChainLine {
         curves: vec![(curve, [0.0, end])],
@@ -464,7 +463,10 @@ fn a_blend_stitched_to_two_boxes_edges_is_one_body() {
     let case = "stitch_blend_sheet_to_box_edges";
     crate::test_repro::dump(case, &[("box_a", &a), ("box_b", &b), ("blend_sheet", &sheet)]);
     let sewn = crate::stitch(&[&a, &b, &sheet], 1e-6);
-    crate::test_repro::note(case, &format!("scx_stitch::stitch([box_a, box_b, blend_sheet], Want::Closed): {:?}", sewn.as_ref().map(|s| s.face_count())));
+    crate::test_repro::note(
+        case,
+        &format!("scx_stitch::stitch([box_a, box_b, blend_sheet], Want::Closed): {:?}", sewn.as_ref().map(|s| s.face_count())),
+    );
     let sewn = sewn.unwrap();
     assert_eq!(sewn.face_count(), 13);
 }

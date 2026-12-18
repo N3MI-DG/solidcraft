@@ -43,11 +43,7 @@ pub fn mesh_is_placed_copy(of: &Mesh, copy: &Mesh, placement: &Matrix) -> bool {
             }
         }
     }
-    let size = low
-        .iter()
-        .zip(&high)
-        .map(|(l, h)| h - l)
-        .fold(0.0, f64::max);
+    let size = low.iter().zip(&high).map(|(l, h)| h - l).fold(0.0, f64::max);
     if !size.is_finite() {
         return false;
     }
@@ -56,19 +52,10 @@ pub fn mesh_is_placed_copy(of: &Mesh, copy: &Mesh, placement: &Matrix) -> bool {
     let follows = |map: &Matrix, from: &[Vec3], to: &[Vec3], tolerance: f64| {
         from.iter().zip(to).all(|(a, b)| {
             let moved = affine::apply_point(map, [a.x, a.y, a.z]);
-            moved
-                .iter()
-                .zip([b.x, b.y, b.z])
-                .all(|(m, c)| (m - c).abs() <= tolerance)
+            moved.iter().zip([b.x, b.y, b.z]).all(|(m, c)| (m - c).abs() <= tolerance)
         })
     };
-    follows(placement, &of.positions, &copy.positions, tolerance)
-        && follows(
-            &linear,
-            &of.normals,
-            &copy.normals,
-            PLACED_COPY_NORMAL_TOLERANCE,
-        )
+    follows(placement, &of.positions, &copy.positions, tolerance) && follows(&linear, &of.normals, &copy.normals, PLACED_COPY_NORMAL_TOLERANCE)
 }
 
 /// `placement` without its translation: what it does to a direction.
@@ -99,19 +86,13 @@ mod tests {
 
     /// A quarter turn about Z, then a move by `by`.
     fn turned_and_moved(by: [f64; 3]) -> Matrix {
-        [
-            [0.0, 1.0, 0.0, 0.0],
-            [-1.0, 0.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-            [by[0], by[1], by[2], 1.0],
-        ]
+        [[0.0, 1.0, 0.0, 0.0], [-1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [by[0], by[1], by[2], 1.0]]
     }
 
     fn triangle(at: [f64; 3]) -> Mesh {
         let mut mesh = Mesh::default();
         for [x, y, z] in [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 20.0, 5.0]] {
-            mesh.positions
-                .push(Vec3::new(at[0] + x, at[1] + y, at[2] + z));
+            mesh.positions.push(Vec3::new(at[0] + x, at[1] + y, at[2] + z));
         }
         mesh.triangles.push([0, 1, 2]);
         mesh
@@ -164,19 +145,11 @@ mod tests {
     #[test]
     fn a_copy_is_shaded_as_its_own_mesh_is() {
         let mut of = triangle([5.0, 6.0, 7.0]);
-        of.normals = vec![
-            Vec3::new(0.0, 0.0, 1.0),
-            Vec3::new(1.0, 0.0, 0.0),
-            Vec3::new(0.0, 1.0, 0.0),
-        ];
+        of.normals = vec![Vec3::new(0.0, 0.0, 1.0), Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0)];
         let m = turned_and_moved([40.0, -7.0, 3.0]);
         // (x, y, z) turns to (-y, x, z): the normals turn with the mesh and do not move.
         let mut copy = moved(&of, &m);
-        copy.normals = vec![
-            Vec3::new(0.0, 0.0, 1.0),
-            Vec3::new(0.0, 1.0, 0.0),
-            Vec3::new(-1.0, 0.0, 0.0),
-        ];
+        copy.normals = vec![Vec3::new(0.0, 0.0, 1.0), Vec3::new(0.0, 1.0, 0.0), Vec3::new(-1.0, 0.0, 0.0)];
         assert!(mesh_is_placed_copy(&of, &copy, &m));
         // The same vertices and triangles shaded another way are another mesh.
         let mut smooth = copy.clone();
@@ -193,13 +166,7 @@ mod tests {
     #[test]
     fn points_move_and_directions_only_turn() {
         let m = turned_and_moved([5.0, 6.0, 7.0]);
-        assert_eq!(
-            placed_points(&m, &[1.0, 0.0, 0.0, 0.0, 2.0, 3.0, 9.0]),
-            [5.0, 7.0, 7.0, 3.0, 6.0, 10.0]
-        );
-        assert_eq!(
-            placed_directions(&m, &[1.0, 0.0, 0.0, 0.0, 0.0, 1.0]),
-            [0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
-        );
+        assert_eq!(placed_points(&m, &[1.0, 0.0, 0.0, 0.0, 2.0, 3.0, 9.0]), [5.0, 7.0, 7.0, 3.0, 6.0, 10.0]);
+        assert_eq!(placed_directions(&m, &[1.0, 0.0, 0.0, 0.0, 0.0, 1.0]), [0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
     }
 }

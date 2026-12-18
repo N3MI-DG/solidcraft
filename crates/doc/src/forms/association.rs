@@ -740,8 +740,7 @@ fn fitted_rim_targets(
         }
         for (&id, uv) in vertices.iter().zip(uv).filter(|(id, _)| needed.contains(*id)) {
             let patch = fit.patches.get(face).ok_or_else(|| invalid("retained Match rim has no fitted chart"))?;
-            let point = fitted_station(patch, uv, &placement)
-                .ok_or_else(|| invalid("retained Match rim chart station cannot be evaluated"))?;
+            let point = fitted_station(patch, uv, &placement).ok_or_else(|| invalid("retained Match rim chart station cannot be evaluated"))?;
             if requested.get(&id).is_some_and(|&old| !stations_agree(old, point, 1e-7))
                 || exact.insert(id, point).is_some_and(|old| !stations_agree(old, point, 1e-7))
             {

@@ -45,7 +45,11 @@ pub const KEEP_EDGES_ROLLED_PAST: &str = "Couldn't keep the edge here, so the ro
 /// Under a [`FilletOverflowScope`] the blend first takes the scope's overflow
 /// ([`scoped_options`]); a blend asked keeping edges that keeps one is counted for
 /// [`FilletOverflowScope::kept_edges`].
-pub(crate) fn blend_keeping_or_rolling_past(brep: &scx_brep::Brep, asks: &[BlendAsk], opts: &BlendOptions) -> std::result::Result<scx_blend::Blended, InsertError> {
+pub(crate) fn blend_keeping_or_rolling_past(
+    brep: &scx_brep::Brep,
+    asks: &[BlendAsk],
+    opts: &BlendOptions,
+) -> std::result::Result<scx_blend::Blended, InsertError> {
     let opts = &scoped_options(opts);
     let first = match kept_edge_fails_for_test(opts) {
         Some(forced) => Err(forced),
@@ -58,7 +62,9 @@ pub(crate) fn blend_keeping_or_rolling_past(brep: &scx_brep::Brep, asks: &[Blend
         EDGES_KEPT.with(|n| n.set(n.get().wrapping_add(1)));
     }
     let Err(e @ InsertError::KeptEdge { .. }) = &first else { return first };
-    if matches!(e.kind(), scx_num::error::ErrorKind::Cancelled | scx_num::error::ErrorKind::Exhausted) || opts.edge_overflow == scx_blend::EdgeOverflow::RollPast {
+    if matches!(e.kind(), scx_num::error::ErrorKind::Cancelled | scx_num::error::ErrorKind::Exhausted)
+        || opts.edge_overflow == scx_blend::EdgeOverflow::RollPast
+    {
         return first;
     }
     let rolling = BlendOptions { edge_overflow: scx_blend::EdgeOverflow::RollPast, ..(**opts).clone() };
@@ -180,7 +186,8 @@ fn kept_edge_fails_for_test(opts: &BlendOptions) -> Option<InsertError> {
 /// English text of the interface's `diagnostic.chamfer_built_at`, which translates it where the
 /// warning is shown: `{edge}` is the edge's middle `(x, y, z)`, `{built}` and `{asked}` the sizes
 /// ([`chamfer_size`]).
-pub const CHAMFER_BUILT_AT: &str = "Chamfer at {edge}: built at {built} instead of {asked}, as no chamfer of the asked size fits the curved faces there";
+pub const CHAMFER_BUILT_AT: &str =
+    "Chamfer at {edge}: built at {built} instead of {asked}, as no chamfer of the asked size fits the curved faces there";
 
 /// [`CHAMFER_BUILT_AT`] with its values.
 fn chamfer_built_at(edge: &str, built: &str, asked: &str) -> String {
@@ -208,9 +215,7 @@ pub(crate) fn unhonoured(before: &scx_brep::Brep, what: &str, warnings: &[scx_br
     let at = |v: VertexId| {
         before.vertex(v).map(|v| v.point()).map_or_else(
             || "a corner".to_string(),
-            |p| {
-                crate::validation::warned_at(format!("({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), crate::failure::location::Site::at([p.x, p.y, p.z]))
-            },
+            |p| crate::validation::warned_at(format!("({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), crate::failure::location::Site::at([p.x, p.y, p.z])),
         )
     };
     let mut taken = Vec::new();
@@ -239,7 +244,10 @@ pub(crate) fn unhonoured(before: &scx_brep::Brep, what: &str, warnings: &[scx_br
                     scx_bodyq::edge_middle(before, e).map_or_else(
                         || "an edge".to_string(),
                         |p| {
-                            crate::validation::warned_at(format!("the edge at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), crate::failure::location::Site::at([p.x, p.y, p.z]))
+                            crate::validation::warned_at(
+                                format!("the edge at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z),
+                                crate::failure::location::Site::at([p.x, p.y, p.z]),
+                            )
                         },
                     )
                 };
@@ -256,7 +264,10 @@ pub(crate) fn unhonoured(before: &scx_brep::Brep, what: &str, warnings: &[scx_br
             NotHonoured::ChamferOnStraightSection { asked, built, .. } => {
                 let edge = match w.entity {
                     scx_brep::Entity::Edge(e) => scx_bodyq::edge_middle(before, e).map(|p| {
-                        crate::validation::warned_at(format!("({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), crate::failure::location::Site::at([p.x, p.y, p.z]))
+                        crate::validation::warned_at(
+                            format!("({:.3}, {:.3}, {:.3})", p.x, p.y, p.z),
+                            crate::failure::location::Site::at([p.x, p.y, p.z]),
+                        )
                     }),
                     _ => None,
                 };

@@ -6425,12 +6425,8 @@ mod workspace_menu_tests {
         h.frames(2);
 
         let st = h.app.session.model.state();
-        let (name, open) = st
-            .bodies
-            .iter()
-            .find(|b| b.name != "Clean")
-            .map(|b| (b.name.clone(), b))
-            .unwrap_or_else(|| panic!("the imported part: {imported}"));
+        let (name, open) =
+            st.bodies.iter().find(|b| b.name != "Clean").map(|b| (b.name.clone(), b)).unwrap_or_else(|| panic!("the imported part: {imported}"));
         assert!(open.body.is_surface(), "it came in as surfaces");
         let issues = solidcraft_engine::doc::import_defects::body_issues(&h.app.session.model, open);
         assert!(issues.iter().any(|i| i.kind == solidcraft_engine::doc::kernel::IssueKind::OpenBody), "{issues:?}");

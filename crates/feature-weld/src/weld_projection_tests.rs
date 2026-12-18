@@ -636,7 +636,10 @@ fn rings_and_ovals_on_curved_sheets_follow_them_turned_and_read_back() {
     let (inner, outer) = (shell(50.0, 51.5), shell(51.5, 52.5));
     let m = solidcraft_kernel::affine::rotation([0.0; 3], [1.0, 2.0, 3.0], 37f64.to_radians()).unwrap();
     let m = [m[0], m[1], m[2], [m[3][0] + 10.0, m[3][1] - 20.0, m[3][2] + 5.0, 1.0]];
-    let moved = |b: &Body| solidcraft_kernel::decode_native_body(&solidcraft_kernel::encode_native_body(&solidcraft_kernel::transform_matrix(b, m).unwrap()).unwrap()).unwrap();
+    let moved = |b: &Body| {
+        solidcraft_kernel::decode_native_body(&solidcraft_kernel::encode_native_body(&solidcraft_kernel::transform_matrix(b, m).unwrap()).unwrap())
+            .unwrap()
+    };
     let at = |p: [f64; 3]| solidcraft_kernel::affine::apply_point(&m, p);
     let turn = |v: [f64; 3]| {
         let (o, a) = (at([0.0; 3]), at(v));
@@ -671,7 +674,10 @@ fn round_projections_on_curved_sheets_follow_them_turned_and_read_back() {
     let (inner, outer) = (shell(50.0, 51.5), shell(51.5, 52.5));
     let m = solidcraft_kernel::affine::rotation([0.0; 3], [1.0, 2.0, 3.0], 37f64.to_radians()).unwrap();
     let m = [m[0], m[1], m[2], [m[3][0] + 10.0, m[3][1] - 20.0, m[3][2] + 5.0, 1.0]];
-    let moved = |b: &Body| solidcraft_kernel::decode_native_body(&solidcraft_kernel::encode_native_body(&solidcraft_kernel::transform_matrix(b, m).unwrap()).unwrap()).unwrap();
+    let moved = |b: &Body| {
+        solidcraft_kernel::decode_native_body(&solidcraft_kernel::encode_native_body(&solidcraft_kernel::transform_matrix(b, m).unwrap()).unwrap())
+            .unwrap()
+    };
     let at = |p: [f64; 3]| solidcraft_kernel::affine::apply_point(&m, p);
     let build = |inner: &Body, outer: &Body, at: &dyn Fn([f64; 3]) -> [f64; 3]| {
         let (o, a) = (at([0.0; 3]), at([-HALF[0], -HALF[1], 0.0]));

@@ -22,8 +22,8 @@
 //!   piece it draws at the most one piece can cost), not the fixed one of a DXF built from other
 //!   input. The 64 MiB output and 1,000,000-entity limits stay.
 
-use solidcraft_values::Seg2;
 use solidcraft_geom::paper::{Item, ObjectKind, Prepared};
+use solidcraft_values::Seg2;
 
 use super::{LineRole, dashed_role};
 use crate::dxf_out::{

@@ -463,7 +463,9 @@ impl<'a> OperandNames<'a> {
                 let body = o.before.body(name)?;
                 Some(OperandNames { operand, names: of(body), body: Some(body.clone()), edges: edges(body), no_mesh: false })
             }
-            Operand::Historical(body) => Some(OperandNames { operand, names: of(body), body: Some(body.as_ref().clone()), edges: edges(body), no_mesh: false }),
+            Operand::Historical(body) => {
+                Some(OperandNames { operand, names: of(body), body: Some(body.as_ref().clone()), edges: edges(body), no_mesh: false })
+            }
             Operand::Made(_) | Operand::CopiedTool { .. } | Operand::Rebuilt { .. } | Operand::Grown { body: None, .. } => {
                 Some(OperandNames { operand, body: None, names: Arc::default(), edges: OnceLock::new(), no_mesh: false })
             }
@@ -480,8 +482,16 @@ impl<'a> OperandNames<'a> {
                 };
                 let names = match former {
                     // A stage is no model body of its own: its former names are worked out here.
-                    Some(f) => Arc::new(derive_by(body, o, &stage.lineage, Some(f)).unwrap_or_else(|| geometric(&|tied| crate::naming::former_piece_order(body, tied)))),
-                    None => stage.names.get_or_init(|| Arc::new(derive(body, o, &stage.lineage).unwrap_or_else(|| geometric(&|tied| crate::naming::piece_order(body, tied))))).clone(),
+                    Some(f) => Arc::new(
+                        derive_by(body, o, &stage.lineage, Some(f))
+                            .unwrap_or_else(|| geometric(&|tied| crate::naming::former_piece_order(body, tied))),
+                    ),
+                    None => stage
+                        .names
+                        .get_or_init(|| {
+                            Arc::new(derive(body, o, &stage.lineage).unwrap_or_else(|| geometric(&|tied| crate::naming::piece_order(body, tied))))
+                        })
+                        .clone(),
                 };
                 let edges = match former {
                     Some(f) => OnceLock::from(f.edges_from(body, &names.faces)),

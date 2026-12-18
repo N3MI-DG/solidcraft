@@ -2,8 +2,8 @@
 //! place of another without filling in the planes again (#20649). The section on show is view
 //! state; what is kept here is only what a name stands for.
 
-use solidcraft_values::Vec3;
 use serde::{Deserialize, Serialize};
+use solidcraft_values::Vec3;
 use solidcraft_values::wire::Arr;
 
 /// Longest name a saved section may have (characters).

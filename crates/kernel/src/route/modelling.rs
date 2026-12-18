@@ -90,7 +90,6 @@ fn with_box_sources(body: Body, a: Vec3, b: Vec3) -> Body {
     }
 }
 
-
 /// `regions` on `plane`, extruded from `start` to `end` along the plane's normal: one body per
 /// region that stays apart.
 pub fn extrude(plane: &Plane, regions: &[Region2], start: f64, end: f64) -> Result<Vec<Body>> {
@@ -362,17 +361,11 @@ fn take_over_or_unsupported<'a>(body: &'a Body, what: &str) -> Result<ScxForm<'a
 /// `op` on `bodies`: by the active kernel where it holds them all and takes the operation, else
 /// on scx, any operand another kernel holds taken over by scx (its scx form, whose indices are
 /// the operand's own, so the result's history needs no renaming). The result stays on scx.
-fn run_on<T>(
-    bodies: &[&Body],
-    op: OpKind,
-    ask: impl Fn(&dyn solidcraft_kernel_api::HeldKernel, &[On<'_>]) -> Asked<T>,
-) -> Result<T> {
+fn run_on<T>(bodies: &[&Body], op: OpKind, ask: impl Fn(&dyn solidcraft_kernel_api::HeldKernel, &[On<'_>]) -> Asked<T>) -> Result<T> {
     let what = op.name();
     let kernel = super::held_kernel::active_kernel();
-    let own: Option<Vec<On<'_>>> = bodies
-        .iter()
-        .map(|b| b.held_body().filter(|h| h.backend() == kernel.backend()).map(|h| On { h, body: b, taken: None }))
-        .collect();
+    let own: Option<Vec<On<'_>>> =
+        bodies.iter().map(|b| b.held_body().filter(|h| h.backend() == kernel.backend()).map(|h| On { h, body: b, taken: None })).collect();
     if let Some(own) = &own
         && let Some(made) = super::held_kernel::run_with(&*kernel, what, |k| ask(k, own))
     {
@@ -393,19 +386,11 @@ fn held_one(body: &Body, op: OpKind, ask: impl Fn(&dyn solidcraft_kernel_api::He
 
 /// [`held_one`] for an operation that also gives back what it says of its inputs (`T`: the
 /// picks a fillet left out, say).
-fn held_one_with<T>(
-    body: &Body,
-    op: OpKind,
-    ask: impl Fn(&dyn solidcraft_kernel_api::HeldKernel, &On<'_>) -> Asked<(Held, T)>,
-) -> Result<(Body, T)> {
-    let (made, extra) = run_on(
-        &[body],
-        op,
-        |k, on| match on {
-            [o] => ask(k, o),
-            _ => None,
-        },
-    )?;
+fn held_one_with<T>(body: &Body, op: OpKind, ask: impl Fn(&dyn solidcraft_kernel_api::HeldKernel, &On<'_>) -> Asked<(Held, T)>) -> Result<(Body, T)> {
+    let (made, extra) = run_on(&[body], op, |k, on| match on {
+        [o] => ask(k, o),
+        _ => None,
+    })?;
     made_from(made, body).map(|b| (b, extra))
 }
 
@@ -423,14 +408,10 @@ fn made_from(made: Held, body: &Body) -> Result<Body> {
 /// [`held_one`] for an operation that makes several bodies of one (a split): each held, with its
 /// history renumbered and checked over `[body]`.
 fn held_parts(body: &Body, op: OpKind, ask: impl Fn(&dyn solidcraft_kernel_api::HeldKernel, &On<'_>) -> Asked<Vec<Held>>) -> Result<Vec<Body>> {
-    let made = run_on(
-        &[body],
-        op,
-        |k, on| match on {
-            [o] => ask(k, o),
-            _ => None,
-        },
-    )?;
+    let made = run_on(&[body], op, |k, on| match on {
+        [o] => ask(k, o),
+        _ => None,
+    })?;
     made.into_iter().map(|m| made_from(m, body)).collect()
 }
 
@@ -472,14 +453,10 @@ fn split_map(split: &Body) -> Result<Vec<usize>> {
 /// The boolean of two bodies ([`run_on`]), held, with its history renumbered and checked over
 /// `[a, b]`.
 fn held_boolean(a: &Body, b: &Body, op: BoolOp) -> Result<Option<Body>> {
-    let made = run_on(
-        &[a, b],
-        OpKind::Boolean,
-        |k, on| match on {
-            [x, y] => k.boolean(x.h, y.h, op),
-            _ => None,
-        },
-    )?;
+    let made = run_on(&[a, b], OpKind::Boolean, |k, on| match on {
+        [x, y] => k.boolean(x.h, y.h, op),
+        _ => None,
+    })?;
     let Some(made) = made else { return Ok(None) };
     let body = Body::held(made);
     match body.kernel_history(Some(&[a, b])) {
@@ -667,14 +644,10 @@ pub fn split_body_by_faces(body: &Body, sheet: &Body, face: usize, faces: &[usiz
 /// Split a body with every face of the surface body `sheet` as it is, where that cuts it into
 /// closed solids (`None` where it doesn't); `face` gives the sides.
 pub fn split_body_by_sheet_where_it_cuts(body: &Body, sheet: &Body, face: usize) -> Result<Option<Vec<Body>>> {
-    let made = run_on(
-        &[body],
-        OpKind::Split,
-        |k, on| match on {
-            [o] => k.split_body_by_sheet_where_it_cuts(o.h, held_sheet(sheet, o.h)?, held_face_ids(sheet, &[face])?.first().copied()?),
-            _ => None,
-        },
-    )?;
+    let made = run_on(&[body], OpKind::Split, |k, on| match on {
+        [o] => k.split_body_by_sheet_where_it_cuts(o.h, held_sheet(sheet, o.h)?, held_face_ids(sheet, &[face])?.first().copied()?),
+        _ => None,
+    })?;
     made.map(|parts| parts.into_iter().map(|m| made_from(m, body)).collect()).transpose()
 }
 
@@ -699,7 +672,13 @@ pub fn sweep(plane: &Plane, region: &Region2, path: &[PathSeg]) -> Result<Body> 
 ///
 /// # Errors
 /// As [`sweep`]; unported for a run of one free-form curve.
-pub fn sweep_whole_sides(plane: &Plane, region: &Region2, path: &[PathSeg], ctl: &SweepControl, one_curve: &dyn Fn(&Seg2, &Seg2) -> bool) -> Result<Body> {
+pub fn sweep_whole_sides(
+    plane: &Plane,
+    region: &Region2,
+    path: &[PathSeg],
+    ctl: &SweepControl,
+    one_curve: &dyn Fn(&Seg2, &Seg2) -> bool,
+) -> Result<Body> {
     crate::build::sweep_whole_sides(plane, region, path, ctl, one_curve)
 }
 

@@ -83,8 +83,8 @@ fn match_surface(s: &mut Session, p: &Value) -> Result<Value> {
 mod tests {
     use super::*;
     use crate::Session;
-    use solidcraft_math::det::DetMath;
     use serde_json::json;
+    use solidcraft_math::det::DetMath;
     use solidcraft_values::Vec3;
 
     fn run(s: &mut Session, c: &str, p: Value) -> Value {

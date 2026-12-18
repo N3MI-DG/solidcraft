@@ -6,9 +6,9 @@
 //! the corner's three edges, as an edge chamfer's face is made in place of its edge.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use solidcraft_math::det::DetMath;
 use solidcraft_kernel::history::{Change, FaceOrigin};
 use solidcraft_kernel::{Body, BoolOp, PointClass, boolean, box_solid, chamfer_vertices, extrude, transform};
+use solidcraft_math::det::DetMath;
 use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 
 fn v(x: f64, y: f64, z: f64) -> Vec3 {

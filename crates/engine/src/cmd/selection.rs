@@ -3,9 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use solidcraft_values::{Vec2, Vec3};
 use serde_json::{Map, Value, json};
 use solidcraft_geom::prelude::*;
+use solidcraft_values::{Vec2, Vec3};
 
 use super::CommandSpec;
 use super::measure_sel::{resolve, sketch_of};

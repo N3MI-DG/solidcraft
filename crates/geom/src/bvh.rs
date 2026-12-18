@@ -9,8 +9,8 @@ use std::collections::BinaryHeap;
 use crate::mesh_distance::box_gap;
 use crate::prelude::*;
 use crate::{Aabb3, Mesh};
-use solidcraft_values::Vec3;
 use serde::{Deserialize, Serialize};
+use solidcraft_values::Vec3;
 
 /// Most items in a leaf.
 const LEAF: usize = 4;

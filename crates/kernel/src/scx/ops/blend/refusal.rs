@@ -78,7 +78,13 @@ pub(super) fn sort(what: &str, scale: bool, e: &InsertError) -> Refusal {
     crate::failure::record_blend(e);
     let refusal = sorted(what, scale, e);
     // The words this failure becomes, kept with its code: only an error carrying them is it.
-    if let Refusal::TooLarge { why, .. } | Refusal::TooSmall(why) | Refusal::Refused(why) | Refusal::Unported(why) | Refusal::Exhausted(why) | Refusal::Failed(why) = &refusal {
+    if let Refusal::TooLarge { why, .. }
+    | Refusal::TooSmall(why)
+    | Refusal::Refused(why)
+    | Refusal::Unported(why)
+    | Refusal::Exhausted(why)
+    | Refusal::Failed(why) = &refusal
+    {
         crate::failure::said(why);
     }
     refusal

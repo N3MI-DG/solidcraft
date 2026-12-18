@@ -250,7 +250,11 @@ pub(crate) fn active_kernel() -> Arc<dyn HeldKernel> {
 /// `kernel`'s answer to `ask`, `what` naming the operation, or `None` when it does not take the
 /// operation (not counted: the caller decides what runs it instead). A failure is counted
 /// ([`unported_counts`]).
-pub(crate) fn run_with<T>(kernel: &dyn HeldKernel, what: &str, ask: impl FnOnce(&dyn HeldKernel) -> Option<Result<T, BackendError>>) -> Option<crate::Result<T>> {
+pub(crate) fn run_with<T>(
+    kernel: &dyn HeldKernel,
+    what: &str,
+    ask: impl FnOnce(&dyn HeldKernel) -> Option<Result<T, BackendError>>,
+) -> Option<crate::Result<T>> {
     match crate::guard(what, || ask(kernel).transpose().map_err(crate::KernelError::from)) {
         Ok(made) => {
             let outcome = if made.is_some() { Outcome::Made } else { Outcome::Declined };
@@ -259,7 +263,9 @@ pub(crate) fn run_with<T>(kernel: &dyn HeldKernel, what: &str, ask: impl FnOnce(
         }
         // Stopped by the token over this work (a closed design, a cancelled dialog): the
         // kernel's own stop, not a gap.
-        Err(_) if crate::Stop::current().is_some_and(|s| s.is_stopped()) => Some(Err(crate::KernelError::from(BackendError::Cancelled(what.to_owned())))),
+        Err(_) if crate::Stop::current().is_some_and(|s| s.is_stopped()) => {
+            Some(Err(crate::KernelError::from(BackendError::Cancelled(what.to_owned()))))
+        }
         Err(e) => {
             unported(&format!("{what}: {} failed", kernel.backend()));
             report(what, kernel, Outcome::Failed, Some(&format!("failed ({e})")));

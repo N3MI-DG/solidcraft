@@ -2,8 +2,8 @@
 //! built-in font, and the sketch says which font stood in.
 
 use crate::{Document, ModelState};
-use solidcraft_values::{Plane, Vec2};
 use solidcraft_sketch::{LinkGeom, LinkSource, Sketch, find_profiles};
+use solidcraft_values::{Plane, Vec2};
 use std::collections::BTreeMap;
 
 /// A sketch as a design saves it: one text link and no curves yet (they are rebuilt on open).

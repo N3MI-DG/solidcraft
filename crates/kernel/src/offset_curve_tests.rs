@@ -3,8 +3,8 @@
 //! deviation reported on a ruled loft, the cut at a face's boundary, and the refusals.
 
 use scx_curve::Curve;
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 use std::f64::consts::{PI, TAU};
 
@@ -340,4 +340,3 @@ fn offset_curve_refusals() {
     assert!(msg(offset_on_face(&body, 0, OffsetFrom::Curves(&[]), 5.0, inside, TOL)).contains("no curve"));
     assert!(offset_on_face(&body, 7, edge, 5.0, inside, TOL).is_err());
 }
-

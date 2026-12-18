@@ -2,8 +2,8 @@
 //! built in the panel's frame and sewn with its faces in the folded solid, which the model names
 //! after the bead feature and its centreline (#7990).
 
-use solidcraft_math::det::DetMath;
 use solidcraft_derive::json;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec2;
 
 use super::*;

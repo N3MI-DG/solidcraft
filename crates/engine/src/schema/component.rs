@@ -4,12 +4,12 @@ use solidcraft_values::wire::Arr;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use solidcraft_values::Vec3;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 use solidcraft_doc::Occurrence;
+use solidcraft_values::Vec3;
 
 use super::check::{located, whole};
 use super::component_link::{ComponentRef, component_key, require};

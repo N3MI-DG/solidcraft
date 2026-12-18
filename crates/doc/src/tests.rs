@@ -1,8 +1,8 @@
-use solidcraft_math::det::DetMath;
-use solidcraft_values::{Plane, Vec2, Vec3};
 use solidcraft_geom::Vec3Geom;
 use solidcraft_kernel::measure;
+use solidcraft_math::det::DetMath;
 use solidcraft_sketch::{ConstraintKind, Sketch};
+use solidcraft_values::{Plane, Vec2, Vec3};
 
 use crate::ids::ObjectId;
 use crate::*;
@@ -5583,7 +5583,10 @@ fn an_extrude_to_the_construction_point_of_another_component_ends_level_with_it(
 #[test]
 fn reconstructed_mesh_roles_keep_the_versioned_binary_identity() {
     use sha2::{Digest, Sha256};
-    use solidcraft_feature_mesh_fit::ops::mesh::{FACE_ORDER_VERSION, ReconstructionKind::{Analytic, Faceted}};
+    use solidcraft_feature_mesh_fit::ops::mesh::{
+        FACE_ORDER_VERSION,
+        ReconstructionKind::{Analytic, Faceted},
+    };
     let body = solidcraft_kernel::box_solid(Vec3::ZERO, Vec3::new(1., 1., 1.)).unwrap();
     let positions = [Vec3::new(0., -0., 0.), Vec3::X, Vec3::Y];
     let tolerance = 0.01_f64;

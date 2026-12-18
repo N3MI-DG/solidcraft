@@ -1,8 +1,8 @@
 //! Issue 1289: the display mesh of a modelled screw thread (helical B-spline flanks).
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::Mesh;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec3;
 
 use std::f64::consts::{PI, TAU};

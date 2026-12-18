@@ -4,9 +4,9 @@
 //! outcome, one closed valid solid per body, the expected counts). One kernel per run; kernels
 //! are never compared with each other. See tests/kernel-cases/README.md.
 
-use solidcraft_math::det::DetMath;
 use serde_json::{Value, json};
 use solidcraft_engine::geom::prelude::*;
+use solidcraft_math::det::DetMath;
 
 use crate::oracle::{ABS_FRAC, Checks, REL_TOL, totals, v3};
 use crate::{read_json, recipe};
@@ -602,8 +602,8 @@ fn output_checks(c: &mut Checks, want: &Value, out: &str, results: &[Value], rel
 /// B-spline or NURBS surface), `revolution`, `extrusion`, `sweep`, `blend` or `offset` (a
 /// procedural surface by its definition, on its net).
 fn surface_word(s: &scx_surface::Surface) -> &'static str {
-    use scx_surface::Surface as S;
     use scx_surface::Definition as D;
+    use scx_surface::Surface as S;
     match s {
         S::Plane(_) => "plane",
         S::Cylinder(_) => "cylinder",

@@ -75,8 +75,7 @@ fn check_body(body: &Body) -> Outcome {
     let found = crate::scx::with_cx(|cx| scx_check::check(brep, cx, scx_check::Scope::Import));
     match found {
         Ok(found) => {
-            let faults: Vec<&scx_check::Finding> =
-                found.list.iter().filter(|f| !matches!(f, scx_check::Finding::VertexNotManifold { .. })).collect();
+            let faults: Vec<&scx_check::Finding> = found.list.iter().filter(|f| !matches!(f, scx_check::Finding::VertexNotManifold { .. })).collect();
             match faults.first() {
                 None => Outcome::Passes,
                 Some(first) => Outcome::NeedsRepair { faults: faults.len(), first: format!("{first:?}") },

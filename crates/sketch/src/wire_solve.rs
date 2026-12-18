@@ -2913,9 +2913,7 @@ fn seed_fillets(
             }
             candidates
                 .iter()
-                .find(|&&(c2, p2, pos2, _)| {
-                    !same_corner((c_corner, p_corner), (c2, p2)) && dual::values::distinct_points(pos2, corner_pos, ACCEPT)
-                })
+                .find(|&&(c2, p2, pos2, _)| !same_corner((c_corner, p_corner), (c2, p2)) && dual::values::distinct_points(pos2, corner_pos, ACCEPT))
                 .map(|&(_, _, pos2, _)| pos2)
         };
 

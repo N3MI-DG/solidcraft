@@ -12,13 +12,13 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use solidcraft_values::Vec3;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use solidcraft_doc::plastic::{PlasticRule, PlasticValues};
 use solidcraft_geom::Vec3Geom as _;
+use solidcraft_values::Vec3;
 
 use super::check::whole;
 use super::config::NameList;

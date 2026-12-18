@@ -8,9 +8,9 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use solidcraft_values::Vec2;
 use solidcraft_doc::Document;
 use solidcraft_sketch::{ConstraintKind, CurveKind, GroupScale, LinkKind, LinkSource, Sketch};
+use solidcraft_values::Vec2;
 
 use super::{ClipCurve, ORIGIN, PastedIds, SketchClip, clip_of, paste_clip};
 use crate::{Result, Session};

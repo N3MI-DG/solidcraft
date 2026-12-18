@@ -2,9 +2,9 @@
 //! (#763): analytic areas and shapes, G1 and G2 measured across the edge a surface shares with a
 //! body (`inspect.continuity`), and refusals of hostile networks that never panic.
 
-use solidcraft_math::det::DetMath;
 use serde_json::Value;
 use solidcraft_derive::json;
+use solidcraft_math::det::DetMath;
 
 use crate::Session;
 
@@ -654,7 +654,8 @@ fn a_network_of_drawn_3d_splines_states_its_distance_from_the_splines() {
     let want = 40.0 * arch;
     assert!((face - want).abs() < 1e-2 * want && (total - want).abs() < 5e-3 * want, "{face} / {total} vs {want}");
     let st = s.world_state().unwrap();
-    let tolerances: Vec<f64> = st.body(&body).map(|b| (0..b.body.edge_count()).filter_map(|e| b.body.edge_tolerance(e)).collect()).unwrap_or_default();
+    let tolerances: Vec<f64> =
+        st.body(&body).map(|b| (0..b.body.edge_count()).filter_map(|e| b.body.edge_tolerance(e)).collect()).unwrap_or_default();
     assert_eq!(tolerances.len(), 4, "four sides: {tolerances:?}");
     let sag = (20.0_f64 / 24.0).det_powi(2) * 12.0 * (PI / 100.0).det_powi(2) / 8.0;
     assert!(tolerances.iter().all(|t| *t < sag), "a side's tolerance is under one sag ({sag}): {tolerances:?}");

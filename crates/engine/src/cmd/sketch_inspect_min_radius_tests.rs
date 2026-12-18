@@ -7,10 +7,10 @@
 use std::cell::Cell;
 use std::time::Instant;
 
-use solidcraft_values::Vec3;
 use serde_json::json;
 use solidcraft_geom::Mesh;
 use solidcraft_geom::prelude::*;
+use solidcraft_values::Vec3;
 
 use super::{TRIANGLES_READ, exact_or_mesh, face_min_radius};
 use crate::Session;

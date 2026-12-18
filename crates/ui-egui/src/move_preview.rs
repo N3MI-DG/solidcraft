@@ -12,10 +12,10 @@
 use solidcraft_engine::geom::prelude::*;
 use std::sync::Arc;
 
-use solidcraft_values::Vec3;
 use serde_json::Value;
 use solidcraft_engine::doc::{Document, IDENTITY, Mat, apply_point, apply_vector, expr::Kind, mat_inverse, mat_mul, rigid};
 use solidcraft_engine::geom::{Aabb3, Mesh};
+use solidcraft_values::Vec3;
 
 use crate::{
     SolveApp,
@@ -336,7 +336,8 @@ impl MovePreview {
         }) {
             let state = crate::open_meshing::session_world(&app.session);
             let drawn: Vec<&solidcraft_engine::doc::ModelBody> = names.iter().map(|n| state.body(n)).collect::<Option<_>>()?;
-            let meshes: Vec<Arc<Mesh>> = drawn.iter().map(|b| b.mesh()).collect();
+            // The meshes the view draws them with (PF5448).
+            let meshes: Vec<Arc<Mesh>> = drawn.iter().map(|b| crate::viewport::drawn_mesh(app, b)).collect();
             let looks: Vec<Look> = drawn.iter().map(|b| crate::viewport::body_face_rgba(app, b)).collect();
             let triangles = meshes.iter().map(|m| m.triangles.len()).sum();
             // A component's copy moves in the world (`occurrence.move`), so its bodies take the world's.
@@ -621,7 +622,8 @@ mod tests {
     }
 
     /// A move that turns nothing only shifts the bodies' box, and keeps no list of their points;
-    /// the extent is the moved bodies' either way.
+    /// the extent is the moved bodies' drawn ones either way (PF5448: what the preview draws, the
+    /// sampled display, not the proved mesh).
     #[test]
     fn a_layers_extent_is_the_moved_bodies() {
         let gpu = on_gpu(plate_and_pin());
@@ -641,7 +643,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .fold(Aabb3::EMPTY, |bb, n| bb.union(&world.body(n.as_str().unwrap()).unwrap().mesh().bounds()));
+                .fold(Aabb3::EMPTY, |bb, n| bb.union(&crate::viewport::drawn_mesh(&gpu, world.body(n.as_str().unwrap()).unwrap()).bounds()));
             assert!(built.bounds.min.dist(moved.min) < 1e-6 && built.bounds.max.dist(moved.max) < 1e-6, "{p}: {:?} vs {moved:?}", built.bounds);
         }
     }

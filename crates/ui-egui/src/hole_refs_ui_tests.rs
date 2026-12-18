@@ -6,11 +6,11 @@
 //! Cone (#24230). A round edge
 //! picked as Reference 1 puts the hole on its centre, moved by Offset X and Y (#18047).
 
-use solidcraft_values::Vec3;
 use serde_json::json;
 use solidcraft_engine::Sel;
 use solidcraft_engine::doc::FeatureKind;
 use solidcraft_engine::geom::prelude::*;
+use solidcraft_values::Vec3;
 
 use crate::dialogs::Kind;
 use crate::scenario::Harness;

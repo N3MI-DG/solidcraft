@@ -5,8 +5,8 @@
 //! two planar faces the band a radius law takes from the faces is checked against the faces
 //! first, which also gives a [`taper`] its room along the edge.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec3;
 use solidcraft_values::wire::Arr;
 
@@ -303,11 +303,8 @@ impl EdgeSetup {
     fn end_room(&self, v: u32, out: Vec3) -> Option<f64> {
         let mut room = f64::INFINITY;
         for (i, t) in [(self.fr.i1, self.fr.t1), (self.fr.i2, self.fr.t2)] {
-            let side = self
-                .rec
-                .uses(i)
-                .map(|u| u.edge as usize)
-                .find(|e| *e != self.edge && self.rec.edge_vertices(*e).is_some_and(|x| x.contains(&v)))?;
+            let side =
+                self.rec.uses(i).map(|u| u.edge as usize).find(|e| *e != self.edge && self.rec.edge_vertices(*e).is_some_and(|x| x.contains(&v)))?;
             let [a, b] = self.rec.edge_vertices(side)?;
             // The direction the side leaves `v` in.
             let dir = if a == v { self.rec.tangent(side, false)? } else { self.rec.tangent(side, true)? * -1.0 };

@@ -3,10 +3,10 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use solidcraft_values::Vec2;
 use serde_json::json;
 use solidcraft_doc::{Document, FeatureKind, Model, ModelState, PlaneRef, SavedModel};
 use solidcraft_sketch::Sketch;
+use solidcraft_values::Vec2;
 
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;

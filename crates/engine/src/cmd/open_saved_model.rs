@@ -19,9 +19,9 @@
 //! their sample points, so the comparison stays near linear in the number of faces. Rounding that
 //! differs between builds and operating systems stays far inside the tolerances.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_doc::{BodyName, Document, FeatureKind, ModelBody, ModelState, SavedModel};
 use solidcraft_geom::Vec3Geom as _;
+use solidcraft_math::det::DetMath;
 
 use super::remove_history::{Frozen, FrozenPayload, freeze, moved};
 use crate::{Session, Snapshot};
@@ -1119,8 +1119,8 @@ mod tests {
     /// the same, so nothing is said and the model becomes this build's.
     #[test]
     fn the_rebuild_beside_the_window_solves_again_a_sketch_saved_before_sketches_were_numbered() {
-        use solidcraft_values::Vec2;
         use solidcraft_doc::{Document, FeatureKind, Operation, PlaneRef, ProfileSel, SketchId};
+        use solidcraft_values::Vec2;
         let mut doc = Document::new("old sketch");
         let mut sk = solidcraft_sketch::Sketch::new();
         let p = [Vec2::new(0.0, 0.0), Vec2::new(20.0, 0.0), Vec2::new(20.0, 20.0), Vec2::new(0.0, 20.0)].map(|q| sk.add_point(q, None).unwrap());

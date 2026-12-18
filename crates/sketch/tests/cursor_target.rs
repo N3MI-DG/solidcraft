@@ -1,8 +1,8 @@
 //! Analytic cursor oracle plus feasibility checks on every accepted continuation step.
-use solidcraft_math::det::DetMath;
-use solidcraft_values::Vec2;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_sketch::{ConstraintKind, Sketch, move_line_towards, move_point_towards, solve};
+use solidcraft_values::Vec2;
 
 fn linkage() -> (Sketch, usize, usize) {
     let mut sk = Sketch::new();

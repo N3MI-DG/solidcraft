@@ -28,8 +28,8 @@ use solidcraft_doc::{Document, FeatureKind, ModelBody, ThreadInfo};
 use solidcraft_feature_holes::hole_stacks_data::Options;
 use solidcraft_geom::Aabb3;
 use solidcraft_geom::prelude::*;
-use solidcraft_values::Vec3;
 use solidcraft_kernel::{Body, FaceSurface, Members, PointClass, affine};
+use solidcraft_values::Vec3;
 
 use super::CommandSpec;
 use crate::params::{bad, num, str_};

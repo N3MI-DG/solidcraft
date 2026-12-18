@@ -39,9 +39,7 @@ pub(crate) fn path_seg_nurbs(s: &crate::PathSeg) -> Result<CurveN<4>> {
             }
             Ok(CurveN { degree: 1, knots: vec![0.0, 0.0, 1.0, 1.0], ctrl: vec![[a.x, a.y, a.z, 1.0], [b.x, b.y, b.z, 1.0]] })
         }
-        crate::PathSeg::Arc { a, center, axis, angle } => {
-            normalized(&arc_nurbs(a, center, axis, angle)?)
-        }
+        crate::PathSeg::Arc { a, center, axis, angle } => normalized(&arc_nurbs(a, center, axis, angle)?),
         crate::PathSeg::Curve { plane, seg } => nurbs(&crate::freeform::segment(&plane, &seg)?.0),
         crate::PathSeg::Bezier(b) => {
             let degree = b.degree();

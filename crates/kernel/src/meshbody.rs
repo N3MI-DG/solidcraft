@@ -146,8 +146,7 @@ pub fn reduce_mesh_with_cleanup(body: &Body, target: usize) -> Result<(Body, usi
         .map(|t| Some([point(t[0])?, point(t[1])?, point(t[2])?]))
         .collect::<Option<Vec<_>>>()
         .ok_or_else(|| KernelError::Invalid("mesh reduction failed: a triangle names no vertex".into()))?;
-    let normals: Vec<[XVec3; 3]> =
-        body.triangle_corner_normals().unwrap_or_default().iter().map(|c| c.map(|n| XVec3::new(n.x, n.y, n.z))).collect();
+    let normals: Vec<[XVec3; 3]> = body.triangle_corner_normals().unwrap_or_default().iter().map(|c| c.map(|n| XVec3::new(n.x, n.y, n.z))).collect();
     // Proven zero-area facets go first (with their corner normals), as main's reduction drops them.
     let flat: Vec<bool> = soup.iter().map(zero_area).collect();
     let degenerate = flat.iter().filter(|f| **f).count();
@@ -165,18 +164,12 @@ pub fn reduce_mesh_with_cleanup(body: &Body, target: usize) -> Result<(Body, usi
     let unrepeated = scx_mesh::weld_without_repeats(&soup, normals, scx_mesh::Weld::Exact, &doc).map_err(words)?;
     let stop = crate::scx::call_stop();
     let mut budget = scx_num::budget::Budget::new(REDUCE_WORK);
-    let reduced =
-        unrepeated.reduce(scx_mesh::Target::Triangles(target), scx_mesh::Report::Nothing, &mut budget, &stop).map_err(words)?;
+    let reduced = unrepeated.reduce(scx_mesh::Target::Triangles(target), scx_mesh::Report::Nothing, &mut budget, &stop).map_err(words)?;
     let v3 = |p: &Point3| Vec3::new(p.x, p.y, p.z);
     let count = reduced.mesh.triangles().len();
     let mesh = TriMesh {
         positions: reduced.mesh.positions().iter().map(v3).collect(),
-        triangles: reduced
-            .mesh
-            .triangles()
-            .iter()
-            .map(|t| t.map(|v| u32::try_from(v.index()).unwrap_or(u32::MAX)))
-            .collect(),
+        triangles: reduced.mesh.triangles().iter().map(|t| t.map(|v| u32::try_from(v.index()).unwrap_or(u32::MAX))).collect(),
         corner_normals: reduced.normals.unwrap_or_default().iter().map(|c| c.map(|n| Vec3::new(n.x, n.y, n.z))).collect(),
         // Reduction re-topologizes the mesh: a marked diagonal no longer names one of its sides.
         fan_diagonals: Vec::new(),
@@ -396,7 +389,12 @@ impl Body {
     /// Build from the packed coordinates, corner normals and fan diagonals stored in a design:
     /// `fan_diagonals` are two vertex indices per diagonal, the sides a polygon fan split added
     /// inside a face (an OBJ's `f` with more than three corners). Empty when the source had none.
-    pub fn from_packed_mesh_with_fan_diagonals(positions: &[[f64; 3]], triangles: &[[u32; 3]], normals: &[[f64; 9]], fan_diagonals: &[u32]) -> Result<Self> {
+    pub fn from_packed_mesh_with_fan_diagonals(
+        positions: &[[f64; 3]],
+        triangles: &[[u32; 3]],
+        normals: &[[f64; 9]],
+        fan_diagonals: &[u32],
+    ) -> Result<Self> {
         let positions = positions.iter().copied().map(Vec3::from);
         let normals = normals.iter().map(|&[ax, ay, az, bx, by, bz, cx, cy, cz]| [[ax, ay, az], [bx, by, bz], [cx, cy, cz]].map(Vec3::from));
         build_mesh(positions, triangles, normals, fan_diagonals.as_chunks::<2>().0)

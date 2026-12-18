@@ -64,7 +64,12 @@ impl PipeGeometry for ScxKernel {
                 let ring = p
                     .ring
                     .iter()
-                    .map(|&i| points_in.get(i).map(|v| (i, point3(*v))).ok_or_else(|| PipeRefused(format!("pipe junction ring control {i} is not in the cage"))))
+                    .map(|&i| {
+                        points_in
+                            .get(i)
+                            .map(|v| (i, point3(*v)))
+                            .ok_or_else(|| PipeRefused(format!("pipe junction ring control {i} is not in the cage")))
+                    })
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(pipe::junction::Port { direction: vector3(p.direction), ring, radius: p.radius, reverse: p.reverse })
             })

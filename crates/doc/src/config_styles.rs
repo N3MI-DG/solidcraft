@@ -1,10 +1,10 @@
 //! Stable configuration style targets. Display indices and placement names are never saved.
 use super::Column;
 use crate::{DocError, Document, FeatureKind, ModelState, Result};
-use solidcraft_values::Vec3;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use solidcraft_geom::prelude::*;
+use solidcraft_values::Vec3;
 use solidcraft_values::wire::Arr;
 
 pub(crate) fn shell_plane_family(planes: impl IntoIterator<Item = Option<solidcraft_values::Plane>>) -> bool {

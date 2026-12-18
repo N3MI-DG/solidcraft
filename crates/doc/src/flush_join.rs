@@ -23,9 +23,9 @@ pub(crate) fn join_bodies(target: &Body, tool: &Body, empty: &str) -> Result<Bod
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
-    use solidcraft_values::{Loop2, Plane, Region2, Vec2, Vec3};
     use solidcraft_geom::Loop2Geom;
     use solidcraft_kernel::{self as kernel, BoolOp};
+    use solidcraft_values::{Loop2, Plane, Region2, Vec2, Vec3};
 
     use super::*;
 

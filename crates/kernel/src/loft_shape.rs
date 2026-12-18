@@ -5,11 +5,11 @@
 //!
 //! No connector and both ends at their default build exactly the loft without them.
 
-use solidcraft_math::det::DetMath as _;
 use scx_make::loft::{Connector, Leave as OpsLeave, LoftRefusal, SectionPoint as LoftSectionPoint};
 use scx_num::frame::Frame;
 use scx_num::vector2d::Point2;
 use scx_num::vector3d::{Point3, Vec3 as XVec3};
+use solidcraft_math::det::DetMath as _;
 
 use solidcraft_geom::prelude::*;
 use solidcraft_values::{Plane, Seg2, Vec2, Vec3};
@@ -199,7 +199,11 @@ impl LoftShape {
                 return Err(KernelError::Invalid("a loft end's draft is not finite".into()));
             }
             if g != crate::Continuity::G0 {
-                *end = if angle == 0.0 { LoftEnd::Square { weight: 1.0, order: g.order() } } else { LoftEnd::Drafted { angle, weight: 1.0, order: g.order() } };
+                *end = if angle == 0.0 {
+                    LoftEnd::Square { weight: 1.0, order: g.order() }
+                } else {
+                    LoftEnd::Drafted { angle, weight: 1.0, order: g.order() }
+                };
             }
         }
         let [a, b] = ends;
@@ -394,7 +398,8 @@ pub(crate) fn refuse_holes() -> KernelError {
 /// The refusal of an end angle or strength on sections with holes.
 pub(crate) fn refuse_angle_holes() -> KernelError {
     KernelError::Invalid(
-        "a loft through sections with holes takes no end angle or strength yet: set both ends back to angle 0 and strength 1, or remove the holes".into(),
+        "a loft through sections with holes takes no end angle or strength yet: set both ends back to angle 0 and strength 1, or remove the holes"
+            .into(),
     )
 }
 

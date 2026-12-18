@@ -20,9 +20,7 @@ pub fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
 #[must_use]
 #[inline]
 pub fn triple_product(a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> f64 {
-    a[0] * ((b[1] * c[2]) - (b[2] * c[1]))
-        + a[1] * ((b[2] * c[0]) - (b[0] * c[2]))
-        + a[2] * ((b[0] * c[1]) - (b[1] * c[0]))
+    a[0] * ((b[1] * c[2]) - (b[2] * c[1])) + a[1] * ((b[2] * c[0]) - (b[0] * c[2])) + a[2] * ((b[0] * c[1]) - (b[1] * c[0]))
 }
 
 /// How far `point` lies along `direction` from `origin`: `(point - origin) · direction` (the
@@ -44,11 +42,7 @@ pub fn length_squared(v: [f64; 3]) -> f64 {
 #[must_use]
 #[inline]
 pub fn max_dimension(v: [f64; 3]) -> f64 {
-    let mut d = if v[0].abs() > v[1].abs() {
-        v[0].abs()
-    } else {
-        v[1].abs()
-    };
+    let mut d = if v[0].abs() > v[1].abs() { v[0].abs() } else { v[1].abs() };
     if v[2].abs() > d {
         d = v[2].abs();
     }
@@ -66,11 +60,7 @@ pub(crate) fn add(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 #[must_use]
 #[inline]
 pub fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [
-        (a[1] * b[2]) - (a[2] * b[1]),
-        (a[2] * b[0]) - (a[0] * b[2]),
-        (a[0] * b[1]) - (a[1] * b[0]),
-    ]
+    [(a[1] * b[2]) - (a[2] * b[1]), (a[2] * b[0]) - (a[0] * b[2]), (a[0] * b[1]) - (a[1] * b[0])]
 }
 
 /// `v * d`, component by component.
@@ -123,10 +113,7 @@ pub fn length_and_unit(v: [f64; 3]) -> Option<(f64, [f64; 3])> {
     }
     let scaled = [v[0] / scale, v[1] / scale, v[2] / scale];
     let len_sq = length_squared(scaled);
-    Some((
-        scale * non_negative_sqrt(len_sq),
-        unit_of_nonzero(scaled, len_sq),
-    ))
+    Some((scale * non_negative_sqrt(len_sq), unit_of_nonzero(scaled, len_sq)))
 }
 
 /// The length, `sqrt` of [`length_squared`] (no scaling: see [`length_and_unit`] for that).
@@ -157,10 +144,7 @@ pub enum OrthoRefused {
 ///
 /// # Errors
 /// [`OrthoRefused`]: `v` of no length, or no perpendicular found.
-pub fn unit_ortho_vectors(
-    v: [f64; 3],
-    y_reference: Option<[f64; 3]>,
-) -> Result<[[f64; 3]; 3], OrthoRefused> {
+pub fn unit_ortho_vectors(v: [f64; 3], y_reference: Option<[f64; 3]>) -> Result<[[f64; 3]; 3], OrthoRefused> {
     let x_axis = unit(v).ok_or(OrthoRefused::NoLength)?;
     if let Some(y_ref) = y_reference {
         let z_axis = cross(x_axis, y_ref);
@@ -189,9 +173,7 @@ pub fn unit_ortho_vectors(
 /// are not unit or not square to the normal.
 #[must_use]
 pub fn signed_unit_angle(normal: [f64; 3], start: [f64; 3], end: [f64; 3]) -> Option<f64> {
-    if ![normal, start, end]
-        .iter()
-        .all(|v| (length_squared(*v) - 1.0).abs() <= 1e-9)
+    if ![normal, start, end].iter().all(|v| (length_squared(*v) - 1.0).abs() <= 1e-9)
         || dot(normal, start).abs() > 1e-9
         || dot(normal, end).abs() > 1e-9
     {
@@ -199,11 +181,7 @@ pub fn signed_unit_angle(normal: [f64; 3], start: [f64; 3], end: [f64; 3]) -> Op
     }
     let sin = dot(normal, cross(start, end));
     let cos = dot(start, end).clamp(-1.0, 1.0);
-    Some(if cos < 0.0 && sin.abs() < 1e-12 {
-        core::f64::consts::PI
-    } else {
-        sin.det_atan2(cos)
-    })
+    Some(if cos < 0.0 && sin.abs() < 1e-12 { core::f64::consts::PI } else { sin.det_atan2(cos) })
 }
 
 /// Arc cosine clamped to `0` / `PI` for arguments outside `(-1, 1)`.
@@ -251,11 +229,7 @@ pub fn angle_between(a: [f64; 3], o: [f64; 3], zero_sq: f64) -> Option<f64> {
         let crs = cross(a, o);
         let crs_norm = length_squared(crs);
         let mag = non_negative_sqrt(crs_norm / v1_len_sq / v2_len_sq);
-        if cosine < 0.0 {
-            core::f64::consts::PI - clamped_asin(mag)
-        } else {
-            clamped_asin(mag)
-        }
+        if cosine < 0.0 { core::f64::consts::PI - clamped_asin(mag) } else { clamped_asin(mag) }
     })
 }
 
@@ -263,12 +237,7 @@ pub fn angle_between(a: [f64; 3], o: [f64; 3], zero_sq: f64) -> Option<f64> {
 /// point against each other (`Some(true)` past a right angle, `None` when either has no length).
 /// `zero_sq` as for [`angle_between`]; an angle it cannot give counts as 0.
 #[must_use]
-pub fn parallel_sense(
-    a: [f64; 3],
-    o: [f64; 3],
-    ang_tol_deg: f64,
-    zero_sq: f64,
-) -> (bool, Option<bool>) {
+pub fn parallel_sense(a: [f64; 3], o: [f64; 3], ang_tol_deg: f64, zero_sq: f64) -> (bool, Option<bool>) {
     let mut parallel = false;
     let mut anti = None;
     if length_squared(a) > EFF_ZERO_SQ && length_squared(o) > EFF_ZERO_SQ {
@@ -349,17 +318,9 @@ pub fn directions_aligned(a: [f64; 3], b: [f64; 3], min_cos: f64, unsigned: bool
 #[must_use]
 pub fn box_far_distance(lo: [f64; 3], hi: [f64; 3], p: [f64; 3]) -> f64 {
     let far = |lo: f64, hi: f64, x: f64| {
-        if (x - lo).abs() >= (hi - x).abs() {
-            x - lo
-        } else {
-            hi - x
-        }
+        if (x - lo).abs() >= (hi - x).abs() { x - lo } else { hi - x }
     };
-    length([
-        far(lo[0], hi[0], p[0]),
-        far(lo[1], hi[1], p[1]),
-        far(lo[2], hi[2], p[2]),
-    ])
+    length([far(lo[0], hi[0], p[0]), far(lo[1], hi[1], p[1]), far(lo[2], hi[2], p[2])])
 }
 
 /// The largest distance from `p` to a point of the box with opposite corners `a` and `b` (each
@@ -406,16 +367,8 @@ pub fn reach_along(points: &[[f64; 3]], direction: [f64; 3]) -> Option<Reach> {
             return None;
         }
         reach = Some(match reach {
-            None => Reach {
-                near: d,
-                far: d,
-                at_far: p,
-            },
-            Some(r) => Reach {
-                near: r.near.min(d),
-                far: if d > r.far { d } else { r.far },
-                at_far: if d > r.far { p } else { r.at_far },
-            },
+            None => Reach { near: d, far: d, at_far: p },
+            Some(r) => Reach { near: r.near.min(d), far: if d > r.far { d } else { r.far }, at_far: if d > r.far { p } else { r.at_far } },
         });
     }
     reach
@@ -448,19 +401,14 @@ pub fn arc_reach_along(
     let at = |s: [f64; 3], t: f64| {
         let w = cross(axis, s);
         let (sin, cos) = crate::det::sin_cos(t);
-        add(
-            center,
-            add(scaled(s, radius * cos), scaled(w, radius * sin)),
-        )
+        add(center, add(scaled(s, radius * cos), scaled(w, radius * sin)))
     };
     let start_dir = |p: [f64; 3]| {
         let v = sub(p, center);
         unit(sub(v, scaled(axis, dot(v, axis))))
     };
     let close = |a: [f64; 3], b: [f64; 3]| length_squared(sub(a, b)) <= tol * tol;
-    let lands = |from: [f64; 3], to: [f64; 3]| {
-        start_dir(from).filter(|&s| close(at(s, span), to) && close(at(s, span / 2.0), mid))
-    };
+    let lands = |from: [f64; 3], to: [f64; 3]| start_dir(from).filter(|&s| close(at(s, span), to) && close(at(s, span / 2.0), mid));
     let s = if span >= tau - 1e-12 {
         start_dir(ends[0])?
     } else {
@@ -498,17 +446,11 @@ mod select_tests {
 
     #[test]
     fn direction_between_is_the_unit_from_one_point_to_the_other() {
-        assert_eq!(
-            direction_between([1.0, 2.0, 3.0], [1.0, 2.0, 7.0]),
-            Some([0.0, 0.0, 1.0])
-        );
+        assert_eq!(direction_between([1.0, 2.0, 3.0], [1.0, 2.0, 7.0]), Some([0.0, 0.0, 1.0]));
         let d = direction_between([0.0, 0.0, 0.0], [-3.0, 4.0, 0.0]).unwrap_or_default();
         assert!((d[0] + 0.6).abs() < 1e-15 && (d[1] - 0.8).abs() < 1e-15 && d[2] == 0.0);
         assert_eq!(direction_between([5.0, 5.0, 5.0], [5.0, 5.0, 5.0]), None);
-        assert_eq!(
-            direction_between([0.0, 0.0, 0.0], [f64::NAN, 0.0, 1.0]),
-            None
-        );
+        assert_eq!(direction_between([0.0, 0.0, 0.0], [f64::NAN, 0.0, 1.0]), None);
     }
 
     #[test]
@@ -534,30 +476,10 @@ mod select_tests {
             assert!(near(r.at_far[0], 10.0) && r.at_far[1].abs() < 1e-12);
         }
         let d = [3f64.sqrt() / 2.0, 0.0, 0.5];
-        let r = arc_reach_along(
-            [0.0, 0.0, 4.0],
-            Z,
-            10.0,
-            tau,
-            [[0.0, 10.0, 4.0]; 2],
-            [0.0, -10.0, 4.0],
-            d,
-            1e-9,
-        )
-        .unwrap();
+        let r = arc_reach_along([0.0, 0.0, 4.0], Z, 10.0, tau, [[0.0, 10.0, 4.0]; 2], [0.0, -10.0, 4.0], d, 1e-9).unwrap();
         assert!(near(r.far, 2.0 + 10.0 * 3f64.sqrt() / 2.0), "{r:?}");
         // Along the axis every point is level: centre's height.
-        let r = arc_reach_along(
-            [0.0, 0.0, 4.0],
-            Z,
-            10.0,
-            tau,
-            [[0.0, 10.0, 4.0]; 2],
-            [0.0, -10.0, 4.0],
-            Z,
-            1e-9,
-        )
-        .unwrap();
+        let r = arc_reach_along([0.0, 0.0, 4.0], Z, 10.0, tau, [[0.0, 10.0, 4.0]; 2], [0.0, -10.0, 4.0], Z, 1e-9).unwrap();
         assert!(near(r.far, 4.0) && near(r.near, 4.0));
     }
 
@@ -573,8 +495,7 @@ mod select_tests {
         for e in [ends, [ends[1], ends[0]]] {
             let r = arc_reach_along([0.0; 3], Z, 10.0, quarter, e, mid, d, 1e-9).unwrap();
             assert!(near(r.far, 10.0) && near(r.near, half), "{r:?}");
-            let r = arc_reach_along([0.0; 3], Z, 10.0, quarter, e, mid, [-1.0, 0.0, 0.0], 1e-9)
-                .unwrap();
+            let r = arc_reach_along([0.0; 3], Z, 10.0, quarter, e, mid, [-1.0, 0.0, 0.0], 1e-9).unwrap();
             assert!(near(r.far, 0.0) && near(r.near, -10.0), "{r:?}");
         }
         // A half circle from (10, 0) to (-10, 0): its middle says which half. Through (0, 10) it
@@ -582,25 +503,11 @@ mod select_tests {
         let ends = [[10.0, 0.0, 0.0], [-10.0, 0.0, 0.0]];
         let pi = core::f64::consts::PI;
         let y = [0.0, 1.0, 0.0];
-        let upper =
-            arc_reach_along([0.0; 3], Z, 10.0, pi, ends, [0.0, 10.0, 0.0], y, 1e-9).unwrap();
+        let upper = arc_reach_along([0.0; 3], Z, 10.0, pi, ends, [0.0, 10.0, 0.0], y, 1e-9).unwrap();
         assert!(near(upper.far, 10.0) && near(upper.near, 0.0), "{upper:?}");
-        let lower =
-            arc_reach_along([0.0; 3], Z, 10.0, pi, ends, [0.0, -10.0, 0.0], y, 1e-9).unwrap();
+        let lower = arc_reach_along([0.0; 3], Z, 10.0, pi, ends, [0.0, -10.0, 0.0], y, 1e-9).unwrap();
         assert!(near(lower.far, 0.0) && near(lower.near, -10.0), "{lower:?}");
         // Ends that no turn of `span` joins: refused.
-        assert_eq!(
-            arc_reach_along(
-                [0.0; 3],
-                Z,
-                10.0,
-                quarter,
-                [[10.0, 0.0, 0.0], [-10.0, 0.0, 0.0]],
-                mid,
-                X,
-                1e-9
-            ),
-            None::<Reach>
-        );
+        assert_eq!(arc_reach_along([0.0; 3], Z, 10.0, quarter, [[10.0, 0.0, 0.0], [-10.0, 0.0, 0.0]], mid, X, 1e-9), None::<Reach>);
     }
 }

@@ -76,7 +76,8 @@ pub fn meeting_edges(a: &Body, a_face: Option<&[usize]>, b: &Body, b_face: Optio
     let (fa, fb) = (face_ids(a, a_face)?, face_ids(b, b_face)?);
     let (sa, sb) = (a.scx()?, b.scx()?);
     let done = crate::scx::with_cx(|cx| {
-        let (sa, sb) = crate::scx::squeezed_operands(sa, sb, cx).map_err(|e| KernelError::Failed(format!("intersection: squeezing the operands: {e}")))?;
+        let (sa, sb) =
+            crate::scx::squeezed_operands(sa, sb, cx).map_err(|e| KernelError::Failed(format!("intersection: squeezing the operands: {e}")))?;
         scx_boolean::intersect(&sa, &sb, cx).map_err(|e| crate::scx::ops::boolean::boolean_error("intersection", &e))
     })?;
     let on = |set: &Option<BTreeSet<FaceId>>, operand: usize, origins: &[Origin]| -> bool {

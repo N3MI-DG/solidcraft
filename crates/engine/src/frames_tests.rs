@@ -1,10 +1,10 @@
 //! Components as frames: what a component holds moves with its occurrence, and picks in the
 //! world land in the component's own frame (user bug #4).
 
-use solidcraft_values::Vec3;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_geom::prelude::*;
+use solidcraft_values::Vec3;
 
 use crate::Session;
 

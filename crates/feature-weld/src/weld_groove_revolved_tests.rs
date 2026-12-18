@@ -110,7 +110,11 @@ fn a_v_groove_between_two_tubes_is_filled_all_the_way_round() {
         assert!((volume - want).abs() <= 1e-6 * want, "{volume} != {want}");
         assert!(got.notes().is_empty(), "{:?}", got.notes());
     }
-    assert_eq!([solidcraft_kernel::encode_native_body(&left).unwrap(), solidcraft_kernel::encode_native_body(&right).unwrap()], before, "the parts are only read");
+    assert_eq!(
+        [solidcraft_kernel::encode_native_body(&left).unwrap(), solidcraft_kernel::encode_native_body(&right).unwrap()],
+        before,
+        "the parts are only read"
+    );
 }
 
 #[test]

@@ -18,8 +18,20 @@ const METADATA_MAX_NAME_BYTES: usize = 128;
 
 /// SolidCraft's own property names: a STEP property of one of these names is mapped to the
 /// matching field, never kept as a free property.
-const METADATA_KNOWN: &[&str] =
-    &["project", "part_number", "revision", "author", "organization", "description", "material", "finish", "license", "bom_type", "bom_quantity", "virtual"];
+const METADATA_KNOWN: &[&str] = &[
+    "project",
+    "part_number",
+    "revision",
+    "author",
+    "organization",
+    "description",
+    "material",
+    "finish",
+    "license",
+    "bom_type",
+    "bom_quantity",
+    "virtual",
+];
 
 /// The fields that are [`StepMetadata`]'s own, not free properties.
 const FIELDS: [&str; 5] = ["part_number", "description", "revision", "material", "finish"];

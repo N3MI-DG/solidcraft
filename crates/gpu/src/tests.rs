@@ -51,7 +51,13 @@ fn same(n: usize) -> Vec<u32> {
 
 /// A plan with no faces, to add surfaces and faces to by hand.
 fn empty_plan() -> TessPlan {
-    TessPlan { mesh: Arc::new(scx_tess_model::Mesh::default()), edge_faces: Vec::new(), surfaces: Vec::new(), faces: Vec::new(), unmeshed: Vec::new() }
+    TessPlan {
+        mesh: Arc::new(scx_tess_model::Mesh::default()),
+        edge_faces: Vec::new(),
+        surfaces: Vec::new(),
+        faces: Vec::new(),
+        unmeshed: Vec::new(),
+    }
 }
 
 /// The NURBS form of degrees `degrees` on `knots` with `controls` (homogeneous, u fastest).
@@ -591,7 +597,8 @@ fn rational_sphere_pole_normals_follow_rigid_placements_on_cpu_and_gpu() {
         solidcraft_engine::doc::rigid(Vec3::new(-4.0, 5.0, 1.0), Vec3::new(1.0, 1.0, 0.0), Vec3::X, 1.1),
     ] {
         let col = |j: usize| scx_num::vector3d::Vec3::new(matrix[j][0], matrix[j][1], matrix[j][2]);
-        let motion = scx_num::math::Affine::from_axes(col(0), col(1), col(2), scx_num::vector3d::Point3::new(matrix[3][0], matrix[3][1], matrix[3][2]));
+        let motion =
+            scx_num::math::Affine::from_axes(col(0), col(1), col(2), scx_num::vector3d::Point3::new(matrix[3][0], matrix[3][1], matrix[3][2]));
         let placed = plan.with_plan(ok(plan.plan.transformed(&motion)));
         let cpu = placed.cpu();
         let gpu = ok(gpu.evaluate(placed.n()));

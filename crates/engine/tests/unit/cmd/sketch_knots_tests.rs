@@ -1,13 +1,13 @@
 //! `sketch.spline.control_knots`: a control point spline with the degree, knot vector and weights
 //! it is given, drawn and extruded exactly as given (#19524).
 
-use solidcraft_math::det::DetMath;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_geom::MeshGeom;
 use solidcraft_geom::prelude::*;
-use solidcraft_values::Vec2;
+use solidcraft_math::det::DetMath;
 use solidcraft_sketch::{CurveKind, Sketch};
+use solidcraft_values::Vec2;
 
 use crate::{EngineError, Session};
 

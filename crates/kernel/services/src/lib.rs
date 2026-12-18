@@ -4,6 +4,8 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+/// What a forms service refuses (scx-forms).
+pub use scx_forms::FormsError;
 /// Subdivision control cages (scx-forms `cage`).
 pub use scx_forms::cage as form_cage;
 /// Ordered source-curve controls and rim tests (scx-forms `curves`).
@@ -18,8 +20,6 @@ pub use scx_forms::pipe as form_pipe;
 pub use scx_forms::subdivision as form_subdivision;
 /// View queries for the forms workspace (scx-forms `view_queries`).
 pub use scx_forms::view_queries as forms_view_queries;
-/// What a forms service refuses (scx-forms).
-pub use scx_forms::FormsError;
 /// The Forms fits that hold boundary tangents (the shared tangent plane at a star point).
 pub mod form_fit;
 /// Display levels of detail for triangle meshes (scx-mesh `levels`).

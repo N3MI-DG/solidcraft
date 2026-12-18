@@ -50,16 +50,16 @@
 //! (neither is developable), a bend on the edge of a roll, and a shell's face that meets the
 //! sheet at a sharp edge but is not a plane (it is left out).
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::wire::Arr;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use solidcraft_kernel::history::FaceOrigin;
 use solidcraft_feature_sheet_metal::{
     Anchor, Bend, Corner, CornerRelief, Cut, Datum, Development, Fold, Joint, JointKind, Lap, Panel, Query, Relief, Rigid2, Rigid3, Rip, Sheet,
     Surface, Tail, ZoneEnds, curve_through, develop, fold, tear_slit,
 };
+use solidcraft_kernel::history::FaceOrigin;
 use solidcraft_kernel::{Body, FaceSurface, face_surface};
 use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 
@@ -6000,8 +6000,8 @@ mod tests {
     use std::cell::Cell;
     use std::f64::consts::PI;
 
-    use solidcraft_values::{Loop2, Region2, Seg2, Vec2, Vec3};
     use solidcraft_geom::{PlaneGeom, Seg2Geom};
+    use solidcraft_values::{Loop2, Region2, Seg2, Vec2, Vec3};
 
     use super::{extent_across, strip_steps};
 
@@ -6015,8 +6015,8 @@ mod tests {
     /// sharp and crosses the flange's tangent line 3 along.
     #[test]
     fn a_side_split_where_its_loop_starts_still_crosses_the_tangent_line() {
-        use solidcraft_values::Vec3;
         use solidcraft_feature_sheet_metal::{Anchor, Bend, Datum, Panel, Relief, Sheet, Tail, ZoneEnds};
+        use solidcraft_values::Vec3;
 
         use super::{BendEdge, outline_ends};
         let poly =
@@ -6096,9 +6096,9 @@ mod tests {
     /// solid volume and producing the expected annular-sector flat pattern.
     #[test]
     fn cone_roll_recognizes_and_converts_at_any_sweep_angle() {
-        use solidcraft_values::{Plane, Vec3};
         use solidcraft_geom::Region2Geom;
         use solidcraft_kernel::{revolve, revolve_sheet};
+        use solidcraft_values::{Plane, Vec3};
 
         use super::{ConvertRule, ReliefShape, SheetFaces, SurfaceSheet, convert_surfaces};
         use crate::{IDENTITY, ModelBody};
@@ -6169,9 +6169,9 @@ mod tests {
 
     #[test]
     fn multi_cutout_bent_bracket_recognizes_and_converts_with_exact_flat_area() {
-        use solidcraft_values::{Plane, Vec3};
         use solidcraft_geom::Region2Geom;
         use solidcraft_kernel::{BoolOp, boolean, extrude};
+        use solidcraft_values::{Plane, Vec3};
 
         use super::{ConvertRule, ReliefShape, SheetFaces, SurfaceSheet, convert_surfaces, measure_sheet_body};
         use crate::{IDENTITY, ModelBody};

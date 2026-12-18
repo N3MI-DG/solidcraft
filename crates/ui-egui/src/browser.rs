@@ -3983,6 +3983,21 @@ struct Entry {
     defect: Option<crate::ui_kit::StatusTip>,
 }
 
+/// How the view shows the body of a row (PF5448, [`crate::viewport::shown_as`]): `world`, its
+/// occurrence's name, is the one the view draws.
+fn body_shown_as(app: &SolveApp, b: &solidcraft_engine::doc::ModelBody, world: &str) -> crate::viewport::Shown {
+    if world == b.name {
+        return crate::viewport::shown_as(app, b);
+    }
+    crate::open_meshing::shown_world(app).body(world).map_or(crate::viewport::Shown::Current, |w| crate::viewport::shown_as(app, w))
+}
+
+/// The warning a body's Browser row shows (PF5448 tests: the row as it is built).
+#[cfg(test)]
+pub(crate) fn body_row_tip(app: &SolveApp, b: &solidcraft_engine::doc::ModelBody) -> Option<crate::ui_kit::StatusTip> {
+    Entry::body(app, b, b.name.clone()).defect
+}
+
 impl Entry {
     fn body(app: &SolveApp, b: &solidcraft_engine::doc::ModelBody, world: String) -> Self {
         // A mesh body (an imported STL, 3MF, OBJ, …) has no faces to model on; an open shell is a
@@ -3994,6 +4009,7 @@ impl Entry {
         } else {
             ("body", "ui.body_kind_solid")
         };
+        let shown = body_shown_as(app, b, &world);
         Self {
             thing: Thing::Body(world.clone()),
             key: b.name.clone(),
@@ -4011,7 +4027,7 @@ impl Entry {
             sel: Some(Sel::Body { name: world.clone() }),
             target: Some(Target::Body { name: world.clone() }),
             bodies: vec![world],
-            defect: crate::browser_defects::body_tip(&app.session.model, b),
+            defect: crate::browser_defects::body_tip(&app.session.model, b, shown),
         }
     }
 
@@ -5101,8 +5117,8 @@ pub(crate) fn sketch_dims(
     annotation: bool,
     drawn: &mut Vec<crate::dim_view::ModelDim>,
 ) {
-    use solidcraft_values::Vec2;
     use solidcraft_engine::sketch::{DimFrame, chain_centres, default_text, dim_layout_reaching, dim_reach};
+    use solidcraft_values::Vec2;
     let rect = painter.clip_rect();
     let tk = Tokens::get();
     let to = |p: Vec2| proj.to_screen(plane.to_world(p));

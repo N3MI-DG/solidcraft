@@ -25,13 +25,7 @@ pub enum NoTubeCircle {
 /// # Errors
 /// [`NoTubeCircle::Leans`] for a view not square to the axis; [`NoTubeCircle::NoDirection`] for an
 /// axis or a normal that is no direction.
-pub fn tube_centres(
-    center: Vec3,
-    axis: Vec3,
-    major: f64,
-    normal: Vec3,
-    lean: f64,
-) -> Result<[Vec3; 2], NoTubeCircle> {
+pub fn tube_centres(center: Vec3, axis: Vec3, major: f64, normal: Vec3, lean: f64) -> Result<[Vec3; 2], NoTubeCircle> {
     let axis = axis.normalized().ok_or(NoTubeCircle::NoDirection)?;
     let normal = normal.normalized().ok_or(NoTubeCircle::NoDirection)?;
     if normal.dot(axis).abs() > lean {
@@ -51,16 +45,8 @@ pub fn circle_point(centre: Vec3, x: Vec3, y: Vec3, radius: f64, angle: f64) -> 
 /// Whether two tori are one, to `tol` in their centres and radii and `same_way` in the cosine
 /// between their axes. A torus is the same turned over, so its axis reads either way.
 #[must_use]
-pub fn same_torus(
-    a: (Vec3, Vec3, f64, f64),
-    b: (Vec3, Vec3, f64, f64),
-    tol: f64,
-    same_way: f64,
-) -> bool {
-    a.0.dist(b.0) < tol
-        && a.1.dot(b.1).abs() > same_way
-        && (a.2 - b.2).abs() < tol
-        && (a.3 - b.3).abs() < tol
+pub fn same_torus(a: (Vec3, Vec3, f64, f64), b: (Vec3, Vec3, f64, f64), tol: f64, same_way: f64) -> bool {
+    a.0.dist(b.0) < tol && a.1.dot(b.1).abs() > same_way && (a.2 - b.2).abs() < tol && (a.3 - b.3).abs() < tol
 }
 
 #[cfg(test)]
@@ -74,22 +60,10 @@ mod tests {
     fn a_torus_shows_its_tube_circles_only_square_to_its_axis() {
         let v = Vec3::new;
         let centre = v(300.0, 20.0, 7.5);
-        assert_eq!(
-            tube_centres(centre, v(0.0, 0.0, 1.0), 17.5, v(0.0, -1.0, 0.0), 1e-6),
-            Ok([v(282.5, 20.0, 7.5), v(317.5, 20.0, 7.5)])
-        );
-        assert_eq!(
-            tube_centres(centre, v(0.0, 0.0, 1.0), 17.5, v(0.0, 0.0, 1.0), 1e-6),
-            Err(NoTubeCircle::Leans)
-        );
-        assert_eq!(
-            tube_centres(centre, v(0.0, 0.0, 1.0), 17.5, v(0.0, -1.0, 0.1), 1e-6),
-            Err(NoTubeCircle::Leans)
-        );
-        assert_eq!(
-            tube_centres(centre, v(0.0, 0.0, 0.0), 17.5, v(0.0, -1.0, 0.0), 1e-6),
-            Err(NoTubeCircle::NoDirection)
-        );
+        assert_eq!(tube_centres(centre, v(0.0, 0.0, 1.0), 17.5, v(0.0, -1.0, 0.0), 1e-6), Ok([v(282.5, 20.0, 7.5), v(317.5, 20.0, 7.5)]));
+        assert_eq!(tube_centres(centre, v(0.0, 0.0, 1.0), 17.5, v(0.0, 0.0, 1.0), 1e-6), Err(NoTubeCircle::Leans));
+        assert_eq!(tube_centres(centre, v(0.0, 0.0, 1.0), 17.5, v(0.0, -1.0, 0.1), 1e-6), Err(NoTubeCircle::Leans));
+        assert_eq!(tube_centres(centre, v(0.0, 0.0, 0.0), 17.5, v(0.0, -1.0, 0.0), 1e-6), Err(NoTubeCircle::NoDirection));
     }
 
     /// A quarter turn from the view's x towards its y: on a circle of radius 2.5 about
@@ -107,18 +81,8 @@ mod tests {
     fn a_torus_is_the_same_turned_over_and_another_with_another_radius() {
         let v = Vec3::new;
         let a = (v(0.0, 0.0, 0.0), v(0.0, 0.0, 1.0), 17.5, 2.5);
-        assert!(same_torus(
-            a,
-            (a.0, v(0.0, 0.0, -1.0), 17.5, 2.5),
-            1e-6,
-            0.999_999
-        ));
+        assert!(same_torus(a, (a.0, v(0.0, 0.0, -1.0), 17.5, 2.5), 1e-6, 0.999_999));
         assert!(!same_torus(a, (a.0, a.1, 17.5, 3.0), 1e-6, 0.999_999));
-        assert!(!same_torus(
-            a,
-            (a.0, v(1.0, 0.0, 0.0), 17.5, 2.5),
-            1e-6,
-            0.999_999
-        ));
+        assert!(!same_torus(a, (a.0, v(1.0, 0.0, 0.0), 17.5, 2.5), 1e-6, 0.999_999));
     }
 }

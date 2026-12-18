@@ -1,9 +1,9 @@
 //! Exercise the actual feature editor, including frames rendered before OK.
 use crate::scenario::Harness;
-use solidcraft_math::det::DetMath;
 use serde_json::{Value, json};
 use solidcraft_engine::doc::{Extent, FeatureKind};
 use solidcraft_engine::geom::MeshGeom;
+use solidcraft_math::det::DetMath;
 
 fn make(params: Value) -> Harness {
     make_in(Harness::new(), params)
@@ -3074,10 +3074,10 @@ fn editing_an_extrude_moves_it_into_a_new_component_and_back() {
 /// gets `{sketch, point}`, and the extrude follows the point to 40 mm. It reopens with the point.
 #[test]
 fn a_picked_sketch_point_to_object_follows_the_point() {
-    use solidcraft_values::Vec3;
     use solidcraft_engine::Sel;
     use solidcraft_engine::doc::construct::GeoRef;
     use solidcraft_engine::geom::Vec3Geom as _;
+    use solidcraft_values::Vec3;
     let mut h = crate::scenario::Harness::new();
     h.app.home.open = false;
     h.app.run("parameters.add", json!({"name":"H","expression":"25 mm"})).unwrap();

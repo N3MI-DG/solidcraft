@@ -3,13 +3,13 @@
 use solidcraft_math::det::DetMath;
 use std::{error::Error, io::Write, path::PathBuf, time::Instant};
 
-use solidcraft_values::Vec2;
 use serde::Serialize;
 use solidcraft_sketch::{
     Analysis, ConstraintKind, DrivingValues, Hold, Sketch, SolveReport,
     profiling::{Counters, SolveProfile, Timings, capture},
     solve_after_value_edit, solve_with,
 };
+use solidcraft_values::Vec2;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const CASES: [&str; 6] = ["distance-zero", "distance-offset", "x-zero", "linkage", "linkage-edit", "grid"];

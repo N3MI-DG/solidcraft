@@ -738,8 +738,7 @@ fn the_cadmpeg_iges_reader_refuses_what_is_not_iges() {
 /// `description` (FILE_DESCRIPTION), `preprocessor` and `system` (FILE_NAME's preprocessor version
 /// and originating system), each written as it stands between the quotes.
 fn box_step(description: &str, preprocessor: &str, system: &str) -> String {
-    let block = solidcraft_kernel::box_solid(solidcraft_values::Vec3::ZERO, solidcraft_values::Vec3::new(10.0, 20.0, 30.0))
-        .unwrap();
+    let block = solidcraft_kernel::box_solid(solidcraft_values::Vec3::ZERO, solidcraft_values::Vec3::new(10.0, 20.0, 30.0)).unwrap();
     let text = solidcraft_kernel::step_export(&[&block], "").unwrap();
     let (described, named) = ("FILE_DESCRIPTION(('SolidCraft model')", "'SolidCraft','SolidCraft'");
     assert!(text.contains(described) && text.contains(named), "{text}");
@@ -747,8 +746,7 @@ fn box_step(description: &str, preprocessor: &str, system: &str) -> String {
 }
 
 fn named_box_iges(name: &str) -> String {
-    let block = solidcraft_kernel::box_solid(solidcraft_values::Vec3::ZERO, solidcraft_values::Vec3::new(10.0, 20.0, 30.0))
-        .unwrap();
+    let block = solidcraft_kernel::box_solid(solidcraft_values::Vec3::ZERO, solidcraft_values::Vec3::new(10.0, 20.0, 30.0)).unwrap();
     let body = solidcraft_kernel::ExportBody { name: name.into(), body: &block, color: None };
     let header = solidcraft_kernel::StepHeader { file_name: "box.igs".into(), ..Default::default() };
     solidcraft_kernel::iges_export_bodies(&[body], &header).unwrap()
@@ -855,7 +853,12 @@ fn a_step_header_read_alone_is_the_whole_files() {
         let name = parsed.exchange.header.file_name().unwrap_or_default();
         let description = parsed.exchange.header.file_description().map(|d| d.description.join(" ")).unwrap_or_default();
         let got = super::step_producer(&bytes);
-        assert_eq!((got.system, got.preprocessor, got.description), (name.originating_system, name.preprocessor_version, description), "{}", p.display());
+        assert_eq!(
+            (got.system, got.preprocessor, got.description),
+            (name.originating_system, name.preprocessor_version, description),
+            "{}",
+            p.display()
+        );
     }
 }
 

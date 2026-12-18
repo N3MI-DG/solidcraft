@@ -31,8 +31,8 @@
 use solidcraft_values::Vec3;
 
 use crate::UnitVec3;
-use crate::det::{self, DetMath};
 use crate::Vec3Geom;
+use crate::det::{self, DetMath};
 
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
@@ -139,12 +139,7 @@ impl Ellipse {
     /// `major_end` and its other semi-axis `minor_radius` long, as a sketch draws one. `None` for
     /// a major axis of no length or along the normal.
     #[must_use]
-    pub fn in_plane(
-        center: Vec3,
-        major_end: Vec3,
-        normal: UnitVec3,
-        minor_radius: f64,
-    ) -> Option<Ellipse> {
+    pub fn in_plane(center: Vec3, major_end: Vec3, normal: UnitVec3, minor_radius: f64) -> Option<Ellipse> {
         let u = major_end - center;
         let v = normal.vec().cross(u).normalized()? * minor_radius;
         (u.is_finite() && v.is_finite()).then_some(Ellipse { center, u, v })
@@ -154,11 +149,7 @@ impl Ellipse {
     /// same parameter).
     #[must_use]
     pub fn from_frame(origin: Vec3, x_axis: Vec3, y_axis: Vec3, a: f64, b: f64) -> Ellipse {
-        Ellipse {
-            center: origin,
-            u: x_axis * a,
-            v: y_axis * b,
-        }
+        Ellipse { center: origin, u: x_axis * a, v: y_axis * b }
     }
 
     /// The point at parameter `t`: `c + u·cos t + v·sin t`.
@@ -174,21 +165,12 @@ impl Ellipse {
     fn axes(&self) -> (f64, f64, Option<Vec3>, Option<Vec3>) {
         let (uu, vv, uv) = (self.u.len2(), self.v.len2(), self.u.dot(self.v));
         let (major, minor) = if uv == 0.0 {
-            if vv > uu {
-                (self.v, self.u)
-            } else {
-                (self.u, self.v)
-            }
+            if vv > uu { (self.v, self.u) } else { (self.u, self.v) }
         } else {
             let (s, c) = (0.5 * (2.0 * uv).det_atan2(uu - vv)).det_sin_cos();
             (self.u * c + self.v * s, self.v * c - self.u * s)
         };
-        (
-            major.len(),
-            minor.len(),
-            major.normalized(),
-            minor.normalized(),
-        )
+        (major.len(), minor.len(), major.normalized(), minor.normalized())
     }
 
     /// The point of the ellipse nearest `p`, by Eberly's robust method in the ellipse's own
@@ -243,11 +225,7 @@ impl Ellipse {
 /// larger end.
 fn greatest_abs(g: impl Fn(f64) -> f64, lo: f64, hi: f64, peak: f64) -> f64 {
     let k = ((lo - peak) / PI).ceil();
-    if peak + k * PI <= hi {
-        1.0
-    } else {
-        g(lo).abs().max(g(hi).abs())
-    }
+    if peak + k * PI <= hi { 1.0 } else { g(lo).abs().max(g(hi).abs()) }
 }
 
 /// Eberly's nearest point on the ellipse `x²/e0² + y²/e1² = 1` (`e0 ≥ e1 > 0`) to `(y0, y1)`,
@@ -283,11 +261,7 @@ fn nearest_in_quadrant(e0: f64, e1: f64, y0: f64, y1: f64) -> (f64, f64) {
 fn quartic_root(r0: f64, z0: f64, z1: f64, g: f64) -> f64 {
     let n0 = r0 * z0;
     let mut s0 = z1 - 1.0;
-    let mut s1 = if g < 0.0 {
-        0.0
-    } else {
-        det::hypot(n0, z1) - 1.0
-    };
+    let mut s1 = if g < 0.0 { 0.0 } else { det::hypot(n0, z1) - 1.0 };
     let mut s = 0.0;
     for _ in 0..ROOT_STEPS {
         s = 0.5 * (s0 + s1);
@@ -312,27 +286,11 @@ impl Target {
     /// across `axis` (its part along it dropped) and to length 1. `None` for a `start` along
     /// `axis`, a radius not finite or below 0, or an angle outside `(0, 2π]`.
     #[must_use]
-    pub fn arc(
-        center: Vec3,
-        axis: UnitVec3,
-        start: Vec3,
-        radius: f64,
-        angle: f64,
-    ) -> Option<Target> {
+    pub fn arc(center: Vec3, axis: UnitVec3, start: Vec3, radius: f64, angle: f64) -> Option<Target> {
         let n = axis.vec();
         let start = (start - n * start.dot(n)).normalized()?;
-        let ok = center.is_finite()
-            && radius.is_finite()
-            && radius >= 0.0
-            && angle > 0.0
-            && angle <= TAU;
-        ok.then_some(Target::Arc {
-            center,
-            axis,
-            start,
-            radius,
-            angle,
-        })
+        let ok = center.is_finite() && radius.is_finite() && radius >= 0.0 && angle > 0.0 && angle <= TAU;
+        ok.then_some(Target::Arc { center, axis, start, radius, angle })
     }
 
     /// The point of the target nearest `p`, in closed form or by Eberly's method: always the
@@ -348,23 +306,13 @@ impl Target {
                 }
                 a + d * ((p - a).dot(d) / len2).clamp(0.0, 1.0)
             }
-            Target::Circle {
-                center,
-                axis,
-                radius,
-            } => {
+            Target::Circle { center, axis, radius } => {
                 let w = p - center;
                 let radial = w - axis.vec() * w.dot(axis.vec());
                 // A point on the axis is as near every point of the circle: any one will do.
                 center + radial.normalized().unwrap_or_else(|| axis.vec().any_perp()) * radius
             }
-            Target::Arc {
-                center,
-                axis,
-                start,
-                radius,
-                angle,
-            } => {
+            Target::Arc { center, axis, start, radius, angle } => {
                 // The distance to the point of the circle at angle θ grows with how far θ is round
                 // from the point's own angle φ (`h² + ρ² + r² − 2ρr·cos(θ − φ)`), so the arc's
                 // nearest point is the circle's where φ is on the arc, and else the end nearer
@@ -409,12 +357,7 @@ pub fn closest(e: &Ellipse, x: &Target) -> Option<Closest> {
 ///
 /// # Errors
 /// [`Cancelled`] once `cancelled` says so.
-pub fn closest_over(
-    e: &Ellipse,
-    range: [f64; 2],
-    x: &Target,
-    cancelled: &dyn Fn() -> bool,
-) -> Result<Option<Closest>, Cancelled> {
+pub fn closest_over(e: &Ellipse, range: [f64; 2], x: &Target, cancelled: &dyn Fn() -> bool) -> Result<Option<Closest>, Cancelled> {
     capped(e, range, x, SPLIT_CAP, cancelled)
 }
 
@@ -433,13 +376,7 @@ fn within(t: f64, lo: f64, hi: f64) -> Option<f64> {
 }
 
 /// [`closest_over`] with the branch-and-bound stopped after `cap` splits.
-fn capped(
-    e: &Ellipse,
-    range: [f64; 2],
-    x: &Target,
-    cap: usize,
-    cancelled: &dyn Fn() -> bool,
-) -> Result<Option<Closest>, Cancelled> {
+fn capped(e: &Ellipse, range: [f64; 2], x: &Target, cap: usize, cancelled: &dyn Fn() -> bool) -> Result<Option<Closest>, Cancelled> {
     let [lo, hi] = range;
     if !(lo.is_finite() && hi.is_finite() && lo <= hi) {
         return Ok(None);
@@ -449,16 +386,14 @@ fn capped(
     let quick = match *x {
         Target::Point(p) => {
             let q = e.nearest(p);
-            e.param_of(q)
-                .and_then(|t| within(t, lo, hi))
-                .map(|t| Closest {
-                    distance: q.dist(p),
-                    on_ellipse: q,
-                    on_target: p,
-                    parameter: t,
-                    certified: true,
-                    gap: 0.0,
-                })
+            e.param_of(q).and_then(|t| within(t, lo, hi)).map(|t| Closest {
+                distance: q.dist(p),
+                on_ellipse: q,
+                on_target: p,
+                parameter: t,
+                certified: true,
+                gap: 0.0,
+            })
         }
         Target::Plane { point, normal } => {
             let c = to_plane(e, point, normal, lo);
@@ -504,14 +439,7 @@ fn to_plane(e: &Ellipse, point: Vec3, normal: UnitVec3, lo: f64) -> Closest {
     };
     let on_ellipse = e.center + e.u * cos_t + e.v * sin_t;
     let on_target = on_ellipse - n * (on_ellipse - point).dot(n);
-    Closest {
-        distance: on_ellipse.dist(on_target),
-        on_ellipse,
-        on_target,
-        parameter: sin_t.det_atan2(cos_t),
-        certified: true,
-        gap: 0.0,
-    }
+    Closest { distance: on_ellipse.dist(on_target), on_ellipse, on_target, parameter: sin_t.det_atan2(cos_t), certified: true, gap: 0.0 }
 }
 
 /// An interval of `t` waiting to be split, ordered so the heap pops the least lower bound first.
@@ -540,14 +468,7 @@ impl Ord for Interval {
 }
 
 /// The certified branch-and-bound over `t` in `[lo, hi]` (see the module notes).
-fn search(
-    e: &Ellipse,
-    lo: f64,
-    hi: f64,
-    x: &Target,
-    cap: usize,
-    cancelled: &dyn Fn() -> bool,
-) -> Result<Closest, Cancelled> {
+fn search(e: &Ellipse, lo: f64, hi: f64, x: &Target, cap: usize, cancelled: &dyn Fn() -> bool) -> Result<Closest, Cancelled> {
     if cancelled() {
         return Err(Cancelled);
     }
@@ -574,20 +495,12 @@ fn search(
         }
         let lower = (d - e.speed_bound(a, b) * 0.5 * (b - a)).max(0.0);
         if lower < best.1 - tol {
-            open.push(Interval {
-                lower,
-                lo: a,
-                hi: b,
-            });
+            open.push(Interval { lower, lo: a, hi: b });
         }
     };
     for i in 0..start {
         let a = lo + step * i as f64;
-        let b = if i + 1 == start {
-            hi
-        } else {
-            lo + step * (i + 1) as f64
-        };
+        let b = if i + 1 == start { hi } else { lo + step * (i + 1) as f64 };
         visit(a, b, &mut best, &mut open);
     }
     let mut splits = 0;
@@ -614,23 +527,11 @@ fn search(
     let floor = open.peek().map_or(best.1, |i| i.lower);
     // Polish the best parameter within the interval it came from (kept in the range): this only
     // lowers the best distance, so the bound still holds and the gap only shrinks.
-    let (t, _) = polish(
-        &f,
-        (best.0 - best.2).max(lo),
-        (best.0 + best.2).min(hi),
-        (best.0, best.1),
-    );
+    let (t, _) = polish(&f, (best.0 - best.2).max(lo), (best.0 + best.2).min(hi), (best.0, best.1));
     let on_ellipse = e.at(t);
     let on_target = x.nearest(on_ellipse);
     let distance = on_ellipse.dist(on_target);
-    Ok(Closest {
-        distance,
-        on_ellipse,
-        on_target,
-        parameter: t,
-        certified,
-        gap: (distance - floor).max(0.0),
-    })
+    Ok(Closest { distance, on_ellipse, on_target, parameter: t, certified, gap: (distance - floor).max(0.0) })
 }
 
 /// Golden-section search of `f` over `[lo, hi]`, returning `start` unless it finds lower.
@@ -666,11 +567,7 @@ mod tests {
     use super::*;
 
     fn flat(a: f64, b: f64) -> Ellipse {
-        Ellipse {
-            center: Vec3::new(0.0, 0.0, 0.0),
-            u: Vec3::new(a, 0.0, 0.0),
-            v: Vec3::new(0.0, b, 0.0),
-        }
+        Ellipse { center: Vec3::new(0.0, 0.0, 0.0), u: Vec3::new(a, 0.0, 0.0), v: Vec3::new(0.0, b, 0.0) }
     }
 
     /// A line of unit normal `n` at offset `h` clear of the ellipse lies `h − √(a²nx² + b²ny²)`
@@ -689,14 +586,8 @@ mod tests {
             assert!(c.certified, "{deg}°: {c:?}");
             assert!(c.gap <= TOLERANCE * 500.0, "{deg}°: {c:?}");
             assert!((d - want).abs() < 1e-9, "{deg}°: {d} want {want}");
-            assert!(
-                (p.x * p.x / 250_000.0 + p.y * p.y / 10_000.0 - 1.0).abs() < 1e-12,
-                "{p:?} is on the ellipse"
-            );
-            assert!(
-                (q.x * nx + q.y * ny - h).abs() < 1e-9,
-                "{q:?} is on the line"
-            );
+            assert!((p.x * p.x / 250_000.0 + p.y * p.y / 10_000.0 - 1.0).abs() < 1e-12, "{p:?} is on the ellipse");
+            assert!((q.x * nx + q.y * ny - h).abs() < 1e-9, "{q:?} is on the line");
         }
     }
 
@@ -715,11 +606,7 @@ mod tests {
         assert!((d(Vec3::new(0.0, 7.0, 0.0)) - 4.0).abs() < 1e-12);
         let x: f64 = 1.0;
         let want = 3.0 * (1.0 - x * x / (25.0 - 9.0)).sqrt();
-        assert!(
-            (d(Vec3::new(x, 0.0, 0.0)) - want).abs() < 1e-12,
-            "{} want {want}",
-            d(Vec3::new(x, 0.0, 0.0))
-        );
+        assert!((d(Vec3::new(x, 0.0, 0.0)) - want).abs() < 1e-12, "{} want {want}", d(Vec3::new(x, 0.0, 0.0)));
         // Off the plane the height adds in quadrature.
         assert!((d(Vec3::new(9.0, 0.0, 3.0)) - 5.0).abs() < 1e-12);
     }
@@ -735,10 +622,7 @@ mod tests {
             let want = (1.0 - x * x / (1e6 - 1.0)).sqrt();
             assert!((c.distance - want).abs() < 1e-12, "{x}: {c:?} want {want}");
             let foot = x * 1e6 / (1e6 - 1.0);
-            assert!(
-                (c.on_ellipse.x - foot).abs() < 1e-9,
-                "{x}: {c:?} want x {foot}"
-            );
+            assert!((c.on_ellipse.x - foot).abs() < 1e-9, "{x}: {c:?} want x {foot}");
         }
     }
 
@@ -762,10 +646,7 @@ mod tests {
         let c = closest(&e, &Target::Segment(a, b)).unwrap();
         assert!(c.certified, "{c:?}");
         assert!((c.distance - 0.001).abs() < 1e-9, "{c:?}");
-        assert!(
-            c.on_target.dist(b) < 1e-6,
-            "{c:?}: nearest at the deeper end"
-        );
+        assert!(c.on_target.dist(b) < 1e-6, "{c:?}: nearest at the deeper end");
     }
 
     /// Stopped after a handful of splits the search can't close its bound: it says so, and its
@@ -778,28 +659,16 @@ mod tests {
         let along = Vec3::new(-ny, nx, 0.0) * 2000.0;
         let line = Target::Segment(foot - along, foot + along);
         let want = 600.0 - (250_000.0 * nx * nx + 10_000.0 * ny * ny).sqrt();
-        let c = capped(&e, [0.0, TAU], &line, 10, &|| false)
-            .unwrap()
-            .unwrap();
+        let c = capped(&e, [0.0, TAU], &line, 10, &|| false).unwrap().unwrap();
         assert!(!c.certified, "{c:?}");
         assert!(c.gap > TOLERANCE * 500.0, "{c:?}");
-        assert!(
-            c.distance >= want - 1e-9,
-            "{c:?}: never below the true distance"
-        );
-        assert!(
-            c.distance - c.gap <= want + 1e-9,
-            "{c:?}: the gap reaches the true distance"
-        );
+        assert!(c.distance >= want - 1e-9, "{c:?}: never below the true distance");
+        assert!(c.distance - c.gap <= want + 1e-9, "{c:?}: the gap reaches the true distance");
         // A distance the same all round never closes within the cap: a round ellipse of radius
         // 10 against a circle of radius 20 about the same centre is 10 everywhere.
         let round = flat(10.0, 10.0);
         let up = UnitVec3::new(Vec3::new(0.0, 0.0, 1.0)).unwrap();
-        let ring = Target::Circle {
-            center: Vec3::new(0.0, 0.0, 0.0),
-            axis: up,
-            radius: 20.0,
-        };
+        let ring = Target::Circle { center: Vec3::new(0.0, 0.0, 0.0), axis: up, radius: 20.0 };
         let c = closest(&round, &ring).unwrap();
         assert!(!c.certified, "{c:?}");
         assert!((c.distance - 10.0).abs() < 1e-12, "{c:?}");
@@ -812,57 +681,25 @@ mod tests {
     #[test]
     fn an_ellipse_or_circle_against_an_ellipse() {
         let e = flat(10.0, 4.0);
-        let moved = Ellipse {
-            center: Vec3::new(30.0, 0.0, 0.0),
-            ..e
-        };
+        let moved = Ellipse { center: Vec3::new(30.0, 0.0, 0.0), ..e };
         let c = closest(&e, &Target::Ellipse(moved)).unwrap();
         assert!(c.certified, "{c:?}");
         assert!((c.distance - 10.0).abs() < 1e-9, "{c:?}");
         let up = UnitVec3::new(Vec3::new(0.0, 0.0, 1.0)).unwrap();
-        let c = closest(
-            &e,
-            &Target::Circle {
-                center: Vec3::new(0.0, 0.0, 0.0),
-                axis: up,
-                radius: 20.0,
-            },
-        )
-        .unwrap();
+        let c = closest(&e, &Target::Circle { center: Vec3::new(0.0, 0.0, 0.0), axis: up, radius: 20.0 }).unwrap();
         assert!(c.certified, "{c:?}");
         assert!((c.distance - 10.0).abs() < 1e-9, "{c:?}");
-        let c = closest(
-            &e,
-            &Target::Plane {
-                point: Vec3::new(0.0, 0.0, 2.0),
-                normal: up,
-            },
-        )
-        .unwrap();
+        let c = closest(&e, &Target::Plane { point: Vec3::new(0.0, 0.0, 2.0), normal: up }).unwrap();
         assert!((c.distance - 2.0).abs() < 1e-12, "{c:?}");
         // Tilted 45° about Y through (5, 0, 0): the ellipse runs from x = −10 to 10 so it
         // crosses; the crossing point lies on both.
         let tilted = UnitVec3::new(Vec3::new(1.0, 0.0, 1.0)).unwrap();
-        let c = closest(
-            &e,
-            &Target::Plane {
-                point: Vec3::new(5.0, 0.0, 0.0),
-                normal: tilted,
-            },
-        )
-        .unwrap();
+        let c = closest(&e, &Target::Plane { point: Vec3::new(5.0, 0.0, 0.0), normal: tilted }).unwrap();
         assert!(c.distance < 1e-12, "{c:?}");
         assert!((c.on_ellipse.x - 5.0).abs() < 1e-12, "{c:?}");
         // Tilted the same way through (15, 0, 0), clear of it: the ellipse's height over it is
         // (10·cos t − 15)/√2, least in size at the end (10, 0, 0), (15 − 10)/√2 away.
-        let c = closest(
-            &e,
-            &Target::Plane {
-                point: Vec3::new(15.0, 0.0, 0.0),
-                normal: tilted,
-            },
-        )
-        .unwrap();
+        let c = closest(&e, &Target::Plane { point: Vec3::new(15.0, 0.0, 0.0), normal: tilted }).unwrap();
         assert!((c.distance - 5.0 / 2f64.sqrt()).abs() < 1e-12, "{c:?}");
     }
 
@@ -872,23 +709,13 @@ mod tests {
     fn axes_that_are_not_perpendicular_are_turned_into_its_own() {
         let e = flat(5.0, 3.0);
         let t0: f64 = 0.4;
-        let skew = Ellipse {
-            center: e.center,
-            u: e.u * t0.det_cos() + e.v * t0.det_sin(),
-            v: e.u * (t0 + 1.0).det_cos() + e.v * (t0 + 1.0).det_sin(),
-        };
+        let skew =
+            Ellipse { center: e.center, u: e.u * t0.det_cos() + e.v * t0.det_sin(), v: e.u * (t0 + 1.0).det_cos() + e.v * (t0 + 1.0).det_sin() };
         let p = Vec3::new(7.0, 2.0, 0.0);
         let q = skew.nearest(p);
-        let brute = (0..200_000)
-            .map(|i| skew.at(TAU * f64::from(i) / 200_000.0).dist(p))
-            .fold(f64::INFINITY, f64::min);
-        let on = (0..200_000)
-            .map(|i| skew.at(TAU * f64::from(i) / 200_000.0).dist(q))
-            .fold(f64::INFINITY, f64::min);
-        assert!(
-            on < 1e-3,
-            "{q:?} lies on the ellipse ({on} from its samples)"
-        );
+        let brute = (0..200_000).map(|i| skew.at(TAU * f64::from(i) / 200_000.0).dist(p)).fold(f64::INFINITY, f64::min);
+        let on = (0..200_000).map(|i| skew.at(TAU * f64::from(i) / 200_000.0).dist(q)).fold(f64::INFINITY, f64::min);
+        assert!(on < 1e-3, "{q:?} lies on the ellipse ({on} from its samples)");
         assert!(q.dist(p) <= brute + 1e-12, "{} vs {brute}", q.dist(p));
         assert!(brute - q.dist(p) < 1e-6, "{} vs {brute}", q.dist(p));
     }
@@ -901,30 +728,13 @@ mod tests {
     #[test]
     fn a_range_that_leaves_out_the_foot_is_searched() {
         let e = flat(5.0, 3.0);
-        let c = closest_over(
-            &e,
-            [FRAC_PI_2, PI],
-            &Target::Point(Vec3::new(9.0, 0.0, 0.0)),
-            &|| false,
-        )
-        .unwrap()
-        .unwrap();
+        let c = closest_over(&e, [FRAC_PI_2, PI], &Target::Point(Vec3::new(9.0, 0.0, 0.0)), &|| false).unwrap().unwrap();
         assert!(c.certified, "{c:?}");
         assert!((c.distance - 90f64.sqrt()).abs() < 1e-9, "{c:?}");
         assert!((c.parameter - FRAC_PI_2).abs() < 1e-6, "{c:?}");
         // A range that holds the foot gives Eberly's answer as the whole ellipse does.
-        let c = closest_over(
-            &e,
-            [-0.5, 0.5],
-            &Target::Point(Vec3::new(9.0, 0.0, 0.0)),
-            &|| false,
-        )
-        .unwrap()
-        .unwrap();
-        assert!(
-            (c.distance - 4.0).abs() < 1e-12 && c.parameter.abs() < 1e-12,
-            "{c:?}"
-        );
+        let c = closest_over(&e, [-0.5, 0.5], &Target::Point(Vec3::new(9.0, 0.0, 0.0)), &|| false).unwrap().unwrap();
+        assert!((c.distance - 4.0).abs() < 1e-12 && c.parameter.abs() < 1e-12, "{c:?}");
     }
 
     /// An arc is measured as an arc. The ellipse (semi-axes 10 and 4, centred at (5, 0)) comes
@@ -933,10 +743,7 @@ mod tests {
     /// and the distance is that end's to the ellipse, by Eberly's method.
     #[test]
     fn an_arc_with_its_nearest_piece_left_out_is_measured_to_its_end() {
-        let e = Ellipse {
-            center: Vec3::new(5.0, 0.0, 0.0),
-            ..flat(10.0, 4.0)
-        };
+        let e = Ellipse { center: Vec3::new(5.0, 0.0, 0.0), ..flat(10.0, 4.0) };
         let up = UnitVec3::new(Vec3::new(0.0, 0.0, 1.0)).unwrap();
         let half: f64 = 0.05;
         let arc = Target::Arc {
@@ -952,18 +759,9 @@ mod tests {
         assert!(c.certified, "{c:?}");
         assert!((c.distance - want).abs() < 1e-9, "{c:?} want {want}");
         assert!(c.distance > 5.0 + 1e-3, "{c:?}: not the whole circle's 5");
-        assert!(
-            c.on_target.dist(end) < 1e-6 || c.on_target.dist(Vec3::new(end.x, -end.y, 0.0)) < 1e-6,
-            "{c:?}"
-        );
+        assert!(c.on_target.dist(end) < 1e-6 || c.on_target.dist(Vec3::new(end.x, -end.y, 0.0)) < 1e-6, "{c:?}");
         // The whole circle, as an arc of a full turn, is 5 away.
-        let whole = Target::Arc {
-            center: Vec3::new(0.0, 0.0, 0.0),
-            axis: up,
-            start: Vec3::new(1.0, 0.0, 0.0),
-            radius: 20.0,
-            angle: TAU,
-        };
+        let whole = Target::Arc { center: Vec3::new(0.0, 0.0, 0.0), axis: up, start: Vec3::new(1.0, 0.0, 0.0), radius: 20.0, angle: TAU };
         assert!((closest(&e, &whole).unwrap().distance - 5.0).abs() < 1e-9);
     }
 
@@ -973,15 +771,8 @@ mod tests {
     fn a_cancelled_search_stops() {
         let e = flat(10.0, 10.0);
         let up = UnitVec3::new(Vec3::new(0.0, 0.0, 1.0)).unwrap();
-        let ring = Target::Circle {
-            center: Vec3::new(0.0, 0.0, 0.0),
-            axis: up,
-            radius: 20.0,
-        };
-        assert_eq!(
-            closest_over(&e, [0.0, TAU], &ring, &|| true),
-            Err(Cancelled)
-        );
+        let ring = Target::Circle { center: Vec3::new(0.0, 0.0, 0.0), axis: up, radius: 20.0 };
+        assert_eq!(closest_over(&e, [0.0, TAU], &ring, &|| true), Err(Cancelled));
         let asks = std::cell::Cell::new(0);
         let later = || {
             asks.set(asks.get() + 1);
@@ -990,14 +781,6 @@ mod tests {
         assert_eq!(closest_over(&e, [0.0, TAU], &ring, &later), Err(Cancelled));
         assert_eq!(asks.get(), 2, "stopped at the first ask inside the loop");
         // A closed form never asks.
-        assert!(
-            closest_over(
-                &e,
-                [0.0, TAU],
-                &Target::Point(Vec3::new(30.0, 0.0, 0.0)),
-                &|| true
-            )
-            .is_ok()
-        );
+        assert!(closest_over(&e, [0.0, TAU], &Target::Point(Vec3::new(30.0, 0.0, 0.0)), &|| true).is_ok());
     }
 }

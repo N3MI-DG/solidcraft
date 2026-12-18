@@ -1,8 +1,7 @@
 use crate::prelude::*;
-use solidcraft_math::det::DetMath;
 use serde::{Deserialize, Serialize};
+use solidcraft_math::det::DetMath;
 use solidcraft_values::{Vec3, wire::Arr};
-
 
 #[cfg(test)]
 thread_local! {

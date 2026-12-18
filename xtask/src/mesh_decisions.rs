@@ -120,6 +120,7 @@ pub const SKIPPED_FUNCTIONS: &[(&str, &str)] = &[
     ("crates/kernel/src/mesh_cache.rs:mesh_of_plan", "the mesher: a display plan's mesh"),
     ("crates/kernel/src/mesh_cache.rs:of_held_mesh", "the mesher: a held body's tessellation as SolidCraft's mesh"),
     ("crates/kernel/src/mesh_cache.rs:of_scx_mesh", "the mesher: scx's tessellation as SolidCraft's mesh"),
+    ("crates/kernel/src/sampled_display.rs:make", "the mesher: a body's sampled display; a placed copy's is its original's, moved (PF5448)"),
     ("crates/kernel/src/scx/queries.rs:tessellate", "the mesher: scx's display tessellation of a body it holds"),
     ("crates/kernel/src/step_in/records.rs:mesh_part", "mesh bodies: an imported part given as triangles, checked and made a mesh body"),
 ];
@@ -624,7 +625,14 @@ mod tests {
         assert_eq!(s["picks"], [".sampled_display()", ".drawing_mesh()"]);
         assert_eq!(s["touches"], [".sampled_display()"]);
         assert_eq!(s["framed"], [".picture_mesh(q)"]);
-        let e = grade(LISTED, &[("a.rs:decides", vec![".mesh(t)"]), ("b.rs:near", vec![".mesh(t)"]), ("c.rs:touches", vec![".sampled_display()"])].into_iter().map(|(k, v)| (k.to_string(), v)).collect()).unwrap_err();
+        let e = grade(
+            LISTED,
+            &[("a.rs:decides", vec![".mesh(t)"]), ("b.rs:near", vec![".mesh(t)"]), ("c.rs:touches", vec![".sampled_display()"])]
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v))
+                .collect(),
+        )
+        .unwrap_err();
         assert!(e.contains("NEW: c.rs:touches"), "{e}");
     }
 

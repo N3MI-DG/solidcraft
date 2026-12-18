@@ -1,9 +1,9 @@
 //! Retain a support wire's logical seam and direction independently of native face UV order.
 use super::{BoundarySupport, invalid};
 use crate::forms::association::{NamedEdge, SupportRef};
+use crate::forms::scx_read;
 use crate::{ModelBody, ModelState, Result};
 use serde::{Deserialize, Serialize};
-use crate::forms::scx_read;
 use solidcraft_values::Vec3;
 use solidcraft_values::wire::Arr;
 use std::collections::{BTreeMap, BTreeSet};

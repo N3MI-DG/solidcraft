@@ -34,7 +34,8 @@ fn arc(frame: Frame, r: f64, angles: [f64; 2], reverse: bool) -> IsoEdge {
 /// pin's form of it, a piece of the circle in quarter arcs, which holds a double knot at angle 0.
 fn arc_with(frame: Frame, r: f64, [a0, a1]: [f64; 2], reverse: bool, split: bool) -> IsoEdge {
     let v = |v: Vec3| [v.x, v.y, v.z];
-    let circle = scx_nurbs::CircularArc { center: v(frame.origin), x: v(frame.x), y: v(frame.y), radius: r, start: a0.to_degrees(), end: a1.to_degrees() };
+    let circle =
+        scx_nurbs::CircularArc { center: v(frame.origin), x: v(frame.x), y: v(frame.y), radius: r, start: a0.to_degrees(), end: a1.to_degrees() };
     let mut form = scx_nurbs::NurbsCurve::<3>::circular_arc(&circle, 1e-9, scx_nurbs::ConicDegree::Quadratic).unwrap();
     if split {
         let ends = form.knots();

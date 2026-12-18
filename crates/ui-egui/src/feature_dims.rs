@@ -15,13 +15,13 @@
 
 use std::cell::RefCell;
 
-use solidcraft_values::Vec3;
 use egui::{Align2, Color32, CursorIcon, Painter, Pos2, Rect, Stroke, vec2};
 use serde_json::{Value, json};
 use solidcraft_engine::doc::expr::Kind;
 use solidcraft_engine::doc::{Direction, FeatureKind};
 use solidcraft_engine::geom::prelude::*;
 use solidcraft_theme::Tokens;
+use solidcraft_values::Vec3;
 
 use crate::SolveApp;
 use crate::viewport::Proj;
@@ -283,7 +283,8 @@ fn list_anchor(app: &SolveApp, id: u64) -> Option<Vec3> {
     let profile = fields.get("sketch").and_then(Value::as_u64).and_then(|sketch| {
         let ss = st.sketch(sketch)?;
         let points: Vec<_> = ss.profiles.iter().flat_map(|p| p.region.outer.polyline(1e-2)).collect();
-        (!points.is_empty()).then(|| ss.plane.to_world(points.iter().fold(solidcraft_values::Vec2::ZERO, |a, p| a + *p) * (1.0 / points.len() as f64)))
+        (!points.is_empty())
+            .then(|| ss.plane.to_world(points.iter().fold(solidcraft_values::Vec2::ZERO, |a, p| a + *p) * (1.0 / points.len() as f64)))
     });
     // A primitive (a box, a sphere, a torus) has no sketch: the middle of the body it made.
     profile.or_else(|| {

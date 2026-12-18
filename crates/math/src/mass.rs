@@ -18,10 +18,7 @@ pub struct MeshMassProperties {
 
 /// Integrate over an indexed mesh whose edges each occur once in both directions.
 /// Returns `None` for missing vertices, non-finite results or volume at most 1e-12.
-pub fn closed_mesh_mass_properties<P: Copy + Into<[f64; 3]>>(
-    points: &[P],
-    triangles: &[[u32; 3]],
-) -> Option<MeshMassProperties> {
+pub fn closed_mesh_mass_properties<P: Copy + Into<[f64; 3]>>(points: &[P], triangles: &[[u32; 3]]) -> Option<MeshMassProperties> {
     let point = |i: u32| points.get(i as usize).map(|p| -> [f64; 3] { (*p).into() });
     // Using a corner keeps both the tetrahedra and the parallel-axis correction
     // on the scale of the part, however far it lies from the coordinate origin.
@@ -42,11 +39,7 @@ pub fn closed_mesh_mass_properties<P: Copy + Into<[f64; 3]>>(
         six += det;
         first = add(first, scaled(sum, det));
         // Integral of x xᵀ over (0,a,b,c) = det/120 · (Σ p pᵀ + sum sumᵀ).
-        let axes = [
-            [a[0], b[0], c[0], sum[0]],
-            [a[1], b[1], c[1], sum[1]],
-            [a[2], b[2], c[2], sum[2]],
-        ];
+        let axes = [[a[0], b[0], c[0], sum[0]], [a[1], b[1], c[1], sum[1]], [a[2], b[2], c[2], sum[2]]];
         for (row, v) in second.iter_mut().zip(axes) {
             for (entry, w) in row.iter_mut().zip(axes) {
                 *entry += det / 120.0 * v.iter().zip(w).map(|(x, y)| x * y).sum::<f64>();
@@ -54,10 +47,7 @@ pub fn closed_mesh_mass_properties<P: Copy + Into<[f64; 3]>>(
         }
     }
     let volume = six.abs() / 6.0;
-    if !volume.is_finite()
-        || volume <= 1e-12
-        || edges.iter().any(|&(i, j)| !edges.contains(&(j, i)))
-    {
+    if !volume.is_finite() || volume <= 1e-12 || edges.iter().any(|&(i, j)| !edges.contains(&(j, i))) {
         return None;
     }
     let quarter = 4.0 * six;
@@ -69,21 +59,9 @@ pub fn closed_mesh_mass_properties<P: Copy + Into<[f64; 3]>>(
         }
     }
     let [[xx, xy, xz], [_, yy, yz], [_, _, zz]] = second;
-    let inertia = [
-        [yy + zz, -xy, -xz],
-        [-xy, xx + zz, -yz],
-        [-xz, -yz, xx + yy],
-    ];
+    let inertia = [[yy + zz, -xy, -xz], [-xy, xx + zz, -yz], [-xz, -yz, xx + yy]];
     let centroid = add(origin, local_center);
-    centroid
-        .iter()
-        .chain(inertia.iter().flatten())
-        .all(|v| v.is_finite())
-        .then_some(MeshMassProperties {
-            volume,
-            centroid,
-            inertia,
-        })
+    centroid.iter().chain(inertia.iter().flatten()).all(|v| v.is_finite()).then_some(MeshMassProperties { volume, centroid, inertia })
 }
 
 /// Signed volume and volume centroid of a surface that is closed once its corners are matched
@@ -93,10 +71,7 @@ pub fn closed_mesh_mass_properties<P: Copy + Into<[f64; 3]>>(
 /// inwards. The centroid is `None` where the volume is too small to place one. A triangle with a
 /// missing vertex is left out. `None` for an open surface, one with no triangles, or a
 /// non-finite result.
-pub fn closed_surface_volume<P: Copy + Into<[f64; 3]>>(
-    points: &[P],
-    triangles: &[[u32; 3]],
-) -> Option<(f64, Option<[f64; 3]>)> {
+pub fn closed_surface_volume<P: Copy + Into<[f64; 3]>>(points: &[P], triangles: &[[u32; 3]]) -> Option<(f64, Option<[f64; 3]>)> {
     let corners = || {
         triangles.iter().filter_map(|t| {
             let [a, b, c] = t.map(|i| points.get(i as usize).map(|&p| -> [f64; 3] { p.into() }));
@@ -132,27 +107,9 @@ mod tests {
 
     /// The unit cube from (1, 2, 3), as twelve outward triangles.
     fn cube() -> ([[f64; 3]; 8], [[u32; 3]; 12]) {
-        let points = [0, 1, 2, 3, 4, 5, 6, 7].map(|i| {
-            [
-                1.0 + f64::from(i & 1),
-                2.0 + f64::from((i >> 1) & 1),
-                3.0 + f64::from((i >> 2) & 1),
-            ]
-        });
-        let triangles = [
-            [0, 2, 1],
-            [1, 2, 3],
-            [4, 5, 6],
-            [5, 7, 6],
-            [0, 1, 4],
-            [1, 5, 4],
-            [2, 6, 3],
-            [3, 6, 7],
-            [0, 4, 2],
-            [2, 4, 6],
-            [1, 3, 5],
-            [3, 7, 5],
-        ];
+        let points = [0, 1, 2, 3, 4, 5, 6, 7].map(|i| [1.0 + f64::from(i & 1), 2.0 + f64::from((i >> 1) & 1), 3.0 + f64::from((i >> 2) & 1)]);
+        let triangles =
+            [[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]];
         (points, triangles)
     }
 
@@ -177,11 +134,7 @@ mod tests {
     #[test]
     fn a_far_unwelded_cube_has_its_signed_volume_and_centre() {
         let (points, triangles) = cube();
-        let points: Vec<[f64; 3]> = triangles
-            .iter()
-            .flatten()
-            .map(|&i| points[i as usize].map(|v| v + 1e6))
-            .collect();
+        let points: Vec<[f64; 3]> = triangles.iter().flatten().map(|&i| points[i as usize].map(|v| v + 1e6)).collect();
         let corners: Vec<[u32; 3]> = (0..12).map(|i| [3 * i, 3 * i + 1, 3 * i + 2]).collect();
         let (volume, centroid) = closed_surface_volume(&points, &corners).unwrap();
         assert!((volume - 1.0).abs() < 1e-9, "{volume}");

@@ -12,11 +12,11 @@
 //! Seated at a hole, its cone lies in the hole's 90 degree countersink: pick the rim where the
 //! countersink meets the bore.
 
-use solidcraft_math::det::DetMath;
 use serde_json::{Value, json};
 use solidcraft_doc::thread_forms::{self, ThreadItem};
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::threads as kernel_threads;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec3;
 
 use super::CommandSpec;
@@ -3084,7 +3084,14 @@ fn countersink_wall_in(scene: Option<&HoleScene>, a: Vec3) -> Result<Option<(Hol
         for (face, dist) in near_faces {
             let Some((_, bore, _)) = countersink_bore(&b.body, face) else { continue };
             // A point on the bore's wall just below the countersink: its circle is the seat.
-            let q = solidcraft_math::cylinder::wall_point(a.into(), bore.axis_point.into(), Vec3::from(bore.axis).into(), bore.radius, bore.start, bore.end);
+            let q = solidcraft_math::cylinder::wall_point(
+                a.into(),
+                bore.axis_point.into(),
+                Vec3::from(bore.axis).into(),
+                bore.radius,
+                bore.start,
+                bore.end,
+            );
             if let Some(q) = q.map(Vec3::from) {
                 hits.push((dist, wall_from_cylinder(&b.body, bore, q), body_paths.get(&b.name).cloned().unwrap_or_default()));
             }
@@ -3567,9 +3574,9 @@ fn resize(s: &mut Session, p: &Value) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
-    use solidcraft_math::det::DetMath;
     use serde_json::{Value, json};
     use solidcraft_geom::prelude::*;
+    use solidcraft_math::det::DetMath;
 
     use crate::Session;
     use crate::params::vec3;

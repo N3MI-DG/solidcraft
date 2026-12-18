@@ -1170,8 +1170,9 @@ fn coons(spaces: [Space; 2], c0: &[HPoint], c1: &[HPoint], d0: &[HPoint], d1: &[
     let weights = homogeneous.iter().map(|h| h[3]).collect::<Vec<_>>();
     let rational = weights.iter().any(|&w| w != 1.0);
     let weights = scx_nurbs_surface::Net::new(nu, nv, weights).map_err(|e| SplineError::Invalid(e.to_string()))?;
-    let basis = solidcraft_kernel_services::form_fill::basis::TensorBasis::new(spaces[0].knot_vector().clone(), spaces[1].knot_vector().clone(), weights)
-        .map_err(|e| SplineError::Invalid(e.to_string()))?;
+    let basis =
+        solidcraft_kernel_services::form_fill::basis::TensorBasis::new(spaces[0].knot_vector().clone(), spaces[1].knot_vector().clone(), weights)
+            .map_err(|e| SplineError::Invalid(e.to_string()))?;
     Ok(Patch { spaces, net, basis, rational, pole })
 }
 /// One condition row: `Σ along·P = value` over its terms' control points, and its weight.

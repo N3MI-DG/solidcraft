@@ -9,8 +9,8 @@ use crate::{
     ProductScene,
     job::{self, CancelToken, DielectricBoundary, DielectricOptions, ErrorCode, ImageRequest, JobError, RaytraceOptions},
 };
-use solidcraft_values::Vec3;
 use solidcraft_geom::prelude::*;
+use solidcraft_values::Vec3;
 use std::mem::size_of;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

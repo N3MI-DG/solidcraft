@@ -19,9 +19,9 @@ mod segments;
 
 pub use pair::{FlatPair, MetLayers};
 
-use solidcraft_values::{Plane, Region2, Seg2, Vec2, Vec3};
 use solidcraft_kernel::{Body, FaceSurface, face_surface, plane_section_regions};
 use solidcraft_math::prelude::*;
+use solidcraft_values::{Plane, Region2, Seg2, Vec2, Vec3};
 
 use segments::{Boxed, clearance};
 

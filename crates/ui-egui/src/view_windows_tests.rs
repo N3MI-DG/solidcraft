@@ -3,9 +3,9 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use solidcraft_values::Vec3;
 use serde_json::json;
 use solidcraft_engine::Sel;
+use solidcraft_values::Vec3;
 
 use crate::dialogs::{Kind, face_sel};
 use crate::scenario::Harness;

@@ -5,10 +5,10 @@
 //! node limit, interior splits align the curves geometrically instead of requiring
 //! identical parameter speeds; stored nodes and interpolation remain unchanged.
 use crate::{CurveKind, Sketch, SketchError, fit_beziers_mode};
-use solidcraft_math::det::DetMath;
-use solidcraft_values::{Seg2, Vec2};
 use serde::{Deserialize, Serialize};
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
+use solidcraft_values::{Seg2, Vec2};
 
 mod trim;
 pub use trim::FreeformOffsetOutput;

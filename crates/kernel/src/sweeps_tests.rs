@@ -1,8 +1,8 @@
 //! The sweeps of profile pieces ([`crate::sweeps`]): analytic volumes, and the history and
 //! construction sources the builders' vocabulary gives each face.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
@@ -938,7 +938,11 @@ fn an_extrusion_of_one_closed_curve_with_a_sharp_seam_passes_the_check() {
     for (what, section, analytic, walls) in
         // scx extrudes each run as one wall, however sharp the seam: the split in two was
         // the old kernel's way past its check, so every section keeps its one wall.
-        [("6 degree wedge", wedge, Some(wedge_area), 1), ("cusp", cusp_section(c, n), None, 1), ("10.5 degree wedge", blunt, Some(blunt_area), 1)]
+        [
+            ("6 degree wedge", wedge, Some(wedge_area), 1),
+            ("cusp", cusp_section(c, n), None, 1),
+            ("10.5 degree wedge", blunt, Some(blunt_area), 1),
+        ]
     {
         let area = section.signed_area();
         if let Some(want) = analytic {
@@ -1565,7 +1569,8 @@ fn a_loft_from_a_blob_to_a_folded_outline_does_not_pass_through_itself() {
     let across_u = ruled(ParamAxis::U);
     assert!(across_u || ruled(ParamAxis::V), "the side wall is ruled from the first section to the second");
     let d = n.domain();
-    let ((a0, a1), (r0, r1)) = if across_u { ((d.x_min(), d.x_max()), (d.y_min(), d.y_max())) } else { ((d.y_min(), d.y_max()), (d.x_min(), d.x_max())) };
+    let ((a0, a1), (r0, r1)) =
+        if across_u { ((d.x_min(), d.x_max()), (d.y_min(), d.y_max())) } else { ((d.y_min(), d.y_max()), (d.x_min(), d.x_max())) };
     let at = |across: f64, round: f64| {
         let (u, v) = if across_u { (across, round) } else { (round, across) };
         crate::loft_shape::sp(side.point(scx_num::vector2d::Point2::new(u, v)))

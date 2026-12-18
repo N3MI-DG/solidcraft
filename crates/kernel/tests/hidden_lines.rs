@@ -6,9 +6,9 @@ use std::f64::consts::{FRAC_PI_3, PI};
 use scx_brep::{Brep, EdgeShape};
 use scx_num::frame::Frame;
 use scx_num::vector3d::{Point3, Vec3 as XVec3};
+use solidcraft_geom::prelude::*;
 use solidcraft_kernel::hlr::{DrawnLine, Source, View, Visibility, hidden_lines};
 use solidcraft_kernel::*;
-use solidcraft_geom::prelude::*;
 use solidcraft_values::{Vec2, Vec3};
 
 const TOLERANCE: f64 = 1e-3;
@@ -109,8 +109,7 @@ fn a_cut_cylinders_rims_are_drawn_on_their_own_arc() {
     assert!(total(brep, &view, &flats, true) >= chord - TOLERANCE, "near chord");
     // From the flat side, along x, the rims are level lines as wide as the chord.
     let (lines, view) = draw(&body, Vec3::new(1., 0., 0.), Vec3::new(0., 0., 1.));
-    let wide: Vec<Vec2> =
-        lines.iter().filter(|l| is_circle(brep, l, true)).flat_map(|l| pieces(brep, &view, l)).flat_map(|p| p.points).collect();
+    let wide: Vec<Vec2> = lines.iter().filter(|l| is_circle(brep, l, true)).flat_map(|l| pieces(brep, &view, l)).flat_map(|p| p.points).collect();
     let reach = wide.iter().map(|p| p.x.abs()).fold(0., f64::max);
     near(reach, chord / 2., "rims from the flat side");
 }

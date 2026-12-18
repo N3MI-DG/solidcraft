@@ -183,7 +183,8 @@ pub(super) fn apply(object: View<'_, '_>, modifier: View<'_, '_>, mut cage: Cage
             continue;
         }
         if flags & (256 << axis) != 0 {
-            let snap_limit = mesh_edit::plane_snap_limit(&kernel_map(&frame)?, axis, threshold).ok_or_else(|| bad("invalid Mirror bisect frame scale"))?;
+            let snap_limit =
+                mesh_edit::plane_snap_limit(&kernel_map(&frame)?, axis, threshold).ok_or_else(|| bad("invalid Mirror bisect frame scale"))?;
             cage = clip(cage, axis, flags & (2048 << axis) != 0, snap_limit)?;
         }
         // A reflected pair differs by twice its signed plane coordinate. Map

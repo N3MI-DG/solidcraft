@@ -18,8 +18,8 @@ use crate::{
     ProductScene,
     job::{self, CancelToken, DielectricBoundary, RaytraceOptions},
 };
-use solidcraft_values::Vec3;
 pub(super) use contact::{origin_on_plane, origin_segment_contact, same_plane};
+use solidcraft_values::Vec3;
 use std::mem::size_of;
 
 fn invalid(message: &str) -> job::JobError {

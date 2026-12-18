@@ -147,6 +147,9 @@ pub(crate) struct Meshing {
     picks_held: Arc<AtomicBool>,
 }
 
+/// How often a viewport looks for a sampled display left past its budget that has ended.
+const LATE_LOOK: std::time::Duration = std::time::Duration::from_millis(250);
+
 /// What a viewport draws bodies from, which the meshing makes ahead: display plans (`plans`),
 /// shared vertices (`shared`, a GPU viewport) and instances' shared edges (`edges`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -207,8 +210,8 @@ impl Meshing {
                     // the threads take in order: the sampled ones are all started first, so the
                     // whole design shows soon, and a thread done with them goes on to the proved
                     // ones while others still make theirs. A body whose sampled display takes past
-                    // its budget is drawn once its proved display is made (behaviour decision 37):
-                    // one body cannot hold back the picture or the count. A body drawn from its
+                    // its budget is drawn once that ends, in the second pass (PF5448: never from
+                    // its proved display): one body cannot hold back the picture. A body drawn from its
                     // sampled display is drawn for good (behaviour decision 42): it counts as done
                     // in the first pass, and the second makes only its reference mesh, for picks.
                     let for_good: Vec<AtomicBool> = (0..n).map(|_| AtomicBool::new(false)).collect();
@@ -241,7 +244,9 @@ impl Meshing {
                             return;
                         }
                         // What it is drawn from: the sampled display's plan (made already), or
-                        // for a body without one its proved display.
+                        // for a body that draws its own triangles, those. One whose sampled
+                        // display took past its budget has none yet: drawn once that ends
+                        // ([`tick`] looks again till then), not waited for here.
                         warm_display(b, plans, shared, &repeated, quality);
                         if shared && b.placed_definition().is_some_and(|id| repeated.contains(&id)) {
                             warm_part(b, &parts, edges, quality);
@@ -442,6 +447,11 @@ pub(crate) fn framing(app: &SolveApp) -> bool {
 /// Per frame: follow the session's world, show more as it is meshed, and frame the finished
 /// picture.
 pub(crate) fn tick(app: &mut SolveApp, ctx: &egui::Context) {
+    // A sampled display left past its budget is drawn once it ends (PF5448): looked for now and
+    // then till none runs, and the scene, keyed by how many have ended made, is built again.
+    if solidcraft_engine::doc::late_sampled_running() {
+        ctx.request_repaint_after(LATE_LOOK);
+    }
     let browser = crate::file_load::browser_preview(app);
     if !browser && app.open_meshing.is_none() {
         return;
@@ -650,7 +660,11 @@ fn refresh_drawn(m: &mut Meshing, ready: &[usize], drawable: &[usize], since: f6
     if !m.all_drawn && n >= m.world.bodies.len() {
         m.all_drawn = true;
         if profiling() {
-            solidcraft_engine::note!("SolidCraft open meshing: all {n} bodies drawn after {:.0} ms ({} from the sampled mesh)", since * 1000.0, m.sampled.len());
+            solidcraft_engine::note!(
+                "SolidCraft open meshing: all {n} bodies drawn after {:.0} ms ({} from the sampled mesh)",
+                since * 1000.0,
+                m.sampled.len()
+            );
         }
     }
     m.drawn = Some((n, ready.len(), Arc::new(st)));
@@ -760,7 +774,9 @@ fn warm_picks(b: &ModelBody) {
 /// Make the part `b` places (its mesh as the viewport draws it at display quality `q`) for the
 /// scenes that draw it as an instance ([`crate::viewport::warm_part`]).
 fn warm_part(b: &ModelBody, parts: &crate::viewport::WarmedParts, edges: bool, q: solidcraft_engine::doc::display_quality::DisplayQuality) {
-    let mesh = b.plan_mesh_in_place_at(q).unwrap_or_else(|| b.mesh_in_place()).0;
+    // Never the proved mesh (PF5448): a body with no plan, which isn't a mesh body, has no part
+    // to make.
+    let Some((mesh, _)) = b.plan_mesh_in_place_at(q).or_else(|| b.draws_own_triangles().then(|| b.mesh_in_place())) else { return };
     crate::viewport::warm_part(parts, &mesh, edges, Some(b));
 }
 

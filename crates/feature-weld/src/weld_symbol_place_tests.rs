@@ -4,9 +4,9 @@
 //! placement with it (T216); none for a joint no longer found; a spot at its saved point, not at
 //! the sheet its area pick names.
 
-use solidcraft_values::Vec3;
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::{affine, box_solid, transform_matrix};
+use solidcraft_values::Vec3;
 
 use super::*;
 

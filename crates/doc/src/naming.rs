@@ -1354,12 +1354,8 @@ pub(crate) fn exact_face_order(b: &solidcraft_kernel::Body, tied: Vec<usize>) ->
         .iter()
         .zip(centres.iter().zip(&ties))
         .map(|(&f, (c, t))| {
-            let key = (
-                c.map(&first),
-                t.and_then(|t| t.vertex_mean).map(&mean),
-                t.and_then(|t| t.uv_middle).map(&middle),
-                t.map(|t| (t.loops, t.edges)),
-            );
+            let key =
+                (c.map(&first), t.and_then(|t| t.vertex_mean).map(&mean), t.and_then(|t| t.uv_middle).map(&middle), t.map(|t| (t.loops, t.edges)));
             (key, f)
         })
         .collect();
@@ -1409,13 +1405,19 @@ impl Former {
         let source = b.names.copy_of.as_deref().unwrap_or(b);
         let geometric = |o: &NamingOrigin| {
             let order = |tied: Vec<usize>| former_piece_order(source, tied);
-            Names::unverified(geometric_names(source, o, face_count(source)), &mesh_adjacency(source), crate::history_names::by_place(&o.feature, &order))
+            Names::unverified(
+                geometric_names(source, o, face_count(source)),
+                &mesh_adjacency(source),
+                crate::history_names::by_place(&o.feature, &order),
+            )
         };
         let got = if b.body.is_mesh() {
             names(b)
         } else {
             match (source.names.origin.as_ref(), source.names.lineage.as_ref()) {
-                (Some(o), Some(l)) if o.depth < MAX_DEPTH => Arc::new(crate::history_names::derive_by(source, o, l, Some(self)).unwrap_or_else(|| geometric(o))),
+                (Some(o), Some(l)) if o.depth < MAX_DEPTH => {
+                    Arc::new(crate::history_names::derive_by(source, o, l, Some(self)).unwrap_or_else(|| geometric(o)))
+                }
                 (Some(o), None) if o.depth < MAX_DEPTH => Arc::new(geometric(o)),
                 _ => names(b),
             }
@@ -1745,10 +1747,14 @@ pub(crate) fn edge_names_from(b: &ModelBody, faces: &[String]) -> Vec<String> {
     let at = b.body.edge_order_points();
     let point = |j: usize| at.get(j).copied().flatten().unwrap_or((Vec3::ZERO, Vec3::ZERO));
     number_groups(&mut names, '~', false, |same| {
-        along_spread_then(same.iter().map(|&j| {
-            let (first, then) = point(j);
-            (j, first, then)
-        }).collect())
+        along_spread_then(
+            same.iter()
+                .map(|&j| {
+                    let (first, then) = point(j);
+                    (j, first, then)
+                })
+                .collect(),
+        )
     });
     names
 }
@@ -2721,9 +2727,7 @@ mod tests {
             if same.len() < 2 {
                 continue;
             }
-            let order = along_spread(
-                same.iter().filter_map(|&j| Some((j, b.body.vertex_point(j)?))).collect(),
-            );
+            let order = along_spread(same.iter().filter_map(|&j| Some((j, b.body.vertex_point(j)?))).collect());
             for (k, j) in order.iter().enumerate() {
                 if let Some(slot) = out.get_mut(*j) {
                     *slot = format!("{n}~{}", k + 1);
@@ -2779,8 +2783,7 @@ mod tests {
                         continue;
                     }
                     let p = body.body.vertex_point(v).unwrap();
-                    let hit =
-                        locate_vertex(body, name, p).unwrap_or_else(|e| panic!("{label}: vertex `{name}` failed: {e}"));
+                    let hit = locate_vertex(body, name, p).unwrap_or_else(|e| panic!("{label}: vertex `{name}` failed: {e}"));
                     assert_eq!(hit.vertex, v, "{label}: vertex `{name}` resolved to wrong index");
                 }
             }
@@ -3005,7 +3008,9 @@ mod tests {
     #[test]
     fn a_cylinder_split_through_its_axis_numbers_its_halves_by_their_centroids() {
         let rod = solidcraft_kernel::cylinder(Vec3::ZERO, Vec3::Z, 5., 10.).unwrap();
-        let side = (0..rod.face_count()).find(|&f| matches!(solidcraft_kernel::face_surface(&rod, f), Some(solidcraft_kernel::FaceSurface::Cylinder { .. }))).unwrap();
+        let side = (0..rod.face_count())
+            .find(|&f| matches!(solidcraft_kernel::face_surface(&rod, f), Some(solidcraft_kernel::FaceSurface::Cylinder { .. })))
+            .unwrap();
         let seam = rod.edge_order_points().into_iter().flatten().map(|(mid, _)| mid).find(|m| (m.z - 5.).abs() < 1e-9).unwrap();
         let along = Vec3::new(seam.x, seam.y, 0.);
         assert!((along.len() - 5.).abs() < 1e-9);
@@ -3015,7 +3020,10 @@ mod tests {
         let across = Vec3::new(-seam.y, seam.x, 0.) * (2. / std::f64::consts::PI);
         let (c0, c1) = (centroid(&b, order[0]), centroid(&b, order[1]));
         let mid = Vec3::new(0., 0., 5.);
-        assert!((c0.dist(mid + across) < 1e-6 && c1.dist(mid - across) < 1e-6) || (c0.dist(mid - across) < 1e-6 && c1.dist(mid + across) < 1e-6), "{c0:?} {c1:?}");
+        assert!(
+            (c0.dist(mid + across) < 1e-6 && c1.dist(mid - across) < 1e-6) || (c0.dist(mid - across) < 1e-6 && c1.dist(mid + across) < 1e-6),
+            "{c0:?} {c1:?}"
+        );
         let d = c1 - c0;
         assert!(if d.x.abs() >= d.y.abs() { d.x > 0. } else { d.y > 0. }, "{c0:?} before {c1:?}");
         assert_eq!(exact_face_order(&b, pieces.iter().rev().copied().collect()), order);
@@ -3077,7 +3085,8 @@ mod tests {
         let kind = |v: serde_json::Value| -> crate::FeatureKind { serde_json::from_value(v).unwrap() };
         let mut doc = crate::Document::new("aliases");
         doc.add_feature(kind(serde_json::json!({"type": "box", "corner": [-20.0, -20.0, 0.0], "length": "40", "width": "40", "height": "10", "operation": "new_body"})), None).unwrap();
-        doc.add_feature(kind(serde_json::json!({"type": "torus", "center": [0.0, 0.0, 10.0], "major": "8", "minor": "3", "operation": "cut"})), None).unwrap();
+        doc.add_feature(kind(serde_json::json!({"type": "torus", "center": [0.0, 0.0, 10.0], "major": "8", "minor": "3", "operation": "cut"})), None)
+            .unwrap();
         let mut model = crate::Model::new();
         model.evaluate(&doc);
         let body = model.state().bodies[0].clone();

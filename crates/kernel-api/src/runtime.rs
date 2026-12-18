@@ -2,8 +2,6 @@
 //! call it failed. Neither makes or reads a body; both are what the application's own work (a
 //! sketch solve, a report of a failure) needs of the kernel it runs on.
 
-
-
 /// A failed kernel call's stable code: the call, the kernel's number for the kind of failure,
 /// the kernel routine and the kernel's class of the error. Every part is a static string or a
 /// number, nothing from the model, so two failures of one kind carry equal codes.

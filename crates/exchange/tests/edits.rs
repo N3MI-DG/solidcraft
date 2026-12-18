@@ -77,7 +77,11 @@ fn a_cylinder_axis_is_its_expressions_evaluated() {
 #[test]
 fn a_mirror_through_the_origin_writes_no_negative_zero() {
     let mut doc = box_doc("20 mm");
-    let bottom = solidcraft_values::Plane { origin: solidcraft_values::Vec3::new(5.0, 5.0, 0.0), x: solidcraft_values::Vec3::X, y: solidcraft_values::Vec3::new(0.0, -1.0, 0.0) };
+    let bottom = solidcraft_values::Plane {
+        origin: solidcraft_values::Vec3::new(5.0, 5.0, 0.0),
+        x: solidcraft_values::Vec3::X,
+        y: solidcraft_values::Vec3::new(0.0, -1.0, 0.0),
+    };
     doc.add_feature(
         solidcraft_doc::FeatureKind::Mirror {
             features: Vec::new(),

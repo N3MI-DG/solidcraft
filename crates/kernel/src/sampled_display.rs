@@ -55,9 +55,9 @@ impl SampledDisplay {
     }
 }
 
-/// `body`'s sampled display at `t`. A mesh body, a body another kernel draws from its own
-/// triangles and a placed copy (drawn from its original's mesh, moved) have none: they are drawn
-/// from the mesh they have.
+/// `body`'s sampled display at `t`; a placed copy's is its original's, moved. A mesh body and a
+/// body another kernel draws from its own triangles have none: they are drawn from the mesh they
+/// have.
 pub(crate) fn make(body: &Body, t: &MeshTolerance) -> Result<SampledDisplay> {
     if body.is_mesh() {
         return Err(KernelError::Invalid("a mesh body is drawn from its own triangles".into()));
@@ -65,8 +65,17 @@ pub(crate) fn make(body: &Body, t: &MeshTolerance) -> Result<SampledDisplay> {
     if crate::mesh_cache::held_triangles(body, t).is_some() {
         return Err(KernelError::Invalid("drawn from its own kernel's triangles".into()));
     }
-    if body.display_of.is_some() {
-        return Err(KernelError::Invalid("a placed copy is drawn from its original's mesh".into()));
+    // A placed copy is drawn from its original's sampled display, moved (PF5448: drawing never
+    // makes the proved mesh), made once for every copy. A copy placed other than rigidly is
+    // sampled as itself, as it is planned ([`Body::mesh_plan`]).
+    if let Some((shared, m)) = body.display_of.as_deref()
+        && crate::placement::Rigid::of_matrix(m).is_some()
+    {
+        let original = shared.sampled_display(t, |original| make(original, t))?;
+        let plan = crate::body::transformed_plan(&original.plan, m)?;
+        let mesh = crate::body::placed_mesh(&original.mesh, m)
+            .ok_or_else(|| KernelError::Failed("a placed copy's sampled display could not be moved".into()))?;
+        return Ok(SampledDisplay { plan: Arc::new(plan), mesh: Arc::new(mesh), deferred: original.deferred });
     }
     let (plan, deferred) = crate::mesh_cache::display_plan_with(body, t, Proofs::Defer)?;
     // Converted as a proved plan's mesh is: the same face and edge numbering, seams and smooth

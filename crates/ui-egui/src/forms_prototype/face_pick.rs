@@ -2,8 +2,8 @@
 use super::{Element, context, live_cad};
 use crate::SolveApp;
 use solidcraft_engine::doc::kernel::Body;
-use solidcraft_kernel::api::Vec3;
 use solidcraft_engine::geom::Vec3Geom as _;
+use solidcraft_kernel::api::Vec3;
 use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock};
 
@@ -24,11 +24,18 @@ pub enum Owner {
 pub enum Answer {
     Miss,
     /// The depth of the nearest hit of the owner.
-    Hit { owner: Owner, depth: [f64; 2] },
+    Hit {
+        owner: Owner,
+        depth: [f64; 2],
+    },
     /// The front native material has no qualified logical owner.
-    Foreign { depth: [f64; 2] },
+    Foreign {
+        depth: [f64; 2],
+    },
     /// The front material belongs to one of the retained context bodies.
-    Occluded { depth: [f64; 2] },
+    Occluded {
+        depth: [f64; 2],
+    },
     /// The kernel could not settle the query (an undecided face, or a tie between owners).
     Unresolved,
 }

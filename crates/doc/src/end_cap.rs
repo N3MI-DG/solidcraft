@@ -6,10 +6,10 @@ use std::collections::BTreeMap;
 
 use crate::expr::{Kind, Value};
 use crate::{DocError, Document, Feature, FeatureKind, ModelBody, ModelState, PlaneRef, Result};
-use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2};
 use serde::{Deserialize, Serialize};
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::{self as kernel, BoolOp};
+use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2};
 
 /// Most end faces one end cap feature closes.
 pub const MAX_FACES: usize = 256;

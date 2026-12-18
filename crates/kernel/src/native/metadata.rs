@@ -1,7 +1,7 @@
 //! Explicit conversions between runtime metadata and the versioned wire records.
+use super::wire as w;
 use super::{Result, invalid};
 use crate::{Body, FaceSource, history as h};
-use super::wire as w;
 use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 
 fn index(n: usize) -> Result<u32> {

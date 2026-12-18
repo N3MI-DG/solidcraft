@@ -125,7 +125,9 @@ fn guide_surface(surface: &scx_surface::Surface, remaining: &mut usize) -> Resul
     // Only a plane's or a NURBS face's own parameters are the display UV; an analytic
     // surface's angles must not be mistaken for it.
     if !matches!(surface, scx_surface::Surface::Plane(_) | scx_surface::Surface::Nurbs(_)) {
-        return Err("native Form UV guide extraction requires a saved raw planar or NURBS form; analytic display UV mapping is not implemented".into());
+        return Err(
+            "native Form UV guide extraction requires a saved raw planar or NURBS form; analytic display UV mapping is not implemented".into()
+        );
     }
     raw_surface(surface, remaining)
 }
@@ -230,16 +232,12 @@ fn source_curve(source: &Curve, range: [f64; 2], remaining: &mut usize) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+    use scx_num::vector3d::{Point3, Vec3 as ScxVec3};
     use solidcraft_engine::geom::Vec3Geom as _;
     use solidcraft_engine::{
-        doc::{
-            forms::NativeGuide,
-            forms::DisplayGuide,
-            kernel,
-        },
+        doc::{forms::DisplayGuide, forms::NativeGuide, kernel},
         geom::bspline::NurbsSurface,
     };
-    use scx_num::vector3d::{Point3, Vec3 as ScxVec3};
 
     fn frame() -> scx_num::frame::Frame {
         scx_num::frame::Frame::new(Point3::new(3.0, -2.0, 1.0), ScxVec3::new(0.0, 0.0, 1.0), ScxVec3::new(1.0, 0.0, 0.0)).unwrap()
@@ -293,10 +291,7 @@ mod tests {
                 body: body.clone(),
                 edges: vec![NativeGuide {
                     edge: [7, 19],
-                    pieces: vec![DisplayGuide {
-                        face,
-                        points: range.map(|parameter| DisplayGuidePoint::Edge { edge: id, parameter }).to_vec(),
-                    }],
+                    pieces: vec![DisplayGuide { face, points: range.map(|parameter| DisplayGuidePoint::Edge { edge: id, parameter }).to_vec() }],
                 }],
             };
             let output = world_beziers(&source, &source.edges, &mut 1_000_000).unwrap();
@@ -337,10 +332,7 @@ mod tests {
                 edge: [2, 8],
                 pieces: vec![DisplayGuide {
                     face: face_index,
-                    points: vec![
-                        DisplayGuidePoint::Edge { edge: edge_index, parameter },
-                        DisplayGuidePoint::Surface(target),
-                    ],
+                    points: vec![DisplayGuidePoint::Edge { edge: edge_index, parameter }, DisplayGuidePoint::Surface(target)],
                 }],
             }],
         };
