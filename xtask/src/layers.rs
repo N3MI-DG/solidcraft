@@ -379,8 +379,6 @@ impl std::fmt::Display for Violation {
 pub const KNOWN_LAYER_DEBT: &[(&str, &str)] = &[
     // The T-spline tests take feature-forms' primitives::Parameters (47806dcb92).
     ("solidcraft-kernel", "solidcraft-feature-forms"),
-    // point_snap's flush_gap maths (baea50d438): belongs behind a kernel or scx query.
-    ("solidcraft-viewport", "solidcraft-math"),
 ];
 
 /// Whether violation `v` is one of [`KNOWN_LAYER_DEBT`].
