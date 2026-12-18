@@ -1,0 +1,273 @@
+//! `cargo xtask drawn-samplers [--print]`: one drawn sampler and one tolerance home (architecture
+//! audit c13, 7.8; decision 42). The adapter (`crates/kernel`) hand-rolls curve sampling, `for i
+//! in 0..=n { .. curve.point_at(t) .. }`, where `scx_tess::edge::sample_curve` / `sample_edge`
+//! draws a curve, and the app crates keep their own tolerance constants. The check reads the
+//! non-test Rust of every app crate and the adapter and finds:
+//! - `sampling`: a function with a `for` loop over a range (`a..b`, `a..=b`), or a range iterator
+//!   (`(0..=n).map(|i| ..)`), whose body evaluates a curve or surface by a method named in
+//!   [`EVALUATORS`], outside the scx_tess wrappers ([`WRAPPERS`]);
+//! - `tolerance`: an `f64` or `f32` `const` or `static` whose name holds `TOL` or `EPS`, outside
+//!   the tolerance home ([`TOLERANCE_HOMES`]).
+//!
+//! [`LIST`] holds today's (seeded 2026-12-18), `<path>:<scope> <kind>`, and only shrinks: a site it
+//! does not list fails, and a listed site that is gone fails until its line goes.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use syn::visit::{self, Visit};
+
+use crate::app_geometry::app_crates;
+use crate::mesh_decisions::{module_files, relative, test_only, type_name};
+
+pub const LIST: &str = "xtask/drawn-samplers.txt";
+
+/// Methods that evaluate a curve or surface at a parameter.
+pub const EVALUATORS: &[&str] = &["point_at", "eval", "evaluate", "point_at_param", "eval_point", "position_at"];
+
+/// Files that are the scx_tess wrappers (their loops are the one drawn sampler): none yet.
+pub const WRAPPERS: &[&str] = &[];
+
+/// The one module that may define tolerance constants: none yet.
+pub const TOLERANCE_HOMES: &[&str] = &[];
+
+/// Whether `e` is a range (`a..b`, `a..=b`), possibly in parentheses or through `.rev()`/`.step_by()`.
+fn is_range(e: &syn::Expr) -> bool {
+    match e {
+        syn::Expr::Range(_) => true,
+        syn::Expr::Paren(p) => is_range(&p.expr),
+        syn::Expr::MethodCall(m) => is_range(&m.receiver),
+        _ => false,
+    }
+}
+
+/// Whether `e` calls one of [`EVALUATORS`].
+fn evaluates_expr(e: &syn::Expr) -> bool {
+    evaluates(&syn::Block { brace_token: Default::default(), stmts: vec![syn::Stmt::Expr(e.clone(), None)] })
+}
+
+/// Whether `block` calls one of [`EVALUATORS`].
+fn evaluates(block: &syn::Block) -> bool {
+    struct V(bool);
+    impl<'ast> Visit<'ast> for V {
+        fn visit_expr_method_call(&mut self, m: &'ast syn::ExprMethodCall) {
+            if EVALUATORS.contains(&m.method.to_string().as_str()) {
+                self.0 = true;
+            }
+            visit::visit_expr_method_call(self, m);
+        }
+    }
+    let mut v = V(false);
+    v.visit_block(block);
+    v.0
+}
+
+/// The sites of `source`: `<scope>` with its kind (`sampling` or `tolerance`) and line.
+pub fn sites(source: &str) -> Result<Vec<(String, &'static str, usize)>, String> {
+    struct Finder {
+        scope: Vec<String>,
+        fns: usize,
+        out: Vec<(String, &'static str, usize)>,
+    }
+    impl Finder {
+        fn add(&mut self, name: Option<&syn::Ident>, kind: &'static str, line: usize) {
+            let mut s = self.scope.clone();
+            if let Some(n) = name {
+                s.push(n.to_string());
+            }
+            let site = s.join("::");
+            if !self.out.iter().any(|(o, k, _)| *o == site && *k == kind) {
+                self.out.push((site, kind, line));
+            }
+        }
+        fn constant(&mut self, attrs: &[syn::Attribute], ident: &syn::Ident, ty: &syn::Type) {
+            let name = ident.to_string();
+            let float = matches!(type_name(ty).as_str(), "f64" | "f32");
+            if !test_only(attrs) && float && (name.contains("TOL") || name.contains("EPS")) {
+                self.add(Some(ident), "tolerance", ident.span().start().line);
+            }
+        }
+    }
+    impl<'ast> Visit<'ast> for Finder {
+        fn visit_item_mod(&mut self, i: &'ast syn::ItemMod) {
+            if !test_only(&i.attrs) && i.content.is_some() {
+                self.scope.push(i.ident.to_string());
+                visit::visit_item_mod(self, i);
+                self.scope.pop();
+            }
+        }
+        fn visit_item_impl(&mut self, i: &'ast syn::ItemImpl) {
+            if !test_only(&i.attrs) {
+                self.scope.push(type_name(&i.self_ty));
+                visit::visit_item_impl(self, i);
+                self.scope.pop();
+            }
+        }
+        fn visit_item_fn(&mut self, i: &'ast syn::ItemFn) {
+            if !test_only(&i.attrs) {
+                let top = self.fns == 0;
+                if top {
+                    self.scope.push(i.sig.ident.to_string());
+                }
+                self.fns += 1;
+                visit::visit_item_fn(self, i);
+                self.fns -= 1;
+                if top {
+                    self.scope.pop();
+                }
+            }
+        }
+        fn visit_impl_item_fn(&mut self, i: &'ast syn::ImplItemFn) {
+            if !test_only(&i.attrs) {
+                self.scope.push(i.sig.ident.to_string());
+                self.fns += 1;
+                visit::visit_impl_item_fn(self, i);
+                self.fns -= 1;
+                self.scope.pop();
+            }
+        }
+        fn visit_item_const(&mut self, i: &'ast syn::ItemConst) {
+            self.constant(&i.attrs, &i.ident, &i.ty);
+            visit::visit_item_const(self, i);
+        }
+        fn visit_impl_item_const(&mut self, i: &'ast syn::ImplItemConst) {
+            self.constant(&i.attrs, &i.ident, &i.ty);
+        }
+        fn visit_item_static(&mut self, i: &'ast syn::ItemStatic) {
+            self.constant(&i.attrs, &i.ident, &i.ty);
+        }
+        fn visit_expr_method_call(&mut self, m: &'ast syn::ExprMethodCall) {
+            // `(0..=n).map(|i| c.point_at(..))`: the same loop as an iterator.
+            if is_range(&m.receiver) && m.args.iter().any(|a| matches!(a, syn::Expr::Closure(c) if evaluates_expr(&c.body))) {
+                self.add(None, "sampling", m.method.span().start().line);
+            }
+            visit::visit_expr_method_call(self, m);
+        }
+        fn visit_expr_for_loop(&mut self, f: &'ast syn::ExprForLoop) {
+            if is_range(&f.expr) && evaluates(&f.body) {
+                let line = f.for_token.span.start().line;
+                self.add(None, "sampling", line);
+            }
+            visit::visit_expr_for_loop(self, f);
+        }
+    }
+    let ast = syn::parse_file(source).map_err(|e| format!("cannot parse Rust source: {e}"))?;
+    let mut f = Finder { scope: Vec::new(), fns: 0, out: Vec::new() };
+    f.visit_file(&ast);
+    Ok(f.out)
+}
+
+/// Every site of the app crates and the adapter: `<path>:<scope> <kind>` with its line.
+fn scan(root: &Path) -> Result<BTreeMap<String, usize>, String> {
+    let mut files = Vec::new();
+    for c in app_crates(root)? {
+        for r in &c.roots {
+            module_files(&root.join(r), true, &mut files)?;
+        }
+    }
+    files.sort();
+    files.dedup();
+    let mut out = BTreeMap::new();
+    for path in files {
+        let rel = relative(root, &path);
+        let source = std::fs::read_to_string(&path).map_err(|e| format!("{rel}: {e}"))?;
+        for (scope, kind, line) in sites(&source).map_err(|e| format!("{rel}: {e}"))? {
+            let home = if kind == "sampling" { WRAPPERS } else { TOLERANCE_HOMES };
+            if !home.contains(&rel.as_str()) {
+                out.entry(format!("{rel}:{scope} {kind}")).or_insert(line);
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn grade(list: &str, found: &BTreeMap<String, usize>) -> Result<String, String> {
+    let listed: Vec<&str> = list.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
+    let mut errors = Vec::new();
+    if listed.windows(2).any(|w| w[0] >= w[1]) {
+        errors.push(format!("{LIST}: keep the list sorted, each site once"));
+    }
+    for (site, line) in found {
+        if !listed.contains(&site.as_str()) {
+            let (place, kind) = site.rsplit_once(' ').unwrap_or((site, ""));
+            let (file, scope) = place.split_once(':').unwrap_or((place, place));
+            errors.push(if kind == "sampling" {
+                format!("SAMPLING: {file}:{line} `{scope}` samples a curve in its own loop: draw it with scx_tess::edge::sample_curve / sample_edge (decision 42)")
+            } else {
+                format!("TOLERANCE: {file}:{line} `{scope}` is a tolerance of its own: take the tolerance from scx (MeshTolerance, the kernel's tolerances)")
+            });
+        }
+    }
+    for site in &listed {
+        if !found.contains_key(*site) {
+            errors.push(format!("{LIST}: `{site}` is gone; remove its line"));
+        }
+    }
+    if errors.is_empty() {
+        Ok(format!("drawn-samplers: {} known drawn sampling loops and tolerance constants; no new ones", listed.len()))
+    } else {
+        errors.sort();
+        Err(format!("{} problem(s):\n  {}", errors.len(), errors.join("\n  ")))
+    }
+}
+
+/// `cargo xtask drawn-samplers [--print]`: `--print` writes today's sites in [`LIST`]'s format.
+pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
+    let print = match args {
+        [] => false,
+        ["--print"] => true,
+        _ => return Err("usage: cargo xtask drawn-samplers [--print]".into()),
+    };
+    let found = scan(root)?;
+    if print {
+        for site in found.keys() {
+            println!("{site}");
+        }
+        return Ok(());
+    }
+    let list = std::fs::read_to_string(root.join(LIST)).map_err(|e| format!("{LIST}: {e}"))?;
+    println!("{}", grade(&list, &found)?);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn found(src: &str) -> BTreeMap<String, usize> {
+        sites(src).unwrap().into_iter().map(|(s, k, l)| (format!("crates/kernel/src/iso.rs:{s} {k}"), l)).collect()
+    }
+
+    /// Audit c13 1.9: `iso.rs::polyline` draws an iso curve by its own loop; `display_tolerance`
+    /// keeps a tolerance of its own.
+    #[test]
+    fn a_drawn_sampling_loop_and_a_local_tolerance_are_found() {
+        let src = "const CHORD_TOL: f64 = 1e-3;\nconst STEPS: usize = 8;\n\
+                   pub fn polyline(c: &Curve, n: usize) -> Vec<P> { let mut v = Vec::new(); for i in 0..=n { v.push(c.point_at(i as f64 / n as f64)); } v }\n\
+                   impl Body { const SEAM_EPS: f64 = 1e-9; fn names(&self) { for f in self.faces() { f.point_at(0.5); } } }\n\
+                   fn pts(c: &Curve) -> Vec<P> { (0..=8).map(|i| c.eval(i as f64 / 8.0)).collect() }\n\
+                   #[cfg(test)] mod tests { const TEST_TOL: f64 = 1.0; fn t(c: &Curve) { for i in 0..3 { c.eval(i as f64); } } }";
+        let f = found(src);
+        assert_eq!(
+            f.keys().collect::<Vec<_>>(),
+            [
+                "crates/kernel/src/iso.rs:Body::SEAM_EPS tolerance",
+                "crates/kernel/src/iso.rs:CHORD_TOL tolerance",
+                "crates/kernel/src/iso.rs:polyline sampling",
+                "crates/kernel/src/iso.rs:pts sampling"
+            ]
+        );
+        let e = grade("", &f).unwrap_err();
+        assert!(e.contains("SAMPLING: crates/kernel/src/iso.rs:3 `polyline` samples a curve"), "{e}");
+        assert!(e.contains("TOLERANCE: crates/kernel/src/iso.rs:1 `CHORD_TOL`"), "{e}");
+        let all: String = f.keys().map(|k| format!("{k}\n")).collect();
+        assert!(grade(&all, &f).is_ok());
+        assert!(grade(&all, &found("")).unwrap_err().contains("is gone; remove its line"));
+    }
+
+    /// The workspace has no drawn sampling loop or tolerance constant beyond the list.
+    #[test]
+    fn the_workspace_has_no_new_drawn_samplers() {
+        run(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap(), &[]).unwrap();
+    }
+}

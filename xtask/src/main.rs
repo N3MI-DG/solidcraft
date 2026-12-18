@@ -14,6 +14,7 @@ mod ci;
 mod document_icons;
 mod drawing_corpus;
 mod drawing_standards;
+mod drawn_samplers;
 mod external_corpus;
 mod fast;
 mod features;
@@ -29,7 +30,9 @@ mod known_failing;
 mod layers;
 mod licences;
 mod lists;
+mod math_api;
 mod maths_copies;
+mod maths_signatures;
 mod mesh_decisions;
 mod naming_corpus;
 mod package_includes;
@@ -226,6 +229,16 @@ commands:
                   (a line moved to another crate). Reports unlisted sites from main, warns on stale or
                   too-high lines, prints the listed count per crate. --print writes the sites found,
                   in the list's format
+  math-api [--print]
+                  check that crates/math and crates/geom gain no public item: fails on one
+                  xtask/math-api.txt does not list (a new item needs `scx has no equivalent:
+                  PF<row>`), on a listed one that is gone, and on seed lines beyond the seed.
+                  --print writes today's items
+  drawn-samplers [--print]
+                  check that no app crate or the adapter adds a curve-sampling loop of its own (a
+                  range `for` calling point_at/eval; scx_tess draws curves) or a TOL/EPS float
+                  constant: fails on one xtask/drawn-samplers.txt does not list and on a listed one
+                  that is gone. --print writes today's
   maths-copies [--print]
                   check that no app crate copies the maths of scx's base crates: fails on a non-test
                   function or type in a workspace crate outside solidcore/, xtask and the scx adapter
@@ -233,6 +246,12 @@ commands:
                   xtask/maths-copies.txt does not list, on a listed copy that is gone, and on a name
                   whose scx home is outside the base crates or defines no such item. --print writes
                   today's copies
+  maths-signatures [--print]
+                  check that no app crate function or method (impl methods included) has the
+                  normalised signature of one in scx's base crates and computes it itself instead of
+                  calling scx: fails on one xtask/maths-signatures.txt does not list (or
+                  xtask/maths-not-copies.txt excuses), and on a listed one that is gone. --print
+                  writes today's copies
   ui-text-ids [--add-imports] [--base REF]
                   check that new code reads interface text with tr!(id), not a string key
                   (tr(id), app.tr(id) with a literal): fails on a file with more string-key calls than at
@@ -278,7 +297,7 @@ commands:
   ci [--all] [--base REF] [--status-file PATH]
                   the check before a push: runs what the change needs. Always fmt --check,
                   assets, icons, licences --check, lists, skills, layers, shared, ui-containers, ui-modules,
-                  mesh-decisions, app-geometry, maths-copies, ui-text-ids, clippy -D warnings, then the tests with the wasm
+                  mesh-decisions, app-geometry, math-api, maths-copies, maths-signatures, drawn-samplers, ui-text-ids, clippy -D warnings, then the tests with the wasm
                   check alongside, then web-offline-test when Chrome is installed; and, when the
                   branch (against the merge-base with REF, default origin/main) changes their
                   paths, i18n --check, kernel-cases --coverage, plugin-examples, the
@@ -329,7 +348,10 @@ fn main() -> ExitCode {
         Some("mesh-decisions") => mesh_decisions::run(&root()),
         Some("kernel-stub") => kernel_stub::run(&root()),
         Some("app-geometry") => app_geometry::run(&root(), &rest),
+        Some("math-api") => math_api::run(&root(), &rest),
+        Some("drawn-samplers") => drawn_samplers::run(&root(), &rest),
         Some("maths-copies") => maths_copies::run(&root(), &rest),
+        Some("maths-signatures") => maths_signatures::run(&root(), &rest),
         Some("ui-text-ids") => ui_text_ids::run(&root(), &rest),
         Some("fmt") => match rest[..] {
             [] => rustfmt::run(&root(), false),

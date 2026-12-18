@@ -13,8 +13,13 @@
 //! - vector maths, as a method call: `.dot(v)`, `.cross(v)`, `.normalize()`, `.normalized()`,
 //!   `.magnitude()`, `.magnitude2()`, `.distance(p)`, `.distance2(p)`, `.hypot(y)`, `.atan2(x)`,
 //!   `.angle(v)`;
+//! - vector maths, as a free function (architecture audit c13, 7.5): a call named `dot`, `cross`,
+//!   `length`, `unit`, `normalize` or `normalized` (counted under that name), and, as
+//!   `vector_fn`, any other call through a `vector`, `vec` or `affine` module path
+//!   (`vector::sub(a, b)`) or of a name the file `use`s from one;
 //! - component arithmetic, `components`: a `+`, `-`, `*` or `/` (or its assignment form) whose two
-//!   sides both read a coordinate, a field named `x`, `y` or `z` (`a.x - b.x`, `u.y * v.z`);
+//!   sides both read a coordinate, a field named `x`, `y` or `z` or an index component `[0]`,
+//!   `[1]` or `[2]` (`a.x - b.x`, `u.y * v.z`, `a[0] * b[1]`);
 //! - a transcendental or root on coordinates, by its name: `sqrt`, `cbrt`, `sin`, `cos`, `tan`,
 //!   `sin_cos`, `asin`, `acos`, `atan`, `exp`, `ln`, `powi`, `powf`, as a method or a path call
 //!   (`f64::sqrt`, `det::sin`), or the kernel's `DetMath` method of that name (`t.det_sin()`), when its receiver or an argument reads a coordinate or a vector op;
@@ -23,8 +28,9 @@
 //!   `closest_on_triangle(..)`.
 //!
 //! It is by name, not by type: a method with one of those names counts whoever defines it, and a
-//! coordinate is any field named `x`, `y` or `z`. Index and tuple components (`p[0]`, `p.0`) are
-//! not graded, so the ledger is a floor of the sites, not a complete count. A function is
+//! coordinate is any field named `x`, `y` or `z` or index `[0]`, `[1]`, `[2]` (any array or slice
+//! indexed by those). Tuple components (`p.0`) are not graded, so the ledger is a floor of the
+//! sites, not a complete count. A function is
 //! `<path>:<scope>`, the enclosing inline modules, impl type and function joined by `::`. Nested
 //! functions and closures count toward the function they sit in; two functions with one name in
 //! one impl type (trait impls) are one site.
@@ -52,6 +58,10 @@
 //!
 //! `--print` writes the current sites in the list's format, to regenerate the list or see what a
 //! change did.
+//!
+//! A baseline move (a new [`PROTOTYPE_BASE`]) is judged too ([`BASE_MOVES`]): each site the new
+//! baseline has and the previous one does not must be named with its reason, unless main's own app
+//! crates have it; `--print-moves` writes the sites still to name.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -71,6 +81,16 @@ pub const LIST: &str = "xtask/app-geometry.txt";
 /// here, the prototype adds no new app geometry from one round to the next. Each round moves the
 /// commit to its own start.
 pub const PROTOTYPE_BASE: &str = "xtask/app-geometry-prototype-base.txt";
+
+/// The named debt of the prototype's last baseline move (architecture audit c13, 7.1): `base <rev>`
+/// (the commit [`PROTOTYPE_BASE`] names), `previous <rev>` (the baseline before the move), `main
+/// <rev>` (main's commit the move caught up with), then one site a line, `<site> <reason>`. Every
+/// site the base has and the previous baseline does not must be listed with its reason, or be in
+/// main's own app crates at `main`: a hand-port of solidcore's cad-geom into crates/math is the
+/// port's, not main's, whatever the merge carried. A listed site that is not new in the move fails
+/// too, and so does a [`PROTOTYPE_BASE`] that moved without this file (`--print-moves` writes the
+/// sites to give reasons for).
+pub const BASE_MOVES: &str = "xtask/app-geometry-base-moves.txt";
 
 /// The operations of one site, by name, with how often each is used.
 pub type Ops = BTreeMap<&'static str, usize>;
@@ -164,10 +184,63 @@ fn vector_method(name: &str, args: usize) -> Option<&'static str> {
     VECTOR_METHODS.iter().find(|(n, a)| *n == name && *a == args).map(|(n, _)| *n)
 }
 
-/// Whether `e` reads a coordinate (a field `x`, `y` or `z`) or makes a vector call.
+/// Free functions that are vector maths by their name, whatever module they come from
+/// (`vector::dot(a, b)`, `cross(a, b)`), graded with one argument or more.
+const VECTOR_FNS: &[&str] = &["dot", "cross", "length", "unit", "normalize", "normalized"];
+
+/// The modules whose free functions are vector maths (crates/math's `vector`, `vec`, `affine`): a
+/// call through a path with one of these segments, or of a name a file `use`s from one, counts.
+const VECTOR_MODULES: &[&str] = &["vector", "vec", "affine"];
+
+/// Whether `i` is an index component, `p[0]`, `p[1]` or `p[2]`: graded like a field `x`, `y`, `z`
+/// (architecture audit c13, 7.5).
+fn is_component_index(i: &syn::ExprIndex) -> bool {
+    matches!(i.index.as_ref(), syn::Expr::Lit(syn::ExprLit { lit: syn::Lit::Int(n), .. }) if matches!(n.base10_digits(), "0" | "1" | "2"))
+}
+
+/// The names a file `use`s from a vector module ([`VECTOR_MODULES`]), outside `std`, `core` and
+/// `alloc`: `use solidcraft_math::vector::{dot, sub as minus}` gives `dot` and `minus`.
+fn vector_uses(file: &syn::File) -> BTreeSet<String> {
+    fn walk(tree: &syn::UseTree, in_module: bool, out: &mut BTreeSet<String>) {
+        match tree {
+            syn::UseTree::Path(p) => walk(&p.tree, in_module || VECTOR_MODULES.contains(&p.ident.to_string().as_str()), out),
+            syn::UseTree::Name(n) if in_module => {
+                out.insert(n.ident.to_string());
+            }
+            syn::UseTree::Rename(r) if in_module => {
+                out.insert(r.rename.to_string());
+            }
+            syn::UseTree::Group(g) => g.items.iter().for_each(|t| walk(t, in_module, out)),
+            _ => {}
+        }
+    }
+    struct Uses(BTreeSet<String>);
+    impl<'ast> Visit<'ast> for Uses {
+        fn visit_item_use(&mut self, u: &'ast syn::ItemUse) {
+            let std = matches!(&u.tree, syn::UseTree::Path(p) if ["std", "core", "alloc"].contains(&p.ident.to_string().as_str()));
+            if !std {
+                walk(&u.tree, false, &mut self.0);
+            }
+        }
+    }
+    let mut u = Uses(BTreeSet::new());
+    u.visit_file(file);
+    // Types and modules (`Vec3`, `vector`) are not functions.
+    u.0.retain(|n| n.starts_with(|c: char| c.is_lowercase()) && !VECTOR_MODULES.contains(&n.as_str()));
+    u.0
+}
+
+/// Whether `e` reads a coordinate (a field `x`, `y` or `z`, or an index component `p[0]`) or makes
+/// a vector call.
 fn reads_coordinates(e: &syn::Expr) -> bool {
     struct Seen(bool);
     impl<'ast> Visit<'ast> for Seen {
+        fn visit_expr_index(&mut self, i: &'ast syn::ExprIndex) {
+            if is_component_index(i) {
+                self.0 = true;
+            }
+            visit::visit_expr_index(self, i);
+        }
         fn visit_expr_field(&mut self, f: &'ast syn::ExprField) {
             if let syn::Member::Named(n) = &f.member
                 && COORDINATES.iter().any(|c| n == c)
@@ -188,7 +261,7 @@ fn reads_coordinates(e: &syn::Expr) -> bool {
     seen.0
 }
 
-const USAGE: &str = "usage: cargo xtask app-geometry [--print] [--base REF]";
+const USAGE: &str = "usage: cargo xtask app-geometry [--print | --print-moves] [--base REF]";
 
 /// `--print`, and the `--base` given.
 fn parse(args: &[&str]) -> Result<(bool, Option<String>), String> {
@@ -197,6 +270,7 @@ fn parse(args: &[&str]) -> Result<(bool, Option<String>), String> {
     while let Some(a) = it.next() {
         match *a {
             "--print" => print = true,
+            "--print-moves" => {}
             "--base" => base = Some(it.next().ok_or(USAGE)?.to_string()),
             other => return Err(format!("unknown argument `{other}`\n{USAGE}")),
         }
@@ -232,7 +306,22 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
             None
         }
     };
+    let moves = match (&base, base_ref.is_none()) {
+        (Some(b), true) if b.prototype => Some(base_moves(root, b, &crates)?),
+        _ => None,
+    };
+    if args.contains(&"--print-moves") {
+        let (_, unlisted) = moves.ok_or("app-geometry --print-moves: the tree has no prototype baseline to explain")?;
+        for site in unlisted {
+            println!("{site} <reason>");
+        }
+        return Ok(());
+    }
+    let moves = moves.map(|(r, _)| r).transpose()?;
     let dirs: Vec<&str> = crates.iter().map(|c| c.dir.as_str()).collect();
+    if let Some(m) = moves {
+        println!("{m}");
+    }
     let judged = Base { sites: base.as_ref().map(|b| &b.sites), list: base.as_ref().and_then(|b| b.list.as_deref()) };
     println!("{}", grade(&text, &found, judged, &dirs).map_err(|e| format!("{LIST}: {e}"))?);
     Ok(())
@@ -245,6 +334,10 @@ struct BaseTree {
     sites: BTreeSet<String>,
     /// The ledger at the base, when it has one.
     list: Option<String>,
+    /// Whether the base is the prototype's round baseline ([`PROTOTYPE_BASE`]).
+    prototype: bool,
+    /// The full commit id.
+    full: String,
 }
 
 /// What [`grade`] compares with: the base's sites and its ledger, each when known.
@@ -252,6 +345,103 @@ struct BaseTree {
 struct Base<'a> {
     sites: Option<&'a BTreeSet<String>>,
     list: Option<&'a str>,
+}
+
+const PROTOTYPE_HOW: &str = "the prototype's round baseline (xtask/app-geometry-prototype-base.txt), not main";
+
+/// The sites of revision `rev` (anything git can resolve), read like [`base`] reads its own.
+fn sites_of(root: &Path, rev: &str, crates: &[AppCrate]) -> Result<BTreeSet<String>, String> {
+    static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("xtask-app-geometry-moves-{}-{call}", std::process::id()));
+    let sites = sites_at(root, rev, &dir, crates);
+    let _ = std::fs::remove_dir_all(&dir);
+    sites
+}
+
+/// [`BASE_MOVES`] parsed: `(base, previous, main, [(site, reason)])`.
+type Moves<'a> = (&'a str, &'a str, &'a str, Vec<(&'a str, &'a str)>);
+
+/// The parsed [`BASE_MOVES`].
+fn parse_moves(text: &str) -> Result<Moves<'_>, String> {
+    let mut heads: [Option<&str>; 3] = [None; 3];
+    let mut body = String::new();
+    let mut sites = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        let l = line.trim();
+        if l.is_empty() || l.starts_with('#') {
+            continue;
+        }
+        let (key, rest) = l.split_once(char::is_whitespace).map_or((l, ""), |(k, r)| (k, r.trim()));
+        match key {
+            "base" => heads[0] = Some(rest),
+            "previous" => heads[1] = Some(rest),
+            "main" => heads[2] = Some(rest),
+            _ => {
+                body.push_str(l);
+                body.push('\n');
+                if rest.is_empty() || rest == "<reason>" {
+                    return Err(format!("{BASE_MOVES}:{}: `{key}` gives no reason (`<site> <why it is debt>`)", n + 1));
+                }
+                if sites.last().is_some_and(|(s, _): &(&str, &str)| *s >= key) {
+                    return Err(format!("{BASE_MOVES}:{}: `{key}` is out of order or repeated: keep the list sorted", n + 1));
+                }
+                sites.push((key, rest));
+            }
+        }
+    }
+    match heads {
+        [Some(b), Some(p), Some(m)] if !b.is_empty() && !p.is_empty() && !m.is_empty() => Ok((b, p, m, sites)),
+        _ => Err(format!("{BASE_MOVES}: needs a `base <rev>`, a `previous <rev>` and a `main <rev>` line")),
+    }
+}
+
+/// The 7.1 gate on a baseline move, given the sites of the base, the previous baseline and main:
+/// every new site is listed or main's own; every listed site is new.
+fn grade_moves(listed: &[(&str, &str)], base: &BTreeSet<String>, previous: &BTreeSet<String>, main: &BTreeSet<String>) -> (Vec<String>, Vec<String>) {
+    let new: BTreeSet<&String> = base.difference(previous).collect();
+    let mut errors = Vec::new();
+    let mut unlisted = Vec::new();
+    for site in &new {
+        if !main.contains(*site) && !listed.iter().any(|(s, _)| s == site) {
+            unlisted.push((*site).clone());
+            errors.push(format!(
+                "BASE MOVE: `{site}` is new at the baseline against the previous one and is not in main's own app crates: \
+                 list it in {BASE_MOVES} with its reason (named debt), or take it out"
+            ));
+        }
+    }
+    for (site, _) in listed {
+        if !new.iter().any(|s| s == site) {
+            errors.push(format!("{BASE_MOVES}: `{site}` is not new in this baseline move (or is main's own); remove its line"));
+        }
+    }
+    (errors, unlisted)
+}
+
+/// The 7.1 gate for this tree: the result, and the new sites [`BASE_MOVES`] does not list.
+fn base_moves(root: &Path, b: &BaseTree, crates: &[AppCrate]) -> Result<(Result<String, String>, Vec<String>), String> {
+    let text = std::fs::read_to_string(root.join(BASE_MOVES)).map_err(|e| format!("{BASE_MOVES}: {e}"))?;
+    let (base, previous, main, listed) = parse_moves(&text)?;
+    if !b.full.starts_with(base) {
+        return Ok((
+            Err(format!(
+                "{BASE_MOVES}: names base {base}, but {PROTOTYPE_BASE} is {}: a baseline move must list its new sites \
+                 (set `base`, `previous`, `main`, then `cargo xtask app-geometry --print-moves`)",
+                &b.full[..b.full.len().min(10)]
+            )),
+            Vec::new(),
+        ));
+    }
+    let previous_sites = sites_of(root, previous, crates)?;
+    let main_sites = sites_of(root, main, crates)?;
+    let (errors, unlisted) = grade_moves(&listed, &b.sites, &previous_sites, &main_sites);
+    let verdict = if errors.is_empty() {
+        Ok(format!("app-geometry: the baseline move {previous}..{base} names its {} new sites (main {main})", listed.len()))
+    } else {
+        Err(format!("{} problem(s):\n  {}", errors.len(), errors.join("\n  ")))
+    };
+    Ok((verdict, unlisted))
 }
 
 /// The base this tree started from, its sites and its ledger: `git merge-base HEAD <base_ref>`
@@ -271,7 +461,7 @@ fn base(root: &Path, base_ref: Option<&str>, crates: &[AppCrate]) -> Result<Base
             .ok()
             .and_then(|text| text.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).map(str::to_owned))
             .and_then(|r| git(&["rev-parse", "--verify", "-q", &format!("{r}^{{commit}}")]))
-            .map(|r| (r, format!("the prototype's round baseline ({PROTOTYPE_BASE}), not main")))
+            .map(|r| (r, PROTOTYPE_HOW.to_string()))
             .or_else(|| git(&["merge-base", "HEAD", "origin/main"]).map(|r| (r, "merge base with origin/main".to_string())))
             .or_else(|| git(&["rev-parse", "--verify", "-q", "HEAD~1^{commit}"]).map(|r| (r, "HEAD~1".to_string())))
             .ok_or("neither `git merge-base HEAD origin/main` nor HEAD~1 is available")?,
@@ -284,7 +474,7 @@ fn base(root: &Path, base_ref: Option<&str>, crates: &[AppCrate]) -> Result<Base
     let sites = sites_at(root, &rev, &dir, crates);
     let _ = std::fs::remove_dir_all(&dir);
     let list = git(&["show", &format!("{rev}:{LIST}")]);
-    Ok(BaseTree { rev: format!("{} ({how})", &rev[..rev.len().min(10)]), sites: sites?, list })
+    Ok(BaseTree { rev: format!("{} ({how})", &rev[..rev.len().min(10)]), sites: sites?, list, prototype: how == PROTOTYPE_HOW, full: rev })
 }
 
 /// The sites of revision `rev`, its Rust extracted into `dir`. The crates are today's: a crate the
@@ -355,7 +545,7 @@ fn scan(root: &Path, crates: &[AppCrate], missing_ok: bool) -> Result<BTreeMap<S
 /// code).
 pub fn sites(source: &str) -> Result<BTreeMap<String, Ops>, String> {
     let ast = syn::parse_file(source).map_err(|e| format!("cannot parse Rust source: {e}"))?;
-    let mut finder = Finder { scope: Vec::new(), fns: 0, found: BTreeMap::new() };
+    let mut finder = Finder { scope: Vec::new(), fns: 0, found: BTreeMap::new(), vector_fns: vector_uses(&ast) };
     finder.visit_file(&ast);
     Ok(finder.found)
 }
@@ -366,6 +556,8 @@ struct Finder {
     /// How many functions enclose the code being visited: a use belongs to the outermost one.
     fns: usize,
     found: BTreeMap<String, Ops>,
+    /// The functions the file `use`s from a vector module ([`vector_uses`]).
+    vector_fns: BTreeSet<String>,
 }
 
 impl Finder {
@@ -492,8 +684,16 @@ impl<'ast> Visit<'ast> for Finder {
             && let Some(last) = p.path.segments.last()
         {
             let name = last.ident.to_string();
+            let through_module = p.path.segments.iter().rev().skip(1).any(|s| VECTOR_MODULES.contains(&s.ident.to_string().as_str()))
+                && !p.path.segments.first().is_some_and(|s| ["std", "core", "alloc", "Vec"].contains(&s.ident.to_string().as_str()));
             if name == "closest_on_triangle" {
                 self.note("closest_on_triangle");
+            } else if !e.args.is_empty()
+                && let Some(what) = VECTOR_FNS.iter().find(|n| **n == name)
+            {
+                self.note(what);
+            } else if !e.args.is_empty() && (through_module || (p.path.segments.len() == 1 && self.vector_fns.contains(&name))) {
+                self.note("vector_fn");
             } else if p.path.segments.len() > 1
                 && let Some(what) = ON_COORDINATES.iter().find(|n| **n == name)
                 && e.args.iter().any(reads_coordinates)
@@ -695,6 +895,58 @@ mod tests {
 
     fn ops(pairs: &[(&'static str, usize)]) -> Ops {
         pairs.iter().copied().collect()
+    }
+
+    fn set(sites: &[&str]) -> BTreeSet<String> {
+        sites.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// Audit c13 7.1: c13's merge carried crates/math's copy of main's cad_geom::symmetry into the
+    /// baseline as "main's own". Main keeps it in solidcore, not an app crate, so the move must
+    /// name it; a site main's app crates have passes unlisted.
+    #[test]
+    fn a_baseline_move_names_its_new_sites() {
+        let sym = "crates/math/src/symmetry.rs:MirrorPlane::height";
+        let sketch = "crates/sketch/src/canvas.rs:mirror_drag";
+        let previous = set(&["crates/doc/src/a.rs:f"]);
+        let base = set(&["crates/doc/src/a.rs:f", sym, sketch]);
+        let main = set(&[sketch, "solidcore/crates/cad-geom/src/symmetry.rs:MirrorPlane::height"]);
+        let (e, unlisted) = grade_moves(&[], &base, &previous, &main);
+        assert_eq!(unlisted, [sym]);
+        assert!(e.len() == 1 && e[0].contains(&format!("BASE MOVE: `{sym}` is new")), "{e:?}");
+        assert!(grade_moves(&[(sym, "c13 copy of cad_geom")], &base, &previous, &main).0.is_empty());
+        let (e, _) = grade_moves(&[(sym, "c13"), ("crates/doc/src/a.rs:f", "old")], &base, &previous, &main);
+        assert!(e.len() == 1 && e[0].contains("`crates/doc/src/a.rs:f` is not new"), "{e:?}");
+    }
+
+    #[test]
+    fn base_moves_parse() {
+        let (b, p, m, l) = parse_moves("# c\nbase 4efc\nprevious 7c41\nmain 3c52\na.rs:f why\nb.rs:g why\n").unwrap();
+        assert_eq!((b, p, m, l), ("4efc", "7c41", "3c52", vec![("a.rs:f", "why"), ("b.rs:g", "why")]));
+        assert!(parse_moves("base 1\nprevious 2\nmain 3\na.rs:f <reason>\n").is_err());
+        assert!(parse_moves("base 1\nprevious 2\nmain 3\nb.rs:f x\na.rs:f x\n").is_err());
+        assert!(parse_moves("base 1\nmain 3\n").is_err());
+    }
+
+    /// Audit c13 7.5: crates/math's `[f64; 3]` maths (vector.rs, affine.rs, iges_in.rs,
+    /// cylinder_clear.rs) was invisible: free-function vector calls and index components count.
+    #[test]
+    fn free_vector_functions_and_index_components_are_found() {
+        let s = sites(
+            r#"
+            use crate::vector::{sub, scale as times};
+            use std::vec::IntoIter;
+            fn reflect(p: [f64; 3], n: [f64; 3]) -> [f64; 3] { sub(p, times(n, 2.0 * vector::dot(p, n))) }
+            fn normal(a: [f64; 3], b: [f64; 3]) -> [f64; 3] { unit(cross(a, b)) }
+            fn det2(a: [f64; 2], b: [f64; 2]) -> f64 { a[0] * b[1] - a[1] * b[0] }
+            fn not_maths(v: Vec<u8>, args: &[usize]) -> usize { let w = Vec::new(); drop(w); v.len() + args[3] * args[4] }
+            "#,
+        )
+        .unwrap();
+        assert_eq!(s.get("reflect"), Some(&ops(&[("dot", 1), ("vector_fn", 2)])));
+        assert_eq!(s.get("normal"), Some(&ops(&[("cross", 1), ("unit", 1)])));
+        assert_eq!(s.get("det2"), Some(&ops(&[("components", 3)])));
+        assert_eq!(s.get("not_maths"), None);
     }
 
     #[test]

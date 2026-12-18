@@ -12,4 +12,6 @@
 # the sites new against c11 are round 26's named debt (header) and c11's own cad-geom ports.
 # c13 (3c52d2d4a3): the merge commit; main's cad_geom::symmetry, copied into crates/math for main's
 # sketch canvas, is main's own app geometry.
-4efcb297d2
+# Recount 2026-12-18 (audit c13 7.5): the commit that counts free-function vector calls and index
+# components and regenerates the ledger; nothing new, the same sites seen more fully.
+7d6ea2a7c6

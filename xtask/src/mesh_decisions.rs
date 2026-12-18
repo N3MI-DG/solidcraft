@@ -176,7 +176,43 @@ impl Call {
 
 pub fn run(root: &Path) -> Result<(), String> {
     println!("{}", check(root, SKIPPED_MODULES, SKIPPED_FUNCTIONS)?);
+    let list = read_list(&root.join(LIST)).map_err(|e| format!("{LIST}: {e}"))?;
+    let map = std::fs::read_to_string(root.join(EXACT)).map_err(|e| format!("{EXACT}: {e}"))?;
+    println!("{}", exact_check(&map, &list)?);
     Ok(())
+}
+
+/// The exact-query map (architecture audit c13, 7.7): the decision sites whose decision scx or the
+/// adapter can answer exactly today, one a line, `<path>:<function> <the exact query> | kept:
+/// <why the site still uses a mesh>`. A site is listed in [`LIST`] when it was found, and nothing
+/// prompted its removal once scx gained the query; this map does. Each line must say why its site
+/// is kept, and a site that is gone (its fix called the query) must leave the map. At each repin,
+/// add a line for every site main or scx has made exact, and re-check every line: call the query
+/// and delete the site, or refresh why it stays (`xtask/mesh-decisions/README.md`).
+pub const EXACT: &str = "xtask/mesh-decisions-exact.txt";
+
+/// The gate on the exact-query map against the listed sites (`list`, in [`read_list`]'s format).
+fn exact_check(map: &str, list: &str) -> Result<String, String> {
+    let listed = crate::kernel_cases::known_failing(list).map_err(|e| format!("{LIST}: {e}"))?;
+    let lines = crate::kernel_cases::known_failing(map).map_err(|e| format!("{EXACT}: {e}"))?;
+    let mut problems = Vec::new();
+    for (site, rest) in &lines {
+        let kept = rest.split_once(" | kept: ").map(|(q, why)| (q.trim(), why.trim()));
+        if !kept.is_some_and(|(q, why)| !q.is_empty() && !why.is_empty()) {
+            problems.push(format!(
+                "EXACT: {site} has an exact query: call it and delete the site, or say why it stays \
+                 (`<site> <exact query> | kept: <reason>`)"
+            ));
+        }
+        if !listed.iter().any(|(s, _)| s == site) {
+            problems.push(format!("{EXACT}: {site} is no longer a mesh decision site: remove its line"));
+        }
+    }
+    if problems.is_empty() {
+        Ok(format!("mesh-decisions: {} of {} sites have an exact query today, each kept with a reason", lines.len(), listed.len()))
+    } else {
+        Err(format!("{} problem(s):\n  {}", problems.len(), problems.join("\n  ")))
+    }
 }
 
 /// The sites under `root`, these modules and functions skipped, graded against [`LIST`].
@@ -675,6 +711,21 @@ mod tests {
         std::fs::write(src.join("eval/nested.rs"), "fn hit(b: &Body) { b.mesh(&t); }\nfn picks(b: &Body) { b.mesh(&t); }").unwrap();
         assert!(check(&root, skips, &[]).unwrap_err().contains("NEW: crates/doc/src/eval/nested.rs:picks"));
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Audit c13 area 4: `cut_by` stayed listed after main's #33057 made it exact. In the map, it
+    /// must carry why it stays; once its fix deletes the site, its map line must go.
+    #[test]
+    fn a_site_with_an_exact_query_must_say_why_it_stays() {
+        let list = "crates/kernel/src/surface_trim.rs:cut_by does the tool cross the surface";
+        let bare = "crates/kernel/src/surface_trim.rs:cut_by main's face_meet (#33057)\n";
+        let e = exact_check(bare, list).unwrap_err();
+        assert!(e.contains("EXACT: crates/kernel/src/surface_trim.rs:cut_by has an exact query"), "{e}");
+        let kept = "crates/kernel/src/surface_trim.rs:cut_by main's face_meet (#33057) | kept: the port of face_meet is pending\n";
+        assert!(exact_check(kept, list).is_ok());
+        assert!(exact_check("crates/kernel/src/surface_trim.rs:cut_by q | kept: \n", list).is_err());
+        let e = exact_check(kept, "").unwrap_err();
+        assert!(e.contains("cut_by is no longer a mesh decision site: remove its line"), "{e}");
     }
 
     #[test]
