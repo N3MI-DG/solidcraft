@@ -13363,11 +13363,26 @@ fn a_taper_that_fits_rolls_past_like_a_tapered_one() {
         * dz;
     let want = plate + 20.0 * (40.0 - tip) * 45.0;
     assert!((want - 36862.004210).abs() < 1e-5, "{want}");
+    // The first, constant attempt rolls past too: it builds the volume above, where keeping the
+    // edge builds another (the plain Fillet's, decision 80: more than 800 mm³ larger), and no
+    // keep-edges refusal rolled past on the way (that says so in a warning, decision 51). On two
+    // such plates each body blends on its own thread, and rolls past there as well.
+    let result = |s: &Session, out: &Value| out["feature"].as_u64().and_then(|id| s.model.result(id)).map(|r| (r.error.clone(), r.warning.clone()));
     let mut s = tapering_plate(tip, true);
     let out = run(&mut s, "solid.fillet", json!({"edges": [[20, 0, 15]], "radius": r, "fit": "taper"}));
-    let result = out["feature"].as_u64().and_then(|id| s.model.result(id)).map(|r| (r.error.clone(), r.warning.clone()));
-    assert_eq!(result, Some((None, None)), "builds, and a taper that fits does not taper");
+    assert_eq!(result(&s, &out), Some((None, None)), "builds, and a taper that fits does not taper");
     assert!(rel(volume(&mut s), want) < 1e-7, "{} vs {want}", volume(&mut s));
+    let mut kept = tapering_plate(tip, true);
+    let out = run(&mut kept, "solid.fillet", json!({"edges": [[20, 0, 15]], "radius": r}));
+    assert_eq!(result(&kept, &out), Some((None, None)));
+    assert!(volume(&mut kept) - want > 800.0, "keeping the edge: {} vs {want}", volume(&mut kept));
+    let mut two = tapering_plate(tip, true);
+    let name = two.model.state().bodies[0].name.clone();
+    run(&mut two, "solid.move", json!({"bodies": [name], "copy": true, "translate": [0, 0, 100]}));
+    assert_eq!(two.model.state().bodies.len(), 2);
+    let out = run(&mut two, "solid.fillet", json!({"edges": [[20, 0, 15], [20, 0, 115]], "radius": r, "fit": "taper"}));
+    assert_eq!(result(&two, &out), Some((None, None)));
+    assert!(rel(volume(&mut two), 2.0 * want) < 1e-7, "{} vs {}", volume(&mut two), 2.0 * want);
 }
 
 #[test]
