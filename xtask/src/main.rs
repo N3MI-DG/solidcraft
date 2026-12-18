@@ -29,6 +29,7 @@ mod known_failing;
 mod layers;
 mod licences;
 mod lists;
+mod math_api;
 mod maths_copies;
 mod maths_signatures;
 mod mesh_decisions;
@@ -227,6 +228,11 @@ commands:
                   (a line moved to another crate). Reports unlisted sites from main, warns on stale or
                   too-high lines, prints the listed count per crate. --print writes the sites found,
                   in the list's format
+  math-api [--print]
+                  check that crates/math and crates/geom gain no public item: fails on one
+                  xtask/math-api.txt does not list (a new item needs `scx has no equivalent:
+                  PF<row>`), on a listed one that is gone, and on seed lines beyond the seed.
+                  --print writes today's items
   maths-copies [--print]
                   check that no app crate copies the maths of scx's base crates: fails on a non-test
                   function or type in a workspace crate outside solidcore/, xtask and the scx adapter
@@ -285,7 +291,7 @@ commands:
   ci [--all] [--base REF] [--status-file PATH]
                   the check before a push: runs what the change needs. Always fmt --check,
                   assets, icons, licences --check, lists, skills, layers, shared, ui-containers, ui-modules,
-                  mesh-decisions, app-geometry, maths-copies, maths-signatures, ui-text-ids, clippy -D warnings, then the tests with the wasm
+                  mesh-decisions, app-geometry, math-api, maths-copies, maths-signatures, ui-text-ids, clippy -D warnings, then the tests with the wasm
                   check alongside, then web-offline-test when Chrome is installed; and, when the
                   branch (against the merge-base with REF, default origin/main) changes their
                   paths, i18n --check, kernel-cases --coverage, plugin-examples, the
@@ -336,6 +342,7 @@ fn main() -> ExitCode {
         Some("mesh-decisions") => mesh_decisions::run(&root()),
         Some("kernel-stub") => kernel_stub::run(&root()),
         Some("app-geometry") => app_geometry::run(&root(), &rest),
+        Some("math-api") => math_api::run(&root(), &rest),
         Some("maths-copies") => maths_copies::run(&root(), &rest),
         Some("maths-signatures") => maths_signatures::run(&root(), &rest),
         Some("ui-text-ids") => ui_text_ids::run(&root(), &rest),
