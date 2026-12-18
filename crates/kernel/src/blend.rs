@@ -2640,7 +2640,7 @@ mod tests {
                         why.contains("the round passes over the face it ends on") || why.contains("runs past the side edge of the face it ends on"),
                         "{r}: {why}"
                     );
-                    let fits = named_fit(&why).unwrap_or_else(|| panic!("{r}: no radius named: {why}"));
+                    let fits = named_fit(why).unwrap_or_else(|| panic!("{r}: no radius named: {why}"));
                     assert!(fits < 0.5 && fits > 0.45, "{r}: {why}");
                     // The radius offered builds.
                     assert!(fillet(&body, &picks, fits).is_ok(), "{r}: {why}");
