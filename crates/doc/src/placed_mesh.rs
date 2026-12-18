@@ -429,7 +429,9 @@ fn put_off_sampled(
 }
 
 /// What became of a sampled display left past its budget ([`sampled_at`]).
+/// The browser build never leaves one past its budget, so it makes none of these.
 #[derive(Clone, Debug)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(super) enum Late {
     /// Still running.
     Running,
