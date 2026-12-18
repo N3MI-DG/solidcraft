@@ -4194,7 +4194,10 @@ fn fillet(s: &mut Session, p: &Value) -> Result<Value> {
         },
     };
     if !corner.is_auto() && (!style.is_constant() || !fit.is_exact()) {
-        return Err(bad(cmd, "`corner: setback`, `rolling_ball` and `g2` are built for a constant-radius fillet (`type: constant`, `fit: exact`) only"));
+        return Err(bad(
+            cmd,
+            "`corner: setback`, `rolling_ball` and `g2` are built for a constant-radius fillet (`type: constant`, `fit: exact`) only",
+        ));
     }
     // Corners with a style of their own: each a vertex and how that corner closes.
     let mut corner_styles = Vec::new();
@@ -4248,7 +4251,13 @@ fn fillet(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let tangent_chain = bool_(p, "tangent_chain").unwrap_or(true);
     if !edge_radii.is_empty()
-        && (!style.is_constant() || !fit.is_exact() || !corner.is_auto() || !setbacks.is_empty() || !corner_styles.is_empty() || !turn.takes_edge_radii() || tangent_chain)
+        && (!style.is_constant()
+            || !fit.is_exact()
+            || !corner.is_auto()
+            || !setbacks.is_empty()
+            || !corner_styles.is_empty()
+            || !turn.takes_edge_radii()
+            || tangent_chain)
     {
         return Err(bad(cmd, solidcraft_doc::EDGE_RADII_TAKE));
     }

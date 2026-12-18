@@ -14299,7 +14299,9 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
                 let at_corners =
                     corners.len() == setbacks.len() && setbacks.iter().all(|c| corners.iter().any(|v| v.dist(shown(c.vertex.0)) < VERTEX_TOLERANCE));
                 match &mut d.kind {
-                    Kind::Fillet { setback, .. } if matches!(corner, solidcraft_engine::doc::FilletCorner::G2) && uniform && at_corners => *setback = Some(first.distance.to_string()),
+                    Kind::Fillet { setback, .. } if matches!(corner, solidcraft_engine::doc::FilletCorner::G2) && uniform && at_corners => {
+                        *setback = Some(first.distance.to_string())
+                    }
                     _ => {
                         let saved = setbacks.iter().map(|c| json!({"vertex": pt3(shown(c.vertex.0)), "distance": c.distance.to_string()}));
                         d.extra.insert("setbacks".into(), Value::Array(saved.collect()));

@@ -4645,8 +4645,7 @@ it takes `type: constant`, `fit: exact`, `corner: auto`, no `setbacks` or `corne
 
 /// What a fillet with corner styles (`corner: setback` or `rolling_ball`, or `corner_styles`)
 /// takes: the corners are those of constant rounds of the radius asked.
-pub const CORNER_STYLES_TAKE: &str =
-    "corner styles (`corner: setback` or `rolling_ball`, and `corner_styles`) are built for a constant-radius fillet (`type: constant`, `fit: exact`) only";
+pub const CORNER_STYLES_TAKE: &str = "corner styles (`corner: setback` or `rolling_ball`, and `corner_styles`) are built for a constant-radius fillet (`type: constant`, `fit: exact`) only";
 
 impl FilletTurn {
     pub fn is_mitre(&self) -> bool {

@@ -263,7 +263,13 @@ fn reblend(body: &Body, what: &str, later: &crate::blend_corner::Later, turn: Fi
 /// [`reblend`], the new edges' corners in `corners`' styles: each corner where a new edge ends
 /// `corners.all`, those at `corners.at` their own; the earlier rounds' other corners as each
 /// kind builds by default.
-fn reblend_styled(body: &Body, what: &str, later: &crate::blend_corner::Later, turn: FilletTurn, corners: &crate::CornerStyles) -> Result<(Body, Vec<bool>)> {
+fn reblend_styled(
+    body: &Body,
+    what: &str,
+    later: &crate::blend_corner::Later,
+    turn: FilletTurn,
+    corners: &crate::CornerStyles,
+) -> Result<(Body, Vec<bool>)> {
     let base = &later.base;
     let mut ids = Vec::with_capacity(later.edges.len());
     let mut radii = Vec::with_capacity(later.edges.len());
@@ -318,10 +324,13 @@ fn styled_corners(body: &Body, blended: &[EdgeId], new: Option<&[EdgeId]>, corne
         let near = brep.vertices().map(|v| (dist(v3(v.point()), *p), v.id())).filter(|(d, _)| *d <= reach).min_by(|a, b| a.0.total_cmp(&b.0));
         match near.map(|(_, v)| v).filter(|v| blended.iter().flat_map(ends).any(|w| w == *v)) {
             Some(v) => set(v, *style),
-            None => crate::validation::notice(format!(
-                "the corner style{} is at a corner where no rounded edge ends, so it was not used",
-                crate::validation::warned_at(format!(" at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), crate::failure::location::Site::at([p.x, p.y, p.z]))
-            )),
+            None => {
+                let at = crate::validation::warned_at(
+                    format!(" at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z),
+                    crate::failure::location::Site::at([p.x, p.y, p.z]),
+                );
+                crate::validation::notice(format!("the corner style{at} is at a corner where no rounded edge ends, so it was not used"));
+            }
         }
     }
     Ok(out)

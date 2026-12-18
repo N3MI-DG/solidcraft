@@ -185,11 +185,9 @@ fn sorted(what: &str, scale: bool, e: &InsertError) -> Refusal {
         },
         // A corner style the user chose that scx does not build there, or a corner picked for a
         // style that is no corner of the blend: the choice's own refusal, its reason named.
-        InsertError::Fill { cause: scx_blend::FillError::RollingBall { why, .. }, .. } => Refusal::Refused(format!(
-            "the {what}'s rolling-ball corner cannot be built: {} ({})",
-            without_row_codes(&why.to_string()),
-            why.name()
-        )),
+        InsertError::Fill { cause: scx_blend::FillError::RollingBall { why, .. }, .. } => {
+            Refusal::Refused(format!("the {what}'s rolling-ball corner cannot be built: {} ({})", without_row_codes(&why.to_string()), why.name()))
+        }
         InsertError::CornerPick { why, .. } => {
             Refusal::Refused(format!("the {what}'s corner style cannot be used: {} ({})", without_row_codes(&why.to_string()), why.code()))
         }

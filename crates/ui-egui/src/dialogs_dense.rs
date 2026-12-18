@@ -318,7 +318,7 @@ fn fillet_corner_rows(
     }
     // The tangent corners' style: Auto (as each corner's kind builds it), Setback or Rolling ball.
     if !smooth {
-        fillet_choice(host, extra, "fi_corner_style", "ui.fillet_corner_style", "corner", &FILLET_CORNER_STYLES, &tr!("ui.fillet_corner_style_tip"));
+        fillet_choice(host, extra, "fi_corner_style", "ui.fillet_corner_style", "corner", &FILLET_CORNER_STYLES, tr!("ui.fillet_corner_style_tip"));
     }
     if fillet_option_applies(extra, "setbacks") {
         let factor = setback_factor();
@@ -3907,12 +3907,12 @@ mod tests {
         set_edges(&mut h, 3);
         assert!(scenario::handle_at("dialog:ui.fillet_corner_style").is_some());
         assert!(parameters(&h).get("corner").is_none());
-        choose(&mut h, "ui.fillet_corner_style", "Setback");
+        choose(&mut h, "ui.fillet_corner_style", "ui.fillet_corner_style_setback");
         assert_eq!(parameters(&h)["corner"], json!("setback"));
-        choose(&mut h, "ui.fillet_corner_style", "Rolling ball");
+        choose(&mut h, "ui.fillet_corner_style", "ui.fillet_corner_style_rolling_ball");
         assert_eq!(parameters(&h)["corner"], json!("rolling_ball"));
         assert!(parameters(&h).get("setbacks").is_none(), "Setback distance goes with the G2 patch");
-        choose(&mut h, "ui.fillet_corner_style", "Auto");
+        choose(&mut h, "ui.fillet_corner_style", "ui.fillet_corner_style_auto");
         assert!(parameters(&h).get("corner").is_none());
         choose(&mut h, "ui.corners", "Curvature (G2)");
         assert_eq!(parameters(&h)["corner"], json!("g2"));

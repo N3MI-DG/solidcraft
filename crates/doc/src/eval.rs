@@ -18407,7 +18407,9 @@ fn blend_raw(
             }
             (kernel::fillet_g2_with_g2_corners(&mb.body, edges, r, &corners)?, input)
         }
-        FeatureKind::Fillet { corner, setbacks, corner_styles, turn, .. } if !corner.is_auto() || !setbacks.is_empty() || !corner_styles.is_empty() => {
+        FeatureKind::Fillet { corner, setbacks, corner_styles, turn, .. }
+            if !corner.is_auto() || !setbacks.is_empty() || !corner_styles.is_empty() =>
+        {
             // Each setback: its corner's vertex and its distance.
             let mut corners = Vec::with_capacity(setbacks.len());
             for c in setbacks {
@@ -18418,7 +18420,8 @@ fn blend_raw(
                 // Auto corners with setbacks: as before the corner styles.
                 Some(crate::CornerStyle::Auto) if corner_styles.is_empty() => (kernel::fillet_setback(&mb.body, edges, r, &corners)?, input),
                 Some(all) => {
-                    let styles = kernel::CornerStyles { all: all.kernel(), at: corner_styles.iter().map(|c| (c.vertex.0, c.corner.kernel())).collect() };
+                    let styles =
+                        kernel::CornerStyles { all: all.kernel(), at: corner_styles.iter().map(|c| (c.vertex.0, c.corner.kernel())).collect() };
                     (kernel::fillet_cornered(&mb.body, edges, r, &corners, &styles, turn.kernel())?, input)
                 }
             }
@@ -35417,7 +35420,9 @@ fn eval_feature_kind(
             }
             // Each picked edge at its own radius: one value per pick, for the blend that supports it.
             let each_r: Option<Vec<f64>> = match &f.kind {
-                FeatureKind::Fillet { edge_radii, style, fit, corner, setbacks, corner_styles, turn, tangent_chain, .. } if !edge_radii.is_empty() => {
+                FeatureKind::Fillet { edge_radii, style, fit, corner, setbacks, corner_styles, turn, tangent_chain, .. }
+                    if !edge_radii.is_empty() =>
+                {
                     if !style.is_constant()
                         || !fit.is_exact()
                         || !corner.is_auto()
