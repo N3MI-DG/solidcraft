@@ -3100,7 +3100,7 @@ impl Dialog {
         // Features are also picked on the canvas: a face stands for the feature that made it.
         if inp.accept == selection::FEATURES {
             return match h {
-                Hit::Face { body, index, point } => feature_of_face(s, body, *index, *point).map(|id| Sel::Feature { id }),
+                Hit::Face { body, index, point } => face_feature_at(s, body, *index, *point).map(|id| Sel::Feature { id }),
                 _ => None,
             };
         }
@@ -5098,9 +5098,10 @@ thread_local! {
     static FACE_FEATURE: std::cell::RefCell<(u64, std::collections::HashMap<(String, usize), Option<u64>>)> = Default::default();
 }
 
-/// The feature that made a face: the latest feature before which the face's point lay on no
-/// face of the model.
-pub(crate) fn feature_of_face(s: &Session, body: &str, index: usize, p: Vec3) -> Option<u64> {
+/// The feature that made face `index` of `body`, picked at `point` (in the world, as the view
+/// gives it). A name that follows exact history says it ([`named_maker`]); otherwise the face is
+/// traced through the history ([`feature_of_face`]).
+pub(crate) fn face_feature_at(s: &Session, body: &str, index: usize, point: Vec3) -> Option<u64> {
     let key = (body.to_string(), index);
     if let Some(hit) = FACE_FEATURE.with(|c| {
         let c = c.borrow();
@@ -5108,28 +5109,7 @@ pub(crate) fn feature_of_face(s: &Session, body: &str, index: usize, p: Vec3) ->
     }) {
         return hit;
     }
-    let on_model = |st: &solidcraft_engine::doc::ModelState| {
-        st.bodies.iter().any(|b| {
-            let m = b.mesh();
-            let bb = m.bounds();
-            let tol = 1e-4 * (1.0 + bb.diagonal());
-            p.x >= bb.min.x - tol
-                && p.y >= bb.min.y - tol
-                && p.z >= bb.min.z - tol
-                && p.x <= bb.max.x + tol
-                && p.y <= bb.max.y + tol
-                && p.z <= bb.max.z + tol
-                && m.triangles.iter().filter_map(|t| m.tri(t)).any(|t| point_tri_dist(p, t) < tol)
-        })
-    };
-    let found = s
-        .doc
-        .features
-        .iter()
-        .rev()
-        .filter(|f| !matches!(f.kind, FeatureKind::Sketch { .. }) && s.model.result(f.id).is_some_and(|r| r.error.is_none()))
-        .find(|f| !on_model(&s.model.state_before(f.id)))
-        .map(|f| f.id);
+    let found = named_maker(s, body, index).or_else(|| feature_of_face(s, body, index, model_point(s, point)));
     FACE_FEATURE.with(|c| {
         let mut c = c.borrow_mut();
         if c.0 != s.revision {
@@ -5138,6 +5118,84 @@ pub(crate) fn feature_of_face(s: &Session, body: &str, index: usize, p: Vec3) ->
         c.1.insert(key, found);
     });
     found
+}
+
+/// A point picked in the world, in the active component's own frame, where the history's
+/// states are: a point of a placed occurrence is taken back through where it is shown (a move
+/// not captured yet included).
+pub(crate) fn model_point(s: &Session, point: Vec3) -> Vec3 {
+    let path = s.active_occurrence_path.clone().unwrap_or_else(|| s.doc.first_path(s.active_component));
+    s.occurrence_placement(&path)
+        .ok()
+        .and_then(|placed| solidcraft_engine::doc::mat_inverse(&placed.world))
+        .map_or(point, |to_model| solidcraft_engine::doc::apply_point(&to_model, point))
+}
+
+/// Whether feature `f` can have made a face: a feature that built, not a sketch.
+fn built_feature(s: &Session, f: &solidcraft_engine::doc::Feature) -> bool {
+    !matches!(f.kind, FeatureKind::Sketch { .. }) && s.model.result(f.id).is_some_and(|r| r.error.is_none())
+}
+
+/// The feature face `index`'s name says made it, when the name follows exact history
+/// ([`solidcraft_engine::doc::naming::face_name_exact`]) and the feature belongs to the body's
+/// component. A pattern's or mirror's copy names its source, not the copy, so it is traced instead.
+fn named_maker(s: &Session, body: &str, index: usize) -> Option<u64> {
+    use solidcraft_engine::doc::{naming, persistent_name};
+    let st = s.model.state();
+    let b = st.body(body)?;
+    if !naming::face_name_exact(b, index) {
+        return None;
+    }
+    let names = naming::face_names(b);
+    let name = names.get(index).filter(|n| !persistent_name::is_copy(n))?;
+    let f = s.doc.feature(persistent_name::made_by(name)?)?;
+    (built_feature(s, f) && f.component == s.doc.model_body_component(b)).then_some(f.id)
+}
+
+/// The feature that made face `index` of `body` at `p` (in the component's frame): the latest
+/// feature before which the face's point lay on no face of the model.
+///
+/// `p` is on the clicked body's display mesh, within that mesh's chord of the exact face, and an
+/// earlier body's mesh is within its own chord of its faces; the two meshes need not share points
+/// (each is made at its own body's size). So the point is first taken onto the exact face, an
+/// earlier body whose mesh comes within both chords of it is a candidate, and the candidate holds
+/// the point only when one of its exact trimmed faces passes within its tolerance. A face a later
+/// feature made a little way off an earlier one (a 0.1 mm pad on a box) is then not taken for the
+/// earlier face. A mesh body, or a body whose faces cannot be asked, is decided by its mesh at
+/// rounding reach.
+pub(crate) fn feature_of_face(s: &Session, body: &str, index: usize, p: Vec3) -> Option<u64> {
+    let now = s.model.state();
+    let clicked = now.body(body);
+    let chord = clicked.map_or(0.0, |b| b.display_tol());
+    let on_face = clicked.filter(|b| !b.body.is_mesh()).and_then(|b| {
+        let reach = chord + 1e-4 * (1.0 + b.mesh().bounds().diagonal());
+        b.body.point_lies_on_face(index, p, reach).ok().flatten().map(|q| (q, b.body.tolerance()))
+    });
+    // Whether `p` lies within `reach` of a triangle of `m`.
+    let mesh_within = |m: &solidcraft_engine::geom::Mesh, p: Vec3, reach: f64| {
+        let bb = m.bounds();
+        p.x >= bb.min.x - reach
+            && p.y >= bb.min.y - reach
+            && p.z >= bb.min.z - reach
+            && p.x <= bb.max.x + reach
+            && p.y <= bb.max.y + reach
+            && p.z <= bb.max.z + reach
+            && m.triangles.iter().filter_map(|t| m.tri(t)).any(|t| point_tri_dist(p, t) < reach)
+    };
+    let on_model = |st: &solidcraft_engine::doc::ModelState| {
+        st.bodies.iter().any(|b| {
+            let m = b.mesh();
+            let rounding = 1e-4 * (1.0 + m.bounds().diagonal());
+            match on_face {
+                Some((q, tol)) if !b.body.is_mesh() => {
+                    mesh_within(&m, q, rounding + chord + b.display_tol())
+                        && b.body.face_within(q, tol.max(b.body.tolerance())).map_or_else(|_| mesh_within(&m, p, rounding), |f| f.is_some())
+                }
+                _ => mesh_within(&m, p, rounding),
+            }
+        })
+    };
+    s.doc.features.iter().rev().filter(|f| built_feature(s, f)).find(|f| !on_model(&s.model.state_before(f.id))).map(|f| f.id)
 }
 
 /// Distance from a point to a triangle.
