@@ -291,25 +291,36 @@ fn a_fillet_overflow_scope_sets_the_blends_overflow_and_restores_the_one_before(
 
 /// #16404: a 35 mm boss on a 50 mm base, 7.5 mm off its centre, so the boss's base circle
 /// touches the base's rim at (0, -25, 15) and the top face between them narrows to a point
-/// there. A round of the boss's base circle is refused at any radius; with the boss 1 mm
-/// clear of the rim it is too large, with the largest radius that fits.
+/// there. A round of the boss's base circle builds, cut off by the base's wall carried up: each
+/// ring of it about the boss's axis, at distance s, kept over the angles inside the base's
+/// cylinder, so it adds ∫ s h(s) (π − 2 asin((s² + off² − 625) / (2 off s))) ds over
+/// s in [17.5, 17.5 + r], h(s) = r − √(r² − (17.5 + r − s)²). With the boss 1 mm clear of the
+/// rim (off 6.5) it builds the same way.
 #[test]
-fn a_round_beside_a_face_that_narrows_to_a_point_is_refused() {
+fn a_round_beside_a_face_that_narrows_to_a_point_is_cut_off_by_the_base_s_wall() {
     let on_base = |offset: f64| {
         let base = crate::cylinder(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 1.0), 25.0, 15.0).unwrap();
         let boss = crate::cylinder(Vec3::new(0.0, -offset, 15.0), Vec3::new(0.0, 0.0, 1.0), 17.5, 25.0).unwrap();
         crate::boolean(&base, &boss, crate::BoolOp::Union).unwrap().unwrap()
     };
+    // Test change (PF5488 from scx PF5476): the round builds at every radius here. The refusal
+    // was the SolidCraft scx adapter's own (54db668be8); the pin (solidcore 3c52d2d4a3) never
+    // refused it and builds these volumes, scx and the pin agreeing to 1e-12. Added volumes are
+    // the integral above (midpoint rule); held to 1e-6 of each.
+    let rounded = |body: &Body, offset: f64, radius: f64, added: f64| {
+        let before = volume(body);
+        let r = imp::blend(body, "fillet", Kind::Round(FilletTurn::Mitre), &[Vec3::new(17.5, -offset, 15.0)], &[radius])
+            .unwrap_or_else(|e| panic!("off {offset} r{radius}: {e}"));
+        assert_eq!(r.shell_count(), 1, "off {offset} r{radius}");
+        assert!(r.validity().is_empty(), "off {offset} r{radius}: {:?}", r.validity());
+        let got = volume(&r) - before;
+        assert!((got - added).abs() <= 1e-6 * added, "off {offset} r{radius}: {got} vs {added}");
+    };
     let touching = on_base(7.5);
-    let joint = Vec3::new(17.5, -7.5, 15.0);
-    for radius in [2.0, 0.5] {
-        assert!(imp::blend(&touching, "fillet", Kind::Round(FilletTurn::Mitre), &[joint], &[radius]).is_err(), "r{radius}");
+    for (radius, added) in [(0.5, 5.584424304), (1.0, 21.887610264), (2.0, 85.232984566)] {
+        rounded(&touching, 7.5, radius, added);
     }
-    let clear = on_base(6.5);
-    let e = imp::blend(&clear, "fillet", Kind::Round(FilletTurn::Mitre), &[Vec3::new(17.5, -6.5, 15.0)], &[2.0]).unwrap_err();
-    let KernelError::TooLarge(text) = &e else { panic!("{e:?}") };
-    let fit = crate::named_fit(text).unwrap();
-    assert!(fit > 0.9 && fit < 1.0, "{text}");
+    rounded(&on_base(6.5), 6.5, 2.0, 95.840540745);
 }
 
 /// A fixed-angle chamfer too wide for the strip's top face is refused as too large; given
