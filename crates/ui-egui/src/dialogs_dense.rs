@@ -4228,8 +4228,9 @@ mod tests {
     }
 
     /// Two rounds turning about an edge left sharp (D65) offer the corner style without a corner
-    /// of three rounded edges: Setback writes `corner: setback`, and a Rolling ball, refused
-    /// there, names the corner and offers Setback in the dialog's words (t2 1218zz29).
+    /// of three rounded edges: Setback writes `corner: setback` and builds another body than
+    /// Auto's mitre there, and a Rolling ball, refused there, names the corner and offers Setback
+    /// in the dialog's words (t2 1218zz29).
     #[test]
     fn a_two_edge_turn_offers_the_corner_style_and_a_refused_ball_names_its_corner() {
         let mut h = fillet_harness();
@@ -4237,7 +4238,8 @@ mod tests {
         assert!(scenario::handle_at("dialog:ui.corners").is_none(), "no corner of three rounded edges");
         assert!(scenario::handle_at("dialog:ui.fillet_corner_style").is_some(), "two picked edges turn at (10, 0, 5)");
         choose(&mut h, "ui.fillet_corner_style", "ui.fillet_corner_style_setback");
-        assert_eq!(parameters(&h)["corner"], json!("setback"));
+        let setback = parameters(&h);
+        assert_eq!(setback["corner"], json!("setback"));
         choose(&mut h, "ui.fillet_corner_style", "ui.fillet_corner_style_rolling_ball");
         let err = h.app.run("solid.fillet", parameters(&h)).unwrap_err().to_string();
         assert!(err.contains("rolling_ball_sharp_edge") && err.contains("(10.000, 0.000, 5.000)"), "{err}");
@@ -4247,6 +4249,17 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+        let mut auto = setback.clone();
+        auto["corner"] = json!("auto");
+        let measure = |h: &mut Harness, params: Value| {
+            h.app.run("solid.fillet", params).unwrap();
+            let m = h.app.session.world_state().unwrap().body("Body1").unwrap().measure().unwrap();
+            h.app.run("edit.undo", json!({})).unwrap();
+            m
+        };
+        let (set, mitre) = (measure(&mut h, setback), measure(&mut h, auto));
+        let differs = (set.area - mitre.area).abs() > 1e-9 * mitre.area || (set.volume - mitre.volume).abs() > 1e-9 * mitre.volume;
+        assert!(differs, "Setback at the turn builds its patch, not Auto's mitre: {set:?} vs {mitre:?}");
     }
 
     /// A saved fillet keeps its corner style, its corners' own styles and its setback distances

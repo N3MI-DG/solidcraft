@@ -10177,17 +10177,23 @@ mod corner_tests {
     }
 
     /// Two rounds turning about the box's upright edge, left sharp: auto mitres them, setback
-    /// fills the corner with one patch, and the rolling ball is refused (Brett D65 12-18), naming
-    /// its reason: a ball cannot round an edge left sharp and would carry it on as a crease.
+    /// fills the corner with one patch (under the default turn too: another body than Auto's
+    /// mitre), and the rolling ball is refused (Brett D65 12-18), naming its reason: a ball
+    /// cannot round an edge left sharp and would carry it on as a crease.
     #[test]
     fn a_turn_about_a_sharp_edge_takes_auto_and_setback_and_refuses_the_rolling_ball() {
+        let mut measures = Vec::new();
         for named in ["auto", "setback"] {
             let (s, reply) = box_fillet(two(), json!({"corner": named}));
             assert!(reply.is_ok(), "{named}: {reply:?}");
             let (m, _) = built(&s, "B");
             // Two r 4 rounds along 20 mm edges take at most 2 · 20 · (1 - π/4) · 16 from the cube.
             assert!(m.volume < 8000.0 && m.volume > 8000.0 - 2.0 * 20.0 * 16.0, "{named}: {}", m.volume);
+            measures.push(m);
         }
+        let (auto, setback) = (&measures[0], &measures[1]);
+        let differs = (setback.area - auto.area).abs() > 1e-9 * auto.area || (setback.volume - auto.volume).abs() > 1e-9 * auto.volume;
+        assert!(differs, "Setback at the turn is not Auto's mitre: {setback:?} vs {auto:?}");
         let (s, reply) = box_fillet(two(), json!({"corner": "rolling_ball"}));
         let err = reply.unwrap_err();
         assert!(err.contains("rolling_ball_sharp_edge"), "{err}");
@@ -10349,9 +10355,7 @@ mod corner_tests {
             let ask = |corners: &[([f64; 3], f64)]| {
                 let edges: Vec<[f64; 3]> = corners.iter().flat_map(|(v, d)| turn_at(*v, *d, *d)).collect();
                 let styles: Vec<Value> = corners.iter().map(|(v, _)| json!({"vertex": v, "corner": local})).collect();
-                // `turn: swept` is scx's Auto turn: under the default (the mitre first) a Setback at a turn
-                // builds as Auto (scx `setback_style_takes`), so the styles would not differ.
-                let mut p = json!({"edges": edges, "radius": 4, "turn": "swept", "corner_styles": styles});
+                let mut p = json!({"edges": edges, "radius": 4, "corner_styles": styles});
                 if let Some(g) = global {
                     p["corner"] = json!(g);
                 }
