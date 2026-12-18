@@ -10,9 +10,8 @@
 //! and rewordings; it is never read back out of the error's words. `cargo xtask
 //! failure-locations` checks that every message that says a point is made with its place.
 //!
-//! The scx blend's refusals are mapped to sites variant by variant (`crate::scx::ops::blend`);
-//! scx PF5415 gives every refusal its point, edge and face as data, which then replaces that
-//! mapping (`crate::scx::ops::blend::site::loci`, the one function that becomes `err.loci()`).
+//! The scx blend's refusals give their places as data (`scx_brep::Located`, scx PF5415), read in
+//! one function (`crate::scx::ops::blend::site::loci`) and made a site by `site_of`.
 
 pub use solidcraft_kernel_api::location::{FailureLocation, LocatedEntity};
 use solidcraft_values::Vec3;

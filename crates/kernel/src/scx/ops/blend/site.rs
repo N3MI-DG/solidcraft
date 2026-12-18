@@ -1,128 +1,13 @@
 //! Where scx's refusal of a blend is: the point, edge and face it names, as the place the
-//! application shows (decision 86, [`crate::failure::location`]). scx PF5415 gives every refusal
-//! these as data; until then they are read here from the variants that hold them.
+//! application shows (decision 86, [`crate::failure::location`]), as scx gives them as data
+//! (`scx_brep::Located`, scx PF5415).
 
-use scx_blend::{InsertError, PlanError, TraceError};
+use scx_blend::InsertError;
 use scx_brep::{EdgeId, FaceId, VertexId};
 use scx_num::vector3d::Point3;
 
 use crate::body::Body;
 use crate::failure::location::Site;
-
-/// What a refusal names: a point, an edge, a face and a vertex (whose point stands in for a point
-/// it does not name).
-type Named = (Option<Point3>, Option<EdgeId>, Option<FaceId>, Option<VertexId>);
-
-/// The place of a trace's refusal.
-fn traced(cause: &TraceError) -> Named {
-    match cause {
-        TraceError::RoundFades { edge, at, .. } | TraceError::RollsPastEnd { edge, at, .. } => (Some(*at), Some(*edge), None, None),
-        TraceError::NoFoot { edge, face, .. }
-        | TraceError::StartsOutside { edge, face, .. }
-        | TraceError::TooTight { edge, face, .. }
-        | TraceError::OffsetCollapses { edge, face, .. }
-        | TraceError::StandsStill { edge, face, .. }
-        | TraceError::AtSeam { edge, face, .. }
-        | TraceError::NoCrossing { edge, face, .. }
-        | TraceError::RollOn { edge, face, .. }
-        | TraceError::CreaseOnClosed { edge, face, .. } => (None, Some(*edge), Some(*face), None),
-        TraceError::JoinUncrossed { edge, vertex, .. } => (None, Some(*edge), None, Some(*vertex)),
-        TraceError::NotSmooth { vertex, .. } => (None, None, None, Some(*vertex)),
-        TraceError::RegionUnproved { face, .. } | TraceError::Procedural { face, .. } => (None, None, Some(*face), None),
-        TraceError::NoEdge { edge, .. }
-        | TraceError::Repeated { edge, .. }
-        | TraceError::Gap { edge, .. }
-        | TraceError::Collapsed { edge, .. }
-        | TraceError::NotTwoFaces { edge, .. }
-        | TraceError::Smooth { edge, .. }
-        | TraceError::Osculating { edge, .. }
-        | TraceError::KnifeEdge { edge, .. }
-        | TraceError::BallFolds { edge, .. }
-        | TraceError::RailBelowResolution { edge, .. }
-        | TraceError::RailPastAxis { edge, .. }
-        | TraceError::Stalled { edge, .. }
-        | TraceError::TangentEnd { edge, .. }
-        | TraceError::Folds { edge, .. }
-        | TraceError::LeavesWedge { edge, .. }
-        | TraceError::WedgeUnbounded { edge, .. }
-        | TraceError::Station { edge, .. }
-        | TraceError::Rail { edge, .. }
-        | TraceError::Size { edge, .. }
-        | TraceError::Grazing { edge, .. }
-        | TraceError::Undecided { edge, .. }
-        | TraceError::ContinuesTangentially { edge, .. } => (None, Some(*edge), None, None),
-        _ => (None, None, None, None),
-    }
-}
-
-/// The place a refusal names.
-fn named(e: &InsertError) -> Named {
-    let vertex = |v: &VertexId| (None, None, None, Some(*v));
-    let edge = |x: &EdgeId| (None, Some(*x), None, None);
-    let face = |f: &FaceId| (None, None, Some(*f), None);
-    match e {
-        InsertError::Plan(PlanError::Trace { cause, .. }) => traced(cause),
-        InsertError::Plan(PlanError::Read { edge, cause, .. }) => {
-            let (p, x, f, v) = traced(cause);
-            (p, x.or(Some(*edge)), f, v)
-        }
-        InsertError::Plan(PlanError::IntoThePart { edge, vertex, .. }) => (None, Some(*edge), None, Some(*vertex)),
-        InsertError::Plan(PlanError::Twice { edge: x, .. } | PlanError::NoBend { edge: x, .. }) => edge(x),
-        InsertError::Plan(PlanError::NoVertex { vertex: v, .. }) => vertex(v),
-        InsertError::BreaksThrough(b) => (Some(b.at()), None, None, None),
-        InsertError::TooLarge { edge, site, .. } => (site.and_then(|s| s.at), Some(*edge), site.map(|s| s.face), None),
-        InsertError::BandsCross { edges, face, at, .. } => (Some(*at), Some(edges[0]), Some(*face), None),
-        InsertError::LeavesFace { face, across, at, .. } => (Some(*at), Some(*across), Some(*face), None),
-        InsertError::CornerSolve { vertex, at, .. } => (*at, None, None, Some(*vertex)),
-        InsertError::Touching { vertex, at, .. } | InsertError::NoHeight { vertex, at, .. } => (Some(*at), None, None, Some(*vertex)),
-        InsertError::EndFaces { vertex, cause, .. } => {
-            let (p, x, f, v) = named(cause);
-            (p, x, f, v.or(Some(*vertex)))
-        }
-        InsertError::RailsCross { vertex, edges, .. }
-        | InsertError::MixedRounds { vertex, edges, .. }
-        | InsertError::MixedOfFourEdges { vertex, edges, .. } => (None, Some(edges[0]), None, Some(*vertex)),
-        InsertError::CliffTouch { vertex, cliff, .. } => (None, None, Some(*cliff), Some(*vertex)),
-        InsertError::Trim { edge, vertex, .. } => (None, Some(*edge), None, Some(*vertex)),
-        InsertError::Unbounded { edge, face, .. }
-        | InsertError::PastFace { edge, face, .. }
-        | InsertError::IntoMaterial { edge, face, .. }
-        | InsertError::AtSeam { seam: edge, face, .. } => (None, Some(*edge), Some(*face), None),
-        InsertError::NoRoom { edge: x, .. }
-        | InsertError::ClosedTurn { edge: x, .. }
-        | InsertError::RimCone { edge: x, .. }
-        | InsertError::Swallowed { edge: x, .. }
-        | InsertError::Joint { edge: x, .. }
-        | InsertError::Side { edge: x, .. }
-        | InsertError::TooSmall { edge: x, .. } => edge(x),
-        InsertError::Corner { vertex: v, .. }
-        | InsertError::FaceClosesToPoint { vertex: v, .. }
-        | InsertError::TurnRefused { vertex: v, .. }
-        | InsertError::Crowded { vertex: v, .. }
-        | InsertError::ViaSetback { vertex: v, .. }
-        | InsertError::WrapSeam { vertex: v, .. }
-        | InsertError::Fill { vertex: v, .. }
-        | InsertError::Mitre { vertex: v, .. }
-        | InsertError::Rib { vertex: v, .. }
-        | InsertError::NearStraight { vertex: v, .. }
-        | InsertError::Flatten { vertex: v, .. }
-        | InsertError::Fans { vertex: v, .. } => vertex(v),
-        InsertError::Kept { face: f, .. }
-        | InsertError::SplitBack { face: f, .. }
-        | InsertError::SeamAcross { face: f, .. }
-        | InsertError::BandSample { face: f, .. }
-        | InsertError::BandCrossings { face: f, .. }
-        | InsertError::Consumed { face: f, .. }
-        | InsertError::Ring { face: f }
-        | InsertError::Strip { face: f }
-        | InsertError::OneCurve { face: f }
-        | InsertError::Loop { face: f }
-        | InsertError::LoopSense { face: f }
-        | InsertError::FlatCorner { face: f, .. }
-        | InsertError::FlatCornerNoEdge { face: f, .. } => face(f),
-        _ => (None, None, None, None),
-    }
-}
 
 /// A place scx's refusal names: the shape of `scx_brep::Locus` (scx PF5415), a point in model
 /// space or an entity of the body.
@@ -134,12 +19,29 @@ pub(super) enum Locus {
     Face(FaceId),
 }
 
-/// The places refusal `e` names, its own before its cause's. Interim, until scx's PF5415 reaches
-/// this gate: read from the variants' own fields ([`named`]), never from the text. With PF5415
-/// this is `e.loci()` mapped to [`Locus`], and [`named`] and [`traced`] go.
+/// The places refusal `e` names, its own before its cause's, as scx gives them as data
+/// (`scx_brep::Located`, scx PF5415): a point in model space, a vertex, an edge or a face. A
+/// shell or region names no place the view shows. Never read from the refusal's words.
 pub(super) fn loci(e: &InsertError) -> Vec<Locus> {
-    let (point, edge, face, vertex) = named(e);
-    [point.map(Locus::Point), vertex.map(Locus::Vertex), edge.map(Locus::Edge), face.map(Locus::Face)].into_iter().flatten().collect()
+    use scx_brep::{Entity, Located as _};
+    let given = e.loci();
+    // A break through a wall holds its point (`BreaksThrough::at`), which scx's `loci()` does not
+    // list yet (gate 1051): taken from that field, never the words, until scx lists it.
+    if given.is_empty()
+        && let InsertError::BreaksThrough(b) = e
+    {
+        return vec![Locus::Point(b.at())];
+    }
+    given
+        .into_iter()
+        .filter_map(|l| match l {
+            scx_brep::Locus::Point(p) => Some(Locus::Point(p)),
+            scx_brep::Locus::Entity(Entity::Vertex(v)) => Some(Locus::Vertex(v)),
+            scx_brep::Locus::Entity(Entity::Edge(x)) => Some(Locus::Edge(x)),
+            scx_brep::Locus::Entity(Entity::Face(f)) => Some(Locus::Face(f)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The site of scx's refusal `e` of a blend on `body`: the one place scx's places become a site
