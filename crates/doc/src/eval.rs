@@ -9,8 +9,8 @@ mod parallel;
 #[path = "placed_mesh.rs"]
 mod placed_mesh;
 pub use placed_mesh::{
-    HeldSampled, MAX_ABANDONED, SAMPLED_BUDGET, SAMPLED_LATE_LIMIT, SampledWithin, abandoned_sampled_displays, hold_sampled_display_for_tests,
-    late_sampled_changed, late_sampled_running,
+    HeldSampled, MAX_ABANDONED, NoRoom, SAMPLED_BUDGET, SAMPLED_LATE_LIMIT, SampledWithin, abandoned_sampled_displays,
+    hold_sampled_display_for_tests, late_sampled_changed, late_sampled_running, no_room_for_tests,
 };
 #[path = "placement_reuse.rs"]
 mod placement_reuse;

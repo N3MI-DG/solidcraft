@@ -347,7 +347,7 @@ fn sampled_at(
     // Not tried, and nothing kept, while MAX_ABANDONED run: a later ask tries it (PF5448: a body
     // is drawn from nothing but its sampled display, so a kept "none" would never be drawn).
     #[cfg(not(target_arch = "wasm32"))]
-    if cell.get().is_none() && abandoned_sampled_displays() >= MAX_ABANDONED {
+    if cell.get().is_none() && (abandoned_sampled_displays() >= MAX_ABANDONED || NO_ROOM.with(std::cell::Cell::get)) {
         return SampledWithin::Busy;
     }
     let mut tried = None;
@@ -613,6 +613,31 @@ pub fn hold_sampled_display_for_tests(body: &ModelBody) -> HeldSampled {
         held.push(id);
     }
     HeldSampled(id)
+}
+
+thread_local! {
+    /// Set while a [`NoRoom`] lives on this thread ([`no_room_for_tests`]).
+    static NO_ROOM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While the guard lives, a sampled display not tried yet and asked on this thread is put off
+/// ([`SampledWithin::Busy`]: nothing tried, nothing kept), as if [`MAX_ABANDONED`] past their
+/// budget ran, without holding any: for tests of a put-off body that leave other threads' room
+/// alone.
+#[doc(hidden)]
+pub fn no_room_for_tests() -> NoRoom {
+    NO_ROOM.with(|n| n.set(true));
+    NoRoom(())
+}
+
+/// Puts off untried sampled displays on its thread until dropped ([`no_room_for_tests`]).
+#[doc(hidden)]
+pub struct NoRoom(());
+
+impl Drop for NoRoom {
+    fn drop(&mut self) {
+        NO_ROOM.with(|n| n.set(false));
+    }
 }
 
 /// Holds a body's sampled display until dropped ([`hold_sampled_display_for_tests`]).

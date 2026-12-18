@@ -351,6 +351,7 @@ pub use eval::world_state_moved_reusing;
 pub use eval::world_state_reusing;
 pub use eval::{BlendPick, blend_picks};
 pub use eval::{KeptEvaluation, STEP_EVALUATION_BYTES, StepEvaluationLedger, UpgradeEvaluation, features_built_here, step_evaluation_bytes};
+pub use eval::{NoRoom, no_room_for_tests};
 pub use eval::{feature_operation, keeps_removed_material};
 pub use eval::{installation_now, solved_shape};
 pub use eval::{pattern_marker_info, pattern_marker_info_within};

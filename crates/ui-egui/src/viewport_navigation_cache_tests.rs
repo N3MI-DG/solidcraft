@@ -861,6 +861,7 @@ fn the_display_is_sampled_and_its_row_ends_without_proving_whether_or_not_geomet
 /// drawn (PF5448).
 #[test]
 fn a_body_whose_sampled_display_takes_past_its_budget_is_not_drawn_proved() {
+    let _room = sampled_room_for_tests();
     let mut app = sampled_first_app();
     let world = crate::open_meshing::session_world(&app.session);
     let q = crate::prefs::drawn_quality(&app);
@@ -994,6 +995,7 @@ fn the_last_picture_is_the_last_one_drawn_of_the_same_body_where_it_stands() {
         identity: Arc::downgrade(&gone.display_identity()),
         frame: gone.support_frame(),
         mesh: two.clone(),
+        place: solidcraft_engine::doc::IDENTITY,
     });
     forget_last_pictures_gone(&app);
     assert!(with_last_picture(&app, &gone, None).triangles.is_empty(), "a deleted body's picture goes");

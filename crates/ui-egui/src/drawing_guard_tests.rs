@@ -16,7 +16,10 @@ const DRAWING: &[(&str, &str, &[&str])] = &[
         include_str!("viewport.rs"),
         &[
             "drawn_mesh",
+            "drawn_mesh_shown",
+            "picture_of",
             "shared_mesh",
+            "shared_mesh_made",
             "drawn_plan",
             "shown_mesh",
             "wire_ghost",
