@@ -1403,7 +1403,7 @@ fn step_align(app: &mut SolveApp, ctx: &egui::Context) {
     let bodies = ease.built.replaced.clone();
     let centre = {
         let st = crate::open_meshing::session_world(&app.session);
-        bodies.iter().filter_map(|n| st.body(n)).fold(Aabb3::EMPTY, |b, x| b.union(&x.mesh().bounds()))
+        bodies.iter().filter_map(|n| st.body(n)).fold(Aabb3::EMPTY, |b, x| b.union(&drawn_bounds_made(x)))
     };
     let tiny = crate::dialogs_align::near_pose(&ease.from, &ease.to);
     let pose = (!centre.is_empty() && t < 1.0 && !tiny).then(|| crate::dialogs_align::eased_pose(&ease.from, &ease.to, centre.center(), t));
@@ -1808,7 +1808,7 @@ fn compute_whole_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors, 
                         .iter()
                         .filter(|body| body.definition_name() == name)
                         .map(|body| {
-                            let mesh = body.mesh();
+                            let mesh = drawn_mesh(body);
                             let bounds = solidcraft_engine::geom::MeshGeom::bounds(&*mesh);
                             TrimPieceBody { name: body.name.clone(), mesh, bounds }
                         })
@@ -2101,6 +2101,15 @@ fn drawn_bounds(body: &ModelBody) -> Aabb3 {
         return body.mesh_bounds();
     }
     drawn_mesh(body).bounds()
+}
+
+/// [`drawn_bounds`] asked on the window's thread: the box of what is made already (the reference
+/// mesh's, or the drawing mesh's), making nothing; empty for a body not drawn yet.
+fn drawn_bounds_made(body: &ModelBody) -> Aabb3 {
+    if body.mesh_bounds_made() {
+        return body.mesh_bounds();
+    }
+    body.drawing_mesh_made(solidcraft_engine::doc::display_quality::DisplayQuality::Normal).map_or(Aabb3::EMPTY, |m| m.bounds())
 }
 
 /// The bodies of `st` by name, each the one [`ModelState::body`] finds, for a reader that asks

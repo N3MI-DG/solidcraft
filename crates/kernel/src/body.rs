@@ -427,6 +427,9 @@ pub(crate) struct SharedDisplay {
     plans: Remembered<scx_tess::TessPlan>,
     /// The validity check's plans of the original ([`Body::unmeshed_faces`]), one per tolerance.
     check_plans: Remembered<scx_tess::TessPlan>,
+    /// The original's sampled displays ([`Body::sampled_display`]), one per tolerance: every copy
+    /// draws the one made for the part (PF5448).
+    sampled: Remembered<crate::SampledDisplay>,
 }
 
 impl SharedDisplay {
@@ -436,7 +439,34 @@ impl SharedDisplay {
             meshes: std::sync::Mutex::new(Vec::new()),
             plans: std::sync::Mutex::new(Vec::new()),
             check_plans: std::sync::Mutex::new(Vec::new()),
+            sampled: std::sync::Mutex::new(Vec::new()),
         }
+    }
+
+    /// The original's sampled display at `t`, made by `make` and kept for every copy. Made with
+    /// the lock let go, unlike [`remembered`]: a copy's refinement, sampled finer on a thread of
+    /// its own, never holds back another copy's display (#32123). Two copies asking at once may
+    /// both make it; the first kept is the one given out.
+    pub(crate) fn sampled_display(
+        &self,
+        t: &MeshTolerance,
+        make: impl FnOnce(&Body) -> Result<crate::SampledDisplay>,
+    ) -> Result<std::sync::Arc<crate::SampledDisplay>> {
+        let key = t.key();
+        let find = |kept: &[((u64, u64), std::sync::Arc<crate::SampledDisplay>)]| kept.iter().find(|(k, _)| *k == key).map(|(_, m)| m.clone());
+        if let Some(made) = self.sampled.lock().ok().and_then(|kept| find(&kept)) {
+            return Ok(made);
+        }
+        let made = std::sync::Arc::new(make(&self.original)?);
+        let Ok(mut kept) = self.sampled.lock() else { return Ok(made) };
+        if let Some(first) = find(&kept) {
+            return Ok(first);
+        }
+        if kept.len() >= MEMO_MESHES {
+            kept.remove(0);
+        }
+        kept.push((key, made.clone()));
+        Ok(made)
     }
 }
 
@@ -2388,9 +2418,9 @@ impl Body {
     }
 
     /// The sampled display mesh at `t` ([`crate::SampledDisplay`]): drawn while the proved mesh
-    /// ([`Body::mesh`]) is made in the background, never read by a decision. An error for a body
-    /// that has none (a mesh body, one another kernel draws from its own triangles, a placed
-    /// copy): it is drawn from the mesh it has.
+    /// ([`Body::mesh`]) is made in the background, never read by a decision. A placed copy's is
+    /// its original's, moved, made once for every copy. An error for a body that has none (a mesh
+    /// body, one another kernel draws from its own triangles): it is drawn from the mesh it has.
     pub fn sampled_display(&self, t: &MeshTolerance) -> Result<crate::SampledDisplay> {
         crate::profile::timed(crate::profile::Kind::Tessellate, "sampled_display", || crate::sampled_display::make(self, t))
     }

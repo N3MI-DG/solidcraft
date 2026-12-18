@@ -11,7 +11,9 @@ use crate::ui_kit::StatusTip;
 /// What a body's row says about the flaws its import or partial repair noted in the part, and
 /// the faces its display leaves out (scx PF2907: a display plan can come back with faces it
 /// could not mesh, drawn as holes). `None` when neither has anything to say.
-pub(crate) fn body_tip(model: &Model, body: &ModelBody) -> Option<StatusTip> {
+/// `last_picture`: the view draws the body from its last picture, its present one not made
+/// ([`crate::viewport::shows_last_picture`]).
+pub(crate) fn body_tip(model: &Model, body: &ModelBody, last_picture: bool) -> Option<StatusTip> {
     let issues = import_defects::body_issues(model, body);
     let holes = body.display_holes();
     // PF5448: drawing never makes the proved display, so a body with no sampled display is not
@@ -22,6 +24,8 @@ pub(crate) fn body_tip(model: &Model, body: &ModelBody) -> Option<StatusTip> {
     }
     let warning = if !issues.is_empty() {
         tr!("browser.defect_body")
+    } else if not_drawn && last_picture {
+        tr!("browser.last_picture")
     } else if not_drawn {
         tr!("browser.not_drawn")
     } else {
@@ -83,12 +87,12 @@ mod tests {
         let mut model = Model::default();
         model.evaluate(&doc);
         let body = model.state().bodies[0].clone();
-        assert!(body_tip(&model, &body).is_none(), "a whole body says nothing");
+        assert!(body_tip(&model, &body, false).is_none(), "a whole body says nothing");
         let tolerance = solidcraft_engine::doc::kernel::display_tolerance(body.body.size());
         let drawn = solidcraft_engine::doc::kernel::with_last_display_face_refused_for_test(|| body.body.mesh(&tolerance));
         let last = body.body.face_count() - 1;
         assert!(drawn.is_ok_and(|m| !m.tri_face.contains(&(last as u32))), "the refused face is not drawn");
-        let tip = body_tip(&model, &body).expect("a body drawn with a hole says so");
+        let tip = body_tip(&model, &body, false).expect("a body drawn with a hole says so");
         assert_eq!(tip.head, body.name);
         assert_eq!(tip.warning.as_deref(), Some(&*tr!("browser.display_holes")));
         assert!(tip.tail.contains(&format!("face {last}: no triangles (")), "{}", tip.tail);
