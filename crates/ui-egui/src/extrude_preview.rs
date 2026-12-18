@@ -253,7 +253,8 @@ fn prepare(app: &SolveApp, inputs: &[Sel]) -> Option<Cached> {
             if selected.is_empty() {
                 continue;
             }
-            let mesh = body.mesh();
+            // The selected faces' triangles as the view draws them (PF5448).
+            let mesh = crate::viewport::drawn_mesh(app, body);
             for (triangle, face) in mesh.triangles.iter().zip(&mesh.tri_face) {
                 if let Some((index, _)) = selected.get(face) {
                     budget = budget.checked_sub(1)?;

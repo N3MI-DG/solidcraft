@@ -112,6 +112,9 @@ pub(super) struct Cache {
     colors: [Color32; 2],
     /// The interface language the defect tips are worded in.
     language: &'static str,
+    /// How the view's published scene showed the bodies when their rows were built
+    /// ([`crate::viewport::shown_generation`]): their not-drawn and last-picture warnings.
+    shown: u64,
     components: BTreeMap<u64, Component>,
     ids: BTreeMap<u64, usize>,
     /// The linked component that keeps an occurrence for its linked design, by the occurrence:
@@ -146,6 +149,7 @@ impl Cache {
             if self.root.name != name {
                 self.root.name = name;
             }
+            self.follow_shown(app);
             return;
         }
         self.components.clear();
@@ -179,6 +183,22 @@ impl Cache {
         self.sketch = app.session.active_sketch;
         self.colors = colors;
         self.language = language;
+        self.shown = crate::viewport::shown_generation(app);
+    }
+
+    /// PF5448: the view shows a body otherwise than when its row was built (a scene drew it from
+    /// its last picture, or not at all, or from its display again; another view's scene; a drag's
+    /// layer): every Bodies folder, at the top and in each placement, is built again.
+    fn follow_shown(&mut self, app: &SolveApp) {
+        let shown = crate::viewport::shown_generation(app);
+        if self.shown == shown {
+            return;
+        }
+        self.shown = shown;
+        self.root.folders[0] = None;
+        for node in self.occurrences.values_mut() {
+            node.folders[0] = None;
+        }
     }
 
     fn follow_body_rename(&mut self, app: &SolveApp, state: &Arc<ModelState>) -> bool {

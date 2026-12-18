@@ -11,16 +11,36 @@ use crate::ui_kit::StatusTip;
 /// What a body's row says about the flaws its import or partial repair noted in the part, and
 /// the faces its display leaves out (scx PF2907: a display plan can come back with faces it
 /// could not mesh, drawn as holes). `None` when neither has anything to say.
-pub(crate) fn body_tip(model: &Model, body: &ModelBody) -> Option<StatusTip> {
+/// `shown`: how the view's published scene shows the body ([`crate::viewport::shown_as`]).
+pub(crate) fn body_tip(model: &Model, body: &ModelBody, shown: crate::viewport::Shown) -> Option<StatusTip> {
     let issues = import_defects::body_issues(model, body);
     let holes = body.display_holes();
-    if issues.is_empty() && holes.is_empty() {
+    if issues.is_empty() && holes.is_empty() && shown == crate::viewport::Shown::Current {
         return None;
     }
-    let warning = if issues.is_empty() { tr!("browser.display_holes") } else { tr!("browser.defect_body") };
-    let mut tip = tip(&body.name, warning.to_string(), &issues);
+    let warning = body_warning(!issues.is_empty(), shown);
+    let mut tip = tip(&body.name, warning, &issues);
     with_holes(&mut tip, &holes);
     Some(tip)
+}
+
+/// The sentence a body's row warns with: the import's flaws, how the view shows it, or both
+/// (t2 1218u: an imported part with flaws that is not drawn now says both); else the faces its
+/// display leaves out. PF5448: drawing never makes the proved display, so a body the view
+/// shows with no display of its own now is drawn as it was, or not at all; its row says which.
+fn body_warning(flawed: bool, shown: crate::viewport::Shown) -> String {
+    use crate::viewport::Shown;
+    let display = match shown {
+        Shown::Current => None,
+        Shown::LastPicture => Some(tr!("browser.last_picture")),
+        Shown::Missing => Some(tr!("browser.not_drawn")),
+    };
+    match (flawed, display) {
+        (true, Some(display)) => format!("{}\n{display}", tr!("browser.defect_body")),
+        (true, None) => tr!("browser.defect_body").to_string(),
+        (false, Some(display)) => display.to_string(),
+        (false, None) => tr!("browser.display_holes").to_string(),
+    }
 }
 
 /// `tip` with a line for each face the body's display leaves out, after the import's notes,
@@ -74,15 +94,29 @@ mod tests {
         let mut model = Model::default();
         model.evaluate(&doc);
         let body = model.state().bodies[0].clone();
-        assert!(body_tip(&model, &body).is_none(), "a whole body says nothing");
+        assert!(body_tip(&model, &body, crate::viewport::Shown::Current).is_none(), "a whole body says nothing");
         let tolerance = solidcraft_engine::doc::kernel::display_tolerance(body.body.size());
         let drawn = solidcraft_engine::doc::kernel::with_last_display_face_refused_for_test(|| body.body.mesh(&tolerance));
         let last = body.body.face_count() - 1;
         assert!(drawn.is_ok_and(|m| !m.tri_face.contains(&(last as u32))), "the refused face is not drawn");
-        let tip = body_tip(&model, &body).expect("a body drawn with a hole says so");
+        let tip = body_tip(&model, &body, crate::viewport::Shown::Current).expect("a body drawn with a hole says so");
         assert_eq!(tip.head, body.name);
         assert_eq!(tip.warning.as_deref(), Some(&*tr!("browser.display_holes")));
         assert!(tip.tail.contains(&format!("face {last}: no triangles (")), "{}", tip.tail);
+    }
+
+    /// t2 1218u: a part whose import found flaws and that the view draws from its last picture,
+    /// or not at all, says both; each alone says only its own.
+    #[test]
+    fn a_flawed_import_not_drawn_now_says_both() {
+        use crate::viewport::Shown;
+        let flaw = tr!("browser.defect_body").to_string();
+        for (shown, display) in [(Shown::LastPicture, tr!("browser.last_picture")), (Shown::Missing, tr!("browser.not_drawn"))] {
+            assert_eq!(body_warning(true, shown), format!("{flaw}\n{display}"));
+            assert_eq!(body_warning(false, shown), display.to_string());
+        }
+        assert_eq!(body_warning(true, Shown::Current), flaw);
+        assert_eq!(body_warning(false, Shown::Current), tr!("browser.display_holes").to_string());
     }
 
     #[test]

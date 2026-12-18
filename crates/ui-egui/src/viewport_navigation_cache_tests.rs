@@ -48,6 +48,54 @@ fn body_rename_reuses_the_published_model_scene() {
         assert!(app.viewport.body_lines.lock().unwrap().contains_key(name));
         assert!(std::sync::Arc::ptr_eq(&app.session.world_state().unwrap().body(name).unwrap().mesh(), &mesh));
     }
+
+    // PF5448 (t2 1218u): a body the scene drew from its last picture keeps that record and that
+    // picture under its new name when the scene is reused (rename, undo, redo): its row warns and
+    // nothing of it is lit, even once its own display could be made, until a scene draws it.
+    let mut session = solidcraft_engine_app::session();
+    session.execute("parameters.change", &json!({"name": "w", "expression": "10 mm"})).unwrap();
+    session.execute("solid.box", &json!({"length": "w", "width": 10, "height": 10, "body_name": "Block"})).unwrap();
+    let mut app = SolveApp::new(session, crate::Services::default());
+    app.home.open = false;
+    app.set_origin_shown(false);
+    app.viewport.gpu =
+        Some(GpuTarget { format: egui_wgpu::wgpu::TextureFormat::Rgba8Unorm, depth: None, samples: 1, tess: false, oit: false, edges: false });
+    frame(&mut app, &ctx);
+    let body = |app: &SolveApp, name: &str| crate::open_meshing::session_world(&app.session).body(name).cloned().expect("the block");
+    assert_eq!(shown_as(&app, &body(&app, "Block")), Shown::Current);
+    let picture = drawn_mesh(&app, &body(&app, "Block"));
+    let room = solidcraft_engine::doc::no_room_for_tests();
+    app.run("parameters.change", json!({"name": "w", "expression": "14 mm"})).unwrap();
+    frame(&mut app, &ctx);
+    drop(room);
+    assert_eq!(shown_as(&app, &body(&app, "Block")), Shown::LastPicture, "put off: drawn from its last picture");
+    let builds = app.viewport.scenes_built;
+    let warning = Some(tr!("browser.last_picture").to_string());
+    for (command, params, name, gone) in [
+        ("body.rename", json!({"body": "Block", "name": "Plate"}), "Plate", "Block"),
+        ("edit.undo", json!({}), "Block", "Plate"),
+        ("edit.redo", json!({}), "Plate", "Block"),
+    ] {
+        app.run(command, params).unwrap();
+        frame(&mut app, &ctx);
+        assert_eq!(app.viewport.scenes_built, builds, "{command} rebuilt the model scene");
+        let b = body(&app, name);
+        assert_eq!(shown_as(&app, &b), Shown::LastPicture, "{command}: as the scene drew it");
+        assert!(std::sync::Arc::ptr_eq(&with_last_picture(&app, &b, None), &picture), "{command}: its last picture, under its new name");
+        assert!(app.viewport.last_drawn.lock().unwrap().get(gone).is_none(), "{command}: not under its old name");
+        assert_eq!(crate::browser::body_row_tip(&app, &b).and_then(|t| t.warning), warning, "{command}");
+        assert_eq!(tests::lit_over_none(&mut app, name), [0, 0, 0], "{command}: nothing of the last picture lit");
+    }
+    // A scene that draws its own display: the warning goes and it is lit.
+    app.viewport.key = 0;
+    frame(&mut app, &ctx);
+    assert!(app.viewport.scenes_built > builds);
+    let b = body(&app, "Plate");
+    assert_eq!(shown_as(&app, &b), Shown::Current);
+    assert!(crate::browser::body_row_tip(&app, &b).is_none());
+    assert!(tests::lit_over_none(&mut app, "Plate").iter().all(|n| *n > 0), "lit once drawn");
+    let size = drawn_mesh(&app, &b).bounds().size();
+    assert!((size.x - 14.0).abs() < 0.5, "its new mesh: {size:?}");
 }
 
 #[test]
@@ -854,17 +902,21 @@ fn the_display_is_sampled_and_its_row_ends_without_proving_whether_or_not_geomet
 
 /// Behaviour decision 37: a body whose sampled display does not end within its budget (held here
 /// for good, as scx was stuck on one) holds back neither the picture nor the meshing row: it is
-/// drawn once its proved display is made, the other body is drawn from its sampled display, and
+/// not drawn, and never drawn proved (PF5448: drawing never makes the proved display; its Browser
+/// row says it is not drawn), the other body is drawn from its sampled display, and
 /// both of the row's counts reach the end while the stuck one still runs. Its worker is counted
-/// while it runs, and no more are started past the limit.
+/// while it runs, and no more are started past the limit. Once it ends, what it made is kept and
+/// drawn (PF5448).
 #[test]
-fn a_body_whose_sampled_display_takes_past_its_budget_is_drawn_proved() {
+fn a_body_whose_sampled_display_takes_past_its_budget_is_not_drawn_proved() {
+    let _room = sampled_room_for_tests();
     let mut app = sampled_first_app();
     let world = crate::open_meshing::session_world(&app.session);
     let q = crate::prefs::drawn_quality(&app);
     let (block, sphere) = (&world.bodies[0], &world.bodies[1]);
     let held = solidcraft_engine::doc::hold_sampled_display_for_tests(sphere);
     let before = solidcraft_engine::doc::abandoned_sampled_displays();
+    let made_late = solidcraft_engine::doc::late_sampled_changed();
     // Ample for the box's sampled display on a loaded machine; the sphere's never ends.
     crate::open_meshing::with_sampled_budget(std::time::Duration::from_secs(10), || crate::open_meshing::start(&mut app, None));
     let row = |app: &SolveApp| crate::operations::current(app).into_iter().find(|r| r.key == "meshing");
@@ -878,9 +930,11 @@ fn a_body_whose_sampled_display_takes_past_its_budget_is_drawn_proved() {
     assert!(last.0 >= first.0 && last == (4, 4), "the row went to its end: {first:?} -> {last:?}");
     assert!(block.sampled_display_made(q).is_some(), "the other body drawn from its sampled display");
     assert!(sphere.sampled_display_made(q).is_none(), "the stuck one never kept one");
-    // Drawn from its proved display. The row ends once every body is drawn for good, before the
-    // reference mesh picks read is made (decision 42), so the reference mesh is not asked here.
-    assert!(sphere.plan_mesh_in_place_made(q), "it is drawn proved");
+    // Not drawn from its proved display (PF5448): no plan mesh is made for drawing, and the body
+    // is noted as not drawn. The row ends once every body is done, before the reference mesh
+    // picks read is made (decision 42), so the reference mesh is not asked here.
+    assert!(sphere.plan_mesh_in_place_at(q).is_none(), "it is not drawn proved");
+    assert!(sphere.not_drawn(q), "noted as not drawn");
     // Past its budget the stuck worker is left running, and counted.
     let began = std::time::Instant::now();
     while solidcraft_engine::doc::abandoned_sampled_displays() == before {
@@ -895,7 +949,13 @@ fn a_body_whose_sampled_display_takes_past_its_budget_is_drawn_proved() {
         assert!(began.elapsed().as_secs() < 60, "the stuck worker ends once let go");
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    assert!(sphere.sampled_display_made(q).is_none(), "and what it made late is not kept");
+    // PF5448: what it made late is kept, and the body drawn from it: its plan mesh is the
+    // sampled display's, nothing is proved for drawing, and the scene is built again.
+    let late = sphere.sampled_display_made(q).expect("what it made late is kept");
+    let (drawn, _) = sphere.plan_mesh_in_place_at(q).expect("drawn once it ended");
+    assert!(std::sync::Arc::ptr_eq(&drawn, late.drawing_mesh()), "from its sampled display");
+    assert!(!sphere.not_drawn(q));
+    assert!(solidcraft_engine::doc::late_sampled_changed() > made_late, "the scene is built again");
 }
 
 /// Behaviour decision 20: an upgrade the design has moved on from is dropped. The body changed
@@ -929,4 +989,63 @@ fn an_upgrade_for_a_body_changed_meanwhile_is_dropped() {
     assert!(!std::sync::Arc::ptr_eq(&drawn_sphere, &old_sphere.mesh()), "never from the upgrade made for the old sphere");
     let size = drawn_sphere.bounds().size();
     assert!((size.x - 18.0).abs() < 0.5, "drawn as it is now: {size:?}");
+}
+
+/// PF5448 (t2's probe 2): the last picture of a body is the last mesh actually drawn of it, from
+/// whichever path drew it (sampled display, refinement or plan), kept for the same body only
+/// (the same document and making feature under its name), moved with the body, and forgotten
+/// once the body is not shown.
+#[test]
+fn the_last_picture_is_the_last_one_drawn_of_the_same_body_where_it_stands() {
+    use std::sync::Arc;
+    let mut app = sampled_first_app();
+    let world = crate::open_meshing::session_world(&app.session);
+    let b = &world.bodies[0];
+    let mesh = |x: f64| {
+        let p = solidcraft_engine::kernel::api::Vec3::new(x, 0., 0.);
+        let positions = vec![p, solidcraft_engine::kernel::api::Vec3::new(x + 1., 0., 0.), solidcraft_engine::kernel::api::Vec3::new(x, 1., 0.)];
+        Arc::new(solidcraft_engine::geom::Mesh { positions, triangles: vec![[0, 1, 2]], ..Default::default() })
+    };
+    let (one, two, three) = (mesh(1.), mesh(2.), mesh(3.));
+    // A sampled display drawn, then none: the sampled one (was: the empty mesh).
+    assert!(Arc::ptr_eq(&with_last_picture(&app, b, Some(one.clone())), &one));
+    assert!(Arc::ptr_eq(&with_last_picture(&app, b, None), &one), "its last picture");
+    // A plan mesh, then a sampled display, then none: the sampled one (was: the plan mesh).
+    with_last_picture(&app, b, Some(two.clone()));
+    with_last_picture(&app, b, Some(three.clone()));
+    assert!(Arc::ptr_eq(&with_last_picture(&app, b, None), &three), "the last one drawn");
+    // Another body under the name (made by another feature): not drawn from this one's picture.
+    let mut other = b.clone();
+    other.feature += 1_000;
+    assert!(with_last_picture(&app, &other, None).triangles.is_empty(), "another body's picture is never drawn");
+    // The same body moved: its picture moves with it.
+    let mut moved = b.clone();
+    let mut up = solidcraft_engine::doc::IDENTITY;
+    up[3][2] = 7.;
+    let shift = solidcraft_engine::doc::mat_mul(&up, &b.support_frame());
+    moved.source_transform = shift.into();
+    let drawn = with_last_picture(&app, &moved, None);
+    assert_eq!(drawn.triangles, three.triangles);
+    for (was, now) in three.positions.iter().zip(&drawn.positions) {
+        assert!(now.dist(solidcraft_engine::kernel::api::Vec3::new(was.x, was.y, was.z + 7.)) < 1e-9, "moved with the body");
+    }
+    // Another document: nothing.
+    app.session.uid += 1;
+    assert!(with_last_picture(&app, b, None).triangles.is_empty(), "another document's picture is never drawn");
+    app.session.uid -= 1;
+    // A body no longer shown: forgotten when the scene is built.
+    with_last_picture(&app, &other, Some(two.clone()));
+    let mut gone = other.clone();
+    gone.name = "No such body".into();
+    app.viewport.last_drawn.lock().unwrap().insert(gone.name.clone(), LastDrawn {
+        session: app.session.uid,
+        feature: gone.feature,
+        identity: Arc::downgrade(&gone.display_identity()),
+        frame: gone.support_frame(),
+        mesh: two.clone(),
+        place: solidcraft_engine::doc::IDENTITY,
+    });
+    forget_last_pictures_gone(&app);
+    assert!(with_last_picture(&app, &gone, None).triangles.is_empty(), "a deleted body's picture goes");
+    assert!(!with_last_picture(&app, &other, None).triangles.is_empty(), "a shown body's stays");
 }

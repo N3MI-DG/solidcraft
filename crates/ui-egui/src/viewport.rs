@@ -102,6 +102,8 @@ pub(crate) struct ViewScenes {
     key: u64,
     key_base: u64,
     published: std::sync::Mutex<Option<PublishedBlocks>>,
+    /// How its scene showed each body ([`ViewportState::shown_as`]).
+    shown_as: std::sync::Mutex<PublishedShown>,
     lod: std::sync::Mutex<crate::display_lod::Lod>,
     lod_view: u64,
     lod_rest: CameraRest,
@@ -166,6 +168,7 @@ impl ViewScenes {
         std::mem::swap(&mut self.key, &mut vp.key);
         std::mem::swap(&mut self.key_base, &mut vp.key_base);
         std::mem::swap(&mut self.published, &mut vp.published);
+        std::mem::swap(&mut self.shown_as, &mut vp.shown_as);
         std::mem::swap(&mut self.lod, &mut vp.lod);
         std::mem::swap(&mut self.lod_view, &mut vp.lod_view);
         std::mem::swap(&mut self.lod_rest, &mut vp.lod_rest);
@@ -293,6 +296,13 @@ pub struct ViewportState {
     /// View-dependent display refinement (#1320): which bodies are drawn finer than the chosen
     /// display quality, and their refined plans.
     pub(crate) lod: std::sync::Mutex<crate::display_lod::Lod>,
+    /// The last picture drawn of each body ([`drawn_mesh`], [`LastDrawn`]): drawn again while its
+    /// new version has no sampled display to draw (PF5448: past its budget, or refused at every
+    /// quality), in place of its proved mesh, which drawing never makes.
+    last_drawn: std::sync::Mutex<std::collections::HashMap<String, LastDrawn>>,
+    /// How the last model scene showed each body it drew ([`Shown`], by name): the Browser's
+    /// warning and every face highlight follow it, not the body's cells now (PF5448).
+    shown_as: std::sync::Mutex<PublishedShown>,
     /// The view and model the refinement was last chosen for.
     lod_view: u64,
     /// Refinement waits for the camera to stop ([`REFINE_STILL_MS`]).
@@ -1461,6 +1471,8 @@ fn base_scene_key_with_names(
 ) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     app.ui.visual_style.hash(&mut h);
+    // A body drawn once its sampled display, left past its budget, ended (PF5448).
+    solidcraft_engine::doc::late_sampled_changed().hash(&mut h);
     app.preferences.vertex_markers.hash(&mut h);
     // The cached ground AO receiver and the ellipse share the selected ground plane.
     app.preferences.ground_shadow_follows_model.hash(&mut h);
@@ -2076,7 +2088,8 @@ pub(crate) fn isolate_ghost(app: &SolveApp, name: &str) -> Option<solidcraft_eng
 /// wireframe. A body with no edges to draw (a mesh imported without them) is drawn see-through
 /// instead, so it never vanishes. Its faces are not drawn, so they are not picked either.
 pub(crate) fn wire_ghost(app: &SolveApp, b: &solidcraft_engine::doc::ModelBody) -> bool {
-    isolate_ghost(app, &b.name) == Some(solidcraft_engine::schema::view_navigation::IsolateShow::Wireframe) && !b.mesh_in_place().0.edges.is_empty()
+    // The edges of the mesh it is drawn from (PF5448: never the proved mesh made to ask).
+    isolate_ghost(app, &b.name) == Some(solidcraft_engine::schema::view_navigation::IsolateShow::Wireframe) && !drawn_mesh(app, b).edges.is_empty()
 }
 
 /// Body `name` can be picked: shown, or drawn see-through or as edges because an Isolate hid it
@@ -2395,24 +2408,214 @@ fn shown_mesh(
 /// (#1320), the reference mesh at Normal display quality, else the plan's mesh at the chosen
 /// quality (finer or coarser faces and edges alike), falling back to the reference mesh when the
 /// body has no plan.
-fn drawn_mesh(app: &SolveApp, b: &solidcraft_engine::doc::ModelBody) -> std::sync::Arc<solidcraft_engine::geom::Mesh> {
+pub(crate) fn drawn_mesh(app: &SolveApp, b: &solidcraft_engine::doc::ModelBody) -> std::sync::Arc<solidcraft_engine::geom::Mesh> {
+    drawn_mesh_shown(app, b).0
+}
+
+/// [`drawn_mesh`], and how it shows `b` ([`Shown`]): from a display of its own now, from its
+/// last picture, or not at all.
+fn drawn_mesh_shown(app: &SolveApp, b: &solidcraft_engine::doc::ModelBody) -> (std::sync::Arc<solidcraft_engine::geom::Mesh>, Shown) {
     // Drawn from its sampled display (behaviour decision 20).
     if let Some(sampled) = sampled_drawing(app, b) {
-        return sampled.drawing_mesh().clone();
+        return picture_of(app, b, Some(sampled.drawing_mesh().clone()));
     }
     if crate::render_workspace::active(app) {
-        return b.mesh();
+        return (product_mesh(b), Shown::Current);
     }
     // A body a Thickness analysis colours: the mesh it measured, which the model draws.
     if let Some(map) = thickness_of(app, b) {
-        return map.mesh.clone();
+        return (map.mesh.clone(), Shown::Current);
     }
     if let Some((_, mesh)) = refined(app, b) {
-        return mesh;
+        return picture_of(app, b, Some(mesh));
     }
-    // The display plan's mesh, sampled (behaviour decision 42), at every quality; the reference
-    // mesh only for a body without a plan (a mesh body).
-    b.plan_mesh_at(crate::prefs::drawn_quality(app)).unwrap_or_else(|| b.mesh())
+    // The display plan's mesh, sampled (behaviour decision 42), at every quality; a mesh body's
+    // own triangles. Never the proved mesh (PF5448): a body with no sampled display (put off,
+    // past its budget, or refused at every quality) is drawn from its last picture, marked, else
+    // not drawn (its Browser row says so, [`crate::browser_defects`]).
+    let q = crate::prefs::drawn_quality(app);
+    picture_of(app, b, b.plan_mesh_at(q).or_else(|| b.drawing_mesh_made(q)))
+}
+
+/// How a model scene shows a body (PF5448). A body whose display is not made now (put off while
+/// other bodies' sampled displays run, past its budget, or refused at every quality) is never
+/// drawn proved in its place: it is drawn as it was, or not at all, and says so.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Shown {
+    /// From a display of its own now (or not drawn by the scene at all: hidden).
+    Current,
+    /// From the last picture drawn of it ([`LastDrawn`]): its Browser row says so, and those
+    /// triangles are not its faces now, so none of them is lit.
+    LastPicture,
+    /// Not drawn: no display of its own and no picture of it. Its Browser row says so.
+    Missing,
+}
+
+/// What the last model scene showed each body with ([`ViewportState::shown_as`]), and a number
+/// that changes whenever that changes (the Browser builds its body rows again). It is drawn from
+/// one count for every view, so a view switch (another view's record) changes it too.
+#[derive(Default)]
+pub(crate) struct PublishedShown {
+    generation: u64,
+    by_name: std::collections::HashMap<String, ShownAs>,
+}
+
+/// How a scene showed a body, and which version of the body it was (its display identity, held
+/// weakly): an edited body is not the one the scene showed.
+struct ShownAs {
+    shown: Shown,
+    identity: std::sync::Weak<dyn std::any::Any + Send + Sync>,
+}
+
+/// Note how a scene built from `drawn` (by name) showed them: every body, when it is the whole
+/// scene (`whole`), else only those (a drag's layer and the model beside it).
+fn note_shown(app: &SolveApp, drawn: Vec<(String, Shown, std::sync::Weak<dyn std::any::Any + Send + Sync>)>, whole: bool) {
+    let Ok(mut published) = app.viewport.shown_as.lock() else { return };
+    let was = if whole { std::mem::take(&mut published.by_name) } else { std::collections::HashMap::new() };
+    let mut changed = whole && was.len() != drawn.len();
+    for (name, shown, identity) in drawn {
+        // In a whole scene a body of another version counts as a change too: a row built for it
+        // before the scene drew it read how it would be drawn then, not how the scene shows it.
+        // A drag's layer (not whole) draws a preview of the body each frame: only how it is shown
+        // counts there, or the rows would be built again every frame of the drag.
+        let same = |e: &ShownAs| e.shown == shown && (!whole || e.identity.ptr_eq(&identity));
+        let before = if whole { was.get(&name).map(same) } else { published.by_name.get(&name).map(same) };
+        changed |= before != Some(true);
+        published.by_name.insert(name, ShownAs { shown, identity });
+    }
+    if changed {
+        published.generation = next_shown_generation();
+    }
+}
+
+/// A number no published record has had ([`PublishedShown::generation`]).
+fn next_shown_generation() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Moves whenever the published scene shows any body differently ([`Shown`]): the Browser's
+/// rows are built again (their not-drawn and last-picture warnings).
+pub(crate) fn shown_generation(app: &SolveApp) -> u64 {
+    app.viewport.shown_as.lock().map_or(0, |p| p.generation)
+}
+
+/// How the view shows `b` (PF5448): as the published model scene showed this version of it; a
+/// body not shown is [`Shown::Current`] (nothing of it is drawn to mistake); one shown but not
+/// in a published scene yet (an edit since, no scene without a GPU) as it would be drawn now.
+pub(crate) fn shown_as(app: &SolveApp, b: &solidcraft_engine::doc::ModelBody) -> Shown {
+    // Hidden since the scene was published: nothing of it is drawn, whatever the scene noted.
+    if !(app.body_drawn(&b.name) || isolate_ghost(app, &b.name).is_some()) {
+        return Shown::Current;
+    }
+    let identity = b.display_identity();
+    let published = app.viewport.shown_as.lock().ok().and_then(|p| {
+        p.by_name.get(&b.name).filter(|e| e.identity.upgrade().is_some_and(|i| std::sync::Arc::ptr_eq(&i, &identity))).map(|e| e.shown)
+    });
+    published.unwrap_or_else(|| drawn_mesh_shown(app, b).1)
+}
+
+/// The last picture drawn of a body ([`ViewportState::last_drawn`], by body name): whose it was
+/// (the session, the feature that made the body, and the body's display identity, held weakly),
+/// where it stood (its support frame), and its triangles: `mesh` moved by `place` in the world
+/// (an instance's shared mesh and its placement, not a moved copy of it).
+pub(crate) struct LastDrawn {
+    session: u64,
+    feature: u64,
+    identity: std::sync::Weak<dyn std::any::Any + Send + Sync>,
+    frame: solidcraft_engine::doc::Mat,
+    mesh: std::sync::Arc<solidcraft_engine::geom::Mesh>,
+    place: solidcraft_engine::doc::Mat,
+}
+
+/// What [`drawn_mesh`] draws `b` with when it has a display of its own now (`made`): that,
+/// noted as its last picture; else the last picture of the same body (the same session and
+/// making feature under its name: an edited body, not another one that took the name) moved to
+/// where the body now stands, marked ([`Shown::LastPicture`]); else nothing (its Browser row
+/// says it is not drawn). PF5448: never the proved mesh.
+#[cfg(test)]
+fn with_last_picture(
+    app: &SolveApp,
+    b: &solidcraft_engine::doc::ModelBody,
+    made: Option<std::sync::Arc<solidcraft_engine::geom::Mesh>>,
+) -> std::sync::Arc<solidcraft_engine::geom::Mesh> {
+    picture_of(app, b, made).0
+}
+
+/// [`with_last_picture`], and how it shows `b`.
+fn picture_of(
+    app: &SolveApp,
+    b: &solidcraft_engine::doc::ModelBody,
+    made: Option<std::sync::Arc<solidcraft_engine::geom::Mesh>>,
+) -> (std::sync::Arc<solidcraft_engine::geom::Mesh>, Shown) {
+    if let Some(mesh) = made {
+        note_drawn(app, b, &mesh, solidcraft_engine::doc::IDENTITY);
+        return (mesh, Shown::Current);
+    }
+    match app.viewport.last_drawn.lock().ok().and_then(|last| last_picture(app, &last, b)) {
+        Some(picture) => (picture, Shown::LastPicture),
+        None => (std::sync::Arc::default(), Shown::Missing),
+    }
+}
+
+/// Note `mesh` moved by `place` as the last picture drawn of `b` ([`LastDrawn`]): an instance
+/// keeps its shared mesh and placement, so no copy is moved until the picture is drawn.
+fn note_drawn(
+    app: &SolveApp,
+    b: &solidcraft_engine::doc::ModelBody,
+    mesh: &std::sync::Arc<solidcraft_engine::geom::Mesh>,
+    place: solidcraft_engine::doc::Mat,
+) {
+    let Ok(mut last) = app.viewport.last_drawn.lock() else { return };
+    let identity = b.display_identity();
+    let current = last.get(&b.name).is_some_and(|was| {
+        std::sync::Arc::ptr_eq(&was.mesh, mesh) && was.place == place && was.identity.upgrade().is_some_and(|i| std::sync::Arc::ptr_eq(&i, &identity))
+    });
+    if !current {
+        let identity = std::sync::Arc::downgrade(&identity);
+        let entry = LastDrawn { session: app.session.uid, feature: b.feature, identity, frame: b.support_frame(), mesh: mesh.clone(), place };
+        last.insert(b.name.clone(), entry);
+    }
+}
+
+/// The last picture of `b` in `last`, moved to where `b` stands, if it is `b`'s and `b` is
+/// shown: `None` for another session's, another feature's (a new body that took the name), a
+/// body the view does not show, or one that cannot be moved rigidly there.
+fn last_picture(
+    app: &SolveApp,
+    last: &std::collections::HashMap<String, LastDrawn>,
+    b: &solidcraft_engine::doc::ModelBody,
+) -> Option<std::sync::Arc<solidcraft_engine::geom::Mesh>> {
+    if !(app.body_drawn(&b.name) || isolate_ghost(app, &b.name).is_some()) {
+        return None;
+    }
+    let was = last.get(&b.name).filter(|was| was.session == app.session.uid && was.feature == b.feature)?;
+    let now = b.support_frame();
+    let to = if now == was.frame {
+        was.place
+    } else {
+        solidcraft_engine::doc::mat_mul(&solidcraft_engine::doc::mat_mul(&now, &solidcraft_engine::doc::mat_inverse(&was.frame)?), &was.place)
+    };
+    if to == solidcraft_engine::doc::IDENTITY {
+        return Some(was.mesh.clone());
+    }
+    let moved = solidcraft_engine::kernel::placed_mesh(&was.mesh, &to)?;
+    Some(std::sync::Arc::new(moved))
+}
+
+/// The mesh the Render workspace shows `b` with: the triangles its product image is made from
+/// (`solidcraft_engine::product_scene::extract`, the reference mesh), so the view, its picks and
+/// its outlines match the image. PF5448: a render input, as an export's mesh is, not the
+/// viewport's drawing; the image and this view move to the sampled display together, or not at
+/// all.
+fn product_mesh(b: &solidcraft_engine::doc::ModelBody) -> std::sync::Arc<solidcraft_engine::geom::Mesh> {
+    b.mesh() // PF5448 reference: render input
+}
+
+/// The mesh the preview draws `b` with ([`crate::preview::drawn_mesh`]: its drawing mesh at
+/// Normal quality), if made: asked on the window's thread, it makes nothing.
+fn preview_drawn_mesh(b: &solidcraft_engine::doc::ModelBody) -> std::sync::Arc<solidcraft_engine::geom::Mesh> {
+    b.drawing_mesh_made(solidcraft_engine::doc::display_quality::DisplayQuality::Normal).unwrap_or_default()
 }
 
 /// [`thickness_of`], for the tests of [`crate::thickness_job`].
@@ -3762,8 +3965,20 @@ fn make_shared_edges(mesh: &solidcraft_engine::geom::Mesh) -> std::sync::Arc<cra
 }
 
 /// The shared mesh `b`'s faces are drawn from and the move that places it ([`drawn_mesh`]
-/// without making the moved copy); `None` for a body drawn finer than its display quality.
+/// without making the moved copy); `None` for a body drawn finer than its display quality, or
+/// with no display plan (not drawn, or drawn as it was last).
 fn shared_mesh(
+    app: &SolveApp,
+    b: &solidcraft_engine::doc::ModelBody,
+) -> Option<(std::sync::Arc<solidcraft_engine::geom::Mesh>, solidcraft_engine::doc::Mat)> {
+    let shared = shared_mesh_made(app, b)?;
+    // Drawn as an instance: its last picture is the shared mesh where it places it (PF5448).
+    note_drawn(app, b, &shared.0, shared.1);
+    Some(shared)
+}
+
+/// [`shared_mesh`], not noted as the body's last picture.
+fn shared_mesh_made(
     app: &SolveApp,
     b: &solidcraft_engine::doc::ModelBody,
 ) -> Option<(std::sync::Arc<solidcraft_engine::geom::Mesh>, solidcraft_engine::doc::Mat)> {
@@ -3774,9 +3989,29 @@ fn shared_mesh(
         return None;
     }
     // The display plan's mesh, sampled (behaviour decision 42), at every quality: the reference
-    // mesh, proved for the model, is not drawn.
+    // mesh, proved for the model, is not drawn, but a mesh body's own triangles are. A body with
+    // no plan has none to share: [`drawn_mesh`] draws it (PF5448).
     let q = crate::prefs::drawn_quality(app);
-    Some(b.plan_mesh_in_place_at(q).unwrap_or_else(|| b.mesh_in_place()))
+    b.plan_mesh_in_place_at(q).or_else(|| b.draws_own_triangles().then(|| b.mesh_in_place()))
+}
+
+/// The tests that leave sampled displays running past their budget (each takes one of the
+/// [`solidcraft_engine::doc::MAX_ABANDONED`] places) run one at a time.
+#[cfg(test)]
+pub(crate) fn sampled_room_for_tests() -> std::sync::MutexGuard<'static, ()> {
+    static ROOM: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ROOM.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Forget the last pictures ([`LastDrawn`]) of bodies no longer shown (deleted, or hidden), and
+/// every one of another document (PF5448): a deleted body's picture is never drawn for one that takes its name later.
+fn forget_last_pictures_gone(app: &SolveApp) {
+    let world = crate::open_meshing::shown_world(app);
+    if let Ok(mut last) = app.viewport.last_drawn.lock() {
+        let names: std::collections::HashSet<&str> =
+            world.bodies.iter().map(|b| b.name.as_str()).filter(|name| app.body_drawn(name) || isolate_ghost(app, name).is_some()).collect();
+        last.retain(|name, was| was.session == app.session.uid && names.contains(name.as_str()));
+    }
 }
 
 /// Build the model scene (whose key is `key`) and hand it to the renderer, keeping it to fill in
@@ -3784,6 +4019,7 @@ fn shared_mesh(
 fn publish_model_scene(app: &mut SolveApp, key: u64) {
     // Levels made while it is built are filled in afterwards.
     let lods = app.viewport.mesh_lods.generation();
+    forget_last_pictures_gone(app);
     let (sc, published) = build_scene_published(app);
     if let Ok(mut last) = app.viewport.last_scene.lock() {
         *last = Some(sc.clone());
@@ -3863,11 +4099,17 @@ fn follow_body_rename(app: &mut SolveApp) -> Option<()> {
         let mut instances = app.viewport.instanced_at.try_lock().ok()?;
         let mut last = app.viewport.last_scene.try_lock().ok()?;
         let mut slot = app.viewport.slot.try_lock().ok()?;
+        // PF5448 (t2 1218u): how the scene showed each body and the last picture drawn of it go
+        // with the scene's triangles, or the new name would read as drawn from its own display.
+        let mut shown = app.viewport.shown_as.try_lock().ok()?;
+        let mut pictures = app.viewport.last_drawn.try_lock().ok()?;
         let scene = last.as_mut()?;
         for (old, new) in names {
             rename_key(&mut tris, old, new);
             rename_key(&mut lines, old, new);
             rename_key(&mut edges, old, new);
+            rename_key(&mut shown.by_name, old, new);
+            rename_key(&mut pictures, old, new);
             palette.rename_body(old, new);
         }
         for draw in published.blocks.iter_mut().flatten() {
@@ -4117,7 +4359,8 @@ fn section_outlines(sc: &mut GpuScene, app: &SolveApp, st: &solidcraft_engine::d
     for b in st.bodies.iter().filter(|b| app.body_drawn(&b.name)) {
         let display = app.display_opacity(&b.name);
         let col = if display < 1.0 { sc.color(at_display(c4(Tokens::view().text.gamma_multiply(0.9)), display)) } else { col };
-        let mesh = b.mesh();
+        // Cut through the mesh the body is drawn from (PF5448), so the outline meets its faces.
+        let mesh = drawn_mesh(app, b);
         let key = std::sync::Arc::as_ptr(&mesh) as usize;
         let index = match kept.remove(&key).filter(|(m, _)| std::sync::Arc::ptr_eq(m, &mesh)) {
             Some((_, index)) => index,
@@ -4278,6 +4521,8 @@ fn thin_edges(
     let key = crate::sketch_display::projection_key(&proj, pixels_per_point);
     let Ok(mut cache) = app.viewport.thin_edges.lock() else { return (0, Default::default()) };
     if !cache.world.as_ref().is_some_and(|cached| std::sync::Arc::ptr_eq(cached, world)) {
+        // A body not drawn yet has no box: worked out again next frame, until every body has one.
+        let undrawn = std::cell::Cell::new(false);
         cache.bounds = world
             .bodies
             .iter()
@@ -4286,12 +4531,13 @@ fn thin_edges(
                 if let Some(sampled) = sampled_drawing(app, body) {
                     return (body.name.clone(), solidcraft_engine::render::view_bounds(&sampled.drawing_mesh().bounds()), Mat4::IDENTITY);
                 }
-                plan_before_mesh(app, body);
-                let support_frame = body.support_frame();
-                if support_frame == solidcraft_engine::doc::IDENTITY && body.placed_definition().is_none() {
-                    return (body.name.clone(), solidcraft_engine::render::view_bounds(&body.mesh_bounds()), Mat4::IDENTITY);
+                // Else the mesh it is drawn from, in the world (PF5448: never the proved mesh made
+                // for its box).
+                let mesh = drawn_mesh(app, body);
+                if mesh.positions.is_empty() {
+                    undrawn.set(true);
                 }
-                let (mesh, placement) = body.mesh_in_place();
+                let (support_frame, placement) = (body.support_frame(), solidcraft_engine::doc::IDENTITY);
                 let (bounds, frame) = if placement == support_frame {
                     (solidcraft_engine::render::view_bounds(&mesh.bounds()), placement)
                 } else if let Some(inverse) = solidcraft_engine::doc::mat_inverse(&support_frame) {
@@ -4309,7 +4555,7 @@ fn thin_edges(
                 (body.name.clone(), bounds, Mat4(frame))
             })
             .collect();
-        cache.world = Some(world.clone());
+        cache.world = (!undrawn.get()).then(|| world.clone());
         cache.view = None;
     }
     // A moving camera keeps the mask it had: a body crossing the thin-edge size changes the scene
@@ -4441,6 +4687,8 @@ fn body_scene(
     // The whole scene's blocks' draws, in `sc.blocks` order, kept so a camera move patches the
     // blocks whose bodies' edges changed ([`patch_edge_steps`]).
     let mut published: Vec<Vec<BodyDraw>> = Vec::new();
+    // How this scene shows each body it draws (PF5448, [`note_shown`]).
+    let mut drawn_as = Vec::with_capacity(shown.len());
     let mut run: Vec<BodyDraw> = Vec::new();
     let mut run_key = std::collections::hash_map::DefaultHasher::new();
     // Bodies drawn from the same triangles more than once (a part placed by many occurrences)
@@ -4648,6 +4896,16 @@ fn body_scene(
         }
         // Only the markers ask where pieces of one edge run on, so only they work it out.
         let running_on = if markers { b.running_on() } else { Default::default() };
+        // An instance is drawn from a display made now; a body drawn from its own triangles may be
+        // drawn from its last picture, or not at all (PF5448). One on the GPU draws its plan.
+        let (own_mesh, shown_now) = match &instanced {
+            Some(_) => (None, Shown::Current),
+            None => {
+                let (mesh, shown_now) = drawn_mesh_shown(app, b);
+                (Some(mesh), if on_gpu { Shown::Current } else { shown_now })
+            }
+        };
+        drawn_as.push((b.name.clone(), shown_now, std::sync::Arc::downgrade(&b.display_identity())));
         let body = match instanced {
             Some((mesh, place)) => BodyDraw {
                 name,
@@ -4677,7 +4935,7 @@ fn body_scene(
             None => BodyDraw {
                 name,
                 id,
-                mesh: drawn_mesh(app, b),
+                mesh: own_mesh.unwrap_or_default(),
                 place: None,
                 face_colors,
                 body_color: slots.body,
@@ -4730,6 +4988,7 @@ fn body_scene(
         appearance.keys.retain(|name, _| names.contains(name.as_str()));
     }
     (sc.instanced, sc.instance_rows) = instances.finish(app, whole);
+    note_shown(app, drawn_as, whole);
     if whole && let Ok(mut m) = app.viewport.edge_placements.lock() {
         *m = edge_placements;
     }
@@ -10566,7 +10825,7 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
     // moves its bodies' triangles on the GPU from where the drag found them: those are built
     // where they stand.
     let dragged = drag_layer::dragged_names(app);
-    let gpu_lit = |b: &solidcraft_engine::doc::ModelBody| !dragged.contains(b.name.as_str());
+    let undragged = |b: &solidcraft_engine::doc::ModelBody| !dragged.contains(b.name.as_str());
     // Faces lit over the model use the triangles the model shows them with.
     let product = crate::render_workspace::active(app);
     let outlines = image_target_outlines(app);
@@ -10590,9 +10849,29 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
     // again at each change of the move, seconds a keystroke on a large assembly (#17804).
     let as_layer = crate::dialogs_move::drawn_as_layer(app);
     let lit_by_layer = |name: &str| as_layer && carry_name(name).is_some();
-    let base_shown = |b: &solidcraft_engine::doc::ModelBody| if product || previewing_joint { b.mesh() } else { shown_mesh(app, b, &active_bodies) };
+    // Render lights the product image's triangles ([`product_mesh`]); a joint's preview the ones it
+    // draws the bodies with ([`preview_drawn_mesh`]).
+    // PF5448: a body the published scene drew from its last picture, or not at all ([`shown_as`]),
+    // is never lit, its faces filled, outlined or ringed: those triangles are not its faces now.
+    let stale = |b: &solidcraft_engine::doc::ModelBody| !previewing_joint && !product && shown_as(app, b) != Shown::Current;
+    let gpu_lit = |b: &solidcraft_engine::doc::ModelBody| undragged(b) && !stale(b);
+    let base_shown = |b: &solidcraft_engine::doc::ModelBody| {
+        if previewing_joint {
+            preview_drawn_mesh(b)
+        } else if product {
+            product_mesh(b)
+        } else if stale(b) {
+            std::sync::Arc::default()
+        } else {
+            shown_mesh(app, b, &active_bodies)
+        }
+    };
     let shown = |b: &solidcraft_engine::doc::ModelBody| carried_mesh(carry(b), base_shown(b));
-    let drawn = |b: &solidcraft_engine::doc::ModelBody| carried_mesh(carry(b), if previewing_joint { b.mesh() } else { drawn_mesh(app, b) });
+    // The mesh a body's edges are lit on, as the model draws them (none for a stale one).
+    let drawn_here = |b: &solidcraft_engine::doc::ModelBody| if stale(b) { std::sync::Arc::default() } else { drawn_mesh(app, b) };
+    let drawn = |b: &solidcraft_engine::doc::ModelBody| {
+        if previewing_joint { carried_mesh(carry(b), preview_drawn_mesh(b)) } else { carried_mesh(carry(b), drawn_here(b)) }
+    };
     let items = app.highlighted();
     let sketches = selected_sketches(app, &items);
     let mut sel = Vec::new();
@@ -10849,7 +11128,7 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
     };
     for (body, face) in &app.viewport.refused_ring {
         let Some(b) = st.body(body).filter(|_| crate::viewport::body_shown(app, body)) else { continue };
-        ring(&mut sc, &shown(b), &drawn_mesh(app, b), *face, t.error, 1.0, 3.0);
+        ring(&mut sc, &shown(b), &drawn_here(b), *face, t.error, 1.0, 3.0);
     }
     // The member ends an open Endplate Connector editor would fit: the same ring in the
     // selection's colour, fainter than a pick. Their faces are numbered as the preview built the
@@ -10867,7 +11146,7 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
             Some(face)
         };
         if let Some(face) = face {
-            ring(&mut sc, &shown(b), &drawn_mesh(app, b), face, t.sel_edge, 0.7, 2.0);
+            ring(&mut sc, &shown(b), &drawn_here(b), face, t.sel_edge, 0.7, 2.0);
         }
     }
     // The hovered row or profile face stays visible through the covering body.
@@ -10997,7 +11276,7 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
             let Some(Ok(face)) = s.doc.print_face(&st, b) else { continue };
             let (r, g, bl) = body_rgb(app, &b.name);
             face_tris(&mut feedback, &shown(b), face.index, [mix(r, cap.r()), mix(g, cap.g()), mix(bl, cap.b()), 255], true);
-            let m = drawn_mesh(app, b);
+            let m = drawn_here(b);
             for (ei, e) in m.edges.iter().enumerate() {
                 if m.edge_pickable(ei) && m.edge_faces.get(ei).is_some_and(|fs| fs.iter().any(|f| *f as usize == face.index)) {
                     edge_lines(&mut feedback, e, outline, 2.0, &[]);
@@ -11124,7 +11403,7 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
                         }
                         // Its hidden edges, dimmed, only when the user asks for them.
                         if app.preferences.show_selected_hidden_edges && !replaced(name) {
-                            let m = drawn_mesh(app, b);
+                            let m = drawn_here(b);
                             let shared_style = crate::gpu::lit_line_style(selected_edge.hidden, (2.0f32 * 0.7).max(1.0), false);
                             match gpu_lit(b).then(|| selected_hidden_edges(app, b, selected_edge, 2.0)).flatten() {
                                 Some(hidden) if !m.display_only_edges => feedback.lit_edges.push(hidden),
@@ -12370,7 +12649,12 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
             // rebuilt, and the scene is not built again (a large assembly's whole scene costs a
             // frame). Anything else the key covers builds it.
             if !patch_edge_steps(app, key) {
+                let shown = shown_generation(app);
                 publish_model_scene(app, key);
+                if shown_generation(app) != shown {
+                    // A body shown otherwise (PF5448): the Browser's rows say so this frame.
+                    ui.ctx().request_repaint();
+                }
                 drag_layer::whole_scene_built(app);
             }
             app.viewport.build_ms = crate::now_ms() - t0;
@@ -20433,6 +20717,191 @@ mod tests {
         // With the part active, its other placements are drawn faded.
         app.run("component.activate", json!({"component":"root"})).unwrap();
         app
+    }
+
+    /// Everything the highlight lights (face fills, outlines, rings, lit instances and plans).
+    pub(super) fn lit_bytes(app: &SolveApp) -> usize {
+        let h = build_highlight(app).merged();
+        h.tris.len()
+            + h.open_tris.len()
+            + h.lines.len()
+            + h.hidden.len()
+            + h.xray.len()
+            + h.overlay.len()
+            + h.ink.len()
+            + h.hover_faces.len()
+            + h.instanced.len()
+            + h.selected_face_instanced.len()
+            + h.hover_face_instanced.len()
+            + h.selected_blocks.len()
+            + h.hover_blocks.len()
+            + h.selected_planned.len()
+            + h.hover_planned.len()
+    }
+
+    /// Publish the model scene, as a frame does.
+    fn publish(app: &mut SolveApp) {
+        let key = scene_key(app);
+        publish_model_scene(app, key);
+    }
+
+    /// How the highlight lights `name` picked as a face, as two faces, and hovered, over what it
+    /// lights with nothing picked or hovered: zero for each when nothing of it is lit.
+    pub(super) fn lit_over_none(app: &mut SolveApp, name: &str) -> [usize; 3] {
+        let face = |index| Sel::Face { body: name.to_string(), index, point: Vec3::ZERO };
+        app.session.selection.clear();
+        app.viewport.hover_bodies.clear();
+        let none = lit_bytes(app);
+        app.session.selection = vec![face(0)];
+        let one = lit_bytes(app);
+        app.session.selection = vec![face(0), face(1)];
+        let two = lit_bytes(app);
+        app.session.selection.clear();
+        app.viewport.hover_bodies = vec![name.to_string()];
+        let hovered = lit_bytes(app);
+        app.viewport.hover_bodies.clear();
+        [one - none.min(one), two - none.min(two), hovered - none.min(hovered)]
+    }
+
+    fn last_picture_tip() -> Option<String> {
+        Some(tr!("browser.last_picture").to_string())
+    }
+
+    /// PF5448 (t2 1218e): a visible body edited while its new sampled display is put off (both
+    /// places for displays past their budget taken: its cell never tried), then timed out (its
+    /// cell holds none), is drawn from its last picture as the published scene drew it: its
+    /// Browser row says so and nothing of it is lit, picked as a face, two faces or hovered, even
+    /// once the display could be made (the scene has not drawn it yet). Once the scene draws
+    /// its new display the warning goes and the new mesh is lit.
+    #[test]
+    fn an_edited_body_drawn_from_its_last_picture_is_marked_and_never_lit() {
+        let q_of = |app: &SolveApp| crate::prefs::drawn_quality(app);
+        let mut s = solidcraft_engine_app::session();
+        s.execute("solid.box", &json!({"length":10,"width":10,"height":10,"operation":"new"})).unwrap();
+        s.execute("parameters.change", &json!({"name":"r","expression":"6 mm"})).unwrap();
+        s.execute("solid.sphere", &json!({"center":[30,0,0],"radius":"r","operation":"new"})).unwrap();
+        let mut app = SolveApp::new(s, crate::Services::default());
+        app.home.open = false;
+        app.viewport.gpu =
+            Some(GpuTarget { format: egui_wgpu::wgpu::TextureFormat::Rgba8Unorm, depth: None, samples: 1, tess: false, oit: false, edges: false });
+        let q = q_of(&app);
+        let name = crate::open_meshing::session_world(&app.session).bodies[1].name.clone();
+        let now = |app: &SolveApp| crate::open_meshing::session_world(&app.session).body(&name).cloned().expect("the sphere");
+        // Put off before it was ever drawn: no picture of it, not drawn, and its row says so.
+        let room = solidcraft_engine::doc::no_room_for_tests();
+        publish(&mut app);
+        drop(room);
+        let first = now(&app);
+        assert_eq!(shown_as(&app, &first), Shown::Missing);
+        assert_eq!(crate::browser::body_row_tip(&app, &first).and_then(|t| t.warning), Some(tr!("browser.not_drawn").to_string()));
+        assert_eq!(lit_over_none(&mut app, &name), [0, 0, 0], "nothing drawn, nothing lit");
+        publish(&mut app);
+        assert_eq!(shown_as(&app, &first), Shown::Current);
+        assert!(crate::browser::body_row_tip(&app, &first).is_none());
+        assert!(lit_over_none(&mut app, &name).iter().all(|n| *n > 0), "drawn: lit");
+        let picture = drawn_mesh(&app, &first);
+
+        // Put off: no room, its new cell never tried.
+        let room = solidcraft_engine::doc::no_room_for_tests();
+        app.session.execute("parameters.change", &json!({"name":"r","expression":"7 mm"})).unwrap();
+        publish(&mut app);
+        let edited = now(&app);
+        assert!(!std::sync::Arc::ptr_eq(&edited.display_identity(), &first.display_identity()), "a new body");
+        assert!(!edited.not_drawn(q), "its cell is untouched: the body alone cannot tell");
+        drop(room);
+        // The display could be made now; the published scene still draws the last picture.
+        assert_eq!(shown_as(&app, &edited), Shown::LastPicture);
+        assert!(std::sync::Arc::ptr_eq(&with_last_picture(&app, &edited, None), &picture), "the last picture is the one drawn");
+        assert_eq!(crate::browser::body_row_tip(&app, &edited).and_then(|t| t.warning), last_picture_tip());
+        assert_eq!(lit_over_none(&mut app, &name), [0, 0, 0], "no face of the last picture lit");
+        publish(&mut app);
+        assert_eq!(shown_as(&app, &edited), Shown::Current, "drawn from its own display");
+        assert!(crate::browser::body_row_tip(&app, &edited).is_none(), "the warning goes");
+        assert!(lit_over_none(&mut app, &name).iter().all(|n| *n > 0), "lit again");
+        let second = drawn_mesh(&app, &edited);
+        assert!(!std::sync::Arc::ptr_eq(&second, &picture), "on its new mesh");
+
+        // Timed out: its cell holds none while its late try runs.
+        let _room = sampled_room_for_tests();
+        app.session.execute("parameters.change", &json!({"name":"r","expression":"8 mm"})).unwrap();
+        let late = now(&app);
+        let held = solidcraft_engine::doc::hold_sampled_display_for_tests(&late);
+        let changed = solidcraft_engine::doc::late_sampled_changed();
+        let _ = late.sampled_display_within(q, std::time::Duration::from_millis(50));
+        assert!(late.not_drawn(q), "timed out");
+        publish(&mut app);
+        assert_eq!(shown_as(&app, &late), Shown::LastPicture);
+        assert_eq!(crate::browser::body_row_tip(&app, &late).and_then(|t| t.warning), last_picture_tip());
+        assert_eq!(lit_over_none(&mut app, &name), [0, 0, 0], "no face of the last picture lit");
+        drop(held);
+        let began = std::time::Instant::now();
+        while solidcraft_engine::doc::late_sampled_changed() == changed || late.sampled_display_made(q).is_none() {
+            assert!(began.elapsed().as_secs() < 60, "its late try ends once let go");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        publish(&mut app);
+        assert_eq!(shown_as(&app, &late), Shown::Current);
+        assert!(crate::browser::body_row_tip(&app, &late).is_none(), "the warning goes");
+        assert!(lit_over_none(&mut app, &name).iter().all(|n| *n > 0), "lit again");
+        let size = drawn_mesh(&app, &late).bounds().size();
+        assert!((size.x - 16.0).abs() < 0.5, "the new mesh: {size:?}");
+    }
+
+    /// PF5448 (t2 1218e): a part placed twice is drawn as instances of its shared mesh, each
+    /// placement's last picture noted as that mesh and its placement (no moved copy made). Edited
+    /// while its new display is put off, each placement is drawn from its own last picture where
+    /// it stands, marked in the Browser and never lit; once drawn again, lit.
+    #[test]
+    fn a_placement_last_drawn_as_an_instance_is_drawn_from_that_picture_and_never_lit() {
+        let mut app = SolveApp::new(solidcraft_engine::Session::default(), crate::Services::default());
+        app.ui.ground_shadow = false;
+        app.set_origin_shown(false);
+        app.viewport.gpu =
+            Some(GpuTarget { format: egui_wgpu::wgpu::TextureFormat::Rgba8Unorm, depth: None, samples: 1, tess: false, oit: false, edges: false });
+        app.run("parameters.change", json!({"name":"w","expression":"10 mm"})).unwrap();
+        app.run("component.create", json!({"name":"Part"})).unwrap();
+        app.run("solid.box", json!({"length":"w","width":10,"height":10,"operation":"new"})).unwrap();
+        app.run("occurrence.copy", json!({"component":"Part","translate":[40,0,0]})).unwrap();
+        app.run("component.activate", json!({"component":"root"})).unwrap();
+        publish(&mut app);
+        let world = crate::open_meshing::session_world(&app.session);
+        assert_eq!(world.bodies.len(), 2, "two placements");
+        let names: Vec<String> = world.bodies.iter().map(|b| b.name.clone()).collect();
+        // Each placement's picture: the shared mesh and its placement, as the instance drew it.
+        let pictures: Vec<(std::sync::Arc<solidcraft_engine::geom::Mesh>, solidcraft_engine::doc::Mat)> = {
+            let last = app.viewport.last_drawn.lock().unwrap();
+            names.iter().map(|n| last.get(n).map(|l| (l.mesh.clone(), l.place)).expect("noted")).collect()
+        };
+        assert!(std::sync::Arc::ptr_eq(&pictures[0].0, &pictures[1].0), "one shared mesh");
+        assert!(pictures.iter().any(|(_, place)| *place != solidcraft_engine::doc::IDENTITY), "noted with its placement");
+        for b in &world.bodies {
+            assert_eq!(shown_as(&app, b), Shown::Current);
+        }
+        let before: Vec<[usize; 3]> = names.iter().map(|n| lit_over_none(&mut app, n)).collect();
+        let room = solidcraft_engine::doc::no_room_for_tests();
+        app.session.execute("parameters.change", &json!({"name":"w","expression":"14 mm"})).unwrap();
+        publish(&mut app);
+        drop(room);
+        let edited = crate::open_meshing::session_world(&app.session);
+        for (name, (mesh, place)) in names.iter().zip(&pictures) {
+            let b = edited.body(name).expect("still placed");
+            assert_eq!(shown_as(&app, b), Shown::LastPicture, "{name}");
+            let was = solidcraft_engine::kernel::placed_mesh(mesh, place).expect("rigid").bounds();
+            let drawn = with_last_picture(&app, b, None).bounds();
+            assert!(drawn.min.dist(was.min) < 1e-9 && drawn.max.dist(was.max) < 1e-9, "{name}: where it stood: {drawn:?} {was:?}");
+            assert_eq!(crate::browser::body_row_tip(&app, b).and_then(|t| t.warning), last_picture_tip(), "{name}");
+            assert_eq!(lit_over_none(&mut app, name), [0, 0, 0], "{name}: no face of the last picture lit");
+        }
+        publish(&mut app);
+        // A placement's faces are lit picked (a hovered placement is not lit here, before the
+        // edit as after it).
+        assert!(before.iter().all(|[one, two, _]| *one > 0 && *two > 0), "lit before the edit: {before:?}");
+        for (name, was) in names.iter().zip(&before) {
+            let b = edited.body(name).expect("still placed");
+            assert_eq!(shown_as(&app, b), Shown::Current, "{name}");
+            assert!(crate::browser::body_row_tip(&app, b).is_none(), "{name}: the warning goes");
+            assert_eq!(&lit_over_none(&mut app, name), was, "{name}: lit again as before the edit");
+        }
     }
 
     /// The edges of a part placed many times are simplified once for every copy (in the part's own
