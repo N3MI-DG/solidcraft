@@ -10,4 +10,6 @@
 # reach_from_middle, ported into crates/math) is main's own app geometry.
 # Round 27 (gate 1027): the ledger commit after merging c11 and the approved branches onto r988-onto-catchup;
 # the sites new against c11 are round 26's named debt (header) and c11's own cad-geom ports.
-7c4194aaf9
+# c13 (3c52d2d4a3): the merge commit; main's cad_geom::symmetry, copied into crates/math for main's
+# sketch canvas, is main's own app geometry.
+4efcb297d2
