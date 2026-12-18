@@ -2110,6 +2110,20 @@ pub fn loft_sheet_square_ends(
     open_sheet(made, &bases, sides.as_deref())
 }
 
+/// scx's refusal of [`lofted_sheet_space`]'s loft without rails in the app's words: more curves
+/// in all its sections than the skin takes is a size ([`KernelError::TooLarge`]), as the pin's
+/// `lofted_sheet_space` refuses it against `solidcore_ops::sweep::MAX_CURVES` (16384, scx's
+/// [`scx_make::loft::MAX_SECTION_CURVES`]); the rest as [`sheet_loft_error`].
+fn space_loft_error(e: scx_make::MakeError, count: usize) -> KernelError {
+    if let scx_make::MakeError::Loft(scx_make::loft::LoftError::Refused(scx_make::loft::LoftRefusal::TooManyCurves { count: curves })) = &e {
+        return KernelError::TooLarge(format!(
+            "a surface loft takes at most {} curves in all its sections and stations, this one has {curves}",
+            scx_make::loft::MAX_SECTION_CURVES
+        ));
+    }
+    sheet_loft_error(e, count)
+}
+
 /// scx's refusal of a sheet loft in the app's words.
 fn sheet_loft_error(e: scx_make::MakeError, count: usize) -> KernelError {
     if let scx_make::MakeError::Loft(scx_make::loft::LoftError::Refused(r)) = &e {
@@ -2121,12 +2135,28 @@ fn sheet_loft_error(e: scx_make::MakeError, count: usize) -> KernelError {
     make_error("surface loft", e)
 }
 
+/// The most pieces one section of [`lofted_sheet_space`] takes (the pin's
+/// `MAX_SPACE_SECTION_PIECES`, kernel-solidcore `surfaces.rs`).
+const MAX_SPACE_SECTION_PIECES: usize = 4096;
+
+/// A section of [`lofted_sheet_space`] of `n` pieces, checked as the pin's `open_space_sections`
+/// checks it: past [`MAX_SPACE_SECTION_PIECES`] a size the loft through the sections' own curves
+/// does not take ([`KernelError::TooLarge`], the pin's `too_many_pieces`), which a caller may
+/// build another way (the app blends such sections); none at all is invalid input.
+fn space_section_pieces(n: usize) -> Result<()> {
+    if n > MAX_SPACE_SECTION_PIECES {
+        return Err(KernelError::TooLarge(format!("a loft section takes at most {MAX_SPACE_SECTION_PIECES} pieces, this one has {n}")));
+    }
+    if n == 0 {
+        return Err(invalid("a loft section has no curves"));
+    }
+    Ok(())
+}
+
 /// A 3D sketch section's pieces as scx's patch sides, and whether each joins the one before it.
 fn space_sides(path: &crate::PointPath, joined: bool) -> Result<(Vec<scx_make::PatchSide>, Vec<bool>)> {
     let segs = path.segs_by_piece()?;
-    if segs.is_empty() || segs.len() > 4096 {
-        return Err(invalid("a loft section has no curves, or too many"));
-    }
+    space_section_pieces(segs.len())?;
     let mut sides = Vec::with_capacity(segs.len());
     for (s, _) in &segs {
         let c = crate::loft_rails::loft_curve(&crate::loft_rails::path_seg_nurbs(s)?)?;
@@ -2151,15 +2181,14 @@ fn lofted_sheet_space(sections: &[SpaceLoftSection], joins: Option<&[Vec<bool>]>
                     if !crate::build::frame_ok(plane) {
                         return Err(invalid("a loft section's frame is not finite and orthonormal"));
                     }
+                    space_section_pieces(segs.len())?;
                     check_chains(std::slice::from_ref(segs), "loft")?;
                     curves.push(chain_curves(plane, segs)?);
                     planes.push(Some(*plane));
                 }
                 SpaceLoftSection::Space(path) => {
                     let segs = path.segs()?;
-                    if segs.is_empty() || segs.len() > 4096 {
-                        return Err(invalid("a loft section has no curves, or too many"));
-                    }
+                    space_section_pieces(segs.len())?;
                     curves.push(segs.iter().map(|s| crate::loft_rails::loft_curve(&crate::loft_rails::path_seg_nurbs(s)?)).collect::<Result<Vec<_>>>()?);
                     planes.push(None);
                 }
@@ -2188,7 +2217,7 @@ fn lofted_sheet_space(sections: &[SpaceLoftSection], joins: Option<&[Vec<bool>]>
         return rails_space(&curves, &planes, rails, fit, &counts, sides.as_deref(), sections.len(), open.as_deref());
     }
     let (given, counts) = open_space_sections(sections, joins.filter(|j| !j.is_empty()))?;
-    let made = with_cx(|cx| scx_make::loft::loft_open_space(&given, cx)).map_err(|e| sheet_loft_error(e, sections.len()))?;
+    let made = with_cx(|cx| scx_make::loft::loft_open_space(&given, cx)).map_err(|e| space_loft_error(e, sections.len()))?;
     let sides = match sections.first() {
         Some(SpaceLoftSection::Planar { plane, segs }) if face => Some(first_section_sides(plane, segs, false)),
         _ => None,
@@ -2207,6 +2236,7 @@ fn open_space_sections(sections: &[SpaceLoftSection], joins: Option<&[Vec<bool>]
                 if !crate::build::frame_ok(plane) {
                     return Err(invalid("a loft section's frame is not finite and orthonormal"));
                 }
+                space_section_pieces(segs.len())?;
                 check_chains(std::slice::from_ref(segs), "loft")?;
                 if loft_section_closed(segs) {
                     return Err(KernelError::Failed("not supported yet: a closed section in a loft through 3D sketch curves".into()));
