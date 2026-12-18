@@ -16,7 +16,6 @@ crates/doc/src/eval.rs:tangent_face_chain solidcraft_kernel::tangent_face_chain_
 crates/doc/src/eval.rs:trim_to_body solidcraft_kernel::levels_along / solidcraft_kernel::bodies_touch | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/doc/src/eval_more.rs:rib_tool route::query::Query::ray + Body::classify_points | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/doc/src/eval_more.rs:rib_tool_normal route::query::Query::ray + Body::classify_points | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
-crates/doc/src/hole_reference.rs:reference_frame Body::{nearest_edge, edge_face_lists, face_plane, fire_ray} | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/doc/src/joints_edge.rs:edge_frame solidcraft_kernel::edge_middle, edge_end, Body::{edge_face_lists, nearest_edge, topology} | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/doc/src/joints_edge.rs:edge_snap solidcraft_kernel::edge_middle, edge_end, Body::{edge_face_lists, nearest_edge, topology} | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/doc/src/joints_edge.rs:nearest_edge solidcraft_kernel::edge_middle, edge_end, Body::{edge_face_lists, nearest_edge, topology} | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
