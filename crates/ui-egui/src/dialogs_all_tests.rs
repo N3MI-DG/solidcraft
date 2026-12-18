@@ -6228,7 +6228,8 @@ fn an_applied_parameter_hole_edit_keeps_following_the_automatic_drill() {
         let state = crate::open_meshing::session_world(&h.app.session);
         // The thread service's drill for M6 (ISO 2306).
         let drill = solidcraft_engine::doc::read_thread("M6").unwrap().tap_drill().unwrap();
-        let wall = solidcraft_engine::kernel::cylinder_face_at(&state.bodies[0].body, solidcraft_values::Vec3::new(10.0 + drill / 2.0, 10.0, 6.0)).unwrap();
+        let wall =
+            solidcraft_engine::kernel::cylinder_face_at(&state.bodies[0].body, solidcraft_values::Vec3::new(10.0 + drill / 2.0, 10.0, 6.0)).unwrap();
         assert!(wall.internal && (2.0 * wall.radius - drill).abs() < 1e-8);
         // The diagram derives the same drill, while the command retains the expression.
         let d = for_feature(&h.app, id, None).unwrap();

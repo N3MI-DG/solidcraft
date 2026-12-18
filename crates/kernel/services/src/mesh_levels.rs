@@ -90,7 +90,6 @@ fn plain(mesh: &TriMesh, error: f64) -> Level {
     }
 }
 
-
 /// Two triangles whose normals turn by more than this (cosine of 35°) meet at a crease, not on a
 /// curved surface: [`Level::smoothed`] keeps that edge sharp. A display mesh's neighbouring
 /// facets turn by 20° at most, so a curved face stays smooth.
@@ -131,19 +130,14 @@ impl Level {
         // A vector's direction, however short (the general `normalized` cuts off at 1e-9).
         let unit = |v: Vec3| {
             let length = dot(v, v).sqrt();
-            (length.is_finite() && length > 0.0)
-                .then(|| Vec3::new(v.x / length, v.y / length, v.z / length))
+            (length.is_finite() && length > 0.0).then(|| Vec3::new(v.x / length, v.y / length, v.z / length))
         };
         // Each triangle's corners, its area-weighted normal (twice its area long) and direction.
         let tris: Vec<Option<([Vec3; 3], Vec3, Vec3)>> = self
             .triangles
             .iter()
             .map(|t| {
-                let [a, b, c] = [
-                    *self.positions.get(t[0] as usize)?,
-                    *self.positions.get(t[1] as usize)?,
-                    *self.positions.get(t[2] as usize)?,
-                ];
+                let [a, b, c] = [*self.positions.get(t[0] as usize)?, *self.positions.get(t[1] as usize)?, *self.positions.get(t[2] as usize)?];
                 let n = cross(b - a, c - a);
                 Some(([a, b, c], n, unit(n)?))
             })
@@ -170,9 +164,7 @@ impl Level {
             }
             for (x, &(a, b, i)) in side.iter().enumerate() {
                 for &(_, _, j) in side.iter().skip(x + 1) {
-                    let (Some(Some((_, _, ui))), Some(Some((_, _, uj)))) =
-                        (tris.get(i), tris.get(j))
-                    else {
+                    let (Some(Some((_, _, ui))), Some(Some((_, _, uj)))) = (tris.get(i), tris.get(j)) else {
                         continue;
                     };
                     if dot(*ui, *uj) < CREASE_COS {

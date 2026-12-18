@@ -20,10 +20,10 @@
 //! normal) that bounds the floor, such as a ring's own cylinders: the prism runs on past that end
 //! and is kept within the floor's outline.
 
-use solidcraft_math::det::DetMath as _;
 use scx_blend::keep_edge as geo;
 use scx_num::vector3d::UnitVec3;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath as _;
 use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 
 use super::{Faces, closed, of_scx, over_body_alone, to_point, to_scx};

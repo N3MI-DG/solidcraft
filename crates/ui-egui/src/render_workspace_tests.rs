@@ -1,8 +1,8 @@
 use super::*;
 use crate::scenario::Harness;
-use solidcraft_math::det::DetMath;
 use egui::Color32;
 use solidcraft_engine::Session;
+use solidcraft_math::det::DetMath;
 
 #[test]
 fn scoped_render_projection_uses_pending_view_options_before_paint() {
@@ -6463,8 +6463,8 @@ fn render_workspace_product_pass_draws_only_requested_face_or_body_overlay() {
 
 #[test]
 fn render_workspace_pick_projection_matches_orthographic_and_custom_perspective_camera() {
-    use solidcraft_values::Vec3;
     use egui::{Event, Modifiers, PointerButton};
+    use solidcraft_values::Vec3;
     for fov in [0.0, 0.6, 1.1] {
         let mut app = nav_app(true, "fusion", crate::prefs::OrbitAround::ViewCentre);
         app.cam.fov = fov;

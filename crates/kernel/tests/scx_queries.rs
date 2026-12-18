@@ -6,10 +6,10 @@ use solidcraft_math::det::DetMath as _;
 use std::f64::consts::PI;
 use std::sync::Arc;
 
+use solidcraft_geom::prelude::*;
+use solidcraft_kernel::scx::{NAME, ScxKernel};
 use solidcraft_kernel::{Body, BoolOp, MeshTolerance, held_kernel};
 use solidcraft_kernel_api::Vec3;
-use solidcraft_kernel::scx::{NAME, ScxKernel};
-use solidcraft_geom::prelude::*;
 
 fn v(x: f64, y: f64, z: f64) -> Vec3 {
     Vec3::new(x, y, z)

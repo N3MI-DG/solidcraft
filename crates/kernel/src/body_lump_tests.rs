@@ -387,9 +387,8 @@ fn face_normal_at_points_out_of_the_material() {
 #[test]
 fn face_principal_curvatures_are_signed_by_the_outward_normal() {
     let near = |got: Option<[f64; 2]>, want: [f64; 2]| got.is_some_and(|[a, b]| (a - want[0]).abs() < 1e-12 && (b - want[1]).abs() < 1e-12);
-    let at = |body: &Body, p: Vec3| -> Vec<[f64; 2]> {
-        (0..body.face_count()).filter_map(|f| body.face_principal_curvatures_at(f, p).unwrap()).collect()
-    };
+    let at =
+        |body: &Body, p: Vec3| -> Vec<[f64; 2]> { (0..body.face_count()).filter_map(|f| body.face_principal_curvatures_at(f, p).unwrap()).collect() };
     let rod = crate::cylinder(Vec3::new(0.0, 0.0, -20.0), Vec3::Z, 5.0, 40.0).unwrap();
     let side = at(&rod, Vec3::new(5.0, 0.0, 0.0));
     assert!(side.len() == 1 && near(side.first().copied(), [0.2, 0.0]), "{side:?}");

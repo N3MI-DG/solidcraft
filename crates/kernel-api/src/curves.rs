@@ -19,4 +19,3 @@ pub struct CurveSample {
     /// `true` when the requested distance reached past the interval's end.
     pub past_end: bool,
 }
-

@@ -1,7 +1,7 @@
 use super::*;
-use solidcraft_math::det::DetMath;
 use solidcraft_derive::json;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::{Vec2, Vec3};
 use solidcraft_viewport::StandardView;
 

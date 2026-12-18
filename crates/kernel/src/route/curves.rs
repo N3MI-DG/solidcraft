@@ -26,7 +26,6 @@ pub use scx_nurbs::fit::FitSplineBounds;
 pub use scx_planar::wire3d::{CornerRefusal, round_corner};
 pub use solidcraft_kernel_api::curves::{CurveRefused, CurveSample};
 
-
 /// Where two free curves cross ([`crossings`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Crossing {
@@ -211,11 +210,7 @@ pub fn crossings(a: &Curve, b: &Curve, along: Option<[f64; 3]>, tolerance: f64) 
         let res = Resolution::new(Length::from_mm(tolerance)).ok_or_else(|| refused("a tolerance that is not above 0"))?;
         let seen = crate::scx::with_cx(|cx| scx_hlr::crossings_along(a, ra, b, rb, d, res, cx)).map_err(refused)?;
         let middle = |t: [f64; 2]| 0.5 * (t[0] + t[1]);
-        return Ok(seen
-            .meets
-            .into_iter()
-            .map(|m| Crossing { a: middle(m.a), b: middle(m.b), on_a: arr(m.on_a), on_b: arr(m.on_b) })
-            .collect());
+        return Ok(seen.meets.into_iter().map(|m| Crossing { a: middle(m.a), b: middle(m.b), on_a: arr(m.on_a), on_b: arr(m.on_b) }).collect());
     }
     let (mut budget, stop) = work();
     let met = a.meetings(ra, b, rb, tolerance, &mut budget, &stop).map_err(refused)?;
@@ -289,7 +284,8 @@ pub fn arc_nearest_ray(arc: &Curve, end: f64, origin: [f64; 3], direction: [f64;
 /// `None` for a curve with no ends.
 pub fn closest_to_ray(curve: &Curve, origin: [f64; 3], direction: [f64; 3], tolerance: f64) -> Result<Option<RayNearest>, CurveRefused> {
     let Some(range) = own_range(curve) else { return Ok(None) };
-    let ray = scx_curve::Line::new(Point3::new(origin[0], origin[1], origin[2]), XVec3::new(direction[0], direction[1], direction[2])).map_err(refused)?;
+    let ray =
+        scx_curve::Line::new(Point3::new(origin[0], origin[1], origin[2]), XVec3::new(direction[0], direction[1], direction[2])).map_err(refused)?;
     let tol = if tolerance.is_finite() && tolerance > 0.0 { tolerance } else { ZONE };
     let (mut budget, stop) = work();
     curve.nearest_to_ray(range, &ray, tol, &mut budget, &stop).map(Some).map_err(refused)
@@ -420,8 +416,7 @@ pub fn ellipse_in_plane(center: [f64; 3], major_end: [f64; 3], normal: [f64; 3],
     let major = Point3::new(major_end[0], major_end[1], major_end[2]) - c;
     let frame = Frame::new(c, XVec3::new(normal[0], normal[1], normal[2]), major)
         .ok_or_else(|| CurveRefused("the ellipse's centre, normal or major axis is not usable".into()))?;
-    let ellipse =
-        scx_curve::Ellipse::new(frame, Length::from_mm(major.length()), Length::from_mm(minor_radius), Sense::Forward).map_err(refused)?;
+    let ellipse = scx_curve::Ellipse::new(frame, Length::from_mm(major.length()), Length::from_mm(minor_radius), Sense::Forward).map_err(refused)?;
     Ok(Curve::Ellipse(ellipse))
 }
 
@@ -494,8 +489,11 @@ pub struct EllipseClosest {
 pub fn ellipse_closest(ellipse: &Curve, range: [f64; 2], target: &EllipseTarget) -> Result<EllipseClosest, CurveRefused> {
     let _ = (ellipse, range, target);
     Err(CurveRefused(
-        crate::scx::gaps::unported(crate::scx::gaps::Gap::Helper, "the certified closest points of an ellipse and a point, line, arc, plane or ellipse")
-            .to_string(),
+        crate::scx::gaps::unported(
+            crate::scx::gaps::Gap::Helper,
+            "the certified closest points of an ellipse and a point, line, arc, plane or ellipse",
+        )
+        .to_string(),
     ))
 }
 
@@ -600,14 +598,7 @@ pub fn natural_spans(p: &[Vec2]) -> Result<Vec<(Vec2, Vec2, Vec2, Vec2)>, CurveR
 /// Exact closest point on a non-rational planar B-spline, with its active basis and unit left
 /// normal; `None` for rational splines or invalid inputs.
 #[must_use]
-pub fn bspline_closest(
-    ctrl: &[Vec2],
-    degree: u8,
-    periodic: bool,
-    knots: Option<&[f64]>,
-    weights: Option<&[f64]>,
-    q: Vec2,
-) -> Option<PlanarClosest> {
+pub fn bspline_closest(ctrl: &[Vec2], degree: u8, periodic: bool, knots: Option<&[f64]>, weights: Option<&[f64]>, q: Vec2) -> Option<PlanarClosest> {
     use scx_curve::planar_closest::SplineKnots;
     let knots = match (knots, periodic) {
         (Some(k), _) => SplineKnots::Given(k),
@@ -747,7 +738,8 @@ pub fn planar_meets(a: &Seg2, b: &Seg2) -> Result<PlanarMeets, CurveRefused> {
     if let Some(found) = arcs_of_one_circle(a, b) {
         return Ok(found);
     }
-    let (pa, pb) = (cross_parts(a).ok_or_else(|| refused("a piece scx does not cross"))?, cross_parts(b).ok_or_else(|| refused("a piece scx does not cross"))?);
+    let (pa, pb) =
+        (cross_parts(a).ok_or_else(|| refused("a piece scx does not cross"))?, cross_parts(b).ok_or_else(|| refused("a piece scx does not cross"))?);
     let res = Resolution::DEFAULT;
     let (mut budget, stop) = work();
     let mut out = PlanarMeets::default();
@@ -779,7 +771,13 @@ pub fn planar_meets(a: &Seg2, b: &Seg2) -> Result<PlanarMeets, CurveRefused> {
 
 /// Two cubics on one line, which scx's certified crossings leave pending: where scx's curve
 /// meetings say they meet (`Curve::meetings`, within the zone), and whether they share a stretch.
-fn cubics_on_one_line(p: &[Vec2; 4], q: &[Vec2; 4], out: &mut PlanarMeets, budget: &mut crate::scx::WorkBudget, stop: &crate::scx::CallStop) -> Result<(), CurveRefused> {
+fn cubics_on_one_line(
+    p: &[Vec2; 4],
+    q: &[Vec2; 4],
+    out: &mut PlanarMeets,
+    budget: &mut crate::scx::WorkBudget,
+    stop: &crate::scx::CallStop,
+) -> Result<(), CurveRefused> {
     let (cp, cq) = (cubic_curve(p)?, cubic_curve(q)?);
     let unit = extent([0.0, 1.0])?;
     let met = cp.meetings(unit, &cq, unit, ZONE, budget, stop).map_err(refused)?;
@@ -812,7 +810,8 @@ fn arcs_of_one_circle(a: &Seg2, b: &Seg2) -> Option<PlanarMeets> {
         let along = if along > std::f64::consts::TAU - slack { along - std::f64::consts::TAU } else { along };
         (along >= -slack && along <= sweep.abs() + slack).then(|| (along / sweep.abs()).clamp(0.0, 1.0))
     };
-    let overlap = on(sb, wb, rb, sa + 0.5 * wa).is_some_and(|f| f > 0.0 && f < 1.0) || on(sa, wa, ra, sb + 0.5 * wb).is_some_and(|f| f > 0.0 && f < 1.0);
+    let overlap =
+        on(sb, wb, rb, sa + 0.5 * wa).is_some_and(|f| f > 0.0 && f < 1.0) || on(sa, wa, ra, sb + 0.5 * wb).is_some_and(|f| f > 0.0 && f < 1.0);
     let mut out = PlanarMeets { meets: Vec::new(), overlap };
     let point = |t: f64| Vec2::new(ca.x + ra * t.det_cos(), ca.y + ra * t.det_sin());
     for (ta, angle) in [(0.0, sa), (1.0, sa + wa)] {
@@ -1195,11 +1194,5 @@ pub struct EllipseArc {
 pub fn conic_ellipse_arc(a: Vec2, apex: Vec2, b: Vec2, w: f64) -> Option<EllipseArc> {
     let p = |v: Vec2| Point2::new(v.x, v.y);
     let e = scx_planar::conic_ellipse(p(a), p(apex), p(b), w)?;
-    Some(EllipseArc {
-        center: Vec2::new(e.centre.x, e.centre.y),
-        major: Vec2::new(e.major.x, e.major.y),
-        ratio: e.ratio,
-        start: e.start,
-        end: e.end,
-    })
+    Some(EllipseArc { center: Vec2::new(e.centre.x, e.centre.y), major: Vec2::new(e.major.x, e.major.y), ratio: e.ratio, start: e.start, end: e.end })
 }

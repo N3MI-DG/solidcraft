@@ -2,7 +2,6 @@
 //! open sections of a blend to turn round so that each runs the way the one before it does.
 //! Plain numbers in and out.
 
-
 /// One station of a blend's cross-section: its point and how the blend leaves it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct BlendFrame {
@@ -33,4 +32,3 @@ pub enum TurnRefusal {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
 pub struct FramesRefused(pub String);
-

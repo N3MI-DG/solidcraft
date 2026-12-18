@@ -30,15 +30,15 @@
 
 use std::borrow::Cow;
 
-use solidcraft_values::Vec2;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 use solidcraft_doc::Expr;
 use solidcraft_geom::prelude::*;
-use solidcraft_values::Vec3;
 use solidcraft_sketch::PatternAlignment;
+use solidcraft_values::Vec2;
+use solidcraft_values::Vec3;
 
 use super::check::whole;
 use super::motion::require;

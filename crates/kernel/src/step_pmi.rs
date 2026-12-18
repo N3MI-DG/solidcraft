@@ -8,7 +8,6 @@
 // scx yet (Gap::StepPmi).
 #![allow(dead_code)]
 
-
 /// A face the export wrote: input body index and the body's record face index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PmiFace {
@@ -277,5 +276,9 @@ pub struct ReadPmi {
 /// The unported refusal.
 pub fn step_read_pmi(text: &str, bodies: &[crate::ImportedBody]) -> crate::Result<ReadPmi> {
     let _ = (text, bodies);
-    Err(crate::scx::gaps::unported(crate::scx::gaps::Gap::StepPmi, "reading AP242 semantic PMI (datums, geometric tolerances, dimensions) from a STEP file").into())
+    Err(crate::scx::gaps::unported(
+        crate::scx::gaps::Gap::StepPmi,
+        "reading AP242 semantic PMI (datums, geometric tolerances, dimensions) from a STEP file",
+    )
+    .into())
 }

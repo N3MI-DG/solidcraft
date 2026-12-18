@@ -1443,8 +1443,8 @@ pub fn capture_profile_selection(ss: &SolvedSketch, indices: &[usize]) -> Result
 mod tests {
     #![allow(clippy::unwrap_used, clippy::panic)]
     use super::*;
-    use solidcraft_math::det::DetMath;
     use serde_json::json;
+    use solidcraft_math::det::DetMath;
     use solidcraft_sketch::{Sketch, find_profiles, solve};
     use solidcraft_values::{Plane, Vec2};
 

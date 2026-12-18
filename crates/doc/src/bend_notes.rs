@@ -6,9 +6,9 @@
 //!
 //! When the face is gone the note is kept and reads lost (✕) where it last stood (§5.1).
 
-use solidcraft_values::Vec3;
 use serde::{Deserialize, Serialize};
 use solidcraft_feature_sheet_metal::flat::{round_axis, same_axis};
+use solidcraft_values::Vec3;
 
 use crate::Document;
 use crate::eval::{Model, ModelState};

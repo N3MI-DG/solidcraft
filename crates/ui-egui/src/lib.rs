@@ -536,6 +536,8 @@ mod touch_keyboard;
 use solidcraft_ui_intent as ui_intent;
 pub use solidcraft_ui_kit as ui_kit;
 #[cfg(test)]
+mod drawing_guard_tests;
+#[cfg(test)]
 mod ui_kit_guard_tests;
 pub mod update;
 #[cfg(feature = "usage-stats")]

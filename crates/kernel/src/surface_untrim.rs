@@ -11,8 +11,8 @@
 
 use scx_brep::FaceId;
 use scx_brep::UvSide;
-use scx_num::vector2d::Point2;
 use scx_local::{Holes, LoopId, Untrim};
+use scx_num::vector2d::Point2;
 use solidcraft_values::Vec3;
 
 use crate::body::Body;
@@ -111,7 +111,9 @@ fn nearest_hole(brep: &scx_brep::Brep, face: FaceId, p: Vec3) -> Result<Option<(
     let mut best: Option<(usize, f64)> = None;
     for (k, lp) in f.loops().enumerate().skip(1) {
         for u in lp.uses() {
-            let d = scx_bodyq::edge_distance(brep, u.edge().id(), point([p.x, p.y, p.z]), &mut budget, &stop).map_err(|e| failed("a hole's distance", e))?.mm();
+            let d = scx_bodyq::edge_distance(brep, u.edge().id(), point([p.x, p.y, p.z]), &mut budget, &stop)
+                .map_err(|e| failed("a hole's distance", e))?
+                .mm();
             if best.is_none_or(|(_, b)| d < b) {
                 best = Some((k, d));
             }
@@ -146,8 +148,8 @@ pub(crate) fn face_point(body: &Body, face: usize) -> Result<Vec3> {
 mod tests {
     use super::*;
     use crate::{extrude, measure};
-    use solidcraft_math::det::DetMath;
     use solidcraft_geom::prelude::*;
+    use solidcraft_math::det::DetMath;
     use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2};
     use std::f64::consts::PI;
 

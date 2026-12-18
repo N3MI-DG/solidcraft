@@ -6,8 +6,8 @@
 //! names. This reader neither installs a pattern library nor generates hatch geometry.
 
 use solidcraft_doc::drawing::hatch::{Invalid, LineFamily, MAX_DASHES, Pattern};
-use solidcraft_values::Vec2;
 use solidcraft_kernel::hatch::MAX_FAMILIES;
+use solidcraft_values::Vec2;
 
 use crate::{IoError, Result};
 

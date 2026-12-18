@@ -1,5 +1,5 @@
-use solidcraft_math::det::DetMath;
 use solidcraft_derive::json;
+use solidcraft_math::det::DetMath;
 
 use super::{AnalysisParams, OverhangParams, OverhangReportParams};
 use crate::Session;

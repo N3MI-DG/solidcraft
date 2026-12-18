@@ -11,7 +11,6 @@
 
 use std::sync::Arc;
 
-use solidcraft_values::Vec2;
 use serde_json::Value;
 use solidcraft_doc::drawing::table::{Corner, Kind, MassFormat, PartsList, Place, SheetTable};
 use solidcraft_doc::drawing::{Drawing, OnSheet, SheetComponent};
@@ -20,6 +19,7 @@ use solidcraft_geom::Aabb2;
 use solidcraft_geom::cell::Warning;
 use solidcraft_geom::table::BALLOONED;
 use solidcraft_sketch::PaperFonts;
+use solidcraft_values::Vec2;
 
 use super::CommandSpec;
 use crate::drawing_scene::sheet_id;

@@ -59,8 +59,7 @@ impl RoundBody for Brep {
     }
     fn round_axis(&self, face: usize) -> Option<(Vec3, Vec3)> {
         let f = self.faces.get(face)?;
-        (f.radius.is_finite() && f.radius > 0.0)
-            .then(|| (Vec3::from(f.frame.origin), Vec3::from(f.frame.x_axis).cross(Vec3::from(f.frame.y_axis))))
+        (f.radius.is_finite() && f.radius > 0.0).then(|| (Vec3::from(f.frame.origin), Vec3::from(f.frame.x_axis).cross(Vec3::from(f.frame.y_axis))))
     }
     fn edge_uses(&self, face: usize) -> Vec<(usize, usize)> {
         let mut uses: BTreeMap<usize, usize> = BTreeMap::new();
@@ -105,7 +104,8 @@ fn add_round(b: &mut Brep, x0: f64, x1: f64, r: f64, sweep: f64) {
     b.vertices.extend([at(x0, 0.0), at(x0, sweep), at(x1, 0.0), at(x1, sweep)]);
     let rim = |x: f64| Curve::Circle { frame: frame([x, 0.0, 0.0]), radius: r };
     let (low, high) = if whole { ([v, v], [v + 2, v + 2]) } else { ([v, v + 1], [v + 2, v + 3]) };
-    let mut edges = vec![edge(rim(x0), [0.0, sweep.min(TAU)], low), edge(rim(x1), [0.0, sweep.min(TAU)], high), edge(Curve::Line, [0.0, 1.0], [v, v + 2])];
+    let mut edges =
+        vec![edge(rim(x0), [0.0, sweep.min(TAU)], low), edge(rim(x1), [0.0, sweep.min(TAU)], high), edge(Curve::Line, [0.0, 1.0], [v, v + 2])];
     let loop_edges = if whole {
         vec![e, e + 2, e + 1, e + 2]
     } else {

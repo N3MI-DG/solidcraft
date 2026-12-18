@@ -6,4 +6,3 @@
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
 pub struct StepRefused(pub String);
-

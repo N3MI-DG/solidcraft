@@ -2,11 +2,10 @@
 //! inputs (geometry picked in the viewport, never typed), then runs its command; it never
 //! changes the design itself. Things selected before the command starts become its input.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_engine::geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::hash::{Hash, Hasher};
 
-pub(crate) use solidcraft_values::Vec3;
 use serde_json::{Map, Value, json};
 use solidcraft_engine::Sel;
 use solidcraft_engine::Session;
@@ -16,6 +15,7 @@ use solidcraft_engine::doc::{
     PlaneRef, ProfileSel, ThinSide,
 };
 use solidcraft_engine::geom::Aabb3;
+pub(crate) use solidcraft_values::Vec3;
 
 use crate::SolveApp;
 use crate::selection::{
@@ -6986,7 +6986,11 @@ pub(crate) fn resolve_sel_body_names(doc: &solidcraft_engine::doc::Document, st:
 
 /// The cells a set of tool bodies makes: each region inside some of them and outside the rest,
 /// as a point inside it and which tools hold it. Found by sampling a grid over the tools.
-pub(crate) fn fill_cells(st: &solidcraft_engine::doc::ModelState, tools: &[String], planes: &[(String, solidcraft_values::Plane)]) -> Vec<(Vec3, String)> {
+pub(crate) fn fill_cells(
+    st: &solidcraft_engine::doc::ModelState,
+    tools: &[String],
+    planes: &[(String, solidcraft_values::Plane)],
+) -> Vec<(Vec3, String)> {
     let bodies: Vec<_> = tools.iter().filter_map(|n| st.body(n).map(|b| (n.clone(), b.mesh()))).take(16).collect();
     if bodies.is_empty() {
         return Vec::new();

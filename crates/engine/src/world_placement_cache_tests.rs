@@ -1,10 +1,10 @@
 //! Placement-cache changes must retain physical picking, pending positions and named joints.
 use crate::Session;
-use solidcraft_math::det::DetMath;
-use solidcraft_values::Vec3;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
+use solidcraft_values::Vec3;
 use std::sync::Arc;
 
 fn run(session: &mut Session, command: &str, params: Value) -> Value {

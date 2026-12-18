@@ -1,11 +1,11 @@
-use solidcraft_math::det::DetMath;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 
-use solidcraft_values::Vec3;
 use solidcraft_doc::kernel::{Body, EdgeInfo};
 use solidcraft_doc::{ModelBody, ModelState};
+use solidcraft_values::Vec3;
 use std::cell::Cell;
 
 use super::{edge_floor, edge_mid};
@@ -4456,12 +4456,7 @@ fn knife_edge_part() -> Session {
 /// the concave arc). It holds to about 1e-3 of what a blend removes here; the bounds below are
 /// about twice what each test reads.
 fn planned(s: &Session) -> f64 {
-    s.model
-        .state()
-        .bodies
-        .iter()
-        .map(|b| b.body.mesh(&solidcraft_kernel::MeshTolerance::chord(2e-4)).unwrap().measure().volume)
-        .sum()
+    s.model.state().bodies.iter().map(|b| b.body.mesh(&solidcraft_kernel::MeshTolerance::chord(2e-4)).unwrap().measure().volume).sum()
 }
 
 /// The middle of the part's arc.
@@ -9341,10 +9336,10 @@ fn boundary_fill_edit_reads_the_cell_of_a_removed_tool() {
 
 /// #21347: emboss on a face that reaches a pole, and on other freeform faces.
 mod dome_emboss {
-    use solidcraft_math::det::DetMath;
-    use solidcraft_values::Vec3;
     use serde_json::json;
     use solidcraft_kernel::PointClass;
+    use solidcraft_math::det::DetMath;
+    use solidcraft_values::Vec3;
 
     use super::{run, volume};
     use crate::Session;

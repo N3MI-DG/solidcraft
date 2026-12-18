@@ -253,7 +253,8 @@ pub fn history_of_held(h: &HeldHistory, topology: BodyTopology<'_>) -> Result<Hi
     let slot_of = |id: u64, what: &str| usize::try_from(id).map_err(|_| bad(&format!("{what} {id} past an index")));
     let mut faces: Vec<Option<FaceProv>> = vec![None; topology.face_count()];
     for (id, prov) in &h.faces {
-        let slot = faces.get_mut(slot_of(*id, "face")?).ok_or_else(|| bad(&format!("the history names face {id}, which the topology does not have")))?;
+        let slot =
+            faces.get_mut(slot_of(*id, "face")?).ok_or_else(|| bad(&format!("the history names face {id}, which the topology does not have")))?;
         if slot.is_some() {
             return Err(bad(&format!("the history lists face {id} twice")));
         }
@@ -263,7 +264,8 @@ pub fn history_of_held(h: &HeldHistory, topology: BodyTopology<'_>) -> Result<Hi
 
     let mut edges: Vec<Option<Vec<EdgeOrigin>>> = vec![None; topology.edge_count()];
     for (id, origins) in &h.edges {
-        let slot = edges.get_mut(slot_of(*id, "edge")?).ok_or_else(|| bad(&format!("the history names edge {id}, which the topology does not have")))?;
+        let slot =
+            edges.get_mut(slot_of(*id, "edge")?).ok_or_else(|| bad(&format!("the history names edge {id}, which the topology does not have")))?;
         if slot.is_some() {
             return Err(bad(&format!("the history lists edge {id} twice")));
         }

@@ -4,13 +4,13 @@
 //! A round origin's end is kept by the name of the face across the rim at that end, so it is the
 //! same end after the design changes; an x reference keeps the origin's turn about its axis.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::collections::BTreeMap;
 
-use solidcraft_values::{Loop2, Plane, Vec2, Vec3};
 use solidcraft_geom::Ring;
 use solidcraft_kernel::CylinderFace;
+use solidcraft_values::{Loop2, Plane, Vec2, Vec3};
 
 use super::{FacePick, Snap, XRef, component_bodies};
 use crate::history_names::Match;
@@ -708,10 +708,9 @@ pub(super) fn alignment_direction(doc: &Document, st: &ModelState, reference: &s
                 return Err(bad("alignment center must remain a cylindrical rim"));
             }
             let ends = solidcraft_kernel::face_edge_indices(&body.body, end);
-            let mut shared = solidcraft_kernel::face_edge_indices(&body.body, face).into_iter().filter(|e| {
-                ends.contains(e)
-                    && body.body.edge_exact(*e).is_some_and(|(c, _)| matches!(c, scx_curve::Curve::Circle(_)))
-            });
+            let mut shared = solidcraft_kernel::face_edge_indices(&body.body, face)
+                .into_iter()
+                .filter(|e| ends.contains(e) && body.body.edge_exact(*e).is_some_and(|(c, _)| matches!(c, scx_curve::Curve::Circle(_))));
             let edge = shared.next().ok_or_else(|| bad("alignment circle rim no longer exists"))?;
             if shared.next().is_some() {
                 return Err(bad("alignment circle rim is ambiguous"));

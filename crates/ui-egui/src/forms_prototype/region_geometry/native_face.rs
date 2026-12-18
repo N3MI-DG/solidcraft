@@ -1,6 +1,5 @@
 //! Trim-aware region queries over a native edited face's raw parameterization.
 //! Preparation belongs on the CAD worker; queries share a bounded work budget.
-use solidcraft_math::det::DetMath as _;
 use super::{curve_pieces, projected_curve};
 use crate::{selection::BoxSel, viewport::Proj};
 use scx_curve::Curve2;
@@ -10,6 +9,7 @@ use solidcraft_engine::{
     geom::bspline::{CurveN, Dir, HPoint, NurbsSurface, insert_knot},
 };
 use solidcraft_kernel::api::Vec3;
+use solidcraft_math::det::DetMath as _;
 
 type Result<T> = std::result::Result<T, String>;
 const MAX_CONTROLS: usize = 16_384;
@@ -861,8 +861,10 @@ fn pcurve_pieces(curve: &Curve2, range: [f64; 2], remaining: &mut usize) -> Resu
             if degree == 0 || degree > MAX_DEGREE || borrowed_count <= degree {
                 return Err("invalid raw Form pcurve coefficient shape".into());
             }
-            let work =
-                borrowed_count.checked_mul(4).and_then(|work| work.checked_add(borrowed_knots.len())).ok_or("raw Form pcurve work size overflowed")?;
+            let work = borrowed_count
+                .checked_mul(4)
+                .and_then(|work| work.checked_add(borrowed_knots.len()))
+                .ok_or("raw Form pcurve work size overflowed")?;
             spend(remaining, work)?;
             let controls = match (nurbs.weighted_points(), nurbs.weights()) {
                 (Some(wp), Some(w)) => wp.iter().zip(w).map(|(p, w)| HPoint { x: p[0], y: p[1], z: 0.0, w: *w }).collect::<Vec<_>>(),
@@ -1777,12 +1779,7 @@ mod tests {
     }
     #[test]
     fn rational_pcurves_are_restricted_exactly_and_closed_poles_are_certified() {
-        let curve = curve2(
-            2,
-            vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
-            vec![[1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
-            Some(vec![1.0, 0.5_f64.sqrt(), 1.0]),
-        );
+        let curve = curve2(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0], vec![[1.0, 0.0], [1.0, 1.0], [0.0, 1.0]], Some(vec![1.0, 0.5_f64.sqrt(), 1.0]));
         let pieces = pcurve_pieces(&curve, [0.2, 0.8], &mut 1_000_000).unwrap();
         let a = uv(&curve, 0.2);
         let b = uv(&curve, 0.8);

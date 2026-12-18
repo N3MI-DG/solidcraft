@@ -1,7 +1,7 @@
 use super::*;
 use crate::thread_forms::{ThreadHand, ThreadItem};
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::drawing_view::{NamedView, Scale, ViewFrame, basis_looking};
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec2;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 

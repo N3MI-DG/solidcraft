@@ -1,10 +1,10 @@
 //! Tensor B-spline fitting of original logical subdivision patches.
 //! Reported deviation is a sampled check on the next refinement level, not a bound.
 use super::{Cage, Result, bad};
-use solidcraft_geom::bspline::NurbsSurface;
-use solidcraft_geom::prelude::*;
 use crate::scx_values::{from_point, point as scx_point};
+use solidcraft_geom::bspline::NurbsSurface;
 use solidcraft_geom::form_services::form_subdivision as limits;
+use solidcraft_geom::prelude::*;
 
 /// scx's crease limit point (`form_subdivision::crease_limit`) on SolidCraft's vectors.
 fn crease_limit(p: Vec3, [a, b]: [Vec3; 2]) -> Vec3 {
@@ -466,8 +466,9 @@ type CornerTangents = [[Option<Vec3>; 2]; 4];
 const NO_CORNER_TANGENTS: CornerTangents = [[None; 2]; 4];
 fn fit_grid_parameters(samples: &[Vec3], parameters: &[f64], tangents: &CornerTangents) -> Result<NurbsSurface> {
     let tangents = tangents.map(|pair| pair.map(|t| t.map(|t| [t.x, t.y, t.z])));
-    let fit = solidcraft_geom::form_services::form_fit::fit_cubic_tensor_with_end_tangents(&crate::scx_values::points(samples), parameters, &tangents)
-        .map_err(|error| bad(&error.to_string()))?;
+    let fit =
+        solidcraft_geom::form_services::form_fit::fit_cubic_tensor_with_end_tangents(&crate::scx_values::points(samples), parameters, &tangents)
+            .map_err(|error| bad(&error.to_string()))?;
     NurbsSurface::from_scx(&fit).map_err(|e| bad(&e.to_string()))
 }
 
@@ -550,7 +551,8 @@ fn corner_tangents(
         }
         let shared = star_tangents(&plain);
         for ((&(root, corner), next), previous) in ring.iter().zip(&shared).zip(shared.iter().cycle().skip(1)) {
-            *tangents.get_mut(root).and_then(|t| t.get_mut(corner)).ok_or_else(|| bad("invalid root corner"))? = [Some(Vec3::from(*next)), Some(Vec3::from(*previous))];
+            *tangents.get_mut(root).and_then(|t| t.get_mut(corner)).ok_or_else(|| bad("invalid root corner"))? =
+                [Some(Vec3::from(*next)), Some(Vec3::from(*previous))];
         }
     }
     Ok(tangents)
@@ -816,7 +818,9 @@ mod tests {
         use super::StarFit::{Independent, SharedTangentPlane};
         let normal = |patch: &super::NurbsSurface, uv: [f64; 2]| {
             let (_, du, dv) = patch.derivs(uv).unwrap();
-            crate::scx_values::from_vector(solidcraft_geom::form_services::form_curves::selection_normal(crate::scx_values::vector(du), crate::scx_values::vector(dv)).unwrap())
+            crate::scx_values::from_vector(
+                solidcraft_geom::form_services::form_curves::selection_normal(crate::scx_values::vector(du), crate::scx_values::vector(dv)).unwrap(),
+            )
         };
         // The widest angle between the normals of the patches at one of `stars`.
         let widest = |cage: &super::Cage, fit: super::StarFit, stars: &[usize]| {

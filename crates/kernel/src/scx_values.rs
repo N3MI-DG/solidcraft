@@ -6,7 +6,7 @@ use scx_num::vector3d::{Point3, Vec3 as XVec3};
 use solidcraft_values::{Seg2, Vec2, Vec3};
 
 pub use crate::route::planar::{
-    checked_region, checked_segments, loose_loop, loose_region, loose_seg as to_loose_seg, pt as point2, p3 as point3, region2_of, seg2_of,
+    checked_region, checked_segments, loose_loop, loose_region, loose_seg as to_loose_seg, p3 as point3, pt as point2, region2_of, seg2_of,
     v2 as of_point2, v3 as of_point3, x3 as vector3,
 };
 

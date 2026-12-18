@@ -12,8 +12,8 @@
 use solidcraft_math::det::DetMath;
 use std::f64::consts::FRAC_PI_2;
 
-use solidcraft_values::{Loop2, Plane, Region2, Vec2, Vec3};
 use solidcraft_kernel::{Body, Contour, FaceSurface, FillOptions, PathSeg, face_surface, sweep};
+use solidcraft_values::{Loop2, Plane, Region2, Vec2, Vec3};
 
 use super::{BentPick, BentRefusal, bent_groove_weld};
 use crate::weld_groove::{GrooveRefusal, JointPart};
@@ -149,7 +149,11 @@ fn a_v_groove_between_bent_sheets_is_filled_from_the_outside_of_the_bend() {
         assert!((volume - want).abs() <= 1e-6 * want, "{volume} != {want}");
         assert!(got.notes().is_empty(), "{:?}", got.notes());
     }
-    assert_eq!([solidcraft_kernel::encode_native_body(&left).unwrap(), solidcraft_kernel::encode_native_body(&right).unwrap()], before, "the parts are only read");
+    assert_eq!(
+        [solidcraft_kernel::encode_native_body(&left).unwrap(), solidcraft_kernel::encode_native_body(&right).unwrap()],
+        before,
+        "the parts are only read"
+    );
 }
 
 #[test]
@@ -231,7 +235,11 @@ fn a_bent_sheet_beveled_on_a_plate_is_filled_along_both_flanges_and_round_the_be
         let volume = got.body.volume_at(1e-9).unwrap();
         assert!((volume - want).abs() <= 1e-6 * want, "side {side}: {volume} != {want}");
         assert!(got.notes().is_empty(), "{:?}", got.notes());
-        assert_eq!([solidcraft_kernel::encode_native_body(&stem).unwrap(), solidcraft_kernel::encode_native_body(&plate).unwrap()], before, "the parts are only read");
+        assert_eq!(
+            [solidcraft_kernel::encode_native_body(&stem).unwrap(), solidcraft_kernel::encode_native_body(&plate).unwrap()],
+            before,
+            "the parts are only read"
+        );
     }
 }
 

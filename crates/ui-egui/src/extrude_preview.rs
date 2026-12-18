@@ -1,12 +1,12 @@
 //! Straight extrusion feedback from existing display triangles, without a scratch design.
-use solidcraft_math::det::DetMath;
 use solidcraft_engine::geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use solidcraft_values::{Seg2, Vec3};
 use serde_json::Value;
 use solidcraft_engine::{Sel, doc::Document, geom::Aabb3};
+use solidcraft_values::{Seg2, Vec3};
 
 use crate::{
     SolveApp,
@@ -253,7 +253,8 @@ fn prepare(app: &SolveApp, inputs: &[Sel]) -> Option<Cached> {
             if selected.is_empty() {
                 continue;
             }
-            let mesh = body.mesh();
+            // The selected faces' triangles as the view draws them (PF5448).
+            let mesh = crate::viewport::drawn_mesh(app, body);
             for (triangle, face) in mesh.triangles.iter().zip(&mesh.tri_face) {
                 if let Some((index, _)) = selected.get(face) {
                     budget = budget.checked_sub(1)?;

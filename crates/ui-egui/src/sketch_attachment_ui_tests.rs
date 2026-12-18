@@ -338,9 +338,9 @@ fn actual_nested_second_placement_face_pick_keeps_target_and_author_paths() {
 
 #[test]
 fn nested_anchor_saved_fixed_conversion_preserves_rotated_second_author_plane() {
+    use solidcraft_engine::doc::{EmbossFace, apply_point, apply_vector};
     use solidcraft_values::Plane;
     use solidcraft_values::Vec3;
-    use solidcraft_engine::doc::{EmbossFace, apply_point, apply_vector};
     let mut h = Harness::new();
     h.app.session.auto_project = false;
     let created = h.app.run("component.create", json!({"name":"Author"})).unwrap();

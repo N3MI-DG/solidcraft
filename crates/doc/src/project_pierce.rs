@@ -30,7 +30,8 @@ pub fn pierced_curve(doc: &Document, st: &ModelState, author: (u64, &Mat), sketc
     let hits = if pieces.is_empty() {
         Vec::new()
     } else {
-        let curves = crate::scx_values::scx_pieces(&pieces).ok_or_else(|| DocError::Invalid(format!("sketch curve `{curve}` has a piece with no exact form")))?;
+        let curves = crate::scx_values::scx_pieces(&pieces)
+            .ok_or_else(|| DocError::Invalid(format!("sketch curve `{curve}` has a piece with no exact form")))?;
         let refs: Vec<_> = curves.iter().map(|(c, interval)| (c, *interval)).collect();
         solidcraft_kernel::curves::piece_plane_crossings(&refs, plane).map_err(|e| DocError::Invalid(e.to_string()))?
     };

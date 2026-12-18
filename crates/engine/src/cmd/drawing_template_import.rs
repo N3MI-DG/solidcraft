@@ -13,7 +13,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use solidcraft_math::det::DetMath;
 use serde_json::Value;
 use solidcraft_doc::drawing::note::{Anchor, CAP_MM, MAX_NOTES, Note};
 use solidcraft_doc::drawing::{self, Owner, SheetSketch, template};
@@ -23,6 +22,7 @@ use solidcraft_geom::drawing_sheet::{Orientation, PaperSize, Sheet, SheetSize};
 use solidcraft_geom::title_block::{self, CellKind};
 use solidcraft_io::Geom2;
 use solidcraft_kernel::api::Vec2;
+use solidcraft_math::det::DetMath;
 use solidcraft_sketch::Sketch;
 
 use super::CommandSpec;

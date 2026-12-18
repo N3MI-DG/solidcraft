@@ -5,7 +5,7 @@
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
-use solidcraft_kernel::{BoolOp, Body, boolean, extrude, revolve};
+use solidcraft_kernel::{Body, BoolOp, boolean, extrude, revolve};
 use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 
 use super::{Bore, Options, Slot, bores, stacks};
@@ -102,12 +102,7 @@ fn two_facing_half_walls_are_one_slot() {
     // An obround slot Ø6 and 3 mm thick, its ends' centres at the origin and at (0, 6): the end
     // at the origin bulges −y, the other +y, so the slot is 12 mm long overall. Clockwise.
     let slot = Loop2 {
-        segs: vec![
-            arc(Vec2::ZERO, 3.0, 0.0, -PI),
-            line(p(-3.0, 0.0), p(-3.0, 6.0)),
-            arc(p(0.0, 6.0), 3.0, PI, -PI),
-            line(p(3.0, 6.0), p(3.0, 0.0)),
-        ],
+        segs: vec![arc(Vec2::ZERO, 3.0, 0.0, -PI), line(p(-3.0, 0.0), p(-3.0, 6.0)), arc(p(0.0, 6.0), 3.0, PI, -PI), line(p(3.0, 6.0), p(3.0, 0.0))],
     };
     let b = bores_of(&holed(slot, 0.0, 3.0));
     assert_eq!(b.len(), 1, "{b:?}");
@@ -164,7 +159,6 @@ fn hole(point: [f64; 3], t: [f64; 2], d: f64) -> Bore {
 fn opts() -> Options {
     Options { touching: 0.05, axis_tolerance: 0.1 }
 }
-
 
 #[test]
 fn three_coaxial_holes_are_one_stack() {
@@ -380,8 +374,8 @@ mod real_walls {
 
     use scx_surface::Surface;
     use solidcraft_kernel::{Body, SplitTool, split_faces};
-    use solidcraft_values::{Loop2, Plane, Region2, Vec2, Vec3};
     use solidcraft_math::det::DetMath;
+    use solidcraft_values::{Loop2, Plane, Region2, Vec2, Vec3};
 
     use super::{arc, bores_of, holed, line, near, p, plate, span_z, turned_hole};
 
@@ -755,8 +749,8 @@ mod real_walls {
 /// (`reference`), on seeded random inputs and on the inputs the indexes must not trust, and the
 /// counts of the comparisons the indexes save.
 mod parity {
-    use solidcraft_values::Vec3;
     use solidcraft_math::prelude::*;
+    use solidcraft_values::Vec3;
 
     use super::super::{
         COAXIAL, MAX_CROSSES, NEAR, Wall, join_reached_slots, pair_walls, probe,

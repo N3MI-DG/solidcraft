@@ -4,8 +4,8 @@
 use std::f64::consts::TAU;
 
 use crate::kernel::PlanarPiece;
-use solidcraft_values::{Plane, Seg2, Vec2, Vec3};
 use solidcraft_geom::prelude::*;
+use solidcraft_values::{Plane, Seg2, Vec2, Vec3};
 
 use super::dimension::{Lookup, ModelEdge, Status, check_edge, edge_candidates};
 use super::view::MAX_MARK_EXCLUSIONS;
@@ -290,7 +290,12 @@ impl solidcraft_feature_drawing::round_axes::RoundBody for KernelRounds<'_> {
             Curve::Line(_) => RimCurve::Line,
             Curve::Circle(c) => {
                 let (f, r) = (c.frame(), c.radius().mm());
-                RimCurve::Conic { centre: p3(f.origin()), semi: [v3(f.x().as_vec()) * r, v3(f.y().as_vec()) * r], circle: true, inside: inside(&curve) }
+                RimCurve::Conic {
+                    centre: p3(f.origin()),
+                    semi: [v3(f.x().as_vec()) * r, v3(f.y().as_vec()) * r],
+                    circle: true,
+                    inside: inside(&curve),
+                }
             }
             Curve::Ellipse(e) => {
                 let f = e.frame();

@@ -115,10 +115,7 @@ impl Gap {
             | Self::FormWallContacts
             | Self::StepPmi
             | Self::LikeFeatures => Owner::Scx,
-            Self::CarriedFace
-            | Self::OpenCorners
-            | Self::ChamferSides
-            | Self::LoftHoles => Owner::Wire,
+            Self::CarriedFace | Self::OpenCorners | Self::ChamferSides | Self::LoftHoles => Owner::Wire,
             Self::TaperFromFoot
             | Self::CurveSheetTools
             | Self::TrimKeep

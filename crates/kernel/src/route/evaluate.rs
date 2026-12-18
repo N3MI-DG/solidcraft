@@ -7,8 +7,8 @@ pub use scx_surface::Surface;
 pub use solidcraft_kernel_api::query::QueryRefused;
 use solidcraft_values::Vec3;
 
-use solidcraft_geom::Mesh;
 use crate::scx::gaps::{Gap, unported};
+use solidcraft_geom::Mesh;
 
 /// `surface` at the parameter `uv` (scx's own evaluation); `None` where the point is not finite
 /// (a parameter not finite, or one where the form has no value).

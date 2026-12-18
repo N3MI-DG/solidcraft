@@ -45,8 +45,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use solidcraft_values::Plane;
-use solidcraft_values::Vec2;
+use crate::drawing_view::Visibility;
 use serde::Serialize;
 use serde_json::{Value, json};
 use solidcraft_doc::config::RowKey;
@@ -81,9 +80,10 @@ use solidcraft_geom::prelude::*;
 use solidcraft_geom::section::CurveAccuracy;
 use solidcraft_geom::{Aabb2, EPS, Similarity2};
 use solidcraft_io::paper::MAX_PICTURE_DPI;
-use crate::drawing_view::Visibility;
 use solidcraft_kernel::{affine, planar};
 use solidcraft_render::VisualStyle;
+use solidcraft_values::Plane;
+use solidcraft_values::Vec2;
 
 use super::CommandSpec;
 use crate::drawing_dimension_paper::{BAND_MM, ROW_MM};

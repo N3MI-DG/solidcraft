@@ -4,13 +4,13 @@ use solidcraft_geom::prelude::*;
 use std::cell::{Cell, OnceCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use solidcraft_values::Vec3;
 use serde_json::{Value, json};
 use solidcraft_doc::Mat;
 use solidcraft_doc::joints::{self, JointKind};
 use solidcraft_doc::motion::{ContactSet, ExplodedView, MotionStudy, StudyKey};
 use solidcraft_geom::{Aabb3, Bvh};
 use solidcraft_kernel::Body;
+use solidcraft_values::Vec3;
 
 use super::CommandSpec;
 use super::joints::{apply_solution, cannot_move, drive_solution, effective_values, joint_id, link_sets, occurrence_id, value};

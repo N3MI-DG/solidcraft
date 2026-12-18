@@ -27,18 +27,18 @@
 //! scx's (`scx_bodyq`, through [`ops`]); this module chooses and
 //! sequences.
 
-use solidcraft_geom::prelude::*;
-use solidcraft_kernel::api::{OffsetWall, WallLimits, WallRelation};
-use solidcraft_kernel::topology::TopoLoop;
-use solidcraft_kernel::midsurface_ops as ops;
+use ops as ms;
 pub use ops::WallsMeet;
 use ops::{
     CylinderFace, DraftedPlanes, Frame, JointCircle, Line, Meeting, Near, OutwardPlane, PlaneCylinder, SheetOnPlane, Wall, along_axis_to_plane,
     axial_range_in, drafted_contact_offset, drafted_planes, drafted_thickness, drafted_thickness_gradient, ellipse_in_frame, facing_cylinders,
-    facing_planes, inset, join_on_circles, joint_lines, material_toward_axis, move_edge_onto_line, onto_cylinder, plane_meets_cylinder,
-    planes_angle, planes_meeting, rim_on_plane, round_directions, wall_steps,
+    facing_planes, inset, join_on_circles, joint_lines, material_toward_axis, move_edge_onto_line, onto_cylinder, plane_meets_cylinder, planes_angle,
+    planes_meeting, rim_on_plane, round_directions, wall_steps,
 };
-use ops as ms;
+use solidcraft_geom::prelude::*;
+use solidcraft_kernel::api::{OffsetWall, WallLimits, WallRelation};
+use solidcraft_kernel::midsurface_ops as ops;
+use solidcraft_kernel::topology::TopoLoop;
 use solidcraft_kernel::{
     Body, BoolOp, ExtendLimit, ExtendMode, ExtendOptions, FaceSurface, KernelError, extend_surface, face_surface, offset_surface, patch_region,
     planar_regions_boolean, smooth_picks, split_sheet_where_it_cuts, stitch,
@@ -72,7 +72,13 @@ impl<'a> Q<'a> {
     /// Face `f`'s edge loops, each its edges in order with whether the loop runs along each; a
     /// loop of one vertex is left out. Empty past the faces.
     fn loops(&self, f: usize) -> Vec<Vec<(usize, bool)>> {
-        self.body.topology().face_edge_loops(f).unwrap_or_default().into_iter().map(|l| l.into_iter().map(|(e, fw)| (e as usize, fw)).collect()).collect()
+        self.body
+            .topology()
+            .face_edge_loops(f)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|l| l.into_iter().map(|(e, fw)| (e as usize, fw)).collect())
+            .collect()
     }
 }
 
@@ -987,7 +993,11 @@ fn round_between(look: &Look, rounds: &Rounds, faces: [usize; 2], chart: &Region
             continue;
         }
         let probe = CylinderFace { material_toward_axis: true, ..c.cylinder };
-        if q.near().and_then(|near| facing_cylinders(&inside, &probe, near)).map_err(|e| ops_err(&format!("faces {} and {g}", faces[0]))(e))?.is_none() {
+        if q.near()
+            .and_then(|near| facing_cylinders(&inside, &probe, near))
+            .map_err(|e| ops_err(&format!("faces {} and {g}", faces[0]))(e))?
+            .is_none()
+        {
             continue;
         }
         let Some(chart_c) = cylinder_chart_in(body, q, g, faces[0], tol) else { continue };
@@ -1695,11 +1705,15 @@ pub fn analyze(body: &Body, opts: &Options) -> Result<Analysis> {
             // The kernel decides whether the two planes face each other across material, and
             // how far apart they are.
             // The message is made only on an error: this runs for every two flat faces.
-            let facing = q.near().and_then(|near| facing_planes(&outward(a), &outward(b), near)).map_err(|e| ops_err(&format!("faces {f} and {g}"))(e))?;
+            let facing =
+                q.near().and_then(|near| facing_planes(&outward(a), &outward(b), near)).map_err(|e| ops_err(&format!("faces {f} and {g}"))(e))?;
             let Some(facing) = facing else {
                 // Not parallel: a drafted wall when the kernel finds the two leaning apart, by less
                 // than a chamfer does.
-                let drafted = q.near().and_then(|near| drafted_planes(&outward(a), &outward(b), near)).map_err(|e| ops_err(&format!("faces {f} and {g}"))(e))?;
+                let drafted = q
+                    .near()
+                    .and_then(|near| drafted_planes(&outward(a), &outward(b), near))
+                    .map_err(|e| ops_err(&format!("faces {f} and {g}"))(e))?;
                 if let Some(d) = drafted.filter(|d| d.draft_degrees < STEEP_LOOK_DEGREES) {
                     // One candidate the exact test cannot settle (a region boolean refused, say
                     // past its segment budget on a face with many holes) is recorded against its
@@ -1743,7 +1757,8 @@ pub fn analyze(body: &Body, opts: &Options) -> Result<Analysis> {
         let Some(a) = a else { continue };
         for (g, b) in rounds.faces.iter().enumerate().skip(f + 1) {
             let Some(b) = b else { continue };
-            let facing = q.near().and_then(|near| facing_cylinders(&a.cylinder, &b.cylinder, near)).map_err(|e| ops_err(&format!("faces {f} and {g}"))(e))?;
+            let facing =
+                q.near().and_then(|near| facing_cylinders(&a.cylinder, &b.cylinder, near)).map_err(|e| ops_err(&format!("faces {f} and {g}"))(e))?;
             let Some(facing) = facing else { continue };
             if facing.thickness < opts.min_thickness - tol || facing.thickness > opts.max_thickness + tol {
                 missed(f, g, facing.thickness, None, true);
@@ -2711,7 +2726,9 @@ fn slanted_bores(look: &Look, faces: [usize; 2], a: &Flat, b: &Flat, mid: &Outwa
     };
     // Where the bore's axis crosses `plane`, in `a`'s frame.
     let centre_in = |plane: &OutwardPlane, c: &CylinderFace| -> Option<Vec2> {
-        let Ok(Some(PlaneCylinder::Ellipse { ellipse, .. })) = q.near().and_then(|near| plane_meets_cylinder(plane, c.axis_point, c.axis, c.radius, near)) else {
+        let Ok(Some(PlaneCylinder::Ellipse { ellipse, .. })) =
+            q.near().and_then(|near| plane_meets_cylinder(plane, c.axis_point, c.axis, c.radius, near))
+        else {
             return None;
         };
         ms::in_frame(&frame, ellipse.centre).ok().map(|[u, v]| Vec2::new(u, v))
@@ -2984,7 +3001,8 @@ fn drafted_pair(look: &Look, faces: [usize; 2], a: &Flat, b: &Flat, d: &DraftedP
     // along its own face's normal, a little more than that across the wall), an edge inside the
     // wall cannot be told from the faces' own, and is not looked for. Said, so the pair is not
     // taken as checked there.
-    let room = q.near().and_then(|near| drafted_thickness(&ia, &ib, &corners, near)).map_err(ops_err(&what))?.into_iter().fold(f64::INFINITY, f64::min);
+    let room =
+        q.near().and_then(|near| drafted_thickness(&ia, &ib, &corners, near)).map_err(ops_err(&what))?.into_iter().fold(f64::INFINITY, f64::min);
     if room <= 0.0 {
         notes.push(format!(
             "unchecked: the wall is {thinnest:.4} mm thick at its thinnest, where the wedge kept clear of its faces' own edges ({:.4} mm in from each) leaves no room; an edge inside it there cannot be told from its faces' own, and that part is not checked for anything between them",
@@ -3832,8 +3850,8 @@ fn join_side(sheet: &mut Sheet, before: &[[f64; 3]], k: usize, joint: &Line, mat
     if sheet.corners != *before && ms::polygon_area(&sheet.corners).map_err(ops_err("a sheet's area"))? <= matching * matching {
         return Ok(true);
     }
-    let moved =
-        move_edge_onto_line(&sheet.corners, k, joint, near).map_err(|e| ops_error(format!("moving an edge of the sheet of faces {:?}", sheet.faces), e))?;
+    let moved = move_edge_onto_line(&sheet.corners, k, joint, near)
+        .map_err(|e| ops_error(format!("moving an edge of the sheet of faces {:?}", sheet.faces), e))?;
     Ok(match moved {
         Some(moved) => {
             sheet.corners = moved;
@@ -3964,7 +3982,11 @@ pub fn flat_joints(body: &Body, analysis: &Analysis) -> Result<Vec<FlatJoint>> {
     // does not make every joint of walls meeting at a slant yet (#24285), and the entry says so.
     let open = |a: usize, b: usize, why: String| -> Result<FlatJoint> {
         // (only two flat walls have halfway planes to measure)
-        let slant = pairs.get(a).zip(pairs.get(b)).filter(|(pa, pb)| pa.is_flat() && pb.is_flat()).map(|(pa, pb)| q.near().and_then(|near| planes_angle(&pa.mid, &pb.mid, near)));
+        let slant = pairs
+            .get(a)
+            .zip(pairs.get(b))
+            .filter(|(pa, pb)| pa.is_flat() && pb.is_flat())
+            .map(|(pa, pb)| q.near().and_then(|near| planes_angle(&pa.mid, &pb.mid, near)));
         let why = match slant {
             Some(Ok(angle)) if !angle.square => format!(
                 "the walls meet at a slant ({:.1} degrees, not square), where the build does not make every joint yet (issue #24285); {why}",
@@ -4548,8 +4570,8 @@ pub fn surface_bodies(sheets: &[Sheet], sew: bool) -> Result<Vec<Body>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use solidcraft_math::det::DetMath;
     use solidcraft_kernel::extrude;
+    use solidcraft_math::det::DetMath;
     use solidcraft_values::{Loop2, Vec2};
     use std::f64::consts::{FRAC_PI_2, PI};
 

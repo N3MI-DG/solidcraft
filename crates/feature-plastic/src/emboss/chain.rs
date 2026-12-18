@@ -396,11 +396,7 @@ impl<'a> Chain<'a> {
             let make = |i: usize| -> Option<Item> {
                 let b = built.get(i)?;
                 let (u, s) = item(b);
-                Some(if reverse {
-                    Item::Use(AUse { edge: u.edge, forward: !u.forward }, s.reversed(), b.exact)
-                } else {
-                    Item::Use(u, s, b.exact)
-                })
+                Some(if reverse { Item::Use(AUse { edge: u.edge, forward: !u.forward }, s.reversed(), b.exact) } else { Item::Use(u, s, b.exact) })
             };
             let (cut, map): (Vec<Cut>, Vec<usize>) = if reverse { reverse_cut(cut) } else { (cut.clone(), (0..cut.len()).collect()) };
             let (r, whole) = runs_in(&cut, z);

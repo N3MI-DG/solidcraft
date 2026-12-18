@@ -7,9 +7,9 @@
 //! instead, its radii kept ([`coped_tool`]). A weld gap grows the tool, so the end stands off by it. Exact geometry
 //! only, never a mesh.
 
-use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::{self as kernel, BoolOp, PointClass};
+use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 
 use crate::frame_corners::Cut;
 use crate::lineage::{Lineage, Traced, numbered_tool};
@@ -439,7 +439,9 @@ fn far_faces(tool: &kernel::Body, part: &kernel::Body, others: &[&kernel::Body],
     let mut faces = Vec::new();
     for k in 0..tool.face_count() {
         let Some(face) = tool.planar_face(k) else { continue };
-        if !solidcraft_geom::measure::directions_aligned(face.normal().into(), toward.into(), 0.5, false) || kernel::reaches_past_plane(part, &face, 1e-6)? {
+        if !solidcraft_geom::measure::directions_aligned(face.normal().into(), toward.into(), 0.5, false)
+            || kernel::reaches_past_plane(part, &face, 1e-6)?
+        {
             continue;
         }
         let mut past = false;

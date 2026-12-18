@@ -820,7 +820,10 @@ fn arcs_follow_one_another_each_tangent_to_the_last_and_a_pause_after_one_switch
     let (centre, radius, start, end) = last_arc(&sk);
     assert!(centre.dist(solidcraft_kernel::api::Vec2::new(20.0, 10.0)) < 1e-6, "centre {centre:?}");
     assert!((radius - 10.0).abs() < 1e-6, "radius {radius}");
-    assert!(start.dist(solidcraft_values::Vec2::new(10.0, 10.0)) < 1e-6 && end.dist(solidcraft_values::Vec2::new(20.0, 20.0)) < 1e-6, "from {start:?} to {end:?}");
+    assert!(
+        start.dist(solidcraft_values::Vec2::new(10.0, 10.0)) < 1e-6 && end.dist(solidcraft_values::Vec2::new(20.0, 20.0)) < 1e-6,
+        "from {start:?} to {end:?}"
+    );
     assert!(
         sk.constraints.iter().any(|c| matches!(c.kind, solidcraft_engine::sketch::ConstraintKind::Tangent { a: 1, b: 2 })),
         "tangent to the arc before it: {:?}",

@@ -1420,11 +1420,7 @@ fn a_filleted_3d_corner_tied_to_moved_anchors_solves_with_zero_dof() {
         let w = &sk.wires[sk.wire_index(&done.arc).unwrap()];
         let arc = w.arc.expect("valid arc");
         assert!((arc.radius - 3.0).abs() < 1e-6, "deg={deg}: radius={}", arc.radius);
-        let mid_off = dual::arc_midpoint(
-            dual::of::<f64>(w.fit[0]),
-            dual::of::<f64>(w.fit[1]),
-            dual::of::<f64>(w.fit[2]),
-        );
+        let mid_off = dual::arc_midpoint(dual::of::<f64>(w.fit[0]), dual::of::<f64>(w.fit[1]), dual::of::<f64>(w.fit[2]));
         assert!(mid_off.abs() < 1e-6, "deg={deg}: arc midpoint off bisector by {mid_off}");
     }
 }

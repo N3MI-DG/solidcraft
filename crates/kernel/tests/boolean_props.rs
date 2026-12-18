@@ -12,9 +12,9 @@
 //! proptest saves every failing seed in `tests/boolean_props.proptest-regressions`. Commit it, and
 //! copy the shrunk case into a `#[test]` below (ignored, with its issue, until the kernel is fixed).
 
-use solidcraft_math::det::DetMath;
 use proptest::prelude::*;
 use solidcraft_kernel::{Body, BoolOp, boolean, box_solid, cylinder, measure, sphere, transform};
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec3;
 
 /// Relative volume tolerance. The same 0.2 % that `fuzz::boolean_case` uses.

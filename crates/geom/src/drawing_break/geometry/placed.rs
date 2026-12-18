@@ -15,9 +15,7 @@ impl Placement {
     /// Build a placement from a finite origin and a positive, finite scale.
     pub fn new(origin: Vec2, factor: f64) -> Result<Self> {
         if !origin.is_finite() || !factor.is_finite() || factor <= 0.0 {
-            return Err(Invalid(
-                "a paper placement needs a finite origin and positive scale",
-            ));
+            return Err(Invalid("a paper placement needs a finite origin and positive scale"));
         }
         Ok(Self { origin, factor })
     }
@@ -58,8 +56,7 @@ pub fn line(frame: &Placement, map: &BreakMap, a: Vec2, b: Vec2) -> Result<Vec<[
     }
     let by = frame.origin;
     let factor = frame.factor;
-    map.line((a - by) / factor, (b - by) / factor)
-        .map(|parts| parts.into_iter().map(|[a, b]| [a + by, b + by]).collect())
+    map.line((a - by) / factor, (b - by) / factor).map(|parts| parts.into_iter().map(|[a, b]| [a + by, b + by]).collect())
 }
 
 /// Displayed where a removed part of a stroke meets a break line: an end of a removed part
@@ -68,11 +65,7 @@ pub fn line(frame: &Placement, map: &BreakMap, a: Vec2, b: Vec2) -> Result<Vec<[
 fn cut_point(frame: &Placement, map: &BreakMap, model: Vec2) -> Result<Option<Vec2>> {
     let reach = ON_LINE_MM / frame.factor;
     let coordinate = model.dot(map.normal());
-    let nearest = map
-        .bands()
-        .iter()
-        .flat_map(|band| [band.start, band.end])
-        .min_by(|a, b| (coordinate - a).abs().total_cmp(&(coordinate - b).abs()));
+    let nearest = map.bands().iter().flat_map(|band| [band.start, band.end]).min_by(|a, b| (coordinate - a).abs().total_cmp(&(coordinate - b).abs()));
     let Some(line) = nearest.filter(|line| (coordinate - line).abs() <= reach) else {
         return Ok(None);
     };
@@ -87,19 +80,11 @@ fn cut_point(frame: &Placement, map: &BreakMap, model: Vec2) -> Result<Option<Ve
 /// cut points ([`cut_point`]). A step too short for the map to give it a direction (its model
 /// length within `EPS`) is not clipped: it is kept or removed whole by its middle, and moved as
 /// its side moves, so the stroke it is part of stays connected.
-fn straight_step(
-    frame: &Placement,
-    map: &BreakMap,
-    a: Vec2,
-    b: Vec2,
-) -> Result<(Vec<[Vec2; 2]>, Vec<Vec2>)> {
+fn straight_step(frame: &Placement, map: &BreakMap, a: Vec2, b: Vec2) -> Result<(Vec<[Vec2; 2]>, Vec<Vec2>)> {
     if a == b {
         return Ok((Vec::new(), Vec::new()));
     }
-    let (from, to) = (
-        (a - frame.origin) / frame.factor,
-        (b - frame.origin) / frame.factor,
-    );
+    let (from, to) = ((a - frame.origin) / frame.factor, (b - frame.origin) / frame.factor);
     if !from.is_finite() || !to.is_finite() {
         return Err(Invalid("a line of a broken view is not finite"));
     }
@@ -136,9 +121,7 @@ fn straight_step(
     at.dedup();
     for pair in at.windows(2) {
         if let (Some(&t0), Some(&t1)) = (pair.first(), pair.get(1))
-            && map
-                .shift_at(start + step * (t0 + (t1 - t0) * 0.5))
-                .is_none()
+            && map.shift_at(start + step * (t0 + (t1 - t0) * 0.5)).is_none()
         {
             for t in [t0, t1] {
                 cuts.extend(cut_point(frame, map, from + delta * t)?);
@@ -153,11 +136,7 @@ fn straight_step(
 /// inside a removed band is left out, and the others keep the arc's radius and direction. An
 /// arc that only touches a break line is not split there.
 pub fn arc(frame: &Placement, map: &BreakMap, arc: &Seg2) -> Result<Vec<Seg2>> {
-    Ok(arc_pieces(frame, map, arc)?
-        .0
-        .into_iter()
-        .map(|piece| piece.seg)
-        .collect())
+    Ok(arc_pieces(frame, map, arc)?.0.into_iter().map(|piece| piece.seg).collect())
 }
 
 /// A retained piece of an arc.
@@ -171,13 +150,7 @@ struct ArcPiece {
 /// An arc's retained pieces and its cut points ([`cut_point`]).
 fn arc_pieces(frame: &Placement, map: &BreakMap, arc: &Seg2) -> Result<(Vec<ArcPiece>, Vec<Vec2>)> {
     use std::f64::consts::TAU;
-    let Seg2::Arc {
-        center,
-        radius,
-        start,
-        sweep,
-    } = *arc
-    else {
+    let Seg2::Arc { center, radius, start, sweep } = *arc else {
         return Err(Invalid("only a circular arc can be split as an arc"));
     };
     solidcraft_math::sketch::check_arc(center, radius, start, sweep, map.paper_limit).map_err(Invalid)?;
@@ -210,10 +183,7 @@ fn arc_pieces(frame: &Placement, map: &BreakMap, arc: &Seg2) -> Result<(Vec<ArcP
     }
     inner.sort_by(f64::total_cmp);
     inner.dedup_by(|later, earlier| *later - *earlier <= angle_tolerance);
-    let cuts: Vec<f64> = std::iter::once(0.0)
-        .chain(inner)
-        .chain(std::iter::once(turn))
-        .collect();
+    let cuts: Vec<f64> = std::iter::once(0.0).chain(inner).chain(std::iter::once(turn)).collect();
     let mut pieces = Vec::with_capacity(cuts.len());
     let mut removed = Vec::new();
     let model_at = |along: f64| {
@@ -228,9 +198,7 @@ fn arc_pieces(frame: &Placement, map: &BreakMap, arc: &Seg2) -> Result<(Vec<ArcP
         // the piece says which side of every break the whole piece is on, except where the
         // circle only touches a line. It touches a line at no more than two opposite points,
         // and the piece's thirds are less than half a turn apart, so one of them is clear.
-        let mut sides = [1.0 / 3.0, 2.0 / 3.0]
-            .into_iter()
-            .map(|part| map.shift_at(model_at(from + (to - from) * part).dot(normal)));
+        let mut sides = [1.0 / 3.0, 2.0 / 3.0].into_iter().map(|part| map.shift_at(model_at(from + (to - from) * part).dot(normal)));
         let (Some(Some(shift)), Some(Some(_))) = (sides.next(), sides.next()) else {
             for end in [from, to] {
                 removed.extend(cut_point(frame, map, model_at(end))?);
@@ -245,39 +213,23 @@ fn arc_pieces(frame: &Placement, map: &BreakMap, arc: &Seg2) -> Result<(Vec<ArcP
             piece_start = piece_start.rem_euclid(TAU);
         }
         let sweep = direction * (to - from);
-        solidcraft_math::sketch::check_arc(center, radius, piece_start, sweep, map.paper_limit)
-            .map_err(Invalid)?;
+        solidcraft_math::sketch::check_arc(center, radius, piece_start, sweep, map.paper_limit).map_err(Invalid)?;
         // Of its middle and thirds, the point farthest from every break line: a touch is at one
         // of them at most, as above, so the one chosen is never a touching point.
         let clear = |part: f64| {
             let at = start + direction * (from + (to - from) * part);
             let (sin, cos) = solidcraft_math::det::sin_cos(at);
             let coordinate = (middle + Vec2::new(cos, sin) * size).dot(normal);
-            let room = map
-                .bands()
-                .iter()
-                .flat_map(|band| [band.start, band.end])
-                .fold(f64::INFINITY, |room, line| {
-                    room.min((coordinate - line).abs())
-                });
+            let room =
+                map.bands().iter().flat_map(|band| [band.start, band.end]).fold(f64::INFINITY, |room, line| room.min((coordinate - line).abs()));
             (room, center + Vec2::new(cos, sin) * radius)
         };
         let inside = [0.5, 1.0 / 3.0, 2.0 / 3.0]
             .map(clear)
             .into_iter()
-            .fold((f64::NEG_INFINITY, center), |best, next| {
-                if next.0 > best.0 { next } else { best }
-            })
+            .fold((f64::NEG_INFINITY, center), |best, next| if next.0 > best.0 { next } else { best })
             .1;
-        pieces.push(ArcPiece {
-            seg: Seg2::Arc {
-                center,
-                radius,
-                start: piece_start,
-                sweep,
-            },
-            inside,
-        });
+        pieces.push(ArcPiece { seg: Seg2::Arc { center, radius, start: piece_start, sweep }, inside });
     }
     Ok((pieces, removed))
 }
@@ -309,9 +261,7 @@ pub struct CutStroke {
 
 /// Takes one unit of a view's cutting work from `left`, or refuses when there is none.
 fn spend(left: &mut usize) -> Result<()> {
-    *left = left
-        .checked_sub(1)
-        .ok_or(Invalid("a broken view has too many lines to cut"))?;
+    *left = left.checked_sub(1).ok_or(Invalid("a broken view has too many lines to cut"))?;
     Ok(())
 }
 
@@ -319,13 +269,7 @@ impl CutStroke {
     /// Add a retained piece: to the current run when it starts where that run ends, else as the
     /// start of a new run. A straight piece is its own outline; a curved one gives a chord from
     /// each end to `inside`, a point of it on no break line.
-    fn push(
-        &mut self,
-        run: &mut Vec<Seg2>,
-        piece: Seg2,
-        inside: Option<Vec2>,
-        left: &mut usize,
-    ) -> Result<()> {
+    fn push(&mut self, run: &mut Vec<Seg2>, piece: Seg2, inside: Option<Vec2>, left: &mut usize) -> Result<()> {
         spend(left)?;
         let from = solidcraft_math::sketch::seg_start(&piece);
         let to = solidcraft_math::sketch::seg_end(&piece);
@@ -336,9 +280,7 @@ impl CutStroke {
                 self.outline.push([inside, to]);
             }
         }
-        let joins = run
-            .last()
-            .is_some_and(|last| solidcraft_math::sketch::seg_end(last).dist(from) <= JOIN_MM);
+        let joins = run.last().is_some_and(|last| solidcraft_math::sketch::seg_end(last).dist(from) <= JOIN_MM);
         if !joins && !run.is_empty() {
             self.runs.push(std::mem::take(run));
         }
@@ -351,13 +293,7 @@ impl CutStroke {
 /// ([`line`], [`arc`]), any other curve as chords within `chord` paper millimetres, then clipped
 /// as straight lines. Each segment or chord cut and each piece kept takes one unit of `left`, the
 /// view's remaining work ([`MAX_CUT_WORK`]); the stroke is refused when it runs out.
-pub fn stroke(
-    frame: &Placement,
-    map: &BreakMap,
-    path: &[Seg2],
-    chord: f64,
-    left: &mut usize,
-) -> Result<CutStroke> {
+pub fn stroke(frame: &Placement, map: &BreakMap, path: &[Seg2], chord: f64, left: &mut usize) -> Result<CutStroke> {
     if !chord.is_finite() || chord <= 0.0 {
         return Err(Invalid("a curve's chord must be finite and positive"));
     }
@@ -399,13 +335,8 @@ pub fn stroke(
     // A closed stroke cut somewhere else than where it starts: its last run carries on into its
     // first, so they are one run, and a dashed line keeps its dashes across the join.
     let rejoins = cut.runs.len() > 1
-        && match (
-            cut.runs.first().and_then(|run| run.first()),
-            cut.runs.last().and_then(|run| run.last()),
-        ) {
-            (Some(start), Some(end)) => {
-                solidcraft_math::sketch::seg_end(end).dist(solidcraft_math::sketch::seg_start(start)) <= JOIN_MM
-            }
+        && match (cut.runs.first().and_then(|run| run.first()), cut.runs.last().and_then(|run| run.last())) {
+            (Some(start), Some(end)) => solidcraft_math::sketch::seg_end(end).dist(solidcraft_math::sketch::seg_start(start)) <= JOIN_MM,
             _ => false,
         };
     if rejoins
@@ -416,9 +347,10 @@ pub fn stroke(
         *first = last;
     }
     cut.ends_at_start = match cut.runs.as_slice() {
-        [only] => only.first().zip(only.last()).is_some_and(|(first, last)| {
-            solidcraft_math::sketch::seg_end(last).dist(solidcraft_math::sketch::seg_start(first)) <= JOIN_MM
-        }),
+        [only] => only
+            .first()
+            .zip(only.last())
+            .is_some_and(|(first, last)| solidcraft_math::sketch::seg_end(last).dist(solidcraft_math::sketch::seg_start(first)) <= JOIN_MM),
         _ => false,
     };
     Ok(cut)
@@ -426,12 +358,7 @@ pub fn stroke(
 
 /// A conservative box after clipping the original paper box along the same breaks.
 pub fn boundary(frame: &Placement, map: &BreakMap, bounds: Aabb2) -> Result<Aabb2> {
-    let corners = [
-        bounds.min,
-        Vec2::new(bounds.max.x, bounds.min.y),
-        bounds.max,
-        Vec2::new(bounds.min.x, bounds.max.y),
-    ];
+    let corners = [bounds.min, Vec2::new(bounds.max.x, bounds.min.y), bounds.max, Vec2::new(bounds.min.x, bounds.max.y)];
     let mut points = Vec::new();
     for (&a, &b) in corners.iter().zip(corners.iter().cycle().skip(1)) {
         points.extend(line(frame, map, a, b)?.into_iter().flatten());
@@ -451,30 +378,17 @@ pub fn cut_coordinate(angle_rad: f64, point: Vec2) -> f64 {
 
 /// A pending cut clipped against the original model-plane box, then displayed
 /// through the current breaks. A line crossing a removed band can have several parts.
-pub fn marker(
-    frame: &Placement,
-    map: Option<&BreakMap>,
-    original_plane_box: Aabb2,
-    angle_rad: f64,
-    coordinate: f64,
-) -> Result<Vec<[Vec2; 2]>> {
+pub fn marker(frame: &Placement, map: Option<&BreakMap>, original_plane_box: Aabb2, angle_rad: f64, coordinate: f64) -> Result<Vec<[Vec2; 2]>> {
     if !angle_rad.is_finite()
         || !coordinate.is_finite()
         || original_plane_box.is_empty()
         || !original_plane_box.min.is_finite()
         || !original_plane_box.max.is_finite()
     {
-        return Err(Invalid(
-            "a marker needs a finite angle, coordinate and view box",
-        ));
+        return Err(Invalid("a marker needs a finite angle, coordinate and view box"));
     }
     let bounds = original_plane_box;
-    let corners = [
-        bounds.min,
-        Vec2::new(bounds.max.x, bounds.min.y),
-        bounds.max,
-        Vec2::new(bounds.min.x, bounds.max.y),
-    ];
+    let corners = [bounds.min, Vec2::new(bounds.max.x, bounds.min.y), bounds.max, Vec2::new(bounds.min.x, bounds.max.y)];
     let mut hits = Vec::new();
     for (&a, &b) in corners.iter().zip(corners.iter().cycle().skip(1)) {
         let start = cut_coordinate(angle_rad, a);
@@ -499,11 +413,7 @@ pub fn marker(
 /// Break boundaries crossing retained strokes. Both ends of every band must meet
 /// the profile and continue into the retained side. A surviving exterior edge alone
 /// has no retained area and cannot stand in for a crossing.
-pub fn end_markers(
-    frame: &Placement,
-    map: &BreakMap,
-    parts: &[[Vec2; 2]],
-) -> Result<Vec<[Vec2; 2]>> {
+pub fn end_markers(frame: &Placement, map: &BreakMap, parts: &[[Vec2; 2]]) -> Result<Vec<[Vec2; 2]>> {
     markers_where(frame, map, parts, None)
 }
 
@@ -511,12 +421,7 @@ pub fn end_markers(
 /// at their `cut_points`, where a removed part of a stroke met the line. A stroke that only
 /// touches a line, or two pieces that meet on it (a slot's round end drawn as two arcs), had
 /// nothing removed there, so it is no crossing; a crossing stays one wherever other edges end.
-pub fn cut_end_markers(
-    frame: &Placement,
-    map: &BreakMap,
-    parts: &[[Vec2; 2]],
-    cut_points: &[Vec2],
-) -> Result<Vec<[Vec2; 2]>> {
+pub fn cut_end_markers(frame: &Placement, map: &BreakMap, parts: &[[Vec2; 2]], cut_points: &[Vec2]) -> Result<Vec<[Vec2; 2]>> {
     markers_where(frame, map, parts, Some(cut_points))
 }
 
@@ -524,12 +429,7 @@ pub fn cut_end_markers(
 /// the nearness `end_markers` takes for an end on the line.
 const ON_LINE_MM: f64 = 1e-7;
 
-fn markers_where(
-    frame: &Placement,
-    map: &BreakMap,
-    parts: &[[Vec2; 2]],
-    cut_points: Option<&[Vec2]>,
-) -> Result<Vec<[Vec2; 2]>> {
+fn markers_where(frame: &Placement, map: &BreakMap, parts: &[[Vec2; 2]], cut_points: Option<&[Vec2]>) -> Result<Vec<[Vec2; 2]>> {
     let normal = map.normal();
     let tangent = normal.perp();
     let by = frame.origin;
@@ -553,9 +453,7 @@ fn markers_where(
                 None => Some(along),
                 Some(cuts) => {
                     let from = cuts.partition_point(|&cut| cut < along - ON_LINE_MM);
-                    cuts.get(from)
-                        .copied()
-                        .filter(|&cut| cut <= along + ON_LINE_MM)
+                    cuts.get(from).copied().filter(|&cut| cut <= along + ON_LINE_MM)
                 }
             };
             let mut crossings = Vec::<f64>::with_capacity(2);
@@ -568,13 +466,8 @@ fn markers_where(
                         // a segment lying along an exterior cut encloses no retained material.
                         let other = other - by;
                         let reach = (other - local).dot(normal);
-                        let tolerance =
-                            32.0 * f64::EPSILON * (local.length() + other.length()).max(1.0);
-                        let continues = if side == 0 {
-                            reach < -tolerance
-                        } else {
-                            reach > tolerance
-                        };
+                        let tolerance = 32.0 * f64::EPSILON * (local.length() + other.length()).max(1.0);
+                        let continues = if side == 0 { reach < -tolerance } else { reach > tolerance };
                         if !continues {
                             continue;
                         }
@@ -583,9 +476,7 @@ fn markers_where(
                         };
                         if crossings.iter().all(|other| (along - other).abs() > 1e-9) {
                             if crossings.len() == 2 {
-                                return Err(Invalid(
-                                    "not supported yet: a break line crosses more than two profile boundaries",
-                                ));
+                                return Err(Invalid("not supported yet: a break line crosses more than two profile boundaries"));
                             }
                             crossings.push(along);
                         }
@@ -593,15 +484,10 @@ fn markers_where(
                 }
             }
             let &[a, b] = crossings.as_slice() else {
-                return Err(Invalid(
-                    "each break line must cross the view's retained profile",
-                ));
+                return Err(Invalid("each break line must cross the view's retained profile"));
             };
             let (low, high) = (a.min(b), a.max(b));
-            markers.push([
-                normal * coordinate + tangent * low + by,
-                normal * coordinate + tangent * high + by,
-            ]);
+            markers.push([normal * coordinate + tangent * low + by, normal * coordinate + tangent * high + by]);
         }
     }
     Ok(markers)
@@ -628,15 +514,7 @@ pub fn zigzag([a, b]: [Vec2; 2]) -> Vec<Seg2> {
             a + delta * (f64::from(i) / 12.0) + normal * tooth
         })
         .collect();
-    points
-        .windows(2)
-        .filter_map(|pair| {
-            Some(Seg2::Line {
-                a: *pair.first()?,
-                b: *pair.get(1)?,
-            })
-        })
-        .collect()
+    points.windows(2).filter_map(|pair| Some(Seg2::Line { a: *pair.first()?, b: *pair.get(1)? })).collect()
 }
 
 #[cfg(test)]
@@ -657,24 +535,11 @@ mod tests {
     fn offset_paper_frame_preserves_oblique_rail_alignment_at_half_scale() {
         let frame = Placement::new(Vec2::new(11.0, -9.0), 0.5).unwrap();
         let normal_component = std::f64::consts::FRAC_1_SQRT_2;
-        let band = Band {
-            start: 20.0 * normal_component,
-            end: 60.0 * normal_component,
-            gap_mm: 3.0,
-        };
-        let map = BreakMap::new(
-            -std::f64::consts::FRAC_PI_4,
-            Vec2::new(1.0, 0.0),
-            0.5,
-            &[band],
-            1000.0,
-        )
-        .unwrap();
+        let band = Band { start: 20.0 * normal_component, end: 60.0 * normal_component, gap_mm: 3.0 };
+        let map = BreakMap::new(-std::f64::consts::FRAC_PI_4, Vec2::new(1.0, 0.0), 0.5, &[band], 1000.0).unwrap();
         for y in [0.0, 8.0] {
             let model = Vec2::new(80.0, y);
-            let shortened = paper_point(&frame, &map, frame.on_paper(model))
-                .unwrap()
-                .unwrap();
+            let shortened = paper_point(&frame, &map, frame.on_paper(model)).unwrap().unwrap();
             assert!(shortened.distance(Vec2::new(34.0, -9.0 + y * 0.5)) < 1e-12);
             let restored = model_point(&frame, Some(&map), shortened).unwrap().unwrap();
             assert!(restored.distance(model) < 1e-12);

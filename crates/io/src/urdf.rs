@@ -9,12 +9,11 @@
 //! `L = T_A · F_a` and the parent-side joint frame `L · M(q)`, the chain inverted (reversed, axes
 //! negated, so each URDF value still equals SolidCraft's).
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use solidcraft_values::Vec3;
 use solidcraft_doc::joints::{self, Assembly, Joint, JointDynamics, JointKind, JointOrigin};
 use solidcraft_doc::{
     CollisionShape, DesignLink, Document, FeatureKind, IDENTITY, MAX_PLACEMENT_DEPTH, MAX_PLACEMENTS, Mat, ModelState, Occurrence, PhysicalOverride,
@@ -22,6 +21,7 @@ use solidcraft_doc::{
 };
 use solidcraft_geom::Mesh;
 use solidcraft_geom::inertia::principal;
+use solidcraft_values::Vec3;
 
 use crate::{IoError, Result, export_mesh_noted, prepare_metres_stl, stl_binary, stl_binary_facet_count, weld_body_mesh};
 
@@ -2499,7 +2499,8 @@ fn bounded_shape(shape: CollisionShape, lo: Vec3, hi: Vec3) -> Option<CollisionG
             ];
             // A tie within the box's rounding (the exact box carries some) keeps the first.
             let volume = |a: &(f64, f64, Mat)| a.0 * a.0 * a.1;
-            let (width, length, origin) = along.into_iter().reduce(|best, next| if volume(&next) < volume(&best) * (1.0 - 1e-9) { next } else { best })?;
+            let (width, length, origin) =
+                along.into_iter().reduce(|best, next| if volume(&next) < volume(&best) * (1.0 - 1e-9) { next } else { best })?;
             CollisionGeom::Cylinder { origin, radius: (width / 2.0).max(MIN_SHAPE), length: length.max(MIN_SHAPE) }
         }
         _ => CollisionGeom::Sphere { origin: at(Vec3::X, Vec3::Y, Vec3::Z), radius: (size.x.max(size.y).max(size.z) / 2.0).max(MIN_SHAPE) },

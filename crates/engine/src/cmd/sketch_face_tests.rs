@@ -1505,7 +1505,9 @@ fn raised_ring_accepts_sketches_around_its_circumference_after_a_boss() {
     }
     // Disc r65 x 5 + annulus r50..65 x 10 + boss r2 x 5.
     let expected = std::f64::consts::PI
-        * (solidcraft_math::det::powi(65.0_f64, 2) * 5.0 + (solidcraft_math::det::powi(65.0_f64, 2) - solidcraft_math::det::powi(50.0_f64, 2)) * 10.0 + 4.0 * 5.0);
+        * (solidcraft_math::det::powi(65.0_f64, 2) * 5.0
+            + (solidcraft_math::det::powi(65.0_f64, 2) - solidcraft_math::det::powi(50.0_f64, 2)) * 10.0
+            + 4.0 * 5.0);
     assert!((exact_volume(&s, "Body1") - expected).abs() < 1e-6 * expected);
     let measured = run(&mut s, "inspect.measure", json!({}));
     assert_eq!(measured["bodies"][0]["closed"], json!(true));

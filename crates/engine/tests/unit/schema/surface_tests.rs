@@ -903,4 +903,3 @@ fn surface_patch_names_a_missed_edge_point_as_parameters_write_it() {
     assert!(error.contains("no edge at [100.5, -100, 0]"), "{error}");
     assert!(!error.contains("Vec3"), "{error}");
 }
-

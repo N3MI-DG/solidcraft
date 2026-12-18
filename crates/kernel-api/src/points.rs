@@ -3,8 +3,6 @@
 //! tool's flat faces sit back to back on a target. The values are plain numbers and the record's
 //! bodies, so the application holds no kernel type.
 
-
-
 /// A distance between two points, with the proved bound on its rounding.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Distance {
@@ -76,4 +74,3 @@ pub enum ClassifiedPoint {
         normal: UnitNormal,
     },
 }
-

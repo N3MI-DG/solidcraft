@@ -4,9 +4,9 @@
 
 use std::sync::Arc;
 
-use solidcraft_values::Vec3;
 use solidcraft_engine::doc::display_quality::DisplayQuality;
 use solidcraft_engine::doc::{ModelBody, ModelState};
+use solidcraft_values::Vec3;
 
 /// A harness whose view draws bodies from their display plans (`tess`), or not.
 fn harness(tess: bool) -> crate::scenario::Harness {

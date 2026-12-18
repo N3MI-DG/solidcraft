@@ -8,7 +8,6 @@
 
 use std::sync::Arc;
 
-use solidcraft_values::{Vec2, Vec3};
 use serde_json::{Value, json};
 use solidcraft_doc::display_units::unit_scale;
 use solidcraft_doc::drawing::dimension::{
@@ -23,6 +22,7 @@ use solidcraft_doc::drawing::{ByNumber, Drawing, kept_by_number};
 use solidcraft_doc::ids;
 use solidcraft_geom::Aabb2;
 use solidcraft_geom::prelude::*;
+use solidcraft_values::{Vec2, Vec3};
 
 use solidcraft_geom::paper::Scene;
 use solidcraft_geom::paper::annotate::EndStyle;

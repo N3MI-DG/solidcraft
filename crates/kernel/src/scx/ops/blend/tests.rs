@@ -725,4 +725,3 @@ fn a_smaller_round_across_a_narrow_face_is_built_at_the_larger_and_named() {
     assert!(said.contains(&format!("the 1.2 mm round on the edge at {large_at}")), "{said}");
     assert!(said.contains("the 1 mm round was not made"), "{said}");
 }
-

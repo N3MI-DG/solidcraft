@@ -1,6 +1,6 @@
 use crate::{Document, ModelBody, ModelState, PlaneRef};
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_sketch::{LinkGeom, LinkKind, LinkSource, Sketch};
 use solidcraft_values::{Plane, Vec2, Vec3};
 use std::collections::BTreeMap;

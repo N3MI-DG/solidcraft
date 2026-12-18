@@ -246,12 +246,8 @@ fn piece_edge(asm: &mut Assembly, a: u32, b: u32, p: &Piece, n: Vec3) -> Result<
 /// The wall raised along `p` (from `bottom` to `top`, joined by `up_a` and `up_b` from its
 /// ends), its outside on the right of `p` seen from `n` (`right`) or on its left.
 fn wall(p: &Piece, n: Vec3, bottom: &AUse, top: &AUse, up_a: u32, up_b: u32, right: bool, shell: usize) -> Result<AFace> {
-    let mut lp = vec![
-        bottom.clone(),
-        AUse { edge: up_b, forward: true },
-        AUse { edge: top.edge, forward: !top.forward },
-        AUse { edge: up_a, forward: false },
-    ];
+    let mut lp =
+        vec![bottom.clone(), AUse { edge: up_b, forward: true }, AUse { edge: top.edge, forward: !top.forward }, AUse { edge: up_a, forward: false }];
     let (surface, natural_out) = match p.arc {
         None => {
             let d = (p.b - p.a).normalized().ok_or_else(|| fail("zero edge"))?;
@@ -361,7 +357,8 @@ pub fn raise_band(body: &Body, at: Vec3, width: f64, height: f64, outside: bool)
         let top_loops = if outside { vec![atops.clone(), reversed(&ctops)] } else { vec![reversed(&ctops), atops.clone()] };
         let origin = below.first().map(|p| p.a + up).ok_or_else(|| fail("piece"))?;
         let u = n.any_perp();
-        let top = AFace { surface: sx::plane(origin, n, u).ok_or_else(|| fail("top plane"))?, natural_out: true, loops: top_loops, shell: face.shell };
+        let top =
+            AFace { surface: sx::plane(origin, n, u).ok_or_else(|| fail("top plane"))?, natural_out: true, loops: top_loops, shell: face.shell };
         // History (one operand, the body), face by face as gathered below: the other faces
         // kept, the face trimmed to what the band leaves, each wall made along the loop edge it
         // rises from (the band's inner wall along the edge it runs beside), and the band's top

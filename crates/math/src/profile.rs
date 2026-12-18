@@ -1566,55 +1566,27 @@ mod tests {
         let holes = vec![
             Loop2::circle(Vec2::new(10.0, 10.0), 3.0),
             Loop2::circle(Vec2::new(25.0, 15.0), 2.5),
-            Loop2::polygon(&[
-                Vec2::new(30.0, 22.0),
-                Vec2::new(36.0, 22.0),
-                Vec2::new(33.0, 27.0),
-            ]),
+            Loop2::polygon(&[Vec2::new(30.0, 22.0), Vec2::new(36.0, 22.0), Vec2::new(33.0, 27.0)]),
         ];
-        let regions = [
-            Region2 {
-                outer: square(0.0, 0.0, 40.0),
-                holes,
-            },
-            Region2 {
-                outer: Loop2::circle(Vec2::new(5.0, 5.0), 4.0),
-                holes: vec![],
-            },
-        ];
+        let regions = [Region2 { outer: square(0.0, 0.0, 40.0), holes }, Region2 { outer: Loop2::circle(Vec2::new(5.0, 5.0), 4.0), holes: vec![] }];
         let mut seed = 29_950_u64;
         let mut unit = || {
-            seed = seed
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1442695040888963407);
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
             (seed >> 11) as f64 / (1u64 << 53) as f64
         };
-        let mut points: Vec<Vec2> = (0..400)
-            .map(|_| Vec2::new(50.0 * unit() - 5.0, 50.0 * unit() - 5.0))
-            .collect();
+        let mut points: Vec<Vec2> = (0..400).map(|_| Vec2::new(50.0 * unit() - 5.0, 50.0 * unit() - 5.0)).collect();
         for r in &regions {
             for l in r.loops() {
                 points.extend(l.polyline(1e-3).iter().copied());
-                points.extend(
-                    l.segs
-                        .iter()
-                        .flat_map(|s| [0.0, 0.25, 0.5].map(|t| s.point_at(t))),
-                );
+                points.extend(l.segs.iter().flat_map(|s| [0.0, 0.25, 0.5].map(|t| s.point_at(t))));
             }
         }
-        points.extend([
-            Vec2::new(10.0, 10.0),
-            Vec2::new(25.0, 15.0),
-            Vec2::new(f64::NAN, 1.0),
-            Vec2::new(f64::INFINITY, 1.0),
-            Vec2::new(1e300, 1.0),
-        ]);
+        points.extend([Vec2::new(10.0, 10.0), Vec2::new(25.0, 15.0), Vec2::new(f64::NAN, 1.0), Vec2::new(f64::INFINITY, 1.0), Vec2::new(1e300, 1.0)]);
         let mut inside = 0;
         for r in &regions {
             let prepared = r.prepared();
             for p in &points {
-                let want = r.outer.polyline(1e-3).contains(*p)
-                    && !r.holes.iter().any(|h| h.polyline(1e-3).contains(*p));
+                let want = r.outer.polyline(1e-3).contains(*p) && !r.holes.iter().any(|h| h.polyline(1e-3).contains(*p));
                 assert_eq!(prepared.contains(*p), want, "{p:?}");
                 assert_eq!(r.contains(*p), want, "{p:?}");
                 inside += usize::from(want);

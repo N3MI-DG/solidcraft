@@ -633,8 +633,7 @@ impl Snapshot {
         charge(budget, 1)?;
         let (o, d) = self.proj.ray(p);
         let (near, _) = self.proj.ray(p + egui::vec2(2.0, 0.0));
-        let Some(visibility) = crate::forms_prototype::form_queries::view::visibility(point, o, d, near, self.fit, self.proj.cam.fov > 0.0)
-        else {
+        let Some(visibility) = crate::forms_prototype::form_queries::view::visibility(point, o, d, near, self.fit, self.proj.cam.fov > 0.0) else {
             return Ok(false);
         };
         if !visibility.own_surface_visible(self.own_hit(p, budget)?) {
@@ -1847,8 +1846,8 @@ fn covered(bounds: Bounds, polygons: &[Polygon], budget: &mut usize) -> Result<b
 #[cfg(test)]
 mod tests {
     use super::*;
-    use solidcraft_math::det::DetMath;
     use solidcraft_engine::geom::MeshGeom as _;
+    use solidcraft_math::det::DetMath;
     fn projection(perspective: bool) -> Proj {
         let cam = solidcraft_viewport::Camera {
             target: Vec3::ZERO,

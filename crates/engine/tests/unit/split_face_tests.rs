@@ -1,8 +1,8 @@
 //! Split Face: the top of a box divided by a plane, by another body's face and by sketch curves.
 
-use solidcraft_math::det::DetMath;
 use serde_json::Value;
 use solidcraft_derive::json;
+use solidcraft_math::det::DetMath;
 
 use crate::Session;
 
@@ -290,9 +290,7 @@ fn a_design_saved_before_finds_split_pieces_by_their_former_names() {
     let mut sides: Vec<String> = [[0., 15., 10.], [40., 15., 10.], [20., 0., 10.], [20., 30., 10.]].iter().map(|p| face_at(&s, "B", *p).1).collect();
     sides.sort();
     let ring_old = format!("{top}#[{}]", sides.join(","));
-    let at = |n: &str, p: [f64; 3]| {
-        solidcraft_doc::naming::locate_face(&st, n, solidcraft_values::Vec3::new(p[0], p[1], p[2])).map(|h| h.face)
-    };
+    let at = |n: &str, p: [f64; 3]| solidcraft_doc::naming::locate_face(&st, n, solidcraft_values::Vec3::new(p[0], p[1], p[2])).map(|h| h.face);
     assert_eq!(at(&ring_old, [2., 2., 20.]), Some(ring));
     assert_eq!(at(&top, [20., 15., 22.]), Some(disc));
 }

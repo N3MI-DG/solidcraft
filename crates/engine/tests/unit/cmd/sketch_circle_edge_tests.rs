@@ -5,10 +5,10 @@
 //! reopening. With `far`, a circle is measured to its far edge, the side that faces away from
 //! the other entity (#26202).
 
-use solidcraft_math::det::DetMath;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec2;
 
 use crate::Session;

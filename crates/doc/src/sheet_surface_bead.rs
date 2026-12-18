@@ -16,13 +16,13 @@
 //! and what each face is (see [`face_role`]), never by where it lies or the order it was made in
 //! (#7990).
 
-use solidcraft_values::{Loop2, Region2, Seg2, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use solidcraft_feature_sheet_metal::{
     Bead, BeadAgainst, BeadFace, BeadOutline, BeadPart, BeadRefusal, BeadSection, Fold, FormEdge, FormSurface, Surface,
 };
 use solidcraft_kernel::{EdgeSpec, FaceSpec, SurfSpec};
 use solidcraft_values::wire::Arr;
+use solidcraft_values::{Loop2, Region2, Seg2, Vec2, Vec3};
 
 use crate::sheet_surface::Piece;
 use crate::{DocError, Result, SurfaceSheet};

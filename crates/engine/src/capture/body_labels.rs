@@ -3,10 +3,10 @@
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
-use solidcraft_values::{Seg2, Vec2};
 use serde::Serialize;
 use solidcraft_geom::Seg2Geom;
 use solidcraft_sketch::{TextStyle, paper_text_in};
+use solidcraft_values::{Seg2, Vec2};
 use solidcraft_viewport::MeshVisibility;
 use tiny_skia::{FillRule, Paint, Path, PathBuilder, Pixmap, Rect, Stroke, Transform};
 

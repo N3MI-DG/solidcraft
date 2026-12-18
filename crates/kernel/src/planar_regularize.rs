@@ -11,11 +11,7 @@ use std::sync::Arc;
 fn edge_points(e: scx_brep::Edge<'_>) -> Vec<Vec3> {
     let scx_brep::EdgeShape::Curve { curve, interval } = e.shape() else { return Vec::new() };
     let (t0, t1) = (interval.min(), interval.max());
-    (0..=4)
-        .map(|k| curve.point(t0 + (t1 - t0) * k as f64 / 4.0))
-        .map(|p| Vec3::new(p.x, p.y, p.z))
-        .filter(|p| p.is_finite())
-        .collect()
+    (0..=4).map(|k| curve.point(t0 + (t1 - t0) * k as f64 / 4.0)).map(|p| Vec3::new(p.x, p.y, p.z)).filter(|p| p.is_finite()).collect()
 }
 
 fn failed(e: impl crate::Cause) -> KernelError {

@@ -1,9 +1,9 @@
 //! Derived guide routing on the native quilt, preserving original rim provenance.
 use super::*;
-use kernel::history::{BodyHistory, EdgeOrigin, History};
 use crate::forms::scx_read::{self, Rec, RecEdge};
 use crate::forms::selection_guides::{DisplayGuide, DisplayGuidePoint, mesh_with_guides};
 use crate::kernel::GuidedMesh;
+use kernel::history::{BodyHistory, EdgeOrigin, History};
 use solidcraft_kernel::curves::pcurve_eval;
 
 fn unsupported(reason: &str) -> DocError {
@@ -509,10 +509,7 @@ impl Atlas<'_> {
                 pieces,
                 group,
                 use_.face as usize,
-                vec![
-                    DisplayGuidePoint::Edge { edge: edge_id, parameter: a },
-                    DisplayGuidePoint::Edge { edge: edge_id, parameter: b },
-                ],
+                vec![DisplayGuidePoint::Edge { edge: edge_id, parameter: a }, DisplayGuidePoint::Edge { edge: edge_id, parameter: b }],
             )?;
         }
         Ok(())
@@ -531,7 +528,8 @@ impl Atlas<'_> {
     fn rounding(&self, node: Node) -> Result<f64> {
         let geometry = self.surfaces.get(node.face).ok_or_else(|| unsupported("missing chart"))?;
         let domain = self.domains.get(node.face).ok_or_else(|| unsupported("missing domain"))?;
-        let (_, du, dv) = scx_read::surface_derivs(&geometry.surface, node.uv[0], node.uv[1]).ok_or_else(|| unsupported("chart derivatives failed"))?;
+        let (_, du, dv) =
+            scx_read::surface_derivs(&geometry.surface, node.uv[0], node.uv[1]).ok_or_else(|| unsupported("chart derivatives failed"))?;
         let scale = [0, 1].map(|d| domain.range[d].map_or(node.uv[d].abs(), |(a, b)| a.abs().max(b.abs()).max(b - a)));
         let rounding = 1024.0 * f64::EPSILON * (node.point.len() + du.len() * scale[0] + dv.len() * scale[1]);
         if !rounding.is_finite() || !du.is_finite() || !dv.is_finite() {
@@ -640,7 +638,8 @@ impl Atlas<'_> {
         for (face, use_) in [(a.face, left_use), (b.face, right_use)] {
             let parameters = use_.pcurve.and_then(|c| pcurve_eval(c, parameter)).ok_or_else(|| unsupported("transition pcurve failed"))?;
             let geometry = self.surfaces.get(face).ok_or_else(|| unsupported("missing transition chart"))?;
-            let candidate = Node { face, uv: parameters, point: scx_read::surface_point(&geometry.surface, parameters[0], parameters[1]), anchor: None };
+            let candidate =
+                Node { face, uv: parameters, point: scx_read::surface_point(&geometry.surface, parameters[0], parameters[1]), anchor: None };
             if candidate.point.dist(point) > self.rounding(candidate)? {
                 return Err(unsupported("exact transition pcurves disagree on the canonical edge station"));
             }

@@ -24,13 +24,13 @@
 use solidcraft_geom::prelude::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use solidcraft_values::Vec3;
 use serde_json::Value;
 use solidcraft_doc::joints::{self, JointKind, MAX_JOINTS};
 use solidcraft_doc::{
     Document, IDENTITY, MAX_PLACEMENT_DEPTH, MAX_PLACEMENTS, Mat, ModelState, Occurrence, WorldNames, apply_point, mat_inverse, mat_mul,
 };
 use solidcraft_geom::inertia::{self, Tensor3};
+use solidcraft_values::Vec3;
 
 use super::CommandSpec;
 use crate::params::bad;

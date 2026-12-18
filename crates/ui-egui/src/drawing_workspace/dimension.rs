@@ -16,7 +16,6 @@
 //! its place (`line_through_mm`, or a radius's or a sphere's `text_to_mm`), so it is laid out as the placed one will be; the click adds the
 //! same thing, and Enter adds it where the preview is ([`place_preview`]). Esc drops the picks, then leaves the tool,
 //! through the workspace's own Esc.
-use solidcraft_math::det::DetMath;
 use serde_json::{Value, json};
 use solidcraft_engine::sketch::{LinearAxis, in_sector, linear_axis};
 use solidcraft_engine::{
@@ -27,6 +26,7 @@ use solidcraft_engine::{
     geom::{Seg2Geom, Vec2Geom},
 };
 use solidcraft_kernel::api::{Seg2, Vec2};
+use solidcraft_math::det::DetMath;
 use solidcraft_theme::Tokens;
 
 use super::close_panel;
@@ -558,10 +558,10 @@ pub(crate) fn picked_shapes(app: &SolveApp) -> Vec<Shape> {
 #[cfg(test)]
 mod tests {
     use super::super::edge_pick::{Of, pick, shape_of};
+    use solidcraft_engine::drawing_dimension_paper::Turn;
     use solidcraft_math::det;
     use solidcraft_math::det::DetMath;
     use solidcraft_values::Vec3;
-    use solidcraft_engine::drawing_dimension_paper::Turn;
 
     use super::*;
 

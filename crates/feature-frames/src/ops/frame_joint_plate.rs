@@ -8,8 +8,8 @@
 //! moves a frame to a height; ops sequences the calls and subtracts the hole circles from the
 //! packers with the planar boolean. It computes no geometric quantity.
 
-use solidcraft_values::{Loop2, Plane, Region2, Vec3};
 use solidcraft_kernel::{BoolOp, KernelError, planar_regions_boolean};
+use solidcraft_values::{Loop2, Plane, Region2, Vec3};
 
 use crate::Refused;
 use crate::frames_api::JointPlateFailure;

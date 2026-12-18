@@ -1,11 +1,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use crate::Session;
-use solidcraft_math::det::DetMath;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_doc::construct::ConstructGeom;
 use solidcraft_doc::{Document, FeatureKind, PlaneRef};
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::{Plane, Vec3};
 
 fn run(s: &mut Session, command: &str, params: Value) -> Value {

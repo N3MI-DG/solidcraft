@@ -136,7 +136,8 @@ impl Space {
         if knots.len().saturating_sub(degree + 1) > MAX_SPACE_DIMENSION {
             return Err(SplineError::TooLarge("spline-space operation exceeds its dimension bound".into()));
         }
-        let space = scx_nurbs::KnotVector::new(degree, knots).map_err(|_| SplineError::Invalid("the knot spaces are invalid or incompatible".into()))?;
+        let space =
+            scx_nurbs::KnotVector::new(degree, knots).map_err(|_| SplineError::Invalid("the knot spaces are invalid or incompatible".into()))?;
         // The splines of the space are continuous: no interior knot more than `degree` times.
         if !space.is_clamped() || space.check_continuous().is_err() {
             return Err(SplineError::Invalid("the knot spaces are invalid or incompatible".into()));
@@ -262,7 +263,8 @@ impl Interpolant {
         if conds.len() != n {
             return Err(SplineError::Invalid("control, condition, or matrix dimensions do not match".into()));
         }
-        let mut a = scx_num::matrix::Matrix::try_new(n, n).map_err(|_| SplineError::TooLarge("spline-space storage could not be allocated".into()))?;
+        let mut a =
+            scx_num::matrix::Matrix::try_new(n, n).map_err(|_| SplineError::TooLarge("spline-space storage could not be allocated".into()))?;
         for (r, c) in conds.iter().enumerate() {
             let (first, values) = space.basis(c.t, c.der)?;
             for (k, v) in values.iter().enumerate() {
@@ -312,7 +314,11 @@ impl Interpolant {
             }
         }
         let out: Vec<T> = out.into_iter().map(value).collect();
-        if out.iter().all(|v| v.is_finite()) { Ok(out) } else { Err(SplineError::Invalid("spline-space calculation did not give finite values".into())) }
+        if out.iter().all(|v| v.is_finite()) {
+            Ok(out)
+        } else {
+            Err(SplineError::Invalid("spline-space calculation did not give finite values".into()))
+        }
     }
 }
 

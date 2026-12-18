@@ -6,9 +6,9 @@ use solidcraft_math::det::DetMath as _;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 
+use solidcraft_kernel::scx::{NAME, ScxKernel};
 use solidcraft_kernel::{Body, held_kernel};
 use solidcraft_kernel_api::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
-use solidcraft_kernel::scx::{NAME, ScxKernel};
 
 fn on_scx(b: &Body) -> bool {
     b.held_body().is_some_and(|h| h.backend().0 == NAME)

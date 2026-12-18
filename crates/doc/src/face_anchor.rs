@@ -2,11 +2,11 @@
 //! its stored pick; ordinary evaluation never uses a proximity fallback.
 use crate::config::ConfigFaceTarget;
 use crate::{DocError, Document, EmbossFace, FeatureKind, Model, ModelBody, ModelState, PlaneRef, Result};
-use solidcraft_math::det::DetMath;
-use solidcraft_values::{Plane, Vec3};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
+use solidcraft_values::{Plane, Vec3};
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

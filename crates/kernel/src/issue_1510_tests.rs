@@ -1,8 +1,8 @@
 //! #1510: a body split by a plane that a face of the body lies in: the parts meet in the plane
 //! and together are the body.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::{Plane, Vec3};
 
 use crate::{Body, BoolOp, boolean, box_solid, cylinder, ops::split_by_plane};

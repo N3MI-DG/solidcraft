@@ -6,15 +6,15 @@ use solidcraft_math::det::DetMath;
 use std::cell::Cell;
 use std::f64::consts::{PI, TAU};
 
-use solidcraft_values::{Loop2, Region2, Seg2, Vec2};
 use solidcraft_geom::prelude::*;
+use solidcraft_values::{Loop2, Region2, Seg2, Vec2};
 
 use super::{Countersink, LOOPS, Near, PAIRS, Recess, SCAN_BELOW, same_countersinks, same_loop, same_recesses, same_regions};
 
 /// The matching as it was before the index, counting as the new one does.
 mod old {
-    use solidcraft_values::{Loop2, Region2};
     use solidcraft_geom::prelude::*;
+    use solidcraft_values::{Loop2, Region2};
 
     use super::super::{Countersink, LOOPS, PAIRS, Recess, count};
 

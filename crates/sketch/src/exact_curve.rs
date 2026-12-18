@@ -85,10 +85,9 @@ impl ExactCurve {
             Curve::Nurbs(n) => {
                 let knots = n.knots().to_vec();
                 match (n.weights(), n.weighted_points()) {
-                    (Some(w), Some(h)) => ExactCurve::RationalSpline {
-                        knots,
-                        homogeneous: h.iter().zip(w).map(|(p, w)| [p[0], p[1], p[2], *w]).collect(),
-                    },
+                    (Some(w), Some(h)) => {
+                        ExactCurve::RationalSpline { knots, homogeneous: h.iter().zip(w).map(|(p, w)| [p[0], p[1], p[2], *w]).collect() }
+                    }
                     _ => ExactCurve::Spline { knots, points: n.points().to_vec() },
                 }
             }
@@ -111,9 +110,11 @@ impl ExactCurve {
             ExactCurve::Circle { frame, radius } => {
                 scx_curve::Circle::new(scx_frame(frame)?, Length::from_mm(*radius), Sense::Forward).ok().map(Curve::Circle)
             }
-            ExactCurve::Ellipse { frame, radii } => scx_curve::Ellipse::new(scx_frame(frame)?, Length::from_mm(radii[0]), Length::from_mm(radii[1]), Sense::Forward)
-                .ok()
-                .map(Curve::Ellipse),
+            ExactCurve::Ellipse { frame, radii } => {
+                scx_curve::Ellipse::new(scx_frame(frame)?, Length::from_mm(radii[0]), Length::from_mm(radii[1]), Sense::Forward)
+                    .ok()
+                    .map(Curve::Ellipse)
+            }
             ExactCurve::Polyline { points } => {
                 // Degree one on the knots 0, 0, 1, …, n - 1, n - 1: segment i spans [i, i + 1].
                 let n = points.len().checked_sub(1)?;
@@ -191,7 +192,9 @@ mod tests {
         let line = ExactCurve::Line { start: [0.0, 0.0, 0.0], end: [3.0, 4.0, 0.0] }.to_scx().unwrap();
         assert!((line.point(1.0) - Point3::new(3.0, 4.0, 0.0)).length() < 1e-12);
         // A circle's parameter is the angle from x towards y.
-        let circle = ExactCurve::Circle { frame: ExactFrame { origin: [0.0; 3], x_axis: [1.0, 0.0, 0.0], y_axis: [0.0, 1.0, 0.0] }, radius: 2.0 }.to_scx().unwrap();
+        let circle = ExactCurve::Circle { frame: ExactFrame { origin: [0.0; 3], x_axis: [1.0, 0.0, 0.0], y_axis: [0.0, 1.0, 0.0] }, radius: 2.0 }
+            .to_scx()
+            .unwrap();
         assert!((circle.point(std::f64::consts::FRAC_PI_2) - Point3::new(0.0, 2.0, 0.0)).length() < 1e-12);
     }
 

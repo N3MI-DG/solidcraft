@@ -89,9 +89,7 @@ pub fn map_on_threads<T: Sync, R: Send>(items: &[T], max_threads: usize, f: impl
         crate::rigor::with_rigor(rigor, || {
             crate::tolerance_heal::within_held(held_heal, || {
                 crate::watch::scoped(watch.clone(), || {
-                    crate::stop::scoped(stop.clone(), || {
-                        crate::validation::within(scope.clone(), || guard("parallel item", || Ok(f(item))).ok())
-                    })
+                    crate::stop::scoped(stop.clone(), || crate::validation::within(scope.clone(), || guard("parallel item", || Ok(f(item))).ok()))
                 })
             })
         })

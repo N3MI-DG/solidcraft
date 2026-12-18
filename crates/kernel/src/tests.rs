@@ -1,5 +1,5 @@
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::f64::consts::PI;
 
 use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
@@ -1316,12 +1316,10 @@ fn moving_a_body_with_an_intersection_curve_edge_ends() {
     let block = crate::ops::transform(&block, Vec3::ZERO, Vec3::new(0.0, 0.0, 20.0), Vec3::X, 0.4).unwrap();
     let cut = boolean(&cyl, &block, BoolOp::Cut).unwrap().unwrap();
     // The ellipse where the tilted plane meets the cylinder is an edge of its own.
-    assert!(
-        cut.scx().unwrap().edges().any(|e| matches!(
-            e.shape(),
-            scx_brep::EdgeShape::Curve { curve, .. } if !matches!(curve, scx_curve::Curve::Line(_) | scx_curve::Curve::Circle(_))
-        ))
-    );
+    assert!(cut.scx().unwrap().edges().any(|e| matches!(
+        e.shape(),
+        scx_brep::EdgeShape::Curve { curve, .. } if !matches!(curve, scx_curve::Curve::Line(_) | scx_curve::Curve::Circle(_))
+    )));
     let t = Vec3::new(0.6911, -0.3337, -0.6127) * 2.334;
     let moved = crate::ops::transform(&cut, t, Vec3::ZERO, Vec3::Z, 0.0).unwrap();
     let (v0, v1) = (measure(&cut).unwrap().volume, measure(&moved).unwrap().volume);
@@ -1724,7 +1722,10 @@ fn chamfer_square_to_circle_loft_creases_together() {
     let crease_mid = |x: f64, y: f64| Vec3::new((x + x.signum() * on_circle) * 0.5, (y + y.signum() * on_circle) * 0.5, 20.0);
     let edges = [crease_mid(-20.0, 20.0), crease_mid(20.0, 20.0), crease_mid(20.0, -20.0), crease_mid(-20.0, -20.0)];
     crate::test_repro::dump("chamfer_square_to_circle_loft_creases", &[("loft", &body)]);
-    crate::test_repro::note("chamfer_square_to_circle_loft_creases", &format!("chamfer 1.568 (equal distance) of the edges nearest {edges:?}, alone or together"));
+    crate::test_repro::note(
+        "chamfer_square_to_circle_loft_creases",
+        &format!("chamfer 1.568 (equal distance) of the edges nearest {edges:?}, alone or together"),
+    );
     let made = chamfer(&body, &edges, 1.568).unwrap_or_else(|e| panic!("{e}"));
     assert!(made.validity().is_empty(), "{:?}", made.validity());
     assert_eq!(made.lumps().unwrap_or_else(|e| panic!("{e}")).len(), 1);
@@ -1984,6 +1985,25 @@ fn a_line_meets_a_cylinders_face_ahead_on_a_tie_and_not_at_all_along_it() {
             assert_eq!(met.len(), 2, "at {a} rad, z = {z}: {met:?}");
             assert!(met[0].dist(rim) < 1e-9 && met[1].dist(rim + Vec3::new(0.0, 0.0, 40.0)) < 1e-9, "at {a} rad, z = {z}: {met:?}");
         }
+    }
+}
+
+/// `Body::face_point_clear_of_edges` on a slab 40 × 30 × 0.5: a pick past the top face's corner
+/// comes back at the nearest point a reach of 1 in from both edges, (39, 29, 0.5), in closed
+/// form; the query's argument refusals answer `None`, as solidcore's `Error::Argument` did: a
+/// face index the body does not have, a pick that is not finite, and a reach that is zero or
+/// not finite.
+#[test]
+fn a_face_point_clear_of_edges_is_the_margin_in_and_none_for_unusable_arguments() {
+    let b = box_solid(Vec3::ZERO, Vec3::new(40.0, 30.0, 0.5)).unwrap();
+    let top = b.face_at_point(Vec3::new(20.0, 15.0, 0.5)).unwrap().unwrap();
+    let got = b.face_point_clear_of_edges(top, Vec3::new(45.0, 35.0, 0.5), 1.0).unwrap().unwrap();
+    assert!(got.dist(Vec3::new(39.0, 29.0, 0.5)) < 1e-9, "{got:?}");
+    let near = Vec3::new(20.0, 15.0, 0.5);
+    assert_eq!(b.face_point_clear_of_edges(b.face_count(), near, 1.0).unwrap(), None, "a stale face index");
+    assert_eq!(b.face_point_clear_of_edges(top, Vec3::new(f64::NAN, 15.0, 0.5), 1.0).unwrap(), None, "a NaN pick");
+    for reach in [0.0, f64::INFINITY, -1.0, f64::NAN] {
+        assert_eq!(b.face_point_clear_of_edges(top, near, reach).unwrap(), None, "reach {reach}");
     }
 }
 
@@ -2949,7 +2969,9 @@ fn a_cut_by_a_screwed_disc_touching_a_groove_is_refused_not_returned_unchanged()
     let sector = revolve(&xz, &[rect(8.0, 12.0, -1.0, 1.0)], Vec2::ZERO, Vec2::new(0.0, 1.0), PI / 3.0).unwrap().pop().unwrap();
     let section = Plane { origin: Vec3::new(0.0, 0.0, lift), x: turned(Vec3::X), y: Vec3::Z };
     let case = "perf_screwed_disc_groove";
-    let groove = crate::test_repro::timed(case, "sweep_helix groove", || sweep_helix(&section, &rect(9.0, 11.0, -0.5, 0.5), Vec3::ZERO, Vec3::Z, lead, turns).unwrap());
+    let groove = crate::test_repro::timed(case, "sweep_helix groove", || {
+        sweep_helix(&section, &rect(9.0, 11.0, -0.5, 0.5), Vec3::ZERO, Vec3::Z, lead, turns).unwrap()
+    });
     crate::test_repro::dump(case, &[("sector", &sector), ("groove", &groove)]);
     let cut1 = crate::test_repro::timed(case, "boolean cut sector - groove", || boolean(&sector, &groove, BoolOp::Cut).unwrap().unwrap());
     crate::test_repro::dump(case, &[("cut1", &cut1)]);
@@ -2957,8 +2979,14 @@ fn a_cut_by_a_screwed_disc_touching_a_groove_is_refused_not_returned_unchanged()
     for wall in [0.5, -0.5] {
         let at = Plane { origin: Vec3::new(0.0, 0.0, wall + lift), x: turned(Vec3::X), y: turned(Vec3::Y) };
         let disc = Region2 { outer: Loop2::circle(Vec2::new(10.0, 0.0), 1.0), holes: Vec::new() };
-        crate::test_repro::write_file(case, &format!("ramp_wall_{wall}_inputs.txt"), &format!("plane {at:?}\nprofile {disc:?}\naxis origin (0,0,0) direction +Z, lead {lead}, turns {turns}\n"));
-        let _ = crate::test_repro::timed(case, &format!("sweep_helix disc at wall {wall} (first)"), || sweep_helix(&at, &disc, Vec3::ZERO, Vec3::Z, lead, turns));
+        crate::test_repro::write_file(
+            case,
+            &format!("ramp_wall_{wall}_inputs.txt"),
+            &format!("plane {at:?}\nprofile {disc:?}\naxis origin (0,0,0) direction +Z, lead {lead}, turns {turns}\n"),
+        );
+        let _ = crate::test_repro::timed(case, &format!("sweep_helix disc at wall {wall} (first)"), || {
+            sweep_helix(&at, &disc, Vec3::ZERO, Vec3::Z, lead, turns)
+        });
     }
     crate::test_repro::time_queries(case, "cut1", &cut1);
     // the screw walls are nets within the sweep's tolerance, 5e-5 (|pitch| 1e-4), of their exact
@@ -2968,7 +2996,9 @@ fn a_cut_by_a_screwed_disc_touching_a_groove_is_refused_not_returned_unchanged()
     for wall in [0.5, -0.5] {
         let at = Plane { origin: Vec3::new(0.0, 0.0, wall + lift), x: turned(Vec3::X), y: turned(Vec3::Y) };
         let disc = Region2 { outer: Loop2::circle(Vec2::new(10.0, 0.0), 1.0), holes: Vec::new() };
-        let ramp = crate::test_repro::timed(case, &format!("sweep_helix disc at wall {wall}"), || sweep_helix(&at, &disc, Vec3::ZERO, Vec3::Z, lead, turns).unwrap());
+        let ramp = crate::test_repro::timed(case, &format!("sweep_helix disc at wall {wall}"), || {
+            sweep_helix(&at, &disc, Vec3::ZERO, Vec3::Z, lead, turns).unwrap()
+        });
         crate::test_repro::dump(case, &[(&format!("ramp_wall_{wall}"), &ramp)]);
         crate::test_repro::time_queries(case, &format!("ramp {wall}"), &ramp);
         match crate::test_repro::timed(case, &format!("boolean cut1 - ramp {wall}"), || boolean(&cut1, &ramp, BoolOp::Cut)) {
@@ -3674,7 +3704,6 @@ fn loft_pairs_a_point_with_the_middle_of_a_round_end() {
     assert!((m.centroid.y - 7.5).abs() < 1e-6, "reversed: centre of mass y {}", m.centroid.y);
 }
 
-
 /// The two ends of every edge of `body`.
 fn edge_ends(body: &Body) -> Vec<(Vec3, Vec3)> {
     let points = vertex_points(body);
@@ -3812,7 +3841,6 @@ fn loft_wall_over_a_spline_takes_a_slanted_cut_however_the_spline_is_divided() {
     }
 }
 
-
 /// A corner drawn twice (a segment of no length) is left out of the matching: the loft is the
 /// box it was before the matching paired the sections' vertices.
 #[test]
@@ -3837,7 +3865,6 @@ fn loft_through_sections_too_large_to_pair_builds() {
     let area = n as f64 / 2.0 * 100.0 * (std::f64::consts::TAU / n as f64).det_sin();
     assert!(rel(m.volume, area * 10.0) < 1e-9, "{} vs {}", m.volume, area * 10.0);
 }
-
 
 /// A 40 x 0.001 strip whose bottom side is cut at `cuts` of the points 40 k / 8200 (k = 1 to
 /// 8199): each of `missing` left out.
@@ -4159,15 +4186,12 @@ fn whole_edge_keeps_corners_tangent_arcs_and_authored_splits_apart() {
     // Split Face across a cylinder's side, through its axis: its rim's pieces stay apart at the
     // authored line, though the side's pieces are one surface.
     let pin = cylinder(Vec3::ZERO, Vec3::Z, 5.0, 10.0).unwrap();
-    let round: Vec<usize> = pin.scx().unwrap().faces().enumerate().filter(|(_, f)| !matches!(f.surface(), scx_surface::Surface::Plane(_))).map(|(i, _)| i).collect();
+    let round: Vec<usize> =
+        pin.scx().unwrap().faces().enumerate().filter(|(_, f)| !matches!(f.surface(), scx_surface::Surface::Plane(_))).map(|(i, _)| i).collect();
     let cut_pin = split_faces(&pin, &round, &SplitTool::Plane(Plane::YZ)).unwrap();
     let rim = |b: &Body| -> Vec<usize> {
         (0..b.edge_count())
-            .filter(|e| {
-                edge_samples(b, *e, 64)
-                    .iter()
-                    .all(|p| (p.z - 10.0).abs() < 1e-6 && ((p.x * p.x + p.y * p.y).sqrt() - 5.0).abs() < 1e-6)
-            })
+            .filter(|e| edge_samples(b, *e, 64).iter().all(|p| (p.z - 10.0).abs() < 1e-6 && ((p.x * p.x + p.y * p.y).sqrt() - 5.0).abs() < 1e-6))
             .collect()
     };
     for e in rim(&cut_pin) {

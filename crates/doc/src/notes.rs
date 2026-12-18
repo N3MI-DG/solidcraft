@@ -6,8 +6,8 @@
 //! note written in Annotate mode lies on that mode's annotation plane (RFC 0025, §4.1): it is
 //! listed under the plane, hidden with it and removed with it. It stays a screen-facing callout.
 
-use solidcraft_values::Vec3;
 use serde::{Deserialize, Serialize};
+use solidcraft_values::Vec3;
 use solidcraft_values::wire::Arr;
 
 /// Longest text a note may hold (characters).

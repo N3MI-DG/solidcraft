@@ -2,11 +2,11 @@
 //! without a sketch made for it. The edges come from the projection a sketch on the face uses and
 //! the entities from the sketch's DXF export, so lines, arcs and circles stay what they are.
 
-use solidcraft_values::{Plane, Vec3};
 use serde_json::Value;
 use solidcraft_geom::prelude::*;
 use solidcraft_io::{DxfEntity, DxfLayer, DxfPathStyle};
 use solidcraft_sketch::{LinkKind, Sketch};
+use solidcraft_values::{Plane, Vec3};
 
 use super::CommandSpec;
 use crate::params::{bad, str_, vec3};

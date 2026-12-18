@@ -6,12 +6,12 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use solidcraft_values::Vec3;
 use serde_json::{Value, json};
 use solidcraft_engine::doc::joints::{JointKind, PlacedPose};
 use solidcraft_engine::doc::{Document, Mat, Model, ModelState};
 use solidcraft_engine::{AutomaticExplode, Session};
 use solidcraft_ui_intent::form::CardDelete;
+use solidcraft_values::Vec3;
 
 use crate::SolveApp;
 use crate::dialogs::tool_body::ToolBody;

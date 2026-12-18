@@ -1,6 +1,6 @@
-use solidcraft_values::Vec3;
 use serde_json::json;
 use solidcraft_geom::Vec3Geom;
+use solidcraft_values::Vec3;
 
 use super::*;
 

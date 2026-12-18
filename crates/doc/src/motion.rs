@@ -2,8 +2,8 @@
 //! motion studies (joint values keyed along a timeline) and exploded views (occurrence moves
 //! shown without changing the design).
 
-use solidcraft_values::Vec3;
 use serde::{Deserialize, Serialize};
+use solidcraft_values::Vec3;
 use solidcraft_values::wire::Arr;
 
 /// The motion retained by an associative trace. Joint bounds keep their expressions, in

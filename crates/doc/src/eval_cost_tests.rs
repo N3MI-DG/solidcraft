@@ -4,8 +4,8 @@
 //! component into its frame, and every evaluation wrote every imported STEP file out again to
 //! fingerprint it, so each sketch command took longer the more parts were inserted.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
@@ -16128,7 +16128,10 @@ fn ok_refuses_its_previews_round_with_the_words_building_it_gives() {
     settled(&mut fresh, &rounded);
     let made = fresh.result(round).unwrap().clone();
     assert!(made.error.is_none(), "the round on the block builds: {:?}", made.error);
-    assert!(fresh.state().body("Block").is_some_and(|b| kernel::failing_check(&b.body).is_ok_and(|c| c.passed())), "the rounded block passes the check");
+    assert!(
+        fresh.state().body("Block").is_some_and(|b| kernel::failing_check(&b.body).is_ok_and(|c| c.passed())),
+        "the rounded block passes the check"
+    );
     let mut m = Model::new();
     m.evaluate(&imported);
     settled(&mut m, &imported);

@@ -7,13 +7,13 @@
 
 use crate::ui_kit::BackingTooltipExt as _;
 use crate::ui_kit::{Container, Surface};
-use solidcraft_math::det::DetMath;
 use egui::{Color32, Pos2, Stroke, vec2};
 use solidcraft_engine::Sel;
 use solidcraft_engine::doc::expr::Kind as ValueKind;
 use solidcraft_engine::doc::{ObjectEnd, PatternDistance};
 use solidcraft_engine::geom::Mesh;
 use solidcraft_engine::geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::{Vec2, Vec3};
 
 use crate::SolveApp;
@@ -5630,8 +5630,8 @@ mod tests {
 #[cfg(test)]
 mod taper_limit_tests {
     use super::{taper_limits, taper_radii};
-    use solidcraft_math::det::DetMath;
     use solidcraft_engine::geom::prelude::*;
+    use solidcraft_math::det::DetMath;
     use solidcraft_values::{Loop2, Region2, Vec2};
 
     /// #1602: a drag stops just short of the taper that closes the profile, either way.

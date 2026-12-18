@@ -2525,10 +2525,9 @@ mod tests {
             let face = crate::kernel::face_geometry(&support.body, top).unwrap();
             let span = crate::kernel::face_parameter_span(&support.body, top).unwrap();
             let eval = |u: f64, v: f64| {
-                let p = face.surface.point(scx_num::vector2d::Point2::new(
-                    span[0][0] + u * (span[0][1] - span[0][0]),
-                    span[1][0] + v * (span[1][1] - span[1][0]),
-                ));
+                let p = face
+                    .surface
+                    .point(scx_num::vector2d::Point2::new(span[0][0] + u * (span[0][1] - span[0][0]), span[1][0] + v * (span[1][1] - span[1][0])));
                 Vec3::new(p.x, p.y, p.z)
             };
             // Native planar derivatives establish the expected physical frame

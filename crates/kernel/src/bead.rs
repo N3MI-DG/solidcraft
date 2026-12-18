@@ -7,6 +7,7 @@
 use scx_brep::{EdgeId, FaceId};
 use scx_num::error::ErrorKind;
 use scx_num::units::Length;
+use solidcraft_math::det::DetMath as _;
 use solidcraft_values::Vec3;
 
 use crate::body::Body;
@@ -610,7 +611,13 @@ fn placed_joints(parts: &[&Body], joints: &[Placed], crown: scx_weld::Crown) -> 
                     return Err(KernelError::Invalid(format!("{WHAT}: the two faces meet along no edge of either")));
                 }
                 for (j, wedge) in found {
-                    out.push(scx_weld::BeadJoint::Faces { parts: m.parts, faces, legs: legs_at(m.size, wedge)?, curve: j.curve, interval: j.interval });
+                    out.push(scx_weld::BeadJoint::Faces {
+                        parts: m.parts,
+                        faces,
+                        legs: legs_at(m.size, wedge)?,
+                        curve: j.curve,
+                        interval: j.interval,
+                    });
                 }
             }
         }

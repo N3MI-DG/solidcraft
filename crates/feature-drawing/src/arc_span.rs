@@ -4,8 +4,8 @@
 use solidcraft_math::det::DetMath;
 use std::f64::consts::TAU;
 
-use solidcraft_values::Vec3;
 use solidcraft_math::prelude::*;
+use solidcraft_values::Vec3;
 
 /// An arc of a circle: about `center` at `radius`, from `start` counter-clockwise about `axis`
 /// through `angle` radians (`2π` for a whole circle).

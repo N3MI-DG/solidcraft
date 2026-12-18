@@ -36,11 +36,11 @@
 //!   4.5.2.9's maximum ([`AWS_EDGE`]). The plates are read on the exact faces at each joint
 //!   ([`plate`]).
 
-use solidcraft_math::det::DetMath;
 use solidcraft_kernel::api::Vec3;
 pub use solidcraft_kernel::bead::End;
 use solidcraft_kernel::bead::{self, BeadFace, JointRead, Meet, Placed, Run, Size};
 use solidcraft_kernel::{Body, KernelError, affine, profiles};
+use solidcraft_math::det::DetMath;
 
 use crate::weld_tolerance::{FILLET_CORNER_DEGREES, FILLET_T_DEGREES, Family, Level};
 
@@ -1157,9 +1157,9 @@ fn convexity_limit(family: Family, level: Level, width: f64) -> (f64, &'static s
 #[cfg(test)]
 mod tests {
     use super::*;
-    use solidcraft_math::det::DetMath;
     use solidcraft_kernel::api::Vec3;
     use solidcraft_kernel::{BoolOp, box_solid};
+    use solidcraft_math::det::DetMath;
 
     /// A web 10 thick and 50 high standing on a base plate 100 wide and 10 thick, 100 long along
     /// y: inside corners along y at x = 45 and x = 55, z = 10.
@@ -1368,7 +1368,10 @@ mod tests {
             close(got.body.volume_at(1e-9).unwrap(), want, &format!("{picks:?} {size:?}"));
             assert!(got.notices.is_empty(), "{:?}", got.notices);
         }
-        assert!(solidcraft_kernel::encode_native_body(&web).unwrap() == before.0 && solidcraft_kernel::encode_native_body(&base).unwrap() == before.1, "a part changed");
+        assert!(
+            solidcraft_kernel::encode_native_body(&web).unwrap() == before.0 && solidcraft_kernel::encode_native_body(&base).unwrap() == before.1,
+            "a part changed"
+        );
     }
 
     /// Between two parts, unequal legs run their first leg along the first face picked: legs 3 and 6
@@ -1441,7 +1444,10 @@ mod tests {
             "{:?}",
             got.notices
         );
-        assert!(solidcraft_kernel::encode_native_body(&web).unwrap() == before.0 && solidcraft_kernel::encode_native_body(&base).unwrap() == before.1, "a part changed");
+        assert!(
+            solidcraft_kernel::encode_native_body(&web).unwrap() == before.0 && solidcraft_kernel::encode_native_body(&base).unwrap() == before.1,
+            "a part changed"
+        );
         // spans that stop short of both ends the base cuts: no notice
         w.spans = vec![[0.25, 0.75]];
         let got = fillet_weld(&w).unwrap();
@@ -1732,7 +1738,10 @@ mod tests {
         let pappus = 18.0 * std::f64::consts::TAU * 17.0;
         let v = got.body.volume_at(1e-9).unwrap();
         assert!((v - pappus).abs() <= 1e-3 * pappus, "{v} against {pappus}");
-        assert!(solidcraft_kernel::encode_native_body(&rod).unwrap() == before.0 && solidcraft_kernel::encode_native_body(&plate).unwrap() == before.1, "a part changed");
+        assert!(
+            solidcraft_kernel::encode_native_body(&rod).unwrap() == before.0 && solidcraft_kernel::encode_native_body(&plate).unwrap() == before.1,
+            "a part changed"
+        );
     }
 
     /// How far a plate leans over its base in [`leaning`] (degrees), T207's very sharp angle; its
@@ -1826,7 +1835,10 @@ mod tests {
                 );
             }
         }
-        assert!(solidcraft_kernel::encode_native_body(&plate).unwrap() == before.0 && solidcraft_kernel::encode_native_body(&base).unwrap() == before.1, "a part changed");
+        assert!(
+            solidcraft_kernel::encode_native_body(&plate).unwrap() == before.0 && solidcraft_kernel::encode_native_body(&base).unwrap() == before.1,
+            "a part changed"
+        );
     }
 
     /// T207: the leaning plate and its base as one part, each foot edge picked alone: the bead in

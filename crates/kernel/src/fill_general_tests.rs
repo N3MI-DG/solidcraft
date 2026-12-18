@@ -5,12 +5,12 @@
 //! generated: one plane face for a planar loop, one Coons face for a convex four-sided loop,
 //! and an n-sided patch (several faces about a middle, splitting the rim's edges) otherwise.
 
-use solidcraft_math::det::DetMath as _;
 use scx_brep::EdgeShape;
 use scx_num::vector2d::Point2;
 use scx_nurbs::Approach;
 use scx_surface::Surface as XSurface;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath as _;
 use solidcraft_values::{Loop2, Plane, Region2, Vec2, Vec3};
 
 use super::{PatchReport, PatchSpec, patch_edges_across, patch_edges_crowned, patch_edges_report};
@@ -633,7 +633,12 @@ fn a_hexagonal_cup_patched_through_a_point_passes_through_it() {
     check_closed("hexagon through a point", &open, &lifted);
     let (on, _) = nearest(&Patch::all(&lifted), point);
     let off = on.dist(point);
-    eprintln!("hexagon through a point: {off:e} off; point gap {:e}; {:.3} against {:.3} plain", r.point_gap, measure(&lifted).unwrap().volume, measure(&plain).unwrap().volume);
+    eprintln!(
+        "hexagon through a point: {off:e} off; point gap {:e}; {:.3} against {:.3} plain",
+        r.point_gap,
+        measure(&lifted).unwrap().volume,
+        measure(&plain).unwrap().volume
+    );
     assert!(off < 1e-3 && r.point_gap < 1e-3, "{off} {}", r.point_gap);
     assert!(measure(&lifted).unwrap().volume > measure(&plain).unwrap().volume);
 }
@@ -738,4 +743,3 @@ fn a_corner_of_three_rounds_patched_g2_meets_the_rounds() {
     let b = box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
     assert!(patch_edges_report(&b, &top, &spec(Continuity::G3)).is_err());
 }
-

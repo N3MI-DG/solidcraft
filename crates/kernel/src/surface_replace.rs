@@ -26,7 +26,10 @@ fn support_face(b: &Body, face: usize, check_wall: bool) -> Result<SupportFace> 
     let controls = |(c, iv): &(scx_curve::Curve, scx_num::extent1d::Extent1d)| {
         c.nurbs_form(*iv).ok().map(|form| scx_nurbs_surface::parameter_line::homogeneous_points(&form.curve)).filter(|p| !p.is_empty())
     };
-    let linear_loop = check_wall && f.loops().len() == 1 && edges.len() == edge_count && edges.iter().all(|e| e.0.line_within(e.1, tol).is_some() && controls(e).is_some());
+    let linear_loop = check_wall
+        && f.loops().len() == 1
+        && edges.len() == edge_count
+        && edges.iter().all(|e| e.0.line_within(e.1, tol).is_some() && controls(e).is_some());
     let boundary = if matches!(f.surface(), Surface::Plane(_)) || linear_loop {
         edges.iter().map(controls).collect::<Option<Vec<_>>>().map(|curves| curves.concat())
     } else {

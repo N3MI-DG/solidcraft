@@ -1075,7 +1075,10 @@ fn the_move_window_moves_from_one_picked_point_to_another() {
     let st = h.app.session.model.state();
     let sk = &st.sketch(sid).unwrap().sketch;
     let at: Vec<solidcraft_values::Vec2> = sk.points.iter().map(|p| p.pos).collect();
-    assert!(at.iter().filter(|p| (**p - solidcraft_values::Vec2::new(50.0, 40.0)).len2() < 1e-12).count() >= 2, "the corner lands on the To point: {at:?}");
+    assert!(
+        at.iter().filter(|p| (**p - solidcraft_values::Vec2::new(50.0, 40.0)).len2() < 1e-12).count() >= 2,
+        "the corner lands on the To point: {at:?}"
+    );
     assert!(at.iter().any(|p| (*p - solidcraft_values::Vec2::new(70.0, 50.0)).len2() < 1e-12), "the far corner moved with it: {at:?}");
 }
 

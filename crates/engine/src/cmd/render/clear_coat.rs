@@ -1,8 +1,8 @@
 //! Request-only coat overrides on immutable captured geometry; no saved appearance changes.
 use crate::{Result, params::bad};
 use serde::Deserialize;
-use solidcraft_values::Vec3;
 use solidcraft_render::ProductScene;
+use solidcraft_values::Vec3;
 use solidcraft_viewport::{
     clear_coat::ClearCoat,
     flakes::FlakeLayer,

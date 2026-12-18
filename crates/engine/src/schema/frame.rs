@@ -18,7 +18,6 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use solidcraft_values::Vec2;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -26,6 +25,7 @@ use serde_json::{Map, Value, json};
 use solidcraft_doc::Expr;
 use solidcraft_doc::frame::sizes::Family;
 use solidcraft_doc::frame::{self, Anchor, CornerOverride, CornerType, MAX_MEMBERS, MemberRef, Profile, ProfileSpec, UP_AXES, UpAxis};
+use solidcraft_values::Vec2;
 
 use super::check::{keyed, located, parse_issue, whole};
 use super::motion::require;

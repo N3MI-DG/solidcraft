@@ -2723,8 +2723,8 @@ fn saved_coat_cpu_direct_and_path_render_match_independent_normal_incidence_laye
         let channel = |i: usize| f32::from_bits(word(bytes, offset + 8 + i * 4));
         [channel(3), channel(2), channel(1), channel(0)]
     }
-    use solidcraft_math::det::DetMath;
     use solidcraft_doc::render_coat::SavedCoat;
+    use solidcraft_math::det::DetMath;
     use solidcraft_values::Vec3;
     use std::f64::consts::{FRAC_PI_2, PI, SQRT_2};
     for indirect in [false, true] {

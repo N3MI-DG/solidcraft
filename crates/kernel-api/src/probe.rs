@@ -5,8 +5,6 @@
 //! them: the kernel's zone tolerance for a model of a given size, and a surface evaluated by its
 //! parameters (its point and first derivatives, the parameters of a point, its B-spline net).
 
-
-
 /// Where a ray met a face of a probed body ([`BodyProbe::ray_hits`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ProbeHit {
@@ -139,4 +137,3 @@ pub trait PointMaterial {
     /// or a classification that fails.
     fn material_at(&mut self, p: [f64; 3], tolerance: f64) -> Option<bool>;
 }
-

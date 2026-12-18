@@ -1,9 +1,9 @@
 //! Building bodies: extrude and revolve planar regions, primitives, lofts and sweeps, each
 //! through [`crate::sweeps`]; a profile face as an scx sheet ([`planar_face_record`]).
 
+use solidcraft_geom::prelude::*;
 use solidcraft_math::det::DetMath;
 use solidcraft_math::loop_corner::{arc_between, circles_cross, moved_corner, opening_corner};
-use solidcraft_geom::prelude::*;
 use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 
 use crate::body::Body;
@@ -1230,8 +1230,9 @@ pub fn planar_face_record(plane: &Plane, r: &Region2) -> Result<scx_brep::Brep> 
     region_ok(r)?;
     let region = crate::prism::loose::checked(r, scx_num::units::Resolution::default())?;
     let v = |p: Vec3| scx_num::vector3d::Vec3::new(p.x, p.y, p.z);
-    let frame = scx_num::frame::Frame::new(scx_num::vector3d::Point3::new(plane.origin.x, plane.origin.y, plane.origin.z), v(plane.normal()), v(plane.x))
-        .ok_or_else(|| KernelError::Invalid("the face's plane is not finite and orthonormal".into()))?;
+    let frame =
+        scx_num::frame::Frame::new(scx_num::vector3d::Point3::new(plane.origin.x, plane.origin.y, plane.origin.z), v(plane.normal()), v(plane.x))
+            .ok_or_else(|| KernelError::Invalid("the face's plane is not finite and orthonormal".into()))?;
     crate::scx::with_cx(|cx| scx_make::sheet(&[region], &frame, cx))
         .map(|made| made.body)
         .map_err(|e| KernelError::Failed(format!("profile face: {e}")))
@@ -1393,7 +1394,8 @@ pub(crate) fn loft_end_frames(sections: &[(Plane, Loop2)], joins: &[bool], shape
     let given = loft_sections(sections, Some(joins))?;
     let how = loft_how(shape)?;
     let middle = scx_make::loft::SectionPoint { segment: 0, fraction: 0.5 };
-    let frames = crate::scx::with_cx(|cx| scx_make::loft::loft_end_frames(&given, &how, [middle; 2], cx)).map_err(|e| loft_error(e, sections.len()))?;
+    let frames =
+        crate::scx::with_cx(|cx| scx_make::loft::loft_end_frames(&given, &how, [middle; 2], cx)).map_err(|e| loft_error(e, sections.len()))?;
     Ok(frames.map(crate::LoftEndFrame::of))
 }
 
@@ -1842,7 +1844,13 @@ fn swept_with(plane: &Plane, region: &Region2, path: &[PathSeg], ctl: &crate::Sw
 /// curve into one wall (`scx_make::sweep_joined`), as [`extrude_whole_sides`] makes an
 /// extrusion's sides. A twist, an end scale, guide rails or an orientation direction sweep a wall
 /// per segment of a run, as scx's joined sweep does under laws or rails.
-pub fn sweep_whole_sides(plane: &Plane, region: &Region2, path: &[PathSeg], ctl: &crate::SweepControl, one_curve: &dyn Fn(&Seg2, &Seg2) -> bool) -> Result<Body> {
+pub fn sweep_whole_sides(
+    plane: &Plane,
+    region: &Region2,
+    path: &[PathSeg],
+    ctl: &crate::SweepControl,
+    one_curve: &dyn Fn(&Seg2, &Seg2) -> bool,
+) -> Result<Body> {
     let _span = solidcraft_profile::span("kernel", "sweep_whole_sides");
     ctl.check()?;
     region_ok(region)?;
@@ -1909,7 +1917,11 @@ impl Level {
             at0: (plane.origin - sketch.origin).dot(m) / across * nn,
             slope: Vec2::new(sketch.x.dot(n) - sketch.x.dot(m) / across * nn, sketch.y.dot(n) - sketch.y.dot(m) / across * nn),
         };
-        if l.at0.is_finite() && l.slope.x.is_finite() && l.slope.y.is_finite() { Ok(l) } else { Err(KernelError::Invalid("a level that is not finite".into())) }
+        if l.at0.is_finite() && l.slope.x.is_finite() && l.slope.y.is_finite() {
+            Ok(l)
+        } else {
+            Err(KernelError::Invalid("a level that is not finite".into()))
+        }
     }
 
     /// The least and the most of the level over the outer loops of `regions`.
@@ -1923,9 +1935,8 @@ impl Level {
             }
             let (lo, hi) = match slope.normalized() {
                 Some(d) => {
-                    let (lo, hi) = crate::prism::loose::lp(&r.outer)?
-                        .extent_along(d, 1e-9)
-                        .map_err(|e| KernelError::Invalid(format!("profile: {e}")))?;
+                    let (lo, hi) =
+                        crate::prism::loose::lp(&r.outer)?.extent_along(d, 1e-9).map_err(|e| KernelError::Invalid(format!("profile: {e}")))?;
                     (self.at0 + lo * size, self.at0 + hi * size)
                 }
                 None => (self.at0, self.at0),

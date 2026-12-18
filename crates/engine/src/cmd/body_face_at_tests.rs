@@ -3,13 +3,13 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use super::{body_with_face_at, out_of_pick_reach};
 use crate::Session;
-use solidcraft_math::det::DetMath;
-use solidcraft_values::Vec3;
 use serde_json::{Value, json};
 use solidcraft_doc::appearance::{nearest_face, pick_tolerance};
 use solidcraft_doc::{ModelBody, ModelState};
 use solidcraft_geom::Aabb3;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
+use solidcraft_values::Vec3;
 use std::cell::Cell;
 
 thread_local! {

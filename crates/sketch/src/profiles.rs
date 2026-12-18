@@ -7,8 +7,8 @@
 //! the innermost loop containing it, so a circle inside a rectangle gives two profiles: the
 //! rectangle with a hole, and the disc.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::{Loop2, MAX_BEZIER_DEGREE, Region2, Seg2, Vec2, Vec3, wire::Arr};
 use std::collections::HashSet;
 use std::f64::consts::TAU;
@@ -4439,8 +4439,8 @@ mod whole_boundary_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use solidcraft_math::det::DetMath;
     use solidcraft_geom::Aabb2;
+    use solidcraft_math::det::DetMath;
 
     /// The end joins' hasher is fixed (the same key hashes the same in every process), keys
     /// differing in order differ, and neighbouring cells and indices spread over the low bits a

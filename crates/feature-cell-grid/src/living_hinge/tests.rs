@@ -6,8 +6,8 @@
 
 use super::lattice::{FrameBox, Lattice};
 use super::*;
-use solidcraft_math::det;
 use solidcraft_math::Loop2Geom;
+use solidcraft_math::det;
 
 const TOL: f64 = 1e-9;
 

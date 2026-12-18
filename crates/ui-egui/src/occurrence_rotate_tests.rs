@@ -1,10 +1,10 @@
 //! In Assemble mode (#28099) Alt + left drag on a free part turns it about one steady axis (Shift
 //! too: the grabbed face's axis); the right button keeps the camera and the context menu.
-use solidcraft_math::det::DetMath;
-use solidcraft_values::Vec3;
 use serde_json::{Value, json};
 use solidcraft_engine::doc::apply_point;
 use solidcraft_engine::geom::prelude::*;
+use solidcraft_math::det::DetMath;
+use solidcraft_values::Vec3;
 
 use crate::scenario::Harness;
 

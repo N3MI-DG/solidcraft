@@ -3,9 +3,9 @@
 //! SolidCraft's own output.
 
 use super::*;
-use solidcraft_values::Vec3;
 use solidcraft_doc::appearance::Look;
 use solidcraft_doc::{Document, FeatureKind, Model, ModelState, Operation, point_expr};
+use solidcraft_values::Vec3;
 
 /// A 10 × 20 × 30 mm box with its corner at `at`, as a new body in component `component`.
 fn add_box(doc: &mut Document, at: Vec3, component: u64) {

@@ -16,7 +16,6 @@
 pub use solidcraft_kernel_api::location::{FailureLocation, LocatedEntity};
 use solidcraft_values::Vec3;
 
-
 /// What a kernel step knows of where it failed: a point, and an edge and face by their index in
 /// `body`, the body it worked on. Made into a [`FailureLocation`] by [`Site::located`].
 #[derive(Clone, Debug, Default)]

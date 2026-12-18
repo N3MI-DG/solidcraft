@@ -1,15 +1,15 @@
 //! What the application draws of a large sheet with small bends and holes, and that what
 //! reads the same mesh (bounds, picks, inside tests) answers as before.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::f64::consts::{FRAC_PI_2, TAU};
 
-use solidcraft_values::Vec3;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_geom::Mesh;
 use solidcraft_kernel::{DISPLAY_ANGLE, FaceSurface, face_surface};
+use solidcraft_values::Vec3;
 
 use crate::Session;
 

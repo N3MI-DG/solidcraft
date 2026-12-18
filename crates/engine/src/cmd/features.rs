@@ -1,6 +1,5 @@
 //! Solid feature commands: extrude, revolve, fillet, chamfer, primitives, combine, move.
 
-use solidcraft_values::Vec3;
 use serde_json::{Value, json};
 use solidcraft_doc::construct::{DatumItem, GeoRef, ObjectAt};
 use solidcraft_doc::{
@@ -10,6 +9,7 @@ use solidcraft_doc::{
 use solidcraft_doc::{BodyName, ObjectRef, SketchId, SplitSheet};
 use solidcraft_doc::{Dir, FacePick, Position};
 use solidcraft_geom::prelude::*;
+use solidcraft_values::Vec3;
 
 use super::CommandSpec;
 use crate::params::{
@@ -10006,8 +10006,8 @@ mod optional_value_tests {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod corner_tests {
-    use solidcraft_math::det::DetMath;
     use serde_json::{Value, json};
+    use solidcraft_math::det::DetMath;
 
     use crate::Session;
 
@@ -10235,8 +10235,7 @@ mod corner_tests {
                 continue;
             }
             corners += 1;
-            let on: Vec<u32> =
-                mesh.triangles.iter().zip(&mesh.tri_face).filter(|(_, face)| **face as usize == f).flat_map(|(t, _)| *t).collect();
+            let on: Vec<u32> = mesh.triangles.iter().zip(&mesh.tri_face).filter(|(_, face)| **face as usize == f).flat_map(|(t, _)| *t).collect();
             assert!(!on.is_empty(), "face {f} has no triangles");
             {
                 for &i in &on {

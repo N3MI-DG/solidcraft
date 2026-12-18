@@ -1,8 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use solidcraft_math::det::DetMath;
 use serde_json::Value;
 use solidcraft_derive::json;
+use solidcraft_math::det::DetMath;
 use std::f64::consts::{FRAC_PI_2, PI};
 
 use solidcraft_doc::dogbone::MAX_LENGTH;
@@ -127,7 +127,9 @@ fn a_face_pick_beside_a_round_wall_relieves_the_face_it_is_exactly_nearest() {
             m.triangles
                 .iter()
                 .zip(&m.tri_face)
-                .filter_map(|(t, f)| m.tri(t).map(|[a, bb, c]| (solidcraft_geom::Vec3Geom::dist(solidcraft_geom::compare::closest_on_triangle(p, a, bb, c), p), *f)))
+                .filter_map(|(t, f)| {
+                    m.tri(t).map(|[a, bb, c]| (solidcraft_geom::Vec3Geom::dist(solidcraft_geom::compare::closest_on_triangle(p, a, bb, c), p), *f))
+                })
                 .min_by(|x, y| x.0.total_cmp(&y.0))
                 .unwrap()
                 .1 as usize

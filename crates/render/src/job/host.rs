@@ -3333,9 +3333,9 @@ mod retained_request_tests {
     #[cfg(all(feature = "raytrace-cpu", not(target_arch = "wasm32")))]
     fn cpu_map_capture_fixture(mapped: bool, corrupt: bool) -> (ProductScene, ImageRequest, std::sync::Weak<Vec<u8>>) {
         use super::super::textures::{BaseColorMode, PlanarFrame, RuntimeTextures, TextureBinding, TextureMap};
-        use solidcraft_values::Vec3;
         use image::ImageEncoder;
         use solidcraft_geom::Mesh;
+        use solidcraft_values::Vec3;
         let mut encoded = Vec::new();
         image::codecs::png::PngEncoder::new(&mut encoded).write_image(&[128, 64, 255, 255], 1, 1, image::ExtendedColorType::Rgba8).unwrap();
         if corrupt {
@@ -3674,8 +3674,7 @@ mod surface_request_metadata_tests {
                 bump_amplitude_mm: 0.0,
             });
         }
-        let scene =
-            ProductScene { meshes, bounds: Aabb3 { min: solidcraft_values::Vec3::ZERO, max: solidcraft_values::Vec3::ZERO } };
+        let scene = ProductScene { meshes, bounds: Aabb3 { min: solidcraft_values::Vec3::ZERO, max: solidcraft_values::Vec3::ZERO } };
         let mut request = request();
         request.integrator = Integrator::Raytrace;
         request.raytrace = Some(super::super::RaytraceOptions { surface_effects: Some(effects), ..Default::default() });

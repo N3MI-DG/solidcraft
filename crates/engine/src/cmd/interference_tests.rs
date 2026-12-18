@@ -4,11 +4,11 @@
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use solidcraft_math::det::DetMath;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_geom::Aabb3;
 use solidcraft_kernel::profile::KernelTimes;
+use solidcraft_math::det::DetMath;
 
 use super::{
     Answer, DEFAULT_BUDGET_S, DeclaredOverlap, Intents, Job, MAX_BUDGET_S, MAX_CACHED, MAX_INTERFERENCE_PAIRS, MESH_NOT_CHECKED, MassSlot,
@@ -534,12 +534,11 @@ fn result_only_check_refusal_falls_back_when_sane_and_stays_unchecked_otherwise(
     use std::cell::Cell;
 
     use solidcraft_geom::Aabb3;
-    use solidcraft_values::Vec3;
     use solidcraft_kernel::{KernelError, MassMeasure};
+    use solidcraft_values::Vec3;
 
     let result_only_err = || KernelError::Failed("boolean: the check refuses the result: FacesCross: faces 3 and 7".into());
-    let operand_bad_err =
-        || KernelError::Failed("boolean: the check refuses the result (the first operand already fails it): 1 failed test".into());
+    let operand_bad_err = || KernelError::Failed("boolean: the check refuses the result (the first operand already fails it): 1 failed test".into());
     let op_err = || KernelError::Failed("boolean: operation: relate conflict".into());
 
     let sane_measure = |volume: f64| MassMeasure {
@@ -735,8 +734,8 @@ fn a_misread_order_falls_through_to_the_other_order() {
     use std::cell::Cell;
 
     use solidcraft_geom::Aabb3;
-    use solidcraft_values::Vec3;
     use solidcraft_kernel::{KernelError, MassMeasure};
+    use solidcraft_values::Vec3;
 
     const NUT: f64 = 244.652;
     const MISREAD: f64 = 2_155_723.881;

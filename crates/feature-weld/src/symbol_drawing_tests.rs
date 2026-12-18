@@ -1,6 +1,6 @@
 use super::*;
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::paper::{Group, ObjectKind, Scene};
+use solidcraft_math::det::DetMath;
 use solidcraft_math::prelude::*;
 
 fn fillet(size: f64) -> WeldSide {

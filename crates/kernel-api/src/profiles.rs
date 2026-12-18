@@ -3,8 +3,6 @@
 //! Bézier spans. What the weld bodies (`crates/feature-weld/src/weld_spot.rs`, `weld_seam.rs`) are built
 //! from.
 
-
-
 /// A curve of a profile, in space.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ProfileCurve {
@@ -47,4 +45,3 @@ pub enum ProfileCurve {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
 pub struct ProfileRefused(pub String);
-

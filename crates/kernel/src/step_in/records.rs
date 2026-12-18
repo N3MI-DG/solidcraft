@@ -9,10 +9,10 @@
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use serde::{Deserialize, Serialize};
 use super::part::{Part, legacy_part, placed, scx_part, workers};
 use super::{ImportIssue, ImportReport, ImportedBody, IssueKind, LeftOut, M4, StepImport, StepNode};
 use crate::{Body, KernelError, Result};
+use serde::{Deserialize, Serialize};
 
 /// Cached hash, serialised byte length and SHA-256 digest of [`ImportRecords`], computed once by
 /// streaming JSON through a zero-allocation `std::io::Write` hasher.

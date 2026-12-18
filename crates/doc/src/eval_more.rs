@@ -5,10 +5,10 @@ use super::*;
 use crate::EmbossFace;
 use crate::apply_point;
 use crate::sheet;
-use solidcraft_math::det::DetMath;
-use solidcraft_math::plane_geom::FaceOntoPlane;
 use solidcraft_feature_sheet_metal::Rigid3;
 use solidcraft_geom::{Aabb3, ArcMap, Ring};
+use solidcraft_math::det::DetMath;
+use solidcraft_math::plane_geom::FaceOntoPlane;
 use solidcraft_values::{Loop2, Seg2};
 
 pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, st: &mut ModelState, warning: &mut Option<String>) -> Result<()> {
@@ -4324,4 +4324,3 @@ mod tests {
         assert!(emboss_placement(regions, Vec2::ZERO, f64::INFINITY).is_err());
     }
 }
-

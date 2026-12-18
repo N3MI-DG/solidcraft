@@ -31,8 +31,8 @@ use solidcraft_geom::{Aabb2, EPS};
 use solidcraft_kernel::hlr::{self, Drawing, HlrError, Omissions, SilhouetteCurve};
 use solidcraft_values::{Plane, Seg2, Vec2, Vec3};
 
-use super::lines::{LineRequest, Piece, Source, ViewLine, Visibility, continues, joined_sweep, on_arc, within};
 use super::ShownSet;
+use super::lines::{LineRequest, Piece, Source, ViewLine, Visibility, continues, joined_sweep, on_arc, within};
 use crate::mesh_lines::{self, Index, KeptMeshes, Placed, Scene, Stage};
 
 /// The edges the view draws of a body, in its edge order, and which of them are tangent edges.
@@ -275,7 +275,8 @@ impl PreparedBodies {
             let now = *at.get(was.name.as_str())?;
             state.bodies.get(now).filter(|body| cell(body) == cell(was)).map(|_| now)
         };
-        self.bodies = std::mem::take(&mut self.bodies).into_iter().filter_map(|((index, hides), known)| Some(((same(index)?, hides), known))).collect();
+        self.bodies =
+            std::mem::take(&mut self.bodies).into_iter().filter_map(|((index, hides), known)| Some(((same(index)?, hides), known))).collect();
         self.found = std::mem::take(&mut self.found)
             .into_iter()
             .filter_map(|(mut of, drawing)| {
@@ -357,8 +358,17 @@ pub(super) fn lines(
         if drawn.iter().any(Result::is_err) {
             in_front(&reference, request.reference_hides_model, boxes(), &mut drawn);
         }
-        let mut exact =
-            Exact { drawn, split: Vec::new(), covered: 0, uncertain: 0, prepared: newly, scenes: 0, prepare_ms, projection_ms: 0.0, occlusion_ms: 0.0 };
+        let mut exact = Exact {
+            drawn,
+            split: Vec::new(),
+            covered: 0,
+            uncertain: 0,
+            prepared: newly,
+            scenes: 0,
+            prepare_ms,
+            projection_ms: 0.0,
+            occlusion_ms: 0.0,
+        };
         // The view looks along the basis's y × x, its screen's axes the basis's x and y.
         let Ok(view) = hlr::View::new(xvec(basis.y.cross(basis.x)), xvec(basis.y)) else {
             refuse(&mut exact, |_| true);
@@ -930,7 +940,8 @@ fn prepare(
             if drawn.len() != body.edge_count() {
                 return Err(Fallback::Unread);
             }
-            let left_out = if hides { tangent.iter().zip(&drawn).enumerate().filter(|(_, (t, d))| **t && !**d).map(|(e, _)| e).collect() } else { Vec::new() };
+            let left_out =
+                if hides { tangent.iter().zip(&drawn).enumerate().filter(|(_, (t, d))| **t && !**d).map(|(e, _)| e).collect() } else { Vec::new() };
             Ok(Group { first: i, drawn, tangent, left_out })
         }));
     }

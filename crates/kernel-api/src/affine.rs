@@ -76,4 +76,3 @@ pub struct SquareFaceLevel {
     /// The face's own tolerance: levels closer than this are the same level on the face.
     pub tolerance: f64,
 }
-

@@ -2,8 +2,8 @@
 //! there: what a drawing's overall size measures to where a body's extreme is round, the tangent
 //! of an arc seen end-on or a cylinder's silhouette seen from the side.
 
-use solidcraft_values::Vec3;
 use solidcraft_math::prelude::*;
+use solidcraft_values::Vec3;
 
 use crate::{Refused, Result};
 

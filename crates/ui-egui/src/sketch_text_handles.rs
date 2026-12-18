@@ -4,14 +4,14 @@
 //! `sketch.edit_text` live; the whole gesture is one undo step and Esc cancels it (the drag
 //! shares [`crate::viewport::Viewport::text_drag`] with moving a text, so it ends and cancels
 //! the same way). A drag from anywhere else inside the frame moves the text ([`grab_inside`]).
-use solidcraft_math::det::DetMath;
 use solidcraft_engine::geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::cell::RefCell;
 
-use solidcraft_values::Vec2;
 use egui::{Align2, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, vec2};
 use serde_json::json;
 use solidcraft_engine::sketch::{CurveKind, LinkKind, LinkSource};
+use solidcraft_values::Vec2;
 
 use crate::SolveApp;
 use crate::viewport::{Hit, Proj};

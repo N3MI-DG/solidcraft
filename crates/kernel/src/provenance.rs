@@ -375,8 +375,8 @@ pub fn compose(prov: &mut History, operand: usize, tool: &[FaceOrigin]) {
 
 #[cfg(test)]
 mod tests {
-    use solidcraft_math::det::DetMath;
     use solidcraft_geom::prelude::*;
+    use solidcraft_math::det::DetMath;
     use solidcraft_values::Vec3;
 
     use super::{Change, FaceOrigin, trace};

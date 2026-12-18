@@ -479,8 +479,8 @@ mod tests {
     use super::*;
     use crate::blend::Faces;
     use crate::{box_solid, fillet, measure};
-    use solidcraft_math::det::DetMath;
     use solidcraft_geom::prelude::*;
+    use solidcraft_math::det::DetMath;
 
     /// The 20 mm box and the three edges at its corner (20, 0, 20): `a` along y, `b` along x,
     /// `c` up.
@@ -786,7 +786,12 @@ mod tests {
         let g = |t: f64| 0.5 * (t * (625.0 - t * t).sqrt() + 625.0 * (t / 25.0).det_asin());
         let w = 600f64.sqrt();
         let r25 = 20.0 * (g(w) - g(5.0) - 5.0 * (w - 5.0));
-        let strip = simpson(|z| (2.0 - (4.0 - (z - 18.0) * (z - 18.0)).max(0.0).sqrt()) * ((625.0 - (z + 5.0) * (z + 5.0)).sqrt() - 5.0), 18.0, w - 5.0, 2000);
+        let strip = simpson(
+            |z| (2.0 - (4.0 - (z - 18.0) * (z - 18.0)).max(0.0).sqrt()) * ((625.0 - (z + 5.0) * (z + 5.0)).sqrt() - 5.0),
+            18.0,
+            w - 5.0,
+            2000,
+        );
         let want = r25 - strip;
         let r = fillet_radii(&bx, &[(a, 25.0), (b, 2.0)]).unwrap();
         assert!((vol(&r) - want).abs() < 1e-9 * want, "{} vs {want}", vol(&r));
@@ -1006,7 +1011,8 @@ mod tests {
         assert!(kink(&s4) < 0.01);
         let mut bx_all: Vec<Vec3> = bx_top.to_vec();
         bx_all.extend([v1, v2, v3, v4]);
-        let bx_oracle = crate::scx::ops::blend::fillet_each(&bx, &bx_all, &[2.0, 2.0, 2.0, 2.0, 3.0, 3.0, 2.0, 2.0], crate::FilletTurn::Mitre).unwrap();
+        let bx_oracle =
+            crate::scx::ops::blend::fillet_each(&bx, &bx_all, &[2.0, 2.0, 2.0, 2.0, 3.0, 3.0, 2.0, 2.0], crate::FilletTurn::Mitre).unwrap();
         assert_eq!(s4.face_count(), bx_oracle.face_count());
         assert!((vol(&s4) - vol(&bx_oracle)).abs() < 1e-6, "{} vs {}", vol(&s4), vol(&bx_oracle));
     }
@@ -1101,4 +1107,3 @@ mod tests {
         }
     }
 }
-

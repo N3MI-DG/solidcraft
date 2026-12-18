@@ -1,10 +1,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use solidcraft_math::det::DetMath;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_doc::frame::Anchor;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec2;
 use std::f64::consts::PI;
 
@@ -11792,7 +11792,9 @@ fn beam_face(s: &mut Session, normal: solidcraft_values::Vec3, at: f64) -> usize
     let beam = world.bodies.iter().find(|b| b.name == "Beam").expect("the beam");
     let faces: Vec<usize> = (0..beam.body.face_count())
         .filter(|&f| match solidcraft_kernel::face_surface(&beam.body, f) {
-            Some(solidcraft_kernel::FaceSurface::Plane { normal: n, point }) => n.vec().dot(normal) > 1.0 - 1e-9 && (point.dot(normal) - at).abs() < 1e-6,
+            Some(solidcraft_kernel::FaceSurface::Plane { normal: n, point }) => {
+                n.vec().dot(normal) > 1.0 - 1e-9 && (point.dot(normal) - at).abs() < 1e-6
+            }
             _ => false,
         })
         .collect();
@@ -11973,7 +11975,11 @@ fn assert_fitted_end_name_is_on_the_beams_side(s: &Session, feature: &str) {
         let f = named[0];
         match solidcraft_kernel::face_surface(&b.body, f) {
             Some(solidcraft_kernel::FaceSurface::Plane { normal, point }) => {
-                assert!(normal.vec().y.abs() > 1.0 - 1e-9 && (point.y - 12.5).abs() < 1e-6, "{when}: {} is on {normal:?} through {point:?}", names[f]);
+                assert!(
+                    normal.vec().y.abs() > 1.0 - 1e-9 && (point.y - 12.5).abs() < 1e-6,
+                    "{when}: {} is on {normal:?} through {point:?}",
+                    names[f]
+                );
             }
             other => panic!("{when}: {} is not planar: {other:?}", names[f]),
         }

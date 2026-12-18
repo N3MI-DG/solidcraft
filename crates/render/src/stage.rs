@@ -5,10 +5,10 @@ use crate::{
     ProductMesh, ProductScene,
     job::{CancelToken, ErrorCode, JobError, Result},
 };
-use solidcraft_values::Vec3;
 use serde::{Deserialize, Serialize};
 use solidcraft_geom::prelude::*;
 use solidcraft_geom::{Aabb3, Mesh};
+use solidcraft_values::Vec3;
 use solidcraft_viewport::surface::OpaqueSurface;
 use std::{collections::BTreeSet, fmt, sync::Arc};
 

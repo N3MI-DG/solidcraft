@@ -4,10 +4,10 @@
 //! edges and vertices, a side that meets two neighbours split at the T-point between them, so the
 //! sheet is one sewn open shell (`scx_surfacing::patches::patch_sheet`).
 
-use solidcraft_math::det::DetMath as _;
 use scx_num::vector2d::Point2;
 use solidcraft_geom::bspline::{HPoint, NurbsSurface, SplineError};
 use solidcraft_geom::tspline::TSpline;
+use solidcraft_math::det::DetMath as _;
 
 use crate::body::Body;
 use crate::scx::ScxBody;
@@ -27,7 +27,9 @@ pub fn tspline_sheet(ts: &TSpline) -> Result<Body> {
         let knots = |d: usize, [a, b]: [f64; 2]| std::iter::repeat_n(a, d + 1).chain(std::iter::repeat_n(b, d + 1)).collect::<Vec<_>>();
         let ctrl: Vec<HPoint> = (0..=pt).flat_map(|j| (0..=ps).map(move |i| (i, j))).map(|(i, j)| p.point(i, j)).collect();
         if collapsed(&ctrl) {
-            return Err(KernelError::Invalid("a T-spline element whose control points all lie within 1e-5 mm of one point (or are not finite) has no surface".into()));
+            return Err(KernelError::Invalid(
+                "a T-spline element whose control points all lie within 1e-5 mm of one point (or are not finite) has no surface".into(),
+            ));
         }
         let surface = NurbsSurface::from_homogeneous([ps, pt], [knots(ps, p.s), knots(pt, p.t)], ctrl).map_err(spline_err)?;
         surfaces.push(scx_surface(&surface)?);
@@ -48,7 +50,10 @@ fn collapsed(ctrl: &[HPoint]) -> bool {
         }
     }
     let Some(first) = points.first().copied() else { return true };
-    points.iter().all(|q| { let d = *q - first; (d.x * d.x + d.y * d.y + d.z * d.z).sqrt() <= 1e-5 })
+    points.iter().all(|q| {
+        let d = *q - first;
+        (d.x * d.x + d.y * d.y + d.z * d.z).sqrt() <= 1e-5
+    })
 }
 
 /// `surface` as scx's.
@@ -311,7 +316,9 @@ mod tests {
     /// shifted `x0` along x.
     fn bumped(bump: f64, x0: f64) -> NurbsSurface {
         let points: Vec<_> = (0..4)
-            .flat_map(|j| (0..4).map(move |i| Vec3::new(x0 + i as f64, j as f64, if (1..3).contains(&i) && (1..3).contains(&j) { bump } else { 0.0 })))
+            .flat_map(|j| {
+                (0..4).map(move |i| Vec3::new(x0 + i as f64, j as f64, if (1..3).contains(&i) && (1..3).contains(&j) { bump } else { 0.0 }))
+            })
             .collect();
         NurbsSurface::new([3, 3], std::array::from_fn(|_| vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]), &points, &[1.0; 16]).unwrap()
     }
@@ -340,8 +347,8 @@ mod tests {
     /// weights): its sheets are one plane face lying on the plane.
     #[test]
     fn fitted_planar_tensor_sheets_lie_on_their_plane() {
-        use solidcraft_geom::bspline::HPoint;
         use solidcraft_feature_forms::primitives::Parameters;
+        use solidcraft_geom::bspline::HPoint;
         let cage = Parameters { kind: "plane".into(), dimensions: [10.0; 3], segments: [1; 3], ..Default::default() }.build().unwrap();
         let fitted = cage.fit_patches(0.05).unwrap().patches.remove(0);
         let controls = fitted

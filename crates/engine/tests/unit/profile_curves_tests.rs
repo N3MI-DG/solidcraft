@@ -1,10 +1,10 @@
 //! Profiles picked by the curves around them stay the same region when a parameter moves the
 //! sketch, where a pick by point can land in another region.
 
-use solidcraft_math::det::DetMath;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_geom::MeshGeom;
+use solidcraft_math::det::DetMath;
 
 use crate::Session;
 use solidcraft_doc::{FeatureKind, ProfileSel};

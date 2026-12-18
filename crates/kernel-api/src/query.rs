@@ -6,7 +6,6 @@
 
 use solidcraft_values::Vec3;
 
-
 /// One stretch of an edge on a body's outline ([`Queries::query_outline_stretches`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OutlineStretch {
@@ -218,4 +217,3 @@ pub struct MembersClosest {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
 pub struct QueryRefused(pub String);
-

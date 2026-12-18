@@ -30,8 +30,8 @@ use scx_brep::{Brep, Document, EdgeId, FaceId, FaceSide, RegionId, ShellId, Shel
 use scx_num::frame::{Frame, Sense};
 use scx_num::units::Length;
 use scx_surface::{Cylinder, Plane as XPlane, Surface};
-use solidcraft_kernel_api::{BackendError, HeldBody, HeldSplitTool, Seg2};
 use solidcraft_geom::{PlaneGeom as _, Vec3Geom as _};
+use solidcraft_kernel_api::{BackendError, HeldBody, HeldSplitTool, Seg2};
 
 use crate::scx::{ScxBody, ScxKernel, arr, failed, made, ours, point, vector, with_cx};
 
@@ -46,10 +46,7 @@ fn scx_error(stage: &str, e: &BooleanError) -> BackendError {
 
 /// The scx face of face index `face` of `b`.
 fn scx_face(b: &ScxBody, face: u64) -> Result<FaceId, BackendError> {
-    usize::try_from(face)
-        .ok()
-        .and_then(|i| b.ids().faces.get(i).copied())
-        .ok_or_else(|| BackendError::Invalid(format!("no face {face}")))
+    usize::try_from(face).ok().and_then(|i| b.ids().faces.get(i).copied()).ok_or_else(|| BackendError::Invalid(format!("no face {face}")))
 }
 
 /// Whether every face of `b` has material on one side only and some region is solid.
@@ -367,8 +364,12 @@ fn sub_sheet(sheet: &Brep, keep: &BTreeSet<FaceId>) -> Result<Brep, BackendError
         rec.sides = [void, void];
     }
     let used: BTreeSet<ShellId> = d.faces().flat_map(|f| f.record().sides).collect();
-    let shells: Vec<ShellId> =
-        d.shells().filter(|s| s.record().wires.is_empty() && s.record().lone_vertices.is_empty()).map(|s| s.id()).filter(|s| !used.contains(s)).collect();
+    let shells: Vec<ShellId> = d
+        .shells()
+        .filter(|s| s.record().wires.is_empty() && s.record().lone_vertices.is_empty())
+        .map(|s| s.id())
+        .filter(|s| !used.contains(s))
+        .collect();
     for s in shells {
         d.remove_shell(s);
     }

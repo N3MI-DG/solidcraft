@@ -3,10 +3,10 @@
 //! centre with the edge; only the auto-constrain inference used to do it, while the manual path
 //! silently did nothing.
 
-use solidcraft_values::Vec2;
 use serde_json::json;
 use solidcraft_engine::Sel::{SketchCurve, SketchPoint};
 use solidcraft_engine::geom::prelude::*;
+use solidcraft_values::Vec2;
 
 use crate::context_menu::{self, Target};
 use crate::scenario::Harness;

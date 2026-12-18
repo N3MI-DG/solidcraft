@@ -5,9 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use solidcraft_doc::{IDENTITY, Mat};
-use solidcraft_values::Vec3;
 use solidcraft_kernel::{affine, points};
 use solidcraft_sketch::{DEFAULT_INK_DIAMETER, MAX_FIT_POINTS, Sketch, WirePoint, WireSpace};
+use solidcraft_values::Vec3;
 
 use super::{edit, edit_drawn, inverse_owner_frame, owner_frame, place_points, point_values, points3, reply, sketch_store};
 use crate::cmd::{CommandSpec, component};
