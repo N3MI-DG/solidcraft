@@ -6303,7 +6303,10 @@ fn delete_face_dialog_marks_and_names_the_floor_a_blind_holes_wall_takes() {
     let before = h.app.session.model.state();
     let plate = before.body("Plate").expect("the plate");
     let floor = solidcraft_engine::doc::appearance::face_index_at(plate, Vec3::new(30.0, 20.0, 5.0)).expect("the hole's floor");
-    let floor_tris = plate.mesh().tri_face.iter().filter(|f| **f as usize == floor).count();
+    // The floor's triangles in the mesh the preview draws the plate with: its sampled display
+    // at Normal quality, as the view draws a body (PF5397, behaviour decisions 20 and 42), not
+    // the proved reference mesh, which tiles the same face in other triangles.
+    let floor_tris = crate::preview::drawn_mesh(plate).tri_face.iter().filter(|f| **f as usize == floor).count();
     assert!(floor_tris > 0);
 
     h.app.session.selection = vec![crate::dialogs::face_sel(&h.app.session, Vec3::new(33.0, 20.0, 7.5)).expect("the hole's wall")];
