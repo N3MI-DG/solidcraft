@@ -5115,8 +5115,7 @@ pub(crate) fn face_feature_at(s: &Session, body: &str, index: usize, point: Vec3
         return hit;
     }
     let found = placed_definition(s, body).and_then(|(definition, to_world)| {
-        let at = solidcraft_engine::doc::mat_inverse(&to_world).map_or(point, |to_model| solidcraft_engine::doc::apply_point(&to_model, point));
-        named_maker(s, &definition, index).or_else(|| feature_of_face(s, &definition, index, at))
+        maker_or_trace(&to_world, point, || named_maker(s, &definition, index), |at| feature_of_face(s, &definition, index, at))
     });
     FACE_FEATURE.with(|c| {
         let mut c = c.borrow_mut();
@@ -5126,6 +5125,67 @@ pub(crate) fn face_feature_at(s: &Session, body: &str, index: usize, point: Vec3
         c.1.insert(key, found);
     });
     found
+}
+
+/// The feature `maker` names, else the one `trace` finds at the world `point` taken back into
+/// the definition's frame through the inverse of `to_world` (the placement's frame). A frame that
+/// cannot be inverted refuses (`None`): the world point is not in the definition's frame, so
+/// tracing it there could credit a feature the pick never touched.
+fn maker_or_trace(
+    to_world: &solidcraft_engine::doc::Mat,
+    point: Vec3,
+    maker: impl FnOnce() -> Option<u64>,
+    trace: impl FnOnce(Vec3) -> Option<u64>,
+) -> Option<u64> {
+    maker().or_else(|| {
+        let to_model = solidcraft_engine::doc::mat_inverse(to_world)?;
+        trace(solidcraft_engine::doc::apply_point(&to_model, point))
+    })
+}
+
+#[cfg(test)]
+mod maker_or_trace_tests {
+    use super::*;
+
+    /// A placement 100 mm along X (columns: x, y, z axes, then the origin).
+    const MOVED: solidcraft_engine::doc::Mat = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [100.0, 0.0, 0.0, 1.0]];
+    /// A frame row flattened onto its XY plane (zero Z axis): no inverse.
+    const FLAT: solidcraft_engine::doc::Mat = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0], [100.0, 0.0, 0.0, 1.0]];
+
+    #[test]
+    fn a_maker_miss_traces_the_point_in_the_definition_frame() {
+        let mut traced = None;
+        let found = maker_or_trace(
+            &MOVED,
+            Vec3::new(105.0, 2.0, 3.0),
+            || None,
+            |at| {
+                traced = Some(at);
+                Some(7)
+            },
+        );
+        assert_eq!(found, Some(7));
+        let at = traced.unwrap();
+        assert!((at - Vec3::new(5.0, 2.0, 3.0)).len() < 1e-12, "{at:?}");
+    }
+
+    #[test]
+    fn a_frame_without_inverse_refuses_instead_of_tracing_the_world_point() {
+        let mut traced = false;
+        let found = maker_or_trace(
+            &FLAT,
+            Vec3::new(105.0, 2.0, 3.0),
+            || None,
+            |_| {
+                traced = true;
+                Some(7)
+            },
+        );
+        assert_eq!(found, None);
+        assert!(!traced, "the world point is not traced into definition history");
+        // The name still answers: it needs no point.
+        assert_eq!(maker_or_trace(&FLAT, Vec3::new(105.0, 2.0, 3.0), || Some(3), |_| Some(7)), Some(3));
+    }
 }
 
 /// The definition body a world body places, and the transform from that definition's frame
