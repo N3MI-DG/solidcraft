@@ -11853,7 +11853,11 @@ impl Model {
                                 error: r.error.clone(),
                                 error_code: r.error_code.clone(),
                                 location: r.location.clone(),
-                                warning: r.warning.clone(),
+                                // Without the notes worked out from the state (retained outlines,
+                                // sampled-not-proved): the store keeps no record of them, and a
+                                // later reader works them out again (`renote`). A failure's
+                                // warning is as it failed.
+                                warning: if r.error.is_none() { without_retained_notes(r.ordinary_warning()) } else { r.warning.clone() },
                                 import_report: r.import_report.clone(),
                                 repair: r.repair.clone(),
                                 lost_projections: r.lost_projections.clone(),

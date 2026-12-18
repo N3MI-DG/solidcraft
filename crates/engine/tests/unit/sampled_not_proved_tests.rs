@@ -114,3 +114,56 @@ fn a_loft_s_sampled_note_comes_off_exactly_with_a_punctuated_body_name_and_an_or
         }
     });
 }
+
+/// Decision 68's feature warning passed on through the results a model keeps for another
+/// ([`solidcraft_engine::doc::KeptResults`]): a fresh model primed from a settled Certify-on
+/// evaluation restores the loft and keeps it in a shared store; a second fresh model evaluated
+/// from that store alone restores it again with the note once (the store keeps the ordinary
+/// warning, the note being worked out again from the bodies), and its saved record keeps only
+/// the ordinary warning. A body named `Duct; East` and an ordinary warning that reads like a note
+/// are kept whole.
+#[test]
+fn a_loft_s_sampled_note_passed_on_through_kept_results_is_added_once_and_never_saved() {
+    use solidcraft_engine::doc::{KeptResults, Model};
+    solidcraft_engine::kernel::rigor::following_designs(|| {
+        let ordinary = "Duct: sampled, not proved: WallsFold; check it";
+        let mut s = crate::session();
+        run(&mut s, "document.certify_geometry", json!({"on": true}));
+        for (name, z, size) in [("Low", 0.0, 10.0), ("High", 40.0, 6.0)] {
+            run(&mut s, "sketch.create", json!({"plane": "XY", "offset": z, "name": name}));
+            run(&mut s, "sketch.circle.center", json!({"center": [0, 0], "radius": size}));
+            run(&mut s, "sketch.finish", json!({}));
+        }
+        run(&mut s, "solid.loft", json!({"sections": [{"sketch": "Low"}, {"sketch": "High"}], "body_name": "Duct; East"}));
+        let id = s.model.results.iter().find(|r| r.name.starts_with("Loft")).map(|r| r.id).expect("a loft");
+        let info = run(&mut s, "inspect.face_kernel_info", json!({"body": "Duct; East", "face": 0}));
+        let owed: Vec<&str> = info["sampled_not_proved"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+        assert!(owed.contains(&"WallsFold") && owed.contains(&"SurfaceHealth"), "{info}");
+        let note = format!("Duct; East: sampled, not proved: {}", owed.join(", "));
+        let want = format!("{ordinary}; {note}");
+        let warning = |m: &Model| m.results.iter().find(|r| r.id == id).and_then(|r| r.warning.clone());
+        // An ordinary warning before the note, as a build leaves one; refreshed, the evaluation settled.
+        let loft = s.model.results.iter_mut().find(|r| r.id == id).unwrap();
+        loft.warning = Some(format!("{ordinary}; {}", loft.warning.take().unwrap_or_default()));
+        s.refresh();
+        assert_eq!(warning(&s.model).as_deref(), Some(want.as_str()), "settled");
+        let kept = std::sync::Arc::new(KeptResults::default());
+        let mut first = Model::new();
+        first.prime(&s.model);
+        first.keep(Some(kept.clone()));
+        first.evaluate(&s.doc);
+        assert_eq!(first.last_recomputed, 0, "the primed model takes every result");
+        assert_eq!(warning(&first).as_deref(), Some(want.as_str()), "primed");
+        // From the store alone: nothing primed, a cache of its own.
+        let mut second = Model::new();
+        second.keep(Some(kept));
+        second.evaluate(&s.doc);
+        assert_eq!(second.last_recomputed, 0, "the loft is restored from the kept results");
+        let w = warning(&second).unwrap_or_default();
+        assert_eq!(w, want, "restored from the kept results");
+        assert_eq!(w.matches(&note).count(), 1, "{w:?}");
+        let saved = second.saved(&s.doc).expect("the model saves");
+        let record = saved.records["features"].as_array().and_then(|f| f.iter().find(|f| f["id"] == json!(id))).map(|f| f["warning"].clone());
+        assert_eq!(record, Some(json!(ordinary)), "the design keeps the ordinary warning alone");
+    });
+}
