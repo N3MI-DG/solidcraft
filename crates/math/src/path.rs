@@ -43,23 +43,16 @@ impl DashPhase {
         if !ends.iter().all(|p| p.is_finite())
             || !join_tolerance.is_finite()
             || join_tolerance < 0.0
-            || !pattern
-                .iter()
-                .all(|length| length.is_finite() && *length >= 0.0)
+            || !pattern.iter().all(|length| length.is_finite() && *length >= 0.0)
         {
             return None;
         }
-        let length = lengths.into_iter().try_fold(0.0, |sum, length| {
-            (length.is_finite() && length >= 0.0).then_some(sum + length)
-        })?;
+        let length = lengths.into_iter().try_fold(0.0, |sum, length| (length.is_finite() && length >= 0.0).then_some(sum + length))?;
         let period: f64 = pattern.iter().sum();
         if !(length.is_finite() && period.is_finite() && period > 0.0) {
             return None;
         }
-        let connected = !closed
-            && previous
-                .end
-                .is_some_and(|end| end.dist(ends[0]) <= join_tolerance || same_cell);
+        let connected = !closed && previous.end.is_some_and(|end| end.dist(ends[0]) <= join_tolerance || same_cell);
         let phase = if connected { previous.phase } else { 0.0 };
         let next = (phase + length).rem_euclid(period);
         if !next.is_finite() {

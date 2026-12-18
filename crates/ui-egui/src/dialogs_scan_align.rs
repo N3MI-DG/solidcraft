@@ -11,7 +11,6 @@ use crate::tool_form::Field;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-use solidcraft_values::Vec3;
 use egui::Stroke;
 use serde_json::{Value, json};
 use solidcraft_engine::doc::Mat;
@@ -22,6 +21,7 @@ use solidcraft_engine::schema::scan_align::ScanAlignResult;
 use solidcraft_engine::{Sel, Session};
 use solidcraft_theme::Tokens;
 use solidcraft_ui_kit as ui_kit;
+use solidcraft_values::Vec3;
 
 use crate::SolveApp;
 use crate::dialogs::{Dialog, Kind};

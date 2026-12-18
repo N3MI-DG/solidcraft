@@ -278,7 +278,11 @@ fn a_slot_weld_follows_its_plates() {
 fn a_fillet_weld_between_two_parts_follows_them_read_back() {
     let build = |there: bool| -> Vec<Body> {
         let [web, base] = [block([-4.0, -20.0, 8.0], [4.0, 20.0, 40.0]), block([-30.0, -20.0, 0.0], [30.0, 20.0, 8.0])];
-        let [web, base] = if there { [&web, &base].map(|b| solidcraft_kernel::decode_native_body(&solidcraft_kernel::encode_native_body(&moved_body(b)).unwrap()).unwrap()) } else { [web, base] };
+        let [web, base] = if there {
+            [&web, &base].map(|b| solidcraft_kernel::decode_native_body(&solidcraft_kernel::encode_native_body(&moved_body(b)).unwrap()).unwrap())
+        } else {
+            [web, base]
+        };
         let weld = FilletWeld {
             part: &web,
             others: vec![&base],
@@ -310,7 +314,11 @@ fn a_fillet_weld_round_a_rod_on_a_plate_follows_them_read_back() {
     let build = |there: bool| -> Vec<Body> {
         let rod = solidcraft_kernel::cylinder(Vec3::new(0.0, 0.0, 8.0), Vec3::new(0.0, 0.0, 1.0), 10.0, 30.0).unwrap();
         let plate = block([-30.0, -30.0, 0.0], [30.0, 30.0, 8.0]);
-        let [rod, plate] = if there { [&rod, &plate].map(|b| solidcraft_kernel::decode_native_body(&solidcraft_kernel::encode_native_body(&moved_body(b)).unwrap()).unwrap()) } else { [rod, plate] };
+        let [rod, plate] = if there {
+            [&rod, &plate].map(|b| solidcraft_kernel::decode_native_body(&solidcraft_kernel::encode_native_body(&moved_body(b)).unwrap()).unwrap())
+        } else {
+            [rod, plate]
+        };
         let weld = FilletWeld {
             part: &rod,
             others: vec![&plate],

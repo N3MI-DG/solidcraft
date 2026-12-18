@@ -142,7 +142,8 @@ pub(super) fn patches(cage: &Cage) -> Result<Vec<Option<NurbsSurface>>> {
         for (point, index) in controls.iter_mut().zip(net) {
             *point = cage.point(index.ok_or_else(|| bad("incomplete regular patch"))?)?;
         }
-        let points = solidcraft_geom::form_services::form_subdivision::regular_bezier(controls.map(crate::scx_values::point)).map(crate::scx_values::from_point);
+        let points = solidcraft_geom::form_services::form_subdivision::regular_bezier(controls.map(crate::scx_values::point))
+            .map(crate::scx_values::from_point);
         out.push(Some(
             NurbsSurface::new([3, 3], [vec![0., 0., 0., 0., 1., 1., 1., 1.], vec![0., 0., 0., 0., 1., 1., 1., 1.]], &points, &[1.0; 16])
                 .map_err(|e| bad(&e.to_string()))?,

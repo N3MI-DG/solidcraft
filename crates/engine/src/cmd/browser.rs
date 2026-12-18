@@ -3343,12 +3343,11 @@ pub(super) fn rename_one(s: &mut Session, cmd: &str, given: &str, name: &str, mo
         // pieces keep theirs.
         Vec::new()
     } else {
-        st
-        .bodies
-        .iter()
-        .filter(|b| b.name != old && !made_with_it(&b.name) && !copies(b.feature))
-        .filter_map(|b| split_piece_number(&old, &b.name).map(|k| (b.name.clone(), format!("{name} ({k})"))))
-        .collect()
+        st.bodies
+            .iter()
+            .filter(|b| b.name != old && !made_with_it(&b.name) && !copies(b.feature))
+            .filter_map(|b| split_piece_number(&old, &b.name).map(|k| (b.name.clone(), format!("{name} ({k})"))))
+            .collect()
     };
     let pairs = vec![(old.clone(), name.to_string())];
     let renames = BTreeMap::from([(old.clone(), name.to_string())]);
@@ -4122,7 +4121,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-
     /// A block with two vertex gaps, 4e-4 mm and 8e-3 mm, past the 1e-5 mm the file states,
     /// imports with no part to repair: each gap is its vertex's tolerance. Repair has nothing to
     /// do and a join on it builds.
@@ -4182,7 +4180,6 @@ mod tests {
         assert!(joined.is_ok(), "the boolean join builds on the part as read: {joined:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
-
 
     /// In a window, a feature's result shows before the kernel's check of it ends
     /// ([`Session::set_background_checks`]). The join on the imported block can show at once; a

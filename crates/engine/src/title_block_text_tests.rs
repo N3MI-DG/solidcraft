@@ -2,7 +2,6 @@
 //! typed over its cells so each test knows its text. Places come from the cell text rule
 //! (`geom::cell`), widths from `paper_lines`, which measures what the runs are set from.
 
-use solidcraft_values::Vec2;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_geom::paper::text::TextRun;
@@ -10,6 +9,7 @@ use solidcraft_geom::paper::{Item, ObjectKind};
 use solidcraft_geom::prelude::*;
 use solidcraft_geom::title_block::CellLayout;
 use solidcraft_sketch::paper_lines;
+use solidcraft_values::Vec2;
 
 use super::*;
 use crate::Session;

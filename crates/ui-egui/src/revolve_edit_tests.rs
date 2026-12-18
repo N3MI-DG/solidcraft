@@ -1,10 +1,10 @@
 use crate::dialogs::{Dialog, Kind, apply_commands};
 use crate::scenario::Harness;
-use solidcraft_math::det::DetMath;
 use serde_json::{Value, json};
 use solidcraft_engine::Sel;
 use solidcraft_engine::doc::{AxisRef, FeatureKind};
 use solidcraft_engine::geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec3;
 
 fn make(h: Harness, axis: Value) -> Harness {

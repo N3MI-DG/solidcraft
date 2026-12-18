@@ -7,11 +7,11 @@ use std::sync::Arc;
 
 use scx_brep::{Brep, EdgeShape, FaceId, UseGeom};
 use scx_curve::Curve;
-use scx_nurbs::{Approach, NurbsCurve};
 use scx_num::budget::Budget;
 use scx_num::extent1d::Extent1d;
 use scx_num::frame::Sense;
 use scx_num::vector2d::Point2;
+use scx_nurbs::{Approach, NurbsCurve};
 use solidcraft_geom::prelude::*;
 use solidcraft_values::Vec3;
 
@@ -293,8 +293,8 @@ pub fn edge_geometry(body: &Body, edges: &[usize]) -> Result<Vec<CurveGeometry>>
 
 #[cfg(test)]
 mod tests {
-    use solidcraft_math::det::DetMath as _;
     use super::*;
+    use solidcraft_math::det::DetMath as _;
 
     #[test]
     fn a_point_on_the_support_outside_the_trim_is_not_covered() {

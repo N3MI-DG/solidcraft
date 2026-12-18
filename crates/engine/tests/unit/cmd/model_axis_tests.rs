@@ -2,13 +2,13 @@
 //! Revolve, Circular Pattern and Plane at Angle turn about a circular edge's or a cylinder's
 //! axis, and follow it when a parameter moves the cylinder.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::f64::consts::PI;
 
-use solidcraft_values::{Plane, Vec3};
 use serde_json::Value;
 use solidcraft_derive::json;
+use solidcraft_values::{Plane, Vec3};
 
 use crate::Session;
 use crate::view::construction_planes;

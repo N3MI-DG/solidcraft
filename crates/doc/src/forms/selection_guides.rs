@@ -1,7 +1,7 @@
 //! Derived exact logical routes, independent of display samples and triangle IDs.
+use super::scx_read;
 use super::*;
 use crate::kernel;
-use super::scx_read;
 use solidcraft_feature_forms::fitting::{EdgeChart, PatchChart};
 use solidcraft_values::Vec3;
 use std::collections::BTreeMap;
@@ -33,10 +33,9 @@ pub(super) fn mesh_with_guides(body: &kernel::Body, tolerance: &kernel::MeshTole
                 .map(|point| {
                     Ok(match *point {
                         DisplayGuidePoint::Surface([u, v]) => kernel::DisplayGuidePoint::Surface(scx_num::vector2d::Point2::new(u, v)),
-                        DisplayGuidePoint::Edge { edge, parameter } => kernel::DisplayGuidePoint::Edge {
-                            edge: body.plan_edge_index(edge as usize).map_err(|_| missing())?,
-                            parameter,
-                        },
+                        DisplayGuidePoint::Edge { edge, parameter } => {
+                            kernel::DisplayGuidePoint::Edge { edge: body.plan_edge_index(edge as usize).map_err(|_| missing())?, parameter }
+                        }
                     })
                 })
                 .collect::<Result<Vec<_>>>()?;

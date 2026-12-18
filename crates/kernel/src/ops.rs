@@ -2,8 +2,8 @@
 //! each other join without any intersection work, side by side (`scx_brep::compound`).
 
 use crate::placement::Rigid;
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::{Vec2, Vec3};
 
 use crate::body::Body;

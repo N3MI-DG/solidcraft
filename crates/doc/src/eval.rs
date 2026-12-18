@@ -8,7 +8,10 @@ mod overlap;
 mod parallel;
 #[path = "placed_mesh.rs"]
 mod placed_mesh;
-pub use placed_mesh::{HeldSampled, MAX_ABANDONED, SAMPLED_BUDGET, SampledWithin, abandoned_sampled_displays, hold_sampled_display_for_tests};
+pub use placed_mesh::{
+    HeldSampled, MAX_ABANDONED, NoRoom, SAMPLED_BUDGET, SAMPLED_LATE_LIMIT, SampledWithin, abandoned_sampled_displays,
+    hold_sampled_display_for_tests, late_sampled_changed, late_sampled_running, no_room_for_tests,
+};
 #[path = "placement_reuse.rs"]
 mod placement_reuse;
 #[path = "eval_plane_trim.rs"]
@@ -20,11 +23,11 @@ use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, OnceLock};
 
+use crate::scx_values::{sp, xp, xv};
 use scx_tess_model::TessPlan;
 use serde::{Deserialize, Serialize};
 use solidcraft_geom::{Mesh, UnitVec3, regions_apart};
 use solidcraft_kernel::{self as kernel, Body, BoolOp, Contact};
-use crate::scx_values::{sp, xp, xv};
 use solidcraft_sketch::{CurveKind, Profile, SolveReport, find_profiles};
 use solidcraft_values::{Loop2, Plane, Region2, Vec2, Vec3};
 
@@ -603,11 +606,7 @@ impl ModelBody {
         // A sheet with no open edge (a closed sweep's torus) is a closed sheet, not an open one;
         // a sheet with no edge at all is open.
         let open = |b: &Body| {
-            if b.is_mesh() {
-                !b.is_closed_mesh()
-            } else {
-                b.is_surface() && (b.edge_count() == 0 || !matches!(b.open_edge_count(), Ok(0)))
-            }
+            if b.is_mesh() { !b.is_closed_mesh() } else { b.is_surface() && (b.edge_count() == 0 || !matches!(b.open_edge_count(), Ok(0))) }
         };
         match self.surface.get_or_init(|| (self.body.clone(), open(&self.body))) {
             (measured, s) if measured.same(&self.body) => *s,
@@ -892,7 +891,15 @@ impl ModelBody {
         let cell = self.plan.get(q.index())?;
         match self.mesh_placement.as_deref() {
             // A placed part shows its definition's plan, moved (planned once for every placement).
-            Some(placed) => cell.get_or_init(|| placed.plan(q, &self.name)).clone(),
+            // Not kept while none: a definition past its sampled budget is planned once that
+            // ends (PF5448).
+            Some(placed) => match cell.get() {
+                Some(plan) => plan.clone(),
+                None => {
+                    let plan = placed.plan(q, &self.name)?;
+                    cell.get_or_init(|| Some(plan)).clone()
+                }
+            },
             None => placed_mesh::definition_plan(&self.body, &self.sampled, cell, q, &self.name),
         }
     }
@@ -929,47 +936,53 @@ impl ModelBody {
     /// reference mesh's own tolerance (Normal), it is [`ModelBody::mesh`] when that is made
     /// already: the same triangles, not evaluated a second time (#28219).
     pub fn plan_mesh_at(&self, q: crate::display_quality::DisplayQuality) -> Option<Arc<Mesh>> {
-        self.plan_mesh
-            .get(q.index())?
-            .get_or_init(|| match self.mesh_placement.as_deref() {
-                Some(placed) => placed.plan_mesh(q, &self.name),
-                None => {
-                    // Planned first, as before: no plan is still no mesh, and the plan's cell is
-                    // filled as it was.
-                    let plan = self.display_plan_at(q)?;
-                    // The sampled display's plan (behaviour decision 42): its own mesh, never the
-                    // proved reference mesh.
-                    if let Some(sampled) = placed_mesh::sampled_plan_mesh(&self.sampled, q, &plan) {
-                        return Some(sampled);
-                    }
-                    // The reference mesh is `self.body.mesh(t)` at `t` = (display_tol,
-                    // DISPLAY_ANGLE) ([`placed_mesh::reference_mesh`]), and for a body solidcore
-                    // plans itself (not a mesh body, not one another kernel holds, not a placed
-                    // copy showing its original's mesh moved) `Body::mesh(t)` is
-                    // `mesh_of(mesh_plan_shared(t))`, made here, kept by the body's memo or
-                    // found in the kernel's recent meshes, to the bit. The plan here is
-                    // `mesh_plan_shared` of the same body at (q.chord(size), q.angle()). When
-                    // both tolerances have the same bits (Normal, for a finite size), both
-                    // meshes are the same function of the same inputs. An empty reference (the
-                    // default a failed `Body::mesh` leaves) is not taken. The reference is only
-                    // taken when made: making it here would plan the body a second time.
-                    let reference_tolerance = solidcraft_kernel::MeshTolerance { chord: self.display_tol(), angle: Some(kernel::DISPLAY_ANGLE) };
-                    let plan_tolerance = solidcraft_kernel::MeshTolerance { chord: q.chord(self.body.size()), angle: Some(q.angle()) };
-                    if let Some(reference) = self.mesh.get()
-                        && reference.triangle_count() != 0
-                        && !self.body.is_mesh()
-                        && !self.body.held_elsewhere()
-                        && self.body.display_share().is_none()
-                        && reference_tolerance.key() == plan_tolerance.key()
-                    {
-                        return Some(reference.clone());
-                    }
-                    #[cfg(test)]
-                    cost_tests::count_plan_mesh();
-                    self.body.mesh_of(&plan).ok().map(Arc::new)
+        let cell = self.plan_mesh.get(q.index())?;
+        if let Some(made) = cell.get() {
+            return made.clone();
+        }
+        let make = || match self.mesh_placement.as_deref() {
+            Some(placed) => placed.plan_mesh(q, &self.name),
+            None => {
+                // Planned first, as before: no plan is still no mesh, and the plan's cell is
+                // filled as it was.
+                let plan = self.display_plan_at(q)?;
+                // The sampled display's plan (behaviour decision 42): its own mesh, never the
+                // proved reference mesh.
+                if let Some(sampled) = placed_mesh::sampled_plan_mesh(&self.sampled, &plan) {
+                    return Some(sampled);
                 }
-            })
-            .clone()
+                // The reference mesh is `self.body.mesh(t)` at `t` = (display_tol,
+                // DISPLAY_ANGLE) ([`placed_mesh::reference_mesh`]), and for a body solidcore
+                // plans itself (not a mesh body, not one another kernel holds, not a placed
+                // copy showing its original's mesh moved) `Body::mesh(t)` is
+                // `mesh_of(mesh_plan_shared(t))`, made here, kept by the body's memo or
+                // found in the kernel's recent meshes, to the bit. The plan here is
+                // `mesh_plan_shared` of the same body at (q.chord(size), q.angle()). When
+                // both tolerances have the same bits (Normal, for a finite size), both
+                // meshes are the same function of the same inputs. An empty reference (the
+                // default a failed `Body::mesh` leaves) is not taken. The reference is only
+                // taken when made: making it here would plan the body a second time.
+                let reference_tolerance = solidcraft_kernel::MeshTolerance { chord: self.display_tol(), angle: Some(kernel::DISPLAY_ANGLE) };
+                let plan_tolerance = solidcraft_kernel::MeshTolerance { chord: q.chord(self.body.size()), angle: Some(q.angle()) };
+                if let Some(reference) = self.mesh.get()
+                    && reference.triangle_count() != 0
+                    && !self.body.is_mesh()
+                    && !self.body.held_elsewhere()
+                    && self.body.display_share().is_none()
+                    && reference_tolerance.key() == plan_tolerance.key()
+                {
+                    return Some(reference.clone());
+                }
+                #[cfg(test)]
+                cost_tests::count_plan_mesh();
+                self.body.mesh_of(&plan).ok().map(Arc::new)
+            }
+        };
+        let made = make();
+        // None is not kept: a body whose sampled display took past its budget has its plan and
+        // mesh once that ends (PF5448); a refused one is answered at once by its plan's cell.
+        made.as_ref()?;
+        cell.get_or_init(|| made).clone()
     }
 
     /// Identity of this body's display geometry, without meshing it: the cell its mesh is kept
@@ -1181,7 +1194,12 @@ impl ModelBody {
     }
 
     /// [`ModelBody::refined_source`] with `budget` for its sampled display.
-    pub(crate) fn refined_within(&self, q: crate::display_quality::DisplayQuality, k: u8, budget: std::time::Duration) -> Option<(Arc<TessPlan>, Arc<Mesh>)> {
+    pub(crate) fn refined_within(
+        &self,
+        q: crate::display_quality::DisplayQuality,
+        k: u8,
+        budget: std::time::Duration,
+    ) -> Option<(Arc<TessPlan>, Arc<Mesh>)> {
         let (body, refused) = match self.mesh_placement.as_deref() {
             Some(placed) => (placed.body(), placed.refine_refused()),
             None => (&self.body, &self.refine_refused),
@@ -1523,12 +1541,9 @@ fn with_largest_fit(
         Ok(kernel::FitSearch { found: Some((largest, _)), .. }) => {
             kernel::KernelError::TooLarge(format!("{why}; {}", kernel::largest_fit_note(size, largest)))
         }
-        Ok(kernel::FitSearch {
-            found: None,
-            smallest_refused: Some((at, e)),
-            tried,
-            ..
-        }) if e.failed_or_refused() => no_size_builds(&format!("no {size} tried builds ({tried} tried, down to {} mm)", show_mm(at)), e.failed_words().unwrap_or_default()),
+        Ok(kernel::FitSearch { found: None, smallest_refused: Some((at, e)), tried, .. }) if e.failed_or_refused() => {
+            no_size_builds(&format!("no {size} tried builds ({tried} tried, down to {} mm)", show_mm(at)), e.failed_words().unwrap_or_default())
+        }
         // The search samples sizes and building is not monotone in the size, so it says what it
         // tried, not that nothing smaller builds.
         Ok(kernel::FitSearch { found: None, smallest_refused: Some((at, e)), tried, .. }) => kernel::KernelError::TooLarge(format!(
@@ -20191,7 +20206,9 @@ fn hole_run_on_clearing(st: &ModelState, plane: &Plane, reach: f64, top: f64, ri
                         // The material over the entry's own rise is protected, or the hole is refused:
                         // falling through to the re-entry floor below left it in the run-on's way.
                         let upper = kernel::extrude(plane, &[upper_disc], upper_lo, top)
-                            .and_then(|mut c| c.pop().ok_or_else(|| kernel::KernelError::Failed("the column above the entry's rise came out empty".into())))
+                            .and_then(|mut c| {
+                                c.pop().ok_or_else(|| kernel::KernelError::Failed("the column above the entry's rise came out empty".into()))
+                            })
                             .and_then(|upper_col| kernel::boolean(&lump, &upper_col, BoolOp::Intersect));
                         #[cfg(test)]
                         let upper = if hole_start_tests::refused_at(hole_start_tests::RUN_ON_UPPER) {
@@ -21029,9 +21046,7 @@ fn has_seam_in_plane(body: &Body, plane: &Plane, origin: Vec3, axis: Vec3) -> bo
             && topology.edge_vertices(index).is_some_and(|ends| {
                 ends.iter().all(|vertex| body.vertex_point(*vertex as usize).is_some_and(|p| plane.height(p).abs() <= tolerance))
                     && topology.edge_uses(index).is_some_and(|mut uses| {
-                        uses.any(|u| {
-                            body.face_exact(u.face as usize).is_some_and(|f| kernel::turns_about(&f, origin, axis, tolerance, body.size()))
-                        })
+                        uses.any(|u| body.face_exact(u.face as usize).is_some_and(|f| kernel::turns_about(&f, origin, axis, tolerance, body.size())))
                     })
             })
     })
@@ -21447,8 +21462,9 @@ fn named_extrude(plane: &Plane, region: &Region2, start: f64, end: f64, roles: c
     let curves = sketch.map(crate::config::ExactSketchCurves::new);
     // A thin wall's offsets of one curve on one side are one wall too, where it says so.
     let thin = roles.thin;
-    let offset_of =
-        |s: &solidcraft_values::Seg2| thin.and_then(|t| t.owners.iter().find(|(x, _, _)| x == s || x.reversed() == *s)).map(|(_, k, left)| (*k, *left));
+    let offset_of = |s: &solidcraft_values::Seg2| {
+        thin.and_then(|t| t.owners.iter().find(|(x, _, _)| x == s || x.reversed() == *s)).map(|(_, k, left)| (*k, *left))
+    };
     let one_curve = |s: &solidcraft_values::Seg2, t: &solidcraft_values::Seg2| {
         curves.as_ref().is_some_and(|c| c.find_free_form(s).is_some_and(|id| c.find_free_form(t).is_some_and(|other| other == id)))
             || offset_of(s).is_some_and(|o| offset_of(t) == Some(o))
@@ -23543,11 +23559,8 @@ fn feature_tools_with_constructor(
                 Some(_) => Vec::new(),
                 None => path_segments_at(&curves, start, Some(&ss.plane))?,
             };
-            let path_start = points
-                .as_ref()
-                .and_then(|p| p.points().first().copied())
-                .or_else(|| segs.first().map(kernel::PathSeg::start))
-                .unwrap_or(start);
+            let path_start =
+                points.as_ref().and_then(|p| p.points().first().copied()).or_else(|| segs.first().map(kernel::PathSeg::start)).unwrap_or(start);
             let rails = rail_polylines(doc, st, rails, f.component, path_start)?;
             let ctl = sweep_control(vals, orientation, twist, scale, rails, *rail_fit)?;
             // A path through 3D sketch curves: its drawn splines exactly, the rest as points.
@@ -24247,7 +24260,8 @@ fn straight_path_normal(segs: &[kernel::PathSeg]) -> Option<Vec3> {
 /// A sketch's exact curve piece as path segments. A piece scx has no curve for (an intersection
 /// curve an older design saved) is refused.
 fn wire_curve_path(c: &solidcraft_sketch::WireCurve) -> Result<Vec<kernel::PathSeg>> {
-    let curve = c.curve.to_scx().ok_or_else(|| DocError::Invalid("a sketch curve the kernel has no exact form for (an intersection curve)".into()))?;
+    let curve =
+        c.curve.to_scx().ok_or_else(|| DocError::Invalid("a sketch curve the kernel has no exact form for (an intersection curve)".into()))?;
     Ok(kernel::curve_path(&curve, c.interval)?)
 }
 
@@ -24315,8 +24329,9 @@ pub(crate) fn path_segments_at(curves: &[PathCurve], start: Vec3, profile: Optio
         })
         .collect::<Result<_>>()?;
     curves.retain(|(_, c)| !c.is_empty());
-    let ends =
-        |(plane, c): &(Plane, Vec<solidcraft_values::Seg2>)| c.first().zip(c.last()).map(|(f, l)| (plane.to_world(f.start()), plane.to_world(l.end())));
+    let ends = |(plane, c): &(Plane, Vec<solidcraft_values::Seg2>)| {
+        c.first().zip(c.last()).map(|(f, l)| (plane.to_world(f.start()), plane.to_world(l.end())))
+    };
     // Where two curves meet: one tolerance for telling which ends touch and for the joint.
     const JOINT: f64 = 1e-5;
     // Curves listed out of chain order are one chain all the same (#12199, #16168): when the
@@ -27165,7 +27180,8 @@ fn new_surface_faces(old: &Body, new: &Body) -> Vec<bool> {
             let at = solidcraft_geom::Aabb3 { min: p, max: p };
             Some(acc.map_or(at, |acc: solidcraft_geom::Aabb3| acc.union(&at)))
         });
-    let same = |a: &S, b: &S| kernel::same_surface_bounded(a, b, tol, &outer, inner.as_ref(), || *region.get_or_init(|| bounds(old).union(&bounds(new))));
+    let same =
+        |a: &S, b: &S| kernel::same_surface_bounded(a, b, tol, &outer, inner.as_ref(), || *region.get_or_init(|| bounds(old).union(&bounds(new))));
     let olds: Vec<Option<S>> = (0..old.face_count()).map(|fi| kernel::face_surface(old, fi)).collect();
     // A face with no analytic surface is compared by the exact surfaces, the old body's asked
     // only then (a body another kernel holds gives both itself).
@@ -33229,12 +33245,7 @@ fn chamfer_with_placed(
                         kernel::ChamferSide::Distance(_) => format!("{why}; {}", kernel::scale_fit_note(scale)),
                         kernel::ChamferSide::Angle(_) => format!("{why}; {}", kernel::largest_fit_note("distance", d * scale)),
                     },
-                    Ok(kernel::FitSearch {
-                        found: None,
-                        smallest_refused: Some((at, e)),
-                        tried,
-                        ..
-                    }) if e.failed_or_refused() => {
+                    Ok(kernel::FitSearch { found: None, smallest_refused: Some((at, e)), tried, .. }) if e.failed_or_refused() => {
                         let tried = format!("no scale of its sizes tried builds ({tried} tried, down to {} times)", show_mm(at));
                         return Err(no_size_builds(&tried, e.failed_words().unwrap_or_default()).into());
                     }
@@ -33260,19 +33271,16 @@ fn chamfer_with_placed(
             // it is refused as too large naming that distance, keeping the blend's own words for
             // why (a threaded rim's cone that runs off a face into the material); where none
             // does, the failure stands.
-            Err(e) if e.failed_or_refused() && EVAL_VALIDATION.get() != kernel::Validation::Off => {
-                match kernel::chamfer_max_why(b, edges, d, None) {
-                    Ok(kernel::FitSearch { found: Some((largest, _)), .. }) => {
-                        let fits = kernel::largest_fit_note("distance", largest);
-                        let why = e.failed_words().filter(|w| !w.is_empty()).map(|w| format!(" ({w})")).unwrap_or_default();
-                        return Err(kernel::KernelError::TooLarge(format!(
-                            "the chamfer is larger than the faces beside its edges allow{why}; {fits}"
-                        ))
-                        .into());
-                    }
-                    _ => return Err(e.into()),
+            Err(e) if e.failed_or_refused() && EVAL_VALIDATION.get() != kernel::Validation::Off => match kernel::chamfer_max_why(b, edges, d, None) {
+                Ok(kernel::FitSearch { found: Some((largest, _)), .. }) => {
+                    let fits = kernel::largest_fit_note("distance", largest);
+                    let why = e.failed_words().filter(|w| !w.is_empty()).map(|w| format!(" ({w})")).unwrap_or_default();
+                    return Err(
+                        kernel::KernelError::TooLarge(format!("the chamfer is larger than the faces beside its edges allow{why}; {fits}")).into()
+                    );
                 }
-            }
+                _ => return Err(e.into()),
+            },
             other => other?,
         },
     })
@@ -38798,14 +38806,19 @@ mod chain_tests {
             m.evaluate(&doc);
             let body = &m.state().bodies[0].body;
             let on_rim = |p: Vec3| p.y.abs() < 1e-6 && (p.dist(socket.0) - 3.0).abs() < 1e-6;
-            let rim: Vec<kernel::EdgeInfo> = body.edges(1e-4).unwrap().into_iter().filter(|e| e.length > 1e-9 && on_rim(e.mid) && e.points.iter().all(|p| on_rim(*p))).collect();
+            let rim: Vec<kernel::EdgeInfo> =
+                body.edges(1e-4).unwrap().into_iter().filter(|e| e.length > 1e-9 && on_rim(e.mid) && e.points.iter().all(|p| on_rim(*p))).collect();
             let near = |e: &kernel::EdgeInfo| e.points.iter().map(|p| p.dist(quarter)).fold(f64::INFINITY, f64::min);
             let picked = rim.iter().min_by(|a, b| near(a).total_cmp(&near(b))).expect("a rim piece");
             (rim.len(), picked.length / (std::f64::consts::TAU * 3.0))
         };
         assert!(pieces >= 2, "a seam splits the rim: {pieces} pieces");
         let others = pieces - 1;
-        let (them, it) = if others == 1 { ("it", "edge that the picked edge runs on into smoothly is") } else { ("them", "edges that the picked edge runs on into smoothly are") };
+        let (them, it) = if others == 1 {
+            ("it", "edge that the picked edge runs on into smoothly is")
+        } else {
+            ("them", "edges that the picked edge runs on into smoothly are")
+        };
         let (warning, removed) = build(socket, fillet(quarter, "0.5", false));
         assert_eq!(
             warning.as_deref(),
@@ -39639,7 +39652,6 @@ mod kept_refused_tests {
         let joined = [("Bloco".to_string(), block, true), ("Box1".to_string(), good, false)];
         assert!(!msg("Box1", &joined).contains("before this feature"), "{}", msg("Box1", &joined));
     }
-
 
     /// A panic caught while checking a kept body stays an internal error with the body named, so
     /// the evaluation does not cache it as an ordinary refusal.

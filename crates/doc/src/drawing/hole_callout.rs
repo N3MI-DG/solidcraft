@@ -72,12 +72,12 @@
 use solidcraft_math::det::DetMath;
 use std::collections::{BTreeMap, BTreeSet};
 
-use solidcraft_values::Vec3;
 use serde::{Deserialize, Serialize};
 use solidcraft_feature_holes::ops::bore_copies;
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::PointClass;
 use solidcraft_kernel::affine;
+use solidcraft_values::Vec3;
 
 use super::dimension::DIAMETER_SIGN;
 use crate::display_units::NumberFormat;
@@ -681,9 +681,9 @@ fn measure(
     if beside.is_empty() {
         return Ok(Resolution::Failed { reason: "could not check the face the hole starts on: it is not just outside the hole's rim".into() });
     }
-    let still = beside.iter().any(|&(from, hit)| {
-        start_hit(after, crate::apply_point(&m, from), direction).is_some_and(|now| (now - hit).abs() <= 1e-4 * (1.0 + hit))
-    });
+    let still = beside
+        .iter()
+        .any(|&(from, hit)| start_hit(after, crate::apply_point(&m, from), direction).is_some_and(|now| (now - hit).abs() <= 1e-4 * (1.0 + hit)));
     if !still {
         return Ok(Resolution::Failed { reason: "a later feature moved or covered the face the hole starts on".into() });
     }

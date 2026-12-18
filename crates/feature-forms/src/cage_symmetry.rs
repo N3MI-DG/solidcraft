@@ -3,10 +3,10 @@
 //! faces, no kernel: main keeps it in solidcore's cad-geom (`cage_symmetry`); the port has it here
 //! until it has a home in solidcraft-math.
 use crate::mirror_plane::MirrorPlane;
-use solidcraft_math::Vec3Geom;
-use solidcraft_values::Vec3;
 use pairing::{ON_FIXED, Unpaired, Work, pair};
 use settling::settled;
+use solidcraft_math::Vec3Geom;
+use solidcraft_values::Vec3;
 
 mod pairing;
 mod settling;
@@ -83,12 +83,7 @@ pub enum Unsymmetric {
 
 /// Mirrors a cage about `plane`. Partners come from the face layout, so the two sides may differ by
 /// any distance; `tolerance` only says which differences the report counts.
-pub fn mirrored(
-    cage: Cage<'_>,
-    plane: MirrorPlane,
-    keep: MirrorKeep,
-    tolerance: f64,
-) -> Result<Symmetric, Unsymmetric> {
+pub fn mirrored(cage: Cage<'_>, plane: MirrorPlane, keep: MirrorKeep, tolerance: f64) -> Result<Symmetric, Unsymmetric> {
     let mut heights = cage.points.iter().map(|&p| plane.height(p));
     if heights.clone().all(|h| h > -ON_FIXED) || heights.all(|h| h < ON_FIXED) {
         return Err(Unsymmetric::PlaneMisses);
@@ -96,9 +91,7 @@ pub fn mirrored(
     let pairing = pair(cage, &plane, &mut Work::new()).map_err(unsymmetric)?;
     let side = |above: bool| {
         let sides = pairing.upper.iter().zip(&pairing.partners).enumerate();
-        sides
-            .map(|(v, (&upper, &partner))| upper == above || partner == v)
-            .collect()
+        sides.map(|(v, (&upper, &partner))| upper == above || partner == v).collect()
     };
     let kept = match keep {
         MirrorKeep::Positive => side(true),
@@ -106,14 +99,7 @@ pub fn mirrored(
         MirrorKeep::Average => vec![true; cage.points.len()],
     };
     let points = settled(cage, &plane, &pairing, &kept).map_err(Unsymmetric::Across)?;
-    Ok(symmetric(
-        cage,
-        &plane,
-        points,
-        pairing.partners,
-        kept,
-        tolerance,
-    ))
+    Ok(symmetric(cage, &plane, points, pairing.partners, kept, tolerance))
 }
 
 /// The control each control of `cage` is carried onto by a mirror about `plane` (its own for one
@@ -124,9 +110,7 @@ pub fn mirrored(
 /// [`Unsymmetric::NotMirrored`] for a layout not mirrored about the plane,
 /// [`Unsymmetric::TooMuchWork`] when the search reaches its work limit.
 pub fn partners(cage: Cage<'_>, plane: &MirrorPlane) -> Result<Vec<usize>, Unsymmetric> {
-    pair(cage, plane, &mut Work::new())
-        .map(|pairing| pairing.partners)
-        .map_err(unsymmetric)
+    pair(cage, plane, &mut Work::new()).map(|pairing| pairing.partners).map_err(unsymmetric)
 }
 
 /// Why no pairing was found, as [`mirrored`] reports it.
@@ -138,32 +122,13 @@ fn unsymmetric(why: Unpaired) -> Unsymmetric {
 }
 
 /// The result with its report.
-fn symmetric(
-    cage: Cage<'_>,
-    plane: &MirrorPlane,
-    points: Vec<Vec3>,
-    partners: Vec<usize>,
-    kept: Vec<bool>,
-    tolerance: f64,
-) -> Symmetric {
+fn symmetric(cage: Cage<'_>, plane: &MirrorPlane, points: Vec<Vec3>, partners: Vec<usize>, kept: Vec<bool>, tolerance: f64) -> Symmetric {
     let count = |distances: &[f64]| distances.iter().filter(|&&by| by > tolerance).count();
     let largest = |distances: &[f64]| distances.iter().copied().fold(0.0, f64::max);
     let before = cage.points;
-    let moves: Vec<f64> = before
-        .iter()
-        .zip(&points)
-        .map(|(p, q)| p.dist(*q))
-        .collect();
-    let misses: Vec<f64> = before
-        .iter()
-        .zip(&partners)
-        .filter_map(|(&p, &partner)| Some(plane.reflect(p).dist(*before.get(partner)?)))
-        .collect();
-    let fixed = partners
-        .iter()
-        .enumerate()
-        .filter(|&(v, &p)| v == p)
-        .count();
+    let moves: Vec<f64> = before.iter().zip(&points).map(|(p, q)| p.dist(*q)).collect();
+    let misses: Vec<f64> = before.iter().zip(&partners).filter_map(|(&p, &partner)| Some(plane.reflect(p).dist(*before.get(partner)?))).collect();
+    let fixed = partners.iter().enumerate().filter(|&(v, &p)| v == p).count();
     let report = Report {
         groups: (partners.len() - fixed) / 2,
         fixed,
@@ -172,12 +137,7 @@ fn symmetric(
         mismatched: count(&misses),
         deviation: largest(&misses),
     };
-    Symmetric {
-        points,
-        partners,
-        kept,
-        report,
-    }
+    Symmetric { points, partners, kept, report }
 }
 
 #[cfg(test)]

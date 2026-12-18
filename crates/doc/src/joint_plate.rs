@@ -10,12 +10,12 @@ use crate::expr::{Kind, Value};
 use crate::frame::{MemberProfile, Profile};
 use crate::gusset::{Member, free_name, length};
 use crate::{DocError, Document, Expr, Feature, FeatureKind, ModelState, PlaneRef, Result};
-use solidcraft_values::Vec3;
 use serde::{Deserialize, Serialize};
 use solidcraft_feature_frames::frames_api::JointPlateFailure;
 use solidcraft_feature_frames::frames_route::JOINT_PLATE_OFF_SQUARE;
 use solidcraft_feature_frames::joint_plate_data as recipe;
 use solidcraft_kernel::KernelError;
+use solidcraft_values::Vec3;
 
 /// Most joints one feature plates.
 pub const MAX_JOINTS: usize = 64;

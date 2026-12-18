@@ -905,7 +905,8 @@ fn restrict_row(p: usize, knots: &[f64], ctrl: &[HPoint], range: [f64; 2]) -> Sp
     let row: Vec<[f64; 4]> = ctrl.iter().map(|c| [c.x, c.y, c.z, c.w]).collect();
     let vector = scx_nurbs::KnotVector::new(p, knots.to_vec()).map_err(|e| invalid(&e))?;
     let curve = scx_nurbs::NurbsCurve::<4>::new(vector, row, None).map_err(|e| invalid(&e))?;
-    let range = scx_num::extent1d::Extent1d::new(range[0], range[1]).ok_or_else(|| SplineError::Invalid("an empty or reversed restriction".into()))?;
+    let range =
+        scx_num::extent1d::Extent1d::new(range[0], range[1]).ok_or_else(|| SplineError::Invalid("an empty or reversed restriction".into()))?;
     let piece = curve.trimmed(range).map_err(|e| invalid(&e))?;
     Ok((piece.knots().to_vec(), piece.points().iter().map(|&[x, y, z, w]| HPoint { x, y, z, w }).collect()))
 }

@@ -1,14 +1,14 @@
 //! Shared light inspection and numerical adapters; no document or view-state mutation.
 use crate::schema::render_lights::{Geometry, Light};
-use solidcraft_math::det::DetMath;
 use solidcraft_doc::render_settings::{RenderJob, RenderSetup};
 use solidcraft_geom::prelude::*;
-use solidcraft_values::Vec3;
+use solidcraft_math::det::DetMath;
 use solidcraft_render::job::LightingPreset;
 use solidcraft_render::job::{
     AreaLight, AreaLights, DirectionalLightOptions, DirectionalLights, PunctualLightOptions, PunctualLights, RectangleLightOptions, SpotConeOptions,
     Sun,
 };
+use solidcraft_values::Vec3;
 
 pub fn parse_id(id: &str) -> Result<(&str, usize), String> {
     if id.len() > 16 {

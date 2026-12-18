@@ -9,8 +9,8 @@ use solidcraft_doc::{
     render_settings::{RenderJob, RenderSetup},
     render_surface::{BuiltinSurfaceSource, RenderBodyTarget, SavedSurface, SurfaceBindings, SurfaceSource},
 };
-use solidcraft_values::Vec3;
 use solidcraft_render::{ProductScene, job::textures::PlanarFrame};
+use solidcraft_values::Vec3;
 use std::{collections::BTreeMap, sync::Arc};
 
 fn vec(a: [f64; 3]) -> Vec3 {

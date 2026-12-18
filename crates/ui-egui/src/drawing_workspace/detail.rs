@@ -9,7 +9,6 @@
 //! (D08), one undo step for each Apply or OK. View settings… opens Edit View for the view's other
 //! settings.
 
-use solidcraft_values::Vec2;
 use egui::{Pos2, Stroke};
 use serde_json::json;
 use solidcraft_engine::doc::drawing::view::{DetailBoundary, ViewKind};
@@ -18,6 +17,7 @@ use solidcraft_engine::drawing_scene::SheetObject;
 use solidcraft_engine::geom::paper::ObjectKind;
 use solidcraft_engine::geom::prelude::*;
 use solidcraft_theme::Tokens;
+use solidcraft_values::Vec2;
 
 use super::panels::Tool;
 use crate::SolveApp;

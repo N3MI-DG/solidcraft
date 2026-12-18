@@ -1,7 +1,7 @@
 //! #871: a fillet that opened holes in the model must be refused, not accepted.
 
-use solidcraft_values::Vec3;
 use solidcraft_math::det::DetMath;
+use solidcraft_values::Vec3;
 
 use crate::{Body, BoolOp, box_solid, cylinder, ops::boolean};
 

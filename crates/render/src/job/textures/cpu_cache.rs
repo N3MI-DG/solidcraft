@@ -267,7 +267,8 @@ impl CpuTextureCache {
             let gradients = hit.footprint.and_then(|[dx, dy]| {
                 let u = solidcraft_values::Vec3::new(binding.frame.u[0], binding.frame.u[1], binding.frame.u[2]);
                 let v = solidcraft_values::Vec3::new(binding.frame.v[0], binding.frame.v[1], binding.frame.v[2]);
-                let gradient = |delta: solidcraft_values::Vec3| [delta.dot(u) / u.len2(), delta.dot(v) / v.len2() * if binding.flip_v { -1.0 } else { 1.0 }];
+                let gradient =
+                    |delta: solidcraft_values::Vec3| [delta.dot(u) / u.len2(), delta.dot(v) / v.len2() * if binding.flip_v { -1.0 } else { 1.0 }];
                 let (dx, dy) = (gradient(dx), gradient(dy));
                 dx.iter().chain(&dy).all(|value| value.is_finite() && value.abs() <= crate::texture_lod::MAX_UV_GRADIENT).then_some((dx, dy))
             });

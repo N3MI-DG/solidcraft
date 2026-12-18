@@ -248,10 +248,10 @@ pub(super) fn add_meshes(
 
 #[cfg(test)]
 mod tests {
-    use solidcraft_values::Vec3;
     use solidcraft_cadmpeg::{ExportNeeds, Meshes};
     use solidcraft_doc::appearance::Look;
     use solidcraft_doc::{Document, FeatureKind, Model, Operation, point_expr};
+    use solidcraft_values::Vec3;
 
     use super::*;
 

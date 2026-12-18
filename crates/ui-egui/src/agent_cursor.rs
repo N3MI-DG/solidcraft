@@ -24,10 +24,10 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
-use solidcraft_values::{Vec2, Vec3};
 use egui::{Pos2, Stroke, pos2, vec2};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use solidcraft_values::{Vec2, Vec3};
 
 use crate::SolveApp;
 use crate::control::ControlResponse;

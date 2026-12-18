@@ -16,8 +16,8 @@ use solidcraft_engine::Session;
 use solidcraft_engine::doc::config::RowKey;
 use solidcraft_engine::doc::{Document, Mat, apply_point, mat_inverse, mat_mul};
 use solidcraft_engine::geom::{Aabb3, MeshGeom};
-use solidcraft_values::Vec3;
 use solidcraft_engine::io::design_lock::FileStamp;
+use solidcraft_values::Vec3;
 
 use crate::SolveApp;
 use crate::gpu::{GpuScene, INSTANCE_SIZE, InstanceLook, InstancedMesh, SharedTris};

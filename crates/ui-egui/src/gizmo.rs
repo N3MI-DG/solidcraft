@@ -8,13 +8,13 @@
 //! applies it to the values it had when the drag started: [`ring_order`] says how a turn goes on
 //! top of the angles.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_engine::geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::cell::RefCell;
 
-use solidcraft_values::Vec3;
 use egui::{Color32, Pos2, Rect, Sense, Shape, Stroke, vec2};
 use solidcraft_engine::geom::Ring;
+use solidcraft_values::Vec3;
 
 use crate::viewport::{Proj, projected_polygon};
 use solidcraft_theme::Tokens;

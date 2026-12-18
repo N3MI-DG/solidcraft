@@ -65,13 +65,13 @@
 //! comes later. A J or U face reads its arc from an end square to the joint: one whose
 //! ends are both cut at an angle gives no section.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_kernel::affine;
 use solidcraft_kernel::api::UnitNormal;
 use solidcraft_kernel::{
-    Body, BoolOp, ChannelFill, FillFailure, FillNote, FillOptions, FillSide, KernelError, Straight, boolean, extrude_planar_regions,
-    fill_channel, fill_margin, loft_regions, profiles, straight_direction,
+    Body, BoolOp, ChannelFill, FillFailure, FillNote, FillOptions, FillSide, KernelError, Straight, boolean, extrude_planar_regions, fill_channel,
+    fill_margin, loft_regions, profiles, straight_direction,
 };
+use solidcraft_math::det::DetMath;
 use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 
 /// Which of the two parts of a joint something is about.

@@ -9,12 +9,12 @@
 //! camera takes (`navigation::device_camera`), so calibration, reassigned axes, invert, speed and
 //! the zoom direction all show. Pan and zoom are held so the boat never leaves its box.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_engine::geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::sync::OnceLock;
 
-use solidcraft_values::Vec3;
 use egui::{Pos2, Rect, pos2};
+use solidcraft_values::Vec3;
 use solidcraft_viewport::Camera;
 
 use crate::space_mouse::DeviceMotion;

@@ -808,7 +808,10 @@ pub fn fair_faces(body: &Body, faces: &[usize], opts: &FairOptions) -> Result<(B
     // scx fairs the faces of a solid: a sheet's faces fail its exit contract (each face must
     // bound solid on one side), so a sheet is refused here as the gap it is.
     if body.held_body().and_then(|h| h.is_sheet()) == Some(true) {
-        return Err(KernelError::from(unported(Gap::SheetsAndWires, "fairing a sheet's faces (scx_surfacing::fair::fair_faces fairs the faces of a solid)")));
+        return Err(KernelError::from(unported(
+            Gap::SheetsAndWires,
+            "fairing a sheet's faces (scx_surfacing::fair::fair_faces fairs the faces of a solid)",
+        )));
     }
     let brep = body.scx()?;
     let done = crate::scx::with_cx(|cx| scx_surfacing::fair::fair_faces(brep, &ids, &scx_opts, cx)).map_err(|e| {
@@ -821,7 +824,13 @@ pub fn fair_faces(body: &Body, faces: &[usize], opts: &FairOptions) -> Result<(B
         }
     })?;
     let r = done.fairing;
-    let report = FairReport { energy_before: r.energy_before, energy_after: r.energy_after, steps: r.steps, movement: r.movement, energy_trace: r.energy_trace };
+    let report = FairReport {
+        energy_before: r.energy_before,
+        energy_after: r.energy_after,
+        steps: r.steps,
+        movement: r.movement,
+        energy_trace: r.energy_trace,
+    };
     let changes = done.featured.changes;
     let made = done.featured.body.into_body();
     Ok((crate::scx::ops::blend::held_result(body, made, &changes)?, report))
@@ -1301,10 +1310,7 @@ mod tests {
         let before = edge_states(&body);
         assert!(!before.is_empty());
         let (faired, report) = fair_faces(&body, &[0], &FairOptions::new(1.0, 6, false, 50.0).unwrap()).unwrap();
-        eprintln!(
-            "face: energy {:e} → {:e} in {} steps, movement {:e} mm",
-            report.energy_before, report.energy_after, report.steps, report.movement
-        );
+        eprintln!("face: energy {:e} → {:e} in {} steps, movement {:e} mm", report.energy_before, report.energy_after, report.steps, report.movement);
         assert_eq!(edge_states(&faired), before, "the body's edges must be the very ones it had");
         assert_eq!(faired.face_count(), 1);
         assert!(faired.history().is_some(), "the face came from the one it was faired from");

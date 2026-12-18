@@ -8560,8 +8560,9 @@ Shape { geometry Box { size 2 2 2 } }",
         for t in solidcraft_io::read_stl(&stl).unwrap() {
             let p = |k: usize| solidcraft_values::Vec3::new(t[k][0] as f64, t[k][1] as f64, t[k][2] as f64);
             let (a, b, c) = (p(0), p(1), p(2));
-            let corner =
-                |a: solidcraft_values::Vec3, b: solidcraft_values::Vec3, c: solidcraft_values::Vec3| (b - a).cross(c - a).len().det_atan2((b - a).dot(c - a)).to_degrees();
+            let corner = |a: solidcraft_values::Vec3, b: solidcraft_values::Vec3, c: solidcraft_values::Vec3| {
+                (b - a).cross(c - a).len().det_atan2((b - a).dot(c - a)).to_degrees()
+            };
             let smallest = corner(a, b, c).min(corner(b, c, a)).min(corner(c, a, b));
             // f32 coordinates move a corner by well under 1e-3 degrees on sides of a millimetre.
             assert!(smallest >= solidcraft_kernel::MESH_MIN_ANGLE - 1e-3, "{smallest}°");
@@ -11009,8 +11010,12 @@ Shape { geometry Box { size 2 2 2 } }",
         // One more placement, turned as well as moved and far from the others: a copy is more
         // than a shift, wherever it lies.
         let turned = s.execute("occurrence.copy", &json!({"component": peg})).unwrap()["occurrence"].as_u64().unwrap();
-        let far =
-            solidcraft_doc::rigid(solidcraft_values::Vec3::new(2.0e5, -3.0e5, 70.0), solidcraft_values::Vec3::ZERO, solidcraft_values::Vec3::new(1.0, 2.0, 3.0), 0.7);
+        let far = solidcraft_doc::rigid(
+            solidcraft_values::Vec3::new(2.0e5, -3.0e5, 70.0),
+            solidcraft_values::Vec3::ZERO,
+            solidcraft_values::Vec3::new(1.0, 2.0, 3.0),
+            0.7,
+        );
         s.doc_mut().occurrences.iter_mut().find(|o| o.id == turned).unwrap().transform = far;
         s.refresh();
         let (written, read) = written_and_read_preview(&mut s, "preview-placed");
@@ -11209,7 +11214,8 @@ Shape { geometry Box { size 2 2 2 } }",
                 faces: vec![solidcraft_kernel::FacePaint { face: usize::MAX, color: [1.0, 0.0, 0.0], opacity: 1.0, name: None }],
                 name: None,
                 layer: None,
-            }));
+            },
+        ));
         let model = solidcraft_doc::SavedModel {
             records: json!({
                 "features": [{"id": 1, "fingerprint": "0000000000000000", "ms": 0.0, "skipped": false, "state": 0}],

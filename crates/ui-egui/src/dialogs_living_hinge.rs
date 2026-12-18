@@ -96,8 +96,8 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
 /// projected on the sketch plane, holds a point inside each picked profile. None when no profile
 /// is picked, or no body or more than one qualifies.
 fn plate_under(app: &SolveApp, inputs: &[SelInput]) -> Option<String> {
-    use solidcraft_values::{Vec2, Vec3};
     use solidcraft_engine::geom::prelude::*;
+    use solidcraft_values::{Vec2, Vec3};
     let ps = crate::selection::items(inputs, 0).profiles();
     let sketch = ps.first()?.0;
     let st = crate::open_meshing::session_world(&app.session);

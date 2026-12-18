@@ -24,10 +24,10 @@
 use std::cell::RefCell;
 use std::sync::{Arc, Weak};
 
-use solidcraft_values::Vec3;
 use serde_json::Value;
 use solidcraft_engine::doc::expr::Kind as ValueKind;
 use solidcraft_engine::geom::prelude::*;
+use solidcraft_values::Vec3;
 
 use solidcraft_engine::Sel;
 

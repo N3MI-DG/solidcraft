@@ -1,9 +1,9 @@
 //! More sketch creation tools: midpoint line, tangent arc, tangent circles, center-point and
 //! arc slots.
 
-use solidcraft_math::det::DetMath;
 use serde_json::{Value, json};
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_sketch::{
     ConstraintKind, CurveKind, LinkKind, LinkSource, PointExprs, Shape, Sketch, TextAlign, TextExprs, TextStyle, TextVerticalAlign,
 };

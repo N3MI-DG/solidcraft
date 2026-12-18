@@ -3,8 +3,8 @@
 //! Each function answers the `HeldKernel`/`HeldBody` method of its name. Ids are SolidCraft's
 //! indices: a face's (edge's, vertex's) position in the body's live ids ([`ScxBody::ids`]).
 
-use solidcraft_math::det::DetMath as _;
 use crate::scx::gaps::{Gap, unported};
+use solidcraft_math::det::DetMath as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -621,7 +621,9 @@ pub(crate) fn unchecked(b: &ScxBody) -> Vec<usize> {
 pub(crate) fn proves_under_prove(b: &ScxBody) -> Result<bool, BackendError> {
     let found = crate::rigor::with_rigor(crate::rigor::Rigor::Certified, || with_cx(|cx| scx_check::check(&b.body, cx, scx_check::Scope::Full)));
     match found {
-        Ok(found) => Ok(found.undecided.is_empty() && found.unchecked.is_empty() && found.list.iter().all(|f| matches!(f, scx_check::Finding::VertexNotManifold { .. }))),
+        Ok(found) => Ok(found.undecided.is_empty()
+            && found.unchecked.is_empty()
+            && found.list.iter().all(|f| matches!(f, scx_check::Finding::VertexNotManifold { .. }))),
         Err(scx_check::CheckError::Cancelled) => Err(BackendError::Cancelled("scx check".into())),
         Err(e) => Err(BackendError::Failed(format!("scx check: {e:?}"))),
     }

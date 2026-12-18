@@ -4,7 +4,6 @@
 //! "Canonical order"), the order names and picks use, whichever kernel holds the body. No
 //! geometry: a feature reads a face's boundary here, then asks the kernel about each edge.
 
-
 /// One loop of a face.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FaceLoop {
@@ -36,4 +35,3 @@ pub struct TopologyCounts {
     /// Vertices.
     pub vertices: usize,
 }
-

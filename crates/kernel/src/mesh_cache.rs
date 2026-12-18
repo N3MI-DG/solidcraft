@@ -562,7 +562,10 @@ pub(crate) fn held_mesh(body: &Body, t: &MeshTolerance) -> Option<Result<Mesh>> 
 
 /// The triangles another kernel (not scx) gives of `body` at `t`, as it gives them; `None` as
 /// [`held_mesh`] gives none.
-pub(crate) fn held_triangles<'a>(body: &'a Body, t: &MeshTolerance) -> Option<(&'a dyn solidcraft_kernel_api::HeldBody, Result<solidcraft_kernel_api::HeldMesh>)> {
+pub(crate) fn held_triangles<'a>(
+    body: &'a Body,
+    t: &MeshTolerance,
+) -> Option<(&'a dyn solidcraft_kernel_api::HeldBody, Result<solidcraft_kernel_api::HeldMesh>)> {
     let held = body.held_body()?;
     if held.as_any().downcast_ref::<crate::scx::ScxBody>().is_some() {
         return None;
@@ -625,7 +628,8 @@ fn of_held_mesh(body: &Body, held: &dyn solidcraft_kernel_api::HeldBody, m: soli
         (index, (0..m.edges.len()).collect(), m.edges.len())
     };
     let v = |p: [f64; 3]| Vec3::new(p[0], p[1], p[2]);
-    let mut out = Mesh { positions: m.positions.iter().copied().map(v).collect(), normals: m.normals.iter().copied().map(v).collect(), ..Mesh::default() };
+    let mut out =
+        Mesh { positions: m.positions.iter().copied().map(v).collect(), normals: m.normals.iter().copied().map(v).collect(), ..Mesh::default() };
     for (tri, f) in m.triangles.iter().zip(&m.tri_face) {
         out.push_triangle(*tri, face_index.get(f).copied().ok_or_else(|| bad(format!("face {f}")))?);
     }

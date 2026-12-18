@@ -628,8 +628,8 @@ fn find_v_crossing(eval_at: &mut impl FnMut(f64) -> Option<Eval>, mut a: (f64, E
 
 #[cfg(test)]
 mod tests {
-    use solidcraft_math::det::DetMath;
     use solidcraft_kernel::{BoolOp, boolean, box_solid, cylinder, extrude, fillet, transform_matrix};
+    use solidcraft_math::det::DetMath;
     use solidcraft_math::{Loop2, Plane, Region2, Seg2, Vec2, Vec2Geom};
 
     use super::*;
@@ -721,7 +721,8 @@ mod tests {
         let outer_area = outer_radius * length * (std::f64::consts::FRAC_PI_4 - plate_angle);
         // The overhang in each direction is its area: how many faces carry it depends on where
         // the kernel splits a cylinder (the pin splits each quarter at its seam, scx does not).
-        for (direction, plate_level, expected_area) in [(Vec3::Z, 0.0, inner_area), (Vec3::Y, 0.0, inner_area), (-Vec3::Z, -outer_radius, outer_area)] {
+        for (direction, plate_level, expected_area) in [(Vec3::Z, 0.0, inner_area), (Vec3::Y, 0.0, inner_area), (-Vec3::Z, -outer_radius, outer_area)]
+        {
             let report = report_body(&bend, Settings { direction, ..DEFAULTS }, plate_level)?;
             assert!(report.unchecked_faces.is_empty(), "{direction:?}: {report:?}");
             assert!(!report.faces.is_empty(), "{direction:?}: {report:?}");

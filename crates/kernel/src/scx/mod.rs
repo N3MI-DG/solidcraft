@@ -101,12 +101,26 @@ pub(crate) fn failed(stage: &str, e: impl std::fmt::Display) -> BackendError {
 impl ScxBody {
     /// The scx body as SolidCraft holds it, with no history.
     pub(crate) fn hold(body: scx_brep::Brep) -> ScxBody {
-        ScxBody { body: Arc::new(body), history: None, ids: std::sync::OnceLock::new(), joins: std::sync::OnceLock::new(), display_holes: Arc::default(), folded: None }
+        ScxBody {
+            body: Arc::new(body),
+            history: None,
+            ids: std::sync::OnceLock::new(),
+            joins: std::sync::OnceLock::new(),
+            display_holes: Arc::default(),
+            folded: None,
+        }
     }
 
     /// The scx body as SolidCraft holds it, with the history of the operation that made it.
     pub(crate) fn hold_with(body: scx_brep::Brep, history: Option<HeldHistory>) -> ScxBody {
-        ScxBody { body: Arc::new(body), history, ids: std::sync::OnceLock::new(), joins: std::sync::OnceLock::new(), display_holes: Arc::default(), folded: None }
+        ScxBody {
+            body: Arc::new(body),
+            history,
+            ids: std::sync::OnceLock::new(),
+            joins: std::sync::OnceLock::new(),
+            display_holes: Arc::default(),
+            folded: None,
+        }
     }
 
     /// The body's live ids in id order: what SolidCraft's face, edge and vertex indices index.
@@ -131,7 +145,14 @@ impl ScxBody {
     /// The same scx body as a SolidCraft body (no history), for the queries SolidCraft resolves
     /// picks with.
     pub(crate) fn as_body(&self) -> crate::Body {
-        crate::Body::of_scx(ScxBody { body: Arc::clone(&self.body), history: None, ids: self.ids.clone(), joins: self.joins.clone(), display_holes: Arc::clone(&self.display_holes), folded: self.folded.clone() })
+        crate::Body::of_scx(ScxBody {
+            body: Arc::clone(&self.body),
+            history: None,
+            ids: self.ids.clone(),
+            joins: self.joins.clone(),
+            display_holes: Arc::clone(&self.display_holes),
+            folded: self.folded.clone(),
+        })
     }
 }
 
@@ -464,11 +485,15 @@ impl HeldKernel for ScxKernel {
                 }
                 Primitive::Sphere { center, radius } => {
                     let f = frame_along(v(center), [0.0, 0.0, 1.0])?;
-                    scx_make::sphere(&f, Length::from_mm(radius), cx).map(|m| (m.body, vec![(m.faces.face, FaceOrigin::Profile { segment: 0 })])).map_err(|e| failed("sphere", e))
+                    scx_make::sphere(&f, Length::from_mm(radius), cx)
+                        .map(|m| (m.body, vec![(m.faces.face, FaceOrigin::Profile { segment: 0 })]))
+                        .map_err(|e| failed("sphere", e))
                 }
                 Primitive::Torus { center, major, minor } => {
                     let f = frame_along(v(center), [0.0, 0.0, 1.0])?;
-                    scx_make::torus(&f, Length::from_mm(major), Length::from_mm(minor), cx).map(|m| (m.body, vec![(m.faces.face, FaceOrigin::Profile { segment: 0 })])).map_err(|e| failed("torus", e))
+                    scx_make::torus(&f, Length::from_mm(major), Length::from_mm(minor), cx)
+                        .map(|m| (m.body, vec![(m.faces.face, FaceOrigin::Profile { segment: 0 })]))
+                        .map_err(|e| failed("torus", e))
                 }
             }
         });

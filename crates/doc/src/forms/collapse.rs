@@ -1,10 +1,10 @@
 //! Qualify one refined free-edge collapse against the original native charts.
+use super::scx_read;
 use super::{Definition, FittedSource, convert_source, passes_check, stitched_roots};
 use crate::{DocError, Result, kernel};
+use scx_surface::Surface;
 use solidcraft_feature_forms::hierarchy::BoundaryCollapse;
 use solidcraft_geom::Vec3Geom;
-use super::scx_read;
-use scx_surface::Surface;
 use solidcraft_values::Vec3;
 use std::collections::{BTreeMap, BTreeSet};
 

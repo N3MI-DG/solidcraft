@@ -3,17 +3,17 @@
 //! joint graph and moves the occurrences it places; the session re-solves after any edit too,
 //! so joints follow the geometry their origins snap to.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use solidcraft_values::Vec3;
 use serde_json::{Value, json};
 use solidcraft_doc::expr::{self, Kind};
 use solidcraft_doc::joints::cam::{self, Cam, CamProfile, Follower};
 use solidcraft_doc::joints::{self, Coupling, Joint, JointDynamics, JointExprs, JointKind, JointOrigin, MotionLink, NamedOrigin, Size, Snap, XRef};
 use solidcraft_doc::{Document, ModelState};
 use solidcraft_geom::Aabb3;
+use solidcraft_values::Vec3;
 
 use super::CommandSpec;
 use crate::params::{bad, bool_, direction3, num, str_, unique_reference, vec3};

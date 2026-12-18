@@ -6,11 +6,11 @@
 //! Lengths come in and go out in millimetres; the catalogue's own values and refusals are scx's
 //! (`scx_threads`), named here under the names SolidCraft used for them.
 
+pub use scx_threads::catalogue::{Class as ThreadClass, Item as CatalogueItem};
 pub use scx_threads::catalogue::{
-    ClassLimits, DefaultDrill, Dimensions as ThreadDimensions, Family as ThreadFamily, FitRule, Group as ThreadGroup, Groove as ThreadGroove,
+    ClassLimits, DefaultDrill, Dimensions as ThreadDimensions, Family as ThreadFamily, FitRule, Groove as ThreadGroove, Group as ThreadGroup,
     Item as ThreadItem, Profile as ThreadProfile, TapDrill, TapDrillFrom, Thread as CatalogueThread, Tip as TipStandard, Unit as ThreadUnit,
 };
-pub use scx_threads::catalogue::{Class as ThreadClass, Item as CatalogueItem};
 /// A designation read as written, and why one does not read.
 pub use scx_threads::catalogue::{FamilyThread, Misread, Reading, SeriesFamily, read_as_written};
 pub use scx_threads::custom::Profile as CustomProfile;

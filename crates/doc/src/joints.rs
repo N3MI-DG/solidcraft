@@ -14,16 +14,16 @@
 //! linkage, a slider-crank) are met by moving the values of the other joints around the loop;
 //! those that still disagree are reported.
 
+use solidcraft_geom::prelude::*;
 use solidcraft_math::det;
 use solidcraft_math::det::DetMath;
-use solidcraft_geom::prelude::*;
 use solidcraft_values::wire::Arr;
 use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
-use solidcraft_values::{Plane, Vec3};
 use serde::{Deserialize, Serialize};
 use solidcraft_geom::Aabb3;
+use solidcraft_values::{Plane, Vec3};
 
 use solidcraft_sketch::linalg;
 

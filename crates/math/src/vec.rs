@@ -245,11 +245,7 @@ pub fn nearest_on_polylines(lines: &[Vec<Vec2>], to: Vec2) -> Option<Vec2> {
 /// `gap` extra space on all sides. The boundary itself can be drawn. An empty
 /// rectangle or one with a side too short to give a direction cuts nothing.
 #[must_use]
-pub fn polyline_outside_rect(
-    points: &[Vec2],
-    [origin, right, _, top]: [Vec2; 4],
-    gap: f64,
-) -> Vec<Vec<Vec2>> {
+pub fn polyline_outside_rect(points: &[Vec2], [origin, right, _, top]: [Vec2; 4], gap: f64) -> Vec<Vec<Vec2>> {
     let (width, height) = (right - origin, top - origin);
     let (Some(u), Some(v)) = (width.normalized(), height.normalized()) else {
         return vec![points.to_vec()];
@@ -347,10 +343,7 @@ pub fn span_through(lines: &[[Vec2; 2]], p: Vec2, dir: Vec2) -> Option<[Vec2; 2]
             high = high.max(t);
         }
     }
-    Some([
-        Vec2::new(p.x + ux * low, p.y + uy * low),
-        Vec2::new(p.x + ux * high, p.y + uy * high),
-    ])
+    Some([Vec2::new(p.x + ux * low, p.y + uy * low), Vec2::new(p.x + ux * high, p.y + uy * high)])
 }
 
 /// How far `points` reach along `dir` (any length but zero) from the middle of `a` and `b`, as
@@ -382,13 +375,7 @@ pub fn reach_from_middle(points: &[Vec2], a: Vec2, b: Vec2, dir: Vec2) -> Option
 #[must_use]
 pub fn reading_way(a: Vec2, b: Vec2) -> Option<Vec2> {
     let along = (b - a).normalized()?;
-    Some(
-        if along.x < -crate::EPS || (along.x.abs() <= crate::EPS && along.y < 0.0) {
-            -along
-        } else {
-            along
-        },
-    )
+    Some(if along.x < -crate::EPS || (along.x.abs() <= crate::EPS && along.y < 0.0) { -along } else { along })
 }
 
 /// The unit directions leaving a run of points at its two ends, `(first, last)`, along its end
@@ -487,29 +474,11 @@ mod tests {
     #[test]
     fn a_line_through_a_point_spans_the_lines_it_meets() {
         let p = Vec2::new;
-        let rectangle = [
-            [p(0., 0.), p(100., 0.)],
-            [p(100., 0.), p(100., 60.)],
-            [p(100., 60.), p(0., 60.)],
-            [p(0., 60.), p(0., 0.)],
-        ];
-        assert_eq!(
-            span_through(&rectangle, p(40., 20.), p(0., 3.)),
-            Some([p(40., 0.), p(40., 60.)])
-        );
-        assert_eq!(
-            span_through(&rectangle, p(40., 80.), p(0., -1.)),
-            Some([p(40., 80.), p(40., 0.)])
-        );
-        assert_eq!(
-            span_through(&rectangle, p(40., 20.), p(1., 0.)),
-            Some([p(0., 20.), p(100., 20.)])
-        );
-        assert_eq!(
-            span_through(&rectangle, p(140., 20.), p(0., 1.)),
-            Some([p(140., 20.), p(140., 20.)]),
-            "it meets nothing"
-        );
+        let rectangle = [[p(0., 0.), p(100., 0.)], [p(100., 0.), p(100., 60.)], [p(100., 60.), p(0., 60.)], [p(0., 60.), p(0., 0.)]];
+        assert_eq!(span_through(&rectangle, p(40., 20.), p(0., 3.)), Some([p(40., 0.), p(40., 60.)]));
+        assert_eq!(span_through(&rectangle, p(40., 80.), p(0., -1.)), Some([p(40., 80.), p(40., 0.)]));
+        assert_eq!(span_through(&rectangle, p(40., 20.), p(1., 0.)), Some([p(0., 20.), p(100., 20.)]));
+        assert_eq!(span_through(&rectangle, p(140., 20.), p(0., 1.)), Some([p(140., 20.), p(140., 20.)]), "it meets nothing");
         assert_eq!(span_through(&rectangle, p(40., 20.), p(0., 0.)), None);
         assert_eq!(span_through(&rectangle, p(f64::NAN, 20.), p(0., 1.)), None);
     }
@@ -520,22 +489,10 @@ mod tests {
     fn points_reach_from_the_middle_each_way() {
         let p = Vec2::new;
         let points = [p(-5., 0.), p(5., 60.), p(0., 20.)];
-        assert_eq!(
-            reach_from_middle(&points, p(0., 10.), p(0., 30.), p(0., 2.)),
-            Some([-20., 40.])
-        );
-        assert_eq!(
-            reach_from_middle(&points, p(0., 10.), p(0., 30.), p(-1., 0.)),
-            Some([-5., 5.])
-        );
-        assert_eq!(
-            reach_from_middle(&[], p(0., 10.), p(0., 30.), p(0., 1.)),
-            Some([0., 0.])
-        );
-        assert_eq!(
-            reach_from_middle(&points, p(0., 10.), p(0., 30.), p(0., 0.)),
-            None
-        );
+        assert_eq!(reach_from_middle(&points, p(0., 10.), p(0., 30.), p(0., 2.)), Some([-20., 40.]));
+        assert_eq!(reach_from_middle(&points, p(0., 10.), p(0., 30.), p(-1., 0.)), Some([-5., 5.]));
+        assert_eq!(reach_from_middle(&[], p(0., 10.), p(0., 30.), p(0., 1.)), Some([0., 0.]));
+        assert_eq!(reach_from_middle(&points, p(0., 10.), p(0., 30.), p(0., 0.)), None);
     }
 
     #[test]
@@ -545,10 +502,7 @@ mod tests {
         let outside = |line: &[Vec2]| polyline_outside_rect(line, rect, 1.);
         assert_eq!(
             outside(&[p(-6., 0.), p(-5., 0.), p(5., 0.), p(6., 0.)]),
-            vec![
-                vec![p(-6., 0.), p(-5., 0.), p(-3., 0.)],
-                vec![p(3., 0.), p(5., 0.), p(6., 0.)]
-            ]
+            vec![vec![p(-6., 0.), p(-5., 0.), p(-3., 0.)], vec![p(3., 0.), p(5., 0.), p(6., 0.)]]
         );
         let along = [p(-4., 2.), p(4., 2.)];
         assert_eq!(outside(&along), vec![along.to_vec()]);
@@ -565,33 +519,14 @@ mod tests {
 
     #[test]
     fn text_along_a_line_reads_from_below_or_from_the_right() {
-        let (o, right, up) = (
-            Vec2::new(0.0, 0.0),
-            Vec2::new(10.0, 0.0),
-            Vec2::new(0.0, 10.0),
-        );
+        let (o, right, up) = (Vec2::new(0.0, 0.0), Vec2::new(10.0, 0.0), Vec2::new(0.0, 10.0));
         assert_eq!(reading_way(o, right), Some(Vec2::new(1.0, 0.0)));
-        assert_eq!(
-            reading_way(right, o),
-            Some(Vec2::new(1.0, 0.0)),
-            "a line drawn leftwards reads left to right"
-        );
+        assert_eq!(reading_way(right, o), Some(Vec2::new(1.0, 0.0)), "a line drawn leftwards reads left to right");
         assert_eq!(reading_way(o, up), Some(Vec2::new(0.0, 1.0)));
-        assert_eq!(
-            reading_way(up, o),
-            Some(Vec2::new(0.0, 1.0)),
-            "a line drawn downwards reads upwards"
-        );
+        assert_eq!(reading_way(up, o), Some(Vec2::new(0.0, 1.0)), "a line drawn downwards reads upwards");
         let slanted = reading_way(Vec2::new(3.0, 4.0), o);
-        assert!(
-            slanted.is_some_and(|w| (w - Vec2::new(0.6, 0.8)).length() < 1e-12),
-            "{slanted:?}"
-        );
-        assert_eq!(
-            reading_way(Vec2::new(1.0, 1.0), Vec2::new(1.0, 1.0)),
-            None,
-            "no length, no direction"
-        );
+        assert!(slanted.is_some_and(|w| (w - Vec2::new(0.6, 0.8)).length() < 1e-12), "{slanted:?}");
+        assert_eq!(reading_way(Vec2::new(1.0, 1.0), Vec2::new(1.0, 1.0)), None, "no length, no direction");
     }
 }
 
@@ -607,12 +542,7 @@ pub fn off_unrolled_chord(points: &[Vec2], radius: f64) -> Option<f64> {
     if points.len() < 2 || !(len.is_finite() && len > 0.0) {
         return None;
     }
-    Some(
-        points
-            .iter()
-            .map(|p| ((p.x - a.x) * dy - (p.y - a.y) * radius * dx).abs() / len)
-            .fold(0.0, f64::max),
-    )
+    Some(points.iter().map(|p| ((p.x - a.x) * dy - (p.y - a.y) * radius * dx).abs() / len).fold(0.0, f64::max))
 }
 
 #[cfg(test)]
@@ -623,17 +553,12 @@ mod off_unrolled_chord_tests {
     /// radius 150 lies about 0.015 mm off the line (less by the line's slant).
     #[test]
     fn a_helix_is_straight_and_a_point_off_it_is_measured_in_mm() {
-        let helix: Vec<Vec2> = (0..=16)
-            .map(|i| Vec2::new(10.0 + 9.0 * f64::from(i), 0.038 * f64::from(i)))
-            .collect();
+        let helix: Vec<Vec2> = (0..=16).map(|i| Vec2::new(10.0 + 9.0 * f64::from(i), 0.038 * f64::from(i))).collect();
         assert!(off_unrolled_chord(&helix, 150.0).unwrap() < 1e-9);
         let mut bent = helix.clone();
         bent[8].y += 1e-4;
         let off = off_unrolled_chord(&bent, 150.0).unwrap();
-        assert!(
-            (off - 0.015 * 144.0 / crate::det::hypot(144.0, 0.608 * 150.0)).abs() < 1e-6,
-            "{off}"
-        );
+        assert!((off - 0.015 * 144.0 / crate::det::hypot(144.0, 0.608 * 150.0)).abs() < 1e-6, "{off}");
         assert!(off_unrolled_chord(&helix[..1], 150.0).is_none());
         assert!(off_unrolled_chord(&[helix[0], helix[0]], 150.0).is_none());
     }

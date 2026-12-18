@@ -22,8 +22,8 @@
 //! chamfered face edge, a drill point, a recess, a cut that stops inside a bend), walls that reach
 //! the sheet's outline, and walls whose shapes in the flat overlap.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::collections::BTreeSet;
 use std::f64::consts::{PI, TAU};
 
@@ -533,11 +533,7 @@ impl Reader<'_> {
         self.q.face_contains(f, p, self.tol * 10.0)
             || loops_of(self.q, f).is_ok_and(|loops| {
                 loops.iter().all(|edges| {
-                    edges
-                        .iter()
-                        .map(|&(e, _)| e)
-                        .filter(|e| !seam(*e))
-                        .all(|e| self.q.edge_distance(e, p, self.sag).is_some_and(|d| d > step * 2.0))
+                    edges.iter().map(|&(e, _)| e).filter(|e| !seam(*e)).all(|e| self.q.edge_distance(e, p, self.sag).is_some_and(|d| d > step * 2.0))
                 })
             })
     }
@@ -967,7 +963,8 @@ pub(crate) fn within(q: &Query, slab: &Slab, region: &Region2, walls: &[usize], 
     };
     let mut out = Vec::new();
     for &f in walls {
-        let inside = loops_of(q, f)?.iter().all(|edges| edges.iter().all(|&(e, _)| q.edge_points(e, sag).is_some_and(|pts| pts.iter().all(|(_, p)| on(*p)))));
+        let inside =
+            loops_of(q, f)?.iter().all(|edges| edges.iter().all(|&(e, _)| q.edge_points(e, sag).is_some_and(|pts| pts.iter().all(|(_, p)| on(*p)))));
         if inside {
             out.push(f);
         }
@@ -1289,7 +1286,8 @@ mod tests {
         let slab = Slab::new(&surface, Rigid3::IDENTITY, 2.0);
         let (curve, span) = body.edge_exact(0).expect("a box has edges");
         let r = Reader { q: &q, slab: &slab, surfaces: Vec::new(), tol: 1e-6, sag: 1e-3, step: 0.1, name: "the panel" };
-        let stale = Edge { e: body.edge_count() + 3, kind: Kind::Rim { far: false, wall: 0 }, curve: super::CurveEval(curve), span, corners: Vec::new() };
+        let stale =
+            Edge { e: body.edge_count() + 3, kind: Kind::Rim { far: false, wall: 0 }, curve: super::CurveEval(curve), span, corners: Vec::new() };
         assert_eq!(r.crossing(&stale, 0, Vec3::ZERO), Err("an edge of the cut on the panel can't be read".to_string()));
     }
 

@@ -12,8 +12,7 @@ use crate::det::DetMath;
 /// direction is taken as the default.
 #[must_use]
 pub fn ocs_to_world(p: Vec3, extrusion: Vec3) -> Vec3 {
-    let len =
-        (extrusion.x * extrusion.x + extrusion.y * extrusion.y + extrusion.z * extrusion.z).sqrt();
+    let len = (extrusion.x * extrusion.x + extrusion.y * extrusion.y + extrusion.z * extrusion.z).sqrt();
     if !(len.is_finite() && len > 1e-12) {
         return p;
     }
@@ -22,91 +21,44 @@ pub fn ocs_to_world(p: Vec3, extrusion: Vec3) -> Vec3 {
         return p;
     }
     // X axis: world Y crossed with the normal when it points mostly along Z, else world Z.
-    let up = if az.x.abs() < 1.0 / 64.0 && az.y.abs() < 1.0 / 64.0 {
-        Vec3::new(0.0, 1.0, 0.0)
-    } else {
-        Vec3::new(0.0, 0.0, 1.0)
-    };
+    let up = if az.x.abs() < 1.0 / 64.0 && az.y.abs() < 1.0 / 64.0 { Vec3::new(0.0, 1.0, 0.0) } else { Vec3::new(0.0, 0.0, 1.0) };
     let ax = cross(up, az);
     let ax_len = (ax.x * ax.x + ax.y * ax.y + ax.z * ax.z).sqrt();
     let ax = Vec3::new(ax.x / ax_len, ax.y / ax_len, ax.z / ax_len);
     let ay = cross(az, ax);
-    Vec3::new(
-        p.x * ax.x + p.y * ay.x + p.z * az.x,
-        p.x * ax.y + p.y * ay.y + p.z * az.y,
-        p.x * ax.z + p.y * ay.z + p.z * az.z,
-    )
+    Vec3::new(p.x * ax.x + p.y * ay.x + p.z * az.x, p.x * ax.y + p.y * ay.y + p.z * az.y, p.x * ax.z + p.y * ay.z + p.z * az.z)
 }
 
 fn cross(a: Vec3, b: Vec3) -> Vec3 {
-    Vec3::new(
-        a.y * b.z - a.z * b.y,
-        a.z * b.x - a.x * b.z,
-        a.x * b.y - a.y * b.x,
-    )
+    Vec3::new(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
 }
 
 /// The start, a middle point and the end of a DXF ARC, in world coordinates. `center` is in the
 /// entity's object coordinate system (its z is the elevation), the angles are degrees counter-
 /// clockwise from the OCS X axis, and an end angle at or below the start angle sweeps through 360.
 #[must_use]
-pub fn arc_three_points(
-    center: Vec3,
-    radius: f64,
-    start_deg: f64,
-    end_deg: f64,
-    extrusion: Vec3,
-) -> [Vec3; 3] {
-    let sweep = if end_deg > start_deg {
-        end_deg - start_deg
-    } else {
-        end_deg - start_deg + 360.0
-    };
+pub fn arc_three_points(center: Vec3, radius: f64, start_deg: f64, end_deg: f64, extrusion: Vec3) -> [Vec3; 3] {
+    let sweep = if end_deg > start_deg { end_deg - start_deg } else { end_deg - start_deg + 360.0 };
     let at = |deg: f64| {
         let (sin, cos) = deg.to_radians().det_sin_cos();
-        ocs_to_world(
-            Vec3::new(center.x + radius * cos, center.y + radius * sin, center.z),
-            extrusion,
-        )
+        ocs_to_world(Vec3::new(center.x + radius * cos, center.y + radius * sin, center.z), extrusion)
     };
-    [
-        at(start_deg),
-        at(start_deg + sweep * 0.5),
-        at(start_deg + sweep),
-    ]
+    [at(start_deg), at(start_deg + sweep * 0.5), at(start_deg + sweep)]
 }
 
 /// The arcs of a DXF ARC or CIRCLE as three-point arcs: one arc, or two half arcs when the sweep is
 /// a full turn (a circle, or an ARC from an angle to itself or 360 degrees on), because one arc
 /// cannot start and end at the same point. A CIRCLE is the full turn: pass 0 and 0.
 #[must_use]
-pub fn dxf_arc_pieces(
-    center: Vec3,
-    radius: f64,
-    start_deg: f64,
-    end_deg: f64,
-    extrusion: Vec3,
-) -> Vec<[Vec3; 3]> {
-    let sweep = if end_deg > start_deg {
-        end_deg - start_deg
-    } else {
-        end_deg - start_deg + 360.0
-    };
+pub fn dxf_arc_pieces(center: Vec3, radius: f64, start_deg: f64, end_deg: f64, extrusion: Vec3) -> Vec<[Vec3; 3]> {
+    let sweep = if end_deg > start_deg { end_deg - start_deg } else { end_deg - start_deg + 360.0 };
     if sweep >= 360.0 - 1e-9 {
         vec![
             arc_three_points(center, radius, start_deg, start_deg + 180.0, extrusion),
-            arc_three_points(
-                center,
-                radius,
-                start_deg + 180.0,
-                start_deg + 360.0,
-                extrusion,
-            ),
+            arc_three_points(center, radius, start_deg + 180.0, start_deg + 360.0, extrusion),
         ]
     } else {
-        vec![arc_three_points(
-            center, radius, start_deg, end_deg, extrusion,
-        )]
+        vec![arc_three_points(center, radius, start_deg, end_deg, extrusion)]
     }
 }
 
@@ -122,11 +74,7 @@ pub fn bulge_midpoint(from: Vec3, to: Vec3, bulge: f64, extrusion: Vec3) -> Opti
         return None;
     }
     let sagitta = bulge * chord * 0.5;
-    let mid = Vec3::new(
-        (from.x + to.x) * 0.5 + sagitta * dy / chord,
-        (from.y + to.y) * 0.5 - sagitta * dx / chord,
-        from.z,
-    );
+    let mid = Vec3::new((from.x + to.x) * 0.5 + sagitta * dy / chord, (from.y + to.y) * 0.5 - sagitta * dx / chord, from.z);
     Some(ocs_to_world(mid, extrusion))
 }
 
@@ -154,17 +102,12 @@ fn circle_of(start: Vec3, through: Vec3, end: Vec3) -> Option<(Vec3, Vec3, f64)>
     }
     let (nb, cn) = (cross(n, b), cross(c, n));
     let k = 0.5 / nn;
-    let center = Vec3::new(
-        start.x + (nb.x * cc + cn.x * bb) * k,
-        start.y + (nb.y * cc + cn.y * bb) * k,
-        start.z + (nb.z * cc + cn.z * bb) * k,
-    );
+    let center = Vec3::new(start.x + (nb.x * cc + cn.x * bb) * k, start.y + (nb.y * cc + cn.y * bb) * k, start.z + (nb.z * cc + cn.z * bb) * k);
     let len = nn.sqrt();
     let normal = Vec3::new(n.x / len, n.y / len, n.z / len);
     let r = dot(sub(start, center), sub(start, center)).sqrt();
     // The radii a 3D sketch accepts for an arc: a nearly straight run has none, and is a chord.
-    (center.x.is_finite() && center.y.is_finite() && center.z.is_finite() && r > 1e-9 && r < 1e9)
-        .then_some((center, normal, r))
+    (center.x.is_finite() && center.y.is_finite() && center.z.is_finite() && r > 1e-9 && r < 1e9).then_some((center, normal, r))
 }
 
 /// Whether three points define an arc a 3D sketch accepts: they differ, are not collinear, and the
@@ -205,11 +148,7 @@ pub fn arc_extremes(start: Vec3, through: Vec3, end: Vec3) -> Vec<Vec3> {
             }
             if t < sweep {
                 let (sin, cos) = t.det_sin_cos();
-                out.push(Vec3::new(
-                    c.x + u.x * cos + v.x * sin,
-                    c.y + u.y * cos + v.y * sin,
-                    c.z + u.z * cos + v.z * sin,
-                ));
+                out.push(Vec3::new(c.x + u.x * cos + v.x * sin, c.y + u.y * cos + v.y * sin, c.z + u.z * cos + v.z * sin));
             }
         }
     }
@@ -228,30 +167,17 @@ pub fn scale_points<'a>(points: impl IntoIterator<Item = &'a mut Vec3>, k: f64) 
 pub fn xy_bounds<'a>(points: impl IntoIterator<Item = &'a Vec3>) -> Option<([f64; 2], [f64; 2])> {
     points.into_iter().fold(None, |b, p| match b {
         None => Some(([p.x, p.y], [p.x, p.y])),
-        Some((lo, hi)) => Some((
-            [lo[0].min(p.x), lo[1].min(p.y)],
-            [hi[0].max(p.x), hi[1].max(p.y)],
-        )),
+        Some((lo, hi)) => Some(([lo[0].min(p.x), lo[1].min(p.y)], [hi[0].max(p.x), hi[1].max(p.y)])),
     })
 }
 
 /// Place points: move `pivot` to the origin, turn by `angle` (radians, counter-clockwise about
 /// Z), scale by `k` (Z too), then move by `offset` in X and Y.
-pub fn place_points<'a>(
-    points: impl IntoIterator<Item = &'a mut Vec3>,
-    pivot: [f64; 2],
-    k: f64,
-    angle: f64,
-    offset: [f64; 2],
-) {
+pub fn place_points<'a>(points: impl IntoIterator<Item = &'a mut Vec3>, pivot: [f64; 2], k: f64, angle: f64, offset: [f64; 2]) {
     let (sin, cos) = angle.det_sin_cos();
     for p in points {
         let (x, y) = (p.x - pivot[0], p.y - pivot[1]);
-        *p = Vec3::new(
-            (x * cos - y * sin) * k + offset[0],
-            (x * sin + y * cos) * k + offset[1],
-            p.z * k,
-        );
+        *p = Vec3::new((x * cos - y * sin) * k + offset[0], (x * sin + y * cos) * k + offset[1], p.z * k);
     }
 }
 
@@ -309,25 +235,15 @@ mod tests {
         let p = Vec3::new(1.0, 2.0, 5.0);
         assert_eq!(ocs_to_world(p, Vec3::new(0.0, 0.0, 1.0)), p);
         let w = ocs_to_world(p, Vec3::new(0.0, 0.0, -1.0));
-        assert!(
-            (w.x + 1.0).abs() < 1e-12 && (w.y - 2.0).abs() < 1e-12 && (w.z + 5.0).abs() < 1e-12,
-            "{w:?}"
-        );
-        assert_eq!(
-            ocs_to_world(p, Vec3::new(0.0, 0.0, 0.0)),
-            p,
-            "no direction is the default"
-        );
+        assert!((w.x + 1.0).abs() < 1e-12 && (w.y - 2.0).abs() < 1e-12 && (w.z + 5.0).abs() < 1e-12, "{w:?}");
+        assert_eq!(ocs_to_world(p, Vec3::new(0.0, 0.0, 0.0)), p, "no direction is the default");
     }
 
     #[test]
     fn a_sideways_extrusion_uses_world_z_for_the_x_axis() {
         // Normal along +X: the arbitrary axis algorithm gives Ax = Z x N = (0, 1, 0), Ay = N x Ax = (0, 0, 1).
         let w = ocs_to_world(Vec3::new(1.0, 2.0, 3.0), Vec3::new(1.0, 0.0, 0.0));
-        assert!(
-            (w.x - 3.0).abs() < 1e-12 && (w.y - 1.0).abs() < 1e-12 && (w.z - 2.0).abs() < 1e-12,
-            "{w:?}"
-        );
+        assert!((w.x - 3.0).abs() < 1e-12 && (w.y - 1.0).abs() < 1e-12 && (w.z - 2.0).abs() < 1e-12, "{w:?}");
     }
 
     #[test]
@@ -336,31 +252,16 @@ mod tests {
         // Quarter circle of radius 2 about (1, 1, 5), from 0 to 90 degrees.
         let [a, m, b] = arc_three_points(Vec3::new(1.0, 1.0, 5.0), 2.0, 0.0, 90.0, up);
         let r2 = 2.0f64.sqrt();
-        assert!(
-            (a.x - 3.0).abs() < 1e-9 && (a.y - 1.0).abs() < 1e-9 && (a.z - 5.0).abs() < 1e-12,
-            "{a:?}"
-        );
-        assert!(
-            (m.x - (1.0 + r2)).abs() < 1e-9 && (m.y - (1.0 + r2)).abs() < 1e-9,
-            "{m:?}"
-        );
-        assert!(
-            (b.x - 1.0).abs() < 1e-9 && (b.y - 3.0).abs() < 1e-9,
-            "{b:?}"
-        );
+        assert!((a.x - 3.0).abs() < 1e-9 && (a.y - 1.0).abs() < 1e-9 && (a.z - 5.0).abs() < 1e-12, "{a:?}");
+        assert!((m.x - (1.0 + r2)).abs() < 1e-9 && (m.y - (1.0 + r2)).abs() < 1e-9, "{m:?}");
+        assert!((b.x - 1.0).abs() < 1e-9 && (b.y - 3.0).abs() < 1e-9, "{b:?}");
         // An end angle below the start sweeps through zero: 270 to 90 goes through 0.
         let [_, m, _] = arc_three_points(Vec3::new(0.0, 0.0, 0.0), 1.0, 270.0, 90.0, up);
         assert!((m.x - 1.0).abs() < 1e-9 && m.y.abs() < 1e-9, "{m:?}");
         // A semicircle (bulge 1) from (0,0) to (2,0) counter-clockwise passes below the chord.
-        let m =
-            bulge_midpoint(Vec3::new(0.0, 0.0, 0.0), Vec3::new(2.0, 0.0, 0.0), 1.0, up).unwrap();
-        assert!(
-            (m.x - 1.0).abs() < 1e-9 && (m.y + 1.0).abs() < 1e-9,
-            "{m:?}"
-        );
-        assert!(
-            bulge_midpoint(Vec3::new(1.0, 1.0, 0.0), Vec3::new(1.0, 1.0, 0.0), 1.0, up).is_none()
-        );
+        let m = bulge_midpoint(Vec3::new(0.0, 0.0, 0.0), Vec3::new(2.0, 0.0, 0.0), 1.0, up).unwrap();
+        assert!((m.x - 1.0).abs() < 1e-9 && (m.y + 1.0).abs() < 1e-9, "{m:?}");
+        assert!(bulge_midpoint(Vec3::new(1.0, 1.0, 0.0), Vec3::new(1.0, 1.0, 0.0), 1.0, up).is_none());
     }
 
     #[test]
@@ -368,15 +269,9 @@ mod tests {
         let mut pts = vec![Vec3::new(100.0, 0.0, 1.0), Vec3::new(110.0, 4.0, 3.0)];
         assert_eq!(xy_bounds(&pts), Some(([100.0, 0.0], [110.0, 4.0])));
         place_points(&mut pts, [105.0, 2.0], 2.0, 0.0, [0.0, 0.0]);
-        assert_eq!(
-            pts,
-            vec![Vec3::new(-10.0, -4.0, 2.0), Vec3::new(10.0, 4.0, 6.0)]
-        );
+        assert_eq!(pts, vec![Vec3::new(-10.0, -4.0, 2.0), Vec3::new(10.0, 4.0, 6.0)]);
         scale_points(&mut pts, 0.5);
-        assert_eq!(
-            pts,
-            vec![Vec3::new(-5.0, -2.0, 1.0), Vec3::new(5.0, 2.0, 3.0)]
-        );
+        assert_eq!(pts, vec![Vec3::new(-5.0, -2.0, 1.0), Vec3::new(5.0, 2.0, 3.0)]);
         assert_eq!(xy_bounds(&Vec::<Vec3>::new()), None);
     }
 }

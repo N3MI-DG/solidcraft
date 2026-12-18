@@ -4,8 +4,8 @@
 //! the sketch's curve ids ([`CurveIds`]). The searches it replaces are kept here as the reference:
 //! the answers must not change, only the number of curves visited.
 
-use solidcraft_values::Vec2;
 use serde_json::{Value, json};
+use solidcraft_values::Vec2;
 
 use super::{
     CurveIds, Kind, SEARCHED_MOST, count_visits, curves_visited, external_ref, kind, kinds_allow, kinds_fit, own_axis, own_curve, params_for,

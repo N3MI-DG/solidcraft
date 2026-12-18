@@ -1,10 +1,10 @@
 //! Sketch points placed by parameters: a coordinate typed as an expression fixes the point
 //! where it comes to, and the point follows the parameters without a dimension or a solve.
 
-use solidcraft_math::det::DetMath;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec2;
 
 use crate::Session;

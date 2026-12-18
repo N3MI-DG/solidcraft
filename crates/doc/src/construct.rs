@@ -6,13 +6,13 @@
 //! vertex the names of the edges that meet there, so they follow the model when earlier features
 //! change; the picked point is the fallback.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::wire::Arr;
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
 use scx_curve::Curve;
+use serde::{Deserialize, Serialize};
 use solidcraft_kernel::datum::DatumRefusal;
 use solidcraft_kernel::{self as kernel, FaceSurface};
 use solidcraft_values::{Plane, Vec2, Vec3};
@@ -773,10 +773,14 @@ fn sketch_curves(st: &ModelState, sketch: u64, curve: &str) -> Result<Vec<(Curve
 /// A sketch curve that is a straight line, as it is drawn now: (a point on it, unit direction).
 fn sketch_line(st: &ModelState, sketch: u64, curve: &str) -> Result<(Vec3, Vec3)> {
     match sketch_curves(st, sketch, curve)?.as_slice() {
-        [(Curve::Line(l), _)] => kernel::datum::line_through_points(crate::scx_values::sp(l.origin()), crate::scx_values::sp(l.origin() + l.direction())).map_err(|e| match e {
-            kernel::KernelError::Datum(DatumRefusal::CoincidentPoints) => bad(format!("sketch curve `{curve}` has no length")),
-            other => DocError::from(other),
-        }),
+        [(Curve::Line(l), _)] => {
+            kernel::datum::line_through_points(crate::scx_values::sp(l.origin()), crate::scx_values::sp(l.origin() + l.direction())).map_err(|e| {
+                match e {
+                    kernel::KernelError::Datum(DatumRefusal::CoincidentPoints) => bad(format!("sketch curve `{curve}` has no length")),
+                    other => DocError::from(other),
+                }
+            })
+        }
         _ => Err(bad(format!("sketch curve `{curve}` is not a line"))),
     }
 }
@@ -1634,10 +1638,7 @@ fn chain_order(b: &ModelBody, i: usize) -> Result<Option<(Vec<(usize, bool)>, bo
     let mid = kernel::datum::point_along_edge(&b.body, i, 0.5).map_err(refused)?.0;
     let members = kernel::tangent_chain_edges(&b.body, &[mid])?;
     let topology = b.body.topology();
-    if members.len() < 2
-        || !members.contains(&i)
-        || members.iter().any(|&e| b.body.edge_exact(e).is_none())
-    {
+    if members.len() < 2 || !members.contains(&i) || members.iter().any(|&e| b.body.edge_exact(e).is_none()) {
         return Ok(None);
     }
     let ends = |e: usize| topology.edge_vertices(e);
@@ -2440,10 +2441,7 @@ mod words_tests {
         for (asked, refusal, expected) in rows {
             assert_eq!(words(asked, &refusal).as_deref(), Some(expected), "{asked:?} {refusal:?}");
         }
-        assert_eq!(
-            words(Asked::Tangent, &R::NoAxis).as_deref(),
-            Some("a sphere has no axis to turn the plane about: leave the angle out")
-        );
+        assert_eq!(words(Asked::Tangent, &R::NoAxis).as_deref(), Some("a sphere has no axis to turn the plane about: leave the angle out"));
         assert_eq!(words(Asked::Tangent, &R::PointOnAxis).as_deref(), Some("the point is on the face's axis"));
         assert_eq!(words(Asked::TwoPlanes, &R::BehindApex), None);
     }

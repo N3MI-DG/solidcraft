@@ -61,7 +61,8 @@ impl Body {
                 let e = edge as usize;
                 let Some((curve, [t0, t1])) = self.edge_exact(e) else { continue };
                 let (from, to) = if forward { (t0, t1) } else { (t1, t0) };
-                let point = |t: f64| crate::route::curves::curve_point(&curve, t).ok_or_else(|| KernelError::Invalid(format!("edge {e} does not evaluate")));
+                let point =
+                    |t: f64| crate::route::curves::curve_point(&curve, t).ok_or_else(|| KernelError::Invalid(format!("edge {e} does not evaluate")));
                 pieces.push(match &curve {
                     scx_curve::Curve::Line(_) => Piece::Line(point(from)?, point(to)?),
                     scx_curve::Curve::Circle(c) => {
@@ -76,8 +77,12 @@ impl Body {
                         }
                     }
                     _ => {
-                        let mut pts: Vec<Vec3> =
-                            q.edge_points(e, sag).ok_or_else(|| KernelError::Invalid(format!("edge {e} cannot be sampled")))?.into_iter().map(|(_, p)| p).collect();
+                        let mut pts: Vec<Vec3> = q
+                            .edge_points(e, sag)
+                            .ok_or_else(|| KernelError::Invalid(format!("edge {e} cannot be sampled")))?
+                            .into_iter()
+                            .map(|(_, p)| p)
+                            .collect();
                         if !forward {
                             pts.reverse();
                         }
@@ -161,7 +166,9 @@ impl Body {
         for &face in faces {
             for piece in self.boundary_pieces(face)?.into_iter().flatten() {
                 let meets = match piece {
-                    Piece::Line(p, q) => crossing(p, q).is_some_and(near) || (height(p).abs() <= tol && height(q).abs() <= tol && (near(p) || near(q))),
+                    Piece::Line(p, q) => {
+                        crossing(p, q).is_some_and(near) || (height(p).abs() <= tol && height(q).abs() <= tol && (near(p) || near(q)))
+                    }
                     Piece::Points(pts) => pts.windows(2).any(|w| crossing(w[0], w[1]).is_some_and(near)),
                     Piece::Arc { centre, x, y, radius, from, to } => {
                         // centre + r (cos t x + sin t y) on the plane: A cos t + B sin t = C.
@@ -176,7 +183,9 @@ impl Body {
                         } else {
                             let phase = det::atan2(cb, ca);
                             let spread = det::acos((cc / r).clamp(-1.0, 1.0));
-                            [phase + spread, phase - spread].into_iter().any(|t| on_arc(t, from, to) && near(centre + (x * det::cos(t) + y * det::sin(t)) * radius))
+                            [phase + spread, phase - spread]
+                                .into_iter()
+                                .any(|t| on_arc(t, from, to) && near(centre + (x * det::cos(t) + y * det::sin(t)) * radius))
                         }
                     }
                 };

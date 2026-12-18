@@ -343,8 +343,9 @@ mod tests {
         /// and the held design (an undo step's) untouched.
         #[test]
         fn update_keeps_what_the_reference_kept_with_one_copy_fewer() {
-            let point =
-                |_: &Session, _: &Document, sk: &mut Sketch| -> Result<bool> { Ok(sk.add_point(solidcraft_values::Vec2::new(1.0, 2.0), None).is_ok()) };
+            let point = |_: &Session, _: &Document, sk: &mut Sketch| -> Result<bool> {
+                Ok(sk.add_point(solidcraft_values::Vec2::new(1.0, 2.0), None).is_ok())
+            };
             let refuse = |_: &Session, _: &Document, _: &mut Sketch| -> Result<bool> { Err(crate::EngineError::Other("refused".into())) };
             let (mut s, id) = design();
             // Held, as the command's undo step holds it.

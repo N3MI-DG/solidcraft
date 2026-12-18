@@ -2,9 +2,9 @@
 //! 40 mm wide with an 8 mm rise, radius 29 mm, extruded 30 mm) and on a box's top, each piece's
 //! area against its closed form.
 use crate::*;
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::bspline::HPoint;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::{Plane, Seg2, Vec2, Vec3};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
@@ -208,8 +208,7 @@ fn a_clockwise_open_arc_runs_on_along_its_travel() {
     let tool = curves3d_tool(&b, &[top], vec![arc], None).unwrap();
     let (split, from) = split_faces_with_map(&b, &[top], &tool).unwrap();
     assert_eq!(split.face_count(), 7);
-    let mut a: Vec<f64> =
-        (0..split.face_count()).filter(|f| from.get(*f) == Some(&top)).map(|f| split.face_area(f).unwrap().unwrap()).collect();
+    let mut a: Vec<f64> = (0..split.face_count()).filter(|f| from.get(*f) == Some(&top)).map(|f| split.face_area(f).unwrap().unwrap()).collect();
     a.sort_by(f64::total_cmp);
     let corner = 475.0 + 25.0 * PI / 4.0;
     assert_eq!(a.len(), 2, "{a:?}");

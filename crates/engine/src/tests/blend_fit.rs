@@ -252,7 +252,18 @@ fn chamfering_a_plate_and_a_hole_past_where_their_chamfers_meet_takes_the_overla
     let overlap = |d: f64| {
         let (depth, n) = ((d - limit).max(0.0), 1000);
         let h = depth / f64::from(n);
-        let sum: f64 = (0..=n).map(|i| shared(d, h * f64::from(i)) * if i == 0 || i == n { 1.0 } else if i % 2 == 1 { 4.0 } else { 2.0 }).sum();
+        let sum: f64 = (0..=n)
+            .map(|i| {
+                shared(d, h * f64::from(i))
+                    * if i == 0 || i == n {
+                        1.0
+                    } else if i % 2 == 1 {
+                        4.0
+                    } else {
+                        2.0
+                    }
+            })
+            .sum();
         sum * h / 3.0
     };
     assert!((overlap(0.8) - 2.0282276e-5).abs() < 1e-12, "{}", overlap(0.8));

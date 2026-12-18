@@ -10,9 +10,9 @@
 //! 3D sketches: their curves (`sketch.line3d`…) take no constraints yet. Once they do, a 3D
 //! creator joins [`dimension_roles`] with its roles and entities, and `locate` gets a frame with a
 //! Z direction; the UI routes the 3D tools through `tools::draw`, which asks `dimension_roles`.
-use solidcraft_values::Vec3;
 use serde_json::{Map, Value, json};
 use solidcraft_doc::expr::{Kind, definition};
+use solidcraft_values::Vec3;
 
 use crate::{
     Result, Session,

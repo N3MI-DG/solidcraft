@@ -10883,9 +10883,7 @@ fn four_equal_holes_round_one_circle_get_marks_and_a_bolt_circle() {
     let groups = automatic_scene_groups(&scene, front);
     assert_eq!(groups.len(), 5, "four marks and one bolt circle");
     let (crosses, circles): (Vec<_>, Vec<_>) = groups.iter().partition(|g| {
-        g.items
-            .iter()
-            .all(|i| matches!(i, Item::Stroke { path, .. } if matches!(path.first(), Some(solidcraft_values::Seg2::Line { .. }))))
+        g.items.iter().all(|i| matches!(i, Item::Stroke { path, .. } if matches!(path.first(), Some(solidcraft_values::Seg2::Line { .. }))))
     });
     assert_eq!((crosses.len(), circles.len()), (4, 1));
     let boxes: Vec<_> = crosses.iter().map(|g| reach(g)).collect();
@@ -11117,9 +11115,7 @@ fn rows_and_uneven_rings_draw_marks_but_no_bolt_circle() {
         let groups = automatic_scene_groups(&scene, front);
         assert_eq!(groups.len(), marks, "{centres:?}");
         assert!(groups.iter().all(|g| {
-            g.items
-                .iter()
-                .all(|i| matches!(i, Item::Stroke { path, .. } if matches!(path.first(), Some(solidcraft_values::Seg2::Line { .. }))))
+            g.items.iter().all(|i| matches!(i, Item::Stroke { path, .. } if matches!(path.first(), Some(solidcraft_values::Seg2::Line { .. }))))
         }));
     }
 }

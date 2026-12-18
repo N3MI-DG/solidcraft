@@ -1,13 +1,13 @@
 //! Exact closed support boundaries, sampled only to choose an arc-length parameter.
 use super::{Definition, Placement, association::domain_layout};
 use crate::{DocError, Result, kernel};
-use solidcraft_math::det::DetMath;
 use solidcraft_feature_forms::{
     Cage,
     matching::{self, Config, Domain, Solution, Target, Tolerances},
 };
 use solidcraft_geom::prelude::*;
 use solidcraft_geom::surface_jet::SurfaceJet;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::{Plane, Vec3};
 
 #[path = "support_binding.rs"]
@@ -156,10 +156,7 @@ impl BoundarySupport {
         // Samples orient an already certified plane to the wire winding.
         let plane = plane.and_then(|plane| {
             let normal = plane.normal();
-            Plane::from_normal(
-                plane.origin,
-                crate::forms::scx_read::fc::winding_normal(origin, normal, samples.iter().map(|s| s.point)),
-            )
+            Plane::from_normal(plane.origin, crate::forms::scx_read::fc::winding_normal(origin, normal, samples.iter().map(|s| s.point)))
         });
         let mut corners = Vec::new();
         for (i, (curve, next)) in curves.iter().zip(curves.iter().cycle().skip(1)).enumerate() {

@@ -10,7 +10,13 @@ use super::*;
 
 /// A plan with no faces, to add surfaces and faces to by hand.
 fn empty_plan() -> TessPlan {
-    TessPlan { mesh: Arc::new(scx_tess_model::Mesh::default()), edge_faces: Vec::new(), surfaces: Vec::new(), faces: Vec::new(), unmeshed: Vec::new() }
+    TessPlan {
+        mesh: Arc::new(scx_tess_model::Mesh::default()),
+        edge_faces: Vec::new(),
+        surfaces: Vec::new(),
+        faces: Vec::new(),
+        unmeshed: Vec::new(),
+    }
 }
 
 /// Every id its own index: a body whose faces and edges have no gaps.

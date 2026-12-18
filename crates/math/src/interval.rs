@@ -150,11 +150,7 @@ fn grid_rounded(p: f64, e: f64) -> f64 {
     // 2^52: adding it rounds a number in [0, 2^52) to an integer, ties to even
     const INTEGER: f64 = 4_503_599_627_370_496.0;
     let n = (p + INTEGER) - INTEGER;
-    if e != 0.0 && (p - n).abs() == 0.5 {
-        if e > 0.0 { p + 0.5 } else { p - 0.5 }
-    } else {
-        n
-    }
+    if e != 0.0 && (p - n).abs() == 0.5 { if e > 0.0 { p + 0.5 } else { p - 0.5 } } else { n }
 }
 
 /// [`product`] where it may be subnormal, for normal `a`, `b` with `969 < ea + eb < 1024`;
@@ -354,10 +350,7 @@ impl Interval {
     /// Exactly zero.
     pub const ZERO: Self = Self::point(0.0);
     /// The whole line: the enclosure of a value nothing bounds.
-    pub const WHOLE: Self = Self {
-        lo: f64::NEG_INFINITY,
-        hi: f64::INFINITY,
-    };
+    pub const WHOLE: Self = Self { lo: f64::NEG_INFINITY, hi: f64::INFINITY };
     /// The closed unit interval.
     pub const UNIT: Self = Self { lo: 0.0, hi: 1.0 };
     /// The interval of half-widths about a midpoint, `[-0.5, 0.5]`.
@@ -365,21 +358,11 @@ impl Interval {
 
     /// A singleton with the supplied value as both endpoints.
     pub const fn point(value: f64) -> Self {
-        Self {
-            lo: value,
-            hi: value,
-        }
+        Self { lo: value, hi: value }
     }
 
     fn rounded(lo: f64, hi: f64) -> Self {
-        if lo.is_finite() && hi.is_finite() && lo <= hi {
-            Self {
-                lo: -next_up(-lo),
-                hi: next_up(hi),
-            }
-        } else {
-            Self::WHOLE
-        }
+        if lo.is_finite() && hi.is_finite() && lo <= hi { Self { lo: -next_up(-lo), hi: next_up(hi) } } else { Self::WHOLE }
     }
 
     /// Whether both endpoints are finite and ordered.
@@ -392,27 +375,13 @@ impl Interval {
         if !self.is_finite() {
             return Self::WHOLE;
         }
-        let low = if self.lo <= 0.0 && self.hi >= 0.0 {
-            0.0
-        } else {
-            self.lo.abs().min(self.hi.abs())
-        };
+        let low = if self.lo <= 0.0 && self.hi >= 0.0 { 0.0 } else { self.lo.abs().min(self.hi.abs()) };
         let high = self.lo.abs().max(self.hi.abs());
-        Self {
-            lo: next_down(low * low).max(0.0),
-            hi: next_up(high * high),
-        }
+        Self { lo: next_down(low * low).max(0.0), hi: next_up(high * high) }
     }
     /// The positive square root of a nonnegative finite interval.
     pub fn sqrt(self) -> Self {
-        if !self.is_finite() || self.lo < 0.0 {
-            Self::WHOLE
-        } else {
-            Self {
-                lo: next_down(self.lo.sqrt()).max(0.0),
-                hi: next_up(self.hi.sqrt()),
-            }
-        }
+        if !self.is_finite() || self.lo < 0.0 { Self::WHOLE } else { Self { lo: next_down(self.lo.sqrt()).max(0.0), hi: next_up(self.hi.sqrt()) } }
     }
 
     /// Whether both endpoints are exactly zero.
@@ -438,30 +407,20 @@ impl Interval {
     }
 
     fn neg(self) -> Self {
-        Self {
-            lo: -self.hi,
-            hi: -self.lo,
-        }
+        Self { lo: -self.hi, hi: -self.lo }
     }
 
     /// An enclosure of all differences.
     #[allow(clippy::should_implement_trait)]
     pub fn sub(self, other: Self) -> Self {
-        if self.is_finite() && self.lo == self.hi && self.lo == other.lo && self.lo == other.hi {
-            Self::ZERO
-        } else {
-            self.add(other.neg())
-        }
+        if self.is_finite() && self.lo == self.hi && self.lo == other.lo && self.lo == other.hi { Self::ZERO } else { self.add(other.neg()) }
     }
 
     fn products(values: [f64; 4]) -> Self {
         if values.iter().any(|value| !value.is_finite()) {
             return Self::WHOLE;
         }
-        Self::rounded(
-            values.into_iter().fold(f64::INFINITY, f64::min),
-            values.into_iter().fold(f64::NEG_INFINITY, f64::max),
-        )
+        Self::rounded(values.into_iter().fold(f64::INFINITY, f64::min), values.into_iter().fold(f64::NEG_INFINITY, f64::max))
     }
 
     /// An enclosure of all products.
@@ -472,12 +431,7 @@ impl Interval {
         } else if self.is_zero() || other.is_zero() {
             Self::ZERO
         } else {
-            Self::products([
-                self.lo * other.lo,
-                self.lo * other.hi,
-                self.hi * other.lo,
-                self.hi * other.hi,
-            ])
+            Self::products([self.lo * other.lo, self.lo * other.hi, self.hi * other.lo, self.hi * other.hi])
         }
     }
 
@@ -504,29 +458,18 @@ impl Interval {
         } else if self.is_zero() {
             Self::ZERO
         } else {
-            Self::products([
-                self.lo / other.lo,
-                self.lo / other.hi,
-                self.hi / other.lo,
-                self.hi / other.hi,
-            ])
+            Self::products([self.lo / other.lo, self.lo / other.hi, self.hi / other.lo, self.hi / other.hi])
         }
     }
 
     /// The smallest interval covering both enclosures.
     pub fn hull(self, other: Self) -> Self {
-        Self {
-            lo: self.lo.min(other.lo),
-            hi: self.hi.max(other.hi),
-        }
+        Self { lo: self.lo.min(other.lo), hi: self.hi.max(other.hi) }
     }
 
     /// The overlap, when the intervals have a point in common.
     pub fn intersect(self, other: Self) -> Option<Self> {
-        let result = Self {
-            lo: self.lo.max(other.lo),
-            hi: self.hi.min(other.hi),
-        };
+        let result = Self { lo: self.lo.max(other.lo), hi: self.hi.min(other.hi) };
         (result.lo <= result.hi).then_some(result)
     }
 
@@ -544,12 +487,7 @@ impl Interval {
 type I = Interval;
 
 /// Intersect an enclosed box with a ray's parameter range using outward intervals.
-pub fn ray_bounds(
-    bounds: [I; 3],
-    origin: [f64; 3],
-    direction: [f64; 3],
-    mut depth: I,
-) -> Option<I> {
+pub fn ray_bounds(bounds: [I; 3], origin: [f64; 3], direction: [f64; 3], mut depth: I) -> Option<I> {
     for ((bound, origin), direction) in bounds.into_iter().zip(origin).zip(direction) {
         if direction == 0.0 {
             if origin < bound.lo || bound.hi < origin {

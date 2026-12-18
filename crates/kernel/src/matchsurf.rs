@@ -16,10 +16,10 @@
 //! of the target meet, with shapes that part company, is a seam the target itself does not hold
 //! beyond that order, and no surface can be told to carry a condition the target has not got.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel_api::HeldHistory;
 use solidcraft_kernel_api::history::{Change, FaceOrigin, FaceProv};
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec3;
 
 use crate::body::Body;
@@ -357,7 +357,9 @@ fn chain_polyline(body: &Body, chain: &Chain) -> Result<Vec<Vec3>> {
         let (c, [t0, t1]) = edge_curve(body, e)?;
         let (a, z) = if forward { (t0, t1) } else { (t1, t0) };
         for k in 0..=PER_EDGE {
-            out.push(curve_point(&c, a + (z - a) * k as f64 / PER_EDGE as f64).ok_or_else(|| KernelError::Failed("match: an edge has no point".into()))?);
+            out.push(
+                curve_point(&c, a + (z - a) * k as f64 / PER_EDGE as f64).ok_or_else(|| KernelError::Failed("match: an edge has no point".into()))?,
+            );
         }
     }
     Ok(out)

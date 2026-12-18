@@ -2,12 +2,12 @@
 //! The image file travels inside the design, as a part of the container of its own, so it
 //! reopens without the original. The design holds its bytes, never text.
 
-use solidcraft_math::det::DetMath;
-use solidcraft_values::{Plane, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use solidcraft_geom::prelude::*;
-use solidcraft_values::wire::Arr;
 use solidcraft_image_orientation as image_orientation;
+use solidcraft_math::det::DetMath;
+use solidcraft_values::wire::Arr;
+use solidcraft_values::{Plane, Vec2, Vec3};
 
 use crate::PlaneRef;
 use crate::ids::ObjectId;

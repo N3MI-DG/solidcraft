@@ -6,7 +6,6 @@ use std::collections::BTreeSet;
 use std::f64::consts::FRAC_1_SQRT_2;
 use std::sync::Arc;
 
-use solidcraft_values::Vec3;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_doc::ModelBody;
@@ -24,6 +23,7 @@ use solidcraft_doc::naming::{edge_names, face_names};
 use solidcraft_geom::drawing_sheet::{Orientation, PaperSize, Sheet};
 use solidcraft_geom::drawing_view::{NamedView, ProjectedSide};
 use solidcraft_geom::prelude::*;
+use solidcraft_values::Vec3;
 
 use crate::Session;
 

@@ -6,9 +6,9 @@ use solidcraft_math::det::DetMath;
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::FRAC_PI_2;
 
-use solidcraft_values::Vec2;
 use solidcraft_geom::Aabb2;
 use solidcraft_geom::prelude::*;
+use solidcraft_values::Vec2;
 
 use super::{LCurve, Layout, curve_points, pair_by_radius, point_roles, radii_apart, same_shape};
 use crate::model::{ConstraintKind, Result, Sketch};

@@ -16,10 +16,10 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::path::PathBuf;
 
-use solidcraft_values::{Seg2, Vec2};
 use serde::{Deserialize, Serialize};
 use solidcraft_geom::Ring;
 use solidcraft_geom::prelude::*;
+use solidcraft_values::{Seg2, Vec2};
 
 use crate::fonts::fallback::{self, Han, Query};
 use crate::fonts::{DEFAULT_FONT_FAMILY, FontData, SavedFontNote, face_at, face_family, font_data_saved, font_data_styled, font_dirs, variable_bold};
@@ -1609,8 +1609,7 @@ mod tests {
         ob.line(v(12.0, 30.0));
         ob.line(v(0.0, 30.0));
         ob.line(Vec2::ZERO);
-        let region =
-            solidcraft_values::Region2 { outer: solidcraft_values::Loop2 { segs: ob.loops.remove(0) }, holes: vec![] };
+        let region = solidcraft_values::Region2 { outer: solidcraft_values::Loop2 { segs: ob.loops.remove(0) }, holes: vec![] };
         let body = solidcraft_kernel::extrude_planar_regions(&solidcraft_values::Plane::XY, &[region], 0.0, 3.0).unwrap();
         assert!(solidcraft_kernel::failing_check(&body).unwrap().passed());
         // A larger excursion must remain a cubic, even with a reversed handle.
@@ -1650,8 +1649,7 @@ mod tests {
                 other => panic!("the test outline has only lines and cubics, not {other:?}"),
             }
         }
-        let region =
-            solidcraft_values::Region2 { outer: solidcraft_values::Loop2 { segs: ob.loops.remove(0) }, holes: vec![] };
+        let region = solidcraft_values::Region2 { outer: solidcraft_values::Loop2 { segs: ob.loops.remove(0) }, holes: vec![] };
         let body = solidcraft_kernel::extrude_planar_regions(&solidcraft_values::Plane::XY, &[region], 0.0, 3.0).unwrap();
         let check = solidcraft_kernel::failing_check(&body).unwrap();
         assert!(check.passed(), "{check:?}");

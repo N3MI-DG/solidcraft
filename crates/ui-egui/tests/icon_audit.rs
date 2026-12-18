@@ -958,7 +958,13 @@ fn diagnostics_part() -> BTreeMap<String, bool> {
             ] {
                 diagnostics.app.run(c, p).unwrap_or_else(|e| panic!("{c}: {e}"));
             }
-            let failed = diagnostics.app.session.doc.find_feature("GrooveRound").and_then(|f| diagnostics.app.session.model.result(f.id)).and_then(|r| r.error.clone());
+            let failed = diagnostics
+                .app
+                .session
+                .doc
+                .find_feature("GrooveRound")
+                .and_then(|f| diagnostics.app.session.model.result(f.id))
+                .and_then(|r| r.error.clone());
             assert!(failed.as_deref().is_some_and(|e| e.contains("too large")), "the failing sample's GrooveRound fails: {failed:?}");
         } else {
             diagnostics.app.run("solid.box", json!({"length":10,"width":10,"height":10,"body_name":"One"})).unwrap();

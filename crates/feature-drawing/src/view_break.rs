@@ -1,8 +1,8 @@
 //! Apply saved breaks to the drawing's original view frame and validated paper curves.
-use solidcraft_values::{Seg2, Vec2};
 use solidcraft_geom::Aabb2;
 use solidcraft_geom::drawing_break::{BreakMap, Invalid, placed};
 use solidcraft_geom::drawing_view::ViewFrame;
+use solidcraft_values::{Seg2, Vec2};
 
 use crate::{Refused, Result};
 

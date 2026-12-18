@@ -213,7 +213,8 @@ fn crossing(subs: &[Vec<Piece>]) -> Result<bool, FillUnsettled> {
             let same = ka == kb;
             let on = same && *ib == ia + 1;
             let round = same && *ia == 0 && subs.get(*ka).is_some_and(|sub| *ib + 1 == sub.len() && all_closed(std::slice::from_ref(sub)));
-            let joint = |m: Vec2| (on && m.dist(a.to) <= VERTEX && m.dist(b.from) <= VERTEX) || (round && m.dist(a.from) <= VERTEX && m.dist(b.to) <= VERTEX);
+            let joint =
+                |m: Vec2| (on && m.dist(a.to) <= VERTEX && m.dist(b.from) <= VERTEX) || (round && m.dist(a.from) <= VERTEX && m.dist(b.to) <= VERTEX);
             if met.meets.iter().any(|m| !joint(m.at)) {
                 return Ok(true);
             }
@@ -273,7 +274,9 @@ fn bounds(seg: &Seg2) -> [f64; 4] {
         Seg2::Arc { center, radius, .. } => vec![center - Vec2::new(radius, radius), center + Vec2::new(radius, radius)],
         Seg2::Bezier { .. } => vec![seg.start(), seg.end()],
     };
-    pts.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |b, p| [b[0].min(p.x), b[1].max(p.x), b[2].min(p.y), b[3].max(p.y)])
+    pts.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |b, p| {
+        [b[0].min(p.x), b[1].max(p.x), b[2].min(p.y), b[3].max(p.y)]
+    })
 }
 
 fn boxes_meet(a: &[f64; 4], b: &[f64; 4]) -> bool {
@@ -295,7 +298,11 @@ impl Vertices {
         let (cx, cy) = Self::cell(p);
         for dx in -1..=1 {
             for dy in -1..=1 {
-                if let Some(found) = self.grid.get(&(cx.saturating_add(dx), cy.saturating_add(dy))).and_then(|v| v.iter().find(|&&i| self.at.get(i).is_some_and(|q| q.dist(p) <= VERTEX))) {
+                if let Some(found) = self
+                    .grid
+                    .get(&(cx.saturating_add(dx), cy.saturating_add(dy)))
+                    .and_then(|v| v.iter().find(|&&i| self.at.get(i).is_some_and(|q| q.dist(p) <= VERTEX)))
+                {
                     return *found;
                 }
             }
@@ -523,10 +530,13 @@ fn filled_loops(subpaths: Vec<Vec<Piece>>, rule: FillRule, why: &mut FillUnsettl
     }
     // Each face's winding number, from the outside of its group across each part.
     let mut winding: Vec<Option<i64>> = vec![None; areas.len()];
-    let subpath_group: Vec<usize> = subpaths.iter().map(|s| s.first().map(|p| root(&mut group, vertices.of_existing(p.from))).unwrap_or(usize::MAX)).collect();
+    let subpath_group: Vec<usize> =
+        subpaths.iter().map(|s| s.first().map(|p| root(&mut group, vertices.of_existing(p.from))).unwrap_or(usize::MAX)).collect();
     for &g in &groups {
         // The outside: the group's face of least (most negative) area, traced clockwise.
-        let outer = (0..areas.len()).filter(|&f| face_group.get(f) == Some(&g)).min_by(|&a, &b| areas.get(a).copied().unwrap_or(0.0).total_cmp(&areas.get(b).copied().unwrap_or(0.0)))?;
+        let outer = (0..areas.len())
+            .filter(|&f| face_group.get(f) == Some(&g))
+            .min_by(|&a, &b| areas.get(a).copied().unwrap_or(0.0).total_cmp(&areas.get(b).copied().unwrap_or(0.0)))?;
         let around = if groups.len() == 1 {
             0
         } else {
@@ -597,7 +607,11 @@ impl Vertices {
         let (cx, cy) = Self::cell(p);
         for dx in -1..=1 {
             for dy in -1..=1 {
-                if let Some(found) = self.grid.get(&(cx.saturating_add(dx), cy.saturating_add(dy))).and_then(|v| v.iter().find(|&&i| self.at.get(i).is_some_and(|q| q.dist(p) <= VERTEX))) {
+                if let Some(found) = self
+                    .grid
+                    .get(&(cx.saturating_add(dx), cy.saturating_add(dy)))
+                    .and_then(|v| v.iter().find(|&&i| self.at.get(i).is_some_and(|q| q.dist(p) <= VERTEX)))
+                {
                     return *found;
                 }
             }

@@ -1129,4 +1129,3 @@ fn a_spot_across_b_spline_faying_faces_builds_every_look() {
     assert!((t_up - (4.0 - z)).abs() < 1e-6 && (t_low - (z + 2.0)).abs() < 1e-6, "{t_up} {t_low}, bump {z}");
     every_look_builds_on(both, &site, "B-spline faying faces");
 }
-

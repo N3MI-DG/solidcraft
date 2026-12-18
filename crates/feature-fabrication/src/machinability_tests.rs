@@ -8,8 +8,8 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 
 use solidcraft_kernel::query::Query;
 use solidcraft_kernel::{Body, extrude};
-use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 use solidcraft_math::det::DetMath;
+use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 
 use super::{Report, analyse};
 
@@ -213,7 +213,6 @@ mod slabs {
         let forward: Vec<Option<bool>> = (0..view.face_count()).map(|f| view.label_forward(f)).collect();
         (collect_slabs(&view, &forward, &bounds), bounds)
     }
-
 
     /// What the pass before the index answered, kept as the reference: the loop over every pair,
     /// verbatim, with its budgets as parameters. Also returns the pairs it compared and the points
@@ -654,7 +653,6 @@ mod slabs {
         rays_before: usize,
         rays_after: usize,
     }
-
 
     /// A body with what the gap pass needs: its setups, and each face reached from every setup.
     struct Walls {

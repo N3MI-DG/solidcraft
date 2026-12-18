@@ -23,12 +23,12 @@ use solidcraft_engine::geom::prelude::*;
 use std::cell::RefCell;
 use std::sync::{Arc, Weak};
 
-use solidcraft_values::Vec3;
 use egui::Pos2;
 use solidcraft_engine::Sel;
 use solidcraft_engine::Session;
 use solidcraft_engine::doc::expr::Kind as ValueKind;
 use solidcraft_engine::geom::{Aabb3, Mesh};
+use solidcraft_values::Vec3;
 
 use crate::SolveApp;
 use crate::dialogs::{Dialog, Kind};
@@ -455,8 +455,8 @@ pub(crate) fn marks(app: &SolveApp, painter: &egui::Painter, proj: &Proj) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use solidcraft_math::det::DetMath;
     use solidcraft_kernel::api::Vec3;
+    use solidcraft_math::det::DetMath;
 
     /// A square face (two triangles) at z = 5 with a round edge about (2, 3) on it.
     fn mesh() -> Mesh {

@@ -1,6 +1,6 @@
 //! Planar Form walls assembled from the exact native sheet and its boundary curves.
-use crate::kernel::history::{BodyHistory, Change, EdgeOrigin, EdgeProv, FaceOrigin, FaceProv, History};
 use super::passes_check;
+use crate::kernel::history::{BodyHistory, Change, EdgeOrigin, EdgeProv, FaceOrigin, FaceProv, History};
 use crate::{DocError, Result, kernel};
 use scx_curve::Curve;
 use solidcraft_values::Vec3;

@@ -237,7 +237,8 @@ fn face_clear_of_run_on(face: Face<'_>, col: &RunOnColumn) -> bool {
                     // it changes by at most `tilt * top`.
                     let d = len(cross(sub(origin, col.o), z));
                     let drift = tilt * col.top;
-                    if d.is_finite() && drift.is_finite() && ((d - col.radius - drift) - r > col.margin || r - (d + col.radius + drift) > col.margin) {
+                    if d.is_finite() && drift.is_finite() && ((d - col.radius - drift) - r > col.margin || r - (d + col.radius + drift) > col.margin)
+                    {
                         return true;
                     }
                 } else if let Some(sep_dir) = unit(c_cross) {

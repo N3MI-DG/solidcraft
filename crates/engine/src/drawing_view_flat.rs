@@ -13,8 +13,8 @@ use solidcraft_geom::paper::line::{LineGroup, LineKind};
 use solidcraft_geom::paper::text::Font;
 use solidcraft_geom::paper::{Group, Item, ObjectKind};
 use solidcraft_geom::prelude::*;
-use solidcraft_values::{Seg2, Vec2};
 use solidcraft_sketch::{PaperFonts, TextStyle};
+use solidcraft_values::{Seg2, Vec2};
 
 use super::lines::{chain_dashes_mm, chain_line, drawable};
 use crate::params::bad;

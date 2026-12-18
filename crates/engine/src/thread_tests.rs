@@ -1,8 +1,8 @@
 //! Modelled threads: the ISO metric profile cut along a helix, inside and outside,
 //! including fine pitches on large shafts and the sample flange.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use std::f64::consts::PI;
 
 use serde_json::Value;
@@ -3505,7 +3505,8 @@ fn offset_face_moves_a_named_m10_flank_and_reopens() {
     // `F2:face:9` (scx's thread lists its faces in its own order); the replay then picks it by
     // that name, as a saved pick would.
     let rod = &state.body("Rod").unwrap().body;
-    let flank = (0..rod.face_count()).find(|&f| matches!(rod.face_exact(f), Some(Surface::Nurbs(_) | Surface::Procedural(_)))).expect("a screw flank");
+    let flank =
+        (0..rod.face_count()).find(|&f| matches!(rod.face_exact(f), Some(Surface::Nurbs(_) | Surface::Procedural(_)))).expect("a screw flank");
     let name = solidcraft_doc::naming::face_names(state.body("Rod").unwrap())[flank].clone();
     let face = solidcraft_doc::naming::locate_one(&state, Some("Rod"), &name).unwrap().face;
     assert!(matches!(rod.face_exact(face), Some(Surface::Nurbs(_) | Surface::Procedural(_))), "the replay picks an exact screw flank");

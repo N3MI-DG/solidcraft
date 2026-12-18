@@ -102,8 +102,8 @@ fn indexed_picks_match_the_full_scan() {
 // face under the cursor. The gate makes both decisions happen before the index is ready.
 #[test]
 fn hover_yields_to_the_worker_but_a_click_can_pick_a_large_scan() {
-    use solidcraft_values::Vec3;
     use solidcraft_engine::doc::{Document, FeatureKind, MeshData};
+    use solidcraft_values::Vec3;
     let mut doc = Document::new("Large mesh");
     let mesh = MeshData {
         name: "Scan".into(),

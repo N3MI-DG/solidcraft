@@ -3,8 +3,8 @@ use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_doc::{Document, FeatureKind, ProfileSel};
 use solidcraft_geom::prelude::*;
-use solidcraft_values::Vec2;
 use solidcraft_sketch::{CurveKind, Sketch};
+use solidcraft_values::Vec2;
 
 use crate::{Session, Snapshot};
 

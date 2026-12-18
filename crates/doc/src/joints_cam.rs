@@ -12,8 +12,8 @@
 //! oscillating one from its arm pointing away from the cam's axis) and stops where it first
 //! touches the profile: the follower stays in contact, as a spring would hold it.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::wire::Arr;
 use std::f64::consts::TAU;
 
@@ -520,7 +520,8 @@ pub(crate) fn profile_points(
             let span = extent(lines.iter().flat_map(|l| l.iter()));
             let (flat, join) = (1e-6 * span + 1e-9, 1e-6 * span + 1e-9);
             let beside = |(k, faces): (usize, &[usize])| sides.iter().any(|(sk, sf)| *sk == k && sf.iter().any(|f| faces.contains(f)));
-            let plane = solidcraft_values::Plane { origin: Vec3::ZERO, x: Vec3::new(f[0][0], f[0][1], f[0][2]), y: Vec3::new(f[1][0], f[1][1], f[1][2]) };
+            let plane =
+                solidcraft_values::Plane { origin: Vec3::ZERO, x: Vec3::new(f[0][0], f[0][1], f[0][2]), y: Vec3::new(f[1][0], f[1][1], f[1][2]) };
             let planar: Vec<_> = bodies.iter().map(|b| b.body.planar_edges(&plane, &(0..b.body.edge_count()).collect::<Vec<_>>())).collect();
             let pool: Vec<&Vec<Vec3>> = edges
                 .iter()

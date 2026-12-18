@@ -69,9 +69,7 @@ fn analytic(s: FaceSurface) -> Result<sd::Analytic> {
         FaceSurface::Cylinder { origin, axis, radius } => sd::Analytic::Cylinder { origin: point(origin), axis: unit(axis.vec())?, radius },
         FaceSurface::Cone { apex, axis, half_angle } => sd::Analytic::Cone { apex: point(apex), axis: unit(axis.vec())?, half_angle },
         FaceSurface::Sphere { center, radius } => sd::Analytic::Sphere { centre: point(center), radius },
-        FaceSurface::Torus { center, axis, major, minor } => {
-            sd::Analytic::Torus { centre: point(center), axis: unit(axis.vec())?, major, minor }
-        }
+        FaceSurface::Torus { center, axis, major, minor } => sd::Analytic::Torus { centre: point(center), axis: unit(axis.vec())?, major, minor },
     })
 }
 
@@ -230,9 +228,7 @@ pub fn point_along_curves(curves: &[(Curve, [f64; 2])], fraction: f64) -> Result
 /// The point a fraction of the way along edge `edge` from its start, and its unit tangent.
 pub fn point_along_edge(b: &Body, edge: usize, fraction: f64) -> Result<Pair> {
     let (c, over) = exact_edge(b, edge)?;
-    cd::point_at_fraction(&c, over, fraction, &tol())
-        .map(|a| (of_point(a.point), of_vector(*a.tangent)))
-        .map_err(|e| err("point_along_edge", e))
+    cd::point_at_fraction(&c, over, fraction, &tol()).map(|a| (of_point(a.point), of_vector(*a.tangent))).map_err(|e| err("point_along_edge", e))
 }
 
 /// The curves of path segments, each with its interval, in order.

@@ -819,7 +819,13 @@ impl Document {
     /// certificate's plane, or for a [`FaceCertificate::Lineage`] face the frame what built the
     /// body gives it (a sheet's panel's: the flat pattern's, see [`ModelBody::sketch_frame`]),
     /// else its current exact plane in the [`lineage_frame`].
-    pub fn anchor_face_plane(&self, body: &ModelBody, index: usize, certificate: Option<&FaceCertificate>, moved: bool) -> Option<solidcraft_values::Plane> {
+    pub fn anchor_face_plane(
+        &self,
+        body: &ModelBody,
+        index: usize,
+        certificate: Option<&FaceCertificate>,
+        moved: bool,
+    ) -> Option<solidcraft_values::Plane> {
         match certificate {
             Some(FaceCertificate::Lineage) => {
                 body.sketch_frame(index).or_else(|| body.body.planar_face(index).and_then(|plane| lineage_frame(body, &plane, moved)))
@@ -1084,8 +1090,8 @@ mod tests {
     use crate::points::FacePick;
     use crate::{Document, FeatureKind, Model, ModelBody, Operation};
     use Vec3;
-    use solidcraft_math::det::DetMath;
     use serde_json::json;
+    use solidcraft_math::det::DetMath;
 
     fn solved(mut sketch: solidcraft_sketch::Sketch) -> SolvedSketch {
         let report = solidcraft_sketch::solve(&mut sketch);

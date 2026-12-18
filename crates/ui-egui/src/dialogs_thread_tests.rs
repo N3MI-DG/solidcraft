@@ -1,6 +1,6 @@
-use solidcraft_values::Vec3;
 use serde_json::json;
 use solidcraft_engine::geom::MeshGeom as _;
+use solidcraft_values::Vec3;
 
 use super::*;
 use crate::dialogs::{Kind, apply_commands, edge_sel};

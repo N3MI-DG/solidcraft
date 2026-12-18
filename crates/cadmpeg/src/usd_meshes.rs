@@ -6,7 +6,6 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
-use solidcraft_values::Vec3;
 use cadmpeg_ir::appearance::AppearanceTarget;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::products::{Occurrence, ProductDefinition, Storage};
@@ -14,6 +13,7 @@ use cadmpeg_ir::tessellation::{Meshed, Tessellation};
 use cadmpeg_ir::topology::Color;
 use solidcraft_doc::MeshData;
 use solidcraft_doc::appearance::Look;
+use solidcraft_values::Vec3;
 
 use crate::{MeshPlace, MeshScene};
 

@@ -312,7 +312,14 @@ impl Assembly {
                     }
                     bounds.push(BoundSpec { uses, outer: li == 0, pcurves: Vec::new() });
                 }
-                let points = self.vertex_loops.get(&i).into_iter().flatten().filter_map(|v| corners.get(*v as usize).and_then(Option::as_ref)).map(|c| c.id()).collect();
+                let points = self
+                    .vertex_loops
+                    .get(&i)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| corners.get(*v as usize).and_then(Option::as_ref))
+                    .map(|c| c.id())
+                    .collect();
                 let shell = shell_at.get(&f.shell).copied().unwrap_or(0);
                 asm.add_face(FaceSpec { entity: i as u64, shell, surface: f.surface.clone(), natural: f.natural_out, bounds, points });
             }
@@ -409,4 +416,3 @@ mod tests {
         }
     }
 }
-

@@ -5467,7 +5467,8 @@ mod native {
     }
 
     fn same_camera(a: &solidcraft_viewport::Camera, b: &solidcraft_viewport::Camera) -> bool {
-        let near = |p: solidcraft_values::Vec3, q: solidcraft_values::Vec3| (p.x - q.x).abs() < 1e-6 && (p.y - q.y).abs() < 1e-6 && (p.z - q.z).abs() < 1e-6;
+        let near =
+            |p: solidcraft_values::Vec3, q: solidcraft_values::Vec3| (p.x - q.x).abs() < 1e-6 && (p.y - q.y).abs() < 1e-6 && (p.z - q.z).abs() < 1e-6;
         near(a.target, b.target) && (a.distance - b.distance).abs() < 1e-6 && (a.yaw - b.yaw).abs() < 1e-9 && (a.pitch - b.pitch).abs() < 1e-9
     }
 
@@ -5654,7 +5655,8 @@ mod native {
         );
         // The rectangle extrudes to (0,0,0)..(10,10,10). Its sketch also has a construction
         // line ending at (120,30), which must not enlarge Fit once the sketch is consumed.
-        let bounds = solidcraft_engine::geom::Aabb3 { min: solidcraft_values::Vec3::new(0.0, 0.0, 0.0), max: solidcraft_values::Vec3::new(10.0, 10.0, 10.0) };
+        let bounds =
+            solidcraft_engine::geom::Aabb3 { min: solidcraft_values::Vec3::new(0.0, 0.0, 0.0), max: solidcraft_values::Vec3::new(10.0, 10.0, 10.0) };
         assert_eq!(h.app.preview.bounds, bounds, "only the shown box contributes to framing");
         let expected = h.app.fitted_bounds(parked, &bounds);
         assert!(same_camera(&expected, &h.app.cam), "the first preview fits only shown geometry");

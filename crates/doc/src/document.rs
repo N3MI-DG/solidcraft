@@ -1,10 +1,10 @@
-use solidcraft_values::{Plane, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::Continuity;
 pub use solidcraft_kernel::SharedRecords;
 use solidcraft_sketch::Sketch;
 use solidcraft_values::wire::Arr;
+use solidcraft_values::{Plane, Vec2, Vec3};
 
 use crate::construct::{AxisDef, GeoRef, PointDef};
 use crate::expr::{self, Expr, Kind};

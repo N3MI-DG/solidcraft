@@ -94,44 +94,23 @@ impl Mesh {
     /// shape. This performs no geometric measurement or construction.
     #[must_use]
     pub fn buffers_within(&self, limits: MeshBufferLimits) -> bool {
-        let finite =
-            |point: &Vec3| point.x.is_finite() && point.y.is_finite() && point.z.is_finite();
-        let valid_face =
-            |face: u32| (face as usize) < limits.faces || limits.unowned_face == Some(face);
+        let finite = |point: &Vec3| point.x.is_finite() && point.y.is_finite() && point.z.is_finite();
+        let valid_face = |face: u32| (face as usize) < limits.faces || limits.unowned_face == Some(face);
         self.positions.len() <= limits.positions
             && self.normals.len() == self.positions.len()
             && self.triangles.len() <= limits.triangles
             && self.tri_face.len() == self.triangles.len()
             && self.edges.len() <= limits.edges
-            && [
-                self.seams.len(),
-                self.smooth_edges.len(),
-                self.sharp_edges.len(),
-                self.edge_faces.len(),
-            ]
-            .into_iter()
-            .all(|count| count <= self.edges.len())
-            && self
-                .edges
-                .iter()
-                .try_fold(0usize, |sum, edge| {
-                    sum.checked_add(edge.len())
-                        .filter(|&sum| sum <= limits.stations)
-                })
-                .is_some()
+            && [self.seams.len(), self.smooth_edges.len(), self.sharp_edges.len(), self.edge_faces.len()]
+                .into_iter()
+                .all(|count| count <= self.edges.len())
+            && self.edges.iter().try_fold(0usize, |sum, edge| sum.checked_add(edge.len()).filter(|&sum| sum <= limits.stations)).is_some()
             && self.positions.iter().all(finite)
             && self.normals.iter().all(finite)
-            && self
-                .triangles
-                .iter()
-                .flatten()
-                .all(|&vertex| (vertex as usize) < self.positions.len())
+            && self.triangles.iter().flatten().all(|&vertex| (vertex as usize) < self.positions.len())
             && self.tri_face.iter().copied().all(valid_face)
             && self.edges.iter().flatten().all(finite)
-            && self
-                .edge_faces
-                .iter()
-                .all(|faces| faces.len() <= 2 && faces.iter().copied().all(valid_face))
+            && self.edge_faces.iter().all(|faces| faces.len() <= 2 && faces.iter().copied().all(valid_face))
     }
 
     /// Indexed corners in drawing order.
@@ -147,10 +126,7 @@ impl Mesh {
     }
 
     /// Keep and relabel triangles by source face. On error both buffers stay intact.
-    pub fn remap_faces<E>(
-        &mut self,
-        mut map: impl FnMut(u32) -> Result<Option<u32>, E>,
-    ) -> Result<(), E> {
+    pub fn remap_faces<E>(&mut self, mut map: impl FnMut(u32) -> Result<Option<u32>, E>) -> Result<(), E> {
         let mut triangles = Vec::new();
         let mut faces = Vec::new();
         for (&triangle, &source) in self.triangles.iter().zip(&self.tri_face) {
@@ -179,8 +155,7 @@ impl Mesh {
     /// Visibility in wireframe, including triangle-mesh outlines without B-rep identities.
     #[must_use]
     pub fn edge_visible(&self, index: usize) -> bool {
-        !self.seams.get(index).copied().unwrap_or(false)
-            || self.sharp_edges.get(index).copied().unwrap_or(false)
+        !self.seams.get(index).copied().unwrap_or(false) || self.sharp_edges.get(index).copied().unwrap_or(false)
     }
 
     /// Whether edge `index` can be picked: a visible B-rep edge, not a mesh outline.
@@ -192,32 +167,20 @@ impl Mesh {
     /// Edges bounding face `f`.
     #[must_use]
     pub fn face_edges(&self, f: u32) -> Vec<usize> {
-        self.edge_faces
-            .iter()
-            .enumerate()
-            .filter(|(_, fs)| fs.contains(&f))
-            .map(|(i, _)| i)
-            .collect()
+        self.edge_faces.iter().enumerate().filter(|(_, fs)| fs.contains(&f)).map(|(i, _)| i).collect()
     }
 
     /// The corners of triangle `t`, `None` where an index is out of range.
     #[must_use]
     pub fn tri(&self, t: &[u32; 3]) -> Option<[Vec3; 3]> {
-        Some([
-            *self.positions.get(t[0] as usize)?,
-            *self.positions.get(t[1] as usize)?,
-            *self.positions.get(t[2] as usize)?,
-        ])
+        Some([*self.positions.get(t[0] as usize)?, *self.positions.get(t[1] as usize)?, *self.positions.get(t[2] as usize)?])
     }
 
     /// How many B-rep faces have triangles: fewer than the body's faces when one could not
     /// be meshed.
     #[must_use]
     pub fn faces_with_triangles(&self) -> usize {
-        self.tri_face
-            .iter()
-            .collect::<std::collections::BTreeSet<_>>()
-            .len()
+        self.tri_face.iter().collect::<std::collections::BTreeSet<_>>().len()
     }
 }
 
@@ -225,14 +188,7 @@ impl Mesh {
 mod tests {
     use super::*;
 
-    const LIMITS: MeshBufferLimits = MeshBufferLimits {
-        positions: 3,
-        triangles: 1,
-        edges: 2,
-        stations: 3,
-        faces: 8,
-        unowned_face: None,
-    };
+    const LIMITS: MeshBufferLimits = MeshBufferLimits { positions: 3, triangles: 1, edges: 2, stations: 3, faces: 8, unowned_face: None };
 
     fn fixture() -> Mesh {
         Mesh {
@@ -254,19 +210,10 @@ mod tests {
         let mesh = fixture();
         assert!(mesh.buffers_within(LIMITS));
         for limits in [
-            MeshBufferLimits {
-                positions: 2,
-                ..LIMITS
-            },
-            MeshBufferLimits {
-                triangles: 0,
-                ..LIMITS
-            },
+            MeshBufferLimits { positions: 2, ..LIMITS },
+            MeshBufferLimits { triangles: 0, ..LIMITS },
             MeshBufferLimits { edges: 1, ..LIMITS },
-            MeshBufferLimits {
-                stations: 2,
-                ..LIMITS
-            },
+            MeshBufferLimits { stations: 2, ..LIMITS },
             MeshBufferLimits { faces: 7, ..LIMITS },
         ] {
             assert!(!mesh.buffers_within(limits));
@@ -277,19 +224,9 @@ mod tests {
         optional.sharp_edges.clear();
         optional.edge_faces.clear();
         assert!(optional.buffers_within(LIMITS));
-        assert!(Mesh::default().buffers_within(MeshBufferLimits {
-            positions: 0,
-            triangles: 0,
-            edges: 0,
-            stations: 0,
-            faces: 0,
-            unowned_face: None
-        }));
+        assert!(Mesh::default().buffers_within(MeshBufferLimits { positions: 0, triangles: 0, edges: 0, stations: 0, faces: 0, unowned_face: None }));
         optional.triangles[0] = [0, 0, 0];
-        assert!(
-            optional.buffers_within(LIMITS),
-            "geometric regularity is not a buffer property"
-        );
+        assert!(optional.buffers_within(LIMITS), "geometric regularity is not a buffer property");
     }
 
     #[test]
@@ -325,10 +262,7 @@ mod tests {
         mesh.tri_face[0] = u32::MAX;
         mesh.edge_faces[0][1] = u32::MAX;
         assert!(!mesh.buffers_within(LIMITS));
-        let permitted = MeshBufferLimits {
-            unowned_face: Some(u32::MAX),
-            ..LIMITS
-        };
+        let permitted = MeshBufferLimits { unowned_face: Some(u32::MAX), ..LIMITS };
         assert!(mesh.buffers_within(permitted));
         mesh.tri_face[0] = 8;
         assert!(!mesh.buffers_within(permitted));

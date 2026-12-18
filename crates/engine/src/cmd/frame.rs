@@ -10,7 +10,6 @@
 use solidcraft_geom::prelude::*;
 use std::collections::BTreeMap;
 
-use solidcraft_values::{Loop2, Seg2, Vec2};
 use serde_json::{Value, json};
 use solidcraft_doc::construct::{DatumItem, GeoRef};
 use solidcraft_doc::expr::Kind;
@@ -21,6 +20,7 @@ use solidcraft_doc::frame::{
 };
 use solidcraft_doc::{Feature, FeatureKind, ModelState, SketchId};
 use solidcraft_sketch::Sketch;
+use solidcraft_values::{Loop2, Seg2, Vec2};
 
 use super::features::{add_feature, built_length, check_expr, sketch_id};
 use super::sketch::edit;

@@ -38,11 +38,7 @@ impl LeanWall {
     pub fn clearance(&self, p: Vec3) -> f64 {
         match *self {
             LeanWall::Plane { point, normal } => (p - point).dot(normal),
-            LeanWall::Cylinder {
-                origin,
-                axis,
-                radius,
-            } => (p - origin - axis * (p - origin).dot(axis)).len() - radius,
+            LeanWall::Cylinder { origin, axis, radius } => (p - origin - axis * (p - origin).dot(axis)).len() - radius,
         }
     }
 
@@ -52,9 +48,7 @@ impl LeanWall {
     pub fn outward(&self, p: Vec3) -> Option<Vec3> {
         match *self {
             LeanWall::Plane { normal, .. } => Some(normal),
-            LeanWall::Cylinder { origin, axis, .. } => {
-                (p - origin - axis * (p - origin).dot(axis)).normalized()
-            }
+            LeanWall::Cylinder { origin, axis, .. } => (p - origin - axis * (p - origin).dot(axis)).normalized(),
         }
     }
 }
@@ -91,10 +85,7 @@ mod tests {
 
     #[test]
     fn clearance_reads_the_side_the_normal_names() {
-        let wall = LeanWall::Plane {
-            point: v(0.0, 0.0, 0.0),
-            normal: v(0.0, 1.0, 0.0),
-        };
+        let wall = LeanWall::Plane { point: v(0.0, 0.0, 0.0), normal: v(0.0, 1.0, 0.0) };
         assert_eq!(wall.clearance(v(0.0, 2.0, 0.0)), 2.0);
         assert_eq!(wall.clearance(v(0.0, -1.0, 5.0)), -1.0);
         assert_eq!(wall.clearance(v(7.0, 0.0, 0.0)), 0.0);
@@ -119,11 +110,7 @@ mod tests {
     #[test]
     fn a_cylinders_clearance_reads_outside_it() {
         // The cylinder of radius 3 about the z axis through the origin.
-        let wall = LeanWall::Cylinder {
-            origin: v(0.0, 0.0, 0.0),
-            axis: v(0.0, 0.0, 1.0),
-            radius: 3.0,
-        };
+        let wall = LeanWall::Cylinder { origin: v(0.0, 0.0, 0.0), axis: v(0.0, 0.0, 1.0), radius: 3.0 };
         // Outside, on, and inside by a millimetre — the height over the axis counts, not z.
         assert_eq!(wall.clearance(v(5.0, 0.0, 100.0)), 2.0);
         assert_eq!(wall.clearance(v(0.0, -3.0, -7.0)), 0.0);

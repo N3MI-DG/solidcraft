@@ -87,7 +87,14 @@ impl Cage {
             for &v in face {
                 if let std::collections::btree_map::Entry::Vacant(entry) = duplicates.entry(v) {
                     entry.insert(out.points.len());
-                    out.points.push(solidcraft_geom::form_services::form_cage::extrusion::displaced(crate::scx_values::point(self.point(v)?), crate::scx_values::vector(delta)).map(crate::scx_values::from_point).map_err(|e| bad(&e.to_string()))?);
+                    out.points.push(
+                        solidcraft_geom::form_services::form_cage::extrusion::displaced(
+                            crate::scx_values::point(self.point(v)?),
+                            crate::scx_values::vector(delta),
+                        )
+                        .map(crate::scx_values::from_point)
+                        .map_err(|e| bad(&e.to_string()))?,
+                    );
                 }
             }
             for (&a, &b) in face.iter().zip(face.iter().cycle().skip(1)).take(face.len()) {
@@ -105,7 +112,10 @@ impl Cage {
     }
     pub fn extrude_edges(&self, selected: &[[usize; 2]], delta: Vec3) -> Result<Self> {
         let topology = self.topology()?;
-        if selected.is_empty() || selected.len() > self.points.len() || !solidcraft_geom::form_services::form_subdivision::extrusion_delta(crate::scx_values::vector(delta)) {
+        if selected.is_empty()
+            || selected.len() > self.points.len()
+            || !solidcraft_geom::form_services::form_subdivision::extrusion_delta(crate::scx_values::vector(delta))
+        {
             return Err(bad("select boundary edges and a nonzero extrusion"));
         }
         let mut out = self.clone();
@@ -123,7 +133,14 @@ impl Cage {
             for v in [a, b] {
                 if let std::collections::btree_map::Entry::Vacant(entry) = duplicates.entry(v) {
                     entry.insert(out.points.len());
-                    out.points.push(solidcraft_geom::form_services::form_cage::extrusion::displaced(crate::scx_values::point(self.point(v)?), crate::scx_values::vector(delta)).map(crate::scx_values::from_point).map_err(|e| bad(&e.to_string()))?);
+                    out.points.push(
+                        solidcraft_geom::form_services::form_cage::extrusion::displaced(
+                            crate::scx_values::point(self.point(v)?),
+                            crate::scx_values::vector(delta),
+                        )
+                        .map(crate::scx_values::from_point)
+                        .map_err(|e| bad(&e.to_string()))?,
+                    );
                 }
             }
             let face = &self.faces[edge.faces[0]];
@@ -239,7 +256,9 @@ impl Cage {
         }
         let first = *set.first().ok_or_else(|| bad("empty weld"))?;
         let controls = set.iter().map(|&id| self.point(id)).collect::<Result<Vec<_>>>()?;
-        let center = solidcraft_geom::form_services::form_subdivision::centroid(controls.into_iter().map(crate::scx_values::point)).map(crate::scx_values::from_point).map_err(|e| bad(&e.to_string()))?;
+        let center = solidcraft_geom::form_services::form_subdivision::centroid(controls.into_iter().map(crate::scx_values::point))
+            .map(crate::scx_values::from_point)
+            .map_err(|e| bad(&e.to_string()))?;
         let mut out = self.clone();
         out.points[first] = center;
         for f in &mut out.faces {
@@ -318,8 +337,9 @@ impl Cage {
         if self.points.len().saturating_mul(2) > super::MAX_POINTS || self.faces.len().saturating_mul(2) + walls > super::MAX_FACES {
             return Err(bad("thickened cage exceeds the editing budget"));
         }
-        let moved =
-            solidcraft_geom::form_services::form_cage::offset_controls(&crate::scx_values::points(&self.points), &self.faces, distance).map(|p| crate::scx_values::from_points(&p)).map_err(|error| bad(&error.to_string()))?;
+        let moved = solidcraft_geom::form_services::form_cage::offset_controls(&crate::scx_values::points(&self.points), &self.faces, distance)
+            .map(|p| crate::scx_values::from_points(&p))
+            .map_err(|error| bad(&error.to_string()))?;
         let mut out = self.clone();
         let n = self.points.len();
         out.vertex_creases.extend(self.vertex_creases.iter().map(|c| super::VertexCrease { vertex: c.vertex + n, sharpness: c.sharpness }));
@@ -1021,13 +1041,7 @@ mod tests {
                 let (a, b) = (source.points[ring[i]], source.points[ring[(i + 1) % ring.len()]]);
                 let mut point = a.lerp(b, at - i as f64);
                 point.z = z;
-                Ok(Target {
-                    corner: false,
-                    point,
-                    tangent: b - a,
-                    normal: solidcraft_values::Vec3::Z,
-                    support: plane(point.x, point.y),
-                })
+                Ok(Target { corner: false, point, tangent: b - a, normal: solidcraft_values::Vec3::Z, support: plane(point.x, point.y) })
             };
             let config = Config {
                 edge: [ring[0], ring[1]],
@@ -1100,7 +1114,10 @@ mod tests {
             let target = |fraction: f64| {
                 let (s, c) = (fraction * tau).det_sin_cos();
                 let point = Vec3::new(c, s, if curved { 0.2 } else { 2.0 });
-                let jet = match &support { Some(support) => support.jet([(c + 2.0) / 4.0, (s + 2.0) / 4.0]).unwrap(), None => plane(c, s) };
+                let jet = match &support {
+                    Some(support) => support.jet([(c + 2.0) / 4.0, (s + 2.0) / 4.0]).unwrap(),
+                    None => plane(c, s),
+                };
                 Ok(Target { corner: false, point, tangent: Vec3::new(-s, c, 0.0), normal: jet.normal().unwrap(), support: jet })
             };
             let result = match_opening(&cage, &config, target, 0.01).unwrap_or_else(|e| panic!("curved={curved}: {e}"));

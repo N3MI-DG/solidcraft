@@ -16,9 +16,9 @@ use std::collections::VecDeque;
 
 use super::chart::Flatten;
 use super::{Anchor, Bend, Development, JointKind, JointRefusal, Mismatch, Refusal, Rigid2, Rigid3, Sheet, Surface};
-use solidcraft_values::{Seg2, Vec2, Vec3};
 use solidcraft_kernel::{affine, points};
 use solidcraft_math::prelude::*;
+use solidcraft_values::{Seg2, Vec2, Vec3};
 
 /// How far apart (mm) two points of a zone may lie along the joint and still be straight across
 /// the bend from each other.

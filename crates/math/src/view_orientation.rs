@@ -48,9 +48,7 @@ impl std::error::Error for AlignmentRefused {}
 
 /// The longest of the supplied exact straight outer edges. Equal lengths retain their source order.
 /// The caller supplies only actual line segments, never display chords or hole boundaries.
-pub fn longest_straight(
-    edges: impl IntoIterator<Item = [Vec2; 2]>,
-) -> Result<[Vec2; 2], AlignmentRefused> {
+pub fn longest_straight(edges: impl IntoIterator<Item = [Vec2; 2]>) -> Result<[Vec2; 2], AlignmentRefused> {
     let mut best = None;
     for edge in edges {
         let [a, b] = edge;
@@ -62,27 +60,17 @@ pub fn longest_straight(
             best = Some((edge, length));
         }
     }
-    best.map(|(edge, _)| edge)
-        .ok_or(AlignmentRefused("the flat has no straight outer edge"))
+    best.map(|(edge, _)| edge).ok_or(AlignmentRefused("the flat has no straight outer edge"))
 }
 
 /// Additional rotation for `edge` to lie horizontal (`vertical` false) or vertical on paper.
 /// `quarter` is the legacy flat turn, `rotation` its existing additional turn, all in degrees.
 /// The two undirected solutions differ by 180 degrees; choose the one nearest the current pose.
 /// At an exact quarter-turn tie, choose the clockwise solution. The caller applies saved rounding.
-pub fn aligned_rotation(
-    edge: [Vec2; 2],
-    vertical: bool,
-    quarter: f64,
-    rotation: f64,
-) -> Result<f64, AlignmentRefused> {
+pub fn aligned_rotation(edge: [Vec2; 2], vertical: bool, quarter: f64, rotation: f64) -> Result<f64, AlignmentRefused> {
     let [a, b] = edge;
     let delta = b - a;
-    if !edge.iter().all(|p| p.is_finite())
-        || !delta.is_finite()
-        || !quarter.is_finite()
-        || !rotation.is_finite()
-    {
+    if !edge.iter().all(|p| p.is_finite()) || !delta.is_finite() || !quarter.is_finite() || !rotation.is_finite() {
         return Err(AlignmentRefused("the alignment is not finite"));
     }
     if delta == Vec2::ZERO {
@@ -99,10 +87,7 @@ pub fn aligned_rotation(
 mod tests {
     use solidcraft_values::{Vec2, Vec3};
 
-    use super::{
-        aligned_rotation, in_plane_degrees, longest_straight, paper_sight, same_sight,
-        turned_looking,
-    };
+    use super::{aligned_rotation, in_plane_degrees, longest_straight, paper_sight, same_sight, turned_looking};
 
     #[test]
     fn a_quarter_turn_of_the_front_basis_looks_along_y_with_x_up() {
@@ -121,35 +106,21 @@ mod tests {
     #[test]
     fn line_alignment_keeps_the_nearest_half_turn_and_existing_quarter_turn() {
         let edge = [Vec2::ZERO, Vec2::new(1.0, 1.0)];
-        for (vertical, quarter, current, expected) in [
-            (false, 0.0, 0.0, 315.0),
-            (true, 0.0, 0.0, 45.0),
-            (false, 90.0, 0.0, 45.0),
-            (false, 0.0, 200.0, 135.0),
-            (false, 0.0, 720.0, 315.0),
-        ] {
+        for (vertical, quarter, current, expected) in
+            [(false, 0.0, 0.0, 315.0), (true, 0.0, 0.0, 45.0), (false, 90.0, 0.0, 45.0), (false, 0.0, 200.0, 135.0), (false, 0.0, 720.0, 315.0)]
+        {
             for selected in [edge, [edge[1], edge[0]]] {
-                assert_eq!(
-                    aligned_rotation(selected, vertical, quarter, current).unwrap(),
-                    expected
-                );
+                assert_eq!(aligned_rotation(selected, vertical, quarter, current).unwrap(), expected);
             }
         }
-        assert_eq!(
-            aligned_rotation([Vec2::ZERO, Vec2::Y], false, 0.0, 0.0).unwrap(),
-            270.0,
-            "clockwise at a tie"
-        );
+        assert_eq!(aligned_rotation([Vec2::ZERO, Vec2::Y], false, 0.0, 0.0).unwrap(), 270.0, "clockwise at a tie");
     }
 
     #[test]
     fn longest_straight_keeps_source_order_at_equal_lengths_and_rejects_bad_lines() {
         let first = [Vec2::ZERO, Vec2::new(3.0, 4.0)];
         let same = [Vec2::ZERO, Vec2::new(0.0, 5.0)];
-        assert_eq!(
-            longest_straight([[Vec2::ZERO; 2], first, same]).unwrap(),
-            first
-        );
+        assert_eq!(longest_straight([[Vec2::ZERO; 2], first, same]).unwrap(), first);
         assert!(longest_straight([]).is_err());
         assert!(longest_straight([[Vec2::ZERO; 2]]).is_err());
         assert!(longest_straight([first, [Vec2::ZERO, Vec2::new(f64::INFINITY, 0.0)]]).is_err());

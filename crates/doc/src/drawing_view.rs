@@ -4,12 +4,12 @@
 
 use std::sync::Arc;
 
-use solidcraft_values::Plane;
 use serde::{Deserialize, Deserializer, Serialize};
 use solidcraft_feature_drawing::view_orientation::{match_named_view, rotated_looking};
 use solidcraft_geom::drawing_view::{Invalid, NamedView, Scale, basis_looking};
 use solidcraft_geom::paper::line::LineGroup;
 use solidcraft_render::VisualStyle;
+use solidcraft_values::Plane;
 
 use crate::drawing::view::{kept_turn, turn_sin_cos};
 

@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use solidcraft_doc::{EmbossFace, apply_point, mat_inverse, mat_mul};
 use solidcraft_geom::Mesh;
 use solidcraft_geom::prelude::*;
-use solidcraft_values::{Vec2, Vec3};
 use solidcraft_kernel::SketchPlane;
+use solidcraft_values::{Vec2, Vec3};
 
 use crate::params::{bad, str_, vec3};
 use crate::{Result, Session};

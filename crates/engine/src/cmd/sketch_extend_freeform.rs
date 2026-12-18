@@ -12,8 +12,8 @@
 
 use solidcraft_geom::bspline::{self, HPoint};
 use solidcraft_geom::prelude::*;
-use solidcraft_values::{Seg2, Vec2, Vec3};
 use solidcraft_sketch::{CurveKind, Nurbs, Sketch};
+use solidcraft_values::{Seg2, Vec2, Vec3};
 
 use crate::Result;
 use crate::params::bad;

@@ -38,7 +38,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use solidcraft_values::{Loop2, Region2, Seg2, Vec2};
 use egui::{Color32, Pos2, Rect, Sense, Stroke, pos2, vec2};
 use serde_json::{Value, json};
 use solidcraft_engine::drawing_scene::{self, SheetObject, SheetPicture, Status};
@@ -49,6 +48,7 @@ use solidcraft_engine::geom::prelude::*;
 use solidcraft_engine::geom::{Aabb2, Region2Geom, Seg2Geom};
 use solidcraft_engine::io::paper::{LineRole, SheetLines, line_role};
 use solidcraft_engine::schema::drawing_export::LineColours;
+use solidcraft_values::{Loop2, Region2, Seg2, Vec2};
 use solidcraft_viewport::Camera;
 
 use crate::SolveApp;

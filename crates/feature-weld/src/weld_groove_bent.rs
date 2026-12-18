@@ -37,10 +37,10 @@
 
 use std::collections::BTreeMap;
 
-use solidcraft_values::{Plane, Seg2, Vec2, Vec3};
 use solidcraft_kernel::{
     Body, ChannelFill, FillOptions, KernelError, PathSeg, affine, edge_circle, edge_middle, edge_path, fill_channel, revolved_face_section, sweep,
 };
+use solidcraft_values::{Plane, Seg2, Vec2, Vec3};
 
 use crate::weld_groove::{ALLOWANCE, GrooveRefusal, JointPart, WeldNote, ends, near, reversed, same_walls, weld_note, zone_tolerance};
 use crate::weld_groove_revolved::seg;

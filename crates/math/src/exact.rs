@@ -7,11 +7,7 @@ pub fn significand_exponent(value: f64) -> (u64, i32) {
     let bits = value.to_bits();
     let fraction = bits & ((1_u64 << 52) - 1);
     let exponent = ((bits >> 52) & 0x7ff) as i32;
-    if exponent == 0 {
-        (fraction, -1074)
-    } else {
-        (fraction | (1_u64 << 52), exponent - 1075)
-    }
+    if exponent == 0 { (fraction, -1074) } else { (fraction | (1_u64 << 52), exponent - 1075) }
 }
 
 /// The exact sign of `a1 * b1 - a2 * b2`: -1, 0 or 1, with the products compared exactly (they
@@ -25,11 +21,7 @@ pub fn diff_products_sign(a1: f64, b1: f64, a2: f64, b2: f64) -> Option<i32> {
         if product == 0 {
             return (0, (0, 0));
         }
-        let sign = if a.is_sign_negative() == b.is_sign_negative() {
-            1
-        } else {
-            -1
-        };
+        let sign = if a.is_sign_negative() == b.is_sign_negative() { 1 } else { -1 };
         // Nonzero u128 has 0..=127 leading zeros, so the shift cannot overflow.
         let shift = product.leading_zeros();
         (sign, (ea + eb + 127 - shift as i32, product << shift))

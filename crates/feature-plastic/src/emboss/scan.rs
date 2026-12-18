@@ -9,8 +9,8 @@
 //! for the margin) the filter is not built and the scan runs in full, as before.
 
 use super::{curve_controls, seg_box};
-use solidcraft_values::{Loop2, Region2, Seg2, Vec2};
 use solidcraft_math::prelude::*;
+use solidcraft_values::{Loop2, Region2, Seg2, Vec2};
 
 /// Coordinates (and tolerances) past this size, or not finite, keep a scan in its full form.
 const LIMIT: f64 = 1e9;

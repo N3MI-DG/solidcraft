@@ -1,6 +1,6 @@
-use solidcraft_values::Vec2;
 use solidcraft_derive::json;
 use solidcraft_geom::Seg2Geom;
+use solidcraft_values::Vec2;
 
 #[test]
 fn a_saved_break_can_be_inspected_cleared_and_undone() {

@@ -136,7 +136,13 @@ pub(crate) fn shell(b: &Body, open: &[Vec3], thickness: f64) -> Result<Body> {
             OffsetError::Unsupported(_) => ErrorClass::PortFailure,
             _ => ErrorClass::Refusal,
         };
-        crate::route::runtime::record_failure(FailureCode { call: "shell", kind: FailureCode::OPS, operation: shell_error_name(e), class, row: None });
+        crate::route::runtime::record_failure(FailureCode {
+            call: "shell",
+            kind: FailureCode::OPS,
+            operation: shell_error_name(e),
+            class,
+            row: None,
+        });
     }
     match first {
         Ok(done) => result(b, done),

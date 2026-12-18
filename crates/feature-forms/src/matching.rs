@@ -5,10 +5,10 @@ use super::{
     key,
     symmetry::Symmetry,
 };
-use solidcraft_math::det::DetMath;
+use serde::{Deserialize, Serialize};
 use solidcraft_geom::prelude::*;
 use solidcraft_geom::surface_jet::SurfaceJet;
-use serde::{Deserialize, Serialize};
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec3;
 use std::collections::BTreeSet;
 
@@ -315,12 +315,7 @@ fn jets(cage: &Cage, order: usize, basis: &RootBasis, stations: &[Station]) -> R
 fn jets_in_patches(patches: &[solidcraft_geom::bspline::NurbsSurface], stations: &[Station]) -> Result<Vec<SurfaceJet>> {
     stations
         .iter()
-        .map(|s| {
-            patches
-                .get(s.root)
-                .and_then(|surface| surface.jet(s.uv))
-                .ok_or_else(|| bad("Match has no analytic boundary jet"))
-        })
+        .map(|s| patches.get(s.root).and_then(|surface| surface.jet(s.uv)).ok_or_else(|| bad("Match has no analytic boundary jet")))
         .collect()
 }
 fn nearby(domain: Domain<'_>, ring: &[usize], order: usize) -> Result<Vec<usize>> {
@@ -364,7 +359,9 @@ fn score(r: &Report, c: &Config) -> f64 {
     score.sqrt()
 }
 fn closest(point: Vec3, station: &Station, at: impl Fn(f64) -> Result<Target>) -> Result<Target> {
-    solidcraft_geom::form_services::form_match::closest(crate::scx_values::point(point), station.interval, at, |target| crate::scx_values::point(target.point))
+    solidcraft_geom::form_services::form_match::closest(crate::scx_values::point(point), station.interval, at, |target| {
+        crate::scx_values::point(target.point)
+    })
 }
 struct CheckContext<'a, F> {
     stations: &'a [Station],
@@ -383,8 +380,7 @@ fn measure<F: Fn(f64) -> Result<Target>>(jets: &[SurfaceJet], check: &CheckConte
                 crate::scx_values::point(jet.point),
                 crate::scx_values::point(original_target.point),
                 config.tolerances.position_mm,
-            )
-        {
+            ) {
             *original_target
         } else {
             closest(jet.point, station, check.at)?
@@ -397,7 +393,8 @@ fn measure<F: Fn(f64) -> Result<Target>>(jets: &[SurfaceJet], check: &CheckConte
             support: target.support.to_scx(),
         };
         let [position, tangent, curvature] =
-            solidcraft_geom::form_services::form_match::residual(&jet.to_scx(), &target, config.order, check.diagonal).map_err(|e| bad(&e.to_string()))?;
+            solidcraft_geom::form_services::form_match::residual(&jet.to_scx(), &target, config.order, check.diagonal)
+                .map_err(|e| bad(&e.to_string()))?;
         out.position_mm = out.position_mm.max(position);
         out.tangent_deg = out.tangent_deg.max(tangent);
         out.curvature_relative = out.curvature_relative.max(curvature);

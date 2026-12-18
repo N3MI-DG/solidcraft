@@ -35,11 +35,7 @@ pub fn screen_unit(v: [f64; 2]) -> Option<[f64; 2]> {
 /// handle to grab.
 #[must_use]
 pub fn handle_end(start: [f64; 2], end: [f64; 2], toward: [f64; 2], least: f64) -> [f64; 2] {
-    if screen_distance(start, end) >= least {
-        end
-    } else {
-        [start[0] + toward[0] * least, start[1] + toward[1] * least]
-    }
+    if screen_distance(start, end) >= least { end } else { [start[0] + toward[0] * least, start[1] + toward[1] * least] }
 }
 
 /// The point `back` before `tip` against `toward` (unit): where an arrowhead at `tip` is grabbed,
@@ -51,11 +47,7 @@ pub fn behind(tip: [f64; 2], toward: [f64; 2], back: f64) -> [f64; 2] {
 
 /// Of `points`, the one nearest `at` within `radius`, by its place in the list.
 #[must_use]
-pub fn nearest_within(
-    points: impl IntoIterator<Item = [f64; 2]>,
-    at: [f64; 2],
-    radius: f64,
-) -> Option<usize> {
+pub fn nearest_within(points: impl IntoIterator<Item = [f64; 2]>, at: [f64; 2], radius: f64) -> Option<usize> {
     points
         .into_iter()
         .enumerate()
@@ -73,23 +65,13 @@ mod tests {
     fn outward_drops_the_normal() {
         let out = outward([0.0; 3], [3.0, 0.0, 9.0], [0.0, 0.0, 1.0]);
         assert_eq!(out, Some([1.0, 0.0, 0.0]));
-        assert_eq!(
-            outward([0.0; 3], [0.0, 0.0, 5.0], [0.0, 0.0, 1.0]),
-            None,
-            "straight up: no way across"
-        );
+        assert_eq!(outward([0.0; 3], [0.0, 0.0, 5.0], [0.0, 0.0, 1.0]), None, "straight up: no way across");
     }
 
     #[test]
     fn a_short_handle_still_reaches_its_least_length() {
-        assert_eq!(
-            handle_end([0.0, 0.0], [0.0, 40.0], [0.0, 1.0], 30.0),
-            [0.0, 40.0]
-        );
-        assert_eq!(
-            handle_end([0.0, 0.0], [0.0, 10.0], [0.0, 1.0], 30.0),
-            [0.0, 30.0]
-        );
+        assert_eq!(handle_end([0.0, 0.0], [0.0, 40.0], [0.0, 1.0], 30.0), [0.0, 40.0]);
+        assert_eq!(handle_end([0.0, 0.0], [0.0, 10.0], [0.0, 1.0], 30.0), [0.0, 30.0]);
         assert_eq!(behind([0.0, 30.0], [0.0, 1.0], 9.0), [0.0, 21.0]);
     }
 

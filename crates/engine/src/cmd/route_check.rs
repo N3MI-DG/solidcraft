@@ -8,7 +8,6 @@
 //! corners marked `round` are judged instead of passed through: whether their tangent arcs
 //! fit on the spans at each pose, and the centreline length with them rounded (part of #3719).
 
-use solidcraft_math::det::DetMath;
 use serde_json::{Value, json};
 use solidcraft_doc::routes::{CableRoute, RouteAnchor};
 use solidcraft_feature_route::shape::{
@@ -16,6 +15,7 @@ use solidcraft_feature_route::shape::{
 };
 use solidcraft_feature_route::{RoundedOutcome, RoundedSample, Unresolved, Unrounded, measure, rounded, tube, tube_chord_error};
 use solidcraft_geom::mesh_distance::TriangleSet;
+use solidcraft_math::det::DetMath;
 
 use crate::params::bad;
 use crate::schema::motion_play::{ContactStop, LoopStop};
@@ -775,13 +775,15 @@ fn solved_interference(
         } else {
             match solved {
                 PoseSolved::Leaned { shape, .. } => match shape.arcs(SWEEP_ARC_TURN) {
-                    Some(spans) => match solidcraft_doc::swept_cable_body(od / 2.0, &spans.iter().map(solidcraft_doc::cable_path_seg).collect::<Vec<_>>()) {
-                        Ok(body) => Some(body),
-                        Err(e) => {
-                            unbuilt = Some(format!("the solved cable's body could not be built at this pose: {e}"));
-                            None
+                    Some(spans) => {
+                        match solidcraft_doc::swept_cable_body(od / 2.0, &spans.iter().map(solidcraft_doc::cable_path_seg).collect::<Vec<_>>()) {
+                            Ok(body) => Some(body),
+                            Err(e) => {
+                                unbuilt = Some(format!("the solved cable's body could not be built at this pose: {e}"));
+                                None
+                            }
                         }
-                    },
+                    }
                     None => {
                         unbuilt = Some("the solved cable turns too sharply at this pose to sweep its body along".into());
                         None

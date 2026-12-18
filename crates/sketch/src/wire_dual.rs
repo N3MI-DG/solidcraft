@@ -44,22 +44,12 @@ pub fn line_tangent_to_circle<T: Num>(a: V<T>, b: V<T>, c0: V<T>, c1: V<T>, c2: 
     let n = unit((c1 - c0).cross(c2 - c0));
     let r = (c0 - center).len();
     let u = unit(b - a);
-    [
-        (a - center).dot(n),
-        (b - center).dot(n),
-        (center - a).cross(u).len() - r,
-    ]
+    [(a - center).dot(n), (b - center).dot(n), (center - a).cross(u).len() - r]
 }
 
 /// Residuals for a line end `near` lying on the circle through `(c0, c1, c2)` with the line
 /// `near -> far` tangent to that circle at `near`.
-pub fn line_end_tangent_to_circle<T: Num>(
-    near: V<T>,
-    far: V<T>,
-    c0: V<T>,
-    c1: V<T>,
-    c2: V<T>,
-) -> [T; 4] {
+pub fn line_end_tangent_to_circle<T: Num>(near: V<T>, far: V<T>, c0: V<T>, c1: V<T>, c2: V<T>) -> [T; 4] {
     let center = circumcenter(c0, c1, c2);
     let n = unit((c1 - c0).cross(c2 - c0));
     let [h, radial] = point_on_circle(near, c0, c1, c2);
@@ -73,13 +63,8 @@ pub fn line_end_tangent_to_circle<T: Num>(
 pub fn direction_tangent_to_line<T: Num>(near: V<T>, far: V<T>, la: V<T>, lb: V<T>) -> [T; 6] {
     let on_line = point_on_line(near, la, lb);
     let dir = far - near;
-    let align = unit(dir)
-        .cross(unit(lb - la))
-        .scale(weight(dir.len()))
-        .xyz();
-    [
-        on_line[0], on_line[1], on_line[2], align[0], align[1], align[2],
-    ]
+    let align = unit(dir).cross(unit(lb - la)).scale(weight(dir.len())).xyz();
+    [on_line[0], on_line[1], on_line[2], align[0], align[1], align[2]]
 }
 
 /// Unit tangent direction of the circular arc `(s, m, e)` at its start (`arc_end == 0`) or end.
@@ -92,34 +77,17 @@ fn arc_end_tangent<T: Num>(s: V<T>, m: V<T>, e: V<T>, arc_end: usize) -> V<T> {
 
 /// Residuals for a 3-point arc `(s, m, e)` whose end `arc_end` (`0` for start, else end) lies
 /// on the infinite line `(la, lb)` and is tangent to it there.
-pub fn arc_end_tangent_to_line<T: Num>(
-    s: V<T>,
-    m: V<T>,
-    e: V<T>,
-    arc_end: usize,
-    la: V<T>,
-    lb: V<T>,
-) -> [T; 6] {
+pub fn arc_end_tangent_to_line<T: Num>(s: V<T>, m: V<T>, e: V<T>, arc_end: usize, la: V<T>, lb: V<T>) -> [T; 6] {
     let at = if arc_end == 0 { s } else { e };
     let on_line = point_on_line(at, la, lb);
     let ta = arc_end_tangent(s, m, e, arc_end);
     let align = ta.cross(unit(lb - la)).scale(weight((e - s).len())).xyz();
-    [
-        on_line[0], on_line[1], on_line[2], align[0], align[1], align[2],
-    ]
+    [on_line[0], on_line[1], on_line[2], align[0], align[1], align[2]]
 }
 
 /// Residuals for a 3-point arc `(s, m, e)` whose end `arc_end` lies on the circle
 /// `(c0, c1, c2)` and shares a tangent line with it there.
-pub fn arc_end_tangent_to_circle<T: Num>(
-    s: V<T>,
-    m: V<T>,
-    e: V<T>,
-    arc_end: usize,
-    c0: V<T>,
-    c1: V<T>,
-    c2: V<T>,
-) -> [T; 5] {
+pub fn arc_end_tangent_to_circle<T: Num>(s: V<T>, m: V<T>, e: V<T>, arc_end: usize, c0: V<T>, c1: V<T>, c2: V<T>) -> [T; 5] {
     let at = if arc_end == 0 { s } else { e };
     let [h, radial] = point_on_circle(at, c0, c1, c2);
     let ta = arc_end_tangent(s, m, e, arc_end);
@@ -132,43 +100,22 @@ pub fn arc_end_tangent_to_circle<T: Num>(
 
 /// Residuals for a line `(a, b)` lying on the plane `(origin, normal)`.
 pub fn line_tangent_to_plane<T: Num>(a: V<T>, b: V<T>, origin: V<T>, normal: V<T>) -> [T; 2] {
-    [
-        plane_distance(a, origin, normal),
-        plane_distance(b, origin, normal),
-    ]
+    [plane_distance(a, origin, normal), plane_distance(b, origin, normal)]
 }
 
 /// Residuals for an end `near` (with adjacent point `far`) lying on the plane
 /// `(origin, normal)` with the direction `far - near` parallel to the plane.
-pub fn direction_tangent_to_plane<T: Num>(
-    near: V<T>,
-    far: V<T>,
-    origin: V<T>,
-    normal: V<T>,
-) -> [T; 2] {
+pub fn direction_tangent_to_plane<T: Num>(near: V<T>, far: V<T>, origin: V<T>, normal: V<T>) -> [T; 2] {
     let dir = far - near;
-    [
-        plane_distance(near, origin, normal),
-        unit(dir).dot(normal) * weight(dir.len()),
-    ]
+    [plane_distance(near, origin, normal), unit(dir).dot(normal) * weight(dir.len())]
 }
 
 /// Residuals for a 3-point arc `(s, m, e)` whose end `arc_end` lies on the plane
 /// `(origin, normal)` with its tangent there parallel to the plane.
-pub fn arc_end_tangent_to_plane<T: Num>(
-    s: V<T>,
-    m: V<T>,
-    e: V<T>,
-    arc_end: usize,
-    origin: V<T>,
-    normal: V<T>,
-) -> [T; 2] {
+pub fn arc_end_tangent_to_plane<T: Num>(s: V<T>, m: V<T>, e: V<T>, arc_end: usize, origin: V<T>, normal: V<T>) -> [T; 2] {
     let at = if arc_end == 0 { s } else { e };
     let ta = arc_end_tangent(s, m, e, arc_end);
-    [
-        plane_distance(at, origin, normal),
-        ta.dot(normal) * weight((e - s).len()),
-    ]
+    [plane_distance(at, origin, normal), ta.dot(normal) * weight((e - s).len())]
 }
 
 /// Why two segments that share an end have no corner an arc can round.
@@ -197,12 +144,7 @@ struct CornerRound {
     leg_b: f64,
 }
 
-fn corner_round_with_legs(
-    corner: V<f64>,
-    far_a: V<f64>,
-    far_b: V<f64>,
-    radius: f64,
-) -> Result<CornerRound, NoCorner> {
+fn corner_round_with_legs(corner: V<f64>, far_a: V<f64>, far_b: V<f64>, radius: f64) -> Result<CornerRound, NoCorner> {
     let (a, b) = (far_a - corner, far_b - corner);
     let (la, lb) = (a.len(), b.len());
     // A segment shorter than 1e-12 has no direction, the floor `unit` divides by.
@@ -226,18 +168,9 @@ fn corner_round_with_legs(
     let bisector = sum.scale(1.0 / sum.len());
     let setback = radius / solidcraft_math::det::tan(half);
     let centre = corner + bisector.scale(radius / solidcraft_math::det::sin(half));
-    let arc = [
-        (corner + u.scale(setback)).xyz(),
-        (centre - bisector.scale(radius)).xyz(),
-        (corner + v.scale(setback)).xyz(),
-    ];
+    let arc = [(corner + u.scale(setback)).xyz(), (centre - bisector.scale(radius)).xyz(), (corner + v.scale(setback)).xyz()];
     if setback.is_finite() && arc.iter().flatten().all(|x| x.is_finite()) {
-        Ok(CornerRound {
-            arc,
-            setback,
-            leg_a: la,
-            leg_b: lb,
-        })
+        Ok(CornerRound { arc, setback, leg_a: la, leg_b: lb })
     } else {
         Err(NoCorner::OutOfRange)
     }
@@ -250,18 +183,8 @@ fn corner_round_with_legs(
 /// corner along the bisector. The arc lies in the plane of the two segments.
 /// [`NoCorner::OutOfRange`] when either leg `[corner, far_a]` or `[corner, far_b]` is too short to
 /// trim back by the fillet's setback.
-pub fn corner_round_fit(
-    corner: V<f64>,
-    far_a: V<f64>,
-    far_b: V<f64>,
-    radius: f64,
-) -> Result<([[f64; 3]; 3], f64), NoCorner> {
-    let CornerRound {
-        arc,
-        setback,
-        leg_a,
-        leg_b,
-    } = corner_round_with_legs(corner, far_a, far_b, radius)?;
+pub fn corner_round_fit(corner: V<f64>, far_a: V<f64>, far_b: V<f64>, radius: f64) -> Result<([[f64; 3]; 3], f64), NoCorner> {
+    let CornerRound { arc, setback, leg_a, leg_b } = corner_round_with_legs(corner, far_a, far_b, radius)?;
     if setback >= leg_a || setback >= leg_b {
         return Err(NoCorner::OutOfRange);
     }
@@ -295,12 +218,7 @@ pub mod values {
     /// to `far_a` and `far_b`, tangent to both (its end on the first segment, its middle point and
     /// its end on the second) and the length each segment loses; [`NoCorner::OutOfRange`] when
     /// either leg is no longer than that setback.
-    pub fn corner_round_fit(
-        corner: Vec3,
-        far_a: Vec3,
-        far_b: Vec3,
-        radius: f64,
-    ) -> Result<([Vec3; 3], f64), NoCorner> {
+    pub fn corner_round_fit(corner: Vec3, far_a: Vec3, far_b: Vec3, radius: f64) -> Result<([Vec3; 3], f64), NoCorner> {
         let (arc, setback) = fit(of(corner), of(far_a), of(far_b), radius)?;
         Ok((arc.map(|[x, y, z]| Vec3::new(x, y, z)), setback))
     }
@@ -351,18 +269,10 @@ mod tests {
         let pts = [[1.2, -0.7, 3.4], [2.8, 1.9, -0.5], [5.1, 2.3, 4.6]];
         let v_dual = |k: usize| {
             let p = pts[k];
-            V {
-                x: Dual::var(p[0], 3 * k),
-                y: Dual::var(p[1], 3 * k + 1),
-                z: Dual::var(p[2], 3 * k + 2),
-            }
+            V { x: Dual::var(p[0], 3 * k), y: Dual::var(p[1], 3 * k + 1), z: Dual::var(p[2], 3 * k + 2) }
         };
         let dual = arc_midpoint(v_dual(0), v_dual(1), v_dual(2));
-        let plain = arc_midpoint(
-            V::<f64>::of(pts[0]),
-            V::<f64>::of(pts[1]),
-            V::<f64>::of(pts[2]),
-        );
+        let plain = arc_midpoint(V::<f64>::of(pts[0]), V::<f64>::of(pts[1]), V::<f64>::of(pts[2]));
         assert!((dual.v - plain).abs() < 1e-12);
 
         let h = 1e-7;
@@ -372,20 +282,10 @@ mod tests {
                 let mut minus = pts;
                 plus[k][axis] += h;
                 minus[k][axis] -= h;
-                let fd = (arc_midpoint(
-                    V::<f64>::of(plus[0]),
-                    V::<f64>::of(plus[1]),
-                    V::<f64>::of(plus[2]),
-                ) - arc_midpoint(
-                    V::<f64>::of(minus[0]),
-                    V::<f64>::of(minus[1]),
-                    V::<f64>::of(minus[2]),
-                )) / (2.0 * h);
-                assert!(
-                    (dual.d[3 * k + axis] - fd).abs() < 1e-8,
-                    "k={k} axis={axis}: {} vs {fd}",
-                    dual.d[3 * k + axis]
-                );
+                let fd = (arc_midpoint(V::<f64>::of(plus[0]), V::<f64>::of(plus[1]), V::<f64>::of(plus[2]))
+                    - arc_midpoint(V::<f64>::of(minus[0]), V::<f64>::of(minus[1]), V::<f64>::of(minus[2])))
+                    / (2.0 * h);
+                assert!((dual.d[3 * k + axis] - fd).abs() < 1e-8, "k={k} axis={axis}: {} vs {fd}", dual.d[3 * k + axis]);
             }
         }
     }
@@ -400,14 +300,8 @@ mod tests {
         assert!((arc[0][0] - 3.0).abs() < 1e-12 && (arc[2][1] - 3.0).abs() < 1e-12);
 
         // Setback equal to or larger than a leg is rejected as OutOfRange.
-        assert_eq!(
-            corner_round_fit(corner, far_a, far_b, 10.0),
-            Err(NoCorner::OutOfRange)
-        );
-        assert_eq!(
-            corner_round_fit(corner, far_a, far_b, 12.0),
-            Err(NoCorner::OutOfRange)
-        );
+        assert_eq!(corner_round_fit(corner, far_a, far_b, 10.0), Err(NoCorner::OutOfRange));
+        assert_eq!(corner_round_fit(corner, far_a, far_b, 12.0), Err(NoCorner::OutOfRange));
 
         assert!(distinct_points(corner, V::of([0.0, 0.0, 1e-5]), 1e-6));
         assert!(!distinct_points(corner, V::of([0.0, 0.0, 1e-7]), 1e-6));
@@ -420,13 +314,8 @@ mod tests {
         f_plain: impl Fn(&[V<f64>]) -> [f64; M],
         f_dual: impl Fn(&[V<Dual>]) -> [Dual; M],
     ) {
-        let v_dual: Vec<V<Dual>> = (0..P)
-            .map(|k| V {
-                x: Dual::var(pts[k][0], 3 * k),
-                y: Dual::var(pts[k][1], 3 * k + 1),
-                z: Dual::var(pts[k][2], 3 * k + 2),
-            })
-            .collect();
+        let v_dual: Vec<V<Dual>> =
+            (0..P).map(|k| V { x: Dual::var(pts[k][0], 3 * k), y: Dual::var(pts[k][1], 3 * k + 1), z: Dual::var(pts[k][2], 3 * k + 2) }).collect();
         let v_plain: Vec<V<f64>> = pts.iter().copied().map(V::of).collect();
         let base_scale = scale(&v_plain);
         let duals = f_dual(&v_dual);
@@ -451,11 +340,7 @@ mod tests {
                     let vp_frozen = rp[i] * (base_scale[i] / sp[i]);
                     let vm_frozen = rm[i] * (base_scale[i] / sm[i]);
                     let fd = (vp_frozen - vm_frozen) / (2.0 * h);
-                    assert!(
-                        (duals[i].d[3 * k + axis] - fd).abs() < 1e-6,
-                        "row={i} k={k} axis={axis}: {} vs {fd}",
-                        duals[i].d[3 * k + axis]
-                    );
+                    assert!((duals[i].d[3 * k + axis] - fd).abs() < 1e-6, "row={i} k={k} axis={axis}: {} vs {fd}", duals[i].d[3 * k + axis]);
                 }
             }
         }
@@ -484,13 +369,7 @@ mod tests {
         );
         assert!(r.iter().all(|v| v.abs() < 1e-12));
         check_jacobian_with_scales(
-            [
-                [-3.0, 6.2, 0.4],
-                [7.1, 4.8, -0.3],
-                [5.1, 0.2, 0.1],
-                [-0.2, 4.9, -0.2],
-                [-5.0, -0.1, 0.3],
-            ],
+            [[-3.0, 6.2, 0.4], [7.1, 4.8, -0.3], [5.1, 0.2, 0.1], [-0.2, 4.9, -0.2], [-5.0, -0.1, 0.3]],
             |_| [1.0; 3],
             |p| line_tangent_to_circle(p[0], p[1], p[2], p[3], p[4]),
             |p| line_tangent_to_circle(p[0], p[1], p[2], p[3], p[4]),
@@ -506,13 +385,7 @@ mod tests {
         );
         assert!(r.iter().all(|v| v.abs() < 1e-12));
         check_jacobian_with_scales(
-            [
-                [0.4, 5.2, 0.3],
-                [6.1, 4.7, -0.5],
-                [5.0, 0.1, -0.1],
-                [-0.1, 5.0, 0.2],
-                [-5.1, 0.0, 0.1],
-            ],
+            [[0.4, 5.2, 0.3], [6.1, 4.7, -0.5], [5.0, 0.1, -0.1], [-0.1, 5.0, 0.2], [-5.1, 0.0, 0.1]],
             |p| {
                 let w = (p[1] - p[0]).len();
                 [1.0, 1.0, w, w]
@@ -522,20 +395,10 @@ mod tests {
         );
 
         // 4. direction_tangent_to_line
-        let r = direction_tangent_to_line(
-            V::<f64>::of([4.0, 0.0, 0.0]),
-            V::of([8.0, 0.0, 0.0]),
-            V::of([0.0, 0.0, 0.0]),
-            V::of([10.0, 0.0, 0.0]),
-        );
+        let r = direction_tangent_to_line(V::<f64>::of([4.0, 0.0, 0.0]), V::of([8.0, 0.0, 0.0]), V::of([0.0, 0.0, 0.0]), V::of([10.0, 0.0, 0.0]));
         assert!(r.iter().all(|v| v.abs() < 1e-12));
         check_jacobian_with_scales(
-            [
-                [4.1, 0.3, -0.2],
-                [7.8, 0.9, 0.5],
-                [0.1, -0.2, 0.1],
-                [10.2, 0.4, -0.3],
-            ],
+            [[4.1, 0.3, -0.2], [7.8, 0.9, 0.5], [0.1, -0.2, 0.1], [10.2, 0.4, -0.3]],
             |p| {
                 let w = (p[1] - p[0]).len();
                 [1.0, 1.0, 1.0, w, w, w]
@@ -556,13 +419,7 @@ mod tests {
         );
         assert!(r.iter().all(|v| v.abs() < 1e-12));
         check_jacobian_with_scales(
-            [
-                [0.2, 0.1, 0.3],
-                [5.1, 4.9, -0.2],
-                [9.8, 0.3, 0.4],
-                [0.1, -4.8, -0.1],
-                [-0.2, 5.2, 0.2],
-            ],
+            [[0.2, 0.1, 0.3], [5.1, 4.9, -0.2], [9.8, 0.3, 0.4], [0.1, -4.8, -0.1], [-0.2, 5.2, 0.2]],
             |p| {
                 let w = (p[2] - p[0]).len();
                 [1.0, 1.0, 1.0, w, w, w]
@@ -584,14 +441,7 @@ mod tests {
         );
         assert!(r.iter().all(|v| v.abs() < 1e-12));
         check_jacobian_with_scales(
-            [
-                [5.2, 0.1, 0.3],
-                [10.1, 4.8, -0.4],
-                [14.9, -0.2, 0.2],
-                [5.1, -0.2, 0.1],
-                [0.2, 5.1, -0.2],
-                [-4.9, 0.3, 0.1],
-            ],
+            [[5.2, 0.1, 0.3], [10.1, 4.8, -0.4], [14.9, -0.2, 0.2], [5.1, -0.2, 0.1], [0.2, 5.1, -0.2], [-4.9, 0.3, 0.1]],
             |p| {
                 let w = (p[2] - p[0]).len();
                 [1.0, 1.0, w, w, w]
@@ -606,38 +456,13 @@ mod tests {
         assert!(r.iter().all(|v| v.abs() < 1e-12));
         let r = direction_tangent_to_plane(V::of([1.0, 2.0, 3.0]), V::of([4.0, 5.0, 3.0]), o, n);
         assert!(r.iter().all(|v| v.abs() < 1e-12));
-        let r = arc_end_tangent_to_plane(
-            V::of([0.0, 0.0, 3.0]),
-            V::of([5.0, 0.0, 8.0]),
-            V::of([10.0, 0.0, 3.0]),
-            0,
-            o,
-            V::of([1.0, 0.0, 0.0]),
-        );
+        let r = arc_end_tangent_to_plane(V::of([0.0, 0.0, 3.0]), V::of([5.0, 0.0, 8.0]), V::of([10.0, 0.0, 3.0]), 0, o, V::of([1.0, 0.0, 0.0]));
         assert!(r.iter().all(|v| v.abs() < 1e-12));
         check_jacobian_with_scales(
             [[0.1, 0.2, 3.3], [5.2, -0.1, 7.8], [10.1, 0.3, 3.1]],
             |p| [1.0, (p[2] - p[0]).len()],
-            |p| {
-                arc_end_tangent_to_plane(
-                    p[0],
-                    p[1],
-                    p[2],
-                    0,
-                    V::of([0.0, 0.0, 3.0]),
-                    V::of([1.0, 0.0, 0.0]),
-                )
-            },
-            |p| {
-                arc_end_tangent_to_plane(
-                    p[0],
-                    p[1],
-                    p[2],
-                    0,
-                    V::of([0.0, 0.0, 3.0]),
-                    V::of([1.0, 0.0, 0.0]),
-                )
-            },
+            |p| arc_end_tangent_to_plane(p[0], p[1], p[2], 0, V::of([0.0, 0.0, 3.0]), V::of([1.0, 0.0, 0.0])),
+            |p| arc_end_tangent_to_plane(p[0], p[1], p[2], 0, V::of([0.0, 0.0, 3.0]), V::of([1.0, 0.0, 0.0])),
         );
     }
 }

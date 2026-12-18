@@ -761,9 +761,9 @@ fn profile_and_cap_origins_count_as_unnamed_new_faces_when_base_face_survives() 
 mod one_pass_lineage {
     use std::sync::Arc;
 
-    use solidcraft_values::Vec3;
     use solidcraft_kernel::history::{Change, EdgeOrigin, EdgeProv, FaceOrigin, FaceProv, History, Side};
     use solidcraft_kernel::{self as kernel, Body, BoolOp};
+    use solidcraft_values::Vec3;
 
     use crate::lineage::{COMPOSED, Lineage, Operand};
 

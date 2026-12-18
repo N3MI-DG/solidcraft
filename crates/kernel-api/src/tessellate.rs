@@ -9,4 +9,3 @@ pub type PlanarFill = (Vec<[f64; 2]>, Vec<[u32; 3]>);
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
 pub struct TessRefused(pub String);
-

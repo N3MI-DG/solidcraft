@@ -2267,12 +2267,7 @@ mod tests {
                     0,
                     "solid #7: not imported: pcurves failed on 1 of 122 faces; first: face #9: scx pcurves: an edge lies 13.73370504071075 mm off the face's surface",
                 ),
-                issue(
-                    IssueKind::FaceLeftOut,
-                    Some(7),
-                    1,
-                    "solid #7: not shown: face #9: scx pcurves: scx rejected the input (INVALID_INPUT)",
-                ),
+                issue(IssueKind::FaceLeftOut, Some(7), 1, "solid #7: not shown: face #9: scx pcurves: scx rejected the input (INVALID_INPUT)"),
                 issue(IssueKind::ImportedAsSurfaces, Some(8), 0, "solid #8: imported as surfaces: …"),
                 issue(IssueKind::FaceLeftOut, Some(8), 1, "solid #8: left out: face #11: …"),
                 issue(IssueKind::FaceLeftOut, Some(8), 1, "solid #8: left out: face #12: …"),

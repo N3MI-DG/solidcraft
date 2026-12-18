@@ -1,9 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
-use solidcraft_math::det::DetMath;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_doc::{Document, FeatureKind, ProfileSel};
 use solidcraft_geom::{MeshGeom, Vec2Geom};
+use solidcraft_math::det::DetMath;
 
 use crate::Session;
 
@@ -282,11 +282,8 @@ fn breaking_an_offset_keeps_a_mixed_list_that_picks_its_loop() {
     // index is saved by the offset's roles inside the mixed list, and breaking the offset renames
     // those curves there as it does in a list of one form.
     let (mut session, sketch, _, association) = rounded_offset(2.);
-    let inner = solidcraft_sketch::profile_at_point(
-        &session.model.state().sketch(sketch).unwrap().profiles,
-        solidcraft_values::Vec2::new(0., 0.),
-    )
-    .unwrap();
+    let inner =
+        solidcraft_sketch::profile_at_point(&session.model.state().sketch(sketch).unwrap().profiles, solidcraft_values::Vec2::new(0., 0.)).unwrap();
     let extrusion = run(&mut session, "solid.extrude", json!({"sketch":sketch,"profiles":[inner, {"point": [38.3, 0]}],"distance":2,"name":"Mixed"}))
         ["feature"]
         .as_u64()

@@ -1,9 +1,9 @@
 //! Sketch points snap to point-cloud samples (#14352).
 #![allow(clippy::unwrap_used)]
-use solidcraft_values::{Vec2, Vec3};
 use serde_json::json;
 use solidcraft_engine::doc::point_cloud::{ColorBy, Colors, PointCloud, Points};
 use solidcraft_engine::geom::prelude::*;
+use solidcraft_values::{Vec2, Vec3};
 use solidcraft_viewport::Camera;
 
 use crate::scenario::Harness;

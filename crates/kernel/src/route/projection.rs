@@ -4,7 +4,6 @@
 //! directly.
 
 use scx_curve::Curve;
-use solidcraft_geom::prelude::*;
 use scx_num::budget::Budget;
 use scx_num::extent1d::Extent1d;
 use scx_num::frame::Frame;
@@ -13,6 +12,7 @@ use scx_num::vector3d::{Point3, Vec3 as XVec3};
 use scx_nurbs::NurbsCurve;
 use scx_planar::ControlSpline;
 use scx_planar::spline::Closure;
+use solidcraft_geom::prelude::*;
 use solidcraft_values::{Plane, Seg2, Vec2, Vec3};
 
 /// A sketch piece's line, arc or single free-form segment (scx's planar segment).
@@ -337,7 +337,8 @@ pub fn plane_silhouettes(
     let normal = plane.x.cross(plane.y);
     let view = scx_hlr::View::along(XVec3::new(normal.x, normal.y, normal.z)).map_err(refused)?;
     let found = crate::scx::with_cx(|cx| scx_hlr::silhouettes(brep, &view, cx)).map_err(refused)?;
-    let index = |f: scx_brep::FaceId| body.ids().and_then(|ids| ids.face_index(f)).ok_or_else(|| refused("a silhouette on a face the body does not have"));
+    let index =
+        |f: scx_brep::FaceId| body.ids().and_then(|ids| ids.face_index(f)).ok_or_else(|| refused("a silhouette on a face the body does not have"));
     let local = |p: Point3| {
         let r = Vec3::new(p.x - plane.origin.x, p.y - plane.origin.y, p.z - plane.origin.z);
         Vec2::new(r.dot(plane.x), r.dot(plane.y))

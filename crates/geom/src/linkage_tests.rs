@@ -1,10 +1,10 @@
-use solidcraft_math::det::DetMath as _;
 use super::*;
 use scx_num::frame::{Frame, Sense};
 use scx_num::units::Length;
 use scx_num::vector2d::Point2;
 use scx_num::vector3d::Point3;
 use scx_surface::{Cylinder, Sphere};
+use solidcraft_math::det::DetMath as _;
 
 fn frame() -> Frame {
     Frame::from_axes(Point3::new(1.0, -2.0, 0.5), scx_num::vector3d::Vec3::new(1.0, 0.0, 0.0), scx_num::vector3d::Vec3::new(0.0, 0.0, 1.0)).unwrap()

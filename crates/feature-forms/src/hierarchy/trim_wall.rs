@@ -27,7 +27,8 @@ impl TrimWall {
     }
 
     fn validate_delta(&self) -> Result<()> {
-        solidcraft_geom::form_services::form_subdivision::validate_trim_wall_delta(crate::scx_values::vector(self.delta)).map_err(|error| bad(&error.to_string()))
+        solidcraft_geom::form_services::form_subdivision::validate_trim_wall_delta(crate::scx_values::vector(self.delta))
+            .map_err(|error| bad(&error.to_string()))
     }
 
     pub(super) fn append_preview(&self, surface: &mut SurfacePreview, logical: &mut Cage) -> Result<()> {
@@ -48,7 +49,7 @@ impl TrimWall {
             [crate::scx_values::point(logical.point(a)?), crate::scx_values::point(logical.point(b)?)],
             crate::scx_values::vector(self.delta),
         )
-            .map_err(|error| bad(&error.to_string()))?;
+        .map_err(|error| bad(&error.to_string()))?;
         let solidcraft_geom::form_services::form_subdivision::TrimWallGeometry { top, normals, controls } = geometry;
         let (top, normals, controls) = (
             crate::scx_values::from_points(&top),
@@ -131,7 +132,10 @@ impl Hierarchy {
     pub fn move_trim_rim(&self, delta: Vec3) -> Result<Self> {
         let mut out = self.clone();
         let wall = out.trim_wall.as_mut().ok_or_else(|| bad("missing derived trim wall"))?;
-        wall.delta = solidcraft_geom::form_services::form_subdivision::move_trim_wall(crate::scx_values::vector(wall.delta), crate::scx_values::vector(delta)).map(crate::scx_values::from_vector).map_err(|error| bad(&error.to_string()))?;
+        wall.delta =
+            solidcraft_geom::form_services::form_subdivision::move_trim_wall(crate::scx_values::vector(wall.delta), crate::scx_values::vector(delta))
+                .map(crate::scx_values::from_vector)
+                .map_err(|error| bad(&error.to_string()))?;
         Ok(out)
     }
 }

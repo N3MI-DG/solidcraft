@@ -29,11 +29,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use solidcraft_values::{Plane, Vec3};
 use serde::{Deserialize, Serialize};
 use solidcraft_geom::PlaneGeom;
 use solidcraft_geom::gdt::{self, Characteristic, DatumReference, Feature, Standard, Zone};
 use solidcraft_sketch::Sketch;
+use solidcraft_values::{Plane, Vec3};
 
 use crate::drawing::dimension::{check_edge, check_face};
 use crate::drawing::gdt::{Attention, check_letters, next_letter};

@@ -2,9 +2,9 @@
 //! Center Mark, Center Line): what is under the pointer ([`pick`]), shaded before the click and looked up once
 //! for each place the pointer rests ([`hovered`]), and how the drawing commands name it
 //! ([`Picked::edge`]). One tool is in hand at a time, so they share the one hover.
-use solidcraft_values::{Seg2, Vec2};
 use serde_json::{Value, json};
 use solidcraft_engine::cmd::DrawingOutline;
+use solidcraft_engine::drawing_view::Source;
 use solidcraft_engine::{
     doc::drawing::{
         dimension::{EdgePick, RoundFace},
@@ -14,8 +14,8 @@ use solidcraft_engine::{
     drawing_scene,
     geom::{Seg2Geom, Vec2Geom},
 };
-use solidcraft_engine::drawing_view::Source;
 use solidcraft_theme::Tokens;
+use solidcraft_values::{Seg2, Vec2};
 
 use crate::{SolveApp, drawing_sheet_page::OnScreen};
 

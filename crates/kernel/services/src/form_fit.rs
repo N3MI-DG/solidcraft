@@ -47,11 +47,7 @@ pub type CornerTangents = [[Option<[f64; 3]>; 2]; 4];
 /// # Errors
 ///
 /// The plain fit's refusals, and a solve the knots and parameters do not allow.
-pub fn fit_cubic_tensor_with_end_tangents(
-    samples: &[Point3],
-    parameters: &[f64],
-    tangents: &CornerTangents,
-) -> Result<NurbsSurface<3>, FitRefused> {
+pub fn fit_cubic_tensor_with_end_tangents(samples: &[Point3], parameters: &[f64], tangents: &CornerTangents) -> Result<NurbsSurface<3>, FitRefused> {
     let plain = fit_cubic_tensor(samples, parameters).map_err(refused)?;
     if tangents.iter().flatten().all(Option::is_none) {
         return Ok(plain);
@@ -62,10 +58,7 @@ pub fn fit_cubic_tensor_with_end_tangents(
     let (a, b) = (at(0)?, at(knots.len().saturating_sub(1))?);
     let first = a + END_TANGENT_KNOT * (at(4)? - a);
     let last = b + END_TANGENT_KNOT * (at(n - 1)? - b);
-    let refined = KnotVector::new(3, knots.clone())
-        .and_then(|k| k.inserted(first, 1))
-        .and_then(|k| k.inserted(last, 1))
-        .map_err(refused)?;
+    let refined = KnotVector::new(3, knots.clone()).and_then(|k| k.inserted(first, 1)).and_then(|k| k.inserted(last, 1)).map_err(refused)?;
 
     // The conditions of an axis: the stations, then the slopes at its start and end.
     let (stations, start, end) = (n, n, n + 1);
@@ -112,9 +105,7 @@ pub fn fit_cubic_tensor_with_end_tangents(
             return Err(FitRefused("an incomplete condition row".into()));
         };
         let values = row.get(..stations).unwrap_or_default();
-        interpolate_on(&refined, values, parameters, &End::Tangent { d1: s }, &End::Tangent { d1: e })
-            .map(|s| s.points().to_vec())
-            .map_err(refused)
+        interpolate_on(&refined, values, parameters, &End::Tangent { d1: s }, &End::Tangent { d1: e }).map(|s| s.points().to_vec()).map_err(refused)
     };
     // Fit along u for each v condition, then along v for each control the u fits gave.
     let mut by_v = Vec::with_capacity(n + 2);
@@ -124,10 +115,7 @@ pub fn fit_cubic_tensor_with_end_tangents(
     }
     let mut controls = Vec::with_capacity((n + 2) * (n + 2));
     for i in 0..n + 2 {
-        let column = by_v
-            .iter()
-            .map(|c| c.get(i).copied().ok_or_else(|| FitRefused("a short fit".into())))
-            .collect::<Result<Vec<_>, _>>()?;
+        let column = by_v.iter().map(|c| c.get(i).copied().ok_or_else(|| FitRefused("a short fit".into()))).collect::<Result<Vec<_>, _>>()?;
         controls.extend(along(&column)?);
     }
     let net = Net::new(n + 2, n + 2, controls).map_err(refused)?;
@@ -172,10 +160,14 @@ mod tests {
     use super::*;
 
     fn grid(f: impl Fn(f64, f64) -> [f64; 3], parameters: &[f64]) -> Vec<Point3> {
-        parameters.iter().flat_map(|&u| parameters.iter().map(move |&v| (u, v))).map(|(u, v)| {
-            let [x, y, z] = f(u, v);
-            Point3::new(x, y, z)
-        }).collect()
+        parameters
+            .iter()
+            .flat_map(|&u| parameters.iter().map(move |&v| (u, v)))
+            .map(|(u, v)| {
+                let [x, y, z] = f(u, v);
+                Point3::new(x, y, z)
+            })
+            .collect()
     }
 
     /// An affine patch has the same end tangents as the ones prescribed when they are its own

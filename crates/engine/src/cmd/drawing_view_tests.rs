@@ -9,8 +9,8 @@ use solidcraft_doc::drawing::view::{Diagonal, QuarterTurn};
 use solidcraft_geom::cell::Projection;
 use solidcraft_geom::drawing_view::ProjectedSide;
 use solidcraft_geom::paper::line::{LineGroup, LineKind};
-use solidcraft_values::Vec3;
 use solidcraft_geom::paper::{NoPictures, ObjectKind};
+use solidcraft_values::Vec3;
 
 use super::*;
 use crate::drawing_scene::tests::{

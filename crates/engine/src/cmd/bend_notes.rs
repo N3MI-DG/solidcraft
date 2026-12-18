@@ -3,10 +3,10 @@
 //! where it shows; its text is read from the bend (`bend_note.list`), and deleting one removes the
 //! placement and nothing else.
 
-use solidcraft_values::Vec3;
 use serde_json::Value;
 use solidcraft_doc::bend_notes::{BendNote, MAX_BEND_NOTES, offset_is_valid};
 use solidcraft_doc::model_ref::Status;
+use solidcraft_values::Vec3;
 
 use super::CommandSpec;
 use crate::params::bad;

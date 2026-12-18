@@ -1,8 +1,8 @@
 //! #2421: shelling a circular-meridian barrel must retain its curved wall through the rim.
 
+use solidcraft_geom::prelude::*;
 use solidcraft_math::det;
 use solidcraft_math::det::DetMath;
-use solidcraft_geom::prelude::*;
 use std::f64::consts::PI;
 
 use solidcraft_kernel::history::FaceOrigin;

@@ -1,7 +1,7 @@
-use solidcraft_math::det::DetMath;
 use serde_json::json;
 use solidcraft_engine::Sel;
 use solidcraft_engine::geom::prelude::*;
+use solidcraft_math::det::DetMath;
 
 use crate::dialogs::{Kind, Vec3, apply_commands, edge_sel};
 use crate::scenario::Harness;

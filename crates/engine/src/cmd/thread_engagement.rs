@@ -132,7 +132,13 @@ impl<'a> ThreadIndex<'a> {
 
     /// `items` (pairs of bodies, named by `names`) without the thread engagements when `ignore`;
     /// each engagement found is added to `found` either way.
-    pub(super) fn sift<T>(&self, items: Vec<T>, names: impl Fn(&T) -> (&str, &str), ignore: bool, found: &mut Vec<ThreadEngagement>) -> Result<Vec<T>> {
+    pub(super) fn sift<T>(
+        &self,
+        items: Vec<T>,
+        names: impl Fn(&T) -> (&str, &str),
+        ignore: bool,
+        found: &mut Vec<ThreadEngagement>,
+    ) -> Result<Vec<T>> {
         if self.by_body.is_empty() {
             return Ok(items);
         }
