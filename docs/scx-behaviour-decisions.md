@@ -679,7 +679,7 @@ Each entry says:
 - **Decided:** Brett, 2026-12-17.
 - **Status:** branch `scx/failure-point-marker`.
 
-### 87. A STEP solid left out of an import is named with the part that holds it
+### 88. A STEP solid left out of an import is named with the part that holds it
 - **Before:** the warning named the solid alone: "solid 'Body1': not imported: ...". Most writers name every part's solid Body1, so it did not say which part was missing, and parts refused alike merged into one warning, one report issue and one count.
 - **Now:** when the file names the product that holds the solid, and that name is not the solid's own, the warning adds it: "solid 'Body1' of part 'Spring': not imported: ..." (`refused_label`, `crates/kernel/src/step_in/mod.rs`). A solid whose product has its own name, or none, reads as before.
 - **Why:** on the Stealthchanger assembly 12 bodies of 9 parts read as 6 warnings, none naming four of the parts.

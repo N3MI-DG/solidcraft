@@ -97,7 +97,7 @@ fn step_inputs(dir: &Scratch) -> (PathBuf, PathBuf, String) {
     // not teaching the importer to reject a particular shape or mocking its reply.
     let mut session = solidcraft_engine::Session::default();
     let opened = session.execute("doc.open", &json!({"path": partial})).unwrap();
-    // Test change (scx port, docs/scx-behaviour-decisions.md 87): the warning names the part that
+    // Test change (scx port, docs/scx-behaviour-decisions.md 88): the warning names the part that
     // holds the refused solid, `boxes`, the product the export wrote both boxes under; on
     // solidcore it named the solid alone ("solid 'Rejected': not imported: ...").
     let refusal = format!("solid 'Rejected' of part 'boxes': not imported: shell #{shell_id} has no faces");
