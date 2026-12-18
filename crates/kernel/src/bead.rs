@@ -4,7 +4,6 @@
 //! Edges and faces are named by their indices in the body's order, as every other pick is.
 //! Built by `scx_weld`.
 
-use solidcraft_math::det::DetMath as _;
 use scx_brep::{EdgeId, FaceId};
 use scx_num::error::ErrorKind;
 use scx_num::units::Length;
@@ -91,21 +90,6 @@ impl BeadFace {
     #[must_use]
     pub fn any_convex(self) -> bool {
         self.sagittas().iter().any(|&s| s > 0.0)
-    }
-
-    /// The one sagitta of a face scx builds: an arc's, or halves at one sagitta (one arc).
-    ///
-    /// # Errors
-    /// Halves at two sagittas: scx's bead sections have one crown over the whole chord.
-    fn one_sagitta(self) -> Result<f64> {
-        let [a, b] = self.sagittas();
-        if a == b {
-            return Ok(a);
-        }
-        Err(KernelError::from(unported(
-            Gap::ScxRefuses,
-            format!("{WHAT}: a face of two half-chord arcs at different sagittas (scx_weld's sections have one crown over the chord)"),
-        )))
     }
 }
 
@@ -196,6 +180,14 @@ fn beads_error(e: &scx_weld::BeadsError) -> KernelError {
             if let Some(leg) = fit {
                 return KernelError::TooLarge(format!("{WHAT}: {e}; {}", crate::blend::largest_fit_note("leg", leg.mm())));
             }
+            let half = all.iter().find_map(|f| match &f.error {
+                BeadError::Refused(scx_weld::BeadRefusal::HalfCutsFace { half, fit, .. }) if fit.mm() > 0.0 => Some((*half, *fit)),
+                _ => None,
+            });
+            if let Some((half, fit)) = half {
+                let kind = if half == 1 { "first half's sagitta" } else { "second half's sagitta" };
+                return KernelError::TooLarge(format!("{WHAT}: {e}; {}", crate::blend::largest_fit_note(kind, fit.mm())));
+            }
             if let Some(s) = e.largest_sagitta(Length::ZERO) {
                 return KernelError::TooLarge(format!("{WHAT}: {e}; the largest sagitta that fits is {} mm", crate::blend::trimmed_mm(s.mm())));
             }
@@ -220,13 +212,13 @@ fn beads_error(e: &scx_weld::BeadsError) -> KernelError {
 /// refusals.
 pub fn weld(body: &Body, runs: &[Run], face: BeadFace, spans: &[[f64; 2]], ends: [End; 2]) -> Result<Body> {
     let brep = brep_of(body)?;
-    let sagitta = face.one_sagitta()?;
+    let crown = crown_of(face);
     let ok = |l: f64| l.is_finite() && l > 0.0 && l <= MAX_SIZE;
     let sized = |r: &Run| match r.size {
         Size::Legs(legs) => legs.into_iter().all(ok),
         Size::Throat(a) => ok(a),
     };
-    if runs.is_empty() || !sagitta.is_finite() || !runs.iter().all(sized) || !spans.iter().flatten().all(|v| v.is_finite()) {
+    if runs.is_empty() || !face.sagittas().iter().all(|s| s.is_finite()) || !runs.iter().all(sized) || !spans.iter().flatten().all(|v| v.is_finite()) {
         return Err(KernelError::Invalid(format!("{WHAT}: runs, sizes and spans must be finite and positive")));
     }
     let mut joints = Vec::with_capacity(runs.len());
@@ -240,10 +232,13 @@ pub fn weld(body: &Body, runs: &[Run], face: BeadFace, spans: &[[f64; 2]], ends:
             Size::Legs([a, b]) => [a, b],
             Size::Throat(a) => {
                 let wedge = crate::scx::with_cx(|cx| scx_weld::pair_angle(brep, edge, pair, cx)).map_err(|e| joint_error(&e))?;
-                let dip = if sagitta < 0.0 { sagitta.abs() } else { 0.0 };
-                let leg = (a + dip) / (wedge / 2.0).det_cos();
+                let no_leg = || KernelError::Invalid(format!("{WHAT}: the throat gives no leg at that angle"));
+                let leg = match scx_weld::Legs::for_throat(Length::from_mm(a), wedge, crown).map_err(|_| no_leg())? {
+                    scx_weld::Legs::Distances([l, _]) => l.mm(),
+                    _ => return Err(no_leg()),
+                };
                 if !ok(leg) {
-                    return Err(KernelError::Invalid(format!("{WHAT}: the throat gives no leg at that angle")));
+                    return Err(no_leg());
                 }
                 [leg; 2]
             }
@@ -256,13 +251,6 @@ pub fn weld(body: &Body, runs: &[Run], face: BeadFace, spans: &[[f64; 2]], ends:
         };
         joints.push(scx_weld::BeadJoint::Edge { part: 0, joint });
     }
-    let crown = if sagitta > 0.0 {
-        scx_weld::Crown::Convex(Length::from_mm(sagitta))
-    } else if sagitta < 0.0 {
-        scx_weld::Crown::Concave(Length::from_mm(-sagitta))
-    } else {
-        scx_weld::Crown::Flat
-    };
     let end = |e: End| match e {
         End::Square => scx_weld::BeadEnd::Square,
         End::Taper => scx_weld::BeadEnd::Taper,
@@ -452,14 +440,19 @@ pub fn is_tee(parts: &[&Body], bodies: [usize; 2], faces: [usize; 2], at: [f64; 
 /// face `face` (a sagitta `> 0` convex, `< 0` concave; [`BeadFace`]): equal legs for a throat
 /// (`scx_weld::Legs::for_throat`), the throat of given legs (`scx_weld::Section::throat`). `None`
 /// where the bead has none (a size not positive, a toe not acute, a sagitta past its bound, a
-/// face of two halves at different sagittas, which scx does not build).
+/// half past its bound between two planes at its legs, as the build bounds it there).
 pub fn legs_and_throat(size: Size, angle: f64, face: impl Into<BeadFace>) -> Option<([f64; 2], f64)> {
     let positive = |l: f64| l.is_finite() && l > 0.0;
-    let sagitta = face.into().one_sagitta().ok()?;
-    let crown = crown_of(sagitta);
+    let face = face.into();
+    let crown = crown_of(face);
+    // two halves each below its bound between two planes at the legs (the pin's `halves_fit`)
+    let halves_fit = |l: Length| match face {
+        BeadFace::Halves(_) => scx_weld::Section::new(scx_weld::Legs::Distances([l; 2]), angle, crown, Length::ZERO).is_ok(),
+        BeadFace::Arc(_) => true,
+    };
     match size {
         Size::Throat(a) => match scx_weld::Legs::for_throat(Length::from_mm(a), angle, crown).ok()? {
-            scx_weld::Legs::Distances([l, _]) if positive(a) && positive(l.mm()) => Some(([l.mm(); 2], a)),
+            scx_weld::Legs::Distances([l, _]) if positive(a) && positive(l.mm()) && halves_fit(l) => Some(([l.mm(); 2], a)),
             _ => None,
         },
         Size::Legs([a, b]) => {
@@ -470,8 +463,13 @@ pub fn legs_and_throat(size: Size, angle: f64, face: impl Into<BeadFace>) -> Opt
     }
 }
 
-/// The crown of the profile `sagitta`: `> 0` convex, `< 0` concave, `0` flat.
-fn crown_of(sagitta: f64) -> scx_weld::Crown {
+/// The crown of the profile `face`: one arc's sagitta `> 0` convex, `< 0` concave, `0` flat;
+/// two halves as they are (both 0 the flat crown).
+fn crown_of(face: impl Into<BeadFace>) -> scx_weld::Crown {
+    let sagitta = match face.into() {
+        BeadFace::Arc(s) => s,
+        BeadFace::Halves(h) => return scx_weld::Crown::Halves(h.map(Length::from_mm)),
+    };
     if sagitta > 0.0 {
         scx_weld::Crown::Convex(Length::from_mm(sagitta))
     } else if sagitta < 0.0 {
@@ -490,7 +488,6 @@ fn crown_of(sagitta: f64) -> scx_weld::Crown {
 /// As [`weld`]'s, for each joint; a mesh part; a meet whose faces meet along no edge.
 pub fn weld_among(parts: &[&Body], joints: &[Placed], face: BeadFace, spans: &[[f64; 2]], ends: [End; 2]) -> Result<Body> {
     let breps = breps_of(parts)?;
-    let sagitta = face.one_sagitta()?;
     let ok = |l: f64| l.is_finite() && l > 0.0 && l <= MAX_SIZE;
     let sized = |s: Size| match s {
         Size::Legs(legs) => legs.into_iter().all(ok),
@@ -500,10 +497,10 @@ pub fn weld_among(parts: &[&Body], joints: &[Placed], face: BeadFace, spans: &[[
         Placed::Run { run, .. } => run.size,
         Placed::Meet(m) => m.size,
     };
-    if joints.is_empty() || !sagitta.is_finite() || !joints.iter().all(|p| sized(size_of(p))) || !spans.iter().flatten().all(|v| v.is_finite()) {
+    if joints.is_empty() || !face.sagittas().iter().all(|s| s.is_finite()) || !joints.iter().all(|p| sized(size_of(p))) || !spans.iter().flatten().all(|v| v.is_finite()) {
         return Err(KernelError::Invalid(format!("{WHAT}: joints, sizes and spans must be finite and positive")));
     }
-    let crown = crown_of(sagitta);
+    let crown = crown_of(face);
     let out = placed_joints(parts, joints, crown)?;
     let run = run_of(spans, ends)?;
     let welds = guard(WHAT, || crate::scx::with_cx(|cx| scx_weld::beads(&breps, &out, crown, &run, cx)).map_err(|e| beads_error(&e)))?;
@@ -605,7 +602,7 @@ fn run_of(spans: &[[f64; 2]], ends: [End; 2]) -> Result<scx_weld::BeadRun> {
 /// As [`weld_among`]'s reading of the joints.
 pub fn holes_under(parts: &[&Body], joints: &[Placed], face: impl Into<BeadFace>, spans: &[[f64; 2]]) -> Result<Vec<HoleUnder>> {
     let breps = breps_of(parts)?;
-    let crown = crown_of(face.into().one_sagitta()?);
+    let crown = crown_of(face);
     let out = placed_joints(parts, joints, crown)?;
     let run = run_of(spans, [End::Square; 2])?;
     let found = crate::scx::with_cx(|cx| scx_weld::holes_under(&breps, &out, &run, cx)).map_err(|e| beads_error(&e))?;
