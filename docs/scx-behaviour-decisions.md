@@ -335,7 +335,7 @@ Each entry says:
   - engine component_link: `linked_design_preserves_needs_repair_defects_on_insert_update_and_reload`, `linked_design_preserves_partial_repair_needs_repair_across_insert_update_and_reload`, `linked_design_preserves_unrepaired_step_defects_without_flagging_healthy_surfaces`.
   - engine edit: `remove_history_keeps_step_fallback_when_body_fails_the_check`.
   - ui: `apply_off_thread_tests::ok_refuses_the_previews_round_with_the_words_building_it_gives`, `context_menu::body_menu_keeps_repair_part_after_partial_repair_and_clears_when_fully_repaired`, `context_menu::body_menu_shows_no_repair_part_for_a_step_block_read_valid` (was `body_menu_shows_repair_part_when_import_warns_needs_repair`, ignored), `timeline_marks_tests::a_part_the_check_passes_after_the_import_shows_raises_no_chip_and_no_status` (was `a_part_the_check_fails_after_the_import_shows_raises_the_chip_and_the_status_once`, ignored).
-  - cli: `apps/solidcraft-cli/src/lib.rs` measured-while-checking test; `tests/run_results.rs` `a_profile_names_the_feature_and_step_part_of_each_span`.
+  - cli: `apps/solidcraft-cli/src/lib.rs` measured-while-checking test; `tests/run_results.rs` `a_profile_names_the_feature_and_step_part_of_each_span`; `tests/run_strict.rs` `fail_on_import_warnings_stops_on_a_part_the_import_check_fails` (the strict gate stops on the reader's tolerance warning, PF5568).
 - **Status:** done.
 
 ### 12. The import's check and the per-feature check agree: a vertex that is not manifold, alone, passes
@@ -678,3 +678,11 @@ Each entry says:
 - **Why:** Brett (#34569): on a part with many alike edges the user cannot tell from coordinates which corner, rim or round failed.
 - **Decided:** Brett, 2026-12-17.
 - **Status:** branch `scx/failure-point-marker`.
+
+### 87. A STEP solid left out of an import is named with the part that holds it
+- **Before:** the warning named the solid alone: "solid 'Body1': not imported: ...". Most writers name every part's solid Body1, so it did not say which part was missing, and parts refused alike merged into one warning, one report issue and one count.
+- **Now:** when the file names the product that holds the solid, and that name is not the solid's own, the warning adds it: "solid 'Body1' of part 'Spring': not imported: ..." (`refused_label`, `crates/kernel/src/step_in/mod.rs`). A solid whose product has its own name, or none, reads as before.
+- **Why:** on the Stealthchanger assembly 12 bodies of 9 parts read as 6 warnings, none naming four of the parts.
+- **Decided:** the coordinator, on the owner's standing rule (best for users), in the fork's STEP reader on 2026-12-14; recorded here 2026-12-18 (PF5568).
+- **Tests changed:** cli `tests/run_strict.rs` `step_inputs` (used by `fail_on_import_warnings_stops_before_scripts_exports_and_reports` and `run_and_eval_report_import_refusals_even_when_quiet`): the refusal reads "solid 'Rejected' of part 'boxes': ...".
+- **Status:** done.
