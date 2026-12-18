@@ -223,7 +223,10 @@ fn halves_error(all: &[scx_weld::JointFailure]) -> KernelError {
             other => write!(text, " joint {}: {};", f.joint, without_fit(&other.to_string())),
         };
     }
-    text.push_str(" no size is named: a half's bound depends on the other half, the legs and the room on the faces");
+    if text.ends_with(';') {
+        text.pop();
+    }
+    text.push_str(". No replacement size is suggested. The weld must clear both half checks and have room for both legs.");
     KernelError::TooLarge(text)
 }
 
@@ -243,8 +246,9 @@ fn without_fit(cause: &str) -> &str {
 ///
 /// # Errors
 /// [`KernelError::Invalid`] for runs, sizes or spans the bead cannot take;
-/// [`KernelError::TooLarge`] for a size past its faces (naming the size that fits); scx's other
-/// refusals.
+/// [`KernelError::TooLarge`] for a size past its faces, naming the size that fits only where no
+/// half is past its bound (a half past its bound names no size: the weld must clear both half
+/// checks and have room for both legs); scx's other refusals.
 pub fn weld(body: &Body, runs: &[Run], face: BeadFace, spans: &[[f64; 2]], ends: [End; 2]) -> Result<Body> {
     let brep = brep_of(body)?;
     let crown = crown_of(face);
@@ -720,7 +724,7 @@ mod tests {
             assert!(why.contains(c), "{c}: {why}");
         }
         assert!(!why.contains("fits"), "{why}");
-        assert!(why.contains("no size is named"), "{why}");
+        assert!(why.contains("No replacement size is suggested."), "{why}");
     }
 
     /// Legs given (6 and 6 in the right angle), a concave first half past its bound (3 against
