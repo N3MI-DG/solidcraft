@@ -685,6 +685,13 @@ pub fn from_metadata(meta: &Value, root: Option<&std::path::Path>) -> Result<Vec
 /// dependencies for the no-solidcore rule.
 pub const NEUTRAL_CRATES: &[&str] = &["cad-values"];
 
+/// The value-type shims: the only app crates that may depend on a neutral crate
+/// ([`NEUTRAL_CRATES`], solidcore's `cad-values`) and re-export it (architecture audit c13, 7.9).
+/// Every other crate takes the value types from a shim (`solidcraft-values`), so switching the
+/// shim to scx's value types (docs/scx-value-types.md) switches the app. Never add a crate here:
+/// the list only shrinks, to none once the shim is on `scx_num` / `scx_profile`.
+pub const VALUE_SHIMS: &[&str] = &["crates/values"];
+
 /// Package names that are solidcore's, whichever way they come in. Anything else from
 /// tangency-labs/solidcore is caught by its source (`Dep::from_solidcore`). The neutral crates
 /// ([`NEUTRAL_CRATES`]) are not: any crate may name them.
@@ -696,7 +703,8 @@ pub fn is_solidcore_name(name: &str) -> bool {
 /// crate, in any dependency kind ([`NEUTRAL_CRATES`] are not solidcore's). It replaced the seam,
 /// adapter and kernel-coupling rules, which let the app use solidcore through a shrinking list.
 /// Also: only `crates/geom` and the kernel itself take `solidcraft-kernel-services` directly; the
-/// others take it from `solidcraft_kernel::services`. Returns the messages, sorted.
+/// others take it from `solidcraft_kernel::services`; and only a value-type shim ([`VALUE_SHIMS`])
+/// depends on `cad-values`. Returns the messages, sorted.
 pub fn no_solidcore_check(crates: &[Crate]) -> Vec<String> {
     let mut errors = Vec::new();
     for c in crates {
@@ -707,6 +715,17 @@ pub fn no_solidcore_check(crates: &[Crate]) -> Vec<String> {
         for d in &c.deps {
             if d.name == "solidcraft-kernel-services" && !["crates/geom", SCX_ADAPTER].contains(&c.path.as_str()) {
                 errors.push(format!("{} must use solidcraft_kernel::services", c.path));
+            }
+            if NEUTRAL_CRATES.contains(&d.name.as_str()) && !VALUE_SHIMS.contains(&c.path.as_str()) {
+                errors.push(format!(
+                    "{} ({}) depends on `{}` [{:?}]: only a value-type shim ({}) may; take the value types from \
+                     solidcraft_values (docs/scx-value-types.md)",
+                    c.path,
+                    c.name,
+                    d.name,
+                    d.kind,
+                    VALUE_SHIMS.join(", ")
+                ));
             }
             if is_solidcore_name(&d.name) || d.from_solidcore {
                 errors.push(format!(
@@ -1341,6 +1360,23 @@ mod tests {
         assert!(no_solidcore_check(&[app_crate("solidcore/crates/solidcore-ops", "solidcore", Normal)]).is_empty());
     }
 
+    /// Audit c13 7.9: `cad-values` (and `solidcore-record`, a solidcore crate) only through the
+    /// listed shim.
+    #[test]
+    fn only_the_value_shim_takes_cad_values() {
+        let values = |path: &str, dep: &str| Crate {
+            name: "x".into(),
+            path: path.into(),
+            deps: vec![Dep { name: dep.into(), kind: Normal, workspace: true, from_solidcore: false }],
+        };
+        assert!(no_solidcore_check(&[values("crates/values", "cad-values")]).is_empty());
+        for path in ["crates/doc", "crates/math", SCX_ADAPTER, "apps/solidcraft"] {
+            let e = no_solidcore_check(&[values(path, "cad-values")]);
+            assert!(e.len() == 1 && e[0].contains("only a value-type shim (crates/values) may"), "{e:?}");
+            assert_eq!(no_solidcore_check(&[values(path, "solidcore-record")]).len(), 1, "{path}");
+        }
+    }
+
     #[test]
     fn only_geom_takes_the_kernel_services_directly() {
         let services = |path: &str| Crate {
@@ -1401,11 +1437,15 @@ mod tests {
     }
 
     /// A kernel-neutral crate in the solidcore subtree (cad-values) is no solidcore dependency:
-    /// an app crate may name it.
+    /// the value-type shim may name it.
+    ///
+    /// Test change (architecture audit c13, 7.9): only the shim (`crates/values`) may now name
+    /// cad-values, so the crate here is the shim, not `crates/viewport`; any other crate naming it
+    /// fails (`only_the_value_shim_takes_cad_values`).
     #[test]
     fn a_neutral_crate_in_the_solidcore_subtree_is_not_solidcore() {
         let meta: Value = serde_json::from_str(
-            r#"{"packages":[{"name":"solidcraft-viewport","manifest_path":"/w/crates/viewport/Cargo.toml","dependencies":[
+            r#"{"packages":[{"name":"solidcraft-values","manifest_path":"/w/crates/values/Cargo.toml","dependencies":[
                 {"name":"cad-values","kind":null,"path":"/w/solidcore/crates/cad-values"},
                 {"name":"other","kind":null,"path":"/w/solidcore/crates/other"}]}]}"#,
         )
