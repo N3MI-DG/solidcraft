@@ -39,7 +39,6 @@
 #   crates/io/src/svg_fill.rs:leaving (b4769c653c)
 #   crates/io/src/svg_fill.rs:loop_cut (b4769c653c)
 # Their maths and the scx query each awaits: plans/scx-port/runs/rel1007/app-geometry-debt-1007.md.
-# c13 repin (3c52d2d4a3): crates/math/src/symmetry.rs, main's cad_geom::symmetry copied unchanged for main's sketch canvas (6 sites).
 apps/solidcraft-cli/src/kernel_cases.rs:check_case triangles=3
 apps/solidcraft-cli/src/kernel_cases.rs:check_construction cross=1,dot=2,normalized=4
 apps/solidcraft-cli/src/kernel_cases.rs:curvature_jumps dot=1,normalized=2
@@ -1934,12 +1933,6 @@ crates/math/src/sketch.rs:plane_to_world components=3
 crates/math/src/sketch.rs:runs_along components=3
 crates/math/src/sketch.rs:seg_with_end_at components=2
 crates/math/src/sketch.rs:turns_back_or_vanishes dot=1
-crates/math/src/symmetry.rs:MirrorPlane::along dot=1
-crates/math/src/symmetry.rs:MirrorPlane::height dot=1
-crates/math/src/symmetry.rs:MirrorPlane::mapped cross=2,dot=1
-crates/math/src/symmetry.rs:MirrorPlane::new normalized=1
-crates/math/src/symmetry.rs:MirrorPlane::reflect_vector dot=1
-crates/math/src/symmetry.rs:MirrorPlane::through dot=1,normalized=1
 crates/math/src/torus_view.rs:same_torus dot=1
 crates/math/src/torus_view.rs:tube_centres cross=1,dot=1,normalized=3
 crates/math/src/unit_vec3.rs:UnitVec3::from_unit components=5
