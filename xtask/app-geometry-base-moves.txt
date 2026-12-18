@@ -5,12 +5,6 @@
 # crates have it at `main` (a hand-port of solidcore's cad-geom into crates/math is the port's,
 # not main's). Each baseline move rewrites this file: set the three commits, run
 # `cargo xtask app-geometry --print-moves`, and give each site its reason. Sorted.
-base 4efcb297d2
-previous 7c4194aaf9
+base 7d6ea2a7c6
+previous 4efcb297d2
 main 3c52d2d4a3
-crates/math/src/symmetry.rs:MirrorPlane::along c13: main keeps cad_geom::symmetry in solidcore; copied into crates/math for the sketch canvas (scx: Affine::reflection, Plane::distance_to)
-crates/math/src/symmetry.rs:MirrorPlane::height c13: main keeps cad_geom::symmetry in solidcore; copied into crates/math for the sketch canvas (scx: Affine::reflection, Plane::distance_to)
-crates/math/src/symmetry.rs:MirrorPlane::mapped c13: main keeps cad_geom::symmetry in solidcore; copied into crates/math for the sketch canvas (scx: Affine::reflection, Plane::distance_to)
-crates/math/src/symmetry.rs:MirrorPlane::new c13: main keeps cad_geom::symmetry in solidcore; copied into crates/math for the sketch canvas (scx: Affine::reflection, Plane::distance_to)
-crates/math/src/symmetry.rs:MirrorPlane::reflect_vector c13: main keeps cad_geom::symmetry in solidcore; copied into crates/math for the sketch canvas (scx: Affine::reflection, Plane::distance_to)
-crates/math/src/symmetry.rs:MirrorPlane::through c13: main keeps cad_geom::symmetry in solidcore; copied into crates/math for the sketch canvas (scx: Affine::reflection, Plane::distance_to)
