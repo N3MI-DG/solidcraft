@@ -1609,7 +1609,7 @@ fn flange_faces(after: &ModelState, sources: &[[solidcraft_engine::doc::SheetEdg
                 if faces.iter().any(Vec::is_empty) {
                     return None;
                 }
-                Some(FlangeCornerFaces { sources: sources.clone(), body: body.name.clone(), mesh: body.mesh(), faces })
+                Some(FlangeCornerFaces { sources: sources.clone(), body: body.name.clone(), mesh: drawn_mesh(body), faces })
             });
             let corner = candidates.next()?;
             candidates.next().is_none().then_some(corner)
@@ -1845,7 +1845,7 @@ fn plates(after: &ModelState, report: Option<&Value>) -> Vec<(String, Arc<Mesh>)
     let ends = report.and_then(|r| r.get("ends")).and_then(Value::as_array).into_iter().flatten();
     ends.flat_map(|e| [e.get("body"), e.get("face_body")])
         .filter_map(|name| after.body(name?.as_str()?))
-        .map(|b| (b.name.clone(), b.mesh()))
+        .map(|b| (b.name.clone(), drawn_mesh(b)))
         .collect()
 }
 
@@ -2024,10 +2024,10 @@ fn build_copies(before: &ModelState, after: &ModelState, sources: &[String], c: 
     let mut sc = GpuScene::default();
     let fill = sc.color(c.mirrored);
     let edge = sc.color([c.mirrored[0], c.mirrored[1], c.mirrored[2], 255]);
-    let kept: Vec<SurfaceIndex> = sources.iter().filter_map(|n| before.body(n)).filter_map(|b| SurfaceIndex::new(&b.mesh())).collect();
+    let kept: Vec<SurfaceIndex> = sources.iter().filter_map(|n| before.body(n)).filter_map(|b| SurfaceIndex::new(&drawn_mesh(b))).collect();
     let was = by_name(before);
     for a in after.bodies.iter().filter(|a| !was.contains_key(a.name.as_str())) {
-        let m = a.mesh();
+        let m = drawn_mesh(a);
         ghost_mesh(&mut sc, &m, fill, edge, |corners| !kept.iter().any(|k| on_surface(k, corners)));
     }
     Built {
@@ -2087,9 +2087,23 @@ fn ghost_mesh(sc: &mut GpuScene, m: &Mesh, fill: crate::gpu::PaletteIndex, edge:
 }
 
 /// The box around the bodies of `st`, from the boxes they keep ([`ModelBody::mesh_bounds`]): a
-/// placed copy's mesh, its part's every triangle moved, is not made for it.
+/// placed copy's mesh, its part's every triangle moved, is not made for it. A body whose box is
+/// not worked out yet (one the preview made) gives the box of the mesh it is drawn with
+/// ([`drawn_mesh`]): its reference mesh is not made for a box either (PF5397).
 pub(crate) fn state_bounds(st: &ModelState) -> Aabb3 {
-    st.bodies.iter().fold(Aabb3::EMPTY, |b, x| b.union(&x.mesh_bounds()))
+    st.bodies.iter().fold(Aabb3::EMPTY, |b, x| b.union(&drawn_bounds(x)))
+}
+
+/// The box of the mesh a preview draws `body` with: the box it keeps when worked out, else its
+/// sampled display's ([`drawn_mesh`]), else [`ModelBody::mesh_bounds`].
+fn drawn_bounds(body: &ModelBody) -> Aabb3 {
+    if body.mesh_bounds_made() {
+        return body.mesh_bounds();
+    }
+    match body.sampled_display_at(solidcraft_engine::doc::display_quality::DisplayQuality::Normal) {
+        Some(sampled) => sampled.drawing_mesh().bounds(),
+        None => body.mesh_bounds(),
+    }
 }
 
 /// The bodies of `st` by name, each the one [`ModelState::body`] finds, for a reader that asks
@@ -2108,7 +2122,7 @@ fn build_tool(before: &ModelState, after: &ModelState, c: Colors, op: &str) -> B
     let edge = if op == "cut" { sc.color([c.removed[0], c.removed[1], c.removed[2], 255]) } else { sc.color(c.edge) };
     let was = by_name(before);
     for a in after.bodies.iter().filter(|a| !was.contains_key(a.name.as_str())) {
-        let m = a.mesh();
+        let m = drawn_mesh(a);
         for t in &m.triangles {
             for k in t {
                 let i = *k as usize;
@@ -2277,7 +2291,7 @@ fn ghost_kept(b: &mut Built, before: &ModelState, after: &ModelState, name: &str
     if b.replaced.iter().any(|r| r == name) {
         return;
     }
-    let m = kept.mesh();
+    let m = drawn_mesh(kept);
     let fill = b.scene.color([c.body[0], c.body[1], c.body[2], c.removed[3]]);
     let edge = b.scene.color(c.edge);
     ghost_mesh(&mut b.scene, &m, fill, edge, |_| true);
@@ -2288,6 +2302,19 @@ fn ghost_kept(b: &mut Built, before: &ModelState, after: &ModelState, name: &str
 
 fn same(a: &Mesh, b: &Mesh) -> bool {
     a.triangles.len() == b.triangles.len() && a.positions == b.positions
+}
+
+/// The mesh a preview draws `body` with, as the view draws a body (behaviour decisions 20 and
+/// 42): its sampled display at Normal quality, the reference mesh's tolerance, kept with the body
+/// so the view and a later preview reuse it; its reference mesh ([`ModelBody::mesh`]) where it
+/// has none (a placed copy, a mesh body). Every mesh a preview draws, compares (`same`,
+/// `new_faces`, the volume a cut takes), ghosts or outlines comes from here, so the meshes it
+/// sets side by side are made alike. Drawing only: picks and the model read the reference mesh.
+/// A helical sweep's proved mesh cost about 80 ms a turn (PF5397): dragging a coil's pitch
+/// lagged by a second.
+pub(crate) fn drawn_mesh(body: &ModelBody) -> Arc<Mesh> {
+    body.sampled_display_at(solidcraft_engine::doc::display_quality::DisplayQuality::Normal)
+        .map_or_else(|| body.mesh(), |sampled| Arc::clone(sampled.drawing_mesh()))
 }
 
 /// The preview scene: changed and new bodies (new surface tinted) and, as a ghost, the old
@@ -2415,8 +2442,8 @@ fn build_scene(
             continue;
         }
         let moved = place.is_some();
-        let am = a.mesh();
-        let old = old_body.map(|b| b.mesh());
+        let am = drawn_mesh(a);
+        let old = old_body.map(drawn_mesh);
         if old.as_ref().is_some_and(|bm| same(bm, &am)) {
             continue;
         }
@@ -2527,7 +2554,7 @@ fn build_scene(
             .bodies
             .iter()
             .filter(|a| a.name == k.target || !was.contains_key(a.name.as_str()))
-            .filter_map(|a| SurfaceIndex::new(&a.mesh()))
+            .filter_map(|a| SurfaceIndex::new(&drawn_mesh(a)))
             .collect(),
         _ => Vec::new(),
     };
@@ -2540,8 +2567,8 @@ fn build_scene(
             continue;
         }
         let m = match combine.and_then(|k| k.placed.as_ref()) {
-            Some(place) if tool => std::sync::Arc::new(placed_mesh(&b.mesh(), place)),
-            _ => b.mesh(),
+            Some(place) if tool => std::sync::Arc::new(placed_mesh(&drawn_mesh(b), place)),
+            _ => drawn_mesh(b),
         };
         // A join's target and tools stay apart under the pointer, as they are picked: hovered,
         // each is outlined by its own shape, not the whole joined body.
@@ -2570,7 +2597,8 @@ fn build_scene(
             // lies on the new body's face, and where that face is curved and meshed anew (its
             // boundary moved) the two triangulations cross by up to their chord error, far past the
             // ghost's depth bias, so the ghost showed through the new face in slivers.
-            let own = if motion || gone || combine.is_some() { None } else { now.get(b.name.as_str()).and_then(|a| SurfaceIndex::new(&a.mesh())) };
+            let own =
+                if motion || gone || combine.is_some() { None } else { now.get(b.name.as_str()).and_then(|a| SurfaceIndex::new(&drawn_mesh(a))) };
             for t in &m.triangles {
                 let Some(corners) = m.tri(t) else { continue };
                 if own.iter().chain(&result).any(|k| on_surface(k, corners)) {
@@ -2655,7 +2683,11 @@ fn mark_grown(
             [y.x as f32, y.y as f32, y.z as f32]
         }
     };
-    crate::viewport::mesh_faces(&body.mesh(), |f| grown.faces.contains(&(f as usize)), |p, n| sc.xray_tri(place(p, true), place(n, false), colour));
+    crate::viewport::mesh_faces(
+        &drawn_mesh(body),
+        |f| grown.faces.contains(&(f as usize)),
+        |p, n| sc.xray_tri(place(p, true), place(n, false), colour),
+    );
 }
 
 /// Combine `id`'s target and first tool, the body its placement moves.
@@ -3910,6 +3942,28 @@ mod tests {
         Ok(())
     }
 
+    /// A preview draws a new body from its sampled display, as the view draws it, and leaves its
+    /// proved reference mesh unmade (PF5397): a coil's helical face cost about 80 ms a turn proved,
+    /// and dragging its pitch slider lagged by a second.
+    #[test]
+    fn a_coil_preview_draws_the_sampled_display_and_makes_no_reference_mesh() {
+        let s = solidcraft_engine_app::session();
+        let coil = ("solid.coil".to_string(), json!({"diameter": 40, "pitch": 8, "section_size": 3, "revolutions": 4}));
+        let p = s.preview(&[coil]).unwrap();
+        let built = build(&p.before, &p.after, colors());
+        let made: Vec<_> = p.after.bodies.iter().filter(|b| p.before.body(&b.name).is_none()).collect();
+        assert_eq!(made.len(), 1, "one coil");
+        let q = solidcraft_engine::doc::display_quality::DisplayQuality::Normal;
+        let sampled = made[0].sampled_display_made(q).expect("the preview made the sampled display, kept with the body");
+        assert!(made[0].cached_mesh().is_none(), "no proved reference mesh made for a picture");
+        let drawn = sampled.drawing_mesh();
+        assert!(!drawn.triangles.is_empty());
+        assert_eq!(built.scene.tris.len(), 3 * drawn.triangles.len() * crate::gpu::TRI_SIZE, "every triangle drawn is the sampled display's");
+        assert!(Arc::ptr_eq(&drawn_mesh(made[0]), drawn), "drawn_mesh hands out the one kept");
+        assert_eq!(state_bounds(&p.after), drawn.bounds(), "the preview's box is the drawn coil's");
+        assert!(made[0].cached_mesh().is_none(), "nor for its box");
+    }
+
     /// Combine previews its result (cut, join or intersect between existing bodies) without an
     /// error, so its dialog's OK is enabled. Before, the preview also tried the command as a new
     /// body, which a combine has no form of, and always reported "operation must be join, cut or
@@ -3991,7 +4045,7 @@ mod tests {
         assert_eq!(names(&kept), ["Cube", "Pin"]);
         assert_eq!(names(&cut), ["Cube", "Pin"]);
         assert_eq!(names(&join), ["Cube", "Pin"]);
-        let own = |name: &str| s.model.state().body(name).map(|b| b.mesh().bounds());
+        let own = |name: &str| s.model.state().body(name).map(|b| drawn_mesh(b).bounds());
         for (name, m) in &join.outlines {
             assert_eq!(Some(m.bounds()), own(name), "{name}: its own shape");
         }

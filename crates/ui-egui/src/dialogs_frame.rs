@@ -285,7 +285,7 @@ pub(crate) fn member_bodies(p: &solidcraft_engine::Preview) -> Vec<(String, Stri
         let bodies: Vec<_> = p.after.bodies.iter().filter(|b| b.feature == f.id).collect();
         let names: Vec<&str> = bodies.iter().map(|b| b.name.as_str()).collect();
         let Ok(ids) = frame::members_of_bodies(&p.doc, &p.after, f, &names) else { continue };
-        out.extend(bodies.iter().zip(ids).filter_map(|(b, id)| Some((id?, b.name.clone(), b.mesh()))));
+        out.extend(bodies.iter().zip(ids).filter_map(|(b, id)| Some((id?, b.name.clone(), crate::preview::drawn_mesh(b)))));
     }
     out
 }
