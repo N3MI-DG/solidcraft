@@ -3413,6 +3413,47 @@ fn a_shallow_pads_top_picked_for_features_is_the_pad() {
     assert_eq!(d.candidate_on(&h.app.session, &hit, None), Some(solidcraft_engine::Sel::Feature { id: pad }));
 }
 
+/// A component placed twice, its first placement moved 40 mm along X and active, the second
+/// where the definition is: a face of either placement picked for a Features input is credited
+/// to the feature that made it in the definition (Inner), not to the later box at the point the
+/// active placement would take it to (PF5567).
+#[test]
+fn a_face_of_either_placement_picked_for_features_is_its_feature() {
+    use solidcraft_kernel::api::Vec3;
+    let mut h = Harness::new();
+    h.app.home.open = false;
+    let part = h.app.run("component.create", json!({"name":"Part","grounded":false})).unwrap();
+    let (component, first) = (part["component"].as_u64().unwrap(), part["occurrence"].as_u64().unwrap());
+    h.app.run("solid.box", json!({"corner":[0,0,0],"length":4,"width":4,"height":4,"name":"Inner","body_name":"InnerBody"})).unwrap();
+    h.app.run("solid.box", json!({"corner":[20,0,0],"length":4,"width":4,"height":4,"name":"Later","body_name":"LaterBody"})).unwrap();
+    h.app.run("occurrence.move", json!({"occurrence":first,"translate":[40,0,0],"capture":true})).unwrap();
+    h.app.run("component.activate", json!({"component":"root"})).unwrap();
+    let second = h.app.run("occurrence.copy", json!({"component":component,"translate":[-40,0,0]})).unwrap()["occurrence"].as_u64().unwrap();
+    h.app.run("component.activate", json!({"component":component,"occurrence":first,"path":[first]})).unwrap();
+    h.frames(2);
+    let inner = feature_id(&h, "Inner");
+    let face = face_at(&h, "InnerBody", Vec3::new(2.0, 2.0, 4.0));
+    let model = h.app.session.model.state();
+    let frames = h.app.session.placed_document().body_frames_with_source(&model);
+    let mut d = crate::dialogs::Dialog::chat_context();
+    d.active = 1;
+    let top = Vec3::new(2.0, 2.0, 4.0);
+    let shown = |path: u64| {
+        let (world, _, _, _, to_world) =
+            frames.iter().find(|(_, definition, _, at, _)| definition == "InnerBody" && at.as_slice() == [path]).unwrap();
+        (world.clone(), solidcraft_engine::doc::apply_point(to_world, top))
+    };
+    assert_eq!(shown(first).1, Vec3::new(42.0, 2.0, 4.0), "the active placement is moved");
+    assert_eq!(shown(second).1, top, "the second placement is where the definition is");
+    for path in [first, second] {
+        let (world, point) = shown(path);
+        let hit = crate::viewport::Hit::Face { body: world.clone(), index: face, point };
+        assert_eq!(d.candidate_on(&h.app.session, &hit, None), Some(solidcraft_engine::Sel::Feature { id: inner }), "{world}");
+    }
+    // Traced through the history as well, where the name says nothing.
+    assert_eq!(crate::dialogs::feature_of_face(&h.app.session, "InnerBody", face, top), Some(inner));
+}
+
 /// A separate body 0.1 mm above another: its bottom face is its own feature's, and the lower
 /// body's top below it stays the lower body's.
 #[test]

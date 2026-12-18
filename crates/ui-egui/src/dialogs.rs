@@ -5098,10 +5098,15 @@ thread_local! {
     static FACE_FEATURE: std::cell::RefCell<(u64, std::collections::HashMap<(String, usize), Option<u64>>)> = Default::default();
 }
 
-/// The feature that made face `index` of `body`, picked at `point` (in the world, as the view
-/// gives it). A name that follows exact history says it ([`named_maker`]); otherwise the face is
-/// traced through the history ([`feature_of_face`]).
+/// The feature that made face `index` of the world body `body`, picked at `point` (in the world,
+/// as the view gives it). The body is resolved once to the definition it places and the frame it
+/// is shown in ([`placed_definition`]); a name that follows exact history says the feature
+/// ([`named_maker`]), otherwise the face is traced through the history ([`feature_of_face`]) at
+/// the point taken back into the definition's frame. Every placement of a component answers for
+/// its own definition; a picker that takes only one placement (the double-click edit) refuses
+/// the others before asking.
 pub(crate) fn face_feature_at(s: &Session, body: &str, index: usize, point: Vec3) -> Option<u64> {
+    // The world name is the placement's own ("Body1", "Body1 (Part:2)"): one entry per occurrence.
     let key = (body.to_string(), index);
     if let Some(hit) = FACE_FEATURE.with(|c| {
         let c = c.borrow();
@@ -5109,7 +5114,10 @@ pub(crate) fn face_feature_at(s: &Session, body: &str, index: usize, point: Vec3
     }) {
         return hit;
     }
-    let found = named_maker(s, body, index).or_else(|| feature_of_face(s, body, index, model_point(s, point)));
+    let found = placed_definition(s, body).and_then(|(definition, to_world)| {
+        let at = solidcraft_engine::doc::mat_inverse(&to_world).map_or(point, |to_model| solidcraft_engine::doc::apply_point(&to_model, point));
+        named_maker(s, &definition, index).or_else(|| feature_of_face(s, &definition, index, at))
+    });
     FACE_FEATURE.with(|c| {
         let mut c = c.borrow_mut();
         if c.0 != s.revision {
@@ -5120,15 +5128,16 @@ pub(crate) fn face_feature_at(s: &Session, body: &str, index: usize, point: Vec3
     found
 }
 
-/// A point picked in the world, in the active component's own frame, where the history's
-/// states are: a point of a placed occurrence is taken back through where it is shown (a move
-/// not captured yet included).
-pub(crate) fn model_point(s: &Session, point: Vec3) -> Vec3 {
-    let path = s.active_occurrence_path.clone().unwrap_or_else(|| s.doc.first_path(s.active_component));
-    s.occurrence_placement(&path)
-        .ok()
-        .and_then(|placed| solidcraft_engine::doc::mat_inverse(&placed.world))
-        .map_or(point, |to_model| solidcraft_engine::doc::apply_point(&to_model, point))
+/// The definition body a world body places, and the transform from that definition's frame
+/// (where the history's states are) to where the body is shown: its placement, a move not
+/// captured yet and the body's own offset included. `None` for a name the world does not show.
+fn placed_definition(s: &Session, body: &str) -> Option<(String, solidcraft_engine::doc::Mat)> {
+    let model = s.model.state();
+    s.placed_document()
+        .body_frames_with_source(&model)
+        .into_iter()
+        .find(|(world, ..)| world == body)
+        .map(|(_, definition, _, _, to_world)| (definition, to_world))
 }
 
 /// Whether feature `f` can have made a face: a feature that built, not a sketch.
@@ -5152,7 +5161,7 @@ fn named_maker(s: &Session, body: &str, index: usize) -> Option<u64> {
     (built_feature(s, f) && f.component == s.doc.model_body_component(b)).then_some(f.id)
 }
 
-/// The feature that made face `index` of `body` at `p` (in the component's frame): the latest
+/// The feature that made face `index` of `body` at `p` (in its definition's frame): the latest
 /// feature before which the face's point lay on no face of the model.
 ///
 /// `p` is on the clicked body's display mesh, within that mesh's chord of the exact face, and an

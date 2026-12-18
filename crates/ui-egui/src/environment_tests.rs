@@ -177,6 +177,12 @@ fn an_open_form_finishes_as_a_surface() {
 /// 30 mm box at the origin never reaches), as a double-click on that face does, and wait for its
 /// context and ghosts.
 fn open_from_far_face(h: &mut Harness, body: &str, form: u64) -> serde_json::Value {
+    open_from_far_face_of(h, body, body, solidcraft_kernel::api::Vec3::ZERO, form)
+}
+
+/// [`open_from_far_face`] on a placement of a component: `world` is the name the view shows the
+/// definition body `body` under, placed `shift` from the definition.
+fn open_from_far_face_of(h: &mut Harness, body: &str, world: &str, shift: solidcraft_kernel::api::Vec3, form: u64) -> serde_json::Value {
     let state = h.app.session.model.state();
     let mesh = state.bodies.iter().find(|b| b.name == body).unwrap().mesh();
     let (triangle, point) = mesh
@@ -188,7 +194,7 @@ fn open_from_far_face(h: &mut Harness, body: &str, form: u64) -> serde_json::Val
         .unwrap();
     assert!(point.x < -5.0, "a point on the Form's own surface: {point:?}");
     let face = mesh.tri_face[triangle] as usize;
-    assert!(h.app.edit_feature_of_face(body, face, point), "the face opens an editor");
+    assert!(h.app.edit_feature_of_face(world, face, point + shift), "the face opens an editor");
     h.frames(3);
     assert_eq!(h.app.session.forms_prototype.as_ref().and_then(|f| f.editing_feature), Some(form), "the original Form is open");
     assert_eq!(open(&h.app).map(|env| env.tab()), Some(FORM_TAB));
@@ -229,6 +235,59 @@ fn a_form_face_after_a_join_and_a_fillet_opens_the_original_form() {
     assert_ghost_is_the_finished_part(&context);
     crate::test_support::click(&mut h, "button:form.prototype.close");
     assert!(h.app.session.forms_prototype.is_none());
+}
+
+/// The world name a placement at `path` shows definition body `body` under ("Body1 (Part:2)").
+fn world_name(h: &Harness, body: &str, path: &[u64]) -> String {
+    let model = h.app.session.model.state();
+    let frames = h.app.session.placed_document().body_frames_with_source(&model);
+    frames.into_iter().find(|(_, definition, _, at, _)| definition == body && at.as_slice() == path).map(|(world, ..)| world).unwrap()
+}
+
+/// A Form in a component placed twice, changed by `then` (a join and a fillet, or a Combine into
+/// another body): the far face of the second placement, moved 100 mm along X and active, opens
+/// the original Form (PF5567: the face is traced in the definition, not under its world name).
+fn form_in_a_second_placement(then: impl Fn(&mut Harness, &str) -> String) {
+    let mut h = Harness::new();
+    h.app.home.open = false;
+    let part = h.app.run("component.create", json!({"name":"Part","grounded":false})).unwrap();
+    let component = part["component"].as_u64().unwrap();
+    h.app.run("form.prototype.create", json!({"primitive":"box","dimensions":[20,20,20],"segments":[1,1,1],"levels":0})).unwrap();
+    let form = h.app.run("form.prototype.commit", json!({"tolerance":0.02})).unwrap()["feature"].as_u64().unwrap();
+    let name = h.app.session.model.state().bodies.iter().find(|b| b.feature == form).map(|b| b.name.clone()).unwrap();
+    let body = then(&mut h, &name);
+    h.app.run("component.activate", json!({"component":"root"})).unwrap();
+    let second = h.app.run("occurrence.copy", json!({"component":component,"translate":[100,0,0]})).unwrap()["occurrence"].as_u64().unwrap();
+    h.app.run("component.activate", json!({"component":component,"occurrence":second,"path":[second]})).unwrap();
+    h.frames(2);
+    assert!(h.app.session.model.results.iter().all(|r| r.error.is_none()));
+    let world = world_name(&h, &body, &[second]);
+    assert_ne!(world, body, "the second placement has a name of its own");
+    let context = open_from_far_face_of(&mut h, &body, &world, solidcraft_kernel::api::Vec3::new(100.0, 0.0, 0.0), form);
+    // One ghost of the finished part per placement: the second reaches its box's far side.
+    assert_eq!(context["ready"], true, "{context}");
+    assert_eq!(context["ghosts"], 2, "{context}");
+    let max_x = context["ghost_bounds"][1][0].as_f64().unwrap_or(f64::NAN);
+    assert!(max_x > 129.0, "the ghosts reach the second placement's joined box: {context}");
+    crate::test_support::click(&mut h, "button:form.prototype.close");
+}
+
+#[test]
+fn a_form_face_of_a_second_placement_after_a_join_and_a_fillet_opens_the_original_form() {
+    form_in_a_second_placement(|h, name| {
+        h.app.run("solid.box", json!({"length":30,"width":30,"height":30,"corner":[0,0,0],"operation":"join","targets":[name]})).unwrap();
+        h.app.run("solid.fillet", json!({"edges":[[30,15,30]],"radius":2})).unwrap();
+        name.to_string()
+    });
+}
+
+#[test]
+fn a_form_face_of_a_second_placement_combined_as_a_tool_opens_the_original_form() {
+    form_in_a_second_placement(|h, tool| {
+        h.app.run("solid.box", json!({"length":30,"width":30,"height":30,"corner":[0,0,0],"operation":"new","body_name":"Tab"})).unwrap();
+        h.app.run("solid.combine", json!({"target":"Tab","tools":[tool],"operation":"join"})).unwrap();
+        "Tab".to_string()
+    });
 }
 
 /// A Form joined as a TOOL into another body: the result keeps the other body's name, and the
