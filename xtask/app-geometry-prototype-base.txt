@@ -14,4 +14,6 @@
 # sketch canvas, is main's own app geometry.
 # Recount 2026-12-18 (audit c13 7.5): the commit that counts free-function vector calls and index
 # components and regenerates the ledger; nothing new, the same sites seen more fully.
-7d6ea2a7c6
+# c14 (6ead6f50ca): the merge commit; main's #31855 joint plate (doc, engine, feature-frames), fonts and
+# dialog sites are main's own; the plate_layout ports into feature-frames are named in the base moves.
+eb5f16ffda
