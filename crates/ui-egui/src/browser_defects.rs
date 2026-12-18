@@ -15,25 +15,32 @@ use crate::ui_kit::StatusTip;
 pub(crate) fn body_tip(model: &Model, body: &ModelBody, shown: crate::viewport::Shown) -> Option<StatusTip> {
     let issues = import_defects::body_issues(model, body);
     let holes = body.display_holes();
-    // PF5448: drawing never makes the proved display, so a body the view shows with no display
-    // of its own now is drawn as it was, or not at all; its row says which.
-    let last_picture = shown == crate::viewport::Shown::LastPicture;
-    let not_drawn = shown != crate::viewport::Shown::Current;
-    if issues.is_empty() && holes.is_empty() && !not_drawn {
+    if issues.is_empty() && holes.is_empty() && shown == crate::viewport::Shown::Current {
         return None;
     }
-    let warning = if !issues.is_empty() {
-        tr!("browser.defect_body")
-    } else if not_drawn && last_picture {
-        tr!("browser.last_picture")
-    } else if not_drawn {
-        tr!("browser.not_drawn")
-    } else {
-        tr!("browser.display_holes")
-    };
-    let mut tip = tip(&body.name, warning.to_string(), &issues);
+    let warning = body_warning(!issues.is_empty(), shown);
+    let mut tip = tip(&body.name, warning, &issues);
     with_holes(&mut tip, &holes);
     Some(tip)
+}
+
+/// The sentence a body's row warns with: the import's flaws, how the view shows it, or both
+/// (t2 1218u: an imported part with flaws that is not drawn now says both); else the faces its
+/// display leaves out. PF5448: drawing never makes the proved display, so a body the view
+/// shows with no display of its own now is drawn as it was, or not at all; its row says which.
+fn body_warning(flawed: bool, shown: crate::viewport::Shown) -> String {
+    use crate::viewport::Shown;
+    let display = match shown {
+        Shown::Current => None,
+        Shown::LastPicture => Some(tr!("browser.last_picture")),
+        Shown::Missing => Some(tr!("browser.not_drawn")),
+    };
+    match (flawed, display) {
+        (true, Some(display)) => format!("{}\n{display}", tr!("browser.defect_body")),
+        (true, None) => tr!("browser.defect_body").to_string(),
+        (false, Some(display)) => display.to_string(),
+        (false, None) => tr!("browser.display_holes").to_string(),
+    }
 }
 
 /// `tip` with a line for each face the body's display leaves out, after the import's notes,
@@ -96,6 +103,20 @@ mod tests {
         assert_eq!(tip.head, body.name);
         assert_eq!(tip.warning.as_deref(), Some(&*tr!("browser.display_holes")));
         assert!(tip.tail.contains(&format!("face {last}: no triangles (")), "{}", tip.tail);
+    }
+
+    /// t2 1218u: a part whose import found flaws and that the view draws from its last picture,
+    /// or not at all, says both; each alone says only its own.
+    #[test]
+    fn a_flawed_import_not_drawn_now_says_both() {
+        use crate::viewport::Shown;
+        let flaw = tr!("browser.defect_body").to_string();
+        for (shown, display) in [(Shown::LastPicture, tr!("browser.last_picture")), (Shown::Missing, tr!("browser.not_drawn"))] {
+            assert_eq!(body_warning(true, shown), format!("{flaw}\n{display}"));
+            assert_eq!(body_warning(false, shown), display.to_string());
+        }
+        assert_eq!(body_warning(true, Shown::Current), flaw);
+        assert_eq!(body_warning(false, Shown::Current), tr!("browser.display_holes").to_string());
     }
 
     #[test]

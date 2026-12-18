@@ -2449,8 +2449,9 @@ pub(crate) enum Shown {
     Missing,
 }
 
-/// What the last model scene showed each body with ([`ViewportState::shown_as`]), and a count
-/// that moves whenever that changes (the Browser builds its rows again).
+/// What the last model scene showed each body with ([`ViewportState::shown_as`]), and a number
+/// that changes whenever that changes (the Browser builds its body rows again). It is drawn from
+/// one count for every view, so a view switch (another view's record) changes it too.
 #[derive(Default)]
 pub(crate) struct PublishedShown {
     generation: u64,
@@ -2468,17 +2469,27 @@ struct ShownAs {
 /// scene (`whole`), else only those (a drag's layer and the model beside it).
 fn note_shown(app: &SolveApp, drawn: Vec<(String, Shown, std::sync::Weak<dyn std::any::Any + Send + Sync>)>, whole: bool) {
     let Ok(mut published) = app.viewport.shown_as.lock() else { return };
-    let was: std::collections::HashMap<String, Shown> = published.by_name.iter().map(|(name, e)| (name.clone(), e.shown)).collect();
-    if whole {
-        published.by_name.clear();
-    }
+    let was = if whole { std::mem::take(&mut published.by_name) } else { std::collections::HashMap::new() };
+    let mut changed = whole && was.len() != drawn.len();
     for (name, shown, identity) in drawn {
+        // In a whole scene a body of another version counts as a change too: a row built for it
+        // before the scene drew it read how it would be drawn then, not how the scene shows it.
+        // A drag's layer (not whole) draws a preview of the body each frame: only how it is shown
+        // counts there, or the rows would be built again every frame of the drag.
+        let same = |e: &ShownAs| e.shown == shown && (!whole || e.identity.ptr_eq(&identity));
+        let before = if whole { was.get(&name).map(same) } else { published.by_name.get(&name).map(same) };
+        changed |= before != Some(true);
         published.by_name.insert(name, ShownAs { shown, identity });
     }
-    let changed = published.by_name.len() != was.len() || published.by_name.iter().any(|(name, e)| was.get(name) != Some(&e.shown));
     if changed {
-        published.generation += 1;
+        published.generation = next_shown_generation();
     }
+}
+
+/// A number no published record has had ([`PublishedShown::generation`]).
+fn next_shown_generation() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Moves whenever the published scene shows any body differently ([`Shown`]): the Browser's
@@ -2491,17 +2502,15 @@ pub(crate) fn shown_generation(app: &SolveApp) -> u64 {
 /// body not shown is [`Shown::Current`] (nothing of it is drawn to mistake); one shown but not
 /// in a published scene yet (an edit since, no scene without a GPU) as it would be drawn now.
 pub(crate) fn shown_as(app: &SolveApp, b: &solidcraft_engine::doc::ModelBody) -> Shown {
+    // Hidden since the scene was published: nothing of it is drawn, whatever the scene noted.
+    if !(app.body_drawn(&b.name) || isolate_ghost(app, &b.name).is_some()) {
+        return Shown::Current;
+    }
     let identity = b.display_identity();
     let published = app.viewport.shown_as.lock().ok().and_then(|p| {
         p.by_name.get(&b.name).filter(|e| e.identity.upgrade().is_some_and(|i| std::sync::Arc::ptr_eq(&i, &identity))).map(|e| e.shown)
     });
-    if let Some(shown) = published {
-        return shown;
-    }
-    if !(app.body_drawn(&b.name) || isolate_ghost(app, &b.name).is_some()) {
-        return Shown::Current;
-    }
-    drawn_mesh_shown(app, b).1
+    published.unwrap_or_else(|| drawn_mesh_shown(app, b).1)
 }
 
 /// The last picture drawn of a body ([`ViewportState::last_drawn`], by body name): whose it was
@@ -4088,11 +4097,17 @@ fn follow_body_rename(app: &mut SolveApp) -> Option<()> {
         let mut instances = app.viewport.instanced_at.try_lock().ok()?;
         let mut last = app.viewport.last_scene.try_lock().ok()?;
         let mut slot = app.viewport.slot.try_lock().ok()?;
+        // PF5448 (t2 1218u): how the scene showed each body and the last picture drawn of it go
+        // with the scene's triangles, or the new name would read as drawn from its own display.
+        let mut shown = app.viewport.shown_as.try_lock().ok()?;
+        let mut pictures = app.viewport.last_drawn.try_lock().ok()?;
         let scene = last.as_mut()?;
         for (old, new) in names {
             rename_key(&mut tris, old, new);
             rename_key(&mut lines, old, new);
             rename_key(&mut edges, old, new);
+            rename_key(&mut shown.by_name, old, new);
+            rename_key(&mut pictures, old, new);
             palette.rename_body(old, new);
         }
         for draw in published.blocks.iter_mut().flatten() {
@@ -20630,7 +20645,7 @@ mod tests {
     }
 
     /// Everything the highlight lights (face fills, outlines, rings, lit instances and plans).
-    fn lit_bytes(app: &SolveApp) -> usize {
+    pub(super) fn lit_bytes(app: &SolveApp) -> usize {
         let h = build_highlight(app).merged();
         h.tris.len()
             + h.open_tris.len()
@@ -20657,7 +20672,7 @@ mod tests {
 
     /// How the highlight lights `name` picked as a face, as two faces, and hovered, over what it
     /// lights with nothing picked or hovered: zero for each when nothing of it is lit.
-    fn lit_over_none(app: &mut SolveApp, name: &str) -> [usize; 3] {
+    pub(super) fn lit_over_none(app: &mut SolveApp, name: &str) -> [usize; 3] {
         let face = |index| Sel::Face { body: name.to_string(), index, point: Vec3::ZERO };
         app.session.selection.clear();
         app.viewport.hover_bodies.clear();

@@ -48,6 +48,54 @@ fn body_rename_reuses_the_published_model_scene() {
         assert!(app.viewport.body_lines.lock().unwrap().contains_key(name));
         assert!(std::sync::Arc::ptr_eq(&app.session.world_state().unwrap().body(name).unwrap().mesh(), &mesh));
     }
+
+    // PF5448 (t2 1218u): a body the scene drew from its last picture keeps that record and that
+    // picture under its new name when the scene is reused (rename, undo, redo): its row warns and
+    // nothing of it is lit, even once its own display could be made, until a scene draws it.
+    let mut session = solidcraft_engine_app::session();
+    session.execute("parameters.change", &json!({"name": "w", "expression": "10 mm"})).unwrap();
+    session.execute("solid.box", &json!({"length": "w", "width": 10, "height": 10, "body_name": "Block"})).unwrap();
+    let mut app = SolveApp::new(session, crate::Services::default());
+    app.home.open = false;
+    app.set_origin_shown(false);
+    app.viewport.gpu =
+        Some(GpuTarget { format: egui_wgpu::wgpu::TextureFormat::Rgba8Unorm, depth: None, samples: 1, tess: false, oit: false, edges: false });
+    frame(&mut app, &ctx);
+    let body = |app: &SolveApp, name: &str| crate::open_meshing::session_world(&app.session).body(name).cloned().expect("the block");
+    assert_eq!(shown_as(&app, &body(&app, "Block")), Shown::Current);
+    let picture = drawn_mesh(&app, &body(&app, "Block"));
+    let room = solidcraft_engine::doc::no_room_for_tests();
+    app.run("parameters.change", json!({"name": "w", "expression": "14 mm"})).unwrap();
+    frame(&mut app, &ctx);
+    drop(room);
+    assert_eq!(shown_as(&app, &body(&app, "Block")), Shown::LastPicture, "put off: drawn from its last picture");
+    let builds = app.viewport.scenes_built;
+    let warning = Some(tr!("browser.last_picture").to_string());
+    for (command, params, name, gone) in [
+        ("body.rename", json!({"body": "Block", "name": "Plate"}), "Plate", "Block"),
+        ("edit.undo", json!({}), "Block", "Plate"),
+        ("edit.redo", json!({}), "Plate", "Block"),
+    ] {
+        app.run(command, params).unwrap();
+        frame(&mut app, &ctx);
+        assert_eq!(app.viewport.scenes_built, builds, "{command} rebuilt the model scene");
+        let b = body(&app, name);
+        assert_eq!(shown_as(&app, &b), Shown::LastPicture, "{command}: as the scene drew it");
+        assert!(std::sync::Arc::ptr_eq(&with_last_picture(&app, &b, None), &picture), "{command}: its last picture, under its new name");
+        assert!(app.viewport.last_drawn.lock().unwrap().get(gone).is_none(), "{command}: not under its old name");
+        assert_eq!(crate::browser::body_row_tip(&app, &b).and_then(|t| t.warning), warning, "{command}");
+        assert_eq!(tests::lit_over_none(&mut app, name), [0, 0, 0], "{command}: nothing of the last picture lit");
+    }
+    // A scene that draws its own display: the warning goes and it is lit.
+    app.viewport.key = 0;
+    frame(&mut app, &ctx);
+    assert!(app.viewport.scenes_built > builds);
+    let b = body(&app, "Plate");
+    assert_eq!(shown_as(&app, &b), Shown::Current);
+    assert!(crate::browser::body_row_tip(&app, &b).is_none());
+    assert!(tests::lit_over_none(&mut app, "Plate").iter().all(|n| *n > 0), "lit once drawn");
+    let size = drawn_mesh(&app, &b).bounds().size();
+    assert!((size.x - 14.0).abs() < 0.5, "its new mesh: {size:?}");
 }
 
 #[test]
