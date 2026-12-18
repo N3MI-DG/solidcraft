@@ -6888,6 +6888,7 @@ fn capture_position_invalidates_construction_axis_point_move_rotate_about_and_sk
                     a: crate::construct::GeoRef::Point { p: Vec3::new(0.0, 0.0, 0.0) },
                     b: crate::construct::GeoRef::Point { p: Vec3::new(0.0, 10.0, 0.0) },
                 },
+                reverse: false,
             },
             Some("AxisA"),
         )
@@ -6961,6 +6962,7 @@ fn capture_position_invalidates_construction_axis_point_move_rotate_about_and_sk
                 def: crate::construct::AxisDef::ThroughFace {
                     face: crate::construct::GeoRef::Face { at: Vec3::new(15.0, 0.0, 5.0), name: Some(cyl_face_name.clone()), body: None },
                 },
+                reverse: false,
             },
             Some("AxNamed"),
         )
@@ -6975,6 +6977,7 @@ fn capture_position_invalidates_construction_axis_point_move_rotate_about_and_sk
                     a: crate::construct::GeoRef::ConstructPoint { feature: pt_a.into() },
                     b: crate::construct::GeoRef::Point { p: Vec3::new(0.0, 0.0, 20.0) },
                 },
+                reverse: false,
             },
             Some("AxForeign"),
         )
@@ -7334,6 +7337,7 @@ fn capture_position_moved_component_sketch_same_and_foreign_axis_links_match_col
                     a: crate::construct::GeoRef::Point { p: Vec3::new(5.0, 0.0, 0.0) },
                     b: crate::construct::GeoRef::Point { p: Vec3::new(5.0, 10.0, 0.0) },
                 },
+                reverse: false,
             },
             Some("AxB"),
         )

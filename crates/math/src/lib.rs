@@ -37,6 +37,7 @@ pub mod plate_samples;
 mod profile;
 pub mod rigid;
 pub mod sketch;
+pub mod symmetry;
 pub mod tangent_chain;
 pub mod torus_view;
 mod unit_vec3;

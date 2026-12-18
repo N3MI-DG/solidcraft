@@ -1050,6 +1050,14 @@ pub enum KernelError {
     /// (decision 38 in `docs/scx-behaviour-decisions.md`).
     #[error("too large: {0}")]
     TooLarge(String),
+    /// A sheet loft whose strip between curve `curve` of section `section` and the same curve of
+    /// the section after it has no area: the two lie on one straight line, so the skin through
+    /// them is a line, not a surface (both counted from 0). With `column`, the skin is of a degree
+    /// above 1 and passes through that curve of every section, so the whole column lies on the
+    /// line (`section` is 0 then). Shown like any feature that isn't supported yet; a caller with
+    /// another construction may build it that way (main's #32997).
+    #[error("the operation failed: {}", strip_words(*.section, *.curve, *.column))]
+    DegenerateStrip { section: usize, curve: usize, column: bool },
     /// The input's geometry refuses the operation, for the reason the kernel gives in its own
     /// words (a knife edge, faces that fold, a rail that grazes an edge): decision 38.
     #[error("refused: {0}")]
@@ -1106,6 +1114,17 @@ pub(crate) fn fold_words(op: &str, largest: &Option<f64>, at: &Option<[f64; 3]>)
         ),
         None => format!("{op}: the wall is thicker than a face curves{place}, so the face's offset would fold there"),
     }
+}
+
+/// The words of [`KernelError::DegenerateStrip`] after "the operation failed: ".
+pub fn strip_words(section: usize, curve: usize, column: bool) -> String {
+    // A skin through three or more sections passes through the whole column.
+    let which = if column {
+        format!("curve {} of every section", curve.saturating_add(1))
+    } else {
+        format!("curve {} of sections {} and {}", curve.saturating_add(1), section.saturating_add(1), section.saturating_add(2))
+    };
+    format!("not supported yet: a loft strip with no area: {which} lies on one straight line")
 }
 
 pub type Result<T> = std::result::Result<T, KernelError>;
