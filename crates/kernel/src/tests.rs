@@ -1987,6 +1987,25 @@ fn a_line_meets_a_cylinders_face_ahead_on_a_tie_and_not_at_all_along_it() {
     }
 }
 
+/// `Body::face_point_clear_of_edges` on a slab 40 × 30 × 0.5: a pick past the top face's corner
+/// comes back at the nearest point a reach of 1 in from both edges, (39, 29, 0.5), in closed
+/// form; the query's argument refusals answer `None`, as solidcore's `Error::Argument` did: a
+/// face index the body does not have, a pick that is not finite, and a reach that is zero or
+/// not finite.
+#[test]
+fn a_face_point_clear_of_edges_is_the_margin_in_and_none_for_unusable_arguments() {
+    let b = box_solid(Vec3::ZERO, Vec3::new(40.0, 30.0, 0.5)).unwrap();
+    let top = b.face_at_point(Vec3::new(20.0, 15.0, 0.5)).unwrap().unwrap();
+    let got = b.face_point_clear_of_edges(top, Vec3::new(45.0, 35.0, 0.5), 1.0).unwrap().unwrap();
+    assert!(got.dist(Vec3::new(39.0, 29.0, 0.5)) < 1e-9, "{got:?}");
+    let near = Vec3::new(20.0, 15.0, 0.5);
+    assert_eq!(b.face_point_clear_of_edges(b.face_count(), near, 1.0).unwrap(), None, "a stale face index");
+    assert_eq!(b.face_point_clear_of_edges(top, Vec3::new(f64::NAN, 15.0, 0.5), 1.0).unwrap(), None, "a NaN pick");
+    for reach in [0.0, f64::INFINITY, -1.0, f64::NAN] {
+        assert_eq!(b.face_point_clear_of_edges(top, near, reach).unwrap(), None, "reach {reach}");
+    }
+}
+
 #[test]
 fn concave_fillet() {
     // An L made of a base and a wall (one solid), fillet the inside corner.

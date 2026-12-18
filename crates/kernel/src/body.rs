@@ -3382,6 +3382,34 @@ impl Body {
         }
     }
 
+    /// A point of face `face_index` near `near` that keeps clear of the face's edges, so a pick
+    /// there finds the face alone (the nearest such point past an edge or a square corner): at
+    /// least `reach` from every edge of it but its seams, or less on a face narrower than twice
+    /// that (`scx_bodyq::face_point_clear_of_edges`), decided exactly on the face's surface,
+    /// trims and edges, no mesh. `None` for a mesh body, an index out of range, a point or reach
+    /// that is not usable, and a face with no point clear of its edges; `Err` for the kernel's
+    /// failure. Past a round edge the point comes back the margin clear but some way round the
+    /// edge from straight in from the pick, as solidcore's did (PF5539).
+    ///
+    /// The body and face are looked up first: a body whose B-rep cannot be handed to scx (another
+    /// kernel's) also answers `None`, as solidcore's `ops_body()` lookup did.
+    pub fn face_point_clear_of_edges(&self, face_index: usize, near: Vec3, reach: f64) -> Result<Option<Vec3>> {
+        if self.mesh.is_some() {
+            return Ok(None);
+        }
+        let (Ok(body), Ok(face)) = (self.scx(), self.face_id(face_index)) else { return Ok(None) };
+        let (mut budget, stop) = work();
+        match scx_bodyq::face_point_clear_of_edges(body, face, xp(near), reach, &mut budget, &stop) {
+            Ok(found) => Ok(found.map(sp)),
+            // The argument errors solidcore's query gave as `Error::Argument`: no face of that
+            // index, a point that is not finite, a reach that is not finite and positive.
+            Err(scx_bodyq::BodyqError::Refused(
+                scx_bodyq::BodyqRefusal::NoEntity { .. } | scx_bodyq::BodyqRefusal::NotFinite | scx_bodyq::BodyqRefusal::BadOption { name: "reach" },
+            )) => Ok(None),
+            Err(e) => Err(bodyq_error("face point clear of edges", e)),
+        }
+    }
+
     /// The distance from `p` to `q` across the surface at `foot` (`p`'s foot on it).
     #[must_use]
     pub fn distance_across_surface(p: Vec3, foot: Vec3, q: Vec3) -> f64 {
