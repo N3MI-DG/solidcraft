@@ -14159,10 +14159,18 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
                     *flip = *f;
                 }
             }
-            if let FeatureKind::Fillet { corner, .. } = &f.kind
-                && !corner.is_rolling()
-            {
-                d.extra.insert("corner".into(), json!("g2"));
+            // The fillet's own corner style, so editing it keeps it: Auto, the default, is not sent.
+            if let FeatureKind::Fillet { corner, .. } = &f.kind {
+                use solidcraft_engine::doc::FilletCorner;
+                let named = match corner {
+                    FilletCorner::Auto => None,
+                    FilletCorner::Setback => Some("setback"),
+                    FilletCorner::RollingBall => Some("rolling_ball"),
+                    FilletCorner::G2 => Some("g2"),
+                };
+                if let Some(named) = named {
+                    d.extra.insert("corner".into(), json!(named));
+                }
             }
             // the fillet's own turn, so editing it keeps it: Auto, the dialog's default, is not sent
             if let FeatureKind::Fillet { turn, .. } = &f.kind {
@@ -14291,12 +14299,30 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
                 let at_corners =
                     corners.len() == setbacks.len() && setbacks.iter().all(|c| corners.iter().any(|v| v.dist(shown(c.vertex.0)) < VERTEX_TOLERANCE));
                 match &mut d.kind {
-                    Kind::Fillet { setback, .. } if !corner.is_rolling() && uniform && at_corners => *setback = Some(first.distance.to_string()),
+                    Kind::Fillet { setback, .. } if matches!(corner, solidcraft_engine::doc::FilletCorner::G2) && uniform && at_corners => *setback = Some(first.distance.to_string()),
                     _ => {
                         let saved = setbacks.iter().map(|c| json!({"vertex": pt3(shown(c.vertex.0)), "distance": c.distance.to_string()}));
                         d.extra.insert("setbacks".into(), Value::Array(saved.collect()));
                     }
                 }
+            }
+            // Corners with a style of their own are kept as saved, where the body is shown.
+            if let FeatureKind::Fillet { corner_styles, .. } = &f.kind
+                && !corner_styles.is_empty()
+            {
+                let frames = stored_frames(s);
+                let shown_on = d.picked_edges.iter().find_map(|e| match e {
+                    Sel::Edge { body, .. } => Some(body.clone()),
+                    _ => None,
+                });
+                let shown = |p: Vec3| shown_on.as_deref().map_or(p, |b| stored_on(&frames, b, p));
+                let named = |c: solidcraft_engine::doc::CornerStyle| match c {
+                    solidcraft_engine::doc::CornerStyle::Auto => "auto",
+                    solidcraft_engine::doc::CornerStyle::Setback => "setback",
+                    solidcraft_engine::doc::CornerStyle::RollingBall => "rolling_ball",
+                };
+                let saved = corner_styles.iter().map(|c| json!({"vertex": pt3(shown(c.vertex.0)), "corner": named(c.corner)}));
+                d.extra.insert("corner_styles".into(), Value::Array(saved.collect()));
             }
             if let FeatureKind::Fillet { faces, .. } = &f.kind
                 && let Some(input) = d.inputs.first_mut()

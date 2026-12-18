@@ -183,6 +183,16 @@ fn sorted(what: &str, scale: bool, e: &InsertError) -> Refusal {
             ErrorKind::Exhausted => Refusal::Exhausted(failed_words(what, e, e.name())),
             ErrorKind::Refused | ErrorKind::Unsupported | ErrorKind::Defect => Refusal::Refused(refused_words(what, e, e.name())),
         },
+        // A corner style the user chose that scx does not build there, or a corner picked for a
+        // style that is no corner of the blend: the choice's own refusal, its reason named.
+        InsertError::Fill { cause: scx_blend::FillError::RollingBall { why, .. }, .. } => Refusal::Refused(format!(
+            "the {what}'s rolling-ball corner cannot be built: {} ({})",
+            without_row_codes(&why.to_string()),
+            why.name()
+        )),
+        InsertError::CornerPick { why, .. } => {
+            Refusal::Refused(format!("the {what}'s corner style cannot be used: {} ({})", without_row_codes(&why.to_string()), why.code()))
+        }
         _ => {
             let cause = trace_cause(e);
             // The trace's own cause names the refusal (the plan's name is only "plan_trace").

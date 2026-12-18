@@ -225,6 +225,16 @@ const FILLET_FITS: [(&str, &str); 3] = [("ui.fillet_fit_exact", "exact"), ("ui.f
 /// How two rounds turn where they meet at a sharp corner edge (`turn`): mitred, swept round the
 /// edge only where the mitre is not built (the default, `auto`, not sent), in a mitre, or swept
 /// round the edge where the rolling ball can pass it and mitred elsewhere.
+/// How the rolling-ball (tangent) corners close (`corner`): as each corner's kind builds it
+/// (the default, `auto`, not sent), set back with one smooth patch, or the rolling ball's surface.
+const FILLET_CORNER_STYLES: [(&str, &str); 3] =
+    [("ui.fillet_corner_style_auto", "auto"), ("ui.fillet_corner_style_setback", "setback"), ("ui.fillet_corner_style_rolling_ball", "rolling_ball")];
+
+/// Whether the fillet `extra` asks a corner style other than Auto for its tangent corners.
+fn fillet_corner_styled(extra: &serde_json::Map<String, Value>) -> bool {
+    matches!(extra.get("corner").and_then(Value::as_str), Some("setback" | "rolling_ball"))
+}
+
 const FILLET_TURNS: [(&str, &str); 3] = [("ui.fillet_turn_auto", "auto"), ("ui.fillet_turn_mitre", "mitre"), ("ui.fillet_turn_swept", "swept")];
 
 /// Which fillet options apply together, exactly as `solid.fillet` takes them (`fillet` in
@@ -249,6 +259,8 @@ pub(super) fn fillet_option_applies(extra: &serde_json::Map<String, Value>, key:
         "fit" => constant,
         "corner" => constant && exact,
         "setbacks" => constant && exact && extra.get("corner").and_then(Value::as_str) == Some("g2"),
+        // Corners with a style of their own take the tangent corners' styles, not the G2 patch.
+        "corner_styles" => constant && exact && extra.get("corner").and_then(Value::as_str) != Some("g2"),
         // A swept turn takes an exact or reduced radius and rolling-ball corners.
         "turn" => {
             constant
@@ -283,7 +295,7 @@ fn fillet_corner_rows(
     let items = selection::items(inputs, 0);
     let corners = fillet_corners(s, items);
     let patch = extra.get("corner").and_then(Value::as_str) == Some("g2");
-    if !patch && corners.is_empty() {
+    if !patch && !fillet_corner_styled(extra) && corners.is_empty() {
         return false;
     }
     let mut enter = false;
@@ -303,6 +315,10 @@ fn fillet_corner_rows(
         } else {
             extra.remove("corner");
         }
+    }
+    // The tangent corners' style: Auto (as each corner's kind builds it), Setback or Rolling ball.
+    if !smooth {
+        fillet_choice(host, extra, "fi_corner_style", "ui.fillet_corner_style", "corner", &FILLET_CORNER_STYLES, &tr!("ui.fillet_corner_style_tip"));
     }
     if fillet_option_applies(extra, "setbacks") {
         let factor = setback_factor();
@@ -3882,6 +3898,30 @@ mod tests {
         assert!(scenario::handle_at("dialog:ui.corners").is_none());
     }
 
+    /// Corner style (with tangent corners): Auto, the default, writes nothing; Setback and Rolling
+    /// ball write `corner: setback` and `corner: rolling_ball`; Curvature replaces it with the G2
+    /// patch and hides it, and Tangent brings it back at Auto.
+    #[test]
+    fn corner_style_row_maps_to_corner() {
+        let mut h = fillet_harness();
+        set_edges(&mut h, 3);
+        assert!(scenario::handle_at("dialog:ui.fillet_corner_style").is_some());
+        assert!(parameters(&h).get("corner").is_none());
+        choose(&mut h, "ui.fillet_corner_style", "Setback");
+        assert_eq!(parameters(&h)["corner"], json!("setback"));
+        choose(&mut h, "ui.fillet_corner_style", "Rolling ball");
+        assert_eq!(parameters(&h)["corner"], json!("rolling_ball"));
+        assert!(parameters(&h).get("setbacks").is_none(), "Setback distance goes with the G2 patch");
+        choose(&mut h, "ui.fillet_corner_style", "Auto");
+        assert!(parameters(&h).get("corner").is_none());
+        choose(&mut h, "ui.corners", "Curvature (G2)");
+        assert_eq!(parameters(&h)["corner"], json!("g2"));
+        assert!(scenario::handle_at("dialog:ui.fillet_corner_style").is_none());
+        choose(&mut h, "ui.corners", "Tangent (G1)");
+        assert!(parameters(&h).get("corner").is_none());
+        assert!(scenario::handle_at("dialog:ui.fillet_corner_style").is_some());
+    }
+
     /// Setback shows the command's default as an editable length that follows the radius until
     /// one is typed (and sends none), keeps a typed one through radius changes, and flags one at
     /// or below the least setback the kernel takes there (the radius, at this square corner)
@@ -4163,7 +4203,7 @@ mod tests {
                 other => panic!("{other:?}"),
             };
             let saved = corner_of(&h);
-            assert!(!saved.0.is_rolling() && saved.1.len() == 1, "{saved:?}");
+            assert!(!saved.0.is_auto() && saved.1.len() == 1, "{saved:?}");
             h.app.edit_feature(id);
             h.frames(3);
             let d = h.app.dialog.as_ref().unwrap();

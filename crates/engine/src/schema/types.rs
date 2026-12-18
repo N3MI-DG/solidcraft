@@ -1078,9 +1078,17 @@ keyword_param!(
     /// `solid.fillet`'s `corner`.
     FilletCornerParam,
     "corner",
-    &["rolling", "g2"],
-    "rolling or g2",
-    "What fills a corner where three rounded edges meet: rolling (the default), the rolling ball's sphere, or g2, a set-back patch meeting the rounds to the second order (type: constant, fit: exact only). Matching ignores case."
+    &["auto", "setback", "rolling_ball", "g2", "rolling"],
+    "auto, setback, rolling_ball or g2",
+    "What fills a corner where rounded edges meet: auto (the default; rolling, from older scripts, is the same), as each kind of corner builds it (a ball's sphere where three equal rounds meet, a mitre where two turn about a sharp edge); setback, the rounds stopped short and one smooth patch between them; rolling_ball, the rolling ball's surface, refused with its reason named where no single ball rounds the corner; or g2, a set-back patch meeting the rounds to the second order. All but auto take type: constant, fit: exact. Matching ignores case."
+);
+keyword_param!(
+    /// A `solid.fillet` corner style's `corner`.
+    CornerStyleParam,
+    "corner",
+    &["auto", "setback", "rolling_ball"],
+    "auto, setback or rolling_ball",
+    "How this corner closes, overriding the fillet's `corner` there: auto, setback or rolling_ball. Matching ignores case."
 );
 keyword_param!(
     /// `solid.fillet`'s `overflow`.

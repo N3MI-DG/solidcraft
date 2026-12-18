@@ -337,6 +337,22 @@ A full-size development of a member's actual end-cut profile onto its outer cyli
   axial datum, inward direction and scale check.
 - **For translators:** a printable cutting guide; it does not flatten the tube's bends.
 
+### corner style (of a fillet)
+
+How a fillet's rounds close where two or more of them meet at a vertex.
+
+- **In SolidCraft:** the `corner` parameter of `solid.fillet` and its design-file key: `auto`
+  (the default, "Auto", not saved: each corner as its kind builds it, a ball's sphere where three
+  equal rounds meet, a mitre where two turn about a sharp edge; `rolling`, saved by older
+  designs and scripts, is the same), `setback` ("Setback": the rounds stop short and one smooth
+  patch fills the corner) or `rolling_ball` ("Rolling ball": the surface a rolling ball leaves,
+  refused with its reason where no single ball rounds the corner); `corner_styles` gives single
+  corners their own. The Fillet dialog's Corner style row.
+- **Don't use:** turn (how two rounds continue round a sharp edge, `turn`).
+- **Elsewhere:** corner treatment, vertex blend, setback vertex.
+- **For translators:** "Rolling ball" names the shape a ball leaves, not motion; "Setback" is
+  the same word as a fillet's Setback distance.
+
 ### curve
 
 A sketch entity that is not a point: a line, an arc, a circle, an ellipse, a spline or a conic.

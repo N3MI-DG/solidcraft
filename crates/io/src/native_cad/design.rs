@@ -804,6 +804,7 @@ impl Builder {
                     fit: Default::default(),
                     corner: Default::default(),
                     setbacks: Vec::new(),
+                    corner_styles: Vec::new(),
                     turn: Default::default(),
                     // As the commands pick an edge: round its whole tangent chain.
                     tangent_chain: true,

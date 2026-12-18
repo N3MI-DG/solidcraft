@@ -45,6 +45,7 @@ fn a_failed_rounds_mark_is_drawn_over_the_model() {
             fit: Default::default(),
             corner: Default::default(),
             setbacks: Vec::new(),
+            corner_styles: Vec::new(),
             turn: Default::default(),
             tangent_chain: true,
             edge_radii: Vec::new(),

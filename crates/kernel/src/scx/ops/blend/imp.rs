@@ -257,6 +257,13 @@ pub(super) fn blend_dropping(body: &Body, what: &str, kind: Kind, edges: &[Vec3]
 /// removed whole by a larger round. Each edge keeps the turn choice and group of the feature
 /// that made it.
 fn reblend(body: &Body, what: &str, later: &crate::blend_corner::Later, turn: FilletTurn) -> Result<(Body, Vec<bool>)> {
+    reblend_styled(body, what, later, turn, &crate::CornerStyles::default())
+}
+
+/// [`reblend`], the new edges' corners in `corners`' styles: each corner where a new edge ends
+/// `corners.all`, those at `corners.at` their own; the earlier rounds' other corners as each
+/// kind builds by default.
+fn reblend_styled(body: &Body, what: &str, later: &crate::blend_corner::Later, turn: FilletTurn, corners: &crate::CornerStyles) -> Result<(Body, Vec<bool>)> {
     let base = &later.base;
     let mut ids = Vec::with_capacity(later.edges.len());
     let mut radii = Vec::with_capacity(later.edges.len());
@@ -268,13 +275,111 @@ fn reblend(body: &Body, what: &str, later: &crate::blend_corner::Later, turn: Fi
         edge_turns.push(scx_blend::EdgeTurn::new(id, turn_choice(*edge_turn), *group));
     }
     sizes_ok(what, &radii)?;
-    let opts = BlendOptions { turn: turn_choice(turn), edge_turns, ..BlendOptions::default() };
-    let (out, removed) = run(base, what, false, &asks(Kind::Round(turn), &ids, &radii), &opts)?;
     // The new edges are the last of `later.edges`.
     let new = ids.get(ids.len().saturating_sub(later.new_count())..).unwrap_or_default();
+    let corner_at = if corners.is_auto() { Vec::new() } else { styled_corners(base, &ids, Some(new), corners)? };
+    let opts = BlendOptions { turn: turn_choice(turn), edge_turns, corner_at, ..BlendOptions::default() };
+    let (out, removed) = run(base, what, false, &asks(Kind::Round(turn), &ids, &radii), &opts)?;
     let dropped_new = new.iter().map(|e| removed.contains(e)).collect();
     let history = out.history().and_then(|h| crate::blend_corner::rebase(h, later, body));
     Ok((out.with_checked_history(history, &[(body.face_count(), body.edge_count())]).inherit_regularization_protection(body), dropped_new))
+}
+
+/// scx's corner style for `style`.
+fn corner_choice(style: crate::CornerStyle) -> scx_blend::CornerChoice {
+    match style {
+        crate::CornerStyle::Auto => scx_blend::CornerChoice::Auto,
+        crate::CornerStyle::Setback => scx_blend::CornerChoice::Setback,
+        crate::CornerStyle::RollingBall => scx_blend::CornerChoice::RollingBall,
+    }
+}
+
+/// The per-vertex corner styles of a blend of `blended` on `body`: with `new`, every vertex where
+/// one of those edges ends takes `corners.all` (the other corners keep scx's blend-wide Auto);
+/// then each of `corners.at` its own at the vertex nearest its point, the last of two at one
+/// vertex. A point at no vertex where a blended edge ends styles nothing: the rounds are built
+/// without it, and the feature says so (decision 29).
+fn styled_corners(body: &Body, blended: &[EdgeId], new: Option<&[EdgeId]>, corners: &crate::CornerStyles) -> Result<Vec<scx_blend::CornerAt>> {
+    let brep = body.scx()?;
+    let ends = |e: &EdgeId| brep.edge(*e).map(|x| x.ends()).into_iter().flatten();
+    let mut out: Vec<scx_blend::CornerAt> = Vec::new();
+    let mut set = |vertex: VertexId, style: crate::CornerStyle| {
+        let corner = corner_choice(style);
+        match out.iter_mut().find(|c| c.vertex == vertex) {
+            Some(c) => c.corner = corner,
+            None => out.push(scx_blend::CornerAt { vertex, corner }),
+        }
+    };
+    for v in new.into_iter().flatten().flat_map(ends) {
+        set(v, corners.all);
+    }
+    let reach = pick_tolerance(body);
+    for (p, style) in &corners.at {
+        let near = brep.vertices().map(|v| (dist(v3(v.point()), *p), v.id())).filter(|(d, _)| *d <= reach).min_by(|a, b| a.0.total_cmp(&b.0));
+        match near.map(|(_, v)| v).filter(|v| blended.iter().flat_map(ends).any(|w| w == *v)) {
+            Some(v) => set(v, *style),
+            None => crate::validation::notice(format!(
+                "the corner style{} is at a corner where no rounded edge ends, so it was not used",
+                crate::validation::warned_at(format!(" at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), crate::failure::location::Site::at([p.x, p.y, p.z]))
+            )),
+        }
+    }
+    Ok(out)
+}
+
+/// Rounds whose corners take `corners`' styles, those at `setbacks` set back by their distances
+/// ([`crate::fillet_cornered`]). Rounds meeting earlier rounds at a corner are blended again with
+/// them ([`crate::blend_corner`]), the new edges' corners in these styles. A styled round is not
+/// kept on record for a later round to blend again: a later round meeting it rounds the body as
+/// it is, keeping these corners.
+pub(super) fn blend_cornered(
+    body: &Body,
+    edges: &[Vec3],
+    sizes: &[f64],
+    setbacks: &[(Vec3, f64)],
+    corners: &crate::CornerStyles,
+    turn: FilletTurn,
+) -> Result<Body> {
+    let what = "fillet";
+    body.require_brep(what)?;
+    sizes_ok(what, sizes)?;
+    if !setbacks.is_empty() {
+        setbacks_ok(what, setbacks)?;
+    }
+    if corners.at.len() > MAX_POINTS || corners.at.iter().any(|(p, _)| !p.is_finite()) {
+        return Err(KernelError::Invalid(format!("{what}: each corner style is at a finite point, 1…{MAX_POINTS} of them")));
+    }
+    let picked = resolve(body, edges)?;
+    let next = crate::blend::unfinished_chain(body, edges, &picked.edges, &[])?;
+    if setbacks.is_empty() {
+        let out = match crate::blend_corner::later_corners(body, &picked.edges, sizes, turn)? {
+            Some((later, _)) => reblend_styled(body, what, &later, turn, corners).map(|(b, _)| b),
+            None => {
+                let opts = BlendOptions {
+                    turn: turn_choice(turn),
+                    corner: corner_choice(corners.all),
+                    corner_at: styled_corners(body, &picked.ids, None, corners)?,
+                    ..BlendOptions::default()
+                };
+                run(body, what, false, &asks(Kind::Round(turn), &picked.ids, sizes), &opts).map(|(b, _)| b)
+            }
+        };
+        return out.map_err(|e| crate::blend::with_continuation(e, next));
+    }
+    let (asks, opts, next) = setback_plan(body, what, Kind::Round(FilletTurn::Mitre), edges, sizes, setbacks)?;
+    let opts = BlendOptions { corner: corner_choice(corners.all), corner_at: styled_corners(body, &picked.ids, None, corners)?, ..opts };
+    let brep = body.scx()?;
+    let opts = super::scoped_options(&opts).into_owned();
+    let done = crate::scx::with_cx(|cx| scx_blend::blend_with(brep, &asks, &opts, cx))
+        .map_err(|e| {
+            setback_too_short(brep, what, &opts, &e).or_else(|| setback_too_long(brep, what, &e)).unwrap_or_else(|| refusal(what, false, &e))
+        })
+        .map_err(|e| crate::blend::with_continuation(e, next))?;
+    if done.made.is_empty() {
+        return Err(KernelError::Failed(format!("scx made no change: the {what} built no face")));
+    }
+    super::unhonoured(brep, what, &done.done.report.warnings);
+    held_result(body, done.done.body, &done.done.changes)
 }
 
 /// The vertex of `body` nearest each point, within the pick tolerance.

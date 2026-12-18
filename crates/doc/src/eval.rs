@@ -18234,7 +18234,9 @@ fn with_failing_edge_hint(
             },
             (None, None) => ProbeKind::Chamfer,
         },
-        FeatureKind::Fillet { style, corner, setbacks, turn, .. } if style.is_constant() && corner.is_rolling() && setbacks.is_empty() => {
+        FeatureKind::Fillet { style, corner, setbacks, corner_styles, turn, .. }
+            if style.is_constant() && corner.is_auto() && setbacks.is_empty() && corner_styles.is_empty() =>
+        {
             ProbeKind::Fillet(turn.kernel())
         }
         _ => return DocError::Kernel(failed),
@@ -18390,7 +18392,7 @@ fn blend_raw(
     // The blended body, and the lineage of what the last blend started from.
     let (nb, from) = match &f.kind {
         FeatureKind::Fillet { style: crate::FilletStyle::TwoDistance { distance2, flip }, fit, corner, setbacks, .. } => {
-            if !fit.is_exact() || !corner.is_rolling() || !setbacks.is_empty() {
+            if !fit.is_exact() || !corner.is_auto() || !setbacks.is_empty() {
                 return Err(DocError::Invalid("a two-distance fillet takes exact fit and no corner setbacks".into()));
             }
             let d2 = val(vals, distance2, Kind::Length)?;
@@ -18405,15 +18407,20 @@ fn blend_raw(
             }
             (kernel::fillet_g2_with_g2_corners(&mb.body, edges, r, &corners)?, input)
         }
-        FeatureKind::Fillet { corner, setbacks, .. } if matches!(corner, crate::FilletCorner::G2) || !setbacks.is_empty() => {
+        FeatureKind::Fillet { corner, setbacks, corner_styles, turn, .. } if !corner.is_auto() || !setbacks.is_empty() || !corner_styles.is_empty() => {
             // Each setback: its corner's vertex and its distance.
             let mut corners = Vec::with_capacity(setbacks.len());
             for c in setbacks {
                 corners.push((c.vertex.0, val(vals, &c.distance, Kind::Length)?));
             }
-            match corner {
-                crate::FilletCorner::G2 => (kernel::fillet_g2_corners(&mb.body, edges, r, &corners)?, input),
-                crate::FilletCorner::Rolling => (kernel::fillet_setback(&mb.body, edges, r, &corners)?, input),
+            match corner.style() {
+                None => (kernel::fillet_g2_corners(&mb.body, edges, r, &corners)?, input),
+                // Auto corners with setbacks: as before the corner styles.
+                Some(crate::CornerStyle::Auto) if corner_styles.is_empty() => (kernel::fillet_setback(&mb.body, edges, r, &corners)?, input),
+                Some(all) => {
+                    let styles = kernel::CornerStyles { all: all.kernel(), at: corner_styles.iter().map(|c| (c.vertex.0, c.corner.kernel())).collect() };
+                    (kernel::fillet_cornered(&mb.body, edges, r, &corners, &styles, turn.kernel())?, input)
+                }
             }
         }
         FeatureKind::Fillet { style: crate::FilletStyle::Chord, .. } => (kernel::fillet_chord(&mb.body, edges, r)?, input),
@@ -35397,12 +35404,24 @@ fn eval_feature_kind(
             {
                 return Err(DocError::Invalid("corner setbacks are built for a constant-radius fillet (type: constant, fit: exact) only".into()));
             }
+            // Corner styles likewise; a G2 patch is one style for every corner.
+            if let FeatureKind::Fillet { corner, corner_styles, style, fit, .. } = &f.kind
+                && (!corner_styles.is_empty() || matches!(corner, crate::FilletCorner::Setback | crate::FilletCorner::RollingBall))
+            {
+                if !matches!(style, crate::FilletStyle::Constant) || !matches!(fit, crate::FilletFit::Exact) {
+                    return Err(DocError::Invalid(crate::CORNER_STYLES_TAKE.into()));
+                }
+                if matches!(corner, crate::FilletCorner::G2) {
+                    return Err(DocError::Invalid("a G2 corner patch is one style for every corner: give no corner styles with it".into()));
+                }
+            }
             // Each picked edge at its own radius: one value per pick, for the blend that supports it.
             let each_r: Option<Vec<f64>> = match &f.kind {
-                FeatureKind::Fillet { edge_radii, style, fit, corner, setbacks, turn, tangent_chain, .. } if !edge_radii.is_empty() => {
+                FeatureKind::Fillet { edge_radii, style, fit, corner, setbacks, corner_styles, turn, tangent_chain, .. } if !edge_radii.is_empty() => {
                     if !style.is_constant()
                         || !fit.is_exact()
-                        || !corner.is_rolling()
+                        || !corner.is_auto()
+                        || !corner_styles.is_empty()
                         || !setbacks.is_empty()
                         || !turn.takes_edge_radii()
                         || *tangent_chain
@@ -38544,6 +38563,7 @@ mod chain_tests {
                 fit: Default::default(),
                 corner: Default::default(),
                 setbacks: Vec::new(),
+                corner_styles: Vec::new(),
                 turn: Default::default(),
                 tangent_chain: true,
                 edge_radii: Vec::new(),
@@ -38622,6 +38642,7 @@ mod chain_tests {
             fit: Default::default(),
             corner: Default::default(),
             setbacks: Vec::new(),
+            corner_styles: Vec::new(),
             turn: Default::default(),
             tangent_chain,
             edge_radii: Vec::new(),
@@ -39449,6 +39470,7 @@ mod named_face_lookup_tests {
             fit: Default::default(),
             corner: Default::default(),
             setbacks: Vec::new(),
+            corner_styles: Vec::new(),
             turn: Default::default(),
             tangent_chain: false,
             edge_radii: Vec::new(),

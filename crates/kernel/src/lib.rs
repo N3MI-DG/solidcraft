@@ -596,6 +596,7 @@ pub use route::fillet;
 pub use route::fillet_each;
 pub use route::fillet_removing;
 pub use route::fillet_setback;
+pub use route::fillet_cornered;
 pub use route::hatch;
 pub use route::held_kernel;
 /// Where lines meet: two lines' closest points, a line's plane crossing (scx's line solves).
@@ -760,6 +761,8 @@ pub use scx::ops::blend::{FilletOverflowScope, fillet_overflow_scope};
 /// What a lone constant round bigger than a face beside its edge does at that face's far edge
 /// (#30466): kernel-api's value, the Fillet feature's setting.
 pub use solidcraft_kernel_api::modelling::FilletOverflow;
+/// How rounds close where they meet at a vertex, for the whole blend and per corner.
+pub use solidcraft_kernel_api::modelling::{CornerStyle, CornerStyles};
 pub use stop::Stop;
 /// A limit on the kernel work of a call (a count of work, the same on every machine): for work
 /// that may go nowhere, stopped rather than left to run.

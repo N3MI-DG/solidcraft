@@ -938,6 +938,27 @@ pub fn fillet_setback(body: &Body, edges: &[Vec3], radius: f64, setbacks: &[(Vec
     crate::scx::ops::blend::fillet_setback(body, edges, radius, setbacks).and_then(|b| closed(body, b))
 }
 
+/// [`fillet`] with its corners' styles ([`crate::CornerStyles`]): every corner `corners.all`, the
+/// corner at the vertex nearest each of `corners.at` its own; and the corners at `setbacks` set
+/// back by their distances, as [`fillet_setback`] sets them. A style scx does not build at a
+/// corner (the rolling ball where the radii differ, or where a sharp edge enters the corner) is
+/// refused with its reason named.
+pub fn fillet_cornered(
+    body: &Body,
+    edges: &[Vec3],
+    radius: f64,
+    setbacks: &[(Vec3, f64)],
+    corners: &crate::CornerStyles,
+    turn: FilletTurn,
+) -> Result<Body> {
+    let _span = solidcraft_profile::span("kernel", "fillet_cornered");
+    body.require_brep("fillet")?;
+    if !setbacks.is_empty() {
+        setbacks_reach(body, edges, radius, setbacks)?;
+    }
+    crate::scx::ops::blend::fillet_cornered(body, edges, radius, setbacks, corners, turn).and_then(|b| closed(body, b))
+}
+
 /// `joined` (the union of `body` and the material a round of its edge `edge` adds, its history
 /// over those two) with its history over `body` alone, as a fillet reports it: a face or an
 /// edge of the body stays that; a face only the added material brought is made in place of

@@ -504,6 +504,31 @@ pub fn fillet_setback(body: &Body, edges: &[Vec3], radius: f64, setbacks: &[(Vec
     checked("fillet", held_one(body, OpKind::Fillet, |k, o| k.fillet_setback(o.h, edges, radius, setbacks)))
 }
 
+/// Constant-radius rounds whose corners take `corners`' styles, each corner at the vertex nearest
+/// each of its points: set back with one smooth patch, the rolling ball's surface, or as each kind
+/// of corner builds by default. `setbacks` set the corners at their vertices back by their
+/// distances. A corner style is built by scx alone: a body another kernel holds takes
+/// [`CornerStyle::Auto`](crate::CornerStyle::Auto) corners only.
+pub fn fillet_cornered(
+    body: &Body,
+    edges: &[Vec3],
+    radius: f64,
+    setbacks: &[(Vec3, f64)],
+    corners: &crate::CornerStyles,
+    turn: crate::FilletTurn,
+) -> Result<Body> {
+    if held_by_scx(body) {
+        return checked("fillet", crate::blend::fillet_cornered(body, edges, radius, setbacks, corners, turn));
+    }
+    if !corners.is_auto() {
+        return Err(crate::KernelError::Invalid("fillet: a corner style other than Auto is built on an scx body only".into()));
+    }
+    if setbacks.is_empty() {
+        return fillet_removing(body, edges, radius, turn).map(|(b, _)| b);
+    }
+    fillet_setback(body, edges, radius, setbacks)
+}
+
 /// [`chamfer`], and where a single concave chamfer runs off the flat face it rolls on, that face
 /// carried on.
 pub fn chamfer_carrying_face(body: &Body, edges: &[Vec3], distance: f64) -> Result<Body> {

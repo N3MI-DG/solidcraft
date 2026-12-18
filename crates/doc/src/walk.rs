@@ -142,6 +142,7 @@ impl Walk for solidcraft_feature_cell_grid::data::Clip {}
 impl Walk for solidcraft_feature_cell_grid::living_hinge::data::HingeClip {}
 impl Walk for crate::document::FilletFit {}
 impl Walk for crate::document::FilletCorner {}
+impl Walk for crate::document::CornerStyle {}
 impl Walk for crate::document::FilletTurn {}
 impl Walk for crate::document::FilletOverflow {}
 impl Walk for crate::dogbone::DogboneStyle {}
