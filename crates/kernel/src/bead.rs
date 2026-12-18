@@ -258,7 +258,8 @@ pub fn weld(body: &Body, runs: &[Run], face: BeadFace, spans: &[[f64; 2]], ends:
         Size::Legs(legs) => legs.into_iter().all(ok),
         Size::Throat(a) => ok(a),
     };
-    if runs.is_empty() || !face.sagittas().iter().all(|s| s.is_finite()) || !runs.iter().all(sized) || !spans.iter().flatten().all(|v| v.is_finite()) {
+    if runs.is_empty() || !face.sagittas().iter().all(|s| s.is_finite()) || !runs.iter().all(sized) || !spans.iter().flatten().all(|v| v.is_finite())
+    {
         return Err(KernelError::Invalid(format!("{WHAT}: runs, sizes and spans must be finite and positive")));
     }
     let mut joints = Vec::with_capacity(runs.len());
@@ -537,7 +538,11 @@ pub fn weld_among(parts: &[&Body], joints: &[Placed], face: BeadFace, spans: &[[
         Placed::Run { run, .. } => run.size,
         Placed::Meet(m) => m.size,
     };
-    if joints.is_empty() || !face.sagittas().iter().all(|s| s.is_finite()) || !joints.iter().all(|p| sized(size_of(p))) || !spans.iter().flatten().all(|v| v.is_finite()) {
+    if joints.is_empty()
+        || !face.sagittas().iter().all(|s| s.is_finite())
+        || !joints.iter().all(|p| sized(size_of(p)))
+        || !spans.iter().flatten().all(|v| v.is_finite())
+    {
         return Err(KernelError::Invalid(format!("{WHAT}: joints, sizes and spans must be finite and positive")));
     }
     let crown = crown_of(face);
