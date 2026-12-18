@@ -3360,6 +3360,9 @@ impl Body {
     /// that is not usable, and a face with no point clear of its edges; `Err` for the kernel's
     /// failure. Past a round edge the point comes back the margin clear but some way round the
     /// edge from straight in from the pick, as solidcore's did (PF5539).
+    ///
+    /// The body and face are looked up first: a body whose B-rep cannot be handed to scx (another
+    /// kernel's) also answers `None`, as solidcore's `ops_body()` lookup did.
     pub fn face_point_clear_of_edges(&self, face_index: usize, near: Vec3, reach: f64) -> Result<Option<Vec3>> {
         if self.mesh.is_some() {
             return Ok(None);
