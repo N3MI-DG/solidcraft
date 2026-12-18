@@ -13,8 +13,13 @@
 //! - vector maths, as a method call: `.dot(v)`, `.cross(v)`, `.normalize()`, `.normalized()`,
 //!   `.magnitude()`, `.magnitude2()`, `.distance(p)`, `.distance2(p)`, `.hypot(y)`, `.atan2(x)`,
 //!   `.angle(v)`;
+//! - vector maths, as a free function (architecture audit c13, 7.5): a call named `dot`, `cross`,
+//!   `length`, `unit`, `normalize` or `normalized` (counted under that name), and, as
+//!   `vector_fn`, any other call through a `vector`, `vec` or `affine` module path
+//!   (`vector::sub(a, b)`) or of a name the file `use`s from one;
 //! - component arithmetic, `components`: a `+`, `-`, `*` or `/` (or its assignment form) whose two
-//!   sides both read a coordinate, a field named `x`, `y` or `z` (`a.x - b.x`, `u.y * v.z`);
+//!   sides both read a coordinate, a field named `x`, `y` or `z` or an index component `[0]`,
+//!   `[1]` or `[2]` (`a.x - b.x`, `u.y * v.z`, `a[0] * b[1]`);
 //! - a transcendental or root on coordinates, by its name: `sqrt`, `cbrt`, `sin`, `cos`, `tan`,
 //!   `sin_cos`, `asin`, `acos`, `atan`, `exp`, `ln`, `powi`, `powf`, as a method or a path call
 //!   (`f64::sqrt`, `det::sin`), or the kernel's `DetMath` method of that name (`t.det_sin()`), when its receiver or an argument reads a coordinate or a vector op;
@@ -23,8 +28,9 @@
 //!   `closest_on_triangle(..)`.
 //!
 //! It is by name, not by type: a method with one of those names counts whoever defines it, and a
-//! coordinate is any field named `x`, `y` or `z`. Index and tuple components (`p[0]`, `p.0`) are
-//! not graded, so the ledger is a floor of the sites, not a complete count. A function is
+//! coordinate is any field named `x`, `y` or `z` or index `[0]`, `[1]`, `[2]` (any array or slice
+//! indexed by those). Tuple components (`p.0`) are not graded, so the ledger is a floor of the
+//! sites, not a complete count. A function is
 //! `<path>:<scope>`, the enclosing inline modules, impl type and function joined by `::`. Nested
 //! functions and closures count toward the function they sit in; two functions with one name in
 //! one impl type (trait impls) are one site.
@@ -178,10 +184,63 @@ fn vector_method(name: &str, args: usize) -> Option<&'static str> {
     VECTOR_METHODS.iter().find(|(n, a)| *n == name && *a == args).map(|(n, _)| *n)
 }
 
-/// Whether `e` reads a coordinate (a field `x`, `y` or `z`) or makes a vector call.
+/// Free functions that are vector maths by their name, whatever module they come from
+/// (`vector::dot(a, b)`, `cross(a, b)`), graded with one argument or more.
+const VECTOR_FNS: &[&str] = &["dot", "cross", "length", "unit", "normalize", "normalized"];
+
+/// The modules whose free functions are vector maths (crates/math's `vector`, `vec`, `affine`): a
+/// call through a path with one of these segments, or of a name a file `use`s from one, counts.
+const VECTOR_MODULES: &[&str] = &["vector", "vec", "affine"];
+
+/// Whether `i` is an index component, `p[0]`, `p[1]` or `p[2]`: graded like a field `x`, `y`, `z`
+/// (architecture audit c13, 7.5).
+fn is_component_index(i: &syn::ExprIndex) -> bool {
+    matches!(i.index.as_ref(), syn::Expr::Lit(syn::ExprLit { lit: syn::Lit::Int(n), .. }) if matches!(n.base10_digits(), "0" | "1" | "2"))
+}
+
+/// The names a file `use`s from a vector module ([`VECTOR_MODULES`]), outside `std`, `core` and
+/// `alloc`: `use solidcraft_math::vector::{dot, sub as minus}` gives `dot` and `minus`.
+fn vector_uses(file: &syn::File) -> BTreeSet<String> {
+    fn walk(tree: &syn::UseTree, in_module: bool, out: &mut BTreeSet<String>) {
+        match tree {
+            syn::UseTree::Path(p) => walk(&p.tree, in_module || VECTOR_MODULES.contains(&p.ident.to_string().as_str()), out),
+            syn::UseTree::Name(n) if in_module => {
+                out.insert(n.ident.to_string());
+            }
+            syn::UseTree::Rename(r) if in_module => {
+                out.insert(r.rename.to_string());
+            }
+            syn::UseTree::Group(g) => g.items.iter().for_each(|t| walk(t, in_module, out)),
+            _ => {}
+        }
+    }
+    struct Uses(BTreeSet<String>);
+    impl<'ast> Visit<'ast> for Uses {
+        fn visit_item_use(&mut self, u: &'ast syn::ItemUse) {
+            let std = matches!(&u.tree, syn::UseTree::Path(p) if ["std", "core", "alloc"].contains(&p.ident.to_string().as_str()));
+            if !std {
+                walk(&u.tree, false, &mut self.0);
+            }
+        }
+    }
+    let mut u = Uses(BTreeSet::new());
+    u.visit_file(file);
+    // Types and modules (`Vec3`, `vector`) are not functions.
+    u.0.retain(|n| n.starts_with(|c: char| c.is_lowercase()) && !VECTOR_MODULES.contains(&n.as_str()));
+    u.0
+}
+
+/// Whether `e` reads a coordinate (a field `x`, `y` or `z`, or an index component `p[0]`) or makes
+/// a vector call.
 fn reads_coordinates(e: &syn::Expr) -> bool {
     struct Seen(bool);
     impl<'ast> Visit<'ast> for Seen {
+        fn visit_expr_index(&mut self, i: &'ast syn::ExprIndex) {
+            if is_component_index(i) {
+                self.0 = true;
+            }
+            visit::visit_expr_index(self, i);
+        }
         fn visit_expr_field(&mut self, f: &'ast syn::ExprField) {
             if let syn::Member::Named(n) = &f.member
                 && COORDINATES.iter().any(|c| n == c)
@@ -486,7 +545,7 @@ fn scan(root: &Path, crates: &[AppCrate], missing_ok: bool) -> Result<BTreeMap<S
 /// code).
 pub fn sites(source: &str) -> Result<BTreeMap<String, Ops>, String> {
     let ast = syn::parse_file(source).map_err(|e| format!("cannot parse Rust source: {e}"))?;
-    let mut finder = Finder { scope: Vec::new(), fns: 0, found: BTreeMap::new() };
+    let mut finder = Finder { scope: Vec::new(), fns: 0, found: BTreeMap::new(), vector_fns: vector_uses(&ast) };
     finder.visit_file(&ast);
     Ok(finder.found)
 }
@@ -497,6 +556,8 @@ struct Finder {
     /// How many functions enclose the code being visited: a use belongs to the outermost one.
     fns: usize,
     found: BTreeMap<String, Ops>,
+    /// The functions the file `use`s from a vector module ([`vector_uses`]).
+    vector_fns: BTreeSet<String>,
 }
 
 impl Finder {
@@ -623,8 +684,16 @@ impl<'ast> Visit<'ast> for Finder {
             && let Some(last) = p.path.segments.last()
         {
             let name = last.ident.to_string();
+            let through_module = p.path.segments.iter().rev().skip(1).any(|s| VECTOR_MODULES.contains(&s.ident.to_string().as_str()))
+                && !p.path.segments.first().is_some_and(|s| ["std", "core", "alloc", "Vec"].contains(&s.ident.to_string().as_str()));
             if name == "closest_on_triangle" {
                 self.note("closest_on_triangle");
+            } else if !e.args.is_empty()
+                && let Some(what) = VECTOR_FNS.iter().find(|n| **n == name)
+            {
+                self.note(what);
+            } else if !e.args.is_empty() && (through_module || (p.path.segments.len() == 1 && self.vector_fns.contains(&name))) {
+                self.note("vector_fn");
             } else if p.path.segments.len() > 1
                 && let Some(what) = ON_COORDINATES.iter().find(|n| **n == name)
                 && e.args.iter().any(reads_coordinates)
@@ -857,6 +926,27 @@ mod tests {
         assert!(parse_moves("base 1\nprevious 2\nmain 3\na.rs:f <reason>\n").is_err());
         assert!(parse_moves("base 1\nprevious 2\nmain 3\nb.rs:f x\na.rs:f x\n").is_err());
         assert!(parse_moves("base 1\nmain 3\n").is_err());
+    }
+
+    /// Audit c13 7.5: crates/math's `[f64; 3]` maths (vector.rs, affine.rs, iges_in.rs,
+    /// cylinder_clear.rs) was invisible: free-function vector calls and index components count.
+    #[test]
+    fn free_vector_functions_and_index_components_are_found() {
+        let s = sites(
+            r#"
+            use crate::vector::{sub, scale as times};
+            use std::vec::IntoIter;
+            fn reflect(p: [f64; 3], n: [f64; 3]) -> [f64; 3] { sub(p, times(n, 2.0 * vector::dot(p, n))) }
+            fn normal(a: [f64; 3], b: [f64; 3]) -> [f64; 3] { unit(cross(a, b)) }
+            fn det2(a: [f64; 2], b: [f64; 2]) -> f64 { a[0] * b[1] - a[1] * b[0] }
+            fn not_maths(v: Vec<u8>, args: &[usize]) -> usize { let w = Vec::new(); drop(w); v.len() + args[3] * args[4] }
+            "#,
+        )
+        .unwrap();
+        assert_eq!(s.get("reflect"), Some(&ops(&[("dot", 1), ("vector_fn", 2)])));
+        assert_eq!(s.get("normal"), Some(&ops(&[("cross", 1), ("unit", 1)])));
+        assert_eq!(s.get("det2"), Some(&ops(&[("components", 3)])));
+        assert_eq!(s.get("not_maths"), None);
     }
 
     #[test]
