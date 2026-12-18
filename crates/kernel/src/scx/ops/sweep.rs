@@ -9,8 +9,10 @@
 //!   twist, end scale and orientation are scx's laws; rails are its `Rails`), else
 //!   `scx_paths::sweep_point_path` (free-form paths; laws or rails through corners).
 //! - [`sweep_helix`]: `scx_make::screw` about the helix's axis.
-//! - [`loft`], [`loft_to_point`]: `scx_make::loft::loft` / `loft_to_point` (or their railed
-//!   forms) through the sections, which scx matches; every wall names the segments it runs over.
+//! - [`loft`], [`loft_to_point`]: `scx_make::loft::loft_piecewise` (no joins: each matched
+//!   piece skinned at its own parameter, solidcore's plain skin) / `loft_to_point`, or their
+//!   railed forms, through the sections, which scx matches; every wall names the segments it runs
+//!   over.
 //! - [`loft_regions`] with no holes is [`loft`]; [`loft_to_point_tangent`] is scx's dome.
 
 mod section;
@@ -596,10 +598,12 @@ pub(crate) fn loft(
             None => Vec::new(),
         };
         with_cx(|cx| {
-            let how = scx_make::loft::Loft::new();
             let made = if rails.is_empty() {
-                scx_make::loft::loft(&made_sections, &how, cx).map_err(|e| loft_refused("scx_make::loft::loft", e, sections.len()))?
+                // The sections carry no joins here: each matched piece skinned at its own
+                // parameter, as solidcore's plain skin (`smlib_sweeps::loft`) builds it.
+                scx_make::loft::loft_piecewise(&made_sections, cx).map_err(|e| loft_refused("scx_make::loft::loft_piecewise", e, sections.len()))?
             } else {
+                let how = scx_make::loft::Loft::new();
                 let given: Vec<(&Plane, &Loop2)> = sections.iter().map(|(p, l)| (p, l)).collect();
                 let tolerance = rail_tolerance(cx, &given).map_err(|e| loft_refused("scx_make::loft::loft_rails", e, sections.len()))?;
                 scx_make::loft::loft_rails(&made_sections, &how, &rails, rail_fit(fit), tolerance, cx)
