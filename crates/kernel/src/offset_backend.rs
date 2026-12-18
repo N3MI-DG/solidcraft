@@ -6,7 +6,7 @@
 
 use scx_brep::FaceId;
 use scx_num::units::Length;
-use scx_offset::{Join, OffsetError, OffsetFacesError, OffsetSurfaceError, OffsetUnsupported, Part, Thicken};
+use scx_offset::{Join, OffsetError, OffsetFacesError, OffsetSurfaceError, OffsetUnsupported, Part, Thicken, WallLimit};
 use solidcraft_values::Vec3;
 
 use crate::body::Body;
@@ -26,6 +26,8 @@ fn refused(op: &str, wall: Option<f64>, e: OffsetError) -> KernelError {
                  use a thinner or thicker wall, or move the feature ({e})"
             ))
         }
+        // scx PF5384: a face's offset folding past the wall is the pin's WallFolds.
+        OffsetError::WallTooThin { room, limit: WallLimit::Fold, .. } => KernelError::WallFolds { op: op.into(), largest: Some(room.mm()), at: None },
         OffsetError::WallTooThin { room, asked, .. } => KernelError::Invalid(format!(
             "{op}: a wall of {} mm does not fit: it leaves no room inside the body; the largest wall that fits is {} mm",
             mm(asked.mm()),
@@ -194,6 +196,10 @@ pub(crate) fn shell_cause(e: &OffsetError, thickness: f64) -> (&'static str, Opt
     match e {
         OffsetError::Collapses { short } => ("the wall's inner side closes up before it reaches that depth", Some(thickness - short)),
         // `room` is the bound, not a wall proved to build (#20781): the hint tries under it.
+        // scx PF5384: a fold names the face's bend, as the pin's WallFolds does (#20961)
+        OffsetError::WallTooThin { room, limit: WallLimit::Fold, .. } => {
+            ("the wall is thicker than a face curves, so the face's offset would fold there", Some(room.mm()))
+        }
         OffsetError::WallTooThin { room, .. } => ("it leaves no room inside the body", Some(room.mm())),
         // scx PF4420, the pin's causes. Every wall thinner than `below` keeps the bosses' insets
         // crossing; at `largest` two opposite faces' insets meet, so the hint tries under it.
