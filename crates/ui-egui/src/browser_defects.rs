@@ -14,10 +14,19 @@ use crate::ui_kit::StatusTip;
 pub(crate) fn body_tip(model: &Model, body: &ModelBody) -> Option<StatusTip> {
     let issues = import_defects::body_issues(model, body);
     let holes = body.display_holes();
-    if issues.is_empty() && holes.is_empty() {
+    // PF5448: drawing never makes the proved display, so a body with no sampled display is not
+    // drawn; its row says so.
+    let not_drawn = body.not_drawn(solidcraft_engine::doc::display_quality::current());
+    if issues.is_empty() && holes.is_empty() && !not_drawn {
         return None;
     }
-    let warning = if issues.is_empty() { tr!("browser.display_holes") } else { tr!("browser.defect_body") };
+    let warning = if !issues.is_empty() {
+        tr!("browser.defect_body")
+    } else if not_drawn {
+        tr!("browser.not_drawn")
+    } else {
+        tr!("browser.display_holes")
+    };
     let mut tip = tip(&body.name, warning.to_string(), &issues);
     with_holes(&mut tip, &holes);
     Some(tip)

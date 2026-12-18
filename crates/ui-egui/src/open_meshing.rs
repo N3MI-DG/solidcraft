@@ -760,7 +760,9 @@ fn warm_picks(b: &ModelBody) {
 /// Make the part `b` places (its mesh as the viewport draws it at display quality `q`) for the
 /// scenes that draw it as an instance ([`crate::viewport::warm_part`]).
 fn warm_part(b: &ModelBody, parts: &crate::viewport::WarmedParts, edges: bool, q: solidcraft_engine::doc::display_quality::DisplayQuality) {
-    let mesh = b.plan_mesh_in_place_at(q).unwrap_or_else(|| b.mesh_in_place()).0;
+    // Never the proved mesh (PF5448): a body with no plan, which isn't a mesh body, has no part
+    // to make.
+    let Some((mesh, _)) = b.plan_mesh_in_place_at(q).or_else(|| b.draws_own_triangles().then(|| b.mesh_in_place())) else { return };
     crate::viewport::warm_part(parts, &mesh, edges, Some(b));
 }
 

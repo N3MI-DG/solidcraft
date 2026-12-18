@@ -2095,15 +2095,12 @@ pub(crate) fn state_bounds(st: &ModelState) -> Aabb3 {
 }
 
 /// The box of the mesh a preview draws `body` with: the box it keeps when worked out, else its
-/// sampled display's ([`drawn_mesh`]), else [`ModelBody::mesh_bounds`].
+/// drawing mesh's ([`drawn_mesh`]). Never the proved mesh's (PF5448).
 fn drawn_bounds(body: &ModelBody) -> Aabb3 {
     if body.mesh_bounds_made() {
         return body.mesh_bounds();
     }
-    match body.sampled_display_at(solidcraft_engine::doc::display_quality::DisplayQuality::Normal) {
-        Some(sampled) => sampled.drawing_mesh().bounds(),
-        None => body.mesh_bounds(),
-    }
+    drawn_mesh(body).bounds()
 }
 
 /// The bodies of `st` by name, each the one [`ModelState::body`] finds, for a reader that asks
@@ -2305,16 +2302,19 @@ fn same(a: &Mesh, b: &Mesh) -> bool {
 }
 
 /// The mesh a preview draws `body` with, as the view draws a body (behaviour decisions 20 and
-/// 42): its sampled display at Normal quality, the reference mesh's tolerance, kept with the body
-/// so the view and a later preview reuse it; its reference mesh ([`ModelBody::mesh`]) where it
-/// has none (a placed copy, a mesh body). Every mesh a preview draws, compares (`same`,
+/// 42): its drawing mesh at Normal quality ([`ModelBody::drawing_mesh_at`]): its sampled display,
+/// kept with the body so the view and a later preview reuse it, a placed copy's its definition's
+/// moved, a mesh body's its own triangles. Every mesh a preview draws, compares (`same`,
 /// `new_faces`, the volume a cut takes), ghosts or outlines comes from here, so the meshes it
-/// sets side by side are made alike. Drawing only: picks and the model read the reference mesh.
-/// A helical sweep's proved mesh cost about 80 ms a turn (PF5397): dragging a coil's pitch
-/// lagged by a second.
+/// sets side by side are made alike. Drawing only: picks and the model read the reference mesh,
+/// which a preview never makes (PF5448): a body with no drawing mesh at any quality is not drawn
+/// (an empty mesh, logged with why). A helical sweep's proved mesh cost about 80 ms a turn
+/// (PF5397): dragging a coil's pitch lagged by a second.
 pub(crate) fn drawn_mesh(body: &ModelBody) -> Arc<Mesh> {
-    body.sampled_display_at(solidcraft_engine::doc::display_quality::DisplayQuality::Normal)
-        .map_or_else(|| body.mesh(), |sampled| Arc::clone(sampled.drawing_mesh()))
+    body.drawing_mesh_at(solidcraft_engine::doc::display_quality::DisplayQuality::Normal).unwrap_or_else(|why| {
+        log::warn!("{}: not drawn in the preview: {why}", body.name);
+        Arc::default()
+    })
 }
 
 /// The preview scene: changed and new bodies (new surface tinted) and, as a ghost, the old

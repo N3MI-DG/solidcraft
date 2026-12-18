@@ -1,0 +1,26 @@
+{
+  "en": {
+    "browser.not_drawn": "This part is not drawn: its display could not be made."
+  },
+  "ar": {
+    "browser.not_drawn": "هذا الجزء غير مرسوم: تعذّر إنشاء عرضه."
+  },
+  "de": {
+    "browser.not_drawn": "Dieses Teil wird nicht gezeichnet: Seine Darstellung konnte nicht erstellt werden."
+  },
+  "he": {
+    "browser.not_drawn": "חלק זה אינו מצויר: לא ניתן היה ליצור את התצוגה שלו."
+  },
+  "ja": {
+    "browser.not_drawn": "この部品は描画されていません: 表示を作成できませんでした。"
+  },
+  "ko": {
+    "browser.not_drawn": "이 부품은 그려지지 않았습니다: 표시를 만들 수 없었습니다."
+  },
+  "vi": {
+    "browser.not_drawn": "Chi tiết này không được vẽ: không thể tạo hình hiển thị của nó."
+  },
+  "zh": {
+    "browser.not_drawn": "此零件未绘制：无法生成其显示。"
+  }
+}

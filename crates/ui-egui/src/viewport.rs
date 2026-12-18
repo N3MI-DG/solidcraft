@@ -293,6 +293,10 @@ pub struct ViewportState {
     /// View-dependent display refinement (#1320): which bodies are drawn finer than the chosen
     /// display quality, and their refined plans.
     pub(crate) lod: std::sync::Mutex<crate::display_lod::Lod>,
+    /// The last mesh drawn of each body, by name ([`drawn_mesh`]): drawn again while its new
+    /// version has no sampled display to draw (PF5448: past its budget, or refused at every
+    /// quality), in place of its proved mesh, which drawing never makes.
+    last_drawn: std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<solidcraft_engine::geom::Mesh>>>,
     /// The view and model the refinement was last chosen for.
     lod_view: u64,
     /// Refinement waits for the camera to stop ([`REFINE_STILL_MS`]).
@@ -2408,9 +2412,24 @@ fn drawn_mesh(app: &SolveApp, b: &solidcraft_engine::doc::ModelBody) -> std::syn
     if let Some((_, mesh)) = refined(app, b) {
         return mesh;
     }
-    // The display plan's mesh, sampled (behaviour decision 42), at every quality; the reference
-    // mesh only for a body without a plan (a mesh body).
-    b.plan_mesh_at(crate::prefs::drawn_quality(app)).unwrap_or_else(|| b.mesh())
+    // The display plan's mesh, sampled (behaviour decision 42), at every quality; a mesh body's
+    // own triangles. Never the proved mesh (PF5448): a body with no sampled display (past its
+    // budget, or refused at every quality) is drawn as it was last drawn, else not drawn (its
+    // Browser row says so, [`crate::browser_defects`]).
+    let q = crate::prefs::drawn_quality(app);
+    let drawn = b.plan_mesh_at(q).or_else(|| b.drawing_mesh_made(q));
+    let Ok(mut last) = app.viewport.last_drawn.lock() else {
+        return drawn.unwrap_or_default();
+    };
+    match drawn {
+        Some(mesh) => {
+            if last.get(&b.name).is_none_or(|was| !std::sync::Arc::ptr_eq(was, &mesh)) {
+                last.insert(b.name.clone(), mesh.clone());
+            }
+            mesh
+        }
+        None => last.get(&b.name).cloned().unwrap_or_default(),
+    }
 }
 
 /// [`thickness_of`], for the tests of [`crate::thickness_job`].
@@ -3760,7 +3779,8 @@ fn make_shared_edges(mesh: &solidcraft_engine::geom::Mesh) -> std::sync::Arc<cra
 }
 
 /// The shared mesh `b`'s faces are drawn from and the move that places it ([`drawn_mesh`]
-/// without making the moved copy); `None` for a body drawn finer than its display quality.
+/// without making the moved copy); `None` for a body drawn finer than its display quality, or
+/// with no display plan (not drawn, or drawn as it was last).
 fn shared_mesh(
     app: &SolveApp,
     b: &solidcraft_engine::doc::ModelBody,
@@ -3772,9 +3792,10 @@ fn shared_mesh(
         return None;
     }
     // The display plan's mesh, sampled (behaviour decision 42), at every quality: the reference
-    // mesh, proved for the model, is not drawn.
+    // mesh, proved for the model, is not drawn, but a mesh body's own triangles are. A body with
+    // no plan has none to share: [`drawn_mesh`] draws it (PF5448).
     let q = crate::prefs::drawn_quality(app);
-    Some(b.plan_mesh_in_place_at(q).unwrap_or_else(|| b.mesh_in_place()))
+    b.plan_mesh_in_place_at(q).or_else(|| b.draws_own_triangles().then(|| b.mesh_in_place()))
 }
 
 /// Build the model scene (whose key is `key`) and hand it to the renderer, keeping it to fill in

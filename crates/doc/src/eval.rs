@@ -939,7 +939,7 @@ impl ModelBody {
                     let plan = self.display_plan_at(q)?;
                     // The sampled display's plan (behaviour decision 42): its own mesh, never the
                     // proved reference mesh.
-                    if let Some(sampled) = placed_mesh::sampled_plan_mesh(&self.sampled, q, &plan) {
+                    if let Some(sampled) = placed_mesh::sampled_plan_mesh(&self.sampled, &plan) {
                         return Some(sampled);
                     }
                     // The reference mesh is `self.body.mesh(t)` at `t` = (display_tol,

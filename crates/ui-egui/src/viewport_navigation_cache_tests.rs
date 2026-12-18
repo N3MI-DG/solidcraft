@@ -854,11 +854,12 @@ fn the_display_is_sampled_and_its_row_ends_without_proving_whether_or_not_geomet
 
 /// Behaviour decision 37: a body whose sampled display does not end within its budget (held here
 /// for good, as scx was stuck on one) holds back neither the picture nor the meshing row: it is
-/// drawn once its proved display is made, the other body is drawn from its sampled display, and
+/// not drawn, and never drawn proved (PF5448: drawing never makes the proved display; its Browser
+/// row says it is not drawn), the other body is drawn from its sampled display, and
 /// both of the row's counts reach the end while the stuck one still runs. Its worker is counted
 /// while it runs, and no more are started past the limit.
 #[test]
-fn a_body_whose_sampled_display_takes_past_its_budget_is_drawn_proved() {
+fn a_body_whose_sampled_display_takes_past_its_budget_is_not_drawn_proved() {
     let mut app = sampled_first_app();
     let world = crate::open_meshing::session_world(&app.session);
     let q = crate::prefs::drawn_quality(&app);
@@ -878,9 +879,11 @@ fn a_body_whose_sampled_display_takes_past_its_budget_is_drawn_proved() {
     assert!(last.0 >= first.0 && last == (4, 4), "the row went to its end: {first:?} -> {last:?}");
     assert!(block.sampled_display_made(q).is_some(), "the other body drawn from its sampled display");
     assert!(sphere.sampled_display_made(q).is_none(), "the stuck one never kept one");
-    // Drawn from its proved display. The row ends once every body is drawn for good, before the
-    // reference mesh picks read is made (decision 42), so the reference mesh is not asked here.
-    assert!(sphere.plan_mesh_in_place_made(q), "it is drawn proved");
+    // Not drawn from its proved display (PF5448): no plan mesh is made for drawing, and the body
+    // is noted as not drawn. The row ends once every body is done, before the reference mesh
+    // picks read is made (decision 42), so the reference mesh is not asked here.
+    assert!(sphere.plan_mesh_in_place_at(q).is_none(), "it is not drawn proved");
+    assert!(sphere.not_drawn(q), "noted as not drawn");
     // Past its budget the stuck worker is left running, and counted.
     let began = std::time::Instant::now();
     while solidcraft_engine::doc::abandoned_sampled_displays() == before {

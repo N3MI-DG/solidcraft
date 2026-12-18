@@ -219,7 +219,7 @@ impl PlacedMesh {
         let source = cell
             .get_or_init(|| {
                 let plan = definition_plan(&self.body, &self.sampled, self.plans.get(q.index())?, q, name)?;
-                plan_mesh_of(&self.body, &self.sampled, q, &plan)
+                plan_mesh_of(&self.body, &self.sampled, &plan)
             })
             .clone()?;
         Some((source, self.transform))
@@ -300,7 +300,8 @@ pub enum SampledWithin {
     Made(kernel::SampledDisplay),
     /// The body has none (a placed copy, a mesh body, or the kernel refused it).
     None,
-    /// Not made within the budget: draw the body from its proved display.
+    /// Not made within the budget, now or on its one try: the body keeps the last picture drawn
+    /// of it, and is never drawn from its proved display (PF5448).
     OverBudget,
     /// Not tried: [`MAX_ABANDONED`] sampled displays past their budget still run.
     Busy,
@@ -331,6 +332,12 @@ fn sampled_at(
     budget: std::time::Duration,
 ) -> SampledWithin {
     let Some(cell) = cells.get(q.index()) else { return SampledWithin::None };
+    // Not tried, and nothing kept, while MAX_ABANDONED run: a later ask tries it (PF5448: a body
+    // is drawn from nothing but its sampled display, so a kept "none" would never be drawn).
+    #[cfg(not(target_arch = "wasm32"))]
+    if cell.get().is_none() && abandoned_sampled_displays() >= MAX_ABANDONED {
+        return SampledWithin::Busy;
+    }
     let mut tried = None;
     let made = cell
         .get_or_init(|| {
@@ -347,11 +354,37 @@ fn sampled_at(
                 SampledWithin::Made(made) => Some(made.clone()),
                 SampledWithin::None | SampledWithin::OverBudget | SampledWithin::Busy => None,
             };
+            past_budget(Arc::as_ptr(cells) as usize, q, matches!(outcome, SampledWithin::OverBudget));
             tried = Some(outcome);
             made
         })
         .clone();
-    tried.unwrap_or_else(|| made.map_or(SampledWithin::None, SampledWithin::Made))
+    // A kept "none" answers as the try it came of: past its budget, or refused.
+    tried.unwrap_or_else(|| match made {
+        Some(made) => SampledWithin::Made(made),
+        None if was_past_budget(Arc::as_ptr(cells) as usize, q) => SampledWithin::OverBudget,
+        None => SampledWithin::None,
+    })
+}
+
+/// The sampled cells (by address) and qualities whose one try took past its budget
+/// ([`sampled_at`]): a body past its budget keeps the last picture drawn of it, where one the
+/// kernel refuses is asked for at a coarser quality (PF5448). Each try at a cell sets or clears
+/// its entry before the cell is filled, and the entry is read only once the cell is filled, so
+/// an address a dropped body's cells had and a new body's reuse is never misread.
+static PAST_BUDGET: std::sync::Mutex<Vec<(usize, usize)>> = std::sync::Mutex::new(Vec::new());
+
+fn past_budget(cells: usize, q: crate::display_quality::DisplayQuality, past: bool) {
+    if let Ok(mut set) = PAST_BUDGET.lock() {
+        set.retain(|&e| e != (cells, q.index()));
+        if past {
+            set.push((cells, q.index()));
+        }
+    }
+}
+
+fn was_past_budget(cells: usize, q: crate::display_quality::DisplayQuality) -> bool {
+    PAST_BUDGET.lock().is_ok_and(|set| set.contains(&(cells, q.index())))
 }
 
 /// The refinement steps of a body whose sampled display failed or took past its budget, by
@@ -559,6 +592,79 @@ impl ModelBody {
         .clone()
     }
 
+    /// The mesh a viewport or preview draws this body with at display quality `q` (PF5448:
+    /// drawing never makes the proved mesh, which is only for certified export and picks): its
+    /// sampled display's drawing mesh at `q`, else at the coarser qualities in turn, made now in
+    /// the body's cells with no budget (a worker's ask: the preview's job). A rigidly placed copy
+    /// is drawn from its definition's sampled display, moved. A body that draws its own triangles
+    /// (a mesh body: they are the data) is drawn from them ([`ModelBody::mesh`]). `Err` says why
+    /// it is not drawn: the caller draws its outline or nothing and notes it, never the proved
+    /// mesh in its place.
+    pub fn drawing_mesh_at(&self, q: crate::display_quality::DisplayQuality) -> Result<Arc<Mesh>, String> {
+        let (body, cells) = self.drawing_source();
+        if draws_own_triangles(body) {
+            return Ok(self.mesh());
+        }
+        let made = sampled_or_coarser(&self.name, q, |level| {
+            let Some(cell) = cells.get(level.index()) else { return SampledWithin::None };
+            let made = cell.get_or_init(|| {
+                let t = solidcraft_kernel::MeshTolerance { chord: level.chord(body.size()), angle: Some(level.angle()) };
+                match body.sampled_display(&t) {
+                    Ok(sampled) => Some(sampled),
+                    Err(e) => {
+                        log::debug!("{}: no sampled display mesh at {level:?} quality ({e})", self.name);
+                        None
+                    }
+                }
+            });
+            made.clone().map_or(SampledWithin::None, SampledWithin::Made)
+        })?;
+        Ok(self.placed_drawing(made.drawing_mesh()))
+    }
+
+    /// [`ModelBody::drawing_mesh_at`] if what it draws is made already, at `q` or a coarser
+    /// quality: asking never makes a sampled display (the window thread's ask). A body that draws
+    /// its own triangles is drawn from them, as before ([`ModelBody::mesh`]).
+    pub fn drawing_mesh_made(&self, q: crate::display_quality::DisplayQuality) -> Option<Arc<Mesh>> {
+        let (body, cells) = self.drawing_source();
+        if draws_own_triangles(body) {
+            return Some(self.mesh());
+        }
+        let coarser = crate::display_quality::DisplayQuality::ALL[..q.index()].iter().rev();
+        let made = std::iter::once(&q).chain(coarser).find_map(|level| cells.get(level.index())?.get()?.clone())?;
+        Some(self.placed_drawing(made.drawing_mesh()))
+    }
+
+    /// Whether this body is not drawn at display quality `q` (PF5448): its sampled display at `q`
+    /// was tried and not made (past its budget, or refused) and none is made at a coarser
+    /// quality, and drawing never makes its proved display in its place. Asking makes nothing.
+    pub fn not_drawn(&self, q: crate::display_quality::DisplayQuality) -> bool {
+        let (body, cells) = self.drawing_source();
+        !draws_own_triangles(body) && cells.get(q.index()).and_then(OnceLock::get).is_some_and(Option::is_none) && self.drawing_mesh_made(q).is_none()
+    }
+
+    /// Whether this body draws its own triangles rather than a sampled display (a mesh body,
+    /// one another kernel holds, a display copy): only these are drawn from their mesh.
+    pub fn draws_own_triangles(&self) -> bool {
+        draws_own_triangles(self.drawing_source().0)
+    }
+
+    /// The body a drawing mesh is made of and its sampled cells: a placed copy's definition's.
+    fn drawing_source(&self) -> (&Body, &SampledCells) {
+        match self.mesh_placement.as_deref() {
+            Some(placed) => (&placed.body, &placed.sampled),
+            None => (&self.body, &self.sampled),
+        }
+    }
+
+    /// `source`, a drawing mesh of [`ModelBody::drawing_source`], in this body's place.
+    fn placed_drawing(&self, source: &Arc<Mesh>) -> Arc<Mesh> {
+        match self.mesh_placement.as_deref() {
+            Some(placed) => Arc::new(placed.moved(source)),
+            None => Arc::clone(source),
+        }
+    }
+
     /// [`ModelBody::sampled_display_at`] given at most `budget` to be made (behaviour decision
     /// 37): made on a worker thread of its own, and kept as `sampled_display_at` keeps it when it
     /// is made in time. Past the budget the work is asked to stop and left to end on its own,
@@ -644,8 +750,13 @@ impl ModelBody {
 
 /// The display plan of a definition `body` at quality `q`, made once in `cell`: its sampled
 /// display's plan (behaviour decision 42, made once in its cell of `sampled`, within
-/// [`SAMPLED_BUDGET`]), or for a body that has none, or whose sampled display takes past its
-/// budget, its proved plan (decision 37), logged where it is made.
+/// [`SAMPLED_BUDGET`]). Drawing never makes the proved plan (PF5448): a sampled display the kernel
+/// refuses is asked for at the coarser qualities, coarsest last ([`sampled_or_coarser`]); one past
+/// its budget, or refused at every quality, leaves the body with no plan (`None`, logged), and
+/// the viewport keeps the last picture it drew of it, or notes it as not drawn. While
+/// [`MAX_ABANDONED`] sampled displays past their budget still run nothing is kept, so a later ask
+/// tries again. Only a body that draws its own triangles ([`draws_own_triangles`]: a mesh body,
+/// one another kernel holds, a display copy) is planned from what it has.
 pub(super) fn definition_plan(
     body: &Body,
     sampled: &SampledCells,
@@ -653,10 +764,10 @@ pub(super) fn definition_plan(
     q: crate::display_quality::DisplayQuality,
     name: &str,
 ) -> Option<Arc<TessPlan>> {
-    cell.get_or_init(|| {
-        if let SampledWithin::Made(made) = sampled_at(body, sampled, (name, name), q, SAMPLED_BUDGET) {
-            return Some(Arc::clone(made.drawing_plan()));
-        }
+    if let Some(plan) = cell.get() {
+        return plan.clone();
+    }
+    let plan = if draws_own_triangles(body) {
         // Shared: an imported part keeps the plan its import's check made at Normal quality
         // ([`solidcraft_kernel::Body::keeping_plans`]), which this takes rather than planning
         // again.
@@ -667,21 +778,76 @@ pub(super) fn definition_plan(
                 None
             }
         }
-    })
-    .clone()
+    } else {
+        match sampled_at(body, sampled, (name, name), q, SAMPLED_BUDGET) {
+            SampledWithin::Made(made) => Some(Arc::clone(made.drawing_plan())),
+            // Not tried: nothing kept, so a later ask tries it.
+            SampledWithin::Busy => return None,
+            SampledWithin::OverBudget => {
+                log::warn!("{name}: not drawn: its sampled display took past its budget; its proved display is not made for drawing");
+                None
+            }
+            SampledWithin::None => match sampled_or_coarser(name, q, |level| sampled_at(body, sampled, (name, name), level, SAMPLED_BUDGET)) {
+                Ok(made) => Some(Arc::clone(made.drawing_plan())),
+                Err(why) => {
+                    log::warn!("{name}: not drawn: {why}");
+                    None
+                }
+            },
+        }
+    };
+    cell.get_or_init(|| plan).clone()
 }
 
-/// The sampled display's mesh at quality `q` when `plan` is that display's plan
-/// ([`definition_plan`]); `None` for a proved plan.
-pub(super) fn sampled_plan_mesh(sampled: &SampledCells, q: crate::display_quality::DisplayQuality, plan: &Arc<TessPlan>) -> Option<Arc<Mesh>> {
-    let made = sampled.get(q.index())?.get()?.as_ref()?;
-    Arc::ptr_eq(made.drawing_plan(), plan).then(|| Arc::clone(made.drawing_mesh()))
+/// Whether `body` draws its own triangles rather than a sampled display: a mesh body (its
+/// triangles are the data), one another kernel holds and draws, or a display copy of another
+/// body. The kernel has no sampled display for these ([`kernel::Body::sampled_display`]).
+pub(super) fn draws_own_triangles(body: &Body) -> bool {
+    body.is_mesh() || body.held_elsewhere() || body.display_share().is_some()
+}
+
+/// The sampled display of a B-rep `body` at quality `q`, else at each coarser quality in turn
+/// (PF5448: a body the kernel samples at no quality is not drawn, and never drawn proved in its
+/// place). `make` makes (or finds) it at a quality, in that quality's cell of `cells`.
+pub(super) fn sampled_or_coarser(
+    name: &str,
+    q: crate::display_quality::DisplayQuality,
+    make: impl Fn(crate::display_quality::DisplayQuality) -> SampledWithin,
+) -> Result<kernel::SampledDisplay, String> {
+    let coarser = crate::display_quality::DisplayQuality::ALL[..q.index()].iter().rev();
+    let mut why = "its sampled display was not made".to_string();
+    for &level in std::iter::once(&q).chain(coarser) {
+        match make(level) {
+            SampledWithin::Made(made) => {
+                if level != q {
+                    log::info!("{name}: drawn from its sampled display at {level:?} quality: at {q:?} it was not made");
+                }
+                return Ok(made);
+            }
+            SampledWithin::None => {}
+            SampledWithin::OverBudget => return Err(format!("its sampled display at {level:?} quality took past its budget")),
+            SampledWithin::Busy => {
+                why = "its sampled display is waiting for others past their budget".to_string();
+                break;
+            }
+        }
+    }
+    Err(why)
+}
+
+/// The sampled display's mesh when `plan` is that display's plan ([`definition_plan`]); `None`
+/// for a proved plan.
+pub(super) fn sampled_plan_mesh(sampled: &SampledCells, plan: &Arc<TessPlan>) -> Option<Arc<Mesh>> {
+    // Searched at every quality: a plan drawn at `q` may be a coarser quality's sampled display
+    // ([`definition_plan`]).
+    let made = sampled.iter().filter_map(|cell| cell.get()?.as_ref()).find(|made| Arc::ptr_eq(made.drawing_plan(), plan))?;
+    Some(Arc::clone(made.drawing_mesh()))
 }
 
 /// The mesh of `plan`, `body`'s display plan at quality `q`: its sampled display's mesh when it
 /// is that display's plan, else the plan evaluated.
-pub(super) fn plan_mesh_of(body: &Body, sampled: &SampledCells, q: crate::display_quality::DisplayQuality, plan: &Arc<TessPlan>) -> Option<Arc<Mesh>> {
-    sampled_plan_mesh(sampled, q, plan).or_else(|| body.mesh_of(plan).ok().map(Arc::new))
+pub(super) fn plan_mesh_of(body: &Body, sampled: &SampledCells, plan: &Arc<TessPlan>) -> Option<Arc<Mesh>> {
+    sampled_plan_mesh(sampled, plan).or_else(|| body.mesh_of(plan).ok().map(Arc::new))
 }
 
 /// The reference mesh of a definition `body` at `tolerance`, made once in `mesh`: proved, as the
@@ -1263,16 +1429,22 @@ mod tests {
         assert_eq!(left, MAX_ABANDONED - before.min(MAX_ABANDONED), "{outcomes:?}");
         assert!(matches!(outcomes.last(), Some(SampledWithin::Busy)), "none started past the limit: {outcomes:?}");
         assert_eq!(abandoned_sampled_displays(), MAX_ABANDONED);
-        // A body past its budget has none from then on: it is drawn proved (decisions 37 and 42),
-        // and asked again it answers at once rather than wait out another budget.
+        // A body past its budget has none from then on, and asked again it answers at once
+        // rather than wait out another budget. It is not drawn: drawing never makes its proved
+        // plan in its place (PF5448).
         for (b, outcome) in stuck.iter().zip(&outcomes) {
             if matches!(outcome, SampledWithin::OverBudget) {
                 let began = std::time::Instant::now();
-                assert!(matches!(b.sampled_display_within(q, std::time::Duration::from_secs(120)), SampledWithin::None));
+                assert!(matches!(b.sampled_display_within(q, std::time::Duration::from_secs(120)), SampledWithin::OverBudget));
                 assert!(began.elapsed() < std::time::Duration::from_secs(60), "answered without waiting");
-                assert!(b.display_plan_at(q).is_some(), "drawn from its proved plan");
+                assert!(b.display_plan_at(q).is_none(), "no plan: not drawn");
+                assert!(b.not_drawn(q) && b.drawing_mesh_made(q).is_none(), "noted as not drawn");
+                assert_eq!(b.body.display_plans_made().0, 0, "nothing proved for drawing");
             }
         }
+        // One not started while MAX_ABANDONED ran kept nothing: asked again, it is made.
+        let busy = stuck.last().unwrap();
+        assert!(busy.sampled_display_made(q).is_none() && !busy.not_drawn(q), "nothing kept for the one not tried");
         drop(held);
         let began = std::time::Instant::now();
         while abandoned_sampled_displays() > before {
@@ -1280,6 +1452,8 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert!(stuck.iter().all(|b| b.sampled_display_made(q).is_none()), "nothing made late is kept");
+        assert!(busy.display_plan_at(q).is_some(), "tried once the others ended");
+        assert_eq!(busy.body.display_plans_made().0, 0, "from its sampled display");
     }
 
     /// Behaviour decision 45 (scx PF3866: a proved plan at a fine refinement never returned): a
@@ -1323,14 +1497,60 @@ mod tests {
         let changed = ModelBody::new("Corner".into(), kernel::sphere(Vec3::ZERO, 7.).unwrap(), 1);
         assert!(changed.refined_within(q, 2, generous).is_some(), "a changed body is refined again");
         assert_eq!(changed.body.display_plans_made(), (0, 1), "from its sampled display");
-        // A first display past its budget is still drawn proved.
+        // A first display past its budget is not drawn, and never drawn proved (PF5448).
         let first = ModelBody::new("First".into(), kernel::sphere(Vec3::ZERO, 5.).unwrap(), 1);
         let held = hold_sampled_display_for_tests(&first);
         assert!(matches!(first.sampled_display_within(q, budget), SampledWithin::OverBudget));
         drop(held);
         let_go();
-        assert!(first.display_plan_at(q).is_some(), "drawn");
-        assert_eq!(first.body.display_plans_made().0, 1, "from its proved plan");
+        assert!(first.display_plan_at(q).is_none() && first.not_drawn(q), "not drawn");
+        assert_eq!(first.body.display_plans_made().0, 0, "nothing proved for drawing");
+    }
+
+    /// PF5448: a rigidly placed copy is drawn from its definition's sampled display, moved (the
+    /// preview drew it from its proved reference mesh), and drawing it makes nothing proved.
+    #[test]
+    fn a_placed_copy_is_drawn_from_its_definitions_sampled_display_moved() {
+        use crate::display_quality::DisplayQuality;
+        let q = DisplayQuality::Normal;
+        let source = ModelBody::new("Part".into(), kernel::cylinder(Vec3::ZERO, Vec3::Z, 2., 8.).unwrap(), 1);
+        let m = crate::rigid(Vec3::new(10., 20., 30.), Vec3::ZERO, Vec3::Z, 0.7);
+        let mut copy = ModelBody::new("Copy".into(), kernel::transform_matrix(&source.body, m).unwrap(), 1);
+        copy.mesh_placement = Some(Arc::new(PlacedMesh::new(&source, &m).unwrap()));
+        assert!(copy.drawing_mesh_made(q).is_none(), "nothing made by asking");
+        let drawn = copy.drawing_mesh_at(q).unwrap();
+        let sampled = source.sampled_display_made(q).expect("made in the definition's cell, once for every copy");
+        let own = sampled.drawing_mesh();
+        assert_eq!(drawn.triangles, own.triangles, "its definition's triangles");
+        assert_eq!(drawn.positions.len(), own.positions.len());
+        for (a, b) in own.positions.iter().zip(&drawn.positions) {
+            assert!(crate::apply_point(&m, *a).dist(*b) < 1e-9, "moved by the placement");
+        }
+        assert_eq!(copy.drawing_mesh_made(q).unwrap().triangles, drawn.triangles, "found made");
+        let placed = copy.mesh_placement.as_deref().unwrap();
+        assert!(!placed.mesh_made() && copy.cached_mesh().is_none(), "no reference mesh made");
+        assert_eq!(source.body.display_plans_made().0, 0, "nothing proved");
+        assert!(!copy.not_drawn(q));
+    }
+
+    /// PF5448: a sampled display not made at a quality is asked for at each coarser one in turn,
+    /// coarsest last, and the first made is drawn; one past its budget, or none made at any, is
+    /// not drawn, with why.
+    #[test]
+    fn a_refused_sampled_display_is_asked_for_coarser() {
+        use crate::display_quality::DisplayQuality;
+        let made = kernel::sphere(Vec3::ZERO, 3.).unwrap().sampled_display(&kernel::MeshTolerance { chord: 0.05, angle: None }).unwrap();
+        let asked = std::sync::Mutex::new(Vec::new());
+        let only_coarse = |level: DisplayQuality| {
+            asked.lock().unwrap().push(level);
+            if level == DisplayQuality::Coarse { SampledWithin::Made(made.clone()) } else { SampledWithin::None }
+        };
+        let got = sampled_or_coarser("Ball", DisplayQuality::Fine, only_coarse).unwrap();
+        assert!(Arc::ptr_eq(got.drawing_mesh(), made.drawing_mesh()));
+        assert_eq!(*asked.lock().unwrap(), [DisplayQuality::Fine, DisplayQuality::Normal, DisplayQuality::Coarse]);
+        assert!(sampled_or_coarser("Ball", DisplayQuality::Ultra, |_| SampledWithin::None).unwrap_err().contains("not made"));
+        let over = sampled_or_coarser("Ball", DisplayQuality::Normal, |_| SampledWithin::OverBudget).unwrap_err();
+        assert!(over.contains("budget"), "{over}");
     }
 
     /// #3745: a highlight never waits for a body's plan mesh: the first ask starts it on a
