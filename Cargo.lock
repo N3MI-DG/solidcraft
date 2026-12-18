@@ -7601,9 +7601,11 @@ dependencies = [
 name = "solidcraft-feature-frames"
 version = "0.67.1"
 dependencies = [
+ "scx-num",
  "serde",
  "serde_json",
  "serde_with",
+ "solidcraft-geom",
  "solidcraft-kernel",
  "solidcraft-kernel-api",
  "solidcraft-math",

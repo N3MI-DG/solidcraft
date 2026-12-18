@@ -964,6 +964,7 @@ mod tests {
                 matching: None,
                 symmetry: None,
                 hierarchy: None,
+                frozen: Default::default(),
             };
             let mut app = SolveApp::new(Default::default(), Default::default());
             app.session.forms_prototype = Some(Box::new(solidcraft_engine::forms_prototype::Form::from_definition(definition, 1, None).unwrap()));
@@ -1557,6 +1558,7 @@ mod tests {
                 matching: None,
                 symmetry: None,
                 hierarchy: None,
+                frozen: Default::default(),
             };
             let computed = compute_with_body(definition.clone(), 0.05).unwrap();
             let SelectionGuides::Subdivision(curves) = &computed.exact.guides else { panic!("{kind}: {:?}", computed.exact.guides) };
@@ -1638,6 +1640,7 @@ mod tests {
             profile: None,
             matching: None,
             symmetry: None,
+            frozen: Default::default(),
         };
         let computed = compute_with_body(definition.clone(), 0.05).unwrap();
         assert_eq!(*computed.exact.definition, definition);
@@ -2255,6 +2258,7 @@ mod tests {
             parameters,
             symmetry: None,
             hierarchy: None,
+            frozen: Default::default(),
         };
         let Computed { mesh, report, .. } = compute_with_body(definition, 0.05).unwrap();
         assert_eq!(report.patches, 6);

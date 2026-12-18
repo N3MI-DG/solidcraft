@@ -122,6 +122,10 @@ crates/feature-forms/src/symmetry.rs:PARTNER_TOLERANCE tolerance
 crates/feature-frames/src/frames_route.rs:FRAME_VERTICAL_TOLERANCE tolerance
 crates/feature-frames/src/gusset.rs:EXTENT_TOLERANCE tolerance
 crates/feature-frames/src/joint_plate.rs:ARC_TOLERANCE tolerance
+# main c14 (#31855 Joint Plate, main's own): the 0.5 mm reach a member's line may pass from J, a layout rule value.
+crates/feature-frames/src/joint_plate.rs:MEET_TOLERANCE tolerance
+# main c14 (#31855 Joint Plate, main's own): the plate and packer extrusion's 1e-7 mm tolerance; to take from the kernel.
+crates/feature-frames/src/ops/frame_joint_plate.rs:EXTRUDE_TOLERANCE tolerance
 crates/feature-frames/src/plate_layout.rs:EPS tolerance
 crates/feature-frames/src/prism_member.rs:FRAME_TOLERANCE tolerance
 crates/feature-frames/src/sweep_member.rs:PARTS_TOLERANCE tolerance

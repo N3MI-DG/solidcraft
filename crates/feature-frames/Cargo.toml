@@ -15,9 +15,12 @@ serde_with = { workspace = true }
 thiserror = { workspace = true }
 solidcraft-kernel = { workspace = true }
 solidcraft-kernel-api = { workspace = true }
+solidcraft-geom = { workspace = true }
 solidcraft-math = { workspace = true }
 solidcraft-values = { workspace = true }
 serde = { workspace = true }
+# scx's measures under plate_layout's line and point tests (2026-12-17 rule: wrap scx, don't copy).
+scx-num = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
