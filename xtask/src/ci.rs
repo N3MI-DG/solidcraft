@@ -63,7 +63,7 @@ pub const PATH_GATES: &[Gate] = &[
 
 /// The checks every run makes, in order, for the report.
 const ALWAYS: &str = "fmt --check, assets, icons, licences --check, lists, skills, layers, shared, ui-containers, ui-modules, \
-mesh-decisions, app-geometry, math-api, maths-copies, maths-signatures, ui-text-ids, clippy -D warnings, tests with the wasm check, web-offline-test (when Chrome is installed)";
+mesh-decisions, app-geometry, math-api, maths-copies, maths-signatures, drawn-samplers, ui-text-ids, clippy -D warnings, tests with the wasm check, web-offline-test (when Chrome is installed)";
 
 #[derive(Debug, Default, PartialEq)]
 struct Options {
@@ -290,6 +290,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
     p.step("math-api", || crate::math_api::run(root, &[]))?;
     p.step("maths-copies", || crate::maths_copies::run(root, &[]))?;
     p.step("maths-signatures", || crate::maths_signatures::run(root, &[]))?;
+    p.step("drawn-samplers", || crate::drawn_samplers::run(root, &[]))?;
     p.step("ui-text-ids", || crate::ui_text_ids::run(root, &base))?;
     let (c, what) = crate::clippy_workspace();
     p.step("clippy -D warnings", || crate::run(c, what))?;
