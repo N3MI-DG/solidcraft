@@ -5,7 +5,10 @@
 //! app-geometry` finds them, but the scx adapter ([`crate::layers::SCX_ADAPTER_PACKAGES`]), which may use any
 //! scx crate and wraps scx items under their own names) has a name [`NAMES`] lists, unless
 //! [`ALLOW`] names that definition. [`ALLOW`] holds today's copies and only shrinks: a listed
-//! copy that is gone fails until its line goes.
+//! copy that is gone fails until its line goes. A wrapper, a function whose body (or a type whose
+//! definition) names a path into scx or the scx adapter, is not a copy and is not graded; a
+//! same-name item that is other maths is listed in [`NOT_COPIES`] with its reason (architecture
+//! audit c13, 7.4). Methods and copies under other names: `cargo xtask maths-signatures`.
 //!
 //! [`NAMES`] lines are `<name> <scx home>`: the name a copy goes by and the scx item it copies, as
 //! `<path under ../scx/crates>:<item>`. Each home must be in a base crate and define that item, so
@@ -25,6 +28,93 @@ pub const NAMES: &str = "xtask/maths-names.txt";
 pub const ALLOW: &str = "xtask/maths-copies.txt";
 /// Where the homes in [`NAMES`] are, relative to the workspace root: scx's crates.
 pub const SCX_CRATES: &str = "../scx/crates";
+/// Definitions named or shaped like scx maths that are other maths (a same-name collision, a
+/// command), one a line: `<path>:<scope> <reason>`. Both this check and `cargo xtask
+/// maths-signatures` pass what it lists (architecture audit c13, 7.4).
+pub const NOT_COPIES: &str = "xtask/maths-not-copies.txt";
+
+/// The sites [`NOT_COPIES`] lists: sorted, each once, each with its reason.
+pub(crate) fn not_copies(text: &str) -> Result<Vec<&str>, String> {
+    Ok(crate::kernel_cases::known_failing(text).map_err(|e| format!("{NOT_COPIES}: {e}"))?.into_iter().map(|(s, _)| s).collect())
+}
+
+/// Whether a path's first segment reaches scx: an `scx_*` crate or the scx adapter's packages.
+fn scx_root(first: &str) -> bool {
+    first.starts_with("scx_") || first == "solidcraft_kernel" || first == "solidcraft_kernel_services"
+}
+
+/// The names a file's `use` items bring in from scx ([`scx_root`]): each leaf, or its rename, and
+/// the rename of a crate root (`use solidcraft_kernel as kernel`).
+pub(crate) fn scx_uses(file: &syn::File) -> BTreeSet<String> {
+    fn walk(tree: &syn::UseTree, from_scx: bool, out: &mut BTreeSet<String>) {
+        match tree {
+            syn::UseTree::Path(p) => walk(&p.tree, from_scx || scx_root(&p.ident.to_string()), out),
+            syn::UseTree::Name(n) if from_scx => {
+                out.insert(n.ident.to_string());
+            }
+            syn::UseTree::Rename(r) if from_scx || scx_root(&r.ident.to_string()) => {
+                out.insert(r.rename.to_string());
+            }
+            syn::UseTree::Group(g) => g.items.iter().for_each(|t| walk(t, from_scx, out)),
+            _ => {}
+        }
+    }
+    struct Uses(BTreeSet<String>);
+    impl<'ast> Visit<'ast> for Uses {
+        fn visit_item_use(&mut self, u: &'ast syn::ItemUse) {
+            walk(&u.tree, false, &mut self.0);
+        }
+    }
+    let mut u = Uses(BTreeSet::new());
+    u.visit_file(file);
+    u.0
+}
+
+/// Whether `node` names a path into scx ([`scx_root`]) or one of the file's scx `uses`: a wrapper
+/// that calls its scx home, not a copy of it.
+pub(crate) fn calls_scx<'ast, T: ScxVisitable<'ast>>(node: &'ast T, uses: &BTreeSet<String>) -> bool {
+    struct V<'u> {
+        uses: &'u BTreeSet<String>,
+        hit: bool,
+    }
+    impl<'ast> Visit<'ast> for V<'_> {
+        fn visit_path(&mut self, p: &'ast syn::Path) {
+            if let Some(first) = p.segments.first() {
+                let id = first.ident.to_string();
+                if scx_root(&id) || self.uses.contains(&id) {
+                    self.hit = true;
+                }
+            }
+            visit::visit_path(self, p);
+        }
+        fn visit_macro(&mut self, m: &'ast syn::Macro) {
+            // A macro's arguments are tokens: look for a path in them.
+            let tokens = m.tokens.to_string();
+            if tokens.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|w| scx_root(w) || self.uses.contains(w)) {
+                self.hit = true;
+            }
+            visit::visit_macro(self, m);
+        }
+    }
+    let mut v = V { uses, hit: false };
+    node.visit_with(&mut v);
+    v.hit
+}
+
+/// What [`calls_scx`] reads: a function body or a type definition.
+pub(crate) trait ScxVisitable<'ast> {
+    fn visit_with<V: Visit<'ast>>(&'ast self, v: &mut V);
+}
+impl<'ast> ScxVisitable<'ast> for syn::Block {
+    fn visit_with<V: Visit<'ast>>(&'ast self, v: &mut V) {
+        v.visit_block(self);
+    }
+}
+impl<'ast> ScxVisitable<'ast> for syn::Item {
+    fn visit_with<V: Visit<'ast>>(&'ast self, v: &mut V) {
+        v.visit_item(self);
+    }
+}
 
 /// `(name, home file, home item)` from the names list, and errors for malformed lines.
 fn parse_names(text: &str) -> Result<Vec<(&str, &str, &str)>, String> {
@@ -46,15 +136,25 @@ fn parse_names(text: &str) -> Result<Vec<(&str, &str, &str)>, String> {
     Ok(out)
 }
 
-/// The names of the functions and types `source` defines outside test code, with their lines.
+/// The names of the functions and types `source` defines outside test code, with their lines. A
+/// wrapper is left out: a function whose body, or a type whose definition, calls or holds its scx
+/// home ([`calls_scx`]; architecture audit c13, 7.4).
 fn defined(source: &str) -> Result<Vec<(String, usize)>, String> {
-    struct Defs(Vec<(String, usize)>);
-    impl Defs {
+    struct Defs<'u> {
+        uses: &'u BTreeSet<String>,
+        out: Vec<(String, usize)>,
+    }
+    impl Defs<'_> {
         fn add(&mut self, ident: &syn::Ident) {
-            self.0.push((ident.to_string(), ident.span().start().line));
+            self.out.push((ident.to_string(), ident.span().start().line));
+        }
+        fn add_unless_wrapper(&mut self, ident: &syn::Ident, item: syn::Item) {
+            if !calls_scx(&item, self.uses) {
+                self.add(ident);
+            }
         }
     }
-    impl<'ast> Visit<'ast> for Defs {
+    impl<'ast> Visit<'ast> for Defs<'_> {
         fn visit_item_mod(&mut self, i: &'ast syn::ItemMod) {
             if !test_only(&i.attrs) {
                 visit::visit_item_mod(self, i);
@@ -66,23 +166,25 @@ fn defined(source: &str) -> Result<Vec<(String, usize)>, String> {
         }
         fn visit_item_fn(&mut self, i: &'ast syn::ItemFn) {
             if !test_only(&i.attrs) {
-                self.add(&i.sig.ident);
+                if !calls_scx(&*i.block, self.uses) {
+                    self.add(&i.sig.ident);
+                }
                 visit::visit_item_fn(self, i);
             }
         }
         fn visit_item_struct(&mut self, i: &'ast syn::ItemStruct) {
             if !test_only(&i.attrs) {
-                self.add(&i.ident);
+                self.add_unless_wrapper(&i.ident, syn::Item::Struct(i.clone()));
             }
         }
         fn visit_item_enum(&mut self, i: &'ast syn::ItemEnum) {
             if !test_only(&i.attrs) {
-                self.add(&i.ident);
+                self.add_unless_wrapper(&i.ident, syn::Item::Enum(i.clone()));
             }
         }
         fn visit_item_type(&mut self, i: &'ast syn::ItemType) {
             if !test_only(&i.attrs) {
-                self.add(&i.ident);
+                self.add_unless_wrapper(&i.ident, syn::Item::Type(i.clone()));
             }
         }
         fn visit_item_trait(&mut self, i: &'ast syn::ItemTrait) {
@@ -92,9 +194,10 @@ fn defined(source: &str) -> Result<Vec<(String, usize)>, String> {
         }
     }
     let ast = syn::parse_file(source).map_err(|e| format!("cannot parse Rust source: {e}"))?;
-    let mut d = Defs(Vec::new());
+    let uses = scx_uses(&ast);
+    let mut d = Defs { uses: &uses, out: Vec::new() };
     d.visit_file(&ast);
-    Ok(d.0)
+    Ok(d.out)
 }
 
 /// Every definition in the app crates whose name `names` holds: `<file>:<name>` with its line.
@@ -187,7 +290,9 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
     let names = parse_names(&names_text)?;
     let set: BTreeSet<&str> = names.iter().map(|(n, _, _)| *n).collect();
     let crates: Vec<AppCrate> = app_crates(root)?.into_iter().filter(|c| !crate::layers::SCX_ADAPTER_PACKAGES.contains(&c.dir.as_str())).collect();
-    let found = copies(root, &crates, &set)?;
+    let not_text = std::fs::read_to_string(root.join(NOT_COPIES)).map_err(|e| format!("{NOT_COPIES}: {e}"))?;
+    let not = not_copies(&not_text)?;
+    let found: BTreeMap<String, usize> = copies(root, &crates, &set)?.into_iter().filter(|(s, _)| !not.contains(&s.as_str())).collect();
     if print {
         for site in found.keys() {
             let name = site.rsplit(':').next().unwrap_or(site);
@@ -230,6 +335,29 @@ mod tests {
         .unwrap();
         let names: Vec<&str> = d.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, ["Ivl", "det3", "Rigid2"]);
+    }
+
+    /// Audit c13 2.29 and 2.31: wrappers that call the scx adapter (through a `use` rename, or by
+    /// path) are not copies; a copy beside them still is.
+    #[test]
+    fn a_wrapper_is_not_a_copy() {
+        let d = defined(
+            "use solidcraft_kernel as kernel;\n\
+             pub fn rational_rim_gap(a: &[f64]) -> f64 { kernel::rational_rim_gap(a) }\n\
+             pub fn coons(r: &Rims) -> Grid { solidcraft_kernel_services::form_fill::coons(r) }\n\
+             pub struct Ivl(scx_num::interval::Ivl);\n\
+             pub fn det3(a: V, b: V, c: V) -> f64 { a.x * (b.y * c.z - b.z * c.y) }",
+        )
+        .unwrap();
+        let names: Vec<&str> = d.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["det3"]);
+    }
+
+    #[test]
+    fn not_copies_need_a_reason_and_order() {
+        assert_eq!(not_copies("# c\na.rs:x other maths\nb.rs:y other\n").unwrap(), ["a.rs:x", "b.rs:y"]);
+        assert!(not_copies("a.rs:x\n").is_err());
+        assert!(not_copies("b.rs:y r\na.rs:x r\n").is_err());
     }
 
     #[test]

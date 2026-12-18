@@ -30,6 +30,7 @@ mod layers;
 mod licences;
 mod lists;
 mod maths_copies;
+mod maths_signatures;
 mod mesh_decisions;
 mod naming_corpus;
 mod package_includes;
@@ -233,6 +234,12 @@ commands:
                   xtask/maths-copies.txt does not list, on a listed copy that is gone, and on a name
                   whose scx home is outside the base crates or defines no such item. --print writes
                   today's copies
+  maths-signatures [--print]
+                  check that no app crate function or method (impl methods included) has the
+                  normalised signature of one in scx's base crates and computes it itself instead of
+                  calling scx: fails on one xtask/maths-signatures.txt does not list (or
+                  xtask/maths-not-copies.txt excuses), and on a listed one that is gone. --print
+                  writes today's copies
   ui-text-ids [--add-imports] [--base REF]
                   check that new code reads interface text with tr!(id), not a string key
                   (tr(id), app.tr(id) with a literal): fails on a file with more string-key calls than at
@@ -278,7 +285,7 @@ commands:
   ci [--all] [--base REF] [--status-file PATH]
                   the check before a push: runs what the change needs. Always fmt --check,
                   assets, icons, licences --check, lists, skills, layers, shared, ui-containers, ui-modules,
-                  mesh-decisions, app-geometry, maths-copies, ui-text-ids, clippy -D warnings, then the tests with the wasm
+                  mesh-decisions, app-geometry, maths-copies, maths-signatures, ui-text-ids, clippy -D warnings, then the tests with the wasm
                   check alongside, then web-offline-test when Chrome is installed; and, when the
                   branch (against the merge-base with REF, default origin/main) changes their
                   paths, i18n --check, kernel-cases --coverage, plugin-examples, the
@@ -330,6 +337,7 @@ fn main() -> ExitCode {
         Some("kernel-stub") => kernel_stub::run(&root()),
         Some("app-geometry") => app_geometry::run(&root(), &rest),
         Some("maths-copies") => maths_copies::run(&root(), &rest),
+        Some("maths-signatures") => maths_signatures::run(&root(), &rest),
         Some("ui-text-ids") => ui_text_ids::run(&root(), &rest),
         Some("fmt") => match rest[..] {
             [] => rustfmt::run(&root(), false),
