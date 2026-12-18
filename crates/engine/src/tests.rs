@@ -4625,6 +4625,49 @@ fn face_kernel_info_names_a_face_s_kind_data_and_the_feature_that_made_it() {
     assert!(s.execute("inspect.face_kernel_info", &json!({"body": "Rod", "face": -1})).is_err());
 }
 
+/// Sampled, not proved (decision 68): a loft through two sections in parallel planes owes the
+/// proof that its walls do not fold (scx samples that check), and a loft through circles owes its
+/// surface's smoothness at their full knots. Those are listed with the body's details
+/// (`inspect.face_kernel_info`'s `sampled_not_proved`) whatever "Certify geometry" says, and are a
+/// feature warning only with it on: a check that was sampled, not failed.
+#[test]
+fn a_parallel_loft_lists_what_it_sampled_and_warns_of_it_only_with_certify_geometry_on() {
+    solidcraft_kernel::rigor::following_designs(|| {
+        for arcs in [false, true] {
+            for certify in [false, true] {
+                let mut s = Session::default();
+                run(&mut s, "document.certify_geometry", json!({"on": certify}));
+                for (name, z, size) in [("Low", 0.0, 10.0), ("High", 40.0, 6.0)] {
+                    run(&mut s, "sketch.create", json!({"plane": "XY", "offset": z, "name": name}));
+                    if arcs {
+                        run(&mut s, "sketch.circle.center", json!({"center": [0, 0], "radius": size}));
+                    } else {
+                        run(&mut s, "sketch.rectangle.center", json!({"center": [0, 0], "corner": [size, size]}));
+                    }
+                    run(&mut s, "sketch.finish", json!({}));
+                }
+                run(&mut s, "solid.loft", json!({"sections": [{"sketch": "Low"}, {"sketch": "High"}], "body_name": "Duct"}));
+                let case = format!("arcs {arcs}, certify {certify}");
+                let loft = s.model.results.iter().find(|r| r.name.starts_with("Loft")).unwrap_or_else(|| panic!("{case}: no loft"));
+                let (error, warning) = (loft.error.clone(), loft.warning.clone());
+                assert_eq!(error, None, "{case}");
+                let info = run(&mut s, "inspect.face_kernel_info", json!({"body": "Duct", "face": 0}));
+                let owed: Vec<&str> = info["sampled_not_proved"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+                assert!(owed.contains(&"WallsFold"), "{case}: {info}");
+                if arcs {
+                    assert!(owed.contains(&"SurfaceHealth"), "{case}: {info}");
+                }
+                if certify {
+                    let warning = warning.as_deref().unwrap_or_default();
+                    assert!(warning.contains("Duct: sampled, not proved: ") && owed.iter().all(|o| warning.contains(o)), "{case}: {warning:?}");
+                } else {
+                    assert_eq!(warning, None, "{case}");
+                }
+            }
+        }
+    });
+}
+
 /// Switching linked views restores every section plane, its hidden-folder state and hatch,
 /// without turning a passive paint swap into a model, history or display edit.
 #[test]

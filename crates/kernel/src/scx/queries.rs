@@ -615,6 +615,29 @@ pub(crate) fn unchecked(b: &ScxBody) -> Vec<usize> {
     faces.into_iter().collect()
 }
 
+/// The proofs `b` was made without (decision 68): each step that kept a sampled answer, or took a
+/// decision on a sample, owes one. Read from the body's own notes (`Brep::noted`: a maker's
+/// whole-body note, a loft's `WallsFold` or `SurfaceHealth`, kept however later operations
+/// rebuilt its entities) and from its edge and vertex records (`scx_brep::op::sampled_warnings`,
+/// `scx_brep::op::decided`), each owed proof once, by its name, in scx's order. Empty for a body
+/// every step of which was proved. One pass over the edges and vertices, no check.
+pub(crate) fn sampled_not_proved(b: &ScxBody) -> Vec<String> {
+    use scx_num::cert::{Basis, Owed};
+    let mut owed: std::collections::BTreeSet<Owed> = std::collections::BTreeSet::new();
+    for n in b.body.noted() {
+        if let Basis::Sampled { owed: o } | Basis::Decided { owed: o } = *n {
+            owed.insert(o);
+        }
+    }
+    for w in scx_brep::op::sampled_warnings(&b.body) {
+        if let scx_brep::op::WarningKind::Sampled { owed: o } = w.kind {
+            owed.insert(o);
+        }
+    }
+    owed.extend(scx_brep::op::decided(&b.body).into_iter().map(|(_, o)| o));
+    owed.into_iter().map(|o| format!("{o:?}")).collect()
+}
+
 /// Whether scx's full check of `b`, under `Proofs::Prove`, proves it: every bound it reads,
 /// a Deferred record's too, is proved, and it finds nothing (a vertex that is not manifold
 /// alone aside, as the per-feature check passes it). `Err` where the check cannot run.

@@ -33861,12 +33861,44 @@ pub(crate) fn without_slow_cut_note(warning: Option<String>) -> Option<String> {
 
 /// `warning` with the retained-outline notes the feature has now (replacing any it held), read
 /// from `st`, the state after it: a saved model or a rename cannot leave an old one.
+///
+/// With the design's "Certify geometry" on, also each body the feature made whose steps owe a
+/// proof the kernel sampled instead ([`sampled_not_proved_notes`], decision 68).
 pub(crate) fn with_retained_notes(doc: &Document, warning: Option<String>, f: &Feature, st: &ModelState) -> Option<String> {
-    let mut warning = without_retained_notes(warning);
-    for note in retained_outline_notes(doc, f, st) {
+    let mut warning = without_sampled_notes(without_retained_notes(warning));
+    for note in retained_outline_notes(doc, f, st).into_iter().chain(sampled_not_proved_notes(doc, f, st)) {
         append_warning(&mut warning, note);
     }
     warning
+}
+
+/// What a sampled-not-proved note says after the body's name ([`sampled_not_proved_notes`]).
+const SAMPLED_NOT_PROVED: &str = ": sampled, not proved: ";
+
+/// A feature's warnings for the proofs the kernel sampled rather than proved in the bodies it
+/// made (`Body::sampled_not_proved`), one per body: `<body>: sampled, not proved: WallsFold,
+/// SurfaceHealth`, only with the design's "Certify geometry" on (decision 68). With it off these
+/// are no warning: they are listed with the body's details (Inspect), and the feature is not
+/// marked for a check that did not fail.
+fn sampled_not_proved_notes(doc: &Document, f: &Feature, st: &ModelState) -> Vec<String> {
+    if !doc.certify_geometry {
+        return Vec::new();
+    }
+    st.bodies
+        .iter()
+        .filter(|b| b.feature == f.id)
+        .filter_map(|b| {
+            let owed = b.body.sampled_not_proved();
+            (!owed.is_empty()).then(|| format!("{}{SAMPLED_NOT_PROVED}{}", b.name, owed.join(", ")))
+        })
+        .collect()
+}
+
+/// `warning` without its sampled-not-proved notes ([`sampled_not_proved_notes`]), which
+/// [`with_retained_notes`] reads again from the state after the feature.
+fn without_sampled_notes(warning: Option<String>) -> Option<String> {
+    let kept = warning?.split("; ").filter(|part| !part.contains(SAMPLED_NOT_PROVED)).collect::<Vec<_>>().join("; ");
+    (!kept.is_empty()).then_some(kept)
 }
 
 /// `warning` with missing-glyph warnings for any active text links in a sketch feature `f`

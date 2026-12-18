@@ -361,6 +361,12 @@ pub struct FaceKernelInfo {
     pub made_by: Option<KernelFeatureTime>,
     /// The feature that last built the body.
     pub body_built_by: Option<KernelFeatureTime>,
+    /// Sampled, not proved: the proofs the steps that made the body owe, by name (`WallsFold`,
+    /// `SurfaceHealth`, ...), each a check the kernel sampled where it has no proof yet. Listed
+    /// here whatever "Certify geometry" says; a feature warns of them only with it on (decision
+    /// 68). Left out when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sampled_not_proved: Vec<String>,
     /// In the warn parameter-check mode: what the call's parameters got wrong.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub param_warnings: Vec<String>,

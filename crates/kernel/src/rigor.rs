@@ -211,6 +211,17 @@ impl crate::Body {
         self.scx_held().map(crate::scx::queries::unchecked).unwrap_or_default()
     }
 
+    /// The proofs the steps that made the body owe, by name (scx's `Owed`, e.g. `WallsFold`,
+    /// `SurfaceHealth`): each a check the kernel sampled rather than proved, whatever "Certify
+    /// geometry" said, where it has no proof yet (decision 68). Shown with the body's details as
+    /// "sampled, not proved"; a feature warns of them only with "Certify geometry" on. Read from
+    /// the body's records, so it costs no check; none for a body every step of which was proved,
+    /// a mesh body or another kernel's.
+    #[must_use]
+    pub fn sampled_not_proved(&self) -> Vec<String> {
+        self.scx_held().map(crate::scx::queries::sampled_not_proved).unwrap_or_default()
+    }
+
     /// This body with `faces` unchecked, as a saved model reports them. The body's records come
     /// back with it (`scx_record`) and say which faces are unchecked, so the body as it is.
     #[must_use]
