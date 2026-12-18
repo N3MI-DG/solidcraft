@@ -10236,8 +10236,7 @@ mod corner_tests {
     #[test]
     fn a_corner_takes_one_pick_and_a_pick_replaces_only_the_inherited_style() {
         for order in [["setback", "rolling_ball"], ["rolling_ball", "setback"]] {
-            let styles: Vec<Value> =
-                order.iter().zip([[0.0, 0.0, 0.0], [0.01, 0.0, 0.0]]).map(|(c, v)| json!({"vertex": v, "corner": c})).collect();
+            let styles: Vec<Value> = order.iter().zip([[0.0, 0.0, 0.0], [0.01, 0.0, 0.0]]).map(|(c, v)| json!({"vertex": v, "corner": c})).collect();
             let (s, reply) = box_fillet(three(), json!({"corner_styles": styles}));
             let err = reply.unwrap_err();
             assert!(err.contains("blend_corner_pick_twice"), "{order:?}: {err}");
@@ -10307,7 +10306,11 @@ mod corner_tests {
         run(&mut s, "solid.box", &json!({"length": 100, "width": 40, "height": 5, "body_name": "B"}));
         for (k, [x, y]) in at.iter().enumerate() {
             let name = if k == 0 { "Boss".to_string() } else { format!("Boss{k}") };
-            run(&mut s, "solid.box", &json!({"corner": [x, y, 5], "length": 10, "width": 10, "height": 10, "operation": "join", "targets": ["B"], "name": name}));
+            run(
+                &mut s,
+                "solid.box",
+                &json!({"corner": [x, y, 5], "length": 10, "width": 10, "height": 10, "operation": "join", "targets": ["B"], "name": name}),
+            );
         }
         s
     }
@@ -10327,8 +10330,20 @@ mod corner_tests {
     fn pattern_copies_move_their_corner_styles_with_their_edges() {
         let corner = [15.0, 15.0, 15.0];
         let pattern = [
-            (json!({"features": ["Boss", "Fillet1"], "dir1": [1, 0, 0], "count1": 2, "spacing1": 40}), "solid.pattern.rectangular", [45.0, 5.0], [55.0, 15.0, 15.0], -1.0),
-            (json!({"features": ["Boss", "Fillet1"], "axis": {"origin": [50, 20, 0], "dir": [0, 0, 1]}, "count": 2}), "solid.pattern.circular", [85.0, 25.0], [85.0, 25.0, 15.0], 1.0),
+            (
+                json!({"features": ["Boss", "Fillet1"], "dir1": [1, 0, 0], "count1": 2, "spacing1": 40}),
+                "solid.pattern.rectangular",
+                [45.0, 5.0],
+                [55.0, 15.0, 15.0],
+                -1.0,
+            ),
+            (
+                json!({"features": ["Boss", "Fillet1"], "axis": {"origin": [50, 20, 0], "dir": [0, 0, 1]}, "count": 2}),
+                "solid.pattern.circular",
+                [85.0, 25.0],
+                [85.0, 25.0, 15.0],
+                1.0,
+            ),
         ];
         for (global, local) in [(None, "setback"), (Some("setback"), "auto")] {
             let ask = |corners: &[([f64; 3], f64)]| {

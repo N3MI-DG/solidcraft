@@ -186,8 +186,12 @@ fn rolling_ball_named(brep: &scx_brep::Brep, e: &InsertError, refused: KernelErr
     let InsertError::Fill { cause: scx_blend::FillError::RollingBall { vertex, .. }, .. } = e else { return refused };
     let (KernelError::Refused(why), Some(p)) = (&refused, brep.vertex(*vertex).map(|v| v.point())) else { return refused };
     let code = crate::failure::code_for(&refused);
-    let why = why.replacen("rolling-ball corner", &format!("rolling-ball corner at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), 1);
-    crate::failure::remember(KernelError::Refused(format!("{why}; choose Setback or Auto for that corner")), code)
+    let named = KernelError::Refused(format!(
+        "{}; choose Setback or Auto for that corner",
+        why.replacen("rolling-ball corner", &format!("rolling-ball corner at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), 1)
+    ))
+    .at(crate::failure::location::Site::at([p.x, p.y, p.z]));
+    crate::failure::remember(named, code)
 }
 
 pub(super) fn held_result(body: &Body, brep: scx_brep::Brep, changes: &scx_brep::Changes) -> Result<Body> {
