@@ -1,0 +1,16 @@
+# The named debt of the scx prototype's last app-geometry baseline move (xtask/src/app_geometry.rs
+# BASE_MOVES; architecture audit c13, 7.1). `base` is the commit xtask/app-geometry-prototype-base.txt
+# names, `previous` the baseline before it, `main` main's commit the move caught up with. Every site
+# the base has and `previous` does not must be listed here with its reason, unless main's own app
+# crates have it at `main` (a hand-port of solidcore's cad-geom into crates/math is the port's,
+# not main's). Each baseline move rewrites this file: set the three commits, run
+# `cargo xtask app-geometry --print-moves`, and give each site its reason. Sorted.
+base 4efcb297d2
+previous 7c4194aaf9
+main 3c52d2d4a3
+crates/math/src/symmetry.rs:MirrorPlane::along c13: main keeps cad_geom::symmetry in solidcore; copied into crates/math for the sketch canvas (scx: Affine::reflection, Plane::distance_to)
+crates/math/src/symmetry.rs:MirrorPlane::height c13: main keeps cad_geom::symmetry in solidcore; copied into crates/math for the sketch canvas (scx: Affine::reflection, Plane::distance_to)
+crates/math/src/symmetry.rs:MirrorPlane::mapped c13: main keeps cad_geom::symmetry in solidcore; copied into crates/math for the sketch canvas (scx: Affine::reflection, Plane::distance_to)
+crates/math/src/symmetry.rs:MirrorPlane::new c13: main keeps cad_geom::symmetry in solidcore; copied into crates/math for the sketch canvas (scx: Affine::reflection, Plane::distance_to)
+crates/math/src/symmetry.rs:MirrorPlane::reflect_vector c13: main keeps cad_geom::symmetry in solidcore; copied into crates/math for the sketch canvas (scx: Affine::reflection, Plane::distance_to)
+crates/math/src/symmetry.rs:MirrorPlane::through c13: main keeps cad_geom::symmetry in solidcore; copied into crates/math for the sketch canvas (scx: Affine::reflection, Plane::distance_to)
