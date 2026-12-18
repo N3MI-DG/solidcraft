@@ -2206,10 +2206,7 @@ pub(crate) fn with_continuation(e: KernelError, next: Option<Vec3>) -> KernelErr
         e => e,
     };
     // Where the edge it runs into is, where the refusal names no place of its own.
-    let error = match error.location() {
-        Some(_) => error,
-        None => error.at(place),
-    };
+    let error = if error.is_located() { error } else { error.at(place) };
     crate::failure::remember(error, code)
 }
 
@@ -4385,7 +4382,7 @@ mod tests {
         let e = fillet(&case, &[top], 7.0).unwrap_err();
         // Test change (round 26, solidcorex step 4: outcomes, not the pin's words; was re-pinned
         // to them by 42c2a33b10): the refusal is the TooLarge kind, read from the typed error.
-        assert!(matches!(e, KernelError::TooLarge(_)), "{e}");
+        assert!(matches!(e.peeled(), KernelError::TooLarge(_)), "{e}");
         // The typed fit (`KernelError::blend_fit`) is the radius the round builds at: the radius
         // it opens at, 4 + 2 sqrt2, less the fit margin. The margin is scx's FIT_MARGIN (1000)
         // accuracies of the round's rails (scx-blend room.rs `BreaksThrough::fit`); the block's
@@ -4430,7 +4427,7 @@ mod tests {
         assert!(fillet(&case, &[top, inside], 7.0).is_ok());
         assert!(fillet_each(&case, &[top, inside], &[13.8, 7.0], FilletTurn::Mitre).is_ok());
         let e = fillet_each(&case, &[top, inside], &[13.9, 7.0], FilletTurn::Mitre).unwrap_err();
-        assert!(matches!(e, KernelError::TooLarge(_)), "{e}");
+        assert!(matches!(e.peeled(), KernelError::TooLarge(_)), "{e}");
     }
 
     #[test]

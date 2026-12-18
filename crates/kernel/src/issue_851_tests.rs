@@ -406,7 +406,7 @@ fn a_ball_as_wide_as_the_round_it_rolls_on_geometry_check() {
     let rounded = fillet(&part(), &[tf()], 2.0).unwrap();
     let middle = Vec3::new(41.17486688363082, -20.41321806796856, 9.415188112149071);
     let e = fillet(&rounded, &[middle], 2.0).map(|b| b.face_count()).unwrap_err();
-    assert!(matches!(e, KernelError::TooLarge(_)), "{e}");
+    assert!(matches!(e.peeled(), KernelError::TooLarge(_)), "{e}");
     let named = match e.blend_fit() {
         Some(crate::BlendFit::Radius(f)) => Some(f),
         None => None,

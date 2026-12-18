@@ -12,7 +12,7 @@
 //!
 //! The scx blend's refusals are mapped to sites variant by variant (`crate::scx::ops::blend`);
 //! scx PF5415 gives every refusal its point, edge and face as data, which then replaces that
-//! mapping ([`Site::of_scx`] is where it lands).
+//! mapping (`crate::scx::ops::blend::site::loci`, the one function that becomes `err.loci()`).
 
 pub use solidcraft_kernel_api::location::{FailureLocation, LocatedEntity};
 use solidcraft_values::Vec3;
@@ -62,45 +62,104 @@ impl Site {
     }
 
     /// The location this site names, with the edge's line and the face's boundary lines sampled
-    /// from its body's exact edges ([`crate::Body::edge_polylines_of`]; an edge or face the body
-    /// does not have, or whose edges do not sample, is named by its index alone). The face's
-    /// tint is the view's, on the body it is shown on.
+    /// from its body's exact edges ([`Placed::located`]).
     #[must_use]
     pub fn located(&self) -> FailureLocation {
-        let arr = |p: &Vec3| [p.x, p.y, p.z];
-        let lines = |edges: &[usize]| -> Vec<Vec<[f64; 3]>> {
-            let Some(b) = &self.body else { return Vec::new() };
-            b.edge_polylines_of(edges).into_iter().filter(|l| !l.is_empty()).map(|l| l.iter().map(arr).collect()).collect()
-        };
-        let solid = self.body.as_ref().map(crate::Body::solid_id);
-        let edge = self.edge.map(|i| LocatedEntity { index: Some(i), solid, lines: lines(&[i]), ..LocatedEntity::default() });
-        let face = self.face.map(|i| {
-            let bounding: Vec<usize> = self.body.as_ref().map_or_else(Vec::new, |b| {
-                let on = |faces: &Vec<u32>| faces.iter().any(|f| usize::try_from(*f).is_ok_and(|f| f == i));
-                b.edge_face_lists().iter().enumerate().filter(|(_, faces)| on(faces)).map(|(e, _)| e).collect()
-            });
-            LocatedEntity { index: Some(i), solid, lines: lines(&bounding), ..LocatedEntity::default() }
-        });
-        FailureLocation { point: self.point.filter(|p| p.is_finite()).map(|p| arr(&p)), edge, face, parameter: self.parameter }
+        Placed::from(self.clone()).located()
+    }
+}
+
+/// A place an error carries: the location (point, parameter, and the edge and face by index),
+/// and the body the edge and face are on, whose shapes [`Placed::located`] samples only when the
+/// place is asked for. An error refused and retried in a search carries it for nothing more than
+/// a shared body.
+#[derive(Clone, Debug, Default)]
+pub struct Placed {
+    /// The place, its shapes not sampled yet.
+    pub at: FailureLocation,
+    /// The body its edge and face are on.
+    pub body: Option<crate::Body>,
+}
+
+impl PartialEq for Placed {
+    fn eq(&self, other: &Placed) -> bool {
+        self.at == other.at
+            && match (&self.body, &other.body) {
+                (Some(a), Some(b)) => a.same_shape(b),
+                (None, None) => true,
+                _ => false,
+            }
+    }
+}
+
+impl Placed {
+    /// Whether it names no place.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.at.is_empty()
     }
 
-    /// The site of scx's blend refusal `e` on `body` ([`crate::scx::ops::blend`]): the point it
-    /// names, and the edge and face it names that `body` has. The hook for scx PF5415, which
-    /// gives every refusal its point, edge and face as data: read them here then.
+    /// This place, with what it lacks taken from `other` (its body too, where it names no edge
+    /// or face of its own).
     #[must_use]
-    pub(crate) fn of_scx(
-        point: Option<scx_num::vector3d::Point3>,
-        edge: Option<scx_brep::EdgeId>,
-        face: Option<scx_brep::FaceId>,
-        vertex: Option<scx_brep::VertexId>,
-        body: &crate::Body,
-    ) -> Site {
-        let brep = body.scx().ok();
-        let vertex_point = vertex.and_then(|v| brep?.vertex(v)).map(|v| v.point());
-        let point = point.or(vertex_point).map(|p| Vec3::new(p.x, p.y, p.z));
-        let edge = edge.and_then(|e| body.edge_index(e));
-        let face = face.and_then(|f| body.face_index(f));
-        Site { point: point.filter(|p| p.is_finite()), edge, face, parameter: None, body: (edge.is_some() || face.is_some()).then(|| body.clone()) }
+    pub fn or(self, other: Placed) -> Placed {
+        let mine = self.at.edge.is_some() || self.at.face.is_some();
+        let body = if mine { self.body } else { other.body };
+        Placed { at: self.at.or(other.at), body }
+    }
+
+    /// The location, with the edge's line and the face's boundary lines sampled from the body's
+    /// exact edges ([`crate::Body::edge_polylines_of`]) where they are not yet: an edge or face
+    /// the body does not have, or whose edges do not sample, is named by its index alone. The
+    /// face's tint is the view's, on the body it is shown on.
+    #[must_use]
+    pub fn located(&self) -> FailureLocation {
+        let mut at = self.at.clone();
+        let Some(b) = &self.body else { return at };
+        let arr = |p: &Vec3| [p.x, p.y, p.z];
+        let lines = |edges: &[usize]| -> Vec<Vec<[f64; 3]>> {
+            b.edge_polylines_of(edges).into_iter().filter(|l| !l.is_empty()).map(|l| l.iter().map(arr).collect()).collect()
+        };
+        if let Some(e) = at.edge.as_mut().filter(|e| e.lines.is_empty())
+            && let Some(i) = e.index
+        {
+            e.lines = lines(&[i]);
+        }
+        if let Some(f) = at.face.as_mut().filter(|f| f.lines.is_empty())
+            && let Some(i) = f.index
+        {
+            let on = |faces: &Vec<u32>| faces.iter().any(|x| usize::try_from(*x).is_ok_and(|x| x == i));
+            let bounding: Vec<usize> = b.edge_face_lists().iter().enumerate().filter(|(_, faces)| on(faces)).map(|(e, _)| e).collect();
+            f.lines = lines(&bounding);
+        }
+        at
+    }
+}
+
+impl From<Site> for Placed {
+    fn from(site: Site) -> Placed {
+        let solid = site.body.as_ref().map(crate::Body::solid_id);
+        let entity = |i: usize| LocatedEntity { index: Some(i), solid, ..LocatedEntity::default() };
+        let at = FailureLocation {
+            point: site.point.filter(|p| p.is_finite()).map(|p| [p.x, p.y, p.z]),
+            edge: site.edge.map(entity),
+            face: site.face.map(entity),
+            parameter: site.parameter,
+        };
+        let body = site.body.filter(|_| at.edge.is_some() || at.face.is_some());
+        Placed { at, body }
+    }
+}
+
+impl From<FailureLocation> for Placed {
+    fn from(at: FailureLocation) -> Placed {
+        Placed { at, body: None }
+    }
+}
+
+impl From<Placed> for FailureLocation {
+    fn from(p: Placed) -> FailureLocation {
+        p.located()
     }
 }
 
@@ -118,7 +177,7 @@ impl From<&Site> for FailureLocation {
 
 /// `r` with its error's place set apart: the error itself, for a caller that reads its kind
 /// ([`crate::KernelError::peeled`]), and the place to put back with [`placed_again`].
-pub fn set_apart<T>(r: crate::Result<T>) -> (crate::Result<T>, Option<FailureLocation>) {
+pub fn set_apart<T>(r: crate::Result<T>) -> (crate::Result<T>, Option<Placed>) {
     match r {
         Ok(v) => (Ok(v), None),
         Err(e) => {
@@ -129,7 +188,7 @@ pub fn set_apart<T>(r: crate::Result<T>) -> (crate::Result<T>, Option<FailureLoc
 }
 
 /// `r` with `at` put back on its error ([`set_apart`]); what the error carries already comes first.
-pub fn placed_again<T>(r: crate::Result<T>, at: Option<FailureLocation>) -> crate::Result<T> {
+pub fn placed_again<T>(r: crate::Result<T>, at: Option<Placed>) -> crate::Result<T> {
     match (r, at) {
         (Err(e), Some(at)) => Err(e.at(at)),
         (r, _) => r,
@@ -140,7 +199,7 @@ pub fn placed_again<T>(r: crate::Result<T>, at: Option<FailureLocation>) -> crat
 /// fragment " at (x, y, z)" said inside a longer error), whose place the error it ends in takes
 /// ([`crate::KernelError::at`]).
 #[must_use]
-pub fn place(words: String, site: impl Into<FailureLocation>) -> (String, FailureLocation) {
+pub fn place(words: String, site: impl Into<Placed>) -> (String, Placed) {
     (words, site.into())
 }
 

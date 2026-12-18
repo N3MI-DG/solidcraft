@@ -217,7 +217,7 @@ fn a_round_through_the_wall_into_a_cavity_is_refused_and_a_smaller_one_builds() 
     // Test change (round 26, solidcorex step 4: outcomes, not words; 42c2a33b10 had re-pinned
     // this to the pin's wording): the refusal is the TooLarge kind, read from the typed error.
     let e = crate::fillet(&hollow, &[EDGE], 7.0).unwrap_err();
-    assert!(matches!(e, KernelError::TooLarge(_)), "{e}");
+    assert!(matches!(e.peeled(), KernelError::TooLarge(_)), "{e}");
     // Its typed fit is the radius it opens at, 4 + 2√2, less the fit margin: scx's FIT_MARGIN
     // (1000) accuracies of the round's rails, the block's straight edges held to the zone 1e-5,
     // so 0.01 mm. Carried to 6 decimals (`trimmed_mm`): within half a unit there, 5e-7.

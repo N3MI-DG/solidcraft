@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use crate::kernel;
 use kernel::FailureLocation;
-use kernel::failure::location::Site;
+use kernel::failure::location::{Placed, Site};
 use solidcraft_values::Vec3;
 
 use crate::{DocError, Document, FeatureResult, ModelState};
@@ -40,12 +40,16 @@ pub(crate) fn pick_site(at: Vec3, point: Option<Vec3>, body: Option<&kernel::Bod
     Site { point: point.or(Some(at)), edge, body: edge.and(body).cloned(), ..Site::default() }
 }
 
-/// `e` with the place of the pick it failed on: the picked edge before any the kernel named,
-/// and the kernel's point before the pick's.
-pub(crate) fn with_pick(e: kernel::KernelError, pick: FailureLocation) -> kernel::KernelError {
+/// `e` with the place of the pick it failed on: the picked edge before any the kernel named
+/// (on the same body), and the kernel's point before the pick's.
+pub(crate) fn with_pick(e: kernel::KernelError, pick: Placed) -> kernel::KernelError {
     let (e, at) = e.into_parts();
     let at = match at {
-        Some(at) => FailureLocation { edge: pick.edge.clone().or(at.edge.clone()), ..at }.or(pick),
+        Some(at) if pick.at.edge.is_some() => Placed {
+            at: FailureLocation { edge: pick.at.edge.clone(), ..at.at }.or(pick.at),
+            body: pick.body.or(at.body),
+        },
+        Some(at) => at.or(pick),
         None => pick,
     };
     e.at(at)

@@ -2182,9 +2182,11 @@ pub(super) fn sheet_eval(
             let several = picks.len() > 1;
             // Each edge's error names it, among several.
             let named = |k: usize| {
-                move |e: DocError| match e {
-                    DocError::Invalid(m) if several => DocError::Invalid(format!("edge {}: {m}", k + 1)),
-                    e => e,
+                move |e: DocError| {
+                    e.map_peeled(|e| match e {
+                        DocError::Invalid(m) if several => DocError::Invalid(format!("edge {}: {m}", k + 1)),
+                        e => e,
+                    })
                 }
             };
             // Every flange is added before any corner is closed: a flange on a wall's end edge

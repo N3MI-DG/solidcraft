@@ -516,6 +516,15 @@ impl DocError {
         (e, at)
     }
 
+    /// The error made by `f` from this one without its place, keeping the place.
+    #[must_use]
+    pub fn map_peeled(self, f: impl FnOnce(DocError) -> DocError) -> DocError {
+        match self.into_parts() {
+            (e, Some(at)) => f(e).at(at),
+            (e, None) => f(e),
+        }
+    }
+
     /// The error itself, without the place it carries: what a caller reads its kind from.
     #[must_use]
     pub fn peeled(&self) -> &DocError {

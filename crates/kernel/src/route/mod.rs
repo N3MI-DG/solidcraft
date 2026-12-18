@@ -83,7 +83,7 @@ impl From<KernelError> for BackendError {
             // The same error, with where it is (decision 86).
             KernelError::Located(l) => {
                 let crate::LocatedError { error, at } = *l;
-                BackendError::from(error).at(at)
+                BackendError::from(error).at(at.located())
             }
             other => {
                 let words = bare_words(&other);

@@ -8,7 +8,7 @@ use crate::*;
 /// the bottom (the hollow 100 x 60 x 41 from (-50, -30, -1)), all in `component`; then an R7
 /// round of the outer top edge at y = 32, z = 42. Its arc, centred at (32 - r, 42 - r) in the
 /// yz section, uncovers the hollow's top corner (30, 40) for any r past 4 + 2√2 = 6.83: the
-/// kernel refuses it there, naming where the wall opens. The round's id.
+/// kernel refuses it, naming where its face breaks into the hollow. The round's id.
 fn refused_round(doc: &mut Document, component: u64) -> u64 {
     let feature = |doc: &mut Document, kind: FeatureKind| {
         let id = doc.add_feature(kind, None).unwrap();
@@ -45,12 +45,14 @@ fn refused_round(doc: &mut Document, component: u64) -> u64 {
     )
 }
 
-/// Where the round fails: the point it names lies where the wall opens, on the hollow's top
-/// corner line y = 30, z = 40, within the box's length (|x| <= 52).
+/// Where the round fails: the point it names is where its face breaks into the hollow, where the
+/// R7 arc (centred at y = 25, z = 35 in the section) crosses the hollow's top face z = 40:
+/// y = 25 + √(7² − 5²) = 25 + √24, within the box's length (|x| <= 52).
 fn assert_where_the_wall_opens(location: &kernel::FailureLocation, shift: [f64; 3]) {
     let [x, y, z] = location.point.expect("a point");
-    let tol = 1e-3;
-    assert!((y - shift[1] - 30.0).abs() < tol && (z - shift[2] - 40.0).abs() < tol && (x - shift[0]).abs() <= 52.0, "{:?}", location.point);
+    let tol = 1e-9;
+    let opens = 25.0 + 24.0_f64.sqrt();
+    assert!((y - shift[1] - opens).abs() < tol && (z - shift[2] - 40.0).abs() < tol && (x - shift[0]).abs() <= 52.0, "{:?}", location.point);
 }
 
 /// A round refused where it breaks through a wall carries the point of the break on its result,
@@ -104,4 +106,20 @@ fn a_lost_reference_is_located_at_its_saved_pick_and_edge() {
     assert_eq!(edge.index, Some(expected));
     assert!(edge.lines.iter().flatten().all(|p| p[1].abs() < 1e-9 && p[2].abs() < 1e-9), "{:?}", edge.lines);
     kernel::failure::clear();
+}
+
+/// A live preview's evaluation (fast, unchecked, its steps recorded, as a feature window's preview
+/// runs it) keeps the place of the refusal too.
+#[test]
+fn a_previewed_refusal_carries_where_it_breaks_through() {
+    let mut doc = Document::new("thin wall, previewed");
+    let round = refused_round(&mut doc, 0);
+    let mut model = Model::new();
+    model.set_preview(true);
+    model.set_validation(kernel::Validation::Off);
+    model.set_records_unchecked(true);
+    model.evaluate(&doc);
+    let r = model.result(round).expect("a result");
+    assert!(r.error.is_some(), "the round is refused");
+    assert_where_the_wall_opens(r.location.as_deref().expect("a location"), [0.0; 3]);
 }

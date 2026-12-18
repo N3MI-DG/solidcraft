@@ -15,7 +15,7 @@ use crate::scenario::Harness;
 /// then a round of radius 7 of the outer top edge at y = 32, z = 42, named "Round": all in a part
 /// placed `shift` from the design's origin. In the yz section the round's arc, centred at
 /// (32 - 7, 42 - 7), uncovers the hollow's top corner (30, 40) (it does past r = 4 + 2√2), so the
-/// kernel refuses it where the wall opens, on that corner's line.
+/// kernel refuses it, naming where its face breaks into the hollow.
 fn refused_round_in_a_part(h: &mut Harness, shift: [f64; 3]) -> u64 {
     let doc = h.app.session.doc_mut();
     let component = doc.add_component(Some("Case"), 0).unwrap();
@@ -60,11 +60,13 @@ fn refused_round_in_a_part(h: &mut Harness, shift: [f64; 3]) -> u64 {
     last
 }
 
-/// The marked point is where the wall opens: on the hollow's top corner line, y = 30 and z = 40 in
-/// the part, moved by the part's placement `shift`, within the box's length.
+/// The marked point is where the round's face breaks into the hollow: the R7 arc (centred at
+/// y = 25, z = 35 in the section) crosses the hollow's top face z = 40 at y = 25 + √(7² − 5²) =
+/// 25 + √24, in the part, moved by the part's placement `shift`, within the box's length.
 fn assert_marked_where_the_wall_opens(marked: &Marked, shift: [f64; 3]) {
     let [x, y, z] = marked.location.point.expect("a marked point");
-    assert!((y - shift[1] - 30.0).abs() < 1e-3 && (z - shift[2] - 40.0).abs() < 1e-3 && (x - shift[0]).abs() <= 52.0, "{:?}", marked.location.point);
+    let opens = 25.0 + 24.0_f64.sqrt();
+    assert!((y - shift[1] - opens).abs() < 1e-9 && (z - shift[2] - 40.0).abs() < 1e-9 && (x - shift[0]).abs() <= 52.0, "{:?}", marked.location.point);
 }
 
 /// A failed feature selected in the History is marked where it failed, in the world: inside a part
@@ -98,7 +100,16 @@ fn a_failed_preview_is_marked_at_its_world_point() {
         assert!(began.elapsed() < Duration::from_secs(300), "no refusal came: {:?}", h.app.preview.error);
         std::thread::sleep(Duration::from_millis(1));
     }
-    let marked = shown(&h.app).expect("the refused preview is marked");
+    let marked = shown(&h.app).unwrap_or_else(|| {
+        let cmds = h.app.dialog.as_ref().map(|d| crate::dialogs::apply_commands(&h.app, d));
+        let direct = cmds.as_ref().and_then(|c| c.as_ref().ok()).map(|c| {
+            (
+                h.app.session.preview(c).err().map(|e| format!("{e:?}")),
+                crate::preview::worker_location(&h.app.session.scratch(), c, crate::preview::colors(&h.app)),
+            )
+        });
+        panic!("the refused preview is not marked: {:?}, at {:?}; commands {cmds:?}; previewed {direct:?}", h.app.preview.error, h.app.preview.error_location)
+    });
     assert!(!marked.warning);
     assert_marked_where_the_wall_opens(&marked, shift);
     h.frames(2);

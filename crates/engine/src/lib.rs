@@ -249,6 +249,15 @@ impl EngineError {
             None => EngineError::Other(error),
         }
     }
+    /// A failed feature's error in its words alone ([`EngineError::Other`]'s, without the kernel
+    /// call's code), keeping where it failed, in the world of `doc`, when its result names a place
+    /// (decision 86).
+    pub(crate) fn located_words(doc: &solidcraft_doc::Document, st: &solidcraft_doc::ModelState, r: &solidcraft_doc::FeatureResult, error: String) -> EngineError {
+        match solidcraft_doc::failure_location::in_world(doc, st, r) {
+            Some(at) => EngineError::Feature(Box::new(FeatureFailure { error, code: None, unretried: false, location: Some(Box::new(at)) })),
+            None => EngineError::Other(error),
+        }
+    }
     /// Where the failure is, in the world, when a failed feature's result names a place
     /// ([`EngineError::Feature`], decision 86).
     pub fn failure_location(&self) -> Option<&solidcraft_kernel::FailureLocation> {

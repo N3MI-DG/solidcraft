@@ -1104,8 +1104,8 @@ pub enum KernelError {
 pub struct LocatedError {
     /// The error.
     pub error: KernelError,
-    /// Where it is.
-    pub at: failure::location::FailureLocation,
+    /// Where it is, its shapes sampled when asked for ([`KernelError::location`]).
+    pub at: failure::location::Placed,
 }
 
 /// The words of [`KernelError::WallFolds`] after "invalid input: ". A largest wall that rounds
@@ -1169,17 +1169,17 @@ impl<T: Cause + ?Sized> Cause for &T {
 
 impl KernelError {
     /// This error with where it is (decision 86): the point, edge and face of `at`, in the same
-    /// words, taking what an earlier place it carries names and `at` does not. A caught panic or
-    /// a stop has no place; an empty `at` changes nothing.
+    /// words. A place it carries already comes first; `at` fills in what that one lacks. A caught
+    /// panic or a stop has no place; an empty `at` changes nothing.
     #[must_use]
-    pub fn at(self, at: impl Into<failure::location::FailureLocation>) -> KernelError {
+    pub fn at(self, at: impl Into<failure::location::Placed>) -> KernelError {
         let at = at.into();
         match self {
             e @ (KernelError::Internal(_) | KernelError::Stopped(_)) => e,
             e if at.is_empty() => e,
             KernelError::Located(l) => {
                 let LocatedError { error, at: was } = *l;
-                KernelError::Located(Box::new(LocatedError { error, at: at.or(was) }))
+                KernelError::Located(Box::new(LocatedError { error, at: was.or(at) }))
             }
             error => KernelError::Located(Box::new(LocatedError { error, at })),
         }
@@ -1190,10 +1190,16 @@ impl KernelError {
     #[must_use]
     pub fn location(&self) -> Option<failure::location::FailureLocation> {
         match self {
-            KernelError::Located(l) => Some(l.at.clone()),
+            KernelError::Located(l) => Some(l.at.located()),
             KernelError::WallFolds { at: Some(p), .. } => Some(failure::location::FailureLocation { point: Some(*p), ..Default::default() }),
             _ => None,
         }
+    }
+
+    /// Whether it carries a place ([`KernelError::Located`]), without sampling its shapes.
+    #[must_use]
+    pub fn is_located(&self) -> bool {
+        matches!(self, KernelError::Located(_))
     }
 
     /// The error itself, without the place it carries: what a caller reads its kind from.
@@ -1207,7 +1213,7 @@ impl KernelError {
 
     /// The error itself and the place it carries.
     #[must_use]
-    pub fn into_parts(self) -> (KernelError, Option<failure::location::FailureLocation>) {
+    pub fn into_parts(self) -> (KernelError, Option<failure::location::Placed>) {
         match self {
             KernelError::Located(l) => {
                 let LocatedError { error, at } = *l;

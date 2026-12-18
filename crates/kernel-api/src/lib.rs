@@ -325,8 +325,9 @@ pub enum BackendError {
 }
 
 impl BackendError {
-    /// This error with where it is: the point, edge and face of `at`, in the same words. A
-    /// caught panic or a cancel has no place; an empty `at` changes nothing.
+    /// This error with where it is: the point, edge and face of `at`, in the same words; a place
+    /// it carries already comes first. A caught panic or a cancel has no place; an empty `at`
+    /// changes nothing.
     #[must_use]
     pub fn at(self, at: location::FailureLocation) -> BackendError {
         match self {
@@ -334,7 +335,7 @@ impl BackendError {
             e if at.is_empty() => e,
             BackendError::Located(l) => {
                 let (e, was) = *l;
-                BackendError::Located(Box::new((e, at.or(was))))
+                BackendError::Located(Box::new((e, was.or(at))))
             }
             e => BackendError::Located(Box::new((e, at))),
         }

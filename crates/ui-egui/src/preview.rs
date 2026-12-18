@@ -1691,8 +1691,8 @@ fn compute_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors) -> Wor
         );
     }
     // Joints and drives move occurrences: shown on the placed model.
-    if let Some(job) = crate::dialogs_assembly::world_preview(s, cmds, colors) {
-        return WorkerResult::settled(job);
+    if let Some((job, location)) = crate::dialogs_assembly::world_preview_placed(s, cmds, colors) {
+        return WorkerResult { location, ..WorkerResult::settled(job) };
     }
     if let Some(p) = mirror_of(cmds) {
         return compute_mirror_outcome(s, p, colors);
@@ -1720,6 +1720,13 @@ fn compute_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors) -> Wor
 /// the view draws it unchanged. It is drawn where the view shows it, placed through its
 /// component's occurrence (#29475): the model's own frame drew the joined body of a part turned
 /// in the assembly upright beside it. Without components the world is the model.
+/// Tests: where the worker's refusal of `cmds` is, as the preview worker computes it.
+#[cfg(test)]
+pub(crate) fn worker_location(s: &Session, cmds: &[(String, Value)], colors: Colors) -> (bool, Option<Box<solidcraft_engine::kernel::FailureLocation>>) {
+    let outcome = compute_candidate(s, cmds, colors, false, None, None);
+    (outcome.job.is_err(), outcome.location)
+}
+
 #[cfg(test)]
 pub(crate) fn compute_whole(s: &Session, cmds: &[(String, Value)], colors: Colors, lit: &[String]) -> Job {
     compute_whole_outcome(s, cmds, colors, lit).job

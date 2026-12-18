@@ -837,7 +837,7 @@ mod tests {
         let (at, start) = (Vec3::new(20.0, 0.0, 15.0), Vec3::new(0.0, 0.0, 15.0));
         let plate = ledge();
         let full = 6600.0 + 20.0 * 38.0 * 45.0;
-        assert!(matches!(crate::fillet(&plate, &[at], 3.0), Err(KernelError::TooLarge(_))));
+        assert!(matches!(crate::fillet(&plate, &[at], 3.0).map_err(|e| e.into_parts().0), Err(KernelError::TooLarge(_))));
         let (f, tapers) = fillet_tapered(&plate, &[at], 3.0).unwrap();
         let t = tapers.into_iter().flatten().next().unwrap();
         let law = if t.start.dist(start) < 1e-9 { t.spline } else { t.spline.reversed() };

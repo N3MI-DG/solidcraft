@@ -23,6 +23,10 @@ fn a_failed_rounds_mark_is_drawn_over_the_model() {
     let round = h.app.run("solid.fillet", json!({"edges":[[0,32,42]],"radius":7}));
     assert!(round.is_err(), "the round is refused: {round:?}");
     h.app.run("component.activate", json!({"component":"root"})).unwrap();
+    // A fresh context, so the textures the raster reads are all uploaded from its first frame.
+    h.ctx = egui::Context::default();
+    solidcraft_ui_egui::fonts::setup_fonts(&h.ctx);
+    solidcraft_theme::apply(&h.ctx);
     let mut textures = HashMap::new();
     let size = vec2(1280., 720.);
     raster::paint_at(&mut h, &mut textures, vec![], size);

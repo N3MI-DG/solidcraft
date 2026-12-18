@@ -17661,7 +17661,7 @@ fn bisect_failing_pick(
 /// Matches a failing edge coordinate already reported by the kernel to the nearest pick in
 /// `picked_edges` (using resolved edge midpoints when available), formatting a pick-index hint
 /// to say after `msg`.
-fn annotate_failing_pick(msg: &str, body: &Body, picked_edges: &[Vec3]) -> Option<(String, kernel::FailureLocation)> {
+fn annotate_failing_pick(msg: &str, body: &Body, picked_edges: &[Vec3]) -> Option<(String, kernel::failure::location::Placed)> {
     let at = parse_edge_point(msg)?;
     let refs = kernel::blend_edge_middles(body, picked_edges).unwrap_or_else(|_| picked_edges.to_vec());
     let tol = (body.size() * 0.05 + 1e-3).max(1e-2);
@@ -32645,7 +32645,7 @@ fn chamfer_with(
 
 /// `r` with its error's place set apart into `placed`: the error itself for the caller to read
 /// its kind from ([`kernel::failure::location::set_apart`]).
-fn kept_apart<T>(placed: &mut Option<kernel::FailureLocation>, r: kernel::Result<T>) -> kernel::Result<T> {
+fn kept_apart<T>(placed: &mut Option<kernel::failure::location::Placed>, r: kernel::Result<T>) -> kernel::Result<T> {
     let (r, at) = kernel::failure::location::set_apart(r);
     *placed = at;
     r
@@ -32653,7 +32653,7 @@ fn kept_apart<T>(placed: &mut Option<kernel::FailureLocation>, r: kernel::Result
 
 /// [`chamfer_with`], keeping in `placed` where the kernel refused it.
 fn chamfer_with_placed(
-    placed: &mut Option<kernel::FailureLocation>,
+    placed: &mut Option<kernel::failure::location::Placed>,
     vals: &BTreeMap<String, Value>,
     b: &kernel::Body,
     edges: &[Vec3],
@@ -39600,7 +39600,7 @@ mod blend_failing_edge_diagnostic_tests {
         assert!(annotated.contains("[pick #2/3 at (40.000, 10.000, 10.000)]"), "{annotated}");
         // Its place is the second pick and the edge it picked (decision 86).
         let (edge, _) = plate.nearest_edge(picks[1], 1e-6).unwrap().unwrap();
-        assert_eq!((place.point, place.edge.and_then(|e| e.index)), (Some([40.0, 10.0, 10.0]), Some(edge)));
+        assert_eq!((place.at.point, place.at.edge.and_then(|e| e.index)), (Some([40.0, 10.0, 10.0]), Some(edge)));
     }
 
     #[test]

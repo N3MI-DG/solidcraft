@@ -91,7 +91,7 @@ fn err<T>(msg: impl Into<String>) -> Result<T> {
 }
 
 /// [`err`] with where it is, where that is known (decision 86).
-fn err_at<T>(msg: impl Into<String>, at: Option<crate::kernel::FailureLocation>) -> Result<T> {
+fn err_at<T>(msg: impl Into<String>, at: Option<crate::kernel::failure::location::Placed>) -> Result<T> {
     Err(match at {
         Some(at) => DocError::Invalid(msg.into()).at(at),
         None => DocError::Invalid(msg.into()),
@@ -2106,7 +2106,7 @@ impl SurfaceSheet {
         // A notch whose round end lies inside the zone leaves a chord with a piece on each side
         // of it beyond the line, joined through the zone under the notch's end: the chord rule
         // refuses that as material running round, which is the case this path closes.
-        if !matches!(&planned, Err(DocError::Invalid(m)) if m.starts_with(FOLD_ROUND_MATERIAL)) {
+        if !matches!(planned.as_ref().map_err(DocError::peeled), Err(DocError::Invalid(m)) if m.starts_with(FOLD_ROUND_MATERIAL)) {
             return planned;
         }
         let ba = bend.allowance(self.sheet.thickness, self.sheet.k_factor);
@@ -2525,7 +2525,7 @@ impl SurfaceSheet {
         // inside the zone and leaves two pieces beyond a chord; a cut-out crossing a zone that bends
         // is cut from it, as the outline past a slanted end is.
         let outline = outline_corners(&region.outer);
-        let corner_error = |of: &[usize], cut_outs: bool| -> Option<(String, crate::kernel::FailureLocation)> {
+        let corner_error = |of: &[usize], cut_outs: bool| -> Option<(String, crate::kernel::failure::location::Placed)> {
             let folds = |q: Vec2| of.iter().any(|c| spans.get(*c).is_some_and(|s| q.dot(u) >= s.0 - tol && q.dot(u) <= s.1 + tol));
             let mut all = outline.clone();
             if cut_outs {
@@ -3766,9 +3766,11 @@ impl SurfaceSheet {
         let mut made: Vec<usize> = Vec::with_capacity(turns.len());
         let mut next = edge;
         for (k, &(height, turn)) in turns.iter().enumerate() {
-            let line = |e: DocError| match e {
-                DocError::Invalid(m) => DocError::Invalid(format!("line {}: {m}", k + 1)),
-                e => e,
+            let line = |e: DocError| {
+                e.map_peeled(|e| match e {
+                    DocError::Invalid(m) => DocError::Invalid(format!("line {}: {m}", k + 1)),
+                    e => e,
+                })
             };
             // Each bend turns up from its panel's surface (away from the material), or toward
             // the material where the path turns down.
