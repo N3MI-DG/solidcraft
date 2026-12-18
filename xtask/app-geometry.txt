@@ -39,7 +39,6 @@
 #   crates/io/src/svg_fill.rs:leaving (b4769c653c)
 #   crates/io/src/svg_fill.rs:loop_cut (b4769c653c)
 # Their maths and the scx query each awaits: plans/scx-port/runs/rel1007/app-geometry-debt-1007.md.
-# c13 repin (3c52d2d4a3): crates/math/src/symmetry.rs, main's cad_geom::symmetry copied unchanged for main's sketch canvas (6 sites).
 # Recount 2026-12-18 (architecture audit c13, 7.5): free-function vector calls (dot, cross, length, unit,
 # normalize(d), vector_fn) and index components ([0] [1] [2]) now count. The +1111 sites and the raised counts
 # are the same code seen more fully, not new geometry; the prototype's baseline moves to this recount.
@@ -2773,12 +2772,6 @@ crates/math/src/sketch.rs:runs_along components=3
 crates/math/src/sketch.rs:seg_with_end_at components=2
 crates/math/src/sketch.rs:turns_back_or_vanishes dot=1
 crates/math/src/sketch.rs:width_across dot=1
-crates/math/src/symmetry.rs:MirrorPlane::along dot=1
-crates/math/src/symmetry.rs:MirrorPlane::height dot=1
-crates/math/src/symmetry.rs:MirrorPlane::mapped cross=2,dot=1
-crates/math/src/symmetry.rs:MirrorPlane::new normalized=1
-crates/math/src/symmetry.rs:MirrorPlane::reflect_vector dot=1
-crates/math/src/symmetry.rs:MirrorPlane::through dot=1,normalized=1
 crates/math/src/tangent_chain.rs:sub components=3
 crates/math/src/tangent_chain.rs:tangent_chain_order dot=3
 crates/math/src/torus_view.rs:same_torus dot=1
