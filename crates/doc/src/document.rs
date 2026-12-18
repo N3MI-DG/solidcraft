@@ -4523,7 +4523,8 @@ pub enum FilletCorner {
     /// fills the gap (a sharp edge entering the corner ends smoothly at it).
     Setback,
     /// The surface the rolling ball leaves in the corner; refused, with the reason named, where no
-    /// single ball rounds the corner (unequal radii, or a sharp edge entering it).
+    /// single ball rounds the corner (unequal radii other than the suitcase's, or a sharp edge
+    /// entering it).
     RollingBall,
     /// The corner set back (its distance from the fillet's `setbacks`, else 1.5 × the radius)
     /// and filled with a patch meeting the rounds and the faces round it to the second order

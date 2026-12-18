@@ -28434,10 +28434,14 @@ fn copy_instances(
 }
 
 /// Blend `src` (a fillet or chamfer) as its copy placed by `m` reads it: the points its radius
-/// law starts from and its corner setbacks' vertices moved with its edges.
+/// law starts from, its corner setbacks' vertices and its corners' own styles' vertices moved
+/// with its edges, so each copy styles and sets back its own corners.
 fn moved_blend(src: &Feature, m: &Mat) -> Feature {
     let mut copy = src.clone();
-    if let FeatureKind::Fillet { style, setbacks, .. } = &mut copy.kind {
+    if let FeatureKind::Fillet { style, setbacks, corner_styles, .. } = &mut copy.kind {
+        for c in corner_styles {
+            c.vertex.0 = crate::apply_point(m, c.vertex.0);
+        }
         if let crate::FilletStyle::Variable { start, .. } | crate::FilletStyle::Spline { start, .. } = style {
             start.0 = crate::apply_point(m, start.0);
         }
@@ -29290,11 +29294,13 @@ fn fillet_copies_together_min() -> usize {
 }
 
 /// Whether every copy of the blend `src` is `src` itself at other edges: [`moved_blend`] moves
-/// nothing (no radius law start, no corner setbacks).
+/// nothing (no radius law start, no corner setbacks, no corner with a style of its own).
 fn copy_blend_is_the_source(src: &Feature) -> bool {
     match &src.kind {
-        FeatureKind::Fillet { style, setbacks, .. } => {
-            setbacks.is_empty() && !matches!(style, crate::FilletStyle::Variable { .. } | crate::FilletStyle::Spline { .. })
+        FeatureKind::Fillet { style, setbacks, corner_styles, .. } => {
+            setbacks.is_empty()
+                && corner_styles.is_empty()
+                && !matches!(style, crate::FilletStyle::Variable { .. } | crate::FilletStyle::Spline { .. })
         }
         FeatureKind::Chamfer { .. } => true,
         _ => false,
@@ -35611,8 +35617,32 @@ fn eval_feature_kind(
                 middles: Vec<Vec3>,
                 group_notes: Vec<String>,
             }
+            // Each corner's own style goes to the body with a vertex nearest it, so a pick on one
+            // body is neither used nor reported unused on another (t2 1218zz29).
+            let styled_for: Vec<(usize, Feature)> = match &f.kind {
+                FeatureKind::Fillet { corner_styles, .. } if active_groups.len() > 1 && !corner_styles.is_empty() => {
+                    let nearest = |ti: usize, p: Vec3| {
+                        st.bodies.get(ti).map_or(f64::INFINITY, |mb| {
+                            (0..mb.body.vertex_count()).filter_map(|i| mb.body.vertex_point(i)).map(|v| v.dist(p)).fold(f64::INFINITY, f64::min)
+                        })
+                    };
+                    let owner = |p: Vec3| active_groups.iter().map(|(ti, _)| *ti).min_by(|a, b| nearest(*a, p).total_cmp(&nearest(*b, p)));
+                    active_groups
+                        .iter()
+                        .map(|(ti, _)| {
+                            let mut own = f.clone();
+                            if let FeatureKind::Fillet { corner_styles, .. } = &mut own.kind {
+                                corner_styles.retain(|c| owner(c.vertex.0) == Some(*ti));
+                            }
+                            (*ti, own)
+                        })
+                        .collect()
+                }
+                _ => Vec::new(),
+            };
             let run_group = |(ti, edges): &(usize, Vec<Vec3>)| -> Result<BlendGroupOut> {
                 let ti = *ti;
+                let f = styled_for.iter().find(|(t, _)| *t == ti).map_or(f, |(_, own)| own);
                 let Some(mb) = st.bodies.get(ti) else { return Err(DocError::Invalid("body".into())) };
                 let picked_edges: &[Vec3] = edges;
                 let picked = picked_edges.len();

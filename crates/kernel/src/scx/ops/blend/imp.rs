@@ -179,6 +179,17 @@ pub(super) fn refusal(what: &str, chamfer_scale: bool, e: &InsertError) -> Kerne
     }
 }
 
+/// A rolling-ball corner scx refused, its words naming the corner's vertex and the style that
+/// builds it there (t2 1218zz29): the user asked a style, so the refusal says which corner it
+/// fails at and what to choose instead. The failure keeps its code ([`crate::failure::remember`]).
+fn rolling_ball_named(brep: &scx_brep::Brep, e: &InsertError, refused: KernelError) -> KernelError {
+    let InsertError::Fill { cause: scx_blend::FillError::RollingBall { vertex, .. }, .. } = e else { return refused };
+    let (KernelError::Refused(why), Some(p)) = (&refused, brep.vertex(*vertex).map(|v| v.point())) else { return refused };
+    let code = crate::failure::code_for(&refused);
+    let why = why.replacen("rolling-ball corner", &format!("rolling-ball corner at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), 1);
+    crate::failure::remember(KernelError::Refused(format!("{why}; choose Setback or Auto for that corner")), code)
+}
+
 pub(super) fn held_result(body: &Body, brep: scx_brep::Brep, changes: &scx_brep::Changes) -> Result<Body> {
     let before = body.scx_held()?;
     let mut out = ScxBody::hold_with(brep, None);
@@ -191,7 +202,7 @@ pub(super) fn held_result(body: &Body, brep: scx_brep::Brep, changes: &scx_brep:
 fn run(body: &Body, what: &str, chamfer_scale: bool, asks: &[BlendAsk], opts: &BlendOptions) -> Result<(Body, Vec<EdgeId>)> {
     let brep = body.scx()?;
     let done = super::blend_keeping_or_rolling_past(brep, asks, opts).map_err(|e| {
-        let refused = refusal(what, chamfer_scale, &e);
+        let refused = rolling_ball_named(brep, &e, refusal(what, chamfer_scale, &e));
         // scx names the radius below which the end reaches the side edge, not one that builds:
         // the largest a short search builds is the one offered.
         let refused = match (side_edge_fit(&e), &refused) {
@@ -301,29 +312,21 @@ fn corner_choice(style: crate::CornerStyle) -> scx_blend::CornerChoice {
 }
 
 /// The per-vertex corner styles of a blend of `blended` on `body`: with `new`, every vertex where
-/// one of those edges ends takes `corners.all` (the other corners keep scx's blend-wide Auto);
-/// then each of `corners.at` its own at the vertex nearest its point, the last of two at one
-/// vertex. A point at no vertex where a blended edge ends styles nothing: the rounds are built
-/// without it, and the feature says so (decision 29).
+/// one of those edges ends inherits `corners.all` (the other corners keep scx's blend-wide Auto);
+/// then each of `corners.at` its own at the vertex nearest its point. A pick replaces only the
+/// inherited style: two picks at one vertex both go to scx, which refuses the second by name
+/// (`blend_corner_pick_twice`), whichever order they were given in. A point at no vertex where
+/// a blended edge ends styles nothing: the rounds are built without it, and the feature says so
+/// (decision 29).
 fn styled_corners(body: &Body, blended: &[EdgeId], new: Option<&[EdgeId]>, corners: &crate::CornerStyles) -> Result<Vec<scx_blend::CornerAt>> {
     let brep = body.scx()?;
     let ends = |e: &EdgeId| brep.edge(*e).map(|x| x.ends()).into_iter().flatten();
-    let mut out: Vec<scx_blend::CornerAt> = Vec::new();
-    let mut set = |vertex: VertexId, style: crate::CornerStyle| {
-        let corner = corner_choice(style);
-        match out.iter_mut().find(|c| c.vertex == vertex) {
-            Some(c) => c.corner = corner,
-            None => out.push(scx_blend::CornerAt { vertex, corner }),
-        }
-    };
-    for v in new.into_iter().flatten().flat_map(ends) {
-        set(v, corners.all);
-    }
     let reach = pick_tolerance(body);
+    let mut picked: Vec<scx_blend::CornerAt> = Vec::with_capacity(corners.at.len());
     for (p, style) in &corners.at {
         let near = brep.vertices().map(|v| (dist(v3(v.point()), *p), v.id())).filter(|(d, _)| *d <= reach).min_by(|a, b| a.0.total_cmp(&b.0));
         match near.map(|(_, v)| v).filter(|v| blended.iter().flat_map(ends).any(|w| w == *v)) {
-            Some(v) => set(v, *style),
+            Some(vertex) => picked.push(scx_blend::CornerAt { vertex, corner: corner_choice(*style) }),
             None => {
                 let at = crate::validation::warned_at(
                     format!(" at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z),
@@ -333,6 +336,13 @@ fn styled_corners(body: &Body, blended: &[EdgeId], new: Option<&[EdgeId]>, corne
             }
         }
     }
+    let mut out: Vec<scx_blend::CornerAt> = Vec::new();
+    for vertex in new.into_iter().flatten().flat_map(ends) {
+        if !picked.iter().chain(&out).any(|c| c.vertex == vertex) {
+            out.push(scx_blend::CornerAt { vertex, corner: corner_choice(corners.all) });
+        }
+    }
+    out.extend(picked);
     Ok(out)
 }
 
@@ -381,7 +391,9 @@ pub(super) fn blend_cornered(
     let opts = super::scoped_options(&opts).into_owned();
     let done = crate::scx::with_cx(|cx| scx_blend::blend_with(brep, &asks, &opts, cx))
         .map_err(|e| {
-            setback_too_short(brep, what, &opts, &e).or_else(|| setback_too_long(brep, what, &e)).unwrap_or_else(|| refusal(what, false, &e))
+            setback_too_short(brep, what, &opts, &e)
+                .or_else(|| setback_too_long(brep, what, &e))
+                .unwrap_or_else(|| rolling_ball_named(brep, &e, refusal(what, false, &e)))
         })
         .map_err(|e| crate::blend::with_continuation(e, next))?;
     if done.made.is_empty() {
@@ -481,7 +493,9 @@ pub(super) fn blend_setback(body: &Body, edges: &[Vec3], sizes: &[f64], setbacks
     let opts = super::scoped_options(&opts).into_owned();
     let done = crate::scx::with_cx(|cx| scx_blend::blend_with(brep, &asks, &opts, cx))
         .map_err(|e| {
-            setback_too_short(brep, what, &opts, &e).or_else(|| setback_too_long(brep, what, &e)).unwrap_or_else(|| refusal(what, false, &e))
+            setback_too_short(brep, what, &opts, &e)
+                .or_else(|| setback_too_long(brep, what, &e))
+                .unwrap_or_else(|| rolling_ball_named(brep, &e, refusal(what, false, &e)))
         })
         .map_err(|e| crate::blend::with_continuation(e, next))?;
     if done.made.is_empty() {

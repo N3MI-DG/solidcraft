@@ -49,7 +49,8 @@ pub enum CornerStyle {
     Setback,
     /// The surface a ball of the rounds' radius leaves where it rolls through the corner.
     /// Refused, with the reason named, where no single ball rounds the corner: rounds of unequal
-    /// radii, or a sharp edge entering the corner that the ball would carry on as a crease.
+    /// radii (but the suitcase, a round at least twice the radius of the equal pair square to it,
+    /// builds), or a sharp edge entering the corner that the ball would carry on as a crease.
     RollingBall,
 }
 

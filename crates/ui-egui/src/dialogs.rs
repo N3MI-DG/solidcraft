@@ -6784,6 +6784,13 @@ pub(crate) fn fillet_plain_error(error: &str, setback_in_field: bool) -> Option<
     if setback_in_field && error.contains("the setback must be more than") {
         return Some(FilletRefusal::InField);
     }
+    // A rolling-ball corner asked where no ball builds it: the corner, as the kernel names it, and
+    // the styles that build it (t2 1218zz29).
+    if let Some((_, rest)) = error.split_once("rolling-ball corner at (")
+        && let Some((at, _)) = rest.split_once(')')
+    {
+        return Some(FilletRefusal::Plain(tr!("ui.fillet_error_rolling_ball", at = &format!("({at})"))));
+    }
     // A setback too short for its corner's patch: the least that builds, as the kernel names it
     if let Some((_, rest)) = error.split_once(solidcraft_engine::kernel::SETBACK_AT_LEAST)
         && let Some(least) = rest.split_once(" mm").map(|(n, _)| n.trim()).filter(|n| n.parse::<f64>().is_ok())
