@@ -678,3 +678,11 @@ Each entry says:
 - **Why:** Brett (#34569): on a part with many alike edges the user cannot tell from coordinates which corner, rim or round failed.
 - **Decided:** Brett, 2026-12-17.
 - **Status:** branch `scx/failure-point-marker`.
+
+### 87. A Taper rolls past the far edge whether or not it tapers; a plain Fillet keeps it (decision 80)
+- **Before:** decision 80 said which overflow a constant Fillet of the radius asked takes (main's per-fillet `overflow`, new fillets `keep_edges`). It did not say what a Fillet with `fit: taper` does when its radius fits and it does not taper.
+- **Now:** a Fillet whose fit is Taper runs under `FilletOverflow::RollPast` whatever its radii, tapered or not (doc `eval.rs`, the feature's `fillet_overflow_scope`: only a constant round with fit Exact takes the feature's `overflow`). A plain Fillet keeps `KeepEdges`/`RollPast` as its `overflow` says, as decision 80 says.
+- **Why:** choosing Taper asks "make it fit past the edges": an untapered Taper behaves as a tapered one would, and never refuses valid input that RollPast builds. On `tapering_plate(2, wall)` the R 25 taper builds the round rolled past the front's bottom edge, the wall whole (36862.004210, the section integral of scx PRD1/PF5527).
+- **Decided:** the peer, 2026-12-18 (PF5528). Brett may overrule.
+- **Tests:** engine `tests::a_taper_that_fits_rolls_past_like_a_tapered_one`.
+- **Status:** branch `scx/D87-taper-rollpast`.
