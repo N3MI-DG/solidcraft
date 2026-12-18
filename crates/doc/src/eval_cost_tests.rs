@@ -7292,6 +7292,95 @@ fn a_round_too_large_is_refused_once_with_certify_geometry_off() {
     });
 }
 
+/// PF5405 (a user's hex nut design, #34565): with "Certify geometry" off, a
+/// feature whose fast build the kernel's check refuses is run once more certified, whether the
+/// check runs in line (one core), beside the features after it (several cores), beside the
+/// window after the evaluation returned (`Model::set_background_checks`), or on the build a
+/// live preview recorded (#27101). The check beside the evaluation used to end the feature with
+/// the check's error instead. The case is scx PF5402's "oneflat": a cylinder r 10, h 20, cut
+/// flat at x = 9 by a box, a torus R 10, r 5 cut from it, and an r 1 round of the torus face's
+/// edges. Its fast build leaves a hook where the two rounds' blends cross (the check refuses
+/// TrimShape and CurveShape there); the certified run builds it, at the volume of the round
+/// built certified (and the pin's, 5213.370018 mm^3).
+#[test]
+fn a_fast_round_its_check_refuses_beside_the_evaluation_is_run_again_certified() {
+    kernel::rigor::following_designs(|| {
+        let mut solid = Document::new("oneflat");
+        solid.certify_geometry = false;
+        let cylinder = FeatureKind::Cylinder {
+            base: point_expr(Vec3::ZERO),
+            axis: crate::dir_expr(Vec3::Z),
+            radius: "10".into(),
+            height: "20".into(),
+            operation: Operation::NewBody,
+            references: Vec::new(),
+        };
+        solid.add_feature(cylinder, Some("Cylinder")).unwrap();
+        let flat = FeatureKind::Box {
+            corner: point_expr(Vec3::new(-11.0, -11.0, 0.0)),
+            length: "20".into(),
+            width: "22".into(),
+            height: "20".into(),
+            operation: Operation::Intersect,
+            centred: false,
+            turn: None,
+        };
+        solid.add_feature(flat, Some("Flat")).unwrap();
+        let torus = FeatureKind::Torus { center: point_expr(Vec3::ZERO), major: "10".into(), minor: "5".into(), operation: Operation::Cut };
+        solid.add_feature(torus, Some("Groove")).unwrap();
+        let round = FeatureKind::Fillet {
+            faces: Vec::new(),
+            edges: [Vec3::new(9.0, 0.0, 24f64.sqrt()), Vec3::new(-10.0, 0.0, 5.0)].into_iter().map(Position).collect(),
+            radius: "1".into(),
+            body: None,
+            style: Default::default(),
+            fit: Default::default(),
+            corner: Default::default(),
+            setbacks: Vec::new(),
+            turn: Default::default(),
+            tangent_chain: true,
+            edge_radii: Vec::new(),
+            overflow: crate::FilletOverflow::RollPast,
+        };
+        let mut rounded = solid.clone();
+        let fillet = rounded.add_feature(round, Some("Round")).unwrap();
+        // The round built certified: what every route below must end with.
+        const CERTIFIED: f64 = 5213.370018;
+        let built = |m: &Model, route: &str| {
+            let r = m.result(fillet).unwrap();
+            assert_eq!(r.error, None, "{route}: the round builds");
+            let [b] = &m.state().bodies[..] else { panic!("{route}: one body, {:?}", m.state().bodies.len()) };
+            let v = kernel::measure(&b.body).unwrap().volume;
+            assert!((v - CERTIFIED).abs() < 1e-5, "{route}: volume {v} against {CERTIFIED}");
+        };
+        // Checked beside the features after it (in line on one core).
+        let mut waited = Model::new();
+        waited.evaluate(&rounded);
+        built(&waited, "evaluate");
+        // The window's: shown before the check ends, settled, evaluated again where it refused.
+        let mut shown = Model::new();
+        shown.set_background_checks(true);
+        shown.evaluate(&rounded);
+        if shown.settle_feature_checks(true) {
+            assert!(shown.is_stale());
+            shown.evaluate(&rounded);
+            // The certified run's own check, beside the window again: it passes.
+            assert!(!shown.settle_feature_checks(true), "the certified round's check passes");
+        }
+        assert!(!shown.checking_features() && !shown.settle_feature_checks(false));
+        built(&shown, "background checks");
+        // OK after a live preview: the preview's fast build, recorded unchecked, is taken and
+        // checked beside the evaluation (several cores), and its refusal runs it certified.
+        let mut m = Model::new();
+        m.evaluate(&solid);
+        let preview = previewed(&m, &rounded);
+        m.prime_also(&preview);
+        m.evaluate(&rounded);
+        m.unprime();
+        built(&m, "OK after a preview");
+    });
+}
+
 /// A round the kernel refuses without naming a radius that fits does not make the document
 /// search for the largest radius that fits (#4282): the search cannot be guided then, and it
 /// blends every edge again for each of the sizes it tries. On the design of #4282 (a cube with

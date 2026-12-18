@@ -11237,7 +11237,8 @@ impl Model {
         // The kernel's check of a feature's bodies runs on another thread while the features after it
         // are evaluated ([`overlap`]). Their results, and the cache entries held until every
         // check before them passed, stand only once those checks pass; a refusal takes the pass
-        // back to the refused feature, which then fails with the check's error, as it would have.
+        // back to the refused feature, which then ends as it would have in line: a fast build is
+        // run once more certified, any other fails with the check's error.
         let mut checks = overlap::Checks::new(validation);
         let has_capture = doc.has_capture_position_timeline();
         let mut stepper = CaptureStepper::new(doc, &base_vals);
@@ -11656,6 +11657,8 @@ impl Model {
                                 import_report: r.import_report.clone(),
                                 repair: r.repair.clone(),
                                 ms: r.ms,
+                                // A build recorded fast: refused in line, it is run again certified.
+                                retry: feature_rigor(doc, f) == kernel::rigor::Rigor::Fast && self.preview == PreviewRigor::Off,
                             };
                             let name = f.name.clone();
                             let pool = checks.threads();
@@ -11842,6 +11845,12 @@ impl Model {
                 let mut apart: Option<(Vec<(String, kernel::KeptCheck)>, Vec<(ModelBody, bool)>)> = None;
                 let refused = checks.refused(i);
                 let was_refused = refused.is_some();
+                // A check that refused a fast build of it: the feature is run again certified, as
+                // the same refusal in line is (PF5405), and ends with that run.
+                let certify_refused = refused.as_ref().is_some_and(|x| x.retry);
+                let refused = refused.filter(|x| !x.retry);
+                // The fast build whose check a refusal would send to the certified run.
+                let mut fast_retry = false;
                 // Capture the code only if the returned error matches the failed call.
                 // A recovered failure earlier in this feature is not the feature's error.
                 let mut kernel_error_code = None;
@@ -11877,6 +11886,9 @@ impl Model {
                         // A fast preview shows the fast run's refusal ([`Model::set_preview`]);
                         // a certified preview skips the failed fast pass ([`Model::set_preview_certified`]).
                         let (retry, start_at) = match (first, self.preview) {
+                            // The certified run of a fast build its check refused beside the
+                            // evaluation: the in-line retry's second run, nothing after it.
+                            _ if certify_refused => (Some(warning.clone()), kernel::rigor::Rigor::Certified),
                             (kernel::rigor::Rigor::Fast, PreviewRigor::Off) => (Some(warning.clone()), first),
                             (kernel::rigor::Rigor::Fast, PreviewRigor::FastOnly) => (None, first),
                             (kernel::rigor::Rigor::Fast, PreviewRigor::CertifiedDirect) => (None, kernel::rigor::Rigor::Certified),
@@ -11975,6 +11987,7 @@ impl Model {
                                     // A preview's refusal that the certified run would give again
                                     // is the feature's result: cached as any other.
                                     unretried &= !settled;
+                                    fast_retry = retry.is_some() && at == kernel::rigor::Rigor::Fast;
                                     break r;
                                 }
                             }
@@ -12015,6 +12028,7 @@ impl Model {
                         import_report: import_report.clone(),
                         repair: repair.clone(),
                         ms: t0.elapsed().as_secs_f64() * 1000.0,
+                        retry: fast_retry,
                     };
                     let name = f.name.clone();
                     let pool = checks.threads();
