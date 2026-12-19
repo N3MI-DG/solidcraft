@@ -92,7 +92,7 @@ fn laid_ribbon(route: &CableRoute, placed: &[(Vec3, Option<Vec3>)], normals: &[O
     let corners: Vec<(usize, f64)> = route.anchors.iter().enumerate().filter_map(|(i, a)| a.round.then_some((i, a.radius?))).collect();
     let name = &route.name;
     match solidcraft_feature_route::laid_ribbon(&pose, &corners, normals) {
-        Ok(laid) => Ok((laid.path, laid.lay)),
+        Ok(laid) => Ok((laid.path.iter().map(path_seg).collect(), laid.lay)),
         Err(RibbonLaidError::Laid(e)) => Err(laid_error(name, e)),
         Err(RibbonLaidError::Unheld) => Err(invalid(format!(
             "the flat cable of route `{name}` has nothing holding its face: give an anchor its `normal`, or round a corner it lies flat around"

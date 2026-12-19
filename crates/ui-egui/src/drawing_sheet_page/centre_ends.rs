@@ -17,7 +17,7 @@ use solidcraft_engine::{
     drawing_scene::{CentreEnd, CentreState},
     geom::paper::{MAX_SIDE_MM, ObjectKind},
 };
-use solidcraft_kernel::api::record::Vec2;
+use solidcraft_kernel::api::Vec2;
 use solidcraft_theme::Tokens;
 
 use super::OnScreen;

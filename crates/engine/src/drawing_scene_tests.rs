@@ -5754,7 +5754,7 @@ fn manual_centre_line_tracks_view_scale_and_cached_scene() {
 /// does the same. The sheet's centre ends are where the strokes end, in the records' order.
 #[test]
 fn a_centre_mark_or_line_with_no_own_ends_draws_as_before_and_one_end_reaches_its_own_length() {
-    use solidcraft_kernel::api::record::Seg2;
+    use solidcraft_kernel::api::Seg2;
     let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length": 100, "width": 50, "height": 20, "body_name": "Block"}));
     run(
@@ -5764,7 +5764,7 @@ fn a_centre_mark_or_line_with_no_own_ends_draws_as_before_and_one_end_reaches_it
     );
     let state = s.model.state();
     let mesh = state.body("Block").unwrap().mesh();
-    let centre = cad_values::Vec3::new(40.0, 0.0, 10.0);
+    let centre = solidcraft_values::Vec3::new(40.0, 0.0, 10.0);
     let edge = mesh.edges.iter().position(|line| !line.is_empty() && line.iter().all(|p| (p.dist(centre) - 6.0).abs() < 1e-6)).unwrap();
     let (mut s, sheet, [front, _]) = front_and_top_of(s);
     let mark = run(
@@ -12078,7 +12078,7 @@ fn centre_mark_add_edit_and_remove_invalidate_cached_linear_dimensions() {
         let at_xy = |cx: f64, r: f64| {
             mesh.edges
                 .iter()
-                .position(|l| !l.is_empty() && l.iter().all(|p| (p.z - 6.0).abs() < 1e-4 && (cad_geom::det::hypot(p.x - cx, p.y) - r).abs() < 1e-3))
+                .position(|l| !l.is_empty() && l.iter().all(|p| (p.z - 6.0).abs() < 1e-4 && (solidcraft_math::det::hypot(p.x - cx, p.y) - r).abs() < 1e-3))
                 .unwrap()
         };
         (at_xy(-20.0, 4.0), at_xy(20.0, 6.0))

@@ -8076,7 +8076,7 @@ mod tests {
 
     /// `p`, given in Part's own frame, where `frame` shows it.
     fn shown_at(frame: &solidcraft_doc::Mat, p: [f64; 3]) -> Value {
-        let q = solidcraft_doc::apply_point(frame, cad_values::Vec3::new(p[0], p[1], p[2]));
+        let q = solidcraft_doc::apply_point(frame, solidcraft_values::Vec3::new(p[0], p[1], p[2]));
         json!([q.x, q.y, q.z])
     }
 
@@ -8129,7 +8129,7 @@ mod tests {
                 "plane",
                 true,
                 |f| {
-                    let n = solidcraft_doc::apply_vector(f, cad_values::Vec3::new(1.0, 0.0, 0.0));
+                    let n = solidcraft_doc::apply_vector(f, solidcraft_values::Vec3::new(1.0, 0.0, 0.0));
                     let plane = json!({"origin": shown_at(f, [105.0, 0.0, 0.0]), "normal": [n.x, n.y, n.z]});
                     json!({"body": "Sheet", "edges": [shown_at(f, [100.0, 30.0, 0.0])], "up_to": plane})
                 },
@@ -8182,7 +8182,7 @@ mod tests {
             Some(FeatureKind::SurfaceExtend { edges, up_to, .. }) => (edges.iter().map(|p| p.0).collect::<Vec<_>>(), up_to),
             other => panic!("{other:?}"),
         };
-        let near = |a: cad_values::Vec3, b: [f64; 3]| a.dist(cad_values::Vec3::new(b[0], b[1], b[2])) < 1e-6;
+        let near = |a: solidcraft_values::Vec3, b: [f64; 3]| a.dist(solidcraft_values::Vec3::new(b[0], b[1], b[2])) < 1e-6;
         // The sheet's own x = 110 is shown at world y = 110 - 12 = 98; its own y 0...60 at world
         // x 37...-23, its plane at world z = 5.
         let stop = json!({"corner": [-33, 98, 0], "length": 80, "width": 10, "height": 10, "body_name": "Stop"});
@@ -8201,12 +8201,12 @@ mod tests {
             assert!((own_area_and_box(&cold, "Sheet").0 - 6600.0).abs() < 1e-6, "{form}: reopened");
         }
         let (mut s, frame) = quarter_turned_part(plate, "root");
-        let n = solidcraft_doc::apply_vector(&frame, cad_values::Vec3::new(1.0, 0.0, 0.0));
+        let n = solidcraft_doc::apply_vector(&frame, solidcraft_values::Vec3::new(1.0, 0.0, 0.0));
         let plane = json!({"origin": shown_at(&frame, [105.0, 0.0, 0.0]), "normal": [n.x, n.y, n.z]});
         let made = run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [shown_at(&frame, [100.0, 30.0, 0.0])], "up_to": plane}));
         match saved(&s, &made).1 {
             Some(ExtendTo::Plane(PlaneRef::Custom { plane })) => {
-                assert!(plane.normal().dist(cad_values::Vec3::new(1.0, 0.0, 0.0)) < 1e-9, "{plane:?}");
+                assert!(plane.normal().dist(solidcraft_values::Vec3::new(1.0, 0.0, 0.0)) < 1e-9, "{plane:?}");
                 assert!((plane.origin.x - 105.0).abs() < 1e-9, "the plane in the sheet's frame: {plane:?}");
             }
             other => panic!("{other:?}"),

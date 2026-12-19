@@ -455,7 +455,7 @@ fn group_ends(id: u64, centre: Vec2, radius: f64, overshoot: [f64; 4], line_grou
 /// before gaps are cut, in its record's order: for the grips that drag them on the sheet. None for an
 /// automatic mark, a pitch circle or a GD&T frame, and for one not drawn whole (a detail window cut).
 pub(super) fn ends(mark: &Mark) -> Option<CentreState> {
-    use solidcraft_kernel::api::record::Seg2;
+    use solidcraft_kernel::api::Seg2;
     if mark.object == mark.view {
         return None;
     }

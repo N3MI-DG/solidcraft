@@ -22,7 +22,7 @@ use solidcraft_feature_forms::pull::{
     Aim, Answer, Clearance, FormCage, Landing, MAX_LOOKS, MAX_OFFSET, Probe, Side, Start, Want, Why, crosses_target, first_guess, land, largest_move,
     lever, line_probes, line_start, partner_targets, point_normals, raise_ways, raised, sheet_line_start, side_probe, signed_distance, way_between,
 };
-use solidcraft_kernel::api::record::Vec3;
+use solidcraft_kernel::api::Vec3;
 use solidcraft_kernel::points::ClassifiedPoint;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -303,7 +303,7 @@ pub(super) fn pull(s: &mut Session, p: &Value) -> Result<Value> {
         None => None,
         Some(params::PullDirection::Vector(v)) => {
             let v = Vec3::new(v[0], v[1], v[2]);
-            if solidcraft_kernel::form_maths::segment_direction(v).is_none() {
+            if solidcraft_kernel::services::form_curves::segment_direction(scx_num::vector3d::Vec3::new(v.x, v.y, v.z)).is_none() {
                 return Err(refuse("Pull direction must be finite and nonzero"));
             }
             Some(vec![Some(v); ids.len()])
@@ -844,10 +844,10 @@ fn levers(placed: &crate::forms_prototype::Form, pulled: &[Pulled], target: &Tar
 #[cfg(test)]
 mod tests {
     use crate::Session;
-    use cad_geom::det::DetMath;
+    use solidcraft_math::det::DetMath;
     use serde_json::{Value, json};
     use solidcraft_geom::prelude::*;
-    use solidcraft_kernel::api::record::Vec3;
+    use solidcraft_kernel::api::Vec3;
 
     /// Signed distance from `p` to the axis-aligned box `[lo, hi]`, worked out here from the box
     /// alone: outside, the length of the overshoot; inside, minus the distance to the nearest
