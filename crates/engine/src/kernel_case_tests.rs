@@ -2,19 +2,32 @@ use serde_json::{Value, json};
 
 use super::*;
 
-/// A 2 thick wall, 30 x 2 x 10, as the sketch `Private sketch` makes it in the body `Secret wall`.
+/// A 30 x 8 x 10 block, as the sketch `Private sketch` makes it in the body `Secret wall`, with a
+/// slot 2 wide and 5 deep cut along it (y 3 to 5, floor at z 5); its floor's two edges are
+/// `FLOOR_EDGES`.
+///
+/// Test change (rule B, Brett's 12-14 ruling, as `a_failed_fillets_report_carries_its_kernel_code`
+/// changed before): the refused fillet was the two top edges of a 30 x 2 x 10 wall at R1.5, which
+/// rule B builds as the two rounds' `A ∩ B` (571.8765 mm3: 30 x (17 + 2 x 1.031275)), so it is no
+/// longer a refusal. A concave round of a floor edge has its ball's centre r from the floor and
+/// from its own wall, so it reaches 2r across the slot and must clear the other wall 2 away: past
+/// 1 mm neither round fits, alone or with the other, so R1.5 is refused; R0.5 (1 < 2) builds.
 fn wall() -> Session {
     let mut s = Session::default();
     for (c, p) in [
         ("sketch.create", json!({"plane":"XY", "name":"Private sketch"})),
-        ("sketch.rectangle.two_point", json!({"p0":[0,0], "p1":[30,2]})),
+        ("sketch.rectangle.two_point", json!({"p0":[0,0], "p1":[30,8]})),
         ("sketch.finish", json!({})),
         ("solid.extrude", json!({"distance":"10 mm", "body_name":"Secret wall"})),
+        ("solid.box", json!({"corner": [-1, 3, 5], "length": 32, "width": 2, "height": 6, "operation": "cut"})),
     ] {
         s.execute(c, &p).unwrap();
     }
     s
 }
+
+/// The middles of the slot's two floor edges in `wall`.
+const FLOOR_EDGES: [[i32; 3]; 2] = [[15, 3, 5], [15, 5, 5]];
 
 fn gunzip(bytes: &[u8]) -> Value {
     let mut text = String::new();
@@ -29,7 +42,7 @@ fn gunzip(bytes: &[u8]) -> Value {
 #[test]
 fn a_refused_fillet_rebuilds_as_a_rig_entry_with_its_code() {
     let mut s = wall();
-    let fillet = json!({"edges": [[15, 0, 10], [15, 2, 10]], "radius": "1.5 mm"});
+    let fillet = json!({"edges": FLOOR_EDGES, "radius": "1.5 mm"});
     let code = s.execute("solid.fillet", &fillet).unwrap_err().error_code().cloned().unwrap();
     let features = s.doc.features.len();
 
@@ -65,7 +78,7 @@ fn a_refused_fillet_rebuilds_as_a_rig_entry_with_its_code() {
         std::fs::write(dir.join(case.bodies_name()), &case.bodies).unwrap();
     }
 
-    let fits = json!({"edges": [[15, 0, 10], [15, 2, 10]], "radius": "0.5 mm"});
+    let fits = json!({"edges": FLOOR_EDGES, "radius": "0.5 mm"});
     assert!(rebuild(&s, "solid.fillet", &fits, "abc123").is_err(), "a fillet that builds has no case");
 }
 
@@ -75,7 +88,7 @@ fn a_refused_fillet_rebuilds_as_a_rig_entry_with_its_code() {
 #[test]
 fn a_case_holds_no_name_the_applications_error_quotes() {
     let s = wall();
-    let fillet = json!({"edges": [[15, 0, 10], [15, 2, 10]], "radius": "1.5 mm"});
+    let fillet = json!({"edges": FLOOR_EDGES, "radius": "1.5 mm"});
     let mut scratch = s.scratch();
     let case = solidcraft_kernel::kernel_case("solid.fillet", "abc123", || {
         scratch.execute("solid.fillet", &fillet).map_err(|e| format!("feature `Customer bracket` on body `Secret wall`: {e}"))
