@@ -19,9 +19,6 @@ crates/doc/src/eval_more.rs:rib_tool_normal route::query::Query::ray + Body::cla
 crates/doc/src/joints_edge.rs:edge_frame solidcraft_kernel::edge_middle, edge_end, Body::{edge_face_lists, nearest_edge, topology} | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/doc/src/joints_edge.rs:edge_snap solidcraft_kernel::edge_middle, edge_end, Body::{edge_face_lists, nearest_edge, topology} | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/doc/src/joints_edge.rs:nearest_edge solidcraft_kernel::edge_middle, edge_end, Body::{edge_face_lists, nearest_edge, topology} | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
-crates/doc/src/joints_face.rs:NamedFace::own_cylinder solidcraft_kernel::exact_cylinder_face | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
-crates/doc/src/joints_face.rs:face_name_at Body::faces_within | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
-crates/doc/src/joints_face.rs:rim_neighbour Body::rim_edges + edge_face_lists | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/doc/src/lineage.rs:order_legacy_family Body::nearest_face, solidcraft_kernel::point_closest | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/doc/src/naming.rs:FaceIndex::new Body::face_at / scx_bodyq::pick_at | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/doc/src/naming.rs:blend_seams Body::{edge_face_lists, face_count, face_normal_at} | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
@@ -41,8 +38,6 @@ crates/doc/src/project3d.rs:tris scx_bodyq::project_curve_onto_body / Body::face
 crates/engine/src/cmd/compare.rs:enclosed_volume Body::validity (scx_check) | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/engine/src/cmd/component_clone.rs:build_to Body::classify_points, solidcraft_kernel::point_closest | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/engine/src/cmd/component_clone.rs:mesh_distance Body::classify_points, solidcraft_kernel::point_closest | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
-crates/engine/src/cmd/face.rs:sketch_of_face Body::sketch_plane_of_face, Face::inner_point | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
-crates/engine/src/cmd/face.rs:sketch_of_faces Body::sketch_plane_of_face, Face::inner_point | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/engine/src/cmd/features.rs:edge_points Body::nearest_edge, solidcraft_kernel::continuity | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/engine/src/cmd/features_more.rs:emboss Body::faces_within / nearest_face | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/kernel/src/body.rs:ContactMeshes::meets Body::meets → distance::meets_within (scx_bodyq::contact) | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4

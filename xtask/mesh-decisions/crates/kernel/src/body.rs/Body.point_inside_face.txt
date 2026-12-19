@@ -1,0 +1,1 @@
+a mesh body's face is a facet of its display mesh, which is all its geometry: the inside point is the centroid of the facet's largest triangle (main's solidcore_tess::facet_inside, Body::point_inside_face #33071/#34216; came with the c18 catch-up merge 6b3886e7c2); a B-rep face's point is scx's Face::inner_point
