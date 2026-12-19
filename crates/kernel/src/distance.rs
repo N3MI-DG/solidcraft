@@ -741,6 +741,23 @@ pub fn penetration_at(a: &Body, a_frame: &[[f64; 4]; 4], b: &Body, b_frame: &[[f
     }
 }
 
+/// Both placements moved by the translation that takes `a`'s translation to the origin, and an
+/// upper bound on how far rounding put `b`'s moved translation from the exact difference of the
+/// two (main's cad-geom `affine::recenter_pair`): a pair placed far from the origin is measured
+/// near it, where its coordinates keep their small gaps. scx's `Affine::recentred_pair`, on the
+/// kernel's 4×4 matrices (rows 0 to 2 the axes' images, row 3 the translation).
+///
+/// # Errors
+/// [`KernelError::Invalid`] for a matrix whose fourth column is not `(0, 0, 0, 1)`, a number
+/// that is not finite, or a moved placement or bound that is not finite.
+pub fn recentred_pair(a: &[[f64; 4]; 4], b: &[[f64; 4]; 4]) -> Result<([[[f64; 4]; 4]; 2], f64)> {
+    use scx_num::math::Affine;
+    let refused = |e: scx_num::error::NumError| KernelError::Invalid(format!("recentred placements: {e}"));
+    let (a, b) = (Affine::try_from(*a).map_err(refused)?, Affine::try_from(*b).map_err(refused)?);
+    let ([a, b], error) = Affine::recentred_pair(&a, &b).map_err(refused)?;
+    Ok(([a.into(), b.into()], error))
+}
+
 /// `body`'s exact B-rep for a measurement: `None` for a mesh body, whose triangles are its
 /// geometry, and an error for a B-rep body the kernel can't take, which is never measured on its
 /// display mesh instead.

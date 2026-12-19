@@ -284,13 +284,13 @@ fn sketch_curve(ss: &solidcraft_doc::SolvedSketch, id: &str) -> Option<Item> {
 /// `None` for a curve known only as points (its polyline is then the curve).
 fn wire_curve_len(w: &solidcraft_sketch::Wire) -> Option<f64> {
     let spans = if let Some(c) = w.control_curve() {
-        solidcraft_kernel::curve_path(&c.curve, c.interval).ok()?
+        solidcraft_kernel::curve_path(&c.curve.to_scx()?, c.interval).ok()?
     } else if w.fit.len() >= 3 {
-        solidcraft_kernel::piece_spans(&solidcraft_kernel::PointPiece::Spline { fit: w.fit.clone(), reversed: false }).ok()??
+        solidcraft_kernel::PathPiece::Spline { fit: w.fit.clone(), reversed: false }.spans().ok()??
     } else if !w.exact.is_empty() {
         let mut all = Vec::new();
         for c in &w.exact {
-            all.extend(solidcraft_kernel::curve_path(&c.curve, c.interval).ok()?);
+            all.extend(solidcraft_kernel::curve_path(&c.curve.to_scx()?, c.interval).ok()?);
         }
         all
     } else {

@@ -3419,6 +3419,36 @@ impl Body {
         }
     }
 
+    /// A point on face `face` inside its trims, off its boundary (main's `point_inside_face`), for
+    /// a pick that must fall in the face's own region (a profile drawn from the face): scx's
+    /// internal point of the face (`scx_brep::Face::inner_point`, the pin's
+    /// `CalculateAnInternalPoint`). A mesh body's face is a facet of its display mesh, in this
+    /// body's frame, so a placed copy answers placed: the centroid of the facet's largest
+    /// triangle, as main's `solidcore_tess::facet_inside`.
+    ///
+    /// # Errors
+    /// [`KernelError::Invalid`] for a face the body does not have or a facet with no triangle;
+    /// [`KernelError::Failed`] for a face scx places no inside point in.
+    pub fn point_inside_face(&self, face: usize) -> Result<Vec3> {
+        if let Some(m) = &self.mesh {
+            let facet = u32::try_from(face).map_err(|_| KernelError::Invalid("a point inside a face: no such facet".into()))?;
+            let mesh = m.to_mesh();
+            let area = |[a, b, c]: &[Vec3; 3]| (*b - *a).cross(*c - *a).len();
+            return mesh
+                .triangles
+                .iter()
+                .zip(&mesh.tri_face)
+                .filter(|(_, tf)| **tf == facet)
+                .filter_map(|(t, _)| mesh.tri(t))
+                .max_by(|x, y| area(x).total_cmp(&area(y)))
+                .map(|[a, b, c]| (a + b + c) / 3.0)
+                .ok_or_else(|| KernelError::Invalid("a point inside a face: the facet has no triangle".into()));
+        }
+        let id = self.face_id(face)?;
+        let f = self.scx()?.face(id).ok_or_else(|| KernelError::Invalid("a point inside a face: no such face".into()))?;
+        f.inner_point().map(sp).ok_or_else(|| KernelError::Failed("a point inside a face: scx places no point inside it".into()))
+    }
+
     /// The distance from `p` to `q` across the surface at `foot` (`p`'s foot on it).
     #[must_use]
     pub fn distance_across_surface(p: Vec3, foot: Vec3, q: Vec3) -> f64 {

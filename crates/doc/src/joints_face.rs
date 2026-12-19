@@ -148,7 +148,7 @@ impl NamedFace<'_> {
         }
         let point = body.closest_to_point(&[self.face], &[], self.local(self.point).into()).ok()??.to.into();
         let normal = body.face_normal_at(self.face, point).ok()??;
-        let internal = cad_geom::cylinder::inward_normal(point.into(), origin.into(), axis.vec().into(), normal.into());
+        let internal = solidcraft_math::cylinder::inward_normal(point.into(), origin.into(), axis.vec().into(), normal.into());
         let [start, end] = extent.range;
         Some(RoundFace { cyl: CylinderFace { axis_point: origin, axis, radius, start, end, internal }, cone_half_angle: None })
     }
@@ -796,7 +796,7 @@ pub(super) fn x_axis(doc: &Document, st: &ModelState, component: u64, x: Option<
             {
                 let origin = apply_point(&nf.offset, origin);
                 let axis = apply_vector(&nf.offset, *axis);
-                Some(cad_geom::cylinder::towards_axis(o.into(), origin.into(), axis.into()).into())
+                Some(solidcraft_math::cylinder::towards_axis(o.into(), origin.into(), axis.into()).into())
             } else {
                 Some(nf.point - o)
             }

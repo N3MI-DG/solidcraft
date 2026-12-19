@@ -914,7 +914,7 @@ pub(crate) fn recover_complete_round_rim(b: &ModelBody, name: &str, near: Vec3, 
     // This historical construction split cylinders into exactly two halves. Do
     // not infer the extent of a conical or otherwise split face from two numbers.
     let &[face] = faces_with_stem(b, whole.get(side)?).as_slice() else { return None };
-    if !matches!(b.body.face_exact(face)?.surface, solidcraft_kernel::api::record::brep::Surface::Cylinder { .. }) {
+    if !matches!(b.body.face_exact(face)?, scx_surface::Surface::Cylinder(_)) {
         return None;
     }
     for number in [1, 2] {

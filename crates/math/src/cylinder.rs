@@ -10,6 +10,21 @@ pub fn generator(origin: [f64; 3], axis: [f64; 3], radius: f64, way: [f64; 3]) -
     [add(origin, scaled(way, radius)), cross(axis, way)]
 }
 
+/// The vector from `point` square towards the line through `origin` along unit `axis`.
+#[must_use]
+pub fn towards_axis(point: [f64; 3], origin: [f64; 3], axis: [f64; 3]) -> [f64; 3] {
+    let v = sub(origin, point);
+    sub(v, scaled(axis, dot(v, axis)))
+}
+
+/// Whether an outward normal at a cylinder wall point faces into its unit axis.
+#[must_use]
+pub fn inward_normal(point: [f64; 3], origin: [f64; 3], axis: [f64; 3], normal: [f64; 3]) -> bool {
+    let v = sub(point, origin);
+    let radial = sub(v, scaled(axis, dot(v, axis)));
+    dot(radial, normal) < 0.0
+}
+
 /// The point on the wall of the cylinder of `radius` round the unit `axis` through `axis_point`,
 /// between `start` and `end` along the axis, square across from `p`, kept off the rims: where `p`
 /// lies within 1% of the wall's length (at most 1e-3) of a rim or beyond it, the point is a tenth of

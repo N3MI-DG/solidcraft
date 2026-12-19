@@ -1276,7 +1276,7 @@ fn resolve_uncached(
         LinkSource::Helix { .. } => {
             let (found, size, _, made) = helix_on_face(st, src)?;
             source = found;
-            (wires, exact) = joined_wires(vec![(made.curve, made.interval)], size * 1e-6)?;
+            (wires, exact) = joined_wires(vec![made], size * 1e-6)?;
             Vec::new()
         }
         LinkSource::FaceOffset { .. } => {
@@ -1755,15 +1755,18 @@ pub fn face_offset(st: &ModelState, src: &LinkSource) -> Result<(LinkSource, f64
 
 /// A helix a [`LinkSource::Helix`] gives in `st`: the source as found again (the face's point
 /// moved onto it, the body named), the size of the face's body, the placement solved for the
-/// helix ([`cad_geom::helix::place_helix`]) and its exact curve on its interval. The face is
+/// helix ([`solidcraft_math::helix::place_helix`]) and its exact curve on its interval. The face is
 /// picked exactly (the B-rep face nearest the point); its extent along its axis is that of its
 /// generator through the point (the face's isoparametric curve along its axis).
 ///
 /// # Errors
 /// [`DocError::Invalid`] for a face that is gone or not a cylinder or a cone, a mesh body, the
-/// helix's refusals ([`cad_geom::helix::HelixRefusal`]) and the kernel's.
-pub fn helix_on_face(st: &ModelState, src: &LinkSource) -> Result<(LinkSource, f64, cad_geom::helix::HelixPlacement, WireCurve)> {
-    use cad_geom::helix::{HelixAsk, HelixEnd as End, HelixInput as Input, RoundSurface};
+/// helix's refusals ([`solidcraft_math::helix::HelixRefusal`]) and the kernel's.
+pub fn helix_on_face(
+    st: &ModelState,
+    src: &LinkSource,
+) -> Result<(LinkSource, f64, solidcraft_math::helix::HelixPlacement, (scx_curve::Curve, [f64; 2]))> {
+    use solidcraft_math::helix::{HelixAsk, HelixEnd as End, HelixInput as Input, RoundSurface};
     use solidcraft_sketch::{HelixDirection, HelixEnd, HelixInput};
     let LinkSource::Helix { body, at, helix } = src else {
         return Err(DocError::Invalid("not a helix".into()));
@@ -1799,7 +1802,7 @@ pub fn helix_on_face(st: &ModelState, src: &LinkSource) -> Result<(LinkSource, f
     let generator = crate::kernel::iso_curves(&target.body, face, q, false)?;
     let (wires, _) = joined_wires(generator, size * 1e-6)?;
     let points: Vec<[f64; 3]> = wires.iter().flatten().map(|p| (*p).into()).collect();
-    let extent = cad_geom::helix::axial_extent(surface.origin, surface.axis, &points).ok_or_else(|| lost("the face"))?;
+    let extent = solidcraft_math::helix::axial_extent(surface.origin, surface.axis, &points).ok_or_else(|| lost("the face"))?;
     let end = |e: HelixEnd| match e {
         HelixEnd::Angle(a) => End::Angle(a),
         HelixEnd::Point(p) => End::Point(p.into()),
@@ -1818,10 +1821,10 @@ pub fn helix_on_face(st: &ModelState, src: &LinkSource) -> Result<(LinkSource, f
         end: end(helix.end),
         clockwise: helix.direction == HelixDirection::Clockwise,
     };
-    let placement = cad_geom::helix::place_helix(&ask).map_err(|e| DocError::Invalid(e.to_string()))?;
+    let placement = solidcraft_math::helix::place_helix(&ask).map_err(|e| DocError::Invalid(e.to_string()))?;
     let (curve, interval) = crate::kernel::helix_curve(&placement)?;
     let found = LinkSource::Helix { body: target.name.clone(), at: q, helix: helix.clone() };
-    Ok((found, size, placement, WireCurve { curve, interval }))
+    Ok((found, size, placement, (curve, interval)))
 }
 
 /// Curve `ci` of the solved sketch `ss` as its exact pieces in space, in the order its polyline
