@@ -1519,8 +1519,10 @@ mod tests {
         let chain =
             vec![Seg2::Line { a: Vec2::new(0.0, 0.0), b: Vec2::new(5.0, 0.0) }, Seg2::Line { a: Vec2::new(5.0, 0.0), b: Vec2::new(5.0, 5.0) }];
         let two = extrude_sheet(&Plane::XY, &[chain], 0.0, 5.0).unwrap();
+        // An L of two faces (along y = 0, then x = 5 up to y = 5) ends at (5, 5) inside the 10 x 10
+        // square, so it does not part it: refused by name, not as unsupported (PF5160).
         let e = mutual_trim(&a, &two, TrimKeep::Side(Vec3::ZERO), TrimKeep::Side(Vec3::ZERO), true).unwrap_err().to_string();
-        assert!(e.contains("not supported yet"), "{e}");
+        assert!(e.contains("does not cut it through"), "{e}");
     }
 
     /// A wall at y = 0 from x = 0 to 10, swept from z = 0 to 50, stops where it first runs into
