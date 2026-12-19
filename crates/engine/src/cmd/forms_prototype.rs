@@ -525,7 +525,7 @@ fn active_tolerance(s: &Session, requested: Option<f64>) -> Result<f64> {
 /// The tolerance Finish fits at: the requested one, else the staged or saved one, else the app's
 /// Forms CAD tolerance default, as the Finish button passes it. Edits keep their 0.01 mm fallback.
 fn finish_fit_tolerance(s: &Session, requested: Option<f64>) -> Result<f64> {
-    tolerance_or(s, requested, crate::forms_prototype::DEFAULT_FINISH_TOLERANCE_MM)
+    tolerance_or(s, requested, crate::preference_defaults::FORMS_CAD_TOLERANCE_MM)
 }
 fn tolerance_or(s: &Session, requested: Option<f64>, fallback: f64) -> Result<f64> {
     let current = s.forms_prototype.as_ref().ok_or_else(|| EngineError::Other("no Form is being edited".into()))?;
@@ -958,7 +958,7 @@ fn commit_in_author(s: &mut Session, p: &Value, ownership: &super::extrude_compo
         .tolerance
         .map(|v| format!("{v} mm").into())
         .or_else(|| form.finish_options.tolerance.as_ref().map(|text| text.clone().into()))
-        .unwrap_or_else(|| previous.as_ref().map_or_else(|| crate::forms_prototype::DEFAULT_FINISH_TOLERANCE.into(), |p| p.0.clone()));
+        .unwrap_or_else(|| previous.as_ref().map_or_else(|| crate::preference_defaults::FORMS_CAD_TOLERANCE_EXPRESSION.into(), |p| p.0.clone()));
     let kind = crate::doc::FeatureKind::Form {
         definition: Box::new(definition),
         tolerance: fit_tolerance.clone(),
@@ -1904,7 +1904,7 @@ mod tests {
         s.execute("form.prototype.create", &json!({"primitive":"box","dimensions":[80,40,30],"segments":[2,2,2]})).unwrap();
         s.execute("form.prototype.topology", &json!({"tool":"extrude_faces","faces":[0],"displacement":[0,0,10]})).unwrap();
         let checked: params::ValidationReply = serde_json::from_value(s.execute("form.prototype.validate", &json!({})).unwrap()).unwrap();
-        assert_eq!(checked.tolerance_mm, crate::forms_prototype::DEFAULT_FINISH_TOLERANCE_MM);
+        assert_eq!(checked.tolerance_mm, crate::preference_defaults::FORMS_CAD_TOLERANCE_MM);
         assert_eq!(checked.tolerance_mm, 0.05);
         let fit = checked.fit.as_ref().expect("the extruded box fits at the default tolerance").sampled_deviation_mm;
         assert!(fit > 0.01 && fit <= 0.05, "{fit}");

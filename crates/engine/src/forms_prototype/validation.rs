@@ -191,7 +191,7 @@ impl Context {
                     let text = super::validate_tolerance_text(text)?;
                     text.parse::<f64>().ok().or_else(|| self.document.eval(text, doc::expr::Kind::Length).ok())
                 }
-                None => Some(super::DEFAULT_FINISH_TOLERANCE_MM),
+                None => Some(crate::preference_defaults::FORMS_CAD_TOLERANCE_MM),
             },
         };
         check_tolerance(value)

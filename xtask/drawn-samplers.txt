@@ -66,6 +66,8 @@ crates/engine/src/cmd/component_mirror.rs:place sampling
 crates/engine/src/cmd/drawing_note.rs:off_paper::EPS tolerance
 crates/engine/src/cmd/fastener_stack.rs:AXIS_TOLERANCE tolerance
 crates/engine/src/cmd/fastener_stack.rs:LENGTH_EPS tolerance
+# Forms Pull (main #32523) is unported until scx has it: its clearance tolerance goes with it when Pull comes from scx (scx PF5753, c17).
+crates/engine/src/cmd/forms_prototype/pull.rs:CLEARANCE_TOLERANCE tolerance
 crates/engine/src/cmd/motion_limits.rs:START_TOLERANCE tolerance
 crates/engine/src/cmd/motion_load_case.rs:GROUP_TOLERANCE tolerance
 crates/engine/src/cmd/motion_load_case.rs:SEAT_TOLERANCE tolerance

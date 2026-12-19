@@ -7,7 +7,8 @@
 //!   (`(0..=n).map(|i| ..)`), whose body evaluates a curve or surface by a method named in
 //!   [`EVALUATORS`], outside the scx_tess wrappers ([`WRAPPERS`]);
 //! - `tolerance`: an `f64` or `f32` `const` or `static` whose name holds `TOL` or `EPS`, outside
-//!   the tolerance home ([`TOLERANCE_HOMES`]).
+//!   the tolerance home ([`TOLERANCE_HOMES`]) and the engine's table of preference defaults
+//!   ([`PREFERENCE_DEFAULTS`]).
 //!
 //! [`LIST`] holds today's (seeded 2026-12-18), `<path>:<scope> <kind>`, and only shrinks: a site it
 //! does not list fails, and a listed site that is gone fails until its line goes.
@@ -30,6 +31,12 @@ pub const WRAPPERS: &[&str] = &[];
 
 /// The one module that may define tolerance constants: none yet.
 pub const TOLERANCE_HOMES: &[&str] = &[];
+
+/// The engine's table of user preference defaults (`solidcraft_engine::preference_defaults`), left
+/// out as a whole: a default there is what the user's setting starts at (the Forms CAD tolerance a
+/// Form is finished at), shared by the app's preferences and headless callers, not a tolerance the
+/// code keeps of its own nor one scx's kernel tolerances should give (coordinator, c17).
+pub const PREFERENCE_DEFAULTS: &[&str] = &["crates/engine/src/preference_defaults.rs"];
 
 /// Whether `e` is a range (`a..b`, `a..=b`), possibly in parentheses or through `.rev()`/`.step_by()`.
 fn is_range(e: &syn::Expr) -> bool {
@@ -173,7 +180,7 @@ fn scan(root: &Path) -> Result<BTreeMap<String, usize>, String> {
         let source = std::fs::read_to_string(&path).map_err(|e| format!("{rel}: {e}"))?;
         for (scope, kind, line) in sites(&source).map_err(|e| format!("{rel}: {e}"))? {
             let home = if kind == "sampling" { WRAPPERS } else { TOLERANCE_HOMES };
-            if !home.contains(&rel.as_str()) {
+            if !home.contains(&rel.as_str()) && !(kind == "tolerance" && PREFERENCE_DEFAULTS.contains(&rel.as_str())) {
                 out.entry(format!("{rel}:{scope} {kind}")).or_insert(line);
             }
         }
