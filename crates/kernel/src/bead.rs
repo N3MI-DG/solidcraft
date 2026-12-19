@@ -820,7 +820,7 @@ mod tests {
 
     fn weld_on(body: &Body, edges: &[usize], size: Size, face: BeadFace) -> Result<Body> {
         let runs: Vec<Run> = edges.iter().map(|&edge| Run { edge, faces: None, size }).collect();
-        weld(body, &runs, face, &[], [End::Square; 2])
+        weld(body, &runs, face, &[], &[], [End::Square; 2])
     }
 
     /// A refusal for a half past its bound: too large, naming `causes`, and no size at all
