@@ -1636,12 +1636,13 @@ fn law_by_law(
         if picked.iter().any(|e| taken.contains(e)) {
             continue;
         }
-        let chained =
-            if along { Some(kernel::fillet_variable_spline_chain(&b.body, &kernel::tangent_chain(&b.body, &[p])?, start, law)) } else { None };
+        // A chain decided on a sample notes the body it makes (D68: sampled, not proved).
+        let (along_points, sampled) = if along { kernel::tangent_chain_sampled(&b.body, &[p])? } else { (Vec::new(), false) };
+        let chained = if along { Some(kernel::fillet_variable_spline_chain(&b.body, &along_points, start, law)) } else { None };
         let made = match chained {
             Some(Ok(made)) => {
                 taken.extend(chain);
-                made
+                if sampled { made.with_tangent_sampled_note()? } else { made }
             }
             Some(Err(e @ kernel::KernelError::Internal(_))) => return Err(e.into()),
             Some(Err(e)) => {
@@ -35679,17 +35680,22 @@ fn eval_feature_kind(
                     .iter()
                     .all(|closed| *closed);
                 let beyond = if chain { Ok(Vec::new()) } else { chain_beyond_picks(&mb.body, picked_edges) };
-                let edges = if chain { kernel::tangent_chain(&mb.body, picked_edges)? } else { picked_edges.to_vec() };
+                let (edges, sampled) = if chain { kernel::tangent_chain_sampled(&mb.body, picked_edges)? } else { (picked_edges.to_vec(), false) };
                 let mut note = None;
                 let propagated = edges.len() > picked;
                 // This body's edges' own radii, found by their resolved points.
                 let each: Option<Vec<f64>> =
                     each_r.as_ref().map(|_| edges.iter().map(|e| radius_of.get(&key(ti, e)).map_or(r, |(_, x)| *x)).collect());
                 let started = now();
-                let (nb, used, tapered) = blend_body(vals, f, mb, &edges, r, each.as_deref(), &mut note).map_err(|e| {
+                let (mut nb, used, tapered) = blend_body(vals, f, mb, &edges, r, each.as_deref(), &mut note).map_err(|e| {
                     let e = with_failing_edge_hint(e, vals, f, &mb.body, picked_edges, chain, r, each.is_some(), started.elapsed());
                     if propagated { with_propagation_hint(e) } else { e }
                 })?;
+                // The chain's extent decided on a sample: the body carries the note (D68: sampled,
+                // not proved, in Inspect; no feature warning).
+                if sampled {
+                    nb.body = nb.body.with_tangent_sampled_note()?;
+                }
                 let mut group_notes = Vec::new();
                 if let Some(n) = note {
                     group_notes.push(n);

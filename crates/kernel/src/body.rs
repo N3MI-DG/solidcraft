@@ -1275,6 +1275,38 @@ impl Body {
         self
     }
 
+    /// This body with a decision taken on a sample noted on it (scx's `Brep::noted`, a
+    /// `Basis::Decided` owing `Owed::TangentSampled`): the extent of a tangent chain that made it
+    /// was decided by the pin's sampled join test ([`crate::tangent_chain_sampled`], PF5626).
+    /// Inspect and body details show such a note as sampled, not proved; it is no feature warning
+    /// (D68). Geometry, ids, history and rounds are this body's. A body scx does not hold (another
+    /// kernel's, by the opt-in backend) has no such record and is given back as it is.
+    pub fn with_tangent_sampled_note(&self) -> Result<Body> {
+        let Some(held) = self.held.as_deref().and_then(|h| h.as_any().downcast_ref::<crate::scx::ScxBody>()) else {
+            return Ok(self.clone());
+        };
+        let note = scx_num::cert::Basis::Decided { owed: scx_num::cert::Owed::TangentSampled };
+        let brep = held.brep();
+        if brep.noted().contains(&note) {
+            return Ok(self.clone());
+        }
+        let mut draft = brep.edit();
+        draft.note(note);
+        let (noted, _) = draft
+            .finish(&scx_brep::Document::with_resolution(brep.resolution()))
+            .map_err(|e| KernelError::Failed(format!("noting a sampled tangent chain on the body: {e}")))?;
+        let mut out = self.clone();
+        out.held = Some(std::sync::Arc::new(crate::scx::ScxBody {
+            body: std::sync::Arc::new(noted),
+            history: held.history.clone(),
+            ids: held.ids.clone(),
+            joins: held.joins.clone(),
+            display_holes: std::sync::Arc::clone(&held.display_holes),
+            folded: held.folded.clone(),
+        }));
+        Ok(out)
+    }
+
     /// The constant-radius rounds that made this body, when they did: the body they were made
     /// on, each edge they rounded (its index in that body's edge order) with its radius, and how
     /// they turn at sharp side edges. A later round at a corner where they meet blends them again

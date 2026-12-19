@@ -273,6 +273,7 @@ pub use blend::tangent_chain;
 pub use blend::tangent_chain_beyond_points;
 pub use blend::tangent_chain_closes;
 pub use blend::tangent_chain_edges;
+pub use blend::tangent_chain_sampled;
 pub use blend::with_fit_note;
 pub use blend::without_fit_note;
 pub use blend_corner::fillet_radii;

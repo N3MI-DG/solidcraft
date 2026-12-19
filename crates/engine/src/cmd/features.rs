@@ -10406,6 +10406,23 @@ mod corner_tests {
         }
     }
 
+    /// The later round of `a_later_round_meeting_a_styled_round_replays_alike` stops its chain
+    /// at the setback patch's two G1 joins, smooth by the pin's sampled join test only (the
+    /// proof stops at the cusp they start from, PF5626): the body it makes carries that decision
+    /// as a sampled note (D68: Inspect shows it sampled, not proved), which the styled body
+    /// before it, decided without a sample, does not.
+    #[test]
+    fn a_later_round_whose_chain_stops_on_a_sample_notes_it() {
+        let note = scx_num::cert::Basis::Decided { owed: scx_num::cert::Owed::TangentSampled };
+        let (mut s, reply) = box_fillet(two(), json!({"corner_styles": [{"vertex": [0, 0, 0], "corner": "setback"}]}));
+        assert!(reply.is_ok(), "{reply:?}");
+        let before = built(&s, "B").1;
+        assert!(!before.scx().unwrap().noted().contains(&note), "{:?}", before.scx().unwrap().noted());
+        run(&mut s, "solid.fillet", &json!({"edges": [[0, 0, 10]], "radius": 4}));
+        let after = built(&s, "B").1;
+        assert!(after.scx().unwrap().noted().contains(&note), "{:?}", after.scx().unwrap().noted());
+    }
+
     /// Setback picked at a turn about a sharp edge under the default turn (t2, PF5526 (a)): the
     /// box's two r 4 bottom edges at (0, 0, 0), the upright edge left sharp. The default turn
     /// builds the body `turn: swept` builds (its positive control: the rounds stop short of the

@@ -1932,12 +1932,20 @@ pub fn smooth_picks(body: &Body, picks: &[Vec3]) -> Result<Vec<bool>> {
 /// vertex.
 /// Picks that find no edge are refused.
 pub fn tangent_chain(body: &Body, picks: &[Vec3]) -> Result<Vec<Vec3>> {
-    let (rec, chain, picked) = picked_chain(body, picks)?;
+    tangent_chain_sampled(body, picks).map(|(points, _)| points)
+}
+
+/// [`tangent_chain`], and whether the walk took a decision on a sample: an edge it passed over
+/// as smooth only by the pin's sampled join test (the proof stopped at one of its ends, as at a
+/// setback patch's joins with the walls, PF5626). A body made from such a chain carries the note
+/// ([`Body::with_tangent_sampled_note`]), shown as sampled, not proved (D68).
+pub fn tangent_chain_sampled(body: &Body, picks: &[Vec3]) -> Result<(Vec<Vec3>, bool)> {
+    let (rec, chain, picked, sampled) = picked_chain_sampled(body, picks)?;
     let mut out = picks.to_vec();
     for e in chain.into_iter().skip(picked) {
         out.push(edge_middle(&rec, e).ok_or_else(|| KernelError::Failed("a point on a chain edge".into()))?);
     }
-    Ok(out)
+    Ok((out, sampled))
 }
 
 /// The middles of the edges of `body` that a rolling offset rounds where both their faces are
@@ -2030,6 +2038,12 @@ pub fn tangent_chain_beyond_points(body: &Body, picks: &[Vec3], per_edge: usize)
 /// The body's faces, the picked edges' tangent chain as its edge indices (the picked edges
 /// first, each once), and how many of those the picks took.
 fn picked_chain(body: &Body, picks: &[Vec3]) -> Result<(Faces, Vec<usize>, usize)> {
+    picked_chain_sampled(body, picks).map(|(rec, chain, picked, _)| (rec, chain, picked))
+}
+
+/// [`picked_chain`], and whether the walk passed over an edge smooth only by a sample
+/// ([`chain_of`]).
+fn picked_chain_sampled(body: &Body, picks: &[Vec3]) -> Result<(Faces, Vec<usize>, usize, bool)> {
     if picks.is_empty() || picks.len() > 1000 || picks.iter().any(|p| !p.is_finite()) {
         return Err(KernelError::Invalid("select 1…1000 edges by finite points".into()));
     }
@@ -2041,8 +2055,8 @@ fn picked_chain(body: &Body, picks: &[Vec3]) -> Result<(Faces, Vec<usize>, usize
             picked.push(e);
         }
     }
-    let chain = chain_of(&rec, &picked, &hidden)?;
-    Ok((rec, chain, picked.len()))
+    let (chain, sampled) = chain_of(&rec, &picked, &hidden)?;
+    Ok((rec, chain, picked.len(), sampled))
 }
 
 /// Faces meeting at an angle (radians) below this meet tangentially, a smooth edge with nothing
@@ -2068,35 +2082,64 @@ fn edge_middle(rec: &Faces, e: usize) -> Option<Vec3> {
 /// where no face has a normal, so the proof stops there whatever the angle (PF5626); any other
 /// undecided edge is taken as not smooth (the blend decides it).
 fn smooth_join(rec: &Faces, e: usize) -> Result<bool> {
-    let Some(id) = rec.edge_id(e) else { return Ok(false) };
+    Ok(join(rec, e)? != Join::Crease)
+}
+
+/// How edge `e`'s faces meet, as [`smooth_join`] decides it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Join {
+    /// Not smooth: a crease, a cusp, an edge of one face, or one left undecided away from its ends.
+    Crease,
+    /// Smooth, proved all along the edge.
+    Smooth,
+    /// Smooth by the pin's sampled join test where the proof stopped at an end
+    /// ([`sampled_tangent`]): a decision on a sample (scx's `Owed::TangentSampled`).
+    Sampled,
+}
+
+/// [`smooth_join`]'s reading of edge `e`, with whether a smooth answer is proved or sampled.
+fn join(rec: &Faces, e: usize) -> Result<Join> {
+    let Some(id) = rec.edge_id(e) else { return Ok(Join::Crease) };
     if rec.faces_of(e).is_empty() {
-        return Ok(false);
+        return Ok(Join::Crease);
     }
     let found = crate::scx::with_cx(|cx| {
         let mut budget = cx.budget();
         scx_bodyq::tangent_all_along(rec.brep(), id, TANGENT, &mut budget, cx.stop)
     });
     match found {
-        Ok(scx_bodyq::Tangency::Tangent { .. }) => Ok(true),
-        Ok(scx_bodyq::Tangency::Undecided { at, .. }) if at_an_end(rec, e, at) => Ok(sampled_tangent(rec, id)),
-        Ok(scx_bodyq::Tangency::Undecided { .. }) => Ok(false),
-        Ok(scx_bodyq::Tangency::NotTangent { .. }) => Ok(false),
-        Err(scx_bodyq::BodyqError::Exhausted { .. }) => {
-            Err(KernelError::Failed("deciding whether an edge is smooth: the work budget ran out".into()))
+        Ok(scx_bodyq::Tangency::Tangent { .. }) => Ok(Join::Smooth),
+        Ok(scx_bodyq::Tangency::Undecided { at, .. }) if at_an_end(rec, e, at) => {
+            Ok(if sampled_tangent(rec, id)? { Join::Sampled } else { Join::Crease })
         }
-        Err(_) => Ok(false),
+        Ok(scx_bodyq::Tangency::Undecided { .. } | scx_bodyq::Tangency::NotTangent { .. }) => Ok(Join::Crease),
+        Err(e) => smoothness_stopped(e).map(|()| Join::Crease),
+    }
+}
+
+/// An error deciding whether an edge is smooth: a work budget that ran out or a stop is passed
+/// on (the question was not answered); any other is the answer "not smooth" (the blend decides it).
+fn smoothness_stopped(e: scx_bodyq::BodyqError) -> Result<()> {
+    match e {
+        scx_bodyq::BodyqError::Exhausted { .. } => Err(KernelError::Failed("deciding whether an edge is smooth: the work budget ran out".into())),
+        scx_bodyq::BodyqError::Cancelled => Err(KernelError::Stopped("deciding whether an edge is smooth: stopped".into())),
+        _ => Ok(()),
     }
 }
 
 /// The pin's sampled join test on edge `id` (`scx_bodyq::tangent_sampled`, its stations along the
 /// edge, an end without a normal saying nothing): tangent within [`TANGENT`] at every station.
 /// A sample (scx's `Owed::TangentSampled`), read only where the proof stopped at an end.
-fn sampled_tangent(rec: &Faces, id: EdgeId) -> bool {
+/// No answer (`None`) is not tangent; a budget run out or a stop is passed on.
+fn sampled_tangent(rec: &Faces, id: EdgeId) -> Result<bool> {
     let found = crate::scx::with_cx(|cx| {
         let mut budget = cx.budget();
         scx_bodyq::tangent_sampled(rec.brep(), id, TANGENT, &mut budget, cx.stop)
     });
-    matches!(found, Ok(Some(true)))
+    match found {
+        Ok(tangent) => Ok(tangent == Some(true)),
+        Err(e) => smoothness_stopped(e).map(|()| false),
+    }
 }
 
 /// Whether `at`, a parameter of edge `e`'s curve, is one of its interval's ends (to 1e-6 of its
@@ -2132,7 +2175,11 @@ fn closes_at(rec: &Faces, e: usize, v: u32) -> bool {
     }
 }
 
-fn chain_of(rec: &Faces, seeds: &[usize], hidden: &[bool]) -> Result<Vec<usize>> {
+/// The tangent chain of `seeds` ([`tangent_chain`]), and whether it passed over an edge at one of
+/// its ends that is smooth only by a sample ([`Join::Sampled`]): its extent was then decided on a
+/// sample.
+fn chain_of(rec: &Faces, seeds: &[usize], hidden: &[bool]) -> Result<(Vec<usize>, bool)> {
+    let mut sampled = false;
     let mut chain = seeds.to_vec();
     // Which edges `chain` holds, beside it, so the walk asks in one step rather than scanning the
     // chain for every edge it looks at, which made it slow down with the square of the chain's
@@ -2144,12 +2191,12 @@ fn chain_of(rec: &Faces, seeds: &[usize], hidden: &[bool]) -> Result<Vec<usize>>
         }
     }
     // Each edge's smoothness, decided once.
-    let mut smooth: Vec<Option<bool>> = vec![None; rec.edge_count()];
-    let mut smooth_at = |f: usize| -> Result<bool> {
+    let mut smooth: Vec<Option<Join>> = vec![None; rec.edge_count()];
+    let mut join_at = |f: usize| -> Result<Join> {
         if let Some(known) = smooth.get(f).copied().flatten() {
             return Ok(known);
         }
-        let s = smooth_join(rec, f)?;
+        let s = join(rec, f)?;
         if let Some(slot) = smooth.get_mut(f) {
             *slot = Some(s);
         }
@@ -2169,8 +2216,16 @@ fn chain_of(rec: &Faces, seeds: &[usize], hidden: &[bool]) -> Result<Vec<usize>>
             for f in rec.edges_at(v) {
                 let passed_over = hidden.get(f).copied().unwrap_or(false);
                 let held = in_chain.get(f).copied().unwrap_or(true);
-                if passed_over || held || rec.faces_of(f).len() < 2 || smooth_at(f)? {
+                if passed_over || held || rec.faces_of(f).len() < 2 {
                     continue;
+                }
+                match join_at(f)? {
+                    Join::Crease => {}
+                    Join::Smooth => continue,
+                    Join::Sampled => {
+                        sampled = true;
+                        continue;
+                    }
                 }
                 // the same two faces past a point where they touch: the crease turned over
                 if closing && same_faces(rec, e, f) {
@@ -2186,7 +2241,7 @@ fn chain_of(rec: &Faces, seeds: &[usize], hidden: &[bool]) -> Result<Vec<usize>>
             }
         }
     }
-    Ok(chain)
+    Ok((chain, sampled))
 }
 
 /// Whether edge `e` is convex at its end `v` (its faces meet at less than 180° inside the body),
@@ -2227,7 +2282,7 @@ pub(crate) fn unfinished_chain(body: &Body, picks: &[Vec3], edges: &[usize], hid
             seeds.push(e);
         }
     }
-    Ok(chain_of(&rec, &seeds, hidden)?.get(seeds.len()).and_then(|&next| edge_middle(&rec, next)))
+    Ok(chain_of(&rec, &seeds, hidden)?.0.get(seeds.len()).and_then(|&next| edge_middle(&rec, next)))
 }
 
 /// A blend's failure where a picked edge continues tangentially into `next`, an edge left out
@@ -3940,7 +3995,7 @@ mod tests {
             seed_sets.extend(lateral.iter().filter(|&&b| b != a).map(|&b| vec![a, b]));
         }
         for seeds in seed_sets {
-            let chain = chain_of(&rec, &seeds, &none).unwrap();
+            let chain = chain_of(&rec, &seeds, &none).unwrap().0;
             assert_eq!(chain, chain_by_scan(&rec, &seeds, &none), "pyramid from {seeds:?}: the chain changed");
             let at_apex = chain.iter().skip(seeds.len()).take_while(|&&e| rec.edge_vertices(e).unwrap().contains(&apex)).count();
             most_at_apex = most_at_apex.max(at_apex);
@@ -4074,9 +4129,26 @@ mod tests {
             })
             .collect();
         assert_eq!(joins.len(), 2, "the patch's two joins, undecided at the cusp: {joins:?}");
-        for f in joins {
-            assert!(smooth_join(&rec, f).unwrap(), "join {f} is smooth");
+        for &f in &joins {
+            assert_eq!(join(&rec, f).unwrap(), Join::Sampled, "join {f} is smooth by the sampled test");
         }
+        // The chain's extent rests on that sample: said, and noted on the round it makes.
+        let upright = [Vec3::new(0.0, 0.0, 10.0)];
+        let (points, sampled) = tangent_chain_sampled(&styled, &upright).unwrap();
+        assert_eq!((points.len(), sampled), (1, true));
+        let note = scx_num::cert::Basis::Decided { owed: scx_num::cert::Owed::TangentSampled };
+        let rounded = fillet(&styled, &points, 4.0).unwrap();
+        assert!(!rounded.scx().unwrap().noted().contains(&note));
+        let noted = rounded.with_tangent_sampled_note().unwrap();
+        assert!(noted.scx().unwrap().noted().contains(&note), "{:?}", noted.scx().unwrap().noted());
+        assert_eq!((noted.face_count(), noted.edge_count()), (rounded.face_count(), rounded.edge_count()));
+        // A plain box's upright chain is proved: nothing sampled.
+        assert!(!tangent_chain_sampled(&block, &upright).unwrap().1);
+        // A budget that runs out in the sampled test is passed on, never read as "not smooth".
+        let (stopped, _) = crate::stop::within_polls(1, || sampled_tangent(&rec, rec.edge_id(joins[0]).unwrap()));
+        assert!(stopped.is_err(), "{stopped:?}");
+        let (stopped, _) = crate::stop::within_polls(1, || join(&rec, joins[0]));
+        assert!(stopped.is_err(), "{stopped:?}");
     }
 
     #[test]
