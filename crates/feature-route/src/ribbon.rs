@@ -11,14 +11,15 @@
 //!
 //! Main's cad-geom `ribbon` (#34088), carried into the route crate (one feature's maths) over the
 //! route's own [`PathSpan`] (lines and arcs: main's path's other spans, which a ribbon refuses,
-//! are not routes' spans here), with cad-geom's private `cross3`/`len3`/`unit3` and its frame
-//! `transport` copied beside it on the same arithmetic.
+//! are not routes' spans here), with cad-geom's `dot3`/`cross3` as the math crate's [`Vec3Geom`] (the same arithmetic), and
+//! its private `len3`/`unit3` and frame `transport` copied beside it.
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use solidcraft_values::Vec3;
 
 use crate::arc_fit::{PathSpan, rotate_about};
+use solidcraft_math::Vec3Geom;
 use solidcraft_math::sketch::DIRECTION_EPS;
 
 /// Where a ribbon's roll is held along its path.
@@ -119,18 +120,9 @@ pub struct Lay {
     pub twists: Vec<Twist>,
 }
 
-fn dot3(a: Vec3, b: Vec3) -> f64 {
-    solidcraft_math::vector::dot(a.into(), b.into())
-}
-
-/// `a × o` (cad-geom's `sketch::cross3`).
-fn cross3(a: Vec3, o: Vec3) -> Vec3 {
-    Vec3::new(a.y * o.z - a.z * o.y, a.z * o.x - a.x * o.z, a.x * o.y - a.y * o.x)
-}
-
 /// The length of `v`, as the square root of its dot product with itself (cad-geom's `sketch::len3`).
 fn len3(v: Vec3) -> f64 {
-    dot3(v, v).sqrt()
+    v.dot(v).sqrt()
 }
 
 /// `v` scaled to length one; `None` for a length at or below [`DIRECTION_EPS`] or not finite
@@ -144,15 +136,15 @@ fn unit3(v: Vec3) -> Option<Vec3> {
 /// then unit and square to `b` (cad-geom's `frame::transport`): `None` where the tangents reverse
 /// (`a · b` within `1e-10` of `-1`) or the result has no direction.
 fn transport(u: Vec3, a: Vec3, b: Vec3) -> Option<Vec3> {
-    let along = dot3(a, b).clamp(-1.0, 1.0);
+    let along = a.dot(b).clamp(-1.0, 1.0);
     if along < -1.0 + 1e-10 {
         return None;
     }
-    let axis = cross3(a, b);
-    let turned = cross3(axis, cross3(axis, u));
+    let axis = a.cross(b);
+    let turned = axis.cross(axis.cross(u));
     let k = 1.0 + along;
-    let rotated = (u + cross3(axis, u)) + Vec3::new(turned.x / k, turned.y / k, turned.z / k);
-    let v = rotated - b * dot3(rotated, b);
+    let rotated = (u + axis.cross(u)) + Vec3::new(turned.x / k, turned.y / k, turned.z / k);
+    let v = rotated - b * rotated.dot(b);
     let len = solidcraft_math::vector::length(v.into());
     (len > DIRECTION_EPS && len.is_finite()).then(|| Vec3::new(v.x / len, v.y / len, v.z / len))
 }
@@ -167,12 +159,12 @@ fn wrapped(angle: f64) -> f64 {
 /// runs along the tangent.
 fn roll_of(normal: Vec3, tangent: Vec3, u: Vec3) -> Option<f64> {
     let size = len3(normal);
-    let square = normal - tangent * dot3(normal, tangent);
+    let square = normal - tangent * normal.dot(tangent);
     if !(size.is_finite() && size > 0.0 && len3(square) > 1e-9 * size) {
         return None;
     }
-    let v = cross3(tangent, u);
-    Some(solidcraft_math::det::atan2(dot3(square, v), dot3(square, u)))
+    let v = tangent.cross(u);
+    Some(solidcraft_math::det::atan2(square.dot(v), square.dot(u)))
 }
 
 /// Span `span`'s point and tangent a fraction `f` along it, and the frame's reference there.
@@ -379,8 +371,8 @@ impl Lay {
         let (from, to) = self.span_ends(span)?;
         let at = from + (to - from) * f.clamp(0.0, 1.0);
         let (s, c) = solidcraft_math::det::sin_cos(self.roll(at));
-        let normal = unit3(u * c + cross3(tangent, u) * s)?;
-        Some(Station { at, point, tangent, normal, width: cross3(normal, tangent) })
+        let normal = unit3(u * c + tangent.cross(u) * s)?;
+        Some(Station { at, point, tangent, normal, width: normal.cross(tangent) })
     }
 
     /// The ribbon's frame `at` mm along the path (held to the path's ends).
