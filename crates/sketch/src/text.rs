@@ -1478,6 +1478,28 @@ fn cap_height(face: &ttf_parser::Face) -> f64 {
         .unwrap_or(f64::from(face.units_per_em().max(1)) * 0.7)
 }
 
+/// Whether the stray cubic over `points` may stand as its chord, clear of `others`: scx's
+/// [`scx_profile::cubic_cleanup_chord`] (PF5068). A segment scx's profile piece cannot hold keeps
+/// the cubic, as scx keeps it for a segment whose control box it cannot bound.
+fn cleanup_chord(points: [Vec2; 4], tolerance: f64, others: &[Vec<Seg2>]) -> bool {
+    let p = |v: Vec2| scx_num::vector2d::Point2::new(v.x, v.y);
+    let mut theirs = Vec::with_capacity(others.len());
+    for contour in others {
+        let mut segs = Vec::with_capacity(contour.len());
+        for seg in contour {
+            segs.push(match *seg {
+                Seg2::Line { a, b } => scx_profile::Seg2::Line { a: p(a), b: p(b) },
+                Seg2::Arc { center, radius, start, sweep } => scx_profile::Seg2::Arc { centre: p(center), radius, start, sweep },
+                Seg2::Cubic { p0, p1, p2, p3 } => scx_profile::Seg2::Cubic { p0: p(p0), p1: p(p1), p2: p(p2), p3: p(p3) },
+                Seg2::Conic { a, apex, b, w } => scx_profile::Seg2::Conic { a: p(a), apex: p(apex), b: p(b), w },
+                Seg2::Bezier { .. } => return false,
+            });
+        }
+        theirs.push(segs);
+    }
+    scx_profile::cubic_cleanup_chord(points.map(p), tolerance, &theirs)
+}
+
 #[cfg(test)]
 #[path = "text_style_tests.rs"]
 mod style_tests;
@@ -1747,26 +1769,4 @@ mod tests {
         assert_eq!(split_script_runs("\u{1B13}\u{A98F}", 0), vec![0..3, 3..6]);
         assert_eq!(split_script_runs("abc क्षि", 0), vec![0..4, 4.."abc क्षि".len()]);
     }
-}
-
-/// Whether the stray cubic over `points` may stand as its chord, clear of `others`: scx's
-/// [`scx_profile::cubic_cleanup_chord`] (PF5068). A segment scx's profile piece cannot hold keeps
-/// the cubic, as scx keeps it for a segment whose control box it cannot bound.
-fn cleanup_chord(points: [Vec2; 4], tolerance: f64, others: &[Vec<Seg2>]) -> bool {
-    let p = |v: Vec2| scx_num::vector2d::Point2::new(v.x, v.y);
-    let mut theirs = Vec::with_capacity(others.len());
-    for contour in others {
-        let mut segs = Vec::with_capacity(contour.len());
-        for seg in contour {
-            segs.push(match *seg {
-                Seg2::Line { a, b } => scx_profile::Seg2::Line { a: p(a), b: p(b) },
-                Seg2::Arc { center, radius, start, sweep } => scx_profile::Seg2::Arc { centre: p(center), radius, start, sweep },
-                Seg2::Cubic { p0, p1, p2, p3 } => scx_profile::Seg2::Cubic { p0: p(p0), p1: p(p1), p2: p(p2), p3: p(p3) },
-                Seg2::Conic { a, apex, b, w } => scx_profile::Seg2::Conic { a: p(a), apex: p(apex), b: p(b), w },
-                Seg2::Bezier { .. } => return false,
-            });
-        }
-        theirs.push(segs);
-    }
-    scx_profile::cubic_cleanup_chord(points.map(p), tolerance, &theirs)
 }

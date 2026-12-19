@@ -123,7 +123,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&CONTACT_NONE_CONTRACT)
         .output(output_schema_for::<ContactCheck>)
         .params(
-            "→ collisions: [{a, b, depth_mm, depth_not_proved?}], one for each pair of bodies whose boundary penetrates the other body beyond the contact tolerance, in two occurrences of one unsuppressed contact set (under Enable All Contact, in any two occurrences). Coincident boundaries have zero penetration. A pair the depth search gives no bound for (a body with an offset or other procedural face, or the command's depth work ran out) is decided by the volume the bodies share: any shared volume, coincident copies included, is a collision. Each set lists its own pairs. a and b name the occurrences. depth_mm is the measured depth or its lower bound if the pair could not be measured completely (0 for a pair decided by shared volume with no depth bound); where only an upper bound is proved (on scx, which proves no lower bound) the pair is decided by shared volume and depth_mm is that upper bound, with depth_not_proved (upper bound, not proved exact). unchecked?: [{occurrence, body, code, reason}], bodies checked only partly or skipped. The code is mesh (a mesh body), placement (invalid placement), overlap (incomplete overlap measurement) or not_in_component (a body in no component under Enable All Contact; occurrence is empty). reason explains the code in English. While contact is off, collisions is empty and unchecked is absent.",
+            "→ collisions: [{a, b, depth_mm, depth_not_proved?, depth_bracket_mm?, basis?}], the pairs of bodies in two occurrences of one unsuppressed contact set (under Enable All Contact, in any two occurrences) found to collide. A pair collides when its depth is proved past the contact tolerance; a pair whose depth is not resolved against the tolerance (proved within no lower bound past it, but possibly past it) or has no depth bound (a body with an offset or other procedural face, or the command's depth work ran out) is decided by the volume the bodies share: shared volume, coincident copies included, is a collision (basis shared_volume), which says the bodies overlap, not that they pass deeper than the tolerance. Each set lists its own pairs. a and b name the occurrences. depth_mm is the measured depth (its lower bound if the pair could not be measured completely); for a pair decided by shared volume with a finite depth bracket, depth_bracket_mm is [lower, upper] in mm and depth_mm is the upper bound, with depth_not_proved (upper bound, not proved exact): overlap confirmed, penetration at most the upper bound, threshold unresolved; with no finite bracket depth_mm is 0 and depth_not_proved says the depth is unavailable. unchecked?: [{occurrence, body, code, reason}], bodies checked only partly or skipped, one entry a body. The code is mesh (a mesh body), placement (invalid placement), overlap (incomplete overlap measurement), depth_unresolved (it overlaps another body, but how deep is not resolved against the contact tolerance) or not_in_component (a body in no component under Enable All Contact; occurrence is empty). reason explains the code in English. While contact is off, collisions is empty and unchecked is absent.",
         ),
     CommandSpec::new("motion.study", "Motion Study", crate::checked!("motion.study", study))
         .at("SOLID", "ASSEMBLE")
@@ -403,6 +403,9 @@ pub enum NotChecked {
     Placement,
     /// The kernel could not measure a pair involving this body to the contact tolerance.
     Overlap,
+    /// It overlaps another body (they share volume), but how deep is not resolved against the
+    /// contact tolerance: no lower bound past it is proved (decision 92).
+    DepthUnresolved,
     /// It is in no component, under Enable All Contact, which checks the bodies of components.
     NotInComponent,
 }
@@ -414,6 +417,7 @@ impl NotChecked {
             NotChecked::Mesh => "mesh",
             NotChecked::Placement => "placement",
             NotChecked::Overlap => "overlap",
+            NotChecked::DepthUnresolved => "depth_unresolved",
             NotChecked::NotInComponent => "not_in_component",
         }
     }
@@ -424,6 +428,7 @@ impl NotChecked {
             NotChecked::Mesh => "a mesh body is not checked for contact",
             NotChecked::Placement => "its placement could not be applied",
             NotChecked::Overlap => "contact with another body could not be measured to the contact tolerance. Try a smaller set of closed solids",
+            NotChecked::DepthUnresolved => "it overlaps another body, but how deep is not resolved against the contact tolerance",
             NotChecked::NotInComponent => "it is in no component; Enable All Contact checks the bodies of components",
         }
     }
@@ -443,7 +448,7 @@ pub struct Unchecked {
 
 /// Pairs of bodies in one active contact set that pass through each other: (occurrence names),
 /// and the bodies of the sets that could not be checked.
-fn collisions(s: &Session) -> Result<(Vec<(String, String, contact_sweep::HitDepth)>, Vec<Unchecked>)> {
+fn collisions(s: &Session) -> Result<(Vec<(String, String, PairDepth)>, Vec<Unchecked>)> {
     let a = &s.doc.assembly;
     if !a.contact_enabled {
         return Ok((Vec::new(), Vec::new()));
@@ -460,10 +465,13 @@ fn collisions(s: &Session) -> Result<(Vec<(String, String, contact_sweep::HitDep
     let name = |id: u64| s.doc.occurrences.iter().find(|o| o.id == id).map(|o| o.name.clone()).unwrap_or_default();
     let mut out = Vec::new();
     let mut unchecked = Vec::new();
+    // One entry a body: a pair that could not be measured outranks one whose depth is unresolved.
     let mut skip = |occurrence: u64, body: &str, why: NotChecked| {
         let u = Unchecked { occurrence: name(occurrence), body: body.to_string(), why };
-        if !unchecked.contains(&u) {
-            unchecked.push(u);
+        match unchecked.iter_mut().find(|v: &&mut Unchecked| v.occurrence == u.occurrence && v.body == u.body) {
+            Some(v) if v.why == NotChecked::DepthUnresolved && why == NotChecked::Overlap => v.why = why,
+            Some(_) => {}
+            None => unchecked.push(u),
         }
     };
     // Enable All Contact checks the bodies of every component against each other. A body in no
@@ -510,26 +518,95 @@ fn collide_set(
     intersections_left: &mut usize,
 ) -> Result<(Vec<(u64, u64, f64)>, Vec<(usize, NotChecked)>)> {
     let (pairs, unchecked) = collide_set_bounded(tagged, depth_work_left, intersections_left)?;
-    Ok((pairs.into_iter().map(|(a, b, depth)| (a, b, depth.mm)).collect(), unchecked))
+    Ok((pairs.into_iter().map(|(a, b, depth)| (a, b, depth.mm())).collect(), unchecked))
+}
+
+/// How deep a colliding pair of Check Contact passes (decision 92).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum PairDepth {
+    /// A proved lower bound past the contact tolerance: the depth, or its lower bound where the
+    /// bracket is wider than the tolerance (the pair is then also unchecked).
+    Proved(f64),
+    /// Shared volume confirms an overlap whose finite bracket `[lower, upper]` (mm) straddles the
+    /// tolerance: no claim that it passes deeper than the tolerance.
+    Bracket([f64; 2]),
+    /// Shared volume confirms an overlap with no finite depth bracket.
+    Unavailable,
+}
+
+impl PairDepth {
+    /// The reply's `depth_mm`: the proved depth, the bracket's upper bound (decision 91), or 0
+    /// where no depth is available (main's placeholder).
+    pub(crate) fn mm(self) -> f64 {
+        match self {
+            PairDepth::Proved(d) => d,
+            PairDepth::Bracket([_, upper]) => upper,
+            PairDepth::Unavailable => 0.0,
+        }
+    }
+
+    /// The reply's collision for occurrences `a` and `b`.
+    pub(crate) fn collision(self, a: String, b: String) -> ContactCollision {
+        let (depth_not_proved, depth_bracket_mm, basis) = match self {
+            PairDepth::Proved(_) => (None, None, None),
+            PairDepth::Bracket(bracket) => (Some(contact_sweep::DEPTH_UPPER_BOUND.to_owned()), Some(bracket), Some(SHARED_VOLUME.to_owned())),
+            PairDepth::Unavailable => (Some(DEPTH_UNAVAILABLE.to_owned()), None, Some(SHARED_VOLUME.to_owned())),
+        };
+        ContactCollision { a, b, depth_mm: self.mm(), depth_not_proved, depth_bracket_mm, basis }
+    }
+}
+
+/// A collision's `basis` when shared volume decided it.
+const SHARED_VOLUME: &str = "shared_volume";
+/// A collision's `depth_not_proved` when shared volume decided it with no finite depth bracket.
+const DEPTH_UNAVAILABLE: &str = "depth unavailable: the bodies share volume, but no depth bound was found; depth_mm 0 is no depth";
+
+/// What one bracket says of a pair against the contact tolerance `tol` (decision 92, in this
+/// order): a lower bound past it is a hit; an upper bound within it, equality included, clears;
+/// any other is unresolved and shared volume decides.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum BracketSays {
+    /// Proved deeper than `tol`; measured when the bracket is no wider than it.
+    Hit { lower: f64, measured: bool },
+    Clear,
+    Straddles([f64; 2]),
+}
+
+fn bracket_says([lower, upper]: [f64; 2], tol: f64) -> BracketSays {
+    if lower > tol {
+        BracketSays::Hit { lower, measured: upper - lower <= tol }
+    } else if upper <= tol {
+        BracketSays::Clear
+    } else {
+        BracketSays::Straddles([lower, upper])
+    }
 }
 
 /// The confirmed collisions of one contact set, in pair order, and the indices of bodies
 /// in pairs without a complete measurement. The kernel rejects distant pairs using exact boxes.
-/// A pair the depth query gives no bracket for (a face with no depth bound, or a search that ran
-/// out of work) is decided by the exact volume the two bodies share, at most `intersections_left`
-/// intersections for the whole command. So is a pair whose bracket straddles the tolerance (on
-/// scx, every overlapping pair: its interference proves no lower bound, decision 91): shared
-/// volume is a collision reported at the certified upper bound, marked as a bound (decision 92).
+/// Each pair is placed once, recentred on `a`'s translation (main's `recenter_pair`), for both the
+/// depth query and the shared volume; a placement whose rounding passes the tolerance is left
+/// unresolved, and the rounding widens the bracket. A pair whose bracket straddles the tolerance
+/// (on scx, every overlapping pair: its interference proves no lower bound, decision 91) or that
+/// has no bracket (a face with no depth bound, or a search that ran out of work) is decided by
+/// the exact volume the two bodies share, at most `intersections_left` intersections for the
+/// whole command: shared volume is a collision that claims overlap, not depth past the tolerance
+/// (decision 92). No failed or indeterminate measurement clears a pair scx found overlapping.
 fn collide_set_bounded(
     tagged: &[(u64, &Body, &Mat)],
     depth_work_left: &mut usize,
     intersections_left: &mut usize,
-) -> Result<(Vec<(u64, u64, contact_sweep::HitDepth)>, Vec<(usize, NotChecked)>)> {
-    use contact_sweep::HitDepth;
+) -> Result<(Vec<(u64, u64, PairDepth)>, Vec<(usize, NotChecked)>)> {
     let stop = solidcraft_kernel::stop_token();
     let cancelled = || solidcraft_doc::progress::cancelled() || stop.as_ref().is_some_and(|token| token.is_cancelled());
     let mut out = Vec::new();
-    let mut unchecked = BTreeSet::new();
+    let mut unchecked: BTreeMap<usize, NotChecked> = BTreeMap::new();
+    let mut leave = |k: usize, why: NotChecked| {
+        let e = unchecked.entry(k).or_insert(why);
+        if why == NotChecked::Overlap {
+            *e = why;
+        }
+    };
     for (i, (oa, ba, fa)) in tagged.iter().enumerate() {
         for (j, (ob, bb, fb)) in tagged.iter().enumerate().skip(i + 1) {
             if cancelled() {
@@ -539,81 +616,82 @@ fn collide_set_bounded(
                 continue;
             }
             let tol = 1e-4 * ba.size().max(bb.size()).max(1.0);
+            // One placement for both decisions: a common translation far from the origin would
+            // round a small overlap away before either is asked.
+            let placed = solidcraft_kernel::recentred_pair(fa, fb).ok().filter(|(_, rounding)| *rounding <= tol);
+            let Some(([fa, fb], rounding)) = placed else {
+                leave(i, NotChecked::Overlap);
+                leave(j, NotChecked::Overlap);
+                continue;
+            };
             #[cfg(test)]
             let before = *depth_work_left;
-            let depth = solidcraft_kernel::penetration_at(ba, fa, bb, fb, tol, depth_work_left);
+            let depth = solidcraft_kernel::penetration_at(ba, &fa, bb, &fb, tol, depth_work_left);
             if cancelled() {
                 return Err(crate::EngineError::Cancelled("contact.check".into()));
             }
             #[cfg(test)]
             DEPTH_QUERIES.with(|count| count.set(count.get() + usize::from(*depth_work_left < before)));
-            let measured = match depth {
-                Ok(Penetration::Bracket([lower, upper])) if lower > tol => {
-                    // A witness proves the collision even if its maximum depth remains open.
-                    out.push((*oa, *ob, HitDepth { mm: lower, upper_bound: false }));
-                    upper - lower <= tol
-                }
-                Ok(Penetration::Bracket([_, upper])) if upper <= tol => true,
-                // A bracket that straddles the tolerance (decision 92): no witness above it, but
-                // the bodies may pass deeper than it. On scx every overlap comes so, `[0, upper]`
-                // (decision 91). The exact shared volume decides, as for a pair with no bracket:
-                // shared volume is a collision as deep as the certified upper bound at most,
-                // reported as that bound and marked so; none is clear. Either way the depth is
-                // not measured to the tolerance.
-                Ok(Penetration::Bracket([_, upper])) => match shared_volume(ba, fa, bb, fb, tol, intersections_left) {
-                    Some(volume) if volume > 0.0 => {
-                        out.push((*oa, *ob, HitDepth { mm: upper, upper_bound: true }));
-                        false
+            let mut volume = || shared_volume(ba, &fa, bb, &fb, intersections_left);
+            let verdict: Option<NotChecked> = match depth {
+                Ok(Penetration::Bracket([lower, upper])) => match bracket_says([(lower - rounding).max(0.0), upper + rounding], tol) {
+                    BracketSays::Hit { lower, measured } => {
+                        // A witness proves the collision even if its maximum depth remains open.
+                        out.push((*oa, *ob, PairDepth::Proved(lower)));
+                        (!measured).then_some(NotChecked::Overlap)
                     }
-                    Some(_) => true,
-                    None => false,
+                    BracketSays::Clear => None,
+                    // Overlap confirmed by shared volume, its depth not resolved against the
+                    // tolerance. No shared volume, or none worked out, leaves the pair unresolved:
+                    // a straddling bracket comes from an overlap scx found (decision 91).
+                    BracketSays::Straddles(bracket) => match volume() {
+                        Some(v) if v > 0.0 => {
+                            out.push((*oa, *ob, PairDepth::Bracket(bracket)));
+                            Some(NotChecked::DepthUnresolved)
+                        }
+                        _ => Some(NotChecked::Overlap),
+                    },
                 },
                 // No bracket: a face with no depth bound (a procedural definition, such as an
                 // offset), or the command's depth work ran out, which may drop a witness the search
                 // had found. Main answered from the meshes. The exact shared volume answers
-                // instead, as it does in motion.interference: shared volume is a collision whose
-                // depth has the certified lower bound 0; none is clear.
-                Ok(Penetration::Undecided | Penetration::WorkLimit) => match shared_volume(ba, fa, bb, fb, tol, intersections_left) {
-                    Some(volume) if volume > 0.0 => {
-                        out.push((*oa, *ob, HitDepth::NONE));
-                        false
+                // instead, as it does in motion.interference: shared volume is a collision with no
+                // depth available; disjoint interiors are clear.
+                Ok(Penetration::Undecided | Penetration::WorkLimit) => match volume() {
+                    Some(v) if v > 0.0 => {
+                        out.push((*oa, *ob, PairDepth::Unavailable));
+                        Some(NotChecked::Overlap)
                     }
-                    Some(_) => true,
-                    None => false,
+                    Some(_) => None,
+                    None => Some(NotChecked::Overlap),
                 },
                 Err(KernelError::Stopped(_)) => return Err(crate::EngineError::Cancelled("contact.check".into())),
-                _ => false,
+                _ => Some(NotChecked::Overlap),
             };
             if cancelled() {
                 return Err(crate::EngineError::Cancelled("contact.check".into()));
             }
-            if !measured {
-                unchecked.insert((i, NotChecked::Overlap));
-                unchecked.insert((j, NotChecked::Overlap));
+            if let Some(why) = verdict {
+                leave(i, why);
+                leave(j, why);
             }
         }
     }
     Ok((out, unchecked.into_iter().collect()))
 }
 
-/// The exact volume `a` and `b` share where their frames place them, or `None` when it was not
-/// worked out: the intersection failed, its result is not a finite volume, or `intersections_left`
-/// ran out. The pair is first placed relative to `fa`'s translation, as the depth query places it,
-/// so a distant common translation does not round away their overlap. Where rounding the relative
-/// translation may move a body by more than `tol`, the volume would not decide the pair either way.
-fn shared_volume(a: &Body, fa: &Mat, b: &Body, fb: &Mat, tol: f64, intersections_left: &mut usize) -> Option<f64> {
+/// The exact volume `a` and `b` share where the frames `fa` and `fb` (already recentred, as the
+/// depth query had them) place them, or `None` when it was not worked out: the intersection
+/// failed, its result is not a finite volume, or `intersections_left` ran out.
+fn shared_volume(a: &Body, fa: &Mat, b: &Body, fb: &Mat, intersections_left: &mut usize) -> Option<f64> {
     // An open sheet shares no volume with anything, whether or not it passes through the other
     // body: the volume decides nothing for it (main's intersection of a sheet refuses; scx's makes
     // a sheet of no volume, which would read as clear).
     if a.is_surface() || b.is_surface() {
         return None;
     }
-    let ([fa, fb], rounding) = solidcraft_kernel::recentred_pair(fa, fb).ok()?;
-    if !(rounding <= tol) {
-        return None;
-    }
     *intersections_left = intersections_left.checked_sub(1)?;
-    contact_sweep::intersection_volume((a, fa), (b, fb)).ok().filter(|volume| volume.is_finite() && *volume >= 0.0)
+    contact_sweep::intersection_volume((a, *fa), (b, *fb)).ok().filter(|volume| volume.is_finite() && *volume >= 0.0)
 }
 
 /// The fixed skew direction of [`inside`]'s ray.
@@ -1043,7 +1121,7 @@ fn list_sets(s: &mut Session, _p: &Value) -> Result<Value> {
 
 fn check(s: &mut Session, _p: &Value) -> Result<Value> {
     let (found, unchecked) = collisions(s)?;
-    let collisions = found.into_iter().map(|(a, b, depth)| ContactCollision { a, b, depth_mm: depth.mm, depth_not_proved: depth.note() }).collect();
+    let collisions = found.into_iter().map(|(a, b, depth)| depth.collision(a, b)).collect();
     let unchecked = unchecked
         .into_iter()
         .map(|u| ContactUnchecked { occurrence: u.occurrence, body: u.body, code: u.why.code().to_string(), reason: u.why.reason().to_string() })

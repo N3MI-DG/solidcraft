@@ -6494,3 +6494,153 @@ fn the_view_shown_is_reported_beside_a_move_and_after_undo() {
         run(&mut s, "edit.redo", json!({}));
     }
 }
+
+/// Decision 92 (t1's ruling, round 35): two parts, each one 10 mm box, the right one's corner at
+/// `x`, in one contact set; the serialized `contact.check` reply (the `collide_set` wrapper drops
+/// the bracket and the upper-bound mark).
+fn two_boxes(x: f64) -> Session {
+    let mut s = Session::default();
+    for (name, at) in [("Left", 0.0), ("Right", x)] {
+        run(&mut s, "component.activate", json!({"component": "root"}));
+        run(&mut s, "component.create", json!({"name": name, "parent": "root", "grounded": false}));
+        run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10, "corner": [at, 0, 0], "operation": "new"}));
+    }
+    run(&mut s, "contact.create", json!({"occurrences": ["Left:1", "Right:1"]}));
+    s
+}
+
+/// The one collision of a reply decided by shared volume with a straddling bracket: overlap
+/// confirmed, its depth at most the bracket's upper bound, which `depth_mm` repeats (decision 91)
+/// marked as an upper bound; both bodies named once as `depth_unresolved`, with no hint that a
+/// smaller set would resolve a missing lower bound. Returns the bracket.
+fn straddling_collision(reply: &Value) -> [f64; 2] {
+    let collisions = reply["collisions"].as_array().unwrap_or_else(|| panic!("{reply}"));
+    let [pair] = collisions.as_slice() else { panic!("one pair: {reply}") };
+    assert_eq!((&pair["a"], &pair["b"]), (&json!("Left:1"), &json!("Right:1")), "{reply}");
+    assert_eq!(pair["basis"], "shared_volume", "{reply}");
+    let bracket = [pair["depth_bracket_mm"][0].as_f64(), pair["depth_bracket_mm"][1].as_f64()];
+    let [Some(lower), Some(upper)] = bracket else { panic!("a finite bracket: {reply}") };
+    assert!(lower.is_finite() && upper.is_finite() && 0.0 <= lower && lower <= upper, "{reply}");
+    assert_eq!(pair["depth_mm"].as_f64(), Some(upper), "{reply}");
+    assert!(pair["depth_not_proved"].as_str().is_some_and(|n| n.starts_with("upper bound")), "{reply}");
+    let unchecked = reply["unchecked"].as_array().unwrap_or_else(|| panic!("{reply}"));
+    let mut named: Vec<_> = unchecked.iter().map(|u| (u["occurrence"].as_str(), u["code"].as_str())).collect();
+    named.sort_unstable();
+    assert_eq!(named, [(Some("Left:1"), Some("depth_unresolved")), (Some("Right:1"), Some("depth_unresolved"))], "{reply}");
+    assert!(unchecked.iter().all(|u| u["reason"].as_str().is_some_and(|r| !r.contains("smaller"))), "{reply}");
+    [lower, upper]
+}
+
+/// The bracket rule's order: a lower bound past the tolerance is a hit (measured when the bracket
+/// is no wider than the tolerance); an upper bound at most the tolerance clears, equality
+/// included; anything else straddles and shared volume decides.
+#[test]
+fn a_contact_bracket_clears_at_the_tolerance_and_straddles_past_it() {
+    use super::{BracketSays, bracket_says};
+    let tol = 1e-3;
+    assert_eq!(bracket_says([0.0, tol], tol), BracketSays::Clear);
+    assert_eq!(bracket_says([0.0, 0.0], tol), BracketSays::Clear);
+    assert_eq!(bracket_says([tol, 2.0 * tol], tol), BracketSays::Straddles([tol, 2.0 * tol]));
+    assert_eq!(bracket_says([0.0, 5.0], tol), BracketSays::Straddles([0.0, 5.0]));
+    assert_eq!(bracket_says([2.0, 2.0 + tol], tol), BracketSays::Hit { lower: 2.0, measured: true });
+    assert_eq!(bracket_says([2.0, 3.0], tol), BracketSays::Hit { lower: 2.0, measured: false });
+}
+
+/// Coincident copies share all 1000 mm³: overlap confirmed. The shortest translation that parts
+/// two coincident 10 mm boxes is 10 mm, so the certified upper bound is at least 10.
+#[test]
+fn contact_check_confirms_coincident_copies_by_shared_volume() {
+    let mut s = two_boxes(0.0);
+    let reply = run(&mut s, "contact.check", json!({}));
+    let [lower, upper] = straddling_collision(&reply);
+    assert_eq!(lower, 0.0, "{reply}");
+    assert!(upper >= 10.0 - 1e-9, "{reply}");
+}
+
+/// Boxes flush at x = 10 touch and share no volume: clear and checked whole.
+#[test]
+fn contact_check_clears_a_flush_touch() {
+    let mut s = two_boxes(10.0);
+    let reply = run(&mut s, "contact.check", json!({}));
+    assert_eq!(reply["collisions"], json!([]), "{reply}");
+    assert!(reply.get("unchecked").is_none(), "{reply}");
+}
+
+/// The right box 2 mm into the left: they share a 2 x 10 x 10 slab, and the shortest translation
+/// that parts them is 2 mm along x, so the certified upper bound is at least 2 (and, a bound on
+/// that translation, within the contact tolerance of it).
+#[test]
+fn contact_check_reports_a_straddling_bracket_with_shared_material() {
+    let mut s = two_boxes(8.0);
+    let reply = run(&mut s, "contact.check", json!({}));
+    let [lower, upper] = straddling_collision(&reply);
+    assert_eq!(lower, 0.0, "{reply}");
+    assert!((2.0 - 1e-9..=2.0 + 1e-3 * 3.0_f64.sqrt()).contains(&upper), "{reply}");
+}
+
+/// The 0.01 mm overlap of main's common-translation test: placed once, recentred for both the depth
+/// query and the shared volume, the far placement gives the near one's answer. At 1e15 mm both
+/// translations are the same double, so recentring is exact.
+#[test]
+fn contact_check_confirms_a_shallow_overlap_after_a_far_common_translation() {
+    let mut s = two_boxes(9.99);
+    let mut brackets = Vec::new();
+    for x in [0.0, 1e15] {
+        for occurrence in &mut s.doc_mut().occurrences {
+            occurrence.transform[3][0] = x;
+        }
+        let reply = run(&mut s, "contact.check", json!({}));
+        let [_, upper] = straddling_collision(&reply);
+        assert!((0.01 - 1e-9..=0.01 + 1e-3 * 3.0_f64.sqrt()).contains(&upper), "x={x}: {reply}");
+        brackets.push(upper);
+    }
+    assert!((brackets[0] - brackets[1]).abs() <= 1e-9, "{brackets:?}");
+}
+
+/// With no depth work left the near pair gets no bracket: shared volume confirms the overlap and
+/// the reply says the depth is unavailable (depth_mm 0, main's placeholder, is no depth); both
+/// bodies stay named as not measured. With no intersection left either, there is no verdict: no
+/// collision, both bodies named, never clear.
+#[test]
+fn contact_check_with_its_work_spent_says_the_depth_is_unavailable() {
+    let s = two_boxes(9.0);
+    let st = s.model.state();
+    let placed = super::placed_named(&s, &st);
+    let tagged: Vec<_> = placed.iter().filter_map(|(path, _, body)| body.as_ref().ok().map(|(body, frame)| (path[0], *body, frame))).collect();
+    assert_eq!(tagged.len(), 2);
+    let (mut work_left, mut intersections_left) = (0, super::contact_sweep::MAX_INTERSECTIONS);
+    let (pairs, unchecked) = super::collide_set_bounded(&tagged, &mut work_left, &mut intersections_left).unwrap();
+    let overlap = super::NotChecked::Overlap;
+    assert_eq!(unchecked, [(0, overlap), (1, overlap)]);
+    let [(_, _, depth)] = pairs.as_slice() else { panic!("{pairs:?}") };
+    let reply = serde_json::to_value(depth.collision("Left:1".into(), "Right:1".into())).unwrap();
+    assert_eq!(reply["depth_mm"].as_f64(), Some(0.0), "{reply}");
+    assert_eq!(reply["basis"], "shared_volume", "{reply}");
+    assert!(reply.get("depth_bracket_mm").is_none(), "{reply}");
+    assert!(reply["depth_not_proved"].as_str().is_some_and(|n| n.starts_with("depth unavailable")), "{reply}");
+
+    let (mut work_left, mut intersections_left) = (0, 0);
+    let (pairs, unchecked) = super::collide_set_bounded(&tagged, &mut work_left, &mut intersections_left).unwrap();
+    assert!(pairs.is_empty(), "{pairs:?}");
+    assert_eq!(unchecked, [(0, overlap), (1, overlap)]);
+}
+
+/// An open sheet through a solid: no depth bracket and no shared-volume verdict, so no collision
+/// and both bodies named as not measured (`overlap`), not `depth_unresolved`.
+#[test]
+fn contact_check_leaves_a_sheet_through_a_solid_unresolved() {
+    let mut s = Session::default();
+    run(&mut s, "component.create", json!({"name": "Solid", "parent": "root", "grounded": false}));
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10, "body_name": "Block"}));
+    run(&mut s, "component.create", json!({"name": "Skin", "parent": "root", "grounded": false}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Outline"}));
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [2, 2], "p1": [8, 8]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "surface.patch", json!({"sketch": "Outline", "body_name": "Sheet"}));
+    run(&mut s, "occurrence.move", json!({"occurrence": "Skin:1", "translate": [0, 0, 5]}));
+    run(&mut s, "contact.create", json!({"occurrences": ["Solid:1", "Skin:1"]}));
+    let reply = run(&mut s, "contact.check", json!({}));
+    assert_eq!(reply["collisions"], json!([]), "{reply}");
+    let codes: Vec<_> = reply["unchecked"].as_array().unwrap_or_else(|| panic!("{reply}")).iter().map(|u| u["code"].as_str()).collect();
+    assert_eq!(codes, [Some("overlap"), Some("overlap")], "{reply}");
+}

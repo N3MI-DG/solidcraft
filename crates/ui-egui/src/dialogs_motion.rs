@@ -1344,7 +1344,13 @@ pub fn rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Mo, inputs: &m
                         .iter()
                         .map(|h| {
                             let label = format!("{} · {}", name_of(&h["a"]), name_of(&h["b"]));
-                            let value = format!("{:.3} mm", h["depth_mm"].as_f64().unwrap_or(0.0));
+                            // A pair decided by shared volume claims an overlap, not a depth past
+                            // the tolerance (decision 92): its bracket's upper bound, or no depth.
+                            let value = match (h["basis"].as_str(), h["depth_bracket_mm"][1].as_f64()) {
+                                (Some(_), Some(upper)) => tr!("ui.contact_overlap_bracket", upper = &format!("{upper:.3}")),
+                                (Some(_), None) => tr!("ui.contact_overlap_depth_unavailable").to_owned(),
+                                (None, _) => format!("{:.3} mm", h["depth_mm"].as_f64().unwrap_or(0.0)),
+                            };
                             ResultRow { label, help: value.clone(), value }
                         })
                         .collect();
@@ -1379,6 +1385,7 @@ pub fn rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Mo, inputs: &m
                             "tessellation" => tr!("ui.contact_unchecked_tessellation", occurrence = &occurrence, body = &body),
                             "partly" => tr!("ui.contact_unchecked_partly", occurrence = &occurrence, body = &body),
                             "not_in_component" => tr!("ui.contact_unchecked_not_in_component", body = &body),
+                            "depth_unresolved" => tr!("ui.contact_unchecked_depth_unresolved", occurrence = &occurrence, body = &body),
                             _ => tr!("ui.contact_unchecked_other", occurrence = &occurrence, body = &body),
                         }
                     })

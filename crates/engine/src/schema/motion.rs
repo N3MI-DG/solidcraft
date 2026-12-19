@@ -448,9 +448,11 @@ pub struct ContactCheck {
     /// The pairs of occurrences in one contact set whose bodies pass through each other now;
     /// none while contact is off.
     pub collisions: Vec<ContactCollision>,
-    /// Bodies of an active contact set without a complete measurement. These include mesh bodies,
-    /// bodies whose placement failed, and bodies in pairs the kernel could not measure to the
-    /// contact tolerance. Enable All Contact also lists bodies in no component.
+    /// Bodies of an active contact set without a complete measurement, one entry a body. These
+    /// include mesh bodies, bodies whose placement failed, bodies in pairs the kernel could not
+    /// measure to the contact tolerance, and bodies in overlapping pairs whose depth is not
+    /// resolved against it (`depth_unresolved`). Enable All Contact also lists bodies in no
+    /// component.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unchecked: Vec<ContactUnchecked>,
     /// In the warn parameter-check mode: what the call's parameters got wrong.
@@ -466,8 +468,9 @@ pub struct ContactUnchecked {
     /// The body's name.
     pub body: String,
     /// Why, as a stable code: `mesh` (a mesh body), `placement` (its placement could not be
-    /// applied), `overlap` (the kernel could not measure the pair to the contact tolerance), or
-    /// `not_in_component` (Enable All Contact checks the bodies of components; this one is in none).
+    /// applied), `overlap` (the kernel could not measure the pair to the contact tolerance),
+    /// `depth_unresolved` (it overlaps another body, but how deep is not resolved against the
+    /// contact tolerance), or `not_in_component` (Enable All Contact checks the bodies of components; this one is in none).
     pub code: String,
     /// Why it was not checked, in English.
     pub reason: String,
@@ -479,17 +482,25 @@ pub struct ContactCollision {
     /// The occurrences' names.
     pub a: String,
     pub b: String,
-    /// The witnessed depth in millimetres. If the maximum could not be bounded to the contact
-    /// tolerance, the bodies also appear in `unchecked` and this depth is a lower bound: 0 for a
-    /// pair decided by the volume the bodies share (a body with no depth bound, such as an offset
-    /// face, or a depth search that ran out of work). Where no lower bound above the tolerance is
-    /// proved but an upper bound is (scx proves no lower bound, decisions 91 and 92), the pair is
-    /// decided by shared volume and this is the certified upper bound, marked by
-    /// `depth_not_proved`.
+    /// The depth in millimetres. A proved depth past the contact tolerance, or its proved lower
+    /// bound where the bracket is wider than the tolerance (the bodies then also appear in
+    /// `unchecked`). For a pair decided by shared volume (`basis`), the certified upper bound of
+    /// `depth_bracket_mm` (decisions 91 and 92), marked by `depth_not_proved`; or 0 where no finite
+    /// bracket was found, which is no depth (`depth_not_proved` says it is unavailable).
     pub depth_mm: f64,
-    /// Absent, or "upper bound, not proved exact: ..." where `depth_mm` is an upper bound.
+    /// Absent for a proved depth; "upper bound, not proved exact: ..." where `depth_mm` is an
+    /// upper bound; "depth unavailable: ..." where there is no depth.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub depth_not_proved: Option<String>,
+    /// For a pair decided by shared volume whose depth bracket straddles the contact tolerance:
+    /// `[lower, upper]` in millimetres. The bodies overlap; whether they pass deeper than the
+    /// tolerance is not resolved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depth_bracket_mm: Option<[f64; 2]>,
+    /// "shared_volume" where the volume the bodies share decided the collision (an overlap
+    /// confirmed, not a depth past the tolerance); absent for a proved depth.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub basis: Option<String>,
 }
 
 // ---- Motion studies (#12155) ----
