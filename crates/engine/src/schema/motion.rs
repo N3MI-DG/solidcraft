@@ -482,8 +482,14 @@ pub struct ContactCollision {
     /// The witnessed depth in millimetres. If the maximum could not be bounded to the contact
     /// tolerance, the bodies also appear in `unchecked` and this depth is a lower bound: 0 for a
     /// pair decided by the volume the bodies share (a body with no depth bound, such as an offset
-    /// face, or a depth search that ran out of work).
+    /// face, or a depth search that ran out of work). Where no lower bound above the tolerance is
+    /// proved but an upper bound is (scx proves no lower bound, decisions 91 and 92), the pair is
+    /// decided by shared volume and this is the certified upper bound, marked by
+    /// `depth_not_proved`.
     pub depth_mm: f64,
+    /// Absent, or "upper bound, not proved exact: ..." where `depth_mm` is an upper bound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depth_not_proved: Option<String>,
 }
 
 // ---- Motion studies (#12155) ----

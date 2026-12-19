@@ -123,7 +123,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&CONTACT_NONE_CONTRACT)
         .output(output_schema_for::<ContactCheck>)
         .params(
-            "→ collisions: [{a, b, depth_mm}], one for each pair of bodies whose boundary penetrates the other body beyond the contact tolerance, in two occurrences of one unsuppressed contact set (under Enable All Contact, in any two occurrences). Coincident boundaries have zero penetration. A pair the depth search gives no bound for (a body with an offset or other procedural face, or the command's depth work ran out) is decided by the volume the bodies share: any shared volume, coincident copies included, is a collision. Each set lists its own pairs. a and b name the occurrences. depth_mm is the measured depth or its lower bound if the pair could not be measured completely (0 for a pair decided by shared volume). unchecked?: [{occurrence, body, code, reason}], bodies checked only partly or skipped. The code is mesh (a mesh body), placement (invalid placement), overlap (incomplete overlap measurement) or not_in_component (a body in no component under Enable All Contact; occurrence is empty). reason explains the code in English. While contact is off, collisions is empty and unchecked is absent.",
+            "→ collisions: [{a, b, depth_mm, depth_not_proved?}], one for each pair of bodies whose boundary penetrates the other body beyond the contact tolerance, in two occurrences of one unsuppressed contact set (under Enable All Contact, in any two occurrences). Coincident boundaries have zero penetration. A pair the depth search gives no bound for (a body with an offset or other procedural face, or the command's depth work ran out) is decided by the volume the bodies share: any shared volume, coincident copies included, is a collision. Each set lists its own pairs. a and b name the occurrences. depth_mm is the measured depth or its lower bound if the pair could not be measured completely (0 for a pair decided by shared volume with no depth bound); where only an upper bound is proved (on scx, which proves no lower bound) the pair is decided by shared volume and depth_mm is that upper bound, with depth_not_proved (upper bound, not proved exact). unchecked?: [{occurrence, body, code, reason}], bodies checked only partly or skipped. The code is mesh (a mesh body), placement (invalid placement), overlap (incomplete overlap measurement) or not_in_component (a body in no component under Enable All Contact; occurrence is empty). reason explains the code in English. While contact is off, collisions is empty and unchecked is absent.",
         ),
     CommandSpec::new("motion.study", "Motion Study", crate::checked!("motion.study", study))
         .at("SOLID", "ASSEMBLE")
@@ -443,7 +443,7 @@ pub struct Unchecked {
 
 /// Pairs of bodies in one active contact set that pass through each other: (occurrence names),
 /// and the bodies of the sets that could not be checked.
-fn collisions(s: &Session) -> Result<(Vec<(String, String, f64)>, Vec<Unchecked>)> {
+fn collisions(s: &Session) -> Result<(Vec<(String, String, contact_sweep::HitDepth)>, Vec<Unchecked>)> {
     let a = &s.doc.assembly;
     if !a.contact_enabled {
         return Ok((Vec::new(), Vec::new()));
@@ -488,7 +488,7 @@ fn collisions(s: &Session) -> Result<(Vec<(String, String, f64)>, Vec<Unchecked>
                 Err(why) => skip(o, body_name, *why),
             }
         }
-        let (pairs, unchecked_here) = collide_set(&tagged, &mut depth_work_left, &mut intersections_left)?;
+        let (pairs, unchecked_here) = collide_set_bounded(&tagged, &mut depth_work_left, &mut intersections_left)?;
         for (a, b, v) in pairs {
             out.push((name(a), name(b), v));
         }
@@ -501,16 +501,31 @@ fn collisions(s: &Session) -> Result<(Vec<(String, String, f64)>, Vec<Unchecked>
     Ok((out, unchecked))
 }
 
-/// The confirmed collisions of one contact set, in pair order, and the indices of bodies
-/// in pairs without a complete measurement. The kernel rejects distant pairs using exact boxes.
-/// A pair the depth query gives no bracket for (a face with no depth bound, or a search that ran
-/// out of work) is decided by the exact volume the two bodies share, at most `intersections_left`
-/// intersections for the whole command.
+/// [`collide_set_bounded`] with each depth in millimetres only, as main's `collide_set` gives it
+/// (its tests read it so).
+#[cfg(test)]
 fn collide_set(
     tagged: &[(u64, &Body, &Mat)],
     depth_work_left: &mut usize,
     intersections_left: &mut usize,
 ) -> Result<(Vec<(u64, u64, f64)>, Vec<(usize, NotChecked)>)> {
+    let (pairs, unchecked) = collide_set_bounded(tagged, depth_work_left, intersections_left)?;
+    Ok((pairs.into_iter().map(|(a, b, depth)| (a, b, depth.mm)).collect(), unchecked))
+}
+
+/// The confirmed collisions of one contact set, in pair order, and the indices of bodies
+/// in pairs without a complete measurement. The kernel rejects distant pairs using exact boxes.
+/// A pair the depth query gives no bracket for (a face with no depth bound, or a search that ran
+/// out of work) is decided by the exact volume the two bodies share, at most `intersections_left`
+/// intersections for the whole command. So is a pair whose bracket straddles the tolerance (on
+/// scx, every overlapping pair: its interference proves no lower bound, decision 91): shared
+/// volume is a collision reported at the certified upper bound, marked as a bound (decision 92).
+fn collide_set_bounded(
+    tagged: &[(u64, &Body, &Mat)],
+    depth_work_left: &mut usize,
+    intersections_left: &mut usize,
+) -> Result<(Vec<(u64, u64, contact_sweep::HitDepth)>, Vec<(usize, NotChecked)>)> {
+    use contact_sweep::HitDepth;
     let stop = solidcraft_kernel::stop_token();
     let cancelled = || solidcraft_doc::progress::cancelled() || stop.as_ref().is_some_and(|token| token.is_cancelled());
     let mut out = Vec::new();
@@ -535,10 +550,24 @@ fn collide_set(
             let measured = match depth {
                 Ok(Penetration::Bracket([lower, upper])) if lower > tol => {
                     // A witness proves the collision even if its maximum depth remains open.
-                    out.push((*oa, *ob, lower));
+                    out.push((*oa, *ob, HitDepth { mm: lower, upper_bound: false }));
                     upper - lower <= tol
                 }
-                Ok(Penetration::Bracket([_, upper])) => upper <= tol,
+                Ok(Penetration::Bracket([_, upper])) if upper <= tol => true,
+                // A bracket that straddles the tolerance (decision 92): no witness above it, but
+                // the bodies may pass deeper than it. On scx every overlap comes so, `[0, upper]`
+                // (decision 91). The exact shared volume decides, as for a pair with no bracket:
+                // shared volume is a collision as deep as the certified upper bound at most,
+                // reported as that bound and marked so; none is clear. Either way the depth is
+                // not measured to the tolerance.
+                Ok(Penetration::Bracket([_, upper])) => match shared_volume(ba, fa, bb, fb, tol, intersections_left) {
+                    Some(volume) if volume > 0.0 => {
+                        out.push((*oa, *ob, HitDepth { mm: upper, upper_bound: true }));
+                        false
+                    }
+                    Some(_) => true,
+                    None => false,
+                },
                 // No bracket: a face with no depth bound (a procedural definition, such as an
                 // offset), or the command's depth work ran out, which may drop a witness the search
                 // had found. Main answered from the meshes. The exact shared volume answers
@@ -546,7 +575,7 @@ fn collide_set(
                 // depth has the certified lower bound 0; none is clear.
                 Ok(Penetration::Undecided | Penetration::WorkLimit) => match shared_volume(ba, fa, bb, fb, tol, intersections_left) {
                     Some(volume) if volume > 0.0 => {
-                        out.push((*oa, *ob, 0.0));
+                        out.push((*oa, *ob, HitDepth::NONE));
                         false
                     }
                     Some(_) => true,
@@ -573,7 +602,7 @@ fn collide_set(
 /// so a distant common translation does not round away their overlap. Where rounding the relative
 /// translation may move a body by more than `tol`, the volume would not decide the pair either way.
 fn shared_volume(a: &Body, fa: &Mat, b: &Body, fb: &Mat, tol: f64, intersections_left: &mut usize) -> Option<f64> {
-    let ([fa, fb], rounding) = cad_geom::affine::recenter_pair(fa, fb).ok()?;
+    let ([fa, fb], rounding) = solidcraft_kernel::recentred_pair(fa, fb).ok()?;
     if !(rounding <= tol) {
         return None;
     }
@@ -1008,7 +1037,7 @@ fn list_sets(s: &mut Session, _p: &Value) -> Result<Value> {
 
 fn check(s: &mut Session, _p: &Value) -> Result<Value> {
     let (found, unchecked) = collisions(s)?;
-    let collisions = found.into_iter().map(|(a, b, depth_mm)| ContactCollision { a, b, depth_mm }).collect();
+    let collisions = found.into_iter().map(|(a, b, depth)| ContactCollision { a, b, depth_mm: depth.mm, depth_not_proved: depth.note() }).collect();
     let unchecked = unchecked
         .into_iter()
         .map(|u| ContactUnchecked { occurrence: u.occurrence, body: u.body, code: u.why.code().to_string(), reason: u.why.reason().to_string() })
