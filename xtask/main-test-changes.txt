@@ -1,0 +1,35 @@
+# Tests whose `Test change` comment main wrote itself (the same comment is in main's code): not
+# the port's changes, listed so `cargo xtask port-tests` can tell them apart. One a line,
+# `<path>::<test>`, sorted. A merge from main adds main's new ones (`port-tests --since`, part c).
+crates/engine/src/cmd/render/job_tests.rs::explicit_render_camera_preserves_orientation_and_refuses_invalid_state_atomically
+crates/engine/src/cmd/render/job_tests.rs::registered_product_camera_fit_changes_only_view_and_keeps_orientation
+crates/engine/src/cmd/render/job_tests.rs::render_start_without_settings_camera_keeps_render_camera_after_viewport_consumes_request
+crates/engine/src/cmd/view_navigation.rs::turn_around_reverses_the_view_about_screen_up_without_editing_the_design
+crates/engine/tests/unit/schema/render_camera_tests.rs::render_camera_commands_reply_with_their_schemas
+crates/engine/tests/unit/schema/view_navigation_tests.rs::replies_are_todays_json
+crates/gpu/src/path/tests.rs::gpu_ui_box_coat_and_color_map_keep_every_raw_sample_finite
+crates/ui-egui/src/bom_panel.rs::several_rows_and_option_controls_have_no_widget_id_clashes
+crates/ui-egui/src/control.rs::model_render_cosmetic_threads_preserve_section_hatch_preview
+crates/ui-egui/src/control.rs::ui_camera_reads_sets_and_replays_the_view
+crates/ui-egui/src/dialogs_frame_tests.rs::from_above
+crates/ui-egui/src/dialogs_frame_tests.rs::railed_box
+crates/ui-egui/src/dock_dialog_ui_tests.rs::a_docked_dialog_keeps_its_size_under_the_pointer_and_moves_by_its_title
+crates/ui-egui/src/issue_report.rs::the_model_box_starts_as_the_person_left_it_on_their_last_report
+crates/ui-egui/src/navigation.rs::free_orbit_shift_snaps_direction_and_quarter_turn_roll
+crates/ui-egui/src/prefs.rs::cosmetic_threads_setting_is_gone_and_old_files_and_requests_still_work
+crates/ui-egui/src/prefs.rs::design_tab_preferences_default_roundtrip_reset_and_read_through_one_struct
+crates/ui-egui/src/render_workspace_inspector_tests.rs::render_start_after_render_camera_set_uses_set_camera_not_fit_in_desktop_window
+crates/ui-egui/src/settings_profiles_tests.rs::a_profile_holds_input_and_interface_settings_but_not_the_machine
+crates/ui-egui/src/settings_profiles_tests.rs::profile_keys_cover_the_current_portable_preferences
+crates/ui-egui/src/sketch_modify_ui_tests.rs::rectangular_pattern_distance_type_shows_its_fields_and_is_kept_when_editing
+crates/ui-egui/src/sketch_palette.rs::card_uses_design_dimensions_and_all_options_still_run_commands
+crates/ui-egui/src/smart_extrude_ui_tests.rs::a_pull_keeps_following_the_pointer_over_a_floating_panel
+crates/ui-egui/src/view_gizmo.rs::a_right_click_anywhere_on_the_navigator_offers_axes_and_custom
+crates/ui-egui/src/view_pick_tests.rs::a_section_pick_skips_edges_and_vertices_in_the_removed_half
+crates/ui-egui/src/view_pick_tests.rs::point_cloud_points_pick_in_view_pick_viewport_and_construct_tools
+crates/ui-egui/src/view_pick_tests.rs::top_view
+crates/ui-egui/src/viewport.rs::cosmetic_threads_mark_internal_and_external_threads_with_no_setting_and_without_editing_the_design
+crates/ui-egui/src/viewport.rs::cosmetic_threads_use_depth_tested_lines_and_keep_selection_and_wireframe
+crates/ui-egui/src/viewport.rs::the_lit_face_does_not_change_while_the_view_is_panned
+crates/ui-egui/src/viewport.rs::the_lit_face_does_not_change_while_the_view_is_rotated
+crates/ui-egui/src/viewport.rs::top_view
