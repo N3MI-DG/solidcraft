@@ -30,7 +30,7 @@ pub(super) struct Picked {
 
 /// The edges `picks` select (`scx_bodyq::pick_by_points`): the nearest within the pick
 /// tolerance, the first of two as near, and a pick as near to a smooth join (a seam, or faces
-/// meeting tangentially) as to a sharp edge takes the sharp edge.
+/// meeting tangentially, never a line Split Face made) as to a sharp edge takes the sharp edge.
 pub(super) fn resolve(body: &Body, picks: &[Vec3]) -> Result<Picked> {
     if picks.iter().any(|p| !p.is_finite()) {
         return Err(KernelError::Invalid("edge picks must be finite points".into()));
@@ -38,7 +38,16 @@ pub(super) fn resolve(body: &Body, picks: &[Vec3]) -> Result<Picked> {
     let held = body.scx_held()?;
     let brep = held.brep();
     let points: Vec<scx_num::vector3d::Point3> = picks.iter().map(|p| scx_num::vector3d::Point3::new(p.x, p.y, p.z)).collect();
-    let rule = scx_bodyq::PickRule { tie: scx_bodyq::Tie::First, smooth: Some(crate::smooth_edges::ANGLE) };
+    // The body's own Split Face lines (scx does not record them): an edge along one is an
+    // authored split, which the pick never passes over as a smooth join (as heal and offset
+    // read them).
+    let keep = body.split_keep();
+    let splits: Vec<EdgeId> = if keep.is_empty() {
+        Vec::new()
+    } else {
+        brep.edges().map(|e| e.id()).filter(|&e| crate::heal::on_split_line(&crate::heal::edge_points(brep, e), keep)).collect()
+    };
+    let rule = scx_bodyq::PickRule { tie: scx_bodyq::Tie::First, smooth: Some(crate::smooth_edges::ANGLE), splits: &splits };
     let tol = Length::from_mm(pick_tolerance(body).min(scx_bodyq::MAX_PICK_TOLERANCE * 0.5));
     let found = crate::scx::with_cx(|cx| {
         let mut budget = cx.budget();
