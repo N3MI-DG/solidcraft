@@ -1027,7 +1027,8 @@ impl Model {
                 {
                     f["pose"] = json!(hex(*pose));
                 }
-                if let Some(w) = &r.warning {
+                // Without the notes worked out from the state again on opening (decision 68).
+                if let Some(w) = r.ordinary_warning() {
                     f["warning"] = json!(w);
                 }
                 if let Some(report) = &r.import_report {
@@ -1958,6 +1959,7 @@ impl Model {
                 location: None,
                 internal: false,
                 warning: None,
+                sampled_notes: None,
                 import_report: None,
                 repair: None,
                 lost_projections: None,
@@ -2221,6 +2223,7 @@ impl Model {
                 location: None,
                 internal: false,
                 warning: r.get("warning").map(|w| text(Some(w))).transpose()?,
+                sampled_notes: None,
                 import_report: r
                     .get("import_report")
                     .map(|v| serde_json::from_value::<kernel::ImportReport>(v.clone()).map(Arc::new).map_err(|_| bad("saved model: import report")))
@@ -2308,11 +2311,12 @@ impl Model {
         // has none; a sketch may have been renamed since).
         // A failing feature's warning is as it failed: evaluating adds no notes to it either.
         for (f, r) in doc.features.iter().zip(results.iter_mut()).filter(|(_, r)| !r.skipped && !r.unkept && r.error.is_none()) {
-            r.warning = crate::eval::with_retained_notes(doc, r.warning.take(), f, &r.state);
-            // A Cell Grid saved up to 0.64.0 kept its size note as a warning (#32143).
+            // A Cell Grid saved up to 0.64.0 kept its size note as a warning (#32143): taken off
+            // the saved warning alone, before the notes worked out now are added.
             if matches!(f.kind, crate::FeatureKind::CellGrid { .. }) {
                 r.warning = crate::eval::without_slow_cut_note(r.warning.take());
             }
+            r.renote(doc, f);
         }
         let has_capture_position = stepper.is_some();
         let resolved_occurrences = stepper.map(|s| s.into_resolved_occurrences(&before)).unwrap_or_default();
@@ -2684,7 +2688,7 @@ fn cache_adopted_result(
         error: None,
         error_code: None,
         location: None,
-        warning: crate::eval::without_retained_notes(r.warning.clone()),
+        warning: crate::eval::without_retained_notes(r.ordinary_warning()),
         import_report: r.import_report.clone(),
         repair: r.repair.clone(),
         lost_projections: None,

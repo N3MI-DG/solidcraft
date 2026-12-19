@@ -88,7 +88,36 @@ fn the_tooltip_describes_a_cylinder_wall() {
     assert!(has("Edges on: ") && has("circle"), "{lines:?}");
     assert!(has("Area 376.9911 mm²"), "{lines:?}");
     assert!(has("Made by ") && has(" ms"), "{lines:?}");
+    assert!(!has("Sampled, not proved"), "a cylinder owes no proof: {lines:?}");
     assert!(lines.note.is_some());
+}
+
+/// Sampled, not proved (decision 68): the tooltip of a face of a loft through two squares in
+/// parallel planes lists the proof its walls owe (scx samples whether they fold) on a labelled
+/// row, with "Certify geometry" off and on alike; a box made beside it lists none (the clean
+/// control).
+#[test]
+fn the_tooltip_lists_what_the_body_s_steps_sampled_rather_than_proved() {
+    crate::i18n::install();
+    for certify in [false, true] {
+        let mut s = solidcraft_engine_app::session();
+        let mut run = |id: &str, p: Value| s.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"));
+        run("document.certify_geometry", json!({"on": certify}));
+        for (name, z, size) in [("Low", 0.0, 10.0), ("High", 40.0, 6.0)] {
+            run("sketch.create", json!({"plane": "XY", "offset": z, "name": name}));
+            run("sketch.rectangle.center", json!({"center": [0, 0], "corner": [size, size]}));
+            run("sketch.finish", json!({}));
+        }
+        run("solid.loft", json!({"sections": [{"sketch": "Low"}, {"sketch": "High"}], "body_name": "Duct"}));
+        run("solid.box", json!({"length": 10, "width": 10, "height": 10, "corner": [50, 0, 0], "operation": "new", "body_name": "Block"}));
+        let mut rows = |body: &str| describe(&s.execute("inspect.face_kernel_info", &json!({"body": body, "face": 0})).unwrap()).rows;
+        let duct = rows("Duct");
+        let owed: Vec<&String> = duct.iter().filter(|r| r.starts_with("Sampled, not proved: ")).collect();
+        assert_eq!(owed.len(), 1, "certify {certify}: {duct:?}");
+        assert!(owed[0].contains("WallsFold"), "certify {certify}: {duct:?}");
+        let block = rows("Block");
+        assert!(!block.iter().any(|r| r.contains("Sampled, not proved")), "certify {certify}: {block:?}");
+    }
 }
 
 /// A blend's heading names its definition; numbers lose their trailing zeros.

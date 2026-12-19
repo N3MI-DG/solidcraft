@@ -1,0 +1,23 @@
+{
+  "en": {
+    "ui.surface_types_sampled_not_proved": "Sampled, not proved: {proofs}"
+  },
+  "ar": {
+    "ui.surface_types_sampled_not_proved": "مأخوذ بالعينات، غير مُثبت: {proofs}"
+  },
+  "de": {
+    "ui.surface_types_sampled_not_proved": "Stichprobe, nicht bewiesen: {proofs}"
+  },
+  "he": {
+    "ui.surface_types_sampled_not_proved": "נדגם, לא הוכח: {proofs}"
+  },
+  "ja": {
+    "ui.surface_types_sampled_not_proved": "サンプリング済み、未証明: {proofs}"
+  },
+  "vi": {
+    "ui.surface_types_sampled_not_proved": "Lấy mẫu, chưa chứng minh: {proofs}"
+  },
+  "zh": {
+    "ui.surface_types_sampled_not_proved": "已采样，未证明：{proofs}"
+  }
+}
