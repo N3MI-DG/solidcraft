@@ -84,15 +84,27 @@ pub fn map_on_threads<T: Sync, R: Send>(items: &[T], max_threads: usize, f: impl
     let held_heal = crate::tolerance_heal::held_current();
     let rigor = crate::rigor::rigor();
     let retried = crate::rigor::certified_retry_follows();
+    // And the fillet overflow scope (decision 87): a fillet over several bodies rolls past on each
+    // body's thread as on the caller's, and the blends that kept an edge on a helper thread count
+    // for the caller's scope (its keep-edges retry).
+    let overflow = crate::scx::ops::blend::overflow_held();
+    let caller = std::thread::current().id();
+    let kept_elsewhere = std::sync::atomic::AtomicU64::new(0);
     let one = |item: &T| {
         let _retry = crate::rigor::CertifiedRetry::follows(retried);
-        crate::rigor::with_rigor(rigor, || {
-            crate::tolerance_heal::within_held(held_heal, || {
-                crate::watch::scoped(watch.clone(), || {
-                    crate::stop::scoped(stop.clone(), || crate::validation::within(scope.clone(), || guard("parallel item", || Ok(f(item))).ok()))
+        let (r, kept) = crate::scx::ops::blend::within_overflow(overflow, || {
+            crate::rigor::with_rigor(rigor, || {
+                crate::tolerance_heal::within_held(held_heal, || {
+                    crate::watch::scoped(watch.clone(), || {
+                        crate::stop::scoped(stop.clone(), || crate::validation::within(scope.clone(), || guard("parallel item", || Ok(f(item))).ok()))
+                    })
                 })
             })
-        })
+        });
+        if std::thread::current().id() != caller {
+            kept_elsewhere.fetch_add(kept, std::sync::atomic::Ordering::Relaxed);
+        }
+        r
     };
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -126,6 +138,7 @@ pub fn map_on_threads<T: Sync, R: Send>(items: &[T], max_threads: usize, f: impl
                     }
                 }
             });
+            crate::scx::ops::blend::count_kept_elsewhere(kept_elsewhere.load(std::sync::atomic::Ordering::Relaxed));
             return out;
         }
     }
@@ -231,6 +244,24 @@ mod tests {
         assert!(active.iter().all(|r| *r == Some(false)));
         let cancelled = crate::watch::watching(std::sync::Arc::new(Flag(true)), || map_on_threads(&items, 4, |_| crate::watch::cancelled()));
         assert!(cancelled.iter().all(|r| *r == Some(true)));
+    }
+
+    /// The fillet overflow scope reaches the worker threads (decision 87: each body of a fillet over
+    /// several rolls past as the feature says), and is gone from them when the scope is dropped.
+    #[test]
+    fn map_on_threads_carries_the_fillet_overflow_scope() {
+        use crate::FilletOverflow;
+        use crate::scx::ops::blend::overflow_held;
+        let items: Vec<u32> = (0..64).collect();
+        let slow = |_: &u32| {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            overflow_held()
+        };
+        let rolling = crate::fillet_overflow_scope(FilletOverflow::RollPast);
+        let out = map_on_threads(&items, 4, slow);
+        assert!(out.iter().all(|r| *r == Some(Some(FilletOverflow::RollPast))), "{out:?}");
+        drop(rolling);
+        assert!(map_on_threads(&items, 4, slow).iter().all(|r| *r == Some(None)));
     }
 
     /// A fast feature whose failure is run again certified hands that to its worker threads: a

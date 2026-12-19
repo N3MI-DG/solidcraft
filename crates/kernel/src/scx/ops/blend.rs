@@ -141,6 +141,28 @@ pub fn fillet_overflow_scope(overflow: FilletOverflow) -> FilletOverflowScope {
     FilletOverflowScope { before: OVERFLOW.with(|o| o.replace(Some(overflow))), kept_at: EDGES_KEPT.with(std::cell::Cell::get) }
 }
 
+/// The overflow this thread's [`FilletOverflowScope`] holds (`None` without one), for the worker
+/// threads of [`crate::par::map_on_threads`] to take (decision 87: a Fillet over several bodies
+/// blends each on its own thread, and every one rolls past as the feature says).
+pub(crate) fn overflow_held() -> Option<FilletOverflow> {
+    OVERFLOW.with(std::cell::Cell::get)
+}
+
+/// `f` with this thread's blends taking `overflow` (`None`: each blend's own options), and the
+/// number of blends made meanwhile on this thread that kept a face's far edge.
+pub(crate) fn within_overflow<R>(overflow: Option<FilletOverflow>, f: impl FnOnce() -> R) -> (R, u64) {
+    let held = FilletOverflowScope { before: OVERFLOW.with(|o| o.replace(overflow)), kept_at: EDGES_KEPT.with(std::cell::Cell::get) };
+    let r = f();
+    let kept = EDGES_KEPT.with(std::cell::Cell::get).wrapping_sub(held.kept_at);
+    (r, kept)
+}
+
+/// Counts `n` blends that kept an edge on worker threads as made on this one, for its
+/// [`FilletOverflowScope::kept_edges`].
+pub(crate) fn count_kept_elsewhere(n: u64) {
+    EDGES_KEPT.with(|k| k.set(k.get().wrapping_add(n)));
+}
+
 #[cfg(test)]
 thread_local! {
     /// Tests: a blend keeping the far edge is refused as scx refuses one whose region does not

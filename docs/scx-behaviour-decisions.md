@@ -680,6 +680,14 @@ Each entry says:
 - **Decided:** Brett, 2026-12-17.
 - **Status:** branch `scx/failure-point-marker`.
 
+### 87. A Taper rolls past the far edge whether or not it tapers; a plain Fillet keeps it (decision 80)
+- **Before:** decision 80 said which overflow a constant Fillet of the radius asked takes (main's per-fillet `overflow`, new fillets `keep_edges`). It did not say what a Fillet with `fit: taper` does when its radius fits and it does not taper.
+- **Now:** a Fillet whose fit is Taper runs under `FilletOverflow::RollPast` whatever its radii, tapered or not (doc `eval.rs`, the feature's `fillet_overflow_scope`: only a constant round with fit Exact takes the feature's `overflow`). That covers its first attempt at the constant radius (kernel `fillet_tapered`'s first `fillet`) as well as the taper it falls back to, so the two agree: no attempt keeps the edge, and none is refused keeping it and rolled past (decision 51). A Fillet over several bodies blends each on its own thread; the overflow scope now reaches those threads (kernel `par::map_on_threads`), where before they kept the edge, scx's default, whatever the feature said, and the edges they kept count for the keep-edges retry. A plain Fillet keeps `KeepEdges`/`RollPast` as its `overflow` says, as decision 80 says.
+- **Why:** choosing Taper asks "make it fit past the edges": an untapered Taper behaves as a tapered one would, and never refuses valid input that RollPast builds. On `tapering_plate(2, wall)` the R 25 taper builds the round rolled past the front's bottom edge, the wall whole (36862.004210, the section integral of scx PRD1/PF5527).
+- **Decided:** the peer, 2026-12-18 (PF5528). Brett may overrule.
+- **Tests:** engine `tests::a_taper_that_fits_rolls_past_like_a_tapered_one` (the R 25 Taper's first constant attempt builds 36862.004210 with no warning, so no keep-edges refusal on the way; the plain Fillet keeping the edge builds over 800 mm³ more; two such plates, one thread each, build twice the volume); kernel `par::tests::map_on_threads_carries_the_fillet_overflow_scope`.
+- **Status:** branch `scx/D87-taper-rollpast`.
+
 ### 90. Chamfers have one way: no "as before" knife-edge chamfer (main #33301, c16)
 - **Now:** main (repin c16, `bbb1e5b47b`) builds a chamfer at a knife edge (two faces tangent along it, folded back on each other) by the ball for designs saved before chamfer sizes were measured exactly (`ChamferMeasure::as_before`, `kernel::chamfers_as_before_scope`), and with the sizes asked for new ones. The port keeps the scope but it changes nothing: scx's chamfer is the one chamfer, for every design (developmental: no legacy modes).
 - **Decided:** the c16 catch-up merge, under Brett's no-legacy-modes ruling; confirmed by the scx coordinator 2026-12-18 (one behaviour per op). Brett may overrule.
