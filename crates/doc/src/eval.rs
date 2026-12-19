@@ -35646,7 +35646,8 @@ fn eval_feature_kind(
                                 p.z,
                                 name(a),
                                 name(b)
-                            )));
+                            ))
+                            .at(crate::kernel::failure::location::Site::at([p.x, p.y, p.z])));
                         }
                     }
                     active_groups
