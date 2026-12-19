@@ -305,7 +305,8 @@ pub const HELIX_CURVE_MAX_TURNS: f64 = 124.0;
 /// # Errors
 /// Always on scx, for now: scx makes helices only inside its helical sweeps
 /// (`scx_paths::sweep_helix`, `scx_make::screw`) and has no constructor for a lone helix curve,
-/// tapered on a cone or not, so the adapter refuses as unported (`Gap::Helper`). Turns past
+/// tapered on a cone or not, so the adapter refuses as unported (`Gap::Helper`; scx row PF5832,
+/// main #33821). Turns past
 /// [`HELIX_CURVE_MAX_TURNS`] are [`KernelError::Invalid`], as on the pin.
 pub fn helix_curve(placement: &solidcraft_math::helix::HelixPlacement) -> Result<(scx_curve::Curve, [f64; 2])> {
     if placement.turns > HELIX_CURVE_MAX_TURNS {
@@ -313,7 +314,7 @@ pub fn helix_curve(placement: &solidcraft_math::helix::HelixPlacement) -> Result
     }
     Err(crate::route::unported(
         crate::scx::gaps::Gap::Helper,
-        "a helix curve on a cylinder or cone face (main's helix_curve, the pin's solidcore_ops::curve::helix): scx has no lone helix curve constructor",
+        "a helix curve on a cylinder or cone face (main's helix_curve, the pin's solidcore_ops::curve::helix): scx has no lone helix curve constructor (scx PF5832)",
     ))
 }
 

@@ -903,6 +903,20 @@ crates/math/src/ellipse_distance.rs:closest seeded 2026-12-18 (c13)
 crates/math/src/ellipse_distance.rs:closest_over seeded 2026-12-18 (c13)
 crates/math/src/exact.rs:diff_products_sign seeded 2026-12-18 (c13)
 crates/math/src/exact.rs:significand_exponent seeded 2026-12-18 (c13)
+crates/math/src/helix.rs:HelixAsk scx has no equivalent: PF5832
+crates/math/src/helix.rs:HelixEnd scx has no equivalent: PF5832
+crates/math/src/helix.rs:HelixInput scx has no equivalent: PF5832
+crates/math/src/helix.rs:HelixPlacement scx has no equivalent: PF5832
+crates/math/src/helix.rs:HelixRefusal scx has no equivalent: PF5832
+crates/math/src/helix.rs:MAX_HELIX_TURNS scx has no equivalent: PF5832
+crates/math/src/helix.rs:RoundSurface scx has no equivalent: PF5832
+crates/math/src/helix.rs:RoundSurface::cone scx has no equivalent: PF5832
+crates/math/src/helix.rs:RoundSurface::cylinder scx has no equivalent: PF5832
+crates/math/src/helix.rs:RoundSurface::radius_at scx has no equivalent: PF5832
+crates/math/src/helix.rs:angle_reference scx has no equivalent: PF5832
+crates/math/src/helix.rs:axial_extent scx has no equivalent: PF5832
+crates/math/src/helix.rs:helix_tolerance scx has no equivalent: PF5832
+crates/math/src/helix.rs:place_helix scx has no equivalent: PF5832
 crates/math/src/interval.rs:Interval seeded 2026-12-18 (c13)
 crates/math/src/interval.rs:Interval::CENTERED seeded 2026-12-18 (c13)
 crates/math/src/interval.rs:Interval::UNIT seeded 2026-12-18 (c13)
