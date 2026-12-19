@@ -3356,3 +3356,120 @@ fn an_unchanged_edit_keeps_the_default_profile_rule() {
     let commands = crate::dialogs::apply_commands(&h.app, &d).unwrap();
     assert!(commands[0].1["params"]["profiles"].is_array(), "{:?}", commands[0]);
 }
+
+// The feature a face picked in the view was made by (`dialogs::face_feature_at`), where a later
+// feature's face lies a little way off an earlier one: a face is credited to the feature that
+// made it, never to an earlier face within the display meshes' chords of it (PF5567).
+/// The face of body `body` holding `p` (exactly, within 1 µm).
+fn face_at(h: &Harness, body: &str, p: solidcraft_kernel::api::Vec3) -> usize {
+    let state = h.app.session.model.state();
+    state.body(body).unwrap().body.face_at(p, 1e-3).unwrap_or_else(|| panic!("no face of {body} at {p:?}"))
+}
+
+/// A 100 x 100 x 10 mm plate with a 10 x 10 x 0.1 mm pad joined to the middle of its top. Both
+/// display meshes' chords (0.1 mm each, the plate's size / 1000) and the rounding (0.014 mm) add
+/// up to more than the pad's 0.1 mm: the plate's mesh comes within that reach of the pad's top.
+fn shallow_pad() -> Harness {
+    let mut h = Harness::new();
+    h.app.home.open = false;
+    h.app.run("solid.box", json!({"corner":[0,0,0],"length":100,"width":100,"height":10,"name":"Plate","body_name":"Plate"})).unwrap();
+    h.app
+        .run("solid.box", json!({"corner":[45,45,10],"length":10,"width":10,"height":0.1,"operation":"join","targets":["Plate"],"name":"Pad"}))
+        .unwrap();
+    h.frames(2);
+    assert!(h.app.session.model.results.iter().all(|r| r.error.is_none()));
+    h
+}
+
+/// The pad's top, double-clicked, opens the pad, not the plate: by its name and traced through
+/// the history alike.
+#[test]
+fn a_shallow_pads_top_double_clicked_opens_the_pad() {
+    let mut h = shallow_pad();
+    let (pad, plate) = (feature_id(&h, "Pad"), feature_id(&h, "Plate"));
+    let top = solidcraft_kernel::api::Vec3::new(50.0, 50.0, 10.1);
+    let face = face_at(&h, "Plate", top);
+    assert_eq!(crate::dialogs::feature_of_face(&h.app.session, "Plate", face, top), Some(pad), "traced through the history");
+    assert_eq!(crate::dialogs::face_feature_at(&h.app.session, "Plate", face, top), Some(pad));
+    // The plate's own top beside the pad is still the plate's.
+    let beside = solidcraft_kernel::api::Vec3::new(20.0, 20.0, 10.0);
+    let plate_top = face_at(&h, "Plate", beside);
+    assert_eq!(crate::dialogs::feature_of_face(&h.app.session, "Plate", plate_top, beside), Some(plate));
+    assert!(h.app.edit_feature_of_face("Plate", face, top), "the face opens an editor");
+    h.frames(8);
+    assert_eq!(h.app.dialog.as_ref().and_then(|d| d.editing).map(|(id, _)| id), Some(pad));
+}
+
+/// A feature picked on the canvas by a face (a Features input) is the pad, not the plate.
+#[test]
+fn a_shallow_pads_top_picked_for_features_is_the_pad() {
+    let h = shallow_pad();
+    let pad = feature_id(&h, "Pad");
+    let top = solidcraft_kernel::api::Vec3::new(52.0, 48.0, 10.1);
+    let face = face_at(&h, "Plate", top);
+    let mut d = crate::dialogs::Dialog::chat_context();
+    d.active = 1;
+    let hit = crate::viewport::Hit::Face { body: "Plate".into(), index: face, point: top };
+    assert_eq!(d.candidate_on(&h.app.session, &hit, None), Some(solidcraft_engine::Sel::Feature { id: pad }));
+}
+
+/// A component placed twice, its first placement moved 40 mm along X and active, the second
+/// where the definition is: a face of either placement picked for a Features input is credited
+/// to the feature that made it in the definition (Inner), not to the later box at the point the
+/// active placement would take it to (PF5567).
+#[test]
+fn a_face_of_either_placement_picked_for_features_is_its_feature() {
+    use solidcraft_kernel::api::Vec3;
+    let mut h = Harness::new();
+    h.app.home.open = false;
+    let part = h.app.run("component.create", json!({"name":"Part","grounded":false})).unwrap();
+    let (component, first) = (part["component"].as_u64().unwrap(), part["occurrence"].as_u64().unwrap());
+    h.app.run("solid.box", json!({"corner":[0,0,0],"length":4,"width":4,"height":4,"name":"Inner","body_name":"InnerBody"})).unwrap();
+    h.app.run("solid.box", json!({"corner":[20,0,0],"length":4,"width":4,"height":4,"name":"Later","body_name":"LaterBody"})).unwrap();
+    h.app.run("occurrence.move", json!({"occurrence":first,"translate":[40,0,0],"capture":true})).unwrap();
+    h.app.run("component.activate", json!({"component":"root"})).unwrap();
+    let second = h.app.run("occurrence.copy", json!({"component":component,"translate":[-40,0,0]})).unwrap()["occurrence"].as_u64().unwrap();
+    h.app.run("component.activate", json!({"component":component,"occurrence":first,"path":[first]})).unwrap();
+    h.frames(2);
+    let inner = feature_id(&h, "Inner");
+    let face = face_at(&h, "InnerBody", Vec3::new(2.0, 2.0, 4.0));
+    let model = h.app.session.model.state();
+    let frames = h.app.session.placed_document().body_frames_with_source(&model);
+    let mut d = crate::dialogs::Dialog::chat_context();
+    d.active = 1;
+    let top = Vec3::new(2.0, 2.0, 4.0);
+    let shown = |path: u64| {
+        let (world, _, _, _, to_world) =
+            frames.iter().find(|(_, definition, _, at, _)| definition == "InnerBody" && at.as_slice() == [path]).unwrap();
+        (world.clone(), solidcraft_engine::doc::apply_point(to_world, top))
+    };
+    assert_eq!(shown(first).1, Vec3::new(42.0, 2.0, 4.0), "the active placement is moved");
+    assert_eq!(shown(second).1, top, "the second placement is where the definition is");
+    for path in [first, second] {
+        let (world, point) = shown(path);
+        let hit = crate::viewport::Hit::Face { body: world.clone(), index: face, point };
+        assert_eq!(d.candidate_on(&h.app.session, &hit, None), Some(solidcraft_engine::Sel::Feature { id: inner }), "{world}");
+    }
+    // Traced through the history as well, where the name says nothing.
+    assert_eq!(crate::dialogs::feature_of_face(&h.app.session, "InnerBody", face, top), Some(inner));
+}
+
+/// A separate body 0.1 mm above another: its bottom face is its own feature's, and the lower
+/// body's top below it stays the lower body's.
+#[test]
+fn a_face_beside_an_unrelated_body_is_its_own_features() {
+    let mut h = Harness::new();
+    h.app.home.open = false;
+    h.app.run("solid.box", json!({"corner":[0,0,0],"length":100,"width":100,"height":10,"name":"Lower","body_name":"Lower"})).unwrap();
+    h.app.run("solid.box", json!({"corner":[0,0,10.1],"length":100,"width":100,"height":10,"name":"Upper","body_name":"Upper"})).unwrap();
+    h.frames(2);
+    let (lower, upper) = (feature_id(&h, "Lower"), feature_id(&h, "Upper"));
+    let bottom = solidcraft_kernel::api::Vec3::new(30.0, 60.0, 10.1);
+    let face = face_at(&h, "Upper", bottom);
+    assert_eq!(crate::dialogs::feature_of_face(&h.app.session, "Upper", face, bottom), Some(upper));
+    assert_eq!(crate::dialogs::face_feature_at(&h.app.session, "Upper", face, bottom), Some(upper));
+    let top = solidcraft_kernel::api::Vec3::new(30.0, 60.0, 10.0);
+    let face = face_at(&h, "Lower", top);
+    assert_eq!(crate::dialogs::feature_of_face(&h.app.session, "Lower", face, top), Some(lower));
+    assert_eq!(crate::dialogs::face_feature_at(&h.app.session, "Lower", face, top), Some(lower));
+}

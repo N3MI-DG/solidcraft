@@ -3168,7 +3168,7 @@ impl Dialog {
         // Features are also picked on the canvas: a face stands for the feature that made it.
         if inp.accept == selection::FEATURES {
             return match h {
-                Hit::Face { body, index, point } => feature_of_face(s, body, *index, *point).map(|id| Sel::Feature { id }),
+                Hit::Face { body, index, point } => face_feature_at(s, body, *index, *point).map(|id| Sel::Feature { id }),
                 _ => None,
             };
         }
@@ -5185,9 +5185,15 @@ thread_local! {
     static FACE_FEATURE: std::cell::RefCell<(u64, std::collections::HashMap<(String, usize), Option<u64>>)> = Default::default();
 }
 
-/// The feature that made a face: the latest feature before which the face's point lay on no
-/// face of the model.
-pub(crate) fn feature_of_face(s: &Session, body: &str, index: usize, p: Vec3) -> Option<u64> {
+/// The feature that made face `index` of the world body `body`, picked at `point` (in the world,
+/// as the view gives it). The body is resolved once to the definition it places and the frame it
+/// is shown in ([`placed_definition`]); a name that follows exact history says the feature
+/// ([`named_maker`]), otherwise the face is traced through the history ([`feature_of_face`]) at
+/// the point taken back into the definition's frame. Every placement of a component answers for
+/// its own definition; a picker that takes only one placement (the double-click edit) refuses
+/// the others before asking.
+pub(crate) fn face_feature_at(s: &Session, body: &str, index: usize, point: Vec3) -> Option<u64> {
+    // The world name is the placement's own ("Body1", "Body1 (Part:2)"): one entry per occurrence.
     let key = (body.to_string(), index);
     if let Some(hit) = FACE_FEATURE.with(|c| {
         let c = c.borrow();
@@ -5195,28 +5201,9 @@ pub(crate) fn feature_of_face(s: &Session, body: &str, index: usize, p: Vec3) ->
     }) {
         return hit;
     }
-    let on_model = |st: &solidcraft_engine::doc::ModelState| {
-        st.bodies.iter().any(|b| {
-            let m = b.mesh();
-            let bb = m.bounds();
-            let tol = 1e-4 * (1.0 + bb.diagonal());
-            p.x >= bb.min.x - tol
-                && p.y >= bb.min.y - tol
-                && p.z >= bb.min.z - tol
-                && p.x <= bb.max.x + tol
-                && p.y <= bb.max.y + tol
-                && p.z <= bb.max.z + tol
-                && m.triangles.iter().filter_map(|t| m.tri(t)).any(|t| point_tri_dist(p, t) < tol)
-        })
-    };
-    let found = s
-        .doc
-        .features
-        .iter()
-        .rev()
-        .filter(|f| !matches!(f.kind, FeatureKind::Sketch { .. }) && s.model.result(f.id).is_some_and(|r| r.error.is_none()))
-        .find(|f| !on_model(&s.model.state_before(f.id)))
-        .map(|f| f.id);
+    let found = placed_definition(s, body).and_then(|(definition, to_world)| {
+        maker_or_trace(&to_world, point, || named_maker(s, &definition, index), |at| feature_of_face(s, &definition, index, at))
+    });
     FACE_FEATURE.with(|c| {
         let mut c = c.borrow_mut();
         if c.0 != s.revision {
@@ -5225,6 +5212,146 @@ pub(crate) fn feature_of_face(s: &Session, body: &str, index: usize, p: Vec3) ->
         c.1.insert(key, found);
     });
     found
+}
+
+/// The feature `maker` names, else the one `trace` finds at the world `point` taken back into
+/// the definition's frame through the inverse of `to_world` (the placement's frame). A frame that
+/// cannot be inverted refuses (`None`): the world point is not in the definition's frame, so
+/// tracing it there could credit a feature the pick never touched.
+fn maker_or_trace(
+    to_world: &solidcraft_engine::doc::Mat,
+    point: Vec3,
+    maker: impl FnOnce() -> Option<u64>,
+    trace: impl FnOnce(Vec3) -> Option<u64>,
+) -> Option<u64> {
+    maker().or_else(|| {
+        let to_model = solidcraft_engine::doc::mat_inverse(to_world)?;
+        trace(solidcraft_engine::doc::apply_point(&to_model, point))
+    })
+}
+
+#[cfg(test)]
+mod maker_or_trace_tests {
+    use super::*;
+
+    /// A placement 100 mm along X (columns: x, y, z axes, then the origin).
+    const MOVED: solidcraft_engine::doc::Mat = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [100.0, 0.0, 0.0, 1.0]];
+    /// A frame row flattened onto its XY plane (zero Z axis): no inverse.
+    const FLAT: solidcraft_engine::doc::Mat = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0], [100.0, 0.0, 0.0, 1.0]];
+
+    #[test]
+    fn a_maker_miss_traces_the_point_in_the_definition_frame() {
+        let mut traced = None;
+        let found = maker_or_trace(
+            &MOVED,
+            Vec3::new(105.0, 2.0, 3.0),
+            || None,
+            |at| {
+                traced = Some(at);
+                Some(7)
+            },
+        );
+        assert_eq!(found, Some(7));
+        let at = traced.unwrap();
+        assert!((at - Vec3::new(5.0, 2.0, 3.0)).len() < 1e-12, "{at:?}");
+    }
+
+    #[test]
+    fn a_frame_without_inverse_refuses_instead_of_tracing_the_world_point() {
+        let mut traced = false;
+        let found = maker_or_trace(
+            &FLAT,
+            Vec3::new(105.0, 2.0, 3.0),
+            || None,
+            |_| {
+                traced = true;
+                Some(7)
+            },
+        );
+        assert_eq!(found, None);
+        assert!(!traced, "the world point is not traced into definition history");
+        // The name still answers: it needs no point.
+        assert_eq!(maker_or_trace(&FLAT, Vec3::new(105.0, 2.0, 3.0), || Some(3), |_| Some(7)), Some(3));
+    }
+}
+
+/// The definition body a world body places, and the transform from that definition's frame
+/// (where the history's states are) to where the body is shown: its placement, a move not
+/// captured yet and the body's own offset included. `None` for a name the world does not show.
+fn placed_definition(s: &Session, body: &str) -> Option<(String, solidcraft_engine::doc::Mat)> {
+    let model = s.model.state();
+    s.placed_document()
+        .body_frames_with_source(&model)
+        .into_iter()
+        .find(|(world, ..)| world == body)
+        .map(|(_, definition, _, _, to_world)| (definition, to_world))
+}
+
+/// Whether feature `f` can have made a face: a feature that built, not a sketch.
+fn built_feature(s: &Session, f: &solidcraft_engine::doc::Feature) -> bool {
+    !matches!(f.kind, FeatureKind::Sketch { .. }) && s.model.result(f.id).is_some_and(|r| r.error.is_none())
+}
+
+/// The feature face `index`'s name says made it, when the name follows exact history
+/// ([`solidcraft_engine::doc::naming::face_name_exact`]) and the feature belongs to the body's
+/// component. A pattern's or mirror's copy names its source, not the copy, so it is traced instead.
+fn named_maker(s: &Session, body: &str, index: usize) -> Option<u64> {
+    use solidcraft_engine::doc::{naming, persistent_name};
+    let st = s.model.state();
+    let b = st.body(body)?;
+    if !naming::face_name_exact(b, index) {
+        return None;
+    }
+    let names = naming::face_names(b);
+    let name = names.get(index).filter(|n| !persistent_name::is_copy(n))?;
+    let f = s.doc.feature(persistent_name::made_by(name)?)?;
+    (built_feature(s, f) && f.component == s.doc.model_body_component(b)).then_some(f.id)
+}
+
+/// The feature that made face `index` of `body` at `p` (in its definition's frame): the latest
+/// feature before which the face's point lay on no face of the model.
+///
+/// `p` is on the clicked body's display mesh, within that mesh's chord of the exact face, and an
+/// earlier body's mesh is within its own chord of its faces; the two meshes need not share points
+/// (each is made at its own body's size). So the point is first taken onto the exact face, an
+/// earlier body whose mesh comes within both chords of it is a candidate, and the candidate holds
+/// the point only when one of its exact trimmed faces passes within its tolerance. A face a later
+/// feature made a little way off an earlier one (a 0.1 mm pad on a box) is then not taken for the
+/// earlier face. A mesh body, or a body whose faces cannot be asked, is decided by its mesh at
+/// rounding reach.
+pub(crate) fn feature_of_face(s: &Session, body: &str, index: usize, p: Vec3) -> Option<u64> {
+    let now = s.model.state();
+    let clicked = now.body(body);
+    let chord = clicked.map_or(0.0, |b| b.display_tol());
+    let on_face = clicked.filter(|b| !b.body.is_mesh()).and_then(|b| {
+        let reach = chord + 1e-4 * (1.0 + b.mesh().bounds().diagonal());
+        b.body.point_lies_on_face(index, p, reach).ok().flatten().map(|q| (q, b.body.tolerance()))
+    });
+    // Whether `p` lies within `reach` of a triangle of `m`.
+    let mesh_within = |m: &solidcraft_engine::geom::Mesh, p: Vec3, reach: f64| {
+        let bb = m.bounds();
+        p.x >= bb.min.x - reach
+            && p.y >= bb.min.y - reach
+            && p.z >= bb.min.z - reach
+            && p.x <= bb.max.x + reach
+            && p.y <= bb.max.y + reach
+            && p.z <= bb.max.z + reach
+            && m.triangles.iter().filter_map(|t| m.tri(t)).any(|t| point_tri_dist(p, t) < reach)
+    };
+    let on_model = |st: &solidcraft_engine::doc::ModelState| {
+        st.bodies.iter().any(|b| {
+            let m = b.mesh();
+            let rounding = 1e-4 * (1.0 + m.bounds().diagonal());
+            match on_face {
+                Some((q, tol)) if !b.body.is_mesh() => {
+                    mesh_within(&m, q, rounding + chord + b.display_tol())
+                        && b.body.face_within(q, tol.max(b.body.tolerance())).map_or_else(|_| mesh_within(&m, p, rounding), |f| f.is_some())
+                }
+                _ => mesh_within(&m, p, rounding),
+            }
+        })
+    };
+    s.doc.features.iter().rev().filter(|f| built_feature(s, f)).find(|f| !on_model(&s.model.state_before(f.id))).map(|f| f.id)
 }
 
 /// Distance from a point to a triangle.
