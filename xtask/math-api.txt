@@ -286,6 +286,7 @@ crates/geom/src/drawing_view.rs:ProjectedSide::ALL seeded 2026-12-18 (c13)
 crates/geom/src/drawing_view.rs:ProjectedSide::along seeded 2026-12-18 (c13)
 crates/geom/src/drawing_view.rs:ProjectedSide::on_free_axis seeded 2026-12-18 (c13)
 crates/geom/src/drawing_view.rs:Scale seeded 2026-12-18 (c13)
+crates/geom/src/drawing_view.rs:Scale::doubled scx has no equivalent: PF5674
 crates/geom/src/drawing_view.rs:Scale::factor seeded 2026-12-18 (c13)
 crates/geom/src/drawing_view.rs:Scale::fit seeded 2026-12-18 (c13)
 crates/geom/src/drawing_view.rs:Scale::new seeded 2026-12-18 (c13)
