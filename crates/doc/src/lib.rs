@@ -308,8 +308,6 @@ pub use eval::loft_shape::{
 pub use eval::lost_blend_picks;
 pub use eval::map_wire;
 pub use eval::mesh_content_digest;
-#[doc(hidden)]
-pub use eval::mirror_torus_salt;
 pub use eval::object_height;
 pub use eval::on_a_face_exactly;
 pub use eval::pattern_instance_markers;
@@ -355,6 +353,8 @@ pub use eval::{BlendPick, blend_picks};
 pub use eval::{KeptEvaluation, STEP_EVALUATION_BYTES, StepEvaluationLedger, UpgradeEvaluation, features_built_here, step_evaluation_bytes};
 pub use eval::{NoRoom, no_room_for_tests};
 pub use eval::{cable_path_seg, swept_cable_body};
+#[doc(hidden)]
+pub use eval::{edge_flange_cut_salt, mirror_torus_salt};
 pub use eval::{feature_operation, keeps_removed_material, names_pieces_by_size};
 pub use eval::{installation_now, solved_shape};
 pub use eval::{late_sampled_changed, late_sampled_running};

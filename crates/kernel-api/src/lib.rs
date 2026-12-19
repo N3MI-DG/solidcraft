@@ -59,8 +59,8 @@ pub use held::{
     HeldRegion, HeldShell, HeldSplitTool, HeldSurface, HeldTopology, RadiusLaw, StoredBody, Validity,
 };
 pub use modelling::{
-    Axis2, BoolOp, ChamferSide, DraftCorner, EndChamfer, ExtrudeSides, FilletOverflow, FilletTurn, OneCurve, Primitive, RevolveSides, SpaceSeg,
-    SplitTool, SweptCurve, Taper, TrimKeep, UntrimHoles,
+    Axis2, BoolOp, ChamferSide, DraftCorner, EndChamfer, ExtrudeSides, FilletOverflow, FilletTurn, OffsetCorners, OffsetKeptApart, OneCurve,
+    Primitive, RevolveSides, SpaceSeg, SplitTool, SweptCurve, Taper, TrimKeep, UntrimHoles,
 };
 pub use planar::PlanarRefused;
 pub use points::{ClassifiedPoint, Distance, Penetration, PointNormalFace, PointSetSummary, PointsRefused, UnitNormal};

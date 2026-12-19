@@ -151,19 +151,34 @@ pub(crate) struct Meshing {
 const LATE_LOOK: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// What a viewport draws bodies from, which the meshing makes ahead: display plans (`plans`),
-/// shared vertices (`shared`, a GPU viewport) and instances' shared edges (`edges`).
+/// shared vertices (`shared`, a GPU viewport), instances' shared edges (`edges`) and the display
+/// quality (`quality`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Caps {
     plans: bool,
     shared: bool,
     edges: bool,
+    quality: solidcraft_engine::doc::display_quality::DisplayQuality,
 }
 
 impl Caps {
     fn of(app: &SolveApp) -> Caps {
         let gpu = app.viewport.gpu;
-        Caps { plans: gpu.is_some_and(|g| g.tess), shared: gpu.is_some(), edges: gpu.is_some_and(|g| g.edges) }
+        Caps {
+            plans: gpu.is_some_and(|g| g.tess),
+            shared: gpu.is_some(),
+            edges: gpu.is_some_and(|g| g.edges),
+            quality: crate::prefs::drawn_quality(app),
+        }
     }
+}
+
+/// Whether `b` is already drawn for good at quality `q` and pickable: its proved display made
+/// (drawn from its plans where `plans`), or its sampled display (drawn for good, behaviour
+/// decision 42), and the reference mesh picks read. Main #33270's test of a body made ready
+/// already, on the port's displays (main reads its Normal-quality mesh in place).
+fn body_ready(b: &ModelBody, q: solidcraft_engine::doc::display_quality::DisplayQuality, plans: bool) -> bool {
+    (b.proved_display_made(q, plans) || b.sampled_display_made(q).is_some()) && b.reference_ready()
 }
 
 impl Meshing {
@@ -171,21 +186,43 @@ impl Meshing {
     /// placed more than once are drawn from shared vertices (a GPU viewport), made here too, with
     /// the parts' shared edges when the renderer draws instances' edges (`edges`).
     fn start(world: Arc<ModelState>, caps: Caps, browser: bool) -> Meshing {
-        let Caps { plans, shared, edges } = caps;
+        Self::start_inner(world, caps, browser, false)
+    }
+
+    fn start_inner(world: Arc<ModelState>, caps: Caps, browser: bool, seed_ready: bool) -> Meshing {
+        let Caps { plans, shared, edges, quality } = caps;
         let n = world.bodies.len();
-        let ready = Arc::new(Mutex::new(Vec::with_capacity(n)));
-        let drawable = Arc::new(Mutex::new(Vec::with_capacity(n)));
-        let (done, stop) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicBool::new(false)));
-        let quality = solidcraft_engine::doc::display_quality::current();
+        // Bodies already drawn for good and pickable at this quality (a tab returned to, a link
+        // reload) are seeded as ready, drawable and done, and shown at once (main #33270).
+        let mut already = Vec::new();
         // The first placement of each part first: the others only move its mesh.
         let mut seen = std::collections::HashSet::new();
         let (mut first, mut rest) = (Vec::new(), Vec::new());
         for (i, b) in world.bodies.iter().enumerate() {
-            if seen.insert(b.definition_name().to_string()) { first.push(i) } else { rest.push(i) }
+            if seed_ready && body_ready(b, quality, plans) {
+                already.push(i);
+            } else if seen.insert(b.definition_name().to_string()) {
+                first.push(i);
+            } else {
+                rest.push(i);
+            }
         }
         first.extend(rest);
+        let shown = (!already.is_empty()).then(|| {
+            let st = world.with_bodies(already.iter().filter_map(|&i| world.bodies.get(i).cloned()).collect());
+            (already.len(), Arc::new(st))
+        });
+        let seeded = already.len();
+        let mut drawable_vec = Vec::with_capacity(n);
+        drawable_vec.extend(already.iter().copied());
+        let drawable = Arc::new(Mutex::new(drawable_vec));
+        let mut ready_vec = Vec::with_capacity(n);
+        ready_vec.extend(already);
+        let ready = Arc::new(Mutex::new(ready_vec));
+        let (done, stop) = (Arc::new(AtomicUsize::new(seeded)), Arc::new(AtomicBool::new(false)));
         let repeated = repeated_parts(&world);
         let parts = crate::viewport::WarmedParts::default();
+        let unseeded = first.clone();
         let budget = sampled_budget();
         #[cfg(test)]
         let picks_held = Arc::new(AtomicBool::new(HOLD_PICKS.with(std::cell::Cell::get)));
@@ -273,10 +310,10 @@ impl Meshing {
             // No thread (the web build): the viewport meshes as it draws, as before. Every body
             // is listed ready too, or the picture stays empty with "Loading parts n/n" (#10198).
             if let Ok(mut r) = ready.lock() {
-                r.extend(0..n);
+                r.extend(unseeded.iter().copied());
             }
             if let Ok(mut d) = drawable.lock() {
-                d.extend(0..n);
+                d.extend(unseeded);
             }
             done.store(n, Ordering::Release);
         }
@@ -292,7 +329,7 @@ impl Meshing {
             all_drawn: false,
             stop,
             complete: false,
-            shown: None,
+            shown,
             shown_at: f64::NEG_INFINITY,
             framed: None,
             remember: None,
@@ -345,7 +382,7 @@ impl Meshing {
 
 impl Drop for Meshing {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.stop.store(true, Ordering::Release);
     }
 }
 
@@ -362,6 +399,51 @@ pub(crate) fn start(app: &mut SolveApp, remember: Option<String>) {
     app.open_meshing = Some(meshing);
     app.fit_view();
     if let Some(m) = app.open_meshing.as_mut() {
+        m.framed = Some(app.cam);
+    }
+}
+
+/// Resume background meshing for the active session's world when it still has cold bodies (such as
+/// returning to a tab whose initial meshing was interrupted or accepting a link reload), keeping
+/// already-ready bodies visible and leaving the camera untouched. When `same_design` is true (a
+/// reload), any in-flight `framed` and Home `remember` request carry over so the Home picture and
+/// finish reframe are not lost; switching tabs (`same_design == false`) drops the other tab's.
+pub(crate) fn resume_if_cold(app: &mut SolveApp, same_design: bool) {
+    if app.open_meshing_next || crate::file_load::browser_preview(app) {
+        return;
+    }
+    let world = session_drawn_world(&app.session);
+    let caps = Caps::of(app);
+    if app.open_meshing.as_ref().is_some_and(|m| Arc::ptr_eq(&world, &m.world) && m.caps == caps) {
+        return;
+    }
+    let carried = same_design.then(|| app.open_meshing.as_ref().filter(|m| !m.complete).map(|m| (m.framed, m.remember.clone()))).flatten();
+    if world.bodies.is_empty() || world.bodies.iter().all(|b| body_ready(b, caps.quality, caps.plans)) {
+        if app.open_meshing.as_ref().is_some_and(|m| !Arc::ptr_eq(&world, &m.world)) {
+            if let Some((framed, remember)) = carried {
+                if framed == Some(app.cam) {
+                    app.fit_view();
+                }
+                if let Some(key) = remember {
+                    crate::home::remember_source(&mut app.home, &app.session, &key);
+                }
+            }
+            app.open_meshing = None;
+        }
+        return;
+    }
+    let mut next = Meshing::start_inner(world, caps, false, true);
+    if let Some((framed, remember)) = carried {
+        (next.framed, next.remember) = (framed, remember);
+    }
+    app.open_meshing = Some(next);
+}
+
+/// Record that `app.cam` was framed from outlines while meshing is active (for example, a tab
+/// opened in the background and shown for the first time), so finishing background meshing refits
+/// to the meshes unless the camera moves in between.
+pub(crate) fn frame_on_finish(app: &mut SolveApp) {
+    if let Some(m) = app.open_meshing.as_mut().filter(|m| !m.complete) {
         m.framed = Some(app.cam);
     }
 }

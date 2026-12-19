@@ -1591,6 +1591,29 @@ fn parallel_curved_import_keeps_face_colours_and_exact_display_meshes() {
     }
 }
 
+/// An import reads and orients its solids on every hardware thread up to
+/// [`parallel::MOST_WORKERS`], not at most eight, and a window shared out between more than eight
+/// workers imports exactly as one thread does.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn an_import_reads_its_solids_on_up_to_32_threads() {
+    let hardware = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    assert_eq!(parallel::workers(), hardware.min(parallel::MOST_WORKERS));
+    let bodies: Vec<_> = (0..20)
+        .map(|i| {
+            let at = Vec3::new(i as f64 * 20.0, 0.0, 0.0);
+            if i % 2 == 0 { cylinder(at, Vec3::Z, 2.0 + 0.25 * i as f64, 12.0).unwrap() } else { rounded_box(1 + i % 3) }
+        })
+        .collect();
+    let text = step_export(&bodies.iter().collect::<Vec<_>>(), "twenty solids").unwrap();
+    let serial = step_import_with_workers(&text, 1).unwrap();
+    assert_eq!(serial.bodies.len(), 20);
+    assert!(serial.warnings.is_empty(), "{:?}", serial.warnings);
+    for workers in [12, 16, 20] {
+        assert_same_import(&serial, &step_import_with_workers(&text, workers).unwrap());
+    }
+}
+
 /// Export → import → same volume, area and face count.
 fn round_trip(b: &Body) -> StepImport {
     let text = step_export(&[b], "test").unwrap();

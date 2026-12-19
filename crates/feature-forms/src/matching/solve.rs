@@ -1,5 +1,6 @@
 //! Map topology-qualified control responses to SolidCore Match constraints.
 use super::*;
+use crate::mirror_plane::SymmetryMap;
 use solidcraft_geom::form_services::form_match as kernel;
 
 pub(super) struct Response {
@@ -15,9 +16,11 @@ fn mirror_columns(controls: &[usize], symmetry: &Symmetry) -> Result<kernel::Mir
             controls.binary_search(partner).map_err(|_| bad("missing Match mirror control"))
         })
         .collect::<Result<Vec<_>>>()?;
+    let SymmetryMap::Mirror(_) = symmetry.map()? else {
+        return Err(bad("Match keeps a mirror only"));
+    };
     // scx's columns mirror about a coordinate axis; a plane that stands on none (main's
     // Make Symmetric about any plane) has no scx Match yet.
-    symmetry.plane()?;
     if symmetry.normal.is_some() {
         return Err(bad(
             "unported (scx): a Match on a Form mirrored about a plane off its coordinate axes (scx_forms' MirrorColumns mirrors about an axis only)",
