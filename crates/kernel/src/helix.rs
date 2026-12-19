@@ -311,7 +311,9 @@ pub fn helix_curve(placement: &scx_curve::helix::place::HelixPlacement) -> Resul
         return Err(KernelError::Invalid(format!("a helix takes at most {HELIX_CURVE_MAX_TURNS} turns")));
     }
     let made = placement.helix().map_err(|e| match e {
-        HelixError::Argument | HelixError::TooFewTurns => KernelError::Invalid(format!("the helix: a height, radius or turn count the kernel refuses ({e})")),
+        HelixError::Argument | HelixError::TooFewTurns => {
+            KernelError::Invalid(format!("the helix: a height, radius or turn count the kernel refuses ({e})"))
+        }
         other => KernelError::Failed(format!("the helix: {other}")),
     })?;
     // Its knot interval, as main's helix_curve gives it.

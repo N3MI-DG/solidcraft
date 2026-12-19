@@ -1794,8 +1794,12 @@ pub fn helix_on_face(
         return Err(lost("the face"));
     }
     let surface = match crate::kernel::face_surface(&target.body, face) {
-        Some(crate::kernel::FaceSurface::Cylinder { origin, axis, radius }) => RoundSurface::cylinder(Point3::from_array(origin.into()), Vec3::from_array(axis.vec().into()), radius),
-        Some(crate::kernel::FaceSurface::Cone { apex, axis, half_angle }) => RoundSurface::cone(Point3::from_array(apex.into()), Vec3::from_array(axis.vec().into()), half_angle),
+        Some(crate::kernel::FaceSurface::Cylinder { origin, axis, radius }) => {
+            RoundSurface::cylinder(Point3::from_array(origin.into()), Vec3::from_array(axis.vec().into()), radius)
+        }
+        Some(crate::kernel::FaceSurface::Cone { apex, axis, half_angle }) => {
+            RoundSurface::cone(Point3::from_array(apex.into()), Vec3::from_array(axis.vec().into()), half_angle)
+        }
         _ => return Err(DocError::Invalid("a helix is wound on a cylindrical or conical face: pick one".into())),
     };
     let q = crate::kernel::face_surface(&target.body, face).and_then(|f| f.nearest(*at)).unwrap_or(*at);

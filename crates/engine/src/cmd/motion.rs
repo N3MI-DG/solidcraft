@@ -567,7 +567,10 @@ const DEPTH_UNAVAILABLE: &str = "depth unavailable: the bodies share volume, but
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum BracketSays {
     /// Proved deeper than `tol`; measured when the bracket is no wider than it.
-    Hit { lower: f64, measured: bool },
+    Hit {
+        lower: f64,
+        measured: bool,
+    },
     Clear,
     Straddles([f64; 2]),
 }

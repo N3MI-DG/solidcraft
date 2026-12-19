@@ -2750,8 +2750,6 @@ crates/math/src/profile.rs:Seg2::start_tangent normalized=6
 crates/math/src/profile.rs:Similarity2::apply components=2
 crates/math/src/profile.rs:Similarity2::unapply vector_fn=1
 crates/math/src/profile.rs:bezier_derivatives components=1
-crates/math/src/profile.rs:cubic_cleanup_chord dot=4
-crates/math/src/profile.rs:cubic_near_chord cross=1,dot=1
 crates/math/src/profile.rs:max_clearance components=8,dot=1
 crates/math/src/profile.rs:newton_closest components=1,dot=3
 crates/math/src/profile.rs:segment_distance cross=1,dot=2

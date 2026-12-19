@@ -119,10 +119,7 @@ fn degenerate_and_non_finite_bodies_are_checked_or_named() {
     // is not resolved against the tolerance is named `DepthUnresolved` (shared volume confirms the
     // overlap; no lower bound past the tolerance is proved), not `Overlap` (not measured). Either
     // is a reason of the overlap measurement; none is a mesh, placement or component reason.
-    assert!(
-        unchecked.iter().all(|&(i, why)| i < bodies.len() && matches!(why, NotChecked::Overlap | NotChecked::DepthUnresolved)),
-        "{unchecked:?}"
-    );
+    assert!(unchecked.iter().all(|&(i, why)| i < bodies.len() && matches!(why, NotChecked::Overlap | NotChecked::DepthUnresolved)), "{unchecked:?}");
     // The ordinary cubes overlap their neighbours by 2 mm, and those pairs are measured.
     for k in 0..3 {
         assert!(pairs.iter().any(|&(a, b, depth)| (a, b) == (k, k + 1) && (depth - 2.0).abs() <= 1e-4 * bodies[0].size()), "{pairs:?}");
