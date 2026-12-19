@@ -80,19 +80,22 @@ pub(crate) fn blend_keeping_or_rolling_past(
 
 thread_local! {
     /// The overflow this thread's blends take while a [`FilletOverflowScope`] is held; `None`
-    /// (no scope) leaves each blend's own options, scx's default keeping the edge (decision 48).
+    /// (no scope): they roll past, as the pin's kernel does with none held (#30466: fillets
+    /// were built so before the choice). A Fillet feature holds one with its own overflow
+    /// (keeping the edge by default, decision 48); every other caller's blends roll past.
     static OVERFLOW: std::cell::Cell<Option<FilletOverflow>> = const { std::cell::Cell::new(None) };
     /// The blends made on this thread that kept a face's far edge (a made face rolling on that
     /// edge, `MadeBlend::OnEdge`, of a blend asked keeping edges).
     static EDGES_KEPT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// `opts` with the edge overflow of the [`FilletOverflowScope`] this thread holds, if any.
+/// `opts` with the edge overflow of the [`FilletOverflowScope`] this thread holds, or rolling
+/// past where none is held (the pin's kernel default, #30466; g1056
+/// `round_past_a_thin_tilted_disc_side_builds`).
 pub(crate) fn scoped_options(opts: &BlendOptions) -> std::borrow::Cow<'_, BlendOptions> {
     let overflow = match OVERFLOW.with(std::cell::Cell::get) {
         Some(FilletOverflow::KeepEdges) => scx_blend::EdgeOverflow::KeepEdges,
-        Some(FilletOverflow::RollPast) => scx_blend::EdgeOverflow::RollPast,
-        None => return std::borrow::Cow::Borrowed(opts),
+        Some(FilletOverflow::RollPast) | None => scx_blend::EdgeOverflow::RollPast,
     };
     if opts.edge_overflow == overflow {
         std::borrow::Cow::Borrowed(opts)
@@ -131,10 +134,33 @@ impl Drop for FilletOverflowScope {
 
 /// Every fillet this thread makes takes `overflow` until the returned scope is dropped: what a
 /// lone constant round bigger than a face beside its edge does at that face's far edge (#30466),
-/// as scx's `BlendOptions::edge_overflow`. With no scope held a round keeps the edge first, scx's
-/// default (decision 48), and rolls past where scx refuses keeping it (decision 51).
+/// as scx's `BlendOptions::edge_overflow`. With no scope held a round rolls past, as the pin's
+/// kernel does; a Fillet feature holds one keeping the edge by default (decision 48), and a
+/// round keeping it rolls past where scx refuses keeping it (decision 51).
 pub fn fillet_overflow_scope(overflow: FilletOverflow) -> FilletOverflowScope {
     FilletOverflowScope { before: OVERFLOW.with(|o| o.replace(Some(overflow))), kept_at: EDGES_KEPT.with(std::cell::Cell::get) }
+}
+
+/// The overflow this thread's [`FilletOverflowScope`] holds (`None` without one), for the worker
+/// threads of [`crate::par::map_on_threads`] to take (decision 87: a Fillet over several bodies
+/// blends each on its own thread, and every one rolls past as the feature says).
+pub(crate) fn overflow_held() -> Option<FilletOverflow> {
+    OVERFLOW.with(std::cell::Cell::get)
+}
+
+/// `f` with this thread's blends taking `overflow` (`None`: each blend's own options), and the
+/// number of blends made meanwhile on this thread that kept a face's far edge.
+pub(crate) fn within_overflow<R>(overflow: Option<FilletOverflow>, f: impl FnOnce() -> R) -> (R, u64) {
+    let held = FilletOverflowScope { before: OVERFLOW.with(|o| o.replace(overflow)), kept_at: EDGES_KEPT.with(std::cell::Cell::get) };
+    let r = f();
+    let kept = EDGES_KEPT.with(std::cell::Cell::get).wrapping_sub(held.kept_at);
+    (r, kept)
+}
+
+/// Counts `n` blends that kept an edge on worker threads as made on this one, for its
+/// [`FilletOverflowScope::kept_edges`].
+pub(crate) fn count_kept_elsewhere(n: u64) {
+    EDGES_KEPT.with(|k| k.set(k.get().wrapping_add(n)));
 }
 
 #[cfg(test)]

@@ -133,6 +133,7 @@ Each entry says:
 - **Decided:** scx's default (the pin's); SolidCraft follows.
 - **Tests:** kernel `scx::ops::blend::refusal::tests::a_kept_edge_that_does_not_finish_is_a_refusal`.
 - **Status:** done at gate 893.
+- **Amended 2026-12-18 (PF5093, with decisions 80 and 87):** this is scx's own default and a new Fillet's. A kernel blend made outside any fillet overflow scope now rolls past, as the pin's kernel does (smlib `ops.rs` starts each thread at RollPast). One rule: a plain Fillet takes its feature's `overflow` (new fillets `keep_edges`, decision 80); a Taper rolls past (decision 87); every other blend, scoped by no feature, rolls past.
 
 ## Checking and certainty
 
@@ -335,7 +336,7 @@ Each entry says:
   - engine component_link: `linked_design_preserves_needs_repair_defects_on_insert_update_and_reload`, `linked_design_preserves_partial_repair_needs_repair_across_insert_update_and_reload`, `linked_design_preserves_unrepaired_step_defects_without_flagging_healthy_surfaces`.
   - engine edit: `remove_history_keeps_step_fallback_when_body_fails_the_check`.
   - ui: `apply_off_thread_tests::ok_refuses_the_previews_round_with_the_words_building_it_gives`, `context_menu::body_menu_keeps_repair_part_after_partial_repair_and_clears_when_fully_repaired`, `context_menu::body_menu_shows_no_repair_part_for_a_step_block_read_valid` (was `body_menu_shows_repair_part_when_import_warns_needs_repair`, ignored), `timeline_marks_tests::a_part_the_check_passes_after_the_import_shows_raises_no_chip_and_no_status` (was `a_part_the_check_fails_after_the_import_shows_raises_the_chip_and_the_status_once`, ignored).
-  - cli: `apps/solidcraft-cli/src/lib.rs` measured-while-checking test; `tests/run_results.rs` `a_profile_names_the_feature_and_step_part_of_each_span`.
+  - cli: `apps/solidcraft-cli/src/lib.rs` measured-while-checking test; `tests/run_results.rs` `a_profile_names_the_feature_and_step_part_of_each_span`; `tests/run_strict.rs` `fail_on_import_warnings_stops_on_a_part_the_import_check_fails` (the strict gate stops on the reader's tolerance warning, PF5568); the stop on a check's finding alone is the CLI unit test `the_strict_load_stops_on_what_the_import_check_found` in `apps/solidcraft-cli/src/lib.rs`.
 - **Status:** done.
 
 ### 12. The import's check and the per-feature check agree: a vertex that is not manifold, alone, passes
@@ -638,7 +639,7 @@ Each entry says:
 
 ### 80. A Fillet keeps or rolls past the far edge as the feature says (main's per-fillet overflow over scx)
 - **Before (decisions 48, 51):** every lone round kept the far edge first and rolled past where scx refused, with no per-feature setting.
-- **Now:** main's Fillet `overflow` (`keep_edges` / `roll_past`, format 92 field, #30466) is taken whole in doc. `solidcraft_kernel::fillet_overflow_scope(FilletOverflow)` holds a thread-local overflow; every scx blend made under it (`blend_keeping_or_rolling_past`, the largest-fit search, setback blends) takes it as `BlendOptions::edge_overflow` (`KeepEdges` -> `EdgeOverflow::KeepEdges`, `RollPast` -> `EdgeOverflow::RollPast`). Outside a scope a blend keeps its own options (scx's default keeps the edge, decision 48). `FilletOverflowScope::kept_edges()` is true when a blend under the scope was asked to keep edges and built a face rolling on the far edge.
+- **Now:** main's Fillet `overflow` (`keep_edges` / `roll_past`, format 92 field, #30466) is taken whole in doc. `solidcraft_kernel::fillet_overflow_scope(FilletOverflow)` holds a thread-local overflow; every scx blend made under it (`blend_keeping_or_rolling_past`, the largest-fit search, setback blends) takes it as `BlendOptions::edge_overflow` (`KeepEdges` -> `EdgeOverflow::KeepEdges`, `RollPast` -> `EdgeOverflow::RollPast`). Outside a scope a blend rolls past, as the pin's kernel does (amended 2026-12-18, PF5093; scx's own default stays KeepEdges, decision 48). An unscoped caller that needs the edge kept must hold `fillet_overflow_scope(FilletOverflow::KeepEdges)` itself, on the thread that does the work. With decision 87 (a Taper rolls past) the three read as one rule: a plain Fillet as its `overflow` says, a Taper and every unscoped blend roll past. `FilletOverflowScope::kept_edges()` is true when a blend under the scope was asked to keep edges and built a face rolling on the far edge.
   - The two retries do not double: decision 51's per-blend retry answers scx's own `InsertError::KeptEdge` by rolling past (that blend then does not count as having kept edges); main's document-level retry re-evaluates the whole feature rolling past only when a blend did keep an edge and the feature still failed later (its Boolean or check). A blend asked to roll past is never asked again. Designs saved before the field load as `roll_past` (main's MISSING), so they skip both.
 - **Decided:** the coordinator, catch-up 22d4cd3e4c (Brett: take main's format 92 and per-fillet overflow; map it to scx `edge_overflow`).
 - **Tests:** kernel `scx::ops::blend::tests::a_fillet_overflow_scope_sets_the_blends_overflow_and_restores_the_one_before`; main's doc `eval_cost_tests` overflow tests.
@@ -678,6 +679,22 @@ Each entry says:
 - **Why:** Brett (#34569): on a part with many alike edges the user cannot tell from coordinates which corner, rim or round failed.
 - **Decided:** Brett, 2026-12-17.
 - **Status:** branch `scx/failure-point-marker`.
+
+### 87. A Taper rolls past the far edge whether or not it tapers; a plain Fillet keeps it (decision 80)
+- **Before:** decision 80 said which overflow a constant Fillet of the radius asked takes (main's per-fillet `overflow`, new fillets `keep_edges`). It did not say what a Fillet with `fit: taper` does when its radius fits and it does not taper.
+- **Now:** a Fillet whose fit is Taper runs under `FilletOverflow::RollPast` whatever its radii, tapered or not (doc `eval.rs`, the feature's `fillet_overflow_scope`: only a constant round with fit Exact takes the feature's `overflow`). That covers its first attempt at the constant radius (kernel `fillet_tapered`'s first `fillet`) as well as the taper it falls back to, so the two agree: no attempt keeps the edge, and none is refused keeping it and rolled past (decision 51). A Fillet over several bodies blends each on its own thread; the overflow scope now reaches those threads (kernel `par::map_on_threads`), where before they kept the edge, scx's default, whatever the feature said, and the edges they kept count for the keep-edges retry. A plain Fillet keeps `KeepEdges`/`RollPast` as its `overflow` says, as decision 80 says.
+- **Why:** choosing Taper asks "make it fit past the edges": an untapered Taper behaves as a tapered one would, and never refuses valid input that RollPast builds. On `tapering_plate(2, wall)` the R 25 taper builds the round rolled past the front's bottom edge, the wall whole (36862.004210, the section integral of scx PRD1/PF5527).
+- **Decided:** the peer, 2026-12-18 (PF5528). Brett may overrule.
+- **Tests:** engine `tests::a_taper_that_fits_rolls_past_like_a_tapered_one` (the R 25 Taper's first constant attempt builds 36862.004210 with no warning, so no keep-edges refusal on the way; the plain Fillet keeping the edge builds over 800 mm³ more; two such plates, one thread each, build twice the volume); kernel `par::tests::map_on_threads_carries_the_fillet_overflow_scope`.
+- **Status:** branch `scx/D87-taper-rollpast`.
+
+### 88. A STEP solid left out of an import is named with the part that holds it
+- **Before:** the warning named the solid alone: "solid 'Body1': not imported: ...". Most writers name every part's solid Body1, so it did not say which part was missing, and parts refused alike merged into one warning, one report issue and one count.
+- **Now:** when the file names the product that holds the solid, and that name is not the solid's own, the warning adds it: "solid 'Body1' of part 'Spring': not imported: ..." (`refused_label`, `crates/kernel/src/step_in/mod.rs`). A solid whose product has its own name, or none, reads as before.
+- **Why:** on the Stealthchanger assembly 12 bodies of 9 parts read as 6 warnings, none naming four of the parts.
+- **Decided:** the coordinator, on the owner's standing rule (best for users), in the fork's STEP reader on 2026-12-14; recorded here 2026-12-18 (PF5568).
+- **Tests changed:** cli `tests/run_strict.rs` `step_inputs` (used by `fail_on_import_warnings_stops_before_scripts_exports_and_reports` and `run_and_eval_report_import_refusals_even_when_quiet`): the refusal reads "solid 'Rejected' of part 'boxes': ...".
+- **Status:** done.
 
 ### 90. Chamfers have one way: no "as before" knife-edge chamfer (main #33301, c16)
 - **Now:** main (repin c16, `bbb1e5b47b`) builds a chamfer at a knife edge (two faces tangent along it, folded back on each other) by the ball for designs saved before chamfer sizes were measured exactly (`ChamferMeasure::as_before`, `kernel::chamfers_as_before_scope`), and with the sizes asked for new ones. The port keeps the scope but it changes nothing: scx's chamfer is the one chamfer, for every design (developmental: no legacy modes).

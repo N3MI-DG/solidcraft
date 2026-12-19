@@ -13336,6 +13336,55 @@ fn fillet_fit_taper_follows_the_room_along_the_edge() {
     assert!(rel(volume(&mut s), want) < 1e-6, "{} vs {want}", volume(&mut s));
 }
 
+/// Decision 87: a Taper that fits does not taper and rolls past the far edge as a tapered one
+/// would (`RollPast`, whatever its radii). R 25 on the 2 mm tip's top front edge, against the
+/// wall: the round is the round of the plate rolled past the front's bottom edge (tangent to
+/// the front, ball centre at (y, z) = (R, 15 − R)), stopping on the wall carried down through
+/// the top, so the wall stays whole (scx PRD1/PF5527, tests/plate_round_into_wall.rs). Its
+/// section square to x is the same at every x: at height z the plate is left from
+/// y0 = (R − √(R² − (z − 15 + R)²))+ where the ball's arc is over it (else 0), and the plate's
+/// horizontal section past y0 is 20((20 − y0)+² − (2 − y0)+²)/18 (its depth runs from 20 to 2
+/// along 40). Integrated over z by the midpoint rule, with the wall's 20·38 section whole over
+/// its 45: 36862.004210.
+#[test]
+fn a_taper_that_fits_rolls_past_like_a_tapered_one() {
+    let (r, tip) = (25.0_f64, 2.0_f64);
+    let n = 400_000_u32;
+    let dz = 15.0 / f64::from(n);
+    let plate: f64 = (0..n)
+        .map(|i| {
+            let z = (f64::from(i) + 0.5) * dz;
+            let h = z - 15.0 + r;
+            let y0 = if h > 0.0 { (r - (r * r - h * h).max(0.0).sqrt()).max(0.0) } else { 0.0 };
+            let (deep, shallow) = ((20.0 - y0).max(0.0), (tip - y0).max(0.0));
+            20.0 * (deep * deep - shallow * shallow) / (20.0 - tip)
+        })
+        .sum::<f64>()
+        * dz;
+    let want = plate + 20.0 * (40.0 - tip) * 45.0;
+    assert!((want - 36862.004210).abs() < 1e-5, "{want}");
+    // The first, constant attempt rolls past too: it builds the volume above, where keeping the
+    // edge builds another (the plain Fillet's, decision 80: more than 800 mm³ larger), and no
+    // keep-edges refusal rolled past on the way (that says so in a warning, decision 51). On two
+    // such plates each body blends on its own thread, and rolls past there as well.
+    let result = |s: &Session, out: &Value| out["feature"].as_u64().and_then(|id| s.model.result(id)).map(|r| (r.error.clone(), r.warning.clone()));
+    let mut s = tapering_plate(tip, true);
+    let out = run(&mut s, "solid.fillet", json!({"edges": [[20, 0, 15]], "radius": r, "fit": "taper"}));
+    assert_eq!(result(&s, &out), Some((None, None)), "builds, and a taper that fits does not taper");
+    assert!(rel(volume(&mut s), want) < 1e-7, "{} vs {want}", volume(&mut s));
+    let mut kept = tapering_plate(tip, true);
+    let out = run(&mut kept, "solid.fillet", json!({"edges": [[20, 0, 15]], "radius": r}));
+    assert_eq!(result(&kept, &out), Some((None, None)));
+    assert!(volume(&mut kept) - want > 800.0, "keeping the edge: {} vs {want}", volume(&mut kept));
+    let mut two = tapering_plate(tip, true);
+    let name = two.model.state().bodies[0].name.clone();
+    run(&mut two, "solid.move", json!({"bodies": [name], "copy": true, "translate": [0, 0, 100]}));
+    assert_eq!(two.model.state().bodies.len(), 2);
+    let out = run(&mut two, "solid.fillet", json!({"edges": [[20, 0, 15], [20, 0, 115]], "radius": r, "fit": "taper"}));
+    assert_eq!(result(&two, &out), Some((None, None)));
+    assert!(rel(volume(&mut two), 2.0 * want) < 1e-7, "{} vs {}", volume(&mut two), 2.0 * want);
+}
+
 #[test]
 fn fillet_fit_taper_closes_to_a_point() {
     // #293: a wedge against a wall, its top closing to a point at x = 40: no constant radius

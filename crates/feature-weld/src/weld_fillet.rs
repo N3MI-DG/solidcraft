@@ -408,7 +408,9 @@ fn positive(v: f64) -> bool {
 /// # Errors
 /// [`FilletRefusal::Invalid`] for no picks, a size, height or span that is not usable;
 /// [`FilletRefusal::NoCorner`], [`FilletRefusal::NoFace`], [`FilletRefusal::FacesApart`] for picks
-/// that name no joint; the kernel's refusals (a size past its faces names the size that fits).
+/// that name no joint; the kernel's refusals (a size past its faces names the size that fits,
+/// except where a half of a two-half face is past its bound: then no size is named, as the weld
+/// must clear both half checks and have room for both legs).
 pub fn fillet_weld(weld: &FilletWeld) -> Result<Fillet> {
     if weld.picks.is_empty() {
         return Err(FilletRefusal::Invalid("a fillet weld needs at least one joint"));

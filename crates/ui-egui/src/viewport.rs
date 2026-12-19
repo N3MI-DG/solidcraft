@@ -4529,12 +4529,10 @@ fn thin_edges(
             .bodies
             .iter()
             .map(|body| {
-                // A body drawn from its sampled display mesh: that mesh's box, where it stands.
-                if let Some(sampled) = sampled_drawing(app, body) {
-                    return (body.name.clone(), solidcraft_engine::render::view_bounds(&sampled.drawing_mesh().bounds()), Mat4::IDENTITY);
-                }
-                // Else the mesh it is drawn from, in the world (PF5448: never the proved mesh made
-                // for its box).
+                // The mesh it is drawn from, in the world ([`drawn_mesh`]: its sampled display,
+                // else its own display or its last picture; PF5448: never the proved mesh).
+                // Either way it is bounded in the body's support frame below, so a turned stroke
+                // drawn from its sampled display stays as thin as it is (PF5570).
                 let mesh = drawn_mesh(app, body);
                 if mesh.positions.is_empty() {
                     undrawn.set(true);

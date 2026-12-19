@@ -3913,18 +3913,25 @@ mod tests {
     /// The kernel case is the design the report was opened on: with another design's tab shown,
     /// ticking the box builds nothing (the same failing fillet there would trace that design's
     /// geometry) and the report sends no case; back on the report's tab, it builds.
+    ///
+    /// Test change (rule B, Brett's 12-14 ruling, as in `a_failed_fillets_report_carries_its_kernel_code`):
+    /// the refused fillet was R1.5 on the two top edges of a 30 x 2 x 10 wall, which rule B builds
+    /// as the two rounds' `A ∩ B`. It is now R1.5 on the two floor edges of a slot 2 wide in a
+    /// 30 x 8 x 10 block: a concave round's ball rests on the floor and its own wall, its centre r
+    /// from both, and must clear the other wall 2 away, so past 1 mm it does not fit.
     #[test]
     fn a_kernel_case_is_built_only_from_the_reports_own_design() {
         fn failing_wall(s: &mut Session) -> (serde_json::Value, solidcraft_engine::EngineError) {
             for (c, p) in [
                 ("sketch.create", json!({"plane":"XY"})),
-                ("sketch.rectangle.two_point", json!({"p0":[0,0], "p1":[30,2]})),
+                ("sketch.rectangle.two_point", json!({"p0":[0,0], "p1":[30,8]})),
                 ("sketch.finish", json!({})),
                 ("solid.extrude", json!({"distance":"10 mm"})),
+                ("solid.box", json!({"corner": [-1, 3, 5], "length": 32, "width": 2, "height": 6, "operation": "cut"})),
             ] {
                 s.execute(c, &p).unwrap();
             }
-            let params = json!({"edges": [[15, 0, 10], [15, 2, 10]], "radius": "1.5 mm"});
+            let params = json!({"edges": [[15, 3, 5], [15, 5, 5]], "radius": "1.5 mm"});
             let e = s.execute("solid.fillet", &params).unwrap_err();
             (params, e)
         }
@@ -3969,18 +3976,25 @@ mod tests {
 
     /// A kernel case being built stops when its box is unticked, and a report about no failed
     /// operation offers no box (and builds nothing).
+    ///
+    /// Test change (rule B, Brett's 12-14 ruling, as in `a_failed_fillets_report_carries_its_kernel_code`):
+    /// the refused fillet was R1.5 on the two top edges of a 30 x 2 x 10 wall, which rule B builds
+    /// as the two rounds' `A ∩ B`. It is now R1.5 on the two floor edges of a slot 2 wide in a
+    /// 30 x 8 x 10 block: a concave round's ball rests on the floor and its own wall, its centre r
+    /// from both, and must clear the other wall 2 away, so past 1 mm it does not fit.
     #[test]
     fn a_kernel_case_build_stops_when_unticked_and_is_offered_only_for_a_failed_operation() {
         let mut s = Session::default();
         for (c, p) in [
             ("sketch.create", json!({"plane":"XY"})),
-            ("sketch.rectangle.two_point", json!({"p0":[0,0], "p1":[30,2]})),
+            ("sketch.rectangle.two_point", json!({"p0":[0,0], "p1":[30,8]})),
             ("sketch.finish", json!({})),
             ("solid.extrude", json!({"distance":"10 mm"})),
+            ("solid.box", json!({"corner": [-1, 3, 5], "length": 32, "width": 2, "height": 6, "operation": "cut"})),
         ] {
             s.execute(c, &p).unwrap();
         }
-        let params = json!({"edges": [[15, 0, 10], [15, 2, 10]], "radius": "1.5 mm"});
+        let params = json!({"edges": [[15, 3, 5], [15, 5, 5]], "radius": "1.5 mm"});
         let e = s.execute("solid.fillet", &params).unwrap_err();
         let mut app = SolveApp::new(s, Default::default());
         let plain = draft_for(&app, None, None);
@@ -4004,18 +4018,25 @@ mod tests {
     /// a kernel case, its box unticked; without that box ticked nothing of it is sent, and ticked,
     /// its entry and records go as two private `kernel_case` files, consented to, named in the
     /// repro; an agent's ask never ticks it.
+    ///
+    /// Test change (rule B, Brett's 12-14 ruling, as in `a_failed_fillets_report_carries_its_kernel_code`):
+    /// the refused fillet was R1.5 on the two top edges of a 30 x 2 x 10 wall, which rule B builds
+    /// as the two rounds' `A ∩ B`. It is now R1.5 on the two floor edges of a slot 2 wide in a
+    /// 30 x 8 x 10 block: a concave round's ball rests on the floor and its own wall, its centre r
+    /// from both, and must clear the other wall 2 away, so past 1 mm it does not fit.
     #[test]
     fn a_kernel_case_goes_only_with_its_box_ticked() {
         let mut s = Session::default();
         for (c, p) in [
             ("sketch.create", json!({"plane":"XY", "name":"Wall"})),
-            ("sketch.rectangle.two_point", json!({"p0":[0,0], "p1":[30,2]})),
+            ("sketch.rectangle.two_point", json!({"p0":[0,0], "p1":[30,8]})),
             ("sketch.finish", json!({})),
             ("solid.extrude", json!({"distance":"10 mm", "body_name":"Wall"})),
+            ("solid.box", json!({"corner": [-1, 3, 5], "length": 32, "width": 2, "height": 6, "operation": "cut"})),
         ] {
             s.execute(c, &p).unwrap();
         }
-        let params = json!({"edges": [[15, 0, 10], [15, 2, 10]], "radius": "1.5 mm"});
+        let params = json!({"edges": [[15, 3, 5], [15, 5, 5]], "radius": "1.5 mm"});
         let e = s.execute("solid.fillet", &params).unwrap_err();
         let mut app = SolveApp::new(s, Default::default());
         let mut draft = draft_for(&app, None, Some(&e.to_string()));

@@ -240,6 +240,8 @@ fn a_lone_round_that_cannot_keep_the_edge_rolls_past_it_with_a_notice() {
     let edge = [Vec3::new(10.0, 0.0, 20.0)];
     let r = 3.0;
     let expected = 8000.0 - 20.0 * r * r * (1.0 - std::f64::consts::FRAC_PI_4);
+    // keeping the edge is a Fillet feature's default, held as its scope
+    let _keeping = super::fillet_overflow_scope(FilletOverflow::KeepEdges);
     let _ = crate::validation::take_feature_notices();
     let kept = crate::fillet(&cube, &edge, r).unwrap();
     assert!(crate::validation::take_feature_notices().is_empty(), "kept: no notice");
@@ -265,7 +267,8 @@ fn a_lone_round_that_cannot_keep_the_edge_rolls_past_it_with_a_notice() {
 #[test]
 fn a_fillet_overflow_scope_sets_the_blends_overflow_and_restores_the_one_before() {
     let asked = BlendOptions::default();
-    assert_eq!(scoped_options(&asked).edge_overflow, asked.edge_overflow, "no scope: the blend's own");
+    // no scope: rolling past, as the pin's kernel with none held (#30466)
+    assert_eq!(scoped_options(&asked).edge_overflow, scx_blend::EdgeOverflow::RollPast, "no scope: rolls past");
     {
         let rolling = fillet_overflow_scope(FilletOverflow::RollPast);
         assert_eq!(scoped_options(&asked).edge_overflow, scx_blend::EdgeOverflow::RollPast);
@@ -283,7 +286,7 @@ fn a_fillet_overflow_scope_sets_the_blends_overflow_and_restores_the_one_before(
         assert!(near(volume(&rolled), 8000.0 - 20.0 * 9.0 * QUARTER));
         assert!(!rolling.kept_edges(), "a round with room keeps no edge");
     }
-    assert_eq!(scoped_options(&asked).edge_overflow, asked.edge_overflow, "every scope dropped: the blend's own");
+    assert_eq!(scoped_options(&asked).edge_overflow, scx_blend::EdgeOverflow::RollPast, "every scope dropped: rolls past");
     let keeping = fillet_overflow_scope(FilletOverflow::KeepEdges);
     crate::fillet(&cube(), &[Vec3::new(10.0, 0.0, 20.0)], 3.0).expect("round");
     assert!(!keeping.kept_edges(), "a round with room keeps no edge");

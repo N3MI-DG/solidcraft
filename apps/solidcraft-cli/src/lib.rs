@@ -689,7 +689,13 @@ enum Next {
 
 /// `load_checked` with the command's input options. `next` is what the caller does first.
 fn load_with(path: &str, options: InputOptions, next: Next) -> Result<Session, String> {
-    let mut s = read_input(path, options)?;
+    let s = read_input(path, options)?;
+    finish_load(s, path, options, next)
+}
+
+/// The rest of [`load_with`] once `path` is read into `s`: wait for the imports' checks that
+/// still run, then stop under `--fail-on-import-warnings` on what they found.
+fn finish_load(mut s: Session, path: &str, options: InputOptions, next: Next) -> Result<Session, String> {
     settle_import_checks_before(&mut s, next);
     // The reader's own warnings stopped the load in `read_input`. SMLib's check of the parts
     // ends only here, after the read: a part it fails or healed is an import warning too.
@@ -2958,9 +2964,11 @@ mod tests {
         assert!(solidcraft_engine::io::read_design_geometry(&bytes).is_some(), "saved with its model cache");
     }
 
-    /// `--fail-on-import-warnings` reads what an import's check of its parts found once it ended:
-    /// a part the check repaired is a warning as one that still needs repair is, and a part it
-    /// passes is none.
+    /// What an import's check of its parts found, once it ended, is read as a warning: a part
+    /// the check repaired is one as a part that still needs repair is, and a part it passes is
+    /// none. This settles the check itself and reads [`super::print_import_check_warnings`]
+    /// only; the stop `--fail-on-import-warnings` makes on it is
+    /// `the_strict_load_stops_on_what_the_import_check_found`.
     #[test]
     fn a_part_the_import_check_repaired_or_fails_is_an_import_warning() {
         use solidcraft_engine::kernel::{ImportIssue, IssueKind};
@@ -2987,6 +2995,61 @@ mod tests {
             end(kind.map(found).into_iter().collect());
             super::settle_import_checks(&mut s);
             assert_eq!(super::print_import_check_warnings(&file, &s), kind.is_some(), "{kind:?}");
+        }
+    }
+
+    /// The load's wait for an import's check still running, and the stop after it
+    /// ([`super::finish_load`], the rest of `load_with` after the read): with
+    /// `--fail-on-import-warnings`, a part the check repaired or that still needs repair stops the
+    /// load with the stop error, whether the command measures first or not; a part the check
+    /// passes, or the same check without the flag, loads. The reader says nothing of this box, so
+    /// only the check's finding can stop it.
+    #[test]
+    fn the_strict_load_stops_on_what_the_import_check_found() {
+        use solidcraft_engine::kernel::{ImportIssue, IssueKind};
+        let step = Temp(std::env::temp_dir().join(format!("solidcraft-strict-check-stop-{}.step", std::process::id())));
+        solidcraft_engine::use_import_cache_dir(std::env::temp_dir().join(format!("solidcraft-cli-test-imports-{}", std::process::id())));
+        let mut built = solidcraft_engine_app::session();
+        built.execute("solid.box", &json!({"length": 12, "width": 22, "height": 32})).unwrap();
+        built.execute("file.export", &json!({"path": step.0.to_string_lossy()})).unwrap();
+        let file = step.0.to_string_lossy().into_owned();
+        for strict in [true, false] {
+            for next in [super::Next::Other, super::Next::Measure] {
+                for kind in [None, Some(IssueKind::Repaired), Some(IssueKind::NeedsRepair)] {
+                    let mut s = solidcraft_engine_app::session();
+                    let opened = s.execute("file.insert_step", &json!({"path": file})).unwrap();
+                    assert!(!super::print_file_warnings(&file, &opened), "the reader is silent: {opened}");
+                    let id = opened["feature"].as_u64().unwrap();
+                    // A check still running when the load reaches its wait, which ends on its own
+                    // thread with what `kind` says of the part.
+                    let end = s.model.running_import_check_for_tests(id);
+                    assert!(s.model.checking_imports(), "the check runs when the load reaches it");
+                    let found = kind.map(|kind| ImportIssue {
+                        kind,
+                        item: None,
+                        part: "Box".into(),
+                        paths: Vec::new(),
+                        faces: 0,
+                        times: 1,
+                        detail: "solid 'Box': found".into(),
+                    });
+                    let ending = std::thread::spawn(move || end(found.into_iter().collect()));
+                    let options = super::InputOptions {
+                        check: solidcraft_engine::schema::ParamCheck::Off,
+                        validation: solidcraft_engine::kernel::Validation::default(),
+                        fail_on_import_warnings: strict,
+                    };
+                    let loaded = super::finish_load(s, &file, options, next);
+                    ending.join().unwrap();
+                    let case = format!("strict {strict}, {next:?}, {kind:?}");
+                    if strict && kind.is_some() {
+                        assert_eq!(loaded.err(), Some(format!("{file}: stopping on import warnings (--fail-on-import-warnings)")), "{case}");
+                    } else {
+                        let s = loaded.unwrap_or_else(|e| panic!("{case}: {e}"));
+                        assert!(!s.model.checking_imports(), "{case}: the load waited for the check");
+                    }
+                }
+            }
         }
     }
 

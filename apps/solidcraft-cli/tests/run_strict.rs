@@ -97,7 +97,10 @@ fn step_inputs(dir: &Scratch) -> (PathBuf, PathBuf, String) {
     // not teaching the importer to reject a particular shape or mocking its reply.
     let mut session = solidcraft_engine::Session::default();
     let opened = session.execute("doc.open", &json!({"path": partial})).unwrap();
-    let refusal = format!("solid 'Rejected': not imported: shell #{shell_id} has no faces");
+    // Test change (scx port, docs/scx-behaviour-decisions.md 88): the warning names the part that
+    // holds the refused solid, `boxes`, the product the export wrote both boxes under; on
+    // solidcore it named the solid alone ("solid 'Rejected': not imported: ...").
+    let refusal = format!("solid 'Rejected' of part 'boxes': not imported: shell #{shell_id} has no faces");
     assert!(opened["warnings"].as_array().unwrap().iter().any(|warning| warning.as_str().is_some_and(|text| text.contains(&refusal))), "{opened}");
     assert_eq!(opened["bodies"].as_array().unwrap().len(), 1, "{opened}");
     (valid, partial, refusal)
@@ -194,10 +197,24 @@ fn fail_on_import_warnings_stops_before_scripts_exports_and_reports() {
     assert!(control.status.success() && marker.exists(), "{}", String::from_utf8_lossy(&control.stderr));
 }
 
-/// SMLib's check of the imported parts ends after the read, so the reader's reply has no warning
-/// for a part that check fails. The strict gate waits for it and stops all the same, on a first
-/// read and on a reused import alike. The reader takes this block as it is, and the check fails
-/// the corner written 0.0005 mm off its edges (tests/step-regressions/README.md).
+/// A block whose corner is written 0.0005 mm off its edges (tests/step-regressions/README.md):
+/// the strict gate stops on its import, in every mode, with or without a script, on a first read
+/// and on a reused import alike, before any script, save, export or report. On scx the stop comes
+/// from the reader's own warning, in `read_input`, so this test no longer reaches the wait for the
+/// import's check and the stop after it; that stop is tested in the CLI's unit test
+/// `the_strict_load_stops_on_what_the_import_check_found`. The name is kept from solidcore,
+/// where the check failed the block.
+///
+/// Test change (scx port, docs/scx-behaviour-decisions.md 11): on solidcore the reader was silent
+/// and SMLib's check failed the block, so the gate stopped on "needs repair before it can be
+/// modelled: SMLib's check fails it". scx proves the corner's gap (7.071e-4 mm, the 0.0005 mm on
+/// each axis) and reads the vertex with that as its tolerance: the block passes the check, and the
+/// reader's own warning says so. The gate stops on that warning instead, in every mode, on a first
+/// read and on a reused import alike; no part is said to need repair. No file in
+/// tests/step-regressions reads silent and then fails scx's check (decision 11's scan), so the
+/// stop on a check's finding alone is tested through the load's own wait and stop
+/// (`finish_load`) in the CLI's unit test `the_strict_load_stops_on_what_the_import_check_found`,
+/// with a check ended as Repaired and as NeedsRepair.
 #[test]
 fn fail_on_import_warnings_stops_on_a_part_the_import_check_fails() {
     let dir = Scratch::new();
@@ -209,16 +226,17 @@ fn fail_on_import_warnings_stops_on_a_part_the_import_check_fails() {
     let marker = dir.0.join("from-script.step");
     let script = dir.0.join("export.json");
     std::fs::write(&script, json!([{"command":"file.export","params":{"path":marker}}]).to_string()).unwrap();
-    let needs_repair = "block.step: warning: solid 'GapVertex_b01': needs repair before it can be modelled: SMLib's check fails it: ";
+    let raised = "solid 'GapVertex_b01': 1 vertices lie off their edges' ends, by up to 7.071e-4 mm: read with that as their tolerance";
+    let warned = format!("block.step: warning: {raised}");
     let kept_imports = |cache: &PathBuf| match std::fs::read_dir(cache) {
         Ok(entries) => entries.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "step-import")).count(),
         Err(_) => 0,
     };
 
-    // The reader has no warning for the block: its reply alone lets the import through.
+    // The reader's one warning for the block is the tolerance it read the corner with.
     let mut session = solidcraft_engine::Session::default();
     let opened = session.execute("doc.open", &json!({"path": part, "reuse_import": false})).unwrap();
-    assert_eq!(opened["warnings"], json!([]), "{opened}");
+    assert_eq!(opened["warnings"], json!([raised]), "{opened}");
     assert_eq!(opened["bodies"], json!(["GapVertex_b01"]), "{opened}");
 
     // By default the command goes on with the part, and keeps the import for the next run.
@@ -248,7 +266,8 @@ fn fail_on_import_warnings_stops_on_a_part_the_import_check_fails() {
                 let stderr = String::from_utf8_lossy(&output.stderr);
                 let case = format!("{mode}, with_script={with_script}, reused={reused}: {stderr}");
                 assert_eq!(output.status.code(), Some(1), "{case}");
-                assert_eq!(stderr.matches(needs_repair).count(), 1, "{case}");
+                assert_eq!(stderr.matches(&warned).count(), 1, "{case}");
+                assert!(!stderr.contains("needs repair"), "{case}");
                 assert!(stderr.contains("block.step: stopping on import warnings (--fail-on-import-warnings)"), "{case}");
                 assert!(output.stdout.is_empty(), "{case}");
                 for path in [&save, &export, &report, &marker] {

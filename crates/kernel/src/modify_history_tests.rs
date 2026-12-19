@@ -784,6 +784,37 @@ mod scx_offset_ops {
         assert_eq!(thinner_shell_hint(1.5875, largest, cause, first.clone(), |_| false), first);
     }
 
+    /// scx's fold limit is where a face's offset starts to fold, an upper bound on a wall that
+    /// builds, not a wall that builds (PF5384): a fold refused at every thinner wall tried names
+    /// the fold and promises no working wall; where a thinner wall builds, that wall is named.
+    #[test]
+    fn a_fold_whose_thinner_walls_all_fail_promises_no_wall() {
+        use crate::offset_backend::{hinted_shell_refusal, thinner_walls};
+        use scx_num::units::Length;
+        use scx_offset::{OffsetError, WallLimit};
+        let wall = |limit| OffsetError::WallTooThin { face: None, room: Length::from_mm(0.8), asked: Length::from_mm(2.0), limit };
+        let fold = "the wall is thicker than a face curves, so the face's offset would fold there";
+        // Every wall tried (each under the fold limit) fails.
+        let mut tried = Vec::new();
+        let e = hinted_shell_refusal(wall(WallLimit::Fold), 2.0, |w| {
+            tried.push(w);
+            false
+        });
+        assert_eq!(tried, thinner_walls(2.0, Some(0.8)));
+        assert!(matches!(e, crate::KernelError::WallFolds { largest: None, .. }), "{e:?}");
+        let words = e.to_string();
+        assert!(words.contains(&format!("shell: {fold}")), "{words}");
+        assert!(!words.contains("works") && !words.contains("builds") && !words.contains("fits") && !words.contains("0.8"), "{words}");
+        // The 0.95 wall fails and the 0.75 wall builds: only that one is named.
+        let e = hinted_shell_refusal(wall(WallLimit::Fold), 2.0, |w| w < 0.7).to_string();
+        assert_eq!(e, format!("invalid input: shell: a wall of 2 mm does not fit: {fold}; a wall of 0.6 mm builds"));
+        // A wall with no room keeps its own cause, and names the room it measured.
+        let room = hinted_shell_refusal(wall(WallLimit::Room), 2.0, |_| false).to_string();
+        assert!(room.contains("it leaves no room inside the body; the largest wall that fits is 0.8 mm") && !room.contains("fold"), "{room}");
+        let room = hinted_shell_refusal(wall(WallLimit::Room), 2.0, |w| w < 0.7).to_string();
+        assert!(room.contains("it leaves no room inside the body; a wall of 0.6 mm builds"), "{room}");
+    }
+
     /// A shell the kernel refuses at every wall keeps the kernel's refusal (solidcore#3424): a
     /// kernel defect is never told to the user as a face that curves too tightly. A thinner
     /// wall that builds is still named.

@@ -1404,10 +1404,14 @@ fn an_older_face_extrude_saved_by_its_outline_curves_opens_as_the_whole_face() {
 /// split the cylinder off the slab by shrinking it to d = 40, where it touched the slab along the
 /// line x = 50 alone. Whether such a touch joins depends on scx's line-meet ruling (at gate 778 it
 /// is two shells sharing the edge, asserted below), so the piece is now split off by a cut, as a cut leaving
-/// pieces does under ruling B: a box x 45…55, y −60…−60 + w, z −10…20, made after the join and
-/// before the pads. At w = 20 it only notches the slab's corner (y −50…−40, 500 mm³), clear of
-/// the cylinder (y −30…30); at w = 120 it cuts right through between the slab and the cylinder,
-/// so the cylinder's side beyond x = 55 is a piece of its own, which the pads must follow.
+/// pieces does under ruling B: a box x 40…55, y −60…−60 + w, z −10…20, made after the join and
+/// before the pads. At w = 20 it only notches the slab's corner (x 40…50, y −50…−40, 1000 mm³),
+/// clear of the cylinder (y −30…30); at w = 120 it cuts right through between the slab and the
+/// cylinder, so the cylinder's side beyond x = 55 is a piece of its own, which the pads must
+/// follow. The box starts at x = 40, where the cylinder (radius 30 round x = 70) only begins, so
+/// the slab's piece keeps no sliver of either cap: the slab, the larger piece at the cut, keeps
+/// the name Body1 yet holds none of the pads' face, and the pads stay on their face only by
+/// following it into Body1 (1), not by the order the pieces are named in.
 #[test]
 fn a_face_attachment_follows_its_face_into_the_piece_a_join_splits_off() {
     // A 100 x 100 x 10 slab (x and y −50…50) and a cylinder of diameter d round (70, 0), z −10…20,
@@ -1424,7 +1428,7 @@ fn a_face_attachment_follows_its_face_into_the_piece_a_join_splits_off() {
     run(&mut s, "sketch.circle.center", json!({"center": [70, 0], "radius": "d/2"}));
     run(&mut s, "sketch.finish", json!({}));
     run(&mut s, "solid.extrude", json!({"distance": 30, "direction": "symmetric", "operation": "join"}));
-    run(&mut s, "solid.box", json!({"length": 10, "width": "w", "height": 30, "corner": [45, -60, -10], "operation": "cut", "targets": ["Body1"]}));
+    run(&mut s, "solid.box", json!({"length": 15, "width": "w", "height": 30, "corner": [40, -60, -10], "operation": "cut", "targets": ["Body1"]}));
     let top = run(&mut s, "solid.extrude", json!({"face": [70, 0, 20], "distance": 5, "operation": "join", "name": "Top pad"}))["feature"]
         .as_u64()
         .unwrap();
@@ -1441,22 +1445,22 @@ fn a_face_attachment_follows_its_face_into_the_piece_a_join_splits_off() {
     let segment = |a: f64| 900.0 * (a / 30.0).det_acos() - a * (900.0 - a * a).sqrt();
     // d = 60: the disc (A = 900 pi) overlaps the slab's x ≤ 50 in a segment 20 from its centre,
     // O = 900 acos(2/3) − 20 sqrt(500). Slab 100000, cylinder 30 A less the 10 O inside the
-    // slab, two pads 5 A each: 100000 + 40 A − 10 O, less the 500 the cut notches.
+    // slab, two pads 5 A each: 100000 + 40 A − 10 O, less the 1000 the cut notches.
     let a = 900.0 * PI;
     let o = 900.0 * (2.0f64 / 3.0).det_acos() - 20.0 * 500.0f64.sqrt();
     s.refresh();
-    let joined = 100_000.0 + 40.0 * a - 10.0 * o - 500.0;
+    let joined = 100_000.0 + 40.0 * a - 10.0 * o - 1000.0;
     assert!((total(&s) - joined).abs() < joined * 1e-6, "{} vs {joined}", total(&s));
     // d = 40: the cylinder touches the slab along the line x = 50 alone. Test change (scx PF3404,
     // gate 778; scx's PF3639 answer, the line-meet ruling): a free cylinder touching a slab only
     // along one line is two shells sharing that edge, its crevice closed into one solid only where
     // the pieces also meet elsewhere, so two bodies (as solidcore gave). The volume is the slab
-    // less the notch, 99500, and the cylinder with its pads, 40 (400 pi).
+    // less the notch, 99000, and the cylinder with its pads, 40 (400 pi).
     run(&mut s, "parameters.change", json!({"name": "d", "expression": "40 mm"}));
     s.refresh();
     assert!(s.model.results.iter().all(|r| r.error.is_none()), "{:?}", s.model.results);
     assert_eq!(s.model.state().bodies.len(), 2, "a line touch alone is two shells sharing the edge");
-    let touching = 99_500.0 + 40.0 * 400.0 * PI;
+    let touching = 99_000.0 + 40.0 * 400.0 * PI;
     assert!((total(&s) - touching).abs() < touching * 1e-6, "{} vs {touching}", total(&s));
     run(&mut s, "parameters.change", json!({"name": "d", "expression": "60 mm"}));
     // w = 120: the cut parts the cylinder beyond x = 55 (15 from its centre) from the slab.
@@ -1485,9 +1489,9 @@ fn a_face_attachment_follows_its_face_into_the_piece_a_join_splits_off() {
     assert!((v - 40.0 * beyond).abs() < 40.0 * beyond * 1e-6, "{v} vs {}", 40.0 * beyond);
     let planes: Vec<f64> = sketches.iter().map(|id| state.sketch(*id).unwrap().plane.origin.z).collect();
     assert!((planes[0] - 20.0).abs() < 1e-9 && (planes[1] + 10.0).abs() < 1e-9, "{planes:?}");
-    // The slab less the cut's x 45…50, with the cylinder's part short of x = 45 (its segment 25
-    // from the centre) standing 20 above and below the slab.
-    let want = 95_000.0 + 20.0 * segment(25.0) + 40.0 * beyond;
+    // The slab less the cut's x 40…50, 90000, and the piece: nothing else of the cylinder is left,
+    // as it only begins at x = 40, so all of it short of x = 55 is cut away.
+    let want = 90_000.0 + 40.0 * beyond;
     assert!((total(&s) - want).abs() < want * 1e-6, "{} vs {want}", total(&s));
     // Back to 20: the piece is part of the slab's body again, and so are the caps.
     run(&mut s, "parameters.change", json!({"name": "w", "expression": "20 mm"}));

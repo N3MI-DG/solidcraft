@@ -1974,6 +1974,7 @@ fn face_kernel_info(s: &mut Session, p: &Value) -> Result<Value> {
         torus,
         made_by,
         body_built_by,
+        sampled_not_proved: b.body.sampled_not_proved(),
         param_warnings: Vec::new(),
     };
     typed_reply(CMD, info)

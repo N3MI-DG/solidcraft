@@ -8262,11 +8262,11 @@ name = "solidcraft-viewport"
 version = "0.68.0"
 dependencies = [
  "image",
+ "scx-num",
  "serde",
  "serde_json",
  "serde_with",
  "solidcraft-color",
- "solidcraft-math",
  "solidcraft-values",
 ]
 
