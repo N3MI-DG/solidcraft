@@ -558,6 +558,15 @@ pub(crate) fn facet_normals(b: &solidcraft_doc::ModelBody, facet: u32) -> Vec<so
         .collect()
 }
 
+/// The polylines of facet `facet`'s edges of the mesh body `b`, seams left out. Empty for a B-rep
+/// body, whose face edges come from their exact curves.
+pub(crate) fn facet_edges(b: &solidcraft_doc::ModelBody, facet: u32) -> Vec<Vec<cad_values::Vec3>> {
+    if !b.body.is_mesh() {
+        return Vec::new();
+    }
+    cad_geom::retained_triangle::mesh_facet_edges(&b.mesh(), facet)
+}
+
 /// The distance from `p` to the triangle abc (to its nearest side for a degenerate one: infinite).
 pub(crate) fn point_triangle_dist(
     p: solidcraft_values::Vec3,
