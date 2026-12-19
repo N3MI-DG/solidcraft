@@ -839,7 +839,10 @@ crates/math/src/chord_step.rs:MAX_REACH_STEPS seeded 2026-12-18 (c13)
 crates/math/src/chord_step.rs:PROBES_PER_STEP seeded 2026-12-18 (c13)
 crates/math/src/chord_step.rs:chord_copies seeded 2026-12-18 (c13)
 crates/math/src/chord_step.rs:next_station seeded 2026-12-18 (c13)
+crates/math/src/circle_points.rs:along scx has no equivalent: PF5787
 crates/math/src/circle_points.rs:first_off_circle seeded 2026-12-18 (c13)
+crates/math/src/circle_points.rs:line_ends scx has no equivalent: PF5787
+crates/math/src/circle_points.rs:moved_along scx has no equivalent: PF5787
 crates/math/src/circle_points.rs:off_line seeded 2026-12-18 (c13)
 crates/math/src/circle_points.rs:radial_through seeded 2026-12-18 (c13)
 crates/math/src/circle_points.rs:spread_three seeded 2026-12-18 (c13)

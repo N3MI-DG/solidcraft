@@ -806,7 +806,6 @@ crates/engine/src/cmd/component_matrix.rs:inverse_transpose components=1
 crates/engine/src/cmd/component_matrix.rs:rigid_numbers components=14
 crates/engine/src/cmd/component_mirror.rs:mirror vector_fn=1
 crates/engine/src/cmd/component_properties.rs:proper_rotation cross=1,dot=5
-crates/engine/src/cmd/contact_sweep.rs:ContactGeometry::depth triangles=4
 crates/engine/src/cmd/contact_sweep.rs:ContactGeometry::gap triangles=1
 crates/engine/src/cmd/contact_sweep.rs:ContactGeometry::gaps triangles=1
 crates/engine/src/cmd/contact_sweep.rs:ContactGeometry::placed triangles=1
@@ -1673,11 +1672,16 @@ crates/feature-route/src/lean_wall.rs:LeanWall::outward dot=1,normalized=1
 crates/feature-route/src/lean_wall.rs:slid_off dot=1,normalized=1
 crates/feature-route/src/lean_wall.rs:tangent_shares dot=2
 crates/feature-route/src/lean_wall.rs:turn_share dot=1
-crates/feature-route/src/lib.rs:laid_arcs vector_fn=1
+crates/feature-route/src/lib.rs:laid_path vector_fn=1
 crates/feature-route/src/lib.rs:measure acos=1,dot=1
 crates/feature-route/src/lib.rs:rounded_pose cross=2,dot=1
 crates/feature-route/src/lib.rs:spans_of components=1
 crates/feature-route/src/lib.rs:tube cross=2
+crates/feature-route/src/ribbon.rs:Lay::station cross=2
+crates/feature-route/src/ribbon.rs:len3 dot=1,sqrt=1
+crates/feature-route/src/ribbon.rs:path_frames vector_fn=1
+crates/feature-route/src/ribbon.rs:roll_of cross=1,dot=3
+crates/feature-route/src/ribbon.rs:transport components=1,cross=4,dot=2,length=1
 crates/feature-route/src/shape.rs:Problem::arc dot=1,normalized=5
 crates/feature-route/src/shape.rs:Problem::model dot=4
 crates/feature-route/src/shape.rs:Problem::moved cross=1,normalized=2
@@ -2673,6 +2677,8 @@ crates/math/src/annotation.rs:dimension_lines components=11,unit=5
 crates/math/src/chain.rs:Ring::area_vector cross=1
 crates/math/src/chord_step.rs:chord_copies cross=1,dot=2
 crates/math/src/chord_step.rs:next_station distance=1
+crates/math/src/circle_points.rs:along dot=1,normalized=1
+crates/math/src/circle_points.rs:moved_along normalized=1
 crates/math/src/circle_points.rs:off_line cross=1
 crates/math/src/circle_points.rs:spread_three normalized=1
 crates/math/src/cylinder.rs:generator cross=1,vector_fn=2

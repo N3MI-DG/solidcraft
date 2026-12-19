@@ -96,6 +96,7 @@ crates/feature-route/src/arc_fit.rs:PathSpan::end signature of scx-surface/src/t
 crates/feature-route/src/arc_fit.rs:PathSpan::tangents signature of scx-surface/src/frames.rs:Piece::tangents
 crates/feature-route/src/lean_wall.rs:LeanWall::clearance signature of scx-surface/src/drop_fit.rs:Foot::clearance
 crates/feature-route/src/lib.rs:ArcAt::point signature of scx-surface/src/nurbs_invert_seed.rs:Net::point
+crates/feature-route/src/ribbon.rs:transport signature of scx-forms-model/src/cage/mod.rs:transport; main #34088's cad-geom ribbon frame transport, until scx moves it into scx-curve: PF5787 (c17)
 crates/feature-route/src/shape.rs:Shape::points signature of scx-algo/src/point_set.rs:PointSet::points
 crates/feature-shaft-spline/src/seat.rs:finite signature of scx-algo/src/geom/align_321.rs:finite
 crates/feature-sheet-metal/src/blank.rs:convex_hull signature of scx-algo/src/point_set.rs:convex_hull
