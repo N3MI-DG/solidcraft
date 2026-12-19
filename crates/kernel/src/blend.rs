@@ -3603,7 +3603,8 @@ mod tests {
         )
         .unwrap();
         let why = fillet_removing(&body, &picks, 2.5, FilletTurn::Mitre).unwrap_err();
-        assert!(matches!(why, KernelError::TooLarge(_)), "{why}");
+        // too large, with the place it names (decision 86): the kind is read peeled
+        assert!(matches!(why.peeled(), KernelError::TooLarge(_)), "{why}");
         let hint = named_fit(&why.to_string());
         let search = largest_that_fits(2.5, hint, |r| fillet_turning(&body, &picks, r, FilletTurn::Mitre)).unwrap();
         let (radius, rounded) = search.found.expect("a working radius between the failures");
