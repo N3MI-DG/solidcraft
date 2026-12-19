@@ -768,7 +768,7 @@ pub struct ChamfersAsBeforeScope;
 /// Main: every chamfer this thread makes until the returned scope is dropped is made as chamfers
 /// saved before their sizes were measured exactly were built, where `as_before` (a knife edge by
 /// the ball). The port has no legacy chamfer: scx's chamfer measures a knife edge's distances
-/// along its faces, as on any other edge, for every design (decision 87), so the scope changes
+/// along its faces, as on any other edge, for every design (decision 90), so the scope changes
 /// nothing.
 pub fn chamfers_as_before_scope(as_before: bool) -> ChamfersAsBeforeScope {
     let _ = as_before;
