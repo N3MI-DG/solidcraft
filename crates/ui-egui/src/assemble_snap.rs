@@ -20,9 +20,9 @@
 use solidcraft_engine::Sel;
 use solidcraft_engine::doc::{Mat, apply_point, mat_inverse};
 use solidcraft_engine::snap::{SnapKind, snap_points_from};
-use solidcraft_math::plane_geom::{FlatOutline, FlushTarget};
+use solidcraft_math::plane_geom::{FlatOutline, FlushTarget, flush_gap};
 use solidcraft_values::Vec3;
-use solidcraft_viewport::point_snap::{SnapPoint, snap_faces, snap_points};
+use solidcraft_viewport::point_snap::{FaceGap, SnapPoint, snap_faces, snap_points};
 
 use crate::SolveApp;
 use crate::viewport::Proj;
@@ -195,6 +195,17 @@ pub fn gather(app: &SolveApp, path: &[u64], group: &[Vec<u64>], body: &str, face
     Points { own, targets, own_faces, own_names, target_faces, target_names }
 }
 
+/// Faces whose normals are closer to opposite than this (1 + cos) face each other: within about
+/// a degree.
+const FACING: f64 = 2e-4;
+
+/// How the flat face `moving`, moved on by `by`, comes flush on `target` (the face query
+/// [`snap_faces`] asks): `None` unless the two face each other and overlap.
+fn face_gap(moving: &FlatOutline, by: Vec3, target: &FlushTarget) -> Option<FaceGap> {
+    let (gap, normal) = flush_gap(moving, by, target, FACING)?;
+    Some(FaceGap { gap, normal, at: moving.anchor()? + by })
+}
+
 /// The face snap for a frame that would move the dragged placement (now at `world`) by `delta`,
 /// seen through `proj` looking along `view`, when the snap bar has Faces on: a flat face of the
 /// part flush on a flat face of another part it faces, within [`REACH`].
@@ -203,7 +214,7 @@ pub fn flush(points: &Points, kinds: Kinds, proj: &Proj, view: Vec3, world: &Mat
         return None;
     }
     let moving: Vec<FlatOutline> = points.own_faces.iter().map(|f| placed_outline(f, |p| apply_point(world, p))).collect();
-    let found = snap_faces(&moving, &points.target_faces, delta, view, REACH, |p| proj.to_screen(p).map(|s| (s.x, s.y)))?;
+    let found = snap_faces(&moving, &points.target_faces, delta, view, REACH, |p| proj.to_screen(p).map(|s| (s.x, s.y)), face_gap)?;
     let (own, target) = (points.own_names.get(found.from)?, points.target_names.get(found.to)?);
     Some(Flush { delta: found.delta, own: own.clone(), target: target.clone() })
 }
@@ -287,4 +298,33 @@ pub(crate) fn bar(app: &mut SolveApp, ui: &mut egui::Ui) {
     k.corners ^= corners;
     k.axes ^= axes;
     k.faces ^= faces;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The square 0..10 at `z` facing up or down, by its four corners.
+    fn square(z: f64, up: bool) -> FlatOutline {
+        let points = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)].map(|(x, y)| Vec3::new(x, y, z)).to_vec();
+        FlatOutline { normal: Vec3::new(0.0, 0.0, if up { 1.0 } else { -1.0 }), points, circles: Vec::new() }
+    }
+
+    /// Seen from the side, one screen unit per model unit: x across, z up.
+    fn side_on(p: Vec3) -> Option<(f32, f32)> {
+        Some((p.x as f32, -p.z as f32))
+    }
+
+    /// A part's bottom face brought within reach of another's top face, overlapping it, lands
+    /// flush on it through the faces' exact outlines: the move goes on along the top face's normal
+    /// by exactly the gap. Facing the same way, or beside it with no overlap: nothing.
+    #[test]
+    fn a_bottom_face_lands_flush_on_the_top_face_it_overlaps() {
+        let top = [square(10.0, true).flush_target().expect("a target")];
+        let view = Vec3::new(0.0, -1.0, 0.0);
+        let snap = |moving: &[FlatOutline], delta| snap_faces(moving, &top, delta, view, 3.0, side_on, face_gap).map(|f| f.delta);
+        assert_eq!(snap(&[square(12.0, false)], Vec3::new(3.0, 0.0, -0.5)), Some(Vec3::new(3.0, 0.0, -2.0)));
+        assert_eq!(snap(&[square(12.0, true)], Vec3::ZERO), None);
+        assert_eq!(snap(&[square(12.0, false)], Vec3::new(20.0, 0.0, -1.0)), None);
+    }
 }
