@@ -1503,10 +1503,14 @@ pub enum FeatureKind {
         /// What to do when the radius is too large for the geometry around the edges.
         #[serde(default, skip_serializing_if = "FilletFit::is_exact")]
         fit: FilletFit,
-        /// What fills the corners where three blended edges meet: the rolling ball's sphere
-        /// (default) or a G2 patch repeating each blend up to the second order.
-        #[serde(default, skip_serializing_if = "FilletCorner::is_rolling")]
+        /// What fills the corners where blended edges meet: as each corner's kind builds it
+        /// (default), set back with one patch, the rolling ball's surface, or a G2 patch repeating
+        /// each blend up to the second order.
+        #[serde(default, skip_serializing_if = "FilletCorner::is_auto")]
         corner: FilletCorner,
+        /// Corners with a style of their own, overriding `corner` there (not with a G2 patch).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        corner_styles: Vec<CornerStyleAt>,
         /// Corners set back: each corner's patch starts its distance along every edge there
         /// from the vertex instead of where the rounds meet (a constant-radius fillet only).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -4581,13 +4585,23 @@ pub struct CornerSetback {
     pub distance: Expr,
 }
 
-/// What fills the corner where three blended edges meet.
+/// What fills the corners where blended edges meet at a vertex.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FilletCorner {
-    /// A piece of the rolling ball's sphere: tangent (G1) to each blend.
+    /// The corner each kind of corner builds by default: a piece of the rolling ball's sphere
+    /// where three equal rounds meet, a mitre where two rounds turn about a sharp edge. What every
+    /// fillet saved before the corner styles gets (saved as `rolling` then, or not at all).
     #[default]
-    Rolling,
+    #[serde(alias = "rolling")]
+    Auto,
+    /// Each round stops short of the corner and one smooth patch, tangent to every round and face,
+    /// fills the gap (a sharp edge entering the corner ends smoothly at it).
+    Setback,
+    /// The surface the rolling ball leaves in the corner; refused, with the reason named, where no
+    /// single ball rounds the corner (unequal radii other than the suitcase's, or a sharp edge
+    /// entering it).
+    RollingBall,
     /// The corner set back (its distance from the fillet's `setbacks`, else 1.5 × the radius)
     /// and filled with a patch meeting the rounds and the faces round it to the second order
     /// (`solidcraft_kernel::fillet_g2_corners`).
@@ -4595,9 +4609,51 @@ pub enum FilletCorner {
 }
 
 impl FilletCorner {
-    pub fn is_rolling(&self) -> bool {
-        matches!(self, FilletCorner::Rolling)
+    /// Whether the corners are built as each kind builds by default (nothing saved).
+    pub fn is_auto(&self) -> bool {
+        matches!(self, FilletCorner::Auto)
     }
+
+    /// The kernel's style for every corner; `None` for the G2 patch, built apart.
+    pub fn style(self) -> Option<CornerStyle> {
+        match self {
+            FilletCorner::Auto => Some(CornerStyle::Auto),
+            FilletCorner::Setback => Some(CornerStyle::Setback),
+            FilletCorner::RollingBall => Some(CornerStyle::RollingBall),
+            FilletCorner::G2 => None,
+        }
+    }
+}
+
+/// How one corner of a fillet closes, overriding the fillet's [`FilletCorner`] there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CornerStyle {
+    /// As the corner's kind builds it by default.
+    #[default]
+    Auto,
+    /// Set back, with one smooth patch.
+    Setback,
+    /// The rolling ball's surface.
+    RollingBall,
+}
+
+impl CornerStyle {
+    /// The kernel's style.
+    pub fn kernel(self) -> solidcraft_kernel::CornerStyle {
+        match self {
+            CornerStyle::Auto => solidcraft_kernel::CornerStyle::Auto,
+            CornerStyle::Setback => solidcraft_kernel::CornerStyle::Setback,
+            CornerStyle::RollingBall => solidcraft_kernel::CornerStyle::RollingBall,
+        }
+    }
+}
+
+/// One fillet corner's own style: the corner at the vertex nearest `vertex`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
+pub struct CornerStyleAt {
+    pub vertex: Position,
+    pub corner: CornerStyle,
 }
 
 /// How two constant rounds of one radius turn round a sharp, straight, convex side edge square to
@@ -4694,7 +4750,11 @@ impl ChamferMeasure {
 /// edge at its own constant radius, exactly, rolling and mitred at the corners, and the radii
 /// follow the picks one for one.
 pub const EDGE_RADII_TAKE: &str = "each edge at its own radius (`edge_radii`) is a constant round of the picked edges alone: \
-it takes `type: constant`, `fit: exact`, `corner: rolling`, no `setbacks`, `turn: mitre` or `auto` and `tangent_chain: false`";
+it takes `type: constant`, `fit: exact`, `corner: auto`, no `setbacks` or `corner_styles`, `turn: mitre` or `auto` and `tangent_chain: false`";
+
+/// What a fillet with corner styles (`corner: setback` or `rolling_ball`, or `corner_styles`)
+/// takes: the corners are those of constant rounds of the radius asked.
+pub const CORNER_STYLES_TAKE: &str = "corner styles (`corner: setback` or `rolling_ball`, and `corner_styles`) are built for a constant-radius fillet (`type: constant`, `fit: exact`) only";
 
 impl FilletTurn {
     pub fn is_mitre(&self) -> bool {

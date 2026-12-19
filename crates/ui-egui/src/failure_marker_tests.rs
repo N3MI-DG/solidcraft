@@ -39,6 +39,7 @@ fn refused_round_in_a_part(h: &mut Harness, shift: [f64; 3]) -> u64 {
         fit: Default::default(),
         corner: Default::default(),
         setbacks: Vec::new(),
+        corner_styles: Vec::new(),
         turn: Default::default(),
         tangent_chain: true,
         edge_radii: Vec::new(),

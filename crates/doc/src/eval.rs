@@ -1653,12 +1653,13 @@ fn law_by_law(
         if picked.iter().any(|e| taken.contains(e)) {
             continue;
         }
-        let chained =
-            if along { Some(kernel::fillet_variable_spline_chain(&b.body, &kernel::tangent_chain(&b.body, &[p])?, start, law)) } else { None };
+        // A chain decided on a sample notes the body it makes (D68: sampled, not proved).
+        let (along_points, sampled) = if along { kernel::tangent_chain_sampled(&b.body, &[p])? } else { (Vec::new(), false) };
+        let chained = if along { Some(kernel::fillet_variable_spline_chain(&b.body, &along_points, start, law)) } else { None };
         let made = match chained {
             Some(Ok(made)) => {
                 taken.extend(chain);
-                made
+                if sampled { made.with_tangent_sampled_note()? } else { made }
             }
             Some(Err(e @ kernel::KernelError::Internal(_))) => return Err(e.into()),
             Some(Err(e)) => {
@@ -18475,7 +18476,9 @@ fn with_failing_edge_hint(
             },
             (None, None) => ProbeKind::Chamfer,
         },
-        FeatureKind::Fillet { style, corner, setbacks, turn, .. } if style.is_constant() && corner.is_rolling() && setbacks.is_empty() => {
+        FeatureKind::Fillet { style, corner, setbacks, corner_styles, turn, .. }
+            if style.is_constant() && corner.is_auto() && setbacks.is_empty() && corner_styles.is_empty() =>
+        {
             ProbeKind::Fillet(turn.kernel())
         }
         _ => return DocError::Kernel(failed),
@@ -18631,7 +18634,7 @@ fn blend_raw(
     // The blended body, and the lineage of what the last blend started from.
     let (nb, from) = match &f.kind {
         FeatureKind::Fillet { style: crate::FilletStyle::TwoDistance { distance2, flip }, fit, corner, setbacks, .. } => {
-            if !fit.is_exact() || !corner.is_rolling() || !setbacks.is_empty() {
+            if !fit.is_exact() || !corner.is_auto() || !setbacks.is_empty() {
                 return Err(DocError::Invalid("a two-distance fillet takes exact fit and no corner setbacks".into()));
             }
             let d2 = val(vals, distance2, Kind::Length)?;
@@ -18646,15 +18649,23 @@ fn blend_raw(
             }
             (kernel::fillet_g2_with_g2_corners(&mb.body, edges, r, &corners)?, input)
         }
-        FeatureKind::Fillet { corner, setbacks, .. } if matches!(corner, crate::FilletCorner::G2) || !setbacks.is_empty() => {
+        FeatureKind::Fillet { corner, setbacks, corner_styles, turn, .. }
+            if !corner.is_auto() || !setbacks.is_empty() || !corner_styles.is_empty() =>
+        {
             // Each setback: its corner's vertex and its distance.
             let mut corners = Vec::with_capacity(setbacks.len());
             for c in setbacks {
                 corners.push((c.vertex.0, val(vals, &c.distance, Kind::Length)?));
             }
-            match corner {
-                crate::FilletCorner::G2 => (kernel::fillet_g2_corners(&mb.body, edges, r, &corners)?, input),
-                crate::FilletCorner::Rolling => (kernel::fillet_setback(&mb.body, edges, r, &corners)?, input),
+            match corner.style() {
+                None => (kernel::fillet_g2_corners(&mb.body, edges, r, &corners)?, input),
+                // Auto corners with setbacks: as before the corner styles.
+                Some(crate::CornerStyle::Auto) if corner_styles.is_empty() => (kernel::fillet_setback(&mb.body, edges, r, &corners)?, input),
+                Some(all) => {
+                    let styles =
+                        kernel::CornerStyles { all: all.kernel(), at: corner_styles.iter().map(|c| (c.vertex.0, c.corner.kernel())).collect() };
+                    (kernel::fillet_cornered(&mb.body, edges, r, &corners, &styles, turn.kernel())?, input)
+                }
             }
         }
         FeatureKind::Fillet { style: crate::FilletStyle::Chord, .. } => (kernel::fillet_chord(&mb.body, edges, r)?, input),
@@ -28666,10 +28677,14 @@ fn copy_instances(
 }
 
 /// Blend `src` (a fillet or chamfer) as its copy placed by `m` reads it: the points its radius
-/// law starts from and its corner setbacks' vertices moved with its edges.
+/// law starts from, its corner setbacks' vertices and its corners' own styles' vertices moved
+/// with its edges, so each copy styles and sets back its own corners.
 fn moved_blend(src: &Feature, m: &Mat) -> Feature {
     let mut copy = src.clone();
-    if let FeatureKind::Fillet { style, setbacks, .. } = &mut copy.kind {
+    if let FeatureKind::Fillet { style, setbacks, corner_styles, .. } = &mut copy.kind {
+        for c in corner_styles {
+            c.vertex.0 = crate::apply_point(m, c.vertex.0);
+        }
         if let crate::FilletStyle::Variable { start, .. } | crate::FilletStyle::Spline { start, .. } = style {
             start.0 = crate::apply_point(m, start.0);
         }
@@ -29535,11 +29550,13 @@ fn fillet_copies_together_min() -> usize {
 }
 
 /// Whether every copy of the blend `src` is `src` itself at other edges: [`moved_blend`] moves
-/// nothing (no radius law start, no corner setbacks).
+/// nothing (no radius law start, no corner setbacks, no corner with a style of its own).
 fn copy_blend_is_the_source(src: &Feature) -> bool {
     match &src.kind {
-        FeatureKind::Fillet { style, setbacks, .. } => {
-            setbacks.is_empty() && !matches!(style, crate::FilletStyle::Variable { .. } | crate::FilletStyle::Spline { .. })
+        FeatureKind::Fillet { style, setbacks, corner_styles, .. } => {
+            setbacks.is_empty()
+                && corner_styles.is_empty()
+                && !matches!(style, crate::FilletStyle::Variable { .. } | crate::FilletStyle::Spline { .. })
         }
         FeatureKind::Chamfer { .. } => true,
         _ => false,
@@ -35751,12 +35768,26 @@ fn eval_feature_kind(
             {
                 return Err(DocError::Invalid("corner setbacks are built for a constant-radius fillet (type: constant, fit: exact) only".into()));
             }
+            // Corner styles likewise; a G2 patch is one style for every corner.
+            if let FeatureKind::Fillet { corner, corner_styles, style, fit, .. } = &f.kind
+                && (!corner_styles.is_empty() || matches!(corner, crate::FilletCorner::Setback | crate::FilletCorner::RollingBall))
+            {
+                if !matches!(style, crate::FilletStyle::Constant) || !matches!(fit, crate::FilletFit::Exact) {
+                    return Err(DocError::Invalid(crate::CORNER_STYLES_TAKE.into()));
+                }
+                if matches!(corner, crate::FilletCorner::G2) {
+                    return Err(DocError::Invalid("a G2 corner patch is one style for every corner: give no corner styles with it".into()));
+                }
+            }
             // Each picked edge at its own radius: one value per pick, for the blend that supports it.
             let each_r: Option<Vec<f64>> = match &f.kind {
-                FeatureKind::Fillet { edge_radii, style, fit, corner, setbacks, turn, tangent_chain, .. } if !edge_radii.is_empty() => {
+                FeatureKind::Fillet { edge_radii, style, fit, corner, setbacks, corner_styles, turn, tangent_chain, .. }
+                    if !edge_radii.is_empty() =>
+                {
                     if !style.is_constant()
                         || !fit.is_exact()
-                        || !corner.is_rolling()
+                        || !corner.is_auto()
+                        || !corner_styles.is_empty()
                         || !setbacks.is_empty()
                         || !turn.takes_edge_radii()
                         || *tangent_chain
@@ -35941,8 +35972,55 @@ fn eval_feature_kind(
                 middles: Vec<Vec3>,
                 group_notes: Vec<String>,
             }
+            // Each corner's own style goes to the body with a vertex nearest it, so a pick on one
+            // body is neither used nor reported unused on another (t2 1218zz29). A pick exactly as
+            // near a vertex of two bodies is refused by name (`blend_corner_pick_ambiguous`),
+            // naming both: a pick carries the user's intent for one corner, never the first
+            // body's by list order (t2, PF5526 (b)).
+            let styled_for: Vec<(usize, Feature)> = match &f.kind {
+                FeatureKind::Fillet { corner_styles, .. } if active_groups.len() > 1 && !corner_styles.is_empty() => {
+                    let nearest = |ti: usize, p: Vec3| {
+                        st.bodies.get(ti).map_or(f64::INFINITY, |mb| {
+                            (0..mb.body.vertex_count()).filter_map(|i| mb.body.vertex_point(i)).map(|v| v.dist(p)).fold(f64::INFINITY, f64::min)
+                        })
+                    };
+                    let owner = |p: Vec3| active_groups.iter().map(|(ti, _)| *ti).min_by(|a, b| nearest(*a, p).total_cmp(&nearest(*b, p)));
+                    for c in corner_styles {
+                        let p = c.vertex.0;
+                        let mut near: Vec<(f64, usize)> = active_groups.iter().map(|(ti, _)| (nearest(*ti, p), *ti)).collect();
+                        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+                        if let [(d0, a), (d1, b), ..] = near[..]
+                            && d0 == d1
+                            && d0.is_finite()
+                        {
+                            let name = |ti: usize| st.bodies.get(ti).map_or("?", |mb| mb.name.as_str());
+                            return Err(DocError::Invalid(format!(
+                                "the corner style at ({:.3}, {:.3}, {:.3}) is as near a vertex of `{}` as of `{}` (blend_corner_pick_ambiguous): pick a point nearer the corner it is for",
+                                p.x,
+                                p.y,
+                                p.z,
+                                name(a),
+                                name(b)
+                            ))
+                            .at(crate::kernel::failure::location::Site::at([p.x, p.y, p.z])));
+                        }
+                    }
+                    active_groups
+                        .iter()
+                        .map(|(ti, _)| {
+                            let mut own = f.clone();
+                            if let FeatureKind::Fillet { corner_styles, .. } = &mut own.kind {
+                                corner_styles.retain(|c| owner(c.vertex.0) == Some(*ti));
+                            }
+                            (*ti, own)
+                        })
+                        .collect()
+                }
+                _ => Vec::new(),
+            };
             let run_group = |(ti, edges): &(usize, Vec<Vec3>)| -> Result<BlendGroupOut> {
                 let ti = *ti;
+                let f = styled_for.iter().find(|(t, _)| *t == ti).map_or(f, |(_, own)| own);
                 let Some(mb) = st.bodies.get(ti) else { return Err(DocError::Invalid("body".into())) };
                 let picked_edges: &[Vec3] = edges;
                 let picked = picked_edges.len();
@@ -35956,17 +36034,22 @@ fn eval_feature_kind(
                     .iter()
                     .all(|closed| *closed);
                 let beyond = if chain { Ok(Vec::new()) } else { chain_beyond_picks(&mb.body, picked_edges) };
-                let edges = if chain { kernel::tangent_chain(&mb.body, picked_edges)? } else { picked_edges.to_vec() };
+                let (edges, sampled) = if chain { kernel::tangent_chain_sampled(&mb.body, picked_edges)? } else { (picked_edges.to_vec(), false) };
                 let mut note = None;
                 let propagated = edges.len() > picked;
                 // This body's edges' own radii, found by their resolved points.
                 let each: Option<Vec<f64>> =
                     each_r.as_ref().map(|_| edges.iter().map(|e| radius_of.get(&key(ti, e)).map_or(r, |(_, x)| *x)).collect());
                 let started = now();
-                let (nb, used, tapered) = blend_body(vals, f, mb, &edges, r, each.as_deref(), &mut note).map_err(|e| {
+                let (mut nb, used, tapered) = blend_body(vals, f, mb, &edges, r, each.as_deref(), &mut note).map_err(|e| {
                     let e = with_failing_edge_hint(e, vals, f, &mb.body, picked_edges, chain, r, each.is_some(), started.elapsed());
                     if propagated { with_propagation_hint(e) } else { e }
                 })?;
+                // The chain's extent decided on a sample: the body carries the note (D68: sampled,
+                // not proved, in Inspect; no feature warning).
+                if sampled {
+                    nb.body = nb.body.with_tangent_sampled_note()?;
+                }
                 let mut group_notes = Vec::new();
                 if let Some(n) = note {
                     group_notes.push(n);
@@ -38899,6 +38982,7 @@ mod chain_tests {
                 fit: Default::default(),
                 corner: Default::default(),
                 setbacks: Vec::new(),
+                corner_styles: Vec::new(),
                 turn: Default::default(),
                 tangent_chain: true,
                 edge_radii: Vec::new(),
@@ -38977,6 +39061,7 @@ mod chain_tests {
             fit: Default::default(),
             corner: Default::default(),
             setbacks: Vec::new(),
+            corner_styles: Vec::new(),
             turn: Default::default(),
             tangent_chain,
             edge_radii: Vec::new(),
@@ -39805,6 +39890,7 @@ mod named_face_lookup_tests {
             fit: Default::default(),
             corner: Default::default(),
             setbacks: Vec::new(),
+            corner_styles: Vec::new(),
             turn: Default::default(),
             tangent_chain: false,
             edge_radii: Vec::new(),

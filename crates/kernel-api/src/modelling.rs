@@ -36,6 +36,41 @@ pub enum FilletTurn {
     MitreFirst,
 }
 
+/// How constant-radius rounds close where two or more of them meet at a vertex.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CornerStyle {
+    /// The corner each kind of corner builds by default: a ball's sphere where three equal
+    /// rounds meet, a mitre where two rounds turn about a sharp edge, a patch where nothing
+    /// simpler fits. What every fillet built before the choice existed.
+    #[default]
+    Auto,
+    /// Each round stops short of the corner and one smooth patch, tangent to every round and
+    /// face, fills the gap; a sharp edge entering the corner ends smoothly at the patch.
+    Setback,
+    /// The surface a ball of the rounds' radius leaves where it rolls through the corner.
+    /// Refused, with the reason named, where no single ball rounds the corner: rounds of unequal
+    /// radii (but the suitcase, a round at least twice the radius of the equal pair square to it,
+    /// builds), or a sharp edge entering the corner that the ball would carry on as a crease.
+    RollingBall,
+}
+
+/// The corner styles of one blend: `all` for every corner, and `at`, a style for the corner at
+/// the vertex nearest each point, which wins there.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CornerStyles {
+    /// The style of every corner not listed in `at`.
+    pub all: CornerStyle,
+    /// Per-corner styles: a point at the corner's vertex, and its style.
+    pub at: Vec<(Vec3, CornerStyle)>,
+}
+
+impl CornerStyles {
+    /// Whether every corner takes [`CornerStyle::Auto`]: the blend is built as before the choice.
+    pub fn is_auto(&self) -> bool {
+        self.all == CornerStyle::Auto && self.at.iter().all(|(_, s)| *s == CornerStyle::Auto)
+    }
+}
+
 /// What a lone constant-radius round bigger than a face beside its edge does at that face's far
 /// edge (#30466).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

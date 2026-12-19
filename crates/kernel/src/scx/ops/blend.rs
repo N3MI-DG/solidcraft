@@ -311,6 +311,19 @@ pub(crate) fn fillet_setback(body: &Body, edges: &[Vec3], radius: f64, setbacks:
     imp::blend_setback(body, edges, &vec![radius; edges.len()], setbacks)
 }
 
+/// A constant-radius round whose corners take `corners`' styles, those at `setbacks` set back
+/// ([`crate::fillet_cornered`]).
+pub(crate) fn fillet_cornered(
+    body: &Body,
+    edges: &[Vec3],
+    radius: f64,
+    setbacks: &[(Vec3, f64)],
+    corners: &crate::CornerStyles,
+    turn: FilletTurn,
+) -> Result<Body> {
+    imp::blend_cornered(body, edges, &vec![radius; edges.len()], setbacks, corners, turn)
+}
+
 /// A set-back blend whose corners are left open ([`fillet_setback_open`]): the sheet, its
 /// history over the body it was made from, and per corner the edges round its hole in order,
 /// each its index in the sheet's edge order with whether the face beside it runs it forwards.

@@ -273,6 +273,7 @@ pub use blend::tangent_chain;
 pub use blend::tangent_chain_beyond_points;
 pub use blend::tangent_chain_closes;
 pub use blend::tangent_chain_edges;
+pub use blend::tangent_chain_sampled;
 pub use blend::with_fit_note;
 pub use blend::without_fit_note;
 pub use blend_corner::fillet_radii;
@@ -599,6 +600,7 @@ pub use route::extrude_tapered;
 pub use route::extrude_tapered_between;
 pub use route::extrude_whole_sides;
 pub use route::fillet;
+pub use route::fillet_cornered;
 pub use route::fillet_each;
 pub use route::fillet_removing;
 pub use route::fillet_setback;
@@ -810,6 +812,8 @@ pub fn offset_cause(e: &KernelError) -> Option<OffsetCause> {
 /// What a lone constant round bigger than a face beside its edge does at that face's far edge
 /// (#30466): kernel-api's value, the Fillet feature's setting.
 pub use solidcraft_kernel_api::modelling::FilletOverflow;
+/// How rounds close where they meet at a vertex, for the whole blend and per corner.
+pub use solidcraft_kernel_api::modelling::{CornerStyle, CornerStyles};
 pub use stop::Stop;
 /// A limit on the kernel work of a call (a count of work, the same on every machine): for work
 /// that may go nowhere, stopped rather than left to run.

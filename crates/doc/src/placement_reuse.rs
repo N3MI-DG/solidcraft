@@ -754,6 +754,7 @@ pub(super) fn placement_local_feature_in(doc: &Document, f: &Feature, before: &M
             fit: _,
             corner: _,
             setbacks: _,
+            corner_styles: _,
             turn: _,
             tangent_chain: _,
             edge_radii: _,

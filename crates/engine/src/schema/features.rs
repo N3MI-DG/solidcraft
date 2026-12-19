@@ -17,11 +17,11 @@ use super::component::{MirrorAsSchema, MirrorComponentsResult, MirrorSymmetrySch
 use super::config::NameList;
 use super::motion::require;
 use super::types::{
-    AngleExpr, AxisDirExpr, CombineOperation, ConventionParam, Direction3, DirectionParam, DraftCornerParam, EdgeRefs, ExtentKeyword,
-    ExtrudeOperation, FaceRefs, FacesParam, FeatureCommon, FilletCornerParam, FilletFitParam, FilletOverflowParam, FilletTurnParam, FilletTypeParam,
-    FromObject, GeoRefParam, IdOrName, LengthExpr, NumberExpr, OffsetBase, OffsetEdgesParam, OperationParam, PathList, PatternAxis, PlaneAxis,
-    PlaneCommon, PlaneOrFace, PlaneParam, Point3, PointExpr3, ProfilesParam, ScaleFactors, SketchRef, StringList, ThinSideParam, ThreadFromPoint,
-    ToObject, ToObject2, ToolFacesParam, TouchingParam, feature_common, present,
+    AngleExpr, AxisDirExpr, CombineOperation, ConventionParam, CornerStyleParam, Direction3, DirectionParam, DraftCornerParam, EdgeRefs,
+    ExtentKeyword, ExtrudeOperation, FaceRefs, FacesParam, FeatureCommon, FilletCornerParam, FilletFitParam, FilletOverflowParam, FilletTurnParam,
+    FilletTypeParam, FromObject, GeoRefParam, IdOrName, LengthExpr, NumberExpr, OffsetBase, OffsetEdgesParam, OperationParam, PathList, PatternAxis,
+    PlaneAxis, PlaneCommon, PlaneOrFace, PlaneParam, Point3, PointExpr3, ProfilesParam, ScaleFactors, SketchRef, StringList, ThinSideParam,
+    ThreadFromPoint, ToObject, ToObject2, ToolFacesParam, TouchingParam, feature_common, present,
 };
 use super::types::{RevolveAxis, RevolveConventionParam, RevolveDirection, RevolveToPoint};
 use crate::params::MAX_STRING_LIST;
@@ -1486,6 +1486,11 @@ pub struct FilletParams {
     /// where the rounds would meet. Constant-radius exact fillets only.
     #[serde(default)]
     pub setbacks: Option<Vec<SetbackParam>>,
+    /// Corners with a style of their own: the corner at the vertex nearest each `vertex` closes
+    /// as its `corner` says, whatever the fillet's `corner`. Constant-radius exact fillets only,
+    /// not with `corner: g2`.
+    #[serde(default)]
+    pub corner_styles: Option<Vec<CornerStyleAtParam>>,
     #[serde(default)]
     pub turn: Option<FilletTurnParam>,
     #[serde(default)]
@@ -1567,6 +1572,15 @@ pub struct SetbackParam {
     pub vertex: Point3,
     /// How far along each edge there the corner's patch starts.
     pub distance: LengthExpr,
+}
+
+/// A fillet corner with a style of its own.
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CornerStyleAtParam {
+    /// A point at the corner's vertex.
+    pub vertex: Point3,
+    /// How the corner closes.
+    pub corner: CornerStyleParam,
 }
 
 /// Bevel edges of a body with a flat face: `distance` back from each edge along both faces, or
