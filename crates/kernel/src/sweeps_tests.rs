@@ -1845,12 +1845,7 @@ fn rounded_rectangle(a: f64, b: f64, r: f64) -> Loop2 {
 
 /// The kinds of a body's face surfaces, sorted ("plane", "cone", ...).
 fn surface_kinds(b: &Body) -> Vec<String> {
-    let mut k: Vec<String> = b
-        .record()
-        .faces
-        .iter()
-        .map(|f| serde_json::to_value(&f.surface).ok().and_then(|v| v.get("kind").and_then(|k| k.as_str()).map(str::to_owned)).unwrap_or_default())
-        .collect();
+    let mut k: Vec<String> = crate::face_debug::face_kinds(b).iter().map(|k| format!("{k:?}").to_lowercase()).collect();
     k.sort();
     k
 }
@@ -1879,8 +1874,8 @@ fn a_drafted_rounded_rectangle_a_hair_off_xy_has_cone_corners_and_shells() {
         close(volume(&b), volume(&square), 1e-9, "drafted housing");
         // Standing on the sketch plane, 30 up its normal, within the 40 x 30 of the profile.
         let n = plane.x.cross(plane.y);
-        for v in &b.record().vertices {
-            let d = Vec3::new(v.point[0], v.point[1], v.point[2]) - plane.origin;
+        for v in &vertex_points(&b) {
+            let d = *v - plane.origin;
             let (along, x, y) = (d.dot(n), d.dot(plane.x), d.dot(plane.y));
             assert!((-1e-6..=30.0 + 1e-6).contains(&along) && x.abs() <= 40.0 + 1e-6 && y.abs() <= 30.0 + 1e-6, "eps {eps}: {v:?}");
         }

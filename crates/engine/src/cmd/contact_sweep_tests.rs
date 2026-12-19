@@ -185,8 +185,6 @@ fn find_limits_of_a_spline_shell_resting_on_a_plate_are_its_pegs() {
 
 #[test]
 fn an_unenclosed_spline_shell_is_decided_by_its_shared_volume() {
-    use solidcraft_kernel::api::record::brep::{Surface, blend::BlendDefinition};
-
     let s = post_and_spline_shell_on_a_plate();
     let base = occurrence(&s, "Base");
     let post = occurrence(&s, "Post");
@@ -196,12 +194,19 @@ fn an_unenclosed_spline_shell_is_decided_by_its_shared_volume() {
     assert_eq!(geometry.pairs.len(), 2);
     let shell_body = &geometry.bodies.iter().find(|body| body.path == [shell]).unwrap().body;
     assert_eq!(shell_body.shell_count(), 2);
+    // Test change (port, c17): main asserts the shell holds a face solidcore keeps as an offset
+    // blend record (`Surface::Blend` with `BlendDefinition::Offset`), the face solidcore's depth
+    // search has no enclosure for. The port has no solidcore record; scx keeps the shell's
+    // walls as its own surfaces. What the premise stands for is that the shell is not all
+    // analytic faces: its walls are a spline sheet and that sheet moved along its normal, and
+    // neither is a plane, cylinder, cone, sphere or torus. On scx no pair's depth has a lower
+    // bound above 0 (decision 91), so the shared volume decides every overlapping pair, this
+    // one included.
+    use solidcraft_kernel::FaceKind;
+    let kinds = solidcraft_kernel::face_kinds(shell_body);
     assert!(
-        solidcraft_kernel::query::Query::of(shell_body)
-            .record()
-            .faces
-            .iter()
-            .any(|face| { matches!(&face.surface, Surface::Blend { definition } if matches!(definition.as_ref(), BlendDefinition::Offset(_))) })
+        kinds.iter().any(|k| !matches!(k, FaceKind::Plane | FaceKind::PlaneThrough | FaceKind::Cylinder | FaceKind::Cone | FaceKind::Sphere | FaceKind::Torus)),
+        "{kinds:?}"
     );
 
     let (hits, complete) = geometry.hits(&s, &mut 0, usize::MAX, true).unwrap();
