@@ -2755,35 +2755,44 @@ mod tests {
         kernel::failure::clear();
     }
 
-    /// A wall 2 thick (a 30 x 2 x 10 box) and the middles of its two top edges, whose fillet of
-    /// radius 1.5 fails in the kernel (the two rounds overlap on the top, 2 wide), which records
-    /// its code.
-    fn thin_wall() -> (kernel::Body, [Vec3; 2]) {
-        let body = kernel::box_solid(Vec3::ZERO, Vec3::new(30.0, 2.0, 10.0)).unwrap();
-        (body, [Vec3::new(15.0, 0.0, 10.0), Vec3::new(15.0, 2.0, 10.0)])
+    /// A 30 x 8 x 10 block with a slot 2 wide and 5 deep cut along it (y 3 to 5, floor at z 5),
+    /// and the middles of the slot's two floor edges, whose fillet of radius 1.5 fails in the
+    /// kernel, which records its code: a concave round of a floor edge has its ball's centre r
+    /// from the floor and from its own wall, so it reaches 2r = 3 across the slot, past the other
+    /// wall 2 away, alone or with the other.
+    ///
+    /// Test change (rule B, Brett's 12-14 ruling): this was a 30 x 2 x 10 wall and its two top
+    /// edges, which rule B now builds at R1.5 as the two rounds' `A ∩ B` (571.8765 mm3), so it is
+    /// no longer a refusal; the slot's floor edges are refused at R1.5 by the derivation above,
+    /// as in ui-egui's `a_failed_fillets_report_carries_its_kernel_code`.
+    fn slotted_block() -> (kernel::Body, [Vec3; 2]) {
+        let block = kernel::box_solid(Vec3::ZERO, Vec3::new(30.0, 8.0, 10.0)).unwrap();
+        let slot = kernel::box_solid(Vec3::new(-1.0, 3.0, 5.0), Vec3::new(31.0, 5.0, 11.0)).unwrap();
+        let body = kernel::boolean(&block, &slot, kernel::BoolOp::Cut).unwrap().unwrap();
+        (body, [Vec3::new(15.0, 3.0, 5.0), Vec3::new(15.0, 5.0, 5.0)])
     }
 
     /// A seam's blend tried alone that fails in the kernel after the blend of all the seams, as
     /// that one did (the same fillet again): its failure, an error of its own, replaces the
     /// kernel's record of the first.
     fn fails_again(b: &kernel::Body, _: &[Vec<Vec3>]) -> Result<kernel::Body> {
-        Ok(kernel::fillet(b, &thin_wall().1, 1.5)?)
+        Ok(kernel::fillet(b, &slotted_block().1, 1.5)?)
     }
 
     /// As above, with the code the kernel itself records for its last failed call (none kept by
-    /// hand): the fillet of both top edges of the thin wall fails, then a seam's blend tried
+    /// hand): the fillet of both floor edges of the slot fails, then a seam's blend tried
     /// alone fails after it. The feature's failure code is the one the kernel recorded for the
     /// fillet of both (without the code read first: none, as the reworded refusal is no error
     /// the kernel's last failure was kept with).
     #[test]
     fn a_refusal_across_seams_keeps_the_kernels_code_of_the_blend_of_them_all() {
         kernel::failure::clear();
-        let (body, picks) = thin_wall();
+        let (body, picks) = slotted_block();
         let together = kernel::fillet(&body, &picks, 1.5).unwrap_err();
         let all = kernel::failure::last().expect("the fillet of both edges records its code");
         assert_eq!(kernel::failure::code_for(&together), Some(all.clone()), "{together:?}");
         let err = seam_that_does_not_fit(&body, &fails_again, &one_edge_seams(&picks), DocError::Kernel(together));
-        assert!(err.to_string().contains("the seam through [15, 0, 10] mm does not fit"), "{err}");
+        assert!(err.to_string().contains("the seam through [15, 3, 5] mm does not fit"), "{err}");
         assert_eq!(super::super::feature_failure_code(&err), Some(all), "{err}");
         kernel::failure::clear();
     }
@@ -2793,10 +2802,10 @@ mod tests {
     #[test]
     fn a_refusal_across_seams_without_a_code_takes_none_of_a_seam_tried_alone() {
         kernel::failure::clear();
-        let (body, picks) = thin_wall();
+        let (body, picks) = slotted_block();
         let uncoded = DocError::Kernel(kernel::KernelError::TooLarge("the rounds don't fit together".into()));
         let err = seam_that_does_not_fit(&body, &fails_again, &one_edge_seams(&picks), uncoded);
-        assert!(err.to_string().contains("the seam through [15, 0, 10] mm does not fit"), "{err}");
+        assert!(err.to_string().contains("the seam through [15, 3, 5] mm does not fit"), "{err}");
         assert_eq!(super::super::feature_failure_code(&err), None, "{err}");
         kernel::failure::clear();
     }
