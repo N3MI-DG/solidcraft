@@ -336,7 +336,7 @@ Each entry says:
   - engine component_link: `linked_design_preserves_needs_repair_defects_on_insert_update_and_reload`, `linked_design_preserves_partial_repair_needs_repair_across_insert_update_and_reload`, `linked_design_preserves_unrepaired_step_defects_without_flagging_healthy_surfaces`.
   - engine edit: `remove_history_keeps_step_fallback_when_body_fails_the_check`.
   - ui: `apply_off_thread_tests::ok_refuses_the_previews_round_with_the_words_building_it_gives`, `context_menu::body_menu_keeps_repair_part_after_partial_repair_and_clears_when_fully_repaired`, `context_menu::body_menu_shows_no_repair_part_for_a_step_block_read_valid` (was `body_menu_shows_repair_part_when_import_warns_needs_repair`, ignored), `timeline_marks_tests::a_part_the_check_passes_after_the_import_shows_raises_no_chip_and_no_status` (was `a_part_the_check_fails_after_the_import_shows_raises_the_chip_and_the_status_once`, ignored).
-  - cli: `apps/solidcraft-cli/src/lib.rs` measured-while-checking test; `tests/run_results.rs` `a_profile_names_the_feature_and_step_part_of_each_span`.
+  - cli: `apps/solidcraft-cli/src/lib.rs` measured-while-checking test; `tests/run_results.rs` `a_profile_names_the_feature_and_step_part_of_each_span`; `tests/run_strict.rs` `fail_on_import_warnings_stops_on_a_part_the_import_check_fails` (the strict gate stops on the reader's tolerance warning, PF5568); the stop on a check's finding alone is the CLI unit test `the_strict_load_stops_on_what_the_import_check_found` in `apps/solidcraft-cli/src/lib.rs`.
 - **Status:** done.
 
 ### 12. The import's check and the per-feature check agree: a vertex that is not manifold, alone, passes
@@ -687,6 +687,14 @@ Each entry says:
 - **Decided:** the peer, 2026-12-18 (PF5528). Brett may overrule.
 - **Tests:** engine `tests::a_taper_that_fits_rolls_past_like_a_tapered_one` (the R 25 Taper's first constant attempt builds 36862.004210 with no warning, so no keep-edges refusal on the way; the plain Fillet keeping the edge builds over 800 mm³ more; two such plates, one thread each, build twice the volume); kernel `par::tests::map_on_threads_carries_the_fillet_overflow_scope`.
 - **Status:** branch `scx/D87-taper-rollpast`.
+
+### 88. A STEP solid left out of an import is named with the part that holds it
+- **Before:** the warning named the solid alone: "solid 'Body1': not imported: ...". Most writers name every part's solid Body1, so it did not say which part was missing, and parts refused alike merged into one warning, one report issue and one count.
+- **Now:** when the file names the product that holds the solid, and that name is not the solid's own, the warning adds it: "solid 'Body1' of part 'Spring': not imported: ..." (`refused_label`, `crates/kernel/src/step_in/mod.rs`). A solid whose product has its own name, or none, reads as before.
+- **Why:** on the Stealthchanger assembly 12 bodies of 9 parts read as 6 warnings, none naming four of the parts.
+- **Decided:** the coordinator, on the owner's standing rule (best for users), in the fork's STEP reader on 2026-12-14; recorded here 2026-12-18 (PF5568).
+- **Tests changed:** cli `tests/run_strict.rs` `step_inputs` (used by `fail_on_import_warnings_stops_before_scripts_exports_and_reports` and `run_and_eval_report_import_refusals_even_when_quiet`): the refusal reads "solid 'Rejected' of part 'boxes': ...".
+- **Status:** done.
 
 ### 90. Chamfers have one way: no "as before" knife-edge chamfer (main #33301, c16)
 - **Now:** main (repin c16, `bbb1e5b47b`) builds a chamfer at a knife edge (two faces tangent along it, folded back on each other) by the ball for designs saved before chamfer sizes were measured exactly (`ChamferMeasure::as_before`, `kernel::chamfers_as_before_scope`), and with the sizes asked for new ones. The port keeps the scope but it changes nothing: scx's chamfer is the one chamfer, for every design (developmental: no legacy modes).
