@@ -379,9 +379,12 @@ fn a_mixed_convexity_corner_is_refused() {
     assert!(fillet(&body, &edges, 5.0).is_ok());
     let err = fillet_g2_corners(&body, &edges, 5.0, &[]).unwrap_err().to_string();
     eprintln!("mixed corner: {err}");
-    // Refused, saying why: scx sets back only a corner where blended edges meet, and takes this
-    // mixed corner for one where a round ends (solidcore's words named the corner's convexity).
-    assert!(err.contains("only a corner where blended edges meet is set back"), "{err}");
+    // Refused, saying why. Test change (round 35, scx PF5803 42c78628c): scx now refuses a
+    // setback at a corner of both convexities up front, naming the corner and its convexities, as
+    // solidcore's words did: the notch's outer corner (60, 20, 10) meets two convex rounds and a
+    // concave one. Before PF5803 scx took it for a corner where a round ends ("only a corner where
+    // blended edges meet is set back").
+    assert!(err.contains("(60.000, 20.000, 10.000)") && err.contains("both convexities"), "{err}");
 }
 
 /// Curvature-continuous rounds (`fillet_g2`, equivalent radius 5) of the three edges at the box
