@@ -3727,6 +3727,91 @@ impl Body {
         Ok(near.map(|n| solidcraft_kernel_api::MembersClosest { distance: n.distance.mm(), from: p, to: [n.point.x, n.point.y, n.point.z] }))
     }
 
+    /// [`Body::closest_to_point`] of each of `points` against faces `faces`, in order, in one call
+    /// (main's #32523 `closest_to_points`, for Forms Pull): each point is one
+    /// `scx_bodyq::closest_to_point` query under its own work budget. `None` for a point the query
+    /// finds no point for or fails on alone. Stops with the work over this thread: a stop is the
+    /// call's error, never a point's `None`.
+    ///
+    /// # Errors
+    /// [`KernelError::Invalid`] for an index past the faces or a point that is not finite;
+    /// [`KernelError::Stopped`] when the work over this thread stops; the body's own errors (a mesh
+    /// body has no exact faces).
+    pub fn closest_to_points(&self, faces: &[usize], points: &[[f64; 3]]) -> Result<Vec<Option<solidcraft_kernel_api::MembersClosest>>> {
+        const WHAT: &str = "closest to points";
+        let stopped = || KernelError::Stopped(format!("{WHAT} cancelled"));
+        let is_stopped = || crate::stop::current().is_some_and(|s| s.is_stopped());
+        if points.iter().flatten().any(|c| !c.is_finite()) {
+            return Err(KernelError::Invalid(format!("{WHAT}: a point is not finite")));
+        }
+        let body = self.scx()?;
+        let faces = faces.iter().map(|&f| self.face_id(f)).collect::<Result<Vec<_>>>()?;
+        let mut found = Vec::with_capacity(points.len());
+        for p in points {
+            if is_stopped() {
+                return Err(stopped());
+            }
+            let near = {
+                let (mut budget, stop) = (crate::scx::budget(), crate::scx::call_stop());
+                scx_bodyq::closest_to_point(body, &faces, &[], Point3::new(p[0], p[1], p[2]), &mut budget, &stop)
+            };
+            match near {
+                Ok(near) => found.push(near.map(|n| solidcraft_kernel_api::MembersClosest { distance: n.distance.mm(), from: *p, to: [n.point.x, n.point.y, n.point.z] })),
+                Err(_) if is_stopped() => return Err(stopped()),
+                Err(scx_bodyq::BodyqError::Refused(r)) => return Err(KernelError::Invalid(format!("{WHAT}: {r:?}"))),
+                Err(_) => found.push(None),
+            }
+        }
+        if is_stopped() {
+            return Err(stopped());
+        }
+        Ok(found)
+    }
+
+    /// Whether the evaluated Form over `faces` of `cage` keeps an offset from this body, proved for
+    /// every point of it (main's #32523 `form_clearance`, solidcore-forms): unported, scx has no
+    /// Form clearance proof.
+    ///
+    /// # Errors
+    /// [`KernelError::Unported`], always.
+    pub fn form_clearance(
+        &self,
+        _cage: &solidcraft_kernel_services::form_pull::form_clearance::FormCage,
+        faces: &[usize],
+        want: solidcraft_kernel_services::form_pull::form_clearance::Want,
+        _looks: &mut usize,
+    ) -> Result<solidcraft_kernel_services::form_pull::form_clearance::Clearance> {
+        Err(crate::route::unported(
+            crate::scx::gaps::Gap::Helper,
+            format!("Form clearance ({} faces, offset {} mm): scx has no proof that a Form keeps an offset from a body", faces.len(), want.offset),
+        ))
+    }
+
+    /// The smallest raises that bring the evaluated Form to an offset from this body (main's
+    /// #32523 `form_raises`): unported, as [`Body::form_clearance`].
+    ///
+    /// # Errors
+    /// [`KernelError::Unported`], always.
+    pub fn form_raises(
+        &self,
+        _cage: &solidcraft_kernel_services::form_pull::form_clearance::FormCage,
+        faces: &[usize],
+        want: solidcraft_kernel_services::form_pull::form_clearance::Want,
+        raises: &[Vec<(usize, Vec3)>],
+        _cap: f64,
+        _looks: &mut usize,
+    ) -> Result<solidcraft_kernel_services::form_pull::form_clearance::Raises> {
+        Err(crate::route::unported(
+            crate::scx::gaps::Gap::Helper,
+            format!(
+                "Form raises ({} faces, {} points, offset {} mm): scx has no proof that a Form keeps an offset from a body",
+                faces.len(),
+                raises.len(),
+                want.offset
+            ),
+        ))
+    }
+
     /// The points of `faces` and `edges` and of `other`'s edge `edge` nearest each other.
     pub fn closest_to_edge_of(
         &self,

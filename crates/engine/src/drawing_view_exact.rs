@@ -887,7 +887,12 @@ fn prepare(
     let index_of = |i: usize| shown.bodies.get(i).map(|b| (b.index, hides));
     // Classify drawn and tangent edges side by side: on a many-body assembly with cold display
     // meshes, calling `edges(item)` serially tessellates every unique body on one thread (#20484).
-    let results = solidcraft_kernel::map_on_threads(&firsts, mesh_lines::every_core(), |(i, item)| {
+    // The bodies with the most faces start first (main's #35122): one large body classified last
+    // would keep the view waiting on it alone while the other workers have finished. The results
+    // are read back in the bodies' order.
+    let order = mesh_lines::heaviest_first(firsts.iter().map(|(_, item)| item.body.body.face_count()));
+    let jobs: Vec<(usize, &Placed)> = order.iter().filter_map(|&k| firsts.get(k).copied()).collect();
+    let in_order = solidcraft_kernel::map_on_threads(&jobs, mesh_lines::every_core(), |(i, item)| {
         if cancel() {
             return None;
         }
@@ -902,6 +907,12 @@ fn prepare(
         }
         Some((drawn, tangent))
     });
+    let mut results: Vec<Option<Option<(Vec<bool>, Vec<bool>)>>> = (0..firsts.len()).map(|_| None).collect();
+    for (k, result) in order.into_iter().zip(in_order) {
+        if let Some(slot) = results.get_mut(k) {
+            *slot = result;
+        }
+    }
     // A worker that panicked lost its body's edges (`None`): the body is read as one `hlr` can't draw,
     // and is not kept, since what it leaves out isn't known (a later view looks at it again).
     let mut classified: Vec<Option<(Vec<bool>, Vec<bool>)>> = Vec::with_capacity(firsts.len());

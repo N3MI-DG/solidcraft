@@ -395,7 +395,8 @@ fn held_one_with<T>(body: &Body, op: OpKind, ask: impl Fn(&dyn solidcraft_kernel
 }
 
 /// A body the active kernel made from `body`, held, with its history renumbered and checked
-/// over `[body]`.
+/// over `[body]`, keeping the lines `body` was split along on purpose (main's #32572: a body
+/// adopted from a held kernel's result keeps them, as the kernel's own operations do).
 fn made_from(made: Held, body: &Body) -> Result<Body> {
     let result = Body::held(made);
     match result.kernel_history(Some(&[body])) {
@@ -403,6 +404,7 @@ fn made_from(made: Held, body: &Body) -> Result<Body> {
         Some(Err(e)) => Err(e),
         None => Ok(result),
     }
+    .map(|made| made.inherit_split_lines(&[body]))
 }
 
 /// [`held_one`] for an operation that makes several bodies of one (a split): each held, with its
@@ -460,10 +462,12 @@ fn held_boolean(a: &Body, b: &Body, op: BoolOp) -> Result<Option<Body>> {
     let Some(made) = made else { return Ok(None) };
     let body = Body::held(made);
     match body.kernel_history(Some(&[a, b])) {
-        Some(Ok(history)) => body.with_history(history, &[a, b]).map(Some),
+        Some(Ok(history)) => body.with_history(history, &[a, b]),
         Some(Err(e)) => Err(e),
-        None => Ok(Some(body)),
+        None => Ok(body),
     }
+    // #32572: the operands' split lines, as main's `made_of` keeps them.
+    .map(|made| Some(made.inherit_split_lines(&[a, b])))
 }
 
 /// Constant-radius fillet of the edges nearest to the given points. A radius too large for the

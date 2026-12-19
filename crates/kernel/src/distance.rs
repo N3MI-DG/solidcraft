@@ -22,6 +22,7 @@ use solidcraft_values::Vec3;
 
 use crate::body::{Body, PointClass};
 use crate::{KernelError, Result, guard};
+pub use solidcraft_kernel_api::Penetration;
 
 /// Work for one scx query.
 const WORK: u64 = 1 << 28;
@@ -695,6 +696,48 @@ pub fn interiors_disjoint(a: &Body, b: &Body) -> Option<bool> {
         scx_bodyq::Interiors::Disjoint => Some(true),
         scx_bodyq::Interiors::Overlap => Some(false),
         scx_bodyq::Interiors::Undecided => None,
+    }
+}
+
+/// How deep two placed solids pass into each other (main's `penetration_at`, retest batch #4740: the
+/// contact sweep's depth): the greatest depth either body's boundary reaches inside the other,
+/// enclosed in a [`Penetration::Bracket`], with `a` placed by `a_frame` and `b` by `b_frame`.
+///
+/// On scx, from `scx_boolean::interference` of the placed solids: apart or touching is
+/// `[0, 0]`; overlapping is `[0, upper]` with `upper` the top of scx's bracket on the shortest
+/// translation that separates them, which bounds the boundary depth from above (a boundary point
+/// of one body `d` inside the other stays inside it under any translation shorter than `d`). scx
+/// gives no lower bound on the boundary depth itself, so the lower end is 0 and a caller that needs
+/// one decides by shared volume (as main does for its own undecided pairs). A query scx cannot
+/// answer (a sheet, an unsupported case) is [`Penetration::Undecided`]; scx's budget running out
+/// is [`Penetration::WorkLimit`]. Each exact query is one unit of `remaining`. Unlike main, the
+/// placements are not recentred first (main's cad-geom `affine::recenter_pair`): scx measures the
+/// solids where the frames put them.
+///
+/// # Errors
+/// [`KernelError::Invalid`] for a `tol` that is not finite and positive; [`KernelError::Stopped`]
+/// when the work is stopped; a mesh body's or a placement's errors.
+pub fn penetration_at(a: &Body, a_frame: &[[f64; 4]; 4], b: &Body, b_frame: &[[f64; 4]; 4], tol: f64, remaining: &mut usize) -> Result<Penetration> {
+    if !(tol.is_finite() && tol > 0.0) {
+        return Err(KernelError::Invalid("contact tolerance must be finite and positive".into()));
+    }
+    if a.is_mesh() || b.is_mesh() {
+        return Err(KernelError::Failed("penetration requires two B-rep bodies".into()));
+    }
+    let (pa, pb) = (crate::transform_matrix(a, *a_frame)?, crate::transform_matrix(b, *b_frame)?);
+    let grown = |x: &Body| x.exact_bounds().map(|bb| bb.inflated(2.0 * x.tolerance()));
+    if !grown(&pa)?.meets(&grown(&pb)?) {
+        return Ok(Penetration::Bracket([0.0, 0.0]));
+    }
+    let Some(left) = remaining.checked_sub(1) else { return Ok(Penetration::WorkLimit) };
+    *remaining = left;
+    let (ra, rb) = (pa.scx()?, pb.scx()?);
+    match guard("penetration", || Ok(crate::scx::with_cx(|cx| scx_boolean::interference(ra, rb, cx))))? {
+        Ok(scx_boolean::Interference::Apart { .. } | scx_boolean::Interference::Touch { .. }) => Ok(Penetration::Bracket([0.0, 0.0])),
+        Ok(scx_boolean::Interference::Overlap { depth }) => Ok(Penetration::Bracket([0.0, depth.upper()])),
+        Err(scx_boolean::BooleanError::Cancelled) => Err(KernelError::Stopped("penetration cancelled".into())),
+        Err(scx_boolean::BooleanError::Exhausted { .. }) => Ok(Penetration::WorkLimit),
+        Err(_) => Ok(Penetration::Undecided),
     }
 }
 

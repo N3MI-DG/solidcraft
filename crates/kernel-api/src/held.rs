@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::handover::{HandedOver, NeutralBody, StepBody};
 use crate::history::{EdgeOrigin, FaceProv};
+use crate::points::Penetration;
 use crate::{BackendError, BackendId, ClassifiedPoint, FaceHit};
 
 /// A held body's triangles ([`HeldBody::tessellate`]): what a viewport draws and picks. A
@@ -678,6 +679,13 @@ pub trait HeldBody: Send + Sync + std::fmt::Debug + 'static {
     /// undecided. What an interference or clearance check asks of each pair of parts. `None`: not
     /// answered.
     fn interiors_disjoint(&self, _other: &dyn HeldBody) -> Option<Result<Option<bool>, BackendError>> {
+        None
+    }
+
+    /// Greatest depth that either body's boundary reaches inside the other body.
+    /// Charge the search against `remaining` and name exhaustion in the answer.
+    /// The outer `None` leaves the budget to the router to read the records.
+    fn penetration(&self, _other: &dyn HeldBody, _tol: f64, _remaining: &mut usize) -> Option<Result<Penetration, BackendError>> {
         None
     }
 

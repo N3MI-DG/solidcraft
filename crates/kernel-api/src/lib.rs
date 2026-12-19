@@ -63,7 +63,7 @@ pub use modelling::{
     SplitTool, SweptCurve, Taper, TrimKeep, UntrimHoles,
 };
 pub use planar::PlanarRefused;
-pub use points::{ClassifiedPoint, Distance, PointNormalFace, PointSetSummary, PointsRefused, UnitNormal};
+pub use points::{ClassifiedPoint, Distance, Penetration, PointNormalFace, PointSetSummary, PointsRefused, UnitNormal};
 pub use probe::{BodyProbe, PointMaterial, ProbeHit, SplineNet, WallQuery, WallRun, WallScan, WallVerdict};
 pub use profiles::{ProfileCurve, ProfileRefused};
 pub use projection::ProjectionRefused;

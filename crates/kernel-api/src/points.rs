@@ -3,6 +3,19 @@
 //! tool's flat faces sit back to back on a target. The values are plain numbers and the record's
 //! bodies, so the application holds no kernel type.
 
+/// What a search for the deepest penetration of two bodies found (main's `body_values::Penetration`,
+/// here with the port's other plain answers since kernel-api's `body_values` moved to the kernel).
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum Penetration {
+    /// The witnessed lower bound and the certified upper bound, in millimetres.
+    Bracket([f64; 2]),
+    /// An exact surface definition has no depth enclosure.
+    Undecided,
+    /// The search spent its work allowance before it reached an answer.
+    WorkLimit,
+}
+
 /// A distance between two points, with the proved bound on its rounding.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Distance {
