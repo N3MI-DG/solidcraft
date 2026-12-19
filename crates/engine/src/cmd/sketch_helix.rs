@@ -1,6 +1,6 @@
 //! Helix (`sketch.helix`): a helix wound on a cylindrical or conical face, added to the active
 //! sketch as a linked 3D curve (as Offset Curve and Isoparametric Curve add theirs). Where it
-//! lies is solved by `cad_geom::helix::place_helix` and the curve is the kernel's
+//! lies is solved by `scx_curve::helix::place::place_helix` and the curve is the kernel's
 //! (`solidcraft_kernel::helix_curve`), both reached through the link's resolution in the document
 //! (`solidcraft_doc::project::helix_on_face`).
 //!
@@ -111,8 +111,8 @@ fn helix(s: &mut Session, p: &Value) -> Result<Value> {
         turns: placed.turns,
         pitch: placed.pitch,
         height: placed.height,
-        start: placed.start,
-        end: placed.end,
+        start: placed.start.to_array(),
+        end: placed.end.to_array(),
         created: None,
         param_warnings: Vec::new(),
     })

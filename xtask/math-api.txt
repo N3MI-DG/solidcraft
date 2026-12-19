@@ -848,10 +848,12 @@ crates/math/src/circle_points.rs:radial_through seeded 2026-12-18 (c13)
 crates/math/src/circle_points.rs:spread_three seeded 2026-12-18 (c13)
 crates/math/src/cylinder.rs:generator seeded 2026-12-18 (c13)
 crates/math/src/cylinder.rs:hull_round_axis seeded 2026-12-18 (c13)
+crates/math/src/cylinder.rs:inward_normal app-only, no scx row: #33071 is app-only (scx ruling); no row (t1, round 35)
 crates/math/src/cylinder.rs:quarter_radials seeded 2026-12-18 (c13)
 crates/math/src/cylinder.rs:region_half_width seeded 2026-12-18 (c13)
 crates/math/src/cylinder.rs:ring_pad seeded 2026-12-18 (c13)
 crates/math/src/cylinder.rs:station seeded 2026-12-18 (c13)
+crates/math/src/cylinder.rs:towards_axis app-only, no scx row: #33071 is app-only (scx ruling); no row (t1, round 35)
 crates/math/src/cylinder.rs:wall_point seeded 2026-12-18 (c13)
 crates/math/src/det.rs:DetMath seeded 2026-12-18 (c13)
 crates/math/src/det.rs:acos seeded 2026-12-18 (c13)
@@ -903,20 +905,6 @@ crates/math/src/ellipse_distance.rs:closest seeded 2026-12-18 (c13)
 crates/math/src/ellipse_distance.rs:closest_over seeded 2026-12-18 (c13)
 crates/math/src/exact.rs:diff_products_sign seeded 2026-12-18 (c13)
 crates/math/src/exact.rs:significand_exponent seeded 2026-12-18 (c13)
-crates/math/src/helix.rs:HelixAsk scx has no equivalent: PF5832
-crates/math/src/helix.rs:HelixEnd scx has no equivalent: PF5832
-crates/math/src/helix.rs:HelixInput scx has no equivalent: PF5832
-crates/math/src/helix.rs:HelixPlacement scx has no equivalent: PF5832
-crates/math/src/helix.rs:HelixRefusal scx has no equivalent: PF5832
-crates/math/src/helix.rs:MAX_HELIX_TURNS scx has no equivalent: PF5832
-crates/math/src/helix.rs:RoundSurface scx has no equivalent: PF5832
-crates/math/src/helix.rs:RoundSurface::cone scx has no equivalent: PF5832
-crates/math/src/helix.rs:RoundSurface::cylinder scx has no equivalent: PF5832
-crates/math/src/helix.rs:RoundSurface::radius_at scx has no equivalent: PF5832
-crates/math/src/helix.rs:angle_reference scx has no equivalent: PF5832
-crates/math/src/helix.rs:axial_extent scx has no equivalent: PF5832
-crates/math/src/helix.rs:helix_tolerance scx has no equivalent: PF5832
-crates/math/src/helix.rs:place_helix scx has no equivalent: PF5832
 crates/math/src/interval.rs:Interval seeded 2026-12-18 (c13)
 crates/math/src/interval.rs:Interval::CENTERED seeded 2026-12-18 (c13)
 crates/math/src/interval.rs:Interval::UNIT seeded 2026-12-18 (c13)
@@ -1050,7 +1038,6 @@ crates/math/src/profile.rs:Similarity2::unapply seeded 2026-12-18 (c13)
 crates/math/src/profile.rs:bezier seeded 2026-12-18 (c13)
 crates/math/src/profile.rs:binom seeded 2026-12-18 (c13)
 crates/math/src/profile.rs:coordinates seeded 2026-12-18 (c13)
-crates/math/src/profile.rs:cubic_cleanup_chord seeded 2026-12-18 (c13)
 crates/math/src/profile.rs:regions_apart seeded 2026-12-18 (c13)
 crates/math/src/rigid.rs:Rigid2 seeded 2026-12-18 (c13)
 crates/math/src/rigid.rs:Rigid2::IDENTITY seeded 2026-12-18 (c13)

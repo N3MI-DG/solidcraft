@@ -2376,8 +2376,6 @@ crates/kernel/src/draft_corners.rs:run cross=1,dot=2
 crates/kernel/src/draft_corners.rs:tangent cross=2,dot=1,normalized=2
 crates/kernel/src/eval_geometry.rs:face_parameter_span components=2
 crates/kernel/src/eval_geometry.rs:outward dot=1
-crates/kernel/src/face_boundary.rs:Body::cylinder_generator_meets_faces dot=6,normalized=2
-crates/kernel/src/face_boundary.rs:Body::face_boundary_ends dot=4
 crates/kernel/src/face_boundary.rs:Body::planar_boundary_openings cross=5,dot=3,normalized=2
 crates/kernel/src/fair.rs:Interior::limit dot=3
 crates/kernel/src/fair.rs:Net::energy_gradient components=1,dot=1
@@ -2696,9 +2694,6 @@ crates/math/src/ellipse_distance.rs:Ellipse::speed_bound dot=1
 crates/math/src/ellipse_distance.rs:Target::arc dot=1,normalized=1
 crates/math/src/ellipse_distance.rs:Target::nearest cross=1,dot=6,normalized=2
 crates/math/src/ellipse_distance.rs:to_plane dot=4
-crates/math/src/helix.rs:angle_reference dot=2,unit=2,vector_fn=2
-crates/math/src/helix.rs:axial_extent dot=1,vector_fn=1
-crates/math/src/helix.rs:place_helix cross=2,dot=5,unit=2,vector_fn=15
 crates/math/src/loop_corner.rs:arc_between components=4
 crates/math/src/loop_corner.rs:moved_corner components=1,dot=3,sqrt=1
 crates/math/src/loop_corner.rs:opening_corner cross=2,dot=1

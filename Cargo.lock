@@ -7972,6 +7972,7 @@ name = "solidcraft-math"
 version = "0.68.0"
 dependencies = [
  "scx-num",
+ "scx-profile",
  "serde",
  "serde_with",
  "solidcraft-values",
@@ -8069,6 +8070,7 @@ dependencies = [
  "scx-curve",
  "scx-num",
  "scx-nurbs",
+ "scx-profile",
  "serde",
  "serde_json",
  "serde_with",

@@ -11,6 +11,8 @@ workspace = true
 [dependencies]
 # scx's correctly rounded transcendental functions, behind `det`.
 scx-num = { workspace = true }
+# scx's loose profile checks (PF5068): Seg2Geom::check calls them.
+scx-profile = { workspace = true }
 serde_with = { workspace = true }
 # The plain values (points, planes, profiles), which belong to no kernel.
 solidcraft-values = { workspace = true }

@@ -291,31 +291,34 @@ pub fn loft_to_point_with_rails(plane: &Plane, lp: &Loop2, apex: Vec3, rails: &[
     crate::sweeps::loft_to_point_with_rails(plane, &crate::sweeps::pieces([&base]), apex, rails, fit)
 }
 
-/// The most turns [`helix_curve`] makes: the pin's helix constructor's bound
-/// (`solidcore_ops::curve::HELIX_MAX_TURNS`, 124), which the Helix command checks its `turns`
-/// against before the curve is asked for. scx has no helix curve constructor yet
-/// ([`helix_curve`]); its row sets its own bound.
-pub const HELIX_CURVE_MAX_TURNS: f64 = 124.0;
+/// The most turns [`helix_curve`] makes: scx's helix maker's bound
+/// (`scx_curve::helix::MAX_TURNS`, the pin's `solidcore_ops::curve::HELIX_MAX_TURNS`, 124),
+/// which the Helix command checks its `turns` against before the curve is asked for.
+pub const HELIX_CURVE_MAX_TURNS: f64 = scx_curve::helix::MAX_TURNS;
 
-/// The helix `placement` describes ([`solidcraft_math::helix::place_helix`] places one on a
-/// cylinder or cone face), as an exact curve on its interval: main's `helix_curve`, the pin's
-/// cubic B-spline within a millionth of its size of the true helix
-/// (`solidcore_ops::curve::helix`).
+/// The helix `placement` describes ([`scx_curve::helix::place::place_helix`] places one on a
+/// cylinder or cone face), as its curve on its interval: main's `helix_curve`, scx's helix maker
+/// (`scx_curve::helix`, scx PF5832, the pin's #33821 `solidcore_ops::curve::helix`): a cubic
+/// B-spline within a millionth of its size of the true helix, its deviation sampled (it owes
+/// `Owed::HelixFit`).
 ///
 /// # Errors
-/// Always on scx, for now: scx makes helices only inside its helical sweeps
-/// (`scx_paths::sweep_helix`, `scx_make::screw`) and has no constructor for a lone helix curve,
-/// tapered on a cone or not, so the adapter refuses as unported (`Gap::Helper`; scx row PF5832,
-/// main #33821). Turns past
-/// [`HELIX_CURVE_MAX_TURNS`] are [`KernelError::Invalid`], as on the pin.
-pub fn helix_curve(placement: &solidcraft_math::helix::HelixPlacement) -> Result<(scx_curve::Curve, [f64; 2])> {
+/// [`KernelError::Invalid`] for turns past [`HELIX_CURVE_MAX_TURNS`] or a height, radius or
+/// turn count the kernel refuses (as on the pin); [`KernelError::Failed`] otherwise.
+pub fn helix_curve(placement: &scx_curve::helix::place::HelixPlacement) -> Result<(scx_curve::Curve, [f64; 2])> {
+    use scx_curve::helix::HelixError;
     if placement.turns > HELIX_CURVE_MAX_TURNS {
         return Err(KernelError::Invalid(format!("a helix takes at most {HELIX_CURVE_MAX_TURNS} turns")));
     }
-    Err(crate::route::unported(
-        crate::scx::gaps::Gap::Helper,
-        "a helix curve on a cylinder or cone face (main's helix_curve, the pin's solidcore_ops::curve::helix): scx has no lone helix curve constructor (scx PF5832)",
-    ))
+    let made = placement.helix().map_err(|e| match e {
+        HelixError::Argument | HelixError::TooFewTurns => KernelError::Invalid(format!("the helix: a height, radius or turn count the kernel refuses ({e})")),
+        other => KernelError::Failed(format!("the helix: {other}")),
+    })?;
+    // Its knot interval, as main's helix_curve gives it.
+    let scx_curve::Curve::Nurbs(spline) = &made.curve else { return Err(KernelError::Failed("the helix is not a spline".into())) };
+    let knots = spline.domain();
+    let interval = [knots.min(), knots.max()];
+    Ok((made.curve, interval))
 }
 
 #[cfg(test)]

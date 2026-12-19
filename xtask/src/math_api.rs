@@ -9,7 +9,10 @@
 //! inherent impl; test code is left out). The check fails
 //! - on a public item [`LIST`] does not name: a new module or item needs a line saying why scx
 //!   cannot serve it, `scx has no equivalent: PF<row>`, with the scx row that will add it;
-//! - on a line whose reason is neither that nor the seed's ([`SEED_REASON`]), or on more seed lines
+//! - an item scx's coordinator ruled app-only (no scx row will add it) may instead say
+//!   `app-only, no scx row: <ruling>` ([`APP_ONLY`]), the ruling naming main's PR (`#<digits>`)
+//!   and who ruled;
+//! - on a line whose reason is none of those nor the seed's ([`SEED_REASON`]), or on more seed lines
 //!   than the seed had ([`SEEDED`]): today's items were listed once, and the seed only shrinks;
 //! - on a listed item that is gone: remove its line in the same change.
 
@@ -25,6 +28,9 @@ pub const LIST: &str = "xtask/math-api.txt";
 pub const CRATES: &[&str] = &["crates/math/src/lib.rs", "crates/geom/src/lib.rs"];
 /// The reason of the lines seeded from the tree at catch-up c13.
 pub const SEED_REASON: &str = "seeded 2026-12-18 (c13)";
+/// The reason of an item scx's coordinator ruled app-only: no scx row will add it. The rest of the
+/// reason cites the ruling and main's PR (`#<digits>`).
+pub const APP_ONLY: &str = "app-only, no scx row: ";
 /// How many lines the seed had: seed lines can only go.
 pub const SEEDED: usize = 1174;
 
@@ -124,6 +130,11 @@ fn names_a_row(reason: &str) -> bool {
     reason.split("scx has no equivalent: PF").skip(1).any(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
 }
 
+/// Whether a reason is an app-only ruling ([`APP_ONLY`]) that names main's PR: `#<digits>`.
+fn app_only_ruling(reason: &str) -> bool {
+    reason.strip_prefix(APP_ONLY).is_some_and(|rest| rest.split('#').skip(1).any(|pr| pr.starts_with(|c: char| c.is_ascii_digit())))
+}
+
 fn grade(list: &str, found: &BTreeMap<String, usize>, seeded: usize) -> Result<String, String> {
     let listed = crate::kernel_cases::known_failing(list).map_err(|e| format!("{LIST}: {e}"))?;
     let mut errors = Vec::new();
@@ -134,8 +145,10 @@ fn grade(list: &str, found: &BTreeMap<String, usize>, seeded: usize) -> Result<S
         ));
     }
     for (site, reason) in &listed {
-        if *reason != SEED_REASON && !names_a_row(reason) {
-            errors.push(format!("{LIST}: `{site}`: the reason must be `scx has no equivalent: PF<row>` (the scx row that will add it)"));
+        if *reason != SEED_REASON && !names_a_row(reason) && !app_only_ruling(reason) {
+            errors.push(format!(
+                "{LIST}: `{site}`: the reason must be `scx has no equivalent: PF<row>` (the scx row that will add it), or `{APP_ONLY}<ruling naming main's #PR>`"
+            ));
         }
         if !found.contains_key(*site) {
             errors.push(format!("{LIST}: `{site}` is gone; remove its line"));
@@ -220,6 +233,11 @@ mod tests {
         let e = grade("crates/math/src/symmetry.rs:a copied from cad-geom\n", &one, 0).unwrap_err();
         assert!(e.contains("the reason must be `scx has no equivalent: PF<row>`"), "{e}");
         assert!(!names_a_row("scx has no equivalent: PFxxxx"));
+        assert!(app_only_ruling("app-only, no scx row: #33071 is app-only (scx ruling)"));
+        assert!(!app_only_ruling("app-only, no scx row: the coordinator said so"));
+        assert!(!app_only_ruling("app-only #33071"));
+        let ruled = "crates/math/src/symmetry.rs:a app-only, no scx row: #33071 is app-only (scx ruling)\n";
+        assert!(grade(ruled, &one, 0).is_ok());
         let seed = format!("crates/math/src/symmetry.rs:a {SEED_REASON}\n");
         assert!(grade(&seed, &one, 1).is_ok());
         let e = grade(&seed, &one, 0).unwrap_err();

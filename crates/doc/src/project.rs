@@ -1755,18 +1755,19 @@ pub fn face_offset(st: &ModelState, src: &LinkSource) -> Result<(LinkSource, f64
 
 /// A helix a [`LinkSource::Helix`] gives in `st`: the source as found again (the face's point
 /// moved onto it, the body named), the size of the face's body, the placement solved for the
-/// helix ([`solidcraft_math::helix::place_helix`]) and its exact curve on its interval. The face is
+/// helix ([`scx_curve::helix::place::place_helix`]) and its exact curve on its interval. The face is
 /// picked exactly (the B-rep face nearest the point); its extent along its axis is that of its
 /// generator through the point (the face's isoparametric curve along its axis).
 ///
 /// # Errors
 /// [`DocError::Invalid`] for a face that is gone or not a cylinder or a cone, a mesh body, the
-/// helix's refusals ([`solidcraft_math::helix::HelixRefusal`]) and the kernel's.
+/// helix's refusals ([`scx_curve::helix::place::HelixRefusal`]) and the kernel's.
 pub fn helix_on_face(
     st: &ModelState,
     src: &LinkSource,
-) -> Result<(LinkSource, f64, solidcraft_math::helix::HelixPlacement, (scx_curve::Curve, [f64; 2]))> {
-    use solidcraft_math::helix::{HelixAsk, HelixEnd as End, HelixInput as Input, RoundSurface};
+) -> Result<(LinkSource, f64, scx_curve::helix::place::HelixPlacement, (scx_curve::Curve, [f64; 2]))> {
+    use scx_curve::helix::place::{HelixAsk, HelixEnd as End, HelixInput as Input, RoundSurface};
+    use scx_num::vector3d::{Point3, Vec3};
     use solidcraft_sketch::{HelixDirection, HelixEnd, HelixInput};
     let LinkSource::Helix { body, at, helix } = src else {
         return Err(DocError::Invalid("not a helix".into()));
@@ -1793,19 +1794,19 @@ pub fn helix_on_face(
         return Err(lost("the face"));
     }
     let surface = match crate::kernel::face_surface(&target.body, face) {
-        Some(crate::kernel::FaceSurface::Cylinder { origin, axis, radius }) => RoundSurface::cylinder(origin.into(), axis.vec().into(), radius),
-        Some(crate::kernel::FaceSurface::Cone { apex, axis, half_angle }) => RoundSurface::cone(apex.into(), axis.vec().into(), half_angle),
+        Some(crate::kernel::FaceSurface::Cylinder { origin, axis, radius }) => RoundSurface::cylinder(Point3::from_array(origin.into()), Vec3::from_array(axis.vec().into()), radius),
+        Some(crate::kernel::FaceSurface::Cone { apex, axis, half_angle }) => RoundSurface::cone(Point3::from_array(apex.into()), Vec3::from_array(axis.vec().into()), half_angle),
         _ => return Err(DocError::Invalid("a helix is wound on a cylindrical or conical face: pick one".into())),
     };
     let q = crate::kernel::face_surface(&target.body, face).and_then(|f| f.nearest(*at)).unwrap_or(*at);
     // The face's extent along its axis: where its generator through the point meets its edges.
     let generator = crate::kernel::iso_curves(&target.body, face, q, false)?;
     let (wires, _) = joined_wires(generator, size * 1e-6)?;
-    let points: Vec<[f64; 3]> = wires.iter().flatten().map(|p| (*p).into()).collect();
-    let extent = solidcraft_math::helix::axial_extent(surface.origin, surface.axis, &points).ok_or_else(|| lost("the face"))?;
+    let points: Vec<Point3> = wires.iter().flatten().map(|p| Point3::from_array((*p).into())).collect();
+    let extent = scx_curve::helix::place::axial_extent(surface.origin, surface.axis, &points).ok_or_else(|| lost("the face"))?;
     let end = |e: HelixEnd| match e {
         HelixEnd::Angle(a) => End::Angle(a),
-        HelixEnd::Point(p) => End::Point(p.into()),
+        HelixEnd::Point(p) => End::Point(Point3::from_array(p.into())),
     };
     let ask = HelixAsk {
         surface,
@@ -1821,7 +1822,7 @@ pub fn helix_on_face(
         end: end(helix.end),
         clockwise: helix.direction == HelixDirection::Clockwise,
     };
-    let placement = solidcraft_math::helix::place_helix(&ask).map_err(|e| DocError::Invalid(e.to_string()))?;
+    let placement = scx_curve::helix::place::place_helix(&ask).map_err(|e| DocError::Invalid(e.to_string()))?;
     let (curve, interval) = crate::kernel::helix_curve(&placement)?;
     let found = LinkSource::Helix { body: target.name.clone(), at: q, helix: helix.clone() };
     Ok((found, size, placement, (curve, interval)))
