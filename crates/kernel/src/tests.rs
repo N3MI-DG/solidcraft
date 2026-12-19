@@ -1026,6 +1026,18 @@ fn tapered_extrude_closes_a_narrow_slot_and_refuses_a_closing_hole() {
 /// ball missed the middle of the side opposite its pole. That side's trim was 0.27 off the
 /// sphere, and the edge's tolerance grew to 1.1 mm to cover it (a body of tolerance 1e-7
 /// that STEP read-back refuses for an edge tolerance over 1 mm).
+///
+/// Test change (scx PF5714(a), round 34): the edge and vertex tolerances were held under 1e-6,
+/// "tight" under the pin's body tolerance of 1e-7. On scx an entity with no recorded accuracy
+/// lies within the body's resolution, so its reported tolerance is that resolution (the adapter
+/// floors every edge's and vertex's at it, `Body::edge_tolerance`). scx's body here is clean:
+/// no edge or vertex records an accuracy, so each reports the body's tolerance, 1e-5, above 1e-6.
+/// "Tight" is therefore "no edge or vertex widened past the body's own tolerance": `worst <=
+/// tolerance()`. So that a body whose tolerance rose as a whole cannot hide a widened edge, the
+/// body's own tolerance is held at the resolution scx gives this fixture: the kernel builds it
+/// (convex polyhedron, then the offset) in `scx::with_cx`, whose `Document::default()` stamps
+/// `Resolution::DEFAULT`, the zone `ZONE_DEFAULT` = 1e-5 mm (solidcore's `SM_ZONE_TOL_3D`).
+/// Both checks still fail on the pin's widened edges, 1.1 mm, 110000 times that.
 #[test]
 fn a_regular_tetrahedron_grown_keeps_tight_edges_at_its_corner_balls() {
     let corners = [[3.0, 3.0, 3.0], [3.0, -3.0, -3.0], [-3.0, 3.0, -3.0], [-3.0, -3.0, 3.0]];
@@ -1042,10 +1054,12 @@ fn a_regular_tetrahedron_grown_keeps_tight_edges_at_its_corner_balls() {
     assert!(rel(m.volume, want_v) < 1e-9, "V {} vs {want_v}", m.volume);
     assert!(rel(m.area, want_a) < 1e-9, "A {} vs {want_a}", m.area);
     assert_eq!(grown.face_count(), 14);
+    let tol = grown.tolerance();
+    assert!(tol <= 1e-5, "the body's tolerance rose to {tol}, past the 1e-5 resolution it is made under");
     let worst = (0..grown.edge_count()).map(|edge| grown.edge_tolerance(edge).unwrap()).fold(0.0, f64::max);
-    assert!(worst < 1e-6, "an edge's tolerance grew to {worst}");
+    assert!(worst <= tol, "an edge's tolerance grew to {worst}, past the body's {tol}");
     let worst = (0..grown.vertex_count()).map(|v| grown.vertex_tolerance(v).unwrap()).fold(0.0, f64::max);
-    assert!(worst < 1e-6, "a vertex's tolerance grew to {worst}");
+    assert!(worst <= tol, "a vertex's tolerance grew to {worst}, past the body's {tol}");
 }
 
 /// The regular tetrahedron of the test above filleted r = 1 on all six edges, the fillet's
@@ -1054,6 +1068,18 @@ fn a_regular_tetrahedron_grown_keeps_tight_edges_at_its_corner_balls() {
 /// the tetrahedron of inradius sqrt 3 - 1 (edge e' = e (1 - 1 / sqrt 3)), and the filleted body
 /// is that one grown by 1: Steiner's V = e'^3 / (6 sqrt 2) + sqrt 3 e'^2 + 3 e' th + 4 pi / 3 and
 /// A = sqrt 3 e'^2 + 6 e' th + 4 pi, th = pi - acos(1/3), with every edge and vertex tight.
+///
+/// Test change (scx PF5714(a), round 34): the edge and vertex tolerances were held under 1e-6,
+/// "tight" under the pin's body tolerance of 1e-7. On scx an entity with no recorded accuracy
+/// lies within the body's resolution, so its reported tolerance is that resolution (the adapter
+/// floors every edge's and vertex's at it, `Body::edge_tolerance`). scx's body here is clean:
+/// no edge or vertex records an accuracy, so each reports the body's tolerance, 1e-5, above 1e-6.
+/// "Tight" is therefore "no edge or vertex widened past the body's own tolerance": `worst <=
+/// tolerance()`. So that a body whose tolerance rose as a whole cannot hide a widened edge, the
+/// body's own tolerance is held at the resolution scx gives this fixture: the kernel builds it
+/// (convex polyhedron, then the fillet) in `scx::with_cx`, whose `Document::default()` stamps
+/// `Resolution::DEFAULT`, the zone `ZONE_DEFAULT` = 1e-5 mm (solidcore's `SM_ZONE_TOL_3D`).
+/// Both checks still fail on the pin's widened edges, 1.1 mm, 110000 times that.
 #[test]
 fn a_regular_tetrahedron_filleted_on_every_edge_is_the_inner_one_grown() {
     let corners = [[3.0, 3.0, 3.0], [3.0, -3.0, -3.0], [-3.0, 3.0, -3.0], [-3.0, -3.0, 3.0]];
@@ -1074,10 +1100,12 @@ fn a_regular_tetrahedron_filleted_on_every_edge_is_the_inner_one_grown() {
     let m = measure(&round).unwrap();
     assert!(rel(m.volume, want_v) < 1e-9, "V {} vs {want_v}", m.volume);
     assert!(rel(m.area, want_a) < 1e-9, "A {} vs {want_a}", m.area);
+    let tol = round.tolerance();
+    assert!(tol <= 1e-5, "the body's tolerance rose to {tol}, past the 1e-5 resolution it is made under");
     let worst = (0..round.edge_count()).map(|edge| round.edge_tolerance(edge).unwrap()).fold(0.0, f64::max);
-    assert!(worst < 1e-6, "an edge's tolerance grew to {worst}");
+    assert!(worst <= tol, "an edge's tolerance grew to {worst}, past the body's {tol}");
     let worst = (0..round.vertex_count()).map(|v| round.vertex_tolerance(v).unwrap()).fold(0.0, f64::max);
-    assert!(worst < 1e-6, "a vertex's tolerance grew to {worst}");
+    assert!(worst <= tol, "a vertex's tolerance grew to {worst}, past the body's {tol}");
 }
 
 #[test]
