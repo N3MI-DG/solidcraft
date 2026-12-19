@@ -211,6 +211,13 @@ pub struct ModelBody {
     /// For a piece a cut or intersect split off a body (past its first, which keeps the body's
     /// name): that body's name, so the piece can take its material and look.
     pub split_from: Option<String>,
+    /// The bodies this one was split off, oldest first, by the names they had then
+    /// ([`named_pieces_of`]): a piece of `Body1` lists `Body1`, a piece split off that piece lists
+    /// both. Unlike `split_from` it stays through later features that change the body, and a
+    /// rename of one of them follows into it, so an attachment to a face of a body finds the face's
+    /// pieces on every body split off it, by lineage, never by a `Body1 (1)` name
+    /// (decision 94, [`crate::Document::anchored_pieces`]).
+    pub split_ancestry: Vec<String>,
     /// Material a cut that keeps what it removes took from a body (`Feature::keep_removed`,
     /// #29393): its name is stored in its feature's `kept_names`, not in its `body_names`.
     pub kept_removed: bool,
@@ -515,6 +522,7 @@ impl ModelBody {
             component: 0,
             transferred: false,
             split_from: None,
+            split_ancestry: Vec::new(),
             kept_removed: false,
             imported: None,
             envelope: false,
@@ -5607,6 +5615,7 @@ fn same_import_but_text(a: &Feature, b: &Feature) -> bool {
         face_names,
         plain_face_names,
         participants,
+        whole_targets,
         shell_piece_order,
         kernel_piece_order,
         least_face_piece_order,
@@ -5644,6 +5653,7 @@ fn same_import_but_text(a: &Feature, b: &Feature) -> bool {
         && *face_names == b.face_names
         && *plain_face_names == b.plain_face_names
         && *participants == b.participants
+        && *whole_targets == b.whole_targets
         && *shell_piece_order == b.shell_piece_order
         && *kernel_piece_order == b.kernel_piece_order
         && *least_face_piece_order == b.least_face_piece_order
@@ -13522,6 +13532,10 @@ impl Model {
                         b.name = new.to_string();
                         b.names = b.names.renamed(old, new);
                     }
+                    // The pieces split off it name it by its new name (decision 94).
+                    for name in st.bodies.iter_mut().flat_map(|b| b.split_ancestry.iter_mut()).filter(|n| n.as_str() == old) {
+                        *name = new.to_string();
+                    }
                     for t in st.threads.iter_mut().chain(st.modelled_threads.values_mut().flatten()).filter(|t| t.body == old) {
                         t.body = new.to_string();
                     }
@@ -15885,6 +15899,7 @@ fn apply_traced_with(
             let keep_tools = if op == Operation::Cut && f.keep_removed { Some(intersection_tool_union(tools.clone())?) } else { None };
             let tools = if op == Operation::Cut { clear_tools_as_one_slotted(tools, cut_slots)? } else { tools };
             let mut remove = Vec::new();
+            let families = if op == Operation::Intersect { whole_target_families(state, f) } else { Vec::new() };
             // A cut hands a body its tools cannot reach back as it was, but only after a whole
             // boolean: in a design of many bodies that was most of a hole's time (#10225). A body
             // whose exact box lies clear of every tool's is left as it is. A body shown in another
@@ -15948,7 +15963,7 @@ fn apply_traced_with(
                 if op == Operation::Intersect && acc.as_ref().is_none_or(|b| b.body.face_count() == 0) {
                     // A tool that meets the body yet leaves nothing is a failed boolean, not an empty result.
                     let mut met = false;
-                    if !named && !target.body.is_mesh() {
+                    if (!named || families.iter().flatten().any(|name| *name == target.name)) && !target.body.is_mesh() {
                         for t in local_tools {
                             if meets_for_modelling(&target.body, &t.body)? {
                                 met = true;
@@ -15956,7 +15971,10 @@ fn apply_traced_with(
                             }
                         }
                     }
-                    if named || met {
+                    // A body taken as one of a whole target's pieces (decision 94) may leave
+                    // nothing, as long as another piece keeps something (checked below).
+                    let piece = families.iter().flatten().any(|name| *name == target.name);
+                    if (named && !piece) || met {
                         return Err(empty_intersection(f, &[target.name.as_str()]));
                     }
                     return Ok(CutOutcome::Remove(None));
@@ -16007,6 +16025,17 @@ fn apply_traced_with(
             if op == Operation::Intersect && target_idx.iter().all(|i| remove.contains(i)) {
                 let names: Vec<&str> = target_idx.iter().filter_map(|i| state.bodies.get(*i)).map(|b| b.name.as_str()).collect();
                 return Err(empty_intersection(f, &names));
+            }
+            // A whole target intersects as one: the union of its pieces with the tools' union is
+            // empty only when every piece left nothing.
+            if op == Operation::Intersect {
+                for family in &families {
+                    let gone = |name: &String| target_idx.iter().any(|i| remove.contains(i) && state.bodies.get(*i).is_some_and(|b| b.name == *name));
+                    if family.iter().all(gone) {
+                        let names: Vec<&str> = family.iter().map(String::as_str).collect();
+                        return Err(empty_intersection(f, &names));
+                    }
+                }
             }
             let mut i = 0;
             state.bodies.retain(|_| {
@@ -16649,7 +16678,9 @@ fn named_pieces_of(
         // piece's body a later piece's name and mark, so the first carries the frame too.
         piece.source_transform = mb.source_transform.clone();
         piece.support_frame = mb.support_frame.clone();
+        piece.split_ancestry.clone_from(&mb.split_ancestry);
         if k > 0 {
+            piece.split_ancestry.push(mb.definition_name().to_string());
             piece.split_from = Some(mb.name.clone());
             // A piece stays with the body, in its component and its frame, as Split Body's pieces
             // do: its feature may be another component's, a root cut into a placed part (#21156).
@@ -34363,7 +34394,9 @@ pub(crate) fn with_missing_glyph_notes(doc: &Document, mut warning: Option<Strin
 /// afresh would.
 fn joined_face_targets(doc: &Document, st: &ModelState, f: &Feature, operation: Operation, targets: Vec<String>) -> Vec<String> {
     let FeatureKind::Extrude { sketch, .. } = &f.kind else { return targets };
-    if operation != Operation::Join {
+    // A feature that says which targets stand for a whole body takes every piece of those
+    // (`whole_target_pieces`), and only those: decision 94.
+    if operation != Operation::Join || !f.whole_targets.is_empty() {
         return targets;
     }
     let anchor = doc.feature(sketch.0).and_then(|sketch| match &sketch.kind {
@@ -34371,7 +34404,7 @@ fn joined_face_targets(doc: &Document, st: &ModelState, f: &Feature, operation: 
         _ => None,
     });
     let Some(anchor) = anchor else { return targets };
-    let Some(now) = doc.anchored_body(st, &anchor.target).map(|body| body.name.clone()).filter(|now| *now != anchor.target.body) else {
+    let Some(now) = doc.legacy_anchored_body(st, &anchor.target).map(|body| body.name.clone()).filter(|now| *now != anchor.target.body) else {
         return targets;
     };
     let mut out: Vec<String> = Vec::with_capacity(targets.len());
@@ -34379,6 +34412,62 @@ fn joined_face_targets(doc: &Document, st: &ModelState, f: &Feature, operation: 
         let target = if target == anchor.target.body { now.clone() } else { target };
         if !out.contains(&target) {
             out.push(target);
+        }
+    }
+    out
+}
+
+/// The bodies each of `f`'s whole targets ([`Feature::whole_targets`]) stands for now (decision
+/// 94): the body of that name, then every body split off it ([`ModelBody::split_ancestry`]), the
+/// largest by volume first, so a join that bridges them keeps its name (naming goes by volume,
+/// never by which body holds most of a face). Only targets whose body is in more than one piece.
+pub(crate) fn whole_target_families(st: &ModelState, f: &Feature) -> Vec<Vec<String>> {
+    let mut out = Vec::new();
+    for whole in &f.whole_targets {
+        let mut family: Vec<&ModelBody> = st.bodies.iter().filter(|b| b.name == *whole || crate::face_anchor::split_off(b, whole)).collect();
+        if family.len() < 2 || !family.iter().any(|b| b.name == *whole) {
+            continue;
+        }
+        let volume = |b: &ModelBody| b.volume().unwrap_or(0.0);
+        family.sort_by(|a, b| volume(b).total_cmp(&volume(a)).then_with(|| a.name.cmp(&b.name)));
+        out.push(family.into_iter().map(|b| b.name.clone()).collect());
+    }
+    out
+}
+
+/// Each tool split into its separate regions (lumps), each traced from the tool, so a join routes
+/// every region by its own contact.
+fn tool_regions(tools: Vec<Traced>) -> Vec<Traced> {
+    let mut out = Vec::with_capacity(tools.len());
+    for tool in tools {
+        let lumps = if tool.body.is_mesh() { Vec::new() } else { tool.body.lumps().unwrap_or_default() };
+        if lumps.len() < 2 {
+            out.push(tool);
+            continue;
+        }
+        out.extend(lumps.into_iter().map(|lump| Traced::step(lump, &[&tool])));
+    }
+    out
+}
+
+/// `targets` with each whole target ([`Feature::whole_targets`]) in place of its family
+/// ([`whole_target_families`]): a body picked while whole, or the body the feature's sketch is
+/// on, that a cut earlier in the timeline split, is every piece of it (decision 94).
+fn whole_target_pieces(st: &ModelState, f: &Feature, operation: Operation, targets: Vec<String>) -> Vec<String> {
+    if operation == Operation::NewBody || f.whole_targets.is_empty() {
+        return targets;
+    }
+    let families = whole_target_families(st, f);
+    if families.is_empty() {
+        return targets;
+    }
+    let mut out: Vec<String> = Vec::with_capacity(targets.len());
+    for target in targets {
+        let family = families.iter().find(|family| family.contains(&target) && f.whole_targets.contains(&target));
+        for name in family.map_or_else(|| vec![target.clone()], Clone::clone) {
+            if !out.contains(&name) {
+                out.push(name);
+            }
         }
     }
     out
@@ -34565,6 +34654,7 @@ fn eval_feature_kind(
                 resolve_target_inputs(doc, st, f, targets, target_features, warning)?
             };
             let targets = &joined_face_targets(doc, st, f, *operation, resolved_targets);
+            let targets = &whole_target_pieces(st, f, *operation, targets.clone());
             refuse_ambiguous_targets(doc, st, f, targets)?;
             let mut constructor = None;
             let mut to_body = Vec::new();
@@ -34638,6 +34728,10 @@ fn eval_feature_kind(
             // A Join extrude to an object joins that object too (#6424): the tool and the body
             // it runs to are one body, not only the body the profile was sketched on.
             let extra: Vec<String> = if *operation == Operation::Join { to_body } else { Vec::new() };
+            // A Join over the pieces of a whole target (decision 94) routes each region of the
+            // tool by its own contact: two posts each standing on one piece join that piece, and
+            // only a region that bridges pieces fuses them.
+            let tools = if *operation == Operation::Join && !whole_target_families(st, f).is_empty() { tool_regions(tools) } else { tools };
             apply_traced_with(doc, st, f, tools, *operation, targets, &extra, &[], &[], 1)?;
             unchanged(st, warning);
             Ok(())

@@ -6819,6 +6819,14 @@ pub struct Feature {
     /// component's bodies.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub participants: Vec<String>,
+    /// Of the feature's targets, those that stand for a body as a whole (decision 94): the body
+    /// its sketch is on, which a Join takes when it names none, and a body that was picked while
+    /// it was whole. A cut or join earlier in the timeline that splits such a body leaves pieces
+    /// split off it ([`crate::ModelBody::split_ancestry`]), and the feature takes every one of
+    /// them. A target not listed (one picked after the split, or saved by a design before this)
+    /// is the body of that name alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub whole_targets: Vec<String>,
     /// The pieces this feature splits a body into take its body names in the kernel's shell order,
     /// as builds before format 14 named them, instead of after their faces (`lineage::order_lumps`).
     /// Set on the features of designs saved before then, whose stored body names mean that order.
@@ -8510,7 +8518,7 @@ impl Document {
             // name (#6287). Keep the full comparison below: geometry, expressions, sketch links
             // and face anchors must still agree before the model may reuse its geometry.
             f.kind.remap_bodies(&bodies);
-            for body in f.participants.iter_mut().filter(|body| **body == old) {
+            for body in f.participants.iter_mut().chain(&mut f.whole_targets).filter(|body| **body == old) {
                 body.clone_from(&new);
             }
         }
@@ -9727,6 +9735,7 @@ impl Document {
             face_names: Vec::new(),
             plain_face_names: false,
             participants: Vec::new(),
+            whole_targets: Vec::new(),
             shell_piece_order: false,
             kernel_piece_order: false,
             least_face_piece_order: false,

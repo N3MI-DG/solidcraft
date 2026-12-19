@@ -136,13 +136,37 @@ pub fn plane_face_anchor(plane: &PlaneRef) -> Option<&FaceAnchor> {
     }
 }
 
-/// Whether `name` is the name a join gives a piece it split off the body `of` (`Body1 (2)`): the
-/// body's name, a space and a number in brackets.
-pub(crate) fn split_piece_of(name: &str, of: &str) -> bool {
-    name.strip_prefix(of)
-        .and_then(|rest| rest.strip_prefix(" ("))
-        .and_then(|rest| rest.strip_suffix(')'))
-        .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+/// Whether `body` was split off the body called `of` (directly or through other pieces), by the
+/// lineage the split recorded ([`ModelBody::split_ancestry`]), never by its name: a body pattern's
+/// copy is called `Body1 (1)` too.
+pub(crate) fn split_off(body: &ModelBody, of: &str) -> bool {
+    body.definition_name() != of && body.split_ancestry.iter().any(|name| name == of)
+}
+
+/// Whether a body split off the body called `name` is in `state` ([`split_off`]): a target picked
+/// now names that body alone, not the whole it was part of ([`crate::Feature::whole_targets`]).
+pub fn has_split_pieces(state: &ModelState, name: &str) -> bool {
+    state.bodies.iter().any(|body| split_off(body, name))
+}
+
+/// The face an attachment takes where a feature needs exactly one face and the attached face is
+/// now in several pieces ([`Document::anchored_largest_piece`]).
+#[derive(Clone, Debug)]
+pub struct LargestPiece<'a> {
+    pub body: &'a ModelBody,
+    pub index: usize,
+    /// How many pieces the face is in, on every body.
+    pub pieces: usize,
+}
+
+impl LargestPiece<'_> {
+    /// The feature warning for a feature that needs one face (decision 94): `None` while the face
+    /// is whole. `role` names what the face is to the feature ("support face"), `feature` the
+    /// feature ("joint").
+    pub fn warning(&self, role: &str, feature: &str) -> Option<String> {
+        (self.pieces > 1)
+            .then(|| format!("The {role} split into {} pieces. This {feature} uses the largest piece on {}.", self.pieces, self.body.name))
+    }
 }
 
 fn has_face_reference(plane: &PlaneRef) -> bool {
@@ -861,10 +885,14 @@ impl Document {
                         Ok(found) => found,
                         Err(error) => doc.old_cap_plane(anchor, name.as_deref(), *at, saved, state).ok_or(error)?,
                     };
-                    let (mut resolved, note) = found;
-                    // The middle of the face as it is now, on the face's plane.
+                    let (mut resolved, mut note) = found;
+                    // The middle of the face as it is now, on the face's plane: of its largest
+                    // piece once a cut split it (decision 94), which the feature's warning names.
                     if *centred && let Some(centre) = doc.face_anchor_centre(anchor, author, state, saved) {
                         resolved.origin = resolved.to_world(resolved.to_local(centre));
+                        if let Some(piece) = doc.anchored_largest_piece(state, &anchor.target).and_then(|l| l.warning("face", "plane")) {
+                            note = Some(note.map_or_else(|| piece.clone(), |n| format!("{n}; {piece}")));
+                        }
                     }
                     *plane = PlaneRef::Custom { plane: resolved };
                     Ok(note)
@@ -1007,7 +1035,7 @@ impl Document {
     /// On a piece a join split off the attached body ([`Document::anchored_body`]), only the exact
     /// face counts.
     pub fn anchored_face_indices(&self, state: &ModelState, body: &ModelBody, target: &ConfigFaceTarget) -> Result<(Vec<usize>, Option<String>)> {
-        if body.definition_name() != target.body && split_piece_of(body.definition_name(), &target.body) {
+        if split_off(body, &target.body) {
             return self.split_face_indices(body, target).map(|indices| (indices, None));
         }
         let error = match self.configuration_face_indices(body, target) {
@@ -1069,32 +1097,115 @@ impl Document {
         Ok((indices, Some(note)))
     }
 
-    /// The body an attachment's face is on now: the body it was attached on while that body has
-    /// the face. A join that leaves a piece touching the rest only along an edge or at a point
-    /// makes it a body of its own (`Body1 (2)`, [`Touching::Separate`](crate::Touching)); when
-    /// that piece took the face with it, the attachment follows it there, as long as it is the
-    /// only such piece holding the exact face. `None` when the body is gone.
+    /// The body an attachment's face is on now: the body holding the face's largest piece
+    /// ([`Document::anchored_largest_piece`]; decision 94). A cut or join that splits the body
+    /// leaves pieces of the face on the bodies split off it (`Body1 (1)`, by lineage), and the
+    /// attachment stands for every piece ([`Document::anchored_pieces`]); one body is the one that
+    /// holds the most of it. While the face is whole, or its pieces can't be found together, the
+    /// body it was attached on while that body has the face. `None` when the body is gone.
     pub fn anchored_body<'a>(&self, state: &'a ModelState, target: &ConfigFaceTarget) -> Option<&'a ModelBody> {
+        match self.anchored_largest_piece(state, target) {
+            Some(largest) => Some(largest.body),
+            None => self.legacy_anchored_body(state, target),
+        }
+    }
+
+    /// The body a design saved before decision 94 joins a face extrude to: the body the face was
+    /// attached on while it holds any piece of it, else the one body split off it that does.
+    pub(crate) fn legacy_anchored_body<'a>(&self, state: &'a ModelState, target: &ConfigFaceTarget) -> Option<&'a ModelBody> {
         let own = state.body(&target.body);
         if own.is_some_and(|body| self.anchored_face_indices(state, body, target).is_ok()) {
             return own;
         }
-        let mut pieces = state.bodies.iter().filter(|body| {
-            body.definition_name() != target.body
-                && split_piece_of(body.definition_name(), &target.body)
-                && self.split_face_indices(body, target).is_ok()
-        });
+        let mut pieces = state.bodies.iter().filter(|body| split_off(body, &target.body) && self.split_face_indices(body, target).is_ok());
         match (pieces.next(), pieces.next()) {
             (Some(piece), None) => Some(piece),
             _ => own,
         }
     }
 
-    /// [`Document::configuration_face_indices`] on a piece a join split off `target`'s body
-    /// (`Body1 (2)`, [`split_piece_of`]): the same exact certificate, on the piece that took the
-    /// face with it.
+    /// Every piece of an attached face, on every body (decision 94): the faces it is on its own
+    /// body ([`Document::anchored_face_indices`]), then on each body split off that body, by
+    /// lineage ([`ModelBody::split_ancestry`]), the faces with its exact certificate. A copy's face
+    /// (a pattern's, a mirror's) is never one. The pieces on other bodies must lie in one oriented
+    /// plane with the rest, where each body is placed; a body whose pieces don't is refused, as
+    /// pieces of one body are. The bodies come in state order, each with its faces.
+    pub fn anchored_pieces<'a>(&self, state: &'a ModelState, target: &ConfigFaceTarget) -> Result<Vec<(&'a ModelBody, Vec<usize>)>> {
+        let mut out: Vec<(&ModelBody, Vec<usize>)> = Vec::new();
+        let mut first_error = None;
+        for body in state.bodies.iter().filter(|b| b.definition_name() == target.body || split_off(b, &target.body)) {
+            match self.anchored_face_indices(state, body, target) {
+                Ok((indices, _)) if !indices.is_empty() => out.push((body, indices)),
+                Ok(_) => {}
+                Err(error) => {
+                    first_error.get_or_insert(error);
+                }
+            }
+        }
+        if out.is_empty() {
+            return Err(first_error.unwrap_or_else(|| DocError::Unknown(format!("attached body `{}` no longer exists", target.body))));
+        }
+        if out.len() > 1 {
+            let placed = |body: &ModelBody, index: usize| {
+                let plane = body.body.planar_face(index)?;
+                match self.model_body_offset(body) {
+                    Some(offset) => crate::map_plane(offset, &plane),
+                    None => Some(plane),
+                }
+            };
+            let scale = out.iter().map(|(b, _)| b.body.size()).fold(0.0, f64::max);
+            let mut first: Option<Plane> = None;
+            for (body, indices) in &out {
+                for index in indices {
+                    let plane = placed(body, *index).ok_or_else(|| DocError::Invalid("attached face is not flat".into()))?;
+                    match &first {
+                        None => first = Some(plane),
+                        Some(first) if crate::config::same_oriented_plane(first, &plane, scale) => {}
+                        Some(_) => return Err(DocError::Invalid("attached face pieces no longer share one oriented plane".into())),
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// The largest of an attached face's pieces ([`Document::anchored_pieces`]), for a feature
+    /// that needs exactly one face (decision 94): by trimmed area (holes left out), a tie (within
+    /// a part in 10^9) going to the first body by name, then the first face by its persistent
+    /// name, so it never depends on the kernel's face order. `None` when the pieces can't be found
+    /// or any of them can't be measured.
+    pub fn anchored_largest_piece<'a>(&self, state: &'a ModelState, target: &ConfigFaceTarget) -> Option<LargestPiece<'a>> {
+        let pieces = self.anchored_pieces(state, target).ok()?;
+        let count = pieces.iter().map(|(_, indices)| indices.len()).sum();
+        // perf: a whole face is its own largest piece; nothing to measure.
+        if let ([(body, indices)], 1) = (pieces.as_slice(), count) {
+            return indices.first().map(|&index| LargestPiece { body, index, pieces: 1 });
+        }
+        let mut best: Option<(f64, &ModelBody, String, usize)> = None;
+        for (body, indices) in pieces {
+            let names = crate::naming::names(body);
+            for index in indices {
+                let area = body.body.face_centroid(index).ok().flatten().map(|(a, _)| a).filter(|a| a.is_finite() && *a > 0.0)?;
+                let name = names.faces.get(index).cloned().unwrap_or_default();
+                let better = match &best {
+                    None => true,
+                    Some((a, b, n, i)) => {
+                        let tie = (area - a).abs() <= 1e-9 * area.max(*a);
+                        if tie { (body.name.as_str(), name.as_str(), index) < (b.name.as_str(), n.as_str(), *i) } else { area > *a }
+                    }
+                };
+                if better {
+                    best = Some((area, body, name, index));
+                }
+            }
+        }
+        best.map(|(_, body, _, index)| LargestPiece { body, index, pieces: count })
+    }
+
+    /// [`Document::configuration_face_indices`] on a body split off `target`'s body
+    /// ([`split_off`]): the same exact certificate, on the piece that took the face with it.
     pub(crate) fn split_face_indices(&self, body: &ModelBody, target: &ConfigFaceTarget) -> Result<Vec<usize>> {
-        if !split_piece_of(body.definition_name(), &target.body) {
+        if !split_off(body, &target.body) {
             return Err(DocError::Invalid("configured face definition does not match".into()));
         }
         let mut on_piece = target.clone();
@@ -1131,11 +1242,17 @@ impl Document {
     }
 
     /// The middle of the face an attachment holds, as `state` has it, in the author's frame: the
-    /// area centroid of its pieces together. The pieces are the ones the attachment resolves to
+    /// area centroid of its pieces together; once a cut split it, of
+    /// its largest piece ([`Document::anchored_largest_piece`], decision 94). The pieces are the ones the attachment resolves to
     /// ([`Document::resolve_face_anchor_saved`]), with its fallback to the cap that faces the way
     /// the `saved` plane does. `None` when the face or its area can't be found, so the plane keeps
     /// the origin the attachment gives it.
     pub fn face_anchor_centre(&self, anchor: &FaceAnchor, author: u64, state: &ModelState, saved: &Plane) -> Option<Vec3> {
+        // A face a cut split: a plane centred on it needs one face, the largest piece.
+        if let Some(largest) = self.anchored_largest_piece(state, &anchor.target).filter(|l| l.pieces > 1) {
+            let centre = face_centroid(largest.body, &[largest.index])?;
+            return Some(crate::apply_point(&anchor.source_to_author(self, author, largest.body).ok()?, centre));
+        }
         let body = self.anchored_body(state, &anchor.target)?;
         let indices = match self.anchored_face_indices(state, body, &anchor.target) {
             Ok((indices, _)) => indices,

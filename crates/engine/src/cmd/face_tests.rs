@@ -1617,11 +1617,13 @@ fn an_undecided_face_has_no_plane_normal() {
 }
 
 /// A face extrude cut on a pad's top face. Widening the slot `w` past the pad splits a 1 x 30
-/// strip off the face, and both pieces keep the face's name: the extrude follows the piece it was
-/// picked on (840 mm2, 0.5 deep), as it does when built at the new width. The second pick lies
-/// nearer the strip's centre than the piece's: the piece holding the pick decides, not nearness.
+/// strip off the face, and both pieces keep the face's name (decision 94): an extrude made on the
+/// whole face takes every piece (840 + 30 mm2, 0.5 deep: 9770 - 435 = 9335), and goes back to the
+/// one face (9340) when the slot narrows again; so does the same saved design opened again, and
+/// undone and redone. One made at the new width on the large piece (a pick confined to it, whether
+/// or not it lies nearer the strip's centre) takes that piece alone (840 mm2: 9350).
 #[test]
-fn a_face_extrude_follows_the_picked_piece_when_a_slot_splits_its_face() {
+fn a_face_extrude_follows_every_piece_of_the_face_it_was_made_on() {
     let volume = |s: &Session| -> f64 { s.model.state().bodies.iter().map(|b| solidcraft_kernel::measure(&b.body).unwrap().volume).sum() };
     let build = |w: &str, pick: [f64; 3]| {
         let mut s = Session::default();
@@ -1655,14 +1657,25 @@ fn a_face_extrude_follows_the_picked_piece_when_a_slot_splits_its_face() {
         assert!((volume(&s) - 9340.).abs() < 1e-6, "{pick:?}: {}", volume(&s));
         run(&mut s, "parameters.change", json!({"name": "w", "expression": "34 mm"}));
         clean(&mut s);
-        // The slot (1 x 30 x 1) runs through the pad; the picked piece is 28 x 30, cut 0.5 deep.
-        assert!((volume(&s) - 9350.).abs() < 1e-6, "{pick:?}: {}", volume(&s));
+        // The slot (1 x 30 x 1) runs through the pad; both pieces (28 x 30 and 1 x 30) cut 0.5 deep.
+        assert!((volume(&s) - 9335.).abs() < 1e-6, "{pick:?}: {}", volume(&s));
+        // The same saved reference, opened again and evaluated from nothing.
+        let bytes = solidcraft_io::write_design_container(&s.doc).unwrap();
+        let mut reopened = Session::new(solidcraft_io::read_design(&bytes).unwrap());
+        clean(&mut reopened);
+        assert!((volume(&reopened) - 9335.).abs() < 1e-6, "{pick:?} reopened: {}", volume(&reopened));
         let mut fresh = build("34 mm", pick);
         clean(&mut fresh);
         assert!((volume(&fresh) - 9350.).abs() < 1e-6, "{pick:?}: {}", volume(&fresh));
         run(&mut s, "parameters.change", json!({"name": "w", "expression": "20 mm"}));
         clean(&mut s);
         assert!((volume(&s) - 9340.).abs() < 1e-6, "{pick:?}: {}", volume(&s));
+        run(&mut s, "edit.undo", json!({}));
+        clean(&mut s);
+        assert!((volume(&s) - 9335.).abs() < 1e-6, "{pick:?} undone: {}", volume(&s));
+        run(&mut s, "edit.redo", json!({}));
+        clean(&mut s);
+        assert!((volume(&s) - 9340.).abs() < 1e-6, "{pick:?} redone: {}", volume(&s));
     }
 }
 
@@ -2094,5 +2107,286 @@ fn a_face_with_a_hole_extrudes_as_a_ring_picked_beside_the_hole() {
         let want = 6000.0 - 375.0 * PI;
         let got = body_volume(&mut s, "Block");
         assert!((got - want).abs() < 1e-6, "{key}: {got} vs {want}");
+    }
+}
+
+/// Decision 94: a face a cut splits across bodies stays attached to every piece. The part is a
+/// 100 x 60 x 10 slab with a radius-20 boss 10 high on it; the slot `Slot` (4 wide, x = 6..10)
+/// cuts it into Left (`Body1`, the larger) and Right (`Body1 (1)`). Every volume is worked out
+/// from the shapes: the slot takes 4 x 60 x 10 of the slab and the boss's strip between x = 6 and
+/// x = 10, of area `strip(6, 10)`.
+mod split_face_attach {
+    use crate::Session;
+    use serde_json::Value;
+    use solidcraft_derive::json;
+    use std::f64::consts::PI;
+
+    fn run(s: &mut Session, command: &str, params: Value) -> Value {
+        s.execute(command, &params).unwrap_or_else(|e| panic!("{command}: {e}"))
+    }
+
+    /// The area of the radius-20 circle about the origin between x = a and x = b.
+    fn strip(a: f64, b: f64) -> f64 {
+        let f = |x: f64| x * (400.0 - x * x).sqrt() + 400.0 * solidcraft_math::det::asin(x / 20.0);
+        f(b) - f(a)
+    }
+
+    /// Slab and boss, before any slot: 60000 + 4000 pi.
+    fn whole() -> f64 {
+        60_000.0 + 4000.0 * PI
+    }
+
+    /// The part as the slot at x = 6..10 leaves it: Left and Right.
+    fn left() -> f64 {
+        // The slab west of x = 6, and the boss's part west of it.
+        56.0 * 60.0 * 10.0 + 10.0 * strip(-20.0, 6.0)
+    }
+    fn right() -> f64 {
+        40.0 * 60.0 * 10.0 + 10.0 * strip(10.0, 20.0)
+    }
+
+    fn part(sketch: &[([f64; 2], f64)]) -> Session {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length": 100, "width": 60, "height": 10, "center": [0, 0, 5], "name": "Slab"}));
+        run(&mut s, "solid.cylinder", json!({"radius": 20, "height": 10, "base": [0, 0, 10], "operation": "join", "name": "Boss"}));
+        run(&mut s, "sketch.create", json!({"plane": {"face": [0, 0, 20]}, "name": "Top", "project_edges": false}));
+        for (centre, radius) in sketch {
+            run(&mut s, "sketch.circle.center", json!({"center": centre, "radius": radius}));
+        }
+        run(&mut s, "sketch.finish", json!({}));
+        s
+    }
+
+    fn slot(s: &mut Session, from: f64, to: f64, name: &str) {
+        let centre = (from + to) / 2.0;
+        run(s, "solid.box", json!({"length": to - from, "width": 80, "height": 40, "center": [centre, 0, 10], "operation": "cut", "name": name}));
+    }
+
+    fn volume_of(s: &Session, name: &str) -> f64 {
+        let st = s.model.state();
+        let body = st.body(name).unwrap_or_else(|| panic!("no body `{name}` in {:?}", st.bodies.iter().map(|b| &b.name).collect::<Vec<_>>()));
+        solidcraft_kernel::measure(&body.body).unwrap().volume
+    }
+
+    fn names(s: &Session) -> Vec<String> {
+        s.model.state().bodies.iter().map(|b| b.name.clone()).collect()
+    }
+
+    fn notes(s: &Session) -> Vec<String> {
+        s.model.results.iter().filter_map(|r| r.error.clone().or_else(|| r.warning.clone())).filter(|n| !n.contains("the cut split")).collect()
+    }
+
+    fn close(got: f64, want: f64) {
+        assert!((got - want).abs() < want.abs() * 1e-7 + 1e-6, "{got} vs {want}");
+    }
+
+    /// The setup's volumes agree with the closed forms (the picture labels' 42,246.68 and 26,456.74).
+    #[test]
+    fn the_slot_splits_the_part_into_left_and_right() {
+        let mut s = part(&[]);
+        slot(&mut s, 6.0, 10.0, "Slot");
+        assert_eq!(names(&s), ["Body1", "Body1 (1)"]);
+        close(volume_of(&s, "Body1"), left());
+        close(volume_of(&s, "Body1 (1)"), right());
+        close(left() + right(), whole() - 2400.0 - 10.0 * strip(6.0, 10.0));
+        let st = s.model.state();
+        assert_eq!(st.body("Body1 (1)").unwrap().split_ancestry, ["Body1"]);
+        assert!(st.body("Body1").unwrap().split_ancestry.is_empty());
+    }
+
+    /// Q1 = a: a circle r8 at x = 8 on the boss top, drawn before the slot, spans both pieces. Its
+    /// Join takes the body the sketch is on as a whole: the post (512 pi) bridges Left and Right, and
+    /// all three are one body, `Body1`.
+    #[test]
+    fn a_join_that_bridges_both_pieces_fuses_them() {
+        let mut s = part(&[([8.0, 0.0], 8.0)]);
+        slot(&mut s, 6.0, 10.0, "Slot");
+        run(&mut s, "solid.extrude", json!({"sketch": "Top", "distance": 8, "operation": "join", "name": "Post"}));
+        s.refresh();
+        assert_eq!(notes(&s), Vec::<String>::new());
+        assert_eq!(names(&s), ["Body1"]);
+        close(volume_of(&s, "Body1"), left() + right() + 512.0 * PI);
+    }
+
+    /// Two circles r3 that each sit on one piece are two tools: each joins the piece it stands on,
+    /// and the pieces stay apart.
+    #[test]
+    fn disconnected_tools_join_the_piece_each_stands_on() {
+        let mut s = part(&[([-10.0, 0.0], 3.0), ([15.0, 0.0], 3.0)]);
+        slot(&mut s, 6.0, 10.0, "Slot");
+        run(&mut s, "solid.extrude", json!({"sketch": "Top", "distance": 5, "operation": "join", "name": "Pins"}));
+        s.refresh();
+        assert_eq!(notes(&s), Vec::<String>::new());
+        assert_eq!(names(&s), ["Body1", "Body1 (1)"]);
+        close(volume_of(&s, "Body1"), left() + 45.0 * PI);
+        close(volume_of(&s, "Body1 (1)"), right() + 45.0 * PI);
+    }
+
+    /// Opposite rankings: a slab running far east makes Right the larger body (it keeps `Body1`)
+    /// while Left holds the larger piece of the boss top. The bridge keeps the larger body's name,
+    /// and the attachment's one body is the one with the larger piece.
+    #[test]
+    fn a_bridge_keeps_the_larger_bodys_name_not_the_larger_faces() {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length": 160, "width": 60, "height": 10, "center": [50, 0, 5], "name": "Slab"}));
+        run(&mut s, "solid.cylinder", json!({"radius": 20, "height": 10, "base": [0, 0, 10], "operation": "join", "name": "Boss"}));
+        run(&mut s, "sketch.create", json!({"plane": {"face": [0, 0, 20]}, "name": "Top", "project_edges": false}));
+        run(&mut s, "sketch.circle.center", json!({"center": [8, 0], "radius": 8}));
+        run(&mut s, "sketch.finish", json!({}));
+        slot(&mut s, 6.0, 10.0, "Slot");
+        let east = 120.0 * 60.0 * 10.0 + 10.0 * strip(10.0, 20.0);
+        let west = 36.0 * 60.0 * 10.0 + 10.0 * strip(-20.0, 6.0);
+        close(volume_of(&s, "Body1"), east);
+        close(volume_of(&s, "Body1 (1)"), west);
+        let st = s.model.state();
+        let doc = &s.doc;
+        let anchor = doc
+            .features
+            .iter()
+            .find_map(|f| match &f.kind {
+                solidcraft_doc::FeatureKind::Sketch { plane, .. } if f.name == "Top" => {
+                    solidcraft_doc::face_anchor::plane_face_anchor(plane).cloned()
+                }
+                _ => None,
+            })
+            .expect("the sketch's attachment");
+        let largest = doc.anchored_largest_piece(&st, &anchor.target).expect("the largest piece");
+        assert_eq!((largest.body.name.as_str(), largest.pieces), ("Body1 (1)", 2));
+        assert_eq!(
+            largest.warning("support face", "joint").as_deref(),
+            Some("The support face split into 2 pieces. This joint uses the largest piece on Body1 (1).")
+        );
+        run(&mut s, "solid.extrude", json!({"sketch": "Top", "distance": 8, "operation": "join", "name": "Post"}));
+        s.refresh();
+        assert_eq!(names(&s), ["Body1"]);
+        close(volume_of(&s, "Body1"), east + west + 512.0 * PI);
+    }
+
+    /// A slot centred on the boss leaves two pieces of equal area: the tie goes to the first body by
+    /// name, whatever order the kernel lists them in.
+    #[test]
+    fn an_equal_area_tie_takes_the_first_body_by_name() {
+        let mut s = part(&[]);
+        slot(&mut s, -2.0, 2.0, "Slot");
+        let st = s.model.state();
+        let anchor = s
+            .doc
+            .features
+            .iter()
+            .find_map(|f| match &f.kind {
+                solidcraft_doc::FeatureKind::Sketch { plane, .. } => solidcraft_doc::face_anchor::plane_face_anchor(plane).cloned(),
+                _ => None,
+            })
+            .unwrap();
+        let pieces = s.doc.anchored_pieces(&st, &anchor.target).unwrap();
+        assert_eq!(pieces.len(), 2);
+        let area = |b: &solidcraft_doc::ModelBody, i: usize| b.body.face_centroid(i).unwrap().unwrap().0;
+        let (a, b) = (area(pieces[0].0, pieces[0].1[0]), area(pieces[1].0, pieces[1].1[0]));
+        close(a, strip(2.0, 20.0));
+        close(b, strip(2.0, 20.0));
+        let largest = s.doc.anchored_largest_piece(&st, &anchor.target).unwrap();
+        assert_eq!(largest.body.name, "Body1");
+    }
+
+    /// Q2 = c: a cut that names `Body1` while the part is whole (the slot suppressed) stands for the
+    /// whole body: once the slot splits it, the hole (r3, 5 deep: 45 pi) is cut in Right, where it
+    /// lies. The same cut named once the part is in pieces means Left alone, and removes nothing.
+    #[test]
+    fn a_target_stored_before_the_split_follows_the_pieces_an_explicit_pick_does_not() {
+        for before in [true, false] {
+            let mut s = part(&[([15.0, 0.0], 3.0)]);
+            slot(&mut s, 6.0, 10.0, "Slot");
+            if before {
+                run(&mut s, "timeline.suppress", json!({"feature": "Slot", "suppressed": true}));
+            }
+            run(
+                &mut s,
+                "solid.extrude",
+                json!({"sketch": "Top", "distance": 5, "direction": "negative", "operation": "cut", "targets": ["Body1"], "name": "Pocket"}),
+            );
+            if before {
+                run(&mut s, "timeline.suppress", json!({"feature": "Slot", "suppressed": false}));
+            }
+            s.refresh();
+            close(volume_of(&s, "Body1"), left());
+            if before {
+                assert_eq!(notes(&s), Vec::<String>::new());
+                close(volume_of(&s, "Body1 (1)"), right() - 45.0 * PI);
+            } else {
+                assert!(notes(&s).iter().any(|n| n.contains("removes no material")), "{:?}", notes(&s));
+                close(volume_of(&s, "Body1 (1)"), right());
+            }
+        }
+    }
+
+    /// A second slot (x = -10..-6) splits Left again: the whole target's pieces are found through
+    /// both splits, by lineage, and both holes are cut.
+    #[test]
+    fn a_second_split_keeps_every_piece() {
+        let mut s = part(&[([15.0, 0.0], 3.0), ([-15.0, 0.0], 3.0)]);
+        run(
+            &mut s,
+            "solid.extrude",
+            json!({"sketch": "Top", "distance": 5, "direction": "negative", "operation": "cut", "targets": ["Body1"], "name": "Pocket"}),
+        );
+        // The slots go in before the pocket, as an edit earlier in the timeline would put them.
+        run(&mut s, "timeline.rollback", json!({"position": 3}));
+        slot(&mut s, 6.0, 10.0, "Slot");
+        slot(&mut s, -10.0, -6.0, "Slot2");
+        run(&mut s, "timeline.rollback", json!({}));
+        s.refresh();
+        assert_eq!(notes(&s), Vec::<String>::new());
+        assert_eq!(s.model.state().bodies.len(), 3);
+        let total: f64 = names(&s).iter().map(|n| volume_of(&s, n)).sum();
+        close(total, whole() - 4800.0 - 10.0 * strip(6.0, 10.0) - 10.0 * strip(-10.0, -6.0) - 90.0 * PI);
+    }
+
+    /// An intersect with the whole body (picked while whole) and a tool over Right alone: Right keeps
+    /// the tool's 45 pi, Left (which the tool misses) goes, and nothing is refused.
+    #[test]
+    fn an_intersect_over_one_piece_keeps_that_piece() {
+        let mut s = part(&[([15.0, 0.0], 3.0)]);
+        slot(&mut s, 6.0, 10.0, "Slot");
+        run(&mut s, "timeline.suppress", json!({"feature": "Slot", "suppressed": true}));
+        run(
+            &mut s,
+            "solid.extrude",
+            json!({"sketch": "Top", "distance": 5, "direction": "negative", "operation": "intersect", "targets": ["Body1"], "name": "Keep"}),
+        );
+        run(&mut s, "timeline.suppress", json!({"feature": "Slot", "suppressed": false}));
+        s.refresh();
+        assert_eq!(notes(&s), Vec::<String>::new());
+        assert_eq!(names(&s), ["Body1 (1)"]);
+        close(volume_of(&s, "Body1 (1)"), 45.0 * PI);
+    }
+
+    /// Q3 = b: a plane centred on the boss top needs one face. Made while the top was whole, with
+    /// a slot then put in before it, it is centred on the largest piece, Left's (its centroid at
+    /// x = -(2/3) 364^(3/2) / area), and its warning names that piece.
+    #[test]
+    fn a_centred_plane_takes_the_largest_piece_and_says_so() {
+        let mut s = part(&[]);
+        run(&mut s, "construct.plane.offset", json!({"base": {"face": [0, 0, 20]}, "offset": 0, "centred": true, "name": "TopPlane"}));
+        run(&mut s, "timeline.rollback", json!({"position": 2}));
+        slot(&mut s, 6.0, 10.0, "Slot");
+        run(&mut s, "timeline.rollback", json!({}));
+        s.refresh();
+        let id = s.doc.features.iter().find(|f| f.name == "TopPlane").unwrap().id;
+        let warning = s.model.results.iter().find(|r| r.id == id).and_then(|r| r.warning.clone());
+        assert_eq!(warning.as_deref(), Some("The face split into 2 pieces. This plane uses the largest piece on Body1."));
+        let st = s.model.state();
+        let anchor = s
+            .doc
+            .features
+            .iter()
+            .find_map(|f| match &f.kind {
+                solidcraft_doc::FeatureKind::Sketch { plane, .. } => solidcraft_doc::face_anchor::plane_face_anchor(plane).cloned(),
+                _ => None,
+            })
+            .unwrap();
+        let largest = s.doc.anchored_largest_piece(&st, &anchor.target).unwrap();
+        let centre = solidcraft_doc::face_anchor::face_centroid(largest.body, &[largest.index]).unwrap();
+        let x = -(2.0 / 3.0) * (364f64 * 364f64.sqrt()) / strip(-20.0, 6.0);
+        assert!((centre.x - x).abs() < 1e-6 && centre.y.abs() < 1e-6 && (centre.z - 20.0).abs() < 1e-9, "{centre:?} vs {x}");
     }
 }
