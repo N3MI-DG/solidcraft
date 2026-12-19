@@ -6523,7 +6523,9 @@ fn hole_centre_mark_linear_dimension_extension_lines_start_past_mark_end() {
         let at_xy = |cx: f64, r: f64| {
             mesh.edges
                 .iter()
-                .position(|l| !l.is_empty() && l.iter().all(|p| (p.z - 6.0).abs() < 1e-4 && (solidcraft_math::det::hypot(p.x - cx, p.y) - r).abs() < 1e-3))
+                .position(|l| {
+                    !l.is_empty() && l.iter().all(|p| (p.z - 6.0).abs() < 1e-4 && (solidcraft_math::det::hypot(p.x - cx, p.y) - r).abs() < 1e-3)
+                })
                 .unwrap()
         };
         (at_xy(-20.0, 4.0), at_xy(20.0, 6.0))
@@ -6573,7 +6575,9 @@ fn linear_dimension_between_hole_and_edge_picks_nearest_edge_end() {
         let mesh = state.body("Bar").unwrap().mesh();
         mesh.edges
             .iter()
-            .position(|l| !l.is_empty() && l.iter().all(|p| (p.z - 6.0).abs() < 1e-4 && (solidcraft_math::det::hypot(p.x - 45.0, p.y) - 4.0).abs() < 1e-3))
+            .position(|l| {
+                !l.is_empty() && l.iter().all(|p| (p.z - 6.0).abs() < 1e-4 && (solidcraft_math::det::hypot(p.x - 45.0, p.y) - 4.0).abs() < 1e-3)
+            })
             .unwrap()
     };
     run(&mut s, "drawing.center_mark.add", json!({"view": view["view"], "edge": {"body": "Bar", "index": hole_rim}, "overshoot_mm": 2.0}));

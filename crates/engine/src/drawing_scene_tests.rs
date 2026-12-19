@@ -12078,7 +12078,9 @@ fn centre_mark_add_edit_and_remove_invalidate_cached_linear_dimensions() {
         let at_xy = |cx: f64, r: f64| {
             mesh.edges
                 .iter()
-                .position(|l| !l.is_empty() && l.iter().all(|p| (p.z - 6.0).abs() < 1e-4 && (solidcraft_math::det::hypot(p.x - cx, p.y) - r).abs() < 1e-3))
+                .position(|l| {
+                    !l.is_empty() && l.iter().all(|p| (p.z - 6.0).abs() < 1e-4 && (solidcraft_math::det::hypot(p.x - cx, p.y) - r).abs() < 1e-3)
+                })
                 .unwrap()
         };
         (at_xy(-20.0, 4.0), at_xy(20.0, 6.0))

@@ -3,7 +3,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use solidcraft_values::{Seg2, Vec2};
 use solidcraft_doc::drawing::Drawing;
 use solidcraft_doc::drawing::auto_marks::{
     CircularEdge, LineCandidate, MAX_GROUP_EDGES, MarkCandidate, axis_lines, bolt_circles, circular_edges, group_candidates, resolve_exclusions,
@@ -16,6 +15,7 @@ use solidcraft_geom::drawing_view::ViewFrame;
 use solidcraft_geom::paper::line::{LineGroup, LineKind};
 use solidcraft_geom::paper::{Dashes, Group, Item, ObjectKind};
 use solidcraft_geom::prelude::*;
+use solidcraft_values::{Seg2, Vec2};
 
 use super::{CMD, CentreEnd, CentreState, is_iso_a_sheet};
 use crate::drawing_view::{self, ShownSet, Unmeasured};

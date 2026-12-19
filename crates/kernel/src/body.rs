@@ -3756,7 +3756,11 @@ impl Body {
                 scx_bodyq::closest_to_point(body, &faces, &[], Point3::new(p[0], p[1], p[2]), &mut budget, &stop)
             };
             match near {
-                Ok(near) => found.push(near.map(|n| solidcraft_kernel_api::MembersClosest { distance: n.distance.mm(), from: *p, to: [n.point.x, n.point.y, n.point.z] })),
+                Ok(near) => found.push(near.map(|n| solidcraft_kernel_api::MembersClosest {
+                    distance: n.distance.mm(),
+                    from: *p,
+                    to: [n.point.x, n.point.y, n.point.z],
+                })),
                 Err(_) if is_stopped() => return Err(stopped()),
                 Err(scx_bodyq::BodyqError::Refused(r)) => return Err(KernelError::Invalid(format!("{WHAT}: {r:?}"))),
                 Err(_) => found.push(None),

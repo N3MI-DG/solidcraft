@@ -844,10 +844,10 @@ fn levers(placed: &crate::forms_prototype::Form, pulled: &[Pulled], target: &Tar
 #[cfg(test)]
 mod tests {
     use crate::Session;
-    use solidcraft_math::det::DetMath;
     use serde_json::{Value, json};
     use solidcraft_geom::prelude::*;
     use solidcraft_kernel::api::Vec3;
+    use solidcraft_math::det::DetMath;
 
     /// Signed distance from `p` to the axis-aligned box `[lo, hi]`, worked out here from the box
     /// alone: outside, the length of the overshoot; inside, minus the distance to the nearest

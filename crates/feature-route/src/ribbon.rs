@@ -181,9 +181,7 @@ fn frame_at(path: &[PathSpan], frames: &[Vec3], span: usize, f: f64) -> Option<(
     let u = *frames.get(span)?;
     let (point, tangent) = seg.along(f)?;
     let u = match *seg {
-        PathSpan::Arc { axis, angle, .. } => {
-            rotate_about(u, Vec3::ZERO, unit3(axis)?, angle * f.clamp(0.0, 1.0))
-        }
+        PathSpan::Arc { axis, angle, .. } => rotate_about(u, Vec3::ZERO, unit3(axis)?, angle * f.clamp(0.0, 1.0)),
         _ => u,
     };
     Some((point, tangent, u))
@@ -228,8 +226,7 @@ fn path_frames(path: &[PathSpan]) -> Result<(Vec<f64>, Vec<Vec3>), RibbonRefused
         }
         let u = match carried {
             None => {
-                let [_, y, _] = solidcraft_math::vector::unit_ortho_vectors(start.into(), None)
-                    .map_err(|_| RibbonRefused::Invalid)?;
+                let [_, y, _] = solidcraft_math::vector::unit_ortho_vectors(start.into(), None).map_err(|_| RibbonRefused::Invalid)?;
                 Vec3::from(y)
             }
             Some((u, before)) => transport(u, before, start).ok_or(RibbonRefused::Invalid)?,
@@ -262,26 +259,19 @@ pub fn lay(path: &[PathSpan], holds: &[Hold]) -> Result<Lay, RibbonRefused> {
         match *hold {
             Hold::Joint { span, normal } => {
                 let at = joint(&joints, span)?;
-                let (_, tangent, u) = if span == path.len() {
-                    frame_at(path, &frames, span - 1, 1.0)
-                } else {
-                    frame_at(path, &frames, span, 0.0)
-                }
-                .ok_or(RibbonRefused::Invalid)?;
-                let roll =
-                    roll_of(normal, tangent, u).ok_or(RibbonRefused::AlongPath { hold: i })?;
+                let (_, tangent, u) = if span == path.len() { frame_at(path, &frames, span - 1, 1.0) } else { frame_at(path, &frames, span, 0.0) }
+                    .ok_or(RibbonRefused::Invalid)?;
+                let roll = roll_of(normal, tangent, u).ok_or(RibbonRefused::AlongPath { hold: i })?;
                 pins.push(Pin::At(at, roll, i));
             }
             Hold::Arc { span, normal } => {
                 let Some(PathSpan::Arc { center, .. }) = path.get(span).copied() else {
                     return Err(RibbonRefused::Invalid);
                 };
-                let (point, tangent, u) =
-                    frame_at(path, &frames, span, 0.5).ok_or(RibbonRefused::Invalid)?;
+                let (point, tangent, u) = frame_at(path, &frames, span, 0.5).ok_or(RibbonRefused::Invalid)?;
                 let (from, to) = (joint(&joints, span)?, joint(&joints, span + 1)?);
                 if let Some(normal) = normal {
-                    let roll =
-                        roll_of(normal, tangent, u).ok_or(RibbonRefused::AlongPath { hold: i })?;
+                    let roll = roll_of(normal, tangent, u).ok_or(RibbonRefused::AlongPath { hold: i })?;
                     pins.push(Pin::At(from, roll, i));
                     pins.push(Pin::At(to, roll, i));
                 } else {
@@ -325,9 +315,7 @@ pub fn lay(path: &[PathSpan], holds: &[Hold]) -> Result<Lay, RibbonRefused> {
     let here = 1e-9 * joints.last().copied().unwrap_or(0.0).max(1.0);
     for w in resolved.windows(2) {
         match *w {
-            [(a, ra, from), (b, rb, to)]
-                if from != to && b - a <= here && (rb - ra).abs() > 1e-9 =>
-            {
+            [(a, ra, from), (b, rb, to)] if from != to && b - a <= here && (rb - ra).abs() > 1e-9 => {
                 return Err(RibbonRefused::Conflicting { hold: to });
             }
             _ => {}
@@ -336,23 +324,12 @@ pub fn lay(path: &[PathSpan], holds: &[Hold]) -> Result<Lay, RibbonRefused> {
     let twists = resolved
         .windows(2)
         .filter_map(|w| match *w {
-            [(a, ra, from), (b, rb, to)] if from != to && b - a > here => Some(Twist {
-                from,
-                to,
-                angle: rb - ra,
-                length: b - a,
-            }),
+            [(a, ra, from), (b, rb, to)] if from != to && b - a > here => Some(Twist { from, to, angle: rb - ra, length: b - a }),
             _ => None,
         })
         .collect();
-    let mut lay = Lay {
-        path: path.to_vec(),
-        joints,
-        frames,
-        pins: resolved.iter().map(|&(at, roll, _)| (at, roll)).collect(),
-        bends: Vec::new(),
-        twists,
-    };
+    let mut lay =
+        Lay { path: path.to_vec(), joints, frames, pins: resolved.iter().map(|&(at, roll, _)| (at, roll)).collect(), bends: Vec::new(), twists };
     lay.bends = lay.arc_bends()?;
     Ok(lay)
 }
@@ -376,11 +353,7 @@ impl Lay {
         for w in self.pins.windows(2) {
             match *w {
                 [(a, ra), (b, rb)] if at <= b => {
-                    return if b > a {
-                        ra + (rb - ra) * (at - a) / (b - a)
-                    } else {
-                        rb
-                    };
+                    return if b > a { ra + (rb - ra) * (at - a) / (b - a) } else { rb };
                 }
                 _ => {}
             }
@@ -407,35 +380,16 @@ impl Lay {
         let at = from + (to - from) * f.clamp(0.0, 1.0);
         let (s, c) = solidcraft_math::det::sin_cos(self.roll(at));
         let normal = unit3(u * c + cross3(tangent, u) * s)?;
-        Some(Station {
-            at,
-            point,
-            tangent,
-            normal,
-            width: cross3(normal, tangent),
-        })
+        Some(Station { at, point, tangent, normal, width: cross3(normal, tangent) })
     }
 
     /// The ribbon's frame `at` mm along the path (held to the path's ends).
     #[must_use]
     pub fn station_at(&self, at: f64) -> Option<Station> {
         let last = self.path.len().checked_sub(1)?;
-        let span = self
-            .joints
-            .iter()
-            .skip(1)
-            .position(|&end| at <= end)
-            .unwrap_or(last)
-            .min(last);
+        let span = self.joints.iter().skip(1).position(|&end| at <= end).unwrap_or(last).min(last);
         let (from, to) = self.span_ends(span)?;
-        self.station(
-            span,
-            if to > from {
-                (at - from) / (to - from)
-            } else {
-                0.0
-            },
-        )
+        self.station(span, if to > from { (at - from) / (to - from) } else { 0.0 })
     }
 
     /// Stations along the path for a body whose section is carried between them by the path's
@@ -452,12 +406,7 @@ impl Lay {
         }
         let length = self.length();
         let mut marks: Vec<f64> = vec![0.0];
-        marks.extend(
-            self.pins
-                .iter()
-                .map(|&(at, _)| at)
-                .filter(|&at| at > 0.0 && at < length),
-        );
+        marks.extend(self.pins.iter().map(|&(at, _)| at).filter(|&at| at > 0.0 && at < length));
         marks.push(length);
         marks.dedup_by(|b, a| (*b - *a).abs() <= 1e-9 * length.max(1.0));
         let mut out = Vec::new();
@@ -482,8 +431,7 @@ impl Lay {
             let PathSpan::Arc { a, center, .. } = *seg else {
                 continue;
             };
-            let (point, tangent, u) =
-                frame_at(&self.path, &self.frames, span, 0.5).ok_or(RibbonRefused::Invalid)?;
+            let (point, tangent, u) = frame_at(&self.path, &self.frames, span, 0.5).ok_or(RibbonRefused::Invalid)?;
             let flat = roll_of(center - point, tangent, u).ok_or(RibbonRefused::Invalid)?;
             // The lean from the bend's plane: the roll's distance from the flat one, modulo a
             // half turn.
@@ -500,11 +448,7 @@ impl Lay {
             if flat + FRAC_PI_2 + first * PI <= hi {
                 edgewise = FRAC_PI_2;
             }
-            out.push(ArcBend {
-                span,
-                radius: len3(a - center),
-                edgewise,
-            });
+            out.push(ArcBend { span, radius: len3(a - center), edgewise });
         }
         Ok(out)
     }
@@ -524,20 +468,9 @@ mod tests {
         let center = Vec3::new(20.0, R, 0.0);
         let end = Vec3::new(20.0 + R, R, 0.0);
         vec![
-            PathSpan::Line {
-                a: Vec3::ZERO,
-                b: a,
-            },
-            PathSpan::Arc {
-                a,
-                center,
-                axis: Vec3::Z,
-                angle: FRAC_PI_2,
-            },
-            PathSpan::Line {
-                a: end,
-                b: end + Vec3::new(0.0, 20.0, 0.0),
-            },
+            PathSpan::Line { a: Vec3::ZERO, b: a },
+            PathSpan::Arc { a, center, axis: Vec3::Z, angle: FRAC_PI_2 },
+            PathSpan::Line { a: end, b: end + Vec3::new(0.0, 20.0, 0.0) },
         ]
     }
 
@@ -549,20 +482,7 @@ mod tests {
     fn a_ribbon_takes_a_corner_flat_when_its_face_looks_into_the_bend() {
         // The bend turns in XY: a face normal in XY (square to Z) bends the ribbon over its face.
         let path = corner();
-        let lay = lay(
-            &path,
-            &[
-                Hold::Joint {
-                    span: 0,
-                    normal: Vec3::Y,
-                },
-                Hold::Arc {
-                    span: 1,
-                    normal: None,
-                },
-            ],
-        )
-        .unwrap();
+        let lay = lay(&path, &[Hold::Joint { span: 0, normal: Vec3::Y }, Hold::Arc { span: 1, normal: None }]).unwrap();
         assert_eq!(lay.bends.len(), 1);
         assert!(close(lay.bends[0].edgewise, 0.0), "{:?}", lay.bends);
         assert!(close(lay.bends[0].radius, R));
@@ -576,74 +496,26 @@ mod tests {
     #[test]
     fn a_ribbon_standing_on_its_edge_through_a_corner_bends_edgewise() {
         let path = corner();
-        let on_edge = lay(
-            &path,
-            &[
-                Hold::Joint {
-                    span: 0,
-                    normal: Vec3::Z,
-                },
-                Hold::Arc {
-                    span: 1,
-                    normal: Some(Vec3::Z),
-                },
-            ],
-        )
-        .unwrap();
-        assert!(
-            close(on_edge.bends[0].edgewise, FRAC_PI_2),
-            "{:?}",
-            on_edge.bends
-        );
+        let on_edge = lay(&path, &[Hold::Joint { span: 0, normal: Vec3::Z }, Hold::Arc { span: 1, normal: Some(Vec3::Z) }]).unwrap();
+        assert!(close(on_edge.bends[0].edgewise, FRAC_PI_2), "{:?}", on_edge.bends);
         // Held halfway between Z and the bend's inward direction, it leans by 45°.
         let inward = Vec3::new(-FRAC_1_SQRT_2, FRAC_1_SQRT_2, 0.0);
-        let leaning = lay(
-            &path,
-            &[Hold::Arc {
-                span: 1,
-                normal: Some(Vec3::Z + inward),
-            }],
-        )
-        .unwrap();
-        assert!(
-            close(leaning.bends[0].edgewise, PI / 4.0),
-            "{:?}",
-            leaning.bends
-        );
+        let leaning = lay(&path, &[Hold::Arc { span: 1, normal: Some(Vec3::Z + inward) }]).unwrap();
+        assert!(close(leaning.bends[0].edgewise, PI / 4.0), "{:?}", leaning.bends);
     }
 
     #[test]
     fn twist_between_two_held_normals_is_spread_evenly() {
-        let path = vec![PathSpan::Line {
-            a: Vec3::ZERO,
-            b: Vec3::new(40.0, 0.0, 0.0),
-        }];
-        let lay = lay(
-            &path,
-            &[
-                Hold::Joint {
-                    span: 0,
-                    normal: Vec3::Z,
-                },
-                Hold::Joint {
-                    span: 1,
-                    normal: Vec3::Y,
-                },
-            ],
-        )
-        .unwrap();
+        let path = vec![PathSpan::Line { a: Vec3::ZERO, b: Vec3::new(40.0, 0.0, 0.0) }];
+        let lay = lay(&path, &[Hold::Joint { span: 0, normal: Vec3::Z }, Hold::Joint { span: 1, normal: Vec3::Y }]).unwrap();
         assert_eq!(lay.twists.len(), 1);
         let twist = lay.twists[0];
-        assert!(
-            close(twist.angle.abs(), FRAC_PI_2) && close(twist.length, 40.0),
-            "{twist:?}"
-        );
+        assert!(close(twist.angle.abs(), FRAC_PI_2) && close(twist.length, 40.0), "{twist:?}");
         // A quarter of the way, the face has turned a quarter of the twist.
         let quarter = lay.station(0, 0.25).unwrap();
         let turned = PI / 8.0;
         assert!(
-            close(quarter.normal.z, solidcraft_math::det::cos(turned))
-                && close(quarter.normal.y.abs(), solidcraft_math::det::sin(turned)),
+            close(quarter.normal.z, solidcraft_math::det::cos(turned)) && close(quarter.normal.y.abs(), solidcraft_math::det::sin(turned)),
             "{quarter:?}"
         );
         // 10° stations: 9 pieces and both ends.
@@ -658,37 +530,12 @@ mod tests {
     #[test]
     fn an_arc_turning_the_negative_way_lays_as_its_mirror_axis_does() {
         let end = Vec3::new(0.0, -1.0, 0.0) * R;
-        let line = PathSpan::Line {
-            a: end,
-            b: end + Vec3::new(-20.0, 0.0, 0.0),
-        };
-        let hold = [Hold::Joint {
-            span: 0,
-            normal: Vec3::Z,
-        }];
+        let line = PathSpan::Line { a: end, b: end + Vec3::new(-20.0, 0.0, 0.0) };
+        let hold = [Hold::Joint { span: 0, normal: Vec3::Z }];
         let start = Vec3::new(R, 0.0, 0.0);
-        let negative = [
-            PathSpan::Arc {
-                a: start,
-                center: Vec3::ZERO,
-                axis: Vec3::Z,
-                angle: -FRAC_PI_2,
-            },
-            line,
-        ];
-        let mirrored = [
-            PathSpan::Arc {
-                a: start,
-                center: Vec3::ZERO,
-                axis: Vec3::Z * -1.0,
-                angle: FRAC_PI_2,
-            },
-            line,
-        ];
-        let (a, b) = (
-            lay(&negative, &hold).unwrap(),
-            lay(&mirrored, &hold).unwrap(),
-        );
+        let negative = [PathSpan::Arc { a: start, center: Vec3::ZERO, axis: Vec3::Z, angle: -FRAC_PI_2 }, line];
+        let mirrored = [PathSpan::Arc { a: start, center: Vec3::ZERO, axis: Vec3::Z * -1.0, angle: FRAC_PI_2 }, line];
+        let (a, b) = (lay(&negative, &hold).unwrap(), lay(&mirrored, &hold).unwrap());
         let (sa, sb) = (a.station(1, 1.0).unwrap(), b.station(1, 1.0).unwrap());
         assert!(len3(sa.normal - sb.normal) < 1e-9, "{sa:?} {sb:?}");
         assert!(close(sa.tangent.x, -1.0), "{sa:?}");
@@ -697,19 +544,10 @@ mod tests {
     /// Two holds at one place: agreeing ones lay with no twist, disagreeing ones are refused.
     #[test]
     fn holds_at_one_place_must_agree() {
-        let path = [PathSpan::Line {
-            a: Vec3::ZERO,
-            b: Vec3::new(40.0, 0.0, 0.0),
-        }];
+        let path = [PathSpan::Line { a: Vec3::ZERO, b: Vec3::new(40.0, 0.0, 0.0) }];
         let at = |normal| Hold::Joint { span: 0, normal };
-        let end = Hold::Joint {
-            span: 1,
-            normal: Vec3::Y,
-        };
-        assert_eq!(
-            lay(&path, &[at(Vec3::Z), at(Vec3::Y), end]),
-            Err(RibbonRefused::Conflicting { hold: 1 })
-        );
+        let end = Hold::Joint { span: 1, normal: Vec3::Y };
+        assert_eq!(lay(&path, &[at(Vec3::Z), at(Vec3::Y), end]), Err(RibbonRefused::Conflicting { hold: 1 }));
         let agreeing = lay(&path, &[at(Vec3::Z), at(Vec3::Z * 2.0), end]).unwrap();
         assert_eq!(agreeing.twists.len(), 1, "{:?}", agreeing.twists);
     }
@@ -718,35 +556,8 @@ mod tests {
     fn a_ribbon_needs_a_hold_and_a_normal_across_the_path() {
         let path = corner();
         assert_eq!(lay(&path, &[]), Err(RibbonRefused::Unheld));
-        assert_eq!(
-            lay(
-                &path,
-                &[Hold::Joint {
-                    span: 0,
-                    normal: Vec3::X
-                }]
-            ),
-            Err(RibbonRefused::AlongPath { hold: 0 })
-        );
-        assert_eq!(
-            lay(
-                &path,
-                &[Hold::Arc {
-                    span: 0,
-                    normal: None
-                }]
-            ),
-            Err(RibbonRefused::Invalid)
-        );
-        assert_eq!(
-            lay(
-                &[],
-                &[Hold::Joint {
-                    span: 0,
-                    normal: Vec3::Z
-                }]
-            ),
-            Err(RibbonRefused::Invalid)
-        );
+        assert_eq!(lay(&path, &[Hold::Joint { span: 0, normal: Vec3::X }]), Err(RibbonRefused::AlongPath { hold: 0 }));
+        assert_eq!(lay(&path, &[Hold::Arc { span: 0, normal: None }]), Err(RibbonRefused::Invalid));
+        assert_eq!(lay(&[], &[Hold::Joint { span: 0, normal: Vec3::Z }]), Err(RibbonRefused::Invalid));
     }
 }

@@ -22,13 +22,7 @@ pub fn off_line(a: Vec2, along: Vec2, p: Vec2) -> f64 {
 #[allow(clippy::neg_cmp_op_on_partial_ord)] // `!(off <= tol)`: a NaN never passes as within
 pub fn spread_three(points: &[Vec2], tol: f64) -> Option<[usize; 3]> {
     let a = *points.first()?;
-    let farthest = |key: &dyn Fn(Vec2) -> f64| {
-        points
-            .iter()
-            .enumerate()
-            .max_by(|(_, p), (_, q)| key(**p).total_cmp(&key(**q)))
-            .map(|(i, _)| i)
-    };
+    let farthest = |key: &dyn Fn(Vec2) -> f64| points.iter().enumerate().max_by(|(_, p), (_, q)| key(**p).total_cmp(&key(**q))).map(|(i, _)| i);
     let b = farthest(&|p| p.dist(a))?;
     let along = (*points.get(b)? - a).normalized()?;
     let c = farthest(&|p| off_line(a, along, p).abs())?;
@@ -42,13 +36,7 @@ pub fn spread_three(points: &[Vec2], tol: f64) -> Option<[usize; 3]> {
 /// `None` when there are no points.
 #[must_use]
 pub fn line_ends(points: &[Vec2]) -> Option<[usize; 2]> {
-    let farthest_from = |from: Vec2| {
-        points
-            .iter()
-            .enumerate()
-            .max_by(|(_, p), (_, q)| p.dist(from).total_cmp(&q.dist(from)))
-            .map(|(i, _)| i)
-    };
+    let farthest_from = |from: Vec2| points.iter().enumerate().max_by(|(_, p), (_, q)| p.dist(from).total_cmp(&q.dist(from))).map(|(i, _)| i);
     let a = farthest_from(*points.first()?)?;
     let b = farthest_from(*points.get(a)?)?;
     Some([a, b])
@@ -59,17 +47,8 @@ pub fn line_ends(points: &[Vec2]) -> Option<[usize; 2]> {
 /// passes as on the circle.
 #[must_use]
 #[allow(clippy::neg_cmp_op_on_partial_ord)] // `!(off <= tol)`: a NaN never passes as on
-pub fn first_off_circle(
-    points: &[Vec2],
-    centre: Vec2,
-    radius: f64,
-    tol: f64,
-) -> Option<(usize, f64)> {
-    points
-        .iter()
-        .map(|p| (p.dist(centre) - radius).abs())
-        .enumerate()
-        .find(|(_, off)| !(*off <= tol))
+pub fn first_off_circle(points: &[Vec2], centre: Vec2, radius: f64, tol: f64) -> Option<(usize, f64)> {
+    points.iter().map(|p| (p.dist(centre) - radius).abs()).enumerate().find(|(_, off)| !(*off <= tol))
 }
 
 /// The line through `at` straight out from `centre`, reaching `half` either side of `at`, and the
@@ -114,10 +93,7 @@ mod tests {
     const TOL: f64 = 1e-6;
 
     fn on_circle(centre: Vec2, radius: f64, degrees: &[f64]) -> Vec<Vec2> {
-        degrees
-            .iter()
-            .map(|d| centre + Vec2::from_angle(d.to_radians()) * radius)
-            .collect()
+        degrees.iter().map(|d| centre + Vec2::from_angle(d.to_radians()) * radius).collect()
     }
 
     /// The left of a line is positive, its right negative, and a point on it is nothing.
@@ -136,11 +112,7 @@ mod tests {
         let mut square = on_circle(Vec2::ZERO, 25.0, &[0.0, 90.0, 180.0, 270.0]);
         assert_eq!(spread_three(&square, TOL), Some([0, 2, 3]));
         square[1] += Vec2::new(0.0, 0.1);
-        assert_eq!(
-            spread_three(&square, TOL),
-            Some([0, 2, 1]),
-            "the one moved farther out"
-        );
+        assert_eq!(spread_three(&square, TOL), Some([0, 2, 1]), "the one moved farther out");
         let fan = on_circle(Vec2::new(40.0, -12.5), 25.0, &[0.0, 5.0, 10.0]);
         assert_eq!(spread_three(&fan, TOL), Some([0, 2, 1]));
     }
@@ -148,43 +120,20 @@ mod tests {
     /// Points on one line, or all on one point, or none, have no three to make a circle.
     #[test]
     fn points_on_one_line_or_one_point_have_no_three() {
-        let line = [
-            Vec2::new(0.0, 0.0),
-            Vec2::new(10.0, 0.0),
-            Vec2::new(20.0, TOL / 2.0),
-            Vec2::new(30.0, 0.0),
-        ];
+        let line = [Vec2::new(0.0, 0.0), Vec2::new(10.0, 0.0), Vec2::new(20.0, TOL / 2.0), Vec2::new(30.0, 0.0)];
         assert_eq!(spread_three(&line, TOL), None);
         assert_eq!(spread_three(&[Vec2::new(3.0, 4.0); 3], TOL), None);
         assert_eq!(spread_three(&[], TOL), None);
-        let bent = [
-            Vec2::new(0.0, 0.0),
-            Vec2::new(10.0, 0.0),
-            Vec2::new(20.0, 2.0 * TOL),
-            Vec2::new(30.0, 0.0),
-        ];
-        assert_eq!(
-            spread_three(&bent, TOL),
-            Some([0, 3, 2]),
-            "just past the tolerance"
-        );
+        let bent = [Vec2::new(0.0, 0.0), Vec2::new(10.0, 0.0), Vec2::new(20.0, 2.0 * TOL), Vec2::new(30.0, 0.0)];
+        assert_eq!(spread_three(&bent, TOL), Some([0, 3, 2]), "just past the tolerance");
     }
 
     /// The ends of points on one line are found whatever order they come in, a middle point
     /// first included; one point is both ends, and no points have none.
     #[test]
     fn the_ends_of_points_on_one_line_are_found() {
-        let line = [
-            Vec2::new(20.0, 10.0),
-            Vec2::new(40.0, 20.0),
-            Vec2::new(0.0, 0.0),
-            Vec2::new(30.0, 15.0),
-        ];
-        assert_eq!(
-            line_ends(&line),
-            Some([2, 1]),
-            "a middle point listed first"
-        );
+        let line = [Vec2::new(20.0, 10.0), Vec2::new(40.0, 20.0), Vec2::new(0.0, 0.0), Vec2::new(30.0, 15.0)];
+        assert_eq!(line_ends(&line), Some([2, 1]), "a middle point listed first");
         assert_eq!(line_ends(&line[1..]), Some([1, 0]));
         assert_eq!(line_ends(&[Vec2::new(3.0, 4.0)]), Some([0, 0]));
         assert_eq!(line_ends(&[]), None);
@@ -198,15 +147,8 @@ mod tests {
         assert_eq!(first_off_circle(&points, Vec2::ZERO, 25.0, TOL), None);
         points[3] = Vec2::new(0.0, -25.5);
         points[2] = Vec2::new(-25.25, 0.0);
-        assert_eq!(
-            first_off_circle(&points, Vec2::ZERO, 25.0, TOL),
-            Some((2, 0.25))
-        );
-        assert_eq!(
-            first_off_circle(&[Vec2::new(26.0, 0.0)], Vec2::ZERO, 25.0, 1.0),
-            None,
-            "exactly tol off is on"
-        );
+        assert_eq!(first_off_circle(&points, Vec2::ZERO, 25.0, TOL), Some((2, 0.25)));
+        assert_eq!(first_off_circle(&[Vec2::new(26.0, 0.0)], Vec2::ZERO, 25.0, 1.0), None, "exactly tol off is on");
     }
 
     /// Nothing hostile passes: a point, centre, radius or tolerance that isn't finite is off, and a
@@ -218,35 +160,16 @@ mod tests {
             for i in 0..points.len() {
                 let mut moved = points.clone();
                 moved[i] = Vec2::new(bad, moved[i].y);
-                assert!(
-                    first_off_circle(&moved, Vec2::ZERO, 25.0, TOL).is_some(),
-                    "{bad} at {i}"
-                );
+                assert!(first_off_circle(&moved, Vec2::ZERO, 25.0, TOL).is_some(), "{bad} at {i}");
             }
-            assert!(
-                first_off_circle(&points, Vec2::new(bad, 0.0), 25.0, TOL).is_some(),
-                "centre {bad}"
-            );
-            assert!(
-                first_off_circle(&points, Vec2::ZERO, bad, TOL).is_some(),
-                "radius {bad}"
-            );
+            assert!(first_off_circle(&points, Vec2::new(bad, 0.0), 25.0, TOL).is_some(), "centre {bad}");
+            assert!(first_off_circle(&points, Vec2::ZERO, bad, TOL).is_some(), "radius {bad}");
             let mut first = points.clone();
             first[1] = Vec2::new(bad, 0.0);
-            assert_eq!(
-                spread_three(&[points[0], first[1], points[2]], TOL),
-                None,
-                "far point {bad}"
-            );
+            assert_eq!(spread_three(&[points[0], first[1], points[2]], TOL), None, "far point {bad}");
         }
-        assert!(
-            first_off_circle(&points, Vec2::ZERO, 25.0, f64::NAN).is_some(),
-            "a NaN tolerance accepts nothing"
-        );
-        assert!(
-            spread_three(&points, f64::NAN).is_some(),
-            "a NaN tolerance never calls points a line"
-        );
+        assert!(first_off_circle(&points, Vec2::ZERO, 25.0, f64::NAN).is_some(), "a NaN tolerance accepts nothing");
+        assert!(spread_three(&points, f64::NAN).is_some(), "a NaN tolerance never calls points a line");
     }
 
     /// The radial line runs through the point along the radius, `half` each way, and its angle is
@@ -255,16 +178,10 @@ mod tests {
     fn a_radial_line_runs_straight_out_through_its_point() {
         let centre = Vec2::new(10.0, 5.0);
         let ([a, b], angle) = radial_through(centre, Vec2::new(10.0, 25.0), 3.0).unwrap();
-        assert!(
-            a.dist(Vec2::new(10.0, 22.0)) < 1e-12 && b.dist(Vec2::new(10.0, 28.0)) < 1e-12,
-            "{a:?} {b:?}"
-        );
+        assert!(a.dist(Vec2::new(10.0, 22.0)) < 1e-12 && b.dist(Vec2::new(10.0, 28.0)) < 1e-12, "{a:?} {b:?}");
         assert!((angle - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
         let ([a, b], angle) = radial_through(centre, Vec2::new(7.0, 1.0), 2.5).unwrap();
-        assert!(
-            a.dist(Vec2::new(8.5, 3.0)) < 1e-12 && b.dist(Vec2::new(5.5, -1.0)) < 1e-12,
-            "{a:?} {b:?}"
-        );
+        assert!(a.dist(Vec2::new(8.5, 3.0)) < 1e-12 && b.dist(Vec2::new(5.5, -1.0)) < 1e-12, "{a:?} {b:?}");
         assert!((angle - crate::det::atan2(-4.0, -3.0)).abs() < 1e-12);
         assert_eq!(radial_through(centre, centre, 1.0), None);
         for bad in [f64::NAN, f64::INFINITY] {
@@ -282,14 +199,8 @@ mod tests {
         // A stroke 5 long, its way (0.6, 0.8).
         let (from, end) = (Vec2::new(1.0, 1.0), Vec2::new(4.0, 5.0));
         assert!((along(from, end, Vec2::new(3.0, 4.0)).unwrap() - 5.0).abs() < 1e-12);
-        assert!(
-            along(from, end, Vec2::new(4.0, -3.0)).unwrap().abs() < 1e-12,
-            "across"
-        );
-        assert!(
-            (along(from, end, Vec2::new(-0.6, -0.8)).unwrap() + 1.0).abs() < 1e-12,
-            "back"
-        );
+        assert!(along(from, end, Vec2::new(4.0, -3.0)).unwrap().abs() < 1e-12, "across");
+        assert!((along(from, end, Vec2::new(-0.6, -0.8)).unwrap() + 1.0).abs() < 1e-12, "back");
         let moved = moved_along(from, end, 10.0).unwrap();
         assert!(moved.dist(Vec2::new(10.0, 13.0)) < 1e-12, "{moved:?}");
         let back = moved_along(from, end, -5.0).unwrap();

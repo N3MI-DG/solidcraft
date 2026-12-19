@@ -205,7 +205,10 @@ fn an_unenclosed_spline_shell_is_decided_by_its_shared_volume() {
     use solidcraft_kernel::FaceKind;
     let kinds = solidcraft_kernel::face_kinds(shell_body);
     assert!(
-        kinds.iter().any(|k| !matches!(k, FaceKind::Plane | FaceKind::PlaneThrough | FaceKind::Cylinder | FaceKind::Cone | FaceKind::Sphere | FaceKind::Torus)),
+        kinds.iter().any(|k| !matches!(
+            k,
+            FaceKind::Plane | FaceKind::PlaneThrough | FaceKind::Cylinder | FaceKind::Cone | FaceKind::Sphere | FaceKind::Torus
+        )),
         "{kinds:?}"
     );
 

@@ -11,11 +11,11 @@ use std::collections::BTreeMap;
 /// `form_cage::pull` and `form_clearance`).
 pub use solidcraft_geom::form_services::unported;
 
+pub use solidcraft_geom::form_services::form_clearance::{Answer, Clearance, FormCage, MAX_LOOKS, Raises, Want, Why};
 pub use solidcraft_geom::form_services::form_pull::{
     Aim, Landing, MAX_OFFSET, Probe, Side, Start, crosses_target, first_guess, land, largest_move, lever, line_probes, line_start, point_normals,
     raise_ways, raised, sheet_line_start, side_probe, signed_distance, way_between,
 };
-pub use solidcraft_geom::form_services::form_clearance::{Answer, Clearance, FormCage, MAX_LOOKS, Raises, Want, Why};
 
 /// Where an edit that sends `vertex` to `to` (in the Form's frame) puts it and the points that
 /// follow it: its symmetry partners, as [`Symmetry::constrain`] places them, so whatever symmetry

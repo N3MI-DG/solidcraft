@@ -6,7 +6,6 @@
 //! per frame. With Shift every end takes the dragged end's length. Lengths are paper millimetres
 //! past the rim or the joined point, as the record keeps them; where the ends are drawn is the
 //! engine's ([`CentreState`]).
-use solidcraft_math::circle_points::{along, moved_along};
 use egui::{CursorIcon, PointerButton, Pos2, Rect, Stroke, StrokeKind, vec2};
 use serde_json::json;
 use solidcraft_engine::{
@@ -18,6 +17,7 @@ use solidcraft_engine::{
     geom::paper::{MAX_SIDE_MM, ObjectKind},
 };
 use solidcraft_kernel::api::Vec2;
+use solidcraft_math::circle_points::{along, moved_along};
 use solidcraft_theme::Tokens;
 
 use super::OnScreen;
