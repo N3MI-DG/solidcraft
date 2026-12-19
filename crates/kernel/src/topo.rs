@@ -703,6 +703,17 @@ pub struct CylinderFace {
     pub internal: bool,
 }
 
+/// Where a thread on a body's cylinder `cyl` ([`cylinder_face_at`]) starts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CylinderStart {
+    /// Round the axis: the y axis of the frame the cylinder was built on, square to the axis.
+    pub across: Vec3,
+    /// Along the axis: the frame's own axis, the way the cylinder was built, points against
+    /// `cyl.axis`. [`cylinder_face_at`] reads every cylinder with its axis pointing one way, so a
+    /// part turned end over end reads its cylinder the other way round.
+    pub reversed: bool,
+}
+
 /// A face's cylinder (its axis pointing the one way for every face of that cylinder), if it
 /// lies on one.
 fn cylinder_of(faces: &Faces, face: usize) -> Option<(UnitVec3, Vec3, f64, bool)> {
@@ -769,6 +780,72 @@ pub fn cylinder_face(b: &Body, _mesh: &Mesh, face: usize) -> Option<CylinderFace
         _ => return None,
     };
     cylinder_extent(b, face, axis, origin, radius, internal)
+}
+
+/// Where a thread on `cyl`, the cylinder `b` has at `p` ([`cylinder_face_at`]), starts: round the
+/// axis on the y axis of the frame the cylinder was built on, and along it from the end that
+/// frame's axis starts at. A cylinder's record frame has its x axis where the circle it was made
+/// from starts, and so its seam: that circle's plane turned by the angle `seam` gives for the face
+/// (by its index in `b`), [`crate::SEAM_ANGLE`] for a cylinder primitive, 0 for a circle starting on its
+/// plane's x axis. Turned back by it ([`y_turned_back`]), it is the frame of
+/// that plane again, exactly across its y axis when it lies on the world axes. It moves and turns
+/// with the body: a thread started from it lands at the same place on the part however the part is
+/// placed (#16875). The face is the nearest face of `cyl`'s cylinder (its radius, on its axis) by
+/// exact distance, within the reach [`cylinder_face_at`] takes (5 % of the body's size), so
+/// another cylinder of the same radius that meets it at an edge is never taken. `None` for a mesh
+/// body, where no such cylinder of the record lies (one held as a spline, or by another kernel),
+/// or where `seam` does not know the face's.
+pub fn cylinder_start_at(b: &Body, p: Vec3, cyl: &CylinderFace, seam: impl Fn(usize) -> Option<f64>) -> Option<CylinderStart> {
+    if b.is_mesh() {
+        return None;
+    }
+    let (point, axis) = (<[f64; 3]>::from(cyl.axis_point), <[f64; 3]>::from(*cyl.axis));
+    // Off the axis by more than a rounding: another cylinder.
+    let off_axis = (b.size() * 1e-6).max(1e-9);
+    let near = b.faces_within(p, b.size() * 0.05).ok()?;
+    let brep = b.scx().ok()?;
+    let (_, face, x, y, reversed) = near
+        .into_iter()
+        .filter_map(|(face, d)| match brep.face(b.face_id(face).ok()?)?.surface() {
+            scx_surface::Surface::Cylinder(c) if (c.radius().mm() - cyl.radius).abs() <= 1e-9 * (1.0 + cyl.radius) => {
+                let fr = c.frame();
+                let arr = |v: &scx_num::vector3d::Vec3| [v.x, v.y, v.z];
+                let (o, fx, fy) = (fr.origin(), arr(&fr.x()), arr(&fr.y()));
+                let reversed = frame_on_axis([o.x, o.y, o.z], fx, fy, point, axis, off_axis)?;
+                Some((d, face, fx, fy, reversed))
+            }
+            _ => None,
+        })
+        .min_by(|a, c| a.0.total_cmp(&c.0))?;
+    let across = y_turned_back(x, y, seam(face)?);
+    Some(CylinderStart { across: Vec3::from(across), reversed })
+}
+
+/// The y axis of the frame that, turned by the angle `u` about its normal, gives the unit frame
+/// `x`, `y`: `sin u x + cos u y` (main's `cad_geom::cylinder::y_turned_back`). A frame turned from
+/// the axes `a`, `b` is `x = cos u a + sin u b`, `y = -sin u a + cos u b`; turned back with the
+/// same `sin u` and `cos u`, the terms that cancel are the same floating-point products, so a frame
+/// turned from world axes comes back to them exactly across them, and within a rounding of unit
+/// length along them.
+fn y_turned_back(x: [f64; 3], y: [f64; 3], u: f64) -> [f64; 3] {
+    let (s, c) = solidcraft_math::det::sin_cos(u);
+    std::array::from_fn(|i| x[i] * s + y[i] * c)
+}
+
+/// Whether the cylinder built on the unit frame `origin`, `x`, `y` (its axis `x × y`) lies on the
+/// line through `point` along the unit `axis`, and which way its own axis points along that line:
+/// `Some(false)` along `axis`, `Some(true)` against it. `None` when its axis is turned off the
+/// line's (by more than about 4.5e-5 rad), or its origin lies further than `off` from the line
+/// (main's `cad_geom::cylinder::frame_on_axis`).
+fn frame_on_axis(origin: [f64; 3], x: [f64; 3], y: [f64; 3], point: [f64; 3], axis: [f64; 3], off: f64) -> Option<bool> {
+    use solidcraft_math::vector::{cross, dot, length_squared};
+    let along = dot(cross(x, y), axis);
+    let o: [f64; 3] = std::array::from_fn(|i| origin[i] - point[i]);
+    let on_axis = dot(o, axis);
+    let across: [f64; 3] = std::array::from_fn(|i| o[i] - axis[i] * on_axis);
+    // Not finite: not on it.
+    let on = along.abs() >= 1.0 - 1e-9 && length_squared(across) <= off * off;
+    on.then_some(along < 0.0)
 }
 
 /// A cylindrical face's extent and side from its exact B-rep, without tessellation.
@@ -928,4 +1005,59 @@ fn cylinder_extent(b: &Body, face: usize, axis: UnitVec3, ap: Vec3, r: f64, inte
         Err(_) => return None,
     };
     (lo.is_finite() && hi.is_finite()).then_some(CylinderFace { axis_point: ap, axis, radius: r, start: lo, end: hi, internal })
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::{frame_on_axis, y_turned_back};
+    use solidcraft_math::vector::scaled;
+
+    fn add(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+        std::array::from_fn(|i| a[i] + b[i])
+    }
+
+    const Z: [f64; 3] = [0.0, 0.0, 1.0];
+
+    #[test]
+    fn a_frame_turned_from_world_axes_turns_back_onto_them_exactly() {
+        let u = 0.6131;
+        let (s, c) = solidcraft_math::det::sin_cos(u);
+        // the plane's axes `a`, `b`, and the frame turned by `u` from them, as a cylinder's frame
+        // is built: y comes back with no rounding across it
+        for (a, b) in [
+            ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+            ([-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+            ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0]),
+            ([1.0, 0.0, 0.0], [0.0, -1.0, 0.0]),
+        ] {
+            let x = add(scaled(a, c), scaled(b, s));
+            let y = add(scaled(a, -s), scaled(b, c));
+            let back = y_turned_back(x, y, u);
+            for (got, want) in back.into_iter().zip(b) {
+                if want == 0.0 {
+                    assert_eq!(got, 0.0, "{a:?} {b:?}: {back:?}");
+                } else {
+                    assert!((got - want).abs() <= f64::EPSILON, "{a:?} {b:?}: {back:?}");
+                }
+            }
+        }
+        // a frame off the world axes turns back within a rounding of its plane's y
+        let (a, b) = ([0.6, 0.8, 0.0], [0.0, 0.0, 1.0]);
+        let back = y_turned_back(add(scaled(a, c), scaled(b, s)), add(scaled(a, -s), scaled(b, c)), u);
+        assert!(back.into_iter().zip(b).all(|(p, q)| (p - q).abs() <= 1e-15), "{back:?}");
+    }
+
+    #[test]
+    fn a_frame_on_the_axis_says_which_way_its_own_axis_points() {
+        let (x, y) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        let point = [2.0, 3.0, -7.0];
+        // on the line through `point` along z: its axis x × y along z, y × x against it
+        assert_eq!(frame_on_axis([2.0, 3.0, 5.0], x, y, point, Z, 1e-9), Some(false));
+        assert_eq!(frame_on_axis([2.0, 3.0, 5.0], y, x, point, Z, 1e-9), Some(true));
+        // beside the line, or its axis (z × y = -x) square to it
+        assert_eq!(frame_on_axis([2.0, 3.1, 5.0], x, y, point, Z, 1e-9), None);
+        assert_eq!(frame_on_axis([2.0, 3.0, 5.0], Z, y, point, Z, 1e-9), None);
+        // within `off` of the line
+        assert_eq!(frame_on_axis([2.0, 3.0 + 1e-7, 5.0], x, y, point, Z, 1e-6), Some(false));
+    }
 }

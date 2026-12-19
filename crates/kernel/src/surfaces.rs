@@ -1689,6 +1689,20 @@ pub fn loft_sheet_space_with_rails_legacy_sides(
     lofted_sheet_space(sections, Some(joins), rails, fit, false)
 }
 
+/// Whether a section of a loft through 3D sketch curves ([`loft_sheet_space_with_rails`]) is
+/// closed: a planar one whose ends meet at the sketch chain's join tolerance
+/// ([`loft_section_closed`]), a 3D one whose path ends within 1e-6 mm of where it starts. A
+/// section with no curves, or a path that does not read, is not.
+#[must_use]
+pub fn space_loft_section_closed(sec: &SpaceLoftSection) -> bool {
+    match sec {
+        SpaceLoftSection::Planar { segs, .. } => !segs.is_empty() && loft_section_closed(segs),
+        SpaceLoftSection::Space(path) => {
+            path.segs_by_piece().ok().and_then(|segs| Some(segs.first()?.0.start().dist(segs.last()?.0.end()) <= 1e-6)).unwrap_or(false)
+        }
+    }
+}
+
 /// Whether the ends of an ordered planar section meet, at the sketch chain's join tolerance.
 /// This distinguishes a loop from an open chain; it does not validate the section.
 #[must_use]

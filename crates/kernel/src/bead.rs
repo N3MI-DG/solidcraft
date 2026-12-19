@@ -183,6 +183,28 @@ pub fn angle(body: &Body, edge: usize, faces: Option<[usize; 2]>) -> Result<f64>
     crate::scx::with_cx(|cx| scx_weld::pair_angle(brep, e, pair, cx)).map_err(|e| joint_error(&e))
 }
 
+/// The least and the greatest angle between the two faces a bead on edge `edge` of `body` lies
+/// between, along the whole edge, each with where it is read; faces as [`angle`]'s (main: read
+/// at stations along the edge, #24180 W20).
+///
+/// # Errors
+/// Unported: scx's weld joints (`scx_weld::pair_angle`) read the angle at the edge's middle only.
+pub fn angle_range(body: &Body, edge: usize, faces: Option<[usize; 2]>) -> Result<AngleRange> {
+    let _ = (body, edge, faces);
+    Err(unported(Gap::Helper, format!("{WHAT}: the least and greatest angle along a joint (scx_weld reads it at the middle only)")).into())
+}
+
+/// The stretches of `run`'s edge of `body` a bead of the run's size and profile `face` builds
+/// along when it stops where the angle between its faces passes `max_angle` (radians) or a toe
+/// runs off its face (main: a fillet weld round a tube on a tube stops there, #24180 W20).
+///
+/// # Errors
+/// Unported: scx's weld has no stretches a bead stops at.
+pub fn run_stretches(body: &Body, run: &Run, face: BeadFace, max_angle: f64) -> Result<Vec<BeadStretch>> {
+    let _ = (body, run, face, max_angle);
+    Err(unported(Gap::Helper, format!("{WHAT}: where a bead stops past an angle or where a toe leaves its face (scx_weld has no stops)")).into())
+}
+
 fn beads_error(e: &scx_weld::BeadsError) -> KernelError {
     use scx_weld::{BeadError, BeadsError};
     match e {
@@ -212,13 +234,19 @@ fn beads_error(e: &scx_weld::BeadsError) -> KernelError {
 
 /// One weld's beads along `runs` of `body`, as one body (`scx_weld::beads`): profile `face`
 /// (a sagitta `> 0` convex, `< 0` concave, `0` flat; [`BeadFace`]), along `spans` of each edge (fractions of its length;
-/// none: the whole edge) with `ends` at each span's ends. `body` is left as it was.
+/// none: the whole edge) with `ends` at each span's ends, each run's bead only within its
+/// stretches in `within` (one per run, or none; `None`: the whole edge; main's #24180 W20).
+/// `body` is left as it was.
 ///
 /// # Errors
+/// Unported for a run with stretches in `within` (scx_weld has no stops);
 /// [`KernelError::Invalid`] for runs, sizes or spans the bead cannot take;
 /// [`KernelError::TooLarge`] for a size past its faces (naming the size that fits); scx's other
 /// refusals.
-pub fn weld(body: &Body, runs: &[Run], face: BeadFace, spans: &[[f64; 2]], ends: [End; 2]) -> Result<Body> {
+pub fn weld(body: &Body, runs: &[Run], face: BeadFace, spans: &[[f64; 2]], within: &[Option<Vec<[f64; 2]>>], ends: [End; 2]) -> Result<Body> {
+    if within.iter().any(Option::is_some) {
+        return Err(unported(Gap::Helper, format!("{WHAT}: a bead within stretches of its edge (scx_weld has no stops)")).into());
+    }
     let brep = brep_of(body)?;
     let sagitta = face.one_sagitta()?;
     let ok = |l: f64| l.is_finite() && l > 0.0 && l <= MAX_SIZE;
@@ -353,6 +381,61 @@ pub struct MeetRead {
     /// Every joint found, in the joints' order: its ends and its length, as
     /// [`MeetRead::ends`] and [`MeetRead::length`] give the first's.
     pub each: Vec<JointRead>,
+    /// The least and the greatest angle between the faces over all the joints (main: read at
+    /// stations along each). A joint whose angle is not read at every station adds nothing; the
+    /// first joint's middle angle is always within it. scx reads the angle at the middle only,
+    /// so it is that angle, at the middle.
+    pub range: AngleRange,
+}
+
+/// The least and the greatest angle (radians) between a joint's two faces along it, each with
+/// the point it is read at (#24180 W20).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AngleRange {
+    /// The least angle and where it is read.
+    pub least: (f64, [f64; 3]),
+    /// The greatest angle and where it is read.
+    pub most: (f64, [f64; 3]),
+}
+
+/// Why a fillet weld's bead stops short of its edge's end (#24180 W20).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum StopCause {
+    /// The faces open past the weld's limit (135 degrees round a tube on a tube).
+    Angle,
+    /// A toe at the weld's legs runs off its face, the faces still within the limit.
+    LegOffFace,
+}
+
+/// Where a bead's stretch stops short of its edge's end, and why (#24180 W20).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BeadStop {
+    /// The angle (radians) between the faces at the stop, read on the stretch's side of it.
+    pub angle: f64,
+    /// Why the bead stops there.
+    pub cause: StopCause,
+}
+
+/// A stretch of an edge a bead may run on ([`run_stretches`]), and its stops (#24180 W20).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BeadStretch {
+    /// `[from, to]` fractions of the edge's length from its start, as [`weld`]'s spans.
+    pub span: [f64; 2],
+    /// The stop at each end; none at an end of the edge itself.
+    pub stops: [Option<BeadStop>; 2],
+}
+
+/// Where a bead of [`weld_among`] stops short on one of its joints (#24180 W20).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlacedStop {
+    /// The placed joint's index in the call's `joints`.
+    pub placed: usize,
+    /// Where the bead stops, as a fraction of the length of the joint it stops on, from its
+    /// start; `None` where the faces open past the limit all along that joint.
+    pub at: Option<f64>,
+    /// The angle there and why the bead stops.
+    pub stop: BeadStop,
 }
 
 /// One joint of a [`Meet`] as [`meet_read`] reads it (`scx_weld::JointRead`).
@@ -432,6 +515,7 @@ pub fn meet_read(parts: &[&Body], meet: &Meet) -> Result<Option<MeetRead>> {
         length: read.length,
         joints: read.joints,
         each: read.each.iter().map(|j| JointRead { ends: j.ends.map(p), length: j.length }).collect(),
+        range: AngleRange { least: (read.angle, [m.x, m.y, m.z]), most: (read.angle, [m.x, m.y, m.z]) },
     }))
 }
 
@@ -484,11 +568,24 @@ fn crown_of(sagitta: f64) -> scx_weld::Crown {
 /// One weld's beads among the separate `parts`, as one body (`scx_weld::beads`): edges of one
 /// part ([`Placed::Run`]) and joints between two parts' faces found from the parts
 /// ([`Placed::Meet`], each joint `scx_weld::joints_between` finds), the parts named by their
-/// places in `parts`; `face`, `spans` and `ends` as [`weld`]'s. Every part is left as it was.
+/// places in `parts`; `face`, `spans` and `ends` as [`weld`]'s. Main stops each joint with a
+/// limit in `stops` (one per joint, or none) where its faces open past it, and gives where; scx's
+/// weld has no stops, so none are given. Every part is left as it was.
 ///
 /// # Errors
-/// As [`weld`]'s, for each joint; a mesh part; a meet whose faces meet along no edge.
-pub fn weld_among(parts: &[&Body], joints: &[Placed], face: BeadFace, spans: &[[f64; 2]], ends: [End; 2]) -> Result<Body> {
+/// As [`weld`]'s, for each joint; a mesh part; a meet whose faces meet along no edge; unported
+/// for a joint with a limit in `stops`.
+pub fn weld_among(
+    parts: &[&Body],
+    joints: &[Placed],
+    face: BeadFace,
+    spans: &[[f64; 2]],
+    ends: [End; 2],
+    stops: &[Option<f64>],
+) -> Result<(Body, Vec<PlacedStop>)> {
+    if stops.iter().any(Option::is_some) {
+        return Err(unported(Gap::Helper, format!("{WHAT}: joints that stop past an angle (scx_weld has no stops)")).into());
+    }
     let breps = breps_of(parts)?;
     let sagitta = face.one_sagitta()?;
     let ok = |l: f64| l.is_finite() && l > 0.0 && l <= MAX_SIZE;
@@ -520,7 +617,7 @@ pub fn weld_among(parts: &[&Body], joints: &[Placed], face: BeadFace, spans: &[[
                 .ok_or_else(|| KernelError::Failed(format!("{WHAT}: joining the weld's beads gave no body")))?,
         });
     }
-    made.ok_or_else(|| KernelError::Failed(format!("{WHAT}: scx made no bead")))
+    made.map(|body| (body, Vec::new())).ok_or_else(|| KernelError::Failed(format!("{WHAT}: scx made no bead")))
 }
 
 /// The scx joints of `joints` among `parts` for beads of profile `crown` ([`weld_among`],

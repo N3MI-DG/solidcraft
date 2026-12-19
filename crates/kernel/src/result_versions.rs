@@ -110,6 +110,13 @@ pub fn mark_family(family: Family) {
     let _ = family;
 }
 
+/// Marks `used` on this thread (main: the families work on a helper thread used, so the
+/// evaluation that handed it the work names them too). Nothing to keep: [`take_used`] gives every
+/// family, as the adapter does not mark them per operation (module notes).
+pub fn mark_used(used: Used) {
+    let _ = used;
+}
+
 /// `used` with this build's number for each family: what a saved result keeps as its tag.
 #[must_use]
 pub fn tag(used: Used) -> Vec<(&'static str, u32)> {

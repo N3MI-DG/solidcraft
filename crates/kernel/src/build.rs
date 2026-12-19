@@ -546,7 +546,7 @@ pub fn box_solid(a: Vec3, b: Vec3) -> Result<Body> {
 }
 
 /// Where primitives start their circles (radians from the frame's x axis).
-pub(crate) const SEAM_ANGLE: f64 = 0.6131;
+pub const SEAM_ANGLE: f64 = 0.6131;
 
 /// Cylinder with base centre `base`, axis direction `axis`, radius and height.
 pub fn cylinder(base: Vec3, axis: Vec3, radius: f64, height: f64) -> Result<Body> {

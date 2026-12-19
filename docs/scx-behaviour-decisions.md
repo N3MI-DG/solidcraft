@@ -678,3 +678,8 @@ Each entry says:
 - **Why:** Brett (#34569): on a part with many alike edges the user cannot tell from coordinates which corner, rim or round failed.
 - **Decided:** Brett, 2026-12-17.
 - **Status:** branch `scx/failure-point-marker`.
+
+### 87. Chamfers have one way: no "as before" knife-edge chamfer (main #33301, c16)
+- **Now:** main (repin c16, `bbb1e5b47b`) builds a chamfer at a knife edge (two faces tangent along it, folded back on each other) by the ball for designs saved before chamfer sizes were measured exactly (`ChamferMeasure::as_before`, `kernel::chamfers_as_before_scope`), and with the sizes asked for new ones. The port keeps the scope but it changes nothing: scx's chamfer is the one chamfer, for every design (developmental: no legacy modes).
+- **Decided:** the c16 catch-up merge agent, under Brett's no-legacy-modes ruling; for the coordinator to confirm or overrule.
+- **Status:** branch `catchup-bbb1e5b47b`; main's knife-edge chamfer tests are on the c16 watch list.

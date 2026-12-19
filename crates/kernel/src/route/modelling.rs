@@ -598,6 +598,20 @@ pub fn draft(b: &Body, faces: &[Vec3], neutral: &Plane, pull: Vec3, angle: f64) 
     checked("draft", held_one(b, OpKind::Draft, |k, o| k.draft(o.h, faces, neutral, pull, angle)))
 }
 
+/// [`draft`] of the faces given by their numbers in `b`'s face order, as a feature that sorts
+/// the faces itself has them (Parting Draft): the faces drafted are exactly these. Another
+/// kernel takes faces by point only, so a body it holds is not drafted this way.
+///
+/// # Errors
+/// A face number past the body's faces; the kernel's refusal (a face it cannot tilt); a body
+/// another kernel holds (unported).
+pub fn draft_faces(b: &Body, faces: &[usize], neutral: &Plane, pull: Vec3, angle: f64) -> Result<Body> {
+    if held_by_scx(b) {
+        return checked("draft", crate::polyhedron::draft_faces(b, faces, neutral, pull, angle));
+    }
+    Err(super::unported(crate::scx::gaps::Gap::Offsets, "a draft of faces by number on a body another kernel holds"))
+}
+
 /// Split the given faces (indices in `body`'s face order) where the tool meets them, with the
 /// body face each face of the result came from (in face order). The solid is unchanged; the
 /// result's history is over `[body]`.

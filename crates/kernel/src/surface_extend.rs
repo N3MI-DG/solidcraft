@@ -116,6 +116,33 @@ pub fn extend_surface(body: &Body, at: &[Vec3], opts: &ExtendOptions) -> Result<
     extend_meeting(body, at, opts).map(|(out, _)| out)
 }
 
+/// What a caller may want to say about a surface extension that built ([`extend_surface_noted`]).
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum ExtendNote {
+    /// The distance is met at the middle of the side the edge runs along only, not all along the
+    /// edge (main: the edge's offset across the surface could not be built at that distance, so
+    /// the surface grew past the side by one step).
+    MiddleOnly {
+        /// The picked point of the edge.
+        at: Vec3,
+        /// The longest distance the offset is built to, where the kernel names one.
+        uniform_up_to: Option<f64>,
+        /// Why the offset across the surface was not built, in the kernel's words.
+        why: String,
+    },
+}
+
+/// [`extend_surface`], with what the caller may want to say about the extension (main: a distance
+/// met at the side's middle only, where it could not be met all along the edge). scx's extension
+/// tells nothing of the kind about what it built, so there is nothing to note.
+///
+/// # Errors
+/// Those of [`extend_surface`].
+pub fn extend_surface_noted(body: &Body, at: &[Vec3], opts: &ExtendOptions) -> Result<(Body, Vec<ExtendNote>)> {
+    Ok((extend_surface(body, at, opts)?, Vec::new()))
+}
+
 /// [`extend_surface`], and the faces of the target body whose surfaces, extended, cut the
 /// extension (up to a whole body smaller than the extension, [`past_the_body`]; none otherwise).
 fn extend_meeting(body: &Body, at: &[Vec3], opts: &ExtendOptions) -> Result<(Body, Vec<usize>)> {

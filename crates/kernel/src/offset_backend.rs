@@ -359,6 +359,21 @@ pub(crate) fn offset_solid(b: &Body, distance: f64, round: bool) -> Result<Body>
 /// [`crate::draft`] on scx: the faces under the points `at` tilted by `angle` about their lines
 /// on `neutral`, leaning in going along `pull`; the faces around them extended or trimmed.
 pub(crate) fn draft(b: &Body, at: &[Vec3], neutral: &solidcraft_values::Plane, pull: Vec3, angle: f64) -> Result<Body> {
+    draft_of(b, Draft::At(at), neutral, pull, angle)
+}
+
+/// Which faces [`draft`] tilts.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Draft<'a> {
+    /// The faces at these points ([`picked`]).
+    At(&'a [Vec3]),
+    /// The faces with these numbers in the body's face order, as a feature that sorts the faces
+    /// itself has them (Parting Draft): each once, so the faces drafted are exactly these.
+    Numbered(&'a [usize]),
+}
+
+/// [`draft`] of the faces `faces` names.
+pub(crate) fn draft_of(b: &Body, faces: Draft<'_>, neutral: &solidcraft_values::Plane, pull: Vec3, angle: f64) -> Result<Body> {
     // A draft of 0° tilts nothing: refused as an angle a draft doesn't take, as 90° is (main's rule).
     if !angle.is_finite() || angle == 0.0 || angle.abs() >= std::f64::consts::FRAC_PI_2 - 1e-3 {
         return Err(KernelError::Invalid("draft angle must be between −90° and 90°, and not 0°".into()));
@@ -372,7 +387,21 @@ pub(crate) fn draft(b: &Body, at: &[Vec3], neutral: &solidcraft_values::Plane, p
         return Err(KernelError::Failed("the neutral plane is parallel to the pull direction".into()));
     }
     b.require_brep("draft")?;
-    let chosen = ids(b, &picked(b, at)?)?;
+    let chosen = match faces {
+        Draft::At(at) => ids(b, &picked(b, at)?)?,
+        Draft::Numbered(faces) => {
+            if let Some(f) = faces.iter().find(|&&f| f >= b.face_count()) {
+                return Err(KernelError::Invalid(format!("draft: the body has no face {f}")));
+            }
+            let mut input: Vec<usize> = Vec::with_capacity(faces.len());
+            for &f in faces {
+                if !input.contains(&f) {
+                    input.push(f);
+                }
+            }
+            ids(b, &input)?
+        }
+    };
     let plane = scx_surface::Plane::new(frame);
     // scx_offset's draft carries the blends on the drafted faces (made again on the drafted
     // faces' new edges); with none beside them it is scx_local's draft, to the bit (PF2679).

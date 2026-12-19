@@ -1048,6 +1048,47 @@ fn analytic_of(s: &FaceSurface) -> Option<Analytic> {
     })
 }
 
+/// How many faces of `b` hold their surface by its definition as a sweep: a modelled thread's
+/// flanks, and the exact offsets Offset Face makes of them (#14683), scx's procedural sweeps
+/// and normal offsets of them ([`sweep_faces`]). Zero for a mesh body.
+#[must_use]
+pub fn sweep_face_count(b: &Body) -> usize {
+    sweep_faces(b).len()
+}
+
+/// The faces of `b` (by index) that hold their surface by its definition as a sweep (main: the
+/// record's `Surface::Sweep`): scx's procedural sweep, or a normal offset of one (main keeps the
+/// offset in the sweep's definition). None for a mesh body.
+#[must_use]
+pub fn sweep_faces(b: &Body) -> Vec<usize> {
+    (0..b.face_count()).filter(|&f| b.face_exact(f).is_some_and(|s| held_as_sweep(&s))).collect()
+}
+
+/// The faces of `b` (by index) that hold their surface as an exact offset of a sweep (main: a
+/// `Surface::Sweep` with a normal offset, Offset Face's exact move of a thread's flank, #14683):
+/// scx's procedural normal offset of a sweep ([`sweep_faces`]).
+#[must_use]
+pub fn offset_sweep_faces(b: &Body) -> Vec<usize> {
+    let offset_of_sweep = |s: &scx_surface::Surface| match s {
+        scx_surface::Surface::Procedural(p) => matches!(p.definition(), scx_surface::Definition::Offset(o) if held_as_sweep(o.base())),
+        _ => false,
+    };
+    (0..b.face_count()).filter(|&f| b.face_exact(f).is_some_and(|s| offset_of_sweep(&s))).collect()
+}
+
+/// Whether `s` is held by its definition as a sweep: scx's procedural sweep, or a normal offset
+/// of one.
+fn held_as_sweep(s: &scx_surface::Surface) -> bool {
+    match s {
+        scx_surface::Surface::Procedural(p) => match p.definition() {
+            scx_surface::Definition::Sweep(_) => true,
+            scx_surface::Definition::Offset(o) => held_as_sweep(o.base()),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

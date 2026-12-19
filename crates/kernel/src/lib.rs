@@ -346,6 +346,7 @@ pub use bridge::sample_grid;
 pub use bridge::tangent_face_chain_of_faces;
 pub use build::BUILD_PARAMETER_LIMIT;
 pub use build::PathSeg;
+pub use build::SEAM_ANGLE;
 pub use build::canonical_revolve_axis;
 pub use build::half_planes_about;
 pub use build::level_on_plane;
@@ -584,6 +585,7 @@ pub use route::curves;
 pub use route::cylinder;
 pub use route::developables;
 pub use route::draft;
+pub use route::draft_faces;
 pub use route::dxf;
 /// A surface's point at a parameter and a display plan's mesh, as `solidcraft_kernel::evaluate`.
 pub use route::evaluate;
@@ -757,6 +759,50 @@ pub fn kernel_case<T, E: std::fmt::Display>(
 /// The overflow this thread's fillets take while the scope is held, as scx's
 /// `BlendOptions::edge_overflow`, and whether a blend made meanwhile kept an edge.
 pub use scx::ops::blend::{FilletOverflowScope, fillet_overflow_scope};
+
+/// What [`chamfers_as_before_scope`] holds: nothing to restore, as scx's chamfers have one way.
+#[must_use = "the setting holds only while the scope is kept"]
+#[derive(Debug)]
+pub struct ChamfersAsBeforeScope;
+
+/// Main: every chamfer this thread makes until the returned scope is dropped is made as chamfers
+/// saved before their sizes were measured exactly were built, where `as_before` (a knife edge by
+/// the ball). The port has no legacy chamfer: scx's chamfer measures a knife edge's distances
+/// along its faces, as on any other edge, for every design (decision 87), so the scope changes
+/// nothing.
+pub fn chamfers_as_before_scope(as_before: bool) -> ChamfersAsBeforeScope {
+    let _ = as_before;
+    ChamfersAsBeforeScope
+}
+
+/// Why the kernel refused to move faces (a draft, a shell, an offset of faces), for a caller that
+/// advises by the cause (main's `CallError::offset`). More get names of their own, so match it
+/// with a wildcard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum OffsetCause {
+    /// A face closes to nothing between the faces beside it as they move.
+    FaceCloses,
+    /// An edge closes to nothing: a vertex moves onto or past the edge's other end.
+    EdgeVanishes,
+    /// The moved faces' loops cross in a way the kernel does not resolve.
+    LoopsCross,
+    /// A gap in the moved faces' loops cannot be bridged within tolerance.
+    LoopGap,
+    /// The body built fails the kernel's check where its input did not.
+    FailsCheck,
+    /// The body built is not a manifold solid, as its input was.
+    NotManifold,
+}
+
+/// The cause `e` names for a refusal to move faces ([`OffsetCause`]): main reads it from SMLib's
+/// refusal. scx's refusals of moved faces are not sorted into these causes yet (adapter
+/// `RefusalWords`), so none: a caller passes the refusal on in the kernel's words.
+#[must_use]
+pub fn offset_cause(e: &KernelError) -> Option<OffsetCause> {
+    let _ = e;
+    None
+}
 /// What a lone constant round bigger than a face beside its edge does at that face's far edge
 /// (#30466): kernel-api's value, the Fillet feature's setting.
 pub use solidcraft_kernel_api::modelling::FilletOverflow;
@@ -872,10 +918,12 @@ pub use step_pmi::step_read_pmi;
 pub use stitch_split::stitch_split;
 pub use surface_extend::ExtendLimit;
 pub use surface_extend::ExtendMode;
+pub use surface_extend::ExtendNote;
 pub use surface_extend::ExtendOptions;
 pub use surface_extend::LAW_ANGLE_LIMIT;
 pub use surface_extend::extend_surface;
 pub use surface_extend::extend_surface_growing_target;
+pub use surface_extend::extend_surface_noted;
 pub use surface_kind::AxialPiece;
 pub use surface_kind::AxisSpread;
 pub use surface_kind::CommonAxis;
@@ -897,6 +945,7 @@ pub use surface_kind::faces_about_axis;
 pub use surface_kind::like_features;
 pub use surface_kind::meeting_levels;
 pub use surface_kind::meeting_levels_on_axis;
+pub use surface_kind::offset_sweep_faces;
 pub use surface_kind::points_round_axis;
 pub use surface_kind::revolved_face_section;
 pub use surface_kind::same_exact_surface;
@@ -904,6 +953,8 @@ pub use surface_kind::same_face_record_surface;
 pub use surface_kind::same_record_surface;
 pub use surface_kind::same_surface;
 pub use surface_kind::same_surface_bounded;
+pub use surface_kind::sweep_face_count;
+pub use surface_kind::sweep_faces;
 pub use surface_kind::turns_about;
 pub use surface_kind::walls_draft_to;
 pub use surface_kind::{RimCircle, circle_edge_at, rim_circle};
@@ -952,6 +1003,7 @@ pub use surfaces::reverse_faces;
 pub use surfaces::revolve_sheet;
 pub use surfaces::revolve_sheet_legacy_sides;
 pub use surfaces::revolve_sheet_whole_curves;
+pub use surfaces::space_loft_section_closed;
 pub use surfaces::stitch;
 pub use surfaces::sweep_sheet;
 pub use surfaces::sweep_sheet_point_path_whole_curves;
@@ -978,6 +1030,7 @@ pub use tolerance_heal::heal_tolerance_defects;
 pub use tolerance_heal::heals_tolerance_defects;
 pub use tolerance_heal::set_heals_tolerance_defects;
 pub use topo::CylinderFace;
+pub use topo::CylinderStart;
 pub use topo::RunningOn;
 pub use topo::TopoCounts;
 pub use topo::cone_face;
@@ -985,6 +1038,7 @@ pub use topo::cylinder_between_rims;
 pub use topo::cylinder_end_at;
 pub use topo::cylinder_face;
 pub use topo::cylinder_face_at;
+pub use topo::cylinder_start_at;
 pub use topo::exact_cylinder_face;
 pub use topo::material_in_ring;
 pub use topo::merged_topology;
@@ -1574,18 +1628,24 @@ pub const STEP_WASHER_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../t
 /// `bead` gives what the weld features call, under the same names and signatures, in both builds.
 #[cfg(test)]
 mod bead_names {
-    use crate::bead::{self, BeadFace, End, HoleUnder, JointRead, Meet, MeetRead, Placed, Run, Size};
+    use crate::bead::{
+        self, AngleRange, BeadFace, BeadStop, BeadStretch, End, HoleUnder, JointRead, Meet, MeetRead, Placed, PlacedStop, Run, Size, StopCause,
+    };
     use crate::{Body, Result};
 
     #[test]
     fn bead_gives_what_welds_call_in_both_builds() {
-        let _: fn(&Body, &[Run], BeadFace, &[[f64; 2]], [End; 2]) -> Result<Body> = bead::weld;
-        let _: fn(&[&Body], &[Placed], BeadFace, &[[f64; 2]], [End; 2]) -> Result<Body> = bead::weld_among;
+        let _: fn(&Body, &[Run], BeadFace, &[[f64; 2]], &[Option<Vec<[f64; 2]>>], [End; 2]) -> Result<Body> = bead::weld;
+        let _: fn(&[&Body], &[Placed], BeadFace, &[[f64; 2]], [End; 2], &[Option<f64>]) -> Result<(Body, Vec<PlacedStop>)> = bead::weld_among;
         let _ = |p: &[&Body], j: &[Placed], s: &[[f64; 2]]| -> Result<Vec<HoleUnder>> { bead::holes_under(p, j, BeadFace::Arc(0.0), s) };
         let _ = |p: &[&Body], j: &[Placed], s: &[[f64; 2]]| -> Result<Vec<HoleUnder>> { bead::holes_under(p, j, 0.0, s) };
         let _: fn(&Body, &[[f64; 3]]) -> Result<Vec<usize>> = bead::edges_at;
         let _: fn(&Body, usize) -> Result<Vec<[usize; 2]>> = bead::corners;
         let _: fn(&Body, usize, Option<[usize; 2]>) -> Result<f64> = bead::angle;
+        let _: fn(&Body, usize, Option<[usize; 2]>) -> Result<AngleRange> = bead::angle_range;
+        let _: fn(&Body, &Run, BeadFace, f64) -> Result<Vec<BeadStretch>> = bead::run_stretches;
+        // The weld features build a stop of their own where a joint is left out.
+        let _ = BeadStop { angle: 1.0, cause: StopCause::Angle };
         let _: fn(&[&Body], &Meet) -> Result<Option<MeetRead>> = bead::meet_read;
         let _: fn(&[&Body], &Meet) -> Result<Option<f64>> = bead::meet_angle;
         let _: Option<([f64; 2], f64)> = bead::legs_and_throat(Size::Legs([1.0, 1.0]), 1.5, 0.0);
