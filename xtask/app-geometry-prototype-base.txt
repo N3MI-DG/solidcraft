@@ -18,4 +18,6 @@
 # dialog sites are main's own; the plate_layout ports into feature-frames are named in the base moves.
 # c16 (bbb1e5b47b): the merge commit; main's Parting Draft, angle dimension to an axis, weld tube beta,
 # canvas drag and Forms loop tools are main's own; the port's scx-path pieces are named in the base moves.
-006caf1117
+# c17 (a04dce878a): the ledger commit after the merge 673ce7bff1; main's laid_path rename is main's own;
+# the cad-geom ribbon and circle_points ports are named in the base moves (scx PF5787).
+78df4e992e

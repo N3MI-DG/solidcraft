@@ -5,8 +5,13 @@
 # crates have it at `main` (a hand-port of solidcore's cad-geom into crates/math is the port's,
 # not main's). Each baseline move rewrites this file: set the three commits, run
 # `cargo xtask app-geometry --print-moves`, and give each site its reason. Sorted.
-base 006caf1117
-previous eb5f16ffda
-main bbb1e5b47b
-crates/kernel/src/offset_backend.rs:draft_of c16: the port's scx draft (eb5f16ffda's offset_backend draft, same maths) taking faces by point or by number for main's Parting Draft draft_faces
-crates/kernel/src/topo.rs:frame_on_axis c16 port of main's cad-geom cylinder::frame_on_axis (#16875 thread start), kept private in the kernel's cylinder_start_at; scx_num has no frame-on-line test (row in needs-math.md)
+base 78df4e992e
+previous 006caf1117
+main a04dce878a
+crates/feature-route/src/ribbon.rs:Lay::station c17 port of main's cad-geom ribbon (#34088) over the route's PathSeg: a ribbon station's frame; scx moves ribbon transport and path frames into scx-curve: PF5787
+crates/feature-route/src/ribbon.rs:len3 c17 port of main's cad-geom ribbon (#34088): a vector's length for the ribbon's frames; scx moves ribbon transport and path frames into scx-curve: PF5787
+crates/feature-route/src/ribbon.rs:path_frames c17 port of main's cad-geom ribbon (#34088): the frames along the route's path; scx moves ribbon transport and path frames into scx-curve: PF5787
+crates/feature-route/src/ribbon.rs:roll_of c17 port of main's cad-geom ribbon (#34088): the ribbon's roll about the path; scx moves ribbon transport and path frames into scx-curve: PF5787
+crates/feature-route/src/ribbon.rs:transport c17 port of main's cad-geom frame::transport (#34088): parallel transport of a frame; scx moves ribbon transport and path frames into scx-curve: PF5787
+crates/math/src/circle_points.rs:along c17 port of main's cad-geom circle_points (taken whole into crates/math): points along a direction; scx adds circle_points along to scx-curve: PF5787
+crates/math/src/circle_points.rs:moved_along c17 port of main's cad-geom circle_points (taken whole into crates/math): points moved along a direction; scx adds circle_points moved_along to scx-curve: PF5787
