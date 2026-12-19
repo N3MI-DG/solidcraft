@@ -5,12 +5,8 @@
 # crates have it at `main` (a hand-port of solidcore's cad-geom into crates/math is the port's,
 # not main's). Each baseline move rewrites this file: set the three commits, run
 # `cargo xtask app-geometry --print-moves`, and give each site its reason. Sorted.
-base eb5f16ffda
-previous 7d6ea2a7c6
-main 6ead6f50ca
-crates/feature-frames/src/plate_layout.rs:any_pair_within c14 port of main's cad-geom plate_layout (#31855); its distance is scx_num Point2::distance, the pair search the app's (row in needs-math.md: an scx closest-pair query)
-crates/feature-frames/src/plate_layout.rs:line_at_origin c14 port of main's cad-geom plate_layout (#31855); its distances and parameters are scx_num (line_point_distance_2d, Point2::distance)
-crates/feature-frames/src/plate_layout.rs:line_in_plane c14 copy of main's cad-geom plate_layout (#31855): scx_num::Frame takes axes only within 8 ulps and derives y (row in needs-math.md)
-crates/feature-frames/src/plate_layout.rs:member_frame c14 copy of main's cad-geom plate_layout (#31855): scx_num::Frame takes axes only within 8 ulps and derives y (row in needs-math.md)
-crates/feature-frames/src/plate_layout.rs:plane_is_orthonormal c14 copy of main's cad-geom plate_layout (#31855): scx_num::Frame::from_axes checks at 8 ulps, main's plate at 1e-12 (row in needs-math.md)
-crates/ui-egui/src/dialogs_assembly.rs:world_preview_placed round 31 (r1051) failure-point-marker merge: world_preview's body moved here, same vector_fn=2 (no new maths)
+base 006caf1117
+previous eb5f16ffda
+main bbb1e5b47b
+crates/kernel/src/offset_backend.rs:draft_of c16: the port's scx draft (eb5f16ffda's offset_backend draft, same maths) taking faces by point or by number for main's Parting Draft draft_faces
+crates/kernel/src/topo.rs:frame_on_axis c16 port of main's cad-geom cylinder::frame_on_axis (#16875 thread start), kept private in the kernel's cylinder_start_at; scx_num has no frame-on-line test (row in needs-math.md)

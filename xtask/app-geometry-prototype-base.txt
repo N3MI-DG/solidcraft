@@ -16,4 +16,6 @@
 # components and regenerates the ledger; nothing new, the same sites seen more fully.
 # c14 (6ead6f50ca): the merge commit; main's #31855 joint plate (doc, engine, feature-frames), fonts and
 # dialog sites are main's own; the plate_layout ports into feature-frames are named in the base moves.
-eb5f16ffda
+# c16 (bbb1e5b47b): the merge commit; main's Parting Draft, angle dimension to an axis, weld tube beta,
+# canvas drag and Forms loop tools are main's own; the port's scx-path pieces are named in the base moves.
+006caf1117
