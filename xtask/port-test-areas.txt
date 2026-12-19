@@ -1,0 +1,80 @@
+# Each port behaviour decision (docs/scx-behaviour-decisions.md) with a few keywords of the area
+# it changes, for `cargo xtask port-tests --since <old-main> <new-main>`: a new main test whose
+# name or doc comment holds a keyword is shortlisted for the merge agent to check against the
+# decision. A keyword matches at the start of a word (`hole` matches `holes`, not `whole`); `_`
+# stands for a space. Add a line when a decision is recorded; keep keywords specific.
+D1 chamfer_angle distance_and_angle angle_chamfer
+D2 variable_round variable_fillet rolling_ball law_round
+D3 variable_round law_minimum
+D4 chamfer_chain narrow_end end_face
+D5 seam chamfer_across
+D6 rail loft_tolerance
+D7 check_scope full_check per_feature_check validation
+D8 certify fast_mode
+D10 kernel_stamp unstamped stamp kernel_route
+D11 step_import needs_repair repair stated_accuracy edge_off
+D12 manifold non_manifold
+D13 open_shell repair_part surfaces
+D14 golden recorded_value digest sha256
+D16 retried certified_retry
+D17 thinner_than resolution sliver
+D18 larger_round removed_round round_removes
+D19 transcendental libm sin cos
+D20 sampled_mesh proved_mesh display_mesh reference_mesh
+D21 faces_left_out repair_part
+D22 edge_gaps
+D23 loft spline_sections
+D24 edge_join
+D25 half_turn flank thread
+D26 chamfers_meet chamfers_that_meet
+D27 same_named numbered edge_number
+D28 face_piece centroid
+D29 pick_not_honoured setback
+D30 face_left_out hole_in_the_mesh
+D31 body_distance bracket contact clearance
+D32 thinner_than resolution
+D33 blend_pick saved_point
+D34 rename split_body piece_named
+D35 certify_geometry fast_save
+D36 mitre sweep_corner sharp_path
+D37 display_budget proved_display
+D38 refusal_reason reads_as_a_refusal
+D39 crossing_rounds larger_first too_large rule_b
+D40 certify_geometry per_feature
+D41 hole_clears slot start_face
+D42 sampled display_mesh reference_mesh proved_mesh
+D43 thicken rim_wall coplanar
+D44 two_radii narrow_face
+D45 zoom refinement
+D46 whole_turn self_clearance
+D47 exact_geometry display_mesh
+D48 lone_round far_edge
+D49 reference_mesh
+D50 equal_chamfer corner_rounds
+D51 lone_round far_edge roll_past
+D52 barrel lemon shelled_past
+D53 inward_shell
+D54 crosses_itself self_intersecting signed_area
+D55 prototype updates_itself
+D56 row_code
+D57 pole sphere_pole
+D58 pick_point exact_face
+D59 rotate_member
+D60 hatch
+D61 app_geometry baseline
+D62 svg fill_rule
+D65 projection saved_projection
+D67 chamfer_size other_sizes
+D69 exchange_snapshot snapshot
+D80 overflow far_edge fillet_overflow
+D81 cadir per_face
+D82 meshing_note loading_parts
+D83 exported_mesh export_mesh stl 3mf
+D84 picture render_mesh
+D85 step_import left_out
+D86 failure_location
+D87 taper far_edge
+D88 step_solid left_out
+D90 chamfer knife knife_edge
+D91 interference penetration depth joint_drive
+D92 contact check_contact depth straddl

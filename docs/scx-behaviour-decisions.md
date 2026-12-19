@@ -4,6 +4,8 @@ This is a record of every case where SolidCraft on scx **deliberately behaves di
 
 **The standing rule (Brett, 2026-12-10):** always do what is best for users and/or most correct. Matching solidcore ("the pin") is not a reason to keep a worse result. The scx team records each place scx departs from the pin in scx's `docs/12-solidcore-bugs.md` (the pin's answer, scx's, and the derivation). A SolidCraft test that encoded the pin's behaviour gets a `Test change:` comment with the derivation, and its entry here names the test.
 
+**Changed tests are listed (2026-12-19).** Every test carrying a `Test change` comment is named in `xtask/port-test-changes.txt` (`<path>::<test> <D<n> or PF<n> or unknown> <short reason>`; tests whose note main wrote itself go in `xtask/main-test-changes.txt`), and `cargo xtask port-tests` (part of `cargo xtask ci`) fails when the comments and the lists disagree. When you record a decision, give it a line of area keywords in `xtask/port-test-areas.txt`; a merge from main runs `cargo xtask port-tests --since <old-main> <new-main>` to list the port's changed tests main edited (re-apply the port's change) and main's new tests in a decision's area (check them against it).
+
 Each entry says:
 - **Before:** SolidCraft main on solidcore.
 - **Now:** SolidCraft on scx.
