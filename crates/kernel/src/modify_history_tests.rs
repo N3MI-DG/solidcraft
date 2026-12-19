@@ -784,30 +784,33 @@ mod scx_offset_ops {
         assert_eq!(thinner_shell_hint(1.5875, largest, cause, first.clone(), |_| false), first);
     }
 
-    /// scx's fold limit is where a face's offset starts to fold, an upper bound on a wall that
-    /// builds, not a wall that builds (PF5384): a fold refused at every thinner wall tried names
-    /// the fold and promises no working wall; where a thinner wall builds, that wall is named.
+    /// A fold is the pin's WallFolds: scx's fold limit, the least inward radius of curvature
+    /// where the face's offset begins to fold, is named as the largest wall that works on that
+    /// side, and no thinner wall is tried for it. A wall with no room keeps its tried hint.
+    ///
+    /// Test change (scx PF5742): this test (PF5384) expected no largest wall for a fold and the
+    /// hint to try thinner walls under its limit. The pin gives the fold's room as its largest
+    /// wall (`WallFolds { largest }`) with no thinner-wall hint, so with a fold room of 0.8 mm the
+    /// refusal is `WallFolds { largest: Some(0.8) }` in the pin's words, whichever walls would
+    /// build, and the trial closure is never called. The Room cases are unchanged.
     #[test]
-    fn a_fold_whose_thinner_walls_all_fail_promises_no_wall() {
-        use crate::offset_backend::{hinted_shell_refusal, thinner_walls};
+    fn a_fold_names_its_room_as_the_largest_wall_and_tries_no_thinner_wall() {
+        use crate::offset_backend::hinted_shell_refusal;
         use scx_num::units::Length;
         use scx_offset::{OffsetError, WallLimit};
         let wall = |limit| OffsetError::WallTooThin { face: None, room: Length::from_mm(0.8), asked: Length::from_mm(2.0), limit };
-        let fold = "the wall is thicker than a face curves, so the face's offset would fold there";
-        // Every wall tried (each under the fold limit) fails.
-        let mut tried = Vec::new();
-        let e = hinted_shell_refusal(wall(WallLimit::Fold), 2.0, |w| {
-            tried.push(w);
-            false
-        });
-        assert_eq!(tried, thinner_walls(2.0, Some(0.8)));
-        assert!(matches!(e, crate::KernelError::WallFolds { largest: None, .. }), "{e:?}");
-        let words = e.to_string();
-        assert!(words.contains(&format!("shell: {fold}")), "{words}");
-        assert!(!words.contains("works") && !words.contains("builds") && !words.contains("fits") && !words.contains("0.8"), "{words}");
-        // The 0.95 wall fails and the 0.75 wall builds: only that one is named.
-        let e = hinted_shell_refusal(wall(WallLimit::Fold), 2.0, |w| w < 0.7).to_string();
-        assert_eq!(e, format!("invalid input: shell: a wall of 2 mm does not fit: {fold}; a wall of 0.6 mm builds"));
+        let fold = "shell: the wall is thicker than the face curves, so the face's offset would fold there; the largest wall that works on that side is 0.8 mm";
+        for builds in [false, true] {
+            let mut tried = Vec::new();
+            let e = hinted_shell_refusal(wall(WallLimit::Fold), 2.0, |w| {
+                tried.push(w);
+                builds
+            });
+            assert!(tried.is_empty(), "{tried:?}");
+            assert!(matches!(e, crate::KernelError::WallFolds { largest: Some(l), at: None, .. } if (l - 0.8).abs() < 1e-12), "{e:?}");
+            let words = e.to_string();
+            assert!(words.ends_with(fold) && !words.contains("builds"), "{words}");
+        }
         // A wall with no room keeps its own cause, and names the room it measured.
         let room = hinted_shell_refusal(wall(WallLimit::Room), 2.0, |_| false).to_string();
         assert!(room.contains("it leaves no room inside the body; the largest wall that fits is 0.8 mm") && !room.contains("fold"), "{room}");

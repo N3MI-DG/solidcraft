@@ -437,9 +437,14 @@ fn issue_20961_corner() -> Body {
 /// off the face, it bends to under 1 mm, which refused every wall past 0.979. A 1.25 wall now
 /// builds one valid solid whose wall is at most the kept faces' area times its thickness (each
 /// point of the wall is within the thickness of a kept face, none of which curves tighter),
-/// and a 2 wall is refused as folding, offering a wall that builds between the two (just under
-/// the face's least radius: on the face, near where a round's section ends on the side, the
-/// patch bends to about 1.46).
+/// and a 2 wall is refused as folding, naming the largest wall that works on that side between
+/// the two (the face's least radius: on the face, near where a round's section ends on the side,
+/// the patch bends to about 1.46).
+///
+/// Test change (scx PF5742): the 2 wall's refusal offered a thinner wall that the hint had tried
+/// and built. A fold now takes the pin's route, WallFolds with its room as the largest wall and
+/// no thinner wall tried, so the refusal names that largest wall instead; it is still the face's
+/// least radius, so it lies between the 1.25 wall that builds and the 2 wall that folds.
 #[test]
 fn a_shell_under_a_g2_corner_is_sized_by_the_patch_on_its_face() {
     let t = std::time::Instant::now();
@@ -455,13 +460,12 @@ fn a_shell_under_a_g2_corner_is_sized_by_the_patch_on_its_face() {
     let upper = 1.25 * (solid.area - bottom);
     assert!(m.volume > 0.0 && m.volume <= upper, "wall volume {} (at most {upper})", m.volume);
     let refused = shell(&g2, &open, 2.0).unwrap_err().to_string();
-    // the wall the refusal offers, tried and built: just under the largest the fold test names
+    // the largest wall the fold names: the face's least radius
     let named: f64 = refused
-        .split("a wall of ")
-        .nth(2)
-        .and_then(|w| w.split(" mm builds").next())
-        .and_then(|w| w.parse().ok())
-        .unwrap_or_else(|| panic!("no wall offered: {refused}"));
+        .split_once("the largest wall that works on that side is ")
+        .and_then(|(_, w)| w.split_once(" mm"))
+        .and_then(|(w, _)| w.parse().ok())
+        .unwrap_or_else(|| panic!("no wall named: {refused}"));
     assert!(refused.contains("would fold"), "{refused}");
     assert!(named > 1.25 && named < 2.0, "offered {named}: {refused}");
 }
