@@ -5,13 +5,12 @@
 # crates have it at `main` (a hand-port of solidcore's cad-geom into crates/math is the port's,
 # not main's). Each baseline move rewrites this file: set the three commits, run
 # `cargo xtask app-geometry --print-moves`, and give each site its reason. Sorted.
-base 78df4e992e
-previous 006caf1117
-main a04dce878a
-crates/feature-route/src/ribbon.rs:Lay::station c17 port of main's cad-geom ribbon (#34088) over the route's PathSeg: a ribbon station's frame; scx moves ribbon transport and path frames into scx-curve: PF5787
-crates/feature-route/src/ribbon.rs:len3 c17 port of main's cad-geom ribbon (#34088): a vector's length for the ribbon's frames; scx moves ribbon transport and path frames into scx-curve: PF5787
-crates/feature-route/src/ribbon.rs:path_frames c17 port of main's cad-geom ribbon (#34088): the frames along the route's path; scx moves ribbon transport and path frames into scx-curve: PF5787
-crates/feature-route/src/ribbon.rs:roll_of c17 port of main's cad-geom ribbon (#34088): the ribbon's roll about the path; scx moves ribbon transport and path frames into scx-curve: PF5787
-crates/feature-route/src/ribbon.rs:transport c17 port of main's cad-geom frame::transport (#34088): parallel transport of a frame; scx moves ribbon transport and path frames into scx-curve: PF5787
-crates/math/src/circle_points.rs:along c17 port of main's cad-geom circle_points (taken whole into crates/math): points along a direction; scx adds circle_points along to scx-curve: PF5787
-crates/math/src/circle_points.rs:moved_along c17 port of main's cad-geom circle_points (taken whole into crates/math): points moved along a direction; scx adds circle_points moved_along to scx-curve: PF5787
+base 7cb8d47420
+previous 78df4e992e
+main 6b3886e7c2
+crates/kernel/src/body.rs:Body::point_inside_face c18 port of main's point_inside_face (#33071/#34216): a mesh body's facet is all its geometry, the centroid of its largest triangle (main's solidcore_tess::facet_inside); a B-rep face's point is scx's Face::inner_point
+crates/math/src/cylinder.rs:inward_normal c18 port of main's cad-geom cylinder::inward_normal (#33071 round joint origins from exact geometry); scx rules #33071 app-only (repin-c18): no scx row, for the coordinator to confirm
+crates/math/src/cylinder.rs:towards_axis c18 port of main's cad-geom cylinder::towards_axis (#33071 round joint origins from exact geometry); scx rules #33071 app-only (repin-c18): no scx row, for the coordinator to confirm
+crates/math/src/helix.rs:angle_reference c18 port of main's cad-geom helix (#33821, taken whole into crates/math): the angle reference square to a helix's axis; scx adds the helix on a cylinder or cone face: PF5832
+crates/math/src/helix.rs:axial_extent c18 port of main's cad-geom helix (#33821, taken whole into crates/math): a face's extent along its axis; scx adds the helix on a cylinder or cone face: PF5832
+crates/math/src/helix.rs:place_helix c18 port of main's cad-geom helix (#33821, taken whole into crates/math): where a helix lies on a round face; scx adds the helix on a cylinder or cone face: PF5832

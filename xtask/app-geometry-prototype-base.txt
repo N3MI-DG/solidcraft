@@ -20,4 +20,7 @@
 # canvas drag and Forms loop tools are main's own; the port's scx-path pieces are named in the base moves.
 # c17 (a04dce878a): the ledger commit after the merge 673ce7bff1; main's laid_path rename is main's own;
 # the cad-geom ribbon and circle_points ports are named in the base moves (scx PF5787).
-78df4e992e
+# c18 (6b3886e7c2): the ledger commit after the merge 44f095a759; main's joints_face, face.rs and
+# Check Contact changes are main's own; the port's helix, cylinder and mesh-facet sites are named in
+# the base moves (scx PF5832; #33071 app-only).
+7cb8d47420
