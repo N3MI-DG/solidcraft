@@ -10035,30 +10035,31 @@ fn knife_chamfer_doc(d: f64, measure: crate::ChamferMeasure) -> Document {
 }
 
 /// A knife-edge chamfer saved before its distances were measured along its faces has no `measure`
-/// and rebuilds by the ball, the body it was saved with: #851's part chamfered 2, 5 and 100 (100
-/// is past the wall's end, `R sqrt 2 = 29.70` from the tip, where along the faces has no chamfer).
-/// By the ball the chamfer is the chord between the contacts of the ball of radius d: the plane
-/// contact `sqrt(4 R d)` back from the tip, the wall contact on the line from the wall's axis to
-/// the ball's centre; it takes the triangle plane contact, tip, wall contact (height
-/// `2 R d / (R + d)`) less the wall's segment `R^2 / 2 (b - sin b)`, `b = acos((R - d) / (R + d))`;
-/// past 46 its plane contact leaves the back face and what it keeps is the triangle at the far
-/// bottom corner, `(R TIP / s - R) (TIP - s) / 2`, `s = sqrt(R d)`, over the height
-/// (`chamfer_knife_edge_by_the_ball.rs` derives both). The same design saved with
-/// `measure: exact` takes the distances along the faces (2 and 5), and refuses 100.
+/// and reads as before, but it builds the one chamfer a new one builds: #851's part chamfered 2,
+/// 5 and 100, saved without `measure` and new, by its distances along the faces.
+///
+/// Test change (decision 90, round 34): main rebuilds the saved-before chamfer by the ball (the
+/// chord between the contacts of the ball of radius d). The port has one chamfer for every design
+/// (no legacy modes), so the saved-before design is now expected to build the along-face chamfer
+/// too; the scx coordinator ruled to re-expect it, not drop it. Derived in closed form from the
+/// part, independently of the kernel. In the section square to the edge the body is between the
+/// back face y = 0 and the wall, the circle of radius R about (TIP, -R) touching y = 0 at the tip
+/// T = (TIP, 0). Each distance is the straight line from the edge to its foot on its face
+/// (`ChamferMeasure::Exact`): on the back face P = (TIP - d, 0); on the wall the point W whose
+/// chord from T is d, at the angle `phi = 2 asin(d / 2R)` round the wall from T, so W sits
+/// `R (1 - cos phi) = d^2 / 2R` below the back face. The chamfer takes the triangle P T W (base d,
+/// height `d^2 / 2R`: `d^3 / 4R`) less the wall's segment over the chord T W,
+/// `R^2 / 2 (phi - sin phi)`, which is on the triangle's side of the chord, over the height 10:
+/// 9590.759395 at 2 and 9581.494716 at 5, of the plate's 9591.394099 (`10 (TIP R - pi R^2 / 4)`).
+/// The wall within the plate is a quarter circle, so its farthest point is `R sqrt 2 = 29.70`
+/// from the tip: at 100 the wall has no foot and the chamfer is refused, saved before or new. The
+/// tolerance stays the new chamfer's 1e-8: plane and cylinder faces, measured as exactly. The
+/// name is main's, kept so the test is followed across merges.
 #[test]
 fn a_knife_chamfer_saved_before_rebuilds_by_the_ball() {
     const R: f64 = 21.0;
     const TIP: f64 = 62.0 + 1.0 / 6.0;
     let before = 10.0 * (TIP * R - std::f64::consts::PI * R * R / 4.0);
-    let by_ball = |d: f64| {
-        if d > 46.0 {
-            let s = (R * d).sqrt();
-            return 0.5 * (R * TIP / s - R) * (TIP - s) * 10.0;
-        }
-        let b = ((R - d) / (R + d)).det_acos();
-        let triangle = 0.5 * (4.0 * R * d).sqrt() * (2.0 * R * d / (R + d));
-        before - (triangle - 0.5 * R * R * (b - b.det_sin())) * 10.0
-    };
     let along = |d: f64| {
         let phi = 2.0 * (d / (2.0 * R)).det_asin();
         before - (d * d * d / (4.0 * R) - 0.5 * R * R * (phi - phi.det_sin())) * 10.0
@@ -10076,21 +10077,17 @@ fn a_knife_chamfer_saved_before_rebuilds_by_the_ball() {
             saved.features.iter().any(|f| matches!(f.kind, FeatureKind::Chamfer { measure: crate::ChamferMeasure::AsBefore, .. })),
             "d {d}: a chamfer without `measure` reads as before"
         );
-        let mut m = Model::new();
-        m.evaluate(&saved);
-        no_errors(&m);
-        let v = measure(&m.state().bodies[0].body).unwrap().volume;
-        let want = by_ball(d);
-        assert!(rel(v, want) < 1e-8, "d {d}: by the ball {v}, not {want}");
-        // a new chamfer measures along the faces
-        let mut m = Model::new();
-        m.evaluate(&knife_chamfer_doc(d, crate::ChamferMeasure::NEW));
-        if d < R * std::f64::consts::SQRT_2 {
-            no_errors(&m);
-            let v = measure(&m.state().bodies[0].body).unwrap().volume;
-            assert!(rel(v, along(d)) < 1e-8, "d {d}: along the faces {v}, not {}", along(d));
-        } else {
-            assert!(m.results[2].error.is_some(), "d {d}: along the faces built past the wall's end");
+        // saved before and new: the one chamfer, measured along the faces
+        for (which, doc) in [("saved before", saved), ("new", knife_chamfer_doc(d, crate::ChamferMeasure::NEW))] {
+            let mut m = Model::new();
+            m.evaluate(&doc);
+            if d < R * std::f64::consts::SQRT_2 {
+                no_errors(&m);
+                let v = measure(&m.state().bodies[0].body).unwrap().volume;
+                assert!(rel(v, along(d)) < 1e-8, "d {d}, {which}: along the faces {v}, not {}", along(d));
+            } else {
+                assert!(m.results[2].error.is_some(), "d {d}, {which}: along the faces built past the wall's end");
+            }
         }
     }
 }

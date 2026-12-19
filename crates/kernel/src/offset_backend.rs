@@ -26,11 +26,11 @@ fn refused(op: &str, wall: Option<f64>, e: OffsetError) -> KernelError {
                  use a thinner or thicker wall, or move the feature ({e})"
             ))
         }
-        // scx PF5384: a face's offset folding past the wall is the pin's WallFolds. scx's `room`
-        // here is the wall at or past which the face folds, an upper bound, not a wall that
-        // builds (a thinner one may still fail), so no largest wall that works is named; the
-        // shell's hint tries under it and names only a wall it built.
-        OffsetError::WallTooThin { limit: WallLimit::Fold, .. } => KernelError::WallFolds { op: op.into(), largest: None, at: None },
+        // scx PF5742: a face's offset folding past the wall is the pin's WallFolds, with the
+        // pin's largest wall. scx's `room` here is the least inward radius of curvature of the
+        // face, the wall at which its offset begins to fold, which is what the pin names as the
+        // largest wall that works on that side (parity with the pin); no thinner wall is tried.
+        OffsetError::WallTooThin { room, limit: WallLimit::Fold, .. } => KernelError::WallFolds { op: op.into(), largest: Some(room.mm()), at: None },
         OffsetError::WallTooThin { room, asked, .. } => KernelError::Invalid(format!(
             "{op}: a wall of {} mm does not fit: it leaves no room inside the body; the largest wall that fits is {} mm",
             mm(asked.mm()),
@@ -173,8 +173,13 @@ pub(crate) fn shell(b: &Body, open: &[Vec3], thickness: f64) -> Result<Body> {
 /// The refusal of a shell of `thickness` that scx refused with `e` (a wall that leaves no
 /// solid), with the first thinner wall that `builds` named ([`thinner_shell_hint`]). Where none
 /// builds, the refusal is scx's own in the operation's words ([`refused`]), which names no wall
-/// that was not built.
+/// that was not built. A fold is the pin's WallFolds as it is, with no thinner wall tried.
 pub(crate) fn hinted_shell_refusal(e: OffsetError, thickness: f64, builds: impl FnMut(f64) -> bool) -> KernelError {
+    // scx PF5742: a fold is the pin's WallFolds, which names its room as the largest wall and
+    // gives no thinner-wall hint, so none is tried.
+    if matches!(e, OffsetError::WallTooThin { limit: WallLimit::Fold, .. }) {
+        return refused("shell", Some(thickness), e);
+    }
     let (cause, largest) = shell_cause(&e, thickness);
     let cause = match &e {
         OffsetError::BossInsetsPart { .. } | OffsetError::WallsMeetAcross { .. } => with_wall_limit(cause, largest),
@@ -212,7 +217,9 @@ pub(crate) fn shell_cause(e: &OffsetError, thickness: f64) -> (&'static str, Opt
     match e {
         OffsetError::Collapses { short } => ("the wall's inner side closes up before it reaches that depth", Some(thickness - short)),
         // `room` is the bound, not a wall proved to build (#20781): the hint tries under it.
-        // scx PF5384: a fold names the face's bend, as the pin's WallFolds does (#20961)
+        // scx PF5742: a fold's `room` is the least inward radius of curvature, the wall at which
+        // the face's offset begins to fold, as the pin's WallFolds names it (#20961); the shell
+        // tries no thinner wall for a fold ([`hinted_shell_refusal`]).
         OffsetError::WallTooThin { room, limit: WallLimit::Fold, .. } => {
             ("the wall is thicker than a face curves, so the face's offset would fold there", Some(room.mm()))
         }
