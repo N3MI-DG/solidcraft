@@ -38,7 +38,7 @@ pub(super) fn resolve(body: &Body, picks: &[Vec3]) -> Result<Picked> {
     let held = body.scx_held()?;
     let brep = held.brep();
     let points: Vec<scx_num::vector3d::Point3> = picks.iter().map(|p| scx_num::vector3d::Point3::new(p.x, p.y, p.z)).collect();
-    let rule = scx_bodyq::PickRule { tie: scx_bodyq::Tie::First, smooth: Some(crate::smooth_edges::ANGLE) };
+    let rule = scx_bodyq::PickRule { tie: scx_bodyq::Tie::First, smooth: Some(crate::smooth_edges::ANGLE), splits: &[] };
     let tol = Length::from_mm(pick_tolerance(body).min(scx_bodyq::MAX_PICK_TOLERANCE * 0.5));
     let found = crate::scx::with_cx(|cx| {
         let mut budget = cx.budget();

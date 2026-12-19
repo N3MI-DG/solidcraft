@@ -100,7 +100,7 @@ fn prepare<'a>(b: &'a ExportBody<'a>) -> Result<Prepared<'a>> {
 }
 
 fn written_body<'a>(p: &'a Prepared<'a>) -> sw::Body<'a> {
-    sw::Body { name: p.name, body: p.brep, colour: p.colour.as_ref(), faces: &p.faces, layer: &p.layer }
+    sw::Body { name: p.name, body: p.brep, colour: p.colour.as_ref(), faces: &p.faces, layer: &p.layer, material: None }
 }
 
 fn kernel_error(e: WriteError) -> KernelError {
