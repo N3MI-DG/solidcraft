@@ -89,11 +89,10 @@ impl Body {
         }
         let brep = self.scx()?;
         let ids = faces.iter().map(|&f| self.face_id(f)).collect::<Result<Vec<_>>>()?;
-        let ends = crate::scx::with_cx(|cx| {
-            let mut budget = cx.budget();
-            scx_bodyq::face_boundary_ends(brep, &ids, crate::scx::vector([axis.x, axis.y, axis.z]), &mut budget, cx.stop)
-        })
-        .map_err(|e| crate::body::bodyq_error("face boundary ends", e))?;
+        // The guard spends the token's work limit when the read runs out of it (`within_polls`).
+        let (mut budget, stop) = (crate::scx::budget(), crate::scx::call_stop());
+        let ends = scx_bodyq::face_boundary_ends(brep, &ids, crate::scx::vector([axis.x, axis.y, axis.z]), &mut budget, &stop)
+            .map_err(|e| crate::body::bodyq_error("face boundary ends", e))?;
         Ok(ends.map(|ends| ends.map(v3)))
     }
 
@@ -114,19 +113,18 @@ impl Body {
         }
         let brep = self.scx()?;
         let ids = faces.iter().map(|&f| self.face_id(f)).collect::<Result<Vec<_>>>()?;
-        crate::scx::with_cx(|cx| {
-            let mut budget = cx.budget();
-            scx_bodyq::cylinder_generator_meets_faces(
-                brep,
-                &ids,
-                crate::scx::point([through.x, through.y, through.z]),
-                crate::scx::vector([axis.x, axis.y, axis.z]),
-                crate::scx::vector([plane_normal.x, plane_normal.y, plane_normal.z]),
-                scx_num::units::Length::from_mm(tolerance),
-                &mut budget,
-                cx.stop,
-            )
-        })
+        // The guard spends the token's work limit when the read runs out of it (`within_polls`).
+        let (mut budget, stop) = (crate::scx::budget(), crate::scx::call_stop());
+        scx_bodyq::cylinder_generator_meets_faces(
+            brep,
+            &ids,
+            crate::scx::point([through.x, through.y, through.z]),
+            crate::scx::vector([axis.x, axis.y, axis.z]),
+            crate::scx::vector([plane_normal.x, plane_normal.y, plane_normal.z]),
+            scx_num::units::Length::from_mm(tolerance),
+            &mut budget,
+            &stop,
+        )
         .map_err(|e| crate::body::bodyq_error("line on faces", e))
     }
 
@@ -332,5 +330,20 @@ mod tests {
         for side in [3.0, -3.0] {
             assert!(body.cylinder_generator_meets_faces(&wall, centre + u * side, axis, Vec3::Y, 1e-6).unwrap(), "side {side}");
         }
+    }
+
+    /// A read that runs out of a work limit spends it, as every scx call under the limit does
+    /// (`within_polls`): the cylinder's wall read for its ends and for a generator under a limit
+    /// of 2 is refused and the limit is spent.
+    #[test]
+    fn a_boundary_read_past_its_work_limit_spends_it() {
+        let body = crate::cylinder(Vec3::new(0.0, 0.0, 0.0), Vec3::Z, 20.0, 60.0).unwrap();
+        let wall: Vec<usize> = (0..body.face_count()).filter(|&f| matches!(body.face_exact(f), Some(scx_surface::Surface::Cylinder(_)))).collect();
+        assert!(!wall.is_empty());
+        let (ends, spent) = crate::stop::within_polls(2, || body.face_boundary_ends(&wall, Vec3::Z));
+        assert!(spent && ends.is_err(), "{ends:?}");
+        let (meets, spent) =
+            crate::stop::within_polls(2, || body.cylinder_generator_meets_faces(&wall, Vec3::new(20.0, 0.0, 0.0), Vec3::Z, Vec3::Y, 1e-6));
+        assert!(spent && meets.is_err(), "{meets:?}");
     }
 }
