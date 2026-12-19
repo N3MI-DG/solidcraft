@@ -5,8 +5,10 @@
 //! ([`Body::planar_boundary_openings`]) and whether blends made in one call kept to their
 //! copies ([`Body::blends_kept_apart_from`]).
 //!
-//! Lines and circles are read exactly from scx's edge curves; any other edge curve (an ellipse, a
-//! spline) is read as its exact curve's points within the body's tolerance.
+//! The first two are scx's ports of the same solidcore reads ([`scx_bodyq::face_boundary_ends`],
+//! [`scx_bodyq::cylinder_generator_meets_faces`]), exact on an edge of any curve. A planar face's
+//! loops are read from scx's edge curves, lines and circles exactly; a loop with any other curve
+//! is refused, as main's router does.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,8 +27,8 @@ enum Piece {
     /// An arc of the circle `centre + radius (cos t x + sin t y)` from `from` to `to` (either
     /// way round).
     Arc { centre: Vec3, x: Vec3, y: Vec3, radius: f64, from: f64, to: f64 },
-    /// Any other curve: its exact points, within the body's tolerance, in order.
-    Points(Vec<Vec3>),
+    /// Any other curve (an ellipse, a spline): a planar face's loop reads only lines and arcs.
+    Other,
 }
 
 fn v3(p: scx_num::vector3d::Point3) -> Vec3 {
@@ -37,23 +39,10 @@ fn xv(v: scx_num::vector3d::Vec3) -> Vec3 {
     Vec3::new(v.x, v.y, v.z)
 }
 
-/// Whether angle `t` lies on the arc from `from` to `to` (any multiple of a turn on).
-fn on_arc(t: f64, from: f64, to: f64) -> bool {
-    let (lo, hi) = (from.min(to), from.max(to));
-    if hi - lo >= std::f64::consts::TAU {
-        return true;
-    }
-    let k = ((lo - t) / std::f64::consts::TAU).ceil();
-    let shifted = t + k * std::f64::consts::TAU;
-    shifted <= hi + 1e-12
-}
-
 impl Body {
     /// The pieces of face `face`'s loops, each loop's uses in order and direction.
     fn boundary_pieces(&self, face: usize) -> Result<Vec<Vec<Piece>>> {
         let loops = self.topology().face_edge_loops(face).ok_or_else(|| KernelError::Invalid(format!("the body has no face {face}")))?;
-        let sag = self.tolerance().max(1e-6);
-        let q = crate::query::Query::of(self);
         let mut out = Vec::with_capacity(loops.len());
         for uses in loops {
             let mut pieces = Vec::with_capacity(uses.len());
@@ -76,18 +65,7 @@ impl Body {
                             to,
                         }
                     }
-                    _ => {
-                        let mut pts: Vec<Vec3> = q
-                            .edge_points(e, sag)
-                            .ok_or_else(|| KernelError::Invalid(format!("edge {e} cannot be sampled")))?
-                            .into_iter()
-                            .map(|(_, p)| p)
-                            .collect();
-                        if !forward {
-                            pts.reverse();
-                        }
-                        Piece::Points(pts)
-                    }
+                    _ => Piece::Other,
                 });
             }
             out.push(pieces);
@@ -96,105 +74,60 @@ impl Body {
     }
 
     /// Two extreme points of the exact trim curves of `faces` in the direction `axis`: the
-    /// lowest and the highest along it. `None` when the faces have no boundary curve.
+    /// lowest and the highest along it. `None` when the faces have no boundary curve. Main's
+    /// router asks solidcore's `measure::Body::face_boundary_ends` (each edge's
+    /// `Curve::directional_ends`); scx's port of it is [`scx_bodyq::face_boundary_ends`]
+    /// (each edge's `Curve::ends_along`), read here, so an edge of any curve (the intersection
+    /// of a hole with a shaft) gives its exact extremes.
     ///
     /// # Errors
-    /// A mesh body, or a face the body does not have.
+    /// A mesh body, a face the body does not have, an axis with no direction, or an edge whose
+    /// extremes scx cannot prove.
     pub fn face_boundary_ends(&self, faces: &[usize], axis: Vec3) -> Result<Option<[Vec3; 2]>> {
         if self.is_mesh() {
             return Err(KernelError::Invalid("face boundary ends need an exact body".into()));
         }
-        let mut points = Vec::new();
-        for &face in faces {
-            for piece in self.boundary_pieces(face)?.into_iter().flatten() {
-                match piece {
-                    Piece::Line(a, b) => points.extend([a, b]),
-                    Piece::Arc { centre, x, y, radius, from, to } => {
-                        let at = |t: f64| centre + (x * det::cos(t) + y * det::sin(t)) * radius;
-                        points.extend([at(from), at(to)]);
-                        // Where the arc turns along `axis`: d/dt (p . axis) = 0.
-                        let t = det::atan2(y.dot(axis), x.dot(axis));
-                        for t in [t, t + std::f64::consts::PI] {
-                            if on_arc(t, from, to) {
-                                points.push(at(t));
-                            }
-                        }
-                    }
-                    Piece::Points(p) => points.extend(p),
-                }
-            }
-        }
-        let order = |p: &&Vec3, q: &&Vec3| p.dot(axis).total_cmp(&q.dot(axis));
-        Ok(match (points.iter().min_by(order), points.iter().max_by(order)) {
-            (Some(lo), Some(hi)) => Some([*lo, *hi]),
-            _ => None,
+        let brep = self.scx()?;
+        let ids = faces.iter().map(|&f| self.face_id(f)).collect::<Result<Vec<_>>>()?;
+        let ends = crate::scx::with_cx(|cx| {
+            let mut budget = cx.budget();
+            scx_bodyq::face_boundary_ends(brep, &ids, crate::scx::vector([axis.x, axis.y, axis.z]), &mut budget, cx.stop)
         })
+        .map_err(|e| crate::body::bodyq_error("face boundary ends", e))?;
+        Ok(ends.map(|ends| ends.map(v3)))
     }
 
     /// Whether the cylinder's generator through `through` along `axis` reaches the trimmed
-    /// `faces`: a boundary curve of theirs crosses the plane through the generator with normal
-    /// `plane_normal` (the plane holds the generator and the cylinder's axis) within `tolerance`
-    /// of the generator.
+    /// `faces` (the plane through the generator with normal `plane_normal` holds the cylinder's
+    /// axis), each point read within `tolerance`. Main's router asks solidcore's
+    /// `measure::Body::cylinder_generator_meets_faces`; scx's port of it is
+    /// [`scx_bodyq::cylinder_generator_meets_faces`], read here: the rims' exact cuts of the
+    /// plane on the generator first, then whether the generator between two cuts, or at one, lies
+    /// on a face.
     ///
     /// # Errors
-    /// A mesh body, or a face the body does not have.
+    /// A mesh body, a face the body does not have, a direction with no length, a tolerance that is
+    /// not positive, or scx's refusal of the cuts or of a point on a face.
     pub fn cylinder_generator_meets_faces(&self, faces: &[usize], through: Vec3, axis: Vec3, plane_normal: Vec3, tolerance: f64) -> Result<bool> {
         if self.is_mesh() {
             return Err(KernelError::Invalid("line on faces needs an exact body".into()));
         }
-        let (Some(n), Some(a)) = (plane_normal.normalized(), axis.normalized()) else {
-            return Err(KernelError::Invalid("line on faces: the axis or the plane has no direction".into()));
-        };
-        let tol = tolerance.max(0.0);
-        let height = |p: Vec3| (p - through).dot(n);
-        let off_line = |p: Vec3| {
-            let d = p - through;
-            (d - a * d.dot(a)).len()
-        };
-        let near = |p: Vec3| off_line(p) <= tol;
-        // Where the segment from `p` to `q` crosses the plane, if it does.
-        let crossing = |p: Vec3, q: Vec3| -> Option<Vec3> {
-            let (hp, hq) = (height(p), height(q));
-            if hp.abs() <= tol {
-                return Some(p);
-            }
-            if hq.abs() <= tol {
-                return Some(q);
-            }
-            (hp * hq < 0.0).then(|| p + (q - p) * (hp / (hp - hq)))
-        };
-        for &face in faces {
-            for piece in self.boundary_pieces(face)?.into_iter().flatten() {
-                let meets = match piece {
-                    Piece::Line(p, q) => {
-                        crossing(p, q).is_some_and(near) || (height(p).abs() <= tol && height(q).abs() <= tol && (near(p) || near(q)))
-                    }
-                    Piece::Points(pts) => pts.windows(2).any(|w| crossing(w[0], w[1]).is_some_and(near)),
-                    Piece::Arc { centre, x, y, radius, from, to } => {
-                        // centre + r (cos t x + sin t y) on the plane: A cos t + B sin t = C.
-                        let (ca, cb, cc) = (radius * x.dot(n), radius * y.dot(n), -height(centre));
-                        let r = det::hypot(ca, cb);
-                        if r <= tol {
-                            // The circle lies in the plane: any point of it near the generator.
-                            let t = det::atan2((through - centre).dot(y), (through - centre).dot(x));
-                            on_arc(t, from, to) && near(centre + (x * det::cos(t) + y * det::sin(t)) * radius)
-                        } else if cc.abs() > r + tol {
-                            false
-                        } else {
-                            let phase = det::atan2(cb, ca);
-                            let spread = det::acos((cc / r).clamp(-1.0, 1.0));
-                            [phase + spread, phase - spread]
-                                .into_iter()
-                                .any(|t| on_arc(t, from, to) && near(centre + (x * det::cos(t) + y * det::sin(t)) * radius))
-                        }
-                    }
-                };
-                if meets {
-                    return Ok(true);
-                }
-            }
-        }
-        Ok(false)
+        let brep = self.scx()?;
+        let ids = faces.iter().map(|&f| self.face_id(f)).collect::<Result<Vec<_>>>()?;
+        crate::scx::with_cx(|cx| {
+            let mut budget = cx.budget();
+            scx_bodyq::cylinder_generator_meets_faces(
+                brep,
+                &ids,
+                crate::scx::point([through.x, through.y, through.z]),
+                crate::scx::vector([axis.x, axis.y, axis.z]),
+                crate::scx::vector([plane_normal.x, plane_normal.y, plane_normal.z]),
+                scx_num::units::Length::from_mm(tolerance),
+                &mut budget,
+                cx.stop,
+            )
+        })
+        .map_err(|e| crate::body::bodyq_error("line on faces", e))
     }
 
     /// The loops of planar face `face` (on `plane`): each loop's area (mm²) and whether it bounds
@@ -233,7 +166,7 @@ impl Body {
                         twice += cross(at(from), at(to)) + radius * radius * (sweep - det::sin(sweep)) * x.cross(y).dot(n);
                         mids.push((at(t), (y * det::cos(t) - x * det::sin(t)) * sweep));
                     }
-                    Piece::Points(_) => return Err(crate::LipRefusal::RimCurve("a curve that is not a line or an arc").into()),
+                    Piece::Other => return Err(crate::LipRefusal::RimCurve("a curve that is not a line or an arc").into()),
                 }
             }
             let sign: f64 = if twice < 0.0 { -1.0 } else { 1.0 };
@@ -376,11 +309,28 @@ mod tests {
         assert!(!blends_kept_apart(&old, &meeting, &copies, 1e-6));
     }
 
-    /// A box's extremes along a direction: an arc's turning point between its ends counts.
+    /// A shaft drilled through at 30° (the drawing tests' `inclined_hole`, #33916): the hole's
+    /// wall is trimmed by two curves that are neither lines nor circles, read exactly. Its trims
+    /// reach ±43/√3 along its axis from (0, 0, 30) (t cos 30° - 1.5 cos p = ±√(400 - 9 sin² p), at
+    /// p = 0 and π), and its generators in the front view's plane lie on it.
     #[test]
-    fn an_arc_turns_where_its_tangent_is_square_to_the_axis() {
-        assert!(on_arc(std::f64::consts::FRAC_PI_2, 0.0, std::f64::consts::PI));
-        assert!(!on_arc(-std::f64::consts::FRAC_PI_2, 0.0, std::f64::consts::PI));
-        assert!(on_arc(-std::f64::consts::FRAC_PI_2, std::f64::consts::PI, 0.0 + std::f64::consts::TAU));
+    fn a_tilted_holes_trims_are_read_exactly() {
+        let axis = Vec3::new(3f64.sqrt() / 2.0, 0.0, 0.5);
+        let shaft = crate::cylinder(Vec3::new(0.0, 0.0, 0.0), Vec3::Z, 20.0, 60.0).unwrap();
+        let centre = Vec3::new(0.0, 0.0, 30.0);
+        let hole = crate::cylinder(centre - axis * 40.0, axis, 3.0, 80.0).unwrap();
+        let body = crate::boolean(&shaft, &hole, crate::BoolOp::Cut).unwrap().unwrap();
+        let wall: Vec<usize> = (0..body.face_count())
+            .filter(|&f| matches!(body.face_exact(f), Some(scx_surface::Surface::Cylinder(c)) if (c.radius().mm() - 3.0).abs() < 1e-9))
+            .collect();
+        assert!(!wall.is_empty());
+        let [low, high] = body.face_boundary_ends(&wall, axis).unwrap().unwrap();
+        let reach = 43.0 / 3f64.sqrt();
+        let zone = body.tolerance();
+        assert!(((high - centre).dot(axis) - reach).abs() <= zone && ((low - centre).dot(axis) + reach).abs() <= zone, "{low:?} {high:?}");
+        let u = Vec3::new(-0.5, 0.0, 3f64.sqrt() / 2.0);
+        for side in [3.0, -3.0] {
+            assert!(body.cylinder_generator_meets_faces(&wall, centre + u * side, axis, Vec3::Y, 1e-6).unwrap(), "side {side}");
+        }
     }
 }
