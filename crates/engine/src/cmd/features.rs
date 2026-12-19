@@ -10384,21 +10384,103 @@ mod corner_tests {
     /// Replay control for a styled round's limit (corner-style-ui-1 handoff): a styled round is not
     /// kept on record for a later round to blend again, so a later round meeting it rounds the
     /// body as it is. That later round builds a valid body and the design replays it to the same
-    /// body on reopening; were the record kept, this test shows the change.
+    /// body on reopening; were the record kept, this test shows the change. The later round is
+    /// not a no-op: the body after it differs from the body before it (t2, PF5526 (c)).
     #[test]
     fn a_later_round_meeting_a_styled_round_replays_alike() {
         let (mut s, reply) = box_fillet(two(), json!({"corner_styles": [{"vertex": [0, 0, 0], "corner": "setback"}]}));
         assert!(reply.is_ok(), "{reply:?}");
+        let before = built(&s, "B").0;
         let later = s.execute("solid.fillet", &json!({"edges": [[0, 0, 10]], "radius": 4})).map_err(|e| e.to_string());
         match later {
             Ok(_) => {
                 let (m, _) = built(&s, "B");
+                eprintln!("later round: before {before:?} after {m:?}");
+                let differs = (m.area - before.area).abs() > 1e-9 * before.area || (m.volume - before.volume).abs() > 1e-9 * before.volume;
+                assert!(differs, "the later round changed the body: {m:?} vs {before:?}");
                 let reopened = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
                 assert_eq!(built(&reopened, "B").0.area.to_bits(), m.area.to_bits());
                 assert!(m.volume < 8000.0 - 2.0 * 16.0 * 16.0 * (1.0 - std::f64::consts::PI / 4.0), "{}", m.volume);
             }
             Err(e) => panic!("the later round meeting the styled round: {e}"),
         }
+    }
+
+    /// Setback picked at a turn about a sharp edge under the default turn (t2, PF5526 (a)): the
+    /// box's two r 4 bottom edges at (0, 0, 0), the upright edge left sharp. The default turn
+    /// builds the body `turn: swept` builds (its positive control: the rounds stop short of the
+    /// corner and one patch fills it, 13 faces, V ≈ 7837.093) and not forced Mitre's. Mitre
+    /// (8 faces) is closed form: the two rounds' cuts, 2 · 20 · 16 (1 - π/4), less their overlap
+    /// in the corner, ∫₀⁴ (4 - √(16 - t²))² dt = 320/3 - 32π, so V = 8000 - 640 (1 - π/4) +
+    /// 320/3 - 32π ≈ 7868.791; the patch takes more of the corner than the mitre does.
+    #[test]
+    fn setback_at_a_turn_under_the_default_turn_is_the_swept_patch_not_the_mitre() {
+        let at = |turn: Option<&str>| {
+            let mut p = json!({"corner_styles": [{"vertex": [0, 0, 0], "corner": "setback"}]});
+            if let Some(t) = turn {
+                p["turn"] = json!(t);
+            }
+            let (s, reply) = box_fillet(two(), p);
+            assert!(reply.is_ok(), "{turn:?}: {reply:?}");
+            let m = built(&s, "B").0;
+            eprintln!("turn {turn:?}: V {} A {} faces {} edges {}", m.volume, m.area, m.faces, m.edges);
+            m
+        };
+        let (default, swept, mitre) = (at(None), at(Some("swept")), at(Some("mitre")));
+        let pi = std::f64::consts::PI;
+        let mitre_v = 8000.0 - 640.0 * (1.0 - pi / 4.0) + 320.0 / 3.0 - 32.0 * pi;
+        assert!((mitre.volume - mitre_v).abs() < 1e-6 * mitre_v, "mitre {} vs {mitre_v}", mitre.volume);
+        assert_eq!(mitre.faces, 8, "{mitre:?}");
+        assert!((default.volume - swept.volume).abs() < 1e-9 * swept.volume, "{default:?} vs {swept:?}");
+        assert!((default.area - swept.area).abs() < 1e-9 * swept.area, "{default:?} vs {swept:?}");
+        assert_eq!((default.faces, default.edges), (swept.faces, swept.edges), "{default:?} vs {swept:?}");
+        assert_eq!(default.faces, 13, "{default:?}");
+        assert!((default.volume - 7837.093).abs() < 1e-3, "{}", default.volume);
+        assert!(default.volume < mitre_v - 1.0, "the patch takes more than the mitre: {} vs {mitre_v}", default.volume);
+    }
+
+    /// A corner style picked exactly as near a vertex of one body as of another (t2, PF5526 (b)):
+    /// boxes `B` and `C` touching along an upright edge, so B's corner (20, 0, 0) is C's corner
+    /// too, each with its two bottom edges there rounded, and a Setback picked at that point. The
+    /// pick carries the user's intent for one corner, so the fillet is refused, naming the
+    /// ambiguity and both bodies, rather than styling whichever body comes first; both boxes
+    /// stay as they were. With C moved 20 along x, a pick at (39.5, 0, 0) is nearer C's corner
+    /// (40, 0, 0) and styles C's corner alone, B's staying Auto.
+    #[test]
+    fn a_corner_style_as_near_two_bodies_is_refused_naming_both() {
+        let two_boxes = |c: [f64; 3]| {
+            let mut s = Session::default();
+            run(&mut s, "solid.box", &json!({"length": 20, "width": 20, "height": 20, "body_name": "B"}));
+            run(&mut s, "solid.box", &json!({"corner": c, "length": 20, "width": 20, "height": 20, "body_name": "C"}));
+            s
+        };
+        let fillet = |s: &mut Session, edges: &Value, at: Option<[f64; 3]>| {
+            let mut p = json!({"edges": edges, "radius": 4});
+            if let Some(v) = at {
+                p["corner_styles"] = json!([{"vertex": v, "corner": "setback"}]);
+            }
+            s.execute("solid.fillet", &p).map_err(|e| e.to_string())
+        };
+        let touching = json!([[10, 0, 0], [20, 10, 0], [30, 0, 0], [20, -10, 0]]);
+        let mut s = two_boxes([20.0, -20.0, 0.0]);
+        let err = fillet(&mut s, &touching, Some([20.0, 0.0, 0.0])).unwrap_err();
+        eprintln!("tie: {err}");
+        assert!(err.contains("blend_corner_pick_ambiguous"), "{err}");
+        assert!(err.contains("`B`") && err.contains("`C`") && err.contains("(20.000, 0.000, 0.000)"), "{err}");
+        assert_eq!(built(&s, "B").0.volume, 8000.0);
+        assert_eq!(built(&s, "C").0.volume, 8000.0);
+        let mut plain = two_boxes([20.0, -20.0, 0.0]);
+        assert!(fillet(&mut plain, &touching, None).is_ok(), "without the pick both corners build");
+        let apart = json!([[10, 0, 0], [20, 10, 0], [50, 0, 0], [40, 10, 0]]);
+        let mut near_c = two_boxes([40.0, 0.0, 0.0]);
+        let reply = fillet(&mut near_c, &apart, Some([39.5, 0.0, 0.0]));
+        assert!(reply.is_ok(), "{reply:?}");
+        let mut plain = two_boxes([40.0, 0.0, 0.0]);
+        assert!(fillet(&mut plain, &apart, None).is_ok());
+        let (b, b0) = (built(&near_c, "B").0, built(&plain, "B").0);
+        assert!((b.area - b0.area).abs() < 1e-9 * b0.area && (b.volume - b0.volume).abs() < 1e-9 * b0.volume, "B Auto: {b:?} vs {b0:?}");
+        let (c, c0) = (built(&near_c, "C").0, built(&plain, "C").0);
+        assert!((c.area - c0.area).abs() > 1e-9 * c0.area || (c.volume - c0.volume).abs() > 1e-9 * c0.volume, "C set back: {c:?} vs {c0:?}");
     }
 
     /// The three_square saddle: three concave r 2 rounds with the three convex edges between them

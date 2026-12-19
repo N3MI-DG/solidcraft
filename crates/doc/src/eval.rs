@@ -35618,7 +35618,10 @@ fn eval_feature_kind(
                 group_notes: Vec<String>,
             }
             // Each corner's own style goes to the body with a vertex nearest it, so a pick on one
-            // body is neither used nor reported unused on another (t2 1218zz29).
+            // body is neither used nor reported unused on another (t2 1218zz29). A pick exactly as
+            // near a vertex of two bodies is refused by name (`blend_corner_pick_ambiguous`),
+            // naming both: a pick carries the user's intent for one corner, never the first
+            // body's by list order (t2, PF5526 (b)).
             let styled_for: Vec<(usize, Feature)> = match &f.kind {
                 FeatureKind::Fillet { corner_styles, .. } if active_groups.len() > 1 && !corner_styles.is_empty() => {
                     let nearest = |ti: usize, p: Vec3| {
@@ -35627,6 +35630,25 @@ fn eval_feature_kind(
                         })
                     };
                     let owner = |p: Vec3| active_groups.iter().map(|(ti, _)| *ti).min_by(|a, b| nearest(*a, p).total_cmp(&nearest(*b, p)));
+                    for c in corner_styles {
+                        let p = c.vertex.0;
+                        let mut near: Vec<(f64, usize)> = active_groups.iter().map(|(ti, _)| (nearest(*ti, p), *ti)).collect();
+                        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+                        if let [(d0, a), (d1, b), ..] = near[..]
+                            && d0 == d1
+                            && d0.is_finite()
+                        {
+                            let name = |ti: usize| st.bodies.get(ti).map_or("?", |mb| mb.name.as_str());
+                            return Err(DocError::Invalid(format!(
+                                "the corner style at ({:.3}, {:.3}, {:.3}) is as near a vertex of `{}` as of `{}` (blend_corner_pick_ambiguous): pick a point nearer the corner it is for",
+                                p.x,
+                                p.y,
+                                p.z,
+                                name(a),
+                                name(b)
+                            )));
+                        }
+                    }
                     active_groups
                         .iter()
                         .map(|(ti, _)| {
