@@ -602,6 +602,12 @@ fn collide_set_bounded(
 /// so a distant common translation does not round away their overlap. Where rounding the relative
 /// translation may move a body by more than `tol`, the volume would not decide the pair either way.
 fn shared_volume(a: &Body, fa: &Mat, b: &Body, fb: &Mat, tol: f64, intersections_left: &mut usize) -> Option<f64> {
+    // An open sheet shares no volume with anything, whether or not it passes through the other
+    // body: the volume decides nothing for it (main's intersection of a sheet refuses; scx's makes
+    // a sheet of no volume, which would read as clear).
+    if a.is_surface() || b.is_surface() {
+        return None;
+    }
     let ([fa, fb], rounding) = solidcraft_kernel::recentred_pair(fa, fb).ok()?;
     if !(rounding <= tol) {
         return None;

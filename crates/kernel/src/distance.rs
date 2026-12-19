@@ -724,6 +724,12 @@ pub fn penetration_at(a: &Body, a_frame: &[[f64; 4]; 4], b: &Body, b_frame: &[[f
     if a.is_mesh() || b.is_mesh() {
         return Err(KernelError::Failed("penetration requires two B-rep bodies".into()));
     }
+    // A boundary's depth inside a body is a closed solid's: scx's interference measures solids,
+    // and an open sheet bounds no inside, so a pair with one has no depth bracket (as main's
+    // search gives none) and its caller decides it otherwise.
+    if a.is_surface() || b.is_surface() {
+        return Ok(Penetration::Undecided);
+    }
     let (pa, pb) = (crate::transform_matrix(a, *a_frame)?, crate::transform_matrix(b, *b_frame)?);
     let grown = |x: &Body| x.exact_bounds().map(|bb| bb.inflated(2.0 * x.tolerance()));
     if !grown(&pa)?.meets(&grown(&pb)?) {
