@@ -2061,8 +2061,12 @@ fn edge_middle(rec: &Faces, e: usize) -> Option<Vec3> {
 /// whose faces are tangent at one end only (a round running into a wall it is tangent to where
 /// the wall meets its face) is a crease everywhere else, which is not smooth; nor is a cusp, its
 /// faces folded back on each other (outward normals opposite). Decided exactly by
-/// `scx_bodyq::tangent_all_along`; an edge of one face is never smooth, and one it cannot decide
-/// is taken as not smooth (the blend decides it).
+/// `scx_bodyq::tangent_all_along`; an edge of one face is never smooth. One it cannot decide is
+/// smooth only where that place is an end of the edge and the pin's sampled join test reads it
+/// tangent ([`sampled_tangent`]):
+/// a setback patch's join with a wall starts at the cusp where the sharp edge set back ends,
+/// where no face has a normal, so the proof stops there whatever the angle (PF5626); any other
+/// undecided edge is taken as not smooth (the blend decides it).
 fn smooth_join(rec: &Faces, e: usize) -> Result<bool> {
     let Some(id) = rec.edge_id(e) else { return Ok(false) };
     if rec.faces_of(e).is_empty() {
@@ -2074,12 +2078,33 @@ fn smooth_join(rec: &Faces, e: usize) -> Result<bool> {
     });
     match found {
         Ok(scx_bodyq::Tangency::Tangent { .. }) => Ok(true),
-        Ok(_) => Ok(false),
+        Ok(scx_bodyq::Tangency::Undecided { at, .. }) if at_an_end(rec, e, at) => Ok(sampled_tangent(rec, id)),
+        Ok(scx_bodyq::Tangency::Undecided { .. }) => Ok(false),
+        Ok(scx_bodyq::Tangency::NotTangent { .. }) => Ok(false),
         Err(scx_bodyq::BodyqError::Exhausted { .. }) => {
             Err(KernelError::Failed("deciding whether an edge is smooth: the work budget ran out".into()))
         }
         Err(_) => Ok(false),
     }
+}
+
+/// The pin's sampled join test on edge `id` (`scx_bodyq::tangent_sampled`, its stations along the
+/// edge, an end without a normal saying nothing): tangent within [`TANGENT`] at every station.
+/// A sample (scx's `Owed::TangentSampled`), read only where the proof stopped at an end.
+fn sampled_tangent(rec: &Faces, id: EdgeId) -> bool {
+    let found = crate::scx::with_cx(|cx| {
+        let mut budget = cx.budget();
+        scx_bodyq::tangent_sampled(rec.brep(), id, TANGENT, &mut budget, cx.stop)
+    });
+    matches!(found, Ok(Some(true)))
+}
+
+/// Whether `at`, a parameter of edge `e`'s curve, is one of its interval's ends (to 1e-6 of its
+/// length).
+fn at_an_end(rec: &Faces, e: usize, at: f64) -> bool {
+    let Some((_, [lo, hi])) = rec.curve(e) else { return false };
+    let near = 1e-6 * (hi - lo).abs();
+    (at - lo).abs() <= near || (at - hi).abs() <= near
 }
 
 /// `seeds` (edges in the body's order, each once), then every other edge that continues one
@@ -4014,6 +4039,44 @@ mod tests {
         let knife = crate::boolean(&slab, &disc, crate::BoolOp::Cut).unwrap().unwrap();
         let rec = Faces::of(&knife).unwrap();
         assert!(!smooth_join(&rec, blend_edges(&knife, &[Vec3::new(tip, 0.0, 5.0)]).unwrap()[0]).unwrap(), "the knife edge");
+    }
+
+    /// A round's chain stops at a setback patch's G1 joins (PF5626). A 20 box's two bottom edges
+    /// at (0, 0, 0) rounded r 4 with the corner there set back, its upright edge left sharp: the
+    /// patch fills the corner and the upright edge ends at a cusp where its two joins with the
+    /// walls start. Those joins are G1 all along, but at the cusp no face has a normal, so the
+    /// proof of tangency stops there undecided: each is smooth all the same (undecided at an end
+    /// only, and the pin's sampled join test reads it tangent), and the upright's chain is the
+    /// upright alone.
+    #[test]
+    fn a_rounds_chain_stops_at_a_setback_patchs_g1_joins() {
+        let block = crate::build::box_solid(Vec3::ZERO, Vec3::new(20.0, 20.0, 20.0)).unwrap();
+        let corners = crate::CornerStyles { all: crate::CornerStyle::Auto, at: vec![(Vec3::ZERO, crate::CornerStyle::Setback)] };
+        let bottom = [Vec3::new(10.0, 0.0, 0.0), Vec3::new(0.0, 10.0, 0.0)];
+        let styled = fillet_cornered(&block, &bottom, 4.0, &[], &corners, FilletTurn::Auto).unwrap();
+        let (rec, chain, picked) = picked_chain(&styled, &[Vec3::new(0.0, 0.0, 10.0)]).unwrap();
+        assert_eq!((chain.len(), picked), (1, 1), "the upright alone: {chain:?}");
+        let upright = chain[0];
+        let cusp = rec.edge_vertices(upright).unwrap().into_iter().min_by(|a, b| {
+            let z = |v: &u32| rec.point(*v).map_or(f64::MAX, |p| p.z);
+            z(a).total_cmp(&z(b))
+        });
+        let joins: Vec<usize> = rec
+            .edges_at(cusp.unwrap())
+            .into_iter()
+            .filter(|&f| f != upright && rec.faces_of(f).len() == 2)
+            .filter(|&f| {
+                let found = crate::scx::with_cx(|cx| {
+                    let mut budget = cx.budget();
+                    scx_bodyq::tangent_all_along(rec.brep(), rec.edge_id(f).unwrap(), TANGENT, &mut budget, cx.stop)
+                });
+                matches!(found, Ok(scx_bodyq::Tangency::Undecided { .. }))
+            })
+            .collect();
+        assert_eq!(joins.len(), 2, "the patch's two joins, undecided at the cusp: {joins:?}");
+        for f in joins {
+            assert!(smooth_join(&rec, f).unwrap(), "join {f} is smooth");
+        }
     }
 
     #[test]

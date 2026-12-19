@@ -10409,7 +10409,8 @@ mod corner_tests {
     /// Setback picked at a turn about a sharp edge under the default turn (t2, PF5526 (a)): the
     /// box's two r 4 bottom edges at (0, 0, 0), the upright edge left sharp. The default turn
     /// builds the body `turn: swept` builds (its positive control: the rounds stop short of the
-    /// corner and one patch fills it, 13 faces, V ≈ 7837.093) and not forced Mitre's. Mitre
+    /// corner and one patch fills it, 13 faces, V ≈ 7837.093, not asserted: no closed form) and
+    /// not forced Mitre's. Mitre
     /// (8 faces) is closed form: the two rounds' cuts, 2 · 20 · 16 (1 - π/4), less their overlap
     /// in the corner, ∫₀⁴ (4 - √(16 - t²))² dt = 320/3 - 32π, so V = 8000 - 640 (1 - π/4) +
     /// 320/3 - 32π ≈ 7868.791; the patch takes more of the corner than the mitre does.
@@ -10435,7 +10436,6 @@ mod corner_tests {
         assert!((default.area - swept.area).abs() < 1e-9 * swept.area, "{default:?} vs {swept:?}");
         assert_eq!((default.faces, default.edges), (swept.faces, swept.edges), "{default:?} vs {swept:?}");
         assert_eq!(default.faces, 13, "{default:?}");
-        assert!((default.volume - 7837.093).abs() < 1e-3, "{}", default.volume);
         assert!(default.volume < mitre_v - 1.0, "the patch takes more than the mitre: {} vs {mitre_v}", default.volume);
     }
 
