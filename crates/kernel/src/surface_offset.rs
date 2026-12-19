@@ -54,6 +54,26 @@ mod tests {
         b.edge_count()
     }
 
+    /// Test change (port, c18): main's c18 offset tests sample a face over its record's
+    /// parameter rectangle (`record().faces[..].domain`, `solidcore_ops::pcurve::surface_points`),
+    /// which the port does not have. The same `(n + 1)²` grid here is over the face's uv box in
+    /// scx (`Face::uv_box`, the hull of its loops: the whole rectangle for these four-sided,
+    /// untrimmed faces), on its exact surface.
+    fn face_samples(b: &Body, face: usize, n: u32) -> Vec<[f64; 3]> {
+        let brep = b.scx().unwrap();
+        let f = brep.face(b.face_id(face).unwrap()).unwrap();
+        let bx = f.uv_box().unwrap();
+        let (u0, u1, v0, v1) = (bx.x_min(), bx.x_max(), bx.y_min(), bx.y_max());
+        let at = |i: u32, n: u32, lo: f64, hi: f64| lo + (hi - lo) * f64::from(i) / f64::from(n);
+        (0..=n)
+            .flat_map(|i| (0..=n).map(move |j| (i, j)))
+            .map(|(i, j)| {
+                let p = f.surface().point(scx_num::vector2d::Point2::new(at(i, n, u0, u1), at(j, n, v0, v1)));
+                [p.x, p.y, p.z]
+            })
+            .collect()
+    }
+
     /// A sheet of two planes 40 high meeting at 5e-4 rad (-50..0 along x, then 50 on at that
     /// angle) offset face by face sews its two offsets along their shared edge again: 2 faces, 7
     /// edges, as the sheet. The stitch's check runs on the result as the stitch made it; checked
@@ -61,7 +81,7 @@ mod tests {
     /// domain (SMLib's Test #70 to #72) and this valid offset was refused (#32959).
     #[test]
     fn a_sheet_kinked_a_hair_offsets_face_by_face() {
-        use solidcore_record::{Plane, Seg2, Vec2};
+        use solidcraft_values::{Plane, Seg2, Vec2};
         let psi: f64 = 5e-4;
         let plane = Plane { origin: Vec3::ZERO, x: Vec3::X, y: Vec3::Y };
         let pts = [(-50.0, 0.0), (0.0, 0.0), (50.0 * psi.det_cos(), 50.0 * psi.det_sin())];
@@ -90,12 +110,10 @@ mod tests {
                 validating(mode, || check_kept(&made)).0.unwrap_or_else(|e| panic!("{mode:?}, the kept offset: {e}"));
                 validating(mode, || check_kept(&sewn)).0.unwrap_or_else(|e| panic!("{mode:?}, the kept stitch: {e}"));
             }
-            // The stitch's pass is not the record's own check: a later Fillet on the offset asks
-            // the record's (`known_now`) to take its input as checked, and must find no pass
-            // there, so it checks its input itself.
-            for body in [&made, &sewn] {
-                assert!(!crate::validation::known_now(body).is_some_and(|c| c.is_valid()), "{mode:?}: the stitch's pass taken as the record's check");
-            }
+            // Test change (port, c18): main's last assertion here, that the stitch's own pass is
+            // not taken as the record's check (`validation::known_now`), reads SMLib's cache of
+            // check verdicts, which the port does not have: scx's check of a kept body is its own
+            // (decision 7). Every other assertion is main's.
         }
     }
 
@@ -307,11 +325,7 @@ mod tests {
         for tol in [0.023] {
             let off = offset_surface(&base, &[0], d, tol).unwrap();
             assert_eq!(off.face_count(), 1);
-            let face = off.record().faces.first().unwrap().clone();
-            let [[u0, u1], [v0, v1]] = face.domain;
-            let uvs: Vec<[f64; 2]> =
-                (0..=20).flat_map(|i| (0..=20).map(move |j| [u0 + (u1 - u0) * f64::from(i) / 20.0, v0 + (v1 - v0) * f64::from(j) / 20.0])).collect();
-            let points = solidcore_ops::pcurve::surface_points(face.parameters(), &uvs).unwrap();
+            let points = face_samples(&off, 0, 20);
             let (mut least, mut largest) = (f64::INFINITY, 0.0_f64);
             for p in points {
                 let gap = base.closest_to_point(&[0], &[], p).unwrap().unwrap().distance;
@@ -337,12 +351,7 @@ mod tests {
         let base = crate::step_import(&elliptic_loft_step()).unwrap().bodies.remove(0).body;
         let sheet = offset_surface(&base, &[0], -1.2, 0.023).unwrap();
         let gaps = |made: &Body, face: usize| {
-            let f = made.record().faces[face].clone();
-            let [[u0, u1], [v0, v1]] = f.domain;
-            let uvs: Vec<[f64; 2]> =
-                (0..=10).flat_map(|i| (0..=10).map(move |j| [u0 + (u1 - u0) * f64::from(i) / 10.0, v0 + (v1 - v0) * f64::from(j) / 10.0])).collect();
-            let points = solidcore_ops::pcurve::surface_points(f.parameters(), &uvs).unwrap();
-            points
+            face_samples(made, face, 10)
                 .into_iter()
                 .map(|p| sheet.closest_to_point(&[0], &[], p).unwrap().unwrap().distance)
                 .fold((f64::INFINITY, 0.0_f64), |(lo, hi), g| (lo.min(g), hi.max(g)))

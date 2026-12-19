@@ -3,11 +3,11 @@
 //! leaves the design as it was, and reopens on a helix with its stored values, OK changing that
 //! link in place.
 
-use cad_values::Vec3;
 use serde_json::{Value, json};
 use solidcraft_engine::Sel;
 use solidcraft_engine::geom::prelude::*;
 use solidcraft_engine::sketch::{HelixEnd, HelixInput, LinkSource};
+use solidcraft_values::Vec3;
 
 use super::*;
 use crate::dialogs::{Kind, apply_commands};

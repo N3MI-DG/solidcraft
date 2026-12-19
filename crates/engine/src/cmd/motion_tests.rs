@@ -753,7 +753,7 @@ fn contact_check_resolves_a_sphere_near_a_box_corner() {
     // At z = 5, moving equally away from the adjacent x and y faces maximizes
     // the sphere's clearance inside the block. The reverse depth is 2.5 - 1 mm.
     let expected = 1.0 + 2.5 * std::f64::consts::FRAC_1_SQRT_2;
-    let tolerance = 1e-3 * cad_geom::det::sqrt(3.0);
+    let tolerance = 1e-3 * solidcraft_math::det::sqrt(3.0);
     let depth = pushed["collisions"][0]["depth_mm"].as_f64().unwrap_or_else(|| panic!("{pushed}"));
     assert!((depth - expected).abs() <= tolerance, "expected {expected} mm: {pushed}");
 }
@@ -832,7 +832,7 @@ fn contact_check_keeps_shallow_overlap_after_a_common_translation() {
         let pairs = reply["collisions"].as_array().unwrap();
         let [pair] = pairs.as_slice() else { panic!("x={x}: {reply}") };
         let depth = pair["depth_mm"].as_f64().unwrap();
-        let tolerance = 1e-3 * cad_geom::det::sqrt(3.0);
+        let tolerance = 1e-3 * solidcraft_math::det::sqrt(3.0);
         assert!((depth - 0.01).abs() <= tolerance, "x={x}: {reply}");
     }
 }
@@ -862,7 +862,7 @@ fn contact_check_measures_a_saved_placement_with_a_last_row_near_its_exact_value
     let [pair] = pairs.as_slice() else { panic!("{reply}") };
     assert_eq!((&pair["a"], &pair["b"]), (&json!("Left:1"), &json!("Right:1")), "{reply}");
     let depth = pair["depth_mm"].as_f64().unwrap();
-    let tolerance = 1e-3 * cad_geom::det::sqrt(3.0);
+    let tolerance = 1e-3 * solidcraft_math::det::sqrt(3.0);
     assert!((depth - 0.01).abs() <= tolerance, "{reply}");
 }
 
@@ -903,13 +903,23 @@ fn contact_check_decides_a_spline_shell_by_its_shared_volume() {
     );
     part(&mut s, "Peg", &[block([26.0, 9.5, 2.0], [30.0, 12.0, 8.0])]);
     {
-        use solidcraft_kernel::api::record::brep::{Surface, blend::BlendDefinition};
         let st = s.model.state();
         let wall = st.bodies.iter().find(|b| b.name == "Wall").map(|b| &b.body).expect("the shelled body");
         assert_eq!(wall.shell_count(), 2);
-        let offset =
-            |surface: &Surface| matches!(surface, Surface::Blend { definition } if matches!(definition.as_ref(), BlendDefinition::Offset(_)));
-        assert!(solidcraft_kernel::query::Query::of(wall).record().faces.iter().any(|face| offset(&face.surface)));
+        // Test change (port, c18; as c17's contact_sweep test): main asserts the shell holds a
+        // face solidcore keeps as an offset blend record (`Surface::Blend` with
+        // `BlendDefinition::Offset`), the face its depth search has no bound for. The port has no
+        // solidcore record; what the premise stands for is that the shell is not all analytic
+        // faces: its walls are a spline sheet and that sheet moved along its normal.
+        use solidcraft_kernel::FaceKind;
+        let kinds = solidcraft_kernel::face_kinds(wall);
+        assert!(
+            kinds.iter().any(|k| !matches!(
+                k,
+                FaceKind::Plane | FaceKind::PlaneThrough | FaceKind::Cylinder | FaceKind::Cone | FaceKind::Sphere | FaceKind::Torus
+            )),
+            "{kinds:?}"
+        );
     }
     run(&mut s, "contact.create", json!({"occurrences": ["Plate:1", "Shell:1", "Peg:1"]}));
     let clear = run(&mut s, "contact.check", json!({}));

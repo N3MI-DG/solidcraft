@@ -2,11 +2,11 @@
 //! The primitives stand on XY about Z; the kernel may give their axis either way along Z, so the
 //! checks read the start and end as a pair where the axis's sense would swap them.
 
-use cad_geom::det::DetMath;
-use cad_values::Vec3;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
+use solidcraft_values::Vec3;
 
 use crate::Session;
 
@@ -19,7 +19,6 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 
 /// The points of the helix the reply names, `n` steps along its exact curve.
 fn helix_points(s: &Session, reply: &Value, n: usize) -> Vec<Vec3> {
-    use solidcraft_kernel::api::eval::CurveEval as _;
     let st = s.model.state();
     let sk = &st.sketch(s.active_sketch.unwrap()).unwrap().sketch;
     let wires = reply["wires"].as_array().unwrap();
@@ -27,9 +26,11 @@ fn helix_points(s: &Session, reply: &Value, n: usize) -> Vec<Vec3> {
     let w = &sk.wires[sk.wire_index(wires[0].as_str().unwrap()).unwrap()];
     assert_eq!(w.exact.len(), 1, "one exact helix");
     let piece = &w.exact[0];
-    let e = solidcraft_kernel::record_curve(&piece.curve).unwrap();
-    let [a, b] = piece.interval;
-    (0..=n).map(|k| e.point(a + (b - a) * k as f64 / n as f64).unwrap()).collect()
+    // Test change (port, c18): main evaluates the piece through solidcore's record curve
+    // (`record_curve`, `CurveEval::point`); the port's piece is scx's curve (`WireCurve::to_scx`),
+    // evaluated at the same parameters.
+    let (e, [a, b]) = piece.to_scx().unwrap();
+    (0..=n).map(|k| e.point(a + (b - a) * k as f64 / n as f64)).map(|p| Vec3::new(p.x, p.y, p.z)).collect()
 }
 
 fn point(v: &Value) -> Vec3 {
