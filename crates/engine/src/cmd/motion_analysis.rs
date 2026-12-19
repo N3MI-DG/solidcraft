@@ -11,7 +11,7 @@ use solidcraft_doc::motion::MotionStudy;
 use solidcraft_doc::{Document, FeatureKind, apply_point};
 use solidcraft_values::Vec3;
 
-use super::contact_sweep::{ContactGeometry, MemberKey};
+use super::contact_sweep::{ContactGeometry, HitDepth, MemberKey};
 use super::{drive_with_contact, joint_id, keyed, occurrences_with_root, path_world, study_index, traced_point, values_at};
 use crate::cmd::joints::{active_joint_values, occurrence_id};
 use crate::params::{bad, bool_, num};
@@ -39,9 +39,10 @@ pub const INTERFERENCE_DOC: &str = "study: id|name; occurrences?: [ids or names]
      time the check may take instead, looked at between samples, for a mechanism such as a gear train that needs longer → intended?: [{a, b, reason}] (pairs of bodies declared intended, for the session or saved in the design with assembly.intended_contact.add: not checked, never a collision); collisions: [{a, b, first_step, last_step, steps: [[from, to]…] (the step ranges where they overlap), \
      volume_mm3 (the most volume they share at a sample, worked out exactly from the bodies), deepest_step (the first sample \
      sharing that volume), not_measured (null, or why the volume was not worked out at every sample they overlap, such as \
-     a budget it ran past: then volume_mm3 and deepest_step are null, never an estimate), depth_mm (the greatest certified \
-     lower bound on penetration at the checked samples; 0 where a face has no depth bound and the shared volume alone found \
-     the overlap)}], clear (every sample checked and none collide; never while truncated), \
+     a budget it ran past: then volume_mm3 and deepest_step are null, never an estimate), depth_mm (how deep they pass into \
+     each other at the deepest checked sample: a certified lower bound, or where none above 0 is proved the certified upper bound, \
+     then marked by depth_not_proved; 0 where a face has no depth bound and the shared volume alone found the overlap), \
+     depth_not_proved (null, or \"upper bound, not proved exact: ...\" where depth_mm is an upper bound)}], clear (every sample checked and none collide; never while truncated), \
      pairs (checked), samples (taken), truncated (the work budget, or budget_s, ran out; checked_to: the last step checked), budget_s \
      (when given), stopped_at, \
      stopped_by_loop. The study plays as motion.play plays it but contact sets do not stop it, on a copy (the design is not \
@@ -332,9 +333,9 @@ struct Collision {
     names: (String, String),
     /// The samples where they overlap, in order.
     samples: Vec<usize>,
-    /// The greatest certified sampled lower bound on penetration depth (0 where only the shared
-    /// volume found the overlap).
-    depth: f64,
+    /// The deepest they were found passing into each other at a sample (decision 91: a certified
+    /// lower bound, or scx's certified upper bound marked as a bound).
+    depth: HitDepth,
     /// The most exact shared volume and the first sample sharing it, or why it is not measured
     /// (a sample's volume was not worked out).
     most_volume: std::result::Result<(f64, usize), String>,
@@ -572,7 +573,7 @@ pub(super) fn interference_within(s: &mut Session, p: &Value, budget: usize, sec
             let c = found.entry(key).or_insert_with(|| Collision {
                 names: (an, bn),
                 samples: Vec::new(),
-                depth: 0.0,
+                depth: HitDepth::NONE,
                 most_volume: if slots {
                     Ok((0.0, k))
                 } else {
@@ -583,7 +584,7 @@ pub(super) fn interference_within(s: &mut Session, p: &Value, budget: usize, sec
                 continue;
             }
             c.samples.push(k);
-            c.depth = c.depth.max(depth);
+            c.depth = c.depth.deeper(depth);
             if c.most_volume.is_ok() {
                 c.take_volume(k, geometry.shared_volume(&t.doc, &a, &b, &mut booleans, MAX_BOOLEANS));
             }
@@ -617,7 +618,8 @@ pub(super) fn interference_within(s: &mut Session, p: &Value, budget: usize, sec
                 first_step: first,
                 last_step: last,
                 steps: ranges(&m, &c.samples, n),
-                depth_mm: c.depth,
+                depth_mm: c.depth.mm,
+                depth_not_proved: c.depth.note(),
                 deepest_step: deepest,
                 volume_mm3: volume,
                 not_measured,

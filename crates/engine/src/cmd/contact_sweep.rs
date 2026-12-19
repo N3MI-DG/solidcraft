@@ -276,9 +276,52 @@ pub(super) struct ContactDepth {
     tolerance: f64,
 }
 
-/// The member pairs found passing into each other, with their certified depth, and whether every
-/// pair was decided (an exact intersection that failed leaves a pair undecided).
-pub(super) type ContactHits = (Vec<(Member, Member, f64)>, bool);
+impl ContactDepth {
+    /// The depth a hit reports (decision 91): the certified lower bound where one above 0 is
+    /// proved; else, on scx, whose interference proves no lower bound, its certified upper bound,
+    /// marked as a bound, so that a real hit never reads as no penetration; 0 for a pair with no
+    /// depth bound at all.
+    pub(super) fn reported(&self) -> HitDepth {
+        if self.lower > 0.0 || !self.upper.is_finite() {
+            HitDepth { mm: self.lower, upper_bound: false }
+        } else {
+            HitDepth { mm: self.upper, upper_bound: self.upper > 0.0 }
+        }
+    }
+}
+
+/// How deep a pair found passing into each other goes, as a reply reports it
+/// ([`ContactDepth::reported`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct HitDepth {
+    /// Millimetres.
+    pub(super) mm: f64,
+    /// `mm` is an upper bound, not proved exact: they pass no deeper into each other than this.
+    pub(super) upper_bound: bool,
+}
+
+impl HitDepth {
+    /// No depth found yet.
+    pub(super) const NONE: HitDepth = HitDepth { mm: 0.0, upper_bound: false };
+
+    /// The deeper of the two, with its own mark.
+    pub(super) fn deeper(self, other: HitDepth) -> HitDepth {
+        if other.mm > self.mm { other } else { self }
+    }
+
+    /// The reply's note for a depth that is an upper bound ([`DEPTH_UPPER_BOUND`]), else `None`.
+    pub(super) fn note(self) -> Option<String> {
+        self.upper_bound.then(|| DEPTH_UPPER_BOUND.to_owned())
+    }
+}
+
+/// What a reply says of a depth that is an upper bound, not proved exact (decision 91), as a
+/// sampled answer is said to be "sampled, not proved" (decision 68).
+pub(super) const DEPTH_UPPER_BOUND: &str = "upper bound, not proved exact: they pass no deeper into each other than this";
+
+/// The member pairs found passing into each other, with how deep, and whether every pair was
+/// decided (an exact intersection that failed leaves a pair undecided).
+pub(super) type ContactHits = (Vec<(Member, Member, HitDepth)>, bool);
 
 /// The bodies of a geometry where one placement puts them. A body's mesh is placed the first time
 /// a pair asks for it: most pairs are apart by their boxes alone, and their meshes are not placed.
@@ -913,7 +956,7 @@ impl ContactGeometry {
     /// first two bodies found go (every pair, or the first found when `all` is false). `work`
     /// adds up the cost, refused past `budget`.
     pub(super) fn hits(&self, s: &Session, work: &mut usize, budget: usize, all: bool) -> Result<ContactHits> {
-        let mut out: Vec<(Member, Member, f64)> = Vec::new();
+        let mut out: Vec<(Member, Member, HitDepth)> = Vec::new();
         // The member pairs found so far (ordered key first).
         let mut found: BTreeSet<(MemberKey, MemberKey)> = BTreeSet::new();
         let mut undecided = BTreeSet::new();
@@ -944,7 +987,7 @@ impl ContactGeometry {
             if hit {
                 undecided.remove(&key);
                 found.insert(key);
-                out.push((oa.clone(), ob.clone(), depth.lower));
+                out.push((oa.clone(), ob.clone(), depth.reported()));
                 if !all {
                     break;
                 }

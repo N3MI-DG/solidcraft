@@ -901,6 +901,10 @@ fn find_limits_sees_arms_meet_behind_pins_already_in_each_other() {
     assert!(by_parts(&lo_by, "Arm:1", "Post:1") && by_parts(&hi_by, "Arm:1", "Post:1"), "{r}");
     let overlapping = r["overlapping_at_start"].as_array().cloned().unwrap_or_default();
     assert!(overlapping.len() == 1 && by_parts(&overlapping[0], "Arm:1", "Post:1") && num(&overlapping[0]["depth_mm"]) > 1.0, "{r}");
+    // Decision 91: scx proves no lower bound, so the depth is its certified upper bound, marked as
+    // one: at least the true 2 mm (the arm's pin wall, radius 3, inside the post's, radius 5).
+    assert!(num(&overlapping[0]["depth_mm"]) >= 2.0 - 1e-9, "{r}");
+    assert!(overlapping[0]["depth_not_proved"].as_str().is_some_and(|n| n.starts_with("upper bound, not proved exact")), "{r}");
 }
 
 #[test]

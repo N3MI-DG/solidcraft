@@ -160,9 +160,12 @@ pub struct FoundLimits {
 pub struct Overlap {
     pub a: String,
     pub b: String,
-    /// How deep (mm): the certified lower bound, 0 for a part with no depth bound (such as an
-    /// offset face) that shares volume with the other.
+    /// How deep (mm): the certified lower bound, or where none above 0 is proved (scx proves no
+    /// lower bound, decision 91) the certified upper bound, then marked by `depth_not_proved`; 0
+    /// for a part with no depth bound (such as an offset face) that shares volume with the other.
     pub depth_mm: f64,
+    /// `null`, or "upper bound, not proved exact: ..." where `depth_mm` is an upper bound.
+    pub depth_not_proved: Option<String>,
 }
 
 /// What `joint.find_limits` returns.

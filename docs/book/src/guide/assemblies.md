@@ -563,8 +563,9 @@ unwrapped, so a joint that turns on past half a turn keeps counting.
 `motion.interference {study, occurrences?, against?, contact_sets?, samples?, budget_s?}` answers each
 colliding pair with its `first_step`, `last_step`, the `steps` ranges where they overlap, the
 most volume they share at a sample (`volume_mm3`, worked out exactly from the bodies), the first
-sample sharing that much (`deepest_step`) and how far into each other they reach (`depth_mm`, an
-estimate from points of the bodies' contact meshes). When the volume could not be worked out at
+sample sharing that much (`deepest_step`) and how far into each other they reach (`depth_mm`: a
+certified lower bound, or where none above 0 is proved the certified upper bound, then marked by
+`depth_not_proved`, "upper bound, not proved exact"). When the volume could not be worked out at
 every sample they overlap (more than 16 colliding pairs, or past the check's 256 body
 intersections), `volume_mm3` and `deepest_step` are null and `not_measured` says why. It plays the study as `motion.play` does, but
 contact sets don't stop it, and parts are tested at the samples only: a part that passes right
@@ -608,7 +609,7 @@ index?, refine?, step?, occurrences?, against?, contact_sets?}` answers the same
 its `min` and `max` (`null` where a distance meets nothing), what stopped each side (`min_by`,
 `max_by`: the two parts and where they touch, or `"loop"`, `"limit"` (the limit of
 another of its values, or of another joint through a motion link), `"turn"` or `"range"`), the `range` searched, and the parts `touching_at_start`
-and `overlapping_at_start` (with `depth_mm`). The joint's own limits are left out of the search,
+and `overlapping_at_start` (with `depth_mm`, and `depth_not_proved` where that depth is an upper bound). The joint's own limits are left out of the search,
 closed loops follow, and each side is bisected to `refine` as `joint.sweep` does.
 
 **Insert Design** (`component.insert_design {path, translate?}`, on the **ASSEMBLE** panel and

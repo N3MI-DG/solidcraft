@@ -362,9 +362,14 @@ pub struct CollidingPair {
     pub last_step: Option<f64>,
     /// The step ranges where they overlap, [from, to].
     pub steps: Vec<[f64; 2]>,
-    /// The greatest certified lower bound on penetration over the checked samples, in mm: 0 where
-    /// a face has no depth bound and the exact shared volume alone found the overlap.
+    /// How deep they pass into each other at the deepest checked sample, in mm: a certified lower
+    /// bound, or where none above 0 is proved (scx proves no lower bound, decision 91) the
+    /// certified upper bound, then marked by `depth_not_proved`; 0 where a face has no depth bound
+    /// and the exact shared volume alone found the overlap.
     pub depth_mm: f64,
+    /// `null`, or "upper bound, not proved exact: ..." where `depth_mm` is an upper bound: they
+    /// pass no deeper into each other than that.
+    pub depth_not_proved: Option<String>,
     /// The first step where they share the most volume, or `null` with `not_measured`.
     pub deepest_step: Option<f64>,
     /// The most volume they share at a sample, in mm³, worked out exactly from the bodies, or

@@ -204,7 +204,10 @@ fn motion_analysis_replies_with_its_schemas() {
     assert_eq!(keys(&through), checked.iter().copied().chain(["budget_s"]).collect::<BTreeSet<_>>(), "{through}");
     let pair = &through["collisions"][0];
     assert!(through["clear"] == false && pair["volume_mm3"].as_f64().is_some_and(|v| v > 0.0), "{through}");
-    let pair_keys = BTreeSet::from(["a", "b", "deepest_step", "depth_mm", "first_step", "last_step", "not_measured", "steps", "volume_mm3"]);
+    // Test change (decision 91): a colliding pair also says whether its depth is an upper bound
+    // (`depth_not_proved`, null or the note).
+    let pair_keys =
+        BTreeSet::from(["a", "b", "deepest_step", "depth_mm", "depth_not_proved", "first_step", "last_step", "not_measured", "steps", "volume_mm3"]);
     assert_eq!(keys(pair), pair_keys, "{pair}");
     assert_eq!(*s.doc, *before, "the analyses leave the design as it was");
 }

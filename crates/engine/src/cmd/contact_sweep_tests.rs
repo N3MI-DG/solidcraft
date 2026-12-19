@@ -9,7 +9,8 @@ use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec3;
 
 use super::{
-    CachedBody, ContactDepth, ContactGeometry, ContactHits, Gap, MEASURED, Member, MemberKey, Outlines, PLACED, Placed, member_pair, reach_box,
+    CachedBody, ContactDepth, ContactGeometry, ContactHits, Gap, HitDepth, MEASURED, Member, MemberKey, Outlines, PLACED, Placed, member_pair,
+    reach_box,
 };
 use crate::{Result, Session};
 
@@ -219,12 +220,20 @@ fn an_unenclosed_spline_shell_is_decided_by_its_shared_volume() {
         hits.iter().find(|(a, b, _)| member_pair(&a.0, &b.0) == pair).map(|h| h.2)
     };
     assert_eq!(hits.len(), 2, "{hits:?}");
-    // The bottom of the post lies halfway through the 10 mm plate. A point at
-    // its centre attains 5 mm of clearance, the most any point in the plate can reach.
-    assert!(depth(post).is_some_and(|d| (4.998..=5.0).contains(&d)), "{hits:?}");
-    // The shell's wall stands in the plate (z 0 to 10, x 25 to 100 of the outline): no depth is
-    // certified for its offset faces, and its shared volume finds it.
-    assert_eq!(depth(shell), Some(0.0), "{hits:?}");
+    // Test change (decision 91, coordinator 2026-12-19): main reports a certified lower bound,
+    // the post's [4.998, 5] and 0 for the shell, whose offset faces have no depth enclosure on
+    // solidcore. scx proves no lower bound, so a hit reports scx's certified upper bound, marked
+    // as a bound, never 0 for a real hit. Derived:
+    // - the bottom of the post lies halfway through the 10 mm plate: 5 mm deep, and a 5 mm push up
+    //   parts them, the least push for two boxes square to the axes, which scx's bracket holds to
+    //   within its coincidence: [5, 5 + 1e-6];
+    // - the shell's wall stands in the plate (z 0 to 10, x 25 to 100 of the outline), its boundary
+    //   5 mm inside the plate at mid-height more than 5 mm from the plate's sides, so a bound is at
+    //   least 5; both span z 0…10, so a 10 mm push along z parts them and scx's least push over
+    //   the directions it reads (the axes among them) is at most that: [5, 10 + 1e-6].
+    let bound = |d: HitDepth, lo: f64, hi: f64| d.upper_bound && (lo - 1e-9..=hi + 1e-6).contains(&d.mm);
+    assert!(depth(post).is_some_and(|d| bound(d, 5.0, 5.0)), "{hits:?}");
+    assert!(depth(shell).is_some_and(|d| bound(d, 5.0, 10.0)), "{hits:?}");
 }
 
 #[test]
@@ -314,7 +323,10 @@ fn contact_depth_at_the_threshold_falls_back_to_the_shared_volume() {
     let (hits, complete) = geometry.hits(&s, &mut 0, usize::MAX, true).unwrap();
     assert!(complete, "{hits:?}");
     let [(_, _, depth)] = hits.as_slice() else { panic!("expected one hit: {hits:?}") };
-    assert!((0.0..=0.125 + 1e-9).contains(depth), "{hits:?}");
+    // Test change (decision 91): the depth was a lower bound in [0, 0.125]; it is now scx's
+    // certified upper bound, marked as one: the lens is 0.125 mm deep and a 0.125 mm push along
+    // the line of centres parts the spheres, which scx's bracket holds to within its coincidence.
+    assert!(depth.upper_bound && (0.125 - 1e-9..=0.125 + 1e-6).contains(&depth.mm), "{hits:?}");
 }
 
 fn rail_value(s: &Session) -> f64 {
@@ -990,11 +1002,12 @@ fn same<T: PartialEq + std::fmt::Debug>(new: &Result<T>, old: &Result<T>, what: 
     }
 }
 
-/// A hit with its depth as bits, so that the comparison is to the bit.
-type Hit = (Member, Member, u64);
+/// A hit with its depth as bits, and whether it is an upper bound, so that the comparison is to
+/// the bit.
+type Hit = (Member, Member, u64, bool);
 
 fn hit_bits(r: Result<ContactHits>) -> Result<(Vec<Hit>, bool)> {
-    r.map(|(hits, complete)| (hits.into_iter().map(|(a, b, d)| (a, b, d.to_bits())).collect(), complete))
+    r.map(|(hits, complete)| (hits.into_iter().map(|(a, b, d)| (a, b, d.mm.to_bits(), d.upper_bound)).collect(), complete))
 }
 
 fn bracket_bits(d: ContactDepth) -> [u64; 2] {

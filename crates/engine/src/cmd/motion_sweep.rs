@@ -14,7 +14,7 @@ use solidcraft_doc::joints::{Joint, JointKind};
 use solidcraft_values::Vec3;
 
 use super::analysis::{MAX_BUDGET_S, checked_pairs, part_place};
-use super::contact_sweep::{ContactGeometry, Gap, MAX_INTERSECTIONS, MemberKey, member_pair, out_of_intersections, ran_out};
+use super::contact_sweep::{ContactDepth, ContactGeometry, Gap, HitDepth, MAX_INTERSECTIONS, MemberKey, member_pair, out_of_intersections, ran_out};
 use super::{drive_with_contact, joint_id, value};
 use crate::cmd::joints::coupling_words;
 use crate::params::{bad, bool_, num};
@@ -53,7 +53,8 @@ pub const FIND_LIMITS_DOC: &str = "joint: id|name; index? (one value; default ev
      \"loop\" | \"limit\" | \"budget\" (its work ran out: the last value checked clear) | \"turn\" (an angle with no contact within a turn: a turn from the other side, or ±180° from \
      now when nothing is met at all) | \"range\" (a distance with no contact within the parts' reach: min/max null); \
      touching_at_start, overlapping_at_start: [{a, b, depth_mm}] (already passing into each other: they stop it only going \
-     deeper; depth_mm is the certified lower bound, 0 for a part with no depth bound, such as an offset face, that is not stopped \
+     deeper; depth_mm is the certified lower bound, or where none above 0 is proved the certified upper bound, then marked by \
+     depth_not_proved: \"upper bound, not proved exact: ...\" (else null); 0 for a part with no depth bound, such as an offset face, that is not stopped \
      by sharing more volume), refine_mm, gap_method, gap_tolerance_mm, pairs (0: no two parts to check, so nothing is swept). The design is \
      not changed";
 
@@ -121,8 +122,8 @@ struct Swept {
     turning: Vec<[String; 2]>,
     /// The budget that ran out (`time`, `samples`, `bisections`, `intersections`, `work`).
     ran_out: Option<&'static str>,
-    /// Pairs of parts passing into each other at the start deeper than a touch: (a, b, mm).
-    overlapping: Vec<(String, String, f64)>,
+    /// Pairs of parts passing into each other at the start deeper than a touch: (a, b, depth).
+    overlapping: Vec<(String, String, HitDepth)>,
     pairs: usize,
     chord: f64,
     /// The design where it stopped.
@@ -397,7 +398,7 @@ pub(super) fn find_limits(s: &mut Session, p: &Value) -> Result<Value> {
             .map(|f| f.overlapping)
             .unwrap_or_default()
             .into_iter()
-            .map(|(a, b, depth_mm)| Overlap { a, b, depth_mm })
+            .map(|(a, b, depth)| Overlap { a, b, depth_mm: depth.mm, depth_not_proved: depth.note() })
             .collect(),
         param_warnings: Vec::new(),
     };
@@ -505,14 +506,18 @@ fn run(s: &Session, mut geometry: ContactGeometry, sw: Sweep, cmd: &str) -> Resu
     // does not stop it (nor does `exact_onset` at the sweep's end).
     let unbounded_inside = |i: usize| rest_depth.get(i).is_some_and(|d| d.upper.is_infinite()) && at_start(i) > 0.0;
     // Parts already passing into each other, deeper than a touch: the deepest of their bodies (the
-    // certified lower bound, 0 for a pair with no depth bound that shares volume).
-    let mut overlapping: BTreeMap<(MemberKey, MemberKey), (String, String, f64)> = BTreeMap::new();
+    // certified lower bound; where none above 0 is proved, the certified upper bound marked as a
+    // bound, decision 91; 0 for a pair with no depth bound that shares volume). A bracket that
+    // straddles the margin (on scx every overlap: its lower end is 0) is decided by the pair's
+    // shared volume at the start, main's test for a bracket that does not decide.
+    let straddling_inside = |i: usize, d: &ContactDepth| d.lower <= margin(i) && d.upper > margin(i) && d.upper.is_finite() && at_start(i) > 0.0;
+    let mut overlapping: BTreeMap<(MemberKey, MemberKey), (String, String, HitDepth)> = BTreeMap::new();
     for (i, depth) in rest_depth.iter().enumerate() {
-        if (depth.lower > margin(i) || unbounded_inside(i))
+        if (depth.lower > margin(i) || unbounded_inside(i) || straddling_inside(i, depth))
             && let Some((a, b)) = resting.members(i)
         {
-            let entry = overlapping.entry(member_pair(&a.0, &b.0)).or_insert((a.1, b.1, 0.0));
-            entry.2 = entry.2.max(depth.lower);
+            let entry = overlapping.entry(member_pair(&a.0, &b.0)).or_insert((a.1, b.1, HitDepth::NONE));
+            entry.2 = entry.2.deeper(depth.reported());
         }
     }
 

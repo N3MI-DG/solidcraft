@@ -155,6 +155,14 @@ fn interference_names_the_step_two_parts_start_to_collide() {
         assert_eq!(c["steps"], json!([[11.0, 15.0]]), "{r}");
         // Deepest where they share the most: 5 mm of the 10 x 10 face at the end.
         assert!(c["depth_mm"].as_f64().unwrap_or(0.0) > 1.0 && c["deepest_step"] == 15.0, "{r}");
+        // Decision 91: a real hit never reads as no penetration. scx proves no lower bound on the
+        // depth, so the reply gives its certified upper bound and marks it as one. B 5 mm into A
+        // along x, flush in y and z: the depth is 5 mm, and a push of 5 mm along x parts them, the
+        // least push along any direction for two boxes square to the axes, which scx's bracket
+        // holds to within its coincidence.
+        let depth = c["depth_mm"].as_f64().unwrap_or(f64::NAN);
+        assert!((5.0 - 1e-9..=5.0 + 1e-6).contains(&depth), "{r}");
+        assert!(c["depth_not_proved"].as_str().is_some_and(|n| n.starts_with("upper bound, not proved exact")), "{r}");
         assert!((c["volume_mm3"].as_f64().unwrap_or(f64::NAN) - 500.0).abs() < 1e-6, "{r}");
     }
     // B against a far block C only: B's pass through A is not asked about.
@@ -201,7 +209,14 @@ fn interference_is_deepest_where_the_parts_share_the_most_volume() {
         let c = &r["collisions"][0];
         assert!(r["clear"] == false && c["first_step"] == first && c["last_step"] == 9.0 && c["deepest_step"] == 9.0, "{samples}: {r}");
         assert!((c["volume_mm3"].as_f64().unwrap_or(f64::NAN) - 1000.0).abs() < 1e-6, "{samples}: {r}");
-        assert!(c["depth_mm"].as_f64().is_some_and(|d| d > 0.0 && d <= 5.0 + 1e-9), "{samples}: {r}");
+        // Test change (decision 91, coordinator 2026-12-19): the depth was a certified lower bound,
+        // at most the true 5 mm; scx proves none, so it is now scx's certified upper bound, marked
+        // as one. Derived: the true depth is 5 mm (above), so a bound is at least 5; the arm and
+        // the block both span z 0…10 at every step (the hinge turns about z), so a push of 10 mm
+        // along z parts them, and scx's upper end, the least push over the directions it reads
+        // (the axes among them), is at most that.
+        assert!(c["depth_mm"].as_f64().is_some_and(|d| (5.0 - 1e-9..=10.0 + 1e-6).contains(&d)), "{samples}: {r}");
+        assert!(c["depth_not_proved"].as_str().is_some_and(|n| n.starts_with("upper bound, not proved exact")), "{samples}: {r}");
     }
 }
 
