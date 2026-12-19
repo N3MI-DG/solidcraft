@@ -1,6 +1,6 @@
 //! STEP (ISO 10303-21) export of SolidCraft bodies: AP242 product structure, assemblies, names,
-//! colours and layers, written by scx's STEP writer ([`scx_step::write`]) from each body and its
-//! paint.
+//! colours, layers and physical materials, written by scx's STEP writer ([`scx_step::write`]) from
+//! each body, its paint and its material ([`Body::material`]).
 
 use scx_step::write::{self as sw, Colour, ContextUncertainty, WriteError, WriteOptions};
 
@@ -81,13 +81,15 @@ pub(crate) fn export_colours(b: &ExportBody, what: &str) -> Result<(Option<Colou
     Ok((body_colour, faces))
 }
 
-/// What the writer needs of one body, owned: its scx body, colour, face colours and layer.
+/// What the writer needs of one body, owned: its scx body, colour, face colours, layer and
+/// physical material.
 struct Prepared<'a> {
     name: &'a str,
     brep: &'a scx_brep::Brep,
     colour: Option<Colour>,
     faces: Vec<(scx_brep::FaceId, Colour)>,
     layer: String,
+    material: Option<sw::Material>,
 }
 
 fn prepare<'a>(b: &'a ExportBody<'a>) -> Result<Prepared<'a>> {
@@ -96,11 +98,13 @@ fn prepare<'a>(b: &'a ExportBody<'a>) -> Result<Prepared<'a>> {
     let (body_colour, faces) = export_colours(b, "STEP export")?;
     let paint = b.body.paint();
     let layer = paint.and_then(|p| p.layer.clone()).unwrap_or_default();
-    Ok(Prepared { name: &b.name, brep, colour: body_colour, faces, layer })
+    // The body's own material, as main's writer states it (its name and density).
+    let material = b.body.material().map(|m| sw::Material { name: m.name.clone(), density: m.density });
+    Ok(Prepared { name: &b.name, brep, colour: body_colour, faces, layer, material })
 }
 
 fn written_body<'a>(p: &'a Prepared<'a>) -> sw::Body<'a> {
-    sw::Body { name: p.name, body: p.brep, colour: p.colour.as_ref(), faces: &p.faces, layer: &p.layer }
+    sw::Body { name: p.name, body: p.brep, colour: p.colour.as_ref(), faces: &p.faces, layer: &p.layer, material: p.material.as_ref() }
 }
 
 fn kernel_error(e: WriteError) -> KernelError {
