@@ -5616,6 +5616,7 @@ fn same_import_but_text(a: &Feature, b: &Feature) -> bool {
         plain_face_names,
         participants,
         whole_targets,
+        whole_faces,
         shell_piece_order,
         kernel_piece_order,
         least_face_piece_order,
@@ -5654,6 +5655,7 @@ fn same_import_but_text(a: &Feature, b: &Feature) -> bool {
         && *plain_face_names == b.plain_face_names
         && *participants == b.participants
         && *whole_targets == b.whole_targets
+        && *whole_faces == b.whole_faces
         && *shell_piece_order == b.shell_piece_order
         && *kernel_piece_order == b.kernel_piece_order
         && *least_face_piece_order == b.least_face_piece_order
@@ -7661,6 +7663,10 @@ impl Feature {
         // A fillet or chamfer finds its edges by name on its own body alone; a thread or a
         // body-scoped face feature may name faces on its target bodies alone.
         if (!scoped_faces && !no_face_names(self)) || (!blend && !no_edge_names(self)) {
+            return None;
+        }
+        // A face picked whole reads every body of its split family (decision 94).
+        if !self.whole_faces.is_empty() && st.bodies.iter().any(|b| !b.split_ancestry.is_empty()) {
             return None;
         }
         // An import reads only the file or records it holds and nothing of the model's geometry,
@@ -28407,6 +28413,13 @@ fn with_named_face_points(doc: &Document, vals: &BTreeMap<String, Value>, state:
             None if f.kind.spline_start_slot(k) => {
                 notes.push(format!("the face the teeth start from, `{n}`, was not found again: they start at the end nearest where it was"))
             }
+            // A face picked whole that a cut split since (decision 94): its name finds several
+            // faces; the feature takes every piece, or the largest, when it is evaluated.
+            None if f.whole_faces.contains(n)
+                && let Some(q) = crate::face_anchor::whole_face_pick(input, body, n, *p) =>
+            {
+                *p = q
+            }
             // A deleted face is picked by its point as well: when its name is gone (a design saved by
             // an older version names merged faces differently), the face is the one face of the same
             // body that holds the point. With none, or with several (the point on an edge they share),
@@ -34435,6 +34448,97 @@ pub(crate) fn whole_target_families(st: &ModelState, f: &Feature) -> Vec<Vec<Str
     out
 }
 
+/// Decision 94: a Shell, Draft, Offset Face or face-picked Fillet with faces picked while each
+/// was whole ([`Feature::whole_faces`]) that a cut earlier in the timeline split into pieces: the
+/// feature once per body of the split family holding a piece ([`crate::face_anchor::face_pieces`]),
+/// its own body first with its own picks and the pieces there, then each other body with its
+/// pieces alone (a fillet's picked edges stay with its own body). `None` while every such face is
+/// one piece.
+fn whole_face_split(st: &ModelState, f: &Feature) -> Option<Vec<Feature>> {
+    if f.whole_faces.is_empty() {
+        return None;
+    }
+    let (FeatureKind::Shell { faces, body, .. }
+    | FeatureKind::Draft { faces, body, .. }
+    | FeatureKind::OffsetFace { faces, body, .. }
+    | FeatureKind::Fillet { faces, body, .. }) = &f.kind
+    else {
+        return None;
+    };
+    let picks: Vec<Vec3> = crate::plain(faces);
+    let at = body_at(st, body, &picks).ok()?;
+    let own = st.bodies.get(at)?;
+    let mut taken: Vec<(usize, usize)> = picks.iter().filter_map(|p| crate::appearance::face_index_at(own, *p)).map(|j| (at, j)).collect();
+    // Per body (index), the points and names of the pieces to add.
+    let mut extra: Vec<(usize, Vec<crate::FacePick>, Vec<String>)> = Vec::new();
+    for name in f.face_names.iter().take(picks.len()).filter(|n| !n.is_empty() && f.whole_faces.contains(n)) {
+        for (i, j) in crate::face_anchor::face_pieces(st, at, name) {
+            if taken.contains(&(i, j)) {
+                continue;
+            }
+            taken.push((i, j));
+            let Some(b) = st.bodies.get(i) else { continue };
+            let Ok(point) = b.body.point_inside_face(j) else { continue };
+            let piece = crate::naming::names(b).faces.get(j).cloned().unwrap_or_default();
+            match extra.iter_mut().find(|(k, ..)| *k == i) {
+                Some((_, points, names)) => {
+                    points.push(crate::FacePick(point));
+                    names.push(piece);
+                }
+                None => extra.push((i, vec![crate::FacePick(point)], vec![piece])),
+            }
+        }
+    }
+    if extra.is_empty() {
+        return None;
+    }
+    let with = |g: &mut Feature, body_name: Option<String>, mut points: Vec<crate::FacePick>, mut names: Vec<String>, keep: bool| {
+        g.whole_faces.clear();
+        if let FeatureKind::Shell { faces, body, .. }
+        | FeatureKind::Draft { faces, body, .. }
+        | FeatureKind::OffsetFace { faces, body, .. }
+        | FeatureKind::Fillet { faces, body, .. } = &mut g.kind
+        {
+            if keep {
+                // The picks' names stay beside them; the pieces follow.
+                g.face_names.resize(faces.len(), String::new());
+                faces.append(&mut points);
+                g.face_names.append(&mut names);
+            } else {
+                *faces = points;
+                g.face_names = names;
+            }
+            if let Some(n) = body_name {
+                *body = Some(crate::BodyName(n));
+            }
+        }
+        if !keep && let FeatureKind::Fillet { edges, .. } = &mut g.kind {
+            edges.clear();
+            g.edge_names.clear();
+            g.edge_refs.clear();
+        }
+    };
+    // Its own body named, as the others are: a face-picked fillet looks its faces up on every body
+    // otherwise, and the pieces' name is on several now.
+    let mut primary = f.clone();
+    with(&mut primary, Some(own.name.clone()), Vec::new(), Vec::new(), true);
+    let mut out = Vec::with_capacity(extra.len() + 1);
+    let mut others = Vec::new();
+    for (i, points, names) in extra {
+        if i == at {
+            with(&mut primary, None, points, names, true);
+        } else if let Some(b) = st.bodies.get(i) {
+            let mut g = f.clone();
+            with(&mut g, Some(b.name.clone()), points, names, false);
+            others.push(g);
+        }
+    }
+    primary.whole_faces.clear();
+    out.push(primary);
+    out.extend(others);
+    Some(out)
+}
+
 /// Each tool split into its separate regions (lumps), each traced from the tool, so a join routes
 /// every region by its own contact.
 fn tool_regions(tools: Vec<Traced>) -> Vec<Traced> {
@@ -34495,6 +34599,30 @@ fn eval_feature_kind(
     // Its tools meet bodies in other placements where those are shown (#3383).
     let _frames = ToolFrames::install(doc, f, st);
     refuse_ambiguous_targets(doc, st, f, &f.participants)?;
+    // A face picked whole that a cut earlier in the timeline split (decision 94): the feature
+    // once per body holding a piece, all or nothing.
+    if let Some(split) = whole_face_split(st, f) {
+        let mut work = st.clone();
+        for g in &split {
+            eval_feature_kind(
+                doc,
+                vals,
+                g,
+                &mut work,
+                warning,
+                import_report,
+                repair,
+                heal,
+                prepared_meshes,
+                prepared_import,
+                previous_import,
+                history,
+                sources,
+            )?;
+        }
+        *st = work;
+        return Ok(());
+    }
     match &f.kind {
         FeatureKind::NewerFileFeature { raw } => Err(DocError::Invalid(raw.why())),
         FeatureKind::Form { definition, operation, targets, .. } => {
@@ -35024,10 +35152,27 @@ fn eval_feature_kind(
         }
         FeatureKind::Dome { face, height, shape, reverse, body } => {
             let h = val(vals, height, Kind::Length)?;
-            let i = body_at(st, body, &[face.0])?;
+            let mut i = body_at(st, body, &[face.0])?;
+            // A face picked whole that a cut has since split: its largest piece, which the
+            // warning names (decision 94).
+            let largest =
+                f.face_names.first().filter(|n| f.whole_faces.contains(n)).and_then(|n| crate::face_anchor::largest_face_piece(st, i, n, "dome"));
+            let mut picked = None;
+            if let Some((at, index, note)) = largest {
+                i = at;
+                picked = Some(index);
+                *warning = Some(match warning.take() {
+                    Some(w) => format!("{w}; {note}"),
+                    None => note,
+                });
+            }
             let Some(mb) = st.bodies.get(i).cloned() else { return Err(DocError::Invalid("body".into())) };
-            let index =
-                crate::appearance::face_index_at(&mb, face.0).ok_or_else(|| DocError::Invalid("the dome's face is not on the body".into()))?;
+            let index = match picked {
+                Some(index) => index,
+                None => {
+                    crate::appearance::face_index_at(&mb, face.0).ok_or_else(|| DocError::Invalid("the dome's face is not on the body".into()))?
+                }
+            };
             let shape = match shape {
                 crate::DomeShape::Elliptical => kernel::DomeShape::Outward(kernel::DomeProfile::Elliptical),
                 crate::DomeShape::Spherical => kernel::DomeShape::Outward(kernel::DomeProfile::Spherical),

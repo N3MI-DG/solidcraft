@@ -2389,4 +2389,254 @@ mod split_face_attach {
         let x = -(2.0 / 3.0) * (364f64 * 364f64.sqrt()) / strip(-20.0, 6.0);
         assert!((centre.x - x).abs() < 1e-6 && centre.y.abs() < 1e-6 && (centre.z - 20.0).abs() < 1e-9, "{centre:?} vs {x}");
     }
+
+    /// The area of the disc of radius 8 about (8, 0) beyond a chord 2 from its centre: the part of
+    /// the Q1 circle over each piece (x < 6 and x > 10).
+    fn post_segment() -> f64 {
+        64.0 * solidcraft_math::det::acos(0.25) - 2.0 * 60f64.sqrt()
+    }
+
+    /// Q2 = c for a Cut that bridges both pieces: the r8 circle at x = 8, cut 5 deep into a target
+    /// `Body1` named while the part was whole, cuts both pieces (5 x the segment over each). The
+    /// same cut naming `Body1` once the part is in pieces cuts Left alone; Right keeps its top.
+    #[test]
+    fn a_cut_named_while_whole_cuts_every_piece_it_meets() {
+        for before in [true, false] {
+            let mut s = part(&[([8.0, 0.0], 8.0)]);
+            slot(&mut s, 6.0, 10.0, "Slot");
+            if before {
+                run(&mut s, "timeline.suppress", json!({"feature": "Slot", "suppressed": true}));
+            }
+            run(
+                &mut s,
+                "solid.extrude",
+                json!({"sketch": "Top", "distance": 5, "direction": "negative", "operation": "cut", "targets": ["Body1"], "name": "Pocket"}),
+            );
+            if before {
+                run(&mut s, "timeline.suppress", json!({"feature": "Slot", "suppressed": false}));
+            }
+            s.refresh();
+            assert_eq!(notes(&s), Vec::<String>::new());
+            assert_eq!(names(&s), ["Body1", "Body1 (1)"]);
+            close(volume_of(&s, "Body1"), left() - 5.0 * post_segment());
+            close(volume_of(&s, "Body1 (1)"), if before { right() - 5.0 * post_segment() } else { right() });
+        }
+    }
+
+    /// A design saved before decision 94 has no `whole_targets`: each target is the body of that
+    /// name alone, as before. Its bridging Join joins the post to the body the face was attached on
+    /// (Left, today's q1 picture) and its cut stored before the split misses Right with the
+    /// existing warning; reopened, it still builds the same.
+    #[test]
+    fn a_design_saved_before_decision_94_keeps_its_targets() {
+        let mut s = part(&[([8.0, 0.0], 8.0), ([-15.0, 0.0], 3.0)]);
+        run(&mut s, "sketch.create", json!({"plane": {"face": [0, 0, 20]}, "name": "Pin", "project_edges": false}));
+        run(&mut s, "sketch.circle.center", json!({"center": [15, 0], "radius": 3}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "solid.extrude", json!({"sketch": "Top", "distance": 8, "operation": "join", "name": "Post"}));
+        run(
+            &mut s,
+            "solid.extrude",
+            json!({"sketch": "Pin", "distance": 5, "direction": "negative", "operation": "cut", "targets": ["Body1"], "name": "Pocket"}),
+        );
+        assert!(s.doc.features.iter().any(|f| !f.whole_targets.is_empty()));
+        for f in &mut s.doc_mut().features {
+            f.whole_targets.clear();
+        }
+        let bytes = solidcraft_io::write_design_container(&s.doc).unwrap();
+        let mut s = Session::new(solidcraft_io::read_design(&bytes).unwrap());
+        assert!(s.doc.features.iter().all(|f| f.whole_targets.is_empty()));
+        let post = s.doc.features.iter().position(|f| f.name == "Post").unwrap();
+        run(&mut s, "timeline.rollback", json!({"position": post}));
+        slot(&mut s, 6.0, 10.0, "Slot");
+        run(&mut s, "timeline.rollback", json!({}));
+        s.refresh();
+        assert_eq!(names(&s), ["Body1", "Body1 (1)"]);
+        // The post (both circles' 8 mm: 512 pi + 72 pi) joins Left alone; the pocket misses.
+        close(volume_of(&s, "Body1"), left() + 512.0 * PI + 72.0 * PI);
+        close(volume_of(&s, "Body1 (1)"), right());
+        assert!(notes(&s).iter().any(|n| n.contains("removes no material")), "{:?}", notes(&s));
+    }
+
+    /// A loft joined from the sketch on the boss top (the r8 circle at x = 8 up to the same circle
+    /// 8 above) takes the sketch's body as a whole, as an extrude does: its 512 pi bridges Left and
+    /// Right into one body.
+    #[test]
+    fn a_loft_that_bridges_both_pieces_fuses_them() {
+        let mut s = part(&[([8.0, 0.0], 8.0)]);
+        run(&mut s, "construct.plane.offset", json!({"base": "XY", "offset": 28, "name": "High"}));
+        run(&mut s, "sketch.create", json!({"plane": "High", "name": "Upper"}));
+        run(&mut s, "sketch.circle.center", json!({"center": [8, 0], "radius": 8}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "solid.loft", json!({"sections": [{"sketch": "Top"}, {"sketch": "Upper"}], "operation": "join", "name": "Post"}));
+        let loft = s.doc.features.iter().find(|f| f.name == "Post").unwrap();
+        assert_eq!(loft.whole_targets, ["Body1"]);
+        let at = s.doc.features.iter().position(|f| f.name == "Post").unwrap();
+        run(&mut s, "timeline.rollback", json!({"position": at}));
+        slot(&mut s, 6.0, 10.0, "Slot");
+        run(&mut s, "timeline.rollback", json!({}));
+        s.refresh();
+        assert_eq!(notes(&s), Vec::<String>::new());
+        assert_eq!(names(&s), ["Body1"]);
+        close(volume_of(&s, "Body1"), left() + right() + 512.0 * PI);
+    }
+
+    /// A revolve joined from the sketch on the boss top: the r3 circle at (15, 5) turned about the
+    /// sketch's x axis is a torus (R 5, r 3: 90 pi^2) on Right alone, half of it inside the boss. It
+    /// takes the sketch's body as a whole, so it joins Right (Body1 (1)), the piece it stands on.
+    #[test]
+    fn a_revolve_joins_the_piece_it_stands_on() {
+        let mut s = part(&[([15.0, 5.0], 3.0)]);
+        run(&mut s, "solid.revolve", json!({"sketch": "Top", "axis": "x", "operation": "join", "name": "Ring"}));
+        assert_eq!(s.doc.features.iter().find(|f| f.name == "Ring").unwrap().whole_targets, ["Body1"]);
+        run(&mut s, "timeline.rollback", json!({"position": 3}));
+        slot(&mut s, 6.0, 10.0, "Slot");
+        run(&mut s, "timeline.rollback", json!({}));
+        s.refresh();
+        assert_eq!(notes(&s), Vec::<String>::new());
+        assert_eq!(names(&s), ["Body1", "Body1 (1)"]);
+        close(volume_of(&s, "Body1"), left());
+        close(volume_of(&s, "Body1 (1)"), right() + 45.0 * PI * PI);
+    }
+
+    /// The slab alone (100 x 60 x 10, z 0..10), and the same slab with the slot at x = 6..10:
+    /// Left 56 long, Right 40.
+    fn slab() -> Session {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length": 100, "width": 60, "height": 10, "center": [0, 0, 5], "name": "Slab"}));
+        s
+    }
+
+    /// `command` with `params` made on the whole slab, then the slot put in before it (an edit
+    /// earlier in the timeline), or (`after`) the slot first and the feature picked on Left's piece.
+    fn on_slab(command: &str, params: Value, after: bool) -> Session {
+        let mut s = slab();
+        if after {
+            slot(&mut s, 6.0, 10.0, "Slot");
+            run(&mut s, command, params);
+        } else {
+            run(&mut s, command, params);
+            run(&mut s, "timeline.rollback", json!({"position": 1}));
+            slot(&mut s, 6.0, 10.0, "Slot");
+            run(&mut s, "timeline.rollback", json!({}));
+        }
+        s.refresh();
+        s
+    }
+
+    /// Offset Face on the slab's top, picked whole, 3 up: both pieces rise (3 x 56 x 60 and
+    /// 3 x 40 x 60). Picked on Left's piece once the slot is in: Left alone.
+    #[test]
+    fn offset_face_picked_whole_moves_every_piece() {
+        for after in [false, true] {
+            let s = on_slab("solid.offset_face", json!({"faces": [[-20, 0, 10]], "distance": 3}), after);
+            assert_eq!(notes(&s), Vec::<String>::new());
+            assert_eq!(names(&s), ["Body1", "Body1 (1)"]);
+            close(volume_of(&s, "Body1"), 56.0 * 60.0 * 13.0);
+            close(volume_of(&s, "Body1 (1)"), 40.0 * 60.0 * if after { 10.0 } else { 13.0 });
+        }
+    }
+
+    /// Shell 2 inside opening the slab's top, picked whole: each piece is a tray,
+    /// a b h - (a - 4)(b - 4)(h - 2). Picked on Left's piece once the slot is in: Right stays solid.
+    #[test]
+    fn shell_picked_whole_opens_every_piece() {
+        let tray = |a: f64| a * 60.0 * 10.0 - (a - 4.0) * 56.0 * 8.0;
+        for after in [false, true] {
+            let s = on_slab("solid.shell", json!({"faces": [[-20, 0, 10]], "thickness": 2}), after);
+            assert_eq!(notes(&s), Vec::<String>::new());
+            assert_eq!(names(&s), ["Body1", "Body1 (1)"]);
+            close(volume_of(&s, "Body1"), tray(56.0));
+            close(volume_of(&s, "Body1 (1)"), if after { 40.0 * 600.0 } else { tray(40.0) });
+        }
+    }
+
+    /// Draft 5 deg on the slab's front (y = -30), neutral plane XY, picked whole: each piece's front
+    /// tilts by the same wedge, a h^2 tan(5 deg) / 2 (a its length), the same way on both.
+    #[test]
+    fn draft_picked_whole_tilts_every_piece() {
+        let wedge = |a: f64| a * 100.0 * solidcraft_math::det::tan(5f64.to_radians()) / 2.0;
+        for after in [false, true] {
+            let s = on_slab("solid.draft", json!({"faces": [[-20, -30, 5]], "angle": "5 deg", "neutral": "XY"}), after);
+            assert_eq!(notes(&s), Vec::<String>::new());
+            assert_eq!(names(&s), ["Body1", "Body1 (1)"]);
+            let dl = volume_of(&s, "Body1") - 56.0 * 600.0;
+            let dr = volume_of(&s, "Body1 (1)") - 40.0 * 600.0;
+            close(dl.abs(), wedge(56.0));
+            if after {
+                close(dr, 0.0);
+            } else {
+                close(dr, dl.signum() * wedge(40.0));
+            }
+        }
+    }
+
+    /// Fillet r1 on the slab's top face, picked whole: each piece's four top edges are rounded,
+    /// (1 - pi/4) r^2 along each edge, less the four mitred corners, r^3 (5/3 - pi/2) each, where two
+    /// of them meet. Picked on Left's piece once the slot is in: Right keeps its edges.
+    #[test]
+    fn fillet_faces_picked_whole_round_every_piece() {
+        let rounded = |a: f64| a * 600.0 - (1.0 - PI / 4.0) * 2.0 * (a + 60.0) + 4.0 * (5.0 / 3.0 - PI / 2.0);
+        for after in [false, true] {
+            let s = on_slab("solid.fillet", json!({"faces": [[-20, 0, 10]], "radius": 1}), after);
+            assert_eq!(notes(&s), Vec::<String>::new());
+            assert_eq!(names(&s), ["Body1", "Body1 (1)"]);
+            close(volume_of(&s, "Body1"), rounded(56.0));
+            close(volume_of(&s, "Body1 (1)"), if after { 40.0 * 600.0 } else { rounded(40.0) });
+        }
+    }
+
+    /// PF5569's sliver, now kept: a 100 x 100 x 10 slab (z 0..10) joined to a cylinder r30 round
+    /// (70, 0), z -10..20; both caps face-extruded 5 out; then a cut x 45..55 put in before the pads
+    /// splits the cylinder. The slab's piece (`Body1`) keeps a 112.5 mm2 sliver of each cap (the
+    /// disc beyond a chord 25 from its centre) and Body1 (1) the 2274.6 mm2 rest (the disc less the
+    /// segment beyond a chord 15). Each cap is every piece, so the pads stand on both: on the sliver
+    /// and on the large piece, joined to the piece each stands on.
+    #[test]
+    fn pf5569_pads_stand_on_the_sliver_and_the_large_piece() {
+        use solidcraft_math::det::DetMath;
+        let mut s = Session::default();
+        run(&mut s, "sketch.create", json!({"plane": "XY"}));
+        run(&mut s, "sketch.rectangle.two_point", json!({"p0": [-50, -50], "p1": [50, 50]}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "solid.extrude", json!({"distance": 10}));
+        run(&mut s, "construct.plane.offset", json!({"base": "XY", "offset": 5, "name": "Mid"}));
+        run(&mut s, "sketch.create", json!({"plane": "Mid"}));
+        run(&mut s, "sketch.circle.center", json!({"center": [70, 0], "radius": 30}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "solid.extrude", json!({"distance": 30, "direction": "symmetric", "operation": "join"}));
+        let before_pads = s.doc.features.len();
+        run(&mut s, "solid.extrude", json!({"face": [70, 0, 20], "distance": 5, "operation": "join", "name": "Top pad"}));
+        run(&mut s, "solid.extrude", json!({"face": [70, 0, -10], "distance": 5, "operation": "join", "name": "Bottom pad"}));
+        run(&mut s, "timeline.rollback", json!({"position": before_pads}));
+        run(
+            &mut s,
+            "solid.box",
+            json!({"length": 10, "width": 120, "height": 30, "corner": [45, -60, -10], "operation": "cut", "targets": ["Body1"]}),
+        );
+        run(&mut s, "timeline.rollback", json!({}));
+        s.refresh();
+        assert_eq!(notes(&s), Vec::<String>::new());
+        let segment = |a: f64| 900.0 * (a / 30.0).det_acos() - a * (900.0 - a * a).sqrt();
+        let (sliver, large) = (segment(25.0), 900.0 * PI - segment(15.0));
+        assert!((sliver - 112.5).abs() < 0.1 && (large - 2274.6).abs() < 0.1, "{sliver} {large}");
+        assert_eq!(names(&s), ["Body1", "Body1 (1)"]);
+        // Slab x -50..45, the cylinder's part x < 45 above and below it (20 of its 30), its pads.
+        close(volume_of(&s, "Body1"), 95_000.0 + 20.0 * sliver + 10.0 * sliver);
+        close(volume_of(&s, "Body1 (1)"), 30.0 * large + 10.0 * large);
+    }
+
+    /// Dome 5 high on the slab's top, picked whole: a dome needs one face, so it takes the largest
+    /// piece, Left's (56 x 60 against 40 x 60), and its warning names it. It is the dome the same
+    /// pick makes on Left's piece once the slot is in (no warning there: the piece is whole).
+    #[test]
+    fn a_dome_picked_whole_takes_the_largest_piece_and_says_so() {
+        let whole = on_slab("solid.dome", json!({"face": [-20, 0, 10], "height": 5, "name": "Cap"}), false);
+        let piece = on_slab("solid.dome", json!({"face": [-20, 0, 10], "height": 5, "name": "Cap"}), true);
+        assert_eq!(notes(&whole), ["The face split into 2 pieces. This dome uses the largest piece on Body1."]);
+        assert_eq!(notes(&piece), Vec::<String>::new());
+        assert!(volume_of(&whole, "Body1") > 56.0 * 600.0 + 1.0);
+        close(volume_of(&whole, "Body1"), volume_of(&piece, "Body1"));
+        close(volume_of(&whole, "Body1 (1)"), 40.0 * 600.0);
+    }
 }

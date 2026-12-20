@@ -3894,6 +3894,8 @@ pub(crate) fn deserialize_features<'de, D: Deserializer<'de>>(deserializer: D) -
         #[serde(default)]
         whole_targets: Vec<String>,
         #[serde(default)]
+        whole_faces: Vec<String>,
+        #[serde(default)]
         shell_piece_order: bool,
         #[serde(default)]
         kernel_piece_order: bool,
@@ -3933,6 +3935,7 @@ pub(crate) fn deserialize_features<'de, D: Deserializer<'de>>(deserializer: D) -
                 plain_face_names: w.plain_face_names,
                 participants: w.participants,
                 whole_targets: w.whole_targets,
+                whole_faces: w.whole_faces,
                 shell_piece_order: w.shell_piece_order,
                 kernel_piece_order: w.kernel_piece_order,
                 least_face_piece_order: w.least_face_piece_order,
@@ -3983,6 +3986,8 @@ pub(crate) fn deserialize_features<'de, D: Deserializer<'de>>(deserializer: D) -
         #[serde(default)]
         whole_targets: Vec<String>,
         #[serde(default)]
+        whole_faces: Vec<String>,
+        #[serde(default)]
         shell_piece_order: bool,
         #[serde(default)]
         kernel_piece_order: bool,
@@ -4030,6 +4035,7 @@ pub(crate) fn deserialize_features<'de, D: Deserializer<'de>>(deserializer: D) -
                 plain_face_names: w.plain_face_names,
                 participants: w.participants,
                 whole_targets: w.whole_targets,
+                whole_faces: w.whole_faces,
                 shell_piece_order: w.shell_piece_order,
                 kernel_piece_order: w.kernel_piece_order,
                 least_face_piece_order: w.least_face_piece_order,
@@ -4087,6 +4093,8 @@ pub(crate) fn deserialize_features<'de, D: Deserializer<'de>>(deserializer: D) -
         #[serde(default)]
         whole_targets: Vec<String>,
         #[serde(default)]
+        whole_faces: Vec<String>,
+        #[serde(default)]
         shell_piece_order: bool,
         #[serde(default)]
         kernel_piece_order: bool,
@@ -4126,6 +4134,7 @@ pub(crate) fn deserialize_features<'de, D: Deserializer<'de>>(deserializer: D) -
                 plain_face_names: w.plain_face_names,
                 participants: w.participants,
                 whole_targets: w.whole_targets,
+                whole_faces: w.whole_faces,
                 shell_piece_order: w.shell_piece_order,
                 kernel_piece_order: w.kernel_piece_order,
                 least_face_piece_order: w.least_face_piece_order,

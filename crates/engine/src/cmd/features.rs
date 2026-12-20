@@ -1557,6 +1557,20 @@ pub(super) fn add_feature_in(s: &mut Session, p: &Value, kind: FeatureKind, worl
             solidcraft_doc::face_point_names(&s.doc, &s.model.state(), &kind, s.active_component)?
         }
     };
+    // Decision 94: a face picked while it is in one piece stands for every piece a cut earlier in
+    // the timeline later splits it into; one picked as a piece is that piece alone.
+    let whole_faces = if matches!(
+        kind,
+        FeatureKind::Shell { .. }
+            | FeatureKind::Draft { .. }
+            | FeatureKind::OffsetFace { .. }
+            | FeatureKind::Fillet { .. }
+            | FeatureKind::Dome { .. }
+    ) {
+        solidcraft_doc::face_anchor::whole_face_names(&s.model.state(), &face_names)
+    } else {
+        Vec::new()
+    };
     // Primitives have no `targets` of their own: their `targets` are the bodies taking part (#259).
     let primitive = matches!(
         kind,
@@ -1572,7 +1586,10 @@ pub(super) fn add_feature_in(s: &mut Session, p: &Value, kind: FeatureKind, worl
         v => (v, "participants"),
     };
     // Set by the command that made the feature, never by its caller (decision 94).
-    let whole_targets = string_list(UNKNOWN_COMMAND, p, WHOLE_TARGETS)?;
+    let whole_targets = match p.get(WHOLE_TARGETS) {
+        Some(_) => string_list(UNKNOWN_COMMAND, p, WHOLE_TARGETS)?,
+        None => whole_targets_of(s, &kind, &string_list(UNKNOWN_COMMAND, p, "targets")?),
+    };
     let part_scope = matches!(participants.as_slice(), [one] if one.starts_with(solidcraft_doc::PART_SCOPE));
     if participants.len() > 10_000 || (!part_scope && participants.iter().any(|b| b != "*" && s.model.state().body(b).is_none())) {
         return Err(EngineError::Other(format!("`{key}` must list existing bodies")));
@@ -1631,6 +1648,7 @@ pub(super) fn add_feature_in(s: &mut Session, p: &Value, kind: FeatureKind, worl
         f.name_kept_by = solidcraft_doc::names_pieces_by_size(f).then(Vec::new);
         f.participants = participants;
         f.whole_targets = whole_targets;
+        f.whole_faces = whole_faces;
         f.touching = touching;
         f.keep_removed = keep_removed;
         f.edge_refs = refs;
@@ -1966,6 +1984,26 @@ fn carry_looks(s: &mut Session, pieces: &[(String, String)]) {
     }
 }
 
+/// Decision 94: of the targets of an extrude, revolve, sweep or loft, those that stand for a body
+/// as a whole ([`solidcraft_doc::Feature::whole_targets`]): the body the sketch is on (a Join's
+/// default target, not in `picked`) and a body picked while it is whole stand for every piece a
+/// later cut earlier in the timeline splits it into; a body picked once it is in pieces is that
+/// piece alone.
+fn whole_targets_of(s: &Session, kind: &FeatureKind, picked: &[String]) -> Vec<String> {
+    let (FeatureKind::Extrude { targets, operation, .. }
+    | FeatureKind::Revolve { targets, operation, .. }
+    | FeatureKind::Sweep { targets, operation, .. }
+    | FeatureKind::Loft { targets, operation, .. }) = kind
+    else {
+        return Vec::new();
+    };
+    if *operation == Operation::NewBody || targets.is_empty() {
+        return Vec::new();
+    }
+    let st = s.model.state();
+    targets.iter().map(|t| t.0.clone()).filter(|t| !picked.contains(t) || !solidcraft_doc::face_anchor::has_split_pieces(&st, t)).collect()
+}
+
 /// The parameter an extrude passes the targets that stand for a whole body in
 /// ([`solidcraft_doc::Feature::whole_targets`]) to [`add_feature`]: no caller sets it.
 const WHOLE_TARGETS: &str = "\u{1}whole_targets";
@@ -2133,16 +2171,7 @@ fn extrude_from(s: &mut Session, p: &Value, grouped: Option<FaceProfile>) -> Res
         target_features,
         thin,
     };
-    // Decision 94: the body the sketch is on (a Join's default target) and a body picked while it
-    // is whole stand for every piece a later cut earlier in the timeline splits it into; a body
-    // picked once it is in pieces is that piece alone.
-    let whole_targets: Vec<String> = match &kind {
-        FeatureKind::Extrude { targets, .. } => {
-            let st = s.model.state();
-            targets.iter().map(|t| t.0.clone()).filter(|t| !picked.contains(t) || !solidcraft_doc::face_anchor::has_split_pieces(&st, t)).collect()
-        }
-        _ => Vec::new(),
-    };
+    let whole_targets = whole_targets_of(s, &kind, &picked);
     if !whole_targets.is_empty() {
         p.to_mut()[WHOLE_TARGETS] = json!(whole_targets);
     }

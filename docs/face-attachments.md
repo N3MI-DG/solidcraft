@@ -57,6 +57,12 @@ every curve it lies on, the first in the sketch's order its name and the others 
 is fixed by the sketch, so one sketch extruded up and down and joined (a logo) takes an attached
 sketch on every wall, not only on its tops and bottoms.
 
+A cut that splits an attached face into pieces, on one body or across the bodies it splits
+off (decision 94), leaves the attachment on every piece: the pieces are found by lineage (the
+bodies a split makes record what they were split off), lie in one oriented plane, and a sketch's
+projection reads all of them. A feature that needs one face (a centred plane, a dome) takes the
+largest piece and says so in its warning. See `docs/scx-behaviour-decisions.md`, decision 94.
+
 Faces whose history is not exact (faces a feature rebuilt without reporting its history),
 ambiguous sources, and the pieces of a face split on purpose with Split Face (each piece is its
 own face) require an explicit fixed plane instead. The error says why, and the Create Sketch dialog then offers **Use fixed plane**,

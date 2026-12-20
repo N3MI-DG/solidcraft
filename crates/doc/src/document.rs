@@ -6827,6 +6827,14 @@ pub struct Feature {
     /// is the body of that name alone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub whole_targets: Vec<String>,
+    /// The stored names ([`Feature::face_names`]) of the faces a Shell, Draft, Offset Face,
+    /// face-picked Fillet or Dome picked while each was in one piece (decision 94). A cut earlier
+    /// in the timeline that splits such a face leaves pieces (on its body, or on the bodies split
+    /// off it): a feature of many faces takes every one of them, once per body; a Dome, which
+    /// needs one face, takes the largest and says so in its warning. A face not listed (one picked
+    /// as a piece, or saved by a design before this) is the piece it was picked on alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub whole_faces: Vec<String>,
     /// The pieces this feature splits a body into take its body names in the kernel's shell order,
     /// as builds before format 14 named them, instead of after their faces (`lineage::order_lumps`).
     /// Set on the features of designs saved before then, whose stored body names mean that order.
@@ -9736,6 +9744,7 @@ impl Document {
             plain_face_names: false,
             participants: Vec::new(),
             whole_targets: Vec::new(),
+            whole_faces: Vec::new(),
             shell_piece_order: false,
             kernel_piece_order: false,
             least_face_piece_order: false,

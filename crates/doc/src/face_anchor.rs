@@ -149,6 +149,113 @@ pub fn has_split_pieces(state: &ModelState, name: &str) -> bool {
     state.bodies.iter().any(|body| split_off(body, name))
 }
 
+/// The body every piece of `body`'s split family was split off (decision 94): the first body
+/// of its [`ModelBody::split_ancestry`], or its own name when it was split off none.
+fn family_root(body: &ModelBody) -> &str {
+    body.split_ancestry.first().map_or_else(|| body.definition_name(), String::as_str)
+}
+
+/// The bodies of `body`'s split family (decision 94), with their indices in `state`: the body
+/// its pieces were split off and every body split off that, by lineage, in state order.
+pub fn split_family<'a>(state: &'a ModelState, body: &ModelBody) -> Vec<(usize, &'a ModelBody)> {
+    let root = family_root(body);
+    state.bodies.iter().enumerate().filter(|(_, b)| !b.body.is_mesh() && (b.definition_name() == root || split_off(b, root))).collect()
+}
+
+/// Every piece of the face a feature stored as `name` (decision 94), with the body it was
+/// picked on (`state.bodies[at]`): the faces of that body's split family whose name is a piece
+/// of the same face ([`crate::naming::strip_piece`]), as (body index, face index), in state
+/// order. A copy's face (a pattern's, a mirror's) is named apart and is never one.
+pub fn face_pieces(state: &ModelState, at: usize, name: &str) -> Vec<(usize, usize)> {
+    let Some(body) = state.bodies.get(at) else { return Vec::new() };
+    let stem = crate::naming::strip_piece(name);
+    let mut out = Vec::new();
+    for (i, b) in split_family(state, body) {
+        let names = crate::naming::names(b);
+        out.extend(names.faces.iter().enumerate().filter(|(_, n)| !n.is_empty() && crate::naming::strip_piece(n) == stem).map(|(j, _)| (i, j)));
+    }
+    out
+}
+
+/// Where a face picked whole (decision 94, [`crate::Feature::whole_faces`]) and stored as `name`
+/// is picked now that a cut split it, so its name finds several faces: `p` while it lies on one of
+/// the pieces, else a point inside the first piece. The feature then takes every piece
+/// ([`face_pieces`]) or, needing one face, the largest ([`largest_face_piece`]). Only on `body`'s
+/// split family when the feature names a body. `None` when no face is a piece of it.
+pub fn whole_face_pick(state: &ModelState, body: Option<&str>, name: &str, p: Vec3) -> Option<Vec3> {
+    let stem = crate::naming::strip_piece(name);
+    let family: Option<Vec<usize>> = body.and_then(|n| state.body(n)).map(|b| split_family(state, b).into_iter().map(|(i, _)| i).collect());
+    let mut candidates: Vec<(&ModelBody, usize)> = Vec::new();
+    for (i, b) in state.bodies.iter().enumerate().filter(|(_, b)| !b.body.is_mesh()) {
+        if family.as_ref().is_some_and(|f| !f.contains(&i)) {
+            continue;
+        }
+        let names = crate::naming::names(b);
+        candidates
+            .extend(names.faces.iter().enumerate().filter(|(_, n)| !n.is_empty() && crate::naming::strip_piece(n) == stem).map(|(j, _)| (b, j)));
+    }
+    // Faces of that name on bodies of different families (the two halves of a Split Body hold
+    // its cut face under one name) are not pieces of one face: the pick stays ambiguous.
+    let (first, _) = candidates.first()?;
+    if candidates.iter().any(|(b, _)| family_root(b) != family_root(first)) {
+        return None;
+    }
+    if candidates.iter().any(|(b, j)| matches!(b.body.face_at_point(p), Ok(Some(at)) if at == *j)) {
+        return Some(p);
+    }
+    candidates.iter().find_map(|(b, j)| b.body.point_inside_face(*j).ok())
+}
+
+/// For a feature that needs exactly one face and picked it whole (decision 94,
+/// [`crate::Feature::whole_faces`]): the largest of its pieces ([`face_pieces`]) by trimmed area,
+/// a tie (within a part in 10^9) going to the first body by name, then the first face by its
+/// persistent name, as (body index, face index), with the feature warning naming it (`feature`:
+/// "dome"). `None` while the face is one piece, or a piece can't be measured.
+pub fn largest_face_piece(state: &ModelState, at: usize, name: &str, feature: &str) -> Option<(usize, usize, String)> {
+    let pieces = face_pieces(state, at, name);
+    if pieces.len() < 2 {
+        return None;
+    }
+    let mut best: Option<(f64, &ModelBody, String, usize, usize)> = None;
+    for (i, j) in &pieces {
+        let body = state.bodies.get(*i)?;
+        let area = body.body.face_centroid(*j).ok().flatten().map(|(a, _)| a).filter(|a| a.is_finite() && *a > 0.0)?;
+        let face = crate::naming::names(body).faces.get(*j).cloned().unwrap_or_default();
+        let better = match &best {
+            None => true,
+            Some((a, b, n, _, k)) => {
+                if (area - a).abs() <= 1e-9 * area.max(*a) {
+                    (body.name.as_str(), face.as_str(), *j) < (b.name.as_str(), n.as_str(), *k)
+                } else {
+                    area > *a
+                }
+            }
+        };
+        if better {
+            best = Some((area, body, face, *i, *j));
+        }
+    }
+    let (_, body, _, i, j) = best?;
+    let piece = LargestPiece { body, index: j, pieces: pieces.len() };
+    Some((i, j, piece.warning("face", feature)?))
+}
+
+/// Of a new feature's stored face names, those whose face is in one piece now (decision 94,
+/// [`crate::Feature::whole_faces`]): a face picked whole stands for every piece a cut earlier in
+/// the timeline later splits it into; one picked as a piece is that piece alone.
+pub fn whole_face_names(state: &ModelState, names: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for name in names.iter().filter(|n| !n.is_empty()) {
+        let Some(at) = state.bodies.iter().position(|b| !b.body.is_mesh() && crate::naming::names(b).faces.iter().any(|n| n == name)) else {
+            continue;
+        };
+        if face_pieces(state, at, name).len() == 1 && !out.contains(name) {
+            out.push(name.clone());
+        }
+    }
+    out
+}
+
 /// The face an attachment takes where a feature needs exactly one face and the attached face is
 /// now in several pieces ([`Document::anchored_largest_piece`]).
 #[derive(Clone, Debug)]
