@@ -459,6 +459,50 @@ fn item_texts(source: &str) -> BTreeMap<String, (String, Item)> {
     out
 }
 
+/// Each test of the port's side of main's moved folders ([`MOVED`]), by name: the file it is in
+/// and its text (the first of a name).
+fn carried_tests(root: &Path) -> Result<BTreeMap<String, (String, String)>, String> {
+    let mut out = BTreeMap::new();
+    for path in files(root)? {
+        if !MOVED.iter().any(|(_, port)| path.starts_with(port)) {
+            continue;
+        }
+        let Ok(source) = std::fs::read_to_string(root.join(&path)) else { continue };
+        for (name, (text, item)) in item_texts(&source) {
+            if item.is_test {
+                out.entry(name).or_insert_with(|| (path.clone(), text));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Main's tests in a file of a moved folder that main added or changed, which the port carries
+/// under the same name (`carried`, in that file's port copy or another) as other text than main's
+/// now: each `(port file, name, what)`. The port keeps its own copies of main's solidcore-side
+/// files (a file it deleted, or its own file at the same path), so the merge drops main's edit
+/// and the port's test does not follow it unless someone looks.
+fn deleted_file_changes(
+    before: &BTreeMap<String, (String, Item)>,
+    after: &BTreeMap<String, (String, Item)>,
+    carried: &BTreeMap<String, (String, String)>,
+) -> Vec<(String, String, &'static str)> {
+    let mut out = Vec::new();
+    for (name, (text, item)) in after {
+        let what = match before.get(name) {
+            None => "main added it",
+            Some((old, _)) if old != text => "main changed it",
+            Some(_) => continue,
+        };
+        if let (true, Some((file, ours))) = (item.is_test, carried.get(name))
+            && ours != text
+        {
+            out.push((file.clone(), name.clone(), what));
+        }
+    }
+    out
+}
+
 fn since(root: &Path, old: &str, new: &str) -> Result<(), String> {
     let mut errors = Vec::new();
     let port = read_list(root, LIST, true, &mut errors)?;
@@ -470,7 +514,8 @@ fn since(root: &Path, old: &str, new: &str) -> Result<(), String> {
     let changed = git(root, &["diff", "--name-only", "--no-renames", old, new, "--", "*.rs"])?;
     let changed: Vec<&str> = changed.lines().filter(|p| !SKIPPED.iter().any(|s| p.starts_with(s))).collect();
     let listed: BTreeSet<&str> = port.iter().chain(&main).map(|e| e.test.as_str()).collect();
-    let (mut clashes, mut shortlist, mut new_notes) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut clashes, mut shortlist, mut new_notes, mut deleted) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut carried: Option<BTreeMap<String, (String, String)>> = None;
     for path in &changed {
         let before = show(root, old, path);
         let after = show(root, new, path);
@@ -487,6 +532,14 @@ fn since(root: &Path, old: &str, new: &str) -> Result<(), String> {
             };
             if let Some(what) = what {
                 clashes.push(format!("  {}{from}  [{what}]  {} {}", e.test, e.why, e.reason));
+            }
+        }
+        if ours != *path {
+            if carried.is_none() {
+                carried = Some(carried_tests(root)?);
+            }
+            for (file, name, what) in deleted_file_changes(&b, &a, carried.as_ref().unwrap_or(&BTreeMap::new())) {
+                deleted.push(format!("  {file}::{name}  (main's {path})  [{what}]"));
             }
         }
         for (name, (_, item)) in &a {
@@ -517,6 +570,10 @@ fn since(root: &Path, old: &str, new: &str) -> Result<(), String> {
     print_or_none(&shortlist);
     println!("\n(c) New `{MARK}` notes main wrote itself: add each test to {MAIN_LIST}:");
     print_or_none(&new_notes);
+    println!(
+        "\n(d) Tests main changed in its solidcore-side files that the port carries as other text (its own copy of the file, or a file it deleted): the merge drops main's edit; apply it to the port's test where it holds on scx:"
+    );
+    print_or_none(&deleted);
     Ok(())
 }
 
@@ -649,5 +706,30 @@ mod tests {
         assert!(areas_of("the_whole_part", "", &areas).is_empty());
         assert_eq!(areas_of("x", "Drills holes.", &areas), ["D41 (hole)"]);
         assert!(parse_areas("D90\n").is_err());
+    }
+
+    #[test]
+    fn a_changed_test_main_moved_is_flagged_where_the_port_carries_other_text() {
+        let before = item_texts("#[test]\nfn kept() { a(); }\n#[test]\nfn law() { assert!(x(90.0).is_err()); }\n");
+        let after = item_texts(
+            "#[test]\nfn kept() { a(); }\n#[test]\nfn law() { assert!(x(90.0).is_ok()); }\n#[test]\nfn fresh() {}\n#[test]\nfn same() {}\n#[test]\nfn elsewhere_not() {}\n",
+        );
+        let port = |file: &str, src: &str, name: &str| (name.to_string(), (file.to_string(), item_texts(src)[name].0.clone()));
+        let carried: BTreeMap<String, (String, String)> = [
+            port("crates/kernel/src/surface_extend.rs", "#[test]\nfn law() { assert!(x(90.0).is_err()); }\n", "law"),
+            port("crates/kernel/src/b.rs", "#[test]\nfn fresh() { ours(); }\n", "fresh"),
+            port("crates/kernel/src/c.rs", "#[test]\nfn kept() { a(); }\n", "kept"),
+            port("crates/kernel/src/d.rs", "#[test]\nfn same() {}\n", "same"),
+        ]
+        .into_iter()
+        .collect();
+        let got = deleted_file_changes(&before, &after, &carried);
+        assert_eq!(
+            got,
+            [
+                ("crates/kernel/src/b.rs".to_string(), "fresh".to_string(), "main added it"),
+                ("crates/kernel/src/surface_extend.rs".to_string(), "law".to_string(), "main changed it")
+            ]
+        );
     }
 }
