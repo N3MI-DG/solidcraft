@@ -1215,6 +1215,39 @@ fn a_block_shelled_closed_keeps_a_cavity_of_two_hundredths() {
     assert!(gone.validity().is_empty(), "{:?}", gone.validity());
 }
 
+/// PF6010 (behaviour decision 32, the owner's 12-12 ruling: geometry under the resolution is
+/// gone with a warning, never refused): a 4 x 60 x 10 block shelled 2 mm open at its top. The
+/// two long walls, 2 mm each, meet across the 4 mm width, so the cavity is flat, a set of no
+/// volume: the block stays solid, 4 * 60 * 10 = 2400 mm³, and the feature says the walls meet.
+#[test]
+fn a_shell_whose_walls_meet_leaves_the_body_solid_and_says_so() {
+    let b = box_solid(Vec3::ZERO, Vec3::new(4.0, 60.0, 10.0)).unwrap();
+    let _ = take_feature_notices();
+    let s = shell(&b, &[Vec3::new(2.0, 30.0, 10.0)], 2.0).unwrap_or_else(|e| panic!("{e}"));
+    let notices = take_feature_notices();
+    assert!(notices.iter().any(|n| n.contains("walls meet") && n.contains("no cavity")), "{notices:?}");
+    let m = measure(&s).unwrap();
+    assert!((m.volume - 4.0 * 60.0 * 10.0).abs() < 1e-9, "{}", m.volume);
+    assert_eq!(s.shell_count(), 1);
+    assert!(s.validity().is_empty(), "{:?}", s.validity());
+}
+
+/// The contrast to the shell above: at 1.9 mm the long walls leave a gap of 4 - 2 * 1.9 = 0.2 mm,
+/// so a cavity 0.2 x (60 - 3.8) x (10 - 1.9) stays open at the top and nothing is said:
+/// 2400 - 0.2 * 56.2 * 8.1 = 2308.956 mm³.
+#[test]
+fn a_shell_whose_walls_just_miss_keeps_its_cavity_without_a_notice() {
+    let b = box_solid(Vec3::ZERO, Vec3::new(4.0, 60.0, 10.0)).unwrap();
+    let _ = take_feature_notices();
+    let s = shell(&b, &[Vec3::new(2.0, 30.0, 10.0)], 1.9).unwrap_or_else(|e| panic!("{e}"));
+    let notices = take_feature_notices();
+    assert!(notices.is_empty(), "{notices:?}");
+    let want = 2400.0 - (4.0 - 2.0 * 1.9) * (60.0 - 2.0 * 1.9) * (10.0 - 1.9);
+    let m = measure(&s).unwrap();
+    assert!(rel(m.volume, want) < 1e-9, "{} vs {want}", m.volume);
+    assert!(s.validity().is_empty(), "{:?}", s.validity());
+}
+
 /// #14346: a loft through three sections whose corners lie on straight lines has flat sides.
 /// Each is a planar face (an extrude can start on it, a sketch can lie on it), its plane through
 /// the face and facing out of the material.

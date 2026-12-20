@@ -76,6 +76,7 @@ Each entry says:
   - Earlier refusals by name for sub-resolution cases are superseded: the 9-turn thread foot (PF2954) and decision 17's "no whole lump removed" limit (b), as far as sub-resolution lumps go. Those cases now build without the sub-resolution part.
 - **Decided:** Brett, 2026-12-12, via scx.
 - **Status:** scx PF3173 is building. At the next gate bump, update the tests that expect ThinnerThanResolution, deriving each from this rule.
+- **Applied (PF6010, 2026-12-19):** a shell whose walls just meet (a 4 mm block shelled 2 mm) leaves no cavity and returns the body solid, as scx does. SolidCraft now shows scx's `ShellWallsMeet` / `ShellCavityGone` / `CavityGone` warning as a feature warning ("The walls meet: the shell leaves no cavity, so the body stays solid"). Before, nothing was said. Tests: kernel `tests::a_shell_whose_walls_meet_leaves_the_body_solid_and_says_so` and `tests::a_shell_whose_walls_just_miss_keeps_its_cavity_without_a_notice`.
 
 ### 33. A blend pick whose name no longer exists is found by its saved point among that feature's faces
 - **Why it's needed:** solidcore named every face of a chained chamfer or fillet after the chain's first edge (`F20:blend(<first edge>)#[…]#1`, `#2`). scx reports each face's own edge, so SolidCraft names each face after its own edge (history_names.rs ~632). Picks saved against the old names find nothing; hell.sc F21 was the example.

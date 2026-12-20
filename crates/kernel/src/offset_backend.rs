@@ -148,7 +148,10 @@ pub(crate) fn shell(b: &Body, open: &[Vec3], thickness: f64) -> Result<Body> {
         });
     }
     match first {
-        Ok(done) => result(b, done),
+        Ok(done) => {
+            cavity_gone_notices(&done.report.warnings);
+            result(b, done)
+        }
         // A cavity that vanishes (NoSolid) or walls that part or cross (TopologyChanges) are
         // scx's intended refusals of the input, as the pin's: the user's error, with a hint.
         Err(
@@ -168,6 +171,36 @@ pub(crate) fn shell(b: &Body, open: &[Vec3], thickness: f64) -> Result<Body> {
             Err(shell_said(hinted_shell_refusal(e, thickness, |t| attempt(t).is_ok())))
         }
         Err(e) => Err(shell_said(refused("shell", Some(thickness), e))),
+    }
+}
+
+/// A feature notice where a shell left no cavity (the owner's 12-12 ruling, behaviour decision
+/// 32: geometry under the resolution is gone, with a warning, never refused): the walls just
+/// meet, so the cavity is flat (scx's `ShellWallsMeet`, or `CavityGone` on the solid region
+/// with no face open), or the whole cavity is thinner than the resolution (`ShellCavityGone`,
+/// or `CavityGone` on a face). The body is returned as it was. Each is said once, however many
+/// open faces scx names (PF6010).
+fn cavity_gone_notices(warnings: &[scx_brep::op::Warning]) {
+    use scx_brep::Entity;
+    use scx_brep::op::{NotHonoured, WarningKind};
+    let mut meet = false;
+    let mut thin = false;
+    for w in warnings {
+        match w.kind {
+            WarningKind::PickNotHonoured { why: NotHonoured::ShellWallsMeet } => meet = true,
+            WarningKind::PickNotHonoured { why: NotHonoured::ShellCavityGone { .. } } => thin = true,
+            WarningKind::CavityGone if matches!(w.entity, Entity::Region(_)) => meet = true,
+            WarningKind::CavityGone => thin = true,
+            _ => {}
+        }
+    }
+    if meet {
+        crate::validation::notice("The walls meet: the shell leaves no cavity, so the body stays solid".to_string());
+    }
+    if thin {
+        crate::validation::notice(
+            "The cavity would be thinner than the model's resolution everywhere: the shell leaves no cavity, so the body stays solid".to_string(),
+        );
     }
 }
 
