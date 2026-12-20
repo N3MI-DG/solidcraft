@@ -196,8 +196,9 @@ pub(super) fn refusal(what: &str, chamfer_scale: bool, e: &InsertError) -> Kerne
 /// keeps its code ([`crate::failure::remember`]).
 ///
 /// `picks` are the points of the user's per-corner picks (`corners.at`), resolved on `brep` within
-/// `reach` as [`styled_corners`] resolves them: those that land on the refused vertex go with the
-/// refusal ([`crate::CornerStyleRefusal::picks`]), so Use Auto clears a pick made off the vertex.
+/// `reach` as [`styled_corners`] resolves them: the indices of those that land on the refused
+/// vertex go with the refusal ([`crate::CornerStyleRefusal::picks`]), so Use Auto clears a pick
+/// made off the vertex, in whatever frame the application holds it.
 fn corner_style_named(brep: &scx_brep::Brep, reach: f64, picks: &[Vec3], e: &InsertError, refused: KernelError) -> KernelError {
     use solidcraft_kernel_api::modelling::CornerStyle;
     let (vertex, style, name) = match e {
@@ -212,7 +213,7 @@ fn corner_style_named(brep: &scx_brep::Brep, reach: f64, picks: &[Vec3], e: &Ins
     let (KernelError::Refused(words), Some(p)) = (&refused, brep.vertex(*vertex).map(|v| v.point())) else { return refused };
     let code = crate::failure::code_for(&refused);
     let at = [p.x, p.y, p.z];
-    let picks = picks.iter().filter(|q| nearest_vertex(brep, reach, **q) == Some(*vertex)).map(|q| [q.x, q.y, q.z]).collect();
+    let picks = picks.iter().enumerate().filter(|(_, q)| nearest_vertex(brep, reach, **q) == Some(*vertex)).map(|(i, _)| i).collect();
     let place = crate::FailureLocation {
         point: Some(at),
         corner: Some(crate::CornerStyleRefusal { name: name.to_owned(), style, vertex: at, picks }),

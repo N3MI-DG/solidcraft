@@ -265,23 +265,32 @@ pub(crate) fn corner_refusal_words(doc: &solidcraft_engine::doc::Document, c: &s
     }
 }
 
-/// Sets the corner at `vertex` to Auto (decision 93, Brett D90): the picks made there are
-/// cleared, so the corner takes the fillet's own style again; where that style is not Auto, the
-/// corner gets Auto as its own pick, so the rest of the fillet keeps its style. A pick is there
-/// when it is at `vertex` or is one of `picks`, the picks the kernel matched to that vertex
-/// (within its pick tolerance, so possibly off the vertex: [`CornerStyleRefusal::picks`]).
+/// Sets the refused corner at `vertex` to Auto (decision 93, Brett D90). `picks` are the corner's
+/// own picks, by their indices in the fillet's corner styles ([`CornerStyleRefusal::picks`]):
+/// the kernel matched them to the vertex within its pick tolerance, so a pick off the vertex is
+/// one of them, and indices need no frame (a pick on a moved part is shown in the world). Where
+/// the fillet's own style is Auto they are cleared, so the corner takes it again; else the first
+/// becomes Auto where it stands and the rest are cleared, so the rest of the fillet keeps its
+/// style. With no pick there (the fillet's own style was refused), the corner gets Auto as its
+/// own pick at `vertex`, in the frame the dialog shows the corner in.
 ///
 /// [`CornerStyleRefusal::picks`]: solidcraft_engine::kernel::CornerStyleRefusal::picks
-pub(crate) fn corner_set_auto(extra: &mut serde_json::Map<String, Value>, vertex: [f64; 3], picks: &[[f64; 3]]) {
-    let at = |v: &Value| -> Option<[f64; 3]> {
-        let p = v.get("vertex")?.as_array()?;
-        Some([p.first()?.as_f64()?, p.get(1)?.as_f64()?, p.get(2)?.as_f64()?])
-    };
-    let near = |p: [f64; 3], q: [f64; 3]| p.iter().zip(q).map(|(a, b)| (a - b) * (a - b)).sum::<f64>().sqrt() <= 1e-6;
-    let elsewhere = |v: &Value| at(v).is_none_or(|p| !near(p, vertex) && !picks.iter().any(|q| near(p, *q)));
-    let mut styles: Vec<Value> =
-        extra.get("corner_styles").and_then(Value::as_array).into_iter().flatten().filter(|v| elsewhere(v)).cloned().collect();
-    if matches!(extra.get("corner").and_then(Value::as_str), Some("setback" | "rolling_ball")) {
+pub(crate) fn corner_set_auto(extra: &mut serde_json::Map<String, Value>, vertex: [f64; 3], picks: &[usize]) {
+    let styled = matches!(extra.get("corner").and_then(Value::as_str), Some("setback" | "rolling_ball"));
+    let listed: Vec<Value> = extra.get("corner_styles").and_then(Value::as_array).cloned().unwrap_or_default();
+    let first = picks.iter().copied().filter(|i| *i < listed.len()).min();
+    let mut styles: Vec<Value> = Vec::with_capacity(listed.len() + 1);
+    for (i, mut v) in listed.into_iter().enumerate() {
+        if !picks.contains(&i) {
+            styles.push(v);
+        } else if styled && Some(i) == first {
+            if let Some(o) = v.as_object_mut() {
+                o.insert("corner".into(), json!("auto"));
+            }
+            styles.push(v);
+        }
+    }
+    if first.is_none() && styled {
         styles.push(json!({"vertex": vertex, "corner": "auto"}));
     }
     if styles.is_empty() {
@@ -4550,40 +4559,85 @@ mod tests {
         assert!(differs, "Setback at the turn builds its patch, not Auto's mitre: {set:?} vs {mitre:?}");
     }
 
-    /// Use Auto (decision 93, Brett D90): a pick at the corner is cleared, other picks stay, and
-    /// Auto becomes the corner's own pick only where the fillet's own style is not Auto.
+    /// Use Auto (decision 93, Brett D90): the corner's picks, named by their indices, are cleared
+    /// under an Auto fillet, other picks stay; under a fillet-wide Setback the first becomes Auto
+    /// where it stands and a second at the same corner is cleared; a refused fillet-wide style
+    /// with no pick at the corner gets Auto as the corner's own pick at the vertex.
     #[test]
     fn use_auto_clears_the_corners_pick_and_keeps_the_fillets_style_elsewhere() {
         let mut extra = serde_json::Map::new();
         let picks = json!([{"vertex": [0.0, 0.0, 0.0], "corner": "setback"}, {"vertex": [20.0, 0.0, 0.0], "corner": "rolling_ball"}]);
         extra.insert("corner_styles".into(), picks);
-        corner_set_auto(&mut extra, [0.0, 0.0, 0.0], &[]);
+        corner_set_auto(&mut extra, [0.0, 0.0, 0.0], &[0]);
         assert_eq!(extra["corner_styles"], json!([{"vertex": [20.0, 0.0, 0.0], "corner": "rolling_ball"}]));
-        corner_set_auto(&mut extra, [20.0, 0.0, 0.0], &[]);
+        corner_set_auto(&mut extra, [20.0, 0.0, 0.0], &[0]);
         assert!(extra.get("corner_styles").is_none(), "no pick left: {extra:?}");
         extra.insert("corner".into(), json!("setback"));
         corner_set_auto(&mut extra, [0.0, 0.0, 0.0], &[]);
         assert_eq!(extra["corner_styles"], json!([{"vertex": [0.0, 0.0, 0.0], "corner": "auto"}]));
+        let twice = json!([{"vertex": [0.2, 0.0, 0.0], "corner": "rolling_ball"}, {"vertex": [0.0, 0.3, 0.0], "corner": "rolling_ball"}]);
+        extra.insert("corner_styles".into(), twice);
+        corner_set_auto(&mut extra, [0.0, 0.0, 0.0], &[0, 1]);
+        assert_eq!(extra["corner_styles"], json!([{"vertex": [0.2, 0.0, 0.0], "corner": "auto"}]));
     }
 
-    /// Use Auto at a pick off its vertex (peer review of PF5892): the kernel matches a pick to the
-    /// nearest vertex within its pick tolerance, so a Setback picked at (0.5, 0, 0) is refused at
-    /// (0, 0, 0) and the refusal carries (0.5, 0, 0) among its picks. Use Auto clears that pick,
-    /// keeps a pick at another corner, and under a fillet-wide Setback sets Auto at the vertex.
+    /// Use Auto at a pick off its vertex, shown in another frame (peer review of PF5892): the
+    /// kernel matches a pick to the nearest vertex within its pick tolerance and names it by its
+    /// index, so a Setback picked at (50.5, 0, 0) on a part moved 50 along X (refused at the
+    /// part's corner, shown at (50, 0, 0)) is cleared by index whatever its point. A pick at
+    /// another corner stays; under a fillet-wide Setback the pick turns Auto where it stands.
     #[test]
     fn use_auto_clears_a_pick_the_kernel_matched_off_the_vertex() {
         let mut extra = serde_json::Map::new();
-        let picks = json!([{"vertex": [0.5, 0.0, 0.0], "corner": "setback"}, {"vertex": [20.0, 0.0, 0.0], "corner": "rolling_ball"}]);
+        let picks = json!([{"vertex": [70.0, 0.0, 0.0], "corner": "rolling_ball"}, {"vertex": [50.5, 0.0, 0.0], "corner": "setback"}]);
         extra.insert("corner_styles".into(), picks.clone());
-        corner_set_auto(&mut extra, [0.0, 0.0, 0.0], &[[0.5, 0.0, 0.0]]);
-        assert_eq!(extra["corner_styles"], json!([{"vertex": [20.0, 0.0, 0.0], "corner": "rolling_ball"}]));
+        corner_set_auto(&mut extra, [50.0, 0.0, 0.0], &[1]);
+        assert_eq!(extra["corner_styles"], json!([{"vertex": [70.0, 0.0, 0.0], "corner": "rolling_ball"}]));
         extra.insert("corner_styles".into(), picks);
         extra.insert("corner".into(), json!("setback"));
-        corner_set_auto(&mut extra, [0.0, 0.0, 0.0], &[[0.5, 0.0, 0.0]]);
+        corner_set_auto(&mut extra, [50.0, 0.0, 0.0], &[1]);
         assert_eq!(
             extra["corner_styles"],
-            json!([{"vertex": [20.0, 0.0, 0.0], "corner": "rolling_ball"}, {"vertex": [0.0, 0.0, 0.0], "corner": "auto"}])
+            json!([{"vertex": [70.0, 0.0, 0.0], "corner": "rolling_ball"}, {"vertex": [50.5, 0.0, 0.0], "corner": "auto"}])
         );
+    }
+
+    /// Use Auto on a moved part (peer review of PF5892): a box of 20 in a component moved 50
+    /// along X, its two bottom edges at the part's corner rounded r 4 under the Mitre turn, with
+    /// a Setback picked off the corner in the world, at (50.5, 0, 0). The pick is taken into the
+    /// part's frame and refused there by name (`explicit_turn`); the refusal shows the corner in
+    /// the world, (50, 0, 0), and names the pick by its index. Use Auto clears it from the
+    /// world-frame list the dialog holds, and the fillet then builds the plain mitre, closed form
+    /// V = 8000 - 640 (1 - π/4) + 320/3 - 32π with 8 faces (engine test
+    /// `setback_at_a_turn_under_the_default_turn_is_the_swept_patch_not_the_mitre`), saved with
+    /// no corner style.
+    #[test]
+    fn use_auto_on_a_moved_part_clears_its_pick() {
+        let mut s = solidcraft_engine::Session::default();
+        for (id, p) in [
+            ("component.create", json!({"name": "Part", "grounded": false})),
+            ("solid.box", json!({"length": 20, "width": 20, "height": 20, "body_name": "B"})),
+            ("occurrence.move", json!({"occurrence": "Part:1", "translate": [50, 0, 0]})),
+        ] {
+            s.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"));
+        }
+        let mut p = json!({"edges": [[60, 0, 0], [50, 10, 0]], "radius": 4, "turn": "mitre", "corner_styles": [{"vertex": [50.5, 0, 0], "corner": "setback"}]});
+        let err = s.execute("solid.fillet", &p).unwrap_err();
+        let c = err.failure_location().and_then(|l| l.corner.clone()).unwrap_or_else(|| panic!("no named corner: {err}"));
+        assert_eq!((c.name.as_str(), c.picks.as_slice()), ("explicit_turn", &[0][..]), "{err}");
+        assert!(c.vertex.iter().zip([50.0, 0.0, 0.0]).all(|(a, b)| (a - b).abs() < 1e-9), "shown in the world: {:?}", c.vertex);
+        corner_set_auto(p.as_object_mut().unwrap(), c.vertex, &c.picks);
+        assert!(p.get("corner_styles").is_none(), "the pick is cleared: {p}");
+        s.execute("solid.fillet", &p).unwrap_or_else(|e| panic!("Auto there builds: {e}"));
+        let m = s.execute("inspect.measure", &json!({})).unwrap();
+        let pi = std::f64::consts::PI;
+        let mitre_v = 8000.0 - 640.0 * (1.0 - pi / 4.0) + 320.0 / 3.0 - 32.0 * pi;
+        let v = m["total"]["volume_mm3"].as_f64().unwrap();
+        assert!((v - mitre_v).abs() < 1e-6 * mitre_v, "{v} vs {mitre_v}");
+        match &s.doc.features.last().unwrap().kind {
+            FeatureKind::Fillet { corner_styles, .. } => assert!(corner_styles.is_empty(), "{corner_styles:?}"),
+            other => panic!("{other:?}"),
+        }
     }
 
     /// A corner style refused at one corner (Brett D85, decision 93): an r 3 round asked as a

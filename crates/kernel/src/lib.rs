@@ -1283,6 +1283,22 @@ impl KernelError {
         }
     }
 
+    /// This error with its corner refusal's picks ([`CornerStyleRefusal::picks`]) counted again
+    /// by `index`: picks counted in the part of a feature's corner styles one body was given,
+    /// counted in the feature's own list (`index[i]` is where the part's `i` stands there).
+    #[must_use]
+    pub fn corner_picks_in(self, index: &[usize]) -> KernelError {
+        match self {
+            KernelError::Located(mut l) => {
+                if let Some(c) = l.at.at.corner.as_mut() {
+                    c.picks = c.picks.iter().filter_map(|i| index.get(*i).copied()).collect();
+                }
+                KernelError::Located(l)
+            }
+            e => e,
+        }
+    }
+
     /// Whether it carries a place ([`KernelError::Located`]), without sampling its shapes.
     #[must_use]
     pub fn is_located(&self) -> bool {

@@ -10346,7 +10346,7 @@ mod corner_tests {
             let at = err.failure_location().unwrap_or_else(|| panic!("no place: {err}"));
             let named = at.corner.clone().unwrap_or_else(|| panic!("no named corner: {err}"));
             assert_eq!((named.name.as_str(), named.vertex), ("blend_corner_pick_inapplicable", [20.0, 0.0, 0.0]), "{corner}: {err}");
-            assert_eq!(named.picks, vec![[20.0, 0.0, 0.0]], "{corner}: {err}");
+            assert_eq!(named.picks, vec![0], "the pick, by its index: {corner}: {err}");
             let reply = s.execute("solid.fillet", &pick("auto"));
             assert!(reply.is_ok(), "Auto picked at the lone end builds: {reply:?}");
         }
@@ -10597,7 +10597,8 @@ mod corner_tests {
     /// Setback picked at a turn about a sharp edge under the default turn (t2, PF5526 (a)): the
     /// box's two r 4 bottom edges at (0, 0, 0), the upright edge left sharp. The default turn
     /// builds the body `turn: swept` builds (its positive control: the rounds stop short of the
-    /// corner and one patch fills it, 13 faces, V ≈ 7837.093). The plain Mitre turn, with no
+    /// corner and one patch fills it, 13 faces, V ≈ 7837.093, not asserted: no closed form). The
+    /// plain Mitre turn, with no
     /// Setback pick, is closed form (8 faces): the two rounds' cuts, 2 · 20 · 16 (1 - π/4), less
     /// their overlap in the corner, ∫₀⁴ (4 - √(16 - t²))² dt = 320/3 - 32π, so V = 8000 - 640
     /// (1 - π/4) + 320/3 - 32π ≈ 7868.791; the patch takes more of the corner than the mitre does.
@@ -10642,18 +10643,19 @@ mod corner_tests {
         assert!((default.area - swept.area).abs() < 1e-9 * swept.area, "{default:?} vs {swept:?}");
         assert_eq!((default.faces, default.edges), (swept.faces, swept.edges), "{default:?} vs {swept:?}");
         assert_eq!(default.faces, 13, "{default:?}");
-        assert!((default.volume - 7837.093).abs() < 1e-3, "{}", default.volume);
         assert!(default.volume < mitre_v - 1.0, "the patch takes more than the mitre: {} vs {mitre_v}", default.volume);
     }
 
-    /// Use Auto at a pick made off its vertex (peer review of PF5892, decision 93): the kernel
-    /// matches a corner pick to the nearest vertex within its pick tolerance (5% of the body's
-    /// size + 1e-3), so a Setback picked at (0.5, 0, 0) on the box of side 20 styles the turn at
-    /// (0, 0, 0). Under the Mitre turn it refuses there by name (`explicit_turn`), and the
-    /// refusal carries the pick as the user wrote it (`picks`), so the corner's Auto clears it
-    /// (UI test `use_auto_clears_a_pick_the_kernel_matched_off_the_vertex`): the fillet then
-    /// builds the plain mitre, closed form V = 8000 - 640 (1 - π/4) + 320/3 - 32π, 8 faces (as
-    /// above).
+    /// A refused pick made off its vertex names the pick by its index (peer review of PF5892,
+    /// decision 93): the kernel matches a corner pick to the nearest vertex within its pick
+    /// tolerance (5% of the body's size + 1e-3), so a Setback picked at (0.5, 0, 0) on the box of
+    /// side 20 styles the turn at (0, 0, 0); under the Mitre turn it refuses there by name
+    /// (`explicit_turn`), naming the pick as index 0 of the fillet's `corner_styles`, which is
+    /// what Use Auto clears (UI tests `use_auto_clears_*`). The same fillet with no pick builds
+    /// the plain mitre, closed form V = 8000 - 640 (1 - π/4) + 320/3 - 32π, 8 faces (as above).
+    /// With a second box C rounded in the same fillet and an Auto pick at its corner listed first,
+    /// each body is given its own picks, and B's refusal still names its pick by its place in the
+    /// fillet's whole list (index 1).
     #[test]
     fn a_refused_pick_off_its_vertex_goes_with_the_refusal() {
         let mut s = Session::default();
@@ -10662,17 +10664,28 @@ mod corner_tests {
         let err = s.execute("solid.fillet", &ask).unwrap_err();
         let named = err.failure_location().and_then(|at| at.corner.clone()).unwrap_or_else(|| panic!("no named corner: {err}"));
         assert_eq!((named.name.as_str(), named.vertex), ("explicit_turn", [0.0, 0.0, 0.0]), "{err}");
-        assert_eq!(named.picks, vec![[0.5, 0.0, 0.0]], "the pick as the user wrote it: {err}");
-        // Use Auto there (the dialog's `corner_set_auto`) clears that pick; the fillet's own
-        // style is Auto, so no pick is left and the plain mitre builds.
-        let mut auto = ask.clone();
-        auto.as_object_mut().unwrap().remove("corner_styles");
-        let reply = s.execute("solid.fillet", &auto);
+        assert_eq!(named.picks, vec![0], "the pick, by its index: {err}");
+        let mut plain = ask.clone();
+        plain.as_object_mut().unwrap().remove("corner_styles");
+        let reply = s.execute("solid.fillet", &plain);
         assert!(reply.is_ok(), "{reply:?}");
         let m = built(&s, "B").0;
         let pi = std::f64::consts::PI;
         let mitre_v = 8000.0 - 640.0 * (1.0 - pi / 4.0) + 320.0 / 3.0 - 32.0 * pi;
         assert!((m.volume - mitre_v).abs() < 1e-6 * mitre_v && m.faces == 8, "{m:?} vs {mitre_v}");
+
+        let mut s = Session::default();
+        run(&mut s, "solid.box", &json!({"length": 20, "width": 20, "height": 20, "body_name": "B"}));
+        run(&mut s, "solid.box", &json!({"corner": [40, 0, 0], "length": 20, "width": 20, "height": 20, "body_name": "C"}));
+        let both = json!({
+            "edges": [[10, 0, 0], [0, 10, 0], [50, 0, 0], [40, 10, 0]],
+            "radius": 4,
+            "turn": "mitre",
+            "corner_styles": [{"vertex": [40, 0, 0], "corner": "auto"}, {"vertex": [0.5, 0, 0], "corner": "setback"}]
+        });
+        let err = s.execute("solid.fillet", &both).unwrap_err();
+        let named = err.failure_location().and_then(|at| at.corner.clone()).unwrap_or_else(|| panic!("no named corner: {err}"));
+        assert_eq!((named.name.as_str(), named.vertex, named.picks), ("explicit_turn", [0.0, 0.0, 0.0], vec![1]), "{err}");
     }
 
     /// A corner style picked exactly as near a vertex of one body as of another (t2, PF5526 (b)):

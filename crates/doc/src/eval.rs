@@ -36073,7 +36073,9 @@ fn eval_feature_kind(
             // near a vertex of two bodies is refused by name (`blend_corner_pick_ambiguous`),
             // naming both: a pick carries the user's intent for one corner, never the first
             // body's by list order (t2, PF5526 (b)).
-            let styled_for: Vec<(usize, Feature)> = match &f.kind {
+            // Each body's own feature, and where each of its corner styles stands in the feature's
+            // list (a refusal names its picks by their place there: decision 93).
+            let styled_for: Vec<(usize, Feature, Vec<usize>)> = match &f.kind {
                 FeatureKind::Fillet { corner_styles, .. } if active_groups.len() > 1 && !corner_styles.is_empty() => {
                     let nearest = |ti: usize, p: Vec3| {
                         st.bodies.get(ti).map_or(f64::INFINITY, |mb| {
@@ -36105,10 +36107,12 @@ fn eval_feature_kind(
                         .iter()
                         .map(|(ti, _)| {
                             let mut own = f.clone();
+                            let kept: Vec<usize> =
+                                corner_styles.iter().enumerate().filter(|(_, c)| owner(c.vertex.0) == Some(*ti)).map(|(i, _)| i).collect();
                             if let FeatureKind::Fillet { corner_styles, .. } = &mut own.kind {
                                 corner_styles.retain(|c| owner(c.vertex.0) == Some(*ti));
                             }
-                            (*ti, own)
+                            (*ti, own, kept)
                         })
                         .collect()
                 }
@@ -36116,7 +36120,8 @@ fn eval_feature_kind(
             };
             let run_group = |(ti, edges): &(usize, Vec<Vec3>)| -> Result<BlendGroupOut> {
                 let ti = *ti;
-                let f = styled_for.iter().find(|(t, _)| *t == ti).map_or(f, |(_, own)| own);
+                let own = styled_for.iter().find(|(t, _, _)| *t == ti);
+                let f = own.map_or(f, |(_, own, _)| own);
                 let Some(mb) = st.bodies.get(ti) else { return Err(DocError::Invalid("body".into())) };
                 let picked_edges: &[Vec3] = edges;
                 let picked = picked_edges.len();
@@ -36138,6 +36143,10 @@ fn eval_feature_kind(
                     each_r.as_ref().map(|_| edges.iter().map(|e| radius_of.get(&key(ti, e)).map_or(r, |(_, x)| *x)).collect());
                 let started = now();
                 let (mut nb, used, tapered) = blend_body(vals, f, mb, &edges, r, each.as_deref(), &mut note).map_err(|e| {
+                    let e = match (e, own) {
+                        (DocError::Kernel(k), Some((_, _, kept))) => DocError::Kernel(k.corner_picks_in(kept)),
+                        (e, _) => e,
+                    };
                     let e = with_failing_edge_hint(e, vals, f, &mb.body, picked_edges, chain, r, each.is_some(), started.elapsed());
                     if propagated { with_propagation_hint(e) } else { e }
                 })?;
