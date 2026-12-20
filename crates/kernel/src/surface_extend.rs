@@ -72,9 +72,9 @@ pub enum ExtendMode {
     Law,
 }
 
-/// The largest law-extension angle (radians, either way) short of a right angle: at 90° the
-/// strip would stand along the surface's normal, no longer an extension of it
-/// ([`scx_surface::ruled_strip::ANGLE_LIMIT`]).
+/// The largest law-extension angle (radians, either way): a right angle, where the strip stands
+/// square to the surface along its normal (main #31971, scx repin-c19-3;
+/// [`scx_surface::ruled_strip::ANGLE_LIMIT`]).
 pub const LAW_ANGLE_LIMIT: f64 = scx_surface::ruled_strip::ANGLE_LIMIT;
 
 /// How far an extension goes.
@@ -103,8 +103,7 @@ pub struct ExtendOptions<'a> {
     /// Lengthen the edges next to an extended edge to meet the extension. On a face that is its
     /// surface's whole box those edges are parameter lines, which the extension continues.
     pub neighbours: bool,
-    /// The law extension's angle to the surface at the edge (radians, between −90° and 90°
-    /// exclusive): 0 continues the surface tangent to it; positive turns the strip toward the
+    /// The law extension's angle to the surface at the edge (radians, from −90° to 90°): 0 continues the surface tangent to it; positive turns the strip toward the
     /// side the face's normal points to, negative away. The other modes ignore it.
     pub angle: f64,
 }
@@ -1796,10 +1795,13 @@ mod tests {
     fn law_extensions_refused() {
         let s = square();
         let at = [Vec3::new(10.0, 5.0, 0.0)];
-        for deg in [90.0, -90.0, 120.0, f64::NAN, f64::INFINITY] {
+        for deg in [120.0, -91.0, f64::NAN, f64::INFINITY] {
             assert!(extend_surface(&s, &at, &law(deg, ExtendLimit::Distance(5.0))).is_err(), "{deg}");
         }
-        assert!(extend_surface(&s, &at, &law(89.0, ExtendLimit::Distance(5.0))).is_ok());
+        // A right angle either way is the perpendicular strip (main #31971, scx repin-c19-3).
+        for deg in [89.0, 90.0, -90.0] {
+            assert!(extend_surface(&s, &at, &law(deg, ExtendLimit::Distance(5.0))).is_ok(), "{deg}");
+        }
         let c = cylinder_strip(FRAC_PI_2);
         let top = [Vec3::new(10.0 * FRAC_PI_4.det_cos(), 10.0 * FRAC_PI_4.det_sin(), 20.0)];
         let e = extend_surface(&c, &top, &law(-60.0, ExtendLimit::Distance(15.0))).unwrap_err();
