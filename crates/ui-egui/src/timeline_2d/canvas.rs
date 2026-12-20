@@ -634,17 +634,8 @@ pub fn paint_timeline_2d(app: &mut SolveApp, ui: &mut Ui, floating: bool) {
                         // Attach rich hover tooltip showing action name, kind, status
                         let resp = if state.drag.is_none() {
                             let res = app.session.model.result(fid);
-                            let err = res.and_then(|r| r.error.as_deref());
-                            let warn = res.and_then(|r| r.warning.as_deref());
-                            let mut tip = crate::timeline::status_tip(&f.name, f.kind.type_name(), err, warn).plain();
-                            if is_suppressed {
-                                tip.push_str("\nSuppressed (excluded from 3D solid geometry rebuild)");
-                            }
-                            if !is_active {
-                                let steps_after = col_idx.saturating_sub(marker_visual_col) + 1;
-                                tip.push_str(&format!("\nInactive (rolled back, {} step(s) after marker)", steps_after));
-                            }
-                            resp.on_hover_text(tip)
+                            let inactive = (!is_active).then(|| col_idx.saturating_sub(marker_visual_col) + 1);
+                            resp.on_hover_text(chip_tooltip(&f.name, f.kind.type_name(), res, is_suppressed, inactive))
                         } else {
                             resp
                         };
@@ -2376,9 +2367,63 @@ fn occupied_rows<'a>(
     Some(low..=high)
 }
 
+/// A 2D timeline chip's hover text: the feature's status as the 3D timeline says it (its error,
+/// an import's summary, and its typed notes from their data in the user's language, decision 95;
+/// [`crate::timeline::feature_status_tip`]), then whether it is suppressed and, `inactive`
+/// steps after the marker, rolled back.
+pub(crate) fn chip_tooltip(
+    name: &str,
+    ty: &str,
+    res: Option<&solidcraft_engine::doc::FeatureResult>,
+    suppressed: bool,
+    inactive: Option<usize>,
+) -> String {
+    let mut tip = crate::timeline::feature_status_tip(name, ty, res).plain();
+    if suppressed {
+        tip.push_str("\nSuppressed (excluded from 3D solid geometry rebuild)");
+    }
+    if let Some(steps_after) = inactive {
+        tip.push_str(&format!("\nInactive (rolled back, {steps_after} step(s) after marker)"));
+    }
+    tip
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Decision 95: a 2D timeline chip's tooltip says a draft's typed notes as the 3D timeline
+    /// does, in a translation that puts the tilt before the face, and keeps its suppressed and
+    /// rolled-back lines after them.
+    #[test]
+    fn a_chip_tooltip_says_typed_draft_notes_in_a_reordering_translation() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        h.app.run("solid.box", serde_json::json!({"length": 20, "width": 20, "height": 20, "corner": [0, 0, 0], "body_name": "Block"})).unwrap();
+        let walls = serde_json::json!([[0, 10, 10], [20, 10, 10]]);
+        h.app.run("solid.draft", serde_json::json!({"faces": walls, "angle": "5 deg", "neutral": "XY"})).unwrap();
+        let low = serde_json::json!([[0, 10, 0.5], [20, 10, 0.5]]);
+        h.app.run("solid.draft", serde_json::json!({"faces": low, "angle": 0, "neutral": "XY"})).unwrap();
+        let feature = h.app.session.doc.features.last().unwrap().clone();
+        let result = h.app.session.model.result(feature.id).cloned().unwrap();
+        let english = result.warning.clone().unwrap_or_default();
+        assert_eq!(english.matches("drafted to 0°, so it now stands upright").count(), 2, "{english}");
+        static REORDERED: solidcraft_ui_text::Catalog = solidcraft_ui_text::Catalog::new(
+            "test-reordered",
+            "Test",
+            r#"{"timeline.feature_warning":"W: {message}","diagnostic.draft_straightened_face":"[{tilt}°] wall {face} upright","diagnostic.draft_straightened":"[{tilt}°] upright"}"#,
+        );
+        let _reordered = solidcraft_ui_text::scope_locale(solidcraft_ui_text::Locale::new(&REORDERED));
+        let tip = chip_tooltip(&feature.name, feature.kind.type_name(), Some(&result), true, Some(2));
+        // Each face said once from its data, the tilt before the face as this catalog orders
+        // them, and none of the English left.
+        assert_eq!(tip.matches("[5.000°] wall ").count(), 2, "{tip}");
+        assert!(!tip.contains("drafted to 0°"), "{tip}");
+        let faces: Vec<&str> = tip.split("[5.000°] wall ").skip(1).filter_map(|r| r.split(' ').next()).collect();
+        assert_eq!(faces.len(), 2, "{tip}");
+        assert_ne!(faces[0], faces[1], "{tip}");
+        assert!(tip.ends_with("\nSuppressed (excluded from 3D solid geometry rebuild)\nInactive (rolled back, 2 step(s) after marker)"), "{tip}");
+    }
 
     /// #24710: a feature chip's menu has Find in Browser, the History menu's command, and it
     /// selects what the feature made.

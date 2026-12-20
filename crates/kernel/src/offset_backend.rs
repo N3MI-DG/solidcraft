@@ -451,10 +451,10 @@ pub(crate) fn draft_of(b: &Body, faces: Draft<'_>, neutral: &solidcraft_values::
     Ok(out)
 }
 
-/// The largest draft angle taken, either way: a right angle less 0.001 rad (89.9427°).
+/// The largest draft angle taken, either way: a right angle less 0.001 rad (about 89.9427°).
 const MAX_DRAFT: f64 = std::f64::consts::FRAC_PI_2 - 1e-3;
 /// The refusal of a draft angle past [`MAX_DRAFT`], with the bound as it is.
-pub(crate) const DRAFT_RANGE: &str = "draft angle must be less than 89.9427° either way (a right angle less 0.001 rad)";
+pub(crate) const DRAFT_RANGE: &str = "draft angle must be less than about 89.9427° either way (a right angle less 0.001 rad)";
 
 /// Each face of `b` a draft of 0° stood upright (scx's `DraftStraightened` warning, PF5888,
 /// behaviour decision 95), by its index in `b`'s face order, with the signed draft it had

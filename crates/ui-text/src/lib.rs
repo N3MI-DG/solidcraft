@@ -651,6 +651,13 @@ pub fn scope(id: &str) -> LanguageScope {
     LanguageScope { previous, _thread: std::marker::PhantomData }
 }
 
+/// [`scope`] with `locale` itself, a catalog not among the installed languages (a test's
+/// catalog, say, one that orders a message's arguments its own way).
+pub fn scope_locale(locale: Locale) -> LanguageScope {
+    let previous = CURRENT.with(|current| current.replace(Some(locale)));
+    LanguageScope { previous, _thread: std::marker::PhantomData }
+}
+
 impl Drop for LanguageScope {
     fn drop(&mut self) {
         CURRENT.with(|current| current.set(self.previous));

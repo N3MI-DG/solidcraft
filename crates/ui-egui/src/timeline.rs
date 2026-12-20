@@ -2067,6 +2067,37 @@ pub(crate) fn find_in_browser(app: &mut SolveApp, ids: &[u64]) {
 
 #[cfg(test)]
 mod tests {
+    /// Decision 95: the 3D timeline's tooltip says a draft's typed notes in the user's language
+    /// from their data, with a translation that puts the tilt before the face.
+    #[test]
+    fn the_timeline_tooltip_says_typed_draft_notes_in_a_reordering_translation() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        h.app.run("solid.box", serde_json::json!({"length": 20, "width": 20, "height": 20, "corner": [0, 0, 0], "body_name": "Block"})).unwrap();
+        let walls = serde_json::json!([[0, 10, 10], [20, 10, 10]]);
+        h.app.run("solid.draft", serde_json::json!({"faces": walls, "angle": "5 deg", "neutral": "XY"})).unwrap();
+        let low = serde_json::json!([[0, 10, 0.5], [20, 10, 0.5]]);
+        h.app.run("solid.draft", serde_json::json!({"faces": low, "angle": 0, "neutral": "XY"})).unwrap();
+        let feature = h.app.session.doc.features.last().unwrap().clone();
+        let result = h.app.session.model.result(feature.id).cloned().unwrap();
+        let english = result.warning.clone().unwrap_or_default();
+        assert_eq!(english.matches("drafted to 0°, so it now stands upright").count(), 2, "{english}");
+        static REORDERED: solidcraft_ui_text::Catalog = solidcraft_ui_text::Catalog::new(
+            "test-reordered",
+            "Test",
+            r#"{"timeline.feature_warning":"W: {message}","diagnostic.draft_straightened_face":"[{tilt}°] wall {face} upright","diagnostic.draft_straightened":"[{tilt}°] upright"}"#,
+        );
+        let _reordered = solidcraft_ui_text::scope_locale(solidcraft_ui_text::Locale::new(&REORDERED));
+        let tip = super::feature_status_tip(&feature.name, feature.kind.type_name(), Some(&result)).plain();
+        // Each face said once from its data, the tilt before the face as this catalog orders
+        // them, and none of the English left.
+        assert_eq!(tip.matches("[5.000°] wall ").count(), 2, "{tip}");
+        assert!(!tip.contains("drafted to 0°"), "{tip}");
+        let faces: Vec<&str> = tip.split("[5.000°] wall ").skip(1).filter_map(|r| r.split(' ').next()).collect();
+        assert_eq!(faces.len(), 2, "{tip}");
+        assert_ne!(faces[0], faces[1], "{tip}");
+    }
+
     use serde_json::json;
     use solidcraft_engine::doc::ids::ObjectId;
     use solidcraft_engine::doc::{FeatureKind, PlaneRef};
