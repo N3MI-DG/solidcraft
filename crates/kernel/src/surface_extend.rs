@@ -1540,7 +1540,9 @@ mod tests {
         assert!(rel(area(&off), base) < 1e-3, "{} vs {base}", area(&off)); // (measured on meshes)
         let on_edge = |phi: f64| Vec3::new(12.0 * phi.det_cos(), 12.0 * phi.det_sin(), 15.0 - 5.0 * phi.det_sin());
         let at = [on_edge(FRAC_PI_4)];
-        for mode in [ExtendMode::Natural, ExtendMode::Tangent, ExtendMode::Curvature] {
+        // Natural and curvature grow the trim along the bending surface; tangent runs off flat,
+        // as the 0° strip below (main #31971).
+        for mode in [ExtendMode::Natural, ExtendMode::Curvature] {
             let e = extend_surface(&off, &at, &with(mode, ExtendLimit::Distance(3.0), true)).unwrap_err();
             assert!(e.to_string().contains("trimmed"), "{mode:?}: {e}");
         }
@@ -1576,6 +1578,10 @@ mod tests {
         assert!((want - (15.0 + 36.0 / 13.0)).abs() < 1e-9, "{want}");
         assert!((top - want).abs() < 1e-3, "{top} vs {want}");
         assert_eq!(out.face_count(), 2);
+        let flat = extend_surface(&off, &at, &with(ExtendMode::Tangent, ExtendLimit::Distance(3.0), true)).unwrap();
+        assert_eq!(flat.face_count(), 2);
+        assert!(rel(area(&flat), area(&out)) < 1e-6, "{} vs {}", area(&flat), area(&out));
+        assert!((measure(&flat).unwrap().bbox.max.z - top).abs() < 1e-6);
     }
 
     /// Up to a target: at 0° up to the plane x = 17, the strip cut there: 170, to x = 17; at 30°
