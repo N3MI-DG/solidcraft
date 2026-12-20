@@ -3097,11 +3097,23 @@ impl Dialog {
     /// ([`Dialog::face_snap`] of the same hits). A face place picked on or near a sketch point that
     /// lies on that face (a circle's centre) is taken at the point, as a points input picks it.
     pub(crate) fn candidate_on(&self, s: &Session, h: &Hit, snap: Option<&FaceSnap>) -> Option<Sel> {
-        // A Fillet corner style being replaced takes a corner of a body and nothing else
-        // (decision 93).
+        // A Fillet corner style being replaced takes a corner of a body the fillet rounds and
+        // nothing else (decision 93).
         if self.corner_repick.is_some() {
+            let rounded = |b: &str| {
+                let mut bodies = self
+                    .picked_edges
+                    .iter()
+                    .filter_map(|e| match e {
+                        Sel::Edge { body, .. } | Sel::Face { body, .. } => Some(body.as_str()),
+                        _ => None,
+                    })
+                    .peekable();
+                // With nothing picked yet any body's corner is taken.
+                bodies.peek().is_none() || bodies.any(|o| o == b)
+            };
             return match h {
-                Hit::Vertex { body, point } if !body.is_empty() => Some(Sel::Vertex { body: body.clone(), point: *point }),
+                Hit::Vertex { body, point } if !body.is_empty() && rounded(body) => Some(Sel::Vertex { body: body.clone(), point: *point }),
                 _ => None,
             };
         }
@@ -3497,7 +3509,6 @@ impl Dialog {
         cleared
     }
 
-    /// A pick in the viewport (already accepted by the active input).
     /// A corner picked for the Fillet corner style being replaced ([`Dialog::corner_repick`]):
     /// the style keeps its place in the list and takes the corner as the view shows it, naming its
     /// body, so the command takes it into that body's frame (decision 93). Anything else picked
@@ -3518,6 +3529,7 @@ impl Dialog {
         true
     }
 
+    /// A pick in the viewport (already accepted by the active input).
     pub fn pick(&mut self, s: &Session, sel: Sel) {
         self.drag_undo.picked();
         if transform_face::take_pivot(s, self, &sel) {

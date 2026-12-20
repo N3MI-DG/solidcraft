@@ -185,7 +185,7 @@ impl StraightPreview {
             outlines: Vec::new(),
             error: crate::preview::extrusion_target_error(&app.session, commands, &app.session.model.state()),
             warning: None,
-            unused_corner_picks: Vec::new(),
+            unused_corner_picks: None,
             bounds,
             layer: None,
             joints: Vec::new(),

@@ -320,8 +320,13 @@ fn fillet_unused_corner_rows(
         let text = tr!("ui.fillet_unused_corner_pick", n = &(i + 1).to_string());
         render(host, [Field::hint("fi_corner_repick", &text)]);
     }
-    // The preview's own list where it names one, else the edited fillet's as last built.
-    let named = if app.preview.unused_corner_picks.is_empty() { &*saved_unused } else { &app.preview.unused_corner_picks };
+    // The settled preview's own list (empty when every style found its corner), else the edited
+    // fillet's as last built until a preview settles. A preview that settles without an error
+    // replaces the saved list for good, so a style the edit made apply is not listed again.
+    if app.preview.error.is_none() && app.preview.unused_corner_picks.is_some() {
+        saved_unused.clear();
+    }
+    let named = app.preview.unused_corner_picks.as_deref().unwrap_or(&saved_unused[..]);
     let unused: Vec<usize> = named.iter().copied().filter(|i| *i < count && Some(*i) != *repick).collect();
     if unused.is_empty() || app.preview.error.is_some() {
         return;
@@ -367,8 +372,12 @@ fn fillet_unused_corner_rows(
             corner_style_remove(extra, i);
             // The lists count the styles after it one place on until the preview runs again.
             let shift = |l: &[usize]| -> Vec<usize> { l.iter().filter(|j| **j != i).map(|j| if *j > i { j - 1 } else { *j }).collect() };
-            app.preview.unused_corner_picks = shift(&app.preview.unused_corner_picks);
+            if let Some(l) = app.preview.unused_corner_picks.as_mut() {
+                *l = shift(l);
+            }
             *saved_unused = shift(saved_unused);
+            // A Replace waiting on another style follows it; one on the removed style ends.
+            *repick = repick.filter(|j| *j != i).map(|j| if j > i { j - 1 } else { j });
         }
         None => {}
     }
@@ -4798,7 +4807,7 @@ mod tests {
                     .collect()
             })
             .unwrap_or_default();
-        let unused = if h.app.preview.unused_corner_picks.is_empty() { d.corner_unused.clone() } else { h.app.preview.unused_corner_picks.clone() };
+        let unused = h.app.preview.unused_corner_picks.clone().unwrap_or_else(|| d.corner_unused.clone());
         (shown, unused)
     }
 
@@ -4919,7 +4928,10 @@ mod tests {
         assert_eq!(d.extra["corner_styles"], json!([{"vertex": [50.0, -50.0, 0.0], "corner": "setback", "body": body}]));
         settle_preview(&mut h);
         let d = h.app.dialog.as_ref().unwrap();
-        assert!(h.app.preview.unused_corner_picks.is_empty() && d.corner_unused.is_empty(), "the replaced pick styles its corner");
+        assert!(
+            h.app.preview.unused_corner_picks.as_ref().is_none_or(Vec::is_empty) && d.corner_unused.is_empty(),
+            "the replaced pick styles its corner"
+        );
         ok_edit(&mut h);
         let saved = saved_styles(&h, id);
         assert!(saved.len() == 1 && near3(saved[0].0, [0.0, 0.0, 0.0]) && saved[0].1 == CornerStyle::Setback, "{saved:?}");
@@ -4946,6 +4958,75 @@ mod tests {
         ok_edit(&mut h);
         assert_eq!(saved_styles(&h, id), vec![([20.0, 20.0, 20.0], CornerStyle::Setback)]);
         assert!(unused_on_feature(&h, id).is_empty());
+    }
+
+    /// A style listed as styling no corner when Edit Fillet opens stops being listed once an
+    /// edit makes it apply: a Setback at the box's corner (20, 20, 0) on a fillet of the two
+    /// bottom edges through (0, 0, 0) is unused (neither ends there) and listed; with the two
+    /// bottom edges that end at that corner added, the settled preview styles it and names no
+    /// unused pick, so the row goes and the list kept from the saved fillet is dropped.
+    #[test]
+    fn a_listed_corner_style_an_edit_makes_apply_is_no_longer_listed() {
+        let mut h = Harness::new();
+        let id = placed_fillet(
+            &mut h,
+            json!({"edges": [[10, 0, 0], [0, 10, 0]]}),
+            json!([{"vertex": [20, 20, 0], "corner": "setback"}]),
+            json!({"translate": [50, 0, 0]}),
+        );
+        let (_, unused) = open_edit(&mut h, id);
+        assert_eq!(unused, vec![0]);
+        assert!(scenario::handle_at("dialog:fi_replace_corner_0").is_some(), "it is listed");
+        for at in [Vec3::new(70.0, 10.0, 0.0), Vec3::new(60.0, 20.0, 0.0)] {
+            let edge = edge_sel(&h.app.session, at).unwrap();
+            let session = &h.app.session;
+            h.app.dialog.as_mut().unwrap().pick(session, edge);
+        }
+        settle_preview(&mut h);
+        assert!(h.app.preview.error.is_none(), "{:?}", h.app.preview.error);
+        assert_eq!(h.app.preview.unused_corner_picks, Some(vec![]), "the preview styles the corner");
+        assert!(h.app.dialog.as_ref().unwrap().corner_unused.is_empty(), "the saved list is dropped");
+        assert!(scenario::handle_at("dialog:fi_replace_corner_0").is_none(), "no stale row");
+    }
+
+    /// Remove from the list shifts what comes after it, a waiting Replace too. Three styles that
+    /// style no corner (none is at an end of the two rounded edges) are listed 1, 2 and 3. Replace
+    /// on the third, then Remove on the first: the second is listed as the first, and the corner
+    /// clicked next goes to the style that was the third (now the second), the first unchanged.
+    #[test]
+    fn remove_shifts_the_listed_styles_and_a_waiting_replace() {
+        let mut h = Harness::new();
+        let styles = json!([
+            {"vertex": [20, 20, 0], "corner": "setback"},
+            {"vertex": [20, 20, 20], "corner": "rolling_ball"},
+            {"vertex": [0, 20, 20], "corner": "setback"},
+        ]);
+        let id = placed_fillet(&mut h, json!({"edges": [[10, 0, 0], [0, 10, 0]]}), styles, json!({"translate": [50, 0, 0]}));
+        let (shown, unused) = open_edit(&mut h, id);
+        assert_eq!(unused, vec![0, 1, 2]);
+        let body = shown[0].1.clone();
+        crate::test_support::click(&mut h, "dialog:fi_replace_corner_2");
+        assert_eq!(h.app.dialog.as_ref().unwrap().corner_repick, Some(2));
+        crate::test_support::click(&mut h, "dialog:fi_remove_corner_0");
+        settle_preview(&mut h);
+        let d = h.app.dialog.as_ref().unwrap();
+        assert_eq!(d.corner_repick, Some(1), "the waiting Replace follows its style");
+        let list = d.extra["corner_styles"].as_array().unwrap().clone();
+        assert_eq!(list.len(), 2);
+        assert!(
+            near3([0, 1, 2].map(|k| list[0]["vertex"][k].as_f64().unwrap()), [70.0, 20.0, 20.0]) && list[0]["corner"] == "rolling_ball",
+            "{list:?}"
+        );
+        assert!(scenario::handle_at("dialog:fi_replace_corner_0").is_some(), "the second is listed as the first");
+        assert!(scenario::handle_at("dialog:fi_replace_corner_1").is_none(), "the one being replaced is not listed");
+        assert!(scenario::handle_at("dialog:fi_replace_corner_2").is_none());
+        let hit = crate::viewport::Hit::Vertex { body: body.clone(), point: Vec3::new(50.0, 20.0, 0.0) };
+        let sel = h.app.dialog.as_ref().unwrap().candidate_on(&h.app.session, &hit, None).unwrap();
+        h.app.dialog.as_mut().unwrap().pick(&h.app.session, sel);
+        let d = h.app.dialog.as_ref().unwrap();
+        assert!(d.corner_repick.is_none());
+        assert_eq!(d.extra["corner_styles"][0], list[0], "the first is unchanged");
+        assert_eq!(d.extra["corner_styles"][1], json!({"vertex": [50.0, 20.0, 0.0], "corner": "setback", "body": body}));
     }
 
     /// Saved corner styles on two bodies, one fillet over both (`B` and `C`, 40 apart, in a part
