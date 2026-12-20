@@ -5,18 +5,10 @@
 # crates have it at `main` (a hand-port of solidcore's cad-geom into crates/math is the port's,
 # not main's). Each baseline move rewrites this file: set the three commits, run
 # `cargo xtask app-geometry --print-moves`, and give each site its reason. Sorted.
-base 7c2d8b035e
-previous 7cb8d47420
-main 64e7045992
-crates/feature-forms/src/cage_symmetry.rs:repeated c19 port of main's cad-geom cage_symmetry (#32327 Forms circular symmetry, copied into feature-forms: scx has no circular cage symmetry): a control repeated round the axis; row to ask (c19 report)
-crates/feature-forms/src/cage_symmetry.rs:sector c19 port of main's cad-geom cage_symmetry (#32327 Forms circular symmetry, copied into feature-forms: scx has no circular cage symmetry): the sector a control lies in; row to ask (c19 report)
-crates/feature-forms/src/cage_symmetry.rs:surrounded c19 port of main's cad-geom cage_symmetry (#32327 Forms circular symmetry, copied into feature-forms: scx has no circular cage symmetry): a control the axis passes through; row to ask (c19 report)
-crates/feature-forms/src/cage_symmetry/pairing.rs:Around::new c19 port of main's cad-geom cage_symmetry/pairing (#32327 Forms circular symmetry, copied into feature-forms: scx has no circular cage symmetry): the controls ordered round the axis; row to ask (c19 report)
-crates/feature-forms/src/cage_symmetry/pairing.rs:Search::best c19 port of main's cad-geom cage_symmetry/pairing (#32327 Forms circular symmetry, copied into feature-forms: scx has no circular cage symmetry): the nearest partner of a control; row to ask (c19 report)
-crates/feature-forms/src/cage_symmetry/settling.rs:settled c19 port of main's cad-geom cage_symmetry/settling (#32327 Forms circular symmetry, copied into feature-forms: scx has no circular cage symmetry): how far controls moved settling; row to ask (c19 report)
-crates/feature-forms/src/mirror_plane.rs:CircularAxis::angle c19 port of main's cad-geom symmetry (#32327 Forms circular symmetry, copied into feature-forms: scx has no circular cage symmetry): a point's angle about the axis; row to ask (c19 report)
-crates/feature-forms/src/mirror_plane.rs:CircularAxis::at c19 port of main's cad-geom symmetry (#32327 Forms circular symmetry, copied into feature-forms: scx has no circular cage symmetry): the parallel axis through a point; row to ask (c19 report)
-crates/feature-forms/src/mirror_plane.rs:CircularAxis::new c19 port of main's cad-geom symmetry (#32327 Forms circular symmetry, copied into feature-forms: scx has no circular cage symmetry): the axis kept by its point nearest the origin; row to ask (c19 report)
-crates/feature-forms/src/mirror_plane.rs:CircularAxis::project c19 port of main's cad-geom symmetry (#32327 Forms circular symmetry, copied into feature-forms: scx has no circular cage symmetry): a point's foot on the axis; row to ask (c19 report)
-crates/feature-forms/src/mirror_plane.rs:SymmetryMap::along c19 port of main's cad-geom symmetry (#32327 Forms circular symmetry, copied into feature-forms: scx has no circular cage symmetry): the part of a displacement along the axis; row to ask (c19 report)
-crates/geom/src/drawing_break/geometry.rs:BreakMap::keeps_direction c19 port of main's cad-geom drawing_break keeps_direction (#34409 an angle dimension beside a break), merged into the port's copy: whether a break keeps a line's direction on paper; row to ask (c19 report)
+base 1f5b52c695
+previous 7c2d8b035e
+main da0f968e06
+crates/feature-route/src/arc_fit.rs:corner_setback c20 port of main's cad-geom arc_fit corner_setback (#33937 a cable body's corner radius), into feature-route's arc_fit copy: a round's setback per mm of radius at a corner; row to ask (c20 report)
+crates/geom/src/tspline/cage.rs:TSpline::flat_cage c20 port of main's solidcore-nurbs tspline cage (#32745 T-spline Surface), into the port's tspline copy (scx has no T-splines): a flat cage's Greville points; row to ask (c20 report)
+crates/geom/src/tspline/cage.rs:TSpline::merge_squares c20 port of main's solidcore-nurbs tspline cage (#32745 T-spline Surface): squares merged into one rectangle; row to ask (c20 report)
+crates/math/src/frame.rs:z_frame c20 port of main's cad-geom frame z_frame (#33934 Insert Part at many poses), given-x frame on scx Frame::new: the shortest turn from +Z; row to ask (c20 report)
