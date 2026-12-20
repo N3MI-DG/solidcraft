@@ -48,7 +48,13 @@ pub fn is_neutral(name: &str) -> bool {
 
 /// SolidCraft crates on solidcore's side of the seam: its adapter and the crates that only wrap
 /// solidcore (§1, "End state: the crates"). The router reaches them behind its solidcore build.
-pub const ADAPTERS: &[&str] = &["solidcraft-kernel-solidcore", "solidcraft-smlib", "solidcraft-kernel-services"];
+///
+/// The port's `solidcraft-kernel-services` (crates/kernel/services) is not one of them: on main it
+/// wraps solidcore, but here it depends on scx crates only and is part of the scx adapter
+/// (`SCX_ADAPTER_PACKAGES` in layers.rs). Named here by its main name it was counted as solidcore
+/// whatever it reaches; it is judged by its dependencies instead, like any SolidCraft crate, so
+/// an edge from it into the solidcore subtree is still a blocker.
+pub const ADAPTERS: &[&str] = &["solidcraft-kernel-solidcore", "solidcraft-smlib"];
 
 /// A package of the graph: its name and, for a path package, its directory.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
