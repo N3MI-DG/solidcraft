@@ -11,6 +11,7 @@
 
 use scx_local::{LocalError, LocalRefusal, NetRefusal, NetUnsupported};
 use scx_nurbs_surface::ParamAxis;
+use scx_nurbs_surface::offset_field::{FieldError, Lock, Locks, OffsetField};
 use scx_surface::Surface;
 
 /// The most control points [`face_net`] reads of one face: a net larger than this is
@@ -872,28 +873,83 @@ pub struct PointMove {
     pub by: [f64; 3],
 }
 
-/// Edit Face's field edits stop here: scx keeps no offset field ([`crate::scx::gaps::Gap::FaceField`]).
-fn field_unported(what: &str) -> NetEditRefused {
-    NetEditRefused::Failed(crate::scx::gaps::unported(crate::scx::gaps::Gap::FaceField, what).to_string())
+/// scx's offset field from the interface's ([`FaceField`]).
+fn scx_field(field: &FaceField) -> Result<OffsetField, NetEditRefused> {
+    OffsetField::new(field.degree, field.knots.clone(), field.count, &field.vectors).map_err(|e| field_refused(LocalError::from(e), 0))
+}
+
+/// scx's refusal of a field edit of face `face` as the interface's: a field made on another net
+/// as [`NetEditRefused::NetChanged`], the face's own net refusals by their kind, a move held by a
+/// lock, past the net, not finite or not a net, and a moved edge leaving a plane, in scx's words.
+fn field_refused(e: LocalError, face: usize) -> NetEditRefused {
+    use scx_local::LocalCause;
+    match e {
+        LocalError::Refused(LocalRefusal::Net(NetRefusal::Field(FieldError::OtherNet)))
+        | LocalError::Unsupported(LocalCause::Net(NetUnsupported::NetChanged(_))) => NetEditRefused::NetChanged { face },
+        LocalError::Refused(LocalRefusal::Net(NetRefusal::TooLarge { count, max })) => {
+            NetEditRefused::Net { face, why: NetRefused::TooLarge { count, max } }
+        }
+        LocalError::Unsupported(LocalCause::Net(u @ (NetUnsupported::Holes(_) | NetUnsupported::Trimmed { .. }))) => {
+            NetEditRefused::Net { face, why: unsupported(u) }
+        }
+        LocalError::Stopped => NetEditRefused::Stopped("the edit was cancelled".into()),
+        e => NetEditRefused::Failed(e.to_string()),
+    }
+}
+
+/// The interface's lock as scx's.
+fn scx_lock(l: FieldLock) -> Lock {
+    match l {
+        FieldLock::Free => Lock::Free,
+        FieldLock::G0 => Lock::G0,
+        FieldLock::G1 => Lock::G1,
+        FieldLock::G2 => Lock::G2,
+    }
+}
+
+/// Face `face` of `body` as scx holds it, or the interface's refusal.
+fn field_target(body: &crate::Body, face: usize) -> Result<(&crate::scx::ScxBody, scx_brep::FaceId), NetEditRefused> {
+    if body.is_mesh() {
+        return Err(NetEditRefused::Net { face, why: NetRefused::NoRecord });
+    }
+    let held = body.scx_held().map_err(|_| NetEditRefused::Net { face, why: NetRefused::NoRecord })?;
+    let faces = held.ids().faces.len();
+    let id = *held.ids().faces.get(face).ok_or(NetEditRefused::Net { face, why: NetRefused::NoFace { face, faces } })?;
+    Ok((held, id))
 }
 
 /// `body` with face `face` displaced in place by the offset field `field` (Edit Face): the same
-/// faces, edges and vertices. Not ported: scx keeps no offset field over a face's box, so the
-/// edit stops with its gap named ([`crate::scx::gaps::Gap::FaceField`]); no other kernel answers.
+/// faces, edges and vertices, a face across a side the field moves following it
+/// (`scx_local::field_face`, scx PF6090).
 ///
 /// # Errors
-/// [`NetEditRefused::Failed`] naming the gap.
+/// [`NetEditRefused`]: a face the edit does not take (as [`edit_net`]), a field made on another
+/// net ([`NetEditRefused::NetChanged`]), a moved side the faces across it cannot follow.
 pub fn field_face(body: &crate::Body, face: usize, field: &FaceField) -> Result<crate::Body, NetEditRefused> {
-    let _ = (body, face, field);
-    Err(field_unported("Edit Face displacing a face by its offset field"))
+    let kept = scx_field(field)?;
+    let (held, id) = field_target(body, face)?;
+    let done = crate::scx::with_cx(|cx| scx_local::field_face(held.brep(), id, &kept, cx)).map_err(|e| field_refused(e, face))?;
+    let made = crate::scx::made(done.body, &done.changes, &[held]).map_err(|e| NetEditRefused::Failed(e.to_string()))?;
+    Ok(crate::Body::held(made).with_kernel_history(&[body]).with_color(body.color()))
 }
 
 /// The offset field of face `face` of `body` with the control points `moves` names moved (Edit
-/// Face). Not ported, as [`field_face`].
+/// Face), over the face's normalised parameter box at its net's degrees and knots, a point a
+/// lock holds refused (`scx_local::field_of_moves`, scx PF6090).
 ///
 /// # Errors
-/// [`NetEditRefused::Failed`] naming the gap.
+/// [`NetEditRefused`]: a face the edit does not take, a move outside the net, not finite, or held
+/// by a lock.
 pub fn face_field(body: &crate::Body, face: usize, moves: &[PointMove], locks: FieldLocks) -> Result<FaceField, NetEditRefused> {
-    let _ = (body, face, moves, locks);
-    Err(field_unported("Edit Face making an offset field of moved control points"))
+    let (held, id) = field_target(body, face)?;
+    let locks = Locks { u_min: scx_lock(locks.u_min), u_max: scx_lock(locks.u_max), v_min: scx_lock(locks.v_min), v_max: scx_lock(locks.v_max) };
+    let asked: Vec<((usize, usize), [f64; 3])> = moves.iter().map(|m| ((m.at[0], m.at[1]), m.by)).collect();
+    let field = crate::scx::with_cx(|cx| scx_local::field_of_moves(held.brep(), id, &asked, locks, cx)).map_err(|e| field_refused(e, face))?;
+    let net = field.vectors();
+    Ok(FaceField {
+        degree: field.degrees(),
+        count: [net.nrows(), net.ncols()],
+        knots: [field.knots(ParamAxis::U).to_vec(), field.knots(ParamAxis::V).to_vec()],
+        vectors: net.points().to_vec(),
+    })
 }
