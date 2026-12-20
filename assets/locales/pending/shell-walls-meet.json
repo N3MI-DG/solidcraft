@@ -1,0 +1,10 @@
+{
+  "en": {
+    "diagnostic.shell_cavity_gone": "Inside walls of {wall} mm the cavity would be thinner than the model's resolution everywhere: the shell leaves no cavity, so the body stays solid",
+    "diagnostic.shell_cavity_gone_open": "Inside walls of {wall} mm the cavity would be thinner than the model's resolution everywhere: the shell leaves no cavity, so the body stays solid and face {faces} stays closed",
+    "diagnostic.shell_cavity_gone_open_many": "Inside walls of {wall} mm the cavity would be thinner than the model's resolution everywhere: the shell leaves no cavity, so the body stays solid and faces {faces} stay closed",
+    "diagnostic.shell_walls_meet": "Walls of {wall} mm meet: the shell leaves no cavity, so the body stays solid",
+    "diagnostic.shell_walls_meet_open": "Walls of {wall} mm meet: the shell leaves no cavity, so the body stays solid and face {faces} stays closed",
+    "diagnostic.shell_walls_meet_open_many": "Walls of {wall} mm meet: the shell leaves no cavity, so the body stays solid and faces {faces} stay closed"
+  }
+}

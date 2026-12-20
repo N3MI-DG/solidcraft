@@ -2425,6 +2425,36 @@ mod tests {
         assert!(tip.ends_with("\nSuppressed (excluded from 3D solid geometry rebuild)\nInactive (rolled back, 2 step(s) after marker)"), "{tip}");
     }
 
+    /// Decision 32 and 95 (PF6010): a 2D timeline chip's tooltip says a shell whose walls meet as
+    /// the 3D timeline does, in a translation that puts the face before the wall, and keeps its
+    /// rolled-back line after it.
+    #[test]
+    fn a_chip_tooltip_says_a_shell_whose_walls_meet_in_a_reordering_translation() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        h.app.run("solid.box", serde_json::json!({"length": 4, "width": 60, "height": 10, "corner": [0, 0, 0], "body_name": "Block"})).unwrap();
+        h.app.run("solid.shell", serde_json::json!({"faces": [[2, 30, 10]], "thickness": 2})).unwrap();
+        let feature = h.app.session.doc.features.last().unwrap().clone();
+        let result = h.app.session.model.result(feature.id).cloned().unwrap();
+        let english = result.warning.clone().unwrap_or_default();
+        assert_eq!(english.matches("Walls of 2 mm meet").count(), 1, "{english}");
+        let notes = result.typed_notes.as_deref().map(Vec::as_slice).unwrap_or_default();
+        let top = match notes {
+            [solidcraft_engine::kernel::FeatureNote::ShellWallsMeet { openings, .. }] if openings.len() == 1 => openings[0],
+            _ => panic!("{notes:?}"),
+        };
+        static REORDERED: solidcraft_ui_text::Catalog = solidcraft_ui_text::Catalog::new(
+            "test-reordered",
+            "Test",
+            r#"{"timeline.feature_warning":"W: {message}","diagnostic.shell_walls_meet_open":"[face {faces} shut] {wall} mm walls meet"}"#,
+        );
+        let _reordered = solidcraft_ui_text::scope_locale(solidcraft_ui_text::Locale::new(&REORDERED));
+        let tip = chip_tooltip(&feature.name, feature.kind.type_name(), Some(&result), false, Some(1));
+        assert_eq!(tip.matches(&format!("[face {top} shut] 2 mm walls meet")).count(), 1, "{tip}");
+        assert!(!tip.contains("Walls of"), "{tip}");
+        assert!(tip.ends_with("\nInactive (rolled back, 1 step(s) after marker)"), "{tip}");
+    }
+
     /// #24710: a feature chip's menu has Find in Browser, the History menu's command, and it
     /// selects what the feature made.
     #[test]
