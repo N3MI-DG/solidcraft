@@ -24,12 +24,17 @@ pub(super) struct Part {
     pub refused: Option<String>,
 }
 
-/// Threads an import may use: every core. Each converts, places, checks or decodes one part at a
-/// time; the StealthchangerCAD import (1947 parts) peaked at about 12 GB on 8 threads and on 32.
+/// The most threads an import uses (main #34537/#34241: on many-core servers the pool measured
+/// its best at or below 32 threads and slower at 64 and more).
+pub(super) const MOST_WORKERS: usize = 32;
+
+/// Threads an import may use: one per core, up to [`MOST_WORKERS`]. Each converts, places, checks
+/// or decodes one part at a time; the StealthchangerCAD import (1947 parts) peaked at about 12 GB
+/// on 8 threads and on 32.
 pub(super) fn workers() -> usize {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get)
+        std::thread::available_parallelism().map_or(1, |n| n.get().min(MOST_WORKERS))
     }
     #[cfg(target_arch = "wasm32")]
     {

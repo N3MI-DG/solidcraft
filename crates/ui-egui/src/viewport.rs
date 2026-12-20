@@ -4509,8 +4509,6 @@ const THIN_BODY_PX: f32 = 2.0;
 struct ThinEdges {
     world: Option<std::sync::Arc<solidcraft_engine::doc::ModelState>>,
     bounds: Vec<(String, solidcraft_viewport::vec::Bounds, Mat4)>,
-    /// Indices in `world.bodies` whose cached bound came from an unmeshed hidden body's outlines.
-    cold: Vec<usize>,
     view: Option<u64>,
     mask_key: u64,
     bodies: std::sync::Arc<std::collections::BTreeSet<String>>,
@@ -16747,7 +16745,7 @@ mod tests {
         h.app.run("solid.box", json!({"length":100,"width":10,"height":60,"corner":[0,45,10],"operation":"new","body_name":"Stem"})).unwrap();
         let picks = json!({"line":[{"face":[50,30,10],"body":"Base","index":0},{"face":[50,45,40],"body":"Stem","index":3}]});
         h.app.run("weld.create", json!({"weld_type":"fillet","size":{"a":"4 mm"},"face":"flat","picks":picks})).unwrap();
-        assert!(crate::open_meshing::drawn_world(&h.app.session).body("W1 bead").is_some(), "the bead is drawn");
+        assert!(crate::open_meshing::session_drawn_world(&h.app.session).body("W1 bead").is_some(), "the bead is drawn");
         h.call("ui.view", json!({"view":"front"}));
         h.call("ui.camera", json!({"target":[50,0,15],"distance":250}));
         h.frames(2);

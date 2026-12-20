@@ -273,7 +273,8 @@ fn generic_name(n: &str) -> bool {
 /// writer makes from the place of the occurrence in its own document (`=>[0:1:1:9]`, which board
 /// tools' exports give inner occurrences).
 pub(super) fn placeholder_occurrence(n: &str) -> bool {
-    placeholder_name(n) || writer_label(n)
+    // Creo's boilerplate occurrence name (main #34564).
+    placeholder_name(n) || writer_label(n) || n.trim().eq_ignore_ascii_case("next assembly relationship")
 }
 
 /// `=>[` and `]` around numbers joined by `:`.
@@ -310,4 +311,16 @@ fn metadata_text_ok(text: &str) -> bool {
 /// A free property's name: 1 to [`METADATA_MAX_NAME_BYTES`] bytes, no control character.
 fn metadata_name_ok(name: &str) -> bool {
     !name.is_empty() && name.len() <= METADATA_MAX_NAME_BYTES && !name.chars().any(char::is_control)
+}
+
+#[cfg(test)]
+mod creo_occurrence_name_tests {
+    use super::placeholder_occurrence;
+
+    #[test]
+    fn creo_boilerplate_occurrence_name_is_a_placeholder() {
+        assert!(placeholder_occurrence("Next assembly relationship"));
+        assert!(placeholder_occurrence("next assembly relationship"));
+        assert!(!placeholder_occurrence("SPACER"));
+    }
 }

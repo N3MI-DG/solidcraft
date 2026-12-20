@@ -131,7 +131,24 @@ pub enum ExtendNote {
         /// Why the offset across the surface was not built, in the kernel's words.
         why: String,
     },
+    /// The extension of a one-face sheet could not be checked for running back through the face
+    /// it extends (main #34464): built unchecked rather than shown to pass. The port makes no
+    /// such check yet (scx row), so it never says this.
+    SelfCrossingUnchecked {
+        /// Why the check could not be made, in the kernel's words.
+        why: String,
+    },
+    /// A tangent extension of an edge trimmed within a curved surface could not run off flat, so
+    /// the trim grew along the surface and the extension bends with it (main #31971). The port's
+    /// tangent is scx's mirrored continuation, never the flat run-off (scx row), so it never says
+    /// this.
+    TangentFollowsSurface,
 }
+
+/// What is said of [`ExtendNote::TangentFollowsSurface`]: a tangent extension that could not run
+/// off flat and follows the surface instead, bending with it.
+pub const TANGENT_FOLLOWS_THE_SURFACE: &str =
+    "Tangent could not run off flat from these edges (flat strips off them would not meet), so the extension follows the surface and bends with it";
 
 /// [`extend_surface`], with what the caller may want to say about the extension (main: a distance
 /// met at the side's middle only, where it could not be met all along the edge). scx's extension

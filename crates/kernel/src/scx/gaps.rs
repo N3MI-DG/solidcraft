@@ -72,6 +72,9 @@ pub(crate) enum Gap {
     /// radius and length (`scx_bodyq::bores` gives holes and slots without their faces, and no
     /// bosses).
     LikeFeatures,
+    /// Surface Offset's joined offset across a sharp edge (main #32959, corners extended):
+    /// scx_offset::offset_sheets moves each face on its own.
+    JoinedSheetOffset,
 }
 
 impl Gap {
@@ -99,7 +102,8 @@ impl Gap {
             | Self::Helper
             | Self::FormWallContacts
             | Self::StepPmi
-            | Self::LikeFeatures => return None,
+            | Self::LikeFeatures
+            | Self::JoinedSheetOffset => return None,
         })
     }
 
@@ -114,7 +118,8 @@ impl Gap {
             | Self::Helper
             | Self::FormWallContacts
             | Self::StepPmi
-            | Self::LikeFeatures => Owner::Scx,
+            | Self::LikeFeatures
+            | Self::JoinedSheetOffset => Owner::Scx,
             Self::CarriedFace | Self::OpenCorners | Self::ChamferSides | Self::LoftHoles => Owner::Wire,
             Self::TaperFromFoot
             | Self::CurveSheetTools

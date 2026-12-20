@@ -1115,6 +1115,58 @@ pub fn offset_faces(body: &Body, picked: &[usize], distance: f64, tolerance: f64
     made_body(s.done.body, &s.done.changes, &[body])
 }
 
+/// [`offset_faces`] with the picked faces' sharp edges kept joined (main #32959,
+/// [`crate::OffsetCorners::Extended`]): each face extended until its offset meets its
+/// neighbour's, or trimmed where they cross, so they keep sharing the edge.
+///
+/// Where the faces' offsets keep sharing every edge picked faces share (a single face, faces
+/// meeting smoothly, components none of which turns), that is the face-by-face offset itself,
+/// as main builds it. An edge three or more of them share has no one way their offsets meet
+/// across it: they move apart, as main moves them, with an [`OffsetKeptApart`] naming that edge.
+/// Any other sharp edge the faces share needs the joined construction, which scx has no
+/// counterpart of yet (`scx_offset::offset_sheets` moves each face on its own): refused as
+/// unported, naming the faces, never built apart in silence.
+///
+/// # Errors
+/// Those of [`offset_faces`]; the unported refusal above.
+pub fn offset_faces_joined(body: &Body, picked: &[usize], distance: f64, tolerance: f64) -> Result<(Body, Vec<crate::OffsetKeptApart>)> {
+    let apart = offset_faces(body, picked, distance, tolerance)?;
+    let on: BTreeSet<usize> = picked.iter().copied().collect();
+    let topology = body.topology();
+    let mut shared = 0usize;
+    for e in 0..body.edge_count() {
+        let faces: Vec<usize> = topology.edge_faces(e).into_iter().filter(|f| on.contains(f)).collect();
+        if faces.len() >= 3 {
+            let note = crate::OffsetKeptApart {
+                faces: picked.to_vec(),
+                defect: crate::OffsetKeptApart::EDGE_OF_THREE.to_owned(),
+                stage: None,
+                cause: None,
+                unextended: None,
+                face: None,
+                edge: Some(e),
+            };
+            return Ok((apart, vec![note]));
+        }
+        if faces.len() == 2 {
+            shared += 1;
+        }
+    }
+    let moved = apart.topology();
+    let still = (0..apart.edge_count()).filter(|&e| moved.edge_faces(e).len() >= 2).count();
+    if still >= shared {
+        return Ok((apart, Vec::new()));
+    }
+    let faces: Vec<String> = picked.iter().map(ToString::to_string).collect();
+    Err(crate::route::unported(
+        Gap::JoinedSheetOffset,
+        format!(
+            "Surface Offset with corners extended: faces {} turn across a sharp edge they share, and scx has no joined sheet offset (each face extended to meet its neighbour or trimmed where they cross, main #32959); set Corners to Apart to offset each face on its own",
+            faces.join(", ")
+        ),
+    ))
+}
+
 /// A surface extended: the chosen edges (picked by points on them) carried outward by
 /// `distance` along the surface (`scx_local::extend_sheet`, the surface's natural continuation).
 /// The result's history is over `[body]`.
