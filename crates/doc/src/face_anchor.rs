@@ -151,17 +151,27 @@ pub fn has_split_pieces(state: &ModelState, name: &str) -> bool {
 
 /// Of the pieces `indices` of an attachment's face on its own body, the one a piece pick
 /// ([`ConfigFaceTarget::piece`]) was made on: the piece whose exact trimmed face holds the pick
-/// (`target.point`, in the body's frame), within the tolerance the face picker uses. Every piece
-/// when the attachment was not made on a piece, when the face is one piece, or when no piece or
-/// more than one holds the pick (a later edit moved the pieces off it): the feature then reads
-/// the face as before and its warning says so.
+/// (`target.point`, in the body's frame, laid on the piece's plane), within the tolerance the face
+/// picker uses. The piece is found by its pick, not by its name, as main's face extrude finds the
+/// region it cuts. Every piece on this body when the attachment was not made on a piece, when the
+/// face is one piece, or when no piece or more than one holds the pick: the feature then takes the
+/// largest of them and its warning says so.
 fn picked_piece(body: &ModelBody, target: &ConfigFaceTarget, indices: Vec<usize>) -> Vec<usize> {
     if !target.piece || indices.len() < 2 || body.definition_name() != target.body {
         return indices;
     }
     let tolerance = (body.body.size() * 1e-4).max(1e-5);
-    let holding: Vec<usize> =
-        indices.iter().copied().filter(|&index| body.body.point_lies_on_face(index, target.point, tolerance).ok().flatten().is_some()).collect();
+    // The pick laid on each piece's plane first: the face may have moved along its normal since (a
+    // taller body), which leaves the pick off every piece though it still lies over the one picked.
+    let holding: Vec<usize> = indices
+        .iter()
+        .copied()
+        .filter(|&index| {
+            body.body.planar_face(index).is_some_and(|face| {
+                body.body.point_lies_on_face(index, face.to_world(face.to_local(target.point)), tolerance).ok().flatten().is_some()
+            })
+        })
+        .collect();
     if holding.len() == 1 { holding } else { indices }
 }
 

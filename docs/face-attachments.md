@@ -63,8 +63,12 @@ bodies a split makes record what they were split off), lie in one oriented plane
 projection reads all of them. A feature that needs one face (a centred plane, a dome) takes the
 largest piece and says so in its warning. An attachment made on a face a cut had already split
 is the piece picked alone (its target saves `piece` and the pick, which tells the piece from the
-other pieces on the same body: a centred plane is centred on it), with no warning; a sketch on it
-still projects every piece on its body, as main does. An edit of a feature keeps each target or face it
+other pieces on the same body: a centred plane is centred on it), with no warning. The piece is
+the one holding the pick, laid on the piece's plane, not the one of a name: an edit that moves the
+split past the pick moves the plane to the piece now holding it. When no piece or several hold
+it, the plane takes the largest piece on its own body, with the warning. A sketch on a piece
+(a face extrude's own sketch too) still projects every piece on its body, as main does; the
+profile a face extrude cuts is the region picked. An edit of a feature keeps each target or face it
 keeps whole or a piece as it was; one the edit adds is whole while it is in one piece where the
 feature stands. A face picked whole and picked again in the edit on every one of its pieces stays
 whole; picked again on some of them, the pick narrows to those pieces. See

@@ -2793,6 +2793,29 @@ mod split_face_attach {
         }
     }
 
+    /// The plane centred on Right's piece of the grooved top, then the slab made 12 high (an edit
+    /// earlier in the timeline: the top moves from z 10 to z 12, the groove, z 8..12, still splits
+    /// it). The pick, laid on each piece's plane, still lies on Right (x 10..50): the marker stays at
+    /// x 30, now z 12.5, with no warning. Then the groove moved to x 32..36, past the pick: the piece
+    /// is found by its pick, not by its name, so the plane takes the piece now holding it, Left
+    /// (x -50..32, middle -9), with no warning, as main's face extrude cuts the region at its pick.
+    #[test]
+    fn a_plane_centred_on_a_piece_follows_the_piece_its_pick_lies_on() {
+        let mut s = slab();
+        groove(&mut s);
+        centred_marker(&mut s, 30.0);
+        run(&mut s, "timeline.edit", json!({"feature": "Slab", "set": {"height": "12", "center": [0, 0, 6]}}));
+        s.refresh();
+        assert_eq!(notes(&s), Vec::<String>::new());
+        let centre = marker_centre(&s);
+        assert!((centre.x - 30.0).abs() < 1e-6 && centre.y.abs() < 1e-6 && (centre.z - 12.5).abs() < 1e-6, "{centre:?}");
+        run(&mut s, "timeline.edit", json!({"feature": "Groove", "set": {"center": [34, 0, 12]}}));
+        s.refresh();
+        assert_eq!(notes(&s), Vec::<String>::new());
+        let centre = marker_centre(&s);
+        assert!((centre.x + 9.0).abs() < 1e-6 && (centre.z - 12.5).abs() < 1e-6, "{centre:?}");
+    }
+
     /// A plane centred on the grooved slab's top, made once the groove is in, on Right's piece (the
     /// smaller) or on Left's: the face is in two pieces on one body, and the plane is the piece
     /// picked alone, centred on it (Right's middle x = 30, Left's x = -22), with no warning.
