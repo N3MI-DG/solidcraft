@@ -5,12 +5,18 @@
 # crates have it at `main` (a hand-port of solidcore's cad-geom into crates/math is the port's,
 # not main's). Each baseline move rewrites this file: set the three commits, run
 # `cargo xtask app-geometry --print-moves`, and give each site its reason. Sorted.
-base 7cb8d47420
-previous 78df4e992e
-main 6b3886e7c2
-crates/kernel/src/body.rs:Body::point_inside_face c18 port of main's point_inside_face (#33071/#34216): a mesh body's facet is all its geometry, the centroid of its largest triangle (main's solidcore_tess::facet_inside); a B-rep face's point is scx's Face::inner_point
-crates/math/src/cylinder.rs:inward_normal c18 port of main's cad-geom cylinder::inward_normal (#33071 round joint origins from exact geometry); #33071 is app-only (scx ruling, t1 round 35): no scx row
-crates/math/src/cylinder.rs:towards_axis c18 port of main's cad-geom cylinder::towards_axis (#33071 round joint origins from exact geometry); #33071 is app-only (scx ruling, t1 round 35): no scx row
-crates/math/src/helix.rs:angle_reference c18 port of main's cad-geom helix (#33821, taken whole into crates/math): the angle reference square to a helix's axis; scx adds the helix on a cylinder or cone face: PF5832
-crates/math/src/helix.rs:axial_extent c18 port of main's cad-geom helix (#33821, taken whole into crates/math): a face's extent along its axis; scx adds the helix on a cylinder or cone face: PF5832
-crates/math/src/helix.rs:place_helix c18 port of main's cad-geom helix (#33821, taken whole into crates/math): where a helix lies on a round face; scx adds the helix on a cylinder or cone face: PF5832
+base 7c2d8b035e
+previous 7cb8d47420
+main 64e7045992
+crates/feature-forms/src/cage_symmetry.rs:repeated c19 port of main's cad-geom cage_symmetry (#32327 Forms circular symmetry, copied into feature-forms: scx has no circular cage symmetry): a control repeated round the axis; row to ask (c19 report)
+crates/feature-forms/src/cage_symmetry.rs:sector c19 port of main's cad-geom cage_symmetry (#32327 Forms circular symmetry, copied into feature-forms: scx has no circular cage symmetry): the sector a control lies in; row to ask (c19 report)
+crates/feature-forms/src/cage_symmetry.rs:surrounded c19 port of main's cad-geom cage_symmetry (#32327 Forms circular symmetry, copied into feature-forms: scx has no circular cage symmetry): a control the axis passes through; row to ask (c19 report)
+crates/feature-forms/src/cage_symmetry/pairing.rs:Around::new c19 port of main's cad-geom cage_symmetry/pairing (#32327 Forms circular symmetry, copied into feature-forms: scx has no circular cage symmetry): the controls ordered round the axis; row to ask (c19 report)
+crates/feature-forms/src/cage_symmetry/pairing.rs:Search::best c19 port of main's cad-geom cage_symmetry/pairing (#32327 Forms circular symmetry, copied into feature-forms: scx has no circular cage symmetry): the nearest partner of a control; row to ask (c19 report)
+crates/feature-forms/src/cage_symmetry/settling.rs:settled c19 port of main's cad-geom cage_symmetry/settling (#32327 Forms circular symmetry, copied into feature-forms: scx has no circular cage symmetry): how far controls moved settling; row to ask (c19 report)
+crates/feature-forms/src/mirror_plane.rs:CircularAxis::angle c19 port of main's cad-geom symmetry (#32327 Forms circular symmetry, copied into feature-forms: scx has no circular cage symmetry): a point's angle about the axis; row to ask (c19 report)
+crates/feature-forms/src/mirror_plane.rs:CircularAxis::at c19 port of main's cad-geom symmetry (#32327 Forms circular symmetry, copied into feature-forms: scx has no circular cage symmetry): the parallel axis through a point; row to ask (c19 report)
+crates/feature-forms/src/mirror_plane.rs:CircularAxis::new c19 port of main's cad-geom symmetry (#32327 Forms circular symmetry, copied into feature-forms: scx has no circular cage symmetry): the axis kept by its point nearest the origin; row to ask (c19 report)
+crates/feature-forms/src/mirror_plane.rs:CircularAxis::project c19 port of main's cad-geom symmetry (#32327 Forms circular symmetry, copied into feature-forms: scx has no circular cage symmetry): a point's foot on the axis; row to ask (c19 report)
+crates/feature-forms/src/mirror_plane.rs:SymmetryMap::along c19 port of main's cad-geom symmetry (#32327 Forms circular symmetry, copied into feature-forms: scx has no circular cage symmetry): the part of a displacement along the axis; row to ask (c19 report)
+crates/geom/src/drawing_break/geometry.rs:BreakMap::keeps_direction c19 port of main's cad-geom drawing_break keeps_direction (#34409 an angle dimension beside a break), merged into the port's copy: whether a break keeps a line's direction on paper; row to ask (c19 report)
