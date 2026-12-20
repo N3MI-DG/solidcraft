@@ -6,9 +6,11 @@
 //! note written in Annotate mode lies on that mode's annotation plane (RFC 0025, §4.1): it is
 //! listed under the plane, hidden with it and removed with it. It stays a screen-facing callout.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use solidcraft_values::Vec3;
 use solidcraft_values::wire::Arr;
+
+use crate::ids::ObjectId;
 
 /// Longest text a note may hold (characters).
 pub const MAX_NOTE_CHARS: usize = 4000;
@@ -18,7 +20,8 @@ pub const MAX_NOTE_CHARS: usize = 4000;
 #[serde_with::serde_as]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Note {
-    pub id: u64,
+    #[serde(deserialize_with = "read_numbered_note_id")]
+    pub id: ObjectId,
     /// The point the note is anchored to (design coordinates, mm).
     #[serde_as(as = "Arr")]
     pub anchor: Vec3,
@@ -39,6 +42,13 @@ fn is_root(component: &u64) -> bool {
     *component == 0
 }
 
+// A note's or bend note's id loads only as a whole number, as before notes held an ObjectId: no
+// version writes a text id yet. This refusal stays until the stage that gives notes random ids
+// (#1017).
+pub(crate) fn read_numbered_note_id<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<ObjectId, D::Error> {
+    u64::deserialize(d).map(ObjectId::numbered)
+}
+
 impl Note {
     /// True when the text is usable: not empty and within [`MAX_NOTE_CHARS`].
     pub fn text_is_valid(text: &str) -> bool {
@@ -51,7 +61,14 @@ mod tests {
     use super::*;
 
     fn note(id: u64) -> Note {
-        Note { id, anchor: Vec3::new(1.0, 2.0, 3.0), text: format!("Check clearance here.\nLine {id}"), hidden: false, component: 0, plane: None }
+        Note {
+            id: ObjectId::numbered(id),
+            anchor: Vec3::new(1.0, 2.0, 3.0),
+            text: format!("Check clearance here.\nLine {id}"),
+            hidden: false,
+            component: 0,
+            plane: None,
+        }
     }
 
     #[test]
@@ -59,7 +76,7 @@ mod tests {
         let mut doc = crate::Document::new("Noted");
         doc.notes.push(note(1));
         doc.notes.push(Note {
-            id: 2,
+            id: ObjectId::numbered(2),
             anchor: Vec3::new(-4.0, 0.0, 6.5),
             text: "Adjust after the test print".into(),
             hidden: true,

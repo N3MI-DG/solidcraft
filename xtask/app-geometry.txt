@@ -3390,12 +3390,12 @@ crates/ui-egui/src/dialogs_assembly.rs:face_normal_near components=4,cross=1,nor
 crates/ui-egui/src/dialogs_assembly.rs:fill_limits unit=1
 crates/ui-egui/src/dialogs_assembly.rs:frame_offsets components=3
 crates/ui-egui/src/dialogs_assembly.rs:joint_glyph_at distance=1
-crates/ui-egui/src/dialogs_assembly.rs:joint_glyph_plan distance=2
 crates/ui-egui/src/dialogs_assembly.rs:joint_glyphs normalized=2
 crates/ui-egui/src/dialogs_assembly.rs:nearest_pick triangles=1
 crates/ui-egui/src/dialogs_assembly.rs:offset_unmap components=3
-crates/ui-egui/src/dialogs_assembly.rs:overlay components=2,cross=1,dot=1,normalized=1,triangles=1
+crates/ui-egui/src/dialogs_assembly.rs:overlay cross=1,dot=1,normalized=1,triangles=1
 crates/ui-egui/src/dialogs_assembly.rs:placed_snap vector_fn=3
+crates/ui-egui/src/dialogs_assembly.rs:plan_joint_glyphs distance=2
 crates/ui-egui/src/dialogs_assembly.rs:plane_disc cross=1,normalized=1
 crates/ui-egui/src/dialogs_assembly.rs:shown_offsets components=3
 crates/ui-egui/src/dialogs_assembly.rs:shown_to_design vector_fn=2

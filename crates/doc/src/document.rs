@@ -7809,6 +7809,10 @@ pub struct Document {
     /// it saves.
     #[serde(default, skip_serializing_if = "Visibility::is_empty")]
     pub visibility: Visibility,
+    /// The order its welds are made in, set by the user (#24180 W55): weld ids, first made first.
+    /// Welds not in it have no place in the sequence. Empty: none set.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub weld_sequence: Vec<u64>,
     /// The design's drawings (#3890), by name, then id ([`crate::drawing::in_design`]), each behind
     /// its own `Arc`, so an undo step shares every drawing it didn't change. Each is read by its own
     /// family's rules ([`crate::format::read`]), never as a field of the design; a container keeps
@@ -8231,10 +8235,10 @@ impl Document {
             .chain(self.user_parameter_groups.groups().iter().map(|g| g.id))
             .chain(self.canvases.iter().filter_map(|c| c.id.number()))
             .chain(self.point_clouds.iter().filter_map(|c| c.id.number()))
-            .chain(self.notes.iter().map(|n| n.id))
+            .chain(self.notes.iter().filter_map(|n| n.id.number()))
             .chain(self.annotations.ids())
             .chain(self.welds.iter().map(|w| w.id))
-            .chain(self.bend_notes.iter().map(|n| n.id))
+            .chain(self.bend_notes.iter().filter_map(|n| n.id.number()))
             .chain(a.joints.iter().map(|j| j.id))
             .chain(a.contact_sets.iter().map(|c| c.id))
             .chain(a.studies.iter().map(|s| s.id))
@@ -8265,10 +8269,10 @@ impl Document {
             .chain(self.user_parameter_groups.groups().iter().map(|g| g.id))
             .chain(self.canvases.iter().filter_map(|c| c.id.number()))
             .chain(self.point_clouds.iter().filter_map(|c| c.id.number()))
-            .chain(self.notes.iter().map(|n| n.id))
+            .chain(self.notes.iter().filter_map(|n| n.id.number()))
             .chain(self.annotations.ids())
             .chain(self.welds.iter().map(|w| w.id))
-            .chain(self.bend_notes.iter().map(|n| n.id))
+            .chain(self.bend_notes.iter().filter_map(|n| n.id.number()))
             .chain(a.joints.iter().map(|j| j.id))
             .chain(a.contact_sets.iter().map(|c| c.id))
             .chain(a.studies.iter().map(|s| s.id))
@@ -8378,6 +8382,7 @@ impl Document {
             weld_execution_class: None,
             bend_notes: Vec::new(),
             visibility: Visibility::default(),
+            weld_sequence: Vec::new(),
             drawings: Vec::new(),
             plugin_data: Default::default(),
             plugin_data_omissions: serde_json::Value::Null,
@@ -8498,6 +8503,12 @@ impl Document {
                 {
                     *name = placed;
                 }
+            }
+        }
+        // A plugin's screen follows its body, so a body given the old name is not drawn on in its place.
+        for screen in self.plugin_screens.values_mut() {
+            if let Some(&new) = renames.get(screen.body.as_str()) {
+                screen.body = new.to_string();
             }
         }
         for column in &mut self.configs.columns {
@@ -8843,6 +8854,7 @@ impl Document {
             weld_execution_class,
             bend_notes,
             visibility,
+            weld_sequence,
             drawings,
             plugin_data,
             plugin_data_omissions,
@@ -8869,6 +8881,7 @@ impl Document {
             && *annotations == other.annotations
             && *welds == other.welds
             && *weld_execution_class == other.weld_execution_class
+            && *weld_sequence == other.weld_sequence
             && *bend_notes == other.bend_notes
             && *timeline_groups == other.timeline_groups
             && *marker == other.marker
