@@ -149,6 +149,22 @@ pub fn has_split_pieces(state: &ModelState, name: &str) -> bool {
     state.bodies.iter().any(|body| split_off(body, name))
 }
 
+/// Of the pieces `indices` of an attachment's face on its own body, the one a piece pick
+/// ([`ConfigFaceTarget::piece`]) was made on: the piece whose exact trimmed face holds the pick
+/// (`target.point`, in the body's frame), within the tolerance the face picker uses. Every piece
+/// when the attachment was not made on a piece, when the face is one piece, or when no piece or
+/// more than one holds the pick (a later edit moved the pieces off it): the feature then reads
+/// the face as before and its warning says so.
+fn picked_piece(body: &ModelBody, target: &ConfigFaceTarget, indices: Vec<usize>) -> Vec<usize> {
+    if !target.piece || indices.len() < 2 || body.definition_name() != target.body {
+        return indices;
+    }
+    let tolerance = (body.body.size() * 1e-4).max(1e-5);
+    let holding: Vec<usize> =
+        indices.iter().copied().filter(|&index| body.body.point_lies_on_face(index, target.point, tolerance).ok().flatten().is_some()).collect();
+    if holding.len() == 1 { holding } else { indices }
+}
+
 /// The body every piece of `body`'s split family was split off (decision 94): the first body
 /// of its [`ModelBody::split_ancestry`], or its own name when it was split off none.
 fn family_root(body: &ModelBody) -> &str {
@@ -238,6 +254,16 @@ pub fn largest_face_piece(state: &ModelState, at: usize, name: &str, feature: &s
     let (_, body, _, i, j) = best?;
     let piece = LargestPiece { body, index: j, pieces: pieces.len() };
     Some((i, j, piece.warning("face", feature)?))
+}
+
+/// The names of every piece of the face `name` is a piece of, on every body ([`face_pieces`]),
+/// found from the body holding a face named `name`. `None` when no body holds it.
+pub fn every_piece_name(state: &ModelState, name: &str) -> Option<Vec<String>> {
+    let at = state.bodies.iter().position(|b| !b.body.is_mesh() && crate::naming::names(b).faces.iter().any(|n| n == name))?;
+    face_pieces(state, at, name)
+        .into_iter()
+        .map(|(b, j)| state.bodies.get(b).and_then(|body| crate::naming::names(body).faces.get(j).cloned()))
+        .collect()
 }
 
 /// Of a new feature's stored face names, those whose face is in one piece now (decision 94,
@@ -1238,12 +1264,15 @@ impl Document {
     /// (a pattern's, a mirror's) is never one. The pieces on other bodies must lie in one oriented
     /// plane with the rest, where each body is placed; a body whose pieces don't is refused, as
     /// pieces of one body are. The bodies come in state order, each with its faces.
+    ///
+    /// An attachment made on a piece ([`ConfigFaceTarget::piece`]) is that piece alone: only its
+    /// own body, and there only the piece holding its pick ([`picked_piece`]).
     pub fn anchored_pieces<'a>(&self, state: &'a ModelState, target: &ConfigFaceTarget) -> Result<Vec<(&'a ModelBody, Vec<usize>)>> {
         let mut out: Vec<(&ModelBody, Vec<usize>)> = Vec::new();
         let mut first_error = None;
         for body in state.bodies.iter().filter(|b| b.definition_name() == target.body || (!target.piece && split_off(b, &target.body))) {
             match self.anchored_face_indices(state, body, target) {
-                Ok((indices, _)) if !indices.is_empty() => out.push((body, indices)),
+                Ok((indices, _)) if !indices.is_empty() => out.push((body, picked_piece(body, target, indices))),
                 Ok(_) => {}
                 Err(error) => {
                     first_error.get_or_insert(error);
@@ -1356,8 +1385,9 @@ impl Document {
     /// the `saved` plane does. `None` when the face or its area can't be found, so the plane keeps
     /// the origin the attachment gives it.
     pub fn face_anchor_centre(&self, anchor: &FaceAnchor, author: u64, state: &ModelState, saved: &Plane) -> Option<Vec3> {
-        // A face a cut split: a plane centred on it needs one face, the largest piece.
-        if let Some(largest) = self.anchored_largest_piece(state, &anchor.target).filter(|l| l.pieces > 1) {
+        // A face a cut split: a plane centred on it needs one face, the largest piece; one made on
+        // a piece, that piece ([`Document::anchored_pieces`]).
+        if let Some(largest) = self.anchored_largest_piece(state, &anchor.target).filter(|l| l.pieces > 1 || anchor.target.piece) {
             let centre = face_centroid(largest.body, &[largest.index])?;
             return Some(crate::apply_point(&anchor.source_to_author(self, author, largest.body).ok()?, centre));
         }

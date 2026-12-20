@@ -1837,14 +1837,32 @@ fn merge_whole(was: &[String], was_whole: &[String], now: &[String], added_whole
 }
 
 /// [`merge_whole`] for picked faces. A face the feature picked whole that a cut earlier in the
-/// timeline has split since is picked again on one of its pieces (`F1:+z#[...]`): it is the same
-/// pick, so it keeps its whole name in `now` and stays whole, as it is when the edit leaves it.
-fn merge_whole_faces(was: &[String], was_whole: &[String], now: &mut [String], added_whole: &[String]) -> Vec<String> {
-    for name in now.iter_mut() {
-        if !was.contains(name)
-            && let Some(whole) = was_whole.iter().find(|w| w.as_str() == solidcraft_doc::naming::strip_piece(name))
-        {
-            name.clone_from(whole);
+/// timeline has split since is picked again on its pieces (`F1:+z#[...]`). Picks carry intent
+/// (decision 94): re-picking every piece of it (in `before`, the model where the feature stands)
+/// is the same pick, so those picks keep the whole name in `now` and stay whole, as it is when the
+/// edit leaves it; re-picking only some pieces narrows the pick to them, each that piece alone.
+fn merge_whole_faces(
+    was: &[String],
+    was_whole: &[String],
+    now: &mut [String],
+    added_whole: &[String],
+    before: &solidcraft_doc::ModelState,
+) -> Vec<String> {
+    for whole in was_whole {
+        let repicked: Vec<usize> = (0..now.len())
+            .filter(|&i| {
+                now.get(i).is_some_and(|name| name != whole && !was.contains(name) && solidcraft_doc::naming::strip_piece(name) == whole.as_str())
+            })
+            .collect();
+        let names: std::collections::BTreeSet<&str> = repicked.iter().filter_map(|&i| now.get(i)).map(String::as_str).collect();
+        let every = names.iter().find_map(|name| solidcraft_doc::face_anchor::every_piece_name(before, name)).unwrap_or_default();
+        if every.is_empty() || !every.iter().all(|piece| names.contains(piece.as_str())) {
+            continue;
+        }
+        for i in repicked {
+            if let Some(name) = now.get_mut(i) {
+                name.clone_from(whole);
+            }
         }
     }
     merge_whole(was, was_whole, now, added_whole)
@@ -2676,7 +2694,7 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
             } else {
                 Vec::new()
             };
-            nf.whole_faces = merge_whole_faces(&f.face_names, &f.whole_faces, &mut nf.face_names, &added);
+            nf.whole_faces = merge_whole_faces(&f.face_names, &f.whole_faces, &mut nf.face_names, &added, &before);
         }
     }
     // Decision 94: targets the edit keeps stand for the whole body or a piece as they did; a
@@ -5595,6 +5613,8 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     };
     // An edit that leaves `keep_removed` out keeps the feature's own, while it still cuts.
     let keep_removed = if params.get("keep_removed").is_some_and(|v| !v.is_null()) { new.keep_removed } else { old.keep_removed && new_cuts };
+    // The model where the feature stands, for a face it picked whole and the edit picks again.
+    let at_feature = s.model.state_before(id);
     if let Some(slot) = trial.doc_mut().feature_mut(id) {
         slot.suppressed = old.suppressed;
         if params.get("body_name").is_some() || params.get("body_names").is_some() {
@@ -5654,7 +5674,7 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
             &new.whole_targets,
         );
         let mut face_names = new.face_names;
-        slot.whole_faces = merge_whole_faces(&old.face_names, &old.whole_faces, &mut face_names, &new.whole_faces);
+        slot.whole_faces = merge_whole_faces(&old.face_names, &old.whole_faces, &mut face_names, &new.whole_faces, &at_feature);
         slot.face_names = face_names;
         slot.plain_face_names = new.plain_face_names;
         slot.param_names = param_names;

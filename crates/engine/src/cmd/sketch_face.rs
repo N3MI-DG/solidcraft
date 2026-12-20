@@ -311,12 +311,12 @@ fn capture_impl(
                     }
                     None => picked,
                 };
-                chosen = Some((body, index, path.clone(), picked));
+                chosen = Some((body, index, path.clone(), picked, local_point));
                 chosen_name = Some(world_name);
             }
         }
     }
-    let Some((body, index, path, plane)) = chosen else {
+    let Some((body, index, path, plane, local_point)) = chosen else {
         if let Some(message) = needs_fixed {
             return Err(bad(cmd, message));
         }
@@ -350,11 +350,15 @@ fn capture_impl(
     let name = solidcraft_doc::naming::face_names(body).get(index).cloned();
     let anchor = match doc.capture_face_anchor(body, index, &plane, &path, s.active_component, &author_path) {
         Ok(mut anchor) => {
-            // Decision 94: a face a cut has already split is picked as the piece it is, alone.
+            // Decision 94: a face a cut has already split is picked as the piece it is, alone:
+            // the pick (in the body's frame) tells that piece from the others on its own body.
             anchor.target.piece = name
                 .as_deref()
                 .zip(state.bodies.iter().position(|b| b.name == body.name))
                 .is_some_and(|(name, at)| solidcraft_doc::face_anchor::face_pieces(&state, at, name).len() > 1);
+            if anchor.target.piece {
+                anchor.target.point = local_point;
+            }
             Some(Box::new(anchor))
         }
         Err(solidcraft_doc::DocError::Invalid(message))

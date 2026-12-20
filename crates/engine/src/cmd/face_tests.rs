@@ -2696,22 +2696,117 @@ mod split_face_attach {
     }
 
     /// The Shell picked whole on the slab's top, a slot put in before it, then redefined once the
-    /// slot is in, 1 thick, on the same face (picked again on Left's piece, `F1:+z#[...]`): the
-    /// same face, so it stays whole under its whole name, and both pieces are trays 1 thick,
-    /// a b h - (a - 2)(b - 2)(h - 1).
+    /// slot is in, 1 thick, picked again on Left's piece alone (`F1:+z#[...]`): picks carry intent,
+    /// so the shell narrows to that piece. Left is a tray 1 thick, a b h - (a - 2)(b - 2)(h - 1),
+    /// and Right stays solid, 40 x 60 x 10. (Both pieces can't be picked again here: they are on two
+    /// bodies, which Shell refuses for picks; the groove below has both on one body.)
     #[test]
-    fn a_face_an_edit_keeps_stays_whole() {
+    fn a_face_an_edit_picks_again_on_one_piece_narrows_to_it() {
         let tray = |a: f64| a * 600.0 - (a - 2.0) * 58.0 * 9.0;
         let mut s = on_slab("solid.shell", json!({"faces": [[-20, 0, 10]], "thickness": 2, "name": "Shell"}), false);
         let whole = feature(&s, "Shell").whole_faces;
         assert_eq!(whole.len(), 1);
+        let stem = whole[0].clone();
         run(&mut s, "timeline.redefine", json!({"feature": "Shell", "command": "solid.shell", "params": {"faces": [[-20, 0, 10]], "thickness": 1}}));
         s.refresh();
-        assert_eq!(feature(&s, "Shell").whole_faces, whole);
-        assert_eq!(feature(&s, "Shell").face_names, whole);
+        let shell = feature(&s, "Shell");
+        assert_eq!(shell.whole_faces, Vec::<String>::new());
+        assert_eq!(shell.face_names.len(), 1);
+        assert_ne!(shell.face_names[0], stem);
+        assert_eq!(solidcraft_doc::naming::strip_piece(&shell.face_names[0]), stem);
         assert_eq!(notes(&s), Vec::<String>::new());
         close(volume_of(&s, "Body1"), tray(56.0));
-        close(volume_of(&s, "Body1 (1)"), tray(40.0));
+        close(volume_of(&s, "Body1 (1)"), 40.0 * 600.0);
+    }
+
+    /// The groove 4 wide and 4 deep at x = 6..10 across the slab's top (z 8..10 cut out): the top
+    /// in two pieces on the one body, Left (x -50..6, 56 x 60) and Right (x 10..50, 40 x 60).
+    fn groove(s: &mut Session) {
+        run(s, "solid.box", json!({"length": 4, "width": 80, "height": 4, "center": [8, 0, 10], "operation": "cut", "name": "Groove"}));
+    }
+
+    /// The Shell 1 thick picked whole on the grooved slab's top, the groove put in before it: both
+    /// pieces open. The inside left, 1 in from every kept face: the 6 wide strip under the groove
+    /// (x 5..11) for z 1..7, and either side of it up through the open top, z 1..10 (x -49..5 and
+    /// 11..49), all 58 deep: 6 x 58 x 6 + 54 x 58 x 9 + 38 x 58 x 9 = 50112, of the body's 60000 -
+    /// 4 x 60 x 2 = 59520: 9408. Redefined on both pieces it is the same pick, whole under its whole
+    /// name, 9408. Redefined on Right's piece alone it narrows to Right: Left's top is kept, so its
+    /// part of the inside stops at z 9 (54 x 58 x 8): 59520 - 46980 = 12540.
+    #[test]
+    fn a_face_picked_whole_and_picked_again_on_one_piece_of_one_body_is_that_piece() {
+        let mut s = slab();
+        run(&mut s, "solid.shell", json!({"faces": [[-20, 0, 10]], "thickness": 1, "name": "Shell"}));
+        let whole = feature(&s, "Shell").whole_faces;
+        assert_eq!(whole.len(), 1);
+        let stem = whole[0].clone();
+        run(&mut s, "timeline.rollback", json!({"position": 1}));
+        groove(&mut s);
+        run(&mut s, "timeline.rollback", json!({}));
+        s.refresh();
+        assert_eq!(names(&s), ["Body1"]);
+        close(volume_of(&s, "Body1"), 9408.0);
+
+        run(
+            &mut s,
+            "timeline.redefine",
+            json!({"feature": "Shell", "command": "solid.shell", "params": {"faces": [[-20, 0, 10], [30, 0, 10]], "thickness": 1}}),
+        );
+        s.refresh();
+        assert_eq!(feature(&s, "Shell").whole_faces, whole);
+        assert_eq!(feature(&s, "Shell").face_names, [stem.clone(), stem.clone()]);
+        assert_eq!(notes(&s), Vec::<String>::new());
+        close(volume_of(&s, "Body1"), 9408.0);
+
+        run(&mut s, "timeline.redefine", json!({"feature": "Shell", "command": "solid.shell", "params": {"faces": [[30, 0, 10]], "thickness": 1}}));
+        s.refresh();
+        let shell = feature(&s, "Shell");
+        assert_eq!(shell.whole_faces, Vec::<String>::new());
+        assert_eq!(shell.face_names.len(), 1);
+        assert_ne!(shell.face_names[0], stem);
+        assert_eq!(notes(&s), Vec::<String>::new());
+        close(volume_of(&s, "Body1"), 12540.0);
+    }
+
+    /// The plane centred on the grooved slab's top (its `TopPlane`), with a 2 x 2 sketch square
+    /// about its origin extruded 1 up as `Marker`: the marker's centroid, on the plane's origin.
+    fn marker_centre(s: &Session) -> solidcraft_values::Vec3 {
+        let st = s.model.state();
+        let marker = st.bodies.iter().find(|b| b.name != "Body1").expect("the marker");
+        let measured = solidcraft_kernel::measure(&marker.body).unwrap();
+        close(measured.volume, 4.0);
+        measured.centroid
+    }
+
+    fn centred_marker(s: &mut Session, at: f64) {
+        run(s, "construct.plane.offset", json!({"base": {"face": [at, 0, 10]}, "offset": 0, "centred": true, "name": "TopPlane"}));
+        run(s, "sketch.create", json!({"plane": "TopPlane", "name": "OnPlane"}));
+        run(s, "sketch.rectangle.center", json!({"center": [0, 0], "corner": [1, 1]}));
+        run(s, "sketch.finish", json!({}));
+        run(s, "solid.extrude", json!({"sketch": "OnPlane", "distance": 1, "operation": "new", "name": "Marker"}));
+        s.refresh();
+    }
+
+    fn top_plane_anchor(s: &Session) -> solidcraft_doc::FaceAnchor {
+        match &feature(s, "TopPlane").kind {
+            solidcraft_doc::FeatureKind::ConstructionPlane { plane } => solidcraft_doc::face_anchor::plane_face_anchor(plane).cloned().unwrap(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// A plane centred on the grooved slab's top, made once the groove is in, on Right's piece (the
+    /// smaller) or on Left's: the face is in two pieces on one body, and the plane is the piece
+    /// picked alone, centred on it (Right's middle x = 30, Left's x = -22), with no warning.
+    #[test]
+    fn a_plane_centred_on_a_piece_of_a_face_split_on_one_body_is_that_piece_alone() {
+        for (at, x) in [(30.0, 30.0), (-20.0, -22.0)] {
+            let mut s = slab();
+            groove(&mut s);
+            centred_marker(&mut s, at);
+            assert_eq!(notes(&s), Vec::<String>::new(), "{at}");
+            assert!(top_plane_anchor(&s).target.piece, "{at}");
+            let centre = marker_centre(&s);
+            assert!((centre.x - x).abs() < 1e-6 && centre.y.abs() < 1e-6 && (centre.z - 10.5).abs() < 1e-6, "{at}: {centre:?} vs {x}");
+        }
     }
 
     /// Saved and opened again, a feature keeps the targets and faces it took whole: the Pocket on
@@ -2748,6 +2843,18 @@ mod split_face_attach {
             assert_eq!(notes(s), Vec::<String>::new());
             close(volume_of(s, "Body1"), tray(56.0));
             close(volume_of(s, "Body1 (1)"), tray(40.0));
+        }
+
+        // A plane centred on Right's piece of the grooved top keeps `piece` and its pick.
+        let mut s = slab();
+        groove(&mut s);
+        centred_marker(&mut s, 30.0);
+        let anchor = top_plane_anchor(&s);
+        assert!(anchor.target.piece);
+        for s in [&reopen(&s), &reopen(&reopen(&s))] {
+            assert_eq!(top_plane_anchor(s).target, anchor.target);
+            assert_eq!(notes(s), Vec::<String>::new());
+            assert!((marker_centre(s).x - 30.0).abs() < 1e-6);
         }
     }
 
