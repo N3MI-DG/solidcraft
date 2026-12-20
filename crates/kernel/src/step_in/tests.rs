@@ -3041,12 +3041,16 @@ fn bodies_know_their_product_and_instance() {
     let post = box_solid(Vec3::ZERO, Vec3::new(2.0, 2.0, 8.0)).unwrap();
     let at = |x: f64| [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [x, 0.0, 0.0, 1.0]];
     let part = |name: &str, label: &str, body| ExportProduct {
+        part_number: String::new(),
+        revision: String::new(),
         name: name.into(),
         bodies: vec![ExportBody { name: label.into(), body, color: None }],
         children: Vec::new(),
     };
     let products = vec![
         ExportProduct {
+            part_number: String::new(),
+            revision: String::new(),
             name: "Frame".into(),
             bodies: Vec::new(),
             children: vec![(1, at(0.0), "Plate-1".into()), (2, at(20.0), "Post-1".into()), (2, at(30.0), "Post-2".into())],
@@ -10390,4 +10394,71 @@ ENDSEC;
 END-ISO-10303-21;
 "#
     )
+}
+
+/// A unit cube whose product definition carries a part number, description, revision and
+/// properties (`drawing_number`, `material`): main's fixture (#30509's shape, `PRODUCT.id` the
+/// part number).
+fn product_with_metadata() -> String {
+    let mut t = String::from(HEAD);
+    t += "#8=PRODUCT_DEFINITION_CONTEXT('part definition',#9,'design');\n#9=APPLICATION_CONTEXT('');\n";
+    t += &cube_entities();
+    t += &context(20, "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))");
+    t += "#51=PRODUCT('BR-1042','Bracket','Wspornik produktu',(#52));\n";
+    t += "#52=PRODUCT_CONTEXT('',#9,'mechanical');\n";
+    t += "#53=PRODUCT_DEFINITION_FORMATION('B','formacja',#51);\n";
+    t += "#50=PRODUCT_DEFINITION('BR-1042','Wspornik',#53,#8);\n";
+    t += "#54=PRODUCT_DEFINITION_SHAPE('','',#50);\n";
+    t += "#70=PROPERTY_DEFINITION('drawing_number','numer rysunku',#54);\n";
+    t += "#71=REPRESENTATION('',(#72),#20);\n";
+    t += "#72=DESCRIPTIVE_REPRESENTATION_ITEM('drawing_number','R-77');\n";
+    t += "#73=PROPERTY_DEFINITION_REPRESENTATION(#70,#71);\n";
+    t += "#74=PROPERTY_DEFINITION('material','material',#54);\n";
+    t += "#75=REPRESENTATION('',(#76),#20);\n";
+    t += "#76=DESCRIPTIVE_REPRESENTATION_ITEM('material','1.4301');\n";
+    t += "#77=PROPERTY_DEFINITION_REPRESENTATION(#74,#75);\n";
+    t += "#60=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#101),#20);\n";
+    t += "#61=SHAPE_DEFINITION_REPRESENTATION(#54,#60);\n";
+    t += TAIL;
+    t
+}
+
+/// Main's #30509 reader test: the part number is the product's own id, not its definition's
+/// (a view such as `design`), placeholders (`UNKNOWN`, `ANY`) are none, and a revision equal to
+/// the part number is still the revision.
+#[test]
+fn step_import_product_identifiers_ignore_view_ids_and_placeholders() {
+    for (product, view, revision, pn, rev) in [
+        ("PN-P-001", "design", "B", "PN-P-001", "B"),
+        ("UNKNOWN", "UNKNOWN", "ANY", "", ""),
+        ("", "design", "", "", ""),
+        ("B", "design", "B", "B", "B"),
+    ] {
+        let text = product_with_metadata()
+            .replace("PRODUCT('BR-1042',", &format!("PRODUCT('{product}',"))
+            .replace("PRODUCT_DEFINITION('BR-1042',", &format!("PRODUCT_DEFINITION('{view}',"))
+            .replace("FORMATION('B',", &format!("FORMATION('{revision}',"))
+            .replace("'drawing_number','R-77'", "'drawing_number','UNKNOWN'");
+        let imp = step_import(&text).unwrap();
+        assert_eq!(imp.tree[0].metadata.part_number, pn);
+        assert_eq!(imp.tree[0].metadata.revision, rev);
+    }
+}
+
+/// Main's: a numeric part number and revision are kept; a product id past the metadata limit
+/// falls back to the drawing number.
+#[test]
+fn step_import_keeps_numeric_part_numbers_and_revisions_and_skips_an_oversized_one() {
+    let text = product_with_metadata()
+        .replace("PRODUCT('BR-1042',", "PRODUCT('1042',")
+        .replace("PRODUCT_DEFINITION_FORMATION('B','formacja',", "PRODUCT_DEFINITION_FORMATION('2','formacja',");
+    let imp = step_import(&text).unwrap();
+    let root = imp.tree.first().expect("a root product");
+    assert_eq!(root.metadata.part_number, "1042");
+    assert_eq!(root.metadata.revision, "2");
+    let long = "x".repeat(5000);
+    let text = product_with_metadata().replace("PRODUCT('BR-1042',", &format!("PRODUCT('{long}',"));
+    let imp = step_import(&text).unwrap();
+    let root = imp.tree.first().expect("a root product");
+    assert_eq!(root.metadata.part_number, "R-77", "the drawing number is the fallback when the product id exceeds the metadata limit");
 }

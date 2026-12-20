@@ -233,7 +233,8 @@ mod thread_tests;
 mod tolerance_heal;
 mod topo;
 pub mod topology;
-mod tspline;
+/// T-spline sheets, and the T-spline Surface feature's cage calls (main's router module).
+pub mod tspline;
 #[cfg(test)]
 mod untouched_faces_tests;
 mod validation;
@@ -1016,6 +1017,7 @@ pub use surfaces::revolve_sheet_legacy_sides;
 pub use surfaces::revolve_sheet_whole_curves;
 pub use surfaces::space_loft_section_closed;
 pub use surfaces::stitch;
+pub use surfaces::stitch_at_requested_tolerance;
 pub use surfaces::sweep_sheet;
 pub use surfaces::sweep_sheet_point_path_whole_curves;
 pub use surfaces::sweep_sheet_point_path_with;

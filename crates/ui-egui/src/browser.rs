@@ -1837,7 +1837,7 @@ impl Lit {
             Some(Hit::Axis { name, .. }) => Some(Thing::Axis(name.clone())),
             Some(Hit::ConstructionPoint { name, .. }) => Some(Thing::Point(name.clone())),
             Some(Hit::PointCloudPoint { .. }) => None,
-            Some(Hit::MemberEnd { .. } | Hit::Centreline { .. } | Hit::PatternOpening { .. }) => None,
+            Some(Hit::MemberEnd { .. } | Hit::Centreline { .. } | Hit::PatternOpening { .. } | Hit::TsplineMarker { .. }) => None,
             None => {
                 app.viewport
                     .hover_feature
@@ -4105,6 +4105,7 @@ pub(crate) fn body_row_tip(app: &SolveApp, b: &solidcraft_engine::doc::ModelBody
 
 impl Entry {
     fn body(app: &SolveApp, b: &solidcraft_engine::doc::ModelBody, world: String) -> Self {
+        let form_editing = crate::forms_prototype::editing(app) == Some(b.feature);
         // A mesh body (an imported STL, 3MF, OBJ, …) has no faces to model on; an open shell is a
         // surface body, not a solid.
         let (icon, tip) = if b.body.is_mesh() {
@@ -4120,13 +4121,22 @@ impl Entry {
             key: b.name.clone(),
             row_key: format!("b:{world}"),
             patterns: None,
-            // A part the modelling kernel refuses says so (Repair Part is in its menu).
-            label: if crate::refused_part::kernel_refused(&b.body).is_some() { tr!("browser.needs_repair", name = &b.name) } else { b.name.clone() },
+            // A part the modelling kernel refuses says so (Repair Part is in its menu). A body of
+            // the Form open in Form mode reads "(editing)", as an open sketch's row does.
+            label: if crate::refused_part::kernel_refused(&b.body).is_some() {
+                tr!("browser.needs_repair", name = &b.name)
+            } else if form_editing {
+                tr!("browser.sketch_editing", name = &b.name)
+            } else {
+                b.name.clone()
+            },
             icon,
             tip: Some(tip),
             visible: app.body_visible(&world),
-            selected: app.session.selection.iter().any(|s| matches!(s, Sel::Body { name } if name == &world)),
-            color: crate::refused_part::kernel_refused(&b.body).map(|_| Tokens::get().warning),
+            selected: form_editing || app.session.selection.iter().any(|s| matches!(s, Sel::Body { name } if name == &world)),
+            color: crate::refused_part::kernel_refused(&b.body)
+                .map(|_| Tokens::get().warning)
+                .or_else(|| form_editing.then(|| crate::workspace::tab_accent(&Tokens::get(), "FORM").color)),
             sketch_state: None,
             locked: app.session.visibility.locked_bodies.contains(&world),
             sel: Some(Sel::Body { name: world.clone() }),

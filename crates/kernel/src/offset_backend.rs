@@ -274,7 +274,7 @@ pub(crate) fn thinner_shell_hint(
     match thinner_walls(thickness, largest).into_iter().find(|w| builds(*w)) {
         Some(w) => {
             let w = crate::blend::trimmed_mm(w);
-            KernelError::Invalid(format!("shell: a wall of {t} mm does not fit: {cause}; a wall of {w} mm builds"))
+            KernelError::Invalid(format!("shell: the kernel refused a wall of {t} mm: {cause}; a wall of {w} mm builds"))
         }
         None => first,
     }

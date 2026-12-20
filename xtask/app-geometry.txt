@@ -42,6 +42,10 @@
 # Recount 2026-12-18 (architecture audit c13, 7.5): free-function vector calls (dot, cross, length, unit,
 # normalize(d), vector_fn) and index components ([0] [1] [2]) now count. The +1111 sites and the raised counts
 # are the same code seen more fully, not new geometry; the prototype's baseline moves to this recount.
+# c20 (main da0f968e06): main's cad-geom and solidcore-nurbs maths the merge copied, scx having none
+# (rows to ask, c20 report): feature-route arc_fit corner_setback (#33937 cable corner radius),
+# geom tspline cage TSpline::flat_cage / merge_squares (#32745 T-spline Surface), math frame z_frame
+# (#33934 Insert Part poses; its given-x frame is scx's Frame::new).
 apps/solidcraft-cli/src/bench_agent.rs:Script::tube components=8,sqrt=1
 apps/solidcraft-cli/src/bench_assistant.rs:check components=3
 apps/solidcraft-cli/src/kernel_cases.rs:check_case components=5,powi=3,sqrt=1,triangles=3
@@ -809,7 +813,7 @@ crates/engine/src/cmd/contact_sweep.rs:ContactGeometry::gaps triangles=1
 crates/engine/src/cmd/contact_sweep.rs:ContactGeometry::placed triangles=1
 crates/engine/src/cmd/contact_sweep.rs:ContactGeometry::samples_within components=6
 crates/engine/src/cmd/contact_sweep.rs:ContactGeometry::turned_about_own_axis vector_fn=1
-crates/engine/src/cmd/contact_sweep.rs:contact_mesh cross=1,dot=2,normalized=1,triangles=3
+crates/engine/src/cmd/contact_sweep.rs:contact_mesh cross=1,dot=2,normalized=1,triangles=2
 crates/engine/src/cmd/contact_sweep.rs:segment_closest dot=5
 crates/engine/src/cmd/contact_sweep.rs:segment_hits_triangle components=2,cross=2,dot=4
 crates/engine/src/cmd/drawing_dimension.rs:Outline::sides vector_fn=2
@@ -929,7 +933,7 @@ crates/engine/src/cmd/parameter_sweep.rs:degrees acos=1,dot=1,normalized=2
 crates/engine/src/cmd/parts.rs:HoleWall::same_hole cross=2,dot=1
 crates/engine/src/cmd/parts.rs:head_direction normalized=1
 crates/engine/src/cmd/parts.rs:hole_wall_in dot=4
-crates/engine/src/cmd/parts.rs:insert acos=1,cross=1,dot=1,normalized=2
+crates/engine/src/cmd/parts.rs:insert normalized=1
 crates/engine/src/cmd/parts.rs:outward_normal dot=1,normalized=1
 crates/engine/src/cmd/parts.rs:picked_wall dot=2
 crates/engine/src/cmd/parts.rs:soft_washer_warnings components=3,sqrt=1
@@ -1673,6 +1677,7 @@ crates/feature-route/src/arc_fit.rs:PathSpan::tangents cross=2
 crates/feature-route/src/arc_fit.rs:arc_leaving components=1,cross=1,dot=3,normalized=2
 crates/feature-route/src/arc_fit.rs:arriving dot=1,normalized=1
 crates/feature-route/src/arc_fit.rs:biarc dot=4
+crates/feature-route/src/arc_fit.rs:corner_setback cross=1,dot=1,vector_fn=1
 crates/feature-route/src/arc_fit.rs:rotate_about components=1,cross=1,dot=1
 crates/feature-route/src/lean_wall.rs:LeanWall::clearance dot=2
 crates/feature-route/src/lean_wall.rs:LeanWall::outward dot=1,normalized=1
@@ -2109,6 +2114,8 @@ crates/geom/src/paper/text.rs:TextRun::placement components=3
 crates/geom/src/section.rs:validate_plane dot=1
 crates/geom/src/surface_jet.rs:SurfaceJet::curvature components=2,dot=8
 crates/geom/src/surface_jet.rs:SurfaceJet::normal cross=1,normalized=1
+crates/geom/src/tspline/cage.rs:TSpline::flat_cage components=2
+crates/geom/src/tspline/cage.rs:TSpline::merge_squares components=3
 crates/geom/src/tspline/mod.rs:TSpline::normal cross=1,normalized=1
 crates/gpu/src/path/media_hierarchy.rs:contacts triangles=3
 crates/gpu/src/path/media_hierarchy.rs:parents triangles=4
@@ -2708,6 +2715,7 @@ crates/math/src/ellipse_distance.rs:Ellipse::speed_bound dot=1
 crates/math/src/ellipse_distance.rs:Target::arc dot=1,normalized=1
 crates/math/src/ellipse_distance.rs:Target::nearest cross=1,dot=6,normalized=2
 crates/math/src/ellipse_distance.rs:to_plane dot=4
+crates/math/src/frame.rs:z_frame cross=1,vector_fn=2
 crates/math/src/loop_corner.rs:arc_between components=4
 crates/math/src/loop_corner.rs:moved_corner components=1,dot=3,sqrt=1
 crates/math/src/loop_corner.rs:opening_corner cross=2,dot=1
@@ -3836,7 +3844,6 @@ crates/ui-egui/src/viewport.rs:build_highlight_with_projection vector_fn=1
 crates/ui-egui/src/viewport.rs:build_shared_tris triangles=1
 crates/ui-egui/src/viewport.rs:build_sketch_scene cross=2,dot=5
 crates/ui-egui/src/viewport.rs:current_face dot=2
-crates/ui-egui/src/viewport.rs:feature_parts triangles=1
 crates/ui-egui/src/viewport.rs:first_triangle_point triangles=1
 crates/ui-egui/src/viewport.rs:framed_in_paint components=2
 crates/ui-egui/src/viewport.rs:grid_centre dot=2

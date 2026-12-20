@@ -17,11 +17,13 @@
 //! Near the boundary the outermost `(p−1)/2` index lines each way form a frame that must be
 //! complete lines; the domain is the rectangle inside it.
 
+mod cage;
 mod extract;
 mod mesh;
 mod refine;
 
 pub use crate::bspline::Dir;
+pub use cage::CageSquare;
 pub use mesh::Extension;
 pub use mesh::IndexRect;
 pub use mesh::MAX_GRID_POINTS;

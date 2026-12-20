@@ -16,6 +16,11 @@ pub struct ExportBody<'a> {
 
 /// A part or assembly: its own bodies and placed child products.
 pub struct ExportProduct<'a> {
+    /// `PRODUCT.id`; empty means no part number. Not written yet: scx-step writes the product's
+    /// name as its id (decision 96, scx row requested).
+    pub part_number: String,
+    /// `PRODUCT_DEFINITION_FORMATION.id`. Not written yet: scx-step writes it empty (decision 96).
+    pub revision: String,
     pub name: String,
     pub bodies: Vec<ExportBody<'a>>,
     /// (child product index, rigid placement in this product, column-major 4×4, occurrence name).
@@ -25,6 +30,11 @@ pub struct ExportProduct<'a> {
 /// Header fields.
 #[derive(Clone, Debug, Default)]
 pub struct StepHeader {
+    /// Part number for a single-part export; empty means unspecified. Not written yet
+    /// (decision 96), as [`ExportProduct::part_number`].
+    pub part_number: String,
+    /// Revision for a single-part export; empty means unspecified. Not written yet (decision 96).
+    pub revision: String,
     /// FILE_NAME name (the file's own name).
     pub file_name: String,
     /// FILE_NAME time stamp (ISO 8601), empty when unknown.
@@ -309,11 +319,19 @@ mod tests {
         let shift = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 5.0, 1.0]];
         let products = vec![
             ExportProduct {
+                part_number: String::new(),
+                revision: String::new(),
                 name: "Root Ä".into(),
                 bodies: vec![ExportBody { name: "Base".into(), body: &bx, color: Some([1.0, 0.0, 0.0]) }],
                 children: vec![(1, shift, "Pin:1".into()), (1, rot90, "Pin:2".into())],
             },
-            ExportProduct { name: "Pin".into(), bodies: vec![ExportBody { name: "Shaft".into(), body: &pin, color: None }], children: vec![] },
+            ExportProduct {
+                part_number: String::new(),
+                revision: String::new(),
+                name: "Pin".into(),
+                bodies: vec![ExportBody { name: "Shaft".into(), body: &pin, color: None }],
+                children: vec![],
+            },
         ];
         let text = step_export_products(&products, 0, &StepHeader { file_name: "a.step".into(), ..Default::default() }).unwrap();
         step_validate(&text).unwrap();
@@ -335,6 +353,8 @@ mod tests {
         assert!(m[2].centroid.dist(solidcraft_values::Vec3::new(50.0, 0.0, 4.0)) < 1e-3, "{:?}", m[2].centroid);
         // Recursion and bad placements are errors.
         let cyc = vec![ExportProduct {
+            part_number: String::new(),
+            revision: String::new(),
             name: "A".into(),
             bodies: vec![ExportBody { name: "B".into(), body: &bx, color: None }],
             children: vec![(0, shift, String::new())],
@@ -342,8 +362,20 @@ mod tests {
         assert!(step_export_products(&cyc, 0, &StepHeader::default()).is_err());
         let scaled = [[2.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0; 4]];
         let bad = vec![
-            ExportProduct { name: "A".into(), bodies: vec![], children: vec![(1, scaled, String::new())] },
-            ExportProduct { name: "B".into(), bodies: vec![ExportBody { name: "B".into(), body: &bx, color: None }], children: vec![] },
+            ExportProduct {
+                part_number: String::new(),
+                revision: String::new(),
+                name: "A".into(),
+                bodies: vec![],
+                children: vec![(1, scaled, String::new())],
+            },
+            ExportProduct {
+                part_number: String::new(),
+                revision: String::new(),
+                name: "B".into(),
+                bodies: vec![ExportBody { name: "B".into(), body: &bx, color: None }],
+                children: vec![],
+            },
         ];
         assert!(step_export_products(&bad, 0, &StepHeader::default()).is_err());
     }
@@ -428,5 +460,88 @@ mod tests {
             let vol = crate::measure(&imp.bodies[0].body).unwrap().volume;
             assert!((vol - expected).abs() < 1e-3, "{label}: got volume {vol}, expected {expected}");
         }
+    }
+}
+
+/// Main's #30509 tests: a part number and revision written by the export and read back. Red on
+/// the port until scx-step writes them (decision 96; scx row requested): its writer gives
+/// `PRODUCT.id` the product's name and `PRODUCT_DEFINITION_FORMATION.id` nothing.
+#[cfg(test)]
+mod part_number_tests {
+    use super::*;
+    use solidcraft_values::Vec3;
+
+    #[test]
+    fn step_single_part_metadata_roundtrip() {
+        let body = crate::box_solid(Vec3::ZERO, Vec3::new(20.0, 10.0, 5.0)).unwrap();
+        let text = step_export_bodies(
+            &[ExportBody { name: "P".into(), body: &body, color: None }],
+            &StepHeader { file_name: "P.step".into(), part_number: "PN-P-001".into(), revision: "B".into(), ..Default::default() },
+        )
+        .unwrap();
+        assert!(text.contains("PRODUCT('PN-P-001','P'"));
+        let imported = crate::step_import(&text).unwrap();
+        assert_eq!(imported.tree[0].metadata.part_number, "PN-P-001");
+        assert_eq!(imported.tree[0].metadata.revision, "B");
+    }
+
+    #[test]
+    fn step_metadata_identifiers_survive_generated_names_and_whitespace() {
+        let body = crate::box_solid(Vec3::ZERO, Vec3::new(20.0, 10.0, 5.0)).unwrap();
+        // Metadata is text: the expected values are the supplied identifiers, character for character.
+        for (part_number, revision, expected) in
+            [("BODY-1", "B", "BODY-1"), ("Solid-42", "2", "Solid-42"), ("AB\t12", "B\n2\r3", "AB\t12"), ("", "", ""), ("UNKNOWN", "ANY", "")]
+        {
+            let header = StepHeader { part_number: part_number.into(), revision: revision.into(), ..Default::default() };
+            let text = step_export_bodies(&[ExportBody { name: "Body 1".into(), body: &body, color: None }], &header).unwrap();
+            let imported = crate::step_import(&text).unwrap();
+            assert_eq!(imported.tree[0].metadata.part_number, expected);
+            assert_eq!(imported.tree[0].metadata.revision, if revision == "ANY" { "" } else { revision });
+
+            let identity = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+            let products = [
+                ExportProduct {
+                    part_number: String::new(),
+                    revision: String::new(),
+                    name: "Body 1".into(),
+                    bodies: vec![],
+                    children: vec![(1, identity, "child".into())],
+                },
+                ExportProduct {
+                    part_number: part_number.into(),
+                    revision: revision.into(),
+                    name: "Body 1".into(),
+                    bodies: vec![ExportBody { name: "Body 1".into(), body: &body, color: None }],
+                    children: vec![],
+                },
+            ];
+            let text = step_export_products(&products, 0, &StepHeader::default()).unwrap();
+            let imported = crate::step_import(&text).unwrap();
+            assert_eq!(imported.tree[0].metadata.part_number, "");
+            let child = &imported.tree[0].children[0];
+            assert_eq!(child.metadata.part_number, expected);
+            assert_eq!(child.metadata.revision, if revision == "ANY" { "" } else { revision });
+        }
+    }
+
+    #[test]
+    fn step_metadata_generated_filename_is_not_a_part_number() {
+        let body = crate::box_solid(Vec3::ZERO, Vec3::new(20.0, 10.0, 5.0)).unwrap();
+        for file_name in ["", "Body-1.step", "Bracket.step"] {
+            for part_number in ["", "Part", "Bracket", "Body-1"] {
+                let header = StepHeader { file_name: file_name.into(), part_number: part_number.into(), ..Default::default() };
+                let text = step_export_bodies(&[ExportBody { name: "Body-1".into(), body: &body, color: None }], &header).unwrap();
+                let imported = crate::step_import(&text).unwrap();
+                assert_eq!(imported.tree[0].metadata.part_number, part_number, "{file_name:?}");
+            }
+        }
+        // Older exports used a generated filename as both PRODUCT.id and PRODUCT.name.
+        let text = step_export_bodies(
+            &[ExportBody { name: "Body-1".into(), body: &body, color: None }],
+            &StepHeader { file_name: "Body-1.step".into(), ..Default::default() },
+        )
+        .unwrap();
+        let text = text.replace("PRODUCT('','Body-1'", "PRODUCT('Body-1','Body-1'");
+        assert_eq!(crate::step_import(&text).unwrap().tree[0].metadata.part_number, "");
     }
 }

@@ -867,7 +867,7 @@ mod scx_offset_ops {
             let (cause, largest) = shell_cause(&failure, 2.4);
             let first = crate::KernelError::Failed(format!("shell: {failure}"));
             let e = thinner_shell_hint(2.4, largest, cause, first.clone(), |w| w <= 1.4).to_string();
-            assert!(e.contains(&format!("shell: a wall of 2.4 mm does not fit: {why}")), "{e}");
+            assert!(e.contains(&format!("shell: the kernel refused a wall of 2.4 mm: {why}")), "{e}");
             assert_eq!(named_wall(&e), Some(wall), "{e}");
             assert!(!e.contains("curves tighter") && !e.contains("curves too tightly"), "{e}");
             for (other, _, _) in &cases {
@@ -930,7 +930,7 @@ mod scx_offset_ops {
             assert!(e.contains("thinner than 1"), "{t}: the limit is named: {e}");
             if t < 3.0 {
                 let wall = crate::blend::trimmed_mm(t);
-                let cause = format!("shell: a wall of {wall} mm does not fit: the wall parts the insets of two bosses whose sides cross");
+                let cause = format!("shell: the kernel refused a wall of {wall} mm: the wall parts the insets of two bosses whose sides cross");
                 assert!(e.contains(&cause), "{t}: {e}");
                 let w = named_wall(&e).unwrap_or_else(|| panic!("{t}: names a wall that builds: {e}"));
                 assert!(w > 0.0 && w < 1.0, "{t}: the wall named keeps the insets crossing: {w}");
@@ -1005,7 +1005,7 @@ mod scx_offset_ops {
             with_rigor(Rigor::Certified, || with_certified_retry(|| offset_backend::shell(&b, &[], 5.0))).unwrap_err().to_string(),
             with_rigor(Rigor::Fast, || offset_backend::shell(&b, &[], 5.0)).unwrap_err().to_string(),
         ] {
-            assert!(e.contains("shell: a wall of 5 mm does not fit"), "{e}");
+            assert!(e.contains("shell: the kernel refused a wall of 5 mm"), "{e}");
             assert!(named_wall(&e).is_some(), "{e}");
         }
     }

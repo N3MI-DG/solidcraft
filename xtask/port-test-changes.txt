@@ -119,7 +119,6 @@ crates/engine/src/thread_tests.rs::offset_face_moves_a_thread_flank_beside_root_
 crates/engine/src/thumbnail.rs::a_picture_meshes_its_bodies_at_once_and_draws_what_one_by_one_would D20 main's warmed each body's reference mesh (mesh_in_place) on threads and checked it was kept
 crates/engine/tests/chamfer_no_size_builds.rs::a_chamfer_no_size_of_which_builds_says_why_not_too_large PF4427 the pin built no size of this chamfer, so it said why instead of "too large"
 crates/engine/tests/shell_regressions.rs::a_closed_shell_of_a_cone_with_a_variable_rim_round_is_never_the_solid_unchanged PF4819 the pin's test wants the shell refused for its cavity and the solid kept
-crates/engine/tests/step_export_regressions.rs::shelled_revolve_with_a_sphere_cut_exports unknown main's note is solidcore's shell defect #32903 (an edge 8.4e-5 mm off its face); scx's shell has none, so no note
 crates/engine/tests/unit/boolean_regression_tests.rs::a_whole_turn_revolve_cut_from_a_whole_turn_revolve_body_builds unknown was the pin's 8854.30886576782 within 1e-6
 crates/engine/tests/unit/cmd/control_net_tests.rs::an_isocurve_pick_on_a_curved_face_names_its_own_body_not_a_nearer_mesh D58 picks are exact, so a nearer display mesh cannot be staged; a copy a hair off the point, the pick names the lens
 crates/engine/tests/unit/cmd/sketch_flip_tests.rs::a_flipped_sketch_extrudes_the_other_way_and_offsets_along_the_planes_own_normal D10 a save here stamps the design with scx's route (owner ruling 2026-12-09

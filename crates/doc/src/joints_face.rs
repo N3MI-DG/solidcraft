@@ -884,6 +884,10 @@ pub fn between_round_axis(doc: &Document, st: &ModelState, component: u64, a: &F
     Some(Snap::CircleCenter { pick: a.pick, face: Some(face), end: Some(a.face.clone()), x: None })
 }
 
+/// How far, in degrees, the two ends of a prism may lean apart and still be its ends
+/// ([`between_prism_ends`]): the kernel's angular tolerance, the window this test has always had.
+const PRISM_ENDS_DEGREES: f64 = 0.5;
+
 /// The centre of the first wall (in the order the frame is built from) when between-faces walls
 /// `a` and `b` of `component` are the two flat ends of one prism, an extruded profile of lines
 /// and arcs (#32214): a face-centre snap there, so the origin between them sits at the ends'
@@ -915,9 +919,17 @@ pub fn between_prism_ends(doc: &Document, st: &ModelState, component: u64, a: &F
         let out = body.body.face_normal_at(f.face, at.into()).ok()??;
         Some(solidcraft_kernel::midsurface_ops::OutwardPlane { point: at, outward: [out.x, out.y, out.z] })
     };
+    // Recognising the ends moves no geometry, so it keeps the angular window it always had
+    // (`PRISM_ENDS_DEGREES`): an imported prism whose ends sit a little off parallel still offers
+    // their centre. Parallel by length over the body (`facing_planes`), or drafted within it.
+    let (pa, pb) = (outward(&fa)?, outward(&fb)?);
     let size = body.body.size();
     let near = solidcraft_kernel::midsurface_ops::near((size * 1e-6).max(1e-6), size).ok()?;
-    solidcraft_kernel::midsurface_ops::facing_planes(&outward(&fa)?, &outward(&fb)?, &near).ok()??;
+    let parallel = solidcraft_kernel::midsurface_ops::facing_planes(&pa, &pb, &near).ok()?.is_some();
+    if !parallel {
+        let drafted = solidcraft_kernel::midsurface_ops::drafted_planes(&pa, &pb, &near).ok()??;
+        (drafted.draft_degrees <= PRISM_ENDS_DEGREES).then_some(())?;
+    }
     Some(Snap::FaceCenter { pick: a.pick, face: Some(a.face.clone()), x: None })
 }
 

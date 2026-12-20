@@ -110,10 +110,12 @@ impl Properties {
             props.insert(key, value.clone());
         }
         let prop = |k: &str| props.get(k).map_or("", String::as_str);
-        let part_number = [fields.pd_id.as_str(), fields.product_id.as_str(), prop("part_number"), prop("drawing_number")]
+        // The product's own id first (main #30509): a product definition's id names a view of it
+        // (`design`), not the part. An explicit property may be a name a generic one would be.
+        let part_number = [(fields.product_id.as_str(), false), (prop("part_number"), true), (prop("drawing_number"), true)]
             .into_iter()
-            .find(|v| usable_identifier(v) && metadata_text_ok(v))
-            .map(str::to_string);
+            .find(|(v, explicit)| !placeholder_identifier(v) && (*explicit || !generic_name(v)) && metadata_text_ok(v))
+            .map(|(v, _)| v.to_string());
         let description =
             [fields.pd_description.as_str(), fields.product_description.as_str(), fields.formation_description.as_str(), prop("description")]
                 .into_iter()
@@ -121,7 +123,7 @@ impl Properties {
                 .map(str::to_string);
         let revision = props.get("revision").filter(|v| usable_identifier(v) && metadata_text_ok(v)).cloned().or_else(|| {
             let id = fields.formation_id.trim();
-            (usable_identifier(id) && metadata_text_ok(id) && Some(id) != part_number.as_deref()).then(|| id.to_string())
+            (usable_identifier(id) && metadata_text_ok(id)).then(|| id.to_string())
         });
         let material = props.get("material").filter(|v| !v.trim().is_empty()).cloned();
         let finish = props.get("finish").filter(|v| !v.trim().is_empty()).cloned();
@@ -200,7 +202,6 @@ fn product_definition_of(ex: &Exchange, definition: u64, defines: &HashMap<u64, 
 /// The product definition's own fields, as the file gives them.
 #[derive(Default)]
 struct ProductFields {
-    pd_id: String,
     pd_description: String,
     formation_id: String,
     formation_description: String,
@@ -214,7 +215,6 @@ fn product_fields(ex: &Exchange, pd: u64) -> ProductFields {
     let mut fields = ProductFields::default();
     let Some(pd_e) = ex.get(pd) else { return fields };
     let p = pd_e.params();
-    fields.pd_id = text_param(p.first());
     fields.pd_description = text_param(p.get(1));
     let Some(pdf) = p.get(2).and_then(Param::as_ref_id).and_then(|id| ex.get(id)) else { return fields };
     let pp = pdf.params();
@@ -251,7 +251,12 @@ fn normalize_property_name(name: &str) -> String {
 /// number (the same rule `solidcraft_io` uses, kept here because the kernel cannot depend on it).
 fn placeholder_name(n: &str) -> bool {
     let n = n.trim();
-    placeholder_identifier(n) || n.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | '-' | '_' | ' '))
+    let lower = n.to_ascii_lowercase();
+    generic_name(n)
+        || lower.contains("step translator")
+        || lower.contains("step processor")
+        || n.eq_ignore_ascii_case("none")
+        || n.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | '-' | '_' | ' '))
 }
 
 /// A name no product goes by: empty, parenthesised, `Import`, `Unnamed`, or a body, solid or
@@ -289,17 +294,20 @@ fn usable(text: &str) -> bool {
     !placeholder_name(text)
 }
 
-/// A name that says nothing about its product as an identifier: empty, or an explicit placeholder
-/// an exporter gives. Unlike [`placeholder_name`], a bare number is a valid identifier (a part
-/// number or a revision), so it is kept.
+/// An identifier that names nothing: empty, or an explicit placeholder an exporter gives
+/// (`NONE`, `UNKNOWN`, `ANY`, a translator's name; main #30509). Unlike [`placeholder_name`], a
+/// bare number is a valid identifier (a part number or a revision), so it is kept.
 fn placeholder_identifier(n: &str) -> bool {
     let n = n.trim();
     let lower = n.to_ascii_lowercase();
-    generic_name(n) || lower.contains("step translator") || lower.contains("step processor") || n.eq_ignore_ascii_case("none")
+    n.is_empty()
+        || lower.contains("step translator")
+        || lower.contains("step processor")
+        || ["none", "unknown", "any"].iter().any(|v| n.eq_ignore_ascii_case(v))
 }
 
 fn usable_identifier(text: &str) -> bool {
-    !placeholder_identifier(text)
+    !generic_name(text) && !placeholder_identifier(text)
 }
 
 /// A metadata text: at most [`METADATA_MAX_TEXT_BYTES`], with line breaks and tabs but no other

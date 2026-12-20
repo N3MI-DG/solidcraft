@@ -1010,11 +1010,28 @@ pub fn sewn_along_whole_edges(sewn: &Body) -> Result<bool> {
 /// history is over `bodies`.
 pub fn stitch(bodies: &[&Body], tol: f64) -> Result<Body> {
     let _ = tol;
+    stitch_using(bodies, None)
+}
+
+/// Sew for the explicit Sew command at its requested gap (main #30637): open edges and ends of
+/// different bodies within `tol` of each other are sewn, and nothing further apart
+/// (`scx_stitch::stitch_within`, the pin's stitch at a caller's tolerance; a `tol` that is not
+/// finite and above 0 sews at the resolution, as [`stitch`]). The result's history is over
+/// `bodies`.
+pub fn stitch_at_requested_tolerance(bodies: &[&Body], tol: f64) -> Result<Body> {
+    stitch_using(bodies, Some(tol))
+}
+
+/// [`stitch`], or [`stitch_at_requested_tolerance`] within `gap`.
+fn stitch_using(bodies: &[&Body], gap: Option<f64>) -> Result<Body> {
     if bodies.is_empty() {
         return Err(invalid("nothing to stitch"));
     }
     let breps = bodies.iter().map(|b| b.require_brep("stitch").and_then(|()| b.scx())).collect::<Result<Vec<_>>>()?;
-    let s = with_cx(|cx| scx_stitch::stitch(&breps, scx_stitch::Want::Closed, cx));
+    let s = with_cx(|cx| match gap {
+        Some(gap) => scx_stitch::stitch_within(&breps, scx_num::units::Length::from_mm(gap), scx_stitch::Want::Closed, cx),
+        None => scx_stitch::stitch(&breps, scx_stitch::Want::Closed, cx),
+    });
     #[cfg(test)]
     {
         let labels: Vec<String> = (0..breps.len()).map(|i| format!("sheet{i}")).collect();
@@ -3574,6 +3591,47 @@ mod tests {
                     eprintln!("{what}, within {r}: {v} vs {want}: off by {:e}, bound {room:e}", (v - want).abs());
                     assert!((v - want).abs() <= room, "{what}, within {r}: {v} vs {want}");
                 }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod requested_tolerance_tests {
+    use super::*;
+
+    /// Main's #30637 test: a lid lifted by `gap` leaves four pairs of rim edges unless the
+    /// requested tolerance spans that gap: closed topology is [6, 12, 8], open is [6, 16, 12].
+    #[test]
+    fn a_lifted_cube_lid_sews_only_within_the_requested_tolerance() {
+        for gap in [1e-5, 2e-5, 5e-5] {
+            let cube = crate::box_solid(Vec3::ZERO, Vec3::new(1.0, 1.0, 1.0)).unwrap();
+            let points = [
+                Vec3::new(0.5, 0.5, 0.0),
+                Vec3::new(0.5, 0.5, 1.0),
+                Vec3::new(0.5, 0.0, 0.5),
+                Vec3::new(0.5, 1.0, 0.5),
+                Vec3::new(0.0, 0.5, 0.5),
+                Vec3::new(1.0, 0.5, 0.5),
+            ];
+            let faces: Vec<Body> = points
+                .iter()
+                .enumerate()
+                .map(|(i, point)| {
+                    let face = copy_faces(&cube, &[*point]).unwrap();
+                    if i == 1 { crate::transform(&face, Vec3::new(0.0, 0.0, gap), Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0), 0.0).unwrap() } else { face }
+                })
+                .collect();
+            let refs: Vec<&Body> = faces.iter().collect();
+            for tolerance in [1e-4, 1e-6, 1e-9] {
+                let sewn = stitch_at_requested_tolerance(&refs, tolerance).unwrap();
+                let joins = gap < tolerance;
+                assert_eq!(!sewn.is_surface(), joins, "gap {gap}, tolerance {tolerance}");
+                assert_eq!(
+                    [sewn.face_count(), sewn.edge_count(), sewn.vertex_count()],
+                    if joins { [6, 12, 8] } else { [6, 16, 12] },
+                    "gap {gap}, tolerance {tolerance}"
+                );
             }
         }
     }

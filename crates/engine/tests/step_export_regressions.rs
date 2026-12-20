@@ -92,14 +92,9 @@ fn shelled_revolve_with_a_sphere_cut_exports() {
             {"command":"solid.shell","params":{"faces":[[-2.7554552980815448e-15,-15.0,-2.5000000000000004]],"thickness":1.0}}
         ]),
     );
-    // Main (#32683): one edge of solidcore's shell lies 8.4e-5 mm off one of its faces, past the
-    // 3.9e-5 mm the body states (#32903); the reader proves that gap, gives the edge twice the
-    // bound as its tolerance and says so in one note, which "goes when #32903 fixes the shell".
-    // Test change (port, c19): the note is the trace of solidcore's shell defect, pinned until
-    // it is fixed, not a wanted result. scx's shell of this part has no edge off its faces past
-    // the body's tolerance, so its round trip says nothing: the outcome main's note waits for.
-    let notes = round_trip_notes(&s);
-    assert!(notes.is_empty(), "{notes:?}");
+    // With #32903 fixed the shell's edges lie on their faces within the tolerance the body
+    // states, so the read-back has no notes (main expected one, for an edge 8.4e-5 mm off).
+    round_trips(&s);
 }
 
 /// Robustness seed 24, shrunk: a three-quarter turn of a rectangle, a chamfer of two edges, a

@@ -22,6 +22,7 @@ pub mod det;
 pub mod dimension;
 pub mod ellipse_distance;
 pub mod exact;
+pub mod frame;
 pub mod interval;
 pub mod loop_close;
 pub mod loop_corner;

@@ -1,6 +1,7 @@
 # Tests whose `Test change` comment main wrote itself (the same comment is in main's code): not
 # the port's changes, listed so `cargo xtask port-tests` can tell them apart. One a line,
 # `<path>::<test>`, sorted. A merge from main adds main's new ones (`port-tests --since`, part c).
+crates/doc/src/midsurface.rs::a_probe_far_along_a_nearly_parallel_wall_reaches_the_partner_where_it_stands
 crates/engine/src/cmd/render/job_tests.rs::explicit_render_camera_preserves_orientation_and_refuses_invalid_state_atomically
 crates/engine/src/cmd/render/job_tests.rs::registered_product_camera_fit_changes_only_view_and_keeps_orientation
 crates/engine/src/cmd/render/job_tests.rs::render_start_without_settings_camera_keeps_render_camera_after_viewport_consumes_request
@@ -16,8 +17,8 @@ crates/ui-egui/src/dialogs_frame_tests.rs::railed_box
 crates/ui-egui/src/dock_dialog_ui_tests.rs::a_docked_dialog_keeps_its_size_under_the_pointer_and_moves_by_its_title
 crates/ui-egui/src/issue_report.rs::the_model_box_starts_as_the_person_left_it_on_their_last_report
 crates/ui-egui/src/navigation.rs::free_orbit_shift_snaps_direction_and_quarter_turn_roll
-crates/ui-egui/src/prefs.rs::cosmetic_threads_setting_is_gone_and_old_files_and_requests_still_work
 crates/ui-egui/src/prefs.rs::design_tab_preferences_default_roundtrip_reset_and_read_through_one_struct
+crates/ui-egui/src/prefs.rs::forms_compact_editor_setting_is_gone_and_old_requests_still_work
 crates/ui-egui/src/render_workspace_inspector_tests.rs::render_start_after_render_camera_set_uses_set_camera_not_fit_in_desktop_window
 crates/ui-egui/src/settings_profiles_tests.rs::a_profile_holds_input_and_interface_settings_but_not_the_machine
 crates/ui-egui/src/settings_profiles_tests.rs::profile_keys_cover_the_current_portable_preferences

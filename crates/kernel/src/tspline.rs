@@ -178,6 +178,191 @@ fn fail(m: impl std::fmt::Display) -> KernelError {
     KernelError::Failed(format!("t-spline sheet: {m}"))
 }
 
+// ---- The T-spline Surface feature's calls (main #32745) ----
+//
+// Main routes these through kernel-api's `TSplines` trait to solidcore-nurbs' T-spline; the port
+// answers them on its copy of that maths (`solidcraft_geom::tspline`, with main's cage carried)
+// and builds the sheet by [`tspline_sheet`] on scx. Errors keep the maths' words.
+
+use solidcraft_geom::tspline::{Segment, TMesh};
+pub use solidcraft_kernel_api::tspline::{CageSquare, TRun, TSplineDef, TSplineError};
+
+fn invalid_def(e: SplineError) -> TSplineError {
+    TSplineError::Invalid(e.to_string().into())
+}
+
+/// The T-spline `ts` describes, checked.
+fn spline(ts: &TSplineDef) -> std::result::Result<TSpline, TSplineError> {
+    let segments: Vec<Segment> = ts
+        .runs
+        .iter()
+        .map(|r| match *r {
+            TRun::Column { i, j0, j1 } => Segment::Column { i, j0, j1 },
+            TRun::Row { j, i0, i1 } => Segment::Row { j, i0, i1 },
+        })
+        .collect();
+    let mesh = TMesh::from_segments(ts.s.clone(), ts.t.clone(), &segments).map_err(invalid_def)?;
+    TSpline::new(mesh, ts.degree, &ts.points, &ts.weights).map_err(invalid_def)
+}
+
+/// `ts` in plain values: its grid lines, the maximal runs of present edges along each column and
+/// then each row, and its points and weights.
+fn plain(ts: &TSpline) -> TSplineDef {
+    let mesh = ts.mesh();
+    let (ns, nt) = (mesh.s_knots().len(), mesh.t_knots().len());
+    let mut runs = Vec::new();
+    for i in 0..ns {
+        let mut from = None;
+        for j in 0..nt {
+            let here = j + 1 < nt && mesh.column_edge(i, j);
+            match (here, from) {
+                (true, None) => from = Some(j),
+                (false, Some(f)) => {
+                    runs.push(TRun::Column { i, j0: f, j1: j });
+                    from = None;
+                }
+                _ => {}
+            }
+        }
+    }
+    for j in 0..nt {
+        let mut from = None;
+        for i in 0..ns {
+            let here = i + 1 < ns && mesh.row_edge(i, j);
+            match (here, from) {
+                (true, None) => from = Some(i),
+                (false, Some(f)) => {
+                    runs.push(TRun::Row { j, i0: f, i1: i });
+                    from = None;
+                }
+                _ => {}
+            }
+        }
+    }
+    TSplineDef { degree: ts.degree(), s: mesh.s_knots().to_vec(), t: mesh.t_knots().to_vec(), runs, points: ts.points(), weights: ts.weights() }
+}
+
+/// A flat cage over `size` (along x and y, its corner at the origin): `spans` squares each way,
+/// degree `degree` both ways.
+///
+/// # Errors
+/// [`TSplineError`]: a size, span count or degree the maths refuses.
+pub fn flat_cage(size: [f64; 2], spans: [usize; 2], degree: usize) -> std::result::Result<TSplineDef, TSplineError> {
+    TSpline::flat_cage(size, spans, degree).map(|ts| plain(&ts)).map_err(invalid_def)
+}
+
+/// `ts` checked, as it is held: its points and weights as they are read back, its runs the
+/// maximal ones.
+///
+/// # Errors
+/// [`TSplineError::Invalid`]: a malformed mesh, or points or weights that do not match it.
+pub fn check(ts: &TSplineDef) -> std::result::Result<TSplineDef, TSplineError> {
+    spline(ts).map(|t| plain(&t))
+}
+
+/// Whether each control point of `ts` is a frame point: hidden, it follows the cage's edge.
+///
+/// # Errors
+/// As [`check`].
+pub fn frame_vertices(ts: &TSplineDef) -> std::result::Result<Vec<bool>, TSplineError> {
+    Ok(spline(ts)?.frame_vertices())
+}
+
+/// The cage's lines, as pairs of control point indices.
+///
+/// # Errors
+/// As [`check`].
+pub fn cage_lines(ts: &TSplineDef) -> std::result::Result<Vec<[usize; 2]>, TSplineError> {
+    Ok(spline(ts)?.cage_lines())
+}
+
+/// The cage's squares, with the surface's point at each one's middle.
+///
+/// # Errors
+/// As [`check`].
+pub fn cage_squares(ts: &TSplineDef) -> std::result::Result<Vec<CageSquare>, TSplineError> {
+    let squares = spline(ts)?.cage_squares().map_err(invalid_def)?;
+    Ok(squares.into_iter().map(|q| CageSquare { at: q.at, point: q.point, outline: q.outline }).collect())
+}
+
+/// `delta`, one move per control point, with the frame points' moves set so the edge follows the
+/// cage's edge points.
+///
+/// # Errors
+/// As [`check`].
+pub fn edge_shares(ts: &TSplineDef, delta: &mut [solidcraft_values::Vec3]) -> std::result::Result<(), TSplineError> {
+    spline(ts)?.edge_shares(delta);
+    Ok(())
+}
+
+/// `ts` with the squares that hold the parameter points `squares` split in four.
+///
+/// # Errors
+/// As [`check`]; a point in no square.
+pub fn split(ts: &TSplineDef, squares: &[[f64; 2]]) -> std::result::Result<TSplineDef, TSplineError> {
+    spline(ts)?.split_squares(squares).map(|t| plain(&t)).map_err(invalid_def)
+}
+
+/// `ts` with the squares that hold the parameter points `squares` made one.
+///
+/// # Errors
+/// As [`check`]; squares that do not make a rectangle.
+pub fn merge(ts: &TSplineDef, squares: &[[f64; 2]]) -> std::result::Result<TSplineDef, TSplineError> {
+    spline(ts)?.merge_squares(squares).map(|t| plain(&t)).map_err(invalid_def)
+}
+
+/// `ts` as a surface body ([`tspline_sheet`] on scx); with `one_face`, its grid lines carried
+/// across first so the sheet is one tensor face.
+///
+/// # Errors
+/// [`KernelError::Invalid`] for a T-spline the maths refuses; scx's refusal of the sheet.
+pub fn sheet(ts: &TSplineDef, one_face: bool) -> Result<Body> {
+    let spline = spline(ts).map_err(|e| KernelError::Invalid(format!("T-spline: {e}")))?;
+    if one_face { tspline_sheet(&spline.as_one_tensor()) } else { tspline_sheet(&spline) }
+}
+
+#[cfg(test)]
+mod api_tests {
+    use super::*;
+
+    /// The plain form round-trips: a T-spline written out and read back is the same T-spline, so
+    /// every call sees what the maths' own calls see (main's test of its solidcore backend).
+    #[test]
+    fn a_tspline_round_trips_through_its_plain_form() {
+        let flat = TSpline::flat_cage([100.0, 60.0], [4, 4], 3).unwrap();
+        let split_once = flat.split_squares(&[[1.5, 1.5]]).unwrap();
+        for ts in [&flat, &split_once] {
+            let def = plain(ts);
+            let back = spline(&def).unwrap();
+            assert_eq!(plain(&back), def);
+            assert_eq!(back.cage_lines(), ts.cage_lines());
+            assert_eq!(back.frame_vertices(), ts.frame_vertices());
+        }
+        assert_eq!(split(&plain(&flat), &[[1.5, 1.5]]).unwrap(), plain(&split_once));
+        let merged = merge(&plain(&split_once), &[[1.25, 1.25], [1.75, 1.25], [1.25, 1.75], [1.75, 1.75]]).unwrap();
+        assert_eq!(merged, plain(&flat));
+    }
+
+    /// The sheet through the feature's call is the sheet [`tspline_sheet`] makes of the same
+    /// T-spline (main's test compared solidcore's records; here the counts and the area of the
+    /// flat 100 × 60 cage), and a negative weight is refused as invalid.
+    #[test]
+    fn the_sheet_is_the_tspline_sheet_of_the_same_tspline() {
+        let flat = TSpline::flat_cage([100.0, 60.0], [4, 4], 3).unwrap();
+        let split_once = flat.split_squares(&[[1.5, 1.5]]).unwrap();
+        let def = plain(&split_once);
+        for (one_face, direct) in [(true, tspline_sheet(&split_once.as_one_tensor()).unwrap()), (false, tspline_sheet(&split_once).unwrap())] {
+            let via = sheet(&def, one_face).unwrap();
+            assert_eq!([via.face_count(), via.edge_count(), via.vertex_count()], [direct.face_count(), direct.edge_count(), direct.vertex_count()]);
+            let (a, b) = (crate::measure(&via).unwrap().area, crate::measure(&direct).unwrap().area);
+            assert!((a - b).abs() <= 1e-9 * b && (a - 6000.0).abs() < 1e-6, "{a} {b}");
+        }
+        let mut bad = def;
+        bad.weights[0] = -1.0;
+        assert!(matches!(check(&bad), Err(TSplineError::Invalid(_))));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use solidcraft_geom::bspline::NurbsSurface;

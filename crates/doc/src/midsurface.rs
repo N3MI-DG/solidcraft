@@ -7764,9 +7764,8 @@ mod tests {
     #[test]
     fn a_probe_far_along_a_nearly_parallel_wall_reaches_the_partner_where_it_stands() {
         // Faces 0.4 degrees apart, 500 long: 2 thick at x = 0 and 2 + 500 tan 0.4 = 5.49 at
-        // x = 500, so 3.75 at the probe in the middle (x = 250, z = 20). They lean 3.5 mm apart
-        // over the body, far past its resolution: a drafted wall, not a flat one (scx's test of
-        // parallel planes is over the body's reach, not a half-degree angle). A ring-shaped void there (a torus, which the kernel cannot meet
+        // x = 500, so 3.75 at the probe in the middle
+        // (x = 250, z = 20). A ring-shaped void there (a torus, which the kernel cannot meet
         // exactly), more than 2 from one face: past the wall's thickness where it was measured,
         // inside it where the probe is. Near the bottom, then near the top, so one of the two lies
         // that far from whichever face is the first: the probe reaches it, and says so.
@@ -7775,8 +7774,14 @@ mod tests {
             let body = solidcraft_kernel::boolean(&wedge(500.0, 0.4), &ring, BoolOp::Cut).unwrap().unwrap();
             let a = analyze(&body, &opts(10.0)).unwrap();
             let wall = a.pairs.iter().find(|p| p.faces.contains(&face_at(&body, [250.0, 0.0, 10.0]).unwrap())).unwrap();
-            let mid = 2.0 + 250.0 * 0.4_f64.to_radians().det_tan();
-            assert!((wall.draft - 0.4).abs() < 1e-9 && (wall.thickness - mid).abs() < 1e-3, "{wall:?}");
+            // Test change: this was `draft == 0.0 && thickness < 3.0`, a flat wall 2 thick, as the
+            // kernel's old half-degree window paired the faces; their lean moves the far end 3.49
+            // off parallel over the wall's 500, so they are the drafted wall they are now: draft
+            // 0.4, 2 to 2 + 500 tan 0.4 thick, 2 + 250 tan 0.4 at the middle.
+            let tan = 0.4_f64.to_radians().det_tan();
+            assert!((wall.draft - 0.4).abs() < 1e-9, "{wall:?}");
+            assert!((wall.thinnest - 2.0).abs() < 1e-3 && (wall.thickest - (2.0 + 500.0 * tan)).abs() < 1e-3, "{wall:?}");
+            assert!((wall.thickness - (2.0 + 250.0 * tan)).abs() < 1e-3, "{wall:?}");
             assert!(wall.notes.iter().any(|n| n.starts_with("unchecked") || n.starts_with("blocked")), "{ring_y}: {:?}", wall.notes);
         }
     }
