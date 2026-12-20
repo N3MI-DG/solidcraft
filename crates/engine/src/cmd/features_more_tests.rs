@@ -7104,7 +7104,7 @@ fn a_tilted_wall_drafted_to_zero_stands_upright_and_says_so_once() {
     let reply = run(&mut s, "solid.draft", json!({"faces": [[0, 10, 0.5]], "angle": 0, "neutral": "XY"}));
     let warning = reply["warning"].as_str().unwrap_or_default();
     assert_eq!(warning.matches("drafted to 0°, so it now stands upright").count(), 1, "{reply}");
-    assert!(warning.contains("(it was ") && warning.contains("5.000°") , "{reply}");
+    assert!(warning.contains("(it was ") && warning.contains("5.000°"), "{reply}");
     assert!((body_volume(&s, "Block") - 8000.0).abs() < 1e-6, "{}", body_volume(&s, "Block"));
     let again = run(&mut s, "solid.draft", json!({"faces": [[0, 10, 10]], "angle": 0, "neutral": "XY"}));
     assert!(again["warning"].as_str().is_none_or(|w| !w.contains("stands upright")), "{again}");
