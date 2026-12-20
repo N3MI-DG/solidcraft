@@ -1358,6 +1358,28 @@ pub(crate) fn deg(v: f64) -> String {
     format!("{} deg", if s == "-0" || s.is_empty() { "0" } else { s })
 }
 
+/// `v` saved so it reads back as the same number (#35635): every digit of the shortest text that
+/// does, except that rounding noise within 1e-9 of a value with `places` decimals is dropped, so a
+/// quarter turn saves as `90`, not `89.99999999999999`. A worked-out turn or translation saved
+/// rounded to the places a field shows ([`deg`], [`mm`]) moves the bodies short of the turns entered.
+fn exact(v: f64, places: i32) -> String {
+    let scale = 10_f64.det_powi(places);
+    let round = (v * scale).round() / scale;
+    let v = if (v - round).abs() < 1e-9 { round } else { v };
+    // `+ 0.0` makes -0 plain 0.
+    format!("{}", v + 0.0)
+}
+
+/// A length worked out from a turn, in millimetres, saved exactly ([`exact`]).
+fn exact_mm(v: f64) -> String {
+    format!("{} mm", exact(v, 6))
+}
+
+/// An angle in radians worked out from turns, in degrees, saved exactly ([`exact`]).
+fn exact_deg(v: f64) -> String {
+    format!("{} deg", exact(v.to_degrees(), 4))
+}
+
 /// The solid.move parameters (bodies, translate, axis, angle): the current type's move after
 /// the earlier types' (`chain`), which alone is made while the current type's picks are missing.
 pub fn params(app: &SolveApp, d: &Dialog) -> Result<Value, String> {
@@ -1488,7 +1510,7 @@ fn transform(app: &SolveApp, p: &Value) -> Result<Mat, String> {
 /// turn names that origin: an omitted one would be the moved body's own frame's origin.
 fn with_transform(mut p: Value, m: &Mat) -> Value {
     let (axis, th) = gizmo::axis_angle(&rows_of(m));
-    p["translate"] = json!([mm(m[3][0]), mm(m[3][1]), mm(m[3][2])]);
+    p["translate"] = json!([exact_mm(m[3][0]), exact_mm(m[3][1]), exact_mm(m[3][2])]);
     if let Some(o) = p.as_object_mut() {
         o.remove("axis");
         o.remove("angle");
@@ -1498,7 +1520,7 @@ fn with_transform(mut p: Value, m: &Mat) -> Value {
     if th.abs() > 1e-12 {
         p["origin"] = json!([mm(0.0), mm(0.0), mm(0.0)]);
         p["axis"] = json!([axis.x, axis.y, axis.z]);
-        p["angle"] = json!(deg(th));
+        p["angle"] = json!(exact_deg(th));
     }
     p
 }
@@ -1558,7 +1580,7 @@ fn step(app: &SolveApp, d: &Dialog) -> Result<Step, String> {
                     }
                     None => {
                         p["axis"] = json!([axis.x, axis.y, axis.z]);
-                        p["angle"] = json!(deg(th));
+                        p["angle"] = json!(exact_deg(th));
                     }
                 }
             }
@@ -2003,8 +2025,10 @@ pub fn for_feature(
                 Some(_) => *rz = a.to_string(),
                 None => match doc.eval(a, ValueKind::Angle) {
                     Ok(th) if th.is_finite() => {
+                        // Exact, as OK saves them again: three angles rounded to what `deg`
+                        // shows would make a turn short of the stored one (#35635).
                         let (ax, ay, az) = euler_from_axis_angle(dir, th);
-                        (*rx, *ry, *rz) = (deg(ax), deg(ay), deg(az));
+                        (*rx, *ry, *rz) = (exact_deg(ax), exact_deg(ay), exact_deg(az));
                     }
                     _ => {
                         d.extra.insert("axis".into(), json!([dir.x, dir.y, dir.z]));
