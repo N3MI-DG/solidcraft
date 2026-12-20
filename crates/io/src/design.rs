@@ -4472,7 +4472,7 @@ mod tests {
 
     #[test]
     fn a_second_save_encodes_only_the_bodies_changed_since_the_first() -> Result<()> {
-        use cad_values::Vec3;
+        use solidcraft_values::Vec3;
 
         let encoded = |model: &solidcraft_doc::SavedModel| -> Result<(usize, Vec<u8>, Vec<u8>)> {
             let before = native_cache::ENCODED_UNIQUE.with(std::cell::Cell::get);

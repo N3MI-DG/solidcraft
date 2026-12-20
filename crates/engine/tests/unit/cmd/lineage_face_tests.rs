@@ -1217,8 +1217,8 @@ fn rib_on_a_cylinder() -> Session {
 const RIB_END: [f64; 3] = [72.35, 0.0, 17.0];
 const RIB_END_COPY: [f64; 3] = [36.175, 62.656937963804126, 17.0];
 
-fn v(p: [f64; 3]) -> solidcraft_kernel::api::record::Vec3 {
-    solidcraft_kernel::api::record::Vec3::new(p[0], p[1], p[2])
+fn v(p: [f64; 3]) -> solidcraft_values::Vec3 {
+    solidcraft_values::Vec3::new(p[0], p[1], p[2])
 }
 
 /// The name of the face a name and a point find, `None` when they find none.

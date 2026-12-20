@@ -504,6 +504,7 @@ pub use native::brep_body;
 pub use native::brep_record;
 pub use native::decode_native_body;
 pub use native::encode_native_body;
+pub use native::{EncodedIdentity, encoded_identity};
 pub use native::native_preview_mesh;
 pub use native::shared_brep_record;
 pub use offset::with_same_surface;

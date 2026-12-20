@@ -25486,7 +25486,7 @@ fn grown_cut_tools(
                 // keep `Off`-mode previews from bypassing this check when promoted to `EachFeature`.
                 match validation {
                     kernel::Validation::EachFeature => {
-                        if let Err(e) = check_feature_body(&grown) {
+                        if let Err(e) = check_feature_body(&grown, None) {
                             return Err(DocError::Invalid(format!(
                                 "the {} mm {style} offset of `{name}` gives an invalid body: {e}",
                                 show_mm(offset),
@@ -41313,7 +41313,7 @@ mod blend_reference_hardening_tests {
     #[test]
     fn edge_refs_take_the_edge_the_blend_takes() {
         let solid = kernel::cylinder(Vec3::ZERO, Vec3::Z, 10.0, 40.0).unwrap();
-        let seams: Vec<_> = (0..solid.edge_count()).filter_map(|e| solid.edge_line(e)).collect();
+        let seams: Vec<_> = (0..solid.edge_count()).filter_map(|e| kernel::edge_line(&solid, e)).collect();
         assert_eq!(seams.len(), 1, "an upright cylinder has one straight edge, its seam");
         let seam = &seams[0];
         let top = if seam.start.z > seam.end.z { seam.start } else { seam.end };

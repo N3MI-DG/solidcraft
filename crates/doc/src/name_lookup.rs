@@ -1712,7 +1712,7 @@ impl<'a> LookupEdges<'a> {
     /// mesh's chord. A mesh body's edge, along its polyline.
     fn middle(&self, i: usize) -> Option<Vec3> {
         match &self.mesh_body {
-            Some(m) => edge_mid(m, i),
+            Some(m) => edge_mid(&m.edges, i),
             None => solidcraft_kernel::edge_middle(&self.b.body, i).ok().flatten(),
         }
     }
@@ -2142,8 +2142,8 @@ fn nearest_on_face(m: &Mesh, face: usize, p: Vec3) -> Option<(f64, Vec3)> {
 }
 
 /// The middle of edge `i` of a mesh (along its polyline).
-fn edge_mid(m: &EdgeView, i: usize) -> Option<Vec3> {
-    let e = m.edges.get(i)?;
+fn edge_mid(edges: &[Vec<Vec3>], i: usize) -> Option<Vec3> {
+    let e = edges.get(i)?;
     let total: f64 = e.windows(2).map(|w| w[0].dist(w[1])).sum();
     let mut acc = 0.0;
     for w in e.windows(2) {
@@ -2638,7 +2638,7 @@ fn renumbered_rib_face(st: &ModelState, name: &str, p: Vec3, hit: &FaceHit) -> O
 /// Whether two faces are certainly no rigid copies of each other: surfaces of different kinds,
 /// or different areas.
 fn differs_in_shape(a: &ModelBody, fa: usize, b: &ModelBody, fb: usize) -> bool {
-    let kind = |body: &ModelBody, face| body.body.face_exact(face).map(|f| std::mem::discriminant(&f.surface));
+    let kind = |body: &ModelBody, face| body.body.face_exact(face).map(|f| std::mem::discriminant(&f));
     let kinds = matches!((kind(a, fa), kind(b, fb)), (Some(x), Some(y)) if x != y);
     let areas = matches!((a.body.face_area(fa), b.body.face_area(fb)), (Ok(Some(x)), Ok(Some(y))) if (x - y).abs() > 1e-6 * x.max(y));
     kinds || areas
@@ -4306,7 +4306,7 @@ mod tests {
             let Some(rest) = name.strip_prefix("F1:side|").filter(|_| strip_edge_number(name).len() != name.len()) else { continue };
             // A design saved before a sphere's face had a role called it `F1:face:0`.
             let saved = format!("F1:face:0|{rest}");
-            let pick = edge_mid(&m, i).unwrap();
+            let pick = edge_mid(&m.edges, i).unwrap();
             let hit = locate_edge(body, &saved, pick).unwrap_or_else(|e| panic!("`{saved}`: {e}"));
             assert_eq!(hit.edge, i, "`{saved}` found another edge");
             // A point that lies on no edge of that name finds none.
@@ -4355,7 +4355,7 @@ mod tests {
                 hit.point,
                 hit.point.dist(Vec3::ZERO) - 50.0
             );
-            let polyline = edge_mid(&m, i).unwrap();
+            let polyline = edge_mid(&m.edges, i).unwrap();
             arcs += usize::from((polyline.dist(Vec3::ZERO) - 50.0).abs() > 1e-6);
         }
         assert!(arcs >= 2, "the slot's walls should meet the sphere along arcs whose polylines stand inside it: {arcs}");
@@ -4591,7 +4591,7 @@ mod tests {
         let ridx = edge_name_index(&retied_body);
         let e1 = ridx.names.iter().position(|n| n == "F2:side:l1|F2:top#1").unwrap();
         let e2 = ridx.names.iter().position(|n| n == "F2:side:l1|F2:top#2").unwrap();
-        let mid2 = edge_mid(&m, e2).unwrap();
+        let mid2 = edge_mid(&m.edges, e2).unwrap();
         assert_eq!(retied_edge(&retied_body, &m, &ridx.names[e1], Some(e1), mid2), Some(e2));
         assert!(Arc::ptr_eq(&edge_name_index(&retied_body), &ridx));
     }

@@ -2150,9 +2150,9 @@ fn noncoplanar_face_extrude_keeps_the_preview_notch_on_reopen() {
             assert!((actual - 29_500.0).abs() < 1e-6, "{actual}");
             assert!(body.body.validity().is_empty());
             let mesh = body.mesh();
-            assert!(!mesh.contains(cad_values::Vec3::new(30.0, 10.0, 40.0)));
-            assert!(mesh.contains(cad_values::Vec3::new(20.0, 10.0, 40.0)));
-            assert!(mesh.contains(cad_values::Vec3::new(30.0, 10.0, 30.0)));
+            assert!(!mesh.contains(solidcraft_values::Vec3::new(30.0, 10.0, 40.0)));
+            assert!(mesh.contains(solidcraft_values::Vec3::new(20.0, 10.0, 40.0)));
+            assert!(mesh.contains(solidcraft_values::Vec3::new(30.0, 10.0, 30.0)));
         };
         check(&s);
         let document = serde_json::from_value(serde_json::to_value(s.doc.as_ref()).unwrap()).unwrap();
@@ -6325,7 +6325,7 @@ fn check_half_disc_cut_beside_split(gap: f64) {
     for b in &s.model.state().bodies {
         assert!(b.body.validity().is_empty(), "{:?}", b.body.validity());
         let m = solidcraft_kernel::measure(&b.body).unwrap();
-        assert!(b.body.is_manifold_solid().unwrap());
+        assert!(b.body.view().unwrap().is_manifold_solid());
         total += m.volume;
     }
     assert!((total - 7320.0 * std::f64::consts::PI).abs() < 1e-3, "{total}");
