@@ -674,6 +674,7 @@ impl Document {
                     name: name.clone(),
                     point: face.point,
                     certificate: face.certificate.clone(),
+                    piece: false,
                 };
                 if renew(&mut target, "face appearance", None) {
                     face.name = Some(target.name);
@@ -1240,7 +1241,7 @@ impl Document {
     pub fn anchored_pieces<'a>(&self, state: &'a ModelState, target: &ConfigFaceTarget) -> Result<Vec<(&'a ModelBody, Vec<usize>)>> {
         let mut out: Vec<(&ModelBody, Vec<usize>)> = Vec::new();
         let mut first_error = None;
-        for body in state.bodies.iter().filter(|b| b.definition_name() == target.body || split_off(b, &target.body)) {
+        for body in state.bodies.iter().filter(|b| b.definition_name() == target.body || (!target.piece && split_off(b, &target.body))) {
             match self.anchored_face_indices(state, body, target) {
                 Ok((indices, _)) if !indices.is_empty() => out.push((body, indices)),
                 Ok(_) => {}

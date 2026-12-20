@@ -9,3 +9,11 @@
 //! it picked while each was in one piece. A cut earlier in the timeline that splits one leaves pieces,
 //! and the feature takes every piece, once per body (a Dome, needing one face, the largest, with a
 //! warning). Older designs have none: each pick is the piece it was made on, as before.
+//! An attachment made on a face a cut had already split saves `piece: true` on its face target: it
+//! is the piece picked alone, not the pieces on the bodies split off its own. Older designs have
+//! none: every attachment stands for every piece, as above. The last release can't read the
+//! feature holding such a target and keeps it as a placeholder (`crates/doc/src/newer_file.rs`).
+//! A design's model cache keeps, for each body, the bodies it was split off (`split_ancestry`),
+//! which the pieces of an attached face are found on. A cache saved before this has none: opened
+//! with it, the pieces on bodies split off the face's own are not found, until the design is
+//! evaluated again; the next save writes it. The last release ignores the records it does not know.

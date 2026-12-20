@@ -349,7 +349,14 @@ fn capture_impl(
     let at = apply_point(&author_inverse, point);
     let name = solidcraft_doc::naming::face_names(body).get(index).cloned();
     let anchor = match doc.capture_face_anchor(body, index, &plane, &path, s.active_component, &author_path) {
-        Ok(anchor) => Some(Box::new(anchor)),
+        Ok(mut anchor) => {
+            // Decision 94: a face a cut has already split is picked as the piece it is, alone.
+            anchor.target.piece = name
+                .as_deref()
+                .zip(state.bodies.iter().position(|b| b.name == body.name))
+                .is_some_and(|(name, at)| solidcraft_doc::face_anchor::face_pieces(&state, at, name).len() > 1);
+            Some(Box::new(anchor))
+        }
         Err(solidcraft_doc::DocError::Invalid(message))
             if internal
                 && matches!(

@@ -1559,18 +1559,8 @@ pub(super) fn add_feature_in(s: &mut Session, p: &Value, kind: FeatureKind, worl
     };
     // Decision 94: a face picked while it is in one piece stands for every piece a cut earlier in
     // the timeline later splits it into; one picked as a piece is that piece alone.
-    let whole_faces = if matches!(
-        kind,
-        FeatureKind::Shell { .. }
-            | FeatureKind::Draft { .. }
-            | FeatureKind::OffsetFace { .. }
-            | FeatureKind::Fillet { .. }
-            | FeatureKind::Dome { .. }
-    ) {
-        solidcraft_doc::face_anchor::whole_face_names(&s.model.state(), &face_names)
-    } else {
-        Vec::new()
-    };
+    let whole_faces =
+        if picks_whole_faces(&kind) { solidcraft_doc::face_anchor::whole_face_names(&s.model.state(), &face_names) } else { Vec::new() };
     // Primitives have no `targets` of their own: their `targets` are the bodies taking part (#259).
     let primitive = matches!(
         kind,
@@ -1990,6 +1980,13 @@ fn carry_looks(s: &mut Session, pieces: &[(String, String)]) {
 /// later cut earlier in the timeline splits it into; a body picked once it is in pieces is that
 /// piece alone.
 fn whole_targets_of(s: &Session, kind: &FeatureKind, picked: &[String]) -> Vec<String> {
+    let st = s.model.state();
+    whole_target_candidates(kind).into_iter().filter(|t| !picked.contains(t) || !solidcraft_doc::face_anchor::has_split_pieces(&st, t)).collect()
+}
+
+/// The targets of an extrude, revolve, sweep or loft that join, cut or intersect: those that can
+/// stand for a body as a whole ([`solidcraft_doc::Feature::whole_targets`], decision 94).
+pub(super) fn whole_target_candidates(kind: &FeatureKind) -> Vec<String> {
     let (FeatureKind::Extrude { targets, operation, .. }
     | FeatureKind::Revolve { targets, operation, .. }
     | FeatureKind::Sweep { targets, operation, .. }
@@ -1997,11 +1994,22 @@ fn whole_targets_of(s: &Session, kind: &FeatureKind, picked: &[String]) -> Vec<S
     else {
         return Vec::new();
     };
-    if *operation == Operation::NewBody || targets.is_empty() {
+    if *operation == Operation::NewBody {
         return Vec::new();
     }
-    let st = s.model.state();
-    targets.iter().map(|t| t.0.clone()).filter(|t| !picked.contains(t) || !solidcraft_doc::face_anchor::has_split_pieces(&st, t)).collect()
+    targets.iter().map(|t| t.0.clone()).collect()
+}
+
+/// The kinds whose picked faces can stand for a face as a whole ([`solidcraft_doc::Feature::whole_faces`]).
+pub(super) fn picks_whole_faces(kind: &FeatureKind) -> bool {
+    matches!(
+        kind,
+        FeatureKind::Shell { .. }
+            | FeatureKind::Draft { .. }
+            | FeatureKind::OffsetFace { .. }
+            | FeatureKind::Fillet { .. }
+            | FeatureKind::Dome { .. }
+    )
 }
 
 /// The parameter an extrude passes the targets that stand for a whole body in

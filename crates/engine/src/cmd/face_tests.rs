@@ -1622,6 +1622,11 @@ fn an_undecided_face_has_no_plane_normal() {
 /// one face (9340) when the slot narrows again; so does the same saved design opened again, and
 /// undone and redone. One made at the new width on the large piece (a pick confined to it, whether
 /// or not it lies nearer the strip's centre) takes that piece alone (840 mm2: 9350).
+///
+/// Test change (D94): after the widening this read 9350, the extrude following the picked piece
+/// alone (840 mm2 at 0.5 deep), a value main pinned on purpose (373d922fa8). Brett's ruling
+/// (decision 94) overturns it: the extrude was made on the whole face, so it takes every piece,
+/// 840 + 30 mm2 at 0.5 deep: 9770 - 435 = 9335.
 #[test]
 fn a_face_extrude_follows_every_piece_of_the_face_it_was_made_on() {
     let volume = |s: &Session| -> f64 { s.model.state().bodies.iter().map(|b| solidcraft_kernel::measure(&b.body).unwrap().volume).sum() };
@@ -2638,5 +2643,155 @@ mod split_face_attach {
         assert!(volume_of(&whole, "Body1") > 56.0 * 600.0 + 1.0);
         close(volume_of(&whole, "Body1"), volume_of(&piece, "Body1"));
         close(volume_of(&whole, "Body1 (1)"), 40.0 * 600.0);
+    }
+
+    fn feature(s: &Session, name: &str) -> solidcraft_doc::Feature {
+        s.doc.features.iter().find(|f| f.name == name).unwrap_or_else(|| panic!("no feature `{name}`")).clone()
+    }
+
+    fn put_slot_at(s: &mut Session, position: usize, from: f64, to: f64) {
+        run(s, "timeline.rollback", json!({"position": position}));
+        slot(s, from, to, "Slot");
+        run(s, "timeline.rollback", json!({}));
+        s.refresh();
+    }
+
+    /// The Pocket (the r3 circle at x = 15 on the boss top, cut 5 deep: 45 pi, on Right) made on
+    /// another body, Body2 (10 x 10 x 10), then given Body1 by an edit while Body1 is whole: Body1
+    /// stands for the whole body, as when the pocket is made on it from the start, so a slot put in
+    /// before it leaves the pocket cutting Right. An edit made once the slot is in that keeps
+    /// Body1 (4 deep: 36 pi) keeps it whole; one that drops it drops it.
+    #[test]
+    fn a_target_an_edit_gives_while_the_body_is_whole_follows_its_pieces() {
+        let pocket = |distance: f64, targets: &[&str]| json!({"sketch": "Top", "distance": distance, "direction": "negative", "operation": "cut", "targets": targets});
+        for redefine in [true, false] {
+            let mut s = part(&[([15.0, 0.0], 3.0)]);
+            run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10, "center": [0, 100, 5], "operation": "new", "name": "Body2"}));
+            let mut made = pocket(5.0, &["Body2"]);
+            made["name"] = json!("Pocket");
+            run(&mut s, "solid.extrude", made);
+            assert_eq!(feature(&s, "Pocket").whole_targets, ["Body2"]);
+            if redefine {
+                run(&mut s, "timeline.redefine", json!({"feature": "Pocket", "command": "solid.extrude", "params": pocket(5.0, &["Body1"])}));
+            } else {
+                run(&mut s, "timeline.edit", json!({"feature": "Pocket", "set": {"targets": ["Body1"]}}));
+            }
+            assert_eq!(feature(&s, "Pocket").whole_targets, ["Body1"], "redefine {redefine}");
+            put_slot_at(&mut s, 4, 6.0, 10.0);
+            assert_eq!(notes(&s), Vec::<String>::new(), "redefine {redefine}");
+            close(volume_of(&s, "Body1"), left());
+            close(volume_of(&s, "Body1 (1)"), right() - 45.0 * PI);
+            close(volume_of(&s, "Body2"), 1000.0);
+            if redefine {
+                run(&mut s, "timeline.redefine", json!({"feature": "Pocket", "command": "solid.extrude", "params": pocket(4.0, &["Body1"])}));
+            } else {
+                run(&mut s, "timeline.edit", json!({"feature": "Pocket", "set": {"targets": ["Body1", "Body2"], "extent.distance": "4 mm"}}));
+            }
+            s.refresh();
+            assert_eq!(feature(&s, "Pocket").whole_targets, if redefine { vec!["Body1"] } else { vec!["Body1", "Body2"] });
+            close(volume_of(&s, "Body1 (1)"), right() - 36.0 * PI);
+            run(&mut s, "timeline.redefine", json!({"feature": "Pocket", "command": "solid.extrude", "params": pocket(4.0, &["Body2"])}));
+            assert_eq!(feature(&s, "Pocket").whole_targets, ["Body2"]);
+        }
+    }
+
+    /// The Shell picked whole on the slab's top, a slot put in before it, then redefined once the
+    /// slot is in, 1 thick, on the same face (picked again on Left's piece, `F1:+z#[...]`): the
+    /// same face, so it stays whole under its whole name, and both pieces are trays 1 thick,
+    /// a b h - (a - 2)(b - 2)(h - 1).
+    #[test]
+    fn a_face_an_edit_keeps_stays_whole() {
+        let tray = |a: f64| a * 600.0 - (a - 2.0) * 58.0 * 9.0;
+        let mut s = on_slab("solid.shell", json!({"faces": [[-20, 0, 10]], "thickness": 2, "name": "Shell"}), false);
+        let whole = feature(&s, "Shell").whole_faces;
+        assert_eq!(whole.len(), 1);
+        run(&mut s, "timeline.redefine", json!({"feature": "Shell", "command": "solid.shell", "params": {"faces": [[-20, 0, 10]], "thickness": 1}}));
+        s.refresh();
+        assert_eq!(feature(&s, "Shell").whole_faces, whole);
+        assert_eq!(feature(&s, "Shell").face_names, whole);
+        assert_eq!(notes(&s), Vec::<String>::new());
+        close(volume_of(&s, "Body1"), tray(56.0));
+        close(volume_of(&s, "Body1 (1)"), tray(40.0));
+    }
+
+    /// Saved and opened again, a feature keeps the targets and faces it took whole: the Pocket on
+    /// Body1 (45 pi out of Right once the slot is in) and the Shell 2 thick on the slab's top (a tray
+    /// of each piece). The slot is put in after the design is opened again, and the design saved and
+    /// opened once more gives the same volumes, evaluated from nothing.
+    #[test]
+    fn whole_targets_and_faces_are_saved_and_read_back() {
+        let reopen = |s: &Session| Session::new(solidcraft_io::read_design(&solidcraft_io::write_design_container(&s.doc).unwrap()).unwrap());
+        let mut s = part(&[([15.0, 0.0], 3.0)]);
+        run(
+            &mut s,
+            "solid.extrude",
+            json!({"sketch": "Top", "distance": 5, "direction": "negative", "operation": "cut", "targets": ["Body1"], "name": "Pocket"}),
+        );
+        let mut s = reopen(&s);
+        assert_eq!(feature(&s, "Pocket").whole_targets, ["Body1"]);
+        put_slot_at(&mut s, 3, 6.0, 10.0);
+        for s in [&s, &reopen(&s)] {
+            assert_eq!(notes(s), Vec::<String>::new());
+            close(volume_of(s, "Body1"), left());
+            close(volume_of(s, "Body1 (1)"), right() - 45.0 * PI);
+        }
+
+        let tray = |a: f64| a * 60.0 * 10.0 - (a - 4.0) * 56.0 * 8.0;
+        let mut s = slab();
+        run(&mut s, "solid.shell", json!({"faces": [[-20, 0, 10]], "thickness": 2, "name": "Shell"}));
+        let whole = feature(&s, "Shell").whole_faces;
+        assert_eq!(whole.len(), 1);
+        let mut s = reopen(&s);
+        assert_eq!(feature(&s, "Shell").whole_faces, whole);
+        put_slot_at(&mut s, 1, 6.0, 10.0);
+        for s in [&s, &reopen(&s)] {
+            assert_eq!(notes(s), Vec::<String>::new());
+            close(volume_of(s, "Body1"), tray(56.0));
+            close(volume_of(s, "Body1 (1)"), tray(40.0));
+        }
+    }
+
+    /// All or none: Shell 3 on the slab's top, picked whole, with a slot at x = 43.5..45.5 put in
+    /// before it. Right is 4.5 long, too short for two 3 mm walls, so the shell fails there and
+    /// shells neither piece: both stay as the slot left them, 93.5 and 4.5 long.
+    #[test]
+    fn a_shell_that_fails_on_one_piece_changes_neither() {
+        let mut s = slab();
+        run(&mut s, "solid.shell", json!({"faces": [[-20, 0, 10]], "thickness": 3, "name": "Shell"}));
+        put_slot_at(&mut s, 1, 43.5, 45.5);
+        let id = feature(&s, "Shell").id;
+        let error = s.model.results.iter().find(|r| r.id == id).and_then(|r| r.error.clone());
+        assert!(error.is_some(), "{:?}", notes(&s));
+        assert_eq!(names(&s), ["Body1", "Body1 (1)"]);
+        close(volume_of(&s, "Body1"), 93.5 * 600.0);
+        close(volume_of(&s, "Body1 (1)"), 4.5 * 600.0);
+    }
+
+    /// A plane centred on the boss top made once the slot is in, on Left's piece or on Right's, is
+    /// that piece alone: no warning, centred on the piece (Left's centroid at
+    /// x = -(2/3) 364^(3/2) / area, Right's at (2/3) 300^(3/2) / area), as a Dome picked on a piece is.
+    #[test]
+    fn a_plane_centred_on_a_piece_after_the_split_is_that_piece_alone() {
+        for (at, x) in
+            [(-5.0, -(2.0 / 3.0) * (364f64 * 364f64.sqrt()) / strip(-20.0, 6.0)), (15.0, (2.0 / 3.0) * (300f64 * 300f64.sqrt()) / strip(10.0, 20.0))]
+        {
+            let mut s = part(&[]);
+            slot(&mut s, 6.0, 10.0, "Slot");
+            run(&mut s, "construct.plane.offset", json!({"base": {"face": [at, 0, 20]}, "offset": 0, "centred": true, "name": "TopPlane"}));
+            run(&mut s, "sketch.create", json!({"plane": "TopPlane", "name": "OnPlane"}));
+            run(&mut s, "sketch.finish", json!({}));
+            s.refresh();
+            assert_eq!(notes(&s), Vec::<String>::new(), "{at}");
+            let anchor = match &feature(&s, "TopPlane").kind {
+                solidcraft_doc::FeatureKind::ConstructionPlane { plane } => solidcraft_doc::face_anchor::plane_face_anchor(plane).cloned().unwrap(),
+                other => panic!("{other:?}"),
+            };
+            assert!(anchor.target.piece, "{at}");
+            let st = s.model.state();
+            let largest = s.doc.anchored_largest_piece(&st, &anchor.target).unwrap();
+            assert_eq!(largest.pieces, 1, "{at}");
+            let centre = solidcraft_doc::face_anchor::face_centroid(largest.body, &[largest.index]).unwrap();
+            assert!((centre.x - x).abs() < 1e-6 && centre.y.abs() < 1e-6, "{at}: {centre:?} vs {x}");
+        }
     }
 }

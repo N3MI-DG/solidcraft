@@ -61,7 +61,10 @@ A cut that splits an attached face into pieces, on one body or across the bodies
 off (decision 94), leaves the attachment on every piece: the pieces are found by lineage (the
 bodies a split makes record what they were split off), lie in one oriented plane, and a sketch's
 projection reads all of them. A feature that needs one face (a centred plane, a dome) takes the
-largest piece and says so in its warning. See `docs/scx-behaviour-decisions.md`, decision 94.
+largest piece and says so in its warning. An attachment made on a face a cut had already split
+is the piece picked alone (its target saves `piece`), with no warning. An edit of a feature keeps
+each target or face it keeps whole or a piece as it was; one the edit adds is whole while it is in
+one piece where the feature stands. See `docs/scx-behaviour-decisions.md`, decision 94.
 
 Faces whose history is not exact (faces a feature rebuilt without reporting its history),
 ambiguous sources, and the pieces of a face split on purpose with Split Face (each piece is its

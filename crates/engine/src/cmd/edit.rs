@@ -1820,6 +1820,36 @@ fn command_profiles(s: &mut Session, set: &Value, before: &Value, cmd: &str) -> 
 /// the name and suppression, which timeline.rename and timeline.suppress change.
 const NOT_EDITABLE: &[&str] = &["id", "type", "name", "suppressed", "param_names", "edge_refs", "edge_names", "face_names"];
 
+/// Decision 94 on an edit of a feature's targets or picked faces (`was` before, `now` after): of
+/// `now`, those that stand for the whole body or face ([`Feature::whole_targets`],
+/// [`Feature::whole_faces`]). One the feature had keeps what it was (`was_whole`), even where a
+/// cut inserted earlier in the timeline has split it since; one the edit adds is what
+/// `added_whole` says (whole where the feature stands); one the edit drops goes.
+fn merge_whole(was: &[String], was_whole: &[String], now: &[String], added_whole: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for name in now {
+        let whole = if was.contains(name) { was_whole.contains(name) } else { added_whole.contains(name) };
+        if whole && !out.contains(name) {
+            out.push(name.clone());
+        }
+    }
+    out
+}
+
+/// [`merge_whole`] for picked faces. A face the feature picked whole that a cut earlier in the
+/// timeline has split since is picked again on one of its pieces (`F1:+z#[...]`): it is the same
+/// pick, so it keeps its whole name in `now` and stays whole, as it is when the edit leaves it.
+fn merge_whole_faces(was: &[String], was_whole: &[String], now: &mut [String], added_whole: &[String]) -> Vec<String> {
+    for name in now.iter_mut() {
+        if !was.contains(name)
+            && let Some(whole) = was_whole.iter().find(|w| w.as_str() == solidcraft_doc::naming::strip_piece(name))
+        {
+            name.clone_from(whole);
+        }
+    }
+    merge_whole(was, was_whole, now, added_whole)
+}
+
 /// A construction reference given in part (`{"name": "B"}`, from `axis.name`) takes the `type` of
 /// the stored one at the same place, so [`resolve_feature_names`] reads its name (#28953).
 fn typed_like(set: &mut Value, stored: &Value, depth: usize) {
@@ -2638,9 +2668,31 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
             return Err(picks_past_marker(cmd, &f.name, "picked faces"));
         } else {
             s.flush_deferred_edits();
-            nf.face_names = solidcraft_doc::face_point_names(&s.doc, &s.model.state_before(id), &nf.kind, nf.component)?;
+            let before = s.model.state_before(id);
+            nf.face_names = solidcraft_doc::face_point_names(&s.doc, &before, &nf.kind, nf.component)?;
             nf.plain_face_names = false;
+            let added = if super::features::picks_whole_faces(&nf.kind) {
+                solidcraft_doc::face_anchor::whole_face_names(&before, &nf.face_names)
+            } else {
+                Vec::new()
+            };
+            nf.whole_faces = merge_whole_faces(&f.face_names, &f.whole_faces, &mut nf.face_names, &added);
         }
+    }
+    // Decision 94: targets the edit keeps stand for the whole body or a piece as they did; a
+    // target it adds stands for the whole while the body is in one piece where the feature stands
+    // (past the marker, where that model isn't built, as a body named whole).
+    let (was, now) = (super::features::whole_target_candidates(&f.kind), super::features::whole_target_candidates(&nf.kind));
+    if was != now {
+        let added: Vec<String> = now.iter().filter(|t| !was.contains(t)).cloned().collect();
+        let added = if added.is_empty() || unbuilt_before {
+            added
+        } else {
+            s.flush_deferred_edits();
+            let before = s.model.state_before(id);
+            added.into_iter().filter(|t| !solidcraft_doc::face_anchor::has_split_pieces(&before, t)).collect()
+        };
+        nf.whole_targets = merge_whole(&was, &f.whole_targets, &now, &added);
     }
     // Hole edits refuse out-of-range drill tip angles and through-all counterbore / head-clearance
     // depths that reach the far exit face (#9088), matching `solid.hole` while leaving saved
@@ -5593,7 +5645,17 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
         }
         slot.edge_refs = new.edge_refs;
         slot.edge_names = new.edge_names;
-        slot.face_names = new.face_names;
+        // Decision 94: a target or face the feature keeps stands for the whole or the piece as it
+        // did; one the edit adds as the trial made it, at the feature's place in the timeline.
+        slot.whole_targets = merge_whole(
+            &super::features::whole_target_candidates(&old.kind),
+            &old.whole_targets,
+            &super::features::whole_target_candidates(&slot.kind),
+            &new.whole_targets,
+        );
+        let mut face_names = new.face_names;
+        slot.whole_faces = merge_whole_faces(&old.face_names, &old.whole_faces, &mut face_names, &new.whole_faces);
+        slot.face_names = face_names;
         slot.plain_face_names = new.plain_face_names;
         slot.param_names = param_names;
         if params.get("participants").is_some() || targets_are_participants {

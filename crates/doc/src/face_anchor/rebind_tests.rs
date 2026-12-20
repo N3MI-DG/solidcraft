@@ -254,6 +254,7 @@ impl Document {
                     name: name.clone(),
                     point: face.point,
                     certificate: face.certificate.clone(),
+                    piece: false,
                 };
                 if renew(&mut target, "face appearance") {
                     face.name = Some(target.name);

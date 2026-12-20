@@ -722,6 +722,7 @@ impl Document {
             name,
             point: crate::apply_point(&inverse, point),
             certificate,
+            piece: false,
         })
     }
     pub fn configuration_face_certificate(&self, body: &ModelBody, index: usize) -> Result<Option<FaceCertificate>> {
@@ -916,6 +917,7 @@ impl Document {
                         name: name.to_string(),
                         point: crate::apply_point(&inverse, point),
                         certificate: Some(cert.clone()),
+                        piece: false,
                     };
                     self.configuration_face_indices(body, &target).ok()?.contains(&index).then_some(target)
                 });
@@ -943,6 +945,7 @@ impl Document {
                 name: name.to_string(),
                 point: crate::apply_point(&inverse, point),
                 certificate: Some(FaceCertificate::Lineage),
+                piece: false,
             };
             self.configuration_face_indices(body, &target).ok()?.contains(&index).then_some(target)
         })
