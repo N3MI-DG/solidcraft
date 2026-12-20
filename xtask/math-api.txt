@@ -148,6 +148,7 @@ crates/geom/src/compare.rs:Each seeded 2026-12-18 (c13)
 crates/geom/src/compare.rs:Lines seeded 2026-12-18 (c13)
 crates/geom/src/compare.rs:Region seeded 2026-12-18 (c13)
 crates/geom/src/compare.rs:Side seeded 2026-12-18 (c13)
+crates/geom/src/compare.rs:Stop scx has no equivalent: PF6011
 crates/geom/src/compare.rs:TriangleTree seeded 2026-12-18 (c13)
 crates/geom/src/compare.rs:TriangleTree::is_empty seeded 2026-12-18 (c13)
 crates/geom/src/compare.rs:TriangleTree::len seeded 2026-12-18 (c13)
@@ -155,6 +156,7 @@ crates/geom/src/compare.rs:TriangleTree::nearest seeded 2026-12-18 (c13)
 crates/geom/src/compare.rs:TriangleTree::new seeded 2026-12-18 (c13)
 crates/geom/src/compare.rs:closest_on_triangle seeded 2026-12-18 (c13)
 crates/geom/src/compare.rs:compare seeded 2026-12-18 (c13)
+crates/geom/src/compare.rs:compare_until scx has no equivalent: PF6011
 crates/geom/src/compare.rs:serial seeded 2026-12-18 (c13)
 crates/geom/src/dimension_gap.rs:clear_runs seeded 2026-12-18 (c13)
 crates/geom/src/drawing_arrange.rs:Axis seeded 2026-12-18 (c13)
@@ -182,6 +184,7 @@ crates/geom/src/drawing_break/geometry.rs:Band seeded 2026-12-18 (c13)
 crates/geom/src/drawing_break/geometry.rs:BreakMap seeded 2026-12-18 (c13)
 crates/geom/src/drawing_break/geometry.rs:BreakMap::axis seeded 2026-12-18 (c13)
 crates/geom/src/drawing_break/geometry.rs:BreakMap::bands seeded 2026-12-18 (c13)
+crates/geom/src/drawing_break/geometry.rs:BreakMap::keeps_direction scx has no equivalent: PF6011
 crates/geom/src/drawing_break/geometry.rs:BreakMap::line seeded 2026-12-18 (c13)
 crates/geom/src/drawing_break/geometry.rs:BreakMap::new seeded 2026-12-18 (c13)
 crates/geom/src/drawing_break/geometry.rs:BreakMap::normal seeded 2026-12-18 (c13)
@@ -200,6 +203,7 @@ crates/geom/src/drawing_break/geometry/placed.rs:boundary seeded 2026-12-18 (c13
 crates/geom/src/drawing_break/geometry/placed.rs:cut_coordinate seeded 2026-12-18 (c13)
 crates/geom/src/drawing_break/geometry/placed.rs:cut_end_markers seeded 2026-12-18 (c13)
 crates/geom/src/drawing_break/geometry/placed.rs:end_markers seeded 2026-12-18 (c13)
+crates/geom/src/drawing_break/geometry/placed.rs:keeps_direction scx has no equivalent: PF6011
 crates/geom/src/drawing_break/geometry/placed.rs:line seeded 2026-12-18 (c13)
 crates/geom/src/drawing_break/geometry/placed.rs:marker seeded 2026-12-18 (c13)
 crates/geom/src/drawing_break/geometry/placed.rs:model_point seeded 2026-12-18 (c13)
@@ -947,6 +951,12 @@ crates/math/src/lib.rs:EPS seeded 2026-12-18 (c13)
 crates/math/src/lib.rs:Refused seeded 2026-12-18 (c13)
 crates/math/src/lib.rs:prelude seeded 2026-12-18 (c13)
 crates/math/src/lib.rs:vec_geom seeded 2026-12-18 (c13)
+crates/math/src/loop_close.rs:ChainsRefused scx has no equivalent: PF6011
+crates/math/src/loop_close.rs:ClosedChains scx has no equivalent: PF6011
+crates/math/src/loop_close.rs:OpenChain scx has no equivalent: PF6011
+crates/math/src/loop_close.rs:OrientRefused scx has no equivalent: PF6011
+crates/math/src/loop_close.rs:close_chains scx has no equivalent: PF6011
+crates/math/src/loop_close.rs:orient_open_chain scx has no equivalent: PF6011
 crates/math/src/loop_corner.rs:OpenCorner seeded 2026-12-18 (c13)
 crates/math/src/loop_corner.rs:arc_between seeded 2026-12-18 (c13)
 crates/math/src/loop_corner.rs:circles_cross seeded 2026-12-18 (c13)
@@ -1171,6 +1181,7 @@ crates/math/src/vector.rs:parallel_sense seeded 2026-12-18 (c13)
 crates/math/src/vector.rs:reach_along seeded 2026-12-18 (c13)
 crates/math/src/vector.rs:scaled seeded 2026-12-18 (c13)
 crates/math/src/vector.rs:signed_unit_angle seeded 2026-12-18 (c13)
+crates/math/src/vector.rs:square_or_parallel_to_any scx has no equivalent: PF6011
 crates/math/src/vector.rs:triple_product seeded 2026-12-18 (c13)
 crates/math/src/vector.rs:unit seeded 2026-12-18 (c13)
 crates/math/src/vector.rs:unit_or_z seeded 2026-12-18 (c13)

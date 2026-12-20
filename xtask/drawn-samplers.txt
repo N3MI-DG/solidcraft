@@ -46,6 +46,8 @@ crates/doc/src/sheet_surface_fold.rs:CHAIN_TOL tolerance
 crates/doc/src/sheet_surface_fold.rs:Folded::split_wide_roll_segs sampling
 crates/doc/src/sheet_surface_fold.rs:TWIN_TOL tolerance
 crates/doc/src/sheet_surface_fold.rs:solid_of sampling
+# main #34546's wall alignment tolerance (sheet cut across a bend) goes when scx gives the angle tolerance it stands for (scx PF6012, c19).
+crates/doc/src/sheet_surface_shadow.rs:walls_aligned::ALIGN_TOL tolerance
 crates/doc/src/sketch_equation.rs:DEFAULT_TOLERANCE tolerance
 crates/doc/src/sketch_equation.rs:MAX_TOLERANCE tolerance
 crates/doc/src/sketch_equation.rs:MIN_TOLERANCE tolerance
@@ -162,6 +164,8 @@ crates/feature-weld/src/weld_symbol.rs:DIRECTION_TOLERANCE tolerance
 crates/geom/src/arcfit.rs:Seg2::dist_on_span sampling
 crates/geom/src/arcfit.rs:Seg2::span_extent sampling
 crates/geom/src/arcfit.rs:Seg2::within sampling
+# main #34409's direction roundoff for a break beside an angle dimension goes when scx gives it (scx PF6012, c19).
+crates/geom/src/drawing_break/geometry.rs:DIRECTION_TOLERANCE tolerance
 crates/geom/src/fill_general.rs:CORNER_ANGLE_TOL tolerance
 crates/geom/src/fill_iso.rs:BREAK_TOL tolerance
 crates/geom/src/fill_iso.rs:Quilt::ring sampling
