@@ -397,9 +397,11 @@ pub(crate) enum Draft<'a> {
 
 /// [`draft`] of the faces `faces` names.
 pub(crate) fn draft_of(b: &Body, faces: Draft<'_>, neutral: &solidcraft_values::Plane, pull: Vec3, angle: f64) -> Result<Body> {
-    // A draft of 0° tilts nothing: refused as an angle a draft doesn't take, as 90° is (main's rule).
-    if !angle.is_finite() || angle == 0.0 || angle.abs() >= std::f64::consts::FRAC_PI_2 - 1e-3 {
-        return Err(KernelError::Invalid("draft angle must be between −90° and 90°, and not 0°".into()));
+    // A draft of 0° sets each picked face upright, parallel to the pull about its trace on the
+    // neutral plane (scx PF5888, behaviour decision 95): a face already upright is left as it
+    // is, a tilted one is straightened and said so ([`straightened_notices`]). Main refuses 0°.
+    if !angle.is_finite() || angle.abs() >= std::f64::consts::FRAC_PI_2 - 1e-3 {
+        return Err(KernelError::Invalid("draft angle must be between −90° and 90°".into()));
     }
     let pull = vector([pull.x, pull.y, pull.z]).normalized().ok_or_else(|| KernelError::Invalid("pull direction".into()))?;
     let (x, y) = (neutral.x, neutral.y);
@@ -434,7 +436,21 @@ pub(crate) fn draft_of(b: &Body, faces: Draft<'_>, neutral: &solidcraft_values::
             e => refused("draft", None, e),
         })
     })?;
+    straightened_notices(&done.report.warnings);
     result(b, done)
+}
+
+/// A feature notice for each face a draft of 0° stood upright (scx's `DraftStraightened`
+/// warning, PF5888, behaviour decision 95), with the draft it had: a zero draft of a face that
+/// already stands upright says nothing.
+fn straightened_notices(warnings: &[scx_brep::op::Warning]) {
+    use scx_brep::op::WarningKind;
+    for w in warnings {
+        if let WarningKind::DraftStraightened { tilt } = w.kind {
+            let degrees = tilt.rad() * (180.0 / std::f64::consts::PI);
+            crate::validation::notice(format!("The face was drafted to 0°, so it now stands upright (it was {degrees:.3}°)"));
+        }
+    }
 }
 
 /// The error for scx's refusal of a draft: a refusal is the input's (`Invalid`), in the
