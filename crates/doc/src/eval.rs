@@ -18517,9 +18517,14 @@ fn with_moved_picks_hint(e: DocError, moved: &[(Vec3, Vec3)]) -> DocError {
         moved.len()
     );
     match e {
-        DocError::Kernel(kernel::KernelError::TooLarge(m)) => DocError::Kernel(kernel::KernelError::TooLarge(m + &hint)),
-        DocError::Kernel(kernel::KernelError::Invalid(m)) => DocError::Kernel(kernel::KernelError::Invalid(m + &hint)),
-        DocError::Kernel(e @ kernel::KernelError::Failed(_)) => DocError::Kernel(e.failed_and(&hint)),
+        // The port's refusals can carry their place (`KernelError::Located`): the hint goes on the
+        // refusal inside it.
+        DocError::Kernel(e) => DocError::Kernel(e.map_peeled(|e| match e {
+            kernel::KernelError::TooLarge(m) => kernel::KernelError::TooLarge(m + &hint),
+            kernel::KernelError::Invalid(m) => kernel::KernelError::Invalid(m + &hint),
+            e @ kernel::KernelError::Failed(_) => e.failed_and(&hint),
+            e => e,
+        })),
         DocError::Invalid(m) => DocError::Invalid(m + &hint),
         e => e,
     }
@@ -39782,7 +39787,9 @@ mod chain_tests {
         };
         let (warning, removed) = build(socket, fillet(quarter, "0.5", false));
         let warning = warning.unwrap_or_default();
-        let (note, points) = warning.split_once("; a point on each: ").unwrap_or((warning.as_str(), ""));
+        // Main's list: "a point on it" for one edge left sharp, "on each" for more.
+        let (note, points) =
+            warning.split_once(if others == 1 { "; a point on it: " } else { "; a point on each: " }).unwrap_or((warning.as_str(), ""));
         assert_eq!(
             note,
             format!(
