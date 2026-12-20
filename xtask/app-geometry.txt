@@ -46,6 +46,9 @@
 # (rows to ask, c20 report): feature-route arc_fit corner_setback (#33937 cable corner radius),
 # geom tspline cage TSpline::flat_cage / merge_squares (#32745 T-spline Surface), math frame z_frame
 # (#33934 Insert Part poses; its given-x frame is scx's Frame::new).
+# c21 (main 040be9a512): feature-route ribbon transport takes main's cad-geom frame::transport fix (one
+# dot more: |a x b|^2 for 1 + a.b past a quarter turn); its copy is already listed under the c19
+# route copies, the move to scx asked with them.
 apps/solidcraft-cli/src/bench_agent.rs:Script::tube components=8,sqrt=1
 apps/solidcraft-cli/src/bench_assistant.rs:check components=3
 apps/solidcraft-cli/src/kernel_cases.rs:check_case components=5,powi=3,sqrt=1,triangles=3
@@ -115,6 +118,7 @@ crates/doc/src/assembly.rs:rigid components=15,normalized=1
 crates/doc/src/assembly.rs:rotation_deviation components=5
 crates/doc/src/canvas.rs:Canvas::frame_corners vector_fn=1
 crates/doc/src/canvas.rs:Document::canvas_face_cover components=4,vector_fn=3
+crates/doc/src/canvas.rs:Document::linked_canvas_face vector_fn=1
 crates/doc/src/config_certificates.rs:ExactSketchCurves::find_all_along cross=2,dot=2
 crates/doc/src/config_certificates.rs:ExactSketchCurves::find_along cross=2,dot=2
 crates/doc/src/config_certificates.rs:ExactSketchCurves::find_free_form vector_fn=2
@@ -1693,7 +1697,7 @@ crates/feature-route/src/ribbon.rs:Lay::station cross=2
 crates/feature-route/src/ribbon.rs:len3 dot=1,sqrt=1
 crates/feature-route/src/ribbon.rs:path_frames vector_fn=1
 crates/feature-route/src/ribbon.rs:roll_of cross=1,dot=3
-crates/feature-route/src/ribbon.rs:transport components=1,cross=4,dot=2,length=1
+crates/feature-route/src/ribbon.rs:transport components=1,cross=4,dot=3,length=1
 crates/feature-route/src/shape.rs:Problem::arc dot=1,normalized=5
 crates/feature-route/src/shape.rs:Problem::model dot=4
 crates/feature-route/src/shape.rs:Problem::moved cross=1,normalized=2
@@ -3393,7 +3397,7 @@ crates/ui-egui/src/dialogs_assembly.rs:joint_glyph_at distance=1
 crates/ui-egui/src/dialogs_assembly.rs:joint_glyphs normalized=2
 crates/ui-egui/src/dialogs_assembly.rs:nearest_pick triangles=1
 crates/ui-egui/src/dialogs_assembly.rs:offset_unmap components=3
-crates/ui-egui/src/dialogs_assembly.rs:overlay cross=1,dot=1,normalized=1,triangles=1
+crates/ui-egui/src/dialogs_assembly.rs:overlay components=2,cross=1,dot=1,normalized=1,triangles=1
 crates/ui-egui/src/dialogs_assembly.rs:placed_snap vector_fn=3
 crates/ui-egui/src/dialogs_assembly.rs:plan_joint_glyphs distance=2
 crates/ui-egui/src/dialogs_assembly.rs:plane_disc cross=1,normalized=1

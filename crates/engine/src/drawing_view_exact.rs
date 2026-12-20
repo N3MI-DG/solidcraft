@@ -31,8 +31,8 @@ use solidcraft_geom::{Aabb2, EPS};
 use solidcraft_kernel::hlr::{self, Drawing, HlrError, Omissions, SilhouetteCurve};
 use solidcraft_values::{Plane, Seg2, Vec2, Vec3};
 
+use super::ShownSet;
 use super::lines::{LineRequest, Piece, Source, ViewLine, Visibility, continues, flatten_paper_arc, joined_sweep, on_arc, paper_arc_fits, within};
-use super::{SectionEdges, ShownSet};
 use crate::mesh_lines::{self, Index, KeptMeshes, Placed, Scene, Stage};
 
 /// The edges the view draws of a body, in its edge order, and which of them are tangent edges.

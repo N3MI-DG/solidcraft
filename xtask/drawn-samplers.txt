@@ -72,6 +72,8 @@ crates/engine/src/cmd/motion_limits.rs:START_TOLERANCE tolerance
 crates/engine/src/cmd/motion_load_case.rs:GROUP_TOLERANCE tolerance
 crates/engine/src/cmd/motion_load_case.rs:SEAT_TOLERANCE tolerance
 crates/engine/src/cmd/motion_simulate_inputs.rs:START_TOLERANCE tolerance
+# main's Simulate Motion threshold for joints coming apart in a run (#34796) goes when scx gives the dynamics' constraint tolerance (scx row to ask, c21).
+crates/engine/src/cmd/motion_simulate_inputs.rs:TORN_TOLERANCE tolerance
 crates/engine/src/cmd/open_saved_model.rs:BASE_TOL tolerance
 crates/engine/src/cmd/point_cloud_deviation.rs:TOLERANCE tolerance
 crates/engine/src/cmd/sketch.rs:CONNECT_TOL tolerance
