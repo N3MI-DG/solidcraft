@@ -167,6 +167,10 @@ pub struct Built {
     /// What the feature says about itself when it builds without failing (a warning of its
     /// reply): the sheet metal hardware dialog shows it.
     pub warning: Option<String>,
+    /// The fillet's per-corner picks that styled no corner, by their indices in its corner
+    /// styles (the warning's place, `FailureLocation::unused_corner_picks`, decision 93): the
+    /// Fillet window lists them for a repair.
+    pub unused_corner_picks: Vec<usize>,
     /// Extent of what the preview shows (the view's depth range must cover it).
     pub bounds: Aabb3,
     /// The smallest and largest radius a fillet used when it reduced one too large for its edges
@@ -439,6 +443,8 @@ pub struct PreviewState {
     pub error_location: Option<Box<solidcraft_engine::kernel::FailureLocation>>,
     /// What the previewed feature warns of while it builds (see [`Built::warning`]).
     pub warning: Option<String>,
+    /// Its corner picks that styled no corner (see [`Built::unused_corner_picks`]).
+    pub unused_corner_picks: Vec<usize>,
     /// A preview is being computed.
     pub busy: bool,
     /// Extent of the preview scene.
@@ -718,6 +724,7 @@ impl PreviewState {
         self.error_location = None;
         self.plugin_view = None;
         self.warning = None;
+        self.unused_corner_picks.clear();
         self.applied = None;
         self.stopped = None;
         self.placed = None;
@@ -846,6 +853,7 @@ impl PreviewState {
                 self.active = true;
                 self.error = b.error;
                 self.warning = b.warning;
+                self.unused_corner_picks = b.unused_corner_picks;
                 self.applied = b.applied;
                 self.stopped = b.stopped;
                 self.placed = b.placed;
@@ -900,6 +908,7 @@ impl PreviewState {
                 self.sketches.clear();
                 self.error = Some(e);
                 self.warning = None;
+                self.unused_corner_picks.clear();
                 self.applied = None;
                 self.stopped = None;
                 self.placed = None;
@@ -960,6 +969,7 @@ impl PreviewState {
                 self.dropped_refusal = self.shown_key;
             }
             self.warning = None;
+            self.unused_corner_picks.clear();
             self.grown = None;
             // A constraint's reply says how free its part is with the inputs it was for: with other
             // picks it would describe the wrong rule, so the dialog falls back to the saved design.
@@ -1824,6 +1834,9 @@ fn compute_whole_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors, 
     // What the features warn of while they build: the sheet metal hardware dialog says so.
     let warnings: Vec<&str> = p.replies.iter().filter_map(|r| r.get("warning").and_then(Value::as_str)).filter(|w| !w.is_empty()).collect();
     b.warning = (!warnings.is_empty()).then(|| warnings.join(" "));
+    // A fillet's corner picks that styled no corner, where its warning is (decision 93).
+    b.unused_corner_picks =
+        features().find_map(|id| p.model.result(id)?.location.as_ref().map(|l| l.unused_corner_picks.clone())).unwrap_or_default();
     b.tapered = features()
         .find_map(|id| Some((id, result(id)?.tapered(id)?)))
         .map(|(id, tapers)| {
@@ -2097,6 +2110,7 @@ fn build_copies(before: &ModelState, after: &ModelState, sources: &[String], c: 
         outlines: Vec::new(),
         error: None,
         warning: None,
+        unused_corner_picks: Vec::new(),
         bounds: Aabb3::EMPTY,
         applied: None,
         tapered: Vec::new(),
@@ -2219,6 +2233,7 @@ fn build_tool(before: &ModelState, after: &ModelState, c: Colors, op: &str) -> B
         outlines: Vec::new(),
         error: None,
         warning: None,
+        unused_corner_picks: Vec::new(),
         bounds: Aabb3::EMPTY,
         applied: None,
         tapered: Vec::new(),
@@ -2755,6 +2770,7 @@ fn build_scene(
         outlines,
         error: None,
         warning: None,
+        unused_corner_picks: Vec::new(),
         bounds: Aabb3::EMPTY,
         applied: None,
         tapered: Vec::new(),
@@ -3471,6 +3487,7 @@ mod tests {
             outlines: Vec::new(),
             error: None,
             warning: None,
+            unused_corner_picks: Vec::new(),
             bounds: Aabb3::EMPTY,
             applied: None,
             tapered: Vec::new(),

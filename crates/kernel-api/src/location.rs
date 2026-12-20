@@ -29,6 +29,14 @@ pub struct FailureLocation {
     /// the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub corner: Option<CornerStyleRefusal>,
+    /// The feature's per-corner picks that styled no corner (no vertex within the pick's
+    /// tolerance, or one where no blended edge ends), by their indices in the feature's corner
+    /// styles (`corner_styles`, the kernel's `CornerStyles::at`), where that is the warning: so
+    /// the application lists them for a repair without reading a point of unknown frame (decision
+    /// 93). Exact and in no frame; left out for every other place, so a location saved without it
+    /// reads the same.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unused_corner_picks: Vec<usize>,
 }
 
 /// A corner style the user chose (Rolling ball, Setback) that the kernel cannot build at one
@@ -108,6 +116,7 @@ impl FailureLocation {
             face: self.face.as_ref().map(|f| f.mapped(&map)),
             parameter: self.parameter,
             corner: self.corner.as_ref().map(|c| CornerStyleRefusal { vertex: map(c.vertex), ..c.clone() }),
+            unused_corner_picks: self.unused_corner_picks.clone(),
         }
     }
 
@@ -120,6 +129,7 @@ impl FailureLocation {
             face: self.face.or(other.face),
             parameter: self.parameter.or(other.parameter),
             corner: self.corner.or(other.corner),
+            unused_corner_picks: if self.unused_corner_picks.is_empty() { other.unused_corner_picks } else { self.unused_corner_picks },
         }
     }
 

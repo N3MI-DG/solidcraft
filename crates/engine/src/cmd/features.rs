@@ -10688,6 +10688,42 @@ mod corner_tests {
         assert_eq!((named.name.as_str(), named.vertex, named.picks), ("explicit_turn", [0.0, 0.0, 0.0], vec![1]), "{err}");
     }
 
+    /// A corner style that styles no corner is named on the feature by its index in the fillet's
+    /// `corner_styles` (decision 93), for the Fillet window to list it with Replace and Remove:
+    /// on one body, and over two bodies blended each on its own (boxes `B` and `C`, 40 apart),
+    /// where each body is given its own part of the list and its picks are counted again in the
+    /// feature's. The list: C's top face centre (50, 10, 20), 10√2 from every vertex of C, so
+    /// unused; B's corner (0, 0, 0), Auto, used; B's top face centre (10, 10, 20), unused; C's
+    /// corner (40, 0, 0), Auto, used. Unused: 0 and 2, each said once in the warning, the one on
+    /// the body blended on another thread included.
+    #[test]
+    fn a_corner_style_that_styles_no_corner_is_named_by_its_index() {
+        let unused = |s: &Session| {
+            let id = s.doc.features.last().unwrap().id;
+            s.model.result(id).and_then(|r| r.location.as_ref()).map(|l| l.unused_corner_picks.clone()).unwrap_or_default()
+        };
+        let mut s = Session::default();
+        run(&mut s, "solid.box", &json!({"length": 20, "width": 20, "height": 20, "body_name": "B"}));
+        let styles = json!([{"vertex": [0, 0, 0], "corner": "auto"}, {"vertex": [10, 10, 20], "corner": "setback"}]);
+        let reply = run(&mut s, "solid.fillet", &json!({"edges": two(), "radius": 4, "corner_styles": styles}));
+        assert_eq!(reply.to_string().matches("no rounded edge ends").count(), 1, "{reply}");
+        assert_eq!(unused(&s), vec![1]);
+
+        let mut s = Session::default();
+        run(&mut s, "solid.box", &json!({"length": 20, "width": 20, "height": 20, "body_name": "B"}));
+        run(&mut s, "solid.box", &json!({"corner": [40, 0, 0], "length": 20, "width": 20, "height": 20, "body_name": "C"}));
+        let styles = json!([
+            {"vertex": [50, 10, 20], "corner": "setback"},
+            {"vertex": [0, 0, 0], "corner": "auto"},
+            {"vertex": [10, 10, 20], "corner": "rolling_ball"},
+            {"vertex": [40, 0, 0], "corner": "auto"}
+        ]);
+        let both = json!({"edges": [[10, 0, 0], [0, 10, 0], [50, 0, 0], [40, 10, 0]], "radius": 4, "corner_styles": styles});
+        let reply = run(&mut s, "solid.fillet", &both);
+        assert_eq!(reply.to_string().matches("no rounded edge ends").count(), 2, "{reply}");
+        assert_eq!(unused(&s), vec![0, 2]);
+    }
+
     /// A corner style picked exactly as near a vertex of one body as of another (t2, PF5526 (b)):
     /// boxes `B` and `C` touching along an upright edge, so B's corner (20, 0, 0) is C's corner
     /// too, each with its two bottom edges there rounded, and a Setback picked at that point. The

@@ -144,6 +144,7 @@ impl From<Site> for Placed {
             face: site.face.map(entity),
             parameter: site.parameter,
             corner: None,
+            unused_corner_picks: Vec::new(),
         };
         let body = site.body.filter(|_| at.edge.is_some() || at.face.is_some());
         Placed { at, body }

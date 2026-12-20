@@ -366,14 +366,15 @@ fn styled_corners(body: &Body, blended: &[EdgeId], corners: &crate::CornerStyles
     let ends = |e: &EdgeId| brep.edge(*e).map(|x| x.ends()).into_iter().flatten();
     let reach = pick_tolerance(body);
     let mut picked: Vec<scx_blend::CornerAt> = Vec::with_capacity(corners.at.len());
-    for (p, style) in &corners.at {
+    for (i, (p, style)) in corners.at.iter().enumerate() {
         match nearest_vertex(brep, reach, *p).filter(|v| blended.iter().flat_map(ends).any(|w| w == *v)) {
             Some(vertex) => picked.push(scx_blend::CornerAt { vertex, corner: corner_choice(*style) }),
             None => {
-                let at = crate::validation::warned_at(
-                    format!(" at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z),
-                    crate::failure::location::Site::at([p.x, p.y, p.z]),
-                );
+                // The warning's place names the pick by its index too, for the Fillet window to
+                // list it for a repair (decision 93).
+                let mut place = crate::FailureLocation::from(crate::failure::location::Site::at([p.x, p.y, p.z]));
+                place.unused_corner_picks = vec![i];
+                let at = crate::validation::warned_at(format!(" at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), place);
                 crate::validation::notice(format!("the corner style{at} is at a corner where no rounded edge ends, so it was not used"));
             }
         }

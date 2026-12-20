@@ -300,6 +300,91 @@ pub(crate) fn corner_set_auto(extra: &mut serde_json::Map<String, Value>, vertex
     }
 }
 
+/// The fillet's own corner styles that styled no corner in its preview (decision 93): each named
+/// by its place in the list, with its style, and offered Replace (pick the corner it is for) and
+/// Remove. Read from the preview's warning place by index, never from a point: a saved point may
+/// be in another frame and off the part, so none is marked in the view. While one waits for its
+/// corner, a line says so; Esc gives up ([`Dialog::cancel_pending_places`]).
+fn fillet_unused_corner_rows(
+    app: &mut SolveApp,
+    host: &mut impl ToolBody,
+    extra: &mut serde_json::Map<String, Value>,
+    repick: &mut Option<usize>,
+    saved_unused: &mut Vec<usize>,
+) {
+    let count = extra.get("corner_styles").and_then(Value::as_array).map_or(0, Vec::len);
+    if repick.is_some_and(|i| i >= count) {
+        *repick = None;
+    }
+    if let Some(i) = *repick {
+        let text = tr!("ui.fillet_unused_corner_pick", n = &(i + 1).to_string());
+        render(host, [Field::hint("fi_corner_repick", &text)]);
+    }
+    // The preview's own list where it names one, else the edited fillet's as last built.
+    let named = if app.preview.unused_corner_picks.is_empty() { &*saved_unused } else { &app.preview.unused_corner_picks };
+    let unused: Vec<usize> = named.iter().copied().filter(|i| *i < count && Some(*i) != *repick).collect();
+    if unused.is_empty() || app.preview.error.is_some() {
+        return;
+    }
+    let style = |i: usize| {
+        let named = extra.get("corner_styles").and_then(|l| l.get(i)).and_then(|c| c.get("corner")).and_then(Value::as_str).unwrap_or("auto");
+        let id = match named {
+            "setback" => "ui.fillet_corner_style_setback",
+            "rolling_ball" => "ui.fillet_corner_style_rolling_ball",
+            _ => "ui.fillet_corner_style_auto",
+        };
+        solidcraft_ui_text::tr_by_id(id).to_string()
+    };
+    let rows: Vec<(usize, String, [String; 3])> = unused
+        .iter()
+        .map(|&i| {
+            let text = tr!("ui.fillet_unused_corner", n = &(i + 1).to_string(), count = &count.to_string(), style = &style(i)).to_string();
+            (i, text, [format!("fi_unused_corner_{i}"), format!("dialog:fi_replace_corner_{i}"), format!("dialog:fi_remove_corner_{i}")])
+        })
+        .collect();
+    let tip = tr!("ui.fillet_unused_corner_tip");
+    let (replace_label, remove_label) = (tr!("ui.fillet_unused_corner_replace"), tr!("ui.fillet_unused_corner_remove"));
+    let mut chosen: Option<(usize, bool)> = None;
+    for (i, text, [line, replace, remove]) in &rows {
+        let (mut replace_now, mut remove_now) = (false, false);
+        render(
+            host,
+            [
+                Field::warning(line, text).with_help(tip),
+                Field::action(&replace[7..], replace_label, true, &mut replace_now).target(replace),
+                Field::action(&remove[7..], remove_label, true, &mut remove_now).target(remove),
+            ],
+        );
+        if replace_now {
+            chosen = Some((*i, true));
+        } else if remove_now {
+            chosen = Some((*i, false));
+        }
+    }
+    match chosen {
+        Some((i, true)) => *repick = Some(i),
+        Some((i, false)) => {
+            corner_style_remove(extra, i);
+            // The lists count the styles after it one place on until the preview runs again.
+            let shift = |l: &[usize]| -> Vec<usize> { l.iter().filter(|j| **j != i).map(|j| if *j > i { j - 1 } else { *j }).collect() };
+            app.preview.unused_corner_picks = shift(&app.preview.unused_corner_picks);
+            *saved_unused = shift(saved_unused);
+        }
+        None => {}
+    }
+}
+
+/// Removes the fillet's corner style at `i` from `extra`, and the list where none is left.
+pub(crate) fn corner_style_remove(extra: &mut serde_json::Map<String, Value>, i: usize) {
+    let Some(list) = extra.get_mut("corner_styles").and_then(Value::as_array_mut) else { return };
+    if i < list.len() {
+        list.remove(i);
+    }
+    if list.is_empty() {
+        extra.remove("corner_styles");
+    }
+}
+
 /// Whether the fillet `extra` asks a corner style other than Auto for its tangent corners, or
 /// keeps corners with a style of their own (saved and reopened).
 fn fillet_corner_styled(extra: &serde_json::Map<String, Value>) -> bool {
@@ -1437,6 +1522,7 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
             if !*chamfer && rtype == 0 {
                 fillet_fit_rows(app, host, &mut d.extra);
                 enter |= fillet_corner_rows(host, &app.session, &mut d.extra, &d.inputs, radius, setback);
+                fillet_unused_corner_rows(app, host, &mut d.extra, &mut d.corner_repick, &mut d.corner_unused);
                 fillet_turn_row(host, &mut d.extra);
             }
             if *chamfer && *ctype == 1 {
@@ -4638,6 +4724,257 @@ mod tests {
             FeatureKind::Fillet { corner_styles, .. } => assert!(corner_styles.is_empty(), "{corner_styles:?}"),
             other => panic!("{other:?}"),
         }
+    }
+
+    /// Lets a dialog's preview settle.
+    fn settle_preview(h: &mut Harness) {
+        let began = std::time::Instant::now();
+        h.frames(2);
+        while h.app.preview.busy {
+            h.frame();
+            assert!(began.elapsed() < std::time::Duration::from_secs(300), "the preview never settled");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        h.frames(3);
+    }
+
+    /// A component `Part` holding a 20 mm box `B` at its origin, filleted by 4 on `edges` (or by
+    /// `faces`) with `styles` while the part is at home, the part then placed by `place`: a saved
+    /// corner style as a version before decision 93's mapping wrote it on a moved part, its
+    /// point as given. The fillet's id.
+    fn placed_fillet(h: &mut Harness, picks: Value, styles: Value, place: Value) -> u64 {
+        h.app.run("component.create", json!({"name": "Part", "grounded": false})).unwrap();
+        h.app.run("solid.box", json!({"length": 20, "width": 20, "height": 20, "body_name": "B"})).unwrap();
+        let mut p = json!({"radius": 4, "corner_styles": styles});
+        for (k, v) in picks.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        h.app.run("solid.fillet", p).unwrap();
+        let id = h.app.session.doc.features.last().unwrap().id;
+        let mut place = place;
+        place["occurrence"] = json!("Part:1");
+        h.app.run("occurrence.move", place).unwrap();
+        id
+    }
+
+    /// The fillet's saved corner styles: each point (in its body's frame) and style.
+    fn saved_styles(h: &Harness, id: u64) -> Vec<([f64; 3], solidcraft_engine::doc::CornerStyle)> {
+        match &h.app.session.doc.feature(id).unwrap().kind {
+            FeatureKind::Fillet { corner_styles, .. } => {
+                corner_styles.iter().map(|c| ([c.vertex.0.x, c.vertex.0.y, c.vertex.0.z], c.corner)).collect()
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The design saved and opened again.
+    fn reopen(h: &mut Harness) {
+        let bytes = solidcraft_engine::io::write_design_container(&h.app.session.doc).unwrap();
+        h.app.session = solidcraft_engine::Session::new(solidcraft_engine::io::read_design(&bytes).unwrap());
+        h.frames(2);
+    }
+
+    /// The unused corner picks the feature's own result names.
+    fn unused_on_feature(h: &Harness, id: u64) -> Vec<usize> {
+        h.app.session.model.result(id).and_then(|r| r.location.as_ref()).map(|l| l.unused_corner_picks.clone()).unwrap_or_default()
+    }
+
+    /// Edit Fillet opened on `id` with its preview settled: the corner styles as the dialog
+    /// shows them (each its point in the world and its body) and the preview's unused picks.
+    fn open_edit(h: &mut Harness, id: u64) -> (Vec<([f64; 3], String)>, Vec<usize>) {
+        h.app.edit_feature(id);
+        settle_preview(h);
+        let d = h.app.dialog.as_ref().unwrap();
+        let shown = d
+            .extra
+            .get("corner_styles")
+            .and_then(Value::as_array)
+            .map(|l| {
+                l.iter()
+                    .map(|c| {
+                        let v = &c["vertex"];
+                        ([0, 1, 2].map(|k| v[k].as_f64().unwrap()), c["body"].as_str().unwrap_or("").to_string())
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let unused = if h.app.preview.unused_corner_picks.is_empty() { d.corner_unused.clone() } else { h.app.preview.unused_corner_picks.clone() };
+        (shown, unused)
+    }
+
+    /// OK on the open Edit Fillet.
+    fn ok_edit(h: &mut Harness) {
+        let d = h.app.dialog.as_ref().unwrap();
+        for (command, params) in apply_commands(&h.app, d).unwrap() {
+            crate::dialogs::roll_marker(&mut h.app, None).unwrap();
+            h.app.run(&command, params).unwrap();
+        }
+        h.app.dialog = None;
+    }
+
+    fn near3(a: [f64; 3], b: [f64; 3]) -> bool {
+        a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-6)
+    }
+
+    /// A corner style saved in the world on a moved part by a version before decision 93's mapping
+    /// (t2 1220zzKU): a Setback at (50, 0, 0), meant for the box's corner (0, 0, 0) shown there,
+    /// written as given, on the part then at home and moved 50 along X. Opening the design leaves
+    /// it as saved and it rebuilds as saved: it styles no corner (it is 50 from every vertex of
+    /// the box), the feature says so and names it by its index 0. Edit Fillet shows it where the
+    /// part puts its saved point, (100, 0, 0), naming its body, lists it with Replace and Remove,
+    /// and OK unchanged saves it as it was.
+    #[test]
+    fn a_saved_world_pick_on_a_moved_part_opens_and_edits_unchanged() {
+        use solidcraft_engine::doc::CornerStyle;
+        let mut h = Harness::new();
+        let id = placed_fillet(
+            &mut h,
+            json!({"edges": [[10, 0, 0], [0, 10, 0]]}),
+            json!([{"vertex": [50, 0, 0], "corner": "setback"}]),
+            json!({"translate": [50, 0, 0]}),
+        );
+        let saved = vec![([50.0, 0.0, 0.0], CornerStyle::Setback)];
+        assert_eq!(saved_styles(&h, id), saved);
+        reopen(&mut h);
+        assert_eq!(saved_styles(&h, id), saved, "opening leaves the pick as saved");
+        let warning = h.app.session.model.result(id).and_then(|r| r.warning.clone()).unwrap_or_default();
+        assert!(warning.contains("no rounded edge ends"), "it rebuilds as saved, unused: {warning}");
+        assert_eq!(unused_on_feature(&h, id), vec![0]);
+        let (shown, unused) = open_edit(&mut h, id);
+        assert_eq!(shown.len(), 1);
+        assert!(near3(shown[0].0, [100.0, 0.0, 0.0]) && !shown[0].1.is_empty(), "{shown:?}");
+        assert_eq!(unused, vec![0], "the preview names it");
+        assert!(scenario::handle_at("dialog:fi_replace_corner_0").is_some(), "Replace is offered");
+        assert!(scenario::handle_at("dialog:fi_remove_corner_0").is_some(), "Remove is offered");
+        ok_edit(&mut h);
+        assert_eq!(saved_styles(&h, id), saved, "an unchanged edit keeps it");
+    }
+
+    /// t2's ambiguous box (1220zzKU): a 20 mm box moved +20 along X with a Setback saved at
+    /// (20, 0, 0), where two rounded bottom edges turn, as at (0, 0, 0). The saved point could be
+    /// a local pick of the far corner or a world pick of the near one; the loader cannot tell, so
+    /// it does not move it: opened, it is still (20, 0, 0), styles the far corner (no unused
+    /// pick), and the body is the one built at home. Edit Fillet shows it at (40, 0, 0), where the
+    /// part shows its far corner, and OK unchanged saves (20, 0, 0).
+    #[test]
+    fn an_ambiguous_saved_pick_is_not_moved_by_opening_or_editing() {
+        use solidcraft_engine::doc::CornerStyle;
+        let mut h = Harness::new();
+        let id = placed_fillet(
+            &mut h,
+            json!({"edges": [[10, 0, 0], [0, 10, 0], [20, 10, 0]]}),
+            json!([{"vertex": [20, 0, 0], "corner": "setback"}]),
+            json!({"translate": [20, 0, 0]}),
+        );
+        let volume = |h: &mut Harness| h.app.run("inspect.measure", json!({})).unwrap()["total"]["volume_mm3"].as_f64().unwrap();
+        let built = volume(&mut h);
+        let saved = vec![([20.0, 0.0, 0.0], CornerStyle::Setback)];
+        reopen(&mut h);
+        assert_eq!(saved_styles(&h, id), saved, "opening leaves the pick as saved");
+        assert!(unused_on_feature(&h, id).is_empty());
+        assert!((volume(&mut h) - built).abs() < 1e-9 * built, "the body built as saved");
+        let (shown, unused) = open_edit(&mut h, id);
+        assert!(near3(shown[0].0, [40.0, 0.0, 0.0]), "{shown:?}");
+        assert!(unused.is_empty(), "{unused:?}");
+        ok_edit(&mut h);
+        assert_eq!(saved_styles(&h, id), saved, "an unchanged edit keeps it");
+    }
+
+    /// A rotated placement: the part turned 90° about the upright line through (50, 0, 0), so a
+    /// point (x, y, z) of the box is shown at (50 - y, x - 50, z). A Setback saved at the far
+    /// corner (20, 0, 0) shows at (50, -30, 0), and OK unchanged keeps it. A Setback saved in the
+    /// world before decision 93's mapping, at (50, -50, 0) where the part shows its corner
+    /// (0, 0, 0), styles no corner and is listed; Replace, then a click on that corner where it is
+    /// shown, converts the displayed point into the body's frame: (0, 0, 0) is saved and styles
+    /// that corner, nothing unused.
+    #[test]
+    fn a_rotated_part_keeps_its_saved_pick_and_replace_converts_the_shown_corner() {
+        use solidcraft_engine::doc::CornerStyle;
+        let turn = json!({"axis": [0, 0, 1], "angle": "90 deg", "origin": [50, 0, 0]});
+        let edges = json!({"edges": [[10, 0, 0], [0, 10, 0], [20, 10, 0]]});
+        let mut h = Harness::new();
+        let id = placed_fillet(&mut h, edges.clone(), json!([{"vertex": [20, 0, 0], "corner": "setback"}]), turn.clone());
+        let (shown, unused) = open_edit(&mut h, id);
+        assert!(near3(shown[0].0, [50.0, -30.0, 0.0]), "{shown:?}");
+        assert!(unused.is_empty(), "{unused:?}");
+        ok_edit(&mut h);
+        // Through the turn and back: the same point to rounding (4e-15 here).
+        let saved = saved_styles(&h, id);
+        assert!(saved.len() == 1 && near3(saved[0].0, [20.0, 0.0, 0.0]) && saved[0].1 == CornerStyle::Setback, "{saved:?}");
+
+        let mut h = Harness::new();
+        let id = placed_fillet(&mut h, edges, json!([{"vertex": [50, -50, 0], "corner": "setback"}]), turn);
+        let (shown, unused) = open_edit(&mut h, id);
+        assert_eq!(unused, vec![0], "{shown:?}");
+        let body = shown[0].1.clone();
+        let d = h.app.dialog.as_mut().unwrap();
+        d.corner_repick = Some(0);
+        let hit = crate::viewport::Hit::Vertex { body: body.clone(), point: Vec3::new(50.0, -50.0, 0.0) };
+        let sel = d.candidate_on(&h.app.session, &hit, None).expect("a corner is taken while Replace waits");
+        let edge = crate::viewport::Hit::Edge { body: body.clone(), index: 0, mid: Vec3::new(50.0, -40.0, 0.0), point: Vec3::new(50.0, -40.0, 0.0) };
+        assert!(d.candidate_on(&h.app.session, &edge, None).is_none(), "only a corner is taken");
+        h.app.dialog.as_mut().unwrap().pick(&h.app.session, sel);
+        let d = h.app.dialog.as_ref().unwrap();
+        assert!(d.corner_repick.is_none());
+        assert_eq!(d.extra["corner_styles"], json!([{"vertex": [50.0, -50.0, 0.0], "corner": "setback", "body": body}]));
+        settle_preview(&mut h);
+        let d = h.app.dialog.as_ref().unwrap();
+        assert!(h.app.preview.unused_corner_picks.is_empty() && d.corner_unused.is_empty(), "the replaced pick styles its corner");
+        ok_edit(&mut h);
+        let saved = saved_styles(&h, id);
+        assert!(saved.len() == 1 && near3(saved[0].0, [0.0, 0.0, 0.0]) && saved[0].1 == CornerStyle::Setback, "{saved:?}");
+        assert!(unused_on_feature(&h, id).is_empty());
+    }
+
+    /// A fillet by faces on a moved part (no edge picked): its saved corner styles are shown where
+    /// the part shows them, as an edge-picked fillet's are, and OK unchanged keeps them. Before,
+    /// the dialog placed them by its first picked edge, so with none they were shown as saved,
+    /// (20, 20, 20) rather than (70, 20, 20), and OK took that point into the part's frame,
+    /// saving (-30, 20, 20). Remove takes the listed unused pick out.
+    #[test]
+    fn a_fillet_by_faces_on_a_moved_part_keeps_its_saved_picks() {
+        use solidcraft_engine::doc::CornerStyle;
+        let mut h = Harness::new();
+        let styles = json!([{"vertex": [20, 20, 20], "corner": "setback"}, {"vertex": [10, 10, 10], "corner": "rolling_ball"}]);
+        let id = placed_fillet(&mut h, json!({"faces": [[10, 10, 20]]}), styles, json!({"translate": [50, 0, 0]}));
+        let (shown, unused) = open_edit(&mut h, id);
+        assert!(near3(shown[0].0, [70.0, 20.0, 20.0]) && near3(shown[1].0, [60.0, 10.0, 10.0]), "{shown:?}");
+        assert_eq!(unused, vec![1], "the box's centre is at no corner");
+        let d = h.app.dialog.as_mut().unwrap();
+        corner_style_remove(&mut d.extra, 1);
+        d.corner_unused.clear();
+        ok_edit(&mut h);
+        assert_eq!(saved_styles(&h, id), vec![([20.0, 20.0, 20.0], CornerStyle::Setback)]);
+        assert!(unused_on_feature(&h, id).is_empty());
+    }
+
+    /// Saved corner styles on two bodies, one fillet over both (`B` and `C`, 40 apart, in a part
+    /// moved +50 along X): each is shown on its own body, where the part shows it, naming that
+    /// body; OK says the window edits a fillet of one body, saving nothing. A fillet over bodies of two parts placed differently is
+    /// refused by the command ("round each body in a command of its own"), so every body of one
+    /// fillet shares its placement.
+    #[test]
+    fn saved_picks_on_two_bodies_are_each_shown_on_their_own() {
+        let mut h = Harness::new();
+        h.app.run("component.create", json!({"name": "Part", "grounded": false})).unwrap();
+        h.app.run("solid.box", json!({"length": 20, "width": 20, "height": 20, "body_name": "B"})).unwrap();
+        h.app.run("solid.box", json!({"corner": [40, 0, 0], "length": 20, "width": 20, "height": 20, "body_name": "C"})).unwrap();
+        h.app.run("occurrence.move", json!({"occurrence": "Part:1", "translate": [50, 0, 0]})).unwrap();
+        let styles = json!([{"vertex": [90, 0, 0], "corner": "auto"}, {"vertex": [50, 0, 0], "corner": "auto"}]);
+        let both = json!({"edges": [[60, 0, 0], [50, 10, 0], [100, 0, 0], [90, 10, 0]], "radius": 4, "corner_styles": styles});
+        h.app.run("solid.fillet", both).unwrap();
+        let id = h.app.session.doc.features.last().unwrap().id;
+        let saved = saved_styles(&h, id);
+        assert!(near3(saved[0].0, [40.0, 0.0, 0.0]) && near3(saved[1].0, [0.0, 0.0, 0.0]), "{saved:?}");
+        assert!(unused_on_feature(&h, id).is_empty());
+        let (shown, unused) = open_edit(&mut h, id);
+        assert!(unused.is_empty(), "{unused:?}");
+        assert!(near3(shown[0].0, [90.0, 0.0, 0.0]) && near3(shown[1].0, [50.0, 0.0, 0.0]), "{shown:?}");
+        assert_ne!(shown[0].1, shown[1].1, "each names its own body: {shown:?}");
+        // The window edits a fillet of one body only: OK says so, and nothing is saved.
+        let refused = apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap_err();
+        assert!(refused.contains("one body"), "{refused}");
+        assert_eq!(saved_styles(&h, id), saved);
     }
 
     /// A corner style refused at one corner (Brett D85, decision 93): an r 3 round asked as a

@@ -1088,6 +1088,7 @@ pub use validation::validating_recorded;
 pub use validation::warned_at;
 pub use validation::warning_at;
 pub use validation::{Checked, NotChecked};
+pub use validation::{FeatureNotes, noted, renote};
 pub use validation::{full_check_findings, with_full_check};
 pub use validity::Validity;
 pub use validity::validity;

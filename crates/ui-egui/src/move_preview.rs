@@ -406,6 +406,7 @@ impl MovePreview {
             outlines: Vec::new(),
             error: None,
             warning: None,
+            unused_corner_picks: Vec::new(),
             bounds,
             layer,
             joints: Vec::new(),
