@@ -39823,7 +39823,7 @@ mod chain_tests {
         let warning = build(socket, bevel).0.unwrap_or_default();
         assert!(warning.starts_with(&format!("{others} {it} still sharp")), "{warning}");
         assert!(warning.contains("tangent_chain: false chamfers only the picked edges") && warning.contains("in another chamfer"), "{warning}");
-        assert!(warning.contains("; a point on each: ("), "{warning}");
+        assert!(warning.contains(if others == 1 { "; a point on it: (" } else { "; a point on each: (" }), "{warning}");
         let ball = (Vec3::new(20.0, 20.0, 10.0), Operation::Join);
         let (warning, added) = build(ball, fillet(Vec3::new(20.0 + 3.0 * FRAC_1_SQRT_2, 20.0 + 3.0 * FRAC_1_SQRT_2, 10.0), "0.5", false));
         assert_eq!(warning, None);
