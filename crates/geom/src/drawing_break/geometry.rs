@@ -250,8 +250,7 @@ impl BreakMap {
         let (Some(paper_a), Some(paper_b)) = (self.to_paper(a)?, self.to_paper(b)?) else {
             return Ok(false);
         };
-        let (Some(model), Some(paper)) = ((b - a).normalized(), (paper_b - paper_a).normalized())
-        else {
+        let (Some(model), Some(paper)) = ((b - a).normalized(), (paper_b - paper_a).normalized()) else {
             return Ok(false);
         };
         Ok(model.dot(paper) > 0.0 && model.cross(paper).abs() <= DIRECTION_TOLERANCE)

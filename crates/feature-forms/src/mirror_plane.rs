@@ -101,19 +101,12 @@ impl CircularAxis {
     pub fn new(point: Vec3, direction: Vec3, sectors: usize) -> Option<Self> {
         let direction = direction.normalized()?;
         let point = point - direction * direction.dot(point);
-        ((2..=MAX_SECTORS).contains(&sectors) && point.is_finite()).then_some(Self {
-            point,
-            direction,
-            sectors,
-        })
+        ((2..=MAX_SECTORS).contains(&sectors) && point.is_finite()).then_some(Self { point, direction, sectors })
     }
     /// The parallel axis through `point`, with as many sectors.
     #[must_use]
     pub fn at(&self, point: Vec3) -> Self {
-        Self {
-            point: point - self.direction * self.direction.dot(point),
-            ..*self
-        }
+        Self { point: point - self.direction * self.direction.dot(point), ..*self }
     }
     /// The axis point nearest the origin.
     #[must_use]
@@ -238,10 +231,7 @@ impl SymmetryMap {
     pub fn mapped(&self, map: impl Fn(Vec3) -> Vec3) -> Option<Self> {
         match self {
             Self::Mirror(plane) => plane.mapped(map).map(Self::Mirror),
-            Self::Circular(axis) => {
-                CircularAxis::new(map(axis.point), map(axis.direction), axis.sectors)
-                    .map(Self::Circular)
-            }
+            Self::Circular(axis) => CircularAxis::new(map(axis.point), map(axis.direction), axis.sectors).map(Self::Circular),
         }
     }
 }
@@ -283,65 +273,32 @@ mod tests {
     /// Quarter turns about the line x = 5, y = 0.
     #[test]
     fn a_circular_axis_turns_and_projects() {
-        let axis =
-            CircularAxis::new(Vec3::new(5.0, 0.0, 7.0), Vec3::new(0.0, 0.0, 2.0), 4).unwrap();
-        assert_eq!(
-            (axis.point(), axis.direction(), axis.sectors()),
-            (Vec3::new(5.0, 0.0, 0.0), Vec3::Z, 4)
-        );
+        let axis = CircularAxis::new(Vec3::new(5.0, 0.0, 7.0), Vec3::new(0.0, 0.0, 2.0), 4).unwrap();
+        assert_eq!((axis.point(), axis.direction(), axis.sectors()), (Vec3::new(5.0, 0.0, 0.0), Vec3::Z, 4));
         let map = SymmetryMap::Circular(axis);
         let p = Vec3::new(6.0, 0.0, 1.0);
-        for (steps, turned) in [
-            (1, Vec3::new(5.0, 1.0, 1.0)),
-            (2, Vec3::new(4.0, 0.0, 1.0)),
-            (7, Vec3::new(5.0, -1.0, 1.0)),
-        ] {
+        for (steps, turned) in [(1, Vec3::new(5.0, 1.0, 1.0)), (2, Vec3::new(4.0, 0.0, 1.0)), (7, Vec3::new(5.0, -1.0, 1.0))] {
             assert!(map.point(p, steps).dist(turned) < 1e-14, "{steps}");
         }
         assert_eq!((map.order(), map.point(p, 4)), (4, p));
         // (5, 1, 1) is one step on from p, (4, 0, 4) is two steps on from (6, 0, 4).
-        let mean = map
-            .mean([(1, Vec3::new(5.0, 1.0, 1.0)), (2, Vec3::new(4.0, 0.0, 4.0))])
-            .unwrap();
+        let mean = map.mean([(1, Vec3::new(5.0, 1.0, 1.0)), (2, Vec3::new(4.0, 0.0, 4.0))]).unwrap();
         assert!(mean.dist(Vec3::new(6.0, 0.0, 2.5)) < 1e-14);
         assert_eq!(map.mean([]), None);
-        assert!(
-            map.vector(Vec3::new(1.0, 0.0, 3.0), 3)
-                .dist(Vec3::new(0.0, -1.0, 3.0))
-                < 1e-14
-        );
+        assert!(map.vector(Vec3::new(1.0, 0.0, 3.0), 3).dist(Vec3::new(0.0, -1.0, 3.0)) < 1e-14);
         let q = Vec3::new(8.0, 4.0, -2.0);
-        assert_eq!(
-            (map.project(q), map.distance(q)),
-            (Vec3::new(5.0, 0.0, -2.0), 5.0)
-        );
-        assert_eq!(
-            (map.along(q), map.along(Vec3::X)),
-            (Some(Vec3::new(0.0, 0.0, -2.0)), None)
-        );
+        assert_eq!((map.project(q), map.distance(q)), (Vec3::new(5.0, 0.0, -2.0), 5.0));
+        assert_eq!((map.along(q), map.along(Vec3::X)), (Some(Vec3::new(0.0, 0.0, -2.0)), None));
         let beside = CircularAxis::new(q, Vec3::Z, 4).unwrap();
         assert_eq!(axis.at(q), beside);
         let quarter = (axis.angle(map.point(p, 1)) - axis.angle(p)).rem_euclid(TAU);
         assert!((quarter - TAU / 4.0).abs() < 1e-14);
-        for (point, direction, sectors) in [
-            (Vec3::ZERO, Vec3::Z, 1),
-            (Vec3::ZERO, Vec3::Z, 65),
-            (Vec3::ZERO, Vec3::ZERO, 4),
-        ] {
+        for (point, direction, sectors) in [(Vec3::ZERO, Vec3::Z, 1), (Vec3::ZERO, Vec3::Z, 65), (Vec3::ZERO, Vec3::ZERO, 4)] {
             assert_eq!(CircularAxis::new(point, direction, sectors), None);
         }
-        assert_eq!(
-            CircularAxis::new(Vec3::new(f64::NAN, 0.0, 0.0), Vec3::Z, 4),
-            None
-        );
+        assert_eq!(CircularAxis::new(Vec3::new(f64::NAN, 0.0, 0.0), Vec3::Z, 4), None);
         let doubled = CircularAxis::new(Vec3::X * 10.0, Vec3::Z, 4).map(SymmetryMap::Circular);
-        assert_eq!(
-            (
-                map.mapped(|v| v * 2.0),
-                map.mapped(|v| Vec3::new(v.x, v.y, 0.0))
-            ),
-            (doubled, None)
-        );
+        assert_eq!((map.mapped(|v| v * 2.0), map.mapped(|v| Vec3::new(v.x, v.y, 0.0))), (doubled, None));
     }
 
     /// x = 2: a mirror returns after two steps, for points and displacements.
@@ -349,21 +306,9 @@ mod tests {
     fn a_mirror_is_a_map_of_order_two() {
         let plane = MirrorPlane::new(Vec3::X, 2.0).unwrap();
         let (map, p) = (SymmetryMap::Mirror(plane), Vec3::new(5.0, 1.0, 0.0));
-        assert_eq!(
-            (map.order(), map.distance(p), map.project(p)),
-            (2, 3.0, Vec3::new(2.0, 1.0, 0.0))
-        );
-        assert_eq!(
-            (map.point(p, 1), map.point(p, 2)),
-            (Vec3::new(-1.0, 1.0, 0.0), p)
-        );
-        assert_eq!(
-            (map.vector(p, 3), map.vector(p, 4)),
-            (Vec3::new(-5.0, 1.0, 0.0), p)
-        );
-        assert_eq!(
-            map.mapped(|v| v * 2.0),
-            MirrorPlane::new(Vec3::X, 4.0).map(SymmetryMap::Mirror)
-        );
+        assert_eq!((map.order(), map.distance(p), map.project(p)), (2, 3.0, Vec3::new(2.0, 1.0, 0.0)));
+        assert_eq!((map.point(p, 1), map.point(p, 2)), (Vec3::new(-1.0, 1.0, 0.0), p));
+        assert_eq!((map.vector(p, 3), map.vector(p, 4)), (Vec3::new(-5.0, 1.0, 0.0), p));
+        assert_eq!(map.mapped(|v| v * 2.0), MirrorPlane::new(Vec3::X, 4.0).map(SymmetryMap::Mirror));
     }
 }

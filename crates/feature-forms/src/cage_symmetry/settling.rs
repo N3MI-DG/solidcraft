@@ -2,8 +2,8 @@
 use std::f64::consts::{PI, TAU};
 
 use super::Cage;
-use super::pairing::Pairing;
 use super::around;
+use super::pairing::Pairing;
 use crate::mirror_plane::SymmetryMap;
 use solidcraft_math::Ring;
 use solidcraft_math::Vec3Geom;
@@ -41,27 +41,18 @@ pub(super) fn group(partners: &[usize], first: usize) -> impl Iterator<Item = us
 
 /// All groups, each once from its first control on.
 pub(super) fn groups(partners: &[usize]) -> impl Iterator<Item = Vec<usize>> + '_ {
-    (0..partners.len())
-        .filter(|&first| group(partners, first).all(|v| v >= first))
-        .map(|first| group(partners, first).collect())
+    (0..partners.len()).filter(|&first| group(partners, first).all(|v| v >= first)).map(|first| group(partners, first).collect())
 }
 
 /// The symmetric positions. A control on the plane or axis is projected onto it, any other group
 /// goes to the mean of its `kept` copies. If that lies on the wrong side of the plane, or on the axis,
 /// the kept copy has strayed; it is placed by its neighbours instead. An error counts the groups
 /// that could not be placed, or all that strayed when the cage folds there.
-pub(super) fn settled(
-    cage: Cage<'_>,
-    map: &SymmetryMap,
-    pairing: &Pairing,
-    kept: &[bool],
-) -> Result<Vec<Vec3>, Unsettled> {
+pub(super) fn settled(cage: Cage<'_>, map: &SymmetryMap, pairing: &Pairing, kept: &[bool]) -> Result<Vec<Vec3>, Unsettled> {
     let order = map.order();
     let position = |v: usize| cage.points.get(v).copied().unwrap_or(Vec3::ZERO);
     let placed = |v: usize, p: Vec3| match map {
-        SymmetryMap::Mirror(plane) if pairing.upper.get(v) == Some(&true) => {
-            plane.height(p) > APART
-        }
+        SymmetryMap::Mirror(plane) if pairing.upper.get(v) == Some(&true) => plane.height(p) > APART,
         SymmetryMap::Mirror(plane) => plane.height(p) < -APART,
         SymmetryMap::Circular(_) => map.distance(p) > APART,
     };
@@ -73,9 +64,7 @@ pub(super) fn settled(
         let cycle = group.iter().copied().cycle().skip(first.unwrap_or(0));
         let group: Vec<usize> = cycle.take(group.len()).collect();
         let copies = group.iter().map(|&v| position(v)).enumerate();
-        let copies = copies
-            .zip(&group)
-            .filter(|(_, v)| kept.get(**v) == Some(&true));
+        let copies = copies.zip(&group).filter(|(_, v)| kept.get(**v) == Some(&true));
         match (group.as_slice(), map.mean(copies.map(|(copy, _)| copy))) {
             (&[v], _) => spread(&mut out, map, &group, map.project(position(v))),
             (&[v, ..], Some(p)) if placed(v, p) => spread(&mut out, map, &group, p),
@@ -100,9 +89,7 @@ pub(super) fn settled(
         }
     }
     let placed = out.into_iter().enumerate();
-    let points: Vec<Vec3> = placed
-        .map(|(v, p)| p.unwrap_or_else(|| position(v)))
-        .collect();
+    let points: Vec<Vec3> = placed.map(|(v, p)| p.unwrap_or_else(|| position(v))).collect();
     if strayed > 0 && folded(cage, map, &pairing.partners, &points) {
         return Err(Unsettled::Folds(strayed));
     }
@@ -121,14 +108,7 @@ fn spread(out: &mut [Option<Vec3>], map: &SymmetryMap, group: &[usize], p: Vec3)
 /// Where copy `k` of a group puts its first control: carried back, and moved as the carried-back
 /// copies of the neighbours have to move to where those are settled. Of their moves the one nearest
 /// to all others counts, so one neighbour that was pulled away does not.
-fn beside(
-    out: &[Option<Vec3>],
-    map: &SymmetryMap,
-    pairing: &Pairing,
-    group: &[usize],
-    k: usize,
-    position: &impl Fn(usize) -> Vec3,
-) -> Option<Vec3> {
+fn beside(out: &[Option<Vec3>], map: &SymmetryMap, pairing: &Pairing, group: &[usize], k: usize, position: &impl Fn(usize) -> Vec3) -> Option<Vec3> {
     let back = |v: usize| map.point(position(v), map.order() - k);
     let partner = |v: &usize| pairing.partners.get(*v).copied();
     let moves: Vec<Vec3> = pairing
@@ -154,12 +134,7 @@ fn beside(
 ///
 /// These are all the tests there are. Faces are not tested against each other, so copies that
 /// overlap anywhere else are not found.
-pub(super) fn folded(
-    cage: Cage<'_>,
-    map: &SymmetryMap,
-    partners: &[usize],
-    after: &[Vec3],
-) -> bool {
+pub(super) fn folded(cage: Cage<'_>, map: &SymmetryMap, partners: &[usize], after: &[Vec3]) -> bool {
     let area = |points: &[Vec3], face: &[usize]| {
         let corners = face.iter().filter_map(|&v| points.get(v).copied());
         corners.collect::<Ring<Vec3>>().area_vector()
@@ -173,12 +148,7 @@ pub(super) fn folded(
     };
     let regular = |face: &[usize]| {
         let copies = |&first: &usize| group(partners, first).filter(|v| face.contains(v));
-        matches!(map, SymmetryMap::Circular(_))
-            && face.len() == map.order()
-            && face
-                .first()
-                .map(copies)
-                .is_some_and(|c| c.count() == face.len())
+        matches!(map, SymmetryMap::Circular(_)) && face.len() == map.order() && face.first().map(copies).is_some_and(|c| c.count() == face.len())
     };
     // The axis passes through the face, clear of its edges: its corners lead once around the axis.
     // Every turned copy then passes through the same point of the axis, so the face has to be
@@ -190,12 +160,9 @@ pub(super) fn folded(
         let corners: Vec<Vec3> = face.iter().filter_map(|&v| after.get(v).copied()).collect();
         let out = |p: Vec3| p - map.project(p);
         let clear = |(&p, &q): (&Vec3, &Vec3)| Vec3::ZERO.dist_to_segment(out(p), out(q)) > APART;
-        let turn =
-            |(&p, &q): (&Vec3, &Vec3)| (axis.angle(q) - axis.angle(p) + PI).rem_euclid(TAU) - PI;
+        let turn = |(&p, &q): (&Vec3, &Vec3)| (axis.angle(q) - axis.angle(p) + PI).rem_euclid(TAU) - PI;
         let own = |v: &usize| partners.get(*v).is_some_and(|copy| face.contains(copy));
-        around(&corners).all(clear)
-            && around(&corners).map(turn).sum::<f64>().abs() > PI
-            && !face.iter().all(own)
+        around(&corners).all(clear) && around(&corners).map(turn).sum::<f64>().abs() > PI && !face.iter().all(own)
     };
     cage.faces.iter().any(|face| {
         let now = area(after, face);

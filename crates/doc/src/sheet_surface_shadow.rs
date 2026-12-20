@@ -25,10 +25,10 @@
 //! single panel at a slant, on a roll, laid out flat, or at a slant to every flat panel, and walls
 //! whose shapes in the flat overlap.
 
-use solidcraft_math::loop_close::{OpenChain, close_chains, orient_open_chain as orient_chain};
-use solidcraft_math::vector::square_or_parallel_to_any;
 use solidcraft_geom::prelude::*;
 use solidcraft_math::det::DetMath;
+use solidcraft_math::loop_close::{OpenChain, close_chains, orient_open_chain as orient_chain};
+use solidcraft_math::vector::square_or_parallel_to_any;
 use std::collections::BTreeSet;
 use std::f64::consts::{PI, TAU};
 

@@ -1115,10 +1115,8 @@ fn halved_box(c: &[Vec2]) -> Aabb2 {
     let mut halvings = 0;
     while let Some(part) = parts.pop() {
         let b = hull(&part);
-        let settled = b.min.x >= reached.min.x - eps
-            && b.min.y >= reached.min.y - eps
-            && b.max.x <= reached.max.x + eps
-            && b.max.y <= reached.max.y + eps;
+        let settled =
+            b.min.x >= reached.min.x - eps && b.min.y >= reached.min.y - eps && b.max.x <= reached.max.x + eps && b.max.y <= reached.max.y + eps;
         if settled || halvings >= MAX_BOX_HALVINGS {
             bounds = bounds.union(&b);
             continue;
@@ -1235,50 +1233,17 @@ mod tests {
             [b.min.x, b.min.y, b.max.x, b.max.y]
         };
         let exact = |got: [f64; 4], want: [f64; 4]| {
-            assert!(
-                got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-12),
-                "{got:?} {want:?}"
-            );
+            assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-12), "{got:?} {want:?}");
         };
-        exact(
-            boxed(Seg2::Cubic {
-                p0: v(2.0, 5.0),
-                p1: v(14.0, 5.0),
-                p2: v(14.0, 15.0),
-                p3: v(2.0, 15.0),
-            }),
-            [2.0, 5.0, 11.0, 15.0],
-        );
+        exact(boxed(Seg2::Cubic { p0: v(2.0, 5.0), p1: v(14.0, 5.0), p2: v(14.0, 15.0), p3: v(2.0, 15.0) }), [2.0, 5.0, 11.0, 15.0]);
         let h = crate::det::sqrt(3.0) / 2.0;
-        exact(
-            boxed(Seg2::Conic {
-                a: v(0.5, -h),
-                apex: v(2.0, 0.0),
-                b: v(0.5, h),
-                w: 0.5,
-            }),
-            [0.5, -h, 1.0, h],
-        );
-        let quartic = bezier(&[
-            v(0.0, 0.0),
-            v(4.0, 1.0),
-            v(8.0, 2.0),
-            v(4.0, 3.0),
-            v(0.0, 4.0),
-        ])
-        .unwrap();
+        exact(boxed(Seg2::Conic { a: v(0.5, -h), apex: v(2.0, 0.0), b: v(0.5, h), w: 0.5 }), [0.5, -h, 1.0, h]);
+        let quartic = bezier(&[v(0.0, 0.0), v(4.0, 1.0), v(8.0, 2.0), v(4.0, 3.0), v(0.0, 4.0)]).unwrap();
         assert!(matches!(quartic, Seg2::Bezier { n: 4, .. }));
         let got = boxed(quartic);
         let want = [0.0, 0.0, 5.0, 4.0];
         assert!(
-            got.iter()
-                .zip(want)
-                .enumerate()
-                .all(|(i, (a, b))| if i < 2 {
-                    *a <= b && b - a <= 1e-8
-                } else {
-                    *a >= b && a - b <= 1e-8
-                }),
+            got.iter().zip(want).enumerate().all(|(i, (a, b))| if i < 2 { *a <= b && b - a <= 1e-8 } else { *a >= b && a - b <= 1e-8 }),
             "{got:?}"
         );
     }
@@ -1293,33 +1258,17 @@ mod tests {
         let region = Region2 {
             outer: Loop2 {
                 segs: vec![
-                    Seg2::Cubic {
-                        p0: v(2.0, 5.0),
-                        p1: v(14.0, 5.0),
-                        p2: v(14.0, 15.0),
-                        p3: v(2.0, 15.0),
-                    },
-                    Seg2::Line {
-                        a: v(2.0, 15.0),
-                        b: v(2.0, 5.0),
-                    },
+                    Seg2::Cubic { p0: v(2.0, 5.0), p1: v(14.0, 5.0), p2: v(14.0, 15.0), p3: v(2.0, 15.0) },
+                    Seg2::Line { a: v(2.0, 15.0), b: v(2.0, 5.0) },
                 ],
             },
             holes: vec![],
         };
         let b = region.bounds();
         let got = [b.min.x, b.min.y, b.max.x, b.max.y];
-        assert!(
-            got.iter()
-                .zip([2.0, 5.0, 11.0, 15.0])
-                .all(|(a, w)| (a - w).abs() < 1e-3),
-            "{got:?}"
-        );
+        assert!(got.iter().zip([2.0, 5.0, 11.0, 15.0]).all(|(a, w)| (a - w).abs() < 1e-3), "{got:?}");
         assert!((b.size().x - 9.0).abs() < 2e-3, "{:?}", b.size());
-        let empty = Region2 {
-            outer: Loop2 { segs: vec![] },
-            holes: vec![],
-        };
+        let empty = Region2 { outer: Loop2 { segs: vec![] }, holes: vec![] };
         assert!(empty.bounds().is_empty());
     }
 

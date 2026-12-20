@@ -708,12 +708,12 @@ pub use solidcraft_kernel_api::UntrimHoles;
 pub use solidcraft_kernel_api::pull_side;
 /// An offset wall's facts.
 pub use solidcraft_kernel_api::{AxialExtent, OffsetWall, WallLimits, WallRelation, WallSide};
+/// How Surface Offset moves faces across a sharp edge, and the faces it moved apart: kernel-api's.
+pub use solidcraft_kernel_api::{OffsetCorners, OffsetKeptApart};
 /// A body's planar faces parallel to a plane ([`parallel_faces`]).
 pub use solidcraft_kernel_api::{ParallelFace, ParallelFaces};
 /// A wall scan's question and answers (the probe's `wall_scan`, end-plate mating).
 pub use solidcraft_kernel_api::{WallQuery, WallRun, WallScan, WallVerdict};
-/// How Surface Offset moves faces across a sharp edge, and the faces it moved apart: kernel-api's.
-pub use solidcraft_kernel_api::{OffsetCorners, OffsetKeptApart};
 
 /// The kernel providing the sampled-path and cage queries for a pipe sweep: scx's pipe networks
 /// (`scx_forms::pipe`, `crate::scx::pipe`).

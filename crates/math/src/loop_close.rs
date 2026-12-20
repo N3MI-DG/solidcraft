@@ -156,11 +156,7 @@ fn project(loops: &[Vec<Seg2>], pt: Vec2, max_snap: f64) -> Result<Foot, ChainsR
 /// Move the start (`start`) or the end of `segs` onto `proj`: a line's end is moved, any other
 /// segment keeps its own and gets a line to `proj`.
 fn snap_chain_end(segs: &mut Vec<Seg2>, proj: Vec2, start: bool) {
-    let cur = if start {
-        segs.first().map(Seg2::start)
-    } else {
-        segs.last().map(Seg2::end)
-    };
+    let cur = if start { segs.first().map(Seg2::start) } else { segs.last().map(Seg2::end) };
     let Some(cur) = cur else { return };
     if cur.dist(proj) <= FLUSH {
         return;
@@ -187,17 +183,9 @@ fn boundary_arc(loop_segs: &[Seg2], (si, t0): (usize, f64), (ei, t1): (usize, f6
         return Vec::new();
     }
     if si == ei && t1 > t0 {
-        return loop_segs
-            .get(si)
-            .and_then(|s| trim_seg(s, t0, t1))
-            .into_iter()
-            .collect();
+        return loop_segs.get(si).and_then(|s| trim_seg(s, t0, t1)).into_iter().collect();
     }
-    let mut out: Vec<Seg2> = loop_segs
-        .get(si)
-        .and_then(|s| trim_seg(s, t0, 1.0))
-        .into_iter()
-        .collect();
+    let mut out: Vec<Seg2> = loop_segs.get(si).and_then(|s| trim_seg(s, t0, 1.0)).into_iter().collect();
     for k in 1..n {
         let idx = (si + k) % n;
         if idx == ei {
@@ -223,36 +211,21 @@ fn boundary_arc(loop_segs: &[Seg2], (si, t0): (usize, f64), (ei, t1): (usize, f6
 /// [`ChainsRefused`]: a chain with no segment or an outline with no loop, an end too far from
 /// the boundary, an odd number of ends on a loop (a chain between two loops, say), an end
 /// followed by an end, or a closed loop that does not hold its probe point.
-pub fn close_chains(
-    chains: &[OpenChain],
-    outline: &[Region2],
-    max_snap: f64,
-) -> Result<ClosedChains, ChainsRefused> {
+pub fn close_chains(chains: &[OpenChain], outline: &[Region2], max_snap: f64) -> Result<ClosedChains, ChainsRefused> {
     let loops = boundary_loops(outline);
     let mut snapped: Vec<Vec<Seg2>> = chains.iter().map(|c| c.segs.clone()).collect();
     let mut ends: Vec<[Vec2; 2]> = Vec::with_capacity(chains.len());
     let mut per_loop: Vec<Vec<Hit>> = vec![Vec::new(); loops.len()];
     for (chain, segs) in snapped.iter_mut().enumerate() {
-        let (Some(p0), Some(p1)) = (segs.first().map(Seg2::start), segs.last().map(Seg2::end))
-        else {
+        let (Some(p0), Some(p1)) = (segs.first().map(Seg2::start), segs.last().map(Seg2::end)) else {
             return Err(ChainsRefused::NothingToClose);
         };
-        let (f0, f1) = (
-            project(&loops, p0, max_snap)?,
-            project(&loops, p1, max_snap)?,
-        );
+        let (f0, f1) = (project(&loops, p0, max_snap)?, project(&loops, p1, max_snap)?);
         snap_chain_end(segs, f0.at, true);
         snap_chain_end(segs, f1.at, false);
         ends.push([f0.at, f1.at]);
         for (foot, is_start) in [(f0, true), (f1, false)] {
-            per_loop
-                .get_mut(foot.lp)
-                .ok_or(ChainsRefused::NothingToClose)?
-                .push(Hit {
-                    pos: (foot.seg, foot.t),
-                    is_start,
-                    chain,
-                });
+            per_loop.get_mut(foot.lp).ok_or(ChainsRefused::NothingToClose)?.push(Hit { pos: (foot.seg, foot.t), is_start, chain });
         }
     }
 
@@ -260,13 +233,7 @@ pub fn close_chains(
         if !hits.len().is_multiple_of(2) {
             return Err(ChainsRefused::EndsUnpaired);
         }
-        hits.sort_by(|a, b| {
-            a.pos
-                .0
-                .cmp(&b.pos.0)
-                .then_with(|| a.pos.1.total_cmp(&b.pos.1))
-                .then_with(|| a.is_start.cmp(&b.is_start))
-        });
+        hits.sort_by(|a, b| a.pos.0.cmp(&b.pos.0).then_with(|| a.pos.1.total_cmp(&b.pos.1)).then_with(|| a.is_start.cmp(&b.is_start)));
     }
 
     // After each chain: the chain that follows it along the boundary, and the boundary between.
@@ -276,9 +243,7 @@ pub fn close_chains(
             if hit.is_start {
                 continue;
             }
-            let next = hits
-                .get((idx + 1) % hits.len())
-                .ok_or(ChainsRefused::NoLoop)?;
+            let next = hits.get((idx + 1) % hits.len()).ok_or(ChainsRefused::NoLoop)?;
             if !next.is_start {
                 return Err(ChainsRefused::EndFollowsEnd);
             }
@@ -313,18 +278,13 @@ pub fn close_chains(
             }
         }
         let closed = Loop2 { segs };
-        let holds_probes = members
-            .iter()
-            .all(|&m| chains.get(m).is_some_and(|c| closed.contains(c.probe)));
+        let holds_probes = members.iter().all(|&m| chains.get(m).is_some_and(|c| closed.contains(c.probe)));
         if !holds_probes {
             return Err(ChainsRefused::ProbeOutside);
         }
         closed_loops.push(closed);
     }
-    Ok(ClosedChains {
-        loops: closed_loops,
-        ends,
-    })
+    Ok(ClosedChains { loops: closed_loops, ends })
 }
 
 /// Why [`orient_open_chain`] refuses.
@@ -365,13 +325,8 @@ impl std::error::Error for OrientRefused {}
 /// # Errors
 /// [`OrientRefused`]: a chain with no segment, no step that gives a probe clear of the chain, or a
 /// probe on the line of the chain's nearest chord.
-pub fn orient_open_chain(
-    segs: &mut Vec<Seg2>,
-    steps: &[[Vec2; 2]],
-    step: f64,
-) -> Result<Vec2, OrientRefused> {
-    let (Some(end0), Some(end1)) = (segs.first().map(Seg2::start), segs.last().map(Seg2::end))
-    else {
+pub fn orient_open_chain(segs: &mut Vec<Seg2>, steps: &[[Vec2; 2]], step: f64) -> Result<Vec2, OrientRefused> {
+    let (Some(end0), Some(end1)) = (segs.first().map(Seg2::start), segs.last().map(Seg2::end)) else {
         return Err(OrientRefused::NoChain);
     };
     let least = step * 1e-3;
@@ -381,10 +336,7 @@ pub fn orient_open_chain(
         if moved.is_nan() || moved <= least {
             continue;
         }
-        let clear = segs
-            .iter()
-            .map(|s| s.point_at(s.closest_param(to).clamp(0.0, 1.0)).dist(to))
-            .fold(f64::INFINITY, f64::min);
+        let clear = segs.iter().map(|s| s.point_at(s.closest_param(to).clamp(0.0, 1.0)).dist(to)).fold(f64::INFINITY, f64::min);
         let score = clear.min(end0.dist(to)).min(end1.dist(to));
         if best.is_none_or(|(m, _)| score > m) {
             best = Some((score, to));
@@ -396,20 +348,11 @@ pub fn orient_open_chain(
     let nearest = segs
         .iter()
         .map(|s| (s, s.closest_param(probe).clamp(0.0, 1.0)))
-        .min_by(|(s, t), (z, u)| {
-            s.point_at(*t)
-                .dist(probe)
-                .total_cmp(&z.point_at(*u).dist(probe))
-        });
+        .min_by(|(s, t), (z, u)| s.point_at(*t).dist(probe).total_cmp(&z.point_at(*u).dist(probe)));
     let Some((s, t)) = nearest else {
         return Err(OrientRefused::NoChain);
     };
-    let turn = Loop2::polygon(&[
-        s.point_at((t - 1e-3).max(0.0)),
-        s.point_at((t + 1e-3).min(1.0)),
-        probe,
-    ])
-    .signed_area();
+    let turn = Loop2::polygon(&[s.point_at((t - 1e-3).max(0.0)), s.point_at((t + 1e-3).min(1.0)), probe]).signed_area();
     if turn.abs() <= score * 1e-12 {
         return Err(OrientRefused::NoSide);
     }
@@ -438,31 +381,18 @@ mod tests {
 
     /// A 10 x 10 sheet, with a hole from (4, 4) to (6, 6) when `holed`.
     fn sheet(holed: bool) -> Vec<Region2> {
-        let holes = if holed {
-            vec![rectangle(4.0, 4.0, 6.0, 6.0)]
-        } else {
-            Vec::new()
-        };
-        vec![Region2 {
-            outer: rectangle(0.0, 0.0, 10.0, 10.0),
-            holes,
-        }]
+        let holes = if holed { vec![rectangle(4.0, 4.0, 6.0, 6.0)] } else { Vec::new() };
+        vec![Region2 { outer: rectangle(0.0, 0.0, 10.0, 10.0), holes }]
     }
 
     fn chain(points: &[(f64, f64)], probe: (f64, f64)) -> OpenChain {
-        OpenChain {
-            segs: lines(points),
-            probe: pt(probe.0, probe.1),
-        }
+        OpenChain { segs: lines(points), probe: pt(probe.0, probe.1) }
     }
 
     /// A notch 2 wide and 3 deep from the bottom edge, the chain running round it with the notch
     /// on its left: the boundary from its end at (4, 0) on to its start at (6, 0) closes it.
     fn notch() -> OpenChain {
-        chain(
-            &[(6.0, 0.0), (6.0, 3.0), (4.0, 3.0), (4.0, 0.0)],
-            (5.0, 1.5),
-        )
+        chain(&[(6.0, 0.0), (6.0, 3.0), (4.0, 3.0), (4.0, 0.0)], (5.0, 1.5))
     }
 
     fn area(l: &Loop2) -> f64 {
@@ -487,11 +417,7 @@ mod tests {
         assert_eq!(closed.loops.len(), 1);
         let notch_loop = &closed.loops[0];
         assert!(notch_loop.is_ccw());
-        assert!(
-            (area(notch_loop) - 6.0).abs() < 1e-9,
-            "{}",
-            area(notch_loop)
-        );
+        assert!((area(notch_loop) - 6.0).abs() < 1e-9, "{}", area(notch_loop));
         assert_eq!(notch_loop.segs.len(), 4);
         assert_ends(&closed.ends, &[[(6.0, 0.0), (4.0, 0.0)]]);
     }
@@ -500,17 +426,11 @@ mod tests {
     /// loop is the same; a snap smaller than that refuses.
     #[test]
     fn ends_near_the_boundary_snap_onto_it_no_further_than_the_snap() {
-        let near = chain(
-            &[(6.0, 0.001), (6.0, 3.0), (4.0, 3.0), (4.0, 0.002)],
-            (5.0, 1.5),
-        );
+        let near = chain(&[(6.0, 0.001), (6.0, 3.0), (4.0, 3.0), (4.0, 0.002)], (5.0, 1.5));
         let closed = close_chains(std::slice::from_ref(&near), &sheet(false), 0.01).unwrap();
         assert_ends(&closed.ends, &[[(6.0, 0.0), (4.0, 0.0)]]);
         assert!((area(&closed.loops[0]) - 6.0).abs() < 1e-9);
-        assert_eq!(
-            close_chains(&[near], &sheet(false), 0.0015),
-            Err(ChainsRefused::EndTooFar)
-        );
+        assert_eq!(close_chains(&[near], &sheet(false), 0.0015), Err(ChainsRefused::EndTooFar));
     }
 
     /// A strip 4 wide cut across the whole sheet is two chains on the one loop: from the end of
@@ -526,47 +446,28 @@ mod tests {
         assert!(strip.is_ccw());
         assert!((area(strip) - 40.0).abs() < 1e-9, "{}", area(strip));
         assert_eq!(strip.segs.len(), 4);
-        let outside = OpenChain {
-            probe: pt(8.5, 5.0),
-            ..right
-        };
-        assert_eq!(
-            close_chains(&[left, outside], &sheet(false), 1e-3),
-            Err(ChainsRefused::ProbeOutside)
-        );
+        let outside = OpenChain { probe: pt(8.5, 5.0), ..right };
+        assert_eq!(close_chains(&[left, outside], &sheet(false), 1e-3), Err(ChainsRefused::ProbeOutside));
     }
 
     /// Two notches from the same edge, each followed along the boundary by its own start, are two
     /// loops.
     #[test]
     fn two_notches_on_one_edge_close_separately() {
-        let far = chain(
-            &[(9.0, 0.0), (9.0, 1.0), (8.0, 1.0), (8.0, 0.0)],
-            (8.5, 0.5),
-        );
+        let far = chain(&[(9.0, 0.0), (9.0, 1.0), (8.0, 1.0), (8.0, 0.0)], (8.5, 0.5));
         let closed = close_chains(&[notch(), far], &sheet(false), 1e-3).unwrap();
         assert_eq!(closed.loops.len(), 2);
         let areas: Vec<f64> = closed.loops.iter().map(area).collect();
-        assert!(
-            (areas[0] - 6.0).abs() < 1e-9 && (areas[1] - 1.0).abs() < 1e-9,
-            "{areas:?}"
-        );
+        assert!((areas[0] - 6.0).abs() < 1e-9 && (areas[1] - 1.0).abs() < 1e-9, "{areas:?}");
     }
 
     /// A slot from a hole of the region closes along the hole, which runs clockwise.
     #[test]
     fn a_chain_on_a_hole_closes_along_the_hole() {
-        let slot = chain(
-            &[(4.0, 5.5), (3.0, 5.5), (3.0, 4.5), (4.0, 4.5)],
-            (3.5, 5.0),
-        );
+        let slot = chain(&[(4.0, 5.5), (3.0, 5.5), (3.0, 4.5), (4.0, 4.5)], (3.5, 5.0));
         let closed = close_chains(&[slot], &sheet(true), 1e-3).unwrap();
         assert_eq!(closed.loops.len(), 1);
-        assert!(
-            (area(&closed.loops[0]) - 1.0).abs() < 1e-9,
-            "{}",
-            area(&closed.loops[0])
-        );
+        assert!((area(&closed.loops[0]) - 1.0).abs() < 1e-9, "{}", area(&closed.loops[0]));
         assert_ends(&closed.ends, &[[(4.0, 5.5), (4.0, 4.5)]]);
     }
 
@@ -575,64 +476,31 @@ mod tests {
     #[test]
     fn ends_on_two_different_loops_are_refused() {
         let across = chain(&[(2.0, 0.0), (2.0, 2.0), (4.0, 5.0)], (2.5, 1.0));
-        assert_eq!(
-            close_chains(&[across], &sheet(true), 1e-3),
-            Err(ChainsRefused::EndsUnpaired)
-        );
+        assert_eq!(close_chains(&[across], &sheet(true), 1e-3), Err(ChainsRefused::EndsUnpaired));
     }
 
     /// A probe outside the loop it closes refuses it: a point in the sheet away from the notch,
     /// and the same notch run the other way, which closes the boundary round the material.
     #[test]
     fn a_probe_outside_the_closed_loop_is_refused() {
-        let away = OpenChain {
-            probe: pt(5.0, 5.0),
-            ..notch()
-        };
-        assert_eq!(
-            close_chains(&[away], &sheet(false), 1e-3),
-            Err(ChainsRefused::ProbeOutside)
-        );
-        let round_the_material = OpenChain {
-            segs: lines(&[(4.0, 0.0), (4.0, 3.0), (6.0, 3.0), (6.0, 0.0)]),
-            probe: pt(5.0, 1.5),
-        };
-        assert_eq!(
-            close_chains(&[round_the_material], &sheet(false), 1e-3),
-            Err(ChainsRefused::ProbeOutside)
-        );
+        let away = OpenChain { probe: pt(5.0, 5.0), ..notch() };
+        assert_eq!(close_chains(&[away], &sheet(false), 1e-3), Err(ChainsRefused::ProbeOutside));
+        let round_the_material = OpenChain { segs: lines(&[(4.0, 0.0), (4.0, 3.0), (6.0, 3.0), (6.0, 0.0)]), probe: pt(5.0, 1.5) };
+        assert_eq!(close_chains(&[round_the_material], &sheet(false), 1e-3), Err(ChainsRefused::ProbeOutside));
     }
 
     /// A chain with no segment, or a region with no boundary, has nothing to close along; two ends
     /// that follow each other along the boundary are refused.
     #[test]
     fn nothing_to_close_and_an_end_after_an_end_are_refused() {
-        let empty = OpenChain {
-            segs: Vec::new(),
-            probe: pt(0.0, 0.0),
-        };
-        assert_eq!(
-            close_chains(&[empty], &sheet(false), 1e-3),
-            Err(ChainsRefused::NothingToClose)
-        );
-        assert_eq!(
-            close_chains(&[notch()], &[], 1e-3),
-            Err(ChainsRefused::NothingToClose)
-        );
+        let empty = OpenChain { segs: Vec::new(), probe: pt(0.0, 0.0) };
+        assert_eq!(close_chains(&[empty], &sheet(false), 1e-3), Err(ChainsRefused::NothingToClose));
+        assert_eq!(close_chains(&[notch()], &[], 1e-3), Err(ChainsRefused::NothingToClose));
         // Two chains starting at one point and ending either side of it: along the boundary the
         // end of the second is followed by the end of the first.
-        let a = chain(
-            &[(2.0, 0.0), (2.0, 1.0), (1.0, 1.0), (1.0, 0.0)],
-            (1.5, 0.5),
-        );
-        let b = chain(
-            &[(2.0, 0.0), (2.0, 1.0), (3.0, 1.0), (3.0, 0.0)],
-            (2.5, 0.5),
-        );
-        assert_eq!(
-            close_chains(&[a, b], &sheet(false), 1e-3),
-            Err(ChainsRefused::EndFollowsEnd)
-        );
+        let a = chain(&[(2.0, 0.0), (2.0, 1.0), (1.0, 1.0), (1.0, 0.0)], (1.5, 0.5));
+        let b = chain(&[(2.0, 0.0), (2.0, 1.0), (3.0, 1.0), (3.0, 0.0)], (2.5, 0.5));
+        assert_eq!(close_chains(&[a, b], &sheet(false), 1e-3), Err(ChainsRefused::EndFollowsEnd));
     }
 
     /// A step of a chain's wall: the point, and where a step along the wall's normal puts it.
@@ -684,26 +552,14 @@ mod tests {
     #[test]
     fn a_chain_with_no_clear_probe_is_refused() {
         let mut none: Vec<Seg2> = Vec::new();
-        assert_eq!(
-            orient_open_chain(&mut none, &[step_into((1.0, 0.0), (1.0, 1.0))], 0.05),
-            Err(OrientRefused::NoChain)
-        );
+        assert_eq!(orient_open_chain(&mut none, &[step_into((1.0, 0.0), (1.0, 1.0))], 0.05), Err(OrientRefused::NoChain));
         let mut line = lines(&[(0.0, 0.0), (10.0, 0.0)]);
-        assert_eq!(
-            orient_open_chain(&mut line, &[], 0.05),
-            Err(OrientRefused::NoProbe)
-        );
+        assert_eq!(orient_open_chain(&mut line, &[], 0.05), Err(OrientRefused::NoProbe));
         let unmoved = [step_into((5.0, 0.0), (5.0, 0.0))];
-        assert_eq!(
-            orient_open_chain(&mut line, &unmoved, 0.05),
-            Err(OrientRefused::NoProbe)
-        );
+        assert_eq!(orient_open_chain(&mut line, &unmoved, 0.05), Err(OrientRefused::NoProbe));
         // The step runs along the chain: the probe is on it.
         let along = [step_into((5.0, 0.0), (6.0, 0.0))];
-        assert_eq!(
-            orient_open_chain(&mut line, &along, 0.05),
-            Err(OrientRefused::NoProbe)
-        );
+        assert_eq!(orient_open_chain(&mut line, &along, 0.05), Err(OrientRefused::NoProbe));
         assert_eq!(line, lines(&[(0.0, 0.0), (10.0, 0.0)]));
     }
 
@@ -711,26 +567,14 @@ mod tests {
     /// disc of radius 1 centred 0.002 above the edge.
     #[test]
     fn an_arc_end_off_the_boundary_gets_a_line_to_it() {
-        let mut segs = vec![Seg2::Arc {
-            center: pt(5.0, 0.002),
-            radius: 1.0,
-            start: 0.0,
-            sweep: std::f64::consts::FRAC_PI_2,
-        }];
+        let mut segs = vec![Seg2::Arc { center: pt(5.0, 0.002), radius: 1.0, start: 0.0, sweep: std::f64::consts::FRAC_PI_2 }];
         segs.extend(lines(&[(5.0, 1.002), (4.0, 1.002), (4.0, 0.0)]));
-        let arc_notch = OpenChain {
-            segs,
-            probe: pt(4.5, 0.5),
-        };
+        let arc_notch = OpenChain { segs, probe: pt(4.5, 0.5) };
         let closed = close_chains(std::slice::from_ref(&arc_notch), &sheet(false), 0.01).unwrap();
         assert_ends(&closed.ends, &[[(6.0, 0.0), (4.0, 0.0)]]);
         let l = &closed.loops[0];
         // The line onto the edge, the arc, two lines, then the edge back.
         assert_eq!(l.segs.len(), 5);
-        assert!(
-            (area(l) - (1.0 + std::f64::consts::FRAC_PI_4)).abs() < 1e-2,
-            "{}",
-            area(l)
-        );
+        assert!((area(l) - (1.0 + std::f64::consts::FRAC_PI_4)).abs() < 1e-2, "{}", area(l));
     }
 }

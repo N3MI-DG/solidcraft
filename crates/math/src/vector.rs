@@ -262,10 +262,7 @@ pub fn parallel_sense(a: [f64; 3], o: [f64; 3], ang_tol_deg: f64, zero_sq: f64) 
 #[must_use]
 pub fn square_or_parallel_to_any(dir: [f64; 3], normals: &[[f64; 3]], tol: f64) -> bool {
     use core::f64::consts::{FRAC_PI_2, PI};
-    normals.iter().any(|&n| {
-        angle_between(dir, n, 1e-24)
-            .is_some_and(|a| a <= tol || a >= PI - tol || (a - FRAC_PI_2).abs() <= tol)
-    })
+    normals.iter().any(|&n| angle_between(dir, n, 1e-24).is_some_and(|a| a <= tol || a >= PI - tol || (a - FRAC_PI_2).abs() <= tol))
 }
 
 /// `v` with the sense of `like`: itself, or reversed when they point against each other. `None`
@@ -538,38 +535,14 @@ mod alignment_tests {
     #[test]
     fn a_direction_is_aligned_when_parallel_or_square_to_a_normal_and_not_when_slanted() {
         let tol = 1e-4;
-        assert!(
-            square_or_parallel_to_any([0.0, 0.0, 3.0], &[Z], tol),
-            "parallel"
-        );
-        assert!(
-            square_or_parallel_to_any([0.0, 0.0, -3.0], &[Z], tol),
-            "against it"
-        );
-        assert!(
-            square_or_parallel_to_any([2.0, -5.0, 0.0], &[Z], tol),
-            "square to it"
-        );
-        assert!(
-            square_or_parallel_to_any([1.0, 0.0, 5e-5], &[Z], tol),
-            "within the tolerance"
-        );
-        assert!(
-            !square_or_parallel_to_any([1.0, 0.0, 2e-4], &[Z], tol),
-            "past it"
-        );
-        assert!(
-            !square_or_parallel_to_any([1.0, 0.0, 1.0], &[Z], tol),
-            "slanted"
-        );
-        assert!(
-            !square_or_parallel_to_any([1.0, 1.0, 1.0], &[Z, X], tol),
-            "slanted to both"
-        );
-        assert!(
-            square_or_parallel_to_any([1.0, 0.0, 0.0], &[Z, X], tol),
-            "aligned with one"
-        );
+        assert!(square_or_parallel_to_any([0.0, 0.0, 3.0], &[Z], tol), "parallel");
+        assert!(square_or_parallel_to_any([0.0, 0.0, -3.0], &[Z], tol), "against it");
+        assert!(square_or_parallel_to_any([2.0, -5.0, 0.0], &[Z], tol), "square to it");
+        assert!(square_or_parallel_to_any([1.0, 0.0, 5e-5], &[Z], tol), "within the tolerance");
+        assert!(!square_or_parallel_to_any([1.0, 0.0, 2e-4], &[Z], tol), "past it");
+        assert!(!square_or_parallel_to_any([1.0, 0.0, 1.0], &[Z], tol), "slanted");
+        assert!(!square_or_parallel_to_any([1.0, 1.0, 1.0], &[Z, X], tol), "slanted to both");
+        assert!(square_or_parallel_to_any([1.0, 0.0, 0.0], &[Z, X], tol), "aligned with one");
     }
 
     /// No normal, or a direction with no length, is not aligned.

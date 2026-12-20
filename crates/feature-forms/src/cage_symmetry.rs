@@ -6,10 +6,10 @@ use std::collections::BTreeSet;
 use std::f64::consts::{PI, TAU};
 
 use crate::mirror_plane::{CircularAxis, MAX_SECTORS, MirrorPlane, SymmetryMap};
-use solidcraft_math::Vec3Geom;
-use solidcraft_values::Vec3;
 use pairing::{ON_FIXED, Pairing, Unpaired, Work, pair};
 use settling::{Unsettled, folded, group, groups, settled};
+use solidcraft_math::Vec3Geom;
+use solidcraft_values::Vec3;
 
 mod pairing;
 mod settling;
@@ -115,12 +115,7 @@ pub enum Unsymmetric {
 
 /// Mirrors a cage about `plane`. Partners come from the face layout, so the two sides may differ by
 /// any distance; `tolerance` only says which differences the report counts.
-pub fn mirrored(
-    cage: Cage<'_>,
-    plane: MirrorPlane,
-    keep: MirrorKeep,
-    tolerance: f64,
-) -> Result<Symmetric, Unsymmetric> {
+pub fn mirrored(cage: Cage<'_>, plane: MirrorPlane, keep: MirrorKeep, tolerance: f64) -> Result<Symmetric, Unsymmetric> {
     let mut heights = cage.points.iter().map(|&p| plane.height(p));
     if heights.clone().all(|h| h > -ON_FIXED) || heights.all(|h| h < ON_FIXED) {
         return Err(Unsymmetric::PlaneMisses);
@@ -129,34 +124,19 @@ pub fn mirrored(
     let pairing = pair(cage, &map, &mut Work::new()).map_err(unsymmetric)?;
     let side = |above: bool| {
         let sides = pairing.upper.iter().zip(&pairing.partners).enumerate();
-        sides
-            .map(|(v, (&upper, &partner))| upper == above || partner == v)
-            .collect()
+        sides.map(|(v, (&upper, &partner))| upper == above || partner == v).collect()
     };
     let kept = match keep {
         MirrorKeep::Positive => side(true),
         MirrorKeep::Negative => side(false),
         MirrorKeep::Average => vec![true; cage.points.len()],
     };
-    let points =
-        settled(cage, &map, &pairing, &kept).map_err(|why| Unsymmetric::Across(why.groups()))?;
-    Ok(symmetric(
-        cage,
-        &map,
-        points,
-        pairing.partners,
-        kept,
-        tolerance,
-    ))
+    let points = settled(cage, &map, &pairing, &kept).map_err(|why| Unsymmetric::Across(why.groups()))?;
+    Ok(symmetric(cage, &map, points, pairing.partners, kept, tolerance))
 }
 
 /// Repeats a cage around `axis`. Partners come from the face layout, as for [`mirrored`].
-pub fn repeated(
-    cage: Cage<'_>,
-    axis: CircularAxis,
-    keep: CircularKeep,
-    tolerance: f64,
-) -> Result<Symmetric, Unsymmetric> {
+pub fn repeated(cage: Cage<'_>, axis: CircularAxis, keep: CircularKeep, tolerance: f64) -> Result<Symmetric, Unsymmetric> {
     if matches!(keep, CircularKeep::Sector(control) if control >= cage.points.len()) {
         return Err(Unsymmetric::NoControl);
     }
@@ -166,10 +146,7 @@ pub fn repeated(
     let map = SymmetryMap::Circular(axis);
     let pairing = pair(cage, &map, &mut Work::new()).map_err(|why| match why {
         Unpaired::Work => Unsymmetric::TooMuchWork,
-        refused => Unsymmetric::NotRepeated {
-            sectors: axis.sectors(),
-            fits: fitting_sectors(cage, axis, refused == Unpaired::Layout),
-        },
+        refused => Unsymmetric::NotRepeated { sectors: axis.sectors(), fits: fitting_sectors(cage, axis, refused == Unpaired::Layout) },
     })?;
     let kept = match keep {
         CircularKeep::Average => vec![true; cage.points.len()],
@@ -188,14 +165,7 @@ pub fn repeated(
     if folded(cage, &map, &pairing.partners, &points) {
         return Err(Unsymmetric::Folded);
     }
-    Ok(symmetric(
-        cage,
-        &map,
-        points,
-        pairing.partners,
-        kept,
-        tolerance,
-    ))
+    Ok(symmetric(cage, &map, points, pairing.partners, kept, tolerance))
 }
 
 /// The control each control of `cage` is carried onto by a mirror about `plane` (its own for one
@@ -206,9 +176,7 @@ pub fn repeated(
 /// [`Unsymmetric::NotMirrored`] for a layout not mirrored about the plane,
 /// [`Unsymmetric::TooMuchWork`] when the search reaches its work limit.
 pub fn partners(cage: Cage<'_>, plane: &MirrorPlane) -> Result<Vec<usize>, Unsymmetric> {
-    pair(cage, &SymmetryMap::Mirror(*plane), &mut Work::new())
-        .map(|pairing| pairing.partners)
-        .map_err(unsymmetric)
+    pair(cage, &SymmetryMap::Mirror(*plane), &mut Work::new()).map(|pairing| pairing.partners).map_err(unsymmetric)
 }
 
 /// Why no pairing was found, as [`mirrored`] reports it.
@@ -223,13 +191,7 @@ fn unsymmetric(why: Unpaired) -> Unsymmetric {
 /// the control along the edges, always to the control nearest by angle, and takes one copy of each
 /// group. So it stays one piece where the angles alone cannot tell the copies apart. Pieces it does
 /// not reach add their nearest copies.
-fn sector(
-    cage: Cage<'_>,
-    axis: CircularAxis,
-    pairing: &Pairing,
-    control: usize,
-    p: Vec3,
-) -> Vec<bool> {
+fn sector(cage: Cage<'_>, axis: CircularAxis, pairing: &Pairing, control: usize, p: Vec3) -> Vec<bool> {
     // Of two copies half a sector either way, the one farther on is nearer.
     let middle = axis.angle(p) + 1e-9;
     let away = |q: Vec3| ((axis.angle(q) - middle + PI).rem_euclid(TAU) - PI).abs();
@@ -259,21 +221,12 @@ fn sector(
 /// one side.
 fn surrounded(cage: Cage<'_>, axis: CircularAxis) -> bool {
     let map = SymmetryMap::Circular(axis);
-    let mut angles: Vec<f64> = cage
-        .points
-        .iter()
-        .filter(|&&p| map.distance(p) > ON_FIXED)
-        .map(|&p| axis.angle(p))
-        .collect();
+    let mut angles: Vec<f64> = cage.points.iter().filter(|&&p| map.distance(p) > ON_FIXED).map(|&p| axis.angle(p)).collect();
     angles.sort_by(f64::total_cmp);
     let Some(&first) = angles.first() else {
         return false;
     };
-    let next = angles
-        .iter()
-        .skip(1)
-        .copied()
-        .chain(std::iter::once(first + TAU));
+    let next = angles.iter().skip(1).copied().chain(std::iter::once(first + TAU));
     angles.iter().zip(next).all(|(a, b)| b - a < PI)
 }
 
@@ -295,8 +248,7 @@ fn fitting_sectors(cage: Cage<'_>, axis: CircularAxis, by_layout: bool) -> Optio
         if n == axis.sectors() || misfits.iter().any(ruled_out) {
             continue;
         }
-        let map =
-            CircularAxis::new(axis.point(), axis.direction(), n).map(SymmetryMap::Circular)?;
+        let map = CircularAxis::new(axis.point(), axis.direction(), n).map(SymmetryMap::Circular)?;
         match pair(cage, &map, &mut work) {
             Ok(_) => fits.push(n),
             Err(Unpaired::Layout) => misfits.push(n),
@@ -308,27 +260,12 @@ fn fitting_sectors(cage: Cage<'_>, axis: CircularAxis, by_layout: bool) -> Optio
 }
 
 /// The result with its report.
-fn symmetric(
-    cage: Cage<'_>,
-    map: &SymmetryMap,
-    points: Vec<Vec3>,
-    partners: Vec<usize>,
-    kept: Vec<bool>,
-    tolerance: f64,
-) -> Symmetric {
+fn symmetric(cage: Cage<'_>, map: &SymmetryMap, points: Vec<Vec3>, partners: Vec<usize>, kept: Vec<bool>, tolerance: f64) -> Symmetric {
     let count = |distances: &[f64]| distances.iter().filter(|&&by| by > tolerance).count();
     let largest = |distances: &[f64]| distances.iter().copied().fold(0.0, f64::max);
     let before = cage.points;
-    let moves: Vec<f64> = before
-        .iter()
-        .zip(&points)
-        .map(|(p, q)| p.dist(*q))
-        .collect();
-    let misses: Vec<f64> = before
-        .iter()
-        .zip(&partners)
-        .filter_map(|(&p, &partner)| Some(map.point(p, 1).dist(*before.get(partner)?)))
-        .collect();
+    let moves: Vec<f64> = before.iter().zip(&points).map(|(p, q)| p.dist(*q)).collect();
+    let misses: Vec<f64> = before.iter().zip(&partners).filter_map(|(&p, &partner)| Some(map.point(p, 1).dist(*before.get(partner)?))).collect();
     let fixed = partners.iter().enumerate().filter(|&(v, &p)| v == p);
     let report = Report {
         groups: groups(&partners).filter(|group| group.len() > 1).count(),
@@ -338,12 +275,7 @@ fn symmetric(
         mismatched: count(&misses),
         deviation: largest(&misses),
     };
-    Symmetric {
-        points,
-        partners,
-        kept,
-        report,
-    }
+    Symmetric { points, partners, kept, report }
 }
 
 #[cfg(test)]

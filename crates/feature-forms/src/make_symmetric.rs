@@ -5,8 +5,8 @@ use super::symmetry::Symmetry;
 use super::{Cage, EdgeCrease, Result, SubdivisionError, VertexCrease, bad, key};
 use crate::cage_symmetry::{self as kernel, Symmetric, Unsymmetric};
 pub use crate::cage_symmetry::{CircularKeep, MirrorKeep, Report};
-use crate::mirror_plane::{CircularAxis, SymmetryMap};
 pub use crate::mirror_plane::MirrorPlane;
+use crate::mirror_plane::{CircularAxis, SymmetryMap};
 use std::collections::BTreeMap;
 
 /// A cage made symmetric.

@@ -70,11 +70,7 @@ impl Work {
 /// with the fewest controls of the shell that miss their partner wins, then the smallest total miss.
 /// For a mirror that one is the mirror of the layout: when its halves meet beside the plane, the
 /// layout is mirrored about another plane and not about this one.
-pub(super) fn pair(
-    cage: Cage<'_>,
-    map: &SymmetryMap,
-    work: &mut Work,
-) -> Result<Pairing, Unpaired> {
+pub(super) fn pair(cage: Cage<'_>, map: &SymmetryMap, work: &mut Work) -> Result<Pairing, Unpaired> {
     let mut search = Search::new(cage, map, work);
     let mut upper = vec![false; cage.points.len()];
     let shells = search.shells();
@@ -83,21 +79,14 @@ pub(super) fn pair(
     }
     for shell in &shells {
         // A mirror that carries one shell onto another has decided both.
-        if shell
-            .first()
-            .is_some_and(|&face| search.faces.image(face).is_some())
-        {
+        if shell.first().is_some_and(|&face| search.faces.image(face).is_some()) {
             continue;
         }
         let best = search.best(shell);
         if search.work.0.is_none() {
             return Err(Unpaired::Work);
         }
-        let refused = if search.elsewhere {
-            Unpaired::Places
-        } else {
-            Unpaired::Layout
-        };
+        let refused = if search.elsewhere { Unpaired::Places } else { Unpaired::Layout };
         let best = best.filter(|best| !best.aside).ok_or(refused)?;
         for &v in &best.upper {
             if let Some(slot) = upper.get_mut(v) {
@@ -106,17 +95,8 @@ pub(super) fn pair(
         }
         search.keep(best).ok_or(Unpaired::Layout)?;
     }
-    let partners = search
-        .controls
-        .image
-        .into_iter()
-        .collect::<Option<_>>()
-        .ok_or(Unpaired::Layout)?;
-    Ok(Pairing {
-        partners,
-        upper,
-        neighbours: search.neighbours,
-    })
+    let partners = search.controls.image.into_iter().collect::<Option<_>>().ok_or(Unpaired::Layout)?;
+    Ok(Pairing { partners, upper, neighbours: search.neighbours })
 }
 
 /// Which item goes onto which. The log lets a trial be taken back.
@@ -130,12 +110,7 @@ struct Links {
 
 impl Links {
     fn new(count: usize, both_ways: bool) -> Self {
-        Self {
-            image: vec![None; count],
-            source: vec![None; count],
-            both_ways,
-            log: Vec::new(),
-        }
+        Self { image: vec![None; count], source: vec![None; count], both_ways, log: Vec::new() }
     }
     fn image(&self, from: usize) -> Option<usize> {
         *self.image.get(from)?
@@ -164,8 +139,7 @@ impl Links {
     }
     fn undo(&mut self) {
         while let Some((from, to)) = self.log.pop() {
-            if let (Some(image), Some(source)) = (self.image.get_mut(from), self.source.get_mut(to))
-            {
+            if let (Some(image), Some(source)) = (self.image.get_mut(from), self.source.get_mut(to)) {
                 (*image, *source) = (None, None);
             }
         }
@@ -212,10 +186,7 @@ impl Around {
         let points = cage.points.iter();
         let places: Vec<(f64, f64)> = points.map(|&p| (axis.angle(p), map.distance(p))).collect();
         let total: f64 = places.iter().map(|(_, distance)| distance).sum();
-        Self {
-            mean_distance: total / places.len() as f64,
-            places,
-        }
+        Self { mean_distance: total / places.len() as f64, places }
     }
 }
 
@@ -262,10 +233,7 @@ impl<'a> Search<'a> {
             }
         }
         let corners = |face: &Vec<usize>| {
-            let mut out: Vec<usize> = face
-                .iter()
-                .filter_map(|&v| valence.get(v).copied())
-                .collect();
+            let mut out: Vec<usize> = face.iter().filter_map(|&v| valence.get(v).copied()).collect();
             out.sort_unstable();
             out
         };
@@ -273,19 +241,14 @@ impl<'a> Search<'a> {
         let mirror = matches!(map, SymmetryMap::Mirror(_));
         let around = match map {
             SymmetryMap::Mirror(_) => Vec::new(),
-            SymmetryMap::Circular(axis) => [*axis, axis.at(mean(cage.points.iter()))]
-                .map(|axis| Around::new(cage, axis))
-                .into(),
+            SymmetryMap::Circular(axis) => [*axis, axis.at(mean(cage.points.iter()))].map(|axis| Around::new(cage, axis)).into(),
         };
         Self {
             cage,
             map,
             work,
             half_edges,
-            neighbours: neighbours
-                .into_iter()
-                .map(|joined| joined.into_iter().collect())
-                .collect(),
+            neighbours: neighbours.into_iter().map(|joined| joined.into_iter().collect()).collect(),
             centres: cage.faces.iter().map(centre).collect(),
             seats: vec![Seat::default(); cage.faces.len()],
             valences: cage.faces.iter().map(corners).collect(),
@@ -310,11 +273,7 @@ impl<'a> Search<'a> {
                 };
                 if !std::mem::replace(seen, true) {
                     shell.push(id);
-                    open.extend(
-                        around(face)
-                            .filter_map(|(&a, &b)| self.half_edges.get(&(b, a)))
-                            .map(|&(twin, _)| twin),
-                    );
+                    open.extend(around(face).filter_map(|(&a, &b)| self.half_edges.get(&(b, a))).map(|&(twin, _)| twin));
                 }
             }
             if !shell.is_empty() {
@@ -327,12 +286,8 @@ impl<'a> Search<'a> {
     fn seat(&mut self, shell: usize, faces: &[usize]) {
         let middle = mean(faces.iter().filter_map(|&face| self.centres.get(face)));
         for &face in faces {
-            if let (Some(seat), Some(&centre)) = (self.seats.get_mut(face), self.centres.get(face))
-            {
-                *seat = Seat {
-                    shell,
-                    arm: centre - middle,
-                };
+            if let (Some(seat), Some(&centre)) = (self.seats.get_mut(face), self.centres.get(face)) {
+                *seat = Seat { shell, arm: centre - middle };
             }
         }
     }
@@ -354,10 +309,7 @@ impl<'a> Search<'a> {
     fn best(&mut self, shell: &[usize]) -> Option<Trial> {
         let mut alike: BTreeMap<&Vec<usize>, Vec<usize>> = BTreeMap::new();
         for &face in shell {
-            alike
-                .entry(self.valences.get(face)?)
-                .or_default()
-                .push(face);
+            alike.entry(self.valences.get(face)?).or_default().push(face);
         }
         let (corners, rarest) = alike.into_iter().min_by_key(|(_, faces)| faces.len())?;
         let corners = corners.clone();
@@ -377,11 +329,7 @@ impl<'a> Search<'a> {
                 // Between two controls of the shell a mirror's link stands for both.
                 let both = own && matches!(self.map, SymmetryMap::Mirror(_));
                 for offset in 0..corners.len() {
-                    let start = Start {
-                        face,
-                        image,
-                        offset,
-                    };
+                    let start = Start { face, image, offset };
                     let fits = self.grow(start, both, best.as_ref().map(|best| best.score.0));
                     let score = self.score;
                     if fits.is_some() && best.as_ref().is_none_or(|best| score < best.score) {
@@ -403,8 +351,7 @@ impl<'a> Search<'a> {
                             });
                         }
                     }
-                    self.work
-                        .spend(self.controls.log.len() + self.faces.log.len())?;
+                    self.work.spend(self.controls.log.len() + self.faces.log.len())?;
                     self.controls.undo();
                     self.faces.undo();
                     self.score = (0, 0.0);
@@ -436,12 +383,7 @@ impl<'a> Search<'a> {
     fn grow(&mut self, start: Start, both: bool, limit: Option<usize>) -> Option<()> {
         let (cage, mirror) = (self.cage, matches!(self.map, SymmetryMap::Mirror(_)));
         let mut open = VecDeque::from([start]);
-        while let Some(Start {
-            face,
-            image,
-            offset,
-        }) = open.pop_front()
-        {
+        while let Some(Start { face, image, offset }) = open.pop_front() {
             if !self.faces.link(face, image)? {
                 continue;
             }
@@ -457,24 +399,12 @@ impl<'a> Search<'a> {
             }
             for (&a, &b) in around(corners) {
                 let (a_image, b_image) = (self.controls.image(a)?, self.controls.image(b)?);
-                let across = if mirror {
-                    (a_image, b_image)
-                } else {
-                    (b_image, a_image)
-                };
+                let across = if mirror { (a_image, b_image) } else { (b_image, a_image) };
                 match (self.half_edges.get(&(b, a)), self.half_edges.get(&across)) {
                     (Some(&(face, at_b)), Some(&(image, at))) => {
                         // The corner `at_b` goes onto `at`, or onto the end of that edge for a mirror.
-                        let offset = if mirror {
-                            at + 1 + at_b
-                        } else {
-                            at + cage.faces.get(face)?.len() - at_b
-                        };
-                        open.push_back(Start {
-                            face,
-                            image,
-                            offset,
-                        });
+                        let offset = if mirror { at + 1 + at_b } else { at + cage.faces.get(face)?.len() - at_b };
+                        open.push_back(Start { face, image, offset });
                     }
                     (None, None) => {}
                     _ => return None,
@@ -494,9 +424,7 @@ impl<'a> Search<'a> {
         if miss > MISSED {
             self.score.0 += count;
         }
-        limit
-            .is_none_or(|limit| self.score.0 <= limit)
-            .then_some(())
+        limit.is_none_or(|limit| self.score.0 <= limit).then_some(())
     }
 
     /// The half of the trial's controls on the side of the normal. A mirror splits a layout along the
@@ -574,8 +502,7 @@ impl<'a> Search<'a> {
         let meeting = |&v: &usize| {
             let image = self.controls.image(v)?;
             let mut joined = self.neighbours.get(v)?.iter();
-            (apart || joined.any(|&w| w == image || self.controls.image(w) == Some(w)))
-                .then(|| (height(v), height(image)))
+            (apart || joined.any(|&w| w == image || self.controls.image(w) == Some(w))).then(|| (height(v), height(image)))
         };
         let heights: Vec<(f64, f64)> = upper.iter().filter_map(meeting).collect();
         let above = heights.iter().any(|&(over, _)| over > ON_FIXED);
@@ -599,14 +526,9 @@ impl<'a> Search<'a> {
                 continue;
             }
             let back = |&v: &usize| self.controls.source(v).filter(|&v| v != start);
-            let first = std::iter::successors(Some(start), back)
-                .take(order + 1)
-                .last()
-                .unwrap_or(start);
+            let first = std::iter::successors(Some(start), back).take(order + 1).last().unwrap_or(start);
             let on = |&v: &usize| self.controls.image(v).filter(|&v| v != first);
-            let mut group: Vec<usize> = std::iter::successors(Some(first), on)
-                .take(order + 1)
-                .collect();
+            let mut group: Vec<usize> = std::iter::successors(Some(first), on).take(order + 1).collect();
             let closed = group.last().and_then(|&v| self.controls.image(v)) == Some(first);
             if group.len() > order || (closed && group.len() != 1 && group.len() != order) {
                 return None;
@@ -646,11 +568,7 @@ impl<'a> Search<'a> {
                 all += weight;
                 // Half a turn has no direction, so for two sectors the angles do not add up.
                 let steps = group.len() as f64 - 1.0;
-                if if order == 2 {
-                    opposite
-                } else {
-                    (turned - steps * step).abs() < 0.5 * step
-                } {
+                if if order == 2 { opposite } else { (turned - steps * step).abs() < 0.5 * step } {
                     once += weight;
                 }
             }
@@ -660,10 +578,7 @@ impl<'a> Search<'a> {
     }
 
     fn keep(&mut self, trial: Trial) -> Option<()> {
-        for (links, kept) in [
-            (&mut self.controls, trial.controls),
-            (&mut self.faces, trial.faces),
-        ] {
+        for (links, kept) in [(&mut self.controls, trial.controls), (&mut self.faces, trial.faces)] {
             for (from, to) in kept {
                 links.set(from, to)?;
             }
@@ -679,14 +594,9 @@ fn mean<'a>(points: impl Iterator<Item = &'a Vec3>) -> Vec3 {
 }
 
 /// Faces sorted by a distance, the first of equals first.
-fn by_distance(
-    faces: impl IntoIterator<Item = usize>,
-    distance: impl Fn(usize) -> Option<f64>,
-) -> Vec<usize> {
+fn by_distance(faces: impl IntoIterator<Item = usize>, distance: impl Fn(usize) -> Option<f64>) -> Vec<usize> {
     let faces = faces.into_iter();
-    let mut sorted: Vec<(f64, usize)> = faces
-        .filter_map(|face| Some((distance(face)?, face)))
-        .collect();
+    let mut sorted: Vec<(f64, usize)> = faces.filter_map(|face| Some((distance(face)?, face))).collect();
     sorted.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     sorted.into_iter().map(|(_, face)| face).collect()
 }
@@ -705,22 +615,11 @@ mod tests {
     #[test]
     fn the_work_limit_has_its_own_answer() {
         // A strip of eight quads along x, from -4 to 4.
-        let points: Vec<Vec3> = (0..18)
-            .map(|i| Vec3::new(f64::from(i / 2) - 4.0, f64::from(i % 2), 0.0))
-            .collect();
-        let faces: Vec<Vec<usize>> = (0..8)
-            .map(|k| 2 * k)
-            .map(|k| vec![k, k + 2, k + 3, k + 1])
-            .collect();
-        let cage = Cage {
-            points: &points,
-            faces: &faces,
-        };
+        let points: Vec<Vec3> = (0..18).map(|i| Vec3::new(f64::from(i / 2) - 4.0, f64::from(i % 2), 0.0)).collect();
+        let faces: Vec<Vec<usize>> = (0..8).map(|k| 2 * k).map(|k| vec![k, k + 2, k + 3, k + 1]).collect();
+        let cage = Cage { points: &points, faces: &faces };
         let map = SymmetryMap::Mirror(MirrorPlane::new(Vec3::X, 0.0).unwrap());
-        assert_eq!(
-            pair(cage, &map, &mut Work(Some(50))).unwrap_err(),
-            Unpaired::Work
-        );
+        assert_eq!(pair(cage, &map, &mut Work(Some(50))).unwrap_err(), Unpaired::Work);
         assert!(pair(cage, &map, &mut Work(Some(100_000))).is_ok());
     }
 
@@ -735,29 +634,17 @@ mod tests {
         points[id(2, 2)] = Vec3::Z * 10.0;
         points[id(2, 0)] = Vec3::new(1.0, 0.0, 5.0);
         points[id(0, 2)] = Vec3::new(-1.0, 0.0, 5.0);
-        for (i, j, p) in [
-            (1, 0, Vec3::X * 10.0),
-            (1, 1, Vec3::new(10.0, 10.0, 0.0)),
-            (2, 1, Vec3::new(30.0, 0.0, 5.0)),
-        ] {
+        for (i, j, p) in [(1, 0, Vec3::X * 10.0), (1, 1, Vec3::new(10.0, 10.0, 0.0)), (2, 1, Vec3::new(30.0, 0.0, 5.0))] {
             points[id(i, j)] = p;
             points[id(-j, i)] = quarter(p);
             points[id(-i, -j)] = quarter(quarter(p));
             points[id(j, -i)] = quarter(quarter(quarter(p)));
         }
         let cells = (0..4).flat_map(|i| (0..4).map(move |j| (i, j)));
-        let faces: Vec<Vec<usize>> = cells
-            .map(|(i, j)| vec![id(i, j), id(i + 1, j), id(i + 1, j + 1), id(i, j + 1)])
-            .collect();
-        let cage = Cage {
-            points: &points,
-            faces: &faces,
-        };
+        let faces: Vec<Vec<usize>> = cells.map(|(i, j)| vec![id(i, j), id(i + 1, j), id(i + 1, j + 1), id(i, j + 1)]).collect();
+        let cage = Cage { points: &points, faces: &faces };
         let map = SymmetryMap::Circular(CircularAxis::new(Vec3::ZERO, Vec3::Z, 4).unwrap());
         // The grid's own shifts have four steps, so it is where the controls lie that refuses it.
-        assert!(matches!(
-            pair(cage, &map, &mut Work::new()),
-            Err(Unpaired::Places)
-        ));
+        assert!(matches!(pair(cage, &map, &mut Work::new()), Err(Unpaired::Places)));
     }
 }
