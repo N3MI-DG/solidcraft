@@ -430,6 +430,34 @@ pub fn take_warning_places() -> Vec<crate::failure::location::FailureLocation> {
     WARNING_PLACES.with(|p| std::mem::take(&mut *p.borrow_mut()))
 }
 
+/// What `f` notes on this thread ([`notice`], [`warning_at`]), taken from it and returned with
+/// its result; what was noted before stays noted. For a feature that runs part of its work on
+/// another thread ([`crate::map_on_threads`]): a notice there is noted on that thread, which the
+/// feature never reads, so the part returns its notes and the feature notes them again
+/// ([`renote`]) on its own.
+pub fn noted<R>(f: impl FnOnce() -> R) -> (R, FeatureNotes) {
+    let before = FeatureNotes { notices: take_feature_notices(), places: take_warning_places() };
+    let r = f();
+    let own = FeatureNotes { notices: take_feature_notices(), places: take_warning_places() };
+    renote(before);
+    (r, own)
+}
+
+/// Notices and warning places taken from a run ([`noted`]).
+#[derive(Clone, Debug, Default)]
+pub struct FeatureNotes {
+    /// The notices' words ([`notice`]).
+    pub notices: Vec<String>,
+    /// The warnings' places ([`warning_at`]).
+    pub places: Vec<crate::failure::location::FailureLocation>,
+}
+
+/// `notes` noted again on this thread, as said there.
+pub fn renote(notes: FeatureNotes) {
+    NOTICES.with(|n| n.borrow_mut().extend(notes.notices));
+    WARNING_PLACES.with(|p| p.borrow_mut().extend(notes.places));
+}
+
 thread_local! {
     /// The `not certified` lines of the files the writers on this thread wrote
     /// ([`take_export_provenance`]).

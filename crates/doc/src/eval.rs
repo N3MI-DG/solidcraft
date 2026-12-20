@@ -12850,7 +12850,10 @@ impl Model {
                 let location = match (&cached, &error) {
                     (Some(c), Some(_)) => c.location.clone(),
                     (None, Some(_)) => failure_location,
-                    (_, None) if warning.is_some() => crate::failure_location::of_warning(),
+                    // A result reused keeps its warning's place as it keeps the warning: nothing
+                    // ran to say it again (an unused corner pick's index, decision 93).
+                    (Some(c), None) if warning.is_some() => c.location.clone(),
+                    (None, None) if warning.is_some() => crate::failure_location::of_warning(),
                     (_, None) => None,
                 };
                 let lost_projections = lost_projections.filter(|_| error.is_some());
@@ -36233,13 +36236,18 @@ fn eval_feature_kind(
                 tapered: Tapered,
                 middles: Vec<Vec3>,
                 group_notes: Vec<String>,
+                // What the body's blend noted (an unused corner pick's notice and place), on
+                // whichever thread it ran: noted again on the feature's own, in body order.
+                noted: kernel::FeatureNotes,
             }
             // Each corner's own style goes to the body with a vertex nearest it, so a pick on one
             // body is neither used nor reported unused on another (t2 1218zz29). A pick exactly as
             // near a vertex of two bodies is refused by name (`blend_corner_pick_ambiguous`),
             // naming both: a pick carries the user's intent for one corner, never the first
             // body's by list order (t2, PF5526 (b)).
-            let styled_for: Vec<(usize, Feature)> = match &f.kind {
+            // Each body's own feature, and where each of its corner styles stands in the feature's
+            // list (a refusal names its picks by their place there: decision 93).
+            let styled_for: Vec<(usize, Feature, Vec<usize>)> = match &f.kind {
                 FeatureKind::Fillet { corner_styles, .. } if active_groups.len() > 1 && !corner_styles.is_empty() => {
                     let nearest = |ti: usize, p: Vec3| {
                         st.bodies.get(ti).map_or(f64::INFINITY, |mb| {
@@ -36271,10 +36279,12 @@ fn eval_feature_kind(
                         .iter()
                         .map(|(ti, _)| {
                             let mut own = f.clone();
+                            let kept: Vec<usize> =
+                                corner_styles.iter().enumerate().filter(|(_, c)| owner(c.vertex.0) == Some(*ti)).map(|(i, _)| i).collect();
                             if let FeatureKind::Fillet { corner_styles, .. } = &mut own.kind {
                                 corner_styles.retain(|c| owner(c.vertex.0) == Some(*ti));
                             }
-                            (*ti, own)
+                            (*ti, own, kept)
                         })
                         .collect()
                 }
@@ -36282,7 +36292,8 @@ fn eval_feature_kind(
             };
             let run_group = |(ti, edges): &(usize, Vec<Vec3>)| -> Result<BlendGroupOut> {
                 let ti = *ti;
-                let f = styled_for.iter().find(|(t, _)| *t == ti).map_or(f, |(_, own)| own);
+                let own = styled_for.iter().find(|(t, _, _)| *t == ti);
+                let f = own.map_or(f, |(_, own, _)| own);
                 let Some(mb) = st.bodies.get(ti) else { return Err(DocError::Invalid("body".into())) };
                 let picked_edges: &[Vec3] = edges;
                 let picked = picked_edges.len();
@@ -36303,7 +36314,19 @@ fn eval_feature_kind(
                 let each: Option<Vec<f64>> =
                     each_r.as_ref().map(|_| edges.iter().map(|e| radius_of.get(&key(ti, e)).map_or(r, |(_, x)| *x)).collect());
                 let started = now();
-                let (mut nb, used, tapered) = blend_body(vals, f, mb, &edges, r, each.as_deref(), &mut note).map_err(|e| {
+                let (blend, mut noted) = kernel::noted(|| blend_body(vals, f, mb, &edges, r, each.as_deref(), &mut note));
+                // A body given part of the corner styles names its picks by their place in that
+                // part: counted again in the feature's own list (decision 93).
+                if let Some((_, _, kept)) = own {
+                    for place in &mut noted.places {
+                        place.unused_corner_picks = place.unused_corner_picks.iter().filter_map(|i| kept.get(*i).copied()).collect();
+                    }
+                }
+                let (mut nb, used, tapered) = blend.map_err(|e| {
+                    let e = match (e, own) {
+                        (DocError::Kernel(k), Some((_, _, kept))) => DocError::Kernel(k.corner_picks_in(kept)),
+                        (e, _) => e,
+                    };
                     let e = with_failing_edge_hint(e, vals, f, &mb.body, picked_edges, chain, r, each.is_some(), started.elapsed());
                     let here: Vec<(Vec3, Vec3)> = resolved_picks.iter().filter(|(t, ..)| *t == ti).map(|&(_, p, q)| (p, q)).collect();
                     let e = with_moved_picks_hint(e, &here);
@@ -36324,7 +36347,7 @@ fn eval_feature_kind(
                 // A pattern repeats each edge at a moved copy of a point on it: the edge's middle,
                 // never the pick, which at a vertex two edges share finds either on a copy (#16934).
                 let middles = kernel::blend_edge_middles(&mb.body, &edges)?;
-                Ok(BlendGroupOut { ti, nb, edges, used, tapered, middles, group_notes })
+                Ok(BlendGroupOut { ti, nb, edges, used, tapered, middles, group_notes, noted })
             };
             let group_results: Vec<Result<BlendGroupOut>> = if active_groups.len() > 1 {
                 kernel::map_on_threads(&active_groups, 16, run_group)
@@ -36338,9 +36361,10 @@ fn eval_feature_kind(
             for res in group_results {
                 // A failed blend still says how its picks were read (a saved edge now found as
                 // pieces, a reference skipped): the warning that would carry it is not kept on error.
-                let BlendGroupOut { ti, nb, edges, used, tapered, middles, group_notes } =
+                let BlendGroupOut { ti, nb, edges, used, tapered, middles, group_notes, noted } =
                     res.map_err(|e| if notes.is_empty() { e } else { with_hint(e, &format!(" (reading the picks: {})", notes.join("; "))) })?;
                 notes.extend(group_notes);
+                kernel::renote(noted);
                 reduced |= used.is_some();
                 fitted.extend(used.unwrap_or_else(|| vec![r; edges.len()]));
                 tapered_all.extend(tapered);
