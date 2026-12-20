@@ -1,0 +1,6 @@
+{
+  "en": {
+    "diagnostic.draft_straightened": "The face was drafted to 0°, so it now stands upright (it was {tilt}°)",
+    "diagnostic.draft_straightened_face": "Face {face} was drafted to 0°, so it now stands upright (it was {tilt}°)"
+  }
+}

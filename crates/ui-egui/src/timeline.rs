@@ -852,7 +852,16 @@ pub(crate) fn feature_status_tip(name: &str, ty: &str, result: Option<&FeatureRe
     let error = result.and_then(|r| r.error.as_deref());
     match result.and_then(|r| r.import_report.as_deref()).filter(|r| !r.issues.is_empty()) {
         Some(report) => StatusTip { warning: Some(import_summary(report)), ..status_tip(name, ty, error, None) },
-        None => status_tip(name, ty, error, result.and_then(|r| r.warning.as_deref())),
+        None => {
+            let warning = result.and_then(|r| r.warning.as_deref());
+            match result.and_then(|r| r.typed_notes.as_deref()) {
+                Some(notes) => {
+                    let shown = warning.map(|w| crate::i18n::with_feature_notes(w, notes));
+                    status_tip(name, ty, error, shown.as_deref())
+                }
+                None => status_tip(name, ty, error, warning),
+            }
+        }
     }
 }
 

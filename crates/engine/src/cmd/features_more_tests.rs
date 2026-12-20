@@ -7055,18 +7055,19 @@ fn draft_invalid_neutral_errors_name_neutral() {
     }
 }
 
-/// A draft angle of 0, however it is written, of a wall that already stands upright changes
-/// nothing and says nothing; 90° is refused naming the angles a draft takes, instead of SMLib's
+/// A draft angle of 0, however it is written, sets a wall upright: one that already stands
+/// upright is left as it is and nothing is said. An angle a right angle or past is refused
+/// naming the bound as it is (a right angle less 0.001 rad, 89.9427°), instead of SMLib's
 /// "invalid argument for SMLib". The smallest angle either side of 0 still drafts the 20 mm
 /// block's side wall.
 ///
-/// Test change (port, c19, behaviour decision 95): main refuses a draft of 0 ("... and not
-/// 0°"). scx reads 0 as upright (PF5888): a face drafted to 0 stands parallel to the pull about
-/// its trace on the neutral plane, so the block's upright wall is left as it is (8000 mm³, as
-/// main's refusal left it) with no warning; only 90° is refused, in the same words less "and not
-/// 0°".
+/// Test change (port, c19, behaviour decision 95, scx PF5888): main refuses a draft of 0 ("...
+/// and not 0°"); scx reads 0 as upright, so the block's upright wall is left as it is (8000 mm³,
+/// as main's refusal left it) with no warning. The small drafts are main's, with their volume
+/// derived: the 20 × 20 wall turned by θ about its trace on XY adds or takes the wedge
+/// 20 · 20 · (20 tan|θ|) / 2 = 20³ · tan|θ| / 2, 0.0069813 mm³ at 0.0001°.
 #[test]
-fn a_draft_angle_of_zero_is_refused_naming_the_angles_a_draft_takes() {
+fn a_draft_angle_of_zero_sets_an_upright_wall_upright_and_a_right_angle_is_refused() {
     for angle in [json!(0), json!("0 deg"), json!("-0 deg"), json!("5 deg - 5 deg")] {
         let mut s = Session::default();
         run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 20, "body_name": "Block"}));
@@ -7077,37 +7078,73 @@ fn a_draft_angle_of_zero_is_refused_naming_the_angles_a_draft_takes() {
     let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 20, "body_name": "Block"}));
     let err = s.execute("solid.draft", &json!({"faces": [[0, 10, 10]], "angle": "90 deg", "neutral": "XY"})).unwrap_err().to_string();
-    assert!(err.contains("draft angle must be between −90° and 90°"), "{err}");
+    assert!(err.contains("draft angle must be less than 89.9427° either way (a right angle less 0.001 rad)"), "{err}");
     assert!(!err.contains("SMLib"), "{err}");
     assert!((body_volume(&s, "Block") - 8000.0).abs() < 1e-9, "{}", body_volume(&s, "Block"));
+    let wedge = 8000.0 * (0.0001 * std::f64::consts::PI / 180.0).det_tan() / 2.0;
     for angle in ["0.0001 deg", "-0.0001 deg"] {
         let mut s = Session::default();
         run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 20, "body_name": "Block"}));
         run(&mut s, "solid.draft", json!({"faces": [[0, 10, 10]], "angle": angle, "neutral": "XY"}));
-        // The wall at x 0 leans 1.7e-6 mm per mm over its 20 mm: 0.007 mm3 in or out.
-        assert!((body_volume(&s, "Block") - 8000.0).abs() > 1e-3, "angle={angle}: {}", body_volume(&s, "Block"));
+        let moved = (body_volume(&s, "Block") - 8000.0).abs();
+        assert!((moved - wedge).abs() < 1e-6, "angle={angle}: {moved} vs {wedge}");
     }
+}
+
+/// The draft notice of a wall drafted by `angle` about XY and then drafted to 0, picked just
+/// above its trace (x = 0), with the block's volume after.
+fn reset_notice(angle: &str) -> (String, f64) {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 20, "body_name": "Block"}));
+    run(&mut s, "solid.draft", json!({"faces": [[0, 10, 10]], "angle": angle, "neutral": "XY"}));
+    let reply = run(&mut s, "solid.draft", json!({"faces": [[0, 10, 0.5]], "angle": 0, "neutral": "XY"}));
+    (reply["warning"].as_str().unwrap_or_default().to_owned(), body_volume(&s, "Block"))
 }
 
 /// scx PF5888, behaviour decision 95: a wall drafted 5° and then drafted to 0 stands upright
 /// again about its trace on the neutral plane (the block's 8000 mm³ back, to 1e-6), and the
-/// feature says so once, with the draft the face had; a second draft to 0 of the now upright
-/// wall changes nothing and says nothing.
+/// feature says so once, with the exact signed draft the face had; a second draft to 0 of the
+/// now upright wall changes nothing and says nothing.
 #[test]
 fn a_tilted_wall_drafted_to_zero_stands_upright_and_says_so_once() {
+    let (said, volume) = reset_notice("5 deg");
+    assert_eq!(said.matches("drafted to 0°, so it now stands upright").count(), 1, "{said}");
+    let tilt = said.split("(it was ").nth(1).and_then(|r| r.strip_suffix("°)")).unwrap_or_default();
+    assert!(tilt == "5.000" || tilt == "-5.000", "{said}");
+    assert!((volume - 8000.0).abs() < 1e-6, "{volume}");
     let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 20, "body_name": "Block"}));
-    run(&mut s, "solid.draft", json!({"faces": [[0, 10, 10]], "angle": "5 deg", "neutral": "XY"}));
-    let tilted = body_volume(&s, "Block");
-    assert!((tilted - 8000.0).abs() > 1.0, "{tilted}");
-    // The wall still meets the neutral plane XY along x = 0: picked just above it.
-    let reply = run(&mut s, "solid.draft", json!({"faces": [[0, 10, 0.5]], "angle": 0, "neutral": "XY"}));
-    let warning = reply["warning"].as_str().unwrap_or_default();
-    assert_eq!(warning.matches("drafted to 0°, so it now stands upright").count(), 1, "{reply}");
-    assert!(warning.contains("(it was ") && warning.contains("5.000°"), "{reply}");
-    assert!((body_volume(&s, "Block") - 8000.0).abs() < 1e-6, "{}", body_volume(&s, "Block"));
+    run(&mut s, "solid.draft", json!({"faces": [[0, 10, 10]], "angle": 0, "neutral": "XY"}));
     let again = run(&mut s, "solid.draft", json!({"faces": [[0, 10, 10]], "angle": 0, "neutral": "XY"}));
     assert!(again["warning"].as_str().is_none_or(|w| !w.contains("stands upright")), "{again}");
+    assert!((body_volume(&s, "Block") - 8000.0).abs() < 1e-6, "{}", body_volume(&s, "Block"));
+}
+
+/// The tiniest drafts either way, reset to 0, move the wall back (its normal was 1.745e-6 off
+/// upright, past scx's 1e-6) and say so with the signed draft it had, not 0.000: the two signs
+/// are opposite and each value is the 0.0001° asked.
+#[test]
+fn a_tiny_signed_draft_reset_to_zero_says_its_sign_and_value() {
+    let tilt =
+        |said: &str| -> f64 { said.split("(it was ").nth(1).and_then(|r| r.strip_suffix("°)")).and_then(|t| t.parse().ok()).unwrap_or(f64::NAN) };
+    let (plus, _) = reset_notice("0.0001 deg");
+    let (minus, _) = reset_notice("-0.0001 deg");
+    let (p, m) = (tilt(&plus), tilt(&minus));
+    assert!(p != 0.0 && m != 0.0 && p.signum() == -m.signum(), "{plus} / {minus}");
+    assert!((p.abs() - 0.0001).abs() < 1e-7 && (m.abs() - 0.0001).abs() < 1e-7, "{plus} / {minus}");
+}
+
+/// Several faces drafted to 0 name each face they stood upright, once each.
+#[test]
+fn several_walls_drafted_to_zero_each_name_their_face() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 20, "body_name": "Block"}));
+    run(&mut s, "solid.draft", json!({"faces": [[0, 10, 10], [20, 10, 10]], "angle": "5 deg", "neutral": "XY"}));
+    let reply = run(&mut s, "solid.draft", json!({"faces": [[0, 10, 0.5], [20, 10, 0.5]], "angle": 0, "neutral": "XY"}));
+    let said = reply["warning"].as_str().unwrap_or_default();
+    let named: Vec<&str> = said.split("; ").filter(|n| n.starts_with("Face ") && n.contains("drafted to 0°")).collect();
+    assert_eq!(named.len(), 2, "{said}");
+    assert_ne!(named[0].split(' ').nth(1), named[1].split(' ').nth(1), "{said}");
     assert!((body_volume(&s, "Block") - 8000.0).abs() < 1e-6, "{}", body_volume(&s, "Block"));
 }
 

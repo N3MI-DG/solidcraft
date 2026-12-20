@@ -404,9 +404,10 @@ pub(crate) enum Draft<'a> {
 pub(crate) fn draft_of(b: &Body, faces: Draft<'_>, neutral: &solidcraft_values::Plane, pull: Vec3, angle: f64) -> Result<Body> {
     // A draft of 0° sets each picked face upright, parallel to the pull about its trace on the
     // neutral plane (scx PF5888, behaviour decision 95): a face already upright is left as it
-    // is, a tilted one is straightened and said so ([`straightened_notices`]). Main refuses 0°.
-    if !angle.is_finite() || angle.abs() >= std::f64::consts::FRAC_PI_2 - 1e-3 {
-        return Err(KernelError::Invalid("draft angle must be between −90° and 90°".into()));
+    // is, a tilted one is straightened and said so ([`straightened`]). Main refuses 0°. The
+    // largest angle taken is a right angle less 0.001 rad (89.9427°) either way.
+    if !angle.is_finite() || angle.abs() >= MAX_DRAFT {
+        return Err(KernelError::Invalid(DRAFT_RANGE.into()));
     }
     let pull = vector([pull.x, pull.y, pull.z]).normalized().ok_or_else(|| KernelError::Invalid("pull direction".into()))?;
     let (x, y) = (neutral.x, neutral.y);
@@ -441,21 +442,36 @@ pub(crate) fn draft_of(b: &Body, faces: Draft<'_>, neutral: &solidcraft_values::
             e => refused("draft", None, e),
         })
     })?;
-    straightened_notices(&done.report.warnings);
-    result(b, done)
+    let upright = straightened(b, &done.report.warnings, chosen.len() > 1);
+    let out = result(b, done)?;
+    // Said only for a draft that built.
+    for n in upright {
+        crate::validation::feature_note(n);
+    }
+    Ok(out)
 }
 
-/// A feature notice for each face a draft of 0° stood upright (scx's `DraftStraightened`
-/// warning, PF5888, behaviour decision 95), with the draft it had: a zero draft of a face that
-/// already stands upright says nothing.
-fn straightened_notices(warnings: &[scx_brep::op::Warning]) {
+/// The largest draft angle taken, either way: a right angle less 0.001 rad (89.9427°).
+const MAX_DRAFT: f64 = std::f64::consts::FRAC_PI_2 - 1e-3;
+/// The refusal of a draft angle past [`MAX_DRAFT`], with the bound as it is.
+pub(crate) const DRAFT_RANGE: &str = "draft angle must be less than 89.9427° either way (a right angle less 0.001 rad)";
+
+/// Each face of `b` a draft of 0° stood upright (scx's `DraftStraightened` warning, PF5888,
+/// behaviour decision 95), by its index in `b`'s face order, with the signed draft it had
+/// (radians, positive where its outward normal leaned toward the pull); `named` where several
+/// faces were picked, so the notice names the face. A face already upright is not among them.
+fn straightened(b: &Body, warnings: &[scx_brep::op::Warning], named: bool) -> Vec<crate::FeatureNote> {
+    use scx_brep::Entity;
     use scx_brep::op::WarningKind;
-    for w in warnings {
-        if let WarningKind::DraftStraightened { tilt } = w.kind {
-            let degrees = tilt.rad() * (180.0 / std::f64::consts::PI);
-            crate::validation::notice(format!("The face was drafted to 0°, so it now stands upright (it was {degrees:.3}°)"));
-        }
-    }
+    warnings
+        .iter()
+        .filter_map(|w| match (w.entity, w.kind) {
+            (Entity::Face(f), WarningKind::DraftStraightened { tilt }) => {
+                Some(crate::FeatureNote::DraftStraightened { face: b.face_index(f), tilt: tilt.rad(), named })
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// The error for scx's refusal of a draft: a refusal is the input's (`Invalid`), in the

@@ -304,6 +304,95 @@ thread_local! {
     static WARNING_PLACES: RefCell<Vec<crate::failure::location::FailureLocation>> = const { RefCell::new(Vec::new()) };
 }
 
+/// Something an operation built differently from what was asked, as data for the feature to
+/// show (behaviour decision 95): the display says it in the user's language from its locale
+/// key and arguments ([`FeatureNote::key`], [`FeatureNote::args`]); [`FeatureNote::words`] is
+/// the plain English a command or the CLI gives. The kernel stays locale-free.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum FeatureNote {
+    /// A face a draft of 0° stood upright (scx PF5888).
+    DraftStraightened {
+        /// The face, by its index in the drafted body's face order (`None` where it is not
+        /// known).
+        face: Option<usize>,
+        /// The draft it had, radians, signed: positive where its outward normal leaned toward
+        /// the pull.
+        tilt: f64,
+        /// Several faces were picked: the words name this one.
+        named: bool,
+    },
+}
+
+impl FeatureNote {
+    /// The locale key the display says it with.
+    #[must_use]
+    pub fn key(&self) -> &'static str {
+        match self {
+            Self::DraftStraightened { named: true, face: Some(_), .. } => "diagnostic.draft_straightened_face",
+            Self::DraftStraightened { .. } => "diagnostic.draft_straightened",
+        }
+    }
+
+    /// The values of the key's placeholders, by name: numbers written as the English words
+    /// write them (a tilt keeps its sign and enough digits, [`signed_degrees`]).
+    #[must_use]
+    pub fn args(&self) -> Vec<(&'static str, String)> {
+        match *self {
+            Self::DraftStraightened { face, tilt, named } => {
+                let mut out = vec![("tilt", signed_degrees(tilt * (180.0 / std::f64::consts::PI)))];
+                if let (true, Some(face)) = (named, face) {
+                    out.push(("face", face.to_string()));
+                }
+                out
+            }
+        }
+    }
+
+    /// The note in plain English: the key's English text with its arguments.
+    #[must_use]
+    pub fn words(&self) -> String {
+        let args = self.args();
+        let arg = |name: &str| args.iter().find(|(n, _)| *n == name).map_or("", |(_, v)| v.as_str()).to_owned();
+        match self.key() {
+            "diagnostic.draft_straightened_face" => {
+                format!("Face {} was drafted to 0°, so it now stands upright (it was {}°)", arg("face"), arg("tilt"))
+            }
+            _ => format!("The face was drafted to 0°, so it now stands upright (it was {}°)", arg("tilt")),
+        }
+    }
+}
+
+/// `x` with three decimals, or with four significant digits where that takes more (a small
+/// value, at most 12 decimals), the sign kept: 5.000, 0.5000, -0.0001000.
+#[must_use]
+pub fn signed_degrees(x: f64) -> String {
+    let (mut zeros, mut s) = (0usize, x.abs());
+    while s != 0.0 && s < 0.1 && zeros < 8 {
+        s *= 10.0;
+        zeros += 1;
+    }
+    let decimals = if x == 0.0 || x.abs() >= 1.0 { 3 } else { (zeros + 4).max(3) };
+    format!("{x:.decimals$}")
+}
+
+thread_local! {
+    /// The typed notes of the operations on this thread ([`take_feature_notes`]).
+    static FEATURE_NOTES: RefCell<Vec<FeatureNote>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A typed note for the feature running on this thread: queue it only once the operation's
+/// result is made.
+pub(crate) fn feature_note(n: FeatureNote) {
+    FEATURE_NOTES.with(|v| v.borrow_mut().push(n));
+}
+
+/// The typed notes of the operations on this thread since the last call, taken: the feature that
+/// ran them shows them. A feature clears them before it starts.
+pub fn take_feature_notes() -> Vec<FeatureNote> {
+    FEATURE_NOTES.with(|v| std::mem::take(&mut *v.borrow_mut()))
+}
+
 /// An operation built a valid body but not all of its ask: a pick no geometry honours
 /// (decision 29, scx PF3114). The feature that ran it shows `why`.
 pub(crate) fn notice(why: String) {

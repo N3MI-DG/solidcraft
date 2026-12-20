@@ -2914,6 +2914,7 @@ struct CachedEval<S> {
     import_report: Option<Arc<kernel::ImportReport>>,
     repair: Option<Arc<kernel::RepairReport>>,
     lost_projections: Option<Arc<Vec<crate::LostProjection>>>,
+    typed_notes: Option<Arc<Vec<kernel::FeatureNote>>>,
     ms: f64,
     state: S,
     /// Built under `Validation::Off` with its steps recorded ([`UncheckedBuild`]).
@@ -3760,6 +3761,7 @@ impl<S> CachedEval<S> {
             import_report: self.import_report.clone(),
             repair: self.repair.clone(),
             lost_projections: self.lost_projections.clone(),
+            typed_notes: self.typed_notes.clone(),
             ms: self.ms,
             state,
             unchecked: self.unchecked.clone(),
@@ -4313,6 +4315,12 @@ pub struct FeatureResult {
     /// ([`crate::DocError::LostProjections`]; `error` is their message).
     #[serde(skip)]
     pub lost_projections: Option<Arc<Vec<crate::LostProjection>>>,
+    /// What the operations built differently from what was asked, as typed notes (behaviour
+    /// decision 95; the first is a face a draft of 0° stood upright, scx PF5888): the display
+    /// says each in the user's language; `warning` holds them in plain English
+    /// ([`kernel::FeatureNote::words`]) for commands and the CLI.
+    #[serde(skip)]
+    pub typed_notes: Option<Arc<Vec<kernel::FeatureNote>>>,
     pub ms: f64,
     pub skipped: bool,
     /// Not evaluated on the document's current inputs: a feature at or after a sketch shown live
@@ -11920,6 +11928,7 @@ impl Model {
                         import_report: None,
                         repair: None,
                         lost_projections: None,
+                        typed_notes: None,
                         ms: 0.0,
                         skipped: true,
                         stale: false,
@@ -11962,6 +11971,7 @@ impl Model {
                         import_report: None,
                         repair: None,
                         lost_projections: None,
+                        typed_notes: None,
                         ms: 0.0,
                         skipped: false,
                         stale: false,
@@ -12033,6 +12043,7 @@ impl Model {
                                 import_report: r.import_report.clone(),
                                 repair: r.repair.clone(),
                                 lost_projections: r.lost_projections.clone(),
+                                typed_notes: r.typed_notes.clone(),
                                 ms: r.ms,
                                 state: r.state.clone(),
                                 unchecked: r.unchecked.clone(),
@@ -12104,6 +12115,7 @@ impl Model {
                         import_report: c.import_report,
                         repair: c.repair,
                         lost_projections: c.lost_projections,
+                        typed_notes: c.typed_notes,
                         ms: c.ms,
                         skipped: false,
                         stale: false,
@@ -12211,6 +12223,7 @@ impl Model {
                                 import_report: r.import_report.clone(),
                                 repair: r.repair.clone(),
                                 lost_projections: None,
+                                typed_notes: None,
                                 ms: r.ms,
                                 state: next.clone(),
                                 unchecked: None,
@@ -12238,6 +12251,7 @@ impl Model {
                             import_report: r.import_report.clone(),
                             repair: r.repair.clone(),
                             lost_projections: None,
+                            typed_notes: None,
                             ms: r.ms,
                             skipped: false,
                             stale: false,
@@ -12326,6 +12340,7 @@ impl Model {
                 // notices its own.
                 kernel::failure::clear();
                 let _ = kernel::take_feature_notices();
+                let _ = kernel::take_feature_notes();
                 let _ = kernel::take_warning_places();
                 let _ = kernel::result_versions::take_used();
                 let t0 = now();
@@ -12356,6 +12371,7 @@ impl Model {
                 let mut import_report = cached.as_ref().and_then(|c| c.import_report.clone());
                 let mut repair = cached.as_ref().and_then(|c| c.repair.clone());
                 let mut lost_projections = cached.as_ref().and_then(|c| c.lost_projections.clone());
+                let mut typed_notes = cached.as_ref().and_then(|c| c.typed_notes.clone());
                 // Face references by name: move each face point onto its named face (on the body the
                 // feature names, when it names one and the face is there).
                 let renamed;
@@ -12476,6 +12492,14 @@ impl Model {
                                         for n in kernel::take_feature_notices() {
                                             append_warning(&mut warning, n);
                                         }
+                                        // Typed notes (a face a draft of 0° stood upright): plain
+                                        // English in `warning`, as data for the display
+                                        // (decision 95).
+                                        let noted = kernel::take_feature_notes();
+                                        for n in &noted {
+                                            append_warning(&mut warning, n.words());
+                                        }
+                                        typed_notes = (!noted.is_empty()).then(|| Arc::new(noted));
                                         r
                                     });
                                     recorded = Some(steps);
@@ -12527,6 +12551,7 @@ impl Model {
                                     }
                                     warning = notes.clone();
                                     (import_report, repair, lost_projections, kernel_error_code, apart) = (None, None, None, None, None);
+                                    typed_notes = None;
                                     failure_location = None;
                                     let _ = kernel::take_warning_places();
                                     kernel::failure::clear();
@@ -12746,6 +12771,7 @@ impl Model {
                     (_, None) => None,
                 };
                 let lost_projections = lost_projections.filter(|_| error.is_some());
+                let typed_notes = typed_notes.filter(|_| error.is_none());
                 // A panic is no result to reuse: the kernel was replaced after it. Work its watcher
                 // stopped may have been cut short (a boolean that gave up): it is not kept either.
                 if !self.no_cache && !watched.cancelled() && !internal && !(unretried && error.is_some()) && (!replayed || self.kept.0.is_some()) {
@@ -12757,6 +12783,7 @@ impl Model {
                         import_report: import_report.clone(),
                         repair: repair.clone(),
                         lost_projections: lost_projections.clone(),
+                        typed_notes: typed_notes.clone(),
                         ms,
                         state: state.clone(),
                         unchecked: unchecked.clone(),
@@ -12798,6 +12825,7 @@ impl Model {
                     import_report,
                     repair,
                     lost_projections,
+                    typed_notes,
                     ms,
                     skipped: false,
                     stale: false,

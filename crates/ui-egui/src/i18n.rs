@@ -723,6 +723,22 @@ fn point_error_id<'a>(text: &'a str, reason: &str) -> Option<&'a str> {
     (rest == reason).then_some(id)
 }
 
+/// A feature's warning with its typed notes (behaviour decision 95: a face a draft of 0° stood
+/// upright, ...) said in the user's language from their data, not their words: the plain English
+/// the warning carries for them ([`solidcraft_engine::kernel::FeatureNote::words`], joined by
+/// "; ") is taken out, and each note is said after what is left from its locale key and
+/// arguments.
+pub fn with_feature_notes(warning: &str, notes: &[solidcraft_engine::kernel::FeatureNote]) -> String {
+    let english: Vec<String> = notes.iter().map(solidcraft_engine::kernel::FeatureNote::words).collect();
+    let rest = warning.split("; ").filter(|part| !english.iter().any(|e| e == part)).map(str::to_owned);
+    let said = notes.iter().map(|n| {
+        let args = n.args();
+        let args: Vec<(&str, &str)> = args.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        solidcraft_ui_text::format(n.key(), &args)
+    });
+    rest.chain(said).collect::<Vec<_>>().join("; ")
+}
+
 /// Translate known engine error messages using i18n keys.
 /// If the error message is not recognized, returns it unchanged.
 pub fn tr_engine_error(error: &str) -> String {

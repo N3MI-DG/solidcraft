@@ -1963,6 +1963,7 @@ impl Model {
                 import_report: None,
                 repair: None,
                 lost_projections: None,
+                typed_notes: None,
                 ms: 0.0,
                 skipped: false,
                 stale: false,
@@ -2247,6 +2248,9 @@ impl Model {
                     Some(v) => Some(Arc::new(lost_from(v)?)),
                     None => None,
                 },
+                // Not saved: the warning says it in plain English until the feature is
+                // evaluated again (decision 95).
+                typed_notes: None,
                 ms,
                 skipped,
                 stale: false,
@@ -2708,6 +2712,7 @@ fn cache_adopted_result(
         import_report: r.import_report.clone(),
         repair: r.repair.clone(),
         lost_projections: None,
+        typed_notes: None,
         ms: r.ms,
         state: r.state.clone(),
         unchecked: None,

@@ -693,6 +693,7 @@ mod tests {
             import_report: None,
             repair: None,
             lost_projections: None,
+            typed_notes: None,
             ms: 0.0,
             state: Arc::new(ModelState::default()),
             unchecked: None,
