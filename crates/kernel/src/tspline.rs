@@ -344,8 +344,8 @@ mod api_tests {
     }
 
     /// The sheet through the feature's call is the sheet [`tspline_sheet`] makes of the same
-    /// T-spline (main's test compared solidcore's records; here the counts and the area of the
-    /// flat 100 × 60 cage), and a negative weight is refused as invalid.
+    /// T-spline (main's test compared solidcore's records; here the counts, the area and the
+    /// flat cage's 100 × 60 box), and a negative weight is refused as invalid.
     #[test]
     fn the_sheet_is_the_tspline_sheet_of_the_same_tspline() {
         let flat = TSpline::flat_cage([100.0, 60.0], [4, 4], 3).unwrap();
@@ -354,8 +354,12 @@ mod api_tests {
         for (one_face, direct) in [(true, tspline_sheet(&split_once.as_one_tensor()).unwrap()), (false, tspline_sheet(&split_once).unwrap())] {
             let via = sheet(&def, one_face).unwrap();
             assert_eq!([via.face_count(), via.edge_count(), via.vertex_count()], [direct.face_count(), direct.edge_count(), direct.vertex_count()]);
-            let (a, b) = (crate::measure(&via).unwrap().area, crate::measure(&direct).unwrap().area);
-            assert!((a - b).abs() <= 1e-9 * b && (a - 6000.0).abs() < 1e-6, "{a} {b}");
+            let (m, d) = (crate::measure(&via).unwrap(), crate::measure(&direct).unwrap());
+            assert!((m.area - d.area).abs() <= 1e-9 * d.area, "{} {}", m.area, d.area);
+            // the flat cage's sheet is its 100 x 60 rectangle
+            let (lo, hi) = (m.bbox.min, m.bbox.max);
+            let near = |p: solidcraft_values::Vec3, q: [f64; 3]| (p.x - q[0]).abs() < 1e-6 && (p.y - q[1]).abs() < 1e-6 && (p.z - q[2]).abs() < 1e-6;
+            assert!(near(lo, [0.0; 3]) && near(hi, [100.0, 60.0, 0.0]), "{lo:?} {hi:?}");
         }
         let mut bad = def;
         bad.weights[0] = -1.0;
