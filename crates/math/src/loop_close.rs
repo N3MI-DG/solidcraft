@@ -429,16 +429,7 @@ mod tests {
 
     /// The lines through `points`, end to end.
     fn lines(points: &[(f64, f64)]) -> Vec<Seg2> {
-        points
-            .windows(2)
-            .map(|w| match *w {
-                [(ax, ay), (bx, by)] => Seg2::Line {
-                    a: pt(ax, ay),
-                    b: pt(bx, by),
-                },
-                _ => unreachable!("windows of two"),
-            })
-            .collect()
+        points.iter().zip(points.iter().skip(1)).map(|(&(ax, ay), &(bx, by))| Seg2::Line { a: pt(ax, ay), b: pt(bx, by) }).collect()
     }
 
     fn rectangle(x0: f64, y0: f64, x1: f64, y1: f64) -> Loop2 {
