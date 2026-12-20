@@ -148,7 +148,15 @@ pub(crate) fn shell(b: &Body, open: &[Vec3], thickness: f64) -> Result<Body> {
         });
     }
     match first {
-        Ok(done) => result(b, done),
+        Ok(done) => {
+            let gone = cavity_gone(b, &done.report.warnings, thickness);
+            let out = result(b, done)?;
+            // Said only for a shell that built.
+            for n in gone {
+                crate::validation::feature_note(n);
+            }
+            Ok(out)
+        }
         // A cavity that vanishes (NoSolid) or walls that part or cross (TopologyChanges) are
         // scx's intended refusals of the input, as the pin's: the user's error, with a hint.
         Err(
@@ -169,6 +177,43 @@ pub(crate) fn shell(b: &Body, open: &[Vec3], thickness: f64) -> Result<Body> {
         }
         Err(e) => Err(shell_said(refused("shell", Some(thickness), e))),
     }
+}
+
+/// The notes of a shell of `wall` on `b` that left no cavity (the owner's 12-12 ruling,
+/// behaviour decision 32: geometry under the resolution is gone, with a warning, never
+/// refused; scx PF6010), as typed data ([`crate::FeatureNote`], decision 95): the walls just
+/// meet, so the cavity is flat (scx's `ShellWallsMeet` on each face asked open, or
+/// `CavityGone` on the solid region of a closed shell), or the whole cavity is thinner than the
+/// resolution (`ShellCavityGone` on each face asked open, or `CavityGone` on the deciding wall
+/// of a closed shell). The body is returned as it was. One note per cause, naming every face
+/// asked open that stays closed, by its index in `b`'s face order.
+fn cavity_gone(b: &Body, warnings: &[scx_brep::op::Warning], wall: f64) -> Vec<crate::FeatureNote> {
+    use scx_brep::Entity;
+    use scx_brep::op::{NotHonoured, WarningKind};
+    let (mut meet, mut thin) = (None::<Vec<usize>>, None::<Vec<usize>>);
+    for w in warnings {
+        let (cause, opening) = match (w.kind, w.entity) {
+            (WarningKind::PickNotHonoured { why: NotHonoured::ShellWallsMeet }, Entity::Face(f)) => (&mut meet, b.face_index(f)),
+            (WarningKind::PickNotHonoured { why: NotHonoured::ShellCavityGone { .. } }, Entity::Face(f)) => (&mut thin, b.face_index(f)),
+            (WarningKind::CavityGone, Entity::Region(_)) => (&mut meet, None),
+            (WarningKind::CavityGone, _) => (&mut thin, None),
+            _ => continue,
+        };
+        let openings = cause.get_or_insert_with(Vec::new);
+        if let Some(f) = opening.filter(|f| !openings.contains(f)) {
+            openings.push(f);
+        }
+    }
+    let mut out = Vec::new();
+    if let Some(mut openings) = meet {
+        openings.sort_unstable();
+        out.push(crate::FeatureNote::ShellWallsMeet { wall, openings });
+    }
+    if let Some(mut openings) = thin {
+        openings.sort_unstable();
+        out.push(crate::FeatureNote::ShellCavityGone { wall, openings });
+    }
+    out
 }
 
 /// The refusal of a shell of `thickness` that scx refused with `e` (a wall that leaves no

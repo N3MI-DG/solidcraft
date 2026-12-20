@@ -1215,6 +1215,111 @@ fn a_block_shelled_closed_keeps_a_cavity_of_two_hundredths() {
     assert!(gone.validity().is_empty(), "{:?}", gone.validity());
 }
 
+/// The 4 x 60 x 10 block of the PF6010 shells and the index of its top face, the face they open.
+fn narrow_block_and_top() -> (Body, usize) {
+    let b = box_solid(Vec3::ZERO, Vec3::new(4.0, 60.0, 10.0)).unwrap();
+    let top = b.face_within(Vec3::new(2.0, 30.0, 10.0), 1e-6).unwrap().unwrap();
+    (b, top)
+}
+
+/// PF6010 (behaviour decision 32, the owner's 12-12 ruling: geometry under the resolution is
+/// gone with a warning, never refused): a 4 x 60 x 10 block shelled 2 mm open at its top. The
+/// two long walls, 2 mm each, meet across the 4 mm width, so the cavity is flat, a set of no
+/// volume: the block stays solid, 4 * 60 * 10 = 2400 mm³, and the shell says so once, as typed
+/// data (decision 95): the walls meet, the 2 mm wall, the top (the face asked open) closed.
+#[test]
+fn a_shell_whose_walls_meet_leaves_the_body_solid_and_says_so() {
+    let (b, top) = narrow_block_and_top();
+    let _ = (take_feature_notices(), take_feature_notes());
+    let s = shell(&b, &[Vec3::new(2.0, 30.0, 10.0)], 2.0).unwrap_or_else(|e| panic!("{e}"));
+    let notes = take_feature_notes();
+    assert_eq!(notes, vec![FeatureNote::ShellWallsMeet { wall: 2.0, openings: vec![top] }]);
+    assert_eq!(notes[0].key(), "diagnostic.shell_walls_meet_open");
+    assert_eq!(notes[0].args(), vec![("wall", "2".to_owned()), ("faces", top.to_string())]);
+    assert_eq!(notes[0].words(), format!("Walls of 2 mm meet: the shell leaves no cavity, so the body stays solid and face {top} stays closed"));
+    // Said once, as data: no English notice besides.
+    assert!(take_feature_notices().is_empty());
+    let m = measure(&s).unwrap();
+    assert!((m.volume - 4.0 * 60.0 * 10.0).abs() < 1e-9, "{}", m.volume);
+    assert_eq!(s.shell_count(), 1);
+    assert!(s.validity().is_empty(), "{:?}", s.validity());
+}
+
+/// The contrast to the shell above: at 1.9 mm the long walls leave a gap of 4 - 2 * 1.9 = 0.2 mm,
+/// so a cavity 0.2 x (60 - 3.8) x (10 - 1.9) stays open at the top and nothing is said:
+/// 2400 - 0.2 * 56.2 * 8.1 = 2308.956 mm³.
+#[test]
+fn a_shell_whose_walls_just_miss_keeps_its_cavity_without_a_notice() {
+    let (b, _) = narrow_block_and_top();
+    let _ = (take_feature_notices(), take_feature_notes());
+    let s = shell(&b, &[Vec3::new(2.0, 30.0, 10.0)], 1.9).unwrap_or_else(|e| panic!("{e}"));
+    assert!(take_feature_notes().is_empty());
+    let notices = take_feature_notices();
+    assert!(notices.is_empty(), "{notices:?}");
+    let want = 2400.0 - (4.0 - 2.0 * 1.9) * (60.0 - 2.0 * 1.9) * (10.0 - 1.9);
+    let m = measure(&s).unwrap();
+    assert!(rel(m.volume, want) < 1e-9, "{} vs {want}", m.volume);
+    assert!(s.validity().is_empty(), "{:?}", s.validity());
+}
+
+/// The same block shelled closed with the 2 mm wall: the walls meet the same way, the cavity is
+/// gone on the solid region (scx's `CavityGone`), so the note names no face: the block, 2400 mm³.
+#[test]
+fn a_closed_shell_whose_walls_meet_says_so_naming_no_face() {
+    let (b, _) = narrow_block_and_top();
+    let _ = (take_feature_notices(), take_feature_notes());
+    let s = shell(&b, &[], 2.0).unwrap_or_else(|e| panic!("{e}"));
+    let notes = take_feature_notes();
+    assert_eq!(notes, vec![FeatureNote::ShellWallsMeet { wall: 2.0, openings: vec![] }]);
+    assert_eq!(notes[0].key(), "diagnostic.shell_walls_meet");
+    assert_eq!(notes[0].words(), "Walls of 2 mm meet: the shell leaves no cavity, so the body stays solid");
+    assert!(take_feature_notices().is_empty());
+    let m = measure(&s).unwrap();
+    assert!((m.volume - 2400.0).abs() < 1e-9, "{}", m.volume);
+    assert!(s.validity().is_empty(), "{:?}", s.validity());
+}
+
+/// PF6010 (scx 3e62288ee5, in gate 7129faf8b3): a wall a little thicker than the room, 2.1 mm in
+/// the 4 mm block, leaves a cavity of signed width 4 - 2 * 2.1 = -0.2 mm, past minus the zone:
+/// refused by name, not gone. scx says `WallTooThin` with a checked room (the cavity's half
+/// width, 2, less two zones, a wall that builds) or `NoRoom`, and the failure code names which.
+/// The refusal offers the first thinner wall that builds: for `WallTooThin` 0.95 of the room
+/// (the room is under 2, so the cavity is open), for `NoRoom` half the wall, 1.05 (c19). The
+/// wall offered builds, with the cavity (4 - 2w) x (60 - 2w) x (10 - w) open at the top. Nothing
+/// is derived from `Collapses.short`, which may understate the overshoot (scx PF6045).
+#[test]
+fn a_shell_wall_a_little_thicker_than_the_room_is_refused_by_name() {
+    let (b, top) = narrow_block_and_top();
+    let zone = b.scx().unwrap().resolution().zone().mm();
+    let brep = b.scx().unwrap();
+    let open = [b.face_id(top).unwrap()];
+    let scx_said =
+        crate::scx::with_cx(|cx| scx_offset::shell(brep, &open, scx_num::units::Length::from_mm(-2.1), scx_offset::Join::Extend, cx)).err();
+    let (name, offered) = match scx_said {
+        Some(scx_offset::OffsetError::WallTooThin { room, asked, limit: scx_offset::WallLimit::Room, .. }) => {
+            assert!((asked.mm() - 2.1).abs() < 1e-12, "{asked:?}");
+            assert!((room.mm() - (2.0 - 2.0 * zone)).abs() < 1e-12, "{room:?} vs 2 - 2 * {zone}");
+            ("scx_offset::shell::WallTooThin", (0.95 * room.mm() * 1e6).round() / 1e6)
+        }
+        Some(scx_offset::OffsetError::NoRoom { .. }) => ("scx_offset::shell::NoRoom", 1.05),
+        other => panic!("a 2.1 mm wall in a 4 mm block: {other:?}"),
+    };
+    let _ = (take_feature_notices(), take_feature_notes());
+    let e = shell(&b, &[Vec3::new(2.0, 30.0, 10.0)], 2.1).unwrap_err();
+    assert!(take_feature_notes().is_empty());
+    assert_eq!(crate::failure::code_for(&e).map(|c| c.operation), Some(name.to_owned()), "{e}");
+    assert_eq!(
+        e,
+        KernelError::Invalid(format!(
+            "shell: the kernel refused a wall of 2.1 mm: it leaves no room inside the body; a wall of {} mm builds",
+            crate::blend::trimmed_mm(offered)
+        ))
+    );
+    let s = shell(&b, &[Vec3::new(2.0, 30.0, 10.0)], offered).unwrap_or_else(|e| panic!("{e}"));
+    let want = 2400.0 - (4.0 - 2.0 * offered) * (60.0 - 2.0 * offered) * (10.0 - offered);
+    assert!(rel(measure(&s).unwrap().volume, want) < 1e-9, "{} vs {want}", measure(&s).unwrap().volume);
+}
+
 /// #14346: a loft through three sections whose corners lie on straight lines has flat sides.
 /// Each is a planar face (an extrude can start on it, a sketch can lie on it), its plane through
 /// the face and facing out of the material.
