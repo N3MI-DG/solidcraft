@@ -27163,6 +27163,8 @@ fn seg_len(s: &kernel::PathSeg) -> f64 {
         kernel::PathSeg::Arc { a, center, angle, .. } => (a - center).len() * angle.abs(),
         // A span of an edge's curve by its arc-length integral (#16084).
         kernel::PathSeg::Bezier(_) => s.length().unwrap_or_else(|| s.start().dist(s.end())),
+        // A helix by scx's closed form.
+        kernel::PathSeg::Helix { .. } => s.length().unwrap_or_else(|| s.start().dist(s.end())),
         // Patterns flatten sketch curves; a curve left is measured along its chord.
         kernel::PathSeg::Curve { .. } => s.start().dist(s.end()),
     }
@@ -27189,8 +27191,12 @@ fn seg_at(s: &kernel::PathSeg, t: f64) -> (Vec3, Vec3) {
             (center + v, k.cross(v).normalized().unwrap_or(Vec3::X) * s)
         }
         // A span of an edge's curve where its arc length reaches `t` (#16084).
-        kernel::PathSeg::Bezier(_) if let Some(at) = s.length().filter(|l| *l > 1e-12).and_then(|l| s.along(t / l)) => at,
-        kernel::PathSeg::Curve { .. } | kernel::PathSeg::Bezier(_) => {
+        kernel::PathSeg::Bezier(_) | kernel::PathSeg::Helix { .. }
+            if let Some(at) = s.length().filter(|l| *l > 1e-12).and_then(|l| s.along(t / l)) =>
+        {
+            at
+        }
+        kernel::PathSeg::Curve { .. } | kernel::PathSeg::Bezier(_) | kernel::PathSeg::Helix { .. } => {
             let (a, b) = (s.start(), s.end());
             let d = (b - a).normalized().unwrap_or(Vec3::X);
             (a + d * t, d)

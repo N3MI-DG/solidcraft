@@ -236,6 +236,9 @@ pub fn record_curves(segs: &[PathSeg]) -> Result<Vec<(Curve, [f64; 2])>> {
     segs.iter().map(record_curve).collect()
 }
 
+/// Why a helix segment has no curve of its own here.
+const NOEXACT: &str = "scx holds a helix as a path span (scx_paths::PathSeg::Helix, PF5848) and as a sweep frame piece, but has no exact helix curve: its helix maker fits a B-spline (scx_curve::helix)";
+
 fn record_curve(seg: &PathSeg) -> Result<(Curve, [f64; 2])> {
     match seg {
         PathSeg::Line { a, b } => {
@@ -256,6 +259,7 @@ fn record_curve(seg: &PathSeg) -> Result<(Curve, [f64; 2])> {
             sketch_record_curve(plane, seg).ok_or_else(|| KernelError::Invalid("a sketch segment has numbers that are not finite".into()))
         }
         PathSeg::Arc { .. } => Err(KernelError::Invalid("an arc segment: give the arc to arc_curve, which takes its radius".into())),
+        PathSeg::Helix { .. } => Err(crate::route::unported(crate::scx::gaps::Gap::Helper, format!("a helix segment as a curve: {NOEXACT}"))),
     }
 }
 

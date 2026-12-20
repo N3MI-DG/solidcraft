@@ -41,6 +41,10 @@ pub(crate) fn path_seg_nurbs(s: &crate::PathSeg) -> Result<CurveN<4>> {
         }
         crate::PathSeg::Arc { a, center, axis, angle } => normalized(&arc_nurbs(a, center, axis, angle)?),
         crate::PathSeg::Curve { plane, seg } => nurbs(&crate::freeform::segment(&plane, &seg)?.0),
+        crate::PathSeg::Helix { .. } => Err(crate::route::unported(
+            crate::scx::gaps::Gap::Helper,
+            "a helix as a loft section curve: a helix has no exact NURBS form, and scx has no exact helix curve (its helix maker fits a B-spline)",
+        )),
         crate::PathSeg::Bezier(b) => {
             let degree = b.degree();
             let knots = std::iter::repeat_n(0.0, degree + 1).chain(std::iter::repeat_n(1.0, degree + 1)).collect();

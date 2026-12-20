@@ -1629,13 +1629,30 @@ pub enum PathSeg {
     /// A rational Bézier span in space: a span of a drawn 3D sketch spline
     /// ([`crate::PathPiece::Spline`]) or of an edge's curve ([`crate::edge_path`]).
     Bezier(crate::point_path::SpaceBezier),
+    /// A helix (scx PF5848, an edge on a helix curve): as an arc, turning `angle` about `axis`
+    /// (right hand) round the axis line through `center` from `a`, rising `rise` along the unit
+    /// axis per radian turned. Evaluated by scx's closed forms (`scx_paths::PathSeg::Helix`).
+    Helix {
+        a: Vec3,
+        center: Vec3,
+        axis: Vec3,
+        angle: f64,
+        rise: f64,
+    },
 }
 
 impl PathSeg {
+    /// The helix as scx holds it, whose closed forms evaluate it; `None` for another segment.
+    fn scx_helix(&self) -> Option<scx_paths::PathSeg> {
+        let PathSeg::Helix { a, center, axis, angle, rise } = *self else { return None };
+        let p = |v: Vec3| scx_num::vector3d::Point3::new(v.x, v.y, v.z);
+        Some(scx_paths::PathSeg::Helix { a: p(a), centre: p(center), axis: scx_num::vector3d::Vec3::new(axis.x, axis.y, axis.z), angle, rise })
+    }
+
     /// Where the segment starts.
     pub fn start(&self) -> Vec3 {
         match *self {
-            PathSeg::Line { a, .. } | PathSeg::Arc { a, .. } => a,
+            PathSeg::Line { a, .. } | PathSeg::Arc { a, .. } | PathSeg::Helix { a, .. } => a,
             PathSeg::Curve { plane, seg } => plane.to_world(seg.start()),
             PathSeg::Bezier(b) => b.start(),
         }
@@ -1648,6 +1665,7 @@ impl PathSeg {
             PathSeg::Arc { a, center, axis, angle } => axis.normalized().map_or(a, |k| rotate_about(a, center, k, angle)),
             PathSeg::Curve { plane, seg } => plane.to_world(seg.end()),
             PathSeg::Bezier(b) => b.end(),
+            PathSeg::Helix { a, .. } => self.scx_helix().map_or(a, |h| p3(h.end())),
         }
     }
 
@@ -1667,6 +1685,10 @@ impl PathSeg {
                 Some((plane.dir_to_world(seg.start_tangent()).normalized()?, plane.dir_to_world(seg.end_tangent()).normalized()?))
             }
             PathSeg::Bezier(b) => Some((b.derivative(0.0)?.normalized()?, b.derivative(1.0)?.normalized()?)),
+            PathSeg::Helix { .. } => {
+                let (s, e) = self.scx_helix()?.tangents()?;
+                Some((v3(s).normalized()?, v3(e).normalized()?))
+            }
         }
     }
 
@@ -1703,6 +1725,7 @@ impl PathSeg {
             PathSeg::Arc { a, center, angle, .. } => a.dist(center) * angle.abs(),
             PathSeg::Curve { plane, seg: seg @ (Seg2::Line { .. } | Seg2::Arc { .. }) } => return PathSeg::of_sketch(&plane, &seg).length(),
             PathSeg::Curve { .. } | PathSeg::Bezier(_) => self.space_bezier()?.length()?,
+            PathSeg::Helix { .. } => self.scx_helix()?.length()?,
         };
         l.is_finite().then_some(l)
     }
@@ -1723,6 +1746,10 @@ impl PathSeg {
             }
             PathSeg::Curve { plane, seg: seg @ (Seg2::Line { .. } | Seg2::Arc { .. }) } => PathSeg::of_sketch(&plane, &seg).along(f),
             PathSeg::Curve { .. } | PathSeg::Bezier(_) => self.space_bezier()?.along(f),
+            PathSeg::Helix { .. } => {
+                let (p, t) = self.scx_helix()?.along(f)?;
+                Some((p3(p), v3(t).normalized()?))
+            }
         }
     }
 
@@ -1733,6 +1760,14 @@ impl PathSeg {
             PathSeg::Arc { center, axis, angle, .. } => PathSeg::Arc { a: self.end(), center, axis: axis * -1.0, angle },
             PathSeg::Curve { plane, seg } => PathSeg::Curve { plane, seg: seg.reversed() },
             PathSeg::Bezier(b) => PathSeg::Bezier(b.reversed()),
+            // scx's helix the other way round: from its end, turning back, the rise per radian
+            // kept (`scx_paths::PathSeg::reversed`).
+            PathSeg::Helix { a, center, axis, angle, rise } => match self.scx_helix().map(|h| h.reversed()) {
+                Some(scx_paths::PathSeg::Helix { a, centre, axis, angle, rise }) => {
+                    PathSeg::Helix { a: p3(a), center: p3(centre), axis: v3(axis), angle, rise }
+                }
+                _ => PathSeg::Helix { a, center, axis, angle, rise },
+            },
         }
     }
 
@@ -1744,6 +1779,8 @@ impl PathSeg {
             PathSeg::Arc { a, center, axis, angle } => PathSeg::Arc { a: point(a), center: point(center), axis: vector(axis), angle },
             PathSeg::Curve { plane, seg } => PathSeg::Curve { plane: Plane::new(point(plane.origin), vector(plane.x), vector(plane.y))?, seg },
             PathSeg::Bezier(b) => PathSeg::Bezier(b.mapped(point)?),
+            // A rigid motion keeps the turn and the rise along the carried axis.
+            PathSeg::Helix { a, center, axis, angle, rise } => PathSeg::Helix { a: point(a), center: point(center), axis: vector(axis), angle, rise },
         })
     }
 
@@ -1799,6 +1836,17 @@ impl PathSeg {
             PathSeg::Line { b, .. } => vec![b],
             PathSeg::Curve { plane, seg } => seg.polyline(tol).into_iter().skip(1).map(|q| plane.to_world(q)).collect(),
             PathSeg::Bezier(b) => b.polyline(tol),
+            // Points of scx's exact helix at equal turns (its length grows with its turn, so a
+            // fraction of its length is that fraction of its turn), spaced as the arc's below by
+            // its radius about the axis.
+            PathSeg::Helix { a, center, axis, angle, .. } => {
+                let Some(k) = axis.normalized() else { return vec![a] };
+                let off = a - center;
+                let r = (off - k * k.dot(off)).len();
+                let step = if r > tol { 2.0 * (1.0 - tol / r).det_acos() } else { angle.abs() };
+                let n = ((angle.abs() / step.max(1e-6)).ceil() as usize).clamp(1, 512);
+                (1..=n).filter_map(|i| self.along(i as f64 / n as f64).map(|(q, _)| q)).collect()
+            }
             PathSeg::Arc { a, center, axis, angle } => {
                 let Some(k) = axis.normalized() else { return vec![a] };
                 let r = (a - center).len();
@@ -1808,6 +1856,16 @@ impl PathSeg {
             }
         }
     }
+}
+
+/// An scx point as the kernel's.
+fn p3(p: scx_num::vector3d::Point3) -> Vec3 {
+    Vec3::new(p.x, p.y, p.z)
+}
+
+/// An scx vector as the kernel's.
+fn v3(v: scx_num::vector3d::Vec3) -> Vec3 {
+    Vec3::new(v.x, v.y, v.z)
 }
 
 /// `p` turned by `angle` about the unit axis `k` through `center` (right hand).

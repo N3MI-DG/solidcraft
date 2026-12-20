@@ -46,13 +46,15 @@ use solidcraft_kernel_api::SpaceSeg;
 pub use solidcraft_kernel_api::SweptCurve;
 
 /// A segment of a 3D curve as the kernel interface carries it.
-fn space_seg(s: &PathSeg) -> SpaceSeg {
-    match s {
+fn space_seg(s: &PathSeg) -> Option<SpaceSeg> {
+    Some(match s {
         PathSeg::Line { a, b } => SpaceSeg::Line { a: *a, b: *b },
         PathSeg::Arc { a, center, axis, angle } => SpaceSeg::Arc { a: *a, center: *center, axis: *axis, angle: *angle },
         PathSeg::Curve { plane, seg } => SpaceSeg::Curve { plane: *plane, seg: *seg },
         PathSeg::Bezier(b) => SpaceSeg::Bezier(b.ctrl().iter().map(|q| [q.x, q.y, q.z, q.w]).collect()),
-    }
+        // The interface carries no helix; [`curves3d_tool`] refuses one before it gets here.
+        PathSeg::Helix { .. } => return None,
+    })
 }
 
 /// A 3D split curve's segments as the kernel's path segments (a Bézier span whose control points
@@ -99,6 +101,9 @@ pub fn curves3d_tool(body: &Body, faces: &[usize], wires: Vec<Vec<PathSeg>>, alo
     let mut out = Vec::with_capacity(wires.len());
     for (i, segs) in wires.into_iter().enumerate() {
         let n = i + 1;
+        if segs.iter().any(|s| matches!(s, PathSeg::Helix { .. })) {
+            return Err(helix_split(n));
+        }
         let pts = chain_points(&segs, tol);
         if pts.is_empty() {
             return Err(invalid(format!("3D curve {n} has no segments")));
@@ -150,7 +155,8 @@ pub fn curves3d_tool(body: &Body, faces: &[usize], wires: Vec<Vec<PathSeg>>, alo
             })
         })?;
         let d = dir.as_vec();
-        out.push(SweptCurve { segs: segs.iter().map(space_seg).collect(), along: Vec3::new(d.x, d.y, d.z) });
+        let segs = segs.iter().map(space_seg).collect::<Option<Vec<_>>>().ok_or_else(|| helix_split(n))?;
+        out.push(SweptCurve { segs, along: Vec3::new(d.x, d.y, d.z) });
     }
     Ok(SplitTool::Curves3d { wires: out })
 }
@@ -280,9 +286,20 @@ pub(crate) fn seg_piece(plane: &Plane, s: &Seg2) -> Result<Piece> {
     }
 }
 
+/// A split by a helix: scx's curve sweep takes curves, and scx has no exact helix curve.
+fn helix_split(n: usize) -> KernelError {
+    crate::route::unported(
+        crate::scx::gaps::Gap::Helper,
+        format!(
+            "3D curve {n} holds a helix: scx's curve sweep splits along curves, and scx has no exact helix curve (its helix maker fits a B-spline)"
+        ),
+    )
+}
+
 /// A path segment as an scx piece.
 fn path_piece(s: &PathSeg) -> Result<Piece> {
     match s {
+        PathSeg::Helix { .. } => Err(helix_split(1)),
         PathSeg::Line { a, b } => line_piece(*a, *b),
         PathSeg::Arc { a, center, axis, angle } => arc_piece(*a, *center, *axis, *angle),
         PathSeg::Curve { plane, seg } => seg_piece(plane, seg),

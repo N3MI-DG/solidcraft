@@ -236,6 +236,9 @@ fn of_scx(s: &scx_paths::PathSeg) -> Result<PathSeg> {
         scx_paths::PathSeg::Arc { a, centre, axis, angle } => {
             PathSeg::Arc { a: v(a), center: v(centre), axis: Vec3::new(axis.x, axis.y, axis.z), angle }
         }
+        scx_paths::PathSeg::Helix { a, centre, axis, angle, rise } => {
+            PathSeg::Helix { a: v(a), center: v(centre), axis: Vec3::new(axis.x, axis.y, axis.z), angle, rise }
+        }
         scx_paths::PathSeg::Bezier(b) => {
             let ctrl: Vec<HPoint> = b.ctrl().iter().map(|q| HPoint { x: q[0], y: q[1], z: q[2], w: q[3] }).collect();
             PathSeg::Bezier(SpaceBezier::new(&ctrl).ok_or_else(|| KernelError::Invalid("a path span scx gave does not evaluate".into()))?)
@@ -563,5 +566,42 @@ impl SpaceBezier {
         let bend = c.windows(3).map(|w| (w[0] - w[1] * 2.0 + w[2]).xyz().len()).fold(0.0, f64::max) * n * (n - 1.0).max(1.0) / wmin;
         let k = ((bend / (8.0 * tol.max(1e-9))).sqrt().ceil() as usize).clamp(1, 512);
         (1..=k).filter_map(|i| self.point(i as f64 / k as f64)).collect()
+    }
+}
+
+#[cfg(test)]
+mod helix_span_tests {
+    use super::*;
+
+    /// scx's helix span (PF5848) on the kernel's path: one turn of radius 10 about Z rising a
+    /// pitch of 5 is read by scx's closed forms, its end (10, 0, 5), its length 2π·√(10² + c²)
+    /// with c = 5/2π the rise per radian, its middle half a turn round at height 2.5 heading −y
+    /// and up, and its reverse running from the end back to the start. No path scx gives today
+    /// holds one (edges and curves become lines, arcs and spans), so this is the kernel's own
+    /// reading of it.
+    #[test]
+    fn a_helix_span_is_read_by_scx_closed_forms() {
+        let tau = std::f64::consts::TAU;
+        let c = 5.0 / tau;
+        let p = |x: f64, y: f64, z: f64| scx_num::vector3d::Point3::new(x, y, z);
+        let h = scx_paths::PathSeg::Helix {
+            a: p(10.0, 0.0, 0.0),
+            centre: p(0.0, 0.0, 0.0),
+            axis: scx_num::vector3d::Vec3::new(0.0, 0.0, 1.0),
+            angle: tau,
+            rise: c,
+        };
+        let seg = of_scx(&h).unwrap();
+        assert!(matches!(seg, PathSeg::Helix { .. }), "{seg:?}");
+        assert!(seg.start().dist(Vec3::new(10.0, 0.0, 0.0)) < 1e-12);
+        assert!(seg.end().dist(Vec3::new(10.0, 0.0, 5.0)) < 1e-9, "{:?}", seg.end());
+        let want = tau * solidcraft_math::det::sqrt(100.0 + c * c);
+        assert!((seg.length().unwrap() - want).abs() < 1e-9 * want, "{:?} vs {want}", seg.length());
+        let (mid, dir) = seg.along(0.5).unwrap();
+        assert!(mid.dist(Vec3::new(-10.0, 0.0, 2.5)) < 1e-9, "{mid:?}");
+        assert!(dir.y < 0.0 && dir.z > 0.0 && (dir.len() - 1.0).abs() < 1e-12, "{dir:?}");
+        let back = seg.reversed();
+        assert!(back.start().dist(seg.end()) < 1e-9 && back.end().dist(seg.start()) < 1e-9, "{back:?}");
+        assert!(seg.tangents().is_some());
     }
 }

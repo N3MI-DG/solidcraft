@@ -25,6 +25,13 @@ pub(crate) fn piece(seg: &PathSeg) -> Result<scx_make::Piece> {
             let axis = xv(axis).normalized().ok_or_else(|| KernelError::Invalid("a centerline arc's axis has no direction".into()))?;
             Ok(scx_make::Piece::Arc { centre: xp(center), axis, start: xp(a), angle })
         }
+        // scx's centerline loft frames a helix in closed form (a turn run backwards is the same
+        // screw about the reversed axis, its rise along that axis the same).
+        PathSeg::Helix { a, center, axis, angle, rise } => {
+            let axis =
+                xv(axis * angle.signum()).normalized().ok_or_else(|| KernelError::Invalid("a centerline helix's axis has no direction".into()))?;
+            Ok(scx_make::Piece::Helix { centre: xp(center), axis, start: xp(a), angle: angle.abs(), rise })
+        }
         PathSeg::Curve { .. } | PathSeg::Bezier(_) => Err(crate::scx::gaps::unported(
             crate::scx::gaps::Gap::FreeFormPath,
             "a loft along a centerline takes lines and arcs: scx_make::loft::loft_centerline has no frame along a spline centerline",

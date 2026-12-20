@@ -164,7 +164,7 @@ pub fn float_weld(path: &[PathSeg], up: [f64; 3], section: &FloatSection, option
             PathSeg::Line { a, b } if len(b - a) > zone => (a, b - a),
             PathSeg::Line { .. } => return Err(FloatRefusal::Invalid("a path piece of no length")),
             PathSeg::Arc { a, center, axis, angle } => (a, arc_tangent(a, center, axis, angle)?),
-            PathSeg::Curve { .. } | PathSeg::Bezier(_) => return Err(FloatRefusal::FreeCurve { piece: from(i) }),
+            PathSeg::Curve { .. } | PathSeg::Bezier(_) | PathSeg::Helix { .. } => return Err(FloatRefusal::FreeCurve { piece: from(i) }),
         };
         let up_here = match before {
             None => {
@@ -214,7 +214,7 @@ pub fn float_weld(path: &[PathSeg], up: [f64; 3], section: &FloatSection, option
                 let end = affine::apply_point(&affine::rotation(center.into(), axis.into(), angle)?, a.into());
                 before = Some((end.into(), affine::apply_point(&turn, t.into()).into(), affine::apply_point(&turn, n.into()).into()));
             }
-            PathSeg::Curve { .. } | PathSeg::Bezier(_) => return Err(FloatRefusal::FreeCurve { piece: from(i) }),
+            PathSeg::Curve { .. } | PathSeg::Bezier(_) | PathSeg::Helix { .. } => return Err(FloatRefusal::FreeCurve { piece: from(i) }),
         }
         run.push((*piece, plane));
     }
@@ -246,7 +246,8 @@ fn lines_and_arcs(path: &[PathSeg]) -> Result<(Vec<PathSeg>, Vec<usize>)> {
                 Some(fitted) => fitted.iter().map(|s| PathSeg::of_sketch(&plane, s)).collect(),
                 None => return Err(FloatRefusal::FreeCurve { piece: i }),
             },
-            PathSeg::Bezier(_) => return Err(FloatRefusal::FreeCurve { piece: i }),
+            // a weld runs along lines and arcs: a helix is refused as a spline is
+            PathSeg::Bezier(_) | PathSeg::Helix { .. } => return Err(FloatRefusal::FreeCurve { piece: i }),
             line_or_arc => vec![line_or_arc],
         };
         from.extend(std::iter::repeat_n(i, pieces.len()));
@@ -279,7 +280,9 @@ fn run_bodies(region: &Region2, run: &[(PathSeg, Plane)]) -> Result<Vec<Body>> {
                 let along = plane.to_local(a + axis);
                 out.extend(revolve_whole(plane, std::slice::from_ref(region), plane.to_local(center), along, angle.abs())?);
             }
-            PathSeg::Curve { .. } | PathSeg::Bezier(_) => return Err(FloatRefusal::Invalid("a free curve left in a weld's run")),
+            PathSeg::Curve { .. } | PathSeg::Bezier(_) | PathSeg::Helix { .. } => {
+                return Err(FloatRefusal::Invalid("a free curve left in a weld's run"));
+            }
         }
     }
     Ok(out)

@@ -66,6 +66,20 @@ pub enum PathSpan {
     },
     /// A rational Bézier span in space.
     Bezier(SpaceSpan),
+    /// A helix: as an arc, turning by `angle` about `axis` (right hand) round the axis line
+    /// through `center` from `a`, rising `rise` along the unit axis per radian turned.
+    Helix {
+        /// Its start.
+        a: Vec3,
+        /// A point of its axis.
+        center: Vec3,
+        /// The axis it turns about.
+        axis: Vec3,
+        /// The angle it turns by, radians.
+        angle: f64,
+        /// The rise along the unit axis per radian turned.
+        rise: f64,
+    },
 }
 
 /// One curve of a [`PointPath`], in the path's direction of travel.

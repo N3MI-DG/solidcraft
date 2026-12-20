@@ -12,6 +12,7 @@ pub(crate) fn span(s: &PathSeg) -> PathSpan {
         PathSeg::Arc { a, center, axis, angle } => PathSpan::Arc { a, center, axis, angle },
         PathSeg::Curve { plane, seg } => PathSpan::Curve { plane, seg },
         PathSeg::Bezier(b) => PathSpan::Bezier(SpaceSpan { ctrl: b.ctrl().iter().map(|q| [q.x, q.y, q.z, q.w]).collect() }),
+        PathSeg::Helix { a, center, axis, angle, rise } => PathSpan::Helix { a, center, axis, angle, rise },
     }
 }
 

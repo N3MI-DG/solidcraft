@@ -525,5 +525,7 @@ fn seg_at(s: &crate::PathSeg, f: f64) -> Option<(Vec3, Vec3)> {
             Some((plane.to_world(seg.point_at(t)), plane.dir_to_world(seg.derivative(t)).normalized()?))
         }
         crate::PathSeg::Bezier(b) => b.along(f),
+        // scx's closed forms ([`crate::PathSeg::along`]).
+        crate::PathSeg::Helix { .. } => s.along(f),
     }
 }

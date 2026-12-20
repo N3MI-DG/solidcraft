@@ -112,6 +112,14 @@ pub(crate) fn exact_pieces(path: &[PathSpan]) -> Result<Option<Vec<scx_make::Pie
                 let (k, angle) = if *angle < 0.0 { (-k, -angle) } else { (k, *angle) };
                 scx_make::Piece::Arc { centre: p3(*center), axis: k, start: p3(*a), angle }
             }
+            // scx's exact screw piece (a turn run backwards is the same screw about the reversed
+            // axis, its rise along that axis the same, as scx_paths reads it).
+            PathSpan::Helix { a, center, axis, angle, rise } => {
+                let k = v3(*axis * angle.signum())
+                    .normalized()
+                    .ok_or_else(|| BackendError::Invalid("scx: a path helix's axis has no direction".into()))?;
+                scx_make::Piece::Helix { centre: p3(*center), axis: k, start: p3(*a), angle: angle.abs(), rise: *rise }
+            }
             PathSpan::Curve { .. } | PathSpan::Bezier(_) => return Ok(None),
         });
     }
@@ -129,6 +137,9 @@ pub(crate) fn space_seg(s: &PathSpan) -> Result<scx_paths::PathSeg, BackendError
             let frame = crate::loft_shape::frame_of(plane).map_err(|e| BackendError::Invalid(e.to_string()))?;
             let seg = crate::loft_shape::segment_of(seg).map_err(|e| BackendError::Invalid(e.to_string()))?;
             scx_paths::PathSeg::of_segment(&frame, &seg).ok_or_else(|| bad("sketch curve"))?
+        }
+        PathSpan::Helix { a, center, axis, angle, rise } => {
+            scx_paths::PathSeg::Helix { a: p3(*a), centre: p3(*center), axis: v3(*axis), angle: *angle, rise: *rise }
         }
         PathSpan::Bezier(b) => scx_paths::PathSeg::Bezier(scx_paths::SpaceBezier::new(&b.ctrl).ok_or_else(|| bad("span"))?),
     })

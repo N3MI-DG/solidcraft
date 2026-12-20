@@ -125,6 +125,12 @@ pub(crate) fn path_curve(s: &crate::PathSeg) -> Result<(scx_curve::Curve, [f64; 
             (scx_curve::Curve::Circle(circle), [0.0, turn])
         }
         crate::PathSeg::Curve { plane, seg } => curve(&plane, &seg)?,
+        crate::PathSeg::Helix { .. } => {
+            return Err(crate::route::unported(
+                crate::scx::gaps::Gap::Helper,
+                "a helix path segment as a curve: scx has no exact helix curve (its helix maker fits a B-spline)",
+            ));
+        }
         crate::PathSeg::Bezier(b) => {
             let degree = b.degree();
             let ctrl = b.ctrl();
