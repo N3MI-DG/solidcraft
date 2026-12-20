@@ -48,31 +48,78 @@ fn is_range(e: &syn::Expr) -> bool {
     }
 }
 
-/// Whether `e` calls one of [`EVALUATORS`].
-fn evaluates_expr(e: &syn::Expr) -> bool {
-    evaluates(&syn::Block { brace_token: Default::default(), stmts: vec![syn::Stmt::Expr(e.clone(), None)] })
+/// Whether `e` calls one of [`EVALUATORS`] at a parameter, `bound` the names the loop binds
+/// (a closure's inputs).
+fn evaluates_expr(e: &syn::Expr, bound: Vec<String>) -> bool {
+    evaluates(&syn::Block { brace_token: Default::default(), stmts: vec![syn::Stmt::Expr(e.clone(), None)] }, bound)
 }
 
-/// Whether every argument is a borrow (`&doc`): a curve or surface is evaluated at a parameter
-/// passed by value (a number, a point of its domain), while a call such as `model.evaluate(&doc)`
-/// evaluates a document, not a geometry (engine `unsuppressed_but_lost`, main #34227; coordinator,
-/// c20). A call with no argument still counts.
-fn only_references(args: &syn::punctuated::Punctuated<syn::Expr, syn::Token![,]>) -> bool {
-    !args.is_empty() && args.iter().all(|a| matches!(a, syn::Expr::Reference(_)))
+/// The names `p` binds.
+fn pattern_names(p: &syn::Pat) -> Vec<String> {
+    struct N(Vec<String>);
+    impl<'ast> Visit<'ast> for N {
+        fn visit_pat_ident(&mut self, i: &'ast syn::PatIdent) {
+            self.0.push(i.ident.to_string());
+            visit::visit_pat_ident(self, i);
+        }
+    }
+    let mut n = N(Vec::new());
+    n.visit_pat(p);
+    n.0
 }
 
-/// Whether `block` calls one of [`EVALUATORS`] at a parameter.
-fn evaluates(block: &syn::Block) -> bool {
-    struct V(bool);
+/// Whether `e` names one of `bound` (a single-segment path).
+fn mentions(e: &syn::Expr, bound: &[String]) -> bool {
+    struct M<'a>(&'a [String], bool);
+    impl<'ast> Visit<'ast> for M<'_> {
+        fn visit_expr_path(&mut self, p: &'ast syn::ExprPath) {
+            if let Some(id) = p.path.get_ident()
+                && self.0.iter().any(|b| id == b)
+            {
+                self.1 = true;
+            }
+            visit::visit_expr_path(self, p);
+        }
+    }
+    let mut m = M(bound, false);
+    m.visit_expr(e);
+    m.1
+}
+
+/// Whether an evaluator call with `args` evaluates at a parameter. A curve or surface is evaluated
+/// at a parameter passed by value (a number, a point of its domain), or at a borrow of one that
+/// varies with the loop (`c.eval(&t)`, `t` the loop's index or made from it); a call whose every
+/// argument borrows something the loop does not vary, such as `model.evaluate(&doc)`, evaluates a
+/// document, not a geometry (engine `unsuppressed_but_lost`, main #34227; coordinator, c20). A
+/// call with no argument still counts. `bound`: the loop's names and those made from them.
+fn at_a_parameter(args: &syn::punctuated::Punctuated<syn::Expr, syn::Token![,]>, bound: &[String]) -> bool {
+    args.is_empty()
+        || args.iter().any(|a| match a {
+            syn::Expr::Reference(r) => mentions(&r.expr, bound),
+            _ => true,
+        })
+}
+
+/// Whether `block` (a loop's body, the loop binding `bound`) calls one of [`EVALUATORS`] at a
+/// parameter ([`at_a_parameter`]). A `let` whose value names a loop-varying name varies too.
+fn evaluates(block: &syn::Block, bound: Vec<String>) -> bool {
+    struct V(bool, Vec<String>);
     impl<'ast> Visit<'ast> for V {
+        fn visit_local(&mut self, l: &'ast syn::Local) {
+            visit::visit_local(self, l);
+            if l.init.as_ref().is_some_and(|i| mentions(&i.expr, &self.1)) {
+                let names = pattern_names(&l.pat);
+                self.1.extend(names);
+            }
+        }
         fn visit_expr_method_call(&mut self, m: &'ast syn::ExprMethodCall) {
-            if EVALUATORS.contains(&m.method.to_string().as_str()) && !only_references(&m.args) {
+            if EVALUATORS.contains(&m.method.to_string().as_str()) && at_a_parameter(&m.args, &self.1) {
                 self.0 = true;
             }
             visit::visit_expr_method_call(self, m);
         }
     }
-    let mut v = V(false);
+    let mut v = V(false, bound);
     v.visit_block(block);
     v.0
 }
@@ -153,13 +200,17 @@ pub fn sites(source: &str) -> Result<Vec<(String, &'static str, usize)>, String>
         }
         fn visit_expr_method_call(&mut self, m: &'ast syn::ExprMethodCall) {
             // `(0..=n).map(|i| c.point_at(..))`: the same loop as an iterator.
-            if is_range(&m.receiver) && m.args.iter().any(|a| matches!(a, syn::Expr::Closure(c) if evaluates_expr(&c.body))) {
+            if is_range(&m.receiver)
+                && m.args
+                    .iter()
+                    .any(|a| matches!(a, syn::Expr::Closure(c) if evaluates_expr(&c.body, c.inputs.iter().flat_map(pattern_names).collect())))
+            {
                 self.add(None, "sampling", m.method.span().start().line);
             }
             visit::visit_expr_method_call(self, m);
         }
         fn visit_expr_for_loop(&mut self, f: &'ast syn::ExprForLoop) {
-            if is_range(&f.expr) && evaluates(&f.body) {
+            if is_range(&f.expr) && evaluates(&f.body, pattern_names(&f.pat)) {
                 let line = f.for_token.span.start().line;
                 self.add(None, "sampling", line);
             }
@@ -281,8 +332,9 @@ mod tests {
     }
 
     /// A loop over a range evaluating a curve at a parameter samples, whatever its index is
-    /// called (still found); one evaluating a document by a borrow (engine
-    /// `unsuppressed_but_lost`, main #34227) samples nothing (c20).
+    /// called, the parameter passed by value or borrowed from the loop (`c.eval(&t)`, `t` made
+    /// from the index): still found. One evaluating a document by a borrow the loop does not vary
+    /// (engine `unsuppressed_but_lost`, main #34227) samples nothing (c20).
     #[test]
     fn a_document_evaluated_in_a_loop_samples_nothing() {
         let src = "fn sampled(c: &Curve, n: usize) { for i in 0..=n { c.point_at(i as f64 / n as f64); } }\n\
@@ -290,10 +342,14 @@ mod tests {
                    fn mapped(c: &Curve) -> Vec<P> { (0..4).map(|i| c.eval(i as f64)).collect() }\n\
                    fn rebuilt(model: &mut Model, doc: &Doc) { for _ in 0..=doc.features.len() { model.evaluate(&doc); } }\n\
                    fn newton(c: &Curve, mut t: f64) { for _ in 0..8 { let p = c.point_at(t); t -= p.x; } }\n\
-                   fn retried(model: &mut Model, doc: &Doc) -> Vec<()> { (0..3).map(|_| model.evaluate(&doc)).collect() }";
+                   fn retried(model: &mut Model, doc: &Doc) -> Vec<()> { (0..3).map(|_| model.evaluate(&doc)).collect() }\n\
+                   fn borrowed(c: &Curve, n: usize) { for i in 0..=n { let t = i as f64 / n as f64; c.eval(&t); } }\n\
+                   fn borrowed_index(c: &Curve) -> Vec<P> { (0..4).map(|i| c.point_at(&i)).collect() }";
         assert_eq!(
             found(src).keys().collect::<Vec<_>>(),
             [
+                "crates/kernel/src/iso.rs:borrowed sampling",
+                "crates/kernel/src/iso.rs:borrowed_index sampling",
                 "crates/kernel/src/iso.rs:mapped sampling",
                 "crates/kernel/src/iso.rs:newton sampling",
                 "crates/kernel/src/iso.rs:sampled sampling",
