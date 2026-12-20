@@ -121,6 +121,7 @@ crates/engine/tests/chamfer_no_size_builds.rs::a_chamfer_no_size_of_which_builds
 crates/engine/tests/shell_regressions.rs::a_closed_shell_of_a_cone_with_a_variable_rim_round_is_never_the_solid_unchanged PF4819 the pin's test wants the shell refused for its cavity and the solid kept
 crates/engine/tests/step_export_regressions.rs::shelled_revolve_with_a_sphere_cut_exports unknown main's note is solidcore's shell defect #32903 (an edge 8.4e-5 mm off its face); scx's shell has none, so no note
 crates/engine/tests/unit/boolean_regression_tests.rs::a_whole_turn_revolve_cut_from_a_whole_turn_revolve_body_builds unknown was the pin's 8854.30886576782 within 1e-6
+crates/engine/tests/unit/cmd/control_net_tests.rs::an_isocurve_pick_on_a_curved_face_names_its_own_body_not_a_nearer_mesh D58 picks are exact, so a nearer display mesh cannot be staged; a copy a hair off the point, the pick names the lens
 crates/engine/tests/unit/cmd/sketch_flip_tests.rs::a_flipped_sketch_extrudes_the_other_way_and_offsets_along_the_planes_own_normal D10 a save here stamps the design with scx's route (owner ruling 2026-12-09
 crates/engine/tests/unit/cmd/sketch_flip_tests.rs::older_designs_open_rebuild_and_save_unchanged D10 a save here stamps the design with scx's route (owner ruling 2026-12-09
 crates/engine/tests/unit/cmd/sketch_helix_tests.rs::helix_points unknown main evaluates the piece through solidcore's record curve (record_curve, CurveEval::point)

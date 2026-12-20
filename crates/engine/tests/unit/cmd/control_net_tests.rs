@@ -213,9 +213,17 @@ fn control_nets_show_beside_the_other_analyses() {
 }
 
 /// The face an isocurve pick names is decided on the exact faces, not the display meshes. A point
-/// exactly on the lens's curved wall lies off the wall's display triangles (by `sag`); a copy of
-/// the lens moved half that out along the wall's normal has its mesh nearer the point than the
-/// lens's own, but its wall does not hold the point. The curves are the lens's.
+/// exactly on the lens's curved wall is picked beside a copy of the lens moved a hair out along
+/// the wall's normal, so close that a mesh pick could take the copy's wall; the copy's wall does
+/// not hold the point. The curves are the lens's.
+///
+/// Test change (port, c19, D58): main stages the copy where its display mesh is nearer the point
+/// than the lens's own (the point lies off the lens's triangles by their sag, and the copy is
+/// moved half that out), and asserts that premise. On the port picks are decided on the exact
+/// faces (decision 58): `appearance::nearest_face` reads the exact wall, so the point's "sag" is
+/// 0 (1e-14) and a nearer mesh cannot be staged. The user expectation is tested directly: the
+/// copy is moved 1e-4 mm out (well inside a display mesh's sag at this size), it lies that near
+/// the point, and the pick still names the lens.
 #[test]
 fn an_isocurve_pick_on_a_curved_face_names_its_own_body_not_a_nearer_mesh() {
     let mut s = crate::session();
@@ -223,9 +231,9 @@ fn an_isocurve_pick_on_a_curved_face_names_its_own_body_not_a_nearer_mesh() {
     run(&mut s, "sketch.spline.fit_point", json!({"points": [[60, 0], [70, 8], [80, 0], [70, -8]], "periodic": true}));
     run(&mut s, "sketch.finish", json!({}));
     run(&mut s, "solid.extrude", json!({"sketch": "Lens sketch", "distance": 20, "body_name": "Lens"}));
-    // A point on the wall between the fit points (60, 0) and (70, 8), where the mesh cuts the
-    // curve's chord, and the wall's outward normal there.
-    let (on, out, sag) = {
+    // A point on the wall between the fit points (60, 0) and (70, 8), and the wall's outward
+    // normal there.
+    let (on, out) = {
         let world = s.model.state();
         let b = world.body("Lens").unwrap();
         let wall = solidcraft_doc::appearance::one_face_at(b, solidcraft_values::Vec3::new(70.0, 8.0, 10.0)).unwrap();
@@ -234,17 +242,16 @@ fn an_isocurve_pick_on_a_curved_face_names_its_own_body_not_a_nearer_mesh() {
         let n = [q[0] - c.to[0], q[1] - c.to[1], q[2] - c.to[2]];
         let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
         let on = solidcraft_values::Vec3::new(c.to[0], c.to[1], c.to[2]);
-        let (sag, _) = solidcraft_doc::appearance::nearest_face(b, on).unwrap();
-        (on, [n[0] / len, n[1] / len, n[2] / len], sag)
+        (on, [n[0] / len, n[1] / len, n[2] / len])
     };
-    assert!(sag > 1e-5, "the point lies off the wall's display triangles: {sag}");
     run(&mut s, "solid.extrude", json!({"sketch": "Lens sketch", "distance": 20, "operation": "new", "body_name": "Shadow"}));
-    let shift = sag / 2.0;
+    let shift = 1e-4;
     run(&mut s, "solid.move", json!({"bodies": ["Shadow"], "translate": [out[0] * shift, out[1] * shift, out[2] * shift]}));
     {
         let world = s.model.state();
-        let mesh = |name: &str| solidcraft_doc::appearance::nearest_face(world.body(name).unwrap(), on).unwrap().0;
-        assert!(mesh("Shadow") < mesh("Lens"), "the copy's mesh is the nearer: {} against {}", mesh("Shadow"), mesh("Lens"));
+        let near = |name: &str| solidcraft_doc::appearance::nearest_face(world.body(name).unwrap(), on).unwrap().0;
+        assert!(near("Lens") < 1e-9, "the point is on the lens's wall: {}", near("Lens"));
+        assert!((near("Shadow") - shift).abs() < 1e-6, "the copy's wall is a hair from the point: {}", near("Shadow"));
     }
     let r = run(&mut s, "inspect.isocurve", json!({"faces": [[on.x, on.y, on.z]]}));
     assert_eq!(r["faces"][0]["body"], json!("Lens"), "{r}");
