@@ -610,6 +610,7 @@ impl Document {
                     name: if crate::history_names::names_split_piece(name) { name.clone() } else { crate::naming::strip_piece(name).into() },
                     point: f.point,
                     certificate: f.certificate.clone(),
+                    piece: false,
                 };
                 let Ok(indices) = self.configuration_face_indices(b, &target) else { continue };
                 if !indices.is_empty() {
@@ -1363,6 +1364,7 @@ mod tests {
                     name: if crate::history_names::names_split_piece(name) { name.clone() } else { crate::naming::strip_piece(name).into() },
                     point: f.point,
                     certificate: f.certificate.clone(),
+                    piece: false,
                 };
                 let Ok(indices) = doc.configuration_face_indices(b, &target) else { continue };
                 for index in indices {

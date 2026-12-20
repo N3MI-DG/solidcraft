@@ -1557,6 +1557,10 @@ pub(super) fn add_feature_in(s: &mut Session, p: &Value, kind: FeatureKind, worl
             solidcraft_doc::face_point_names(&s.doc, &s.model.state(), &kind, s.active_component)?
         }
     };
+    // Decision 94: a face picked while it is in one piece stands for every piece a cut earlier in
+    // the timeline later splits it into; one picked as a piece is that piece alone.
+    let whole_faces =
+        if picks_whole_faces(&kind) { solidcraft_doc::face_anchor::whole_face_names(&s.model.state(), &face_names) } else { Vec::new() };
     // Primitives have no `targets` of their own: their `targets` are the bodies taking part (#259).
     let primitive = matches!(
         kind,
@@ -1570,6 +1574,11 @@ pub(super) fn add_feature_in(s: &mut Session, p: &Value, kind: FeatureKind, worl
     let (participants, key) = match string_list(UNKNOWN_COMMAND, p, "participants")? {
         v if v.is_empty() && primitive => (string_list(UNKNOWN_COMMAND, p, "targets")?, "targets"),
         v => (v, "participants"),
+    };
+    // Set by the command that made the feature, never by its caller (decision 94).
+    let whole_targets = match p.get(WHOLE_TARGETS) {
+        Some(_) => string_list(UNKNOWN_COMMAND, p, WHOLE_TARGETS)?,
+        None => whole_targets_of(s, &kind, &string_list(UNKNOWN_COMMAND, p, "targets")?),
     };
     let part_scope = matches!(participants.as_slice(), [one] if one.starts_with(solidcraft_doc::PART_SCOPE));
     if participants.len() > 10_000 || (!part_scope && participants.iter().any(|b| b != "*" && s.model.state().body(b).is_none())) {
@@ -1628,6 +1637,8 @@ pub(super) fn add_feature_in(s: &mut Session, p: &Value, kind: FeatureKind, worl
         // A cut made now gives a body's name to its largest piece (#29302).
         f.name_kept_by = solidcraft_doc::names_pieces_by_size(f).then(Vec::new);
         f.participants = participants;
+        f.whole_targets = whole_targets;
+        f.whole_faces = whole_faces;
         f.touching = touching;
         f.keep_removed = keep_removed;
         f.edge_refs = refs;
@@ -1963,6 +1974,48 @@ fn carry_looks(s: &mut Session, pieces: &[(String, String)]) {
     }
 }
 
+/// Decision 94: of the targets of an extrude, revolve, sweep or loft, those that stand for a body
+/// as a whole ([`solidcraft_doc::Feature::whole_targets`]): the body the sketch is on (a Join's
+/// default target, not in `picked`) and a body picked while it is whole stand for every piece a
+/// later cut earlier in the timeline splits it into; a body picked once it is in pieces is that
+/// piece alone.
+fn whole_targets_of(s: &Session, kind: &FeatureKind, picked: &[String]) -> Vec<String> {
+    let st = s.model.state();
+    whole_target_candidates(kind).into_iter().filter(|t| !picked.contains(t) || !solidcraft_doc::face_anchor::has_split_pieces(&st, t)).collect()
+}
+
+/// The targets of an extrude, revolve, sweep or loft that join, cut or intersect: those that can
+/// stand for a body as a whole ([`solidcraft_doc::Feature::whole_targets`], decision 94).
+pub(super) fn whole_target_candidates(kind: &FeatureKind) -> Vec<String> {
+    let (FeatureKind::Extrude { targets, operation, .. }
+    | FeatureKind::Revolve { targets, operation, .. }
+    | FeatureKind::Sweep { targets, operation, .. }
+    | FeatureKind::Loft { targets, operation, .. }) = kind
+    else {
+        return Vec::new();
+    };
+    if *operation == Operation::NewBody {
+        return Vec::new();
+    }
+    targets.iter().map(|t| t.0.clone()).collect()
+}
+
+/// The kinds whose picked faces can stand for a face as a whole ([`solidcraft_doc::Feature::whole_faces`]).
+pub(super) fn picks_whole_faces(kind: &FeatureKind) -> bool {
+    matches!(
+        kind,
+        FeatureKind::Shell { .. }
+            | FeatureKind::Draft { .. }
+            | FeatureKind::OffsetFace { .. }
+            | FeatureKind::Fillet { .. }
+            | FeatureKind::Dome { .. }
+    )
+}
+
+/// The parameter an extrude passes the targets that stand for a whole body in
+/// ([`solidcraft_doc::Feature::whole_targets`]) to [`add_feature`]: no caller sets it.
+const WHOLE_TARGETS: &str = "\u{1}whole_targets";
+
 fn extrude(s: &mut Session, p: &Value) -> Result<Value> {
     super::extrude_component::construct(s, p, "solid.extrude", extrude_profiles)
 }
@@ -2064,6 +2117,7 @@ fn extrude_from(s: &mut Session, p: &Value, grouped: Option<FaceProfile>) -> Res
         };
     }
     let mut targets = string_list(cmd, p, "targets")?;
+    let picked = targets.clone();
     let all_touched = all_bodies_touched(p, cmd)?;
     // Only a Join takes the bodies it runs to, so only a Join can keep them apart (#19671).
     if extent.to_body_apart && (operation != Operation::Join || !to_object) {
@@ -2125,6 +2179,10 @@ fn extrude_from(s: &mut Session, p: &Value, grouped: Option<FaceProfile>) -> Res
         target_features,
         thin,
     };
+    let whole_targets = whole_targets_of(s, &kind, &picked);
+    if !whole_targets.is_empty() {
+        p.to_mut()[WHOLE_TARGETS] = json!(whole_targets);
+    }
     let mut reply = add_feature(s, &p, kind)?;
     append_extrude_advice(s, &p, &mut reply);
     Ok(reply)

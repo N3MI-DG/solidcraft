@@ -359,6 +359,7 @@ fn configuration_rows_follow_copied_parameters_material_and_strict_face_lineage(
         name: format!("F{source}:+z"),
         point: solidcraft_values::Vec3::new(1.0, 1.0, 2.0),
         certificate: None,
+        piece: false,
     };
     run(&mut s, "config.configure", json!({"params":[length],"materials":["Cube"],"component_appearances":[part],"face_appearances":[target]}));
     let face_key = s.doc.config_key(&solidcraft_doc::config::Column::FaceAppearance(target.clone()));
@@ -397,6 +398,7 @@ fn configured_extrude_cap_copy_keeps_independent_semantic_lineage() {
         name: format!("F{feature}:top"),
         point: solidcraft_values::Vec3::new(1.0, 1.0, 2.0),
         certificate: None,
+        piece: false,
     };
     run(&mut s, "config.configure", json!({"face_appearances":[target]}));
     let key = s.doc.config_key(&solidcraft_doc::config::Column::FaceAppearance(target));
@@ -2249,6 +2251,7 @@ fn paste_new_rebinds_config_face_column_after_external_move() {
         name: format!("F{box_id}:+z"),
         point: solidcraft_values::Vec3::new(10.0, 10.0, 10.0),
         certificate: None,
+        piece: false,
     };
     // Configure an unrelated root body column before `Plate` so `clone_targets` skips earlier columns.
     run(&mut s, "config.configure", json!({"materials":["Other"],"face_appearances":[target]}));

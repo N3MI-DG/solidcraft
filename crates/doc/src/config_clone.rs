@@ -204,6 +204,7 @@ mod tests {
                     name: "F3:+z".into(),
                     point: solidcraft_values::Vec3::new(1., 1., 2.),
                     certificate: None,
+                    piece: false,
                 }),
             ],
             rows: vec![std::sync::Arc::new(ConfigRow {
@@ -264,6 +265,7 @@ mod tests {
                     name: "F3:+z".into(),
                     point: solidcraft_values::Vec3::ZERO,
                     certificate: None,
+                    piece: false,
                 }),
             ],
             rows: vec![std::sync::Arc::new(ConfigRow { id: 2, name: "Default".into(), cells: vec!["2 mm".into(), String::new()] })],
