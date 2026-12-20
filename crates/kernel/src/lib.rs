@@ -427,7 +427,7 @@ pub use eval_geometry::trimmed_guides;
 pub use face_debug::{BlendKind, CurveKind, FaceDebug, FaceKind, SplineNet, face_debug, face_kinds};
 pub use faces_solid::solid_from_faces;
 pub use failure::ErrorCode;
-pub use failure::location::{FailureLocation, LocatedEntity};
+pub use failure::location::{CornerStyleRefusal, FailureLocation, LocatedEntity};
 pub use fair::FairCurve;
 pub use fair::FairNet;
 pub use fair::FairOptions;

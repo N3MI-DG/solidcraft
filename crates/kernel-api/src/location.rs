@@ -23,6 +23,25 @@ pub struct FailureLocation {
     /// The parameter on the edge (or curve) the failure names, where it names one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parameter: Option<f64>,
+    /// The corner a corner style the user chose cannot be built at, where that is the failure
+    /// (decision 93): the refusal's name and the corner's vertex, so the application offers Auto
+    /// for that corner. Left out for every other failure, so a location saved without it reads
+    /// the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corner: Option<CornerStyleRefusal>,
+}
+
+/// A corner style the user chose (Rolling ball, Setback) that the kernel cannot build at one
+/// corner, refused by name rather than built another way (decision 93, Brett D85): only Auto
+/// chooses another construction for itself.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CornerStyleRefusal {
+    /// The refusal's stable name, as the kernel gives it (`rolling_ball_unequal_radii`).
+    pub name: String,
+    /// The style that was refused there.
+    pub style: crate::modelling::CornerStyle,
+    /// The corner's vertex, in the location's frame.
+    pub vertex: [f64; 3],
 }
 
 /// An edge or face a failure names: the body it is on and its index there, where they are known,
@@ -80,6 +99,7 @@ impl FailureLocation {
             edge: self.edge.as_ref().map(|e| e.mapped(&map)),
             face: self.face.as_ref().map(|f| f.mapped(&map)),
             parameter: self.parameter,
+            corner: self.corner.as_ref().map(|c| CornerStyleRefusal { vertex: map(c.vertex), ..c.clone() }),
         }
     }
 
@@ -91,6 +111,7 @@ impl FailureLocation {
             edge: self.edge.or(other.edge),
             face: self.face.or(other.face),
             parameter: self.parameter.or(other.parameter),
+            corner: self.corner.or(other.corner),
         }
     }
 

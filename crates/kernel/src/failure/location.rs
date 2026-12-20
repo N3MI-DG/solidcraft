@@ -13,7 +13,7 @@
 //! The scx blend's refusals give their places as data (`scx_brep::Located`, scx PF5415), read in
 //! one function (`crate::scx::ops::blend::site::loci`) and made a site by `site_of`.
 
-pub use solidcraft_kernel_api::location::{FailureLocation, LocatedEntity};
+pub use solidcraft_kernel_api::location::{CornerStyleRefusal, FailureLocation, LocatedEntity};
 use solidcraft_values::Vec3;
 
 /// What a kernel step knows of where it failed: a point, and an edge and face by their index in
@@ -143,6 +143,7 @@ impl From<Site> for Placed {
             edge: site.edge.map(entity),
             face: site.face.map(entity),
             parameter: site.parameter,
+            corner: None,
         };
         let body = site.body.filter(|_| at.edge.is_some() || at.face.is_some());
         Placed { at, body }

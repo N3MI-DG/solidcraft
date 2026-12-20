@@ -6921,6 +6921,15 @@ pub(crate) fn error_rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog
             let setback_in_field = d.extra.get("setbacks").is_none();
             let single_radius = !matches!(d.extra.get("type").and_then(Value::as_str), Some("variable" | "spline" | "two_distance"));
             let plain = if matches!(d.kind, Kind::Fillet { chamfer: false, .. }) { fillet_plain_error(&error, setback_in_field) } else { None };
+            // A corner style chosen for a corner it cannot build (decision 93): named, with its
+            // corner marked in the view, and Auto offered for that corner alone. Read from the
+            // refusal's place, never its words.
+            let corner = app
+                .preview
+                .error_location
+                .as_deref()
+                .filter(|_| matches!(d.kind, Kind::Fillet { chamfer: false, .. }) && app.preview.error.as_ref() == Some(&error))
+                .and_then(|l| l.corner.clone());
             let repair_operand = dialog_commands(app, d).ok().and_then(|c| {
                 let names = crate::refused_part::operands(app, &c, &d.items());
                 let world = crate::open_meshing::session_world(&app.session);
@@ -6932,12 +6941,13 @@ pub(crate) fn error_rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog
                 _ => None,
             };
             let msg = match &plain {
+                _ if corner.is_some() => corner.as_ref().map(|c| dense::corner_refusal_words(&app.session.doc, c)),
                 Some(FilletRefusal::Plain(words)) => Some(words.clone()),
                 Some(FilletRefusal::FitSize { .. }) => fit.as_ref().map(|size| tr!("ui.fillet_error_too_large_fit", size = size)),
                 Some(FilletRefusal::InField) => None,
                 None => Some(detail.clone()),
             };
-            let (mut apply_fit, mut copy, mut repair, mut report, mut show_where) = (false, false, false, false, false);
+            let (mut apply_fit, mut copy, mut repair, mut report, mut show_where, mut use_auto) = (false, false, false, false, false, false);
             let mut fields = Vec::new();
             if let Some(message) = &msg {
                 fields.push(Field::content("error", Content::Error(message)).with_help(&detail));
@@ -6947,6 +6957,13 @@ pub(crate) fn error_rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog
             if d.error.is_none() && app.preview.error_location.is_some() {
                 fields.push(Field::action("show_failure", tr!("ui.failure_show_where"), true, &mut show_where).target("dialog:show_failure"));
             }
+            if corner.is_some() {
+                fields.push(
+                    Field::action("use_auto_corner", tr!("ui.fillet_use_auto_corner"), true, &mut use_auto)
+                        .target("dialog:use_auto_corner")
+                        .with_help(tr!("ui.fillet_use_auto_corner_tip")),
+                );
+            }
             let fit_label = fit.as_ref().map(|size| tr!("ui.fillet_use_fit_size", size = size));
             if let Some(label) = fit_label.as_ref().filter(|_| single_radius) {
                 fields.push(
@@ -6955,14 +6972,14 @@ pub(crate) fn error_rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog
                         .with_help(tr!("ui.fillet_use_fit_size_tip")),
                 );
             }
-            if plain.is_some() {
+            if plain.is_some() || corner.is_some() {
                 fields.push(
                     Field::action("copy_details", tr!("ui.copy_details"), true, &mut copy)
                         .target("dialog:copy_details")
                         .with_help(tr!("ui.copy_details_tip")),
                 );
             }
-            if !matches!(plain, Some(FilletRefusal::InField)) {
+            if !matches!(plain, Some(FilletRefusal::InField)) && corner.is_none() {
                 if repair_operand.is_some() {
                     let enabled = solidcraft_engine_app::find_command(crate::refused_part::REPAIR).is_some_and(|c| c.info(&app.session).enabled);
                     fields.push(Field::action("repair_part", tr!("refused.repair"), enabled, &mut repair).target("dialog:repair_part"));
@@ -6978,6 +6995,17 @@ pub(crate) fn error_rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog
             }
             if report {
                 crate::issue_report::begin(app, ctx, Some(d), Some(&error));
+            }
+            // Auto for the refused corner: its own pick in the fillet's corner styles, which the
+            // preview builds again and OK saves (undone with the feature, as any edit of it).
+            if let Some(c) = corner.filter(|_| use_auto) {
+                dense::corner_set_auto(&mut d.extra, c.vertex);
+                d.error = None;
+                d.refused = None;
+                app.preview.error = None;
+                app.preview.error_location = None;
+                ctx.request_repaint();
+                return;
             }
             let apply_fit = fit.filter(|_| apply_fit);
             let run_repair = repair_operand.filter(|_| repair);

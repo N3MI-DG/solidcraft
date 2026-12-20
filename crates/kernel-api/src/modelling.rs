@@ -37,7 +37,8 @@ pub enum FilletTurn {
 }
 
 /// How constant-radius rounds close where two or more of them meet at a vertex.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CornerStyle {
     /// The corner each kind of corner builds by default: a ball's sphere where three equal
     /// rounds meet, a mitre where two rounds turn about a sharp edge, a patch where nothing

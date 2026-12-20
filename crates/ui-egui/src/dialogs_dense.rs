@@ -233,6 +233,59 @@ const FILLET_FITS: [(&str, &str); 3] = [("ui.fillet_fit_exact", "exact"), ("ui.f
 const FILLET_CORNER_STYLES: [(&str, &str); 3] =
     [("ui.fillet_corner_style_auto", "auto"), ("ui.fillet_corner_style_setback", "setback"), ("ui.fillet_corner_style_rolling_ball", "rolling_ball")];
 
+/// A corner style refused at one corner (decision 93) in the dialog's words: the style by its
+/// label in the Corner style row, the corner, the refusal's name, and why where the name is one
+/// the dialog knows. A refusal named otherwise (another style's, added later) reads the same
+/// without the why; its kernel words stay in the hover text and Copy Details.
+pub(crate) fn corner_refusal_words(doc: &solidcraft_engine::doc::Document, c: &solidcraft_engine::kernel::CornerStyleRefusal) -> String {
+    use solidcraft_engine::kernel::CornerStyle;
+    let style = match c.style {
+        CornerStyle::Auto => "ui.fillet_corner_style_auto",
+        CornerStyle::Setback => "ui.fillet_corner_style_setback",
+        CornerStyle::RollingBall => "ui.fillet_corner_style_rolling_ball",
+    };
+    let [x, y, z] = c.vertex.map(|v| crate::length_input::shown(doc, v));
+    let at = format!("({x}, {y}, {z})");
+    let named = tr!("ui.fillet_error_corner_style", style = solidcraft_ui_text::tr_by_id(style), at = &at, name = &c.name);
+    let why = match c.name.as_str() {
+        "rolling_ball_unequal_radii" => Some(tr!("ui.fillet_corner_refusal_unequal_radii")),
+        "rolling_ball_sharp_edge" => Some(tr!("ui.fillet_corner_refusal_sharp_edge")),
+        "rolling_ball_shape" => Some(tr!("ui.fillet_corner_refusal_shape")),
+        "mixed" => Some(tr!("ui.fillet_corner_refusal_mixed")),
+        "explicit_turn" => Some(tr!("ui.fillet_corner_refusal_explicit_turn")),
+        "end" => Some(tr!("ui.fillet_corner_refusal_end")),
+        "bridge" => Some(tr!("ui.fillet_corner_refusal_bridge")),
+        "crossed_cliff" => Some(tr!("ui.fillet_corner_refusal_crossed_cliff")),
+        "inapplicable_pick" => Some(tr!("ui.fillet_corner_refusal_inapplicable_pick")),
+        _ => None,
+    };
+    match why {
+        Some(why) => format!("{named} {why}"),
+        None => named.to_string(),
+    }
+}
+
+/// Sets the corner at `vertex` to Auto (decision 93, Brett D90): a pick made there is cleared,
+/// so the corner takes the fillet's own style again; where that style is not Auto, the corner
+/// gets Auto as its own pick, so the rest of the fillet keeps its style.
+pub(crate) fn corner_set_auto(extra: &mut serde_json::Map<String, Value>, vertex: [f64; 3]) {
+    let at = |v: &Value| -> Option<[f64; 3]> {
+        let p = v.get("vertex")?.as_array()?;
+        Some([p.first()?.as_f64()?, p.get(1)?.as_f64()?, p.get(2)?.as_f64()?])
+    };
+    let elsewhere = |v: &Value| at(v).is_none_or(|p| p.iter().zip(vertex).map(|(a, b)| (a - b) * (a - b)).sum::<f64>().sqrt() > 1e-6);
+    let mut styles: Vec<Value> =
+        extra.get("corner_styles").and_then(Value::as_array).into_iter().flatten().filter(|v| elsewhere(v)).cloned().collect();
+    if matches!(extra.get("corner").and_then(Value::as_str), Some("setback" | "rolling_ball")) {
+        styles.push(json!({"vertex": vertex, "corner": "auto"}));
+    }
+    if styles.is_empty() {
+        extra.remove("corner_styles");
+    } else {
+        extra.insert("corner_styles".into(), Value::Array(styles));
+    }
+}
+
 /// Whether the fillet `extra` asks a corner style other than Auto for its tangent corners, or
 /// keeps corners with a style of their own (saved and reopened).
 fn fillet_corner_styled(extra: &serde_json::Map<String, Value>) -> bool {
@@ -4490,6 +4543,89 @@ mod tests {
         let (set, mitre) = (measure(&mut h, setback), measure(&mut h, auto));
         let differs = (set.area - mitre.area).abs() > 1e-9 * mitre.area || (set.volume - mitre.volume).abs() > 1e-9 * mitre.volume;
         assert!(differs, "Setback at the turn builds its patch, not Auto's mitre: {set:?} vs {mitre:?}");
+    }
+
+    /// Use Auto (decision 93, Brett D90): a pick at the corner is cleared, other picks stay, and
+    /// Auto becomes the corner's own pick only where the fillet's own style is not Auto.
+    #[test]
+    fn use_auto_clears_the_corners_pick_and_keeps_the_fillets_style_elsewhere() {
+        let mut extra = serde_json::Map::new();
+        let picks = json!([{"vertex": [0.0, 0.0, 0.0], "corner": "setback"}, {"vertex": [20.0, 0.0, 0.0], "corner": "rolling_ball"}]);
+        extra.insert("corner_styles".into(), picks);
+        corner_set_auto(&mut extra, [0.0, 0.0, 0.0]);
+        assert_eq!(extra["corner_styles"], json!([{"vertex": [20.0, 0.0, 0.0], "corner": "rolling_ball"}]));
+        corner_set_auto(&mut extra, [20.0, 0.0, 0.0]);
+        assert!(extra.get("corner_styles").is_none(), "no pick left: {extra:?}");
+        extra.insert("corner".into(), json!("setback"));
+        corner_set_auto(&mut extra, [0.0, 0.0, 0.0]);
+        assert_eq!(extra["corner_styles"], json!([{"vertex": [0.0, 0.0, 0.0], "corner": "auto"}]));
+    }
+
+    /// A corner style refused at one corner (Brett D85, decision 93): an r 3 round asked as a
+    /// Rolling ball where it meets two r 4 rounds is refused in the preview with the style, the
+    /// corner and the refusal's name, the corner marked; "Use Auto at this corner" sets that
+    /// corner's own style to Auto (the fillet keeps Rolling ball), the preview builds, OK saves it
+    /// and undo takes the fillet away again.
+    #[test]
+    #[ignore = "PF5961: scx refuses the blend-wide rolling ball at an internal pass vertex the Auto pick does not reach"]
+    fn a_refused_corner_style_offers_auto_at_its_corner() {
+        let settled = |h: &mut Harness| {
+            let began = std::time::Instant::now();
+            h.frames(2);
+            while h.app.preview.busy {
+                h.frame();
+                assert!(began.elapsed() < std::time::Duration::from_secs(300), "the preview never settled");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            h.frames(2);
+        };
+        let mut h = Harness::new();
+        h.call("ui.resize", json!({"width":1400,"height":1000}));
+        h.app.run("solid.box", json!({"length": 20, "width": 20, "height": 20, "body_name": "B"})).unwrap();
+        h.app.run("solid.fillet", json!({"edges": [[10, 0, 0], [0, 10, 0]], "radius": 4})).unwrap();
+        let features = h.app.session.doc.features.len();
+        h.app.session.selection = vec![edge_sel(&h.app.session, Vec3::new(0.0, 0.0, 10.0)).unwrap()];
+        h.step(&json!({"start": "solid.fillet"})).unwrap();
+        h.frames(3);
+        if let Some(Dialog { kind: Kind::Fillet { radius, .. }, extra, .. }) = h.app.dialog.as_mut() {
+            *radius = "3 mm".into();
+            extra.insert("corner".into(), json!("rolling_ball"));
+        }
+        settled(&mut h);
+        let corner = h.app.preview.error_location.as_ref().and_then(|l| l.corner.clone());
+        let corner = corner.unwrap_or_else(|| panic!("no named corner: {:?} at {:?}", h.app.preview.error, h.app.preview.error_location));
+        assert_eq!((corner.name.as_str(), corner.vertex), ("rolling_ball_unequal_radii", [0.0, 0.0, 0.0]));
+        let words = corner_refusal_words(&h.app.session.doc, &corner);
+        assert!(words.contains("Rolling ball") && words.contains("rolling_ball_unequal_radii") && words.contains("(0 mm, 0 mm, 0 mm)"), "{words}");
+        assert!(crate::failure_marker::shown(&h.app).is_some_and(|m| m.location.point == Some(corner.vertex)), "the corner is marked");
+        // The refusal scrolls into view once shown.
+        h.frames(4);
+        assert!(
+            scenario::handle_at("dialog:use_auto_corner").is_some(),
+            "Use Auto at this corner is offered: {:?}, error {:?}, preview {:?}",
+            scenario::handles("dialog:").iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+            h.app.dialog.as_ref().map(|d| &d.error),
+            h.app.preview.error
+        );
+        h.step(&json!({"click": {"handle": "dialog:use_auto_corner"}})).unwrap();
+        settled(&mut h);
+        let p = parameters(&h);
+        assert_eq!(p["corner"], json!("rolling_ball"), "the fillet keeps its style: {p}");
+        assert_eq!(p["corner_styles"], json!([{"vertex": [0.0, 0.0, 0.0], "corner": "auto"}]), "{p}");
+        assert!(h.app.preview.error.is_none(), "Auto there builds: {:?}", h.app.preview.error);
+        assert!(scenario::handle_at("dialog:use_auto_corner").is_none());
+        for (command, params) in apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap() {
+            h.app.run(&command, params).unwrap();
+        }
+        match &h.app.session.doc.features.last().unwrap().kind {
+            FeatureKind::Fillet { corner_styles, .. } => {
+                assert_eq!(corner_styles.len(), 1, "{corner_styles:?}");
+                assert_eq!(corner_styles[0].corner, solidcraft_engine::doc::CornerStyle::Auto);
+            }
+            other => panic!("{other:?}"),
+        }
+        h.app.run("edit.undo", json!({})).unwrap();
+        assert_eq!(h.app.session.doc.features.len(), features, "undone");
     }
 
     /// A saved fillet keeps its corner style, its corners' own styles and its setback distances
