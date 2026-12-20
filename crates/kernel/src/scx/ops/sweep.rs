@@ -107,18 +107,16 @@ pub(crate) fn exact_pieces(path: &[PathSpan]) -> Result<Option<Vec<scx_make::Pie
     for s in path {
         out.push(match s {
             PathSpan::Line { a, b } => scx_make::Piece::Line { from: p3(*a), to: p3(*b) },
-            PathSpan::Arc { a, center, axis, angle } => {
+            // An arc, or scx's exact screw piece (a helix): a turn run backwards is the same turn
+            // or screw about the reversed axis, a helix's rise along that axis the same, as
+            // scx_paths reads it.
+            PathSpan::Arc { a, center, axis, angle } | PathSpan::Helix { a, center, axis, angle, .. } => {
                 let k = v3(*axis).normalized().ok_or_else(|| BackendError::Invalid("scx: a path arc's axis has no direction".into()))?;
                 let (k, angle) = if *angle < 0.0 { (-k, -angle) } else { (k, *angle) };
-                scx_make::Piece::Arc { centre: p3(*center), axis: k, start: p3(*a), angle }
-            }
-            // scx's exact screw piece (a turn run backwards is the same screw about the reversed
-            // axis, its rise along that axis the same, as scx_paths reads it).
-            PathSpan::Helix { a, center, axis, angle, rise } => {
-                let k = v3(*axis * angle.signum())
-                    .normalized()
-                    .ok_or_else(|| BackendError::Invalid("scx: a path helix's axis has no direction".into()))?;
-                scx_make::Piece::Helix { centre: p3(*center), axis: k, start: p3(*a), angle: angle.abs(), rise: *rise }
+                match s {
+                    PathSpan::Helix { rise, .. } => scx_make::Piece::Helix { centre: p3(*center), axis: k, start: p3(*a), angle, rise: *rise },
+                    _ => scx_make::Piece::Arc { centre: p3(*center), axis: k, start: p3(*a), angle },
+                }
             }
             PathSpan::Curve { .. } | PathSpan::Bezier(_) => return Ok(None),
         });

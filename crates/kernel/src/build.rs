@@ -1685,9 +1685,10 @@ impl PathSeg {
                 Some((plane.dir_to_world(seg.start_tangent()).normalized()?, plane.dir_to_world(seg.end_tangent()).normalized()?))
             }
             PathSeg::Bezier(b) => Some((b.derivative(0.0)?.normalized()?, b.derivative(1.0)?.normalized()?)),
+            // scx's unit directions.
             PathSeg::Helix { .. } => {
                 let (s, e) = self.scx_helix()?.tangents()?;
-                Some((v3(s).normalized()?, v3(e).normalized()?))
+                Some((v3(s), v3(e)))
             }
         }
     }
@@ -1746,9 +1747,10 @@ impl PathSeg {
             }
             PathSeg::Curve { plane, seg: seg @ (Seg2::Line { .. } | Seg2::Arc { .. }) } => PathSeg::of_sketch(&plane, &seg).along(f),
             PathSeg::Curve { .. } | PathSeg::Bezier(_) => self.space_bezier()?.along(f),
+            // scx's point and unit direction.
             PathSeg::Helix { .. } => {
                 let (p, t) = self.scx_helix()?.along(f)?;
-                Some((p3(p), v3(t).normalized()?))
+                Some((p3(p), v3(t)))
             }
         }
     }
@@ -1836,17 +1838,8 @@ impl PathSeg {
             PathSeg::Line { b, .. } => vec![b],
             PathSeg::Curve { plane, seg } => seg.polyline(tol).into_iter().skip(1).map(|q| plane.to_world(q)).collect(),
             PathSeg::Bezier(b) => b.polyline(tol),
-            // Points of scx's exact helix at equal turns (its length grows with its turn, so a
-            // fraction of its length is that fraction of its turn), spaced as the arc's below by
-            // its radius about the axis.
-            PathSeg::Helix { a, center, axis, angle, .. } => {
-                let Some(k) = axis.normalized() else { return vec![a] };
-                let off = a - center;
-                let r = (off - k * k.dot(off)).len();
-                let step = if r > tol { 2.0 * (1.0 - tol / r).det_acos() } else { angle.abs() };
-                let n = ((angle.abs() / step.max(1e-6)).ceil() as usize).clamp(1, 512);
-                (1..=n).filter_map(|i| self.along(i as f64 / n as f64).map(|(q, _)| q)).collect()
-            }
+            // scx's exact points of the helix (`scx_paths::PathSeg::points_after_start`).
+            PathSeg::Helix { .. } => self.scx_helix().map(|h| h.points_after_start(tol).into_iter().map(p3).collect()).unwrap_or_default(),
             PathSeg::Arc { a, center, axis, angle } => {
                 let Some(k) = axis.normalized() else { return vec![a] };
                 let r = (a - center).len();

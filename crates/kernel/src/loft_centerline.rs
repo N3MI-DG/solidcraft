@@ -20,17 +20,16 @@ use crate::{KernelError, Result};
 pub(crate) fn piece(seg: &PathSeg) -> Result<scx_make::Piece> {
     match *seg {
         PathSeg::Line { a, b } => Ok(scx_make::Piece::Line { from: xp(a), to: xp(b) }),
-        PathSeg::Arc { a, center, axis, angle } => {
+        // An arc, or a helix, which scx's centerline loft frames in closed form: a turn run
+        // backwards is the same turn or screw about the reversed axis, a helix's rise along that
+        // axis the same.
+        PathSeg::Arc { a, center, axis, angle } | PathSeg::Helix { a, center, axis, angle, .. } => {
             let (axis, angle) = if angle < 0.0 { (axis * -1.0, -angle) } else { (axis, angle) };
             let axis = xv(axis).normalized().ok_or_else(|| KernelError::Invalid("a centerline arc's axis has no direction".into()))?;
-            Ok(scx_make::Piece::Arc { centre: xp(center), axis, start: xp(a), angle })
-        }
-        // scx's centerline loft frames a helix in closed form (a turn run backwards is the same
-        // screw about the reversed axis, its rise along that axis the same).
-        PathSeg::Helix { a, center, axis, angle, rise } => {
-            let axis =
-                xv(axis * angle.signum()).normalized().ok_or_else(|| KernelError::Invalid("a centerline helix's axis has no direction".into()))?;
-            Ok(scx_make::Piece::Helix { centre: xp(center), axis, start: xp(a), angle: angle.abs(), rise })
+            Ok(match *seg {
+                PathSeg::Helix { rise, .. } => scx_make::Piece::Helix { centre: xp(center), axis, start: xp(a), angle, rise },
+                _ => scx_make::Piece::Arc { centre: xp(center), axis, start: xp(a), angle },
+            })
         }
         PathSeg::Curve { .. } | PathSeg::Bezier(_) => Err(crate::scx::gaps::unported(
             crate::scx::gaps::Gap::FreeFormPath,
