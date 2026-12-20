@@ -4986,18 +4986,18 @@ mod tests {
     }
 
     /// `p` turned by `degrees` about the Z axis, written out.
-    fn turned_about_z(p: solidcraft_kernel::api::record::Vec3, degrees: f64) -> solidcraft_kernel::api::record::Vec3 {
+    fn turned_about_z(p: solidcraft_values::Vec3, degrees: f64) -> solidcraft_values::Vec3 {
         let (sin, cos) = solidcraft_math::det::sin_cos(degrees.to_radians());
-        solidcraft_kernel::api::record::Vec3::new(p.x * cos - p.y * sin, p.x * sin + p.y * cos, p.z)
+        solidcraft_values::Vec3::new(p.x * cos - p.y * sin, p.x * sin + p.y * cos, p.z)
     }
     /// Index of the point nearest `q`, by brute force.
-    fn nearest_point(points: &[solidcraft_kernel::api::record::Vec3], q: solidcraft_kernel::api::record::Vec3) -> usize {
+    fn nearest_point(points: &[solidcraft_values::Vec3], q: solidcraft_values::Vec3) -> usize {
         (0..points.len()).min_by(|&a, &b| points[a].dist(q).total_cmp(&points[b].dist(q))).unwrap()
     }
 
     #[test]
     fn make_circular_repeats_a_pulled_sector_and_turned_copies_follow_edits_scale_undo_and_reopen() {
-        use solidcraft_kernel::api::record::Vec3;
+        use solidcraft_values::Vec3;
         let mut s = Session::default();
         s.execute("form.prototype.create", &json!({"primitive":"tube","dimensions":[40,40,30],"radii":[20,12],"segments":[2,2,1],"levels":1}))
             .unwrap();
@@ -5084,7 +5084,7 @@ mod tests {
     #[test]
     fn a_saved_circular_symmetry_with_a_corner_off_the_axis_as_its_own_partner_is_not_taken() {
         use crate::doc::{Document, FeatureKind};
-        use solidcraft_kernel::api::record::Vec3;
+        use solidcraft_values::Vec3;
         let mut s = Session::default();
         s.execute("form.prototype.create", &json!({"primitive":"box","dimensions":[20,20,20],"segments":[1,1,1],"levels":1})).unwrap();
         s.execute("form.prototype.make_circular", &json!({"axis":2,"sectors":2})).unwrap();
@@ -5129,7 +5129,7 @@ mod tests {
                 face.iter().all(|&v| {
                     f.cage.points[v].x > 13.0
                         && f.cage.points[v].y > -1e-9
-                        && f.cage.points[v].dist(solidcraft_kernel::api::record::Vec3::new(0.0, 0.0, f.cage.points[v].z)) > 19.0
+                        && f.cage.points[v].dist(solidcraft_values::Vec3::new(0.0, 0.0, f.cage.points[v].z)) > 19.0
                 })
             })
             .unwrap();
@@ -5160,7 +5160,7 @@ mod tests {
 
     #[test]
     fn circular_poles_slide_along_the_axis_and_misfitting_counts_are_refused() {
-        use solidcraft_kernel::api::record::Vec3;
+        use solidcraft_values::Vec3;
         let mut s = Session::default();
         s.execute("form.prototype.create", &json!({"primitive":"sphere","dimensions":[40,40,40],"segments":[1,1,1],"levels":1})).unwrap();
         let before = s.forms_prototype.as_ref().unwrap().inspect();
@@ -5207,7 +5207,7 @@ mod tests {
 
     #[test]
     fn make_circular_reads_axes_of_a_moved_component_where_they_are_shown() {
-        use solidcraft_kernel::api::record::Vec3;
+        use solidcraft_values::Vec3;
         let setup = || {
             let mut s = Session::default();
             let created = s.execute("component.create", &json!({"name":"Placed Form","grounded":false})).unwrap();

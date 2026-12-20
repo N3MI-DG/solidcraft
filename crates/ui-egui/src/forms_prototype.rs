@@ -2752,7 +2752,7 @@ mod tests {
             .iter()
             .zip(&targets.weights)
             .map(|(&p, &w)| {
-                let q = solidcraft_kernel::form_maths::translate(p, Vec3::Z * 0.1, w);
+                let q = solidcraft_kernel::form_queries::transform::translate(p, Vec3::Z * 0.1, w);
                 [q.x, q.y, q.z]
             })
             .collect();

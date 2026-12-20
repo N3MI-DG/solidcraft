@@ -3,6 +3,8 @@ use solidcraft_math::det::DetMath;
 use solidcraft_values::{Loop2, Plane, Region2, Vec2, Vec3};
 
 use super::*;
+// main's `parallel` reader module is the port's `part` (its worker count).
+use super::part as parallel;
 use crate::{BoolOp, boolean, box_solid, cylinder, extrude, fillet, measure, revolve, sphere, step_export, torus};
 
 /// The import, whatever the threads asked for: scx's import chooses its own, and must give the
@@ -1612,6 +1614,13 @@ fn an_import_reads_its_solids_on_up_to_32_threads() {
     for workers in [12, 16, 20] {
         assert_same_import(&serial, &step_import_with_workers(&text, workers).unwrap());
     }
+}
+
+/// A 30 × 20 × 10 block at x = 500 with `edges` of its top edges rounded at 2 (main's helper).
+fn rounded_box(edges: usize) -> Body {
+    let base = box_solid(Vec3::new(500.0, 0.0, 0.0), Vec3::new(530.0, 20.0, 10.0)).unwrap();
+    let picks = [Vec3::new(515.0, 0.0, 10.0), Vec3::new(515.0, 20.0, 10.0), Vec3::new(500.0, 10.0, 10.0), Vec3::new(530.0, 10.0, 10.0)];
+    if edges == 0 { base } else { fillet(&base, &picks[..edges], 2.0).unwrap() }
 }
 
 /// Export → import → same volume, area and face count.

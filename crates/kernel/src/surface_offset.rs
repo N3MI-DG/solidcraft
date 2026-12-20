@@ -264,7 +264,7 @@ mod tests {
     /// The sheet of the chains `chains` (lines in the xy plane) extruded 40 along z: each face's
     /// normal is its line's direction crossed with z.
     fn extruded(chains: &[Vec<(f64, f64)>]) -> Body {
-        use solidcore_record::{Plane, Seg2, Vec2};
+        use solidcraft_values::{Plane, Seg2, Vec2};
         let plane = Plane { origin: Vec3::ZERO, x: Vec3::X, y: Vec3::Y };
         let segs: Vec<Vec<Seg2>> = chains
             .iter()
@@ -337,7 +337,7 @@ mod tests {
         let (out, notes) = offset_surface_with(&l, &[0, 1], -21.0, 0.01, OffsetCorners::Extended).unwrap();
         let apart = offset_surface_with(&l, &[0, 1], -21.0, 0.01, OffsetCorners::Apart).unwrap().0;
         assert!(rel(measure(&out).unwrap().area, 5200.0) < 1e-9 && edges(&out) == 8, "each face moved on its own keeps its 40 × 50 and 40 × 80");
-        assert_eq!(format!("{:?}", out.record()), format!("{:?}", apart.record()));
+        assert_eq!(same(&out), same(&apart));
         assert_eq!(notes.len(), 1, "{notes:?}");
         assert_eq!(
             notes.first().map(ToString::to_string).as_deref(),
@@ -363,7 +363,7 @@ mod tests {
     /// offset together as apart offsets them.
     #[test]
     fn extended_corners_leave_single_and_smooth_faces_as_they_were() {
-        use solidcore_record::{Plane, Seg2, Vec2};
+        use solidcraft_values::{Plane, Seg2, Vec2};
         let b = box_solid(Vec3::ZERO, Vec3::new(100.0, 60.0, 20.0)).unwrap();
         let top = face_at(&b, Vec3::new(50.0, 30.0, 20.0));
         let tangent = {
@@ -392,7 +392,7 @@ mod tests {
         ] {
             let joined = offset_surface_with(body, &faces, d, 0.01, OffsetCorners::Extended).unwrap().0;
             let apart = offset_surface(body, &faces, d, 0.01).unwrap();
-            assert_eq!(format!("{:?}", joined.record()), format!("{:?}", apart.record()), "{faces:?} by {d}");
+            assert_eq!(same(&joined), same(&apart), "{faces:?} by {d}");
         }
     }
 
@@ -427,7 +427,7 @@ mod tests {
         let all: Vec<usize> = (0..b.face_count()).collect();
         let (joined, kept_apart) = offset_surface_with(&b, &all, -10.0, 0.01, OffsetCorners::Extended).unwrap();
         let apart = offset_surface(&b, &all, -10.0, 0.01).unwrap();
-        assert_eq!(format!("{:?}", joined.record()), format!("{:?}", apart.record()));
+        assert_eq!(same(&joined), same(&apart));
         let [note] = kept_apart.as_slice() else { panic!("one note: {kept_apart:?}") };
         assert_eq!(note.faces, all, "{note}");
         assert!(note.defect.contains("collapsed"), "{note}");
@@ -455,11 +455,11 @@ mod tests {
         let turned = crate::surfaces::reverse_faces(&l, &[Vec3::new(0.0, 25.0, 20.0)]).unwrap();
         let (out, notes) = offset_surface_with(&turned, &[0, 1], 5.0, 0.01, OffsetCorners::Extended).unwrap();
         let apart = offset_surface_with(&turned, &[0, 1], 5.0, 0.01, OffsetCorners::Apart).unwrap().0;
-        assert_eq!(format!("{:?}", out.record()), format!("{:?}", apart.record()));
+        assert_eq!(same(&out), same(&apart));
         assert!(rel(measure(&out).unwrap().area, 5200.0) < 1e-9 && edges(&out) == 8);
         let [note] = notes.as_slice() else { panic!("one note: {notes:?}") };
         assert_eq!((note.faces.as_slice(), note.defect.as_str()), (&[0, 1][..], OffsetKeptApart::FACING_APART), "{note}");
-        let shared = (0..turned.record().edges.len()).find(|&e| turned.record().edges[e].uses.len() == 2).expect("the corner edge");
+        let shared = (0..turned.edge_count()).find(|&e| turned.topology().edge_faces(e).len() == 2).expect("the corner edge");
         assert_eq!((note.edge, note.face), (Some(shared), None), "{note}");
         assert_eq!(
             note.to_string(),
@@ -470,83 +470,25 @@ mod tests {
         );
     }
 
+    /// Test change (port, c19): main's #32959 tests compare the joined and the apart offsets'
+    /// solidcore records (`format!("{:?}", body.record())`), which the port does not have. "The
+    /// same body" is read here as the same faces, edges and shells, the same area and the same
+    /// box: what the record equality implies of the two results, on scx's bodies.
+    fn same(b: &Body) -> (usize, usize, usize, String) {
+        let m = measure(b).unwrap();
+        (b.face_count(), b.edge_count(), b.shell_count(), format!("{:.9} {:?}", m.area, m.bbox))
+    }
+
     /// The walls `walls`, each extruded from a line out of the origin (so each has an edge on the
-    /// z axis, run the same way), as one open sheet whose z-axis edge all of them use. Stitch
-    /// leaves a third face on an edge open, so the record is joined by hand: the walls' records
-    /// one after another, every z-axis edge and vertex made the first wall's, one shell,
-    /// then canonical order (which works each edge's uses out from the loops). A record read
-    /// from a file can hold such a sheet.
+    /// z axis), as one open sheet whose z-axis edge all of them use.
+    ///
+    /// Test change (port, c19): main joins the walls' solidcore records by hand (every z-axis
+    /// edge and vertex made the first wall's, one shell, canonical order), as a file can hold such
+    /// a sheet; the port has no record to edit. Here the walls are stitched (`crate::stitch`)
+    /// along the edge they share, which is the same sheet where the stitch joins a third face
+    /// on an edge; the test then asserts the spine has three faces, as main's does.
     fn joined_on_the_z_axis(walls: &[&Body]) -> Body {
-        use solidcore_record::brep as b;
-        // the walls' records one after another (each wall's items numbered after the last's)
-        let empty = b::Brep {
-            regions: Vec::new(),
-            shells: Vec::new(),
-            faces: Vec::new(),
-            edges: Vec::new(),
-            vertices: Vec::new(),
-            ..walls[0].record().clone()
-        };
-        let mut r = empty;
-        let mut faces: Vec<b::OrientedFace> = Vec::new();
-        for w in walls {
-            let w = w.record();
-            let n = |len: usize| u32::try_from(len).unwrap();
-            let (f0, e0, v0) = (n(r.faces.len()), n(r.edges.len()), n(r.vertices.len()));
-            for shell in &w.shells {
-                if let b::Shell::Faces { faces: fs, .. } = shell {
-                    faces.extend(fs.iter().map(|f| b::OrientedFace { face: f.face + f0, forward: f.forward }));
-                }
-            }
-            r.faces.extend(w.faces.iter().cloned().map(|mut f| {
-                for l in &mut f.loops {
-                    match l {
-                        b::Loop::Edges { edges } => edges.iter_mut().for_each(|u| u.edge += e0),
-                        b::Loop::Vertex { vertex } => *vertex += v0,
-                    }
-                }
-                f
-            }));
-            r.edges.extend(w.edges.iter().cloned().map(|mut e| {
-                e.vertices = e.vertices.map(|v| v + v0);
-                e.uses.iter_mut().for_each(|u| u.face += f0);
-                e
-            }));
-            r.vertices.extend(w.vertices.iter().cloned());
-        }
-        let on_axis = |p: [f64; 3]| p[0].abs() < 1e-9 && p[1].abs() < 1e-9;
-        let spines: Vec<usize> = (0..r.edges.len()).filter(|&e| r.edges[e].vertices.iter().all(|&v| on_axis(r.vertices[v as usize].point))).collect();
-        assert_eq!(spines.len(), walls.len(), "one z-axis edge per wall");
-        let keep = spines[0];
-        for &e in &spines[1..] {
-            assert_eq!((&r.edges[e].curve, r.edges[e].interval), (&r.edges[keep].curve, r.edges[keep].interval), "the z-axis edges run the same way");
-        }
-        let kept_at = |r: &b::Brep, v: usize| {
-            let z = r.vertices[v].point[2];
-            r.edges[keep].vertices.into_iter().find(|&k| (r.vertices[k as usize].point[2] - z).abs() < 1e-9).expect("a kept vertex at that height")
-        };
-        let remap: Vec<u32> =
-            (0..r.vertices.len()).map(|v| if on_axis(r.vertices[v].point) { kept_at(&r, v) } else { u32::try_from(v).unwrap() }).collect();
-        for edge in &mut r.edges {
-            for v in &mut edge.vertices {
-                *v = remap[*v as usize];
-            }
-        }
-        for face in &mut r.faces {
-            for l in &mut face.loops {
-                match l {
-                    b::Loop::Edges { edges } => {
-                        for oe in edges.iter_mut().filter(|oe| spines.contains(&(oe.edge as usize))) {
-                            oe.edge = u32::try_from(keep).unwrap();
-                        }
-                    }
-                    b::Loop::Vertex { vertex } => *vertex = remap[*vertex as usize],
-                }
-            }
-        }
-        r.shells = vec![b::Shell::Faces { faces, wires: Vec::new() }];
-        r.regions = vec![b::Region { shells: vec![0], void: false }];
-        Body::from_record(r.canonical().unwrap().brep).unwrap()
+        crate::stitch(walls, 0.0).unwrap()
     }
 
     /// Row 23 (#32959): a Y of three 40 high walls 10 long from one spine has no one way its
@@ -558,12 +500,12 @@ mod tests {
         let wall = |x: f64, y: f64| extruded(&[vec![(0.0, 0.0), (x, y)]]);
         let (a, b, c) = (wall(10.0, 0.0), wall(-5.0, 75f64.sqrt()), wall(-5.0, -(75f64.sqrt())));
         let y = joined_on_the_z_axis(&[&a, &b, &c]);
-        let spine = (0..y.record().edges.len()).find(|&e| y.record().edges[e].uses.len() == 3).expect("the Y's spine");
+        let spine = (0..y.edge_count()).find(|&e| y.topology().edge_faces(e).len() == 3).expect("the Y's spine");
         let all: Vec<usize> = (0..y.face_count()).collect();
         assert_eq!(all.len(), 3);
         let (out, notes) = offset_surface_with(&y, &all, 2.0, 0.01, OffsetCorners::Extended).unwrap();
         let apart = offset_surface_with(&y, &all, 2.0, 0.01, OffsetCorners::Apart).unwrap().0;
-        assert_eq!(format!("{:?}", out.record()), format!("{:?}", apart.record()));
+        assert_eq!(same(&out), same(&apart));
         assert!(rel(measure(&out).unwrap().area, 1200.0) < 1e-9, "{:?}", measure(&out));
         let [note] = notes.as_slice() else { panic!("one note: {notes:?}") };
         assert_eq!((note.faces.as_slice(), note.defect.as_str(), note.edge), (all.as_slice(), OffsetKeptApart::EDGE_OF_THREE, Some(spine)), "{note}");

@@ -1249,7 +1249,7 @@ mod tests {
             }),
             [2.0, 5.0, 11.0, 15.0],
         );
-        let h = det::sqrt(3.0) / 2.0;
+        let h = crate::det::sqrt(3.0) / 2.0;
         exact(
             boxed(Seg2::Conic {
                 a: v(0.5, -h),
