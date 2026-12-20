@@ -26,4 +26,4 @@
 # c19 (64e7045992): the ledger commit after the merge 328448ccff; main's own new app geometry is
 # main's; the port's copies of main's cad-geom changes (Forms circular symmetry, drawing-break
 # keeps_direction) are named in the base moves (rows to ask).
-1f5b52c695
+d7162bbfd6

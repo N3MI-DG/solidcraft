@@ -5,10 +5,6 @@
 # crates have it at `main` (a hand-port of solidcore's cad-geom into crates/math is the port's,
 # not main's). Each baseline move rewrites this file: set the three commits, run
 # `cargo xtask app-geometry --print-moves`, and give each site its reason. Sorted.
-base 1f5b52c695
-previous 7c2d8b035e
-main da0f968e06
-crates/feature-route/src/arc_fit.rs:corner_setback c20 port of main's cad-geom arc_fit corner_setback (#33937 a cable body's corner radius), into feature-route's arc_fit copy: a round's setback per mm of radius at a corner; row to ask (c20 report)
-crates/geom/src/tspline/cage.rs:TSpline::flat_cage c20 port of main's solidcore-nurbs tspline cage (#32745 T-spline Surface), into the port's tspline copy (scx has no T-splines): a flat cage's Greville points; row to ask (c20 report)
-crates/geom/src/tspline/cage.rs:TSpline::merge_squares c20 port of main's solidcore-nurbs tspline cage (#32745 T-spline Surface): squares merged into one rectangle; row to ask (c20 report)
-crates/math/src/frame.rs:z_frame c20 port of main's cad-geom frame z_frame (#33934 Insert Part at many poses), given-x frame on scx Frame::new: the shortest turn from +Z; row to ask (c20 report)
+base d7162bbfd6
+previous 1f5b52c695
+main 040be9a512
