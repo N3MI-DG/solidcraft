@@ -202,6 +202,7 @@ crates/kernel/src/surface_offset.rs::a_sheet_kinked_a_hair_offsets_face_by_face 
 crates/kernel/src/surface_offset.rs::face_samples unknown main's c18 offset tests sample a face over its record's parameter rectangle (record().faces[..].domain,...
 crates/kernel/src/surface_offset.rs::joined_on_the_z_axis unknown main joins the walls' solidcore records by hand into a Y; the port stitches them
 crates/kernel/src/surface_offset.rs::same unknown main compares the joined and apart offsets' solidcore records; the port compares faces, edges, shells, area and box
+crates/kernel/src/tests.rs::a_block_shelled_closed_keeps_a_cavity_of_two_hundredths D32 a wall of half the height leaves a cavity thinner than the resolution: scx 1115 builds the block (60000 mm³, one shell)
 crates/kernel/src/tests.rs::a_corner_round_wider_than_its_faces_overflows_and_takes_the_corners_other_edges D18 the R5 picks are carried, not dropped, so each R5 round is cut too where it lies inside what R21 leaves
 crates/kernel/src/tests.rs::a_cut_by_a_screwed_disc_touching_a_groove_is_refused_not_returned_unchanged PF1543 scx answers this cut as unsupported, by name, and the pin cannot build it either (scx reply 1207b, PF1543)
 crates/kernel/src/tests.rs::a_regular_tetrahedron_filleted_on_every_edge_is_the_inner_one_grown PF5714 the edge and vertex tolerances were held under 1e-6, "tight" under the pin's body tolerance of 1e-7

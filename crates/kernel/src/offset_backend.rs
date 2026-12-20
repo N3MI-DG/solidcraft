@@ -155,6 +155,7 @@ pub(crate) fn shell(b: &Body, open: &[Vec3], thickness: f64) -> Result<Body> {
             e @ (OffsetError::WallTooThin { .. }
             | OffsetError::Collapses { .. }
             | OffsetError::NoSolid
+            | OffsetError::NoRoom { .. }
             | OffsetError::BossInsetsPart { .. }
             | OffsetError::WallsMeetAcross { .. }
             | OffsetError::Unsupported(OffsetUnsupported::TopologyChanges { .. })),
@@ -224,6 +225,10 @@ pub(crate) fn shell_cause(e: &OffsetError, thickness: f64) -> (&'static str, Opt
             ("the wall is thicker than a face curves, so the face's offset would fold there", Some(room.mm()))
         }
         OffsetError::WallTooThin { room, .. } => ("it leaves no room inside the body", Some(room.mm())),
+        // scx 1115: an inward shell's wall the room test finds no room for (the pin's
+        // `shell_with` WallLeavesNoRoom, PF4924). Its `deepest` is sampled, no bound, so the hint
+        // tries half and a quarter of the wall, as the pin's hint does.
+        OffsetError::NoRoom { .. } => ("it leaves no room inside the body", None),
         // scx PF4420, the pin's causes. Every wall thinner than `below` keeps the bosses' insets
         // crossing; at `largest` two opposite faces' insets meet, so the hint tries under it.
         OffsetError::BossInsetsPart { below, .. } => {

@@ -1193,8 +1193,14 @@ fn an_extruded_box_shelled_closed_keeps_a_cavity_two_tolerances_thick() {
 /// #27213: a 60 x 40 x 25 block shelled closed with a wall of 12.49 keeps a sealed cavity
 /// 35.02 x 15.02 x 0.02 (it was refused as leaving no room): 60000 - 35.02 * 15.02 * 0.02 =
 /// 59989.479992, the cavity a void shell of its own. A wall of 12.5, half the height, closes the
-/// cavity: refused as too thick. (Main also pinned the wording of SMLib's room search, the
-/// deepest point it found and its error values; those are the old kernel's and not the port's.)
+/// cavity. (Main also pinned the wording of SMLib's room search, the deepest point it found and
+/// its error values; those are the old kernel's and not the port's.)
+///
+/// Test change (port, c19, decision 32, scx gate 1115): main refuses the 12.5 wall as too thick.
+/// At half the height the cavity is 35 × 15 × 0, thinner than the resolution, and by decision 32
+/// (Brett, 2026-12-12) geometry thinner than the resolution does not exist: scx 1115 builds the
+/// shell with the cavity gone (`CavityGone`), the block itself, 60 × 40 × 25 = 60000 mm³ in one
+/// shell, a valid solid.
 #[test]
 fn a_block_shelled_closed_keeps_a_cavity_of_two_hundredths() {
     let b = box_solid(Vec3::ZERO, Vec3::new(60.0, 40.0, 25.0)).unwrap();
@@ -1202,8 +1208,11 @@ fn a_block_shelled_closed_keeps_a_cavity_of_two_hundredths() {
     let m = measure(&s).unwrap();
     assert!((m.volume - 59989.479992).abs() < 1e-6, "{}", m.volume);
     assert_eq!(s.shell_count(), 2);
-    let e = shell(&b, &[], 12.5).unwrap_err().to_string();
-    assert!(e.contains("shell: ") && e.contains("too thick") && e.contains("12.5"), "{e}");
+    let gone = shell(&b, &[], 12.5).unwrap_or_else(|e| panic!("{e}"));
+    let m = measure(&gone).unwrap();
+    assert!((m.volume - 60000.0).abs() < 1e-6, "{}", m.volume);
+    assert_eq!(gone.shell_count(), 1);
+    assert!(gone.validity().is_empty(), "{:?}", gone.validity());
 }
 
 /// #14346: a loft through three sections whose corners lie on straight lines has flat sides.
