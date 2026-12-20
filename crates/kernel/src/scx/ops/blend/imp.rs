@@ -192,8 +192,9 @@ pub(super) fn refusal(what: &str, chamfer_scale: bool, e: &InsertError) -> Kerne
 /// its words name the corner's vertex (t2 1218zz29), and its place carries the refusal's name,
 /// the style and the vertex as data ([`crate::CornerStyleRefusal`]), so the application offers
 /// Auto for that corner. One arm per refusal: the rolling ball's, the setback's (scx PF5890) and
-/// a style picked where its corner has nothing to style (`inapplicable_pick`, D90). The failure
-/// keeps its code ([`crate::failure::remember`]).
+/// a style picked where its corner has nothing to style (`inapplicable_pick`, D90), and picks of
+/// different styles that one corner of a later pass joins (`blend_corner_pick_disputed`, scx
+/// PF5961), named by the style picked at the refused vertex. The failure keeps its code ([`crate::failure::remember`]).
 ///
 /// `picks` are the points of the user's per-corner picks (`corners.at`), resolved on `brep` within
 /// `reach` as [`styled_corners`] resolves them: the indices of those that land on the refused
@@ -206,6 +207,16 @@ fn corner_style_named(brep: &scx_brep::Brep, reach: f64, picks: &[Vec3], e: &Ins
         InsertError::Fill { cause: scx_blend::FillError::Setback { vertex, why }, .. } => (vertex, CornerStyle::Setback, why.name()),
         InsertError::CornerPick { vertex, why: why @ scx_blend::CornerPickWhy::Inapplicable(c) } => {
             let style = if *c == scx_blend::CornerChoice::RollingBall { CornerStyle::RollingBall } else { CornerStyle::Setback };
+            (vertex, style, why.code())
+        }
+        // Picks of different styles that one corner of a later pass joins (scx PF5961): the
+        // style picked at the refused vertex, named by the pick's refusal code.
+        InsertError::CornerPick { vertex, why: why @ scx_blend::CornerPickWhy::Disputed { corner, .. } } => {
+            let style = match corner {
+                scx_blend::CornerChoice::RollingBall => CornerStyle::RollingBall,
+                scx_blend::CornerChoice::Setback => CornerStyle::Setback,
+                _ => CornerStyle::Auto,
+            };
             (vertex, style, why.code())
         }
         _ => return refused,
@@ -821,4 +832,40 @@ fn chain_law(body: &Body, edges: &[EdgeId], start: Vec3, spline: &RadiusSpline) 
     chain.extend(edges.iter().filter(|e| !chain.contains(e)).copied().collect::<Vec<_>>());
     let asks = [BlendAsk { edges: chain, size: Size::law(law), section: Section::Circle }];
     run(body, "variable fillet", false, &asks, &BlendOptions::default(), &[]).map(|(out, _)| out)
+}
+
+#[cfg(test)]
+mod corner_named_tests {
+    use super::*;
+
+    /// Picks of different styles that a later pass makes one corner of (scx PF5961) are refused by
+    /// name at the refused vertex, with the style picked there and the picks that land on it, as
+    /// the other corner refusals are (decision 93), so the window offers Use Auto there.
+    #[test]
+    fn a_disputed_corner_pick_is_named_at_its_vertex() {
+        let body = crate::box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(20.0, 20.0, 20.0)).unwrap();
+        let brep = body.scx().unwrap();
+        let reach = pick_tolerance(&body);
+        let at = |p: Vec3| nearest_vertex(brep, reach, p).unwrap();
+        let (origin, far) = (Vec3::new(0.0, 0.0, 0.0), Vec3::new(20.0, 0.0, 0.0));
+        let e = InsertError::CornerPick {
+            vertex: at(origin),
+            why: scx_blend::CornerPickWhy::Disputed {
+                corner: scx_blend::CornerChoice::Setback,
+                other: at(far),
+                other_corner: scx_blend::CornerChoice::RollingBall,
+            },
+        };
+        let named = corner_style_named(brep, reach, &[far, origin], &e, refusal("fillet", false, &e));
+        let place = named.location().unwrap_or_else(|| panic!("no place: {named}"));
+        let want = crate::CornerStyleRefusal {
+            name: "blend_corner_pick_disputed".into(),
+            style: solidcraft_kernel_api::modelling::CornerStyle::Setback,
+            vertex: [0.0, 0.0, 0.0],
+            picks: vec![1],
+        };
+        assert_eq!(place.corner, Some(want), "{named}");
+        assert_eq!(place.point, Some([0.0, 0.0, 0.0]));
+        assert!(named.to_string().contains("(the corner at (0.000, 0.000, 0.000))"), "{named}");
+    }
 }

@@ -10417,7 +10417,6 @@ mod corner_tests {
     /// style reaches: the upright's top end meets no other round), is saved in the design with the
     /// fillet's own Rolling ball, reopens alike, and is undone with the feature.
     #[test]
-    #[ignore = "PF5961: scx refuses the blend-wide rolling ball at an internal pass vertex the Auto pick does not reach"]
     fn a_refused_corner_style_names_its_corner_and_auto_there_builds() {
         use solidcraft_kernel::{CornerStyle, CornerStyleRefusal, FailureLocation};
         let (mut s, reply) = box_fillet(two(), json!({}));

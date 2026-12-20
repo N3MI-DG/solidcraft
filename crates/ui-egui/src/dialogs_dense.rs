@@ -259,6 +259,7 @@ pub(crate) fn corner_refusal_words(doc: &solidcraft_engine::doc::Document, c: &s
         "bridge" => Some(tr!("ui.fillet_corner_refusal_bridge")),
         "crossed_cliff" => Some(tr!("ui.fillet_corner_refusal_crossed_cliff")),
         "blend_corner_pick_inapplicable" => Some(tr!("ui.fillet_corner_refusal_inapplicable_pick")),
+        "blend_corner_pick_disputed" => Some(tr!("ui.fillet_corner_refusal_disputed_pick")),
         _ => None,
     };
     match why {
@@ -5067,7 +5068,6 @@ mod tests {
     /// corner's own style to Auto (the fillet keeps Rolling ball), the preview builds, OK saves it
     /// and undo takes the fillet away again.
     #[test]
-    #[ignore = "PF5961: scx refuses the blend-wide rolling ball at an internal pass vertex the Auto pick does not reach"]
     fn a_refused_corner_style_offers_auto_at_its_corner() {
         let settled = |h: &mut Harness| {
             let began = std::time::Instant::now();
