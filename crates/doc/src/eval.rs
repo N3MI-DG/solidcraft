@@ -25130,19 +25130,34 @@ fn stay_surfaces(st: &mut ModelState, src: &Feature, op: Operation, before: usiz
 /// feature that is not copied with it, so the copy has nothing to round. Other errors are
 /// returned as they are.
 fn copied_edge_missing(e: DocError, src: &Feature, f: &Feature) -> DocError {
+    use solidcraft_kernel::KernelError;
+    let reworded = |m: &str| -> Option<KernelError> {
+        let point = m.strip_prefix("no edge near the pick")?.trim();
+        let (copy, verb) = match f.kind {
+            FeatureKind::Mirror { .. } => ("mirrored", "mirrored"),
+            _ => ("patterned", "patterned"),
+        };
+        let blend = if matches!(src.kind, FeatureKind::Chamfer { .. }) { "chamfer" } else { "round" };
+        // Still the kernel's refusal, with its retry and cache handling: only the words change.
+        Some(KernelError::Invalid(format!(
+            "{} has no edge {point} to {blend}, the {copy} position of its edge: select the feature that makes that edge with it, so it is {verb} too",
+            src.name
+        )))
+    };
     match e {
-        DocError::Kernel(solidcraft_kernel::KernelError::Invalid(m)) if m.starts_with("no edge near the pick") => {
-            let (copy, verb) = match f.kind {
-                FeatureKind::Mirror { .. } => ("mirrored", "mirrored"),
-                _ => ("patterned", "patterned"),
-            };
-            let point = m.strip_prefix("no edge near the pick").unwrap_or_default().trim();
-            let blend = if matches!(src.kind, FeatureKind::Chamfer { .. }) { "chamfer" } else { "round" };
-            // Still the kernel's refusal, with its retry and cache handling: only the words change.
-            DocError::Kernel(solidcraft_kernel::KernelError::Invalid(format!(
-                "{} has no edge {point} to {blend}, the {copy} position of its edge: select the feature that makes that edge with it, so it is {verb} too",
-                src.name
-            )))
+        DocError::Kernel(KernelError::Invalid(m)) => match reworded(&m) {
+            Some(k) => DocError::Kernel(k),
+            None => DocError::Kernel(KernelError::Invalid(m)),
+        },
+        // The port's kernel carries the pick's place with its refusal (decision 86): the words
+        // change, the place stays.
+        DocError::Kernel(KernelError::Located(mut l)) => {
+            if let KernelError::Invalid(m) = &l.error
+                && let Some(k) = reworded(m)
+            {
+                l.error = k;
+            }
+            DocError::Kernel(KernelError::Located(l))
         }
         other => other,
     }
