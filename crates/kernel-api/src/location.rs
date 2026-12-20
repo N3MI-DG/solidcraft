@@ -36,12 +36,19 @@ pub struct FailureLocation {
 /// chooses another construction for itself.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CornerStyleRefusal {
-    /// The refusal's stable name, as the kernel gives it (`rolling_ball_unequal_radii`).
+    /// The refusal's stable name, as the kernel gives it: the corner construction's reason
+    /// (`rolling_ball_unequal_radii`, `explicit_turn`) or the pick's refusal code
+    /// (`blend_corner_pick_inapplicable`).
     pub name: String,
     /// The style that was refused there.
     pub style: crate::modelling::CornerStyle,
     /// The corner's vertex, in the location's frame.
     pub vertex: [f64; 3],
+    /// The user's per-corner picks the kernel matched to this vertex (each within its pick
+    /// tolerance, so not always at the vertex itself), in the location's frame. Empty where the
+    /// refused style is the feature's own, with no pick there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub picks: Vec<[f64; 3]>,
 }
 
 /// An edge or face a failure names: the body it is on and its index there, where they are known,
@@ -99,7 +106,11 @@ impl FailureLocation {
             edge: self.edge.as_ref().map(|e| e.mapped(&map)),
             face: self.face.as_ref().map(|f| f.mapped(&map)),
             parameter: self.parameter,
-            corner: self.corner.as_ref().map(|c| CornerStyleRefusal { vertex: map(c.vertex), ..c.clone() }),
+            corner: self.corner.as_ref().map(|c| CornerStyleRefusal {
+                vertex: map(c.vertex),
+                picks: c.picks.iter().map(|p| map(*p)).collect(),
+                ..c.clone()
+            }),
         }
     }
 

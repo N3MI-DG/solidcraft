@@ -6999,7 +6999,7 @@ pub(crate) fn error_rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog
             // Auto for the refused corner: its own pick in the fillet's corner styles, which the
             // preview builds again and OK saves (undone with the feature, as any edit of it).
             if let Some(c) = corner.filter(|_| use_auto) {
-                dense::corner_set_auto(&mut d.extra, c.vertex);
+                dense::corner_set_auto(&mut d.extra, c.vertex, &c.picks);
                 d.error = None;
                 d.refused = None;
                 app.preview.error = None;
