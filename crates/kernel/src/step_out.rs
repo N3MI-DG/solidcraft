@@ -17,7 +17,7 @@ pub struct ExportBody<'a> {
 /// A part or assembly: its own bodies and placed child products.
 pub struct ExportProduct<'a> {
     /// `PRODUCT.id`; empty means no part number. Not written yet: scx-step writes the product's
-    /// name as its id (decision 96, scx row requested).
+    /// name as its id (decision 96, scx PF6089).
     pub part_number: String,
     /// `PRODUCT_DEFINITION_FORMATION.id`. Not written yet: scx-step writes it empty (decision 96).
     pub revision: String,
@@ -464,7 +464,7 @@ mod tests {
 }
 
 /// Main's #30509 tests: a part number and revision written by the export and read back. Red on
-/// the port until scx-step writes them (decision 96; scx row requested): its writer gives
+/// the port until scx-step writes them (decision 96; scx PF6089): its writer gives
 /// `PRODUCT.id` the product's name and `PRODUCT_DEFINITION_FORMATION.id` nothing.
 #[cfg(test)]
 mod part_number_tests {

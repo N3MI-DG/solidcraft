@@ -722,6 +722,15 @@ crates/geom/src/title_block.rs:TitleBlockLayout seeded 2026-12-18 (c13)
 crates/geom/src/title_block.rs:TitleBlockLayout::paper seeded 2026-12-18 (c13)
 crates/geom/src/title_block.rs:compact_block seeded 2026-12-18 (c13)
 crates/geom/src/title_block.rs:default_block seeded 2026-12-18 (c13)
+crates/geom/src/tspline/cage.rs:CageSquare scx has no equivalent: PF6092
+crates/geom/src/tspline/cage.rs:TSpline::as_one_tensor scx has no equivalent: PF6092
+crates/geom/src/tspline/cage.rs:TSpline::cage_lines scx has no equivalent: PF6092
+crates/geom/src/tspline/cage.rs:TSpline::cage_squares scx has no equivalent: PF6092
+crates/geom/src/tspline/cage.rs:TSpline::edge_shares scx has no equivalent: PF6092
+crates/geom/src/tspline/cage.rs:TSpline::flat_cage scx has no equivalent: PF6092
+crates/geom/src/tspline/cage.rs:TSpline::frame_vertices scx has no equivalent: PF6092
+crates/geom/src/tspline/cage.rs:TSpline::merge_squares scx has no equivalent: PF6092
+crates/geom/src/tspline/cage.rs:TSpline::split_squares scx has no equivalent: PF6092
 crates/geom/src/tspline/extract.rs:TSpline::bezier_elements seeded 2026-12-18 (c13)
 crates/geom/src/tspline/extract.rs:TSpline::from_nurbs seeded 2026-12-18 (c13)
 crates/geom/src/tspline/extract.rs:TSpline::to_nurbs seeded 2026-12-18 (c13)
@@ -909,6 +918,8 @@ crates/math/src/ellipse_distance.rs:closest seeded 2026-12-18 (c13)
 crates/math/src/ellipse_distance.rs:closest_over seeded 2026-12-18 (c13)
 crates/math/src/exact.rs:diff_products_sign seeded 2026-12-18 (c13)
 crates/math/src/exact.rs:significand_exponent seeded 2026-12-18 (c13)
+crates/math/src/frame.rs:ZFrameRefused scx has no equivalent: PF6092
+crates/math/src/frame.rs:z_frame scx has no equivalent: PF6092
 crates/math/src/interval.rs:Interval seeded 2026-12-18 (c13)
 crates/math/src/interval.rs:Interval::CENTERED seeded 2026-12-18 (c13)
 crates/math/src/interval.rs:Interval::UNIT seeded 2026-12-18 (c13)
@@ -1150,6 +1161,7 @@ crates/math/src/vec.rs:Vec3Geom seeded 2026-12-18 (c13)
 crates/math/src/vec.rs:end_directions seeded 2026-12-18 (c13)
 crates/math/src/vec.rs:line_point_distance seeded 2026-12-18 (c13)
 crates/math/src/vec.rs:nearest_on_polylines seeded 2026-12-18 (c13)
+crates/math/src/vec.rs:nearest_point scx has no equivalent: PF6092
 crates/math/src/vec.rs:off_unrolled_chord seeded 2026-12-18 (c13)
 crates/math/src/vec.rs:polyline_outside_rect seeded 2026-12-18 (c13)
 crates/math/src/vec.rs:reach_from_middle seeded 2026-12-18 (c13)

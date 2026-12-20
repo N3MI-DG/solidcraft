@@ -53,12 +53,20 @@ fn evaluates_expr(e: &syn::Expr) -> bool {
     evaluates(&syn::Block { brace_token: Default::default(), stmts: vec![syn::Stmt::Expr(e.clone(), None)] })
 }
 
-/// Whether `block` calls one of [`EVALUATORS`].
+/// Whether every argument is a borrow (`&doc`): a curve or surface is evaluated at a parameter
+/// passed by value (a number, a point of its domain), while a call such as `model.evaluate(&doc)`
+/// evaluates a document, not a geometry (engine `unsuppressed_but_lost`, main #34227; coordinator,
+/// c20). A call with no argument still counts.
+fn only_references(args: &syn::punctuated::Punctuated<syn::Expr, syn::Token![,]>) -> bool {
+    !args.is_empty() && args.iter().all(|a| matches!(a, syn::Expr::Reference(_)))
+}
+
+/// Whether `block` calls one of [`EVALUATORS`] at a parameter.
 fn evaluates(block: &syn::Block) -> bool {
     struct V(bool);
     impl<'ast> Visit<'ast> for V {
         fn visit_expr_method_call(&mut self, m: &'ast syn::ExprMethodCall) {
-            if EVALUATORS.contains(&m.method.to_string().as_str()) {
+            if EVALUATORS.contains(&m.method.to_string().as_str()) && !only_references(&m.args) {
                 self.0 = true;
             }
             visit::visit_expr_method_call(self, m);
@@ -270,6 +278,28 @@ mod tests {
         let all: String = f.keys().map(|k| format!("{k}\n")).collect();
         assert!(grade(&all, &f).is_ok());
         assert!(grade(&all, &found("")).unwrap_err().contains("is gone; remove its line"));
+    }
+
+    /// A loop over a range evaluating a curve at a parameter samples, whatever its index is
+    /// called (still found); one evaluating a document by a borrow (engine
+    /// `unsuppressed_but_lost`, main #34227) samples nothing (c20).
+    #[test]
+    fn a_document_evaluated_in_a_loop_samples_nothing() {
+        let src = "fn sampled(c: &Curve, n: usize) { for i in 0..=n { c.point_at(i as f64 / n as f64); } }\n\
+                   fn stepped(c: &Curve, n: usize) { let mut t = 0.0; for k in 0..n { c.eval(t); t += 1.0 / n as f64; let _ = k; } }\n\
+                   fn mapped(c: &Curve) -> Vec<P> { (0..4).map(|i| c.eval(i as f64)).collect() }\n\
+                   fn rebuilt(model: &mut Model, doc: &Doc) { for _ in 0..=doc.features.len() { model.evaluate(&doc); } }\n\
+                   fn newton(c: &Curve, mut t: f64) { for _ in 0..8 { let p = c.point_at(t); t -= p.x; } }\n\
+                   fn retried(model: &mut Model, doc: &Doc) -> Vec<()> { (0..3).map(|_| model.evaluate(&doc)).collect() }";
+        assert_eq!(
+            found(src).keys().collect::<Vec<_>>(),
+            [
+                "crates/kernel/src/iso.rs:mapped sampling",
+                "crates/kernel/src/iso.rs:newton sampling",
+                "crates/kernel/src/iso.rs:sampled sampling",
+                "crates/kernel/src/iso.rs:stepped sampling"
+            ]
+        );
     }
 
     /// The workspace has no drawn sampling loop or tolerance constant beyond the list.

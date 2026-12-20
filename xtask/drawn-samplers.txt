@@ -51,7 +51,6 @@ crates/doc/src/sheet_surface_shadow.rs:walls_aligned::ALIGN_TOL tolerance
 crates/doc/src/sketch_equation.rs:DEFAULT_TOLERANCE tolerance
 crates/doc/src/sketch_equation.rs:MAX_TOLERANCE tolerance
 crates/doc/src/sketch_equation.rs:MIN_TOLERANCE tolerance
-crates/doc/src/symmetric_thicken_skin_names.rs:migrate sampling
 crates/dynamics/src/integrate.rs:REST_TOL tolerance
 crates/dynamics/src/integrate/events.rs:BISECT_TOL tolerance
 crates/dynamics/src/loads.rs:GROUP_TOL tolerance
@@ -64,7 +63,6 @@ crates/engine/src/cmd/component_link.rs:RELINK_ANGLE_TOL_DEG tolerance
 crates/engine/src/cmd/component_link.rs:RELINK_SHIFT_TOL_MM tolerance
 crates/engine/src/cmd/component_matrix.rs:MAX_TOLERANCE tolerance
 crates/engine/src/cmd/component_matrix.rs:TOLERANCE tolerance
-crates/engine/src/cmd/component_mirror.rs:place sampling
 crates/engine/src/cmd/drawing_note.rs:off_paper::EPS tolerance
 crates/engine/src/cmd/fastener_stack.rs:AXIS_TOLERANCE tolerance
 crates/engine/src/cmd/fastener_stack.rs:LENGTH_EPS tolerance
@@ -88,7 +86,6 @@ crates/engine/src/cmd/thread_engagement.rs:SIZE_TOL tolerance
 crates/engine/src/drawing_dimension_paper.rs:TOL_HORIZ_GAP_MM tolerance
 crates/engine/src/drawing_dimension_paper.rs:TOL_MM tolerance
 crates/engine/src/drawing_scene.rs:HATCH_CUT_TOLERANCE_MM tolerance
-crates/engine/src/lib.rs:Session::refresh_with_joint_report sampling
 crates/engine/src/point_cloud_pick.rs:SECTION_EPS tolerance
 crates/engine/src/schema/control_net.rs:MAX_TOLERANCE_MM tolerance
 crates/engine/src/schema/hole_stacks.rs:MAX_AXIS_TOLERANCE tolerance

@@ -1,7 +1,7 @@
 //! The proper frame of something placed with its +z along a direction ([`z_frame`]): main's
 //! cad-geom `frame::z_frame` (#33934, Insert Part at many poses), carried here on plain
 //! `[x, y, z]` numbers. With a given x the frame is scx's (`Frame::new`: x the hint's part across
-//! z); scx has no shortest turn from +Z, so that part is copied (row requested for scx to give
+//! z); scx has no shortest turn from +Z, so that part is copied (scx PF6092 decides how scx gives
 //! it).
 
 use crate::vector::{cross, length_and_unit};

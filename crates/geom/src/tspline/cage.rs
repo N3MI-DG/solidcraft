@@ -4,7 +4,7 @@
 //! that make a rectangle merged into one, and the grid carried across to one tensor surface.
 //! SolidCraft's T-spline Surface feature (#446) uses these; it keeps the saved form and the
 //! choices. Main's `solidcore_nurbs::tspline::cage` (#32745), carried with the rest of this
-//! module's copy (scx has no T-splines: row requested).
+//! module's copy (scx has no T-splines: PF6092).
 
 use std::collections::{BTreeSet, HashMap};
 

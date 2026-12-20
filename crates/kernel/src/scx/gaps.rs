@@ -78,7 +78,7 @@ pub(crate) enum Gap {
     /// Edit Face's offset field (main #33993, #35146): a B-spline displacement over a face's
     /// parameter box, made from moved control points with its sides locked G0-G2, and added to the
     /// face again after an upstream change, the faces across a moved side following. scx edits a
-    /// face's net in place (`scx_local::move_face_net`) but keeps no such field.
+    /// face's net in place (`scx_local::move_face_net`) but keeps no such field (scx PF6090).
     FaceField,
 }
 
