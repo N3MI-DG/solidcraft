@@ -86,6 +86,8 @@ pub const TABLE: &[(&str, Class)] = &[
     ("feature-plastic", Class::Layer(1)),
     // weld symbols and their drawing, on geom's shapes; spot, seam and projection weld bodies through the kernel adapter
     ("feature-weld", Class::Layer(1)),
+    // the curved-face weld bead builder feature-weld calls, through the kernel adapter (welds #35311)
+    ("weld-curved", Class::Layer(1)),
     // STEP (ISO 10303) exchange structure and geometry, no modelling backend
     ("step", Class::Layer(1)),
     ("kernel", Class::Layer(1)),
@@ -190,6 +192,8 @@ pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["kernel", "feature-holes"],
     &["kernel", "feature-mesh-fit"],
     &["kernel", "feature-plastic"],
+    &["kernel", "weld-curved"],
+    &["weld-curved", "feature-weld"],
     &["kernel", "feature-shaft-spline"],
     &["kernel", "feature-sheet-metal"],
     &["kernel", "feature-weld"],
