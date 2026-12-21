@@ -19,11 +19,14 @@ pub use lip_refusal::LipRefusal;
 /// profile reaches, used other than as a cut (a join, an intersect or a new body): only a cut
 /// takes such a sweep (`scx_paths::combine_folded`, sc-911 G16).
 pub const FOLDED_SWEEP: &str = "the swept body folds through itself where the path bends tighter than the profile reaches; use a smaller profile, a path with gentler bends, or a cut";
+mod arc_fit;
 pub mod assemble;
 pub mod bead;
-mod arc_fit;
 pub use arc_fit::fit_arcs;
 mod carried_section;
+mod joint_chain;
+pub mod mesh_distance;
+pub mod strip;
 pub use carried_section::{PathEnd, sweep_smooth};
 mod blend;
 mod blend_corner;

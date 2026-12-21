@@ -34,13 +34,13 @@
 //! (T264), runs all round the slot ([`crate::weld_tab_slot`]): the butt weld fills the clearance
 //! through the plate (with none, a flat mark round the tab), the edge weld caps it on top.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::PlaneGeom;
 use solidcraft_kernel::api::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 use solidcraft_kernel::bead::End;
 use solidcraft_kernel::{
     Body, BoolOp, Contour, EdgeCurveKind, FaceSurface, FillOptions, KernelError, PathSeg, extrude_planar_regions, face_surface, fill_channel, revolve,
 };
+use solidcraft_math::det::DetMath;
 
 mod contact;
 pub mod curved;
@@ -10827,11 +10827,12 @@ fn standing_face_to_face(part: &Body, j: &FoundJoint) -> bool {
 }
 
 fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    let c = scx_num::vector3d::Vec3::new(a[0], a[1], a[2]).cross(scx_num::vector3d::Vec3::new(b[0], b[1], b[2]));
+    [c.x, c.y, c.z]
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+    scx_num::vector3d::Vec3::new(a[0], a[1], a[2]).dot(scx_num::vector3d::Vec3::new(b[0], b[1], b[2]))
 }
 
 #[cfg(test)]

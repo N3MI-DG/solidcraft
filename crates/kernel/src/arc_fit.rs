@@ -25,8 +25,8 @@ use solidcraft_values::Vec3;
 
 use solidcraft_geom::bspline::HPoint;
 
-use crate::point_path::SpaceBezier;
 use crate::PathSeg as PathSpan;
+use crate::point_path::SpaceBezier;
 use solidcraft_math::binom;
 use solidcraft_math::vec_geom::Vec3Geom;
 
@@ -52,21 +52,13 @@ pub fn arc_leaving(a: Vec3, t: Vec3, b: Vec3) -> PathSpan {
     };
     let radius = c.dot(c) / (2.0 * c.dot(normal));
     let center = a + normal * radius;
-    let axis = t
-        .cross(normal)
-        .normalized()
-        .unwrap_or(Vec3::new(0.0, 0.0, 1.0));
+    let axis = t.cross(normal).normalized().unwrap_or(Vec3::new(0.0, 0.0, 1.0));
     // The tangent–chord angle, doubled.
     let angle = 2.0 * solidcraft_math::det::atan2(off, ahead);
     if angle.is_nan() || angle < MIN_ARC_TURN {
         return line;
     }
-    PathSpan::Arc {
-        a,
-        center,
-        axis,
-        angle,
-    }
+    PathSpan::Arc { a, center, axis, angle }
 }
 
 /// The direction at `b` of the arc from `a` leaving along `t` (unit) through `b`: `t` mirrored
@@ -111,10 +103,7 @@ pub fn biarc(p0: Vec3, t0: Vec3, p1: Vec3, t1: Vec3) -> Option<[PathSpan; 2]> {
     }
     let joint = (p0 + t0 * d + p1 - t1 * d) * 0.5;
     // The second arc leaves the joint as the first arrives there.
-    Some([
-        arc_leaving(p0, t0, joint),
-        arc_leaving(joint, arriving(p0, t0, joint), p1),
-    ])
+    Some([arc_leaving(p0, t0, joint), arc_leaving(joint, arriving(p0, t0, joint), p1)])
 }
 
 /// The largest radius (mm) of an arc [`fit_arcs`] gives: a wider one is its chord.
@@ -154,10 +143,8 @@ pub fn fit_arcs(span: &SpaceBezier, tol: f64) -> Option<Vec<PathSpan>> {
         if points.iter().all(|p| p.dist(p0) <= POINT) {
             continue;
         }
-        let pieces = leaving(points.iter())
-            .zip(leaving(points.iter().rev()))
-            .and_then(|(t0, back)| biarc(p0, t0, p1, back * -1.0))
-            .map(|[first, second]| {
+        let pieces =
+            leaving(points.iter()).zip(leaving(points.iter().rev())).and_then(|(t0, back)| biarc(p0, t0, p1, back * -1.0)).map(|[first, second]| {
                 let joint = second.start();
                 match (chord_if_wide(&first, joint), chord_if_wide(&second, p1)) {
                     (PathSpan::Line { a, .. }, PathSpan::Line { b, .. }) => {
@@ -188,9 +175,7 @@ fn leaving<'a>(mut points: impl Iterator<Item = &'a Vec3>) -> Option<Vec3> {
 /// `piece`, or its chord to `end` (where it ends) for an arc wider than [`MAX_ARC_RADIUS`].
 fn chord_if_wide(piece: &PathSpan, end: Vec3) -> PathSpan {
     match *piece {
-        PathSpan::Arc { a, center, .. } if a.dist(center) > MAX_ARC_RADIUS => {
-            PathSpan::Line { a, b: end }
-        }
+        PathSpan::Arc { a, center, .. } if a.dist(center) > MAX_ARC_RADIUS => PathSpan::Line { a, b: end },
         _ => *piece,
     }
 }
@@ -202,9 +187,7 @@ fn followed(ctrl: &[HPoint], pieces: &[PathSpan], tol: f64) -> bool {
     match pieces {
         [only] => follows(ctrl, only, tol),
         [first, second] => {
-            let cut = first
-                .tangents()
-                .and_then(|(_, along)| crossing(ctrl, second.start(), along));
+            let cut = first.tangents().and_then(|(_, along)| crossing(ctrl, second.start(), along));
             cut.is_some_and(|t| {
                 let (before, after) = split(ctrl, t);
                 follows(&before, first, tol) && follows(&after, second, tol)
@@ -217,10 +200,7 @@ fn followed(ctrl: &[HPoint], pieces: &[PathSpan], tol: f64) -> bool {
 /// Where the stretch `ctrl` crosses the plane through `joint` square to `along`, from behind it to
 /// ahead of it; `None` where it does not start behind and end ahead.
 fn crossing(ctrl: &[HPoint], joint: Vec3, along: Vec3) -> Option<f64> {
-    let ahead: Vec<f64> = ctrl
-        .iter()
-        .map(|q| (q.xyz() - joint * q.w).dot(along))
-        .collect();
+    let ahead: Vec<f64> = ctrl.iter().map(|q| (q.xyz() - joint * q.w).dot(along)).collect();
     if !(*ahead.first()? < 0.0 && *ahead.last()? > 0.0) {
         return None;
     }
@@ -243,25 +223,16 @@ fn follows(ctrl: &[HPoint], piece: &PathSpan, tol: f64) -> bool {
     let Some(track) = Track::of(piece) else {
         return false;
     };
-    let Some(points) = ctrl
-        .iter()
-        .map(|q| q.project())
-        .collect::<Option<Vec<Vec3>>>()
-    else {
+    let Some(points) = ctrl.iter().map(|q| q.project()).collect::<Option<Vec<Vec3>>>() else {
         return false;
     };
     let (Some(first), Some(last)) = (points.first(), points.last()) else {
         return false;
     };
-    let size = points
-        .iter()
-        .chain([&track.a])
-        .fold(0.0, |m: f64, p| m.max(p.len()));
+    let size = points.iter().chain([&track.a]).fold(0.0, |m: f64, p| m.max(p.len()));
     let room = 0.99 * tol - SLACK * size;
     let cell = track.cell(ctrl);
-    let ends = |at: Option<[f64; 3]>, past: Vec3| {
-        at.is_some_and(|[u, v, _]| (past.x * u + past.y * v + past.z).abs() <= 1e-3 * tol)
-    };
+    let ends = |at: Option<[f64; 3]>, past: Vec3| at.is_some_and(|[u, v, _]| (past.x * u + past.y * v + past.z).abs() <= 1e-3 * tol);
     first.dist(piece.start()) <= room
         && last.dist(piece.end()) <= room
         && ends(cell.start(), Vec3::new(0.0, 1.0, 0.0))
@@ -291,32 +262,13 @@ impl Track {
             PathSpan::Line { a, b } => {
                 let y = (b - a).normalized()?;
                 let x = y.any_perp();
-                Some(Track {
-                    a,
-                    x,
-                    y,
-                    k: x.cross(y),
-                    radius: None,
-                    past: Vec3::new(0.0, -1.0, (b - a).len()),
-                })
+                Some(Track { a, x, y, k: x.cross(y), radius: None, past: Vec3::new(0.0, -1.0, (b - a).len()) })
             }
-            PathSpan::Arc {
-                a,
-                center,
-                axis,
-                angle,
-            } if angle > 0.0 && angle <= std::f64::consts::PI => {
+            PathSpan::Arc { a, center, axis, angle } if angle > 0.0 && angle <= std::f64::consts::PI => {
                 let (x, k) = ((a - center).normalized()?, axis.normalized()?);
                 let radius = (a - center).len();
                 let (sin, cos) = solidcraft_math::det::sin_cos(angle);
-                Some(Track {
-                    a,
-                    x,
-                    y: k.cross(x),
-                    k,
-                    radius: Some(radius),
-                    past: Vec3::new(sin, -cos, radius * sin),
-                })
+                Some(Track { a, x, y: k.cross(x), k, radius: Some(radius), past: Vec3::new(sin, -cos, radius * sin) })
             }
             _ => None,
         }
@@ -324,17 +276,8 @@ impl Track {
 
     /// The stretch `ctrl` in this frame.
     fn cell(&self, ctrl: &[HPoint]) -> Cell {
-        let along = |d: Vec3| -> Vec<f64> {
-            ctrl.iter()
-                .map(|q| (q.xyz() - self.a * q.w).dot(d))
-                .collect()
-        };
-        Cell {
-            u: along(self.x),
-            v: along(self.y),
-            h: along(self.k),
-            w: ctrl.iter().map(|q| q.w).collect(),
-        }
+        let along = |d: Vec3| -> Vec<f64> { ctrl.iter().map(|q| (q.xyz() - self.a * q.w).dot(d)).collect() };
+        Cell { u: along(self.x), v: along(self.y), h: along(self.k), w: ctrl.iter().map(|q| q.w).collect() }
     }
 
     /// Whether `cell` is proved to lie within `room` of the piece and to run along it without
@@ -347,9 +290,7 @@ impl Track {
             return false;
         }
         let (left, right) = cell.halves();
-        left.end().is_some_and(|p| self.off(p) <= room)
-            && self.holds(&left, room, depth + 1)
-            && self.holds(&right, room, depth + 1)
+        left.end().is_some_and(|p| self.off(p) <= room) && self.holds(&left, room, depth + 1) && self.holds(&right, room, depth + 1)
     }
 
     /// How far the point `(u, v, h)` lies off the piece's whole circle or line.
@@ -374,32 +315,16 @@ impl Track {
         }
         let (mu, mv, mw) = (most(&cell.u), most(&cell.v), most(&cell.w));
         let past = self.past;
-        let short: Vec<f64> = cell
-            .u
-            .iter()
-            .zip(&cell.v)
-            .zip(&cell.w)
-            .map(|((u, v), w)| past.x * u + past.y * v + past.z * w)
-            .collect();
+        let short: Vec<f64> = cell.u.iter().zip(&cell.v).zip(&cell.w).map(|((u, v), w)| past.x * u + past.y * v + past.z * w).collect();
         let terms = past.x.abs() * mu + past.y.abs() * mv + past.z.abs() * mw + mv;
         let stray = ((-least(&cell.v)).max(-least(&short)).max(0.0) + SLACK * terms) / w_min;
         let across = match self.radius {
             Some(r) => {
-                let (uu, vv, uw) = (
-                    product(&cell.u, &cell.u),
-                    product(&cell.v, &cell.v),
-                    product(&cell.u, &cell.w),
-                );
-                let f: Vec<f64> = uu
-                    .iter()
-                    .zip(&vv)
-                    .zip(&uw)
-                    .map(|((uu, vv), uw)| uu + vv + 2.0 * r * uw)
-                    .collect();
+                let (uu, vv, uw) = (product(&cell.u, &cell.u), product(&cell.v, &cell.v), product(&cell.u, &cell.w));
+                let f: Vec<f64> = uu.iter().zip(&vv).zip(&uw).map(|((uu, vv), uw)| uu + vv + 2.0 * r * uw).collect();
                 // |rho^2 - r^2| <= gap, so rho is at least the root of r^2 - gap, and |rho - r| =
                 // |rho^2 - r^2| / (rho + r) at most this.
-                let gap =
-                    (most(&f) + SLACK * (mu * mu + mv * mv + 2.0 * r * mu * mw)) / (w_min * w_min);
+                let gap = (most(&f) + SLACK * (mu * mu + mv * mv + 2.0 * r * mu * mw)) / (w_min * w_min);
                 let radial = gap / (r + solidcraft_math::det::sqrt((r * r - gap).max(0.0)));
                 radial + stray + stray * stray / (r - radial).max(0.5 * r)
             }
@@ -434,11 +359,7 @@ struct Cell {
 impl Cell {
     fn start(&self) -> Option<[f64; 3]> {
         let w = self.w.first()?;
-        Some([
-            self.u.first()? / w,
-            self.v.first()? / w,
-            self.h.first()? / w,
-        ])
+        Some([self.u.first()? / w, self.v.first()? / w, self.h.first()? / w])
     }
 
     fn end(&self) -> Option<[f64; 3]> {
@@ -449,20 +370,7 @@ impl Cell {
     fn halves(&self) -> (Cell, Cell) {
         let ((u0, u1), (v0, v1)) = (cut(&self.u, 0.5), cut(&self.v, 0.5));
         let ((h0, h1), (w0, w1)) = (cut(&self.h, 0.5), cut(&self.w, 0.5));
-        (
-            Cell {
-                u: u0,
-                v: v0,
-                h: h0,
-                w: w0,
-            },
-            Cell {
-                u: u1,
-                v: v1,
-                h: h1,
-                w: w1,
-            },
-        )
+        (Cell { u: u0, v: v0, h: h0, w: w0 }, Cell { u: u1, v: v1, h: h1, w: w1 })
     }
 }
 
@@ -473,11 +381,7 @@ fn cut(c: &[f64], t: f64) -> (Vec<f64>, Vec<f64>) {
     while let (Some(&first), Some(&last)) = (rest.first(), rest.last()) {
         left.push(first);
         right.push(last);
-        rest = rest
-            .iter()
-            .zip(rest.iter().skip(1))
-            .map(|(a, b)| a + (b - a) * t)
-            .collect();
+        rest = rest.iter().zip(rest.iter().skip(1)).map(|(a, b)| a + (b - a) * t).collect();
     }
     right.reverse();
     (left, right)
@@ -551,31 +455,11 @@ mod tests {
     fn a_biarc_joins_tangent_and_ends_where_and_as_asked() {
         let s = 0.5f64.sqrt();
         let cases = [
-            (
-                v(0.0, 0.0, 0.0),
-                v(1.0, 0.0, 0.0),
-                v(10.0, 4.0, 1.0),
-                v(s, s, 0.0),
-            ),
-            (
-                v(10.0, 4.0, 1.0),
-                v(s, s, 0.0),
-                v(12.0, 15.0, -3.0),
-                v(0.0, 1.0, 0.0),
-            ),
-            (
-                v(12.0, 15.0, -3.0),
-                v(0.0, 1.0, 0.0),
-                v(0.0, 20.0, 0.0),
-                v(-1.0, 0.0, 0.0),
-            ),
+            (v(0.0, 0.0, 0.0), v(1.0, 0.0, 0.0), v(10.0, 4.0, 1.0), v(s, s, 0.0)),
+            (v(10.0, 4.0, 1.0), v(s, s, 0.0), v(12.0, 15.0, -3.0), v(0.0, 1.0, 0.0)),
+            (v(12.0, 15.0, -3.0), v(0.0, 1.0, 0.0), v(0.0, 20.0, 0.0), v(-1.0, 0.0, 0.0)),
             // Alike directions across the chord: an S.
-            (
-                v(0.0, 0.0, 0.0),
-                v(0.0, 1.0, 0.0),
-                v(10.0, 0.0, 0.0),
-                v(0.0, 1.0, 0.0),
-            ),
+            (v(0.0, 0.0, 0.0), v(0.0, 1.0, 0.0), v(10.0, 0.0, 0.0), v(0.0, 1.0, 0.0)),
         ];
         for (p0, t0, p1, t1) in cases {
             let [first, second] = biarc(p0, t0, p1, t1).unwrap();
@@ -583,10 +467,7 @@ mod tests {
             let (_, at_joint) = first.tangents().unwrap();
             let (from_joint, arriving) = second.tangents().unwrap();
             assert!(close(first.start(), p0) && close(leaving, t0), "{first:?}");
-            assert!(
-                close(first.end(), second.start()) && close(at_joint, from_joint),
-                "{first:?} {second:?}"
-            );
+            assert!(close(first.end(), second.start()) && close(at_joint, from_joint), "{first:?} {second:?}");
             assert!(close(second.end(), p1) && close(arriving, t1), "{second:?}");
         }
     }
@@ -595,26 +476,12 @@ mod tests {
     #[test]
     fn biarcs_through_points_on_a_circle_are_that_circle() {
         let z = v(0.0, 0.0, 1.0);
-        let on = |angle: f64| {
-            PathSpan::Arc {
-                a: v(7.0, 0.0, 0.0),
-                center: Vec3::ZERO,
-                axis: z,
-                angle,
-            }
-            .along(1.0)
-            .unwrap()
-        };
+        let on = |angle: f64| PathSpan::Arc { a: v(7.0, 0.0, 0.0), center: Vec3::ZERO, axis: z, angle }.along(1.0).unwrap();
         for (from, to) in [(0.0, 0.7), (0.7, 1.5), (1.5, 2.6)] {
             let ((p0, t0), (p1, t1)) = (on(from), on(to));
             for span in biarc(p0, t0, p1, t1).unwrap() {
-                let PathSpan::Arc { a, center, .. } = span else {
-                    panic!("{span:?}")
-                };
-                assert!(
-                    ((a - center).len() - 7.0).abs() < 1e-9 && center.len() < 1e-9,
-                    "{span:?}"
-                );
+                let PathSpan::Arc { a, center, .. } = span else { panic!("{span:?}") };
+                assert!(((a - center).len() - 7.0).abs() < 1e-9 && center.len() < 1e-9, "{span:?}");
             }
         }
     }
@@ -625,35 +492,15 @@ mod tests {
     fn straight_backward_and_coincident_cases() {
         let (o, e, x) = (Vec3::ZERO, v(10.0, 0.0, 0.0), v(1.0, 0.0, 0.0));
         let half = v(5.0, 0.0, 0.0);
-        assert_eq!(
-            biarc(o, x, e, x),
-            Some([
-                PathSpan::Line { a: o, b: half },
-                PathSpan::Line { a: half, b: e }
-            ])
-        );
+        assert_eq!(biarc(o, x, e, x), Some([PathSpan::Line { a: o, b: half }, PathSpan::Line { a: half, b: e }]));
         assert_eq!(biarc(o, x * -1.0, e, x * -1.0), None);
         assert_eq!(biarc(o, x, o, x), None);
         assert_eq!(biarc(o, x, v(f64::NAN, 0.0, 0.0), x), None);
         assert_eq!(arc_leaving(e, x, o), PathSpan::Line { a: e, b: o });
         // A quarter circle: leaving along x, through (5, 5) from the origin.
-        let PathSpan::Arc {
-            center,
-            axis,
-            angle,
-            ..
-        } = arc_leaving(o, x, v(5.0, 5.0, 0.0))
-        else {
-            panic!()
-        };
-        assert!(
-            close(center, v(0.0, 5.0, 0.0)) && close(axis, v(0.0, 0.0, 1.0)),
-            "{center:?} {axis:?}"
-        );
-        assert!(
-            (angle - std::f64::consts::FRAC_PI_2).abs() < 1e-12,
-            "{angle}"
-        );
+        let PathSpan::Arc { center, axis, angle, .. } = arc_leaving(o, x, v(5.0, 5.0, 0.0)) else { panic!() };
+        assert!(close(center, v(0.0, 5.0, 0.0)) && close(axis, v(0.0, 0.0, 1.0)), "{center:?} {axis:?}");
+        assert!((angle - std::f64::consts::FRAC_PI_2).abs() < 1e-12, "{angle}");
     }
 
     /// The cubic that leaves and arrives as the helix of radius `r` and `pitch` about z does at
@@ -663,21 +510,12 @@ mod tests {
         let at = |s: f64| v(r * cos(s), r * sin(s), rise * s);
         let way = |s: f64| v(-r * sin(s), r * cos(s), rise);
         let third = (to - from) / 3.0;
-        SpaceBezier::cubic([
-            at(from),
-            at(from) + way(from) * third,
-            at(to) - way(to) * third,
-            at(to),
-        ])
-        .unwrap()
+        SpaceBezier::cubic([at(from), at(from) + way(from) * third, at(to) - way(to) * third, at(to)]).unwrap()
     }
 
     /// How far `p` is from the nearest of `points`' chords.
     fn off(points: &[Vec3], p: Vec3) -> f64 {
-        points
-            .windows(2)
-            .map(|w| p.dist_to_segment(w[0], w[1]))
-            .fold(f64::INFINITY, f64::min)
+        points.windows(2).map(|w| p.dist_to_segment(w[0], w[1])).fold(f64::INFINITY, f64::min)
     }
 
     /// A helix's turn, a twisted cubic, a rational quintic and a cubic with a doubled control point
@@ -700,12 +538,7 @@ mod tests {
             let ends = (v(0.0, 0.0, 0.0), v(60.0, 0.0, 0.0));
             SpaceBezier::cubic([ends.0, p1, v(40.0, -20.0, 30.0), ends.1]).unwrap()
         };
-        let curves = [
-            helix(50.0, 80.0, 0.0, 1.5),
-            twisted(v(20.0, 20.0, 10.0)),
-            twisted(Vec3::ZERO),
-            rational,
-        ];
+        let curves = [helix(50.0, 80.0, 0.0, 1.5), twisted(v(20.0, 20.0, 10.0)), twisted(Vec3::ZERO), rational];
         for span in curves {
             let mut counts = Vec::new();
             for tol in [1e-2, 1e-3] {
@@ -714,14 +547,11 @@ mod tests {
                 assert!(close(pieces[0].start(), span.start()), "{pieces:?}");
                 assert!(close(pieces[pieces.len() - 1].end(), span.end()));
                 for pair in pieces.windows(2) {
-                    let (ends, starts) =
-                        (pair[0].tangents().unwrap().1, pair[1].tangents().unwrap().0);
+                    let (ends, starts) = (pair[0].tangents().unwrap().1, pair[1].tangents().unwrap().0);
                     assert!(close(pair[0].end(), pair[1].start()), "{pair:?}");
                     assert!(ends.dist(starts) < 1e-6, "{ends:?} {starts:?}");
                 }
-                let curve: Vec<Vec3> = (0..=20_000)
-                    .map(|i| span.point(f64::from(i) / 20_000.0).unwrap())
-                    .collect();
+                let curve: Vec<Vec3> = (0..=20_000).map(|i| span.point(f64::from(i) / 20_000.0).unwrap()).collect();
                 let mut arcs = vec![span.start()];
                 for piece in &pieces {
                     arcs.extend((1..=400).map(|i| piece.along(f64::from(i) / 400.0).unwrap().0));
@@ -734,10 +564,7 @@ mod tests {
                     assert!(off(&arcs, *p) <= 1.01 * tol, "{p:?} off the arcs");
                 }
             }
-            assert!(
-                counts[1] > counts[0] && counts[1] < 5 * counts[0],
-                "{counts:?}"
-            );
+            assert!(counts[1] > counts[0] && counts[1] < 5 * counts[0], "{counts:?}");
         }
     }
 
@@ -747,20 +574,10 @@ mod tests {
     fn a_circle_and_a_line_are_followed_by_themselves() {
         let (x, y) = (v(0.6, 0.0, 0.8), v(0.0, 1.0, 0.0));
         let at = |a: f64, b: f64, w: f64| HPoint::weighted(x * a + y * b, w);
-        let quarter = SpaceBezier::new(&[
-            at(50.0, 0.0, 1.0),
-            at(50.0, 50.0, std::f64::consts::FRAC_1_SQRT_2),
-            at(0.0, 50.0, 1.0),
-        ])
-        .unwrap();
+        let quarter = SpaceBezier::new(&[at(50.0, 0.0, 1.0), at(50.0, 50.0, std::f64::consts::FRAC_1_SQRT_2), at(0.0, 50.0, 1.0)]).unwrap();
         let mut turned = 0.0;
         for piece in fit_arcs(&quarter, 1e-3).unwrap() {
-            let PathSpan::Arc {
-                a, center, angle, ..
-            } = piece
-            else {
-                panic!("{piece:?}")
-            };
+            let PathSpan::Arc { a, center, angle, .. } = piece else { panic!("{piece:?}") };
             assert!(center.len() < 1e-9 && (a.len() - 50.0).abs() < 1e-9);
             turned += angle;
         }
@@ -768,10 +585,7 @@ mod tests {
         let (a, b) = (v(1.0, 2.0, 3.0), v(10.0, -7.0, 21.0));
         let straight = SpaceBezier::cubic([a, a.lerp(b, 0.2), a.lerp(b, 0.7), b]).unwrap();
         let line = fit_arcs(&straight, 1e-3).unwrap();
-        assert!(
-            matches!(line[..], [PathSpan::Line { a: p, b: q }] if p == a && q == b),
-            "{line:?}"
-        );
+        assert!(matches!(line[..], [PathSpan::Line { a: p, b: q }] if p == a && q == b), "{line:?}");
     }
 
     /// The proof refuses an arc that does not follow the curve: bulged by twice the tolerance,
@@ -787,11 +601,7 @@ mod tests {
         let half = 0.2f64;
         let on = |s: f64, r: f64| v(r * cos(s), r * sin(s), 0.0);
         let (from, to) = (on(-half, 50.0), on(half, 50.0));
-        let curve = [
-            HPoint::weighted(from, 1.0),
-            HPoint::weighted(v(50.0 / cos(half), 0.0, 0.0), cos(half)),
-            HPoint::weighted(to, 1.0),
-        ];
+        let curve = [HPoint::weighted(from, 1.0), HPoint::weighted(v(50.0 / cos(half), 0.0, 0.0), cos(half)), HPoint::weighted(to, 1.0)];
         let arc = |bulge: f64, tilt: f64| {
             let sagitta = 50.0 * (1.0 - cos(half)) + bulge;
             let reach = 50.0 * sin(half);
@@ -812,26 +622,13 @@ mod tests {
         // Its middle stands 0.997 out from its chord: 5e-4 of that is half the tolerance.
         assert!(follows(&curve, &arc(0.0, 5e-4), tol), "tilted a little");
         assert!(!follows(&curve, &arc(0.0, 3e-3), tol), "tilted");
-        let turned = |angle: f64| PathSpan::Arc {
-            a: from,
-            center: Vec3::ZERO,
-            axis: z,
-            angle,
-        };
+        let turned = |angle: f64| PathSpan::Arc { a: from, center: Vec3::ZERO, axis: z, angle };
         assert!(!follows(&curve, &turned(0.41), tol), "past its end");
         assert!(!follows(&curve, &turned(0.39), tol), "short of its end");
-        let other = PathSpan::Arc {
-            a: from,
-            center: Vec3::ZERO,
-            axis: z * -1.0,
-            angle: 0.4,
-        };
+        let other = PathSpan::Arc { a: from, center: Vec3::ZERO, axis: z * -1.0, angle: 0.4 };
         assert!(!follows(&curve, &other, tol), "the other way round");
         let back = [0.0, 20.0, -10.0, 10.0].map(|x| HPoint::weighted(v(x, 0.0, 0.0), 1.0));
-        let line = PathSpan::Line {
-            a: Vec3::ZERO,
-            b: v(10.0, 0.0, 0.0),
-        };
+        let line = PathSpan::Line { a: Vec3::ZERO, b: v(10.0, 0.0, 0.0) };
         assert!(!follows(&back, &line, tol), "turning back");
         let on = [0.0, 2.0, 3.0, 10.0].map(|x| HPoint::weighted(v(x, 0.0, 0.0), 1.0));
         assert!(follows(&on, &line, tol), "running on");
@@ -848,13 +645,7 @@ mod tests {
         let point = SpaceBezier::cubic([v(1.0, 2.0, 3.0); 4]).unwrap();
         assert_eq!(fit_arcs(&point, 1e-3), None);
         // x = t^2, y = t^3 on -1..1, a cusp at its middle: controls from its polar form.
-        let cusp = SpaceBezier::cubic([
-            v(10.0, -10.0, 0.0),
-            v(-10.0 / 3.0, 10.0, 0.0),
-            v(-10.0 / 3.0, -10.0, 0.0),
-            v(10.0, 10.0, 0.0),
-        ])
-        .unwrap();
+        let cusp = SpaceBezier::cubic([v(10.0, -10.0, 0.0), v(-10.0 / 3.0, 10.0, 0.0), v(-10.0 / 3.0, -10.0, 0.0), v(10.0, 10.0, 0.0)]).unwrap();
         let pieces = fit_arcs(&cusp, 1e-3).unwrap();
         assert!(close(pieces[0].start(), cusp.start()));
         assert!(close(pieces[pieces.len() - 1].end(), cusp.end()));

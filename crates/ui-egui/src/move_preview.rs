@@ -15,8 +15,8 @@ use std::sync::Arc;
 use serde_json::Value;
 use solidcraft_engine::doc::{Document, IDENTITY, Mat, apply_point, apply_vector, expr::Kind, mat_inverse, mat_mul, rigid};
 use solidcraft_engine::geom::{Aabb3, Mesh};
-use solidcraft_values::Vec3;
 use solidcraft_engine::weld_beads::CarriedWeld;
+use solidcraft_values::Vec3;
 
 use crate::{
     SolveApp,

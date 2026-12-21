@@ -25,7 +25,6 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Weak};
 
-use solidcraft_values::Vec3;
 use egui::{FontFamily, FontId, Pos2, Shape, Stroke, vec2};
 use solidcraft_engine::doc::weld::{WeldRecord, WeldSettings};
 use solidcraft_engine::doc::weld_path::float_tie;
@@ -35,6 +34,7 @@ use solidcraft_engine::geom::prelude::*;
 use solidcraft_engine::kernel::Body;
 use solidcraft_feature_weld::symbol_drawing as weld;
 use solidcraft_theme::Tokens;
+use solidcraft_values::Vec3;
 
 use crate::SolveApp;
 use crate::viewport::Proj;
@@ -381,7 +381,8 @@ pub(crate) fn symbol_drag(proj: &Proj, at: Pos2) -> Option<(u64, solidcraft_valu
         _ => [0, 1, 2],
     };
     let offset = drawn.offset.unwrap_or_default();
-    let plane = solidcraft_values::Plane { origin: Vec3::from(drawn.stand.at.arrow) + axis(across) * offset[across], x: axis(axes[0]), y: axis(axes[1]) };
+    let plane =
+        solidcraft_values::Plane { origin: Vec3::from(drawn.stand.at.arrow) + axis(across) * offset[across], x: axis(axes[0]), y: axis(axes[1]) };
     let from = match drawn.offset {
         Some(o) => solidcraft_values::Vec2::new(o[axes[0]], o[axes[1]]),
         // The default elbow is a place on the screen: where it meets the plane.

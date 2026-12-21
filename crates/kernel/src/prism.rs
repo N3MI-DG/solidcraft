@@ -515,7 +515,11 @@ impl FillOptions {
     /// The options as scx takes them; a run-out is unported until scx's fill has one.
     fn scx(&self) -> Result<scx_planar::fill::FillOptions> {
         if self.run_out.is_some() {
-            return Err(crate::scx::gaps::unported(crate::scx::gaps::Gap::Helper, "a channel fill whose toes run out (scx_planar's fill has no run-out yet, repin-c23 slice 2)").into());
+            return Err(crate::scx::gaps::unported(
+                crate::scx::gaps::Gap::Helper,
+                "a channel fill whose toes run out (scx_planar's fill has no run-out yet, repin-c23 slice 2)",
+            )
+            .into());
         }
         Ok(scx_planar::fill::FillOptions { face: self.face, second_face: self.second_face, depth: self.depth })
     }

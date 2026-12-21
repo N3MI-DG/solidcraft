@@ -19,10 +19,7 @@ pub struct Chain {
 /// `None` where they make no one path (a gap, a branch) or a length is not finite and positive.
 #[must_use]
 pub fn chain(ends: &[[[f64; 3]; 2]], lengths: &[f64], reach: f64) -> Option<Chain> {
-    if ends.is_empty()
-        || ends.len() != lengths.len()
-        || !lengths.iter().all(|l| l.is_finite() && *l > 0.0)
-    {
+    if ends.is_empty() || ends.len() != lengths.len() || !lengths.iter().all(|l| l.is_finite() && *l > 0.0) {
         return None;
     }
     let near = |p: [f64; 3], q: [f64; 3]| {
@@ -30,9 +27,7 @@ pub fn chain(ends: &[[[f64; 3]; 2]], lengths: &[f64], reach: f64) -> Option<Chai
         dx * dx + dy * dy + dz * dz <= reach * reach
     };
     // a joint's end where the path leaves it (`out`), else where it enters it
-    let tip = |(j, back): (usize, bool), out: bool| {
-        ends.get(j).map(|&[s, e]| if back == out { s } else { e })
-    };
+    let tip = |(j, back): (usize, bool), out: bool| ends.get(j).map(|&[s, e]| if back == out { s } else { e });
     let mut order = vec![(0, false)];
     loop {
         let used: Vec<usize> = order.iter().map(|o| o.0).collect();
@@ -40,10 +35,7 @@ pub fn chain(ends: &[[[f64; 3]; 2]], lengths: &[f64], reach: f64) -> Option<Chai
         let end = tip(*order.last()?, true)?;
         let start = tip(*order.first()?, false)?;
         let free = |p: [f64; 3]| {
-            ends.iter()
-                .enumerate()
-                .filter(|(j, _)| !used.contains(j))
-                .find_map(|(j, &[s, e])| (near(s, p) || near(e, p)).then_some((j, [s, e])))
+            ends.iter().enumerate().filter(|(j, _)| !used.contains(j)).find_map(|(j, &[s, e])| (near(s, p) || near(e, p)).then_some((j, [s, e])))
         };
         if let Some((j, [s, _])) = free(end) {
             order.push((j, !near(s, end)));
@@ -54,11 +46,7 @@ pub fn chain(ends: &[[[f64; 3]; 2]], lengths: &[f64], reach: f64) -> Option<Chai
         }
     }
     let ends = [tip(*order.first()?, false)?, tip(*order.last()?, true)?];
-    (order.len() == lengths.len()).then(|| Chain {
-        length: lengths.iter().sum(),
-        ends,
-        order,
-    })
+    (order.len() == lengths.len()).then(|| Chain { length: lengths.iter().sum(), ends, order })
 }
 
 /// The shortest piece of a joint [`chain_stretches`] keeps (mm): a length ending at a corner
@@ -69,11 +57,7 @@ const LEAST_PIECE: f64 = 1e-3;
 /// fractions of the joint from its own start, in order, one list per joint in the call's order
 /// (empty where no span reaches it); `lengths` as [`chain`]'s.
 #[must_use]
-pub fn chain_stretches(
-    chain: &Chain,
-    lengths: &[f64],
-    spans: &[[f64; 2]],
-) -> Vec<Option<Vec<[f64; 2]>>> {
+pub fn chain_stretches(chain: &Chain, lengths: &[f64], spans: &[[f64; 2]]) -> Vec<Option<Vec<[f64; 2]>>> {
     let mut out = vec![Some(Vec::new()); lengths.len()];
     let mut from = 0.0;
     for &(i, back) in &chain.order {
@@ -83,11 +67,7 @@ pub fn chain_stretches(
             .filter_map(|&[a, b]| {
                 let a = (a * chain.length - from).max(0.0);
                 let b = (b * chain.length - from).min(l);
-                let own = if back {
-                    [1.0 - b / l, 1.0 - a / l]
-                } else {
-                    [a / l, b / l]
-                };
+                let own = if back { [1.0 - b / l, 1.0 - a / l] } else { [a / l, b / l] };
                 (b - a > LEAST_PIECE).then_some(own)
             })
             .collect();
@@ -115,24 +95,16 @@ fn chain_piece(paths: &[Vec<[f64; 3]>], i: usize, back: bool) -> Vec<([f64; 3], 
         run.push(last + distance(*p, *q));
     }
     let total = run.last().copied().unwrap_or(0.0);
-    points
-        .into_iter()
-        .zip(run)
-        .map(|(p, r)| (p, if total > 0.0 { r / total } else { 0.0 }))
-        .collect()
+    points.into_iter().zip(run).map(|(p, r)| (p, if total > 0.0 { r / total } else { 0.0 })).collect()
 }
 
 fn distance(p: [f64; 3], q: [f64; 3]) -> f64 {
     let [dx, dy, dz] = [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
-    crate::det::sqrt(dx * dx + dy * dy + dz * dz)
+    solidcraft_math::det::sqrt(dx * dx + dy * dy + dz * dz)
 }
 
 fn lerp(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
-    [
-        a[0] + (b[0] - a[0]) * t,
-        a[1] + (b[1] - a[1]) * t,
-        a[2] + (b[2] - a[2]) * t,
-    ]
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 }
 
 /// The point `at` (a fraction of `chain`'s path from its start) on the path, `paths` each
@@ -171,12 +143,7 @@ pub fn chain_place(chain: &Chain, paths: &[Vec<[f64; 3]>], lengths: &[f64], p: [
         for (&(a, ta), &(b, tb)) in piece.iter().zip(piece.iter().skip(1)) {
             let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
             let dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-            let s = if dd > 0.0 {
-                (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1] + (p[2] - a[2]) * d[2]) / dd)
-                    .clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
+            let s = if dd > 0.0 { (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1] + (p[2] - a[2]) * d[2]) / dd).clamp(0.0, 1.0) } else { 0.0 };
             let gap = distance(lerp(a, b, s), p);
             if gap < best {
                 (best, place) = (gap, from + (ta + (tb - ta) * s) * l);
@@ -184,9 +151,5 @@ pub fn chain_place(chain: &Chain, paths: &[Vec<[f64; 3]>], lengths: &[f64], p: [
         }
         from += l;
     }
-    if chain.length > 0.0 {
-        (place / chain.length).clamp(0.0, 1.0)
-    } else {
-        0.0
-    }
+    if chain.length > 0.0 { (place / chain.length).clamp(0.0, 1.0) } else { 0.0 }
 }

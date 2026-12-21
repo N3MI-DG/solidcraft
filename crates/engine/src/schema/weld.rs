@@ -9,8 +9,8 @@ mod tests {
             tests::{assert_keys, conforms},
         },
     };
-    use solidcraft_math::det::DetMath;
     use serde_json::json;
+    use solidcraft_math::det::DetMath;
     #[test]
     fn weld_named_settings_spans_and_type_sizes() {
         // the settings weld.create saves (a weld needs picks to be saved: these check the values)

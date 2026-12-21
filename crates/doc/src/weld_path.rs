@@ -1,8 +1,8 @@
 //! Floating welds (T79) on the model: their sketch path read from a state, which the weld crate
 //! does not see, and handed to its builder; and Tangent Chain on a sketch's 3D curves, which
 //! follows them as that path does.
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec3;
 
 use crate::ModelState;

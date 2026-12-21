@@ -1,8 +1,8 @@
 //! Saved weld graphics: manufacturing settings and optional symbols, never features or bodies.
 use crate::symbol_drawing::{MAX_DIMENSION_MM, MIN_DIMENSION_MM, Weld};
 use crate::weld_tolerance::{Band, Deviation, Family, Joint, Level, Sizes, tolerance};
-use solidcraft_math::det::DetMath;
 use serde::{Deserialize, Serialize};
+use solidcraft_math::det::DetMath;
 use std::collections::{BTreeMap, BTreeSet};
 pub const MAX_WELDS: usize = 1000;
 /// The largest id a weld record keeps: the document's feature id limit (`solidcraft_doc::MAX_FEATURE_ID`,

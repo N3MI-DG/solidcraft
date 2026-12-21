@@ -481,7 +481,7 @@ fn in_a_part(picked: &PickedJoint, parts: &[&Body], middle: [f64; 3], leg: Optio
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+    scx_num::vector3d::Vec3::new(a[0], a[1], a[2]).dot(scx_num::vector3d::Vec3::new(b[0], b[1], b[2]))
 }
 
 /// The joints between `parts[0]` and `parts[1]`, as placed, no farther apart than `reach` mm.

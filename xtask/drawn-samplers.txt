@@ -97,6 +97,8 @@ crates/engine/src/schema/net_edits.rs:MAX_TOLERANCE_MM tolerance
 crates/engine/src/step_delta.rs:ABS_TOL tolerance
 crates/engine/src/step_delta.rs:REL_TOL tolerance
 crates/engine/src/view.rs:SKETCH_GRID_CROSSING_STEPS tolerance
+# main's welds release (#35311): a moved weld's ghost edge tolerance; goes when scx gives it (row to ask, c23).
+crates/engine/src/weld_beads.rs:GHOST_EDGE_TOLERANCE tolerance
 crates/exchange/src/lib.rs:DEFAULT_RELATIVE_TOLERANCE tolerance
 crates/exchange/src/lib.rs:MAX_TOLERANCE_MM tolerance
 crates/exchange/src/lib.rs:MIN_TOLERANCE_MM tolerance
@@ -159,6 +161,10 @@ crates/feature-sheet-metal/src/flat/layout.rs:crossings_of sampling
 crates/feature-sheet-metal/src/flat/layout.rs:spline sampling
 crates/feature-sheet-metal/src/flat/sheet.rs:LAP_ALONG_TOL tolerance
 crates/feature-weld/src/weld_float.rs:FREE_CURVE_TOL tolerance
+# main's welds release (#35311): the smooth sweep's fit tolerance (main's carried sections; the port's sweep_smooth is unported); row to ask (c23).
+crates/feature-weld/src/weld_float.rs:SMOOTH_TOL tolerance
+# main's welds release (#35311): weld passes' layout tolerance; row to ask (c23).
+crates/feature-weld/src/weld_passes.rs:TOL tolerance
 crates/feature-weld/src/weld_symbol.rs:DIRECTION_TOLERANCE tolerance
 crates/geom/src/arcfit.rs:Seg2::dist_on_span sampling
 crates/geom/src/arcfit.rs:Seg2::span_extent sampling
@@ -274,5 +280,7 @@ crates/ui-egui/src/place_gizmo/frame_anchor.rs:ARROW_STEPS tolerance
 crates/ui-egui/src/place_gizmo/frame_anchor.rs:FINE_STEPS tolerance
 crates/ui-egui/src/view_pick.rs:SECTION_EPS tolerance
 crates/ui-egui/src/viewport.rs:SKETCH_ZOOM_STEPS tolerance
+# main's welds release (#35311): a bead texture strip's steps (display); row to ask (c23).
+crates/viewport-gpu/src/view.rs:STRIP_STEPS tolerance
 crates/viewport/src/flakes.rs:STEPS tolerance
 crates/viewport/src/raster.rs:DEPTH_EPS tolerance

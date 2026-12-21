@@ -2494,7 +2494,11 @@ fn drawn_mesh_unskinned(app: &SolveApp, b: &solidcraft_engine::doc::ModelBody) -
 
 /// [`drawn_mesh_shown`]'s mesh as a bead shows it: a bead drawn as one smooth skin
 /// ([`BeadMeshes`]) from its triangles, with its section lines where the preference asks.
-fn as_bead_skin(app: &SolveApp, b: &solidcraft_engine::doc::ModelBody, mesh: std::sync::Arc<solidcraft_engine::geom::Mesh>) -> std::sync::Arc<solidcraft_engine::geom::Mesh> {
+fn as_bead_skin(
+    app: &SolveApp,
+    b: &solidcraft_engine::doc::ModelBody,
+    mesh: std::sync::Arc<solidcraft_engine::geom::Mesh>,
+) -> std::sync::Arc<solidcraft_engine::geom::Mesh> {
     if shown_as_skin(app, &b.name) { app.viewport.bead_meshes.of(&mesh, app.preferences.weld_section_lines) } else { mesh }
 }
 

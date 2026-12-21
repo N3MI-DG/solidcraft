@@ -29,9 +29,9 @@
 //! on this joint, Alexander 18 Dec). Cut faces not parallel (a mitre opened into a V) are no
 //! mitre here.
 
+use solidcraft_kernel::{Body, BoolOp, KernelError, boolean, loft_regions};
 use solidcraft_math::det::DetMath;
 use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
-use solidcraft_kernel::{Body, BoolOp, KernelError, boolean, loft_regions};
 
 use crate::weld_groove::MARK_HEIGHT;
 
@@ -597,15 +597,17 @@ fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 }
 
 fn scale(a: [f64; 3], k: f64) -> [f64; 3] {
-    [a[0] * k, a[1] * k, a[2] * k]
+    let s = scx_num::vector3d::Vec3::new(a[0], a[1], a[2]) * k;
+    [s.x, s.y, s.z]
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+    scx_num::vector3d::Vec3::new(a[0], a[1], a[2]).dot(scx_num::vector3d::Vec3::new(b[0], b[1], b[2]))
 }
 
 fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    let c = scx_num::vector3d::Vec3::new(a[0], a[1], a[2]).cross(scx_num::vector3d::Vec3::new(b[0], b[1], b[2]));
+    [c.x, c.y, c.z]
 }
 
 fn unit(a: [f64; 3]) -> [f64; 3] {

@@ -1498,8 +1498,8 @@ fn a_single_j_on_a_t_fills_the_j_from_its_round_picked() {
             line((60.0, 70.0), (40.0, 70.0)),
         ],
     };
-    let stem =
-        solidcraft_kernel::extrude_planar_regions(&Plane::YZ, &[solidcraft_values::Region2 { outer: outline, holes: Vec::new() }], 0.0, 120.0).unwrap();
+    let stem = solidcraft_kernel::extrude_planar_regions(&Plane::YZ, &[solidcraft_values::Region2 { outer: outline, holes: Vec::new() }], 0.0, 120.0)
+        .unwrap();
     // the J's section: the corners, and the round's segment beyond its chord
     let corners = [(43.0, 0.0), (60.0, 0.0), (60.0, toe), (ey, ez)];
     let polygon = 0.5 * (0..4).map(|i| corners[i].0 * corners[(i + 1) % 4].1 - corners[(i + 1) % 4].0 * corners[i].1).sum::<f64>().abs();
@@ -1882,8 +1882,9 @@ fn a_butt_weld_round_a_disc_in_a_ring_plate_builds_the_round_v_roundplateinring(
 /// part's outer face 0 is not a plane" (solidbarcentre).
 #[test]
 fn a_butt_weld_between_solid_round_bars_fills_to_the_centre_solidbarcentre() {
-    let bar =
-        |x0: f64, x1: f64| turned_section(&solidcraft_values::Plane::XY, &[(x0, 0.0), (x1, 0.0), (x1, 25.0), (x0, 25.0)], solidcraft_values::Vec2::new(1.0, 0.0));
+    let bar = |x0: f64, x1: f64| {
+        turned_section(&solidcraft_values::Plane::XY, &[(x0, 0.0), (x1, 0.0), (x1, 25.0), (x0, 25.0)], solidcraft_values::Vec2::new(1.0, 0.0))
+    };
     let (left, right) = (bar(-60.0, -1.5), bar(1.5, 60.0));
     let end = [-1.5, 10.0, 0.0];
     let s = saved("butt", &[("h", 1.0)], vec![("groove", vec![face("left", face_at(&left, [1.0, 0.0, 0.0], end), end)])], |s| {

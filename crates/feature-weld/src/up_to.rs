@@ -116,8 +116,11 @@ pub fn line_meets_plane(from: [f64; 3], along: [f64; 3], plane: &Plane) -> Optio
     if !k.is_finite() || k.abs() <= ALONG * length(along) {
         return None;
     }
-    let t = dot(sub(plane[0], from), n) / k;
-    let q = [from[0] + along[0] * t, from[1] + along[1] * t, from[2] + along[2] * t];
+    // the meeting point itself is scx's (`scx_algo` datum `line_meets_plane`, through the kernel)
+    let v = |a: [f64; 3]| solidcraft_values::Vec3::new(a[0], a[1], a[2]);
+    let on = solidcraft_values::Plane { origin: v(plane[0]), x: v(plane[1]), y: v(plane[2]) };
+    let q = solidcraft_kernel::datum::line_meets_plane((v(from), v(along)), &on).ok()?;
+    let q = [q.x, q.y, q.z];
     q.iter().all(|v| v.is_finite()).then_some(q)
 }
 

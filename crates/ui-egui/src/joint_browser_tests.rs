@@ -1782,7 +1782,9 @@ fn dragging_a_weld_symbols_arrow_slides_it_along_the_joint_in_one_step() {
         let state = h.app.session.model.state();
         let b = &state.body(body).unwrap().body;
         (0..b.face_count())
-            .find(|&f| b.planar_face(f).and_then(|p| p.x.cross(p.y).normalized()).is_some_and(|m| m.dot(solidcraft_values::Vec3::from(n)) > 1.0 - 1e-9))
+            .find(|&f| {
+                b.planar_face(f).and_then(|p| p.x.cross(p.y).normalized()).is_some_and(|m| m.dot(solidcraft_values::Vec3::from(n)) > 1.0 - 1e-9)
+            })
             .unwrap()
     };
     let (top, side) = (face(&h, "Base", [0.0, 0.0, 1.0]), face(&h, "Plate", [1.0, 0.0, 0.0]));

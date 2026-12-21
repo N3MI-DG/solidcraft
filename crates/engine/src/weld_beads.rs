@@ -3,17 +3,17 @@
 //! of the design, never saved. Hiding a weld (its eye in the Welds folder) is not saved either.
 //! A weld converted to bodies (`weld.to_bodies`) draws none: its bodies are copies, saved as any.
 use crate::Session;
-use solidcraft_math::det::DetMath;
 use solidcraft_doc::kernel::Body;
 use solidcraft_doc::weld::{WeldPick, WeldSettings};
 use solidcraft_doc::weld_build::{BuiltWeld, WeldBuildRefusal, WeldNotice, WeldTask};
 use solidcraft_doc::{Mat, ModelBody, ModelState, apply_point};
 use solidcraft_geom::Aabb3;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec3;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, Weak};
 
-pub use solidcraft_math::strip::{Course, Strips, along, dome, strips};
+pub use solidcraft_kernel::strip::{Course, Strips, along, dome, strips};
 
 /// The colour the beads of `settings` are shown in ([`solidcraft_doc::weld_process::bead_colour`]):
 /// the weld's own (W68), else the `standard` one, weld blue where none is set.
@@ -1179,7 +1179,7 @@ impl Session {
             let standing = standing
                 .into_iter()
                 .map(|part| {
-                    let nearest = solidcraft_math::mesh_distance::MeshDistance::new(&part.mesh());
+                    let nearest = solidcraft_kernel::mesh_distance::MeshDistance::new(&part.mesh());
                     let distance: Distance = Box::new(move |p| nearest.measure(p));
                     let rest: Vec<(Vec3, f64)> = points.iter().map(|p| (*p, distance(*p))).collect();
                     // the points on the part (within a built bead's accuracy of the closest), spread

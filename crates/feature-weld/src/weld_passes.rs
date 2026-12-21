@@ -45,7 +45,6 @@
 
 use std::f64::consts::{SQRT_2, TAU};
 
-use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 use solidcraft_geom::PlaneGeom;
 use solidcraft_kernel::affine::region_extent_along;
 use solidcraft_kernel::profiles;
@@ -53,6 +52,7 @@ use solidcraft_kernel::{
     Body, BoolOp, KernelError, PathSeg, SweepControl, affine, extrude_planar_regions, planar_regions_boolean, plane_section_regions, revolve,
     sweep_with, transform_matrix,
 };
+use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 
 /// The most layers a layout may have, and the most passes in one layer.
 pub const MAX_LAYERS: usize = 20;

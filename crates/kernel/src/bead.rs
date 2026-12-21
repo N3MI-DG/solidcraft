@@ -342,7 +342,8 @@ pub fn weld(
         let spans: Vec<(f64, f64)> = if spans.is_empty() { vec![(0.0, 1.0)] } else { spans.iter().map(|&[a, b]| (a, b)).collect() };
         scx_weld::BeadRun::new(&spans, ends.map(end)).map_err(|e| KernelError::Invalid(format!("{WHAT}: {e}")))?
     };
-    let welds = guard(WHAT, || crate::scx::with_cx(|cx| scx_weld::beads_with(&[brep], &joints, crown, &run, outside, cx)).map_err(|e| beads_error(&e)))?;
+    let welds =
+        guard(WHAT, || crate::scx::with_cx(|cx| scx_weld::beads_with(&[brep], &joints, crown, &run, outside, cx)).map_err(|e| beads_error(&e)))?;
     let mut out: Option<Body> = None;
     for w in welds {
         let made = match w {
@@ -425,8 +426,8 @@ pub use scx_weld::CutShort;
 pub use scx_weld::OutsideCorner;
 
 /// Joints meeting end to end as one path and places along it (main's `cad_geom::chain`, #24180
-/// W10), plain maths in `solidcraft_math::joint_chain`.
-pub use solidcraft_math::joint_chain::{Chain, chain, chain_place, chain_point, chain_stretches};
+/// W10), plain maths in `joint_chain`.
+pub use crate::joint_chain::{Chain, chain, chain_place, chain_point, chain_stretches};
 
 /// How each outside corner of two beads meets: as asked for it in `at`, else as `all` asks
 /// (main's #35311: the user picks single corners). Any [`OutsideCorner`] is one for every corner.
@@ -851,7 +852,13 @@ fn placed_joints(parts: &[&Body], joints: &[Placed], crown: scx_weld::Crown) -> 
                     Size::Legs(_) => 0.0,
                     Size::Throat(_) => crate::scx::with_cx(|cx| scx_weld::between_angle(pair, faces, &joint, cx)).map_err(|e| joint_error(&e))?,
                 };
-                out.push(scx_weld::BeadJoint::Faces { parts: b.parts, faces, legs: legs_at(b.size, wedge)?, curve: joint.curve, interval: joint.interval });
+                out.push(scx_weld::BeadJoint::Faces {
+                    parts: b.parts,
+                    faces,
+                    legs: legs_at(b.size, wedge)?,
+                    curve: joint.curve,
+                    interval: joint.interval,
+                });
             }
         }
     }

@@ -34,10 +34,10 @@
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
-use solidcraft_values::{Seg2, Vec2, Vec3};
 use solidcraft_feature_sheet_metal::route as develop;
 use solidcraft_kernel::midsurface_ops as midsurface;
 use solidcraft_kernel::{Body, BoolOp, KernelError, PointClass, affine, profiles};
+use solidcraft_values::{Seg2, Vec2, Vec3};
 
 use crate::weld_fusion::{FusionRefusal, FusionShape, FusionWeld, fusion_weld};
 use crate::weld_seam::{Laid, SeamNotice, SeamPiece, SeamRefusal, Turn, add, corners, lay, len, scale, sub};

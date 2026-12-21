@@ -18,7 +18,6 @@
 //! and is cut back where its part curves away so far that the face would run through it.
 //! The older loft and boolean builders remain available to the local comparison probes.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::Vec3Geom;
 use solidcraft_kernel::api::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 use solidcraft_kernel::bead::End;
@@ -26,6 +25,7 @@ use solidcraft_kernel::{
     Body, BoolOp, ChamferSide, EdgeCurve, EdgeCurveKind, EdgeSpec, FaceSpec, LoftPoint, LoftShape, PointClass, SurfSpec, boolean, box_solid,
     chamfer_sides, check_kept, loft_regions, loft_regions_shaped, sew_touching_traced,
 };
+use solidcraft_math::det::DetMath;
 
 use crate::weld_build::faced_section;
 use crate::weld_fillet::{FilletFace, FilletSize};
@@ -165,24 +165,30 @@ fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 }
 
 fn scale(a: [f64; 3], k: f64) -> [f64; 3] {
-    [a[0] * k, a[1] * k, a[2] * k]
+    let s = scx_num::vector3d::Vec3::new(a[0], a[1], a[2]) * k;
+    [s.x, s.y, s.z]
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+    scx_num::vector3d::Vec3::new(a[0], a[1], a[2]).dot(scx_num::vector3d::Vec3::new(b[0], b[1], b[2]))
 }
 
 fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    let c = scx_num::vector3d::Vec3::new(a[0], a[1], a[2]).cross(scx_num::vector3d::Vec3::new(b[0], b[1], b[2]));
+    [c.x, c.y, c.z]
 }
 
 fn length(a: [f64; 3]) -> f64 {
-    dot(a, a).sqrt()
+    scx_num::vector3d::Vec3::new(a[0], a[1], a[2]).length()
 }
 
 fn unit(a: [f64; 3]) -> Option<[f64; 3]> {
-    let len = length(a);
-    (len > 1e-9).then(|| scale(a, 1.0 / len))
+    let v = scx_num::vector3d::Vec3::new(a[0], a[1], a[2]);
+    let len = v.length();
+    (len > 1e-9).then(|| {
+        let u = v * (1.0 / len);
+        [u.x, u.y, u.z]
+    })
 }
 
 /// `a` with its part along unit `n` taken out.
@@ -198,7 +204,7 @@ fn close(a: [f64; 3], b: [f64; 3]) -> bool {
 /// The angle between `a` and `b` (radians); none where either has no length.
 fn turn(a: [f64; 3], b: [f64; 3]) -> f64 {
     match (unit(a), unit(b)) {
-        (Some(a), Some(b)) => dot(a, b).clamp(-1.0, 1.0).det_acos(),
+        (Some(a), Some(b)) => scx_num::fmath::acos(dot(a, b).clamp(-1.0, 1.0)),
         _ => 0.0,
     }
 }

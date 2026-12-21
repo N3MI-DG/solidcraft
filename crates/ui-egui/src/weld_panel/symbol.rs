@@ -228,8 +228,8 @@ fn drawing_at(ui: &Ui, record: &weld::Weld, state: &WeldPanelState, t: &Tokens, 
 
 /// The arrow leader at the left end of the reference line, pointing down-left at the joint.
 fn add_arrow(drawing: &mut weld::Drawing, h: f64, width: f64) {
-    use solidcraft_values::{Loop2, Region2, Seg2, Vec2};
     use solidcraft_engine::geom::paper::Item;
+    use solidcraft_values::{Loop2, Region2, Seg2, Vec2};
     let tip = Vec2::new(-3.2 * h, -2.0 * h);
     let length = (tip.x * tip.x + tip.y * tip.y).sqrt();
     let along = Vec2::new(tip.x / length, tip.y / length);

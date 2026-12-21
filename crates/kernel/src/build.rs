@@ -1657,8 +1657,10 @@ impl PathSeg {
         let wide = |n: &Vec3| n.dot(*n);
         let length = |v: Vec3| v.dot(v).sqrt();
         // The widest triangle the controls make with the first, its normal the plane's.
-        let (along, normal) =
-            points.iter().flat_map(|p| points.iter().map(move |q| (*p - a, (*p - a).cross(*q - a)))).max_by(|(_, m), (_, n)| wide(m).total_cmp(&wide(n)))?;
+        let (along, normal) = points
+            .iter()
+            .flat_map(|p| points.iter().map(move |q| (*p - a, (*p - a).cross(*q - a))))
+            .max_by(|(_, m), (_, n)| wide(m).total_cmp(&wide(n)))?;
         let size = points.iter().map(|p| length(*p - a)).fold(0.0, f64::max);
         if length(normal) <= 1e-6 * size * size {
             return None;

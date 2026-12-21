@@ -2,8 +2,8 @@
 use crate::tool_form::{Field, render};
 use crate::ui_kit as kit;
 use crate::weld_figures::paint_size_figure;
-use solidcraft_math::det::DetMath;
 use egui::{FontId, Rect, RichText, Sense, TextFormat, Ui, pos2, vec2};
+use solidcraft_math::det::DetMath;
 use solidcraft_theme::Tokens;
 use solidcraft_ui_intent::form::weld::SizeSection;
 

@@ -5090,9 +5090,7 @@ mod tests {
             let outer = Loop2 { segs: vec![Seg2::Line { a, b }, Seg2::Line { a: b, b: c }, far, Seg2::Line { a: d, b: a }] };
             solidcraft_kernel::extrude(&Plane::XY, &[Region2 { outer, holes: Vec::new() }], 0.0, 10.0).unwrap().pop().unwrap()
         };
-        let counts = |body: &solidcraft_kernel::Body| {
-            (body.face_count(), body.edge_count(), body.vertex_count())
-        };
+        let counts = |body: &solidcraft_kernel::Body| (body.face_count(), body.edge_count(), body.vertex_count());
         assert_eq!(counts(&prism(0.0, false)), counts(&prism(50.0, true)), "the bowed solid must pass the counts, or the test proves nothing");
 
         let export = |bowed: bool| {
@@ -5132,9 +5130,7 @@ mod tests {
             let outer = Loop2 { segs: vec![Seg2::Line { a, b }, Seg2::Line { a: b, b: c }, far, Seg2::Line { a: d, b: a }] };
             solidcraft_kernel::extrude(&Plane::XY, &[Region2 { outer, holes: Vec::new() }], 0.0, 10.0).unwrap().pop().unwrap()
         };
-        let counts = |body: &solidcraft_kernel::Body| {
-            (body.face_count(), body.edge_count(), body.vertex_count())
-        };
+        let counts = |body: &solidcraft_kernel::Body| (body.face_count(), body.edge_count(), body.vertex_count());
         assert_eq!(
             counts(&spline_prism(0.0, 14.0)),
             counts(&spline_prism(50.0, 26.0)),
@@ -5182,9 +5178,7 @@ mod tests {
             let outer = Loop2 { segs: vec![Seg2::Line { a, b }, Seg2::Line { a: b, b: c }, far, Seg2::Line { a: d, b: a }] };
             solidcraft_kernel::extrude(&Plane::XY, &[Region2 { outer, holes: Vec::new() }], 0.0, 10.0).unwrap().pop().unwrap()
         };
-        let counts = |body: &solidcraft_kernel::Body| {
-            (body.face_count(), body.edge_count(), body.vertex_count())
-        };
+        let counts = |body: &solidcraft_kernel::Body| (body.face_count(), body.edge_count(), body.vertex_count());
         assert_eq!(
             counts(&arc_prism(0.0, false)),
             counts(&arc_prism(50.0, true)),

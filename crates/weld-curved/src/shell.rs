@@ -1,10 +1,10 @@
 //! The bead's faces as the sewing takes them: a leg's piece on its part's own plane or cylinder,
 //! a strip of the bead's face ruled between two of its curves, and a flat end.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::api::Vec3;
 use solidcraft_kernel::{EdgeSpec, FaceSpec, SurfSpec};
+use solidcraft_math::det::DetMath;
 
 use crate::fit::{ends, points_of};
 use crate::surf::Surf;

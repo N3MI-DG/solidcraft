@@ -5,8 +5,8 @@
 //! a size is a thin line with a tick across each end and its letter beside it. Only the sizes
 //! the panel has a box for are dimensioned, and the one being typed is drawn stronger.
 
-use solidcraft_math::det::DetMath;
 use egui::{Color32, FontId, Painter, Pos2, Rect, Sense, Shape, Stroke, TextFormat, Vec2, pos2, vec2};
+use solidcraft_math::det::DetMath;
 use solidcraft_theme::Tokens;
 
 use solidcraft_ui_intent::form::weld::Face;

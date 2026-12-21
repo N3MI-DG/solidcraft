@@ -1,8 +1,8 @@
 //! Local Weld form; the dialog adapter saves its settings and supported symbol through commands.
 //! The hidden public module is solely the native preview's entry point.
 
-use solidcraft_math::det::DetMath;
 use egui::{Rect, Ui};
+use solidcraft_math::det::DetMath;
 use solidcraft_theme::Tokens;
 
 #[path = "weld_panel_sections.rs"]

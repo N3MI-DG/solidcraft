@@ -2,9 +2,9 @@
 //! curve a section plane cuts on it: a straight line, or on a cylinder a piece of an ellipse
 //! read by its angle about the axis. No kernel call is made here.
 
-use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::api::Vec3;
+use solidcraft_math::det::DetMath;
 
 /// Below this cosine between a cylinder's axis and a section plane's normal the plane runs along
 /// the axis: its cut is a ruling, a straight line.
