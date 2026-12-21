@@ -4682,6 +4682,67 @@ fn a_line_of_text_cuts_into_a_block_at_any_depth() {
     assert!(shallow > 0.85 * area && shallow < area, "{shallow} mm² taken out, the letters are {area} mm²");
 }
 
+/// Behaviour decision 98 (APP-1), as commands and the CLI say it: the reply's warning names the
+/// face asked open by its number counted from 1, checked on the input body. A 4 mm cube shelled
+/// 2 mm meets its walls whichever face is opened; opened at the face with index 0 (found by the
+/// pick on the cube) it says "face 1 stays closed", at the face with index 4 "face 5 ...". The
+/// feature's typed note keeps the index.
+#[test]
+fn a_shell_warning_numbers_the_face_asked_open_from_one() {
+    let centres = [[2.0, 2.0, 0.0], [2.0, 2.0, 4.0], [0.0, 2.0, 2.0], [4.0, 2.0, 2.0], [2.0, 0.0, 2.0], [2.0, 4.0, 2.0]];
+    for index in [0, 4] {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length": 4, "width": 4, "height": 4, "corner": [0, 0, 0], "body_name": "Cube"}));
+        let at = {
+            let state = s.model.state();
+            let cube = &state.body("Cube").unwrap().body;
+            centres.iter().copied().find(|c| cube.face_within(Vec3::new(c[0], c[1], c[2]), 1e-6).unwrap() == Some(index)).unwrap()
+        };
+        let reply = run(&mut s, "solid.shell", json!({"faces": [at], "thickness": 2}));
+        assert_eq!(
+            reply["warning"].as_str(),
+            Some(format!("Walls of 2 mm meet: the shell leaves no cavity, so the body stays solid and face {} stays closed", index + 1).as_str()),
+            "{reply}"
+        );
+        let id = s.doc.features.last().unwrap().id;
+        let note = solidcraft_doc::kernel::FeatureNote::ShellWallsMeet { wall: 2.0, openings: vec![index], unnumbered: false };
+        assert_eq!(s.model.result(id).unwrap().typed_notes.as_deref(), Some(&vec![note]));
+    }
+}
+
+/// APP-4, behaviour decision 100: a fillet whose pick is on the round of a fillet that failed
+/// says so, naming that fillet, instead of asking for the edge to be picked again: the pick is
+/// the user's and is kept, and once the fillet before it builds again it finds its edge. A 20 mm
+/// cube with the top edge along x at y = 0 rounded by `ra` (Fillet1), then the end of that round
+/// at x = 0, the quarter circle about (0, 2, 18) of radius 2, rounded 0.5 (Fillet2), picked at
+/// the circle's middle (0, 2 - sqrt 2, 18 + sqrt 2). At `ra` 0 Fillet1 is refused (a round needs
+/// a radius); at 2 again both build.
+#[test]
+fn a_pick_on_the_round_of_a_fillet_that_failed_names_that_fillet_and_is_kept() {
+    let mut s = Session::default();
+    run(&mut s, "parameters.add", json!({"name": "ra", "expression": "2 mm"}));
+    run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 20, "corner": [0, 0, 0], "body_name": "Block"}));
+    run(&mut s, "solid.fillet", json!({"edges": [[10, 0, 20]], "radius": "ra"}));
+    let h = std::f64::consts::SQRT_2;
+    run(&mut s, "solid.fillet", json!({"edges": [[0, 2.0 - h, 18.0 + h]], "radius": 0.5}));
+    let (first, second) = (s.doc.find_feature("Fillet1").unwrap().id, s.doc.find_feature("Fillet2").unwrap().id);
+    let reference = s.doc.feature(second).unwrap().edge_names[0].clone();
+    assert!(reference.contains(&format!("F{first}:blend(")), "{reference}");
+    run(&mut s, "parameters.change", json!({"name": "ra", "expression": "0 mm"}));
+    assert!(s.model.result(first).unwrap().error.is_some(), "a round of radius 0 is refused");
+    let error = s.model.result(second).unwrap().error.clone().unwrap();
+    assert_eq!(error, solidcraft_doc::maker_failed_message("Fillet2", &reference, "Fillet1"));
+    assert_eq!(solidcraft_doc::maker_failed_parts(&error), Some(("Fillet2", reference.as_str(), "Fillet1")));
+    assert_eq!(solidcraft_doc::reselect_parts(&error), None, "{error}");
+    // The pick is kept as it was.
+    assert_eq!(s.doc.feature(second).unwrap().edge_names[0], reference);
+    run(&mut s, "parameters.change", json!({"name": "ra", "expression": "2 mm"}));
+    for id in [first, second] {
+        let r = s.model.result(id).unwrap();
+        assert!(r.error.is_none(), "{:?}", r.error);
+    }
+}
+
 /// A design saved before tapered sides were built through `taper_loop` (#1014), by the build
 /// before it: two tapered bosses apart from each other (now joined in one boolean), a fillet on
 /// a sloping side edge of one and on the top edge of the other, both saved by edge name. The
@@ -7155,6 +7216,27 @@ fn several_walls_drafted_to_zero_each_name_their_face() {
     assert_eq!(named.len(), 2, "{said}");
     assert_ne!(named[0].split(' ').nth(1), named[1].split(' ').nth(1), "{said}");
     assert!((body_volume(&s, "Block") - 8000.0).abs() < 1e-6, "{}", body_volume(&s, "Block"));
+}
+
+/// PF6010, behaviour decisions 32 and 95, through the feature: a 4 x 60 x 10 block shelled 2 mm
+/// open at its top. The long walls meet across the 4 mm width, so the cavity is flat and gone:
+/// the block stays 2400 mm³. The reply's warning says so once in plain English, and the feature's
+/// result carries it as one typed note (the wall, the top that stays closed) for the display.
+#[test]
+fn a_shell_whose_walls_meet_says_so_once_as_a_typed_note() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 4, "width": 60, "height": 10, "corner": [0, 0, 0], "body_name": "Block"}));
+    let top = {
+        let state = s.model.state();
+        state.body("Block").unwrap().body.face_within(Vec3::new(2.0, 30.0, 10.0), 1e-6).unwrap().unwrap()
+    };
+    let reply = run(&mut s, "solid.shell", json!({"faces": [[2, 30, 10]], "thickness": 2}));
+    let note = solidcraft_doc::kernel::FeatureNote::ShellWallsMeet { wall: 2.0, openings: vec![top], unnumbered: false };
+    assert_eq!(reply["warning"].as_str(), Some(note.words().as_str()), "{reply}");
+    let id = s.doc.features.last().unwrap().id;
+    let r = s.model.result(id).unwrap();
+    assert_eq!(r.typed_notes.as_deref(), Some(&vec![note]));
+    assert!((body_volume(&s, "Block") - 2400.0).abs() < 1e-9, "{}", body_volume(&s, "Block"));
 }
 
 /// #1126: the short flat wall of a teardrop outline drafted past the angle where its bottom edge

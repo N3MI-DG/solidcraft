@@ -84,6 +84,8 @@ mod tests {
 
     /// A body whose display plan left a face out says so on its row, naming the face, as an
     /// import's flaw does (scx PF2907). The plan is scx's, returned with its last face refused.
+    /// Test change (port, behaviour decision 98, APP-1): the row names the refused face by its
+    /// number counted from 1, `last + 1` (main: its index, `last`).
     #[test]
     fn a_body_drawn_with_a_face_left_out_says_so_on_its_row() {
         use solidcraft_engine::doc::{FeatureKind, Operation, point_expr};
@@ -110,7 +112,7 @@ mod tests {
         let tip = body_tip(&model, &body, crate::viewport::Shown::Current).expect("a body drawn with a hole says so");
         assert_eq!(tip.head, body.name);
         assert_eq!(tip.warning.as_deref(), Some(&*tr!("browser.display_holes")));
-        assert!(tip.tail.contains(&format!("face {last}: no triangles (")), "{}", tip.tail);
+        assert!(tip.tail.contains(&format!("face {}: no triangles (", last + 1)), "{}", tip.tail);
     }
 
     /// t2 1218u: a part whose import found flaws and that the view draws from its last picture,

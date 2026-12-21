@@ -144,6 +144,9 @@ fn assert_invalid(result: Result<Vec<u8>>, words: &[&str]) {
 /// Its mass properties are the exact integral's, never the holed display mesh's: a 10 x 20 x 30
 /// box has volume 6000 and centroid at its centre, to the integral's relative accuracy (1e-9)
 /// of the box's size, where the mesh with a 10 x 20 face missing would be open.
+///
+/// Test change (port, behaviour decision 98, APP-1): the error names the face by its number
+/// counted from 1, `last + 1` (main: its index, `last`).
 #[test]
 fn a_body_displayed_with_a_face_left_out_is_refused_not_written_with_a_hole() {
     let (doc, model) = model(1);
@@ -153,7 +156,7 @@ fn a_body_displayed_with_a_face_left_out_is_refused_not_written_with_a_hole() {
         let opts = GlbOptions::new(MeshQuality::Standard, true);
         assert_invalid(
             export_glb(&doc, &model.state(), &model.state(), &[], "GLB box", &opts),
-            &["not exported with holes", &format!("face {last}: no triangles")],
+            &["not exported with holes", &format!("face {}: no triangles", last + 1)],
         );
         let mass = crate::mass_properties(body).unwrap().expect("a closed box has mass properties");
         assert!((mass.volume - 6000.0).abs() <= 6000.0 * 1e-9, "{}", mass.volume);
@@ -161,7 +164,7 @@ fn a_body_displayed_with_a_face_left_out_is_refused_not_written_with_a_hole() {
             assert!((c - want).abs() <= 30.0 * 1e-9, "{c} != {want}");
         }
     });
-    assert!(body.display_holes().iter().any(|h| h.starts_with(&format!("face {last}: no triangles ("))), "{:?}", body.display_holes());
+    assert!(body.display_holes().iter().any(|h| h.starts_with(&format!("face {}: no triangles (", last + 1))), "{:?}", body.display_holes());
 }
 
 /// GLB headers and chunks describe exactly the emitted bytes.

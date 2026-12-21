@@ -5364,6 +5364,10 @@ fn cup() -> (Vec<serde_json::Value>, impl Fn(&SolveApp) -> Vec<Sel>) {
 /// A patch on a loop of edges has a Continuity row per edge, folded under "Continuity by edge"
 /// and named as the list of picks names the edge. An edge set to another level than the
 /// Continuity row goes as `{all, edges}`, and Edit Feature brings it back on its pick.
+///
+/// Test change (port, behaviour decision 98, APP-1): main named the row "Cup · edge {index}", the
+/// edge's index from 0. Rows name a body's edge by its number counted from 1, as Select Other's
+/// "Edge N" does, so the edge at index `index` is "edge {index + 1}"; the pick keeps its index.
 #[test]
 fn patch_dialog_sets_a_continuity_per_edge() {
     let (steps, rim) = cup();
@@ -5382,7 +5386,7 @@ fn patch_dialog_sets_a_continuity_per_edge() {
     assert!(h.widget("Continuity by edge").is_some(), "the per-edge rows sit in their own section");
     h.step(&json!({"widget": "Continuity by edge"})).unwrap();
     h.frames(3);
-    let label = format!("Cup · edge {index}");
+    let label = format!("Cup · edge {}", index + 1);
     assert!(h.widget(&label).is_some(), "a row per edge, named as the picks are: {label}");
     h.step(&json!({"click": {"handle": format!("dialog:{label}")}})).unwrap();
     h.frames(2);

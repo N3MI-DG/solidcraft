@@ -37,7 +37,8 @@ pub enum FilletTurn {
 }
 
 /// How constant-radius rounds close where two or more of them meet at a vertex.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CornerStyle {
     /// The corner each kind of corner builds by default: a ball's sphere where three equal
     /// rounds meet, a mitre where two rounds turn about a sharp edge, a patch where nothing
@@ -298,14 +299,17 @@ impl OffsetKeptApart {
 
 impl std::fmt::Display for OffsetKeptApart {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let faces: Vec<String> = self.faces.iter().map(ToString::to_string).collect();
-        let named = |what: &str, i: Option<usize>| i.map_or_else(|| format!("one {what}"), |i| format!("{what} {i}"));
+        // Faces and edges by their numbers counted from 1 (behaviour decision 98); the fields keep
+        // their indices from 0.
+        let shown = solidcraft_values::numbering::shown;
+        let faces: Vec<String> = self.faces.iter().map(|&i| shown(i).to_string()).collect();
+        let named = |what: &str, i: Option<usize>| i.map_or_else(|| format!("one {what}"), |i| format!("{what} {}", shown(i)));
         write!(f, "faces {} kept apart: ", faces.join(", "))?;
         match self.defect.as_str() {
             Self::FACE_VANISHES => return write!(f, "joined, nothing of {}'s offset would be left", named("face", self.face)),
             Self::FACING_APART => {
                 return match self.edge {
-                    Some(edge) => write!(f, "the faces either side of edge {edge} face different ways"),
+                    Some(edge) => write!(f, "the faces either side of edge {} face different ways", shown(edge)),
                     None => write!(f, "two neighbouring faces face different ways"),
                 }
                 .and_then(|()| write!(f, ", so their offsets cannot be joined there; Reverse Normal on one of them joins them"));
@@ -331,9 +335,9 @@ impl std::fmt::Display for OffsetKeptApart {
         }
         write!(f, "the joined offset could not be closed")?;
         match (self.face, self.edge) {
-            (Some(face), Some(edge)) => write!(f, " at edge {edge} of face {face}")?,
-            (Some(face), None) => write!(f, " at face {face}")?,
-            (None, Some(edge)) => write!(f, " at edge {edge}")?,
+            (Some(face), Some(edge)) => write!(f, " at edge {} of face {}", shown(edge), shown(face))?,
+            (Some(face), None) => write!(f, " at face {}", shown(face))?,
+            (None, Some(edge)) => write!(f, " at edge {}", shown(edge))?,
             (None, None) => {}
         }
         // the construction's own name for what it found, in the user's words where it has
@@ -516,6 +520,11 @@ mod tests {
     /// The notes for faces the joined offset cannot take as they are (#32959: kept apart, never
     /// refused) say why in the user's words, naming the face or edge, and point at nothing the
     /// Surface Offset window lacks.
+    ///
+    /// Test change (port, behaviour decision 98, APP-1): main's words named the faces and edges
+    /// by their indices from 0 ("faces 0, 1, 2", "edge 3", "face 2"). Messages name them by their
+    /// numbers counted from 1, so the same fields (faces 0, 1, 2; edge 3 or 4; face 2) read
+    /// "faces 1, 2, 3", "edge 4" or "edge 5", "face 3"; the note's data keeps the indices.
     #[test]
     fn kept_apart_notes_for_faces_that_cannot_be_joined_say_why() {
         let note = |defect: &str, face: Option<usize>, edge: Option<usize>, cause: Option<&str>| {
@@ -532,24 +541,24 @@ mod tests {
         };
         assert_eq!(
             note(OffsetKeptApart::FACING_APART, None, Some(3), None),
-            "faces 0, 1, 2 kept apart: the faces either side of edge 3 face different ways, so their offsets cannot be joined \
+            "faces 1, 2, 3 kept apart: the faces either side of edge 4 face different ways, so their offsets cannot be joined \
              there; Reverse Normal on one of them joins them"
         );
         assert_eq!(
             note(OffsetKeptApart::EDGE_OF_THREE, None, Some(4), None),
-            "faces 0, 1, 2 kept apart: edge 4 bounds three or more of them, so which offsets meet across it is not decided"
+            "faces 1, 2, 3 kept apart: edge 5 bounds three or more of them, so which offsets meet across it is not decided"
         );
         assert_eq!(
             note(OffsetKeptApart::CLOSED_BESIDE_OPEN, Some(2), None, None),
-            "faces 0, 1, 2 kept apart: face 2 is in a closed set of them beside an open sheet of them, which are not joined as one"
+            "faces 1, 2, 3 kept apart: face 3 is in a closed set of them beside an open sheet of them, which are not joined as one"
         );
         assert_eq!(
             note(OffsetKeptApart::NOTHING_LEFT, None, None, None),
-            "faces 0, 1, 2 kept apart: joined, every face's offset would be trimmed away by its neighbours'"
+            "faces 1, 2, 3 kept apart: joined, every face's offset would be trimmed away by its neighbours'"
         );
         assert_eq!(
             note(OffsetKeptApart::JOIN_FAILED, None, None, Some("the operation failed: SMLib offset: check")),
-            "faces 0, 1, 2 kept apart: the joined offset could not be made (the operation failed: SMLib offset: check)"
+            "faces 1, 2, 3 kept apart: the joined offset could not be made (the operation failed: SMLib offset: check)"
         );
         for defect in [OffsetKeptApart::FACING_APART, OffsetKeptApart::EDGE_OF_THREE, OffsetKeptApart::CLOSED_BESIDE_OPEN] {
             assert!(!note(defect, None, None, None).contains("apart\""), "no option the window lacks");
@@ -559,6 +568,10 @@ mod tests {
     /// A kept-apart note the construction's defect is recognised for keeps the readable words
     /// and adds the defect itself and the kernel error's kind (#33080: the stage and the cause
     /// are reported), and a failure found beside the gap as context after them.
+    ///
+    /// Test change (port, behaviour decision 98, APP-1): faces 0, 1, edge 4 and face 1 by their
+    /// numbers counted from 1: "faces 1, 2", "edge 5 of face 2" (main: "faces 0, 1", "edge 4 of
+    /// face 1"); the data is unchanged.
     #[test]
     fn a_recognised_kept_apart_note_keeps_its_defect_cause_and_context() {
         let note = |defect: &str, cause: Option<&str>, unextended: Option<&str>| OffsetKeptApart {
@@ -572,14 +585,14 @@ mod tests {
         };
         assert_eq!(
             note("trim_curve_between_points collapsed a line onto a zero-length span", Some("failed"), None).to_string(),
-            "faces 0, 1 kept apart: the joined offset could not be closed at edge 4 of face 1: a face closes to nothing there \
+            "faces 1, 2 kept apart: the joined offset could not be closed at edge 5 of face 2: a face closes to nothing there \
              (in the raw offset surface (S2): trim_curve_between_points collapsed a line onto a zero-length span, failed)"
         );
         let mut gap = note("CurveOffSheet", None, Some("offset_folds"));
         gap.stage = Some("the closedness check (S2)".to_owned());
         assert_eq!(
             gap.to_string(),
-            "faces 0, 1 kept apart: the joined offset could not be closed at edge 4 of face 1: an edge could not be proved to \
+            "faces 1, 2 kept apart: the joined offset could not be closed at edge 5 of face 2: an edge could not be proved to \
              lie on its faces (in the closedness check (S2): CurveOffSheet); beside it a face's unmoved copy was not extended \
              (offset_folds)"
         );

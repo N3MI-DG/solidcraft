@@ -10287,6 +10287,14 @@ mod tests {
     /// What the window still holds of a closed design (its caches let go a few frames later) is
     /// not freed by the window: the thread holds the model state until the window has let go, and
     /// is the one to free it.
+    ///
+    /// Test change (PF6171, decision 42): the tabs are opened as the web build opens them, with no
+    /// meshing thread. Showing the box's tab starts meshing its display on a thread of its own (the
+    /// port draws a body from its sampled display, made after the model), and that thread holds
+    /// the model state until it sees it is stopped, a few milliseconds after the next tab is shown.
+    /// Counted while it still held it and again after it let go, the holds came out one short (2,
+    /// not 3) in 3 of 5 runs of the full suite. Without it the window's and the session's holds
+    /// are the only ones before the close, and the window's and the thread's after it.
     #[test]
     fn the_thread_holds_the_state_until_the_window_lets_go_and_frees_it() {
         let mut a = app();
@@ -10295,9 +10303,12 @@ mod tests {
         let freeing = probe_free(&mut closing, None, false);
         let window_holds = closing.model.state();
         let gone = std::sync::Arc::downgrade(&window_holds);
-        open_tab(&mut a, closing).unwrap();
-        open_tab(&mut a, solidcraft_engine_app::session()).unwrap();
+        crate::open_meshing::without_threads(|| {
+            open_tab(&mut a, closing).unwrap();
+            open_tab(&mut a, solidcraft_engine_app::session()).unwrap();
+        });
         let before = std::sync::Arc::strong_count(&window_holds);
+        assert_eq!(before, 2, "the window's hold and the session's, no other");
         close(&mut a, 1, true);
         freeing.done.recv_timeout(std::time::Duration::from_secs(10)).expect("the design is freed");
         assert_eq!(std::sync::Arc::strong_count(&window_holds), before, "the session's hold went, the thread's came");

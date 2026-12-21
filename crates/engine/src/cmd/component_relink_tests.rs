@@ -4987,6 +4987,7 @@ fn update_links_split_face_follows_each_stored_pick() {
     let painted = solidcraft_doc::config::ConfigFaceTarget {
         name: appearance.name.clone().unwrap(),
         certificate: appearance.certificate.clone(),
+        piece: false,
         ..whole_face.clone()
     };
     for target in [print, configured, &painted] {

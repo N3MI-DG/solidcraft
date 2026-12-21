@@ -265,11 +265,12 @@ fn heal_selection(body: &Body, faces: &[usize]) -> Result<Body> {
 }
 
 /// scx's refusal of a delete of `body`'s faces in Delete Face's words, naming the faces whose
-/// gap does not close by their indices.
+/// gap does not close by their numbers, counted from 1 (behaviour decision 98).
 fn refused(body: &Body, e: LocalError) -> KernelError {
     match e {
         LocalError::Refused(LocalRefusal::Delete(DeleteRefusal::GapDoesNotClose { why, faces })) => {
-            let named: Vec<String> = faces.iter().filter_map(|f| body.face_index(*f)).map(|i| i.to_string()).collect();
+            let named: Vec<String> =
+                faces.iter().filter_map(|f| body.face_index(*f)).map(|i| solidcraft_values::numbering::shown(i).to_string()).collect();
             let left = match named.len() {
                 0 => String::new(),
                 1 => format!(" (the gap left by face {} cannot close)", named[0]),
@@ -278,7 +279,7 @@ fn refused(body: &Body, e: LocalError) -> KernelError {
             fail(format!("{why:?}: {OPEN_GAP}{left}"))
         }
         LocalError::Refused(LocalRefusal::Delete(DeleteRefusal::PatchIntersectsFace { face })) => {
-            let named = body.face_index(face).map(|i| format!(" (face {i})")).unwrap_or_default();
+            let named = body.face_index(face).map(|i| format!(" (face {})", solidcraft_values::numbering::shown(i))).unwrap_or_default();
             fail(format!("healing this selection would run its neighbouring faces through the rest of the part{named}"))
         }
         LocalError::Refused(why) => fail(format!("{why:?}")),
@@ -582,6 +583,9 @@ mod tests {
         assert_eq!(restored.classify_point(Vec3::new(0.1, 0.1, 0.1)).unwrap(), crate::PointClass::Inside);
     }
 
+    /// Test change (port, behaviour decision 98, APP-1): the refusal names the deleted face by its
+    /// number counted from 1 ("face {f + 1}" for index f, the top or the bottom); main gave the
+    /// index from 0.
     #[test]
     fn delete_fillet_chamfer_hole_and_boss_faces() {
         let sharp = 24000.0;
@@ -639,7 +643,7 @@ mod tests {
         assert_eq!(bottom.len(), 1);
         for f in [top[0], bottom[0]] {
             let refused = delete_faces(&plate, &[f]).unwrap_err().to_string();
-            assert!(refused.contains(&format!("the gap left by face {f} cannot close")), "{refused}");
+            assert!(refused.contains(&format!("the gap left by face {} cannot close", f + 1)), "{refused}");
         }
     }
 

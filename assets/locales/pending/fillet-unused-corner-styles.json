@@ -1,0 +1,58 @@
+{
+  "en": {
+    "ui.fillet_unused_corner": "Corner style {n} of {count} ({style}) styles no corner.",
+    "ui.fillet_unused_corner_pick": "Click the corner for corner style {n}. Esc cancels.",
+    "ui.fillet_unused_corner_remove": "Remove",
+    "ui.fillet_unused_corner_replace": "Replace",
+    "ui.fillet_unused_corner_tip": "No rounded edge of this fillet ends at this corner style's point, so it changes nothing. Replace picks the corner it is for; Remove deletes it."
+  },
+  "ar": {
+    "ui.fillet_unused_corner": "نمط الزاوية {n} من {count} ({style}) لا ينطبق على أي زاوية.",
+    "ui.fillet_unused_corner_pick": "انقر الزاوية الخاصة بنمط الزاوية {n}. يلغي Esc.",
+    "ui.fillet_unused_corner_remove": "إزالة",
+    "ui.fillet_unused_corner_replace": "استبدال",
+    "ui.fillet_unused_corner_tip": "لا تنتهي أي حافة مقوّسة في هذا التقويس عند نقطة نمط الزاوية هذا، لذلك لا يغيّر شيئًا. يختار «استبدال» الزاوية المقصودة؛ ويحذفه «إزالة»."
+  },
+  "he": {
+    "ui.fillet_unused_corner": "סגנון פינה {n} מתוך {count} ({style}) אינו חל על אף פינה.",
+    "ui.fillet_unused_corner_pick": "לחצו על הפינה של סגנון פינה {n}. Esc מבטל.",
+    "ui.fillet_unused_corner_remove": "הסר",
+    "ui.fillet_unused_corner_replace": "החלף",
+    "ui.fillet_unused_corner_tip": "אף קצה מעוגל של העיגול הזה אינו מסתיים בנקודה של סגנון הפינה הזה, ולכן הוא אינו משנה דבר. \"החלף\" בוחר את הפינה שהוא מיועד לה; \"הסר\" מוחק אותו."
+  },
+  "ja": {
+    "ui.fillet_unused_corner": "コーナースタイル {n}/{count}（{style}）はどのコーナーにも適用されていません。",
+    "ui.fillet_unused_corner_pick": "コーナースタイル {n} のコーナーをクリックしてください。Esc で取り消します。",
+    "ui.fillet_unused_corner_remove": "削除",
+    "ui.fillet_unused_corner_replace": "置き換え",
+    "ui.fillet_unused_corner_tip": "このフィレットの丸めたエッジはこのコーナースタイルの点で終わっていないため、何も変わりません。「置き換え」で対象のコーナーを選び、「削除」で削除します。"
+  },
+  "vi": {
+    "ui.fillet_unused_corner": "Kiểu góc {n}/{count} ({style}) không áp dụng cho góc nào.",
+    "ui.fillet_unused_corner_pick": "Nhấp vào góc dành cho kiểu góc {n}. Esc để hủy.",
+    "ui.fillet_unused_corner_remove": "Xóa",
+    "ui.fillet_unused_corner_replace": "Thay thế",
+    "ui.fillet_unused_corner_tip": "Không cạnh bo tròn nào của phi lê này kết thúc tại điểm của kiểu góc này, nên nó không thay đổi gì. Thay thế để chọn góc dành cho nó; Xóa để xóa nó."
+  },
+  "zh": {
+    "ui.fillet_unused_corner": "第 {n} 个角样式（共 {count} 个，{style}）没有作用于任何角。",
+    "ui.fillet_unused_corner_pick": "请单击第 {n} 个角样式所对应的角。按 Esc 取消。",
+    "ui.fillet_unused_corner_remove": "移除",
+    "ui.fillet_unused_corner_replace": "替换",
+    "ui.fillet_unused_corner_tip": "此圆角的圆角边都不在该角样式的点处结束，因此它不起作用。“替换”可选取它所针对的角；“移除”会删除它。"
+  },
+  "de": {
+    "ui.fillet_unused_corner": "Eckenstil {n} von {count} ({style}) gestaltet keine Ecke.",
+    "ui.fillet_unused_corner_pick": "Klicken Sie auf die Ecke für Eckenstil {n}. Esc bricht ab.",
+    "ui.fillet_unused_corner_remove": "Entfernen",
+    "ui.fillet_unused_corner_replace": "Ersetzen",
+    "ui.fillet_unused_corner_tip": "Keine gerundete Kante dieser Verrundung endet am Punkt dieses Eckenstils, daher ändert er nichts. Ersetzen wählt die Ecke, für die er gedacht ist; Entfernen löscht ihn."
+  },
+  "ko": {
+    "ui.fillet_unused_corner": "모서리 스타일 {n}/{count}({style})이(가) 어떤 모서리에도 적용되지 않습니다.",
+    "ui.fillet_unused_corner_pick": "모서리 스타일 {n}의 모서리를 클릭하세요. Esc를 누르면 취소됩니다.",
+    "ui.fillet_unused_corner_remove": "제거",
+    "ui.fillet_unused_corner_replace": "바꾸기",
+    "ui.fillet_unused_corner_tip": "이 필렛의 둥근 모서리 중 이 모서리 스타일의 점에서 끝나는 것이 없어 아무것도 바뀌지 않습니다. 바꾸기는 해당 모서리를 고르고, 제거는 스타일을 삭제합니다."
+  }
+}

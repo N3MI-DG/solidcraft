@@ -1586,6 +1586,11 @@ pub struct CornerStyleAtParam {
     pub vertex: Point3,
     /// How the corner closes.
     pub corner: CornerStyleParam,
+    /// The body the vertex is on, where the caller knows it: the point is taken into that body's
+    /// frame rather than the frame of the body nearest it (an edit that keeps a saved corner style
+    /// as it was, decision 93).
+    #[serde(default)]
+    pub body: Option<String>,
 }
 
 /// Bevel edges of a body with a flat face: `distance` back from each edge along both faces, or

@@ -2,5 +2,33 @@
   "en": {
     "diagnostic.draft_straightened": "The face was drafted to 0°, so it now stands upright (it was {tilt}°)",
     "diagnostic.draft_straightened_face": "Face {face} was drafted to 0°, so it now stands upright (it was {tilt}°)"
+  },
+  "ar": {
+    "diagnostic.draft_straightened": "سُحب الوجه إلى 0°، فأصبح الآن قائمًا (كان {tilt}°)",
+    "diagnostic.draft_straightened_face": "سُحب الوجه {face} إلى 0°، فأصبح الآن قائمًا (كان {tilt}°)"
+  },
+  "he": {
+    "diagnostic.draft_straightened": "הפאה הוטתה ל־0°, ולכן היא עומדת עכשיו זקופה (היא הייתה {tilt}°)",
+    "diagnostic.draft_straightened_face": "פאה {face} הוטתה ל־0°, ולכן היא עומדת עכשיו זקופה (היא הייתה {tilt}°)"
+  },
+  "ja": {
+    "diagnostic.draft_straightened": "面の抜き勾配を0°にしたため、面は垂直に立ちました(元は{tilt}°)",
+    "diagnostic.draft_straightened_face": "面{face}の抜き勾配を0°にしたため、面は垂直に立ちました(元は{tilt}°)"
+  },
+  "vi": {
+    "diagnostic.draft_straightened": "Mặt được vuốt nghiêng về 0°, nên giờ đứng thẳng (trước đó là {tilt}°)",
+    "diagnostic.draft_straightened_face": "Mặt {face} được vuốt nghiêng về 0°, nên giờ đứng thẳng (trước đó là {tilt}°)"
+  },
+  "zh": {
+    "diagnostic.draft_straightened": "该面拔模为 0°，现已竖直（原为 {tilt}°）",
+    "diagnostic.draft_straightened_face": "面 {face} 拔模为 0°，现已竖直（原为 {tilt}°）"
+  },
+  "de": {
+    "diagnostic.draft_straightened": "Die Fläche wurde auf 0° ausgeformt und steht jetzt senkrecht (vorher {tilt}°)",
+    "diagnostic.draft_straightened_face": "Fläche {face} wurde auf 0° ausgeformt und steht jetzt senkrecht (vorher {tilt}°)"
+  },
+  "ko": {
+    "diagnostic.draft_straightened": "면의 구배를 0°로 하여 이제 수직으로 섭니다(원래 {tilt}°)",
+    "diagnostic.draft_straightened_face": "면 {face}의 구배를 0°로 하여 이제 수직으로 섭니다(원래 {tilt}°)"
   }
 }

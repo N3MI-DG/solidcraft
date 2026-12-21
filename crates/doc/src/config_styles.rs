@@ -41,11 +41,19 @@ pub struct ConfigFaceTarget {
     pub origin_feature: u64,
     pub name: String,
     /// Definition-frame point for diagnostics and rendering, never a resolver fallback.
-    /// Anchored planes keep their own pick in PlaneRef::Face.at.
+    /// Anchored planes keep their own pick in PlaneRef::Face.at. On a piece target
+    /// ([`ConfigFaceTarget::piece`]) it is the pick itself, which tells the picked piece from the
+    /// other pieces of the face on the same body (an exact on-face test, never nearness).
     #[serde_as(as = "Arr")]
     pub point: Vec3,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub certificate: Option<super::FaceCertificate>,
+    /// An attachment made on a face a cut earlier in the timeline had already split (decision
+    /// 94): it is the piece picked alone, never the pieces on the bodies split off its body nor
+    /// the other pieces on its own body ([`crate::Document::anchored_pieces`]). False (the default, not saved) for a face picked
+    /// whole, which stands for every piece a cut put in before it later splits it into.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub piece: bool,
 }
 impl ConfigFaceTarget {
     pub fn key(&self) -> String {
@@ -74,8 +82,9 @@ impl ConfigFaceTarget {
 
 pub fn validate_face_target_json(target: &Value) -> Result<()> {
     let fields = target.as_object().ok_or_else(|| DocError::Invalid("face target must be an object".into()))?;
-    if !(4..=5).contains(&fields.len())
-        || fields.keys().any(|key| !["body", "origin_feature", "name", "point", "certificate"].contains(&key.as_str()))
+    if !(4..=6).contains(&fields.len())
+        || fields.keys().any(|key| !["body", "origin_feature", "name", "point", "certificate", "piece"].contains(&key.as_str()))
+        || fields.get("piece").is_some_and(|piece| !piece.is_boolean())
         || fields.get("body").and_then(Value::as_str).is_none_or(|body| body.is_empty() || body.chars().count() > 128)
         || fields.get("name").and_then(Value::as_str).is_none_or(|name| name.is_empty() || name.len() > MAX_REFERENCE_NAME_BYTES)
         || fields.get("origin_feature").and_then(Value::as_u64).is_none_or(|id| id == 0)

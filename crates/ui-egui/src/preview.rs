@@ -173,6 +173,11 @@ pub struct Built {
     /// What the feature says about itself when it builds without failing (a warning of its
     /// reply): the sheet metal hardware dialog shows it.
     pub warning: Option<String>,
+    /// The fillet's per-corner picks that styled no corner, by their indices in its corner
+    /// styles (the warning's place, `FailureLocation::unused_corner_picks`, decision 93): the
+    /// Fillet window lists them for a repair. `None` where the preview built no feature of its
+    /// own (an edit not changed yet shows the design as it is).
+    pub unused_corner_picks: Option<Vec<usize>>,
     /// Extent of what the preview shows (the view's depth range must cover it).
     pub bounds: Aabb3,
     /// The smallest and largest radius a fillet used when it reduced one too large for its edges
@@ -447,6 +452,9 @@ pub struct PreviewState {
     pub error_location: Option<Box<solidcraft_engine::kernel::FailureLocation>>,
     /// What the previewed feature warns of while it builds (see [`Built::warning`]).
     pub warning: Option<String>,
+    /// Its corner picks that styled no corner (see [`Built::unused_corner_picks`]): `None`
+    /// until a preview of the feature settles, so a preview that names none is told from none yet.
+    pub unused_corner_picks: Option<Vec<usize>>,
     /// A preview is being computed.
     pub busy: bool,
     /// Extent of the preview scene.
@@ -728,6 +736,7 @@ impl PreviewState {
         self.error_location = None;
         self.plugin_view = None;
         self.warning = None;
+        self.unused_corner_picks = None;
         self.applied = None;
         self.stopped = None;
         self.placed = None;
@@ -856,6 +865,7 @@ impl PreviewState {
                 self.active = true;
                 self.error = b.error;
                 self.warning = b.warning;
+                self.unused_corner_picks = b.unused_corner_picks;
                 self.applied = b.applied;
                 self.stopped = b.stopped;
                 self.placed = b.placed;
@@ -910,6 +920,7 @@ impl PreviewState {
                 self.sketches.clear();
                 self.error = Some(e);
                 self.warning = None;
+                self.unused_corner_picks = None;
                 self.applied = None;
                 self.stopped = None;
                 self.placed = None;
@@ -976,6 +987,7 @@ impl PreviewState {
                 self.dropped_refusal = self.shown_key;
             }
             self.warning = None;
+            self.unused_corner_picks = None;
             self.grown = None;
             // A constraint's reply says how free its part is with the inputs it was for: with other
             // picks it would describe the wrong rule, so the dialog falls back to the saved design.
@@ -1797,6 +1809,18 @@ pub(crate) fn compute_whole(s: &Session, cmds: &[(String, Value)], colors: Color
     compute_whole_outcome(s, cmds, colors, lit).job
 }
 
+/// A previewed fillet's corner picks that styled no corner, where its warning is (decision 93):
+/// a new fillet's or the edited one's (a redefine's reply names no feature). `None` when the
+/// preview built no feature.
+pub(crate) fn unused_corner_picks(p: &solidcraft_engine::Preview, cmds: &[(String, Value)]) -> Option<Vec<usize>> {
+    let edited = cmds.first().filter(|(c, _)| c == "timeline.redefine").and_then(|(_, params)| params.get("feature")?.as_u64());
+    p.replies
+        .iter()
+        .filter_map(|r| r.get("feature").and_then(Value::as_u64))
+        .chain(edited)
+        .find_map(|id| p.model.result(id).map(|r| r.location.as_ref().map(|l| l.unused_corner_picks.clone()).unwrap_or_default()))
+}
+
 fn compute_whole_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors, lit: &[String]) -> WorkerResult {
     // The model evaluated for exactly `cmds` (OK's commands) is kept for OK (#27101).
     let (p, mut evaluated) = match match crate::dialogs::pattern_edit_all_copies(cmds) {
@@ -1849,6 +1873,7 @@ fn compute_whole_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors, 
     // What the features warn of while they build: the sheet metal hardware dialog says so.
     let warnings: Vec<&str> = p.replies.iter().filter_map(|r| r.get("warning").and_then(Value::as_str)).filter(|w| !w.is_empty()).collect();
     b.warning = (!warnings.is_empty()).then(|| warnings.join(" "));
+    b.unused_corner_picks = unused_corner_picks(&p, cmds);
     b.tapered = features()
         .find_map(|id| Some((id, result(id)?.tapered(id)?)))
         .map(|(id, tapers)| {
@@ -2122,6 +2147,7 @@ fn build_copies(before: &ModelState, after: &ModelState, sources: &[String], c: 
         outlines: Vec::new(),
         error: None,
         warning: None,
+        unused_corner_picks: None,
         bounds: Aabb3::EMPTY,
         applied: None,
         tapered: Vec::new(),
@@ -2244,6 +2270,7 @@ fn build_tool(before: &ModelState, after: &ModelState, c: Colors, op: &str) -> B
         outlines: Vec::new(),
         error: None,
         warning: None,
+        unused_corner_picks: None,
         bounds: Aabb3::EMPTY,
         applied: None,
         tapered: Vec::new(),
@@ -2780,6 +2807,7 @@ fn build_scene(
         outlines,
         error: None,
         warning: None,
+        unused_corner_picks: None,
         bounds: Aabb3::EMPTY,
         applied: None,
         tapered: Vec::new(),
@@ -3496,6 +3524,7 @@ mod tests {
             outlines: Vec::new(),
             error: None,
             warning: None,
+            unused_corner_picks: None,
             bounds: Aabb3::EMPTY,
             applied: None,
             tapered: Vec::new(),

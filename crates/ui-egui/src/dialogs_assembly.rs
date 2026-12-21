@@ -4389,6 +4389,7 @@ pub(crate) fn world_preview_placed(
     } else {
         colors
     };
+    let unused_corner_picks = crate::preview::unused_corner_picks(&preview, cmds);
     let scene = if cmds.iter().all(|(id, _)| id.starts_with("joint.")) {
         WorldScene::JointMotion
     } else if cmds.iter().all(|(id, _)| id == "plugin.run") {
@@ -4400,6 +4401,7 @@ pub(crate) fn world_preview_placed(
     };
     Some((
         build_world_scene(&mut preview, colors, scene).map(|mut built| {
+            built.unused_corner_picks = unused_corner_picks;
             if cmds.iter().any(|(id, _)| matches!(id.as_str(), "joint.create" | "joint.edit")) {
                 let raw = s.model.state();
                 let before_frames = s.placed_document().body_frames_with_source(&raw);

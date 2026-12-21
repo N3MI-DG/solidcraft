@@ -573,6 +573,28 @@ pub fn reselect_parts(text: &str) -> Option<(&str, &str)> {
     Some((feature, reference))
 }
 
+/// The words of a feature whose pick (`reference`) names a face that the feature `maker` makes,
+/// where `maker` failed in the same evaluation (behaviour decision 100): the pick is the user's
+/// and is kept; it cannot be found until `maker` builds, and picking again would not help, so
+/// this is said instead of [`DocError::Reselect`]'s "reselect it".
+#[must_use]
+pub fn maker_failed_message(feature: &str, reference: &str, maker: &str) -> String {
+    let feature = if feature.is_empty() { "this feature" } else { feature };
+    format!(
+        "{feature}: the reference `{reference}` is on a face `{maker}` makes, and `{maker}` failed; the pick is kept and is found again once `{maker}` builds"
+    )
+}
+
+/// The feature, the reference and the failed feature of a [`maker_failed_message`], read back from
+/// its text: `None` for any other message.
+pub fn maker_failed_parts(text: &str) -> Option<(&str, &str, &str)> {
+    let (feature, rest) = text.split_once(": the reference `")?;
+    let (reference, rest) = rest.rsplit_once("` is on a face `")?;
+    let (maker, rest) = rest.split_once("` makes, and `")?;
+    let rest = rest.strip_prefix(maker)?.strip_prefix("` failed; the pick is kept and is found again once `")?;
+    (rest.strip_prefix(maker)? == "` builds").then_some((feature, reference, maker))
+}
+
 const LOST_ONE: &str = " is lost; delete the projection or project it again";
 const LOST_SEVERAL: &str = " projected references are lost: ";
 const LOST_MORE: &str = " and ";

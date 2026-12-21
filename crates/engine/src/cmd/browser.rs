@@ -3348,7 +3348,7 @@ fn validate_body_rename(s: &Session, cmd: &str, old: &str, name: &str, live_has:
 fn remap_feature_bodies(f: &mut solidcraft_doc::Feature, cmd: &str, renames: &BTreeMap<String, String>, has_chain: bool) -> Result<()> {
     // The bodies a join/cut/intersect may change (a primitive's `targets`) are kept beside
     // the feature's kind, not in it (#1108).
-    for b in &mut f.participants {
+    for b in f.participants.iter_mut().chain(&mut f.whole_targets) {
         if let Some(target) = renames.get(b.as_str()) {
             b.clone_from(target);
         }

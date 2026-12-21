@@ -990,6 +990,14 @@ pub struct Dialog {
     /// A pick field was clicked into and waits for its pick: a click in the view that picks
     /// nothing leaves the keyboard with it instead of giving it to the first value (#10428).
     pub(crate) awaiting_pick: bool,
+    /// A Fillet corner style (its index in the fillet's corner styles) waiting for the corner it
+    /// is for: Replace on a corner style that styles no corner (decision 93). The next vertex
+    /// picked in the view takes its place; Esc gives up.
+    pub(crate) corner_repick: Option<usize>,
+    /// The edited fillet's corner styles that styled no corner when it was last built, by their
+    /// indices in its corner styles (its result's warning place, decision 93): listed until the
+    /// preview names its own, kept in step as styles are replaced or removed.
+    pub(crate) corner_unused: Vec<usize>,
     /// The note (a message id) a click that the waiting pick field does not take leaves under
     /// the form: what that field is for (#10428).
     pub(crate) pick_refused: Option<&'static str>,
@@ -1510,6 +1518,8 @@ impl Dialog {
             had_keyboard_focus: false,
             restore_value_focus: false,
             awaiting_pick: false,
+            corner_repick: None,
+            corner_unused: Vec::new(),
             pick_refused: None,
             confirm: false,
             collapsed: false,
@@ -3151,6 +3161,26 @@ impl Dialog {
     /// ([`Dialog::face_snap`] of the same hits). A face place picked on or near a sketch point that
     /// lies on that face (a circle's centre) is taken at the point, as a points input picks it.
     pub(crate) fn candidate_on(&self, s: &Session, h: &Hit, snap: Option<&FaceSnap>) -> Option<Sel> {
+        // A Fillet corner style being replaced takes a corner of a body the fillet rounds and
+        // nothing else (decision 93).
+        if self.corner_repick.is_some() {
+            let rounded = |b: &str| {
+                let mut bodies = self
+                    .picked_edges
+                    .iter()
+                    .filter_map(|e| match e {
+                        Sel::Edge { body, .. } | Sel::Face { body, .. } => Some(body.as_str()),
+                        _ => None,
+                    })
+                    .peekable();
+                // With nothing picked yet any body's corner is taken.
+                bodies.peek().is_none() || bodies.any(|o| o == b)
+            };
+            return match h {
+                Hit::Vertex { body, point } if !body.is_empty() && rounded(body) => Some(Sel::Vertex { body: body.clone(), point: *point }),
+                _ => None,
+            };
+        }
         // A centreline of the Frame Member being made is picked for Remove Tube, never into an
         // input (`dialogs_frame::click_tube`).
         if matches!(h, Hit::Centreline { .. }) {
@@ -3523,12 +3553,17 @@ impl Dialog {
     /// closes it like any other. Only multi inputs that take several places (`places()`) count:
     /// single picks and ordinary multi selections are left for the next Esc, as everywhere else.
     /// True when it emptied something, which is how the two callers above let the press stop here.
+    /// A Fillet corner style waiting for its corner ([`Dialog::corner_repick`]) is let go the same way.
     pub(crate) fn cancel_pending_places(&mut self) -> bool {
         // the Weld panel's picked length or Instances to skip: back to the whole row (6d)
         if let Kind::Weld(state) = &mut self.kind
             && (state.panel.section_picked.is_some() || state.panel.skipping)
         {
             (state.panel.section_picked, state.panel.skipping) = (None, false);
+            return true;
+        }
+        // A Fillet corner style waiting for its corner gives up first (decision 93).
+        if self.corner_repick.take().is_some() {
             return true;
         }
         let mut cleared = false;
@@ -3545,10 +3580,33 @@ impl Dialog {
         cleared
     }
 
+    /// A corner picked for the Fillet corner style being replaced ([`Dialog::corner_repick`]):
+    /// the style keeps its place in the list and takes the corner as the view shows it, naming its
+    /// body, so the command takes it into that body's frame (decision 93). Anything else picked
+    /// meanwhile is ignored.
+    fn take_corner_repick(&mut self, sel: &Sel) -> bool {
+        let Some(i) = self.corner_repick else { return false };
+        if let Sel::Vertex { body, point } = sel
+            && let Some(o) =
+                self.extra.get_mut("corner_styles").and_then(Value::as_array_mut).and_then(|l| l.get_mut(i)).and_then(Value::as_object_mut)
+        {
+            o.insert("vertex".into(), json!([point.x, point.y, point.z]));
+            o.insert("body".into(), Value::String(body.clone()));
+            self.corner_repick = None;
+            self.corner_unused.retain(|j| *j != i);
+            self.error = None;
+            self.refused = None;
+        }
+        true
+    }
+
     /// A pick in the viewport (already accepted by the active input).
     pub fn pick(&mut self, s: &Session, sel: Sel) {
         self.drag_undo.picked();
         if transform_face::take_pivot(s, self, &sel) {
+            return;
+        }
+        if self.take_corner_repick(&sel) {
             return;
         }
         self.awaiting_pick = false;
@@ -5916,15 +5974,17 @@ pub(crate) fn selection_label(s: &Session, names: crate::prefs::OriginPlaneNames
         }
         Sel::Plane { name, .. } => names.label(name).to_string(),
         Sel::Axis { name, .. } | Sel::ConstructionPoint { name, .. } | Sel::Body { name } | Sel::JointOrigin { name } => name.clone(),
-        Sel::Face { body, index, .. } if axis => format!("{body} · face {index} axis"),
+        Sel::Face { body, index, .. } if axis => format!("{body} · face {} axis", solidcraft_values::numbering::shown(*index)),
         // Points picked on one face are told apart by where they are (#24384).
-        Sel::Face { body, index, point } if inp.places => format!("{body} · face {index} · {}", crate::snap_wake::label(*point)),
-        Sel::Face { body, index, .. } => format!("{body} · face {index}"),
+        Sel::Face { body, index, point } if inp.places => {
+            format!("{body} · face {} · {}", solidcraft_values::numbering::shown(*index), crate::snap_wake::label(*point))
+        }
+        Sel::Face { body, index, .. } => format!("{body} · face {}", solidcraft_values::numbering::shown(*index)),
         Sel::Edge { body, .. } if axis => format!("{body} · circle axis"),
         Sel::Edge { body, index, .. } if d.edge_is_centre(inp) && edge_circle(s, body, *index).is_some() => {
             format!("{body} · circle centre")
         }
-        Sel::Edge { body, index, .. } => format!("{body} · edge {index}"),
+        Sel::Edge { body, index, .. } => format!("{body} · edge {}", solidcraft_values::numbering::shown(*index)),
         // A point of the model: a vertex, a snapped centre or middle, or the centre a round edge
         // stands for. Where it is tells two picks on one body apart.
         Sel::Vertex { body, point } if !body.is_empty() => format!("{body} · {}", crate::snap_wake::label(*point)),
@@ -6999,6 +7059,15 @@ pub(crate) fn error_rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog
             let setback_in_field = d.extra.get("setbacks").is_none();
             let single_radius = !matches!(d.extra.get("type").and_then(Value::as_str), Some("variable" | "spline" | "two_distance"));
             let plain = if matches!(d.kind, Kind::Fillet { chamfer: false, .. }) { fillet_plain_error(&error, setback_in_field) } else { None };
+            // A corner style chosen for a corner it cannot build (decision 93): named, with its
+            // corner marked in the view, and Auto offered for that corner alone. Read from the
+            // refusal's place, never its words.
+            let corner = app
+                .preview
+                .error_location
+                .as_deref()
+                .filter(|_| matches!(d.kind, Kind::Fillet { chamfer: false, .. }) && app.preview.error.as_ref() == Some(&error))
+                .and_then(|l| l.corner.clone());
             let repair_operand = dialog_commands(app, d).ok().and_then(|c| {
                 let names = crate::refused_part::operands(app, &c, &d.items());
                 let world = crate::open_meshing::session_world(&app.session);
@@ -7010,12 +7079,13 @@ pub(crate) fn error_rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog
                 _ => None,
             };
             let msg = match &plain {
+                _ if corner.is_some() => corner.as_ref().map(|c| dense::corner_refusal_words(&app.session.doc, c)),
                 Some(FilletRefusal::Plain(words)) => Some(words.clone()),
                 Some(FilletRefusal::FitSize { .. }) => fit.as_ref().map(|size| tr!("ui.fillet_error_too_large_fit", size = size)),
                 Some(FilletRefusal::InField) => None,
                 None => Some(detail.clone()),
             };
-            let (mut apply_fit, mut copy, mut repair, mut report, mut show_where) = (false, false, false, false, false);
+            let (mut apply_fit, mut copy, mut repair, mut report, mut show_where, mut use_auto) = (false, false, false, false, false, false);
             let mut fields = Vec::new();
             if let Some(message) = &msg {
                 fields.push(Field::content("error", Content::Error(message)).with_help(&detail));
@@ -7025,6 +7095,13 @@ pub(crate) fn error_rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog
             if d.error.is_none() && app.preview.error_location.is_some() {
                 fields.push(Field::action("show_failure", tr!("ui.failure_show_where"), true, &mut show_where).target("dialog:show_failure"));
             }
+            if corner.is_some() {
+                fields.push(
+                    Field::action("use_auto_corner", tr!("ui.fillet_use_auto_corner"), true, &mut use_auto)
+                        .target("dialog:use_auto_corner")
+                        .with_help(tr!("ui.fillet_use_auto_corner_tip")),
+                );
+            }
             let fit_label = fit.as_ref().map(|size| tr!("ui.fillet_use_fit_size", size = size));
             if let Some(label) = fit_label.as_ref().filter(|_| single_radius) {
                 fields.push(
@@ -7033,14 +7110,14 @@ pub(crate) fn error_rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog
                         .with_help(tr!("ui.fillet_use_fit_size_tip")),
                 );
             }
-            if plain.is_some() {
+            if plain.is_some() || corner.is_some() {
                 fields.push(
                     Field::action("copy_details", tr!("ui.copy_details"), true, &mut copy)
                         .target("dialog:copy_details")
                         .with_help(tr!("ui.copy_details_tip")),
                 );
             }
-            if !matches!(plain, Some(FilletRefusal::InField)) {
+            if !matches!(plain, Some(FilletRefusal::InField)) && corner.is_none() {
                 if repair_operand.is_some() {
                     let enabled = solidcraft_engine_app::find_command(crate::refused_part::REPAIR).is_some_and(|c| c.info(&app.session).enabled);
                     fields.push(Field::action("repair_part", tr!("refused.repair"), enabled, &mut repair).target("dialog:repair_part"));
@@ -7056,6 +7133,17 @@ pub(crate) fn error_rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog
             }
             if report {
                 crate::issue_report::begin(app, ctx, Some(d), Some(&error));
+            }
+            // Auto for the refused corner: its own pick in the fillet's corner styles, which the
+            // preview builds again and OK saves (undone with the feature, as any edit of it).
+            if let Some(c) = corner.filter(|_| use_auto) {
+                dense::corner_set_auto(&mut d.extra, c.vertex, &c.picks);
+                d.error = None;
+                d.refused = None;
+                app.preview.error = None;
+                app.preview.error_location = None;
+                ctx.request_repaint();
+                return;
             }
             let apply_fit = fit.filter(|_| apply_fit);
             let run_repair = repair_operand.filter(|_| repair);
@@ -7078,8 +7166,10 @@ pub(crate) fn error_rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog
         // The refusal comes last in the dialog, under the fold when the fields fill it: only its
         // first line showed, or none, and no Create Issue (#8454). The dialog scrolls a new one
         // into view once: on OK at once, a preview's once no field is being typed in (so the
-        // field never moves away while it is typed in).
-        let typing = ui.ctx().memory(|m| m.focused().is_some());
+        // field never moves away while it is typed in). The value box on the canvas is not in the
+        // dialog, so scrolling never moves it: typing there does not hold the refusal back.
+        let on_canvas = |id: egui::Id| [egui::Id::unique("sc_canvas_value"), egui::Id::unique("sc_canvas_value2")].contains(&id);
+        let typing = ui.ctx().memory(|m| m.focused().is_some_and(|id| !on_canvas(id)));
         if reveal_refusal(d.error.as_ref() == Some(&error), typing, ui.data(|m| m.get_temp::<String>(shown_id)).as_deref(), &error) {
             // The remedy for an unknown name sits by its editor. Scrolling to the
             // bottom error instead can hide both the editor and its action on Enter. Edit Joint
@@ -13528,6 +13618,29 @@ fn stored_on(frames: &Option<Vec<(String, solidcraft_engine::doc::Mat)>>, body: 
     frames.as_ref().and_then(|f| f.iter().find(|(n, _)| n == body)).map(|(_, m)| solidcraft_engine::doc::apply_point(m, p)).unwrap_or(p)
 }
 
+/// The body a saved corner style at `p` (in its body's own frame) is on, among the bodies of the
+/// fillet's picked edges and faces: the one with a vertex nearest it, as the fillet's evaluation
+/// gives each body its corner styles. `None` with nothing placed (the point is shown as saved).
+fn corner_owner(s: &Session, frames: &Option<Vec<(String, solidcraft_engine::doc::Mat)>>, picked: &[Sel], p: Vec3) -> Option<String> {
+    frames.as_ref()?;
+    let mut bodies: Vec<&str> = picked
+        .iter()
+        .filter_map(|e| match e {
+            Sel::Edge { body, .. } | Sel::Face { body, .. } => Some(body.as_str()),
+            _ => None,
+        })
+        .collect();
+    bodies.dedup();
+    let world = s.world_state().ok()?;
+    let nearest = |b: &str| {
+        let shown = stored_on(frames, b, p);
+        world.body(b).map_or(f64::INFINITY, |mb| {
+            (0..mb.body.vertex_count()).filter_map(|i| mb.body.vertex_point(i)).map(|v| v.dist(shown)).fold(f64::INFINITY, f64::min)
+        })
+    };
+    bodies.into_iter().min_by(|a, b| nearest(a).total_cmp(&nearest(b))).map(str::to_string)
+}
+
 /// Body placements while filling a dialog from a feature (when anything is placed).
 fn stored_frames(s: &Session) -> Option<Vec<(String, solidcraft_engine::doc::Mat)>> {
     if !REFILL.with(std::cell::Cell::get) || POINT_SHOWN.with(std::cell::Cell::get) || !solidcraft_engine::frames::placed(s) {
@@ -14853,24 +14966,6 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
                     }
                 }
             }
-            // Corners with a style of their own are kept as saved, where the body is shown.
-            if let FeatureKind::Fillet { corner_styles, .. } = &f.kind
-                && !corner_styles.is_empty()
-            {
-                let frames = stored_frames(s);
-                let shown_on = d.picked_edges.iter().find_map(|e| match e {
-                    Sel::Edge { body, .. } => Some(body.clone()),
-                    _ => None,
-                });
-                let shown = |p: Vec3| shown_on.as_deref().map_or(p, |b| stored_on(&frames, b, p));
-                let named = |c: solidcraft_engine::doc::CornerStyle| match c {
-                    solidcraft_engine::doc::CornerStyle::Auto => "auto",
-                    solidcraft_engine::doc::CornerStyle::Setback => "setback",
-                    solidcraft_engine::doc::CornerStyle::RollingBall => "rolling_ball",
-                };
-                let saved = corner_styles.iter().map(|c| json!({"vertex": pt3(shown(c.vertex.0)), "corner": named(c.corner)}));
-                d.extra.insert("corner_styles".into(), Value::Array(saved.collect()));
-            }
             if let FeatureKind::Fillet { faces, .. } = &f.kind
                 && let Some(input) = d.inputs.first_mut()
             {
@@ -14885,6 +14980,29 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
                         input.items.push(sel);
                     }
                 }
+            }
+            // Corners with a style of their own are kept as saved, each where its own body is
+            // shown and naming that body, so OK takes it back into that body's frame unchanged,
+            // whatever the placements (decision 93). After the faces, so a fillet by faces has its body.
+            if let FeatureKind::Fillet { corner_styles, .. } = &f.kind
+                && !corner_styles.is_empty()
+            {
+                let frames = stored_frames(s);
+                let named = |c: solidcraft_engine::doc::CornerStyle| match c {
+                    solidcraft_engine::doc::CornerStyle::Auto => "auto",
+                    solidcraft_engine::doc::CornerStyle::Setback => "setback",
+                    solidcraft_engine::doc::CornerStyle::RollingBall => "rolling_ball",
+                };
+                let saved = corner_styles.iter().map(|c| {
+                    let owner = corner_owner(s, &frames, &d.picked_edges, c.vertex.0);
+                    let at = owner.as_deref().map_or(c.vertex.0, |b| stored_on(&frames, b, c.vertex.0));
+                    let mut v = json!({"vertex": pt3(at), "corner": named(c.corner)});
+                    if let (Some(b), Some(o)) = (owner, v.as_object_mut()) {
+                        o.insert("body".into(), Value::String(b));
+                    }
+                    v
+                });
+                d.extra.insert("corner_styles".into(), Value::Array(saved.collect()));
             }
             d.chain_applied = false;
             d

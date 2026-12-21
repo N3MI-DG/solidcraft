@@ -3050,6 +3050,72 @@ fn a_faces_own_edges_and_rims_keep_its_points() {
         assert!(matches!(h.app.viewport.woken.item, Some(Sel::Face { .. })) && woken_has(&h, corner), "{edge:?}: {:?}", h.app.viewport.woken);
     }
 }
+
+/// #35635: Move saves a turn of 45° about X and then 45° about Y as one turn about a slanted
+/// axis. It saved that turn's angle to four decimals ("62.7994 deg") and, once folded into the
+/// move made so far, its translation to six, so the cube turned short of the turns entered. Both
+/// ways of saving it, and reopening each, give the turns as composed here, to rounding.
+#[test]
+fn two_turns_save_and_reopen_as_the_turns_entered() {
+    let mut h = crate::scenario::Harness::new();
+    h.app.run("solid.box", json!({"length": 20, "width": 20, "height": 20})).unwrap();
+    h.app.start("solid.move");
+    {
+        let d = h.app.dialog.as_mut().unwrap();
+        d.inputs[0].items = vec![Sel::Body { name: "Body1".into() }];
+        if let Kind::Move { rx, ry, .. } = &mut d.kind {
+            (*rx, *ry) = ("45 deg".into(), "45 deg".into());
+        }
+    }
+    h.settle();
+    let d = h.app.dialog.clone().unwrap();
+    // The Free Move angles, composed into one turn about the cube's centre.
+    let typed = params(&h.app, &d).unwrap();
+    assert_eq!(typed["origin"], json!(["10 mm", "10 mm", "10 mm"]), "{typed}");
+    // Switching to Translate folds the turns into the move made so far (`chain`), saved as a
+    // turn about the world origin and the translation that puts the centre back.
+    let mut folded = d.clone();
+    switch_type(&h.app, &mut folded, TRANSLATE);
+    let folded = params(&h.app, &folded).unwrap();
+    assert_eq!(folded["origin"], json!(["0 mm", "0 mm", "0 mm"]), "{folded}");
+    for p in [typed, folded] {
+        assert_the_two_turns(&h.app, &p);
+        let id = h.app.run("solid.move", p.clone()).unwrap()["feature"].as_u64().unwrap();
+        let d = crate::dialogs::for_feature(&h.app, id, None).unwrap();
+        let reopened = params(&h.app, &d).unwrap();
+        assert_the_two_turns(&h.app, &reopened);
+    }
+}
+
+/// Assert that solid.move parameters `p` turn the 20 mm cube 45° about X and then 45° about Y
+/// about its centre, and save the angle of that turn, to rounding (#35635).
+fn assert_the_two_turns(app: &SolveApp, p: &Value) {
+    let q = std::f64::consts::FRAC_PI_4;
+    let want = gizmo::mul(&gizmo::rotation(Vec3::Y, q), &gizmo::rotation(Vec3::X, q));
+    // Its trace is 2 cos 45° + cos² 45° = √2 + 1/2, so it turns by acos((√2 - 1/2) / 2):
+    // 62.79942961983808°.
+    let angle = ((2_f64.sqrt() - 0.5) / 2.0).det_acos().to_degrees();
+    assert!((angle - 62.79942961983808).abs() < 1e-12, "{angle}");
+    let saved = p["angle"].as_str().map(|a| ang(app, a).unwrap().to_degrees());
+    assert!(saved.is_some_and(|a| (a - angle).abs() < 1e-12), "saved {saved:?}, the turn is {angle}°: {p}");
+    let m = transform(app, p).unwrap();
+    for (got, want) in rows_of(&m).iter().flatten().zip(want.iter().flatten()) {
+        assert!((got - want).abs() < 1e-12, "{:?} != {want:?}: {p}", rows_of(&m));
+    }
+    let centre = Vec3::new(10.0, 10.0, 10.0);
+    let turn = |v: Vec3| {
+        Vec3::new(
+            want[0][0] * v.x + want[0][1] * v.y + want[0][2] * v.z,
+            want[1][0] * v.x + want[1][1] * v.y + want[1][2] * v.z,
+            want[2][0] * v.x + want[2][1] * v.y + want[2][2] * v.z,
+        )
+    };
+    for corner in [Vec3::ZERO, Vec3::new(20.0, 0.0, 0.0), Vec3::new(20.0, 20.0, 20.0)] {
+        let at = centre + turn(corner - centre);
+        assert!(apply_point(&m, corner).dist(at) < 1e-12, "corner {corner:?} goes to {:?}, not {at:?}: {p}", apply_point(&m, corner));
+    }
+}
+
 /// A Free Move that turns the bodies turns them about the bodies' own centre and saves that
 /// pivot, so the X/Y/Z distances it shows are the ones the feature stores, and the edit shows
 /// them again (#10656).
@@ -3859,6 +3925,10 @@ fn point_to_point_copies_to_each_to_point() {
 
 /// #24384: three clicks on one face are three To points, and the list shows each as its own row,
 /// told apart by where it is; taking one row out leaves the other two.
+///
+/// Test change (port, behaviour decision 98, APP-1): main's row read "Body1 · face 0 · ..." for the
+/// pick on face index 0. A row names the face by its number counted from 1, as Select Other's
+/// "Face 1" does for the same face, so the face at index 0 is "face 1"; the pick's data keeps index 0.
 #[test]
 fn the_to_list_shows_each_point_picked_on_one_face() {
     let mut s = solidcraft_engine_app::session();
@@ -3876,7 +3946,7 @@ fn the_to_list_shows_each_point_picked_on_one_face() {
     assert_eq!(rows, vec![on_face(5.0, 5.0), on_face(10.0, 5.0), on_face(15.0, 15.0)], "a row for each point, not one for the face");
     let names = app.preferences.origin_plane_names;
     let labels: Vec<String> = rows.iter().map(|r| crate::dialogs::selection_label(&app.session, names, &d, &d.inputs[2], r)).collect();
-    assert_eq!(labels[1], "Body1 · face 0 · (10.00, 5.00, 20.00) mm", "a row says where its point is");
+    assert_eq!(labels[1], "Body1 · face 1 · (10.00, 5.00, 20.00) mm", "a row says where its point is");
     assert!(labels[0] != labels[1] && labels[1] != labels[2], "the rows can be told apart: {labels:?}");
     d.remove_listed(&app.session, 2, 1, &rows[1]);
     assert_eq!(d.inputs[2].items, vec![on_face(5.0, 5.0), on_face(15.0, 15.0)], "only that row's point goes");
