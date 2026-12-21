@@ -47,10 +47,10 @@ pub struct Crossing {
 }
 
 impl std::fmt::Display for Crossing {
+    /// The two faces; the point is the value's data (`at`), never its words (failure locations).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let index = |i: Option<usize>| i.map_or_else(|| "?".to_owned(), |i| i.to_string());
-        let [x, y, z] = self.at;
-        write!(f, "face {} runs through face {} at ({x:.6}, {y:.6}, {z:.6})", index(self.other), index(self.face))
+        write!(f, "face {} runs through face {}", index(self.other), index(self.face))
     }
 }
 

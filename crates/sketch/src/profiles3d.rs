@@ -148,7 +148,7 @@ pub fn find_planar_3d_profiles(sk: &Sketch, plane: Plane) -> Vec<Profile3D> {
             && w.pts.len() >= 2
             && w.pts.iter().all(|p| p.is_finite())
             && edges.len() + w.pts.len() <= MAX_EDGES
-            && solidcraft_math::arc_plane::samples_span_arc(first, last, arc.start, arc.end, MERGE_TOL)
+            && solidcraft_kernel::arc_plane::samples_span_arc(first, last, arc.start, arc.end, MERGE_TOL)
         {
             arcs.push((w.id.as_str(), arc, nodes.add(first), nodes.add(last)));
         }
@@ -195,7 +195,7 @@ pub fn find_planar_3d_profiles(sk: &Sketch, plane: Plane) -> Vec<Profile3D> {
             .filter(|&&(id, _, a, b)| a != b && edges_on.iter().any(|e| e.id == id))
             .filter_map(|&(id, arc, a, b)| {
                 let against =
-                    solidcraft_math::arc_plane::arc_sense_in_plane(arc.center, arc.normal, arc.radius, cand.n, cand.off, MERGE_TOL, ARC_PLANE_DEG)?;
+                    solidcraft_kernel::arc_plane::arc_sense_in_plane(arc.center, arc.normal, arc.radius, cand.n, cand.off, MERGE_TOL, ARC_PLANE_DEG)?;
                 Some((id, arc, a, b, against))
             })
             .collect();

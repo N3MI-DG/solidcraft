@@ -2391,7 +2391,7 @@ fn picture_of<'a>(meshes: impl IntoIterator<Item = &'a egui::Mesh>, origin: [i32
 }
 
 /// [`picture_of`], and how many pixel centres it tested. Which pixels each triangle covers, and its
-/// corners' weights there, are [`solidcraft_math::raster::cover_triangle`]'s: a long diagonal line costs
+/// corners' weights there, are [`solidcraft_kernel::raster::cover_triangle`]'s: a long diagonal line costs
 /// about its length, not its width times its height (#30733).
 fn picture_counted<'a>(meshes: impl IntoIterator<Item = &'a egui::Mesh>, origin: [i32; 2], size: [usize; 2], ppp: f32) -> (Vec<Color32>, usize) {
     let [width, height] = size;
@@ -2407,7 +2407,7 @@ fn picture_counted<'a>(meshes: impl IntoIterator<Item = &'a egui::Mesh>, origin:
             let corner = |n: u32| mesh.vertices.get(n as usize);
             let (Some(a), Some(b), Some(c)) = (corner(i), corner(j), corner(k)) else { continue };
             let colours = [rgba(a.color), rgba(b.color), rgba(c.color)];
-            tested += solidcraft_math::raster::cover_triangle([place(a), place(b), place(c)], width, height, |x, y, [wa, wb, wc], area| {
+            tested += solidcraft_kernel::raster::cover_triangle([place(a), place(b), place(c)], width, height, |x, y, [wa, wb, wc], area| {
                 // The corners' premultiplied colours mixed by their weights, laid "over" the pixel.
                 let src: [f32; 4] = std::array::from_fn(|i| (wa * colours[0][i] + wb * colours[1][i] + wc * colours[2][i]) / area / 255.0);
                 let Some(pixel) = pixels.get_mut(y * width + x) else { return };

@@ -8,8 +8,6 @@
 crates/doc/src/drawing/dimension.rs:Picker::placed solidcraft_kernel::hlr::hidden_lines_within, Body::edge_curve | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/doc/src/eval.rs:face_plane Body::closest_to_point (scx_bodyq::closest_to_point) | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/doc/src/eval.rs:face_samples scx_brep::Face::inner_point | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
-crates/doc/src/eval.rs:faces_near Body::faces_within + Body::face_normal_at | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
-crates/doc/src/eval.rs:nearest_object_face Body::faces_within | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/doc/src/eval.rs:off_the_ends solidcraft_kernel::curvature_comb::edge_middle, route::points::edge_end | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/doc/src/eval.rs:tangent_face_chain solidcraft_kernel::tangent_face_chain_of_faces | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/doc/src/eval.rs:trim_to_body solidcraft_kernel::levels_along / solidcraft_kernel::bodies_touch | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
@@ -36,7 +34,6 @@ crates/doc/src/project3d.rs:tris scx_bodyq::project_curve_onto_body / Body::face
 crates/engine/src/cmd/component_clone.rs:build_to Body::classify_points, solidcraft_kernel::point_closest | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/engine/src/cmd/component_clone.rs:mesh_distance Body::classify_points, solidcraft_kernel::point_closest | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/engine/src/cmd/features.rs:edge_points Body::nearest_edge, solidcraft_kernel::continuity | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
-crates/engine/src/cmd/features_more.rs:emboss Body::faces_within / nearest_face | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/kernel/src/body.rs:ContactMeshes::meets Body::meets → distance::meets_within (scx_bodyq::contact) | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/kernel/src/shell_groups.rs:meshes_meet Body::meets → distance::meets_within (scx_bodyq::contact) | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4
 crates/kernel/src/surface_trim.rs:cut_by Port's splitface::split_any + boundary_edges / edge_middle + ToolSide::at (main's face_meet) | kept: conversion owed, seeded 2026-12-18 from audit c13 area 4

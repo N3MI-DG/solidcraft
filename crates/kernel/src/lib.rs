@@ -25,6 +25,8 @@ pub const FOLDED_SWEEP: &str = "the swept body folds through itself where the pa
 /// catalog translates it by these words (`diagnostic.boolean_pole_between_faces`).
 pub const POLE_BETWEEN_FACES: &str = "a sphere's pole lies between two faces of the other body and almost touches one of them, closer than the model's resolution; move one body a little so the pole clearly touches that face or clearly clears it";
 mod arc_fit;
+/// main's cad-geom `arc_plane` (#33073: a planar 3D-sketch loop keeps its exact arcs), app maths.
+pub mod arc_plane;
 pub mod assemble;
 pub mod bead;
 pub use arc_fit::fit_arcs;
@@ -190,6 +192,8 @@ mod prism_curve;
 mod prism_measure;
 pub mod profile;
 pub mod provenance;
+/// main's cad-geom `raster` (#33455: a drawing drag's picture painted on the CPU as a GPU paints it), app maths.
+pub mod raster;
 mod ray_pick;
 pub mod record;
 mod repair;

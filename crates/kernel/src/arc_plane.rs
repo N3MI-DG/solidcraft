@@ -3,8 +3,8 @@
 
 use solidcraft_values::Vec3;
 
-use crate::vec_geom::Vec3Geom;
-use crate::vector::{EFF_ZERO_SQ, parallel_sense};
+use solidcraft_math::vec_geom::Vec3Geom;
+use solidcraft_math::vector::{EFF_ZERO_SQ, parallel_sense};
 
 /// Whether a polyline from `first` to `last` runs from the arc's `start` to its `end`: each end
 /// within `tol` of the arc's.
