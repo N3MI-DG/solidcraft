@@ -1210,7 +1210,7 @@ mod tests {
     /// (`SplitTool::Face`), alone as a one-face sheet's is, and the last stage continues it so.
     #[test]
     fn a_solids_face_that_ends_inside_the_body_splits_with_its_surface_continued() {
-        use solidcore_record::{Loop2, Region2};
+        use solidcraft_values::{Loop2, Region2};
         let p = Vec2::new;
         let segs = vec![
             Seg2::Cubic { p0: p(-3.0, 5.0), p1: p(-1.0, 5.0), p2: p(1.0, 4.0), p3: p(3.0, 4.0) },

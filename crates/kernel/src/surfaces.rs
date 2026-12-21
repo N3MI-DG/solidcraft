@@ -913,7 +913,7 @@ pub fn emboss_slab_under(
 }
 
 /// The faces of edge `e`'s uses in `sewn`, one per use.
-fn use_faces(sewn: &Body, e: usize) -> Vec<usize> {
+pub(crate) fn use_faces(sewn: &Body, e: usize) -> Vec<usize> {
     sewn.topology().edge_uses(e).into_iter().flatten().map(|u| u.face as usize).collect()
 }
 

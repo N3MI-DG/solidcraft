@@ -1810,14 +1810,13 @@ mod tests {
         let joined = stitch(&[&ts, &tw], 1e-5).unwrap();
         assert!(rel(area(&joined), area(&ts) + 4593.75) < 1e-6, "{}", area(&joined));
         assert!(joined.is_surface());
-        let shared: f64 = joined
-            .record()
-            .edges
-            .iter()
-            .filter(|e| e.uses.len() == 2)
+        // Each edge with two uses, its chord (the run is straight): the record's edges read from
+        // the port's exact edges (translation, no expected value changed).
+        let shared: f64 = (0..joined.edge_count())
+            .filter(|&e| crate::surfaces::use_faces(&joined, e).len() == 2)
             .filter_map(|e| {
-                let c = ExactCurve::read(e.parameters()).ok()?;
-                Some((c.point(e.interval[0])? - c.point(e.interval[1])?).len())
+                let (c, [t0, t1]) = joined.edge_exact(e)?;
+                Some(c.point(t0).distance(c.point(t1)))
             })
             .sum();
         assert!((shared - 120.0).abs() < 1e-5, "{shared}");
