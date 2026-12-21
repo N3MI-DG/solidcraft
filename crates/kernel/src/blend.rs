@@ -2415,20 +2415,25 @@ mod tests {
         crate::failure::last().and_then(|c| c.row)
     }
 
-    /// The chamfer `d` of the boss's base edge on the rounded plate, each foot the straight
-    /// distance `d` from the edge: `d` along the plate's front face (the plane y = -10.5) and the
-    /// chord `d` round the boss's circle. Its contact on the plane `p` and on the boss's circle `q` (in xy), and the
-    /// area of its section between the plane, the chamfer's line from `p` to `q` and the circle.
+    /// The chamfer `d` of the boss's base edge on the rounded plate, each foot `d` along its
+    /// face's section square to the edge (Brett's ruling D59, scx PF5783): `d` along the plate's
+    /// front face (the plane y = -10.5) and the arc `d` round the boss's circle. Its contact on
+    /// the plane `p` and on the boss's circle `q` (in xy), and the area of its section between the
+    /// plane, the chamfer's line from `p` to `q` and the circle.
     fn boss_chamfer_section(d: f64) -> ((f64, f64), (f64, f64), f64) {
         boss_chamfer_sides_section(d, d)
     }
 
     /// [`boss_chamfer_section`] of the two-distance chamfer `plate` along the plate's front face
     /// and `boss` on the boss's circle: the foot on the plane is `plate` from the edge along it,
-    /// the foot on the circle the chord `boss` from the edge, a turn of `2 asin(boss / 2 radius)`.
+    /// the foot on the circle the arc `boss` from the edge round it, a turn of `boss / radius`.
+    /// Test change (PF5783, Brett's ruling D59): the foot on the circle was the chord `boss` from
+    /// the edge, a turn of `2 asin(boss / 2 radius)`, the pin's law. The section is exact in
+    /// either law (a triangle less the circle's segment), so every test below re-derives its
+    /// volume from the new turn; on the plane the two laws are one.
     fn boss_chamfer_sides_section(plate: f64, boss: f64) -> ((f64, f64), (f64, f64), f64) {
         let radius = 12.90348790056394_f64;
-        boss_section_by_turn(plate, 2.0 * (boss / (2.0 * radius)).det_asin())
+        boss_section_by_turn(plate, boss / radius)
     }
 
     /// The section of the chamfer with `plate` along the plane and the circle's foot a `turn` (radians) from the edge.
@@ -2469,6 +2474,10 @@ mod tests {
     /// Carried on, the chamfer's contact line on the plate ends on the arc, its top edge meets
     /// the corner at x 32.5, and its material is its section over the boss's 24 mm less the
     /// sliver past the arc (under 0.01 mm³ here). One shell.
+    /// Test change (PF5783, Brett's ruling D59): the foot on the boss is 5.75 round its circle,
+    /// not the chord 5.75 ([`boss_chamfer_sides_section`]): the full section over the 24 mm is
+    /// 363.706115 mm³, 366.274015 with the chord. The plate's foot (x 32.547) is the same in
+    /// either law.
     #[test]
     fn a_concave_chamfer_runs_on_past_where_its_face_turns_into_a_round() {
         let body = boss_on_rounded_plate();
@@ -2490,6 +2499,9 @@ mod tests {
     /// plain: carrying the face on does not run and the body is the plain one, its material the section.
     /// Test change: 7 fitted only under solidcore's wedge offsets; measured as the straight
     /// distance from the edge (main's 23047a0068, scx's PF2094), the face ends 5.7031 from it.
+    /// Test change (PF5783, Brett's ruling D59): the foot on the boss is 5.7 round its circle,
+    /// not the chord 5.7 ([`boss_chamfer_sides_section`]): the section over the 24 mm adds
+    /// 357.666322 mm³, 360.153319 with the chord.
     #[test]
     fn a_concave_chamfer_that_fits_its_face_is_the_plain_chamfer() {
         let body = boss_on_rounded_plate();
@@ -2523,6 +2535,9 @@ mod tests {
 
     /// Just past the largest chamfer that fits (5.70, the plate's face ending 5.7031 from the edge), the old kernel fails it as an operation instead of
     /// sizing it; carried on it builds, and the chamfer grows with its distance through there.
+    /// Test change (PF5783, Brett's ruling D59): each foot on the boss is `d` round its circle,
+    /// not the chord `d` ([`boss_chamfer_sides_section`]); the plate's foot, which is what reaches
+    /// past the face, is the same in either law.
     #[test]
     fn a_concave_chamfer_just_past_its_face_builds() {
         let body = boss_on_rounded_plate();
@@ -2797,16 +2812,21 @@ mod tests {
     }
 
     /// The boss curves away behind the line of its base edge: its circle is back at the edge's x
-    /// (26.797) 7.08 in front of the plate, the chord 7.08 from the edge. A chamfer whose contact
-    /// on the boss lies past there (equal distances from 7.08 on) stands over the boss there, not
-    /// over the plate's face, and is whole there all the same: chamfered 13, 14 and 14.5 its
-    /// material is its section over the boss's 24 mm less the part past the corner's arc, its
-    /// contact line on the boss runs the boss's height, and it is one face. (From 14.91 on, the
-    /// line from the foot on the plate to the foot on the boss meets the boss before its foot, and
-    /// the section is no longer the triangle less the boss's segment.)
+    /// (26.797) 7.08 in front of the plate, 7.168 round the circle from the edge (a turn of
+    /// 0.55554 rad; the chord 7.08). A chamfer whose contact on the boss lies past there (equal
+    /// distances from 7.168 on) stands over the boss there, not over the plate's face, and is
+    /// whole there all the same: chamfered 13, 14 and 14.5 its material is its section over the
+    /// boss's 24 mm less the part past the corner's arc, its contact line on the boss runs the
+    /// boss's height, and it is one face. (From 16.31 on, the line from the foot on the plate to
+    /// the foot on the boss meets the boss before its foot, and the section is no longer the
+    /// triangle less the boss's segment.)
     /// Test change: one face from the edge alone, not two: scx bfe147b99 extends the boss's bottom
     /// face over the end triangle at z -24, as solidcore did (a probe of 5.7 at 45° on this boss:
     /// the bottom face's origins are [Face 8, Edge 18], 14 faces in all, volume unchanged).
+    /// Test change (PF5783, Brett's ruling D59): each foot on the boss is `d` round its circle,
+    /// not the chord `d` ([`boss_chamfer_sides_section`]), so the thresholds above moved from the
+    /// chord's 7.08 and 14.91, and the material from 1588.333, 1770.344 and 1857.314 mm³ to
+    /// 1564.450, 1750.046 and 1841.280 (each less the part past the corner's arc).
     #[test]
     fn a_concave_chamfer_is_whole_where_it_stands_over_the_boss() {
         let body = boss_on_rounded_plate();
@@ -3023,6 +3043,9 @@ mod tests {
     /// and the body is the plain chamfer, its material the section with the first distance along
     /// the plate. The face found to be first is the one the plain chamfer takes: the chamfer asked along its
     /// normal is that same body (with the other face's normal it would be the other chamfer).
+    /// Test change (PF5783, Brett's ruling D59): the distance on the boss is round its circle, not
+    /// its chord ([`boss_chamfer_sides_section`]): 3 and 5 adds 159.015237 mm³ (159.786161 with
+    /// the chord), 5 and 3 173.083541 (173.462633).
     #[test]
     fn a_two_sided_chamfer_that_fits_its_face_is_the_plain_chamfer() {
         let body = boss_on_rounded_plate();
@@ -3059,6 +3082,10 @@ mod tests {
     /// at x 32.5, its contact on the boss is where the second distance puts it, and its material
     /// is its section over the boss's 24 mm less the part past the arc. One shell, within the
     /// body's box.
+    /// Test change (PF5783, Brett's ruling D59): the second distance is round the boss's circle,
+    /// not its chord ([`boss_chamfer_sides_section`]); the first, along the plate, is the same in
+    /// either law. 9 and 10 adds 896.136281 mm³ (909.313013 with the chord), 10 and 9 944.560580
+    /// (958.520879), 8 and 4 369.674915 (371.108341).
     #[test]
     fn a_two_distance_chamfer_runs_on_past_where_its_face_turns_into_a_round() {
         let body = boss_on_rounded_plate();
@@ -3093,6 +3120,9 @@ mod tests {
     /// decides which face takes the first distance: 9 and 10 along the plate's normal is 9 along
     /// the plate, and along the boss's normal at the edge (from the boss's axis to the edge) it
     /// is 9 along the boss, the chamfer of 10 and 9.
+    /// Test change (PF5783, Brett's ruling D59): the distance on the boss is round its circle, not
+    /// its chord ([`boss_chamfer_sides_section`]): 896.136281 and 944.560580 mm³, 909.313013 and
+    /// 958.520879 with the chord.
     #[test]
     fn a_carried_on_two_distance_chamfer_has_its_first_distance_along_the_normal_asked() {
         let body = boss_on_rounded_plate();
@@ -3150,6 +3180,9 @@ mod tests {
     /// (its contact at x 32.497, the face ending 5.7031 from the edge) and is the plain body; 5.72
     /// the old kernel fails as an operation and 5.75 it refuses as too large. Carried on they build, and the chamfer grows with its first distance
     /// through there, its material the section less the part past the arc.
+    /// Test change (PF5783, Brett's ruling D59): the 5 on the boss is round its circle, not its
+    /// chord ([`boss_chamfer_sides_section`]); only the plate's foot reaches past the face, and it
+    /// is the same in either law.
     #[test]
     fn a_two_distance_chamfer_just_past_its_face_builds() {
         let body = boss_on_rounded_plate();
@@ -3182,6 +3215,10 @@ mod tests {
     /// Test change: one face from the edge alone, not two: scx bfe147b99 extends the boss's bottom
     /// face over the end triangle at z -24, as solidcore did (a probe of 5.7 at 45° on this boss:
     /// the bottom face's origins are [Face 8, Edge 18], 14 faces in all, volume unchanged).
+    /// Test change (PF5783, Brett's ruling D59): the second distance is round the boss's circle,
+    /// not its chord ([`boss_chamfer_sides_section`]): 5.5 and 12 adds 493.931847 mm³ (487.724221
+    /// with the chord, in which its line also meets the boss before its foot), and 6 and 12's line
+    /// meets the boss first at t = 0.945 (0.883 with the chord).
     #[test]
     fn a_two_distance_chamfer_is_whole_where_it_stands_over_the_boss() {
         let body = boss_on_rounded_plate();
@@ -3206,8 +3243,8 @@ mod tests {
         assert!(chamfer_sides(&body, &[BOSS_EDGE], 5.5, ChamferSide::Distance(12.0), false).is_ok(), "the old kernel builds 5.5 and 12");
         let fits = added(5.5, 12.0);
         // 6 and 12 the old kernel refuses as too large (its foot on the plate is past the face's 5.7031).
-        // Carried on it builds, and its line from the foot on the plate to the chord 12 round the
-        // boss meets the boss first at t = 0.883 of the way: what it adds is the triangle of the
+        // Carried on it builds, and its line from the foot on the plate to the foot 12 round the
+        // boss meets the boss first at t = 0.945 of the way: what it adds is the triangle of the
         // edge, the foot on the plate and that meeting, less the boss's segment up to it (the boss
         // is kept whole), over the 24 mm less the part past the corner's arc. 5.5 and 12, whose
         // line also meets the boss first, the old kernel builds to its feet instead, taking off the sliver
@@ -3421,6 +3458,8 @@ mod tests {
     /// Test change: 6 along the plate fitted only under solidcore's wedge offsets (contact x 28.35);
     /// measured as the straight distance (main's 23047a0068, scx's PF2094) its contact is at
     /// x 32.797, past the face's end at 32.5, so the first distance is 5.
+    /// Test change (PF5783, Brett's ruling D59): the 12 on the boss is round its circle, not its
+    /// chord ([`boss_chamfer_sides_section`]): 425.711845 mm³, 417.244357 with the chord.
     #[test]
     fn a_two_sided_chamfer_that_is_not_carried_on_is_the_plain_chamfer() {
         let body = boss_on_rounded_plate();

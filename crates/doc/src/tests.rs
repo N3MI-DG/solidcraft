@@ -10193,25 +10193,29 @@ fn knife_chamfer_doc(d: f64, measure: crate::ChamferMeasure) -> Document {
 /// too; the scx coordinator ruled to re-expect it, not drop it. Derived in closed form from the
 /// part, independently of the kernel. In the section square to the edge the body is between the
 /// back face y = 0 and the wall, the circle of radius R about (TIP, -R) touching y = 0 at the tip
-/// T = (TIP, 0). Each distance is the straight line from the edge to its foot on its face
-/// (`ChamferMeasure::Exact`): on the back face P = (TIP - d, 0); on the wall the point W whose
-/// chord from T is d, at the angle `phi = 2 asin(d / 2R)` round the wall from T, so W sits
-/// `R (1 - cos phi) = d^2 / 2R` below the back face. The chamfer takes the triangle P T W (base d,
-/// height `d^2 / 2R`: `d^3 / 4R`) less the wall's segment over the chord T W,
-/// `R^2 / 2 (phi - sin phi)`, which is on the triangle's side of the chord, over the height 10:
-/// 9590.759395 at 2 and 9581.494716 at 5, of the plate's 9591.394099 (`10 (TIP R - pi R^2 / 4)`).
-/// The wall within the plate is a quarter circle, so its farthest point is `R sqrt 2 = 29.70`
-/// from the tip: at 100 the wall has no foot and the chamfer is refused, saved before or new. The
-/// tolerance stays the new chamfer's 1e-8: plane and cylinder faces, measured as exactly. The
-/// name is main's, kept so the test is followed across merges.
+/// T = (TIP, 0). Each distance runs along its face's section from the edge to its foot (Brett's
+/// ruling D59): on the back face P = (TIP - d, 0); on the wall the point W `d` round the wall
+/// from T, at the angle `phi = d / R`, so W sits `R (1 - cos phi)` below the back face. The
+/// chamfer takes the triangle P T W (base d, height `R (1 - cos phi)`) less the wall's segment
+/// over the chord T W, `R^2 / 2 (phi - sin phi)`, which is on the triangle's side of the chord,
+/// over the height 10: 9590.759754 at 2 and 9581.529590 at 5, of the plate's 9591.394099
+/// (`10 (TIP R - pi R^2 / 4)`). The wall within the plate is a quarter circle, `pi R / 2 =
+/// 32.99` round from the tip, meeting the front face square: at 100 the wall has no foot and the
+/// chamfer is refused, saved before or new. The tolerance stays the new chamfer's 1e-8: plane and
+/// cylinder faces, measured as exactly. The name is main's, kept so the test is followed across
+/// merges.
+///
+/// Test change (PF5783, Brett's ruling D59): the wall's foot was the straight line d from the
+/// edge (`phi = 2 asin(d / 2R)`, height `d^2 / 2R`), which gave 9590.759395 at 2 and
+/// 9581.494716 at 5, and the wall's end `R sqrt 2 = 29.70` from the tip.
 #[test]
 fn a_knife_chamfer_saved_before_rebuilds_by_the_ball() {
     const R: f64 = 21.0;
     const TIP: f64 = 62.0 + 1.0 / 6.0;
     let before = 10.0 * (TIP * R - std::f64::consts::PI * R * R / 4.0);
     let along = |d: f64| {
-        let phi = 2.0 * (d / (2.0 * R)).det_asin();
-        before - (d * d * d / (4.0 * R) - 0.5 * R * R * (phi - phi.det_sin())) * 10.0
+        let phi = d / R;
+        before - (0.5 * d * R * (1.0 - phi.det_cos()) - 0.5 * R * R * (phi - phi.det_sin())) * 10.0
     };
     for d in [2.0, 5.0, 100.0] {
         // saved before: the same design's JSON without `measure`
@@ -10230,7 +10234,7 @@ fn a_knife_chamfer_saved_before_rebuilds_by_the_ball() {
         for (which, doc) in [("saved before", saved), ("new", knife_chamfer_doc(d, crate::ChamferMeasure::NEW))] {
             let mut m = Model::new();
             m.evaluate(&doc);
-            if d < R * std::f64::consts::SQRT_2 {
+            if d < R * std::f64::consts::FRAC_PI_2 {
                 no_errors(&m);
                 let v = measure(&m.state().bodies[0].body).unwrap().volume;
                 assert!(rel(v, along(d)) < 1e-8, "d {d}, {which}: along the faces {v}, not {}", along(d));
