@@ -206,6 +206,13 @@ pub struct ModelBody {
     /// For a piece a cut or intersect split off a body (past its first, which keeps the body's
     /// name): that body's name, so the piece can take its material and look.
     pub split_from: Option<String>,
+    /// The bodies this one was split off, oldest first, by the names they had then
+    /// ([`named_pieces_of`]): a piece of `Body1` lists `Body1`, a piece split off that piece lists
+    /// both. Unlike `split_from` it stays through later features that change the body, and a
+    /// rename of one of them follows into it, so an attachment to a face of a body finds the face's
+    /// pieces on every body split off it, by lineage, never by a `Body1 (1)` name
+    /// (decision 94, [`crate::Document::anchored_pieces`]).
+    pub split_ancestry: Vec<String>,
     /// Material a cut that keeps what it removes took from a body (`Feature::keep_removed`,
     /// #29393): its name is stored in its feature's `kept_names`, not in its `body_names`.
     pub kept_removed: bool,
@@ -509,6 +516,7 @@ impl ModelBody {
             component: 0,
             transferred: false,
             split_from: None,
+            split_ancestry: Vec::new(),
             kept_removed: false,
             imported: None,
             envelope: false,
@@ -5623,6 +5631,8 @@ fn same_import_but_text(a: &Feature, b: &Feature) -> bool {
         face_names,
         plain_face_names,
         participants,
+        whole_targets,
+        whole_faces,
         shell_piece_order,
         kernel_piece_order,
         least_face_piece_order,
@@ -5660,6 +5670,8 @@ fn same_import_but_text(a: &Feature, b: &Feature) -> bool {
         && *face_names == b.face_names
         && *plain_face_names == b.plain_face_names
         && *participants == b.participants
+        && *whole_targets == b.whole_targets
+        && *whole_faces == b.whole_faces
         && *shell_piece_order == b.shell_piece_order
         && *kernel_piece_order == b.kernel_piece_order
         && *least_face_piece_order == b.least_face_piece_order
@@ -7667,6 +7679,10 @@ impl Feature {
         // A fillet or chamfer finds its edges by name on its own body alone; a thread or a
         // body-scoped face feature may name faces on its target bodies alone.
         if (!scoped_faces && !no_face_names(self)) || (!blend && !no_edge_names(self)) {
+            return None;
+        }
+        // A face picked whole reads every body of its split family (decision 94).
+        if !self.whole_faces.is_empty() && st.bodies.iter().any(|b| !b.split_ancestry.is_empty()) {
             return None;
         }
         // An import reads only the file or records it holds and nothing of the model's geometry,
@@ -12852,7 +12868,10 @@ impl Model {
                 let location = match (&cached, &error) {
                     (Some(c), Some(_)) => c.location.clone(),
                     (None, Some(_)) => failure_location,
-                    (_, None) if warning.is_some() => crate::failure_location::of_warning(),
+                    // A result reused keeps its warning's place as it keeps the warning: nothing
+                    // ran to say it again (an unused corner pick's index, decision 93).
+                    (Some(c), None) if warning.is_some() => c.location.clone(),
+                    (None, None) if warning.is_some() => crate::failure_location::of_warning(),
                     (_, None) => None,
                 };
                 let lost_projections = lost_projections.filter(|_| error.is_some());
@@ -13609,6 +13628,10 @@ impl Model {
                     for b in st.bodies.iter_mut().filter(|b| b.name == old) {
                         b.name = new.to_string();
                         b.names = b.names.renamed(old, new);
+                    }
+                    // The pieces split off it name it by its new name (decision 94).
+                    for name in st.bodies.iter_mut().flat_map(|b| b.split_ancestry.iter_mut()).filter(|n| n.as_str() == old) {
+                        *name = new.to_string();
                     }
                     for t in st.threads.iter_mut().chain(st.modelled_threads.values_mut().flatten()).filter(|t| t.body == old) {
                         t.body = new.to_string();
@@ -15992,6 +16015,7 @@ fn apply_traced_with(
             let keep_tools = if op == Operation::Cut && f.keep_removed { Some(intersection_tool_union(tools.clone())?) } else { None };
             let tools = if op == Operation::Cut { clear_tools_as_one_slotted(tools, cut_slots)? } else { tools };
             let mut remove = Vec::new();
+            let families = if op == Operation::Intersect { whole_target_families(state, f) } else { Vec::new() };
             // A cut hands a body its tools cannot reach back as it was, but only after a whole
             // boolean: in a design of many bodies that was most of a hole's time (#10225). A body
             // whose exact box lies clear of every tool's is left as it is. A body shown in another
@@ -16055,7 +16079,7 @@ fn apply_traced_with(
                 if op == Operation::Intersect && acc.as_ref().is_none_or(|b| b.body.face_count() == 0) {
                     // A tool that meets the body yet leaves nothing is a failed boolean, not an empty result.
                     let mut met = false;
-                    if !named && !target.body.is_mesh() {
+                    if (!named || families.iter().flatten().any(|name| *name == target.name)) && !target.body.is_mesh() {
                         for t in local_tools {
                             if meets_for_modelling(&target.body, &t.body)? {
                                 met = true;
@@ -16063,7 +16087,10 @@ fn apply_traced_with(
                             }
                         }
                     }
-                    if named || met {
+                    // A body taken as one of a whole target's pieces (decision 94) may leave
+                    // nothing, as long as another piece keeps something (checked below).
+                    let piece = families.iter().flatten().any(|name| *name == target.name);
+                    if (named && !piece) || met {
                         return Err(empty_intersection(f, &[target.name.as_str()]));
                     }
                     return Ok(CutOutcome::Remove(None));
@@ -16114,6 +16141,17 @@ fn apply_traced_with(
             if op == Operation::Intersect && target_idx.iter().all(|i| remove.contains(i)) {
                 let names: Vec<&str> = target_idx.iter().filter_map(|i| state.bodies.get(*i)).map(|b| b.name.as_str()).collect();
                 return Err(empty_intersection(f, &names));
+            }
+            // A whole target intersects as one: the union of its pieces with the tools' union is
+            // empty only when every piece left nothing.
+            if op == Operation::Intersect {
+                for family in &families {
+                    let gone = |name: &String| target_idx.iter().any(|i| remove.contains(i) && state.bodies.get(*i).is_some_and(|b| b.name == *name));
+                    if family.iter().all(gone) {
+                        let names: Vec<&str> = family.iter().map(String::as_str).collect();
+                        return Err(empty_intersection(f, &names));
+                    }
+                }
             }
             let mut i = 0;
             state.bodies.retain(|_| {
@@ -16756,7 +16794,9 @@ fn named_pieces_of(
         // piece's body a later piece's name and mark, so the first carries the frame too.
         piece.source_transform = mb.source_transform.clone();
         piece.support_frame = mb.support_frame.clone();
+        piece.split_ancestry.clone_from(&mb.split_ancestry);
         if k > 0 {
+            piece.split_ancestry.push(mb.definition_name().to_string());
             piece.split_from = Some(mb.name.clone());
             // A piece stays with the body, in its component and its frame, as Split Body's pieces
             // do: its feature may be another component's, a root cut into a placed part (#21156).
@@ -28647,6 +28687,13 @@ fn with_named_face_points(doc: &Document, vals: &BTreeMap<String, Value>, state:
             None if f.kind.spline_start_slot(k) => {
                 notes.push(format!("the face the teeth start from, `{n}`, was not found again: they start at the end nearest where it was"))
             }
+            // A face picked whole that a cut split since (decision 94): its name finds several
+            // faces; the feature takes every piece, or the largest, when it is evaluated.
+            None if f.whole_faces.contains(n)
+                && let Some(q) = crate::face_anchor::whole_face_pick(input, body, n, *p) =>
+            {
+                *p = q
+            }
             // A deleted face is picked by its point as well: when its name is gone (a design saved by
             // an older version names merged faces differently), the face is the one face of the same
             // body that holds the point. With none, or with several (the point on an edge they share),
@@ -34786,7 +34833,9 @@ pub(crate) fn with_missing_glyph_notes(doc: &Document, mut warning: Option<Strin
 /// afresh would.
 fn joined_face_targets(doc: &Document, st: &ModelState, f: &Feature, operation: Operation, targets: Vec<String>) -> Vec<String> {
     let FeatureKind::Extrude { sketch, .. } = &f.kind else { return targets };
-    if operation != Operation::Join {
+    // A feature that says which targets stand for a whole body takes every piece of those
+    // (`whole_target_pieces`), and only those: decision 94.
+    if operation != Operation::Join || !f.whole_targets.is_empty() {
         return targets;
     }
     let anchor = doc.feature(sketch.0).and_then(|sketch| match &sketch.kind {
@@ -34794,7 +34843,7 @@ fn joined_face_targets(doc: &Document, st: &ModelState, f: &Feature, operation: 
         _ => None,
     });
     let Some(anchor) = anchor else { return targets };
-    let Some(now) = doc.anchored_body(st, &anchor.target).map(|body| body.name.clone()).filter(|now| *now != anchor.target.body) else {
+    let Some(now) = doc.legacy_anchored_body(st, &anchor.target).map(|body| body.name.clone()).filter(|now| *now != anchor.target.body) else {
         return targets;
     };
     let mut out: Vec<String> = Vec::with_capacity(targets.len());
@@ -34802,6 +34851,153 @@ fn joined_face_targets(doc: &Document, st: &ModelState, f: &Feature, operation: 
         let target = if target == anchor.target.body { now.clone() } else { target };
         if !out.contains(&target) {
             out.push(target);
+        }
+    }
+    out
+}
+
+/// The bodies each of `f`'s whole targets ([`Feature::whole_targets`]) stands for now (decision
+/// 94): the body of that name, then every body split off it ([`ModelBody::split_ancestry`]), the
+/// largest by volume first, so a join that bridges them keeps its name (naming goes by volume,
+/// never by which body holds most of a face). Only targets whose body is in more than one piece.
+pub(crate) fn whole_target_families(st: &ModelState, f: &Feature) -> Vec<Vec<String>> {
+    let mut out = Vec::new();
+    for whole in &f.whole_targets {
+        let mut family: Vec<&ModelBody> = st.bodies.iter().filter(|b| b.name == *whole || crate::face_anchor::split_off(b, whole)).collect();
+        if family.len() < 2 || !family.iter().any(|b| b.name == *whole) {
+            continue;
+        }
+        let volume = |b: &ModelBody| b.volume().unwrap_or(0.0);
+        family.sort_by(|a, b| volume(b).total_cmp(&volume(a)).then_with(|| a.name.cmp(&b.name)));
+        out.push(family.into_iter().map(|b| b.name.clone()).collect());
+    }
+    out
+}
+
+/// Decision 94: a Shell, Draft, Offset Face or face-picked Fillet with faces picked while each
+/// was whole ([`Feature::whole_faces`]) that a cut earlier in the timeline split into pieces: the
+/// feature once per body of the split family holding a piece ([`crate::face_anchor::face_pieces`]),
+/// its own body first with its own picks and the pieces there, then each other body with its
+/// pieces alone (a fillet's picked edges stay with its own body). `None` while every such face is
+/// one piece.
+fn whole_face_split(st: &ModelState, f: &Feature) -> Option<Vec<Feature>> {
+    if f.whole_faces.is_empty() {
+        return None;
+    }
+    let (FeatureKind::Shell { faces, body, .. }
+    | FeatureKind::Draft { faces, body, .. }
+    | FeatureKind::OffsetFace { faces, body, .. }
+    | FeatureKind::Fillet { faces, body, .. }) = &f.kind
+    else {
+        return None;
+    };
+    let picks: Vec<Vec3> = crate::plain(faces);
+    let at = body_at(st, body, &picks).ok()?;
+    let own = st.bodies.get(at)?;
+    let mut taken: Vec<(usize, usize)> = picks.iter().filter_map(|p| crate::appearance::face_index_at(own, *p)).map(|j| (at, j)).collect();
+    // Per body (index), the points and names of the pieces to add.
+    let mut extra: Vec<(usize, Vec<crate::FacePick>, Vec<String>)> = Vec::new();
+    for name in f.face_names.iter().take(picks.len()).filter(|n| !n.is_empty() && f.whole_faces.contains(n)) {
+        for (i, j) in crate::face_anchor::face_pieces(st, at, name) {
+            if taken.contains(&(i, j)) {
+                continue;
+            }
+            taken.push((i, j));
+            let Some(b) = st.bodies.get(i) else { continue };
+            let Ok(point) = b.body.point_inside_face(j) else { continue };
+            let piece = crate::naming::names(b).faces.get(j).cloned().unwrap_or_default();
+            match extra.iter_mut().find(|(k, ..)| *k == i) {
+                Some((_, points, names)) => {
+                    points.push(crate::FacePick(point));
+                    names.push(piece);
+                }
+                None => extra.push((i, vec![crate::FacePick(point)], vec![piece])),
+            }
+        }
+    }
+    if extra.is_empty() {
+        return None;
+    }
+    let with = |g: &mut Feature, body_name: Option<String>, mut points: Vec<crate::FacePick>, mut names: Vec<String>, keep: bool| {
+        g.whole_faces.clear();
+        if let FeatureKind::Shell { faces, body, .. }
+        | FeatureKind::Draft { faces, body, .. }
+        | FeatureKind::OffsetFace { faces, body, .. }
+        | FeatureKind::Fillet { faces, body, .. } = &mut g.kind
+        {
+            if keep {
+                // The picks' names stay beside them; the pieces follow.
+                g.face_names.resize(faces.len(), String::new());
+                faces.append(&mut points);
+                g.face_names.append(&mut names);
+            } else {
+                *faces = points;
+                g.face_names = names;
+            }
+            if let Some(n) = body_name {
+                *body = Some(crate::BodyName(n));
+            }
+        }
+        if !keep && let FeatureKind::Fillet { edges, .. } = &mut g.kind {
+            edges.clear();
+            g.edge_names.clear();
+            g.edge_refs.clear();
+        }
+    };
+    // Its own body named, as the others are: a face-picked fillet looks its faces up on every body
+    // otherwise, and the pieces' name is on several now.
+    let mut primary = f.clone();
+    with(&mut primary, Some(own.name.clone()), Vec::new(), Vec::new(), true);
+    let mut out = Vec::with_capacity(extra.len() + 1);
+    let mut others = Vec::new();
+    for (i, points, names) in extra {
+        if i == at {
+            with(&mut primary, None, points, names, true);
+        } else if let Some(b) = st.bodies.get(i) {
+            let mut g = f.clone();
+            with(&mut g, Some(b.name.clone()), points, names, false);
+            others.push(g);
+        }
+    }
+    primary.whole_faces.clear();
+    out.push(primary);
+    out.extend(others);
+    Some(out)
+}
+
+/// Each tool split into its separate regions (lumps), each traced from the tool, so a join routes
+/// every region by its own contact.
+fn tool_regions(tools: Vec<Traced>) -> Vec<Traced> {
+    let mut out = Vec::with_capacity(tools.len());
+    for tool in tools {
+        let lumps = if tool.body.is_mesh() { Vec::new() } else { tool.body.lumps().unwrap_or_default() };
+        if lumps.len() < 2 {
+            out.push(tool);
+            continue;
+        }
+        out.extend(lumps.into_iter().map(|lump| Traced::step(lump, &[&tool])));
+    }
+    out
+}
+
+/// `targets` with each whole target ([`Feature::whole_targets`]) in place of its family
+/// ([`whole_target_families`]): a body picked while whole, or the body the feature's sketch is
+/// on, that a cut earlier in the timeline split, is every piece of it (decision 94).
+fn whole_target_pieces(st: &ModelState, f: &Feature, operation: Operation, targets: Vec<String>) -> Vec<String> {
+    if operation == Operation::NewBody || f.whole_targets.is_empty() {
+        return targets;
+    }
+    let families = whole_target_families(st, f);
+    if families.is_empty() {
+        return targets;
+    }
+    let mut out: Vec<String> = Vec::with_capacity(targets.len());
+    for target in targets {
+        let family = families.iter().find(|family| family.contains(&target) && f.whole_targets.contains(&target));
+        for name in family.map_or_else(|| vec![target.clone()], Clone::clone) {
+            if !out.contains(&name) {
+                out.push(name);
+            }
         }
     }
     out
@@ -34829,6 +35025,30 @@ fn eval_feature_kind(
     // Its tools meet bodies in other placements where those are shown (#3383).
     let _frames = ToolFrames::install(doc, f, st);
     refuse_ambiguous_targets(doc, st, f, &f.participants)?;
+    // A face picked whole that a cut earlier in the timeline split (decision 94): the feature
+    // once per body holding a piece, all or nothing.
+    if let Some(split) = whole_face_split(st, f) {
+        let mut work = st.clone();
+        for g in &split {
+            eval_feature_kind(
+                doc,
+                vals,
+                g,
+                &mut work,
+                warning,
+                import_report,
+                repair,
+                heal,
+                prepared_meshes,
+                prepared_import,
+                previous_import,
+                history,
+                sources,
+            )?;
+        }
+        *st = work;
+        return Ok(());
+    }
     match &f.kind {
         FeatureKind::NewerFileFeature { raw } => Err(DocError::Invalid(raw.why())),
         FeatureKind::Form { definition, operation, targets, .. } => {
@@ -34992,6 +35212,7 @@ fn eval_feature_kind(
                 resolve_target_inputs(doc, st, f, targets, target_features, warning)?
             };
             let targets = &joined_face_targets(doc, st, f, *operation, resolved_targets);
+            let targets = &whole_target_pieces(st, f, *operation, targets.clone());
             refuse_ambiguous_targets(doc, st, f, targets)?;
             let mut constructor = None;
             let mut to_body = Vec::new();
@@ -35070,6 +35291,10 @@ fn eval_feature_kind(
             // A Join extrude to an object joins that object too (#6424): the tool and the body
             // it runs to are one body, not only the body the profile was sketched on.
             let extra: Vec<String> = if *operation == Operation::Join { to_body } else { Vec::new() };
+            // A Join over the pieces of a whole target (decision 94) routes each region of the
+            // tool by its own contact: two posts each standing on one piece join that piece, and
+            // only a region that bridges pieces fuses them.
+            let tools = if *operation == Operation::Join && !whole_target_families(st, f).is_empty() { tool_regions(tools) } else { tools };
             apply_traced_with(doc, st, f, tools, *operation, targets, &extra, &[], &[], 1)?;
             unchanged(st, warning);
             Ok(())
@@ -35362,10 +35587,27 @@ fn eval_feature_kind(
         }
         FeatureKind::Dome { face, height, shape, reverse, body } => {
             let h = val(vals, height, Kind::Length)?;
-            let i = body_at(st, body, &[face.0])?;
+            let mut i = body_at(st, body, &[face.0])?;
+            // A face picked whole that a cut has since split: its largest piece, which the
+            // warning names (decision 94).
+            let largest =
+                f.face_names.first().filter(|n| f.whole_faces.contains(n)).and_then(|n| crate::face_anchor::largest_face_piece(st, i, n, "dome"));
+            let mut picked = None;
+            if let Some((at, index, note)) = largest {
+                i = at;
+                picked = Some(index);
+                *warning = Some(match warning.take() {
+                    Some(w) => format!("{w}; {note}"),
+                    None => note,
+                });
+            }
             let Some(mb) = st.bodies.get(i).cloned() else { return Err(DocError::Invalid("body".into())) };
-            let index =
-                crate::appearance::face_index_at(&mb, face.0).ok_or_else(|| DocError::Invalid("the dome's face is not on the body".into()))?;
+            let index = match picked {
+                Some(index) => index,
+                None => {
+                    crate::appearance::face_index_at(&mb, face.0).ok_or_else(|| DocError::Invalid("the dome's face is not on the body".into()))?
+                }
+            };
             let shape = match shape {
                 crate::DomeShape::Elliptical => kernel::DomeShape::Outward(kernel::DomeProfile::Elliptical),
                 crate::DomeShape::Spherical => kernel::DomeShape::Outward(kernel::DomeProfile::Spherical),
@@ -36504,13 +36746,18 @@ fn eval_feature_kind(
                 tapered: Tapered,
                 middles: Vec<Vec3>,
                 group_notes: Vec<String>,
+                // What the body's blend noted (an unused corner pick's notice and place), on
+                // whichever thread it ran: noted again on the feature's own, in body order.
+                noted: kernel::FeatureNotes,
             }
             // Each corner's own style goes to the body with a vertex nearest it, so a pick on one
             // body is neither used nor reported unused on another (t2 1218zz29). A pick exactly as
             // near a vertex of two bodies is refused by name (`blend_corner_pick_ambiguous`),
             // naming both: a pick carries the user's intent for one corner, never the first
             // body's by list order (t2, PF5526 (b)).
-            let styled_for: Vec<(usize, Feature)> = match &f.kind {
+            // Each body's own feature, and where each of its corner styles stands in the feature's
+            // list (a refusal names its picks by their place there: decision 93).
+            let styled_for: Vec<(usize, Feature, Vec<usize>)> = match &f.kind {
                 FeatureKind::Fillet { corner_styles, .. } if active_groups.len() > 1 && !corner_styles.is_empty() => {
                     let nearest = |ti: usize, p: Vec3| {
                         st.bodies.get(ti).map_or(f64::INFINITY, |mb| {
@@ -36542,10 +36789,12 @@ fn eval_feature_kind(
                         .iter()
                         .map(|(ti, _)| {
                             let mut own = f.clone();
+                            let kept: Vec<usize> =
+                                corner_styles.iter().enumerate().filter(|(_, c)| owner(c.vertex.0) == Some(*ti)).map(|(i, _)| i).collect();
                             if let FeatureKind::Fillet { corner_styles, .. } = &mut own.kind {
                                 corner_styles.retain(|c| owner(c.vertex.0) == Some(*ti));
                             }
-                            (*ti, own)
+                            (*ti, own, kept)
                         })
                         .collect()
                 }
@@ -36553,7 +36802,8 @@ fn eval_feature_kind(
             };
             let run_group = |(ti, edges): &(usize, Vec<Vec3>)| -> Result<BlendGroupOut> {
                 let ti = *ti;
-                let f = styled_for.iter().find(|(t, _)| *t == ti).map_or(f, |(_, own)| own);
+                let own = styled_for.iter().find(|(t, _, _)| *t == ti);
+                let f = own.map_or(f, |(_, own, _)| own);
                 let Some(mb) = st.bodies.get(ti) else { return Err(DocError::Invalid("body".into())) };
                 let picked_edges: &[Vec3] = edges;
                 let picked = picked_edges.len();
@@ -36574,7 +36824,19 @@ fn eval_feature_kind(
                 let each: Option<Vec<f64>> =
                     each_r.as_ref().map(|_| edges.iter().map(|e| radius_of.get(&key(ti, e)).map_or(r, |(_, x)| *x)).collect());
                 let started = now();
-                let (mut nb, used, tapered) = blend_body(vals, f, mb, &edges, r, each.as_deref(), &mut note).map_err(|e| {
+                let (blend, mut noted) = kernel::noted(|| blend_body(vals, f, mb, &edges, r, each.as_deref(), &mut note));
+                // A body given part of the corner styles names its picks by their place in that
+                // part: counted again in the feature's own list (decision 93).
+                if let Some((_, _, kept)) = own {
+                    for place in &mut noted.places {
+                        place.unused_corner_picks = place.unused_corner_picks.iter().filter_map(|i| kept.get(*i).copied()).collect();
+                    }
+                }
+                let (mut nb, used, tapered) = blend.map_err(|e| {
+                    let e = match (e, own) {
+                        (DocError::Kernel(k), Some((_, _, kept))) => DocError::Kernel(k.corner_picks_in(kept)),
+                        (e, _) => e,
+                    };
                     let e = with_failing_edge_hint(e, vals, f, &mb.body, picked_edges, chain, r, each.is_some(), started.elapsed());
                     let here: Vec<(Vec3, Vec3)> = resolved_picks.iter().filter(|(t, ..)| *t == ti).map(|&(_, p, q)| (p, q)).collect();
                     let e = with_moved_picks_hint(e, &here);
@@ -36595,7 +36857,7 @@ fn eval_feature_kind(
                 // A pattern repeats each edge at a moved copy of a point on it: the edge's middle,
                 // never the pick, which at a vertex two edges share finds either on a copy (#16934).
                 let middles = kernel::blend_edge_middles(&mb.body, &edges)?;
-                Ok(BlendGroupOut { ti, nb, edges, used, tapered, middles, group_notes })
+                Ok(BlendGroupOut { ti, nb, edges, used, tapered, middles, group_notes, noted })
             };
             let group_results: Vec<Result<BlendGroupOut>> = if active_groups.len() > 1 {
                 kernel::map_on_threads(&active_groups, 16, run_group)
@@ -36609,9 +36871,10 @@ fn eval_feature_kind(
             for res in group_results {
                 // A failed blend still says how its picks were read (a saved edge now found as
                 // pieces, a reference skipped): the warning that would carry it is not kept on error.
-                let BlendGroupOut { ti, nb, edges, used, tapered, middles, group_notes } =
+                let BlendGroupOut { ti, nb, edges, used, tapered, middles, group_notes, noted } =
                     res.map_err(|e| if notes.is_empty() { e } else { with_hint(e, &format!(" (reading the picks: {})", notes.join("; "))) })?;
                 notes.extend(group_notes);
+                kernel::renote(noted);
                 reduced |= used.is_some();
                 fitted.extend(used.unwrap_or_else(|| vec![r; edges.len()]));
                 tapered_all.extend(tapered);

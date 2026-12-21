@@ -10079,11 +10079,11 @@ fn rename_body_keys_batch_swaps_and_rotates_cycles_simultaneously() {
     doc.body_components.insert("Motor".into(), 30);
     doc.print_faces.insert(
         "Motor (2)".into(),
-        ConfigFaceTarget { body: "Motor (2)".into(), origin_feature: 1, name: "top".into(), point: Vec3::ZERO, certificate: None },
+        ConfigFaceTarget { body: "Motor (2)".into(), origin_feature: 1, name: "top".into(), point: Vec3::ZERO, certificate: None, piece: false },
     );
     doc.print_faces.insert(
         "Motor".into(),
-        ConfigFaceTarget { body: "Motor".into(), origin_feature: 1, name: "bot".into(), point: Vec3::ZERO, certificate: None },
+        ConfigFaceTarget { body: "Motor".into(), origin_feature: 1, name: "bot".into(), point: Vec3::ZERO, certificate: None, piece: false },
     );
 
     // 3-cycle: Motor (2) -> Motor, Bracket -> Motor (2), Motor -> Bracket

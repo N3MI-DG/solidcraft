@@ -322,6 +322,26 @@ pub enum FeatureNote {
         /// Several faces were picked: the words name this one.
         named: bool,
     },
+    /// A shell whose walls just meet, its cavity flat, a set of no volume (behaviour decision
+    /// 32, scx PF6010: `ShellWallsMeet` on each face asked open, `CavityGone` on the solid region
+    /// of a closed shell): the cavity is gone and the body stays solid.
+    ShellWallsMeet {
+        /// The wall asked, millimetres.
+        wall: f64,
+        /// The faces asked open that stay closed, by index in the shelled body's face order,
+        /// ascending: none for a closed shell.
+        openings: Vec<usize>,
+    },
+    /// A shell whose whole cavity is thinner than the resolution at every point (behaviour
+    /// decision 32, scx PF3289: `ShellCavityGone` on each face asked open, `CavityGone` on the
+    /// deciding wall of a closed shell): the cavity is gone and the body stays solid.
+    ShellCavityGone {
+        /// The wall asked, millimetres.
+        wall: f64,
+        /// The faces asked open that stay closed, by index in the shelled body's face order,
+        /// ascending: none for a closed shell.
+        openings: Vec<usize>,
+    },
 }
 
 impl FeatureNote {
@@ -331,6 +351,16 @@ impl FeatureNote {
         match self {
             Self::DraftStraightened { named: true, face: Some(_), .. } => "diagnostic.draft_straightened_face",
             Self::DraftStraightened { .. } => "diagnostic.draft_straightened",
+            Self::ShellWallsMeet { openings, .. } => match openings.len() {
+                0 => "diagnostic.shell_walls_meet",
+                1 => "diagnostic.shell_walls_meet_open",
+                _ => "diagnostic.shell_walls_meet_open_many",
+            },
+            Self::ShellCavityGone { openings, .. } => match openings.len() {
+                0 => "diagnostic.shell_cavity_gone",
+                1 => "diagnostic.shell_cavity_gone_open",
+                _ => "diagnostic.shell_cavity_gone_open_many",
+            },
         }
     }
 
@@ -338,11 +368,18 @@ impl FeatureNote {
     /// write them (a tilt keeps its sign and enough digits, [`signed_degrees`]).
     #[must_use]
     pub fn args(&self) -> Vec<(&'static str, String)> {
-        match *self {
-            Self::DraftStraightened { face, tilt, named } => {
+        match self {
+            &Self::DraftStraightened { face, tilt, named } => {
                 let mut out = vec![("tilt", signed_degrees(tilt * (180.0 / std::f64::consts::PI)))];
                 if let (true, Some(face)) = (named, face) {
                     out.push(("face", face.to_string()));
+                }
+                out
+            }
+            Self::ShellWallsMeet { wall, openings } | Self::ShellCavityGone { wall, openings } => {
+                let mut out = vec![("wall", crate::blend::trimmed_mm(*wall))];
+                if !openings.is_empty() {
+                    out.push(("faces", openings.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")));
                 }
                 out
             }
@@ -358,7 +395,34 @@ impl FeatureNote {
             "diagnostic.draft_straightened_face" => {
                 format!("Face {} was drafted to 0°, so it now stands upright (it was {}°)", arg("face"), arg("tilt"))
             }
-            _ => format!("The face was drafted to 0°, so it now stands upright (it was {}°)", arg("tilt")),
+            "diagnostic.draft_straightened" => format!("The face was drafted to 0°, so it now stands upright (it was {}°)", arg("tilt")),
+            "diagnostic.shell_walls_meet" => {
+                format!("Walls of {} mm meet: the shell leaves no cavity, so the body stays solid", arg("wall"))
+            }
+            "diagnostic.shell_walls_meet_open" => format!(
+                "Walls of {} mm meet: the shell leaves no cavity, so the body stays solid and face {} stays closed",
+                arg("wall"),
+                arg("faces")
+            ),
+            "diagnostic.shell_walls_meet_open_many" => format!(
+                "Walls of {} mm meet: the shell leaves no cavity, so the body stays solid and faces {} stay closed",
+                arg("wall"),
+                arg("faces")
+            ),
+            "diagnostic.shell_cavity_gone" => format!(
+                "Inside walls of {} mm the cavity would be thinner than the model's resolution everywhere: the shell leaves no cavity, so the body stays solid",
+                arg("wall")
+            ),
+            "diagnostic.shell_cavity_gone_open" => format!(
+                "Inside walls of {} mm the cavity would be thinner than the model's resolution everywhere: the shell leaves no cavity, so the body stays solid and face {} stays closed",
+                arg("wall"),
+                arg("faces")
+            ),
+            _ => format!(
+                "Inside walls of {} mm the cavity would be thinner than the model's resolution everywhere: the shell leaves no cavity, so the body stays solid and faces {} stay closed",
+                arg("wall"),
+                arg("faces")
+            ),
         }
     }
 }
@@ -428,6 +492,34 @@ pub fn warned_at(words: String, at: impl Into<crate::failure::location::FailureL
 /// a feature clears them before it starts, and its result takes the first.
 pub fn take_warning_places() -> Vec<crate::failure::location::FailureLocation> {
     WARNING_PLACES.with(|p| std::mem::take(&mut *p.borrow_mut()))
+}
+
+/// What `f` notes on this thread ([`notice`], [`warning_at`]), taken from it and returned with
+/// its result; what was noted before stays noted. For a feature that runs part of its work on
+/// another thread ([`crate::map_on_threads`]): a notice there is noted on that thread, which the
+/// feature never reads, so the part returns its notes and the feature notes them again
+/// ([`renote`]) on its own.
+pub fn noted<R>(f: impl FnOnce() -> R) -> (R, FeatureNotes) {
+    let before = FeatureNotes { notices: take_feature_notices(), places: take_warning_places() };
+    let r = f();
+    let own = FeatureNotes { notices: take_feature_notices(), places: take_warning_places() };
+    renote(before);
+    (r, own)
+}
+
+/// Notices and warning places taken from a run ([`noted`]).
+#[derive(Clone, Debug, Default)]
+pub struct FeatureNotes {
+    /// The notices' words ([`notice`]).
+    pub notices: Vec<String>,
+    /// The warnings' places ([`warning_at`]).
+    pub places: Vec<crate::failure::location::FailureLocation>,
+}
+
+/// `notes` noted again on this thread, as said there.
+pub fn renote(notes: FeatureNotes) {
+    NOTICES.with(|n| n.borrow_mut().extend(notes.notices));
+    WARNING_PLACES.with(|p| p.borrow_mut().extend(notes.places));
 }
 
 thread_local! {

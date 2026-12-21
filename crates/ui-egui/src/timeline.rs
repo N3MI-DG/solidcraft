@@ -2098,6 +2098,34 @@ mod tests {
         assert_ne!(faces[0], faces[1], "{tip}");
     }
 
+    /// Decision 32 and 95 (PF6010): the 3D timeline's tooltip says a shell whose walls meet from
+    /// its typed note, in a translation that puts the face before the wall, once, no English left.
+    #[test]
+    fn the_timeline_tooltip_says_a_shell_whose_walls_meet_in_a_reordering_translation() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        h.app.run("solid.box", serde_json::json!({"length": 4, "width": 60, "height": 10, "corner": [0, 0, 0], "body_name": "Block"})).unwrap();
+        h.app.run("solid.shell", serde_json::json!({"faces": [[2, 30, 10]], "thickness": 2})).unwrap();
+        let feature = h.app.session.doc.features.last().unwrap().clone();
+        let result = h.app.session.model.result(feature.id).cloned().unwrap();
+        let english = result.warning.clone().unwrap_or_default();
+        assert_eq!(english.matches("Walls of 2 mm meet").count(), 1, "{english}");
+        let notes = result.typed_notes.as_deref().map(Vec::as_slice).unwrap_or_default();
+        let top = match notes {
+            [solidcraft_engine::kernel::FeatureNote::ShellWallsMeet { openings, .. }] if openings.len() == 1 => openings[0],
+            _ => panic!("{notes:?}"),
+        };
+        static REORDERED: solidcraft_ui_text::Catalog = solidcraft_ui_text::Catalog::new(
+            "test-reordered",
+            "Test",
+            r#"{"timeline.feature_warning":"W: {message}","diagnostic.shell_walls_meet_open":"[face {faces} shut] {wall} mm walls meet"}"#,
+        );
+        let _reordered = solidcraft_ui_text::scope_locale(solidcraft_ui_text::Locale::new(&REORDERED));
+        let tip = super::feature_status_tip(&feature.name, feature.kind.type_name(), Some(&result)).plain();
+        assert_eq!(tip.matches(&format!("[face {top} shut] 2 mm walls meet")).count(), 1, "{tip}");
+        assert!(!tip.contains("Walls of"), "{tip}");
+    }
+
     use serde_json::json;
     use solidcraft_engine::doc::ids::ObjectId;
     use solidcraft_engine::doc::{FeatureKind, PlaneRef};

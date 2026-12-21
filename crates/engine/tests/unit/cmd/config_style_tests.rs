@@ -184,7 +184,14 @@ fn extrude_cap_certification_follows_actual_positive_negative_and_symmetric_name
         for face in faces {
             let name = solidcraft_doc::naming::strip_piece(&names[face.index]);
             let origin = name.strip_prefix('F').unwrap().split_once(':').unwrap().0.parse().unwrap();
-            let target = ConfigFaceTarget { body: "Pad".into(), origin_feature: origin, name: name.into(), point: face.centroid, certificate: None };
+            let target = ConfigFaceTarget {
+                body: "Pad".into(),
+                origin_feature: origin,
+                name: name.into(),
+                point: face.centroid,
+                certificate: None,
+                piece: false,
+            };
             if name.ends_with(":start") || name.ends_with(":top") || name.ends_with(":bottom") {
                 s.doc.certify_config_face(&target).unwrap();
                 s.doc.configuration_face_indices(body, &target).unwrap();
@@ -226,6 +233,7 @@ fn hostile_and_uncertified_face_targets_are_rejected() {
         name: format!("F{id}:face:0"),
         point: solidcraft_values::Vec3::ZERO,
         certificate: None,
+        piece: false,
     };
     assert!(s.doc.certify_config_face(&target).is_err());
     for value in [
@@ -252,6 +260,7 @@ fn configuration_face_indices_verifies_exact_planar_faces() {
         name: format!("F{id}:+z"),
         point: solidcraft_values::Vec3::new(5., 5., 10.),
         certificate: None,
+        piece: false,
     };
     let indices = s.doc.configuration_face_indices(mb, &target).unwrap();
     assert!(!indices.is_empty());

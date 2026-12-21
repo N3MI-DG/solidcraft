@@ -78,3 +78,4 @@ D88 step_solid left_out
 D90 chamfer knife knife_edge
 D91 interference penetration depth joint_drive
 D92 contact check_contact depth straddl
+D94 split_face whole_targets whole_faces anchored_pieces

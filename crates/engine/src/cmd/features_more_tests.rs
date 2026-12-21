@@ -7157,6 +7157,27 @@ fn several_walls_drafted_to_zero_each_name_their_face() {
     assert!((body_volume(&s, "Block") - 8000.0).abs() < 1e-6, "{}", body_volume(&s, "Block"));
 }
 
+/// PF6010, behaviour decisions 32 and 95, through the feature: a 4 x 60 x 10 block shelled 2 mm
+/// open at its top. The long walls meet across the 4 mm width, so the cavity is flat and gone:
+/// the block stays 2400 mm³. The reply's warning says so once in plain English, and the feature's
+/// result carries it as one typed note (the wall, the top that stays closed) for the display.
+#[test]
+fn a_shell_whose_walls_meet_says_so_once_as_a_typed_note() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 4, "width": 60, "height": 10, "corner": [0, 0, 0], "body_name": "Block"}));
+    let top = {
+        let state = s.model.state();
+        state.body("Block").unwrap().body.face_within(Vec3::new(2.0, 30.0, 10.0), 1e-6).unwrap().unwrap()
+    };
+    let reply = run(&mut s, "solid.shell", json!({"faces": [[2, 30, 10]], "thickness": 2}));
+    let note = solidcraft_doc::kernel::FeatureNote::ShellWallsMeet { wall: 2.0, openings: vec![top] };
+    assert_eq!(reply["warning"].as_str(), Some(note.words().as_str()), "{reply}");
+    let id = s.doc.features.last().unwrap().id;
+    let r = s.model.result(id).unwrap();
+    assert_eq!(r.typed_notes.as_deref(), Some(&vec![note]));
+    assert!((body_volume(&s, "Block") - 2400.0).abs() < 1e-9, "{}", body_volume(&s, "Block"));
+}
+
 /// #1126: the short flat wall of a teardrop outline drafted past the angle where its bottom edge
 /// closes ends in a point where its two sides meet, as the report expects. The outline is a circle
 /// of radius 20 and its two tangents from (0, 40), cut by the wall at y = 40 - h, h = 5 sqrt(3)
