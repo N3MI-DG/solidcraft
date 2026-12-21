@@ -4767,6 +4767,12 @@ impl SolveApp {
         match dialogs::for_feature(self, id, marker) {
             Some(mut d) => {
                 d.anchor_hint = hint;
+                // A fillet's corner styles that styled no corner as it was last built, before the
+                // edit rolled the history back to it (decision 93).
+                if matches!(d.kind, dialogs::Kind::Fillet { chamfer: false, .. }) {
+                    let built = self.editing_state.as_ref().and_then(|e| e.original.model.result(id));
+                    d.corner_unused = built.and_then(|r| r.location.as_ref()).map(|l| l.unused_corner_picks.clone()).unwrap_or_default();
+                }
                 if !d.previews() {
                     self.editing_state = None;
                 }

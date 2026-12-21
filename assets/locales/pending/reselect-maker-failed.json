@@ -1,0 +1,26 @@
+{
+  "en": {
+    "diagnostic.reselect_maker_failed": "{feature}: the reference `{reference}` is on a face `{maker}` makes, and `{maker}` failed; the pick is kept and is found again once `{maker}` builds"
+  },
+  "ar": {
+    "diagnostic.reselect_maker_failed": "{feature}: المرجع `{reference}` يقع على وجه تصنعه `{maker}`، وقد فشلت `{maker}`؛ يُحتفظ بالاختيار ويُعثر عليه مجددًا عندما تُبنى `{maker}`"
+  },
+  "he": {
+    "diagnostic.reselect_maker_failed": "{feature}: ההפניה `{reference}` נמצאת על פאה ש-`{maker}` יוצרת, ו-`{maker}` נכשלה; הבחירה נשמרת ותימצא שוב כש-`{maker}` תיבנה"
+  },
+  "ja": {
+    "diagnostic.reselect_maker_failed": "{feature}: 参照 `{reference}` は `{maker}` が作る面にあり、`{maker}` は失敗しました。選択は保持され、`{maker}` が作成されると再び見つかります"
+  },
+  "vi": {
+    "diagnostic.reselect_maker_failed": "{feature}: tham chiếu `{reference}` nằm trên một mặt do `{maker}` tạo ra, và `{maker}` đã thất bại; lựa chọn được giữ lại và sẽ được tìm lại khi `{maker}` dựng được"
+  },
+  "zh": {
+    "diagnostic.reselect_maker_failed": "{feature}：引用 `{reference}` 位于 `{maker}` 生成的面上，而 `{maker}` 失败了；选择已保留，`{maker}` 成功生成后会重新找到"
+  },
+  "de": {
+    "diagnostic.reselect_maker_failed": "{feature}: Die Referenz `{reference}` liegt auf einer Fläche, die `{maker}` erzeugt, und `{maker}` ist fehlgeschlagen; die Auswahl bleibt erhalten und wird wiedergefunden, sobald `{maker}` erstellt wird"
+  },
+  "ko": {
+    "diagnostic.reselect_maker_failed": "{feature}: 참조 `{reference}`은(는) `{maker}`이(가) 만드는 면에 있으며 `{maker}`이(가) 실패했습니다. 선택은 유지되며 `{maker}`이(가) 만들어지면 다시 찾습니다"
+  }
+}

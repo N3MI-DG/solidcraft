@@ -563,6 +563,10 @@ impl LocaleNames for Locale {
         if let Some(message) = revolve_axis_hint(self, text) {
             return message;
         }
+        if let Some((feature, reference, maker)) = solidcraft_engine::doc::maker_failed_parts(text) {
+            let (feature, maker) = (self.given_name(feature), self.given_name(maker));
+            return tr!(self, "diagnostic.reselect_maker_failed", feature = &feature, reference = reference, maker = &maker);
+        }
         if let Some((feature, reference)) = solidcraft_engine::doc::reselect_parts(text) {
             return tr!(self, "diagnostic.reselect_reference", feature = &self.given_name(feature), reference = reference);
         }
@@ -1440,6 +1444,25 @@ mod tests {
             assert_ne!(translated, message, "{language}");
             // Right-to-left text comes back in display order, so only what it holds is checked.
             assert!(translated.contains("Fillet {2}") && translated.contains("`F4:side:c1#1|F4:top`"), "{language}: {translated}");
+        }
+    }
+
+    /// Behaviour decision 100 (APP-4): a pick on a face a failed feature makes is said in the
+    /// interface language with the feature, the reference and the failed feature as given; it is
+    /// never read as a "reselect it".
+    #[test]
+    fn a_pick_whose_maker_failed_translates_with_its_feature_reference_and_maker_as_given() {
+        install();
+        let message = solidcraft_engine::doc::maker_failed_message("Fillet {2}", "F12:blend(F3:end|F3:side:l12)|F9:side", "Rim {5}");
+        assert_eq!(solidcraft_engine::doc::reselect_parts(&message), None);
+        assert_eq!(Locale::for_language("en").diagnostic(&message), message);
+        for language in ["ar", "de", "he", "ja", "ko", "vi", "zh"] {
+            let translated = Locale::for_language(language).diagnostic(&message);
+            assert_ne!(translated, message, "{language}");
+            assert!(
+                translated.contains("Fillet {2}") && translated.contains("`F12:blend(F3:end|F3:side:l12)|F9:side`") && translated.contains("Rim {5}"),
+                "{language}: {translated}"
+            );
         }
     }
 

@@ -188,18 +188,58 @@ pub(super) fn refusal(what: &str, chamfer_scale: bool, e: &InsertError) -> Kerne
     }
 }
 
-/// A rolling-ball corner scx refused, its words naming the corner's vertex and the style that
-/// builds it there (t2 1218zz29): the user asked a style, so the refusal says which corner it
-/// fails at and what to choose instead. The failure keeps its code ([`crate::failure::remember`]).
-fn rolling_ball_named(brep: &scx_brep::Brep, e: &InsertError, refused: KernelError) -> KernelError {
-    let InsertError::Fill { cause: scx_blend::FillError::RollingBall { vertex, .. }, .. } = e else { return refused };
-    let (KernelError::Refused(why), Some(p)) = (&refused, brep.vertex(*vertex).map(|v| v.point())) else { return refused };
+/// A corner style the user chose that scx refused at one corner (decision 93, Brett D85, D90):
+/// its words name the corner's vertex (t2 1218zz29), and its place carries the refusal's name,
+/// the style and the vertex as data ([`crate::CornerStyleRefusal`]), so the application offers
+/// Auto for that corner. One arm per refusal: the rolling ball's, the setback's (scx PF5890) and
+/// a style picked where its corner has nothing to style (`inapplicable_pick`, D90), and picks of
+/// different styles that one corner of a later pass joins (`blend_corner_pick_disputed`, scx
+/// PF5961), named by the style picked at the refused vertex. The failure keeps its code ([`crate::failure::remember`]).
+///
+/// `picks` are the points of the user's per-corner picks (`corners.at`), resolved on `brep` within
+/// `reach` as [`styled_corners`] resolves them: the indices of those that land on the refused
+/// vertex go with the refusal ([`crate::CornerStyleRefusal::picks`]), so Use Auto clears a pick
+/// made off the vertex, in whatever frame the application holds it.
+fn corner_style_named(brep: &scx_brep::Brep, reach: f64, picks: &[Vec3], e: &InsertError, refused: KernelError) -> KernelError {
+    use solidcraft_kernel_api::modelling::CornerStyle;
+    let (vertex, style, name) = match e {
+        InsertError::Fill { cause: scx_blend::FillError::RollingBall { vertex, why }, .. } => (vertex, CornerStyle::RollingBall, why.name()),
+        InsertError::Fill { cause: scx_blend::FillError::Setback { vertex, why }, .. } => (vertex, CornerStyle::Setback, why.name()),
+        InsertError::CornerPick { vertex, why: why @ scx_blend::CornerPickWhy::Inapplicable(c) } => {
+            let style = if *c == scx_blend::CornerChoice::RollingBall { CornerStyle::RollingBall } else { CornerStyle::Setback };
+            (vertex, style, why.code())
+        }
+        // Picks of different styles that one corner of a later pass joins (scx PF5961): the
+        // style picked at the refused vertex, named by the pick's refusal code.
+        InsertError::CornerPick { vertex, why: why @ scx_blend::CornerPickWhy::Disputed { corner, .. } } => {
+            let style = match corner {
+                scx_blend::CornerChoice::RollingBall => CornerStyle::RollingBall,
+                scx_blend::CornerChoice::Setback => CornerStyle::Setback,
+                _ => CornerStyle::Auto,
+            };
+            (vertex, style, why.code())
+        }
+        _ => return refused,
+    };
+    let (KernelError::Refused(words), Some(p)) = (&refused, brep.vertex(*vertex).map(|v| v.point())) else { return refused };
     let code = crate::failure::code_for(&refused);
-    let named = KernelError::Refused(format!(
-        "{}; choose Setback or Auto for that corner",
-        why.replacen("rolling-ball corner", &format!("rolling-ball corner at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), 1)
-    ))
-    .at(crate::failure::location::Site::at([p.x, p.y, p.z]));
+    let at = [p.x, p.y, p.z];
+    let picks = picks.iter().enumerate().filter(|(_, q)| nearest_vertex(brep, reach, **q) == Some(*vertex)).map(|(i, _)| i).collect();
+    let place = crate::FailureLocation {
+        point: Some(at),
+        corner: Some(crate::CornerStyleRefusal { name: name.to_owned(), style, vertex: at, picks }),
+        ..Default::default()
+    };
+    let named = KernelError::Refused(match style {
+        CornerStyle::RollingBall if !matches!(e, InsertError::CornerPick { .. }) => {
+            format!(
+                "{}; choose Setback or Auto for that corner",
+                words.replacen("rolling-ball corner", &format!("rolling-ball corner at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), 1)
+            )
+        }
+        _ => format!("{words} (the corner at ({:.3}, {:.3}, {:.3}))", p.x, p.y, p.z),
+    })
+    .at(place);
     crate::failure::remember(named, code)
 }
 
@@ -212,10 +252,11 @@ pub(super) fn held_result(body: &Body, brep: scx_brep::Brep, changes: &scx_brep:
 
 /// `asks` blended on `body` under `opts`: the result and the asked edges a larger round
 /// took away whole.
-fn run(body: &Body, what: &str, chamfer_scale: bool, asks: &[BlendAsk], opts: &BlendOptions) -> Result<(Body, Vec<EdgeId>)> {
+/// `picks` are the points of the user's per-corner style picks, if any ([`corner_style_named`]).
+fn run(body: &Body, what: &str, chamfer_scale: bool, asks: &[BlendAsk], opts: &BlendOptions, picks: &[Vec3]) -> Result<(Body, Vec<EdgeId>)> {
     let brep = body.scx()?;
     let done = super::blend_keeping_or_rolling_past(brep, asks, opts).map_err(|e| {
-        let refused = rolling_ball_named(brep, &e, refusal(what, chamfer_scale, &e));
+        let refused = corner_style_named(brep, pick_tolerance(body), picks, &e, refusal(what, chamfer_scale, &e));
         // scx names the radius below which the end reaches the side edge, not one that builds:
         // the largest a short search builds is the one offered.
         let refused = match (side_edge_fit(&e), &refused) {
@@ -249,7 +290,7 @@ pub(super) fn blend_dropping(body: &Body, what: &str, kind: Kind, edges: &[Vec3]
     let picked = resolve(body, edges)?;
     let next = crate::blend::unfinished_chain(body, edges, &picked.edges, &[])?;
     let Kind::Round(turn) = kind else {
-        return run(body, what, false, &asks(kind, &picked.ids, sizes), &BlendOptions::default())
+        return run(body, what, false, &asks(kind, &picked.ids, sizes), &BlendOptions::default(), &[])
             .map(|(out, removed)| (out, picked.ids.iter().map(|e| removed.contains(e)).collect()))
             .map_err(|e| crate::blend::with_continuation(e, next));
     };
@@ -266,7 +307,7 @@ pub(super) fn blend_dropping(body: &Body, what: &str, kind: Kind, edges: &[Vec3]
         }),
         None => {
             let opts = BlendOptions { turn: turn_choice(turn), ..BlendOptions::default() };
-            run(body, what, false, &asks(kind, &picked.ids, sizes), &opts).map(|(out, removed)| {
+            run(body, what, false, &asks(kind, &picked.ids, sizes), &opts, &[]).map(|(out, removed)| {
                 let dropped = picked.ids.iter().map(|e| removed.contains(e)).collect();
                 (out.with_rounds(body, picked.edges.iter().copied().zip(sizes.iter().copied()).collect(), turn), dropped)
             })
@@ -284,9 +325,8 @@ fn reblend(body: &Body, what: &str, later: &crate::blend_corner::Later, turn: Fi
     reblend_styled(body, what, later, turn, &crate::CornerStyles::default())
 }
 
-/// [`reblend`], the new edges' corners in `corners`' styles: each corner where a new edge ends
-/// `corners.all`, those at `corners.at` their own; the earlier rounds' other corners as each
-/// kind builds by default.
+/// [`reblend`] in `corners`' styles: `corners.all` blend-wide, the earlier rounds' corners
+/// included, and those at `corners.at` their own ([`styled_corners`]; decision 93, Brett D90).
 fn reblend_styled(
     body: &Body,
     what: &str,
@@ -307,9 +347,9 @@ fn reblend_styled(
     sizes_ok(what, &radii)?;
     // The new edges are the last of `later.edges`.
     let new = ids.get(ids.len().saturating_sub(later.new_count())..).unwrap_or_default();
-    let corner_at = if corners.is_auto() { Vec::new() } else { styled_corners(base, &ids, Some(new), corners)? };
-    let opts = BlendOptions { turn: turn_choice(turn), edge_turns, corner_at, ..BlendOptions::default() };
-    let (out, removed) = run(base, what, false, &asks(Kind::Round(turn), &ids, &radii), &opts)?;
+    let corner_at = if corners.is_auto() { Vec::new() } else { styled_corners(base, &ids, corners)? };
+    let opts = BlendOptions { turn: turn_choice(turn), edge_turns, corner: corner_choice(corners.all), corner_at, ..BlendOptions::default() };
+    let (out, removed) = run(base, what, false, &asks(Kind::Round(turn), &ids, &radii), &opts, &pick_points(corners))?;
     let dropped_new = new.iter().map(|e| removed.contains(e)).collect();
     let history = out.history().and_then(|h| crate::blend_corner::rebase(h, later, body));
     Ok((out.with_checked_history(history, &[(body.face_count(), body.edge_count())]).inherit_regularization_protection(body), dropped_new))
@@ -324,39 +364,43 @@ fn corner_choice(style: crate::CornerStyle) -> scx_blend::CornerChoice {
     }
 }
 
-/// The per-vertex corner styles of a blend of `blended` on `body`: with `new`, every vertex where
-/// one of those edges ends inherits `corners.all` (the other corners keep scx's blend-wide Auto);
-/// then each of `corners.at` its own at the vertex nearest its point. A pick replaces only the
-/// inherited style: two picks at one vertex both go to scx, which refuses the second by name
-/// (`blend_corner_pick_twice`), whichever order they were given in. A point at no vertex where
-/// a blended edge ends styles nothing: the rounds are built without it, and the feature says so
+/// The per-vertex corner styles of a blend of `blended` on `body`: each of `corners.at` at the
+/// vertex nearest its point, the user's picks and nothing else. `corners.all` goes to scx
+/// blend-wide ([`BlendOptions::corner`]) on every path, rounds blended again with earlier ones
+/// included, so a vertex it has nothing to style (one round ending alone) is left alone rather
+/// than refused as a pick (decision 93, Brett D90). Two picks at one vertex both go to scx,
+/// which refuses the second by name (`blend_corner_pick_twice`). A point at no vertex where a
+/// blended edge ends styles nothing: the rounds are built without it, and the feature says so
 /// (decision 29).
-fn styled_corners(body: &Body, blended: &[EdgeId], new: Option<&[EdgeId]>, corners: &crate::CornerStyles) -> Result<Vec<scx_blend::CornerAt>> {
+fn styled_corners(body: &Body, blended: &[EdgeId], corners: &crate::CornerStyles) -> Result<Vec<scx_blend::CornerAt>> {
     let brep = body.scx()?;
     let ends = |e: &EdgeId| brep.edge(*e).map(|x| x.ends()).into_iter().flatten();
     let reach = pick_tolerance(body);
     let mut picked: Vec<scx_blend::CornerAt> = Vec::with_capacity(corners.at.len());
-    for (p, style) in &corners.at {
-        let near = brep.vertices().map(|v| (dist(v3(v.point()), *p), v.id())).filter(|(d, _)| *d <= reach).min_by(|a, b| a.0.total_cmp(&b.0));
-        match near.map(|(_, v)| v).filter(|v| blended.iter().flat_map(ends).any(|w| w == *v)) {
+    for (i, (p, style)) in corners.at.iter().enumerate() {
+        match nearest_vertex(brep, reach, *p).filter(|v| blended.iter().flat_map(ends).any(|w| w == *v)) {
             Some(vertex) => picked.push(scx_blend::CornerAt { vertex, corner: corner_choice(*style) }),
             None => {
-                let at = crate::validation::warned_at(
-                    format!(" at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z),
-                    crate::failure::location::Site::at([p.x, p.y, p.z]),
-                );
+                // The warning's place names the pick by its index too, for the Fillet window to
+                // list it for a repair (decision 93).
+                let mut place = crate::FailureLocation::from(crate::failure::location::Site::at([p.x, p.y, p.z]));
+                place.unused_corner_picks = vec![i];
+                let at = crate::validation::warned_at(format!(" at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), place);
                 crate::validation::notice(format!("the corner style{at} is at a corner where no rounded edge ends, so it was not used"));
             }
         }
     }
-    let mut out: Vec<scx_blend::CornerAt> = Vec::new();
-    for vertex in new.into_iter().flatten().flat_map(ends) {
-        if !picked.iter().chain(&out).any(|c| c.vertex == vertex) {
-            out.push(scx_blend::CornerAt { vertex, corner: corner_choice(corners.all) });
-        }
-    }
-    out.extend(picked);
-    Ok(out)
+    Ok(picked)
+}
+
+/// The points of `corners`' per-corner picks.
+fn pick_points(corners: &crate::CornerStyles) -> Vec<Vec3> {
+    corners.at.iter().map(|(p, _)| *p).collect()
+}
+
+/// The vertex of `brep` nearest `p`, within `reach`: where a corner pick lands.
+fn nearest_vertex(brep: &scx_brep::Brep, reach: f64, p: Vec3) -> Option<VertexId> {
+    brep.vertices().map(|v| (dist(v3(v.point()), p), v.id())).filter(|(d, _)| *d <= reach).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, v)| v)
 }
 
 /// Rounds whose corners take `corners`' styles, those at `setbacks` set back by their distances
@@ -390,23 +434,23 @@ pub(super) fn blend_cornered(
                 let opts = BlendOptions {
                     turn: turn_choice(turn),
                     corner: corner_choice(corners.all),
-                    corner_at: styled_corners(body, &picked.ids, None, corners)?,
+                    corner_at: styled_corners(body, &picked.ids, corners)?,
                     ..BlendOptions::default()
                 };
-                run(body, what, false, &asks(Kind::Round(turn), &picked.ids, sizes), &opts).map(|(b, _)| b)
+                run(body, what, false, &asks(Kind::Round(turn), &picked.ids, sizes), &opts, &pick_points(corners)).map(|(b, _)| b)
             }
         };
         return out.map_err(|e| crate::blend::with_continuation(e, next));
     }
     let (asks, opts, next) = setback_plan(body, what, Kind::Round(FilletTurn::Mitre), edges, sizes, setbacks)?;
-    let opts = BlendOptions { corner: corner_choice(corners.all), corner_at: styled_corners(body, &picked.ids, None, corners)?, ..opts };
+    let opts = BlendOptions { corner: corner_choice(corners.all), corner_at: styled_corners(body, &picked.ids, corners)?, ..opts };
     let brep = body.scx()?;
     let opts = super::scoped_options(&opts).into_owned();
     let done = crate::scx::with_cx(|cx| scx_blend::blend_with(brep, &asks, &opts, cx))
         .map_err(|e| {
             setback_too_short(brep, what, &opts, &e)
                 .or_else(|| setback_too_long(brep, what, &e))
-                .unwrap_or_else(|| rolling_ball_named(brep, &e, refusal(what, false, &e)))
+                .unwrap_or_else(|| corner_style_named(brep, pick_tolerance(body), &pick_points(corners), &e, refusal(what, false, &e)))
         })
         .map_err(|e| crate::blend::with_continuation(e, next))?;
     if done.made.is_empty() {
@@ -508,7 +552,7 @@ pub(super) fn blend_setback(body: &Body, edges: &[Vec3], sizes: &[f64], setbacks
         .map_err(|e| {
             setback_too_short(brep, what, &opts, &e)
                 .or_else(|| setback_too_long(brep, what, &e))
-                .unwrap_or_else(|| rolling_ball_named(brep, &e, refusal(what, false, &e)))
+                .unwrap_or_else(|| corner_style_named(brep, pick_tolerance(body), &[], &e, refusal(what, false, &e)))
         })
         .map_err(|e| crate::blend::with_continuation(e, next))?;
     if done.made.is_empty() {
@@ -687,7 +731,7 @@ pub(super) fn sides_along(body: &Body, edges: &[Vec3], d1: f64, side: crate::Cha
         };
         asks.push(BlendAsk { edges: vec![e], size: Size::Chamfer(chamfer), section: Section::Chord });
     }
-    run(body, "chamfer", true, &asks, &BlendOptions::default()).map(|(out, _)| out).map_err(|e| crate::blend::with_continuation(e, next))
+    run(body, "chamfer", true, &asks, &BlendOptions::default(), &[]).map(|(out, _)| out).map_err(|e| crate::blend::with_continuation(e, next))
 }
 
 pub(super) fn two_distances(body: &Body, edges: &[Vec3], distances: [f64; 2], flip: bool) -> Result<Body> {
@@ -702,7 +746,7 @@ pub(super) fn two_distances(body: &Body, edges: &[Vec3], distances: [f64; 2], fl
     })
     .map_err(|e| KernelError::Invalid(format!("the {what}: {e}")))?;
     let opts = BlendOptions { turn: TurnChoice::Mitre, ..BlendOptions::default() };
-    run(body, what, false, &asks, &opts).map(|(out, _)| out)
+    run(body, what, false, &asks, &opts, &[]).map(|(out, _)| out)
 }
 
 /// The radius law of `spline` on `edge`, running from its end nearest `start`.
@@ -719,7 +763,7 @@ fn law(body: &Body, edge: EdgeId, start: Vec3, spline: &RadiusSpline) -> Result<
 fn one_law(body: &Body, e: EdgeId, start: Vec3, spline: &RadiusSpline) -> Result<Body> {
     let law = law(body, e, start, spline)?;
     let asks = [BlendAsk { edges: vec![e], size: Size::law(law), section: Section::Circle }];
-    run(body, "variable fillet", false, &asks, &BlendOptions::default()).map(|(out, _)| out)
+    run(body, "variable fillet", false, &asks, &BlendOptions::default(), &[]).map(|(out, _)| out)
 }
 
 pub(super) fn variable(body: &Body, edge_at: Vec3, start: Vec3, spline: &RadiusSpline) -> Result<Body> {
@@ -787,5 +831,41 @@ fn chain_law(body: &Body, edges: &[EdgeId], start: Vec3, spline: &RadiusSpline) 
     }
     chain.extend(edges.iter().filter(|e| !chain.contains(e)).copied().collect::<Vec<_>>());
     let asks = [BlendAsk { edges: chain, size: Size::law(law), section: Section::Circle }];
-    run(body, "variable fillet", false, &asks, &BlendOptions::default()).map(|(out, _)| out)
+    run(body, "variable fillet", false, &asks, &BlendOptions::default(), &[]).map(|(out, _)| out)
+}
+
+#[cfg(test)]
+mod corner_named_tests {
+    use super::*;
+
+    /// Picks of different styles that a later pass makes one corner of (scx PF5961) are refused by
+    /// name at the refused vertex, with the style picked there and the picks that land on it, as
+    /// the other corner refusals are (decision 93), so the window offers Use Auto there.
+    #[test]
+    fn a_disputed_corner_pick_is_named_at_its_vertex() {
+        let body = crate::box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(20.0, 20.0, 20.0)).unwrap();
+        let brep = body.scx().unwrap();
+        let reach = pick_tolerance(&body);
+        let at = |p: Vec3| nearest_vertex(brep, reach, p).unwrap();
+        let (origin, far) = (Vec3::new(0.0, 0.0, 0.0), Vec3::new(20.0, 0.0, 0.0));
+        let e = InsertError::CornerPick {
+            vertex: at(origin),
+            why: scx_blend::CornerPickWhy::Disputed {
+                corner: scx_blend::CornerChoice::Setback,
+                other: at(far),
+                other_corner: scx_blend::CornerChoice::RollingBall,
+            },
+        };
+        let named = corner_style_named(brep, reach, &[far, origin], &e, refusal("fillet", false, &e));
+        let place = named.location().unwrap_or_else(|| panic!("no place: {named}"));
+        let want = crate::CornerStyleRefusal {
+            name: "blend_corner_pick_disputed".into(),
+            style: solidcraft_kernel_api::modelling::CornerStyle::Setback,
+            vertex: [0.0, 0.0, 0.0],
+            picks: vec![1],
+        };
+        assert_eq!(place.corner, Some(want), "{named}");
+        assert_eq!(place.point, Some([0.0, 0.0, 0.0]));
+        assert!(named.to_string().contains("(the corner at (0.000, 0.000, 0.000))"), "{named}");
+    }
 }

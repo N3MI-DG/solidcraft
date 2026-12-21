@@ -435,7 +435,7 @@ pub use eval_geometry::trimmed_guides;
 pub use face_debug::{BlendKind, CurveKind, FaceDebug, FaceKind, SplineNet, face_debug, face_kinds};
 pub use faces_solid::solid_from_faces;
 pub use failure::ErrorCode;
-pub use failure::location::{FailureLocation, LocatedEntity};
+pub use failure::location::{CornerStyleRefusal, FailureLocation, LocatedEntity};
 pub use fair::FairCurve;
 pub use fair::FairNet;
 pub use fair::FairOptions;
@@ -1099,6 +1099,7 @@ pub use validation::validating_recorded;
 pub use validation::warned_at;
 pub use validation::warning_at;
 pub use validation::{Checked, NotChecked};
+pub use validation::{FeatureNotes, noted, renote};
 pub use validation::{full_check_findings, with_full_check};
 pub use validity::Validity;
 pub use validity::validity;
@@ -1291,6 +1292,22 @@ impl KernelError {
             KernelError::Located(l) => Some(l.at.located()),
             KernelError::WallFolds { at: Some(p), .. } => Some(failure::location::FailureLocation { point: Some(*p), ..Default::default() }),
             _ => None,
+        }
+    }
+
+    /// This error with its corner refusal's picks ([`CornerStyleRefusal::picks`]) counted again
+    /// by `index`: picks counted in the part of a feature's corner styles one body was given,
+    /// counted in the feature's own list (`index[i]` is where the part's `i` stands there).
+    #[must_use]
+    pub fn corner_picks_in(self, index: &[usize]) -> KernelError {
+        match self {
+            KernelError::Located(mut l) => {
+                if let Some(c) = l.at.at.corner.as_mut() {
+                    c.picks = c.picks.iter().filter_map(|i| index.get(*i).copied()).collect();
+                }
+                KernelError::Located(l)
+            }
+            e => e,
         }
     }
 

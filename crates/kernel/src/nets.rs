@@ -69,7 +69,7 @@ impl FaceNet {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum NetRefused {
     /// The body has no face of that index.
-    #[error("the body has no face {face} (it has {faces})")]
+    #[error("the body has no face {} (it has {faces})", solidcraft_values::numbering::shown(*.face))]
     NoFace {
         /// The face asked for.
         face: usize,
@@ -656,49 +656,49 @@ fn reached(after: Option<u8>) -> String {
 pub enum NetEditRefused {
     /// The face's net is not one an edit takes: no such face, a face not on a B-spline surface of
     /// its own, a trimmed face, periodic or unclamped knots, a body with no exact faces.
-    #[error("face {face}: {why}")]
+    #[error("face {}: {why}", solidcraft_values::numbering::shown(*.face))]
     Net { face: usize, why: NetRefused },
     /// The face is on a rational B-spline surface: the kernel's certified bound takes polynomial
     /// surfaces only, so how far a refit moved could not be said.
-    #[error("face {face} is on a rational surface, whose refit has no certified bound yet")]
+    #[error("face {} is on a rational surface, whose refit has no certified bound yet", solidcraft_values::numbering::shown(*.face))]
     Rational { face: usize },
     /// The kernel could not certify the face's refit within the tolerance: `bound` is its
     /// certified bound of how far the face moved, an upper bound (the largest distance between
     /// matching Bézier control points, with rounding allowed), which can exceed the tolerance
     /// though every point of the refit lies within it. It is neither the distance the face moved
     /// nor the best a fit at these degrees and spans could do.
-    #[error("face {face}'s refit could not be certified within the tolerance: its certified bound is {bound:.3e}")]
+    #[error("face {}'s refit could not be certified within the tolerance: its certified bound is {bound:.3e}", solidcraft_values::numbering::shown(*.face))]
     PastTolerance { face: usize, bound: f64 },
     /// An edge between two edited faces has another degree or span count along it on each, or
     /// each face holds another of its edges exactly on knots spaced differently along it, so
     /// their boundary rows cannot be one curve.
-    #[error("edge {edge} between faces {} and {} has another degree, span count or knot spacing along it on each face", faces[0], faces[1])]
+    #[error("edge {} between faces {} and {} has another degree, span count or knot spacing along it on each face", solidcraft_values::numbering::shown(*.edge), solidcraft_values::numbering::shown(.faces[0]), solidcraft_values::numbering::shown(.faces[1]))]
     SpansDiffer { edge: usize, faces: [usize; 2] },
     /// An edge between an edited face and face `neighbour`, which is not edited: the refitted
     /// boundary leaves the neighbour's surface, and the new net cannot hold the old edge exactly.
     /// Edit the neighbour too (if it is a B-spline face), or pick spans that hold the edge.
-    #[error("edge {edge} leaves face {neighbour}, which is not edited, and the new net cannot hold it where it is")]
+    #[error("edge {} leaves face {}, which is not edited, and the new net cannot hold it where it is", solidcraft_values::numbering::shown(*.edge), solidcraft_values::numbering::shown(*.neighbour))]
     HeldEdge { edge: usize, neighbour: usize },
     /// An edge between two edited faces (or a closed face's seam, the face twice) one of whose ends
     /// two held edges put at different points (one face's two held edges: the face twice): the
     /// edge's row cannot be one curve of both faces with each held edge exactly where it was.
     /// Pick spans that move those held edges, or edit one face.
-    #[error("edge {edge} between faces {} and {} ends where two held edges put its end at different points", faces[0], faces[1])]
+    #[error("edge {} between faces {} and {} ends where two held edges put its end at different points", solidcraft_values::numbering::shown(*.edge), solidcraft_values::numbering::shown(.faces[0]), solidcraft_values::numbering::shown(.faces[1]))]
     CornerHeld { edge: usize, faces: [usize; 2] },
     /// A side of the face holds more than one edge, and the new net cannot hold that side where it
     /// was, so a vertex in the middle of the side would move off the faces beside it.
-    #[error("a side of face {face} holds several edges (edge {edge} among them), and the new net cannot hold that side where it is")]
+    #[error("a side of face {} holds several edges (edge {} among them), and the new net cannot hold that side where it is", solidcraft_values::numbering::shown(*.face), solidcraft_values::numbering::shown(*.edge))]
     SideSplit { face: usize, edge: usize },
     /// An edge that was tangent or curvature continuous would come out less smooth
     /// ([`Continuity::Keep`]); orders are 0 (position), 1 (tangent) and 2 (curvature), angles the
     /// largest between the faces' normals at the stations measured, in degrees. `after` is `None`
     /// where not even G0 was met at a station: the faces would come apart there.
-    #[error("edge {edge} would go from G{before} to {} (normals {angle_before_deg:.3}° apart before, {angle_after_deg:.3}° after)", reached(*.after))]
+    #[error("edge {} would go from G{before} to {} (normals {angle_before_deg:.3}° apart before, {angle_after_deg:.3}° after)", solidcraft_values::numbering::shown(*.edge), reached(*.after))]
     ContinuityLost { edge: usize, before: u8, after: Option<u8>, angle_before_deg: f64, angle_after_deg: f64 },
     /// An offset field ([`field_face`]) moves a side of face `face`, whose control net is no
     /// longer the one the field was made on (its point counts differ), so the points of that side
     /// that move cannot be named. Make the edit again on the face as it is now.
-    #[error("face {face}'s control net changed since its edit was made, and the edit moves one of its sides")]
+    #[error("face {}'s control net changed since its edit was made, and the edit moves one of its sides", solidcraft_values::numbering::shown(*.face))]
     NetChanged { face: usize },
     /// The fit would sample more points, or its certified bound cut the surfaces into more patch
     /// points, than the kernel takes, for one face or for the whole edit.
@@ -764,6 +764,8 @@ pub fn edit_nets(body: &crate::Body, edits: &[FaceEdit], limits: &EditLimits) ->
 mod edit_tests {
     use super::*;
 
+    /// Test change (port, behaviour decision 98, APP-1): a refusal names the face by its number
+    /// counted from 1, so face index 4 reads "face 5" (main checked "face 4").
     #[test]
     fn edit_refusals_and_edge_kinds_have_their_own_codes() {
         let all = [
@@ -787,7 +789,7 @@ mod edit_tests {
         assert_eq!(codes.len(), all.len());
         // a face's net refusal keeps its own code, so a client reads one word for one cause
         assert_eq!(NetEditRefused::Net { face: 2, why: NetRefused::Trimmed }.code(), "trimmed");
-        assert!(NetEditRefused::PastTolerance { face: 4, bound: 0.25 }.to_string().contains("face 4"));
+        assert!(NetEditRefused::PastTolerance { face: 4, bound: 0.25 }.to_string().starts_with("face 5's refit"));
         let kinds = [EdgeEdit::Free, EdgeEdit::Seam, EdgeEdit::Inner, EdgeEdit::Followed, EdgeEdit::Held];
         let mut kind_codes: Vec<&str> = kinds.iter().map(|k| k.code()).collect();
         kind_codes.sort_unstable();

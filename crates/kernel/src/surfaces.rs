@@ -1174,7 +1174,7 @@ pub fn offset_faces_joined(body: &Body, picked: &[usize], distance: f64, toleran
     if still >= shared {
         return Ok((apart, Vec::new()));
     }
-    let faces: Vec<String> = picked.iter().map(ToString::to_string).collect();
+    let faces: Vec<String> = picked.iter().map(|&f| solidcraft_values::numbering::shown(f).to_string()).collect();
     Err(crate::route::unported(
         Gap::JoinedSheetOffset,
         format!(

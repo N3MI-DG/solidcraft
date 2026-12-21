@@ -474,12 +474,15 @@ fn the_sampled_display_draws_the_body_as_the_proved_one_does() {
 /// The sampled display's holes are the ones drawn once it is made (behaviour decision 42); a body
 /// drawn only from a proved plan shows that plan's. A mesh with the face left out is
 /// named by [`Body::mesh_holes`], what an export checks.
+///
+/// Test change (port, behaviour decision 98, APP-1): the notes name faces and edges by their
+/// numbers counted from 1: the face at index `last` is "face {last + 1}" (main: "face {last}").
 #[test]
 fn a_face_a_display_plan_leaves_out_is_kept_with_the_body() {
     let block = ok(crate::box_solid(Vec3::ZERO, Vec3::new(2.0, 3.0, 4.0)));
     let t = crate::MeshTolerance::display_of(block.size());
     let last = block.face_count() - 1;
-    let hole = format!("face {last}: no triangles (");
+    let hole = format!("face {}: no triangles (", last + 1);
     assert!(block.display_holes().is_empty(), "nothing drawn, nothing noted");
 
     let sampled = crate::with_last_display_face_refused_for_test(|| ok(block.sampled_display(&t)));
@@ -489,7 +492,7 @@ fn a_face_a_display_plan_leaves_out_is_kept_with_the_body() {
     let holes = block.display_holes();
     assert!(matches!(holes.as_slice(), [only] if only.starts_with(&hole)), "{holes:?}");
     assert_eq!(block.clone().display_holes(), holes, "a clone shares its body's notes");
-    assert_eq!(block.mesh_holes(drawn), vec![format!("face {last}: no triangles")]);
+    assert_eq!(block.mesh_holes(drawn), vec![format!("face {}: no triangles", last + 1)]);
 
     let proved = ok(block.mesh(&t));
     assert!(block.mesh_holes(&proved).is_empty(), "the proved mesh is whole");
@@ -500,7 +503,7 @@ fn a_face_a_display_plan_leaves_out_is_kept_with_the_body() {
 
     let other = ok(crate::box_solid(Vec3::new(10.0, 0.0, 0.0), Vec3::new(12.0, 3.0, 4.0)));
     let holed = crate::with_last_display_face_refused_for_test(|| ok(other.mesh(&t)));
-    assert_eq!(other.mesh_holes(&holed), vec![format!("face {last}: no triangles")]);
+    assert_eq!(other.mesh_holes(&holed), vec![format!("face {}: no triangles", last + 1)]);
     let holes = other.display_holes();
     assert!(matches!(holes.as_slice(), [only] if only.starts_with(&hole)), "{holes:?}");
 }
@@ -1079,6 +1082,9 @@ fn an_oblique_clevis_meshes_after_a_step_round_trip() {
 /// A plan with a face left out (built by hand: the box's own plan less face 2's share) is noted
 /// as a hole naming the face, with scx's cause where the stats give one, and each edge left out
 /// is noted too. A whole plan has no notes, and an export with a hole is refused naming it.
+///
+/// Test change (port, behaviour decision 98, APP-1): the notes name faces and edges by their
+/// numbers counted from 1: face index 2 and edge index 3 are "face 3" and "edge 4" (main: "face 2", "edge 3").
 #[test]
 fn a_plan_with_a_face_left_out_is_noted_as_a_hole() {
     let body = ok(crate::box_solid(Vec3::ZERO, Vec3::new(2.0, 3.0, 4.0)));
@@ -1088,13 +1094,13 @@ fn a_plan_with_a_face_left_out_is_noted_as_a_hole() {
     let mut holed = whole.clone();
     holed.faces.retain(|f| f.face != two);
     assert_eq!(holed.faces.len(), 5);
-    assert_eq!(crate::mesh_cache::display_notes(&body, &holed, &[], &[]), ["face 2: no triangles"]);
+    assert_eq!(crate::mesh_cache::display_notes(&body, &holed, &[], &[]), ["face 3: no triangles"]);
     let refused = scx_tess::RefusedFace { face: two, reason: scx_tess::TessError::Cancelled };
     let edge = scx_tess::RefusedEdge { edge: ok(body.plan_edge_index(3)), reason: scx_tess::TessError::Cancelled };
     let notes = crate::mesh_cache::display_notes(&body, &holed, &[refused], &[edge]);
     assert_eq!(notes.len(), 2, "{notes:?}");
-    assert!(notes[0].starts_with("face 2: no triangles (") && notes[0].len() > "face 2: no triangles ()".len(), "{}", notes[0]);
-    assert!(notes[1].starts_with("edge 3: not sampled ("), "{}", notes[1]);
+    assert!(notes[0].starts_with("face 3: no triangles (") && notes[0].len() > "face 3: no triangles ()".len(), "{}", notes[0]);
+    assert!(notes[1].starts_with("edge 4: not sampled ("), "{}", notes[1]);
 }
 
 /// Face and edge ids are slots, and a cut leaves dead ones: a box with a hole has more face

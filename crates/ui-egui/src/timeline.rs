@@ -2098,6 +2098,77 @@ mod tests {
         assert_ne!(faces[0], faces[1], "{tip}");
     }
 
+    /// Decision 32 and 95 (PF6010): the 3D timeline's tooltip says a shell whose walls meet from
+    /// its typed note, in a translation that puts the face before the wall, once, no English left.
+    ///
+    /// Test change (port, behaviour decision 98, APP-1): the face is said by its number counted
+    /// from 1, `top + 1` (PF6010's first version said the note's index, `top`).
+    #[test]
+    fn the_timeline_tooltip_says_a_shell_whose_walls_meet_in_a_reordering_translation() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        h.app.run("solid.box", serde_json::json!({"length": 4, "width": 60, "height": 10, "corner": [0, 0, 0], "body_name": "Block"})).unwrap();
+        h.app.run("solid.shell", serde_json::json!({"faces": [[2, 30, 10]], "thickness": 2})).unwrap();
+        let feature = h.app.session.doc.features.last().unwrap().clone();
+        let result = h.app.session.model.result(feature.id).cloned().unwrap();
+        let english = result.warning.clone().unwrap_or_default();
+        assert_eq!(english.matches("Walls of 2 mm meet").count(), 1, "{english}");
+        let notes = result.typed_notes.as_deref().map(Vec::as_slice).unwrap_or_default();
+        let top = match notes {
+            [solidcraft_engine::kernel::FeatureNote::ShellWallsMeet { openings, .. }] if openings.len() == 1 => openings[0],
+            _ => panic!("{notes:?}"),
+        };
+        static REORDERED: solidcraft_ui_text::Catalog = solidcraft_ui_text::Catalog::new(
+            "test-reordered",
+            "Test",
+            r#"{"timeline.feature_warning":"W: {message}","diagnostic.shell_walls_meet_open":"[face {faces} shut] {wall} mm walls meet"}"#,
+        );
+        let _reordered = solidcraft_ui_text::scope_locale(solidcraft_ui_text::Locale::new(&REORDERED));
+        let tip = super::feature_status_tip(&feature.name, feature.kind.type_name(), Some(&result)).plain();
+        assert_eq!(tip.matches(&format!("[face {} shut] 2 mm walls meet", top + 1)).count(), 1, "{tip}");
+        assert!(!tip.contains("Walls of"), "{tip}");
+    }
+
+    /// Behaviour decision 98 (APP-1): the tooltip numbers the face asked open from 1, checked on
+    /// the input body: a 4 mm cube shelled 2 mm meets its walls whichever face is opened, so the
+    /// note names that face; opened at the face with index 0 it says face 1, at another index k
+    /// it says face k + 1, k being the face the pick lies on in the cube before the shell.
+    #[test]
+    fn the_timeline_tooltip_numbers_the_face_asked_open_from_one() {
+        static REORDERED: solidcraft_ui_text::Catalog = solidcraft_ui_text::Catalog::new(
+            "test-reordered",
+            "Test",
+            r#"{"timeline.feature_warning":"W: {message}","diagnostic.shell_walls_meet_open":"[face {faces} shut] {wall} mm walls meet"}"#,
+        );
+        let centres = [[2.0, 2.0, 0.0], [2.0, 2.0, 4.0], [0.0, 2.0, 2.0], [4.0, 2.0, 2.0], [2.0, 0.0, 2.0], [2.0, 4.0, 2.0]];
+        for want in [0, 1] {
+            let mut h = crate::scenario::Harness::new();
+            h.app.home.open = false;
+            h.app.run("solid.box", serde_json::json!({"length": 4, "width": 4, "height": 4, "corner": [0, 0, 0], "body_name": "Block"})).unwrap();
+            let at = {
+                let state = h.app.session.model.state();
+                let cube = &state.body("Block").unwrap().body;
+                centres
+                    .iter()
+                    .copied()
+                    .find(|c| cube.face_within(solidcraft_values::Vec3::new(c[0], c[1], c[2]), 1e-6).unwrap() == Some(want))
+                    .unwrap()
+            };
+            h.app.run("solid.shell", serde_json::json!({"faces": [at], "thickness": 2})).unwrap();
+            let feature = h.app.session.doc.features.last().unwrap().clone();
+            let result = h.app.session.model.result(feature.id).cloned().unwrap();
+            let notes = result.typed_notes.as_deref().map(Vec::as_slice).unwrap_or_default();
+            assert!(
+                matches!(notes, [solidcraft_engine::kernel::FeatureNote::ShellWallsMeet { openings, .. }] if openings == &[want]),
+                "{want}: {notes:?}"
+            );
+            let _reordered = solidcraft_ui_text::scope_locale(solidcraft_ui_text::Locale::new(&REORDERED));
+            let tip = super::feature_status_tip(&feature.name, feature.kind.type_name(), Some(&result)).plain();
+            assert_eq!(tip.matches(&format!("[face {} shut] 2 mm walls meet", want + 1)).count(), 1, "{want}: {tip}");
+            assert!(!tip.contains("[face 0 shut]"), "{tip}");
+        }
+    }
+
     use serde_json::json;
     use solidcraft_engine::doc::ids::ObjectId;
     use solidcraft_engine::doc::{FeatureKind, PlaneRef};

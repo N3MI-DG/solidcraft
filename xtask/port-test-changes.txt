@@ -55,8 +55,10 @@ crates/engine/src/cmd/contact_sweep_tests.rs::contact_depth_at_the_threshold_fal
 crates/engine/src/cmd/drawing_dimension_tests.rs::a_corner_where_two_half_circles_meet_at_both_ends_reads_the_end_picked unknown the import's check is waited for and must settle clean
 crates/engine/src/cmd/edit_tests.rs::remove_history_keeps_step_fallback_when_body_fails_the_check D11 on solidcore the block failed the check, so its STEP was kept and no records written
 crates/engine/src/cmd/face_tests.rs::a_face_attachment_follows_its_face_into_the_piece_a_join_splits_off PF2957+PF3404+PF3639 the piece is split off by a cut, not by a line touch whose join depends on scx's line-meet ruling
+crates/engine/src/cmd/face_tests.rs::a_face_extrude_follows_every_piece_of_the_face_it_was_made_on D94 the extrude followed only the picked piece (840 mm², 9350); every piece now (9335)
 crates/engine/src/cmd/features.rs::a_tube_saved_with_the_old_auto_turn_keeps_its_swept_corners PF4761 the walls are 10 wide and the rounds r 5, so each wall is 2 r wide, as [91]'s consumed case
 crates/engine/src/cmd/features.rs::rim_rounds_mitre_at_inside_and_outside_corners_by_default PF4667 the full check too, not only the per-feature one
+crates/engine/src/cmd/features.rs::setback_at_a_turn_under_the_default_turn_is_the_swept_patch_not_the_mitre D93+PF5890 forced Mitre with a Setback pick was the closed-form mitre (8 faces); it refuses by name (explicit_turn), the closed form kept on the plain Mitre turn
 crates/engine/src/cmd/features_more_tests.rs::a_draft_angle_of_zero_sets_an_upright_wall_upright_and_a_right_angle_is_refused D95+PF5888 main refuses a 0 draft; scx stands the face upright (an upright wall unchanged); small drafts change the volume by 20^3·tan|θ|/2
 crates/engine/src/cmd/features_more_tests.rs::edge_at unknown the seam is left out
 crates/engine/src/cmd/features_more_tests.rs::edge_mid_at_a_floor_just_past_or_short_of_the_nearest_edge unknown the gaps were fixed around the old kernel's edge boxes, as tight as the edges, so the margin (1e-6 of the...
@@ -161,6 +163,10 @@ crates/feature-mesh-fit/src/mesh_reconstruction/tests.rs::an_analytic_cap_budget
 crates/feature-mesh-fit/src/mesh_reconstruction/tests.rs::coplanar_triangles_facing_opposite_ways_stay_separate_faces PF4610 the pin kept the two base triangles as two overlapping faces (6 faces)
 crates/feature-mesh-fit/src/mesh_reconstruction/tests.rs::many_holes_keep_the_source_facets_when_analytic_work_is_bounded PF4610 the pin stopped its analytic fit at a fixed count of loops and kept the facets
 crates/feature-mesh-fit/src/ops/mesh.rs::a_folded_sliver_refusal_names_the_failed_check PF4610 the pin refused the sliver (its check failed on the folded base)
+crates/io/src/glb_tests.rs::a_body_displayed_with_a_face_left_out_is_refused_not_written_with_a_hole D98 the error named the refused face by its index from 0
+crates/io/src/lib.rs::notes_say_short_only_for_a_face_under_the_angle D98 the notes read "face 3", "face 5" for face indices 3 and 5
+crates/kernel-api/src/modelling.rs::a_recognised_kept_apart_note_keeps_its_defect_cause_and_context D98 the notes named faces and edges by their indices from 0 ("faces 0, 1", "edge 4 of face 1")
+crates/kernel-api/src/modelling.rs::kept_apart_notes_for_faces_that_cannot_be_joined_say_why D98 the notes named faces and edges by their indices from 0 ("faces 0, 1, 2", "edge 3")
 crates/kernel/src/blend.rs::a_concave_chamfer_is_whole_where_it_stands_over_the_boss unknown one face from the edge alone, not two
 crates/kernel/src/blend.rs::a_concave_chamfer_that_fits_its_face_is_the_plain_chamfer PF2094 7 fitted only under solidcore's wedge offsets
 crates/kernel/src/blend.rs::a_concave_round_is_whole_where_it_stands_over_the_boss unknown one face from the edge alone, not two
@@ -179,7 +185,9 @@ crates/kernel/src/blend_variable.rs::taper_follows_the_room_along_the_edge D49+P
 crates/kernel/src/corner_g2_tests.rs::a_mixed_convexity_corner_is_refused PF5803 scx now refuses a setback at a corner of both convexities up front, naming the corner
 crates/kernel/src/corner_g2_tests.rs::a_setback_too_short_for_the_fill_does_not_claim_to_build_the_g2_corner PF2026 the port's version expected scx's "1.017 times them builds it" and a G2 corner built at 3.57
 crates/kernel/src/corner_g2_tests.rs::a_shell_under_a_g2_corner_is_sized_by_the_patch_on_its_face PF5742 the 2 wall's refusal offered a thinner wall that the hint had tried and built
-crates/kernel/src/display_plan_tests.rs::a_face_a_display_plan_leaves_out_is_kept_with_the_body D30+D42 this read "the whole proved display replaces the holed sampled one"
+crates/kernel/src/delete_face.rs::delete_fillet_chamfer_hole_and_boss_faces D98 the refusal named the deleted face by its index from 0
+crates/kernel/src/display_plan_tests.rs::a_face_a_display_plan_leaves_out_is_kept_with_the_body D30+D42+D98 this read "the whole proved display replaces the holed sampled one"
+crates/kernel/src/display_plan_tests.rs::a_plan_with_a_face_left_out_is_noted_as_a_hole D98 the notes read "face 2", "edge 3" for face index 2 and edge index 3
 crates/kernel/src/display_plan_tests.rs::the_sampled_display_draws_the_body_as_the_proved_one_does D20+PF4407 this read "analytic faces are proved", deferred_faces() == 0
 crates/kernel/src/fillet_setback_tests.rs::a_setback_off_the_rounded_corner_is_refused_or_noted D29+PF3114 that corner's setback was refused
 crates/kernel/src/issue_1080_tests.rs::a_chamfer_short_of_a_ring_s_top_builds_to_its_feet_and_past_it_names_the_one_that_fits PF4599+PF4822+PF5476+PF5488 4 mm builds to its feet
@@ -188,6 +196,7 @@ crates/kernel/src/issue_1080_tests.rs::chamfers_crossing_each_other_build_a_ridg
 crates/kernel/src/loft_rails_tests.rs::sections_alike_within_a_millionth_share_their_knots_and_build PF4876 the outcome, not the count of knot lines (an internal of how the joint is held)
 crates/kernel/src/modify_history_tests.rs::a_closed_shell_of_crossing_bosses_says_their_insets_part D53+PF4420 this read TopologyChanges, scx's general refusal
 crates/kernel/src/modify_history_tests.rs::a_fold_names_its_room_as_the_largest_wall_and_tries_no_thinner_wall PF5384+PF5742 this test (PF5384) expected no largest wall for a fold and the hint to try thinner walls under its limit
+crates/kernel/src/nets.rs::edit_refusals_and_edge_kinds_have_their_own_codes D98 a refusal named face index 4 as "face 4"
 crates/kernel/src/record_tests.rs::clockwise_loops_and_a_circle_of_arcs_keep_their_numbers unknown back to the pin's expectation
 crates/kernel/src/scx/ops/blend/refusal.rs::a_kept_edge_that_does_not_finish_is_a_refusal D48+D56+PF3892 scx writes this refusal's row "(row PF3892)" into its message
 crates/kernel/src/scx/ops/blend/tests.rs::a_chamfer_wider_than_the_rounded_corners_builds_a_cone_to_the_setback_corner D50+PF3899 this asserted a 3 mm chamfer is refused naming a fit of at most 2.5 (the rounds' radius)
@@ -199,6 +208,9 @@ crates/kernel/src/step_in/tests.rs::a_face_winding_two_turns_round_its_cylinder_
 crates/kernel/src/step_in/tests.rs::a_lone_sliver_planar_face_is_kept_whole D17 its two edges are within the document's coincidence of each other all along, so the face is thinner than...
 crates/kernel/src/step_in/tests.rs::a_mapped_item_placed_by_an_operator_with_axis1_along_y_and_no_axis2_takes_z_cross_x PF3206 scx left the cube unplaced, and the import warned that its placement was not known
 crates/kernel/src/surface_offset.rs::a_sheet_kinked_a_hair_offsets_face_by_face D7 main's last assertion here, that the stitch's own pass is not taken as the record's check...
+crates/kernel/src/surface_offset.rs::extended_corners_extend_and_trim_at_other_angles_and_keep_a_vanishing_face_apart D98 the note named the faces by their indices from 0
+crates/kernel/src/surface_offset.rs::extended_corners_keep_faces_facing_different_ways_apart_saying_so D98 the note named the faces and the shared edge by their indices from 0
+crates/kernel/src/surface_offset.rs::extended_corners_that_cannot_close_move_the_faces_apart_saying_so D98 the note named the faces by their indices from 0
 crates/kernel/src/surface_offset.rs::face_samples unknown main's c18 offset tests sample a face over its record's parameter rectangle (record().faces[..].domain,...
 crates/kernel/src/surface_offset.rs::joined_on_the_z_axis unknown main joins the walls' solidcore records by hand into a Y; the port stitches them
 crates/kernel/src/surface_offset.rs::same unknown main compares the joined and apart offsets' solidcore records; the port compares faces, edges, shells, area and box
@@ -207,6 +219,7 @@ crates/kernel/src/tests.rs::a_corner_round_wider_than_its_faces_overflows_and_ta
 crates/kernel/src/tests.rs::a_cut_by_a_screwed_disc_touching_a_groove_is_refused_not_returned_unchanged PF1543 scx answers this cut as unsupported, by name, and the pin cannot build it either (scx reply 1207b, PF1543)
 crates/kernel/src/tests.rs::a_regular_tetrahedron_filleted_on_every_edge_is_the_inner_one_grown PF5714 the edge and vertex tolerances were held under 1e-6, "tight" under the pin's body tolerance of 1e-7
 crates/kernel/src/tests.rs::a_regular_tetrahedron_grown_keeps_tight_edges_at_its_corner_balls PF5714 the edge and vertex tolerances were held under 1e-6, "tight" under the pin's body tolerance of 1e-7
+crates/kernel/src/tests.rs::a_shell_whose_walls_meet_leaves_the_body_solid_and_says_so D98 the words and the `faces` argument gave the top's index, not its number from 1
 crates/kernel/src/tests.rs::fillet_consuming_a_side_face_makes_a_full_round D39 past 3 the rounds on each 6 mm end used to be refused as too large naming 3, the body unchanged
 crates/kernel/src/tests.rs::fillet_max_each_reduces_only_where_the_radius_does_not_fit D39 the edges that limit each other were the 14 x 6 x 10 post's four uprights at 3.5, which rule B now builds...
 crates/kernel/src/tests.rs::fillet_max_finds_the_largest_radius_that_works D39 the search ran on the 14 x 6 x 10 bar's uprights at 3.5, refused then and found 3
@@ -214,12 +227,14 @@ crates/kernel/tests/chamfer_curved_holder.rs::expected_removed PF2094 the feet w
 crates/kernel/tests/shell_barrel.rs::barrel_shell_opens_either_or_both_caps_keeps_a_lemon_void_at_11_and_refuses_a_vanished_cavity D52 this asserted a shell of 11 opening the bottom cap is refused, as the pin refuses it (LoopGapUncertified,...
 crates/kernel/tests/vertex_chamfer.rs::what_is_not_a_plain_corner_is_refused unknown a distance as long as its edge cuts through the far vertex, and two corners whose distances sum to their...
 crates/ui-egui/src/apply_off_thread_tests.rs::ok_refuses_the_previews_round_with_the_words_building_it_gives D11 on solidcore the block failed the check (its edge 2 µm off its face, the file stating 1e-6 mm), so OK was...
+crates/ui-egui/src/browser_defects.rs::a_body_drawn_with_a_face_left_out_says_so_on_its_row D98 the row named the refused face by its index from 0
 crates/ui-egui/src/canvas_edge_sides_tests.rs::old_edge_sides unknown compared by farther, as edge_sides now compares, where this copy used total_cmp
 crates/ui-egui/src/context_menu.rs::body_menu_keeps_repair_part_after_partial_repair_and_clears_when_fully_repaired D11 on solidcore the part failed the check
 crates/ui-egui/src/context_menu.rs::body_menu_offers_repair_part_for_a_step_part_whose_shell_is_open D13 the writer declares the unstitched box a surface (an open shell), which is open by definition and gets no...
 crates/ui-egui/src/context_menu.rs::body_menu_shows_no_repair_part_for_a_step_block_read_valid D11 on solidcore the block failed the check, so the import flagged it as needing repair and its menus offered...
 crates/ui-egui/src/dialogs_all_tests.rs::editing_a_coil_in_a_moved_component_uses_the_picked_world_plane unknown the coil's extent is read from its exact geometry (Body::exact_bounds, the decision-47 direction), not...
 crates/ui-egui/src/dialogs_dense.rs::a_too_large_fillet_names_the_fit_size_and_asks_whether_to_use_it D39 the oversized fillet was the 14 x 6 x 10 bar's four uprights at 3.5 (fit 3)
+crates/ui-egui/src/dialogs_move_tests.rs::the_to_list_shows_each_point_picked_on_one_face D98 the row read "Body1 · face 0 · ..." for face index 0
 crates/ui-egui/src/hole_direction_ui_tests.rs::picks_on_the_exact_wall D58 the dialog's face picks, each asserted to be on the round bar's wall and to lie on that exact face within...
 crates/ui-egui/src/hole_place_ui_tests.rs::picks_on_the_exact_wall D58 the dialog's face picks, each asserted to be on the round bar's wall and to lie on that exact face within...
 crates/ui-egui/src/issue_report.rs::a_failed_fillets_report_carries_its_kernel_code D39 the refused fillet was the two top edges of a 30 x 2 x 10 wall past 1 mm, which rule B now builds as their...
@@ -228,11 +243,14 @@ crates/ui-egui/src/issue_report.rs::a_kernel_case_goes_only_with_its_box_ticked 
 crates/ui-egui/src/issue_report.rs::a_kernel_case_is_built_only_from_the_reports_own_design PF5383 the refused fillet was R1.5 on the two top edges of a 30 x 2 x 10 wall, which rule B builds as the two...
 crates/ui-egui/src/issue_report.rs::issue_report_lists_the_last_messages_and_a_failing_feature_that_is_not_the_latest D39 the failing feature was the sample's Fillet1, its corner rounds wider than the plate made 5 mm wide, which...
 crates/ui-egui/src/preselect_tests.rs::fillet_radius_fit_reduces_and_shows_the_applied_radius D39 the edges were a 14 x 6 x 10 bar's four uprights at 3.5, reduced to 3
+crates/ui-egui/src/preselect_tests.rs::patch_dialog_sets_a_continuity_per_edge D98 the row read "Cup · edge {index}", the index from 0
 crates/ui-egui/src/preselect_tests.rs::thread_face unknown the pick was the centroid of the face's first mesh triangle, so where along the face it lay (and so which...
 crates/ui-egui/src/preview_placement_tests.rs::a_fillet_reduced_in_a_component_reports_the_radius_it_used D39 the fillet was on the rail's four long edges, 20 × 18 in section, expected to fit at 9 at most
 crates/ui-egui/src/primitive_units_tests.rs::wedge_dialog_makes_a_wedge_and_edits_it_into_a_prismatoid PF4766 this read the fields after two frames while the preview of the new wedge was still running off the window...
 crates/ui-egui/src/sketch_attachment_ui_tests.rs::lost_attachment_ghost_rebind_preview_cancel_apply_and_undo_preserve_sketch D10 a save here stamps the design with scx's route (owner ruling 2026-12-09
 crates/ui-egui/src/test_support.rs::failing_sample_steps D39 the failing sample was the plate made 5 mm wide, narrower than Fillet1's 6 mm corner rounds
+crates/ui-egui/src/timeline.rs::the_timeline_tooltip_says_a_shell_whose_walls_meet_in_a_reordering_translation D98 the tooltip said the note's index for the face, not its number from 1
+crates/ui-egui/src/timeline_2d/canvas.rs::a_chip_tooltip_says_a_shell_whose_walls_meet_in_a_reordering_translation D98 the tooltip said the note's index for the face, not its number from 1
 crates/ui-egui/src/timeline_marks_tests.rs::a_failed_feature_is_marked_in_the_bottom_timeline D39 the sample's failing feature was Fillet1, its corner rounds wider than the plate made 5 mm wide, which...
 crates/ui-egui/src/timeline_marks_tests.rs::a_failed_features_tooltip_shows_its_whole_error_in_the_error_colour_wherever_its_mark_shows D39 the sample's failing feature was Fillet1, its corner rounds wider than the plate made 5 mm wide, which...
 crates/ui-egui/src/timeline_marks_tests.rs::a_part_the_check_passes_after_the_import_shows_raises_no_chip_and_no_status D11 on solidcore the check failed the block, so its end raised the chip and said "needs repair" on the status...

@@ -451,6 +451,7 @@ fn what_no_step_makes_is_listed_as_left_out() {
             name: "F1:+z".into(),
             point: solidcraft_values::Vec3::new(0.0, 0.0, 10.0),
             certificate: None,
+            piece: false,
         },
     );
     s.doc_mut().file_materials.insert("Body1".into(), "Steel".into());

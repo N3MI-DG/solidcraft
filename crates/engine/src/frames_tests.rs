@@ -823,6 +823,43 @@ fn fillet_faces_setbacks_and_start_map_into_a_moved_component() {
     }
 }
 
+/// A fillet's corner styles, given in the world, are found in a moved component as its edges and
+/// setbacks are (decision 93): a Setback picked at the block's top corner (30, 0, 10), where its
+/// two top edges turn about the sharp upright edge, builds the same body from the world point
+/// (80, 0, 10) on the part moved 50 along X as from the local point at home, and not the body
+/// with no pick (the patch takes more of the corner than the default mitre: see engine test
+/// `setback_at_a_turn_under_the_default_turn_is_the_swept_patch_not_the_mitre`). Before
+/// `corner_styles` was mapped, the world point styled no corner of the part (it lies 50 from
+/// every vertex), so the moved part built the unstyled body.
+#[test]
+fn fillet_corner_styles_map_into_a_moved_component() {
+    let at_home = || {
+        let mut home = moved_part();
+        run(&mut home, "occurrence.move", json!({"occurrence": "Part:1", "translate": [-50, 0, 0]}));
+        home
+    };
+    let removed = |local: Value, world: Value, plain: Value| {
+        let mut home = at_home();
+        let v0 = volume(&mut home);
+        run(&mut home, "solid.fillet", local);
+        let mut unstyled = at_home();
+        run(&mut unstyled, "solid.fillet", plain);
+        let mut moved = moved_part();
+        run(&mut moved, "solid.fillet", world);
+        (v0 - volume(&mut home), v0 - volume(&mut moved), v0 - volume(&mut unstyled))
+    };
+    let fillet = |x: f64, styles: bool| {
+        let mut p = json!({"edges": [[x - 15.0, 0, 10], [x, 10, 10]], "radius": 2});
+        if styles {
+            p["corner_styles"] = json!([{"vertex": [x, 0, 10], "corner": "setback"}]);
+        }
+        p
+    };
+    let (home, moved, unstyled) = removed(fillet(30.0, true), fillet(80.0, true), fillet(30.0, false));
+    assert!(home > 1.0 && (home - moved).abs() < 1e-6 * home, "corner styles: {home} against {moved}");
+    assert!((home - unstyled).abs() > 1e-3, "the Setback pick styles the corner: {home} against {unstyled}");
+}
+
 /// A revolve axis given only by its direction passes through the world origin in a moved
 /// component, as one with `origin: [0, 0, 0]` does: solid and surface revolves, made and edited.
 #[test]
