@@ -846,6 +846,7 @@ pub use splitface::face_split_if_on_face;
 pub use splitface::has_cap_at;
 pub use splitface::has_sweep_end_cap_at;
 pub use splitface::split_at_facing_side;
+pub use splitface::split_body_not_continued;
 pub use splitface::{FieldKind, PieceSides, split_piece_sides};
 pub use splitface::{SplitTool, SweptCurve, curves3d_tool};
 pub use step::step_export;
@@ -998,6 +999,7 @@ pub use surface_trim::trim_dropped_keep;
 pub use surface_trim::trim_sheet_keep;
 pub use surface_untrim::untrim;
 pub use surfaces::SpaceLoftSection;
+pub use surfaces::as_surface;
 pub use surfaces::copy_faces;
 pub use surfaces::extend;
 pub use surfaces::extrude_sheet;
@@ -1102,6 +1104,7 @@ pub use validation::{Checked, NotChecked};
 pub use validation::{full_check_findings, with_full_check};
 pub use validity::Validity;
 pub use validity::validity;
+pub use validity::{Crossing, crossing};
 pub use vertex_chamfer::chamfer_vertices;
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]

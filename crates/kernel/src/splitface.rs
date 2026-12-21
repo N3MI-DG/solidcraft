@@ -371,6 +371,37 @@ fn resolution_of(body: &Body) -> Result<Resolution> {
     Ok(body.scx()?.resolution())
 }
 
+/// Why Split Body by face `face` of `sheet` leaves `body` whole where the face's surface ends
+/// inside it and can't be continued past that edge (main's `split_body_not_continued`, #32974,
+/// asked only when the split left the body whole). A plane, cylinder or cone runs on by itself,
+/// as the port's tool is the face's whole surface: `None`. A bounded surface (a spline's) is the
+/// tool as far as its box reaches, and the port does not continue it straight past that box yet:
+/// where one of the face's edges ends inside `body`, the typed unported error; else `None` (the
+/// surface misses the body or reaches across it).
+///
+/// # Errors
+/// A mesh body or sheet; the face's edges or the body can't be read; unported as above.
+pub fn split_body_not_continued(body: &Body, sheet: &Body, face: usize) -> Result<Option<String>> {
+    body.require_brep("split body")?;
+    sheet.require_brep("a split tool")?;
+    let id = sheet.face_id(face).map_err(|_| invalid(format!("the tool body has no face {face}")))?;
+    let f = sheet.scx()?.face(id).ok_or_else(|| invalid(format!("the tool body has no face {face}")))?;
+    if matches!(f.surface(), Surface::Plane(_) | Surface::Cylinder(_) | Surface::Cone(_)) {
+        return Ok(None);
+    }
+    for e in crate::face_edge_indices(sheet, face) {
+        let Some(at) = crate::edge_middle(sheet, e)? else { continue };
+        if body.classify_point(at)? == crate::PointClass::Inside {
+            return Err(crate::scx::gaps::unported(
+                crate::scx::gaps::Gap::Offsets,
+                "Split Body by a bounded (spline) face that ends inside the body: its surface continued straight past its edge (main #32974)",
+            )
+            .into());
+        }
+    }
+    Ok(None)
+}
+
 /// The surface of face `face` of `body`, whole, facing out of the body.
 fn face_patch(body: &Body, face: usize) -> Result<Patch> {
     body.require_brep("a split tool")?;

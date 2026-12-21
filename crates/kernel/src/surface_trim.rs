@@ -1257,19 +1257,20 @@ mod tests {
         assert!(b.min.z.abs() <= tolerance && (b.max.z - 5.0).abs() <= tolerance, "{b:?}");
     }
 
-    /// A spline tool face (an extruded cubic: its surface ends where the face does, so there is
-    /// nothing more of it to extend along) that runs 10 into the 40 square and stops is refused
-    /// for not reaching across, not as a miss (#19927). Extruded on across the square, the same
-    /// cubic trims it along x = 22.25, where the cubic crosses z = 0 (its middle, by symmetry:
-    /// (20 + 3 * 23 + 3 * 23 + 20) / 8), keeping 22.25 * 40 = 890 of the square.
+    /// A spline tool face (an extruded cubic) that runs 10 into the 40 square and stops there is
+    /// continued straight past the edge it stops at (#32917), no longer refused as not reaching
+    /// across (#19927). Test change: the extrusion's Ruled continuation is the extrusion itself
+    /// (its rows along the extrusion are straight lines), so it trims the square as the same
+    /// cubic extruded across it does: along x = 22.25, where the cubic crosses z = 0 (its
+    /// middle, by symmetry: (20 + 3 * 23 + 3 * 23 + 20) / 8), keeping 22.25 * 40 = 890.
     #[test]
-    fn a_tool_face_that_stops_inside_the_surface_is_refused_for_not_reaching_across() {
+    fn a_tool_face_that_stops_inside_the_surface_is_continued_across_it() {
         let square = rect(&Plane::XY, 0.0, 0.0, 40.0, 40.0);
         let cubic = vec![Seg2::Cubic { p0: Vec2::new(20.0, -10.0), p1: Vec2::new(23.0, -3.0), p2: Vec2::new(23.0, 3.0), p3: Vec2::new(20.0, 10.0) }];
         let keep = Vec3::new(5.0, 20.0, 0.0);
         let short = extrude_sheet(&Plane::XZ, std::slice::from_ref(&cubic), -10.0, 10.0).unwrap();
-        let e = trim(&square, &SplitTool::Face { body: &short, face: 0 }, keep).unwrap_err().to_string();
-        assert!(e.contains("the tool face doesn't reach across the surface, even extended"), "{e}");
+        let cut = trim(&square, &SplitTool::Face { body: &short, face: 0 }, keep).unwrap();
+        assert!(rel(area(&cut), 890.0) < 1e-6, "{}", area(&cut));
         let long = extrude_sheet(&Plane::XZ, &[cubic], -10.0, 50.0).unwrap();
         let cut = trim(&square, &SplitTool::Face { body: &long, face: 0 }, keep).unwrap();
         assert!(rel(area(&cut), 890.0) < 1e-6, "{}", area(&cut));
@@ -1612,5 +1613,242 @@ mod tests {
         assert!(rel(area(&half), 50.0) < 1e-9, "{}", area(&half));
         assert!(normals(&half).iter().all(|k| k.dot(n) > 1.0 - 1e-9), "{:?} vs {n:?}", normals(&half));
         assert!(measure(&half).unwrap().bbox.max.x < 5.0 + 1e-9);
+    }
+
+    // #32917: a B-spline tool face that ends inside what it cuts is continued straight (Ruled)
+    // past those edges. Fixtures in closed form:
+    // - F1: the cubic z = 30t(1 − t)(1 − 2t), x = 100t (Bézier x 0, 100/3, 200/3, 100; z 0, 10,
+    //   −10, 0) extruded along y: one B-spline face. At x = 25 (t = 1/4), z = 2.8125.
+    // - W: the wall x = 25, y −10…130, z −30…30, a plane.
+
+    /// F1 over y `y0…y1`: the profile drawn on the plane through the origin along x and z,
+    /// extruded along that plane's normal, which is −y; the bounds are checked.
+    fn f1(y0: f64, y1: f64) -> Body {
+        let xz = Plane { origin: Vec3::new(0.0, 0.0, 0.0), x: Vec3::new(1.0, 0.0, 0.0), y: Vec3::new(0.0, 0.0, 1.0) };
+        let cubic = vec![Seg2::Cubic {
+            p0: Vec2::new(0.0, 0.0),
+            p1: Vec2::new(100.0 / 3.0, 10.0),
+            p2: Vec2::new(200.0 / 3.0, -10.0),
+            p3: Vec2::new(100.0, 0.0),
+        }];
+        let s = extrude_sheet(&xz, &[cubic], -y1, -y0).unwrap();
+        let bb = measure(&s).unwrap().bbox;
+        assert!((bb.min.y - y0).abs() < 1e-9 && (bb.max.y - y1).abs() < 1e-9, "{bb:?}");
+        assert_eq!(s.face_count(), 1);
+        s
+    }
+
+    /// The plane x = `x` as a sheet over y `y0…y1`, z `z0…z1`.
+    fn wall_at(x: f64, y0: f64, y1: f64, z0: f64, z1: f64) -> Body {
+        let yz = Plane::new(Vec3::new(x, 0.0, 0.0), Vec3::Y, Vec3::Z).unwrap();
+        rect(&yz, y0, z0, y1, z1)
+    }
+
+    /// A bilinear B-spline sheet through four corners (`[u0v0, u1v0, u0v1, u1v1]`).
+    fn bilinear(c: [[f64; 3]; 4]) -> Body {
+        let points: Vec<Vec3> = c.iter().map(|p| Vec3::new(p[0], p[1], p[2])).collect();
+        let knots = [vec![0.0, 0.0, 1.0, 1.0], vec![0.0, 0.0, 1.0, 1.0]];
+        crate::nurbs_sheet(&solidcraft_geom::bspline::NurbsSurface::new([1, 1], knots, &points, &[1.0; 4]).unwrap()).unwrap()
+    }
+
+    /// Mutual trim of F1 (y 0…120, keeping x < 25) and W (keeping below the sheet).
+    fn f1_and_wall(sheet: &Body, wall: &Body) -> Result<(Body, Body)> {
+        mutual_trim(sheet, wall, TrimKeep::Side(Vec3::new(10.0, 60.0, 0.0)), TrimKeep::Side(Vec3::new(25.0, 60.0, -20.0)), false)
+    }
+
+    /// Matrix 1a: F1 (y 0…120) is short of W (y −10…130). Cutting W, F1 runs on straight past
+    /// y = 0 and y = 120; its rows along y are straight, so its continuation is the extrusion
+    /// itself, and W keeps 140 × (2.8125 + 30) = 4593.75 below it. F1 is cut by W's plane as
+    /// before: its kept piece equals the same trim with W shortened to y 10…110, which built
+    /// before this change, and it ends at x = 25.
+    #[test]
+    fn a_spline_sheet_short_of_a_wall_is_continued_to_cut_it() {
+        let sheet = f1(0.0, 120.0);
+        let (ts, tw) = f1_and_wall(&sheet, &wall_at(25.0, -10.0, 130.0, -30.0, 30.0)).unwrap();
+        assert!(rel(area(&tw), 4593.75) < 1e-6, "{}", area(&tw));
+        let bb = measure(&tw).unwrap().bbox;
+        assert!((bb.min.y + 10.0).abs() < 1e-9 && (bb.max.y - 130.0).abs() < 1e-9 && (bb.max.z - 2.8125).abs() < 1e-6, "{bb:?}");
+        let (contrast, _) = f1_and_wall(&sheet, &wall_at(25.0, 10.0, 110.0, -30.0, 30.0)).unwrap();
+        assert!(rel(area(&ts), area(&contrast)) < 1e-9, "{} vs {}", area(&ts), area(&contrast));
+        assert!((measure(&ts).unwrap().bbox.max.x - 25.0).abs() < 1e-6);
+    }
+
+    /// Matrix 1b: F2, z = f(x) + g(y) with f F1's profile and g(y) = 60v(1 − v) at y = 120v (a
+    /// bicubic-by-quadratic net), so its rows across y = 0 and y = 120 leave at slopes ±0.5: its
+    /// Ruled continuation is z = f(x) + 0.5y below y = 0 and z = f(x) − 0.5(y − 120) past y = 120
+    /// (Natural would carry on the parabola). W keeps 4593.75 + ∫g − 25 − 25 = 5743.75 below it
+    /// (∫ g dy over y 0…120 = 1200).
+    #[test]
+    fn a_curved_side_runs_on_along_its_tangent() {
+        let fx = [0.0, 10.0, -10.0, 0.0];
+        let gy = [0.0, 30.0, 0.0];
+        let mut points = Vec::new();
+        for (j, g) in gy.iter().enumerate() {
+            for (i, f) in fx.iter().enumerate() {
+                points.push(Vec3::new(100.0 * i as f64 / 3.0, 60.0 * j as f64, f + g));
+            }
+        }
+        let knots = [vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0], vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
+        let sheet = crate::nurbs_sheet(&solidcraft_geom::bspline::NurbsSurface::new([3, 2], knots, &points, &[1.0; 12]).unwrap()).unwrap();
+        let (_, tw) = f1_and_wall(&sheet, &wall_at(25.0, -10.0, 130.0, -30.0, 30.0)).unwrap();
+        assert!(rel(area(&tw), 5743.75) < 1e-6, "{}", area(&tw));
+    }
+
+    /// Matrix 2: a B-spline wall (a flat bilinear net on x = 25) cut by F1, short of it, keeps
+    /// the plane wall's 4593.75: a flat net continued Ruled stays in its plane.
+    #[test]
+    fn a_spline_sheet_short_of_a_spline_wall_is_continued_to_cut_it() {
+        let wall = bilinear([[25.0, -10.0, -30.0], [25.0, 130.0, -30.0], [25.0, -10.0, 30.0], [25.0, 130.0, 30.0]]);
+        let (_, tw) = f1_and_wall(&f1(0.0, 120.0), &wall).unwrap();
+        assert!(rel(area(&tw), 4593.75) < 1e-6, "{}", area(&tw));
+    }
+
+    /// Matrix 3: both short. A (flat net z = 0, x 0…100, y 0…100) and B (flat net x = 50, y
+    /// 20…120, z −30…30) each end inside the other: A is continued past y = 100 to cut B, B past
+    /// y = 20 to cut A. A keeps x < 50, 5000; B keeps z < 0, 3000.
+    #[test]
+    fn two_spline_sheets_that_both_end_inside_the_other_trim_each_other() {
+        let a = bilinear([[0.0, 0.0, 0.0], [100.0, 0.0, 0.0], [0.0, 100.0, 0.0], [100.0, 100.0, 0.0]]);
+        let b = bilinear([[50.0, 20.0, -30.0], [50.0, 120.0, -30.0], [50.0, 20.0, 30.0], [50.0, 120.0, 30.0]]);
+        let (ta, tb) = mutual_trim(&a, &b, TrimKeep::Side(Vec3::new(10.0, 50.0, 0.0)), TrimKeep::Side(Vec3::new(50.0, 50.0, -10.0)), false).unwrap();
+        assert!(rel(area(&ta), 5000.0) < 1e-6 && rel(area(&tb), 3000.0) < 1e-6, "{} {}", area(&ta), area(&tb));
+    }
+
+    /// Matrix 3b, the one ordering rule (grow the short one first, then cut the other by it as
+    /// grown): B (flat net x = 50, y −10…130, z 5…40) stands above A (flat net z = 0, x 0…100,
+    /// y 0…120) without touching it. With `extend`, B grows down to A (to z = 0, 140 × 40 =
+    /// 5600), and A is cut by B as grown, keeping x < 50: 50 × 120 = 6000.
+    #[test]
+    fn the_short_sheet_grows_first_and_cuts_the_other_as_grown() {
+        let a = bilinear([[0.0, 0.0, 0.0], [100.0, 0.0, 0.0], [0.0, 120.0, 0.0], [100.0, 120.0, 0.0]]);
+        let b = bilinear([[50.0, -10.0, 5.0], [50.0, 130.0, 5.0], [50.0, -10.0, 40.0], [50.0, 130.0, 40.0]]);
+        let (ka, kb) = (TrimKeep::Side(Vec3::new(25.0, 60.0, 0.0)), TrimKeep::Side(Vec3::new(50.0, 60.0, 20.0)));
+        let e = mutual_trim(&a, &b, ka, kb, false).unwrap_err().to_string();
+        assert!(e.contains("extend"), "{e}");
+        let (ta, tb) = mutual_trim(&a, &b, ka, kb, true).unwrap();
+        assert!(rel(area(&ta), 6000.0) < 1e-6 && rel(area(&tb), 5600.0) < 1e-6, "{} {}", area(&ta), area(&tb));
+    }
+
+    /// Matrix 4: a flat net strip (z = 0, x −20…20, y −5…5) against a whole tube (radius 10
+    /// about the y axis, y −50…50). The strip ends inside the tube at y = ±5 and runs on past
+    /// it, cutting the tube in halves: the lower keeps 1000π. The strip is cut by the tube,
+    /// unbounded along its axis: inside, |x| < 10, 200.
+    #[test]
+    fn a_spline_strip_inside_a_tube_is_continued_to_halve_it() {
+        let strip = bilinear([[-20.0, -5.0, 0.0], [20.0, -5.0, 0.0], [-20.0, 5.0, 0.0], [20.0, 5.0, 0.0]]);
+        let xz = Plane { origin: Vec3::new(0.0, 0.0, 0.0), x: Vec3::new(1.0, 0.0, 0.0), y: Vec3::new(0.0, 0.0, 1.0) };
+        let circle = vec![Seg2::Arc { center: Vec2::new(0.0, 0.0), radius: 10.0, start: 0.0, sweep: 2.0 * PI }];
+        let tube = extrude_sheet(&xz, &[circle], -50.0, 50.0).unwrap();
+        let (ts, tt) =
+            mutual_trim(&strip, &tube, TrimKeep::Side(Vec3::new(0.0, 0.0, 0.0)), TrimKeep::Side(Vec3::new(0.0, 0.0, -10.0)), false).unwrap();
+        assert!(rel(area(&tt), 1000.0 * PI) < 1e-6 && rel(area(&ts), 200.0) < 1e-6, "{} {}", area(&tt), area(&ts));
+    }
+
+    /// Matrix 7: the tool is its surface, not its trim: F1's face cut back inside its box (an
+    /// outline 0.1…0.9 of each parameter, and a square hole in the middle) cuts W as F1 does,
+    /// 4593.75.
+    #[test]
+    fn a_trimmed_spline_tool_cuts_with_its_surface() {
+        let points: Vec<Vec3> = [0.0, 120.0]
+            .iter()
+            .flat_map(|y| [(0.0, 0.0), (100.0 / 3.0, 10.0), (200.0 / 3.0, -10.0), (100.0, 0.0)].map(|(x, z)| Vec3::new(x, *y, z)))
+            .collect();
+        let knots = [vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0], vec![0.0, 0.0, 1.0, 1.0]];
+        let net = solidcraft_geom::bspline::NurbsSurface::new([3, 1], knots, &points, &[1.0; 8]).unwrap();
+        let outer = vec![[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]];
+        let hole = vec![[0.45, 0.45], [0.45, 0.55], [0.55, 0.55], [0.55, 0.45]];
+        let trimmed = crate::nurbs_region_sheet(&net, &[outer, hole]).unwrap();
+        let (_, tw) = f1_and_wall(&trimmed, &wall_at(25.0, -10.0, 130.0, -30.0, 30.0)).unwrap();
+        assert!(rel(area(&tw), 4593.75) < 1e-6, "{}", area(&tw));
+    }
+
+    /// Matrix 8a: F1 split at y = 60 into two faces on one surface cuts W as F1 does: each face's
+    /// surface is the whole net, continued.
+    #[test]
+    fn a_split_spline_sheet_cuts_with_its_one_surface_continued() {
+        let half = Plane::new(Vec3::new(0.0, 60.0, 0.0), Vec3::X, Vec3::Z).unwrap();
+        let sheet = crate::split_faces(&f1(0.0, 120.0), &[0], &SplitTool::Plane(half)).unwrap();
+        assert_eq!(sheet.face_count(), 2);
+        let (_, tw) = f1_and_wall(&sheet, &wall_at(25.0, -10.0, 130.0, -30.0, 30.0)).unwrap();
+        assert!(rel(area(&tw), 4593.75) < 1e-6, "{}", area(&tw));
+    }
+
+    /// Matrix 9b: a continuation that folds before it leaves is refused, saying where. A cone
+    /// over a parabola: the bottom row (−10, 0, 0), (−10/3, 2, 0), (10/3, 2, 0), (10, 0, 0) and the
+    /// top row half of it raised to z = 10, so every ruling runs to (0, 0, 20). Its top edge
+    /// ends inside the wall x = 0 (y −10…10, z −5…40) at (0, 0.75, 10); continued up, it folds at
+    /// the apex, first on the middle ruling: √(0.75² + 10²) = 10.028 past the edge (the end
+    /// ones √(5² + 10²) = 11.180).
+    #[test]
+    fn a_continuation_that_folds_inside_is_refused_saying_where() {
+        let bottom = [(-10.0, 0.0), (-10.0 / 3.0, 2.0), (10.0 / 3.0, 2.0), (10.0, 0.0)];
+        let points: Vec<Vec3> =
+            bottom.iter().map(|(x, y)| Vec3::new(*x, *y, 0.0)).chain(bottom.iter().map(|(x, y)| Vec3::new(0.5 * x, 0.5 * y, 10.0))).collect();
+        let knots = [vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0], vec![0.0, 0.0, 1.0, 1.0]];
+        let cone = crate::nurbs_sheet(&solidcraft_geom::bspline::NurbsSurface::new([3, 1], knots, &points, &[1.0; 8]).unwrap()).unwrap();
+        let wall = wall_at(0.0, -10.0, 10.0, -5.0, 40.0);
+        let e = trim(&wall, &SplitTool::Face { body: &cone, face: 0 }, Vec3::new(0.0, 5.0, 30.0)).unwrap_err().to_string();
+        let at = "can't be continued past that edge: continued straight on, it would fold back on itself ";
+        let d: f64 = e.split(at).nth(1).and_then(|rest| rest.split(' ').next()).and_then(|d| d.parse().ok()).unwrap_or(f64::NAN);
+        assert!((d - 10.028).abs() < 1e-9, "{e}");
+    }
+
+    /// Matrix 10: a huge reach. F1 only 10 long (y 0…10) against W 10 m long (y −5000…5000):
+    /// the continuation runs 5 m each way, straight, and W keeps 10000 × 32.8125 = 328125.
+    #[test]
+    fn a_short_spline_sheet_is_continued_across_a_long_wall() {
+        let (_, tw) = f1_and_wall(&f1(0.0, 10.0), &wall_at(25.0, -5000.0, 5000.0, -30.0, 30.0)).unwrap();
+        assert!(rel(area(&tw), 328125.0) < 1e-6, "{}", area(&tw));
+    }
+
+    /// Matrix 11a/11b: the trimmed F1 and W sew along their shared cut, one run of length 120
+    /// (y 0…120), the wall's cut past the sheet's box left free; unsewn, two bodies of the areas
+    /// of matrix 1a.
+    #[test]
+    fn a_continued_cut_stitches_along_the_sheet() {
+        let (ts, tw) = f1_and_wall(&f1(0.0, 120.0), &wall_at(25.0, -10.0, 130.0, -30.0, 30.0)).unwrap();
+        let joined = stitch(&[&ts, &tw], 1e-5).unwrap();
+        assert!(rel(area(&joined), area(&ts) + 4593.75) < 1e-6, "{}", area(&joined));
+        assert!(joined.is_surface());
+        let shared: f64 = joined
+            .record()
+            .edges
+            .iter()
+            .filter(|e| e.uses.len() == 2)
+            .filter_map(|e| {
+                let c = ExactCurve::read(e.parameters()).ok()?;
+                Some((c.point(e.interval[0])? - c.point(e.interval[1])?).len())
+            })
+            .sum();
+        assert!((shared - 120.0).abs() < 1e-5, "{shared}");
+    }
+
+    /// Mutual Trim says why when the surface that ends inside can't be continued: the cone of
+    /// matrix 9b against the wall, refused as stopping short (as before continuing was asked),
+    /// with the reason it wasn't continued.
+    #[test]
+    fn mutual_trim_says_why_the_surface_that_ends_inside_cant_be_continued() {
+        let bottom = [(-10.0, 0.0), (-10.0 / 3.0, 2.0), (10.0 / 3.0, 2.0), (10.0, 0.0)];
+        let points: Vec<Vec3> =
+            bottom.iter().map(|(x, y)| Vec3::new(*x, *y, 0.0)).chain(bottom.iter().map(|(x, y)| Vec3::new(0.5 * x, 0.5 * y, 10.0))).collect();
+        let knots = [vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0], vec![0.0, 0.0, 1.0, 1.0]];
+        let cone = crate::nurbs_sheet(&solidcraft_geom::bspline::NurbsSurface::new([3, 1], knots, &points, &[1.0; 8]).unwrap()).unwrap();
+        let wall = wall_at(0.0, -10.0, 10.0, -5.0, 40.0);
+        let e = mutual_trim(&wall, &cone, TrimKeep::Side(Vec3::new(0.0, 5.0, 30.0)), TrimKeep::Side(Vec3::new(5.0, 1.0, 5.0)), false)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("can't be continued past that edge: continued straight on"), "{e}");
+    }
+
+    /// Matrix 17: a tool whose cut ends inside at a point where its surface closes is refused
+    /// saying so: a flat triangle net in y = 0, its top row collapsed to the apex (5, 0, 10),
+    /// which lies inside the wall x = 5 (y −10…10, z −5…40). Its cut there, x = 5 from z = 0 up,
+    /// ends at the apex, and past a point there is no edge to continue.
+    #[test]
+    fn a_tool_that_closes_to_a_point_is_refused_saying_so() {
+        let triangle = bilinear([[-10.0, 0.0, 0.0], [10.0, 0.0, 0.0], [5.0, 0.0, 10.0], [5.0, 0.0, 10.0]]);
+        let wall = wall_at(5.0, -10.0, 10.0, -5.0, 40.0);
+        let e = trim(&wall, &SplitTool::Face { body: &triangle, face: 0 }, Vec3::new(5.0, 5.0, 30.0)).unwrap_err().to_string();
+        assert!(e.contains("can't be continued past that edge: the edge closes to a point there"), "{e}");
     }
 }

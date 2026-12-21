@@ -185,6 +185,16 @@ pub fn edge_end(body: &Brep, point_at: [f64; 3], direction: [f64; 3], tolerance:
     })
 }
 
+/// Whether `a` and `b` touch along a tangent generator line on analytic faces (parallel
+/// cylinders, or a cylinder and a plane) within `tol` (main's `bodies_touch_along_line`,
+/// #34981). scx has no such query (row needed): unanswered, counted as unported, so a joined
+/// pair recorded only by vertex contacts is reported by what its record holds.
+pub fn bodies_touch_along_line(a: &Body, b: &Body, tol: f64) -> Option<bool> {
+    let _ = (a, b, tol);
+    super::held_kernel::unported("points::bodies_touch_along_line: scx has no line-contact query between analytic faces");
+    None
+}
+
 /// Points inside where `tool`'s planar faces lie back to back on a planar face of `target`, one
 /// per flush pair; `None` where either is not a B-rep body or the kernel fails.
 pub fn flush_contact_points(target: &Body, tool: &Body) -> Option<Vec<[f64; 3]>> {

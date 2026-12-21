@@ -196,6 +196,22 @@ pub fn bodies_touch(a: &Body, b: &Body, tol: f64) -> Result<Option<bool>> {
     }
 }
 
+impl Body {
+    /// Whether the exact trimmed faces of this body and `other` come within `tol` (main's
+    /// `Body::touches_within`, #33040), by scx's certified contact search ([`bodies_touch`]).
+    /// `None` where the search leaves it undecided or for a mesh body: the caller decides
+    /// another way.
+    ///
+    /// # Errors
+    /// As [`bodies_touch`].
+    pub fn touches_within(&self, other: &Body, tol: f64) -> Result<Option<bool>> {
+        if !tol.is_finite() || tol < 0.0 {
+            return Ok(None);
+        }
+        bodies_touch(self, other, tol)
+    }
+}
+
 /// Whether bodies `a` and `b` (both exact) meet within `reach` (mm): their boundaries come within
 /// it or their interiors share material, certified by scx_bodyq's contact search on the exact
 /// geometry ([`Body::meets`], main's #32820).

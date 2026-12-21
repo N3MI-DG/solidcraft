@@ -12,6 +12,7 @@
 
 mod aabb2;
 pub mod affine;
+pub mod arc_plane;
 pub mod annotation;
 mod chain;
 /// The spacing of copies along a path by a straight line (a Pattern on Path's chain links).
@@ -36,6 +37,7 @@ pub mod planar;
 mod plane;
 pub mod plane_geom;
 pub mod plate_samples;
+pub mod raster;
 mod profile;
 pub mod rigid;
 pub mod sketch;

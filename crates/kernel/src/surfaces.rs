@@ -590,6 +590,32 @@ pub fn copy_faces(body: &Body, at: &[Vec3]) -> Result<Body> {
     taken(body, &chosen.into_iter().map(|f| (f, false)).collect::<Vec<_>>())
 }
 
+/// A body's faces as a surface body (main's `as_surface`, #35137): the same faces, edges and
+/// vertices, every region empty space instead of material, so a closed solid becomes a closed
+/// surface; a surface body comes back as it is. Its history is over `[body]`: each face and edge
+/// the body's, kept.
+///
+/// # Errors
+/// A mesh body; scx's refusal of the edit.
+pub fn as_surface(body: &Body) -> Result<Body> {
+    body.require_brep("as surface")?;
+    let b = body.scx()?;
+    let solid: Vec<scx_brep::RegionId> = b.regions().filter(|r| r.is_solid()).map(|r| r.id()).collect();
+    if solid.is_empty() {
+        return made_body(b.clone(), &Changes::default(), &[body]);
+    }
+    with_cx(|cx| {
+        let mut draft = b.edit();
+        for r in solid {
+            if let Some(rec) = draft.region_mut(r) {
+                rec.solid = false;
+            }
+        }
+        let (brep, changes) = draft.finish(cx.doc).map_err(|e| scx_err("a solid as a surface", format!("{e:?}")))?;
+        made_body(brep, &changes, &[body])
+    })
+}
+
 /// Face `face` of a body alone, as a surface body of one face (its edges and vertices only).
 pub(crate) fn face_sheet(body: &Body, face: usize) -> Result<Body> {
     body.require_brep("face sheet")?;
