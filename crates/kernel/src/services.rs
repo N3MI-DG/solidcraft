@@ -60,7 +60,12 @@ pub mod constraint {
         };
         let o = V::<f64>::of(first);
         let farthest = |score: &dyn Fn(V<f64>) -> f64| {
-            points.iter().enumerate().map(|(i, p)| (score(V::of(*p) - o), i, *p)).max_by(|a, b| a.0.total_cmp(&b.0)).filter(|(d, _, _)| *d > tolerance)
+            points
+                .iter()
+                .enumerate()
+                .map(|(i, p)| (score(V::of(*p) - o), i, *p))
+                .max_by(|a, b| a.0.total_cmp(&b.0))
+                .filter(|(d, _, _)| *d > tolerance)
         };
         let mut out = vec![0];
         let Some((d, a, pa)) = farthest(&|q| q.len()) else {
@@ -86,62 +91,46 @@ pub mod constraint {
     mod tests {
         use super::*;
 
-            #[test]
-            fn rigid_anchors_take_as_many_points_as_the_shape_spans() {
-                let line = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [4.0, 0.0, 0.0]];
-                assert_eq!(rigid_anchors(&line, 1e-9), vec![0, 2]);
-                let flat = [
-                    [0.0, 0.0, 0.0],
-                    [4.0, 0.0, 0.0],
-                    [1.0, 2.0, 0.0],
-                    [2.0, 1.0, 0.0],
-                ];
-                assert_eq!(rigid_anchors(&flat, 1e-9), vec![0, 1, 2]);
-                // The farthest from the origin is (4, 0, 0), which gives the X axis. Off that axis (1, 1, 3)
-                // is sqrt(10) away and (1, 2, 0) only 2, so it comes third; the plane through the three
-                // is normal to (0, -3, 1), and (1, 2, 0) lies 6 off it, so it comes last.
-                let solid = [
-                    [0.0, 0.0, 0.0],
-                    [4.0, 0.0, 0.0],
-                    [1.0, 2.0, 0.0],
-                    [1.0, 1.0, 3.0],
-                ];
-                assert_eq!(rigid_anchors(&solid, 1e-9), vec![0, 1, 3, 2]);
-                assert_eq!(rigid_anchors(&[[1.0, 1.0, 1.0]; 3], 1e-9), vec![0]);
-                assert!(rigid_anchors(&[], 1e-9).is_empty());
-            }
+        #[test]
+        fn rigid_anchors_take_as_many_points_as_the_shape_spans() {
+            let line = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [4.0, 0.0, 0.0]];
+            assert_eq!(rigid_anchors(&line, 1e-9), vec![0, 2]);
+            let flat = [[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [1.0, 2.0, 0.0], [2.0, 1.0, 0.0]];
+            assert_eq!(rigid_anchors(&flat, 1e-9), vec![0, 1, 2]);
+            // The farthest from the origin is (4, 0, 0), which gives the X axis. Off that axis (1, 1, 3)
+            // is sqrt(10) away and (1, 2, 0) only 2, so it comes third; the plane through the three
+            // is normal to (0, -3, 1), and (1, 2, 0) lies 6 off it, so it comes last.
+            let solid = [[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [1.0, 2.0, 0.0], [1.0, 1.0, 3.0]];
+            assert_eq!(rigid_anchors(&solid, 1e-9), vec![0, 1, 3, 2]);
+            assert_eq!(rigid_anchors(&[[1.0, 1.0, 1.0]; 3], 1e-9), vec![0]);
+            assert!(rigid_anchors(&[], 1e-9).is_empty());
+        }
 
-            #[test]
-            fn one_translation_needs_the_same_shift_for_every_point() {
-                let moved = [
-                    ([0.0, 0.0, 0.0], [3.0, 4.0, 2.0]),
-                    ([0.0, 10.0, 0.0], [3.0, 14.0, 2.0]),
-                ];
-                assert!(one_translation(&moved, 1e-9));
-                let turned = [
-                    ([0.0, 0.0, 0.0], [0.0, 0.0, 0.0]),
-                    ([0.0, 10.0, 0.0], [-10.0, 0.0, 0.0]),
-                ];
-                assert!(!one_translation(&turned, 1e-9));
-                assert!(one_translation(&[], 1e-9));
-            }
+        #[test]
+        fn one_translation_needs_the_same_shift_for_every_point() {
+            let moved = [([0.0, 0.0, 0.0], [3.0, 4.0, 2.0]), ([0.0, 10.0, 0.0], [3.0, 14.0, 2.0])];
+            assert!(one_translation(&moved, 1e-9));
+            let turned = [([0.0, 0.0, 0.0], [0.0, 0.0, 0.0]), ([0.0, 10.0, 0.0], [-10.0, 0.0, 0.0])];
+            assert!(!one_translation(&turned, 1e-9));
+            assert!(one_translation(&[], 1e-9));
+        }
 
-            #[test]
-            fn target_progress_accepts_partial_motion_but_rejects_stationary_or_worse_poses() {
-                let before = V::<f64>::of([0.0, 0.0, 0.0]);
-                let target = V::<f64>::of([3.0, 4.0, 0.0]);
-                // Holding X still permits the Y target: squared error falls from 25 to 9.
-                let partial = V::<f64>::of([0.0, 4.0, 0.0]);
-                assert!(target_progress([(before, partial, target)], 1e-6));
-                assert!(!target_progress([(before, before, target)], 1e-6));
-                // Motion alone is insufficient: moving away increases squared error to 100.
-                let away = V::<f64>::of([-3.0, -4.0, 0.0]);
-                assert!(!target_progress([(before, away, target)], 1e-6));
-                // Reaching an already-nearby target below the positional tolerance is noise.
-                let nearby = V::<f64>::of([1e-8, 0.0, 0.0]);
-                assert!(!target_progress([(before, nearby, nearby)], 1e-6));
-                assert!(!target_progress([], 1e-6));
-            }
+        #[test]
+        fn target_progress_accepts_partial_motion_but_rejects_stationary_or_worse_poses() {
+            let before = V::<f64>::of([0.0, 0.0, 0.0]);
+            let target = V::<f64>::of([3.0, 4.0, 0.0]);
+            // Holding X still permits the Y target: squared error falls from 25 to 9.
+            let partial = V::<f64>::of([0.0, 4.0, 0.0]);
+            assert!(target_progress([(before, partial, target)], 1e-6));
+            assert!(!target_progress([(before, before, target)], 1e-6));
+            // Motion alone is insufficient: moving away increases squared error to 100.
+            let away = V::<f64>::of([-3.0, -4.0, 0.0]);
+            assert!(!target_progress([(before, away, target)], 1e-6));
+            // Reaching an already-nearby target below the positional tolerance is noise.
+            let nearby = V::<f64>::of([1e-8, 0.0, 0.0]);
+            assert!(!target_progress([(before, nearby, nearby)], 1e-6));
+            assert!(!target_progress([], 1e-6));
+        }
     }
 }
 

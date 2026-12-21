@@ -68,12 +68,9 @@ pub fn crossing(body: &Body) -> Result<Option<Crossing>, String> {
     let b = body.scx().map_err(|e| e.to_string())?;
     let found = crate::scx::with_cx(|cx| scx_check::faces_cross(b, cx)).map_err(|e| format!("the crossing test: {}", e.name()))?;
     let first = found.list.iter().find_map(|f| match f {
-        scx_check::Finding::FacesCross { a, b, witness, .. } => Some(Crossing {
-            edge: None,
-            face: body.face_index(*a),
-            other: body.face_index(*b),
-            at: [witness.x, witness.y, witness.z],
-        }),
+        scx_check::Finding::FacesCross { a, b, witness, .. } => {
+            Some(Crossing { edge: None, face: body.face_index(*a), other: body.face_index(*b), at: [witness.x, witness.y, witness.z] })
+        }
         _ => None,
     });
     if first.is_some() {

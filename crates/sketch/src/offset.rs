@@ -1,8 +1,8 @@
 //! Associative offsets keep their output entity ids while their source curves move.
 use crate::{ConstraintKind, CurveKind, Shape, Sketch, SketchError, intersections};
-use solidcraft_math::det::DetMath;
 use serde::{Deserialize, Serialize};
 use solidcraft_geom::prelude::*;
+use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec2;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

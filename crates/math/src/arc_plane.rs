@@ -20,15 +20,7 @@ pub fn samples_span_arc(first: Vec3, last: Vec3, start: Vec3, end: Vec3, tol: f6
 /// arc runs clockwise seen along `n` (its ends swap for a counter-clockwise arc in the plane).
 /// `None` otherwise.
 #[must_use]
-pub fn arc_sense_in_plane(
-    center: Vec3,
-    normal: Vec3,
-    radius: f64,
-    n: Vec3,
-    off: f64,
-    tol: f64,
-    ang_tol_deg: f64,
-) -> Option<bool> {
+pub fn arc_sense_in_plane(center: Vec3, normal: Vec3, radius: f64, n: Vec3, off: f64, tol: f64, ang_tol_deg: f64) -> Option<bool> {
     let fits = radius.is_finite() && radius > tol && (n.dot(center) - off).abs() <= tol;
     let (parallel, against) = parallel_sense(normal.into(), n.into(), ang_tol_deg, EFF_ZERO_SQ);
     if fits && parallel { against } else { None }
@@ -67,14 +59,8 @@ mod tests {
         let t = v(0.0, 0.6, 0.8);
         let on = v(1.0, 0.0, 5.0);
         let off = t.dot(on);
-        assert_eq!(
-            arc_sense_in_plane(on, t, 2.0, t, off, TOL, ANG),
-            Some(false)
-        );
-        assert_eq!(
-            arc_sense_in_plane(on, -t, 2.0, t, off, TOL, ANG),
-            Some(true)
-        );
+        assert_eq!(arc_sense_in_plane(on, t, 2.0, t, off, TOL, ANG), Some(false));
+        assert_eq!(arc_sense_in_plane(on, -t, 2.0, t, off, TOL, ANG), Some(true));
     }
 
     #[test]
@@ -84,25 +70,13 @@ mod tests {
         // Centre off the plane.
         assert_eq!(arc_sense_in_plane(c, n, 1.0, n, 1e-3, TOL, ANG), None);
         // Normal tilted past the tolerance.
-        assert_eq!(
-            arc_sense_in_plane(c, v(0.0, 1e-6, 1.0), 1.0, n, 0.0, TOL, ANG),
-            None
-        );
-        assert_eq!(
-            arc_sense_in_plane(c, v(1.0, 0.0, 0.0), 1.0, n, 0.0, TOL, ANG),
-            None
-        );
+        assert_eq!(arc_sense_in_plane(c, v(0.0, 1e-6, 1.0), 1.0, n, 0.0, TOL, ANG), None);
+        assert_eq!(arc_sense_in_plane(c, v(1.0, 0.0, 0.0), 1.0, n, 0.0, TOL, ANG), None);
         // Radius too small or not finite.
         assert_eq!(arc_sense_in_plane(c, n, 1e-6, n, 0.0, TOL, ANG), None);
         assert_eq!(arc_sense_in_plane(c, n, f64::NAN, n, 0.0, TOL, ANG), None);
-        assert_eq!(
-            arc_sense_in_plane(c, n, f64::INFINITY, n, 0.0, TOL, ANG),
-            None
-        );
+        assert_eq!(arc_sense_in_plane(c, n, f64::INFINITY, n, 0.0, TOL, ANG), None);
         // No normal.
-        assert_eq!(
-            arc_sense_in_plane(c, v(0.0, 0.0, 0.0), 1.0, n, 0.0, TOL, ANG),
-            None
-        );
+        assert_eq!(arc_sense_in_plane(c, v(0.0, 0.0, 0.0), 1.0, n, 0.0, TOL, ANG), None);
     }
 }
