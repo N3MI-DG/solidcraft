@@ -2066,7 +2066,7 @@ fn curve_plane(pieces: &[(Curve, [f64; 2])], circle: Option<(Vec3, Vec3)>, p: &P
     for t in touches {
         match merged.iter_mut().find(|(m, n)| (*m / *n).dist(t) <= TOUCH_MM) {
             Some((m, n)) => {
-                *m = *m + t;
+                *m += t;
                 *n += 1.0;
             }
             None => merged.push((t, 1.0)),
