@@ -43,16 +43,21 @@ pub(crate) enum Differs {
 
 #[cfg(test)]
 thread_local! {
-    /// How many of this thread's next comparisons run with too little work to decide (tests).
-    pub(crate) static SHORT_OF_WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The bodies whose next comparison on this thread runs with too little work to decide, each
+    /// once (tests).
+    pub(crate) static SHORT_OF_WORK: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// The work each of the comparison's scx queries may do.
-fn work() -> u64 {
+/// The work each of the comparison's scx queries on body `name` may do.
+fn work(name: &str) -> u64 {
     #[cfg(test)]
-    if SHORT_OF_WORK.with(|n| n.get().checked_sub(1).inspect(|k| n.set(*k)).is_some()) {
+    if SHORT_OF_WORK.with(|n| {
+        let mut n = n.borrow_mut();
+        n.iter().position(|b| b == name).map(|i| n.remove(i)).is_some()
+    }) {
         return 1;
     }
+    let _ = name;
     solidcraft_kernel::same_solid::WORK
 }
 
@@ -65,7 +70,7 @@ pub(crate) fn difference(saved: &ModelBody, rebuilt: Option<&ModelBody>) -> Opti
     if a.is_mesh() || b.is_mesh() {
         return mesh_difference(saved, rebuilt).map(Differs::Changed);
     }
-    match same_solid(a, b, BASE_TOL, work()) {
+    match same_solid(a, b, BASE_TOL, work(&saved.name)) {
         SolidMatch::Same(_) => inconsistent(saved, rebuilt).map(Differs::Unverified),
         SolidMatch::Differs(found) => Some(Differs::Changed(diagnosed(words(&found), saved, rebuilt))),
         SolidMatch::Unverified(found) => Some(Differs::Unverified(diagnosed(words(&found), saved, rebuilt))),
@@ -81,6 +86,8 @@ fn words(found: &solidcraft_kernel::same_solid::Finding) -> String {
         Finding::FaceOff { of_first: false, at: p } => format!("it has a new face through {}", at(p)),
         Finding::EdgeOff { of_first: true, at: p } => format!("its edge through {} moved or is gone", at(p)),
         Finding::EdgeOff { of_first: false, at: p } => format!("it has a new edge through {}", at(p)),
+        Finding::Sides { of_first: true, at: p } => format!("its face through {} has its material on the other side", at(p)),
+        Finding::Sides { of_first: false, at: p } => format!("it has its material on the other side of a face through {}", at(p)),
         Finding::Pieces { first, second } => format!("its solid pieces and cavities do not correspond ({first} shells saved, {second} rebuilt)"),
         Finding::NoForm => "it has no exact form to compare".into(),
         Finding::Undecided { what, at: Some(p) } => format!("{what} at {}", at(p)),
@@ -1002,19 +1009,26 @@ mod tests {
     /// has one face a bore (20); where a slot side is tangent to the slanted bore, one trim gives a
     /// narrow strip to the bore and the other to the slot's side. The strip is 0.00013 mm wide off
     /// the radius-4 tangent ruling, so the plane stands off the cylinder across it by at most
-    /// `4 - sqrt(4² - 0.00013²)` ≈ 2.1e-9 mm: the comparison follows the change of face across it
-    /// (a change followed) and measures no gap wider than that, and the two are one solid.
+    /// `4 - sqrt(4² - 0.00013²)` ≈ 2.1e-9 mm: every probe lies on the other body's faces, the
+    /// change of face across the strip is followed, and no gap wider than that is measured. But
+    /// the strip lies on a plane in one body and a cylinder in the other, and only faces on one
+    /// surface are proved to cover each other (scx gives no certified bound between two
+    /// different surfaces over a cell yet): the bore wall whose rim runs along the strip is not
+    /// proved covered, so the comparison is undecided there, on the slot's side (x = ±4), and the
+    /// open keeps the saved block until that bound exists.
     #[test]
-    fn a_slot_tangent_to_a_bore_saved_by_0_60_2_is_the_same_solid_across_its_narrow_strip() {
+    fn a_slot_tangent_to_a_bore_saved_by_0_60_2_is_not_proved_the_same_across_its_narrow_strip() {
+        use solidcraft_kernel::same_solid::{Finding, SolidMatch, WORK, same_solid_measured};
         let (_, saved, rebuilt) = slot_block();
         assert_eq!((saved.body.face_count(), rebuilt.body.face_count()), (22, 20), "the 0.60.2 partition and scx's");
         let strip = 4.0 - (16.0_f64 - 0.00013_f64 * 0.00013).sqrt();
-        let found = solidcraft_kernel::same_solid::same_solid(&saved.body, &rebuilt.body, super::BASE_TOL, solidcraft_kernel::same_solid::WORK);
-        let solidcraft_kernel::same_solid::SolidMatch::Same(cover) = found else { panic!("{found:?}") };
+        let (found, cover) = same_solid_measured(&saved.body, &rebuilt.body, super::BASE_TOL, WORK);
+        let SolidMatch::Unverified(Finding::Undecided { at: Some(p), .. }) = &found else { panic!("{found:?}") };
+        assert!((p[0].abs() - 4.0).abs() < 1e-3, "undecided on the slot's side, the strip: {found:?}");
         assert!(cover.changes > 0, "{cover:?}");
         assert!(cover.widest <= strip * 1.001 + 1e-12, "no gap wider than the strip's: {cover:?}, strip {strip:e}");
         assert!(cover.widest >= strip * 0.5, "the strip is probed: {cover:?}, strip {strip:e}");
-        assert_eq!(difference(&saved, Some(&rebuilt)), None);
+        assert!(matches!(difference(&saved, Some(&rebuilt)), Some(super::Differs::Unverified(_))));
     }
 
     /// Decision 97: the same design without its slot (the bores alone) is not the 0.60.2 block:
@@ -1064,7 +1078,7 @@ mod tests {
         let saved_from = holed(6.0);
         let saved = saved_from.model.saved(&saved_from.doc).expect("saved model");
         let mut opened = holed(6.0);
-        super::SHORT_OF_WORK.with(|n| n.set(1));
+        super::SHORT_OF_WORK.with(|n| n.borrow_mut().push("Block".into()));
         let said = super::keep_saved_model(&mut opened, &saved).join(" ");
         assert!(said.contains("could not be verified") && said.contains("Undo shows") && !said.contains("came out differently"), "{said}");
         assert!(opened.doc.features.iter().any(|f| f.name == "Block Saved Model"), "kept as saved: {said}");

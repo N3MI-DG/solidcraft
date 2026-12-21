@@ -130,14 +130,14 @@ crates/engine/tests/unit/cmd/sketch_knots_tests.rs::the_issue_spline_is_drawn_wi
 crates/engine/tests/unit/cmd/sweep_options_tests.rs::a_sweep_along_each_edge_of_a_coil_is_its_closed_form_or_refused unknown a pick inside the start section, off its rim, still takes the section
 crates/engine/tests/unit/cmd/sweep_options_tests.rs::a_sweep_round_a_circle_edge_begun_at_a_joint_of_its_pieces_builds unknown two cylinders and two flat rings, one shell
 crates/engine/tests/unit/cmd/vertex_chamfer_tests.rs::what_cannot_be_cut_is_refused_and_leaves_the_block unknown a distance as long as its edge (10, 20 + 20 on the 40 edge) now cuts to the far vertex
-crates/engine/tests/unit/delete_face_tests.rs::a_split_piece_deleted_by_0_64_0_says_it_came_out_differently D97 the split line runs elsewhere across a flat side: the same solid, opened as rebuilt
+crates/engine/tests/unit/delete_face_tests.rs::a_split_piece_deleted_by_0_64_0_opens_as_rebuilt D97 the split line runs elsewhere across a flat side: the same solid, opened as rebuilt
 crates/engine/tests/unit/naming_history_tests.rs::a_round_saved_on_a_whole_closed_edge_builds_again_where_a_seam_split_it PF4665 on scx the circle at r 30, z -5 is one whole edge (no seam vertex lands on it) carrying the saved whole...
 crates/engine/tests/unit/schema/file_locks_tests.rs::opening_a_design_clears_a_stale_lock_and_says_so D10 each design here is saved unstamped, and unstamped means built on solidcore (main's rule)
 crates/engine/tests/unit/schema/motion_analysis_tests.rs::motion_analysis_replies_with_its_schemas D91 a colliding pair also says whether its depth is an upper bound (depth_not_proved, null or the note)
 crates/engine/tests/unit/schema/save_tests.rs::cache_level_sets_how_hard_one_save_compresses_the_saved_model D10 a save here stamps the design with scx's route (owner ruling 2026-12-09
 crates/engine/tests/unit/schema/surface_midsurface_tests.rs::the_acceptance_stiffened_panel_pairs_its_drafted_walls_and_reports_its_lofts unknown the web bay under the lofted fairing is no longer a third, unchecked, decision
 crates/engine/tests/unit/split_face_tests.rs::a_canopy_split_by_a_closed_3d_spline_computes_each_polar_box_once unknown the test counted solidcore's polar boxes (a cache with no scx analogue, dropped) and pinned the pieces'...
-crates/engine/tests/unit/split_face_tests.rs::a_split_face_on_a_moved_part_saved_by_0_62_0_says_it_came_out_differently D97 the split line runs elsewhere across a flat top: the same solid, opened as rebuilt
+crates/engine/tests/unit/split_face_tests.rs::a_split_face_on_a_moved_part_saved_by_0_62_0_opens_as_rebuilt D97 the split line runs elsewhere across a flat top: the same solid, opened as rebuilt
 crates/exchange/tests/contract.rs::the_record_comes_when_asked_numbered_as_the_body D69 the record was scx's text record, read back as a body and compared corner by corner
 crates/exchange/tests/topology.rs::free_form_faces_are_nurbs_patches_their_mesh_lies_on unknown the two outlines are B-splines in the record
 crates/feature-drawing/src/round_axes_tests.rs::* unknown main built these bodies as solidcore records by hand

@@ -287,9 +287,10 @@ fn deleting_one_piece_of_a_split_face_leaves_the_neighbours_split_lines_where_th
 /// Test change: this said the block came out differently and kept it as saved, Undo showing it
 /// rebuilt. The two differ only in where the split line runs across the flat +Y side (pieces of
 /// 100 and 300 mm² against 200 and 200 on one plane): a partition of a smooth wall, so the same
-/// solid (decision 97), opened as rebuilt.
+/// solid (decision 97), opened as rebuilt; the test is renamed from
+/// `a_split_piece_deleted_by_0_64_0_says_it_came_out_differently`.
 #[test]
-fn a_split_piece_deleted_by_0_64_0_says_it_came_out_differently() {
+fn a_split_piece_deleted_by_0_64_0_opens_as_rebuilt() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/delete-face-split-piece-0.64.0.sc");
     let mut opened = crate::session();
     opened.open_stale = Some(Box::new(|_| panic!("nothing view-only is shown")));
