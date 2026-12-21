@@ -4682,6 +4682,39 @@ fn a_line_of_text_cuts_into_a_block_at_any_depth() {
     assert!(shallow > 0.85 * area && shallow < area, "{shallow} mm² taken out, the letters are {area} mm²");
 }
 
+/// APP-4, behaviour decision 100: a fillet whose pick is on the round of a fillet that failed
+/// says so, naming that fillet, instead of asking for the edge to be picked again: the pick is
+/// the user's and is kept, and once the fillet before it builds again it finds its edge. A 20 mm
+/// cube with the top edge along x at y = 0 rounded by `ra` (Fillet1), then the end of that round
+/// at x = 0, the quarter circle about (0, 2, 18) of radius 2, rounded 0.5 (Fillet2), picked at
+/// the circle's middle (0, 2 - sqrt 2, 18 + sqrt 2). At `ra` 0 Fillet1 is refused (a round needs
+/// a radius); at 2 again both build.
+#[test]
+fn a_pick_on_the_round_of_a_fillet_that_failed_names_that_fillet_and_is_kept() {
+    let mut s = Session::default();
+    run(&mut s, "parameters.add", json!({"name": "ra", "expression": "2 mm"}));
+    run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 20, "corner": [0, 0, 0], "body_name": "Block"}));
+    run(&mut s, "solid.fillet", json!({"edges": [[10, 0, 20]], "radius": "ra"}));
+    let h = std::f64::consts::SQRT_2;
+    run(&mut s, "solid.fillet", json!({"edges": [[0, 2.0 - h, 18.0 + h]], "radius": 0.5}));
+    let (first, second) = (s.doc.find_feature("Fillet1").unwrap().id, s.doc.find_feature("Fillet2").unwrap().id);
+    let reference = s.doc.feature(second).unwrap().edge_names[0].clone();
+    assert!(reference.contains(&format!("F{first}:blend(")), "{reference}");
+    run(&mut s, "parameters.change", json!({"name": "ra", "expression": "0 mm"}));
+    assert!(s.model.result(first).unwrap().error.is_some(), "a round of radius 0 is refused");
+    let error = s.model.result(second).unwrap().error.clone().unwrap();
+    assert_eq!(error, solidcraft_doc::maker_failed_message("Fillet2", &reference, "Fillet1"));
+    assert_eq!(solidcraft_doc::maker_failed_parts(&error), Some(("Fillet2", reference.as_str(), "Fillet1")));
+    assert_eq!(solidcraft_doc::reselect_parts(&error), None, "{error}");
+    // The pick is kept as it was.
+    assert_eq!(s.doc.feature(second).unwrap().edge_names[0], reference);
+    run(&mut s, "parameters.change", json!({"name": "ra", "expression": "2 mm"}));
+    for id in [first, second] {
+        let r = s.model.result(id).unwrap();
+        assert!(r.error.is_none(), "{:?}", r.error);
+    }
+}
+
 /// A design saved before tapered sides were built through `taper_loop` (#1014), by the build
 /// before it: two tapered bosses apart from each other (now joined in one boolean), a fillet on
 /// a sloping side edge of one and on the top edge of the other, both saved by edge name. The

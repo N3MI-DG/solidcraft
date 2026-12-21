@@ -12999,6 +12999,7 @@ impl Model {
         }
         self.poses = poses;
         self.component_keys = component_keys;
+        name_failed_makers(&mut out);
         self.results = out;
         if self.stamped_records.as_ref() != Some(&doc.body_components) {
             self.stamped_records = Some(doc.body_components.clone());
@@ -17935,6 +17936,23 @@ fn edge_maker_ids(name: &str) -> Vec<u64> {
     ids.sort_unstable();
     ids.dedup();
     ids
+}
+
+/// Each feature whose error asks to reselect a pick that names a face a feature failed to make in
+/// this evaluation says so instead, naming that feature (behaviour decision 100, APP-4): the pick
+/// carries the user's intent and is kept; it is not lost, its maker is. The first failed maker the
+/// name holds is named. Only the words change: the feature still fails, and nothing it keyed or
+/// cached reads them.
+fn name_failed_makers(out: &mut [FeatureResult]) {
+    let failed: BTreeMap<u64, String> = out.iter().filter(|r| r.error.is_some()).map(|r| (r.id, r.name.clone())).collect();
+    if failed.is_empty() {
+        return;
+    }
+    for r in out.iter_mut() {
+        let Some((feature, reference)) = r.error.as_deref().and_then(crate::reselect_parts) else { continue };
+        let Some(maker) = edge_maker_ids(reference).into_iter().filter(|id| *id != r.id).find_map(|id| failed.get(&id)) else { continue };
+        r.error = Some(crate::maker_failed_message(feature, reference, maker));
+    }
 }
 
 /// Names of suppressed features before `f` in `doc` that directly made the faces of `edge_name`.
