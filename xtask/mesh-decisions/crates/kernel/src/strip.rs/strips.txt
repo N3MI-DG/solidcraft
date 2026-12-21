@@ -1,0 +1,1 @@
+lays a bead's process-texture strips on its display mesh (main's cad-geom strip, #35311, c23 port): display only, decides nothing a model depends on

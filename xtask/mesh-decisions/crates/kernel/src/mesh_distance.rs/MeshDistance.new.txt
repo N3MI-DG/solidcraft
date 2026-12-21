@@ -1,0 +1,1 @@
+measures a point's distance to a part's display mesh for a moved weld's gap preview (main's cad-geom simplify nearest, #35311, c23 port): previews only
