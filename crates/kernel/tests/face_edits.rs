@@ -4,10 +4,10 @@
 //! Main's #35073 test (crates/kernel-solidcore/tests), on the port's kernel (scx): the body
 //! read back, its manifold solidity, its edges' tolerances and its check are the port's.
 
-use solidcraft_math::Vec3Geom;
-use solidcraft_values::Vec3;
 use solidcraft_kernel::rigor::{Rigor, with_rigor};
 use solidcraft_kernel::{Body, MeshTolerance, measure, offset_faces, step_import, transform_face, validity};
+use solidcraft_math::Vec3Geom;
+use solidcraft_values::Vec3;
 
 /// NIST CTC-01 (the NIST MBE PMI Validation and Conformance Testing Project, public domain):
 /// a plate of 139 faces whose tolerance is 0.0254.

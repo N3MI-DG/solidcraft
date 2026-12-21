@@ -258,7 +258,6 @@ crates/doc/src/eval.rs:ahead_of vector_fn=1
 crates/doc/src/eval.rs:bridge_tools cross=1,dot=2,normalized=1
 crates/doc/src/eval.rs:build_import_mesh triangles=2
 crates/doc/src/eval.rs:curved_face cross=1
-crates/doc/src/eval.rs:edge_dir normalized=1
 crates/doc/src/eval.rs:eval_feature_kind components=8
 crates/doc/src/eval.rs:face_plane closest_on_triangle=1,components=2,dot=10,triangles=1
 crates/doc/src/eval.rs:face_samples triangles=1
