@@ -374,6 +374,28 @@ pub enum UntrimHoles<'a> {
     At(&'a [Vec3]),
 }
 
+/// What Untrim does with a face's outer boundary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UntrimOuter {
+    /// Kept as it is.
+    Kept,
+    /// Back on the surface's natural bounds: a free-form surface's own, an analytic surface's the
+    /// face's own span.
+    Span,
+    /// As [`UntrimOuter::Span`], and a surface of revolution (a cylinder, cone, sphere, torus)
+    /// grown past the face's span to its full turn, and to its poles, wherever it closes; a
+    /// direction that doesn't close (a cylinder's height) keeps the span (#34053).
+    Full,
+}
+
+impl From<bool> for UntrimOuter {
+    /// `true`: [`UntrimOuter::Span`] (what `outer` asked before [`UntrimOuter::Full`]); `false`:
+    /// [`UntrimOuter::Kept`].
+    fn from(outer: bool) -> Self {
+        if outer { Self::Span } else { Self::Kept }
+    }
+}
+
 /// A tapered extrusion of one region: from `from` to `to` along `dir_sign` × the plane's normal,
 /// the region being the section at 0, its sides sloping by `angle` (radians, positive grows the
 /// section). With a `foot` (a height, less than `to - from`) the sides stand straight for that

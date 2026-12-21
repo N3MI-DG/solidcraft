@@ -174,6 +174,55 @@ fn sweep_refused(what: &str, e: &scx_make::MakeError) -> BackendError {
     refused(what, e)
 }
 
+/// [`sweep_refused`], a guide rail that ends short of the path's end saying how far short, in mm
+/// along the path (`segs`), and how much of the path it covers, never rounded up to the whole
+/// path (main's #33928): scx names the rail and the fault, not the length.
+fn railed_refused(what: &str, e: &scx_make::MakeError, segs: &[scx_paths::PathSeg], rails: &[Vec<solidcraft_kernel_api::Vec3>]) -> BackendError {
+    if let scx_make::MakeError::Refused(scx_make::Refusal::Law(scx_make::LawFault::Rail { rail, fault: scx_make::RailFault::Short, .. })) = e
+        && let Some(end) = rails.get(*rail).and_then(|r| r.last())
+        && let Some((stop, total)) = stops_at(segs, p3(*end))
+    {
+        // A shortfall under the last shown digit is said as such, never as 0 mm.
+        let rounded = format!("{:.3}", total - stop);
+        let rounded = rounded.trim_end_matches('0').trim_end_matches('.');
+        let short = if rounded == "0" { "less than 0.001" } else { rounded };
+        let percent = (100.0 * stop / total).clamp(0.0, 99.9);
+        return BackendError::Invalid(format!(
+            "a guide rail stops {short} mm short of the path's end (it reaches the path's plane {percent:.1}% of the way along it): the rail has to run the whole length of the path"
+        ));
+    }
+    sweep_refused(what, e)
+}
+
+/// How far along the path `segs` the last plane square to it through `end` lies, and the path's
+/// length: read between steps of the path ([`CROSSING_STEPS`] a piece) and halved down between
+/// the two it lies between. `None` where `end` is not short of the path's end.
+fn stops_at(segs: &[scx_paths::PathSeg], end: Point3) -> Option<(f64, f64)> {
+    let mut total = 0.0;
+    let mut stop = None;
+    for seg in segs {
+        let length = seg.length()?;
+        // Positive while `end` is still ahead.
+        let ahead = |f: f64| seg.along(f).map(|(p, t)| (end - p).dot(t));
+        let at = |k: usize| k as f64 / CROSSING_STEPS as f64;
+        let mut before = ahead(0.0)?;
+        for k in 1..=CROSSING_STEPS {
+            let after = ahead(at(k))?;
+            if before >= 0.0 && after < 0.0 {
+                let (mut lo, mut hi) = (at(k - 1), at(k));
+                for _ in 0..50 {
+                    let mid = 0.5 * (lo + hi);
+                    if ahead(mid)? >= 0.0 { lo = mid } else { hi = mid }
+                }
+                stop = Some(total + lo * length);
+            }
+            before = after;
+        }
+        total += length;
+    }
+    stop.filter(|s| total > 0.0 && *s < total).map(|s| (s, total))
+}
+
 /// [`sweep_refused`] for `scx_paths::sweep_point_path`.
 fn path_sweep_refused(e: &scx_paths::PathSweepCause) -> BackendError {
     match e {
@@ -314,7 +363,7 @@ pub(crate) fn sweep_joined(
             let route = scx_make::sweep_path(pieces, &profile, res).map_err(|e| refused("scx_make::sweep_path", e))?;
             if scx_make::has_walls(&route, &frame_kind, res) {
                 let made = scx_make::sweep_joined(&profile, joins, &frame, &route, &frame_kind, cx)
-                    .map_err(|e| sweep_refused("scx_make::sweep_joined", &e))?;
+                    .map_err(|e| railed_refused("scx_make::sweep_joined", &e, &segs, &options.rails))?;
                 return sweep_roles(&made.faces, region).and_then(|roles| roles.held(made.body));
             }
         }
@@ -323,7 +372,10 @@ pub(crate) fn sweep_joined(
         let route = scx_paths::PointPath { pieces: vec![scx_paths::PathPiece::Segs(segs.clone())] };
         let mut budget = crate::scx::budget();
         let made = scx_paths::sweep_point_path_with(&profile, joins, &frame, &route, &frame_kind, scx_paths::SweepFold::Allow, cx, &mut budget)
-            .map_err(|e| path_sweep_refused(&e))?;
+            .map_err(|e| match &e {
+                scx_paths::PathSweepCause::Make(m) => railed_refused("scx_paths::sweep_point_path", m, &segs, &options.rails),
+                e => path_sweep_refused(e),
+            })?;
         if made.faces.folds.is_empty() {
             return Ok(held(ScxBody::hold(made.body)));
         }

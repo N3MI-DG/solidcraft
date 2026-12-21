@@ -184,6 +184,11 @@ pub(crate) fn not_crossed(e: &KernelError) -> bool {
     matches!(e, KernelError::Invalid(m) if m.starts_with(NOT_CROSSED))
 }
 
+/// The refusal of a tool that crosses none of the faces it is asked to split.
+pub(crate) fn misses_the_faces() -> KernelError {
+    invalid(format!("{NOT_CROSSED} the selected faces"))
+}
+
 fn invalid(what: impl Into<String>) -> KernelError {
     KernelError::Invalid(what.into())
 }
@@ -674,7 +679,7 @@ pub fn split_faces_where_crossed(body: &Body, faces: &[usize], tool: &SplitTool)
     let (b, map, made) = split(body, faces, tool)?;
     let missed: Vec<usize> = faces.iter().zip(&made).filter(|(_, m)| **m == 0).map(|(f, _)| *f).collect();
     if missed.len() == faces.len() {
-        return Err(invalid(format!("{NOT_CROSSED} the selected faces")));
+        return Err(misses_the_faces());
     }
     Ok((b, map, missed))
 }
@@ -740,7 +745,7 @@ fn cutter(p: &Patch, reach: &Extent3d) -> Result<Option<Cutter>> {
 /// The split, the body face each result face came from, and for each listed face how many faces
 /// it became besides itself.
 fn split(body: &Body, faces: &[usize], tool: &SplitTool) -> Result<(Body, Vec<usize>, Vec<usize>)> {
-    split_or_none(body, faces, tool)?.ok_or_else(|| invalid(format!("{NOT_CROSSED} the selected faces")))
+    split_or_none(body, faces, tool)?.ok_or_else(misses_the_faces)
 }
 
 /// [`split`], `None` where the tool, bounded past the body, leaves nothing to cut with.

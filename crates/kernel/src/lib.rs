@@ -12,6 +12,7 @@
 
 mod dome;
 mod face_boundary;
+mod face_set;
 pub mod lip_refusal;
 pub use lip_refusal::LipRefusal;
 
@@ -183,6 +184,7 @@ mod pinch_tests;
 mod placement;
 #[cfg(test)]
 mod planar_faces_tests;
+mod planar_openings;
 mod plane_fit;
 pub mod point_path;
 mod polybool;
@@ -442,6 +444,7 @@ pub use eval_geometry::face_parameter_span;
 pub use eval_geometry::has_rectangular_trim;
 pub use eval_geometry::trimmed_guides;
 pub use face_debug::{BlendKind, CurveKind, FaceDebug, FaceKind, SplineNet, face_debug, face_kinds};
+pub use face_set::{FaceSetRefusal, FaceSetTool, face_set_tool};
 pub use faces_solid::solid_from_faces;
 pub use failure::ErrorCode;
 pub use failure::location::{CornerStyleRefusal, FailureLocation, LocatedEntity};
@@ -458,6 +461,7 @@ pub use fair::fair_surface;
 pub use fill::PATCH_ANGLE_TOL_DEG;
 pub use fill::PatchReport;
 pub use fill::PatchSpec;
+pub use fill::crown_loop_sheet;
 pub use fill::patch_alone;
 pub use fill::patch_edges_across;
 pub use fill::patch_edges_crowned;
@@ -551,6 +555,7 @@ pub use ops::transform_matrix;
 pub use ops::union_all;
 pub use ops::union_apart;
 pub use placement::COORDINATE_CEILING;
+pub use planar_openings::{buffer_planar_path, offset_planar_regions, subtract_planar_openings};
 pub use point_path::EdgeLine;
 pub use point_path::PARALLEL_ANGLE;
 pub use point_path::PathPiece;
@@ -721,8 +726,6 @@ pub mod api {
         pub const SOLIDCORE: &str = "solidcore";
     }
 }
-/// The inner loops Untrim takes away: kernel-api's.
-pub use solidcraft_kernel_api::UntrimHoles;
 /// The facts about a body's faces against a pull: kernel-api's types.
 pub use solidcraft_kernel_api::pull_side;
 /// An offset wall's facts.
@@ -731,6 +734,8 @@ pub use solidcraft_kernel_api::{AxialExtent, OffsetWall, WallLimits, WallRelatio
 pub use solidcraft_kernel_api::{OffsetCorners, OffsetKeptApart};
 /// A body's planar faces parallel to a plane ([`parallel_faces`]).
 pub use solidcraft_kernel_api::{ParallelFace, ParallelFaces};
+/// The inner loops Untrim takes away: kernel-api's.
+pub use solidcraft_kernel_api::{UntrimHoles, UntrimOuter};
 /// A wall scan's question and answers (the probe's `wall_scan`, end-plate mating).
 pub use solidcraft_kernel_api::{WallQuery, WallRun, WallScan, WallVerdict};
 

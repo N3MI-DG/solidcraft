@@ -801,3 +801,7 @@ fn members(body: &Body, to: Members) -> Result<(Vec<FaceId>, Vec<EdgeId>)> {
 fn failed(e: &scx_bodyq::BodyqError) -> KernelError {
     KernelError::Failed(format!("measure: {e}"))
 }
+
+#[cfg(test)]
+#[path = "distance_tests.rs"]
+mod tests;

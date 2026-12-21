@@ -252,7 +252,7 @@ fn region_op(op: BoolOp) -> scx_planar::RegionOp {
 fn planar_error(e: scx_planar::RegionBooleanError) -> KernelError {
     use scx_planar::RegionBooleanError as E;
     match e {
-        E::Stopped => KernelError::Failed("planar regions: stopped".into()),
+        E::Stopped => KernelError::Stopped("planar regions: stopped".into()),
         E::Defect => KernelError::Internal(format!("planar regions: {e}")),
         E::Pinched | E::Undecided | E::TouchAtResolution | E::GeneralCurve => KernelError::Invalid(format!("planar boolean: {e}")),
         e => KernelError::Failed(format!("planar regions: {e}")),

@@ -14,6 +14,7 @@ apps/solidcraft-cli/tests/run_strict.rs::fail_on_import_warnings_stops_on_a_part
 apps/solidcraft-cli/tests/run_strict.rs::grazing_cut_names_the_original_selectable_face unknown the pin refused the grazing case (diameter 15.10) with Bad CurveCusp and named the side face in a hint
 apps/solidcraft-cli/tests/run_strict.rs::step_inputs D88 the warning names the part that holds the refused solid, boxes, the product the export wrote both boxes under
 crates/doc/src/display_quality.rs::each_level_has_its_own_plan_and_the_reference_mesh_stays D42 this compared with the proved plan at the reference tolerance
+crates/doc/src/end_plate_mating_tests.rs::a_real_miss_of_the_mating_wall_is_no_wall unknown main's test also held the body in a loopback kernel made from its solidcore record
 crates/doc/src/eval.rs::a_blend_without_tangent_propagation_says_which_smooth_continuations_it_left_sharp unknown how many pieces the rim is stored in follows where the sphere's seam crosses it
 crates/doc/src/eval.rs::a_refusal_names_only_the_results_own_inputs_that_failed_the_check D11 the lifted-edge block failed solidcore's check (its edge 2 µm off its face, the file stating 1e-6 mm), and...
 crates/doc/src/eval.rs::a_two_distance_chamfer_whose_line_meets_the_boss_before_its_foot_builds D39+D99+PF4599+PF5783 it failed inside the blend (status 1001) before the port to scx and was then refused naming the scale of...

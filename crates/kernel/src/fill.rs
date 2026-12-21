@@ -341,6 +341,28 @@ pub fn patch_edges_crowned(body: &Body, at: &[Vec3], crown: f64) -> Result<Body>
     patch_loop(body, at, crown)
 }
 
+/// A one-face sheet — the flat patch of a loop of three or four sketch curves (Surface › Boundary,
+/// #34060) — with its middle raised by `crown` times the loop's size, its edges kept (main's
+/// #35547). `crown` 0 gives the sheet back as it is. A crown is unported: scx's patch at G0 keeps
+/// a planar loop on its plane whatever the crown (`scx_repair::patch_loop`), and nothing else in
+/// scx raises the middle of a flat face.
+///
+/// # Errors
+/// A crown out of -0.9…3, a mesh body, a sheet of more than one face or with a hole, or any crown
+/// but 0.
+pub fn crown_loop_sheet(sheet: &Body, crown: f64) -> Result<Body> {
+    sheet.require_brep("crown")?;
+    // A range test also throws out NaN.
+    if !(scx_surfacing::fill::MIN_CROWN..=scx_surfacing::fill::MAX_CROWN).contains(&crown) {
+        return Err(KernelError::Invalid("a patch's crown must be between -0.9 and 3".into()));
+    }
+    if crown == 0.0 {
+        return Ok(sheet.clone());
+    }
+    Err(unported(Gap::ScxRefuses, "a crown on a flat sheet (scx_repair::patch_loop keeps a planar loop on its plane at G0 whatever the crown)")
+        .into())
+}
+
 /// The patch on the closed loop of `body`'s edges picked by `at`, crowned by `crown`: what
 /// `crate::patch_edges` makes with `crown` 0.
 pub(crate) fn patch_loop(body: &Body, at: &[Vec3], crown: f64) -> Result<Body> {
@@ -371,3 +393,8 @@ pub(crate) fn matched_patch(body: &Body, chain: &[(usize, bool)], curvature_tol:
 #[cfg(test)]
 #[path = "fill_general_tests.rs"]
 mod general_tests;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
+#[path = "crown_loop_tests.rs"]
+mod crown_loop_tests;

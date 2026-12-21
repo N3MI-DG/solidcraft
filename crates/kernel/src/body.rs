@@ -2273,6 +2273,23 @@ impl Body {
         self.is_mesh() || self.bounds.lock().ok().is_some_and(|g| g.is_some())
     }
 
+    /// A box that holds the whole body, and whether it is the exact one ([`Body::exact_bounds`]):
+    /// the exact box when it is known already, else [`Body::outline_bounds`], which searches no
+    /// face (main's #34162: a clearance sweep's first cull at every position).
+    ///
+    /// # Errors
+    /// As [`Body::exact_bounds`], for a body with no finite outline box.
+    pub fn conservative_bounds(&self) -> Result<(Aabb3, bool)> {
+        let outline = self.outline_bounds();
+        if self.has_cached_bounds() {
+            return Ok((outline, true));
+        }
+        if !outline.is_empty() && outline.min.is_finite() && outline.max.is_finite() {
+            return Ok((outline, false));
+        }
+        Ok((self.exact_bounds()?, true))
+    }
+
     /// The exact box of the body's faces, edges and vertices (`scx_bodyq::tight_body_box`); a
     /// mesh body's is its triangles'. Measured once per body. A failure is not kept.
     pub fn exact_bounds(&self) -> Result<Aabb3> {
