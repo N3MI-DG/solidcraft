@@ -635,8 +635,13 @@ fn split_face_by_a_top_level_sketch_on_a_moved_and_turned_part() {
 
 /// `split-face-root-sketch-moved-part-0.62.0.sc` was saved by SolidCraft 0.62.0 from the design
 /// above, when the top was split away from the drawn line (1258 and 2342 mm²). Opened now, the
-/// rebuild beside the window says the plate came out differently and keeps it as saved; Undo
-/// shows it rebuilt, split where the line is drawn.
+/// rebuild beside the window is the same solid with its top split where the line is drawn: it is
+/// shown as rebuilt and nothing is said.
+///
+/// Test change: this said the plate came out differently and kept it as saved, Undo showing it
+/// rebuilt. The two differ only in where the split line runs across the flat top (1258 and 2342
+/// mm² against 1200 and 2400): a partition of a smooth wall, so the same solid (decision 97),
+/// opened as rebuilt.
 #[test]
 fn a_split_face_on_a_moved_part_saved_by_0_62_0_says_it_came_out_differently() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/split-face-root-sketch-moved-part-0.62.0.sc");
@@ -647,10 +652,8 @@ fn a_split_face_on_a_moved_part_saved_by_0_62_0_says_it_came_out_differently() {
     let a = body_faces(&mut opened, "Plate");
     assert!(!a.iter().any(|x| close(*x, 2400.0)), "shown as 0.62.0 saved it at first: {a:?}");
     let said = opened.settle_recheck(true).join(" ");
-    assert!(said.contains("Plate came out differently"), "{said}");
-    let a = body_faces(&mut opened, "Plate");
-    assert!(!a.iter().any(|x| close(*x, 2400.0)), "kept as saved: {a:?}");
-    run(&mut opened, "edit.undo", json!({}));
+    assert!(!said.contains("Plate came out differently") && !said.contains("could not be verified"), "{said}");
+    assert!(opened.undo.is_empty(), "nothing kept as saved, nothing to undo");
     let a = body_faces(&mut opened, "Plate");
     assert!(a.len() == 7 && close(a[5], 2400.0) && close(a[6], 3600.0), "{a:?}");
 }

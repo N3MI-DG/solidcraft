@@ -8858,26 +8858,26 @@ mod tests {
     /// `large-patch-trimmed-0.64.0.sc` was saved by the SolidCraft 0.64.0 release CLI: the patch
     /// and the trim of the test above (#32867), the sheet's tolerance 0.014 then, where 0.64.0
     /// refused the thicken ("not a closed solid"). Opened now, the patch is made again with its
-    /// working tolerance (the Make family's pending change): the rebuild says the sheet came out
-    /// differently and keeps it as saved. The sheet as saved thickens on scx (the pin refused it,
-    /// docs/12 saved-trimmed-patch-thicken-refused), and Undo shows the rebuilt sheet, which
-    /// thickens too; both slabs are the disc less its four caps, 2000 thick.
+    /// working tolerance (the Make family's pending change). The rebuilt sheet is the saved one with
+    /// a vertex fewer on its trimmed edge: the same surface, so it is shown as rebuilt and nothing
+    /// is said, and it thickens to the disc less its four caps, 2000 thick (the pin refused the
+    /// saved sheet's thicken, docs/12 saved-trimmed-patch-thicken-refused).
+    ///
+    /// Test change: this said the sheet came out differently, kept it as saved and thickened both
+    /// it and, after Undo, the rebuilt one to that slab. The two differ only by a vertex that splits
+    /// a trimmed edge (9 edges against 8): a partition, the same sheet (decision 97), opened as
+    /// rebuilt.
     #[test]
     fn a_large_patch_saved_by_0_64_0_is_made_again_and_thickens() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/large-patch-trimmed-0.64.0.sc");
         let mut s = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
         run(&mut s, "doc.open", json!({"path": path.to_string_lossy()}));
         let said = s.settle_recheck(true).join(" ");
-        // 0.64.0's trim kept 9 edges of the sheet, the rebuilt one 8: kept as saved until Undo.
-        assert!(said.contains("A~sheet came out differently"), "{said}");
+        // 0.64.0's trim kept 9 edges of the sheet, the rebuilt one 8: the same sheet.
+        assert!(!said.contains("came out differently") && !said.contains("could not be verified"), "{said}");
         let (h, r) = (10_000.0_f64, 10_000.000_02_f64);
         let want =
             2000.0 * (std::f64::consts::PI * r * r - 4.0 * (r * r * solidcraft_math::det::DetMath::det_acos(h / r) - h * (r * r - h * h).sqrt()));
-        run(&mut s, "surface.thicken", json!({"bodies": ["A~sheet"], "thickness": 2000, "body_name": "Saved"}));
-        let v = volume(&s, "Saved");
-        assert!((v - want).abs() < 1e-9 * want, "as saved: {v} against {want}");
-        run(&mut s, "edit.undo", json!({}));
-        run(&mut s, "edit.undo", json!({}));
         run(&mut s, "surface.thicken", json!({"bodies": ["A~sheet"], "thickness": 2000, "body_name": "Slab"}));
         let v = volume(&s, "Slab");
         assert!((v - want).abs() < 1e-9 * want, "{v} against {want}, after: {said}");
