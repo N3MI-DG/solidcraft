@@ -11851,3 +11851,71 @@ fn offset_names_owning_sketch_when_given_curve_ids_from_another_sketch() {
     assert!(both.contains("unknown curve `l1`"), "{both}");
     assert!(both.contains("BaseSketch") && both.contains("EmptySketch"), "{both}");
 }
+
+/// The concave-square section of APP-3 (concave_square_loft, plain values): four arcs through the
+/// corners (+-10, +-10), each bowing in by 2 to its side's middle, the square's sides drawn as
+/// well, and, with `offset`, the square offset 2 inward (the inner square, touching each arc at
+/// its middle), whose lines cut the section into five regions; a circle r 5 at z 20 above it.
+/// Returns the offset's lines.
+fn concave_square_sections(s: &mut Session, offset: bool) -> Vec<String> {
+    run(s, "sketch.create", json!({"plane": "XY", "name": "Section1"}));
+    for (start, through, end) in
+        [([-10, -10], [0, -8], [10, -10]), ([10, -10], [8, 0], [10, 10]), ([10, 10], [0, 8], [-10, 10]), ([-10, 10], [-8, 0], [-10, -10])]
+    {
+        run(s, "sketch.arc.three_point", json!({"start": start, "through": through, "end": end}));
+    }
+    let mut lines = Vec::new();
+    if offset {
+        let square = ids(&run(s, "sketch.line", json!({"points": [[-10, -10], [10, -10], [10, 10], [-10, 10]], "closed": true}))["curves"]);
+        lines = ids(&run(s, "sketch.offset", json!({"curves": square, "distance": 2, "side": [0, 0]}))["curves"]);
+        assert_eq!(lines.len(), 4, "{lines:?}");
+    }
+    run(s, "sketch.finish", json!({}));
+    run(s, "sketch.create", json!({"plane": "XY", "offset": "20", "name": "Section2"}));
+    run(s, "sketch.circle.center", json!({"center": [0, 0], "radius": 5}));
+    run(s, "sketch.finish", json!({}));
+    lines
+}
+
+/// APP-3 (concave_square_loft): a loft through the regions the inner square (an offset of the
+/// section's square) cuts the section into follows the section when the offset's lines are made
+/// construction: the five regions it picked by their curves are one region now, and the loft
+/// takes it, as an extrude of a region merged the same way does, saying the profile changed.
+/// It is the loft of the section drawn without the inner square (a 4-arc loop).
+/// Before, the offset's outputs barred the fallback and the loft failed with "no profile of
+/// Section1 is bounded by exactly the curves ..." (main and the pin alike).
+#[test]
+fn a_loft_follows_its_regions_merged_when_the_offset_cutting_them_turns_construction() {
+    let mut whole = Session::default();
+    concave_square_sections(&mut whole, false);
+    run(&mut whole, "solid.loft", json!({"sections": [{"sketch": "Section1"}, {"sketch": "Section2"}]}));
+    let want = body_volumes(&mut whole);
+    assert_eq!(want.len(), 1);
+
+    let mut s = Session::default();
+    let inner = concave_square_sections(&mut s, true);
+    let sketch = s.doc.find_feature("Section1").unwrap().id;
+    let inside: Vec<usize> = {
+        let state = s.model.state();
+        let ss = state.sketch(sketch).unwrap();
+        // The regions inside the arcs: not the four slivers between an arc and the square's side.
+        let side = |p: &solidcraft_sketch::Profile| p.outer_curves.iter().filter(|c| c.starts_with('a')).collect::<HashSet<_>>().len() == 1;
+        (0..ss.profiles.len()).filter(|&i| !side(&ss.profiles[i])).collect()
+    };
+    assert_eq!(inside.len(), 5, "{inside:?}");
+    run(&mut s, "solid.loft", json!({"sections": [{"sketch": "Section1", "profiles": inside}, {"sketch": "Section2"}], "name": "Loft1"}));
+    let split = body_volumes(&mut s);
+    run(&mut s, "sketch.edit", json!({"sketch": "Section1"}));
+    run(&mut s, "sketch.construction", json!({"curves": inner, "value": true}));
+    run(&mut s, "sketch.finish", json!({}));
+    let loft = s.doc.find_feature("Loft1").unwrap().id;
+    let r = s.model.result(loft).unwrap();
+    assert!(r.error.is_none(), "{:?}", r.error);
+    let warning = r.warning.clone().unwrap_or_default();
+    assert!(warning.contains("using the profile that shares 2 of its 4 curves"), "{warning}");
+    let got = body_volumes(&mut s);
+    assert_eq!(got.len(), 1);
+    assert!((got[0] - want[0]).abs() <= 1e-9 * want[0], "{} vs the whole section's {}", got[0], want[0]);
+    // The split section lofts otherwise (eight walls, not four: PF6127), so the loft did change.
+    assert!((split[0] - want[0]).abs() > 1.0, "{split:?} vs {want:?}");
+}
