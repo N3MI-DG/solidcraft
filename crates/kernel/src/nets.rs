@@ -68,8 +68,9 @@ impl FaceNet {
 /// ([`FaceNet::editable`]).
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum NetRefused {
-    /// The body has no face of that index.
-    #[error("the body has no face {} (it has {faces})", solidcraft_values::numbering::shown(*.face))]
+    /// The body has no face of that index. `face` is the index the caller gave (a command's
+    /// `face.index`), so the message repeats it as given and is not counted from 1 (decision 98).
+    #[error("the body has no face {face} (it has {faces})")]
     NoFace {
         /// The face asked for.
         face: usize,
