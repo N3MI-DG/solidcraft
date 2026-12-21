@@ -447,7 +447,7 @@ fn what_no_step_makes_is_listed_as_left_out() {
             body: "Body1".into(),
             origin_feature: 1,
             name: "F1:+z".into(),
-            point: cad_values::Vec3::new(0.0, 0.0, 10.0),
+            point: solidcraft_values::Vec3::new(0.0, 0.0, 10.0),
             certificate: None,
         },
     );

@@ -17740,7 +17740,7 @@ fn resolve_edges(
                 map(p.z, r.min.z, r.max.z, now.min.z, now.max.z),
             );
             let fits = candidates(q, tight).into_iter().any(|e| {
-                let d = b.edge_line(e).map_or(Vec3::ZERO, |line| line.direction);
+                let d = kernel::edge_line(b, e).map_or(Vec3::ZERO, |line| line.direction);
                 (r.dir.len() < 0.5 || d.cross(r.dir).len() < 1e-3) && dist(q, e) <= tight
             });
             if fits {

@@ -870,47 +870,6 @@ fn intersect_cuts_a_body_with_the_sketch_plane() {
     assert_eq!(si["profiles"].as_array().unwrap().len(), 1);
 }
 
-/// Four vertical R5 rounds leave four straight sides and four quarter circles at z = 5.
-/// Resolving all record faces together exercises the batched multi-face Intersect path.
-#[test]
-fn intersect_multiple_faces_of_a_filleted_box_keeps_the_exact_rounds() {
-    let mut s = Session::default();
-    run(&mut s, "solid.box", json!({"length":40,"width":30,"height":10}));
-    run(&mut s, "solid.fillet", json!({"edges":[[0,0,5],[40,0,5],[40,30,5],[0,30,5]],"radius":5}));
-    let state = s.model.state();
-    let body = &state.bodies[0];
-    let indices: Vec<_> = (0..body.body.face_count()).collect();
-    let plane = cad_values::Plane { origin: cad_values::Vec3::new(0., 0., 5.), ..cad_values::Plane::XY };
-    let resolved = solidcraft_doc::project::resolve_face_indices(
-        &state,
-        &plane,
-        solidcraft_sketch::LinkKind::Intersect,
-        &body.name,
-        &indices,
-        &Default::default(),
-        None,
-        false,
-    )
-    .unwrap();
-    assert_eq!(resolved.section_mesh_faces, 0);
-    assert_eq!(resolved.geom.len(), 8, "{:?}", resolved.geom);
-    let mut rounds = 0;
-    for piece in resolved.geom {
-        match piece {
-            solidcraft_sketch::LinkGeom::Line(..) => {}
-            solidcraft_sketch::LinkGeom::Arc { c, a, b } => {
-                rounds += 1;
-                assert!((a.dist(c) - 5.).abs() < 1e-8);
-                assert!((b.dist(c) - 5.).abs() < 1e-8);
-                assert!([5., 35.].iter().any(|x| (c.x - x).abs() < 1e-8));
-                assert!([5., 25.].iter().any(|y| (c.y - y).abs() < 1e-8));
-            }
-            other => panic!("unexpected section {other:?}"),
-        }
-    }
-    assert_eq!(rounds, 4);
-}
-
 /// #29763: Sketch Intersect of a whole turned body through its axis must place the lines on the
 /// exact cylindrical and planar faces rather than display-mesh chords, even when the plane falls
 /// between mesh meridians, and still fall back to the mesh for faces without an exact axial

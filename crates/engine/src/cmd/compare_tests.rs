@@ -565,7 +565,7 @@ fn faces_the_comparison_mesh_leaves_out_make_a_warning() {
     let (Ok(mesh_a), Ok(mesh_b)) = (a.body.mesh(&chord), b.body.mesh(&chord)) else { panic!("the boxes do not mesh") };
     assert_eq!((a.body.face_count(), b.body.face_count()), (6, 6));
     assert!(super::warnings([("A", a, &mesh_a), ("A (2)", b, &mesh_b)]).is_empty());
-    let face_at = |body: &solidcraft_doc::ModelBody, at: [f64; 3]| match body.body.face_at_point(cad_values::Vec3::new(at[0], at[1], at[2])) {
+    let face_at = |body: &solidcraft_doc::ModelBody, at: [f64; 3]| match body.body.face_at_point(solidcraft_values::Vec3::new(at[0], at[1], at[2])) {
         Ok(Some(f)) => u32::try_from(f).unwrap_or(u32::MAX),
         other => panic!("no face of {} at {at:?}: {other:?}", body.name),
     };

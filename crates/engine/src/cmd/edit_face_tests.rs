@@ -338,14 +338,14 @@ fn form_mode_edits_a_face_of_a_moved_and_turned_occurrence() {
     );
     let frames = s.body_frames();
     let (shown, _, frame) = frames.iter().find(|(_, own, _)| own == "Box").expect("the placed box").clone();
-    let top = solidcraft_doc::apply_point(&frame, solidcraft_kernel::api::record::Vec3::new(5.0, 5.0, 10.0));
+    let top = solidcraft_doc::apply_point(&frame, solidcraft_values::Vec3::new(5.0, 5.0, 10.0));
     assert!((top.x - 50.0).abs() > 1.0, "the box is shown away from its own frame: {top:?}");
     let opened = run(&mut s, "form.edit_face", json!({"face": [top.x, top.y, top.z], "body": shown, "freeform": true}));
     let points: Vec<[f64; 3]> = serde_json::from_value(opened["points"].clone()).unwrap();
     // The cage is on the shown top: each point is a corner of it, in the world.
     let corners: Vec<_> = [[0.0, 0.0], [10.0, 0.0], [0.0, 10.0], [10.0, 10.0]]
         .iter()
-        .map(|[x, y]| solidcraft_doc::apply_point(&frame, solidcraft_kernel::api::record::Vec3::new(*x, *y, 10.0)))
+        .map(|[x, y]| solidcraft_doc::apply_point(&frame, solidcraft_values::Vec3::new(*x, *y, 10.0)))
         .collect();
     assert!(points.iter().all(|p| (p[2] - 10.0).abs() < 1e-9), "on the top's plane: {points:?}");
     let near_corner = points.iter().filter(|p| corners.iter().any(|c| (c.x - p[0]).abs() < 1e-9 && (c.y - p[1]).abs() < 1e-9)).count();
