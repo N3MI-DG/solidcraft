@@ -343,7 +343,7 @@ pub(crate) fn click(app: &mut SolveApp, at: Pos2, double: bool) -> bool {
 
 /// How much the joint's axis `axis` (unit, model) faces the screen: 0 edge-on, 1 face-on.
 fn facing(proj: &Proj, axis: [f64; 3]) -> f64 {
-    solidcraft_kernel::direction_cosine(proj.cam.back().into(), axis).map_or(0.0, f64::abs)
+    solidcraft_math::affine::direction_cosine(proj.cam.back().into(), axis).map_or(0.0, f64::abs)
 }
 
 /// What a press on a weld symbol's arrowhead at `at` slides: the weld, the plane through the run's

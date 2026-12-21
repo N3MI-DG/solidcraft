@@ -36,7 +36,8 @@ use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use solidcraft_values::{Seg2, Vec2, Vec3};
 use solidcraft_feature_sheet_metal::route as develop;
-use solidcraft_kernel::{Body, BoolOp, KernelError, PointClass, affine, midsurface, profiles};
+use solidcraft_kernel::midsurface_ops as midsurface;
+use solidcraft_kernel::{Body, BoolOp, KernelError, PointClass, affine, profiles};
 
 use crate::weld_fusion::{FusionRefusal, FusionShape, FusionWeld, fusion_weld};
 use crate::weld_seam::{Laid, SeamNotice, SeamPiece, SeamRefusal, Turn, add, corners, lay, len, scale, sub};
@@ -535,6 +536,12 @@ fn moved_radius(piece: &Laid, normal: [f64; 3], by: f64, tol: f64) -> Result<f64
     Ok(r)
 }
 
+/// How far point `p` lies from the line through `origin` along `dir` (main's kernel
+/// `distance_to_line`).
+fn distance_to_line(origin: [f64; 3], dir: [f64; 3], p: [f64; 3]) -> f64 {
+    solidcraft_math::line_point_distance(origin.into(), dir.into(), p.into())
+}
+
 /// `path` from `start` with each straight piece whose ends lie over a round web's metal (a ring or
 /// a tube standing under the skin, its axis along `normal`) but whose run between them leaves the
 /// web's middle by more than `offset` turned into the arc about the web's axis, the shorter way
@@ -556,13 +563,16 @@ fn round_web(web: &Body, start: [f64; 3], path: &[SeamPiece], normal: [f64; 3], 
             let (p, a) = (c.axis_point, *c.axis);
             midsurface::CylinderFace { axis_point: [p.x, p.y, p.z], axis: [a.x, a.y, a.z], radius: c.radius, material_toward_axis: !c.internal }
         })
-        .filter(|c| solidcraft_kernel::distance_to_line([0.0; 3], c.axis, normal) <= 1e-6)
+        .filter(|c| distance_to_line([0.0; 3], c.axis, normal) <= 1e-6)
         .collect();
     let mut rings = Vec::new();
+    // coincidence held over the web's size, as the port's midsurface reads hold it
+    let size = web.size();
+    let Ok(near) = midsurface::near((size * 1e-6).max(1e-6), size) else { return Ok((None, false)) };
     for (i, a) in walls.iter().enumerate() {
         for b in &walls[i + 1..] {
             // a pair the kernel cannot pair is no ring
-            if let Ok(Some(ring)) = midsurface::facing_cylinders(a, b) {
+            if let Ok(Some(ring)) = midsurface::facing_cylinders(a, b, &near) {
                 rings.push(ring);
             }
         }
@@ -571,7 +581,7 @@ fn round_web(web: &Body, start: [f64; 3], path: &[SeamPiece], normal: [f64; 3], 
         return Ok((None, false));
     }
     // how far `p` lies off the ring's middle, radially
-    let off = |r: &midsurface::FacingCylinders, p: [f64; 3]| solidcraft_kernel::distance_to_line(r.axis_point, r.axis, p) - r.mid_radius;
+    let off = |r: &midsurface::FacingCylinders, p: [f64; 3]| distance_to_line(r.axis_point, r.axis, p) - r.mid_radius;
     let mut out = Vec::with_capacity(path.len());
     let mut from = start;
     let mut turned_any = false;

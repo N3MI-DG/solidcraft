@@ -9253,7 +9253,7 @@ fn tacks_on_curves(s: &WeldSettings, parts: &[(&str, &Body)], placement: &TackPl
         } else {
             let p = edge_picked?;
             let edge = parts[p.part].1.edge_exact(p.index)?;
-            solidcraft_kernel::profiles::curve_pieces(edge.parameters(), edge.interval).ok()?
+            solidcraft_kernel::profiles::curve_pieces(&edge.0, edge.1).ok()?
         };
         let joint = TackJoint { path, faces: [(parts[on[0].0].1, on[0].1), (parts[on[1].0].1, on[1].1)] };
         match tack_weld(&joint, placement) {
@@ -10486,7 +10486,10 @@ fn read_plate_afresh(body: &Body, other: &Body) -> Option<PlateRead> {
         None => {
             let turned: Vec<(&Body, usize)> = faces.iter().copied().chain(beside.iter().map(|c| c.0)).map(|f| (body, f)).collect();
             match solidcraft_kernel::common_axis(&turned) {
-                Ok(solidcraft_kernel::CommonAxis::About { origin, axis, .. }) => Some((origin, axis)),
+                Ok(solidcraft_kernel::CommonAxis::About { origin, axis, .. }) => {
+                    let axis = axis.as_vec();
+                    Some(([origin.x, origin.y, origin.z], [axis.x, axis.y, axis.z]))
+                }
                 _ => return None,
             }
         }

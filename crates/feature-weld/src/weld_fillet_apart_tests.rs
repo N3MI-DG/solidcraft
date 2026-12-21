@@ -161,7 +161,7 @@ fn a_leg_past_its_face_s_oblique_end_is_trimmed_along_it() {
     assert!((Vec3::from(j.path[0]).dist(Vec3::from(j.path[1])) - length).abs() < 1e-6, "{:?}", j.path);
     let w = weld(&p, &j, &iso()).unwrap();
     let v = validity(&w.body);
-    assert!(v.record.is_ok() && matches!(v.smlib, Some(SmlibCheck::Valid)), "{v:?}");
+    assert!(v.ok(), "{v:?}");
     let want = 18.0 * length - 30f64.to_radians().det_tan() * 18.0 * 2.0;
     let got = w.body.volume_at(1e-9).unwrap();
     assert!((got - want).abs() <= 1e-6 * want, "volume {got} against {want}");
@@ -219,7 +219,7 @@ fn a_leg_past_its_rising_face_s_leaning_end_is_trimmed_along_it() {
     assert!((Vec3::from(j.path[0]).dist(Vec3::from(j.path[1])) - length).abs() < 1e-6, "{:?}", j.path);
     let w = weld(&p, &j, &iso()).unwrap();
     let v = validity(&w.body);
-    assert!(v.record.is_ok() && matches!(v.smlib, Some(SmlibCheck::Valid)), "{v:?}");
+    assert!(v.ok(), "{v:?}");
     let want = 18.0 * length - 30f64.to_radians().det_tan() * 18.0 * 2.0;
     let got = w.body.volume_at(1e-9).unwrap();
     assert!((got - want).abs() <= 1e-6 * want, "volume {got} against {want}");

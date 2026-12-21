@@ -2355,9 +2355,9 @@ fn shared_placements(sel: &[&solidcraft_doc::ModelBody]) -> Vec<Placed> {
 
 /// `copy` is `original` moved by `m`: as many faces and edges, the same number of vertices and at
 /// least one, every vertex of `copy` equal to `original`'s moved by `m` within the export's weld
-/// distance ([`weld_distance`]), and their boxes alike. (Main compares the two records' faces,
-/// loops, surfaces and curves too; scx bodies give no record to compare, so the port compares the
-/// corners.)
+/// distance ([`weld_distance`]), their boxes alike, and every edge's exact curve moved alike
+/// ([`edges_moved_match`]). (Main compares the two records' faces, loops, surfaces and curves;
+/// scx bodies give no record to compare, so the port compares corners and edges.)
 fn placed_vertices_match(original: &solidcraft_kernel::Body, copy: &solidcraft_kernel::Body, m: &solidcraft_doc::Mat) -> bool {
     let eps = weld_distance(copy.size());
     let points = |body: &solidcraft_kernel::Body| (0..body.vertex_count()).map(|v| body.vertex_point(v)).collect::<Option<Vec<Vec3>>>();
@@ -2377,6 +2377,19 @@ fn placed_vertices_match(original: &solidcraft_kernel::Body, copy: &solidcraft_k
         && moved.iter().zip(&pb).all(|(p, q)| p.dist(*q) <= eps)
         && ba.min.dist(bb.min) <= eps
         && ba.max.dist(bb.max) <= eps
+        && (0..original.edge_count()).all(|e| edges_moved_match(original, copy, e, m, eps))
+}
+
+/// Edge `e` of `copy` runs where `original`'s runs moved by `m`, within `eps`: both exact curves
+/// at five places along their intervals (a bowed side keeps its corners, not its edges). An edge
+/// with no exact curve on either is no match.
+fn edges_moved_match(original: &solidcraft_kernel::Body, copy: &solidcraft_kernel::Body, e: usize, m: &solidcraft_doc::Mat, eps: f64) -> bool {
+    let (Some((ca, ia)), Some((cb, ib))) = (original.edge_exact(e), copy.edge_exact(e)) else { return false };
+    (0..=4).all(|k| {
+        let f = f64::from(k) / 4.0;
+        let (p, q) = (ca.point(ia[0] + (ia[1] - ia[0]) * f), cb.point(ib[0] + (ib[1] - ib[0]) * f));
+        solidcraft_doc::apply_point(m, Vec3::new(p.x, p.y, p.z)).dist(Vec3::new(q.x, q.y, q.z)) <= eps
+    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -5078,8 +5091,7 @@ mod tests {
             solidcraft_kernel::extrude(&Plane::XY, &[Region2 { outer, holes: Vec::new() }], 0.0, 10.0).unwrap().pop().unwrap()
         };
         let counts = |body: &solidcraft_kernel::Body| {
-            let r = body.try_record().unwrap();
-            (r.faces.len(), r.edges.len(), r.vertices.len())
+            (body.face_count(), body.edge_count(), body.vertex_count())
         };
         assert_eq!(counts(&prism(0.0, false)), counts(&prism(50.0, true)), "the bowed solid must pass the counts, or the test proves nothing");
 
@@ -5121,8 +5133,7 @@ mod tests {
             solidcraft_kernel::extrude(&Plane::XY, &[Region2 { outer, holes: Vec::new() }], 0.0, 10.0).unwrap().pop().unwrap()
         };
         let counts = |body: &solidcraft_kernel::Body| {
-            let r = body.try_record().unwrap();
-            (r.faces.len(), r.edges.len(), r.vertices.len())
+            (body.face_count(), body.edge_count(), body.vertex_count())
         };
         assert_eq!(
             counts(&spline_prism(0.0, 14.0)),
@@ -5172,8 +5183,7 @@ mod tests {
             solidcraft_kernel::extrude(&Plane::XY, &[Region2 { outer, holes: Vec::new() }], 0.0, 10.0).unwrap().pop().unwrap()
         };
         let counts = |body: &solidcraft_kernel::Body| {
-            let r = body.try_record().unwrap();
-            (r.faces.len(), r.edges.len(), r.vertices.len())
+            (body.face_count(), body.edge_count(), body.vertex_count())
         };
         assert_eq!(
             counts(&arc_prism(0.0, false)),

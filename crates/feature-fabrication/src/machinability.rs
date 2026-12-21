@@ -574,12 +574,12 @@ fn undercuts(reach: &[Option<Row>], bounds: &[Vec<Vec3>]) -> Vec<Undercut> {
 
 /// The faces `reachability` left without a row: not judged, so no setup reaches them and none
 /// names them an undercut.
-fn unjudged(record: &Brep, reach: &[Option<Row>], bounds: &[Vec<Vec3>]) -> Vec<Unjudged> {
+fn unjudged(record: &View<'_>, reach: &[Option<Row>], bounds: &[Vec<Vec3>]) -> Vec<Unjudged> {
     let mut out = Vec::new();
-    for (f, (row, face)) in reach.iter().zip(&record.faces).enumerate() {
+    for (f, row) in reach.iter().enumerate() {
         if row.is_none() {
             let points = bounds.get(f).map_or(&[][..], Vec::as_slice);
-            out.push(Unjudged { face: f, surface: surface_kind(&face.surface), at: representative(points) });
+            out.push(Unjudged { face: f, surface: record.surface(f).map_or("unknown", surface_kind), at: representative(points) });
         }
     }
     out
@@ -588,15 +588,15 @@ fn unjudged(record: &Brep, reach: &[Option<Row>], bounds: &[Vec<Vec3>]) -> Vec<U
 /// The name of a surface's kind, for a reply.
 fn surface_kind(surface: &Surface) -> &'static str {
     match surface {
-        Surface::Plane { .. } | Surface::PlaneThrough { .. } => "plane",
-        Surface::Cylinder { .. } => "cylinder",
-        Surface::Cone { .. } => "cone",
-        Surface::Sphere { .. } | Surface::BallPatch { .. } => "sphere",
-        Surface::Torus { .. } => "torus",
-        Surface::Spline { .. } | Surface::RationalSpline { .. } => "spline",
-        Surface::PlacedRevolution { .. } => "revolution",
-        Surface::Blend { .. } => "blend",
-        Surface::Sweep { .. } => "sweep",
+        Surface::Plane(_) => "plane",
+        Surface::Cylinder(_) => "cylinder",
+        Surface::Cone(_) => "cone",
+        Surface::Sphere(_) => "sphere",
+        Surface::Torus(_) => "torus",
+        Surface::Nurbs(_) => "spline",
+        Surface::Procedural(_) => "procedural",
+        // a kind scx adds later
+        _ => "other",
     }
 }
 

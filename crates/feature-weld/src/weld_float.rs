@@ -600,7 +600,7 @@ fn piece_length(piece: &PathSeg) -> Result<f64> {
     match *piece {
         PathSeg::Line { a, b } => Ok(len(b - a)),
         PathSeg::Arc { a, center, angle, .. } => Ok(len(a - center) * angle.abs()),
-        PathSeg::Curve { .. } | PathSeg::Bezier(_) => Err(FloatRefusal::Invalid("a free curve left in a weld's path")),
+        PathSeg::Curve { .. } | PathSeg::Bezier(_) | PathSeg::Helix { .. } => Err(FloatRefusal::Invalid("a free curve left in a weld's path")),
     }
 }
 
@@ -871,7 +871,7 @@ pub fn station(path: &[PathSeg], s: f64) -> Result<(Vec3, Vec3)> {
                     let along = affine::apply_point(&affine::rotation([0.0; 3], axis.into(), angle * f)?, start.into());
                     Ok((at.into(), along.into()))
                 }
-                PathSeg::Curve { .. } | PathSeg::Bezier(_) => Err(FloatRefusal::Invalid("a free curve left in a weld's path")),
+                PathSeg::Curve { .. } | PathSeg::Bezier(_) | PathSeg::Helix { .. } => Err(FloatRefusal::Invalid("a free curve left in a weld's path")),
             };
         }
         rest -= l;
@@ -982,7 +982,7 @@ pub fn float_layer(path: &[PathSeg], up: [f64; 3], thickness: f64) -> Result<Bod
                 let toward = axis.x * n.x + axis.y * n.y + axis.z * n.z;
                 Seg2::Arc { center: c, radius: len(a - center), start: from.y.det_atan2(from.x), sweep: angle * toward.signum() }
             }
-            PathSeg::Curve { .. } | PathSeg::Bezier(_) => return Err(FloatRefusal::Invalid("a free curve left in a weld's path")),
+            PathSeg::Curve { .. } | PathSeg::Bezier(_) | PathSeg::Helix { .. } => return Err(FloatRefusal::Invalid("a free curve left in a weld's path")),
         };
         segs.push(seg);
     }

@@ -398,6 +398,23 @@ pub enum Placed {
     },
     /// Two faces of two parts along every edge of one that lies on the other ([`Meet`]).
     Meet(Meet),
+    /// Two faces of two parts along a given straight line where they meet ([`Between`]).
+    Between(Between),
+}
+
+/// A joint between two parts: face `faces[0]` of `parts[0]` and face `faces[1]` of `parts[1]`
+/// (by the parts' face indices), along the straight line `line` (its two ends) where the two
+/// faces meet. A joint found from the parts, curved ones included, is a [`Meet`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Between {
+    /// The two parts' places in `parts`, the first leg's part first.
+    pub parts: [usize; 2],
+    /// The two faces, the first leg's first.
+    pub faces: [usize; 2],
+    /// The joint's two ends.
+    pub line: [[f64; 3]; 2],
+    /// The bead's size on this joint.
+    pub size: Size,
 }
 
 /// A joint of a [`Meet`] cut short where a part ends (`scx_weld::CutShort`).
@@ -466,6 +483,9 @@ pub struct MeetRead {
     pub ends: [[f64; 3]; 2],
     /// The first joint's length along its own curve, between [`MeetRead::ends`].
     pub length: f64,
+    /// The first joint's points from its start to its end, at [`JOINT_STEPS`] equal steps of its
+    /// parameter, for placing along it ([`chain_point`], [`chain_place`]).
+    pub points: Vec<[f64; 3]>,
     /// How many joints the faces meet along.
     pub joints: usize,
     /// Every joint found, in the joints' order: its ends and its length, as
@@ -603,10 +623,37 @@ pub fn meet_read(parts: &[&Body], meet: &Meet) -> Result<Option<MeetRead>> {
         cut_short: read.cut_short,
         ends: read.ends.map(p),
         length: read.length,
+        points: joint_points(&first.curve, first.interval, read.ends),
         joints: read.joints,
         each: read.each.iter().map(|j| JointRead { ends: j.ends.map(p), length: j.length }).collect(),
         range: AngleRange { least: (read.angle, [m.x, m.y, m.z]), most: (read.angle, [m.x, m.y, m.z]) },
     }))
+}
+
+/// The steps [`MeetRead::points`] takes along a joint (main's `JOINT_STEPS`).
+pub const JOINT_STEPS: usize = 64;
+
+/// The points of `curve` from `ends[0]` to `ends[1]` (each found on it over `interval`, within
+/// a thousandth of it; the whole interval for a closed joint, its ends one point) at
+/// [`JOINT_STEPS`] equal steps of its parameter, the two ends themselves first and last.
+fn joint_points(curve: &scx_curve::Curve, interval: scx_num::extent1d::Extent1d, ends: [scx_num::vector3d::Point3; 2]) -> Vec<[f64; 3]> {
+    const SAMPLES: usize = 1024;
+    let (a, b) = (interval.min(), interval.max());
+    let at = |i: usize| a + (b - a) * i as f64 / SAMPLES as f64;
+    let nearest = |p: scx_num::vector3d::Point3| {
+        (0..=SAMPLES).map(|i| (i, (curve.point(at(i)) - p).length())).min_by(|x, y| x.1.total_cmp(&y.1)).map_or(a, |(i, _)| at(i))
+    };
+    let closed = (ends[1] - ends[0]).length() <= 1e-9 * (1.0 + (b - a).abs());
+    let (from, to) = if closed { (a, b) } else { (nearest(ends[0]), nearest(ends[1])) };
+    let arr = |q: scx_num::vector3d::Point3| [q.x, q.y, q.z];
+    let mut out: Vec<[f64; 3]> = (0..=JOINT_STEPS).map(|k| arr(curve.point(from + (to - from) * k as f64 / JOINT_STEPS as f64))).collect();
+    if let (Some(first), false) = (out.first_mut(), closed) {
+        *first = arr(ends[0]);
+    }
+    if let (Some(last), false) = (out.last_mut(), closed) {
+        *last = arr(ends[1]);
+    }
+    out
 }
 
 /// Whether face `faces[0]` of `parts[bodies[0]]` and face `faces[1]` of `parts[bodies[1]]` (one
@@ -702,10 +749,12 @@ pub fn weld_among(
     let size_of = |p: &Placed| match p {
         Placed::Run { run, .. } => run.size,
         Placed::Meet(m) => m.size,
+        Placed::Between(b) => b.size,
     };
     if joints.is_empty()
         || !face.sagittas().iter().all(|s| s.is_finite())
         || !joints.iter().all(|p| sized(size_of(p)))
+        || !joints.iter().all(|p| !matches!(p, Placed::Between(b) if !b.line.iter().flatten().all(|v| v.is_finite())))
         || !spans.iter().flatten().all(|v| v.is_finite())
     {
         return Err(KernelError::Invalid(format!("{WHAT}: joints, sizes and spans must be finite and positive")));
@@ -789,6 +838,20 @@ fn placed_joints(parts: &[&Body], joints: &[Placed], crown: scx_weld::Crown) -> 
                         interval: j.interval,
                     });
                 }
+            }
+            Placed::Between(b) => {
+                let (pair, faces) = pair_of(parts, b.parts, b.faces)?;
+                let [from, to] = b.line.map(crate::scx::point);
+                let length = (to - from).length();
+                let line = scx_curve::Line::through(from, to).map_err(|e| KernelError::Invalid(format!("{WHAT}: the joint's line: {e}")))?;
+                let interval = scx_num::extent1d::Extent1d::new(0.0, length)
+                    .ok_or_else(|| KernelError::Invalid(format!("{WHAT}: the joint's line has no length")))?;
+                let joint = scx_weld::FaceJoint { curve: scx_curve::Curve::Line(line), interval };
+                let wedge = match b.size {
+                    Size::Legs(_) => 0.0,
+                    Size::Throat(_) => crate::scx::with_cx(|cx| scx_weld::between_angle(pair, faces, &joint, cx)).map_err(|e| joint_error(&e))?,
+                };
+                out.push(scx_weld::BeadJoint::Faces { parts: b.parts, faces, legs: legs_at(b.size, wedge)?, curve: joint.curve, interval: joint.interval });
             }
         }
     }
@@ -889,7 +952,7 @@ mod tests {
 
     fn weld_on(body: &Body, edges: &[usize], size: Size, face: BeadFace) -> Result<Body> {
         let runs: Vec<Run> = edges.iter().map(|&edge| Run { edge, faces: None, size }).collect();
-        weld(body, &runs, face, &[], &[], [End::Square; 2])
+        weld(body, &runs, face, &[], &[], [End::Square; 2], &OutsideCorners::default()).map(|(b, _)| b)
     }
 
     /// A refusal for a half past its bound: too large, naming `causes`, and no size at all

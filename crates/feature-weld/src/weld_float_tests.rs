@@ -589,7 +589,7 @@ fn along_a_helix_s_spline_the_weld_is_one_body_on_it() {
         up = up_at(&[*piece], n, piece_length(piece).unwrap(), false).unwrap();
     }
     near(volume(&body), pappus, "the helix's arcs");
-    assert_eq!(body.record().faces.len(), 5, "a face a side and one at each end, no line across the bead");
+    assert_eq!(body.face_count(), 5, "a face a side and one at each end, no line across the bead");
     let rise = 80.0 / (2.0 * PI);
     for (_, p) in path_course(&arcs).unwrap() {
         let on = v(50.0 * (p[2] / rise).det_cos(), 50.0 * (p[2] / rise).det_sin(), p[2]);
@@ -633,7 +633,7 @@ fn along_a_long_drawn_3d_spline_the_weld_has_a_face_a_side() {
         let got = float_weld(&sub_path(&arcs, span).unwrap(), up, &fillet(), &options).unwrap();
         assert!(got.welds.len() == 1 && got.notes.is_empty(), "{:?}", got.notes);
         check(&got.welds[0], "a long 3D spline");
-        assert_eq!(got.welds[0].record().faces.len(), 5);
+        assert_eq!(got.welds[0].face_count(), 5);
         let bare = (volume(&got.welds[0]) / (span[1] - span[0]) / AREA - 1.0).abs();
         assert!(bare < 0.5, "{bare}");
     }
@@ -643,7 +643,7 @@ fn along_a_long_drawn_3d_spline_the_weld_has_a_face_a_side() {
     for (ends, faces) in [([End::Taper; 2], 11), ([End::Round; 2], 5), ([End::Square, End::Taper], 8)] {
         let got = float_weld_ended(&arcs, UP, &fillet(), &flat(), ends).unwrap();
         check(&got.welds[0], &format!("{ends:?}"));
-        assert_eq!(got.welds[0].record().faces.len(), faces, "{ends:?}");
+        assert_eq!(got.welds[0].face_count(), faces, "{ends:?}");
         left.push(volume(&got.welds[0]));
     }
     assert!(left[0] < left[2] && left[1] < whole * 1.01 && left.iter().all(|v| *v > 0.9 * whole), "{left:?} of {whole}");
@@ -658,7 +658,7 @@ fn along_a_long_drawn_3d_spline_the_weld_has_a_face_a_side() {
         (0..8).map(|k| cubic([on(at(k)), on(at(k)) + way(at(k)), on(at((k + 1) % 8)) - way(at(k + 1)), on(at((k + 1) % 8))])).collect();
     let (body, notes) = one(&ring, &fillet(), &flat());
     assert!(notes.is_empty(), "{notes:?}");
-    assert_eq!(body.record().faces.len(), 6, "two faces a side and no ends");
+    assert_eq!(body.face_count(), 6, "two faces a side and no ends");
 }
 
 /// What a weld along a long drawn 3D spline costs, step by step, against the sweep arc by arc it was
@@ -691,7 +691,7 @@ fn time_a_weld_along_a_long_3d_spline() {
     let plane = Plane { origin: start, x: left_of(t.into(), n.into()).unwrap(), y: n.into() };
     let display = |body: &Body| {
         // (a new body each time, so no mesh kept on it is counted)
-        let shown = Body::from_record(body.record().clone()).unwrap();
+        let shown = solidcraft_kernel::decode_native_body(&solidcraft_kernel::encode_native_body(body).unwrap()).unwrap();
         shown.mesh(&solidcraft_kernel::MeshTolerance::chord(0.02)).unwrap().triangles.len()
     };
 
@@ -703,7 +703,7 @@ fn time_a_weld_along_a_long_3d_spline() {
     let part = sub_path(&arcs, [100.0, length - 100.0]).unwrap();
     let up = up_at(&arcs, UP, 100.0, true).unwrap();
     let dragged = median(&|| drop(float_weld(&part, up, &fillet(), &flat()).unwrap()));
-    let checked = median(&|| drop(Body::from_record(weld.record().clone()).unwrap()));
+    let checked = median(&|| drop(solidcraft_kernel::decode_native_body(&solidcraft_kernel::encode_native_body(&weld).unwrap()).unwrap()));
     let drawn = median(&|| assert!(display(&weld) > 0));
     let plainest = median(&|| drop(extrude_planar_regions(&plane, std::slice::from_ref(&region), 0.0, length).unwrap()));
     eprintln!("TIME new: whole weld {whole:.2} ms (arcs with their proof {fit:.2}, section {section:.2}, solid {solid:.2})");
@@ -743,7 +743,7 @@ fn time_a_weld_along_a_long_3d_spline() {
         Ok(body) => {
             let from = Instant::now();
             let triangles = display(&body);
-            let faces = body.record().faces.len();
+            let faces = body.face_count();
             eprintln!("TIME before: {built:.0} ms in {pieces} sweep(s), {faces} faces, its picture {:.0} ms ({triangles} triangles)", ms(from));
         }
         Err(why) => eprintln!("TIME before: {built:.0} ms in {pieces} sweep(s), then refused: {why}"),
@@ -774,7 +774,7 @@ fn a_part_of_a_3d_path_stands_as_the_whole_weld_does() {
     let off = volume(&whole) - volume(&ended.welds[0]);
     let ramps = 2.0 * AREA * 2.0 * 2f64.sqrt();
     assert!((off / ramps - 1.0).abs() < 0.1, "the ends take off {off}, {ramps} on a line");
-    assert_eq!(ended.welds[0].record().faces.len(), 11, "each side creased where an end starts, and no more");
+    assert_eq!(ended.welds[0].face_count(), 11, "each side creased where an end starts, and no more");
     // along x, then up z: the sketch's up has turned to -x
     let corner = lines(&[v(0.0, 0.0, 0.0), v(30.0, 0.0, 0.0), v(30.0, 0.0, 20.0)]);
     for (s, ahead, want) in [(10.0, true, UP), (30.0, false, UP), (30.0, true, [-1.0, 0.0, 0.0]), (45.0, false, [-1.0, 0.0, 0.0])] {
@@ -879,5 +879,5 @@ fn along_a_long_wiggly_spline_the_weld_is_one_body() {
     let (body, notes) = one(&path, &fillet(), &flat());
     assert!(notes.is_empty(), "{notes:?}");
     near(volume(&body), AREA * length, "along a long, wiggly spline");
-    assert_eq!(body.record().faces.len(), 5, "a face a side and one at each end");
+    assert_eq!(body.face_count(), 5, "a face a side and one at each end");
 }

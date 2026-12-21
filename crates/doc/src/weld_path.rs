@@ -3,7 +3,7 @@
 //! follows them as that path does.
 use solidcraft_math::det::DetMath;
 use solidcraft_geom::prelude::*;
-use solidcraft_kernel::api::record::Vec3;
+use solidcraft_values::Vec3;
 
 use crate::ModelState;
 use crate::weld::{WeldPath, WeldPick, WeldSettings};
@@ -232,6 +232,6 @@ mod tests {
         let controlled = sketch.add_drawn_control_in(&on, 3, World).unwrap();
         let wire = sketch.wires.iter().find(|w| w.id == controlled).unwrap();
         let piece = crate::eval::wire_piece(wire).unwrap();
-        assert!(matches!(&piece, solidcraft_kernel::PointPiece::Spans(segs) if matches!(segs[..], [PathSeg::Bezier(_)])), "{piece:?}");
+        assert!(matches!(&piece, solidcraft_kernel::PathPiece::Segs(segs) if matches!(segs[..], [PathSeg::Bezier(_)])), "{piece:?}");
     }
 }

@@ -8,6 +8,9 @@ crates/engine/src/cmd/render/job_tests.rs::render_start_without_settings_camera_
 crates/engine/src/cmd/view_navigation.rs::turn_around_reverses_the_view_about_screen_up_without_editing_the_design
 crates/engine/tests/unit/schema/render_camera_tests.rs::render_camera_commands_reply_with_their_schemas
 crates/engine/tests/unit/schema/view_navigation_tests.rs::replies_are_todays_json
+crates/feature-weld/src/weld_tack_tests.rs::a_tack_stays_at_its_place_where_the_gap_widens_along_the_joint
+crates/feature-weld/src/weld_tack_tests.rs::quarter
+crates/feature-weld/src/weld_tack_tests.rs::the_gap_is_the_parts_distance_wherever_the_path_is_drawn
 crates/gpu/src/path/tests.rs::gpu_ui_box_coat_and_color_map_keep_every_raw_sample_finite
 crates/ui-egui/src/bom_panel.rs::several_rows_and_option_controls_have_no_widget_id_clashes
 crates/ui-egui/src/control.rs::model_render_cosmetic_threads_preserve_section_hatch_preview

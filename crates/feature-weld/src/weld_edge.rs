@@ -1651,13 +1651,12 @@ fn end_face(cap: &Body, out: [f64; 3], at: [f64; 3]) -> Result<Option<usize>> {
 /// The outline of record face `face` of `body` as profile curves, in its loop's order. None: the
 /// face is not bounded by one loop of edges.
 fn outline(body: &Body, face: usize) -> Result<Option<Vec<Curve>>> {
-    let record = body.try_record()?;
-    let Some(f) = record.faces.get(face) else { return Ok(None) };
-    let [solidcraft_kernel::api::record::brep::Loop::Edges { edges }] = &f.loops[..] else { return Ok(None) };
+    let Some(loops) = body.topology().face_edge_loops(face) else { return Ok(None) };
+    let [edges] = &loops[..] else { return Ok(None) };
     let mut out = Vec::new();
-    for used in edges {
-        let Some(edge) = record.edges.get(used.edge as usize) else { return Ok(None) };
-        out.extend(profiles::curve_pieces(edge.nurbs.as_ref().unwrap_or(&edge.curve), edge.interval)?);
+    for &(edge, _) in edges {
+        let Some((curve, interval)) = body.edge_exact(edge as usize) else { return Ok(None) };
+        out.extend(profiles::curve_pieces(&curve, interval)?);
     }
     Ok(Some(out))
 }

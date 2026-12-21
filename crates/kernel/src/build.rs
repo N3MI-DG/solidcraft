@@ -1642,6 +1642,56 @@ pub enum PathSeg {
 }
 
 impl PathSeg {
+    /// A Bézier span that lies in one plane as the sketch curve on that plane that is the same
+    /// curve: its controls within a picometre of the plane, and its weights what a sketch segment
+    /// holds (all alike, or a conic's three). `None` for any other span (one that leaves every
+    /// plane, or a straight one, which lies in many) and any other segment. (Main's
+    /// `PathSpan::flat`, #35311.)
+    #[must_use]
+    pub fn flat(&self) -> Option<PathSeg> {
+        let PathSeg::Bezier(b) = self else {
+            return None;
+        };
+        let points: Vec<Vec3> = b.ctrl().iter().map(|q| q.project()).collect::<Option<_>>()?;
+        let a = *points.first()?;
+        let wide = |n: &Vec3| n.dot(*n);
+        let length = |v: Vec3| v.dot(v).sqrt();
+        // The widest triangle the controls make with the first, its normal the plane's.
+        let (along, normal) =
+            points.iter().flat_map(|p| points.iter().map(move |q| (*p - a, (*p - a).cross(*q - a)))).max_by(|(_, m), (_, n)| wide(m).total_cmp(&wide(n)))?;
+        let size = points.iter().map(|p| length(*p - a)).fold(0.0, f64::max);
+        if length(normal) <= 1e-6 * size * size {
+            return None;
+        }
+        let x = along.normalized()?;
+        let n = x.cross(normal.cross(along)).normalized()?;
+        let y = n.cross(x).normalized()?;
+        if !a.is_finite() {
+            return None;
+        }
+        let plane = Plane { origin: a, x, y };
+        let up = x.cross(y);
+        if points.iter().any(|p| (*p - a).dot(up).abs() > 1e-9) {
+            return None;
+        }
+        let flat: Vec<Vec2> = points.iter().map(|p| Vec2::new((*p - a).dot(plane.x), (*p - a).dot(plane.y))).collect();
+        let weights: Vec<f64> = b.ctrl().iter().map(|q| q.w).collect();
+        let first = weights.first()?;
+        let alike = weights.iter().all(|w| (w - first).abs() <= 1e-15 * first);
+        let seg = match (flat.as_slice(), weights.as_slice()) {
+            // (the weights of a conic's ends scaled to one, which only moves its parameter)
+            ([a, apex, b], [w0, w1, w2]) => Seg2::Conic { a: *a, apex: *apex, b: *b, w: w1 / (w0 * w2).sqrt() },
+            ([p0, p1, p2, p3], _) if alike => Seg2::Cubic { p0: *p0, p1: *p1, p2: *p2, p3: *p3 },
+            (ctrl, _) if alike => {
+                let mut p = [Vec2::new(0.0, 0.0); solidcraft_values::MAX_BEZIER_CTRL];
+                p.get_mut(..ctrl.len())?.copy_from_slice(ctrl);
+                Seg2::Bezier { n: u8::try_from(b.degree()).ok()?, p }
+            }
+            _ => return None,
+        };
+        Some(PathSeg::Curve { plane, seg })
+    }
+
     /// The helix as scx holds it, whose closed forms evaluate it; `None` for another segment.
     fn scx_helix(&self) -> Option<scx_paths::PathSeg> {
         let PathSeg::Helix { a, center, axis, angle, rise } = *self else { return None };
