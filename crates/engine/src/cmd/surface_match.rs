@@ -180,7 +180,6 @@ mod tests {
         assert!(s.execute("surface.match", &json!({"body": "Block", "target": "Boss", "edges": picks(&s)})).is_err(), "a solid is not a surface");
     }
 
-    #[cfg(feature = "solidcore")]
     /// Sheet `A` of #34058: a 20 × 20 patch in XY, with a Ø6 hole at (10, 10) when `hole`, and
     /// the sheet `Tg` that leaves the edge x = 25 downwards at 45°; and the hole's sketch `H`.
     fn sheet_and_slope(s: &mut Session, hole: bool) {
@@ -200,7 +199,6 @@ mod tests {
         run(s, "surface.extrude", json!({"sketch": "T", "curves": ["l1"], "distance": 20, "body_name": "Tg"}));
     }
 
-    #[cfg(feature = "solidcore")]
     /// Body `A`'s area (mm²) and kernel edge count, as `inspect.measure` reports them.
     fn area_and_edges(s: &mut Session) -> (f64, u64) {
         let m = run(s, "inspect.measure", json!({}));
@@ -208,7 +206,6 @@ mod tests {
         (a["area_mm2"].as_f64().expect("an area"), a["kernel"]["edges"].as_u64().expect("an edge count"))
     }
 
-    #[cfg(feature = "solidcore")]
     /// #34058: matching the edge of a sheet with a hole keeps the hole. The issue's design: the
     /// sheet's edge x = 20 matched G1 to the sloping sheet's edge x = 25. The match carries the
     /// hole by dropping its edge square onto the rebuilt surface; that edge is the Ø6 sketch
@@ -245,7 +242,6 @@ mod tests {
         assert!((cut - 9.0 * std::f64::consts::PI).abs() < 0.01 * 9.0 * std::f64::consts::PI, "the hole cut {cut} mm²");
     }
 
-    #[cfg(feature = "solidcore")]
     /// #34302, the issue's own design: a 20 × 20 sheet `A` with a 4 × 4 notch trimmed into its
     /// edge y = 0 at x 8..12 (384 mm², 8 kernel edges), its edge x = 20 matched G1 to the edge
     /// x = 25 of the coplanar sheet `Tg`. The rebuilt surface between the two coplanar edges is the

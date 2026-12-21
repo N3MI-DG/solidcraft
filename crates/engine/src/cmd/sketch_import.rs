@@ -342,11 +342,11 @@ fn read_drawing(p: &Value, cmd: &str, svg: bool) -> Result<Drawing> {
     let text = source_text(p, cmd, svg)?;
     let dpi = dpi_of(p, cmd, svg)?;
     let (geom, warnings) = if svg {
-        solidcraft_io::read_svg_drawing_at(&text, dpi)
-            .map(|d| {
-                let warnings = d.warnings.iter().map(ToString::to_string).chain(d.fill_warnings.iter().map(ToString::to_string)).chain(d.left_out.warnings());
-                (d.geometry, warnings.collect())
-            })
+        solidcraft_io::read_svg_drawing_at(&text, dpi).map(|d| {
+            let warnings =
+                d.warnings.iter().map(ToString::to_string).chain(d.fill_warnings.iter().map(ToString::to_string)).chain(d.left_out.warnings());
+            (d.geometry, warnings.collect())
+        })
     } else {
         solidcraft_io::read_dxf(&text).map(|g| (g, Vec::new()))
     }
