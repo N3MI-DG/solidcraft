@@ -77,7 +77,7 @@ fn fillet_into_a_pocket_is_cut_by_it_and_one_that_fits_builds() {
 /// on the top falling to `r cos(t)` at `r sin(t)`, `d` from the rim round the ball's meridian
 /// (`t = d / r`), and the ball `sqrt(r² − z²)`: their discs, both cut off at the side, summed
 /// over the depth by Simpson's rule.
-/// Test change (PF5783, Brett's ruling D59): the foot on the ball is `d` along its meridian,
+/// Test change (decision 99, scx PF5783): the foot on the ball is `d` along its meridian,
 /// the section square to the rim, not the chord `d` (`t = 2 asin(d / 2r)`, the pin's law); the
 /// foot on the plate's top is `d` from the rim in either law. Ball 5, 4 from the side: chamfer
 /// 2.3 takes off 62.876847 mm³ (63.293350 with the chord), 3.1 109.668750 (110.738169).
@@ -138,7 +138,7 @@ fn chamfers_of_an_open_pocket(r: f64, gap: f64, sizes: &[f64]) {
 /// the chamfer's edge on the ball no longer reaches the side while the ball still does. The
 /// chamfer takes the whole edge between the ball and the side; a thin piece of wall stayed, or
 /// one of no thickness, between two flat faces at the side.
-/// Test change (PF5783, Brett's ruling D59): each foot on the ball is `d` along its meridian,
+/// Test change (decision 99, scx PF5783): each foot on the ball is `d` along its meridian,
 /// not the chord `d` ([`open_pocket_chamfer`]). Which sizes leave the chamfer's edge on the ball
 /// short of the side (`r cos t < gap`) is the same in either law for every size here.
 #[test]
@@ -262,7 +262,7 @@ fn a_round_through_the_wall_into_a_cavity_is_refused_and_a_smaller_one_builds() 
 /// asked, the tube's sliver above its line taken off. Past the top there is no chamfer on the
 /// tube's curve: refused, and the largest that fits named just short of the top.
 ///
-/// Test change (PF5783, Brett's ruling D59): the tube's foot is `d` round the tube, not the chord
+/// Test change (decision 99, scx PF5783): the tube's foot is `d` round the tube, not the chord
 /// `d` (cos t = 1 − d²/18, the pin's law, which reached the top at 3√2 = 4.24264 and touched at
 /// 3). What the chamfer adds, the tube's sliver taken off included, is 2π ∫∫ rho dA over the
 /// loop E → P → Q → (round the tube) → E, a lobe the line cuts off the tube counting negative; by
@@ -284,7 +284,7 @@ fn a_chamfer_short_of_a_ring_s_top_builds_to_its_feet_and_past_it_names_the_one_
     // 2π ∫∫ rho dA over the section above, the tube's sliver above the line PQ taken off. The pin
     // (solidcore 3c52d2d4a3) refuses 3.01 to 4.24 as its solver fails (scx docs/12
     // chamfer-line-through-bending-face-solver-fails), which is where the 3 mm asserted here before
-    // came from; it builds the same shape on the boss. Since PF5783 (D59) 4 and 4.3 are both
+    // came from; it builds the same shape on the boss. Since PF5783 (decision 99) 4 and 4.3 are both
     // short of the top, 3π/2, and build: 51068.980490061 and 51098.839836808 (see above).
     for (d, want) in [(4.0, 51068.980490061), (4.3, 51098.839836808)] {
         let built = crate::chamfer(&body, &edge, d).unwrap_or_else(|e| panic!("{d}: {e}"));

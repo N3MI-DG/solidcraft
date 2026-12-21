@@ -78,7 +78,7 @@ fn shared(a: f64, b: f64, d: f64) -> f64 {
 /// The volume between the blend of the rim of `form` and that form, less the part inside
 /// `beside`, its centre `apart`: the rings' areas summed over the depth by Simpson's rule, at
 /// depths that grow with the square, as a round leaves the plate's top tangentially.
-/// Test change (PF5783, Brett's ruling D59): a chamfer's foot on a ball is `d` round the ball's
+/// Test change (decision 99, scx PF5783): a chamfer's foot on a ball is `d` round the ball's
 /// meridian (the section square to the rim) from the rim, a turn of `d / r`, not the chord `d`
 /// (`2 asin(d / 2r)`, the pin's law); on a bore's or boss's straight wall and on the plate's top
 /// the two laws are one. Pocket 8 beside pocket 6 at (5, 2), chamfer 2: 78.309332 mm³ (78.490157
@@ -121,7 +121,7 @@ fn blended(form: Form, beside: Form, apart: f64, blend: Blend) -> f64 {
 /// The sizes and positions of the issue's tables that were refused and build now, and the other
 /// forms it names, each against its closed form. Its ball at (2, -5) is left out: that part
 /// builds in the app, but not from the bodies made here.
-/// Test change (PF5783, Brett's ruling D59): a chamfer of a ball's rim measures its foot on the
+/// Test change (decision 99, scx PF5783): a chamfer of a ball's rim measures its foot on the
 /// ball round the ball, not as the chord ([`blended`]).
 #[test]
 fn a_rim_cut_by_a_ball_blends_past_the_points_the_balls_rim_is_split_at() {

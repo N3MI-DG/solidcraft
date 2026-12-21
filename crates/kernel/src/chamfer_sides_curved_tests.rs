@@ -126,7 +126,7 @@ fn holed_plate() -> Body {
 /// on the top falling to `r cos(t)` at `r sin(t)`, `d` from the rim round the ball's meridian
 /// (`t = d / r`), and the ball `sqrt(r² − z²)`: their discs, both cut off at the side, summed
 /// over the depth by Simpson's rule.
-/// Test change (PF5783, Brett's ruling D59): the foot on the ball is `d` along its meridian,
+/// Test change (decision 99, scx PF5783): the foot on the ball is `d` along its meridian,
 /// the section square to the rim, not the chord `d` (`t = 2 asin(d / 2r)`, the pin's law); the
 /// foot on the plate's top is `d` from the rim in either law. Ball 5, 4 from the side: chamfer
 /// 2.3 takes off 62.876847 mm³ (63.293350 with the chord), 3.1 109.668750 (110.738169).
@@ -186,7 +186,7 @@ fn chamfers_of_an_open_pocket(r: f64, gap: f64, sizes: &[f64]) {
 /// #32021: the rim of a ball's pocket that opens through a plate's side, chamfered at sizes
 /// whose edge on the ball still ends on the side. Sizes scattered between ones that build were
 /// refused as "not a closed solid".
-/// Test change (PF5783, Brett's ruling D59): each foot on the ball is `d` along its meridian,
+/// Test change (decision 99, scx PF5783): each foot on the ball is `d` along its meridian,
 /// not the chord `d` ([`open_pocket_chamfer`]).
 #[test]
 fn a_chamfer_of_a_ball_pocket_open_at_a_plate_s_side_builds_at_every_size() {
@@ -382,7 +382,7 @@ fn sphere_ended_pin() -> Body {
 /// chamfer of the asked sizes fits the sphere's curve, so scx builds the pin's chamfer measured on
 /// the straight section, and the feature says so: "built at X instead of Y", the built sizes
 /// those of scx's closed form, never silently another size.
-/// Test change (PF5783, Brett's ruling D59): the built distance is measured as every
+/// Test change (decision 99, scx PF5783): the built distance is measured as every
 /// chamfer distance on a curved face now is, along the face's section from the edge: on the
 /// sphere the arc `3 (atan2(2, √5) − phi)` from the rim to the foot, where it was the chord. The
 /// chamfer built is the same; only its distance as named moves: 0.3 at 5° is built at

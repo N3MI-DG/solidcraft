@@ -10193,8 +10193,8 @@ fn knife_chamfer_doc(d: f64, measure: crate::ChamferMeasure) -> Document {
 /// too; the scx coordinator ruled to re-expect it, not drop it. Derived in closed form from the
 /// part, independently of the kernel. In the section square to the edge the body is between the
 /// back face y = 0 and the wall, the circle of radius R about (TIP, -R) touching y = 0 at the tip
-/// T = (TIP, 0). Each distance runs along its face's section from the edge to its foot (Brett's
-/// ruling D59): on the back face P = (TIP - d, 0); on the wall the point W `d` round the wall
+/// T = (TIP, 0). Each distance runs along its face's section from the edge to its foot (decision
+/// 99, scx PF5783): on the back face P = (TIP - d, 0); on the wall the point W `d` round the wall
 /// from T, at the angle `phi = d / R`, so W sits `R (1 - cos phi)` below the back face. The
 /// chamfer takes the triangle P T W (base d, height `R (1 - cos phi)`) less the wall's segment
 /// over the chord T W, `R^2 / 2 (phi - sin phi)`, which is on the triangle's side of the chord,
@@ -10205,7 +10205,7 @@ fn knife_chamfer_doc(d: f64, measure: crate::ChamferMeasure) -> Document {
 /// cylinder faces, measured as exactly. The name is main's, kept so the test is followed across
 /// merges.
 ///
-/// Test change (PF5783, Brett's ruling D59): the wall's foot was the straight line d from the
+/// Test change (decision 99, scx PF5783): the wall's foot was the straight line d from the
 /// edge (`phi = 2 asin(d / 2R)`, height `d^2 / 2R`), which gave 9590.759395 at 2 and
 /// 9581.494716 at 5, and the wall's end `R sqrt 2 = 29.70` from the tip.
 #[test]

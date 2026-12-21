@@ -14137,7 +14137,7 @@ mod largest_fit_tests {
     /// cylinders, integrated exactly: to 1e-6 mm³ (1e-9 of the 5e4 mm³ both volumes are
     /// differences of, far below the section's 10.8 per mm).
     ///
-    /// Test change (PF5783, Brett's ruling D59): the foot on the boss is 16 round its circle, not
+    /// Test change (decision 99, scx PF5783): the foot on the boss is 16 round its circle, not
     /// the chord 16 (a turn of `2 asin(16 / 2R)`, the pin's law, which gave 159.183646). The
     /// turn is smaller (1.23997 rad against 1.33745), so `q` is nearer the edge, at
     /// (21.765, −24.625) against (20.700, −25.293), and the line `p q` still meets the boss
