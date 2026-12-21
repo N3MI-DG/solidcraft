@@ -652,6 +652,7 @@ impl LocaleNames for Locale {
             "diagnostic.pattern_circular_coordinate_range",
             "diagnostic.pattern_spacing_coordinate_range",
             "diagnostic.blend_open_rim",
+            "diagnostic.boolean_pole_between_faces",
             "diagnostic.thread_flat_face",
             "diagnostic.drawing_dimension_reads_zero_horizontal",
             "diagnostic.drawing_dimension_reads_zero_vertical",
@@ -753,6 +754,7 @@ pub fn tr_engine_error(error: &str) -> String {
     if let Some(message) = revolve_axis_hint(locale, text)
         .or_else(|| translated_detail(locale, text, "diagnostic.blend_open_rim"))
         .or_else(|| translated_detail(locale, text, "diagnostic.thread_flat_face"))
+        .or_else(|| translated_detail(locale, text, "diagnostic.boolean_pole_between_faces"))
     {
         return message;
     }
@@ -952,6 +954,23 @@ mod tests {
             assert_eq!(super::tr_engine_error(&message), translated);
             assert_eq!(Locale::for_language("de").diagnostic(&format!("Fillet1: {message}")), format!("Fillet1: {translated}"));
         }
+    }
+
+    /// A Boolean refused for a sphere's pole between two faces of the other body (scx PF6219): the
+    /// kernel's words are the catalog's English, so they read in the user's language in a command
+    /// error and in a timeline diagnostic, and the kernel's constant is that English.
+    #[test]
+    fn pole_between_faces_refusal_is_translated_in_command_and_timeline_errors() {
+        install();
+        let _scope = scope("de");
+        let id = "diagnostic.boolean_pole_between_faces";
+        let (english, german) = (Locale::for_language("en").text(id), Locale::for_language("de").text(id));
+        assert_eq!(english, solidcraft_engine::kernel::POLE_BETWEEN_FACES);
+        assert_ne!(english, german);
+        let message = format!("invalid input: boolean: {english}");
+        let translated = format!("invalid input: boolean: {german}");
+        assert_eq!(super::tr_engine_error(&message), translated);
+        assert_eq!(Locale::for_language("de").diagnostic(&format!("Cut1: {message}")), format!("Cut1: {translated}"));
     }
 
     #[test]

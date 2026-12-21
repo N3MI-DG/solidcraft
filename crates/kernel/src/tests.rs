@@ -5223,3 +5223,17 @@ fn nearest_face_at_a_growing_reach_is_the_nearest_of_every_face() {
         assert!((drilled.nearest_distances(&[p])[0] - all.1).abs() < 1e-9, "{p:?}: in one pass");
     }
 }
+
+/// scx PF6219: a ball of radius 10 about the z axis less a strip x in [-0.99e-5, 0.99e-5] (the
+/// walls more than the 1e-5 resolution apart, the pole nearer each than it) is refused in plain
+/// words ([`crate::POLE_BETWEEN_FACES`]), located at one of the ball's poles, (0, 0, ±10).
+#[test]
+fn a_ball_less_a_strip_nearer_its_walls_than_the_resolution_is_refused_at_its_pole() {
+    let ball = sphere(Vec3::ZERO, 10.0).unwrap();
+    let d = 0.99e-5;
+    let strip = box_solid(Vec3::new(-d, -20.0, -20.0), Vec3::new(d, 20.0, 20.0)).unwrap();
+    let e = boolean(&ball, &strip, BoolOp::Cut).unwrap_err();
+    assert!(e.to_string().contains(crate::POLE_BETWEEN_FACES), "{e}");
+    let at = e.location().and_then(|l| l.point).unwrap_or_else(|| panic!("not located: {e}"));
+    assert!(at[0].abs() < 1e-9 && at[1].abs() < 1e-9 && (at[2].abs() - 10.0).abs() < 1e-9, "{at:?}");
+}

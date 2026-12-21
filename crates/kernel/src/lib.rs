@@ -19,6 +19,11 @@ pub use lip_refusal::LipRefusal;
 /// profile reaches, used other than as a cut (a join, an intersect or a new body): only a cut
 /// takes such a sweep (`scx_paths::combine_folded`, sc-911 G16).
 pub const FOLDED_SWEEP: &str = "the swept body folds through itself where the path bends tighter than the profile reaches; use a smaller profile, a path with gentler bends, or a cut";
+/// The refusal of a Boolean where a sphere's pole lies between two faces of the other body, more
+/// than the resolution apart but nearer one of them than the resolution (scx
+/// `BooleanUnsupported::PoleBetweenFaces`, PF6219): the error is located at the pole. The app's
+/// catalog translates it by these words (`diagnostic.boolean_pole_between_faces`).
+pub const POLE_BETWEEN_FACES: &str = "a sphere's pole lies between two faces of the other body and almost touches one of them, closer than the model's resolution; move one body a little so the pole clearly touches that face or clearly clears it";
 mod arc_fit;
 pub mod assemble;
 pub mod bead;
