@@ -2060,11 +2060,22 @@ fn curve_plane(pieces: &[(Curve, [f64; 2])], circle: Option<(Vec3, Vec3)>, p: &P
     }
     let refs: Vec<_> = pieces.iter().map(|(curve, interval)| (curve, *interval)).collect();
     let mut crossings = kernel::curves::piece_plane_crossings(&refs, p).map_err(failed)?;
+    // A touch split by the curve's seam (a circle starting where it touches) is two stretches,
+    // one at each end of its interval: one touch, at the middle of their middles.
+    let mut merged: Vec<(Vec2, f64)> = Vec::new();
     for t in touches {
-        if crossings.iter().all(|q| q.dist(t) > TOUCH_MM) {
-            crossings.push(t);
+        match merged.iter_mut().find(|(m, n)| (*m / *n).dist(t) <= TOUCH_MM) {
+            Some((m, n)) => {
+                *m = *m + t;
+                *n += 1.0;
+            }
+            None => merged.push((t, 1.0)),
         }
     }
+    let touches: Vec<Vec2> = merged.into_iter().map(|(m, n)| m / n).collect();
+    // A touch stands for the crossings scx reports at the ends of its stretch: one point.
+    crossings.retain(|q| touches.iter().all(|t| q.dist(*t) > TOUCH_MM));
+    crossings.extend(touches);
     let mut points: Vec<Vec3> = crossings.into_iter().map(|q| p.to_world(q)).collect();
     if let Some((centre, axis)) = circle
         && let Some(own) = Plane::from_normal(centre, axis)

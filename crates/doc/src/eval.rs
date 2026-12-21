@@ -19371,6 +19371,15 @@ fn spot_has_body_ahead(st: &ModelState, p: Vec3, d: Vec3, scope: &[String]) -> b
 /// next face without consulting the display mesh.
 fn ray_face(b: &ModelBody, o: Vec3, d: Vec3) -> Option<(f64, usize)> {
     match b.body.fire_ray(o, d) {
+        // A ray that starts on a face passes it (#33041): scx's solid ray meets that face at
+        // the start, where solidcore's refused the start; the faces past it are asked below.
+        Ok(Some(h)) if h.depth <= b.body.ray_tolerance() => b
+            .body
+            .face_hits_by_ray(o.into(), d.into())
+            .ok()?
+            .into_iter()
+            .find(|hit| hit.distance > b.body.ray_tolerance())
+            .map(|hit| (hit.distance, hit.face)),
         Ok(hit) => hit.map(|h| (h.depth, h.face)),
         Err(_) => b
             .body

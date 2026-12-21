@@ -874,13 +874,17 @@ fn pieces_span(body: &kernel::Body, cyl: &kernel::CylinderFace) -> Option<(f64, 
             continue;
         }
         // Only faces on the same side of the cylinder (bore vs shaft) belong to the same thread.
-        let (_, material_inward) = crate::sheet_surface_convert::cylinder_chart_with_side(body, &q, f, tol)?;
+        let (chart, material_inward) = crate::sheet_surface_convert::cylinder_chart_with_side(body, &q, f, tol)?;
         if material_inward != !cyl.internal {
             continue;
         }
-        // The kernel reads the B-rep boundary, including analytic extrema between vertices.
-        let extent = q.cylinder_axial_extent(f, body.tolerance())?;
-        let [a, b] = extent.range;
+        // The piece's extent along its own axis, from its outline in its own chart (the
+        // query's axial extent is measured along scx's frame, which `face_surface` may turn
+        // end over end: a thread past a cross hole then spans the wrong way).
+        let (mut a, mut b) = (f64::INFINITY, f64::NEG_INFINITY);
+        for p in chart.outer.polyline(tol) {
+            (a, b) = (a.min(p.x), b.max(p.x));
+        }
         let own = CylinderFace { axis_point: xp(origin), axis: xv(*axis), radius: mm(radius), material_toward_axis: !cyl.internal };
         let [x0, x1] = axial_range_in(&host, &own, [mm(a), mm(b)]).ok()?.map(scx_num::units::Length::mm);
         if x1 > x0 {
