@@ -7096,8 +7096,10 @@ pub(crate) fn error_rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog
         // The refusal comes last in the dialog, under the fold when the fields fill it: only its
         // first line showed, or none, and no Create Issue (#8454). The dialog scrolls a new one
         // into view once: on OK at once, a preview's once no field is being typed in (so the
-        // field never moves away while it is typed in).
-        let typing = ui.ctx().memory(|m| m.focused().is_some());
+        // field never moves away while it is typed in). The value box on the canvas is not in the
+        // dialog, so scrolling never moves it: typing there does not hold the refusal back.
+        let on_canvas = |id: egui::Id| [egui::Id::unique("sc_canvas_value"), egui::Id::unique("sc_canvas_value2")].contains(&id);
+        let typing = ui.ctx().memory(|m| m.focused().is_some_and(|id| !on_canvas(id)));
         if reveal_refusal(d.error.as_ref() == Some(&error), typing, ui.data(|m| m.get_temp::<String>(shown_id)).as_deref(), &error) {
             // The remedy for an unknown name sits by its editor. Scrolling to the
             // bottom error instead can hide both the editor and its action on Enter.
