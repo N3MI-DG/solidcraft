@@ -16,7 +16,7 @@ apps/solidcraft-cli/tests/run_strict.rs::step_inputs D88 the warning names the p
 crates/doc/src/display_quality.rs::each_level_has_its_own_plan_and_the_reference_mesh_stays D42 this compared with the proved plan at the reference tolerance
 crates/doc/src/eval.rs::a_blend_without_tangent_propagation_says_which_smooth_continuations_it_left_sharp unknown how many pieces the rim is stored in follows where the sphere's seam crosses it
 crates/doc/src/eval.rs::a_refusal_names_only_the_results_own_inputs_that_failed_the_check D11 the lifted-edge block failed solidcore's check (its edge 2 µm off its face, the file stating 1e-6 mm), and...
-crates/doc/src/eval.rs::a_two_distance_chamfer_whose_line_meets_the_boss_before_its_foot_builds D39+PF4599 it failed inside the blend (status 1001) before the port to scx and was then refused naming the scale of...
+crates/doc/src/eval.rs::a_two_distance_chamfer_whose_line_meets_the_boss_before_its_foot_builds D39+D99+PF4599+PF5783 it failed inside the blend (status 1001) before the port to scx and was then refused naming the scale of...
 crates/doc/src/eval_cost_tests.rs::a_failing_import_is_refused_once_with_certify_geometry_off D16 it was retried certified (2 reads)
 crates/doc/src/eval_cost_tests.rs::a_refused_round_that_names_no_radius_to_try_does_not_search_for_one unknown scx builds the 5 mm round the pin refused (the mitred body above, a valid solid of the section integral's...
 crates/doc/src/eval_cost_tests.rs::a_round_too_large_is_refused_once_with_certify_geometry_off unknown the round was the ball-trimmed block's r 5 of...
@@ -36,7 +36,7 @@ crates/doc/src/model_cache.rs::a_saved_result_keeps_the_families_it_used_with_th
 crates/doc/src/name_lookup.rs::old_sphere_numbers_require_their_saved_face_edge_or_vertex_picks unknown the pin's sphere seam crossed the left rim here, so two arcs touched the saved point and the old piece...
 crates/doc/src/project.rs::a_curved_edge_read_as_a_line_off_its_vertex_still_closes_its_face unknown main edited a box's record by hand (the edge's curve, and its tolerance set to 1e-2 mm) and read it...
 crates/doc/src/project.rs::curved_body_and_face_silhouette_projections_are_deterministic unknown main also asserted the body kept the record it prepared for its outline (outline_prepared)
-crates/doc/src/tests.rs::a_knife_chamfer_saved_before_rebuilds_by_the_ball D90 main rebuilds the saved-before chamfer by the ball (the chord between the contacts of the ball of radius d)
+crates/doc/src/tests.rs::a_knife_chamfer_saved_before_rebuilds_by_the_ball D90+D99+PF5783 main rebuilds the saved-before chamfer by the ball (the chord between the contacts of the ball of radius d)
 crates/doc/src/tests.rs::a_result_shown_before_its_check_refuses_it_is_not_kept D11 the join was on an imported block that failed solidcore's check (an edge 2 µm off its face, the file...
 crates/doc/src/tests.rs::block_with_a_refused_join PF4969 the block is STEP_BLOCK_WITH_A_SLIT (the block [0, 10]^3, its top cut by a slit from (0, 0, 10) to (3, 3,...
 crates/engine/src/cmd/browser.rs::a_command_that_reads_the_model_reads_it_checked_in_a_window D11 on solidcore the block failed the check, so the join was refused once its check ended
@@ -167,21 +167,31 @@ crates/io/src/glb_tests.rs::a_body_displayed_with_a_face_left_out_is_refused_not
 crates/io/src/lib.rs::notes_say_short_only_for_a_face_under_the_angle D98 the notes read "face 3", "face 5" for face indices 3 and 5
 crates/kernel-api/src/modelling.rs::a_recognised_kept_apart_note_keeps_its_defect_cause_and_context D98 the notes named faces and edges by their indices from 0 ("faces 0, 1", "edge 4 of face 1")
 crates/kernel-api/src/modelling.rs::kept_apart_notes_for_faces_that_cannot_be_joined_say_why D98 the notes named faces and edges by their indices from 0 ("faces 0, 1, 2", "edge 3")
-crates/kernel/src/blend.rs::a_concave_chamfer_is_whole_where_it_stands_over_the_boss unknown one face from the edge alone, not two
-crates/kernel/src/blend.rs::a_concave_chamfer_that_fits_its_face_is_the_plain_chamfer PF2094 7 fitted only under solidcore's wedge offsets
+crates/kernel/src/blend.rs::a_carried_on_two_distance_chamfer_has_its_first_distance_along_the_normal_asked D99+PF5783 the distance on the boss was its chord, not round its circle
+crates/kernel/src/blend.rs::a_concave_chamfer_is_whole_where_it_stands_over_the_boss D99+PF5783 one face from the edge alone, not two
+crates/kernel/src/blend.rs::a_concave_chamfer_just_past_its_face_builds D99+PF5783 the foot on the boss was the chord d, not d round its circle
+crates/kernel/src/blend.rs::a_concave_chamfer_runs_on_past_where_its_face_turns_into_a_round D99+PF5783 the foot on the boss was the chord 5.75, not 5.75 round its circle
+crates/kernel/src/blend.rs::a_concave_chamfer_that_fits_its_face_is_the_plain_chamfer D99+PF2094+PF5783 7 fitted only under solidcore's wedge offsets
 crates/kernel/src/blend.rs::a_concave_round_is_whole_where_it_stands_over_the_boss unknown one face from the edge alone, not two
 crates/kernel/src/blend.rs::a_concave_round_just_past_its_face_builds unknown one face from the edge alone, not two
 crates/kernel/src/blend.rs::a_distance_and_angle_chamfer_by_a_wall_runs_on_past_the_tops_end unknown this asserted scx refuses the chamfer plain (the concave chain's overflow, row BL16, not built)
 crates/kernel/src/blend.rs::a_distance_and_angle_chamfer_runs_on_past_where_its_face_turns_into_a_round unknown one face from the edge alone, not two
 crates/kernel/src/blend.rs::a_round_cutting_through_a_thin_wall_into_the_hollow_is_refused_naming_the_largest_that_fits PF5315 the refusal is the TooLarge kind, read from the typed error
 crates/kernel/src/blend.rs::a_two_distance_chamfer_by_a_wall_runs_on_past_the_tops_end unknown this asserted scx refuses the chamfer plain (the concave chain's overflow, row BL16, not built)
-crates/kernel/src/blend.rs::a_two_distance_chamfer_is_whole_where_it_stands_over_the_boss unknown one face from the edge alone, not two
-crates/kernel/src/blend.rs::a_two_sided_chamfer_that_is_not_carried_on_is_the_plain_chamfer PF2094 6 along the plate fitted only under solidcore's wedge offsets (contact x 28.35)
+crates/kernel/src/blend.rs::a_two_distance_chamfer_is_whole_where_it_stands_over_the_boss D99+PF5783 one face from the edge alone, not two
+crates/kernel/src/blend.rs::a_two_distance_chamfer_just_past_its_face_builds D99+PF5783 the 5 on the boss was its chord, not round its circle
+crates/kernel/src/blend.rs::a_two_distance_chamfer_runs_on_past_where_its_face_turns_into_a_round D99+PF5783 the second distance was the boss's chord, not round its circle
+crates/kernel/src/blend.rs::a_two_sided_chamfer_that_fits_its_face_is_the_plain_chamfer D99+PF5783 the distance on the boss was its chord, not round its circle
+crates/kernel/src/blend.rs::a_two_sided_chamfer_that_is_not_carried_on_is_the_plain_chamfer D99+PF2094+PF5783 6 along the plate fitted only under solidcore's wedge offsets (contact x 28.35)
+crates/kernel/src/blend.rs::boss_chamfer_sides_section D99+PF5783 the foot on the boss's circle was the chord from the edge, not the distance round it
 crates/kernel/src/blend.rs::scx_overflow_gap D56 row codes are kept out of the user's words, in the log and the code alone)
 crates/kernel/src/blend.rs::wall_blends_run_on_past_the_tops_end PF1798 every contact here lies past the top's end (c > 10), where a constant-radius ball cannot touch the top, so...
 crates/kernel/src/blend_corner.rs::corners_refuse_what_they_cannot_build D18 b's pick is carried, not dropped, so its R2 round is cut too where it lies inside what R25 leaves
 crates/kernel/src/blend_variable.rs::fine_volume D30+PF3378 this was the volume of a 5e-4 mm chord mesh, from when measure took a coarser mesh at a blend closed to a...
 crates/kernel/src/blend_variable.rs::taper_follows_the_room_along_the_edge D49+PF5378+PF5401 the ledge's R3 was asserted refused as too large, the case the taper was written for (#293, #749)
+crates/kernel/src/chamfer_sides_curved_tests.rs::a_chamfer_built_on_its_straight_section_warns_with_the_sizes_built_and_asked D99+PF5783 the built distance on the sphere was named as the chord, not along the sphere
+crates/kernel/src/chamfer_sides_curved_tests.rs::a_chamfer_of_a_ball_pocket_open_at_a_plate_s_side_builds_at_every_size D99+PF5783 the foot on the ball was the chord d, not d along its meridian
+crates/kernel/src/chamfer_sides_curved_tests.rs::open_pocket_chamfer D99+PF5783 the foot on the ball was the chord d, not d along its meridian
 crates/kernel/src/corner_g2_tests.rs::a_mixed_convexity_corner_is_refused PF5803 scx now refuses a setback at a corner of both convexities up front, naming the corner
 crates/kernel/src/corner_g2_tests.rs::a_setback_too_short_for_the_fill_does_not_claim_to_build_the_g2_corner PF2026 the port's version expected scx's "1.017 times them builds it" and a G2 corner built at 3.57
 crates/kernel/src/corner_g2_tests.rs::a_shell_under_a_g2_corner_is_sized_by_the_patch_on_its_face PF5742 the 2 wall's refusal offered a thinner wall that the hint had tried and built
@@ -190,9 +200,13 @@ crates/kernel/src/display_plan_tests.rs::a_face_a_display_plan_leaves_out_is_kep
 crates/kernel/src/display_plan_tests.rs::a_plan_with_a_face_left_out_is_noted_as_a_hole D98 the notes read "face 2", "edge 3" for face index 2 and edge index 3
 crates/kernel/src/display_plan_tests.rs::the_sampled_display_draws_the_body_as_the_proved_one_does D20+PF4407 this read "analytic faces are proved", deferred_faces() == 0
 crates/kernel/src/fillet_setback_tests.rs::a_setback_off_the_rounded_corner_is_refused_or_noted D29+PF3114 that corner's setback was refused
-crates/kernel/src/issue_1080_tests.rs::a_chamfer_short_of_a_ring_s_top_builds_to_its_feet_and_past_it_names_the_one_that_fits PF4599+PF4822+PF5476+PF5488 4 mm builds to its feet
+crates/kernel/src/issue_1080_tests.rs::a_chamfer_past_a_ball_pocket_s_opening_leaves_no_wall_in_it D99+PF5783 the foot on the ball was the chord d, not d along its meridian
+crates/kernel/src/issue_1080_tests.rs::a_chamfer_short_of_a_ring_s_top_builds_to_its_feet_and_past_it_names_the_one_that_fits D99+PF4599+PF4822+PF5476+PF5488+PF5783 4 mm builds to its feet
 crates/kernel/src/issue_1080_tests.rs::a_round_through_the_wall_into_a_cavity_is_refused_and_a_smaller_one_builds unknown the refusal is the TooLarge kind, read from the typed error
 crates/kernel/src/issue_1080_tests.rs::chamfers_crossing_each_other_build_a_ridge D39+PF3953 past 2 mm the two blends cross on the top and used to be refused as too large, the search naming 2
+crates/kernel/src/issue_1080_tests.rs::open_pocket_chamfer D99+PF5783 the foot on the ball was the chord d, not d along its meridian
+crates/kernel/src/issue_32240_tests.rs::a_rim_cut_by_a_ball_blends_past_the_points_the_balls_rim_is_split_at D99+PF5783 a chamfer's foot on a ball was the chord d, not d round the ball
+crates/kernel/src/issue_32240_tests.rs::blended D99+PF5783 a chamfer's foot on a ball was the chord d, not d round the ball
 crates/kernel/src/loft_rails_tests.rs::sections_alike_within_a_millionth_share_their_knots_and_build PF4876 the outcome, not the count of knot lines (an internal of how the joint is held)
 crates/kernel/src/modify_history_tests.rs::a_closed_shell_of_crossing_bosses_says_their_insets_part D53+PF4420 this read TopologyChanges, scx's general refusal
 crates/kernel/src/modify_history_tests.rs::a_fold_names_its_room_as_the_largest_wall_and_tries_no_thinner_wall PF5384+PF5742 this test (PF5384) expected no largest wall for a fold and the hint to try thinner walls under its limit
@@ -235,6 +249,7 @@ crates/ui-egui/src/context_menu.rs::body_menu_shows_no_repair_part_for_a_step_bl
 crates/ui-egui/src/dialogs_all_tests.rs::editing_a_coil_in_a_moved_component_uses_the_picked_world_plane unknown the coil's extent is read from its exact geometry (Body::exact_bounds, the decision-47 direction), not...
 crates/ui-egui/src/dialogs_dense.rs::a_too_large_fillet_names_the_fit_size_and_asks_whether_to_use_it D39 the oversized fillet was the 14 x 6 x 10 bar's four uprights at 3.5 (fit 3)
 crates/ui-egui/src/dialogs_move_tests.rs::the_to_list_shows_each_point_picked_on_one_face D98 the row read "Body1 · face 0 · ..." for face index 0
+crates/ui-egui/src/documents.rs::the_thread_holds_the_state_until_the_window_lets_go_and_frees_it D42+PF6171 the box's tab started a meshing thread that held the model state for a few ms past the next tab's showing
 crates/ui-egui/src/hole_direction_ui_tests.rs::picks_on_the_exact_wall D58 the dialog's face picks, each asserted to be on the round bar's wall and to lie on that exact face within...
 crates/ui-egui/src/hole_place_ui_tests.rs::picks_on_the_exact_wall D58 the dialog's face picks, each asserted to be on the round bar's wall and to lie on that exact face within...
 crates/ui-egui/src/issue_report.rs::a_failed_fillets_report_carries_its_kernel_code D39 the refused fillet was the two top edges of a 30 x 2 x 10 wall past 1 mm, which rule B now builds as their...

@@ -14102,12 +14102,24 @@ mod largest_fit_tests {
     /// PF4599), taking off the sliver of the boss past the chamfer's face as the kernel's re-truthed
     /// 6 and 12 does (`blend::tests`, `boss_chamfer_sides_section`). Its section is the triangle of
     /// the edge `e` (where the boss's circle, centre c, radius R, meets the plate's face y = −10.5),
-    /// the foot `p = e + (5, 0)` on the plate and the foot `q` the chord 16 round the circle from
-    /// `e` (a turn of `2 asin(16 / 2R)`), less the boss's segment cut off by the chord `e q`,
-    /// `R² (turn − sin turn) / 2`; over the boss's 24 mm: 159.183646. Its foot on the plate, at
+    /// the foot `p = e + (5, 0)` on the plate and the foot `q` 16 round the circle from `e` (a
+    /// turn of `16 / R`), less the boss's segment cut off by the chord `e q`,
+    /// `R² (turn − sin turn) / 2`; over the boss's 24 mm: 259.691201. Its foot on the plate, at
     /// x 31.797, stays short of the corner's round (from x 32.5), so nothing is cut there. Planes and
     /// cylinders, integrated exactly: to 1e-6 mm³ (1e-9 of the 5e4 mm³ both volumes are
-    /// differences of, far below the section's 6.6 per mm).
+    /// differences of, far below the section's 10.8 per mm).
+    ///
+    /// Test change (decision 99, scx PF5783): the foot on the boss is 16 round its circle, not
+    /// the chord 16 (a turn of `2 asin(16 / 2R)`, the pin's law, which gave 159.183646). The
+    /// turn is smaller (1.23997 rad against 1.33745), so `q` is nearer the edge, at
+    /// (21.765, −24.625) against (20.700, −25.293), and the line `p q` still meets the boss
+    /// before `q` (at 0.497 of the way, 0.436 with the chord). The figure moves 63% where the
+    /// others move a few percent because it is a small difference of two large parts: the fill
+    /// between the plate, the line and the boss (366.07 mm³; 344.44 with the chord) less the
+    /// boss's sliver beyond the line, taken off (106.51; 185.36). The nearer foot cuts the boss
+    /// far less deep. Checked by a second method, a 0.004 mm grid count of the section (fill less
+    /// sliver, 259.56 against 259.69; 159.08 against 159.18 with the chord), and by the shoelace
+    /// of the sampled boundary (259.691201).
     #[test]
     fn a_two_distance_chamfer_whose_line_meets_the_boss_before_its_foot_builds() {
         let plate = kernel::box_solid(Vec3::new(0.0, -10.5, -100.0), Vec3::new(48.5, 0.0, 0.0)).unwrap();
@@ -14120,7 +14132,7 @@ mod largest_fit_tests {
         let before = kernel::measure(&body).unwrap().volume;
         let edge = Vec3::new(26.796894836538296, -10.5, -12.0);
         // the section: the triangle e p q less the boss's segment on the chord e q
-        let turn = 2.0 * (16.0 / (2.0 * big)).det_asin();
+        let turn = 16.0 / big;
         let ex = cx + (big * big - (yp - cy) * (yp - cy)).sqrt();
         let from = (yp - cy).det_atan2(ex - cx);
         let q = (cx + big * (from - turn).det_cos(), cy + big * (from - turn).det_sin());
