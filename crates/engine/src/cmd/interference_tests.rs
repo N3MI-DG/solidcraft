@@ -753,8 +753,8 @@ fn a_misread_order_falls_through_to_the_other_order() {
     let bounds = |m: &MassMeasure| -> Option<String> {
         (m.volume > NUT).then(|| format!("not checked: the shared part measured {:.3} mm³, more than the smaller body's {NUT:.3} mm³", m.volume))
     };
-    let result_only_err = || KernelError::Failed("SMLib boolean: SMLib's check refuses the result: 9 failed tests:\nSmFace::Test #33".into());
-    let op_err = || KernelError::Failed("SMLib boolean: operation: relate conflict".into());
+    let result_only_err = || KernelError::Failed("boolean: the check refuses the result: FacesCross: faces 3 and 7".into());
+    let op_err = || KernelError::Failed("boolean: operation: relate conflict".into());
 
     // 1. (a, b) misreads, (b, a) reads the fit: the fit is measured.
     let calls = Cell::new(0usize);
