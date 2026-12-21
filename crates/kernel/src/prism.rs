@@ -492,38 +492,7 @@ pub fn regions_overlap(a: &Region2, b: &Region2, eps: f64) -> Option<bool> {
     metered(|budget, stop| scx_planar::regions_overlap(&a, &b, res, budget, stop)).ok()
 }
 
-pub use scx_planar::fill::{Contour, FillFailure, FillNote, FillSide};
-
-/// How the channel is filled ([`fill_channel`]): scx's `scx_planar::fill::FillOptions` with main's
-/// run-out of the toes (#35311), which scx takes from its repin-c23 slice 2 on.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct FillOptions {
-    /// The face's contour.
-    pub face: Contour,
-    /// The second face's contour, closing the far side between the wall ends; `None` for a
-    /// flat one. Used where the channel is open on the far side and filled whole.
-    pub second_face: Option<Contour>,
-    /// The depth (measured from the deeper toe along the depth normal, or from the chord);
-    /// `None` fills the whole channel.
-    pub depth: Option<f64>,
-    /// The face's toes run out this far past each toe along its side, a circle tangent to the
-    /// side and to the face; `None` keeps them sharp. Not with [`Contour::ConvexBlended`].
-    pub run_out: Option<f64>,
-}
-
-impl FillOptions {
-    /// The options as scx takes them; a run-out is unported until scx's fill has one.
-    fn scx(&self) -> Result<scx_planar::fill::FillOptions> {
-        if self.run_out.is_some() {
-            return Err(crate::scx::gaps::unported(
-                crate::scx::gaps::Gap::Helper,
-                "a channel fill whose toes run out (scx_planar's fill has no run-out yet, repin-c23 slice 2)",
-            )
-            .into());
-        }
-        Ok(scx_planar::fill::FillOptions { face: self.face, second_face: self.second_face, depth: self.depth })
-    }
-}
+pub use scx_planar::fill::{Contour, FillFailure, FillNote, FillOptions, FillSide};
 
 /// A channel filled by [`fill_channel`].
 #[derive(Clone, Debug, PartialEq)]
@@ -592,7 +561,7 @@ pub fn fill_channel(
             right: chain(right)?,
             depth_normal: depth_normal.map(|n| scx_num::vector2d::Vec2::new(n.x, n.y)),
         };
-        match scx_planar::fill::fill(&section, &options.scx()?, scx_num::units::Resolution::default()) {
+        match scx_planar::fill::fill(&section, options, scx_num::units::Resolution::default()) {
             Ok(f) => Ok(Ok(ChannelFill {
                 region: loose::region_from(&f.region)?,
                 channel_depth: f.channel_depth,
