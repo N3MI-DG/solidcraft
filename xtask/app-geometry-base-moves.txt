@@ -5,6 +5,48 @@
 # crates have it at `main` (a hand-port of solidcore's cad-geom into crates/math is the port's,
 # not main's). Each baseline move rewrites this file: set the three commits, run
 # `cargo xtask app-geometry --print-moves`, and give each site its reason. Sorted.
-base d7162bbfd6
-previous 1f5b52c695
-main 040be9a512
+base a38752be9d
+previous d7162bbfd6
+main 3be001b3ab
+crates/io/src/lib.rs:edges_moved_match c23: main's #34356 pattern mesh sharing compares records (surfaces, curves); scx has no record, so the port compares each edge's exact curve moved at five places; row to ask (a same-shape-moved query in scx)
+crates/kernel/src/arc_fit.rs:Track::bound c23 port of main's cad-geom arc_fit (#35311 welds along 3D splines: a Bezier span as proved lines and arcs), copied into the adapter beside its path segments (scx: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/arc_fit.rs:Track::cell c23 port of main's cad-geom arc_fit (#35311 welds along 3D splines: a Bezier span as proved lines and arcs), copied into the adapter beside its path segments (scx: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/arc_fit.rs:Track::of c23 port of main's cad-geom arc_fit (#35311 welds along 3D splines: a Bezier span as proved lines and arcs), copied into the adapter beside its path segments (scx: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/arc_fit.rs:arc_leaving c23 port of main's cad-geom arc_fit (#35311 welds along 3D splines: a Bezier span as proved lines and arcs), copied into the adapter beside its path segments (scx: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/arc_fit.rs:arriving c23 port of main's cad-geom arc_fit (#35311 welds along 3D splines: a Bezier span as proved lines and arcs), copied into the adapter beside its path segments (scx: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/arc_fit.rs:biarc c23 port of main's cad-geom arc_fit (#35311 welds along 3D splines: a Bezier span as proved lines and arcs), copied into the adapter beside its path segments (scx: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/arc_fit.rs:crossing c23 port of main's cad-geom arc_fit (#35311 welds along 3D splines: a Bezier span as proved lines and arcs), copied into the adapter beside its path segments (scx: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/arc_fit.rs:follows c23 port of main's cad-geom arc_fit (#35311 welds along 3D splines: a Bezier span as proved lines and arcs), copied into the adapter beside its path segments (scx: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/arc_fit.rs:leaving c23 port of main's cad-geom arc_fit (#35311 welds along 3D splines: a Bezier span as proved lines and arcs), copied into the adapter beside its path segments (scx: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/bead.rs:joint_points c23: MeetRead.points (main's #35311 joint points for chain placing) sampled on scx's first joint curve between scx_weld::meet_read's ends; scx_weld gives no points (row to ask, PF6257 family)
+crates/kernel/src/build.rs:PathSeg::flat c23 port of main's cad-geom PathSpan::flat (#35311 a flat 3D spline welded as the sketch spline), on the port's PathSeg; row to ask (c23 report)
+crates/kernel/src/joint_chain.rs:chain c23 port of main's cad-geom chain (#35311 intermittent welds along joined joints), copied into the adapter for kernel::bead (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/joint_chain.rs:chain_place c23 port of main's cad-geom chain (#35311 intermittent welds along joined joints), copied into the adapter for kernel::bead (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/joint_chain.rs:distance c23 port of main's cad-geom chain (#35311 intermittent welds along joined joints), copied into the adapter for kernel::bead (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/joint_chain.rs:lerp c23 port of main's cad-geom chain (#35311 intermittent welds along joined joints), copied into the adapter for kernel::bead (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/mesh_distance.rs:MeshDistance::measure c23 port of main's cad-geom simplify nearest MeshDistance (#35311 a moved weld's gap preview), copied into the adapter, display only (scx ledger: app previews, not needed); row to ask (c23 report)
+crates/kernel/src/mesh_distance.rs:MeshDistance::new c23 port of main's cad-geom simplify nearest MeshDistance (#35311 a moved weld's gap preview), copied into the adapter, display only (scx ledger: app previews, not needed); row to ask (c23 report)
+crates/kernel/src/mesh_distance.rs:closest_on_triangle c23 port of main's cad-geom simplify nearest MeshDistance (#35311 a moved weld's gap preview), copied into the adapter, display only (scx ledger: app previews, not needed); row to ask (c23 report)
+crates/kernel/src/strip.rs:Side::length c23 port of main's cad-geom strip (#35311 bead process textures: a bead mesh's strips), copied into the adapter, display only (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/strip.rs:Strip::new c23 port of main's cad-geom strip (#35311 bead process textures: a bead mesh's strips), copied into the adapter, display only (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/strip.rs:Strip::outward c23 port of main's cad-geom strip (#35311 bead process textures: a bead mesh's strips), copied into the adapter, display only (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/strip.rs:Strip::quarter c23 port of main's cad-geom strip (#35311 bead process textures: a bead mesh's strips), copied into the adapter, display only (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/strip.rs:Strip::raw c23 port of main's cad-geom strip (#35311 bead process textures: a bead mesh's strips), copied into the adapter, display only (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/strip.rs:Strip::round c23 port of main's cad-geom strip (#35311 bead process textures: a bead mesh's strips), copied into the adapter, display only (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/strip.rs:Strip::to_tip c23 port of main's cad-geom strip (#35311 bead process textures: a bead mesh's strips), copied into the adapter, display only (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/strip.rs:Way::fit c23 port of main's cad-geom strip (#35311 bead process textures: a bead mesh's strips), copied into the adapter, display only (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/strip.rs:along c23 port of main's cad-geom strip (#35311 bead process textures: a bead mesh's strips), copied into the adapter, display only (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/strip.rs:beyond c23 port of main's cad-geom strip (#35311 bead process textures: a bead mesh's strips), copied into the adapter, display only (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/strip.rs:bowed c23 port of main's cad-geom strip (#35311 bead process textures: a bead mesh's strips), copied into the adapter, display only (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/strip.rs:ends c23 port of main's cad-geom strip (#35311 bead process textures: a bead mesh's strips), copied into the adapter, display only (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/strip.rs:foot c23 port of main's cad-geom strip (#35311 bead process textures: a bead mesh's strips), copied into the adapter, display only (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/strip.rs:loops c23 port of main's cad-geom strip (#35311 bead process textures: a bead mesh's strips), copied into the adapter, display only (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/strip.rs:mark c23 port of main's cad-geom strip (#35311 bead process textures: a bead mesh's strips), copied into the adapter, display only (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/strip.rs:normal c23 port of main's cad-geom strip (#35311 bead process textures: a bead mesh's strips), copied into the adapter, display only (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/strip.rs:patch c23 port of main's cad-geom strip (#35311 bead process textures: a bead mesh's strips), copied into the adapter, display only (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/strip.rs:ring_strip c23 port of main's cad-geom strip (#35311 bead process textures: a bead mesh's strips), copied into the adapter, display only (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/strip.rs:runs_smoothly c23 port of main's cad-geom strip (#35311 bead process textures: a bead mesh's strips), copied into the adapter, display only (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/strip.rs:side_by_side c23 port of main's cad-geom strip (#35311 bead process textures: a bead mesh's strips), copied into the adapter, display only (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/strip.rs:strips c23 port of main's cad-geom strip (#35311 bead process textures: a bead mesh's strips), copied into the adapter, display only (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/kernel/src/strip.rs:turns c23 port of main's cad-geom strip (#35311 bead process textures: a bead mesh's strips), copied into the adapter, display only (scx ledger: app maths, not needed); row to ask (c23 report)
+crates/ui-egui/src/model_weld_symbols.rs:facing main's #35311 weld symbol facing (main calls its kernel direction_cosine); the port calls solidcraft_math::affine::direction_cosine (the kernel has none); row to ask
