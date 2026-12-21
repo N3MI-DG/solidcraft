@@ -4743,6 +4743,37 @@ fn a_pick_on_the_round_of_a_fillet_that_failed_names_that_fillet_and_is_kept() {
     }
 }
 
+/// Behaviour decision 100's bound (the coordinator's ruling on r37): a maker that fails because
+/// an upstream edit took its inputs away is not named; the pick on its face says main's
+/// "reselect it" (#26245, the editor lists it to drop). A 100 x 60 x 20 block with a lug
+/// extruded 10 from a 20 x 20 square beside it (Lugs), the lug's outer top edge at x = -70
+/// rounded 1 (Round); then the lug sketch's four lines deleted: Lugs fails, its sketch has no
+/// profile, and Round asks for its edge again, naming no failed feature.
+#[test]
+fn a_pick_on_a_face_of_a_feature_whose_sketch_was_deleted_asks_to_reselect() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "BaseSketch"}));
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [-50, -30], "p1": [50, 30]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"sketch": "BaseSketch", "distance": 20, "operation": "new"}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "LugSketch"}));
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [-70, -10], "p1": [-50, 10]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"name": "Lugs", "sketch": "LugSketch", "distance": 10, "operation": "join"}));
+    run(&mut s, "solid.fillet", json!({"name": "Round", "body": "Body1", "radius": 1, "edges": [[-70, 0, 10]]}));
+    let (lugs, round) = (s.doc.find_feature("Lugs").unwrap().id, s.doc.find_feature("Round").unwrap().id);
+    assert!(s.model.result(round).unwrap().error.is_none(), "{:?}", s.model.result(round).unwrap().error);
+    let reference = s.doc.feature(round).unwrap().edge_names[0].clone();
+    assert!(reference.contains(&format!("F{lugs}:")), "{reference}");
+    run(&mut s, "sketch.edit", json!({"sketch": "LugSketch"}));
+    run(&mut s, "sketch.delete", json!({"entities": ["l1", "l2", "l3", "l4"]}));
+    run(&mut s, "sketch.finish", json!({}));
+    assert!(s.model.result(lugs).unwrap().error.is_some(), "Lugs has no profile now");
+    let error = s.model.result(round).unwrap().error.clone().unwrap();
+    assert_eq!(solidcraft_doc::reselect_parts(&error), Some(("Round", reference.as_str())), "{error}");
+    assert_eq!(solidcraft_doc::maker_failed_parts(&error), None, "{error}");
+}
+
 /// A design saved before tapered sides were built through `taper_loop` (#1014), by the build
 /// before it: two tapered bosses apart from each other (now joined in one boolean), a fillet on
 /// a sloping side edge of one and on the top edge of the other, both saved by edge name. The

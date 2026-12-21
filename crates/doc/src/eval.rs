@@ -17921,19 +17921,51 @@ fn edge_maker_ids(name: &str) -> Vec<u64> {
 
 /// Each feature whose error asks to reselect a pick that names a face a feature failed to make in
 /// this evaluation says so instead, naming that feature (behaviour decision 100, APP-4): the pick
-/// carries the user's intent and is kept; it is not lost, its maker is. The first failed maker the
-/// name holds is named. Only the words change: the feature still fails, and nothing it keyed or
-/// cached reads them.
+/// carries the user's intent and is kept; it is not lost, its maker is. Only a maker that failed
+/// in its own build counts (a kernel refusal, an error with its inputs present): one that failed
+/// because an upstream edit took its inputs away ([`lost_its_inputs`]: its sketch's curves
+/// deleted, a profile, a reference or a projection gone) leaves main's "reselect it" as it is,
+/// and the editor lists the picks it lost so they can be dropped (#26245). The first such maker
+/// the name holds is named. Features are read in timeline order, so a maker that says this
+/// itself (its own maker failed to build) counts as failed in its build. Only the words change:
+/// the feature still fails, and nothing it keyed or cached reads them.
 fn name_failed_makers(out: &mut [FeatureResult]) {
-    let failed: BTreeMap<u64, String> = out.iter().filter(|r| r.error.is_some()).map(|r| (r.id, r.name.clone())).collect();
-    if failed.is_empty() {
+    if !out.iter().any(|r| r.error.is_some()) {
         return;
     }
+    let mut built_and_failed: BTreeMap<u64, String> = BTreeMap::new();
     for r in out.iter_mut() {
-        let Some((feature, reference)) = r.error.as_deref().and_then(crate::reselect_parts) else { continue };
-        let Some(maker) = edge_maker_ids(reference).into_iter().filter(|id| *id != r.id).find_map(|id| failed.get(&id)) else { continue };
-        r.error = Some(crate::maker_failed_message(feature, reference, maker));
+        if let Some((feature, reference)) = r.error.as_deref().and_then(crate::reselect_parts)
+            && let Some(maker) = edge_maker_ids(reference).into_iter().filter(|id| *id != r.id).find_map(|id| built_and_failed.get(&id))
+        {
+            r.error = Some(crate::maker_failed_message(feature, reference, maker));
+        }
+        if let Some(error) = r.error.as_deref()
+            && !lost_its_inputs(error)
+        {
+            built_and_failed.insert(r.id, r.name.clone());
+        }
     }
+}
+
+/// Whether a feature's error says an upstream edit took its inputs away rather than its build
+/// failing (behaviour decision 100): a pick that no longer finds what it named ("reselect it"),
+/// lost projections, a sketch with no closed profile or no profile the saved curves bound, no
+/// profile or edge left to take, or a feature, body or sketch it names that is no longer there.
+fn lost_its_inputs(error: &str) -> bool {
+    crate::reselect_parts(error).is_some()
+        || crate::mentions_lost_projection(error)
+        || [
+            " has no closed profiles",
+            " is bounded by exactly the curves ",
+            " are bounded by exactly the curves ",
+            "no profile selected",
+            "none of the selected edges exist any more",
+            "no longer exists",
+            "unknown ",
+        ]
+        .iter()
+        .any(|words| error.contains(words))
 }
 
 /// Names of suppressed features before `f` in `doc` that directly made the faces of `edge_name`.
