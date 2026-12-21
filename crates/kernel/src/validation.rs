@@ -331,6 +331,10 @@ pub enum FeatureNote {
         /// The faces asked open that stay closed, by index in the shelled body's face order,
         /// ascending: none for a closed shell.
         openings: Vec<usize>,
+        /// A face asked open that stays closed has no index in the shelled body (scx named a
+        /// face the body does not hold): the words then name no face, saying every face asked
+        /// open stays closed, which the body returned as it was makes true.
+        unnumbered: bool,
     },
     /// A shell whose whole cavity is thinner than the resolution at every point (behaviour
     /// decision 32, scx PF3289: `ShellCavityGone` on each face asked open, `CavityGone` on the
@@ -341,6 +345,10 @@ pub enum FeatureNote {
         /// The faces asked open that stay closed, by index in the shelled body's face order,
         /// ascending: none for a closed shell.
         openings: Vec<usize>,
+        /// A face asked open that stays closed has no index in the shelled body (scx named a
+        /// face the body does not hold): the words then name no face, saying every face asked
+        /// open stays closed, which the body returned as it was makes true.
+        unnumbered: bool,
     },
 }
 
@@ -351,6 +359,8 @@ impl FeatureNote {
         match self {
             Self::DraftStraightened { named: true, face: Some(_), .. } => "diagnostic.draft_straightened_face",
             Self::DraftStraightened { .. } => "diagnostic.draft_straightened",
+            Self::ShellWallsMeet { unnumbered: true, .. } => "diagnostic.shell_walls_meet_open_unnumbered",
+            Self::ShellCavityGone { unnumbered: true, .. } => "diagnostic.shell_cavity_gone_open_unnumbered",
             Self::ShellWallsMeet { openings, .. } => match openings.len() {
                 0 => "diagnostic.shell_walls_meet",
                 1 => "diagnostic.shell_walls_meet_open",
@@ -376,9 +386,9 @@ impl FeatureNote {
                 }
                 out
             }
-            Self::ShellWallsMeet { wall, openings } | Self::ShellCavityGone { wall, openings } => {
+            Self::ShellWallsMeet { wall, openings, unnumbered } | Self::ShellCavityGone { wall, openings, unnumbered } => {
                 let mut out = vec![("wall", crate::blend::trimmed_mm(*wall))];
-                if !openings.is_empty() {
+                if !openings.is_empty() && !unnumbered {
                     out.push(("faces", openings.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")));
                 }
                 out
@@ -408,6 +418,13 @@ impl FeatureNote {
                 "Walls of {} mm meet: the shell leaves no cavity, so the body stays solid and faces {} stay closed",
                 arg("wall"),
                 arg("faces")
+            ),
+            "diagnostic.shell_walls_meet_open_unnumbered" => {
+                format!("Walls of {} mm meet: the shell leaves no cavity, so the body stays solid and the faces asked open stay closed", arg("wall"))
+            }
+            "diagnostic.shell_cavity_gone_open_unnumbered" => format!(
+                "Inside walls of {} mm the cavity would be thinner than the model's resolution everywhere: the shell leaves no cavity, so the body stays solid and the faces asked open stay closed",
+                arg("wall")
             ),
             "diagnostic.shell_cavity_gone" => format!(
                 "Inside walls of {} mm the cavity would be thinner than the model's resolution everywhere: the shell leaves no cavity, so the body stays solid",

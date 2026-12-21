@@ -41,6 +41,9 @@ fn refused(op: &str, wall: Option<f64>, e: OffsetError) -> KernelError {
         OffsetError::Collapses { .. } | OffsetError::NoSolid | OffsetError::NoRoom { .. } if op == "offset faces" => {
             KernelError::Invalid(format!("{op}: the face moves in too far: it leaves no room inside the body"))
         }
+        // scx's NoSolid on a shell is its own cause, never told as a want of room: the walls
+        // offset from the body wind round nothing (an L, say), whatever room there is (t2 zzLG (a)).
+        OffsetError::NoSolid if op == "shell" => KernelError::Invalid(format!("{op}: {NO_SOLID}")),
         OffsetError::Collapses { .. } | OffsetError::NoSolid | OffsetError::NoRoom { .. } => {
             KernelError::Invalid(format!("{op}: the wall is too thick: it leaves no room inside the body"))
         }
@@ -80,6 +83,10 @@ fn refused(op: &str, wall: Option<f64>, e: OffsetError) -> KernelError {
         e => KernelError::Failed(format!("{op}: {e}")),
     }
 }
+
+/// scx's NoSolid on a shell in the user's words: what [`refused`] says where no thinner wall
+/// builds, and the cause a thinner-wall hint names ([`shell_cause`]).
+const NO_SOLID: &str = "the walls offset from this body do not close into a solid";
 
 /// How far a selection point may be from the face it picks: the kernel's own picking reach.
 fn pick_tolerance(b: &Body) -> f64 {
@@ -173,10 +180,25 @@ pub(crate) fn shell(b: &Body, open: &[Vec3], thickness: f64) -> Result<Body> {
             if crate::rigor::certified_retry_follows() {
                 return Err(shell_said(refused("shell", Some(thickness), e)));
             }
-            Err(shell_said(hinted_shell_refusal(e, thickness, |t| attempt(t).is_ok())))
+            // A thinner wall is offered only where it builds and keeps a cavity: a trial whose
+            // walls meet, or whose cavity is under the resolution, is the body as it was with a
+            // gone-cavity warning, not a shell (t2 zzLG (b)).
+            Err(shell_said(hinted_shell_refusal(e, thickness, |t| attempt(t).is_ok_and(|done| keeps_cavity(&done.report.warnings)))))
         }
         Err(e) => Err(shell_said(refused("shell", Some(thickness), e))),
     }
+}
+
+/// Whether a shell that built, with `warnings`, has its cavity: none of the warnings by which
+/// scx says the cavity is gone and the body is returned as it was ([`cavity_gone`]).
+pub(crate) fn keeps_cavity(warnings: &[scx_brep::op::Warning]) -> bool {
+    use scx_brep::op::{NotHonoured, WarningKind};
+    !warnings.iter().any(|w| {
+        matches!(
+            w.kind,
+            WarningKind::CavityGone | WarningKind::PickNotHonoured { why: NotHonoured::ShellWallsMeet | NotHonoured::ShellCavityGone { .. } }
+        )
+    })
 }
 
 /// The notes of a shell of `wall` on `b` that left no cavity (the owner's 12-12 ruling,
@@ -186,32 +208,46 @@ pub(crate) fn shell(b: &Body, open: &[Vec3], thickness: f64) -> Result<Body> {
 /// `CavityGone` on the solid region of a closed shell), or the whole cavity is thinner than the
 /// resolution (`ShellCavityGone` on each face asked open, or `CavityGone` on the deciding wall
 /// of a closed shell). The body is returned as it was. One note per cause, naming every face
-/// asked open that stays closed, by its index in `b`'s face order.
-fn cavity_gone(b: &Body, warnings: &[scx_brep::op::Warning], wall: f64) -> Vec<crate::FeatureNote> {
+/// asked open that stays closed, by its index in `b`'s face order. A face scx names that `b`
+/// cannot number is not dropped (t2 zzLG (c)): the note is then `unnumbered`, and its words say
+/// every face asked open stays closed (which the body as it was makes true) without numbers.
+pub(crate) fn cavity_gone(b: &Body, warnings: &[scx_brep::op::Warning], wall: f64) -> Vec<crate::FeatureNote> {
     use scx_brep::Entity;
     use scx_brep::op::{NotHonoured, WarningKind};
-    let (mut meet, mut thin) = (None::<Vec<usize>>, None::<Vec<usize>>);
+    /// The faces asked open a cause names, and whether one of them had no number in `b`.
+    #[derive(Default)]
+    struct Said {
+        openings: Vec<usize>,
+        unnumbered: bool,
+    }
+    let (mut meet, mut thin) = (None::<Said>, None::<Said>);
     for w in warnings {
         let (cause, opening) = match (w.kind, w.entity) {
-            (WarningKind::PickNotHonoured { why: NotHonoured::ShellWallsMeet }, Entity::Face(f)) => (&mut meet, b.face_index(f)),
-            (WarningKind::PickNotHonoured { why: NotHonoured::ShellCavityGone { .. } }, Entity::Face(f)) => (&mut thin, b.face_index(f)),
+            (WarningKind::PickNotHonoured { why: NotHonoured::ShellWallsMeet }, Entity::Face(f)) => (&mut meet, Some(f)),
+            (WarningKind::PickNotHonoured { why: NotHonoured::ShellCavityGone { .. } }, Entity::Face(f)) => (&mut thin, Some(f)),
             (WarningKind::CavityGone, Entity::Region(_)) => (&mut meet, None),
             (WarningKind::CavityGone, _) => (&mut thin, None),
             _ => continue,
         };
-        let openings = cause.get_or_insert_with(Vec::new);
-        if let Some(f) = opening.filter(|f| !openings.contains(f)) {
-            openings.push(f);
+        let said = cause.get_or_insert_with(Said::default);
+        let Some(f) = opening else { continue };
+        match b.face_index(f) {
+            Some(i) if !said.openings.contains(&i) => said.openings.push(i),
+            Some(_) => {}
+            None => {
+                log::warn!("shell: scx says face {f:?} asked open stays closed, but the shelled body has no such face");
+                said.unnumbered = true;
+            }
         }
     }
     let mut out = Vec::new();
-    if let Some(mut openings) = meet {
+    if let Some(Said { mut openings, unnumbered }) = meet {
         openings.sort_unstable();
-        out.push(crate::FeatureNote::ShellWallsMeet { wall, openings });
+        out.push(crate::FeatureNote::ShellWallsMeet { wall, openings, unnumbered });
     }
-    if let Some(mut openings) = thin {
+    if let Some(Said { mut openings, unnumbered }) = thin {
         openings.sort_unstable();
-        out.push(crate::FeatureNote::ShellCavityGone { wall, openings });
+        out.push(crate::FeatureNote::ShellCavityGone { wall, openings, unnumbered });
     }
     out
 }
@@ -280,7 +316,7 @@ pub(crate) fn shell_cause(e: &OffsetError, thickness: f64) -> (&'static str, Opt
             ("the wall parts the insets of two bosses whose sides cross, so there is no offset where the sides meet", Some(below.mm()))
         }
         OffsetError::WallsMeetAcross { largest, .. } => ("the wall reaches half the width between two opposite faces of a boss", Some(largest.mm())),
-        _ => ("the walls offset from this body do not close into a solid", None),
+        _ => (NO_SOLID, None),
     }
 }
 

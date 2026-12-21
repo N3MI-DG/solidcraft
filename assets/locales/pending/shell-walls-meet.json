@@ -3,64 +3,80 @@
     "diagnostic.shell_cavity_gone": "Inside walls of {wall} mm the cavity would be thinner than the model's resolution everywhere: the shell leaves no cavity, so the body stays solid",
     "diagnostic.shell_cavity_gone_open": "Inside walls of {wall} mm the cavity would be thinner than the model's resolution everywhere: the shell leaves no cavity, so the body stays solid and face {faces} stays closed",
     "diagnostic.shell_cavity_gone_open_many": "Inside walls of {wall} mm the cavity would be thinner than the model's resolution everywhere: the shell leaves no cavity, so the body stays solid and faces {faces} stay closed",
+    "diagnostic.shell_cavity_gone_open_unnumbered": "Inside walls of {wall} mm the cavity would be thinner than the model's resolution everywhere: the shell leaves no cavity, so the body stays solid and the faces asked open stay closed",
     "diagnostic.shell_walls_meet": "Walls of {wall} mm meet: the shell leaves no cavity, so the body stays solid",
     "diagnostic.shell_walls_meet_open": "Walls of {wall} mm meet: the shell leaves no cavity, so the body stays solid and face {faces} stays closed",
-    "diagnostic.shell_walls_meet_open_many": "Walls of {wall} mm meet: the shell leaves no cavity, so the body stays solid and faces {faces} stay closed"
+    "diagnostic.shell_walls_meet_open_many": "Walls of {wall} mm meet: the shell leaves no cavity, so the body stays solid and faces {faces} stay closed",
+    "diagnostic.shell_walls_meet_open_unnumbered": "Walls of {wall} mm meet: the shell leaves no cavity, so the body stays solid and the faces asked open stay closed"
   },
   "ar": {
     "diagnostic.shell_cavity_gone": "داخل جدران بسماكة {wall} مم سيكون التجويف في كل مكان أرقّ من دقة النموذج: لا يترك القشر تجويفًا، فيبقى الجسم مصمتًا",
     "diagnostic.shell_cavity_gone_open": "داخل جدران بسماكة {wall} مم سيكون التجويف في كل مكان أرقّ من دقة النموذج: لا يترك القشر تجويفًا، فيبقى الجسم مصمتًا ويبقى الوجه {faces} مغلقًا",
     "diagnostic.shell_cavity_gone_open_many": "داخل جدران بسماكة {wall} مم سيكون التجويف في كل مكان أرقّ من دقة النموذج: لا يترك القشر تجويفًا، فيبقى الجسم مصمتًا وتبقى الأوجه {faces} مغلقة",
+    "diagnostic.shell_cavity_gone_open_unnumbered": "داخل جدران بسماكة {wall} مم سيكون التجويف في كل مكان أرقّ من دقة النموذج: لا يترك القشر تجويفًا، فيبقى الجسم مصمتًا وتبقى الأوجه المطلوب فتحها مغلقة",
     "diagnostic.shell_walls_meet": "تلتقي جدران بسماكة {wall} مم: لا يترك القشر تجويفًا، فيبقى الجسم مصمتًا",
     "diagnostic.shell_walls_meet_open": "تلتقي جدران بسماكة {wall} مم: لا يترك القشر تجويفًا، فيبقى الجسم مصمتًا ويبقى الوجه {faces} مغلقًا",
-    "diagnostic.shell_walls_meet_open_many": "تلتقي جدران بسماكة {wall} مم: لا يترك القشر تجويفًا، فيبقى الجسم مصمتًا وتبقى الأوجه {faces} مغلقة"
+    "diagnostic.shell_walls_meet_open_many": "تلتقي جدران بسماكة {wall} مم: لا يترك القشر تجويفًا، فيبقى الجسم مصمتًا وتبقى الأوجه {faces} مغلقة",
+    "diagnostic.shell_walls_meet_open_unnumbered": "تلتقي جدران بسماكة {wall} مم: لا يترك القشر تجويفًا، فيبقى الجسم مصمتًا وتبقى الأوجه المطلوب فتحها مغلقة"
   },
   "he": {
     "diagnostic.shell_cavity_gone": "בתוך דפנות של {wall} מ״מ החלל היה דק מהרזולוציה של המודל בכל מקום: המעטפת לא משאירה חלל, ולכן הגוף נשאר מלא",
     "diagnostic.shell_cavity_gone_open": "בתוך דפנות של {wall} מ״מ החלל היה דק מהרזולוציה של המודל בכל מקום: המעטפת לא משאירה חלל, ולכן הגוף נשאר מלא ופאה {faces} נשארת סגורה",
     "diagnostic.shell_cavity_gone_open_many": "בתוך דפנות של {wall} מ״מ החלל היה דק מהרזולוציה של המודל בכל מקום: המעטפת לא משאירה חלל, ולכן הגוף נשאר מלא והפאות {faces} נשארות סגורות",
+    "diagnostic.shell_cavity_gone_open_unnumbered": "בתוך דפנות של {wall} מ״מ החלל היה דק מהרזולוציה של המודל בכל מקום: המעטפת לא משאירה חלל, ולכן הגוף נשאר מלא והפאות שנבחרו לפתיחה נשארות סגורות",
     "diagnostic.shell_walls_meet": "דפנות של {wall} מ״מ נפגשות: המעטפת לא משאירה חלל, ולכן הגוף נשאר מלא",
     "diagnostic.shell_walls_meet_open": "דפנות של {wall} מ״מ נפגשות: המעטפת לא משאירה חלל, ולכן הגוף נשאר מלא ופאה {faces} נשארת סגורה",
-    "diagnostic.shell_walls_meet_open_many": "דפנות של {wall} מ״מ נפגשות: המעטפת לא משאירה חלל, ולכן הגוף נשאר מלא והפאות {faces} נשארות סגורות"
+    "diagnostic.shell_walls_meet_open_many": "דפנות של {wall} מ״מ נפגשות: המעטפת לא משאירה חלל, ולכן הגוף נשאר מלא והפאות {faces} נשארות סגורות",
+    "diagnostic.shell_walls_meet_open_unnumbered": "דפנות של {wall} מ״מ נפגשות: המעטפת לא משאירה חלל, ולכן הגוף נשאר מלא והפאות שנבחרו לפתיחה נשארות סגורות"
   },
   "ja": {
     "diagnostic.shell_cavity_gone": "{wall} mmの壁の内側では空洞がどこでもモデルの分解能より薄くなります。シェルは空洞を残さないため、ボディはソリッドのままです",
     "diagnostic.shell_cavity_gone_open": "{wall} mmの壁の内側では空洞がどこでもモデルの分解能より薄くなります。シェルは空洞を残さないため、ボディはソリッドのままで、面{faces}は閉じたままです",
     "diagnostic.shell_cavity_gone_open_many": "{wall} mmの壁の内側では空洞がどこでもモデルの分解能より薄くなります。シェルは空洞を残さないため、ボディはソリッドのままで、面{faces}は閉じたままです",
+    "diagnostic.shell_cavity_gone_open_unnumbered": "{wall} mmの壁の内側では空洞がどこでもモデルの分解能より薄くなります。シェルは空洞を残さないため、ボディはソリッドのままで、開くよう指定した面は閉じたままです",
     "diagnostic.shell_walls_meet": "{wall} mmの壁が接します。シェルは空洞を残さないため、ボディはソリッドのままです",
     "diagnostic.shell_walls_meet_open": "{wall} mmの壁が接します。シェルは空洞を残さないため、ボディはソリッドのままで、面{faces}は閉じたままです",
-    "diagnostic.shell_walls_meet_open_many": "{wall} mmの壁が接します。シェルは空洞を残さないため、ボディはソリッドのままで、面{faces}は閉じたままです"
+    "diagnostic.shell_walls_meet_open_many": "{wall} mmの壁が接します。シェルは空洞を残さないため、ボディはソリッドのままで、面{faces}は閉じたままです",
+    "diagnostic.shell_walls_meet_open_unnumbered": "{wall} mmの壁が接します。シェルは空洞を残さないため、ボディはソリッドのままで、開くよう指定した面は閉じたままです"
   },
   "vi": {
     "diagnostic.shell_cavity_gone": "Bên trong thành dày {wall} mm, khoang rỗng ở mọi chỗ sẽ mỏng hơn độ phân giải của mô hình: vỏ không để lại khoang rỗng, nên khối vẫn đặc",
     "diagnostic.shell_cavity_gone_open": "Bên trong thành dày {wall} mm, khoang rỗng ở mọi chỗ sẽ mỏng hơn độ phân giải của mô hình: vỏ không để lại khoang rỗng, nên khối vẫn đặc và mặt {faces} vẫn đóng",
     "diagnostic.shell_cavity_gone_open_many": "Bên trong thành dày {wall} mm, khoang rỗng ở mọi chỗ sẽ mỏng hơn độ phân giải của mô hình: vỏ không để lại khoang rỗng, nên khối vẫn đặc và các mặt {faces} vẫn đóng",
+    "diagnostic.shell_cavity_gone_open_unnumbered": "Bên trong thành dày {wall} mm, khoang rỗng ở mọi chỗ sẽ mỏng hơn độ phân giải của mô hình: vỏ không để lại khoang rỗng, nên khối vẫn đặc và các mặt được yêu cầu mở vẫn đóng",
     "diagnostic.shell_walls_meet": "Các thành dày {wall} mm chạm nhau: vỏ không để lại khoang rỗng, nên khối vẫn đặc",
     "diagnostic.shell_walls_meet_open": "Các thành dày {wall} mm chạm nhau: vỏ không để lại khoang rỗng, nên khối vẫn đặc và mặt {faces} vẫn đóng",
-    "diagnostic.shell_walls_meet_open_many": "Các thành dày {wall} mm chạm nhau: vỏ không để lại khoang rỗng, nên khối vẫn đặc và các mặt {faces} vẫn đóng"
+    "diagnostic.shell_walls_meet_open_many": "Các thành dày {wall} mm chạm nhau: vỏ không để lại khoang rỗng, nên khối vẫn đặc và các mặt {faces} vẫn đóng",
+    "diagnostic.shell_walls_meet_open_unnumbered": "Các thành dày {wall} mm chạm nhau: vỏ không để lại khoang rỗng, nên khối vẫn đặc và các mặt được yêu cầu mở vẫn đóng"
   },
   "zh": {
     "diagnostic.shell_cavity_gone": "在 {wall} mm 的壁内，空腔处处都会比模型分辨率更薄：抽壳不留空腔，因此实体保持实心",
     "diagnostic.shell_cavity_gone_open": "在 {wall} mm 的壁内，空腔处处都会比模型分辨率更薄：抽壳不留空腔，因此实体保持实心，面 {faces} 保持封闭",
     "diagnostic.shell_cavity_gone_open_many": "在 {wall} mm 的壁内，空腔处处都会比模型分辨率更薄：抽壳不留空腔，因此实体保持实心，面 {faces} 保持封闭",
+    "diagnostic.shell_cavity_gone_open_unnumbered": "在 {wall} mm 的壁内，空腔处处都会比模型分辨率更薄：抽壳不留空腔，因此实体保持实心，要求开口的面保持封闭",
     "diagnostic.shell_walls_meet": "{wall} mm 的壁相接：抽壳不留空腔，因此实体保持实心",
     "diagnostic.shell_walls_meet_open": "{wall} mm 的壁相接：抽壳不留空腔，因此实体保持实心，面 {faces} 保持封闭",
-    "diagnostic.shell_walls_meet_open_many": "{wall} mm 的壁相接：抽壳不留空腔，因此实体保持实心，面 {faces} 保持封闭"
+    "diagnostic.shell_walls_meet_open_many": "{wall} mm 的壁相接：抽壳不留空腔，因此实体保持实心，面 {faces} 保持封闭",
+    "diagnostic.shell_walls_meet_open_unnumbered": "{wall} mm 的壁相接：抽壳不留空腔，因此实体保持实心，要求开口的面保持封闭"
   },
   "de": {
     "diagnostic.shell_cavity_gone": "Innerhalb von Wänden mit {wall} mm wäre der Hohlraum überall dünner als die Auflösung des Modells: Die Schale lässt keinen Hohlraum, daher bleibt der Körper massiv",
     "diagnostic.shell_cavity_gone_open": "Innerhalb von Wänden mit {wall} mm wäre der Hohlraum überall dünner als die Auflösung des Modells: Die Schale lässt keinen Hohlraum, daher bleibt der Körper massiv und Fläche {faces} bleibt geschlossen",
     "diagnostic.shell_cavity_gone_open_many": "Innerhalb von Wänden mit {wall} mm wäre der Hohlraum überall dünner als die Auflösung des Modells: Die Schale lässt keinen Hohlraum, daher bleibt der Körper massiv und die Flächen {faces} bleiben geschlossen",
+    "diagnostic.shell_cavity_gone_open_unnumbered": "Innerhalb von Wänden mit {wall} mm wäre der Hohlraum überall dünner als die Auflösung des Modells: Die Schale lässt keinen Hohlraum, daher bleibt der Körper massiv und die zum Öffnen gewählten Flächen bleiben geschlossen",
     "diagnostic.shell_walls_meet": "Wände mit {wall} mm treffen sich: Die Schale lässt keinen Hohlraum, daher bleibt der Körper massiv",
     "diagnostic.shell_walls_meet_open": "Wände mit {wall} mm treffen sich: Die Schale lässt keinen Hohlraum, daher bleibt der Körper massiv und Fläche {faces} bleibt geschlossen",
-    "diagnostic.shell_walls_meet_open_many": "Wände mit {wall} mm treffen sich: Die Schale lässt keinen Hohlraum, daher bleibt der Körper massiv und die Flächen {faces} bleiben geschlossen"
+    "diagnostic.shell_walls_meet_open_many": "Wände mit {wall} mm treffen sich: Die Schale lässt keinen Hohlraum, daher bleibt der Körper massiv und die Flächen {faces} bleiben geschlossen",
+    "diagnostic.shell_walls_meet_open_unnumbered": "Wände mit {wall} mm treffen sich: Die Schale lässt keinen Hohlraum, daher bleibt der Körper massiv und die zum Öffnen gewählten Flächen bleiben geschlossen"
   },
   "ko": {
     "diagnostic.shell_cavity_gone": "{wall} mm 벽 안쪽에서는 공동이 모든 곳에서 모델 분해능보다 얇아집니다. 셸이 공동을 남기지 않으므로 바디는 솔리드로 남습니다",
     "diagnostic.shell_cavity_gone_open": "{wall} mm 벽 안쪽에서는 공동이 모든 곳에서 모델 분해능보다 얇아집니다. 셸이 공동을 남기지 않으므로 바디는 솔리드로 남고 면 {faces}은(는) 닫힌 채로 남습니다",
     "diagnostic.shell_cavity_gone_open_many": "{wall} mm 벽 안쪽에서는 공동이 모든 곳에서 모델 분해능보다 얇아집니다. 셸이 공동을 남기지 않으므로 바디는 솔리드로 남고 면 {faces}은(는) 닫힌 채로 남습니다",
+    "diagnostic.shell_cavity_gone_open_unnumbered": "{wall} mm 벽 안쪽에서는 공동이 모든 곳에서 모델 분해능보다 얇아집니다. 셸이 공동을 남기지 않으므로 바디는 솔리드로 남고 열도록 지정한 면은 닫힌 채로 남습니다",
     "diagnostic.shell_walls_meet": "{wall} mm 벽이 서로 맞닿습니다. 셸이 공동을 남기지 않으므로 바디는 솔리드로 남습니다",
     "diagnostic.shell_walls_meet_open": "{wall} mm 벽이 서로 맞닿습니다. 셸이 공동을 남기지 않으므로 바디는 솔리드로 남고 면 {faces}은(는) 닫힌 채로 남습니다",
-    "diagnostic.shell_walls_meet_open_many": "{wall} mm 벽이 서로 맞닿습니다. 셸이 공동을 남기지 않으므로 바디는 솔리드로 남고 면 {faces}은(는) 닫힌 채로 남습니다"
+    "diagnostic.shell_walls_meet_open_many": "{wall} mm 벽이 서로 맞닿습니다. 셸이 공동을 남기지 않으므로 바디는 솔리드로 남고 면 {faces}은(는) 닫힌 채로 남습니다",
+    "diagnostic.shell_walls_meet_open_unnumbered": "{wall} mm 벽이 서로 맞닿습니다. 셸이 공동을 남기지 않으므로 바디는 솔리드로 남고 열도록 지정한 면은 닫힌 채로 남습니다"
   }
 }

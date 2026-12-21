@@ -7170,7 +7170,7 @@ fn a_shell_whose_walls_meet_says_so_once_as_a_typed_note() {
         state.body("Block").unwrap().body.face_within(Vec3::new(2.0, 30.0, 10.0), 1e-6).unwrap().unwrap()
     };
     let reply = run(&mut s, "solid.shell", json!({"faces": [[2, 30, 10]], "thickness": 2}));
-    let note = solidcraft_doc::kernel::FeatureNote::ShellWallsMeet { wall: 2.0, openings: vec![top] };
+    let note = solidcraft_doc::kernel::FeatureNote::ShellWallsMeet { wall: 2.0, openings: vec![top], unnumbered: false };
     assert_eq!(reply["warning"].as_str(), Some(note.words().as_str()), "{reply}");
     let id = s.doc.features.last().unwrap().id;
     let r = s.model.result(id).unwrap();
