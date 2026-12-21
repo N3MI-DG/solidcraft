@@ -14141,7 +14141,13 @@ mod largest_fit_tests {
     /// the chord 16 (a turn of `2 asin(16 / 2R)`, the pin's law, which gave 159.183646). The
     /// turn is smaller (1.23997 rad against 1.33745), so `q` is nearer the edge, at
     /// (21.765, −24.625) against (20.700, −25.293), and the line `p q` still meets the boss
-    /// before `q` (at 0.497 of the way, 0.436 with the chord).
+    /// before `q` (at 0.497 of the way, 0.436 with the chord). The figure moves 63% where the
+    /// others move a few percent because it is a small difference of two large parts: the fill
+    /// between the plate, the line and the boss (366.07 mm³; 344.44 with the chord) less the
+    /// boss's sliver beyond the line, taken off (106.51; 185.36). The nearer foot cuts the boss
+    /// far less deep. Checked by a second method, a 0.004 mm grid count of the section (fill less
+    /// sliver, 259.56 against 259.69; 159.08 against 159.18 with the chord), and by the shoelace
+    /// of the sampled boundary (259.691201).
     #[test]
     fn a_two_distance_chamfer_whose_line_meets_the_boss_before_its_foot_builds() {
         let plate = kernel::box_solid(Vec3::new(0.0, -10.5, -100.0), Vec3::new(48.5, 0.0, 0.0)).unwrap();
