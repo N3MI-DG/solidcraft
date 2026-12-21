@@ -386,8 +386,11 @@ fn patch_edge_rows(host: &mut impl ToolBody, all: Continuity, own: &mut Vec<Patc
     let orders = patch_orders();
     let levels = levels(&orders);
     let help = continuity_help(levels, None);
-    let rows: Vec<(String, String)> =
-        edges.iter().enumerate().map(|(n, (body, index, _))| (format!("pa_cont_edge_{n}"), format!("{body} · edge {index}"))).collect();
+    let rows: Vec<(String, String)> = edges
+        .iter()
+        .enumerate()
+        .map(|(n, (body, index, _))| (format!("pa_cont_edge_{n}"), format!("{body} · edge {}", solidcraft_values::numbering::shown(*index))))
+        .collect();
     let before: Vec<usize> = edges
         .iter()
         .map(|(body, _, point)| {

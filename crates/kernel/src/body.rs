@@ -2688,7 +2688,11 @@ impl Body {
                 *seen = true;
             }
         }
-        has.iter().enumerate().filter(|(_, seen)| !**seen).map(|(f, _)| format!("face {f}: no triangles")).collect()
+        has.iter()
+            .enumerate()
+            .filter(|(_, seen)| !**seen)
+            .map(|(f, _)| format!("face {}: no triangles", solidcraft_values::numbering::shown(f)))
+            .collect()
     }
 
     /// Faces with no triangles in the display plan.

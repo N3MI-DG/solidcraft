@@ -1303,7 +1303,7 @@ fn export_mesh_sized(b: &solidcraft_kernel::Body, size: f64, options: MeshOption
 /// mesh that falls short of its spec is never written silently. `spec` is the spec it was
 /// meshed to.
 fn mesh_notes(body: &solidcraft_kernel::Body, stats: &solidcraft_kernel::PlanStats, spec: &solidcraft_kernel::MeshSpec) -> Vec<String> {
-    let face = |f| body.face_of_plan(f).map_or_else(|| format!("{f:?}"), |i| i.to_string());
+    let face = |f| body.face_of_plan(f).map_or_else(|| format!("{f:?}"), |i| solidcraft_values::numbering::shown(i).to_string());
     let mut notes = Vec::new();
     for u in &stats.unshaped {
         let limits = if u.limits.is_empty() {
@@ -4070,6 +4070,10 @@ mod tests {
     /// A face left short of the angle is said to be short of it; one whose shaping a bound stopped
     /// after it reached the angle is said to reach it, for information. A mesh with nothing to
     /// report has no notes.
+    ///
+    /// Test change (port, behaviour decision 98, APP-1): a note names the face by its number
+    /// counted from 1: the faces at indices 3 and 5 are "face 4" and "face 6" (main: "face 3",
+    /// "face 5").
     #[test]
     fn notes_say_short_only_for_a_face_under_the_angle() {
         let spec = solidcraft_kernel::MeshSpec::chord(0.01);
@@ -4083,10 +4087,10 @@ mod tests {
         let stats = solidcraft_kernel::PlanStats { unshaped: vec![unshaped(3, 18.5), unshaped(5, 27.25)], ..Default::default() };
         let notes = mesh_notes(&part, &stats, &spec);
         assert_eq!(notes.len(), 2);
-        assert!(notes[0].starts_with("face 3: smallest angle 18.50°, short of the 25° asked"), "{}", notes[0]);
+        assert!(notes[0].starts_with("face 4: smallest angle 18.50°, short of the 25° asked"), "{}", notes[0]);
         assert!(!notes[1].contains("short"), "{}", notes[1]);
         // #31760: it says first that the face reaches the angle, and that the line is information.
-        assert_eq!(notes[1], "face 5: reaches the 25° asked (smallest angle 27.25°); its shaping stopped at a bound (Rounds), for information only");
+        assert_eq!(notes[1], "face 6: reaches the 25° asked (smallest angle 27.25°); its shaping stopped at a bound (Rounds), for information only");
     }
 
     /// The export mesh gives each face its own point at a shared corner, a copy after all of scx's

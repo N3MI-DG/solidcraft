@@ -36,6 +36,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 use solidcraft_feature_fabrication::machinability_body as kernel;
+use solidcraft_values::numbering::shown;
 
 use super::CommandSpec;
 use crate::params::bad;
@@ -214,8 +215,8 @@ fn machinability(s: &mut Session, p: &Value) -> Result<Value> {
                     format!(
                         "a sharp inside corner (radius 0, {} mm long) between faces {} and {} along setup {}: a round cutter leaves a radius there",
                         mm(c.length),
-                        c.faces[0],
-                        c.faces[1],
+                        shown(c.faces[0]),
+                        shown(c.faces[1]),
                         c.setup
                     ),
                 )
@@ -244,7 +245,7 @@ fn machinability(s: &mut Session, p: &Value) -> Result<Value> {
                         format!(
                             "inside radius {} mm on face {} is under the {} mm limit: it needs a cutter of {} mm or smaller",
                             mm(r.radius),
-                            r.face,
+                            shown(r.face),
                             mm(min_radius),
                             mm(2.0 * r.radius)
                         ),
@@ -262,7 +263,7 @@ fn machinability(s: &mut Session, p: &Value) -> Result<Value> {
                         format!(
                             "inside radius {} mm on face {} is {} mm deep: {} times its diameter, over the limit of {}",
                             mm(r.radius),
-                            r.face,
+                            shown(r.face),
                             mm(r.depth),
                             mm(ratio),
                             mm(max_ld)
@@ -280,7 +281,7 @@ fn machinability(s: &mut Session, p: &Value) -> Result<Value> {
                         format!(
                             "inside radius {} mm on face {} needs a cutter of {} mm or smaller: the smallest in the shop is {} mm",
                             mm(r.radius),
-                            r.face,
+                            shown(r.face),
                             mm(2.0 * r.radius),
                             mm(smallest)
                         ),
@@ -295,7 +296,7 @@ fn machinability(s: &mut Session, p: &Value) -> Result<Value> {
                     IssueKind::Undercut,
                     Severity::Error,
                     u.at,
-                    format!("face {} is reached from none of the {} setups", u.face, found.setups.len()),
+                    format!("face {} is reached from none of the {} setups", shown(u.face), found.setups.len()),
                 )
             });
         }
@@ -310,8 +311,8 @@ fn machinability(s: &mut Session, p: &Value) -> Result<Value> {
                     w.at,
                     format!(
                         "the wall between faces {} and {} is {} mm thick, under the {} mm limit",
-                        w.faces[0],
-                        w.faces[1],
+                        shown(w.faces[0]),
+                        shown(w.faces[1]),
                         mm(w.thickness),
                         mm(min_wall)
                     ),
@@ -333,8 +334,8 @@ fn machinability(s: &mut Session, p: &Value) -> Result<Value> {
                             g.at,
                             format!(
                                 "the gap between faces {} and {} along setup {} is {} mm wide: it needs a cutter of {} mm or smaller, and the smallest in the shop is {} mm",
-                                g.faces[0],
-                                g.faces[1],
+                                shown(g.faces[0]),
+                                shown(g.faces[1]),
                                 g.setup,
                                 mm(g.width),
                                 mm(g.width),
@@ -360,8 +361,8 @@ fn machinability(s: &mut Session, p: &Value) -> Result<Value> {
                             g.at,
                             format!(
                                 "the gap between faces {} and {} along setup {} is {} mm wide, under the {} mm limit (twice the minimum inside radius): it needs a cutter of {} mm or smaller",
-                                g.faces[0],
-                                g.faces[1],
+                                shown(g.faces[0]),
+                                shown(g.faces[1]),
                                 g.setup,
                                 mm(g.width),
                                 mm(gap_limit),

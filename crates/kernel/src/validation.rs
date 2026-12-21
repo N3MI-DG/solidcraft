@@ -313,7 +313,8 @@ thread_local! {
 pub enum FeatureNote {
     /// A face a draft of 0° stood upright (scx PF5888).
     DraftStraightened {
-        /// The face, by its index in the drafted body's face order (`None` where it is not
+        /// The face, by its index (from 0; the words count from 1, decision 98) in the drafted
+        /// body's face order (`None` where it is not
         /// known).
         face: Option<usize>,
         /// The draft it had, radians, signed: positive where its outward normal leaned toward
@@ -328,7 +329,8 @@ pub enum FeatureNote {
     ShellWallsMeet {
         /// The wall asked, millimetres.
         wall: f64,
-        /// The faces asked open that stay closed, by index in the shelled body's face order,
+        /// The faces asked open that stay closed, by index (from 0; the words count from 1,
+        /// decision 98) in the shelled body's face order,
         /// ascending: none for a closed shell.
         openings: Vec<usize>,
         /// A face asked open that stays closed has no index in the shelled body (scx named a
@@ -342,7 +344,8 @@ pub enum FeatureNote {
     ShellCavityGone {
         /// The wall asked, millimetres.
         wall: f64,
-        /// The faces asked open that stay closed, by index in the shelled body's face order,
+        /// The faces asked open that stay closed, by index (from 0; the words count from 1,
+        /// decision 98) in the shelled body's face order,
         /// ascending: none for a closed shell.
         openings: Vec<usize>,
         /// A face asked open that stays closed has no index in the shelled body (scx named a
@@ -375,21 +378,23 @@ impl FeatureNote {
     }
 
     /// The values of the key's placeholders, by name: numbers written as the English words
-    /// write them (a tilt keeps its sign and enough digits, [`signed_degrees`]).
+    /// write them (a tilt keeps its sign and enough digits, [`signed_degrees`]); a face by its
+    /// number counted from 1 (behaviour decision 98), where the note's data keeps its index from 0.
     #[must_use]
     pub fn args(&self) -> Vec<(&'static str, String)> {
         match self {
             &Self::DraftStraightened { face, tilt, named } => {
                 let mut out = vec![("tilt", signed_degrees(tilt * (180.0 / std::f64::consts::PI)))];
                 if let (true, Some(face)) = (named, face) {
-                    out.push(("face", face.to_string()));
+                    out.push(("face", solidcraft_values::numbering::shown(face).to_string()));
                 }
                 out
             }
             Self::ShellWallsMeet { wall, openings, unnumbered } | Self::ShellCavityGone { wall, openings, unnumbered } => {
                 let mut out = vec![("wall", crate::blend::trimmed_mm(*wall))];
                 if !openings.is_empty() && !unnumbered {
-                    out.push(("faces", openings.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")));
+                    let shown = openings.iter().map(|&i| solidcraft_values::numbering::shown(i).to_string());
+                    out.push(("faces", shown.collect::<Vec<_>>().join(", ")));
                 }
                 out
             }

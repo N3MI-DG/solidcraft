@@ -4682,6 +4682,34 @@ fn a_line_of_text_cuts_into_a_block_at_any_depth() {
     assert!(shallow > 0.85 * area && shallow < area, "{shallow} mm² taken out, the letters are {area} mm²");
 }
 
+/// Behaviour decision 98 (APP-1), as commands and the CLI say it: the reply's warning names the
+/// face asked open by its number counted from 1, checked on the input body. A 4 mm cube shelled
+/// 2 mm meets its walls whichever face is opened; opened at the face with index 0 (found by the
+/// pick on the cube) it says "face 1 stays closed", at the face with index 4 "face 5 ...". The
+/// feature's typed note keeps the index.
+#[test]
+fn a_shell_warning_numbers_the_face_asked_open_from_one() {
+    let centres = [[2.0, 2.0, 0.0], [2.0, 2.0, 4.0], [0.0, 2.0, 2.0], [4.0, 2.0, 2.0], [2.0, 0.0, 2.0], [2.0, 4.0, 2.0]];
+    for index in [0, 4] {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length": 4, "width": 4, "height": 4, "corner": [0, 0, 0], "body_name": "Cube"}));
+        let at = {
+            let state = s.model.state();
+            let cube = &state.body("Cube").unwrap().body;
+            centres.iter().copied().find(|c| cube.face_within(Vec3::new(c[0], c[1], c[2]), 1e-6).unwrap() == Some(index)).unwrap()
+        };
+        let reply = run(&mut s, "solid.shell", json!({"faces": [at], "thickness": 2}));
+        assert_eq!(
+            reply["warning"].as_str(),
+            Some(format!("Walls of 2 mm meet: the shell leaves no cavity, so the body stays solid and face {} stays closed", index + 1).as_str()),
+            "{reply}"
+        );
+        let id = s.doc.features.last().unwrap().id;
+        let note = solidcraft_doc::kernel::FeatureNote::ShellWallsMeet { wall: 2.0, openings: vec![index], unnumbered: false };
+        assert_eq!(s.model.result(id).unwrap().typed_notes.as_deref(), Some(&vec![note]));
+    }
+}
+
 /// APP-4, behaviour decision 100: a fillet whose pick is on the round of a fillet that failed
 /// says so, naming that fillet, instead of asking for the edge to be picked again: the pick is
 /// the user's and is kept, and once the fillet before it builds again it finds its edge. A 20 mm

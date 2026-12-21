@@ -1227,6 +1227,10 @@ fn narrow_block_and_top() -> (Body, usize) {
 /// two long walls, 2 mm each, meet across the 4 mm width, so the cavity is flat, a set of no
 /// volume: the block stays solid, 4 * 60 * 10 = 2400 mm³, and the shell says so once, as typed
 /// data (decision 95): the walls meet, the 2 mm wall, the top (the face asked open) closed.
+///
+/// Test change (port, behaviour decision 98, APP-1): the words and the `faces` argument name the
+/// top by its number counted from 1, `top + 1` (PF6010's first version said its index, `top`);
+/// the note's data keeps the index.
 #[test]
 fn a_shell_whose_walls_meet_leaves_the_body_solid_and_says_so() {
     let (b, top) = narrow_block_and_top();
@@ -1235,8 +1239,11 @@ fn a_shell_whose_walls_meet_leaves_the_body_solid_and_says_so() {
     let notes = take_feature_notes();
     assert_eq!(notes, vec![FeatureNote::ShellWallsMeet { wall: 2.0, openings: vec![top], unnumbered: false }]);
     assert_eq!(notes[0].key(), "diagnostic.shell_walls_meet_open");
-    assert_eq!(notes[0].args(), vec![("wall", "2".to_owned()), ("faces", top.to_string())]);
-    assert_eq!(notes[0].words(), format!("Walls of 2 mm meet: the shell leaves no cavity, so the body stays solid and face {top} stays closed"));
+    assert_eq!(notes[0].args(), vec![("wall", "2".to_owned()), ("faces", (top + 1).to_string())]);
+    assert_eq!(
+        notes[0].words(),
+        format!("Walls of 2 mm meet: the shell leaves no cavity, so the body stays solid and face {} stays closed", top + 1)
+    );
     // Said once, as data: no English notice besides.
     assert!(take_feature_notices().is_empty());
     let m = measure(&s).unwrap();
@@ -1318,6 +1325,38 @@ fn a_shell_wall_a_little_thicker_than_the_room_is_refused_by_name() {
     let s = shell(&b, &[Vec3::new(2.0, 30.0, 10.0)], offered).unwrap_or_else(|e| panic!("{e}"));
     let want = 2400.0 - (4.0 - 2.0 * offered) * (60.0 - 2.0 * offered) * (10.0 - offered);
     assert!(rel(measure(&s).unwrap().volume, want) < 1e-9, "{} vs {want}", measure(&s).unwrap().volume);
+}
+
+/// Behaviour decision 98 (APP-1): every message names a face of the input body by its number
+/// counted from 1, through one helper: the draft's and the offset's refusals say face 1 for the
+/// face at index 0 and face k + 1 for index k, and "a face" for one the body does not hold; the
+/// shell note's words and its `faces` argument say the same numbers while its data keeps the
+/// indices. Checked on a 4 mm cube shelled 2 mm (its walls meet whichever face is opened), opened
+/// at the face with index 0 and at the face with index 3, each found by its pick on the cube.
+#[test]
+fn messages_number_the_faces_of_the_input_body_from_one() {
+    let cube = box_solid(Vec3::ZERO, Vec3::new(4.0, 4.0, 4.0)).unwrap();
+    let centres = [
+        Vec3::new(2.0, 2.0, 0.0),
+        Vec3::new(2.0, 2.0, 4.0),
+        Vec3::new(0.0, 2.0, 2.0),
+        Vec3::new(4.0, 2.0, 2.0),
+        Vec3::new(2.0, 0.0, 2.0),
+        Vec3::new(2.0, 4.0, 2.0),
+    ];
+    for index in [0, 3] {
+        let at = centres.iter().copied().find(|c| cube.face_within(*c, 1e-6).unwrap() == Some(index)).unwrap();
+        let named = crate::offset_backend::face_named(Some(&cube), cube.face_id(index).unwrap());
+        assert_eq!(named, format!("face {}", index + 1));
+        let _ = (take_feature_notices(), take_feature_notes());
+        shell(&cube, &[at], 2.0).unwrap_or_else(|e| panic!("{e}"));
+        let notes = take_feature_notes();
+        assert_eq!(notes, vec![FeatureNote::ShellWallsMeet { wall: 2.0, openings: vec![index], unnumbered: false }]);
+        assert_eq!(notes[0].args(), vec![("wall", "2".to_owned()), ("faces", (index + 1).to_string())]);
+        assert!(notes[0].words().ends_with(&format!("face {} stays closed", index + 1)), "{}", notes[0].words());
+    }
+    assert_eq!(crate::offset_backend::face_named(Some(&cube), scx_brep::FaceId::from_raw(1_000_000)), "a face");
+    assert_eq!(crate::offset_backend::face_named(None, cube.face_id(0).unwrap()), "a face");
 }
 
 /// Whether scx shells `b` open at `open` with a wall of `t` and keeps a cavity: what a thinner

@@ -3859,6 +3859,10 @@ fn point_to_point_copies_to_each_to_point() {
 
 /// #24384: three clicks on one face are three To points, and the list shows each as its own row,
 /// told apart by where it is; taking one row out leaves the other two.
+///
+/// Test change (port, behaviour decision 98, APP-1): main's row read "Body1 · face 0 · ..." for the
+/// pick on face index 0. A row names the face by its number counted from 1, as Select Other's
+/// "Face 1" does for the same face, so the face at index 0 is "face 1"; the pick's data keeps index 0.
 #[test]
 fn the_to_list_shows_each_point_picked_on_one_face() {
     let mut s = solidcraft_engine_app::session();
@@ -3876,7 +3880,7 @@ fn the_to_list_shows_each_point_picked_on_one_face() {
     assert_eq!(rows, vec![on_face(5.0, 5.0), on_face(10.0, 5.0), on_face(15.0, 15.0)], "a row for each point, not one for the face");
     let names = app.preferences.origin_plane_names;
     let labels: Vec<String> = rows.iter().map(|r| crate::dialogs::selection_label(&app.session, names, &d, &d.inputs[2], r)).collect();
-    assert_eq!(labels[1], "Body1 · face 0 · (10.00, 5.00, 20.00) mm", "a row says where its point is");
+    assert_eq!(labels[1], "Body1 · face 1 · (10.00, 5.00, 20.00) mm", "a row says where its point is");
     assert!(labels[0] != labels[1] && labels[1] != labels[2], "the rows can be told apart: {labels:?}");
     d.remove_listed(&app.session, 2, 1, &rows[1]);
     assert_eq!(d.inputs[2].items, vec![on_face(5.0, 5.0), on_face(15.0, 15.0)], "only that row's point goes");

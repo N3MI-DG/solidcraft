@@ -1865,7 +1865,7 @@ fn off_edge_warning(picks: &[solidcraft_doc::BlendPick]) -> Option<String> {
         .iter()
         .filter_map(|p| {
             let d = p.distance.filter(|d| *d > (p.size * 2e-3).max(1e-3))?;
-            let edge = if p.edge.is_empty() { format!("edge {}", p.index) } else { format!("`{}`", p.edge) };
+            let edge = if p.edge.is_empty() { format!("edge {}", solidcraft_values::numbering::shown(p.index)) } else { format!("`{}`", p.edge) };
             Some(format!(
                 "[{}, {}, {}] is {} mm from the edge it took, {edge} of `{}`",
                 coord(p.pick.x),

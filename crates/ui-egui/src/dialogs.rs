@@ -5908,15 +5908,17 @@ pub(crate) fn selection_label(s: &Session, names: crate::prefs::OriginPlaneNames
         }
         Sel::Plane { name, .. } => names.label(name).to_string(),
         Sel::Axis { name, .. } | Sel::ConstructionPoint { name, .. } | Sel::Body { name } | Sel::JointOrigin { name } => name.clone(),
-        Sel::Face { body, index, .. } if axis => format!("{body} · face {index} axis"),
+        Sel::Face { body, index, .. } if axis => format!("{body} · face {} axis", solidcraft_values::numbering::shown(*index)),
         // Points picked on one face are told apart by where they are (#24384).
-        Sel::Face { body, index, point } if inp.places => format!("{body} · face {index} · {}", crate::snap_wake::label(*point)),
-        Sel::Face { body, index, .. } => format!("{body} · face {index}"),
+        Sel::Face { body, index, point } if inp.places => {
+            format!("{body} · face {} · {}", solidcraft_values::numbering::shown(*index), crate::snap_wake::label(*point))
+        }
+        Sel::Face { body, index, .. } => format!("{body} · face {}", solidcraft_values::numbering::shown(*index)),
         Sel::Edge { body, .. } if axis => format!("{body} · circle axis"),
         Sel::Edge { body, index, .. } if d.edge_is_centre(inp) && edge_circle(s, body, *index).is_some() => {
             format!("{body} · circle centre")
         }
-        Sel::Edge { body, index, .. } => format!("{body} · edge {index}"),
+        Sel::Edge { body, index, .. } => format!("{body} · edge {}", solidcraft_values::numbering::shown(*index)),
         // A point of the model: a vertex, a snapped centre or middle, or the centre a round edge
         // stands for. Where it is tells two picks on one body apart.
         Sel::Vertex { body, point } if !body.is_empty() => format!("{body} · {}", crate::snap_wake::label(*point)),

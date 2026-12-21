@@ -323,6 +323,10 @@ mod tests {
     /// Rows 2, 3 and 14: at 45° and 135° each leg grows or shrinks by d cot(θ/2); at 45° moved
     /// in by 20, leg a is 1.7157 long; by 21 it would vanish: the faces move apart, as 0.65.0
     /// moves them, with a note naming it.
+    ///
+    /// Test change (port, behaviour decision 98, APP-1): the note names the faces and edges by
+    /// their numbers counted from 1 (face index i is "face {i + 1}"); main's words gave the
+    /// indices from 0. The note's data (faces, face, edge) keeps the indices.
     #[test]
     fn extended_corners_extend_and_trim_at_other_angles_and_keep_a_vanishing_face_apart() {
         let cot = |deg: f64| 1.0 / (deg.to_radians() / 2.0).det_tan();
@@ -341,7 +345,7 @@ mod tests {
         assert_eq!(notes.len(), 1, "{notes:?}");
         assert_eq!(
             notes.first().map(ToString::to_string).as_deref(),
-            Some(format!("faces 0, 1 kept apart: joined, nothing of face {leg_a}'s offset would be left").as_str())
+            Some(format!("faces 1, 2 kept apart: joined, nothing of face {}'s offset would be left", leg_a + 1).as_str())
         );
     }
 
@@ -421,6 +425,10 @@ mod tests {
     /// 20 high sides to nothing, which the joined construction cannot close (a mitre line
     /// collapses): the faces move apart, as corners "apart" moves them, and the note says so,
     /// naming the faces and what the construction found. Never a refusal apart does not make.
+    ///
+    /// Test change (port, behaviour decision 98, APP-1): the note names the faces and edges by
+    /// their numbers counted from 1 (face index i is "face {i + 1}"); main's words gave the
+    /// indices from 0. The note's data (faces, face, edge) keeps the indices.
     #[test]
     fn extended_corners_that_cannot_close_move_the_faces_apart_saying_so() {
         let b = box_solid(Vec3::ZERO, Vec3::new(100.0, 60.0, 20.0)).unwrap();
@@ -438,7 +446,7 @@ mod tests {
         assert_eq!(
             note.to_string(),
             format!(
-                "faces 0, 1, 2, 3, 4, 5 kept apart: the joined offset could not be closed: a face closes to nothing there (in the raw offset surface (S2): {}, {cause})",
+                "faces 1, 2, 3, 4, 5, 6 kept apart: the joined offset could not be closed: a face closes to nothing there (in the raw offset surface (S2): {}, {cause})",
                 note.defect
             )
         );
@@ -449,6 +457,10 @@ mod tests {
     /// the two 40 × 50 and 40 × 80 faces each moved 5 along its own normal (5200 mm², 8
     /// edges), with one note naming the edge they share (either leg may be the turned one), and
     /// no option the window lacks.
+    ///
+    /// Test change (port, behaviour decision 98, APP-1): the note names the faces and edges by
+    /// their numbers counted from 1 (face index i is "face {i + 1}"); main's words gave the
+    /// indices from 0. The note's data (faces, face, edge) keeps the indices.
     #[test]
     fn extended_corners_keep_faces_facing_different_ways_apart_saying_so() {
         let l = l_sheet(90.0);
@@ -464,8 +476,9 @@ mod tests {
         assert_eq!(
             note.to_string(),
             format!(
-                "faces 0, 1 kept apart: the faces either side of edge {shared} face different ways, so their offsets cannot be joined \
-                 there; Reverse Normal on one of them joins them"
+                "faces 1, 2 kept apart: the faces either side of edge {} face different ways, so their offsets cannot be joined \
+                 there; Reverse Normal on one of them joins them",
+                shared + 1
             )
         );
     }
