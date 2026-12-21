@@ -167,6 +167,7 @@ crates/io/src/glb_tests.rs::a_body_displayed_with_a_face_left_out_is_refused_not
 crates/io/src/lib.rs::notes_say_short_only_for_a_face_under_the_angle D98 the notes read "face 3", "face 5" for face indices 3 and 5
 crates/kernel-api/src/modelling.rs::a_recognised_kept_apart_note_keeps_its_defect_cause_and_context D98 the notes named faces and edges by their indices from 0 ("faces 0, 1", "edge 4 of face 1")
 crates/kernel-api/src/modelling.rs::kept_apart_notes_for_faces_that_cannot_be_joined_say_why D98 the notes named faces and edges by their indices from 0 ("faces 0, 1, 2", "edge 3")
+crates/kernel/src/blend.rs::a_blend_runs_into_a_cylinder_at_its_end D102+PF6133 the blend ends square on the tangent end plane with a cap face (two faces, removed = section x 8), not running on under the wall
 crates/kernel/src/blend.rs::a_carried_on_two_distance_chamfer_has_its_first_distance_along_the_normal_asked D99+PF5783 the distance on the boss was its chord, not round its circle
 crates/kernel/src/blend.rs::a_concave_chamfer_is_whole_where_it_stands_over_the_boss D99+PF5783 one face from the edge alone, not two
 crates/kernel/src/blend.rs::a_concave_chamfer_just_past_its_face_builds D99+PF5783 the foot on the boss was the chord d, not d round its circle

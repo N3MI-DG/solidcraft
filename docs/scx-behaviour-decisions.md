@@ -805,3 +805,12 @@ Each entry says:
 - **Decided:** APP-3, round 37 (2026-12-21), app-side. Number taken by this branch; to be confirmed by the coordinator.
 - **Tests:** doc `profile_refs::tests::regions_an_offset_cut_follow_the_region_they_merge_into_once_its_lines_are_construction` (plain values: 9 regions, 5 picked, 4 fallback notes and one gone note, merged region; exact pick still refused); engine `cmd::sketch_modify::tests::a_loft_follows_its_regions_merged_when_the_offset_cutting_them_turns_construction` (the loft equals the 4-arc section's loft, built fresh, to 1e-9; the split section's loft differs, PF6127).
 - **Status:** branch `app-r37`.
+
+### 102. A round or chamfer whose edge runs into a cylinder wall tangent to its end plane ends square on that plane, with a cap (scx PF6133)
+- **Before:** where a blended edge ends in a cylinder wall that is tangent to the plane square to the edge at its end (a box's bottom edge running into a cylinder joined across its side, the wall meeting the edge's end square), the section ran on a little past that plane, under the wall, onto the cylinder carried on inside the body (the pin's and main's build, #646); the body gained one face.
+- **Now:** the round or chamfer ends square on the end plane with a flat cap face there, so the body gains two faces (the blend and its cap), and the material taken is exactly the section times the edge's length.
+- **Why:** scx builds it so since PF6133 (scx docs/12 `pin-round-end-follows-nose-cylinder`); the end is closed form and the blend stays within the edge's length. The coordinator ruled the port's red test a test expectation, not an scx bug (2026-12-21, PF6295).
+- **Example (closed form):** a 40 x 40 x 20 box with a cylinder of radius 12 about x = 40, y = 20 joined across its side: the bottom edge (40, 0..8, 0) ends in the wall at y = 8. A round of 0.5 takes (1 - π/4) · 0.25 · 8 = 0.429204 mm³ and a chamfer of 0.5 takes 0.125 · 8 = 1 mm³, both to 1e-7; each adds two faces.
+- **Decided:** the coordinator, 2026-12-21 (PF6295), on scx PF6133. Number 102 taken by this branch (101 is the highest on r37); to be confirmed by the coordinator.
+- **Tests (Test change):** kernel `blend::tests::a_blend_runs_into_a_cylinder_at_its_end`.
+- **Status:** branch `pf6295-blend-cap`.
