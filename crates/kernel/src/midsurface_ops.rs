@@ -72,6 +72,13 @@ pub fn near(coincidence: f64, reach: f64) -> Result<Near> {
     Ok(Near::new(Length::from_mm(coincidence), Length::from_mm(reach))?)
 }
 
+/// `body`'s zone tolerance (1e-5 mm at everyday sizes) held over its size: how near a side of a
+/// sheet lies to a line to be on it already, as main's joints read it (solidcore's zone).
+pub fn zone_near(body: &crate::Body) -> Result<Near> {
+    let zone = body.scx().map_err(|e| fail(&e.to_string()))?.resolution().zone();
+    Ok(Near::new(zone, Length::from_mm(body.size()))?)
+}
+
 fn p3(a: [f64; 3]) -> Point3 {
     Point3::new(a[0], a[1], a[2])
 }
