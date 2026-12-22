@@ -90,11 +90,21 @@ pub fn of_scx(b: &scx_brep::Brep, ids: &crate::scx::Ids) -> Topology {
         material_regions: b.lumps().count(),
         shells: shells.len(),
         // A void shell whose every face has material behind it is the far side of a solid's
-        // shell (the outside region's, or a cavity's): only the material side counts.
+        // shell (the outside region's, or a cavity's): only the material side counts. An open
+        // sheet has one shell on both sides. A closed sheet (no material on either side) has a
+        // void shell on each side of its one set of faces and counts once, by its inner side, as
+        // main's record holds it (#31037): the side not in the outside region or, inside another
+        // closed sheet, the later of the two.
         face_shells: shells
             .iter()
             .filter(|s| {
-                s.faces().next().is_some() && (s.region().is_solid() || s.faces().any(|(f, side)| !f.shell(side.other()).region().is_solid()))
+                s.faces().next().is_some()
+                    && (s.region().is_solid()
+                        || s.faces().any(|(f, side)| {
+                            let far = f.shell(side.other());
+                            let inner = || !s.region().is_outside() && (far.region().is_outside() || far.id() < s.id());
+                            !far.region().is_solid() && (far.id() == s.id() || inner())
+                        }))
             })
             .count(),
     }
