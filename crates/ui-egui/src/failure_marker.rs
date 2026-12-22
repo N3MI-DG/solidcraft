@@ -230,16 +230,17 @@ fn paint(painter: &egui::Painter, proj: &Proj, location: &FailureLocation, colou
     }
     if let Some(p) = location.point.and_then(|p| proj.to_screen(v3(p))) {
         let width = if warning { 2.5 } else { 2.0 };
-        let cross = |stroke: Stroke, dot: f32| {
+        // The upright cross in its ring.
+        let mark = |stroke: Stroke, dot: f32| {
             painter.circle_filled(p, dot, stroke.color);
             painter.circle_stroke(p, CROSS * 0.8, stroke);
             painter.line_segment([p - vec2(CROSS, 0.0), p + vec2(CROSS, 0.0)], stroke);
             painter.line_segment([p - vec2(0.0, CROSS), p + vec2(0.0, CROSS)], stroke);
         };
         if let Some(rim) = rim {
-            cross(Stroke::new(width + 2.0 * RIM, rim), 3.0 + RIM);
+            mark(Stroke::new(width + 2.0 * RIM, rim), 3.0 + RIM);
         }
-        cross(Stroke::new(width, colour), 3.0);
+        mark(Stroke::new(width, colour), 3.0);
     }
 }
 
