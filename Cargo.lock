@@ -6184,6 +6184,7 @@ version = "0.1.0"
 dependencies = [
  "scx-num",
  "scx-planar",
+ "scx-profile",
 ]
 
 [[package]]
@@ -6404,6 +6405,7 @@ dependencies = [
  "scx-nurbs",
  "scx-nurbs-surface",
  "scx-planar",
+ "scx-profile",
  "scx-stitch",
  "scx-surface",
 ]

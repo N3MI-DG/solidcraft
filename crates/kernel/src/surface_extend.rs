@@ -40,7 +40,7 @@ use scx_curve::Curve;
 use scx_num::units::Length;
 use scx_num::vector3d::Point3;
 use scx_surface::Surface;
-use scx_surface::ruled_strip::{Reach, far_tolerance, ruling_angle};
+use scx_surface::ruled_strip::{Reach, Refused, far_tolerance, ruling_angle};
 use solidcraft_values::Vec3;
 
 use crate::body::Body;
@@ -417,7 +417,7 @@ fn up_to(body: &Body, picked: &[(usize, usize)], tool: &SplitTool, mode: ExtendM
         }
         Ok(Some(crate::record::after(cut, &long, &counts)))
     };
-    match scx_surface::ruled_strip::up_to_target(reach, attempt, too_long)? {
+    match scx_surface::ruled_strip::up_to_target(reach, reach, attempt, read_as(too_long))? {
         Reach::Cut(cut) => Ok(cut),
         Reach::Missed => Err(KernelError::Invalid("part of the extension never reaches the face it extends up to".into())),
         Reach::Folded => {
@@ -448,6 +448,13 @@ fn reach_of(body: &Body, at: &[Vec3], target: &Body) -> Result<f64> {
 /// ([`crate::surface_trim::stop_extension`]).
 fn never_meets(e: &KernelError) -> bool {
     matches!(e, KernelError::Invalid(m) if m.contains("never meets the body"))
+}
+
+/// How a failure moves the search for an extension's length
+/// ([`scx_surface::ruled_strip::up_to_target`]): one `long` names is shortened, any other is not a
+/// matter of length.
+fn read_as(long: impl Fn(&KernelError) -> bool) -> impl Fn(&KernelError) -> Refused {
+    move |e| if long(e) { Refused::TooLong { largest: None } } else { Refused::Other }
 }
 
 /// Whether scx refuses an extension as too long to build (the pin's `too_long`): a trimmed edge
@@ -510,7 +517,8 @@ fn up_to_body(body: &Body, at: &[Vec3], picked: &[(usize, usize)], target: &Body
             Err(e) => Err(e),
         }
     };
-    let found = scx_surface::ruled_strip::up_to_target(reach_of(body, at, target)?, attempt, too_long);
+    let reach = reach_of(body, at, target)?;
+    let found = scx_surface::ruled_strip::up_to_target(reach, reach, attempt, read_as(too_long));
     match &found {
         Ok(Reach::Cut(_)) => {}
         Err(e) if halts(e) => {}
@@ -976,7 +984,7 @@ fn law_up_to_tools(body: &Body, at: &[Vec3], edges: &BTreeSet<usize>, angle: f64
         Ok(Some(cut))
     };
     let folded = || KernelError::Invalid("the strip would fold over itself before it reaches the face it extends up to: use a smaller angle".into());
-    let cut = match scx_surface::ruled_strip::up_to_target(reach, attempt, folds)? {
+    let cut = match scx_surface::ruled_strip::up_to_target(reach, reach, attempt, read_as(folds))? {
         Reach::Cut(cut) => cut,
         Reach::Missed => return Err(missed()),
         Reach::Folded => return Err(folded()),
@@ -1019,7 +1027,7 @@ fn law_up_to_body(body: &Body, at: &[Vec3], edges: &BTreeSet<usize>, angle: f64,
             Err(e) => Err(noted(&mut refused, e, true)),
         }
     };
-    let found = scx_surface::ruled_strip::up_to_target(reach, attempt, folds)?;
+    let found = scx_surface::ruled_strip::up_to_target(reach, reach, attempt, read_as(folds))?;
     // Missed, or folded past a strip the body missed in part, the stop refusing none.
     let short = matches!(found, Reach::Missed | Reach::Folded) && refused.is_none();
     match (reached_body(found, refused), longest_missed) {

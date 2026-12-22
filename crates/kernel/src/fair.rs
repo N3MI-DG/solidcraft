@@ -43,6 +43,7 @@
 //! control point that does not change the geometry at all — is reported as an error and the
 //! geometry is left alone.
 
+use scx_brep::op::Outcome as _;
 use scx_num::error::ErrorKind;
 use solidcraft_geom::Grid;
 use solidcraft_geom::bspline::{HPoint, MAX_SPLINE_DEGREE, NurbsSurface, Side, SplineError, check_knots, local_basis};
@@ -831,8 +832,8 @@ pub fn fair_faces(body: &Body, faces: &[usize], opts: &FairOptions) -> Result<(B
         movement: r.movement,
         energy_trace: r.energy_trace,
     };
-    let changes = done.featured.changes;
-    let made = done.featured.body.into_body();
+    let changes = done.body.changes().into_owned();
+    let made = done.body.into_body();
     Ok((crate::scx::ops::blend::held_result(body, made, &changes)?, report))
 }
 
