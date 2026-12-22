@@ -38,4 +38,5 @@
 # c26 (4ea5c83307): the ledger commit after the merge 7ae7012384; main's own new app geometry is main's; the
 # port's copies of main's cad-geom axis_geom and box pose, and its projection folds and straight sweep path,
 # are named in the base moves.
-f62eda55cc
+# c27 (6fc7c8262c): the ledger commit after the merge 713724c517; its two new sites are main's own.
+a6cdae0573
