@@ -729,8 +729,7 @@ fn begin_tracing(app: &SolveApp, ctx: &egui::Context, panel: &crate::browser::Ca
     let scratch = app.session.scratch_as_shown();
     let (tx, rx) = mpsc::channel();
     let ctx = ctx.clone();
-    std::thread::Builder::new()
-        .name("canvas-trace".into())
+    solidcraft_engine::kernel::kernel_thread("canvas-trace")
         .spawn(move || {
             let result = scratch.compute_commands(&[("canvas.to_sketch".into(), params)], None).map_err(|error| error.to_string());
             let _ = tx.send(result);

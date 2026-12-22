@@ -9,6 +9,7 @@ description: "Use when a SolidCraft change is slow, blocks the window, runs long
 - Work that can take long (a feature computation, a save, a file load, reading a picture) runs beside the window and is applied when done. Existing examples: `crates/ui-egui/src/save_job.rs`, `crates/ui-egui/src/file_load.rs`, and the agent path in `docs/control-protocol.md` ("Slow commands and the window").
 - With the preference "Keep the window responsive while agents run commands" (`agent_off_thread`) on, a design change that takes longer than about 150 ms is evaluated ahead on a copy of the design, then run for real reusing that result. A person's edit made meanwhile goes first; Stop drops the computation and nothing is applied. Keep that contract when you add a long-running command.
 - `file.export` and `file.save_mesh` change nothing in the design: they run on a copy and nothing waits behind them.
+- A thread that can run kernel work (evaluate, preview, check, mesh, measure, name, save bodies, STEP) starts with `kernel_thread(name)` (8 MiB; Rust's default 2 MiB overflows and ends the app): `cargo xtask kernel-stacks`.
 - Test it: `crates/ui-egui/src/apply_off_thread_tests.rs` drives a long feature through the harness; never depend on wall-clock timing in a test.
 
 ## Measure before you claim a speed-up

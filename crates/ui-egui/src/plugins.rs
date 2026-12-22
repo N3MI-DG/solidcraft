@@ -670,8 +670,7 @@ fn spawn_package(
         }
         let subject = job_subject(command, &params);
         let (send, done) = std::sync::mpsc::channel();
-        std::thread::Builder::new()
-            .name("plugin-package".into())
+        solidcraft_engine::kernel::kernel_thread("plugin-package")
             .spawn(move || {
                 let reply = solidcraft_engine::io::vfs::scoped(scope, || {
                     copy.execute(command, &params).map(|reply| (reply, copy.plugin_state)).map_err(|e| e.to_string())

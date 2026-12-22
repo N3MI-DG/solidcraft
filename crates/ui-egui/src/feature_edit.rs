@@ -110,7 +110,7 @@ impl SolveApp {
         };
         let (tx, done) = std::sync::mpsc::channel();
         #[cfg(not(target_arch = "wasm32"))]
-        if let Err(error) = std::thread::Builder::new().name("feature edit".into()).spawn(move || {
+        if let Err(error) = solidcraft_engine::kernel::kernel_thread("feature edit").spawn(move || {
             let _ = tx.send(compute());
         }) {
             self.set_status(format!("could not prepare feature editor: {error}"), true);

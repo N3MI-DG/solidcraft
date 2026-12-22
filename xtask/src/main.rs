@@ -26,6 +26,7 @@ mod kernel_compare;
 mod kernel_corpus;
 mod kernel_ladder;
 mod kernel_perf;
+mod kernel_stacks;
 mod kernel_stub;
 mod known_failing;
 mod layers;
@@ -221,6 +222,11 @@ commands:
                   keeps that point as data (`with_site`, kernel::failure::location) so the view
                   marks it; xtask/failure-locations.txt lists the functions whose points are no
                   failure's place (the list only shrinks)
+  kernel-stacks   check that a thread that can run kernel work starts with the kernel's 8 MiB
+                  stack (`kernel_thread`, or a `.stack_size` of its own), not Rust's 2 MiB: in the
+                  crates that reach the kernel, fails on a thread started on the default stack
+                  that xtask/kernel-stacks.txt does not list as doing no kernel work (the list
+                  only shrinks)
   mesh-decisions  check that model decisions in crates/doc, crates/engine and crates/kernel use exact
                   geometry: fails on a function outside display, export, previews and mesh bodies
                   that uses a mesh and xtask/mesh-decisions/ does not list, and on a listed one
@@ -362,6 +368,7 @@ fn main() -> ExitCode {
         Some("skills") => skills::run(&root()),
         Some("mesh-decisions") => mesh_decisions::run(&root()),
         Some("failure-locations") => failure_locations::run(&root()),
+        Some("kernel-stacks") => kernel_stacks::run(&root()),
         Some("kernel-stub") => kernel_stub::run(&root()),
         Some("app-geometry") => app_geometry::run(&root(), &rest),
         Some("math-api") => math_api::run(&root(), &rest),

@@ -344,7 +344,7 @@ impl ImportCache {
                 pending.retain(|(_, d)| !d.is_done());
                 pending.push((path, done));
             }
-            if let Err(e) = std::thread::Builder::new().name("import-cache".into()).spawn(write) {
+            if let Err(e) = solidcraft_kernel::kernel_thread("import-cache").spawn(write) {
                 log::info!("import was not cached: {e}");
             }
         }

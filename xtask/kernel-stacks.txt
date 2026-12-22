@@ -1,0 +1,72 @@
+# `cargo xtask kernel-stacks` (APP-11): threads started on Rust's default 2 MiB stack in the crates
+# that reach the kernel, each doing no kernel work. A thread that evaluates, previews, checks,
+# meshes, measures, names, saves bodies or reads STEP starts with `kernel_thread(name)` instead.
+# `<file>:<function>`, `<file>` (every thread in it) or `<dir>/`, then why. The list only shrinks.
+apps/solidcraft-cli/src/fuzz.rs reads a fuzz child process's output; the child runs the design
+apps/solidcraft/src/cli_close.rs answers the command line's close requests on a socket
+apps/solidcraft/src/desktop_chooser.rs asks the desktop for its file chooser
+apps/solidcraft/src/desktop_theme.rs follows the desktop's light or dark setting
+apps/solidcraft/src/desktop_transparency.rs asks the desktop whether windows may be transparent
+apps/solidcraft/src/device_lost.rs ends the process when a lost graphics device leaves it stuck
+apps/solidcraft/src/gpu_probe.rs runs and reads the graphics probe child process
+apps/solidcraft/src/lib.rs:easyprint_upload uploads an exported file over HTTP
+apps/solidcraft/src/lib.rs:end_process exits the process
+apps/solidcraft/src/lib.rs:on_exit waits for shader compiles and pictures at exit
+apps/solidcraft/src/lib.rs:services waits for the file manager's child process
+apps/solidcraft/src/lib.rs:tickets_http sends a support ticket over HTTP
+apps/solidcraft/src/lib.rs:ui installs the command-line link
+apps/solidcraft/src/lib.rs:usage_http sends usage statistics over HTTP
+apps/solidcraft/src/nav_bridge.rs talks to the 3D mouse bridge process
+apps/solidcraft/src/open_with.rs waits for the default app's child process
+apps/solidcraft/src/openaxis.rs reads a 3D mouse device
+apps/solidcraft/src/single_instance.rs forwards a second launch's files to the running window
+apps/solidcraft/src/space_mouse.rs reads a 3D mouse device
+apps/solidcraft/src/system_quit.rs listens for the system's quit request
+apps/solidcraft/src/watchdog.rs watches for a hung window and passes signals on
+crates/engine/src/apps.rs waits for an app the design was sent to
+crates/engine/src/slicers.rs waits for a slicer process and reads the session bus
+crates/kernel/src/lib.rs:catch_worker_panic one thread that only panics, to test the panic hook
+crates/mcp/src/backend/remote.rs subscribes to the app's control stream on a socket
+crates/mcp/src/server.rs reads and writes the MCP streams; tool calls run on the caller's thread (8 MiB main thread), side calls go to the app over its socket
+crates/sketch/src/fonts/fallback.rs searches the system's fonts
+crates/ui-egui/src/agent_chat/ talks to agent processes and HTTP endpoints; their tool calls come back through the control channel
+crates/ui-egui/src/ai_connect.rs writes an agent's connection settings
+crates/ui-egui/src/browser/point_cloud_tracks.rs sorts a point cloud's tracks for the Browser
+crates/ui-egui/src/browser_canvas.rs:update_overlay draws a canvas image's region masks
+crates/ui-egui/src/browser_canvas.rs:update_trace picks a region of a canvas image
+crates/ui-egui/src/browser_links.rs lists link files and their stamps (`component.links` reads files only)
+crates/ui-egui/src/browser_model.rs lists the occurrence paths of bodies from the document
+crates/ui-egui/src/dialogs_insert_drawing.rs reads a DXF or SVG file's size (`sketch.drawing_bounds`)
+crates/ui-egui/src/dialogs_save_mesh.rs waits for a slicer to start
+crates/ui-egui/src/fonts.rs loads system fonts
+crates/ui-egui/src/fonts/system_fallback.rs lists the system's fallback fonts
+crates/ui-egui/src/forms_prototype/diagnostics.rs:prepare pairs a Form's check context with its source definition
+crates/ui-egui/src/forms_prototype/face_press.rs picks a face of a Form's cage
+crates/ui-egui/src/forms_prototype/selection.rs selects a region of a Form's cage
+crates/ui-egui/src/forms_prototype/transform_job.rs moves a Form's cage
+crates/ui-egui/src/frame_watch.rs watches the window's frame times
+crates/ui-egui/src/gpu.rs decodes a background picture
+crates/ui-egui/src/home.rs:ask_present checks which recent files still exist
+crates/ui-egui/src/mesh_lod.rs simplifies display meshes already made
+crates/ui-egui/src/new_window.rs waits for a new window's process
+crates/ui-egui/src/open_elsewhere.rs writes and reads design lock files
+crates/ui-egui/src/parts_library.rs:refresh lists a library folder
+crates/ui-egui/src/pick_index.rs indexes display meshes and point clouds for picking
+crates/ui-egui/src/plugin_images.rs decodes plugin swatches
+crates/ui-egui/src/plugin_panels.rs loads a plugin panel's shader
+crates/ui-egui/src/plugin_screen_shader.rs loads a plugin screen's shader
+crates/ui-egui/src/plugin_shaders.rs loads a plugin background shader
+crates/ui-egui/src/plugin_slots.rs finds plugins and watches their folders
+crates/ui-egui/src/plugin_tint.rs loads a plugin tint shader
+crates/ui-egui/src/plugin_updates.rs checks for and downloads plugin updates
+crates/ui-egui/src/prefs/security.rs lists GPG signing keys
+crates/ui-egui/src/recovery_ui.rs records which designs are open (paths only)
+crates/ui-egui/src/render_workspace.rs sets up the GPU path tracer
+crates/ui-egui/src/render_workspace_thumbnails.rs path-traces a shot from a scene already meshed
+crates/ui-egui/src/sketch_text.rs lists fonts
+crates/ui-egui/src/starting.rs:spawn_with_wake its one user scans library places' folders
+crates/ui-egui/src/update.rs checks for, downloads and installs app updates
+crates/ui-egui/src/verify_job.rs reads a design file's provenance signature
+crates/ui-egui/src/view_memory.rs writes the remembered views file
+crates/ui-egui/src/worker.rs:start the caller's stack: `worker::spawn` (here listed per caller) or `spawn_with_main_stack` (8 MiB)
+crates/ui-egui/src/workshop/mod.rs looks up and downloads workshop items
