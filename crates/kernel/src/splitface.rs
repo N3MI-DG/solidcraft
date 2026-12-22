@@ -22,6 +22,7 @@ use scx_boolean::{BooleanError, BooleanRefusal, SplitRefusal, Tool};
 use scx_brep::{Entity, FaceId, FaceSide, Origin};
 use scx_curve::{Circle, Curve, Line};
 use scx_num::budget::Budget;
+use scx_num::domain::ParamDomain;
 use scx_num::extent1d::Extent1d;
 use scx_num::extent2d::Extent2d;
 use scx_num::extent3d::Extent3d;
@@ -443,6 +444,11 @@ impl Measured {
     /// The nearest point of the patch to `p` (its parameters kept in the patch's ranges, a
     /// periodic one taken round to it), and `p`'s offset along the patch's side there.
     fn near(&self, p: Vec3, budget: &mut Budget, stop: &scx_num::budget::Stop) -> Option<(f64, f64)> {
+        self.foot(p, budget, stop).map(|f| (f.distance, f.side))
+    }
+
+    /// [`Measured::near`], and whether that point is on an end of the surface itself.
+    fn foot(&self, p: Vec3, budget: &mut Budget, stop: &scx_num::budget::Stop) -> Option<Foot> {
         let s = &self.swept.surface;
         let q = xp(p);
         let uv = s.invert(q, None, None, budget, stop).ok()?.into_foot().at;
@@ -464,9 +470,29 @@ impl Measured {
         let foot = s.point(at);
         let n = s.normal(at, [Approach::Above; 2])?;
         let off = q - foot;
-        Some((off.length(), off.dot(n.as_vec()) * self.sign))
+        let ends = |x: f64, d: &ParamDomain| match d {
+            ParamDomain::Periodic { .. } => false,
+            d => {
+                let step = 1e-9 * x.abs().max(1.0);
+                !(d.holds(x - step) && d.holds(x + step))
+            }
+        };
+        let at_end = ends(at.x, &domain.u) || ends(at.y, &domain.v);
+        Some(Foot { distance: off.length(), side: off.dot(n.as_vec()) * self.sign, at_end })
     }
 }
+
+/// The nearest point of a patch to a point ([`Measured::foot`]).
+struct Foot {
+    distance: f64,
+    /// The offset along the patch's side there.
+    side: f64,
+    /// On an end of the patch's surface.
+    at_end: bool,
+}
+
+/// The most work (cells and corners measured) to prove how far one piece goes from a tool.
+const GAP_WORK: u64 = 400_000;
 
 /// Which side of a tool a point is on, the tool's surfaces prepared once for many points.
 pub(crate) struct ToolSide(Vec<Measured>);
@@ -492,6 +518,48 @@ impl ToolSide {
         let mut budget = crate::scx::budget();
         let stop = crate::scx::call_stop();
         self.0.iter().filter_map(|m| m.near(p, &mut budget, &stop)).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(f64::NAN, |(_, side)| side)
+    }
+
+    /// [`ToolSide::at`] for a tool of one whole surface, where it means a side of it: `None` past
+    /// an end of the surface, where the nearest point is on that end and the offset does not run
+    /// square to the surface. There the sign changes from place to place with nothing crossed.
+    pub(crate) fn beside(&self, p: Vec3) -> Option<f64> {
+        let [m] = self.0.as_slice() else { return None };
+        let f = m.foot(p, &mut crate::scx::budget(), &crate::scx::call_stop())?;
+        let along = (f.distance * f.distance - f.side * f.side).max(0.0).sqrt();
+        (f.side.is_finite() && !(f.at_end && along > 1e-3 * f.distance + 1e-9)).then_some(f.side)
+    }
+
+    /// The side of the tool (one whole surface) that face `face` of `body` leaves edge `edge` on:
+    /// `true` its positive side. Read at the edge, whatever the face does farther on: from the
+    /// edge's middle square into the face (`scx_bodyq::edge_inward`), at twice the edge's zone
+    /// ([`zone_of`]) and then twice as far each time, the nearest point of the face, until one is
+    /// past the zone. `None` where the face stays within the zone all that way, or runs past an end
+    /// of the tool first ([`ToolSide::beside`]), or has no one direction from there.
+    ///
+    /// Read at points, not proved: scx's own certified reading of it (`scx_bodyq::side`) gives a
+    /// region of a solid and not a side of a sheet.
+    pub(crate) fn leaves(&self, body: &Body, edge: scx_brep::Edge<'_>, face: usize) -> Result<Option<bool>> {
+        let scx_brep::EdgeShape::Curve { curve, interval } = edge.shape() else { return Ok(None) };
+        let from = v3(curve.point(0.5 * interval.min() + 0.5 * interval.max()));
+        let id = body.face_id(face)?;
+        let brep = body.scx()?;
+        let inward = match crate::scx::with_cx(|cx| scx_bodyq::edge_inward(brep, edge.id(), id, cx)) {
+            Ok(d) => v3(Point3::ORIGIN + d.as_vec()),
+            Err(scx_bodyq::BodyqError::Cancelled) => return Err(KernelError::Stopped("trim: stopped".into())),
+            Err(_) => return Ok(None),
+        };
+        let past = zone_of(edge) * (1.0 + scx_surface::NEAR);
+        let (mut step, end) = (2.0 * zone_of(edge), body.size());
+        while step <= end {
+            let near = crate::distance::point_closest(from + inward * step, body, crate::distance::Members::Faces(&[face]))?;
+            let Some(side) = near.and_then(|n| self.beside(n.to)) else { return Ok(None) };
+            if side.abs() > past {
+                return Ok(Some(side > 0.0));
+            }
+            step *= 2.0;
+        }
+        Ok(None)
     }
 
     /// The tool's surface, where it is one whole surface: a plane's or a face's.
@@ -533,11 +601,10 @@ impl ToolSide {
     }
 
     /// The side of the tool (one whole surface: a plane's or a face's) that face `face` of
-    /// `body` goes farther than `zone` out on. The face is a piece the tool has cut, and the split
-    /// cuts a face wherever the tool crosses it (`scx_boolean::split_faces`: all of the tool's
-    /// sections with the face, each a new edge; for a tool that may end inside a face, see
-    /// [`ToolSide::may_stop_short`]), so a piece lies on one side and any of its points past
-    /// `zone` says which: `inner`, a point inside it, where that is one; else the point scx proves
+    /// `body` goes farther than `zone` out on. The face is a piece the tool has cut. A tool that runs on
+    /// without end cuts a face wherever it crosses it, so a piece lies on one side of it and any
+    /// of its points past `zone` says which (for a tool that ends somewhere a piece may pass
+    /// round the end: [`ToolSide::leaves`]): `inner`, a point inside it, where that is one; else the point scx proves
     /// past `zone`, or its proof that there is none (`scx_bodyq::face_surface_gap`, over the face
     /// as trimmed, never samples). A piece that goes just as far as `zone`, to what can be proved,
     /// is [`Reach::Unsure`].
@@ -548,7 +615,9 @@ impl ToolSide {
             return Ok(Reach::side(s));
         }
         let surface = self.whole_surface()?;
-        let (mut budget, stop) = (crate::scx::budget(), crate::scx::call_stop());
+        // A piece whose edge runs just as far off as `zone` is cut finer all along that edge, and
+        // would use up any budget: it can't be told, and need not take minutes to say so.
+        let (mut budget, stop) = (Budget::new(GAP_WORK), crate::scx::call_stop());
         let gap = scx_bodyq::face_surface_gap(body.scx()?, body.face_id(face)?, None, surface, Length::from_mm(zone), &mut budget, &stop)
             .map_err(|e| KernelError::Failed(format!("trim: how far a piece goes from the tool: {e}")))?;
         match gap {
@@ -824,6 +893,33 @@ pub(crate) fn split_if_crossed(body: &Body, faces: &[usize], tool: &SplitTool) -
     Ok(split_or_none(body, faces, tool)?.and_then(|(b, map, made)| made.iter().any(|m| *m > 0).then_some((b, map))))
 }
 
+/// Refuses `split`, a surface `tool` has cut, where the tool doesn't cut all of it that it meets:
+/// a tool that ends inside a piece, a cut the split drops where another goes through, or one that
+/// still cuts a piece. The failure names a point inside that piece.
+///
+/// # Errors
+/// As above; the split's own failures.
+pub(crate) fn cut_is_whole(split: &Body, tool: &SplitTool) -> Result<()> {
+    let inner = inner_points(split)?;
+    let piece = |f: Option<usize>| {
+        f.and_then(|f| inner.get(f).copied().flatten()).map_or_else(|| "one part of it".to_string(), |p| format!("the part at {}", place_of(p)))
+    };
+    let all: Vec<usize> = (0..split.face_count()).collect();
+    let short = |f: Option<usize>| {
+        invalid(format!(
+            "the tool face doesn't reach across the surface, even extended: it cuts it through in one place, but ends inside {}",
+            piece(f)
+        ))
+    };
+    match split_or(split, &all, tool, &short)? {
+        Some((_, _, made)) if made.iter().any(|m| *m > 0) => {
+            let part = piece(made.iter().position(|m| *m > 0));
+            Err(KernelError::Failed(format!("trim: the cut is not complete: the other surface still crosses {part}")))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// A tool scx cuts faces with: a surface, or a sheet of one face that it owns.
 enum Cutter {
     Surface(Surface),
@@ -877,6 +973,17 @@ fn split(body: &Body, faces: &[usize], tool: &SplitTool) -> Result<(Body, Vec<us
 
 /// [`split`], `None` where the tool, bounded past the body, leaves nothing to cut with.
 fn split_or_none(body: &Body, faces: &[usize], tool: &SplitTool) -> Result<Option<(Body, Vec<usize>, Vec<usize>)>> {
+    split_or(body, faces, tool, &|_| stops_short(tool))
+}
+
+/// [`split_or_none`], where a tool that ends inside the faces, cutting none through, is the failure
+/// `short` makes of the face it ends in.
+fn split_or(
+    body: &Body,
+    faces: &[usize],
+    tool: &SplitTool,
+    short: &dyn Fn(Option<usize>) -> KernelError,
+) -> Result<Option<(Body, Vec<usize>, Vec<usize>)>> {
     const NAME: &str = "split face";
     body.require_brep(NAME)?;
     let total = body.face_count();
@@ -908,7 +1015,7 @@ fn split_or_none(body: &Body, faces: &[usize], tool: &SplitTool) -> Result<Optio
         .collect();
     let asked: Vec<FaceId> = faces.iter().map(|f| body.face_id(*f)).collect::<Result<_>>()?;
     let done = crate::scx::with_cx(|cx| scx_boolean::split_faces(held.brep(), &asked, &tools, cx)).map_err(|e| match e {
-        BooleanError::Refused(BooleanRefusal::Split(SplitRefusal::ToolStopsShort { .. })) => stops_short(tool),
+        BooleanError::Refused(BooleanRefusal::Split(SplitRefusal::ToolStopsShort { face, .. })) => short(held.ids().face_index(face)),
         e => crate::scx::ops::boolean::boolean_error(NAME, &e),
     })?;
     // The body face each face of the result is, or is a piece of.
