@@ -548,7 +548,7 @@ fn copy_at_the_designs_pose(s: &Session, copy: &str, lifted: bool, why: &str) {
     let mut fresh = solidcraft_doc::Model::new();
     fresh.no_cache = true;
     fresh.evaluate(&s.doc);
-    for name in ["Mirror1", "Lift", "Later"] {
+    for name in ["Mirror1", "Lift", "Gap", "Later"] {
         let Some(id) = s.doc.find_feature(name).map(|f| f.id) else { continue };
         let at =
             |m: &solidcraft_doc::Model| m.result(id).unwrap().state.body(copy).unwrap_or_else(|| panic!("{why}: no copy at {name}")).mesh().bounds();
@@ -567,14 +567,16 @@ fn fingerprinted_by_another_build(saved: &mut solidcraft_doc::SavedModel) {
 }
 
 /// [`an_adopted_model_mirrors_at_the_designs_own_pose`] for another build's model (decision
-/// 100, review 1222rQ): its pose-only mirror saved at another pose, the pose digest stale (the
-/// design driven since) or missing (an older writer); the states all kept or the one between the
-/// mirror and Later left out; with or without a move of the copy after the mirror (a kept result
-/// that reads the changed copy). The mirror is evaluated again at the design's pose, the move
-/// too, and Later keeps its box with the copy where they now put it: at once, on an evaluation
-/// that changes nothing, and saved and opened again.
-fn another_builds_model_mirrors_at_the_designs_own_pose(pose: &str, gap: bool, lifted: bool) {
-    let why = format!("pose {pose}, a state left out {gap}, the copy moved {lifted}");
+/// 100, reviews 1222rQ and 1222tG): its pose-only mirror saved without its pose digest (an
+/// older writer) or with a stale one (the design driven since); the states all kept, or Gap's
+/// or Lift's left out; with or without Lift, a move of the copy after the mirror (in place,
+/// 5 up); the design driven since or not. The mirror is evaluated again at the design's pose,
+/// a kept Lift too (it reads the copy), and a Lift left out is evaluated on the copy as it now
+/// stands, so Lift, Gap and Later hold the copy where they now put it: at once, on an
+/// evaluation that changes nothing, and saved and opened again. `another` false: this build's
+/// own thinned model (`Model::adopt`), the same path main takes.
+fn another_builds_model_mirrors_at_the_designs_own_pose(pose: &str, left_out: Option<&str>, lifted: bool, driven: bool, another: bool) {
+    let why = format!("pose {pose}, left out {left_out:?}, the copy moved {lifted}, driven {driven}, another build {another}");
     let mut s = Session::default();
     moved_arm(&mut s);
     run(
@@ -589,21 +591,29 @@ fn another_builds_model_mirrors_at_the_designs_own_pose(pose: &str, gap: bool, l
     run(&mut s, "solid.box", json!({"name": "Gap", "corner": [0, -200, 0], "length": 5, "width": 5, "height": 5, "body_name": "Gap"}));
     run(&mut s, "solid.box", json!({"name": "Later", "corner": [0, -100, 0], "length": 10, "width": 10, "height": 10, "body_name": "Later"}));
     let mut saved = s.model.saved(&s.doc).unwrap();
-    fingerprinted_by_another_build(&mut saved);
-    let gap_at = s.doc.feature_index(s.doc.find_feature("Gap").unwrap().id).unwrap();
+    if another {
+        fingerprinted_by_another_build(&mut saved);
+    }
+    let left_out_at = left_out.map(|name| s.doc.feature_index(s.doc.find_feature(name).unwrap().id).unwrap());
     for (i, f) in saved.records["features"].as_array_mut().unwrap().iter_mut().enumerate() {
         let f = f.as_object_mut().unwrap();
         if pose == "missing" {
             f.remove("pose");
         }
-        if gap && i == gap_at {
+        if left_out_at == Some(i) {
             assert!(f.remove("state").is_some(), "{why}");
         }
     }
-    let old = world_box(&s, &copy);
-    run(&mut s, "joint.drive", json!({"joint": "Pan", "value": 40, "quiet": true}));
-    assert!(world_box(&s, &copy).0.dist(old.0) > 1.0, "the copy moves with the pose");
-    s.model = solidcraft_doc::Model::adopt_from_another_build(&s.doc, &saved).unwrap();
+    if driven {
+        let old = world_box(&s, &copy);
+        run(&mut s, "joint.drive", json!({"joint": "Pan", "value": 40, "quiet": true}));
+        assert!(world_box(&s, &copy).0.dist(old.0) > 1.0, "the copy moves with the pose");
+    }
+    s.model = if another {
+        solidcraft_doc::Model::adopt_from_another_build(&s.doc, &saved).unwrap()
+    } else {
+        solidcraft_doc::Model::adopt(&s.doc, &saved).unwrap()
+    };
     copy_at_the_designs_pose(&s, &copy, lifted, &format!("at once, {why}"));
     assert_model_as_evaluated_afresh(&s);
     let before = s.model.recomputed;
@@ -619,29 +629,50 @@ fn another_builds_model_mirrors_at_the_designs_own_pose(pose: &str, gap: bool, l
 
 #[test]
 fn another_builds_model_with_a_stale_pose_mirrors_at_the_designs_own_pose() {
-    another_builds_model_mirrors_at_the_designs_own_pose("stale", false, false);
+    another_builds_model_mirrors_at_the_designs_own_pose("stale", None, false, true, true);
 }
 
 #[test]
 fn another_builds_model_without_a_pose_mirrors_at_the_designs_own_pose() {
-    another_builds_model_mirrors_at_the_designs_own_pose("missing", false, false);
+    another_builds_model_mirrors_at_the_designs_own_pose("missing", None, false, true, true);
 }
 
 #[test]
 fn another_builds_model_with_a_stale_pose_and_a_state_left_out_mirrors_at_the_designs_own_pose() {
-    another_builds_model_mirrors_at_the_designs_own_pose("stale", true, false);
+    another_builds_model_mirrors_at_the_designs_own_pose("stale", Some("Gap"), false, true, true);
 }
 
 #[test]
 fn another_builds_model_without_a_pose_and_with_a_state_left_out_mirrors_at_the_designs_own_pose() {
-    another_builds_model_mirrors_at_the_designs_own_pose("missing", true, false);
+    another_builds_model_mirrors_at_the_designs_own_pose("missing", Some("Gap"), false, true, true);
 }
 
-/// A kept result that reads the changed copy (a move of it) is evaluated again, with a state
-/// left out after it.
+/// A kept result that reads the changed copy (a move of it) is evaluated again, with an
+/// unrelated state left out after it, which does not make what follows it evaluated again.
 #[test]
 fn another_builds_model_moves_the_copy_the_mirror_makes_again() {
-    another_builds_model_mirrors_at_the_designs_own_pose("stale", true, true);
+    another_builds_model_mirrors_at_the_designs_own_pose("stale", Some("Gap"), true, true, true);
+}
+
+/// The move of the copy is itself the state left out (review 1222tG): it is evaluated on the
+/// copy as it now stands, and the kept results after it are not given the unmoved copy back.
+#[test]
+fn another_builds_model_without_the_move_of_the_copy_lifts_it_where_the_mirror_puts_it() {
+    another_builds_model_mirrors_at_the_designs_own_pose("missing", Some("Lift"), true, false, true);
+}
+
+/// The same, the design driven since it was saved.
+#[test]
+fn another_builds_model_without_the_move_of_the_copy_lifts_it_where_the_mirror_puts_it_after_a_drive() {
+    another_builds_model_mirrors_at_the_designs_own_pose("missing", Some("Lift"), true, true, true);
+}
+
+/// The same through this build's own thinned model (`Model::adopt`, main's path; an upstream
+/// fault before this change), the pose digest stale (the design driven since) or missing.
+#[test]
+fn a_thinned_model_without_the_move_of_the_copy_lifts_it_where_the_mirror_puts_it() {
+    another_builds_model_mirrors_at_the_designs_own_pose("stale", Some("Lift"), true, true, false);
+    another_builds_model_mirrors_at_the_designs_own_pose("missing", Some("Lift"), true, false, false);
 }
 
 /// The control: another build's model saved at the pose the design has is taken as it is.

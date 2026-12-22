@@ -2506,7 +2506,11 @@ impl Model {
             let mut cache_joints = std::collections::BTreeMap::new();
             // A stale model's results are not what these inputs give: none goes into the cache.
             // Nor another build's: its kept results stand beside this build's fill until the
-            // rebuild beside the window ends, never as what these inputs give here.
+            // rebuild beside the window ends, never as what these inputs give here. What the fill
+            // itself evaluated was stored as it ran (`checks.store`), each under a key that holds
+            // the digest of the state it was evaluated on (`EvalKey::with_state_digest`), or of
+            // the bodies it reads for a partial entry, so it is found again only on those same
+            // inputs: this build's own answer for them.
             if let (true, false, Ok(mut cache)) = (fingerprints_match, stale, model.cache.lock()) {
                 for (i, (f, r)) in doc.features.iter().zip(&model.results).enumerate().filter(|(_, (_, r))| !r.skipped && r.error.is_none()) {
                     if let Some(s) = cache_stepper.as_mut() {
