@@ -27,7 +27,7 @@ solidcore and fixing the tests. **Origin** says whether the bug was already on m
 | blend BreaksThrough | message lost where it breaks through | port | location restored | 1 |
 | delete face refusal | refusal stopped naming the faces | port | names restored | about 2 |
 | blend setbacks | a setback at a corner with no rounded edge silently ignored | port | refused, naming the corner | 1 |
-| fair faces | fairing a sheet failed the exit check | port | refused up front as unported (sheets) | — |
+| fair faces | fairing a sheet failed the exit check | scx | `fair_faces` takes a solid or a sheet (PF5359); the adapter's refusal removed | 6 |
 | primitives and sweeps validation | per-feature validation never deferred for primitives | port | `check_step` added (the old fallback used to do it) | 1 |
 | body history | about 57 failures "operation reports its history", plus `unwrap` on None: bodies from direct scx paths carried no history | port | `Body::held` attaches the held scx history | about 57 across groups |
 | history: blend rails | after a fillet or chamfer, "edge N does not lie along Edge…" (rails reported as pieces of the blended edge) | port | an edge origin dropped when a face of the edge was made along it | about 9 |

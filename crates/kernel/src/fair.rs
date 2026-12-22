@@ -44,7 +44,10 @@
 //! geometry is left alone.
 
 use scx_brep::op::Outcome as _;
+use scx_local::{LocalCause, LocalError, NetUnsupported};
 use scx_num::error::ErrorKind;
+use scx_surfacing::FeatureError;
+use scx_surfacing::fair::FairCause;
 use solidcraft_geom::Grid;
 use solidcraft_geom::bspline::{HPoint, MAX_SPLINE_DEGREE, NurbsSurface, Side, SplineError, check_knots, local_basis};
 use solidcraft_values::Vec3;
@@ -775,7 +778,7 @@ pub fn fair_surface(surface: &NurbsSurface, opts: &FairOptions) -> Result<(Nurbs
 /// Fair the NURBS faces at `faces` (indices in `body`'s face order) of `body`
 /// (`scx_surfacing::fair::fair_faces`): each face's interior control vertices move to flatten
 /// the thin-plate energy of the face while its boundary rows stay put, so the face keeps meeting
-/// its neighbours as it did.
+/// its neighbours as it did, and a sheet keeps its open edges.
 ///
 /// Every picked face keeps its loops, edges and vertices and the way it pointed: only its
 /// surface changes. A face that is not a NURBS face (a plane, cylinder, cone, sphere, torus or
@@ -806,16 +809,19 @@ pub fn fair_faces(body: &Body, faces: &[usize], opts: &FairOptions) -> Result<(B
     let hold = if opts.keep_edges { scx_nurbs_surface::fair::Hold::Tangent } else { scx_nurbs_surface::fair::Hold::Boundary };
     let scx_opts = scx_nurbs_surface::fair::FairOptions::new(opts.strength, opts.iterations, hold, opts.tolerance)
         .map_err(|e| KernelError::Invalid(format!("fair: {e}")))?;
-    // scx fairs the faces of a solid: a sheet's faces fail its exit contract (each face must
-    // bound solid on one side), so a sheet is refused here as the gap it is.
-    if body.held_body().and_then(|h| h.is_sheet()) == Some(true) {
-        return Err(KernelError::from(unported(
-            Gap::SheetsAndWires,
-            "fairing a sheet's faces (scx_surfacing::fair::fair_faces fairs the faces of a solid)",
-        )));
-    }
     let brep = body.scx()?;
     let done = crate::scx::with_cx(|cx| scx_surfacing::fair::fair_faces(brep, &ids, &scx_opts, cx)).map_err(|e| {
+        // A plane or another analytic face has no control points to fair: named as solidcore names it.
+        if let FeatureError::Op {
+            cause: FairCause::Net { face, cause: LocalError::Unsupported(LocalCause::Net(NetUnsupported::NotNurbs(_))) }, ..
+        } = &e
+        {
+            // Counted from 1, as every message counts a body's faces (behaviour decision 98).
+            let at = crate::offset_backend::face_named(Some(body), *face);
+            return KernelError::Invalid(format!(
+                "{at} is not a B-spline face: a plane, cylinder, cone, sphere, torus or revolution has no control points to fair"
+            ));
+        }
         let text = format!("fair: {e}");
         match e.kind() {
             ErrorKind::Refused => KernelError::Invalid(text),
@@ -832,6 +838,7 @@ pub fn fair_faces(body: &Body, faces: &[usize], opts: &FairOptions) -> Result<(B
         movement: r.movement,
         energy_trace: r.energy_trace,
     };
+    // A solid or a sheet, as the body was.
     let changes = done.body.changes().into_owned();
     let made = done.body.into_body();
     Ok((crate::scx::ops::blend::held_result(body, made, &changes)?, report))
@@ -1253,7 +1260,8 @@ mod tests {
     fn faces_with_no_control_points_or_past_the_body_are_refused() {
         let cube = crate::box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
         let opts = FairOptions::new(1.0, 1, false, 1.0).unwrap();
-        assert!(fair_faces(&cube, &[0], &opts).is_err(), "a plane has no control points");
+        let refused = fair_faces(&cube, &[0], &opts).unwrap_err().to_string();
+        assert!(refused.contains("face 1 is not a B-spline face"), "{refused}");
         assert!(fair_faces(&cube, &[7], &opts).is_err(), "no such face");
         assert!(fair_faces(&cube, &[], &opts).is_err(), "no face picked");
     }
@@ -1278,7 +1286,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "scx PF5003: fair_faces on a sheet fails its exit contract (face_not_bounding) (was: scx gap: SheetsAndWires — scx_surfacing::fair::fair_faces fairs a solid's faces; this sheet fails its exit contract (face_not_bounding))"]
     fn a_face_whose_edges_hold_its_whole_net_is_left_as_it_is() {
         // A single-span bicubic with its edges kept: every row is a boundary row or the one next
         // to it, so there is nothing to move. The body is the one it was and the report says no
@@ -1296,7 +1303,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "scx PF5003: fair_faces on a sheet fails its exit contract (face_not_bounding) (was: scx gap: SheetsAndWires — scx_surfacing::fair::fair_faces fairs a solid's faces; this sheet fails its exit contract (face_not_bounding))"]
     fn a_body_face_is_faired_with_its_edges_untouched_and_its_history_kept() {
         // A sheet whose middle is bumped: fairing the face smooths it without moving an edge or
         // vertex of the body, and leaves a history saying so.
