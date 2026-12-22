@@ -3891,7 +3891,8 @@ mod tests {
             assert_eq!(report.patches, body.face_count());
             assert_eq!(report.patch_roots.iter().copied().collect::<std::collections::BTreeSet<_>>(), (0..4).collect());
             assert!(body.mesh(&crate::kernel::MeshTolerance::chord(0.01)).unwrap().positions.iter().any(|p| p.z > 0.1));
-            let boundary = crate::kernel::edge_geometry(&body, &(0..body.edge_count()).collect::<Vec<_>>()).unwrap();
+            let boundary =
+                crate::kernel::edge_geometry(&body, &(0..body.edge_count()).filter(|&e| body.edge_exact(e).is_some()).collect::<Vec<_>>()).unwrap();
             // Source picking and Insert Point keep their original fitted curves:
             // the alternate CAD chart keeps those curves as its exact rims.
             for source in curves {

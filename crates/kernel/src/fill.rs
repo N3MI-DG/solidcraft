@@ -5,9 +5,6 @@
 //!
 //! Points to pass through go to scx as asked. What the general fill did beyond that (a crown,
 //! G3 and G4, orders that differ edge to edge) is refused as unported.
-//!
-//! Singular subdivision charts are recharted on scx's exact pole atlas
-//! (`scx_forms::fill::rechart`).
 
 use solidcraft_values::Vec3;
 
@@ -15,79 +12,6 @@ use crate::body::Body;
 use crate::bridge::Continuity;
 use crate::scx::gaps::{Gap, unported};
 use crate::{KernelError, Result};
-
-mod rechart;
-
-/// Rebuild one singular subdivision chart on its original exact rim. This is
-/// deliberately separate from exact generic NURBS sheet construction.
-pub(crate) fn rechart_tensor(
-    body: &Body,
-    source: &solidcraft_geom::bspline::NurbsSurface,
-    wires: &[Vec<[f64; 2]>],
-    tolerance: f64,
-) -> Result<(Body, f64)> {
-    rechart_tensor_at_depth(body, source, wires, tolerance, 0)
-}
-
-fn rechart_tensor_at_depth(
-    body: &Body,
-    source: &solidcraft_geom::bspline::NurbsSurface,
-    wires: &[Vec<[f64; 2]>],
-    tolerance: f64,
-    depth: usize,
-) -> Result<(Body, f64)> {
-    let [wire] = wires else {
-        return Err(KernelError::Invalid("recharting a singular subdivision patch requires one simple exterior trim".into()));
-    };
-    let trim = scx_forms::fill::rechart::chart::trim(wire).map_err(|error| KernelError::Invalid(error.to_string()))?;
-    let (domain, rectangular) = (trim.domain, trim.rectangular);
-    if rectangular && let Some(sheet) = rechart::pole_atlas(source, domain)? {
-        return Ok((sheet, 0.0));
-    }
-    if depth < 3 && rectangular {
-        // Small exact restrictions make the new corner chart both more accurate
-        // and cheaper than exhausting a large, potentially folded single fit.
-        return partition_tensor(source, tolerance, depth, domain);
-    }
-    let _ = (body, tolerance);
-    Err(KernelError::from(unported(
-        Gap::Helper,
-        "a fitted regular chart over a singular subdivision chart's rim (scx_forms::fill::rechart::chart::Source::fit needs the rim as scx edges and an iso fill on scx types)",
-    )))
-}
-
-fn partition_tensor(source: &solidcraft_geom::bspline::NurbsSurface, tolerance: f64, depth: usize, domain: [[f64; 2]; 2]) -> Result<(Body, f64)> {
-    let domains = scx_forms::fill::rechart::chart::quarters(domain).map_err(|error| KernelError::Invalid(error.to_string()))?;
-    let mut sheets = Vec::with_capacity(4);
-    let mut deviation = 0.0_f64;
-    for domain in domains {
-        let cropped = rechart::restricted(source, domain)?;
-        let boundaries = [rechart::rectangle(domain).to_vec()];
-        let exact = crate::nurbs_region_sheet(&cropped, &boundaries)?;
-        let (sheet, distance) = if checked_rechart(&exact).is_ok() {
-            (exact, 0.0)
-        } else {
-            rechart_tensor_at_depth(&exact, &cropped, &boundaries, tolerance, depth + 1)?
-        };
-        sheets.push(sheet);
-        deviation = deviation.max(distance);
-    }
-    let sheet = crate::stitch(&sheets.iter().collect::<Vec<_>>(), 1e-7)?;
-    checked_rechart(&sheet)?;
-    Ok((sheet, deviation))
-}
-
-/// The full scx check of a recharted sheet: a definite finding fails it; an undecided item
-/// passes (the check ruling).
-fn checked_rechart(sheet: &Body) -> Result<()> {
-    let brep = sheet.scx()?;
-    let found = crate::scx::with_cx(|cx| scx_check::check(brep, cx, scx_check::Scope::Full))
-        .map_err(|e| KernelError::Failed(format!("recharted subdivision sheet: {e}")))?;
-    if !found.list.is_empty() {
-        return Err(KernelError::Invalid(format!("recharted subdivision sheet failed validation: {:?}", found.list)));
-    }
-    Ok(())
-}
 
 /// How far (degrees) a G1 … G4 patch's normal may turn from its neighbour's along the loop.
 pub const PATCH_ANGLE_TOL_DEG: f64 = 0.05;

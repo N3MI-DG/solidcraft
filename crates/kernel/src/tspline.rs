@@ -7,7 +7,6 @@
 use scx_num::vector2d::Point2;
 use solidcraft_geom::bspline::{HPoint, NurbsSurface, SplineError};
 use solidcraft_geom::tspline::TSpline;
-use solidcraft_math::det::DetMath as _;
 
 use crate::body::Body;
 use crate::scx::ScxBody;
@@ -71,38 +70,29 @@ pub fn nurbs_sheet(surface: &NurbsSurface) -> Result<Body> {
 }
 
 /// A subdivision tensor sheet, retaining its exact rim but using a different
-/// fitted chart where a smooth rim corner makes the original chart singular.
-/// The returned distance is sampled in both directions, not a certified bound.
+/// fitted chart where a smooth rim corner makes the original chart singular
+/// (`scx_make::nurbs_sheet_recharted`: exact pole charts of a whole patch, a planar net on its
+/// plane). The returned distance is sampled in both directions, not a certified bound.
 pub fn fitted_nurbs_sheet(surface: &NurbsSurface, tolerance: f64) -> Result<(Body, f64)> {
-    let [[u0, u1], [v0, v1]] = surface.domain();
-    let wire = vec![[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
-    let body = nurbs_sheet(surface)?;
-    recharted(surface, &[wire], tolerance, body)
+    recharted(&surface.clamped().map_err(spline_err)?, None, tolerance)
 }
 
 /// [`fitted_nurbs_sheet`] for a trimmed region of the source tensor patch.
 pub fn fitted_nurbs_region_sheet(surface: &NurbsSurface, boundaries: &[Vec<[f64; 2]>], tolerance: f64) -> Result<(Body, f64)> {
-    let body = nurbs_region_sheet(surface, boundaries)?;
-    recharted(surface, boundaries, tolerance, body)
+    recharted(surface, Some(boundaries), tolerance)
 }
 
-fn recharted(surface: &NurbsSurface, boundaries: &[Vec<[f64; 2]>], tolerance: f64, body: Body) -> Result<(Body, f64)> {
+fn recharted(surface: &NurbsSurface, boundaries: Option<&[Vec<[f64; 2]>]>, tolerance: f64) -> Result<(Body, f64)> {
     if !tolerance.is_finite() || !(0.0..=1.0).contains(&tolerance) {
         return Err(KernelError::Invalid("the subdivision chart error budget must be finite and 0..1 mm".into()));
     }
-    // A planar net is never recharted: its faces move onto the plane.
-    if scx_nurbs_surface::planar_chart::PlanarTensor::of(&scx_surface(surface)?, surface.domain()).is_some() {
-        return Ok((on_plane(body, surface)?, 0.0));
-    }
-    let [[u0, u1], [v0, v1]] = surface.domain();
-    let x = |v: solidcraft_values::Vec3| scx_num::vector3d::Vec3::new(v.x, v.y, v.z);
-    let singular = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].into_iter().any(|[u, v]| {
-        surface
-            .derivs([u, v])
-            .and_then(|(_, a, c)| scx_forms::curves::transverse_sine(x(a), x(c)))
-            .is_none_or(|angle| angle < 0.5_f64.to_radians().det_sin())
-    });
-    if singular { crate::fill::rechart_tensor(&body, surface, boundaries, tolerance) } else { Ok((body, 0.0)) }
+    let surface = scx_surface(surface)?;
+    let made = crate::scx::with_cx(|cx| {
+        let trim = boundaries.map(|wires| trim_region(wires, cx.doc.resolution())).transpose()?.map(scx_make::Bound::Region);
+        scx_make::nurbs_sheet_recharted(surface, trim.as_ref(), tolerance, cx)
+            .map_err(|e| KernelError::Invalid(format!("cannot rechart the subdivision surface: {e}")))
+    })?;
+    Ok((Body::of_scx(ScxBody::hold(made.body)), made.faces.distance()))
 }
 
 /// One exact trimmed face, using an analytic support only when its complete
@@ -140,6 +130,16 @@ fn on_plane(body: Body, surface: &NurbsSurface) -> Result<Body> {
 /// Trim one tensor surface by closed straight wires in its parameter plane: the first wire the
 /// outer loop, the rest holes.
 pub fn nurbs_region_sheet(surface: &NurbsSurface, boundaries: &[Vec<[f64; 2]>]) -> Result<Body> {
+    let surface = scx_surface(surface)?;
+    let made = crate::scx::with_cx(|cx| {
+        let region = trim_region(boundaries, cx.doc.resolution())?;
+        scx_make::nurbs_sheet(surface, Some(&scx_make::Bound::Region(region)), cx).map_err(fail)
+    })?;
+    Ok(Body::of_scx(ScxBody::hold(made.body)))
+}
+
+/// Closed straight wires in a parameter plane as a region: the first the outer loop, the rest holes.
+fn trim_region(boundaries: &[Vec<[f64; 2]>], resolution: scx_num::units::Resolution) -> Result<scx_planar::Region> {
     if boundaries.is_empty()
         || boundaries.len() > 128
         || boundaries.iter().any(|w| !(3..=1024).contains(&w.len()))
@@ -160,14 +160,8 @@ pub fn nurbs_region_sheet(surface: &NurbsSurface, boundaries: &[Vec<[f64; 2]>]) 
             .collect()
     };
     let (first, rest) = boundaries.split_first().ok_or_else(|| fail("no trim"))?;
-    let outer = wire(first)?;
     let holes = rest.iter().map(wire).collect::<Result<Vec<_>>>()?;
-    let surface = scx_surface(surface)?;
-    let made = crate::scx::with_cx(|cx| {
-        let region = scx_planar::Region::new(outer, holes, cx.doc.resolution()).map_err(fail)?;
-        scx_make::nurbs_sheet(surface, Some(&scx_make::Bound::Region(region)), cx).map_err(fail)
-    })?;
-    Ok(Body::of_scx(ScxBody::hold(made.body)))
+    scx_planar::Region::new(wire(first)?, holes, resolution).map_err(fail)
 }
 
 fn spline_err(e: SplineError) -> KernelError {
@@ -609,14 +603,20 @@ mod tests {
             crate::test_repro::note(&case, &format!("sewn: faces {} edges {}", sewn.face_count(), sewn.edge_count()));
             assert!(sewn.is_surface());
             assert_eq!(sewn.face_count(), 20);
-            assert_eq!(sewn.edge_count(), 44);
+            // A pole stays in the topology as an edge with no curve: one for each three-sided chart.
+            let poles = (0..sewn.edge_count()).filter(|&e| sewn.edge_exact(e).is_none()).count();
+            assert_eq!([sewn.edge_count() - poles, poles], [44, 8]);
+            // A face's boundary is its curves: three round a chart with a pole, four round any other.
+            let mut sides: Vec<_> = (0..20).map(|f| crate::face_boundaries(&sewn, f).unwrap().iter().map(Vec::len).collect::<Vec<_>>()).collect();
+            sides.sort();
+            assert_eq!(sides, [vec![vec![3]; 8], vec![vec![4]; 12]].concat());
+            assert!((0..20).all(|f| crate::face_geometry(&sewn, f).is_ok()));
         }
     }
 
     /// A cube with an edge dissolved (a face of more than four sides): the patches, sheeted with
     /// no added error, close into a valid solid of 38 faces.
     #[test]
-    #[ignore = "scx PF2551: T-spline dissolved cusp pole row is degenerate (was: scx gap: SheetsAndWires — a subdivision patch's NURBS sheet with a collapsed (pole) row fails scx's validation (DegenerateRow, owed Surfa...)"]
     fn dissolved_subdivision_cusps_close_as_cad() {
         use solidcraft_feature_forms::primitives::Parameters;
         let cube = Parameters { segments: [1; 3], dimensions: [10.0; 3], ..Default::default() }.build().unwrap();
@@ -638,7 +638,6 @@ mod tests {
     /// Trimmed leaves of a sculpted patch, recharted within 0.04 mm: each a sheet within its
     /// error budget.
     #[test]
-    #[ignore = "scx PF2551: T-spline recharted leaf trims over a singular rim (was: scx gap: Helper — a fitted regular chart over a singular subdivision chart's rim (scx_forms rechart Source::fit))"]
     fn recharted_leaf_trims_stay_within_their_budget() {
         use solidcraft_feature_forms::primitives::Parameters;
         let mut cage = Parameters { kind: "face".into(), dimensions: [10.0; 3], segments: [2; 3], ..Default::default() }.build().unwrap();
