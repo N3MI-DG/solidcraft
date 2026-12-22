@@ -4,7 +4,7 @@
 //! 3D vertices and LWPOLYLINE at an elevation. Only the ENTITIES section is read; block
 //! contents are not expanded.
 
-use solidcraft_kernel::dxf::wire::{self, ObjectFrame, Placement};
+use solidcraft_kernel::dxf::wire::{self, NoArc, ObjectFrame, Placement};
 use solidcraft_values::Vec3;
 
 use crate::sketch2d::MAX_ENTITIES as MAX_ENTITIES_3D;
@@ -138,7 +138,10 @@ pub fn read_dxf_3d_at(text: &str, scale: f64) -> Result<Drawing3> {
                 let (c, r) = (Vec3::new(num(body, 10), num(body, 20), num(body, 30)), num(body, 40));
                 let frame = ObjectFrame::new(extrusion_of(body));
                 let pieces = if name == "ARC" {
-                    let arc = frame.arc(c, r, [num(body, 50), num(body, 51)], k * scale);
+                    let arc = frame.arc(c, r, [num(body, 50), num(body, 51)], k * scale).and_then(|arc| {
+                        // Nothing drawn of it is an ARC left out too.
+                        if arc.pieces.iter().any(|&piece| arc_entity(piece).is_some()) { Ok(arc) } else { Err(NoArc::TooSmall) }
+                    });
                     let of_layer = arcs.iter().position(|(name, _)| *name == layer).unwrap_or_else(|| {
                         arcs.push((layer.clone(), ArcNotes::default()));
                         arcs.len() - 1
@@ -554,6 +557,24 @@ mod tests {
         assert_eq!((read.entities.len(), read.arc_notes().without_length), (1, 1));
         read.keep_layers(&["B".into()]);
         assert_eq!((read.entities.len(), read.arc_notes()), (1, ArcNotes::default()));
+    }
+
+    /// Beside a good LINE, and on a layer of its own: a radius of 0, one below 0 and an angle past any
+    /// number; and arcs whose points are one, by their distance from the origin (a step there is 2 mm)
+    /// or by their radius. Their angles differ, so none is called an arc from an angle to itself.
+    #[test]
+    fn an_arc_that_draws_nothing_is_counted_by_its_reason() {
+        let arc = |at: &str, r: &str, to: &str| format!("0\nARC\n8\nA\n10\n{at}\n20\n{at}\n40\n{r}\n50\n0\n51\n{to}\n");
+        let line = "0\nLINE\n8\nL\n10\n0\n20\n0\n11\n1\n21\n0\n".to_string();
+        let bad = [arc("0", "0", "90"), arc("0", "-3", "90"), arc("0", "3", "1e999")].concat();
+        let small = [arc("1e16", "0.1", "90"), arc("0", "1e-13", "90")].concat();
+        for (arcs, want) in [(bad, ArcNotes { bad_values: 3, ..ArcNotes::default() }), (small, ArcNotes { too_small: 2, ..ArcNotes::default() })] {
+            let mut read = read_dxf_3d_at(&dxf(&[line.clone(), arcs].concat()), 1.0).unwrap();
+            assert_eq!((read.entities.len(), read.arc_notes()), (1, want));
+            assert_eq!(read.layers(), ["L", "A"]);
+            read.keep_layers(&["L".into()]);
+            assert_eq!((read.entities.len(), read.arc_notes()), (1, ArcNotes::default()));
+        }
     }
 
     #[test]

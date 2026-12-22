@@ -883,9 +883,10 @@ Each entry says:
 
 ### 113. A DXF ARC from an angle to itself is left out of a 3D import, by name (scx PF5077)
 - **Now:** an ARC whose two angles are written the same (within 1e-9 degrees) draws nothing, and the import's reply says how many there were on the layers it read. An ARC over a whole turn, 0 to 360 say, is a circle as before.
+- **Other ARCs left out** are counted by their own reason: one with a radius not above 0 or a number out of range, and one so small, or so far from the origin, that its points are one. Where the layers asked for hold nothing else, the import fails as before, makes no sketch, and its error gives the same reasons and counts.
 - **Before (main c23c67e536):** both came in as two half arcs, a circle.
 - **Why:** the two angles say where the arc starts and ends, so equal ones leave it no length. AutoCAD draws nothing for one. The note tells the user which kind of entity went missing, in a drawing whose writer meant a circle.
 - **Cost:** a drawing written with equal angles for a circle loses that circle, where main showed it.
 - **Decided:** Brett, 2026-12-22 (the scx port's decision D101): skip and report.
-- **Tests:** engine `cmd::sketch_import::tests::arcs_land_on_their_centre_radius_and_plane` (Test change); io `dxf3d::tests::an_arc_of_no_length_is_left_out_and_counted_and_a_whole_turn_is_a_circle`, `notes_of_arcs_go_with_their_layer`.
+- **Tests:** engine `cmd::sketch_import::tests::arcs_land_on_their_centre_radius_and_plane` (Test change), `arcs_left_out_are_named_with_their_reason_whether_or_not_anything_is_left`; io `dxf3d::tests::an_arc_of_no_length_is_left_out_and_counted_and_a_whole_turn_is_a_circle`, `notes_of_arcs_go_with_their_layer`, `an_arc_that_draws_nothing_is_counted_by_its_reason`.
 - **Status:** branch `scx/PF5077-dxf-on-scx`.

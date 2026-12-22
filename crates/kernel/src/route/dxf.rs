@@ -218,7 +218,16 @@ pub mod wire {
     /// An arc by its start, a point on it and its end.
     pub type ThreePoints = [Vec3; 3];
 
-    pub use scx_dxf::NoArc;
+    /// Why an `ARC` draws nothing.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum NoArc {
+        /// A radius or scale not above 0, a value not finite, or a point out of range.
+        BadValue,
+        /// Its two angles are written the same.
+        SameAngle,
+        /// Its angles differ, but where it lies its start, middle and end are not three points.
+        TooSmall,
+    }
 
     fn points(arc: [Point3; 3]) -> ThreePoints {
         arc.map(v3)
@@ -266,7 +275,16 @@ pub mod wire {
         /// # Errors
         /// [`NoArc`]: a value it cannot place, or an arc of no length.
         pub fn arc(&self, centre: Vec3, radius: f64, degrees: [f64; 2], scale: f64) -> Result<Arc, NoArc> {
-            Ok(match scx_dxf::arc_pieces(p3(centre), radius, degrees, &self.0, scale)? {
+            let pieces = scx_dxf::arc_pieces(p3(centre), radius, degrees, &self.0, scale).map_err(|e| match e {
+                scx_dxf::NoArc::BadValue => NoArc::BadValue,
+                // On a unit circle about the origin any two angles that differ are apart: an arc of no
+                // length there has none by its angles, any other by its place.
+                scx_dxf::NoArc::Degenerate => match scx_dxf::arc_pieces(Point3::ORIGIN, 1.0, degrees, &Frame::WORLD, 1.0) {
+                    Err(_) => NoArc::SameAngle,
+                    Ok(_) => NoArc::TooSmall,
+                },
+            })?;
+            Ok(match pieces {
                 ArcPieces::One(arc) => Arc { pieces: vec![points(arc)], closed_gap: None, ends_lost: false },
                 ArcPieces::Halves { halves, ends_lost } => Arc { pieces: halves.map(points).to_vec(), closed_gap: None, ends_lost },
                 ArcPieces::Whole { halves, closed } => {

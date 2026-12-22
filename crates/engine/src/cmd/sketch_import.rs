@@ -589,7 +589,9 @@ fn insert(s: &mut Session, p: &Value, cmd: &str, svg: bool) -> Result<Value> {
         };
         let mut drawing = read(1.0)?;
         let Some((lo, hi)) = solidcraft_io::xy_bounds_3d(&drawing.entities) else {
-            return Err(drawing_error(p, false, "the DXF has no lines, polylines or points to read in 3D".into()));
+            let mut why = vec!["the DXF has no lines, polylines or points to read in 3D".to_string()];
+            why.extend(drawing.arc_notes().warnings());
+            return Err(drawing_error(p, false, why.join("; ")));
         };
         // A size in millimetres wins over a factor, as in 2D; the aspect ratio is kept.
         let sized_by = |key: &str, from: f64, to: f64| -> Result<Option<f64>> {
@@ -1617,6 +1619,33 @@ mod tests {
         let r = Session::default().execute("sketch.insert_dxf", &json!({"text": dxf, "three_d": true, "layers": ["L"]})).unwrap();
         assert_eq!(r["curves"], 1, "{r}");
         assert!(!r.to_string().contains("no length"), "{r}");
+    }
+
+    /// An import that finds nothing but ARCs it leaves out fails, says why each was, and makes no sketch;
+    /// beside a LINE the same words are the reply's warnings, unless the ARCs' layer is not asked for.
+    #[test]
+    fn arcs_left_out_are_named_with_their_reason_whether_or_not_anything_is_left() {
+        let arc = |at: &str, r: u32, from: u32, to: u32| format!("0\nARC\n8\nA\n10\n{at}\n20\n{at}\n40\n0.{r}\n50\n{from}\n51\n{to}\n");
+        let line = "0\nLINE\n8\nL\n10\n0\n20\n0\n11\n1\n21\n0\n";
+        let file = |entities: &str| format!("0\nSECTION\n2\nENTITIES\n{entities}0\nENDSEC\n0\nEOF\n");
+        for (arcs, reason) in [
+            (arc("0", 1, 40, 40), "1 ARC entity has no length"),
+            (arc("1e16", 1, 0, 90), "1 ARC entity is too small"),
+            (arc("0", 0, 0, 90).repeat(2), "2 ARC entities have a radius"),
+        ] {
+            let both = file(&format!("{line}{arcs}"));
+            for args in [json!({"text": file(&arcs), "three_d": true}), json!({"text": both, "three_d": true, "layers": ["A"]})] {
+                let mut s = Session::default();
+                let e = s.execute("sketch.insert_dxf", &args).unwrap_err().to_string();
+                assert!(e.contains("no lines, polylines or points") && e.contains(reason), "{e}");
+                assert!(s.doc.features.is_empty() && s.active_sketch.is_none(), "{reason}");
+            }
+            let r = Session::default().execute("sketch.insert_dxf", &json!({"text": both, "three_d": true})).unwrap();
+            assert_eq!(r["curves"], 1, "{r}");
+            assert!(r["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().starts_with(reason)), "{r}");
+            let r = Session::default().execute("sketch.insert_dxf", &json!({"text": both, "three_d": true, "layers": ["L"]})).unwrap();
+            assert!(!r.to_string().contains("ARC entit"), "{r}");
+        }
     }
 
     /// A file that imported as chords before still imports: a bulge so small the arc's radius is
