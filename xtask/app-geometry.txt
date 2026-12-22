@@ -55,6 +55,9 @@
 # c25 (main 54472e42f5): main's new app sites are main's; the port's hand-ports of main's cad-geom buffer,
 # cage_profile, dimension_snap, in_line, junction, mesh_radius, torus_view, plane dir_to_local and plane_geom
 # height_above, its solder-mask openings, mid-surface edge moves and rail shortfall are named in the c25 move.
+# c26 (main 4ea5c83307): main's new app sites (Conjure, the weld bead texture, 3D Line axes) are main's; the
+# port's copies of main's cad-geom axis_geom and box pose, its projection folds and straight sweep path are
+# named in the c26 move.
 apps/solidcraft-cli/src/bench_agent.rs:Script::tube components=8,sqrt=1
 apps/solidcraft-cli/src/bench_assistant.rs:check components=3
 apps/solidcraft-cli/src/kernel_cases.rs:check_case components=5,powi=3,sqrt=1,triangles=3
@@ -2537,6 +2540,13 @@ crates/kernel/src/arc_fit.rs:crossing dot=1
 crates/kernel/src/arc_fit.rs:follows components=2
 crates/kernel/src/arc_fit.rs:leaving normalized=1
 crates/kernel/src/arc_plane.rs:arc_sense_in_plane dot=1,vector_fn=1
+crates/kernel/src/axis_geom.rs:axis_line_nearest_ray dot=1,normalized=2
+crates/kernel/src/axis_geom.rs:cone_radius_within dot=1
+crates/kernel/src/axis_geom.rs:direction_in_plane dot=2,normalized=1
+crates/kernel/src/axis_geom.rs:is_square_to dot=1
+crates/kernel/src/axis_geom.rs:points_to_axis dot=2
+crates/kernel/src/axis_geom.rs:span_along_axis dot=1,normalized=1
+crates/kernel/src/axis_geom.rs:winding_turn cross=1,dot=2
 crates/kernel/src/bead.rs:joint_points components=1
 crates/kernel/src/blend.rs:Faces::direction_into_face cross=1,normalized=2
 crates/kernel/src/blend.rs:Faces::normal_at normalized=1
@@ -2570,6 +2580,8 @@ crates/kernel/src/body.rs:Body::transformed_sources components=15,cross=1,dot=1
 crates/kernel/src/body.rs:Body::transformed_split_lines components=18
 crates/kernel/src/body.rs:placed_mesh components=18
 crates/kernel/src/boundary.rs:check_input normalized=1
+crates/kernel/src/box_pose.rs:aabb_straddles_plane vector_fn=1
+crates/kernel/src/box_pose.rs:canonical_pose_matrix cross=1,dot=2
 crates/kernel/src/bridge.rs:ChainLine::nearest_with_distance dot=1
 crates/kernel/src/bridge.rs:Support::station components=2,cross=1,dot=8,normalized=1
 crates/kernel/src/bridge.rs:blend_between normalized=4
@@ -2764,6 +2776,7 @@ crates/kernel/src/point_path.rs:edge_line normalized=2
 crates/kernel/src/point_path.rs:polyline_fraction_at components=1,vector_fn=1
 crates/kernel/src/point_path.rs:polyline_point_at components=2
 crates/kernel/src/point_path.rs:project_onto_face cross=1
+crates/kernel/src/point_path.rs:projection_folds cross=1,dot=1,normalized=2
 crates/kernel/src/point_path.rs:sketch_record_curve cross=1
 crates/kernel/src/polybool.rs:coplanar_groups cross=1,dot=3,normalized=1,triangles=6
 crates/kernel/src/polybool.rs:faceted_boolean_untimed triangles=3
@@ -2949,6 +2962,7 @@ crates/kernel/src/surfaces.rs:swept_sheet cross=1,dot=4,normalized=1
 crates/kernel/src/sweeps.rs:extrude_sources dot=1,normalized=1
 crates/kernel/src/sweeps.rs:revolve components=1,cross=1,dot=5
 crates/kernel/src/sweeps.rs:seg_at cross=1,normalized=4
+crates/kernel/src/swept_volume.rs:straight_run normalized=1
 crates/kernel/src/topo.rs:CylinderFace::off dot=1
 crates/kernel/src/topo.rs:Faces::normal_line normalized=1
 crates/kernel/src/topo.rs:cylinder_between_rims dot=2
@@ -3150,6 +3164,8 @@ crates/math/src/view_orientation.rs:paper_sight cross=1
 crates/math/src/view_orientation.rs:same_sight dot=1
 crates/mcp/src/batch_report.rs:invariants components=27
 crates/mcp/src/batch_report.rs:point components=8,sqrt=1
+crates/mcp/src/conjure.rs:finalize_part components=3
+crates/mcp/src/conjure.rs:roundtrip_verify_step components=3
 crates/mcp/src/tools.rs:axial cross=1,dot=2
 crates/mcp/src/tools.rs:command_error normalize=2
 crates/mcp/src/tools.rs:cross components=9
@@ -4027,6 +4043,7 @@ crates/ui-egui/src/sketch3d.rs:handles unit=1
 crates/ui-egui/src/sketch3d.rs:point_at cross=2,distance=2
 crates/ui-egui/src/sketch3d.rs:seg_ray_closest dot=5
 crates/ui-egui/src/sketch3d.rs:show unit=1
+crates/ui-egui/src/sketch3d.rs:sketch_axes vector_fn=1
 crates/ui-egui/src/sketch3d.rs:target components=1,dot=5
 crates/ui-egui/src/sketch_construction.rs:pointer_length dot=1
 crates/ui-egui/src/sketch_construction.rs:preview dot=2
@@ -4339,6 +4356,13 @@ crates/viewport-gpu/src/view.rs:frame_bytes components=1
 crates/viewport-gpu/src/view.rs:local_direction components=5
 crates/viewport-gpu/src/view.rs:octahedral6 components=2
 crates/viewport-gpu/src/view.rs:spatial_cells components=2
+crates/viewport-gpu/src/view/bead_texture.rs:Grid::noise components=4
+crates/viewport-gpu/src/view/bead_texture.rs:bake components=21,sqrt=3
+crates/viewport-gpu/src/view/bead_texture.rs:drops components=4,sqrt=1
+crates/viewport-gpu/src/view/bead_texture.rs:grain components=2
+crates/viewport-gpu/src/view/bead_texture.rs:pattern components=2,sin=2
+crates/viewport-gpu/src/view/bead_texture.rs:puddles components=4,length=2,sqrt=1
+crates/viewport-gpu/src/view/bead_texture.rs:run components=2
 crates/viewport-gpu/src/view/cell_occlusion.rs:Face::new components=19
 crates/viewport-gpu/src/view/cell_occlusion.rs:edge components=5
 crates/viewport-gpu/src/view/clouds.rs:CloudDraws::prepare triangles=1
