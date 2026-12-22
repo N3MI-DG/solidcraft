@@ -305,8 +305,8 @@ pub(crate) fn exact_reach(st: &ModelState, plane: &Plane, scope: &[String]) -> R
 /// the sketch. So is one bounded by an ellipse, a spline or a conic: the sketch draws those as
 /// polylines, and a cell is exact.
 pub fn cell_profile(ss: &SolvedSketch) -> Result<solidcraft_values::Loop2> {
-    let chosen = select_profiles(ss, &ProfileSel::All)
-        .map_err(|e| DocError::Invalid(format!("the cell sketch `{}` holds no closed profile: {e}", ss.name)))?;
+    let chosen =
+        select_profiles(ss, &ProfileSel::All).map_err(|e| e.reworded(|e| format!("the cell sketch `{}` holds no closed profile: {e}", ss.name)))?;
     refuse_free_form_cell(ss)?;
     let regions = solidcraft_sketch::merge_regions(&chosen);
     match regions.as_slice() {

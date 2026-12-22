@@ -2034,7 +2034,8 @@ fn reworded(e: DocError, say: impl FnOnce(&str) -> String) -> DocError {
         DocError::Kernel(failed @ kernel::KernelError::Failed(_)) => {
             DocError::Kernel(kernel::KernelError::Failed(say(&failed.failed_words().unwrap_or_default())))
         }
-        other => DocError::Invalid(say(&other.to_string())),
+        // Any other keeps what its kind says of the cause (decision 100).
+        other => other.reworded(|other| say(&other.to_string())),
     };
     match at {
         Some(at) => said.at(at),

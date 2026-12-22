@@ -475,7 +475,7 @@ pub(crate) fn evaluate(doc: &Document, vals: &BTreeMap<String, Value>, f: &Featu
         if member(doc, st, &end.plane)? != end.member {
             return Err(invalid("the capped face is no longer on the member it was picked on"));
         }
-        let face = doc.resolve_face_anchor(anchor, f.component, st).map_err(|e| invalid(format!("the capped end face: {e}")))?;
+        let face = doc.resolve_face_anchor(anchor, f.component, st).map_err(|e| e.reworded(|e| format!("the capped end face: {e}")))?;
         let body = st.body(&anchor.target.body).ok_or_else(|| gone("the capped member's body no longer exists"))?;
         let source = doc.feature(end.member.feature.0).ok_or_else(|| gone("the capped member's feature no longer exists"))?;
         let (section, len, region, open) = crate::eval::frame_member::member_section(doc, vals, source, st, &end.member.line)?;

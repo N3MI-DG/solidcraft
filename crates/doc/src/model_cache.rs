@@ -1013,11 +1013,11 @@ impl Model {
                         if let Some(code) = &r.error_code {
                             f["error_code"] = serde_json::to_value(code).map_err(|e| kernel::KernelError::Invalid(e.to_string()))?;
                         }
-                        // Decision 100: a failure that lost its inputs keeps "reselect it" for the
-                        // picks on its faces when opened again.
-                        if r.inputs_lost {
-                            f["inputs_lost"] = json!(true);
-                        }
+                        // Decision 100: whether the failure lost its inputs, written for every
+                        // kept failure, also when false: a kept failure without it is from a build
+                        // before the bit and proves neither cause, so it is evaluated again
+                        // ([`saved_results`]).
+                        f["inputs_lost"] = json!(r.inputs_lost);
                         if let Some(w) = &r.warning {
                             f["warning"] = json!(w);
                         }
@@ -2688,7 +2688,11 @@ fn saved_results(r: &Json, required: Option<kernel::result_versions::Family>) ->
     let tag = r.get("results")?.as_object()?;
     let numbers: Option<Vec<(&str, u64)>> = tag.iter().map(|(name, v)| v.as_u64().map(|v| (name.as_str(), v))).collect();
     let used = kernel::result_versions::from_tag(numbers?)?;
-    (!lacks_required_family(r, required)).then_some(used)
+    // A failure kept without the decision 100 bit (saved before it): whether it failed in its own
+    // build or lost its inputs is not known, and the picks on its faces are worded by that, so
+    // it is evaluated again rather than taken.
+    let unknown_cause = r.get("error").is_some() && !r.get("inputs_lost").is_some_and(Json::is_boolean);
+    (!lacks_required_family(r, required) && !unknown_cause).then_some(used)
 }
 
 /// [`lost_records`] read back.

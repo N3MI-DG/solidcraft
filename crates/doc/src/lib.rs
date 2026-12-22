@@ -574,6 +574,17 @@ impl DocError {
         }
     }
 
+    /// This error in other words, `words` given the error, keeping what its kind says of the
+    /// cause (behaviour decision 100): one that says an upstream edit took the feature's inputs
+    /// away ([`DocError::lost_its_inputs`]) stays an input loss, [`DocError::InputsGone`]; any
+    /// other is [`DocError::Invalid`]. For a caller that names where an error came from ("the
+    /// capped end face: …"): a prefix must not turn a lost pick into the feature's own failure.
+    #[must_use]
+    pub fn reworded(self, words: impl FnOnce(&DocError) -> String) -> DocError {
+        let text = words(&self);
+        if self.lost_its_inputs() { DocError::InputsGone(text) } else { DocError::Invalid(text) }
+    }
+
     /// This error, raised while feature `feature` was evaluated: a [`DocError::Reselect`] or
     /// [`DocError::LostProjections`] names it.
     pub fn in_feature(self, feature: &str) -> Self {

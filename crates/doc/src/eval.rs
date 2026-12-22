@@ -11835,7 +11835,7 @@ impl Model {
         // replace the old ones in the results reused after them (#12139).
         let mut moved: Vec<(u64, Vec<ModelBody>)> = Vec::new();
         // The features that failed so far in this pass, by id: their names and errors (#9075).
-        let mut failed: std::collections::HashMap<u64, (String, String)> = std::collections::HashMap::new();
+        let mut failed: std::collections::HashMap<u64, (String, String, bool)> = std::collections::HashMap::new();
         // The kernel's check of a feature's bodies runs on another thread while the features after it
         // are evaluated ([`overlap`]). Their results, and the cache entries held until every
         // check before them passed, stand only once those checks pass; a refusal takes the pass
@@ -11915,7 +11915,7 @@ impl Model {
                 if let Some(r) = out.last()
                     && let Some(e) = &r.error
                 {
-                    failed.insert(r.id, (r.name.clone(), e.clone()));
+                    failed.insert(r.id, (r.name.clone(), e.clone(), r.inputs_lost));
                 }
                 let rolled_back = i >= marker;
                 // Retain at most one active result per rolled-back feature, even across several
@@ -12037,9 +12037,16 @@ impl Model {
                 let failed_sketch = if failed.is_empty() {
                     None
                 } else {
-                    f.kind.input_sketches().into_iter().find_map(|id| failed.get(&id)).map(|(name, e)| format!("sketch `{name}` failed: {e}"))
+                    f.kind
+                        .input_sketches()
+                        .into_iter()
+                        .find_map(|id| failed.get(&id))
+                        .map(|(name, e, lost)| (format!("sketch `{name}` failed: {e}"), *lost))
                 };
-                if let Some(e) = failed_sketch {
+                // Decision 100: it fails for its sketch, as the sketch does: an input loss when
+                // an upstream edit took the sketch's inputs (its projections), the sketch's own
+                // failure otherwise.
+                if let Some((e, sketch_inputs_lost)) = failed_sketch {
                     recomputed += 1;
                     reuse &= unkept_error;
                     out.push(FeatureResult {
@@ -12047,7 +12054,7 @@ impl Model {
                         name: f.name.clone(),
                         error: Some(e),
                         error_code: None,
-                        inputs_lost: false,
+                        inputs_lost: sketch_inputs_lost,
                         location: None,
                         internal: false,
                         warning: None,
@@ -12464,6 +12471,9 @@ impl Model {
                 // feature names, when it names one and the face is there).
                 let renamed;
                 let mut frame_error: Option<String> = None;
+                // What the frame error's kind says of the cause, read before it becomes words
+                // (decision 100): a face point whose named face is gone is an input lost.
+                let mut frame_inputs_lost = false;
                 let f = match if cached.is_some() { Ok(None) } else { with_named_face_points(eval_doc, vals, &state, f) } {
                     Ok(Some((g, notes))) => {
                         if !notes.is_empty() {
@@ -12477,6 +12487,7 @@ impl Model {
                     }
                     Ok(None) => f,
                     Err(e) => {
+                        frame_inputs_lost = e.lost_its_inputs();
                         frame_error = Some(e.in_feature(&f.name).to_string());
                         f
                     }
@@ -12509,9 +12520,12 @@ impl Model {
                 // Missed-face notes describe a split that survives validation on every target.
                 let split_input_warning =
                     matches!(&f.kind, FeatureKind::SplitFace { face_bodies, .. } if !face_bodies.is_empty()).then(|| warning.clone());
-                let mut r = match frame_error.or(bad_param) {
+                let mut r = match frame_error.map(|e| (e, frame_inputs_lost)).or(bad_param.map(|e| (e, false))) {
                     _ if cached.is_some() => Ok(()),
-                    Some(e) => Err(kernel::KernelError::Failed(e)),
+                    Some((e, lost)) => {
+                        kernel_inputs_lost = lost;
+                        Err(kernel::KernelError::Failed(e))
+                    }
                     None if refused.is_some() => {
                         let refused = refused.clone().map(|x| (x.error, x.warning, x.import_report, x.repair));
                         match refused {
@@ -17951,8 +17965,9 @@ fn edge_maker_ids(name: &str) -> Vec<u64> {
 /// in its own build counts (a kernel refusal, an error with its inputs present): one that failed
 /// because an upstream edit took its inputs away ([`FeatureResult::inputs_lost`], read from the
 /// kind of its error by [`DocError::lost_its_inputs`]) leaves main's "reselect it" as it is,
-/// and the editor lists the picks it lost so they can be dropped (#26245). The first such maker
-/// the name holds is named. Features are read in timeline order, so a maker that says this
+/// and the editor lists the picks it lost so they can be dropped (#26245). Of the failed makers
+/// the name holds, the earliest made ([`edge_maker_ids`] in order) is named: the one whose build
+/// the user mends, a later one being found again once it builds. Features are read in timeline order, so a maker that says this
 /// itself (its own maker failed to build) counts as failed in its build. Only the words change:
 /// the feature still fails, and nothing it keyed or cached reads them.
 fn name_failed_makers(out: &mut [FeatureResult]) {
@@ -38419,8 +38434,8 @@ pub fn combine_tool_placement(
             .fit(RefShape::of(&c.target.snap), RefShape::of(&c.tool.snap))
             .ok_or_else(|| DocError::Invalid(format!("{name}: its references don't fit the rule")))?;
         let (target_frame, tool_frame) = (
-            frame(&c.target).map_err(|e| DocError::Invalid(format!("{name}: on the target, {e}")))?,
-            frame(&c.tool).map_err(|e| DocError::Invalid(format!("{name}: on the tool, {e}")))?,
+            frame(&c.target).map_err(|e| e.reworded(|e| format!("{name}: on the target, {e}")))?,
+            frame(&c.tool).map_err(|e| e.reworded(|e| format!("{name}: on the tool, {e}")))?,
         );
         let mut offset = match &c.offset {
             Some(e) => val(vals, e, Kind::Length)?,
@@ -38429,7 +38444,7 @@ pub fn combine_tool_placement(
         // A cylinder resting on a plane: the gap is on top of its radius (the round side is b).
         if c.rule == Constraint::Tangent {
             let round = if fit.swap { &c.target } else { &c.tool };
-            offset += doc.origin_radius(st, round).map_err(|e| DocError::Invalid(format!("{name}: {e}")))?;
+            offset += doc.origin_radius(st, round).map_err(|e| e.reworded(|e| format!("{name}: {e}")))?;
         }
         let angle = match &c.angle {
             Some(e) => val(vals, e, Kind::Angle)?,
