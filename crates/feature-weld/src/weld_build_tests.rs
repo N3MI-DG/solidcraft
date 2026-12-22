@@ -1725,8 +1725,9 @@ fn a_convex_face_too_high_for_a_30_degree_corner_is_drawn_as_high_as_fits_with_a
 }
 
 /// A convex face the kernel refuses as too high is built again at the height its refusal names. In
-/// a square corner a throat of 3 has legs of 3 √2 and a face 6 wide, which meets each plate at 45°:
-/// an arc over it turns into the plate once it is 3 · tan 67.5° = 7.24 high, so 10 cannot be.
+/// a square corner a throat of 3 has legs of 3 √2 and a face 6 wide, which meets each plate at 45°.
+/// Between two parts an arc over it hangs out past its toes once it is 3 · tan 22.5° = 1.243 high,
+/// so 10 cannot be, and the face is built a little under that.
 #[test]
 fn a_convex_face_too_high_for_a_square_corner_is_lowered_to_the_height_the_kernel_names() {
     let (weld, throat) = leaning_fillet_high(0.0, "convex", 10.0);
@@ -1735,7 +1736,8 @@ fn a_convex_face_too_high_for_a_square_corner_is_lowered_to_the_height_the_kerne
         _ => None,
     });
     let height = height.unwrap_or_else(|| panic!("no notice: {:?}", weld.notices));
-    assert!(height > 0.0 && height < 3.0 * (1.0 + std::f64::consts::SQRT_2), "drawn {height} high");
+    let fits = 3.0 * (std::f64::consts::SQRT_2 - 1.0);
+    assert!(height > 0.9 * fits && height < fits, "drawn {height} high where {fits} fits");
     assert!((throat - (3.0 + height)).abs() < 0.02, "throat {throat} with a crest {height} high");
 }
 
