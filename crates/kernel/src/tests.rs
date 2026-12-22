@@ -5627,14 +5627,60 @@ fn nearest_face_at_a_growing_reach_is_the_nearest_of_every_face() {
     }
 }
 
-/// scx PF6219: a ball of radius 10 about the z axis less a strip x in [-0.99e-5, 0.99e-5] (the
-/// walls more than the 1e-5 resolution apart, the pole nearer each than it) is refused in plain
-/// words ([`crate::POLE_BETWEEN_FACES`]), located at one of the ball's poles, (0, 0, ±10).
+/// scx PF6288: a ball of radius R 10 about the z axis less a strip x in [-d, d], d 0.99e-5 (the
+/// walls more than the 1e-5 resolution apart, the pole nearer each than it but farther than half
+/// of it), is the two caps beside the strip: each a piece of the ball and a flat face at x = -d or
+/// x = d, bounded by the circle of radius sqrt(R^2 - d^2) about the x axis. The cut is measured on
+/// that face and circle, read to a few roundings of a coordinate of 20 (the cutter's reach), 1e-14:
+/// d is 1e9 of those. The volume removed, 2 pi (R^2 d - d^3 / 3) = 0.00622 mm^3 by the ball's
+/// sections, is the difference of two volumes of 4188.79 mm^3, so it is held only to the errors scx
+/// states for both.
+///
+/// Test change (scx PF6288): this read "is refused in plain words, located at one of the ball's
+/// poles"; scx's circle beside a meridian now has a form of its own there, so the cut is built.
+/// The refusal nearer the pole is the next test's.
 #[test]
-fn a_ball_less_a_strip_nearer_its_walls_than_the_resolution_is_refused_at_its_pole() {
+fn a_ball_less_a_strip_nearer_its_walls_than_the_resolution_is_two_caps() {
     let ball = sphere(Vec3::ZERO, 10.0).unwrap();
-    let d = 0.99e-5;
+    let (r, d) = (10.0_f64, 0.99e-5);
     let strip = box_solid(Vec3::new(-d, -20.0, -20.0), Vec3::new(d, 20.0, 20.0)).unwrap();
+    let cut = boolean(&ball, &strip, BoolOp::Cut).unwrap().unwrap();
+    assert!(cut.validity().is_empty(), "{:?}", cut.validity());
+    assert_eq!(cut.face_count(), 4);
+    let near = |a: f64, b: f64| (a - b).abs() <= 1e-14;
+    let mut caps = cut.lumps().unwrap();
+    assert_eq!(caps.len(), 2);
+    let wall = |cap: &Body| (0..cap.face_count()).find_map(|f| cap.planar_face(f)).unwrap().origin.x;
+    caps.sort_by(|a, b| wall(a).total_cmp(&wall(b)));
+    for (cap, x) in caps.iter().zip([-d, d]) {
+        assert_eq!(cap.face_count(), 2);
+        assert!(near(wall(cap), x), "a flat face at x {:e}, not {x:e}", wall(cap));
+        for e in cap.scx().unwrap().edges() {
+            let scx_brep::EdgeShape::Curve { curve: scx_curve::Curve::Circle(c), .. } = e.shape() else { panic!("{:?}", e.shape()) };
+            let o = c.frame().origin();
+            assert!(near(o.x, x) && near(o.y, 0.0) && near(o.z, 0.0), "a rim about {o:?}, not x {x:e}");
+            let rim = (r * r - d * d).sqrt();
+            assert!(near(c.radius().mm(), rim), "a rim of radius {}, not {rim}", c.radius().mm());
+        }
+    }
+    let volume = |b: &Body| {
+        let accuracy = scx_mass::RelAccuracy::new(1e-12).unwrap();
+        let (mut scratch, mut budget) = (scx_brep::op::Scratch::new(), scx_num::budget::Budget::unlimited());
+        scx_mass::volume(b.scx().unwrap(), accuracy, &mut scratch, &mut budget, &scx_num::budget::Stop::new()).unwrap()
+    };
+    let (whole, left) = (volume(&ball), volume(&cut));
+    let removed = 2.0 * PI * (r * r * d - d * d * d / 3.0);
+    let (off, stated) = ((whole.value - left.value - removed).abs(), whole.error + left.error);
+    assert!(off <= stated && stated < removed / 100.0, "{off:e} off, {stated:e} stated");
+}
+
+/// scx PF6219: the same ball less a strip with a wall within half the resolution of the poles, x
+/// in [-0.3e-5, 0.8e-5] (the walls more than the resolution apart), is refused in plain words
+/// ([`crate::POLE_BETWEEN_FACES`]), located at one of the ball's poles, (0, 0, ±10).
+#[test]
+fn a_ball_less_a_strip_with_a_wall_by_its_pole_is_refused_at_the_pole() {
+    let ball = sphere(Vec3::ZERO, 10.0).unwrap();
+    let strip = box_solid(Vec3::new(-0.3e-5, -20.0, -20.0), Vec3::new(0.8e-5, 20.0, 20.0)).unwrap();
     let e = boolean(&ball, &strip, BoolOp::Cut).unwrap_err();
     assert!(e.to_string().contains(crate::POLE_BETWEEN_FACES), "{e}");
     let at = e.location().and_then(|l| l.point).unwrap_or_else(|| panic!("not located: {e}"));

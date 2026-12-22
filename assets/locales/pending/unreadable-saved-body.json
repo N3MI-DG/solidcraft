@@ -1,0 +1,26 @@
+{
+  "en": {
+    "diagnostic.unreadable_bodies": "{bodies} can't be read by this version of SolidCraft. The data is kept in the file, and the build that saved it can still open it. Details: {detail}"
+  },
+  "ar": {
+    "diagnostic.unreadable_bodies": "لا يستطيع هذا الإصدار من SolidCraft قراءة {bodies}. البيانات محفوظة في الملف، والإصدار الذي حفظها ما زال يستطيع فتحها. التفاصيل: {detail}"
+  },
+  "he": {
+    "diagnostic.unreadable_bodies": "גרסה זו של SolidCraft לא יכולה לקרוא את {bodies}. הנתונים נשמרים בקובץ, והגרסה ששמרה אותם עדיין יכולה לפתוח אותם. פרטים: {detail}"
+  },
+  "ja": {
+    "diagnostic.unreadable_bodies": "{bodies} はこのバージョンの SolidCraft では読み込めません。データはファイルに保持されており、保存したビルドでは引き続き開けます。詳細: {detail}"
+  },
+  "vi": {
+    "diagnostic.unreadable_bodies": "Phiên bản SolidCraft này không đọc được {bodies}. Dữ liệu vẫn được giữ trong tệp, và bản dựng đã lưu nó vẫn mở được. Chi tiết: {detail}"
+  },
+  "zh": {
+    "diagnostic.unreadable_bodies": "此版本的 SolidCraft 无法读取 {bodies}。数据已保留在文件中，保存它的版本仍可打开。详细信息：{detail}"
+  },
+  "de": {
+    "diagnostic.unreadable_bodies": "{bodies} kann von dieser SolidCraft-Version nicht gelesen werden. Die Daten bleiben in der Datei erhalten, und die Version, die sie gespeichert hat, kann sie weiterhin öffnen. Details: {detail}"
+  },
+  "ko": {
+    "diagnostic.unreadable_bodies": "이 버전의 SolidCraft는 {bodies}을(를) 읽을 수 없습니다. 데이터는 파일에 보존되며, 저장한 빌드에서는 계속 열 수 있습니다. 세부 정보: {detail}"
+  }
+}

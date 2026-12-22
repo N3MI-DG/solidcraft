@@ -84,7 +84,12 @@ pub(super) fn legacy_part(record: &serde_json::Value, face_origin: &[u64], sheet
 /// face-index order).
 pub(super) fn scx_part(text: &str, face_origin: &[u64], sheet: bool) -> Result<Part, String> {
     let doc = scx_brep::Document::default();
-    let brep = scx_record::read_text(text, &doc, scx_record::Limits::DEFAULT).map_err(|e| format!("the record is invalid: {e}"))?;
+    let brep = scx_record::read_text(text, &doc, scx_record::Limits::DEFAULT).map_err(|e| {
+        // The version the text itself names (`SCXB 23 …`), as the reader's cause may turn on it.
+        let version = text.split_ascii_whitespace().nth(1).filter(|v| v.len() <= 10 && v.bytes().all(|b| b.is_ascii_digit()));
+        let version = version.map(|v| format!(" (record version {v})")).unwrap_or_default();
+        format!("the record is invalid: {e}: {}{version}", e.cause)
+    })?;
     let faces = brep.faces().count();
     if face_origin.len() != faces {
         return Err(format!("{} face origins for {faces} faces", face_origin.len()));

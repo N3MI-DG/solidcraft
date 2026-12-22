@@ -1170,6 +1170,7 @@ fn cmd_run(args: &[String]) -> Result<(), String> {
     if !allow_errors {
         timeline_ok(&s, saves_only, &lost, "so nothing was written (--allow-errors writes the bodies anyway)")?;
     }
+    note_unreadable_bodies(&s);
     for out in flags(args, "--out") {
         let mut params = json!({"path": out});
         if let Some(q) = quality {
@@ -1571,6 +1572,21 @@ fn may_repeat(cmd: &str, option: &str) -> bool {
         || (cmd == "run" && matches!(option, "--out" | "--quality" | "--chord"))
 }
 
+/// The saved bodies this build could not read in imports that brought in others, one line per
+/// import: such a feature builds with a warning (behaviour decision 112).
+fn unreadable_body_lines(s: &Session) -> Vec<String> {
+    let warned = s.model.results.iter().filter(|r| r.error.is_none()).filter_map(|r| r.warning.as_ref().map(|w| (&r.name, w)));
+    warned.filter(|(_, w)| solidcraft_engine::doc::unreadable_bodies_parts(w).is_some()).map(|(name, w)| format!("warning: {name}: {w}")).collect()
+}
+
+/// [`unreadable_body_lines`] on stderr, whatever `--quiet` says: a body is missing from the report
+/// and from every file written.
+fn note_unreadable_bodies(s: &Session) {
+    for line in unreadable_body_lines(s) {
+        solidcraft_engine::note!("{line}");
+    }
+}
+
 /// How `component.update_links` words a feature that fails after the update: `<feature>: <error>`.
 fn lost_text(name: &str, error: &str) -> String {
     if error.starts_with(&format!("{name}: ")) { error.to_string() } else { format!("{name}: {error}") }
@@ -1783,6 +1799,7 @@ fn cmd_eval(args: &[String]) -> Result<(), String> {
     // not counted as failures. Both checks are made on the report that was just printed, so a
     // design with both a failing feature and an unmeasurable body names both: neither one is
     // hidden behind the other (#25833 review).
+    note_unreadable_bodies(&s);
     if !args.iter().any(|a| a == "--allow-errors") {
         let problems = eval_problems(&s, &m);
         if !problems.is_empty() {
@@ -3112,6 +3129,20 @@ mod tests {
     /// A design with a failing feature and a body the measurement left out: `eval` names both, so
     /// neither is hidden behind the other (#25833 review). Either problem on its own is one block,
     /// and a whole design is none.
+    /// An import that brought in some of its bodies says on stderr which it could not read; other
+    /// warnings are not said there, as on main.
+    #[test]
+    fn an_unreadable_body_of_an_import_is_named_on_stderr() {
+        let mut s = Session::default();
+        s.execute("solid.box", &json!({"length": 1, "width": 1, "height": 1})).unwrap();
+        s.execute("solid.box", &json!({"length": 1, "width": 1, "height": 1, "corner": [5, 0, 0]})).unwrap();
+        assert!(crate::unreadable_body_lines(&s).is_empty());
+        let words = solidcraft_engine::doc::unreadable_bodies_message(&["Rim"], "record unreadable at byte 5");
+        s.model.results[0].warning = Some(words.clone());
+        s.model.results[1].warning = Some("a corner is thin".into());
+        assert_eq!(crate::unreadable_body_lines(&s), [format!("warning: Box1: {words}")]);
+    }
+
     #[test]
     fn a_failing_feature_and_an_unmeasurable_body_are_both_named() {
         // The box is made while its length is a real size and broken by the parameter after it: a
