@@ -63,8 +63,11 @@ fn the_kernel_off_line_key_and_circle_match_the_old_formulas() {
     let new_key = |a: Vec2, b: Vec2, p: Vec2| planar::unit_between([a.x, a.y], [b.x, b.y]).map(|along| off_line(a, Vec2::from(along), p));
     let same = |old: f64, new: f64| (old - new).abs() <= 1e-12 * old.abs().max(new.abs());
     let same_sign = |old: f64, new: f64| (old == 0.0 && new == 0.0) || old.signum() == new.signum();
+    // The old key of a point on the line is its own rounding, up to the few ulps of `p - a` its unit
+    // vector and cross product each round by: within that, both say the point is on the line.
+    let on_line = |a: Vec2, p: Vec2, old: f64, new: f64| old.abs().max(new.abs()) <= 4.0 * f64::EPSILON * p.dist(a);
     let check = |a: Vec2, b: Vec2, p: Vec2| match (old_key(a, b, p), new_key(a, b, p)) {
-        (Some(old), Some(new)) => assert!(same(old, new) && same_sign(old, new), "{a:?} {b:?} {p:?}: {old} {new}"),
+        (Some(old), Some(new)) => assert!(on_line(a, p, old, new) || (same(old, new) && same_sign(old, new)), "{a:?} {b:?} {p:?}: {old} {new}"),
         (None, None) => {}
         other => panic!("{a:?} {b:?} {p:?}: {other:?}"),
     };
