@@ -360,6 +360,9 @@ pub enum FeatureNote {
         body: String,
         /// The middle of each stretch of a cut it is not proved along.
         near: Vec<solidcraft_values::Vec3>,
+        /// Where the cut went through a neck of the surface narrower than the resolution, and what
+        /// lies past it on the same side was not kept.
+        necks: Vec<solidcraft_values::Vec3>,
     },
 }
 
@@ -393,6 +396,7 @@ impl FeatureNote {
                 1 => "diagnostic.shell_cavity_gone_open",
                 _ => "diagnostic.shell_cavity_gone_open_many",
             },
+            Self::TrimSideUnproved { necks, .. } if !necks.is_empty() => "diagnostic.trim_neck_lost",
             Self::TrimSideUnproved { .. } => "diagnostic.trim_side_unproved",
         }
     }
@@ -418,9 +422,13 @@ impl FeatureNote {
                 }
                 out
             }
-            Self::TrimSideUnproved { body, near } => {
-                let near: Vec<String> = near.iter().map(|p| crate::text::point_text(*p)).collect();
-                vec![("body", body.clone()), ("places", near.join(", "))]
+            Self::TrimSideUnproved { body, near, necks } => {
+                let list = |at: &[solidcraft_values::Vec3]| at.iter().map(|p| crate::text::point_text(*p)).collect::<Vec<_>>().join(", ");
+                let mut out = vec![("body", body.clone()), ("places", list(near))];
+                if !necks.is_empty() {
+                    out.push(("necks", list(necks)));
+                }
+                out
             }
         }
     }
@@ -439,6 +447,12 @@ impl FeatureNote {
                 "Which part of {} to keep was decided by checking a few places along the cut, not all of it. Check that the right part was kept near {}",
                 arg("body"),
                 arg("places")
+            ),
+            "diagnostic.trim_neck_lost" => format!(
+                "Which part of {body} to keep was decided by checking a few places along the cut, not all of it. {body} is narrower than the model's resolution near {}, so the cut goes through it there and the part beyond was not kept. Check that the right part was kept near {}",
+                arg("necks"),
+                arg("places"),
+                body = arg("body"),
             ),
             "diagnostic.shell_walls_meet" => {
                 format!("Walls of {} mm meet: the shell leaves no cavity, so the body stays solid", arg("wall"))

@@ -8089,7 +8089,7 @@ mod tests {
                 assert_eq!(r.warning.as_deref(), Some(words.as_str()));
                 let notes = r.typed_notes.as_deref().unwrap();
                 let near = match &notes[0] {
-                    FeatureNote::TrimSideUnproved { body, near } if body == "Floor" => near.clone(),
+                    FeatureNote::TrimSideUnproved { body, near, necks } if necks.is_empty() && body == "Floor" => near.clone(),
                     n => panic!("{n:?}"),
                 };
                 assert!(!near.is_empty() && near.iter().all(|p| p.x.abs() < 0.03 && p.y.abs() < 3.0 && p.z.abs() < 1e-5), "{near:?}");

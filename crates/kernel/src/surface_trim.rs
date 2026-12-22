@@ -721,6 +721,9 @@ pub struct UnprovedSide {
     pub over: [f64; 2],
     /// The edge, on the surface as cut, and the middle of the stretch.
     pub at: Placed,
+    /// Where the surface has a neck there narrower than the zone, which the cut went through, so that
+    /// what lies past it on the same side is not kept.
+    pub neck_lost: Option<Vec3>,
 }
 
 /// A surface cut ([`Parted`]), and what of that is not proved.
@@ -785,11 +788,45 @@ impl Reading {
                     if used.is_empty() {
                         used = self.stretches(name, |_| true)?;
                     }
+                    let necks = self.necks_lost(&kept)?;
+                    for u in &mut used {
+                        u.neck_lost = u.at.at.edge.as_ref().and_then(|e| e.index).and_then(|e| necks.get(&e)).copied();
+                    }
                     unproved.extend(used);
                 }
             }
         }
         Ok(body)
+    }
+
+    /// By each edge that ends there (its index), a vertex where a piece kept and one not, on the same
+    /// side of the tool, meet and share no edge: the cut came to a border of the surface, within the
+    /// zone, and left them nothing more of the neck between them.
+    fn necks_lost(&self, kept: &[bool]) -> Result<BTreeMap<usize, Vec3>> {
+        let split = &self.by.split;
+        let Some(ids) = split.ids() else { return Ok(BTreeMap::new()) };
+        let mut out = BTreeMap::new();
+        for v in split.scx()?.vertices() {
+            let mut at: BTreeMap<usize, BTreeSet<EdgeId>> = BTreeMap::new();
+            for e in v.edges() {
+                for f in e.uses().filter_map(|u| ids.face_index(u.face().id())) {
+                    at.entry(f).or_default().insert(e.id());
+                }
+            }
+            let one_side = |a: usize, b: usize| {
+                let (a, b) = (self.by.sides.get(a), self.by.sides.get(b));
+                a == b && matches!(a, Some(PieceSide::Ahead | PieceSide::Behind))
+            };
+            let is_kept = |f: &usize| kept.get(*f).copied().unwrap_or(false);
+            let lost = at
+                .iter()
+                .filter(|(f, _)| is_kept(f))
+                .any(|(a, mine)| at.iter().filter(|(f, _)| !is_kept(f)).any(|(b, theirs)| one_side(*a, *b) && mine.is_disjoint(theirs)));
+            if lost {
+                out.extend(v.edges().filter_map(|e| ids.edge_index(e.id())).map(|e| (e, v3(v.point()))));
+            }
+        }
+        Ok(out)
     }
 
     /// The stretches read but not proved, of the edges `which` picks.
@@ -804,7 +841,7 @@ impl Reading {
                 _ => None,
             };
             let site = Site { point, edge: Some(*k), parameter: Some(t), body: Some(split.clone()), ..Site::default() };
-            out.push(UnprovedSide { of_first: name == "first", over: [*lo, *hi], at: site.into() });
+            out.push(UnprovedSide { of_first: name == "first", over: [*lo, *hi], at: site.into(), neck_lost: None });
         }
         Ok(out)
     }
@@ -1375,7 +1412,13 @@ pub fn note_unproved_sides(body: &str, shown_on: &str, sides: &[UnprovedSide]) {
         crate::warning_at(at);
     }
     let near = sides.iter().filter_map(|u| u.at.at.point).map(|[x, y, z]| Vec3::new(x, y, z)).collect();
-    crate::validation::feature_note(crate::FeatureNote::TrimSideUnproved { body: body.to_owned(), near });
+    let mut necks: Vec<Vec3> = Vec::new();
+    for p in sides.iter().filter_map(|u| u.neck_lost) {
+        if !necks.contains(&p) {
+            necks.push(p);
+        }
+    }
+    crate::validation::feature_note(crate::FeatureNote::TrimSideUnproved { body: body.to_owned(), near, necks });
 }
 
 /// Whether every face of surface `x` lies on the surface of its first face (one face, or
@@ -3534,28 +3577,49 @@ mod tests {
     /// millimetre past the cut near x = 0.4 and far past it wherever the sides are read. The angle
     /// is proved all along, but nothing shows the side there: Fast keeps what the reads say and tells
     /// the stretch, Certified refuses the pick with its place, before anything is joined or picked.
-    fn check_thin(which: &str, sheet: &Body, tool: &Body, pinched: bool) {
+    ///
+    /// `lobes`: the areas in y and x of what the sheet has above the cut on either side of x = 0.4.
+    /// `lost`: its border lies within the zone of the cut there, so the split parts the two, and a
+    /// region pick keeps only those it is on, which the warning says. A side pick keeps both.
+    fn check_thin(which: &str, sheet: &Body, tool: &Body, lobes: [f64; 2], lost: bool) {
         use crate::rigor::Rigor::{Certified, Fast};
-        for y in [0.5, -0.5] {
-            let at = Vec3::new(0.7, y, y);
-            for keep in [TrimKeep::Side(at), TrimKeep::Regions(&[at])] {
-                let (kept, told) = trimmed(Fast, sheet, tool, keep).unwrap();
-                // A border within the zone of the cut meets it: the split parts the surface there, and a
-                // region pick keeps the lobe beyond x = 0.4.
-                let least = if pinched && y > 0.0 && matches!(keep, TrimKeep::Regions(_)) { 0.5 } else { 0.8 };
-                assert!(area(&kept) > least * 2.0_f64.sqrt() && area(&kept) < 1.001 * 2.0_f64.sqrt(), "{which}, {keep:?}: {}", area(&kept));
-                let places: Vec<_> = told.iter().map(|u| (u.at.at.point.unwrap(), u.over)).collect();
-                assert!(!told.is_empty(), "{which}, {keep:?}");
-                for (u, ([x, y, z], [from, to])) in told.iter().zip(&places) {
-                    assert!(
-                        (x - 0.4).abs() < 0.05 && y.abs() < 1e-5 && z.abs() < 1e-5 && 0.0 < to - from && to - from < 0.1,
-                        "{which}, {keep:?}: {places:?}"
-                    );
-                    assert!(u.of_first && !u.at.located().edge.unwrap().is_shapeless(), "{which}, {keep:?}: {places:?}");
-                }
-                let e = trimmed(Certified, sheet, tool, keep).unwrap_err();
-                assert!(e.to_string().contains("could not be proved between them") && e.location().is_some(), "{which}, {keep:?}: {e}");
+        let at = |x: f64, y: f64| Vec3::new(x, y, y);
+        let (left, right, below) = (at(0.2, 0.5), at(0.7, 0.5), at(0.7, -0.5));
+        let both = lobes[0] + lobes[1];
+        let one = |k: usize| if lost { lobes[k] } else { both };
+        for (keep, expected, parted) in [
+            (TrimKeep::Side(left), both, false),
+            (TrimKeep::Side(right), both, false),
+            (TrimKeep::Side(below), 1.0, false),
+            (TrimKeep::Regions(&[left]), one(0), lost),
+            (TrimKeep::Regions(&[right]), one(1), lost),
+            (TrimKeep::Regions(&[left, right]), both, false),
+            (TrimKeep::Regions(&[below]), 1.0, false),
+        ] {
+            let (kept, told) = trimmed(Fast, sheet, tool, keep).unwrap();
+            assert!(rel(area(&kept), expected * 2.0_f64.sqrt()) < 1e-5, "{which}, {keep:?}: {} for {}", area(&kept), expected * 2.0_f64.sqrt());
+            let places: Vec<_> = told.iter().map(|u| (u.at.at.point.unwrap(), u.over)).collect();
+            assert!(!told.is_empty(), "{which}, {keep:?}");
+            for (u, ([x, y, z], [from, to])) in told.iter().zip(&places) {
+                assert!(
+                    (x - 0.4).abs() < 0.05 && y.abs() < 1e-5 && z.abs() < 1e-5 && 0.0 < to - from && to - from < 0.1,
+                    "{which}, {keep:?}: {places:?}"
+                );
+                assert!(u.of_first && !u.at.located().edge.unwrap().is_shapeless(), "{which}, {keep:?}: {places:?}");
             }
+            assert_eq!(told.iter().any(|u| u.neck_lost.is_some()), parted, "{which}, {keep:?}");
+            // The warning says what the neck cost, where it did.
+            note_unproved_sides("Sheet", "Sheet", &told);
+            let _ = crate::take_warning_places();
+            let words: Vec<_> = crate::take_feature_notes().iter().map(crate::FeatureNote::words).collect();
+            let said = "Sheet is narrower than the model's resolution near";
+            assert!(
+                words.len() == 1 && words[0].contains(said) == parted && words[0].contains("the part beyond was not kept") == parted,
+                "{words:?}"
+            );
+            assert!(told.iter().filter_map(|u| u.neck_lost).all(|p| (p - at(0.4, 0.0)).len() < 1e-4), "{which}, {keep:?}");
+            let e = trimmed(Certified, sheet, tool, keep).unwrap_err();
+            assert!(e.to_string().contains("could not be proved between them") && e.location().is_some(), "{which}, {keep:?}: {e}");
         }
     }
 
@@ -3574,19 +3638,19 @@ mod tests {
     #[test]
     fn a_side_over_too_thin_a_tool_is_told_or_refused() {
         for thin in [5e-6, 9e-6] {
-            check_thin("the tool", &plain(0.0, 1.0, 1.0, aslant), &dipping(-0.5, 1.5, thin, level), false);
+            check_thin("the tool", &plain(0.0, 1.0, 1.0, aslant), &dipping(-0.5, 1.5, thin, level), [0.4, 0.6], false);
         }
     }
 
     #[test]
     fn a_side_of_too_thin_a_strip_is_told_or_refused() {
         let tool = plain(-0.5, 1.5, 2.0, level);
-        check_thin("the patch", &dipping(0.0, 1.0, 5e-6, aslant), &tool, true);
+        check_thin("the patch", &dipping(0.0, 1.0, 5e-6, aslant), &tool, [0.36, 0.56], true);
         // The same dip as a trim of a flat face.
         let up = 0.5_f64.sqrt();
         let slope = Plane::new(Vec3::ZERO, Vec3::X, Vec3::new(0.0, up, up)).unwrap();
         let v = |x: f64, y: f64| Vec2::new(x, y * 2.0_f64.sqrt());
-        for thin in [5e-6, 9e-6] {
+        for (thin, lost) in [(5e-6, true), (9e-6, true), (1.2e-5, false)] {
             let dip = |a: f64, b: f64, from: f64, to: f64| Seg2::Cubic {
                 p0: v(a, from),
                 p1: v(0.5 * (a + b), from),
@@ -3604,7 +3668,45 @@ mod tests {
                 line(v(0.0, 1.0), v(0.0, -1.0)),
             ];
             let sheet = patch_region(&slope, &Region2 { outer: Loop2 { segs }, holes: vec![] }).unwrap();
-            check_thin("the flat face", &sheet, &tool, true);
+            check_thin("the flat face", &sheet, &tool, [0.36, 0.56], lost);
+        }
+    }
+
+    /// At its end the cut comes to a corner of the tool or the sheet of `rise` in 1: beside the end
+    /// there is next to nothing of one of them past the cut. A corner of 7 degrees is not proved
+    /// there and is told or refused, at the end; one of 45 is ordinary, and nothing is told.
+    #[test]
+    fn a_side_in_a_narrow_corner_is_told_or_refused() {
+        use crate::rigor::Rigor::{Certified, Fast};
+        let corner = |x0: f64, x1: f64, rise: f64, off: f64, lay: fn(f64, f64) -> [f64; 3]| {
+            bilinear([lay(x0, -1.0), lay(x1, -1.0), lay(x0, rise * x0 + off), lay(x1, rise * x1 + off)])
+        };
+        let tool = plain(-0.5, 1.5, 2.0, level);
+        for (how, sheet, tool, told_at_end) in [
+            ("the tool's", plain(0.0, 1.0, 1.0, aslant), corner(-0.5, 1.5, 0.125, 0.0, level), true),
+            // The sheet lies aslant: its corner is √2 times as wide in its own plane.
+            ("the sheet's", corner(0.0, 1.0, 0.08, 0.0, aslant), tool.clone(), true),
+            // The tool's end misses the cut's by half a millionth of a millimetre: not the same point.
+            ("the tool's, beside the end", plain(0.0, 1.0, 1.0, aslant), corner(-0.5, 1.5, 1.0, -5e-7, level), true),
+            ("the tool's, wide", plain(0.0, 1.0, 1.0, aslant), corner(-0.5, 1.5, 1.0, 0.0, level), false),
+            ("the sheet's, wide", corner(0.0, 1.0, 1.0, 0.0, aslant), tool, false),
+        ] {
+            for y in [0.05, -0.5] {
+                let at = Vec3::new(0.95, y, y);
+                for keep in [TrimKeep::Side(at), TrimKeep::Regions(&[at])] {
+                    let (_, told) = trimmed(Fast, &sheet, &tool, keep).unwrap();
+                    let xs: Vec<_> = told.iter().map(|u| u.at.at.point.unwrap()[0]).collect();
+                    assert_eq!(!xs.is_empty(), told_at_end, "{how}, {keep:?}: {xs:?}");
+                    assert!(xs.iter().all(|x| *x < 0.05) && told.iter().all(|u| u.neck_lost.is_none()), "{how}, {keep:?}: {xs:?}");
+                    match trimmed(Certified, &sheet, &tool, keep) {
+                        Ok(_) => assert!(!told_at_end, "{how}, {keep:?}"),
+                        Err(e) => {
+                            assert!(told_at_end && e.to_string().contains("could not be proved between them"), "{how}, {keep:?}: {e}");
+                            assert!(e.location().is_some(), "{how}, {keep:?}");
+                        }
+                    }
+                }
+            }
         }
     }
 
