@@ -142,6 +142,12 @@ fn selected(body: &Body, face: usize) -> Result<(&crate::scx::ScxBody, scx_brep:
     }
     Ok((held, f))
 }
+/// Whether a loop's use is a boundary curve of the face. A pole's is not: its side of the surface
+/// is one point, held as a collapsed edge with a pcurve and no curve.
+fn bounds(side: &scx_brep::Use<'_>) -> bool {
+    matches!(side.geom(), UseGeom::Pcurve { .. }) && !matches!(side.edge().shape(), EdgeShape::Collapsed)
+}
+/// The edges round each of face `face`'s loops, poles left out ([`bounds`]).
 pub fn face_boundaries(body: &Body, face: usize) -> Result<Vec<Vec<BoundaryEdge>>> {
     let (held, source) = selected(body, face)?;
     if body.face_count() > 100_000 || body.edge_count() > 100_000 {
@@ -152,7 +158,7 @@ pub fn face_boundaries(body: &Body, face: usize) -> Result<Vec<Vec<BoundaryEdge>
         .loops()
         .map(|wire| {
             wire.uses()
-                .filter(|u| matches!(u.geom(), UseGeom::Pcurve { .. }))
+                .filter(bounds)
                 .filter_map(|u| {
                     let edge = u.edge();
                     let index = ids.edge_index(edge.id())?;
@@ -207,7 +213,7 @@ pub fn face_geometry(body: &Body, face: usize) -> Result<FaceGeometry> {
         .loops()
         .map(|wire| {
             wire.uses()
-                .filter(|u| matches!(u.geom(), UseGeom::Pcurve { .. }))
+                .filter(bounds)
                 .map(|u| {
                     let (curve, interval) = edge_curve(u.edge())?;
                     curve_geometry(curve, interval, u.sense() == Sense::Forward)

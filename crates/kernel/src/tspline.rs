@@ -603,7 +603,14 @@ mod tests {
             crate::test_repro::note(&case, &format!("sewn: faces {} edges {}", sewn.face_count(), sewn.edge_count()));
             assert!(sewn.is_surface());
             assert_eq!(sewn.face_count(), 20);
-            assert_eq!(sewn.edge_count(), 44);
+            // A pole stays in the topology as an edge with no curve: one for each three-sided chart.
+            let poles = (0..sewn.edge_count()).filter(|&e| sewn.edge_exact(e).is_none()).count();
+            assert_eq!([sewn.edge_count() - poles, poles], [44, 8]);
+            // A face's boundary is its curves: three round a chart with a pole, four round any other.
+            let mut sides: Vec<_> = (0..20).map(|f| crate::face_boundaries(&sewn, f).unwrap().iter().map(Vec::len).collect::<Vec<_>>()).collect();
+            sides.sort();
+            assert_eq!(sides, [vec![vec![3]; 8], vec![vec![4]; 12]].concat());
+            assert!((0..20).all(|f| crate::face_geometry(&sewn, f).is_ok()));
         }
     }
 
