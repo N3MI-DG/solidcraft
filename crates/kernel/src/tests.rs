@@ -5640,3 +5640,46 @@ fn a_ball_less_a_strip_nearer_its_walls_than_the_resolution_is_refused_at_its_po
     let at = e.location().and_then(|l| l.point).unwrap_or_else(|| panic!("not located: {e}"));
     assert!(at[0].abs() < 1e-9 && at[1].abs() < 1e-9 && (at[2].abs() - 10.0).abs() < 1e-9, "{at:?}");
 }
+
+/// Two halves of a closed shell, each open where it meets the other at x = 0, joined as sheets:
+/// `half(-1.0)` and `half(1.0)` are the solids, each opened on its face in that plane.
+fn closed_of_open_halves(half: impl Fn(f64) -> Body, reversed: bool) -> Body {
+    let open = [-1.0, 1.0].map(|side| {
+        let solid = half(side);
+        let mouth = (0..solid.face_count()).find(|f| solid.planar_face(*f).is_some_and(|p| p.origin.x.abs() < 1e-9 && p.normal().x.abs() > 0.5));
+        let sheet = remove_faces(&solid, &[mouth.unwrap()]).unwrap();
+        if reversed { reverse_faces(&sheet, &[]).unwrap() } else { sheet }
+    });
+    union_all(&[&open[0], &open[1]]).unwrap()
+}
+
+/// scx PF5097, main's #31037: a closed sheet has no material on either side of its faces and
+/// counts as one shell. It is sound where its faces are flat and face out of what it encloses;
+/// facing in, curved or open it is not, as on main.
+#[test]
+fn a_closed_sheet_is_one_shell_and_sound_only_flat_and_facing_out() {
+    let box_half = |side: f64| box_solid(Vec3::new(side.min(0.0) * 5.0, -5.0, -5.0), Vec3::new(side.max(0.0) * 5.0, 5.0, 5.0)).unwrap();
+    let tube_half = |side: f64| cylinder(Vec3::ZERO, Vec3::X * side, 5.0, 5.0).unwrap();
+
+    let out = closed_of_open_halves(box_half, false);
+    assert!(out.is_surface());
+    assert_eq!((out.shell_count(), out.material_region_count(), out.open_edge_count().unwrap()), (1, 0, 0));
+    assert_eq!(out.validity(), Vec::<String>::new());
+
+    let inward = closed_of_open_halves(box_half, true);
+    assert_eq!((inward.shell_count(), inward.material_region_count(), inward.open_edge_count().unwrap()), (1, 0, 0));
+    assert!(!inward.validity().is_empty(), "its faces face in");
+
+    let round = closed_of_open_halves(tube_half, false);
+    assert_eq!((round.shell_count(), round.material_region_count(), round.open_edge_count().unwrap()), (1, 0, 0));
+    assert!(!round.validity().is_empty(), "its wall is round");
+
+    let open = remove_faces(&box_half(1.0), &[0]).unwrap();
+    assert_eq!(open.shell_count(), 1);
+    assert!(open.validity().iter().any(|p| p.contains("open")), "{:?}", open.validity());
+
+    // The solid of the same faces stays one shell and sound.
+    let solid = stitch(&[&out], 0.0).unwrap();
+    assert_eq!((solid.shell_count(), solid.material_region_count()), (1, 1));
+    assert_eq!(solid.validity(), Vec::<String>::new());
+}
