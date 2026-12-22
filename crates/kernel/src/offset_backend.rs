@@ -85,6 +85,12 @@ fn refused_on(b: Option<&Body>, op: &str, wall: Option<f64>, e: OffsetError) -> 
             mm(wall.unwrap_or(at.abs())),
             mm(at.abs())
         )),
+        // scx PF5711: main's words for its own PastSide. The side is always curved: scx names it only
+        // for a kept sphere, cylinder, cone or torus beside a moved plane.
+        OffsetError::PastSide { largest, .. } if op == "offset faces" => KernelError::Invalid(format!(
+            "{op}: the face would move past the curved face beside it; keep the distance below {} mm in magnitude",
+            mm(largest.mm())
+        )),
         OffsetError::Stopped => KernelError::Failed(format!("{op}: cancelled")),
         OffsetError::Unsupported(why) => KernelError::Failed(format!("not supported yet: {op}: {why}")),
         e => KernelError::Failed(format!("{op}: {e}")),

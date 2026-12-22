@@ -3796,7 +3796,7 @@ impl Body {
         }
         let body = self.scx()?;
         if body.edges().len() > crate::continuity::MAX_EDGES {
-            return Err(KernelError::TooLarge(format!("{WHAT}: the body has more than {} edges", crate::continuity::MAX_EDGES)));
+            return Err(KernelError::TooLarge(format!("{WHAT}: the body has more than {} edges", crate::continuity::MAX_EDGES).into()));
         }
         let tol = crate::ContinuityTolerances::default().to_scx();
         let topology = self.topology();

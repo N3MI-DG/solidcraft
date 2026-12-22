@@ -1405,7 +1405,7 @@ fn fillet_fitted(
         // geometry (never by retrying builds): return it directly instead of running a search,
         // dropping any fit note naming a radius at or above the one just refused (#431).
         Err(kernel::KernelError::TooLarge(why)) if fit == crate::FilletFit::Exact => {
-            Err(kernel::KernelError::TooLarge(without_unusable_fit(&why, r)))
+            Err(kernel::KernelError::TooLarge(without_unusable_fit(&why, r).into()))
         }
         Err(kernel::KernelError::TooLarge(why)) if fit == crate::FilletFit::Reduce => {
             match kernel::fillet_max_each(body, edges, r, turn, kernel::named_fit(&why))? {
@@ -1637,30 +1637,33 @@ fn with_largest_fit(
 ) -> kernel::KernelError {
     if EVAL_VALIDATION.get() == kernel::Validation::Off {
         kernel::not_recordable();
-        return kernel::KernelError::TooLarge(without_unusable_fit(&why, f64::INFINITY));
+        return kernel::KernelError::TooLarge(without_unusable_fit(&why, f64::INFINITY).into());
     }
     match search() {
         Ok(kernel::FitSearch { found: Some((largest, _)), .. }) if kernel::names_largest_fit(&why) => {
-            kernel::KernelError::TooLarge(kernel::with_fit_note(&why, size, largest))
+            kernel::KernelError::TooLarge(kernel::with_fit_note(&why, size, largest).into())
         }
         Ok(kernel::FitSearch { found: Some((largest, _)), .. }) => {
-            kernel::KernelError::TooLarge(format!("{why}; {}", kernel::largest_fit_note(size, largest)))
+            kernel::KernelError::TooLarge(format!("{why}; {}", kernel::largest_fit_note(size, largest)).into())
         }
         Ok(kernel::FitSearch { found: None, smallest_refused: Some((at, e)), tried, .. }) if e.failed_or_refused() => {
             no_size_builds(&format!("no {size} tried builds ({tried} tried, down to {} mm)", show_mm(at)), e.failed_words().unwrap_or_default())
         }
         // The search samples sizes and building is not monotone in the size, so it says what it
         // tried, not that nothing smaller builds.
-        Ok(kernel::FitSearch { found: None, smallest_refused: Some((at, e)), tried, .. }) => kernel::KernelError::TooLarge(format!(
-            "{}; none of the {tried} sizes tried builds (the smallest, {} mm: {})",
-            kernel::without_fit_note(&why),
-            show_mm(at),
-            kernel::without_fit_note(&e.to_string())
-        )),
-        Ok(kernel::FitSearch { found: None, smallest_refused: None, .. }) => kernel::KernelError::TooLarge(kernel::without_fit_note(&why)),
+        Ok(kernel::FitSearch { found: None, smallest_refused: Some((at, e)), tried, .. }) => kernel::KernelError::TooLarge(
+            format!(
+                "{}; none of the {tried} sizes tried builds (the smallest, {} mm: {})",
+                kernel::without_fit_note(&why),
+                show_mm(at),
+                kernel::without_fit_note(&e.to_string())
+            )
+            .into(),
+        ),
+        Ok(kernel::FitSearch { found: None, smallest_refused: None, .. }) => kernel::KernelError::TooLarge(kernel::without_fit_note(&why).into()),
         Err(e) => {
             log::debug!("the largest {size} that fits: {e}");
-            kernel::KernelError::TooLarge(format!("{}; a smaller {size} fails otherwise: {e}", kernel::without_fit_note(&why)))
+            kernel::KernelError::TooLarge(format!("{}; a smaller {size} fails otherwise: {e}", kernel::without_fit_note(&why)).into())
         }
     }
 }
@@ -34791,16 +34794,16 @@ fn chamfer_with_placed(
                         show_mm(at),
                         kernel::without_fit_note(&e.to_string())
                     ),
-                    _ => why,
+                    _ => why.into(),
                 };
-                return Err(kernel::KernelError::TooLarge(why).into());
+                return Err(kernel::KernelError::TooLarge(why.into()).into());
             }
             other => other?,
         },
         None => match kept_apart(placed, kernel::chamfer_carrying_face(b, edges, d)) {
             Err(kernel::KernelError::TooLarge(why)) => {
                 let hint = kernel::named_fit(&why);
-                return Err(with_largest_fit(why, "distance", || kernel::chamfer_max_why(b, edges, d, hint)).into());
+                return Err(with_largest_fit(why.into(), "distance", || kernel::chamfer_max_why(b, edges, d, hint)).into());
             }
             // An equal chamfer wider than a face beside its edge (a window's rim in a wall thinner
             // than the chamfer) can fail inside the blend, naming no size (#12906; on solidcore a
@@ -34812,9 +34815,10 @@ fn chamfer_with_placed(
                 Ok(kernel::FitSearch { found: Some((largest, _)), .. }) => {
                     let fits = kernel::largest_fit_note("distance", largest);
                     let why = e.failed_words().filter(|w| !w.is_empty()).map(|w| format!(" ({w})")).unwrap_or_default();
-                    return Err(
-                        kernel::KernelError::TooLarge(format!("the chamfer is larger than the faces beside its edges allow{why}; {fits}")).into()
-                    );
+                    return Err(kernel::KernelError::TooLarge(
+                        format!("the chamfer is larger than the faces beside its edges allow{why}; {fits}").into(),
+                    )
+                    .into());
                 }
                 _ => return Err(e.into()),
             },

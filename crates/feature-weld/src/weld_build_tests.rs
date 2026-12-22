@@ -3366,9 +3366,14 @@ fn curved_hollow_left_open_is_one_short_line() {
 /// Item 26: a fillet too large for its joint is refused in words with the leg that fits, not the
 /// kernel's "not supported yet" and its unrounded number; joints left out as too narrow are told
 /// (sliverleg).
+///
+/// Test change (port, APP-23): the refusal is given the leg in its field as well as in its words, as
+/// the kernel gives it; the weld no longer reads the words. What is expected is main's.
 #[test]
 fn a_fillet_too_large_names_the_sliverleg_that_fits() {
-    let kernel = solidcraft_kernel::KernelError::TooLarge("a weld bead: too large: the largest Leg that fits is 0.9999999405964032".into());
+    let said = "a weld bead: too large: the largest Leg that fits is 0.9999999405964032";
+    let leg = solidcraft_kernel::BeadFit::Leg(0.9999999405964032);
+    let kernel = solidcraft_kernel::KernelError::TooLarge(solidcraft_kernel::Oversize::of_bead(said, leg));
     let fits = super::leg_that_fits(&crate::weld_fillet::FilletRefusal::Kernel(kernel)).expect("a leg named");
     assert!((fits - 0.9999999405964032).abs() < 1e-12, "{fits}");
     let words = WeldBuildRefusal::LegTooLarge { fits }.to_string();

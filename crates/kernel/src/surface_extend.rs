@@ -366,7 +366,7 @@ fn continued(body: &Body, picked: &[(usize, usize)], distance: f64, mode: Extend
             // Too long to build (the pin's `too_long`): a shorter extension may build, so an
             // up-to search shortens it ([`too_long`]).
             scx_local::LocalError::Refused(scx_local::LocalRefusal::Extend(why)) if too_far(&why) => {
-                KernelError::TooLarge(format!("{TOO_LONG} {distance} mm there: {why}"))
+                KernelError::TooLarge(format!("{TOO_LONG} {distance} mm there: {why}").into())
             }
             scx_local::LocalError::Refused(scx_local::LocalRefusal::Extend(why)) => {
                 KernelError::Invalid(format!("the surface cannot be extended {distance} mm there: {why}"))

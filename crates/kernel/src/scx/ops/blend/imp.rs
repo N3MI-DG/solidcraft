@@ -179,7 +179,7 @@ fn side_edge_search(brep: &scx_brep::Brep, asks: &[BlendAsk], opts: &BlendOption
 /// scx's refusal of a blend as the kernel's error ([`super::refusal::sort`]).
 pub(super) fn refusal(what: &str, chamfer_scale: bool, e: &InsertError) -> KernelError {
     match super::refusal::sort(what, chamfer_scale, e) {
-        Refusal::TooLarge { why, .. } => KernelError::TooLarge(why),
+        Refusal::TooLarge { why, .. } => KernelError::TooLarge(why.into()),
         Refusal::TooSmall(why) => KernelError::Invalid(why),
         Refusal::Refused(why) => KernelError::Refused(why),
         Refusal::Unported(why) => KernelError::from(unported(Gap::ScxRefuses, why)),
@@ -243,6 +243,7 @@ fn corner_style_named(brep: &scx_brep::Brep, reach: f64, picks: &[Vec3], e: &Ins
     crate::failure::remember(named, code)
 }
 
+
 pub(super) fn held_result(body: &Body, brep: scx_brep::Brep, changes: &scx_brep::Changes) -> Result<Body> {
     let before = body.scx_held()?;
     let mut out = ScxBody::hold_with(brep, None);
@@ -261,7 +262,7 @@ fn run(body: &Body, what: &str, chamfer_scale: bool, asks: &[BlendAsk], opts: &B
         // the largest a short search builds is the one offered.
         let refused = match (side_edge_fit(&e), &refused) {
             (Some(fits), KernelError::TooLarge(why)) if !chamfer_scale => match side_edge_search(brep, asks, opts, fits) {
-                Some(found) => KernelError::TooLarge(format!("{why}; {}", crate::blend::largest_fit_note(size_word(what), found))),
+                Some(found) => KernelError::TooLarge(format!("{why}; {}", crate::blend::largest_fit_note(size_word(what), found)).into()),
                 None => refused,
             },
             _ => refused,
@@ -641,10 +642,10 @@ fn setback_too_long(brep: &scx_brep::Brep, what: &str, e: &InsertError) -> Optio
         .map(|p| crate::failure::location::place(format!(" at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), crate::failure::location::Site::point(p)))
         .unwrap_or_default();
     Some(
-        KernelError::TooLarge(format!(
-            "the setback{at} of the {what} reaches past the room along its edge: at most {} mm fits",
-            crate::blend::trimmed_mm(largest.mm())
-        ))
+        KernelError::TooLarge(
+            format!("the setback{at} of the {what} reaches past the room along its edge: at most {} mm fits", crate::blend::trimmed_mm(largest.mm()))
+                .into(),
+        )
         .at(place),
     )
 }

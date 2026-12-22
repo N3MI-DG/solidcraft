@@ -169,6 +169,7 @@ crates/feature-mesh-fit/src/mesh_reconstruction/tests.rs::an_analytic_cap_budget
 crates/feature-mesh-fit/src/mesh_reconstruction/tests.rs::coplanar_triangles_facing_opposite_ways_stay_separate_faces PF4610 the pin kept the two base triangles as two overlapping faces (6 faces)
 crates/feature-mesh-fit/src/mesh_reconstruction/tests.rs::many_holes_keep_the_source_facets_when_analytic_work_is_bounded PF4610 the pin stopped its analytic fit at a fixed count of loops and kept the facets
 crates/feature-mesh-fit/src/ops/mesh.rs::a_folded_sliver_refusal_names_the_failed_check PF4610 the pin refused the sliver (its check failed on the folded base)
+crates/feature-weld/src/weld_build_tests.rs::a_fillet_too_large_names_the_sliverleg_that_fits unknown the refusal carries the leg in its field, as the kernel gives it; the weld no longer reads the words
 crates/io/src/glb_tests.rs::a_body_displayed_with_a_face_left_out_is_refused_not_written_with_a_hole D98 the error named the refused face by its index from 0
 crates/io/src/lib.rs::notes_say_short_only_for_a_face_under_the_angle D98 the notes read "face 3", "face 5" for face indices 3 and 5
 crates/kernel-api/src/modelling.rs::a_recognised_kept_apart_note_keeps_its_defect_cause_and_context D98 the notes named faces and edges by their indices from 0 ("faces 0, 1", "edge 4 of face 1")

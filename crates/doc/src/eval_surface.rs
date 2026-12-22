@@ -2077,7 +2077,7 @@ fn reworded(e: DocError, say: impl FnOnce(&str) -> String) -> DocError {
     // Reworded, it keeps where it is (decision 86).
     let (e, at) = e.into_parts();
     let said = match e {
-        DocError::Kernel(kernel::KernelError::TooLarge(why)) => DocError::Kernel(kernel::KernelError::TooLarge(say(&why))),
+        DocError::Kernel(kernel::KernelError::TooLarge(why)) => DocError::Kernel(kernel::KernelError::TooLarge(say(&why).into())),
         DocError::Kernel(failed @ kernel::KernelError::Failed(_)) => {
             DocError::Kernel(kernel::KernelError::Failed(say(&failed.failed_words().unwrap_or_default())))
         }

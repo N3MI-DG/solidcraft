@@ -266,7 +266,7 @@ fn largest_tolerance(b: &scx_brep::Brep) -> f64 {
 fn free_edges(b: &scx_brep::Brep) -> Result<Vec<EdgeId>> {
     let free = scx_stitch::open_edges(b);
     if free.len() > MAX_FREE_EDGES {
-        return Err(KernelError::TooLarge(format!("a part with {} free edges (the repair pairs at most {MAX_FREE_EDGES})", free.len())));
+        return Err(KernelError::TooLarge(format!("a part with {} free edges (the repair pairs at most {MAX_FREE_EDGES})", free.len()).into()));
     }
     Ok(free)
 }
