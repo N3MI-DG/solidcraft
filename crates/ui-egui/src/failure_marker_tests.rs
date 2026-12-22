@@ -167,7 +167,7 @@ fn hover_off(h: &mut Harness) {
 
 /// The faces the view rings in the warning colour.
 fn warning_rings(h: &Harness) -> Vec<(String, usize)> {
-    h.app.viewport.refused_ring.iter().filter(|(_, _, ink)| *ink == crate::refused_part::Ink::Warning).map(|(b, f, _)| (b.clone(), *f)).collect()
+    h.app.viewport.refused_ring.iter().filter(|(_, _, ink, _)| *ink == crate::refused_part::Ink::Warning).map(|(b, f, ..)| (b.clone(), *f)).collect()
 }
 
 /// APP-7, point-located: a 20 mm cube, its vertical edge at x = y = 0 rounded R2 (so the round

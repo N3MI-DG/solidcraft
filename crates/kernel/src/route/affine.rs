@@ -607,6 +607,17 @@ pub fn region_extent_along(region: &Region2, d: Vec2, eps: f64) -> Option<(f64, 
     outer.extent_along(d, eps).ok()
 }
 
+/// How far `region` reaches behind the point `p` against the unit `d`: `d · p` less its least
+/// coordinate along `d` ([`region_extent_along`], within `eps`). `None` where
+/// [`region_extent_along`] is, or for a `p` that is not finite.
+pub fn region_reach_behind(region: &Region2, p: Vec2, d: Vec2, eps: f64) -> Option<f64> {
+    if !(p.x.is_finite() && p.y.is_finite()) {
+        return None;
+    }
+    let (least, _) = region_extent_along(region, d, eps)?;
+    Some(d.x * p.x + d.y * p.y - least)
+}
+
 /// The signed area of the closed loop `lp` with the bound the kernel proves on its rounding. A
 /// malformed segment is refused, in the kernel's words. The loop is read as a sketch draws it
 /// (`scx_planar::Region::drawn`): a cubic turning a half turn or more is halved into parts that

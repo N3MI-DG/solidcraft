@@ -736,6 +736,7 @@ pub(super) fn placement_local_feature_in(doc: &Document, f: &Feature, before: &M
             leave: _,
             continuity: _,
             rails_leaning: _,
+            measured_spacing: _,
         } => {
             no_attachments(f)
                 && target_features.is_empty()
@@ -762,6 +763,7 @@ pub(super) fn placement_local_feature_in(doc: &Document, f: &Feature, before: &M
             tangent_chain: _,
             edge_radii: _,
             overflow: _,
+            saved_radii: _,
         }
         | FeatureKind::Chamfer { edges: _, distance: _, distance2: _, angle: _, flip: _, body, tangent_chain: _, measure: _, corner: _ } => {
             no_face_attachments(f)
@@ -1476,6 +1478,7 @@ fn same_feature(a: &Feature, b: &Feature) -> bool {
         edge_names,
         face_names,
         plain_face_names,
+        piece_face_names,
         participants,
         whole_targets,
         whole_faces,
@@ -1490,6 +1493,7 @@ fn same_feature(a: &Feature, b: &Feature) -> bool {
         name_kept_by,
         section_face_order,
         plate_face_history,
+        closed_surface_models,
         pattern_names_in_order,
         made_component,
         link_faces,
@@ -1508,6 +1512,7 @@ fn same_feature(a: &Feature, b: &Feature) -> bool {
         && *edge_names == b.edge_names
         && *face_names == b.face_names
         && *plain_face_names == b.plain_face_names
+        && *piece_face_names == b.piece_face_names
         && *participants == b.participants
         && *whole_targets == b.whole_targets
         && *whole_faces == b.whole_faces
@@ -1522,6 +1527,7 @@ fn same_feature(a: &Feature, b: &Feature) -> bool {
         && *name_kept_by == b.name_kept_by
         && *section_face_order == b.section_face_order
         && *plate_face_history == b.plate_face_history
+        && *closed_surface_models == b.closed_surface_models
         && *pattern_names_in_order == b.pattern_names_in_order
         && *made_component == b.made_component
         && *link_faces == b.link_faces

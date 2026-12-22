@@ -770,16 +770,20 @@ pub fn cylinder_face_at(b: &Body, p: Vec3) -> Option<CylinderFace> {
     best?.1
 }
 
-/// Face `face` of a body as a cylinder: the axis and radius of its own surface, its extent along
-/// the axis from its rim's exact curves and its side from the surface's. `None` when the face is
-/// not part of a cylinder or has no rim. `_mesh` is no longer read: the extent and side are exact.
-pub fn cylinder_face(b: &Body, _mesh: &Mesh, face: usize) -> Option<CylinderFace> {
+/// Face `face` of a body as a cylinder in its surface frame: its extent along the axis from its
+/// rim's exact curves and its side from the surface's. `None` for a mesh body, when the face is
+/// not part of a cylinder or has no rim, and once the work is cancelled.
+pub fn cylinder_face(b: &Body, face: usize) -> Option<CylinderFace> {
+    if b.is_mesh() || crate::watch::cancelled() {
+        return None;
+    }
     let crate::FaceSurface::Cylinder { origin, axis, radius } = crate::face_surface(b, face)? else { return None };
     let internal = match surf_of(b, face)? {
         Surf::Cylinder { convex, .. } => !convex,
         _ => return None,
     };
-    cylinder_extent(b, face, axis, origin, radius, internal)
+    let c = cylinder_extent(b, face, axis, origin, radius, internal)?;
+    (c.start.is_finite() && c.end.is_finite() && c.start < c.end && !crate::watch::cancelled()).then_some(c)
 }
 
 /// Where a thread on `cyl`, the cylinder `b` has at `p` ([`cylinder_face_at`]), starts: round the

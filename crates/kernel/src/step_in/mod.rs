@@ -330,6 +330,78 @@ fn declared_open(ex: &Exchange, item: u64) -> bool {
     }
 }
 
+/// The product definitions that no top-level product reaches through the assembly usages (their
+/// parent is missing, or they and their parents are components of one another), in id order, and
+/// whether some of them are components of one another in a loop.
+fn products_no_root_reaches(ex: &Exchange) -> (Vec<u64>, bool) {
+    let definitions: Vec<u64> = {
+        let mut ids: Vec<u64> = ex.instances().filter(|(_, e)| e.name() == "PRODUCT_DEFINITION").map(|(id, _)| id).collect();
+        ids.sort_unstable();
+        ids
+    };
+    let mut children: HashMap<u64, Vec<u64>> = HashMap::new();
+    let mut used: HashSet<u64> = HashSet::new();
+    for (_, e) in ex.instances().filter(|(_, e)| e.name() == "NEXT_ASSEMBLY_USAGE_OCCURRENCE") {
+        let at = |k: usize| e.params().get(k).and_then(Param::as_ref_id);
+        if let Some(child) = at(4) {
+            used.insert(child);
+            if let Some(parent) = at(3) {
+                children.entry(parent).or_default().push(child);
+            }
+        }
+    }
+    let mut todo: Vec<u64> = definitions.iter().copied().filter(|d| !used.contains(d)).collect();
+    let mut reached: HashSet<u64> = todo.iter().copied().collect();
+    while let Some(pd) = todo.pop() {
+        todo.extend(children.get(&pd).into_iter().flatten().copied().filter(|c| reached.insert(*c)));
+    }
+    let left: Vec<u64> = definitions.into_iter().filter(|d| !reached.contains(d)).collect();
+    // Peel the definitions with no component left among them: whatever cannot be peeled lies in
+    // or over a loop.
+    let mut open: HashMap<u64, usize> = left.iter().map(|&pd| (pd, 0)).collect();
+    let mut parents: HashMap<u64, Vec<u64>> = HashMap::new();
+    for &pd in &left {
+        for child in children.get(&pd).into_iter().flatten().filter(|c| left.binary_search(c).is_ok()) {
+            *open.entry(pd).or_default() += 1;
+            parents.entry(*child).or_default().push(pd);
+        }
+    }
+    let mut ready: Vec<u64> = open.iter().filter(|(_, n)| **n == 0).map(|(pd, _)| *pd).collect();
+    let mut peeled = 0usize;
+    while let Some(pd) = ready.pop() {
+        peeled += 1;
+        for parent in parents.get(&pd).into_iter().flatten() {
+            if let Some(n) = open.get_mut(parent) {
+                *n -= 1;
+                if *n == 0 {
+                    ready.push(*parent);
+                }
+            }
+        }
+    }
+    let looping = peeled < left.len();
+    (left, looping)
+}
+
+/// The name of the product a product definition is of: its formation's product's name.
+fn product_name(ex: &Exchange, definition: u64) -> String {
+    let next = |id: u64| ex.get(id).and_then(|e| e.params().get(2)).and_then(Param::as_ref_id);
+    let product = next(definition).and_then(next).and_then(|p| ex.get(p));
+    let text = |k: usize| product.and_then(|p| p.params().get(k)).and_then(Param::as_str).map(str::trim).filter(|s| !s.is_empty());
+    text(1).or_else(|| text(0)).unwrap_or("Import").to_string()
+}
+
+/// Whether `item` is a closed surface SolidCraft wrote (#35269): a `SHELL_BASED_SURFACE_MODEL` of
+/// closed shells only, in a file whose FILE_NAME preprocessor version is ours. In another system's
+/// file such a model stays the solid it encloses.
+fn own_closed_surface(ex: &Exchange, item: u64) -> bool {
+    let closed_shell = |id: u64| ex.get(id).is_some_and(|e| e.name() == "CLOSED_SHELL");
+    ex.header().file_name().is_ok_and(|f| f.preprocessor_version.trim() == crate::step_out::PREPROCESSOR)
+        && ex.get(item).filter(|e| e.name() == "SHELL_BASED_SURFACE_MODEL").is_some_and(|e| {
+            e.params().get(1).and_then(Param::as_list).is_some_and(|s| !s.is_empty() && s.iter().all(|p| p.as_ref_id().is_some_and(closed_shell)))
+        })
+}
+
 /// The shell of `item` that lists no face: a solid's (its second parameter), or the item itself.
 fn empty_shell(ex: &Exchange, item: u64) -> u64 {
     ex.get(item).filter(|e| e.name() == "MANIFOLD_SOLID_BREP").and_then(|e| e.params().get(1).and_then(Param::as_ref_id)).unwrap_or(item)
@@ -534,6 +606,9 @@ struct Reading {
     invisible: HashSet<u64>,
     /// The warnings by their words, each with how often.
     warnings: BTreeMap<String, Noted>,
+    /// Read a `SHELL_BASED_SURFACE_MODEL` of closed shells SolidCraft wrote as a closed surface
+    /// body (`true`) rather than the solid it encloses (`false`, for designs saved before #35269).
+    closed_surface_models: bool,
 }
 
 impl Reading {
@@ -578,6 +653,7 @@ impl Reading {
             layers,
             invisible: pres.invisible.into_iter().collect(),
             warnings: BTreeMap::new(),
+            closed_surface_models: true,
         })
     }
 
@@ -1067,6 +1143,18 @@ impl Reading {
                 other => self.note(IssueKind::File, None, 0, other.to_string()),
             }
         }
+        // A product no top-level product reaches is never walked: say its structure is left out (its
+        // solids still come in).
+        let (cut_off, in_loop) = products_no_root_reaches(&self.ex);
+        if let Some(&first) = cut_off.first() {
+            let looping = if in_loop { ", and some of them are components of one another" } else { "" };
+            let said = format!(
+                "{} product definition(s) are not reachable from any top-level product{looping} (first #{first}, \"{}\"): their assembly structure is left out and their solids come in without it",
+                cut_off.len(),
+                product_name(&self.ex, first)
+            );
+            self.note(IssueKind::File, None, 0, said);
+        }
         if body_index.is_none() {
             self.check_stated(products, &world, &slots, &made, &bodies);
         }
@@ -1187,7 +1275,10 @@ impl Reading {
             return Err(format!("shell #{} has no faces", empty_shell(&self.ex, item)));
         }
         let face_origin = part::origins(&b.body, b.faces.iter().map(|&(entity, f)| (f, entity)));
-        let closed = b.kind == scx_step::SolidOrSheet::Solid && part::closed(&b.body);
+        let whole = b.kind == scx_step::SolidOrSheet::Solid && part::closed(&b.body);
+        // A closed surface of ours is one still, neither a solid nor an open body.
+        let closed_surface = whole && self.closed_surface_models && own_closed_surface(&self.ex, item);
+        let closed = whole && !closed_surface;
         // No solid could be made of the part: it is a sheet of the faces that could be, and this
         // is why.
         // The face whose refusal it is is named, as solidcore named it.
@@ -1211,11 +1302,12 @@ impl Reading {
             }
             // A declared surface is open by definition; the note is for a solid or a closed shell
             // whose faces do not close.
-            if !closed && refused.is_none() && !declared_open(&self.ex, item) {
+            if !whole && refused.is_none() && !declared_open(&self.ex, item) {
                 self.note(IssueKind::OpenBody, Some(item), 0, format!("{label}: imported as an open body (the shell is not closed)"));
             }
         }
         let body = Body::of_scx(crate::scx::ScxBody::hold(b.body.clone()));
+        let body = if closed_surface { body.as_closed_surface().map_err(|e| e.to_string())? } else { body };
         // The faces the file had: those of a part kept as surfaces include the faces left out.
         let file_faces = b.faces.len() + b.surfaces.as_ref().map_or(0, |s| s.left_out.len());
         Ok(part::Part { body, closed, file_faces, face_origin, refused })
@@ -1504,25 +1596,43 @@ pub fn step_import_shared(text: &str) -> Result<std::sync::Arc<StepImport>> {
 /// slot, and each placement of a repeated part has its own. The file is parsed and walked once and
 /// only the selected occurrence is converted. A selected read is cached apart from a whole one.
 pub fn step_import_selection_shared(text: &str, body_index: Option<usize>) -> Result<std::sync::Arc<StepImport>> {
-    step_import_selection_with_workers(text, part::workers(), body_index)
+    step_import_selection_shared_mode(text, body_index, true)
+}
+
+/// [`step_import_selection_shared`] choosing whether a `SHELL_BASED_SURFACE_MODEL` of closed
+/// shells SolidCraft wrote stays a closed surface body (`closed_surface_models == true`) or keeps
+/// the legacy solid reading (`false`, for designs saved before #35269).
+pub fn step_import_selection_shared_mode(text: &str, body_index: Option<usize>, closed_surface_models: bool) -> Result<std::sync::Arc<StepImport>> {
+    step_import_selection_with_workers(text, part::workers(), body_index, closed_surface_models)
 }
 
 /// [`step_import_shared`] with at most `workers` inner worker threads for solid conversion and
 /// background checks, used when a caller decodes multiple independent imports in parallel so
 /// nested parallelism stays bounded while preserving background check semantics on native targets.
 pub fn step_import_shared_with_workers(text: &str, workers: usize) -> Result<std::sync::Arc<StepImport>> {
-    step_import_selection_with_workers(text, workers, None)
+    step_import_shared_with_workers_mode(text, workers, true)
 }
 
-fn step_import_selection_with_workers(text: &str, workers: usize, body_index: Option<usize>) -> Result<std::sync::Arc<StepImport>> {
-    let (key, heal) = (text_key(text, body_index), crate::heals_tolerance_defects());
+/// [`step_import_shared_with_workers`] choosing how a surface model of closed shells is read, as
+/// [`step_import_selection_shared_mode`].
+pub fn step_import_shared_with_workers_mode(text: &str, workers: usize, closed_surface_models: bool) -> Result<std::sync::Arc<StepImport>> {
+    step_import_selection_with_workers(text, workers, None, closed_surface_models)
+}
+
+fn step_import_selection_with_workers(
+    text: &str,
+    workers: usize,
+    body_index: Option<usize>,
+    closed_surface_models: bool,
+) -> Result<std::sync::Arc<StepImport>> {
+    let (key, heal) = (text_key_mode(text, body_index, closed_surface_models), crate::heals_tolerance_defects());
     if let Some(imp) = recent(key, heal) {
         return Ok(imp);
     }
     let _span = solidcraft_profile::span("import", "step.import");
     // The same bytes read under the same settings by this build before, checked: taken as kept
     // ([`store`]), not read again.
-    let stored = store::find(text, body_index, heal);
+    let stored = store::find(text, body_index, heal, closed_surface_models);
     if let Some((store, stored_key)) = &stored
         && let Some(imp) = store::load(store.as_ref(), stored_key)
     {
@@ -1532,6 +1642,8 @@ fn step_import_selection_with_workers(text: &str, workers: usize, body_index: Op
     }
     let mut reading = StepReading::new_selection(text, body_index)?;
     reading.workers = workers.max(1);
+    reading.reading.closed_surface_models = closed_surface_models;
+    reading.key = key;
     let imp = reading.finish_shared()?;
     if let Some((store, stored_key)) = stored {
         store::keep_when_checked(store, stored_key, &imp);
@@ -1546,9 +1658,18 @@ fn recent(key: ImportKey, heal: bool) -> Option<Arc<StepImport>> {
 
 /// The cache key of a STEP text and selection: a whole read and a selected one are apart.
 fn text_key(text: &str, body_index: Option<usize>) -> ImportKey {
+    text_key_mode(text, body_index, true)
+}
+
+/// The cache key of a STEP text, selection and closed-surface-model mode: a whole read, a
+/// selected one and a legacy solid read are kept apart.
+fn text_key_mode(text: &str, body_index: Option<usize>, closed_surface_models: bool) -> ImportKey {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     text.hash(&mut h);
+    if !closed_surface_models {
+        "legacy-closed-surface-solid".hash(&mut h);
+    }
     (h.finish(), text.len(), body_index)
 }
 

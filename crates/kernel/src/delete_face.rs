@@ -245,6 +245,65 @@ fn stranded_faces(body: &Body, del: &BTreeSet<usize>) -> Vec<usize> {
         .collect()
 }
 
+/// A length or coordinate for a message: to a thousandth, without trailing zeros or `-0`.
+fn number_in_words(v: f64) -> String {
+    let r = (v * 1000.0).round() / 1000.0;
+    if r == 0.0 { "0".to_string() } else { format!("{r}") }
+}
+
+/// Face `f` as a user finds it in the view: the kind of surface, which way a flat face looks,
+/// and `point`, a point inside its edges, in millimetres, where the body could give one.
+fn face_in_words(body: &Body, f: usize, point: Option<Vec3>) -> String {
+    let kind = match surf_of(body, f) {
+        Some(Surf::Plane { n, .. }) => {
+            let axis = [(n.x, "X", "", ""), (n.y, "Y", "", ""), (n.z, "Z", " (up)", " (down)")]
+                .into_iter()
+                .find(|(c, ..)| c.abs() > 1.0 - 1e-9)
+                .map(|(c, name, up, down)| if c > 0.0 { format!("+{name}{up}") } else { format!("-{name}{down}") });
+            let facing = axis.unwrap_or_else(|| format!("({}, {}, {})", number_in_words(n.x), number_in_words(n.y), number_in_words(n.z)));
+            format!("the flat face facing {facing}")
+        }
+        Some(Surf::Cylinder { .. }) => "the cylindrical face".to_string(),
+        Some(Surf::Sphere { .. }) => "the spherical face".to_string(),
+        Some(Surf::Cone { .. }) => "the conical face".to_string(),
+        Some(Surf::Torus { .. }) => "the round (torus) face".to_string(),
+        None => "the free-form face".to_string(),
+    };
+    match point {
+        Some(p) => format!("{kind} at ({}, {}, {})", number_in_words(p.x), number_in_words(p.y), number_in_words(p.z)),
+        None => kind,
+    }
+}
+
+/// The faces a delete of `del` leaves with no edges, which it does not take: every edge of each is
+/// shared with deleted faces only.
+fn left_with_no_edges(body: &Body, del: &BTreeSet<usize>) -> Vec<usize> {
+    let around: Vec<Vec<usize>> = (0..body.face_count()).map(|f| crate::face_edge_indices(body, f)).collect();
+    let mut faces_of: std::collections::BTreeMap<usize, BTreeSet<usize>> = std::collections::BTreeMap::new();
+    for (f, edges) in around.iter().enumerate() {
+        for &e in edges {
+            faces_of.entry(e).or_default().insert(f);
+        }
+    }
+    let taken = |f: usize, e: &usize| faces_of.get(e).is_some_and(|on| on.iter().any(|g| *g != f) && on.iter().all(|g| *g == f || del.contains(g)));
+    around.iter().enumerate().filter(|(f, edges)| !del.contains(f) && !edges.is_empty() && edges.iter().all(|e| taken(*f, e))).map(|(f, _)| f).collect()
+}
+
+/// The refusal of a selection that would leave the faces `stranded`, which it does not take, with
+/// no edges: names each in words ([`face_in_words`]) and says what to pick instead (#34320).
+fn loses_its_boundary(body: &Body, stranded: &[usize]) -> KernelError {
+    let faces: Vec<String> = stranded.iter().map(|&f| face_in_words(body, f, crate::surface_untrim::face_point(body, f).ok())).collect();
+    let (named, them, it, it_is) = match faces.as_slice() {
+        [one] => (one.clone(), "that face", "it", "it is"),
+        [rest @ .., last] => (format!("{} and {last}", rest.join(", ")), "those faces", "them", "they are"),
+        [] => (String::new(), "that face", "it", "it is"),
+    };
+    fail(format!(
+        "{named} would be left with no edges, because every face around {it} is deleted and {it_is} not. \
+         Add {them} to the selection, keep a face next to {it}, or delete the whole body instead"
+    ))
+}
+
 fn heal_selection(body: &Body, faces: &[usize]) -> Result<Body> {
     body.require_brep("Delete Face")?;
     let n = body.face_count();
@@ -256,10 +315,14 @@ fn heal_selection(body: &Body, faces: &[usize]) -> Result<Body> {
         return Err(fail(format!("there is no face {bad} (the body has {n})")));
     }
     if del.len() >= n {
-        return Err(fail("that would delete every face"));
+        return Err(fail("that would delete every face of the body: to remove the body, select the body itself (not its faces) and delete it"));
     }
     let ids: Vec<FaceId> = del.iter().map(|&f| body.face_id(f)).collect::<Result<_>>()?;
-    let done = with_cx(|cx| scx_local::delete_faces(body.scx()?, &ids, cx).map_err(|e| refused(body, e)))?;
+    let done = with_cx(|cx| scx_local::delete_faces(body.scx()?, &ids, cx).map_err(|e| {
+        // A stop is a stop; any refusal of a selection that strands a face is that face's.
+        let stranded = if matches!(e, LocalError::Stopped) { Vec::new() } else { left_with_no_edges(body, &del) };
+        if stranded.is_empty() { refused(body, e) } else { loses_its_boundary(body, &stranded) }
+    }))?;
     let healed = Body::held(made(done.body, &done.changes, &[body.scx_held()?])?);
     Ok(healed.inherit_split_lines(&[body]).inherit_regularization_protection(body))
 }

@@ -695,6 +695,7 @@ mod tests {
             repair: None,
             lost_projections: None,
             typed_notes: None,
+            refused_faces: None,
             ms: 0.0,
             state: Arc::new(ModelState::default()),
             unchecked: None,

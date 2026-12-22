@@ -42,7 +42,11 @@ pub(crate) fn piece(seg: &PathSeg) -> Result<scx_make::Piece> {
 /// A loft through `sections` (2…50 closed loops, in order) that follows `centerline`, a chain
 /// of lines and arcs meeting tangent that crosses the plane of every section once, in the
 /// sections' order.
-pub fn loft_along_centerline(sections: &[(Plane, Loop2)], centerline: &[PathSeg]) -> Result<Body> {
+///
+/// `homogeneous_spacing` asks for the sections' spacing of before #33625
+/// ([`crate::LoftShape::homogeneous_spacing`]); scx spaces them by points on them either way.
+pub fn loft_along_centerline(sections: &[(Plane, Loop2)], centerline: &[PathSeg], homogeneous_spacing: bool) -> Result<Body> {
+    let _ = homogeneous_spacing;
     let _span = solidcraft_profile::span("kernel", "loft_along_centerline");
     if centerline.is_empty() || centerline.len() > 1000 {
         return Err(KernelError::Invalid("a loft's centerline needs 1…1000 curves".into()));

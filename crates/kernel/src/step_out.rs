@@ -53,6 +53,10 @@ pub struct StepExport {
     pub face_ids: Vec<Vec<u64>>,
 }
 
+/// The FILE_NAME preprocessor version of a STEP file SolidCraft writes: the reader knows our own
+/// files by it.
+pub(crate) const PREPROCESSOR: &str = "SolidCraft";
+
 /// The write options of a header: SolidCraft as the program and system that wrote the file. The
 /// context states the loosest accuracy of the bodies, so a reader that sews by it alone sews
 /// every edge (#11997).
@@ -62,7 +66,7 @@ fn options(h: &StepHeader) -> WriteOptions {
     o.file_name.time_stamp = h.time_stamp.clone();
     o.file_name.author = vec![h.author.clone()];
     o.file_name.organization = vec![h.organization.clone()];
-    o.file_name.preprocessor_version = "SolidCraft".into();
+    o.file_name.preprocessor_version = PREPROCESSOR.into();
     o.file_name.originating_system = "SolidCraft".into();
     o.description = vec![if h.description.is_empty() { "SolidCraft model".into() } else { h.description.clone() }];
     o

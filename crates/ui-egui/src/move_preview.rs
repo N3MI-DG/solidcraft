@@ -453,6 +453,7 @@ impl MovePreview {
             replaced,
             outlines: Vec::new(),
             error: None,
+            refused: None,
             warning: None,
             unused_corner_picks: None,
             bounds,

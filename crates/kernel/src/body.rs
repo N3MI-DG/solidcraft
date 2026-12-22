@@ -1670,6 +1670,12 @@ impl Body {
         self.face_and_dist_at(p, tol).map(|(_, f)| f)
     }
 
+    /// [`Body::face_at`] for each point in order: a point with no face is a `None` *entry*. An
+    /// outer `None` asks the caller to use `face_at` one by one: a point that is not finite.
+    pub fn try_faces_at(&self, points: &[Vec3], tol: f64) -> Option<Vec<Option<usize>>> {
+        points.iter().all(|p| p.is_finite()).then(|| points.iter().map(|p| self.face_at(*p, tol)).collect())
+    }
+
     /// The face of `self` nearest `p` within `tol` and its exact distance, or `None`.
     pub fn face_and_dist_at(&self, p: Vec3, tol: f64) -> Option<(f64, usize)> {
         if !p.is_finite() {
@@ -3069,14 +3075,30 @@ impl Body {
     /// Each face's area, centroid and plane normal (when flat). A B-rep's are exact (no tolerance):
     /// the area and its centroid integrated over the face's surface and trim
     /// ([`Body::face_centroid`]), the outward normal of a face on a plane
-    /// (`scx_bodyq::face_plane_normal`). A face of no area has area 0 and its centroid at the
-    /// origin. A mesh body's are its triangles'.
+    /// (`scx_bodyq::face_plane_normal`). A face of no area, and one scx cannot
+    /// measure, keeps its index with area 0, its centroid at the origin and no normal; a stop is
+    /// passed on. A mesh body's are its triangles'.
     pub fn faces(&self, _tol: f64) -> Result<Vec<FaceInfo>> {
+        let stopped = || KernelError::Stopped("face measurement cancelled".into());
+        if crate::watch::cancelled() {
+            return Err(stopped());
+        }
         let Some(mb) = &self.mesh else {
+            self.scx()?;
             return (0..self.face_count())
                 .map(|index| {
-                    let (area, centroid) = self.face_centroid(index)?.unwrap_or((0.0, Vec3::ZERO));
-                    let plane_normal = self.face_plane_normal(index)?.map(|n| Vec3::new(n.value[0], n.value[1], n.value[2]));
+                    if crate::watch::cancelled() {
+                        return Err(stopped());
+                    }
+                    let unmeasured = FaceInfo { index, area: 0.0, centroid: Vec3::ZERO, plane_normal: None };
+                    let read = self.face_centroid(index).and_then(|measured| Ok((measured, self.face_plane_normal(index)?)));
+                    let (measured, normal) = match read {
+                        Ok(read) => read,
+                        Err(e) if matches!(e.peeled(), KernelError::Stopped(_)) => return Err(e),
+                        Err(_) => return Ok(unmeasured),
+                    };
+                    let Some((area, centroid)) = measured else { return Ok(unmeasured) };
+                    let plane_normal = normal.map(|n| Vec3::new(n.value[0], n.value[1], n.value[2]));
                     Ok(FaceInfo { index, area, centroid, plane_normal })
                 })
                 .collect();

@@ -4,9 +4,10 @@ use solidcraft_math::det::DetMath;
 use std::f64::consts::PI;
 
 use solidcraft_geom::MeshGeom;
+use solidcraft_geom::helix_mesh::sweep_helix_mesh;
 use solidcraft_values::{Plane, Vec2, Vec3};
 
-use crate::{BoolOp, cylinder, faceted_boolean, sweep_helix_mesh};
+use crate::{BoolOp, cylinder, faceted_boolean};
 
 /// A trapezoid groove screwed into a shaft: the result is closed, and the volume removed is
 /// the section's 2π∫r dA per turn over the turns inside the shaft.

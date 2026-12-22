@@ -32,6 +32,16 @@ impl Body {
         self.held_body().and_then(|h| h.is_sheet()).unwrap_or(false)
     }
 
+    /// A copy of a closed body whose material regions are empty space, so STEP and IGES export it
+    /// as a closed surface rather than a solid, keeping colour, paint and material: [`as_surface`]
+    /// without its history. The body itself when it is already a surface.
+    pub fn as_closed_surface(&self) -> Result<Body> {
+        if self.is_surface() {
+            return Ok(self.clone());
+        }
+        Ok(as_surface(self)?.without_history().with_color(self.color()).with_paint(self.paint().cloned()).with_material(self.material().cloned()))
+    }
+
     /// The number of open boundary edges, read from exact topology. A face's periodic seam
     /// is used twice and is not open. Mesh bodies are errors.
     pub fn open_edge_count(&self) -> Result<usize> {
@@ -852,7 +862,7 @@ pub fn remove_faces(body: &Body, faces: &[usize]) -> Result<Body> {
         return Err(invalid("no faces given"));
     }
     if (0..body.face_count()).all(|f| faces.contains(&f)) {
-        return Err(invalid("that would delete every face of the body"));
+        return Err(invalid("that would delete every face of the body: to remove the body, select the body itself (not its faces) and delete it"));
     }
     let ids = faces.iter().map(|f| body.face_id(*f)).collect::<Result<Vec<_>>>()?;
     let r = with_cx(|cx| scx_local::remove_faces(body.scx()?, &ids, cx).map_err(|e| scx_err("Delete Face", e)))?;
@@ -1858,23 +1868,33 @@ pub fn loft_sheet_space_with_rails(sections: &[SpaceLoftSection], rails: &[Vec<V
 }
 
 /// [`loft_sheet_space_with_rails`] where the pieces of one drawn curve are one curve for the loft.
+///
+/// `homogeneous_spacing` asks for the sections' spacing of before #33625
+/// ([`crate::LoftShape::homogeneous_spacing`]); scx spaces them by points on them either way.
 pub fn loft_sheet_space_with_rails_joined(
     sections: &[SpaceLoftSection],
     joins: &[Vec<bool>],
     rails: &[Vec<Vec3>],
     fit: crate::RailFit,
+    homogeneous_spacing: bool,
 ) -> Result<Body> {
+    let _ = homogeneous_spacing;
     lofted_sheet_space(sections, Some(joins), rails, fit, true)
 }
 
 /// [`loft_sheet_space_with_rails_joined`] as designs saved before it faced its faces built it:
 /// each wall as scx builds it.
+///
+/// `homogeneous_spacing` asks for the sections' spacing of before #33625
+/// ([`crate::LoftShape::homogeneous_spacing`]); scx spaces them by points on them either way.
 pub fn loft_sheet_space_with_rails_legacy_sides(
     sections: &[SpaceLoftSection],
     joins: &[Vec<bool>],
     rails: &[Vec<Vec3>],
     fit: crate::RailFit,
+    homogeneous_spacing: bool,
 ) -> Result<Body> {
+    let _ = homogeneous_spacing;
     lofted_sheet_space(sections, Some(joins), rails, fit, false)
 }
 
@@ -2302,13 +2322,18 @@ pub fn loft_section_spans_plane(chain: &[Seg2]) -> bool {
 ///
 /// # Errors
 /// Both ends `g0`, an end past `g3`, a crown outside −0.9 to 3, and what scx refuses.
+///
+/// `homogeneous_spacing` asks for the sections' spacing of before #33625
+/// ([`crate::LoftShape::homogeneous_spacing`]); scx spaces them by points on them either way.
 pub fn loft_sheet_square_ends(
     sections: &[(Plane, Vec<Seg2>)],
     joins: &[Vec<bool>],
     faced: bool,
     continuity: [crate::Continuity; 2],
     crown: [f64; 2],
+    homogeneous_spacing: bool,
 ) -> Result<Body> {
+    let _ = homogeneous_spacing;
     use scx_make::loft::LoftEnd;
     if continuity == [crate::Continuity::G0; 2] {
         return Err(invalid("a surface loft with square ends needs an end above g0"));

@@ -3035,6 +3035,7 @@ fn a_fillet_that_cannot_keep_its_edges_rolls_past_and_says_so() {
                     tangent_chain: true,
                     edge_radii: Vec::new(),
                     overflow,
+                    saved_radii: Vec::new(),
                 },
                 None,
             )
@@ -3075,6 +3076,7 @@ fn box_fillet_cut_timeline() {
             tangent_chain: true,
             edge_radii: Vec::new(),
             overflow: crate::FilletOverflow::RollPast,
+            saved_radii: Vec::new(),
         },
         None,
     )
@@ -3179,6 +3181,7 @@ fn errors_are_reported_not_fatal() {
             tangent_chain: true,
             edge_radii: Vec::new(),
             overflow: crate::FilletOverflow::RollPast,
+            saved_radii: Vec::new(),
         },
         None,
     )
@@ -5156,6 +5159,7 @@ fn fillet_setbacks_default_to_none_and_round_trip() {
         tangent_chain: true,
         edge_radii: Vec::new(),
         overflow: crate::FilletOverflow::RollPast,
+        saved_radii: Vec::new(),
     };
     let back: FeatureKind = serde_json::from_value(serde_json::to_value(&set).unwrap()).unwrap();
     assert_eq!(back, set);
@@ -5255,6 +5259,7 @@ fn fillet_edge_radii_default_to_none_round_trip_and_are_checked() {
         tangent_chain,
         edge_radii: radii.iter().map(|r| (*r).into()).collect(),
         overflow: crate::FilletOverflow::RollPast,
+        saved_radii: Vec::new(),
     };
     let each = fillet(&["1", "2 mm"], false, Default::default());
     let mut doc = Document::new("edge radii");
@@ -6801,6 +6806,7 @@ fn capture_position_walk_and_parameter_references_cover_moves_and_joints() {
         base_exprs: Vec::new(),
         starts_at: None,
         constraint: None,
+        center_faces: false,
     });
 
     let mut kind = FeatureKind::CapturePosition {
@@ -7183,6 +7189,7 @@ fn capture_position_world_space_nested_path_rotation_and_adjust_base() {
         base_exprs: Vec::new(),
         starts_at: None,
         constraint: None,
+        center_faces: false,
     });
     let rot90 = rigid(Vec3::ZERO, Vec3::ZERO, Vec3::Z, std::f64::consts::FRAC_PI_2);
     rot_doc
@@ -7513,6 +7520,7 @@ fn capture_position_is_current_saved_adopt_and_adopt_solved_sketches() {
         base_exprs: Vec::new(),
         starts_at: None,
         constraint: None,
+        center_faces: false,
     });
 
     let plane_a = doc
@@ -8141,6 +8149,7 @@ fn capture_position_20644_isolation_for_to_object_mirror_pattern_plane_and_joint
         base_exprs: Vec::new(),
         starts_at: None,
         constraint: None,
+        center_faces: false,
     });
     // Pre-capture feature in timeline (at index before CaptureJ) reading BodyJ's position via ConstructionPlane.
     let plane_j_pre = doc
@@ -8229,6 +8238,7 @@ fn capture_position_hostile_format_decode_bounds_rejected() {
         base_exprs: Vec::new(),
         starts_at: None,
         constraint: None,
+        center_faces: false,
     });
     doc.add_feature(
         FeatureKind::CapturePosition {
@@ -9963,6 +9973,7 @@ fn normal_rib_to_next_face_stops_at_shelled_rounded_cavity() {
                 tangent_chain: false,
                 edge_radii: Vec::new(),
                 overflow: crate::FilletOverflow::RollPast,
+                saved_radii: Vec::new(),
             },
             Some("Round"),
         )
@@ -10008,6 +10019,8 @@ fn normal_rib_to_next_face_stops_at_shelled_rounded_cavity() {
             curves: vec!["l1".into()],
             thickness: "2 mm".into(),
             depth: None,
+            draft: None,
+            pull: None,
             flip: false,
             web: false,
             normal: true,
@@ -10063,6 +10076,8 @@ fn normal_rib_to_next_face_stops_at_shelled_rounded_cavity() {
                 curves: vec!["l1".into()],
                 thickness: "2 mm".into(),
                 depth: None,
+                draft: None,
+                pull: None,
                 flip: false,
                 web: false,
                 normal: true,
@@ -10095,6 +10110,8 @@ fn normal_rib_to_next_face_stops_at_shelled_rounded_cavity() {
                 curves: vec!["l1".into(), "l2".into()],
                 thickness: "2 mm".into(),
                 depth: None,
+                draft: None,
+                pull: None,
                 flip: false,
                 web: true,
                 normal: true,
@@ -10124,6 +10141,8 @@ fn normal_rib_to_next_face_stops_at_shelled_rounded_cavity() {
                 curves: vec!["l1".into()],
                 thickness: "2 mm".into(),
                 depth: Some("5 mm".into()),
+                draft: None,
+                pull: None,
                 flip: false,
                 web: false,
                 normal: true,

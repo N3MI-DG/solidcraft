@@ -4,7 +4,7 @@ use solidcraft_geom::prelude::*;
 use solidcraft_values::Vec3;
 use solidcraft_values::wire::Arr;
 
-use solidcraft_kernel_api::pull_side::{FaceFacts, PlaneFaces, Pull};
+use solidcraft_kernel_api::pull_side::{FaceFacts, NormalsPast, PlaneFaces, Pull};
 
 use crate::Result;
 use crate::body::Body;
@@ -453,6 +453,20 @@ pub fn past_plane_by_box_or_vertex(b: &Body, plane: &solidcraft_values::Plane, t
     Ok(past.then_some(true))
 }
 
+/// Whether a solid's exact box is strictly behind the plane, clear of the half-space,
+/// edge-fitting and model tolerances. A mesh or surface never authorizes skipping a cut.
+///
+/// # Errors
+/// A body with no exact box.
+pub fn box_clear_behind_plane(b: &Body, plane: &solidcraft_values::Plane) -> Result<bool> {
+    if b.is_mesh() || b.is_surface() {
+        return Ok(false);
+    }
+    let bounds = b.exact_bounds()?;
+    let clearance = [b.planar_edges_tolerance(), b.tolerance()];
+    Ok(bounds.half_space_side(box_levels(b, plane)?, Some(clearance)) == Some(false))
+}
+
 /// Whether some of `b` lies more than `tol` past `plane` (along its normal): its box or its vertices tell
 /// ([`past_plane_by_box_or_vertex`]), and only else is its reach measured ([`levels_along`], which turns a copy).
 pub fn reaches_past_plane(b: &Body, plane: &solidcraft_values::Plane, tol: f64) -> Result<bool> {
@@ -494,6 +508,19 @@ pub fn reach_past(b: &Body, end: solidcraft_values::Vec3, toward: solidcraft_val
 pub fn pull_side_facts(b: &Body, pull: &Pull) -> Result<Vec<FaceFacts>> {
     let _ = (b, pull);
     Err(crate::route::unported(crate::scx::gaps::Gap::Queries, "pull side: the facts about each face against a pull (draft, catches, tangents)"))
+}
+
+/// Whether each face of `b` in `faces` (its face order) has an outward normal that turns more
+/// than `angle` (radians) from `pull`'s direction anywhere on it, in order ([`NormalsPast`]).
+///
+/// # Errors
+/// Unported: scx has no pull-side reading of a body's faces yet.
+pub fn normals_past(b: &Body, faces: &[usize], pull: &Pull, angle: f64) -> Result<Vec<NormalsPast>> {
+    let _ = (b, faces, pull, angle);
+    Err(crate::route::unported(
+        crate::scx::gaps::Gap::Queries,
+        "pull side: whether a face's normals turn past an angle from a pull, with a point where they do",
+    ))
 }
 
 /// The faces of `b` in the plane `pull` starts from, by the way each faces.

@@ -210,20 +210,59 @@ fn chamfers_meeting_at_a_corner_still_build() {
     assert!((v - want).abs() < 1e-6 * want, "{v} vs {want}");
 }
 
-/// A round that would cut through the wall above a closed cavity into it is refused as too large,
-/// naming where it opens; a smaller one builds. The 40 × 20 × 20 block's cavity (x 30 to 38,
-/// y 2 to 18, z 10 to 18) has its corner edge 2 mm in from both faces of the top edge at x = 40:
-/// in the section the round's centre is at (40 − r, 20 − r), and its arc reaches the corner
-/// (38, 18) where (r − 2)² · 2 = r², r = 4 + 2√2 ≈ 6.83, at the middle of the 16 mm the corner
-/// runs along. The cavity's other corners and the block's own edges open only much later
-/// (r ≈ 18 and beyond), so a small round classifies none of their points.
+/// A round that cuts through the wall above a closed cavity opens into it. The 40 × 20 × 20
+/// block's cavity (x 30 to 38, y 2 to 18, z 10 to 18) has its corner edge 2 mm in from both faces
+/// of the top edge at x = 40: in the section the round's centre is at (40 − r, 20 − r), and its arc
+/// reaches the corner (38, 18) where (r − 2)² · 2 = r², r = 4 + 2√2 ≈ 6.83.
+///
+/// R 5 stays clear of it and removes (1 − π/4) r² of section along the 20 mm edge. R 7 passes it:
+/// from its centre (33, 13) the cavity's corner is at (5, 5), 0.07 outside the arc, so of the
+/// section the round removes, the part x, y <= 5 outside the circle is cavity already, along the
+/// cavity's 16 mm: ∫ (5 − √(49 − x²)) dx over [√24, 5] = 5 (5 − √24) − (49/2) (asin(5/7) −
+/// asin(√24/7)), the terms x √(49 − x²) / 2 at both ends being equal.
 #[test]
-fn a_round_through_the_wall_into_a_cavity_is_refused_and_a_smaller_one_builds() {
+fn a_round_through_the_wall_into_a_cavity_opens_into_it() {
+    let b = box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(40.0, 20.0, 20.0)).unwrap();
+    let hollow = cut(&b, [30.0, 2.0, 10.0], [38.0, 18.0, 18.0]);
+    let root = 24f64.sqrt();
+    let over = 5.0 * (5.0 - root) - 24.5 * ((5.0f64 / 7.0).det_asin() - (root / 7.0).det_asin());
+    for (r, open) in [(5.0, 0.0), (7.0, over * 16.0)] {
+        let f = crate::fillet(&hollow, &[EDGE], r).unwrap();
+        assert!(f.validity().is_empty(), "{r}: {:?}", f.validity());
+        let want = 16000.0 - 8.0 * 16.0 * 8.0 - ((1.0 - std::f64::consts::FRAC_PI_4) * r * r * 20.0 - open);
+        let v = crate::measure(&f).unwrap().volume;
+        // well under what the opening gives back at R 7, 0.081 mm³
+        assert!((v - want).abs() < 1e-6, "{r}: {v} vs {want}");
+    }
+}
+
+/// A chamfer that cuts through the wall above the same cavity opens into it. With u and v the
+/// distances in from the two faces of the edge, a chamfer of c takes u + v <= c, c² / 2 of section
+/// along the 20 mm edge; the cavity (16 mm long) is u, v >= 2 there, its corner edge at u + v = 4.
+/// 3 stays clear of it; 6 passes it by the triangle (6 − 4)² / 2 = 2, which was cavity already.
+#[test]
+fn a_chamfer_through_the_wall_into_a_cavity_opens_into_it() {
+    let b = box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(40.0, 20.0, 20.0)).unwrap();
+    let hollow = cut(&b, [30.0, 2.0, 10.0], [38.0, 18.0, 18.0]);
+    for (c, open) in [(3.0, 0.0), (6.0, 2.0 * 16.0)] {
+        let f = crate::chamfer(&hollow, &[EDGE], c).unwrap();
+        assert!(f.validity().is_empty(), "{c}: {:?}", f.validity());
+        let want = 16000.0 - 8.0 * 16.0 * 8.0 - (0.5 * c * c * 20.0 - open);
+        let v = crate::measure(&f).unwrap().volume;
+        assert!((v - want).abs() < 1e-6, "{c}: {v} vs {want}");
+    }
+}
+
+/// The same r 7 round where the caller keeps cavities closed ([`crate::with_voids_kept`], as a
+/// reduced or tapered blend does): refused, naming the largest radius that stays clear and where
+/// the round would open the cavity.
+#[test]
+fn a_round_that_would_open_a_cavity_kept_closed_names_the_radius_that_stays_clear() {
     let b = box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(40.0, 20.0, 20.0)).unwrap();
     let hollow = cut(&b, [30.0, 2.0, 10.0], [38.0, 18.0, 18.0]);
     // Test change (round 26, solidcorex step 4: outcomes, not words; 42c2a33b10 had re-pinned
     // this to the pin's wording): the refusal is the TooLarge kind, read from the typed error.
-    let e = crate::fillet(&hollow, &[EDGE], 7.0).unwrap_err();
+    let e = crate::with_voids_kept(|| crate::fillet(&hollow, &[EDGE], 7.0)).unwrap_err();
     assert!(matches!(e.peeled(), KernelError::TooLarge(_)), "{e}");
     // Its typed fit is the radius it opens at, 4 + 2√2, less the fit margin: scx's FIT_MARGIN
     // (1000) accuracies of the round's rails, the block's straight edges held to the zone 1e-5,

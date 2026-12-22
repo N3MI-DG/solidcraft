@@ -318,23 +318,30 @@ pub mod wire {
         Some([v3(e.min()), v3(e.max())])
     }
 
-    /// A drawing's placement: its pivot to the origin, a turn about Z, a scale (Z too), then a move
-    /// in X and Y.
+    /// A drawing's placement: its pivot to the origin, a turn about Z, a scale (Z too), then a
+    /// move. scx's places in X and Y and scales Z about 0; the pivot's and the move's Z are added
+    /// here.
     #[derive(Clone, Copy, Debug)]
-    pub struct Placement(scx_dxf::WirePlacement);
+    pub struct Placement {
+        plan: scx_dxf::WirePlacement,
+        pivot_z: f64,
+        offset_z: f64,
+    }
 
     impl Placement {
         /// `None` for a value not finite or a scale not above 0.
         #[must_use]
-        pub fn new(pivot: [f64; 2], degrees: f64, scale: f64, offset: [f64; 2]) -> Option<Self> {
-            let ([px, py], [x, y]) = (pivot, offset);
-            scx_dxf::WirePlacement::new(Point2::new(px, py), degrees, scale, Vec2::new(x, y)).map(Self)
+        pub fn new(pivot: [f64; 3], degrees: f64, scale: f64, offset: [f64; 3]) -> Option<Self> {
+            let ([px, py, pivot_z], [x, y, offset_z]) = (pivot, offset);
+            let plan = scx_dxf::WirePlacement::new(Point2::new(px, py), degrees, scale, Vec2::new(x, y))?;
+            (pivot_z.is_finite() && offset_z.is_finite()).then_some(Self { plan, pivot_z, offset_z })
         }
 
         /// Where a point of the drawing goes.
         #[must_use]
         pub fn point(&self, p: Vec3) -> Vec3 {
-            v3(self.0.point(p3(p)))
+            let placed = v3(self.plan.point(p3(Vec3::new(p.x, p.y, p.z - self.pivot_z))));
+            Vec3::new(placed.x, placed.y, placed.z + self.offset_z)
         }
     }
 }

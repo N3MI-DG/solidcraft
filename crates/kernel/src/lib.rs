@@ -491,7 +491,6 @@ pub use helix::HELIX_CURVE_MAX_TURNS;
 pub use helix::MAX_HELIX_TURNS;
 pub use helix::helix_curve;
 pub use helix::require_unfolded_screw_section;
-pub use helix::sweep_helix_mesh;
 pub use iges_in::MAX_IGES_BYTES;
 pub use iges_in::iges_import;
 pub use iges_in::iges_native_system;
@@ -533,7 +532,7 @@ pub use measure::measure_mass_many;
 pub use measure::past_plane_by_box_or_vertex;
 pub use measure::reach_past;
 pub use measure::reaches_past_plane;
-pub use measure::{faces_on_pull_plane, pull_side_facts};
+pub use measure::{faces_on_pull_plane, normals_past, pull_side_facts};
 pub use meshbody::MAX_TRIANGLES;
 pub use meshbody::mesh_body;
 pub use meshbody::mesh_body_with_fan_diagonals;
@@ -877,6 +876,15 @@ pub use stop::within_polls;
 pub use route::runtime::stop_token;
 
 pub use rigor::with_rigor;
+
+/// `f`, with a round or chamfer it makes refused where it reaches a closed cavity, for a caller
+/// that answers the refusal with a smaller or a tapered blend, which keeps the cavity closed for
+/// the features after it (main's `with_voids_kept`, #34666). scx refuses every blend that reaches
+/// a closed cavity, so `f` is run as it is; once scx opens a cavity into a round, this is where
+/// that is held back.
+pub fn with_voids_kept<T>(f: impl FnOnce() -> T) -> T {
+    f()
+}
 pub use route::split_body;
 pub use route::split_body_by_faces;
 pub use route::split_body_by_sheet_where_it_cuts;
@@ -946,8 +954,10 @@ pub use step_in::set_import_store;
 pub use step_in::step_cache_alive;
 pub use step_in::step_import;
 pub use step_in::step_import_selection_shared;
+pub use step_in::step_import_selection_shared_mode;
 pub use step_in::step_import_shared;
 pub use step_in::step_import_shared_with_workers;
+pub use step_in::step_import_shared_with_workers_mode;
 pub use step_in::step_import_unchecked;
 pub use step_in::step_orientation_errors;
 pub use step_in::step_validate;

@@ -906,4 +906,4 @@ Each entry says:
 - **Until that merge:** nothing says that an edit is hidden, and redefining the loft under the kept body's name leaves two bodies (`Skin (2)` beside `Skin`). Named in round 40's notes.
 - **Decided:** scx coordinator, 2026-12-22.
 - **Tests:** engine `loft_rails_tests::a_loft_along_three_rails_saved_by_0_69_0_keeps_its_shape_until_it_is_edited` (Test change).
-- **Status:** the rule is in place; `Use Rebuilt Body` comes with the next merge of main.
+- **Status:** the rule is in place, and so is main's `Use Rebuilt Body` (#36535), merged with main 0711cd35e3 (c28): the paragraph "Until that merge" describes builds before it.

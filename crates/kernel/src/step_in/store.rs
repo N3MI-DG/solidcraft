@@ -64,12 +64,13 @@ pub fn with_import_store<R>(store: Arc<dyn ImportStore>, f: impl FnOnce() -> R) 
     f()
 }
 
-/// The installed store, with the key of `text` read selecting `body_index` and healing or not
-/// (`heal`) under this thread's check mode and rigor.
-pub(super) fn find(text: &str, body_index: Option<usize>, heal: bool) -> Option<(Arc<dyn ImportStore>, String)> {
+/// The installed store, with the key of `text` read selecting `body_index`, healing or not
+/// (`heal`), and reading closed-shell surface models as surfaces or solids
+/// (`closed_surface_models`) under this thread's check mode and rigor.
+pub(super) fn find(text: &str, body_index: Option<usize>, heal: bool, closed_surface_models: bool) -> Option<(Arc<dyn ImportStore>, String)> {
     let store = ON_THREAD.with(|s| s.borrow().clone()).or_else(|| STORE.read().unwrap_or_else(PoisonError::into_inner).clone())?;
     let mode = crate::validation::current_mode().map_or("none", crate::Validation::id);
-    let key = key(store.identity(), text, body_index, heal, mode, &format!("{:?}", crate::rigor::rigor()));
+    let key = key(store.identity(), text, body_index, heal, closed_surface_models, mode, &format!("{:?}", crate::rigor::rigor()));
     Some((store, key))
 }
 
@@ -77,9 +78,9 @@ pub(super) fn find(text: &str, body_index: Option<usize>, heal: bool) -> Option<
 /// 3: bodies keep their exact mass properties and tight bounding box (the pin's #22667).
 const MAGIC: &[u8; 8] = b"SCSTEPI3";
 
-fn key(identity: &str, text: &str, body_index: Option<usize>, heal: bool, mode: &str, rigor: &str) -> String {
+fn key(identity: &str, text: &str, body_index: Option<usize>, heal: bool, closed_surface_models: bool, mode: &str, rigor: &str) -> String {
     let text = Sha256::digest(text.as_bytes());
-    let what = serde_json::json!([MAGIC.as_slice(), identity, format!("{text:x}"), body_index, heal, mode, rigor]);
+    let what = serde_json::json!([MAGIC.as_slice(), identity, format!("{text:x}"), body_index, heal, mode, rigor, closed_surface_models]);
     format!("{:x}", Sha256::digest(what.to_string().as_bytes()))
 }
 

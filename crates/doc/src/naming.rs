@@ -1536,10 +1536,14 @@ fn spread_key_of(ext: Vec3) -> impl Fn(Vec3) -> (i64, i64, i64) {
     }
 }
 
-/// Each face's centre: the area-weighted centroid from the kernel.
+/// Each face's centre: its area centroid from the kernel, exact (behaviour decision 28; main
+/// orders the pieces of a face by the centres of their meshes instead, #34710). A face the kernel
+/// cannot measure is its error, never a centre at the origin.
 pub(crate) fn face_centres(b: &ModelBody) -> solidcraft_kernel::Result<Vec<Vec3>> {
-    let fs = b.body.faces(0.01)?;
-    Ok(fs.into_iter().map(|f| f.centroid).collect())
+    if b.body.is_mesh() {
+        return Ok(b.body.faces(0.01)?.into_iter().map(|f| f.centroid).collect());
+    }
+    (0..b.body.face_count()).map(|f| Ok(b.body.face_centroid(f)?.map_or(Vec3::ZERO, |(_, centre)| centre))).collect()
 }
 
 /// The name of a face new to `f` (a feature that went through `eval::naming_feature`).

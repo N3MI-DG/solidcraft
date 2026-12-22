@@ -336,6 +336,23 @@ pub fn embed<T: Linear>(from: &Space, ctrl: &[T], to: &Space) -> SplineResult<Ve
     Ok(carried.points().iter().copied().map(value).collect())
 }
 
+/// The matrix of [`embed`] from `from` to `to`: for each control value in `to`, the control
+/// values of `from` it combines and their coefficients, zeros left out. Column `j` is [`embed`]
+/// of the `j`-th unit vector, so the matrix carries any spline of `from` into `to` as it does.
+pub fn embedding(from: &Space, to: &Space) -> SplineResult<Vec<Vec<(usize, f64)>>> {
+    let n = from.count();
+    let mut rows: Vec<Vec<(usize, f64)>> = vec![Vec::new(); to.count()];
+    for j in 0..n {
+        let unit: Vec<f64> = (0..n).map(|i| if i == j { 1.0 } else { 0.0 }).collect();
+        for (row, c) in rows.iter_mut().zip(embed(from, &unit, to)?) {
+            if c != 0.0 {
+                row.push((j, c));
+            }
+        }
+    }
+    Ok(rows)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
