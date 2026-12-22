@@ -353,6 +353,14 @@ pub enum FeatureNote {
         /// open stays closed, which the body returned as it was makes true.
         unnumbered: bool,
     },
+    /// What a mutual trim kept of a surface hangs on the side a piece leaves a cut on, which was
+    /// read at places along the cut and not proved (behaviour decision 110).
+    TrimSideUnproved {
+        /// The surface's name in the model.
+        body: String,
+        /// The middle of each stretch of a cut it is not proved along.
+        near: Vec<solidcraft_values::Vec3>,
+    },
 }
 
 impl FeatureNote {
@@ -363,6 +371,7 @@ impl FeatureNote {
         match self {
             Self::DraftStraightened { face, .. } => face.iter().copied().collect(),
             Self::ShellWallsMeet { openings, .. } | Self::ShellCavityGone { openings, .. } => openings.clone(),
+            Self::TrimSideUnproved { .. } => Vec::new(),
         }
     }
 
@@ -384,6 +393,7 @@ impl FeatureNote {
                 1 => "diagnostic.shell_cavity_gone_open",
                 _ => "diagnostic.shell_cavity_gone_open_many",
             },
+            Self::TrimSideUnproved { .. } => "diagnostic.trim_side_unproved",
         }
     }
 
@@ -408,6 +418,10 @@ impl FeatureNote {
                 }
                 out
             }
+            Self::TrimSideUnproved { body, near } => {
+                let near: Vec<String> = near.iter().map(|p| crate::text::point_text(*p)).collect();
+                vec![("body", body.clone()), ("places", near.join(", "))]
+            }
         }
     }
 
@@ -421,6 +435,11 @@ impl FeatureNote {
                 format!("Face {} was drafted to 0°, so it now stands upright (it was {}°)", arg("face"), arg("tilt"))
             }
             "diagnostic.draft_straightened" => format!("The face was drafted to 0°, so it now stands upright (it was {}°)", arg("tilt")),
+            "diagnostic.trim_side_unproved" => format!(
+                "Which part of {} to keep was decided by checking a few places along the cut, not all of it. Check that the right part was kept near {}",
+                arg("body"),
+                arg("places")
+            ),
             "diagnostic.shell_walls_meet" => {
                 format!("Walls of {} mm meet: the shell leaves no cavity, so the body stays solid", arg("wall"))
             }

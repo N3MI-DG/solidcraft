@@ -635,17 +635,16 @@ fn split_less(body: &Body, split: &Body, dropped: &[usize]) -> Result<Body> {
     })
 }
 
-/// What `keep` says of `cut`, `x` cut by `tool` (the surface of a face, extended): the side of one
-/// point, or the regions of the faces the points are on: where `x` has several faces, by each
-/// face's exact closest point ([`closest_faces`]); where it has one, the face nearest. A region is
-/// parted only where the cut parts the sides ([`Parted::regions`]). Each kept face is the face of `x`
-/// it is a piece of: the history is over `[x]`, `split`'s own where every piece is kept.
+/// Whether each piece is kept by `keep` of `cut`, `x` cut by `tool` (the surface of a face,
+/// extended): the side of one point, or the regions of the faces the points are on: where `x` has
+/// several faces, by each face's exact closest point ([`closest_faces`]); where it has one, the
+/// face nearest. A region is parted only where the cut parts the sides ([`Parted::regions`]).
 ///
 /// # Errors
 /// Where what is kept hangs on a side that can't be told, a failure with the place.
-fn keep_cut(x: &Body, cut: &Parted, tool: &SplitTool, keep: TrimKeep) -> Result<Body> {
+fn kept_faces(x: &Body, cut: &Parted, tool: &SplitTool, keep: TrimKeep) -> Result<Vec<bool>> {
     let split = &cut.split;
-    let kept = match keep {
+    Ok(match keep {
         TrimKeep::Side(p) => {
             let untold = |s: &PieceSide| matches!(s, PieceSide::Unsure | PieceSide::Both | PieceSide::Apart);
             if cut.sides.iter().any(untold) {
@@ -709,12 +708,113 @@ fn keep_cut(x: &Body, cut: &Parted, tool: &SplitTool, keep: TrimKeep) -> Result<
             }
             kept
         }
-    };
-    split_less(x, split, &dropped_of(&kept)?)
+    })
 }
 
-/// A surface split where a tool meets it, the side of the tool each of its pieces is on, and what
-/// parts them.
+/// A stretch of a cut along which the side of the other surface a piece leaves it on was read at
+/// places and not proved ([`crate::rigor::Rigor::Fast`]), and the trim's result hangs on it.
+#[derive(Clone, Debug)]
+pub struct UnprovedSide {
+    /// Of the first surface of the two, else of the second.
+    pub of_first: bool,
+    /// The stretch, in the parameters of the edge the place names.
+    pub over: [f64; 2],
+    /// The edge, on the surface as cut, and the middle of the stretch.
+    pub at: Placed,
+}
+
+/// A surface cut ([`Parted`]), and what of that is not proved.
+struct Reading {
+    by: Parted,
+    /// By each edge a side of it was read at but not proved along: its index, and the stretch.
+    sampled: Sampled,
+    /// What the proved sides alone say, where that is less.
+    proved: Option<Box<Parted>>,
+}
+
+type Sampled = BTreeMap<EdgeId, (usize, [f64; 2])>;
+
+impl Reading {
+    /// `split` parted by the tool `side` measures. A tool that runs on without end parts space, so
+    /// a piece has one side ([`Parted::by_pieces`]). One that ends somewhere does not, and the
+    /// surface may pass round its end: there the sides are the ones the pieces leave each cut on
+    /// ([`Parted::by_cuts`]). Under [`crate::rigor::Rigor::Certified`] one of those that is not
+    /// proved is not told; else it is taken as read, and kept apart here.
+    ///
+    /// # Errors
+    /// Two pieces proved on different sides of a tool without end that share an edge proved off
+    /// it, so that one of them must cross it uncut, with the place.
+    fn of(split: Body, side: &ToolSide) -> Result<Reading> {
+        if !side.may_stop_short()? {
+            return Ok(Reading { by: Parted::by_pieces(split, side)?, sampled: Sampled::new(), proved: None });
+        }
+        let read = matches!(crate::scx::call_proofs(), scx_brep::op::Proofs::Sample);
+        let (by, sampled) = Parted::by_cuts(split, side, read)?;
+        let proved = if sampled.is_empty() { None } else { Some(Box::new(Parted::by_cuts(by.split.clone(), side, false)?.0)) };
+        Ok(Reading { by, sampled, proved })
+    }
+
+    /// [`Parted::parts`]; where it says no by a side that is not proved, that goes to `unproved`.
+    fn parts(&self, name: &str, unproved: &mut Vec<UnprovedSide>) -> Result<bool> {
+        let parts = self.by.parts()?;
+        if !parts && self.proved.as_ref().is_some_and(|p| !matches!(p.parts(), Ok(false))) {
+            unproved.extend(self.stretches(name, |_| true)?);
+        }
+        Ok(parts)
+    }
+
+    /// The pieces [`kept_faces`] keeps, each the face of `x` it is a piece of: the history is over `[x]`,
+    /// the split's own where every piece is kept. The stretches that hangs on without proof go to `unproved`: none where
+    /// the proved sides alone keep the same. A side pick hangs on every side read. A region pick, on
+    /// those along the edge of what is kept or joining pieces of it (all, where it is none of them).
+    fn keep(&self, x: &Body, tool: &SplitTool, keep: TrimKeep, name: &str, unproved: &mut Vec<UnprovedSide>) -> Result<Body> {
+        let kept = kept_faces(x, &self.by, tool, keep)?;
+        let body = split_less(x, &self.by.split, &dropped_of(&kept)?)?;
+        if let Some(proved) = &self.proved {
+            match kept_faces(x, proved, tool, keep) {
+                Ok(same) if same == kept => {}
+                Err(KernelError::Stopped(why)) => return Err(KernelError::Stopped(why)),
+                _ => {
+                    let of = |f: usize| kept.get(f).copied().unwrap_or(false);
+                    let bounds =
+                        |e: EdgeId| self.by.joins.iter().any(|((id, [a, b]), j)| *id == e && (of(*a) != of(*b) || (of(*a) && *j == Join::Joins)));
+                    let mut used = match keep {
+                        TrimKeep::Side(_) => Vec::new(),
+                        TrimKeep::Regions(_) => self.stretches(name, bounds)?,
+                    };
+                    if used.is_empty() {
+                        used = self.stretches(name, |_| true)?;
+                    }
+                    unproved.extend(used);
+                }
+            }
+        }
+        Ok(body)
+    }
+
+    /// The stretches read but not proved, of the edges `which` picks.
+    fn stretches(&self, name: &str, which: impl Fn(EdgeId) -> bool) -> Result<Vec<UnprovedSide>> {
+        let split = &self.by.split;
+        let brep = split.scx()?;
+        let mut out = Vec::new();
+        for (id, (k, [lo, hi])) in self.sampled.iter().filter(|(id, _)| which(**id)) {
+            let t = 0.5 * (lo + hi);
+            let point = match brep.edge(*id).map(scx_brep::Edge::shape) {
+                Some(EdgeShape::Curve { curve, .. }) => Some(v3(curve.point(t))),
+                _ => None,
+            };
+            let site = Site { point, edge: Some(*k), parameter: Some(t), body: Some(split.clone()), ..Site::default() };
+            out.push(UnprovedSide { of_first: name == "first", over: [*lo, *hi], at: site.into() });
+        }
+        Ok(out)
+    }
+}
+
+/// A surface split where a tool meets it (one whole surface), or left as it is where the tool runs
+/// along its joins: the side of the tool each of its pieces is on, and what parts them. What parts
+/// two pieces is that they are on different sides, and nothing about the edge between them: an
+/// edge the split made along a tangent contact, or a join of the surface that lies on the tool,
+/// joins its pieces where they are on one side, wherever else the tool crosses.
 struct Parted {
     split: Body,
     sides: Vec<PieceSide>,
@@ -724,12 +824,13 @@ struct Parted {
     why: &'static str,
 }
 
-/// The side of the tool a piece is on ([`Parted::of`]).
+/// The side of the tool a piece is on ([`Reading::of`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PieceSide {
     Ahead,
     Behind,
-    /// On the tool, between pieces on both sides of it (or no piece on either).
+    /// On the tool, between pieces on both sides of it (or, for a tool without end, no piece on
+    /// either).
     On,
     /// It can't be told, and it changes what parts.
     Unsure,
@@ -759,24 +860,7 @@ impl Join {
 }
 
 impl Parted {
-    /// The pieces of `split`, a surface cut by the tool `side` measures (one whole surface), or
-    /// left as it is where the tool runs along its joins. What parts two pieces is that they are on
-    /// different sides, and nothing about the edge between them: an edge the split made along a
-    /// tangent contact, or a join of the surface that lies on the tool, joins its pieces where they
-    /// are on one side, wherever else the tool crosses.
-    ///
-    /// A tool that runs on without end parts space, so a piece has one side
-    /// ([`Parted::by_pieces`]). One that ends somewhere does not, and the surface may pass round its
-    /// end: there the sides are the ones the pieces leave each cut on ([`Parted::by_cuts`]).
-    ///
-    /// # Errors
-    /// Two pieces proved on different sides of a tool without end that share an edge proved off
-    /// it, so that one of them must cross it uncut, with the place.
-    fn of(split: Body, side: &ToolSide) -> Result<Parted> {
-        if side.may_stop_short()? { Parted::by_cuts(split, side) } else { Parted::by_pieces(split, side) }
-    }
-
-    /// [`Parted::of`] for a tool that runs on without end. A piece is on the side it goes past the
+    /// [`Reading::of`] for a tool that runs on without end. A piece is on the side it goes past the
     /// zone on ([`ToolSide::beyond`]). Pieces that lie within the zone all over, together with
     /// those of them they share an edge with, go with the side of the pieces beside them where
     /// that is one side: the tool only touches the surface there. Where it is both, the tool
@@ -846,19 +930,22 @@ impl Parted {
         Ok(Parted { split, sides, joins, why: "it goes just as far as the tolerance" })
     }
 
-    /// [`Parted::of`] for a tool that ends somewhere (a spline's face). Past its end the offset
+    /// [`Reading::of`] for a tool that ends somewhere (a spline's face). Past its end the offset
     /// from its nearest point has a sign, but no side: a piece no cut meets can have both. So
     /// pieces that share a join off the tool hang together, whatever those signs, and a side is told
     /// only at an edge the cut made, or a join on the tool: the one each piece leaves it on
     /// ([`ToolSide::leaves`]), against that edge's own zone. All that hangs together with the piece
     /// has that side, unless it comes to another cut from the other side: then it has both. Pieces
     /// within the zone all over go with those beside them, as in [`Parted::by_pieces`]. What no cut
-    /// comes to has no side.
+    /// comes to has no side, also where it lies within the zone.
+    ///
+    /// A side that is not proved all along its edge is taken as read, and comes with the parts, where
+    /// `read`; else it is not told.
     ///
     /// A join that can't be proved on the tool or off it tells no side. It joins its pieces where
     /// they leave it on one side; else that is not told, and where what hangs together depends on
     /// it, nor are the sides.
-    fn by_cuts(split: Body, side: &ToolSide) -> Result<Parted> {
+    fn by_cuts(split: Body, side: &ToolSide, read: bool) -> Result<(Parted, Sampled)> {
         let ids = ids_of(&split)?;
         let history = split.history();
         // The edges a side is told at, and those that may be such or not.
@@ -913,15 +1000,29 @@ impl Parted {
             asked.insert(p, all);
             Ok(all)
         };
+        let mut sampled = Sampled::new();
+        let mut doubted = false;
+        let mut leaves = |k: usize, e: scx_brep::Edge<'_>, f: usize| -> Result<Option<bool>> {
+            let Some(told) = side.leaves(&split, e, f)? else { return Ok(None) };
+            if let Some([lo, hi]) = told.unproved {
+                if !read {
+                    doubted = true;
+                    return Ok(None);
+                }
+                let (_, over) = sampled.entry(e.id()).or_insert((k, [lo, hi]));
+                *over = [over[0].min(lo), over[1].max(hi)];
+            }
+            Ok(Some(told.ahead))
+        };
         let mut joins: BTreeMap<(EdgeId, [usize; 2]), Join> = BTreeMap::new();
         // A node for each side a part leaves a cut on.
         let mut nodes: Vec<(usize, SideReach)> = Vec::new();
         let mut meets: Vec<[usize; 2]> = Vec::new();
         let mut at_cut: Vec<(EdgeId, [usize; 2])> = Vec::new();
-        for (_, e) in edges_in_order(&split)? {
+        for (k, e) in edges_in_order(&split)? {
             if open.contains(&e.id()) {
                 for pair in crate::splitface::face_pairs(ids, e) {
-                    let join = open_join(side.leaves(&split, e, pair[0])?, side.leaves(&split, e, pair[1])?);
+                    let join = open_join(leaves(k, e, pair[0])?, leaves(k, e, pair[1])?);
                     joins.insert((e.id(), pair), join);
                 }
             }
@@ -931,7 +1032,7 @@ impl Parted {
             for pair in crate::splitface::face_pairs(ids, e) {
                 let mut ends = [0; 2];
                 for (end, f) in ends.iter_mut().zip(pair) {
-                    let reach = match side.leaves(&split, e, f)? {
+                    let reach = match leaves(k, e, f)? {
                         Some(true) => SideReach::Ahead,
                         Some(false) => SideReach::Behind,
                         None if within(part_of(f))? => SideReach::Within,
@@ -955,14 +1056,18 @@ impl Parted {
         for p in 0..count {
             let found: Vec<PieceSide> = nodes.iter().zip(&told).filter(|((q, _), _)| *q == p).map(|(_, s)| *s).collect();
             of_part.push(match found.as_slice() {
-                [] if within(p)? => PieceSide::On,
                 [] => PieceSide::Apart,
                 found => one_side(found),
             });
         }
         let sides = part.iter().map(|p| of_part.get(*p).copied().unwrap_or(PieceSide::Unsure)).collect::<Vec<_>>();
         let sides = agreed(&sides, &whole);
-        Ok(Parted { split, sides, joins, why: "the other surface ends beside it, or runs too near it" })
+        let why = if doubted {
+            "at a cut it was read at a few places, and could not be proved between them"
+        } else {
+            "the other surface ends beside it, or runs too near it"
+        };
+        Ok((Parted { split, sides, joins, why }, sampled))
     }
 
     /// Whether the tool crosses the surface: it parts what hangs together.
@@ -1072,7 +1177,7 @@ fn either_zone(near: SideReach, far: SideReach) -> SideReach {
     }
 }
 
-/// The side each piece is on for [`Parted::of`], from how far each goes (`reach`) and the pairs that
+/// The side each piece is on for [`Reading::of`], from how far each goes (`reach`) and the pairs that
 /// share an edge (`meets`); [`PieceSide::Unsure`] where one can't be told and it changes what parts.
 fn sides_of(reach: &[SideReach], meets: &[[usize; 2]]) -> Vec<PieceSide> {
     let loose = |f: usize| matches!(reach.get(f), Some(SideReach::Within | SideReach::Unsure { .. }));
@@ -1188,7 +1293,26 @@ fn pick_on_the_cut() -> KernelError {
 /// other's surface, or up to the other's sheet as it is once that is extended itself. One that
 /// ends on the other is kept whole. The results' histories are over `[a]` and `[b]`: each face is
 /// the face it is a piece of, or an extension of.
+///
+/// For a caller with nowhere to show a warning: where a result hangs on a side that was read and
+/// not proved ([`UnprovedSide`]) it is refused, with the place. [`mutual_trim_telling`] gives both.
 pub fn mutual_trim(a: &Body, b: &Body, keep_a: TrimKeep, keep_b: TrimKeep, extend: bool) -> Result<(Body, Body)> {
+    let (ta, tb, unproved) = mutual_trim_telling(a, b, keep_a, keep_b, extend)?;
+    let Some(u) = unproved.into_iter().next() else { return Ok((ta, tb)) };
+    let name = if u.of_first { "first" } else { "second" };
+    let near = u.at.at.point.map(|[x, y, z]| point_text(Vec3::new(x, y, z))).unwrap_or_default();
+    Err(KernelError::Failed(format!(
+        "trim: which side of the other surface the {name} surface leaves the cut near {near} on was read at a few places, not proved"
+    ))
+    .at(u.at))
+}
+
+/// [`mutual_trim`], with the places where a result hangs on a side that was read and not proved:
+/// under [`crate::rigor::Rigor::Fast`] only, as a certified trim refuses there. The caller must show
+/// them with the result it keeps ([`note_unproved_sides`]).
+pub fn mutual_trim_telling(a: &Body, b: &Body, keep_a: TrimKeep, keep_b: TrimKeep, extend: bool) -> Result<(Body, Body, Vec<UnprovedSide>)> {
+    let mut unproved = Vec::new();
+    let told = &mut unproved;
     for (x, name) in [(a, "first"), (b, "second")] {
         x.require_brep("trim")?;
         if !x.is_surface() {
@@ -1201,12 +1325,12 @@ pub fn mutual_trim(a: &Body, b: &Body, keep_a: TrimKeep, keep_b: TrimKeep, exten
         return Err(KernelError::Invalid("a surface cannot trim itself".into()));
     }
     if a.face_count() == 1 && b.face_count() == 1 {
-        let ta = cut_by(a, &SplitTool::Face { body: b, face: 0 }, keep_a, extend, "first")?;
-        let tb = cut_by(b, &SplitTool::Face { body: a, face: 0 }, keep_b, extend, "second")?;
-        return Ok((ta, tb));
+        let ta = cut_by(a, &SplitTool::Face { body: b, face: 0 }, keep_a, extend, "first", told)?;
+        let tb = cut_by(b, &SplitTool::Face { body: a, face: 0 }, keep_b, extend, "second", told)?;
+        return Ok((ta, tb, unproved));
     }
     let (one_a, one_b) = (on_one_surface(a), on_one_surface(b));
-    let (ma, mb) = (meet(a, b, one_b, keep_a, "first")?, meet(b, a, one_a, keep_b, "second")?);
+    let (ma, mb) = (meet(a, b, one_b, keep_a, "first", told)?, meet(b, a, one_a, keep_b, "second", told)?);
     // A surface that reaches the surface of the sheet's face nearest it, while the sheet is cut
     // or ended on by the surface (extended) of the first, is the one that stops short: the sheet
     // only needs the first's surface, which it meets.
@@ -1233,7 +1357,25 @@ pub fn mutual_trim(a: &Body, b: &Body, keep_a: TrimKeep, keep_b: TrimKeep, exten
     };
     let ta = kept(a, ma, ea.as_ref(), eb.as_ref(), keep_a, "first")?;
     let tb = kept(b, mb, eb.as_ref(), ea.as_ref(), keep_b, "second")?;
-    Ok((ta, tb))
+    Ok((ta, tb, unproved))
+}
+
+/// Tells the feature running on this thread that what was kept of `body` hangs on `sides`, each
+/// with its place (decision 110). The places are in the frame of the body `shown_on`, whose edges
+/// they are not: the cut's own lines show them. For once the operation's result is made.
+pub fn note_unproved_sides(body: &str, shown_on: &str, sides: &[UnprovedSide]) {
+    if sides.is_empty() {
+        return;
+    }
+    for u in sides {
+        let mut at = u.at.located();
+        if let Some(edge) = at.edge.as_mut() {
+            (edge.body, edge.index, edge.solid) = (Some(shown_on.to_owned()), None, None);
+        }
+        crate::warning_at(at);
+    }
+    let near = sides.iter().filter_map(|u| u.at.at.point).map(|[x, y, z]| Vec3::new(x, y, z)).collect();
+    crate::validation::feature_note(crate::FeatureNote::TrimSideUnproved { body: body.to_owned(), near });
 }
 
 /// Whether every face of surface `x` lies on the surface of its first face (one face, or
@@ -1271,11 +1413,11 @@ enum Meet {
 /// faces. Where `other` lies on one surface (`one`): cut where that surface, extended, crosses
 /// it, keeping what `keep` says; ending on it, or only touching it along a line; or short of it
 /// ([`relation`]). Else as [`sheet_meet`] says.
-fn meet(x: &Body, other: &Body, one: bool, keep: TrimKeep, name: &str) -> Result<Meet> {
+fn meet(x: &Body, other: &Body, one: bool, keep: TrimKeep, name: &str, unproved: &mut Vec<UnprovedSide>) -> Result<Meet> {
     if one {
         let tool = SplitTool::Face { body: other, face: 0 };
-        return Ok(match relation(x, &tool)? {
-            Relation::Crosses(cut) => Meet::Cut(Box::new(keep_cut(x, &cut, &tool, keep)?)),
+        return Ok(match relation(x, &tool, name, unproved)? {
+            Relation::Crosses(cut) => Meet::Cut(Box::new(cut.keep(x, &tool, keep, name, unproved)?)),
             Relation::Ends => Meet::Ends,
             Relation::Short => Meet::Short,
         });
@@ -1320,7 +1462,7 @@ fn sheet_meet(x: &Body, sheet: &Body, keep: TrimKeep, name: &str) -> Result<Meet
     if gap <= touch {
         return Ok(Meet::Ends);
     }
-    Ok(match face_meet(x, &SplitTool::Face { body: sheet, face }, true)? {
+    Ok(match face_meet(x, &SplitTool::Face { body: sheet, face }, true, name, &mut Vec::new())? {
         FaceMeet::Short => Meet::Short,
         FaceMeet::Split(_) | FaceMeet::Ends => Meet::Reaches,
     })
@@ -1386,7 +1528,7 @@ enum FaceMeet {
 /// boundary edge of `x` lies on it; else short of it. A tool that stops inside `x` is refused
 /// ([`crate::splitface::split_if_crossed`]); where only how they meet is asked (`probe`), it
 /// parts nothing.
-fn face_meet(x: &Body, tool: &SplitTool, probe: bool) -> Result<FaceMeet> {
+fn face_meet(x: &Body, tool: &SplitTool, probe: bool, name: &str, unproved: &mut Vec<UnprovedSide>) -> Result<FaceMeet> {
     let all: Vec<usize> = (0..x.face_count()).collect();
     let split = match crate::splitface::split_if_crossed(x, &all, tool) {
         // A tool that stops inside `x` parts nothing, so its faces' sides are not asked.
@@ -1401,7 +1543,7 @@ fn face_meet(x: &Body, tool: &SplitTool, probe: bool) -> Result<FaceMeet> {
         return Ok(FaceMeet::Split(Box::new(split)));
     }
     let side = ToolSide::of(tool, x)?;
-    if x.face_count() > 1 && Parted::of(whole(x), &side)?.parts()? {
+    if x.face_count() > 1 && Reading::of(whole(x), &side)?.parts(name, unproved)? {
         return Ok(FaceMeet::Split(Box::new(whole(x))));
     }
     ends_or_short(x, &side)
@@ -1494,7 +1636,7 @@ fn unmeasured() -> KernelError {
 /// How a surface meets the other's surface ([`relation`]).
 enum Relation {
     /// The tool crosses it: `x` split where it does.
-    Crosses(Box<Parted>),
+    Crosses(Box<Reading>),
     /// It ends on the tool.
     Ends,
     /// It stops short of the tool.
@@ -1503,9 +1645,9 @@ enum Relation {
 
 /// `x` trimmed by `tool` where the tool crosses it; whole where it ends on the tool; extended to
 /// the tool first (when `extend`) where it stops short of it.
-fn cut_by(x: &Body, tool: &SplitTool, keep: TrimKeep, extend: bool, name: &str) -> Result<Body> {
-    match relation(x, tool)? {
-        Relation::Crosses(cut) => keep_cut(x, &cut, tool, keep),
+fn cut_by(x: &Body, tool: &SplitTool, keep: TrimKeep, extend: bool, name: &str, unproved: &mut Vec<UnprovedSide>) -> Result<Body> {
+    match relation(x, tool, name, unproved)? {
+        Relation::Crosses(cut) => cut.keep(x, tool, keep, name, unproved),
         Relation::Ends => Ok(whole(x)),
         Relation::Short if !extend => Err(short_of(name)),
         Relation::Short => {
@@ -1517,13 +1659,13 @@ fn cut_by(x: &Body, tool: &SplitTool, keep: TrimKeep, extend: bool, name: &str) 
 }
 
 /// How `x` meets `tool`, the surface of a face, extended, by the B-rep ([`face_meet`]): crossed
-/// where pieces of the split that share an edge lie on different sides of the tool ([`Parted::of`]),
+/// where pieces of the split that share an edge lie on different sides of the tool ([`Reading::of`]),
 /// however large `x` is and however shallow the crossing; ending on it where the tool splits `x`
 /// only along a tangent contact, or where its boundary lies on it; else short of it. A tool that
 /// stops inside `x` is refused ([`crate::splitface::split_if_crossed`]), and so is one that cuts
 /// `x` through in one place and stops inside it in another.
-fn relation(x: &Body, tool: &SplitTool) -> Result<Relation> {
-    Ok(match face_meet(x, tool, false)? {
+fn relation(x: &Body, tool: &SplitTool, name: &str, unproved: &mut Vec<UnprovedSide>) -> Result<Relation> {
+    Ok(match face_meet(x, tool, false, name, unproved)? {
         FaceMeet::Split(split) => {
             let side = ToolSide::of(tool, x)?;
             if side.may_stop_short()? {
@@ -1531,8 +1673,8 @@ fn relation(x: &Body, tool: &SplitTool) -> Result<Relation> {
                 // again of the pieces, that cut is all there is, and is refused.
                 crate::splitface::cut_is_whole(&split, tool)?;
             }
-            let cut = Parted::of(*split, &side)?;
-            if cut.parts()? { Relation::Crosses(Box::new(cut)) } else { Relation::Ends }
+            let cut = Reading::of(*split, &side)?;
+            if cut.parts(name, unproved)? { Relation::Crosses(Box::new(cut)) } else { Relation::Ends }
         }
         FaceMeet::Ends => Relation::Ends,
         FaceMeet::Short => Relation::Short,
@@ -1635,6 +1777,19 @@ mod tests {
     use solidcraft_math::det::DetMath;
     use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2};
     use std::f64::consts::PI;
+
+    /// [`super::meet`], where nothing is left unproved: always so of a certified trim, as here.
+    fn meet(x: &Body, other: &Body, one: bool, keep: TrimKeep, name: &str) -> Result<Meet> {
+        let mut unproved = Vec::new();
+        let met = super::meet(x, other, one, keep, name, &mut unproved)?;
+        assert!(unproved.is_empty(), "{unproved:?}");
+        Ok(met)
+    }
+
+    /// The pieces [`kept_faces`] keeps.
+    fn keep_cut(x: &Body, cut: &Parted, tool: &SplitTool, keep: TrimKeep) -> Result<Body> {
+        split_less(x, &cut.split, &dropped_of(&kept_faces(x, cut, tool, keep)?)?)
+    }
 
     fn rel(a: f64, b: f64) -> f64 {
         (a - b).abs() / b.abs().max(1e-12)
@@ -2372,7 +2527,7 @@ mod tests {
         // an even number includes it. Contact must keep the same single face.
         let sheet = extrude_sheet(&Plane::XY, &[vec![Seg2::Arc { center: Vec2::ZERO, radius: 5.0, start: -0.5, sweep: 1.0 }]], 0.0, 10.0).unwrap();
         let tool = SplitTool::Plane(Plane::new(Vec3::new(5.0, 0.0, 0.0), Vec3::Y, Vec3::Z).unwrap());
-        let kept = cut_by(&sheet, &tool, TrimKeep::Side(Vec3::new(5.0, 0.0, 5.0)), false, "first").unwrap();
+        let kept = cut_by(&sheet, &tool, TrimKeep::Side(Vec3::new(5.0, 0.0, 5.0)), false, "first", &mut Vec::new()).unwrap();
         assert_eq!(kept.face_count(), 1);
         assert!(kept.same(&sheet));
     }
@@ -2597,7 +2752,8 @@ mod tests {
     /// 1 + k²/10 - k⁴/72 + k⁶/208 - 5k⁸/2176 + 7k¹⁰/5376 (the next term is under 1e-9). The plane,
     /// x -40…40 by z 10…90, is cut in two of 40 × 80 = 3200. The two are one within [`ZONE`] for
     /// 5 (|x| / 50)³ ≤ 1e-5, |x| ≤ 0.63, so the cut may lie anywhere there; the halves together
-    /// are the whole.
+    /// are the whole. That the plane's halves leave the cut on their sides is read there, not
+    /// proved: a fast trim tells it, and a certified one is refused with its place.
     #[test]
     fn a_tangent_contact_at_an_inflection_is_a_cut() {
         let cubic =
@@ -2613,7 +2769,11 @@ mod tests {
             // The sheet is above the plane at x > 0, below it at x < 0.
             let on_sheet = Vec3::new(40.0 * side, 2.56 * side, 50.0);
             let on_plane = Vec3::new(30.0 * side, 0.0, 50.0);
-            let (s, p) = mutual_trim(&sheet, &plane, TrimKeep::Side(on_sheet), TrimKeep::Side(on_plane), false).unwrap();
+            let trim = || mutual_trim_telling(&sheet, &plane, TrimKeep::Side(on_sheet), TrimKeep::Side(on_plane), false);
+            let (s, p, told) = crate::with_rigor(crate::rigor::Rigor::Fast, trim).unwrap();
+            assert!(!told.is_empty() && told.iter().all(|u| !u.of_first && u.at.at.point.is_some_and(|[x, ..]| x.abs() < near)), "{told:?}");
+            let e = trim().unwrap_err();
+            assert!(e.to_string().contains("could not be proved between them") && e.location().is_some(), "{e}");
             assert!((area(&s) - 5000.0 * series).abs() < 100.0 * near, "{side}: {} {}", area(&s), 5000.0 * series);
             assert!((area(&p) - 3200.0).abs() < 80.0 * near, "{side}: {}", area(&p));
             whole = [whole[0] + area(&s), whole[1] + area(&p)];
@@ -2665,7 +2825,9 @@ mod tests {
     /// crossing keeps y 1…2. The plane, y -0.9…1.9 by z 0.1…0.9, is cut by the sheet alike: 1.9 or
     /// 0.9 by 0.8. The areas are the arc lengths, ∫ √(1 + (3y² - 2y)²) dy, by Simpson's
     /// rule. The sheet is one face, and then two, split at half its height. Keep this when scx
-    /// PF6582 makes a touch no cut: joins a surface already has still need it.
+    /// PF6582 makes a touch no cut: joins a surface already has still need it. Of the plane, that both
+    /// pieces beside the touch are on one side is read, not proved: a pick there is told by a fast trim
+    /// and refused by a certified one, and one past the crossing hangs on no such side.
     #[test]
     fn a_touch_beside_a_real_crossing_does_not_part_a_region() {
         let length = |a: f64, b: f64| {
@@ -2688,9 +2850,18 @@ mod tests {
                     let at = [Vec3::new(flip * y * y * (y - 1.0), y, 0.25)];
                     let on_plane = [Vec3::new(0.0, y, 0.25)];
                     let want_plane = 0.8 * if y < 1.0 { 1.9 } else { 0.9 };
-                    match mutual_trim(x, &plane, TrimKeep::Regions(&at), TrimKeep::Regions(&on_plane), false) {
-                        Ok((kept, p)) if rel(area(&kept), want) < 1e-5 && rel(area(&p), want_plane) < 1e-5 => {}
-                        Ok((kept, p)) => {
+                    let trim = || mutual_trim_telling(x, &plane, TrimKeep::Regions(&at), TrimKeep::Regions(&on_plane), false);
+                    match trim() {
+                        Ok((_, _, told)) if y > 1.0 && told.is_empty() => {}
+                        Err(e) if y < 1.0 && e.location().is_some() && e.to_string().contains("could not be proved between them") => {}
+                        r => wrong.push(format!("flip {flip}, {faces} faces, y {y}, certified: {:?}", r.map(|r| r.2))),
+                    }
+                    match crate::with_rigor(crate::rigor::Rigor::Fast, trim) {
+                        Ok((_, _, told)) if told.is_empty() != (y > 1.0) || told.iter().any(|u| u.at.at.point.is_none_or(|p| p[1].abs() > 0.05)) => {
+                            wrong.push(format!("flip {flip}, {faces} faces, y {y}: told {told:?}"));
+                        }
+                        Ok((kept, p, _)) if rel(area(&kept), want) < 1e-5 && rel(area(&p), want_plane) < 1e-5 => {}
+                        Ok((kept, p, _)) => {
                             wrong.push(format!("flip {flip}, {faces} faces, y {y}: {} for {want}, {} for {want_plane}", area(&kept), area(&p)));
                         }
                         Err(e) => wrong.push(format!("flip {flip}, {faces} faces, y {y}: {e}")),
@@ -3007,6 +3178,42 @@ mod tests {
         assert!(said.iter().all(|e| *e == said[0] && e.contains("can't be told: the other surface ends") && e.contains("at (")), "{said:#?}");
     }
 
+    /// Nor has a separate sheet that no cut comes to and that lies within the zone of the tool: the
+    /// strip of [`a_sheet_the_tools_end_keeps_from_a_cut_has_no_side`], and beside it the rectangle x
+    /// 0.3…0.7, y 0.6…1 over the patch's interior, half a zone above it, half a zone below, and on it.
+    /// A region pick keeps half the strip, 1, or the rectangle, 0.16; a side pick is refused at the
+    /// rectangle, wherever its point is, in either order of the faces.
+    #[test]
+    fn a_separate_sheet_within_the_zone_has_no_side() {
+        let xz = Plane::new(Vec3::ZERO, Vec3::X, Vec3::Z).unwrap();
+        let tool = bilinear([[0.0, -2.0, 0.0], [1.0, -2.0, 0.0], [0.0, 2.0, 0.0], [1.0, 2.0, 0.0]]);
+        let strip = || extrude_sheet(&xz, &[vec![Seg2::Line { a: Vec2::new(0.5, -1.0), b: Vec2::new(0.5, 1.0) }]], -0.5, 0.5).unwrap();
+        let mut wrong = Vec::new();
+        for z in [0.5 * ZONE, -0.5 * ZONE, 0.0] {
+            let flat = rect(&Plane { origin: Vec3::new(0.0, 0.0, z), ..Plane::XY }, 0.3, 0.6, 0.7, 1.0);
+            for first in [true, false] {
+                let strip = strip();
+                let x = stitch(&if first { [&strip, &flat] } else { [&flat, &strip] }, 1e-6).unwrap();
+                assert_eq!(x.face_count(), 2);
+                let (above, over) = ([Vec3::new(0.5, 0.0, 0.5)], [Vec3::new(0.5, 0.8, z)]);
+                check_picks(&x, &tool, &[(TrimKeep::Regions(&above), 1.0), (TrimKeep::Regions(&over), 0.16)], &mut wrong);
+                for p in [above[0], over[0], Vec3::new(0.5, 0.0, -0.5)] {
+                    match meet(&x, &tool, true, TrimKeep::Side(p), "first") {
+                        Err(e) => {
+                            let at = e.location().and_then(|l| l.point);
+                            if !at.is_some_and(|at| (0.6..1.0).contains(&at[1])) || !e.to_string().contains("does not cut that part") {
+                                wrong.push(format!("z = {z}, {first}, {p:?}: {e} ({at:?})"));
+                            }
+                        }
+                        Ok(Meet::Cut(kept)) => wrong.push(format!("z = {z}, {first}, {p:?}: {} kept", area(&kept))),
+                        Ok(_) => wrong.push(format!("z = {z}, {first}, {p:?}: not cut")),
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
     /// A point whose side the tool does not give is refused with its place, not taken as behind it.
     /// The nearest point of the cone to one on its axis past its apex is the apex, which has no
     /// normal.
@@ -3257,5 +3464,82 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// [`mutual_trim_telling`]'s first surface, trimmed at `rigor`, and what it tells.
+    fn trimmed(rigor: crate::rigor::Rigor, x: &Body, tool: &Body, keep: TrimKeep) -> Result<(Body, Vec<UnprovedSide>)> {
+        crate::with_rigor(rigor, || {
+            let mut unproved = Vec::new();
+            match super::meet(x, tool, true, keep, "first", &mut unproved)? {
+                Meet::Cut(kept) => Ok((*kept, unproved)),
+                _ => Err(KernelError::Failed("not cut".into())),
+            }
+        })
+    }
+
+    /// A side that is read at places along a cut and not proved between them. The patch z = x / 2000
+    /// (1 + y / 40), x and y -20…20, cuts the sheet z = 0, x and y -3…3, along x = 0 at under a
+    /// thousandth of a radian: halves of 18. A fast trim keeps the half picked, by a side or a region,
+    /// and tells the cut; a certified one refuses, and one told nowhere is refused with the place.
+    /// The wall x = 10, y -1…1, z -3…3, in the same body, is cut square along z = (1 + y / 40) / 200: a
+    /// region pick on it, 6 - 1/100, hangs on no other cut and tells nothing.
+    #[test]
+    fn a_side_that_is_not_proved_is_told_or_refused() {
+        use crate::rigor::Rigor::{Certified, Fast};
+        let slight = bilinear([[-20.0, -20.0, -0.005], [20.0, -20.0, 0.005], [-20.0, 20.0, -0.015], [20.0, 20.0, 0.015]]);
+        let flat = rect(&Plane::XY, -3.0, -3.0, 3.0, 3.0);
+        let both = stitch(&[&flat, &wall_at(10.0, -1.0, 1.0, -3.0, 3.0)], 1e-6).unwrap();
+        let (at, top) = (Vec3::new(1.0, 1.0, 0.0), Vec3::new(10.0, 0.0, 2.0));
+        let on_the_cut = |u: &UnprovedSide| {
+            let [x, y, z] = u.at.at.point.unwrap();
+            u.of_first && x.abs() < 0.03 && y.abs() < 3.0 && z.abs() < 1e-5 && u.over[0] < u.over[1] && !u.at.located().edge.unwrap().is_shapeless()
+        };
+        for keep in [TrimKeep::Side(at), TrimKeep::Regions(&[at])] {
+            let (kept, told) = trimmed(Fast, &flat, &slight, keep).unwrap();
+            assert!(rel(area(&kept), 18.0) < 1e-2, "{keep:?}: {}", area(&kept));
+            assert!(told.len() == 1 && told.iter().all(on_the_cut), "{keep:?}: {told:?}");
+            let e = trimmed(Certified, &flat, &slight, keep).unwrap_err();
+            assert!(e.to_string().contains("could not be proved between them") && e.location().is_some(), "{keep:?}: {e}");
+        }
+        for rigor in [Fast, Certified] {
+            let (kept, told) = trimmed(rigor, &both, &slight, TrimKeep::Regions(&[top])).unwrap();
+            assert!(rel(area(&kept), 5.99) < 1e-6, "{}", area(&kept));
+            assert!(told.is_empty(), "{told:?}");
+        }
+        let _ = (crate::take_feature_notes(), crate::take_warning_places());
+        let picks = (TrimKeep::Side(at), TrimKeep::Side(Vec3::new(10.0, 10.0, 0.00625)));
+        crate::with_rigor(Fast, || {
+            let (_, _, told) = mutual_trim_telling(&flat, &slight, picks.0, picks.1, false).unwrap();
+            assert!(told.iter().any(on_the_cut));
+            let e = mutual_trim(&flat, &slight, picks.0, picks.1, false).unwrap_err();
+            assert!(e.to_string().contains("not proved") && e.location().is_some(), "{e}");
+        });
+        assert!(crate::take_feature_notes().is_empty() && crate::take_warning_places().is_empty());
+    }
+
+    /// An ordinary trim tells nothing, however it is asked: a plane's cut, a cylinder's and a
+    /// patch's, flat, bent or a few degrees off the sheet's own plane.
+    #[test]
+    fn an_ordinary_trim_tells_nothing() {
+        let sheet = rect(&Plane::XY, -3.0, -3.0, 3.0, 3.0);
+        let circle = Seg2::Arc { center: Vec2::ZERO, radius: 2.0, start: 0.0, sweep: 2.0 * PI };
+        let below = Plane { origin: Vec3::new(0.0, 0.0, -5.0), ..Plane::XY };
+        let tools = [
+            ("plane", wall_at(1.0, -5.0, 5.0, -5.0, 5.0)),
+            ("cylinder", extrude_sheet(&below, &[vec![circle]], 0.0, 10.0).unwrap()),
+            ("flat patch", bilinear([[1.0, -9.0, -9.0], [1.0, 9.0, -9.0], [1.0, -9.0, 9.0], [1.0, 9.0, 9.0]])),
+            ("bent patch", bilinear([[1.0, -9.0, -9.0], [2.0, 9.0, -9.0], [2.0, -9.0, 9.0], [1.0, 9.0, 9.0]])),
+            ("shallow patch", bilinear([[-9.0, -9.0, -0.5], [9.0, -9.0, 0.5], [-9.0, 9.0, -0.5], [9.0, 9.0, 0.5]])),
+        ];
+        for (how, tool) in &tools {
+            for p in [Vec3::new(2.9, 2.9, 0.0), Vec3::new(-0.5, 0.0, 0.0)] {
+                for keep in [TrimKeep::Side(p), TrimKeep::Regions(&[p])] {
+                    let (fast, told) = trimmed(crate::rigor::Rigor::Fast, &sheet, tool, keep).unwrap();
+                    assert!(told.is_empty(), "{how}, {keep:?}: {told:?}");
+                    let (certified, _) = trimmed(crate::rigor::Rigor::Certified, &sheet, tool, keep).unwrap();
+                    assert!(rel(area(&fast), area(&certified)) < 1e-9, "{how}, {keep:?}");
+                }
+            }
+        }
     }
 }

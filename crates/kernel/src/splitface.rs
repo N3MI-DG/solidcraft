@@ -19,14 +19,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use scx_boolean::curve_sweep::{self as cs, Piece, SweepError, SweepRefusal, Swept};
 use scx_boolean::{BooleanError, BooleanRefusal, SplitRefusal, Tool};
-use scx_brep::{Entity, FaceId, FaceSide, Origin};
+use scx_brep::{Entity, FaceId, FaceSide, Origin, UseGeom};
 use scx_curve::{Circle, Curve, Line};
 use scx_num::budget::Budget;
-use scx_num::domain::ParamDomain;
+use scx_num::domain::{Clamp, ParamDomain};
 use scx_num::extent1d::Extent1d;
 use scx_num::extent2d::Extent2d;
 use scx_num::extent3d::Extent3d;
 use scx_num::frame::{Frame, Sense};
+use scx_num::interval::Ivl;
 use scx_num::units::{Accuracy, Length, Resolution, coincident};
 use scx_num::vector2d::Point2;
 use scx_num::vector3d::{Point3, Vec3 as XVec3};
@@ -497,6 +498,30 @@ const FIRST_PAST: f64 = 16.0;
 /// How far (radians) a tool's normal may turn from an edge to where a face's side is read.
 const MOST_TURN: f64 = 0.45;
 
+/// The least angle (radians) between a face and a tool, all along a stretch of the edge they share,
+/// that proves the side the face leaves it on ([`ToolSide::unproved`]): far more than what the
+/// recorded accuracies of an edge can turn either normal by.
+const LEAST_CROSSING: f64 = 1e-3;
+
+/// How often a stretch of an edge is halved, and the most work (pieces of the tool's surface), to
+/// prove that.
+const HALVINGS: u32 = 5;
+const PROOF_WORK: u64 = 20_000;
+
+/// A side read at an edge ([`ToolSide::leaves`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Told {
+    /// The tool's positive side.
+    pub(crate) ahead: bool,
+    /// The part of the edge's interval it is not proved along, only read at places.
+    pub(crate) unproved: Option<[f64; 2]>,
+}
+
+/// The box of an enclosure, `None` unless finite.
+fn box_of(p: Point3<Ivl>) -> Option<Extent3d> {
+    Extent3d::from_corners(Point3::new(p.x.lo, p.y.lo, p.z.lo), Point3::new(p.x.hi, p.y.hi, p.z.hi))
+}
+
 /// Whether the line from `a` to `b` in a face's parameters is proved inside the face, by the box
 /// round it, or round each half of it, `halvings` deep.
 fn all_inside(cells: &mut scx_brep::CellSides<'_>, a: Point2, b: Point2, halvings: u32) -> bool {
@@ -541,27 +566,30 @@ impl ToolSide {
     /// an end of the surface, where the nearest point is on that end and the offset does not run
     /// square to the surface. There the sign changes from place to place with nothing crossed.
     pub(crate) fn beside(&self, p: Vec3) -> Option<f64> {
-        self.beside_and_normal(p).map(|(side, _)| side)
+        self.foot_beside(p).map(|f| f.side)
     }
 
-    /// [`ToolSide::beside`], and the tool's normal there.
-    fn beside_and_normal(&self, p: Vec3) -> Option<(f64, XVec3)> {
+    /// [`ToolSide::beside`]'s nearest point.
+    fn foot_beside(&self, p: Vec3) -> Option<Foot> {
         let [m] = self.0.as_slice() else { return None };
         let f = m.near(p, &mut crate::scx::budget(), &crate::scx::call_stop())?;
         let along = (f.distance * f.distance - f.side * f.side).max(0.0).sqrt();
-        (f.side.is_finite() && !(f.at_end && along > 1e-3 * f.distance + 1e-9)).then_some((f.side, f.normal))
+        (f.side.is_finite() && !(f.at_end && along > 1e-3 * f.distance + 1e-9)).then_some(f)
     }
 
     /// The side of the tool (one whole surface) that face `face` of `body`, a piece the tool has
     /// cut, leaves edge `edge` on: `true` its positive side. Read at a quarter, half and three
     /// quarters of the edge ([`ToolSide::leaves_at`]; where one of them reads nothing, once more
-    /// beside it), whatever the face does farther on. `None` unless all three say the same.
-    pub(crate) fn leaves(&self, body: &Body, edge: scx_brep::Edge<'_>, face: usize) -> Result<Option<bool>> {
+    /// beside it), whatever the face does farther on. `None` unless all three say the same. What
+    /// is not proved between them comes with it ([`ToolSide::unproved`]): all of the edge where the
+    /// tool ends at one of the three.
+    pub(crate) fn leaves(&self, body: &Body, edge: scx_brep::Edge<'_>, face: usize) -> Result<Option<Told>> {
         let id = body.face_id(face)?;
         let mut fins = edge.fins().filter(|f| f.face == id);
         // A seam of the face has it on both sides.
         let (Some(fin), None, Some(f)) = (fins.next(), fins.next(), body.scx()?.face(id)) else { return Ok(None) };
         let mut said = None;
+        let mut ends = false;
         for at in [[0.25, 0.3125], [0.5, 0.5625], [0.75, 0.6875]] {
             let mut read = None;
             for t in at {
@@ -573,12 +601,75 @@ impl ToolSide {
             if crate::stop::current().is_some_and(|s| s.is_stopped()) {
                 return Err(KernelError::Stopped("trim: stopped".into()));
             }
-            if read.is_none() || said.is_some_and(|s| Some(s) != read) {
+            let Some((ahead, end)) = read else { return Ok(None) };
+            if said.is_some_and(|s| s != ahead) {
                 return Ok(None);
             }
-            said = read;
+            (said, ends) = (Some(ahead), ends || end);
         }
-        Ok(said)
+        let Some(ahead) = said else { return Ok(None) };
+        let unproved = match edge.shape() {
+            scx_brep::EdgeShape::Curve { interval, .. } if ends => Some([interval.min(), interval.max()]),
+            _ => self.unproved(f, edge)?,
+        };
+        Ok(Some(Told { ahead, unproved }))
+    }
+
+    /// The part of edge `edge`'s interval along which the side face `f` leaves it on is not proved to
+    /// be one and the same (`None`: it is, all along).
+    ///
+    /// The way into the face, square to the edge, goes to the tool's one side or its other by the
+    /// sign of its product with the tool's normal: the sine of the angle between the two surfaces.
+    /// Where that angle is proved off 0 and off a half turn all along, the sign can't change. Proved
+    /// over a stretch by a cone that holds the face's normals over the box of its image in the
+    /// face's parameters, and the angle from its axis to every normal of the tool within reach of
+    /// the stretch's box (`scx_surface::Surface::{normal_cone_over, normal_angle_over}`), or to all of them; a
+    /// stretch without that proof is halved.
+    fn unproved(&self, f: scx_brep::Face<'_>, edge: scx_brep::Edge<'_>) -> Result<Option<[f64; 2]>> {
+        let scx_brep::EdgeShape::Curve { curve, interval } = edge.shape() else { return Ok(None) };
+        let whole = [interval.min(), interval.max()];
+        let tool = self.whole_surface()?;
+        let id = f.id();
+        let image = edge.uses_on(|g| g.id() == id).next().map(|u| u.geom());
+        let (Some(UseGeom::Pcurve { curve: image, .. }), true) = (image, closed_in(&tool.domain().u) && closed_in(&tool.domain().v)) else {
+            return Ok(Some(whole));
+        };
+        let domain = tool.domain().working(Clamp::Sample, Clamp::Sample);
+        let reach = FIRST_PAST * zone_of(edge);
+        let crosses = |lo: f64, hi: f64, half: f64| lo > half + LEAST_CROSSING && hi < std::f64::consts::PI - half - LEAST_CROSSING;
+        // One cone for the whole tool is enough for most, and costs least.
+        let all = tool.normal_cone_over(domain);
+        let (mut budget, stop) = (Budget::new(PROOF_WORK), crate::scx::call_stop());
+        let mut proved = |a: f64, b: f64| -> Option<bool> {
+            let near = box_of(curve.enclose_over(a, b))?.expanded(reach)?;
+            let uv = image.enclose_over(a, b);
+            let (axis, half) = f.surface().normal_cone_over(Extent2d::from_bounds(uv.x.lo, uv.y.lo, uv.x.hi, uv.y.hi)?)?;
+            if let Some((to, turn)) = all
+                && axis.angle_between(to).is_ok_and(|a| crosses(a, a, half + turn))
+            {
+                return Some(true);
+            }
+            let mut outside = |r: Extent2d| tool.box_over(r).is_some_and(|b| b.are_disjoint(&near, 0.0));
+            let [lo, hi] = tool.normal_angle_over(domain, axis, &mut outside, &mut budget, &stop).ok()??;
+            Some(lo <= hi && crosses(lo, hi, half))
+        };
+        let mut left: Option<[f64; 2]> = None;
+        let mut open = vec![(whole, 0)];
+        while let Some(([a, b], depth)) = open.pop() {
+            if proved(a, b) == Some(true) {
+                continue;
+            }
+            let m = 0.5 * (a + b);
+            if depth < HALVINGS && a < m && m < b {
+                open.extend([([a, m], depth + 1), ([m, b], depth + 1)]);
+            } else {
+                left = Some(left.map_or([a, b], |[lo, hi]| [lo.min(a), hi.max(b)]));
+            }
+        }
+        if crate::stop::current().is_some_and(|s| s.is_stopped()) {
+            return Err(KernelError::Stopped("trim: stopped".into()));
+        }
+        Ok(left)
     }
 
     /// [`ToolSide::leaves`] at the share `share` of the edge's interval: going into the face there,
@@ -591,13 +682,14 @@ impl ToolSide {
     /// them, and they can't reach a part of the face that lies beside it folded back. The point past
     /// the zone must be no more than [`FIRST_PAST`] zones off, so that the face has only just left
     /// the tool, and the tool's normal there must be near the one at the edge. `None` where any of
-    /// that fails, or the tool ends beside the way.
-    fn leaves_at(&self, f: scx_brep::Face<'_>, edge: scx_brep::Edge<'_>, sense: Sense, share: f64, size: f64) -> Option<bool> {
+    /// that fails, or the tool ends beside the way; with the side, whether the tool ends right at
+    /// the edge or the point.
+    fn leaves_at(&self, f: scx_brep::Face<'_>, edge: scx_brep::Edge<'_>, sense: Sense, share: f64, size: f64) -> Option<(bool, bool)> {
         let scx_brep::EdgeShape::Curve { curve, interval } = edge.shape() else { return None };
         let zone = zone_of(edge);
         let past = zone * (1.0 + scx_surface::NEAR);
         let jet = curve.jet::<1>(interval.min() + share * (interval.max() - interval.min()), Approach::Above);
-        let (_, normal) = self.beside_and_normal(v3(jet.point))?;
+        let start = self.foot_beside(v3(jet.point))?;
         let (surface, window) = (f.surface(), f.uv_box()?);
         let (mut budget, stop) = (crate::scx::budget(), crate::scx::call_stop());
         let mut foot = |p: Point3| surface.invert(p, None, Some(&window), &mut budget, &stop).ok().map(|i| i.into_foot().at);
@@ -624,10 +716,10 @@ impl ToolSide {
                 }
                 return None;
             }
-            let (side, there) = self.beside_and_normal(v3(surface.point(at)))?;
-            if there.angle_between(normal).is_ok_and(|a| a < MOST_TURN) {
-                if side.abs() > past {
-                    return (side.abs() <= FIRST_PAST * past).then_some(side > 0.0);
+            let there = self.foot_beside(v3(surface.point(at)))?;
+            if there.normal.angle_between(start.normal).is_ok_and(|a| a < MOST_TURN) {
+                if there.side.abs() > past {
+                    return (there.side.abs() <= FIRST_PAST * past).then_some((there.side > 0.0, start.at_end || there.at_end));
                 }
             } else {
                 return None;
@@ -706,6 +798,11 @@ impl ToolSide {
             scx_bodyq::FaceGap::Undecided { .. } => Ok(Reach::Unsure { lean: at_inner.filter(|s| *s != 0.0).map(|s| s > 0.0) }),
         }
     }
+}
+
+/// Whether a direction of a surface has both its ends, or closes on itself.
+const fn closed_in(d: &ParamDomain) -> bool {
+    matches!(d, ParamDomain::Bounded(_) | ParamDomain::Periodic { .. })
 }
 
 /// Whether an edge lies on a tool ([`ToolSide::holds_edge`]).
