@@ -38131,6 +38131,17 @@ fn eval_feature_kind(
                     *import_report = Some(Arc::new(imp.report.clone()));
                 }
             }
+            if let Some(records) = records
+                && let Some(message) = unreadable_records(records, &imp, &f.body_names)
+            {
+                if imp.bodies.is_empty() {
+                    // The message says what the warning would.
+                    *warning = None;
+                    return Err(DocError::Invalid(message));
+                }
+                let others: Vec<&str> = imp.warnings.iter().map(String::as_str).filter(|w| !w.contains(": not imported:")).collect();
+                *warning = import_warning(&others).map_or(Some(message.clone()), |w| Some(format!("{message}; {w}")));
+            }
             Ok(())
         }
     }
@@ -38223,6 +38234,27 @@ fn repair_outcome_notes(name: &str, repaired: &Body, report: &kernel::RepairRepo
             .map(|h| h.why.clone().unwrap_or_else(|| format!("a hole of {} edges is left open", h.edges.len()))),
     );
     ((!left.is_empty()).then(|| left.join("; ")), issue)
+}
+
+/// What an import kept as records says of the bodies the design holds as scx records and this
+/// build could not read (behaviour decision 112): `None` when it read them all. Such a body was
+/// built and saved, so its absence is said in plain words, with the reader's reason after them.
+fn unreadable_records(records: &kernel::ImportRecords, imp: &kernel::StepImport, body_names: &[String]) -> Option<String> {
+    let mut lost: Vec<&str> = Vec::new();
+    let mut why = None;
+    for issue in imp.report.issues.iter().filter(|i| i.kind == kernel::IssueKind::NotImported) {
+        let Some(k) = issue.item.and_then(|k| usize::try_from(k).ok()) else { continue };
+        let Some(body) = records.bodies.get(k) else { continue };
+        if records.bodies.get(body.copy_of.unwrap_or(k)).is_none_or(|source| source.scx.is_none()) {
+            continue;
+        }
+        // The user's own name for it, while the stored names stand in the records' order.
+        let named = body_names.get(k).map(|n| n.trim()).filter(|n| imp.bodies.is_empty() && !n.is_empty());
+        lost.push(named.unwrap_or(&body.name));
+        why = why.or_else(|| issue.detail.split_once(": not imported: ").map(|(_, why)| why));
+    }
+    let why = why.filter(|_| !lost.is_empty())?;
+    Some(crate::unreadable_bodies_message(&lost, why))
 }
 
 /// An import's warning on its feature: every solid it refused first (`solid '…': not imported:

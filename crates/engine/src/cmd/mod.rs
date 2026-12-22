@@ -517,6 +517,8 @@ mod tab_layouts;
 mod tab_views;
 pub(crate) mod threads;
 mod tolerance_stack;
+#[cfg(test)]
+mod unreadable_body_tests;
 mod vertex_chamfer;
 mod view_dxf;
 mod view_navigation;

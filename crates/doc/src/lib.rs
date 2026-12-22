@@ -596,6 +596,24 @@ pub fn maker_failed_parts(text: &str) -> Option<(&str, &str, &str)> {
     (rest.strip_prefix(maker)? == "` builds").then_some((feature, reference, maker))
 }
 
+const UNREADABLE: &str =
+    " can't be read by this version of SolidCraft. The data is kept in the file, and the build that saved it can still open it. Details: ";
+
+/// The words of an import that brings in none of its bodies because this build cannot read the
+/// records the design keeps them as (behaviour decision 112): `bodies` as the user names them,
+/// `detail` the reader's own reason.
+#[must_use]
+pub fn unreadable_bodies_message(bodies: &[&str], detail: &str) -> String {
+    let bodies = bodies.iter().map(|b| format!("`{b}`")).collect::<Vec<_>>().join(", ");
+    format!("{bodies}{UNREADABLE}{detail}")
+}
+
+/// The bodies (each in backticks, as written) and the reason of an [`unreadable_bodies_message`],
+/// read back from its text: `None` for any other message.
+pub fn unreadable_bodies_parts(text: &str) -> Option<(&str, &str)> {
+    text.split_once(UNREADABLE).filter(|(bodies, _)| bodies.starts_with('`') && bodies.ends_with('`'))
+}
+
 const LOST_ONE: &str = " is lost; delete the projection or project it again";
 const LOST_SEVERAL: &str = " projected references are lost: ";
 const LOST_MORE: &str = " and ";

@@ -567,6 +567,9 @@ impl LocaleNames for Locale {
             let (feature, maker) = (self.given_name(feature), self.given_name(maker));
             return tr!(self, "diagnostic.reselect_maker_failed", feature = &feature, reference = reference, maker = &maker);
         }
+        if let Some((bodies, detail)) = solidcraft_engine::doc::unreadable_bodies_parts(text) {
+            return tr!(self, "diagnostic.unreadable_bodies", bodies = bodies, detail = detail);
+        }
         if let Some((feature, reference)) = solidcraft_engine::doc::reselect_parts(text) {
             return tr!(self, "diagnostic.reselect_reference", feature = &self.given_name(feature), reference = reference);
         }
@@ -1516,6 +1519,20 @@ mod tests {
                 translated.contains("Fillet {2}") && translated.contains("`F12:blend(F3:end|F3:side:l12)|F9:side`") && translated.contains("Rim {5}"),
                 "{language}: {translated}"
             );
+        }
+    }
+
+    /// Behaviour decision 112: a saved body this build cannot read is said in the interface
+    /// language, its name and the reader's reason as given.
+    #[test]
+    fn an_unreadable_saved_body_translates_with_its_name_and_reason_as_given() {
+        install();
+        let message = solidcraft_engine::doc::unreadable_bodies_message(&["Rim {5}", "Plate"], "record unreadable at byte 5");
+        assert_eq!(Locale::for_language("en").diagnostic(&message), message);
+        for language in ["ar", "de", "he", "ja", "ko", "vi", "zh"] {
+            let translated = Locale::for_language(language).diagnostic(&message);
+            assert_ne!(translated, message, "{language}");
+            assert!(translated.contains("`Rim {5}`, `Plate`") && translated.contains("record unreadable at byte 5"), "{language}: {translated}");
         }
     }
 
