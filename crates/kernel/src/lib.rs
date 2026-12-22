@@ -720,6 +720,8 @@ pub use sew::SurfSpec;
 pub use sew::sew;
 pub use sew::sew_touching;
 pub use sew::sew_touching_traced;
+/// Whether two directions agree within a cosine: main's `solidcraft_kernel` name for it.
+pub use solidcraft_geom::measure::directions_aligned;
 pub use swept_volume::swept_volume_along;
 
 /// A display mesh whose triangle sides run along the guides ([`Body::mesh_with_guides`]).

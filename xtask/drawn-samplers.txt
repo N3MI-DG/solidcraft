@@ -220,6 +220,11 @@ crates/math/src/rigid.rs:FRAME_TOL tolerance
 crates/math/src/sketch.rs:DIRECTION_EPS tolerance
 crates/mcp/src/batch_report.rs:MOVED_TOL tolerance
 crates/mcp/src/batch_report.rs:TENSOR_TOL tolerance
+# main c26 (#33332 Conjure, main's own): how far a STEP file read back may measure from the design it
+# was written from, in the report finalize_part gives; accuracies of the report, not of a modelling step.
+crates/mcp/src/conjure.rs:ROUNDTRIP_BBOX_TOL_MM tolerance
+crates/mcp/src/conjure.rs:ROUNDTRIP_VOL_ABS_TOL tolerance
+crates/mcp/src/conjure.rs:ROUNDTRIP_VOL_REL_TOL tolerance
 crates/mcp/src/tools.rs:CYLINDER_TOL tolerance
 crates/mcp/src/tools.rs:EXPECT_BBOX_TOL_MM tolerance
 crates/mcp/src/tools.rs:EXPECT_VOLUME_TOL tolerance
@@ -294,7 +299,5 @@ crates/ui-egui/src/place_gizmo/frame_anchor.rs:ARROW_STEPS tolerance
 crates/ui-egui/src/place_gizmo/frame_anchor.rs:FINE_STEPS tolerance
 crates/ui-egui/src/view_pick.rs:SECTION_EPS tolerance
 crates/ui-egui/src/viewport.rs:SKETCH_ZOOM_STEPS tolerance
-# main's welds release (#35311): a bead texture strip's steps (display); row to ask (c23).
-crates/viewport-gpu/src/view.rs:STRIP_STEPS tolerance
 crates/viewport/src/flakes.rs:STEPS tolerance
 crates/viewport/src/raster.rs:DEPTH_EPS tolerance

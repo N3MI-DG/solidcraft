@@ -111,7 +111,7 @@ impl DrawPlane {
     fn parallel_to(n: Vec3) -> Option<Self> {
         [(Self::Xy, [0.0, 0.0, 1.0]), (Self::Yz, [1.0, 0.0, 0.0]), (Self::Zx, [0.0, 1.0, 0.0])]
             .into_iter()
-            .find(|(_, axis)| solidcraft_math::vector::directions_aligned([n.x, n.y, n.z], *axis, ALONG, true))
+            .find(|(_, axis)| solidcraft_kernel::directions_aligned([n.x, n.y, n.z], *axis, ALONG, true))
             .map(|(plane, _)| plane)
     }
 }
@@ -356,7 +356,7 @@ fn sketch_axes(app: &SolveApp) -> Vec<(&'static str, Vec3)> {
     [("X", Vec3::X), ("Y", Vec3::Y), ("Z", Vec3::Z)]
         .into_iter()
         .filter_map(|(label, axis)| {
-            let d = solidcraft_math::affine::directed_unit(solidcraft_engine::doc::apply_vector(&frame, axis).into())?;
+            let d = solidcraft_kernel::affine::directed_unit(solidcraft_engine::doc::apply_vector(&frame, axis).into())?;
             Some((label, Vec3::from(d)))
         })
         .collect()
