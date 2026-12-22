@@ -48,8 +48,8 @@ thread_local! {
     pub(crate) static SHORT_OF_WORK: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// The work each of the comparison's scx queries on body `name` may do.
-fn work(name: &str) -> u64 {
+/// The work the comparison of body `name`, saved (`a`) and rebuilt (`b`), may do in all.
+fn work(name: &str, a: &solidcraft_kernel::Body, b: &solidcraft_kernel::Body) -> u64 {
     #[cfg(test)]
     if SHORT_OF_WORK.with(|n| {
         let mut n = n.borrow_mut();
@@ -58,7 +58,7 @@ fn work(name: &str) -> u64 {
         return 1;
     }
     let _ = name;
-    solidcraft_kernel::same_solid::WORK
+    solidcraft_kernel::same_solid::work_for(a, b)
 }
 
 /// How the rebuilt body `rebuilt` differs from `saved`, in plain words; `None` when it is the
@@ -68,9 +68,9 @@ pub(crate) fn difference(saved: &ModelBody, rebuilt: Option<&ModelBody>) -> Opti
     let Some(rebuilt) = rebuilt else { return Some(Differs::Changed("it is no longer built".into())) };
     let (a, b) = (&saved.body, &rebuilt.body);
     if a.is_mesh() || b.is_mesh() {
-        return mesh_difference(saved, rebuilt).map(Differs::Changed);
+        return mesh_difference(saved, rebuilt);
     }
-    match same_solid(a, b, BASE_TOL, work(&saved.name)) {
+    match same_solid(a, b, BASE_TOL, work(&saved.name, a, b)) {
         SolidMatch::Same(_) => inconsistent(saved, rebuilt).map(Differs::Unverified),
         SolidMatch::Differs(found) => Some(Differs::Changed(diagnosed(words(&found), saved, rebuilt))),
         SolidMatch::Unverified(found) => Some(Differs::Unverified(diagnosed(words(&found), saved, rebuilt))),
@@ -111,9 +111,11 @@ fn diagnosed(what: String, saved: &ModelBody, rebuilt: &ModelBody) -> String {
 
 /// Why a rebuild the comparison found the same is not taken as it: its volume or area disagrees
 /// with the saved body's past what their tolerances allow (a consistency check of the comparison,
-/// never a way to a match). `None` when they agree or either cannot be measured.
+/// never a way to a match), or could not be measured to be checked. `None` when they agree.
 fn inconsistent(saved: &ModelBody, rebuilt: &ModelBody) -> Option<String> {
-    let (Ok(s), Ok(r)) = (solidcraft_kernel::measure(&saved.body), solidcraft_kernel::measure(&rebuilt.body)) else { return None };
+    let (Ok(s), Ok(r)) = (solidcraft_kernel::measure(&saved.body), solidcraft_kernel::measure(&rebuilt.body)) else {
+        return Some("its boundary matches, but its volume and area could not be measured to check it".into());
+    };
     let area = s.area.abs().max(r.area.abs());
     let volume_slack = 1e-6 * s.volume.abs().max(r.volume.abs()).max(1.0) + BASE_TOL * area;
     let area_slack = 1e-6 * area.max(1.0);
@@ -151,9 +153,9 @@ fn shown_line(name: &str, d: &Differs, then: &str) -> String {
     }
 }
 
-fn mesh_difference(saved: &ModelBody, rebuilt: &ModelBody) -> Option<String> {
+fn mesh_difference(saved: &ModelBody, rebuilt: &ModelBody) -> Option<Differs> {
     let (Ok(a), Ok(b)) = (solidcraft_kernel::measure(&saved.body), solidcraft_kernel::measure(&rebuilt.body)) else {
-        return Some("it could not be measured".into());
+        return Some(Differs::Unverified("it could not be measured".into()));
     };
     let scale = a.bbox.min.dist(a.bbox.max).max(1.0);
     let tol = BASE_TOL.max(1e-9 * scale);
@@ -161,7 +163,9 @@ fn mesh_difference(saved: &ModelBody, rebuilt: &ModelBody) -> Option<String> {
         && (a.volume - b.volume).abs() <= 1e-9 * a.volume.abs().max(b.volume.abs()).max(1.0)
         && a.bbox.min.dist(b.bbox.min) <= tol
         && a.bbox.max.dist(b.bbox.max) <= tol;
-    (!same).then(|| format!("{} triangles saved, {} rebuilt; volume {:.3} mm³ saved, {:.3} mm³ rebuilt", a.faces, b.faces, a.volume, b.volume))
+    (!same).then(|| {
+        Differs::Changed(format!("{} triangles saved, {} rebuilt; volume {:.3} mm³ saved, {:.3} mm³ rebuilt", a.faces, b.faces, a.volume, b.volume))
+    })
 }
 
 /// The bodies a design's saved model has, each with how the rebuild in `rebuilt` differs from it:
@@ -312,10 +316,16 @@ pub(crate) fn keep_saved_model(s: &mut Session, saved: &SavedModel) -> Vec<Strin
         s.set_doc(doc);
         s.refresh();
         let now = s.model.state();
-        for k in &kept {
-            if saved_state.body(&k.body).is_none_or(|body| difference(body, now.body(&k.body)).is_some()) {
-                warnings.push(not_kept(&k.body, &k.why, "it did not come back the same"));
-                failed.push(k.index);
+        for k in &mut kept {
+            // Only a measured difference drops the saved body: it is kept where it cannot be
+            // told, as everywhere here, and the open says so.
+            match saved_state.body(&k.body).map(|body| difference(body, now.body(&k.body))) {
+                Some(None) => {}
+                Some(Some(Differs::Unverified(why))) => k.unsure = Some(why),
+                Some(Some(Differs::Changed(_))) | None => {
+                    warnings.push(not_kept(&k.body, &k.why, "it did not come back the same"));
+                    failed.push(k.index);
+                }
             }
         }
         if failed.is_empty() {
@@ -367,6 +377,9 @@ pub(crate) fn keep_saved_model(s: &mut Session, saved: &SavedModel) -> Vec<Strin
     s.trim_undo_history();
     for k in kept {
         warnings.push(kept_line(&k.body, &k.why, &k.base));
+        if let Some(why) = &k.unsure {
+            warnings.push(format!("{}: the base feature {} could not be verified to hold the body as saved ({why})", k.body, k.base));
+        }
     }
     warnings
 }
@@ -378,6 +391,8 @@ struct Kept {
     index: usize,
     body: String,
     why: Differs,
+    /// Why the base feature's body could not be verified to be the saved one.
+    unsure: Option<String>,
     base: String,
     base_id: u64,
     map: std::collections::BTreeMap<String, Option<String>>,
@@ -435,7 +450,7 @@ fn keep_body(doc: &mut Document, opened: &Document, body: &ModelBody, removed: &
         }
     }
     *doc = next;
-    Ok(Kept { index: 0, body: body.name.clone(), why: Differs::Changed(String::new()), base: base_name, base_id: base, map })
+    Ok(Kept { index: 0, body: body.name.clone(), why: Differs::Changed(String::new()), unsure: None, base: base_name, base_id: base, map })
 }
 
 /// The rebuild of a design that opened as another build's saved model ([`Session::recheck`]):
@@ -991,7 +1006,12 @@ mod tests {
             let (sa, sb) = (a.model.state(), b.model.state());
             let (pa, pb) = (sa.body("Plate").unwrap(), sb.body("Plate").unwrap());
             let t = std::time::Instant::now();
-            let found = solidcraft_kernel::same_solid::same_solid(&pa.body, &pb.body, super::BASE_TOL, solidcraft_kernel::same_solid::WORK);
+            let found = solidcraft_kernel::same_solid::same_solid(
+                &pa.body,
+                &pb.body,
+                super::BASE_TOL,
+                solidcraft_kernel::same_solid::work_for(&pa.body, &pb.body),
+            );
             let ms = t.elapsed().as_secs_f64() * 1000.0;
             println!("faces={} compare_ms={ms:.1} build_ms={build_ms:.0} {found:?}", pa.body.face_count());
         }
@@ -1019,26 +1039,24 @@ mod tests {
     /// has one face a bore (20); where a slot side is tangent to the slanted bore, one trim gives a
     /// narrow strip to the bore and the other to the slot's side. The strip is 0.00013 mm wide off
     /// the radius-4 tangent ruling, so the plane stands off the cylinder across it by at most
-    /// `4 - sqrt(4² - 0.00013²)` ≈ 2.1e-9 mm: every probe lies on the other body's faces, the
-    /// change of face across the strip is followed, and no gap wider than that is measured. But
-    /// the strip lies on a plane in one body and a cylinder in the other, and only faces on one
-    /// surface are proved to cover each other (scx gives no certified bound between two
-    /// different surfaces over a cell yet): the bore wall whose rim runs along the strip is not
-    /// proved covered, so the comparison is undecided there, on the slot's side (x = ±4), and the
-    /// open keeps the saved block until that bound exists.
+    /// `4 - sqrt(4² - 0.00013²)` ≈ 2.1e-9 mm: the comparison follows the change of face across it
+    /// (a change followed) and measures no gap wider than that, and the two are one solid: scx's
+    /// certified gap proves the plane within reach of the whole strip and the cylinder of its part.
+    /// Both ways round are asked.
     #[test]
-    fn a_slot_tangent_to_a_bore_saved_by_0_60_2_is_not_proved_the_same_across_its_narrow_strip() {
-        use solidcraft_kernel::same_solid::{Finding, SolidMatch, WORK, same_solid_measured};
+    fn a_slot_tangent_to_a_bore_saved_by_0_60_2_is_the_same_solid_across_its_narrow_strip() {
         let (_, saved, rebuilt) = slot_block();
         assert_eq!((saved.body.face_count(), rebuilt.body.face_count()), (22, 20), "the 0.60.2 partition and scx's");
         let strip = 4.0 - (16.0_f64 - 0.00013_f64 * 0.00013).sqrt();
-        let (found, cover) = same_solid_measured(&saved.body, &rebuilt.body, super::BASE_TOL, WORK);
-        let SolidMatch::Unverified(Finding::Undecided { at: Some(p), .. }) = &found else { panic!("{found:?}") };
-        assert!((p[0].abs() - 4.0).abs() < 1e-3, "undecided on the slot's side, the strip: {found:?}");
+        let given = solidcraft_kernel::same_solid::work_for(&saved.body, &rebuilt.body);
+        let found = solidcraft_kernel::same_solid::same_solid(&saved.body, &rebuilt.body, super::BASE_TOL, given);
+        let solidcraft_kernel::same_solid::SolidMatch::Same(cover) = found else { panic!("{found:?}") };
+        assert!(cover.work < given / 2, "proved with work to spare: {cover:?} of {given}");
         assert!(cover.changes > 0, "{cover:?}");
         assert!(cover.widest <= strip * 1.001 + 1e-12, "no gap wider than the strip's: {cover:?}, strip {strip:e}");
         assert!(cover.widest >= strip * 0.5, "the strip is probed: {cover:?}, strip {strip:e}");
-        assert!(matches!(difference(&saved, Some(&rebuilt)), Some(super::Differs::Unverified(_))));
+        assert_eq!(difference(&saved, Some(&rebuilt)), None);
+        assert_eq!(difference(&rebuilt, Some(&saved)), None);
     }
 
     /// Decision 97: the same design without its slot (the bores alone) is not the 0.60.2 block:
@@ -1096,5 +1114,22 @@ mod tests {
         assert!(!opened.doc.features.iter().any(|f| f.name == "Block Saved Model"));
         // With the work to decide, the same two are the same solid.
         assert_eq!(super::keep_saved_model(&mut opened, &saved), Vec::<String>::new());
+    }
+
+    /// Decision 97: the saved body put back as a base feature is compared with the saved one too.
+    /// Where that cannot be decided the saved body stays and the open says so; only a measured
+    /// difference would show the rebuild instead.
+    #[test]
+    fn a_kept_body_that_cannot_be_verified_stays_kept_and_says_so() {
+        let saved_from = holed(6.0);
+        let saved = saved_from.model.saved(&saved_from.doc).expect("saved model");
+        let mut opened = holed(6.0);
+        // The rebuild against the saved body, then the base feature's body against it.
+        super::SHORT_OF_WORK.with(|n| n.borrow_mut().extend(["Block".to_string(), "Block".to_string()]));
+        let said = super::keep_saved_model(&mut opened, &saved).join(" ");
+        assert!(super::SHORT_OF_WORK.with(|n| n.borrow().is_empty()), "both comparisons ran short");
+        assert!(said.contains("the base feature Block Saved Model could not be verified to hold the body as saved"), "{said}");
+        assert!(!said.contains("could not be kept"), "{said}");
+        assert!(opened.doc.features.iter().any(|f| f.name == "Block Saved Model"), "kept as saved: {said}");
     }
 }
