@@ -57,7 +57,7 @@ pub struct MassMeasure {
 pub const MASS_ACCURACY: f64 = 1e-9;
 const ACCURACY: f64 = MASS_ACCURACY;
 /// The work one mass integration may do (scx's budget units).
-const MASS_WORK: u64 = 1 << 32;
+pub(crate) const MASS_WORK: u64 = 1 << 32;
 
 /// Measure a body. A B-rep body's volume, area and centre are scx's (`scx_mass::mass`),
 /// integrated on its exact surfaces over its material regions (a sheet's: its faces' area and

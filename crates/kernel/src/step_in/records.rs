@@ -193,6 +193,10 @@ pub struct RecordBody {
     /// own coordinates; none for a copy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scx: Option<String>,
+    /// Which scx wrote [`RecordBody::scx`] and what the body measured, for a body frozen by Remove
+    /// History; none on records from before it was kept and on other imports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frozen: Option<super::frozen::FrozenBody>,
     /// The file's face of each of the record's faces (an index the file's reader names it by);
     /// none for a copy.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -630,6 +634,7 @@ pub fn records_from_bodies(root_name: &str, bodies: &[NativeRecordBody<'_>]) -> 
             placement: None,
             brep: None,
             scx: Some(text),
+            frozen: None,
             face_origin: face_origin.clone(),
             mesh: None,
             copy_of: None,
@@ -853,7 +858,10 @@ fn unit(x: f32) -> f32 {
 fn part_of(r: &RecordBody) -> std::result::Result<Part, String> {
     // A sheet is what its record is, whatever the file says.
     match (&r.scx, &r.brep, &r.mesh) {
-        (Some(text), _, _) => scx_part(text, &r.face_origin, r.sheet),
+        (Some(text), _, _) => scx_part(text, &r.face_origin, r.sheet).map_err(|why| match r.frozen.as_ref().and_then(|f| f.writer()) {
+            Some(by) => format!("{why}, written by {by}"),
+            None => why,
+        }),
         (None, Some(record), _) => legacy_part(record, &r.face_origin, r.sheet),
         (None, None, Some(mesh)) => mesh_part(mesh),
         (None, None, None) => Err("no record".into()),

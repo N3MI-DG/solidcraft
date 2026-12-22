@@ -253,6 +253,7 @@ impl Walk<'_, '_> {
                                 placement: None,
                                 brep: None,
                                 scx: None,
+                                frozen: None,
                                 face_origin: Vec::new(),
                                 mesh: None,
                                 copy_of: Some(original),

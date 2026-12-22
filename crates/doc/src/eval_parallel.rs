@@ -761,6 +761,7 @@ mod tests {
                 placement: None,
                 brep: None,
                 scx: Some(scx),
+                frozen: None,
                 face_origin,
                 sheet: false,
                 copy_of: None,

@@ -8496,6 +8496,7 @@ fn shared_records_in_feature_import_wire_format_digest_and_ptr_eq() {
         placement: None,
         brep: None,
         scx: None,
+        frozen: None,
         face_origin: Vec::new(),
         mesh: Some(solidcraft_kernel::RecordMesh {
             positions: vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 0.0]],

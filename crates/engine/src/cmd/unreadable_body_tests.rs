@@ -189,6 +189,96 @@ fn one_unreadable_body_of_several_leaves_the_others_in() {
     assert_eq!(records(&again), want);
 }
 
+/// A frozen body's record names the scx that wrote it. The name is kept as it is on every save,
+/// another build's too, and only explains a refusal: a record is read whatever it says.
+#[test]
+fn a_frozen_record_says_which_scx_wrote_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = frozen_design(dir.path(), "by.sc");
+    let by = |path: &Path| {
+        let kept = records(path);
+        let value: Value = serde_json::from_slice(kept.values().next().unwrap()).unwrap();
+        value["bodies"][0]["frozen"]["scx"].clone()
+    };
+    assert_eq!(by(&path), json!(solidcraft_kernel::scx_epoch()));
+
+    // Another build's name, on a record this build reads.
+    rewrite_record(&path, |value| value["bodies"][0]["frozen"]["scx"] = json!("scx-record 23 epoch 0a1b"));
+    let want = records(&path);
+    let mut s = opened(&path);
+    assert_eq!(bodies(&s), ["Bracket", "Cube", "Other"]);
+    run(&mut s, "solid.box", json!({"length": 5, "width": 5, "height": 5, "corner": [120, 0, 0], "body_name": "Late"}));
+    let again = dir.path().join("again.sc");
+    run(&mut s, "file.save_as", json!({"path": again}));
+    assert_eq!(records(&again), want);
+
+    // On one it can't read, the reason ends with it, unless it is no such name.
+    let error = |s: &Session| s.model.results.iter().find_map(|r| r.error.clone()).unwrap();
+    rewrite_record(&path, |value| value["bodies"][0]["scx"] = json!(unread(&value["bodies"][0])));
+    assert!(error(&opened(&path)).ends_with("(record version 65000), written by scx-record 23 epoch 0a1b"));
+    for odd in ["a\nb".to_string(), "x".repeat(101), String::new()] {
+        rewrite_record(&path, |value| value["bodies"][0]["frozen"]["scx"] = json!(odd));
+        assert!(error(&opened(&path)).ends_with("(record version 65000)"), "{odd:?}");
+    }
+
+    // A record from before it was kept.
+    rewrite_record(&path, |value| {
+        value["bodies"][0].as_object_mut().unwrap().remove("frozen");
+    });
+    let want = records(&path);
+    let mut s = opened(&path);
+    run(&mut s, "file.save_as", json!({"path": again}));
+    assert_eq!(records(&again), want);
+}
+
+/// What a frozen body measured is kept beside its record, once: for a box and a cylinder the
+/// volume, area and box of their formulas, within the errors stated, which are far below the sizes.
+#[test]
+fn a_frozen_record_keeps_what_the_body_measured() {
+    let dir = tempfile::tempdir().unwrap();
+    let (r, h) = (3.0_f64, 7.0_f64);
+    let pi = std::f64::consts::PI;
+    let cases = [
+        ("solid.box", json!({"length": 2, "width": 3, "height": 5, "corner": [1, 1, 1]}), 30.0, 62.0, [[1.0, 1.0, 1.0], [3.0, 4.0, 6.0]]),
+        (
+            "solid.cylinder",
+            json!({"radius": r, "height": h, "base": [10, 0, 0]}),
+            pi * r * r * h,
+            2.0 * pi * r * (r + h),
+            [[7.0, -3.0, 0.0], [13.0, 3.0, 7.0]],
+        ),
+    ];
+    for (command, params, volume, area, corners) in cases {
+        let mut s = Session::default();
+        run(&mut s, command, params);
+        let body = bodies(&s).remove(0);
+        run(&mut s, "body.remove_history", json!({"body": body}));
+        let path = dir.path().join("measured.sc");
+        run(&mut s, "file.save_as", json!({"path": path}));
+        let kept = records(&path);
+        let value: Value = serde_json::from_slice(kept.values().next().unwrap()).unwrap();
+        let frozen = &value["bodies"][0]["frozen"];
+        // A few roundings of the formula itself beside the error stated.
+        let near = |got: &Value, want: f64| {
+            let (value, error) = (got["value"].as_f64().unwrap(), got["error"].as_f64().unwrap());
+            assert!((value - want).abs() <= error + 4.0 * f64::EPSILON * want && error <= 1e-6 * want, "{command}: {got}, not {want}");
+        };
+        near(&frozen["volume"], volume);
+        near(&frozen["area"], area);
+        let error = frozen["bounds"]["error"].as_f64().unwrap();
+        assert!(error <= 1e-4, "{command}: {error}");
+        for (side, want) in ["min", "max"].into_iter().zip(corners) {
+            for (k, want) in want.into_iter().enumerate() {
+                let got = frozen["bounds"][side][k].as_f64().unwrap();
+                assert!((got - want).abs() <= error, "{command}: {side} {k} at {got}, not {want}");
+            }
+        }
+        assert_eq!(frozen["accuracy"], json!(solidcraft_kernel::MASS_ACCURACY));
+        run(&mut opened(&path), "file.save_as", json!({"path": path}));
+        assert_eq!(records(&path), kept);
+    }
+}
+
 /// A record this build reads brings its body in as before: no error, no warning.
 #[test]
 fn a_frozen_body_this_build_reads_opens_with_no_word_of_it() {

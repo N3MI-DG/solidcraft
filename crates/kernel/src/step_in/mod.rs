@@ -8,6 +8,7 @@
 //! than a failure wherever the rest of the file is still usable.
 
 mod checks;
+pub mod frozen;
 mod metadata;
 #[cfg(test)]
 use metadata::writer_label;
