@@ -1322,7 +1322,7 @@ pub fn locate_vertex(b: &ModelBody, name: &str, near: Vec3) -> Result<VertexHit,
             if !near.is_finite() || b.body.face_count() > MAX_PROJECTION_RECOVERY_FACES {
                 return Err(gone());
             }
-            let tolerance = saved_point_tolerance(b);
+            let tolerance = numbered_round_reach(b, &faces, &wanted);
             let mut on = incident.iter().enumerate().filter(|(v, fs)| {
                 pos(*v).is_some_and(|p| p.dist(near) <= tolerance)
                     && vertex_match(fs, &parts, |f, candidates| candidates.contains(&f).then_some(Match::Exact)).is_some()
@@ -2478,12 +2478,14 @@ fn numbered_face_feature(name: &str) -> Option<u64> {
     numbered_face_name(name)?.strip_prefix('F')?.parse().ok()
 }
 
-/// Before a sphere's tool carried face history, its face in a boolean was numbered among
-/// the result's faces. Only a side of that same sphere under the saved pick can stand for it.
+/// Before a sphere's or a torus's tool carried face history, its face in a boolean was numbered
+/// among the result's faces (`F3:face:20`), at its place in the kernel's face order. Only a side
+/// of that same primitive under the saved pick can stand for it: each is one face, so every
+/// number it had names its side (APP-6).
 fn numbered_sphere_faces(names: &Names, fid: u64) -> Vec<usize> {
     let side = format!("F{fid}:side");
-    let sphere = format!("F{fid}:sphere");
-    // Only a sphere supplies the second role. A standalone sphere also carries its real
+    let markers = crate::lineage::ROUND_MARKERS.map(|m| format!("F{fid}:{m}"));
+    // Only a sphere or a torus supplies the second role. A standalone one also carries its real
     // numbered synonym, and never needs its face identified by a former boolean result index.
     names
         .faces
@@ -2491,14 +2493,18 @@ fn numbered_sphere_faces(names: &Names, fid: u64) -> Vec<usize> {
         .zip(&names.info)
         .enumerate()
         .filter_map(|(face, (own, info))| {
-            (strip_piece(own) == side && info.synonyms.contains(&sphere) && !info.synonyms.iter().any(|s| numbered_face_feature(s) == Some(fid)))
-                .then_some(face)
+            (strip_piece(own) == side
+                && info.synonyms.iter().any(|s| markers.contains(s))
+                && !info.synonyms.iter().any(|s| numbered_face_feature(s) == Some(fid)))
+            .then_some(face)
         })
         .collect()
 }
 
 fn recover_numbered_sphere_face<'a>(bodies: impl Iterator<Item = (usize, &'a ModelBody)>, name: &str, pick: Option<Vec3>) -> Result<FaceHit, Miss> {
-    let fid = numbered_face_feature(name).ok_or(Miss::Gone)?;
+    // A piece of the numbered face (`F3:face:20#2`, the sphere or a later feature split it) is
+    // found as the face is, the saved point telling the pieces apart.
+    let fid = numbered_face_feature(strip_piece(name)).ok_or(Miss::Gone)?;
     let p = pick.filter(|p| p.is_finite()).ok_or(Miss::Gone)?;
     let mut found = None;
     for (bi, b) in bodies.filter(|(_, b)| !b.body.is_mesh() && b.body.face_count() <= MAX_PROJECTION_RECOVERY_FACES) {
@@ -2528,8 +2534,22 @@ fn recover_numbered_sphere_edge(b: &ModelBody, names: &Names, wanted: &str, near
     if !near.is_finite() || b.body.is_mesh() || b.body.face_count() > MAX_PROJECTION_RECOVERY_FACES {
         return Some(Err(gone()));
     }
-    let hit = edge_at_saved_pick(b, a, other, near, saved_point_tolerance(b));
+    let hit = edge_at_saved_pick(b, a, other, near, numbered_round_reach(b, names, &parts));
     Some(hit.ok_or_else(gone))
+}
+
+/// How near its edge or vertex a point saved with a numbered sphere or torus name must lie. A
+/// sphere meets a plane or a cylinder in circles the pin made exactly, so its saved points lie on
+/// the edge but for rounding ([`saved_point_tolerance`]). A torus meets them in curves the pin fitted,
+/// so an edge's or a vertex's saved point lies off the exact curve by that fit: case 13's rim points lie
+/// 3.3e-6 mm off the torus. Those take the reach of a pick ([`pick_reach`]); only one edge or
+/// vertex between the named faces may still lie within it.
+fn numbered_round_reach(b: &ModelBody, names: &Names, parts: &[impl AsRef<str>]) -> f64 {
+    let torus = parts.iter().filter_map(|part| numbered_face_feature(strip_piece(part.as_ref()))).any(|fid| {
+        let marker = format!("F{fid}:torus");
+        names.info.iter().any(|info| info.synonyms.contains(&marker))
+    });
+    if torus { pick_reach(b) } else { saved_point_tolerance(b) }
 }
 
 /// Incident faces of an edge or vertex with a former sphere result ordinal in its name.
@@ -2538,8 +2558,10 @@ fn numbered_sphere_parts(names: &Names, parts: &[impl AsRef<str>]) -> Option<Vec
     if parts.len() > MAX_VERTEX_INCIDENT {
         return None;
     }
-    let mut candidates: Vec<_> =
-        parts.iter().map(|part| numbered_face_feature(part.as_ref()).map(|fid| numbered_sphere_faces(names, fid)).unwrap_or_default()).collect();
+    let mut candidates: Vec<_> = parts
+        .iter()
+        .map(|part| numbered_face_feature(strip_piece(part.as_ref())).map(|fid| numbered_sphere_faces(names, fid)).unwrap_or_default())
+        .collect();
     if candidates.iter().all(Vec::is_empty) {
         return None;
     }
@@ -4359,6 +4381,159 @@ mod tests {
             arcs += usize::from((polyline.dist(Vec3::ZERO) - 50.0).abs() > 1e-6);
         }
         assert!(arcs >= 2, "the slot's walls should meet the sphere along arcs whose polylines stand inside it: {arcs}");
+    }
+
+    /// A box 20 mm on a side, centred, with a torus (major 12, minor 5, about z) cut round its
+    /// waist: the groove the case-13 design cuts (APP-6), without the cylinder and the sphere.
+    fn torus_groove(more: &[(&str, serde_json::Value)]) -> crate::Document {
+        use crate::{Document, point_expr};
+        let mut doc = Document::default();
+        let cube = FeatureKind::Box {
+            corner: point_expr(Vec3::ZERO),
+            length: "20".into(),
+            width: "20".into(),
+            height: "20".into(),
+            centred: true,
+            turn: None,
+            operation: Operation::NewBody,
+        };
+        doc.add_feature(cube, None).unwrap();
+        doc.add_feature(
+            FeatureKind::Torus { center: point_expr(Vec3::ZERO), major: "12".into(), minor: "5".into(), operation: Operation::Cut },
+            None,
+        )
+        .unwrap();
+        for (names, kind) in more {
+            let id = doc.add_feature(serde_json::from_value(kind.clone()).unwrap(), None).unwrap();
+            doc.feature_mut(id).unwrap().edge_names = vec![(*names).to_string()];
+        }
+        doc
+    }
+
+    /// The point at x = 10, y = 3 on the groove's upper (`side` 1) or lower (-1) rim.
+    fn rim_at(side: f64) -> Vec3 {
+        let rho = 109_f64.sqrt();
+        Vec3::new(10., 3., side * (25. - (rho - 12.) * (rho - 12.)).sqrt())
+    }
+
+    #[test]
+    fn old_torus_numbers_find_the_torus_side_under_their_saved_picks() {
+        use crate::Model;
+        // APP-6 (user case 13). Before the torus had face roles, its face in a boolean was named
+        // by its place among the result's faces, which follows the kernel's face order. The pin
+        // saved this groove as `F2:face:10` and the round on its upper +x rim as below (the
+        // pin's `solid.fillet` at the point below); case 13's pin saved `F3:face:20` where scx's order
+        // put the same face at 18. The pin's torus, and scx's, is one face, so any number of it
+        // stands for its side, found under the saved pick.
+        let doc = torus_groove(&[]);
+        let mut model = Model::new();
+        model.evaluate(&doc);
+        let st = model.state();
+        let body = &st.bodies[0];
+        let names = naming::face_names(body);
+        assert!(names.iter().any(|n| strip_piece(n) == "F2:side"), "the groove is the torus's side now: {names:?}");
+        assert!(!names.iter().any(|n| n.contains(":face:")), "no face is named by its place: {names:?}");
+        // The groove's innermost point: rho = 12 - 5 on the +x axis, inside the cube.
+        let inner = Vec3::new(7., 0., 0.);
+        for old in ["F2:face:10", "F2:face:18", "F2:face:20"] {
+            let hit = locate_face(&st, old, inner).unwrap_or_else(|| panic!("`{old}` should find the groove"));
+            assert_eq!(strip_piece(&names[hit.face]), "F2:side", "`{old}`");
+            assert!(hit.on_point && !hit.verified, "`{old}`: found by its saved point, not by its name");
+        }
+        // Off the torus (the cube's +x face) it is not taken for the groove.
+        assert!(locate_face(&st, "F2:face:10", Vec3::new(10., 0., 8.)).is_none());
+        // A point on the upper +x rim: x = 10 and y = 3 on the torus, (sqrt(109) - 12)^2 + z^2 = 25.
+        // (At y = 0 the torus's seam splits the rim, and a point there lies on both its edges.)
+        let rim = rim_at(1.);
+        let edges = edge_name_index(body);
+        let hit = locate_edge(body, "F1:+x#[F1:+z]|F2:face:10~2", rim).unwrap();
+        let found = &edges.names[hit.edge];
+        assert!(found.starts_with("F1:+x#[F1:+z]|F2:side"), "{found}");
+        assert!(hit.on_point && !hit.verified);
+        // The lower rim's point is not on the upper piece of the +x face.
+        assert!(locate_edge(body, "F1:+x#[F1:+z]|F2:face:10~2", rim_at(-1.)).is_err());
+        // The pin fitted the torus's rims, so the points it saved on them lie off the exact rim:
+        // case 13's lie 3.3e-6 mm off the torus, past the 1e-6 mm a saved sphere point may be off
+        // its exact circle (on this 34.6 mm body, 3.46e-6 mm). Here the point is moved 3.3e-6 mm
+        // out along the tube's normal at it, (x, y, 0)/rho scaled by (rho - 12)/5 plus z/5 in z.
+        let off = |p: Vec3, by: f64| {
+            let rho = (p.x * p.x + p.y * p.y).sqrt();
+            let n = Vec3::new(p.x / rho * (rho - 12.) / 5., p.y / rho * (rho - 12.) / 5., p.z / 5.);
+            p + n * by
+        };
+        for by in [3.3e-6, 1e-5] {
+            let hit = locate_edge(body, "F1:+x#[F1:+z]|F2:face:10~2", off(rim, by)).unwrap_or_else(|e| panic!("{by}: {e}"));
+            assert!(edges.names[hit.edge].starts_with("F1:+x#[F1:+z]|F2:side"), "{by}: {}", edges.names[hit.edge]);
+            assert!(locate_edge(body, "F1:+x#[F1:+z]|F2:face:10~2", off(rim_at(-1.), by)).is_err(), "{by}");
+        }
+    }
+
+    #[test]
+    fn old_torus_numbers_find_the_pieces_a_join_split_the_torus_side_into() {
+        use crate::Model;
+        // As in case 13: a sphere (r 10 at the centre) joined into the groove splits the torus's
+        // side into an upper and a lower band. The pin saved the rims of those bands, picked at
+        // the points below, as `…|F2:face:10#2~2` and `…|F2:face:10#1~2`.
+        let mut doc = torus_groove(&[]);
+        doc.add_feature(FeatureKind::Sphere { center: crate::point_expr(Vec3::ZERO), radius: "10".into(), operation: Operation::Join }, None)
+            .unwrap();
+        let mut model = Model::new();
+        model.evaluate(&doc);
+        let st = model.state();
+        let body = &st.bodies[0];
+        let faces = naming::face_names(body);
+        assert_eq!(faces.iter().filter(|n| strip_piece(n) == "F2:side").count(), 2, "two bands: {faces:?}");
+        let edges = edge_name_index(body);
+        for (old, side, plane) in [("F1:+x#[F1:+z]|F2:face:10#2~2", 1., "F1:+x#[F1:+z]|"), ("F1:+x#[F1:-z]|F2:face:10#1~2", -1., "F1:+x#[F1:-z]|")] {
+            let hit = locate_edge(body, old, rim_at(side)).unwrap_or_else(|e| panic!("`{old}`: {e}"));
+            let found = &edges.names[hit.edge];
+            assert!(found.starts_with(plane) && found.contains("F2:side"), "`{old}`: {found}");
+            assert!(hit.on_point && !hit.verified);
+            // The other band's rim point is not on this edge.
+            assert!(locate_edge(body, old, rim_at(-side)).is_err(), "`{old}`");
+        }
+        // A face pick on the upper band by its old piece name: the torus point at tube angle 120
+        // degrees from its outer equator (rho 9.5, z = 5 sin 120 = 4.33, above the junction circle
+        // at z 4.0908; 9.5^2 + 4.33^2 = 109 > 10^2, outside the sphere), at y = 3.
+        // cos 120 = -1/2, sin 120 = sqrt(3)/2.
+        let (rho, z) = (12. - 5. / 2., 5. * 3_f64.sqrt() / 2.);
+        let upper = Vec3::new((rho * rho - 9.).sqrt(), 3., z);
+        let hit = locate_face(&st, "F2:face:10#2", upper).unwrap();
+        assert_eq!(strip_piece(&faces[hit.face]), "F2:side");
+        assert!(hit.on_point && !hit.verified);
+    }
+
+    #[test]
+    fn a_round_saved_on_an_old_torus_number_builds_as_the_same_round_picked_now() {
+        use crate::Model;
+        let rim = rim_at(1.);
+        let round = serde_json::json!({"type": "fillet", "edges": [[rim.x, rim.y, rim.z]], "radius": "1"});
+        // The round as the pin saved it, and as this build names the same edge.
+        let build = |name: &str| {
+            let doc = torus_groove(&[(name, round.clone())]);
+            let mut model = Model::new();
+            model.evaluate(&doc);
+            let id = doc.features.last().unwrap().id;
+            let r = model.result(id).unwrap();
+            assert!(r.error.is_none() && r.warning.is_none(), "`{name}`: {:?} {:?}", r.error, r.warning);
+            let st = model.state();
+            (
+                solidcraft_kernel::measure(&st.bodies[0].body).unwrap().volume,
+                st.bodies[0].body.face_count(),
+                edge_name_index(&st.bodies[0]).names.clone(),
+            )
+        };
+        let (old, old_faces, _) = build("F1:+x#[F1:+z]|F2:face:10~2");
+        let plain = torus_groove(&[]);
+        let mut model = Model::new();
+        model.evaluate(&plain);
+        let st = model.state();
+        let body = &st.bodies[0];
+        let now = edge_name_index(body).names[locate_edge(body, "F1:+x#[F1:+z]|F2:face:10~2", rim).unwrap().edge].clone();
+        let (new, new_faces, _) = build(&now);
+        assert_eq!((old.to_bits(), old_faces), (new.to_bits(), new_faces), "the old name rounds the edge the new one does");
+        // The round took material: it is a real round, not the groove left as it was.
+        assert!(old < solidcraft_kernel::measure(&body.body).unwrap().volume);
     }
 
     #[test]
