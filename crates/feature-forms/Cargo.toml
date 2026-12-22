@@ -13,6 +13,8 @@ workspace = true
 [dependencies]
 # pipe_network: the pipe geometry queries a caller hands in (`solidcraft_kernel_api::pipe`).
 solidcraft-kernel-api = { workspace = true }
+# The Form cage of a profile (`solidcraft_kernel::cage_profile`).
+solidcraft-kernel = { workspace = true }
 # det: the transcendental functions, the same bits on every platform (#13866).
 solidcraft-math = { workspace = true }
 solidcraft-geom = { workspace = true }
