@@ -1623,16 +1623,18 @@ fn tapered_note(tapers: &[Option<kernel::Taper>]) -> Option<String> {
     Some(format!("the radius tapers to the room on {n} of {} edges, down to {} mm", tapers.len(), show_mm(low)))
 }
 
-/// A round of `edges` with the radius `law` from the end nearest `start`, one blend at a time,
-/// each blend's lineage over the one before: the result and the lineage of what the last blend
-/// started from. With `tangent_chain`, each picked edge's open tangent chain takes the law
-/// along its whole length in one blend ([`kernel::fillet_variable_spline_chain`]), so the round
-/// runs on into the edges that continue the picked one as a constant round does; a pick on a
-/// chain an earlier pick took is that chain, rounded once. A pick whose chain closes on itself,
-/// which has no end for the law to start from, and every pick of a round without
-/// `tangent_chain` take the picked edge alone. A chain the kernel cannot round with the law
-/// (the kernel refuses some laws that vary along a chain through a curved edge) also takes the
-/// picked edge alone, as before chains were followed, and `warning` says so with the reason.
+/// A round of `edges` with the radius `law` in one blend (decision 103): the result and the
+/// lineage of what it started from. The law runs along each run of the picked edges joined end
+/// to end, from its end nearest `start` (a closed loop from its vertex nearest `start`), each
+/// edge taking the part over its own span measured on the edges as picked, so where two edges
+/// meet at a sharp corner both take the law's radius there and the order of the picks does not
+/// matter ([`kernel::fillet_variable_spline_along`]). With `tangent_chain`, each picked edge's
+/// open tangent chain joins the run, so the round runs on into the edges that continue the
+/// picked one as a constant round does; a lone chain is rounded as
+/// [`kernel::fillet_variable_spline_chain`] rounds it. A pick whose chain closes on itself and
+/// every pick of a round without `tangent_chain` take the picked edge alone. Where the kernel
+/// cannot round the law along the chains (it refuses some laws that vary along a chain through
+/// a curved edge), the picked edges alone take it, and `warning` says so with the reason.
 fn law_by_law(
     input: Traced,
     edges: &[Vec3],
@@ -1641,57 +1643,43 @@ fn law_by_law(
     tangent_chain: bool,
     warning: &mut Option<String>,
 ) -> Result<(kernel::Body, Traced)> {
-    let mut picks = Vec::with_capacity(edges.len());
-    let mut taken: Vec<usize> = Vec::new();
-    for p in edges {
-        if !tangent_chain {
-            picks.push((*p, false, Vec::new(), Vec::new()));
-            continue;
-        }
-        let chain = kernel::tangent_chain_edges(&input.body, &[*p])?;
-        let along = chain.len() > 1 && !kernel::tangent_chain_closes(&input.body, *p)?;
-        let picked = kernel::pick_edges(&input.body, &[kernel::EdgePick::Point(*p)])?;
-        picks.push((*p, along, chain, picked));
-    }
-    let mut b = input;
-    let mut from = None;
-    for (p, along, chain, picked) in picks {
-        if picked.iter().any(|e| taken.contains(e)) {
-            continue;
-        }
-        // A chain decided on a sample notes the body it makes (D68: sampled, not proved).
-        let (along_points, sampled) = if along { kernel::tangent_chain_sampled(&b.body, &[p])? } else { (Vec::new(), false) };
-        let chained = if along { Some(kernel::fillet_variable_spline_chain(&b.body, &along_points, start, law)) } else { None };
-        let made = match chained {
-            Some(Ok(made)) => {
-                taken.extend(chain);
-                if sampled { made.with_tangent_sampled_note()? } else { made }
+    let Some(first) = edges.first().copied() else { return Err(DocError::Invalid("no edges to fillet".into())) };
+    // The picks, then the edges their open tangent chains run on into.
+    let mut picks = edges.to_vec();
+    let (mut extended, mut sampled) = (false, false);
+    if tangent_chain {
+        for p in edges {
+            let chain = kernel::tangent_chain_edges(&input.body, &[*p])?;
+            if chain.len() > 1 && !kernel::tangent_chain_closes(&input.body, *p)? {
+                // A chain decided on a sample notes the body it makes (D68: sampled, not proved).
+                let (along, on_sample) = kernel::tangent_chain_sampled(&input.body, &[*p])?;
+                sampled |= on_sample;
+                extended = true;
+                picks.extend(along);
             }
-            Some(Err(e @ kernel::KernelError::Internal(_))) => return Err(e.into()),
-            Some(Err(e)) => {
-                let made = kernel::fillet_variable_spline(&b.body, p, start, law)?;
-                append_warning(
-                    warning,
-                    crate::kernel::warned_at(
-                        format!(
-                            "the radius could not run along the tangent chain of the edge at ({:.3}, {:.3}, {:.3}), so the round takes that edge alone ({e})",
-                            p.x, p.y, p.z
-                        ),
-                        crate::kernel::failure::location::Site::at([p.x, p.y, p.z]),
+        }
+    }
+    let made = match kernel::fillet_variable_spline_along(&input.body, &picks, start, law) {
+        Ok(made) if sampled => made.with_tangent_sampled_note()?,
+        Ok(made) => made,
+        Err(e @ kernel::KernelError::Internal(_)) => return Err(e.into()),
+        Err(e) if extended => {
+            let made = kernel::fillet_variable_spline_along(&input.body, edges, start, law)?;
+            append_warning(
+                warning,
+                crate::kernel::warned_at(
+                    format!(
+                        "the radius could not run along the tangent chain of the edge at ({:.3}, {:.3}, {:.3}), so the round takes the picked edges alone ({e})",
+                        first.x, first.y, first.z
                     ),
-                );
-                made
-            }
-            None => kernel::fillet_variable_spline(&b.body, p, start, law)?,
-        };
-        taken.extend(picked);
-        let next = Traced::step(made, &[&b]);
-        from = Some(std::mem::replace(&mut b, next));
-    }
-    match from {
-        Some(prev) => Ok((b.body, prev)),
-        None => Err(DocError::Invalid("no edges to fillet".into())),
-    }
+                    crate::kernel::failure::location::Site::at([first.x, first.y, first.z]),
+                ),
+            );
+            made
+        }
+        Err(e) => return Err(e.into()),
+    };
+    Ok((made, input))
 }
 
 /// `Posts` and `1` for `Posts (1)`: the body a split piece was numbered after, and that number.

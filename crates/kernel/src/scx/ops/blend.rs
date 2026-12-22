@@ -384,6 +384,13 @@ pub(crate) fn fillet_variable_chain(body: &Body, edges: &[Vec3], start: Vec3, sp
     imp::variable_chain(body, edges, start, spline)
 }
 
+/// The edges at `edges` rounded with one radius `spline` along each run of them joined end to
+/// end, in one blend ([`crate::fillet_variable_spline_along`]), and whether an ask held more
+/// than one edge.
+pub(crate) fn fillet_variable_along(body: &Body, edges: &[Vec3], start: Vec3, spline: &RadiusSpline) -> Result<(Body, bool)> {
+    imp::variable_along(body, edges, start, spline)
+}
+
 /// The edges `picks` select, in the body's edge order, as a blend resolves them, and per edge
 /// whether a pick passes it over (none: scx's pick passes over smooth edges itself).
 pub(crate) fn picked_edges(body: &Body, picks: &[Vec3]) -> Result<(Vec<usize>, Vec<bool>)> {
