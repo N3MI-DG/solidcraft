@@ -1857,7 +1857,7 @@ pub(crate) fn no_closed_profiles(ss: &SolvedSketch) -> DocError {
             ": {count} ends of its curves touch no other curve, at {at} in the sketch (after sketch.edit, sketch.loose_ends lists them and sketch.constraint.coincident joins two ends)"
         ),
     };
-    DocError::Invalid(format!("{} has no closed profiles{where_open}", ss.name))
+    DocError::InputsGone(format!("{} has no closed profiles{where_open}", ss.name))
 }
 
 /// A length in mm, without trailing zeros.
@@ -3016,6 +3016,8 @@ struct PinnedImport {
 struct CachedEval<S> {
     error: Option<String>,
     error_code: Option<kernel::ErrorCode>,
+    /// [`FeatureResult::inputs_lost`].
+    inputs_lost: bool,
     /// Where it failed, or where its warning is ([`FeatureResult::location`]).
     location: Option<Arc<kernel::FailureLocation>>,
     warning: Option<String>,
@@ -3864,6 +3866,7 @@ impl<S> CachedEval<S> {
         CachedEval {
             error: self.error.clone(),
             error_code: self.error_code.clone(),
+            inputs_lost: self.inputs_lost,
             location: self.location.clone(),
             warning: self.warning.clone(),
             import_report: self.import_report.clone(),
@@ -4432,6 +4435,12 @@ pub struct FeatureResult {
     /// made from one: to group and replay failures by, without reading `error`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_code: Option<kernel::ErrorCode>,
+    /// Its error says an upstream edit took its inputs away (a stored pick no longer found, lost
+    /// projections, no profile or edge left, a reference no longer there), read from the error's
+    /// kind ([`crate::DocError::lost_its_inputs`]): a pick on a face of it keeps main's "reselect
+    /// it" rather than decision 100's words. `false` without an error.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub inputs_lost: bool,
     /// Where the feature failed, or, when it built with a warning, where the warning is: the
     /// point, edge and face its error names, in the frame of its component's bodies (its part's
     /// own frame, before the part is placed; [`crate::failure_location::in_world`] places it).
@@ -12077,7 +12086,7 @@ impl Model {
         // replace the old ones in the results reused after them (#12139).
         let mut moved: Vec<(u64, Vec<ModelBody>)> = Vec::new();
         // The features that failed so far in this pass, by id: their names and errors (#9075).
-        let mut failed: std::collections::HashMap<u64, (String, String)> = std::collections::HashMap::new();
+        let mut failed: std::collections::HashMap<u64, (String, String, bool)> = std::collections::HashMap::new();
         // The kernel's check of a feature's bodies runs on another thread while the features after it
         // are evaluated ([`overlap`]). Their results, and the cache entries held until every
         // check before them passed, stand only once those checks pass; a refusal takes the pass
@@ -12157,7 +12166,7 @@ impl Model {
                 if let Some(r) = out.last()
                     && let Some(e) = &r.error
                 {
-                    failed.insert(r.id, (r.name.clone(), e.clone()));
+                    failed.insert(r.id, (r.name.clone(), e.clone(), r.inputs_lost));
                 }
                 let rolled_back = i >= marker;
                 // Retain at most one active result per rolled-back feature, even across several
@@ -12245,6 +12254,7 @@ impl Model {
                         name: f.name.clone(),
                         error: None,
                         error_code: None,
+                        inputs_lost: false,
                         location: None,
                         internal: false,
                         warning: None,
@@ -12278,9 +12288,16 @@ impl Model {
                 let failed_sketch = if failed.is_empty() {
                     None
                 } else {
-                    f.kind.input_sketches().into_iter().find_map(|id| failed.get(&id)).map(|(name, e)| format!("sketch `{name}` failed: {e}"))
+                    f.kind
+                        .input_sketches()
+                        .into_iter()
+                        .find_map(|id| failed.get(&id))
+                        .map(|(name, e, lost)| (format!("sketch `{name}` failed: {e}"), *lost))
                 };
-                if let Some(e) = failed_sketch {
+                // Decision 100: it fails for its sketch, as the sketch does: an input loss when
+                // an upstream edit took the sketch's inputs (its projections), the sketch's own
+                // failure otherwise.
+                if let Some((e, sketch_inputs_lost)) = failed_sketch {
                     recomputed += 1;
                     reuse &= unkept_error;
                     out.push(FeatureResult {
@@ -12288,6 +12305,7 @@ impl Model {
                         name: f.name.clone(),
                         error: Some(e),
                         error_code: None,
+                        inputs_lost: sketch_inputs_lost,
                         location: None,
                         internal: false,
                         warning: None,
@@ -12358,6 +12376,7 @@ impl Model {
                             &CachedEval {
                                 error: r.error.clone(),
                                 error_code: r.error_code.clone(),
+                                inputs_lost: r.inputs_lost,
                                 location: r.location.clone(),
                                 // Without the notes worked out from the state (retained outlines,
                                 // sampled-not-proved): the store keeps no record of them, and a
@@ -12432,6 +12451,7 @@ impl Model {
                         name: f.name.clone(),
                         error: c.error,
                         error_code: c.error_code,
+                        inputs_lost: c.inputs_lost,
                         location: c.location,
                         internal: false,
                         warning,
@@ -12542,6 +12562,7 @@ impl Model {
                             let whole = CachedEval {
                                 error: None,
                                 error_code: None,
+                                inputs_lost: false,
                                 location: None,
                                 warning: build.warning.clone(),
                                 import_report: r.import_report.clone(),
@@ -12568,6 +12589,7 @@ impl Model {
                             name: f.name.clone(),
                             error: None,
                             error_code: None,
+                            inputs_lost: false,
                             location: None,
                             internal: false,
                             warning: build.warning.clone(),
@@ -12700,6 +12722,9 @@ impl Model {
                 // feature names, when it names one and the face is there).
                 let renamed;
                 let mut frame_error: Option<String> = None;
+                // What the frame error's kind says of the cause, read before it becomes words
+                // (decision 100): a face point whose named face is gone is an input lost.
+                let mut frame_inputs_lost = false;
                 let f = match if cached.is_some() { Ok(None) } else { with_named_face_points(eval_doc, vals, &state, f) } {
                     Ok(Some((g, notes))) => {
                         if !notes.is_empty() {
@@ -12713,6 +12738,7 @@ impl Model {
                     }
                     Ok(None) => f,
                     Err(e) => {
+                        frame_inputs_lost = e.lost_its_inputs();
                         frame_error = Some(e.in_feature(&f.name).to_string());
                         f
                     }
@@ -12732,6 +12758,8 @@ impl Model {
                 // Capture the code only if the returned error matches the failed call.
                 // A recovered failure earlier in this feature is not the feature's error.
                 let mut kernel_error_code = None;
+                // The error says an upstream edit took its inputs away (decision 100).
+                let mut kernel_inputs_lost = false;
                 // Where it failed, taken with the code (decision 86).
                 let mut failure_location = None;
                 // A fast run's refusal a preview did not run again certified: not cached.
@@ -12743,9 +12771,12 @@ impl Model {
                 // Missed-face notes describe a split that survives validation on every target.
                 let split_input_warning =
                     matches!(&f.kind, FeatureKind::SplitFace { face_bodies, .. } if !face_bodies.is_empty()).then(|| warning.clone());
-                let mut r = match frame_error.or(bad_param) {
+                let mut r = match frame_error.map(|e| (e, frame_inputs_lost)).or(bad_param.map(|e| (e, false))) {
                     _ if cached.is_some() => Ok(()),
-                    Some(e) => Err(kernel::KernelError::Failed(e)),
+                    Some((e, lost)) => {
+                        kernel_inputs_lost = lost;
+                        Err(kernel::KernelError::Failed(e))
+                    }
                     None if refused.is_some() => {
                         let refused = refused.clone().map(|x| (x.error, x.warning, x.import_report, x.repair));
                         match refused {
@@ -12835,6 +12866,7 @@ impl Model {
                                         crate::DocError::Kernel(kernel::KernelError::Internal(m)) => kernel::KernelError::Internal(m),
                                         e => {
                                             kernel_error_code = feature_failure_code(&e);
+                                            kernel_inputs_lost = e.lost_its_inputs();
                                             failure_location = crate::failure_location::of_error(&e, &state);
                                             settled = proofs_cannot_change(&f.kind, &e)
                                                 || kernel_error_code.as_ref().is_some_and(kernel::failure::corner_edges_not_computed);
@@ -13084,6 +13116,12 @@ impl Model {
                     (None, Some(_)) => kernel_error_code,
                     (_, None) => None,
                 };
+                // As the code is kept: a result taken from the cache keeps what it was made with.
+                let inputs_lost = match (&cached, &error) {
+                    (Some(c), Some(_)) => c.inputs_lost,
+                    (None, Some(_)) => kernel_inputs_lost,
+                    (_, None) => false,
+                };
                 // Where it failed, as the code is kept; else where its warning is.
                 let location = match (&cached, &error) {
                     (Some(c), Some(_)) => c.location.clone(),
@@ -13102,6 +13140,7 @@ impl Model {
                     let whole = CachedEval {
                         error: error.clone(),
                         error_code: error_code.clone(),
+                        inputs_lost,
                         location: location.clone(),
                         warning: warning.clone(),
                         import_report: import_report.clone(),
@@ -13142,6 +13181,7 @@ impl Model {
                     name: f.name.clone(),
                     error,
                     error_code,
+                    inputs_lost,
                     location,
                     internal,
                     warning,
@@ -14668,7 +14708,7 @@ pub fn select_profiles(ss: &SolvedSketch, sel: &ProfileSel) -> Result<Vec<Region
         }
     };
     if out.is_empty() {
-        return Err(DocError::Invalid("no profile selected".into()));
+        return Err(DocError::InputsGone("no profile selected".into()));
     }
     Ok(out)
 }
@@ -14676,10 +14716,10 @@ pub fn select_profiles(ss: &SolvedSketch, sel: &ProfileSel) -> Result<Vec<Region
 /// The error for a profile picked by curves that no longer names exactly one profile.
 pub fn curve_pick_error(e: solidcraft_sketch::CurvePick, ids: &[String], sketch: &str) -> DocError {
     match e {
-        solidcraft_sketch::CurvePick::Missing => DocError::Invalid(format!(
+        solidcraft_sketch::CurvePick::Missing => DocError::InputsGone(format!(
             "no profile of {sketch} is bounded by exactly the curves {ids:?} (a curve was deleted, or another curve now cuts the region)"
         )),
-        solidcraft_sketch::CurvePick::Ambiguous(n) => DocError::Invalid(format!(
+        solidcraft_sketch::CurvePick::Ambiguous(n) => DocError::InputsGone(format!(
             "{n} profiles of {sketch} are bounded by exactly the curves {ids:?}; add a curve that tells them apart, or pick by index or point"
         )),
     }
@@ -18134,7 +18174,7 @@ fn resolve_edges(
         }
     }
     if out.is_empty() {
-        return Err(DocError::Invalid("none of the selected edges exist any more".into()));
+        return Err(DocError::InputsGone("none of the selected edges exist any more".into()));
     }
     if moved + lost > 0 {
         let mut w = Vec::new();
@@ -18187,7 +18227,7 @@ pub fn blend_target(state: &ModelState, body: &Option<crate::BodyName>, edges: &
     match solid_count {
         0 => Err(no_solid_body_error(state)),
         1 => Ok(sole_solid),
-        _ => Err(DocError::Invalid("none of the selected edges exist any more".into())),
+        _ => Err(DocError::InputsGone("none of the selected edges exist any more".into())),
     }
 }
 
@@ -18258,18 +18298,33 @@ fn edge_maker_ids(name: &str) -> Vec<u64> {
 
 /// Each feature whose error asks to reselect a pick that names a face a feature failed to make in
 /// this evaluation says so instead, naming that feature (behaviour decision 100, APP-4): the pick
-/// carries the user's intent and is kept; it is not lost, its maker is. The first failed maker the
-/// name holds is named. Only the words change: the feature still fails, and nothing it keyed or
-/// cached reads them.
+/// carries the user's intent and is kept; it is not lost, its maker is. Only a maker that failed
+/// in its own build counts (a kernel refusal, an error with its inputs present): one that failed
+/// because an upstream edit took its inputs away ([`FeatureResult::inputs_lost`], read from the
+/// kind of its error by [`DocError::lost_its_inputs`]) leaves main's "reselect it" as it is,
+/// and the editor lists the picks it lost so they can be dropped (#26245). Of the failed makers
+/// the name holds, the earliest made ([`edge_maker_ids`] in order) is named: the one whose build
+/// the user mends, a later one being found again once it builds. Features are read in timeline order, so a maker that says this
+/// itself (its own maker failed to build) counts as failed in its build. Only the words change:
+/// the feature still fails, and nothing it keyed or cached reads them.
 fn name_failed_makers(out: &mut [FeatureResult]) {
-    let failed: BTreeMap<u64, String> = out.iter().filter(|r| r.error.is_some()).map(|r| (r.id, r.name.clone())).collect();
-    if failed.is_empty() {
+    if !out.iter().any(|r| r.error.is_some()) {
         return;
     }
+    let mut built_and_failed: BTreeMap<u64, String> = BTreeMap::new();
     for r in out.iter_mut() {
-        let Some((feature, reference)) = r.error.as_deref().and_then(crate::reselect_parts) else { continue };
-        let Some(maker) = edge_maker_ids(reference).into_iter().filter(|id| *id != r.id).find_map(|id| failed.get(&id)) else { continue };
-        r.error = Some(crate::maker_failed_message(feature, reference, maker));
+        if let Some((feature, reference)) = r.error.as_deref().and_then(crate::reselect_parts)
+            && let Some(maker) = edge_maker_ids(reference).into_iter().filter(|id| *id != r.id).find_map(|id| built_and_failed.get(&id))
+        {
+            r.error = Some(crate::maker_failed_message(feature, reference, maker));
+            // Its pick was not taken by an upstream edit (its `Reselect` kind said so only
+            // because the maker failed): it counts as failed in its build for the picks on its
+            // own faces, as its words now say.
+            r.inputs_lost = false;
+        }
+        if r.error.is_some() && !r.inputs_lost {
+            built_and_failed.insert(r.id, r.name.clone());
+        }
     }
 }
 
@@ -18512,7 +18567,7 @@ fn blend_bodies(
             }
         }
         if lost == pts.len() {
-            return Err(DocError::Invalid("none of the selected edges exist any more".into()));
+            return Err(DocError::InputsGone("none of the selected edges exist any more".into()));
         }
         return Ok((out, notes, lost));
     }
@@ -18730,7 +18785,7 @@ pub(crate) fn blend_edges_on(
     }
     if out.is_empty() && suppressed_count == 0 && !collect_lost {
         let why = if notes.is_empty() { String::new() } else { format!(" ({})", notes.join("; ")) };
-        return Err(DocError::Invalid(format!("none of the selected edges exist any more{why}")));
+        return Err(DocError::InputsGone(format!("none of the selected edges exist any more{why}")));
     }
     let warning = (!notes.is_empty()).then(|| notes.join("; "));
     let lost = if collect_lost { lost } else { Vec::new() };
@@ -18935,6 +18990,7 @@ fn with_hint(e: DocError, hint: &str) -> DocError {
         DocError::Kernel(kernel::KernelError::Invalid(m)) => DocError::Kernel(kernel::KernelError::Invalid(m + hint)),
         DocError::Kernel(e) if e.failed_or_refused() => DocError::Kernel(e.failed_and(hint)),
         DocError::Invalid(m) => DocError::Invalid(m + hint),
+        DocError::InputsGone(m) => DocError::InputsGone(m + hint),
         e => e,
     }
 }
@@ -18968,6 +19024,7 @@ fn with_moved_picks_hint(e: DocError, moved: &[(Vec3, Vec3)]) -> DocError {
             e => e,
         })),
         DocError::Invalid(m) => DocError::Invalid(m + &hint),
+        DocError::InputsGone(m) => DocError::InputsGone(m + &hint),
         e => e,
     }
 }
@@ -22205,7 +22262,7 @@ pub fn revolve_extent_for_handle(
         (Some(point), _, _) => {
             let points: Vec<Vec2> = regions.iter().flat_map(|r| r.outer.polyline(1e-2)).collect();
             let centre = if convention == crate::RevolveConvention::SketchNormal {
-                regions.first().map(|r| plane.to_world(r.centroid())).ok_or_else(|| DocError::Invalid("no profile selected".into()))?
+                regions.first().map(|r| plane.to_world(r.centroid())).ok_or_else(|| DocError::InputsGone("no profile selected".into()))?
             } else {
                 plane.to_world(points.iter().fold(Vec2::default(), |sum, point| sum + *point) * (1.0 / points.len().max(1) as f64))
             };
@@ -22225,7 +22282,7 @@ pub fn revolve_extent_for_handle(
                 }
                 kernel::canonical_revolve_axis(
                     plane,
-                    regions.first().ok_or_else(|| DocError::Invalid("no profile selected".into()))?,
+                    regions.first().ok_or_else(|| DocError::InputsGone("no profile selected".into()))?,
                     plane.to_local(origin),
                     Vec2::new(projection_axis.dot(plane.x), projection_axis.dot(plane.y)),
                 )?
@@ -29863,7 +29920,7 @@ fn blend_target_in(st: &ModelState, names: &[String], edges: &[Vec3]) -> Result<
     match solid_count {
         0 => Err(no_solid_body_error(st)),
         1 => Ok(sole_solid),
-        _ => Err(DocError::Invalid("none of the selected edges exist any more".into())),
+        _ => Err(DocError::InputsGone("none of the selected edges exist any more".into())),
     }
 }
 
@@ -34173,7 +34230,7 @@ fn revolve_to_plane(
         }
     }
     if out.is_empty() {
-        return Err(DocError::Invalid("no profile selected".into()));
+        return Err(DocError::InputsGone("no profile selected".into()));
     }
     Ok(out)
 }
@@ -37214,7 +37271,7 @@ fn eval_feature_kind(
                 }
                 if !edges.is_empty() {
                     let why = if notes.is_empty() { String::new() } else { format!(" ({})", notes.join("; ")) };
-                    return Err(DocError::Invalid(format!("none of the selected edges exist any more{why}")));
+                    return Err(DocError::InputsGone(format!("none of the selected edges exist any more{why}")));
                 }
             } else if suppressed_count > 0 {
                 let list = suppressed_makers.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
@@ -38826,8 +38883,8 @@ pub fn combine_tool_placement(
             .fit(RefShape::of(&c.target.snap), RefShape::of(&c.tool.snap))
             .ok_or_else(|| DocError::Invalid(format!("{name}: its references don't fit the rule")))?;
         let (target_frame, tool_frame) = (
-            frame(&c.target).map_err(|e| DocError::Invalid(format!("{name}: on the target, {e}")))?,
-            frame(&c.tool).map_err(|e| DocError::Invalid(format!("{name}: on the tool, {e}")))?,
+            frame(&c.target).map_err(|e| e.reworded(|e| format!("{name}: on the target, {e}")))?,
+            frame(&c.tool).map_err(|e| e.reworded(|e| format!("{name}: on the tool, {e}")))?,
         );
         let mut offset = match &c.offset {
             Some(e) => val(vals, e, Kind::Length)?,
@@ -38836,7 +38893,7 @@ pub fn combine_tool_placement(
         // A cylinder resting on a plane: the gap is on top of its radius (the round side is b).
         if c.rule == Constraint::Tangent {
             let round = if fit.swap { &c.target } else { &c.tool };
-            offset += doc.origin_radius(st, round).map_err(|e| DocError::Invalid(format!("{name}: {e}")))?;
+            offset += doc.origin_radius(st, round).map_err(|e| e.reworded(|e| format!("{name}: {e}")))?;
         }
         let angle = match &c.angle {
             Some(e) => val(vals, e, Kind::Angle)?,

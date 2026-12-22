@@ -250,7 +250,10 @@ fn laid_out(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, st: &Mo
         // Every other refusal names its joint too; kernel faults and reselects keep their kind.
         let layout = lay()
             .map_err(|e| match e {
-                DocError::Invalid(_) | DocError::Unknown(_) | DocError::Expr(_) => invalid(format!("joint of {named}: {e}")),
+                // An unknown reference stays an input lost (decision 100).
+                DocError::Invalid(_) | DocError::Unknown(_) | DocError::InputsGone(_) | DocError::Expr(_) => {
+                    e.reworded(|e| format!("joint of {named}: {e}"))
+                }
                 e => e,
             })?
             .ok_or_else(|| match &unmet {

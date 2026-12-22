@@ -4798,6 +4798,238 @@ fn a_pick_on_the_round_of_a_fillet_that_failed_names_that_fillet_and_is_kept() {
     }
 }
 
+/// Behaviour decision 100 for a kernel refusal, the kind of failure it keeps: the maker's inputs
+/// are all there and the kernel refuses its build. A 20 x 4 x 10 bar, Fillet1 rounding both top
+/// long edges by `ra`, Fillet2 rounding the end of the y = 0 round (its quarter circle about
+/// (0, ra, 10 - ra) at x = 0, picked at its middle) by 0.2. At `ra` 100 the rounds are larger
+/// than the faces beside their edges: the kernel refuses Fillet1 (`blend_too_large`, a refusal
+/// with its inputs all there, not an input lost), and Fillet2 names it; its pick is kept, and at
+/// `ra` 1 both build.
+#[test]
+fn a_pick_on_the_round_of_a_fillet_the_kernel_refused_names_that_fillet() {
+    let mut s = Session::default();
+    run(&mut s, "parameters.add", json!({"name": "ra", "expression": "1 mm"}));
+    run(&mut s, "solid.box", json!({"length": 20, "width": 4, "height": 10, "corner": [0, 0, 0], "body_name": "Bar"}));
+    run(&mut s, "solid.fillet", json!({"edges": [[10, 0, 10], [10, 4, 10]], "radius": "ra"}));
+    let h = std::f64::consts::FRAC_1_SQRT_2;
+    run(&mut s, "solid.fillet", json!({"edges": [[0, 1.0 - h, 9.0 + h]], "radius": 0.2}));
+    let (first, second) = (s.doc.find_feature("Fillet1").unwrap().id, s.doc.find_feature("Fillet2").unwrap().id);
+    assert!(s.model.result(second).unwrap().error.is_none(), "{:?}", s.model.result(second).unwrap().error);
+    let reference = s.doc.feature(second).unwrap().edge_names[0].clone();
+    assert!(reference.contains(&format!("F{first}:blend(")), "{reference}");
+    run(&mut s, "parameters.change", json!({"name": "ra", "expression": "100 mm"}));
+    let refused = s.model.result(first).unwrap();
+    assert!(refused.error.is_some(), "rounds of 100 on a 4 x 10 bar are refused");
+    let code = refused.error_code.as_ref().expect("the kernel's refusal has its code");
+    assert_eq!((code.operation.as_str(), code.class.as_str()), ("blend_too_large", "refusal"), "{code:?}");
+    assert!(!refused.inputs_lost, "a kernel refusal is no input lost: {:?}", refused.error);
+    let error = s.model.result(second).unwrap().error.clone().unwrap();
+    assert_eq!(error, solidcraft_doc::maker_failed_message("Fillet2", &reference, "Fillet1"));
+    assert_eq!(s.doc.feature(second).unwrap().edge_names[0], reference);
+    run(&mut s, "parameters.change", json!({"name": "ra", "expression": "1 mm"}));
+    for id in [first, second] {
+        assert!(s.model.result(id).unwrap().error.is_none(), "{:?}", s.model.result(id).unwrap().error);
+    }
+}
+
+/// Behaviour decision 100's bound (the coordinator's ruling on r37): a maker that fails because
+/// an upstream edit took its inputs away is not named; the pick on its face says main's
+/// "reselect it" (#26245, the editor lists it to drop). A 100 x 60 x 20 block with a lug
+/// extruded 10 from a 20 x 20 square beside it (Lugs), the lug's outer top edge at x = -70
+/// rounded 1 (Round); then the lug sketch's four lines deleted: Lugs fails, its sketch has no
+/// profile, and Round asks for its edge again, naming no failed feature.
+#[test]
+fn a_pick_on_a_face_of_a_feature_whose_sketch_was_deleted_asks_to_reselect() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "BaseSketch"}));
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [-50, -30], "p1": [50, 30]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"sketch": "BaseSketch", "distance": 20, "operation": "new"}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "LugSketch"}));
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [-70, -10], "p1": [-50, 10]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"name": "Lugs", "sketch": "LugSketch", "distance": 10, "operation": "join"}));
+    run(&mut s, "solid.fillet", json!({"name": "Round", "body": "Body1", "radius": 1, "edges": [[-70, 0, 10]]}));
+    let (lugs, round) = (s.doc.find_feature("Lugs").unwrap().id, s.doc.find_feature("Round").unwrap().id);
+    assert!(s.model.result(round).unwrap().error.is_none(), "{:?}", s.model.result(round).unwrap().error);
+    let reference = s.doc.feature(round).unwrap().edge_names[0].clone();
+    assert!(reference.contains(&format!("F{lugs}:")), "{reference}");
+    run(&mut s, "sketch.edit", json!({"sketch": "LugSketch"}));
+    run(&mut s, "sketch.delete", json!({"entities": ["l1", "l2", "l3", "l4"]}));
+    run(&mut s, "sketch.finish", json!({}));
+    assert!(s.model.result(lugs).unwrap().error.is_some(), "Lugs has no profile now");
+    assert!(s.model.result(lugs).unwrap().inputs_lost, "{:?}", s.model.result(lugs).unwrap().error);
+    let error = s.model.result(round).unwrap().error.clone().unwrap();
+    assert_eq!(solidcraft_doc::reselect_parts(&error), Some(("Round", reference.as_str())), "{error}");
+    assert_eq!(solidcraft_doc::maker_failed_parts(&error), None, "{error}");
+}
+
+/// Behaviour decision 100 down a chain (the reviewer's hold on r37-d100): A fails, B picks a face
+/// of A, C picks a face of B. A 100 x 60 x 20 block with a lug extruded `lug` (10) from a 20 x 20
+/// square beside it (A, Lugs); B (Round) rounds the lug's outer top edge at x = -70 by 1 and the
+/// block's top edge at y = -30; C (Round2) rounds the end of B's round at y = 10 (the quarter
+/// circle about (-69, 10, 9) of radius 1, picked at its middle) by 0.3 and the block's top edge
+/// at y = 30. Each later feature keeps one pick on the block, so a lost pick leaves it more to
+/// build and the editor's list of lost picks (#26245) has one entry. C's picked edge lies between
+/// B's round and the lug's side at y = 10, so its name (`F4:side:l3|F5:blend(…)`) holds faces of
+/// both A and B: when both failed, the earliest maker it holds, A, is named (the one whose build
+/// the user mends; B is found again once A builds).
+fn lug_chain() -> (Session, [u64; 3], [String; 2]) {
+    let mut s = Session::default();
+    run(&mut s, "parameters.add", json!({"name": "lug", "expression": "10 mm"}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "BaseSketch"}));
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [-50, -30], "p1": [50, 30]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"sketch": "BaseSketch", "distance": 20, "operation": "new"}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "LugSketch"}));
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [-70, -10], "p1": [-50, 10]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"name": "Lugs", "sketch": "LugSketch", "distance": "lug", "operation": "join"}));
+    run(&mut s, "solid.fillet", json!({"name": "Round", "body": "Body1", "radius": 1, "edges": [[-70, 0, 10], [0, -30, 20]]}));
+    let h = std::f64::consts::FRAC_1_SQRT_2;
+    run(&mut s, "solid.fillet", json!({"name": "Round2", "body": "Body1", "radius": 0.3, "edges": [[-69.0 - h, 10, 9.0 + h], [0, 30, 20]]}));
+    let ids = ["Lugs", "Round", "Round2"].map(|n| s.doc.find_feature(n).unwrap().id);
+    for id in ids {
+        assert!(s.model.result(id).unwrap().error.is_none(), "{:?}", s.model.result(id).unwrap().error);
+    }
+    let picks = [ids[1], ids[2]].map(|id| s.doc.feature(id).unwrap().edge_names[0].clone());
+    assert!(picks[0].contains(&format!("F{}:", ids[0])), "{}", picks[0]);
+    assert!(picks[1].contains(&format!("F{}:blend(", ids[1])), "{}", picks[1]);
+    (s, ids, picks)
+}
+
+/// What [`lug_chain`]'s B and C say once A fails, and the editor's lost picks for each, as the
+/// editor looks them up (on the state before the feature): read from `model`, fresh or replayed.
+fn chain_says(s: &Session, model: &solidcraft_doc::Model, ids: [u64; 3], picks: &[String; 2], own_build: bool) {
+    let a = model.result(ids[0]).unwrap();
+    assert!(a.error.is_some(), "A fails");
+    assert_eq!(a.inputs_lost, !own_build, "{:?}", a.error);
+    for (k, name) in ["Round", "Round2"].into_iter().enumerate() {
+        let r = model.result(ids[k + 1]).unwrap();
+        let error = r.error.clone().unwrap_or_else(|| panic!("{name} fails"));
+        if own_build {
+            // A failed in its own build: B names A, and so does C, whose edge is on a face of A
+            // as well as one of B (see [`lug_chain`]).
+            assert_eq!(solidcraft_doc::maker_failed_parts(&error), Some((name, picks[k].as_str(), "Lugs")), "{error}");
+            assert!(!r.inputs_lost, "{name}: named, so failed in its build for the picks on its faces");
+        } else {
+            // A lost its inputs: main's "reselect it" all the way down.
+            assert_eq!(solidcraft_doc::reselect_parts(&error), Some((name, picks[k].as_str())), "{error}");
+            assert_eq!(solidcraft_doc::maker_failed_parts(&error), None, "{error}");
+            assert!(r.inputs_lost, "{name}: {error}");
+        }
+        // The pick is kept as it was, and the editor lists it to drop on request (#26245), as on
+        // main: only the words differ between the two causes.
+        let f = s.doc.feature(ids[k + 1]).unwrap();
+        assert_eq!(&f.edge_names[0], &picks[k]);
+        let lost = solidcraft_doc::lost_blend_picks(&s.doc, &model.state_before(f.id), f).unwrap_or_default();
+        assert_eq!(lost, vec![0], "{name}");
+    }
+}
+
+/// The chain read three ways: evaluated, evaluated again from the evaluation cache, and opened
+/// from the saved model; then a saved failure without decision 100's bit (a build before it) is
+/// evaluated again rather than taken.
+fn chain_three_ways(s: &mut Session, ids: [u64; 3], picks: &[String; 2], own_build: bool) {
+    chain_says(s, &s.model, ids, picks, own_build);
+    let mut again = s.model.clone();
+    again.evaluate(&s.doc);
+    chain_says(s, &again, ids, picks, own_build);
+    let saved = s.model.saved(&s.doc).expect("saved model");
+    let at = |id: u64| s.doc.features.iter().position(|f| f.id == id).unwrap();
+    for id in ids {
+        let record = &saved.records["features"][at(id)];
+        if record.get("error").is_some() {
+            assert_eq!(record["inputs_lost"], json!(!own_build), "{record}");
+        }
+    }
+    assert!(saved.records["features"][at(ids[0])].get("error").is_some(), "A's failure is kept");
+    let taken = solidcraft_doc::Model::adopt(&s.doc, &saved.up_to_first_changed(&s.doc).expect("kept")).expect("taken");
+    chain_says(s, &taken, ids, picks, own_build);
+    let mut old = solidcraft_doc::SavedModel { records: saved.records.clone(), bodies: saved.bodies.clone() };
+    old.records["features"][at(ids[0])].as_object_mut().unwrap().remove("inputs_lost");
+    let kept = old.up_to_first_changed(&s.doc).expect("kept up to A");
+    assert!(kept.records["features"][at(ids[0])].get("state").is_none(), "A, saved without the bit, is evaluated again");
+    let taken = solidcraft_doc::Model::adopt(&s.doc, &kept).expect("taken");
+    chain_says(s, &taken, ids, picks, own_build);
+}
+
+#[test]
+fn a_chain_whose_first_maker_failed_in_its_build_names_each_maker_down_the_chain() {
+    let (mut s, ids, picks) = lug_chain();
+    // A lug of no height is refused in A's own build: its sketch and profile are all there.
+    run(&mut s, "parameters.change", json!({"name": "lug", "expression": "0 mm"}));
+    chain_three_ways(&mut s, ids, &picks, true);
+    run(&mut s, "parameters.change", json!({"name": "lug", "expression": "10 mm"}));
+    for id in ids {
+        assert!(s.model.result(id).unwrap().error.is_none(), "{:?}", s.model.result(id).unwrap().error);
+    }
+}
+
+#[test]
+fn a_chain_whose_first_maker_lost_its_sketch_asks_to_reselect_all_the_way_down() {
+    let (mut s, ids, picks) = lug_chain();
+    run(&mut s, "sketch.edit", json!({"sketch": "LugSketch"}));
+    run(&mut s, "sketch.delete", json!({"entities": ["l1", "l2", "l3", "l4"]}));
+    run(&mut s, "sketch.finish", json!({}));
+    chain_three_ways(&mut s, ids, &picks, false);
+}
+
+/// Decision 100's recovery control (the reviewer's hold on r37-d100): a pick the failed maker's
+/// message kept is found again only as it was, never guessed. The block and lug of [`lug_chain`];
+/// B (Round) rounds the lug's top edge along its side at y = 10, picked at (-60, 10, 10), and the
+/// block's top edge at y = -30. A is refused (a lug of no height) and B names it. A comes back
+/// with other topology: its outer line moved to x = -55 and its inner one to x = 70, so the lug
+/// runs through the block, which (20 high) swallows its middle; its side at y = 10 and its top are
+/// each two pieces of one name now, at x -55..-50 and 50..70, and two edges stand between them.
+/// The point B was picked at lies on neither, so the name cannot be found as one edge: B fails as
+/// main's "reselect it" (A builds, so no maker is named) and its pick is left as it was.
+#[test]
+fn a_maker_that_comes_back_split_where_the_pick_was_is_not_guessed_at() {
+    let mut s = Session::default();
+    run(&mut s, "parameters.add", json!({"name": "lug", "expression": "10 mm"}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "BaseSketch"}));
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [-50, -30], "p1": [50, 30]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"sketch": "BaseSketch", "distance": 20, "operation": "new"}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "LugSketch"}));
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [-70, -10], "p1": [-50, 10]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"name": "Lugs", "sketch": "LugSketch", "distance": "lug", "operation": "join"}));
+    run(&mut s, "solid.fillet", json!({"name": "Round", "body": "Body1", "radius": 1, "edges": [[-60, 10, 10], [0, -30, 20]]}));
+    let (lugs, round) = (s.doc.find_feature("Lugs").unwrap().id, s.doc.find_feature("Round").unwrap().id);
+    assert!(s.model.result(round).unwrap().error.is_none(), "{:?}", s.model.result(round).unwrap().error);
+    let pick = s.doc.feature(round).unwrap().edge_names[0].clone();
+    assert!(pick.contains(&format!("F{lugs}:side:")) && pick.contains(&format!("F{lugs}:top")), "{pick}");
+    run(&mut s, "parameters.change", json!({"name": "lug", "expression": "0 mm"}));
+    let error = s.model.result(round).unwrap().error.clone().expect("Round fails with Lugs");
+    assert_eq!(solidcraft_doc::maker_failed_parts(&error), Some(("Round", pick.as_str(), "Lugs")), "{error}");
+    // The lug's two vertical lines, by where they stand.
+    let line_at = |s: &Session, x: f64| {
+        let sketch_id = s.doc.find_feature("LugSketch").unwrap().id;
+        let solidcraft_doc::FeatureKind::Sketch { sketch, .. } = &s.doc.feature(sketch_id).unwrap().kind else { panic!("a sketch") };
+        let at_x = |i: usize| sketch.points.get(i).is_some_and(|q| (q.pos.x - x).abs() < 1e-9);
+        sketch
+            .curves
+            .iter()
+            .find(|c| matches!(c.kind, solidcraft_sketch::CurveKind::Line { a, b } if at_x(a) && at_x(b)))
+            .map(|c| c.id.clone())
+            .unwrap_or_else(|| panic!("the lug's line at x = {x}"))
+    };
+    let (outer, inner) = (line_at(&s, -70.0), line_at(&s, -50.0));
+    run(&mut s, "sketch.edit", json!({"sketch": "LugSketch"}));
+    run(&mut s, "sketch.move", json!({"entities": [inner], "translate": [120, 0]}));
+    run(&mut s, "sketch.move", json!({"entities": [outer], "translate": [15, 0]}));
+    run(&mut s, "sketch.finish", json!({}));
+    assert_eq!((line_at(&s, -55.0), line_at(&s, 70.0)), (outer, inner), "the lines keep their ids");
+    run(&mut s, "parameters.change", json!({"name": "lug", "expression": "10 mm"}));
+    assert!(s.model.result(lugs).unwrap().error.is_none(), "{:?}", s.model.result(lugs).unwrap().error);
+    let error = s.model.result(round).unwrap().error.clone().expect("Round's pick is not guessed onto a piece");
+    assert_eq!(solidcraft_doc::reselect_parts(&error), Some(("Round", pick.as_str())), "{error}");
+    assert_eq!(solidcraft_doc::maker_failed_parts(&error), None, "{error}");
+    assert_eq!(s.doc.feature(round).unwrap().edge_names[0], pick);
+}
+
 /// A design saved before tapered sides were built through `taper_loop` (#1014), by the build
 /// before it: two tapered bosses apart from each other (now joined in one boolean), a fillet on
 /// a sloping side edge of one and on the top edge of the other, both saved by edge name. The

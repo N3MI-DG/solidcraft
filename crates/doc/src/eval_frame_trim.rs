@@ -348,7 +348,7 @@ pub(super) fn trim(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                 TrimTarget::Plane { plane } => Ok(Tool::Plane(target_plane(doc, vals, f, st, plane, warning)?)),
                 TrimTarget::Point { point } => {
                     let ctx = ctx.as_ref().ok_or_else(|| DocError::Invalid("trim reference state".into()))?;
-                    let q = crate::construct::point(ctx, &point.0).map_err(|e| DocError::Invalid(format!("the point to trim to is gone ({e})")))?;
+                    let q = crate::construct::point(ctx, &point.0).map_err(|e| e.reworded(|e| format!("the point to trim to is gone ({e})")))?;
                     if !q.is_finite() {
                         return Err(DocError::Invalid("the point to trim to is not a finite point".into()));
                     }
@@ -359,16 +359,16 @@ pub(super) fn trim(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                     // A round edge would give its axis: only a straight one is a line.
                     if matches!(line.0, crate::construct::GeoRef::Edge { .. }) {
                         crate::construct::straight_direction(doc, vals, ctx.st, &line.0)
-                            .map_err(|e| DocError::Invalid(format!("the edge to trim to is not a straight line ({e})")))?;
+                            .map_err(|e| e.reworded(|e| format!("the edge to trim to is not a straight line ({e})")))?;
                     }
                     let (at, along) =
-                        crate::construct::line(ctx, &line.0).map_err(|e| DocError::Invalid(format!("the line to trim to is gone ({e})")))?;
+                        crate::construct::line(ctx, &line.0).map_err(|e| e.reworded(|e| format!("the line to trim to is gone ({e})")))?;
                     Ok(Tool::Line(at, along))
                 }
                 TrimTarget::Surface { surface } => {
                     let ctx = ctx.as_ref().ok_or_else(|| DocError::Invalid("trim reference state".into()))?;
-                    let (b, face) = crate::construct::face_pick(ctx.st, &surface.0)
-                        .map_err(|e| DocError::Invalid(format!("the face to trim to is gone ({e})")))?;
+                    let (b, face) =
+                        crate::construct::face_pick(ctx.st, &surface.0).map_err(|e| e.reworded(|e| format!("the face to trim to is gone ({e})")))?;
                     Ok(Tool::Cope(Box::new(Cope {
                         body: b.body.clone(),
                         face: Some(face),

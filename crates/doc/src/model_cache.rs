@@ -1018,6 +1018,11 @@ impl Model {
                         if let Some(code) = &r.error_code {
                             f["error_code"] = serde_json::to_value(code).map_err(|e| kernel::KernelError::Invalid(e.to_string()))?;
                         }
+                        // Decision 100: whether the failure lost its inputs, written for every
+                        // kept failure, also when false: a kept failure without it is from a build
+                        // before the bit and proves neither cause, so it is evaluated again
+                        // ([`saved_results`]).
+                        f["inputs_lost"] = json!(r.inputs_lost);
                         if let Some(w) = &r.warning {
                             f["warning"] = json!(w);
                         }
@@ -1990,6 +1995,7 @@ impl Model {
                 name: f.name.clone(),
                 error: None,
                 error_code: None,
+                inputs_lost: false,
                 location: None,
                 internal: false,
                 warning: None,
@@ -2268,6 +2274,7 @@ impl Model {
                 name: f.name.clone(),
                 error: error.filter(|_| failed),
                 error_code: error_code.filter(|_| failed),
+                inputs_lost: failed && r.get("inputs_lost").and_then(serde_json::Value::as_bool).unwrap_or(false),
                 location: None,
                 internal: false,
                 warning: r.get("warning").map(|w| text(Some(w))).transpose()?,
@@ -2695,7 +2702,11 @@ fn saved_results(r: &Json, required: Option<kernel::result_versions::Family>) ->
     let tag = r.get("results")?.as_object()?;
     let numbers: Option<Vec<(&str, u64)>> = tag.iter().map(|(name, v)| v.as_u64().map(|v| (name.as_str(), v))).collect();
     let used = kernel::result_versions::from_tag(numbers?)?;
-    (!lacks_required_family(r, required)).then_some(used)
+    // A failure kept without the decision 100 bit (saved before it): whether it failed in its own
+    // build or lost its inputs is not known, and the picks on its faces are worded by that, so
+    // it is evaluated again rather than taken.
+    let unknown_cause = r.get("error").is_some() && !r.get("inputs_lost").is_some_and(Json::is_boolean);
+    (!lacks_required_family(r, required) && !unknown_cause).then_some(used)
 }
 
 /// [`lost_records`] read back.
@@ -2760,6 +2771,7 @@ fn cache_adopted_result(
     let whole = CachedEval {
         error: None,
         error_code: None,
+        inputs_lost: false,
         location: None,
         warning: crate::eval::without_retained_notes(r.ordinary_warning()),
         import_report: r.import_report.clone(),
