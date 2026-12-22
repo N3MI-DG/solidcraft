@@ -211,7 +211,9 @@ fn beads_error(e: &scx_weld::BeadsError) -> KernelError {
                 return KernelError::TooLarge(format!("{WHAT}: {e}; {}", crate::blend::largest_fit_note("leg", leg.mm())));
             }
             if let Some(s) = e.largest_sagitta(Length::ZERO) {
-                return KernelError::TooLarge(format!("{WHAT}: {e}; the largest sagitta that fits is {} mm", crate::blend::trimmed_mm(s.mm())));
+                // As the pin words it, capital and all: a fillet weld's convex face reads the height
+                // that fits from "Sagitta that fits is" and is built a little under it.
+                return KernelError::TooLarge(format!("{WHAT}: {e}; {}", crate::blend::largest_fit_note("Sagitta", s.mm())));
             }
             match all.first().map(|f| f.error.kind()) {
                 Some(ErrorKind::Refused) => KernelError::Invalid(format!("{WHAT}: {e}")),

@@ -3347,28 +3347,32 @@ mod tests {
         }
     }
 
-    /// `depth` frames of recursion, each holding 1 KiB on the stack, counting them.
-    fn deep(depth: usize) -> usize {
+    /// Recurses until the frames reach `room` bytes past `from`, an address in the first one, and
+    /// says how far they got: measured, as how much a frame holds is the build's choice.
+    fn deep(from: usize, room: usize) -> usize {
         let frame = std::hint::black_box([0u8; 1024]);
-        if depth == 0 { usize::from(frame[0]) } else { deep(depth - 1) + 1 + usize::from(std::hint::black_box(frame)[depth % 1024]) }
+        let used = from.abs_diff(std::ptr::from_ref(&frame).addr());
+        if used >= room { used } else { deep(from, room).max(usize::from(std::hint::black_box(&frame)[used % 1024])) }
     }
 
-    /// APP-11: the preview worker runs kernel work, and has room for it: 6 MiB of stack in 1 KiB
-    /// frames, past the 2 MiB Rust gives a thread (a stack overflow there ends the app, and this
+    /// APP-11: the preview worker runs kernel work, and has room for it: 6 MiB of stack,
+    /// past the 2 MiB Rust gives a thread (a stack overflow there ends the app, and this
     /// test process), within the kernel's 8 MiB (`kernel_thread`).
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn the_preview_worker_has_the_kernels_stack() {
-        let depth = 6 * 1024;
+        let room = 6 * 1024 * 1024;
         let (tx, rx) = std::sync::mpsc::channel();
         WORKER_PROBE.with(|p| {
             *p.borrow_mut() = Some(Box::new(move || {
-                let _ = tx.send(deep(depth));
+                let here = 0u8;
+                let _ = tx.send(deep(std::ptr::from_ref(std::hint::black_box(&here)).addr(), room));
             }))
         });
         let mut pv = PreviewState::default();
         spawn(&mut pv, 1, Session::default(), Vec::new(), colors(), false, PreviewWork::default());
-        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(60)), Ok(depth));
+        let used = rx.recv_timeout(std::time::Duration::from_secs(60));
+        assert!(used.is_ok_and(|u| (room..room + 64 * 1024).contains(&u)), "{used:?}");
         pv.wait_for_worker();
     }
 
