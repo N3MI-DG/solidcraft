@@ -49,6 +49,22 @@ pub fn winding_turn(points: &[Vec3], on_axis: Vec3, axis: Vec3, zero: Vec3) -> f
     })
 }
 
+/// The point of the circle of `radius` round `axis` (any length) about `centre` that lies
+/// farthest along `along` (any length): scx's [`Curve::ends_along`](scx_curve::Curve::ends_along)
+/// over the whole circle (main's cad-geom `cylinder::circle_extreme`, #32409: a drawing's dimension
+/// to the outermost point of a round edge). `None` where `along` runs along the axis, so every
+/// point is as far along it, or where scx makes no such circle.
+#[must_use]
+pub fn circle_extreme(centre: Vec3, axis: Vec3, radius: f64, along: Vec3) -> Option<Vec3> {
+    use crate::loft_shape::{xp, xv};
+    let along = along.normalized()?;
+    let square = along - axis.normalized()? * along.dot(axis.normalized()?);
+    let frame = scx_num::frame::Frame::new(xp(centre), xv(axis), xv(square.normalized()?))?;
+    let circle = scx_curve::Circle::new(frame, scx_num::units::Length::from_mm(radius), scx_num::frame::Sense::Forward).ok()?;
+    let [_, most] = scx_curve::Curve::Circle(circle).ends_along(0.0, TAU, xv(along))?;
+    Some(Vec3::new(most.x, most.y, most.z)).filter(|p| p.is_finite())
+}
+
 /// How far the points `points` reach along the axis through `on_axis` along `axis` (any length
 /// but zero, taken as its unit direction): the least and the most of `(p - on_axis) · unit`.
 /// `None` for no points, or an `axis` with no direction ([`Vec3Geom::normalized`]).
@@ -235,5 +251,27 @@ mod tests {
         assert_eq!(near(v(5., 10., 7.), v(0.01, 0., 1.), 1e6), None);
         assert_eq!(near(v(5., 10., 7.), v(0., 0., 0.), 1e6), None);
         assert_eq!(near(v(f64::NAN, 10., 7.), v(0., -1., 0.), 1e6), None);
+    }
+
+    /// A circle of radius 50 round z about (10, 0, 5) reaches x = 60 and x = -40; along (0, 1, 1)
+    /// only the part in its plane counts, so it reaches (10, 50, 5). Along the axis every point is
+    /// as far, and a direction with no length, no radius or a number not finite gives none.
+    #[test]
+    fn a_circles_extreme_is_its_radius_out_along_the_direction_square_to_its_axis() {
+        let v = Vec3::new;
+        let centre = v(10., 0., 5.);
+        let near = |axis, along, want: Vec3| {
+            let p = circle_extreme(centre, axis, 50.0, along).unwrap();
+            assert!(p.dist(want) < 1e-12, "{p:?} for {want:?}");
+        };
+        near(Vec3::Z, Vec3::X, v(60., 0., 5.));
+        near(Vec3::Z, v(-3., 0., 0.), v(-40., 0., 5.));
+        near(v(0., 0., 2.), v(0., 1., 1.), v(10., 50., 5.));
+        assert_eq!(circle_extreme(centre, Vec3::Z, 50.0, Vec3::Z), None);
+        assert_eq!(circle_extreme(centre, Vec3::Z, 50.0, Vec3::ZERO), None);
+        assert_eq!(circle_extreme(centre, Vec3::ZERO, 50.0, Vec3::X), None);
+        assert_eq!(circle_extreme(centre, Vec3::Z, 0.0, Vec3::X), None);
+        assert_eq!(circle_extreme(v(f64::NAN, 0., 0.), Vec3::Z, 50.0, Vec3::X), None);
+        assert_eq!(circle_extreme(centre, Vec3::Z, f64::INFINITY, Vec3::X), None);
     }
 }

@@ -237,7 +237,7 @@ pub fn sweep_helix_mesh(plane: &Plane, polygon: &[Vec2], axis_origin: Vec3, axis
 
 /// Which side of the section's `plane` a loft to a point's `apex` lies on, `true` along its
 /// normal; refused within scx's resolution of the plane.
-fn apex_above(plane: &Plane, apex: Vec3) -> Result<bool> {
+pub(crate) fn apex_above(plane: &Plane, apex: Vec3) -> Result<bool> {
     let n = plane.x.cross(plane.y).normalized().ok_or_else(|| KernelError::Invalid("the section's plane".into()))?;
     let h = n.dot(apex - plane.origin);
     let zone = scx_brep::Document::default().resolution().zone().mm();

@@ -545,4 +545,42 @@ mod part_number_tests {
         let text = text.replace("PRODUCT('','Body-1'", "PRODUCT('Body-1','Body-1'");
         assert_eq!(crate::step_import(&text).unwrap().tree[0].metadata.part_number, "");
     }
+
+    /// #36258: whole spheres are written with a pole for their boundary instead of the seam run
+    /// out and back, wherever they are: a ball, a hollow ball and a ball void in a box. Each reads
+    /// back with its faces, volume and area, closed. A sphere face with a hole in it keeps its
+    /// edges, whether the hole misses the seam (its rim is a loop of its own) or cuts it.
+    #[test]
+    fn whole_spheres_are_written_bounded_by_a_pole_and_read_back() {
+        use std::f64::consts::PI;
+        let ball = |r: f64| crate::sphere(Vec3::ZERO, r).unwrap();
+        let cut = |a: &Body, b: &Body| crate::boolean(a, b, crate::BoolOp::Cut).unwrap().unwrap();
+        let (volume, area) = (|r: f64| 4.0 / 3.0 * PI * r * r * r, |r: f64| 4.0 * PI * r * r);
+        let cube = crate::box_solid(Vec3::new(-20.0, -20.0, -20.0), Vec3::new(20.0, 20.0, 20.0)).unwrap();
+        // A hole of radius 3 through the centre of a ball of radius 10.5 leaves a ring h high
+        // each way: 4/3 π h³, its sphere 4πRh and its wall 4πrh.
+        let (radius, r) = (10.5_f64, 3.0_f64);
+        let h = (radius * radius - r * r).sqrt();
+        let ring = (volume(h), 4.0 * PI * h * (radius + r));
+        let drill = |along: Vec3| crate::cylinder(along * -20.0, along, r, 40.0).unwrap();
+        // Each body, its volume and area, its faces and how many of them have a pole for a bound.
+        let cases = [
+            ("ball", ball(12.5), (volume(12.5), area(12.5)), 1, 1),
+            ("hollow ball", cut(&ball(12.5), &ball(10.0)), (volume(12.5) - volume(10.0), area(12.5) + area(10.0)), 2, 2),
+            ("void in a box", cut(&cube, &ball(10.0)), (64_000.0 - volume(10.0), 9600.0 + area(10.0)), 7, 1),
+            ("hole clear of the seam", cut(&ball(radius), &drill(Vec3::Y)), ring, 2, 0),
+            ("hole across the seam", cut(&ball(radius), &drill(Vec3::X)), ring, 2, 0),
+        ];
+        for (case, body, (volume, area), faces, poles) in cases {
+            let text = crate::step_export(&[&body], "test").unwrap();
+            assert_eq!(text.matches("VERTEX_LOOP(").count(), poles, "{case}: {text}");
+            let read = crate::step_import(&text).unwrap();
+            assert_eq!(read.bodies.len(), 1, "{case}");
+            assert!(read.bodies[0].closed && read.bodies[0].refused.is_none(), "{case}: {:?}", read.warnings);
+            let m = crate::measure(&read.bodies[0].body).unwrap();
+            assert_eq!(m.faces, faces, "{case}");
+            assert!((m.volume - volume).abs() < 1e-6 * volume, "{case}: volume {} for {volume}", m.volume);
+            assert!((m.area - area).abs() < 1e-6 * area, "{case}: area {} for {area}", m.area);
+        }
+    }
 }

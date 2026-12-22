@@ -116,17 +116,10 @@ pub(crate) struct ExtrusionPlan<'a> {
     pub distance: f64,
 }
 
-/// The extrusion of `regions` from `start` to `end`, checked and planned region by region as
-/// [`extrude`] and [`extrude_whole_sides`] build it, each plan handed to `each` as soon as it is
-/// made: what another kernel builds the same solids from, and what names them after.
-pub(crate) fn extrusion_plans<'a, T>(
-    plane: &Plane,
-    regions: &'a [Region2],
-    start: f64,
-    end: f64,
-    one_curve: Option<&dyn Fn(&Seg2, &Seg2) -> bool>,
-    mut each: impl FnMut(ExtrusionPlan<'a>) -> Result<T>,
-) -> Result<Vec<T>> {
+/// What an extrusion refuses before it looks at its regions: the plane's frame, its offsets and
+/// their distance. Gives the offsets in order. `ops::half_space_part` asks the same before it
+/// leaves out a box it has no use for.
+pub(crate) fn check_extrude_inputs(plane: &Plane, regions: &[Region2], start: f64, end: f64) -> Result<(f64, f64)> {
     if !frame_ok(plane) {
         return Err(KernelError::Invalid("extrude frame is not finite and orthonormal".into()));
     }
@@ -138,6 +131,21 @@ pub(crate) fn extrusion_plans<'a, T>(
     if regions.is_empty() {
         return Err(KernelError::Invalid("no profile selected".into()));
     }
+    Ok((lo, hi))
+}
+
+/// The extrusion of `regions` from `start` to `end`, checked and planned region by region as
+/// [`extrude`] and [`extrude_whole_sides`] build it, each plan handed to `each` as soon as it is
+/// made: what another kernel builds the same solids from, and what names them after.
+pub(crate) fn extrusion_plans<'a, T>(
+    plane: &Plane,
+    regions: &'a [Region2],
+    start: f64,
+    end: f64,
+    one_curve: Option<&dyn Fn(&Seg2, &Seg2) -> bool>,
+    mut each: impl FnMut(ExtrusionPlan<'a>) -> Result<T>,
+) -> Result<Vec<T>> {
+    let (lo, hi) = check_extrude_inputs(plane, regions, start, end)?;
     regions
         .iter()
         .map(|r| {
@@ -392,16 +400,39 @@ fn revolved<T>(
         // The profile must lie on one side of the axis, once its corners are on it.
         let (mut neg, mut pos) = (false, false);
         let mut far = (0.0, r.centroid());
+        // The farthest of these points on either side, to name one in the refusal.
+        let (mut low, mut high) = ((0.0, axis_origin), (0.0, axis_origin));
+        let across = |p: Vec2| d.cross(p - axis_origin);
         for p in given.outer.lp.polyline(1e-3) {
-            let s = d.cross(p - axis_origin);
+            let s = across(p);
             neg |= s < -1e-7;
             pos |= s > 1e-7;
             if s.abs() > far.0 {
                 far = (s.abs(), p);
             }
+            if s < low.0 {
+                low = (s, p);
+            }
+            if s > high.0 {
+                high = (s, p);
+            }
         }
         if neg && pos {
-            return Err(KernelError::Invalid("the profile crosses the revolve axis".into()));
+            // How far the outline itself reaches on either side: the points above fall short of a
+            // curve's farthest. The kernel measures from the plane's origin, `across` from the axis.
+            let outline = Region2 { outer: given.outer.lp.clone(), holes: vec![] };
+            let reach = crate::route::affine::region_extent_along(&outline, Vec2::new(-d.y, d.x), 1e-9)
+                .map(|(lo, hi)| (lo + across(Vec2::ZERO), hi + across(Vec2::ZERO)))
+                .filter(|(lo, hi)| lo.is_finite() && hi.is_finite() && *lo < 0.0 && *hi > 0.0);
+            return Err(match reach {
+                // The side it reaches less far on is the part past the axis: moving the profile
+                // that far is the least that clears the axis.
+                Some((lo, hi)) => {
+                    let (past, near) = if -lo <= hi { (-lo, low.1) } else { (hi, high.1) };
+                    KernelError::ProfileCrossesAxis { past, near: [near.x, near.y] }
+                }
+                None => KernelError::Invalid("the profile crosses the revolve axis".into()),
+            });
         }
         // The side of the axis the profile is on: its point farthest from the axis, once its
         // corners are on it (the centroid of a sliver can lie on the other side).
@@ -1341,7 +1372,8 @@ fn loft_with_rails_by(sections: &[(Plane, Loop2)], joins: LoftJoins, rails: &[Ve
     let how = loft_how(shape)?;
     let rails = rails.iter().map(|r| loft_shape::rail_curve(r, sections.first().map(|(p, _)| p))).collect::<Result<Vec<_>>>()?;
     let fit = match fit {
-        RailFit::Scale => scx_make::RailFit::Scale,
+        // scx warps along three or more rails one way only, today's leaning one (#36339).
+        RailFit::Scale | RailFit::LeaningWarp => scx_make::RailFit::Scale,
         RailFit::Stretch => scx_make::RailFit::Stretch,
     };
     let made = crate::scx::with_cx(|cx| {
@@ -1361,6 +1393,46 @@ fn loft_with_rails_by(sections: &[(Plane, Loop2)], joins: LoftJoins, rails: &[Ve
     .map_err(|e| loft_error(e, sections.len()))?;
     let counts: Vec<usize> = sections.iter().map(|(_, l)| l.segs.len()).collect();
     loft_shape::loft_body(made, &counts)
+}
+
+/// A loft through the closed planar `sections`, in order, closing at `apex` past the last (main's
+/// `loft_sections_to_point`, #15860; `scx_make::loft::loft_to_point`): scx matches the sections as
+/// a plain loft's, `joins` as [`LoftJoins`] says (each drawn curve one wall). The first section is
+/// the base: its cap is the start cap and the walls are named after its segments.
+///
+/// # Errors
+/// As [`loft`], an apex in the base's plane or not past the last section, and unported for guide
+/// `rails` through more than one section (scx's railed loft to a point takes one).
+pub fn loft_sections_to_point(sections: &[(Plane, Loop2)], joins: &[bool], apex: Vec3, rails: &[Vec<Vec3>], fit: RailFit) -> Result<Body> {
+    let _span = solidcraft_profile::span("kernel", "loft_sections_to_point");
+    let (plane, base) = match sections {
+        [] => return Err(KernelError::Invalid("loft to a point: no section".into())),
+        [(plane, base)] => return crate::helix::loft_to_point_with_rails(plane, base, apex, rails, fit),
+        [(plane, base), ..] => (plane, base),
+    };
+    loft_sections_ok(sections)?;
+    if !apex.is_finite() {
+        return Err(KernelError::Invalid("loft to a point: bad section or apex".into()));
+    }
+    crate::helix::apex_above(plane, apex)?;
+    if !rails.is_empty() {
+        crate::sweeps::check_rail_count(rails.len())?;
+        return Err(crate::scx::gaps::unported(
+            crate::scx::gaps::Gap::RailedSectionsToPoint,
+            "guide rails on a loft through two or more profiles to a point: scx_make::loft::loft_rails_to_point takes one section",
+        )
+        .into());
+    }
+    let given = loft_sections(sections, joins.contains(&true).then_some(joins))?;
+    let end = scx_num::vector3d::Point3::new(apex.x, apex.y, apex.z);
+    let made = crate::scx::with_cx(|cx| scx_make::loft::loft_to_point(&given, end, scx_make::loft::LoftEnd::Free, cx)).map_err(|e| match &e {
+        scx_make::MakeError::Loft(scx_make::loft::LoftError::Refused(scx_make::loft::LoftRefusal::ApexNotAhead)) => {
+            KernelError::Invalid("loft to a point: the point must lie past the last section, on the side away from the section before it".into())
+        }
+        _ => loft_error(e, sections.len()),
+    })?;
+    // Named after the base's segments alone, as a loft of one profile to a point.
+    loft_shape::loft_body(made, &[base.segs.len()])
 }
 
 /// The end frames of the loft [`loft_with_rails_shaped`] builds through `sections` without rails

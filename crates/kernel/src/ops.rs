@@ -425,9 +425,30 @@ pub fn split_by_plane(body: &Body, plane: &solidcraft_values::Plane) -> Result<V
     let _span = solidcraft_profile::span("kernel", "split_by_plane");
     let mut out = Vec::new();
     for positive in [true, false] {
-        out.extend(half_space(body, plane, positive)?.0);
+        out.extend(half_space_part(body, plane, positive)?);
     }
     Ok(out)
+}
+
+/// [`half_space`]'s part without the tool box: a body whose box lies wholly on one side of the
+/// plane is answered without building it, after the same input checks and with the same identity
+/// history (main's `half_space_part`, #34365).
+pub fn half_space_part(body: &Body, plane: &solidcraft_values::Plane, positive: bool) -> Result<Option<Body>> {
+    let _span = solidcraft_profile::span("kernel", "half_space_part");
+    let plan = half_box_plan(body, plane, positive)?;
+    if let Some(on_kept_side) = wholly_on_one_side(body, plane, positive)? {
+        return if on_kept_side { wholly_kept(body).map(Some) } else { Ok(None) };
+    }
+    boolean(body, &plan.build()?.with_face_sources(None), BoolOp::Intersect)
+}
+
+/// `body`, all of it on the kept side of a plane: its history is the intersection's, over the
+/// body and the box, every face and edge the body's own, kept, and none of the box's (its own
+/// history describes the step that built it, not this one).
+fn wholly_kept(body: &Body) -> Result<Body> {
+    let mut kept = <crate::history::History as crate::history::BodyHistory>::identity(body);
+    kept.operands = 2;
+    body.clone().with_history_counts(kept, &[(body.face_count(), body.edge_count()), (0, 0)])
 }
 
 /// The part of a body on one side of a plane (`None` when nothing is there), and the tool it is
@@ -443,11 +464,7 @@ pub fn half_space(body: &Body, plane: &solidcraft_values::Plane, positive: bool)
         if !on_kept_side {
             return Ok((None, tool));
         }
-        // Its history is the intersection's, over the body and the box: every face and edge the body's own, kept,
-        // and none of the box's (its own history describes the step that built it, not this one).
-        let mut kept = <crate::history::History as crate::history::BodyHistory>::identity(body);
-        kept.operands = 2;
-        return Ok((Some(body.clone().with_history(kept, &[body, &tool])?), tool));
+        return Ok((Some(wholly_kept(body)?), tool));
     }
     // As any intersection ([`boolean`]): stopped by its watch, and what the body's faces stood
     // for (an imported face's identity, its split lines) carried onto the part (the tool's faces
@@ -467,9 +484,7 @@ pub fn half_space_body_sized(body: &Body, plane: &solidcraft_values::Plane, posi
         if !on_kept_side {
             return Ok((None, tool));
         }
-        let mut kept = <crate::history::History as crate::history::BodyHistory>::identity(body);
-        kept.operands = 2;
-        return Ok((Some(body.clone().with_history(kept, &[body, &tool])?), tool));
+        return Ok((Some(wholly_kept(body)?), tool));
     }
     Ok((boolean(body, &tool, BoolOp::Intersect)?, tool))
 }
@@ -561,6 +576,40 @@ fn wholly_on_one_side(body: &Body, plane: &solidcraft_values::Plane, positive: b
 
 /// A box covering everything of `body` on one side of a plane, its start cap in the plane.
 pub(crate) fn half_box(body: &Body, plane: &solidcraft_values::Plane, positive: bool) -> Result<Body> {
+    half_box_plan(body, plane, positive)?.build()
+}
+
+/// [`half_box`]'s extrusion, its inputs checked, not built yet.
+struct HalfBoxPlan {
+    plane: solidcraft_values::Plane,
+    square: solidcraft_values::Region2,
+    ends: (f64, f64),
+}
+
+#[cfg(test)]
+thread_local! {
+    static HALF_BOX_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// What `f` gives, and how many half boxes it built.
+#[cfg(test)]
+pub(crate) fn half_box_builds_during<R>(f: impl FnOnce() -> R) -> (R, usize) {
+    let before = HALF_BOX_BUILDS.with(std::cell::Cell::get);
+    let out = f();
+    (out, HALF_BOX_BUILDS.with(std::cell::Cell::get) - before)
+}
+
+impl HalfBoxPlan {
+    fn build(&self) -> Result<Body> {
+        #[cfg(test)]
+        HALF_BOX_BUILDS.with(|c| c.set(c.get() + 1));
+        crate::build::extrude(&self.plane, std::slice::from_ref(&self.square), self.ends.0, self.ends.1)?
+            .pop()
+            .ok_or_else(|| KernelError::Failed("half space".into()))
+    }
+}
+
+fn half_box_plan(body: &Body, plane: &solidcraft_values::Plane, positive: bool) -> Result<HalfBoxPlan> {
     body.require_brep("split")?;
     let bb = body.exact_bounds()?;
     let reach = (bb.diagonal() + plane.origin.dist(bb.center())) * 2.0 + body.size();
@@ -575,7 +624,9 @@ pub(crate) fn half_box(body: &Body, plane: &solidcraft_values::Plane, positive: 
         holes: vec![],
     };
     let (lo, hi) = if positive { (0.0, reach) } else { (-reach, 0.0) };
-    crate::build::extrude(plane, std::slice::from_ref(&sq), lo, hi)?.pop().ok_or_else(|| KernelError::Failed("half space".into()))
+    crate::build::check_extrude_inputs(plane, std::slice::from_ref(&sq), lo, hi)?;
+    crate::build::region_ok(&sq)?;
+    Ok(HalfBoxPlan { plane: *plane, square: sq, ends: (lo, hi) })
 }
 
 #[cfg(test)]

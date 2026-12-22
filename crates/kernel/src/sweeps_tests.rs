@@ -1893,3 +1893,64 @@ fn a_drafted_rounded_rectangle_a_hair_off_xy_has_cone_corners_and_shells() {
     assert_eq!(surface_kinds(&b), surface_kinds(&b_xy));
     close(volume(&b), volume(&b_xy), 1e-9, "holed housing");
 }
+
+/// (#34991 review) A loft through sections to a point places its rows by its drawn curves, not
+/// by how they are split. Three sections of an arch (a cubic closed by a line, at 1, 0.8 and 0.6
+/// of its size, 30 mm apart) lofted to the point (0, 5, 100), once with each arch one cubic and
+/// once split at a quarter into two pieces joined as the one curve they are drawn as, give one
+/// body: the same faces, volume, area and centroid.
+#[test]
+fn a_loft_to_a_point_places_its_rows_by_the_drawn_curves() {
+    let section = |k: usize, split: bool| {
+        let p = |x: f64, y: f64| Vec2::new(x, y) * (1.0 - 0.2 * k as f64);
+        let (p0, p1, p2, p3) = (p(20.0, 0.0), p(20.0, 30.0), p(-20.0, 30.0), p(-20.0, 0.0));
+        let cubic = Seg2::Cubic { p0, p1, p2, p3 };
+        let mut segs = if split { <[Seg2; 2]>::from(cubic.split_at(0.25)).to_vec() } else { vec![cubic] };
+        segs.push(Seg2::Line { a: p3, b: p0 });
+        (Plane::XY.offset(30.0 * k as f64), Loop2 { segs })
+    };
+    let loft = |split: bool| {
+        let sections: Vec<(Plane, Loop2)> = (0..3).map(|k| section(k, split)).collect();
+        let joins: Vec<bool> = if split { [false, true, false].repeat(3) } else { [false, false].repeat(3) };
+        crate::loft_sections_to_point(&sections, &joins, Vec3::new(0.0, 5.0, 100.0), &[], crate::RailFit::Scale).unwrap()
+    };
+    let (whole, split) = (loft(false), loft(true));
+    assert_eq!(whole.face_count(), 3, "the base, the arch's wall and the line's");
+    assert_eq!(whole.face_count(), split.face_count());
+    let (a, b) = (crate::measure(&whole).unwrap(), crate::measure(&split).unwrap());
+    assert!((a.volume - b.volume).abs() < 1e-9 * a.volume, "{} {}", a.volume, b.volume);
+    assert!((a.area - b.area).abs() < 1e-9 * a.area, "{} {}", a.area, b.area);
+    assert!(a.centroid.dist(b.centroid) < 1e-7, "{:?} against {:?}", a.centroid, b.centroid);
+}
+
+/// (#15860) Three squares of half side 10, 8 and 6 at z = 0, 10 and 20 lofted to the point
+/// (0, 0, 50): they and the point lie on one pyramid, whatever the skin does between them, so the
+/// solid holds each corner of the sections and the apex, in four walls and the base; the walls are
+/// named after the base's segments. A point under the last section, on the side of the ones
+/// before it, is refused.
+#[test]
+fn a_loft_through_three_squares_closes_at_a_point() {
+    let square = |k: usize| {
+        let h = 10.0 - 2.0 * k as f64;
+        let corners = [Vec2::new(-h, -h), Vec2::new(h, -h), Vec2::new(h, h), Vec2::new(-h, h)];
+        (Plane::XY.offset(10.0 * k as f64), Loop2::polygon(&corners))
+    };
+    let sections: Vec<(Plane, Loop2)> = (0..3).map(square).collect();
+    let loft = |z: f64| crate::loft_sections_to_point(&sections, &[], Vec3::new(0.0, 0.0, z), &[], crate::RailFit::Scale);
+    let body = loft(50.0).unwrap();
+    assert_eq!(body.face_count(), 5);
+    let volume = crate::measure(&body).unwrap().volume;
+    assert!((volume - 400.0 * 50.0 / 3.0).abs() < 1e-6 * volume, "{volume}");
+    let mut segments: Vec<usize> = body
+        .history()
+        .unwrap()
+        .faces
+        .iter()
+        .flat_map(|f| &f.origins)
+        .filter_map(|o| if let crate::history::FaceOrigin::Profile { segment } = o { Some(*segment) } else { None })
+        .collect();
+    segments.sort_unstable();
+    assert_eq!(segments, [0, 1, 2, 3]);
+    let e = loft(15.0).map(|b| b.face_count()).unwrap_err().to_string();
+    assert!(e.contains("the point must lie past the last section"), "{e}");
+}

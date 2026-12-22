@@ -559,11 +559,13 @@ pub use scx::ops::blend::CHAMFER_BUILT_AT;
 // The boolean with its operands' roles carried over (face sources, regularization protection,
 // split lines), its watch's cancel and its profiler span; it runs `route::boolean` inside.
 pub use bead::RunArc;
+pub use build::loft_sections_to_point;
 pub use ops::apart;
 pub use ops::behind_planes;
 pub use ops::boolean;
 pub use ops::half_space;
 pub use ops::half_space_body_sized;
+pub use ops::half_space_part;
 pub use ops::intersect_prism;
 pub use ops::join_apart;
 pub use ops::overlapping_piece_pairs;
@@ -1079,7 +1081,7 @@ pub use surfaces::sweep_sheet_whole_curves;
 pub use surfaces::sweep_sheet_with;
 pub use surfaces::thicken_opposite_sides;
 pub use surfaces::unstitch;
-pub use surfaces::{check_round_picks, rounded_parts};
+pub use surfaces::{check_round_picks, faces_crossed_from, rounded_parts};
 pub use surfaces::{sewn_along_whole_edges, sewn_seams};
 pub use sweep_path::RailFit;
 pub use sweep_path::SweepControl;
@@ -1160,6 +1162,11 @@ pub enum KernelError {
     /// far from the body. Callers word it for their command and the design's unit.
     #[error("the plane is out of range")]
     HalfSpaceOutOfRange,
+    /// A revolve's profile lies on both sides of the axis: it reaches `past` mm past it, on the
+    /// side it reaches less far, near the point `near` of the profile's plane. A caller that knows
+    /// the design's unit words it with [`crossing_words`] (main's #36303).
+    #[error("invalid input: {}", crossing_words_in_mm(*.past, *.near))]
+    ProfileCrossesAxis { past: f64, near: [f64; 2] },
     #[error("the operation failed: {0}")]
     Failed(String),
     /// The contact query could not prove whether the bodies meet. Carries the query's bounds in
@@ -1266,6 +1273,22 @@ pub fn strip_words(section: usize, curve: usize, column: bool) -> String {
         format!("curve {} of sections {} and {}", curve.saturating_add(1), section.saturating_add(1), section.saturating_add(2))
     };
     format!("not supported yet: a loft strip with no area: {which} lies on one straight line")
+}
+
+/// The words of [`KernelError::ProfileCrossesAxis`] after "invalid input: ", each length written by
+/// `show`: a length in mm as its number and its unit. A distance too small to show in six decimals
+/// of a millimetre is said to be under the least one that does, not 0.
+pub fn crossing_words(past: f64, near: [f64; 2], show: &dyn Fn(f64) -> (String, String)) -> String {
+    const LEAST: f64 = 1e-6;
+    let (under, shown) = if past < LEAST { ("under ", LEAST) } else { ("", past) };
+    let (length, unit) = show(shown);
+    let [x, y] = near.map(|v| show(if v.abs() < LEAST / 2.0 { 0.0 } else { v }).0);
+    format!("the profile crosses the revolve axis: it reaches {under}{length} {unit} past it, near ({x}, {y})")
+}
+
+/// [`crossing_words`] in millimetres.
+fn crossing_words_in_mm(past: f64, near: [f64; 2]) -> String {
+    crossing_words(past, near, &|v| (blend::trimmed_mm(v), "mm".to_string()))
 }
 
 pub type Result<T> = std::result::Result<T, KernelError>;

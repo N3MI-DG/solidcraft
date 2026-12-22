@@ -280,7 +280,7 @@ pub(crate) fn path_frame(options: &solidcraft_kernel_api::SweepOptions) -> Resul
             ));
         }
         let fit = match options.rail_fit {
-            solidcraft_kernel_api::RailFit::Scale => scx_make::RailFit::Scale,
+            solidcraft_kernel_api::RailFit::Scale | solidcraft_kernel_api::RailFit::LeaningWarp => scx_make::RailFit::Scale,
             solidcraft_kernel_api::RailFit::Stretch => scx_make::RailFit::Stretch,
         };
         return Ok(scx_make::PathFrame::Railed { rails, fit });
@@ -596,7 +596,7 @@ fn loft_rails(rails: &[Vec<solidcraft_kernel_api::Vec3>], first: &Plane) -> Resu
 
 fn rail_fit(fit: solidcraft_kernel_api::RailFit) -> scx_make::RailFit {
     match fit {
-        solidcraft_kernel_api::RailFit::Scale => scx_make::RailFit::Scale,
+        solidcraft_kernel_api::RailFit::Scale | solidcraft_kernel_api::RailFit::LeaningWarp => scx_make::RailFit::Scale,
         solidcraft_kernel_api::RailFit::Stretch => scx_make::RailFit::Stretch,
     }
 }

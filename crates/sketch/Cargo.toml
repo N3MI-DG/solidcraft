@@ -31,17 +31,17 @@ scx-profile = { workspace = true }
 serde_json = { workspace = true }
 serde_with = { workspace = true }
 solidcraft-kernel = { workspace = true }
-harfrust = "0.12"
+harfrust = { workspace = true }
 solidcraft-geom = { workspace = true }
 serde = { workspace = true }
 sha2 = { workspace = true }
 thiserror = { workspace = true }
 ttf-parser = { workspace = true }
-unicode-bidi = "0.3"
+unicode-bidi = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 # Installed font files outside the standard folders (MIT; already in Cargo.lock).
-winreg = "0.56"
+winreg = { workspace = true }
 
 [dev-dependencies]
 solidcraft-testkit = { workspace = true }
