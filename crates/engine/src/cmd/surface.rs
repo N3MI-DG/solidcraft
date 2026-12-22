@@ -8299,6 +8299,114 @@ mod tests {
         assert!((bb.max.z).abs() < 1e-9, "the wall's lower half: {bb:?}");
     }
 
+    /// The floor z = 0, x and y -3…3, and the patch z = `rise` x (1 + y / 40), x and y -20…20, ruled
+    /// between its two straight sides.
+    fn floor_and_patch(rise: f64) -> Session {
+        let mut s = Session::default();
+        sheet(&mut s, "XY", "Floor", [-3.0, -3.0], [3.0, 3.0]);
+        for (name, y) in [("Low", -20.0), ("High", 20.0)] {
+            let z = 20.0 * rise * (1.0 + y / 40.0);
+            run(&mut s, "sketch.create", json!({"plane": {"origin": [0, y, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}, "name": name}));
+            run(&mut s, "sketch.line", json!({"sketch": name, "points": [[-20.0, -z], [20.0, z]]}));
+            run(&mut s, "sketch.finish", json!({}));
+        }
+        let sections = json!([{"sketch": "Low", "curves": ["l1"]}, {"sketch": "High", "curves": ["l1"]}]);
+        run(&mut s, "surface.loft", json!({"sections": sections, "body_name": "Patch"}));
+        s
+    }
+
+    /// Decision 110: a trim whose kept part hangs on a side that was read at places along the cut and
+    /// not proved says so on the feature, once, naming the surface, with its places. The patch
+    /// crosses the floor along x = 0 at under a thousandth of a radian: half is kept, 18. The warning is there after a rebuild, an undo and redo, and a save and reopen
+    /// (then in its words, until it is evaluated). "Certify geometry" on never takes the
+    /// result made with it off: the trim is refused with its place, and telling nothing. So is it
+    /// with it off, where the feature fails after the trim.
+    #[test]
+    fn a_trim_by_a_side_that_is_not_proved_says_so() {
+        use solidcraft_doc::kernel::FeatureNote;
+        let trim = json!({"body": "Floor", "keep": [1, 1, 0], "with": "Patch", "keep_with": [10, 10, 0.00625]});
+        solidcraft_kernel::rigor::following_designs(|| {
+            let mut s = floor_and_patch(5e-4);
+            assert!(!s.doc.certify_geometry, "a new design: off");
+            let reply = run(&mut s, "surface.trim", trim.clone());
+            assert!((area(&s, "Floor") - 18.0).abs() < 0.2, "{}", area(&s, "Floor"));
+            let id = s.doc.features.last().unwrap().id;
+            let words = reply["warning"].as_str().unwrap_or_default().to_owned();
+            assert!(words.contains("Which part of Floor to keep was decided by checking a few places"), "{reply}");
+            let told = |s: &Session| {
+                let r = s.model.result(id).unwrap();
+                assert_eq!(r.warning.as_deref(), Some(words.as_str()));
+                let notes = r.typed_notes.as_deref().unwrap();
+                let near = match &notes[0] {
+                    FeatureNote::TrimSideUnproved { body, near, necks } if necks.is_empty() && body == "Floor" => near.clone(),
+                    n => panic!("{n:?}"),
+                };
+                assert!(!near.is_empty() && near.iter().all(|p| p.x.abs() < 0.03 && p.y.abs() < 3.0 && p.z.abs() < 1e-5), "{near:?}");
+                let st = s.model.state();
+                let at = solidcraft_doc::failure_location::in_world(&s.doc, &st, r).unwrap();
+                let places: Vec<_> = at.places().collect();
+                assert!(places.len() >= near.len() && places.iter().all(|p| p.point.is_some() && !p.edge.as_ref().unwrap().is_shapeless()), "{at:?}");
+            };
+            told(&s);
+            run(&mut s, "edit.undo", json!({}));
+            run(&mut s, "edit.redo", json!({}));
+            told(&s);
+            told(&Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap()));
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("patch.sc");
+            run(&mut s, "file.save", json!({"path": path}));
+            let mut again = Session::default();
+            run(&mut again, "doc.open", json!({"path": path}));
+            assert_eq!(again.model.result(id).unwrap().warning.as_deref(), Some(words.as_str()));
+
+            // The result made with the setting off is not taken for a certified one, nor the reverse.
+            for (s, evaluated) in [(&mut s, true), (&mut again, false)] {
+                let _ = s.execute("document.certify_geometry", &json!({"on": true}));
+                let r = s.model.result(id).unwrap();
+                let e = r.error.clone().unwrap_or_default();
+                assert!(e.contains("could not be proved between them") && r.location.is_some(), "{e}");
+                assert!(r.typed_notes.is_none() && r.warning.is_none(), "{:?}", r.warning);
+                run(s, "document.certify_geometry", json!({"on": false}));
+                // The one opened takes what was saved again, with the words alone (decision 95).
+                assert_eq!(s.model.result(id).unwrap().warning.as_deref(), Some(words.as_str()));
+                if evaluated {
+                    told(s);
+                }
+            }
+
+            // The floor is cut by the patch, then falls short of the third sheet: refused, and what
+            // the first cut read is not told.
+            let mut s = floor_and_patch(5e-4);
+            let away = json!({"origin": [50, 0, 0], "x_dir": [0, 1, 0], "y_dir": [0, 0, 1]});
+            run(&mut s, "sketch.create", json!({"plane": away, "name": "Away"}));
+            run(&mut s, "sketch.rectangle.two_point", json!({"p0": [-1, -1], "p1": [1, 1]}));
+            run(&mut s, "sketch.finish", json!({}));
+            run(&mut s, "surface.patch", json!({"sketch": "Away", "body_name": "Beside"}));
+            let three = json!({"body": "Floor", "keep": [1, 1, 0], "with": ["Patch", "Beside"], "keep_with": [[10, 10, 0.00625], [50, 0, 0.5]]});
+            let e = s.execute("surface.trim", &three).unwrap_err().to_string();
+            assert!(e.contains("does not reach") && !e.contains("Which part of"), "{e}");
+            assert!(solidcraft_doc::kernel::take_feature_notes().is_empty());
+        });
+    }
+
+    /// An ordinary trim says nothing with "Certify geometry" off: by a plane, and by the patch where
+    /// it meets the sheet at an angle all along.
+    #[test]
+    fn an_ordinary_trim_gives_no_warning() {
+        solidcraft_kernel::rigor::following_designs(|| {
+            let mut s = Session::default();
+            sheet(&mut s, "XY", "Floor", [-10.0, 0.0], [10.0, 10.0]);
+            sheet(&mut s, "YZ", "Wall", [0.0, -10.0], [10.0, 10.0]);
+            let reply = run(&mut s, "surface.trim", json!({"body": "Floor", "keep": [5, 5, 0], "with": "Wall", "keep_with": [0, 5, 5]}));
+            assert!(reply.get("warning").is_none_or(Value::is_null), "{reply}");
+            let mut s = floor_and_patch(0.25);
+            sheet(&mut s, "YZ", "Upright", [2.0, -10.0], [6.0, 10.0]);
+            let reply = run(&mut s, "surface.trim", json!({"body": "Upright", "keep": [0, 4, 5], "with": "Patch", "keep_with": [10, 4, 2.75]}));
+            assert!(reply.get("warning").is_none_or(Value::is_null), "{reply}");
+            assert!((area(&s, "Upright") - 40.0).abs() < 1e-6, "{}", area(&s, "Upright"));
+        });
+    }
+
     /// #34049: three 40 × 40 sheets centred on the origin, in z = 0, x = 0 and y = 0, trimmed by
     /// one another in one feature, each keeping its quarter in the +x, +y, +z corner: three
     /// 20 × 20 faces, 1200 in area. Stitched, they are one sheet (each face's 4 edges, the three
@@ -9756,15 +9864,15 @@ mod tests {
         run(&mut s, "surface.patch", json!({"edges": [[25, 0, 10], [30, 5, 10], [25, 10, 10], [20, 5, 10]], "body": "Cup", "body_name": "Lid"}));
         assert!(s.world_state().unwrap().body("Lid").unwrap().body.is_surface());
         // A rim that is not planar: a box with its top cut away by a sideways cylinder.
-        run(&mut s, "solid.box", json!({"length": 28, "width": 28, "height": 20, "corner": [-14, -14, 0], "body_name": "Saddle"}));
+        run(&mut s, "solid.box", json!({"length": 28, "width": 28, "height": 20, "corner": [-14, -14, 0], "body_name": "Patch"}));
         run(
             &mut s,
             "solid.cylinder",
-            json!({"radius": 40, "height": 120, "base": [0, -60, 50], "axis": "Y", "operation": "cut", "targets": ["Saddle"]}),
+            json!({"radius": 40, "height": 120, "base": [0, -60, 50], "axis": "Y", "operation": "cut", "targets": ["Patch"]}),
         );
         let z = |x: f64| 50.0 - (1600.0 - x * x).sqrt();
         let rim = json!([[14, 0, z(14.0)], [0, 14, z(0.0)], [-14, 0, z(-14.0)], [0, -14, z(0.0)]]);
-        run(&mut s, "surface.patch", json!({"edges": rim, "body": "Saddle", "body_name": "Cover"}));
+        run(&mut s, "surface.patch", json!({"edges": rim, "body": "Patch", "body_name": "Cover"}));
         let st = s.world_state().unwrap();
         let cover = &st.body("Cover").unwrap().body;
         assert!(cover.is_surface() && cover.face_count() == 1);
@@ -10307,15 +10415,15 @@ mod tests {
     /// (not planar), with `crown` when given.
     fn saddle_cover(crown: Option<f64>) -> (Session, Value) {
         let mut s = Session::default();
-        run(&mut s, "solid.box", json!({"length": 28, "width": 28, "height": 20, "corner": [-14, -14, 0], "body_name": "Saddle"}));
+        run(&mut s, "solid.box", json!({"length": 28, "width": 28, "height": 20, "corner": [-14, -14, 0], "body_name": "Patch"}));
         run(
             &mut s,
             "solid.cylinder",
-            json!({"radius": 40, "height": 120, "base": [0, -60, 50], "axis": "Y", "operation": "cut", "targets": ["Saddle"]}),
+            json!({"radius": 40, "height": 120, "base": [0, -60, 50], "axis": "Y", "operation": "cut", "targets": ["Patch"]}),
         );
         let z = |x: f64| 50.0 - (1600.0 - x * x).sqrt();
         let rim = json!([[14, 0, z(14.0)], [0, 14, z(0.0)], [-14, 0, z(-14.0)], [0, -14, z(0.0)]]);
-        let mut p = json!({"edges": rim, "body": "Saddle", "body_name": "Cover"});
+        let mut p = json!({"edges": rim, "body": "Patch", "body_name": "Cover"});
         if let Some(c) = crown {
             p["crown"] = json!(c);
         }
@@ -10345,7 +10453,7 @@ mod tests {
         let zero_area = solidcraft_kernel::measure(&zero.world_state().unwrap().body("Cover").unwrap().body).unwrap().area;
         assert_eq!(zero_area, solidcraft_kernel::measure(&plain_cover).unwrap().area, "crown 0 is the plain patch");
         let sealed = |mut s: Session| {
-            run(&mut s, "surface.stitch", json!({"bodies": ["Saddle", "Cover"], "body_name": "Sealed"}));
+            run(&mut s, "surface.stitch", json!({"bodies": ["Patch", "Cover"], "body_name": "Sealed"}));
             s
         };
         let (sealed_plain, sealed_small, sealed_big) = (sealed(plain), sealed(small), sealed(big));
@@ -10665,16 +10773,16 @@ mod tests {
     #[test]
     fn fairing_a_b_spline_face_keeps_its_edges_and_reports_its_energy() {
         let mut s = Session::default();
-        run(&mut s, "solid.box", json!({"length": 28, "width": 28, "height": 20, "corner": [-14, -14, 0], "body_name": "Saddle"}));
+        run(&mut s, "solid.box", json!({"length": 28, "width": 28, "height": 20, "corner": [-14, -14, 0], "body_name": "Patch"}));
         run(
             &mut s,
             "solid.cylinder",
-            json!({"radius": 40, "height": 120, "base": [0, -60, 50], "axis": "Y", "operation": "cut", "targets": ["Saddle"]}),
+            json!({"radius": 40, "height": 120, "base": [0, -60, 50], "axis": "Y", "operation": "cut", "targets": ["Patch"]}),
         );
         let z = |x: f64| 50.0 - (1600.0 - x * x).sqrt();
         let rim = json!([[14, 0, z(14.0)], [0, 14, z(0.0)], [-14, 0, z(-14.0)], [0, -14, z(0.0)]]);
         // The rim is not planar, so its patch is a fitted B-spline face.
-        run(&mut s, "surface.patch", json!({"edges": rim, "body": "Saddle", "body_name": "Shell"}));
+        run(&mut s, "surface.patch", json!({"edges": rim, "body": "Patch", "body_name": "Shell"}));
         let st = s.world_state().unwrap();
         assert!(st.body("Shell").unwrap().body.is_surface(), "a patch on a rim is a sheet");
         let before: Vec<solidcraft_values::Vec3> = st.body("Shell").unwrap().body.edges(0.1).unwrap().iter().flat_map(|e| e.points.clone()).collect();
