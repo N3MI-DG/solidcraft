@@ -13,9 +13,11 @@ use solidcraft_geom::prelude::*;
 use solidcraft_values::{Plane, Seg2, Vec3};
 
 use crate::body::Body;
+use crate::failure::location::{Placed, Site, place};
 use crate::scx::{made, with_cx};
 use crate::splitface::{Held, Reach as SideReach, SplitTool, ToolSide, zone_of};
 use crate::surface_extend::{ExtendLimit, ExtendMode, ExtendOptions};
+use crate::text::point_text;
 use crate::{KernelError, Result};
 
 /// How far past the other surface a piece must go to be across it (mm): scx's default zone, the
@@ -651,8 +653,7 @@ fn keep_cut(x: &Body, cut: &Parted, tool: &SplitTool, keep: TrimKeep) -> Result<
                 return Err(cut.untold(&all)?);
             }
             let refused = |why: &str| {
-                let at = crate::splitface::place_of(p);
-                KernelError::Failed(format!("trim: which side of the other surface {at} is on can't be told: {why}"))
+                KernelError::Failed(format!("trim: which side of the other surface {} is on can't be told: {why}", point_text(p))).at(Site::point(p))
             };
             let side = ToolSide::of(tool, x)?;
             let there = side.at(p);
@@ -834,10 +835,11 @@ impl Parted {
                 && let Some(e) = brep.edge(*id)
                 && known.get(id).map_or_else(|| side.holds_edge(e), |h| Ok(*h))? == Held::Off
             {
-                let at = edge_middle(e).map_or_else(String::new, |p| format!(" at {}", crate::splitface::place_of(p)));
+                let (at, site) = edge_middle(e).map_or_else(Default::default, |p| place(format!(" at {}", point_text(p)), Site::point(p)));
                 return Err(KernelError::Failed(format!(
                     "trim: the faces that meet{at} lie on both sides of the other surface, but it does not cut them"
-                )));
+                ))
+                .at(site));
             }
         }
         let joins = meets.iter().map(|(id, _, p)| ((*id, *p), Join::of(sides.get(p[0]), sides.get(p[1])))).collect();
@@ -974,20 +976,21 @@ impl Parted {
         if self.regions(false)?.1 > whole {
             return Ok(true);
         }
-        let place = |j: Join| -> Result<Option<String>> {
+        let found = |j: Join| -> Result<Option<(String, Placed)>> {
             let Some(((id, _), _)) = self.joins.iter().find(|(_, k)| **k == j) else { return Ok(None) };
             let at = self.split.scx()?.edge(*id).and_then(edge_middle);
-            Ok(Some(at.map_or_else(|| "an edge of it".into(), crate::splitface::place_of)))
+            Ok(Some(at.map_or_else(|| ("an edge of it".into(), Placed::default()), |p| place(point_text(p), Site::point(p)))))
         };
         if self.regions(true)?.1 > whole
-            && let Some(at) = place(Join::Unsure)?
+            && let Some((at, site)) = found(Join::Unsure)?
         {
-            return Err(KernelError::Failed(format!("trim: whether the other surface crosses this one at {at} can't be told: {}", self.why)));
+            return Err(KernelError::Failed(format!("trim: whether the other surface crosses this one at {at} can't be told: {}", self.why)).at(site));
         }
-        if let Some(at) = place(Join::Parts)? {
+        if let Some((at, site)) = found(Join::Parts)? {
             return Err(KernelError::Invalid(format!(
                 "the other surface cuts this one at {at} but does not part it: the two sides hang together round the other one's end"
-            )));
+            ))
+            .at(site));
         }
         Ok(false)
     }
@@ -1021,13 +1024,13 @@ impl Parted {
         let at = |f: usize| inner.get(f).copied().flatten().map_or([f64::INFINITY; 3], |p| [p.x, p.y, p.z]);
         let order = |a: &usize, b: &usize| at(*a).iter().zip(at(*b)).map(|(a, b)| a.total_cmp(&b)).find(|o| o.is_ne()).unwrap_or(a.cmp(b));
         let face = which.iter().enumerate().filter_map(|(f, w)| w.then_some(f)).min_by(order).unwrap_or(0);
-        let piece = piece_at(&inner, face);
+        let (piece, site) = piece_at(&inner, face);
         let why = match self.sides.get(face) {
             Some(PieceSide::Both) => "it passes round the other one's end",
             Some(PieceSide::Apart) => "the other surface ends, and does not cut that part of this one",
             _ => self.why,
         };
-        Ok(KernelError::Failed(format!("trim: which side of the other surface {piece} is on can't be told: {why}")))
+        Ok(KernelError::Failed(format!("trim: which side of the other surface {piece} is on can't be told: {why}")).at(site))
     }
 }
 
@@ -1130,9 +1133,12 @@ fn made_by_the_cut(history: Option<&crate::history::History>, k: usize) -> bool 
     history.and_then(|h| h.edges.get(k)).is_some_and(|p| !p.origins.iter().any(|o| matches!(o, crate::history::EdgeOrigin::Edge { .. })))
 }
 
-/// Piece `face` in a failure's words.
-fn piece_at(inner: &[Option<Vec3>], face: usize) -> String {
-    inner.get(face).copied().flatten().map_or_else(|| "a piece of the surface".into(), |p| format!("the piece at {}", crate::splitface::place_of(p)))
+/// Piece `face` in a failure's words, and its place.
+fn piece_at(inner: &[Option<Vec3>], face: usize) -> (String, Placed) {
+    match inner.get(face).copied().flatten() {
+        Some(p) => place(format!("the piece at {}", point_text(p)), Site::point(p)),
+        None => ("a piece of the surface".into(), Placed::default()),
+    }
 }
 
 /// For each point, the face of `body` nearest it, by each face's exact closest point. A point as
@@ -2789,7 +2795,7 @@ mod tests {
                     (Ok(Meet::Cut(b)), None) => assert!(is(&b, half) || is(&b, more), "{d}: {}", area(&b)),
                     (Ok(Meet::Cut(b)), Some(on)) => assert!(is(&b, if on { half } else { more }), "{d}: {}", area(&b)),
                     (Ok(_), _) => panic!("{d}: not cut"),
-                    (Err(e), None) => assert!(e.to_string().contains("can't be told") && e.to_string().contains("(0.0000"), "{d}: {e}"),
+                    (Err(e), None) => assert!(e.to_string().contains("can't be told") && e.to_string().contains("at ("), "{d}: {e}"),
                     (Err(e), _) => panic!("{d}: {e}"),
                 }
             }
@@ -2891,7 +2897,7 @@ mod tests {
                 &mut wrong,
             );
             match meet(&x, &tool, true, TrimKeep::Side(far), "first") {
-                Err(e) if e.to_string().contains("can't be told") && e.to_string().contains("(2.000000, 0.000000, ") => {}
+                Err(e) if e.to_string().contains("can't be told") && e.to_string().contains("(2, 0, ") => {}
                 Err(e) => wrong.push(format!("side at {far:?}: {e}")),
                 Ok(Meet::Cut(kept)) => wrong.push(format!("side at {far:?}: {} kept", area(&kept))),
                 Ok(_) => wrong.push(format!("side at {far:?}: not cut")),
@@ -2956,7 +2962,7 @@ mod tests {
         let closed = sheet(&[(0.5, -1.0), (0.5, 1.0), (2.0, 1.0), (2.0, -1.0), (0.5, -1.0)]);
         for keep in [TrimKeep::Side(Vec3::new(0.5, 0.0, 0.5)), TrimKeep::Regions(&[Vec3::new(0.5, 0.0, 0.5)])] {
             let e = refusal(&closed, keep);
-            assert!(e.contains("(0.500000, 0.000000, 0.000000)") && e.contains("hang together round"), "{e}");
+            assert!(e.contains("(0.5, 0, 0)") && e.contains("hang together round"), "{e}");
         }
     }
 
@@ -2988,7 +2994,11 @@ mod tests {
             assert!(wrong.is_empty(), "{wrong:#?}");
             for p in [above[0], over[0], Vec3::new(0.5, 0.0, -0.5)] {
                 match meet(&x, &tool, true, TrimKeep::Side(p), "first") {
-                    Err(e) => said.push(e.to_string()),
+                    Err(e) => {
+                        let at = e.location().and_then(|l| l.point).unwrap();
+                        assert!((0.6..1.0).contains(&at[1]), "{at:?}");
+                        said.push(e.to_string());
+                    }
                     Ok(Meet::Cut(kept)) => panic!("{p:?}: {} kept", area(&kept)),
                     Ok(_) => panic!("{p:?}: not cut"),
                 }
@@ -3013,7 +3023,7 @@ mod tests {
             Ok(Meet::Cut(kept)) => panic!("{} kept", area(&kept)),
             Ok(_) => panic!("not cut"),
         };
-        assert!(e.contains("(0.000000, 0.000000, -4.000000) is on can't be told"), "{e}");
+        assert!(e.contains("(0, 0, -4) is on can't be told"), "{e}");
     }
 
     /// The side a face leaves a cut on is read along the face itself. The sheet on the x, z polyline
@@ -3141,8 +3151,10 @@ mod tests {
         let two = stitch(&[&near, &far], 1e-6).unwrap();
         let part = crate::split_faces(&two, &[0], &tool).unwrap();
         assert_eq!(part.face_count(), 3);
-        let e = crate::splitface::cut_is_whole(&part, &tool).unwrap_err().to_string();
-        assert!(e.contains("still crosses the part at (") && e.contains(", 5."), "{e}");
+        let e = crate::splitface::cut_is_whole(&part, &tool).unwrap_err();
+        let at = e.location().and_then(|l| l.point).unwrap();
+        assert!((5.0..6.0).contains(&at[1]), "{at:?}");
+        assert!(e.to_string().contains("still crosses the part at ("), "{e}");
         let both = crate::split_faces(&two, &[0, 1], &tool).unwrap();
         crate::splitface::cut_is_whole(&both, &tool).unwrap();
     }
