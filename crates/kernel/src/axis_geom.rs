@@ -5,6 +5,8 @@
 //!
 //! Main's cad-geom `axis_geom`, operation for operation, but for the ray's nearest point, which is
 //! scx's.
+//!
+//! Adapter code until scx has these (row PF6687); then the calls go to scx's.
 
 use std::f64::consts::{PI, TAU};
 

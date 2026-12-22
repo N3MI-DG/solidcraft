@@ -49,7 +49,7 @@ pub fn swept_volume(b: &Body, motion: &SolidMotion) -> Result<Body> {
     Ok(Body::of_scx(ScxBody::hold(swept.body)))
 }
 
-/// The swept volume of `b` carried along `path` without turning (#33511). A path that runs on in
+/// The swept volume of `b` carried along `path` without turning (#33511, scx row PF6722). A path that runs on in
 /// one straight line, one way, is a slide, built exactly ([`swept_volume`]). Any other path is
 /// unported: main carries a ball or an upright solid of revolution along it only once the path is
 /// certified to bend no tighter than the body and to come back nowhere within its size, and scx

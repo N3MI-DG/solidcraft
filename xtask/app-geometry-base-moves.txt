@@ -9,13 +9,13 @@ base f62eda55cc
 previous 4d7a4c9302
 main 4ea5c83307
 crates/kernel/src/axis_geom.rs:axis_line_nearest_ray c26 main's cad-geom vec_geom (#34811 3D Line axis snap), the nearest point by scx_algo line_line_closest_point; the end-on test is the tool's
-crates/kernel/src/axis_geom.rs:cone_radius_within c26 copy of main's cad-geom axis_geom (#34426 contact outlines: a cone's widest in a box); scx has no such query; row to ask
-crates/kernel/src/axis_geom.rs:direction_in_plane c26 copy of main's cad-geom axis_geom (#34426 contact outlines: an axis seen in a plane); a dir_to_local made unit; row to ask
-crates/kernel/src/axis_geom.rs:is_square_to c26 copy of main's cad-geom axis_geom (#34426 contact outlines: a cosine within a slack); scx_num are_parallel grades an angle of parallel directions only; row to ask
-crates/kernel/src/axis_geom.rs:points_to_axis c26 copy of main's cad-geom axis_geom (#34426: a hole's wall from a boss's); scx_bodyq material_toward_axis is the near match, without the slack and with an on-axis refusal; row to ask
-crates/kernel/src/axis_geom.rs:span_along_axis c26 copy of main's cad-geom axis_geom (#34426: a wall's points along its axis); scx's Extent3d::span_along takes a box, not points; row to ask
-crates/kernel/src/axis_geom.rs:winding_turn c26 copy of main's cad-geom axis_geom (#34426: whether a wall's rim closes round its axis); scx's turn_about_axis proves a NURBS curve's sign, not a run of points' angle; row to ask
+crates/kernel/src/axis_geom.rs:cone_radius_within c26 copy of main's cad-geom axis_geom (#34426 contact outlines: a cone's widest in a box); scx has no such query; row PF6687
+crates/kernel/src/axis_geom.rs:direction_in_plane c26 copy of main's cad-geom axis_geom (#34426 contact outlines: an axis seen in a plane); a dir_to_local made unit; row PF6687
+crates/kernel/src/axis_geom.rs:is_square_to c26 copy of main's cad-geom axis_geom (#34426 contact outlines: a cosine within a slack); scx_num are_parallel grades an angle of parallel directions only; row PF6687
+crates/kernel/src/axis_geom.rs:points_to_axis c26 copy of main's cad-geom axis_geom (#34426: a hole's wall from a boss's); scx_bodyq material_toward_axis is the near match, without the slack and with an on-axis refusal; row PF6687
+crates/kernel/src/axis_geom.rs:span_along_axis c26 copy of main's cad-geom axis_geom (#34426: a wall's points along its axis); scx's Extent3d::span_along takes a box, not points; row PF6687
+crates/kernel/src/axis_geom.rs:winding_turn c26 copy of main's cad-geom axis_geom (#34426: whether a wall's rim closes round its axis); scx's turn_about_axis proves a NURBS curve's sign, not a run of points' angle; row PF6687
 crates/kernel/src/box_pose.rs:aabb_straddles_plane c26 main's cad-geom affine (#33332 Conjure), answered by scx_num Extent3d::span_along
-crates/kernel/src/box_pose.rs:canonical_pose_matrix c26 copy of main's cad-geom affine (#33332 Conjure: a box's longest side along x); scx has no such pose; row to ask
+crates/kernel/src/box_pose.rs:canonical_pose_matrix c26 copy of main's cad-geom affine (#33332 Conjure: a box's longest side along x); scx has no such pose; row PF6687
 crates/kernel/src/point_path.rs:projection_folds c26 main's projection_folds (#36278) on scx_curve property_zeros; the test that the whole tangent runs along the view is the adapter's
-crates/kernel/src/swept_volume.rs:straight_run c26 whether a Solid Sweep path is one straight run (#33511), then scx's slide; goes when scx sweeps a body along a path (row to ask)
+crates/kernel/src/swept_volume.rs:straight_run c26 whether a Solid Sweep path is one straight run (#33511), then scx's slide; goes when scx sweeps a body along a path (row PF6722)

@@ -1,5 +1,7 @@
 //! A body's bounding box against a plane and in its canonical pose: what the agent tools read of a
 //! body without its geometry (#33332).
+//!
+//! [`canonical_pose_matrix`] is main's cad-geom copy, here until scx has it (row PF6687).
 
 use solidcraft_math::vec_geom::Vec3Geom;
 use solidcraft_values::Vec3;
