@@ -3230,7 +3230,6 @@ fn a_ring_projected_onto_a_drum_saved_by_0_69_0_stays_a_ring() {
 /// curve on the sphere's top from x = -15 to 15.
 #[test]
 fn project_to_surface_lands_a_fitted_spline_across_a_sphere() {
-    use solidcraft_kernel::api::eval::CurveEval as _;
     let mut s = Session::default();
     run(&mut s, "solid.sphere", json!({"center": [0, 0, 0], "radius": 20}));
     run(&mut s, "sketch.create", json!({"plane": "XY", "offset": 50}));
@@ -3253,9 +3252,12 @@ fn project_to_surface_lands_a_fitted_spline_across_a_sphere() {
     for w in &sk.wires {
         assert!(!w.exact.is_empty(), "{}", w.id);
         for c in &w.exact {
-            let eval = solidcraft_kernel::record_curve(&c.curve).unwrap();
+            // Test change (port, c26): main evaluates the piece through solidcore's record curve;
+            // the port's piece is scx's curve, evaluated at the same parameters.
+            let (curve, [a, b]) = c.to_scx().unwrap();
             for k in 0..=64 {
-                let p = eval.point(c.interval[0] + (c.interval[1] - c.interval[0]) * f64::from(k) / 64.0).unwrap();
+                let p = curve.point(a + (b - a) * f64::from(k) / 64.0);
+                let p = solidcraft_values::Vec3::new(p.x, p.y, p.z);
                 assert!((p.len() - 20.0).abs() < tol && p.z > low - tol, "{}: {p:?}", w.id);
                 (least, most) = (least.min(p.x), most.max(p.x));
             }

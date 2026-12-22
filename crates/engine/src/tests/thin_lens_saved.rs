@@ -29,5 +29,5 @@ fn a_thin_lens_union_refused_by_0_69_0_builds_on_open() {
     assert!((now - (2.0 * ball - lens)).abs() < 1e-9 * ball, "{now} vs {}", 2.0 * ball - lens);
     let state = opened.model.state();
     let b = state.body("Ball").unwrap();
-    assert!(b.body.is_manifold_solid().unwrap_or(false), "one closed solid");
+    assert!(b.body.view().unwrap().is_manifold_solid(), "one closed solid");
 }

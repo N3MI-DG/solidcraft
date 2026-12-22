@@ -1,25 +1,15 @@
 //! A body's bounding box against a plane and in its canonical pose: what the agent tools read of a
 //! body without its geometry (#33332).
 
+use solidcraft_math::vec_geom::Vec3Geom;
 use solidcraft_values::Vec3;
 
 /// Whether the axis-aligned bounding box `min..=max` straddles or touches the plane through
-/// `origin` with normal `normal` (within `tol` along `normal`).
+/// `origin` with normal `normal` (within `tol` along `normal`); `false` for numbers that are not
+/// finite. scx's `Extent3d::span_along`.
 #[must_use]
 pub fn aabb_straddles_plane(min: [f64; 3], max: [f64; 3], origin: [f64; 3], normal: [f64; 3], tol: f64) -> bool {
-    let (from, normal) = (Vec3::from(origin), Vec3::from(normal));
-    let ([x0, y0, z0], [x1, y1, z1]) = (min, max);
-    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-    for x in [x0, x1] {
-        for y in [y0, y1] {
-            for z in [z0, z1] {
-                let d = (Vec3::new(x, y, z) - from).dot(normal);
-                lo = lo.min(d);
-                hi = hi.max(d);
-            }
-        }
-    }
-    lo <= tol && hi >= -tol
+    crate::affine::span_along(min, max, origin, normal).is_ok_and(|[lo, hi]| lo <= tol && hi >= -tol)
 }
 
 /// Proper rigid-body 3×4 transform (`[[f64; 4]; 3]`, row-major `[R | t]` for `solid.move`) that

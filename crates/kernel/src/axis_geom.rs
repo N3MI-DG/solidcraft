@@ -3,8 +3,8 @@
 //! and reaches along it, whether a direction at a point points to it, and how wide a cone about
 //! it is within a box; and the point of an axis line a pointer's ray passes nearest.
 //!
-//! Each function writes its formula out operation for operation, so a caller that had the same
-//! formula inline gets the same bits.
+//! Main's cad-geom `axis_geom`, operation for operation, but for the ray's nearest point, which is
+//! scx's.
 
 use std::f64::consts::{PI, TAU};
 
@@ -89,9 +89,7 @@ pub fn cone_radius_within(apex: Vec3, axis: Vec3, half_angle: f64, on: Vec3, min
 /// between them is `end_on` or more: the axis is seen end on, as a dot), and for numbers that
 /// are not finite.
 ///
-/// With unit `a` and `d`, `c = a·d` and `w = through - origin`, the squared distance
-/// `|w + s·a - t·d|²` is least where `s = (c·(d·w) - a·w) / (1 - c²)`; `s` is held to
-/// `[-reach, reach]`.
+/// The nearest point is scx's (`line_line_closest_point`), held to `reach` either way.
 #[must_use]
 pub fn axis_line_nearest_ray(through: Vec3, axis: Vec3, origin: Vec3, direction: Vec3, end_on: f64, reach: f64) -> Option<Vec3> {
     let a = axis.normalized()?;
@@ -101,8 +99,9 @@ pub fn axis_line_nearest_ray(through: Vec3, axis: Vec3, origin: Vec3, direction:
     if !c.is_finite() || end_on.is_nan() || c.abs() >= end_on {
         return None;
     }
-    let w = through - origin;
-    let s = (c * d.dot(w) - a.dot(w)) / (1.0 - c * c);
+    let point = |p: Vec3| scx_num::vector3d::Point3::new(p.x, p.y, p.z);
+    let way = |v: Vec3| scx_num::vector3d::Vec3::new(v.x, v.y, v.z);
+    let (s, _) = scx_algo::geom::line::line_line_closest_point(point(through), way(a), point(origin), way(d))?;
     (s.is_finite() && reach.is_finite()).then(|| through + a * s.clamp(-reach.abs(), reach.abs()))
 }
 

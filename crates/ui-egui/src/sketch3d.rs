@@ -111,7 +111,7 @@ impl DrawPlane {
     fn parallel_to(n: Vec3) -> Option<Self> {
         [(Self::Xy, [0.0, 0.0, 1.0]), (Self::Yz, [1.0, 0.0, 0.0]), (Self::Zx, [0.0, 1.0, 0.0])]
             .into_iter()
-            .find(|(_, axis)| solidcraft_kernel::directions_aligned([n.x, n.y, n.z], *axis, ALONG, true))
+            .find(|(_, axis)| solidcraft_math::vector::directions_aligned([n.x, n.y, n.z], *axis, ALONG, true))
             .map(|(plane, _)| plane)
     }
 }
