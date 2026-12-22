@@ -12,7 +12,8 @@
 //! every vertex's place first, then every edge and face. A vertex that only splits one curve in two
 //! (two edges end there, both between the same two faces) is no difference in shape: one kernel may
 //! cut a curve short a little way off a face it touches, where another ends it on that face, so the
-//! counts are compared without such vertices and the geometry decides. One held the same way in the
+//! counts are compared without such vertices and the geometry decides. Edges lying on each other
+//! where three or more faces meet count as one, when as many faces meet there in both. One held the same way in the
 //! same place is the same. Any other must be one of the other body's held the same way nearby, or
 //! lie on one nearby: its points (along the edge, spread over the face) on that member by the
 //! kernel's exact queries (on its surface and inside its loops). A point no nearby member holds is
@@ -53,9 +54,11 @@ pub(crate) fn difference(saved: &ModelBody, rebuilt: Option<&ModelBody>) -> Opti
     let counts = |x: &solidcraft_kernel::Body| (x.face_count(), x.edge_count(), x.vertex_count(), x.shell_count());
     let (ca, cb) = (counts(a), counts(b));
     let split = if ca == cb { (Vec::new(), Vec::new()) } else { (split_vertices(a), split_vertices(b)) };
+    // Each edge more than one that lies in one place adds one edge, and nothing else.
+    let doubled = if ca.1 == cb.1 { (0, 0) } else { same_junctions(a, b).unwrap_or((0, 0)) };
     // Each vertex that only splits a curve adds one edge and one vertex, and nothing else.
-    let net = |c: (usize, usize, usize, usize), s: usize| (c.0, c.1.saturating_sub(s), c.2.saturating_sub(s), c.3);
-    if net(ca, split.0.len()) != net(cb, split.1.len()) {
+    let net = |c: (usize, usize, usize, usize), s: usize, d: usize| (c.0, c.1.saturating_sub(s + d), c.2.saturating_sub(s), c.3);
+    if net(ca, split.0.len(), doubled.0) != net(cb, split.1.len(), doubled.1) {
         let mut parts = Vec::new();
         for (what, x, y) in [("faces", ca.0, cb.0), ("edges", ca.1, cb.1), ("vertices", ca.2, cb.2), ("shells", ca.3, cb.3)] {
             if x != y {
@@ -100,6 +103,60 @@ fn split_vertices(body: &solidcraft_kernel::Body) -> Vec<usize> {
             _ => None,
         })
         .collect()
+}
+
+/// The places where three or more faces of `body` meet along one curve: the points of its edge
+/// ([`edge_points`]), how many faces meet there, and how many edges hold them. One kernel joins
+/// the sheets of a T on one edge; another leaves two edges lying on each other between the same
+/// two vertices, one with two of the faces and one with the third (scx PF6623).
+fn junctions(body: &solidcraft_kernel::Body) -> Vec<(Vec<[f64; 3]>, usize, usize)> {
+    let topology = body.topology();
+    let mut between: std::collections::BTreeMap<[u32; 2], Vec<usize>> = std::collections::BTreeMap::new();
+    for e in 0..body.edge_count() {
+        if let Some([v, w]) = topology.edge_vertices(e) {
+            between.entry([v.min(w), v.max(w)]).or_default().push(e);
+        }
+    }
+    let tol = body_tolerance(body);
+    let mut out: Vec<(Vec<[f64; 3]>, usize, usize)> = Vec::new();
+    for edges in between.into_values() {
+        let mut places: Vec<(Vec<[f64; 3]>, usize, usize)> = Vec::new();
+        for e in edges {
+            let (points, faces) = (edge_points(body, e), topology.edge_faces(e).len());
+            match places.iter_mut().find(|(at, ..)| same_points(at, &points, tol)) {
+                Some((_, met, held)) => {
+                    *met += faces;
+                    *held += 1;
+                }
+                None => places.push((points, faces, 1)),
+            }
+        }
+        out.extend(places.into_iter().filter(|(_, met, _)| *met > 2));
+    }
+    out
+}
+
+/// How many edges more than one lie in each place where three or more faces meet, in `a` and in
+/// `b` ([`junctions`]); `None` unless the same number of faces meet in the same places in both.
+fn same_junctions(a: &solidcraft_kernel::Body, b: &solidcraft_kernel::Body) -> Option<(usize, usize)> {
+    let (ja, mut jb) = (junctions(a), junctions(b));
+    if ja.len() != jb.len() {
+        return None;
+    }
+    let tol = body_tolerance(a).max(body_tolerance(b));
+    let mut more = (0, 0);
+    for (points, met, held) in ja {
+        let i = jb.iter().position(|(at, faces, _)| *faces == met && same_points(at, &points, tol))?;
+        more.0 += held - 1;
+        more.1 += jb.swap_remove(i).2 - 1;
+    }
+    Some(more)
+}
+
+/// Whether two edges' points ([`edge_points`]) are the same, run either way.
+fn same_points(p: &[[f64; 3]], q: &[[f64; 3]], tol: f64) -> bool {
+    let near = |(x, y): (&[f64; 3], &[f64; 3])| dist(*x, *y) <= tol + BASE_TOL;
+    !p.is_empty() && p.len() == q.len() && (p.iter().zip(q).all(near) || p.iter().zip(q.iter().rev()).all(near))
 }
 
 /// Points of edge `edge` of `body`, exactly: at a quarter, half and three quarters of it.

@@ -1099,6 +1099,20 @@ fn a_square_tee_saved_by_0_67_0_reopens_unchanged() {
     assert!(warning.is_empty(), "{warning}");
 }
 
+/// scx PF6623: the floor and the rib of that tee are three sheets on one line. 0.67.0 kept two edges
+/// lying on each other there, so its body has 11: the floor's two halves have 4 each with one
+/// shared, the rib 4. scx joins the three sheets on one edge, 10 in all. Opening the design takes
+/// that for the same shape and shows the rebuilt body.
+#[test]
+fn a_square_tee_saved_with_two_edges_on_its_line_is_shown_rebuilt_with_one() {
+    let mut opened = open_saved("midsurface-square-tee-0.67.0.sc");
+    let edges = |s: &Session| s.model.state().bodies.iter().filter(|b| b.is_surface()).map(|b| b.body.edge_count()).collect::<Vec<_>>();
+    assert_eq!(edges(&opened), [11], "as 0.67.0 saved it");
+    let said = opened.settle_recheck(true).join(" ");
+    assert!(!said.contains("came out differently"), "{said}");
+    assert_eq!(edges(&opened), [10], "rebuilt");
+}
+
 /// #24285: a hopper, a 60 x 60 square drawn on z = 0 and extruded 30 up with its sides tapered 20
 /// degrees outward, shelled 3 inward with its top open. Each wall's halfway plane stands
 /// 1.5 / cos 20 in from its outer face, c + z tan 20 from the axis (c = 30 - 1.5 / cos 20); the
