@@ -194,6 +194,16 @@ impl PointPath {
     }
 }
 
+/// The path as segments: each spline span exactly ([`PathSeg::Bezier`]), each polyline as the
+/// lines between its points, starting where the piece before it ended ([`PointPath::points`]
+/// chains them alike).
+///
+/// # Errors
+/// [`KernelError::Invalid`] for a spline or point that is not finite.
+pub fn path_segs(path: &PointPath) -> Result<Vec<PathSeg>> {
+    path.segs()
+}
+
 /// Sweep a planar region along a path through 3D sketch curves: its splines exactly, its
 /// polylines as lines.
 pub fn sweep_point_path_with(plane: &Plane, region: &Region2, path: &PointPath, ctl: &SweepControl) -> Result<Body> {

@@ -307,6 +307,37 @@ struct Out {
     /// The places in `g` of the arcs drawn clockwise (an arc is kept counter-clockwise, so it
     /// runs against the way its path does), for reading a path's fill (decision 62).
     clockwise: Vec<usize>,
+    /// The drawn elements that hold no outlines and so are not drawn.
+    left_out: SvgLeftOut,
+}
+
+/// What an SVG holds that is not outlines, and so is left out of the drawing: the drawn elements
+/// (not those in `defs` or hidden) that the reading cannot turn into geometry.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SvgLeftOut {
+    /// `<image>` pictures.
+    pub pictures: usize,
+    /// `<use>` elements that point into another file, which are not followed.
+    pub other_files: usize,
+    /// `<use>` elements that point at an `id` the file does not hold.
+    pub missing_ids: usize,
+}
+
+impl SvgLeftOut {
+    /// One sentence for each kind of element left out (none when nothing was).
+    pub fn warnings(self) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.pictures > 0 {
+            out.push(format!("{} <image> picture(s) are not outlines and were left out", self.pictures));
+        }
+        if self.other_files > 0 {
+            out.push(format!("{} <use> element(s) point into another file, which is not followed, and were left out", self.other_files));
+        }
+        if self.missing_ids > 0 {
+            out.push(format!("{} <use> element(s) point at an id the file does not hold and were left out", self.missing_ids));
+        }
+        out
+    }
 }
 
 /// A cubic of an imported drawing that is kept as drawn although SolidCraft's curve check
@@ -344,6 +375,8 @@ pub struct SvgDrawing {
     pub geometry: Vec<Geom2>,
     /// One warning for each cubic the curve check refuses or could not check, in order.
     pub warnings: Vec<CurveWarning>,
+    /// What the file holds that is not outlines and was not drawn.
+    pub left_out: SvgLeftOut,
     /// One warning for each filled path that crosses or touches itself, or may, and comes in as
     /// drawn because its filled shape could not be settled (decision 62), in order.
     pub fill_warnings: Vec<svg_fill::FillWarning>,
@@ -1281,9 +1314,15 @@ impl SvgReader<'_> {
                         };
                         // The reference's own placement, appended to its transformation.
                         let at = tf.mul(Tf::translate(l.x("x"), l.y("y")));
+                        if !self.ids.contains_key(id) {
+                            self.out.left_out.missing_ids += 1;
+                        }
                         self.read_reference(id, (at, paint), depth, Reference { size, containing })?;
+                    } else if !href.is_empty() {
+                        self.out.left_out.other_files += 1;
                     }
                 }
+                "image" => self.out.left_out.pictures += 1,
                 _ => {}
             }
             if name == "text" {
@@ -1360,7 +1399,7 @@ pub fn read_svg_drawing(text: &str) -> Result<SvgDrawing> {
 /// it was drawn at (#20240). Lengths with their own unit (`mm`, `in`, `pt`…) keep it.
 pub fn read_svg_drawing_at(text: &str, dpi: f64) -> Result<SvgDrawing> {
     let out = read_svg_out(text, dpi, false)?;
-    Ok(SvgDrawing { geometry: out.g, warnings: out.warnings, fill_warnings: out.fill_warnings })
+    Ok(SvgDrawing { geometry: out.g, warnings: out.warnings, fill_warnings: out.fill_warnings, left_out: out.left_out })
 }
 
 /// [`read_svg`], with the texts a template marks as fields that fill in: each one's place in the
@@ -1394,6 +1433,7 @@ fn read_svg_out(text: &str, dpi: f64, keep_empty_fields: bool) -> Result<Out> {
             clockwise: Vec::new(),
             keep_empty_fields,
             unread_runs: 0,
+            left_out: SvgLeftOut::default(),
         },
         chain: Vec::new(),
         work: 0,
@@ -2516,6 +2556,7 @@ mod tests {
                     clockwise: Vec::new(),
                     keep_empty_fields: false,
                     unread_runs: 0,
+                    left_out: SvgLeftOut::default(),
                 },
                 chain: Vec::new(),
                 work: 0,

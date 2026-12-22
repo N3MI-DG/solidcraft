@@ -26,3 +26,15 @@ pub mod mesh;
 pub mod wire;
 
 pub use mesh::{Mesh, MeshBufferLimits};
+
+/// How a message numbers the faces, edges and vertices of a body (behaviour decision 98).
+pub mod numbering {
+    /// The number a message for the user gives the face, edge or vertex at `index` in its body's
+    /// order: counted from 1, so the body's first face (index 0) is face 1. Typed data (feature
+    /// notes, command parameters and results, failure locations) keeps the index from 0; only the
+    /// words say this number.
+    #[must_use]
+    pub const fn shown(index: usize) -> usize {
+        index.saturating_add(1)
+    }
+}

@@ -19,8 +19,22 @@ pub use lip_refusal::LipRefusal;
 /// profile reaches, used other than as a cut (a join, an intersect or a new body): only a cut
 /// takes such a sweep (`scx_paths::combine_folded`, sc-911 G16).
 pub const FOLDED_SWEEP: &str = "the swept body folds through itself where the path bends tighter than the profile reaches; use a smaller profile, a path with gentler bends, or a cut";
+/// The refusal of a Boolean where a sphere's pole lies between two faces of the other body, more
+/// than the resolution apart but nearer one of them than the resolution (scx
+/// `BooleanUnsupported::PoleBetweenFaces`, PF6219): the error is located at the pole. The app's
+/// catalog translates it by these words (`diagnostic.boolean_pole_between_faces`).
+pub const POLE_BETWEEN_FACES: &str = "a sphere's pole lies between two faces of the other body and almost touches one of them, closer than the model's resolution; move one body a little so the pole clearly touches that face or clearly clears it";
+mod arc_fit;
+/// main's cad-geom `arc_plane` (#33073: a planar 3D-sketch loop keeps its exact arcs), app maths.
+pub mod arc_plane;
 pub mod assemble;
 pub mod bead;
+pub use arc_fit::fit_arcs;
+mod carried_section;
+mod joint_chain;
+pub mod mesh_distance;
+pub mod strip;
+pub use carried_section::{PathEnd, sweep_smooth};
 mod blend;
 mod blend_corner;
 mod blend_variable;
@@ -178,6 +192,8 @@ mod prism_curve;
 mod prism_measure;
 pub mod profile;
 pub mod provenance;
+/// main's cad-geom `raster` (#33455: a drawing drag's picture painted on the CPU as a GPU paints it), app maths.
+pub mod raster;
 mod ray_pick;
 pub mod record;
 mod repair;
@@ -429,7 +445,7 @@ pub use eval_geometry::trimmed_guides;
 pub use face_debug::{BlendKind, CurveKind, FaceDebug, FaceKind, SplineNet, face_debug, face_kinds};
 pub use faces_solid::solid_from_faces;
 pub use failure::ErrorCode;
-pub use failure::location::{FailureLocation, LocatedEntity};
+pub use failure::location::{CornerStyleRefusal, FailureLocation, LocatedEntity};
 pub use fair::FairCurve;
 pub use fair::FairNet;
 pub use fair::FairOptions;
@@ -507,6 +523,7 @@ pub use native::decode_native_body;
 pub use native::encode_native_body;
 pub use native::native_preview_mesh;
 pub use native::shared_brep_record;
+pub use native::{EncodedIdentity, encoded_identity};
 pub use offset::with_same_surface;
 pub use offset_curve::FaceOffset;
 pub use offset_curve::OffsetFrom;
@@ -546,6 +563,7 @@ pub use point_path::directions_parallel;
 pub use point_path::edge_line;
 pub use point_path::edge_path;
 pub use point_path::face_section_along;
+pub use point_path::path_segs;
 pub use point_path::polyline_fraction_at;
 pub use point_path::polyline_point_at;
 pub use point_path::project_onto_face;
@@ -838,6 +856,7 @@ pub use splitface::face_split_if_on_face;
 pub use splitface::has_cap_at;
 pub use splitface::has_sweep_end_cap_at;
 pub use splitface::split_at_facing_side;
+pub use splitface::split_body_not_continued;
 pub use splitface::{FieldKind, PieceSides, split_piece_sides};
 pub use splitface::{SplitTool, SweptCurve, curves3d_tool};
 pub use step::step_export;
@@ -990,6 +1009,7 @@ pub use surface_trim::trim_dropped_keep;
 pub use surface_trim::trim_sheet_keep;
 pub use surface_untrim::untrim;
 pub use surfaces::SpaceLoftSection;
+pub use surfaces::as_surface;
 pub use surfaces::copy_faces;
 pub use surfaces::extend;
 pub use surfaces::extrude_sheet;
@@ -1091,9 +1111,11 @@ pub use validation::validating_recorded;
 pub use validation::warned_at;
 pub use validation::warning_at;
 pub use validation::{Checked, NotChecked};
+pub use validation::{FeatureNotes, noted, renote};
 pub use validation::{full_check_findings, with_full_check};
 pub use validity::Validity;
 pub use validity::validity;
+pub use validity::{Crossing, crossing};
 pub use vertex_chamfer::chamfer_vertices;
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -1283,6 +1305,22 @@ impl KernelError {
             KernelError::Located(l) => Some(l.at.located()),
             KernelError::WallFolds { at: Some(p), .. } => Some(failure::location::FailureLocation { point: Some(*p), ..Default::default() }),
             _ => None,
+        }
+    }
+
+    /// This error with its corner refusal's picks ([`CornerStyleRefusal::picks`]) counted again
+    /// by `index`: picks counted in the part of a feature's corner styles one body was given,
+    /// counted in the feature's own list (`index[i]` is where the part's `i` stands there).
+    #[must_use]
+    pub fn corner_picks_in(self, index: &[usize]) -> KernelError {
+        match self {
+            KernelError::Located(mut l) => {
+                if let Some(c) = l.at.at.corner.as_mut() {
+                    c.picks = c.picks.iter().filter_map(|i| index.get(*i).copied()).collect();
+                }
+                KernelError::Located(l)
+            }
+            e => e,
         }
     }
 
@@ -1646,14 +1684,26 @@ pub const STEP_WASHER_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../t
 #[cfg(test)]
 mod bead_names {
     use crate::bead::{
-        self, AngleRange, BeadFace, BeadStop, BeadStretch, End, HoleUnder, JointRead, Meet, MeetRead, Placed, PlacedStop, Run, Size, StopCause,
+        self, AngleRange, BeadFace, BeadStop, BeadStretch, Chain, CornerRead, End, HoleUnder, JointRead, Meet, MeetRead, OutsideCorners, Placed,
+        PlacedStop, Run, Size, StopCause,
     };
     use crate::{Body, Result};
 
     #[test]
     fn bead_gives_what_welds_call_in_both_builds() {
-        let _: fn(&Body, &[Run], BeadFace, &[[f64; 2]], &[Option<Vec<[f64; 2]>>], [End; 2]) -> Result<Body> = bead::weld;
-        let _: fn(&[&Body], &[Placed], BeadFace, &[[f64; 2]], [End; 2], &[Option<f64>]) -> Result<(Body, Vec<PlacedStop>)> = bead::weld_among;
+        type Within<'a> = &'a [Option<Vec<[f64; 2]>>];
+        let _ = |b: &Body, r: &[Run], s: &[[f64; 2]], w: Within, e: [End; 2]| -> Result<(Body, Vec<CornerRead>)> {
+            bead::weld(b, r, BeadFace::Arc(0.0), s, w, e, &OutsideCorners::default())
+        };
+        let _ = |p: &[&Body], j: &[Placed], s: &[[f64; 2]], e: [End; 2], w: Within| -> Result<(Body, Vec<PlacedStop>, Vec<CornerRead>)> {
+            bead::weld_among(p, j, BeadFace::Arc(0.0), s, e, &[], w, &OutsideCorners::default())
+        };
+        let _: fn(&Body, &Run, BeadFace, f64) -> Result<Vec<BeadStretch>> = bead::run_stretches;
+        let _: fn(&Body, usize, Option<[usize; 2]>) -> Result<AngleRange> = bead::angle_range;
+        let _: fn(&[[[f64; 3]; 2]], &[f64], f64) -> Option<Chain> = bead::chain;
+        let _: fn(&Chain, &[f64], &[[f64; 2]]) -> Vec<Option<Vec<[f64; 2]>>> = bead::chain_stretches;
+        let _: fn(&Chain, &[Vec<[f64; 3]>], &[f64], f64) -> [f64; 3] = bead::chain_point;
+        let _: fn(&Chain, &[Vec<[f64; 3]>], &[f64], [f64; 3]) -> f64 = bead::chain_place;
         let _ = |p: &[&Body], j: &[Placed], s: &[[f64; 2]]| -> Result<Vec<HoleUnder>> { bead::holes_under(p, j, BeadFace::Arc(0.0), s) };
         let _ = |p: &[&Body], j: &[Placed], s: &[[f64; 2]]| -> Result<Vec<HoleUnder>> { bead::holes_under(p, j, 0.0, s) };
         let _: fn(&Body, &[[f64; 3]]) -> Result<Vec<usize>> = bead::edges_at;

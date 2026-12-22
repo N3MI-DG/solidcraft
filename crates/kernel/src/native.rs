@@ -46,6 +46,90 @@ pub fn encode_native_body(body: &Body) -> Result<Vec<u8>> {
     })
 }
 
+/// What [`encode_native_body`] writes a body from, held weakly, so a cache of encoded bodies
+/// keyed by it hits only for a body that encodes to the very same bytes (main #34714, #28222). It
+/// is built here, beside the encoder, from every field the encoder reads: the body as its kernel
+/// holds it (stored by [`held_store`]), its size, colour, paint, split lines, face sources,
+/// history and protection ([`metadata::encode`]). A field the encoder starts to read joins it
+/// here: [`encoded_identity`] names every field of [`Body`].
+///
+/// It holds weak references only ([`crate::body::WeakBodyIdentity`] and the history's), so it
+/// keeps no body alive; while it lives no allocation it names can be reused or changed in place,
+/// so a pointer it matches is the value it saw.
+#[derive(Clone, Debug)]
+pub struct EncodedIdentity {
+    body: crate::body::WeakBodyIdentity,
+    size: u64,
+    /// The colour's bits: the encoder writes the sign of a zero, which `==` does not tell.
+    color: Option<[u32; 3]>,
+    history: Option<std::sync::Weak<crate::history::History>>,
+    bucket: usize,
+}
+
+impl EncodedIdentity {
+    /// Whether `body` encodes to the bytes the body this identity came from encoded to.
+    #[must_use]
+    pub fn matches(&self, body: &Body) -> bool {
+        let history = match (&self.history, &body.history) {
+            (Some(a), Some(b)) => std::ptr::eq(a.as_ptr(), std::sync::Arc::as_ptr(b)),
+            (None, None) => true,
+            _ => false,
+        };
+        self.body.matches(body) && self.size == body.size.to_bits() && self.color == body.color.map(|c| c.map(f32::to_bits)) && history
+    }
+
+    /// Whether the body this identity came from is still alive anywhere.
+    #[must_use]
+    pub fn is_alive(&self) -> bool {
+        self.body.is_alive()
+    }
+
+    /// A key to file the identity under: the body's [`Body::solid_id`] when it was taken.
+    #[must_use]
+    pub fn bucket(&self) -> usize {
+        self.bucket
+    }
+}
+
+/// The [`EncodedIdentity`] of `body`.
+#[must_use]
+pub fn encoded_identity(body: &Body) -> EncodedIdentity {
+    // Every field of a body, named: a field added to `Body` stops this compiling until it is
+    // sorted into what the encoder writes (into the identity) or what it never reads (below).
+    let Body {
+        // Written: [`Body::weak_identity`] holds these (the held body by its shared scx body).
+        held: _,
+        mesh: _,
+        paint: _,
+        splits: _,
+        face_sources: _,
+        regularization_protected: _,
+        // Written: held here, by bits or by allocation.
+        color: _,
+        size: _,
+        history: _,
+        // Never read by the encoder: worked out from the body, kept for answers or display.
+        taken: _,
+        mass: _,
+        volume: _,
+        bounds: _,
+        topo: _,
+        ray_tolerance: _,
+        face_areas: _,
+        display_of: _,
+        meshes: _,
+        rounds: _,
+        material: _,
+    } = body;
+    EncodedIdentity {
+        body: body.weak_identity(),
+        size: body.size.to_bits(),
+        color: body.color.map(|c| c.map(f32::to_bits)),
+        history: body.history.as_ref().map(std::sync::Arc::downgrade),
+        bucket: body.solid_id(),
+    }
+}
+
 /// The first eight bytes of a stored body ([`encode_held`]).
 pub(crate) const HELD_MAGIC: &[u8; 8] = b"SCHELD02";
 

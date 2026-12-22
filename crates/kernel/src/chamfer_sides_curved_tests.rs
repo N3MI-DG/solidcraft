@@ -123,15 +123,19 @@ fn holed_plate() -> Body {
 
 /// What a chamfer `d` takes off the rim of a ball's pocket of radius `r` centred in a plate's
 /// top, `gap` from the plate's side. At the depth `z` the chamfer's cone has the radius `r + d`
-/// on the top falling to `r cos(t)` at `r sin(t)`, the chord `d` from the rim round the ball
-/// (`t = 2 asin(d / 2r)`), and the ball `sqrt(r² − z²)`: their discs, both cut off at the side,
-/// summed over the depth by Simpson's rule.
+/// on the top falling to `r cos(t)` at `r sin(t)`, `d` from the rim round the ball's meridian
+/// (`t = d / r`), and the ball `sqrt(r² − z²)`: their discs, both cut off at the side, summed
+/// over the depth by Simpson's rule.
+/// Test change (decision 99, scx PF5783): the foot on the ball is `d` along its meridian,
+/// the section square to the rim, not the chord `d` (`t = 2 asin(d / 2r)`, the pin's law); the
+/// foot on the plate's top is `d` from the rim in either law. Ball 5, 4 from the side: chamfer
+/// 2.3 takes off 62.876847 mm³ (63.293350 with the chord), 3.1 109.668750 (110.738169).
 fn open_pocket_chamfer(r: f64, gap: f64, d: f64) -> f64 {
     let disc = |rho: f64| {
         let past = if rho > gap { rho * rho * (gap / rho).det_acos() - gap * (rho * rho - gap * gap).sqrt() } else { 0.0 };
         std::f64::consts::PI * rho * rho - past
     };
-    let (sin, cos) = (2.0 * (d / (2.0 * r)).det_asin()).det_sin_cos();
+    let (sin, cos) = (d / r).det_sin_cos();
     let n = 20_000;
     let step = r * sin / f64::from(n);
     (0..=n)
@@ -182,6 +186,8 @@ fn chamfers_of_an_open_pocket(r: f64, gap: f64, sizes: &[f64]) {
 /// #32021: the rim of a ball's pocket that opens through a plate's side, chamfered at sizes
 /// whose edge on the ball still ends on the side. Sizes scattered between ones that build were
 /// refused as "not a closed solid".
+/// Test change (decision 99, scx PF5783): each foot on the ball is `d` along its meridian,
+/// not the chord `d` ([`open_pocket_chamfer`]).
 #[test]
 fn a_chamfer_of_a_ball_pocket_open_at_a_plate_s_side_builds_at_every_size() {
     chamfers_of_an_open_pocket(5.0, 4.0, &[2.3, 2.5, 2.75]);
@@ -376,6 +382,12 @@ fn sphere_ended_pin() -> Body {
 /// chamfer of the asked sizes fits the sphere's curve, so scx builds the pin's chamfer measured on
 /// the straight section, and the feature says so: "built at X instead of Y", the built sizes
 /// those of scx's closed form, never silently another size.
+/// Test change (decision 99, scx PF5783): the built distance is measured as every
+/// chamfer distance on a curved face now is, along the face's section from the edge: on the
+/// sphere the arc `3 (atan2(2, √5) − phi)` from the rim to the foot, where it was the chord. The
+/// chamfer built is the same; only its distance as named moves: 0.3 at 5° is built at
+/// 0.321032 mm (the chord 0.320879), 1 at 5° at 1.333378 (1.322430), 1 at 15° at 1.706963
+/// (1.684030); the angles built (10.369169° at 0.3 at 5°) are the same in either law.
 #[test]
 fn a_chamfer_built_on_its_straight_section_warns_with_the_sizes_built_and_asked() {
     let pin = sphere_ended_pin();
@@ -394,8 +406,9 @@ fn a_chamfer_built_on_its_straight_section_warns_with_the_sizes_built_and_asked(
         // The built sizes in closed form (scx-blend `a_shallow_angle_on_the_sphere_that_folds_on_
         // its_curve_keeps_the_straight_section`), in the section's (axial, radial) plane: the
         // point standing off the cylinder and the sphere by the chamfer's feet, the sphere's foot
-        // `on_sphere`, the cylinder's `(x, 2)`; built: the chord from the rim (end, 2) to the
-        // sphere's foot, and the chamfer line's angle to the sphere's tangent there.
+        // `on_sphere`, the cylinder's `(x, 2)`; built: the arc of the sphere's section from the
+        // rim (end, 2) to the sphere's foot, 3 times the turn between them about (2, 0), and the
+        // chamfer line's angle to the sphere's tangent there.
         let wedge = (-2.0f64 / 3.0).det_acos();
         let (s, c) = (wedge.det_sin(), wedge.det_cos());
         let on_cylinder = d * a.det_sin() / (wedge + a).det_sin();
@@ -404,8 +417,8 @@ fn a_chamfer_built_on_its_straight_section_warns_with_the_sizes_built_and_asked(
         let x = 2.0 + ((3.0 - r_s) * (3.0 - r_s) - height * height).sqrt();
         let out_to = 3.0 / (3.0 - r_s);
         let on_sphere = [2.0 + (x - 2.0) * out_to, height * out_to];
-        let built_d = (on_sphere[0] - end).det_hypot(on_sphere[1] - 2.0);
         let phi = on_sphere[1].det_atan2(on_sphere[0] - 2.0);
+        let built_d = 3.0 * (2.0f64.det_atan2(end - 2.0) - phi);
         let (sp, cp) = (phi.det_sin(), phi.det_cos());
         let line = [x - on_sphere[0], 2.0 - on_sphere[1]];
         let built_a = (-(line[0] * cp + line[1] * sp)).det_atan2(-line[0] * sp + line[1] * cp).to_degrees();

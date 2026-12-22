@@ -78,14 +78,20 @@ fn shared(a: f64, b: f64, d: f64) -> f64 {
 /// The volume between the blend of the rim of `form` and that form, less the part inside
 /// `beside`, its centre `apart`: the rings' areas summed over the depth by Simpson's rule, at
 /// depths that grow with the square, as a round leaves the plate's top tangentially.
+/// Test change (decision 99, scx PF5783): a chamfer's foot on a ball is `d` round the ball's
+/// meridian (the section square to the rim) from the rim, a turn of `d / r`, not the chord `d`
+/// (`2 asin(d / 2r)`, the pin's law); on a bore's or boss's straight wall and on the plate's top
+/// the two laws are one. Pocket 8 beside pocket 6 at (5, 2), chamfer 2: 78.309332 mm³ (78.490157
+/// with the chord); pocket 5 beside pocket 3 at (5, −2.8), chamfer 1: 13.277330 (13.297614),
+/// chamfer 2: 53.376546 (53.659746).
 fn blended(form: Form, beside: Form, apart: f64, blend: Blend) -> f64 {
     let r = form.radius();
     let (deep, out): (f64, Box<dyn Fn(f64) -> f64>) = match (blend, form) {
         (Chamfer(d), Bore(_) | Boss(_)) => (d, Box::new(move |z| r + d - z)),
         (Round(d), Bore(_) | Boss(_)) => (d, Box::new(move |z| r + d - (z * (2.0 * d - z)).sqrt())),
-        // the chord from the rim round the ball is `d` long
+        // the foot is `d` from the rim round the ball's meridian
         (Chamfer(d), _) => {
-            let (sin, cos) = (2.0 * (d / (2.0 * r)).det_asin()).det_sin_cos();
+            let (sin, cos) = (d / r).det_sin_cos();
             (r * sin, Box::new(move |z| r + d - (r + d - r * cos) * z / (r * sin)))
         }
         // the round touches the ball on the line of their centres
@@ -115,6 +121,8 @@ fn blended(form: Form, beside: Form, apart: f64, blend: Blend) -> f64 {
 /// The sizes and positions of the issue's tables that were refused and build now, and the other
 /// forms it names, each against its closed form. Its ball at (2, -5) is left out: that part
 /// builds in the app, but not from the bodies made here.
+/// Test change (decision 99, scx PF5783): a chamfer of a ball's rim measures its foot on the
+/// ball round the ball, not as the chord ([`blended`]).
 #[test]
 fn a_rim_cut_by_a_ball_blends_past_the_points_the_balls_rim_is_split_at() {
     let cases: [(Form, Form, &[[f64; 2]], &[Blend]); 10] = [

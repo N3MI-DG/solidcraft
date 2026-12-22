@@ -399,6 +399,8 @@ struct BodyKey {
     source_transform: [u64; 16],
     support_frame: Option<[[u64; 4]; 4]>,
     split_from: Option<String>,
+    separated_from: Option<(String, u64)>,
+    split_ancestry: Vec<String>,
 }
 
 impl BodyKey {
@@ -427,6 +429,8 @@ impl BodyKey {
             source_transform,
             support_frame: b.support_frame.as_deref().map(|m| m.map(|col| col.map(f64::to_bits))),
             split_from: b.split_from.clone(),
+            separated_from: b.separated_from.clone(),
+            split_ancestry: b.split_ancestry.clone(),
         }
     }
 }
@@ -608,8 +612,15 @@ impl Writer {
         }
         // A piece a feature split off a body names that body: a hole callout finds the lump a join
         // left of the hole's own body by it.
+        if let Some(from) = &b.separated_from {
+            r["separated_from"] = json!(from);
+        }
         if let Some(from) = &b.split_from {
             r["split_from"] = json!(from);
+        }
+        // The bodies it was split off, which the pieces of an attached face are found on.
+        if !b.split_ancestry.is_empty() {
+            r["split_ancestry"] = json!(b.split_ancestry);
         }
         if let Ok(data) = b.round_member() {
             r["round_member"] = serde_json::to_value(data).ok()?;
@@ -1250,6 +1261,11 @@ impl SavedModel {
             // Older saved models keep none: their pieces read as bodies of their own until the
             // design is evaluated again.
             b.split_from = r.get("split_from").map(|v| text(Some(v))).transpose()?;
+            b.separated_from = r.get("separated_from").map(decode).transpose().map_err(|_| bad("saved model: separated parent"))?;
+            if let Some(list) = r.get("split_ancestry") {
+                let list = list.as_array().filter(|l| l.len() <= 4096).ok_or_else(|| bad("saved model: split ancestry"))?;
+                b.split_ancestry = list.iter().map(|v| text(Some(v))).collect::<Result<_>>()?;
+            }
             if let Some(record) = r.get("round_member") {
                 let data: crate::frame_cope::RoundMember = decode(record).map_err(|_| bad("saved model: round member"))?;
                 data.validate()?;
@@ -1384,7 +1400,14 @@ impl SavedModel {
         // Each reference to a body clones its names, so long ones count by the 64 bytes.
         let mut body_weight = vec![0usize];
         for b in &model_bodies {
-            let text = [Some(b.name.len()), b.source_name.as_ref().map(|s| s.len()), b.split_from.as_ref().map(|s| s.len())];
+            let ancestry = b.split_ancestry.iter().map(String::len).fold(0usize, usize::saturating_add);
+            let text = [
+                Some(b.name.len()),
+                b.source_name.as_ref().map(|s| s.len()),
+                b.split_from.as_ref().map(|s| s.len()),
+                b.separated_from.as_ref().map(|(s, _)| s.len()),
+                Some(ancestry),
+            ];
             let w = text.into_iter().flatten().fold(0usize, usize::saturating_add) / 64;
             body_weight.push(body_weight.last().copied().unwrap_or(0).saturating_add(w));
         }

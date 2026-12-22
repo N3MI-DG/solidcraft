@@ -117,9 +117,10 @@ pub(crate) fn restore(k: &ScxKernel, stored: &StoredBody) -> Option<Result<Arc<d
 }
 
 pub(crate) fn is_sheet(b: &ScxBody) -> Option<bool> {
-    // A sheet: a face with the same shell on both sides. (An edge with one fin is no test: a
-    // sphere's pole and a cone's apex edge have one.)
-    Some(b.body.faces().any(|f| f.record().sides[0] == f.record().sides[1]))
+    // A sheet: a face with the same shell on both sides (an edge with one fin is no test: a
+    // sphere's pole and a cone's apex edge have one), or faces bounding no material at all, a
+    // closed surface ([`crate::as_surface`]).
+    Some(b.body.faces().any(|f| f.record().sides[0] == f.record().sides[1]) || (b.body.faces().len() > 0 && !b.body.regions().any(|r| r.is_solid())))
 }
 
 pub(crate) fn tessellate(b: &ScxBody, chord: f64, angle: Option<f64>) -> Option<Result<HeldMesh, BackendError>> {

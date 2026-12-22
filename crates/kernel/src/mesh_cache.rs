@@ -305,12 +305,14 @@ fn holes(body: &Body, has: &[bool], unmeshed: &[scx_tess::RefusedFace], unsample
             continue;
         }
         match unmeshed.iter().find(|u| scx_tess::face_id(u.face) == f) {
-            Some(u) => out.push(format!("face {i}: no triangles ({})", u.reason)),
-            None => out.push(format!("face {i}: no triangles")),
+            // By its number counted from 1 (behaviour decision 98).
+            Some(u) => out.push(format!("face {}: no triangles ({})", solidcraft_values::numbering::shown(i), u.reason)),
+            None => out.push(format!("face {}: no triangles", solidcraft_values::numbering::shown(i))),
         }
     }
     for e in unsampled {
-        let edge = ids.edge_index(scx_tess::edge_id(e.edge)).map_or_else(|| format!("{:?}", e.edge), |i| i.to_string());
+        let edge =
+            ids.edge_index(scx_tess::edge_id(e.edge)).map_or_else(|| format!("{:?}", e.edge), |i| solidcraft_values::numbering::shown(i).to_string());
         out.push(format!("edge {edge}: not sampled ({})", e.reason));
     }
     out

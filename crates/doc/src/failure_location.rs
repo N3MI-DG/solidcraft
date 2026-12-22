@@ -28,9 +28,15 @@ pub(crate) fn of_error(error: &DocError, before: &ModelState) -> Option<Arc<Fail
 }
 
 /// Where the feature's warning is: the first place said with it on this thread
-/// ([`kernel::warning_at`]), taken.
+/// ([`kernel::warning_at`]), taken, with every unused corner pick the places name (decision 93),
+/// in list order, each once.
 pub(crate) fn of_warning() -> Option<Arc<FailureLocation>> {
-    kernel::take_warning_places().into_iter().next().map(Arc::new)
+    let places = kernel::take_warning_places();
+    let mut unused: Vec<usize> = places.iter().flat_map(|p| p.unused_corner_picks.iter().copied()).collect();
+    unused.sort_unstable();
+    unused.dedup();
+    let first = places.into_iter().next()?;
+    Some(Arc::new(FailureLocation { unused_corner_picks: unused, ..first }))
 }
 
 /// The place of a pick a failure names: `point` (else the pick `at`), and the edge of `body`

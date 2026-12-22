@@ -437,8 +437,10 @@ fn quoted(ids: &[String]) -> String {
 /// Analytic loops (lines, arcs and circles only) may list a curve more than once, as the pieces a
 /// circle was cut into when the loop was saved; the repeats are one curve here, since a sketch
 /// edit changes how many pieces a curve has but not the region it bounds. The outputs of an
-/// analytic offset (`sketch.offsets`) in a loop of lines, arcs and circles take step 1 only: their
-/// loop closes on its own or the pick is lost, a partial match by identifiers never stands for it.
+/// analytic offset (`sketch.offsets`) in a loop of lines, arcs and circles take step 1 only while
+/// they are drawn: their loop closes on its own or the pick is lost, a partial match by
+/// identifiers never stands for it. Outputs made construction are left out as deleted curves are,
+/// and the loop takes step 2 on its drawn curves (APP-3).
 /// Loops with free-form offset outputs, loops with a free curve (a spline, an ellipse, a conic)
 /// and an analytic offset output, and graph-span multisets of free curves keep their exact
 /// meaning and never fall back (a multiset that lost only hairline spans resolves in
@@ -486,7 +488,13 @@ fn fallback_loop(ss: &SolvedSketch, curves: &[String]) -> Option<(Vec<usize>, St
             }
         }
     }
-    if from_offset {
+    // An offset's drawn outputs may be its outputs made again (renamed) when the offset changes,
+    // so a loop that still runs along them never falls back by the curves it shares. Outputs the
+    // user made construction (or centerlines) are the offset's own curves, kept, that no longer
+    // bound anything: they are left out, as a deleted curve is, and the loop falls back by the
+    // drawn curves it shares (APP-3: a region the offset's lines cut, merged once they are
+    // construction, as for any other curves made construction).
+    if stored.iter().any(|id| is_offset_output(sketch, id) && drawn(id)) {
         return None;
     }
     // 2. The closest loop by the curves it shares.
@@ -1797,6 +1805,81 @@ mod tests {
         let huge = (0..=MAX_WHOLE_LOOP_CURVES).map(|index| format!("c{index:06}")).collect::<Vec<_>>();
         let refused = ProfileSel::WholeBoundaries { profiles: vec![WholeProfileBoundary { outer: huge, holes: Vec::new() }] };
         assert_eq!(profile_selection_indices(&ss, &refused).unwrap_err().to_string(), WHOLE_PROFILE_TOO_MANY_CURVES);
+    }
+
+    /// The section of the concave-square loft (APP-3, plain values): a square of side 20 whose
+    /// sides are drawn both as lines `l1`-`l4` and as arcs `a1`-`a4` of radius 26 bowing in by 2
+    /// to touch the inner square `l7`-`l10`, the outer one's offset by 2, at its sides'
+    /// midpoints; the offset's lines construction or not.
+    fn concave_square(inner_construction: bool) -> SolvedSketch {
+        let mut sketch = Sketch::new();
+        let corner = |x: f64, y: f64| Vec2::new(x, y);
+        let outer = [corner(-10., -10.), corner(10., -10.), corner(10., 10.), corner(-10., 10.)];
+        let p: Vec<usize> = outer.iter().map(|c| sketch.add_point(*c, None).unwrap()).collect();
+        for (k, id) in ["l1", "l2", "l3", "l4"].iter().enumerate() {
+            sketch.add_line_pts(p[k], p[(k + 1) % 4], Some(id)).unwrap();
+        }
+        // Each arc runs anticlockwise about its centre from `p0` to `p1`.
+        let arcs = [
+            ("a1", Vec2::new(0., 34.), 3, 2),
+            ("a2", Vec2::new(-34., 0.), 0, 3),
+            ("a3", Vec2::new(0., -34.), 1, 0),
+            ("a4", Vec2::new(34., 0.), 2, 1),
+        ];
+        for (id, c, a, b) in arcs {
+            sketch.add_arc(c, outer[a], outer[b], [None, Some(p[a]), Some(p[b])], Some(id)).unwrap();
+        }
+        let inner = [corner(8., 8.), corner(-8., 8.), corner(-8., -8.), corner(8., -8.)];
+        let q: Vec<usize> = inner.iter().map(|c| sketch.add_point(*c, None).unwrap()).collect();
+        for (k, id) in ["l7", "l8", "l9", "l10"].iter().enumerate() {
+            let line = sketch.add_line_pts(q[k], q[(k + 1) % 4], Some(id)).unwrap();
+            sketch.curves[line].construction = inner_construction;
+        }
+        // The inner square is the outer one's offset by 2, as the design drew it (its lines the
+        // offset's outputs).
+        sketch.offsets.push(solidcraft_sketch::OffsetChain {
+            sources: ["l3", "l4", "l1", "l2"].iter().map(|id| (id.to_string(), true)).collect(),
+            outputs: ["l7", "l8", "l9", "l10"].iter().map(|id| id.to_string()).collect(),
+            distance: 2.0,
+            closed: true,
+            topology: None,
+        });
+        let report = solve(&mut sketch);
+        let profiles = find_profiles(&sketch);
+        SolvedSketch { feature: 1, name: "S".into(), plane: Plane::XY, sketch, report, profiles, profiles_3d: Vec::new(), ends: Default::default() }
+    }
+
+    /// APP-3 (concave_square_loft): the section's regions picked by their curves while the offset
+    /// cuts them, then the offset's lines made construction. The four corner loops each share two
+    /// whole arcs with the one region left, so each falls back to it with a note, as a loop whose
+    /// other curves were made construction does; the offset's own loop is gone and left out. A
+    /// command's pick stays exact, and while the offset's lines are drawn its loops never fall
+    /// back by the curves they share.
+    #[test]
+    fn regions_an_offset_cut_follow_the_region_they_merge_into_once_its_lines_are_construction() {
+        let split = concave_square(false);
+        assert_eq!(split.profiles.len(), 9);
+        let inside: Vec<usize> = (0..split.profiles.len())
+            .filter(|&i| !split.profiles[i].outer_curves.iter().any(|c| ["l1", "l2", "l3", "l4"].contains(&c.as_str())))
+            .collect();
+        assert_eq!(inside.len(), 5);
+        let sel = capture_profile_selection(&split, &inside).unwrap();
+        assert!(matches!(&sel, ProfileSel::Curves { loops, .. } if loops.len() == 5), "{sel:?}");
+        let merged = concave_square(true);
+        let whole = merged.profiles.iter().position(|p| sorted_ids(&p.outer_curves) == ["a1", "a2", "a3", "a4"]).unwrap();
+        let (indices, notes) = profile_selection_indices_lenient(&merged, &sel).unwrap();
+        assert_eq!(indices, vec![whole]);
+        assert_eq!(notes.len(), 5, "{notes:?}");
+        assert_eq!(notes.iter().filter(|n| n.ends_with("using the profile that shares 2 of its 4 curves")).count(), 4, "{notes:?}");
+        assert_eq!(notes.iter().filter(|n| n.contains("each of those curves deleted or made construction")).count(), 1, "{notes:?}");
+        assert!(profile_selection_indices(&merged, &sel).is_err(), "a command's pick stays exact");
+    }
+
+    fn sorted_ids(ids: &[String]) -> Vec<&str> {
+        let mut v: Vec<&str> = ids.iter().map(String::as_str).collect();
+        v.sort_unstable();
+        v.dedup();
+        v
     }
 
     fn solved_square(extra: &[(&str, [f64; 4])]) -> SolvedSketch {

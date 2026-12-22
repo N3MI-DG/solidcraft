@@ -54,6 +54,7 @@ pub mod failure_location;
 mod feature_geometry;
 mod feature_refs;
 mod flush_join;
+pub use face_anchor::After;
 pub use face_anchor::FaceAnchor;
 pub use face_anchor::FaceAttachmentStatus;
 pub use face_anchor::feature_face_anchor_bodies;
@@ -85,6 +86,7 @@ pub mod joints;
 pub mod json_budget;
 pub mod json_layout;
 pub mod kernel_stamp;
+pub mod library_origin;
 mod lineage;
 pub mod markup_image;
 mod mesh_reconstruct;
@@ -195,12 +197,13 @@ pub mod weld_beads;
 pub mod weld_follow;
 // The weld builders live in solidcraft-feature-weld; doc keeps the paths they always had.
 pub use solidcraft_feature_weld::{
-    weld, weld_build, weld_edge, weld_fillet, weld_fillet_apart, weld_flare, weld_float, weld_fusion, weld_groove, weld_groove_bent,
+    weld, weld_build, weld_contact, weld_edge, weld_fillet, weld_fillet_apart, weld_flare, weld_float, weld_fusion, weld_groove, weld_groove_bent,
     weld_groove_revolved, weld_joints, weld_passes, weld_plug, weld_process, weld_projection, weld_seam, weld_spot, weld_stake, weld_stud,
-    weld_surfacing, weld_symbol_place, weld_tab_slot, weld_tack, weld_tolerance,
+    weld_surfacing, weld_symbol_place, weld_tab_slot, weld_tack, weld_tolerance, weld_touch,
 };
 pub mod weld_import;
 pub mod weld_import_place;
+pub mod weld_path;
 
 pub use assembly::BomType;
 pub use assembly::ExpressedAt;
@@ -568,6 +571,28 @@ pub fn reselect_parts(text: &str) -> Option<(&str, &str)> {
     let (feature, rest) = text.split_once(": the reference `")?;
     let reference = rest.strip_suffix("` no longer exists as it was picked; reselect it")?;
     Some((feature, reference))
+}
+
+/// The words of a feature whose pick (`reference`) names a face that the feature `maker` makes,
+/// where `maker` failed in the same evaluation (behaviour decision 100): the pick is the user's
+/// and is kept; it cannot be found until `maker` builds, and picking again would not help, so
+/// this is said instead of [`DocError::Reselect`]'s "reselect it".
+#[must_use]
+pub fn maker_failed_message(feature: &str, reference: &str, maker: &str) -> String {
+    let feature = if feature.is_empty() { "this feature" } else { feature };
+    format!(
+        "{feature}: the reference `{reference}` is on a face `{maker}` makes, and `{maker}` failed; the pick is kept and is found again once `{maker}` builds"
+    )
+}
+
+/// The feature, the reference and the failed feature of a [`maker_failed_message`], read back from
+/// its text: `None` for any other message.
+pub fn maker_failed_parts(text: &str) -> Option<(&str, &str, &str)> {
+    let (feature, rest) = text.split_once(": the reference `")?;
+    let (reference, rest) = rest.rsplit_once("` is on a face `")?;
+    let (maker, rest) = rest.split_once("` makes, and `")?;
+    let rest = rest.strip_prefix(maker)?.strip_prefix("` failed; the pick is kept and is found again once `")?;
+    (rest.strip_prefix(maker)? == "` builds").then_some((feature, reference, maker))
 }
 
 const LOST_ONE: &str = " is lost; delete the projection or project it again";

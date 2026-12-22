@@ -11,6 +11,8 @@ license.workspace = true
 workspace = true
 
 [features]
+# The hand-run weld timing probe `weld_timing_probe`, which reads the app's span profiler.
+weld-timing = ["solidcraft-profile/enabled"]
 default = ["mesh-convert"]
 # Convert Mesh's Standard method and its Repair option, which still need solidcore (through
 # solidcraft-feature-mesh-fit's `mesh-convert`). The workspace dependency leaves it off; the app

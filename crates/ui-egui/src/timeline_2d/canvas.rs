@@ -1242,32 +1242,55 @@ fn push_feature_selection(app: &mut SolveApp, features: &BTreeSet<u64>, keep_oth
 
 /// Helper: constructs visual columns respecting folded group states.
 fn build_visual_columns(doc: &Document, folded_groups: &BTreeSet<ObjectId>) -> Vec<VisualColumn> {
+    let features: Vec<u64> = doc.features.iter().map(|f| f.id).collect();
+    visual_columns_for(&features, &doc.timeline_groups, folded_groups)
+}
+
+/// The columns for features in timeline order. A folded folder takes in the features of the
+/// folders nested in it as well as its own, as the 1D timeline does (#24364); an open folder's
+/// columns name the innermost folder each feature is in.
+fn visual_columns_for(features: &[u64], groups: &[solidcraft_engine::doc::TimelineGroup], folded_groups: &BTreeSet<ObjectId>) -> Vec<VisualColumn> {
+    let parent_of: HashMap<ObjectId, Option<ObjectId>> = groups.iter().map(|g| (g.id, g.parent)).collect();
+    let mut outermost_folded: HashMap<ObjectId, Option<ObjectId>> = HashMap::with_capacity(groups.len());
+    if !folded_groups.is_empty() {
+        for g in groups {
+            let mut outermost = None;
+            let mut current = Some(g.id);
+            for _ in 0..groups.len() {
+                let Some(id) = current else { break };
+                if folded_groups.contains(&id) {
+                    outermost = Some(id);
+                }
+                current = parent_of.get(&id).copied().flatten();
+            }
+            outermost_folded.insert(g.id, outermost);
+        }
+    }
+    let mut feature_group: HashMap<u64, ObjectId> = HashMap::new();
+    for g in groups {
+        for &fid in &g.features {
+            feature_group.entry(fid).or_insert(g.id);
+        }
+    }
+
+    let folded_owner = |fid: u64| feature_group.get(&fid).and_then(|gid| outermost_folded.get(gid).copied().flatten());
+
     let mut columns = Vec::new();
     let mut i = 0;
-    let n = doc.features.len();
-
-    while i < n {
-        let f = &doc.features[i];
-        let grp = doc.timeline_groups.iter().find(|g| g.features.contains(&f.id));
-
-        if let Some(g) = grp {
-            if folded_groups.contains(&g.id) {
-                // Collect contiguous features belonging to this group
-                let mut grp_features = Vec::new();
-                while i < n && g.features.contains(&doc.features[i].id) {
-                    grp_features.push(doc.features[i].id);
-                    i += 1;
+    while let Some(&id) = features.get(i) {
+        if let Some(folded) = folded_owner(id) {
+            let mut grp_features = Vec::new();
+            while let Some(&fid) = features.get(i) {
+                if folded_owner(fid) != Some(folded) {
+                    break;
                 }
-                columns.push(VisualColumn::FoldedGroup { group_id: g.id, features: grp_features });
-                continue;
-            } else {
-                columns.push(VisualColumn::Features { step_number: i + 1, features: vec![f.id], open_group: Some(g.id) });
+                grp_features.push(fid);
                 i += 1;
-                continue;
             }
+            columns.push(VisualColumn::FoldedGroup { group_id: folded, features: grp_features });
+            continue;
         }
-
-        columns.push(VisualColumn::Features { step_number: i + 1, features: vec![f.id], open_group: None });
+        columns.push(VisualColumn::Features { step_number: i + 1, features: vec![id], open_group: feature_group.get(&id).copied() });
         i += 1;
     }
     columns
@@ -2425,6 +2448,79 @@ mod tests {
         assert!(tip.ends_with("\nSuppressed (excluded from 3D solid geometry rebuild)\nInactive (rolled back, 2 step(s) after marker)"), "{tip}");
     }
 
+    /// Decision 32 and 95 (PF6010): a 2D timeline chip's tooltip says a shell whose walls meet as
+    /// the 3D timeline does, in a translation that puts the face before the wall, and keeps its
+    /// rolled-back line after it.
+    ///
+    /// Test change (port, behaviour decision 98, APP-1): the face is said by its number counted
+    /// from 1, `top + 1` (PF6010's first version said the note's index, `top`).
+    #[test]
+    fn a_chip_tooltip_says_a_shell_whose_walls_meet_in_a_reordering_translation() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        h.app.run("solid.box", serde_json::json!({"length": 4, "width": 60, "height": 10, "corner": [0, 0, 0], "body_name": "Block"})).unwrap();
+        h.app.run("solid.shell", serde_json::json!({"faces": [[2, 30, 10]], "thickness": 2})).unwrap();
+        let feature = h.app.session.doc.features.last().unwrap().clone();
+        let result = h.app.session.model.result(feature.id).cloned().unwrap();
+        let english = result.warning.clone().unwrap_or_default();
+        assert_eq!(english.matches("Walls of 2 mm meet").count(), 1, "{english}");
+        let notes = result.typed_notes.as_deref().map(Vec::as_slice).unwrap_or_default();
+        let top = match notes {
+            [solidcraft_engine::kernel::FeatureNote::ShellWallsMeet { openings, .. }] if openings.len() == 1 => openings[0],
+            _ => panic!("{notes:?}"),
+        };
+        static REORDERED: solidcraft_ui_text::Catalog = solidcraft_ui_text::Catalog::new(
+            "test-reordered",
+            "Test",
+            r#"{"timeline.feature_warning":"W: {message}","diagnostic.shell_walls_meet_open":"[face {faces} shut] {wall} mm walls meet"}"#,
+        );
+        let _reordered = solidcraft_ui_text::scope_locale(solidcraft_ui_text::Locale::new(&REORDERED));
+        let tip = chip_tooltip(&feature.name, feature.kind.type_name(), Some(&result), false, Some(1));
+        assert_eq!(tip.matches(&format!("[face {} shut] 2 mm walls meet", top + 1)).count(), 1, "{tip}");
+        assert!(!tip.contains("Walls of"), "{tip}");
+        assert!(tip.ends_with("\nInactive (rolled back, 1 step(s) after marker)"), "{tip}");
+    }
+
+    /// Behaviour decision 98 (APP-1): the tooltip numbers the face asked open from 1, checked on
+    /// the input body: a 4 mm cube shelled 2 mm meets its walls whichever face is opened, so the
+    /// note names that face; opened at the face with index 0 it says face 1, at another index k
+    /// it says face k + 1, k being the face the pick lies on in the cube before the shell.
+    #[test]
+    fn a_chip_tooltip_numbers_the_face_asked_open_from_one() {
+        static REORDERED: solidcraft_ui_text::Catalog = solidcraft_ui_text::Catalog::new(
+            "test-reordered",
+            "Test",
+            r#"{"timeline.feature_warning":"W: {message}","diagnostic.shell_walls_meet_open":"[face {faces} shut] {wall} mm walls meet"}"#,
+        );
+        let centres = [[2.0, 2.0, 0.0], [2.0, 2.0, 4.0], [0.0, 2.0, 2.0], [4.0, 2.0, 2.0], [2.0, 0.0, 2.0], [2.0, 4.0, 2.0]];
+        for want in [0, 1] {
+            let mut h = crate::scenario::Harness::new();
+            h.app.home.open = false;
+            h.app.run("solid.box", serde_json::json!({"length": 4, "width": 4, "height": 4, "corner": [0, 0, 0], "body_name": "Block"})).unwrap();
+            let at = {
+                let state = h.app.session.model.state();
+                let cube = &state.body("Block").unwrap().body;
+                centres
+                    .iter()
+                    .copied()
+                    .find(|c| cube.face_within(solidcraft_values::Vec3::new(c[0], c[1], c[2]), 1e-6).unwrap() == Some(want))
+                    .unwrap()
+            };
+            h.app.run("solid.shell", serde_json::json!({"faces": [at], "thickness": 2})).unwrap();
+            let feature = h.app.session.doc.features.last().unwrap().clone();
+            let result = h.app.session.model.result(feature.id).cloned().unwrap();
+            let notes = result.typed_notes.as_deref().map(Vec::as_slice).unwrap_or_default();
+            assert!(
+                matches!(notes, [solidcraft_engine::kernel::FeatureNote::ShellWallsMeet { openings, .. }] if openings == &[want]),
+                "{want}: {notes:?}"
+            );
+            let _reordered = solidcraft_ui_text::scope_locale(solidcraft_ui_text::Locale::new(&REORDERED));
+            let tip = chip_tooltip(&feature.name, feature.kind.type_name(), Some(&result), false, None);
+            assert_eq!(tip.matches(&format!("[face {} shut] 2 mm walls meet", want + 1)).count(), 1, "{want}: {tip}");
+            assert!(!tip.contains("[face 0 shut]"), "{tip}");
+        }
+    }
+
     /// #24710: a feature chip's menu has Find in Browser, the History menu's command, and it
     /// selects what the feature made.
     #[test]
@@ -2447,5 +2543,49 @@ mod tests {
         let rows = [0, 10, 20, 30];
         assert_eq!(occupied_rows(&col, |&id| (id == 2).then_some(&[10][..]), &rows), Some(0..=3));
         assert_eq!(occupied_rows(&col, |&id| Some(if id == 2 { &[10] } else { &[30] }), &rows), Some(1..=3));
+    }
+
+    /// #24364: a folder moved into another belongs to it. Folded, the outer folder is one card
+    /// holding the nested folder's features too, as in the 1D timeline, not two cards side by side.
+    #[test]
+    fn a_folded_folder_holds_the_features_of_the_folder_nested_in_it() {
+        let g = ObjectId::numbered;
+        let (buttons, import) = (g(1), g(2));
+        let groups = vec![
+            solidcraft_engine::doc::TimelineGroup { id: buttons, name: "buttons".into(), parent: None, features: vec![5, 6, 7, 8], joints: vec![] },
+            solidcraft_engine::doc::TimelineGroup {
+                id: import,
+                name: "import".into(),
+                parent: Some(buttons),
+                features: vec![1, 2, 3, 4],
+                joints: vec![],
+            },
+        ];
+        let features = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+        let shown = |folded: &[ObjectId]| -> Vec<(Option<ObjectId>, bool, Vec<u64>)> {
+            visual_columns_for(&features, &groups, &folded.iter().copied().collect())
+                .iter()
+                .map(|col| match col {
+                    VisualColumn::FoldedGroup { group_id, features } => (Some(*group_id), true, features.clone()),
+                    VisualColumn::Features { features, open_group, .. } => (*open_group, false, features.clone()),
+                })
+                .collect()
+        };
+        let one_card = vec![(Some(buttons), true, vec![1, 2, 3, 4, 5, 6, 7, 8]), (None, false, vec![9])];
+        assert_eq!(shown(&[buttons, import]), one_card, "both folded: one card for the outer folder");
+        assert_eq!(shown(&[buttons]), one_card, "the outer folder folded hides the open folder inside it");
+
+        let mut inner_folded = vec![(Some(import), true, vec![1, 2, 3, 4])];
+        inner_folded.extend((5..=8).map(|id| (Some(buttons), false, vec![id])));
+        inner_folded.push((None, false, vec![9]));
+        assert_eq!(shown(&[import]), inner_folded, "the outer folder open shows the nested folder's card inside it");
+
+        let folder_of = |id: u64| match id {
+            1..=4 => Some(import),
+            5..=8 => Some(buttons),
+            _ => None,
+        };
+        let open: Vec<_> = features.iter().map(|&id| (folder_of(id), false, vec![id])).collect();
+        assert_eq!(shown(&[]), open, "both open: each column names its innermost folder");
     }
 }

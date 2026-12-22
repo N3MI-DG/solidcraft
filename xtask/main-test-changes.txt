@@ -8,7 +8,15 @@ crates/engine/src/cmd/render/job_tests.rs::render_start_without_settings_camera_
 crates/engine/src/cmd/view_navigation.rs::turn_around_reverses_the_view_about_screen_up_without_editing_the_design
 crates/engine/tests/unit/schema/render_camera_tests.rs::render_camera_commands_reply_with_their_schemas
 crates/engine/tests/unit/schema/view_navigation_tests.rs::replies_are_todays_json
+crates/feature-weld/src/weld_build_tests.rs::a_fillet_across_a_gap_refuses_a_pair_of_picks_on_one_face
+crates/feature-weld/src/weld_build_tests.rs::a_fillet_along_a_rod_lying_on_a_plate_builds_on_either_side_on_both_and_all_around
+crates/feature-weld/src/weld_build_tests.rs::a_fillet_round_a_stud_runs_closed_whatever_its_face_ends_or_side
+crates/feature-weld/src/weld_tack_tests.rs::a_tack_stays_at_its_place_where_the_gap_widens_along_the_joint
+crates/feature-weld/src/weld_tack_tests.rs::quarter
+crates/feature-weld/src/weld_tack_tests.rs::the_gap_is_the_parts_distance_wherever_the_path_is_drawn
 crates/gpu/src/path/tests.rs::gpu_ui_box_coat_and_color_map_keep_every_raw_sample_finite
+crates/kernel/src/splitface.rs::a_face_that_ends_inside_the_body_splits_with_its_surface_continued
+crates/kernel/src/surface_trim.rs::a_tool_face_that_stops_inside_the_surface_is_continued_across_it
 crates/ui-egui/src/bom_panel.rs::several_rows_and_option_controls_have_no_widget_id_clashes
 crates/ui-egui/src/control.rs::model_render_cosmetic_threads_preserve_section_hatch_preview
 crates/ui-egui/src/control.rs::ui_camera_reads_sets_and_replays_the_view
@@ -34,3 +42,4 @@ crates/ui-egui/src/viewport.rs::cosmetic_threads_use_depth_tested_lines_and_keep
 crates/ui-egui/src/viewport.rs::the_lit_face_does_not_change_while_the_view_is_panned
 crates/ui-egui/src/viewport.rs::the_lit_face_does_not_change_while_the_view_is_rotated
 crates/ui-egui/src/viewport.rs::top_view
+crates/ui-egui/src/weld_panel_tests.rs::weld_fillet_all_around_is_offered_and_keeps_its_side_with_no_ends

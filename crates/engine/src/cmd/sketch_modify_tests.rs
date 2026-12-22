@@ -6802,6 +6802,72 @@ fn fillet_releases_an_offset_with_an_arc() {
     assert!((source - 8.0).abs() < 1e-7 && ((source - output).abs() - 2.0).abs() < 1e-7, "{source} {output}");
 }
 
+/// #34674: an outline with rounded corners, offset inward by more than its corner radius, has
+/// sharp corners: the rounds are used up (retired roles of the offset's topology). Such an offset
+/// of a smooth convex outline keeps a topology, and `release_corner_offsets` released only
+/// offsets without one, so `refuse_offset_corner` refused a fillet on those corners ("is an
+/// offset, and its corners follow its source curves") and Break was the only way round it. The
+/// fillet now releases it like any other offset: each line stays parallel to its source at the
+/// offset's distance and follows the distance parameter, and the round sits in the corner.
+#[test]
+fn fillet_releases_the_sharp_corner_of_a_rounded_outlines_inset() {
+    let mut s = new_sketch();
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [40, 30]}));
+    run(&mut s, "sketch.fillet", json!({"points": ["l1.start", "l1.end", "l2.end", "l3.end"], "radius": "1 mm"}));
+    let chain: Vec<String> = sketch(&s).curves.iter().map(|c| c.id.clone()).collect();
+    // 3 mm inside a 40 × 30 mm outline with 1 mm rounds: the lines y = 3, x = 37, y = 27 and
+    // x = 3, meeting at sharp corners.
+    let offset = run(&mut s, "sketch.offset", json!({"curves": chain, "distance": "3 mm", "side": [20, 15]}));
+    let distance = offset["param"].as_str().unwrap().to_string();
+    let out = ids(&offset["curves"]);
+    let sk = sketch(&s);
+    assert_eq!(out.len(), 4, "{offset}");
+    let topology = sk.offsets.last().and_then(|o| o.topology.as_ref()).expect("a rounded outline's offset keeps a topology");
+    assert_eq!(topology.roles.iter().filter(|role| role.retired).count(), 4, "the inset uses up every round");
+    let line = |s: &Session, id: &str| {
+        let sk = sketch(s);
+        match sk.shape(sk.curve_index(id).unwrap()).unwrap() {
+            Shape::Line { a, b } => (a, b),
+            other => panic!("{id}: {other:?}"),
+        }
+    };
+    // The bottom line (y = 3) and the left one (x = 3), which meet at (3, 3).
+    let find = |s: &Session, horizontal: bool, at: f64| {
+        out.iter()
+            .find(|id| {
+                let (a, b) = line(s, id);
+                if horizontal { (a.y - at).abs() < 1e-7 && (b.y - at).abs() < 1e-7 } else { (a.x - at).abs() < 1e-7 && (b.x - at).abs() < 1e-7 }
+            })
+            .unwrap_or_else(|| panic!("an offset line at {at}"))
+            .clone()
+    };
+    let (bottom, left) = (find(&s, true, 3.0), find(&s, false, 3.0));
+
+    let f = run(&mut s, "sketch.fillet", json!({"a": bottom, "b": left, "radius": "2 mm"}));
+    assert_eq!(f["sketch"]["solved"], json!(true), "{f}");
+    let mut released = ids(&f["offset_released"]);
+    released.sort();
+    let mut expected = out.clone();
+    expected.sort();
+    assert_eq!(released, expected, "{f}");
+    let sk = sketch(&s);
+    assert!(sk.offsets.is_empty(), "the offset association is released");
+    let arc = sk.curve_index(&ids(&f["curves"])[0]).unwrap();
+    let CurveKind::Arc { c, .. } = sk.curves[arc].kind else { panic!("a round") };
+    assert!((sk.radius(arc).unwrap() - 2.0).abs() < 1e-7);
+    // The round is tangent to y = 3 and x = 3 inside the corner, so its centre is at (5, 5).
+    assert!(sk.point(c).unwrap().dist(Vec2::new(5.0, 5.0)) < 1e-6, "{:?}", sk.point(c));
+    // The released lines follow the distance: at 4 mm they are y = 4 and x = 4.
+    for d in [3.0, 4.0] {
+        if d == 4.0 {
+            run(&mut s, "parameters.change", json!({"name": distance, "expression": "4 mm"}));
+        }
+        let ((b0, b1), (l0, l1)) = (line(&s, &bottom), line(&s, &left));
+        assert!((b0.y - d).abs() < 1e-7 && (b1.y - d).abs() < 1e-7, "{bottom} at {d}: {b0:?} {b1:?}");
+        assert!((l0.x - d).abs() < 1e-7 && (l1.x - d).abs() < 1e-7, "{left} at {d}: {l0:?} {l1:?}");
+    }
+}
+
 /// #4681: a fillet radius typed as `=name` (a leading equals sign, as in a spreadsheet) is the
 /// expression after the sign, so it can follow a parameter.
 #[test]
@@ -11784,4 +11850,72 @@ fn offset_names_owning_sketch_when_given_curve_ids_from_another_sketch() {
     let both = s.execute("sketch.offset", &json!({"curves": ["l1"], "distance": "2"})).unwrap_err().to_string();
     assert!(both.contains("unknown curve `l1`"), "{both}");
     assert!(both.contains("BaseSketch") && both.contains("EmptySketch"), "{both}");
+}
+
+/// The concave-square section of APP-3 (concave_square_loft, plain values): four arcs through the
+/// corners (+-10, +-10), each bowing in by 2 to its side's middle, the square's sides drawn as
+/// well, and, with `offset`, the square offset 2 inward (the inner square, touching each arc at
+/// its middle), whose lines cut the section into five regions; a circle r 5 at z 20 above it.
+/// Returns the offset's lines.
+fn concave_square_sections(s: &mut Session, offset: bool) -> Vec<String> {
+    run(s, "sketch.create", json!({"plane": "XY", "name": "Section1"}));
+    for (start, through, end) in
+        [([-10, -10], [0, -8], [10, -10]), ([10, -10], [8, 0], [10, 10]), ([10, 10], [0, 8], [-10, 10]), ([-10, 10], [-8, 0], [-10, -10])]
+    {
+        run(s, "sketch.arc.three_point", json!({"start": start, "through": through, "end": end}));
+    }
+    let mut lines = Vec::new();
+    if offset {
+        let square = ids(&run(s, "sketch.line", json!({"points": [[-10, -10], [10, -10], [10, 10], [-10, 10]], "closed": true}))["curves"]);
+        lines = ids(&run(s, "sketch.offset", json!({"curves": square, "distance": 2, "side": [0, 0]}))["curves"]);
+        assert_eq!(lines.len(), 4, "{lines:?}");
+    }
+    run(s, "sketch.finish", json!({}));
+    run(s, "sketch.create", json!({"plane": "XY", "offset": "20", "name": "Section2"}));
+    run(s, "sketch.circle.center", json!({"center": [0, 0], "radius": 5}));
+    run(s, "sketch.finish", json!({}));
+    lines
+}
+
+/// APP-3 (concave_square_loft): a loft through the regions the inner square (an offset of the
+/// section's square) cuts the section into follows the section when the offset's lines are made
+/// construction: the five regions it picked by their curves are one region now, and the loft
+/// takes it, as an extrude of a region merged the same way does, saying the profile changed.
+/// It is the loft of the section drawn without the inner square (a 4-arc loop).
+/// Before, the offset's outputs barred the fallback and the loft failed with "no profile of
+/// Section1 is bounded by exactly the curves ..." (main and the pin alike).
+#[test]
+fn a_loft_follows_its_regions_merged_when_the_offset_cutting_them_turns_construction() {
+    let mut whole = Session::default();
+    concave_square_sections(&mut whole, false);
+    run(&mut whole, "solid.loft", json!({"sections": [{"sketch": "Section1"}, {"sketch": "Section2"}]}));
+    let want = body_volumes(&mut whole);
+    assert_eq!(want.len(), 1);
+
+    let mut s = Session::default();
+    let inner = concave_square_sections(&mut s, true);
+    let sketch = s.doc.find_feature("Section1").unwrap().id;
+    let inside: Vec<usize> = {
+        let state = s.model.state();
+        let ss = state.sketch(sketch).unwrap();
+        // The regions inside the arcs: not the four slivers between an arc and the square's side.
+        let side = |p: &solidcraft_sketch::Profile| p.outer_curves.iter().filter(|c| c.starts_with('a')).collect::<HashSet<_>>().len() == 1;
+        (0..ss.profiles.len()).filter(|&i| !side(&ss.profiles[i])).collect()
+    };
+    assert_eq!(inside.len(), 5, "{inside:?}");
+    run(&mut s, "solid.loft", json!({"sections": [{"sketch": "Section1", "profiles": inside}, {"sketch": "Section2"}], "name": "Loft1"}));
+    let split = body_volumes(&mut s);
+    run(&mut s, "sketch.edit", json!({"sketch": "Section1"}));
+    run(&mut s, "sketch.construction", json!({"curves": inner, "value": true}));
+    run(&mut s, "sketch.finish", json!({}));
+    let loft = s.doc.find_feature("Loft1").unwrap().id;
+    let r = s.model.result(loft).unwrap();
+    assert!(r.error.is_none(), "{:?}", r.error);
+    let warning = r.warning.clone().unwrap_or_default();
+    assert!(warning.contains("using the profile that shares 2 of its 4 curves"), "{warning}");
+    let got = body_volumes(&mut s);
+    assert_eq!(got.len(), 1);
+    assert!((got[0] - want[0]).abs() <= 1e-9 * want[0], "{} vs the whole section's {}", got[0], want[0]);
+    // The split section lofts otherwise (eight walls, not four: PF6127), so the loft did change.
+    assert!((split[0] - want[0]).abs() > 1.0, "{split:?} vs {want:?}");
 }

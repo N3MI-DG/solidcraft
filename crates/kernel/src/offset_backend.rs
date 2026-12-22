@@ -16,6 +16,13 @@ use crate::{KernelError, Result};
 /// The error for scx's refusal of `op`, in the words of the operation; `wall` is its wall's
 /// thickness, where it has one.
 fn refused(op: &str, wall: Option<f64>, e: OffsetError) -> KernelError {
+    refused_on(None, op, wall, e)
+}
+
+/// [`refused`] for an operation on `b`: a face scx names is said by its number in `b`'s face
+/// order, counted from 1 (behaviour decision 98); without `b`, or where `b` has no such face, it
+/// is "a face".
+fn refused_on(b: Option<&Body>, op: &str, wall: Option<f64>, e: OffsetError) -> KernelError {
     let mm = crate::blend::trimmed_mm;
     match e {
         // The walls just meet: thinner they stay apart, thicker they cross and merge.
@@ -41,6 +48,9 @@ fn refused(op: &str, wall: Option<f64>, e: OffsetError) -> KernelError {
         OffsetError::Collapses { .. } | OffsetError::NoSolid | OffsetError::NoRoom { .. } if op == "offset faces" => {
             KernelError::Invalid(format!("{op}: the face moves in too far: it leaves no room inside the body"))
         }
+        // scx's NoSolid on a shell is its own cause, never told as a want of room: the walls
+        // offset from the body wind round nothing (an L, say), whatever room there is (t2 zzLG (a)).
+        OffsetError::NoSolid if op == "shell" => KernelError::Invalid(format!("{op}: {NO_SOLID}")),
         OffsetError::Collapses { .. } | OffsetError::NoSolid | OffsetError::NoRoom { .. } => {
             KernelError::Invalid(format!("{op}: the wall is too thick: it leaves no room inside the body"))
         }
@@ -70,8 +80,8 @@ fn refused(op: &str, wall: Option<f64>, e: OffsetError) -> KernelError {
             KernelError::WallFolds { op: op.into(), largest: Some(at.abs()), at: None }
         }
         OffsetError::Faces(OffsetFacesError::Face { face, cause: OffsetSurfaceError::Collapses { at, .. } }) => KernelError::Invalid(format!(
-            "{op}: the offset is refused at face {}: its offset by {} mm collapses (a radius of curvature {} mm)",
-            face.index(),
+            "{op}: the offset is refused at {}: its offset by {} mm collapses (a radius of curvature {} mm)",
+            face_named(b, face),
             mm(wall.unwrap_or(at.abs())),
             mm(at.abs())
         )),
@@ -80,6 +90,19 @@ fn refused(op: &str, wall: Option<f64>, e: OffsetError) -> KernelError {
         e => KernelError::Failed(format!("{op}: {e}")),
     }
 }
+
+/// The face `face` of `b` as a message names it: "face N", N its number in `b`'s face order
+/// counted from 1 (behaviour decision 98), or "a face" where it has none.
+pub(crate) fn face_named(b: Option<&Body>, face: FaceId) -> String {
+    match b.and_then(|b| b.face_index(face)) {
+        Some(i) => format!("face {}", solidcraft_values::numbering::shown(i)),
+        None => "a face".to_string(),
+    }
+}
+
+/// scx's NoSolid on a shell in the user's words: what [`refused`] says where no thinner wall
+/// builds, and the cause a thinner-wall hint names ([`shell_cause`]).
+const NO_SOLID: &str = "the walls offset from this body do not close into a solid";
 
 /// How far a selection point may be from the face it picks: the kernel's own picking reach.
 fn pick_tolerance(b: &Body) -> f64 {
@@ -148,7 +171,15 @@ pub(crate) fn shell(b: &Body, open: &[Vec3], thickness: f64) -> Result<Body> {
         });
     }
     match first {
-        Ok(done) => result(b, done),
+        Ok(done) => {
+            let gone = cavity_gone(b, &done.report.warnings, thickness);
+            let out = result(b, done)?;
+            // Said only for a shell that built.
+            for n in gone {
+                crate::validation::feature_note(n);
+            }
+            Ok(out)
+        }
         // A cavity that vanishes (NoSolid) or walls that part or cross (TopologyChanges) are
         // scx's intended refusals of the input, as the pin's: the user's error, with a hint.
         Err(
@@ -163,12 +194,78 @@ pub(crate) fn shell(b: &Body, open: &[Vec3], thickness: f64) -> Result<Body> {
             // A certified run of the same shell follows: its refusal is the one shown, so no
             // thinner wall is tried for this one (each is a whole shell).
             if crate::rigor::certified_retry_follows() {
-                return Err(shell_said(refused("shell", Some(thickness), e)));
+                return Err(shell_said(refused_on(Some(b), "shell", Some(thickness), e)));
             }
-            Err(shell_said(hinted_shell_refusal(e, thickness, |t| attempt(t).is_ok())))
+            // A thinner wall is offered only where it builds and keeps a cavity: a trial whose
+            // walls meet, or whose cavity is under the resolution, is the body as it was with a
+            // gone-cavity warning, not a shell (t2 zzLG (b)).
+            Err(shell_said(hinted_shell_refusal(e, thickness, |t| attempt(t).is_ok_and(|done| keeps_cavity(&done.report.warnings)))))
         }
-        Err(e) => Err(shell_said(refused("shell", Some(thickness), e))),
+        Err(e) => Err(shell_said(refused_on(Some(b), "shell", Some(thickness), e))),
     }
+}
+
+/// Whether a shell that built, with `warnings`, has its cavity: none of the warnings by which
+/// scx says the cavity is gone and the body is returned as it was ([`cavity_gone`]).
+pub(crate) fn keeps_cavity(warnings: &[scx_brep::op::Warning]) -> bool {
+    use scx_brep::op::{NotHonoured, WarningKind};
+    !warnings.iter().any(|w| {
+        matches!(
+            w.kind,
+            WarningKind::CavityGone | WarningKind::PickNotHonoured { why: NotHonoured::ShellWallsMeet | NotHonoured::ShellCavityGone { .. } }
+        )
+    })
+}
+
+/// The notes of a shell of `wall` on `b` that left no cavity (the owner's 12-12 ruling,
+/// behaviour decision 32: geometry under the resolution is gone, with a warning, never
+/// refused; scx PF6010), as typed data ([`crate::FeatureNote`], decision 95): the walls just
+/// meet, so the cavity is flat (scx's `ShellWallsMeet` on each face asked open, or
+/// `CavityGone` on the solid region of a closed shell), or the whole cavity is thinner than the
+/// resolution (`ShellCavityGone` on each face asked open, or `CavityGone` on the deciding wall
+/// of a closed shell). The body is returned as it was. One note per cause, naming every face
+/// asked open that stays closed, by its index in `b`'s face order. A face scx names that `b`
+/// cannot number is not dropped (t2 zzLG (c)): the note is then `unnumbered`, and its words say
+/// every face asked open stays closed (which the body as it was makes true) without numbers.
+pub(crate) fn cavity_gone(b: &Body, warnings: &[scx_brep::op::Warning], wall: f64) -> Vec<crate::FeatureNote> {
+    use scx_brep::Entity;
+    use scx_brep::op::{NotHonoured, WarningKind};
+    /// The faces asked open a cause names, and whether one of them had no number in `b`.
+    #[derive(Default)]
+    struct Said {
+        openings: Vec<usize>,
+        unnumbered: bool,
+    }
+    let (mut meet, mut thin) = (None::<Said>, None::<Said>);
+    for w in warnings {
+        let (cause, opening) = match (w.kind, w.entity) {
+            (WarningKind::PickNotHonoured { why: NotHonoured::ShellWallsMeet }, Entity::Face(f)) => (&mut meet, Some(f)),
+            (WarningKind::PickNotHonoured { why: NotHonoured::ShellCavityGone { .. } }, Entity::Face(f)) => (&mut thin, Some(f)),
+            (WarningKind::CavityGone, Entity::Region(_)) => (&mut meet, None),
+            (WarningKind::CavityGone, _) => (&mut thin, None),
+            _ => continue,
+        };
+        let said = cause.get_or_insert_with(Said::default);
+        let Some(f) = opening else { continue };
+        match b.face_index(f) {
+            Some(i) if !said.openings.contains(&i) => said.openings.push(i),
+            Some(_) => {}
+            None => {
+                log::warn!("shell: scx says face {f:?} asked open stays closed, but the shelled body has no such face");
+                said.unnumbered = true;
+            }
+        }
+    }
+    let mut out = Vec::new();
+    if let Some(Said { mut openings, unnumbered }) = meet {
+        openings.sort_unstable();
+        out.push(crate::FeatureNote::ShellWallsMeet { wall, openings, unnumbered });
+    }
+    if let Some(Said { mut openings, unnumbered }) = thin {
+        openings.sort_unstable();
+        out.push(crate::FeatureNote::ShellCavityGone { wall, openings, unnumbered });
+    }
+    out
 }
 
 /// The refusal of a shell of `thickness` that scx refused with `e` (a wall that leaves no
@@ -235,7 +332,7 @@ pub(crate) fn shell_cause(e: &OffsetError, thickness: f64) -> (&'static str, Opt
             ("the wall parts the insets of two bosses whose sides cross, so there is no offset where the sides meet", Some(below.mm()))
         }
         OffsetError::WallsMeetAcross { largest, .. } => ("the wall reaches half the width between two opposite faces of a boss", Some(largest.mm())),
-        _ => ("the walls offset from this body do not close into a solid", None),
+        _ => (NO_SOLID, None),
     }
 }
 
@@ -288,7 +385,7 @@ pub(crate) fn offset_faces(b: &Body, chosen: &[usize], distance: f64) -> Result<
     }
     b.require_brep("offset faces")?;
     let asks: Vec<(FaceId, Length)> = ids(b, chosen)?.into_iter().map(|f| (f, Length::from_mm(distance))).collect();
-    let done = with_cx(|cx| scx_offset::offset_faces(b.scx()?, &asks, Join::Extend, cx).map_err(|e| refused("offset faces", None, e)))?;
+    let done = with_cx(|cx| scx_offset::offset_faces(b.scx()?, &asks, Join::Extend, cx).map_err(|e| refused_on(Some(b), "offset faces", None, e)))?;
     result(b, done)
 }
 
@@ -353,7 +450,8 @@ pub(crate) fn thicken(b: &Body, thickness: f64, symmetric: bool) -> Result<Body>
     } else {
         Thicken::In(Length::from_mm(-thickness))
     };
-    let mut done = with_cx(|cx| scx_offset::thicken(b.scx()?, how, Join::Extend, cx).map_err(|e| refused("thicken", Some(thickness.abs()), e)))?;
+    let mut done =
+        with_cx(|cx| scx_offset::thicken(b.scx()?, how, Join::Extend, cx).map_err(|e| refused_on(Some(b), "thicken", Some(thickness.abs()), e)))?;
     if symmetric {
         both_skins_offset(&mut done.changes);
     }
@@ -380,7 +478,8 @@ pub(crate) fn offset_solid(b: &Body, distance: f64, round: bool) -> Result<Body>
     }
     b.require_brep("offset")?;
     let join = if round { Join::Round } else { Join::Extend };
-    let done = with_cx(|cx| scx_offset::offset_sheet(b.scx()?, Length::from_mm(distance), join, cx).map_err(|e| refused("offset", None, e)))?;
+    let done =
+        with_cx(|cx| scx_offset::offset_sheet(b.scx()?, Length::from_mm(distance), join, cx).map_err(|e| refused_on(Some(b), "offset", None, e)))?;
     result(b, done)
 }
 
@@ -439,7 +538,7 @@ pub(crate) fn draft_of(b: &Body, faces: Draft<'_>, neutral: &solidcraft_values::
     let done = with_cx(|cx| {
         scx_offset::draft_faces(b.scx()?, &chosen, &plane, pull, angle, cx).map_err(|e| match e {
             OffsetError::Local(e) => draft_refused(b, e),
-            e => refused("draft", None, e),
+            e => refused_on(Some(b), "draft", None, e),
         })
     })?;
     let upright = straightened(b, &done.report.warnings, chosen.len() > 1);
@@ -480,10 +579,7 @@ fn straightened(b: &Body, warnings: &[scx_brep::op::Warning], named: bool) -> Ve
 /// allows none, unsupported where it was not made within its budget or aim.
 fn draft_refused(b: &Body, e: scx_local::LocalError) -> KernelError {
     use scx_local::{DraftRefusal, DraftUnsupported, LocalCause, LocalError, LocalRefusal, ReplaceRefusal};
-    let face = |f: scx_brep::FaceId| match b.scx_held().ok().and_then(|h| h.ids().face_index(f)) {
-        Some(i) => format!("face {}", i + 1),
-        None => "a face".to_string(),
-    };
+    let face = |f: scx_brep::FaceId| face_named(Some(b), f);
     match e {
         LocalError::Refused(LocalRefusal::Replace(ReplaceRefusal::ConePastApex { .. })) => {
             KernelError::Invalid(format!("draft: a drafted cone would close within the face: {}", e))

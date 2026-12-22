@@ -1641,6 +1641,13 @@ impl Body {
         self.nearest_face_query(p, reach).ok().flatten()
     }
 
+    /// [`Body::nearest_face`]'s distance for each of `points`, in input order: infinite where none
+    /// is answered (a mesh or empty body, a point that is not finite).
+    #[must_use]
+    pub fn nearest_distances(&self, points: &[Vec3]) -> Vec<f64> {
+        points.iter().map(|p| if p.is_finite() { self.nearest_face(*p).map_or(f64::INFINITY, |(d, _)| d) } else { f64::INFINITY }).collect()
+    }
+
     /// The face of `self` nearest `p` within `tol`, or `None`.
     pub fn face_at(&self, p: Vec3, tol: f64) -> Option<usize> {
         self.face_and_dist_at(p, tol).map(|(_, f)| f)
@@ -1666,6 +1673,15 @@ impl Body {
     /// The face nearest `p` by exact trimmed-face distance, provided it lies within `reach`.
     pub fn face_within(&self, p: Vec3, reach: f64) -> Result<Option<usize>> {
         Ok(self.nearest_face_query(p, reach)?.filter(|(d, _)| *d <= reach).map(|(_, face)| face))
+    }
+
+    /// Whether each of `points` has a face within `reach` ([`Body::face_within`]), in input
+    /// order. (Main measures them in one solidcore pass; scx's face query is asked point by point.)
+    ///
+    /// # Errors
+    /// As [`Body::face_within`]'s.
+    pub fn points_within_faces(&self, points: &[Vec3], reach: f64) -> Result<Vec<bool>> {
+        points.iter().map(|p| Ok(self.face_within(*p, reach)?.is_some())).collect()
     }
 
     /// Every face within `reach` of `p`, by its exact distance to the trimmed face, in face
@@ -2688,7 +2704,11 @@ impl Body {
                 *seen = true;
             }
         }
-        has.iter().enumerate().filter(|(_, seen)| !**seen).map(|(f, _)| format!("face {f}: no triangles")).collect()
+        has.iter()
+            .enumerate()
+            .filter(|(_, seen)| !**seen)
+            .map(|(f, _)| format!("face {}: no triangles", solidcraft_values::numbering::shown(f)))
+            .collect()
     }
 
     /// Faces with no triangles in the display plan.

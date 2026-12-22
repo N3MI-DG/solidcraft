@@ -265,16 +265,28 @@ fn without_fit(cause: &str) -> &str {
 /// One weld's beads along `runs` of `body`, as one body (`scx_weld::beads`): profile `face`
 /// (a sagitta `> 0` convex, `< 0` concave, `0` flat; [`BeadFace`]), along `spans` of each edge (fractions of its length;
 /// none: the whole edge) with `ends` at each span's ends, each run's bead only within its
-/// stretches in `within` (one per run, or none; `None`: the whole edge; main's #24180 W20).
-/// `body` is left as it was.
+/// stretches in `within` (one per run, or none; `None`: the whole edge; main's #24180 W20), two
+/// beads round an outside corner meeting as `corner` asks (`scx_weld::beads_with`). `body` is
+/// left as it was. scx gives no read-back of the outside corners it built (PF6260): the list of
+/// [`CornerRead`]s is empty, whatever [`OutsideCorners::read`] asks.
 ///
 /// # Errors
-/// Unported for a run with stretches in `within` (scx_weld has no stops);
+/// Unported for a run with stretches in `within` (scx_weld has no stops), and for single
+/// outside corners in `corner.at` (PF6260);
 /// [`KernelError::Invalid`] for runs, sizes or spans the bead cannot take;
 /// [`KernelError::TooLarge`] for a size past its faces, naming the size that fits only where no
 /// half is past its bound (a half past its bound names no size: the weld must clear both half
 /// checks and have room for both legs); scx's other refusals.
-pub fn weld(body: &Body, runs: &[Run], face: BeadFace, spans: &[[f64; 2]], within: &[Option<Vec<[f64; 2]>>], ends: [End; 2]) -> Result<Body> {
+pub fn weld(
+    body: &Body,
+    runs: &[Run],
+    face: BeadFace,
+    spans: &[[f64; 2]],
+    within: &[Option<Vec<[f64; 2]>>],
+    ends: [End; 2],
+    corner: &OutsideCorners,
+) -> Result<(Body, Vec<CornerRead>)> {
+    let outside = corner.every()?;
     if within.iter().any(Option::is_some) {
         return Err(unported(Gap::Helper, format!("{WHAT}: a bead within stretches of its edge (scx_weld has no stops)")).into());
     }
@@ -330,7 +342,8 @@ pub fn weld(body: &Body, runs: &[Run], face: BeadFace, spans: &[[f64; 2]], withi
         let spans: Vec<(f64, f64)> = if spans.is_empty() { vec![(0.0, 1.0)] } else { spans.iter().map(|&[a, b]| (a, b)).collect() };
         scx_weld::BeadRun::new(&spans, ends.map(end)).map_err(|e| KernelError::Invalid(format!("{WHAT}: {e}")))?
     };
-    let welds = guard(WHAT, || crate::scx::with_cx(|cx| scx_weld::beads(&[brep], &joints, crown, &run, cx)).map_err(|e| beads_error(&e)))?;
+    let welds =
+        guard(WHAT, || crate::scx::with_cx(|cx| scx_weld::beads_with(&[brep], &joints, crown, &run, outside, cx)).map_err(|e| beads_error(&e)))?;
     let mut out: Option<Body> = None;
     for w in welds {
         let made = match w {
@@ -344,7 +357,7 @@ pub fn weld(body: &Body, runs: &[Run], face: BeadFace, spans: &[[f64; 2]], withi
                 .ok_or_else(|| KernelError::Failed(format!("{WHAT}: joining the weld's beads gave no body")))?,
         });
     }
-    out.ok_or_else(|| KernelError::Failed(format!("{WHAT}: scx made no bead")))
+    out.map(|body| (body, Vec::new())).ok_or_else(|| KernelError::Failed(format!("{WHAT}: scx made no bead")))
 }
 
 /// The edge of `body` at `point`, picked as [`edges_at`] picks it, or `None` where no edge is
@@ -386,10 +399,77 @@ pub enum Placed {
     },
     /// Two faces of two parts along every edge of one that lies on the other ([`Meet`]).
     Meet(Meet),
+    /// Two faces of two parts along a given straight line where they meet ([`Between`]).
+    Between(Between),
+}
+
+/// A joint between two parts: face `faces[0]` of `parts[0]` and face `faces[1]` of `parts[1]`
+/// (by the parts' face indices), along the straight line `line` (its two ends) where the two
+/// faces meet. A joint found from the parts, curved ones included, is a [`Meet`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Between {
+    /// The two parts' places in `parts`, the first leg's part first.
+    pub parts: [usize; 2],
+    /// The two faces, the first leg's first.
+    pub faces: [usize; 2],
+    /// The joint's two ends.
+    pub line: [[f64; 3]; 2],
+    /// The bead's size on this joint.
+    pub size: Size,
 }
 
 /// A joint of a [`Meet`] cut short where a part ends (`scx_weld::CutShort`).
 pub use scx_weld::CutShort;
+
+/// How two beads round an outside corner meet (`scx_weld::OutsideCorner`): wrapped round it by
+/// default, or mitred to a sharp point.
+pub use scx_weld::OutsideCorner;
+
+/// Joints meeting end to end as one path and places along it (main's `cad_geom::chain`, #24180
+/// W10), plain maths in `joint_chain`.
+pub use crate::joint_chain::{Chain, chain, chain_place, chain_point, chain_stretches};
+
+/// How each outside corner of two beads meets: as asked for it in `at`, else as `all` asks
+/// (main's #35311: the user picks single corners). Any [`OutsideCorner`] is one for every corner.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OutsideCorners {
+    /// The corners not in `at`.
+    pub all: OutsideCorner,
+    /// Single corners: a point at the corner's vertex (within the weld's fit tolerance) and how
+    /// that corner meets.
+    pub at: Vec<([f64; 3], OutsideCorner)>,
+    /// Read every outside corner of two beads back ([`CornerRead`]).
+    pub read: bool,
+}
+
+impl From<OutsideCorner> for OutsideCorners {
+    fn from(all: OutsideCorner) -> Self {
+        Self { all, ..Self::default() }
+    }
+}
+
+impl OutsideCorners {
+    /// How every corner meets, for scx's beads: `all`. Single corners picked in `at` are
+    /// unported (scx_weld takes one choice for every corner, scx row PF6260).
+    fn every(&self) -> Result<OutsideCorner> {
+        if self.at.is_empty() {
+            Ok(self.all)
+        } else {
+            Err(unported(Gap::Helper, format!("{WHAT}: single outside corners met their own way (scx_weld takes one choice for all, PF6260)")).into())
+        }
+    }
+}
+
+/// An outside corner of two beads as built, read when asked ([`OutsideCorners::read`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CornerRead {
+    /// The corner's point.
+    pub at: [f64; 3],
+    /// Mitred; else wrapped.
+    pub mitred: bool,
+    /// A mitre builds here (a wrap builds wherever a mitre does).
+    pub mitre_builds: bool,
+}
 
 /// What [`meet_read`] reads of a [`Meet`].
 #[derive(Clone, Debug, PartialEq)]
@@ -404,6 +484,9 @@ pub struct MeetRead {
     pub ends: [[f64; 3]; 2],
     /// The first joint's length along its own curve, between [`MeetRead::ends`].
     pub length: f64,
+    /// The first joint's points from its start to its end, at [`JOINT_STEPS`] equal steps of its
+    /// parameter, for placing along it ([`chain_point`], [`chain_place`]).
+    pub points: Vec<[f64; 3]>,
     /// How many joints the faces meet along.
     pub joints: usize,
     /// Every joint found, in the joints' order: its ends and its length, as
@@ -541,10 +624,37 @@ pub fn meet_read(parts: &[&Body], meet: &Meet) -> Result<Option<MeetRead>> {
         cut_short: read.cut_short,
         ends: read.ends.map(p),
         length: read.length,
+        points: joint_points(&first.curve, first.interval, read.ends),
         joints: read.joints,
         each: read.each.iter().map(|j| JointRead { ends: j.ends.map(p), length: j.length }).collect(),
         range: AngleRange { least: (read.angle, [m.x, m.y, m.z]), most: (read.angle, [m.x, m.y, m.z]) },
     }))
+}
+
+/// The steps [`MeetRead::points`] takes along a joint (main's `JOINT_STEPS`).
+pub const JOINT_STEPS: usize = 64;
+
+/// The points of `curve` from `ends[0]` to `ends[1]` (each found on it over `interval`, within
+/// a thousandth of it; the whole interval for a closed joint, its ends one point) at
+/// [`JOINT_STEPS`] equal steps of its parameter, the two ends themselves first and last.
+fn joint_points(curve: &scx_curve::Curve, interval: scx_num::extent1d::Extent1d, ends: [scx_num::vector3d::Point3; 2]) -> Vec<[f64; 3]> {
+    const SAMPLES: usize = 1024;
+    let (a, b) = (interval.min(), interval.max());
+    let at = |i: usize| a + (b - a) * i as f64 / SAMPLES as f64;
+    let nearest = |p: scx_num::vector3d::Point3| {
+        (0..=SAMPLES).map(|i| (i, (curve.point(at(i)) - p).length())).min_by(|x, y| x.1.total_cmp(&y.1)).map_or(a, |(i, _)| at(i))
+    };
+    let closed = (ends[1] - ends[0]).length() <= 1e-9 * (1.0 + (b - a).abs());
+    let (from, to) = if closed { (a, b) } else { (nearest(ends[0]), nearest(ends[1])) };
+    let arr = |q: scx_num::vector3d::Point3| [q.x, q.y, q.z];
+    let mut out: Vec<[f64; 3]> = (0..=JOINT_STEPS).map(|k| arr(curve.point(from + (to - from) * k as f64 / JOINT_STEPS as f64))).collect();
+    if let (Some(first), false) = (out.first_mut(), closed) {
+        *first = arr(ends[0]);
+    }
+    if let (Some(last), false) = (out.last_mut(), closed) {
+        *last = arr(ends[1]);
+    }
+    out
 }
 
 /// Whether face `faces[0]` of `parts[bodies[0]]` and face `faces[1]` of `parts[bodies[1]]` (one
@@ -606,13 +716,14 @@ fn crown_of(face: impl Into<BeadFace>) -> scx_weld::Crown {
 /// One weld's beads among the separate `parts`, as one body (`scx_weld::beads`): edges of one
 /// part ([`Placed::Run`]) and joints between two parts' faces found from the parts
 /// ([`Placed::Meet`], each joint `scx_weld::joints_between` finds), the parts named by their
-/// places in `parts`; `face`, `spans` and `ends` as [`weld`]'s. Main stops each joint with a
-/// limit in `stops` (one per joint, or none) where its faces open past it, and gives where; scx's
-/// weld has no stops, so none are given. Every part is left as it was.
+/// places in `parts`; `face`, `spans`, `ends` and `corner` as [`weld`]'s. Main stops each joint
+/// with a limit in `stops` (one per joint, or none) where its faces open past it, and gives where,
+/// and builds each joint with stretches in `along` only within them; scx's weld has neither, so
+/// no stops are given. Every part is left as it was.
 ///
 /// # Errors
 /// As [`weld`]'s, for each joint; a mesh part; a meet whose faces meet along no edge; unported
-/// for a joint with a limit in `stops`.
+/// for a joint with a limit in `stops` or stretches in `along` (PF6257).
 pub fn weld_among(
     parts: &[&Body],
     joints: &[Placed],
@@ -620,10 +731,16 @@ pub fn weld_among(
     spans: &[[f64; 2]],
     ends: [End; 2],
     stops: &[Option<f64>],
-) -> Result<(Body, Vec<PlacedStop>)> {
+    along: &[Option<Vec<[f64; 2]>>],
+    corner: &OutsideCorners,
+) -> Result<(Body, Vec<PlacedStop>, Vec<CornerRead>)> {
     if stops.iter().any(Option::is_some) {
         return Err(unported(Gap::Helper, format!("{WHAT}: joints that stop past an angle (scx_weld has no stops)")).into());
     }
+    if along.iter().any(Option::is_some) {
+        return Err(unported(Gap::Helper, format!("{WHAT}: joints built only within stretches (scx_weld has no weld_among_along, PF6257)")).into());
+    }
+    let outside = corner.every()?;
     let breps = breps_of(parts)?;
     let ok = |l: f64| l.is_finite() && l > 0.0 && l <= MAX_SIZE;
     let sized = |s: Size| match s {
@@ -633,10 +750,12 @@ pub fn weld_among(
     let size_of = |p: &Placed| match p {
         Placed::Run { run, .. } => run.size,
         Placed::Meet(m) => m.size,
+        Placed::Between(b) => b.size,
     };
     if joints.is_empty()
         || !face.sagittas().iter().all(|s| s.is_finite())
         || !joints.iter().all(|p| sized(size_of(p)))
+        || !joints.iter().all(|p| !matches!(p, Placed::Between(b) if !b.line.iter().flatten().all(|v| v.is_finite())))
         || !spans.iter().flatten().all(|v| v.is_finite())
     {
         return Err(KernelError::Invalid(format!("{WHAT}: joints, sizes and spans must be finite and positive")));
@@ -644,7 +763,7 @@ pub fn weld_among(
     let crown = crown_of(face);
     let out = placed_joints(parts, joints, crown)?;
     let run = run_of(spans, ends)?;
-    let welds = guard(WHAT, || crate::scx::with_cx(|cx| scx_weld::beads(&breps, &out, crown, &run, cx)).map_err(|e| beads_error(&e)))?;
+    let welds = guard(WHAT, || crate::scx::with_cx(|cx| scx_weld::beads_with(&breps, &out, crown, &run, outside, cx)).map_err(|e| beads_error(&e)))?;
     let mut made: Option<Body> = None;
     for w in welds {
         let body = match w {
@@ -658,7 +777,7 @@ pub fn weld_among(
                 .ok_or_else(|| KernelError::Failed(format!("{WHAT}: joining the weld's beads gave no body")))?,
         });
     }
-    made.map(|body| (body, Vec::new())).ok_or_else(|| KernelError::Failed(format!("{WHAT}: scx made no bead")))
+    made.map(|body| (body, Vec::new(), Vec::new())).ok_or_else(|| KernelError::Failed(format!("{WHAT}: scx made no bead")))
 }
 
 /// The scx joints of `joints` among `parts` for beads of profile `crown` ([`weld_among`],
@@ -720,6 +839,26 @@ fn placed_joints(parts: &[&Body], joints: &[Placed], crown: scx_weld::Crown) -> 
                         interval: j.interval,
                     });
                 }
+            }
+            Placed::Between(b) => {
+                let (pair, faces) = pair_of(parts, b.parts, b.faces)?;
+                let [from, to] = b.line.map(crate::scx::point);
+                let length = (to - from).length();
+                let line = scx_curve::Line::through(from, to).map_err(|e| KernelError::Invalid(format!("{WHAT}: the joint's line: {e}")))?;
+                let interval = scx_num::extent1d::Extent1d::new(0.0, length)
+                    .ok_or_else(|| KernelError::Invalid(format!("{WHAT}: the joint's line has no length")))?;
+                let joint = scx_weld::FaceJoint { curve: scx_curve::Curve::Line(line), interval };
+                let wedge = match b.size {
+                    Size::Legs(_) => 0.0,
+                    Size::Throat(_) => crate::scx::with_cx(|cx| scx_weld::between_angle(pair, faces, &joint, cx)).map_err(|e| joint_error(&e))?,
+                };
+                out.push(scx_weld::BeadJoint::Faces {
+                    parts: b.parts,
+                    faces,
+                    legs: legs_at(b.size, wedge)?,
+                    curve: joint.curve,
+                    interval: joint.interval,
+                });
             }
         }
     }
@@ -820,7 +959,7 @@ mod tests {
 
     fn weld_on(body: &Body, edges: &[usize], size: Size, face: BeadFace) -> Result<Body> {
         let runs: Vec<Run> = edges.iter().map(|&edge| Run { edge, faces: None, size }).collect();
-        weld(body, &runs, face, &[], &[], [End::Square; 2])
+        weld(body, &runs, face, &[], &[], [End::Square; 2], &OutsideCorners::default()).map(|(b, _)| b)
     }
 
     /// A refusal for a half past its bound: too large, naming `causes`, and no size at all

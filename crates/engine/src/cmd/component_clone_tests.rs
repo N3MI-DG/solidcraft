@@ -359,6 +359,7 @@ fn configuration_rows_follow_copied_parameters_material_and_strict_face_lineage(
         name: format!("F{source}:+z"),
         point: solidcraft_values::Vec3::new(1.0, 1.0, 2.0),
         certificate: None,
+        piece: false,
     };
     run(&mut s, "config.configure", json!({"params":[length],"materials":["Cube"],"component_appearances":[part],"face_appearances":[target]}));
     let face_key = s.doc.config_key(&solidcraft_doc::config::Column::FaceAppearance(target.clone()));
@@ -397,6 +398,7 @@ fn configured_extrude_cap_copy_keeps_independent_semantic_lineage() {
         name: format!("F{feature}:top"),
         point: solidcraft_values::Vec3::new(1.0, 1.0, 2.0),
         certificate: None,
+        piece: false,
     };
     run(&mut s, "config.configure", json!({"face_appearances":[target]}));
     let key = s.doc.config_key(&solidcraft_doc::config::Column::FaceAppearance(target));
@@ -2249,6 +2251,7 @@ fn paste_new_rebinds_config_face_column_after_external_move() {
         name: format!("F{box_id}:+z"),
         point: solidcraft_values::Vec3::new(10.0, 10.0, 10.0),
         certificate: None,
+        piece: false,
     };
     // Configure an unrelated root body column before `Plate` so `clone_targets` skips earlier columns.
     run(&mut s, "config.configure", json!({"materials":["Other"],"face_appearances":[target]}));
@@ -2860,4 +2863,28 @@ fn namespace_component_copy_avoids_existing_text_names() {
     assert!(table.columns.contains(&solidcraft_doc::config::Column::Param("servo_width_2".into())));
     let reopened = solidcraft_doc::Document::from_json(&target.doc.to_json()).unwrap();
     assert!(reopened.load_warnings.is_empty(), "{:?}", reopened.load_warnings);
+}
+
+#[test]
+fn a_copy_of_an_assembly_follows_the_parameters_its_parts_were_moved_by() {
+    let mut s = Session::default();
+    run(&mut s, "parameters.add", json!({"name": "dy", "expression": "10 mm"}));
+    let knob = component(&mut s, "Knob");
+    let kid = run(&mut s, "component.create", json!({"name": "Kid", "grounded": false}));
+    run(&mut s, "solid.box", json!({"length":1,"width":1,"height":1,"body_name":"KidBox"}));
+    run(&mut s, "component.activate", json!({"component": knob}));
+    run(&mut s, "occurrence.move", json!({"occurrence": kid["occurrence"], "translate": ["0 mm", "dy", 0]}));
+    let copied = copy(&mut s, knob);
+    let new = copied["component"].as_u64().unwrap();
+    let placement = |s: &Session, owner: u64| s.doc.occurrences.iter().find(|o| o.parent == owner).unwrap().clone();
+    let (source, made) = (placement(&s, knob), placement(&s, new));
+    assert_eq!(made.expressed_moves.len(), 1, "the copy's part keeps the move it was typed with");
+    assert_eq!(made.expressed_moves[0].translate, source.expressed_moves[0].translate);
+    run(&mut s, "parameters.change", json!({"name": "dy", "expression": "25 mm"}));
+    let (source_after, made_after) = (placement(&s, knob), placement(&s, new));
+    let shift =
+        |a: &solidcraft_doc::Mat, b: &solidcraft_doc::Mat| -> Vec<f64> { a.iter().flatten().zip(b.iter().flatten()).map(|(a, b)| b - a).collect() };
+    let moved = shift(&source.transform, &source_after.transform);
+    assert!(moved.iter().any(|d| d.abs() > 1e-9), "the source's part follows the parameter");
+    assert_eq!(shift(&made.transform, &made_after.transform), moved, "the copy's part follows it by as much");
 }

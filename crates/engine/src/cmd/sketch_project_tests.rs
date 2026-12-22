@@ -2560,10 +2560,14 @@ fn isoparametric_curves_of_a_cylinder() {
     let st = s.model.state();
     let sk = &st.sketch(s.active_sketch.unwrap()).unwrap().sketch;
     let w = &sk.wires[sk.wire_index(r["wires"][0].as_str().unwrap()).unwrap()];
-    let zs: Vec<f64> = w.pts.iter().map(|p| p.z).collect();
-    assert!(zs.iter().cloned().fold(f64::MIN, f64::max) > 19.9 && zs.iter().cloned().fold(f64::MAX, f64::min) < 0.1, "{zs:?}");
-    // Within the mesh's sag: the cut runs across facets unless a seam happens to lie there.
-    assert!(w.pts.iter().all(|p| (p.x - 6.0).abs() < 1e-2 && p.y.abs() < 1e-2), "{:?}", w.pts);
+    // x² + y² = 36 at angular parameter zero gives (6, 0, z).
+    // The cap planes z = 0 and z = 20 trim this generator exactly.
+    let mut ends = [*w.pts.first().unwrap(), *w.pts.last().unwrap()];
+    ends.sort_by(|a, b| a.z.total_cmp(&b.z));
+    for (end, z) in ends.iter().zip([0.0, 20.0]) {
+        // Within rounding of cos 0 and sin 2π on a radius of 6.
+        assert!((end.x - 6.0).abs() < 1e-12 && end.y.abs() < 1e-12 && (end.z - z).abs() < 1e-12, "{ends:?}");
+    }
 }
 
 #[test]
@@ -3439,7 +3443,8 @@ fn projecting_what_the_face_sketch_already_shows_adds_no_second_copy() {
     let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length":40,"width":30,"height":10}));
     run(&mut s, "solid.fillet", json!({"edges":[[0,0,5],[40,0,5],[40,30,5],[0,30,5]],"radius":5}));
-    run(&mut s, "sketch.create", json!({"plane":{"face":[20,15,10]}}));
+    let created = run(&mut s, "sketch.create", json!({"plane":{"face":[20,15,10]}}));
+    let border_link = created["projected"].as_str().unwrap().to_string();
     let shown = |s: &mut Session| {
         let si = inspect(s);
         (si["curves"].as_array().unwrap().len(), si["points"].as_array().unwrap().len())
@@ -3447,13 +3452,17 @@ fn projecting_what_the_face_sketch_already_shows_adds_no_second_copy() {
     let border = shown(&mut s);
     assert_eq!(border.0, 8, "four sides and four rounded corners");
     let corner = 5.0 - 5.0 * std::f64::consts::FRAC_1_SQRT_2;
-    // These references name no body, so the refusal names the kind alone: it must not end in
-    // "face of " with nothing after the "of" (#4929).
+    // These references name no body, so the refusal names the kind alone: it must not say
+    // "face of " with nothing after the "of" (#4929). It names the projected reference the new
+    // sketch made of its face, which already holds the outline, so the user finds it there and
+    // sees no fault (#34593).
     let cases = [(json!([{"face":[20,15,10]}]), "face"), (json!([{"edge":[20,0,10]}]), "edge"), (json!([{"edge":[corner,corner,10]}]), "edge")];
     for (refs, what) in cases {
         let e = s.execute("sketch.project", &json!({"refs": refs})).unwrap_err().to_string();
         assert!(e.contains("already projected"), "{refs}: {e}");
-        assert!(e.ends_with(&format!("already projected into this sketch: {what}")), "{refs}: {e}");
+        let shown_as = format!("already projected into this sketch: {what} (in this sketch as projected reference {border_link} from face");
+        assert!(e.contains(&shown_as), "{refs}: {e}");
+        assert!(e.ends_with(')') && !e.contains("of (") && !e.contains("of )"), "{refs}: {e}");
         assert_eq!(shown(&mut s), border, "{refs}");
     }
     // Something new still projects, and alongside it a reference already shown is skipped.
@@ -8097,4 +8106,65 @@ fn offset_curve_from_an_imported_ellipse_rim_lies_its_distance_away() {
         "OFFSET-RESULT {}",
         serde_json::json!({"found": found, "curves": format!("{:?}", r.curves), "edge_at": [e.x, e.y, e.z], "deviation": r.deviation, "clipped": r.clipped})
     );
+}
+
+/// The three fit-point sections supplied by @thocsmith. Endpoint expectations come from
+/// crossing the source profiles with z = 15, independently of the loft's section curves.
+#[test]
+fn intersect_freeform_hull_by_face_and_body_reaches_its_source_profiles() {
+    for face_pick in [false, true] {
+        let mut s = Session::default();
+        let mut profiles = Vec::new();
+        for (name, x, points) in [
+            ("S0", 0, [[-20, 30], [-15, 8], [0, 0], [15, 8], [20, 30]]),
+            ("S1", 60, [[-30, 30], [-26, 6], [0, -4], [26, 6], [30, 30]]),
+            ("S2", 120, [[-18, 30], [-12, 12], [0, 6], [12, 12], [18, 30]]),
+        ] {
+            let id = run(&mut s, "sketch.create", json!({"plane":"YZ", "name":name, "offset":x}))["sketch"].as_u64().unwrap();
+            run(&mut s, "sketch.spline.fit_point", json!({"points":points}));
+            run(&mut s, "sketch.finish", json!({}));
+            profiles.push(id);
+        }
+        run(
+            &mut s,
+            "surface.loft",
+            json!({"sections":[
+            {"sketch":"S0","curves":["s1"]}, {"sketch":"S1","curves":["s1"]}, {"sketch":"S2","curves":["s1"]}
+        ], "name":"Hull", "body_name":"Hull"}),
+        );
+        let id = run(&mut s, "sketch.create", json!({"plane":"XY", "name":"WL", "offset":15}))["sketch"].as_u64().unwrap();
+        let reference = if face_pick { json!({"face":[60,27.2,15], "body":"Hull"}) } else { json!({"body":"Hull"}) };
+        run(&mut s, "sketch.intersect", json!({"refs":[reference]}));
+        run(&mut s, "sketch.finish", json!({}));
+        let state = s.model.state();
+        let section = &state.sketch(id).unwrap().sketch;
+        assert_eq!(section.curves.len(), 2);
+        assert!(section.links.iter().all(|l| !l.lost));
+        for (profile, x) in [(profiles[0], 0.), (profiles[2], 120.)] {
+            let source = state.sketch(profile).unwrap();
+            // Linear interpolation on the source's display polyline bounds this independent
+            // endpoint check to its chord accuracy; no measured section values are fixtures.
+            let polyline = source.sketch.polyline(0);
+            let crossings: Vec<_> = polyline
+                .windows(2)
+                .filter_map(|w| {
+                    let (a, b) = (w[0], w[1]);
+                    if (a.y - 15.) * (b.y - 15.) > 0. || a.y == b.y {
+                        return None;
+                    }
+                    Some(a.x + (b.x - a.x) * (15. - a.y) / (b.y - a.y))
+                })
+                .collect();
+            assert_eq!(crossings.len(), 2);
+            for y in crossings {
+                let found = section
+                    .curves
+                    .iter()
+                    .filter_map(|c| c.kind.ends())
+                    .flat_map(|(a, b)| [section.points[a].pos, section.points[b].pos])
+                    .any(|p| (p.x - x).abs() < 1e-5 && (p.y - y).abs() < 0.02);
+                assert!(found, "missing endpoint at x={x}, y={y}");
+            }
+        }
+    }
 }

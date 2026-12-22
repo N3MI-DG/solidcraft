@@ -75,11 +75,6 @@ pub(crate) enum Gap {
     /// Surface Offset's joined offset across a sharp edge (main #32959, corners extended):
     /// scx_offset::offset_sheets moves each face on its own.
     JoinedSheetOffset,
-    /// Edit Face's offset field (main #33993, #35146): a B-spline displacement over a face's
-    /// parameter box, made from moved control points with its sides locked G0-G2, and added to the
-    /// face again after an upstream change, the faces across a moved side following. scx edits a
-    /// face's net in place (`scx_local::move_face_net`) but keeps no such field (scx PF6090).
-    FaceField,
 }
 
 impl Gap {
@@ -108,8 +103,7 @@ impl Gap {
             | Self::FormWallContacts
             | Self::StepPmi
             | Self::LikeFeatures
-            | Self::JoinedSheetOffset
-            | Self::FaceField => return None,
+            | Self::JoinedSheetOffset => return None,
         })
     }
 
@@ -125,8 +119,7 @@ impl Gap {
             | Self::FormWallContacts
             | Self::StepPmi
             | Self::LikeFeatures
-            | Self::JoinedSheetOffset
-            | Self::FaceField => Owner::Scx,
+            | Self::JoinedSheetOffset => Owner::Scx,
             Self::CarriedFace | Self::OpenCorners | Self::ChamferSides | Self::LoftHoles => Owner::Wire,
             Self::TaperFromFoot
             | Self::CurveSheetTools

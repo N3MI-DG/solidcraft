@@ -40,8 +40,13 @@ use crate::SolveApp;
 use crate::gpu::{GpuScene, SceneSlot};
 use solidcraft_theme::Tokens;
 
+#[cfg(any(target_arch = "wasm32", test))]
+mod browser_gear;
+#[cfg(target_arch = "wasm32")]
+pub use browser_gear::{BrowserGearOutcome, BrowserGearPreview};
+
 /// Colours a preview is drawn with (straight sRGBA).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Colors {
     pub body: [u8; 4],
     /// The tool a join, cut or intersect adds, a datum plane a preview creates, and, where the
@@ -114,8 +119,9 @@ impl Colors {
             replaced_ghost: true,
             glass_new: false,
             style: 0,
-            wire_edge: c(t.text),
-            hidden_edge: c(t.text.gamma_multiply(0.35)),
+            // The view's side, not `t`'s window text (#34528).
+            wire_edge: c(crate::viewport::wire_ink()),
+            hidden_edge: c(crate::viewport::wire_ink().gamma_multiply(0.35)),
         }
     }
 
@@ -167,6 +173,11 @@ pub struct Built {
     /// What the feature says about itself when it builds without failing (a warning of its
     /// reply): the sheet metal hardware dialog shows it.
     pub warning: Option<String>,
+    /// The fillet's per-corner picks that styled no corner, by their indices in its corner
+    /// styles (the warning's place, `FailureLocation::unused_corner_picks`, decision 93): the
+    /// Fillet window lists them for a repair. `None` where the preview built no feature of its
+    /// own (an edit not changed yet shows the design as it is).
+    pub unused_corner_picks: Option<Vec<usize>>,
     /// Extent of what the preview shows (the view's depth range must cover it).
     pub bounds: Aabb3,
     /// The smallest and largest radius a fillet used when it reduced one too large for its edges
@@ -367,6 +378,8 @@ const ALIGN_EASE_MS: f64 = 200.0;
 
 #[derive(Default)]
 pub struct PreviewState {
+    #[cfg(target_arch = "wasm32")]
+    browser_gear: browser_gear::State,
     /// Align's eased move in progress, and the move its bodies are shown at now.
     align_ease: Option<AlignEase>,
     align_pose: Option<solidcraft_engine::doc::Mat>,
@@ -439,6 +452,9 @@ pub struct PreviewState {
     pub error_location: Option<Box<solidcraft_engine::kernel::FailureLocation>>,
     /// What the previewed feature warns of while it builds (see [`Built::warning`]).
     pub warning: Option<String>,
+    /// Its corner picks that styled no corner (see [`Built::unused_corner_picks`]): `None`
+    /// until a preview of the feature settles, so a preview that names none is told from none yet.
+    pub unused_corner_picks: Option<Vec<usize>>,
     /// A preview is being computed.
     pub busy: bool,
     /// Extent of the preview scene.
@@ -698,6 +714,8 @@ impl PreviewState {
     }
 
     pub(crate) fn clear(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        self.browser_gear.clear();
         self.align_ease = None;
         self.align_pose = None;
         self.retain_joint_pose = false;
@@ -718,6 +736,7 @@ impl PreviewState {
         self.error_location = None;
         self.plugin_view = None;
         self.warning = None;
+        self.unused_corner_picks = None;
         self.applied = None;
         self.stopped = None;
         self.placed = None;
@@ -846,6 +865,7 @@ impl PreviewState {
                 self.active = true;
                 self.error = b.error;
                 self.warning = b.warning;
+                self.unused_corner_picks = b.unused_corner_picks;
                 self.applied = b.applied;
                 self.stopped = b.stopped;
                 self.placed = b.placed;
@@ -900,6 +920,7 @@ impl PreviewState {
                 self.sketches.clear();
                 self.error = Some(e);
                 self.warning = None;
+                self.unused_corner_picks = None;
                 self.applied = None;
                 self.stopped = None;
                 self.placed = None;
@@ -942,12 +963,18 @@ impl PreviewState {
         self.fit.filter(|(setup, _)| self.stream_now == Some(*setup)).map(|(_, fit)| fit)
     }
 
-    fn poll_at(&mut self, key: u64, stream_key: Option<u64>, now: f64) {
-        self.stream_now = stream_key;
-        self.polled = Some(key);
+    /// Notes when the inputs `key` were first seen, on the frame clock `now`, for the quiet waits
+    /// of plugin previews and certified retries; `poll_at` keeps this time for the same inputs.
+    fn note_inputs(&mut self, key: u64, now: f64) {
         if self.inputs_since.is_none_or(|(k, _)| k != key) {
             self.inputs_since = Some((key, now));
         }
+    }
+
+    fn poll_at(&mut self, key: u64, stream_key: Option<u64>, now: f64) {
+        self.stream_now = stream_key;
+        self.polled = Some(key);
+        self.note_inputs(key, now);
         if self.certify_retry.is_some_and(|k| k != key) {
             self.certify_retry = None;
         }
@@ -960,6 +987,7 @@ impl PreviewState {
                 self.dropped_refusal = self.shown_key;
             }
             self.warning = None;
+            self.unused_corner_picks = None;
             self.grown = None;
             // A constraint's reply says how free its part is with the inputs it was for: with other
             // picks it would describe the wrong rule, so the dialog falls back to the saved design.
@@ -1246,6 +1274,10 @@ pub fn update(app: &mut SolveApp, ctx: &egui::Context) {
         return;
     }
     step_align(app, ctx);
+    #[cfg(target_arch = "wasm32")]
+    if browser_gear::update(app, ctx) {
+        return;
+    }
     // Do not turn a half-typed joint offset into a preview refusal. In particular,
     // drawing the refusal scrolls the form away from the active editor.
     if crate::dialogs_assembly::pending_offset(app, ctx) {
@@ -1361,9 +1393,17 @@ pub fn update(app: &mut SolveApp, ctx: &egui::Context) {
         app.dialog.as_ref().filter(|d| d.previews() && d.preview_enabled).and_then(|d| d.command())
     };
     let revision = app.session.design_revision();
+    // A plugin preview waits until its inputs stand still (#22297); a certified retry after an
+    // unretried fast refusal waits until the drag ends and inputs stand still (#29568). Both
+    // waits, and the time the inputs were last seen to change, run on the clock the frames are
+    // drawn on, so a scripted or tested run waits the same number of frames however fast the
+    // machine is (#34316). The worker's own running time, and the check that cancels obsolete
+    // joint or loft work (`poll`), stay on the wall clock.
+    let now = app.status_now_ms();
     let pv = &mut app.preview;
     pv.set_source(source, revision);
     pv.typing = !ctx.input(|i| i.pointer.any_down());
+    pv.note_inputs(key, now);
     pv.poll(key, stream_key);
     // The Join is in: a tool still building for these inputs (the window's operation turned to
     // Join as the check came in) is not waited for, the joined body being ready to show.
@@ -1373,9 +1413,6 @@ pub fn update(app: &mut SolveApp, ctx: &egui::Context) {
     insert_preview_bounds(app);
     crate::dialogs_assembly::update_alignment_order(app);
     let pv = &mut app.preview;
-    // A plugin preview waits until its inputs stand still (#22297); a certified retry after an
-    // unretried fast refusal waits until the drag ends and inputs stand still (#29568).
-    let now = crate::now_ms();
     // The inputs are noted even when their result is the one shown: a return to them restarts
     // the wait for the next change.
     let waiting_plugin = plugin.is_some() && !pv.plugin_quiet(key, now) && pv.shown_key != Some(key);
@@ -1384,7 +1421,7 @@ pub fn update(app: &mut SolveApp, ctx: &egui::Context) {
     let waiting = waiting_plugin || waiting_certify;
     if pv.running.is_none() && pv.shown_key != Some(key) && !waiting {
         let certify = pv.certify_retry.take() == Some(key);
-        pv.started = now;
+        pv.started = crate::now_ms();
         pv.running_stream_key = stream_key;
         pv.running_motion = motion_key(&cmds, app.session.revision, colors).is_some();
         pv.running_loft = shapes_loft(&cmds);
@@ -1772,6 +1809,18 @@ pub(crate) fn compute_whole(s: &Session, cmds: &[(String, Value)], colors: Color
     compute_whole_outcome(s, cmds, colors, lit).job
 }
 
+/// A previewed fillet's corner picks that styled no corner, where its warning is (decision 93):
+/// a new fillet's or the edited one's (a redefine's reply names no feature). `None` when the
+/// preview built no feature.
+pub(crate) fn unused_corner_picks(p: &solidcraft_engine::Preview, cmds: &[(String, Value)]) -> Option<Vec<usize>> {
+    let edited = cmds.first().filter(|(c, _)| c == "timeline.redefine").and_then(|(_, params)| params.get("feature")?.as_u64());
+    p.replies
+        .iter()
+        .filter_map(|r| r.get("feature").and_then(Value::as_u64))
+        .chain(edited)
+        .find_map(|id| p.model.result(id).map(|r| r.location.as_ref().map(|l| l.unused_corner_picks.clone()).unwrap_or_default()))
+}
+
 fn compute_whole_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors, lit: &[String]) -> WorkerResult {
     // The model evaluated for exactly `cmds` (OK's commands) is kept for OK (#27101).
     let (p, mut evaluated) = match match crate::dialogs::pattern_edit_all_copies(cmds) {
@@ -1824,6 +1873,7 @@ fn compute_whole_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors, 
     // What the features warn of while they build: the sheet metal hardware dialog says so.
     let warnings: Vec<&str> = p.replies.iter().filter_map(|r| r.get("warning").and_then(Value::as_str)).filter(|w| !w.is_empty()).collect();
     b.warning = (!warnings.is_empty()).then(|| warnings.join(" "));
+    b.unused_corner_picks = unused_corner_picks(&p, cmds);
     b.tapered = features()
         .find_map(|id| Some((id, result(id)?.tapered(id)?)))
         .map(|(id, tapers)| {
@@ -2097,6 +2147,7 @@ fn build_copies(before: &ModelState, after: &ModelState, sources: &[String], c: 
         outlines: Vec::new(),
         error: None,
         warning: None,
+        unused_corner_picks: None,
         bounds: Aabb3::EMPTY,
         applied: None,
         tapered: Vec::new(),
@@ -2219,6 +2270,7 @@ fn build_tool(before: &ModelState, after: &ModelState, c: Colors, op: &str) -> B
         outlines: Vec::new(),
         error: None,
         warning: None,
+        unused_corner_picks: None,
         bounds: Aabb3::EMPTY,
         applied: None,
         tapered: Vec::new(),
@@ -2755,6 +2807,7 @@ fn build_scene(
         outlines,
         error: None,
         warning: None,
+        unused_corner_picks: None,
         bounds: Aabb3::EMPTY,
         applied: None,
         tapered: Vec::new(),
@@ -3471,6 +3524,7 @@ mod tests {
             outlines: Vec::new(),
             error: None,
             warning: None,
+            unused_corner_picks: None,
             bounds: Aabb3::EMPTY,
             applied: None,
             tapered: Vec::new(),

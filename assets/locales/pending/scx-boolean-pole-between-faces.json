@@ -1,0 +1,122 @@
+{
+  "en": {
+    "diagnostic.boolean_pole_between_faces": "a sphere's pole lies between two faces of the other body and almost touches one of them, closer than the model's resolution; move one body a little so the pole clearly touches that face or clearly clears it"
+  },
+  "ar": {
+    "diagnostic.boolean_pole_between_faces": "يقع قطب كرة بين وجهين من الجسم الآخر ويكاد يلامس أحدهما، أقرب من دقة النموذج؛ حرّك أحد الجسمين قليلًا حتى يلامس القطب ذلك الوجه بوضوح أو يبتعد عنه بوضوح"
+  },
+  "bg": {
+    "diagnostic.boolean_pole_between_faces": "полюсът на сфера лежи между две лица на другото тяло и почти докосва едното от тях, по-близо от разделителната способност на модела; преместете леко едното тяло, така че полюсът ясно да докосва това лице или ясно да е отделен от него"
+  },
+  "bs": {
+    "diagnostic.boolean_pole_between_faces": "pol sfere leži između dva lica drugog tijela i gotovo dodiruje jedno od njih, bliže od rezolucije modela; malo pomjerite jedno tijelo tako da pol jasno dodiruje to lice ili jasno bude odmaknut od njega"
+  },
+  "ca": {
+    "diagnostic.boolean_pole_between_faces": "el pol d'una esfera queda entre dues cares de l'altre cos i gairebé en toca una, més a prop que la resolució del model; moveu una mica un dels cossos perquè el pol toqui clarament aquella cara o en quedi clarament separat"
+  },
+  "cs": {
+    "diagnostic.boolean_pole_between_faces": "pól koule leží mezi dvěma plochami druhého tělesa a téměř se jedné z nich dotýká, blíže než rozlišení modelu; posuňte jedno těleso trochu tak, aby se pól té plochy zřetelně dotýkal, nebo od ní byl zřetelně vzdálen"
+  },
+  "da": {
+    "diagnostic.boolean_pole_between_faces": "en kugles pol ligger mellem to flader på det andet legeme og rører næsten den ene af dem, tættere end modellens opløsning; flyt det ene legeme en smule, så polen tydeligt rører den flade eller tydeligt går fri af den"
+  },
+  "de": {
+    "diagnostic.boolean_pole_between_faces": "der Pol einer Kugel liegt zwischen zwei Flächen des anderen Körpers und berührt eine davon fast, näher als die Auflösung des Modells; verschieben Sie einen Körper ein wenig, sodass der Pol diese Fläche deutlich berührt oder deutlich frei von ihr liegt"
+  },
+  "en-GB": {
+    "diagnostic.boolean_pole_between_faces": "a sphere's pole lies between two faces of the other body and almost touches one of them, closer than the model's resolution; move one body a little so the pole clearly touches that face or clearly clears it"
+  },
+  "es": {
+    "diagnostic.boolean_pole_between_faces": "el polo de una esfera queda entre dos caras del otro cuerpo y casi toca una de ellas, más cerca que la resolución del modelo; mueva un poco uno de los cuerpos para que el polo toque claramente esa cara o quede claramente separado de ella"
+  },
+  "eu": {
+    "diagnostic.boolean_pole_between_faces": "esfera baten poloa beste gorputzaren bi aurpegiren artean dago eta haietako bat ia ukitzen du, ereduaren bereizmena baino gertuago; mugitu gorputz bat pixka bat, poloak aurpegi hori argi ukitu dezan edo argi urrun gera dadin"
+  },
+  "fi": {
+    "diagnostic.boolean_pole_between_faces": "pallon napa on toisen kappaleen kahden pinnan välissä ja melkein koskettaa toista niistä, lähempänä kuin mallin erottelukyky; siirrä toista kappaletta hieman, niin että napa selvästi koskettaa pintaa tai on selvästi irti siitä"
+  },
+  "fr": {
+    "diagnostic.boolean_pole_between_faces": "le pôle d'une sphère se trouve entre deux faces de l'autre corps et touche presque l'une d'elles, plus près que la résolution du modèle ; déplacez légèrement l'un des corps pour que le pôle touche nettement cette face ou s'en écarte nettement"
+  },
+  "gl": {
+    "diagnostic.boolean_pole_between_faces": "o polo dunha esfera queda entre dúas caras do outro corpo e case toca unha delas, máis preto ca a resolución do modelo; move un pouco un dos corpos para que o polo toque claramente esa cara ou quede claramente separado dela"
+  },
+  "he": {
+    "diagnostic.boolean_pole_between_faces": "קוטב של כדור נמצא בין שתי פאות של הגוף האחר וכמעט נוגע באחת מהן, קרוב יותר מהרזולוציה של המודל; יש להזיז מעט את אחד הגופים כך שהקוטב ייגע בבירור בפאה זו או יתרחק ממנה בבירור"
+  },
+  "hi": {
+    "diagnostic.boolean_pole_between_faces": "किसी गोले का ध्रुव दूसरी बॉडी के दो फ़ेस के बीच है और उनमें से एक को लगभग छूता है, मॉडल के रिज़ॉल्यूशन से भी अधिक पास; किसी एक बॉडी को थोड़ा खिसकाएँ ताकि ध्रुव उस फ़ेस को साफ़ तौर पर छुए या उससे साफ़ तौर पर दूर रहे"
+  },
+  "hr": {
+    "diagnostic.boolean_pole_between_faces": "pol kugle leži između dviju ploha drugog tijela i gotovo dodiruje jednu od njih, bliže od razlučivosti modela; malo pomaknite jedno tijelo tako da pol jasno dodiruje tu plohu ili jasno bude odmaknut od nje"
+  },
+  "hu": {
+    "diagnostic.boolean_pole_between_faces": "egy gömb pólusa a másik test két lapja között van, és majdnem érinti az egyiket, közelebb, mint a modell felbontása; mozdítsa el kissé az egyik testet, hogy a pólus egyértelműen érintse azt a lapot, vagy egyértelműen távol legyen tőle"
+  },
+  "id": {
+    "diagnostic.boolean_pole_between_faces": "kutub sebuah bola berada di antara dua muka benda lain dan hampir menyentuh salah satunya, lebih dekat daripada resolusi model; geser salah satu benda sedikit agar kutub jelas menyentuh muka itu atau jelas menjauhinya"
+  },
+  "it": {
+    "diagnostic.boolean_pole_between_faces": "il polo di una sfera si trova tra due facce dell'altro corpo e ne tocca quasi una, più vicino della risoluzione del modello; sposta leggermente uno dei corpi in modo che il polo tocchi chiaramente quella faccia o ne resti chiaramente lontano"
+  },
+  "ja": {
+    "diagnostic.boolean_pole_between_faces": "球の極がもう一方のボディの 2 つの面の間にあり、そのうち一方にモデルの分解能より近く、ほぼ接しています。極がその面に明確に接するか、明確に離れるように、どちらかのボディを少し動かしてください"
+  },
+  "ka": {
+    "diagnostic.boolean_pole_between_faces": "სფეროს პოლუსი მეორე სხეულის ორ წახნაგს შორისაა და ერთ-ერთს თითქმის ეხება, მოდელის გარჩევადობაზე ახლოს; ოდნავ გადაადგილეთ ერთ-ერთი სხეული, რომ პოლუსი ამ წახნაგს აშკარად ეხებოდეს ან აშკარად შორს იყოს მისგან"
+  },
+  "ko": {
+    "diagnostic.boolean_pole_between_faces": "구의 극이 다른 바디의 두 면 사이에 있으며 그중 한 면에 모델 분해능보다 가깝게 거의 닿아 있습니다. 극이 그 면에 분명히 닿거나 분명히 떨어지도록 바디 하나를 조금 움직이십시오"
+  },
+  "lo": {
+    "diagnostic.boolean_pole_between_faces": "ຂົ້ວຂອງຮູບຊົງກົມຢູ່ລະຫວ່າງສອງໜ້າຂອງວັດຖຸອີກອັນ ແລະ ເກືອບແຕະໜ້າໜຶ່ງ, ໃກ້ກວ່າຄວາມລະອຽດຂອງແບບຈຳລອງ; ເລື່ອນວັດຖຸອັນໜຶ່ງເລັກນ້ອຍ ເພື່ອໃຫ້ຂົ້ວແຕະໜ້ານັ້ນຢ່າງຊັດເຈນ ຫຼື ຫ່າງຈາກມັນຢ່າງຊັດເຈນ"
+  },
+  "lv": {
+    "diagnostic.boolean_pole_between_faces": "lodes pols atrodas starp diviem otra ķermeņa skaldņiem un gandrīz pieskaras vienam no tiem, tuvāk par modeļa izšķirtspēju; nedaudz pārvietojiet vienu ķermeni, lai pols skaidri pieskartos šai skaldnei vai skaidri būtu no tās atstatus"
+  },
+  "ms": {
+    "diagnostic.boolean_pole_between_faces": "kutub sebuah sfera terletak di antara dua muka jasad lain dan hampir menyentuh salah satunya, lebih dekat daripada resolusi model; alihkan satu jasad sedikit supaya kutub jelas menyentuh muka itu atau jelas menjauhinya"
+  },
+  "nb": {
+    "diagnostic.boolean_pole_between_faces": "polen til en kule ligger mellom to flater på det andre legemet og berører nesten den ene, nærmere enn modellens oppløsning; flytt det ene legemet litt, slik at polen tydelig berører den flaten eller tydelig går klar av den"
+  },
+  "nl": {
+    "diagnostic.boolean_pole_between_faces": "de pool van een bol ligt tussen twee vlakken van het andere lichaam en raakt er één bijna, dichter dan de resolutie van het model; verschuif één lichaam een beetje zodat de pool dat vlak duidelijk raakt of er duidelijk vrij van ligt"
+  },
+  "pl": {
+    "diagnostic.boolean_pole_between_faces": "biegun kuli leży między dwiema ścianami drugiej bryły i niemal dotyka jednej z nich, bliżej niż rozdzielczość modelu; przesuń nieco jedną bryłę, aby biegun wyraźnie dotykał tej ściany albo był od niej wyraźnie oddalony"
+  },
+  "pt-BR": {
+    "diagnostic.boolean_pole_between_faces": "o polo de uma esfera fica entre duas faces do outro corpo e quase toca uma delas, mais perto que a resolução do modelo; mova um pouco um dos corpos para que o polo toque claramente essa face ou fique claramente afastado dela"
+  },
+  "pt-PT": {
+    "diagnostic.boolean_pole_between_faces": "o polo de uma esfera fica entre duas faces do outro corpo e quase toca uma delas, mais perto do que a resolução do modelo; mova ligeiramente um dos corpos para que o polo toque claramente essa face ou fique claramente afastado dela"
+  },
+  "ro": {
+    "diagnostic.boolean_pole_between_faces": "polul unei sfere se află între două fețe ale celuilalt corp și aproape atinge una dintre ele, mai aproape decât rezoluția modelului; mutați puțin unul dintre corpuri astfel încât polul să atingă clar acea față sau să fie clar depărtat de ea"
+  },
+  "ru": {
+    "diagnostic.boolean_pole_between_faces": "полюс сферы лежит между двумя гранями другого тела и почти касается одной из них, ближе разрешения модели; немного сдвиньте одно из тел, чтобы полюс явно касался этой грани или явно отстоял от неё"
+  },
+  "sr": {
+    "diagnostic.boolean_pole_between_faces": "пол сфере лежи између две површи другог тела и скоро додирује једну од њих, ближе од резолуције модела; мало померите једно тело тако да пол јасно додирује ту површ или јасно буде удаљен од ње"
+  },
+  "sv": {
+    "diagnostic.boolean_pole_between_faces": "en sfärs pol ligger mellan två ytor på den andra kroppen och rör nästan den ena, närmare än modellens upplösning; flytta den ena kroppen lite så att polen tydligt rör ytan eller tydligt går fri från den"
+  },
+  "tr": {
+    "diagnostic.boolean_pole_between_faces": "bir kürenin kutbu diğer gövdenin iki yüzü arasında kalıyor ve bunlardan birine modelin çözünürlüğünden daha yakın, neredeyse değiyor; kutup o yüze açıkça değecek ya da ondan açıkça uzak duracak şekilde gövdelerden birini biraz taşıyın"
+  },
+  "uk": {
+    "diagnostic.boolean_pole_between_faces": "полюс сфери лежить між двома гранями іншого тіла й майже торкається однієї з них, ближче за роздільність моделі; трохи посуньте одне з тіл, щоб полюс явно торкався цієї грані або явно відстояв від неї"
+  },
+  "vi": {
+    "diagnostic.boolean_pole_between_faces": "cực của một khối cầu nằm giữa hai mặt của thân kia và gần như chạm vào một trong hai, gần hơn độ phân giải của mô hình; hãy dịch một thân đi một chút để cực chạm rõ ràng vào mặt đó hoặc tách rõ ràng khỏi nó"
+  },
+  "zh": {
+    "diagnostic.boolean_pole_between_faces": "球的极点位于另一个实体的两个面之间，并几乎接触其中一个面，距离小于模型的分辨率；请将其中一个实体稍微移动，使极点明确接触该面或明确离开它"
+  },
+  "zh-TW": {
+    "diagnostic.boolean_pole_between_faces": "球的極點位於另一個實體的兩個面之間，並幾乎接觸其中一個面，距離小於模型的解析度；請將其中一個實體稍微移動，使極點明確接觸該面或明確離開它"
+  }
+}

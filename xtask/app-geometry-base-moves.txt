@@ -5,10 +5,10 @@
 # crates have it at `main` (a hand-port of solidcore's cad-geom into crates/math is the port's,
 # not main's). Each baseline move rewrites this file: set the three commits, run
 # `cargo xtask app-geometry --print-moves`, and give each site its reason. Sorted.
-base 1f5b52c695
-previous 7c2d8b035e
-main da0f968e06
-crates/feature-route/src/arc_fit.rs:corner_setback c20 port of main's cad-geom arc_fit corner_setback (#33937 a cable body's corner radius), into feature-route's arc_fit copy: a round's setback per mm of radius at a corner; row to ask (c20 report)
-crates/geom/src/tspline/cage.rs:TSpline::flat_cage c20 port of main's solidcore-nurbs tspline cage (#32745 T-spline Surface), into the port's tspline copy (scx has no T-splines): a flat cage's Greville points; row to ask (c20 report)
-crates/geom/src/tspline/cage.rs:TSpline::merge_squares c20 port of main's solidcore-nurbs tspline cage (#32745 T-spline Surface): squares merged into one rectangle; row to ask (c20 report)
-crates/math/src/frame.rs:z_frame c20 port of main's cad-geom frame z_frame (#33934 Insert Part at many poses), given-x frame on scx Frame::new: the shortest turn from +Z; row to ask (c20 report)
+base 1c28d452bf
+previous a38752be9d
+main 784a872481
+crates/kernel/src/arc_plane.rs:arc_sense_in_plane c24 port of main's cad-geom arc_plane (#33073 a planar 3D-sketch loop keeps its exact arcs), copied into crates/kernel beside c23's cad-geom ports (crates/math is frozen); row to ask (c24 report)
+crates/kernel/src/raster.rs:cover_triangle c24 port of main's cad-geom raster (#33455 a drawing drag's picture painted on the CPU as a GPU paints it, display only), copied into crates/kernel beside c23's cad-geom ports (crates/math is frozen); row to ask (c24 report)
+crates/kernel/src/services.rs:constraint::rigid_anchors c24 port of main's cad-geom constraint::rigid_anchors (#30541 a constrained 3D line moved as far as its constraints allow; scx_sketch's wire::num has no such helper), over scx_sketch's dual numbers in the kernel's services::constraint; row to ask (c24 report)
+crates/kernel/src/services.rs:constraint::target_progress c24 port of main's cad-geom constraint::target_progress (#30541 a constrained 3D line moved as far as its constraints allow; scx_sketch's wire::num has no such helper), over scx_sketch's dual numbers in the kernel's services::constraint; row to ask (c24 report)

@@ -471,6 +471,14 @@ impl<'a> Query<'a> {
         (hits, None)
     }
 
+    /// The ray along a wall segment, answered as far as it can be (main's `ray_known_in_segment`,
+    /// #33954, certified enclosures where the kernel has them): scx's pick already certifies
+    /// every face kind or leaves it untested, so this is [`Query::ray_known`].
+    #[must_use]
+    pub fn ray_known_in_segment(&self, o: Vec3, d: Vec3, accept: f64, reach: f64) -> (Vec<(f64, usize, Vec3)>, Option<usize>) {
+        self.ray_known(o, d, accept, reach)
+    }
+
     /// The nearest point found on the body's analytic faces (plane, cylinder, cone, sphere,
     /// torus) strictly inside the ball about `center` of `radius` mm, as `(distance, face,
     /// point)`, and the faces left untested: every other face whose box comes within the ball,

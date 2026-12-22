@@ -142,7 +142,10 @@ fn transport(u: Vec3, a: Vec3, b: Vec3) -> Option<Vec3> {
     }
     let axis = a.cross(b);
     let turned = axis.cross(axis.cross(u));
-    let k = 1.0 + along;
+    // 1 + a · b, written as |a × b|² / (1 - a · b) past a quarter turn (equal for unit tangents),
+    // so a tangent just short of reversing does not lose k to cancellation (main's cad-geom
+    // `frame::transport` fix, c21).
+    let k = if along < 0.0 { axis.dot(axis) / (1.0 - along) } else { 1.0 + along };
     let rotated = (u + axis.cross(u)) + Vec3::new(turned.x / k, turned.y / k, turned.z / k);
     let v = rotated - b * rotated.dot(b);
     let len = solidcraft_math::vector::length(v.into());
@@ -453,6 +456,26 @@ mod tests {
     use std::f64::consts::FRAC_1_SQRT_2;
 
     const R: f64 = 5.0;
+
+    /// Main's test of cad-geom `frame::transport` (c21): a = +Z turned by pi - eps about +Y onto
+    /// b = (sin eps, 0, -cos eps) takes u = (X + Y) / sqrt 2 to ((b_z, 0, -b_x) + Y) / sqrt 2. With
+    /// 1 + a · b down to 1e-10 the old form kept only ~6 digits; this one keeps it to rounding.
+    #[test]
+    fn transport_just_short_of_reversing_is_the_exact_turn() {
+        let s = FRAC_1_SQRT_2;
+        let u = Vec3::new(s, s, 0.0);
+        let mut worst = 0.0_f64;
+        for i in 0..200 {
+            let eps = 1.5e-5 + f64::from(i) * 1.3e-7;
+            let b = unit3(Vec3::new(solidcraft_math::det::sin(eps), 0.0, -solidcraft_math::det::cos(eps))).unwrap();
+            assert!(Vec3::new(0.0, 0.0, 1.0).dot(b) >= -1.0 + 1e-10, "{eps}");
+            let carried = transport(u, Vec3::new(0.0, 0.0, 1.0), b).unwrap();
+            let expected = unit3(Vec3::new(s * b.z, s, -s * b.x)).unwrap();
+            worst = worst.max(len3(carried - expected));
+            assert!(carried.dot(b).abs() < 1e-15, "{eps}: {carried:?}");
+        }
+        assert!(worst < 1e-12, "worst {worst:e}");
+    }
 
     /// 20 mm along +X, a quarter turn of radius [`R`] about Z to +Y, and 20 mm along +Y.
     fn corner() -> Vec<PathSpan> {

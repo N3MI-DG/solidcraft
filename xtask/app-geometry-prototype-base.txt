@@ -26,4 +26,10 @@
 # c19 (64e7045992): the ledger commit after the merge 328448ccff; main's own new app geometry is
 # main's; the port's copies of main's cad-geom changes (Forms circular symmetry, drawing-break
 # keeps_direction) are named in the base moves (rows to ask).
-1f5b52c695
+# c23 (3be001b3ab): the ledger commit after the merge 6d0eca5698; main's #35311 welds release (feature-weld,
+# weld-curved, engine and ui weld sites) is main's own; the port's hand-ports of main's cad-geom arc_fit,
+# chain, strip and simplify nearest into crates/kernel, and its scx-path pieces, are named in the base moves.
+# c24 (784a872481): the ledger commit after the merge 9f8a2b0c05; main's own new app geometry is main's;
+# the port's hand-ports of main's cad-geom arc_plane, raster and constraint helpers into crates/kernel are
+# named in the base moves.
+1c28d452bf

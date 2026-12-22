@@ -2894,6 +2894,40 @@ fn resolve_anchored_face_omitting(
     skip: &std::collections::BTreeSet<usize>,
     in_space: bool,
 ) -> Result<Resolved> {
+    // A face a cut or join split across bodies is every piece, on each body (decision 94): their
+    // outlines together. The deleted members in `skip` are edges of the body the face was
+    // attached on, so only its own pieces leave them out.
+    if let Ok(pieces) = doc.anchored_pieces(st, &anchor.target)
+        && pieces.len() > 1
+    {
+        let none = std::collections::BTreeSet::new();
+        let mut merged: Option<Resolved> = None;
+        for (body, indices) in pieces {
+            let skip = if body.definition_name() == anchor.target.body { skip } else { &none };
+            let part = resolve_face_indices(st, plane, kind, &body.name, &indices, skip, None, in_space)?;
+            merged = Some(match merged {
+                None => part,
+                Some(mut all) => {
+                    let named = all.edge_names.len() == all.geom.len() && part.edge_names.len() == part.geom.len();
+                    all.geom.extend(part.geom);
+                    all.wires.extend(part.wires);
+                    all.exact.extend(part.exact);
+                    if named {
+                        all.edge_names.extend(part.edge_names);
+                    } else {
+                        all.edge_names.clear();
+                    }
+                    all.face_index = None;
+                    all
+                }
+            });
+        }
+        let mut resolved = merged.ok_or_else(|| lost("anchored projection body"))?;
+        if let LinkSource::Face { body, .. } = &mut resolved.source {
+            body.clone_from(&anchor.target.body);
+        }
+        return Ok(resolved);
+    }
     let body = doc.anchored_body(st, &anchor.target).ok_or_else(|| lost("anchored projection body"))?;
     // The sketch's plane says when the face was found by fallback; its projection follows it.
     let (indices, _) = doc.anchored_face_indices_in(st, body, &anchor.target, plane)?;
@@ -2904,46 +2938,6 @@ fn resolve_anchored_face_omitting(
         body.clone_from(&anchor.target.body);
     }
     Ok(resolved)
-}
-
-/// The one piece of an attached face, among the pieces its anchor finds, that holds the point the
-/// link `source` saved (a point inside the face when the link was last read), read alone. A cut
-/// that splits the face leaves each piece with its name and certificate; when their outline
-/// together no longer matches the link, the piece it was read at is the face. The point is laid
-/// on each piece's exact plane (the face may have moved along its normal) and must lie inside that
-/// piece's exact trim: the nearest piece is not taken for it. `None` when the anchor finds one
-/// piece or none, or when no piece or several hold the point.
-#[allow(clippy::too_many_arguments)]
-fn anchored_picked_piece(
-    doc: &Document,
-    st: &ModelState,
-    plane: &Plane,
-    kind: LinkKind,
-    anchor: &crate::FaceAnchor,
-    source: &LinkSource,
-    skip: &std::collections::BTreeSet<usize>,
-    in_space: bool,
-) -> Option<Resolved> {
-    let LinkSource::Face { at: pick, .. } = source else { return None };
-    let pick = *pick;
-    let body = doc.anchored_body(st, &anchor.target)?;
-    let (indices, _) = doc.anchored_face_indices_in(st, body, &anchor.target, plane).ok()?;
-    if indices.len() < 2 || indices.len() > 10_000 || !pick.is_finite() || body.body.is_mesh() {
-        return None;
-    }
-    let tolerance = (body.body.size() * 1e-7).max(1e-6);
-    let holds = |i: usize| {
-        body.body
-            .planar_face(i)
-            .is_some_and(|face| matches!(body.body.point_lies_on_face(i, face.to_world(face.to_local(pick)), tolerance), Ok(Some(_))))
-    };
-    let mut holding = indices.iter().copied().filter(|i| holds(*i));
-    let (Some(piece), None) = (holding.next(), holding.next()) else { return None };
-    let mut resolved = resolve_face_indices(st, plane, kind, &body.name, &[piece], skip, None, in_space).ok()?;
-    if let LinkSource::Face { body, .. } = &mut resolved.source {
-        body.clone_from(&anchor.target.body);
-    }
-    Some(resolved)
 }
 
 /// Project explicitly selected current face indices, without claiming persistent provenance.
@@ -3890,22 +3884,13 @@ pub(crate) fn refresh_sketch_links_with(
                     && let Some(before) = before
                     && sketch_id.is_some_and(|id| sketch_curves_unnamed(doc, id))
                 {
-                    // Read as several pieces (a cut split it, and each piece keeps its name and
-                    // certificate): the face is the piece the link was read at, read alone.
-                    if r.face_index.is_none()
-                        && let Some(mut piece) =
-                            anchor.and_then(|anchor| anchored_picked_piece(doc, st, plane, l.kind, anchor, &l.source, &skip, in_space))
-                    {
-                        if let Some(relative) = &relative {
-                            map_wires(&mut piece, relative);
-                        }
-                        sk.clone_from(&before);
-                        updated = read_into(sk, &piece, &mut warn, false);
-                        r = piece;
-                    }
-                    // One face, and nothing in the sketch holds the link's curves either (no
-                    // constraint or curve of it): the link is that face's outline, made again.
-                    if updated.is_err() && r.face_index.is_some() {
+                    // Nothing in the sketch holds the link's curves either (no constraint or curve
+                    // of it): the link is the face's outline, made again. A face a cut split is
+                    // every piece (each keeps the face's name and certificate, on whichever body
+                    // it ends up; decision 94): the link outlines them all. A profile picked as the
+                    // whole face (`ProfileSel::LinkedFaces`) then takes every piece, and one picked
+                    // at a point the piece holding it, so the selection made says which.
+                    if updated.is_err() {
                         sk.clone_from(&before);
                         updated = read_into(sk, &r, &mut warn, true);
                     }

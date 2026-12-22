@@ -16,10 +16,9 @@ pub struct ExportBody<'a> {
 
 /// A part or assembly: its own bodies and placed child products.
 pub struct ExportProduct<'a> {
-    /// `PRODUCT.id`; empty means no part number. Not written yet: scx-step writes the product's
-    /// name as its id (decision 96, scx PF6089).
+    /// `PRODUCT.id`, written as given; empty means no part number (decision 96).
     pub part_number: String,
-    /// `PRODUCT_DEFINITION_FORMATION.id`. Not written yet: scx-step writes it empty (decision 96).
+    /// `PRODUCT_DEFINITION_FORMATION.id`, written as given; empty means none.
     pub revision: String,
     pub name: String,
     pub bodies: Vec<ExportBody<'a>>,
@@ -30,10 +29,9 @@ pub struct ExportProduct<'a> {
 /// Header fields.
 #[derive(Clone, Debug, Default)]
 pub struct StepHeader {
-    /// Part number for a single-part export; empty means unspecified. Not written yet
-    /// (decision 96), as [`ExportProduct::part_number`].
+    /// Part number for a single-part export, written as given; empty means unspecified.
     pub part_number: String,
-    /// Revision for a single-part export; empty means unspecified. Not written yet (decision 96).
+    /// Revision for a single-part export, written as given; empty means unspecified.
     pub revision: String,
     /// FILE_NAME name (the file's own name).
     pub file_name: String,
@@ -147,7 +145,14 @@ pub fn step_export_products(products: &[ExportProduct], root: usize, header: &St
             children.push(sw::Child { part: *part, placement: frame_of(m)?, name });
         }
         // No PMI here: an export with PMI is refused before this (Gap::StepPmi), so the empty default.
-        parts.push(sw::Part { name: &p.name, bodies: bodies.iter().map(written_body).collect(), children, pmi: scx_step::pmi::Pmi::default() });
+        parts.push(sw::Part {
+            name: &p.name,
+            part_number: &p.part_number,
+            revision: &p.revision,
+            bodies: bodies.iter().map(written_body).collect(),
+            children,
+            pmi: scx_step::pmi::Pmi::default(),
+        });
     }
     let opts = options(header);
     crate::scx::with_cx(|cx| sw::write(&parts, root, &opts, cx)).map(written_text).map_err(kernel_error)
@@ -184,7 +189,16 @@ pub fn step_export_bodies_with_face_names(
     let list: Vec<sw::Body> = prepared.iter().map(written_body).collect();
     // The part is named after the file without its .step/.stp ending, as before the port.
     let name = if header.file_name.is_empty() { "Part" } else { strip_suffix(strip_suffix(&header.file_name, ".step"), ".stp") };
-    let written = crate::scx::with_cx(|cx| sw::write_bodies(name, &list, &opts, cx)).map_err(kernel_error)?;
+    // One part with the header's part number and revision (`write_bodies` writes neither).
+    let part = sw::Part {
+        name,
+        part_number: &header.part_number,
+        revision: &header.revision,
+        bodies: list,
+        children: Vec::new(),
+        pmi: scx_step::pmi::Pmi::default(),
+    };
+    let written = crate::scx::with_cx(|cx| sw::write(std::slice::from_ref(&part), 0, &opts, cx)).map_err(kernel_error)?;
     let by_body = written.faces.first().cloned().ok_or_else(|| KernelError::Failed("STEP export omitted its product face map".into()))?;
     let text = written_text(written);
     let mut face_ids = Vec::with_capacity(bodies.len());
@@ -463,9 +477,8 @@ mod tests {
     }
 }
 
-/// Main's #30509 tests: a part number and revision written by the export and read back. Red on
-/// the port until scx-step writes them (decision 96; scx PF6089): its writer gives
-/// `PRODUCT.id` the product's name and `PRODUCT_DEFINITION_FORMATION.id` nothing.
+/// Main's #30509 tests: a part number and revision written by the export and read back (decision
+/// 96; scx-step writes them since PF6089).
 #[cfg(test)]
 mod part_number_tests {
     use super::*;

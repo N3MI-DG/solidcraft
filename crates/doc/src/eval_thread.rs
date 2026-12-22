@@ -371,7 +371,7 @@ fn face_seam(doc: &Document, name: &str) -> Option<f64> {
 /// point, and without this the second part's thread went on the first part's body.
 pub(super) fn thread_on_in(st: &ModelState, feature: u64, component: Option<u64>, p: Vec3, ask: &ThreadAsk) -> Result<ThreadOn> {
     // The component's own bodies are searched first; the others only when none of its own has
-    // a face there (each body searched is tessellated).
+    // a face there (each body searched uses exact trimmed-face distances).
     let own = |b: &ModelBody| component.is_some_and(|c| b.component == c);
     let search = |want_own: bool| -> Vec<(usize, kernel::CylinderFace)> {
         st.bodies
@@ -878,7 +878,9 @@ fn pieces_span(body: &kernel::Body, cyl: &kernel::CylinderFace) -> Option<(f64, 
         if material_inward != !cyl.internal {
             continue;
         }
-        // The piece's extent along its own axis, from its outline in its own chart.
+        // The piece's extent along its own axis, from its outline in its own chart (the
+        // query's axial extent is measured along scx's frame, which `face_surface` may turn
+        // end over end: a thread past a cross hole then spans the wrong way).
         let (mut a, mut b) = (f64::INFINITY, f64::NEG_INFINITY);
         for p in chart.outer.polyline(tol) {
             (a, b) = (a.min(p.x), b.max(p.x));
@@ -1037,9 +1039,11 @@ fn start_side(ends: &mut FaceEnds, from: Option<f64>, at: f64) -> Result<usize> 
         _ => {}
     }
     let third = (hi - lo) / 3.0;
-    if at - lo < third {
+    // Include the boundary: on a 6 mm face, z=2 is exactly one third.
+    // Mesh rounding previously put this valid pick just inside the interval.
+    if at - lo <= third {
         Ok(0)
-    } else if hi - at < third {
+    } else if hi - at <= third {
         Ok(1)
     } else {
         let alike = if ends.free(0)? { "both ends of the face are free" } else { "material goes on past both ends of the face" };

@@ -86,6 +86,8 @@ pub const TABLE: &[(&str, Class)] = &[
     ("feature-plastic", Class::Layer(1)),
     // weld symbols and their drawing, on geom's shapes; spot, seam and projection weld bodies through the kernel adapter
     ("feature-weld", Class::Layer(1)),
+    // the curved-face weld bead builder feature-weld calls, through the kernel adapter (welds #35311)
+    ("weld-curved", Class::Layer(1)),
     // STEP (ISO 10303) exchange structure and geometry, no modelling backend
     ("step", Class::Layer(1)),
     ("kernel", Class::Layer(1)),
@@ -190,6 +192,8 @@ pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["kernel", "feature-holes"],
     &["kernel", "feature-mesh-fit"],
     &["kernel", "feature-plastic"],
+    &["kernel", "weld-curved"],
+    &["weld-curved", "feature-weld"],
     &["kernel", "feature-shaft-spline"],
     &["kernel", "feature-sheet-metal"],
     &["kernel", "feature-weld"],
@@ -930,9 +934,13 @@ pub const SCX_BASE_LIST: &str = "xtask/scx-base.txt";
 /// modelling or file crate. Any SolidCraft crate may depend on them. scx-profile and scx-planar
 /// joined it by Brett's ruling D48 (round 26): value types and pure maths with no body state;
 /// anything that touches a body goes through the kernel. scx's own list holds both since scx
-/// 38785afab (c11), in its order here.
+/// 38785afab (c11), in its order here; its field crates joined it by scx 822abaf35b (c23).
 pub const SCX_BASE: &[&str] = &[
     "scx-num",
+    "scx-field",
+    "scx-field-eval",
+    "scx-field-mesh",
+    "scx-field-gpu",
     "scx-profile",
     "scx-nurbs",
     "scx-nurbs-surface",

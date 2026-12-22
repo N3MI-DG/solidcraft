@@ -495,6 +495,25 @@ fn split_a_body() {
     }
 }
 
+/// A closed solid as a surface: every face and edge kept in its place, nothing inside, and the
+/// same area; a surface comes back a surface.
+#[test]
+fn a_solid_as_a_surface_keeps_every_face() {
+    let b = cube();
+    let skin = crate::as_surface(&b).unwrap();
+    assert!(!b.is_surface() && skin.is_surface());
+    assert_eq!(skin.face_count(), b.face_count());
+    let h = verified(&skin, &b, reach(0.0));
+    for (i, f) in h.faces.iter().enumerate() {
+        assert_eq!(f.origins, [face(i)]);
+        assert_eq!(f.change, Change::Kept);
+    }
+    assert!(h.edges.iter().all(|e| e.origins.len() == 1));
+    let (a, c) = (crate::measure(&b).unwrap().area, crate::measure(&skin).unwrap().area);
+    assert!((a - c).abs() <= 1e-9 * a, "{a} {c}");
+    assert!(crate::as_surface(&skin).unwrap().is_surface());
+}
+
 #[test]
 fn surfaces_keep_their_faces() {
     let b = cube();
@@ -695,6 +714,45 @@ mod scx_offset_ops {
         }
         let e = offset_backend::shell(&b, &[Vec3::new(5.0, 5.0, 20.0)], 8.8).unwrap_err().to_string();
         assert!(no_room(&e), "{e}");
+    }
+
+    /// t2 zzLG (a): scx's `NoSolid` is a cause of its own, kept on its own input: the L above (legs
+    /// 15 wide, 20 high), shelled with walls from half a leg's width, 7.5, to under the largest
+    /// ball, 8.79, whose moved faces wind round nothing: scx refuses 7.75, 8 and 8.5 `NoSolid`,
+    /// closed or open at the top (asserted first). The shell is refused, never a body with a
+    /// gone-cavity note, with `NoSolid`'s failure code and in `NoSolid`'s words ("do not close
+    /// into a solid"), never told as a want of room; a thinner wall it offers builds with its
+    /// cavity, less than the L's (40 x 15 + 15 x 15) x 20 = 16500 mm³.
+    #[test]
+    fn a_shell_scx_finds_no_solid_for_is_refused_in_no_solids_words() {
+        let b = ell();
+        let top = Vec3::new(5.0, 5.0, 20.0);
+        let open_id = b.face_id(b.face_within(top, 1e-6).unwrap().unwrap()).unwrap();
+        let brep = b.scx().unwrap();
+        for (open, ids) in [(Vec::new(), Vec::new()), (vec![top], vec![open_id])] {
+            for t in [7.75, 8.0, 8.5] {
+                let said = crate::scx::with_cx(|cx| scx_offset::shell(brep, &ids, scx_num::units::Length::from_mm(-t), scx_offset::Join::Extend, cx));
+                assert!(matches!(said, Err(scx_offset::OffsetError::NoSolid)), "{t}, {} open: {:?}", ids.len(), said.err());
+                let _ = (crate::take_feature_notices(), crate::take_feature_notes());
+                let e = offset_backend::shell(&b, &open, t).unwrap_err();
+                assert!(crate::take_feature_notes().is_empty(), "{t}");
+                assert_eq!(crate::failure::code_for(&e).map(|c| c.operation), Some("scx_offset::shell::NoSolid".to_owned()), "{t}: {e}");
+                let crate::KernelError::Invalid(words) = &e else { panic!("{t}: {e:?}") };
+                assert!(!words.contains("no room"), "{t}: {words}");
+                match named_wall(words) {
+                    Some(w) => {
+                        let start = format!(
+                            "shell: the kernel refused a wall of {} mm: the walls offset from this body do not close into a solid; a wall of ",
+                            crate::blend::trimmed_mm(t)
+                        );
+                        assert!(words.starts_with(&start), "{words}");
+                        let s = offset_backend::shell(&b, &open, w).unwrap_or_else(|e| panic!("{w}: {e}"));
+                        assert!(volume(&s) < 16500.0 - 1.0, "the {w} mm wall offered keeps its cavity: {}", volume(&s));
+                    }
+                    None => assert_eq!(words, "shell: the walls offset from this body do not close into a solid"),
+                }
+            }
+        }
     }
 
     /// A hole's wall is stored as two halves; a pick on the line between them opens the whole

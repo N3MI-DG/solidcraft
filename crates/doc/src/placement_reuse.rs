@@ -563,7 +563,7 @@ fn local_replayed_features(
             if tc != f.component {
                 return false;
             }
-            let (op, targets, scope) = super::copy_targets(before, f, src);
+            let (op, targets, scope) = super::copy_targets(doc, before, f, src);
             if scope.component != f.component || !boolean_targets_local(doc, components, before, &scope, op, &targets) {
                 return false;
             }
@@ -1297,6 +1297,8 @@ pub(super) fn placement_local_feature_in(doc: &Document, f: &Feature, before: &M
 fn same_geometry_inputs(a: &Document, b: &Document) -> bool {
     let Document {
         load_warnings: _,
+        // Which parts the built beads touch: read from the beads, never an input.
+        weld_touches: _,
         body_name_log: _,
         newer_file: _,
         // What opening the design evaluated, for its first evaluation; no input.
@@ -1348,6 +1350,8 @@ fn same_geometry_inputs(a: &Document, b: &Document) -> bool {
         // Display only: no feature's geometry depends on it.
         edgeless_bodies: _,
         triangle_edge_bodies: _,
+        // Read only where mass is worked out: no feature's geometry depends on it.
+        massless_bodies: _,
         user_materials,
         appearances,
         body_components,
@@ -1380,8 +1384,11 @@ fn same_geometry_inputs(a: &Document, b: &Document) -> bool {
         container_generator: _,
         // The route a design was saved on is a record; the process's route builds it.
         kernel: _,
-        // Weld graphics do not feed feature evaluation.
+        // Weld graphics and their sequence do not feed feature evaluation.
+        weld_sequence: _,
         welds: _,
+        weld_bodies: _,
+        weld_symbol_look: _,
         weld_execution_class: _,
         bend_notes: _,
         // The names of deleted features only label error messages.
@@ -1463,6 +1470,8 @@ fn same_feature(a: &Feature, b: &Feature) -> bool {
         face_names,
         plain_face_names,
         participants,
+        whole_targets,
+        whole_faces,
         touching,
         keep_removed,
         kept_names,
@@ -1493,6 +1502,8 @@ fn same_feature(a: &Feature, b: &Feature) -> bool {
         && *face_names == b.face_names
         && *plain_face_names == b.plain_face_names
         && *participants == b.participants
+        && *whole_targets == b.whole_targets
+        && *whole_faces == b.whole_faces
         && *touching == b.touching
         && *keep_removed == b.keep_removed
         && *kept_names == b.kept_names

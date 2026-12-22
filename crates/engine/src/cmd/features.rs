@@ -104,11 +104,10 @@ pub static COMMANDS: &[CommandSpec] = &[
             "component_name?: string (with new_component: the component's name; default Component1, Component2…); ",
             "new_component?: bool (true: as operation new_component; false, in timeline.redefine: take the feature out of the component it started); ",
             "touching?: separate|one_body (for new extrude, revolve, or sweep bodies, one_body unites all profiles under body_name; separate keeps one body per profile. For joins: separate, the default, makes each piece that touches another only along an edge or at a point a body of its own and keeps pieces that touch nothing in one body; one_body keeps every piece in one body); keep_removed?: bool (a cut only: each body the cut takes material from also gives a new body of that material, the first named body_name; default false); ",
-            "targets?: [body] (Join from a face, or from a sketch on a body's face, defaults to that face's body and, To Object, the body `to` lies on; explicit targets or participants override); ",
-            "all_bodies_touched?: bool (true with no targets: every body it touches, at each rebuild, hidden or not, without that default or the shown bodies as participants); ",
-            "name?; ",
-            "body_name?; ",
-            "thin?: true (Thin: a wall along sketch curves instead of the profiles) with curves?: [curve ids] (open chains and closed loops, joined where they meet end to end; default: every drawn curve of the sketch) or profiles (the wall follows their outline, outer and holes, only the pieces of the curves that bound them; not with curves), thickness: expr, side?: center|inside|outside|two_sides (a closed loop's inside is the area it encloses, an open chain's the side it bends toward, a straight line's the left of its first curve as drawn; default center), thickness2?: expr (two_sides: the thickness outside), whole_curves?: bool (default true: the wall's offsets of one spline or ellipse on one side are one face; false: a face per fitted piece, as thin extrudes saved before it keep); ",
+            "targets?: [body] (Join from a face, or from a sketch on a body's face, defaults to that face's body and, To Object, the body `to` lies on; explicit targets or participants override)",
+            feature_common_doc!(all_bodies_touched),
+            "; with all_bodies_touched, a Cut or Intersect from a profile on the face of a body in a component inside the active one still changes only the bodies of that component",
+            "; thin?: true (Thin: a wall along sketch curves instead of the profiles) with curves?: [curve ids] (open chains and closed loops, joined where they meet end to end; default: every drawn curve of the sketch) or profiles (the wall follows their outline, outer and holes, only the pieces of the curves that bound them; not with curves), thickness: expr, side?: center|inside|outside|two_sides (a closed loop's inside is the area it encloses, an open chain's the side it bends toward, a straight line's the left of its first curve as drawn; default center), thickness2?: expr (two_sides: the thickness outside), whole_curves?: bool (default true: the wall's offsets of one spline or ellipse on one side are one face; false: a face per fitted piece, as thin extrudes saved before it keep); ",
             "corners are mitred, crossing walls are one",
         )),
     CommandSpec::new("solid.revolve", "Revolve", crate::checked!("solid.revolve", revolve)).begins_edit()
@@ -124,7 +123,9 @@ pub static COMMANDS: &[CommandSpec] = &[
             "direction?: symmetric (angle split either side, independent of axis direction); ",
             "convention?: sketch_normal|legacy_axis_start (default sketch_normal; legacy retains older angular starts); ",
             "to?: [x,y,z] (To Object: turn until that face, vertex or point), or a plane or construction point the revolve follows when it moves: {plane: XY|name} or a plane's name (a plane through the axis: turns to the first half of it met; a plane that does not hold the axis: the solid ends in it, each point of the profile turning until it meets it), {construct_point: name}, or {face:[x,y,z]} (a planar face, whose plane the solid ends in, as a plane that does not hold the axis); ",
-            "sketch?, profiles? | face: [x,y,z] (a planar body face as the profile) and face_body?: name (whose face, where faces of several bodies meet) and fixed?: true (the face's plane as a fixed plane, as solid.extrude's), operation?: new|join|cut|intersect|new_component (new_component: the new body in a new component under the active one, which stays active; the feature belongs to that component), component_name?: string (with new_component: the component's name; default Component1, Component2…), new_component?: bool (true: as operation new_component; false, in timeline.redefine: take the feature out of the component it started), touching?, keep_removed?: bool (as solid.extrude's), targets?, name?, body_name?",
+            "sketch?, profiles? | face: [x,y,z] (a planar body face as the profile) and face_body?: name (whose face, where faces of several bodies meet) and fixed?: true (the face's plane as a fixed plane, as solid.extrude's), operation?: new|join|cut|intersect|new_component (new_component: the new body in a new component under the active one, which stays active; the feature belongs to that component), component_name?: string (with new_component: the component's name; default Component1, Component2…), new_component?: bool (true: as operation new_component; false, in timeline.redefine: take the feature out of the component it started), touching?, keep_removed?: bool (as solid.extrude's), targets?",
+            feature_common_doc!(all_bodies_touched),
+            "; with all_bodies_touched, a Cut or Intersect from a profile on the face of a body in a component inside the active one still changes only the bodies of that component",
         )),
     CommandSpec::new("solid.sweep", "Sweep", crate::checked!("solid.sweep", sweep)).begins_edit()
         .at("SOLID", "CREATE")
@@ -145,7 +146,8 @@ pub static COMMANDS: &[CommandSpec] = &[
             "rails?: [{sketch?: sketch (default path_sketch), curves: [curve ids in order]}] (guide rails, one or two, each meeting every plane square to the path once along it, from the end nearest the path's start: one rail turns the profile so its point where the rail starts stays on the rail and scales it with the rail's distance from the path; two rails carry it between them, its points where they start staying on both; rails take the default orientation, no twist and no scale, and a path without sharp corners); ",
             "rail_fit?: scale (default: the profile grows and shrinks evenly) | stretch (only across to the rail, between the rails); ",
             "whole_curves?: bool (default true: each run of spans of one spline or ellipse, and of lines in one straight line, is one wall, as solid.extrude's walls are; false: a wall per segment, as sweeps saved before it keep; a twist, scale, rails or a direction sweep as before either way); ",
-            "operation?: new|join|cut|intersect|new_component (new_component: the new body in a new component under the active one, which stays active; the feature belongs to that component), component_name?: string (with new_component: the component's name; default Component1, Component2…), new_component?: bool (true: as operation new_component; false, in timeline.redefine: take the feature out of the component it started), touching?, keep_removed?: bool (as solid.extrude's), targets?, name?, body_name?",
+            "operation?: new|join|cut|intersect|new_component (new_component: the new body in a new component under the active one, which stays active; the feature belongs to that component), component_name?: string (with new_component: the component's name; default Component1, Component2…), new_component?: bool (true: as operation new_component; false, in timeline.redefine: take the feature out of the component it started), touching?, keep_removed?: bool (as solid.extrude's), targets?",
+            feature_common_doc!(all_bodies_touched),
         )),
     CommandSpec::new("solid.loft", "Loft", crate::checked!("solid.loft", loft)).begins_edit()
         .at("SOLID", "CREATE")
@@ -160,7 +162,8 @@ pub static COMMANDS: &[CommandSpec] = &[
             "connectors?: [[{curve: id, at: 0…1}, …]] (at most 64, each one point on every section in order, on a curve of that section's sketch at the fraction of the curve's own parameter: the walls join these points; the vertices between pair as without them; not on sections with holes, an apex or a centerline); ",
             "leave?: [null | {angle?: degrees within 85 either way (default 0, positive turns outwards), strength?: above 0 and below 3 (default 1)}, same for the last section] (how the loft leaves its first section and arrives at its last against the loft without it; not with rails, an apex or a centerline); ",
             "continuity?: [g0|g1|g2|g3, g0|g1|g2|g3] (each end, default g0: how smoothly the loft meets the straight extrusion of its first and last section, square to the section's plane, such as the walls of a body extruded from it — g0 only passes through the section, g1 tangent, g2 curvature, g3 the change of curvature; not with rails, an apex, a centerline, connectors or an end angle or strength); ",
-            "operation?: new|join|cut|intersect|new_component (new_component: the new body in a new component under the active one, which stays active; the feature belongs to that component), component_name?: string (with new_component: the component's name; default Component1, Component2…), new_component?: bool (true: as operation new_component; false, in timeline.redefine: take the feature out of the component it started), touching?, keep_removed?: bool (as solid.extrude's), targets? (Join excludes hidden bodies from automatic targets; explicit targets or participants may include them), name?, body_name?",
+            "operation?: new|join|cut|intersect|new_component (new_component: the new body in a new component under the active one, which stays active; the feature belongs to that component), component_name?: string (with new_component: the component's name; default Component1, Component2…), new_component?: bool (true: as operation new_component; false, in timeline.redefine: take the feature out of the component it started), touching?, keep_removed?: bool (as solid.extrude's), targets? (Join excludes hidden bodies from automatic targets; explicit targets or participants may include them)",
+            feature_common_doc!(all_bodies_touched),
         )),
     CommandSpec::new("solid.box", "Box", crate::checked!("solid.box", prim_box)).begins_edit()
         .at("SOLID", "CREATE")
@@ -170,7 +173,8 @@ pub static COMMANDS: &[CommandSpec] = &[
         .params(concat!(
             "length, width, height: expr; ",
             "corner?: [x,y,z] | center?: [x,y,z] (numbers in mm or length expressions; default: the origin; a box placed by its center stays centred there when its size changes); ",
-            "operation?: new|join|cut|intersect|new_component (new_component: the new body in a new component under the active one, which stays active; the feature belongs to that component), component_name?: string (with new_component: the component's name; default Component1, Component2…), new_component?: bool (true: as operation new_component; false, in timeline.redefine: take the feature out of the component it started), touching?, keep_removed?: bool (as solid.extrude's), targets?: [body], name?, body_name?",
+            "operation?: new|join|cut|intersect|new_component (new_component: the new body in a new component under the active one, which stays active; the feature belongs to that component), component_name?: string (with new_component: the component's name; default Component1, Component2…), new_component?: bool (true: as operation new_component; false, in timeline.redefine: take the feature out of the component it started), touching?, keep_removed?: bool (as solid.extrude's), targets?: [body]",
+            feature_common_doc!(all_bodies_touched),
         )),
     CommandSpec::new("solid.cylinder", "Cylinder", crate::checked!("solid.cylinder", prim_cylinder)).begins_edit()
         .at("SOLID", "CREATE")
@@ -182,20 +186,21 @@ pub static COMMANDS: &[CommandSpec] = &[
             "base?: [x,y,z] (centre of the bottom: numbers in mm or length expressions; default: the origin); ",
             "axis?: X|Y|Z|[x,y,z] (default Z); ",
             "references?: [{edge: [x,y,z] on a straight edge of the face it stands on, distance: expr}] (at most two, as solid.hole's: the base centre goes that far from each edge's line, in the face's plane, and follows the edges; with a numeric base only), or [{circle: [x,y,z], offset?: [x,y]}] (as solid.hole's: on the centre of a circle or arc edge square to the axis); ",
-            "operation?: new|join|cut|intersect|new_component (new_component: the new body in a new component under the active one, which stays active; the feature belongs to that component), component_name?: string (with new_component: the component's name; default Component1, Component2…), new_component?: bool (true: as operation new_component; false, in timeline.redefine: take the feature out of the component it started), touching?, keep_removed?: bool (as solid.extrude's), targets?: [body], name?, body_name?",
+            "operation?: new|join|cut|intersect|new_component (new_component: the new body in a new component under the active one, which stays active; the feature belongs to that component), component_name?: string (with new_component: the component's name; default Component1, Component2…), new_component?: bool (true: as operation new_component; false, in timeline.redefine: take the feature out of the component it started), touching?, keep_removed?: bool (as solid.extrude's), targets?: [body]",
+            feature_common_doc!(all_bodies_touched),
         )),
     CommandSpec::new("solid.sphere", "Sphere", crate::checked!("solid.sphere", prim_sphere)).begins_edit()
         .at("SOLID", "CREATE")
         .icon("sphere")
         .contract(&SPHERE_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params("radius | diameter: expr; center?: [x,y,z] (numbers in mm or length expressions; default: the origin); operation?: new|join|cut|intersect|new_component (new_component: the new body in a new component under the active one, which stays active; the feature belongs to that component), component_name?: string (with new_component: the component's name; default Component1, Component2…), new_component?: bool (true: as operation new_component; false, in timeline.redefine: take the feature out of the component it started), touching?, keep_removed?: bool (as solid.extrude's), targets?: [body], name?, body_name?"),
+        .params(concat!("radius | diameter: expr; center?: [x,y,z] (numbers in mm or length expressions; default: the origin); operation?: new|join|cut|intersect|new_component (new_component: the new body in a new component under the active one, which stays active; the feature belongs to that component), component_name?: string (with new_component: the component's name; default Component1, Component2…), new_component?: bool (true: as operation new_component; false, in timeline.redefine: take the feature out of the component it started), touching?, keep_removed?: bool (as solid.extrude's), targets?: [body]", feature_common_doc!(all_bodies_touched))),
     CommandSpec::new("solid.torus", "Torus", crate::checked!("solid.torus", prim_torus)).begins_edit()
         .at("SOLID", "CREATE")
         .icon("torus")
         .contract(&TORUS_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params("major, minor: expr (radii); center?: [x,y,z] (numbers in mm or length expressions; default: the origin); operation?: new|join|cut|intersect|new_component (new_component: the new body in a new component under the active one, which stays active; the feature belongs to that component), component_name?: string (with new_component: the component's name; default Component1, Component2…), new_component?: bool (true: as operation new_component; false, in timeline.redefine: take the feature out of the component it started), touching?, keep_removed?: bool (as solid.extrude's), targets?: [body], name?, body_name?"),
+        .params(concat!("major, minor: expr (radii); center?: [x,y,z] (numbers in mm or length expressions; default: the origin); operation?: new|join|cut|intersect|new_component (new_component: the new body in a new component under the active one, which stays active; the feature belongs to that component), component_name?: string (with new_component: the component's name; default Component1, Component2…), new_component?: bool (true: as operation new_component; false, in timeline.redefine: take the feature out of the component it started), touching?, keep_removed?: bool (as solid.extrude's), targets?: [body]", feature_common_doc!(all_bodies_touched))),
     CommandSpec::new("solid.wedge", "Wedge", crate::checked!("solid.wedge", prim_wedge)).begins_edit()
         .at("SOLID", "CREATE")
         .icon("wedge")
@@ -205,7 +210,8 @@ pub static COMMANDS: &[CommandSpec] = &[
             "length, width, height: expr (the box along x, y, z); ",
             "top_x_min, top_x_max, top_z_min, top_z_max: expr (the x and z spans of the face at y = width, from the corner); ",
             "corner?: [x,y,z] (numbers in mm or length expressions; default: the origin); ",
-            "operation?: new|join|cut|intersect|new_component (new_component: the new body in a new component under the active one, which stays active; the feature belongs to that component), component_name?: string (with new_component: the component's name; default Component1, Component2…), new_component?: bool (true: as operation new_component; false, in timeline.redefine: take the feature out of the component it started), touching?, keep_removed?: bool (as solid.extrude's), targets?: [body], name?, body_name?",
+            "operation?: new|join|cut|intersect|new_component (new_component: the new body in a new component under the active one, which stays active; the feature belongs to that component), component_name?: string (with new_component: the component's name; default Component1, Component2…), new_component?: bool (true: as operation new_component; false, in timeline.redefine: take the feature out of the component it started), touching?, keep_removed?: bool (as solid.extrude's), targets?: [body]",
+            feature_common_doc!(all_bodies_touched),
         )),
     CommandSpec::new("solid.cone", "Cone", crate::checked!("solid.cone", prim_cone)).begins_edit()
         .at("SOLID", "CREATE")
@@ -218,7 +224,8 @@ pub static COMMANDS: &[CommandSpec] = &[
             "base?: [x,y,z] (centre of the base circle: numbers in mm or length expressions; default: the origin); ",
             "axis?: X|Y|Z|[x,y,z] (default Z); ",
             "references?: as solid.cylinder's (up to two straight edges of the face it stands on with their distances, or one circle with an offset; with a numeric base only); ",
-            "operation?: new|join|cut|intersect|new_component (new_component: the new body in a new component under the active one, which stays active; the feature belongs to that component), component_name?: string (with new_component: the component's name; default Component1, Component2…), new_component?: bool (true: as operation new_component; false, in timeline.redefine: take the feature out of the component it started), touching?, keep_removed?: bool (as solid.extrude's), targets?: [body], name?, body_name?",
+            "operation?: new|join|cut|intersect|new_component (new_component: the new body in a new component under the active one, which stays active; the feature belongs to that component), component_name?: string (with new_component: the component's name; default Component1, Component2…), new_component?: bool (true: as operation new_component; false, in timeline.redefine: take the feature out of the component it started), touching?, keep_removed?: bool (as solid.extrude's), targets?: [body]",
+            feature_common_doc!(all_bodies_touched),
         )),
     CommandSpec::new("solid.fillet", "Fillet", crate::checked!("solid.fillet", fillet)).begins_edit()
         .at("SOLID", "MODIFY")
@@ -244,6 +251,7 @@ pub static COMMANDS: &[CommandSpec] = &[
             "setbacks?: [{vertex: [x,y,z], distance: expr}, …] (corner setbacks: the corner at the vertex nearest `vertex`, where every edge meeting it is rounded, starts its patch `distance` along each of those edges from the vertex, past where the rounds would meet (past the radius at a square corner), so the rounds blend through a larger patch; one distance for all of a corner's edges; constant-radius exact fillets only; with `corner: g2`, the G2 patch's corners); ",
             "turn?: mitre|swept (where two rounds turn round a sharp, straight, convex side edge square to both on a plane, such as the rounds along a boss's base at its upright edges: mitre, the default, runs them on to meet in a mitre; swept ends them at the side edge and fills the corner with their section revolved about it, a torus; swept takes type: constant, corner: rolling, no setbacks and fit: exact or reduce, and is refused with the reason where the rounds are unequal or the side edge is concave, curved or tangent); ",
             "fit?: exact|reduce|taper (exact, the default: a radius too large for the geometry around the edges is refused, naming the largest that fits; keep_edge is kept for older scripts: the same as exact; reduce: where it doesn't fit it is reduced to the largest that does, one radius for edges sharing a face; the smallest used is returned as `radius_applied`, each edge's as `radii_applied: [{edge: [x,y,z], radius}]`, and noted in the feature's warning; taper: along each straight edge between planar faces where it doesn't fit, the radius follows the room there as a smooth spline, down to 0 where a face closes to a point, noted in the feature's warning)",
+            feature_common_doc!(),
         )),
     CommandSpec::new("solid.chamfer", "Chamfer", crate::checked!("solid.chamfer", chamfer)).begins_edit()
         .at("SOLID", "MODIFY")
@@ -258,6 +266,7 @@ pub static COMMANDS: &[CommandSpec] = &[
             "distance2?: expr (along the second face) | angle?: expr (from the first face); ",
             "flip?: bool (which face is first: by default the one facing up most); ",
             "body?: the body the edges are on (without it, each point is looked up on every placed body, shown or hidden, and a point on edges of 2 bodies is refused, naming them)",
+            feature_common_doc!(),
         )),
     CommandSpec::new("solid.combine", "Combine", crate::checked!("solid.combine", combine)).begins_edit()
         .at("SOLID", "MODIFY")
@@ -275,6 +284,7 @@ pub static COMMANDS: &[CommandSpec] = &[
             "offset_faces?: [[x,y,z] points on tool faces] (with offset: only these faces move, the faces round them extended or trimmed to meet them; the other faces, and tools with none of them, cut as they are; default: every face of every tool); ",
             "offset_radius?: expr (with offset_edges: round: the radius of the rounds, default the offset's size; one too large for the faces round an edge is refused as a fillet's is, naming the largest that fits); ",
             "new_component?: bool (the result goes into a new component; component_name?)",
+            feature_common_doc!(),
         )),
     CommandSpec::new("solid.finger_joint", "Finger Joint", crate::checked!("solid.finger_joint", finger_joint)).begins_edit()
         .at("SOLID", "MODIFY")
@@ -316,6 +326,7 @@ pub static COMMANDS: &[CommandSpec] = &[
             "reversed?, reversed2?: bool (Flip); ",
             "join?: bool (join the bodies copied from and their copies where they touch or overlap; copies that touch nothing stay bodies of their own; default false); ",
             "skip?: [instance numbers] omits whole placements; skip_members?: [[instance, feature name or ID, zero-based member]] omits individual openings (features and bodies only; 1 is the original and always stays, 2 is the first copy; numbers advance along direction 2 before direction 1). Saved placement steps and stable member identities can be sent back unchanged",
+            feature_common_doc!(),
         )),
     CommandSpec::new("solid.pattern.circular", "Circular Pattern", crate::checked!("solid.pattern.circular", pattern_circ)).begins_edit()
         .at("SOLID", "CREATE")
@@ -332,6 +343,7 @@ pub static COMMANDS: &[CommandSpec] = &[
             "reversed?: bool (Flip; selects the extra side for even centered counts); ",
             "join?: bool (join the bodies copied from and their copies where they touch or overlap; copies that touch nothing stay bodies of their own; default false); ",
             "skip?: [instance numbers] omits whole placements; skip_members?: [[instance, feature name or ID, zero-based member]] omits individual openings (features and bodies only; 1 is the original and always stays, 2 is the first copy). Saved placement steps and stable member identities can be sent back unchanged",
+            feature_common_doc!(),
         )),
     CommandSpec::new("solid.pattern.path", "Pattern on Path", crate::checked!("solid.pattern.path", pattern_path)).begins_edit()
         .at("SOLID", "CREATE")
@@ -351,6 +363,7 @@ pub static COMMANDS: &[CommandSpec] = &[
             "spacing_measured?: along_path (the default)|straight (the straight distance between neighbours' starts on the path, as a chain's links on their pins; with orientation path each copy lies along the line to the next); ",
             "flip?: bool (run from the path's other end); ",
             "skip?: [instance numbers] omits whole placements; skip_members?: [[instance, feature name or ID, zero-based member]] omits individual openings (features and bodies only; 1 is the original and always stays, 2 is the first copy). Saved placement steps and stable member identities can be sent back unchanged",
+            feature_common_doc!(),
         )),
     CommandSpec::new("solid.mirror", "Mirror", crate::checked!("solid.mirror", mirror)).begins_edit()
         .at("SOLID", "CREATE")
@@ -361,6 +374,7 @@ pub static COMMANDS: &[CommandSpec] = &[
             "features: [names] | bodies: [names] (combine?: join with the original; placements?: [[occurrence ids]] one per body to pick exact placements); ",
             "plane: XY|XZ|YZ|construction plane name or id|{face, body?, index?, path?, fixed?}|{origin, normal}|{origin, x_dir, y_dir} (follows a picked face, a construction plane or length expressions in an explicit origin) | ",
             "components: [component or occurrence names] places whole components again as their mirror image (as?: instance|opposite_hand; symmetry?: auto|X|Y|Z; follow?: bool; see component.mirror)",
+            feature_common_doc!(),
         )),
     CommandSpec::new("solid.hole", "Hole", crate::checked!("solid.hole", hole)).begins_edit()
         .at("SOLID", "CREATE")
@@ -393,13 +407,14 @@ pub static COMMANDS: &[CommandSpec] = &[
             "targets?: [body] (the bodies to drill; holes at the points of a sketch on a body's face default to that body, found along the holes' direction on it alone; explicit targets or participants override, [\"*\"] every body); ",
             "old_surface_start?: bool (sketch points: a point inside a body starts the hole at the body's surface whatever plane the sketch lies on, as designs saved before #11538 drilled; set on those holes, keeps them as they were when edited); ",
             "mirror_outward?: bool (a direction that leaves the face the hole starts on is mirrored into it, as designs saved before an explicit direction was kept drilled; set on those holes, keeps them as they were when edited)",
+            feature_common_doc!(),
         )),
     CommandSpec::new("solid.pipe", "Pipe", crate::checked!("solid.pipe", pipe)).begins_edit()
         .at("SOLID", "CREATE")
         .icon("pipe")
         .contract(&PIPE_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params("path_sketch: sketch; path: [curve ids in order]; path_body?: body name; path_edges?: [points on its edges] (the path is a chain of that body's edges, instead of a sketch's curves); diameter: expr; wall?: expr (hollow); operation?: new|join|cut|intersect|new_component (new_component: the new body in a new component under the active one, which stays active; the feature belongs to that component), component_name?: string (with new_component: the component's name; default Component1, Component2…), new_component?: bool (true: as operation new_component; false, in timeline.redefine: take the feature out of the component it started), keep_removed?: bool (a cut only: each body the cut takes material from also gives a new body of that material; default false), targets?, name?, body_name?"),
+        .params(concat!("path_sketch: sketch; path: [curve ids in order]; path_body?: body name; path_edges?: [points on its edges] (the path is a chain of that body's edges, instead of a sketch's curves); diameter: expr; wall?: expr (hollow); operation?: new|join|cut|intersect|new_component (new_component: the new body in a new component under the active one, which stays active; the feature belongs to that component), component_name?: string (with new_component: the component's name; default Component1, Component2…), new_component?: bool (true: as operation new_component; false, in timeline.redefine: take the feature out of the component it started), keep_removed?: bool (a cut only: each body the cut takes material from also gives a new body of that material; default false), targets?", feature_common_doc!(all_bodies_touched))),
     CommandSpec::new("solid.bounding_solid", "Bounding Solid", crate::checked!("solid.bounding_solid", bounding_solid)).begins_edit()
         .at("SOLID", "CREATE")
         .icon("bounding_solid")
@@ -409,8 +424,8 @@ pub static COMMANDS: &[CommandSpec] = &[
             "bodies?: [names] (default: all); ",
             "margin?: expr; ",
             "margins?: [-X, +X, -Y, +Y, -Z, +Z] exprs (a margin per side instead of margin; negative sets a side into the bodies); ",
-            "component?: id or name (instead of `bodies`: an envelope of that component, a box around every body placed inside it, its subcomponents' at any depth and every placement, in its own axes; the box is added to that component, so it moves with it, and is built again when a part inside it moves. inspect.clearance and inspect.interference leave envelopes out unless named, and `envelopes: true` there checks each envelope instead of its contents); ",
-            "name?, body_name?",
+            "component?: id or name (instead of `bodies`: an envelope of that component, a box around every body placed inside it, its subcomponents' at any depth and every placement, in its own axes; the box is added to that component, so it moves with it, and is built again when a part inside it moves. inspect.clearance and inspect.interference leave envelopes out unless named, and `envelopes: true` there checks each envelope instead of its contents)",
+            feature_common_doc!(),
         )),
     CommandSpec::new("solid.scale", "Scale", crate::checked!("solid.scale", scale)).begins_edit()
         .at("SOLID", "MODIFY")
@@ -433,13 +448,13 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("offset_face")
         .contract(&OFFSET_FACE_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params("faces: [[x,y,z] points on faces (planar or curved), or face names from model.faces]; distance: expr (positive: outward); body?"),
+        .params(concat!("faces: [[x,y,z] points on faces (planar or curved), or face names from model.faces]; distance: expr (positive: outward); body?", feature_common_doc!())),
     CommandSpec::new("solid.transform_face", "Transform Face", crate::checked!("solid.transform_face", transform_face)).begins_edit()
         .at("SOLID", "MODIFY")
         .icon("move")
         .contract(&TRANSFORM_FACE_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params("face: [x,y,z] or name from model.faces; body?; translate?: [dx,dy,dz]; axis?: X|Y|Z|[x,y,z]; origin?: [x,y,z]; angle?: expr"),
+        .params(concat!("face: [x,y,z] or name from model.faces; body?; translate?: [dx,dy,dz]; axis?: X|Y|Z|[x,y,z]; origin?: [x,y,z]; angle?: expr", feature_common_doc!())),
     CommandSpec::new("solid.thread", "Thread", crate::checked!("solid.thread", thread)).begins_edit()
         .at("SOLID", "CREATE")
         .icon("thread")
@@ -485,6 +500,7 @@ pub static COMMANDS: &[CommandSpec] = &[
             "direction?: inside|outside|both; ",
             "tangent_chain?: bool (also open faces joined smoothly to the picked ones); ",
             "body? (needed with no faces when there are several bodies)",
+            feature_common_doc!(),
         )),
     CommandSpec::new("solid.draft", "Draft", crate::checked!("solid.draft", draft)).begins_edit()
         .at("SOLID", "MODIFY")
@@ -492,7 +508,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&DRAFT_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
         .from_selection(super::model_selection::body_faces)
-        .params("faces: [[x,y,z] points, or face names from model.faces]; angle: expr; neutral: XY|XZ|YZ|plane name|{origin, normal}; pull?: [x,y,z] (default: neutral plane normal); body?"),
+        .params(concat!("faces: [[x,y,z] points, or face names from model.faces]; angle: expr; neutral: XY|XZ|YZ|plane name|{origin, normal}; pull?: [x,y,z] (default: neutral plane normal); body?", feature_common_doc!())),
     CommandSpec::new("construct.plane.offset", "Offset Plane", crate::checked!("construct.plane.offset", plane_offset)).begins_edit()
         .at("SOLID", "CONSTRUCT")
         .icon("plane")
@@ -525,9 +541,10 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("split_face")
         .contract(&SPLIT_FACE_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params(
+        .params(concat!(
             "faces: [[x,y,z] points on the faces to split, or face names from model.faces]; body? or face_bodies?: [one body name per face]; and the splitting tool: plane: XY|XZ|YZ|plane name|{origin, normal} — or tool: {body, point} (a face of a body, its surface extended) — or sketch: id or name (its curves, along the sketch's normal; each curve on its own, an open one extended past its ends) and loops?: bool (default false: true joins the curves end to end first, so a closed loop cuts along itself only); with sketch also wires?: [3D curve ids] (its 3D curves instead of its planar ones, each on its own, an open one extended along its end tangents; default: the planar curves, or every 3D curve of a sketch with no planar curves) and direction?: [x,y,z] (the sweep; default: the sketch's normal for planar curves, the mean normal of the faces at each 3D curve; a direction along the face all the way along a 3D curve is refused)",
-        ),
+            feature_common_doc!(),
+        )),
     CommandSpec::new("solid.split_body", "Split Body", crate::checked!("solid.split_body", split_body)).begins_edit()
         .at("SOLID", "MODIFY")
         .icon("split_body")
@@ -538,6 +555,7 @@ pub static COMMANDS: &[CommandSpec] = &[
             "trim_planes?: [planes] (one or more, timeline.redefine also accepts {saved_plane: zero-based index} to reuse a plane of the edited split), ",
             "trim_piece?: {sides: [bool], at?: [x,y,z]} (keep the piece on the chosen side of each plane, true for positive; at distinguishes disconnected pieces in the body's frame; omit trim_piece to split into all pieces) — or ",
             "plane: XY|XZ|YZ|plane name|{origin, normal} — or tool: {body, point} (a face of a body, its surface extended), tool_plane?: bool (default false; true uses only that face's infinite plane and follows the face), tool_sheet?: extended|faces|body, tool_bodies?: [names], tool_body_features?: [id|name] (upstream features whose live surface bodies cut as whole sheets) — or sketch: id, line?: curve id, curves?: [curve ids] (sketch curves joined end to end into one chain, swept along the sketch's normal through the body, open ends continued along their tangents past it; one straight line splits as its plane), extend?: bool (default true; false cuts with the curves as drawn, refused where they do not cut through), whole_curves?: bool (default true: each run of spans of one spline or ellipse cuts as one face; false: a face per span, as splits saved before it keep)",
+            feature_common_doc!(),
         )),
     CommandSpec::new("solid.press_pull", "Press Pull", crate::checked!("solid.press_pull", press_pull)).begins_edit()
         .contract(&PRESS_PULL_CONTRACT)
@@ -566,8 +584,8 @@ pub static COMMANDS: &[CommandSpec] = &[
             "copy?: bool (default false; true keeps originals and transforms copies); ",
             "carry?: [construction names or ids] (also moved with the bodies, e.g. a Center Pole at fixed points); ",
             "leave?: [construction names or ids] (built on the bodies but left where they are); ",
-            "occurrences?: [occurrence paths, root first] (only with copy: copies each component independently and transforms the copies in world space; reply lists them in occurrences); ",
-            "name?, body_name?, body_names?",
+            "occurrences?: [occurrence paths, root first] (only with copy: copies each component independently and transforms the copies in world space; reply lists them in occurrences)",
+            feature_common_doc!(),
         )),
 ];
 
@@ -1557,6 +1575,10 @@ pub(super) fn add_feature_in(s: &mut Session, p: &Value, kind: FeatureKind, worl
             solidcraft_doc::face_point_names(&s.doc, &s.model.state(), &kind, s.active_component)?
         }
     };
+    // Decision 94: a face picked while it is in one piece stands for every piece a cut earlier in
+    // the timeline later splits it into; one picked as a piece is that piece alone.
+    let whole_faces =
+        if picks_whole_faces(&kind) { solidcraft_doc::face_anchor::whole_face_names(&s.model.state(), &face_names) } else { Vec::new() };
     // Primitives have no `targets` of their own: their `targets` are the bodies taking part (#259).
     let primitive = matches!(
         kind,
@@ -1570,6 +1592,11 @@ pub(super) fn add_feature_in(s: &mut Session, p: &Value, kind: FeatureKind, worl
     let (participants, key) = match string_list(UNKNOWN_COMMAND, p, "participants")? {
         v if v.is_empty() && primitive => (string_list(UNKNOWN_COMMAND, p, "targets")?, "targets"),
         v => (v, "participants"),
+    };
+    // Set by the command that made the feature, never by its caller (decision 94).
+    let whole_targets = match p.get(WHOLE_TARGETS) {
+        Some(_) => string_list(UNKNOWN_COMMAND, p, WHOLE_TARGETS)?,
+        None => whole_targets_of(s, &kind, &string_list(UNKNOWN_COMMAND, p, "targets")?),
     };
     let part_scope = matches!(participants.as_slice(), [one] if one.starts_with(solidcraft_doc::PART_SCOPE));
     if participants.len() > 10_000 || (!part_scope && participants.iter().any(|b| b != "*" && s.model.state().body(b).is_none())) {
@@ -1628,6 +1655,8 @@ pub(super) fn add_feature_in(s: &mut Session, p: &Value, kind: FeatureKind, worl
         // A cut made now gives a body's name to its largest piece (#29302).
         f.name_kept_by = solidcraft_doc::names_pieces_by_size(f).then(Vec::new);
         f.participants = participants;
+        f.whole_targets = whole_targets;
+        f.whole_faces = whole_faces;
         f.touching = touching;
         f.keep_removed = keep_removed;
         f.edge_refs = refs;
@@ -1778,17 +1807,9 @@ pub(super) fn feature_reply(s: &mut Session, id: u64, before: &solidcraft_doc::M
         .into_iter()
         .flatten()
         .reduce(|a, b| format!("{a}; {b}"));
-    // A join that split pieces touching along an edge or at a point into bodies of their own says
-    // so, with the edit that makes them one body instead.
-    let notice = r.as_ref().and_then(|r| r.state.kept_separate(id)).map(|kept| FeatureNotice {
-        message: kept.notice().to_string(),
-        contact: kept.id().to_string(),
-        action: NoticeAction {
-            label: "Make one body".into(),
-            command: "timeline.edit".into(),
-            params: json!({"feature": id, "set": {"touching": "one_body"}}),
-        },
-    });
+    // A join that split pieces touching along an edge, along a line or at a point into bodies of
+    // their own says so, with the edit that makes them one body instead.
+    let notice = r.as_ref().and_then(|r| r.state.kept_separate(id)).map(|kept| kept_separate_notice(id, kept));
     let owned = |names: Vec<&str>| names.into_iter().map(str::to_string).collect();
     // A new fillet or chamfer says which edge each pick took and how far off the pick was, and
     // warns of a pick that is not on its edge: a point written for an edge an earlier feature
@@ -1823,6 +1844,20 @@ pub(super) fn feature_reply(s: &mut Session, id: u64, before: &solidcraft_doc::M
     serde_json::to_value(reply).map_err(|e| EngineError::Other(e.to_string()))
 }
 
+/// The notice for a join feature `id` that kept touching bodies separate, with the edit that
+/// makes them one body instead.
+pub(crate) fn kept_separate_notice(id: u64, kept: solidcraft_doc::KeptSeparate) -> FeatureNotice {
+    FeatureNotice {
+        message: kept.notice().to_string(),
+        contact: kept.id().to_string(),
+        action: NoticeAction {
+            label: "Make one body".into(),
+            command: "timeline.edit".into(),
+            params: json!({"feature": id, "set": {"touching": "one_body"}}),
+        },
+    }
+}
+
 /// The edge each edge pick of fillet or chamfer `id` took in the model before it, with the
 /// pick's distance from it. Empty for any other feature.
 fn edge_picks(s: &Session, id: u64) -> Vec<solidcraft_doc::BlendPick> {
@@ -1854,7 +1889,7 @@ fn off_edge_warning(picks: &[solidcraft_doc::BlendPick]) -> Option<String> {
         .iter()
         .filter_map(|p| {
             let d = p.distance.filter(|d| *d > (p.size * 2e-3).max(1e-3))?;
-            let edge = if p.edge.is_empty() { format!("edge {}", p.index) } else { format!("`{}`", p.edge) };
+            let edge = if p.edge.is_empty() { format!("edge {}", solidcraft_values::numbering::shown(p.index)) } else { format!("`{}`", p.edge) };
             Some(format!(
                 "[{}, {}, {}] is {} mm from the edge it took, {edge} of `{}`",
                 coord(p.pick.x),
@@ -1963,6 +1998,48 @@ fn carry_looks(s: &mut Session, pieces: &[(String, String)]) {
     }
 }
 
+/// Decision 94: of the targets of an extrude, revolve, sweep or loft, those that stand for a body
+/// as a whole ([`solidcraft_doc::Feature::whole_targets`]): the body the sketch is on (a Join's
+/// default target, not in `picked`) and a body picked while it is whole stand for every piece a
+/// later cut earlier in the timeline splits it into; a body picked once it is in pieces is that
+/// piece alone.
+fn whole_targets_of(s: &Session, kind: &FeatureKind, picked: &[String]) -> Vec<String> {
+    let st = s.model.state();
+    whole_target_candidates(kind).into_iter().filter(|t| !picked.contains(t) || !solidcraft_doc::face_anchor::has_split_pieces(&st, t)).collect()
+}
+
+/// The targets of an extrude, revolve, sweep or loft that join, cut or intersect: those that can
+/// stand for a body as a whole ([`solidcraft_doc::Feature::whole_targets`], decision 94).
+pub(super) fn whole_target_candidates(kind: &FeatureKind) -> Vec<String> {
+    let (FeatureKind::Extrude { targets, operation, .. }
+    | FeatureKind::Revolve { targets, operation, .. }
+    | FeatureKind::Sweep { targets, operation, .. }
+    | FeatureKind::Loft { targets, operation, .. }) = kind
+    else {
+        return Vec::new();
+    };
+    if *operation == Operation::NewBody {
+        return Vec::new();
+    }
+    targets.iter().map(|t| t.0.clone()).collect()
+}
+
+/// The kinds whose picked faces can stand for a face as a whole ([`solidcraft_doc::Feature::whole_faces`]).
+pub(super) fn picks_whole_faces(kind: &FeatureKind) -> bool {
+    matches!(
+        kind,
+        FeatureKind::Shell { .. }
+            | FeatureKind::Draft { .. }
+            | FeatureKind::OffsetFace { .. }
+            | FeatureKind::Fillet { .. }
+            | FeatureKind::Dome { .. }
+    )
+}
+
+/// The parameter an extrude passes the targets that stand for a whole body in
+/// ([`solidcraft_doc::Feature::whole_targets`]) to [`add_feature`]: no caller sets it.
+const WHOLE_TARGETS: &str = "\u{1}whole_targets";
+
 fn extrude(s: &mut Session, p: &Value) -> Result<Value> {
     super::extrude_component::construct(s, p, "solid.extrude", extrude_profiles)
 }
@@ -2064,6 +2141,7 @@ fn extrude_from(s: &mut Session, p: &Value, grouped: Option<FaceProfile>) -> Res
         };
     }
     let mut targets = string_list(cmd, p, "targets")?;
+    let picked = targets.clone();
     let all_touched = all_bodies_touched(p, cmd)?;
     // Only a Join takes the bodies it runs to, so only a Join can keep them apart (#19671).
     if extent.to_body_apart && (operation != Operation::Join || !to_object) {
@@ -2125,6 +2203,10 @@ fn extrude_from(s: &mut Session, p: &Value, grouped: Option<FaceProfile>) -> Res
         target_features,
         thin,
     };
+    let whole_targets = whole_targets_of(s, &kind, &picked);
+    if !whole_targets.is_empty() {
+        p.to_mut()[WHOLE_TARGETS] = json!(whole_targets);
+    }
     let mut reply = add_feature(s, &p, kind)?;
     append_extrude_advice(s, &p, &mut reply);
     Ok(reply)
@@ -4569,7 +4651,7 @@ fn separate_placements(
         let text = format!(
             "`{from}` was one of several placements of a part. Combining it made it independent: a copy at its placement, `{to}`, unlinked from the part. The other placements keep their link and places."
         );
-        let id = s.doc_mut().allocate_id()?;
+        let id = s.doc_mut().new_object_id()?;
         s.doc_mut().notes.push(solidcraft_doc::notes::Note { id, anchor: *anchor, text, hidden: false, component: 0, plane: None });
     }
     Ok((target, tools, done))
@@ -4760,7 +4842,47 @@ fn finger_joint(s: &mut Session, p: &Value) -> Result<Value> {
     add_feature(s, p, FeatureKind::FingerJoint { bodies: bodies.into_iter().map(BodyName).collect(), count, clearance, inverted, edge_offset })
 }
 
+/// `solid.move`. Welded parts move as one (#24180): a move of bodies that are not copied takes
+/// every body welded to them along, in the same feature, and its reply's `note` names them.
 fn move_bodies(s: &mut Session, p: &Value) -> Result<Value> {
+    let Some((p, note)) = with_welded(s, p, "moved") else { return move_bodies_as_given(s, p) };
+    let mut reply = move_bodies_as_given(s, &p)?;
+    add_note(&mut reply, &note);
+    Ok(reply)
+}
+
+/// `p` (a `solid.move` or `solid.align`) with the bodies welded to its `bodies` added, and the
+/// note that says so (`done`: what happened to them); none when it copies or nothing is welded
+/// to them. Only bodies of the model as shown are added: a weld's lost part is not.
+pub(crate) fn with_welded(s: &Session, p: &Value, done: &str) -> Option<(Value, String)> {
+    if s.doc.welds.is_empty() || p.get("copy").and_then(Value::as_bool) == Some(true) {
+        return None;
+    }
+    let bodies: Vec<String> = p.get("bodies")?.as_array()?.iter().filter_map(Value::as_str).map(str::to_owned).collect();
+    let world = s.world_state().ok()?;
+    let welded: Vec<(String, u64)> = s.doc.welded_to(&bodies).into_iter().filter(|(b, _)| world.body(b).is_some()).collect();
+    if welded.is_empty() {
+        return None;
+    }
+    let mut p = p.clone();
+    let list = p.get_mut("bodies")?.as_array_mut()?;
+    list.extend(welded.iter().map(|(b, _)| Value::from(b.as_str())));
+    let weld = |id: u64| s.doc.welds.iter().find(|w| w.id == id).map(|w| w.name()).unwrap_or_default();
+    let named: Vec<String> = welded.iter().map(|(b, id)| format!("`{b}` ({})", weld(*id))).collect();
+    Some((p, format!("welded parts {done} with them, as one: {}", named.join(", "))))
+}
+
+/// Adds `note` to a feature reply's `note`, after any it has.
+pub(super) fn add_note(reply: &mut Value, note: &str) {
+    let Some(out) = reply.as_object_mut() else { return };
+    let note = match out.get("note").and_then(Value::as_str) {
+        Some(had) if !had.is_empty() => format!("{had}; {note}"),
+        _ => note.to_owned(),
+    };
+    out.insert("note".into(), Value::from(note));
+}
+
+fn move_bodies_as_given(s: &mut Session, p: &Value) -> Result<Value> {
     let normalized = move_matrix_params(p)?;
     let p = normalized.as_ref().unwrap_or(p);
     let cmd = "solid.move";
@@ -5213,9 +5335,14 @@ pub(super) fn copy_keeps_appearance_for(
                 appearance_changes.push((copy.clone(), previous_look));
             }
         }
-        // A new copy, or one whose source changed, takes the source's edge lines and triangle
-        // edges; a copy rebuilt from the same body keeps what was set on it.
+        // A new copy, or one whose source changed, takes the source's edge lines, triangle edges
+        // and whether it adds mass; a copy rebuilt from the same body keeps what was set on it.
         if !same_source {
+            if s.doc.adds_mass(&source) {
+                s.doc_mut().massless_bodies.remove(&copy);
+            } else {
+                s.doc_mut().massless_bodies.insert(copy.clone());
+            }
             if s.doc.edgeless_bodies.contains(&source) {
                 s.doc_mut().edgeless_bodies.insert(copy.clone());
             } else {
@@ -8116,7 +8243,18 @@ pub(super) fn hole_with(s: &mut Session, p: &Value, cmd: &'static str, hardware:
             Expr::new(format!("{d} mm"))
         }
         (None, Some(tapped), None) => Expr::new(format!("{} mm", tapped.tap_drill().map_err(|e| bad(cmd, e))?)),
-        (None, None, None) => return Err(bad(cmd, "needs `diameter`, `thread` (a tapped hole) or `clearance` (a bolt size)")),
+        (None, None, None) => {
+            // Nothing to size the hole by. A value given for one of the three but of no usable kind
+            // (`true`, a list, `6` for `M6`) is named, rather than said to be missing.
+            let of_no_kind = |v: &Value| !matches!(v, Value::Null | Value::String(_));
+            if p.get("diameter").is_some_and(of_no_kind) {
+                return Err(bad(cmd, format!("`diameter` {}", expr_problem(p.get("diameter")))));
+            }
+            if let Some(key) = ["thread", "clearance"].into_iter().find(|k| p.get(k).is_some_and(of_no_kind)) {
+                return Err(bad(cmd, format!("`{key}` must be text, such as \"M6\"")));
+            }
+            return Err(bad(cmd, "needs `diameter`, `thread` (a tapped hole) or `clearance` (a bolt size)"));
+        }
     };
     // A bare diameter is in the design's unit, as the hole keeps it: the drill is checked at that size.
     let diameter: Expr = s.doc.with_design_unit(&diameter, Kind::Length).into();
@@ -10304,6 +10442,105 @@ mod corner_tests {
         assert!(m.volume > lo && m.volume < hi, "{lo} < {} < {hi}", m.volume);
     }
 
+    /// A fillet's own style stays feature-wide when its round is blended again with earlier ones
+    /// (decision 93): an r 4 round up the box's upright, meeting the two r 4 rounds of an earlier
+    /// fillet at (0, 0, 0) and ending alone at (0, 0, 20), builds as Setback and as Rolling ball,
+    /// its lone end no pick to refuse. Three equal convex rounds: the rolling ball is Auto's
+    /// sphere, the same body to the bit; the setback patch is another surface within the cube
+    /// of the setback's reach about the corner ((2 r)³ either way).
+    #[test]
+    fn a_reblended_round_keeps_its_fillets_style_feature_wide_and_its_lone_end_builds() {
+        let later = |corner: &str| {
+            let (mut s, reply) = box_fillet(two(), json!({}));
+            assert!(reply.is_ok(), "{reply:?}");
+            let reply = s.execute("solid.fillet", &json!({"edges": [[0, 0, 10]], "radius": 4, "corner": corner})).map_err(|e| e.to_string());
+            assert!(reply.is_ok(), "{corner}: {reply:?}");
+            built(&s, "B").0
+        };
+        let (auto, ball, setback) = (later("auto"), later("rolling_ball"), later("setback"));
+        assert_eq!(ball.area.to_bits(), auto.area.to_bits(), "the rolling ball is Auto's sphere here");
+        assert!((setback.volume - auto.volume).abs() < 8.0 * 8.0 * 8.0, "setback {} vs auto {}", setback.volume, auto.volume);
+        assert_ne!(setback.area.to_bits(), auto.area.to_bits(), "the setback patch is not the sphere");
+    }
+
+    /// The fillet's own style is not a pick (Brett D90, decision 93): an open chain of r 4 rounds
+    /// meeting at (0, 0, 0), each ending alone at the box's next corner, builds with a
+    /// feature-wide Setback (two rounds) and Rolling ball (three: no sharp edge enters the
+    /// ball's corner, D65), its lone ends left alone. The same style picked at
+    /// one lone end (`corner_styles`) refuses by name there (`blend_corner_pick_inapplicable`, scx PF5890),
+    /// the vertex carried as data; Auto picked there builds.
+    #[test]
+    fn a_feature_wide_style_leaves_lone_ends_alone_and_a_pick_there_refuses_by_name() {
+        for corner in ["setback", "rolling_ball"] {
+            // the rolling ball takes no sharp edge into its corner (D65): its chain has three
+            let chain = if corner == "setback" { two() } else { json!([[10, 0, 0], [0, 10, 0], [0, 0, 10]]) };
+            let (_, reply) = box_fillet(chain, json!({"corner": corner}));
+            assert!(reply.is_ok(), "{corner} feature-wide on an open chain: {reply:?}");
+            let mut s = Session::default();
+            run(&mut s, "solid.box", &json!({"length": 20, "width": 20, "height": 20, "body_name": "B"}));
+            let pick = |c: &str| json!({"edges": two(), "radius": 4, "corner_styles": [{"vertex": [20, 0, 0], "corner": c}]});
+            let err = s.execute("solid.fillet", &pick(corner)).unwrap_err();
+            let at = err.failure_location().unwrap_or_else(|| panic!("no place: {err}"));
+            let named = at.corner.clone().unwrap_or_else(|| panic!("no named corner: {err}"));
+            assert_eq!((named.name.as_str(), named.vertex), ("blend_corner_pick_inapplicable", [20.0, 0.0, 0.0]), "{corner}: {err}");
+            assert_eq!(named.picks, vec![0], "the pick, by its index: {corner}: {err}");
+            let reply = s.execute("solid.fillet", &pick("auto"));
+            assert!(reply.is_ok(), "Auto picked at the lone end builds: {reply:?}");
+        }
+    }
+
+    /// A corner style the user chose that cannot be built refuses by name (Brett D85, decision
+    /// 93): the rolling ball an r 3 round asks at the corner it shares with two r 4 rounds is
+    /// refused, its name, style and vertex carried as data in the refusal's place (the vertex is
+    /// the point the view marks) and saved in that form. Auto set for that corner alone (Use Auto)
+    /// builds it, the same body as the round at Auto everywhere (the corner is the only one the
+    /// style reaches: the upright's top end meets no other round), is saved in the design with the
+    /// fillet's own Rolling ball, reopens alike, and is undone with the feature.
+    #[test]
+    fn a_refused_corner_style_names_its_corner_and_auto_there_builds() {
+        use solidcraft_kernel::{CornerStyle, CornerStyleRefusal, FailureLocation};
+        let (mut s, reply) = box_fillet(two(), json!({}));
+        assert!(reply.is_ok(), "{reply:?}");
+        let ask = json!({"edges": [[0, 0, 10]], "radius": 3, "corner": "rolling_ball"});
+        let err = s.execute("solid.fillet", &ask).unwrap_err();
+        let at = err.failure_location().unwrap_or_else(|| panic!("no place: {err}"));
+        let corner = at.corner.clone().unwrap_or_else(|| panic!("no named corner: {err}"));
+        let named = CornerStyleRefusal {
+            name: "rolling_ball_unequal_radii".into(),
+            style: CornerStyle::RollingBall,
+            vertex: [0.0, 0.0, 0.0],
+            picks: Vec::new(),
+        };
+        assert_eq!(corner, named, "{err}");
+        assert_eq!(at.point, Some(named.vertex), "the corner is the place shown");
+        let saved = serde_json::to_value(at).unwrap();
+        assert_eq!(saved["corner"], json!({"name": "rolling_ball_unequal_radii", "style": "rolling_ball", "vertex": [0.0, 0.0, 0.0]}));
+        assert_eq!(&serde_json::from_value::<FailureLocation>(saved).unwrap(), at, "read back as written");
+        // A refusal with no corner saves none (older locations read the same).
+        let plain = FailureLocation { point: Some([1.0, 2.0, 3.0]), ..FailureLocation::default() };
+        assert!(serde_json::to_value(&plain).unwrap().get("corner").is_none());
+
+        let features = s.doc.features.len();
+        let mut auto_there = ask.clone();
+        auto_there["corner_styles"] = json!([{"vertex": named.vertex, "corner": "auto"}]);
+        let reply = s.execute("solid.fillet", &auto_there);
+        assert!(reply.is_ok(), "Auto at the refused corner builds: {reply:?}");
+        let (m, _) = built(&s, "B");
+        let (mut everywhere, _) = box_fillet(two(), json!({}));
+        run(&mut everywhere, "solid.fillet", &json!({"edges": [[0, 0, 10]], "radius": 3}));
+        let (auto, _) = built(&everywhere, "B");
+        assert!((m.volume - auto.volume).abs() < 1e-9 * auto.volume && (m.area - auto.area).abs() < 1e-9 * auto.area, "{m:?} vs {auto:?}");
+        let json = s.doc.to_json();
+        let v: Value = serde_json::from_str(&json).unwrap();
+        let fillet = v["features"].as_array().unwrap().iter().rfind(|f| f["type"] == "fillet").cloned().unwrap();
+        assert_eq!(fillet["corner"], json!("rolling_ball"), "{fillet}");
+        assert_eq!(fillet["corner_styles"][0]["corner"], json!("auto"), "{fillet}");
+        let reopened = Session::new(solidcraft_doc::Document::from_json(&json).unwrap());
+        assert_eq!(built(&reopened, "B").0.area.to_bits(), m.area.to_bits(), "reopens alike");
+        run(&mut s, "edit.undo", &json!({}));
+        assert_eq!(s.doc.features.len(), features, "undone with the feature");
+    }
+
     /// One user pick per corner (t2 1218zz29): two styles picked at one vertex are refused by
     /// name (`blend_corner_pick_twice`) in either order, never the later silently winning; a
     /// pick replaces only the style the new rounds' corners inherit from the fillet, so an r 3
@@ -10496,34 +10733,131 @@ mod corner_tests {
     /// Setback picked at a turn about a sharp edge under the default turn (t2, PF5526 (a)): the
     /// box's two r 4 bottom edges at (0, 0, 0), the upright edge left sharp. The default turn
     /// builds the body `turn: swept` builds (its positive control: the rounds stop short of the
-    /// corner and one patch fills it, 13 faces, V ≈ 7837.093, not asserted: no closed form) and
-    /// not forced Mitre's. Mitre
-    /// (8 faces) is closed form: the two rounds' cuts, 2 · 20 · 16 (1 - π/4), less their overlap
-    /// in the corner, ∫₀⁴ (4 - √(16 - t²))² dt = 320/3 - 32π, so V = 8000 - 640 (1 - π/4) +
-    /// 320/3 - 32π ≈ 7868.791; the patch takes more of the corner than the mitre does.
+    /// corner and one patch fills it, 13 faces, V ≈ 7837.093, not asserted: no closed form). The
+    /// plain Mitre turn, with no
+    /// Setback pick, is closed form (8 faces): the two rounds' cuts, 2 · 20 · 16 (1 - π/4), less
+    /// their overlap in the corner, ∫₀⁴ (4 - √(16 - t²))² dt = 320/3 - 32π, so V = 8000 - 640
+    /// (1 - π/4) + 320/3 - 32π ≈ 7868.791; the patch takes more of the corner than the mitre does.
+    ///
+    /// Test change (decision 93, Brett D85; scx PF5890): ee0557653e (PF5526) pinned forced Mitre
+    /// with the Setback pick as the closed-form mitre (8 faces). That is two explicit choices the
+    /// setback corner cannot both honour (it would replace the mitre), so it now refuses by name
+    /// at the corner (`explicit_turn`) rather than quietly building the mitre. The closed form is
+    /// kept as its own assertion on the plain Mitre turn, where nothing is picked.
     #[test]
     fn setback_at_a_turn_under_the_default_turn_is_the_swept_patch_not_the_mitre() {
-        let at = |turn: Option<&str>| {
-            let mut p = json!({"corner_styles": [{"vertex": [0, 0, 0], "corner": "setback"}]});
+        let at = |turn: Option<&str>, picks: bool| {
+            let mut p = json!({});
+            if picks {
+                p["corner_styles"] = json!([{"vertex": [0, 0, 0], "corner": "setback"}]);
+            }
             if let Some(t) = turn {
                 p["turn"] = json!(t);
             }
             let (s, reply) = box_fillet(two(), p);
             assert!(reply.is_ok(), "{turn:?}: {reply:?}");
             let m = built(&s, "B").0;
-            eprintln!("turn {turn:?}: V {} A {} faces {} edges {}", m.volume, m.area, m.faces, m.edges);
+            eprintln!("turn {turn:?}, setback picked {picks}: V {} A {} faces {} edges {}", m.volume, m.area, m.faces, m.edges);
             m
         };
-        let (default, swept, mitre) = (at(None), at(Some("swept")), at(Some("mitre")));
+        let (default, swept, mitre) = (at(None, true), at(Some("swept"), true), at(Some("mitre"), false));
         let pi = std::f64::consts::PI;
         let mitre_v = 8000.0 - 640.0 * (1.0 - pi / 4.0) + 320.0 / 3.0 - 32.0 * pi;
-        assert!((mitre.volume - mitre_v).abs() < 1e-6 * mitre_v, "mitre {} vs {mitre_v}", mitre.volume);
+        assert!((mitre.volume - mitre_v).abs() < 1e-6 * mitre_v, "plain mitre {} vs {mitre_v}", mitre.volume);
         assert_eq!(mitre.faces, 8, "{mitre:?}");
+        let mut s = Session::default();
+        run(&mut s, "solid.box", &json!({"length": 20, "width": 20, "height": 20, "body_name": "B"}));
+        let err = s
+            .execute(
+                "solid.fillet",
+                &json!({"edges": two(), "radius": 4, "turn": "mitre", "corner_styles": [{"vertex": [0, 0, 0], "corner": "setback"}]}),
+            )
+            .unwrap_err();
+        let named = err.failure_location().and_then(|at| at.corner.clone()).unwrap_or_else(|| panic!("no named corner: {err}"));
+        assert_eq!((named.name.as_str(), named.vertex), ("explicit_turn", [0.0, 0.0, 0.0]), "{err}");
         assert!((default.volume - swept.volume).abs() < 1e-9 * swept.volume, "{default:?} vs {swept:?}");
         assert!((default.area - swept.area).abs() < 1e-9 * swept.area, "{default:?} vs {swept:?}");
         assert_eq!((default.faces, default.edges), (swept.faces, swept.edges), "{default:?} vs {swept:?}");
         assert_eq!(default.faces, 13, "{default:?}");
         assert!(default.volume < mitre_v - 1.0, "the patch takes more than the mitre: {} vs {mitre_v}", default.volume);
+    }
+
+    /// A refused pick made off its vertex names the pick by its index (peer review of PF5892,
+    /// decision 93): the kernel matches a corner pick to the nearest vertex within its pick
+    /// tolerance (5% of the body's size + 1e-3), so a Setback picked at (0.5, 0, 0) on the box of
+    /// side 20 styles the turn at (0, 0, 0); under the Mitre turn it refuses there by name
+    /// (`explicit_turn`), naming the pick as index 0 of the fillet's `corner_styles`, which is
+    /// what Use Auto clears (UI tests `use_auto_clears_*`). The same fillet with no pick builds
+    /// the plain mitre, closed form V = 8000 - 640 (1 - π/4) + 320/3 - 32π, 8 faces (as above).
+    /// With a second box C rounded in the same fillet and an Auto pick at its corner listed first,
+    /// each body is given its own picks, and B's refusal still names its pick by its place in the
+    /// fillet's whole list (index 1).
+    #[test]
+    fn a_refused_pick_off_its_vertex_goes_with_the_refusal() {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", &json!({"length": 20, "width": 20, "height": 20, "body_name": "B"}));
+        let ask = json!({"edges": two(), "radius": 4, "turn": "mitre", "corner_styles": [{"vertex": [0.5, 0, 0], "corner": "setback"}]});
+        let err = s.execute("solid.fillet", &ask).unwrap_err();
+        let named = err.failure_location().and_then(|at| at.corner.clone()).unwrap_or_else(|| panic!("no named corner: {err}"));
+        assert_eq!((named.name.as_str(), named.vertex), ("explicit_turn", [0.0, 0.0, 0.0]), "{err}");
+        assert_eq!(named.picks, vec![0], "the pick, by its index: {err}");
+        let mut plain = ask.clone();
+        plain.as_object_mut().unwrap().remove("corner_styles");
+        let reply = s.execute("solid.fillet", &plain);
+        assert!(reply.is_ok(), "{reply:?}");
+        let m = built(&s, "B").0;
+        let pi = std::f64::consts::PI;
+        let mitre_v = 8000.0 - 640.0 * (1.0 - pi / 4.0) + 320.0 / 3.0 - 32.0 * pi;
+        assert!((m.volume - mitre_v).abs() < 1e-6 * mitre_v && m.faces == 8, "{m:?} vs {mitre_v}");
+
+        let mut s = Session::default();
+        run(&mut s, "solid.box", &json!({"length": 20, "width": 20, "height": 20, "body_name": "B"}));
+        run(&mut s, "solid.box", &json!({"corner": [40, 0, 0], "length": 20, "width": 20, "height": 20, "body_name": "C"}));
+        let both = json!({
+            "edges": [[10, 0, 0], [0, 10, 0], [50, 0, 0], [40, 10, 0]],
+            "radius": 4,
+            "turn": "mitre",
+            "corner_styles": [{"vertex": [40, 0, 0], "corner": "auto"}, {"vertex": [0.5, 0, 0], "corner": "setback"}]
+        });
+        let err = s.execute("solid.fillet", &both).unwrap_err();
+        let named = err.failure_location().and_then(|at| at.corner.clone()).unwrap_or_else(|| panic!("no named corner: {err}"));
+        assert_eq!((named.name.as_str(), named.vertex, named.picks), ("explicit_turn", [0.0, 0.0, 0.0], vec![1]), "{err}");
+    }
+
+    /// A corner style that styles no corner is named on the feature by its index in the fillet's
+    /// `corner_styles` (decision 93), for the Fillet window to list it with Replace and Remove:
+    /// on one body, and over two bodies blended each on its own (boxes `B` and `C`, 40 apart),
+    /// where each body is given its own part of the list and its picks are counted again in the
+    /// feature's. The list: C's top face centre (50, 10, 20), 10√2 from every vertex of C, so
+    /// unused; B's corner (0, 0, 0), Auto, used; B's top face centre (10, 10, 20), unused; C's
+    /// corner (40, 0, 0), Auto, used. Unused: 0 and 2, each said once in the warning, the one on
+    /// the body blended on another thread included.
+    #[test]
+    fn a_corner_style_that_styles_no_corner_is_named_by_its_index() {
+        let unused = |s: &Session| {
+            let id = s.doc.features.last().unwrap().id;
+            s.model.result(id).and_then(|r| r.location.as_ref()).map(|l| l.unused_corner_picks.clone()).unwrap_or_default()
+        };
+        let mut s = Session::default();
+        run(&mut s, "solid.box", &json!({"length": 20, "width": 20, "height": 20, "body_name": "B"}));
+        let styles = json!([{"vertex": [0, 0, 0], "corner": "auto"}, {"vertex": [10, 10, 20], "corner": "setback"}]);
+        let reply = run(&mut s, "solid.fillet", &json!({"edges": two(), "radius": 4, "corner_styles": styles}));
+        assert_eq!(reply.to_string().matches("no rounded edge ends").count(), 1, "{reply}");
+        assert_eq!(unused(&s), vec![1]);
+
+        let mut s = Session::default();
+        run(&mut s, "solid.box", &json!({"length": 20, "width": 20, "height": 20, "body_name": "B"}));
+        run(&mut s, "solid.box", &json!({"corner": [40, 0, 0], "length": 20, "width": 20, "height": 20, "body_name": "C"}));
+        let styles = json!([
+            {"vertex": [50, 10, 20], "corner": "setback"},
+            {"vertex": [0, 0, 0], "corner": "auto"},
+            {"vertex": [10, 10, 20], "corner": "rolling_ball"},
+            {"vertex": [40, 0, 0], "corner": "auto"}
+        ]);
+        let both = json!({"edges": [[10, 0, 0], [0, 10, 0], [50, 0, 0], [40, 10, 0]], "radius": 4, "corner_styles": styles});
+        let reply = run(&mut s, "solid.fillet", &both);
+        assert_eq!(reply.to_string().matches("no rounded edge ends").count(), 2, "{reply}");
+        assert_eq!(unused(&s), vec![0, 2]);
     }
 
     /// A corner style picked exactly as near a vertex of one body as of another (t2, PF5526 (b)):
