@@ -13,7 +13,7 @@ use crate::{Body, BoolOp};
 /// The export mesh of `b` at chord tolerance `tol` and, when given, a facet angle: watertight,
 /// faces sharing their edges' points, strict on a face it cannot mesh.
 fn plan(b: &Body, tol: f64, angle: Option<f64>) -> crate::Result<(Mesh, PlanStats)> {
-    crate::mesh_cache::export_mesh(b, &crate::MeshTolerance { chord: tol, angle }, None, None)
+    crate::mesh_cache::export_mesh(b, &crate::MeshTolerance { chord: tol, angle }, None, None, crate::FaceModes::default())
 }
 
 /// scx's display plan of `b` at `t`, with what it left out.
