@@ -2324,3 +2324,19 @@ fn sweep_clearance_lists_a_saved_intended_pair_apart() {
     assert_eq!(r["pairs"], json!([]), "{r}");
     assert_eq!(r["intended"], json!([{"a": "PinBody", "b": "BaseBody", "reason": "pressed in"}]), "{r}");
 }
+
+/// scx PF6864: a pin exactly the resolution, 1e-5, off its hole, the two placed 810 mm out. scx can't say
+/// whether they overlap there. Moved to the origin, the offset rounds to a hair less and the
+/// intersection is empty; that is no answer for the pair as it stands.
+#[test]
+fn a_pin_too_near_its_hole_to_tell_is_not_cleared_by_moving_it() {
+    use solidcraft_values::Vec3;
+    let far = |b: &solidcraft_kernel::Body| solidcraft_kernel::transform(b, Vec3::new(810.0, 243.0, 0.0), Vec3::ZERO, Vec3::Z, 0.0).unwrap();
+    let pin = |x: f64| solidcraft_kernel::cylinder(Vec3::new(x, 0.0, -2.0), Vec3::Z, 3.0, 9.0).unwrap();
+    let block = solidcraft_kernel::box_solid(Vec3::new(-10.0, -10.0, 0.0), Vec3::new(10.0, 10.0, 5.0)).unwrap();
+    let plate = solidcraft_kernel::boolean(&block, &pin(0.0), solidcraft_kernel::BoolOp::Cut).unwrap().unwrap();
+    let (plate, pin) = (far(&plate), far(&pin(1e-5)));
+    assert!(solidcraft_kernel::overlap_too_thin_to_tell(&plate, &pin));
+    let got = super::measure_overlap(&plate, &pin, solidcraft_kernel::measure_mass, |_| None, |v| v > 0.0, true, || false);
+    assert!(matches!(got, super::OverlapOutcome::Unchecked { .. }), "{got:?}");
+}

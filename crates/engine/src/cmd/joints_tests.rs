@@ -4414,6 +4414,34 @@ fn interference_of_a_pin_a_hair_off_its_hole() {
     }
 }
 
+/// scx PF6864 (its `pin_in_hole` case): a chamfered pin 1.1e-5 off its hole. The crescent the two
+/// share is a hair wider than the resolution, 1e-5, so scx refuses to say whether they overlap. That pair is then listed as not checked with a reason, never as clear, and the
+/// second pin, 0.01 off its own hole, is still reported with its crescent.
+#[test]
+fn interference_of_a_pin_a_hair_over_the_resolution_off_its_hole_is_never_clear() {
+    let crescent =
+        |r: f64, e: f64| std::f64::consts::PI * r * r - (2.0 * r * r * (e / (2.0 * r)).det_acos() - e / 2.0 * (4.0 * r * r - e * e).sqrt());
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 20, "height": 5, "corner": [-10, -10, 0], "body_name": "Plate"}));
+    for (x, offset, name) in [(0.0, 1.1e-5, "Pin"), (20.0, 1e-2, "Second")] {
+        run(&mut s, "solid.cylinder", json!({"radius": 3, "height": 9, "base": [x, 0, -2], "operation": "cut", "targets": ["Plate"]}));
+        run(&mut s, "solid.cylinder", json!({"radius": 3, "height": 9, "base": [x + offset, 0, -2], "operation": "new", "body_name": name}));
+        run(&mut s, "solid.chamfer", json!({"edges": [[x + offset + 3.0, 0, 7]], "distance": 0.5, "body": name}));
+    }
+    let about = |row: &Value, name: &str| row["a"] == name || row["b"] == name;
+    for (command, found) in [("inspect.interference", "interferences"), ("inspect.clearance", "overlaps")] {
+        let r = run(&mut s, command, json!({"bodies": ["Plate", "Pin", "Second"]}));
+        let rows = |key: &str, name: &str| r[key].as_array().into_iter().flatten().filter(|x| about(x, name)).cloned().collect::<Vec<_>>();
+        let (overlap, unchecked) = (rows(found, "Pin"), rows("unchecked", "Pin"));
+        assert_eq!(overlap.len() + unchecked.len(), 1, "{command}: said to overlap or not to be known: {r}");
+        assert!(unchecked.iter().all(|u| u["reason"].as_str().is_some_and(|why| !why.is_empty())), "{command}: {r}");
+        let second = rows(found, "Second");
+        assert_eq!(second.len(), 1, "{command}: {r}");
+        let (want, got) = (5.0 * crescent(3.0, 1e-2), second[0]["volume_mm3"].as_f64().unwrap_or(0.0));
+        assert!((got - want).abs() < 1e-6 * want, "{command}: {got} against {want}");
+    }
+}
+
 /// The pin's head has the radius of the bush the pin sits in, on nearly its axis but beside it:
 /// two walls of one radius that never meet along the axis don't stop the crescent from counting.
 #[test]

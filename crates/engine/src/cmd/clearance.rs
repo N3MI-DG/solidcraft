@@ -1470,7 +1470,23 @@ const SKEW_ANGLE_RAD: f64 = 0.73;
 /// (which `inspect.clearance` still verifies via `overlap_witness` before clearing), and
 /// [`ReframedIntersect::Overlap`] when a validated positive-volume solid is recovered and mapped
 /// back to world space.
+///
+/// An empty answer counts for nothing where the pair as it stands shares something too thin to tell
+/// (PF6864): moving it rounds its coordinates, which can take away the hair that is in question.
 pub(super) fn retry_reframed_intersect(
+    ka: &solidcraft_kernel::Body,
+    kb: &solidcraft_kernel::Body,
+    at: solidcraft_values::Vec3,
+    is_cancelled: &impl Fn() -> bool,
+) -> ReframedIntersect {
+    match reframed_intersect(ka, kb, at, is_cancelled) {
+        ReframedIntersect::Empty if solidcraft_kernel::overlap_too_thin_to_tell(ka, kb) => ReframedIntersect::Failed,
+        other => other,
+    }
+}
+
+/// The retries of [`retry_reframed_intersect`].
+fn reframed_intersect(
     ka: &solidcraft_kernel::Body,
     kb: &solidcraft_kernel::Body,
     at: solidcraft_values::Vec3,

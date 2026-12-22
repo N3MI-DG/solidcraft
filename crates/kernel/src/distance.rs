@@ -703,6 +703,10 @@ pub fn interiors_disjoint(a: &Body, b: &Body) -> Option<bool> {
     match crate::scx::with_cx(|cx| scx_boolean::interference(ra, rb, cx)) {
         Ok(scx_boolean::Interference::Apart { .. } | scx_boolean::Interference::Touch { .. }) => return Some(true),
         Ok(scx_boolean::Interference::Overlap { .. }) => return Some(false),
+        // PF6864: what they share is not proved thinner than the resolution, and scx's own contact
+        // search left the interiors open. A finer search is long and settles no more (a pin
+        // exactly the resolution off its hole: 90 s), so nothing is known of the pair.
+        Err(scx_boolean::BooleanError::Refused(scx_boolean::BooleanRefusal::ThinnerThanResolution { .. })) => return None,
         Err(_) => {}
     }
     let stop = crate::scx::call_stop();
@@ -713,6 +717,14 @@ pub fn interiors_disjoint(a: &Body, b: &Body) -> Option<bool> {
         scx_bodyq::Interiors::Overlap => Some(false),
         scx_bodyq::Interiors::Undecided => None,
     }
+}
+
+/// Whether what two solids share is too thin for scx to say that it is anything at all (PF6864):
+/// they meet within the resolution, and it can prove neither an overlap nor none.
+pub fn overlap_too_thin_to_tell(a: &Body, b: &Body) -> bool {
+    let (Ok(Some(ra)), Ok(Some(rb))) = (exact_body(a), exact_body(b)) else { return false };
+    let told = crate::scx::with_cx(|cx| scx_boolean::interference(ra, rb, cx));
+    matches!(told, Err(scx_boolean::BooleanError::Refused(scx_boolean::BooleanRefusal::ThinnerThanResolution { .. })))
 }
 
 /// How deep two placed solids pass into each other (main's `penetration_at`, retest batch #4740: the

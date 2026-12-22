@@ -161,3 +161,24 @@ fn a_tube_coped_round_another_stands_off_by_its_gap() {
         }
     }
 }
+
+/// scx PF6864 (its `pin_in_hole` case): a pin of radius 3, chamfered 0.5, through a hole of
+/// radius 3 whose axis is `off` beside it, in a plate 20 x 20 x 5. Below the resolution (1e-5)
+/// they touch; past it they overlap. At the resolution itself scx can't tell the shared crescent
+/// from nothing and may refuse: that is no proof of clearance, so the interiors are not said to be
+/// disjoint and the depth is not said to be 0.
+#[test]
+fn a_pin_exactly_the_resolution_off_its_hole_is_not_said_to_be_clear() {
+    let up = v(0.0, 0.0, 1.0);
+    let drill = cylinder(v(0.0, 0.0, -2.0), up, 3.0, 9.0).unwrap();
+    let plate = crate::boolean(&box_solid(v(-10.0, -10.0, 0.0), v(10.0, 10.0, 5.0)).unwrap(), &drill, crate::BoolOp::Cut).unwrap().unwrap();
+    let still = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+    for (off, clear) in [(1e-6, true), (1e-5, false), (1e-2, false)] {
+        let pin = cylinder(v(off, 0.0, -2.0), up, 3.0, 9.0).unwrap();
+        let pin = crate::chamfer(&pin, &[v(off + 3.0, 0.0, 7.0)], 0.5).unwrap();
+        let disjoint = interiors_disjoint(&plate, &pin);
+        assert_eq!(disjoint == Some(true), clear, "{off}: {disjoint:?}");
+        let depth = penetration_at(&plate, &still, &pin, &still, 1e-4, &mut 1).unwrap();
+        assert_eq!(matches!(depth, Penetration::Bracket([_, 0.0])), clear, "{off}: {depth:?}");
+    }
+}

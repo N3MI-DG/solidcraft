@@ -880,3 +880,11 @@ Each entry says:
 - **Decided:** the port coordinator, 2026-12-22.
 - **Tests:** engine `cmd::unreadable_body_tests` (a record put to version 65000); cli `tests::an_unreadable_body_of_an_import_is_named_on_stderr`; ui-egui `i18n::tests::an_unreadable_saved_body_translates_with_its_name_and_reason_as_given`.
 - **Status:** branch `r39`.
+
+### 114. Two parts too near each other to tell are listed as not checked, never as clear (scx PF6864)
+- **Before:** scx's `interference` could call such a pair touching. Refused, `interiors_disjoint` went on to a second, finer contact search (about 90 s for a pin exactly 1e-5 mm off its hole), and Interference and Clearance took an empty intersection of the pair moved to the origin for its answer.
+- **Now:** where scx refuses because what the two share is no thicker than its resolution (1e-5 mm), nothing is known of the pair. No second search is made, and an empty intersection in a moved frame does not clear it. The pair is listed under `unchecked` with scx's reason; every other pair keeps its own result.
+- **Decided:** the port, 2026-12-22, on scx's PF6864.
+- **Why:** a clearance check that says "clear" without knowing is worse than one that says it can't tell. Moving a pair rounds its coordinates, which can take away the very hair in question.
+- **Tracking:** `interiors_disjoint` and `overlap_too_thin_to_tell` (crates/kernel/src/distance.rs), `retry_reframed_intersect` (crates/engine/src/cmd/clearance.rs); tests `a_pin_exactly_the_resolution_off_its_hole_is_not_said_to_be_clear`, `interference_of_a_pin_a_hair_over_the_resolution_off_its_hole_is_never_clear`, `a_pin_too_near_its_hole_to_tell_is_not_cleared_by_moving_it`.
+- **Status:** done. Open for scx: exactly at 1e-5 mm and 810 mm from the origin, `interference(plate, pin)` refuses and `interference(pin, plate)` says they touch.
