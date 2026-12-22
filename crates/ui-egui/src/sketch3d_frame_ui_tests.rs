@@ -1846,7 +1846,8 @@ fn fit_points(h: &crate::scenario::Harness, sketch: u64) -> Vec<Vec<Vec3>> {
 #[test]
 fn the_3d_drawing_plane_is_the_sketch_frame_plane_facing_the_view() {
     let xy = Plane::new(Vec3::ZERO, Vec3::X, Vec3::Y).unwrap();
-    let facing = |plane: &Plane, back: Vec3| solidcraft_math::sketch::plane_frame_facing(plane, back, Vec3::ZERO, crate::sketch3d::SIDE_MARGIN).unwrap().0;
+    let facing =
+        |plane: &Plane, back: Vec3| solidcraft_math::sketch::plane_frame_facing(plane, back, Vec3::ZERO, crate::sketch3d::SIDE_MARGIN).unwrap().0;
     let back = |yaw: f64, pitch: f64| solidcraft_viewport::Camera { yaw, pitch, ..Default::default() }.back();
     let iso = (1.0f64 / 2.0f64.sqrt()).det_atan();
     for yaw in [0.25, 0.75, -0.25, -0.75].map(|q| q * std::f64::consts::PI) {

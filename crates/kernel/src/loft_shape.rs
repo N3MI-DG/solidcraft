@@ -164,7 +164,13 @@ pub struct LoftShape {
 
 impl Default for LoftShape {
     fn default() -> Self {
-        Self { connectors: Vec::new(), leave: [LoftLeave::default(); 2], continuity: [crate::Continuity::G0; 2], draft: [0.0; 2], homogeneous_spacing: false }
+        Self {
+            connectors: Vec::new(),
+            leave: [LoftLeave::default(); 2],
+            continuity: [crate::Continuity::G0; 2],
+            draft: [0.0; 2],
+            homogeneous_spacing: false,
+        }
     }
 }
 

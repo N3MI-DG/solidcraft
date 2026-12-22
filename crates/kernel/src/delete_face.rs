@@ -286,7 +286,12 @@ fn left_with_no_edges(body: &Body, del: &BTreeSet<usize>) -> Vec<usize> {
         }
     }
     let taken = |f: usize, e: &usize| faces_of.get(e).is_some_and(|on| on.iter().any(|g| *g != f) && on.iter().all(|g| *g == f || del.contains(g)));
-    around.iter().enumerate().filter(|(f, edges)| !del.contains(f) && !edges.is_empty() && edges.iter().all(|e| taken(*f, e))).map(|(f, _)| f).collect()
+    around
+        .iter()
+        .enumerate()
+        .filter(|(f, edges)| !del.contains(f) && !edges.is_empty() && edges.iter().all(|e| taken(*f, e)))
+        .map(|(f, _)| f)
+        .collect()
 }
 
 /// The refusal of a selection that would leave the faces `stranded`, which it does not take, with
@@ -318,11 +323,13 @@ fn heal_selection(body: &Body, faces: &[usize]) -> Result<Body> {
         return Err(fail("that would delete every face of the body: to remove the body, select the body itself (not its faces) and delete it"));
     }
     let ids: Vec<FaceId> = del.iter().map(|&f| body.face_id(f)).collect::<Result<_>>()?;
-    let done = with_cx(|cx| scx_local::delete_faces(body.scx()?, &ids, cx).map_err(|e| {
-        // A stop is a stop; any refusal of a selection that strands a face is that face's.
-        let stranded = if matches!(e, LocalError::Stopped) { Vec::new() } else { left_with_no_edges(body, &del) };
-        if stranded.is_empty() { refused(body, e) } else { loses_its_boundary(body, &stranded) }
-    }))?;
+    let done = with_cx(|cx| {
+        scx_local::delete_faces(body.scx()?, &ids, cx).map_err(|e| {
+            // A stop is a stop; any refusal of a selection that strands a face is that face's.
+            let stranded = if matches!(e, LocalError::Stopped) { Vec::new() } else { left_with_no_edges(body, &del) };
+            if stranded.is_empty() { refused(body, e) } else { loses_its_boundary(body, &stranded) }
+        })
+    })?;
     let healed = Body::held(made(done.body, &done.changes, &[body.scx_held()?])?);
     Ok(healed.inherit_split_lines(&[body]).inherit_regularization_protection(body))
 }

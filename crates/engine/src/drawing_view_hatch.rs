@@ -25,7 +25,6 @@ use std::f64::consts::FRAC_PI_4;
 
 use solidcraft_doc::drawing::hatch::Mark;
 use solidcraft_doc::drawing::hatch::{LineFamily, Pattern};
-use solidcraft_math::vec_geom::{run_along, side_on};
 use solidcraft_doc::drawing::view::Cut;
 use solidcraft_feature_drawing::ops::section_reach::{self as section, JogEdge as Drawn};
 use solidcraft_geom::drawing_view::ViewFrame;
@@ -35,6 +34,7 @@ use solidcraft_geom::{ArcMap, EPS, Similarity2};
 use solidcraft_kernel::history::{EdgeOrigin, EdgeProv, FaceOrigin, History};
 use solidcraft_kernel::hlr::{SilhouetteClip, Source};
 use solidcraft_kernel::{Body, EdgeCurveKind, PlanarPiece};
+use solidcraft_math::vec_geom::{run_along, side_on};
 use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 use solidcraft_viewport::hatch::{CutPart, HATCH_COLOURS, hatches as pick, seed};
 

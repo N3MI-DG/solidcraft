@@ -13136,7 +13136,8 @@ impl Model {
                                         next.named_faces.insert(f.id, points.clone());
                                     }
                                     warning = notes.clone();
-                                    fast_refusal = refused_faces.take().map(|faces| (r.clone(), faces, kernel_error_code.clone(), failure_location.take()));
+                                    fast_refusal =
+                                        refused_faces.take().map(|faces| (r.clone(), faces, kernel_error_code.clone(), failure_location.take()));
                                     (import_report, repair, lost_projections, kernel_error_code, apart) = (None, None, None, None, None);
                                     typed_notes = None;
                                     failure_location = None;

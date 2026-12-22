@@ -4081,8 +4081,8 @@ mod tests {
     /// zero warnings and the exact spherical area, and exports to IGES without Type 186.
     #[test]
     fn a_closed_surface_revolve_exports_as_surface_in_step_and_iges_and_reimports_as_surface() {
-        use solidcraft_values::Vec2;
         use solidcraft_doc::sketch::Sketch;
+        use solidcraft_values::Vec2;
         let mut doc = Document::new("BallSurface");
         let mut sk = Sketch::new();
         sk.add_arc(Vec2::new(0.0, 0.0), Vec2::new(0.0, -10.0), Vec2::new(0.0, 10.0), [None; 3], Some("a1")).unwrap();

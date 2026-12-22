@@ -1047,8 +1047,8 @@ mod tests {
     /// have and an angle past a half turn are refused.
     #[test]
     fn normals_past_an_angle_reach_the_interface_with_a_point_of_the_face() {
-        use solidcraft_values::{Loop2, Plane, Seg2, Vec2};
         use solidcraft_kernel_api::pull_side::{NormalsPast, Pull, Shape};
+        use solidcraft_values::{Loop2, Plane, Seg2, Vec2};
         let ellipse = |a: f64, b: f64| {
             let w = std::f64::consts::FRAC_1_SQRT_2;
             let at = |sx: f64, sy: f64| Vec2::new(sx * a, sy * b);

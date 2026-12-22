@@ -1197,10 +1197,7 @@ mod tests {
             (Some(Cause::LoopsCross), PartingMethod::Shrink),
             (None, PartingMethod::Enlarge),
         ] {
-            assert!(
-                matches!(refusal(cause, method, ""), DocError::Kernel(e) if e == refused(cause)),
-                "{cause:?} {method:?}"
-            );
+            assert!(matches!(refusal(cause, method, ""), DocError::Kernel(e) if e == refused(cause)), "{cause:?} {method:?}");
         }
     }
 }

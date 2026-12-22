@@ -66,9 +66,11 @@ pub(crate) fn pick_site(at: Vec3, point: Option<Vec3>, body: Option<&kernel::Bod
 pub(crate) fn with_pick(e: kernel::KernelError, pick: Placed) -> kernel::KernelError {
     let (e, at) = e.into_parts();
     let at = match at {
-        Some(at) if pick.at.edge.is_some() => {
-            Placed { at: FailureLocation { edge: pick.at.edge.clone(), ..at.at }.or(pick.at), body: pick.body.or(at.body), cause: at.cause.or(pick.cause) }
-        }
+        Some(at) if pick.at.edge.is_some() => Placed {
+            at: FailureLocation { edge: pick.at.edge.clone(), ..at.at }.or(pick.at),
+            body: pick.body.or(at.body),
+            cause: at.cause.or(pick.cause),
+        },
         Some(at) => at.or(pick),
         None => pick,
     };

@@ -2674,9 +2674,9 @@ impl SurfaceSheet {
                     };
                     return crate::kernel::failure::location::place(
                         format!(
-                        "the bend zone ({ba:.3} mm wide) reaches a corner of {of} at ({:.3}, {:.3}, {:.3}). \
+                            "the bend zone ({ba:.3} mm wide) reaches a corner of {of} at ({:.3}, {:.3}, {:.3}). \
                          One bend reaches separate pieces on the moving side. {advice}",
-                        w.x, w.y, w.z
+                            w.x, w.y, w.z
                         ),
                         crate::kernel::failure::location::Site::at([w.x, w.y, w.z]),
                     );

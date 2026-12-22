@@ -40,10 +40,7 @@ impl RingEdge<'_> {
     /// The edge's parameter interval.
     #[must_use]
     pub fn domain(&self) -> [f64; 2] {
-        [
-            self.knots.get(self.degree).copied().unwrap_or(0.0),
-            self.knots.get(self.points.len()).copied().unwrap_or(0.0),
-        ]
+        [self.knots.get(self.degree).copied().unwrap_or(0.0), self.knots.get(self.points.len()).copied().unwrap_or(0.0)]
     }
 }
 
@@ -80,10 +77,7 @@ pub fn ring_sides(edges: &[RingEdge<'_>], corner: &[bool]) -> Option<Vec<Vec<Rin
     // Where each edge starts along the loop.
     let start = |k: usize| tables.get(k).and_then(|t| t.first()).map_or(0.0, |x| x.1);
     let domain = |k: usize| edges.get(k).map(RingEdge::domain);
-    let corners: Vec<f64> = (0..n)
-        .filter(|k| corner.get(*k).copied().unwrap_or(false))
-        .map(start)
-        .collect();
+    let corners: Vec<f64> = (0..n).filter(|k| corner.get(*k).copied().unwrap_or(false)).map(start).collect();
     // The breaks, as lengths along the loop from the first.
     let first = corners.first().copied().unwrap_or(0.0);
     let mut breaks: Vec<(f64, bool)> = match corners.as_slice() {
@@ -91,28 +85,21 @@ pub fn ring_sides(edges: &[RingEdge<'_>], corner: &[bool]) -> Option<Vec<Vec<Rin
             let a = second - first;
             let b = total - a;
             // The two other breaks: both in one stretch or one in each, whichever is most even.
-            let spread = |sides: &[f64]| {
-                sides.iter().copied().fold(0.0, f64::max)
-                    / sides.iter().copied().fold(f64::INFINITY, f64::min)
-            };
+            let spread = |sides: &[f64]| sides.iter().copied().fold(0.0, f64::max) / sides.iter().copied().fold(f64::INFINITY, f64::min);
             let options = [(2usize, 0usize), (1, 1), (0, 2)];
             let sides = |(x, y): (usize, usize)| -> Vec<f64> {
                 let mut s = vec![a / (x + 1) as f64; x + 1];
                 s.extend(vec![b / (y + 1) as f64; y + 1]);
                 s
             };
-            let (x, y) = options
-                .into_iter()
-                .min_by(|p, q| spread(&sides(*p)).total_cmp(&spread(&sides(*q))))?;
+            let (x, y) = options.into_iter().min_by(|p, q| spread(&sides(*p)).total_cmp(&spread(&sides(*q))))?;
             let mut out = vec![(0.0, true)];
             out.extend((1..=x).map(|i| (a * i as f64 / (x + 1) as f64, false)));
             out.push((a, true));
             out.extend((1..=y).map(|i| (a + b * i as f64 / (y + 1) as f64, false)));
             out
         }
-        _ => (0..4)
-            .map(|i| (total * f64::from(i) / 4.0, i == 0 && !corners.is_empty()))
-            .collect(),
+        _ => (0..4).map(|i| (total * f64::from(i) / 4.0, i == 0 && !corners.is_empty())).collect(),
     };
     // Each break as an edge and its parameter, along the loop from its start.
     let side = total / 4.0;
@@ -132,16 +119,9 @@ pub fn ring_sides(edges: &[RingEdge<'_>], corner: &[bool]) -> Option<Vec<Vec<Rin
         }
         let k = (0..n).rev().find(|k| start(*k) <= along)?;
         let table = tables.get(k)?;
-        let i = table
-            .windows(2)
-            .position(|w| matches!(w, [_, (_, s1)] if *s1 >= along))
-            .unwrap_or_else(|| table.len().saturating_sub(2));
+        let i = table.windows(2).position(|w| matches!(w, [_, (_, s1)] if *s1 >= along)).unwrap_or_else(|| table.len().saturating_sub(2));
         let ((t0, s0), (t1, s1)) = (*table.get(i)?, *table.get(i + 1)?);
-        let t = if s1 > s0 {
-            t0 + (t1 - t0) * (along - s0) / (s1 - s0)
-        } else {
-            t0
-        };
+        let t = if s1 > s0 { t0 + (t1 - t0) * (along - s0) / (s1 - s0) } else { t0 };
         let [a, b] = domain(k)?;
         // The edge's own knot nearest along it, if within the share: a side then gets no
         // sliver of a span.
@@ -165,10 +145,7 @@ pub fn ring_sides(edges: &[RingEdge<'_>], corner: &[bool]) -> Option<Vec<Vec<Rin
     // Four distinct breaks in order round the loop.
     let mut sorted = at.clone();
     sorted.dedup();
-    if sorted.len() != 4
-        || at.windows(2).any(|w| matches!(w, [x, y] if x == y))
-        || at.first() == at.last()
-    {
+    if sorted.len() != 4 || at.windows(2).any(|w| matches!(w, [x, y] if x == y)) || at.first() == at.last() {
         return None;
     }
     let mut sides = Vec::with_capacity(4);
@@ -179,22 +156,10 @@ pub fn ring_sides(edges: &[RingEdge<'_>], corner: &[bool]) -> Option<Vec<Vec<Rin
         let (mut k, mut t) = (k0, t0);
         for _ in 0..=n {
             let [_, b] = domain(k)?;
-            let end = if k == k1 && t1 > t && !(pieces.is_empty() && k0 == k1 && t1 <= t0) {
-                t1
-            } else {
-                b
-            };
+            let end = if k == k1 && t1 > t && !(pieces.is_empty() && k0 == k1 && t1 <= t0) { t1 } else { b };
             if end > t {
-                let l =
-                    (length_at(&tables, k, end) - length_at(&tables, k, t)).max(f64::MIN_POSITIVE);
-                pieces.push((
-                    RingPiece {
-                        edge: k,
-                        range: [t, end],
-                        at: [0.0, 1.0],
-                    },
-                    l,
-                ));
+                let l = (length_at(&tables, k, end) - length_at(&tables, k, t)).max(f64::MIN_POSITIVE);
+                pieces.push((RingPiece { edge: k, range: [t, end], at: [0.0, 1.0] }, l));
             }
             if k == k1 && end == t1 && !pieces.is_empty() {
                 break;
@@ -213,10 +178,7 @@ pub fn ring_sides(edges: &[RingEdge<'_>], corner: &[bool]) -> Option<Vec<Vec<Rin
             .enumerate()
             .map(|(j, (p, l))| {
                 let to = if j + 1 == count { 1.0 } else { from + l / sum };
-                let piece = RingPiece {
-                    at: [from, to],
-                    ..p
-                };
+                let piece = RingPiece { at: [from, to], ..p };
                 from = to;
                 piece
             })
@@ -240,11 +202,7 @@ fn length_tables(edges: &[RingEdge<'_>]) -> Option<Vec<Vec<(f64, f64)>>> {
         let mut table = Vec::with_capacity(RING_LENGTH_SAMPLES + 1);
         let mut last: Option<Vec3> = None;
         for i in 0..=RING_LENGTH_SAMPLES {
-            let t = if i == RING_LENGTH_SAMPLES {
-                b
-            } else {
-                a + (b - a) * i as f64 / RING_LENGTH_SAMPLES as f64
-            };
+            let t = if i == RING_LENGTH_SAMPLES { b } else { a + (b - a) * i as f64 / RING_LENGTH_SAMPLES as f64 };
             let [x, y, z, w] = space.eval(e.points, t, 0).ok()?;
             let p = HPoint { x, y, z, w }.project()?;
             if let Some(q) = last {
@@ -263,14 +221,9 @@ fn length_at(tables: &[Vec<(f64, f64)>], k: usize, t: f64) -> f64 {
     let Some(table) = tables.get(k) else {
         return 0.0;
     };
-    let i = table
-        .windows(2)
-        .position(|w| matches!(w, [_, (t1, _)] if *t1 >= t))
-        .unwrap_or_else(|| table.len().saturating_sub(2));
+    let i = table.windows(2).position(|w| matches!(w, [_, (t1, _)] if *t1 >= t)).unwrap_or_else(|| table.len().saturating_sub(2));
     match (table.get(i), table.get(i + 1)) {
-        (Some(&(t0, s0)), Some(&(t1, s1))) if t1 > t0 => {
-            s0 + (s1 - s0) * ((t - t0) / (t1 - t0)).clamp(0.0, 1.0)
-        }
+        (Some(&(t0, s0)), Some(&(t1, s1))) if t1 > t0 => s0 + (s1 - s0) * ((t - t0) / (t1 - t0)).clamp(0.0, 1.0),
         (Some(&(_, s0)), _) => s0,
         _ => 0.0,
     }
@@ -316,14 +269,8 @@ mod tests {
             }
             let end = side.last().unwrap();
             let next = sides[(i + 1) % 4].first().unwrap();
-            let (a, b) = (
-                at(&edges[end.edge], end.range[1]),
-                at(&edges[next.edge], next.range[0]),
-            );
-            assert!(
-                a.dist(b) <= 1e-12,
-                "side {i} ends at {a:?}, the next starts at {b:?}"
-            );
+            let (a, b) = (at(&edges[end.edge], end.range[1]), at(&edges[next.edge], next.range[0]));
+            assert!(a.dist(b) <= 1e-12, "side {i} ends at {a:?}, the next starts at {b:?}");
         }
     }
 
@@ -332,9 +279,7 @@ mod tests {
     #[test]
     fn a_circle_in_one_edge_breaks_at_its_quarter_knots() {
         let s = std::f64::consts::FRAC_1_SQRT_2;
-        let knots = vec![
-            0.0, 0.0, 0.0, 0.25, 0.25, 0.5, 0.5, 0.75, 0.75, 1.0, 1.0, 1.0,
-        ];
+        let knots = vec![0.0, 0.0, 0.0, 0.25, 0.25, 0.5, 0.5, 0.75, 0.75, 1.0, 1.0, 1.0];
         let points = vec![
             [10.0, 0.0, 0.0, 1.0],
             [10.0 * s, 10.0 * s, 0.0, s],
@@ -346,11 +291,7 @@ mod tests {
             [10.0 * s, -10.0 * s, 0.0, s],
             [10.0, 0.0, 0.0, 1.0],
         ];
-        let edges = [RingEdge {
-            degree: 2,
-            knots: &knots,
-            points: &points,
-        }];
+        let edges = [RingEdge { degree: 2, knots: &knots, points: &points }];
         let sides = ring_sides(&edges, &[false]).unwrap();
         assert_chained(&edges, &sides);
         for (i, side) in sides.iter().enumerate() {
@@ -366,17 +307,8 @@ mod tests {
     #[test]
     fn three_smooth_arcs_break_at_quarter_turns() {
         let third = 2.0 * std::f64::consts::PI / 3.0;
-        let arcs: Vec<(Vec<f64>, Vec<[f64; 4]>)> = (0..3)
-            .map(|k| arc(5.0, third * f64::from(k), third * f64::from(k + 1)))
-            .collect();
-        let edges: Vec<RingEdge<'_>> = arcs
-            .iter()
-            .map(|(knots, points)| RingEdge {
-                degree: 2,
-                knots,
-                points,
-            })
-            .collect();
+        let arcs: Vec<(Vec<f64>, Vec<[f64; 4]>)> = (0..3).map(|k| arc(5.0, third * f64::from(k), third * f64::from(k + 1))).collect();
+        let edges: Vec<RingEdge<'_>> = arcs.iter().map(|(knots, points)| RingEdge { degree: 2, knots, points }).collect();
         let sides = ring_sides(&edges, &[false; 3]).unwrap();
         assert_chained(&edges, &sides);
         for (i, side) in sides.iter().enumerate() {
@@ -384,16 +316,9 @@ mod tests {
             let p = at(&edges[start.edge], start.range[0]);
             let angle = p.y.det_atan2(p.x).rem_euclid(2.0 * std::f64::consts::PI);
             let want = std::f64::consts::FRAC_PI_2 * i as f64;
-            assert!(
-                (angle - want).abs() < 1e-3,
-                "side {i} starts at {angle}, not {want}"
-            );
+            assert!((angle - want).abs() < 1e-3, "side {i} starts at {angle}, not {want}");
         }
-        assert_eq!(
-            sides.iter().filter(|s| s.len() == 2).count(),
-            2,
-            "{sides:?}"
-        );
+        assert_eq!(sides.iter().filter(|s| s.len() == 2).count(), 2, "{sides:?}");
     }
 
     /// A loop of no length has no ring.
@@ -401,11 +326,7 @@ mod tests {
     fn a_loop_of_no_length_has_no_ring() {
         let knots = [0.0, 0.0, 1.0, 1.0];
         let points = [[1.0, 2.0, 3.0, 1.0]; 2];
-        let edge = RingEdge {
-            degree: 1,
-            knots: &knots,
-            points: &points,
-        };
+        let edge = RingEdge { degree: 1, knots: &knots, points: &points };
         assert_eq!(ring_sides(&[edge, edge], &[false, false]), None);
     }
 }

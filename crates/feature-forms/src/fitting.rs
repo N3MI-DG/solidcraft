@@ -727,9 +727,9 @@ mod tests {
     /// lowers the star-point bound.
     #[test]
     fn star_point_seams_are_only_positional_today() {
+        use solidcraft_geom::tess::nurbs_surface;
         use solidcraft_math::det::DetMath;
         use solidcraft_values::Vec3;
-        use solidcraft_geom::tess::nurbs_surface;
         // Four spans a side: interior faces have all vertices valence 4 (regular), corners have
         // valence 3 (star points) and the seams beside them are the issue's other kinds.
         let cage = super::super::primitive("box", 2.0, 4).unwrap();

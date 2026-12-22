@@ -491,8 +491,8 @@ fn chain(mut tried: Vec<Measure>) -> Option<Measure> {
 /// shows on the model when no edge lies on the plane itself (#33303). Read from the exact edges
 /// of the design's own bodies; a mesh body has none.
 fn round_edges(s: &Session, state: &ModelState, plane: &Plane, centre: Vec3, radius: Option<f64>) -> Vec<(EdgePick, ModelEdge)> {
-    use solidcraft_math::vec_geom::line_point_distance;
     use solidcraft_kernel::EdgeCurveKind;
+    use solidcraft_math::vec_geom::line_point_distance;
     let normal = plane.normal();
     let near = |a: f64, b: f64| (a - b).abs() <= AGREES * b.abs().max(1.0);
     let mut found: Vec<(f64, EdgePick, ModelEdge)> = Vec::new();

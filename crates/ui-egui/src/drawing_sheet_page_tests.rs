@@ -10436,8 +10436,8 @@ fn sectioned_bush_sheet() -> (Harness, u64) {
 
 /// The edge of the bush the circle of radius `radius` about `centre` is, as a drawing record names it.
 fn bush_round_edge(h: &Harness, part: u64, centre: [f64; 3], radius: f64) -> solidcraft_engine::doc::drawing::dimension::ModelEdge {
-    use solidcraft_math::vec_geom::Vec3Geom;
     use solidcraft_engine::doc::drawing::dimension::EdgePick;
+    use solidcraft_math::vec_geom::Vec3Geom;
     let centre = solidcraft_values::Vec3::from(centre);
     let state = h.app.session.model.state();
     let mesh = state.body("Bush").unwrap().mesh();

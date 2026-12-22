@@ -4,11 +4,11 @@
 
 use std::time::Instant;
 
-use solidcraft_values::Vec3;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_doc::joints::{Joint, Snap};
 use solidcraft_doc::{Document, Expr, FeatureKind, IDENTITY, Mat, Operation, point_expr};
+use solidcraft_values::Vec3;
 
 use super::super::solve_counts;
 use super::run;

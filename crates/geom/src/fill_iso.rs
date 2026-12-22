@@ -520,7 +520,7 @@ fn loop_sides(edges: &[IsoEdge], corner_turn: f64) -> (Vec<Vec<SidePiece>>, bool
 }
 
 /// The four sides of the ring on a loop with fewer than three corners (module docs), four
-/// stretches of the loop of about one length, every corner ending one: 
+/// stretches of the loop of about one length, every corner ending one:
 /// [`crate::ring::ring_sides`] on the edges' homogeneous points. `None` when the loop has no
 /// length.
 fn ring_sides(edges: &[IsoEdge], corner: &[bool]) -> Option<Vec<Vec<SidePiece>>> {

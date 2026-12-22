@@ -10880,3 +10880,114 @@ fn step_import_keeps_numeric_part_numbers_and_revisions_and_skips_an_oversized_o
     let root = imp.tree.first().expect("a root product");
     assert_eq!(root.metadata.part_number, "R-77", "the drawing number is the fallback when the product id exceeds the metadata limit");
 }
+
+/// The prism of outline `poly` from z = 0 down to -1, with each vertex over its corner
+/// (3.287, -0.0094) put where `to` says for its height, at an accuracy of 0.0097 mm; its edges
+/// stay where they are, as in a part read at a coarse stated tolerance.
+fn loosened(poly: &[(f64, f64)], to: impl Fn(f64) -> Option<[f64; 3]>) -> Body {
+    let outer = Loop2::polygon(&poly.iter().map(|&(x, y)| Vec2::new(x, y)).collect::<Vec<_>>());
+    let prism = extrude(&Plane::XY, &[Region2 { outer, holes: vec![] }], -1.0, 0.0).unwrap().remove(0);
+    let doc = scx_brep::Document::default();
+    let brep = prism.scx().unwrap();
+    let mut draft = brep.edit();
+    let mut moved = 0;
+    for v in brep.vertices() {
+        let p = v.point();
+        if (p.x - 3.287).abs() > 1e-9 || (p.y + 0.0094).abs() > 1e-9 {
+            continue;
+        }
+        let Some([x, y, z]) = to(p.z) else { continue };
+        let vertex = draft.vertex_mut(v.id()).unwrap();
+        vertex.point = scx_num::vector3d::Point3::new(x, y, z);
+        vertex.accuracy = Some(std::sync::Arc::new(scx_num::cert::Recorded {
+            acc: scx_num::units::Accuracy::new(scx_num::units::Length::from_mm(0.0097)).unwrap(),
+            basis: scx_num::cert::Basis::Measured,
+        }));
+        moved += 1;
+    }
+    assert!(moved > 0, "no vertex at the loose corner");
+    Body::of_scx(crate::scx::ScxBody::hold(draft.finish(&doc).unwrap().0))
+}
+
+/// An imported prism whose top edge from a corner on the plane y = 0 to a corner V2 runs
+/// 0.0094 mm off that plane at V2, V2's point sitting 0.0047 mm off it with a tolerance of
+/// 0.0097 mm (its edges end 0.0047 mm from its point), as a part read at a coarse stated
+/// tolerance comes. The plane through the first corner takes V2 for a point on it (V2's ball
+/// reaches it), and also crosses V2's other top edge 0.0094 mm from V2's point, inside that
+/// ball. The split refused: V2, grown to cover its edges' ends on the plane, reached the crossing
+/// as a vertex it does not bound ("a merged vertex needs tolerance 0.0189 ... reaches a vertex
+/// it does not bound"). The crossing is V2, and the prism splits in two.
+#[test]
+fn a_plane_along_an_edge_tilted_inside_its_corner_tolerance_splits_the_part() {
+    let poly = [(-3.0, -5.0), (6.0, -5.0), (6.0, 3.0), (3.584, 0.336), (3.287, -0.0094), (0.0, 0.0), (-3.0, 3.0)];
+    let n = poly.len();
+    // Test change (c28): main edits a record; here scx's own vertex takes the point and accuracy.
+    let prism = loosened(&poly, |z| if z == 0.0 { Some([3.287, -0.0047, 0.0]) } else { None });
+    let area: f64 = (0..n).map(|i| poly[i].0 * poly[(i + 1) % n].1 - poly[(i + 1) % n].0 * poly[i].1).sum::<f64>() / 2.0;
+    let parts = crate::ops::split_by_plane(&prism, &Plane::from_normal(Vec3::ZERO, Vec3::Y).unwrap()).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(parts.len(), 2);
+    let volume: f64 = parts.iter().map(|p| measure(p).unwrap().volume).sum();
+    assert!(rel(volume, area) < 1e-4, "volume {volume} want {area}");
+}
+
+/// The prism of `a_plane_along_an_edge_tilted_inside_its_corner_tolerance_splits_the_part`
+/// with the edges' ends at (3.287, -0.0094) as there, and the points of the top and the bottom
+/// corner `offset` from them, at a tolerance of 0.0097 mm; with the profile and V2's point.
+fn loose_corner_prism(offset: (f64, f64)) -> (Body, Vec<(f64, f64)>, [f64; 3]) {
+    let end = (3.287, -0.0094);
+    let point = [end.0 + offset.0, end.1 + offset.1, 0.0];
+    let poly = vec![(-3.0, -5.0), (6.0, -5.0), (6.0, 3.0), (3.584, 0.336), end, (0.0, 0.0), (-3.0, 3.0)];
+    let body = loosened(&poly, |z| Some([point[0], point[1], z]));
+    (body, poly, point)
+}
+
+/// A box whose corner sits on the loose corner V2's own point (where a snap puts it), cut from,
+/// intersected with and joined to the prism, keeps the results it had before a split along
+/// that corner's edge stopped being refused (#24694): the second try that split takes runs only
+/// after a refusal, so these, which build at once, are as before. Each result is valid and holds
+/// the volume of the prism's profile clipped to the box's footprint, within the corner's
+/// tolerance.
+#[test]
+fn a_box_on_a_loose_corner_cuts_intersects_and_joins_as_before() {
+    let area = |p: &[(f64, f64)]| (0..p.len()).map(|i| p[i].0 * p[(i + 1) % p.len()].1 - p[(i + 1) % p.len()].0 * p[i].1).sum::<f64>() / 2.0;
+    // the profile clipped to the half planes x >= x0 and y >= y0 (the box reaches past the rest)
+    let clip = |p: Vec<(f64, f64)>, inside: &dyn Fn((f64, f64)) -> f64| -> Vec<(f64, f64)> {
+        let mut out = Vec::new();
+        for i in 0..p.len() {
+            let (a, b) = (p[i], p[(i + 1) % p.len()]);
+            let (da, db) = (inside(a), inside(b));
+            if da >= 0.0 {
+                out.push(a);
+            }
+            if (da >= 0.0) != (db >= 0.0) {
+                let t = da / (da - db);
+                out.push((a.0 + t * (b.0 - a.0), a.1 + t * (b.1 - a.1)));
+            }
+        }
+        out
+    };
+    let cases = [
+        ((0.0, -0.0047), BoolOp::Cut),
+        ((0.0, -0.0047), BoolOp::Intersect),
+        ((0.0, -0.0047), BoolOp::Union),
+        ((0.0047, 0.0), BoolOp::Cut),
+        ((0.0047, 0.0), BoolOp::Union),
+        ((0.0, 0.003), BoolOp::Union),
+    ];
+    for (offset, op) in cases {
+        let (prism, poly, p) = loose_corner_prism(offset);
+        let prism_volume = area(&poly);
+        let block = box_solid(Vec3::new(p[0], p[1], -2.0), Vec3::new(9.0, 7.0, 1.0)).unwrap();
+        let (x0, y0) = (p[0], p[1]);
+        let common = area(&clip(clip(poly, &|q| q.0 - x0), &|q| q.1 - y0));
+        let want = match op {
+            BoolOp::Cut => prism_volume - common,
+            BoolOp::Intersect => common,
+            _ => prism_volume + (9.0 - x0) * (7.0 - y0) * 3.0 - common,
+        };
+        let out = boolean(&prism, &block, op).unwrap_or_else(|e| panic!("{offset:?} {op:?}: {e}")).unwrap();
+        assert!(out.validity().is_empty(), "{offset:?} {op:?}: {:?}", out.validity());
+        let volume = measure(&out).unwrap().volume;
+        assert!((volume - want).abs() < 0.01, "{offset:?} {op:?}: volume {volume} want {want}");
+    }
+}

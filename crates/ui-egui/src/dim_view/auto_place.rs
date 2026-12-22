@@ -16,10 +16,10 @@
 //! Only the dimension being placed is chosen for: the others were placed by the user and stay.
 //! Everything is in screen points, against what was drawn this frame.
 
-use solidcraft_math::label_place;
-use solidcraft_values::Vec2;
 use egui::{Pos2, Rect};
 use solidcraft_engine::sketch::{DimFrame, DimLayout, default_text_offset, dim_layout_reaching};
+use solidcraft_math::label_place;
+use solidcraft_values::Vec2;
 
 /// What the spot must keep clear of, as drawn this frame (screen points).
 pub(super) struct Scene<'a> {

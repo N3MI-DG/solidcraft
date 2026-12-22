@@ -9,11 +9,11 @@
 //! shape coming back brings the saved radii back.
 use std::collections::{BTreeMap, BTreeSet};
 
-use solidcraft_values::Vec3;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use solidcraft_geom::Vec3Geom as _;
 use solidcraft_kernel::{self as kernel, Body};
+use solidcraft_values::Vec3;
 
 use crate::expr::Kind;
 use crate::{Document, FeatureKind, FilletFit, FilletStyle};

@@ -3070,9 +3070,7 @@ impl<'a> Lookup<'a> {
             )));
         }
         let centre = circle.center;
-        let farthest = |way: Vec3| {
-            solidcraft_kernel::axis_geom::circle_extreme(circle.center, circle.axis.into(), circle.radius, way)
-        };
+        let farthest = |way: Vec3| solidcraft_kernel::axis_geom::circle_extreme(circle.center, circle.axis.into(), circle.radius, way);
         let square =
             || Status::Unmeasurable(format!("edge `{name}`'s circle is square to the direction measured: every point of it is as far along it"));
         let mut outermost = farthest(way).ok_or_else(square)?;

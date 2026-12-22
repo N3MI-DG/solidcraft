@@ -102,8 +102,13 @@ fn pipe_keeps_its_path_while_ok_computes() {
     assert!(crate::browser::pick_sketch_into_dialog(&mut h.app, first));
     let prepared = result(&h);
     let finish = hold_result(&mut h, false);
-    h.app.viewport.hover =
-        Some(crate::viewport::Hit::SketchCurve { sketch: first, id: "path".into(), straight: true, point: solidcraft_values::Vec3::ZERO, ink_frame: None });
+    h.app.viewport.hover = Some(crate::viewport::Hit::SketchCurve {
+        sketch: first,
+        id: "path".into(),
+        straight: true,
+        point: solidcraft_values::Vec3::ZERO,
+        ink_frame: None,
+    });
     assert!(!crate::sketch_modify_ui::double_click_entities(&mut h.app));
     assert!(!crate::browser::pick_sketch_into_dialog(&mut h.app, second));
     assert_eq!(h.app.dialog.as_ref().unwrap().inputs[0].items, [crate::selection::curve_pick("path", first, None)]);

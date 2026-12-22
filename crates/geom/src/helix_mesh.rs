@@ -1,9 +1,9 @@
 //! Faceted screw sweeps on plain points, for mesh bodies and reference inputs.
 
+use crate::Mesh;
 use solidcraft_math::det::DetMath;
 use solidcraft_math::plane_geom::PlaneGeom;
 use solidcraft_math::vec_geom::Vec3Geom;
-use crate::Mesh;
 use solidcraft_values::{Plane, Vec2, Vec3};
 
 /// Rotate `v` about the unit axis `k` by `ang` (Rodrigues).
@@ -27,13 +27,7 @@ pub fn sweep_helix_mesh(
 ) -> Result<Mesh, &'static str> {
     let k = axis.normalized().ok_or("helix axis")?;
     let m = polygon.len();
-    if !(pitch.is_finite()
-        && turns.is_finite()
-        && turns > 0.0
-        && turns <= 200.0
-        && (3..=64).contains(&m)
-        && (8..=720).contains(&stations))
-    {
+    if !(pitch.is_finite() && turns.is_finite() && turns > 0.0 && turns <= 200.0 && (3..=64).contains(&m) && (8..=720).contains(&stations)) {
         return Err("helix mesh: turns in (0, 200], 3…64 corners, 8…720 stations");
     }
     let n = (turns * stations as f64).ceil() as usize;
@@ -43,18 +37,14 @@ pub fn sweep_helix_mesh(
         let a = total * i as f64 / n as f64;
         for q in polygon {
             let w = plane.to_world(*q);
-            mesh.positions.push(
-                axis_origin + rot(w - axis_origin, k, a) + k * (pitch * a / std::f64::consts::TAU),
-            );
+            mesh.positions.push(axis_origin + rot(w - axis_origin, k, a) + k * (pitch * a / std::f64::consts::TAU));
         }
     }
     let id = |i: usize, j: usize| u32::try_from(i * m + j % m).unwrap_or(0);
     for i in 0..n {
         for j in 0..m {
-            mesh.triangles
-                .push([id(i, j), id(i + 1, j), id(i + 1, j + 1)]);
-            mesh.triangles
-                .push([id(i, j), id(i + 1, j + 1), id(i, j + 1)]);
+            mesh.triangles.push([id(i, j), id(i + 1, j), id(i + 1, j + 1)]);
+            mesh.triangles.push([id(i, j), id(i + 1, j + 1), id(i, j + 1)]);
         }
     }
     for j in 1..m - 1 {

@@ -7,9 +7,9 @@
 use std::collections::HashMap;
 
 use solidcraft_geom::PlaneGeom;
-use solidcraft_values::Vec3;
 use solidcraft_kernel::api::{Loop2, Mesh, Plane, Region2, Vec2};
 use solidcraft_kernel::{Body, BoolOp, MeshTolerance, boolean, sphere};
+use solidcraft_values::Vec3;
 
 /// What the triangles of `m` say of the solid they bound: the edges not used exactly once each
 /// way, the triangles with two corners at one point or repeating another's corners, and the

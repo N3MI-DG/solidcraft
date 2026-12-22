@@ -6,9 +6,9 @@
 //! vertex the names of the edges that meet there, so they follow the model when earlier features
 //! change; the picked point is the fallback.
 
-use solidcraft_math::tangent_chain::AtBranch;
 use solidcraft_geom::prelude::*;
 use solidcraft_math::det::DetMath;
+use solidcraft_math::tangent_chain::AtBranch;
 use solidcraft_values::wire::Arr;
 use std::collections::BTreeMap;
 
