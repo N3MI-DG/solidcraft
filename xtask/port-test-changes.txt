@@ -97,6 +97,7 @@ crates/engine/src/cmd/sketch_project_tests.rs::projected_curve_pieces_keep_no_jo
 crates/engine/src/kernel_case_tests.rs::wall PF5383 the refused fillet was the two top edges of a 30 x 2 x 10 wall at R1.5, which rule B builds as the two...
 crates/engine/src/plugin/tests.rs::nested_plugin_edits_save_their_current_token_without_retagging_at_acceptance D10 a save here stamps the design with scx's route (owner ruling 2026-12-09
 crates/engine/src/schema/features_tests.rs::fillet_replies_match_its_output_schema D39 r 15 on the plate's edge builds under rule B, so it applies no reduced radius
+crates/engine/src/schema/inspect_tests.rs::classify_points_counts_both_tolerances_at_a_plane_bore_and_ball D107 main adds the point's tolerance and the face's (on up to 2e-5 mm); scx takes the larger (on up to 1e-5 mm)
 crates/engine/src/schema/tests.rs::recipe_shards D14 goldens removed by owner ruling 2026-12-09
 crates/engine/src/tests.rs::a_pattern_of_a_reduced_fillet_rounds_each_copy_alike D39 the copies were a 6 mm wide post on the plate with its four uprights at 3.5 reduced to 3
 crates/engine/src/tests.rs::a_round_whose_contact_line_misses_the_seam_it_joins_across_builds_to_the_opening D39 at 6 the pin refuses the round as too large, naming about 3.72, the largest ball that touches the...
@@ -185,7 +186,7 @@ crates/kernel/src/blend.rs::a_two_distance_chamfer_by_a_wall_runs_on_past_the_to
 crates/kernel/src/blend.rs::a_two_distance_chamfer_is_whole_where_it_stands_over_the_boss D99+PF5783 one face from the edge alone, not two
 crates/kernel/src/blend.rs::a_two_distance_chamfer_just_past_its_face_builds D99+PF5783 the 5 on the boss was its chord, not round its circle
 crates/kernel/src/blend.rs::a_two_distance_chamfer_runs_on_past_where_its_face_turns_into_a_round D99+PF5783 the second distance was the boss's chord, not round its circle
-crates/kernel/src/blend.rs::a_two_sided_chamfer_that_fits_its_face_is_the_plain_chamfer D99+PF5783 the distance on the boss was its chord, not round its circle
+crates/kernel/src/blend.rs::a_two_sided_chamfer_that_fits_its_face_is_the_plain_chamfer D99+D108+PF5783+PF6240 the distance on the boss was its chord, not round its circle; 5 at 60° misses the boss (steepest 58.07°) and is refused
 crates/kernel/src/blend.rs::a_two_sided_chamfer_that_is_not_carried_on_is_the_plain_chamfer D99+PF2094+PF5783 6 along the plate fitted only under solidcore's wedge offsets (contact x 28.35)
 crates/kernel/src/blend.rs::boss_chamfer_sides_section D99+PF5783 the foot on the boss's circle was the chord from the edge, not the distance round it
 crates/kernel/src/blend.rs::scx_overflow_gap D56 row codes are kept out of the user's words, in the log and the code alone)

@@ -242,6 +242,7 @@ crates/geom/src/drawing_detail.rs:window_fits seeded 2026-12-18 (c13)
 crates/geom/src/drawing_sheet.rs:CentringMarkStart seeded 2026-12-18 (c13)
 crates/geom/src/drawing_sheet.rs:DrawingBorderProfile seeded 2026-12-18 (c13)
 crates/geom/src/drawing_sheet.rs:DrawingBorderProfile::iso seeded 2026-12-18 (c13)
+crates/geom/src/drawing_sheet.rs:DrawingBorderProfile::laid_out_margins app-only, no scx row: #26832 is app-only (scx ruling, 2026-12-22): a drawing sheet's margins
 crates/geom/src/drawing_sheet.rs:DrawingBorderProfile::layout seeded 2026-12-18 (c13)
 crates/geom/src/drawing_sheet.rs:DrawingBorderProfile::validate seeded 2026-12-18 (c13)
 crates/geom/src/drawing_sheet.rs:FILING_MARGIN_MM seeded 2026-12-18 (c13)
