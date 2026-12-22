@@ -75,7 +75,7 @@ crates/engine/src/cmd/file.rs::saving_a_failed_feature_reports_missing_cache_wit
 crates/engine/src/cmd/file.rs::step_export_proves_the_bodies_only_with_certify_geometry_on D8+D35 this read "scx proves every face it builds", from a stub that marked no face
 crates/engine/src/cmd/fillet_connected_rounds_tests.rs::wall D39 this was a 30 x 2 x 10 wall whose two top edges' rounds past 1 mm were refused
 crates/engine/src/cmd/forms_prototype.rs::a_finished_open_box_thickens_into_a_closed_wall D43+PF3141 the four rim walls lie in the rim's plane and meet edge to edge, so they fold into one planar ring face...
-crates/engine/src/cmd/forms_prototype/extrude.rs::form_extrude_keeps_a_corner_that_lies_inside_one_cad_edge unknown scx's STEP writes a whole number as `30.`, where main looked for `30.0`
+crates/engine/src/cmd/forms_prototype/extrude.rs::form_extrude_keeps_a_corner_that_lies_inside_one_cad_edge unknown scx's STEP writes the spline raised to degree 3 and whole numbers as `30.`; the same curve is kinked
 crates/engine/src/cmd/frame_tests.rs::a_post_square_on_an_earlier_i_beams_flange_keeps_its_faces_names unknown main named the flange's top (z 50) by solidcore's face number for it, 12
 crates/engine/src/cmd/frame_tests.rs::a_tube_square_to_an_earlier_i_beam_is_fitted_flat_on_its_web_as_before unknown main named the web face (y 2.25) by solidcore's face number for it, 8
 crates/engine/src/cmd/frame_tests.rs::assert_box_tube_fit_as_on_main unknown main named the box tube's near side (y 12.5) by solidcore's face number for it, 4
