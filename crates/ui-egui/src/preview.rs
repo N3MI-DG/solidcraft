@@ -1619,7 +1619,13 @@ fn spawn(pv: &mut PreviewState, key: u64, scratch: Session, cmds: Vec<(String, V
     let (tx, rx) = std::sync::mpsc::channel();
     // Watched by `progress`, so a job left behind for other inputs skips its remaining features.
     let watched = progress.clone();
+    #[cfg(test)]
+    let probe = WORKER_PROBE.with(|p| p.borrow_mut().take());
     let spawned = solidcraft_engine::kernel::kernel_thread("preview").spawn(move || {
+        #[cfg(test)]
+        if let Some(probe) = probe {
+            probe();
+        }
         let outcome = scratch.stop_token().within(|| {
             solidcraft_engine::doc::progress::watch(watched, || {
                 compute_candidate(&scratch, &cmds, colors, tool, joined.as_deref(), fallback.as_deref())
@@ -3029,6 +3035,12 @@ fn new_faces(m: &Mesh, nf: usize, old: &Mesh) -> Vec<bool> {
 
 #[cfg(test)]
 thread_local! {
+    /// Tests: work the next preview worker started from this thread runs first, on that worker.
+    static WORKER_PROBE: std::cell::RefCell<Option<Box<dyn FnOnce() + Send>>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+thread_local! {
     /// The triangles [`SurfaceIndex::contains`] measured a point against, on this thread: the
     /// work classifying each face against every triangle made quadratic, counted for the test that
     /// checks it stays near linear, whatever else the machine is doing (#9901).
@@ -3329,6 +3341,31 @@ mod tests {
             wire_edge: [8, 8, 8, 255],
             hidden_edge: [9, 9, 9, 255],
         }
+    }
+
+    /// `depth` frames of recursion, each holding 1 KiB on the stack, counting them.
+    fn deep(depth: usize) -> usize {
+        let frame = std::hint::black_box([0u8; 1024]);
+        if depth == 0 { usize::from(frame[0]) } else { deep(depth - 1) + 1 + usize::from(std::hint::black_box(frame)[depth % 1024]) }
+    }
+
+    /// APP-11: the preview worker runs kernel work, and has room for it: 6 MiB of stack in 1 KiB
+    /// frames, past the 2 MiB Rust gives a thread (a stack overflow there ends the app, and this
+    /// test process), within the kernel's 8 MiB (`kernel_thread`).
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_preview_worker_has_the_kernels_stack() {
+        let depth = 6 * 1024;
+        let (tx, rx) = std::sync::mpsc::channel();
+        WORKER_PROBE.with(|p| {
+            *p.borrow_mut() = Some(Box::new(move || {
+                let _ = tx.send(deep(depth));
+            }))
+        });
+        let mut pv = PreviewState::default();
+        spawn(&mut pv, 1, Session::default(), Vec::new(), colors(), false, PreviewWork::default());
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(60)), Ok(depth));
+        pv.wait_for_worker();
     }
 
     #[test]
