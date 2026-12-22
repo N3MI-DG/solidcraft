@@ -12,7 +12,7 @@ use solidcraft_values::{Plane, Seg2, Vec3};
 
 use crate::body::Body;
 use crate::scx::{made, with_cx};
-use crate::splitface::{SplitTool, ToolSide};
+use crate::splitface::{CutFailed, SplitTool, ToolSide};
 use crate::surface_extend::{ExtendLimit, ExtendMode, ExtendOptions};
 use crate::{KernelError, Result};
 
@@ -138,8 +138,9 @@ pub fn trim_keep(body: &Body, tool: &SplitTool, keep: TrimKeep) -> Result<Body> 
 
 /// [`trim_keep`], `None` where the tool misses the whole body instead of that refusal (#32938: a
 /// caller that goes on with the body as it is reads the miss here, not in the refusal's words);
-/// a tool that stops inside the body, and every other failure, is still an error.
-pub(crate) fn trim_keep_if_crossed(body: &Body, tool: &SplitTool, keep: TrimKeep) -> Result<Option<Body>> {
+/// a tool that stops inside the body, and every other failure, is still an error, told by kind
+/// ([`CutFailed`]).
+pub(crate) fn trim_keep_if_crossed(body: &Body, tool: &SplitTool, keep: TrimKeep) -> std::result::Result<Option<Body>, CutFailed> {
     body.require_brep("trim")?;
     check_keep(&keep)?;
     let all: Vec<usize> = (0..body.face_count()).collect();
@@ -152,7 +153,7 @@ pub(crate) fn trim_keep_if_crossed(body: &Body, tool: &SplitTool, keep: TrimKeep
             regions_kept(&region, count, &picked)
         }
     };
-    split_less(body, &split, &dropped_of(&kept)?).map(Some)
+    Ok(Some(split_less(body, &split, &dropped_of(&kept)?)?))
 }
 
 /// A stop's failure as the kernel's.
@@ -234,20 +235,25 @@ pub fn stop_at_bodies(walls: &Body, bodies: &[&Body], starts: &[Vec3], along: Ve
     }
 }
 
+/// The refusal of an extension part of which never meets the body it would stop at.
+pub(crate) fn never_meets() -> KernelError {
+    KernelError::Invalid("part of the extension never meets the body it would extend up to".into())
+}
+
 /// `long`, the surface body `original` extended past some of its edges, cut where it first runs
 /// into `target` (`scx_boolean::stop::stop_extension`): the target's faces exactly as they are,
 /// never extended. The pieces kept are those joined to `inside`, points inside the original's
-/// faces. An extension part of which never meets the target, or that runs on past a side of it,
-/// is refused. The history is over `[long]`, as [`stop_at_bodies`]'s.
-pub(crate) fn stop_extension(long: &Body, original: &Body, inside: &[Vec3], target: &Body) -> Result<Body> {
+/// faces. `None` for an extension part of which never meets the target ([`never_meets`] words
+/// it); one that runs on past a side of it is refused. The history is over `[long]`, as
+/// [`stop_at_bodies`]'s.
+pub(crate) fn stop_extension(long: &Body, original: &Body, inside: &[Vec3], target: &Body) -> Result<Option<Body>> {
     const NAME: &str = "the imprint of the body the surface extends up to";
     let _span = solidcraft_profile::span("kernel", "stop_extension");
     if target.is_mesh() {
         return Err(KernelError::Invalid("not supported yet: extending a surface up to a mesh body (pick a solid or surface body)".into()));
     }
-    let missed = || KernelError::Invalid("part of the extension never meets the body it would extend up to".into());
     if crate::apart(long, target)? {
-        return Err(missed());
+        return Ok(None);
     }
     let tol = (long.size() * 1e-6).max(long.tolerance());
     let seeds = seeds_of(long, inside, tol)?;
@@ -276,8 +282,8 @@ pub(crate) fn stop_extension(long: &Body, original: &Body, inside: &[Vec3], targ
     }
     let (o, t) = (original.scx()?, target.scx()?);
     match with_cx(|cx| scx_boolean::stop::stop_extension(l, o, &seeds, &far, None, t, cx)).map_err(|e| stop_error(NAME, e))? {
-        Stop::Clear { .. } => Err(missed()),
-        Stop::Stopped(done) => held(long, *done),
+        Stop::Clear { .. } => Ok(None),
+        Stop::Stopped(done) => held(long, *done).map(Some),
     }
 }
 
@@ -485,17 +491,16 @@ fn renumber_edge(o: &mut solidcraft_kernel_api::history::EdgeOrigin, renumber: &
 /// [`Reach::Extension`]: the generators run one way, so the side of each cut is proved). A
 /// natural extension grows the original's faces in place, so no face of `long` is the
 /// original's alone for [`stop_extension`] to keep; the stop starts instead from `long`'s
-/// boundary edges farthest back along `along`, which the extension did not cross. An
-/// extension part of which never meets the target is refused. The history is over `[long]`.
-pub(crate) fn stop_extension_along(long: &Body, original: &Body, target: &Body, along: Vec3) -> Result<Body> {
+/// boundary edges farthest back along `along`, which the extension did not cross. `None` for an
+/// extension part of which never meets the target. The history is over `[long]`.
+pub(crate) fn stop_extension_along(long: &Body, original: &Body, target: &Body, along: Vec3) -> Result<Option<Body>> {
     const NAME: &str = "the imprint of the body the surface extends up to";
     let _span = solidcraft_profile::span("kernel", "stop_extension_along");
     if target.is_mesh() {
         return Err(KernelError::Invalid("not supported yet: extending a surface up to a mesh body (pick a solid or surface body)".into()));
     }
-    let missed = || KernelError::Invalid("part of the extension never meets the body it would extend up to".into());
     if crate::apart(long, target)? {
-        return Err(missed());
+        return Ok(None);
     }
     let unit = along.normalized().ok_or_else(|| KernelError::Invalid("the extension's direction must be a nonzero vector".into()))?;
     let l = long.scx()?;
@@ -509,8 +514,8 @@ pub(crate) fn stop_extension_along(long: &Body, original: &Body, target: &Body, 
     let start = Start { edges: &edges, along: XVec3::new(unit.x, unit.y, unit.z) };
     let (o, t) = (original.scx()?, target.scx()?);
     match with_cx(|cx| scx_boolean::stop::stop_at_bodies(l, start, Reach::Extension { original: o }, &[t], cx)).map_err(|e| stop_error(NAME, e))? {
-        Stop::Clear { .. } => Err(missed()),
-        Stop::Stopped(done) => held(long, *done),
+        Stop::Clear { .. } => Ok(None),
+        Stop::Stopped(done) => held(long, *done).map(Some),
     }
 }
 
@@ -872,7 +877,7 @@ fn touches_inside(x: &Body, rim: &Boundary, sheet: &Body, face: usize, on_x: Vec
             return Ok(true);
         }
     }
-    let split = match crate::splitface::split_if_crossed(x, &own, &SplitTool::Face { body: sheet, face }) {
+    let split = match crate::splitface::split_if_crossed(x, &own, &SplitTool::Face { body: sheet, face }).map_err(KernelError::from) {
         Ok(Some((split, _))) => split,
         Ok(None) | Err(KernelError::Invalid(_)) => x.clone(),
         Err(e) => return Err(e),
@@ -906,7 +911,7 @@ enum FaceMeet {
 /// parts nothing.
 fn face_meet(x: &Body, tool: &SplitTool, probe: bool) -> Result<FaceMeet> {
     let all: Vec<usize> = (0..x.face_count()).collect();
-    let split = match crate::splitface::split_if_crossed(x, &all, tool) {
+    let split = match crate::splitface::split_if_crossed(x, &all, tool).map_err(KernelError::from) {
         Err(KernelError::Invalid(_)) if probe => None,
         split => split?,
     };

@@ -175,13 +175,49 @@ fn chain_points(segs: &[PathSeg], tol: f64) -> Vec<Vec3> {
 pub(crate) const MAX_SEGMENTS: usize = 4096;
 
 /// How every refusal of a tool that crosses none (or not all) of the faces it is asked to split
-/// begins: callers that take such a miss as an answer (an extension too short to reach its
-/// target) read it by [`not_crossed`], so the words and the reading cannot drift apart.
+/// begins. A caller that takes such a miss as an answer asks [`split_if_crossed`] or
+/// [`crate::surface_trim::trim_keep_if_crossed`], never the words.
 pub(crate) const NOT_CROSSED: &str = "the tool does not cross";
 
-/// Whether `e` is a split's refusal of a tool that does not cross the faces ([`NOT_CROSSED`]).
-pub(crate) fn not_crossed(e: &KernelError) -> bool {
-    matches!(e, KernelError::Invalid(m) if m.starts_with(NOT_CROSSED))
+/// Why a cut by a tool failed ([`split_or_none`]), its words the error's own either way.
+#[derive(Debug)]
+pub(crate) enum CutFailed {
+    /// For where the tool meets the faces: it ends inside them, or meets them in a way that cuts
+    /// nothing off. The same tool may cut the same faces grown farther.
+    Where(KernelError),
+    /// For any other reason: a tool or body that can't be used, work stopped or run out, a
+    /// failure inside. Growing the faces mends none of these.
+    Otherwise(KernelError),
+}
+
+impl From<KernelError> for CutFailed {
+    fn from(e: KernelError) -> CutFailed {
+        CutFailed::Otherwise(e)
+    }
+}
+
+impl From<CutFailed> for KernelError {
+    fn from(e: CutFailed) -> KernelError {
+        match e {
+            CutFailed::Where(e) | CutFailed::Otherwise(e) => e,
+        }
+    }
+}
+
+/// scx's failure to split faces by `tool`, by its kind: a refusal of what the split was given (a
+/// body of another document, faces that are not the body's) is no matter of where the tool runs.
+fn cut_failed(tool: &SplitTool, stage: &str, e: &BooleanError) -> CutFailed {
+    let told = || crate::scx::ops::boolean::boolean_error(stage, e);
+    match e {
+        BooleanError::Refused(BooleanRefusal::Split(SplitRefusal::ToolStopsShort { .. })) => CutFailed::Where(stops_short(tool)),
+        BooleanError::Refused(
+            BooleanRefusal::OtherDocument { .. }
+            | BooleanRefusal::NotCoplanarSheet { .. }
+            | BooleanRefusal::Split(SplitRefusal::NoFaces | SplitRefusal::NoTools | SplitRefusal::NotBodyFace(_) | SplitRefusal::FaceTwice(_)),
+        ) => CutFailed::Otherwise(told()),
+        BooleanError::Refused(_) => CutFailed::Where(told()),
+        _ => CutFailed::Otherwise(told()),
+    }
 }
 
 /// The refusal of a tool that crosses none of the faces it is asked to split.
@@ -693,7 +729,7 @@ pub(crate) fn split_any(body: &Body, faces: &[usize], tool: &SplitTool) -> Resul
 
 /// [`split_any`], `None` where the tool misses every listed face instead of that refusal; a tool
 /// that stops inside the faces, and every other failure, is still an error.
-pub(crate) fn split_if_crossed(body: &Body, faces: &[usize], tool: &SplitTool) -> Result<Option<(Body, Vec<usize>)>> {
+pub(crate) fn split_if_crossed(body: &Body, faces: &[usize], tool: &SplitTool) -> std::result::Result<Option<(Body, Vec<usize>)>, CutFailed> {
     Ok(split_or_none(body, faces, tool)?.and_then(|(b, map, made)| made.iter().any(|m| *m > 0).then_some((b, map))))
 }
 
@@ -749,15 +785,15 @@ fn split(body: &Body, faces: &[usize], tool: &SplitTool) -> Result<(Body, Vec<us
 }
 
 /// [`split`], `None` where the tool, bounded past the body, leaves nothing to cut with.
-fn split_or_none(body: &Body, faces: &[usize], tool: &SplitTool) -> Result<Option<(Body, Vec<usize>, Vec<usize>)>> {
+fn split_or_none(body: &Body, faces: &[usize], tool: &SplitTool) -> std::result::Result<Option<(Body, Vec<usize>, Vec<usize>)>, CutFailed> {
     const NAME: &str = "split face";
     body.require_brep(NAME)?;
     let total = body.face_count();
     if faces.is_empty() || faces.iter().any(|f| *f >= total) {
-        return Err(invalid("no such face"));
+        return Err(invalid("no such face").into());
     }
     if faces.iter().enumerate().any(|(i, f)| faces.get(..i).is_some_and(|before| before.contains(f))) {
-        return Err(invalid("a face is listed twice"));
+        return Err(invalid("a face is listed twice").into());
     }
     let held = body.scx_held()?;
     let reach = reach_of(body)?;
@@ -780,10 +816,7 @@ fn split_or_none(body: &Body, faces: &[usize], tool: &SplitTool) -> Result<Optio
         })
         .collect();
     let asked: Vec<FaceId> = faces.iter().map(|f| body.face_id(*f)).collect::<Result<_>>()?;
-    let done = crate::scx::with_cx(|cx| scx_boolean::split_faces(held.brep(), &asked, &tools, cx)).map_err(|e| match e {
-        BooleanError::Refused(BooleanRefusal::Split(SplitRefusal::ToolStopsShort { .. })) => stops_short(tool),
-        e => crate::scx::ops::boolean::boolean_error(NAME, &e),
-    })?;
+    let done = crate::scx::with_cx(|cx| scx_boolean::split_faces(held.brep(), &asked, &tools, cx)).map_err(|e| cut_failed(tool, NAME, &e))?;
     // The body face each face of the result is, or is a piece of.
     let c = &done.changes.faces;
     let ids = held.ids();
@@ -832,8 +865,9 @@ fn split_or_none(body: &Body, faces: &[usize], tool: &SplitTool) -> Result<Optio
             }
         }
     }
-    let out =
-        Body::held(crate::scx::made(done.body, &done.changes, &[held])?).with_color(body.color()).with_split_lines(Some(std::sync::Arc::new(lines)));
+    let out = Body::held(crate::scx::made(done.body, &done.changes, &[held]).map_err(KernelError::from)?)
+        .with_color(body.color())
+        .with_split_lines(Some(std::sync::Arc::new(lines)));
     Ok(Some((out, map, made)))
 }
 
