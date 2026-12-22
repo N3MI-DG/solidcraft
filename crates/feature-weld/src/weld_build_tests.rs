@@ -1681,6 +1681,11 @@ fn an_edge_weld_round_a_flush_tab_takes_its_face_from_its_record() {
 /// +x, its foot cut flat on the base (a sloped frame member coped to the tube under it): the weld,
 /// and its throat measured from the root along the corner's bisector to the bead's face.
 fn leaning_fillet(lean: f64, face_kind: &str) -> (super::BuiltWeld, f64) {
+    leaning_fillet_high(lean, face_kind, 1.0)
+}
+
+/// [`leaning_fillet`] with its face `height` high.
+fn leaning_fillet_high(lean: f64, face_kind: &str, height: f64) -> (super::BuiltWeld, f64) {
     use solidcraft_kernel::{BoolOp, affine, boolean, transform_matrix};
     let base = block([-30.0, -20.0, -8.0], [30.0, 20.0, 0.0]);
     let turn = affine::rotation([0.0, 0.0, 0.0], [0.0, 1.0, 0.0], lean.to_radians()).unwrap();
@@ -1689,7 +1694,7 @@ fn leaning_fillet(lean: f64, face_kind: &str) -> (super::BuiltWeld, f64) {
     let (c, h) = (lean.to_radians().det_cos(), lean.to_radians().det_sin());
     let (w, b) = ([4.0 * c + (10.0 + 4.0 * h) / c * h, 0.0, 10.0], [15.0, 0.0, 0.0]);
     let line = vec![face("web", face_at(&web, [c, 0.0, -h], w), w), face("base", face_at(&base, UP, b), b)];
-    let s = saved("fillet", &[("a", 3.0), ("h", 1.0)], vec![("line", line)], |s| s.face = face_kind.into());
+    let s = saved("fillet", &[("a", 3.0), ("h", height)], vec![("line", line)], |s| s.face = face_kind.into());
     let weld = build_weld(&s, &[("web", &web), ("base", &base)]).unwrap_or_else(|e| panic!("{e}"));
     let root = [4.0 * c + 4.0 * h * h / c, 0.0, 0.0];
     let half = (90.0 - lean).to_radians() / 2.0;
@@ -1716,6 +1721,23 @@ fn a_convex_face_too_high_for_a_30_degree_corner_is_drawn_as_high_as_fits_with_a
     });
     let height = height.unwrap_or_else(|| panic!("no notice: {:?}", weld.notices));
     assert!(height > 0.0 && height < 0.81, "drawn {height} high");
+    assert!((throat - (3.0 + height)).abs() < 0.02, "throat {throat} with a crest {height} high");
+}
+
+/// A convex face the kernel refuses as too high is built again at the height its refusal names. In
+/// a square corner a throat of 3 has legs of 3 √2 and a face 6 wide, which meets each plate at 45°.
+/// Between two parts an arc over it hangs out past its toes once it is 3 · tan 22.5° = 1.243 high,
+/// so 10 cannot be, and the face is built a little under that.
+#[test]
+fn a_convex_face_too_high_for_a_square_corner_is_lowered_to_the_height_the_kernel_names() {
+    let (weld, throat) = leaning_fillet_high(0.0, "convex", 10.0);
+    let height = weld.notices.iter().find_map(|n| match n {
+        WeldNotice::FaceHeightReduced { asked, height } if *asked == 10.0 => Some(*height),
+        _ => None,
+    });
+    let height = height.unwrap_or_else(|| panic!("no notice: {:?}", weld.notices));
+    let fits = 3.0 * (std::f64::consts::SQRT_2 - 1.0);
+    assert!(height > 0.9 * fits && height < fits, "drawn {height} high where {fits} fits");
     assert!((throat - (3.0 + height)).abs() < 0.02, "throat {throat} with a crest {height} high");
 }
 
