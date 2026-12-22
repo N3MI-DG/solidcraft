@@ -4613,8 +4613,9 @@ mod tests {
                 hit.point,
                 hit.point.dist(Vec3::ZERO) - 50.0
             );
-            let polyline = edge_mid(&m.edges, i).unwrap();
-            arcs += usize::from((polyline.dist(Vec3::ZERO) - 50.0).abs() > 1e-6);
+            // The middle of each chord: the polyline can have a point at the edge's own middle.
+            let inside = |w: &[Vec3]| (((w[0] + w[1]) * 0.5).dist(Vec3::ZERO) - 50.0).abs() > 1e-6;
+            arcs += usize::from(m.edges[i].windows(2).any(inside));
         }
         assert!(arcs >= 2, "the slot's walls should meet the sphere along arcs whose polylines stand inside it: {arcs}");
     }
