@@ -399,6 +399,14 @@ pub enum DocError {
     Expr(String),
     #[error("{0}")]
     Invalid(String),
+    /// What the feature reads from upstream is no longer there after an upstream edit: a sketch
+    /// with no closed profile, a saved curve loop that no profile is bounded by now (or several
+    /// are), no profile left to take, none of its saved edges left, the frame member, body or
+    /// mirrored occurrence it was placed on no longer there. Said in its words, as
+    /// [`DocError::Invalid`] is; typed so the cause is read from the kind, not the words
+    /// (behaviour decision 100, [`DocError::lost_its_inputs`]).
+    #[error("{0}")]
+    InputsGone(String),
     #[error("the {axis} axis does not lie in the sketch plane")]
     WorldRevolveAxisOutsideSketchPlane { axis: &'static str },
     #[error("unknown {0}")]
@@ -539,6 +547,30 @@ impl DocError {
         match self {
             DocError::Located(l) => l.0.peeled(),
             e => e,
+        }
+    }
+
+    /// Whether this error says an upstream edit took the feature's inputs away, rather than its
+    /// own build failing (behaviour decision 100): a pick on a face of a feature that failed this
+    /// way keeps main's "reselect it" and is listed to drop (#26245); one whose maker failed in
+    /// its own build is told the maker failed. Read from the kind, never the words.
+    #[must_use]
+    pub fn lost_its_inputs(&self) -> bool {
+        match self.peeled() {
+            // A stored face or edge name no longer finds what it named: the upstream geometry it
+            // was picked on was edited away.
+            DocError::Reselect { .. } => true,
+            // A sketch's projected references whose source edges or faces are gone upstream.
+            DocError::LostProjections { .. } => true,
+            // A feature, body, sketch, point or reference it names is no longer in the design.
+            DocError::Unknown(_) => true,
+            // Its profile, edges or placing member are gone: no closed profile (its curves were
+            // deleted or opened), the saved curves bound no profile (or several), no profile or
+            // edge left to take, the member, body or occurrence it sat on removed.
+            DocError::InputsGone(_) => true,
+            // Everything else is the feature's own build failing with its inputs present: the
+            // kernel's refusal or failure, a value out of range, an expression, a stale record.
+            _ => false,
         }
     }
 
@@ -945,3 +977,34 @@ pub const SURF_027_BASE_COLOR: &[u8] = include_bytes!("../inputs/assets/render/s
 /// Path for file-based readers of `crates/doc/inputs/assets/render/starter/materials/exports/SURF-027/base_color.png`.
 pub const SURF_027_BASE_COLOR_PATH: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/inputs/assets/render/starter/materials/exports/SURF-027/base_color.png");
+
+/// Behaviour decision 100: which kinds of error say an upstream edit took a feature's inputs away,
+/// read from the kind alone, whatever the words.
+#[cfg(test)]
+mod lost_inputs_tests {
+    use super::DocError;
+
+    #[test]
+    fn the_kinds_that_lose_inputs_are_read_from_the_kind_not_the_words() {
+        let lost = [
+            DocError::reselect("F4:side:l1|F4:top"),
+            DocError::LostProjections { feature: "Sketch2".into(), links: Vec::new() },
+            DocError::Unknown("body `Body1`".into()),
+            DocError::InputsGone("Sketch1 has no closed profiles".into()),
+            DocError::InputsGone("worded any other way".into()),
+        ];
+        for e in &lost {
+            assert!(e.lost_its_inputs(), "{e:?}");
+            assert!(e.clone().in_feature("Round").lost_its_inputs(), "{e:?}");
+        }
+        let built = [
+            DocError::Invalid("Sketch1 has no closed profiles".into()),
+            DocError::Kernel(solidcraft_kernel::KernelError::Invalid("radius must be positive".into())),
+            DocError::Kernel(solidcraft_kernel::KernelError::Failed("no profile selected".into())),
+            DocError::Expr("1 /".into()),
+        ];
+        for e in &built {
+            assert!(!e.lost_its_inputs(), "{e:?}");
+        }
+    }
+}

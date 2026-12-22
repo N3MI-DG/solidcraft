@@ -1013,6 +1013,11 @@ impl Model {
                         if let Some(code) = &r.error_code {
                             f["error_code"] = serde_json::to_value(code).map_err(|e| kernel::KernelError::Invalid(e.to_string()))?;
                         }
+                        // Decision 100: a failure that lost its inputs keeps "reselect it" for the
+                        // picks on its faces when opened again.
+                        if r.inputs_lost {
+                            f["inputs_lost"] = json!(true);
+                        }
                         if let Some(w) = &r.warning {
                             f["warning"] = json!(w);
                         }
@@ -1977,6 +1982,7 @@ impl Model {
                 name: f.name.clone(),
                 error: None,
                 error_code: None,
+                inputs_lost: false,
                 location: None,
                 internal: false,
                 warning: None,
@@ -2255,6 +2261,7 @@ impl Model {
                 name: f.name.clone(),
                 error: error.filter(|_| failed),
                 error_code: error_code.filter(|_| failed),
+                inputs_lost: failed && r.get("inputs_lost").and_then(serde_json::Value::as_bool).unwrap_or(false),
                 location: None,
                 internal: false,
                 warning: r.get("warning").map(|w| text(Some(w))).transpose()?,
@@ -2746,6 +2753,7 @@ fn cache_adopted_result(
     let whole = CachedEval {
         error: None,
         error_code: None,
+        inputs_lost: false,
         location: None,
         warning: crate::eval::without_retained_notes(r.ordinary_warning()),
         import_report: r.import_report.clone(),

@@ -158,7 +158,7 @@ impl<'a> Lookup<'a> {
 /// [`mirrored_transform`], with the design's lookups made through `lookup`.
 fn placed_by(lookup: &mut Lookup, st: Option<&ModelState>, m: &OccurrenceMirror) -> Result<Mat> {
     let doc = lookup.doc;
-    let lost = |id: u64| DocError::Invalid(format!("occurrence {id} of a mirror no longer exists"));
+    let lost = |id: u64| DocError::InputsGone(format!("occurrence {id} of a mirror no longer exists"));
     let target = lookup.occurrence(m.occurrence).ok_or_else(|| lost(m.occurrence))?;
     let Some(source_occurrence) = lookup.occurrence(m.source) else {
         return Err(lost(m.source));

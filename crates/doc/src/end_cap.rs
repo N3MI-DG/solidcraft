@@ -45,10 +45,15 @@ fn invalid(s: impl Into<String>) -> DocError {
     DocError::Invalid(s.into())
 }
 
+/// A member or body the end cap was placed on that an upstream edit removed (decision 100).
+fn gone(s: impl Into<String>) -> DocError {
+    DocError::InputsGone(s.into())
+}
+
 /// The member that `plane`'s face belongs to; an error when it is no frame member's face.
 pub fn member(doc: &Document, st: &ModelState, plane: &PlaneRef) -> Result<Member> {
     let PlaneRef::Face { anchor: Some(anchor), .. } = plane else { return Err(invalid("an end cap needs a planar face picked on a frame member")) };
-    let source = doc.feature(anchor.target.origin_feature).ok_or_else(|| invalid("the capped member's feature no longer exists"))?;
+    let source = doc.feature(anchor.target.origin_feature).ok_or_else(|| gone("the capped member's feature no longer exists"))?;
     if !matches!(source.kind, FeatureKind::FrameMember { .. }) {
         return Err(invalid("the face is not on a frame member"));
     }
@@ -59,7 +64,7 @@ pub fn member(doc: &Document, st: &ModelState, plane: &PlaneRef) -> Result<Membe
 
 /// The direction of `member`'s line, start to end.
 pub fn member_axis(doc: &Document, st: &ModelState, member: &Member) -> Result<solidcraft_values::Vec3> {
-    let source = doc.feature(member.feature.0).ok_or_else(|| invalid("the member's feature no longer exists"))?;
+    let source = doc.feature(member.feature.0).ok_or_else(|| gone("the member's feature no longer exists"))?;
     let (section, ..) = crate::eval::frame_member::member_section(doc, &doc.evaluation_values(), source, st, &member.line)?;
     Ok(section.normal())
 }
@@ -67,7 +72,7 @@ pub fn member_axis(doc: &Document, st: &ModelState, member: &Member) -> Result<s
 /// The x axis of `member`'s profile as its section lays it (the member's own sideways
 /// direction, square to its line), in its component's frame as [`member_axis`] is.
 pub fn member_profile_x(doc: &Document, st: &ModelState, member: &Member) -> Result<solidcraft_values::Vec3> {
-    let source = doc.feature(member.feature.0).ok_or_else(|| invalid("the member's feature no longer exists"))?;
+    let source = doc.feature(member.feature.0).ok_or_else(|| gone("the member's feature no longer exists"))?;
     let (section, ..) = crate::eval::frame_member::member_section(doc, &doc.evaluation_values(), source, st, &member.line)?;
     Ok(section.x)
 }
@@ -82,7 +87,7 @@ pub fn member_axes(doc: &Document, st: &ModelState, source: &crate::Feature, lin
 /// The point `member` turns about, halfway along its line (the centre of its profile's bounding
 /// box), in its component's frame as [`member_axis`] is.
 pub fn member_pivot(doc: &Document, st: &ModelState, member: &Member) -> Result<solidcraft_values::Vec3> {
-    let source = doc.feature(member.feature.0).ok_or_else(|| invalid("the member's feature no longer exists"))?;
+    let source = doc.feature(member.feature.0).ok_or_else(|| gone("the member's feature no longer exists"))?;
     crate::eval::frame_member::member_pivot(doc, &doc.evaluation_values(), source, st, &member.line)
 }
 
@@ -471,8 +476,8 @@ pub(crate) fn evaluate(doc: &Document, vals: &BTreeMap<String, Value>, f: &Featu
             return Err(invalid("the capped face is no longer on the member it was picked on"));
         }
         let face = doc.resolve_face_anchor(anchor, f.component, st).map_err(|e| invalid(format!("the capped end face: {e}")))?;
-        let body = st.body(&anchor.target.body).ok_or_else(|| invalid("the capped member's body no longer exists"))?;
-        let source = doc.feature(end.member.feature.0).ok_or_else(|| invalid("the capped member's feature no longer exists"))?;
+        let body = st.body(&anchor.target.body).ok_or_else(|| gone("the capped member's body no longer exists"))?;
+        let source = doc.feature(end.member.feature.0).ok_or_else(|| gone("the capped member's feature no longer exists"))?;
         let (section, len, region, open) = crate::eval::frame_member::member_section(doc, vals, source, st, &end.member.line)?;
         let to_author = anchor.source_to_author(doc, f.component, body)?;
         let section = Plane::new(
@@ -528,8 +533,8 @@ pub(crate) fn evaluate(doc: &Document, vals: &BTreeMap<String, Value>, f: &Featu
     }
     for (k, p) in planned.into_iter().enumerate() {
         if let Some((slab, a, b)) = &p.cut {
-            let i = st.bodies.iter().position(|b| b.name == p.body).ok_or_else(|| invalid("the capped member's body no longer exists"))?;
-            let mb = st.bodies.get(i).cloned().ok_or_else(|| invalid("the capped member's body no longer exists"))?;
+            let i = st.bodies.iter().position(|b| b.name == p.body).ok_or_else(|| gone("the capped member's body no longer exists"))?;
+            let mb = st.bodies.get(i).cloned().ok_or_else(|| gone("the capped member's body no longer exists"))?;
             let at = Plane::new(
                 crate::apply_point(&p.to_member, p.plane.origin),
                 crate::apply_vector(&p.to_member, p.plane.x),

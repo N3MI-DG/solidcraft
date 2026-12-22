@@ -770,8 +770,8 @@ pub(crate) fn place(solids: &[Option<Body>; 2], fr: &EndFrame, z0: f64) -> Resul
 /// than the profile, from `depth` behind the end face to past it. Its index and the new body.
 fn cut_back(st: &ModelState, fr: &EndFrame, depth: f64) -> Result<(usize, ModelBody)> {
     let invalid = |s: &str| DocError::Invalid(s.into());
-    let i = st.bodies.iter().position(|b| b.name == fr.body).ok_or_else(|| invalid("the member's body no longer exists"))?;
-    let mb = st.bodies.get(i).ok_or_else(|| invalid("the member's body no longer exists"))?;
+    let i = st.bodies.iter().position(|b| b.name == fr.body).ok_or_else(|| DocError::InputsGone("the member's body no longer exists".into()))?;
+    let mb = st.bodies.get(i).ok_or_else(|| DocError::InputsGone("the member's body no longer exists".into()))?;
     let bb: solidcraft_geom::Aabb2 = fr.section.first().into_iter().flatten().map(|q| Vec2::new(q[0], q[1])).collect();
     // Behind a face tilted by θ the section lies `depth·tan θ` further along the tilt.
     let m = 1.0 + 0.01 * (bb.max - bb.min).len() + depth * fr.variant.tilt.det_tan().abs();

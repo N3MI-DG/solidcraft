@@ -688,6 +688,7 @@ mod tests {
         let whole = CachedEval {
             error: None,
             error_code: None,
+            inputs_lost: false,
             location: None,
             warning: None,
             import_report: None,

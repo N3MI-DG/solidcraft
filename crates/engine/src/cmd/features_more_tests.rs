@@ -4743,6 +4743,40 @@ fn a_pick_on_the_round_of_a_fillet_that_failed_names_that_fillet_and_is_kept() {
     }
 }
 
+/// Behaviour decision 100 for a kernel refusal, the kind of failure it keeps: the maker's inputs
+/// are all there and the kernel refuses its build. A 20 x 4 x 10 bar, Fillet1 rounding both top
+/// long edges by `ra`, Fillet2 rounding the end of the y = 0 round (its quarter circle about
+/// (0, ra, 10 - ra) at x = 0, picked at its middle) by 0.2. At `ra` 100 the rounds are larger
+/// than the faces beside their edges: the kernel refuses Fillet1 (`blend_too_large`, a refusal
+/// with its inputs all there, not an input lost), and Fillet2 names it; its pick is kept, and at
+/// `ra` 1 both build.
+#[test]
+fn a_pick_on_the_round_of_a_fillet_the_kernel_refused_names_that_fillet() {
+    let mut s = Session::default();
+    run(&mut s, "parameters.add", json!({"name": "ra", "expression": "1 mm"}));
+    run(&mut s, "solid.box", json!({"length": 20, "width": 4, "height": 10, "corner": [0, 0, 0], "body_name": "Bar"}));
+    run(&mut s, "solid.fillet", json!({"edges": [[10, 0, 10], [10, 4, 10]], "radius": "ra"}));
+    let h = std::f64::consts::FRAC_1_SQRT_2;
+    run(&mut s, "solid.fillet", json!({"edges": [[0, 1.0 - h, 9.0 + h]], "radius": 0.2}));
+    let (first, second) = (s.doc.find_feature("Fillet1").unwrap().id, s.doc.find_feature("Fillet2").unwrap().id);
+    assert!(s.model.result(second).unwrap().error.is_none(), "{:?}", s.model.result(second).unwrap().error);
+    let reference = s.doc.feature(second).unwrap().edge_names[0].clone();
+    assert!(reference.contains(&format!("F{first}:blend(")), "{reference}");
+    run(&mut s, "parameters.change", json!({"name": "ra", "expression": "100 mm"}));
+    let refused = s.model.result(first).unwrap();
+    assert!(refused.error.is_some(), "rounds of 100 on a 4 x 10 bar are refused");
+    let code = refused.error_code.as_ref().expect("the kernel's refusal has its code");
+    assert_eq!((code.operation.as_str(), code.class.as_str()), ("blend_too_large", "refusal"), "{code:?}");
+    assert!(!refused.inputs_lost, "a kernel refusal is no input lost: {:?}", refused.error);
+    let error = s.model.result(second).unwrap().error.clone().unwrap();
+    assert_eq!(error, solidcraft_doc::maker_failed_message("Fillet2", &reference, "Fillet1"));
+    assert_eq!(s.doc.feature(second).unwrap().edge_names[0], reference);
+    run(&mut s, "parameters.change", json!({"name": "ra", "expression": "1 mm"}));
+    for id in [first, second] {
+        assert!(s.model.result(id).unwrap().error.is_none(), "{:?}", s.model.result(id).unwrap().error);
+    }
+}
+
 /// Behaviour decision 100's bound (the coordinator's ruling on r37): a maker that fails because
 /// an upstream edit took its inputs away is not named; the pick on its face says main's
 /// "reselect it" (#26245, the editor lists it to drop). A 100 x 60 x 20 block with a lug
@@ -4769,6 +4803,7 @@ fn a_pick_on_a_face_of_a_feature_whose_sketch_was_deleted_asks_to_reselect() {
     run(&mut s, "sketch.delete", json!({"entities": ["l1", "l2", "l3", "l4"]}));
     run(&mut s, "sketch.finish", json!({}));
     assert!(s.model.result(lugs).unwrap().error.is_some(), "Lugs has no profile now");
+    assert!(s.model.result(lugs).unwrap().inputs_lost, "{:?}", s.model.result(lugs).unwrap().error);
     let error = s.model.result(round).unwrap().error.clone().unwrap();
     assert_eq!(solidcraft_doc::reselect_parts(&error), Some(("Round", reference.as_str())), "{error}");
     assert_eq!(solidcraft_doc::maker_failed_parts(&error), None, "{error}");
