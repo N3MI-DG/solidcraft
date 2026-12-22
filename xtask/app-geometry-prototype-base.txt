@@ -32,4 +32,7 @@
 # c24 (784a872481): the ledger commit after the merge 9f8a2b0c05; main's own new app geometry is main's;
 # the port's hand-ports of main's cad-geom arc_plane, raster and constraint helpers into crates/kernel are
 # named in the base moves.
-1c28d452bf
+# c25 (54472e42f5): the ledger commit after the merge 02970bf6b4; main's own new app geometry is main's; the
+# port's hand-ports of main's cad-geom modules into crates/kernel, its solder-mask openings, mid-surface edge
+# moves and rail shortfall are named in the base moves.
+4d7a4c9302
