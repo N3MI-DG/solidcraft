@@ -8534,3 +8534,55 @@ fn a_lost_projection_after_a_failure_saved_without_its_cause_is_evaluated_again(
     assert!(old.records["features"][outline_at].get("lost_projections").is_some());
     taken_every_way(&s, &old, "Extra's cause missing");
 }
+
+/// The review of a5a52031d3 (t2, 1222qE), test 2: Outline (a sketch that lost a projection) and
+/// Peg (which fails for it) kept as failures without their causes, with that build's words; the
+/// state of Spare1, a later feature that built, left out by a thinned file, the final state
+/// (Spare2's) kept. A window fills in Spare1's state; Outline and Peg stay as saved (words, cause
+/// not known, Outline's lost projection), a save leaves their causes out, and the rebuild beside
+/// the window ends with the same bodies and this build's answer.
+#[test]
+fn a_kept_failed_sketch_and_its_dependent_before_a_state_left_out_stay_as_saved_in_a_window() {
+    let (mut s, outline, front, _) = part_with_outline();
+    redraw_front(&mut s, outline, &front);
+    for (name, y) in [("Spare1", 100), ("Spare2", 200)] {
+        run(&mut s, "solid.box", json!({"body_name": name, "length": 5, "width": 5, "height": 5, "center": [0, y, 0], "operation": "new"}));
+    }
+    let peg = s.doc.find_feature("Peg").unwrap().id;
+    assert!(s.model.result(outline).unwrap().lost_projections.is_some());
+    assert!(s.model.result(peg).unwrap().error.is_some());
+    let saved = s.model.saved(&s.doc).expect("saved");
+    let mut old = solidcraft_doc::SavedModel { records: saved.records.clone(), bodies: saved.bodies.clone() };
+    // Spare1's box, the feature before the last.
+    let spare1 = s.doc.features.len() - 2;
+    let words = [(outline, "Outline: failed in the build that saved it"), (peg, "Peg: failed in the build that saved it")];
+    {
+        let records = old.records["features"].as_array_mut().unwrap();
+        assert!(records[spare1].as_object_mut().unwrap().remove("state").is_some());
+        assert!(records.last().unwrap().get("state").is_some(), "the final state kept");
+        for (id, w) in words {
+            let record = records[s.doc.feature_index(id).unwrap()].as_object_mut().unwrap();
+            assert!(record.remove("inputs_lost").is_some());
+            record.insert("error".into(), json!(w));
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = crate::cmd::open_kept_tests::with_stale_model(dir.path(), "thinned.sc", &s.doc, &old);
+    let mut opened = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
+    run(&mut opened, "doc.open", json!({"path": path}));
+    assert!(opened.rechecking());
+    for (id, w) in words {
+        let r = opened.model.result(id).unwrap();
+        assert_eq!((r.error.as_deref(), r.cause), (Some(w), solidcraft_doc::FailureCause::Unknown), "{}: as saved", r.name);
+    }
+    assert_eq!(opened.model.result(outline).unwrap().lost_projections, s.model.result(outline).unwrap().lost_projections);
+    let again = opened.model.saved(&opened.doc).expect("saved again");
+    for (id, _) in words {
+        let record = &again.records["features"][s.doc.feature_index(id).unwrap()];
+        assert!(record.get("inputs_lost").is_none(), "{record}");
+    }
+    assert!(again.records["features"][s.doc.feature_index(outline).unwrap()].get("lost_projections").is_some());
+    let said = opened.settle_recheck(true);
+    assert!(said.is_empty(), "the same bodies: {said:?}");
+    fails_as_evaluated(&s, &opened.model, "settled");
+}

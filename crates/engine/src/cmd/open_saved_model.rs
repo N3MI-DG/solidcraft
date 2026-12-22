@@ -1377,6 +1377,11 @@ mod d100_tests {
     /// profile are all there), so Round, whose first pick is on a face Lugs makes, names it. Gives
     /// the session, evaluated here, and the ids of Lugs and Round.
     fn lug_refused() -> (Session, [u64; 2]) {
+        lug_refused_with(1.0)
+    }
+
+    /// [`lug_refused`] with Edge's radius `edge`.
+    fn lug_refused_with(edge: f64) -> (Session, [u64; 2]) {
         let mut s = Session::default();
         run(&mut s, "parameters.add", json!({"name": "lug", "expression": "10 mm"}));
         run(&mut s, "sketch.create", json!({"plane": "XY", "name": "BaseSketch"}));
@@ -1388,7 +1393,7 @@ mod d100_tests {
         run(&mut s, "sketch.finish", json!({}));
         run(&mut s, "solid.extrude", json!({"name": "Lugs", "sketch": "LugSketch", "distance": "lug", "operation": "join"}));
         run(&mut s, "solid.fillet", json!({"name": "Round", "body": "Body1", "radius": 1, "edges": [[-70, 0, 10], [0, -30, 20]]}));
-        run(&mut s, "solid.fillet", json!({"name": "Edge", "body": "Body1", "radius": 1, "edges": [[0, 30, 20]]}));
+        run(&mut s, "solid.fillet", json!({"name": "Edge", "body": "Body1", "radius": edge, "edges": [[0, 30, 20]]}));
         run(&mut s, "parameters.change", json!({"name": "lug", "expression": "0 mm"}));
         let edge = s.doc.find_feature("Edge").unwrap().id;
         assert!(s.model.result(edge).unwrap().error.is_none(), "{:?}", s.model.result(edge).unwrap().error);
@@ -1609,6 +1614,13 @@ mod d100_tests {
         assert_eq!(solidcraft_doc::maker_failed_parts(&said), Some(("Round", pick.as_str(), "Lugs")), "{said}");
         assert_eq!(opened.doc.features, before, "the edit is refused");
         as_built(&opened.model, &s, ids);
+        // The original rebuild, settled after the refusal: the design was not edited, so it is
+        // taken as it is, nothing said.
+        assert!(opened.rechecking());
+        let said = opened.settle_recheck(true);
+        assert!(said.is_empty(), "{said:?}");
+        assert_eq!(opened.doc.features, before);
+        as_built(&opened.model, &s, ids);
         // Opened again: Edge's radius builds, and Lugs and Round are evaluated with it.
         let mut opened = open_in_window(&path);
         opened.begin_recheck();
@@ -1646,5 +1658,247 @@ mod d100_tests {
         assert!(opened.model.result(ids[1]).unwrap().error.is_none());
         let lugs = opened.model.result(ids[0]).unwrap();
         assert_eq!((&lugs.error, lugs.cause), (&s.model.result(ids[0]).unwrap().error, FailureCause::OwnBuild));
+    }
+
+    /// The volume of every body the design shows.
+    fn volume(s: &Session) -> f64 {
+        s.model.state().bodies.iter().map(|b| solidcraft_kernel::measure(&b.body).unwrap().volume).sum()
+    }
+
+    /// The volume of the body `name` the design shows.
+    fn volume_of(s: &Session, name: &str) -> f64 {
+        let state = s.model.state();
+        let body = state.bodies.iter().find(|b| b.name == name).unwrap_or_else(|| panic!("no body {name}"));
+        solidcraft_kernel::measure(&body.body).unwrap().volume
+    }
+
+    /// [`lug_refused_with`] and a box beside it, `Spare` (a body of its own, read by nothing
+    /// else), and the file of the design saved by another build whose Edge came out rounder
+    /// (radius 3; this build makes radius 1), Lugs' and Round's causes left out. Gives this
+    /// build's session, the ids of Lugs and Round, Body1's volume as this build and as the file
+    /// has it, and the file.
+    fn rounder_in_the_file(dir: &std::path::Path) -> (Session, [u64; 2], f64, f64, std::path::PathBuf) {
+        let (s, ids, rebuilt, saved, differs) = rounder_model();
+        let path = super::super::open_kept_tests::with_stale_model(dir, "differs.sc", &s.doc, &differs);
+        (s, ids, rebuilt, saved, path)
+    }
+
+    /// [`rounder_in_the_file`]'s saved model, not yet written.
+    fn rounder_model() -> (Session, [u64; 2], f64, f64, SavedModel) {
+        let with_spare = |edge: f64| {
+            let (mut s, ids) = lug_refused_with(edge);
+            run(&mut s, "solid.box", json!({"body_name": "Spare", "length": 5, "width": 5, "height": 5, "center": [0, 100, 0], "operation": "new"}));
+            (s, ids)
+        };
+        let (s, ids) = with_spare(1.0);
+        let (rounder, _) = with_spare(3.0);
+        let (rebuilt, saved) = (volume_of(&s, "Body1"), volume_of(&rounder, "Body1"));
+        assert!((rebuilt - saved).abs() > 1.0, "{rebuilt} against {saved}");
+        let mut differs = without_causes(&s.model.saved(&s.doc).unwrap());
+        differs.bodies = rounder.model.saved(&rounder.doc).unwrap().bodies;
+        (s, ids, rebuilt, saved, differs)
+    }
+
+    /// Main's rule with a failure of unknown cause before the body that differs: the window shows
+    /// the file's Body1; the rebuild beside it keeps it as saved ("came out differently", "Body1
+    /// Saved Model") and Undo shows the rebuilt one. The same when an edit was refused meanwhile
+    /// (Round's radius): that edit evaluated Lugs and Round, which now carry this build's causes,
+    /// but the design and the bodies shown are as saved, so the rebuild's end is main's step.
+    #[test]
+    fn a_body_that_comes_out_differently_after_an_unknown_failure_is_kept_as_saved_also_after_a_refused_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let (s, ids, rebuilt, saved, path) = rounder_in_the_file(dir.path());
+        for refused in [false, true] {
+            let mut opened = open_in_window(&path);
+            assert!((volume_of(&opened, "Body1") - saved).abs() < 1e-6, "shown as saved ({refused})");
+            if refused {
+                // The rebuild is under way before the refused edit, and that same job is settled.
+                opened.begin_recheck();
+                let before = opened.doc.features.clone();
+                let said = opened.execute("timeline.edit", &json!({"feature": "Round", "set": {"radius": 2}})).unwrap_err().to_string();
+                assert!(said.contains("`Lugs` failed"), "{said}");
+                assert_eq!(opened.doc.features, before, "the edit is refused");
+                assert_eq!(opened.model.result(ids[0]).unwrap().cause, FailureCause::OwnBuild, "evaluated by the refused edit");
+                assert!((volume_of(&opened, "Body1") - saved).abs() < 1e-6, "still shown as saved");
+            }
+            let said = opened.settle_recheck(true).join(" ");
+            assert!(said.contains("came out differently") && said.contains("Undo"), "{refused}: {said}");
+            assert!(opened.doc.find_feature("Body1 Saved Model").is_some(), "{refused}: {said}");
+            assert!((volume_of(&opened, "Body1") - saved).abs() < 1e-6, "kept as saved ({refused})");
+            run(&mut opened, "edit.undo", json!({}));
+            assert!((volume_of(&opened, "Body1") - rebuilt).abs() < 1e-6, "Undo shows the rebuilt body ({refused})");
+            as_built(&opened.model, &s, ids);
+        }
+    }
+
+    /// Pins today's behaviour of an edit while the rebuild is pending (main's, unchanged by D100).
+    /// Spare's height is edited, which Body1 does not read. Made while the rebuild is pending, the
+    /// edit makes `settle_recheck` rebuild the edited design again with no saved model: Body1,
+    /// which came out differently, is shown as rebuilt with a message, with no "Body1 Saved Model"
+    /// and no Undo to the saved shape. THIS FIRST HALF IS A KNOWN GAP (row APP-25), to be changed
+    /// by its fix, not a wanted outcome. Made after the rebuild ended, the same edit keeps Body1 as
+    /// saved, its Saved Model base feature in the design.
+    #[test]
+    fn an_edit_while_the_rebuild_is_pending_loses_the_saved_shape_that_the_same_edit_after_it_keeps() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, _, rebuilt, saved, path) = rounder_in_the_file(dir.path());
+        // Spare's box, the design's last feature.
+        let spare = |s: &Session| s.doc.features.last().unwrap().id;
+
+        let mut pending = open_in_window(&path);
+        let box_id = spare(&pending);
+        run(&mut pending, "timeline.edit", json!({"feature": box_id, "set": {"height": 8}}));
+        assert!((volume_of(&pending, "Spare") - 200.0).abs() < 1e-6);
+        let said = pending.settle_recheck(true).join(" ");
+        assert!(said.contains("Body1") && said.contains("shown as rebuilt"), "{said}");
+        assert!(pending.doc.find_feature("Body1 Saved Model").is_none(), "APP-25: no saved shape kept");
+        assert!((volume_of(&pending, "Body1") - rebuilt).abs() < 1e-6, "APP-25: shown as rebuilt");
+
+        let mut after = open_in_window(&path);
+        let said = after.settle_recheck(true).join(" ");
+        assert!(said.contains("came out differently") && said.contains("Undo"), "{said}");
+        run(&mut after, "timeline.edit", json!({"feature": box_id, "set": {"height": 8}}));
+        assert!((volume_of(&after, "Spare") - 200.0).abs() < 1e-6);
+        assert!(after.doc.find_feature("Body1 Saved Model").is_some(), "kept after the edit");
+        assert!((volume_of(&after, "Body1") - saved).abs() < 1e-6, "the saved shape stays");
+    }
+
+    /// No-op edits while the rebuild is pending, on features before the failure of unknown cause.
+    /// The same value set again changes nothing: nothing is evaluated, the second pass is skipped
+    /// and the failures stay as saved. Suppressing the block's extrude and unsuppressing it
+    /// evaluates the design both times, so the second pass runs: the failures come back with this
+    /// build's causes and words and the same body, the design as it was. Either way what is shown
+    /// is the design as opened, and the rebuild's end says nothing.
+    #[test]
+    fn no_op_edits_before_an_unknown_failure_show_the_same_design() {
+        let (s, ids) = lug_refused();
+        let dir = tempfile::tempdir().unwrap();
+        let old = without_causes(&s.model.saved(&s.doc).unwrap());
+        let path = super::super::open_kept_tests::with_stale_model(dir.path(), "old.sc", &s.doc, &old);
+        let mut opened = open_in_window(&path);
+        let shown = volume_of(&opened, "Body1");
+        let _ = opened.execute("parameters.change", &json!({"name": "lug", "expression": "0 mm"}));
+        assert_eq!(opened.model.recomputed, 0, "nothing evaluated");
+        as_saved(&opened, &opened.model, &s, ids);
+        let block = opened.doc.features.iter().find(|f| f.name.starts_with("Extrude")).unwrap().id;
+        let features = opened.doc.features.clone();
+        run(&mut opened, "timeline.suppress", json!({"feature": block, "suppressed": true}));
+        run(&mut opened, "timeline.suppress", json!({"feature": block, "suppressed": false}));
+        assert_eq!(opened.doc.features, features, "the design as it was");
+        as_built(&opened.model, &s, ids);
+        assert!((volume_of(&opened, "Body1") - shown).abs() < 1e-6);
+        let said = opened.settle_recheck(true);
+        assert!(said.is_empty(), "{said:?}");
+        as_built(&opened.model, &s, ids);
+        assert!((volume_of(&opened, "Body1") - shown).abs() < 1e-6);
+    }
+
+    /// The review of a5a52031d3 (t2, 1222qE), test 1: a file another build thinned, Lugs and Round
+    /// kept as failures without their causes and with that build's words (not this build's), the
+    /// state of Edge, a later intermediate feature that built, left out, the final state (Spare's)
+    /// kept. The window fills in Edge's state; the failures before it stay as saved: their words,
+    /// cause Unknown, picks, the final body, and a save leaves the cause out. The rebuild ends
+    /// against that same baseline: the same bodies, nothing said, this build's words and causes.
+    #[test]
+    fn unknown_failures_before_a_state_the_file_left_out_stay_as_saved_while_the_rebuild_is_pending() {
+        let (mut s, ids) = lug_refused();
+        run(&mut s, "solid.box", json!({"body_name": "Spare", "length": 5, "width": 5, "height": 5, "center": [0, 100, 0], "operation": "new"}));
+        let mut old = without_causes(&s.model.saved(&s.doc).unwrap());
+        let edge = s.doc.feature_index(s.doc.find_feature("Edge").unwrap().id).unwrap();
+        let words = ["Lugs: refused in the build that saved it", "Round: refused in the build that saved it"];
+        {
+            let records = old.records["features"].as_array_mut().unwrap();
+            assert!(records[edge].as_object_mut().unwrap().remove("state").is_some(), "Edge's state left out");
+            assert!(records.last().unwrap().get("state").is_some(), "the final state kept");
+            for (id, w) in ids.iter().zip(words) {
+                records[s.doc.feature_index(*id).unwrap()]["error"] = json!(w);
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = super::super::open_kept_tests::with_stale_model(dir.path(), "thinned.sc", &s.doc, &old);
+        let mut opened = window();
+        run(&mut opened, "doc.open", json!({"path": path}));
+        assert!(opened.rechecking());
+        assert!(opened.model.result(s.doc.features[edge].id).unwrap().error.is_none(), "Edge's state filled in");
+        for (id, w) in ids.iter().zip(words) {
+            let r = opened.model.result(*id).unwrap();
+            assert_eq!((r.error.as_deref(), r.cause), (Some(w), FailureCause::Unknown), "{}: as saved", r.name);
+            assert_eq!(opened.doc.feature(*id).unwrap().edge_names, s.doc.feature(*id).unwrap().edge_names);
+        }
+        assert!((volume(&opened) - volume(&s)).abs() < 1e-6, "the final body");
+        assert_eq!(causes(&opened.model.saved(&opened.doc).unwrap()), [None, None]);
+        let said = opened.settle_recheck(true);
+        assert!(said.is_empty(), "the same bodies: {said:?}");
+        as_built(&opened.model, &s, ids);
+    }
+
+    /// Test 3 of that review: rolled back before Lugs and forward again while the rebuild is
+    /// pending, Round (restored, from the rolled-back results or the evaluation cache) never says
+    /// "reselect it" for a maker whose cause is not known: it keeps the saved words with its cause
+    /// not known, or, evaluated, names Lugs.
+    #[test]
+    fn rolled_back_and_forward_a_pick_on_an_unknown_maker_never_asks_to_reselect() {
+        let (s, ids) = lug_refused();
+        let dir = tempfile::tempdir().unwrap();
+        let old = without_causes(&s.model.saved(&s.doc).unwrap());
+        let path = super::super::open_kept_tests::with_stale_model(dir.path(), "old.sc", &s.doc, &old);
+        let mut opened = open_in_window(&path);
+        let lugs = opened.doc.feature_index(ids[0]).unwrap();
+        for _ in 0..2 {
+            run(&mut opened, "timeline.rollback", json!({"position": lugs}));
+            run(&mut opened, "timeline.rollback", json!({"position": "end"}));
+            let round = opened.model.result(ids[1]).unwrap();
+            let error = round.error.clone().unwrap_or_default();
+            assert!(!error.contains("reselect it"), "{error}");
+            match opened.model.result(ids[0]).unwrap().cause {
+                FailureCause::Unknown => {
+                    assert_eq!((round.error.as_ref(), round.cause), (s.model.result(ids[1]).unwrap().error.as_ref(), FailureCause::Unknown))
+                }
+                _ => as_built(&opened.model, &s, ids),
+            }
+        }
+        let said = opened.settle_recheck(true);
+        assert!(said.is_empty(), "{said:?}");
+        as_built(&opened.model, &s, ids);
+    }
+
+    /// The hold's case with the order swapped (the coordinator, after the review of a5a52031d3):
+    /// the file left out the state of LugSketch, the feature directly before Lugs, and kept Lugs
+    /// and Round as failures without their causes, in that build's words; Body1 came out rounder
+    /// in that build. While the rebuild is pending the window shows the failures as saved (words,
+    /// cause not known, picks) and Body1 as saved; the rebuild's end keeps Body1 as saved
+    /// ("came out differently", Saved Model) and Undo shows the rebuilt one.
+    #[test]
+    fn unknown_failures_right_after_a_state_the_file_left_out_and_the_body_after_them_stay_as_saved() {
+        let (s, ids, rebuilt, saved, mut differs) = rounder_model();
+        let sketch = s.doc.feature_index(ids[0]).unwrap() - 1;
+        assert_eq!(s.doc.features[sketch].name, "LugSketch");
+        let words = ["Lugs: refused in the build that saved it", "Round: refused in the build that saved it"];
+        {
+            let records = differs.records["features"].as_array_mut().unwrap();
+            assert!(records[sketch].as_object_mut().unwrap().remove("state").is_some(), "LugSketch's state left out");
+            assert!(records.last().unwrap().get("state").is_some(), "the final state kept");
+            for (id, w) in ids.iter().zip(words) {
+                records[s.doc.feature_index(*id).unwrap()]["error"] = json!(w);
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = super::super::open_kept_tests::with_stale_model(dir.path(), "thinned.sc", &s.doc, &differs);
+        let mut opened = window();
+        run(&mut opened, "doc.open", json!({"path": path}));
+        assert!(opened.rechecking());
+        for (id, w) in ids.iter().zip(words) {
+            let r = opened.model.result(*id).unwrap();
+            assert_eq!((r.error.as_deref(), r.cause), (Some(w), FailureCause::Unknown), "{}: as saved", r.name);
+            assert_eq!(opened.doc.feature(*id).unwrap().edge_names, s.doc.feature(*id).unwrap().edge_names);
+        }
+        assert!((volume_of(&opened, "Body1") - saved).abs() < 1e-6, "Body1 shown as saved");
+        let said = opened.settle_recheck(true).join(" ");
+        assert!(said.contains("came out differently") && said.contains("Undo"), "{said}");
+        assert!(opened.doc.find_feature("Body1 Saved Model").is_some(), "{said}");
+        assert!((volume_of(&opened, "Body1") - saved).abs() < 1e-6, "kept as saved");
+        run(&mut opened, "edit.undo", json!({}));
+        assert!((volume_of(&opened, "Body1") - rebuilt).abs() < 1e-6, "Undo shows the rebuilt body");
+        as_built(&opened.model, &s, ids);
     }
 }

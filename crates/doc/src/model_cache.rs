@@ -2469,11 +2469,24 @@ impl Model {
             if stale {
                 model.stamped_records = Some(doc.body_components.clone());
             }
-            // Another build's failures of unknown cause stand as saved (decision 100): the
-            // rebuild beside the window evaluates them.
-            model.takes_unknown_causes = !fingerprints_match;
-            model.evaluate(doc);
-            model.takes_unknown_causes = false;
+            // Another build's model: what the file kept is what is shown, and what the rebuild
+            // beside the window compares, until it ends. The pass gives the states the file left
+            // out; its fingerprints after them are that build's, so it evaluates what follows
+            // too, and every result it kept (that is posed as `doc` poses it) is put back as
+            // saved after it, the fingerprints then worked out by this build on the states as
+            // they now stand. Its failures stand as saved too (decision 100).
+            let as_saved = (!fingerprints_match).then(|| model.results.clone());
+            // One pass alone: a failure of unknown cause stands as saved (`Model::taken_as_saved`).
+            let rigor = kernel::rigor::for_design(doc.certify_geometry);
+            kernel::with_rigor(rigor, || model.evaluate_at(doc, rigor));
+            if let Some(as_saved) = as_saved {
+                for ((f, r), saved) in doc.features.iter().zip(model.results.iter_mut()).zip(as_saved) {
+                    if saved.id == r.id && !saved.unkept && (saved.skipped || !pose_only(f) || model.poses.contains_key(&f.id)) {
+                        *r = saved;
+                    }
+                }
+                model.refingerprint(doc);
+            }
             // Backfill `feature_bodies` on any reused saved states that followed an omitted state
             // in a thinned file written before `feature_bodies` was saved.
             {

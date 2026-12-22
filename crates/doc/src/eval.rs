@@ -4631,10 +4631,6 @@ pub struct FeatureChecksProgress {
 #[derive(Clone, Debug, Default)]
 pub struct Model {
     pub results: Vec<FeatureResult>,
-    /// Takes a failure whose cause is not known ([`FailureCause::Unknown`]) as it is even when
-    /// features are evaluated: only while [`Model::adopt_from_another_build`] evaluates the states
-    /// a file left out, which shows the failure as saved ([`Model::evaluate`]).
-    takes_unknown_causes: bool,
     /// Evaluates every failure whose cause is not known: the second pass of [`Model::evaluate`]
     /// once the first evaluated anything.
     evaluates_unknown_causes: bool,
@@ -11608,6 +11604,15 @@ impl Model {
         self.results.iter().any(|r| r.stale)
     }
 
+    /// A failure taken as another build saved it, its cause not known (decision 100): it stands
+    /// as saved, its words, state and lists, while its fingerprint holds, until the pass of
+    /// [`Model::evaluate`] that evaluates such failures. The one place that says a result is
+    /// taken as saved: neither the components it reaches nor a failed input sketch make it
+    /// evaluated again before then.
+    fn taken_as_saved(&self, r: &FeatureResult) -> bool {
+        r.cause == FailureCause::Unknown && !self.evaluates_unknown_causes
+    }
+
     /// Store in `doc` the sketches whose last evaluation solved them for new driving values
     /// (see `Document::solve_sketch`), so the stored sketch is the solved state the next value
     /// edit continues from (edits depend on their history, as a user editing dimensions one
@@ -11952,10 +11957,12 @@ impl Model {
         let rigor = kernel::rigor::for_design(doc.certify_geometry);
         kernel::with_rigor(rigor, || self.evaluate_at(doc, rigor));
         // Decision 100: a failure whose cause is not known (another build's, shown as saved) is
-        // taken as it is while nothing is evaluated. Once anything is (an edit, a rollback, a
-        // feature after it), the words of what was evaluated may read its cause: it is evaluated
-        // with what reads it, on the design as it is now, and gives its cause.
-        if self.last_recomputed > 0 && !self.takes_unknown_causes && self.results.iter().any(|r| r.cause == FailureCause::Unknown) {
+        // taken as it is while nothing is evaluated. Once anything is evaluated or restored (an
+        // edit, a rollback, a feature after it), the words of what was evaluated may read its
+        // cause: it is evaluated with what reads it, on the design as it is now, and gives its
+        // cause. Adoption fills in the states a file left out with `evaluate_at` alone, which
+        // takes it as saved.
+        if (self.last_recomputed > 0 || self.last_restored > 0) && self.results.iter().any(|r| r.cause == FailureCause::Unknown) {
             let first = self.last_recomputed;
             self.evaluates_unknown_causes = true;
             kernel::with_rigor(rigor, || self.evaluate_at(doc, rigor));
@@ -12261,7 +12268,9 @@ impl Model {
                 // has a result only while those picks are what they were.
                 if reuse
                     && !unkept
-                    && (failed.is_empty() || f.kind.input_sketches().iter().all(|id| !failed.contains_key(id)))
+                    && (failed.is_empty()
+                        || f.kind.input_sketches().iter().all(|id| !failed.contains_key(id))
+                        || self.results.get(i).is_some_and(|old| self.taken_as_saved(old)))
                     && let Some(old) = self
                         .results
                         .get(i)
@@ -12273,7 +12282,9 @@ impl Model {
                         // (`empty_boolean_targets`): it stands only while they are as they were, as
                         // a cached, rolled back or primed result does.
                         .filter(|old| {
-                            old.error.is_none() || self.component_keys.get(&f.id) == Some(&component_digests.reachable_digest(eval_doc, f, &state))
+                            old.error.is_none()
+                                || self.taken_as_saved(old)
+                                || self.component_keys.get(&f.id) == Some(&component_digests.reachable_digest(eval_doc, f, &state))
                         })
                 {
                     let before_reuse = stepper.is_some().then(|| state.clone());
