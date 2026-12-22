@@ -502,53 +502,122 @@ impl ToolSide {
         }
     }
 
+    /// Whether the tool's surface ends somewhere of itself (a spline's box, a torus through its own
+    /// axis): one that runs on without end cuts every face it crosses right through, while the
+    /// split drops a cut that ends inside a face where another cuts that body.
+    pub(crate) fn may_stop_short(&self) -> Result<bool> {
+        Ok(match self.whole_surface()? {
+            Surface::Plane(_) | Surface::Cylinder(_) | Surface::Cone(_) | Surface::Sphere(_) => false,
+            Surface::Torus(t) => t.major().mm() <= t.minor().mm(),
+            _ => true,
+        })
+    }
+
     /// Whether the whole of edge `e` lies on the tool (one whole surface): within one zone of it,
-    /// the larger of scx's default zone and the edge's own recorded accuracy (an imported edge's
-    /// may be coarser), whatever the size of its body. The tool's surface is exact. Proved
-    /// (`scx_surface::curve_surface_gap`); an edge at the zone itself, which can't be proved
-    /// within it, does not. Its middle and quarters are only asked first, to leave an edge that
-    /// is off the tool at one of them without a search.
-    pub(crate) fn holds_edge(&self, e: scx_brep::Edge<'_>) -> Result<bool> {
-        let scx_brep::EdgeShape::Curve { curve, interval } = e.shape() else { return Ok(false) };
-        let own = e.accuracy().map_or(Accuracy::ZERO, |r| r.acc);
-        let zone = coincident(Resolution::DEFAULT, own, Accuracy::ZERO).mm();
-        let (t0, t1) = (interval.min(), interval.max());
-        if [0.5, 0.25, 0.75].iter().any(|s| self.at(v3(curve.point(t0 + (t1 - t0) * s))).abs() > zone) {
-            return Ok(false);
-        }
+    /// the larger of scx's default zone and the edge's own recorded accuracy ([`zone_of`]). The
+    /// tool's surface is exact. Proved either way (`scx_surface::curve_surface_gap`), or
+    /// [`Held::Unsure`]: a gap that is the zone to a millionth of it, or one the search can't
+    /// bracket finer.
+    pub(crate) fn holds_edge(&self, e: scx_brep::Edge<'_>) -> Result<Held> {
+        let scx_brep::EdgeShape::Curve { curve, interval } = e.shape() else { return Ok(Held::Off) };
+        let zone = zone_of(e);
         let surface = self.whole_surface()?;
         let (mut budget, stop) = (crate::scx::budget(), crate::scx::call_stop());
-        match scx_surface::curve_surface_gap(curve, interval, surface, scx_surface::Aim::near(zone), &mut budget, &stop) {
-            Ok(gap) => Ok(gap.exceeds(zone) == Some(false)),
+        let aim = scx_surface::Aim::Decide { allowance: zone, width: 1e-6 * zone };
+        match scx_surface::curve_surface_gap(curve, interval, surface, aim, &mut budget, &stop) {
+            Ok(gap) => Ok(Held::by(gap, zone)),
+            Err(scx_surface::GapError::Undecided { why: scx_surface::Short::Stopped, .. }) => Err(KernelError::Stopped("trim: stopped".into())),
+            Err(scx_surface::GapError::Undecided { reached, .. }) => Ok(Held::by(reached, zone)),
             Err(e) => Err(KernelError::Failed(format!("trim: whether a join lies on the tool can't be told: {e}"))),
         }
     }
 
     /// The side of the tool (one whole surface: a plane's or a face's) that face `face` of
-    /// `body` goes farther than `zone` out on: `true` its positive side, `None` where all of the
-    /// face lies within `zone` of it. The face is a piece the tool has cut, so it lies on one
-    /// side and any of its points past `zone` says which: `inner`, a point inside it, where that
-    /// is one; else the point scx proves past `zone`, or its proof that there is none
-    /// (`scx_bodyq::face_surface_gap`, over the face as trimmed, never samples).
-    pub(crate) fn beyond(&self, body: &Body, face: usize, inner: Option<Vec3>, zone: f64) -> Result<Option<bool>> {
-        let untold = || KernelError::Failed("trim: the side of a piece can't be told".into());
-        let past = inner.map(|p| self.at(p)).filter(|s| s.abs() > zone);
-        if let Some(s) = past.filter(|s| s.is_finite()) {
-            return Ok(Some(s > 0.0));
+    /// `body` goes farther than `zone` out on. The face is a piece the tool has cut, and the split
+    /// cuts a face wherever the tool crosses it (`scx_boolean::split_faces`: all of the tool's
+    /// sections with the face, each a new edge; for a tool that may end inside a face, see
+    /// [`ToolSide::may_stop_short`]), so a piece lies on one side and any of its points past
+    /// `zone` says which: `inner`, a point inside it, where that is one; else the point scx proves
+    /// past `zone`, or its proof that there is none (`scx_bodyq::face_surface_gap`, over the face
+    /// as trimmed, never samples). A piece that goes just as far as `zone`, to what can be proved,
+    /// is [`Reach::Unsure`].
+    pub(crate) fn beyond(&self, body: &Body, face: usize, inner: Option<Vec3>, zone: f64) -> Result<Reach> {
+        let at_inner = inner.map(|p| self.at(p)).filter(|s| s.is_finite());
+        // Past the zone by more than its evaluation can be off; nearer, the proof decides.
+        if let Some(s) = at_inner.filter(|s| s.abs() > zone * (1.0 + scx_surface::NEAR)) {
+            return Ok(Reach::side(s));
         }
         let surface = self.whole_surface()?;
         let (mut budget, stop) = (crate::scx::budget(), crate::scx::call_stop());
         let gap = scx_bodyq::face_surface_gap(body.scx()?, body.face_id(face)?, None, surface, Length::from_mm(zone), &mut budget, &stop)
             .map_err(|e| KernelError::Failed(format!("trim: how far a piece goes from the tool: {e}")))?;
         match gap {
-            scx_bodyq::FaceGap::Bounded { .. } => Ok(None),
+            scx_bodyq::FaceGap::Bounded { .. } => Ok(Reach::Within),
             scx_bodyq::FaceGap::Exceeds { at, .. } => {
                 let s = self.at(v3(at));
-                if s.is_finite() && s != 0.0 { Ok(Some(s > 0.0)) } else { Err(untold()) }
+                if s.is_finite() && s != 0.0 {
+                    Ok(Reach::side(s))
+                } else {
+                    Err(KernelError::Failed(format!("trim: the side of the piece at {} can't be told", place_of(v3(at)))))
+                }
             }
-            scx_bodyq::FaceGap::Undecided { .. } => Err(untold()),
+            scx_bodyq::FaceGap::Undecided { why: scx_surface::Short::Stopped, .. } => Err(KernelError::Stopped("trim: stopped".into())),
+            scx_bodyq::FaceGap::Undecided { .. } => Ok(Reach::Unsure { lean: at_inner.filter(|s| *s != 0.0).map(|s| s > 0.0) }),
         }
     }
+}
+
+/// Whether an edge lies on a tool ([`ToolSide::holds_edge`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Held {
+    /// All of it, proved.
+    On,
+    /// A point of it is proved off.
+    Off,
+    /// Neither: no proof that it parts the faces there, nor that it joins them.
+    Unsure,
+}
+
+impl Held {
+    /// What `gap`, the bracket of an edge's largest distance from the tool, says of `zone`.
+    pub(crate) fn by(gap: scx_surface::Bracket, zone: f64) -> Held {
+        match gap.exceeds(zone) {
+            Some(false) => Held::On,
+            Some(true) => Held::Off,
+            None => Held::Unsure,
+        }
+    }
+}
+
+/// How far a piece goes out from a tool, against a zone ([`ToolSide::beyond`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reach {
+    /// Past the zone, on the tool's positive side.
+    Ahead,
+    /// Past the zone, on its negative side.
+    Behind,
+    /// All of it proved within the zone.
+    Within,
+    /// As far as the zone, to what can be proved; `lean`, the side its inner point is on (`true`
+    /// the positive one), where that can be told.
+    Unsure { lean: Option<bool> },
+}
+
+impl Reach {
+    fn side(s: f64) -> Reach {
+        if s > 0.0 { Reach::Ahead } else { Reach::Behind }
+    }
+}
+
+/// The zone (mm) of edge `e`: the larger of scx's default zone and its own recorded accuracy
+/// (`scx_num::units::coincident`), whatever the size of its body.
+pub(crate) fn zone_of(e: scx_brep::Edge<'_>) -> f64 {
+    coincident(Resolution::DEFAULT, e.accuracy().map_or(Accuracy::ZERO, |r| r.acc), Accuracy::ZERO).mm()
+}
+
+/// A point in a failure's words.
+pub(crate) fn place_of(p: Vec3) -> String {
+    format!("({:.6}, {:.6}, {:.6})", p.x, p.y, p.z)
 }
 
 /// Whether a sketch curve's chain of segments closes on itself (its end on its start).
@@ -667,7 +736,7 @@ pub(crate) fn field_count(tool: &SplitTool) -> Result<usize> {
 pub(crate) fn regions(split: &Body, tool: &SplitTool) -> Result<(Vec<usize>, usize)> {
     let fields: Vec<ToolSide> = cutters(tool, &reach_of(split)?, resolution_of(split)?)?.iter().map(|g| ToolSide::of_group(g)).collect();
     let tol = (split.size() * 2e-3).max(1e-4);
-    regions_where(split, |_, e| {
+    regions_where(split, |e, _| {
         let scx_brep::EdgeShape::Curve { curve, interval } = e.shape() else { return Ok(false) };
         let (t0, t1) = (interval.min(), interval.max());
         let at: Vec<Vec3> = [0.25, 0.5, 0.75].iter().map(|s| v3(curve.point(t0 + (t1 - t0) * s))).collect();
@@ -675,10 +744,19 @@ pub(crate) fn regions(split: &Body, tool: &SplitTool) -> Result<(Vec<usize>, usi
     })
 }
 
+/// The pairs of different faces that meet at edge `e` (every pair, where more than two do), by
+/// their index in `ids`.
+pub(crate) fn face_pairs(ids: &crate::scx::Ids, e: scx_brep::Edge<'_>) -> Vec<[usize; 2]> {
+    let mut faces: Vec<usize> = e.uses().filter_map(|u| ids.face_index(u.face().id())).collect();
+    faces.sort_unstable();
+    faces.dedup();
+    faces.iter().enumerate().flat_map(|(i, a)| faces.iter().skip(i + 1).map(|b| [*a, *b])).collect()
+}
+
 /// The regions of a body: for each face (in face order), the region it lies in, and how many
-/// there are. Faces are in one region when they meet at an edge `parts` (given the edge's index
-/// in the body's edge order, and the edge) does not say parts them.
-pub(crate) fn regions_where(split: &Body, mut parts: impl FnMut(usize, scx_brep::Edge<'_>) -> Result<bool>) -> Result<(Vec<usize>, usize)> {
+/// there are. Two faces are in one region when they meet at an edge `parts` (given the edge and the
+/// two faces) does not say parts them.
+pub(crate) fn regions_where(split: &Body, mut parts: impl FnMut(scx_brep::Edge<'_>, [usize; 2]) -> Result<bool>) -> Result<(Vec<usize>, usize)> {
     let b = split.scx()?;
     let ids = split.ids().ok_or_else(|| KernelError::Failed("regions: the body has no scx ids".into()))?;
     let n = ids.faces.len();
@@ -689,13 +767,12 @@ pub(crate) fn regions_where(split: &Body, mut parts: impl FnMut(usize, scx_brep:
         }
         i
     }
-    for (k, id) in ids.edges.iter().enumerate() {
+    for id in &ids.edges {
         let Some(e) = b.edge(*id) else { continue };
-        if parts(k, e)? {
-            continue;
-        }
-        let faces: Vec<usize> = e.uses().filter_map(|u| ids.face_index(u.face().id())).collect();
-        for pair in faces.windows(2) {
+        for pair in face_pairs(ids, e) {
+            if parts(e, pair)? {
+                continue;
+            }
             let (a, c) = (root(&mut parent, pair[0]), root(&mut parent, pair[1]));
             if let Some(slot) = parent.get_mut(a.max(c)) {
                 *slot = a.min(c);
