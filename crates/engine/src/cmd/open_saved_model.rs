@@ -1901,4 +1901,133 @@ mod d100_tests {
         assert!((volume_of(&opened, "Body1") - rebuilt).abs() < 1e-6, "Undo shows the rebuilt body");
         as_built(&opened.model, &s, ids);
     }
+
+    /// A block, Body1, its top edge rounded (radius `edge`) between two boxes of their own, First
+    /// and Second, and a last box, Last.
+    fn round_between(edge: f64) -> Session {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"name": "Block", "body_name": "Body1", "corner": [0, 0, 0], "length": 100, "width": 60, "height": 20}));
+        run(
+            &mut s,
+            "solid.box",
+            json!({"name": "First", "body_name": "First", "corner": [0, 100, 0], "length": 5, "width": 5, "height": 5, "operation": "new"}),
+        );
+        run(&mut s, "solid.fillet", json!({"name": "Edge", "body": "Body1", "radius": edge, "edges": [[50, 60, 20]]}));
+        run(
+            &mut s,
+            "solid.box",
+            json!({"name": "Second", "body_name": "Second", "corner": [20, 100, 0], "length": 5, "width": 5, "height": 5, "operation": "new"}),
+        );
+        run(
+            &mut s,
+            "solid.box",
+            json!({"name": "Last", "body_name": "Last", "corner": [40, 100, 0], "length": 5, "width": 5, "height": 5, "operation": "new"}),
+        );
+        assert!(s.model.results.iter().all(|r| r.error.is_none()), "{:?}", s.model.results.iter().map(|r| &r.error).collect::<Vec<_>>());
+        s
+    }
+
+    /// Review 1222rQ: another build's file kept a round that this build makes otherwise (radius
+    /// 3 against 1) between two states it left out (First's and Second's), and the final state.
+    /// Opening fills each state left out on the one that stands before it, so Second's is made
+    /// on the kept round: rolled back to Second, the design still shows the round as saved.
+    #[test]
+    fn a_state_left_out_after_a_kept_round_is_filled_on_that_round() {
+        let (s, rounder) = (round_between(1.0), round_between(3.0));
+        let (rebuilt, saved) = (volume_of(&s, "Body1"), volume_of(&rounder, "Body1"));
+        assert!((rebuilt - saved).abs() > 1.0, "{rebuilt} against {saved}");
+        let mut differs = s.model.saved(&s.doc).unwrap();
+        differs.bodies = rounder.model.saved(&rounder.doc).unwrap().bodies;
+        // That build's own fingerprints: none of them this build's.
+        for f in differs.records["features"].as_array_mut().unwrap() {
+            let fp = u64::from_str_radix(f["fingerprint"].as_str().unwrap(), 16).unwrap();
+            f["fingerprint"] = json!(format!("{:016x}", !fp));
+        }
+        let at = |name: &str| s.doc.feature_index(s.doc.find_feature(name).unwrap().id).unwrap();
+        {
+            let records = differs.records["features"].as_array_mut().unwrap();
+            for name in ["First", "Second"] {
+                assert!(records[at(name)].as_object_mut().unwrap().remove("state").is_some(), "{name}'s state left out");
+            }
+            assert!(records.last().unwrap().get("state").is_some(), "the final state kept");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = super::super::open_kept_tests::with_stale_model(dir.path(), "between.sc", &s.doc, &differs);
+        let mut opened = window();
+        run(&mut opened, "doc.open", json!({"path": path}));
+        assert!((volume_of(&opened, "Body1") - saved).abs() < 1e-6, "shown as saved");
+        let second = opened.model.result(s.doc.find_feature("Second").unwrap().id).unwrap();
+        let body1 = second.state.bodies.iter().find(|b| b.name == "Body1").unwrap();
+        assert!((solidcraft_kernel::measure(&body1.body).unwrap().volume - saved).abs() < 1e-6, "Second filled on the kept round");
+        run(&mut opened, "timeline.rollback", json!({"position": at("Last")}));
+        assert!((volume_of(&opened, "Body1") - saved).abs() < 1e-6, "rolled back to Second, the round as saved");
+        run(&mut opened, "timeline.rollback", json!({"position": "end"}));
+        assert!((volume_of(&opened, "Body1") - saved).abs() < 1e-6, "rolled forward, the round as saved");
+    }
+
+    /// `path` with its document replaced by `doc`'s, its model cache left as it was: a file
+    /// whose document another tool changed after its model was saved.
+    fn with_document_of(path: &std::path::Path, doc: &solidcraft_doc::Document) {
+        use std::io::{Read as _, Write as _};
+        let entry = |bytes: &[u8], name: &str| {
+            let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+            let mut data = Vec::new();
+            archive.by_name(name).unwrap().read_to_end(&mut data).unwrap();
+            data
+        };
+        let newer = solidcraft_io::write_design_container_with_cache(doc, solidcraft_io::DesignCompression::Fast, None, None).unwrap();
+        let document = entry(&newer, "document.json");
+        let old = std::fs::read(path).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&old)).unwrap();
+        let mut out = std::io::Cursor::new(Vec::new());
+        let mut zip = zip::ZipWriter::new(&mut out);
+        for i in 0..archive.len() {
+            let mut e = archive.by_index(i).unwrap();
+            let name = e.name().unwrap().to_string();
+            let mut data = Vec::new();
+            e.read_to_end(&mut data).unwrap();
+            if name == "document.json" {
+                assert_ne!(data, document, "the document changed");
+                data.clone_from(&document);
+            }
+            zip.start_file(name, zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated)).unwrap();
+            zip.write_all(&data).unwrap();
+        }
+        zip.finish().unwrap();
+        std::fs::write(path, out.into_inner()).unwrap();
+    }
+
+    /// What makes the fill take another build's kept results for this document: the file's
+    /// model cache names the digest of the document it was computed for, and a cache for any
+    /// other document is not read at all (`standing` in io's `native_cache.rs`). A file whose
+    /// document changed after its model was saved (one value: Edge's radius, 3 then 1), its
+    /// model thinned and fingerprinted by another build, opens as this document evaluates: the
+    /// old round is never shown, and there is no rebuild beside the window to compare.
+    #[test]
+    fn another_builds_model_of_an_older_document_is_not_taken() {
+        let (s, older) = (round_between(1.0), round_between(3.0));
+        let (now, then) = (volume_of(&s, "Body1"), volume_of(&older, "Body1"));
+        assert!((now - then).abs() > 1.0, "{now} against {then}");
+        let mut saved = older.model.saved(&older.doc).unwrap();
+        let at = |name: &str| s.doc.feature_index(s.doc.find_feature(name).unwrap().id).unwrap();
+        for (i, f) in saved.records["features"].as_array_mut().unwrap().iter_mut().enumerate() {
+            let fp = u64::from_str_radix(f["fingerprint"].as_str().unwrap(), 16).unwrap();
+            f["fingerprint"] = json!(format!("{:016x}", !fp));
+            if i == at("First") || i == at("Second") {
+                assert!(f.as_object_mut().unwrap().remove("state").is_some());
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = super::super::open_kept_tests::with_stale_model(dir.path(), "older.sc", &older.doc, &saved);
+        let mut opened = window();
+        run(&mut opened, "doc.open", json!({"path": path.clone()}));
+        assert!(opened.rechecking(), "the control: the file's own document takes its model");
+        assert!((volume_of(&opened, "Body1") - then).abs() < 1e-6, "the control: shown as saved");
+        with_document_of(&path, &s.doc);
+        let mut opened = window();
+        run(&mut opened, "doc.open", json!({"path": path}));
+        assert!(!opened.rechecking(), "no model of another document is taken");
+        assert!(opened.model.recomputed > 0, "evaluated");
+        assert!((volume_of(&opened, "Body1") - now).abs() < 1e-6, "this document's round, not the old one");
+    }
 }

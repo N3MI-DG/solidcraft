@@ -537,6 +537,131 @@ fn an_adopted_model_mirrors_at_the_designs_own_pose() {
     assert_model_as_evaluated_afresh(&s);
 }
 
+/// The copy where `s`'s design poses it: in the world shown, and in the mirror's own result
+/// and in Later's (the feature after it, whose state holds the copy too) as a fresh evaluation
+/// has them.
+#[track_caller]
+fn copy_at_the_designs_pose(s: &Session, copy: &str, lifted: bool, why: &str) {
+    let (lo, hi) = mirrored_yz(s, "ArmBody");
+    let lift = Vec3::new(0., 0., if lifted { 5. } else { 0. });
+    assert_box(world_box(s, copy), (lo + lift, hi + lift));
+    let mut fresh = solidcraft_doc::Model::new();
+    fresh.no_cache = true;
+    fresh.evaluate(&s.doc);
+    for name in ["Mirror1", "Lift", "Later"] {
+        let Some(id) = s.doc.find_feature(name).map(|f| f.id) else { continue };
+        let at =
+            |m: &solidcraft_doc::Model| m.result(id).unwrap().state.body(copy).unwrap_or_else(|| panic!("{why}: no copy at {name}")).mesh().bounds();
+        let (got, want) = (at(&s.model), at(&fresh));
+        assert!(got.min.dist(want.min) < 1e-6 && got.max.dist(want.max) < 1e-6, "{why}: the copy at {name} is {got:?}, want {want:?}");
+    }
+}
+
+/// `saved` as another build wrote it: each feature's fingerprint that build's own way of
+/// writing the same feature (here: every bit of it flipped).
+fn fingerprinted_by_another_build(saved: &mut solidcraft_doc::SavedModel) {
+    for f in saved.records["features"].as_array_mut().unwrap() {
+        let fp = u64::from_str_radix(f["fingerprint"].as_str().unwrap(), 16).unwrap();
+        f["fingerprint"] = json!(format!("{:016x}", !fp));
+    }
+}
+
+/// [`an_adopted_model_mirrors_at_the_designs_own_pose`] for another build's model (decision
+/// 100, review 1222rQ): its pose-only mirror saved at another pose, the pose digest stale (the
+/// design driven since) or missing (an older writer); the states all kept or the one between the
+/// mirror and Later left out; with or without a move of the copy after the mirror (a kept result
+/// that reads the changed copy). The mirror is evaluated again at the design's pose, the move
+/// too, and Later keeps its box with the copy where they now put it: at once, on an evaluation
+/// that changes nothing, and saved and opened again.
+fn another_builds_model_mirrors_at_the_designs_own_pose(pose: &str, gap: bool, lifted: bool) {
+    let why = format!("pose {pose}, a state left out {gap}, the copy moved {lifted}");
+    let mut s = Session::default();
+    moved_arm(&mut s);
+    run(
+        &mut s,
+        "joint.as_built",
+        json!({"type": "revolute", "name": "Pan", "a": 0, "b": "Arm", "at": {"occurrence": 0, "point": [0, 0, 0], "z": [0, 0, 1]}}),
+    );
+    let copy = created(&run(&mut s, "solid.mirror", json!({"name": "Mirror1", "bodies": ["ArmBody"], "plane": "YZ"})));
+    if lifted {
+        run(&mut s, "solid.move", json!({"name": "Lift", "bodies": [copy.clone()], "translate": [0, 0, 5]}));
+    }
+    run(&mut s, "solid.box", json!({"name": "Gap", "corner": [0, -200, 0], "length": 5, "width": 5, "height": 5, "body_name": "Gap"}));
+    run(&mut s, "solid.box", json!({"name": "Later", "corner": [0, -100, 0], "length": 10, "width": 10, "height": 10, "body_name": "Later"}));
+    let mut saved = s.model.saved(&s.doc).unwrap();
+    fingerprinted_by_another_build(&mut saved);
+    let gap_at = s.doc.feature_index(s.doc.find_feature("Gap").unwrap().id).unwrap();
+    for (i, f) in saved.records["features"].as_array_mut().unwrap().iter_mut().enumerate() {
+        let f = f.as_object_mut().unwrap();
+        if pose == "missing" {
+            f.remove("pose");
+        }
+        if gap && i == gap_at {
+            assert!(f.remove("state").is_some(), "{why}");
+        }
+    }
+    let old = world_box(&s, &copy);
+    run(&mut s, "joint.drive", json!({"joint": "Pan", "value": 40, "quiet": true}));
+    assert!(world_box(&s, &copy).0.dist(old.0) > 1.0, "the copy moves with the pose");
+    s.model = solidcraft_doc::Model::adopt_from_another_build(&s.doc, &saved).unwrap();
+    copy_at_the_designs_pose(&s, &copy, lifted, &format!("at once, {why}"));
+    assert_model_as_evaluated_afresh(&s);
+    let before = s.model.recomputed;
+    s.model.evaluate(&s.doc);
+    assert_eq!(s.model.recomputed, before, "{why}: the adopted model is current");
+    copy_at_the_designs_pose(&s, &copy, lifted, &format!("evaluated, {why}"));
+    let again = s.model.saved(&s.doc).unwrap();
+    s.model = solidcraft_doc::Model::adopt(&s.doc, &again).unwrap();
+    assert_eq!(s.model.last_recomputed, 0, "{why}: saved and opened again");
+    copy_at_the_designs_pose(&s, &copy, lifted, &format!("opened again, {why}"));
+    assert_model_as_evaluated_afresh(&s);
+}
+
+#[test]
+fn another_builds_model_with_a_stale_pose_mirrors_at_the_designs_own_pose() {
+    another_builds_model_mirrors_at_the_designs_own_pose("stale", false, false);
+}
+
+#[test]
+fn another_builds_model_without_a_pose_mirrors_at_the_designs_own_pose() {
+    another_builds_model_mirrors_at_the_designs_own_pose("missing", false, false);
+}
+
+#[test]
+fn another_builds_model_with_a_stale_pose_and_a_state_left_out_mirrors_at_the_designs_own_pose() {
+    another_builds_model_mirrors_at_the_designs_own_pose("stale", true, false);
+}
+
+#[test]
+fn another_builds_model_without_a_pose_and_with_a_state_left_out_mirrors_at_the_designs_own_pose() {
+    another_builds_model_mirrors_at_the_designs_own_pose("missing", true, false);
+}
+
+/// A kept result that reads the changed copy (a move of it) is evaluated again, with a state
+/// left out after it.
+#[test]
+fn another_builds_model_moves_the_copy_the_mirror_makes_again() {
+    another_builds_model_mirrors_at_the_designs_own_pose("stale", true, true);
+}
+
+/// The control: another build's model saved at the pose the design has is taken as it is.
+#[test]
+fn another_builds_model_at_the_saved_pose_evaluates_nothing() {
+    let mut s = Session::default();
+    moved_arm(&mut s);
+    let copy = created(&run(&mut s, "solid.mirror", json!({"name": "Mirror1", "bodies": ["ArmBody"], "plane": "YZ"})));
+    run(&mut s, "solid.box", json!({"name": "Later", "corner": [0, -100, 0], "length": 10, "width": 10, "height": 10, "body_name": "Later"}));
+    let mut saved = s.model.saved(&s.doc).unwrap();
+    fingerprinted_by_another_build(&mut saved);
+    s.model = solidcraft_doc::Model::adopt_from_another_build(&s.doc, &saved).unwrap();
+    assert_eq!(s.model.last_recomputed, 0, "opening evaluated features again");
+    copy_at_the_designs_pose(&s, &copy, false, "at the saved pose");
+    let before = s.model.recomputed;
+    s.model.evaluate(&s.doc);
+    assert_eq!(s.model.recomputed, before, "the adopted model is current");
+    assert_model_as_evaluated_afresh(&s);
+}
+
 /// A saved model opened at the pose it was saved at is taken as it is: the pose-only mirror and
 /// every feature after it keep their saved results. Before, opening evaluated the mirror again and
 /// every feature after it, so a design with a mirror of a placed part early in its timeline

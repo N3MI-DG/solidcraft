@@ -2469,23 +2469,12 @@ impl Model {
             if stale {
                 model.stamped_records = Some(doc.body_components.clone());
             }
-            // Another build's model: what the file kept is what is shown, and what the rebuild
-            // beside the window compares, until it ends. The pass gives the states the file left
-            // out; its fingerprints after them are that build's, so it evaluates what follows
-            // too, and every result it kept (that is posed as `doc` poses it) is put back as
-            // saved after it, the fingerprints then worked out by this build on the states as
-            // they now stand. Its failures stand as saved too (decision 100).
-            let as_saved = (!fingerprints_match).then(|| model.results.clone());
-            // One pass alone: a failure of unknown cause stands as saved (`Model::taken_as_saved`).
             let rigor = kernel::rigor::for_design(doc.certify_geometry);
-            kernel::with_rigor(rigor, || model.evaluate_at(doc, rigor));
-            if let Some(as_saved) = as_saved {
-                for ((f, r), saved) in doc.features.iter().zip(model.results.iter_mut()).zip(as_saved) {
-                    if saved.id == r.id && !saved.unkept && (saved.skipped || !pose_only(f) || model.poses.contains_key(&f.id)) {
-                        *r = saved;
-                    }
-                }
-                model.refingerprint(doc);
+            if fingerprints_match {
+                // One pass alone: a failure of unknown cause stands as saved (`Model::taken_as_saved`).
+                kernel::with_rigor(rigor, || model.evaluate_at(doc, rigor));
+            } else {
+                kernel::with_rigor(rigor, || model.fill_another_builds_model(doc, rigor));
             }
             // Backfill `feature_bodies` on any reused saved states that followed an omitted state
             // in a thinned file written before `feature_bodies` was saved.
@@ -2516,7 +2505,9 @@ impl Model {
             let mut cache_stepper = super::CaptureStepper::new(doc, &vals);
             let mut cache_joints = std::collections::BTreeMap::new();
             // A stale model's results are not what these inputs give: none goes into the cache.
-            if let (false, Ok(mut cache)) = (stale, model.cache.lock()) {
+            // Nor another build's: its kept results stand beside this build's fill until the
+            // rebuild beside the window ends, never as what these inputs give here.
+            if let (true, false, Ok(mut cache)) = (fingerprints_match, stale, model.cache.lock()) {
                 for (i, (f, r)) in doc.features.iter().zip(&model.results).enumerate().filter(|(_, (_, r))| !r.skipped && r.error.is_none()) {
                     if let Some(s) = cache_stepper.as_mut() {
                         s.flush_for_feature(f, &before);

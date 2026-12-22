@@ -4634,6 +4634,9 @@ pub struct Model {
     /// Evaluates every failure whose cause is not known: the second pass of [`Model::evaluate`]
     /// once the first evaluated anything.
     evaluates_unknown_causes: bool,
+    /// Set by adoption alone, for its one pass that fills in what another build's model lacks
+    /// ([`Model::fill_another_builds_model`]): every result that model kept is taken as saved.
+    fills_another_builds_model: bool,
     /// Only shows a state another build computed ([`Model::showing`]): never evaluated, never
     /// current, never saved.
     shown_only: bool,
@@ -9289,8 +9292,8 @@ fn pose_only(f: &Feature) -> bool {
 
 /// The new bodies of pose-only `f`, evaluated again (to `state`) for its pose alone: the result
 /// `old` was on the same definitions and made bodies of the same names, and nothing besides.
-fn pose_moved(old: Option<&FeatureResult>, f: &Feature, fp: u64, state: &ModelState) -> Option<Vec<ModelBody>> {
-    let old = old.filter(|o| o.id == f.id && o.fingerprint == fp && !o.stale && !o.skipped && !o.unkept && o.error.is_none())?;
+fn pose_moved(old: Option<&FeatureResult>, f: &Feature, fp: u64, any_fingerprint: bool, state: &ModelState) -> Option<Vec<ModelBody>> {
+    let old = old.filter(|o| o.id == f.id && (o.fingerprint == fp || any_fingerprint) && !o.stale && !o.skipped && !o.unkept && o.error.is_none())?;
     let made = |st: &ModelState| st.bodies.iter().filter(|b| b.feature == f.id).cloned().collect::<Vec<_>>();
     let (before, after) = (made(&old.state), made(state));
     let names = |bodies: &[ModelBody]| bodies.iter().map(|b| b.name.clone()).collect::<std::collections::BTreeSet<_>>();
@@ -11604,13 +11607,32 @@ impl Model {
         self.results.iter().any(|r| r.stale)
     }
 
-    /// A failure taken as another build saved it, its cause not known (decision 100): it stands
-    /// as saved, its words, state and lists, while its fingerprint holds, until the pass of
-    /// [`Model::evaluate`] that evaluates such failures. The one place that says a result is
-    /// taken as saved: neither the components it reaches nor a failed input sketch make it
-    /// evaluated again before then.
+    /// The one place that says a result is taken as saved (decision 100): neither the
+    /// components it reaches nor a failed input sketch make it evaluated again. Two kinds:
+    /// - a failure another build saved without its cause stands, its words, state and lists,
+    ///   while its fingerprint holds, until the pass of [`Model::evaluate`] that evaluates such
+    ///   failures;
+    /// - in [`Model::fill_another_builds_model`], every result that build's model kept.
     fn taken_as_saved(&self, r: &FeatureResult) -> bool {
-        r.cause == FailureCause::Unknown && !self.evaluates_unknown_causes
+        !r.unkept && (self.fills_another_builds_model || (r.cause == FailureCause::Unknown && !self.evaluates_unknown_causes))
+    }
+
+    /// Adoption's one pass over another build's model that lacks a state (a thinned file) or
+    /// holds a pose-only feature at another pose (#12139). In timeline order, as any evaluation:
+    /// each result that model kept stands as saved, whatever fingerprint that build gave it (its
+    /// way of writing the same features), unless a pose-only feature's pose is not the one it
+    /// was saved at; a state it left out is evaluated on the one that stands before it; a
+    /// pose-only feature evaluated again replaces its bodies in the kept results after it, and
+    /// each one that reads them is evaluated again. So the model never holds a kept result over
+    /// a state other than the one it was saved on. Each result then takes the fingerprint this
+    /// build gives it on the states as they stand, so later evaluations reuse it, as
+    /// [`Model::adopt_from_another_build`] does for a model it takes whole. One pass alone: a
+    /// failure of unknown cause stands as saved.
+    pub(crate) fn fill_another_builds_model(&mut self, doc: &Document, rigor: kernel::rigor::Rigor) {
+        self.fills_another_builds_model = true;
+        self.evaluate_at(doc, rigor);
+        self.fills_another_builds_model = false;
+        self.refingerprint(doc);
     }
 
     /// Store in `doc` the sketches whose last evaluation solved them for new driving values
@@ -12251,7 +12273,7 @@ impl Model {
                 // evaluates it ([`Model::evaluate`]).
                 let current = |old: &&FeatureResult| {
                     old.id == f.id
-                        && old.fingerprint == fp
+                        && (old.fingerprint == fp || self.fills_another_builds_model)
                         && !old.stale
                         && posed
                         && !(old.unretried && self.preview != PreviewRigor::FastOnly)
@@ -12501,7 +12523,7 @@ impl Model {
                     reuse &= c.error.is_some() == unkept_error;
                     if reusing
                         && c.error.is_none()
-                        && let Some(bodies) = pose_moved(self.results.get(i), f, fp, &state)
+                        && let Some(bodies) = pose_moved(self.results.get(i), f, fp, self.fills_another_builds_model, &state)
                     {
                         moved.retain(|(id, _)| *id != f.id);
                         moved.push((f.id, bodies));
@@ -13233,7 +13255,7 @@ impl Model {
                 reuse &= error.is_some() == unkept_error;
                 if reusing
                     && error.is_none()
-                    && let Some(bodies) = pose_moved(self.results.get(i), f, fp, &state)
+                    && let Some(bodies) = pose_moved(self.results.get(i), f, fp, self.fills_another_builds_model, &state)
                 {
                     moved.retain(|(id, _)| *id != f.id);
                     moved.push((f.id, bodies));
