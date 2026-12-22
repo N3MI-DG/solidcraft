@@ -577,6 +577,18 @@ mod tests {
         }
     }
 
+    /// The angles are compared as written: 40 to 40 is one angle; 405 to 45.00000000000001 is an arc
+    /// of 7e-15 degrees, too small to draw; 405 to 45 is a circle.
+    #[test]
+    fn two_angles_a_turn_apart_are_not_the_same_angle() {
+        let arc = |from: &str, to: &str| format!("0\nARC\n10\n0\n20\n0\n40\n1\n50\n{from}\n51\n{to}\n");
+        let read = |arcs: &[String]| read_dxf_3d_at(&dxf(&arcs.concat()), 1.0).unwrap();
+        let left_out = read(&[arc("405", "45.00000000000001"), arc("40", "40")]);
+        assert_eq!((left_out.entities.len(), left_out.arc_notes()), (0, ArcNotes { without_length: 1, too_small: 1, ..ArcNotes::default() }));
+        let whole = read(&[arc("405", "45")]);
+        assert_eq!((whole.entities.len(), whole.arc_notes()), (2, ArcNotes::default()));
+    }
+
     #[test]
     fn a_drawing_is_placed_about_its_pivot_exactly_at_a_quarter_turn() {
         let mut g = vec![Entity3 { layer: "0".into(), geom: Geom3::Point(Vec3::new(3.0, 1.0, 5.0)) }];

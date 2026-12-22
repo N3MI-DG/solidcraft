@@ -277,12 +277,10 @@ pub mod wire {
         pub fn arc(&self, centre: Vec3, radius: f64, degrees: [f64; 2], scale: f64) -> Result<Arc, NoArc> {
             let pieces = scx_dxf::arc_pieces(p3(centre), radius, degrees, &self.0, scale).map_err(|e| match e {
                 scx_dxf::NoArc::BadValue => NoArc::BadValue,
-                // On a unit circle about the origin any two angles that differ are apart: an arc of no
-                // length there has none by its angles, any other by its place.
-                scx_dxf::NoArc::Degenerate => match scx_dxf::arc_pieces(Point3::ORIGIN, 1.0, degrees, &Frame::WORLD, 1.0) {
-                    Err(_) => NoArc::SameAngle,
-                    Ok(_) => NoArc::TooSmall,
-                },
+                // scx's own test of the angles as written, before it takes the turns off them:
+                // `Turn::of` in scx-dxf's space.rs, its `ANGLE_ROUNDING`, which it does not yet give out.
+                scx_dxf::NoArc::Degenerate if (degrees[1] - degrees[0]).abs() < 1e-9 => NoArc::SameAngle,
+                scx_dxf::NoArc::Degenerate => NoArc::TooSmall,
             })?;
             Ok(match pieces {
                 ArcPieces::One(arc) => Arc { pieces: vec![points(arc)], closed_gap: None, ends_lost: false },

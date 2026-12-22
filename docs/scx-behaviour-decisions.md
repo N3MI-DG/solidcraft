@@ -888,5 +888,5 @@ Each entry says:
 - **Why:** the two angles say where the arc starts and ends, so equal ones leave it no length. AutoCAD draws nothing for one. The note tells the user which kind of entity went missing, in a drawing whose writer meant a circle.
 - **Cost:** a drawing written with equal angles for a circle loses that circle, where main showed it.
 - **Decided:** Brett, 2026-12-22 (the scx port's decision D101): skip and report.
-- **Tests:** engine `cmd::sketch_import::tests::arcs_land_on_their_centre_radius_and_plane` (Test change), `arcs_left_out_are_named_with_their_reason_whether_or_not_anything_is_left`; io `dxf3d::tests::an_arc_of_no_length_is_left_out_and_counted_and_a_whole_turn_is_a_circle`, `notes_of_arcs_go_with_their_layer`, `an_arc_that_draws_nothing_is_counted_by_its_reason`.
+- **Tests:** engine `cmd::sketch_import::tests::arcs_land_on_their_centre_radius_and_plane` (Test change), `arcs_left_out_are_named_with_their_reason_whether_or_not_anything_is_left`; io `dxf3d::tests::an_arc_of_no_length_is_left_out_and_counted_and_a_whole_turn_is_a_circle`, `notes_of_arcs_go_with_their_layer`, `an_arc_that_draws_nothing_is_counted_by_its_reason`, `two_angles_a_turn_apart_are_not_the_same_angle`.
 - **Status:** branch `scx/PF5077-dxf-on-scx`.
