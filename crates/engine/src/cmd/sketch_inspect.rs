@@ -315,7 +315,7 @@ thread_local! {
     static TRIANGLES_READ: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// Test adapter retains the scan-count checks while the maths lives in solidcore.
+/// Test adapter retains the scan-count checks while the maths lives in the kernel crate.
 #[cfg(test)]
 fn face_min_radius(m: &solidcraft_geom::Mesh, first: u32, count: u32) -> Vec<Option<(f64, Vec3)>> {
     let triangles = m.triangles.iter().zip(&m.tri_face).inspect(|_| TRIANGLES_READ.with(|n| n.set(n.get() + 1)));

@@ -1,0 +1,1 @@
+estimates a mesh body's radii of curvature from its triangles and normals (main's cad-geom mesh_radius, c25 port); its one caller refuses anything but a mesh body, a B-rep reads its exact surfaces
