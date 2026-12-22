@@ -4613,7 +4613,8 @@ mod tests {
                 hit.point,
                 hit.point.dist(Vec3::ZERO) - 50.0
             );
-            // The middle of each chord: the polyline can have a point at the edge's own middle.
+            // Test change (scx PF5296): the middle of each chord, not of the whole polyline, which
+            // on scx is a point of the arc itself.
             let inside = |w: &[Vec3]| (((w[0] + w[1]) * 0.5).dist(Vec3::ZERO) - 50.0).abs() > 1e-6;
             arcs += usize::from(m.edges[i].windows(2).any(inside));
         }

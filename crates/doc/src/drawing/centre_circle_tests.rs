@@ -63,6 +63,8 @@ fn the_kernel_off_line_key_and_circle_match_the_old_formulas() {
     let new_key = |a: Vec2, b: Vec2, p: Vec2| planar::unit_between([a.x, a.y], [b.x, b.y]).map(|along| off_line(a, Vec2::from(along), p));
     let same = |old: f64, new: f64| (old - new).abs() <= 1e-12 * old.abs().max(new.abs());
     let same_sign = |old: f64, new: f64| (old == 0.0 && new == 0.0) || old.signum() == new.signum();
+    // Test change (scx PF5388): scx's key of the line's own second point is exactly 0; the old
+    // formula's was -3.6e-15, and this asked for that value to 1e-12 of itself.
     // The old key of a point on the line is its own rounding, up to the few ulps of `p - a` its unit
     // vector and cross product each round by: within that, both say the point is on the line.
     let on_line = |a: Vec2, p: Vec2, old: f64, new: f64| old.abs().max(new.abs()) <= 4.0 * f64::EPSILON * p.dist(a);
