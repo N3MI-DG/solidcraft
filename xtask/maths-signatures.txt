@@ -4,6 +4,9 @@
 # fails on a copy this list does not name and on a listed copy that is gone. Seeded 2026-12-18 with
 # the copies of catch-up c13 (8973c939c2; architecture audit c13, 7.3); it only shrinks: never add a
 # line, call scx instead. Same-signature functions that are other maths: xtask/maths-not-copies.txt.
+# Round 39 (scx e8b0f67656) lists 26 functions the app already had: scx ported them from SolidCraft
+# (rows PF5069 to PF5080), so its base crates now hold the same signatures. No app maths was added;
+# each line goes when its caller moves to scx's (APP-17).
 apps/solidcraft-cli/src/spatial.rs:cross signature of scx-nurbs/src/lines.rs:cross
 apps/solidcraft-cli/src/spatial.rs:dot signature of scx-nurbs/src/conic.rs:dot
 apps/solidcraft-cli/src/spatial.rs:scale signature of scx-nurbs/src/shape.rs:scale
@@ -50,6 +53,7 @@ crates/engine/src/cmd/sketch_corner_freeform.rs:Side::at signature of scx-planar
 crates/engine/src/cmd/sketch_modify.rs:ArcAim::points signature of scx-algo/src/cdt.rs:Triangulation::points
 crates/engine/src/drawing_view_flat.rs:Turn::apply signature of scx-surface/src/edit.rs:UvMap::apply
 crates/feature-cam/src/rolling_circle.rs:distance signature of scx-planar/src/control_spline.rs:distance
+crates/feature-cam/src/rolling_circle.rs:squared signature of scx-planar/src/rolling_circle.rs:squared; scx's port of this function (PF5074, new in e8b0f67656, private there); the app's own until it moves over: APP-17
 crates/feature-cell-grid/src/exact.rs:Edge::end signature of scx-profile/src/seg.rs:Bezier::end
 crates/feature-cell-grid/src/exact.rs:Edge::start signature of scx-profile/src/seg.rs:Bezier::start
 crates/feature-cell-grid/src/exact.rs:perp signature of scx-surface/src/blend/exact.rs:perp
@@ -104,6 +108,7 @@ crates/feature-sheet-metal/src/ops.rs:Rigid2::point signature of scx-num/src/mot
 crates/feature-sheet-metal/src/ops.rs:Rigid2::vector signature of scx-num/src/motion2.rs:Rigid2::vector
 crates/feature-sheet-metal/src/ops.rs:Rigid3::point signature of scx-interchange/src/decode.rs:Frame::point
 crates/feature-weld/src/edge_place.rs:dot signature of scx-nurbs/src/conic.rs:dot
+crates/feature-weld/src/run.rs:gap_probe signature of scx-algo/src/geom/chain.rs:gap_probe; scx's port of this function (PF5072, new in e8b0f67656); the app's own until it moves over: APP-17
 crates/feature-weld/src/symbol_place.rs:length signature of scx-num/src/line.rs:length
 crates/feature-weld/src/up_to.rs:cross signature of scx-nurbs/src/lines.rs:cross
 crates/feature-weld/src/up_to.rs:dot signature of scx-nurbs/src/conic.rs:dot
@@ -160,7 +165,13 @@ crates/kernel-probe/src/lib.rs:unit signature of scx-num/src/affine_fit.rs:unit
 crates/math/src/aabb2.rs:Aabb2::contains signature of scx-surface/src/procedural/offset.rs:WholeBox::contains
 crates/math/src/aabb2.rs:Aabb2::size signature of scx-num/src/extent2d.rs:Extent2d::size
 crates/math/src/chord_step.rs:finite signature of scx-algo/src/geom/align_321.rs:finite
+crates/math/src/circle_points.rs:line_ends signature of scx-planar/src/circle_points.rs:line_ends; scx's port of this function (PF5074, new in e8b0f67656); the app's own until it moves over: APP-17
+crates/math/src/circle_points.rs:spread_three signature of scx-planar/src/circle_points.rs:spread_three; scx's port of this function (PF5074, new in e8b0f67656); the app's own until it moves over: APP-17
 crates/math/src/ellipse_distance.rs:Ellipse::at signature of scx-nurbs/src/proportion.rs:Polygon::at
+crates/math/src/loop_lines.rs:facing signature of scx-planar/src/loop_lines.rs:facing; scx's port of this function (PF5080 part 1, APP-15, new in e8b0f67656); the app's own until it moves over: APP-17
+crates/math/src/loop_lines.rs:foot signature of scx-planar/src/loop_lines.rs:foot; scx's port of this function (PF5080 part 1, APP-15, new in e8b0f67656); the app's own until it moves over: APP-17
+crates/math/src/loop_lines.rs:parallel signature of scx-planar/src/loop_lines.rs:parallel; scx's port of this function (PF5080 part 1, APP-15, new in e8b0f67656); the app's own until it moves over: APP-17
+crates/math/src/loop_lines.rs:same_way signature of scx-planar/src/loop_lines.rs:same_way; scx's port of this function (PF5080 part 1, APP-15, new in e8b0f67656); the app's own until it moves over: APP-17
 crates/math/src/placement3.rs:cross signature of scx-nurbs/src/lines.rs:cross
 crates/math/src/placement3.rs:dot signature of scx-nurbs/src/conic.rs:dot
 crates/math/src/planar.rs:Box2::size signature of scx-num/src/extent2d.rs:Extent2d::size
@@ -168,6 +179,7 @@ crates/math/src/plane.rs:Plane::height signature of scx-algo/src/geom/cylinder_c
 crates/math/src/plane.rs:Plane::normal signature of scx-nurbs-surface/src/collapse.rs:PoleNormalRead::normal
 crates/math/src/plane.rs:Plane::to_local signature of scx-planar/src/wire3d.rs:Plane3::to_local
 crates/math/src/plane.rs:Plane::to_world signature of scx-planar/src/wire3d.rs:Plane3::to_world
+crates/math/src/plane_geom.rs:FlatOutline::anchor signature of scx-algo/src/geom/flat_face.rs:FlatOutline::anchor; scx's port of this function (PF5069, new in e8b0f67656); the app's own until it moves over: APP-17
 crates/math/src/profile.rs:Loop2::contains signature of scx-surface/src/procedural/offset.rs:WholeBox::contains
 crates/math/src/profile.rs:PreparedRegion2::contains signature of scx-surface/src/procedural/offset.rs:WholeBox::contains
 crates/math/src/profile.rs:Region2::contains signature of scx-surface/src/procedural/offset.rs:WholeBox::contains
@@ -181,13 +193,28 @@ crates/math/src/profile.rs:Similarity2::apply signature of scx-surface/src/edit.
 crates/math/src/rigid.rs:Rigid2::point signature of scx-num/src/motion2.rs:Rigid2::point
 crates/math/src/rigid.rs:Rigid2::vector signature of scx-num/src/motion2.rs:Rigid2::vector
 crates/math/src/rigid.rs:Rigid3::point signature of scx-interchange/src/decode.rs:Frame::point
+crates/math/src/sketch.rs:apart_along signature of scx-planar/src/sketch_geom.rs:apart_along; scx's port of this function (PF5069, new in e8b0f67656); the app's own until it moves over: APP-17
+crates/math/src/sketch.rs:corner_at_width signature of scx-planar/src/sketch_geom.rs:corner_at_width; scx's port of this function (PF5069, new in e8b0f67656); the app's own until it moves over: APP-17
 crates/math/src/sketch.rs:cross3 signature of scx-nurbs-surface/src/coincide.rs:cross3
+crates/math/src/sketch.rs:end_passed signature of scx-planar/src/sketch_geom.rs:end_passed; scx's port of this function (PF5069, new in e8b0f67656); the app's own until it moves over: APP-17
+crates/math/src/sketch.rs:far_side_along signature of scx-planar/src/sketch_geom.rs:far_side_along; scx's port of this function (PF5069, new in e8b0f67656); the app's own until it moves over: APP-17
+crates/math/src/sketch.rs:on_far_half signature of scx-planar/src/sketch_geom.rs:on_far_half; scx's port of this function (PF5069, new in e8b0f67656, private there); the app's own until it moves over: APP-17
 crates/math/src/sketch.rs:perp signature of scx-surface/src/blend/exact.rs:perp
+crates/math/src/sketch.rs:runs_along signature of scx-planar/src/sketch_geom.rs:runs_along; scx's port of this function (PF5069, new in e8b0f67656); the app's own until it moves over: APP-17
+crates/math/src/sketch.rs:slid_along signature of scx-planar/src/sketch_geom.rs:slid_along; scx's port of this function (PF5069, new in e8b0f67656); the app's own until it moves over: APP-17
+crates/math/src/sketch.rs:width_across signature of scx-planar/src/sketch_geom.rs:width_across; scx's port of this function (PF5069, new in e8b0f67656); the app's own until it moves over: APP-17
 crates/math/src/symmetry.rs:MirrorPlane::height signature of scx-algo/src/geom/cylinder_circle.rs:Cylinder::height
 crates/math/src/symmetry.rs:MirrorPlane::reflect signature of scx-nurbs-surface/src/matching.rs:Mirror::reflect
 crates/math/src/vec.rs:Vec2::normalized signature of scx-num/src/vector2d.rs:Vec2::normalized
+crates/math/src/vec.rs:Vec3::any_perp signature of scx-num/src/vector3d.rs:Vec3::any_perp; scx's port of this function (PF5073, new in e8b0f67656); the app's own until it moves over: APP-17
 crates/math/src/vec.rs:Vec3::distance signature of scx-surface/src/blend/exact.rs:SpindleRound::distance
 crates/math/src/vec.rs:Vec3::normalized signature of scx-num/src/vector3d.rs:Vec3::normalized
+crates/math/src/vec.rs:nearest_on_polylines signature of scx-algo/src/geom/paper_line.rs:nearest_on_polylines; scx's port of this function (PF5073, new in e8b0f67656); the app's own until it moves over: APP-17
+crates/math/src/vec.rs:off_unrolled_chord signature of scx-algo/src/geom/paper_line.rs:off_unrolled_chord; scx's port of this function (PF5073, new in e8b0f67656); the app's own until it moves over: APP-17
+crates/math/src/vec.rs:polyline_outside_rect signature of scx-algo/src/geom/paper_line.rs:polyline_outside_rect; scx's port of this function (PF5073, new in e8b0f67656); the app's own until it moves over: APP-17
+crates/math/src/vec.rs:reach_from_middle signature of scx-algo/src/geom/paper_line.rs:reach_from_middle; scx's port of this function (PF5073, new in e8b0f67656); the app's own until it moves over: APP-17
+crates/math/src/vec.rs:reading_way signature of scx-algo/src/geom/paper_line.rs:reading_way; scx's port of this function (PF5073, new in e8b0f67656); the app's own until it moves over: APP-17
+crates/math/src/vec.rs:span_through signature of scx-algo/src/geom/paper_line.rs:span_through; scx's port of this function (PF5073, new in e8b0f67656); the app's own until it moves over: APP-17
 crates/math/src/vector.rs:cross signature of scx-nurbs/src/lines.rs:cross
 crates/math/src/vector.rs:dot signature of scx-nurbs/src/conic.rs:dot
 crates/math/src/vector.rs:length signature of scx-num/src/line.rs:length
@@ -199,6 +226,7 @@ crates/render/src/job/denoise.rs:dot signature of scx-nurbs/src/conic.rs:dot
 crates/render/src/job/lighting.rs:Sun::direction signature of scx-curve/src/line.rs:Line::direction
 crates/render/src/job/looks.rs:LookLayer::apply signature of scx-num/src/math.rs:Affine::apply
 crates/render/src/job/looks.rs:LookStack::apply signature of scx-num/src/math.rs:Affine::apply
+crates/render/src/optical_boundary.rs:key signature of scx-algo/src/geom/loop_flatten.rs:Places::key; scx's port of this function (PF5074, new in e8b0f67656, private there); the app's own until it moves over: APP-17
 crates/render/src/raytrace/mod.rs:Triangle::centroid signature of scx-algo/src/point_set.rs:PointSet::centroid
 crates/render/src/raytrace/mod.rs:bounded signature of scx-forms-model/src/cage/projection.rs:bounded
 crates/render/src/raytrace/mod.rs:unit signature of scx-num/src/affine_fit.rs:unit
@@ -238,4 +266,5 @@ crates/ui-kit/src/view_compass.rs:dot signature of scx-nurbs/src/conic.rs:dot
 crates/viewport-gpu/src/environment.rs:cross signature of scx-nurbs/src/lines.rs:cross
 crates/viewport-gpu/src/environment.rs:dot signature of scx-nurbs/src/conic.rs:dot
 crates/viewport-gpu/src/view/motions.rs:Motions::range signature of scx-nurbs-surface/src/seconds.rs:Form::range
+crates/viewport/src/vec.rs:Vec3::any_perp signature of scx-num/src/vector3d.rs:Vec3::any_perp; scx's port of this function (PF5073, new in e8b0f67656); the app's own until it moves over: APP-17
 crates/viewport/src/vec.rs:Vec3::normalized signature of scx-num/src/vector3d.rs:Vec3::normalized
