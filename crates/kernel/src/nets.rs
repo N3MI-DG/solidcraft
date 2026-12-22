@@ -322,6 +322,7 @@ fn unsupported(u: NetUnsupported) -> NetRefused {
     match u {
         NetUnsupported::Holes(_) | NetUnsupported::Trimmed { .. } => NetRefused::Trimmed,
         NetUnsupported::NotNurbs(_) => NetRefused::NotSpline { kind: "analytic" },
+        NetUnsupported::Periodic { .. } => NetRefused::Periodic,
         _ => NetRefused::Unclamped,
     }
 }
@@ -752,16 +753,300 @@ impl NetEditRefused {
 /// within `limits.tolerance` of its old surface by a certified bound, the faces not edited on their
 /// own surfaces.
 ///
+/// The surface-to-surface work is scx's (`scx_local::edit_faces`, scx PF4576): every edge of a named
+/// face comes out free, a seam, inner, followed or held ([`EdgeEdit`]), and the body keeps its
+/// faces, edges and vertices with their numbers. Under [`Continuity::Keep`] an edge's order is judged
+/// at the interface's default tolerances ([`crate::ContinuityTolerances`]), as the seam check judges
+/// it. A face takes a rebuild only where it is on a B-spline surface of its own, whole and clamped,
+/// as [`face_net`] reads it: scx would also refit the spline form of a plane or a cylinder, which this
+/// interface refuses by its kind.
+///
 /// # Errors
-/// Unported: scx moves and rebuilds one face's net (`scx_local::move_face_net`,
-/// `scx_local::rebuild_face`) but the adapter does not yet make main's edit (spans refitted within
-/// a certified bound, each edge taken, held or shared, continuity kept), so every edit is refused
-/// as [`NetEditRefused::Failed`] naming the gap.
+/// [`NetEditRefused`], nothing changed.
 pub fn edit_nets(body: &crate::Body, edits: &[FaceEdit], limits: &EditLimits) -> Result<(crate::Body, NetEdited), NetEditRefused> {
-    let _ = (body, edits, limits);
-    Err(NetEditRefused::Failed(
-        crate::scx::gaps::unported(crate::scx::gaps::Gap::Offsets, "control net edit: a face's net refitted within a certified bound").to_string(),
-    ))
+    if let Some(why) = argument_problem(edits, limits) {
+        return Err(NetEditRefused::Argument(why));
+    }
+    let mut asked = Vec::with_capacity(edits.len());
+    let mut target = None;
+    for e in edits {
+        let (held, id) = field_target(body, e.face)?;
+        let net = read_face(body, e.face, |brep, id| scx_local::surface_net(brep, id, scx_local::REBUILD_MAX_SAMPLES))
+            .map_err(|why| NetEditRefused::Net { face: e.face, why })?;
+        if let Some(why) = net.edit_refusal() {
+            return Err(NetEditRefused::Net { face: e.face, why: unsupported(why) });
+        }
+        let NetEdit::Rebuild { degree, spans } = e.edit;
+        asked.push(scx_local::FaceRebuild { face: id, degree, spans });
+        target = Some(held);
+    }
+    let Some(held) = target else { return Err(NetEditRefused::Argument(NO_FACES)) };
+    let keep = (limits.continuity == Continuity::Keep).then(|| crate::ContinuityTolerances::default().to_scx());
+    let scx_limits = scx_local::EditLimits { tolerance: limits.tolerance, keep };
+    let ids = held.ids();
+    let made = crate::scx::with_cx(|cx| scx_local::edit_faces(held.brep(), &asked, &scx_limits, cx)).map_err(|e| edit_refused(e, ids))?;
+    let report = edited(&made.report, ids)?;
+    let done = crate::scx::made(made.done.body, &made.done.changes, &[held]).map_err(|e| NetEditRefused::Failed(e.to_string()))?;
+    Ok((crate::Body::held(done).with_kernel_history(&[body]).with_color(body.color()), report))
+}
+
+/// The refusal of an edit of no face.
+const NO_FACES: &str = "no faces to edit";
+
+/// Why `edits` and `limits` are no edit whatever the body, or `None`: no face, a face named twice, a
+/// tolerance not finite and positive (scx itself takes 0).
+fn argument_problem(edits: &[FaceEdit], limits: &EditLimits) -> Option<&'static str> {
+    if edits.is_empty() {
+        return Some(NO_FACES);
+    }
+    if !(limits.tolerance.is_finite() && limits.tolerance > 0.0) {
+        return Some("a tolerance not finite and positive");
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    edits.iter().any(|e| !seen.insert(e.face)).then_some("a face picked twice")
+}
+
+/// scx's refusal of a control-net edit as the interface's, its faces and edges by their places in
+/// the body edited (`ids`).
+fn edit_refused(e: LocalError, ids: &crate::scx::Ids) -> NetEditRefused {
+    use scx_local::LocalCause;
+    use scx_num::error::ErrorKind;
+    // Cancelled, or out of the work it may take: stopped, not an answer about the faces.
+    if matches!(e.kind(), ErrorKind::Cancelled | ErrorKind::Exhausted) {
+        return NetEditRefused::Stopped(e.to_string());
+    }
+    let words = e.to_string();
+    let mapped = match e {
+        LocalError::Refused(LocalRefusal::Net(r)) => match r {
+            NetRefusal::Rebuild => Some(NetEditRefused::Argument("a degree or span count out of range")),
+            NetRefusal::TooManySamples { samples, max } => Some(NetEditRefused::TooManySamples { samples, max }),
+            NetRefusal::PastTolerance { face, bound, .. } => ids.face_index(face).map(|face| NetEditRefused::PastTolerance { face, bound }),
+            NetRefusal::SpansDiffer { edge, faces } => {
+                edge_and_faces(ids, edge, faces).map(|(edge, faces)| NetEditRefused::SpansDiffer { edge, faces })
+            }
+            NetRefusal::HeldEdge { edge, neighbour } => held_edge(ids, edge, neighbour),
+            NetRefusal::ContinuityLost { edge, before, after, angle_before_deg, angle_after_deg } => ids.edge_index(edge).map(|edge| {
+                NetEditRefused::ContinuityLost { edge, before: order(before), after: after.map(order), angle_before_deg, angle_after_deg }
+            }),
+            // No code of its own in the interface, as on main: the edit fails, saying why.
+            NetRefusal::InsideOut { .. } => Some(NetEditRefused::Failed("the rebuilt faces would turn the solid inside out".into())),
+            _ => None,
+        },
+        LocalError::Unsupported(LocalCause::Net(u)) => match u {
+            NetUnsupported::CornerHeld { edge, faces } => {
+                edge_and_faces(ids, edge, faces).map(|(edge, faces)| NetEditRefused::CornerHeld { edge, faces })
+            }
+            NetUnsupported::SideSplit { face, edge } => {
+                ids.face_index(face).zip(ids.edge_index(edge)).map(|(face, edge)| NetEditRefused::SideSplit { face, edge })
+            }
+            // The refit's boundary leaves a plane that is not edited: the same refusal as leaving
+            // a curved neighbour.
+            NetUnsupported::LeavesPlane { face, edge } => held_edge(ids, edge, face),
+            NetUnsupported::NotNurbs(f)
+            | NetUnsupported::Holes(f)
+            | NetUnsupported::Trimmed { face: f, .. }
+            | NetUnsupported::Periodic { face: f, .. }
+            | NetUnsupported::Unclamped { face: f, .. } => ids.face_index(f).map(|face| NetEditRefused::Net { face, why: unsupported(u) }),
+            NetUnsupported::Continuity { cause, .. } if cause.kind() == ErrorKind::Exhausted => Some(NetEditRefused::Stopped(words.clone())),
+            _ => None,
+        },
+        _ => None,
+    };
+    mapped.unwrap_or(NetEditRefused::Failed(words))
+}
+
+/// An edge and its two faces by their places in the body.
+fn edge_and_faces(ids: &crate::scx::Ids, edge: scx_brep::EdgeId, [a, b]: [scx_brep::FaceId; 2]) -> Option<(usize, [usize; 2])> {
+    Some((ids.edge_index(edge)?, [ids.face_index(a)?, ids.face_index(b)?]))
+}
+
+/// An edge an edited face moves off its unedited neighbour ([`NetEditRefused::HeldEdge`]).
+fn held_edge(ids: &crate::scx::Ids, edge: scx_brep::EdgeId, neighbour: scx_brep::FaceId) -> Option<NetEditRefused> {
+    Some(NetEditRefused::HeldEdge { edge: ids.edge_index(edge)?, neighbour: ids.face_index(neighbour)? })
+}
+
+/// scx's order of continuity as the interface's number.
+const fn order(o: scx_bodyq::Order) -> u8 {
+    match o {
+        scx_bodyq::Order::G0 => 0,
+        scx_bodyq::Order::G1 => 1,
+        scx_bodyq::Order::G2 => 2,
+        scx_bodyq::Order::G3 => 3,
+        scx_bodyq::Order::G4 => 4,
+    }
+}
+
+/// scx's report of an edit as the interface's, each face and edge by its place in the body edited
+/// (`ids`), which is its place in the result too.
+fn edited(r: &scx_local::EditReport, ids: &crate::scx::Ids) -> Result<NetEdited, NetEditRefused> {
+    let lost = || NetEditRefused::Failed("the edit's report names a face or an edge the body does not have".into());
+    let shape = |s: scx_local::NetShape| NetShape { degree: s.degree, count: s.count };
+    let faces =
+        r.faces.iter().map(|f| Some(FaceEdited { face: ids.face_index(f.face)?, before: shape(f.before), after: shape(f.after), bound: f.bound }));
+    let edges = r.edges.iter().map(|e| {
+        Some(EdgeEdited {
+            edge: ids.edge_index(e.edge)?,
+            kind: match e.kind {
+                scx_local::EdgeKind::Free => EdgeEdit::Free,
+                scx_local::EdgeKind::Seam => EdgeEdit::Seam,
+                scx_local::EdgeKind::Inner => EdgeEdit::Inner,
+                scx_local::EdgeKind::Followed => EdgeEdit::Followed,
+                scx_local::EdgeKind::Held => EdgeEdit::Held,
+            },
+            moved_at_most: e.moved_at_most,
+            // Not finite where a station has no normal to measure.
+            angle_after_deg: e.angle_after_deg.filter(|a| a.is_finite()),
+        })
+    });
+    Ok(NetEdited { faces: faces.collect::<Option<_>>().ok_or_else(lost)?, edges: edges.collect::<Option<_>>().ok_or_else(lost)? })
+}
+
+#[cfg(test)]
+mod rebuild_tests {
+    use super::*;
+    use solidcraft_values::Vec3;
+
+    /// A sheet cubic along x (u) and straight along y (v) from `y` to `y + 1`: the cubics with
+    /// control points at x = 0, 1, 2, 3 and heights `low` at `y`, `high` at `y + 1`. Polynomial, as a
+    /// loft's: scx reads a surface given with weights as rational, whatever they are, and holds no
+    /// boundary of a rational one.
+    fn panel(y: f64, low: [f64; 4], high: [f64; 4]) -> crate::Body {
+        use scx_nurbs::KnotVector;
+        let points: Vec<[f64; 3]> =
+            [0.0, 1.0, 2.0, 3.0].into_iter().zip(low.into_iter().zip(high)).flat_map(|(x, (a, b))| [[x, y, a], [x, y + 1.0, b]]).collect();
+        let u = KnotVector::new(3, vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]).unwrap();
+        let v = KnotVector::new(1, vec![0.0, 0.0, 1.0, 1.0]).unwrap();
+        let surface = scx_nurbs_surface::NurbsSurface::new(u, v, scx_nurbs_surface::Net::new(4, 2, points).unwrap(), None).unwrap();
+        let made = crate::scx::with_cx(|cx| scx_make::nurbs_sheet(surface, None, cx)).unwrap();
+        crate::Body::of_scx(crate::scx::ScxBody::hold(made.body))
+    }
+
+    /// Two panels stitched along the cubic at y = 1, whose heights are 0, 1, -1, 0.
+    fn two_panels() -> crate::Body {
+        let (flat, seam) = ([0.0; 4], [0.0, 1.0, -1.0, 0.0]);
+        let sewn = crate::stitch(&[&panel(0.0, flat, seam), &panel(1.0, seam, flat)], 0.0).unwrap();
+        assert_eq!((sewn.face_count(), sewn.edge_count()), (2, 7));
+        sewn
+    }
+
+    fn rebuild(face: usize, degree: [usize; 2], spans: [usize; 2]) -> FaceEdit {
+        FaceEdit { face, edit: NetEdit::Rebuild { degree, spans } }
+    }
+
+    fn limits(tolerance: f64) -> EditLimits {
+        EditLimits { tolerance, continuity: Continuity::Keep }
+    }
+
+    fn kinds(r: &NetEdited, kind: EdgeEdit) -> Vec<EdgeEdited> {
+        r.edges.iter().filter(|e| e.kind == kind).copied().collect()
+    }
+
+    /// A panel in its own space is itself: the net asked for, the bound at rounding, its four edges
+    /// free with no angle, and every face and edge traced to the one it was.
+    #[test]
+    fn a_sheet_rebuilt_in_its_own_space_is_itself() {
+        let sheet = panel(0.0, [0.0; 4], [0.0, 1.0, -1.0, 0.0]);
+        let (made, r) = edit_nets(&sheet, &[rebuild(0, [3, 1], [1, 1])], &limits(1e-6)).unwrap();
+        let own = NetShape { degree: [3, 1], count: [4, 2] };
+        assert_eq!(r.faces.len(), 1);
+        assert_eq!((r.faces[0].face, r.faces[0].before, r.faces[0].after), (0, own, own));
+        assert!(r.faces[0].bound <= 1e-12, "{r:?}");
+        let free = kinds(&r, EdgeEdit::Free);
+        assert_eq!((r.edges.len(), free.len()), (4, 4));
+        assert!(free.iter().all(|e| e.angle_after_deg.is_none()), "{r:?}");
+        assert_eq!((made.face_count(), made.edge_count()), (1, 4));
+        assert!(made.history().is_some());
+    }
+
+    /// One panel refined to two spans along the seam holds its cubic exactly (held, moved by 0); a
+    /// quadratic cannot, and leaves the other panel (held_edge). Both together share the seam
+    /// (inner), and need one span count along it (spans_differ).
+    #[test]
+    fn a_seam_is_held_shared_or_refused() {
+        let sewn = two_panels();
+        let (_, one) = edit_nets(&sewn, &[rebuild(0, [3, 1], [2, 1])], &limits(1e-6)).unwrap();
+        let held = kinds(&one, EdgeEdit::Held);
+        assert_eq!(held.len(), 1, "{one:?}");
+        let seam = held[0].edge;
+        assert_eq!(held[0].moved_at_most, 0.0);
+
+        let (_, both) = edit_nets(&sewn, &[rebuild(1, [3, 1], [1, 1]), rebuild(0, [3, 1], [1, 1])], &limits(1e-6)).unwrap();
+        assert_eq!(both.faces.iter().map(|f| f.face).collect::<Vec<_>>(), [1, 0], "in the order asked");
+        assert_eq!(kinds(&both, EdgeEdit::Inner).iter().map(|e| e.edge).collect::<Vec<_>>(), [seam]);
+
+        assert_eq!(
+            edit_nets(&sewn, &[rebuild(0, [2, 1], [1, 1])], &limits(10.0)).unwrap_err(),
+            NetEditRefused::HeldEdge { edge: seam, neighbour: 1 }
+        );
+        let differ = edit_nets(&sewn, &[rebuild(0, [3, 1], [1, 1]), rebuild(1, [3, 1], [2, 1])], &limits(1e-6)).unwrap_err();
+        assert!(matches!(differ, NetEditRefused::SpansDiffer { edge, .. } if edge == seam), "{differ:?}");
+    }
+
+    /// Two panels straight along y over one cubic are one smooth sheet. Rebuilt together to four cubic
+    /// spans each way they stand on one curve again, so the shared edge's normals agree to rounding,
+    /// and say so under either continuity.
+    #[test]
+    fn a_smooth_seam_stays_smooth_and_its_angle_is_reported() {
+        let wave = [0.0, 1.0, -1.0, 0.0];
+        let sewn = crate::stitch(&[&panel(0.0, wave, wave), &panel(1.0, wave, wave)], 0.0).unwrap();
+        let edits = [rebuild(0, [3, 3], [4, 4]), rebuild(1, [3, 3], [4, 4])];
+        for continuity in [Continuity::Keep, Continuity::G0] {
+            let (_, r) = edit_nets(&sewn, &edits, &EditLimits { tolerance: 1e-6, continuity }).unwrap();
+            let inner = kinds(&r, EdgeEdit::Inner);
+            assert_eq!(inner.len(), 1, "{r:?}");
+            let angle = inner[0].angle_after_deg.unwrap();
+            assert!((0.0..=1e-6).contains(&angle), "{continuity:?}: {angle:e}");
+        }
+    }
+
+    /// What cannot be asked is an argument; a face that takes no edit is refused by its net.
+    #[test]
+    fn arguments_and_faces_are_refused_by_their_kind() {
+        let sheet = panel(0.0, [0.0; 4], [0.0, 1.0, -1.0, 0.0]);
+        let one = [rebuild(0, [3, 1], [1, 1])];
+        let code = |edits: &[FaceEdit], tolerance: f64| edit_nets(&sheet, edits, &limits(tolerance)).unwrap_err().code();
+        assert_eq!(code(&[], 0.1), "argument");
+        assert_eq!(code(&[one[0].clone(), one[0].clone()], 0.1), "argument");
+        for t in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(code(&one, t), "argument", "{t}");
+        }
+        assert_eq!(code(&[rebuild(0, [0, 1], [1, 1])], 0.1), "argument");
+        assert_eq!(code(&[rebuild(0, [3, 3], [4000, 4000])], 0.1), "too_many_samples");
+        assert_eq!(
+            edit_nets(&sheet, &[rebuild(1, [3, 1], [1, 1])], &limits(0.1)).unwrap_err(),
+            NetEditRefused::Net { face: 1, why: NetRefused::NoFace { face: 1, faces: 1 } }
+        );
+        // The curved side is z = 3t(1 - t)(1 - 2t), at most sqrt(3)/6 = 0.2887 high, and one straight
+        // span between its ends, both at height 0, is flat.
+        match edit_nets(&sheet, &[rebuild(0, [1, 1], [1, 1])], &limits(0.1)).unwrap_err() {
+            NetEditRefused::PastTolerance { face: 0, bound } => assert!(bound >= 0.2886, "{bound}"),
+            other => panic!("{other:?}"),
+        }
+        let block = crate::box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(1.0, 2.0, 3.0)).unwrap();
+        assert_eq!(edit_nets(&block, &one, &limits(0.1)).unwrap_err(), NetEditRefused::Net { face: 0, why: NetRefused::NotSpline { kind: "plane" } });
+    }
+
+    /// Refusals the shapes above do not reach, on a box's own ids: a plane left behind reads as the
+    /// held edge it is, an order lost keeps both orders, a stopped or spent call is no answer.
+    #[test]
+    fn scx_refusals_keep_their_faces_and_edges() {
+        use scx_bodyq::Order;
+        use scx_local::LocalCause;
+        let block = crate::box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(1.0, 2.0, 3.0)).unwrap();
+        let ids = block.scx_held().unwrap().ids();
+        let (edge, a, b) = (ids.edges[7], ids.faces[2], ids.faces[5]);
+        let refused = |r: NetRefusal| edit_refused(LocalError::Refused(LocalRefusal::Net(r)), ids);
+        let unsupported = |u: NetUnsupported| edit_refused(LocalError::Unsupported(LocalCause::Net(u)), ids);
+        assert_eq!(unsupported(NetUnsupported::LeavesPlane { face: a, edge }), NetEditRefused::HeldEdge { edge: 7, neighbour: 2 });
+        assert_eq!(unsupported(NetUnsupported::CornerHeld { edge, faces: [a, b] }), NetEditRefused::CornerHeld { edge: 7, faces: [2, 5] });
+        assert_eq!(unsupported(NetUnsupported::SideSplit { face: b, edge }), NetEditRefused::SideSplit { face: 5, edge: 7 });
+        assert_eq!(
+            refused(NetRefusal::ContinuityLost { edge, before: Order::G2, after: None, angle_before_deg: 0.0, angle_after_deg: 3.0 }),
+            NetEditRefused::ContinuityLost { edge: 7, before: 2, after: None, angle_before_deg: 0.0, angle_after_deg: 3.0 }
+        );
+        assert_eq!(refused(NetRefusal::InsideOut { volume: -1.0 }).code(), "failed");
+        assert_eq!(edit_refused(LocalError::Stopped, ids).code(), "stopped");
+    }
 }
 
 #[cfg(test)]

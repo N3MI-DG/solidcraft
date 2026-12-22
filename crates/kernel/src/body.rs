@@ -3798,14 +3798,7 @@ impl Body {
         if body.edges().len() > crate::continuity::MAX_EDGES {
             return Err(KernelError::TooLarge(format!("{WHAT}: the body has more than {} edges", crate::continuity::MAX_EDGES)));
         }
-        let defaults = crate::ContinuityTolerances::default();
-        let tol = scx_bodyq::ContinuityTolerances {
-            gap: Length::from_mm(defaults.gap_mm),
-            angle: defaults.angle_deg.to_radians(),
-            curvature: defaults.curvature_per_mm,
-            curvature_rate: defaults.curvature_change_per_mm2,
-            curvature_accel: defaults.curvature_change_rate_per_mm3,
-        };
+        let tol = crate::ContinuityTolerances::default().to_scx();
         let topology = self.topology();
         let mut out = SeamExtremes { seams: Vec::new(), unmeasured: Vec::new() };
         let (mut budget, stop) = work();

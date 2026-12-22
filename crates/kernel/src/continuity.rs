@@ -79,6 +79,17 @@ impl Default for ContinuityTolerances {
 }
 
 impl ContinuityTolerances {
+    /// These tolerances as scx takes them: the angle in radians.
+    pub(crate) fn to_scx(self) -> scx_bodyq::ContinuityTolerances {
+        scx_bodyq::ContinuityTolerances {
+            gap: Length::from_mm(self.gap_mm),
+            angle: self.angle_deg.to_radians(),
+            curvature: self.curvature_per_mm,
+            curvature_rate: self.curvature_change_per_mm2,
+            curvature_accel: self.curvature_change_rate_per_mm3,
+        }
+    }
+
     /// The tolerance of each metric, in [`Metrics`] order (G0 … G4).
     fn by_order(&self) -> Metrics {
         [self.gap_mm, self.angle_deg, self.curvature_per_mm, self.curvature_change_per_mm2, self.curvature_change_rate_per_mm3]
@@ -312,13 +323,7 @@ fn measure(body: &Body, edges: &[usize], samples: usize, tolerances: ContinuityT
             }
         }
     }
-    let tol = scx_bodyq::ContinuityTolerances {
-        gap: Length::from_mm(tolerances.gap_mm),
-        angle: tolerances.angle_deg.to_radians(),
-        curvature: tolerances.curvature_per_mm,
-        curvature_rate: tolerances.curvature_change_per_mm2,
-        curvature_accel: tolerances.curvature_change_rate_per_mm3,
-    };
+    let tol = tolerances.to_scx();
     let stop = crate::scx::call_stop();
     let mut seams = Vec::new();
     let mut unmeasured = 0usize;
