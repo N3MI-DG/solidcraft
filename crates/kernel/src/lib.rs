@@ -220,6 +220,9 @@ pub mod result_versions;
 pub mod revolve_plane;
 pub mod route;
 mod sampled_display;
+mod seam_ends;
+#[cfg(test)]
+mod seam_ends_tests;
 #[cfg(test)]
 mod seam_faces_tests;
 pub mod services;
@@ -855,14 +858,19 @@ pub enum OffsetCause {
     NotManifold,
 }
 
-/// The cause `e` names for a refusal to move faces ([`OffsetCause`]): main reads it from SMLib's
-/// refusal. scx's refusals of moved faces are not sorted into these causes yet (adapter
-/// `RefusalWords`), so none: a caller passes the refusal on in the kernel's words.
+/// The cause `e` names for a refusal to move faces ([`OffsetCause`]), carried with the place the
+/// refusal names. scx's refusals of crossing loops, of a closed edge or an arc that shrinks to
+/// nothing and of a cone past its apex say it; its refusal of a gap that does not close is one
+/// for a vanished edge, a closed face and a gap too wide, so it names its face and no cause
+/// until scx tells them apart (PF7212): a caller passes that on in the kernel's words.
 #[must_use]
 pub fn offset_cause(e: &KernelError) -> Option<OffsetCause> {
-    let _ = e;
-    None
+    match e {
+        KernelError::Located(l) => l.at.cause,
+        _ => None,
+    }
 }
+
 /// What a lone constant round bigger than a face beside its edge does at that face's far edge
 /// (#30466): kernel-api's value, the Fillet feature's setting.
 pub use solidcraft_kernel_api::modelling::{ChamferCorner, FilletOverflow};
@@ -876,6 +884,7 @@ pub use stop::within_polls;
 pub use route::runtime::stop_token;
 
 pub use rigor::with_rigor;
+pub use seam_ends::{SeamEndsSetApart, seam_ends_rejoined, seam_ends_set_apart};
 
 /// `f`, with a round or chamfer it makes refused where it reaches a closed cavity, for a caller
 /// that answers the refusal with a smaller or a tapered blend, which keeps the cavity closed for

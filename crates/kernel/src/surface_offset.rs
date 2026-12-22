@@ -536,25 +536,22 @@ mod tests {
             }
             k
         }
-        let r = b.record();
-        let mut up: Vec<usize> = (0..r.faces.len()).collect();
+        let mut up: Vec<usize> = (0..b.face_count()).collect();
         let mut sound = true;
         let mut free = 0;
-        for e in &r.edges {
-            match e.uses.as_slice() {
+        for e in 0..b.edge_count() {
+            match crate::surfaces::use_faces(b, e)[..] {
                 [_] => free += 1,
                 [u, v] => {
-                    let (a, z) = (root(&up, u.face as usize), root(&up, v.face as usize));
+                    let (a, z) = (root(&up, u), root(&up, v));
                     up[a.max(z)] = a.min(z);
                 }
                 _ => sound = false,
             }
         }
-        for s in &r.shells {
-            let solidcore_record::brep::Shell::Faces { faces, .. } = s else { continue };
-            let first = root(&up, faces[0].face as usize);
-            sound &= faces.iter().all(|f| root(&up, f.face as usize) == first);
-        }
+        // As many groups joined through edges as shells: no shell holds two groups.
+        let groups = (0..up.len()).filter(|&f| root(&up, f) == f).count();
+        sound &= groups == b.shell_count();
         (sound, free)
     }
 
@@ -577,7 +574,11 @@ mod tests {
         }
         let (joined, notes) = offset_surface_with(&l, &[0, 1], -20.7107, 0.01, OffsetCorners::Extended).unwrap();
         let apart = offset_surface(&l, &[0, 1], -20.7107, 0.01).unwrap();
-        assert_eq!(format!("{:?}", joined.record()), format!("{:?}", apart.record()));
+        // Test change (c28): main compares the two records' text; the port has none, so the
+        // topology and every vertex are compared.
+        assert_eq!(joined.topology(), apart.topology());
+        let corners = |b: &Body| (0..b.vertex_count()).map(|v| b.vertex_point(v)).collect::<Vec<_>>();
+        assert_eq!(corners(&joined), corners(&apart));
         assert_eq!(notes.len(), 1, "{notes:?}");
     }
 
@@ -642,7 +643,7 @@ mod tests {
     /// own offset: 10 · (20 + 4π + 15 + 2π + 4) = 10 · (39 + 6π), radii 4.
     #[test]
     fn a_smooth_sheet_whose_offset_meets_itself_is_not_welded() {
-        use solidcore_record::{Plane, Seg2, Vec2};
+        use solidcraft_values::{Plane, Seg2, Vec2};
         use std::f64::consts::{FRAC_PI_2, PI};
         let plane = Plane { origin: Vec3::ZERO, x: Vec3::X, y: Vec3::Y };
         let segs = vec![
@@ -677,7 +678,7 @@ mod tests {
     /// π²ρ(15 − 2ρ/π). One shell, the two end circles free.
     #[test]
     fn faces_closed_on_their_seams_and_sharing_a_circle_stay_sewn() {
-        use solidcore_record::{Plane, Seg2, Vec2};
+        use solidcraft_values::{Plane, Seg2, Vec2};
         use std::f64::consts::{FRAC_PI_2, PI, TAU};
         let plane = Plane { origin: Vec3::ZERO, x: Vec3::X, y: Vec3::Z };
         let segs = vec![

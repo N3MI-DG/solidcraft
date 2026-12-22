@@ -77,11 +77,15 @@ pub struct Placed {
     pub at: FailureLocation,
     /// The body its edge and face are on.
     pub body: Option<crate::Body>,
+    /// Why the faces there could not be moved, where the kernel's refusal says so
+    /// ([`crate::offset_cause`]). Kept with the place: a cause is always some face's or edge's.
+    pub cause: Option<crate::OffsetCause>,
 }
 
 impl PartialEq for Placed {
     fn eq(&self, other: &Placed) -> bool {
         self.at == other.at
+            && self.cause == other.cause
             && match (&self.body, &other.body) {
                 (Some(a), Some(b)) => a.same_shape(b),
                 (None, None) => true,
@@ -103,7 +107,7 @@ impl Placed {
     pub fn or(self, other: Placed) -> Placed {
         let mine = self.at.edge.is_some() || self.at.face.is_some();
         let body = if mine { self.body } else { other.body };
-        Placed { at: self.at.or(other.at), body }
+        Placed { at: self.at.or(other.at), body, cause: self.cause.or(other.cause) }
     }
 
     /// The location, with the edge's line and the face's boundary lines sampled from the body's
@@ -148,13 +152,13 @@ impl From<Site> for Placed {
             more: Vec::new(),
         };
         let body = site.body.filter(|_| at.edge.is_some() || at.face.is_some());
-        Placed { at, body }
+        Placed { at, body, cause: None }
     }
 }
 
 impl From<FailureLocation> for Placed {
     fn from(at: FailureLocation) -> Placed {
-        Placed { at, body: None }
+        Placed { at, body: None, cause: None }
     }
 }
 

@@ -755,7 +755,7 @@ fn half(input: &Traced, plane: &Plane, positive: bool) -> Result<Option<Traced>>
 /// its check is that or the kernel's draft about the parting plane failing, so both are named.
 fn refusal(e: kernel::KernelError, method: PartingMethod, which: &str, kept: &str, angle: f64) -> DocError {
     use kernel::OffsetCause as Cause;
-    // The kernel's cause, where it names one; any other refusal is passed on as it is.
+    // Any refusal without a cause is passed on as it is.
     let Some(cause) = kernel::offset_cause(&e) else {
         return DocError::Kernel(e);
     };
@@ -1159,6 +1159,48 @@ mod tests {
         match landed(c) {
             Err(DocError::Kernel(e)) => assert_eq!(kernel::failure::code_for(&e), Some(code)),
             other => panic!("{other:?}"),
+        }
+    }
+
+    /// Each kernel cause a draft of one side is refused with reads as its advice, by method: the
+    /// typed cause (`OffsetCause`, as the kernel-api maps it), never the words. A refusal with no
+    /// cause, or a cause a method has no advice for, is passed on as the kernel's.
+    #[test]
+    fn each_kernel_cause_reads_as_its_method_s_advice() {
+        use kernel::OffsetCause as Cause;
+        // Test change (c28): main makes the SMLib refusal the cause is read from; here the cause
+        // comes with the place the error carries. What each cause reads as is main's, unchanged.
+        let refused = |cause| {
+            let at = kernel::FailureLocation { face: Some(Default::default()), ..Default::default() };
+            kernel::KernelError::Failed("draft: refused".into()).at(kernel::failure::location::Placed { at, body: None, cause })
+        };
+        let refusal = |cause, method, kept: &str| super::refusal(refused(cause), method, "Part", kept, 3f64.to_radians());
+        let says = |cause, method, kept: &str| match refusal(Some(cause), method, kept) {
+            DocError::Invalid(words) => words,
+            other => panic!("{cause:?} {method:?}: {other:?}"),
+        };
+        for closes in [Cause::FaceCloses, Cause::EdgeVanishes] {
+            assert!(says(closes, PartingMethod::Shrink, "").contains("with Shrink: a wall narrows to nothing"));
+            assert!(says(closes, PartingMethod::Enlarge, "F4:side").contains("past a face kept with its taper beside it (F4:side)"));
+            assert!(says(closes, PartingMethod::Enlarge, "").contains("can't close the drafted walls"));
+        }
+        assert!(says(Cause::FailsCheck, PartingMethod::Shrink, "").contains("either a wall narrows to nothing"));
+        for gap in [Cause::LoopGap, Cause::NotManifold] {
+            assert!(says(gap, PartingMethod::Enlarge, "").contains("can't close the drafted walls"));
+        }
+        assert!(says(Cause::LoopsCross, PartingMethod::Enlarge, "").contains("Part at 3° with Enlarge: enlarged walls would run into each other"));
+        // no advice for these: the kernel's own error, unchanged
+        for (cause, method) in [
+            (Some(Cause::FailsCheck), PartingMethod::Enlarge),
+            (Some(Cause::LoopGap), PartingMethod::Shrink),
+            (Some(Cause::NotManifold), PartingMethod::Shrink),
+            (Some(Cause::LoopsCross), PartingMethod::Shrink),
+            (None, PartingMethod::Enlarge),
+        ] {
+            assert!(
+                matches!(refusal(cause, method, ""), DocError::Kernel(e) if e == refused(cause)),
+                "{cause:?} {method:?}"
+            );
         }
     }
 }

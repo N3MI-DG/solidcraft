@@ -19,7 +19,7 @@ pub(crate) fn of_kernel(doc: &Document, mb: &ModelBody, e: KernelError, head: Re
     let face = place.as_ref().and_then(|at| at.face.as_ref()?.index);
     let Some(face) = face.filter(|&f| f < mb.body.face_count()) else { return DocError::Kernel(e) };
     let names = crate::naming::face_names(mb);
-    let name = names.get(face).cloned().unwrap_or_else(|| format!("face {face}"));
+    let name = names.get(face).cloned().unwrap_or_else(|| format!("face {}", solidcraft_values::numbering::shown(face)));
     let feature = made_by(doc, &name);
     // The refusal's code, read before the facts below: `code_for` reads the thread's last
     // translated failure, which another kernel call can replace.

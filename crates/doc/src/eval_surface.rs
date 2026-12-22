@@ -1132,6 +1132,9 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             measured_spacing,
         } => {
             // How its sections are spaced (#33625): a loft saved before keeps the spacing it had.
+            // Whether the loft asks for the spacing of before #33625. It has no effect on scx, which has
+            // the newer spacing only and by ruling gets no second one (behaviour decision 115): an old
+            // loft built again takes the new shape, and only its saved body keeps the old one.
             let homogeneous_spacing = !*measured_spacing;
             use kernel::Continuity::{G0, G1};
             let in_space = sections.iter().any(|s| section_in_space(st, s));

@@ -708,6 +708,43 @@ mod tests {
             let refused = delete_faces(&plate, &[f]).unwrap_err().to_string();
             assert!(refused.contains(&format!("the gap left by face {} cannot close", f + 1)), "{refused}");
         }
+
+        // A selection that leaves an unpicked face with no edges names that face in words (its
+        // kind, the way it faces and a point on it) and says what to pick instead, not only
+        // `face 0 would lose its boundary` (#34320).
+        let point_after = |msg: &str, key: &str| -> Vec<f64> {
+            let at = msg.find(key).map(|i| i + key.len()).unwrap_or(msg.len());
+            let inner = msg.get(at..).and_then(|rest| rest.split(')').next()).unwrap_or("");
+            inner.split(", ").filter_map(|v| v.parse().ok()).collect()
+        };
+        let cube = box_solid(Vec3::ZERO, Vec3::new(20.0, 20.0, 20.0)).unwrap();
+        let sides: Vec<usize> = [
+            faces_where(&cube, |p| p.x.abs() < 1e-9),
+            faces_where(&cube, |p| (p.x - 20.0).abs() < 1e-9),
+            faces_where(&cube, |p| p.y.abs() < 1e-9),
+            faces_where(&cube, |p| (p.y - 20.0).abs() < 1e-9),
+        ]
+        .concat();
+        assert_eq!(sides.len(), 4);
+        let why = delete_faces(&cube, &sides).unwrap_err().to_string();
+        assert!(!why.contains("lose its boundary"), "{why}");
+        assert!(why.contains("would be left with no edges") && why.contains("they are not"), "{why}");
+        assert!(why.contains("Add those faces to the selection") && why.contains("delete the whole body"), "{why}");
+        let top = point_after(&why, "the flat face facing +Z (up) at (");
+        let bottom = point_after(&why, "the flat face facing -Z (down) at (");
+        assert!(top.len() == 3 && top[2] == 20.0 && (0.0..=20.0).contains(&top[0]) && (0.0..=20.0).contains(&top[1]), "{why}");
+        assert!(bottom.len() == 3 && bottom[2] == 0.0, "{why}");
+        // A cylinder's round side alone strands both its ends.
+        let can = cylinder(Vec3::ZERO, Vec3::Z, 10.0, 10.0).unwrap();
+        let ends = [faces_where(&can, |p| p.z.abs() < 1e-9), faces_where(&can, |p| (p.z - 10.0).abs() < 1e-9)].concat();
+        let wall: Vec<usize> = (0..can.face_count()).filter(|f| !ends.contains(f)).collect();
+        assert_eq!(wall.len(), 1);
+        let why = delete_faces(&can, &wall).unwrap_err().to_string();
+        assert!(why.contains("would be left with no edges") && why.contains("Add those faces to the selection"), "{why}");
+        let top = point_after(&why, "the flat face facing +Z (up) at (");
+        let bottom = point_after(&why, "the flat face facing -Z (down) at (");
+        assert!(top.len() == 3 && top[2] == 10.0, "{why}");
+        assert!(bottom.len() == 3 && bottom[2] == 0.0, "{why}");
     }
 
     #[test]

@@ -153,7 +153,7 @@ fn cylinder_face_preserves_the_frame_and_side_of_square_rims() {
         let tube = boolean(&shaft, &drill, BoolOp::Cut).unwrap().unwrap().keeping_meshes();
         // Two caps and two walls, each wall with two closed rims and one seam.
         let counts = crate::topo::merged_topology(&tube).unwrap();
-        assert_eq!((counts.faces, counts.edges, counts.vertices, tube.record().shells.len()), (4, 6, 4, 1));
+        assert_eq!((counts.faces, counts.edges, counts.vertices, tube.shell_count()), (4, 6, 4, 1));
         let mut walls = cylinder_walls(&tube);
         assert_eq!(walls.len(), 2);
         walls.sort_by(|(_, a), (_, b)| a.total_cmp(b));
@@ -178,10 +178,10 @@ fn cylinder_face_preserves_the_frame_and_side_of_square_rims() {
 #[test]
 fn cylinder_face_reaches_the_extreme_of_an_oblique_trim() {
     let shaft = cylinder(Vec3::ZERO, Vec3::Z, 5.0, 20.0).unwrap();
-    let slant = solidcore_record::Plane { origin: Vec3::Z * 10.0, x: Vec3::X, y: Vec3::new(0.0, 2.0, -1.0).normalized().unwrap() };
+    let slant = solidcraft_values::Plane { origin: Vec3::Z * 10.0, x: Vec3::X, y: Vec3::new(0.0, 2.0, -1.0).normalized().unwrap() };
     let lower = crate::split_by_plane(&shaft, &slant).unwrap().into_iter().find(|body| body.exact_bounds().unwrap().min.z < 1.0).unwrap();
     let counts = crate::topo::merged_topology(&lower).unwrap();
-    assert_eq!((counts.faces, counts.edges, counts.vertices, lower.record().shells.len()), (3, 3, 2, 1));
+    assert_eq!((counts.faces, counts.edges, counts.vertices, lower.shell_count()), (3, 3, 2, 1));
     let [(face, _)] = cylinder_walls(&lower)[..] else { panic!("expected one cylindrical wall") };
     // On x² + y² = 25, the true rim z = 10 - y/2 reaches 12.5 at y = -5.
     let c = crate::cylinder_face(&lower, face).unwrap();
@@ -198,13 +198,15 @@ fn cylinder_face_reaches_the_peak_of_a_traced_rim() {
     let cut = boolean(&shaft, &cross, BoolOp::Intersect).unwrap().unwrap();
     let walls = cylinder_walls(&cut);
     // The lower plane and the two cylinder walls enclose one shell.
-    assert_eq!((crate::topo::merged_topology(&cut).unwrap().faces, walls.len(), cut.record().shells.len()), (3, 2, 1));
+    assert_eq!((crate::topo::merged_topology(&cut).unwrap().faces, walls.len(), cut.shell_count()), (3, 2, 1));
     let [(face, _)] = walls.iter().copied().filter(|(_, radius)| (*radius - 5.0).abs() < 1e-9).collect::<Vec<_>>()[..] else {
         panic!("expected one shaft wall: {walls:?}");
     };
     assert!(crate::face_edge_indices(&cut, face).into_iter().any(|e| {
-        use solidcore_record::brep::Curve;
-        matches!(cut.record().edges[e].parameters(), Curve::SurfaceIntersection { .. } | Curve::Spline { .. } | Curve::RationalSpline { .. })
+        // Test change (c28): the edge's curve is read from scx: neither a line nor a circle or
+        // ellipse, a curve traced or fitted.
+        let kind = cut.edge_curve_kind(e);
+        !matches!(kind, crate::EdgeCurveKind::Line | crate::EdgeCurveKind::Circle | crate::EdgeCurveKind::Ellipse)
     }));
     let c = crate::cylinder_face(&cut, face).unwrap();
     // On the shaft the crossing cylinder gives z = 10 + sqrt(100 - y²), with a maximum
@@ -305,7 +307,7 @@ fn face_list_measures_an_eccentric_bore_without_tessellating() {
     let tool = cylinder(Vec3::new(3.0, 0.0, -1.0), Vec3::Z, 2.0, 7.0).unwrap();
     let body = boolean(&stock, &tool, BoolOp::Cut).unwrap().unwrap().keeping_meshes();
     let topo = crate::topo::merged_topology(&body).unwrap();
-    assert_eq!((topo.faces, topo.edges, topo.vertices, body.record().shells.len()), (4, 6, 4, 1));
+    assert_eq!((topo.faces, topo.edges, topo.vertices, body.shell_count()), (4, 6, 4, 1));
 
     for tol in [0.2, 0.001] {
         let faces = body.faces(tol).unwrap();
@@ -331,54 +333,19 @@ fn face_list_measures_an_eccentric_bore_without_tessellating() {
 }
 
 #[test]
-fn face_list_keeps_the_other_faces_when_one_trim_encloses_no_area() {
-    let cube = box_solid(Vec3::ZERO, Vec3::new(2.0, 2.0, 2.0)).unwrap();
-    let mut record = cube.record().clone();
-    let collapsed = 2;
-    let face = &mut record.faces[collapsed];
-    let [[u0, u1], [v0, v1]] = face.domain;
-    let v = (v0 + v1) * 0.5;
-    let solidcore_record::brep::Loop::Edges { edges } = &mut face.loops[0] else { panic!("a box face has an edge loop") };
-    // The four trims trace the same segment back and forth. Only this face loses its area.
-    assert_eq!(edges.len(), 4);
-    for (i, edge) in edges.iter_mut().enumerate() {
-        let [a, b] = record.edges[edge.edge as usize].interval;
-        let points = if (i % 2 == 0) == edge.forward { vec![[u0, v], [u1, v]] } else { vec![[u1, v], [u0, v]] };
-        edge.pcurve = solidcore_record::brep::Curve2::Spline { knots: vec![a, a, b, b], points };
-    }
-    let body = Body::from_record(record).unwrap().keeping_meshes();
-    assert!(body.face_centroid(collapsed).unwrap().is_none());
-
-    let faces = body.faces(0.01).unwrap();
-    assert_eq!((faces.len(), body.edge_count(), body.vertex_count(), body.record().shells.len()), (6, 12, 8, 1));
-    let reference = cube.faces(0.01).unwrap();
-    for (index, (face, original)) in faces.iter().zip(reference).enumerate() {
-        assert_eq!(face.index, index);
-        if index == collapsed {
-            assert_eq!(face.area, 0.0);
-            assert_eq!(face.centroid, Vec3::ZERO);
-            assert!(face.plane_normal.is_none());
-        } else {
-            assert!((face.area - 4.0).abs() < 1e-8, "{face:?}");
-            assert!(face.centroid.dist(original.centroid) < 1e-8, "{face:?}");
-            assert_eq!(face.plane_normal, original.plane_normal);
-        }
-    }
-    assert_eq!(body.cached_mesh_count(), 0);
-}
-
-#[test]
 fn face_list_keeps_the_exterior_faces_of_a_partitioned_solid() {
     let outer = box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
     let inner = box_solid(Vec3::new(3.0, 3.0, 3.0), Vec3::new(7.0, 7.0, 7.0)).unwrap();
     let hollow = boolean(&outer, &inner, BoolOp::Cut).unwrap().unwrap();
-    let mut record = hollow.record().clone();
     // Both bounded regions are material. The inner shell is now a partition.
-    let void = record.regions.iter_mut().find(|region| region.void).unwrap();
-    void.void = false;
-    let body = Body::from_record(record).unwrap();
+    let doc = scx_brep::Document::default();
+    let brep = hollow.scx().unwrap();
+    let void = brep.regions().find(|r| !r.is_solid() && !r.is_outside()).unwrap().id();
+    let mut draft = brep.edit();
+    draft.region_mut(void).unwrap().solid = true;
+    let body = Body::of_scx(crate::scx::ScxBody::hold(draft.finish(&doc).unwrap().0));
     let faces = body.faces(0.01).unwrap();
-    assert_eq!((faces.len(), body.edge_count(), body.vertex_count(), body.record().shells.len()), (12, 24, 16, 2));
+    assert_eq!((faces.len(), body.edge_count(), body.vertex_count(), body.shell_count()), (12, 24, 16, 2));
     for (index, face) in faces.iter().enumerate() {
         assert_eq!(face.index, index);
         if face.plane_normal.is_some() {

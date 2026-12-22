@@ -537,7 +537,10 @@ pub(crate) fn draft_of(b: &Body, faces: Draft<'_>, neutral: &solidcraft_values::
     // faces' new edges); with none beside them it is scx_local's draft, to the bit (PF2679).
     let done = with_cx(|cx| {
         scx_offset::draft_faces(b.scx()?, &chosen, &plane, pull, angle, cx).map_err(|e| match e {
-            OffsetError::Local(e) => draft_refused(b, e),
+            OffsetError::Local(e) => {
+                let place = moved_place(b, &chosen, &e);
+                draft_refused(b, e).at(place)
+            }
             e => refused_on(Some(b), "draft", None, e),
         })
     })?;
@@ -571,6 +574,29 @@ fn straightened(b: &Body, warnings: &[scx_brep::op::Warning], named: bool) -> Ve
             _ => None,
         })
         .collect()
+}
+
+/// Where scx's refusal `e` to move or draft faces `moved` of `b` is, and why where it says
+/// ([`crate::offset_cause`]): of several faces it names, one of those moved first.
+fn moved_place(b: &Body, moved: &[FaceId], e: &scx_local::LocalError) -> crate::failure::location::Placed {
+    use crate::OffsetCause as Cause;
+    use scx_local::{LocalError, LocalRefusal, ReplaceRefusal as R};
+    let LocalError::Refused(LocalRefusal::Replace(why)) = e else { return Default::default() };
+    let one_of = |faces: &[FaceId]| faces.iter().find(|&f| moved.contains(f)).or(faces.first()).and_then(|&f| b.face_index(f));
+    let (face, cause) = match why {
+        R::ConePastApex { face } => (b.face_index(*face), Some(Cause::FaceCloses)),
+        R::ClosesBand { faces } => (one_of(faces), Some(Cause::EdgeVanishes)),
+        R::EndsPassed { edge } => {
+            let faces = b.edge_index(*edge).map(|e| crate::surfaces::use_faces(b, e)).unwrap_or_default();
+            let moved: Vec<usize> = moved.iter().filter_map(|&f| b.face_index(f)).collect();
+            (faces.iter().find(|f| moved.contains(f)).or(faces.first()).copied(), Some(Cause::EdgeVanishes))
+        }
+        R::LoopsCross { face } | R::LoopCrossesItself { face } => (b.face_index(*face), Some(Cause::LoopsCross)),
+        R::GapDoesNotClose { faces } => (one_of(faces), None),
+        _ => (None, None),
+    };
+    let site = crate::failure::location::Site { face, body: Some(b.clone()), ..Default::default() };
+    crate::failure::location::Placed { cause: cause.filter(|_| face.is_some()), ..site.into() }
 }
 
 /// The error for scx's refusal of a draft: a refusal is the input's (`Invalid`), in the

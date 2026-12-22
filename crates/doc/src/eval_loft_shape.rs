@@ -700,6 +700,9 @@ pub fn loft_handles(doc: &Document, st: &ModelState, kind: &FeatureKind, compone
             // with holes or rails takes no end angle, and has none).
             let plain = rails.is_empty() && !holes;
             let flat: Vec<bool> = joins.iter().flatten().copied().collect();
+            // Whether the loft asks for the spacing of before #33625. It has no effect on scx, which has
+            // the newer spacing only and by ruling gets no second one (behaviour decision 115): an old
+            // loft built again takes the new shape, and only its saved body keeps the old one.
             let homogeneous_spacing = !*measured_spacing;
             let frames: EndFrames = Box::new(move |shape: &kernel::LoftShape, secs: &[(Plane, Vec<Seg2>)]| {
                 if !plain {
@@ -743,6 +746,9 @@ pub fn loft_handles(doc: &Document, st: &ModelState, kind: &FeatureKind, compone
             // The frames of the sheet as it is built, through the same sections and rails.
             let fit = super::kernel_rail_fit(*rail_fit);
             let (frame_joins, frame_rails) = (joins.clone(), rails.clone());
+            // Whether the loft asks for the spacing of before #33625. It has no effect on scx, which has
+            // the newer spacing only and by ruling gets no second one (behaviour decision 115): an old
+            // loft built again takes the new shape, and only its saved body keeps the old one.
             let homogeneous_spacing = !*measured_spacing;
             let frames: EndFrames = Box::new(move |shape: &kernel::LoftShape, secs: &[(Plane, Vec<Seg2>)]| {
                 let shape = kernel::LoftShape { homogeneous_spacing, ..shape.clone() };

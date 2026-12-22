@@ -743,3 +743,42 @@ fn a_corner_of_three_rounds_patched_g2_meets_the_rounds() {
     let b = box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
     assert!(patch_edges_report(&b, &top, &spec(Continuity::G3)).is_err());
 }
+
+/// A hole of fewer than three corners is the ring whatever its count of edges, each the rim of
+/// a saddle cut on a prism's top: a whole circle (one edge), patched G1 to the walls, and three
+/// tangent arcs meeting in one corner (a half circle and two arcs twice its radius), patched
+/// G0 and G1. Each patch seals the part: the G0 one to about the cut solid's volume. Before, the
+/// loop of three was refused for its count, and the circle (cut in four at quarters of its
+/// parameter, beside its own knots) for its equations; the circle's patch then did not sew, the
+/// stitch splitting the rim a rounding off its knot; and G1 on the three arcs missed the walls
+/// by 0.69° just past the corner, where G1 was asked at a fraction of its weight (#27981).
+#[test]
+fn a_saddle_hole_of_fewer_than_three_corners_is_patched_on_any_count_of_edges() {
+    use std::f64::consts::{FRAC_PI_3, PI};
+    let three = Loop2 {
+        segs: vec![
+            Seg2::Arc { center: Vec2::new(0.0, 0.0), radius: 10.0, start: 0.0, sweep: PI },
+            Seg2::Arc { center: Vec2::new(10.0, 0.0), radius: 20.0, start: PI, sweep: FRAC_PI_3 },
+            Seg2::Arc { center: Vec2::new(-10.0, 0.0), radius: 20.0, start: -FRAC_PI_3, sweep: FRAC_PI_3 },
+        ],
+    };
+    let side = 10.0 - 20.0 * (PI / 6.0).det_cos();
+    let walls = [Vec3::ZERO, Vec3::new(0.0, 10.0, 5.0), Vec3::new(-side, -10.0, 5.0), Vec3::new(side, -10.0, 5.0)];
+    let cases = [
+        ("a circle", Continuity::G1, saddle_cut(Loop2::circle(Vec2::ZERO, 10.0), 20.0, 30.0, 45.0, &[Vec3::ZERO, Vec3::new(10.0, 0.0, 5.0)])),
+        ("three arcs", Continuity::G0, saddle_cut(three.clone(), 30.0, 40.0, 62.0, &walls)),
+        ("three arcs", Continuity::G1, saddle_cut(three, 30.0, 40.0, 62.0, &walls)),
+    ];
+    for (name, g, (open, cut)) in cases {
+        let rim = free_edge_points(&open);
+        let (fill, r) = patch_edges_report(&open, &rim, &spec(g)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        report(name, &r);
+        check_face(name, &open, &fill);
+        assert!(r.normal_deviation_deg <= PATCH_ANGLE_TOL_DEG, "{name}");
+        let volume = measure(&stitch(&[&open, &fill], 0.0).unwrap()).unwrap().volume;
+        eprintln!("{name}: sealed {volume:.2} mm³, the cut solid {cut:.2}");
+        // G0 spans the rim about as the saddle did; G1 carries the walls up into a dome over it.
+        let held = if g == Continuity::G0 { (volume - cut).abs() <= 0.02 * cut } else { volume > cut };
+        assert!(held, "{name}: {volume} against {cut}");
+    }
+}

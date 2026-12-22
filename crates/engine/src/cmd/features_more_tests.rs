@@ -1709,6 +1709,29 @@ fn a_deboss_reaching_the_edge_of_a_cylinder_wall_cuts_its_notch() {
     assert!(s.world_state().unwrap().bodies.iter().all(|b| b.body.validity().is_empty()));
 }
 
+/// A sunk profile with a slanted side that runs past a partial wall's side line is cut where it
+/// lies on the wall. Main refuses one on a wall it holds in a NURBS form ("takes only lines along
+/// the axis or round the wall"); scx holds the wall as an exact cylinder, so there is nothing to
+/// refuse. The half cylinder of radius 20, 60 high, and the triangle from 2 mm past the side line
+/// at the bottom to 6 mm before it at the top: its slanted side crosses the side line 15 mm up, so
+/// a triangle 6 wide and 45 high lies on the wall, 135 mm², and sunk 1 mm it takes
+/// 135 (20² - 19²) / (2 * 20) = 131.625 mm³.
+#[test]
+fn a_slanted_deboss_running_past_a_partial_cylinder_wall_cuts_what_lies_on_it() {
+    let mut s = Session::default();
+    run(&mut s, "solid.cylinder", json!({"radius": 20, "height": 60, "base": [0, 0, 0], "axis": [0, 0, 1], "body_name": "A"}));
+    run(&mut s, "solid.box", json!({"length": 40, "width": 20, "height": 60, "corner": [-20, 0, 0], "operation": "intersect", "targets": ["A"]}));
+    run(&mut s, "sketch.create", json!({"plane": {"origin": [0, 20, 30], "x_dir": [-1, 0, 0], "y_dir": [0, 0, 1]}, "name": "S"}));
+    let side = 10.0 * std::f64::consts::PI;
+    run(&mut s, "sketch.line", json!({"points": [[side + 2.0, -30], [side + 2.0, 30], [side - 6.0, 30]], "closed": true}));
+    run(&mut s, "sketch.finish", json!({}));
+    let before = volume(&mut s);
+    run(&mut s, "solid.emboss", json!({"sketch": "S", "depth": 1, "mode": "deboss", "face": [0, 20, 30]}));
+    let cut = before - volume(&mut s);
+    assert!((cut - 131.625).abs() < 1e-3, "{cut}");
+    assert!(s.world_state().unwrap().bodies.iter().all(|b| b.body.validity().is_empty()));
+}
+
 #[test]
 fn emboss_on_a_face_picked_elsewhere_on_a_tangent_ring_takes_the_face_under_the_text() {
     // #22845: a slot-shaped side (two half cylinders joined by two flat sides, all tangent) is one

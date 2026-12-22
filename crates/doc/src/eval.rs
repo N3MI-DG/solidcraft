@@ -24850,6 +24850,8 @@ fn feature_tools_with_constructor(
                 let outlines: Vec<_> = secs.iter().map(|(p, r)| (*p, r.outer.clone())).collect();
                 // The centerline runs from its end nearest the first section.
                 let start = outlines.first().map(|(p, lp)| p.to_world(lp.centroid())).unwrap_or_default();
+                // The last argument has no effect on scx (behaviour decision 115): it has the newer
+                // spacing only.
                 kernel::loft_along_centerline(&outlines, &centerline_segments(doc, st, line, f.component, start)?, !*measured_spacing)?
             } else {
                 // Connectors on the outlines, and how the loft leaves its ends (#16528).
@@ -24859,6 +24861,7 @@ fn feature_tools_with_constructor(
                 let shape = kernel::LoftShape {
                     continuity: *continuity,
                     draft,
+                    // No effect on scx (behaviour decision 115): it has the newer spacing only.
                     homogeneous_spacing: !*measured_spacing,
                     ..loft_shape::kernel_shape(connectors, leave, &shaped)?
                 };
