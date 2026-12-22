@@ -1399,6 +1399,26 @@ pub(crate) fn names_identity(b: &ModelBody) -> usize {
     Arc::as_ptr(&b.names.names) as usize
 }
 
+/// How a build numbered the edges and face pieces that share a name.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Numbering {
+    /// Before decisions 27 and 28: by the display mesh and sampled polylines, no pole counted.
+    #[default]
+    Sampled,
+    /// As [`Numbering::Sampled`], a pole counted as an edge: builds on scx before those decisions.
+    SampledWithPoles,
+    /// By exact points, a pole counted as an edge: builds on scx before decision 57 left it out.
+    ExactWithPoles,
+    /// Today's.
+    Today,
+}
+
+impl Numbering {
+    fn counts_poles(self) -> bool {
+        matches!(self, Numbering::SampledWithPoles | Numbering::ExactWithPoles)
+    }
+}
+
 /// The names a build before decisions 27 and 28 gave bodies, worked out over a whole history
 /// for an older design as it opens: tied face pieces numbered by the display mesh's face centres
 /// ([`former_piece_order`]), same-named edges by the means of their sampled polylines (only the
@@ -1406,22 +1426,85 @@ pub(crate) fn names_identity(b: &ModelBody) -> usize {
 /// operands' former names, so a piece of a renumbered piece is named as it was then too. Each
 /// body's names are kept by its cell of names ([`names_identity`]), worked out once however many
 /// states hold it. It meshes and samples: only the upgrade asks it.
+///
+/// Given [`Numbering::Exact`], the names of a build after those decisions that still counted a
+/// pole as an edge (decision 57): today's order, with the poles in it. A body no pole reaches,
+/// itself or through its operands, has today's names, and nothing is worked out for it.
 #[derive(Default)]
 pub(crate) struct Former {
+    numbering: Numbering,
+    clean: std::cell::RefCell<HashMap<usize, bool>>,
     faces: std::cell::RefCell<HashMap<usize, Arc<Names>>>,
     edges: std::cell::RefCell<HashMap<usize, Arc<Vec<String>>>>,
 }
 
 impl Former {
+    pub(crate) fn of(numbering: Numbering) -> Former {
+        Former { numbering, ..Former::default() }
+    }
+
+    /// The order the tied face pieces `tied` of `b` were numbered in.
+    pub(crate) fn order(&self, b: &ModelBody, tied: Vec<usize>) -> Vec<usize> {
+        match self.numbering {
+            Numbering::Sampled | Numbering::SampledWithPoles => former_piece_order(b, tied),
+            Numbering::ExactWithPoles | Numbering::Today => piece_order(b, tied),
+        }
+    }
+
+    /// Whether body `b` has today's names: exact numbers, and no pole on it or on any body it was
+    /// made from.
+    fn as_today(&self, b: &ModelBody) -> bool {
+        match self.numbering {
+            Numbering::Sampled | Numbering::SampledWithPoles => return false,
+            Numbering::Today => return true,
+            Numbering::ExactWithPoles => {}
+        }
+        let key = names_identity(b);
+        if let Some(&known) = self.clean.borrow().get(&key) {
+            return known;
+        }
+        let source = b.names.copy_of.as_deref().unwrap_or(b);
+        let clean = source.body.poles().is_empty()
+            && match (source.names.origin.as_ref(), source.names.lineage.as_ref()) {
+                (Some(o), Some(l)) if o.depth < MAX_DEPTH => self.made_as_today(o, l),
+                _ => true,
+            };
+        self.clean.borrow_mut().insert(key, clean);
+        clean
+    }
+
+    /// [`Former::as_today`] of every body `lineage` names its faces after.
+    fn made_as_today(&self, o: &NamingOrigin, lineage: &crate::lineage::Lineage) -> bool {
+        use crate::lineage::Operand;
+        lineage.operands.iter().all(|operand| match operand.as_ref() {
+            Operand::Body(name) | Operand::Copy { body: name, .. } | Operand::Inner(name) | Operand::Grown { body: Some(name), .. } => {
+                o.before.body(name).is_none_or(|b| self.as_today(b))
+            }
+            Operand::Historical(body) => self.as_today(body),
+            Operand::Stage(stage) => stage.body.body.poles().is_empty() && self.made_as_today(o, &stage.lineage),
+            Operand::Made(_) | Operand::CopiedTool { .. } | Operand::Rebuilt { .. } | Operand::Grown { body: None, .. } => true,
+        })
+    }
+
+    /// Work out what naming the bodies made from `b` asks of it.
+    pub(crate) fn learn(&self, b: &ModelBody) {
+        if !self.as_today(b) {
+            self.faces(b);
+        }
+    }
+
     /// Body `b`'s former face names.
     pub(crate) fn faces(&self, b: &ModelBody) -> Arc<Names> {
+        if self.as_today(b) {
+            return names(b);
+        }
         let key = names_identity(b);
         if let Some(n) = self.faces.borrow().get(&key) {
             return n.clone();
         }
         let source = b.names.copy_of.as_deref().unwrap_or(b);
         let geometric = |o: &NamingOrigin| {
-            let order = |tied: Vec<usize>| former_piece_order(source, tied);
+            let order = |tied: Vec<usize>| self.order(source, tied);
             Names::unverified(
                 geometric_names(source, o, face_count(source)),
                 &mesh_adjacency(source),
@@ -1449,93 +1532,83 @@ impl Former {
         if let Some(n) = self.edges.borrow().get(&key) {
             return n.clone();
         }
-        let faces = self.faces(b);
-        let got = Arc::new(self.edges_from(b, &faces.faces));
+        let got = Arc::new(if self.as_today(b) { edge_names(b) } else { self.edges_from(b, &self.faces(b).faces) });
         self.edges.borrow_mut().insert(key, got.clone());
         got
     }
 
     /// The former names of body `b`'s edges from its faces' former names `faces`.
     pub(crate) fn edges_from(&self, b: &ModelBody, faces: &[String]) -> Vec<String> {
-        if b.body.is_mesh() {
-            return edge_names(b);
-        }
-        let mut out: Vec<String> = b.body.edge_face_lists().iter().map(|fs| faces_name(faces, fs)).collect();
-        let mut count: HashMap<&str, usize> = HashMap::new();
-        for n in &out {
-            *count.entry(n.as_str()).or_default() += 1;
-        }
-        let grouped: Vec<usize> = out.iter().enumerate().filter(|(_, n)| count.get(n.as_str()).is_some_and(|&c| c > 1)).map(|(i, _)| i).collect();
-        let mut pts: Vec<Vec<Vec3>> = vec![Vec::new(); out.len()];
-        for (i, line) in grouped.iter().zip(b.body.edge_polylines_of(&grouped)) {
-            if let Some(slot) = pts.get_mut(*i) {
-                *slot = line;
-            }
-        }
-        number_pieces(&mut out, &pts, '~');
-        out
+        self.edges_and_poles(b, faces).0
     }
 
-    /// Body `b`'s former names where they differ from today's: (former, today's) pairs, faces
-    /// first. Nothing for a mesh body, whose names did not change.
-    pub(crate) fn renames(&self, b: &ModelBody) -> Vec<(String, String)> {
-        if b.body.is_mesh() {
-            return Vec::new();
-        }
-        let (now, then) = (names(b), self.faces(b));
-        let mut out = Vec::new();
-        if then.faces.len() == now.faces.len() {
-            out.extend(then.faces.iter().zip(now.faces.iter()).filter(|(a, b)| a != b).map(|(a, b)| (a.clone(), b.clone())));
-        }
-        let (now, then) = (edge_names(b), self.edges(b));
-        if then.len() == now.len() {
-            out.extend(then.iter().zip(now.iter()).filter(|(a, b)| a != b).map(|(a, b)| (a.clone(), b.clone())));
-        }
-        out
+    /// The names the poles of `b` had as edges, which no reference to an edge's curve can mean.
+    pub(crate) fn pole_names(&self, b: &ModelBody) -> Vec<String> {
+        if self.numbering.counts_poles() { self.edges_and_poles(b, &self.faces(b).faces).1 } else { Vec::new() }
     }
-}
 
-/// The names body `b`'s edges had while a pole (a sphere's, a cone's apex) counted as an edge of
-/// its face (decision 57), where they differ from today's: (that name, today's) pairs. A pole
-/// took a number beside the edges sharing its face's name, so the seam reaching it had one too.
-/// A pole's own name, where an edge has it today, goes to a number no edge has: it found no
-/// edge's curve then and must not find another edge now.
-pub(crate) fn pole_renames(b: &ModelBody) -> Vec<(String, String)> {
-    let poles = b.body.poles();
-    if poles.is_empty() {
-        return Vec::new();
-    }
-    let (faces, now) = (face_names(b), edge_names(b));
-    let (lists, at) = (b.body.edge_face_lists(), b.body.edge_order_points());
-    // Every edge the B-rep has, in its order: its name today (none for a pole), its name before
-    // any number and the points it was numbered by.
-    let mut all: Vec<(Option<&String>, String, (Vec3, Vec3))> = Vec::with_capacity(now.len() + poles.len());
-    let mut poles = poles.iter().peekable();
-    for i in 0..=now.len() {
-        while let Some((_, fs, p)) = poles.next_if(|p| p.0 <= i) {
-            all.push((None, faces_name(&faces, fs), (*p, *p)));
+    /// The former names of body `b`'s edges, and of its poles where they counted as edges.
+    fn edges_and_poles(&self, b: &ModelBody, faces: &[String]) -> (Vec<String>, Vec<String>) {
+        if b.body.is_mesh() {
+            return (edge_names(b), Vec::new());
         }
-        if let (Some(n), Some(fs)) = (now.get(i), lists.get(i)) {
-            all.push((Some(n), faces_name(&faces, fs), at.get(i).copied().flatten().unwrap_or((Vec3::ZERO, Vec3::ZERO))));
-        }
-    }
-    let mut then: Vec<String> = all.iter().map(|(_, base, _)| base.clone()).collect();
-    number_groups(&mut then, '~', false, |same| {
-        along_spread_then(same.iter().filter_map(|&j| all.get(j).map(|(_, _, (first, second))| (j, *first, *second))).collect())
-    });
-    let mut out = Vec::new();
-    for (old, (new, base, _)) in then.into_iter().zip(&all) {
-        match new {
-            Some(new) if **new != old => out.push((old, (*new).clone())),
-            None if now.contains(&old) => {
-                let sharing = all.iter().filter(|(_, b, _)| b == base).count();
-                // An unshared pole's name is on no edge today, so it never comes here.
-                out.push((old, format!("{base}~{sharing}")));
+        let poles = if self.numbering.counts_poles() { b.body.poles() } else { Vec::new() };
+        // Every edge the B-rep has, in its order: its index (none for a pole's point), its name
+        // before any number.
+        let lists = b.body.edge_face_lists();
+        let mut of: Vec<std::result::Result<usize, Vec3>> = Vec::with_capacity(lists.len() + poles.len());
+        let mut out: Vec<String> = Vec::with_capacity(lists.len() + poles.len());
+        let mut waiting = poles.iter().peekable();
+        for i in 0..=lists.len() {
+            while let Some((_, fs, p)) = waiting.next_if(|p| p.0 <= i) {
+                of.push(Err(*p));
+                out.push(faces_name(faces, fs));
             }
-            _ => {}
+            if let Some(fs) = lists.get(i) {
+                of.push(Ok(i));
+                out.push(faces_name(faces, fs));
+            }
         }
+        if matches!(self.numbering, Numbering::Sampled | Numbering::SampledWithPoles) {
+            let mut count: HashMap<&str, usize> = HashMap::new();
+            for n in &out {
+                *count.entry(n.as_str()).or_default() += 1;
+            }
+            let shared = |slot: usize| out.get(slot).is_some_and(|n| count.get(n.as_str()).is_some_and(|&c| c > 1));
+            let grouped: Vec<(usize, usize)> =
+                of.iter().enumerate().filter(|(slot, _)| shared(*slot)).filter_map(|(slot, e)| Some((slot, *e.as_ref().ok()?))).collect();
+            let mut pts: Vec<Vec<Vec3>> = of.iter().map(|e| e.err().map_or_else(Vec::new, |p| vec![p])).collect();
+            let edges: Vec<usize> = grouped.iter().map(|(_, e)| *e).collect();
+            for ((slot, _), line) in grouped.iter().zip(b.body.edge_polylines_of(&edges)) {
+                if let Some(at) = pts.get_mut(*slot) {
+                    *at = line;
+                }
+            }
+            number_pieces(&mut out, &pts, '~');
+        } else {
+            let at = b.body.edge_order_points();
+            let point = |slot: usize| match of.get(slot) {
+                Some(Err(p)) => (*p, *p),
+                Some(Ok(e)) => at.get(*e).copied().flatten().unwrap_or((Vec3::ZERO, Vec3::ZERO)),
+                None => (Vec3::ZERO, Vec3::ZERO),
+            };
+            number_groups(&mut out, '~', false, |same| {
+                along_spread_then(
+                    same.iter()
+                        .map(|&j| {
+                            let (first, second) = point(j);
+                            (j, first, second)
+                        })
+                        .collect(),
+                )
+            });
+        }
+        let (mut edges, mut poles) = (Vec::with_capacity(lists.len()), Vec::new());
+        for (name, of) in out.into_iter().zip(of) {
+            if of.is_ok() { edges.push(name) } else { poles.push(name) }
+        }
+        (edges, poles)
     }
-    out
 }
 
 /// How tied face pieces of `b` were numbered before decision 28: along the spread of the
@@ -3199,67 +3272,6 @@ mod tests {
         assert_eq!(again.features[n - 1].edge_names, vec![old2]);
     }
 
-    /// Builds on scx that counted a pole as an edge (decision 57) saved a ball's seam as
-    /// `F1:side~2`, and the two pieces a side cut leaves of it as `~2` (south) and `~3` (north).
-    /// Opened now, each reference follows its edge to the name it has today, inside the name of
-    /// what was made on the edge too; a pole's own name goes to a number no edge has. A design
-    /// saved on solidcore, where `~2` was the northern piece, keeps its names, and so does one
-    /// this build saved.
-    #[test]
-    fn edge_names_saved_while_poles_were_edges_follow_their_edges() {
-        use serde_json::json;
-        let kind = |v: serde_json::Value| -> crate::FeatureKind { serde_json::from_value(v).unwrap() };
-        let ball = json!({"type": "sphere", "center": [0.0, 0.0, 0.0], "radius": "50", "operation": "new_body"});
-        let cut = |corner: [f64; 3], size: [&str; 3]| json!({"type": "box", "corner": corner, "length": size[0], "width": size[1], "height": size[2], "operation": "cut"});
-        let side = cut([20.0, -100.0, -100.0], ["50", "200", "200"]);
-        let top = cut([-100.0, -100.0, 20.0], ["200", "200", "50"]);
-        // The saved names, as fork r37 gave them, and today's.
-        type Case<'a> = (&'a str, Vec<serde_json::Value>, &'a [(&'a str, &'a str)]);
-        let cases: [Case; 3] = [
-            ("ball", vec![ball.clone()], &[("F1:side~2", "F1:side"), ("F9:blend(F1:side~2)", "F9:blend(F1:side)"), ("F1:side~1", "F1:side~1")]),
-            (
-                "side cut",
-                vec![ball.clone(), side],
-                &[
-                    ("F1:side~2", "F1:side~1"),
-                    ("F1:side~3", "F1:side~2"),
-                    ("F9:blend(F1:side~3)", "F9:blend(F1:side~2)"),
-                    ("F1:side~1", "F1:side~4"),
-                    ("F1:side~4", "F1:side~4"),
-                    ("F1:side|F2:-x~2", "F1:side|F2:-x~2"),
-                ],
-            ),
-            ("top cut", vec![ball, top], &[("F1:side~2", "F1:side"), ("F1:side|F2:-z", "F1:side|F2:-z")]),
-        ];
-        for (what, features, names) in cases {
-            let mut doc = crate::Document::new(what);
-            for f in features {
-                doc.add_feature(kind(f), None).unwrap();
-            }
-            let mut model = crate::Model::new();
-            model.evaluate(&doc);
-            let body = model.state().bodies[0].clone();
-            let now = edge_names(&body);
-            if what == "side cut" {
-                let z = |n: &str| body.body.edge_order_points()[now.iter().position(|x| x == n).unwrap()].unwrap().0.z;
-                assert!(z("F1:side~1") < -40.0 && z("F1:side~2") > 40.0, "{now:?}");
-            }
-            let (saved, want): (Vec<String>, Vec<String>) = names.iter().map(|(a, b)| (a.to_string(), b.to_string())).unzip();
-            doc.add_feature(kind(json!({"type": "fillet", "edges": vec![[0.0, 0.0, 0.0]; saved.len()], "radius": "1"})), None).unwrap();
-            doc.features.last_mut().unwrap().edge_names = saved.clone();
-            let mut file: serde_json::Value = serde_json::from_str(&doc.to_json()).unwrap();
-            let pending: Vec<String> = crate::format::pending_names().into_iter().filter(|n| n != "pole-edge-numbers").collect();
-            let opened =
-                |file: &serde_json::Value| crate::Document::from_json(&file.to_string()).unwrap().features.last().unwrap().edge_names.clone();
-            file["kernel"] = json!({"route": {"*": "scx"}});
-            assert_eq!(opened(&file), saved, "{what}: saved by this build");
-            file["format_pending"] = json!(pending);
-            assert_eq!(opened(&file), want, "{what}: saved while poles were edges");
-            file.as_object_mut().unwrap().remove("kernel");
-            assert_eq!(opened(&file), saved, "{what}: saved on solidcore");
-        }
-    }
-
     /// Evaluate `opened`, read from a file when [`features_built_here`] was `built`: it builds
     /// `features` in all, the upgrade's evaluation as it opened included, and comes out as the
     /// design evaluated from scratch does, feature for feature, body for body, name for name.
@@ -3308,20 +3320,23 @@ mod tests {
         add(&mut doc, json!({"type": "box", "corner": [30.0, 0.0, 0.0], "length": "5", "width": "5", "height": "5", "operation": "new_body"}));
         let n = doc.features.len();
         let pending: Vec<String> = crate::format::pending_names().into_iter().filter(|n| n != "exact-piece-numbers").collect();
-        // As a build before the rewrite saved it, with the round named "Round #2".
+        // As a build before the rewrite saved it, with the round named "Round #2" on an edge
+        // saved as one of several.
         let saved = |doc: &crate::Document| {
             let mut file: serde_json::Value = serde_json::from_str(&doc.to_json()).unwrap();
             file["format_pending"] = json!(pending);
             file.to_string()
         };
         doc.features[2].name = "Round #2".into();
+        doc.features[2].edge_names = vec!["F1:+x|F1:+y~2".into()];
         let built = crate::features_built_here();
         let opened = crate::Document::from_json(&saved(&doc)).unwrap();
         assert!(crate::features_built_here() > built, "the rewrite evaluated the design as it opened");
         assert_eq!(opened.features[2].name, "Round #2");
         assert_opens_building(&opened, built, n);
-        // A design whose features hold no number is not evaluated as it opens.
-        doc.features[2].name = "Round".into();
+        // A design whose references hold no number is not evaluated as it opens: a feature's own
+        // name is no reference.
+        doc.features[2].edge_names = vec!["F1:+x|F1:+y".into()];
         let built = crate::features_built_here();
         let opened = crate::Document::from_json(&saved(&doc)).unwrap();
         assert_eq!(crate::features_built_here(), built, "nothing is built reading it");

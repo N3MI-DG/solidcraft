@@ -4299,7 +4299,7 @@ pub(crate) fn recover_segmented_flank_face(body: &ModelBody, name: &str, pick: V
 
 /// The point of face `face` nearest `pick`, when `pick` lies on that face itself (the exact
 /// query is the kernel's [`solidcraft_kernel::Body::point_lies_on_face`]).
-fn on_face(body: &ModelBody, face: usize, pick: Vec3) -> Option<(usize, Vec3)> {
+pub(crate) fn on_face(body: &ModelBody, face: usize, pick: Vec3) -> Option<(usize, Vec3)> {
     let tolerance = (body.body.size() * 1e-3).max(1e-3);
     let point = body.body.point_lies_on_face(face, pick, tolerance).ok()??;
     Some((face, point))

@@ -904,13 +904,14 @@ pub(crate) fn decode(
     let legacy_wires = legacy_wire_spaces(&v, version);
     // What a step evaluated (rewriting numbered references) goes on to the design's first
     // evaluation, so opening it builds each feature once.
-    let evaluated = crate::UpgradeEvaluation::upgrading(|| DESIGN.upgrade(&mut v, version, applied))?;
+    let (evaluated, drawings, pick_again) = crate::UpgradeEvaluation::upgrading_drawings(drawings, || DESIGN.upgrade(&mut v, version, applied))?;
     let unit_words = solidcraft_format::take_names(&mut v, UNIT_WORD_PARAMS, "design")?.unwrap_or_default();
     let recovered = solidcraft_format::take_names(&mut v, "recovered_unit_word_params", "design")?.unwrap_or_default();
     validate_design_value(&v)?;
     let d: Document = serde_json::from_value(v).map_err(|e| DocError::Invalid(format!("design file: {e}")))?;
     let mut d = finish_decode(d, drawings, legacy_wires, &unit_words, &recovered)?;
     d.upgrade_evaluation = evaluated;
+    d.load_warnings.extend(pick_again);
     Ok(d)
 }
 

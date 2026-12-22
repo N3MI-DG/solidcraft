@@ -3237,10 +3237,20 @@ impl UpgradeEvaluation {
     /// Run `upgrade` (a design's format steps), giving what a step evaluated on the way
     /// ([`UpgradeEvaluation::hand_on`]) for the document it makes.
     pub(crate) fn upgrading(upgrade: impl FnOnce() -> crate::Result<()>) -> crate::Result<UpgradeEvaluation> {
+        Self::upgrading_drawings(Vec::new(), upgrade).map(|(evaluated, ..)| evaluated)
+    }
+
+    /// [`UpgradeEvaluation::upgrading`] with the design's `drawings`, whose references a step
+    /// brings up to date with the design's own ([`crate::former_names`]): the drawings as they
+    /// are then, and what to say of references that must be picked again.
+    pub(crate) fn upgrading_drawings(
+        drawings: Vec<crate::drawing::Drawing>,
+        upgrade: impl FnOnce() -> crate::Result<()>,
+    ) -> crate::Result<(UpgradeEvaluation, Vec<crate::drawing::Drawing>, Vec<String>)> {
         UPGRADE_EVALUATION.with(|slot| slot.borrow_mut().take());
-        let done = upgrade();
+        let done = crate::former_names::with_drawings(drawings, upgrade);
         let made = UPGRADE_EVALUATION.with(|slot| slot.borrow_mut().take());
-        done.map(|()| UpgradeEvaluation(Arc::new(std::sync::Mutex::new(made))))
+        done.map(|((), drawings, warnings)| (UpgradeEvaluation(Arc::new(std::sync::Mutex::new(made))), drawings, warnings))
     }
 
     /// Hand `model`'s results on from a format step to the document being read
