@@ -111,6 +111,7 @@ scx-cadir = { path = "../scx/crates/scx-cadir" }
 scx-cadir-model = { path = "../scx/crates/scx-cadir-model" }
 scx-deform = { path = "../scx/crates/scx-deform" }
 scx-drawing = { path = "../scx/crates/scx-drawing" }
+scx-dxf = { path = "../scx/crates/scx-dxf" }
 scx-frames = { path = "../scx/crates/scx-frames" }
 scx-hlr = { path = "../scx/crates/scx-hlr" }
 scx-iges = { path = "../scx/crates/scx-iges" }

@@ -881,6 +881,16 @@ Each entry says:
 - **Tests:** engine `cmd::unreadable_body_tests` (a record put to version 65000); cli `tests::an_unreadable_body_of_an_import_is_named_on_stderr`; ui-egui `i18n::tests::an_unreadable_saved_body_translates_with_its_name_and_reason_as_given`.
 - **Status:** branch `r39`.
 
+### 113. A DXF ARC from an angle to itself is left out of a 3D import, by name (scx PF5077)
+- **Now:** an ARC whose two angles are written the same (within 1e-9 degrees) draws nothing, and the import's reply says how many there were on the layers it read. An ARC over a whole turn, 0 to 360 say, is a circle as before.
+- **Other ARCs left out** are counted by their own reason: one with a radius not above 0 or a number out of range, and one so small, or so far from the origin, that its points are one. Where the layers asked for hold nothing else, the import fails as before, makes no sketch, and its error gives the same reasons and counts.
+- **Before (main c23c67e536):** both came in as two half arcs, a circle.
+- **Why:** the two angles say where the arc starts and ends, so equal ones leave it no length. AutoCAD draws nothing for one. The note tells the user which kind of entity went missing, in a drawing whose writer meant a circle.
+- **Cost:** a drawing written with equal angles for a circle loses that circle, where main showed it.
+- **Decided:** Brett, 2026-12-22 (the scx port's decision D101): skip and report.
+- **Tests:** engine `cmd::sketch_import::tests::arcs_land_on_their_centre_radius_and_plane` (Test change), `arcs_left_out_are_named_with_their_reason_whether_or_not_anything_is_left`; io `dxf3d::tests::an_arc_of_no_length_is_left_out_and_counted_and_a_whole_turn_is_a_circle`, `notes_of_arcs_go_with_their_layer`, `an_arc_that_draws_nothing_is_counted_by_its_reason`, `two_angles_a_turn_apart_are_not_the_same_angle`.
+- **Status:** branch `scx/PF5077-dxf-on-scx`.
+
 ### 114. Two parts too near each other to tell are listed as not checked, never as clear (scx PF6864)
 - **Before:** scx's `interference` could call such a pair touching. Refused, `interiors_disjoint` went on to a second, finer contact search (about 90 s for a pin exactly 1e-5 mm off its hole), and Interference and Clearance took an empty intersection of the pair moved to the origin for its answer.
 - **Now:** where scx refuses because what the two share is no thicker than its resolution (1e-5 mm), nothing is known of the pair. No second search is made, and an empty intersection in a moved frame does not clear it. The pair is listed under `unchecked` with scx's reason; every other pair keeps its own result.

@@ -31,7 +31,6 @@ pub mod loop_lines;
 pub mod mass;
 pub mod path;
 pub mod placed_copy;
-pub mod placement3;
 pub mod planar;
 mod plane;
 pub mod plane_geom;

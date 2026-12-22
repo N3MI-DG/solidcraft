@@ -1,7 +1,7 @@
 //! The router's DXF geometry, as `solidcraft_kernel::dxf`: what writing a DXF file asks of the
-//! kernel ([`export`]) and what reading one does ([`import`]). Both are scx-planar's
+//! kernel ([`export`]) and what reading one does ([`import`]), both scx-planar's
 //! (`scx_planar`'s path admission, exact shapes, bulges, bounds and scale transforms), in its
-//! own types.
+//! own types; and a drawing read as lines in space ([`wire`]), scx-dxf's, in SolidCraft's points.
 
 /// Writing DXF: the checks a path must pass, its exact shapes, bulges and bounds.
 pub mod export {
@@ -199,6 +199,143 @@ pub mod import {
     #[must_use]
     pub fn ellipse_support(center: Point2, major: Vec2, ratio: f64) -> EllipseSupport {
         scx_planar::ellipse_support(center, major, ratio)
+    }
+}
+
+/// Reading DXF as lines in space: an entity's object coordinate system, its arcs as three points,
+/// and the drawing's placement (`scx_dxf`'s `space`, `scx_planar::wire3d`).
+pub mod wire {
+    use scx_dxf::ArcPieces;
+    use scx_num::extent3d::Extent3d;
+    use scx_num::frame::Frame;
+    use scx_num::vector2d::{Point2, Vec2};
+    use scx_num::vector3d::Point3;
+    use scx_planar::wire3d;
+    use solidcraft_values::Vec3;
+
+    use crate::route::planar::{p3, v3, x3};
+
+    /// An arc by its start, a point on it and its end.
+    pub type ThreePoints = [Vec3; 3];
+
+    /// Why an `ARC` draws nothing.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum NoArc {
+        /// A radius or scale not above 0, a value not finite, or a point out of range.
+        BadValue,
+        /// Its two angles are written the same.
+        SameAngle,
+        /// Its angles differ, but where it lies its start, middle and end are not three points.
+        TooSmall,
+    }
+
+    fn points(arc: [Point3; 3]) -> ThreePoints {
+        arc.map(v3)
+    }
+
+    /// An `ARC` in the world.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Arc {
+        /// One arc, or two halves that meet where three points do not hold it: a whole circle, or
+        /// an arc too near one for its distance from the origin.
+        pub pieces: Vec<ThreePoints>,
+        /// The gap (mm) between its ends as written, where it was closed to a whole circle.
+        pub closed_gap: Option<f64>,
+        /// Its ends, apart in the file, are one point to a sketch at this distance from the origin.
+        pub ends_lost: bool,
+    }
+
+    /// The object coordinate system an entity is drawn in.
+    #[derive(Clone, Copy, Debug)]
+    pub struct ObjectFrame(Frame);
+
+    impl ObjectFrame {
+        /// Of an extrusion direction (groups 210, 220, 230); the world's for one that is zero or not
+        /// finite.
+        #[must_use]
+        pub fn new(extrusion: Vec3) -> Self {
+            Self(scx_dxf::object_frame(x3(extrusion)).unwrap_or(Frame::WORLD))
+        }
+
+        /// A point of the entity (z its elevation) in the world.
+        #[must_use]
+        pub fn to_world(&self, p: Vec3) -> Vec3 {
+            v3(self.0.to_world(p3(p)))
+        }
+
+        /// A `CIRCLE` as two half arcs; `None` for a value not finite or a radius not above 0.
+        #[must_use]
+        pub fn circle(&self, centre: Vec3, radius: f64) -> Option<[ThreePoints; 2]> {
+            Some(scx_dxf::circle_pieces(p3(centre), radius, &self.0)?.map(points))
+        }
+
+        /// An `ARC` from one angle to the other (degrees, each modulo a turn), `scale` the
+        /// millimetres of the sketch in one unit of the drawing.
+        ///
+        /// # Errors
+        /// [`NoArc`]: a value it cannot place, or an arc of no length.
+        pub fn arc(&self, centre: Vec3, radius: f64, degrees: [f64; 2], scale: f64) -> Result<Arc, NoArc> {
+            let pieces = scx_dxf::arc_pieces(p3(centre), radius, degrees, &self.0, scale).map_err(|e| match e {
+                scx_dxf::NoArc::BadValue => NoArc::BadValue,
+                scx_dxf::NoArc::SameAngle => NoArc::SameAngle,
+                scx_dxf::NoArc::Degenerate => NoArc::TooSmall,
+            })?;
+            Ok(match pieces {
+                ArcPieces::One(arc) => Arc { pieces: vec![points(arc)], closed_gap: None, ends_lost: false },
+                ArcPieces::Halves { halves, ends_lost } => Arc { pieces: halves.map(points).to_vec(), closed_gap: None, ends_lost },
+                ArcPieces::Whole { halves, closed } => {
+                    Arc { pieces: halves.map(points).to_vec(), closed_gap: closed.map(|c| c.gap), ends_lost: false }
+                }
+            })
+        }
+
+        /// The point halfway along the arc of a polyline's segment with this bulge; `None` for a
+        /// segment of no length or a value not finite.
+        #[must_use]
+        pub fn bulge_middle(&self, from: Vec3, to: Vec3, bulge: f64) -> Option<Vec3> {
+            scx_dxf::bulge_middle(p3(from), p3(to), bulge, &self.0).map(v3)
+        }
+    }
+
+    /// Whether three points are an arc a 3D sketch holds.
+    #[must_use]
+    pub fn is_arc([start, through, end]: ThreePoints) -> bool {
+        wire3d::arc_from_3_points(p3(start), p3(through), p3(end)).is_some()
+    }
+
+    /// The box the arc through three points fills, as its least and greatest corners; `None` where
+    /// they are no arc.
+    #[must_use]
+    pub fn arc_extent([start, through, end]: ThreePoints) -> Option<[Vec3; 2]> {
+        let e = wire3d::arc_from_3_points(p3(start), p3(through), p3(end))?.extent()?;
+        Some([v3(e.min()), v3(e.max())])
+    }
+
+    /// The box of the points, as its least and greatest corners; `None` for none.
+    #[must_use]
+    pub fn extent(points: impl IntoIterator<Item = Vec3>) -> Option<[Vec3; 2]> {
+        let e = Extent3d::hull(points.into_iter().map(p3))?;
+        Some([v3(e.min()), v3(e.max())])
+    }
+
+    /// A drawing's placement: its pivot to the origin, a turn about Z, a scale (Z too), then a move
+    /// in X and Y.
+    #[derive(Clone, Copy, Debug)]
+    pub struct Placement(scx_dxf::WirePlacement);
+
+    impl Placement {
+        /// `None` for a value not finite or a scale not above 0.
+        #[must_use]
+        pub fn new(pivot: [f64; 2], degrees: f64, scale: f64, offset: [f64; 2]) -> Option<Self> {
+            let ([px, py], [x, y]) = (pivot, offset);
+            scx_dxf::WirePlacement::new(Point2::new(px, py), degrees, scale, Vec2::new(x, y)).map(Self)
+        }
+
+        /// Where a point of the drawing goes.
+        #[must_use]
+        pub fn point(&self, p: Vec3) -> Vec3 {
+            v3(self.0.point(p3(p)))
+        }
     }
 }
 
