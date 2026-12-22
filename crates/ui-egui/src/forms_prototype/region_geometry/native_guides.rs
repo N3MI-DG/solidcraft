@@ -88,7 +88,7 @@ fn world_beziers(native: &NativeGuides, guides: &[NativeGuide], remaining: &mut 
                         if edge_index >= view.edge_count() {
                             return Err("missing intrinsic Form guide edge".into());
                         }
-                        if !face_loops.iter().flatten().any(|use_| use_.edge == edge_index) {
+                        if !face_loops.iter().flatten().any(|use_| use_.edge == Some(edge_index)) {
                             return Err("native Form rim station does not belong to its routed face".into());
                         }
                         intrinsic_edge_pieces(&view, edge_index, [*a, *b], remaining)?
