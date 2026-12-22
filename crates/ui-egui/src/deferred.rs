@@ -483,7 +483,7 @@ impl SolveApp {
             let checks = commands.clone();
             let progress = std::sync::Arc::new(solidcraft_engine::doc::progress::Progress::default());
             let watching = progress.clone();
-            let spawned = std::thread::Builder::new().name("delete check".into()).spawn(move || {
+            let spawned = solidcraft_engine::kernel::kernel_thread("delete check").spawn(move || {
                 let replies = solidcraft_engine::doc::progress::watch(watching, || ahead.replies(&checks));
                 let _ = tx.send(replies.into_iter().map(|r| r.map_err(|e| e.to_string())).collect());
             });
@@ -617,7 +617,7 @@ impl SolveApp {
         // cannot find the work already in where the command should still be computing.
         #[cfg(test)]
         let gate = self.apply_gate.clone();
-        let spawned = std::thread::Builder::new().name("history".into()).spawn(move || {
+        let spawned = solidcraft_engine::kernel::kernel_thread("history").spawn(move || {
             let cancelled = watching.clone();
             let evaluated = solidcraft_engine::doc::progress::watch(watching, || ahead.evaluate(&commands).ok());
             #[cfg(test)]

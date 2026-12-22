@@ -231,8 +231,7 @@ impl Meshing {
         let job = (world.clone(), ready.clone(), done.clone(), drawable.clone(), stop.clone(), repeated, parts.clone());
         let spawned = !browser
             && threads()
-            && std::thread::Builder::new()
-                .name("open-meshing".into())
+            && solidcraft_engine::kernel::kernel_thread("open-meshing")
                 .spawn(move || {
                     let (world, ready, done, drawable, stop, repeated, parts) = job;
                     let listed: Vec<AtomicBool> = (0..n).map(|_| AtomicBool::new(false)).collect();

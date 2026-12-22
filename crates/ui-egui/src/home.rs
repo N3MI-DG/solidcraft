@@ -392,8 +392,7 @@ pub(crate) fn remember_source(h: &mut HomeState, s: &Session, key: &str) {
         let snapshot = s.scratch();
         let source = key.to_owned();
         let (tx, rx) = std::sync::mpsc::channel();
-        if std::thread::Builder::new()
-            .name("saved-thumbnail".into())
+        if solidcraft_engine::kernel::kernel_thread("saved-thumbnail")
             .spawn(move || {
                 let img = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| remember_at(&snapshot, &source, identity))).ok().flatten();
                 let _ = tx.send((source, img, None));
@@ -567,7 +566,7 @@ fn start_jobs(h: &mut HomeState) {
     let keys = std::mem::take(&mut h.queued);
     let (tx, rx) = std::sync::mpsc::channel();
     let stop = h.stop.clone();
-    let spawned = std::thread::Builder::new().name("thumbnails".into()).spawn(move || {
+    let spawned = solidcraft_engine::kernel::kernel_thread("thumbnails").spawn(move || {
         let Some(cold) = read_then_sweep(keys, &tx, clean_old_pictures) else { return };
         for k in cold {
             if stop.is_cancelled() {
@@ -592,8 +591,7 @@ fn start_sample(h: &mut HomeState) {
     }
     let (tx, rx) = std::sync::mpsc::channel();
     let stop = h.stop.clone();
-    if std::thread::Builder::new()
-        .name("selected-sample".into())
+    if solidcraft_engine::kernel::kernel_thread("selected-sample")
         .spawn(move || {
             let made = make_watched(&format!("sample:{i}"), &stop);
             let _ = tx.send(made);

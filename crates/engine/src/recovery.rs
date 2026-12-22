@@ -840,7 +840,7 @@ impl Autosaver {
         {
             let (tx, rx) = std::sync::mpsc::channel();
             let source = snapshot.source.clone();
-            let started = std::thread::Builder::new().name("autosave".into()).spawn(move || {
+            let started = solidcraft_kernel::kernel_thread("autosave").spawn(move || {
                 // Drop the sender before waking, so even an unwind is visible to the next tick.
                 let _wake = WakeAfterWrite(Some(wake));
                 let sender = tx;

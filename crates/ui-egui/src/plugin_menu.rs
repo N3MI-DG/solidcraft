@@ -2407,7 +2407,7 @@ fn start_file_job(app: &mut SolveApp, id: u64) {
     session.plugin_limits = app.session.plugin_limits;
     let scope = dialog.source_scope.clone();
     let (tx, rx) = std::sync::mpsc::channel();
-    let started = std::thread::Builder::new().name("import-dialog".into()).spawn(move || {
+    let started = solidcraft_engine::kernel::kernel_thread("import-dialog").spawn(move || {
         let result = solidcraft_engine::io::vfs::scoped(scope, || {
             session.plugin_state.refresh_stored();
             solidcraft_engine::plugin::import_dialog(&session, &folder, &approval, &entry, &source, generation, &values)

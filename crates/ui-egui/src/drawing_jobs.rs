@@ -61,7 +61,7 @@ pub fn tick(app: &mut SolveApp) -> bool {
         let Some(job) = drawing_scene::begin(&mut app.session) else { return drawing_scene::step(&mut app.session) };
         let (tx, rx) = std::sync::mpsc::channel();
         let (view, asked) = (job.view(), web_time::Instant::now());
-        let worker = std::thread::Builder::new().name("drawing view".into()).spawn(move || {
+        let worker = solidcraft_engine::kernel::kernel_thread("drawing view").spawn(move || {
             let began = web_time::Instant::now();
             let done = job.run();
             let _ = tx.send((done, began.elapsed()));

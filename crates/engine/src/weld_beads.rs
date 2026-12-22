@@ -777,8 +777,7 @@ impl Drop for Building {
 fn start_building(shared: &Arc<Mutex<WeldBeads>>, world: &Arc<ModelState>, model: &Arc<ModelState>, stale: &[Stale]) -> bool {
     let (shared, world, model) = (shared.clone(), world.clone(), model.clone());
     let stale = stale.to_vec();
-    std::thread::Builder::new()
-        .name("weld-beads".into())
+    solidcraft_kernel::kernel_thread("weld-beads")
         .spawn(move || {
             let done = Building(shared);
             for weld in stale {
