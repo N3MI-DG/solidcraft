@@ -374,8 +374,13 @@ impl Traced {
     /// another feature made, get them when that feature used numbered names before it had roles. For a tool
     /// that is a body of its own; one joined to or cut from a body was numbered by its faces'
     /// places in the result, which its own faces don't tell.
-    pub fn with_numbered_names(mut self, feature: u64, was_numbered: impl Fn(u64) -> bool) -> Traced {
-        let numbered = |roles: &[Vec<String>]| -> Vec<Vec<String>> {
+    ///
+    /// A feature for which `numbered_first` holds keeps its place name as the face's own name, its
+    /// roles as synonyms: a standalone torus (APP-6, decision 104). Its one face was always
+    /// `face:0`, whatever the kernel's order, and the names of everything made from it since
+    /// (`F3:blend(F1:face:0#2|F2:side#2)`, `F11:inner(F1:face:0#1)`) are built from that name.
+    pub fn with_numbered_names(mut self, feature: u64, was_numbered: impl Fn(u64) -> bool, numbered_first: impl Fn(u64) -> bool) -> Traced {
+        let numbered = |roles: &[Vec<String>], first: bool| -> Vec<Vec<String>> {
             roles
                 .iter()
                 .enumerate()
@@ -383,7 +388,12 @@ impl Traced {
                     let mut names = names.clone();
                     // A face without a role stays named from geometry: never a partial guess.
                     if !names.is_empty() {
-                        names.push(format!("face:{k}"));
+                        let place = format!("face:{k}");
+                        if first {
+                            names.insert(0, place);
+                        } else {
+                            names.push(place);
+                        }
                     }
                     names
                 })
@@ -392,11 +402,14 @@ impl Traced {
         if let Some(lineage) = self.lineage.as_mut() {
             for operand in &mut lineage.operands {
                 let renamed = match operand.as_ref() {
-                    Operand::Made(roles) if was_numbered(feature) => Operand::Made(numbered(roles)),
+                    Operand::Made(roles) if was_numbered(feature) => Operand::Made(numbered(roles, numbered_first(feature))),
                     // A copy's faces were numbered as its source's, after the copy (`@F<pattern>.<k>`).
-                    Operand::CopiedTool { roles, feature, instance, source } if was_numbered(*feature) => {
-                        Operand::CopiedTool { roles: numbered(roles), feature: *feature, instance: *instance, source: source.clone() }
-                    }
+                    Operand::CopiedTool { roles, feature, instance, source } if was_numbered(*feature) => Operand::CopiedTool {
+                        roles: numbered(roles, numbered_first(*feature)),
+                        feature: *feature,
+                        instance: *instance,
+                        source: source.clone(),
+                    },
                     _ => continue,
                 };
                 *operand = Arc::new(renamed);

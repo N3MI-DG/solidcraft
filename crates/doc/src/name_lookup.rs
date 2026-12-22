@@ -2493,9 +2493,14 @@ fn numbered_sphere_faces(names: &Names, fid: u64) -> Vec<usize> {
         .zip(&names.info)
         .enumerate()
         .filter_map(|(face, (own, info))| {
-            (strip_piece(own) == side
+            // A standalone torus keeps its place name as its face's own (`F1:face:0`, decision 104):
+            // the pin split that face in two (`F1:face:0#1`, `#2`) where scx keeps it whole, so a
+            // saved piece of it is also found under its point.
+            let own = strip_piece(own);
+            let placed = numbered_face_feature(own) == Some(fid);
+            ((own == side || placed)
                 && info.synonyms.iter().any(|s| markers.contains(s))
-                && !info.synonyms.iter().any(|s| numbered_face_feature(s) == Some(fid)))
+                && (placed || !info.synonyms.iter().any(|s| numbered_face_feature(s) == Some(fid))))
             .then_some(face)
         })
         .collect()
@@ -4578,6 +4583,94 @@ mod tests {
         let hit = locate_face(&st, "F2:face:10#2", upper).unwrap();
         assert_eq!(strip_piece(&faces[hit.face]), "F2:side");
         assert!(hit.on_point && !hit.verified);
+    }
+
+    /// User case 27's body: a torus (major 10, minor 9 about z) made as a body of its own, with a
+    /// sphere r 10 at the origin joined. The two meet in two valley circles at rho 5.95 (=
+    /// (10^2 - 9^2 + 10^2) / 20), z = +-sqrt(10^2 - 5.95^2) = +-8.037257, which split the torus's face
+    /// into a lower and an upper piece. `more` are features given as JSON with their saved edge name.
+    fn case_27_body(more: &[(&str, serde_json::Value)]) -> (crate::Document, crate::Model) {
+        use crate::{Document, Model, point_expr};
+        let mut doc = Document::default();
+        let torus = FeatureKind::Torus { center: point_expr(Vec3::ZERO), major: "10".into(), minor: "9".into(), operation: Operation::NewBody };
+        doc.add_feature(torus, None).unwrap();
+        doc.add_feature(FeatureKind::Sphere { center: point_expr(Vec3::ZERO), radius: "10".into(), operation: Operation::Join }, None).unwrap();
+        for (name, kind) in more {
+            let id = doc.add_feature(serde_json::from_value(kind.clone()).unwrap(), None).unwrap();
+            doc.feature_mut(id).unwrap().edge_names = vec![(*name).to_string()];
+        }
+        let mut model = Model::new();
+        model.evaluate(&doc);
+        (doc, model)
+    }
+
+    /// A valley point at x = -5.95, y = 0, on the upper (`side` 1) or lower (-1) circle.
+    fn valley(side: f64) -> Vec3 {
+        Vec3::new(-5.95, 0., side * (100_f64 - 5.95 * 5.95).sqrt())
+    }
+
+    #[test]
+    fn a_torus_made_as_its_own_body_keeps_the_names_its_faces_were_saved_with() {
+        // APP-6 (user case 27). A torus made as a body of its own was always one face, `F1:face:0`,
+        // whatever the kernel's order, and everything made from it since is named after that name
+        // (`F3:blend(F1:face:0#2|F2:side#2)`). It keeps it as the face's own name, its role `side`
+        // as a synonym, so the names r37 saved still find their edges exactly.
+        let (_, model) = case_27_body(&[]);
+        let st = model.state();
+        let body = &st.bodies[0];
+        let mut faces: Vec<String> = naming::face_names(body).iter().cloned().collect();
+        faces.sort();
+        // scx's torus is one face, as r37 named it; the pin split it in two at its seam, and the
+        // design's names are the pin's pieces (`F1:face:0#1` below, `#2` above).
+        assert_eq!(faces, ["F1:face:0", "F2:side#1", "F2:side#2"], "the names r37 gave");
+        let edges = edge_name_index(body);
+        for (name, side, now) in [("F1:face:0#2|F2:side#2", 1., "F1:face:0|F2:side#2"), ("F1:face:0#1|F2:side#1", -1., "F1:face:0|F2:side#1")] {
+            let hit = locate_edge(body, name, valley(side)).unwrap_or_else(|e| panic!("`{name}`: {e}"));
+            assert_eq!(edges.names[hit.edge], now, "`{name}`");
+            assert!(hit.on_point && !hit.verified, "`{name}`: found under its saved point");
+        }
+        // The name decision 104 gave at first (round 38 before this) finds the same face.
+        // On the torus outside the sphere, at tube angle cos 0.6 / sin 0.8 (rho 15.4, z 7.2).
+        let p = Vec3::new(-10. - 9. * 0.6, 0., 9. * 0.8);
+        let by_place = locate_face(&st, "F1:face:0#2", p).unwrap();
+        assert_eq!(naming::face_names(body)[by_place.face], "F1:face:0");
+        assert_eq!(locate_face(&st, "F1:side", p).map(|h| h.face), Some(by_place.face), "its role finds it too");
+    }
+
+    #[test]
+    fn the_case_27_valley_blends_build_by_their_saved_names_and_a_blend_named_after_them_too() {
+        use solidcraft_kernel::measure;
+        // Case 27's Chamfer1 (1 mm, upper valley) and Fillet1 (r 2, lower valley), picked by the names
+        // r37 saved. The body is a solid of revolution: by Green's theorem over its meridian section
+        // (user-cases/case_27_torus_shell/bin/expect.py, the chamfer's distance measured along each
+        // face, D59) it is 16625.157135 mm^3 (the straight-line setback would give 16625.170493).
+        let chamfer = serde_json::json!({"type": "chamfer", "edges": [[-5.95, 0.0, valley(1.).z]], "distance": "1"});
+        let fillet = serde_json::json!({"type": "fillet", "edges": [[-5.95, 0.0, valley(-1.).z]], "radius": "2", "overflow": "keep_edges"});
+        let saved = [("F1:face:0#2|F2:side#2", chamfer), ("F1:face:0#1|F2:side#1", fillet)];
+        let (doc, model) = case_27_body(&saved);
+        for f in &doc.features[2..] {
+            let r = model.result(f.id).unwrap();
+            assert!(r.error.is_none() && r.warning.is_none(), "{}: {:?} {:?}", f.name, r.error, r.warning);
+        }
+        let st = model.state();
+        let v = measure(&st.bodies[0].body).unwrap().volume;
+        assert!((v - 16625.157135).abs() < 1e-4, "{v}");
+        // A name built from theirs, as Fillet2's are: the edge between the torus's face and the
+        // chamfer's. (The names case 27 saved for these, on the pin's pieces, `F1:face:0#2|F3:blend(
+        // F1:face:0#2|F2:side#2)`, did not resolve on r37 either; Fillet2 said "reselect it" there.)
+        let names = naming::face_names(&st.bodies[0]);
+        let blend = names.iter().find(|n| n.starts_with("F3:blend(")).unwrap_or_else(|| panic!("{names:?}"));
+        let wrapped = format!("F1:face:0|{blend}");
+        let edges = edge_name_index(&st.bodies[0]);
+        let i = edges.names.iter().position(|n| *n == wrapped).unwrap_or_else(|| panic!("{wrapped}: {:?}", edges.names));
+        let hit = locate_edge(&st.bodies[0], &wrapped, LookupEdges::of(&st.bodies[0]).middle(i).unwrap()).unwrap();
+        assert!(hit.edge == i && hit.verified && hit.on_point, "{wrapped}");
+        let round =
+            serde_json::json!({"type": "fillet", "edges": [[hit.point.x, hit.point.y, hit.point.z]], "radius": "0.5", "overflow": "keep_edges"});
+        let (doc, model) = case_27_body(&[saved[0].clone(), saved[1].clone(), (wrapped.as_str(), round)]);
+        let r = model.result(doc.features.last().unwrap().id).unwrap();
+        assert!(r.error.is_none() && r.warning.is_none(), "{:?} {:?}", r.error, r.warning);
+        assert!(measure(&model.state().bodies[0].body).unwrap().volume < v, "the round took material");
     }
 
     #[test]

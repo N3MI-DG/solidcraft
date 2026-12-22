@@ -16111,7 +16111,13 @@ fn apply_traced_with(
                 let g = if id == f.id { Some(f) } else { doc.feature(id) };
                 g.is_some_and(|g| matches!(g.kind, FeatureKind::Pipe { .. } | FeatureKind::Sphere { .. } | FeatureKind::Torus { .. }))
             };
-            let t = t.with_numbered_names(f.id, was_numbered);
+            // A standalone torus keeps `face:0` as its face's own name (decision 104): see
+            // `Traced::with_numbered_names`.
+            let torus = |id: u64| {
+                let g = if id == f.id { Some(f) } else { doc.feature(id) };
+                g.is_some_and(|g| matches!(g.kind, FeatureKind::Torus { .. }))
+            };
+            let t = t.with_numbered_names(f.id, was_numbered, torus);
             state.bodies.push(ModelBody::traced_new(name, t, f.id));
         }
         return Ok(());
