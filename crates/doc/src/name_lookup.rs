@@ -4496,7 +4496,7 @@ mod tests {
         // degrees from its outer equator (rho 9.5, z = 5 sin 120 = 4.33, above the junction circle
         // at z 4.0908; 9.5^2 + 4.33^2 = 109 > 10^2, outside the sphere), at y = 3.
         // cos 120 = -1/2, sin 120 = sqrt(3)/2.
-        let (rho, z) = (12. - 5. / 2., 5. * 3_f64.sqrt() / 2.);
+        let (rho, z) = (12_f64 - 5. / 2., 5. * 3_f64.sqrt() / 2.);
         let upper = Vec3::new((rho * rho - 9.).sqrt(), 3., z);
         let hit = locate_face(&st, "F2:face:10#2", upper).unwrap();
         assert_eq!(strip_piece(&faces[hit.face]), "F2:side");
