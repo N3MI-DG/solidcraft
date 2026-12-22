@@ -1,12 +1,16 @@
 //! A pole (a sphere's, a cone's apex) is no longer an edge (decision 57), so the edges sharing its
 //! face's name are numbered without it: a ball's seam is `F1:side`, where builds on scx that
-//! counted its two poles called it `F1:side~2`. Nothing new is saved. A design saved by such a
+//! counted its two poles called it `F1:side~2`. Only the marks below are new. A design saved by such a
 //! build (its kernel stamp names scx) has its references, its joints' and its drawings' brought
 //! to the names their edges have now as it opens. It may have been made on solidcore, whose names
 //! are today's, and only saved again there: a name the two read differently is told by the point
-//! saved with it, or must be picked again (`crate::former_names`). One saved on solidcore never
-//! counted poles and is left as it is. The last release warns about the newer format number and
-//! opens the design, its names as this build saved them.
+//! saved with it, or must be picked again (`crate::former_names`). One on a part that cannot be
+//! read as the design opens keeps more marks (`?`) before it, finds nothing, and is looked for
+//! again each time the design opens. A between-faces joint origin whose walls change their order
+//! by name saves which one gives its z (`last`), so the joint does not turn around. A design saved
+//! on solidcore never counted poles and is left as it is. The last release warns about the newer
+//! format number and opens the design, its names as this build saved them; it does not know
+//! `last`, and turns such a joint origin around.
 use crate::naming::Numbering;
 use serde_json::Value;
 

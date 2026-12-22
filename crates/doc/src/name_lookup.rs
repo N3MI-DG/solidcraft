@@ -43,9 +43,62 @@ use crate::{FeatureKind, ModelBody, ModelState};
 /// its exact name (a sketch names the projection it lost; repairing it stores the exact name).
 pub const LEGACY_MARK: char = '?';
 
-/// A name saved before format 14, without its mark (`None`: an exact name).
+/// Whether a marked name finds nothing for good, or until its design next opens. How many marks a
+/// name has says so: to every reader one or more mean that the name finds nothing, builds before
+/// this one included.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Marked {
+    /// Saved before format 14.
+    Old,
+    /// Builds numbered edges or face pieces differently, and nothing saved with the name says
+    /// which it is ([`crate::former_names`]).
+    Renumbered,
+    /// So numbered, on a part of the design that could not be read as it was opened: looked for
+    /// again each time the design opens. Which numberings it may have, by its place in
+    /// [`crate::former_names`]'s list.
+    Waiting(usize),
+}
+
+impl Marked {
+    /// `name`, which has no mark, marked so.
+    pub(crate) fn mark(self, name: &str) -> String {
+        let marks = match self {
+            Marked::Old => 1,
+            Marked::Renumbered => 2,
+            Marked::Waiting(set) => 3 + set,
+        };
+        let mut out: String = std::iter::repeat_n(LEGACY_MARK, marks).collect();
+        out.push_str(name);
+        out
+    }
+
+    /// How `name` is marked (`None`: an exact name).
+    pub fn of(name: &str) -> Option<Marked> {
+        Some(match name.len() - legacy_name(name)?.len() {
+            1 => Marked::Old,
+            2 => Marked::Renumbered,
+            more => Marked::Waiting(more - 3),
+        })
+    }
+
+    /// What is wrong with the `what` so marked, after its name.
+    pub fn why(self, what: &str) -> String {
+        match self {
+            Marked::Old => "was named by a build before format 14".into(),
+            Marked::Renumbered => {
+                format!("was numbered differently by another build, and nothing saved with it says which {what} it is: pick it again")
+            }
+            Marked::Waiting(_) => {
+                "was numbered by another build on a part that could not be read: it is looked for again when the saved design next opens".into()
+            }
+        }
+    }
+}
+
+/// A name saved before format 14, or that finds nothing since ([`Marked`]), without its marks
+/// (`None`: an exact name).
 pub fn legacy_name(name: &str) -> Option<&str> {
-    name.strip_prefix(LEGACY_MARK)
+    name.strip_prefix(LEGACY_MARK).map(|n| n.trim_start_matches(LEGACY_MARK))
 }
 
 /// Where a stored edge name was found.
@@ -143,8 +196,8 @@ impl BodyEdges {
 /// `Err` explains when there is none: no such edge, the named edge split into several, one of
 /// several edges whose faces now bound one edge elsewhere, or a name saved before format 14.
 pub fn locate_edge(b: &ModelBody, name: &str, near: Vec3) -> Result<EdgeHit, String> {
-    if legacy_name(name).is_some() {
-        return Err(format!("edge `{name}` was named by a build before format 14"));
+    if let Some(marked) = Marked::of(name) {
+        return Err(format!("edge `{name}` {}", marked.why("edge")));
     }
     let lookup = LookupEdges::of(b);
     let edges = naming::edge_name_index(b);
@@ -1410,8 +1463,8 @@ impl VertexHit {
 /// was one of several vertices with the same incident faces, told apart only by where they lay,
 /// so the one vertex left is it only where the reference's point still lies on it.
 pub fn locate_vertex(b: &ModelBody, name: &str, near: Vec3) -> Result<VertexHit, String> {
-    if legacy_name(name).is_some() {
-        return Err(format!("vertex `{name}` was named by a build before format 14"));
+    if let Some(marked) = Marked::of(name) {
+        return Err(format!("vertex `{name}` {}", marked.why("vertex")));
     }
     if b.body.is_mesh() {
         return Err(format!("vertex `{name}` cannot be found on a mesh body"));

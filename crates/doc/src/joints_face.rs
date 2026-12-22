@@ -94,7 +94,7 @@ pub fn between_face_pick(doc: &Document, st: &ModelState, component: u64, pick: 
         || DocError::Invalid(format!("no face of this part at [{:.3}, {:.3}, {:.3}]; center takes two faces of one part", pick.x, pick.y, pick.z));
     let (_, body, index) = picked.ok_or_else(no_face)?;
     let face = crate::naming::face_names(body).get(index).filter(|name| !name.is_empty()).cloned().ok_or_else(no_face)?;
-    Ok(FacePick { pick, face })
+    Ok(FacePick::new(pick, face))
 }
 
 /// Resolve a between-faces pick strictly within its component. If several bodies have the

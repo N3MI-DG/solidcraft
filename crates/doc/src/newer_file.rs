@@ -88,7 +88,7 @@ pub(crate) fn read(
     let mut upgraded = read_as;
     // Compared with what was read, the file's own shape after the same upgrade.
     // Only compared: what an upgrade evaluated on the way goes with nothing.
-    crate::UpgradeEvaluation::upgrading(|| DESIGN.upgrade(&mut upgraded, version, applied_names))?;
+    crate::UpgradeEvaluation::upgrading(|| format::upgrade(&mut upgraded, version, applied_names))?;
     let known = serde_json::to_value(&doc).map_err(|e| DocError::Invalid(format!("design file: {e}")))?;
     // Repairs are understood edits, not fields to restore from the newer file.
     // Keep unknown fields on surviving curves while aligning only repair-owned data.

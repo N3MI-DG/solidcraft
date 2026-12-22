@@ -662,7 +662,11 @@ pub fn read(s: &str) -> Result<Document> {
         let (version, applied) = DESIGN.take_version(&mut v)?;
         return crate::newer_file::read(v, version, applied, newer, raw_drawings);
     }
-    if !DESIGN.needs_upgrade(header.version, header.applied.as_deref()) && header.version >= 10 && !header.has_unit_word_params {
+    if !DESIGN.needs_upgrade(header.version, header.applied.as_deref())
+        && header.version >= 10
+        && !header.has_unit_word_params
+        && !crate::former_names::may_wait(s)
+    {
         let drawings = match &parsed_drawings {
             None => Vec::new(),
             Some(RawDrawings::NotAList) => return Err(DocError::Invalid("damaged design: `drawings` is not a list".into())),
@@ -880,13 +884,22 @@ fn legacy_wire_spaces(value: &Value, version: u32) -> Vec<(usize, usize)> {
     legacy
 }
 
+/// The format steps of a design of `version` with the changes `applied`, then another look for the
+/// names left waiting when it opened before ([`crate::former_names`]), which is no step: whether
+/// they can be found depends on the design, not on its format.
+pub(crate) fn upgrade(v: &mut Value, version: u32, applied: Option<&[String]>) -> Result<()> {
+    DESIGN.upgrade(v, version, applied)?;
+    crate::former_names::look_again(v);
+    Ok(())
+}
+
 /// The upgrade, the validator and the typed record alone: what a piece of a design must pass by
 /// itself ([`crate::newer_file`]), with nothing else in the file for it to refer to.
 pub(crate) fn check_piece(mut v: Value, version: u32, applied: Option<&[String]>) -> Result<()> {
     // Each drawing is a record of its own family, read by its own rules, numbers and all.
     take_drawings(&mut v, None)?;
     // Only checked: what an upgrade evaluated on the way goes with nothing.
-    crate::UpgradeEvaluation::upgrading(|| DESIGN.upgrade(&mut v, version, applied))?;
+    crate::UpgradeEvaluation::upgrading(|| upgrade(&mut v, version, applied))?;
     validate_design_value(&v)?;
     let d: Document = serde_json::from_value(v).map_err(|e| DocError::Invalid(format!("design file: {e}")))?;
     check_typed_numbers(&d)
@@ -904,7 +917,7 @@ pub(crate) fn decode(
     let legacy_wires = legacy_wire_spaces(&v, version);
     // What a step evaluated (rewriting numbered references) goes on to the design's first
     // evaluation, so opening it builds each feature once.
-    let (evaluated, drawings, pick_again) = crate::UpgradeEvaluation::upgrading_drawings(drawings, || DESIGN.upgrade(&mut v, version, applied))?;
+    let (evaluated, drawings, pick_again) = crate::UpgradeEvaluation::upgrading_drawings(drawings, || upgrade(&mut v, version, applied))?;
     let unit_words = solidcraft_format::take_names(&mut v, UNIT_WORD_PARAMS, "design")?.unwrap_or_default();
     let recovered = solidcraft_format::take_names(&mut v, "recovered_unit_word_params", "design")?.unwrap_or_default();
     validate_design_value(&v)?;

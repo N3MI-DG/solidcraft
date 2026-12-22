@@ -332,6 +332,17 @@ impl NewerDrawing {
         }
     }
 
+    /// Whether a record this build leaves unread holds a text `is` accepts.
+    pub(crate) fn unread_holds(&self, is: impl Fn(&str) -> bool) -> bool {
+        let mut found = false;
+        for value in
+            self.fields.iter().map(|(_, value)| value).chain(self.elements.values().flat_map(|list| list.held.iter().map(|(_, record)| record)))
+        {
+            visit_strings(&value.value, &mut |text| found |= is(text));
+        }
+        found
+    }
+
     /// Container parts referred to by records this build leaves unread.
     pub fn part_names(&self) -> impl Iterator<Item = &str> {
         self.parts.keys().map(String::as_str)

@@ -325,7 +325,7 @@ impl Drop for NameCell {
 
 pub use crate::history_names::names_split_piece;
 pub use crate::name_lookup::{
-    EdgeHit, FaceHit, LEGACY_MARK, VertexHit, face_has_name, faces_with_stem, is_split_piece_match, legacy_name, locate_edge, locate_face,
+    EdgeHit, FaceHit, LEGACY_MARK, Marked, VertexHit, face_has_name, faces_with_stem, is_split_piece_match, legacy_name, locate_edge, locate_face,
     locate_face_on_body, locate_one, locate_vertex, merged_surface_face, successor_edge,
 };
 pub use crate::piece_names::parent_piece;
@@ -1400,7 +1400,7 @@ pub(crate) fn names_identity(b: &ModelBody) -> usize {
 }
 
 /// How a build numbered the edges and face pieces that share a name.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum Numbering {
     /// Before decisions 27 and 28: by the display mesh and sampled polylines, no pole counted.
     #[default]
@@ -1542,13 +1542,13 @@ impl Former {
         self.edges_and_poles(b, faces).0
     }
 
-    /// The names the poles of `b` had as edges, which no reference to an edge's curve can mean.
-    pub(crate) fn pole_names(&self, b: &ModelBody) -> Vec<String> {
+    /// The names the poles of `b` had as edges, each with its point.
+    pub(crate) fn pole_names(&self, b: &ModelBody) -> Vec<(String, Vec3)> {
         if self.numbering.counts_poles() { self.edges_and_poles(b, &self.faces(b).faces).1 } else { Vec::new() }
     }
 
     /// The former names of body `b`'s edges, and of its poles where they counted as edges.
-    fn edges_and_poles(&self, b: &ModelBody, faces: &[String]) -> (Vec<String>, Vec<String>) {
+    fn edges_and_poles(&self, b: &ModelBody, faces: &[String]) -> (Vec<String>, Vec<(String, Vec3)>) {
         if b.body.is_mesh() {
             return (edge_names(b), Vec::new());
         }
@@ -1605,7 +1605,10 @@ impl Former {
         }
         let (mut edges, mut poles) = (Vec::with_capacity(lists.len()), Vec::new());
         for (name, of) in out.into_iter().zip(of) {
-            if of.is_ok() { edges.push(name) } else { poles.push(name) }
+            match of {
+                Ok(_) => edges.push(name),
+                Err(point) => poles.push((name, point)),
+            }
         }
         (edges, poles)
     }
