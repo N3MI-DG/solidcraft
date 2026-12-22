@@ -72,19 +72,19 @@ fn face_of<'a>(b: &'a ScxBody, f: FaceId) -> Result<Face<'a>, BackendError> {
 }
 
 /// The outward unit normal of face `f` at its point nearest `p`.
-fn normal_near(body: &Brep, f: FaceId, p: Point3) -> Result<[f64; 3], BackendError> {
+fn normal_near(body: &Brep, f: FaceId, p: Point3) -> Result<Option<[f64; 3]>, BackendError> {
     let face = body.face(f).ok_or_else(|| invalid("a face scx's body does not have"))?;
     let sign = outward(face).ok_or_else(|| unported(Gap::Queries, "a face with no outward side"))?;
     let s = scx_bodyq::face_surface(body, f).map_err(|e| failed("face surface", e))?;
     let (mut budget, stop) = work();
     let near = s.closest_point(p, None, &mut budget, &stop).map_err(|e| failed("closest point", e))?;
-    let n = s.normal(near.uv).map_err(|e| failed("normal", e))?.ok_or_else(|| unported(Gap::Queries, "no normal at a pole"))?;
+    let Some(n) = s.normal(near.uv).map_err(|e| failed("normal", e))? else { return Ok(None) };
     let n = n * sign;
     let len = n.length();
     if !(len.is_finite() && len > 0.0) {
         return Err(unported(Gap::Queries, "no normal there"));
     }
-    Ok(arr(n / len))
+    Ok(Some(arr(n / len)))
 }
 
 /// The indices of the faces of scx edge `e`, each once.
@@ -257,7 +257,7 @@ pub(crate) fn classify(b: &ScxBody, point: [f64; 3]) -> Option<Result<Classified
     let record = record_face(b, face)?;
     let normal = normal_near(&b.body, face, p).ok()?;
     // Rounded once from the exact normal: within a few ulps of it.
-    let normal = solidcraft_kernel_api::UnitNormal { value: normal, bound: 1e-12 };
+    let normal = normal.map(|value| solidcraft_kernel_api::UnitNormal { value, bound: 1e-12 });
     Some(Ok(ClassifiedPoint::On { face: record, normal }))
 }
 

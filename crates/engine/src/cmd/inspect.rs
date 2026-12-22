@@ -1149,7 +1149,7 @@ fn classify_points(s: &mut Session, p: &Value) -> Result<Value> {
             KernelPoint::On { face: index, normal } => {
                 let face = names.get(index).filter(|n| !n.is_empty()).cloned().ok_or_else(|| bad(cmd, "the boundary face has no persistent name"))?;
                 // `+ 0.0` turns a negative zero (the exact surface normal of a flat face) into a plain zero.
-                Ok(ClassifiedPoint::On { face, normal: normal.value.map(|c| c + 0.0) })
+                Ok(ClassifiedPoint::On { face, normal: normal.map(|n| n.value.map(|c| c + 0.0)) })
             }
         })
         .collect::<Result<Vec<_>>>()?;

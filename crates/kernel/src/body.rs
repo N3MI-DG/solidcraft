@@ -3381,7 +3381,8 @@ impl Body {
     }
 
     /// Each point's material class and, on the boundary, its face and outward normal
-    /// (`scx_bodyq::classify_with_normals`).
+    /// (`scx_bodyq::classify_with_normals`). A boundary point where the face has no normal (a
+    /// cone's apex) is on it with none, and the other points keep their answers (decision 105).
     pub fn classify_points_with_normals(
         &self,
         points: &[Vec3],
@@ -3407,7 +3408,8 @@ impl Body {
                     let face =
                         self.face_index(face).ok_or_else(|| KernelError::Internal("a classified point on a face the body does not have".into()))?;
                     // Rounded once from the exact normal: within a few ulps of it.
-                    Ok(ClassifiedPoint::On { face, normal: UnitNormal { value: [normal.x, normal.y, normal.z], bound: 1e-12 } })
+                    let normal = normal.map(|n| UnitNormal { value: [n.x, n.y, n.z], bound: 1e-12 });
+                    Ok(ClassifiedPoint::On { face, normal })
                 }
                 _ => Err(KernelError::Internal("a point class scx gives that is not read here".into())),
             })

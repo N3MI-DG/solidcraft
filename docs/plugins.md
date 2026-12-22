@@ -169,7 +169,8 @@ The example face name must be replaced with one from the inspected body.
 
 The reply is `{body, results}`, with one result per point in input order:
 `{"class":"inside"}`, `{"class":"outside"}`, or
-`{"class":"on","face":"…","normal":[nx,ny,nz]}`. Classification uses exact trimmed
+`{"class":"on","face":"…","normal":[nx,ny,nz]}`; `normal` is null where the face has
+none, as at a cone's apex. Classification uses exact trimmed
 geometry. The query assigns the body's modelling tolerance to each point. In the
 interior of a face, the gap can be as large as that tolerance plus the face's own
 tolerance. For example, when both are 0.00001 mm, a point 0.00002 mm from a flat

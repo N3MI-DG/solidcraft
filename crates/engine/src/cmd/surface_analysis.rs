@@ -1476,12 +1476,13 @@ fn inward_normals(
         match b.body.classify_points_with_normals(&points, Some(PointNormalFace::Index(*f as usize))) {
             Ok(classes) => {
                 for ((&i, &p), c) in at.iter().zip(&points).zip(classes) {
-                    if let ClassifiedPoint::On { normal, .. } = c {
+                    // A point the face has no normal at (a pole) is left out.
+                    if let ClassifiedPoint::On { normal: Some(normal), .. } = c {
                         inward.insert(i, (-Vec3::from(normal.value), p));
                     }
                 }
             }
-            // One point the face has no normal at (a pole) refuses them all: each on its own
+            // One point off the face refuses them all: each on its own
             // ([`solidcraft_kernel::Body::face_normal_at`]).
             Err(_) => {
                 for (&i, p) in at.iter().zip(points) {

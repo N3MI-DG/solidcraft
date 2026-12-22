@@ -83,7 +83,8 @@ pub enum ClassifiedPoint {
     On {
         /// Face index in the record's order.
         face: usize,
-        /// Unit normal facing out of material.
-        normal: UnitNormal,
+        /// Unit normal facing out of material; `None` where no face at the point has one: a
+        /// singular point (a cone's apex, a pole) or a face with material on both sides.
+        normal: Option<UnitNormal>,
     },
 }

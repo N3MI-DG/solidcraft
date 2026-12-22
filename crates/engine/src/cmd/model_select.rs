@@ -475,7 +475,7 @@ fn faces_along(st: &solidcraft_doc::ModelState, c: &Candidate, q: &Query, d: [f6
     let (Some(b), Some(r)) = (st.body(&c.selected.body), c.reach) else { return false };
     let normal = match b.body.classify_points_with_normals(&[Vec3::from(r.at_far)], Some(PointNormalFace::Index(c.selected.index))) {
         Ok(v) => match v.first() {
-            Some(ClassifiedPoint::On { normal, .. }) => Some(normal.value),
+            Some(ClassifiedPoint::On { normal, .. }) => normal.map(|n| n.value),
             _ => None,
         },
         Err(_) => None,

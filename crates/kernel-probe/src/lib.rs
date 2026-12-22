@@ -491,7 +491,7 @@ impl HeldBody for ProbeBox {
             Some(f) => {
                 let (k, side) = axis_side(f);
                 let normal = UnitNormal { value: axis(k, if side == 1 { 1.0 } else { -1.0 }), bound: 0.0 };
-                ClassifiedPoint::On { face: face_id(f) as usize, normal }
+                ClassifiedPoint::On { face: face_id(f) as usize, normal: Some(normal) }
             }
             None => ClassifiedPoint::Inside,
         }))

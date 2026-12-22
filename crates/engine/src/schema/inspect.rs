@@ -173,8 +173,9 @@ pub enum ClassifiedPoint {
     On {
         /// Persistent face name, as model.faces lists it.
         face: String,
-        /// Outward unit normal in world coordinates, away from material (into a hole).
-        normal: [f64; 3],
+        /// Outward unit normal in world coordinates, away from material (into a hole); null where
+        /// the face has none, as at a cone's apex.
+        normal: Option<[f64; 3]>,
     },
 }
 

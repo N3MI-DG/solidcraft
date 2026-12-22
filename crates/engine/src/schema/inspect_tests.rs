@@ -1252,6 +1252,25 @@ fn classify_points_reads_material_and_outward_normals_without_editing() {
     assert_eq!(s.design_token(), revision);
 }
 
+/// Decision 105: a cone of radius 3 and height 4 on XY, its apex at (0, 0, 4). The apex is on the
+/// wall with no normal (null), and the wall point beside it in the same call keeps its own: at
+/// (1.5, 0, 2) the wall falls 3 out for 4 down, so its normal is (4, 0, 3) / 5.
+#[test]
+fn classify_points_answers_a_cones_apex_with_no_normal() {
+    let mut s = Session::default();
+    run(&mut s, "solid.cone", json!({"radius":3, "top_radius":0, "height":4, "base":[0,0,0], "body_name":"Cone"}));
+    let id = "inspect.classify_points";
+    let r = run(&mut s, id, json!({"body":"Cone", "points":[[0,0,4], [1.5,0,2], [0,0,1], [0,0,5]]}));
+    matches::<ClassifyPointsResult>(id, &r, false);
+    let (apex, wall) = (&r["results"][0], &r["results"][1]);
+    assert_eq!((apex["class"].as_str(), wall["class"].as_str()), (Some("on"), Some("on")), "{r}");
+    assert_eq!(apex["face"], wall["face"], "{r}");
+    assert!(apex.as_object().unwrap().contains_key("normal") && apex["normal"].is_null(), "{r}");
+    let n = crate::params::vec3(&wall["normal"]).unwrap();
+    assert!((n - solidcraft_values::Vec3::new(0.8, 0.0, 0.6)).len() < 1e-9, "{r}");
+    assert_eq!((&r["results"][2]["class"], &r["results"][3]["class"]), (&json!("inside"), &json!("outside")), "{r}");
+}
+
 /// A flat face's outward normal has plain zeros in its other two slots: the reply never
 /// reads `-0.0`, which prints as a signed zero a client has to special-case.
 #[test]

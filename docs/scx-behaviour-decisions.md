@@ -805,3 +805,11 @@ Each entry says:
 - **Decided:** APP-3, round 37 (2026-12-21), app-side. Number taken by this branch; to be confirmed by the coordinator.
 - **Tests:** doc `profile_refs::tests::regions_an_offset_cut_follow_the_region_they_merge_into_once_its_lines_are_construction` (plain values: 9 regions, 5 picked, 4 fallback notes and one gone note, merged region; exact pick still refused); engine `cmd::sketch_modify::tests::a_loft_follows_its_regions_merged_when_the_offset_cutting_them_turns_construction` (the loft equals the 4-arc section's loft, built fresh, to 1e-9; the split section's loft differs, PF6127).
 - **Status:** branch `app-r37`.
+
+### 105. A boundary point where its face has no normal is answered, its normal null (scx PR #253)
+- **Now:** `inspect.classify_points` reports a point at a cone's apex (or any point no face holding it has a normal at: a singular point of its surface, or a face with material on both sides) as `on`, with the face and `"normal": null`, and the other points of the call keep their answers. `Body::classify_points_with_normals` gives `ClassifiedPoint::On { normal: None }`. Callers that need a direction treat it as no normal: a face query by direction does not take the face as facing it, the wall-thickness samples leave the point out.
+- **Before (the pin, and scx before #253):** the whole call was refused, the good points' answers lost with it. Measured on the pin at 784a872481: a cone of radius 3 and height 4, its apex alone and batched with a wall point, `Err(Degenerate)` both times; 1e-3 mm below the apex it answers (0.8, 0, 0.6).
+- **Why:** the point is on the body, and saying so needs no direction; none is made up. Best for users over the pin.
+- **Decided:** scx PRV253 (scx main 9b90592fe9, 2026-12-22); number 105 reserved for it in the repin catch-up c25.
+- **Tests:** engine `schema::inspect_tests::classify_points_answers_a_cones_apex_with_no_normal` (that cone: apex, wall point, inside, outside in one call).
+- **Status:** branch `catchup-54472e42f5`.
