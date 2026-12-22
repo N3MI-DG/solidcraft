@@ -4664,13 +4664,29 @@ mod tests {
         let edges = edge_name_index(&st.bodies[0]);
         let i = edges.names.iter().position(|n| *n == wrapped).unwrap_or_else(|| panic!("{wrapped}: {:?}", edges.names));
         let hit = locate_edge(&st.bodies[0], &wrapped, LookupEdges::of(&st.bodies[0]).middle(i).unwrap()).unwrap();
-        assert!(hit.edge == i && hit.verified && hit.on_point, "{wrapped}");
+        assert_eq!(hit.edge, i, "{wrapped}: found by its name");
+        assert!(hit.on_point, "{wrapped}: its middle is on it");
+        // Not exact, and rightly: the sphere's two caps are pieces of one face, numbered by place
+        // (`F2:side#1`, `#2`: unverified), so the edge the chamfer was built on is unverified, its
+        // face `F3:blend(..)` is as exact as that edge, and an edge is exact only when both its faces
+        // are. The CLIs say the same: "found by geometry, not exactly".
+        let fs = LookupEdges::of(&st.bodies[0])
+            .faces_of(i)
+            .map(|fs| fs.iter().map(|f| (names[*f as usize].clone(), naming::face_name_exact(&st.bodies[0], *f as usize))).collect::<Vec<_>>());
+        assert!(!hit.verified, "{wrapped}: {fs:?}");
+        assert!(fs.as_ref().is_some_and(|fs| fs.iter().any(|(n, exact)| n.starts_with("F3:blend(") && !exact)), "{fs:?}");
         let round =
             serde_json::json!({"type": "fillet", "edges": [[hit.point.x, hit.point.y, hit.point.z]], "radius": "0.5", "overflow": "keep_edges"});
         let (doc, model) = case_27_body(&[saved[0].clone(), saved[1].clone(), (wrapped.as_str(), round)]);
         let r = model.result(doc.features.last().unwrap().id).unwrap();
         assert!(r.error.is_none() && r.warning.is_none(), "{:?} {:?}", r.error, r.warning);
-        assert!(measure(&model.state().bodies[0].body).unwrap().volume < v, "the round took material");
+        // The edge is concave (the chamfer meets the torus in a valley), so the round adds material:
+        // in the meridian section, the region between the chamfer line, the torus's tube circle and
+        // the ball of r 0.5 tangent to both (centre 0.5 off the line, 9.5 from the tube's centre)
+        // turns about z into 0.037859049 mm^3 (Green's theorem, 2 pi * int rho dA;
+        // user-cases/case_27_torus_shell/bin/round_on_chamfer.py): 16625.194994 in all.
+        let after = measure(&model.state().bodies[0].body).unwrap().volume;
+        assert!((after - (16625.157135 + 0.037859049)).abs() < 1e-4, "{after}");
     }
 
     #[test]
