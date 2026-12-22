@@ -11,13 +11,13 @@
 
 The reply's `pmi` says how many datums, tolerances and dimensions were written and lists each datum, frame or dimension that was not, with the reason. Notes are not written (they are personal documentation, not PMI); `not_written` has one line saying how many the design has, such as `1 note: notes are not written to STEP`. Nothing is dropped without a line in `not_written`.
 
-What is written:
+What is written (a feature of several faces has one `ITEM_IDENTIFIED_REPRESENTATION_USAGE` of the set in place of a `GEOMETRIC_ITEM_SPECIFIC_USAGE` per face):
 
 | Model annotation | STEP records |
 |---|---|
-| Datum on a face | `DATUM_FEATURE` with a `GEOMETRIC_ITEM_SPECIFIC_USAGE` per face, its `DATUM`, and the `SHAPE_ASPECT_RELATIONSHIP` between them |
+| Datum on a face | `DATUM_FEATURE` with a `GEOMETRIC_ITEM_SPECIFIC_USAGE` of the face, its `DATUM`, and the `SHAPE_ASPECT_RELATIONSHIP` between them |
 | Datum on a model edge | the same, with one `GEOMETRIC_ITEM_SPECIFIC_USAGE` of the edge's `EDGE_CURVE` |
-| Datum on a Ø or R dimension | one `DIMENSIONAL_SIZE_WITH_DATUM_FEATURE` named by the datum's letters, its `applies_to` derived (itself), with a `GEOMETRIC_ITEM_SPECIFIC_USAGE` per cylinder, cone or sphere face the dimension's circle lies on, its `DATUM`, and the `SHAPE_ASPECT_RELATIONSHIP` between them; the dimension's value and tolerance hang on it as on a `DIMENSIONAL_SIZE` |
+| Datum on a Ø or R dimension | one `DIMENSIONAL_SIZE_WITH_DATUM_FEATURE` whose `applies_to` is itself, with a `GEOMETRIC_ITEM_SPECIFIC_USAGE` per cylinder, cone or sphere face the dimension's circle lies on, its `DATUM`, and the `SHAPE_ASPECT_RELATIONSHIP` between them; the dimension's value and tolerance hang on it as on a `DIMENSIONAL_SIZE` |
 | Frame | the characteristic's tolerance entity (`FLATNESS_TOLERANCE`, `POSITION_TOLERANCE` and so on) with its zone value as a `LENGTH_MEASURE_WITH_UNIT`, on a `SHAPE_ASPECT` of the controlled faces |
 | Frame on a model edge | the same tolerance entity, on a `SHAPE_ASPECT` of the edge's `EDGE_CURVE` |
 | Frame's datums | `DATUM_SYSTEM` of `DATUM_REFERENCE_COMPARTMENT`s, primary first, Ⓜ or Ⓛ as a simple datum reference modifier |
@@ -27,7 +27,7 @@ What is written:
 | Ø or R with a count (`4×`) | `DIMENSIONAL_SIZE` on a `COMPOSITE_GROUP_SHAPE_ASPECT` described as `pattern of features`, related by a `SHAPE_ASPECT_RELATIONSHIP` to one `SHAPE_ASPECT` per like feature with its faces. The kernel finds the like features: the whole round holes (or bosses) of the body with the measured one's radius and length, within the body's tolerance. A count that does not match how many there are is not written |
 | Distance between two projected model edges, or faces seen edge-on | `DIMENSIONAL_LOCATION` named `linear distance` between two `SHAPE_ASPECT`s, each with a `GEOMETRIC_ITEM_SPECIFIC_USAGE` of the `EDGE_CURVE` the end was projected from |
 | Angle between two projected model edges, or faces seen edge-on | `ANGULAR_LOCATION` named `angular location` between two `SHAPE_ASPECT`s of the edges' `EDGE_CURVE`s, angle selection `.SMALL.` under 180°, `.EQUAL.` at 180° and `.LARGE.` above; its value and limits are `PLANE_ANGLE_MEASURE_WITH_UNIT`s in the file's radian unit |
-| Distance from a projected circle's centre | the same, with a `CENTRE_OF_SYMMETRY` at that end, derived by a `SHAPE_ASPECT_DERIVING_RELATIONSHIP` from a `SHAPE_ASPECT` of the hole's or boss's cylinder face and identified with its axis, an `AXIS1_PLACEMENT` in a `CONSTRUCTIVE_GEOMETRY_REPRESENTATION` named `supplemental geometry` |
+| Distance from a projected circle's centre | the same, with a `CENTRE_OF_SYMMETRY` at that end, derived by a `SHAPE_ASPECT_DERIVING_RELATIONSHIP` from a `SHAPE_ASPECT` of the hole's or boss's cylinder face. The axis itself is not written yet (scx PF6652) |
 | Distance to a projected model corner | the same, with a `GEOMETRIC_ITEM_SPECIFIC_USAGE` of the corner's `VERTEX_POINT` at that end |
 | Dimension value | `DIMENSIONAL_CHARACTERISTIC_REPRESENTATION` with a `SHAPE_DIMENSION_REPRESENTATION` holding the `nominal value` |
 | ± deviations or limits | `PLUS_MINUS_TOLERANCE` with a `TOLERANCE_VALUE` of the `lower limit` and `upper limit` as deviations from the nominal (limits 20.1 / 19.9 on 20 are written as +0.1 / -0.1) |

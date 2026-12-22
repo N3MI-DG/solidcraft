@@ -118,6 +118,7 @@ fn written_body<'a>(p: &'a Prepared<'a>) -> sw::Body<'a> {
 fn kernel_error(e: WriteError) -> KernelError {
     match e {
         WriteError::Nothing => KernelError::Invalid(e.one_line().to_string()),
+        WriteError::Pmi { .. } => KernelError::Invalid(format!("STEP PMI: {}", e.one_line())),
         _ => KernelError::Failed(format!("STEP export: {}", e.one_line())),
     }
 }
@@ -144,7 +145,7 @@ pub fn step_export_products(products: &[ExportProduct], root: usize, header: &St
             }
             children.push(sw::Child { part: *part, placement: frame_of(m)?, name });
         }
-        // No PMI here: an export with PMI is refused before this (Gap::StepPmi), so the empty default.
+        // PMI is written on a flat export only ([`step_export_bodies_with_pmi`]).
         parts.push(sw::Part {
             name: &p.name,
             part_number: &p.part_number,
@@ -174,6 +175,18 @@ pub fn step_export_bodies_with_face_names(
     header: &StepHeader,
     face_name: impl Fn(usize, usize) -> String,
 ) -> Result<StepExport> {
+    step_export_bodies_with_pmi(bodies, header, face_name, &crate::step_pmi::StepPmi::default())
+}
+
+/// [`step_export_bodies_with_face_names`] with AP242 semantic PMI on the faces, edges and vertices
+/// written. Refused, with nothing written, when scx's writer refuses a record of it: a file never
+/// carries half an annotation.
+pub fn step_export_bodies_with_pmi(
+    bodies: &[ExportBody],
+    header: &StepHeader,
+    face_name: impl Fn(usize, usize) -> String,
+    pmi: &crate::step_pmi::StepPmi,
+) -> Result<StepExport> {
     let _span = solidcraft_profile::span("kernel", "step_export_bodies");
     let prepared: Vec<Prepared> = bodies.iter().map(prepare).collect::<Result<_>>()?;
     let mut names = Vec::new();
@@ -185,19 +198,13 @@ pub fn step_export_bodies_with_face_names(
             }
         }
     }
+    let pmi = crate::step_pmi::written(pmi, &bodies.iter().map(|b| b.body).collect::<Vec<_>>())?;
     let opts = options(header).naming_faces(names);
     let list: Vec<sw::Body> = prepared.iter().map(written_body).collect();
     // The part is named after the file without its .step/.stp ending, as before the port.
     let name = if header.file_name.is_empty() { "Part" } else { strip_suffix(strip_suffix(&header.file_name, ".step"), ".stp") };
     // One part with the header's part number and revision (`write_bodies` writes neither).
-    let part = sw::Part {
-        name,
-        part_number: &header.part_number,
-        revision: &header.revision,
-        bodies: list,
-        children: Vec::new(),
-        pmi: scx_step::pmi::Pmi::default(),
-    };
+    let part = sw::Part { name, part_number: &header.part_number, revision: &header.revision, bodies: list, children: Vec::new(), pmi };
     let written = crate::scx::with_cx(|cx| sw::write(std::slice::from_ref(&part), 0, &opts, cx)).map_err(kernel_error)?;
     let by_body = written.faces.first().cloned().ok_or_else(|| KernelError::Failed("STEP export omitted its product face map".into()))?;
     let text = written_text(written);
@@ -233,25 +240,6 @@ fn strip_suffix<'a>(mut name: &'a str, suffix: &str) -> &'a str {
         name = head;
     }
     name
-}
-
-/// [`step_export_bodies_with_face_names`] with AP242 semantic PMI on the faces and edges written.
-/// PMI that is not empty is refused, with nothing written: scx-step writes no PMI entities
-/// ([`crate::scx::gaps::Gap::StepPmi`]).
-pub fn step_export_bodies_with_pmi(
-    bodies: &[ExportBody],
-    header: &StepHeader,
-    face_name: impl Fn(usize, usize) -> String,
-    pmi: &crate::step_pmi::StepPmi,
-) -> Result<StepExport> {
-    if !pmi.is_empty() {
-        return Err(crate::scx::gaps::unported(
-            crate::scx::gaps::Gap::StepPmi,
-            "AP242 semantic PMI (datums, geometric tolerances, dimensions) in a STEP export",
-        )
-        .into());
-    }
-    step_export_bodies_with_face_names(bodies, header, face_name)
 }
 
 #[cfg(test)]

@@ -65,8 +65,8 @@ pub(crate) enum Gap {
     Helper,
     /// A surface replaced by a skin face on a base wall: scx gives no contacts of the form's walls.
     FormWallContacts,
-    /// AP242 semantic PMI in STEP: scx-step neither writes PMI entities (nor gives a way to add
-    /// them on the entities it wrote) nor reads them back.
+    /// AP242 semantic PMI read back from a STEP file: scx-step reads it, but the adapter's import
+    /// keeps no edge or vertex of the file to put it on. (Writing it is done.)
     StepPmi,
     /// Like features: whole round holes and bosses of a body, with their faces, grouped by way,
     /// radius and length (`scx_bodyq::bores` gives holes and slots without their faces, and no
@@ -117,7 +117,6 @@ impl Gap {
             | Self::ScxRefuses
             | Self::Helper
             | Self::FormWallContacts
-            | Self::StepPmi
             | Self::LikeFeatures
             | Self::JoinedSheetOffset => Owner::Scx,
             Self::CarriedFace | Self::OpenCorners | Self::ChamferSides | Self::LoftHoles => Owner::Wire,
@@ -129,6 +128,7 @@ impl Gap {
             | Self::Sweeps
             | Self::Offsets
             | Self::Queries
+            | Self::StepPmi
             | Self::RefusalWords => Owner::Adapter,
         }
     }

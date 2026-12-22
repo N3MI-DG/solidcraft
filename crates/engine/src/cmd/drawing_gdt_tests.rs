@@ -953,8 +953,19 @@ fn step_export_with_pmi_writes_a_datum_on_a_size_as_a_size_with_datum_feature() 
     ] {
         assert_eq!(text.matches(entity).count(), count, "{entity}\n{text}");
     }
-    assert!(text.contains(&format!("DIMENSIONAL_SIZE_WITH_DATUM_FEATURE('{letters}','',")), "{text}");
-    assert!(text.contains(",.T.,*,'diameter')"), "{text}");
+    // Test change (PF5358): the size with datum feature applies to itself by reference, not `*`
+    // (AP242's WR1 `applies_to :=: SELF`: the attribute is not derived), and the letters are on
+    // its datum, not in its name (`datum`'s WR4 has the name empty).
+    let ex = solidcraft_kernel::step_parse_p21(&text).unwrap().exchange;
+    let named = |kind: &str| ex.instances().filter(|(_, e)| e.name() == kind).collect::<Vec<_>>();
+    let sizes = named("DIMENSIONAL_SIZE_WITH_DATUM_FEATURE");
+    let [(size, e)] = sizes.as_slice() else { panic!("one size\n{text}") };
+    assert_eq!((e.params()[4].as_ref_id(), e.params()[5].as_str()), (Some(*size), Some("diameter")), "{text}");
+    let datums = named("DATUM");
+    let [(datum, e)] = datums.as_slice() else { panic!("one datum\n{text}") };
+    assert_eq!(e.params()[4].as_str(), Some(letters.as_str()), "{text}");
+    let ties: Vec<_> = named("SHAPE_ASPECT_RELATIONSHIP").iter().map(|(_, r)| (r.params()[2].as_ref_id(), r.params()[3].as_ref_id())).collect();
+    assert!(ties.contains(&(Some(*size), Some(*datum))), "the size establishes the datum\n{text}");
     assert_eq!(solidcraft_kernel::step_import(&text).unwrap().bodies.len(), 1);
 }
 
@@ -1162,6 +1173,57 @@ fn step_export_with_pmi_writes_a_distance_from_a_hole_s_centre_on_its_axis() {
     let usage = named("GEOMETRIC_ITEM_SPECIFIC_USAGE").into_iter().find(|(_, u)| u.params()[2].as_ref_id() == Some(*centre)).unwrap().1;
     let axis = ex.get(usage.params()[4].as_ref_id().unwrap()).unwrap();
     assert_eq!(axis.name(), "AXIS1_PLACEMENT");
+    let numbers = |id: u64| -> Vec<f64> { ex.get(id).unwrap().params()[1].as_list().unwrap().iter().map(|x| x.as_f64().unwrap()).collect() };
+    let point = numbers(axis.params()[1].as_ref_id().unwrap());
+    let direction = numbers(axis.params()[2].as_ref_id().unwrap());
+    assert!((point[0] - 40.0).abs() < 1e-9 && (point[2] - 15.0).abs() < 1e-9, "{point:?}");
+    assert!((direction[1].abs() - 1.0).abs() < 1e-12, "{direction:?}");
+}
+
+/// The same distance's centre is derived from a `SHAPE_ASPECT` of the hole's own cylinder face:
+/// radius 6, its axis at x 40, z 15 along y. The derivation says which hole, the linked axis
+/// (the test above) where its centre line is: a file needs both.
+#[test]
+fn step_export_with_pmi_derives_a_hole_s_centre_from_its_cylinder_face() {
+    let mut s = model_fixture();
+    let plane = run(&mut s, "annotation.plane.add", json!({"on": {"view": "front"}}))["plane"].as_u64().unwrap();
+    run(
+        &mut s,
+        "sketch.dimension",
+        json!({"sketch": plane, "entities": [{"edge": [46, 0, 15], "body": "Box"}], "type": "diameter", "text_at": [60, 30]}),
+    );
+    let circle =
+        s.doc.annotations.planes[0].sketch.curves.iter().find(|c| matches!(c.kind, solidcraft_sketch::CurveKind::Circle { .. })).unwrap().id.clone();
+    run(
+        &mut s,
+        "sketch.dimension",
+        json!({"sketch": plane, "entities": [format!("{circle}.center"), {"edge": [0, 0, 15], "body": "Box"}], "text_at": [20, -15]}),
+    );
+    let dir = std::env::temp_dir().join(format!("solidcraft-pmi-derived-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("Box.step");
+    let reply = run(&mut s, "file.export_step", json!({"path": path.to_string_lossy(), "pmi": true}));
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(reply["pmi"]["dimensions"].as_u64(), Some(2), "{reply}");
+    let ex = solidcraft_kernel::step_parse_p21(&text).unwrap().exchange;
+    let named = |kind: &str| ex.instances().filter(|(_, e)| e.name() == kind).collect::<Vec<_>>();
+    let centres = named("CENTRE_OF_SYMMETRY");
+    let [(centre, _)] = centres.as_slice() else { panic!("one centre\n{text}") };
+    let locations = named("DIMENSIONAL_LOCATION");
+    let [(_, location)] = locations.as_slice() else { panic!("one distance\n{text}") };
+    let ends = [location.params()[2].as_ref_id(), location.params()[3].as_ref_id()];
+    assert!(ends.contains(&Some(*centre)), "{text}");
+    let derived = named("SHAPE_ASPECT_DERIVING_RELATIONSHIP");
+    let [(_, derived)] = derived.as_slice() else { panic!("one derivation\n{text}") };
+    assert_eq!(derived.params()[2].as_ref_id(), Some(*centre), "{text}");
+    let source = derived.params()[3].as_ref_id();
+    let usage = named("GEOMETRIC_ITEM_SPECIFIC_USAGE").into_iter().find(|(_, u)| u.params()[2].as_ref_id() == source).unwrap().1;
+    let face = ex.get(usage.params()[4].as_ref_id().unwrap()).unwrap();
+    let surface = ex.get(face.params()[2].as_ref_id().unwrap()).unwrap();
+    assert_eq!((surface.name(), surface.params()[2].as_f64()), ("CYLINDRICAL_SURFACE", Some(6.0)), "{text}");
+    // The hole's axis: x 40, z 15, along y.
+    let axis = ex.get(surface.params()[1].as_ref_id().unwrap()).unwrap();
     let numbers = |id: u64| -> Vec<f64> { ex.get(id).unwrap().params()[1].as_list().unwrap().iter().map(|x| x.as_f64().unwrap()).collect() };
     let point = numbers(axis.params()[1].as_ref_id().unwrap());
     let direction = numbers(axis.params()[2].as_ref_id().unwrap());

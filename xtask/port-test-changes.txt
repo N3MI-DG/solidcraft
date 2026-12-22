@@ -55,6 +55,7 @@ crates/engine/src/cmd/component_relink_tests.rs::corrupt_first_link_record unkno
 crates/engine/src/cmd/contact_sweep_tests.rs::an_unenclosed_spline_shell_is_decided_by_its_shared_volume D91 main asserts the shell holds a face solidcore keeps as an offset blend record (Surface::Blend with...
 crates/engine/src/cmd/contact_sweep_tests.rs::contact_depth_at_the_threshold_falls_back_to_the_shared_volume D91 the depth was a lower bound in [0, 0.125]
 crates/engine/src/cmd/drawing_dimension_tests.rs::a_corner_where_two_half_circles_meet_at_both_ends_reads_the_end_picked unknown the import's check is waited for and must settle clean
+crates/engine/src/cmd/drawing_gdt_tests.rs::step_export_with_pmi_writes_a_datum_on_a_size_as_a_size_with_datum_feature PF5358 AP242's WR1 has the size apply to itself by reference, not `*`, and the letters are on its datum
 crates/engine/src/cmd/edit_tests.rs::remove_history_keeps_step_fallback_when_body_fails_the_check D11 on solidcore the block failed the check, so its STEP was kept and no records written
 crates/engine/src/cmd/face_tests.rs::a_face_attachment_follows_its_face_into_the_piece_a_join_splits_off PF2957+PF3404+PF3639 the piece is split off by a cut, not by a line touch whose join depends on scx's line-meet ruling
 crates/engine/src/cmd/face_tests.rs::a_face_extrude_follows_every_piece_of_the_face_it_was_made_on D94 the extrude followed only the picked piece (840 mm², 9350); every piece now (9335)

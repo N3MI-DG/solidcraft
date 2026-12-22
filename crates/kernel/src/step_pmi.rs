@@ -1,12 +1,15 @@
 //! The AP242 semantic PMI records a STEP export may carry (datum features, datums, geometric
-//! tolerances and dimensions), as `solidcraft-io`'s `step_pmi` decides them from annotations.
-//! Writing them needs scx-step to write PMI entities ([`crate::scx::gaps::Gap::StepPmi`]), so
-//! [`crate::step_export_bodies_with_pmi`] refuses any that are not empty.
+//! tolerances and dimensions), as `solidcraft-io`'s `step_pmi` decides them from annotations, and
+//! the same records as scx's STEP writer takes them ([`scx_step::pmi`]), on the scx ids of the
+//! bodies' faces, edges and vertices. scx checks and writes them: every record, or no file.
+//! Reading them back is not wired up yet ([`crate::scx::gaps::Gap::StepPmi`]).
 
 #![allow(missing_docs)]
-// The STEP words and entity rules below are what a PMI writer will use; nothing writes PMI on
-// scx yet (Gap::StepPmi).
-#![allow(dead_code)]
+
+use scx_step::pmi as sp;
+
+use crate::body::Body;
+use crate::{KernelError, Result};
 
 /// A face the export wrote: input body index and the body's record face index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -48,15 +51,6 @@ pub enum PmiMaterial {
     Least,
 }
 
-impl PmiMaterial {
-    fn word(self) -> &'static str {
-        match self {
-            PmiMaterial::Maximum => "MAXIMUM_MATERIAL_REQUIREMENT",
-            PmiMaterial::Least => "LEAST_MATERIAL_REQUIREMENT",
-        }
-    }
-}
-
 /// A datum feature and the datum it establishes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PmiDatum {
@@ -94,55 +88,6 @@ pub enum PmiToleranceKind {
     TotalRunout,
 }
 
-impl PmiToleranceKind {
-    fn entity(self) -> &'static str {
-        match self {
-            Self::Straightness => "STRAIGHTNESS_TOLERANCE",
-            Self::Flatness => "FLATNESS_TOLERANCE",
-            Self::Roundness => "ROUNDNESS_TOLERANCE",
-            Self::Cylindricity => "CYLINDRICITY_TOLERANCE",
-            Self::LineProfile => "LINE_PROFILE_TOLERANCE",
-            Self::SurfaceProfile => "SURFACE_PROFILE_TOLERANCE",
-            Self::Parallelism => "PARALLELISM_TOLERANCE",
-            Self::Perpendicularity => "PERPENDICULARITY_TOLERANCE",
-            Self::Angularity => "ANGULARITY_TOLERANCE",
-            Self::Position => "POSITION_TOLERANCE",
-            Self::Coaxiality => "COAXIALITY_TOLERANCE",
-            Self::Concentricity => "CONCENTRICITY_TOLERANCE",
-            Self::Symmetry => "SYMMETRY_TOLERANCE",
-            Self::CircularRunout => "CIRCULAR_RUNOUT_TOLERANCE",
-            Self::TotalRunout => "TOTAL_RUNOUT_TOLERANCE",
-        }
-    }
-
-    /// Whether the entity is a subtype of `GEOMETRIC_TOLERANCE_WITH_DATUM_REFERENCE`: it needs a
-    /// datum system.
-    fn needs_datums(self) -> bool {
-        matches!(
-            self,
-            Self::Parallelism
-                | Self::Perpendicularity
-                | Self::Angularity
-                | Self::Coaxiality
-                | Self::Concentricity
-                | Self::Symmetry
-                | Self::CircularRunout
-                | Self::TotalRunout
-        )
-    }
-
-    /// Whether the form tolerance has no datum at all.
-    fn takes_no_datums(self) -> bool {
-        matches!(self, Self::Straightness | Self::Flatness | Self::Roundness | Self::Cylindricity)
-    }
-
-    /// The entity's own explicit attributes after the inherited ones: the circular runout's
-    /// optional angle, left unset.
-    fn own_params(self) -> &'static str {
-        if self == Self::CircularRunout { "$" } else { "" }
-    }
-}
-
 /// The shape of a tolerance zone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PmiZone {
@@ -177,15 +122,6 @@ pub enum PmiSize {
     Radius,
 }
 
-impl PmiSize {
-    fn name(self) -> &'static str {
-        match self {
-            PmiSize::Diameter => "diameter",
-            PmiSize::Radius => "radius",
-        }
-    }
-}
-
 /// What a dimension measures.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PmiMeasured {
@@ -208,15 +144,6 @@ pub enum PmiQualifier {
     Theoretical,
     /// Reference (ASME) or auxiliary (ISO): for information only.
     Auxiliary,
-}
-
-impl PmiQualifier {
-    fn word(self) -> &'static str {
-        match self {
-            PmiQualifier::Theoretical => "theoretical",
-            PmiQualifier::Auxiliary => "auxiliary",
-        }
-    }
 }
 
 /// An ISO 286 tolerance class, `H7` as deviation `H` and grade `7`.
@@ -260,6 +187,106 @@ impl StepPmi {
     }
 }
 
+fn refused(why: impl std::fmt::Display) -> KernelError {
+    KernelError::Invalid(format!("STEP PMI: {why}"))
+}
+
+/// `pmi` as scx's writer takes it, on the ids of `bodies` (the export's, in its order). Refused
+/// where an item is of a body, face, edge or vertex the export does not have; every rule of the
+/// records themselves is the writer's.
+pub(crate) fn written(pmi: &StepPmi, bodies: &[&Body]) -> Result<sp::Pmi<sp::On>> {
+    let items = |items: &[PmiItem]| items.iter().map(|item| on(*item, bodies)).collect::<Result<Vec<_>>>();
+    let mut out = sp::Pmi::default();
+    for d in &pmi.datums {
+        out.datums.push(sp::Datum { letters: d.label.clone(), items: items(&d.items)? });
+    }
+    for d in &pmi.dimensions {
+        let measured = match &d.measured {
+            PmiMeasured::Size { size, items: on } => sp::Measured::Size { size: size_of(*size), items: items(on)? },
+            PmiMeasured::PatternSize { size, features } => {
+                sp::Measured::Pattern { size: size_of(*size), features: features.iter().map(|f| items(f)).collect::<Result<_>>()? }
+            }
+            PmiMeasured::Distance { from, to } => sp::Measured::Distance { location: sp::Location::Linear, from: items(from)?, to: items(to)? },
+            PmiMeasured::Angle { from, to } => sp::Measured::Angle { from: items(from)?, to: items(to)? },
+        };
+        let limits = match (d.deviations, &d.fit) {
+            (None, None) => None,
+            (Some([upper, lower]), None) => Some(sp::Limits::Deviations { upper, lower }),
+            (None, Some(fit)) => Some(sp::Limits::Fit { deviation: fit.deviation.clone(), grade: fit.grade.clone() }),
+            (Some(_), Some(_)) => return Err(refused("a dimension has deviations or a fit, not both")),
+        };
+        let qualifier = d.qualifier.map(|q| match q {
+            PmiQualifier::Theoretical => sp::Qualifier::Theoretical,
+            PmiQualifier::Auxiliary => sp::Qualifier::Auxiliary,
+        });
+        out.dimensions.push(sp::Dimension { measured, value: d.value, limits, qualifier, datum: d.datum.clone() });
+    }
+    for t in &pmi.tolerances {
+        out.tolerances.push(sp::Tolerance {
+            kind: kind_of(t.kind),
+            name: t.name.clone(),
+            value_mm: t.value_mm,
+            zone: match t.zone {
+                PmiZone::Width => sp::Zone::Width,
+                PmiZone::Diameter => sp::Zone::Diameter,
+                PmiZone::SphericalDiameter => sp::Zone::SphericalDiameter,
+            },
+            material: t.material.map(material_of),
+            datums: t.datums.iter().map(|r| sp::DatumRef { letters: r.label.clone(), material: r.material.map(material_of) }.into()).collect(),
+            items: items(&t.items)?,
+            lower: Vec::new(),
+        });
+    }
+    Ok(out)
+}
+
+/// `item` on the scx ids of its body.
+fn on(item: PmiItem, bodies: &[&Body]) -> Result<sp::On> {
+    let of = |body: usize| bodies.get(body).copied().ok_or_else(|| refused(format!("body {body} is not in the export")));
+    let (body, item) = match item {
+        PmiItem::Face(f) => (f.body, sp::Item::Face(of(f.body)?.face_id(f.face)?)),
+        PmiItem::Edge(e) => (e.body, sp::Item::Edge(of(e.body)?.edge_id(e.edge)?)),
+        PmiItem::Vertex(v) => (v.body, sp::Item::Vertex(of(v.body)?.vertex_id(v.vertex)?)),
+        PmiItem::Centre(f) => (f.body, sp::Item::Centre(of(f.body)?.face_id(f.face)?)),
+    };
+    Ok(sp::On { body, item })
+}
+
+fn material_of(m: PmiMaterial) -> sp::Material {
+    match m {
+        PmiMaterial::Maximum => sp::Material::Maximum,
+        PmiMaterial::Least => sp::Material::Least,
+    }
+}
+
+fn size_of(s: PmiSize) -> sp::Size {
+    match s {
+        PmiSize::Diameter => sp::Size::Diameter,
+        PmiSize::Radius => sp::Size::Radius,
+    }
+}
+
+fn kind_of(k: PmiToleranceKind) -> sp::ToleranceKind {
+    use sp::ToleranceKind as K;
+    match k {
+        PmiToleranceKind::Straightness => K::Straightness,
+        PmiToleranceKind::Flatness => K::Flatness,
+        PmiToleranceKind::Roundness => K::Roundness,
+        PmiToleranceKind::Cylindricity => K::Cylindricity,
+        PmiToleranceKind::LineProfile => K::LineProfile,
+        PmiToleranceKind::SurfaceProfile => K::SurfaceProfile,
+        PmiToleranceKind::Parallelism => K::Parallelism,
+        PmiToleranceKind::Perpendicularity => K::Perpendicularity,
+        PmiToleranceKind::Angularity => K::Angularity,
+        PmiToleranceKind::Position => K::Position,
+        PmiToleranceKind::Coaxiality => K::Coaxiality,
+        PmiToleranceKind::Concentricity => K::Concentricity,
+        PmiToleranceKind::Symmetry => K::Symmetry,
+        PmiToleranceKind::CircularRunout => K::CircularRunout,
+        PmiToleranceKind::TotalRunout => K::TotalRunout,
+    }
+}
+
 /// The PMI a STEP file holds, on the imported bodies, and what of it was not read.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ReadPmi {
@@ -269,8 +296,9 @@ pub struct ReadPmi {
     pub not_read: Vec<String>,
 }
 
-/// The semantic PMI of `text`, the STEP file `bodies` were imported from. Refused: scx-step reads
-/// no PMI entities ([`crate::scx::gaps::Gap::StepPmi`]).
+/// The semantic PMI of `text`, the STEP file `bodies` were imported from. Refused: scx-step
+/// reads them ([`scx_step::pmi::read`]), but an import keeps no edge or vertex of the file to put
+/// them on yet ([`crate::scx::gaps::Gap::StepPmi`]).
 ///
 /// # Errors
 /// The unported refusal.
@@ -281,4 +309,220 @@ pub fn step_read_pmi(text: &str, bodies: &[crate::ImportedBody]) -> crate::Resul
         "reading AP242 semantic PMI (datums, geometric tolerances, dimensions) from a STEP file",
     )
     .into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::step_out::{ExportBody, StepExport, StepHeader, step_export_bodies_with_pmi};
+    use solidcraft_values::Vec3;
+
+    /// A 40 × 30 × 10 block and a Ø10 × 10 pin standing beside it.
+    fn bodies() -> [Body; 2] {
+        [crate::box_solid(Vec3::ZERO, Vec3::new(40.0, 30.0, 10.0)).unwrap(), crate::cylinder(Vec3::new(60.0, 15.0, 0.0), Vec3::Z, 5.0, 10.0).unwrap()]
+    }
+
+    fn export(bodies: &[Body; 2], pmi: &StepPmi) -> Result<StepExport> {
+        let [block, pin] = bodies;
+        let list = [ExportBody { name: "Block".into(), body: block, color: None }, ExportBody { name: "Pin".into(), body: pin, color: None }];
+        step_export_bodies_with_pmi(&list, &StepHeader::default(), |_, _| String::new(), pmi)
+    }
+
+    /// The block's face on `axis` at its low or high end.
+    fn end(block: &Body, axis: u8, high: bool) -> PmiFace {
+        let sources = block.face_sources().unwrap();
+        let is = |s: &Option<crate::FaceSource>| matches!(s, Some(crate::FaceSource::Box { axis: a, high: h, .. }) if *a == axis && *h == high);
+        PmiFace { body: 0, face: sources.iter().position(is).unwrap() }
+    }
+
+    fn side(pin: &Body) -> PmiFace {
+        let round = |f: &usize| matches!(crate::face_surface(pin, *f), Some(crate::FaceSurface::Cylinder { .. }));
+        PmiFace { body: 1, face: (0..pin.face_count()).find(round).unwrap() }
+    }
+
+    fn dimension(measured: PmiMeasured, value: f64) -> PmiDimension {
+        PmiDimension { measured, value, deviations: None, qualifier: None, fit: None, datum: None }
+    }
+
+    /// What the file holds, read by scx: one part's records, none left out.
+    fn read(text: &str) -> sp::Pmi<sp::FileItem> {
+        let mut read = sp::read(&crate::step_in::p21::parse(text).unwrap().exchange);
+        assert!(read.skipped.is_empty(), "{:?}", read.skipped);
+        assert_eq!(read.parts.len(), 1);
+        read.parts.remove(0).pmi
+    }
+
+    /// Each field of each record reaches the file on the face it names: a datum, a size that is a
+    /// datum too with an ISO 286 class, a basic distance, a reference angle, a pattern with
+    /// deviations, a distance from the pin's axis, and a position Ⓜ of a Ø zone to both datums.
+    #[test]
+    fn every_field_of_a_record_is_written_on_the_items_it_names() {
+        let bodies = bodies();
+        let [block, pin] = &bodies;
+        let (bottom, left, right) = (end(block, 2, false), end(block, 0, false), end(block, 0, true));
+        let side = side(pin);
+        let face = |f: PmiFace| vec![PmiItem::Face(f)];
+        let pmi = StepPmi {
+            datums: vec![PmiDatum { label: "A".into(), items: face(bottom) }],
+            dimensions: vec![
+                PmiDimension {
+                    fit: Some(PmiFit { deviation: "h".into(), grade: "7".into() }),
+                    datum: Some("B".into()),
+                    ..dimension(PmiMeasured::Size { size: PmiSize::Diameter, items: face(side) }, 10.0)
+                },
+                PmiDimension {
+                    qualifier: Some(PmiQualifier::Theoretical),
+                    ..dimension(PmiMeasured::Distance { from: face(left), to: face(right) }, 40.0)
+                },
+                PmiDimension {
+                    qualifier: Some(PmiQualifier::Auxiliary),
+                    ..dimension(PmiMeasured::Angle { from: face(bottom), to: face(left) }, std::f64::consts::FRAC_PI_2)
+                },
+                PmiDimension {
+                    deviations: Some([0.2, -0.1]),
+                    ..dimension(PmiMeasured::PatternSize { size: PmiSize::Radius, features: vec![face(left), face(right)] }, 5.0)
+                },
+                dimension(PmiMeasured::Distance { from: vec![PmiItem::Centre(side)], to: face(right) }, 20.0),
+            ],
+            tolerances: vec![PmiTolerance {
+                kind: PmiToleranceKind::Position,
+                name: "F3".into(),
+                value_mm: 0.2,
+                zone: PmiZone::Diameter,
+                material: Some(PmiMaterial::Maximum),
+                datums: vec![
+                    PmiDatumRef { label: "A".into(), material: None },
+                    PmiDatumRef { label: "B".into(), material: Some(PmiMaterial::Least) },
+                ],
+                items: face(right),
+            }],
+        };
+        let out = export(&bodies, &pmi).unwrap();
+        let id = |f: PmiFace| out.face_ids[f.body][f.face];
+        let on = |f: PmiFace| vec![sp::FileItem::Face(id(f))];
+        let plain = |measured, value| sp::Dimension { measured, value, limits: None, qualifier: None, datum: None };
+        let linear = |from, to| sp::Measured::Distance { location: sp::Location::Linear, from, to };
+        let got = read(&out.text);
+        assert_eq!(got.datums, [sp::Datum { letters: "A".into(), items: on(bottom) }]);
+        assert_eq!(
+            got.dimensions,
+            [
+                sp::Dimension {
+                    limits: Some(sp::Limits::Fit { deviation: "h".into(), grade: "7".into() }),
+                    datum: Some("B".into()),
+                    ..plain(sp::Measured::Size { size: sp::Size::Diameter, items: on(side) }, 10.0)
+                },
+                sp::Dimension { qualifier: Some(sp::Qualifier::Theoretical), ..plain(linear(on(left), on(right)), 40.0) },
+                sp::Dimension {
+                    qualifier: Some(sp::Qualifier::Auxiliary),
+                    ..plain(sp::Measured::Angle { from: on(bottom), to: on(left) }, std::f64::consts::FRAC_PI_2)
+                },
+                sp::Dimension {
+                    limits: Some(sp::Limits::Deviations { upper: 0.2, lower: -0.1 }),
+                    ..plain(sp::Measured::Pattern { size: sp::Size::Radius, features: vec![on(left), on(right)] }, 5.0)
+                },
+                plain(linear(vec![sp::FileItem::Centre(id(side))], on(right)), 20.0),
+            ]
+        );
+        assert_eq!(
+            got.tolerances,
+            [sp::Tolerance {
+                kind: sp::ToleranceKind::Position,
+                name: "F3".into(),
+                value_mm: 0.2,
+                zone: sp::Zone::Diameter,
+                material: Some(sp::Material::Maximum),
+                datums: vec![
+                    sp::DatumRef { letters: "A".into(), material: None }.into(),
+                    sp::DatumRef { letters: "B".into(), material: Some(sp::Material::Least) }.into(),
+                ],
+                items: on(right),
+                lower: Vec::new(),
+            }]
+        );
+        assert_eq!(crate::step_import(&out.text).unwrap().bodies.len(), 2);
+    }
+
+    /// Each kind of frame is written as its own entity, with a datum where its kind needs one.
+    #[test]
+    fn every_kind_of_tolerance_is_written_as_its_entity() {
+        use PmiToleranceKind as K;
+        let kinds = [
+            (K::Straightness, false, "STRAIGHTNESS_TOLERANCE"),
+            (K::Flatness, false, "FLATNESS_TOLERANCE"),
+            (K::Roundness, false, "ROUNDNESS_TOLERANCE"),
+            (K::Cylindricity, false, "CYLINDRICITY_TOLERANCE"),
+            (K::LineProfile, false, "LINE_PROFILE_TOLERANCE"),
+            (K::SurfaceProfile, false, "SURFACE_PROFILE_TOLERANCE"),
+            (K::Position, false, "POSITION_TOLERANCE"),
+            (K::Parallelism, true, "PARALLELISM_TOLERANCE"),
+            (K::Perpendicularity, true, "PERPENDICULARITY_TOLERANCE"),
+            (K::Angularity, true, "ANGULARITY_TOLERANCE"),
+            (K::Coaxiality, true, "COAXIALITY_TOLERANCE"),
+            (K::Concentricity, true, "CONCENTRICITY_TOLERANCE"),
+            (K::Symmetry, true, "SYMMETRY_TOLERANCE"),
+            (K::CircularRunout, true, "CIRCULAR_RUNOUT_TOLERANCE"),
+            (K::TotalRunout, true, "TOTAL_RUNOUT_TOLERANCE"),
+        ];
+        let bodies = bodies();
+        let [block, _] = &bodies;
+        let on = |high| vec![PmiItem::Face(end(block, 2, high))];
+        let tolerance = |(kind, needs, entity): (K, bool, &str)| PmiTolerance {
+            kind,
+            name: entity.into(),
+            value_mm: 0.1,
+            zone: PmiZone::Width,
+            material: None,
+            datums: if needs { vec![PmiDatumRef { label: "A".into(), material: None }] } else { Vec::new() },
+            items: on(true),
+        };
+        let pmi = StepPmi {
+            datums: vec![PmiDatum { label: "A".into(), items: on(false) }],
+            tolerances: kinds.into_iter().map(tolerance).collect(),
+            dimensions: Vec::new(),
+        };
+        let got = read(&export(&bodies, &pmi).unwrap().text);
+        // Each is named by the entity it should be.
+        assert_eq!(got.tolerances.iter().map(|t| t.kind.entity()).collect::<Vec<_>>(), kinds.map(|k| k.2));
+        assert_eq!(got.tolerances.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), kinds.map(|k| k.2));
+    }
+
+    /// Datums and distances on edges and vertices name the `EDGE_CURVE`s and `VERTEX_POINT`s; a
+    /// record scx's writer refuses, or an item no body has, refuses the whole export.
+    #[test]
+    fn edges_and_vertices_are_named_and_a_record_that_does_not_write_refuses_the_export() {
+        let bodies = bodies();
+        let edge = |edge| vec![PmiItem::Edge(PmiEdge { body: 0, edge })];
+        let vertex = |vertex| vec![PmiItem::Vertex(PmiVertex { body: 0, vertex })];
+        let good = StepPmi {
+            datums: vec![PmiDatum { label: "A".into(), items: edge(0) }],
+            tolerances: Vec::new(),
+            dimensions: vec![dimension(PmiMeasured::Distance { from: vertex(0), to: vertex(1) }, 10.0)],
+        };
+        let got = read(&export(&bodies, &good).unwrap().text);
+        assert!(matches!(got.datums[0].items[..], [sp::FileItem::Edge(_)]), "{got:?}");
+        assert!(
+            matches!(&got.dimensions[0].measured, sp::Measured::Distance { from, to, .. }
+                if matches!((&from[..], &to[..]), ([sp::FileItem::Vertex(a)], [sp::FileItem::Vertex(b)]) if a != b)),
+            "{got:?}"
+        );
+        let refused: [(&str, &dyn Fn(&mut StepPmi)); 5] = [
+            ("an edge the body does not have", &|p| p.datums[0].items = edge(99)),
+            ("a body the export does not have", &|p| p.datums[0].items = vec![PmiItem::Face(PmiFace { body: 2, face: 0 })]),
+            ("the letters of another datum", &|p| p.datums.push(p.datums[0].clone())),
+            ("a basic dimension with a tolerance", &|p| {
+                p.dimensions[0].qualifier = Some(PmiQualifier::Theoretical);
+                p.dimensions[0].deviations = Some([0.1, -0.1]);
+            }),
+            ("deviations and a fit", &|p| {
+                p.dimensions[0].fit = Some(PmiFit { deviation: "H".into(), grade: "7".into() });
+                p.dimensions[0].deviations = Some([0.1, -0.1]);
+            }),
+        ];
+        for (what, edit) in refused {
+            let mut pmi = good.clone();
+            edit(&mut pmi);
+            assert!(matches!(export(&bodies, &pmi), Err(KernelError::Invalid(_))), "{what}");
+        }
+    }
 }
