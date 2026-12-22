@@ -63,6 +63,7 @@ crates/engine/src/cmd/features.rs::setback_at_a_turn_under_the_default_turn_is_t
 crates/engine/src/cmd/features_more_tests.rs::a_draft_angle_of_zero_sets_an_upright_wall_upright_and_a_right_angle_is_refused D95+PF5888 main refuses a 0 draft; scx stands the face upright (an upright wall unchanged); small drafts change the volume by 20^3·tan|θ|/2
 crates/engine/src/cmd/features_more_tests.rs::edge_at unknown the seam is left out
 crates/engine/src/cmd/features_more_tests.rs::edge_mid_at_a_floor_just_past_or_short_of_the_nearest_edge unknown the gaps were fixed around the old kernel's edge boxes, as tight as the edges, so the margin (1e-6 of the...
+crates/engine/src/cmd/features_more_tests.rs::emboss_on_a_turned_barrels_side_adds_what_it_did_before_it_was_read_as_a_torus unknown main pinned its kernel's volume, 1.4e-5 mm³ short of the closed form scx adds
 crates/engine/src/cmd/features_more_tests.rs::fillet_edges_meeting_at_the_front_corner_of_the_arc unknown what a set takes off is measured on the exact bodies, not on display meshes
 crates/engine/src/cmd/file.rs::a_part_or_an_assembly_file_is_a_design_file_under_another_name D10 a save here stamps the design with scx's route (owner ruling 2026-12-09
 crates/engine/src/cmd/file.rs::a_rebuild_that_differs_from_the_saved_model_keeps_the_saved_model D10 the matching rebuild opens an unstamped design, and unstamped means built on solidcore (main's rule)
