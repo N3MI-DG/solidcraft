@@ -155,6 +155,38 @@ impl RadiusSpline {
         Some(RadiusSpline { degree: self.degree, knots, radii })
     }
 
+    /// The part of this radius from position `a` to `b` (0 ≤ a < b ≤ 1), its positions taken
+    /// afresh from 0 at `a` to 1 at `b`: the same radius there, as a spline of the same degree
+    /// (decision 103: a law along a chain of edges gives each edge the part over its span).
+    /// Each end is inserted as a knot until the curve breaks there (Boehm), so the part's control
+    /// radii are the curve's own. None for positions out of order or out of 0…1.
+    pub fn slice(&self, a: f64, b: f64) -> Option<RadiusSpline> {
+        let p = self.degree;
+        if !(a.is_finite() && b.is_finite() && 0.0 <= a && a < b && b <= 1.0) || p == 0 {
+            return None;
+        }
+        let (mut knots, mut radii) = (self.knots.clone(), self.radii.clone());
+        for u in [a, b] {
+            if u > 0.0 && u < 1.0 {
+                while knots.iter().filter(|k| **k == u).count() < p {
+                    insert_knot(&mut knots, &mut radii, p, u)?;
+                }
+            }
+        }
+        // `a` closes the knots before the part: the control radius at `a` is the one before its
+        // last p copies; `b` opens the knots after it, its radius the one before its first copy.
+        let last_a = knots.iter().rposition(|k| *k == a)?;
+        let s = (last_a + 1).checked_sub(p)?;
+        let t = knots.iter().position(|k| *k == b)?;
+        let part = radii.get(s.checked_sub(1)?..t)?.to_vec();
+        let inner = knots.get(s + p..t)?;
+        let span = b - a;
+        let mut out = vec![0.0; p + 1];
+        out.extend(inner.iter().map(|k| (k - a) / span).map(|k| k.clamp(0.0, 1.0)));
+        out.extend(std::iter::repeat_n(1.0, p + 1));
+        (out.len() == part.len() + p + 1).then_some(RadiusSpline { degree: p, knots: out, radii: part })
+    }
+
     /// The same spline without control radius `j` and the inner knot nearest its position: the
     /// curve changes around it, the ends stay. None for an end radius or a spline with no inner
     /// knot to remove.
@@ -199,6 +231,29 @@ impl RadiusSpline {
     }
 }
 
+/// The knot `u` (strictly inside 0…1) inserted into the clamped B-spline of degree `p` with
+/// `knots` and control `radii` (Boehm), the curve unchanged; `u` may repeat a knot. None where
+/// the knots do not hold `u`'s span.
+fn insert_knot(knots: &mut Vec<f64>, radii: &mut Vec<f64>, p: usize, u: f64) -> Option<()> {
+    let n = radii.len();
+    // The span holding u: knots[k] <= u < knots[k + 1], p <= k < n.
+    let k = (p..n).rev().find(|i| knots.get(*i).is_some_and(|x| *x <= u))?;
+    let mut out = Vec::with_capacity(n + 1);
+    out.extend_from_slice(radii.get(..=k - p)?);
+    for i in k - p + 1..=k {
+        let (lo, hi) = (*knots.get(i)?, *knots.get(i + p)?);
+        if hi <= lo {
+            return None;
+        }
+        let w = (u - lo) / (hi - lo);
+        out.push((1.0 - w) * radii.get(i - 1)? + w * radii.get(i)?);
+    }
+    out.extend_from_slice(radii.get(k..)?);
+    knots.insert(k + 1, u);
+    *radii = out;
+    Some(())
+}
+
 /// Fillet one straight edge with a radius that varies along it: (position, radius) points with
 /// positions 0 (the end nearest `start`) to 1 (the other end) and any between, the radius
 /// straight between them or `smooth`. One end's radius may be zero.
@@ -236,6 +291,30 @@ pub fn fillet_variable_spline_chain(body: &Body, edges: &[Vec3], start: Vec3, sp
     // A law along a chain through a curved edge may leave its round's edges off its surfaces;
     // refused here, so a caller can round the picked edge alone instead
     if let Some(failure) = crate::validation::failing_check(&made)?.into_failure() {
+        return Err(KernelError::Failed(format!("the body check refuses the round along the chain: {failure}")));
+    }
+    Ok(made)
+}
+
+/// Fillet the edges at `edges` with one radius `spline` along the run of edges they make, in one
+/// blend (decision 103): 0 at the run's end nearest `start`, 1 at its other end, measured along
+/// the edges as picked, each edge taking the part over its own span, so two edges that meet at
+/// a sharp corner both take the radius the law has there and the order of the picks does not
+/// matter. A closed loop runs from its vertex nearest `start`, anticlockwise about +z (else +y,
+/// else +x), its end meeting its start there. Edges joined smoothly take their part as one
+/// tangent chain ([`fillet_variable_spline_chain`], whose round a lone open chain is, and
+/// whose body check applies to a round with such a chain). Separate runs each take the whole
+/// law; picked edges that branch at a vertex each take the whole law from their end nearest
+/// `start`. One end's radius may be zero.
+pub fn fillet_variable_spline_along(body: &Body, edges: &[Vec3], start: Vec3, spline: &RadiusSpline) -> Result<Body> {
+    let _span = solidcraft_profile::span("kernel", "fillet_variable_spline_along");
+    body.require_brep("fillet")?;
+    spline.check()?;
+    if edges.is_empty() || !(edges.iter().all(|p| p.is_finite()) && start.is_finite()) {
+        return Err(KernelError::Invalid("the edge picks and the start point must be finite, and at least one edge picked".into()));
+    }
+    let (made, chained) = crate::scx::ops::blend::fillet_variable_along(body, edges, start, spline)?;
+    if chained && let Some(failure) = crate::validation::failing_check(&made)?.into_failure() {
         return Err(KernelError::Failed(format!("the body check refuses the round along the chain: {failure}")));
     }
     Ok(made)
@@ -941,6 +1020,227 @@ mod tests {
         let big = RadiusSpline { radii: vec![2.0, 2.0, 40.0, 3.0, 2.0], ..law };
         let folded = fillet_variable_spline(&b, at, start, &big);
         assert!(matches!(folded, Err(KernelError::TooLarge(_))), "{:?}", folded.map(|f| measure(&f).map(|m| m.volume)));
+    }
+
+    /// A law's part over [a, b] (decision 103) is the law there, its positions from 0 at a to 1
+    /// at b, for linear, smooth and cubic laws; parts over the spans of edges laid end to end
+    /// agree where the edges meet, and the first starts and the last ends as the law does.
+    #[test]
+    fn a_law_sliced_along_edges_agrees_at_every_corner() {
+        let cubic =
+            RadiusSpline { degree: 3, knots: vec![0.0, 0.0, 0.0, 0.0, 0.3, 0.6, 1.0, 1.0, 1.0, 1.0], radii: vec![4.0, 5.0, 7.0, 3.0, 6.0, 4.0] };
+        let laws = [
+            RadiusSpline::of_points(&[(0.0, 4.0), (0.5, 6.0), (1.0, 4.0)], false).unwrap(),
+            RadiusSpline::of_points(&[(0.0, 4.0), (1.0, 6.0)], false).unwrap(),
+            RadiusSpline::of_points(&[(0.0, 4.0), (0.25, 6.0), (0.7, 3.0), (1.0, 4.0)], true).unwrap(),
+            cubic,
+        ];
+        for law in &laws {
+            for lengths in [[50.0, 50.0, 50.0, 50.0], [30.0, 70.0, 20.0, 80.0]] {
+                let total: f64 = lengths.iter().sum();
+                let mut at = 0.0;
+                let mut parts = Vec::new();
+                for l in lengths {
+                    let (a, b) = (at / total, (at + l) / total);
+                    let part = law.slice(a, b).unwrap();
+                    part.check().unwrap();
+                    assert_eq!(part.degree, law.degree);
+                    for k in 0..=40 {
+                        let u = k as f64 / 40.0;
+                        let want = law.eval(a + u * (b - a));
+                        assert!((part.eval(u) - want).abs() < 1e-12, "{law:?} [{a}, {b}] at {u}: {} vs {want}", part.eval(u));
+                    }
+                    parts.push(part);
+                    at += l;
+                }
+                for pair in parts.windows(2) {
+                    assert!((pair[0].eval(1.0) - pair[1].eval(0.0)).abs() < 1e-12, "{law:?}");
+                }
+                assert!((parts[0].eval(0.0) - law.eval(0.0)).abs() < 1e-12 && (parts[3].eval(1.0) - law.eval(1.0)).abs() < 1e-12);
+            }
+            // The whole law is itself; positions out of order or range give none.
+            let whole = law.slice(0.0, 1.0).unwrap();
+            assert!((0..=20).all(|k| (whole.eval(k as f64 / 20.0) - law.eval(k as f64 / 20.0)).abs() < 1e-12));
+            assert!(law.slice(0.5, 0.5).is_none() && law.slice(-0.1, 0.5).is_none() && law.slice(0.2, 1.1).is_none());
+        }
+    }
+
+    /// The pocket of user case 40: an 80 x 80 x 16 block at (-40, -40, -8) with a 50 x 50 pocket
+    /// 10 deep cut in its top, its floor at z = -2, its walls at x, y = ±25.
+    fn pocket() -> Body {
+        let block = box_solid(Vec3::new(-40.0, -40.0, -8.0), Vec3::new(40.0, 40.0, 8.0)).unwrap();
+        let cut = box_solid(Vec3::new(-25.0, -25.0, -2.0), Vec3::new(25.0, 25.0, 8.0)).unwrap();
+        crate::boolean(&block, &cut, crate::BoolOp::Cut).unwrap().unwrap()
+    }
+
+    /// The pocket's four floor edges, picked at their middles: +y, -x, -y, +x.
+    const FLOOR: [Vec3; 4] = [Vec3::new(0.0, 25.0, -2.0), Vec3::new(-25.0, 0.0, -2.0), Vec3::new(0.0, -25.0, -2.0), Vec3::new(25.0, 0.0, -2.0)];
+
+    /// The pocket's corners, anticlockwise from (25, 25), with the distance along the floor
+    /// loop to each from there (the law runs anticlockwise about +z, decision 103), and whether
+    /// the edge along x there (the wall y = ±25) is the one after the corner on the loop.
+    const CORNERS: [((f64, f64), f64, bool); 4] =
+        [((25.0, 25.0), 0.0, true), ((-25.0, 25.0), 50.0, false), ((-25.0, -25.0), 100.0, true), ((25.0, -25.0), 150.0, false)];
+
+    /// The slope dr/ds of `law` run over `length` mm at position `u`, from the side after `u`
+    /// (`after`) or before it, for a law straight between its stations near `u`.
+    fn slope(law: &RadiusSpline, length: f64, u: f64, after: bool) -> f64 {
+        let h = 1e-6;
+        if after { (law.eval(u + h) - law.eval(u)) / (h * length) } else { (law.eval(u) - law.eval(u - h)) / (h * length) }
+    }
+
+    /// Whether two concave rounds meet at the pocket floor corner (cx, cy) as rounds of radius
+    /// `r` there, each changing by `kx` (the round along the wall y = cy) and `ky` (along
+    /// x = cy) per mm away from the corner along its wall. Round x's floor rail is r + kx t from
+    /// its wall at t mm from the corner, round y's r + ky u, so the rails cross where
+    /// t = r + ky u and u = r + kx t: t = r (1 + ky) / (1 − kx ky), u = r (1 + kx) / (1 − kx ky).
+    /// The wall rails meet on the corner's upright at r up from the floor (z = −2 + r). Both
+    /// points to 1e-9 place r on each side: a round of another radius at the corner would move
+    /// both.
+    fn meets_at(f: &Body, corner: (f64, f64), r: f64, kx: f64, ky: f64) -> bool {
+        let (_, vertices) = faces_and_vertices(f);
+        let (cx, cy) = corner;
+        let d = 1.0 - kx * ky;
+        let (t, u) = (r * (1.0 + ky) / d, r * (1.0 + kx) / d);
+        let floor = Vec3::new(cx - cx.signum() * t, cy - cy.signum() * u, -2.0);
+        let wall = Vec3::new(cx, cy, -2.0 + r);
+        vertices.iter().any(|v| v.dist(floor) < 1e-9) && vertices.iter().any(|v| v.dist(wall) < 1e-9)
+    }
+
+    /// `meets_at` for the corner at `s` mm along a run of `length` mm taking `law`, where the
+    /// run continues both ways from the corner (a closed loop wraps: s = 0 is also s = length).
+    fn meets_on_law(f: &Body, corner: ((f64, f64), f64, bool), law: &RadiusSpline, length: f64) -> bool {
+        let ((cx, cy), s, x_after) = corner;
+        let u = s / length;
+        let ahead = slope(law, length, u, true);
+        // Away from the corner along the edge before it runs back down the law.
+        let behind = if s == 0.0 { -slope(law, length, 1.0, false) } else { -slope(law, length, u, false) };
+        let (kx, ky) = if x_after { (ahead, behind) } else { (behind, ahead) };
+        meets_at(f, (cx, cy), law.eval(u), kx, ky)
+    }
+
+    /// Decision 103 (user case 40): a law on the pocket's floor loop runs once round the loop's
+    /// 200 mm from the start corner, each floor edge taking the law over its own 50 mm, so at
+    /// every corner both rounds take the law's radius there: 4 at the start, 5, 6 at the
+    /// opposite corner, 5 (4 → 6 → 4). The law 4 → 6 round the loop (R40e) meets at 4.5, 5,
+    /// 5.5 at the inner corners and wraps at the start, where 6 (the law's end) meets 4 (its
+    /// start). Open chains of the same edges: 4 → 6 along +y, -x and -y (150 mm: 4 + 2/3 and
+    /// 5 + 1/3 at the inner corners), and 4 → 6 → 4 along +y and -x (100 mm: 6 at the corner
+    /// between them).
+    #[test]
+    fn a_law_round_a_pocket_loop_meets_at_each_corner() {
+        let b = pocket();
+        let start = Vec3::new(25.0, 25.0, -2.0);
+        let law = RadiusSpline::of_points(&[(0.0, 4.0), (0.5, 6.0), (1.0, 4.0)], false).unwrap();
+        let f = fillet_variable_spline_along(&b, &FLOOR, start, &law).unwrap();
+        for corner in CORNERS {
+            assert!(meets_on_law(&f, corner, &law, 200.0), "loop 4 -> 6 -> 4: corner {corner:?} not met at r {}", law.eval(corner.1 / 200.0));
+        }
+        let rising = RadiusSpline::of_points(&[(0.0, 4.0), (1.0, 6.0)], false).unwrap();
+        let wrap = fillet_variable_spline_along(&b, &FLOOR, start, &rising).unwrap();
+        for corner in &CORNERS[1..] {
+            assert!(meets_on_law(&wrap, *corner, &rising, 200.0), "loop 4 -> 6: corner {corner:?} not met at r {}", rising.eval(corner.1 / 200.0));
+        }
+        // The start corner: the round along x ends there at 6 up the wall, the one along y at 4.
+        let (_, vertices) = faces_and_vertices(&wrap);
+        assert!(vertices.iter().any(|v| v.dist(Vec3::new(25.0, 25.0, 4.0)) < 1e-9), "loop 4 -> 6: 6 at the end of the loop");
+        let three = fillet_variable_spline_along(&b, &FLOOR[..3], start, &rising).unwrap();
+        for corner in &CORNERS[1..3] {
+            assert!(meets_on_law(&three, *corner, &rising, 150.0), "chain 4 -> 6: corner {corner:?} not met at r {}", rising.eval(corner.1 / 150.0));
+        }
+        let two = fillet_variable_spline_along(&b, &FLOOR[..2], start, &law).unwrap();
+        assert!(meets_on_law(&two, CORNERS[1], &law, 100.0), "chain 4 -> 6 -> 4 over two edges");
+        assert!((law.eval(0.5) - 6.0).abs() < 1e-12);
+    }
+
+    /// Decision 103: the law's way round a closed loop and its start come from the geometry and
+    /// `start`, never from the order of the picks: the picks in any order make the same body.
+    /// The law 4 → 6 (at a quarter of the way) → 4 is not symmetric, so a loop run the other
+    /// way, or from another corner, would put 6 elsewhere. The end of the loop meets its start:
+    /// both rounds at the start corner take 4, the law's two ends.
+    #[test]
+    fn a_law_round_a_closed_loop_wraps_whatever_the_pick_order() {
+        let b = pocket();
+        let start = Vec3::new(25.0, 25.0, -2.0);
+        let law = RadiusSpline::of_points(&[(0.0, 4.0), (0.25, 6.0), (1.0, 4.0)], false).unwrap();
+        let [a, c, d, e] = FLOOR;
+        let orders = [[a, c, d, e], [e, d, c, a], [d, a, e, c], [c, e, a, d]];
+        let first = fillet_variable_spline_along(&b, &orders[0], start, &law).unwrap();
+        let volume = measure(&first).unwrap().volume;
+        let (faces, mut vertices) = faces_and_vertices(&first);
+        for corner in CORNERS {
+            assert!(meets_on_law(&first, corner, &law, 200.0), "corner {corner:?} not met at r {}", law.eval(corner.1 / 200.0));
+        }
+        let key = |v: &Vec3| (v.x, v.y, v.z);
+        vertices.sort_by(|p, q| key(p).partial_cmp(&key(q)).unwrap());
+        for picks in &orders[1..] {
+            let f = fillet_variable_spline_along(&b, picks, start, &law).unwrap();
+            assert!(rel(measure(&f).unwrap().volume, volume) < 1e-12, "{picks:?}");
+            let (other_faces, mut other) = faces_and_vertices(&f);
+            assert_eq!(other_faces.len(), faces.len(), "{picks:?}");
+            other.sort_by(|p, q| key(p).partial_cmp(&key(q)).unwrap());
+            assert_eq!(other.len(), vertices.len());
+            assert!(other.iter().zip(&vertices).all(|(p, q)| p.dist(*q) < 1e-9), "{picks:?}");
+        }
+    }
+
+    /// A constant law round the pocket's floor loop (4 → 4) is the constant round: each floor
+    /// edge's section, the square r x r less the quarter disc, of area (1 − π/4) r², is swept
+    /// along its 50 mm edge and cut by the 45° mitre planes at both corners, which leaves its
+    /// area times the length of its centroid's line between the planes. The centroid lies
+    /// r (10 − 3π) / (12 − 3π) from the wall and the floor (the square's r/2 less the quarter
+    /// disc's r − 4r/3π, by their areas), so the line is 50 − 2 r (10 − 3π) / (12 − 3π) long. The
+    /// block less the pocket is 80 · 80 · 16 − 50 · 50 · 10 = 77400.
+    #[test]
+    fn a_constant_law_round_a_pocket_loop_is_the_mitred_round() {
+        let b = pocket();
+        let r = 4.0;
+        let pi = std::f64::consts::PI;
+        let area = (1.0 - pi / 4.0) * r * r;
+        let centroid = r * (10.0 - 3.0 * pi) / (12.0 - 3.0 * pi);
+        let want = 77400.0 + 4.0 * area * (50.0 - 2.0 * centroid);
+        let law = RadiusSpline::of_points(&[(0.0, r), (1.0, r)], false).unwrap();
+        let f = fillet_variable_spline_along(&b, &FLOOR, Vec3::new(25.0, 25.0, -2.0), &law).unwrap();
+        let v = measure(&f).unwrap().volume;
+        assert!(rel(v, want) < 1e-9, "{v} vs {want}");
+        let k = crate::fillet(&b, &FLOOR, r).unwrap();
+        assert!(rel(measure(&k).unwrap().volume, want) < 1e-9);
+    }
+
+    /// A lone open tangent chain (a box's top front line, the R10 quarter round at its corner
+    /// and the side's top line) takes the law as before decision 103: the round along picked
+    /// edges is the chain's round, for a constant, a linear and a smooth law (scx refuses some
+    /// laws through the quarter round: then both refuse alike), and at least one builds.
+    #[test]
+    fn a_law_along_a_lone_tangent_chain_is_the_chains_round() {
+        let b = box_solid(Vec3::ZERO, Vec3::new(100.0, 60.0, 30.0)).unwrap();
+        let b = crate::fillet(&b, &[Vec3::new(100.0, 0.0, 15.0)], 10.0).unwrap();
+        let start = Vec3::new(0.0, 0.0, 30.0);
+        let chain = [
+            Vec3::new(50.0, 0.0, 30.0),
+            Vec3::new(100.0 - 10.0 + 10.0 * std::f64::consts::FRAC_1_SQRT_2, 10.0 - 10.0 * std::f64::consts::FRAC_1_SQRT_2, 30.0),
+            Vec3::new(100.0, 30.0, 30.0),
+        ];
+        let laws = [
+            RadiusSpline::of_points(&[(0.0, 2.0), (1.0, 2.0)], false).unwrap(),
+            RadiusSpline::of_points(&[(0.0, 2.0), (1.0, 1.0)], false).unwrap(),
+            RadiusSpline::of_points(&[(0.0, 2.0), (0.5, 2.5), (1.0, 2.0)], true).unwrap(),
+        ];
+        let mut built = 0;
+        for law in &laws {
+            let before = fillet_variable_spline_chain(&b, &chain, start, law);
+            let now = fillet_variable_spline_along(&b, &chain, start, law);
+            match (before, now) {
+                (Ok(x), Ok(y)) => {
+                    assert!(rel(measure(&x).unwrap().volume, measure(&y).unwrap().volume) < 1e-12, "{law:?}");
+                    assert_eq!(faces_and_vertices(&x).0.len(), faces_and_vertices(&y).0.len(), "{law:?}");
+                    built += 1;
+                }
+                (Err(x), Err(y)) => assert_eq!(x.to_string(), y.to_string(), "{law:?}"),
+                (x, y) => panic!("{law:?}: the chain's round and the round along its edges differ: {:?} vs {:?}", x.map(|_| ()), y.map(|_| ())),
+            }
+        }
+        assert!(built > 0, "no law builds along the chain");
     }
 
     #[test]
