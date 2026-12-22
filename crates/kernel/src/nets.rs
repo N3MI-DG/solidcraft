@@ -1476,7 +1476,10 @@ fn sheet_findings(found: &[scx_check::Finding]) -> Result<usize, NetSheetRefused
     if found.iter().any(|f| matches!(flaw(f), Some(Flaw::InternalPole { .. } | Flaw::DegenerateRow { .. }))) {
         return Err(NetSheetRefused::InternalPole("the control net collapses to a point inside the surface (an internal pole)".into()));
     }
-    let (kinks, faults): (Vec<&Finding>, Vec<&Finding>) = found.iter().partition(|f| matches!(flaw(f), Some(Flaw::Crease { .. })));
+    // A crease of the surface, or the kink it makes in a side it runs out to.
+    let kink =
+        |f: &Finding| matches!(flaw(f), Some(Flaw::Crease { .. })) || matches!(f, Finding::CurveShape { test: scx_curve::ShapeTest::Kink, .. });
+    let (kinks, faults): (Vec<&Finding>, Vec<&Finding>) = found.iter().partition(|f| kink(f));
     if faults.is_empty() {
         return Ok(kinks.len());
     }
