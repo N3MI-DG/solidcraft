@@ -330,9 +330,10 @@ pub struct MidsurfaceJoint {
     /// (see `why`): the build leaves the first pair's sheet its own edge there and says so in its
     /// warning, or the build moved both sheets onto the line but they share no stretch of it (the
     /// lower index first; the build says nothing about it), or two walls meet at a slight kink
-    /// (their halfway planes within the angular tolerance of one plane, so no joint line is made;
-    /// `why` gives the angle). Walls meeting at a slant are joined like square ones, and when such
-    /// a joint is not made `why` gives the build's reason. When the build would
+    /// (less than 0.5 degrees) and their halfway planes meet in no line within the thicker wall's
+    /// thickness of where they touch (`why` gives the angle). Walls meeting at a slant are joined
+    /// like square ones, and when such a joint is not made `why` gives the build's reason. When the
+    /// build would
     /// fail on one of these joints, every flat joint is `not_joined`, each two pairs once, and the
     /// first one's `why` holds the build's error. `unread` (see `why`): how the build joins the two
     /// flat walls is not known, so nothing is said either way (the build may join them): a sheet

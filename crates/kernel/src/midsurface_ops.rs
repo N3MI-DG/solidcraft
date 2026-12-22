@@ -446,9 +446,12 @@ struct WallOn {
 }
 
 impl WallOn {
-    /// Whether the plane through `point` with unit normal `normal` is this wall's.
-    fn holds(&self, normal: Vec3, point: Vec3, zone: f64, sine: f64) -> bool {
-        self.normal.cross(normal).length() <= sine && (point - self.point).dot(self.normal).abs() <= zone
+    /// Whether the plane through `point` with unit normal `normal` is this wall's: parallel to it
+    /// over `near`'s reach, as [`planes_meeting`] calls planes parallel, and within its
+    /// coincidence of it. Two planes that meet in a line, at however slight an angle, are two walls.
+    fn holds(&self, normal: Vec3, point: Vec3, near: &Near) -> bool {
+        let zone = near.coincidence().mm();
+        self.normal.cross(normal).length() * near.reach().mm() <= zone && (point - self.point).dot(self.normal).abs() <= zone
     }
 
     /// Whether the wall runs on past the line on both sides.
@@ -467,14 +470,14 @@ struct Piece {
 }
 
 /// Whether `a` and `b` are the same walls, each ending on the line or running on past it alike:
-/// matched one to one (augmenting paths), since within the angular tolerance one wall can hold
+/// matched one to one (augmenting paths), since within `near` one wall can hold
 /// two that do not hold each other.
-fn same_walls(a: &[WallOn], b: &[WallOn], zone: f64, sine: f64) -> bool {
+fn same_walls(a: &[WallOn], b: &[WallOn], near: &Near) -> bool {
     if a.len() != b.len() {
         return false;
     }
     let fits = |i: usize, j: usize| match (a.get(i), b.get(j)) {
-        (Some(w), Some(v)) => v.holds(w.normal, w.point, zone, sine) && v.through() == w.through(),
+        (Some(w), Some(v)) => v.holds(w.normal, w.point, near) && v.through() == w.through(),
         _ => false,
     };
     let mut of_b: Vec<Option<usize>> = vec![None; b.len()];
@@ -517,7 +520,7 @@ fn same_walls(a: &[WallOn], b: &[WallOn], zone: f64, sine: f64) -> bool {
 /// The stretch `(lo, hi)` of the line through `point` along `along`, read from `read`: the
 /// sheets with an edge all along it, or whose interior the line crosses all along it, grouped
 /// into walls. `None` when no sheet has an edge there or fewer than two walls are on it.
-fn piece(sheets: &[SheetOnPlane], read: &[(usize, Reading)], point: Vec3, along: Vec3, (lo, hi): (f64, f64), zone: f64, sine: f64) -> Option<Piece> {
+fn piece(sheets: &[SheetOnPlane], read: &[(usize, Reading)], point: Vec3, along: Vec3, (lo, hi): (f64, f64), near: &Near) -> Option<Piece> {
     let mid = (lo + hi) * 0.5;
     let covers = |a: f64, b: f64| a.min(b) < mid && mid < a.max(b);
     let mut walls: Vec<WallOn> = Vec::new();
@@ -531,7 +534,7 @@ fn piece(sheets: &[SheetOnPlane], read: &[(usize, Reading)], point: Vec3, along:
         }
         edged |= !edges.is_empty();
         let plane_point = sheets.get(*i).map_or(point, |s| v3(s.plane.point));
-        let at = if let Some(w) = walls.iter().position(|w| w.holds(r.normal, plane_point, zone, sine)) {
+        let at = if let Some(w) = walls.iter().position(|w| w.holds(r.normal, plane_point, near)) {
             w
         } else {
             walls.push(WallOn { normal: r.normal, point: plane_point, plus: false, minus: false });
@@ -572,7 +575,8 @@ fn piece(sheets: &[SheetOnPlane], read: &[(usize, Reading)], point: Vec3, along:
 /// coincidence of `near` all along the stretch their sheets reach) are read together. The line
 /// is cut wherever a sheet's edge on it, or a stretch of it inside a sheet, starts or ends, and
 /// each stretch between two cuts is read on its own: a sheet is on it when one of its edges lies
-/// all along it, or the line crosses its interior all along it. Sheets in one plane are one
+/// all along it, or the line crosses its interior all along it. Sheets in one plane (parallel over
+/// `near`'s reach and within its coincidence, as [`planes_meeting`] reads it) are one
 /// wall; how the walls meet is read from the sides of the line they lie on ([`WallsMeet`]). A
 /// stretch where no sheet has an edge, or with fewer than two walls, is left out. Neighbouring
 /// stretches with the same walls meeting the same way are one joint line. The angular tolerance
@@ -664,9 +668,9 @@ pub fn joint_lines(sheets: &[SheetOnPlane], meetings: &[Meeting], near: &Near) -
         let mut pieces: Vec<Piece> = Vec::new();
         for w in cuts.windows(2) {
             let [lo, hi] = w else { continue };
-            let Some(p) = piece(sheets, &read, point, along, (*lo, *hi), zone, sine) else { continue };
+            let Some(p) = piece(sheets, &read, point, along, (*lo, *hi), near) else { continue };
             match pieces.last_mut() {
-                Some(last) if p.lo <= last.hi + zone && last.meet == p.meet && same_walls(&last.walls, &p.walls, zone, sine) => {
+                Some(last) if p.lo <= last.hi + zone && last.meet == p.meet && same_walls(&last.walls, &p.walls, near) => {
                     last.hi = p.hi;
                     last.sheets.extend(p.sheets);
                 }
@@ -1085,6 +1089,32 @@ fn regions2(regions: &[scx_planar::Region]) -> Result<Vec<Region2>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two sheets 10 x 4 that share the edge x = 0, y 0 to 10, the second tilted up `degrees`,
+    /// each plane given by a point of that edge: they are two walls meeting in a corner at 0.3
+    /// degrees as at 30, and one wall, so no joint, only when they lie in one plane.
+    #[test]
+    fn sheets_at_a_slight_angle_are_two_walls_and_sheets_in_one_plane_are_one() {
+        let near = near(1e-5, 1e2).unwrap();
+        let read = |degrees: f64| {
+            let (sin, cos) =
+                (scx_num::fmath::sin(degrees * std::f64::consts::PI / 180.0), scx_num::fmath::cos(degrees * std::f64::consts::PI / 180.0));
+            let flat = SheetOnPlane {
+                corners: vec![[-4.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 10.0, 0.0], [-4.0, 10.0, 0.0]],
+                plane: OutwardPlane { point: [0.0, 5.0, 0.0], outward: [0.0, 0.0, 1.0] },
+            };
+            let tilted = SheetOnPlane {
+                corners: vec![[0.0, 0.0, 0.0], [4.0 * cos, 0.0, 4.0 * sin], [4.0 * cos, 10.0, 4.0 * sin], [0.0, 10.0, 0.0]],
+                plane: OutwardPlane { point: [0.0, 5.0, 0.0], outward: [-sin, 0.0, cos] },
+            };
+            let line = Line { point: [0.0, 0.0, 0.0], direction: [0.0, 1.0, 0.0] };
+            joint_lines(&[flat, tilted], &[Meeting { line, sheets: vec![0, 1] }], &near).unwrap()
+        };
+        let corner = JointLine { sheets: vec![0, 1], ends: [[0.0, 0.0, 0.0], [0.0, 10.0, 0.0]], meet: WallsMeet::Corner };
+        assert_eq!(read(30.0), vec![corner.clone()]);
+        assert_eq!(read(0.3), vec![corner]);
+        assert_eq!(read(0.0), vec![]);
+    }
 
     /// A sheet's side read along an edge and moved onto a line (main's test of its shipped kernel,
     /// the lengths told apart as the mid-surface tells them).
