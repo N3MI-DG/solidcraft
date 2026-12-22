@@ -35,7 +35,7 @@ use ops::{
     Along, CylinderFace, DraftedPlanes, EdgeMove, Frame, JointCircle, Line, Meeting, Near, OutwardPlane, PlaneCylinder, SheetOnPlane, Wall,
     along_axis_to_plane, axial_range_in, drafted_contact_offset, drafted_planes, drafted_thickness, drafted_thickness_gradient, ellipse_in_frame,
     facing_cylinders, facing_planes, inset, join_on_circles, joint_lines, material_toward_axis, move_edge_onto_line, onto_cylinder,
-    plane_meets_cylinder, planes_meeting, rim_on_plane, round_directions, wall_steps,
+    plane_meets_cylinder, planes_angle, planes_meeting, rim_on_plane, round_directions, wall_steps,
 };
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::api::{OffsetWall, WallLimits, WallRelation};
@@ -3458,6 +3458,10 @@ struct FlatJoining {
     /// The joints whose move the kernel did not make, and why ([`Side::Kept`]): (owner, other,
     /// why), each once. The note of the joint, if the owner's sheet is not joined to the other's.
     kept: Vec<(usize, usize, &'static str)>,
+    /// Two flat pairs meeting at a slight kink whose halfway planes meet in no line near where the
+    /// walls touch ([`near_where_they_touch`]), so they are not joined: (pair, pair, the angle in
+    /// degrees), the lower index first, each two once.
+    kinks: Vec<(usize, usize, f64)>,
     /// The flat pairs whose sheet is said not to be joined to another flat pair it meets, (owner,
     /// other, why), each once ([`unjoined`]): the build's note on the owner's sheet.
     unjoined: Vec<(usize, usize, &'static str)>,
@@ -3487,6 +3491,15 @@ impl FlatJoining {
     fn keep(&mut self, owner: usize, other: usize, why: &'static str) {
         if !self.kept.iter().any(|(o, w, _)| (*o, *w) == (owner, other)) {
             self.kept.push((owner, other, why));
+        }
+    }
+
+    /// Pairs `a` and `b` meet at a slight kink of `degrees` and are not joined: recorded the lower
+    /// index first, once.
+    fn kink(&mut self, a: usize, b: usize, degrees: f64) {
+        let (lo, hi) = (a.min(b), a.max(b));
+        if !self.kinks.iter().any(|(x, y, _)| (*x, *y) == (lo, hi)) {
+            self.kinks.push((lo, hi, degrees));
         }
     }
 }
@@ -3779,6 +3792,15 @@ fn make_sheets(body: &Body, pairs: &[Pair], build: &Build, run: Run) -> Result<(
             sheet.notes.push(unjoined_note(theirs, why));
         }
     }
+    // Never silent: two walls at a slight kink that are not joined.
+    for (a, b, degrees) in &joining.kinks {
+        for (owner, other) in [(*a, *b), (*b, *a)] {
+            let Some(theirs) = pairs.get(other).map(|p| p.faces) else { continue };
+            if let Some((_, sheet)) = built.iter_mut().find(|(i, s)| *i == owner && !s.curved && !s.collapsed) {
+                sheet.notes.push(kink_note(theirs, *degrees));
+            }
+        }
+    }
     Ok((built, joining))
 }
 
@@ -3824,6 +3846,44 @@ const CLOSED_UP: &str = "an edge beside this sheet's edge there was already clos
 /// ([`unjoined`]); [`flat_joints`] gives the same words as a joint's warning.
 fn unjoined_note(theirs: [usize; 2], why: &str) -> String {
     format!("a joint with the sheet of faces {theirs:?} was not made: {why}")
+}
+
+/// Two walls whose halfway planes are less than this many degrees apart meet at a slight kink:
+/// they are joined only on a line near where they touch ([`near_where_they_touch`]). At this
+/// angle and above they are joined wherever their line lies, as on main (decision 109).
+const SLIGHT_KINK_DEGREES: f64 = 0.5;
+
+/// How far from the edge two walls at a slight kink share their joint line may lie, as a multiple
+/// of the thicker wall's thickness (decision 109).
+const KINK_LINE_WITHIN_THICKNESS: f64 = 1.0;
+
+/// Whether `line`, which the halfway planes of two walls at a slight kink meet in, runs along the
+/// solid edge the walls share, both its ends (`ends`) within
+/// [`KINK_LINE_WITHIN_THICKNESS`] of the thicker wall's thickness of it. Walls of one thickness
+/// meet half a thickness from the edge. Walls of different thickness have halfway planes apart at
+/// the edge, and at a slight angle those meet far from it (1 mm apart at 0.3 degrees: 191 mm).
+fn near_where_they_touch(line: &Line, ends: [[f64; 3]; 2], [a, b]: [&Pair; 2]) -> bool {
+    let within = KINK_LINE_WITHIN_THICKNESS * a.thickest.max(b.thickest);
+    ends.into_iter().all(|p| solidcraft_geom::measure::distance_to_line(line.point, line.direction, p) <= within)
+}
+
+/// The build's note on a flat sheet meeting the sheet of faces `theirs` at a slight kink of
+/// `degrees` and not joined to it ([`near_where_they_touch`]).
+fn kink_note(theirs: [usize; 2], degrees: f64) -> String {
+    format!(
+        "it meets the sheet of faces {theirs:?} at {degrees:.3} degrees, and their halfway planes meet in no line within the thicker wall's thickness of where the walls touch: no joint is made between them, so each sheet keeps its own edge there"
+    )
+}
+
+/// How [`flat_joints`] begins the reason two walls at a slight kink are not joined.
+const SLIGHT_KINK: &str = "the two walls meet at a slight kink";
+
+/// Why [`flat_joints`] lists two walls at a slight kink of `degrees` not joined: the build's
+/// [`kink_note`] on both sheets, as one entry.
+fn kink_why(degrees: f64) -> String {
+    format!(
+        "{SLIGHT_KINK} ({degrees:.3} degrees), and their halfway planes meet in no line within the thicker wall's thickness of where they touch: no joint is made between them, so the build leaves each sheet its own edge there and says so"
+    )
 }
 
 /// The build's note on a flat sheet whose side where face `face` closes the wall was not moved
@@ -4160,7 +4220,7 @@ fn join_flat(body: &Body, q: &Q, pairs: &[Pair], built: &mut [(usize, Sheet)], [
     for e in 0..body.edge_count() {
         let on = q.edge_faces(e);
         let [fa, fb] = on.as_slice() else { continue };
-        let has_ends = q.edge_interval(e).is_some_and(|[t0, t1]| q.edge_at(e, t0).is_some() && q.edge_at(e, t1).is_some());
+        let ends = q.edge_interval(e).and_then(|[t0, t1]| Some([array(q.edge_at(e, t0)?.0), array(q.edge_at(e, t1)?.0)]));
         let on_edge = along_edges.get(e).map_or(&[][..], Vec::as_slice);
         // The sides of sheet `n` along this edge.
         let sides_of = |n: usize| on_edge.iter().find(|(m, _)| *m == n).map_or(none, |(_, ks)| ks.as_slice());
@@ -4196,10 +4256,22 @@ fn join_flat(body: &Body, q: &Q, pairs: &[Pair], built: &mut [(usize, Sheet)], [
                 }
                 Err(e) => return Err(ops_error(format_args!("joint of pairs {ia} and {ib}"), e)),
             };
-            // Parallel over the body's size: they meet in no line, and each sheet keeps its edges.
-            // Walls at any wider angle, however slight, are joined on their line (decision 109).
-            let Some(joint) = joint else { continue };
-            if !has_ends {
+            // Walls at a slight kink are joined only on a line near where they touch (decision 109).
+            let angle = planes_angle(&pa.mid, &pb.mid, &reach).map_err(|e| ops_error("the angle between two walls", e))?;
+            let degrees = angle.angle.to_degrees();
+            let near = match (&joint, ends) {
+                (Some(line), Some(ends)) if degrees < SLIGHT_KINK_DEGREES => near_where_they_touch(line, ends, [pa, pb]),
+                (joint, _) => joint.is_some(),
+            };
+            let Some(joint) = joint.filter(|_| near) else {
+                // Not joined: said, unless the walls are parallel, or one wall split by others (a
+                // face in common).
+                if !angle.parallel && !pa.faces.iter().any(|f| pb.faces.contains(f)) {
+                    out.kink(ia, ib, degrees);
+                }
+                continue;
+            };
+            if ends.is_none() {
                 continue;
             }
             // Only the survey reads the meetings tried ([`flat_joints`]); a build does not keep them.
@@ -4291,6 +4363,10 @@ fn join_flat(body: &Body, q: &Q, pairs: &[Pair], built: &mut [(usize, Sheet)], [
             }
         }
     }
+    // Two walls that touch along several edges and are near their line at one of them: their joint
+    // was tried there, and says how it went.
+    let FlatJoining { kinks, meets, .. } = &mut out;
+    kinks.retain(|(a, b, _)| !meets.iter().any(|(o, w, _)| (*o, *w) == (*a, *b)));
     // The moves that waited, again while any is made; those still not made keep their sides.
     loop {
         let mut still: Vec<(Waiting, &'static str)> = Vec::new();
@@ -4478,6 +4554,13 @@ pub fn flat_joints(body: &Body, analysis: &Analysis) -> Result<Vec<FlatJoint>> {
     // joined, though the build says nothing.
     for (a, b) in unlisted(&joining.tried, &out, |i| standing(&built, i)) {
         out.push(open(a, b, NO_STRETCH.to_string()));
+    }
+    // Two walls at a slight kink the build does not join, and says so on both sheets
+    // ([`kink_note`]): listed not joined, with the angle, the lower index first.
+    for (a, b, degrees) in &joining.kinks {
+        if standing(&built, *a) && standing(&built, *b) && !out.iter().any(|j| j.pairs.contains(a) && j.pairs.contains(b)) {
+            out.push(open(*a, *b, kink_why(*degrees)));
+        }
     }
     // Two walls the build tried to join where a sheet has curved edges: the joint lines are not
     // read from it, so how the walls meet there is not known.
@@ -4878,9 +4961,13 @@ pub fn report_chosen(analysis: &Analysis, chosen: &[Pair], sheets: &[Sheet]) -> 
         for note in s.notes.iter().filter(|n| n.starts_with("filled over")) {
             out.push(format!("the sheet of faces {:?} {note}", s.faces));
         }
-        // A joint not made, a face closing the wall the sheet was not moved onto: each keeps the
-        // sheet's own edge there.
-        for note in s.notes.iter().filter(|n| n.starts_with("a joint") || n.starts_with("its edge where face")) {
+        // A joint not made, a slight kink between two walls not joined, a face closing the wall
+        // the sheet was not moved onto: each keeps the sheet's own edge there.
+        for note in s
+            .notes
+            .iter()
+            .filter(|n| n.starts_with("a joint") || n.starts_with("it meets the sheet of faces") || n.starts_with("its edge where face"))
+        {
             out.push(format!("the sheet of faces {:?}: {note}", s.faces));
         }
         // A tapered wall's shell carries one thickness: the analyst decides whether that will do.
@@ -7138,6 +7225,15 @@ mod tests {
                     assert!(lo < hi && standing(lo).next().is_some() && standing(hi).next().is_some(), "{j:?}");
                     assert!(!says_not_made(lo, hi) && !says_not_made(hi, lo), "{j:?}");
                 }
+                // Two walls at a slight kink not joined: both sheets say so, the lower index first.
+                FlatJointKind::Open(why) if why.starts_with(SLIGHT_KINK) => {
+                    let [lo, hi] = j.pairs[..] else { panic!("{j:?}") };
+                    let says_kink = |owner: usize, other: usize| {
+                        let note = format!("it meets the sheet of faces {:?} at ", a.pairs[other].faces);
+                        standing(owner).any(|s| s.notes.iter().any(|n| n.starts_with(&note)))
+                    };
+                    assert!(lo < hi && says_kink(lo, hi) && says_kink(hi, lo), "{j:?}");
+                }
                 FlatJointKind::Open(_) => {
                     let [owner, other] = j.pairs[..] else { panic!("{j:?}") };
                     assert!(says_not_made(owner, other), "{j:?}");
@@ -7567,7 +7663,7 @@ mod tests {
         let part = extrude(&Plane::XZ, &[Region2 { outer: section, holes: vec![] }], -50.0, 50.0).unwrap().pop().unwrap();
         let a = analyze(&part, &opts(5.0)).unwrap();
         assert_eq!(a.pairs.len(), 2, "{:?}", a.pairs);
-        assert!(!ops::planes_angle(&a.pairs[0].mid, &a.pairs[1].mid, Q::of(&part).near().unwrap()).unwrap().square);
+        assert!(!planes_angle(&a.pairs[0].mid, &a.pairs[1].mid, Q::of(&part).near().unwrap()).unwrap().square);
         let listed = flat_joints_as_built(&part, &a);
         assert_eq!(listed.len(), 1, "{listed:?}");
         let x = 1.0 / 3.0_f64.sqrt();
@@ -9071,6 +9167,87 @@ mod tests {
         let listed = flat_joints_as_built(&part, &a);
         assert_eq!(listed.len(), 1, "{listed:?}");
         assert_eq!(made_between(&listed, line[0], line[1]), (WallsMeet::Corner, vec![0, 1]));
+    }
+
+    /// A plate 2 thick (z 0 to 2, x 0 to 40) meeting one `thick` thick on their top edge x = 40,
+    /// z = 2, that one bent up 0.3 degrees on to x = 80, both 100 wide; the build of its two walls.
+    fn stepped_kink(thick: f64) -> (Body, Analysis, Vec<Sheet>) {
+        let d = 0.3_f64.to_radians();
+        let (sin, cos, tan) = (d.det_sin(), d.det_cos(), d.det_tan());
+        let p = |x: f64, z: f64| Vec2::new(x, -z);
+        let top = 2.0 + 40.0 * tan;
+        let section = Loop2::polygon(&[
+            p(0.0, 0.0),
+            p(40.0, 0.0),
+            p(40.0 + thick * sin, 2.0 - thick * cos),
+            p(80.0, top - thick / cos),
+            p(80.0, top),
+            p(40.0, 2.0),
+            p(0.0, 2.0),
+        ]);
+        let part = extrude(&Plane::XZ, &[Region2 { outer: section, holes: vec![] }], -50.0, 50.0).unwrap().pop().unwrap();
+        let a = choosing(&analyze(&part, &opts(5.0)).unwrap(), |p| p.confidence == Confidence::High);
+        assert_eq!(a.pairs.len(), 2, "{:?}", a.pairs);
+        let built = sheets(&part, &a.pairs).unwrap();
+        (part, a, built)
+    }
+
+    /// Whether both walls of [`stepped_kink`] keep their own edges, with the note on each sheet and
+    /// one entry in the survey; else that they are joined, silently, on one corner. The first
+    /// sheet ends at x = 40 or on the line, the second starts half its thickness along its normal
+    /// from the shared edge or on the line, and ends on the face x = 80.
+    fn assert_stepped_kink(thick: f64, joined: bool) {
+        let (part, a, built) = stepped_kink(thick);
+        let d = 0.3_f64.to_radians();
+        let (sin, cos, tan) = (d.det_sin(), d.det_cos(), d.det_tan());
+        // The halfway planes z = 1 and z = 2 + (x - 40) tan d - (thick / 2) / cos d.
+        let line = 40.0 + (thick / 2.0 / cos - 1.0) / tan;
+        let ends = if joined { [line, line] } else { [40.0, 40.0 + thick / 2.0 * sin] };
+        let spans = [[0.0, ends[0]], [ends[1], 80.0]];
+        let listed = flat_joints_as_built(&part, &a);
+        assert_eq!(listed.len(), 1, "{thick}: {listed:?}");
+        let said = report_chosen(&a, &a.pairs, &built);
+        for (mine, theirs, wall) in [(0, 1, 2.0), (1, 0, thick)] {
+            // The thinner plate's pair may come first or second.
+            let (mine, theirs) = if (a.pairs[0].thickness - 2.0).abs() < 1e-6 { (mine, theirs) } else { (theirs, mine) };
+            assert!((a.pairs[mine].thickness - wall).abs() < 1e-6, "{:?}", a.pairs);
+            let sheet = built.iter().find(|s| s.faces == a.pairs[mine].faces).unwrap();
+            let span = spans[usize::from(wall != 2.0)];
+            assert!(sheet.corners.iter().all(|c| span.iter().any(|x| (c[0] - x).abs() < 1e-9)), "{thick}: {span:?} {sheet:?}");
+            let note = format!("it meets the sheet of faces {:?} at 0.300 degrees", a.pairs[theirs].faces);
+            assert_eq!(sheet.notes.iter().filter(|n| n.starts_with(&note)).count(), usize::from(!joined), "{thick}: {sheet:?}");
+            let warned = format!("the sheet of faces {:?}: {note}", a.pairs[mine].faces);
+            assert_eq!(said.iter().filter(|n| n.starts_with(&warned)).count(), usize::from(!joined), "{thick}: {said:?}");
+        }
+        assert!(not_made(&built).is_empty(), "{thick}: {built:?}");
+        let want = 100.0 * (ends[0] + (80.0 - ends[1]) / cos);
+        assert!((sheet_area(&built) - want).abs() < want * 1e-9, "{thick}: {} against {want}", sheet_area(&built));
+        if joined {
+            assert_eq!(made_between(&listed, [line, -50.0, 1.0], [line, 50.0, 1.0]), (WallsMeet::Corner, vec![0, 1]));
+        } else {
+            assert_eq!(listed[0].pairs, vec![0, 1]);
+            assert!(matches!(&listed[0].kind, FlatJointKind::Open(why) if *why == kink_why(0.3)), "{listed:?}");
+        }
+    }
+
+    #[test]
+    fn plates_of_two_and_four_at_a_slight_kink_keep_their_edges_and_say_so() {
+        // Their halfway planes are 1 apart where the plates touch, so at 0.3 degrees they meet at
+        // x = 40 + (2 / cos - 1) / tan = 230.99, 151 past the part: neither sheet goes there.
+        assert_stepped_kink(4.0, false);
+    }
+
+    #[test]
+    fn walls_at_a_slight_kink_are_joined_up_to_the_thicker_walls_thickness_from_where_they_touch() {
+        // The line is 1 below the shared edge and (thick / 2 / cos - 1) / tan along from it.
+        // 2.018 thick: 1.7215 along, so 1.991 from the edge, within 2.018: joined. 2.019 thick:
+        // 1.8170 along, so 2.074 from it, past 2.019: not joined.
+        let d = 0.3_f64.to_radians();
+        let along = |thick: f64| (thick / 2.0 / d.det_cos() - 1.0) / d.det_tan();
+        let off = |thick: f64| (1.0 + along(thick) * along(thick)).sqrt();
+        assert!((off(2.018) - 1.9909).abs() < 1e-3 && (off(2.019) - 2.0740).abs() < 1e-3, "{} {}", off(2.018), off(2.019));
+        assert_stepped_kink(2.018, true);
+        assert_stepped_kink(2.019, false);
     }
 
     /// The tolerances of a part about 40 across, for the tests on plain corners.
