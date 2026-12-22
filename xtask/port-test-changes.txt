@@ -182,7 +182,7 @@ crates/kernel/src/blend.rs::a_two_distance_chamfer_by_a_wall_runs_on_past_the_to
 crates/kernel/src/blend.rs::a_two_distance_chamfer_is_whole_where_it_stands_over_the_boss D99+PF5783 one face from the edge alone, not two
 crates/kernel/src/blend.rs::a_two_distance_chamfer_just_past_its_face_builds D99+PF5783 the 5 on the boss was its chord, not round its circle
 crates/kernel/src/blend.rs::a_two_distance_chamfer_runs_on_past_where_its_face_turns_into_a_round D99+PF5783 the second distance was the boss's chord, not round its circle
-crates/kernel/src/blend.rs::a_two_sided_chamfer_that_fits_its_face_is_the_plain_chamfer D99+PF5783 the distance on the boss was its chord, not round its circle
+crates/kernel/src/blend.rs::a_two_sided_chamfer_that_fits_its_face_is_the_plain_chamfer D99+D108+PF5783+PF6240 the distance on the boss was its chord, not round its circle; 5 at 60° misses the boss (steepest 58.07°) and is refused
 crates/kernel/src/blend.rs::a_two_sided_chamfer_that_is_not_carried_on_is_the_plain_chamfer D99+PF2094+PF5783 6 along the plate fitted only under solidcore's wedge offsets (contact x 28.35)
 crates/kernel/src/blend.rs::boss_chamfer_sides_section D99+PF5783 the foot on the boss's circle was the chord from the edge, not the distance round it
 crates/kernel/src/blend.rs::scx_overflow_gap D56 row codes are kept out of the user's words, in the log and the code alone)

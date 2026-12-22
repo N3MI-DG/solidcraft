@@ -813,3 +813,12 @@ Each entry says:
 - **Decided:** the scx coordinator, 2026-12-22: the narrower band stays, an intended difference from main and the pin.
 - **Tests (Test change):** engine `schema::inspect::tests::classify_points_counts_both_tolerances_at_a_plane_bore_and_ball` (a plane, a bore and a ball, at sizes 1 and 1000: on at 0.9 zones and, on the plane, at 1; inside or outside at 1.1, 1.9, 2 and 2.1). The command description, the parameter and result schema and docs/plugins.md state the same rule.
 - **Status:** branch `c24-rulings`.
+
+### 108. A chamfer by a distance and an angle that has no such chamfer is refused, not built at another size (scx PF6240)
+- **Before (the pin):** 5 along the plate at 60° on the base edge of a round boss (radius 12.903488) built, but not at that size: its foot stands 3.92 along the plate, not 5, its line is at 52.8°, not 60°, and it adds 199.817720 mm³. The added volume falls from 433.905788 at 58.05° to 195.962927 at 58.1°.
+- **Now:** it is refused, saying the chamfer's line would run through a face beside its edge, plain or with the plate's face carried on. scx and the pin measure the angle alike: from the first distance's face, at its foot.
+- **Derivation:** in the section square to the edge, the foot P is 5 along the plate and the boss is a circle of radius R = 12.903488 about C. |PC| = 17.764821, and PC leans 11.4887° from the plate, so the steepest line from P that meets the circle is its tangent, at 11.4887° + asin(R / |PC|) = 58.0700°. A line at 60° passes the boss, so no chamfer has that distance and angle. At 58° the line meets the boss 10.170091 round it from the edge (a turn of 0.788166 rad), and over the boss's 24 mm the section, the triangle less the circle's segment, adds 432.464959 mm³.
+- **Why:** the user asked for a distance and an angle; a chamfer with neither is a wrong size with no word of it.
+- **Decided:** the scx coordinator, 2026-12-22 (scx docs/12, PF6240): the conventions agree, scx is right and the pin builds the wrong size.
+- **Tests (Test change):** kernel `blend::tests::a_two_sided_chamfer_that_fits_its_face_is_the_plain_chamfer` (58° builds the section above with both feet; 60° refused, plain and carried on).
+- **Status:** branch `c24-rulings`.
