@@ -493,6 +493,34 @@ impl ToolSide {
         let stop = crate::scx::call_stop();
         self.0.iter().filter_map(|m| m.near(p, &mut budget, &stop)).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(f64::NAN, |(_, side)| side)
     }
+
+    /// The side of the tool (one whole surface: a plane's or a face's) that face `face` of
+    /// `body` goes farther than `zone` out on: `true` its positive side, `None` where all of the
+    /// face lies within `zone` of it. The face is a piece the tool has cut, so it lies on one
+    /// side and any of its points past `zone` says which: `inner`, a point inside it, where that
+    /// is one; else the point scx proves past `zone`, or its proof that there is none
+    /// (`scx_bodyq::face_surface_gap`, over the face as trimmed, never samples).
+    pub(crate) fn beyond(&self, body: &Body, face: usize, inner: Option<Vec3>, zone: f64) -> Result<Option<bool>> {
+        let untold = || KernelError::Failed("trim: the side of a piece can't be told".into());
+        let past = inner.map(|p| self.at(p)).filter(|s| s.abs() > zone);
+        if let Some(s) = past.filter(|s| s.is_finite()) {
+            return Ok(Some(s > 0.0));
+        }
+        let [Measured { swept: Swept { surface, u: None, v: None }, .. }] = self.0.as_slice() else {
+            return Err(KernelError::Internal("trim: a tool of one whole surface is needed here".into()));
+        };
+        let (mut budget, stop) = (crate::scx::budget(), crate::scx::call_stop());
+        let gap = scx_bodyq::face_surface_gap(body.scx()?, body.face_id(face)?, None, surface, Length::from_mm(zone), &mut budget, &stop)
+            .map_err(|e| KernelError::Failed(format!("trim: how far a piece goes from the tool: {e}")))?;
+        match gap {
+            scx_bodyq::FaceGap::Bounded { .. } => Ok(None),
+            scx_bodyq::FaceGap::Exceeds { at, .. } => {
+                let s = self.at(v3(at));
+                if s.is_finite() && s != 0.0 { Ok(Some(s > 0.0)) } else { Err(untold()) }
+            }
+            scx_bodyq::FaceGap::Undecided { .. } => Err(untold()),
+        }
+    }
 }
 
 /// Whether a sketch curve's chain of segments closes on itself (its end on its start).

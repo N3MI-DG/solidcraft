@@ -16,6 +16,10 @@ use crate::splitface::{SplitTool, ToolSide};
 use crate::surface_extend::{ExtendLimit, ExtendMode, ExtendOptions};
 use crate::{KernelError, Result};
 
+/// How far past the other surface a piece must go to be across it (mm): scx's default zone, the
+/// same for every size of body.
+const ZONE: f64 = scx_num::consts::ZONE_DEFAULT;
+
 /// Most points one trim picks with.
 const MAX_PICKS: usize = 10_000;
 
@@ -1036,18 +1040,27 @@ fn cut_by(x: &Body, tool: &SplitTool, keep: TrimKeep, extend: bool, name: &str) 
 }
 
 /// How `x` meets `tool`, the surface of a face, extended, by the B-rep ([`face_meet`]): crossed
-/// where the split leaves pieces on both sides of the tool; ending on it where it splits `x`
-/// only along a tangent contact, or where its boundary lies on it; else short of it. A tool that
-/// stops inside `x` is refused ([`crate::splitface::split_if_crossed`]).
+/// where the split leaves pieces that go farther than [`ZONE`] out on both sides of the tool,
+/// however large `x` is and however shallow the crossing; ending on it where it splits `x` only
+/// along a tangent contact, or where its boundary lies on it; else short of it. A tool that stops
+/// inside `x` is refused ([`crate::splitface::split_if_crossed`]).
 fn relation(x: &Body, tool: &SplitTool) -> Result<Relation> {
     Ok(match face_meet(x, tool, false)? {
         FaceMeet::Split(split) => {
             // A tangent tool can split a face along its contact line without crossing it. Only
             // pieces on both sides ask which to keep; otherwise the surface ends on the tool and
             // stays whole.
-            let sides = face_sides(&split, &ToolSide::of(tool, x)?)?;
-            let touch = touch_of(x);
-            if sides.iter().any(|s| *s > touch) && sides.iter().any(|s| *s < -touch) { Relation::Crosses(split) } else { Relation::Ends }
+            let side = ToolSide::of(tool, x)?;
+            let inner = crate::splitface::inner_points(&split)?;
+            let (mut ahead, mut behind) = (false, false);
+            for (face, p) in inner.into_iter().enumerate() {
+                match side.beyond(&split, face, p, ZONE)? {
+                    Some(true) => ahead = true,
+                    Some(false) => behind = true,
+                    None => {}
+                }
+            }
+            if ahead && behind { Relation::Crosses(split) } else { Relation::Ends }
         }
         FaceMeet::Ends => Relation::Ends,
         FaceMeet::Short => Relation::Short,
@@ -1930,10 +1943,10 @@ mod tests {
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
-    /// The plane moved 0.01 in, to x = 4.99, really crosses the strip (`touch_of` it is about
-    /// 1e-5): at the angles ±a, cos a = 4.99 / 5. The strip's cap beyond the plane is 5 × 2a × 10
-    /// = 100a, the rest 50 - 100a; the plane inside the cylinder is 2 × 5 sin a × 10 = 100 sin a,
-    /// the rest 80 - 100 sin a.
+    /// The plane moved 0.01 in, to x = 4.99, really crosses the strip: at the angles ±a,
+    /// cos a = 4.99 / 5. The strip's cap beyond the plane is 5 × 2a × 10 = 100a, the rest
+    /// 50 - 100a; the plane inside the cylinder is 2 × 5 sin a × 10 = 100 sin a, the rest
+    /// 80 - 100 sin a.
     #[test]
     fn a_plane_just_past_tangency_still_cuts() {
         let (strip, plane) = (strip(), upright(4.99));
@@ -1984,5 +1997,87 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// The strip x² + y² = 100², from -1/2 to 1/2 rad, 100 high: 100 × 1 × 100 = 10000 in area.
+    fn wide_strip() -> Body {
+        extrude_sheet(&Plane::XY, &[vec![Seg2::Arc { center: Vec2::ZERO, radius: 100.0, start: -0.5, sweep: 1.0 }]], 0.0, 100.0).unwrap()
+    }
+
+    /// A strip over 100 mm in size that pokes only 5e-5 through a plane is cut: past [`ZONE`]
+    /// (1e-5), though under a millionth of its size ([`touch_of`]). With d = 5e-5 the plane
+    /// x = 100 - d meets it at the angles ±a, cos a = 1 - d / 100, so sin²(a / 2) = d / 200 and
+    /// a = 2 asin √(d / 200), 0.001. The cap beyond is 100 × 2a × 100 = 20000a, 20 of the 10000;
+    /// the plane (y -60…60, z 0…100: 12000) inside the cylinder is 2 × 100 sin a × 100. A strip
+    /// of two faces (split at z = 50) is cut alike.
+    #[test]
+    fn a_shallow_crossing_of_a_large_strip_is_a_cut() {
+        let d = 5e-5_f64;
+        let across = SplitTool::Plane(Plane { origin: Vec3::new(0.0, 0.0, 50.0), ..Plane::XY });
+        let one = wide_strip();
+        let two = crate::split_faces(&one, &[0], &across).unwrap();
+        let plane = wall_at(100.0 - d, -60.0, 60.0, 0.0, 100.0);
+        assert!(touch_of(&one) > d && d > ZONE, "{}", touch_of(&one));
+        let a = 2.0 * (d / 200.0).sqrt().det_asin();
+        let (cap, inside) = (20000.0 * a, 20000.0 * a.det_sin());
+        let (beyond, before) = (Vec3::new(101.0, 0.0, 25.0), Vec3::new(90.0, 0.0, 25.0));
+        let (within, outside) = (before, Vec3::new(100.0, 50.0, 25.0));
+        for (strip, faces) in [(&one, 1), (&two, 2)] {
+            assert_eq!(strip.face_count(), faces);
+            for extend in [false, true] {
+                for (ks, kp, want_s, want_p) in [(beyond, within, cap, inside), (before, outside, 10000.0 - cap, 12000.0 - inside)] {
+                    let (s, p) = mutual_trim(strip, &plane, TrimKeep::Side(ks), TrimKeep::Side(kp), extend).unwrap();
+                    let (s, p) = (area(&s), area(&p));
+                    assert!(rel(s, want_s) < 1e-6 && rel(p, want_p) < 1e-6, "{faces} faces, extend {extend}: {s} {want_s}, {p} {want_p}");
+                }
+            }
+        }
+    }
+
+    /// The same strip at exact tangency, the plane x = 100, is kept whole, and so is the plane:
+    /// 10000 and 12000, whichever half is picked.
+    #[test]
+    fn a_large_strip_that_only_touches_a_plane_is_kept_whole() {
+        let (strip, plane) = (wide_strip(), wall_at(100.0, -60.0, 60.0, 0.0, 100.0));
+        for extend in [false, true] {
+            for y in [20.0, -20.0] {
+                let on_strip = [Vec3::new((100.0_f64 * 100.0 - y * y).sqrt(), y, 50.0)];
+                let on_plane = [Vec3::new(100.0, y, 50.0)];
+                let (s, p) = mutual_trim(&strip, &plane, TrimKeep::Regions(&on_strip), TrimKeep::Regions(&on_plane), extend).unwrap();
+                assert!(rel(area(&s), 10000.0) < 1e-9 && rel(area(&p), 12000.0) < 1e-9, "{} {}", area(&s), area(&p));
+                assert_eq!((s.face_count(), p.face_count()), (1, 1));
+            }
+        }
+    }
+
+    /// A contact that is tangent but crosses is a cut: the sheet y = 5 (x / 50)³, x -50…50 (the
+    /// cubic with x -50, -50/3, 50/3, 50 and y -5, 5, -5, 5), 100 high, has its inflection on the
+    /// plane y = 0 and runs along it there. Each half is 100 × 50 ∫₀¹ √(1 + k²s⁴) ds with
+    /// k = 3 × 5 / 50 = 0.3, by the binomial series
+    /// 1 + k²/10 - k⁴/72 + k⁶/208 - 5k⁸/2176 + 7k¹⁰/5376 (the next term is under 1e-9). The plane,
+    /// x -40…40 by z 10…90, is cut in two of 40 × 80 = 3200. The two are one within [`ZONE`] for
+    /// 5 (|x| / 50)³ ≤ 1e-5, |x| ≤ 0.63, so the cut may lie anywhere there; the halves together
+    /// are the whole.
+    #[test]
+    fn a_tangent_contact_at_an_inflection_is_a_cut() {
+        let cubic =
+            Seg2::Cubic { p0: Vec2::new(-50.0, -5.0), p1: Vec2::new(-50.0 / 3.0, 5.0), p2: Vec2::new(50.0 / 3.0, -5.0), p3: Vec2::new(50.0, 5.0) };
+        let sheet = extrude_sheet(&Plane::XY, &[vec![cubic]], 0.0, 100.0).unwrap();
+        let plane = rect(&Plane::new(Vec3::ZERO, Vec3::X, Vec3::Z).unwrap(), -40.0, 10.0, 40.0, 90.0);
+        let k2 = 0.09_f64;
+        let series =
+            1.0 + k2 / 10.0 - k2 * k2 / 72.0 + k2 * k2 * k2 / 208.0 - 5.0 * k2 * k2 * k2 * k2 / 2176.0 + 7.0 * k2 * k2 * k2 * k2 * k2 / 5376.0;
+        let near = 50.0 * (ZONE / 5.0).det_cbrt();
+        let mut whole = [0.0; 2];
+        for side in [1.0, -1.0] {
+            // The sheet is above the plane at x > 0, below it at x < 0.
+            let on_sheet = Vec3::new(40.0 * side, 2.56 * side, 50.0);
+            let on_plane = Vec3::new(30.0 * side, 0.0, 50.0);
+            let (s, p) = mutual_trim(&sheet, &plane, TrimKeep::Side(on_sheet), TrimKeep::Side(on_plane), false).unwrap();
+            assert!((area(&s) - 5000.0 * series).abs() < 100.0 * near, "{side}: {} {}", area(&s), 5000.0 * series);
+            assert!((area(&p) - 3200.0).abs() < 80.0 * near, "{side}: {}", area(&p));
+            whole = [whole[0] + area(&s), whole[1] + area(&p)];
+        }
+        assert!(rel(whole[0], 10000.0 * series) < 1e-6 && rel(whole[1], 6400.0) < 1e-6, "{whole:?}");
     }
 }
