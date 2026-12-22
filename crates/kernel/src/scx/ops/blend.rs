@@ -28,7 +28,7 @@ use crate::body::Body;
 use crate::scx::ScxBody;
 use crate::scx::gaps::{Gap, unported};
 use crate::{FilletTurn, KernelError, Result};
-use solidcraft_kernel_api::modelling::FilletOverflow;
+use solidcraft_kernel_api::modelling::{ChamferCorner, FilletOverflow};
 
 /// The feature notice of a lone round that could not keep the far edge of a face beside its
 /// edge and rolls past it instead (main's wording, #30466; behaviour decision 51).
@@ -161,6 +161,49 @@ pub(crate) fn within_overflow<R>(overflow: Option<FilletOverflow>, f: impl FnOnc
 /// [`FilletOverflowScope::kept_edges`].
 pub(crate) fn count_kept_elsewhere(n: u64) {
     EDGES_KEPT.with(|k| k.set(k.get().wrapping_add(n)));
+}
+
+thread_local! {
+    /// How this thread's equal chamfers close a corner where every edge is chamfered
+    /// ([`chamfer_corner_scope`]).
+    static CHAMFER_CORNER: std::cell::Cell<ChamferCorner> = const { std::cell::Cell::new(ChamferCorner::Mitre) };
+}
+
+/// What [`chamfer_corner_scope`] holds: this thread's equal chamfers close their corners its way
+/// until it is dropped, when the way held before it is back. It belongs to its thread.
+#[must_use = "the corner holds only while the scope is kept"]
+#[derive(Debug)]
+pub struct ChamferCornerScope {
+    before: ChamferCorner,
+    own_thread: std::marker::PhantomData<*const ()>,
+}
+
+impl Drop for ChamferCornerScope {
+    fn drop(&mut self) {
+        CHAMFER_CORNER.with(|c| c.set(self.before));
+    }
+}
+
+/// Every equal chamfer this thread makes closes a corner where every edge meeting it is
+/// chamfered as `corner` says until the returned scope is dropped (scx's
+/// `BlendOptions::chamfer_corner`). With none held, [`ChamferCorner::Mitre`], as chamfers were
+/// built before the choice (#14244).
+pub fn chamfer_corner_scope(corner: ChamferCorner) -> ChamferCornerScope {
+    ChamferCornerScope { before: CHAMFER_CORNER.with(|c| c.replace(corner)), own_thread: std::marker::PhantomData }
+}
+
+/// The corner this thread's [`ChamferCornerScope`] holds, for the worker threads of
+/// [`crate::par::map_on_threads`] to take.
+pub(crate) fn chamfer_corner_held() -> ChamferCorner {
+    CHAMFER_CORNER.with(std::cell::Cell::get)
+}
+
+/// [`chamfer_corner_held`] as scx takes it.
+fn chamfer_corner() -> scx_blend::ChamferCorner {
+    match chamfer_corner_held() {
+        ChamferCorner::Mitre => scx_blend::ChamferCorner::Mitre,
+        ChamferCorner::Facet => scx_blend::ChamferCorner::Facet,
+    }
 }
 
 #[cfg(test)]

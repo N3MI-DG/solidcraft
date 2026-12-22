@@ -8,6 +8,9 @@
 //!
 //! The findings on a net ([`check_net`]: near points, uneven crease runs, removable knots) are
 //! scx's (`scx_local::face_net_check`).
+//!
+//! A sheet made on a net given as data ([`sheet_from_net`], Surface from Net) is
+//! `scx_make::nurbs_sheet`'s.
 
 use scx_local::{LocalError, LocalRefusal, NetRefusal, NetUnsupported};
 use scx_nurbs_surface::ParamAxis;
@@ -921,6 +924,365 @@ fn field_target(body: &crate::Body, face: usize) -> Result<(&crate::scx::ScxBody
     Ok((held, id))
 }
 
+/// The most control points a given net has along u or v ([`sheet_from_net`]): a
+/// face of more cannot be picked (the spline ray-pick bound).
+pub const MAX_NET_LINE_POINTS: usize = 16_384;
+
+/// A tensor-product B-spline surface given as data ([`sheet_from_net`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct NetInput {
+    /// The degrees along u and v.
+    pub degree: [usize; 2],
+    /// The full knot vectors along u and v, each count + degree + 1 long; `None`: clamped
+    /// uniform (`degree + 1` zeros, `i / (count − degree)`, `degree + 1` ones).
+    pub knots: Option<[Vec<f64>; 2]>,
+    /// `points[i][j]`: the control point of u index `i` and v index `j`.
+    pub points: Vec<Vec<[f64; 3]>>,
+    /// Each point's weight, laid out as `points`, for a rational surface.
+    pub weights: Option<Vec<Vec<f64>>>,
+}
+
+/// A side of a face's parameter box.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum BoxSide {
+    UMin,
+    UMax,
+    VMin,
+    VMax,
+}
+
+impl BoxSide {
+    /// The side's stable code, for a reply a client reads.
+    pub const fn code(self) -> &'static str {
+        match self {
+            BoxSide::UMin => "u_min",
+            BoxSide::UMax => "u_max",
+            BoxSide::VMin => "v_min",
+            BoxSide::VMax => "v_max",
+        }
+    }
+}
+
+/// An interior knot repeated `degree` times or more along `direction` (0: u, 1: v): the surface
+/// may be only position-continuous across it (a crease).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NetCrease {
+    pub direction: usize,
+    pub value: f64,
+    pub multiplicity: usize,
+}
+
+/// What a sheet made on a given net is ([`sheet_from_net`]), read back from what
+/// was built.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NetSheet {
+    /// Whether the surface is rational.
+    pub rational: bool,
+    /// The face's degrees, control-point counts and knots along u and v (after clamping).
+    pub degree: [usize; 2],
+    pub count: [usize; 2],
+    pub knots: [Vec<f64>; 2],
+    /// Whether the knots given along u and v were not clamped at the domain's ends, so the
+    /// face's net there is the clamped net of the same surface (knot insertion: no refit, the
+    /// same surface up to rounding).
+    pub clamped_input: [bool; 2],
+    /// Whether the face closes on itself along u and along v (a seam edge used twice).
+    pub closed: [bool; 2],
+    /// The sides of the face's box collapsed to a point: no edge runs along them.
+    pub poles: Vec<BoxSide>,
+    /// The face's creases ([`NetCrease`]).
+    pub creases: Vec<NetCrease>,
+    /// How many of the body check's findings are kinks, which a sheet may have.
+    pub kink_findings: usize,
+    pub edges: usize,
+    pub vertices: usize,
+}
+
+/// Why a kernel does not make a sheet on a given net ([`sheet_from_net`]). Nothing is
+/// made when one is refused; `why` is the kernel's sentence for it.
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+#[non_exhaustive]
+pub enum NetSheetRefused {
+    /// The net, its knots, degrees or weights are not a surface the kernel takes: `code` is the
+    /// stable code of the reason (`too_many_points`, `count`, `degree`, `knot_count`, `knots`,
+    /// `empty_domain`, `point`, `weight`, `ragged`, `knots_too_close`, `split_knot`).
+    #[error("{why}")]
+    Net { code: &'static str, why: String },
+    /// The surface spans no area: its control points lie on one point or one curve.
+    #[error("{0}")]
+    Degenerate(String),
+    /// The control net collapses to a point inside the surface (an internal pole).
+    #[error("{0}")]
+    InternalPole(String),
+    /// The kernel's body check fails the sheet other than by kinks: the checks that fail.
+    #[error("{0}")]
+    Invalid(String),
+    /// The kernel makes no sheets from nets.
+    #[error("this kernel does not make surfaces from control nets")]
+    Unsupported,
+    /// The kernel failed: why.
+    #[error("the sheet failed: {0}")]
+    Failed(String),
+    /// The work stopped before it gave an answer (cancelled, or out of fuel): not a refusal of the
+    /// net, so a caller passes it on as the kernel's stopped work rather than as an answer.
+    #[error("the sheet was stopped: {0}")]
+    Stopped(String),
+}
+
+impl NetSheetRefused {
+    /// The refusal's stable code, for a reply a client reads.
+    pub const fn code(&self) -> &'static str {
+        match self {
+            NetSheetRefused::Net { code, .. } => code,
+            NetSheetRefused::Degenerate(_) => "degenerate",
+            NetSheetRefused::InternalPole(_) => "internal_pole",
+            NetSheetRefused::Invalid(_) => "invalid_sheet",
+            NetSheetRefused::Unsupported => "unsupported",
+            NetSheetRefused::Failed(_) => "failed",
+            NetSheetRefused::Stopped(_) => "stopped",
+        }
+    }
+}
+
+/// The largest coordinate (mm) a given net's control point has.
+const MAX_NET_COORD: f64 = 1e9;
+
+/// The highest degree a given net has along u or v.
+const MAX_NET_DEGREE: usize = 16;
+
+/// "u" or "v".
+fn way(direction: usize) -> &'static str {
+    if direction == 0 { "u" } else { "v" }
+}
+
+/// A net's own fault ([`NetSheetRefused::Net`]).
+fn net_fault(code: &'static str, why: impl Into<String>) -> NetSheetRefused {
+    NetSheetRefused::Net { code, why: why.into() }
+}
+
+/// The interior knots of the non-decreasing `knots`, strictly inside `domain`, each with how many
+/// times it is repeated.
+fn interior_knots(knots: &[f64], domain: [f64; 2]) -> impl Iterator<Item = (f64, usize)> + '_ {
+    knots.chunk_by(|a, b| a == b).filter_map(move |run| {
+        let &value = run.first()?;
+        (domain[0] < value && value < domain[1]).then_some((value, run.len()))
+    })
+}
+
+/// The knots of a given net along `direction`, `count` points of `degree`, as scx's: checked as
+/// main checks them, each fault with its code.
+fn net_knots(direction: usize, count: usize, degree: usize, knots: Vec<f64>) -> Result<scx_nurbs::KnotVector, NetSheetRefused> {
+    if knots.len() != count + degree + 1 {
+        return Err(net_fault("knot_count", format!("B-spline with {} knots for {count} points of degree {degree}", knots.len())));
+    }
+    if knots.iter().any(|k| !k.is_finite()) || !knots.is_sorted() {
+        return Err(net_fault("knots", "a B-spline whose knots are not finite and increasing"));
+    }
+    let domain = match (knots.get(degree), knots.get(count)) {
+        (Some(&a), Some(&b)) if a < b => [a, b],
+        _ => return Err(net_fault("empty_domain", "a B-spline whose parameter domain is empty")),
+    };
+    net_spacing(direction, &knots, degree, domain)?;
+    scx_nurbs::KnotVector::new(degree, knots).map_err(|e| net_fault("knots", format!("along {}: {e}", way(direction))))
+}
+
+/// The refusal of knots that cannot bound one face as given: two that differ by less than the
+/// parameter tolerance, or an interior knot that splits the surface.
+fn net_spacing(direction: usize, knots: &[f64], degree: usize, domain: [f64; 2]) -> Result<(), NetSheetRefused> {
+    let close = knots.windows(2).find_map(|w| match *w {
+        [a, b] if a < b && b - a < scx_num::math::EFF_ZERO_PARAM => Some((a, b)),
+        _ => None,
+    });
+    if let Some((a, b)) = close {
+        return Err(net_fault(
+            "knots_too_close",
+            format!("along {}: knots {a} and {b} are different but closer than the kernel keeps knots apart", way(direction)),
+        ));
+    }
+    if let Some((value, multiplicity)) = interior_knots(knots, domain).find(|&(_, m)| m > degree) {
+        return Err(net_fault(
+            "split_knot",
+            format!("along {}: the interior knot {value} is repeated {multiplicity} times, which splits the surface in two", way(direction)),
+        ));
+    }
+    Ok(())
+}
+
+/// `net` as scx's surface, on clamped knots, once it is one a face is made on ([`sheet_from_net`]).
+fn net_surface(net: &NetInput) -> Result<scx_nurbs_surface::NurbsSurface<3>, NetSheetRefused> {
+    let nu = net.points.len();
+    let total = net.points.iter().fold(0usize, |n, r| n.saturating_add(r.len()));
+    let longest = net.points.iter().map(Vec::len).max().unwrap_or(0);
+    if total > MAX_NET_POINTS || nu > MAX_NET_LINE_POINTS || longest > MAX_NET_LINE_POINTS {
+        return Err(net_fault(
+            "too_many_points",
+            format!(
+                "a net of {nu} × {longest} control points ({total} in all): at most {MAX_NET_POINTS} in all and {MAX_NET_LINE_POINTS} along u or v"
+            ),
+        ));
+    }
+    if net.points.iter().any(|r| r.len() != longest) {
+        return Err(net_fault("ragged", "ragged B-spline surface"));
+    }
+    let count = [nu, longest];
+    for (direction, (n, d)) in count.into_iter().zip(net.degree).enumerate() {
+        if !(1..=MAX_NET_DEGREE).contains(&d) {
+            return Err(net_fault("degree", format!("not supported yet: a B-spline of degree {d}")));
+        }
+        if n < 2 || n <= d {
+            return Err(net_fault(
+                "count",
+                format!("{n} control points along {} for degree {d}: at least 2 and degree + 1 are needed", way(direction)),
+            ));
+        }
+    }
+    if !net.points.iter().flatten().flatten().all(|x| x.is_finite() && x.abs() <= MAX_NET_COORD) {
+        return Err(net_fault("point", format!("a control point coordinate that is not a finite number within {MAX_NET_COORD} mm")));
+    }
+    let [du, dv] = net.degree;
+    let [ku, kv] = match &net.knots {
+        Some(given) => given.clone(),
+        None => {
+            let uniform = |n: usize, d: usize| {
+                scx_nurbs_surface::rebuild::uniform_on(n, d, [0.0, 1.0])
+                    .ok_or_else(|| NetSheetRefused::Failed("the net has no clamped uniform knots".into()))
+            };
+            [uniform(nu, du)?, uniform(longest, dv)?]
+        }
+    };
+    let (u, v) = (net_knots(0, nu, du, ku)?, net_knots(1, longest, dv, kv)?);
+    if let Some(w) = &net.weights {
+        if w.iter().flatten().any(|x| !(x.is_finite() && *x > 0.0)) {
+            return Err(net_fault("weight", "a B-spline weight that is not a positive number"));
+        }
+        if w.len() != nu || w.iter().any(|r| r.len() != longest) {
+            return Err(net_fault("ragged", "B-spline surface weights and points differ in number"));
+        }
+        let products = net.points.iter().flatten().zip(w.iter().flatten());
+        if products.into_iter().any(|(p, w)| p.iter().any(|x| !(x * w).is_finite())) {
+            return Err(net_fault("weight", "a B-spline whose weighted control points are not finite numbers"));
+        }
+    }
+    let taken = |e: scx_nurbs_surface::NurbsSurfaceError| NetSheetRefused::Failed(format!("the net as a surface: {e}"));
+    let points = scx_nurbs_surface::Net::new(nu, longest, net.points.concat()).map_err(taken)?;
+    let weights = net.weights.as_ref().map(|w| scx_nurbs_surface::Net::new(nu, longest, w.concat())).transpose().map_err(taken)?;
+    let surface = scx_nurbs_surface::NurbsSurface::new(u, v, points, weights).and_then(|s| s.clamped()).map_err(taken)?;
+    // Clamping keeps every interior knot, and puts the ends on the domain's: a knot beside one
+    // may now be too close to it.
+    for (direction, axis) in [ParamAxis::U, ParamAxis::V].into_iter().enumerate() {
+        let (a, b) = surface.knot_vector(axis).ends();
+        net_spacing(direction, surface.knots(axis), surface.degree(axis), [a, b])?;
+    }
+    Ok(surface)
+}
+
+/// The full check's findings on a sheet made on a net: how many are kinks (creases, which a net
+/// may have), or the refusal the others name.
+fn sheet_findings(found: &[scx_check::Finding]) -> Result<usize, NetSheetRefused> {
+    use scx_check::Finding;
+    use scx_surface::Flaw;
+    let flaw = |f: &Finding| match f {
+        Finding::SurfaceFlaw { flaw, .. } => Some(*flaw),
+        _ => None,
+    };
+    if found.iter().any(|f| matches!(flaw(f), Some(Flaw::Point | Flaw::Curve))) {
+        return Err(no_area());
+    }
+    if found.iter().any(|f| matches!(flaw(f), Some(Flaw::InternalPole { .. } | Flaw::DegenerateRow { .. }))) {
+        return Err(NetSheetRefused::InternalPole("the control net collapses to a point inside the surface (an internal pole)".into()));
+    }
+    let (kinks, faults): (Vec<&Finding>, Vec<&Finding>) = found.iter().partition(|f| matches!(flaw(f), Some(Flaw::Crease { .. })));
+    if faults.is_empty() {
+        return Ok(kinks.len());
+    }
+    let names: Vec<String> = faults.iter().map(|f| flaw(f).map_or_else(|| format!("{f:?}"), |w| format!("{w:?}"))).collect();
+    Err(NetSheetRefused::Invalid(format!("the sheet fails the body check: {}", names.join(", "))))
+}
+
+/// The refusal of a net that is one point or one curve.
+fn no_area() -> NetSheetRefused {
+    NetSheetRefused::Degenerate("the surface spans no area: its control points lie on one point or one curve".into())
+}
+
+/// A sheet body of one face on the B-spline surface `net` gives, over its whole natural box
+/// (`scx_make::nurbs_sheet`), with what the sheet is, read back from what was built. A polynomial
+/// net's points and knots are the face's as given; unclamped knots are clamped first by knot
+/// insertion, the same surface. The front is the side of ∂S/∂u × ∂S/∂v. The sheet has to pass
+/// scx's full check, where a crease (a kink at a repeated knot) is allowed and counted. The result
+/// counts in the Make family, as the other surfaces made from their definitions do.
+///
+/// # Errors
+/// [`NetSheetRefused`]: a net the kernel does not take, a surface of no area, an internal pole, a
+/// sheet that fails the body check otherwise, or the work stopped.
+pub fn sheet_from_net(net: &NetInput) -> Result<(crate::Body, NetSheet), NetSheetRefused> {
+    use scx_num::error::ErrorKind;
+    crate::result_versions::mark_family(crate::result_versions::Family::Make);
+    let surface = net_surface(net)?;
+    // A surface of no area is refused before it is made a face, by the test the check runs on it.
+    spans_area(&surface)?;
+    let stopped = |kind: ErrorKind, why: String| match kind {
+        ErrorKind::Cancelled | ErrorKind::Exhausted => NetSheetRefused::Stopped(why),
+        _ => NetSheetRefused::Failed(why),
+    };
+    let made = crate::scx::with_cx(|cx| scx_make::nurbs_sheet(surface, None, cx)).map_err(|e| stopped(e.kind(), e.to_string()))?;
+    let found =
+        crate::scx::with_cx(|cx| scx_check::check(&made.body, cx, scx_check::Scope::Full)).map_err(|e| stopped(e.kind(), e.name().to_string()))?;
+    let kink_findings = sheet_findings(&found.list)?;
+    let brep = &made.body;
+    let zone = brep.resolution().zone().mm();
+    let edges = brep.edges().filter(|e| matches!(e.shape(), scx_brep::EdgeShape::Curve { .. })).count();
+    let vertices = brep.vertices().count();
+    let unread = |e: LocalError| NetSheetRefused::Failed(format!("the sheet's net does not read back: {e}"));
+    let read = scx_local::surface_net(brep, made.faces, usize::MAX).map_err(unread)?;
+    let s = &read.surface;
+    let axes = [ParamAxis::U, ParamAxis::V];
+    let knots = axes.map(|a| s.knots(a).to_vec());
+    let bits = |k: &[f64]| k.iter().map(|x| x.to_bits()).collect::<Vec<u64>>();
+    let clamped_input = match &net.knots {
+        Some([u, v]) => [bits(u) != bits(&knots[0]), bits(v) != bits(&knots[1])],
+        None => [false; 2],
+    };
+    let mut poles = Vec::new();
+    for (side, at) in [
+        (BoxSide::UMin, scx_nurbs_surface::Boundary::UMin),
+        (BoxSide::UMax, scx_nurbs_surface::Boundary::UMax),
+        (BoxSide::VMin, scx_nurbs_surface::Boundary::VMin),
+        (BoxSide::VMax, scx_nurbs_surface::Boundary::VMax),
+    ] {
+        if s.boundary_collapsed(at, zone).map_err(|e| NetSheetRefused::Failed(format!("the sheet's sides do not read: {e}")))? {
+            poles.push(side);
+        }
+    }
+    let mut creases = Vec::new();
+    for (direction, axis) in axes.into_iter().enumerate() {
+        let (a, b) = s.knot_vector(axis).ends();
+        let degree = s.degree(axis);
+        let repeated = interior_knots(s.knots(axis), [a, b]).filter(|&(_, m)| m >= degree);
+        creases.extend(repeated.map(|(value, multiplicity)| NetCrease { direction, value, multiplicity }));
+    }
+    let sheet = NetSheet {
+        rational: net.weights.is_some(),
+        degree: axes.map(|a| s.degree(a)),
+        count: [s.points().nrows(), s.points().ncols()],
+        knots,
+        clamped_input,
+        closed: axes.map(|a| scx_nurbs_surface::closure::ends_within(s, a, zone)),
+        poles,
+        creases,
+        kink_findings,
+        edges,
+        vertices,
+    };
+    Ok((crate::Body::of_scx(crate::scx::ScxBody::hold(made.body)), sheet))
+}
+
+/// [`NetSheetRefused::Degenerate`] for a surface that is one point or one curve
+/// (`scx_surface::nurbs_health`).
+fn spans_area(surface: &scx_nurbs_surface::NurbsSurface<3>) -> Result<(), NetSheetRefused> {
+    let flaws = scx_surface::nurbs_health(surface).flaws;
+    if flaws.iter().any(|f| matches!(f, scx_surface::Flaw::Point | scx_surface::Flaw::Curve)) { Err(no_area()) } else { Ok(()) }
+}
+
 /// `body` with face `face` displaced in place by the offset field `field` (Edit Face): the same
 /// faces, edges and vertices, a face across a side the field moves following it
 /// (`scx_local::field_face`, scx PF6090).
@@ -955,4 +1317,93 @@ pub fn face_field(body: &crate::Body, face: usize, moves: &[PointMove], locks: F
         knots: [field.knots(ParamAxis::U).to_vec(), field.knots(ParamAxis::V).to_vec()],
         vectors: net.points().to_vec(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn net_sheet_refusals_have_their_own_codes() {
+        let all = [
+            NetSheetRefused::Degenerate("flat".into()),
+            NetSheetRefused::InternalPole("pinched".into()),
+            NetSheetRefused::Invalid("checks".into()),
+            NetSheetRefused::Unsupported,
+            NetSheetRefused::Failed("why".into()),
+            NetSheetRefused::Stopped("cancelled".into()),
+        ];
+        let mut codes: Vec<&str> = all.iter().map(NetSheetRefused::code).collect();
+        codes.sort_unstable();
+        codes.dedup();
+        assert_eq!(codes.len(), all.len());
+        // a net's own reason keeps its code and its sentence
+        let net = NetSheetRefused::Net { code: "split_knot", why: "along u: the interior knot 0.5 is repeated 2 times".into() };
+        assert_eq!(net.code(), "split_knot");
+        assert!(net.to_string().contains("0.5"));
+        let sides = [BoxSide::UMin, BoxSide::UMax, BoxSide::VMin, BoxSide::VMax];
+        let mut side_codes: Vec<&str> = sides.iter().map(|s| s.code()).collect();
+        side_codes.sort_unstable();
+        side_codes.dedup();
+        assert_eq!(side_codes.len(), 4);
+    }
+
+    fn net(points: Vec<Vec<[f64; 3]>>, degree: [usize; 2]) -> NetInput {
+        NetInput { degree, knots: None, points, weights: None }
+    }
+
+    /// The 10 × 10 square in z = 0 as a bilinear net: 100 mm², four edges and four corners, its
+    /// points and clamped knots as given.
+    #[test]
+    fn a_bilinear_net_is_its_square() {
+        let square = net(vec![vec![[0.0, 0.0, 0.0], [0.0, 10.0, 0.0]], vec![[10.0, 0.0, 0.0], [10.0, 10.0, 0.0]]], [1, 1]);
+        let (body, sheet) = sheet_from_net(&square).unwrap();
+        assert_eq!((sheet.edges, sheet.vertices, sheet.kink_findings), (4, 4, 0), "{sheet:?}");
+        assert_eq!(sheet.knots, [vec![0.0, 0.0, 1.0, 1.0], vec![0.0, 0.0, 1.0, 1.0]]);
+        assert!(sheet.poles.is_empty() && sheet.creases.is_empty() && sheet.closed == [false; 2], "{sheet:?}");
+        let area = crate::measure(&body).unwrap().area;
+        assert!((area - 100.0).abs() <= 1e-9, "{area}");
+    }
+
+    /// A bilinear net with one side drawn to a point is a triangle with a pole there: base 10,
+    /// height 10, 50 mm², three edges.
+    #[test]
+    fn a_collapsed_side_is_a_pole() {
+        let fan = net(vec![vec![[0.0, 0.0, 0.0]; 2], vec![[10.0, 0.0, 0.0], [10.0, 10.0, 0.0]]], [1, 1]);
+        let (body, sheet) = sheet_from_net(&fan).unwrap();
+        assert_eq!((sheet.poles.as_slice(), sheet.edges, sheet.vertices), ([BoxSide::UMin].as_slice(), 3, 3), "{sheet:?}");
+        let area = crate::measure(&body).unwrap().area;
+        assert!((area - 50.0).abs() <= 1e-9, "{area}");
+    }
+
+    /// A net folded along its middle column is one sheet with a crease there: two 10 × 10 squares at
+    /// a right angle, 200 mm².
+    #[test]
+    fn a_folded_net_reports_its_crease() {
+        let row = |x: f64, z: f64| vec![[x, 0.0, z], [x, 10.0, z]];
+        let (body, sheet) = sheet_from_net(&net(vec![row(0.0, 0.0), row(10.0, 0.0), row(10.0, 10.0)], [1, 1])).unwrap();
+        assert_eq!(sheet.creases, vec![NetCrease { direction: 0, value: 0.5, multiplicity: 1 }]);
+        assert!(sheet.kink_findings > 0, "{sheet:?}");
+        let area = crate::measure(&body).unwrap().area;
+        assert!((area - 200.0).abs() <= 1e-9, "{area}");
+    }
+
+    /// What a net cannot be is refused with its code, before anything is built.
+    #[test]
+    fn a_net_that_is_no_surface_is_refused_with_its_code() {
+        let square = || vec![vec![[0.0, 0.0, 0.0], [0.0, 10.0, 0.0]], vec![[10.0, 0.0, 0.0], [10.0, 10.0, 0.0]]];
+        let code = |n: &NetInput| sheet_from_net(n).map(|(_, s)| s).unwrap_err().code();
+        assert_eq!(code(&net(square(), [2, 1])), "count");
+        assert_eq!(code(&net(square(), [0, 1])), "degree");
+        assert_eq!(code(&net(vec![vec![[0.0; 3]; 2], vec![[0.0; 3]]], [1, 1])), "ragged");
+        assert_eq!(code(&net(vec![vec![[1.0; 3]; 2]; 2], [1, 1])), "degenerate");
+        let mut far = square();
+        far[0][0][0] = 2e9;
+        assert_eq!(code(&net(far, [1, 1])), "point");
+        let knots = |u: &[f64]| NetInput { knots: Some([u.to_vec(), vec![0.0, 0.0, 1.0, 1.0]]), ..net(square(), [1, 1]) };
+        assert_eq!(code(&knots(&[0.0, 0.0, 1.0])), "knot_count");
+        assert_eq!(code(&knots(&[0.0, 0.0, 1.0, 0.5])), "knots");
+        assert_eq!(code(&knots(&[0.0, 1.0, 1.0, 2.0])), "empty_domain");
+        assert_eq!(code(&NetInput { weights: Some(vec![vec![1.0, 0.0], vec![1.0, 1.0]]), ..net(square(), [1, 1]) }), "weight");
+    }
 }

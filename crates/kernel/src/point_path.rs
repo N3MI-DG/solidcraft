@@ -305,6 +305,59 @@ pub fn project_onto_face(
     Ok(projection.pieces.into_iter().map(|o| (o.curve, [o.extent.min(), o.extent.max()])).collect())
 }
 
+/// The parameters inside `interval` where `curve` (a curve [`project_onto_face`] made), seen along
+/// `direction`, turns back on itself: where it crosses the outline of the face it lies on, seen
+/// that way, from the side the projection meets first to the side behind (#36278). Ascending.
+///
+/// The curve turns where its tangent runs along `direction`. scx finds, proved, every place the
+/// tangent is square to each of two directions square to `direction` and to each other
+/// (`scx_curve::Curve::property_zeros`, `Property::Across`); a place where the whole part across
+/// vanishes is a turn, so a bend that does not run along `direction` is none.
+///
+/// # Errors
+/// When the search could not find them all, or was stopped: the turns are then not known.
+pub fn projection_folds(curve: &Curve, interval: [f64; 2], direction: Vec3) -> Result<Vec<f64>> {
+    /// How small, against the speed, the part of the derivative across the direction is at a turn.
+    const TURN: f64 = 1e-6;
+    /// How near square (the cosine) the tangent is held to be to a direction across.
+    const SQUARE: f64 = 1e-9;
+    let [a, b] = interval;
+    let (mut a, mut b) = (a.min(b), a.max(b));
+    if let Curve::Nurbs(n) = curve {
+        let domain = n.domain();
+        (a, b) = (a.max(domain.min()), b.min(domain.max()));
+    }
+    let Some(d) = direction.normalized() else { return Ok(Vec::new()) };
+    let Some(over) = scx_num::extent1d::Extent1d::new(a, b).filter(|_| a < b) else { return Ok(Vec::new()) };
+    let across = d.any_perp();
+    let lost =
+        |why: &dyn std::fmt::Display| KernelError::Invalid(format!("projected curve: where it turns behind the face could not be found: {why}"));
+    let mut found = Vec::new();
+    for e in [across, d.cross(across)] {
+        let e = scx_num::vector3d::Vec3::new(e.x, e.y, e.z).normalized().ok_or_else(|| lost(&"a direction across it"))?;
+        let zeros = crate::scx::with_cx(|cx| {
+            let mut budget = cx.budget();
+            let zeros = curve.property_zeros(over, scx_curve::Property::Across(e), SQUARE, &mut budget, cx.stop);
+            cx.scratch.note_charged(budget.used());
+            zeros
+        })
+        .map_err(|e| lost(&format!("{e:?}")))?;
+        // A stretch over which the tangent stays square to one direction across (a curve in a
+        // plane along the view) says nothing by itself: the other direction finds its turns.
+        found.extend(zeros.iter().filter(|z| !matches!(z, scx_curve::Zero::Along(_))).map(|z| z.start()));
+    }
+    let turns = |t: f64| {
+        let [w] = curve.jet::<1>(t, scx_nurbs::Approach::Above).d;
+        let w = Vec3::new(w.x, w.y, w.z);
+        (w - d * w.dot(d)).len() <= TURN * w.len()
+    };
+    let mut out: Vec<f64> = found.into_iter().filter(|&t| t > a && t < b && turns(t)).collect();
+    out.sort_by(f64::total_cmp);
+    // A turn both directions find once.
+    out.dedup_by(|x, y| (*x - *y).abs() <= 1e-9 * (b - a));
+    Ok(out)
+}
+
 /// The face `face` of `body` through `at` cut along `along` by the plane through `at` that holds
 /// the face's normal there and `along` (`scx_paths::face_section_along`): the section's curves on
 /// that face, each on its interval.
@@ -613,5 +666,28 @@ mod helix_span_tests {
         let back = seg.reversed();
         assert!(back.start().dist(seg.end()) < 1e-9 && back.end().dist(seg.start()) < 1e-9, "{back:?}");
         assert!(seg.tangents().is_some());
+    }
+
+    /// A curve turns back where it runs along the direction it is seen in (main's
+    /// `a_curve_turns_back_where_it_runs_along_the_direction`): a circle of radius 20 about the
+    /// origin in z = 0, seen along y, at x = ±20 (0 and π); an end of the interval is no turn; seen
+    /// along z, square to its plane, it never turns, and a line never does.
+    #[test]
+    fn a_projected_curve_turns_back_where_it_runs_along_the_view() {
+        use std::f64::consts::{FRAC_PI_2, PI, TAU};
+        let plane = Plane { origin: Vec3::ZERO, x: Vec3::X, y: Vec3::Y };
+        let arc = solidcraft_values::Seg2::Arc { center: solidcraft_values::Vec2::new(0.0, 0.0), radius: 20.0, start: 0.0, sweep: TAU };
+        let (circle, _) = sketch_record_curve(&plane, &arc).unwrap();
+        let y = Vec3::new(0.0, 3.0, 0.0);
+        let turns = projection_folds(&circle, [-FRAC_PI_2, 3.0 * FRAC_PI_2], y).unwrap();
+        assert_eq!(turns.len(), 2, "{turns:?}");
+        assert!(turns[0].abs() < 1e-9 && (turns[1] - PI).abs() < 1e-9, "{turns:?}");
+        let turns = projection_folds(&circle, [0.0, TAU], y).unwrap();
+        assert!(turns.len() == 1 && (turns[0] - PI).abs() < 1e-9, "{turns:?}");
+        assert!(projection_folds(&circle, [0.0, TAU], Vec3::Z).unwrap().is_empty());
+        assert!(projection_folds(&circle, [0.0, TAU], Vec3::ZERO).unwrap().is_empty());
+        let line = solidcraft_values::Seg2::Line { a: solidcraft_values::Vec2::new(0.0, 0.0), b: solidcraft_values::Vec2::new(1.0, 2.0) };
+        let (line, over) = sketch_record_curve(&plane, &line).unwrap();
+        assert!(projection_folds(&line, over, Vec3::X).unwrap().is_empty());
     }
 }

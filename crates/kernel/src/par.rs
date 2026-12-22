@@ -88,10 +88,13 @@ pub fn map_on_threads<T: Sync, R: Send>(items: &[T], max_threads: usize, f: impl
     // body's thread as on the caller's, and the blends that kept an edge on a helper thread count
     // for the caller's scope (its keep-edges retry).
     let overflow = crate::scx::ops::blend::overflow_held();
+    // And how equal chamfers close their corners (#14244), for a chamfer over several bodies.
+    let corner = crate::scx::ops::blend::chamfer_corner_held();
     let caller = std::thread::current().id();
     let kept_elsewhere = std::sync::atomic::AtomicU64::new(0);
     let one = |item: &T| {
         let _retry = crate::rigor::CertifiedRetry::follows(retried);
+        let _corner = crate::chamfer_corner_scope(corner);
         let (r, kept) = crate::scx::ops::blend::within_overflow(overflow, || {
             crate::rigor::with_rigor(rigor, || {
                 crate::tolerance_heal::within_held(held_heal, || {
@@ -262,6 +265,23 @@ mod tests {
         assert!(out.iter().all(|r| *r == Some(Some(FilletOverflow::RollPast))), "{out:?}");
         drop(rolling);
         assert!(map_on_threads(&items, 4, slow).iter().all(|r| *r == Some(None)));
+    }
+
+    /// The chamfer corner scope reaches the worker threads (#14244), and is gone from them when it
+    /// is dropped.
+    #[test]
+    fn map_on_threads_carries_the_chamfer_corner_scope() {
+        use crate::ChamferCorner;
+        use crate::scx::ops::blend::chamfer_corner_held;
+        let items: Vec<u32> = (0..64).collect();
+        let slow = |_: &u32| {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            chamfer_corner_held()
+        };
+        let facet = crate::chamfer_corner_scope(ChamferCorner::Facet);
+        assert!(map_on_threads(&items, 4, slow).iter().all(|r| *r == Some(ChamferCorner::Facet)));
+        drop(facet);
+        assert!(map_on_threads(&items, 4, slow).iter().all(|r| *r == Some(ChamferCorner::Mitre)));
     }
 
     /// A fast feature whose failure is run again certified hands that to its worker threads: a

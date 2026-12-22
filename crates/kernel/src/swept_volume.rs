@@ -49,6 +49,52 @@ pub fn swept_volume(b: &Body, motion: &SolidMotion) -> Result<Body> {
     Ok(Body::of_scx(ScxBody::hold(swept.body)))
 }
 
+/// The swept volume of `b` carried along `path` without turning (#33511). A path that runs on in
+/// one straight line, one way, is a slide, built exactly ([`swept_volume`]). Any other path is
+/// unported: main carries a ball or an upright solid of revolution along it only once the path is
+/// certified to bend no tighter than the body and to come back nowhere within its size, and scx
+/// has neither that certificate nor the sweep.
+///
+/// # Errors
+/// [`KernelError::Invalid`] for an empty path, a path with no length or one that is not finite;
+/// those of [`swept_volume`] for a straight path; unported for a bent or curved one.
+pub fn swept_volume_along(b: &Body, path: &[crate::PathSeg]) -> Result<Body> {
+    b.require_brep("swept volume")?;
+    if path.is_empty() {
+        return Err(KernelError::Invalid("swept volume along a path: an empty path, or one whose start gives no direction".into()));
+    }
+    if let Some(by) = straight_run(path)? {
+        return swept_volume(b, &SolidMotion::Slide { by });
+    }
+    Err(KernelError::from(crate::scx::gaps::unported(
+        crate::scx::gaps::Gap::ScxRefuses,
+        "the swept volume of a body carried along a bent or curved path: scx has no sweep of a solid along a curve, nor the certificate that the path stays clear of itself",
+    )))
+}
+
+/// The way from start to end of a path of lines that runs on in one straight line, one way;
+/// `None` for a path that bends, turns back or holds a curve.
+fn straight_run(path: &[crate::PathSeg]) -> Result<Option<solidcraft_values::Vec3>> {
+    use solidcraft_math::vec_geom::Vec3Geom;
+    /// How far apart two unit directions may be and still be one.
+    const ONE_WAY: f64 = 1e-9;
+    let (mut from, mut to) = (None, solidcraft_values::Vec3::ZERO);
+    let mut along: Option<solidcraft_values::Vec3> = None;
+    for seg in path {
+        let crate::PathSeg::Line { a, b } = *seg else { return Ok(None) };
+        let Some(way) = (b - a).normalized() else {
+            return Err(KernelError::Invalid("swept volume along a path: a line with no length, or one that is not finite".into()));
+        };
+        if along.is_some_and(|first| (way - first).len() > ONE_WAY) {
+            return Ok(None);
+        }
+        along = along.or(Some(way));
+        from = from.or(Some(a));
+        to = b;
+    }
+    Ok(from.map(|from| to - from))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -62,6 +108,21 @@ mod tests {
         let swept = crate::swept_volume(&b, &SolidMotion::Slide { by: v(8.0, 5.0, 3.0) }).unwrap();
         let volume = crate::measure(&swept).unwrap().volume;
         assert!((volume - 812.0).abs() < 1e-6, "{volume}");
+    }
+
+    /// A box carried along two lines that run on in one is the box slid from end to end: 10 by 6 by
+    /// 4 slid 20 along x is 30 by 6 by 4, 720 exactly. A path that bends is unported, never built.
+    #[test]
+    fn a_straight_path_is_a_slide_and_a_bent_one_is_unported() {
+        let v = solidcraft_values::Vec3::new;
+        let b = crate::box_solid(v(0.0, 0.0, 0.0), v(10.0, 6.0, 4.0)).unwrap();
+        let line = |a, b| crate::PathSeg::Line { a, b };
+        let on = [line(v(1.0, 1.0, 0.0), v(8.0, 1.0, 0.0)), line(v(8.0, 1.0, 0.0), v(21.0, 1.0, 0.0))];
+        let volume = crate::measure(&crate::swept_volume_along(&b, &on).unwrap()).unwrap().volume;
+        assert!((volume - 720.0).abs() < 1e-6, "{volume}");
+        let bent = [line(v(0.0, 0.0, 0.0), v(20.0, 0.0, 0.0)), line(v(20.0, 0.0, 0.0), v(20.0, 20.0, 0.0))];
+        assert!(crate::swept_volume_along(&b, &bent).is_err());
+        assert!(crate::swept_volume_along(&b, &[]).is_err());
     }
 
     /// A whole turn is refused by name, the reason kept.

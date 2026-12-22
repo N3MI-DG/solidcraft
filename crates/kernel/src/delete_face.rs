@@ -1115,19 +1115,50 @@ mod tests {
         (0..record.face_count()).filter(|i| matches!(crate::offset::surf_of(&record, *i), Some(crate::offset::Surf::Cylinder { .. }))).collect()
     }
 
-    /// The wall under a hole's chamfer is no chamfer: it keeps the curved-neighbour refusal.
+    /// The wall under a hole's chamfer deleted: the chamfer's cone runs on to its apex inside the
+    /// plate, so the hole becomes a cone to a point, 4 deep (main's #25777).
     #[test]
-    fn deleting_the_wall_under_a_hole_chamfer_is_still_refused() {
+    fn deleting_the_wall_under_a_hole_chamfer_runs_the_chamfer_to_a_point() {
         let plate = box_solid(Vec3::ZERO, Vec3::new(40.0, 30.0, 5.0)).unwrap();
         let pin = cylinder(Vec3::new(20.0, 15.0, -1.0), Vec3::Z, 3.0, 7.0).unwrap();
         let holed = boolean(&plate, &pin, BoolOp::Cut).unwrap().unwrap();
         let chamfered = chamfer(&holed, &[Vec3::new(23.0, 15.0, 5.0)], 1.0).unwrap();
         let wall = cylinder_faces(&chamfered);
         assert_eq!(wall.len(), 1, "{wall:?}");
-        // The chamfer's cone would close to its apex inside the plate (z 1): nothing closes
-        // the gap. scx refuses it as an open gap (solidcore's words were the curved neighbour's).
-        let e = delete_faces(&chamfered, &wall).unwrap_err().to_string();
-        assert!(e.contains(super::OPEN_GAP), "{e}");
+        let pointed = delete_faces(&chamfered, &wall).unwrap();
+        cone_hole(&pointed, 6000.0 - 64.0 * std::f64::consts::PI / 3.0, &chamfered);
+    }
+
+    /// Checks a hole whose chamfer ran on as a cone (main's): `volume`, the plate's six faces and
+    /// the cone, and no edge wider than in `was`.
+    fn cone_hole(b: &crate::Body, volume: f64, was: &crate::Body) {
+        let v = b.volume_at(1e-3).unwrap();
+        assert!((v - volume).abs() < 1e-6 * volume, "{v} vs {volume}");
+        assert_eq!(b.face_count(), 7);
+        assert_eq!(cone_faces(b, false).len(), 1);
+        assert!(cylinder_faces(b).is_empty());
+        assert_eq!(b.unmeshed_faces(), 0);
+        assert!(widest_edge_tolerance(b) <= widest_edge_tolerance(was), "{}", widest_edge_tolerance(b));
+    }
+
+    /// A hole of radius 10 with its rim chamfered by 1 (main's #25777): its wall alone in a 20 mm
+    /// plate leaves the plate less an 11 mm deep cone, in a 10 mm plate a conical through hole (r 1
+    /// at the bottom); deleting that cone then gives the plain plate.
+    #[test]
+    fn deleting_a_chamfered_holes_wall_runs_the_cone_to_its_apex_and_the_cone_then_goes() {
+        use std::f64::consts::PI;
+        for (thick, volume) in [(20.0, 24000.0 - 121.0 * 11.0 * PI / 3.0), (10.0, 12000.0 - 1330.0 * PI / 3.0)] {
+            let plate = box_solid(Vec3::ZERO, Vec3::new(40.0, 30.0, thick)).unwrap();
+            let pin = cylinder(Vec3::new(20.0, 15.0, -1.0), Vec3::Z, 10.0, thick + 2.0).unwrap();
+            let holed = boolean(&plate, &pin, BoolOp::Cut).unwrap().unwrap();
+            let chamfered = chamfer(&holed, &[Vec3::new(30.0, 15.0, thick)], 1.0).unwrap();
+            let pointed = delete_faces(&chamfered, &cylinder_faces(&chamfered)).unwrap();
+            cone_hole(&pointed, volume, &chamfered);
+            let plain = delete_faces(&pointed, &cone_faces(&pointed, false)).unwrap();
+            let v = plain.volume_at(1e-3).unwrap();
+            assert!((v - 1200.0 * thick).abs() < 1e-6 * 1200.0 * thick, "{thick}: {v}");
+            assert_eq!(plain.face_count(), 6, "{thick}");
+        }
     }
 
     /// The wall of a boss under its top chamfer: the chamfer's cone (r 4 at z 13) runs down to

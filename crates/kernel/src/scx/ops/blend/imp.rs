@@ -290,7 +290,13 @@ pub(super) fn blend_dropping(body: &Body, what: &str, kind: Kind, edges: &[Vec3]
     let picked = resolve(body, edges)?;
     let next = crate::blend::unfinished_chain(body, edges, &picked.edges, &[])?;
     let Kind::Round(turn) = kind else {
-        return run(body, what, false, &asks(kind, &picked.ids, sizes), &BlendOptions::default(), &[])
+        // An equal chamfer's corners close as this thread's scope says (#14244); chord and
+        // curvature rounds keep scx's default there.
+        let opts = match kind {
+            Kind::Chamfer => BlendOptions { chamfer_corner: super::chamfer_corner(), ..BlendOptions::default() },
+            _ => BlendOptions::default(),
+        };
+        return run(body, what, false, &asks(kind, &picked.ids, sizes), &opts, &[])
             .map(|(out, removed)| (out, picked.ids.iter().map(|e| removed.contains(e)).collect()))
             .map_err(|e| crate::blend::with_continuation(e, next));
     };

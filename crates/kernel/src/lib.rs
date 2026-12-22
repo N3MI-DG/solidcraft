@@ -176,6 +176,10 @@ pub use par::kernel_thread;
 pub use par::map_on_threads;
 pub use par::map_with_local_pools;
 pub use sampled_display::SampledDisplay;
+/// main's cad-geom `axis_geom` (#36071: contact of analytic faces; #34811: 3D Line's axis snap), app maths.
+pub mod axis_geom;
+/// main's cad-geom `affine` (#33332: a body's box against a plane and in its canonical pose), app maths.
+pub mod box_pose;
 /// main's cad-geom `buffer` (#33402: a solder mask's openings; #30481 KiCad pads), app maths.
 pub mod buffer;
 /// main's cad-geom `cage_profile` (Forms: a cage extruded from a profile), app maths.
@@ -586,6 +590,7 @@ pub use point_path::path_segs;
 pub use point_path::polyline_fraction_at;
 pub use point_path::polyline_point_at;
 pub use point_path::project_onto_face;
+pub use point_path::projection_folds;
 pub use point_path::sketch_record_curve;
 pub use polybool::faceted_boolean;
 pub use polyhedron::HalfSpace;
@@ -715,6 +720,7 @@ pub use sew::SurfSpec;
 pub use sew::sew;
 pub use sew::sew_touching;
 pub use sew::sew_touching_traced;
+pub use swept_volume::swept_volume_along;
 
 /// A display mesh whose triangle sides run along the guides ([`Body::mesh_with_guides`]).
 #[derive(Clone, Debug, Default)]
@@ -803,6 +809,9 @@ pub fn kernel_case<T, E: std::fmt::Display>(
     let _ = (command, commit, run);
     Err(scx::gaps::unported(scx::gaps::Gap::Helper, "a kernel case: the operation traced into a scx rig entry").to_string())
 }
+/// How this thread's equal chamfers close their corners while the scope is held, as scx's
+/// `BlendOptions::chamfer_corner` (#14244).
+pub use scx::ops::blend::{ChamferCornerScope, chamfer_corner_scope};
 /// The overflow this thread's fillets take while the scope is held, as scx's
 /// `BlendOptions::edge_overflow`, and whether a blend made meanwhile kept an edge.
 pub use scx::ops::blend::{FilletOverflowScope, fillet_overflow_scope};
@@ -852,7 +861,7 @@ pub fn offset_cause(e: &KernelError) -> Option<OffsetCause> {
 }
 /// What a lone constant round bigger than a face beside its edge does at that face's far edge
 /// (#30466): kernel-api's value, the Fillet feature's setting.
-pub use solidcraft_kernel_api::modelling::FilletOverflow;
+pub use solidcraft_kernel_api::modelling::{ChamferCorner, FilletOverflow};
 /// How rounds close where they meet at a vertex, for the whole blend and per corner.
 pub use solidcraft_kernel_api::modelling::{CornerStyle, CornerStyles};
 pub use stop::Stop;
