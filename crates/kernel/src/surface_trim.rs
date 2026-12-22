@@ -144,15 +144,21 @@ pub(crate) fn trim_keep_if_crossed(body: &Body, tool: &SplitTool, keep: TrimKeep
     check_keep(&keep)?;
     let all: Vec<usize> = (0..body.face_count()).collect();
     let Some((split, _)) = crate::splitface::split_if_crossed(body, &all, tool)? else { return Ok(None) };
+    keep_pieces(body, &split, tool, keep).map(Some)
+}
+
+/// What `keep` says of `split`, `body` split where `tool` meets it ([`trim_keep`]): the side of
+/// one point, or the regions of the faces nearest the points.
+fn keep_pieces(body: &Body, split: &Body, tool: &SplitTool, keep: TrimKeep) -> Result<Body> {
     let kept: Vec<bool> = match keep {
-        TrimKeep::Side(p) if crate::splitface::field_count(tool)? == 1 => side_kept(body, &split, tool, p)?,
+        TrimKeep::Side(p) if crate::splitface::field_count(tool)? == 1 => side_kept(body, split, tool, p)?,
         _ => {
-            let picked = nearest_faces(&split, keep.points())?;
-            let (region, count) = crate::splitface::regions(&split, tool)?;
+            let picked = nearest_faces(split, keep.points())?;
+            let (region, count) = crate::splitface::regions(split, tool)?;
             regions_kept(&region, count, &picked)
         }
     };
-    split_less(body, &split, &dropped_of(&kept)?).map(Some)
+    split_less(body, split, &dropped_of(&kept)?)
 }
 
 /// A stop's failure as the kernel's.
@@ -1004,44 +1010,48 @@ fn unmeasured() -> KernelError {
     KernelError::Failed("mutual trim: the closest points of the two surfaces can't be measured".into())
 }
 
+/// How a surface meets the other's surface ([`relation`]).
+enum Relation {
+    /// The tool crosses it: `x` split where it does.
+    Crosses(Box<Body>),
+    /// It ends on the tool.
+    Ends,
+    /// It stops short of the tool.
+    Short,
+}
+
 /// `x` trimmed by `tool` where the tool crosses it; whole where it ends on the tool; extended to
 /// the tool first (when `extend`) where it stops short of it.
 fn cut_by(x: &Body, tool: &SplitTool, keep: TrimKeep, extend: bool, name: &str) -> Result<Body> {
-    let side = ToolSide::of(tool, x)?;
-    let size = x.size();
-    let touch = touch_of(x);
-    let m = x.mesh(&crate::MeshTolerance::chord(size * 2e-3))?;
-    let (mut lo, mut hi, mut near) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY);
-    for p in &m.positions {
-        let v = side.at(*p);
-        if !v.is_finite() {
-            return Err(KernelError::Failed("the other surface cannot be evaluated over this one".into()));
+    match relation(x, tool)? {
+        Relation::Crosses(split) => keep_pieces(x, &split, tool, keep),
+        Relation::Ends => Ok(whole(x)),
+        Relation::Short if !extend => Err(short_of(name)),
+        Relation::Short => {
+            let side = ToolSide::of(tool, x)?;
+            let (_, edge) = nearest_boundary_edge(x, |p| Ok(side.at(p).abs()))?;
+            crate::extend_surface(x, &[edge], &natural(ExtendLimit::UpTo(tool)))
         }
-        lo = lo.min(v);
-        hi = hi.max(v);
-        near = near.min(v.abs());
     }
-    // Vertices on both sides say the tool crosses. All on one side says nothing about the
-    // inside (a flat sheet meshes to its corners), so there the exact split is asked: it cuts
-    // the face only where the tool meets it. A split that finds nothing to cut says so as
-    // invalid input; any other error is told.
-    let crosses = (lo < -touch && hi > touch)
-        || match crate::splitface::split_any(x, &[0], tool) {
-            Ok((split, _)) => split.face_count() > x.face_count(),
-            Err(KernelError::Invalid(_)) => false,
-            Err(e) => return Err(e),
-        };
-    if crosses {
-        return trim_keep(x, tool, keep);
-    }
-    if near <= touch {
-        return Ok(whole(x));
-    }
-    if !extend {
-        return Err(short_of(name));
-    }
-    let (_, edge) = nearest_boundary_edge(x, |p| Ok(side.at(p).abs()))?;
-    crate::extend_surface(x, &[edge], &natural(ExtendLimit::UpTo(tool)))
+}
+
+/// How `x` meets `tool`, the surface of a face, extended, by the B-rep ([`face_meet`]): crossed
+/// where the split leaves pieces on both sides of the tool; ending on it where it splits `x`
+/// only along a tangent contact, or where its boundary lies on it; else short of it. A tool that
+/// stops inside `x` is refused ([`crate::splitface::split_if_crossed`]).
+fn relation(x: &Body, tool: &SplitTool) -> Result<Relation> {
+    Ok(match face_meet(x, tool, false)? {
+        FaceMeet::Split(split) => {
+            // A tangent tool can split a face along its contact line without crossing it. Only
+            // pieces on both sides ask which to keep; otherwise the surface ends on the tool and
+            // stays whole.
+            let sides = face_sides(&split, &ToolSide::of(tool, x)?)?;
+            let touch = touch_of(x);
+            if sides.iter().any(|s| *s > touch) && sides.iter().any(|s| *s < -touch) { Relation::Crosses(split) } else { Relation::Ends }
+        }
+        FaceMeet::Ends => Relation::Ends,
+        FaceMeet::Short => Relation::Short,
+    })
 }
 
 /// The edges of `x` in its edge order, with their index there.
@@ -1860,5 +1870,86 @@ mod tests {
         let wall = wall_at(5.0, -10.0, 10.0, -5.0, 40.0);
         let e = trim(&wall, &SplitTool::Face { body: &triangle, face: 0 }, Vec3::new(5.0, 5.0, 30.0)).unwrap_err().to_string();
         assert!(e.contains("can't be continued past that edge: the edge closes to a point there"), "{e}");
+    }
+
+    /// The strip x² + y² = 5², from -1/2 to 1/2 rad, 10 high: 5 × 1 × 10 = 50 in area. The plane
+    /// x = 5 only touches it, along the line (5, 0, z) down its middle.
+    fn strip() -> Body {
+        extrude_sheet(&Plane::XY, &[vec![Seg2::Arc { center: Vec2::ZERO, radius: 5.0, start: -0.5, sweep: 1.0 }]], 0.0, 10.0).unwrap()
+    }
+
+    /// The plane x = `x` as a sheet over y -4…4, z 0…10: 80 in area.
+    fn upright(x: f64) -> Body {
+        wall_at(x, -4.0, 4.0, 0.0, 10.0)
+    }
+
+    #[test]
+    fn a_surface_ending_on_a_tool_uses_its_exact_boundary() {
+        // The arc spans -1/2 to 1/2 radians, so its exact middle is (5, 0).
+        // Sweeping along z leaves a cylindrical sheet tangent to x = 5 at that
+        // boundary middle. An odd number of display facets misses angle zero;
+        // an even number includes it. Contact must keep the same single face.
+        let sheet = extrude_sheet(&Plane::XY, &[vec![Seg2::Arc { center: Vec2::ZERO, radius: 5.0, start: -0.5, sweep: 1.0 }]], 0.0, 10.0).unwrap();
+        let tool = SplitTool::Plane(Plane::new(Vec3::new(5.0, 0.0, 0.0), Vec3::Y, Vec3::Z).unwrap());
+        let kept = cut_by(&sheet, &tool, TrimKeep::Side(Vec3::new(5.0, 0.0, 5.0)), false, "first").unwrap();
+        assert_eq!(kept.face_count(), 1);
+        assert!(kept.same(&sheet));
+    }
+
+    /// A strip and its tangent plane only touch, so a mutual trim cuts neither, whichever side or
+    /// half is picked, with or without `extend`: the strip keeps 50 and the plane 80, one face
+    /// each. (The exact split alone divides both along the line they touch at.)
+    #[test]
+    fn surfaces_that_only_touch_along_a_line_are_kept_whole() {
+        let (strip, plane) = (strip(), upright(5.0));
+        let on_strip =
+            [Vec3::new(5.0 * 0.25_f64.det_cos(), 5.0 * 0.25_f64.det_sin(), 5.0), Vec3::new(5.0 * 0.25_f64.det_cos(), -5.0 * 0.25_f64.det_sin(), 5.0)];
+        let on_plane = [Vec3::new(5.0, 2.0, 5.0), Vec3::new(5.0, -2.0, 5.0)];
+        let sides = [Vec3::new(0.0, 0.0, 5.0), Vec3::new(10.0, 0.0, 5.0)];
+        let mut wrong = Vec::new();
+        for extend in [false, true] {
+            for k in 0..2 {
+                for (how, ks, kp) in [
+                    ("side", TrimKeep::Side(sides[k]), TrimKeep::Side(sides[k])),
+                    ("half", TrimKeep::Regions(&on_strip[k..=k]), TrimKeep::Regions(&on_plane[k..=k])),
+                ] {
+                    match mutual_trim(&strip, &plane, ks, kp, extend) {
+                        Ok((s, p)) if rel(area(&s), 50.0) < 1e-9 && rel(area(&p), 80.0) < 1e-9 && s.face_count() == 1 && p.face_count() == 1 => {}
+                        Ok((s, p)) => wrong.push(format!(
+                            "{how} {k}, extend {extend}: {} in {} faces, {} in {} faces",
+                            area(&s),
+                            s.face_count(),
+                            area(&p),
+                            p.face_count()
+                        )),
+                        Err(e) => wrong.push(format!("{how} {k}, extend {extend}: {e}")),
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// The plane moved 0.01 in, to x = 4.99, really crosses the strip (`touch_of` it is about
+    /// 1e-5): at the angles ±a, cos a = 4.99 / 5. The strip's cap beyond the plane is 5 × 2a × 10
+    /// = 100a, the rest 50 - 100a; the plane inside the cylinder is 2 × 5 sin a × 10 = 100 sin a,
+    /// the rest 80 - 100 sin a.
+    #[test]
+    fn a_plane_just_past_tangency_still_cuts() {
+        let (strip, plane) = (strip(), upright(4.99));
+        let a = (4.99_f64 / 5.0).det_acos();
+        let (cap, inside) = (100.0 * a, 100.0 * a.det_sin());
+        let (beyond, before) = (Vec3::new(5.0, 0.0, 5.0), Vec3::new(5.0 * 0.4_f64.det_cos(), 5.0 * 0.4_f64.det_sin(), 5.0));
+        let (within, outside) = (Vec3::new(4.99, 0.0, 5.0), Vec3::new(4.99, 3.0, 5.0));
+        for extend in [false, true] {
+            for (ks, kp, want_s, want_p) in [
+                (TrimKeep::Side(beyond), TrimKeep::Side(within), cap, inside),
+                (TrimKeep::Side(before), TrimKeep::Side(outside), 50.0 - cap, 80.0 - inside),
+                (TrimKeep::Regions(&[beyond]), TrimKeep::Regions(&[within]), cap, inside),
+            ] {
+                let (s, p) = mutual_trim(&strip, &plane, ks, kp, extend).unwrap();
+                assert!(rel(area(&s), want_s) < 1e-6 && rel(area(&p), want_p) < 1e-6, "{} {want_s}, {} {want_p}", area(&s), area(&p));
+            }
+        }
     }
 }

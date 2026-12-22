@@ -684,15 +684,9 @@ pub fn split_faces_where_crossed(body: &Body, faces: &[usize], tool: &SplitTool)
     Ok((b, map, missed))
 }
 
-/// Split where the tool meets the listed faces (missing some is fine; missing all is an error,
-/// and so is stopping inside them without cutting any through), with the body face each face of
-/// the result came from.
-pub(crate) fn split_any(body: &Body, faces: &[usize], tool: &SplitTool) -> Result<(Body, Vec<usize>)> {
-    split(body, faces, tool).map(|(b, map, _)| (b, map))
-}
-
-/// [`split_any`], `None` where the tool misses every listed face instead of that refusal; a tool
-/// that stops inside the faces, and every other failure, is still an error.
+/// Split where the tool meets the listed faces (missing some is fine), with the body face each
+/// face of the result came from; `None` where the tool misses every listed face. A tool that
+/// stops inside the faces, cutting none through, and every other failure, is an error.
 pub(crate) fn split_if_crossed(body: &Body, faces: &[usize], tool: &SplitTool) -> Result<Option<(Body, Vec<usize>)>> {
     Ok(split_or_none(body, faces, tool)?.and_then(|(b, map, made)| made.iter().any(|m| *m > 0).then_some((b, map))))
 }
