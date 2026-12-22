@@ -721,8 +721,8 @@ pub struct UnprovedSide {
     pub over: [f64; 2],
     /// The edge, on the surface as cut, and the middle of the stretch.
     pub at: Placed,
-    /// Where the surface has a neck there narrower than the zone, which the cut went through, so that
-    /// what lies past it on the same side is not kept.
+    /// Where the cut went through a neck of the surface there, so that what lies past it on the same
+    /// side is not kept.
     pub neck_lost: Option<Vec3>,
 }
 
@@ -800,8 +800,8 @@ impl Reading {
     }
 
     /// By each edge that ends there (its index), a vertex where a piece kept and one not, on the same
-    /// side of the tool, meet and share no edge: the cut came to a border of the surface, within the
-    /// zone, and left them nothing more of the neck between them.
+    /// side of the tool, meet and share no edge: the cut came to a border of the surface and left
+    /// them nothing more of the neck between them. How narrow that was is not measured.
     fn necks_lost(&self, kept: &[bool]) -> Result<BTreeMap<usize, Vec3>> {
         let split = &self.by.split;
         let Some(ids) = split.ids() else { return Ok(BTreeMap::new()) };
@@ -3612,9 +3612,9 @@ mod tests {
             note_unproved_sides("Sheet", "Sheet", &told);
             let _ = crate::take_warning_places();
             let words: Vec<_> = crate::take_feature_notes().iter().map(crate::FeatureNote::words).collect();
-            let said = "Sheet is narrower than the model's resolution near";
+            let said = "The cut goes through a neck of Sheet near";
             assert!(
-                words.len() == 1 && words[0].contains(said) == parted && words[0].contains("the part beyond was not kept") == parted,
+                words.len() == 1 && words[0].contains(said) == parted && words[0].contains("the part beyond it was not kept") == parted,
                 "{words:?}"
             );
             assert!(told.iter().filter_map(|u| u.neck_lost).all(|p| (p - at(0.4, 0.0)).len() < 1e-4), "{which}, {keep:?}");
@@ -3707,6 +3707,34 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// A tool that covers the plane beside the cut twice: a shallow helicoid, r 1…3, half a millimetre
+    /// a turn, 1.5 turns about z. The sheet y = 0, x 1.5…2.5, z -0.2…0.7 is cut by one coil at
+    /// z = 0 and by the next at z = 0.5. Each cut is proved on its own coil: nothing is told, and the
+    /// part between, 1 by 0.5, over the one and under the other, is kept by a region pick and is on
+    /// no one side.
+    #[test]
+    fn each_coil_of_a_helicoid_cuts_on_its_own() {
+        // Quadratic, its points half a step off, so that it goes through the angles of whole steps.
+        let turn = |k: usize| std::f64::consts::TAU * (k as f64 - 8.5) / 32.0;
+        let row = |r: f64| (0..=49).map(move |k| Vec3::new(r * turn(k).det_cos(), r * turn(k).det_sin(), 0.5 * turn(k) / std::f64::consts::TAU));
+        let points: Vec<Vec3> = row(1.0).chain(row(3.0)).collect();
+        let mut u = vec![0.0; 3];
+        u.extend((1..48).map(f64::from));
+        u.extend([48.0; 3]);
+        let net = solidcraft_geom::bspline::NurbsSurface::new([2, 1], [u, vec![0.0, 0.0, 1.0, 1.0]], &points, &[1.0; 100]).unwrap();
+        let tool = crate::nurbs_sheet(&net).unwrap();
+        let xz = Plane::new(Vec3::ZERO, Vec3::X, Vec3::Z).unwrap();
+        let sheet = rect(&xz, 1.5, -0.2, 2.5, 0.7);
+        for rigor in [crate::rigor::Rigor::Fast, crate::rigor::Rigor::Certified] {
+            for (z, expected) in [(-0.1, 0.2), (0.25, 0.5), (0.6, 0.2)] {
+                let (kept, told) = trimmed(rigor, &sheet, &tool, TrimKeep::Regions(&[Vec3::new(2.0, 0.0, z)])).unwrap();
+                assert!(told.is_empty(), "{z}: {told:?}");
+                assert!(rel(area(&kept), expected) < 1e-9, "{z}: {}", area(&kept));
+            }
+            assert!(trimmed(rigor, &sheet, &tool, TrimKeep::Side(Vec3::new(2.0, 0.0, 0.25))).is_err());
         }
     }
 
