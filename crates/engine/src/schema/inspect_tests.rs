@@ -1262,11 +1262,18 @@ fn classify_points_honours_tolerance_trim_and_face_selection() {
     assert!(s.execute(id, &json!({"body":"Block", "points":[[2,2,10]], "face":[5,5,10]})).is_err());
 }
 
-/// Both sides of the boundary use the sum of the point and face tolerances (#32803).
-/// Here each is 1e-5 mm. Keep a little clear of the cutoff on curved faces where
-/// adding a tiny displacement to a large radius can round either way.
+/// A point is on a face within one zone of it, on both sides: the larger of the document's
+/// resolution and the face's accuracy (decision 107), here 1e-5 mm, since these faces are exact.
+/// The probes at 1.9, 2 and 2.1 zones are region controls: on the material's side they are
+/// inside, on the other outside. The plane is also probed at the zone itself; on curved faces,
+/// where adding a tiny displacement to a large radius can round either way, the probes keep a
+/// little clear of the cutoff.
+/// Test change (decision 107, main #32815): main counts the point's tolerance and the face's
+/// together, a band of 1e-5 + 1e-5 = 2e-5 mm, so its probes at 1.9 and 2 zones were on. The
+/// zone is max(1e-5, 0) = 1e-5 mm, and 1.9 and 2 are past it as 2.1 is.
 #[test]
 fn classify_points_counts_both_tolerances_at_a_plane_bore_and_ball() {
+    const ZONE: f64 = 1e-5;
     for scale in [1.0, 1000.0] {
         let mut s = Session { param_check: ParamCheck::Strict, ..Session::default() };
         run(&mut s, "solid.box", json!({"length":60.*scale, "width":40.*scale, "height":25.*scale, "body_name":"Block"}));
@@ -1276,18 +1283,30 @@ fn classify_points_counts_both_tolerances_at_a_plane_bore_and_ball() {
             json!({"radius":8.*scale, "height":25.*scale, "base":[30.*scale,20.*scale,0], "operation":"cut", "targets":["Block"]}),
         );
         run(&mut s, "solid.sphere", json!({"radius":20.*scale, "center":[0,0,0], "operation":"new", "body_name":"Ball"}));
+        for body in ["Block", "Ball"] {
+            assert_eq!(s.model.state().body(body).unwrap().body.tolerance(), ZONE, "{body}'s resolution");
+        }
 
         // Positive distances point out of the material, towards the axis for the bore.
-        let mut check = |body: &str, points: [[f64; 3]; 4]| {
+        let mut check = |body: &str, zones: &[f64], at: &dyn Fn(f64) -> [f64; 3]| {
+            let points: Vec<[f64; 3]> = zones.iter().map(|z| at(z * ZONE)).collect();
             let r = run(&mut s, "inspect.classify_points", json!({"body":body, "points":points}));
-            for (i, expected) in ["inside", "on", "on", "outside"].into_iter().enumerate() {
-                assert_eq!(r["results"][i]["class"], expected, "{body} at {:?}: {r}", points[i]);
+            for (i, z) in zones.iter().enumerate() {
+                let expected = if z.abs() <= 1.0 {
+                    "on"
+                } else if *z < 0.0 {
+                    "inside"
+                } else {
+                    "outside"
+                };
+                assert_eq!(r["results"][i]["class"], expected, "{body}, {z} zones out, at {:?}: {r}", points[i]);
             }
         };
-        check("Block", [-2.1e-5, -2e-5, 2e-5, 2.1e-5].map(|d| [-d, 20. * scale, 12.5 * scale]));
-        let offsets = [-2.1e-5, -1.9e-5, 1.9e-5, 2.1e-5];
-        check("Block", offsets.map(|d| [38. * scale - d, 20. * scale, 12.5 * scale]));
-        check("Ball", offsets.map(|d| [12. * scale + 0.6 * d, 16. * scale + 0.8 * d, 0.]));
+        let clear = [-2.1, -2.0, -1.9, -1.1, -0.9, 0.9, 1.1, 1.9, 2.0, 2.1];
+        check("Block", &clear, &|d| [-d, 20. * scale, 12.5 * scale]);
+        check("Block", &[-1.0, 1.0], &|d| [-d, 20. * scale, 12.5 * scale]);
+        check("Block", &clear, &|d| [38. * scale - d, 20. * scale, 12.5 * scale]);
+        check("Ball", &clear, &|d| [12. * scale + 0.6 * d, 16. * scale + 0.8 * d, 0.]);
     }
 }
 

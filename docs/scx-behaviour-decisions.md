@@ -805,3 +805,11 @@ Each entry says:
 - **Decided:** APP-3, round 37 (2026-12-21), app-side. Number taken by this branch; to be confirmed by the coordinator.
 - **Tests:** doc `profile_refs::tests::regions_an_offset_cut_follow_the_region_they_merge_into_once_its_lines_are_construction` (plain values: 9 regions, 5 picked, 4 fallback notes and one gone note, merged region; exact pick still refused); engine `cmd::sketch_modify::tests::a_loft_follows_its_regions_merged_when_the_offset_cutting_them_turns_construction` (the loft equals the 4-arc section's loft, built fresh, to 1e-9; the split section's loft differs, PF6127).
 - **Status:** branch `app-r37`.
+
+### 107. Classify Points: a point is on a face within one zone of it, not two tolerances added (main #32815)
+- **Before (main and the pin):** `inspect.classify_points` counts the point's tolerance and the entity's together. With both at 0.00001 mm a point 0.00002 mm off a face is still `on`; at a vertex the sum applies along each axis. Main #32815 documents this.
+- **Now:** a point is `on` a face, edge or vertex within one zone of it, where the zone is the larger of the document's resolution and that entity's accuracy: max, not sum. An exact face at the usual resolution has a zone of max(0.00001, 0) = 0.00001 mm. Points at 1.9, 2 and 2.1 zones are `inside` or `outside`. At a vertex the zone applies along each axis (scx carries the pin's per-axis rule, at one zone).
+- **Why:** scx has one coincidence rule for the whole kernel (`scx_num::units::coincident`: two places are one within the largest of the resolution and the two accuracies). A classifier with a band twice as wide would call a point on a face that every other operation keeps apart from it.
+- **Decided:** the scx coordinator, 2026-12-22: the narrower band stays, an intended difference from main and the pin.
+- **Tests (Test change):** engine `schema::inspect::tests::classify_points_counts_both_tolerances_at_a_plane_bore_and_ball` (a plane, a bore and a ball, at sizes 1 and 1000: on at 0.9 zones and, on the plane, at 1; inside or outside at 1.1, 1.9, 2 and 2.1). The command description, the parameter and result schema and docs/plugins.md state the same rule.
+- **Status:** branch `c24-rulings`.
