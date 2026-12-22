@@ -888,3 +888,12 @@ Each entry says:
 - **Why:** a clearance check that says "clear" without knowing is worse than one that says it can't tell. Moving a pair rounds its coordinates, which can take away the very hair in question.
 - **Tracking:** `interiors_disjoint` and `overlap_too_thin_to_tell` (crates/kernel/src/distance.rs), `retry_reframed_intersect` (crates/engine/src/cmd/clearance.rs); tests `a_pin_exactly_the_resolution_off_its_hole_is_not_said_to_be_clear`, `interference_of_a_pin_a_hair_over_the_resolution_off_its_hole_is_never_clear`, `a_pin_too_near_its_hole_to_tell_is_not_cleared_by_moving_it`.
 - **Status:** done. Open for scx: exactly at 1e-5 mm and 810 mm from the origin, `interference(plate, pin)` refuses and `interference(pin, plate)` says they touch.
+
+### 115. What a saved pick finds, and what an operation says, where three sheets share one edge (scx PF6623)
+- **Before:** solidcore stitched the three sheets of a T with two edges lying on each other, one between two of the sheets and one with the third alone. scx makes one edge of three faces. A pick saved on either old edge asked to be picked again, Fillet and Chamfer on the new edge said it was an open rim of one face, Extend said it was between two faces, and Thicken said only that the sheet isn't built yet.
+- **Now:** a pick saved on either old edge finds the shared edge: by the saved point where it lies on it, or, for a pick between two named faces, as the one edge those two faces share. A blend or a Convert to Sheet Metal that picked both old edges keeps one pick. On such a body the numbers of a sheet's free edges, and of the sheets themselves (`F5:face:0`), come out in another order, so where the numbered name finds an edge the saved point isn't on and the point lies on another edge the same feature numbered, the point decides. Fillet, Chamfer, Extend and Thicken refuse and say the edge joins three faces.
+- **Why:** the pick meant the line where the sheets meet, and that line is still there.
+- **Decided:** the port coordinator, 2026-12-22 (app row APP-22).
+- **Open for scx:** `scx_offset::thicken` of a sheet with an edge of three faces or more (`SheetWhy::Edge`).
+- **Tests:** engine `a_pick_saved_on_either_of_a_tees_two_edges_finds_the_one_its_sheets_share`, `a_blend_of_a_tees_shared_edge_says_it_joins_three_faces`; doc `a_blend_saved_on_both_old_edges_of_a_shared_edge_keeps_one_pick`; kernel `edge_of_three_tests`.
+- **Status:** branch `r40-app22-23`.

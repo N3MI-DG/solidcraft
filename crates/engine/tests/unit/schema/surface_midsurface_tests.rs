@@ -1113,6 +1113,58 @@ fn a_square_tee_saved_with_two_edges_on_its_line_is_shown_rebuilt_with_one() {
     assert_eq!(edges(&opened), [10], "rebuilt");
 }
 
+/// Each edge of a model's one sheet body: its name, its middle and how many faces meet on it.
+fn sheet_edges(s: &Session) -> Vec<(String, Vec3, usize)> {
+    let state = s.model.state();
+    let b = state.bodies.iter().find(|b| b.is_surface()).unwrap_or_else(|| panic!("no sheet"));
+    let names = solidcraft_doc::naming::edge_names(b);
+    (0..b.body.edge_count())
+        .map(|e| {
+            let at = solidcraft_kernel::edge_middle(&b.body, e).ok().flatten().unwrap_or_else(|| panic!("edge {e} has no middle"));
+            (names[e].clone(), at, b.body.topology().edge_faces(e).len())
+        })
+        .collect()
+}
+
+/// scx PF6623: a pick saved on any edge of the tee of 0.67.0 finds the edge that lies there in the
+/// rebuilt body. Both edges that lay on the line of the three sheets are the one edge there now.
+#[test]
+fn a_pick_saved_on_either_of_a_tees_two_edges_finds_the_one_its_sheets_share() {
+    let mut opened = open_saved("midsurface-square-tee-0.67.0.sc");
+    let saved = sheet_edges(&opened);
+    let _ = opened.settle_recheck(true);
+    let now = sheet_edges(&opened);
+    assert_eq!((saved.len(), now.len()), (11, 10), "{saved:?} {now:?}");
+    let state = opened.model.state();
+    let b = state.bodies.iter().find(|b| b.is_surface()).unwrap_or_else(|| panic!("no sheet"));
+    let mut shared = 0;
+    for (name, at, _) in &saved {
+        let hit = solidcraft_doc::naming::locate_edge(b, name, *at).unwrap_or_else(|e| panic!("`{name}` at {at}: {e}"));
+        let (_, there, faces) = &now[hit.edge];
+        assert!((there.x - at.x).abs() + (there.y - at.y).abs() + (there.z - at.z).abs() < 1e-6, "`{name}` at {at} found the edge at {there}");
+        shared += usize::from(*faces == 3);
+    }
+    assert_eq!(shared, 2, "both old edges on the line: {saved:?} {now:?}");
+}
+
+/// A blend, an extension or a thicken of the edge the tee's three sheets share says what the edge
+/// is; it is not asked for again.
+#[test]
+fn a_blend_of_a_tees_shared_edge_says_it_joins_three_faces() {
+    let mut opened = open_saved("midsurface-square-tee-0.67.0.sc");
+    let _ = opened.settle_recheck(true);
+    let on = json!([[-20, 0, 2], [20, 0, 2]]);
+    for (command, params) in [
+        ("solid.fillet", json!({"edges": on, "radius": 2, "body": "Mid"})),
+        ("solid.chamfer", json!({"edges": on, "distance": 2, "body": "Mid"})),
+        ("surface.extend", json!({"edges": [[0, 0, 2]], "distance": 5, "body": "Mid"})),
+        ("surface.thicken", json!({"bodies": ["Mid"], "thickness": 2})),
+    ] {
+        let e = opened.execute(command, &params).map(|_| ()).expect_err(command).to_string();
+        assert!(e.contains("joins three faces") && !e.contains("reselect"), "{command}: {e}");
+    }
+}
+
 /// #24285: a hopper, a 60 x 60 square drawn on z = 0 and extruded 30 up with its sides tapered 20
 /// degrees outward, shelled 3 inward with its top open. Each wall's halfway plane stands
 /// 1.5 / cos 20 in from its outer face, c + z tan 20 from the axis (c = 30 - 1.5 / cos 20); the

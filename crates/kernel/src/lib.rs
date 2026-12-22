@@ -84,6 +84,8 @@ mod fillet_hole_corner_tests;
 mod fillet_setback_tests;
 pub mod rigor;
 pub use scx_forms::curves as form_curves;
+#[cfg(test)]
+mod edge_of_three_tests;
 pub mod form_queries;
 mod freeform;
 pub mod fuzz;

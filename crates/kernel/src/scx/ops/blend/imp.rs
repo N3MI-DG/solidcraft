@@ -243,6 +243,14 @@ fn corner_style_named(brep: &scx_brep::Brep, reach: f64, picks: &[Vec3], e: &Ins
     crate::failure::remember(named, code)
 }
 
+/// [`refusal`] of a blend on `brep`, which says how many faces an edge joins where it joins
+/// three or more.
+fn refusal_on(brep: &scx_brep::Brep, what: &str, chamfer_scale: bool, e: &InsertError) -> KernelError {
+    match super::refusal::of_many_faces(brep, what, e) {
+        Some(why) => KernelError::Refused(why),
+        None => refusal(what, chamfer_scale, e),
+    }
+}
 
 pub(super) fn held_result(body: &Body, brep: scx_brep::Brep, changes: &scx_brep::Changes) -> Result<Body> {
     let before = body.scx_held()?;
@@ -257,7 +265,7 @@ pub(super) fn held_result(body: &Body, brep: scx_brep::Brep, changes: &scx_brep:
 fn run(body: &Body, what: &str, chamfer_scale: bool, asks: &[BlendAsk], opts: &BlendOptions, picks: &[Vec3]) -> Result<(Body, Vec<EdgeId>)> {
     let brep = body.scx()?;
     let done = super::blend_keeping_or_rolling_past(brep, asks, opts).map_err(|e| {
-        let refused = corner_style_named(brep, pick_tolerance(body), picks, &e, refusal(what, chamfer_scale, &e));
+        let refused = corner_style_named(brep, pick_tolerance(body), picks, &e, refusal_on(brep, what, chamfer_scale, &e));
         // scx names the radius below which the end reaches the side edge, not one that builds:
         // the largest a short search builds is the one offered.
         let refused = match (side_edge_fit(&e), &refused) {
@@ -457,7 +465,7 @@ pub(super) fn blend_cornered(
         .map_err(|e| {
             setback_too_short(brep, what, &opts, &e)
                 .or_else(|| setback_too_long(brep, what, &e))
-                .unwrap_or_else(|| corner_style_named(brep, pick_tolerance(body), &pick_points(corners), &e, refusal(what, false, &e)))
+                .unwrap_or_else(|| corner_style_named(brep, pick_tolerance(body), &pick_points(corners), &e, refusal_on(brep, what, false, &e)))
         })
         .map_err(|e| crate::blend::with_continuation(e, next))?;
     if done.made.is_empty() {
@@ -559,7 +567,7 @@ pub(super) fn blend_setback(body: &Body, edges: &[Vec3], sizes: &[f64], setbacks
         .map_err(|e| {
             setback_too_short(brep, what, &opts, &e)
                 .or_else(|| setback_too_long(brep, what, &e))
-                .unwrap_or_else(|| corner_style_named(brep, pick_tolerance(body), &[], &e, refusal(what, false, &e)))
+                .unwrap_or_else(|| corner_style_named(brep, pick_tolerance(body), &[], &e, refusal_on(brep, what, false, &e)))
         })
         .map_err(|e| crate::blend::with_continuation(e, next))?;
     if done.made.is_empty() {
@@ -680,7 +688,7 @@ pub(super) fn blend_setback_open(body: &Body, kind: Kind, edges: &[Vec3], sizes:
     }
     let open = open
         .map_err(|e| match e {
-            scx_blend::OpenError::Blend(e) => fill_setback_too_short(brep, what, &opts, &e).unwrap_or_else(|| refusal(what, false, &e)),
+            scx_blend::OpenError::Blend(e) => fill_setback_too_short(brep, what, &opts, &e).unwrap_or_else(|| refusal_on(brep, what, false, &e)),
             e => KernelError::Failed(format!("scx refuses the {what}: {e:?}")),
         })
         .map_err(|e| crate::blend::with_continuation(e, next))?;

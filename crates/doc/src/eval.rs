@@ -18813,6 +18813,8 @@ pub(crate) fn blend_edges_on(
     // looked up once for all the lost names.
     let mut replaced: Vec<usize> = Vec::new();
     let mut found_by_name: Option<Vec<Option<usize>>> = None;
+    // The edges of three faces or more that a pick of this blend has taken.
+    let mut sheets_met: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
     for &i in idx {
         let p = pick(i);
         let Some(stored) = f.edge_names.get(i).filter(|n| !n.is_empty()) else {
@@ -18927,6 +18929,10 @@ pub(crate) fn blend_edges_on(
         };
         if let Some(note) = hit.note(stored) {
             notes.push(note);
+        }
+        // Two old edges that are one shared edge now (scx PF6623): one pick of it.
+        if crate::name_lookup::several_sheets_meet(mb, hit.edge) && !sheets_met.insert(hit.edge) {
+            continue;
         }
         // Off the ends whether or not the body's box says it changed (#32693): two edits can
         // leave the box as it was (a plate 2 mm thicker under a boss 2 mm shorter) with the pick
