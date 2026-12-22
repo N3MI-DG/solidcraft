@@ -182,6 +182,35 @@ fn the_spans_of_one_spline_revolve_into_one_face() {
     }
 }
 
+/// A pole is no edge of a body: scx closes a face's loop there with a collapsed edge, which has no
+/// index ([`crate::scx::Ids`], scx PF5388). A ball has its seam alone, from pole to pole, and a
+/// cone (radius 10, height 20) its base circle and its seam, which alone ends at the apex; every
+/// edge has a middle on the surface, and each index says the same edge everywhere.
+#[test]
+fn a_pole_is_not_an_edge() {
+    let ball = crate::sphere(Vec3::ZERO, 5.0).unwrap();
+    let cone = region(Loop2::polygon(&[Vec2::new(0.0, 0.0), Vec2::new(10.0, 0.0), Vec2::new(0.0, 20.0)]));
+    let cone = crate::revolve(&Plane::XY, &[cone], Vec2::ZERO, Vec2::Y, TAU).unwrap().remove(0);
+    for (what, b, edges, tips) in
+        [("ball", &ball, 1, vec![Vec3::new(0.0, 0.0, -5.0), Vec3::new(0.0, 0.0, 5.0)]), ("cone", &cone, 2, vec![Vec3::new(0.0, 20.0, 0.0)])]
+    {
+        assert!(b.scx().unwrap().edges().len() > edges, "{what}: scx holds its poles' edges");
+        let t = b.topology();
+        assert_eq!((b.edge_count(), t.edge_count(), b.view().unwrap().edge_count()), (edges, edges, edges), "{what}");
+        assert_eq!(crate::measure(b).unwrap().edges, edges, "{what}");
+        assert_eq!((b.history().unwrap().edges.len(), b.edge_polylines(0.01).unwrap().len()), (edges, edges), "{what}");
+        for e in 0..edges {
+            let middle = crate::edge_middle(b, e).unwrap().unwrap();
+            assert!(b.edge_exact(e).is_some() && b.nearest_edge(middle, 0.01).unwrap().is_some_and(|(i, d)| i == e && d < 1e-9), "{what}: edge {e}");
+        }
+        for tip in tips {
+            let ends = |v: u32| b.vertex_point(v as usize).is_some_and(|p| p.dist(tip) < 1e-9);
+            let there = (0..edges).filter_map(|e| t.edge_vertices(e)).flatten().filter(|&v| ends(v)).count();
+            assert_eq!(there, 1, "{what}: the seam alone ends at {tip}");
+        }
+    }
+}
+
 /// The solid loft (`crate::loft_with_rails_joined`) through `sections` of pieces, each piece's
 /// [`Piece::joins_previous`] its join when `joined`, else every piece a curve of its own.
 fn loft_of(sections: &[(Plane, Vec<Piece>)], joined: bool) -> crate::Result<crate::Body> {

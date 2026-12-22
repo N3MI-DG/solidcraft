@@ -149,7 +149,7 @@ fn station_uv(view: &View<'_>, face: usize, station: &DisplayGuidePoint, remaini
             if !parameter.is_finite() || parameter < interval[0] || parameter > interval[1] {
                 return Err("native Form guide station escaped its edge interval".into());
             }
-            let mut uses = source.iter().flatten().filter(|use_| use_.edge == edge);
+            let mut uses = source.iter().flatten().filter(|use_| use_.edge == Some(edge));
             let use_ = uses.next().ok_or("native Form edge station does not belong to its face")?;
             if uses.next().is_some() {
                 return Err("native Form edge station has ambiguous seam-side UV provenance".into());
@@ -318,12 +318,13 @@ mod tests {
         let body = kernel::nurbs_sheet(&surface).unwrap();
         let view = body.view().unwrap();
         let use_ = view.loops(0).unwrap().into_iter().flatten().next().expect("native sheet has a boundary");
-        let (_, interval) = view.edge_curve(use_.edge).expect("native sheet edge has a curve");
+        let edge = use_.edge.expect("native sheet boundary is an edge");
+        let (_, interval) = view.edge_curve(edge).expect("native sheet edge has a curve");
         let parameter = interval[0] * 0.65 + interval[1] * 0.35;
         let (pcurve, _) = use_.pcurve.expect("native sheet use has a pcurve");
         let uv = pcurve.point(parameter);
         let uv = [uv.x, uv.y];
-        let edge_index = use_.edge as u32;
+        let edge_index = edge as u32;
         let face_index = 0_u32;
         let target = [0.7, 0.6];
         let source = NativeGuides {

@@ -4371,7 +4371,7 @@ fn hole_edges(body: &solidcraft_kernel::Body, face: usize, at: Vec3) -> Option<V
 
     uses.iter()
         .map(|used| {
-            let (curve, [t0, t1]) = view.edge_curve(used.edge)?;
+            let (curve, [t0, t1]) = view.edge_curve(used.edge?)?;
             Some(crate::scx_values::sp(curve.point(t0.midpoint(t1)))).filter(|p| p.is_finite())
         })
         .collect::<Option<Vec<_>>>()

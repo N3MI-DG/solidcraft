@@ -298,15 +298,10 @@ fn invalid(reason: &'static str) -> Refused {
 fn boundary(record: &View<'_>, face: usize, samples: &[Vec<Vec3>]) -> Vec<Vec3> {
     let mut out = Vec::new();
     for u in record.loops(face).unwrap_or_default().iter().flatten() {
-        if let Some(points) = samples.get(u.edge) {
-            if points.is_empty()
-                && u.collapsed
-                && let Some(p) = record.point(u.start)
-                && p.is_finite()
-            {
-                out.push(p);
-            }
-            out.extend(points.iter().copied());
+        match u.edge {
+            Some(e) => out.extend(samples.get(e).into_iter().flatten().copied()),
+            // A pole: its vertex's point.
+            None => out.extend(record.point(u.start).filter(|p| p.is_finite())),
         }
     }
     out

@@ -141,7 +141,7 @@ pub fn match_surface(body: &Body, faces: &[Vec3], target: &Body, target_pick: &[
     let history = HeldHistory {
         operands: 2,
         faces: vec![(0, FaceProv { origins: vec![FaceOrigin::Face { operand: 0, face }], change: Change::Modified })],
-        edges: (0..sheet.edges().len()).map(|j| (j as u64, Vec::new())).collect(),
+        edges: (0..crate::scx::edges_of(&sheet).count()).map(|j| (j as u64, Vec::new())).collect(),
     };
     Ok(Body::of_scx(crate::scx::ScxBody::hold_with(sheet, Some(history))))
 }

@@ -61,8 +61,7 @@ fn bad(what: &str) -> KernelError {
 /// shells.
 pub fn of_scx(b: &scx_brep::Brep, ids: &crate::scx::Ids) -> Topology {
     let at = |i: Option<usize>| u32::try_from(i.unwrap_or(usize::MAX)).unwrap_or(u32::MAX);
-    let mut edges: Vec<TopoEdge> = b
-        .edges()
+    let mut edges: Vec<TopoEdge> = crate::scx::edges_of(b)
         .map(|e| TopoEdge { vertices: [at(ids.vertex_index(e.start().id())), at(ids.vertex_index(e.end().id()))], uses: Vec::new() })
         .collect();
     let mut faces = Vec::with_capacity(b.faces().len());
@@ -70,15 +69,24 @@ pub fn of_scx(b: &scx_brep::Brep, ids: &crate::scx::Ids) -> Topology {
         let mut loops = Vec::new();
         for (li, lp) in face.loops().enumerate() {
             let mut run = Vec::with_capacity(lp.len());
-            for (position, u) in lp.uses().enumerate() {
+            // The vertex of a use with no edge index: the pole a collapsed edge closes the loop at.
+            let mut pole = None;
+            for u in lp.uses() {
                 let rec = u.record();
-                let Some(e) = ids.edge_index(rec.edge) else { continue };
+                let Some(e) = ids.edge_index(rec.edge) else {
+                    pole = pole.or(Some(at(ids.vertex_index(u.edge().start().id()))));
+                    continue;
+                };
+                let position = run.len();
                 run.push((at(Some(e)), matches!(rec.sense, scx_num::frame::Sense::Forward)));
                 if let Some(edge) = edges.get_mut(e) {
                     edge.uses.push(TopoUse { face: at(Some(fi)), r#loop: at(Some(li)), position: at(Some(position)) });
                 }
             }
-            loops.push(TopoLoop::Edges(run));
+            loops.push(match pole {
+                Some(v) if run.is_empty() => TopoLoop::Vertex(v),
+                _ => TopoLoop::Edges(run),
+            });
         }
         faces.push(loops);
     }

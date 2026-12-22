@@ -15,16 +15,15 @@ use crate::scx::Ids;
 /// One use of an edge by a face's loop, in loop order.
 #[derive(Clone, Copy, Debug)]
 pub struct LoopUse<'a> {
-    /// The edge's index.
-    pub edge: usize,
+    /// The edge's index; `None` for a use of a collapsed edge (a pole: no curve), which the
+    /// body's indices leave out ([`Ids`]).
+    pub edge: Option<usize>,
     /// Whether the loop runs along the edge's direction.
     pub forward: bool,
     /// The vertex (index) the use starts at, in the loop's direction.
     pub start: usize,
     /// The vertex the use ends at, in the loop's direction.
     pub end: usize,
-    /// Whether the edge is collapsed (a pole or a lone vertex: no curve).
-    pub collapsed: bool,
     /// The use's curve in the face's (u, v) and its interval `[min, max]` (the edge's);
     /// `None` for a collapsed edge's use.
     pub pcurve: Option<(&'a Curve2, [f64; 2])>,
@@ -120,11 +119,6 @@ impl<'a> View<'a> {
         }
     }
 
-    /// Whether edge `e` is collapsed (a pole: no curve). `false` past the edges.
-    pub fn is_collapsed(&self, e: usize) -> bool {
-        self.edge_handle(e).is_some_and(|e| matches!(e.shape(), EdgeShape::Collapsed))
-    }
-
     /// Whether edge `e`'s curve is a straight line.
     pub fn is_line(&self, e: usize) -> bool {
         matches!(self.edge_curve(e), Some((Curve::Line(_), _)))
@@ -165,15 +159,11 @@ impl<'a> View<'a> {
                     UseGeom::Pcurve { curve, interval } => (Some((curve, [interval.min(), interval.max()])), None),
                     UseGeom::Point(p) => (None, Some([p.x, p.y])),
                 };
-                uses.push(LoopUse {
-                    edge: self.edge_index(edge.id())?,
-                    forward,
-                    start: self.vertex_index(start)?,
-                    end: self.vertex_index(end)?,
-                    collapsed: matches!(edge.shape(), EdgeShape::Collapsed),
-                    pcurve,
-                    uv_point,
-                });
+                let index = self.edge_index(edge.id());
+                if index.is_none() && !matches!(edge.shape(), EdgeShape::Collapsed) {
+                    return None;
+                }
+                uses.push(LoopUse { edge: index, forward, start: self.vertex_index(start)?, end: self.vertex_index(end)?, pcurve, uv_point });
             }
             out.push(uses);
         }

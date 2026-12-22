@@ -535,7 +535,7 @@ fn thicken_reports_copies_offsets_and_walls() {
     // A wall along each free edge of the sheet: the side's two rims, not its seam (an edge the
     // one face meets itself along, no boundary).
     // (A free edge has one use: the seam has two, both on the one face.)
-    let free: Vec<usize> = half.scx().unwrap().edges().enumerate().filter(|(_, e)| e.uses().len() == 1).map(|(i, _)| i).collect();
+    let free: Vec<usize> = crate::scx::edges_of(half.scx().unwrap()).enumerate().filter(|(_, e)| e.uses().len() == 1).map(|(i, _)| i).collect();
     for (i, f) in h.faces.iter().enumerate().skip(2) {
         let [FaceOrigin::Edge { operand: 0, edge }] = f.origins.as_slice() else { panic!("{f:?}") };
         assert_eq!(*edge, nearest_edge(&t, i, &half, &free));

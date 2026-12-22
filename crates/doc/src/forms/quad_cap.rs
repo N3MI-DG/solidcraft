@@ -171,7 +171,7 @@ fn cap_edge_sides(sheet: &kernel::Body, surface: &NurbsSurface) -> Result<[usize
     let [face] = loops.as_slice() else { return Err(invalid("quad cap needs one source wire")) };
     let mut sides = [None; 4];
     for edge_use in face {
-        let index = edge_use.edge;
+        let index = edge_use.edge.ok_or_else(|| invalid("quad cap source side is collapsed to a point"))?;
         let point = |v: usize| scx_read::vertex_point(&view, v).ok_or_else(|| invalid("quad cap lost a source edge"));
         let (a, b) = (point(edge_use.start)?, point(edge_use.end)?);
         let side = (0..4)

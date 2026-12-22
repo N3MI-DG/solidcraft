@@ -561,13 +561,14 @@ Each entry says:
 - **Tests:** kernel `scx::ops::blend::refusal::tests::the_timeline_error_of_a_refused_blend_has_no_row_code` (a refusal scx writes "(row BL14g)" into: no row in the words, `BL14g` in the code) and `row_codes_come_out_of_scxs_words`. Test changes: `a_kept_edge_that_does_not_finish_is_a_refusal` (scx's "(row PF3892)" is no longer in the words); the kernel blend tests' BL16 helper (`scx_overflow_gap`) reads the row from the failure's code.
 - **Status:** done on branch `scx-prototype` (round 24, gate 948).
 
-### 57. A sphere's pole is not an edge on screen
+### 57. A sphere's pole and a cone's apex are not edges
 - **Before:** scx's sphere keeps a collapsed edge (no curve) at each pole. The display mesh gave it a polyline, so it was a pickable edge and, with vertex markers on, a marker was drawn at the pole.
-- **Now:** a collapsed edge is flagged as a seam, not sharp, in the display mesh (`Body::flag_mesh_edges`): nothing of it is drawn, marked or picked. Its polyline (the pole's point) stays, so every edge keeps one; the B-rep keeps the edge.
+- **Round 24:** a collapsed edge was flagged as a seam, not sharp, in the display mesh: nothing of it was drawn, marked or picked, but it kept its index, its name, its polyline (the pole's point) and its place in the edge count.
+- **Now (scx PF5388, PF5296):** a collapsed edge has no index at all: `scx::Ids`, which SolidCraft's edge indices are positions in, leaves it out (`scx::edges_of`), so it is not counted, named, drawn, picked or measured, and the seam that reaches the pole is the one edge ending there. A sphere has 1 edge (it had 3) and a cone 2 (it had 3), as on the pin. The B-rep keeps the edge; code that walks a face's loops meets it as a use with no edge index (`view::LoopUse::edge` is `None`), and a loop that is only a pole is a vertex loop.
 - **Decided:** round 24 (gate 948), parity with the pin, whose sphere has no pole edge (only its seam reaches the pole); scx swap-time sc-911 G6 [104].
 - **Why:** a pole has no length; to the user it is a point on a smooth face, not an edge to pick.
-- **Tests:** ui-egui `viewport::appearance_tests::vertex_markers_leave_out_where_a_seam_splits_a_rim` (the slotted ball's four roof corners, no pole marker).
-- **Status:** done on branch `scx-prototype` (round 24, gate 948).
+- **Tests:** ui-egui `viewport::appearance_tests::vertex_markers_leave_out_where_a_seam_splits_a_rim` (the slotted ball's four roof corners, no pole marker); kernel `sweeps_tests::a_pole_is_not_an_edge` (counts, middles and the seam's lone end on a ball and a cone); doc `drawing::dimension::tests::a_cones_apex_is_the_end_of_its_seam_alone`, `name_lookup::tests::a_named_curved_edge_is_found_at_a_point_of_its_exact_curve`; engine `a_domes_tip_on_its_axis_is_a_corner`. Test change: the kernel `step_in::tests` cut balls count no pole edge.
+- **Status:** the display part done on branch `scx-prototype` (round 24, gate 948); the index part on scx PF5388's branch.
 
 ### 58. A pick's point and depth come from the exact face, not the display mesh
 - **Before:** a click chose the face or edge from the display mesh and kept the mesh hit as the pick's point and depth. On scx the display mesh is planned differently from the pin's (decision 42), so a pick on a curved face lay up to a chord below the surface: on the r10 bar a hole's start point was 0.054 deep, outside the curved-face band (scx PF4710/PF4723).

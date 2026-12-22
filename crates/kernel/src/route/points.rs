@@ -155,7 +155,7 @@ pub fn stored_edge(body: &Body, edge: usize, point_at: [f64; 3]) -> Result<bool,
         return Ok(false);
     }
     let body = body.scx().map_err(|e| PointsRefused(e.to_string()))?;
-    let Some(id) = body.edges().nth(edge).map(|e| e.id()) else { return Ok(false) };
+    let Some(id) = crate::scx::edges_of(body).nth(edge).map(|e| e.id()) else { return Ok(false) };
     let tolerance = stored_tolerance(body)?;
     let stop = crate::scx::call_stop();
     let d = scx_bodyq::edge_distance(body, id, point(point_at), &mut budget(), &stop).map_err(|e| PointsRefused(e.to_string()))?;

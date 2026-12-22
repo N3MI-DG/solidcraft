@@ -48,7 +48,7 @@ impl<'a> Walk<'a> {
         Some(
             loops
                 .into_iter()
-                .map(|l| l.into_iter().filter(|u| !u.collapsed).map(|u| (u.edge, u.forward)).collect::<Vec<_>>())
+                .map(|l| l.into_iter().filter_map(|u| Some((u.edge?, u.forward))).collect::<Vec<_>>())
                 .filter(|uses| !uses.is_empty())
                 .collect(),
         )

@@ -76,7 +76,11 @@ impl PreparedFace {
             let mut first = None;
             let mut previous = None;
             for use_ in wire {
-                let edge_tolerance = body.edge_tolerance(use_.edge).ok_or("Form trim lost its native edge")?;
+                // A pole (a use with no edge) is its vertex, within that vertex's tolerance.
+                let edge_tolerance = use_
+                    .edge
+                    .map_or_else(|| body.vertex_tolerance(use_.start), |e| body.edge_tolerance(e))
+                    .ok_or("Form trim lost its native edge")?;
                 let forward = use_.forward;
                 let (mut pieces, ends) = match (use_.pcurve, use_.uv_point) {
                     (Some((curve, interval)), _) => {
@@ -84,7 +88,7 @@ impl PreparedFace {
                         let ends = [uv_endpoint(&pieces, true)?, uv_endpoint(&pieces, false)?];
                         (pieces, ends)
                     }
-                    // A collapsed edge's use is one point in uv.
+                    // A pole's use is one point in uv.
                     (None, Some(p)) => (Vec::new(), [p; 2]),
                     (None, None) => return Err("Form trim lost its native edge".into()),
                 };
