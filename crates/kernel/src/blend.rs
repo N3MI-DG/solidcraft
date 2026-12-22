@@ -4330,19 +4330,30 @@ mod tests {
         crate::ops::boolean(&b, &c, crate::BoolOp::Union).unwrap().unwrap()
     }
 
+    /// Test change (decision 102, scx PF6133): the round or chamfer ends square on the plane
+    /// y = 8 where its edge meets the cylinder wall (the wall is tangent to that plane there, the
+    /// edge running square into it), with a flat cap face; it no longer runs on a little past
+    /// y = 8 under the wall onto the cylinder carried on inside the box. So the body gains two
+    /// faces (the blend face and its cap), not one, and the removed volume is exactly the
+    /// section along the edge's length 8: the round's section is a square of side 0.5 less its
+    /// quarter disc, (1 - π/4) · 0.25, the chamfer's the half square 0.5 · 0.5 / 2 = 0.125, each
+    /// times 8 (the old bound, area · 8 to area · 8.02, held it a little past the plane). Measured
+    /// exactly (the body's mass properties), not on the 1e-4 chord mesh the other tests here read,
+    /// whose own error on the cylinder (about 1.6e-4) is past the pin.
     #[test]
     fn a_blend_runs_into_a_cylinder_at_its_end() {
+        let exact = |b: &Body| b.volume_at(0.0).unwrap();
         let body = box_and_boss();
-        let v0 = vol(&body);
+        let v0 = exact(&body);
         // The edge (40, 0..8, 0) ends in the cylinder wall at y = 8.
         let len = 20.0 - (144.0f64 - 0.0).sqrt();
         for (round, size, area) in [(true, 0.5, (1.0 - std::f64::consts::PI / 4.0) * 0.25), (false, 0.5, 0.125)] {
             let out = blend(&body, &[Vec3::new(40.0, 4.0, 0.0)], size, round).unwrap();
             assert!(out.validity().is_empty(), "{:?}", out.validity());
-            let removed = v0 - vol(&out);
-            // The section runs on a little past y = 8 under the cylinder wall.
-            assert!(removed > area * len * 0.99 && removed < area * (len + 0.02), "{removed} vs {}", area * len);
-            assert_eq!(out.face_count(), body.face_count() + 1);
+            let removed = v0 - exact(&out);
+            // The section along the edge, ended square at y = 8.
+            assert!((removed - area * len).abs() < 1e-7, "{removed} vs {}", area * len);
+            assert_eq!(out.face_count(), body.face_count() + 2);
         }
     }
 
