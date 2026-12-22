@@ -539,7 +539,14 @@ fn revolve_region(
     let x = radial.normalized().ok_or_else(|| unported(Gap::Profiles, "a revolve profile with no point off its axis"))?;
     let n = given.oriented();
     let loops: Vec<&NumberedLoop> = n.loops().collect();
-    let joins = if let RevolveSides::JoinFreeForm(one_curve) = sides { free_form_joins(&loops, one_curve) } else { Vec::new() };
+    // Which walls are one: arcs of one circle, and segments `sides` calls pieces of one curve.
+    let (join_arcs, one_curve) = match sides {
+        RevolveSides::AsDrawn => (false, None),
+        RevolveSides::JoinArcs => (true, None),
+        RevolveSides::JoinFreeForm(f) => (false, Some(f)),
+        RevolveSides::JoinArcsAndFreeForm(f) => (true, Some(f)),
+    };
+    let joins = one_curve.map_or_else(Vec::new, |f| free_form_joins(&loops, f));
     // Sketch coordinates onto the frame's: x from the axis toward the profile, y along the axis.
     let px = axis_origin;
     let m = [[plane.x.dot(x), plane.y.dot(x)], [plane.x.dot(k), plane.y.dot(k)]];
@@ -550,14 +557,14 @@ fn revolve_region(
     let t = if full { scx_make::Turn::Full } else { scx_make::Turn::Partial { from: 0.0, to: turn } };
     // `revolve_arcs_joined` makes a run of arcs of one circle one wall; `revolve_joined` keeps
     // each arc as its own wall (scx KS57S3).
-    let made = if matches!(sides, RevolveSides::JoinArcs) {
+    let made = if join_arcs {
         with_cx(|cx| scx_make::revolve_arcs_joined(&planned.region, &joins, &frame, t, cx))
             .map_err(|e| unported(Gap::ScxRefuses, format!("scx_make::revolve_arcs_joined: {e}")))?
     } else {
         with_cx(|cx| scx_make::revolve_joined(&planned.region, &joins, &frame, t, cx))
             .map_err(|e| unported(Gap::ScxRefuses, format!("scx_make::revolve_joined: {e}")))?
     };
-    // Each wall's segments: a run of arcs of one circle (`JoinArcs`) or of one curve (`joins`).
+    // Each wall's segments: a run of arcs of one circle (`join_arcs`) or of one curve (`joins`).
     let mut walls: HashMap<FaceId, Vec<usize>> = HashMap::new();
     for (l, ws) in made.faces.walls.iter().enumerate() {
         for (i, w) in ws.iter().enumerate() {

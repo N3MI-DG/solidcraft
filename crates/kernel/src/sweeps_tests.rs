@@ -142,6 +142,46 @@ fn a_revolution_names_its_walls_by_segment_and_skips_the_axis() {
     assert_eq!(origins(&b), want);
 }
 
+/// The spans of one spline turn into one face where the caller says they are one curve (scx
+/// PF6486), whether or not arcs of one circle join too, over a full or a part turn, and into a face
+/// a span where it does not. The profile runs from the axis out to x = 5 + 6 t (1 - t), y = 30 t (a
+/// cubic given as its two halves) and back: its volume over a turn `a` is
+/// a / 2 ∫ x² dy = 15 a ∫ (5 + 6 t - 6 t²)² dt = 15 a (25 + 10 + 6 / 5) = 543 a.
+#[test]
+fn the_spans_of_one_spline_revolve_into_one_face() {
+    let v = Vec2::new;
+    let outer = Loop2 {
+        segs: vec![
+            Seg2::Line { a: v(0.0, 0.0), b: v(5.0, 0.0) },
+            Seg2::Cubic { p0: v(5.0, 0.0), p1: v(6.0, 5.0), p2: v(6.5, 10.0), p3: v(6.5, 15.0) },
+            Seg2::Cubic { p0: v(6.5, 15.0), p1: v(6.5, 20.0), p2: v(6.0, 25.0), p3: v(5.0, 30.0) },
+            Seg2::Line { a: v(5.0, 30.0), b: v(0.0, 30.0) },
+            Seg2::Line { a: v(0.0, 30.0), b: v(0.0, 0.0) },
+        ],
+    };
+    let regions = [region(outer)];
+    let one = |_: &Seg2, _: &Seg2| true;
+    let spline = format!("{:?}", vec![FaceOrigin::Profile { segment: 1 }, FaceOrigin::Profile { segment: 2 }]);
+    for turn in [TAU, PI / 2.0] {
+        let caps = if turn < TAU { vec![cap(false), cap(true)] } else { Vec::new() };
+        let sorted = |walls: Vec<String>| {
+            let mut all = [caps.clone(), vec![profile(0), profile(3)], walls].concat();
+            all.sort();
+            all
+        };
+        let apart = crate::revolve(&Plane::XY, &regions, Vec2::ZERO, Vec2::Y, turn).unwrap();
+        assert_eq!(origins(&apart[0]), sorted(vec![profile(1), profile(2)]), "a face a span, turned {turn}");
+        for (what, made) in [
+            ("curves", crate::revolve_whole_sides(&Plane::XY, &regions, Vec2::ZERO, Vec2::Y, turn, &one)),
+            ("arcs and curves", crate::revolve_joining_arcs_and_curves(&Plane::XY, &regions, Vec2::ZERO, Vec2::Y, turn, &one)),
+        ] {
+            let b = &made.unwrap()[0];
+            assert_eq!(origins(b), sorted(vec![spline.clone()]), "{what}, turned {turn}");
+            close(volume(b), 543.0 * turn, 1e-3, what);
+        }
+    }
+}
+
 /// The solid loft (`crate::loft_with_rails_joined`) through `sections` of pieces, each piece's
 /// [`Piece::joins_previous`] its join when `joined`, else every piece a curve of its own.
 fn loft_of(sections: &[(Plane, Vec<Piece>)], joined: bool) -> crate::Result<crate::Body> {
