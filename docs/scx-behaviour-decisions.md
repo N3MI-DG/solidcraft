@@ -813,3 +813,13 @@ Each entry says:
 - **Decided:** scx PRV253 (scx main 9b90592fe9, 2026-12-22); number 105 reserved for it in the repin catch-up c25.
 - **Tests:** engine `schema::inspect_tests::classify_points_answers_a_cones_apex_with_no_normal` (that cone: apex, wall point, inside, outside in one call).
 - **Status:** branch `catchup-54472e42f5`.
+
+### 109. Midsurface joins two flat walls at any angle, a slight kink too
+- **Now:** two flat walls whose halfway planes meet in a line are joined on it however slight the angle between them: both sheets end on the line, no note is given, and `surface.midsurface_analyze` lists the joint as made. Only walls whose halfway planes are parallel over the body's size (apart by no more than its zone tolerance there) have no joint line; as before, each keeps its own edges. The survey (`flat_joints`) reads which sheets are one wall by the same rule and at the same tolerance as the build.
+- **Before (main and the pin):** solidcore gives no line for planes within 0.5 degrees, so each sheet kept its own edge, both said "it meets the sheet of faces ... at 0.300 degrees ... no joint line is made between them", and the survey listed the two walls as not joined.
+- **Why:** the planes do meet, and ending both sheets on their line closes the gap. The limit was the kernel's angular tolerance, not a rule of the midsurface. scx does not have it.
+- **Example (closed form):** a plate 2 thick and 100 wide, x 0 to 40, bent up d = 0.3 degrees to x = 80. The line is x = 40 - tan(d / 2), z = 1, and the area 100 (x + (80 - x) / cos d).
+- **Not settled:** two walls of different thickness at a slight angle. Their halfway planes stand apart at the edge they share, so their line is far from it (1 mm apart at 0.3 degrees: 191 mm away), and nothing limits how far a sheet's edge is moved. The 0.5 degree cutoff hid this below 0.5 degrees on main; above it main does the same.
+- **Decided:** scx coordinator (the kernel answers the true line) and the port coordinator (join on it), 2026-12-22, parity question P2 of the repin catch-up c25.
+- **Tests:** doc `midsurface::tests::walls_meeting_at_a_slight_kink_keep_their_edges_and_say_so` (Test change; the name is main's); kernel `midsurface_ops::tests::sheets_at_a_slight_angle_are_two_walls_and_sheets_in_one_plane_are_one`.
+- **Status:** branch `midsurface-kink`, not built or tested yet.
