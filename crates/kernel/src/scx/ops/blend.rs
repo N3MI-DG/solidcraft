@@ -213,14 +213,25 @@ fn chamfer_size(size: scx_brep::op::ChamferSize) -> String {
 /// The picks a blend built without honouring (scx's `PickNotHonoured` warnings, decision 29,
 /// PF3114): the asked edges a larger round of the same request took away whole (PF3045), for
 /// the caller to name as removed, and a feature notice for each other pick, naming where it is
-/// in `before` (the body blended). The body is valid all the same.
-pub(crate) fn unhonoured(before: &scx_brep::Brep, what: &str, warnings: &[scx_brep::op::Warning]) -> Vec<EdgeId> {
+/// in `before` (the body blended, `on` the same body as SolidCraft holds it), with the place of
+/// the edge it names as data (APP-7: the view draws it). The body is valid all the same.
+pub(crate) fn unhonoured(before: &scx_brep::Brep, on: &Body, what: &str, warnings: &[scx_brep::op::Warning]) -> Vec<EdgeId> {
     use scx_brep::op::{NotHonoured, WarningKind};
     let at = |v: VertexId| {
         before.vertex(v).map(|v| v.point()).map_or_else(
             || "a corner".to_string(),
             |p| crate::validation::warned_at(format!("({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), crate::failure::location::Site::at([p.x, p.y, p.z])),
         )
+    };
+    // The place of edge `e` of `before`: its middle, and the edge itself on `on`.
+    let edge_site = |e: EdgeId, p: scx_num::vector3d::Point3| {
+        let edge = on.edge_index(e);
+        crate::failure::location::Site {
+            point: Some(Vec3::new(p.x, p.y, p.z)).filter(|p| p.is_finite()),
+            edge,
+            body: edge.map(|_| on.clone()),
+            ..Default::default()
+        }
     };
     let mut taken = Vec::new();
     for w in warnings {
@@ -247,12 +258,7 @@ pub(crate) fn unhonoured(before: &scx_brep::Brep, what: &str, warnings: &[scx_br
                 let edge = |e: EdgeId| {
                     scx_bodyq::edge_middle(before, e).map_or_else(
                         || "an edge".to_string(),
-                        |p| {
-                            crate::validation::warned_at(
-                                format!("the edge at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z),
-                                crate::failure::location::Site::at([p.x, p.y, p.z]),
-                            )
-                        },
+                        |p| crate::validation::warned_at(format!("the edge at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), edge_site(e, p)),
                     )
                 };
                 let picked = match w.entity {
@@ -267,12 +273,8 @@ pub(crate) fn unhonoured(before: &scx_brep::Brep, what: &str, warnings: &[scx_br
             }
             NotHonoured::ChamferOnStraightSection { asked, built, .. } => {
                 let edge = match w.entity {
-                    scx_brep::Entity::Edge(e) => scx_bodyq::edge_middle(before, e).map(|p| {
-                        crate::validation::warned_at(
-                            format!("({:.3}, {:.3}, {:.3})", p.x, p.y, p.z),
-                            crate::failure::location::Site::at([p.x, p.y, p.z]),
-                        )
-                    }),
+                    scx_brep::Entity::Edge(e) => scx_bodyq::edge_middle(before, e)
+                        .map(|p| crate::validation::warned_at(format!("({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), edge_site(e, p))),
                     _ => None,
                 };
                 chamfer_built_at(edge.as_deref().unwrap_or("an edge"), &chamfer_size(built), &chamfer_size(asked))

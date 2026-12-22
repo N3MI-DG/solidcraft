@@ -1278,6 +1278,27 @@ fn a_shell_whose_walls_meet_leaves_the_body_solid_and_says_so() {
     assert!(s.validity().is_empty(), "{:?}", s.validity());
 }
 
+/// APP-7: the shell above keeps the place of the face its note names (decision 86), as data
+/// beside the note: the top of the block it took, by its index, with its outline sampled from
+/// the block, every point of it on the top (z = 10, within 4 x 60), so the application shows
+/// where the note is without reading its words. A draft's note keeps its face the same way
+/// ([`FeatureNote::faces`]).
+#[test]
+fn a_shell_whose_walls_meet_keeps_the_place_of_the_face_it_names() {
+    let (b, top) = narrow_block_and_top();
+    let _ = (take_feature_notices(), take_feature_notes(), take_warning_places());
+    shell(&b, &[Vec3::new(2.0, 30.0, 10.0)], 2.0).unwrap_or_else(|e| panic!("{e}"));
+    let notes = take_feature_notes();
+    assert_eq!(notes.iter().flat_map(FeatureNote::faces).collect::<Vec<_>>(), vec![top]);
+    let places = take_warning_places();
+    assert_eq!(places.len(), 1, "{places:?}");
+    let face = places[0].face.as_ref().expect("the top's place");
+    assert_eq!((face.index, face.solid), (Some(top), Some(b.solid_id())), "the top of the block shelled");
+    assert!(!face.lines.is_empty());
+    let on_top = |[x, y, z]: [f64; 3]| (z - 10.0).abs() < 1e-6 && (-1e-6..=4.0 + 1e-6).contains(&x) && (-1e-6..=60.0 + 1e-6).contains(&y);
+    assert!(face.lines.iter().flatten().all(|p| on_top(*p)), "{:?}", face.lines);
+}
+
 /// The contrast to the shell above: at 1.9 mm the long walls leave a gap of 4 - 2 * 1.9 = 0.2 mm,
 /// so a cavity 0.2 x (60 - 3.8) x (10 - 1.9) stays open at the top and nothing is said:
 /// 2400 - 0.2 * 56.2 * 8.1 = 2308.956 mm³.

@@ -728,3 +728,34 @@ fn a_smaller_round_across_a_narrow_face_is_built_at_the_larger_and_named() {
     assert!(said.contains(&format!("the 1.2 mm round on the edge at {large_at}")), "{said}");
     assert!(said.contains("the 1 mm round was not made"), "{said}");
 }
+
+/// APP-7: a corner built at a larger round (scx's `CornerAtLarger`, PF4027) names both edges
+/// with their places as data: each edge's middle and the edge itself on the body blended, so the
+/// view draws them. The 20 mm cube's top front edge (y = 0, z = 20) asked at 1 mm, built at the
+/// 2 mm of its top left edge (x = 0, z = 20): the warning says the picked edge, then the other.
+#[test]
+fn a_corner_built_at_a_larger_round_keeps_both_edges_as_its_places() {
+    use scx_brep::op::{Mm, NotHonoured, Warning, WarningKind};
+    let b = cube();
+    let (front, left) = (edge_at(&b, Vec3::new(10.0, 0.0, 20.0)), edge_at(&b, Vec3::new(0.0, 10.0, 20.0)));
+    let ids = b.ids().expect("scx ids");
+    let id = |i: usize| ids.edges[i];
+    let warning = Warning {
+        entity: scx_brep::Entity::Edge(id(front)),
+        kind: WarningKind::PickNotHonoured { why: NotHonoured::CornerAtLarger { by: id(left), asked: Mm::new(1.0), built: Mm::new(2.0) } },
+    };
+    let _ = (crate::take_feature_notices(), crate::take_warning_places());
+    let taken = super::unhonoured(b.scx().unwrap(), &b, "fillet", &[warning]);
+    assert!(taken.is_empty());
+    assert_eq!(crate::take_feature_notices().len(), 1);
+    let places = crate::take_warning_places();
+    let edges: Vec<_> = places.iter().map(|p| p.edge.as_ref().and_then(|e| e.index)).collect();
+    assert_eq!(edges, vec![Some(front), Some(left)], "{places:?}");
+    assert_eq!(places.iter().map(|p| p.point).collect::<Vec<_>>(), vec![Some([10.0, 0.0, 20.0]), Some([0.0, 10.0, 20.0])]);
+    let on_line = |p: &crate::FailureLocation, fixed: [(usize, f64); 2]| {
+        let e = p.edge.as_ref().expect("an edge");
+        e.solid == Some(b.solid_id()) && !e.lines.is_empty() && e.lines.iter().flatten().all(|q| fixed.iter().all(|&(i, v)| (q[i] - v).abs() < 1e-9))
+    };
+    assert!(on_line(&places[0], [(1, 0.0), (2, 20.0)]), "{:?}", places[0]);
+    assert!(on_line(&places[1], [(0, 0.0), (2, 20.0)]), "{:?}", places[1]);
+}

@@ -274,7 +274,7 @@ fn run(body: &Body, what: &str, chamfer_scale: bool, asks: &[BlendAsk], opts: &B
     }
     // scx carries an asked edge a larger round swallows (PF2798, decision 18), and says so where
     // its own round then adds nothing (PF3045): that edge is removed, not rounded.
-    let removed = super::unhonoured(brep, what, &done.done.report.warnings);
+    let removed = super::unhonoured(brep, body, what, &done.done.report.warnings);
     let out = held_result(body, done.done.body, &done.done.changes)?;
     Ok((out, removed))
 }
@@ -456,7 +456,7 @@ pub(super) fn blend_cornered(
     if done.made.is_empty() {
         return Err(KernelError::Failed(format!("scx made no change: the {what} built no face")));
     }
-    super::unhonoured(brep, what, &done.done.report.warnings);
+    super::unhonoured(brep, body, what, &done.done.report.warnings);
     held_result(body, done.done.body, &done.done.changes)
 }
 
@@ -559,7 +559,7 @@ pub(super) fn blend_setback(body: &Body, edges: &[Vec3], sizes: &[f64], setbacks
         return Err(KernelError::Failed(format!("scx made no change: the {what} built no face")));
     }
     // A setback no corner reads builds the rest, with a notice (decision 29).
-    super::unhonoured(brep, what, &done.done.report.warnings);
+    super::unhonoured(brep, body, what, &done.done.report.warnings);
     held_result(body, done.done.body, &done.done.changes)
 }
 
@@ -677,7 +677,7 @@ pub(super) fn blend_setback_open(body: &Body, kind: Kind, edges: &[Vec3], sizes:
             e => KernelError::Failed(format!("scx refuses the {what}: {e:?}")),
         })
         .map_err(|e| crate::blend::with_continuation(e, next))?;
-    super::unhonoured(brep, what, &open.done.report.warnings);
+    super::unhonoured(brep, body, what, &open.done.report.warnings);
     let sheet = held_result(body, open.done.body, &open.done.changes)?;
     let holes = {
         let ids = sheet.scx_held()?.ids();

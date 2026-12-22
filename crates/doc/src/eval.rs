@@ -1423,17 +1423,89 @@ fn fillet_fitted(
 }
 
 /// The warning of a fillet some of whose edges a larger round, overflowing its faces, removed
-/// whole: they are gone, so they are not rounded.
-fn removed_note(gone: &[Vec3]) -> String {
-    let at = |p: &Vec3| {
+/// whole: they are gone, so they are not rounded. Each is said at its pick, with the edge the
+/// pick takes on `before` (the body rounded) as its place (APP-7: the view draws it).
+fn removed_note(before: &Body, gone: &[Vec3]) -> String {
+    let edges = kernel::blend_edges(before, gone).ok();
+    let at = |(i, p): (usize, &Vec3)| {
         crate::kernel::warned_at(
             format!("({}, {}, {})", show_mm(p.x), show_mm(p.y), show_mm(p.z)),
-            crate::kernel::failure::location::Site::at([p.x, p.y, p.z]),
+            picked_edge_site(before, *p, edges.as_ref().and_then(|e| e.get(i).copied())),
         )
     };
     match gone {
-        [one] => format!("the edge at {} was removed by the larger round, so it is not rounded", at(one)),
-        _ => format!("the edges at {} were removed by the larger round, so they are not rounded", gone.iter().map(at).collect::<Vec<_>>().join(", ")),
+        [one] => format!("the edge at {} was removed by the larger round, so it is not rounded", at((0, one))),
+        _ => format!(
+            "the edges at {} were removed by the larger round, so they are not rounded",
+            gone.iter().enumerate().map(at).collect::<Vec<_>>().join(", ")
+        ),
+    }
+}
+
+/// The place of a pick at `p` on `body` that takes the edge `edge` (an index in `body`'s edge
+/// order, as a blend takes it): the point, and the edge on `body` when there is one.
+fn picked_edge_site(body: &Body, p: Vec3, edge: Option<usize>) -> crate::kernel::failure::location::Site {
+    crate::kernel::failure::location::Site { point: Some(p), edge, body: edge.map(|_| body.clone()), ..Default::default() }
+}
+
+/// The place of a blend's pick at `p` on `body`: the point, and the edge it takes as a blend
+/// takes it ([`kernel::blend_edges`]), when it takes one.
+fn pick_site(body: &Body, p: Vec3) -> crate::kernel::failure::location::Site {
+    picked_edge_site(body, p, kernel::blend_edges(body, &[p]).ok().and_then(|e| e.first().copied()))
+}
+
+#[cfg(test)]
+mod warning_edge_tests {
+    use super::*;
+
+    /// The 20 mm cube from the origin, and the index of its edge nearest `p`.
+    fn cube() -> Body {
+        kernel::box_solid(Vec3::ZERO, Vec3::new(20.0, 20.0, 20.0)).unwrap()
+    }
+
+    fn edge_near(b: &Body, p: Vec3) -> usize {
+        b.nearest_edge(p, 1e-3).unwrap().unwrap().0
+    }
+
+    /// Whether `place` names edge `edge` of `b` with its line, every point of it on the line
+    /// where the coordinates `fixed` hold.
+    fn names_edge(place: &crate::kernel::FailureLocation, b: &Body, edge: usize, fixed: [(usize, f64); 2]) -> bool {
+        let Some(e) = place.edge.as_ref() else { return false };
+        e.index == Some(edge)
+            && e.solid == Some(b.solid_id())
+            && !e.lines.is_empty()
+            && e.lines.iter().flatten().all(|q| fixed.iter().all(|&(i, v)| (q[i] - v).abs() < 1e-9))
+    }
+
+    /// APP-7: edges a larger round removed are each said at the pick, with the edge the pick
+    /// takes on the body rounded as its place: the cube's top front (y = 0, z = 20) and top
+    /// left (x = 0, z = 20) edges, in the order given.
+    #[test]
+    fn edges_a_larger_round_removed_keep_their_edges_as_places() {
+        let b = cube();
+        let picks = [Vec3::new(10.0, 0.0, 20.0), Vec3::new(0.0, 10.0, 20.0)];
+        let _ = kernel::take_warning_places();
+        let words = removed_note(&b, &picks);
+        assert!(words.contains("were removed by the larger round"), "{words}");
+        let places = kernel::take_warning_places();
+        assert_eq!(places.len(), 2, "{places:?}");
+        assert_eq!(places.iter().map(|p| p.point).collect::<Vec<_>>(), vec![Some([10.0, 0.0, 20.0]), Some([0.0, 10.0, 20.0])]);
+        assert!(names_edge(&places[0], &b, edge_near(&b, picks[0]), [(1, 0.0), (2, 20.0)]), "{:?}", places[0]);
+        assert!(names_edge(&places[1], &b, edge_near(&b, picks[1]), [(0, 0.0), (2, 20.0)]), "{:?}", places[1]);
+    }
+
+    /// APP-7: a variable round that falls back from its tangent chain to the picked edge alone
+    /// is said at the pick with that edge ([`pick_site`]): the cube's vertical edge at x = 20,
+    /// y = 0; a pick that takes no edge (the middle of a face) keeps its point alone.
+    #[test]
+    fn a_pick_s_place_names_the_edge_a_blend_takes() {
+        let b = cube();
+        let p = Vec3::new(20.0, 0.0, 7.0);
+        let place = kernel::failure::location::Site::located(&pick_site(&b, p));
+        assert_eq!(place.point, Some([20.0, 0.0, 7.0]));
+        assert!(names_edge(&place, &b, edge_near(&b, p), [(0, 20.0), (1, 0.0)]), "{place:?}");
+        let off = kernel::failure::location::Site::located(&pick_site(&b, Vec3::new(10.0, 10.0, 20.0)));
+        assert_eq!((off.point, off.edge.is_none()), (Some([10.0, 10.0, 20.0]), true), "{off:?}");
     }
 }
 
@@ -1458,11 +1530,21 @@ fn without_smooth(st: &ModelState, groups: Vec<(usize, Vec<Vec3>)>, notes: &mut 
     let mut kept = Vec::with_capacity(groups.len());
     for ((ti, picks), smooth) in groups.into_iter().zip(smooth) {
         let (skipped, rest): (Vec<_>, Vec<_>) = picks.into_iter().zip(smooth).partition(|(_, s)| *s);
-        at.extend(skipped.iter().map(|(p, _)| {
-            crate::kernel::warned_at(
-                format!("({}, {}, {})", show_mm(p.x), show_mm(p.y), show_mm(p.z)),
-                crate::kernel::failure::location::Site::at([p.x, p.y, p.z]),
-            )
+        // Each skipped pick is said where it was picked, with the edge it takes on the body
+        // blended (APP-7: the view draws that edge), as a blend takes it.
+        let body = st.bodies.get(ti).map(|mb| &mb.body);
+        let points: Vec<Vec3> = skipped.iter().map(|(p, _)| *p).collect();
+        let edges = match body {
+            Some(b) if !points.is_empty() => kernel::blend_edges(b, &points).ok(),
+            _ => None,
+        };
+        at.extend(points.iter().enumerate().map(|(i, p)| {
+            let edge = edges.as_ref().and_then(|e| e.get(i).copied());
+            let site = match body {
+                Some(b) => picked_edge_site(b, *p, edge),
+                None => crate::kernel::failure::location::Site::point(*p),
+            };
+            crate::kernel::warned_at(format!("({}, {}, {})", show_mm(p.x), show_mm(p.y), show_mm(p.z)), site)
         }));
         if !rest.is_empty() {
             kept.push((ti, rest.into_iter().map(|(p, _)| p).collect()));
@@ -1672,7 +1754,8 @@ fn law_by_law(
                         "the radius could not run along the tangent chain of the edge at ({:.3}, {:.3}, {:.3}), so the round takes the picked edges alone ({e})",
                         first.x, first.y, first.z
                     ),
-                    crate::kernel::failure::location::Site::at([first.x, first.y, first.z]),
+                    // Said at the pick, with the edge it takes on the body rounded (APP-7).
+                    pick_site(&input.body, first),
                 ),
             );
             made
@@ -12969,7 +13052,7 @@ impl Model {
                     // A result reused keeps its warning's place as it keeps the warning: nothing
                     // ran to say it again (an unused corner pick's index, decision 93).
                     (Some(c), None) if warning.is_some() => c.location.clone(),
-                    (None, None) if warning.is_some() => crate::failure_location::of_warning(),
+                    (None, None) if warning.is_some() => crate::failure_location::of_warning(&before, &state),
                     (_, None) => None,
                 };
                 let lost_projections = lost_projections.filter(|_| error.is_some());
@@ -19181,7 +19264,7 @@ fn blend_raw(
                 append_warning(warning, reduced_note(u, r));
             }
             if !gone.is_empty() {
-                append_warning(warning, removed_note(&gone));
+                append_warning(warning, removed_note(&mb.body, &gone));
             }
             used = u;
             (b, input)

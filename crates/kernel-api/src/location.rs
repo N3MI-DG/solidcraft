@@ -37,6 +37,12 @@ pub struct FailureLocation {
     /// reads the same.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unused_corner_picks: Vec<usize>,
+    /// A warning's other places, after this one, in the order they were said (several picks a
+    /// blend did not honour, several faces a split left whole): each a place of its own, with
+    /// none further of its own. The application shows them together. Empty for a failure, which
+    /// names one place; left out when empty, so a location saved without it reads the same.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<FailureLocation>,
 }
 
 /// A corner style the user chose (Rolling ball, Setback) that the kernel cannot build at one
@@ -110,14 +116,27 @@ impl FailureLocation {
     /// This location with every point moved by `map` (into the world, by a placement).
     #[must_use]
     pub fn mapped(&self, map: impl Fn([f64; 3]) -> [f64; 3]) -> FailureLocation {
+        self.mapped_by(&map)
+    }
+
+    /// [`FailureLocation::mapped`], by a map taken as a trait object so that its `more` places
+    /// are mapped by the same one.
+    fn mapped_by(&self, map: &dyn Fn([f64; 3]) -> [f64; 3]) -> FailureLocation {
         FailureLocation {
-            point: self.point.map(&map),
+            point: self.point.map(map),
             edge: self.edge.as_ref().map(|e| e.mapped(&map)),
             face: self.face.as_ref().map(|f| f.mapped(&map)),
             parameter: self.parameter,
             corner: self.corner.as_ref().map(|c| CornerStyleRefusal { vertex: map(c.vertex), ..c.clone() }),
             unused_corner_picks: self.unused_corner_picks.clone(),
+            more: self.more.iter().map(|m| m.mapped_by(map)).collect(),
         }
+    }
+
+    /// This place and its [`FailureLocation::more`] places, in order, each without its own
+    /// `more`.
+    pub fn places(&self) -> impl Iterator<Item = &FailureLocation> {
+        std::iter::once(self).chain(&self.more)
     }
 
     /// This location, with what it lacks taken from `other`.
@@ -130,15 +149,17 @@ impl FailureLocation {
             parameter: self.parameter.or(other.parameter),
             corner: self.corner.or(other.corner),
             unused_corner_picks: if self.unused_corner_picks.is_empty() { other.unused_corner_picks } else { self.unused_corner_picks },
+            more: if self.more.is_empty() { other.more } else { self.more },
         }
     }
 
-    /// The box round every point it names (the point, the edge's and face's shapes), as its
-    /// lowest and highest corners; `None` when it names none.
+    /// The box round every point it names (the point, the edge's and face's shapes, and those of
+    /// its [`FailureLocation::more`] places), as its lowest and highest corners; `None` when it
+    /// names none.
     #[must_use]
     pub fn bounds(&self) -> Option<([f64; 3], [f64; 3])> {
-        let shapes = self.edge.iter().chain(&self.face).flat_map(LocatedEntity::points);
-        let mut points = self.point.iter().chain(shapes).filter(|p| p.iter().all(|x| x.is_finite()));
+        let shapes = self.places().flat_map(|l| l.point.iter().chain(l.edge.iter().chain(&l.face).flat_map(LocatedEntity::points)));
+        let mut points = shapes.filter(|p| p.iter().all(|x| x.is_finite()));
         let first = *points.next()?;
         Some(points.fold((first, first), |(lo, hi), p| ([0, 1, 2].map(|i| lo[i].min(p[i])), [0, 1, 2].map(|i| hi[i].max(p[i])))))
     }
