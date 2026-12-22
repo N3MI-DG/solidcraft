@@ -26,7 +26,7 @@ use scx_num::extent1d::Extent1d;
 use scx_num::extent2d::Extent2d;
 use scx_num::extent3d::Extent3d;
 use scx_num::frame::{Frame, Sense};
-use scx_num::units::{Length, Resolution};
+use scx_num::units::{Accuracy, Length, Resolution, coincident};
 use scx_num::vector2d::Point2;
 use scx_num::vector3d::{Point3, Vec3 as XVec3};
 use scx_nurbs::{Approach, KnotVector, NurbsCurve};
@@ -502,19 +502,23 @@ impl ToolSide {
         }
     }
 
-    /// Whether the whole of edge `e` lies within `zone` of the tool (one whole surface), proved
-    /// (`scx_surface::curve_surface_gap`); an edge at `zone` itself, which can't be proved within
-    /// it, does not. Its middle and quarters are only asked first, to leave an edge that is off
-    /// the tool at one of them without a search.
-    pub(crate) fn holds_edge(&self, e: scx_brep::Edge<'_>, zone: f64) -> Result<bool> {
+    /// Whether the whole of edge `e` lies on the tool (one whole surface): within one zone of it,
+    /// the larger of scx's default zone and the edge's own recorded accuracy (an imported edge's
+    /// may be coarser), whatever the size of its body. The tool's surface is exact. Proved
+    /// (`scx_surface::curve_surface_gap`); an edge at the zone itself, which can't be proved
+    /// within it, does not. Its middle and quarters are only asked first, to leave an edge that
+    /// is off the tool at one of them without a search.
+    pub(crate) fn holds_edge(&self, e: scx_brep::Edge<'_>) -> Result<bool> {
         let scx_brep::EdgeShape::Curve { curve, interval } = e.shape() else { return Ok(false) };
+        let own = e.accuracy().map_or(Accuracy::ZERO, |r| r.acc);
+        let zone = coincident(Resolution::DEFAULT, own, Accuracy::ZERO).mm();
         let (t0, t1) = (interval.min(), interval.max());
         if [0.5, 0.25, 0.75].iter().any(|s| self.at(v3(curve.point(t0 + (t1 - t0) * s))).abs() > zone) {
             return Ok(false);
         }
         let surface = self.whole_surface()?;
         let (mut budget, stop) = (crate::scx::budget(), crate::scx::call_stop());
-        match scx_surface::curve_surface_gap(curve, &interval, surface, scx_surface::Aim::near(zone), &mut budget, &stop) {
+        match scx_surface::curve_surface_gap(curve, interval, surface, scx_surface::Aim::near(zone), &mut budget, &stop) {
             Ok(gap) => Ok(gap.exceeds(zone) == Some(false)),
             Err(e) => Err(KernelError::Failed(format!("trim: whether a join lies on the tool can't be told: {e}"))),
         }

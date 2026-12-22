@@ -650,14 +650,15 @@ fn keep_cut(x: &Body, split: &Body, tool: &SplitTool, keep: TrimKeep) -> Result<
 /// The regions of `split`, `x` cut by `tool` (the surface of a face, extended), as
 /// [`crate::splitface::regions`] gives them, but parted only at the cut: an edge the cut made
 /// (one no edge of `x` was before, by `split`'s history), or a join of the faces of `x` that lies
-/// on the tool (all of it proved within [`ZONE`]: the cut runs along it). A join of `x` beside
-/// the cut, however near it, or across a shallow piece of it, joins its faces.
+/// on the tool ([`ToolSide::holds_edge`], all of it: the cut runs along it). A join of `x` beside
+/// the cut, farther from it than [`ZONE`] and its own accuracy, or across a shallow piece of it,
+/// joins its faces.
 fn cut_regions(x: &Body, split: &Body, tool: &SplitTool) -> Result<(Vec<usize>, usize)> {
     let history = split.history().ok_or_else(|| KernelError::Failed("mutual trim: the cut surface has no history".into()))?;
     let side = ToolSide::of(tool, x)?;
     crate::splitface::regions_where(split, |k, e| {
         let made = history.edges.get(k).is_none_or(|p| !p.origins.iter().any(|o| matches!(o, crate::history::EdgeOrigin::Edge { .. })));
-        Ok(made || side.holds_edge(e, ZONE)?)
+        Ok(made || side.holds_edge(e)?)
     })
 }
 
@@ -930,12 +931,12 @@ fn face_meet(x: &Body, tool: &SplitTool, probe: bool) -> Result<FaceMeet> {
 }
 
 /// Whether the tool `side` measures, which cuts no face of `x`, runs along a join of its faces
-/// that parts them: all of the join within [`ZONE`] of the tool, and faces that share it going
-/// farther than that out on both sides.
+/// that parts them: all of the join on the tool ([`ToolSide::holds_edge`]: within [`ZONE`] or the
+/// join's own accuracy), and faces that share it going farther than [`ZONE`] out on both sides.
 fn parted_along_a_join(x: &Body, side: &ToolSide) -> Result<bool> {
     let mut inner = Vec::new();
     for (_, e) in edges_in_order(x)? {
-        if e.uses().len() < 2 || !side.holds_edge(e, ZONE)? {
+        if e.uses().len() < 2 || !side.holds_edge(e)? {
             continue;
         }
         if inner.is_empty() {
@@ -2076,6 +2077,45 @@ mod tests {
                 assert!(rel(area(&s), want) < 1e-6 && s.face_count() == faces, "extend {extend}: {} {want}, {} faces", area(&s), s.face_count());
             }
         }
+    }
+
+    /// A join counts as on the tool within its own accuracy, where that is coarser than [`ZONE`]
+    /// (as an import states it), and no farther, at any size. A flat sheet, x -5s…5s by y 0…10s,
+    /// is split at x = 0 and trimmed by the plane x = d, keeping the region left of the join. With
+    /// the join on the tool the cut parts the sheet there, which leaves 50s². With it off the
+    /// tool, the join stays inside the region, which runs on to the plane: 50s² + 10sd.
+    #[test]
+    fn a_join_counts_as_on_the_tool_within_its_own_accuracy() {
+        let mut wrong = Vec::new();
+        for s in [1.0, 100.0] {
+            let sheet = rect(&Plane::XY, -5.0 * s, 0.0, 5.0 * s, 10.0 * s);
+            let at = |x: f64| SplitTool::Plane(Plane::new(Vec3::new(x, 0.0, 0.0), Vec3::Y, Vec3::Z).unwrap());
+            let exact = crate::split_faces(&sheet, &[0], &at(0.0)).unwrap();
+            assert_eq!(exact.face_count(), 2);
+            let coarse = exact.with_stated_tolerance(1e-3).unwrap();
+            for (what, x, d, on) in [
+                ("exact", &exact, 5e-4, false),
+                ("stated 1e-3", &coarse, 5e-4, true),
+                ("stated 1e-3", &coarse, 9e-4, true),
+                ("stated 1e-3", &coarse, 1.1e-3, false),
+            ] {
+                let side = ToolSide::of(&at(d), x).unwrap();
+                let parted = parted_along_a_join(x, &side).unwrap();
+                if parted != on {
+                    wrong.push(format!("size {s}, {what}, {d} off: parted along the join {parted}"));
+                }
+                let plane = wall_at(d, -s, 11.0 * s, -5.0 * s, 5.0 * s);
+                let left = [Vec3::new(-2.5 * s, 5.0 * s, 0.0)];
+                let above = TrimKeep::Side(Vec3::new(0.0, 5.0 * s, 4.0 * s));
+                let want = 50.0 * s * s + if on { 0.0 } else { 10.0 * s * d };
+                match mutual_trim(x, &plane, TrimKeep::Regions(&left), above, false) {
+                    Ok((kept, _)) if (area(&kept) - want).abs() < 0.01 * 10.0 * s * d => {}
+                    Ok((kept, _)) => wrong.push(format!("size {s}, {what}, {d} off: {} for {want}", area(&kept))),
+                    Err(e) => wrong.push(format!("size {s}, {what}, {d} off: {e}")),
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     /// The same strip at exact tangency, the plane x = 100, is kept whole, and so is the plane:
