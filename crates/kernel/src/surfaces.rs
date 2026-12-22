@@ -204,11 +204,7 @@ fn wall_roles(roles: &mut Roles, walls: impl IntoIterator<Item = (usize, FaceId)
 
 /// The face ids of the walls scx names per segment.
 fn wall_faces(w: &scx_make::Wall) -> Vec<FaceId> {
-    match *w {
-        scx_make::Wall::Face(f) => vec![f],
-        scx_make::Wall::Split { before, after } => vec![before, after],
-        _ => Vec::new(),
-    }
+    w.faces()
 }
 
 /// Options for [`morph_surface`].

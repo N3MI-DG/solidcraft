@@ -413,14 +413,29 @@ pub(crate) fn extrude_tapered(_k: &ScxKernel, plane: &Plane, region: &Region2, t
             let made = with_cx(|cx| scx_taper::extrude_footed(&planned.region, &frame, span, t, Length::from_mm(foot), cx))
                 .map_err(|e| unported(Gap::ScxRefuses, format!("scx_taper::extrude_footed: {e:?}")))?;
             let f = made.faces;
-            let walls: Vec<Vec<Vec<FaceId>>> = f.walls.iter().map(|l| l.iter().map(|w| w.to_vec()).collect()).collect();
+            let walls: Vec<Vec<Vec<FaceId>>> = f
+                .walls
+                .iter()
+                .map(|l| {
+                    // each of a segment's faces once: the sloped walls of one held in pieces can share their foot
+                    let once = |w: &Vec<[FaceId; 2]>| {
+                        let mut faces: Vec<FaceId> = Vec::new();
+                        for &face in w.iter().flatten() {
+                            if !faces.contains(&face) {
+                                faces.push(face);
+                            }
+                        }
+                        faces
+                    };
+                    l.iter().map(once).collect()
+                })
+                .collect();
             (made.body, f.start, f.ends, walls, f.corners)
         } else {
             let made = with_cx(|cx| scx_taper::extrude(&planned.region, &frame, span, t, cx))
                 .map_err(|e| unported(Gap::ScxRefuses, format!("scx_taper::extrude: {e}")))?;
             let f = made.faces;
-            let walls: Vec<Vec<Vec<FaceId>>> = f.walls.iter().map(|l| l.iter().map(|w| vec![*w]).collect()).collect();
-            (made.body, f.start, f.ends, walls, f.corners)
+            (made.body, f.start, f.ends, f.walls, f.corners)
         };
         // No end cap: the walls close to an apex or a ridge below the end. Several: the section
         // splits on the way; each piece's cap is an end cap.
@@ -564,11 +579,16 @@ fn revolve_region(
             let numbers =
                 planned.numbers.get(l).and_then(|l| l.get(i)).ok_or_else(|| BackendError::Failed("scx revolve: more walls than segments".into()))?;
             match w {
-                // A revolve never names a buried wall or a bend cut's pieces (scx_make::Wall::Buried
-                // and Wall::Pieces are a sweep's).
+                // A revolve never names a buried wall (scx_make::Wall::Buried is a sweep's).
                 scx_make::Wall::OnAxis | scx_make::Wall::Buried => {}
                 scx_make::Wall::Face(f) => walls.entry(*f).or_default().extend(numbers),
-                scx_make::Wall::Split { .. } | scx_make::Wall::Pieces(_) => {
+                // a segment scx holds as several pieces that are not one wall
+                scx_make::Wall::Pieces(faces) => {
+                    for &f in faces {
+                        walls.entry(f).or_default().extend(numbers);
+                    }
+                }
+                scx_make::Wall::Split { .. } => {
                     return Err(unported(
                         Gap::RevolveOptions,
                         "scx_make::revolve splits a segment touching the axis inside itself into two walls: not compared against solidcore's one",
