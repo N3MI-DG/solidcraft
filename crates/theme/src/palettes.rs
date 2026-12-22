@@ -176,6 +176,8 @@ impl Tokens {
             agent_busy: Color32::from_rgb(108, 180, 240),
             error: Color32::from_rgb(214, 54, 54),
             warning: Color32::from_rgb(222, 150, 30),
+            // The warning triangle's strongest yellow (palette mesh active-3, light).
+            warning_mark: Color32::from_rgb(224, 178, 0),
             icon: Color32::from_rgb(70, 78, 92),
             timeline: Color32::from_rgb(232, 235, 240),
             hover: Color32::from_rgb(226, 234, 246),
@@ -464,6 +466,9 @@ impl Tokens {
         t.error = Color32::from_rgb(240, 100, 96);
         t.sketch_conflict = t.error;
         t.warning = Color32::from_rgb(236, 170, 70);
+        // Between the warning triangle's fill and its outline on the dark theme (palette mesh
+        // active-1 #ffe282 and active-3 #c6a800): yellow, light enough for the dark model faces.
+        t.warning_mark = Color32::from_rgb(255, 214, 40);
         t.icon = Color32::from_rgb(208, 214, 226);
         t.timeline = Color32::from_rgb(33, 37, 45);
         t.hover = Color32::from_rgb(54, 61, 74);
@@ -583,6 +588,12 @@ impl Tokens {
         t.form_accent = if dark { Color32::from_rgb(150, 140, 210) } else { Color32::from_rgb(115, 73, 170) };
         // Green and blue status lights merge for tritan vision; use rose for working.
         t.agent_busy = Color32::from_rgb(232, 150, 190);
+        // A blue-yellow loss sees the warning yellow as a pale pink, lost on the light model's
+        // faces: a deep magenta there stands apart by lightness. On the dark view the bright
+        // yellow keeps its lightness, so it stays.
+        if !dark {
+            t.warning_mark = Color32::from_rgb(160, 20, 100);
+        }
         t.preview_sketch = Color32::from_rgb(125, 180, 105);
         // Keep undrafted's faces: the green merges with the selection and preview blues for a
         // blue-yellow loss; a dark green stands apart by lightness.

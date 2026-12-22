@@ -1423,17 +1423,89 @@ fn fillet_fitted(
 }
 
 /// The warning of a fillet some of whose edges a larger round, overflowing its faces, removed
-/// whole: they are gone, so they are not rounded.
-fn removed_note(gone: &[Vec3]) -> String {
-    let at = |p: &Vec3| {
+/// whole: they are gone, so they are not rounded. Each is said at its pick, with the edge the
+/// pick takes on `before` (the body rounded) as its place (APP-7: the view draws it).
+fn removed_note(before: &Body, gone: &[Vec3]) -> String {
+    let edges = kernel::blend_edges(before, gone).ok();
+    let at = |(i, p): (usize, &Vec3)| {
         crate::kernel::warned_at(
             format!("({}, {}, {})", show_mm(p.x), show_mm(p.y), show_mm(p.z)),
-            crate::kernel::failure::location::Site::at([p.x, p.y, p.z]),
+            picked_edge_site(before, *p, edges.as_ref().and_then(|e| e.get(i).copied())),
         )
     };
     match gone {
-        [one] => format!("the edge at {} was removed by the larger round, so it is not rounded", at(one)),
-        _ => format!("the edges at {} were removed by the larger round, so they are not rounded", gone.iter().map(at).collect::<Vec<_>>().join(", ")),
+        [one] => format!("the edge at {} was removed by the larger round, so it is not rounded", at((0, one))),
+        _ => format!(
+            "the edges at {} were removed by the larger round, so they are not rounded",
+            gone.iter().enumerate().map(at).collect::<Vec<_>>().join(", ")
+        ),
+    }
+}
+
+/// The place of a pick at `p` on `body` that takes the edge `edge` (an index in `body`'s edge
+/// order, as a blend takes it): the point, and the edge on `body` when there is one.
+fn picked_edge_site(body: &Body, p: Vec3, edge: Option<usize>) -> crate::kernel::failure::location::Site {
+    crate::kernel::failure::location::Site { point: Some(p), edge, body: edge.map(|_| body.clone()), ..Default::default() }
+}
+
+/// The place of a blend's pick at `p` on `body`: the point, and the edge it takes as a blend
+/// takes it ([`kernel::blend_edges`]), when it takes one.
+fn pick_site(body: &Body, p: Vec3) -> crate::kernel::failure::location::Site {
+    picked_edge_site(body, p, kernel::blend_edges(body, &[p]).ok().and_then(|e| e.first().copied()))
+}
+
+#[cfg(test)]
+mod warning_edge_tests {
+    use super::*;
+
+    /// The 20 mm cube from the origin, and the index of its edge nearest `p`.
+    fn cube() -> Body {
+        kernel::box_solid(Vec3::ZERO, Vec3::new(20.0, 20.0, 20.0)).unwrap()
+    }
+
+    fn edge_near(b: &Body, p: Vec3) -> usize {
+        b.nearest_edge(p, 1e-3).unwrap().unwrap().0
+    }
+
+    /// Whether `place` names edge `edge` of `b` with its line, every point of it on the line
+    /// where the coordinates `fixed` hold.
+    fn names_edge(place: &crate::kernel::FailureLocation, b: &Body, edge: usize, fixed: [(usize, f64); 2]) -> bool {
+        let Some(e) = place.edge.as_ref() else { return false };
+        e.index == Some(edge)
+            && e.solid == Some(b.solid_id())
+            && !e.lines.is_empty()
+            && e.lines.iter().flatten().all(|q| fixed.iter().all(|&(i, v)| (q[i] - v).abs() < 1e-9))
+    }
+
+    /// APP-7: edges a larger round removed are each said at the pick, with the edge the pick
+    /// takes on the body rounded as its place: the cube's top front (y = 0, z = 20) and top
+    /// left (x = 0, z = 20) edges, in the order given.
+    #[test]
+    fn edges_a_larger_round_removed_keep_their_edges_as_places() {
+        let b = cube();
+        let picks = [Vec3::new(10.0, 0.0, 20.0), Vec3::new(0.0, 10.0, 20.0)];
+        let _ = kernel::take_warning_places();
+        let words = removed_note(&b, &picks);
+        assert!(words.contains("were removed by the larger round"), "{words}");
+        let places = kernel::take_warning_places();
+        assert_eq!(places.len(), 2, "{places:?}");
+        assert_eq!(places.iter().map(|p| p.point).collect::<Vec<_>>(), vec![Some([10.0, 0.0, 20.0]), Some([0.0, 10.0, 20.0])]);
+        assert!(names_edge(&places[0], &b, edge_near(&b, picks[0]), [(1, 0.0), (2, 20.0)]), "{:?}", places[0]);
+        assert!(names_edge(&places[1], &b, edge_near(&b, picks[1]), [(0, 0.0), (2, 20.0)]), "{:?}", places[1]);
+    }
+
+    /// APP-7: a variable round that falls back from its tangent chain to the picked edge alone
+    /// is said at the pick with that edge ([`pick_site`]): the cube's vertical edge at x = 20,
+    /// y = 0; a pick that takes no edge (the middle of a face) keeps its point alone.
+    #[test]
+    fn a_pick_s_place_names_the_edge_a_blend_takes() {
+        let b = cube();
+        let p = Vec3::new(20.0, 0.0, 7.0);
+        let place = kernel::failure::location::Site::located(&pick_site(&b, p));
+        assert_eq!(place.point, Some([20.0, 0.0, 7.0]));
+        assert!(names_edge(&place, &b, edge_near(&b, p), [(0, 20.0), (1, 0.0)]), "{place:?}");
+        let off = kernel::failure::location::Site::located(&pick_site(&b, Vec3::new(10.0, 10.0, 20.0)));
+        assert_eq!((off.point, off.edge.is_none()), (Some([10.0, 10.0, 20.0]), true), "{off:?}");
     }
 }
 
@@ -1458,11 +1530,21 @@ fn without_smooth(st: &ModelState, groups: Vec<(usize, Vec<Vec3>)>, notes: &mut 
     let mut kept = Vec::with_capacity(groups.len());
     for ((ti, picks), smooth) in groups.into_iter().zip(smooth) {
         let (skipped, rest): (Vec<_>, Vec<_>) = picks.into_iter().zip(smooth).partition(|(_, s)| *s);
-        at.extend(skipped.iter().map(|(p, _)| {
-            crate::kernel::warned_at(
-                format!("({}, {}, {})", show_mm(p.x), show_mm(p.y), show_mm(p.z)),
-                crate::kernel::failure::location::Site::at([p.x, p.y, p.z]),
-            )
+        // Each skipped pick is said where it was picked, with the edge it takes on the body
+        // blended (APP-7: the view draws that edge), as a blend takes it.
+        let body = st.bodies.get(ti).map(|mb| &mb.body);
+        let points: Vec<Vec3> = skipped.iter().map(|(p, _)| *p).collect();
+        let edges = match body {
+            Some(b) if !points.is_empty() => kernel::blend_edges(b, &points).ok(),
+            _ => None,
+        };
+        at.extend(points.iter().enumerate().map(|(i, p)| {
+            let edge = edges.as_ref().and_then(|e| e.get(i).copied());
+            let site = match body {
+                Some(b) => picked_edge_site(b, *p, edge),
+                None => crate::kernel::failure::location::Site::point(*p),
+            };
+            crate::kernel::warned_at(format!("({}, {}, {})", show_mm(p.x), show_mm(p.y), show_mm(p.z)), site)
         }));
         if !rest.is_empty() {
             kept.push((ti, rest.into_iter().map(|(p, _)| p).collect()));
@@ -1623,16 +1705,18 @@ fn tapered_note(tapers: &[Option<kernel::Taper>]) -> Option<String> {
     Some(format!("the radius tapers to the room on {n} of {} edges, down to {} mm", tapers.len(), show_mm(low)))
 }
 
-/// A round of `edges` with the radius `law` from the end nearest `start`, one blend at a time,
-/// each blend's lineage over the one before: the result and the lineage of what the last blend
-/// started from. With `tangent_chain`, each picked edge's open tangent chain takes the law
-/// along its whole length in one blend ([`kernel::fillet_variable_spline_chain`]), so the round
-/// runs on into the edges that continue the picked one as a constant round does; a pick on a
-/// chain an earlier pick took is that chain, rounded once. A pick whose chain closes on itself,
-/// which has no end for the law to start from, and every pick of a round without
-/// `tangent_chain` take the picked edge alone. A chain the kernel cannot round with the law
-/// (the kernel refuses some laws that vary along a chain through a curved edge) also takes the
-/// picked edge alone, as before chains were followed, and `warning` says so with the reason.
+/// A round of `edges` with the radius `law` in one blend (decision 103): the result and the
+/// lineage of what it started from. The law runs along each run of the picked edges joined end
+/// to end, from its end nearest `start` (a closed loop from its vertex nearest `start`), each
+/// edge taking the part over its own span measured on the edges as picked, so where two edges
+/// meet at a sharp corner both take the law's radius there and the order of the picks does not
+/// matter ([`kernel::fillet_variable_spline_along`]). With `tangent_chain`, each picked edge's
+/// open tangent chain joins the run, so the round runs on into the edges that continue the
+/// picked one as a constant round does; a lone chain is rounded as
+/// [`kernel::fillet_variable_spline_chain`] rounds it. A pick whose chain closes on itself and
+/// every pick of a round without `tangent_chain` take the picked edge alone. Where the kernel
+/// cannot round the law along the chains (it refuses some laws that vary along a chain through
+/// a curved edge), the picked edges alone take it, and `warning` says so with the reason.
 fn law_by_law(
     input: Traced,
     edges: &[Vec3],
@@ -1641,57 +1725,44 @@ fn law_by_law(
     tangent_chain: bool,
     warning: &mut Option<String>,
 ) -> Result<(kernel::Body, Traced)> {
-    let mut picks = Vec::with_capacity(edges.len());
-    let mut taken: Vec<usize> = Vec::new();
-    for p in edges {
-        if !tangent_chain {
-            picks.push((*p, false, Vec::new(), Vec::new()));
-            continue;
-        }
-        let chain = kernel::tangent_chain_edges(&input.body, &[*p])?;
-        let along = chain.len() > 1 && !kernel::tangent_chain_closes(&input.body, *p)?;
-        let picked = kernel::pick_edges(&input.body, &[kernel::EdgePick::Point(*p)])?;
-        picks.push((*p, along, chain, picked));
-    }
-    let mut b = input;
-    let mut from = None;
-    for (p, along, chain, picked) in picks {
-        if picked.iter().any(|e| taken.contains(e)) {
-            continue;
-        }
-        // A chain decided on a sample notes the body it makes (D68: sampled, not proved).
-        let (along_points, sampled) = if along { kernel::tangent_chain_sampled(&b.body, &[p])? } else { (Vec::new(), false) };
-        let chained = if along { Some(kernel::fillet_variable_spline_chain(&b.body, &along_points, start, law)) } else { None };
-        let made = match chained {
-            Some(Ok(made)) => {
-                taken.extend(chain);
-                if sampled { made.with_tangent_sampled_note()? } else { made }
+    let Some(first) = edges.first().copied() else { return Err(DocError::Invalid("no edges to fillet".into())) };
+    // The picks, then the edges their open tangent chains run on into.
+    let mut picks = edges.to_vec();
+    let (mut extended, mut sampled) = (false, false);
+    if tangent_chain {
+        for p in edges {
+            let chain = kernel::tangent_chain_edges(&input.body, &[*p])?;
+            if chain.len() > 1 && !kernel::tangent_chain_closes(&input.body, *p)? {
+                // A chain decided on a sample notes the body it makes (D68: sampled, not proved).
+                let (along, on_sample) = kernel::tangent_chain_sampled(&input.body, &[*p])?;
+                sampled |= on_sample;
+                extended = true;
+                picks.extend(along);
             }
-            Some(Err(e @ kernel::KernelError::Internal(_))) => return Err(e.into()),
-            Some(Err(e)) => {
-                let made = kernel::fillet_variable_spline(&b.body, p, start, law)?;
-                append_warning(
-                    warning,
-                    crate::kernel::warned_at(
-                        format!(
-                            "the radius could not run along the tangent chain of the edge at ({:.3}, {:.3}, {:.3}), so the round takes that edge alone ({e})",
-                            p.x, p.y, p.z
-                        ),
-                        crate::kernel::failure::location::Site::at([p.x, p.y, p.z]),
+        }
+    }
+    let made = match kernel::fillet_variable_spline_along(&input.body, &picks, start, law) {
+        Ok(made) if sampled => made.with_tangent_sampled_note()?,
+        Ok(made) => made,
+        Err(e @ kernel::KernelError::Internal(_)) => return Err(e.into()),
+        Err(e) if extended => {
+            let made = kernel::fillet_variable_spline_along(&input.body, edges, start, law)?;
+            append_warning(
+                warning,
+                crate::kernel::warned_at(
+                    format!(
+                        "the radius could not run along the tangent chain of the edge at ({:.3}, {:.3}, {:.3}), so the round takes the picked edges alone ({e})",
+                        first.x, first.y, first.z
                     ),
-                );
-                made
-            }
-            None => kernel::fillet_variable_spline(&b.body, p, start, law)?,
-        };
-        taken.extend(picked);
-        let next = Traced::step(made, &[&b]);
-        from = Some(std::mem::replace(&mut b, next));
-    }
-    match from {
-        Some(prev) => Ok((b.body, prev)),
-        None => Err(DocError::Invalid("no edges to fillet".into())),
-    }
+                    // Said at the pick, with the edge it takes on the body rounded (APP-7).
+                    pick_site(&input.body, first),
+                ),
+            );
+            made
+        }
+        Err(e) => return Err(e.into()),
+    };
+    Ok((made, input))
 }
 
 /// `Posts` and `1` for `Posts (1)`: the body a split piece was numbered after, and that number.
@@ -12981,7 +13052,7 @@ impl Model {
                     // A result reused keeps its warning's place as it keeps the warning: nothing
                     // ran to say it again (an unused corner pick's index, decision 93).
                     (Some(c), None) if warning.is_some() => c.location.clone(),
-                    (None, None) if warning.is_some() => crate::failure_location::of_warning(),
+                    (None, None) if warning.is_some() => crate::failure_location::of_warning(&before, &state),
                     (_, None) => None,
                 };
                 let lost_projections = lost_projections.filter(|_| error.is_some());
@@ -16034,11 +16105,11 @@ fn apply_traced_with(
                     name
                 }
             };
-            // A standalone pipe or sphere, including a patterned or mirrored copy, still answers
-            // to the numbered names used before its faces had roles.
+            // A standalone pipe, sphere or torus, including a patterned or mirrored copy, still
+            // answers to the numbered names used before its faces had roles.
             let was_numbered = |id: u64| {
                 let g = if id == f.id { Some(f) } else { doc.feature(id) };
-                g.is_some_and(|g| matches!(g.kind, FeatureKind::Pipe { .. } | FeatureKind::Sphere { .. }))
+                g.is_some_and(|g| matches!(g.kind, FeatureKind::Pipe { .. } | FeatureKind::Sphere { .. } | FeatureKind::Torus { .. }))
             };
             let t = t.with_numbered_names(f.id, was_numbered);
             state.bodies.push(ModelBody::traced_new(name, t, f.id));
@@ -19193,7 +19264,7 @@ fn blend_raw(
                 append_warning(warning, reduced_note(u, r));
             }
             if !gone.is_empty() {
-                append_warning(warning, removed_note(&gone));
+                append_warning(warning, removed_note(&mb.body, &gone));
             }
             used = u;
             (b, input)
@@ -24413,7 +24484,8 @@ fn feature_tools_with_constructor(
             Ok(vec![crate::lineage::sphere_tool(b)])
         }
         FeatureKind::Torus { center, major, minor, .. } => {
-            Ok(unnamed(vec![kernel::torus(point(vals, center)?, val(vals, major, Kind::Length)?, val(vals, minor, Kind::Length)?)?]))
+            let b = kernel::torus(point(vals, center)?, val(vals, major, Kind::Length)?, val(vals, minor, Kind::Length)?)?;
+            Ok(vec![crate::lineage::torus_tool(b)])
         }
         FeatureKind::Wedge { corner, length, width, height, top_x_min, top_x_max, top_z_min, top_z_max, turn, .. } => {
             let b = wedge_body(vals, corner, [length, width, height], [top_x_min, top_x_max, top_z_min, top_z_max])?;
@@ -37245,7 +37317,7 @@ fn eval_feature_kind(
         }
         FeatureKind::Torus { center, major, minor, operation } => {
             let b = kernel::torus(point(vals, center)?, val(vals, major, Kind::Length)?, val(vals, minor, Kind::Length)?)?;
-            warn_empty_cut(st, f, *operation, "a body", warning, |st| apply_op(doc, st, f, vec![b], *operation, &[]))
+            warn_empty_cut(st, f, *operation, "a body", warning, |st| apply_traced(doc, st, f, vec![crate::lineage::torus_tool(b)], *operation, &[]))
         }
         FeatureKind::Wedge { corner, length, width, height, top_x_min, top_x_max, top_z_min, top_z_max, operation, turn } => {
             let b = wedge_body(vals, corner, [length, width, height], [top_x_min, top_x_max, top_z_min, top_z_max])?;

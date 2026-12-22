@@ -224,6 +224,7 @@
     "viewport_bottom": "#000000",
     "viewport_top": "#000000",
     "warning": "#ffff55",
+    "warning_mark": "#ffff55",
     "weld_lit": "#ffff5596"
   },
   "format": "solidcraft-theme/1",

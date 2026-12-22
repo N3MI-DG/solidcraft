@@ -33,6 +33,7 @@ crates/doc/src/eval_overlap.rs::checks_left_running_end_as_the_evaluation_that_w
 crates/doc/src/eval_overlap.rs::refused_join PF4969 the block is STEP_BLOCK_WITH_A_SLIT, which import keeps faulty
 crates/doc/src/eval_surface.rs::slotted_block PF5383 this was a 30 x 2 x 10 wall and its two top edges, which rule B now builds at R1.5 as the two rounds' A ∩...
 crates/doc/src/kernel_stamp.rs::opened_on_another_route_it_says_what_differs D10 unstamped means built on solidcore (main's rule)
+crates/doc/src/midsurface.rs::walls_meeting_at_a_slight_kink_keep_their_edges_and_say_so D109 main's kernel calls planes within 0.5 degrees one plane and leaves each sheet its own edge; they meet in a line near where they touch, and both sheets end on it
 crates/doc/src/model_cache.rs::a_saved_result_keeps_the_families_it_used_with_their_numbers unknown solidcore's adapter marked each operation's family, so a fillet used no Exchange
 crates/doc/src/name_lookup.rs::old_sphere_numbers_require_their_saved_face_edge_or_vertex_picks unknown the pin's sphere seam crossed the left rim here, so two arcs touched the saved point and the old piece...
 crates/doc/src/project.rs::a_curved_edge_read_as_a_line_off_its_vertex_still_closes_its_face unknown main edited a box's record by hand (the edge's curve, and its tolerance set to 1e-2 mm) and read it...
@@ -63,6 +64,7 @@ crates/engine/src/cmd/features.rs::setback_at_a_turn_under_the_default_turn_is_t
 crates/engine/src/cmd/features_more_tests.rs::a_draft_angle_of_zero_sets_an_upright_wall_upright_and_a_right_angle_is_refused D95+PF5888 main refuses a 0 draft; scx stands the face upright (an upright wall unchanged); small drafts change the volume by 20^3·tan|θ|/2
 crates/engine/src/cmd/features_more_tests.rs::edge_at unknown the seam is left out
 crates/engine/src/cmd/features_more_tests.rs::edge_mid_at_a_floor_just_past_or_short_of_the_nearest_edge unknown the gaps were fixed around the old kernel's edge boxes, as tight as the edges, so the margin (1e-6 of the...
+crates/engine/src/cmd/features_more_tests.rs::emboss_on_a_turned_barrels_side_adds_what_it_did_before_it_was_read_as_a_torus unknown main pinned its kernel's volume, 1.4e-5 mm³ short of the closed form scx adds
 crates/engine/src/cmd/features_more_tests.rs::fillet_edges_meeting_at_the_front_corner_of_the_arc unknown what a set takes off is measured on the exact bodies, not on display meshes
 crates/engine/src/cmd/file.rs::a_part_or_an_assembly_file_is_a_design_file_under_another_name D10 a save here stamps the design with scx's route (owner ruling 2026-12-09
 crates/engine/src/cmd/file.rs::a_rebuild_that_differs_from_the_saved_model_keeps_the_saved_model D10 the matching rebuild opens an unstamped design, and unstamped means built on solidcore (main's rule)
@@ -75,7 +77,7 @@ crates/engine/src/cmd/file.rs::saving_a_failed_feature_reports_missing_cache_wit
 crates/engine/src/cmd/file.rs::step_export_proves_the_bodies_only_with_certify_geometry_on D8+D35 this read "scx proves every face it builds", from a stub that marked no face
 crates/engine/src/cmd/fillet_connected_rounds_tests.rs::wall D39 this was a 30 x 2 x 10 wall whose two top edges' rounds past 1 mm were refused
 crates/engine/src/cmd/forms_prototype.rs::a_finished_open_box_thickens_into_a_closed_wall D43+PF3141 the four rim walls lie in the rim's plane and meet edge to edge, so they fold into one planar ring face...
-crates/engine/src/cmd/forms_prototype/extrude.rs::form_extrude_keeps_a_corner_that_lies_inside_one_cad_edge unknown scx's STEP writes a whole number as `30.`, where main looked for `30.0`
+crates/engine/src/cmd/forms_prototype/extrude.rs::form_extrude_keeps_a_corner_that_lies_inside_one_cad_edge unknown scx's STEP writes the spline raised to degree 3 and whole numbers as `30.`; the same curve is kinked
 crates/engine/src/cmd/frame_tests.rs::a_post_square_on_an_earlier_i_beams_flange_keeps_its_faces_names unknown main named the flange's top (z 50) by solidcore's face number for it, 12
 crates/engine/src/cmd/frame_tests.rs::a_tube_square_to_an_earlier_i_beam_is_fitted_flat_on_its_web_as_before unknown main named the web face (y 2.25) by solidcore's face number for it, 8
 crates/engine/src/cmd/frame_tests.rs::assert_box_tube_fit_as_on_main unknown main named the box tube's near side (y 12.5) by solidcore's face number for it, 4
@@ -96,6 +98,7 @@ crates/engine/src/cmd/sketch_project_tests.rs::projected_curve_pieces_keep_no_jo
 crates/engine/src/kernel_case_tests.rs::wall PF5383 the refused fillet was the two top edges of a 30 x 2 x 10 wall at R1.5, which rule B builds as the two...
 crates/engine/src/plugin/tests.rs::nested_plugin_edits_save_their_current_token_without_retagging_at_acceptance D10 a save here stamps the design with scx's route (owner ruling 2026-12-09
 crates/engine/src/schema/features_tests.rs::fillet_replies_match_its_output_schema D39 r 15 on the plate's edge builds under rule B, so it applies no reduced radius
+crates/engine/src/schema/inspect_tests.rs::classify_points_counts_both_tolerances_at_a_plane_bore_and_ball D107 main adds the point's tolerance and the face's (on up to 2e-5 mm); scx takes the larger (on up to 1e-5 mm)
 crates/engine/src/schema/tests.rs::recipe_shards D14 goldens removed by owner ruling 2026-12-09
 crates/engine/src/tests.rs::a_pattern_of_a_reduced_fillet_rounds_each_copy_alike D39 the copies were a 6 mm wide post on the plate with its four uprights at 3.5 reduced to 3
 crates/engine/src/tests.rs::a_round_whose_contact_line_misses_the_seam_it_joins_across_builds_to_the_opening D39 at 6 the pin refuses the round as too large, naming about 3.72, the largest ball that touches the...
@@ -169,6 +172,7 @@ crates/io/src/glb_tests.rs::a_body_displayed_with_a_face_left_out_is_refused_not
 crates/io/src/lib.rs::notes_say_short_only_for_a_face_under_the_angle D98 the notes read "face 3", "face 5" for face indices 3 and 5
 crates/kernel-api/src/modelling.rs::a_recognised_kept_apart_note_keeps_its_defect_cause_and_context D98 the notes named faces and edges by their indices from 0 ("faces 0, 1", "edge 4 of face 1")
 crates/kernel-api/src/modelling.rs::kept_apart_notes_for_faces_that_cannot_be_joined_say_why D98 the notes named faces and edges by their indices from 0 ("faces 0, 1, 2", "edge 3")
+crates/kernel/src/blend.rs::a_blend_runs_into_a_cylinder_at_its_end D102+PF6133 the blend ends square on the tangent end plane with a cap face (two faces, removed = section x 8), not running on under the wall
 crates/kernel/src/blend.rs::a_carried_on_two_distance_chamfer_has_its_first_distance_along_the_normal_asked D99+PF5783 the distance on the boss was its chord, not round its circle
 crates/kernel/src/blend.rs::a_concave_chamfer_is_whole_where_it_stands_over_the_boss D99+PF5783 one face from the edge alone, not two
 crates/kernel/src/blend.rs::a_concave_chamfer_just_past_its_face_builds D99+PF5783 the foot on the boss was the chord d, not d round its circle
@@ -183,7 +187,7 @@ crates/kernel/src/blend.rs::a_two_distance_chamfer_by_a_wall_runs_on_past_the_to
 crates/kernel/src/blend.rs::a_two_distance_chamfer_is_whole_where_it_stands_over_the_boss D99+PF5783 one face from the edge alone, not two
 crates/kernel/src/blend.rs::a_two_distance_chamfer_just_past_its_face_builds D99+PF5783 the 5 on the boss was its chord, not round its circle
 crates/kernel/src/blend.rs::a_two_distance_chamfer_runs_on_past_where_its_face_turns_into_a_round D99+PF5783 the second distance was the boss's chord, not round its circle
-crates/kernel/src/blend.rs::a_two_sided_chamfer_that_fits_its_face_is_the_plain_chamfer D99+PF5783 the distance on the boss was its chord, not round its circle
+crates/kernel/src/blend.rs::a_two_sided_chamfer_that_fits_its_face_is_the_plain_chamfer D99+D108+PF5783+PF6240 the distance on the boss was its chord, not round its circle; 5 at 60° misses the boss (steepest 58.07°) and is refused
 crates/kernel/src/blend.rs::a_two_sided_chamfer_that_is_not_carried_on_is_the_plain_chamfer D99+PF2094+PF5783 6 along the plate fitted only under solidcore's wedge offsets (contact x 28.35)
 crates/kernel/src/blend.rs::boss_chamfer_sides_section D99+PF5783 the foot on the boss's circle was the chord from the edge, not the distance round it
 crates/kernel/src/blend.rs::scx_overflow_gap D56 row codes are kept out of the user's words, in the log and the code alone)

@@ -356,6 +356,16 @@ pub enum FeatureNote {
 }
 
 impl FeatureNote {
+    /// The faces the note names, by their indices in the face order of the body the operation
+    /// took: the face a draft stood upright, the faces asked open a shell left closed.
+    #[must_use]
+    pub fn faces(&self) -> Vec<usize> {
+        match self {
+            Self::DraftStraightened { face, .. } => face.iter().copied().collect(),
+            Self::ShellWallsMeet { openings, .. } | Self::ShellCavityGone { openings, .. } => openings.clone(),
+        }
+    }
+
     /// The locale key the display says it with.
     #[must_use]
     pub fn key(&self) -> &'static str {
@@ -471,6 +481,17 @@ thread_local! {
 /// result is made.
 pub(crate) fn feature_note(n: FeatureNote) {
     FEATURE_NOTES.with(|v| v.borrow_mut().push(n));
+}
+
+/// [`feature_note`] of a note on `b`, the body the operation took, with the place of each face
+/// it names ([`FeatureNote::faces`]) kept as the warning's place ([`warning_at`]): the face of
+/// `b`, by its index and with its outline, so the application shows where the note is without
+/// reading its words (decision 86).
+pub(crate) fn feature_note_on(b: &crate::Body, n: FeatureNote) {
+    for face in n.faces() {
+        warning_at(crate::failure::location::Site { face: Some(face), body: Some(b.clone()), ..Default::default() });
+    }
+    feature_note(n);
 }
 
 /// The typed notes of the operations on this thread since the last call, taken: the feature that

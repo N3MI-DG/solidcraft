@@ -1252,6 +1252,11 @@ pub struct Tokens {
     pub agent_busy: Color32,
     pub error: Color32,
     pub warning: Color32,
+    /// Where a warning is in the view (APP-7): the point markers, edge lines, face outline and
+    /// face tint of a warning hovered in the timeline. The yellow of the warning triangle the
+    /// timeline and Browser show (the icon set's mesh ramp), bright enough to stand clear of the
+    /// model's faces in either theme; [`Tokens::warning`] stays the amber of warning text.
+    pub warning_mark: Color32,
     pub icon: Color32,
     pub timeline: Color32,
     pub hover: Color32,
@@ -2004,6 +2009,45 @@ pub fn panel_motion_ease(progress: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// APP-7: the warning mark is yellow (the warning triangle's, not the amber of
+    /// [`Tokens::warning`]) on both bases and for a red-green loss, and stands clear of the
+    /// model's faces for every eye: by itself, or by the dark rim (`body_edge`) the view draws
+    /// under it, which itself reads on the face (WCAG 3:1 for a line). A blue-yellow loss on the
+    /// light base, where yellow fades to a pale pink, takes a deep magenta, clear by itself.
+    #[test]
+    fn the_warning_mark_is_yellow_and_clear_of_the_model_faces() {
+        let hue = |c: Color32| {
+            let [r, g, b] = [c.r(), c.g(), c.b()].map(|v| f64::from(v) / 255.0);
+            let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+            if max - min < 1e-9 {
+                return 0.0;
+            }
+            let h = if max == r {
+                60.0 * ((g - b) / (max - min))
+            } else if max == g {
+                60.0 * ((b - r) / (max - min) + 2.0)
+            } else {
+                60.0 * ((r - g) / (max - min) + 4.0)
+            };
+            h.rem_euclid(360.0)
+        };
+        for dark in [false, true] {
+            for mode in ColorVision::ALL {
+                let t = Tokens::themed(dark, mode);
+                let (mark, face, rim) = (t.warning_mark, t.body, t.body_edge);
+                assert_ne!(mark, t.warning, "{dark} {mode:?}: the mark is its own colour");
+                if mode != ColorVision::Tritan || dark {
+                    let h = hue(mark);
+                    assert!((45.0..=60.0).contains(&h), "{dark} {mode:?}: hue {h:.1} is yellow");
+                    assert!(h > hue(t.warning) + 5.0, "{dark} {mode:?}: the mark ({h:.1}) is yellower than the warning amber");
+                }
+                let alone = contrast_ratio(mark, face);
+                let rimmed = contrast_ratio(mark, rim).min(contrast_ratio(rim, face));
+                assert!(alone >= 3.0 || rimmed >= 3.0, "{dark} {mode:?}: mark on face {alone:.2}, with its rim {rimmed:.2}");
+            }
+        }
+    }
 
     /// A surface's isoparms show on its faces less than its edges do, and stay visible against the
     /// view's background (seen at the sheet's silhouette), on both bases.

@@ -2345,9 +2345,10 @@ impl Body {
     /// # Errors
     /// As [`Body::exact_bounds`].
     pub fn conservative_bounds(&self) -> Result<(Aabb3, bool)> {
-        if !self.has_cached_bounds()
-            && let Some((b, exact)) = self.placed.as_deref().and_then(PlacedFrom::bounds)
-        {
+        if let Some(b) = self.bounds.lock().ok().and_then(|g| *g) {
+            return Ok((b, true));
+        }
+        if let Some((b, exact)) = self.placed.as_deref().and_then(PlacedFrom::bounds) {
             if exact {
                 *self.bounds.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(b);
             }

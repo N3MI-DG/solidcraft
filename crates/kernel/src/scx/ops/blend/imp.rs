@@ -274,7 +274,7 @@ fn run(body: &Body, what: &str, chamfer_scale: bool, asks: &[BlendAsk], opts: &B
     }
     // scx carries an asked edge a larger round swallows (PF2798, decision 18), and says so where
     // its own round then adds nothing (PF3045): that edge is removed, not rounded.
-    let removed = super::unhonoured(brep, what, &done.done.report.warnings);
+    let removed = super::unhonoured(brep, body, what, &done.done.report.warnings);
     let out = held_result(body, done.done.body, &done.done.changes)?;
     Ok((out, removed))
 }
@@ -456,7 +456,7 @@ pub(super) fn blend_cornered(
     if done.made.is_empty() {
         return Err(KernelError::Failed(format!("scx made no change: the {what} built no face")));
     }
-    super::unhonoured(brep, what, &done.done.report.warnings);
+    super::unhonoured(brep, body, what, &done.done.report.warnings);
     held_result(body, done.done.body, &done.done.changes)
 }
 
@@ -559,7 +559,7 @@ pub(super) fn blend_setback(body: &Body, edges: &[Vec3], sizes: &[f64], setbacks
         return Err(KernelError::Failed(format!("scx made no change: the {what} built no face")));
     }
     // A setback no corner reads builds the rest, with a notice (decision 29).
-    super::unhonoured(brep, what, &done.done.report.warnings);
+    super::unhonoured(brep, body, what, &done.done.report.warnings);
     held_result(body, done.done.body, &done.done.changes)
 }
 
@@ -677,7 +677,7 @@ pub(super) fn blend_setback_open(body: &Body, kind: Kind, edges: &[Vec3], sizes:
             e => KernelError::Failed(format!("scx refuses the {what}: {e:?}")),
         })
         .map_err(|e| crate::blend::with_continuation(e, next))?;
-    super::unhonoured(brep, what, &open.done.report.warnings);
+    super::unhonoured(brep, body, what, &open.done.report.warnings);
     let sheet = held_result(body, open.done.body, &open.done.changes)?;
     let holes = {
         let ids = sheet.scx_held()?.ids();
@@ -790,6 +790,203 @@ pub(super) fn variable_chain(body: &Body, edges: &[Vec3], start: Vec3, spline: &
         [e] => one_law(body, e, start, spline),
         _ => chain_law(body, &once, start, spline),
     }
+}
+
+/// An edge of a round along picked edges: the edge, its body index, its ends and a point
+/// halfway along it.
+#[derive(Clone, Copy)]
+struct AlongEdge {
+    id: EdgeId,
+    index: usize,
+    ends: [VertexId; 2],
+    mid: Vec3,
+}
+
+/// An edge in the order a law runs along a chain: the edge and the vertex it is entered at.
+#[derive(Clone, Copy)]
+struct Step {
+    edge: AlongEdge,
+    from: VertexId,
+    to: VertexId,
+}
+
+/// The edges of `edges` joined end to end with `seed`, `seed` first.
+fn joined(edges: &[AlongEdge], seed: usize, taken: &mut [bool]) -> Vec<AlongEdge> {
+    let mut out = Vec::new();
+    let mut stack = vec![seed];
+    while let Some(i) = stack.pop() {
+        match taken.get_mut(i) {
+            Some(t) if !*t => *t = true,
+            _ => continue,
+        }
+        let Some(e) = edges.get(i).copied() else { continue };
+        out.push(e);
+        for (j, f) in edges.iter().enumerate() {
+            if taken.get(j) == Some(&false) && f.ends.iter().any(|v| e.ends.contains(v)) {
+                stack.push(j);
+            }
+        }
+    }
+    out
+}
+
+/// The edges `group` (joined end to end) in order along them: from the end nearest `start` of
+/// an open chain, or round a closed loop from its vertex nearest `start`, running anticlockwise
+/// about +z (else +y, else +x) as the loop's area turns (decision 103), so neither the order of
+/// the picks nor the kernel's edge order sets the way round. None where the edges branch (a
+/// vertex of three or more of them).
+fn along_order(brep: &scx_brep::Brep, group: &[AlongEdge], start: Vec3) -> Option<Vec<Step>> {
+    let mut uses: Vec<(VertexId, usize)> = Vec::new();
+    for e in group {
+        for v in e.ends {
+            match uses.iter_mut().find(|(w, _)| *w == v) {
+                Some((_, n)) => *n += 1,
+                None => uses.push((v, 1)),
+            }
+        }
+    }
+    if uses.iter().any(|(_, n)| *n > 2) {
+        return None;
+    }
+    let point = |v: VertexId| brep.vertex(v).map(|x| v3(x.point()));
+    let far = |v: VertexId| point(v).map_or(f64::INFINITY, |p| dist(p, start));
+    let ends: Vec<VertexId> = uses.iter().filter(|(_, n)| *n == 1).map(|(v, _)| *v).collect();
+    let closed = ends.is_empty();
+    let candidates: Vec<VertexId> = if closed { uses.iter().map(|(v, _)| *v).collect() } else { ends };
+    let from = candidates.into_iter().min_by(|a, b| far(*a).total_cmp(&far(*b)))?;
+    let mut steps: Vec<Step> = Vec::with_capacity(group.len());
+    let mut at = from;
+    while let Some(e) = group.iter().find(|e| e.ends.contains(&at) && !steps.iter().any(|s| s.edge.id == e.id)) {
+        let to = if e.ends[0] == at { e.ends[1] } else { e.ends[0] };
+        steps.push(Step { edge: *e, from: at, to });
+        at = to;
+    }
+    if steps.len() != group.len() {
+        return None;
+    }
+    if closed {
+        // The loop's area vector (Newell, scx_num), through each vertex and each edge's middle.
+        let mut pts = Vec::with_capacity(2 * steps.len());
+        for s in &steps {
+            pts.push(brep.vertex(s.from)?.point());
+            pts.push(scx_num::vector3d::Point3::new(s.edge.mid.x, s.edge.mid.y, s.edge.mid.z));
+        }
+        let n = scx_num::polygon::vector_area(&pts);
+        let scale = n.x.abs().max(n.y.abs()).max(n.z.abs());
+        let lean = [n.z, n.y, n.x].into_iter().find(|c| c.abs() > scale * 1e-9).unwrap_or(0.0);
+        if lean < 0.0 {
+            steps.reverse();
+            for s in &mut steps {
+                std::mem::swap(&mut s.from, &mut s.to);
+            }
+        }
+    }
+    Some(steps)
+}
+
+/// The radius law `spline` along the edges `picks` select, in one blend (decision 103): each
+/// run of picked edges joined end to end takes the whole law over its length, from its end
+/// nearest `start` (a closed loop: from its vertex nearest `start`, round as [`along_order`]
+/// says, the law's end meeting its start there). Each edge's part is the law over its own span
+/// of the run, measured on the edges as picked, so where two edges meet both take the radius
+/// the law has at that point, and the order of the picks does not matter. Edges joined smoothly
+/// take their part in one ask, as a tangent chain does ([`chain_law`]); a run of one tangent
+/// chain is [`chain_law`]'s round. Picked edges that branch at a vertex each take the whole
+/// law from their end nearest `start`. The result, and whether an ask held more than one edge.
+pub(super) fn variable_along(body: &Body, picks: &[Vec3], start: Vec3, spline: &RadiusSpline) -> Result<(Body, bool)> {
+    body.require_brep("fillet")?;
+    if !start.is_finite() {
+        return Err(KernelError::Invalid("the start point must be finite".into()));
+    }
+    let picked = resolve(body, picks)?;
+    let next = crate::blend::unfinished_chain(body, picks, &picked.edges, &[])?;
+    let brep = body.scx()?;
+    let mut edges: Vec<AlongEdge> = Vec::with_capacity(picked.ids.len());
+    for (i, &id) in picked.ids.iter().enumerate() {
+        if edges.iter().any(|e| e.id == id) {
+            continue;
+        }
+        let ends = brep.edge(id).ok_or_else(|| KernelError::Failed("variable fillet: an edge is not in the body".into()))?.ends();
+        let index = picked.edges.get(i).copied().ok_or_else(|| KernelError::Failed("variable fillet: a pick took no edge".into()))?;
+        let mid = picked.points.get(i).map(|p| Vec3::new(p[0], p[1], p[2])).unwrap_or(start);
+        edges.push(AlongEdge { id, index, ends, mid });
+    }
+    let mut taken = vec![false; edges.len()];
+    let mut asks: Vec<BlendAsk> = Vec::new();
+    for seed in 0..edges.len() {
+        if taken.get(seed) != Some(&false) {
+            continue;
+        }
+        let group = joined(&edges, seed, &mut taken);
+        match along_order(brep, &group, start) {
+            Some(steps) => asks.extend(along_asks(body, brep, &steps, spline)?),
+            None => {
+                for e in &group {
+                    let law = law(body, e.id, start, spline)?;
+                    asks.push(BlendAsk { edges: vec![e.id], size: Size::law(law), section: Section::Circle });
+                }
+            }
+        }
+    }
+    let chained = asks.iter().any(|a| a.edges.len() > 1);
+    run(body, "variable fillet", false, &asks, &BlendOptions::default(), &[])
+        .map(|(out, _)| (out, chained))
+        .map_err(|err| crate::blend::with_continuation(err, next))
+}
+
+/// The asks of one run of edges in order (`steps`): the law `spline` over the run's length,
+/// each stretch of edges joined smoothly one ask with the law's part over its span.
+fn along_asks(body: &Body, brep: &scx_brep::Brep, steps: &[Step], spline: &RadiusSpline) -> Result<Vec<BlendAsk>> {
+    let mut lengths = Vec::with_capacity(steps.len());
+    for s in steps {
+        let edge = brep.edge(s.edge.id).ok_or_else(|| KernelError::Failed("variable fillet: an edge is not in the body".into()))?;
+        let acc = scx_mass::RelAccuracy::new(1e-12).map_err(|e| KernelError::Failed(format!("variable fillet: an edge's length: {e}")))?;
+        let length = crate::scx::with_cx(|cx| {
+            let mut budget = cx.budget();
+            scx_mass::edge_length(edge, acc, &mut budget, cx.stop)
+        })
+        .map_err(|e| KernelError::Failed(format!("variable fillet: an edge's length: {e}")))?
+        .value;
+        if !(length.is_finite() && length > 0.0) {
+            return Err(KernelError::Failed("variable fillet: an edge has no length".into()));
+        }
+        lengths.push(length);
+    }
+    let total: f64 = lengths.iter().sum();
+    // Stretches joined smoothly: an edge continues the one before when it is in that one's
+    // tangent chain.
+    let mut stretches: Vec<std::ops::Range<usize>> = Vec::new();
+    let mut first = 0;
+    for i in 1..=steps.len() {
+        let smooth = match (steps.get(i - 1), steps.get(i)) {
+            (Some(a), Some(b)) => crate::tangent_chain_edges(body, &[a.edge.mid])?.contains(&b.edge.index),
+            _ => false,
+        };
+        if !smooth {
+            stretches.push(first..i);
+            first = i;
+        }
+    }
+    let mut asks = Vec::with_capacity(stretches.len());
+    let mut at = 0.0;
+    for range in stretches {
+        let length: f64 = lengths.get(range.clone()).map_or(0.0, |l| l.iter().sum());
+        let a = if range.start == 0 { 0.0 } else { at / total };
+        let b = if range.end == steps.len() { 1.0 } else { ((at + length) / total).min(1.0) };
+        at += length;
+        let part = if (a, b) == (0.0, 1.0) {
+            spline.clone()
+        } else {
+            spline.slice(a, b).ok_or_else(|| KernelError::Failed("variable fillet: the law's part along an edge".into()))?
+        };
+        let run = steps.get(range).unwrap_or_default();
+        let Some(head) = run.first() else { continue };
+        let values: Vec<Length> = part.radii.iter().map(|&r| Length::from_mm(r)).collect();
+        let law = EdgeLaw::bspline(Measure::Radius, LawRound::RollingBall, part.degree, &part.knots, &values, head.from)
+            .map_err(|e| KernelError::Invalid(format!("variable fillet: the radius law: {e}")))?;
+        asks.push(BlendAsk { edges: run.iter().map(|s| s.edge.id).collect(), size: Size::law(law), section: Section::Circle });
+    }
+    Ok(asks)
 }
 
 /// One radius law along the tangent chain `edges`, from its end nearest `start` to the

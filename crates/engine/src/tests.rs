@@ -14488,6 +14488,37 @@ fn variable_fillet_runs_its_radius_along_a_rounded_corner_chain() {
 }
 
 #[test]
+fn a_variable_fillet_round_a_pocket_loop_runs_one_law_whatever_the_pick_order() {
+    // Decision 103 (user case 40, APP-5): a variable round on the four floor edges of a 50 x 50
+    // pocket, 4 at the start corner, 6 half way round, 4: one law round the loop, each edge the
+    // law over its own 50 mm of the loop's 200 (kernel tests check the corners meet at 4, 5, 6,
+    // 5). The picks in any order make the same part; rounded one edge after another over the
+    // edges as the rounds before had cut them back (before decision 103), the order mattered.
+    let round = |picks: &[[f64; 3]]| {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"corner": [-40, -40, -8], "length": 80, "width": 80, "height": 16, "body_name": "B"}));
+        run(&mut s, "solid.box", json!({"corner": [-25, -25, -2], "length": 50, "width": 50, "height": 10, "operation": "cut", "targets": ["B"]}));
+        let out = run(
+            &mut s,
+            "solid.fillet",
+            json!({"edges": picks, "radius": 4, "type": "variable", "radius2": 4, "start": [25, 25, -2], "mid": [[0.5, 6]], "tangent_chain": true}),
+        );
+        let warning = out["feature"].as_u64().and_then(|id| s.model.result(id)).and_then(|r| r.warning.clone());
+        assert_eq!(warning, None);
+        volume(&mut s)
+    };
+    let [a, b, c, d] = [[0.0, 25.0, -2.0], [-25.0, 0.0, -2.0], [0.0, -25.0, -2.0], [25.0, 0.0, -2.0]];
+    let first = round(&[a, b, c, d]);
+    for picks in [[d, c, b, a], [c, a, d, b]] {
+        let v = round(&picks);
+        assert!(rel(v, first) < 1e-12, "{picks:?}: {v} vs {first}");
+    }
+    // A concave round adds material: more than the constant 4 round (78062.183070, the mitred
+    // closed form in the kernel test), as the radius is 4 or more all round.
+    assert!(first > 78062.2, "{first}");
+}
+
+#[test]
 fn spline_fillet_takes_over_a_taper() {
     // A tapered fillet keeps each edge's radius spline; given back as a `spline` fillet it makes
     // the same part, and its control radii are then the user's to change.

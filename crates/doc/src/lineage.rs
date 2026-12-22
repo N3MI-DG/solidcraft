@@ -755,6 +755,19 @@ pub(crate) fn sphere_tool(body: Body) -> Traced {
     round_primitive_tool(body, &["side", "sphere"])
 }
 
+/// The torus's profile makes its `side`, as the sphere's does, and its second role marks the
+/// face as a torus's, so an older pick that numbered it among a result's faces can find that torus
+/// again (see [`ROUND_MARKERS`]).
+pub(crate) fn torus_tool(body: Body) -> Traced {
+    round_primitive_tool(body, &["side", "torus"])
+}
+
+/// The second roles of the primitives whose curved face was numbered among a result's faces
+/// (`F3:face:20`) before it had a role: a sphere's and a torus's. Each such primitive is one face
+/// (the pin's sphere and torus are, and scx's are), so a numbered name of one stands for that
+/// face's `side`, found under the pick it was saved with.
+pub(crate) const ROUND_MARKERS: [&str; 2] = ["sphere", "torus"];
+
 fn round_primitive_tool(body: Body, profile_roles: &[&str]) -> Traced {
     let roles = body.history().filter(|h| h.operands == 0).map(|h| {
         h.faces

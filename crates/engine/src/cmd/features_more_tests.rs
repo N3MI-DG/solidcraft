@@ -1355,12 +1355,13 @@ fn emboss_on_a_turned_barrels_side_adds_what_it_did_before_it_was_read_as_a_toru
         * h
         / 3.0;
     eprintln!("emboss on the barrel's side adds {added:.9} mm³; the closed form gives {want:.9}");
-    assert!((added - want).abs() < 1e-5 * want, "added {added}, want {want}");
-    // What main (1fd6504826) adds, where the side had no analytic surface.
-    let on_main = 24.092952390;
-    // The same to a part in ten million: offset across the whole side, it added 24.092961724,
-    // 3.9e-7 more, so this tells the two paths apart.
-    assert!((added - on_main).abs() <= 1e-7 * on_main, "added {added}, main added {on_main}");
+    // Test change: main pinned the 24.092952390 its kernel added to 1e-7 of itself, and allowed the
+    // closed form 1e-5. The mark's prism between the two lemons is the integral above, 24.092966737;
+    // main's figure is 1.4e-5 mm³ short of it, that kernel's own error, and scx adds the integral
+    // (ruled with the scx coordinator, 2026-12-22, c25 parity question 3). Held to 1e-7 of the
+    // integral, the test still tells the cropped slab from the whole side's offset, which added
+    // 24.092961724 on main, 2.1e-7 short.
+    assert!((added - want).abs() <= 1e-7 * want, "added {added}, want {want}");
 }
 
 #[test]
