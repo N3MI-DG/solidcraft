@@ -75,6 +75,7 @@ crates/engine/src/cmd/file.rs::saving_a_failed_feature_reports_missing_cache_wit
 crates/engine/src/cmd/file.rs::step_export_proves_the_bodies_only_with_certify_geometry_on D8+D35 this read "scx proves every face it builds", from a stub that marked no face
 crates/engine/src/cmd/fillet_connected_rounds_tests.rs::wall D39 this was a 30 x 2 x 10 wall whose two top edges' rounds past 1 mm were refused
 crates/engine/src/cmd/forms_prototype.rs::a_finished_open_box_thickens_into_a_closed_wall D43+PF3141 the four rim walls lie in the rim's plane and meet edge to edge, so they fold into one planar ring face...
+crates/engine/src/cmd/forms_prototype/extrude.rs::form_extrude_keeps_a_corner_that_lies_inside_one_cad_edge unknown scx's STEP writes a whole number as `30.`, where main looked for `30.0`
 crates/engine/src/cmd/frame_tests.rs::a_post_square_on_an_earlier_i_beams_flange_keeps_its_faces_names unknown main named the flange's top (z 50) by solidcore's face number for it, 12
 crates/engine/src/cmd/frame_tests.rs::a_tube_square_to_an_earlier_i_beam_is_fitted_flat_on_its_web_as_before unknown main named the web face (y 2.25) by solidcore's face number for it, 8
 crates/engine/src/cmd/frame_tests.rs::assert_box_tube_fit_as_on_main unknown main named the box tube's near side (y 12.5) by solidcore's face number for it, 4
@@ -211,6 +212,7 @@ crates/kernel/src/issue_32240_tests.rs::blended D99+PF5783 a chamfer's foot on a
 crates/kernel/src/loft_rails_tests.rs::sections_alike_within_a_millionth_share_their_knots_and_build PF4876 the outcome, not the count of knot lines (an internal of how the joint is held)
 crates/kernel/src/modify_history_tests.rs::a_closed_shell_of_crossing_bosses_says_their_insets_part D53+PF4420 this read TopologyChanges, scx's general refusal
 crates/kernel/src/modify_history_tests.rs::a_fold_names_its_room_as_the_largest_wall_and_tries_no_thinner_wall PF5384+PF5742 this test (PF5384) expected no largest wall for a fold and the hint to try thinner walls under its limit
+crates/kernel/src/modify_history_tests.rs::a_shell_of_an_l_past_half_its_legs_width_names_the_room PF6299 scx certifies the room it refused as NoSolid before
 crates/kernel/src/nets.rs::edit_refusals_and_edge_kinds_have_their_own_codes D98 a refusal named face index 4 as "face 4"
 crates/kernel/src/record_tests.rs::clockwise_loops_and_a_circle_of_arcs_keep_their_numbers unknown back to the pin's expectation
 crates/kernel/src/scx/ops/blend/refusal.rs::a_kept_edge_that_does_not_finish_is_a_refusal D48+D56+PF3892 scx writes this refusal's row "(row PF3892)" into its message

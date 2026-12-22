@@ -349,8 +349,10 @@ mod tests {
         // The same body with the control (30, 12) at (34, 6): the edge arrives at (25, 6) along
         // (-9, 0) and leaves along (-5, -6), a corner of 50.2 degrees inside it.
         let step = std::fs::read_to_string(path("smooth.step")).unwrap();
-        assert_eq!([step.matches("(30.0,12.0,5.0)").count(), step.matches("(30.0,12.0,0.0)").count()], [1, 1]);
-        std::fs::write(path("kinked.step"), step.replace("(30.0,12.0,5.0)", "(34.0,6.0,5.0)").replace("(30.0,12.0,0.0)", "(34.0,6.0,0.0)")).unwrap();
+        // Test change: scx's STEP writes a whole number as `30.`, where main looked for `30.0`: the
+        // same real in ISO 10303-21. The points looked for and moved are main's.
+        assert_eq!([step.matches("(30.,12.,5.)").count(), step.matches("(30.,12.,0.)").count()], [1, 1], "{step}");
+        std::fs::write(path("kinked.step"), step.replace("(30.,12.,5.)", "(34.,6.,5.)").replace("(30.,12.,0.)", "(34.,6.,0.)")).unwrap();
         for (file, corners) in [("smooth.step", 4), ("kinked.step", 5)] {
             let mut s = Session::default();
             s.execute("file.insert_step", &json!({"path":path(file)})).unwrap();
