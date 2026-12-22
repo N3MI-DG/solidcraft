@@ -4872,8 +4872,8 @@ fn a_pick_on_a_face_of_a_feature_whose_sketch_was_deleted_asks_to_reselect() {
 /// at y = 30. Each later feature keeps one pick on the block, so a lost pick leaves it more to
 /// build and the editor's list of lost picks (#26245) has one entry. C's picked edge lies between
 /// B's round and the lug's side at y = 10, so its name (`F4:side:l3|F5:blend(…)`) holds faces of
-/// both A and B: when both failed, the earliest maker it holds, A, is named (the one whose build
-/// the user mends; B is found again once A builds).
+/// both A and B: when both failed, the maker of lowest id it holds, A, is named (maker id order,
+/// here also the timeline's: the one whose build the user mends; B is found again once A builds).
 fn lug_chain() -> (Session, [u64; 3], [String; 2]) {
     let mut s = Session::default();
     run(&mut s, "parameters.add", json!({"name": "lug", "expression": "10 mm"}));
@@ -4952,6 +4952,61 @@ fn chain_three_ways(s: &mut Session, ids: [u64; 3], picks: &[String; 2], own_bui
     assert!(kept.records["features"][at(ids[0])].get("state").is_none(), "A, saved without the bit, is evaluated again");
     let taken = solidcraft_doc::Model::adopt(&s.doc, &kept).expect("taken");
     chain_says(s, &taken, ids, picks, own_build);
+    chain_taken_whole(s, &saved, ids, picks, own_build);
+}
+
+/// [`chain_three_ways`]'s saved model taken whole, as opening a design and another build's model
+/// take it (the D100 review of 7427c768eb): never through [`solidcraft_doc::SavedModel::up_to_first_changed`].
+/// With the bit, each failure is taken as saved and nothing is evaluated. Without it (a build
+/// before decision 100: no failure has it) or with it malformed, the failures are evaluated again
+/// rather than read as not lost, and stay right after an edit, a save and opening that again.
+fn chain_taken_whole(s: &Session, saved: &solidcraft_doc::SavedModel, ids: [u64; 3], picks: &[String; 2], own_build: bool) {
+    let taken = solidcraft_doc::Model::adopt(&s.doc, saved).expect("taken");
+    chain_says(s, &taken, ids, picks, own_build);
+    assert_eq!(taken.last_recomputed, 0, "each failure is taken with its bit, explicit false or true");
+    let whole = solidcraft_doc::Model::adopt_whole(&s.doc, saved).expect("taken whole");
+    chain_says(s, &whole, ids, picks, own_build);
+    let failures = saved.records["features"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.get("error").is_some())
+        .map(|(i, _)| i)
+        .collect::<Vec<_>>();
+    assert!(failures.len() >= 3, "A, B and C are kept as failures");
+    for bit in [None, Some(json!("yes"))] {
+        let mut old = solidcraft_doc::SavedModel { records: saved.records.clone(), bodies: saved.bodies.clone() };
+        for &i in &failures {
+            let record = old.records["features"][i].as_object_mut().unwrap();
+            match &bit {
+                None => record.remove("inputs_lost"),
+                Some(v) => record.insert("inputs_lost".into(), v.clone()),
+            };
+        }
+        let taken = solidcraft_doc::Model::adopt(&s.doc, &old).expect("taken");
+        chain_says(s, &taken, ids, picks, own_build);
+        assert!(taken.last_recomputed >= 3, "the failures are evaluated again ({bit:?}): {}", taken.last_recomputed);
+        assert!(solidcraft_doc::Model::adopt_whole(&s.doc, &old).is_err(), "never taken whole with a cause not known ({bit:?})");
+        let doc = (*s.doc).clone();
+        let validation = s.model.validation();
+        let opened = [
+            Session::opened(doc.clone(), Some(&old)),
+            Session::opened_from_another_build(doc, &old, validation).unwrap_or_else(|_| panic!("another build's model is taken ({bit:?})")),
+        ];
+        for mut o in opened {
+            chain_says(&o, &o.model, ids, picks, own_build);
+            run(&mut o, "parameters.add", json!({"name": "spare", "expression": "5 mm"}));
+            chain_says(&o, &o.model, ids, picks, own_build);
+            let again = o.model.saved(&o.doc).expect("saved again");
+            for &i in &failures {
+                assert_eq!(again.records["features"][i]["inputs_lost"], json!(!own_build), "{}", again.records["features"][i]);
+            }
+            let reopened = Session::opened((*o.doc).clone(), Some(&again));
+            chain_says(&reopened, &reopened.model, ids, picks, own_build);
+            assert_eq!(reopened.model.last_recomputed, 0, "saved again with the bit, so taken as it is");
+        }
+    }
 }
 
 #[test]

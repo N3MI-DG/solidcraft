@@ -18233,8 +18233,10 @@ fn edge_maker_ids(name: &str) -> Vec<u64> {
 /// because an upstream edit took its inputs away ([`FeatureResult::inputs_lost`], read from the
 /// kind of its error by [`DocError::lost_its_inputs`]) leaves main's "reselect it" as it is,
 /// and the editor lists the picks it lost so they can be dropped (#26245). Of the failed makers
-/// the name holds, the earliest made ([`edge_maker_ids`] in order) is named: the one whose build
-/// the user mends, a later one being found again once it builds. Features are read in timeline order, so a maker that says this
+/// the name holds, the one of lowest id is named ([`edge_maker_ids`] in order: maker id order,
+/// which is the order they were made in but not the timeline's once `timeline.reorder` moved one;
+/// usually the one whose build the user mends, a later one being found again once it builds).
+/// Features are read in timeline order, so a maker that says this
 /// itself (its own maker failed to build) counts as failed in its build. Only the words change:
 /// the feature still fails, and nothing it keyed or cached reads them.
 fn name_failed_makers(out: &mut [FeatureResult]) {

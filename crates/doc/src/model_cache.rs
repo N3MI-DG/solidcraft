@@ -2172,13 +2172,16 @@ impl Model {
         // its state (left out by a thinned file, or a failure saved without it) is a feature left
         // unkept below, which drops this cache: then none is filled, the results being cached
         // after the evaluation (or not at all when the final state alone is taken).
-        let any_unkept =
-            features.iter().any(|r| r.get("state").is_none() || (r.get("errored").and_then(Json::as_bool) == Some(true) && r.get("error").is_none()));
+        let any_unkept = features.iter().any(|r| {
+            r.get("state").is_none() || (r.get("errored").and_then(Json::as_bool) == Some(true) && r.get("error").is_none()) || cause_unknown(r)
+        });
         let mut pass1_cache = (!any_unkept).then(EvalCache::default);
         let feature_components = super::FeatureComponents::new(doc);
         let component_digests = super::ComponentDigests::of(doc);
         let mut pass1_component_keys = HashMap::new();
         let mut any_errored = false;
+        // Decision 100: a kept failure whose cause is unknown, and every kept failure after it.
+        let mut causes_unknown = false;
         let mut skipped_matches_doc = true;
         for (i, (f, r)) in doc.features.iter().zip(features).enumerate() {
             if let Some(s) = stepper.as_mut() {
@@ -2217,8 +2220,14 @@ impl Model {
                 Some(v) => Some(serde_json::from_value::<kernel::ErrorCode>(v.clone()).map_err(|_| bad("saved model: error code"))?),
                 None => None,
             };
-            // Its error without its state, or its state without its error: evaluated again.
-            let failed = errored && error.is_some() && state.is_some();
+            // Its error without its state, or its state without its error: evaluated again. So is
+            // a failure kept without decision 100's bit (`inputs_lost`, saved before it or
+            // malformed), whichever way the model is taken: whether it failed in its own build or
+            // lost its inputs is not known, and the picks on its faces, its own and those of every
+            // failure after it, are worded by that. Never read as not lost: the next save would
+            // write that guess. An explicit bit, either way, is taken as saved.
+            causes_unknown |= errored && cause_unknown(r);
+            let failed = errored && error.is_some() && state.is_some() && !causes_unknown;
             if errored && !failed {
                 state = None;
             }
@@ -2273,7 +2282,7 @@ impl Model {
                 name: f.name.clone(),
                 error: error.filter(|_| failed),
                 error_code: error_code.filter(|_| failed),
-                inputs_lost: failed && r.get("inputs_lost").and_then(serde_json::Value::as_bool).unwrap_or(false),
+                inputs_lost: failed && r.get("inputs_lost").and_then(Json::as_bool) == Some(true),
                 location: None,
                 internal: false,
                 warning: r.get("warning").map(|w| text(Some(w))).transpose()?,
@@ -2703,8 +2712,13 @@ fn saved_results(r: &Json, required: Option<kernel::result_versions::Family>) ->
     // A failure kept without the decision 100 bit (saved before it): whether it failed in its own
     // build or lost its inputs is not known, and the picks on its faces are worded by that, so
     // it is evaluated again rather than taken.
-    let unknown_cause = r.get("error").is_some() && !r.get("inputs_lost").is_some_and(Json::is_boolean);
-    (!lacks_required_family(r, required) && !unknown_cause).then_some(used)
+    (!lacks_required_family(r, required) && !cause_unknown(r)).then_some(used)
+}
+
+/// A failure kept without a well-formed decision 100 bit (`inputs_lost`): one saved before the
+/// bit, or malformed. Not known as either cause, so never taken as one.
+fn cause_unknown(r: &Json) -> bool {
+    r.get("error").is_some() && !r.get("inputs_lost").is_some_and(Json::is_boolean)
 }
 
 /// [`lost_records`] read back.
