@@ -880,3 +880,12 @@ Each entry says:
 - **Decided:** the port coordinator, 2026-12-22.
 - **Tests:** engine `cmd::unreadable_body_tests` (a record put to version 65000); cli `tests::an_unreadable_body_of_an_import_is_named_on_stderr`; ui-egui `i18n::tests::an_unreadable_saved_body_translates_with_its_name_and_reason_as_given`.
 - **Status:** branch `r39`.
+
+### 113. A DXF ARC from an angle to itself is left out of a 3D import, by name (scx PF5077)
+- **Now:** an ARC whose two angles are written the same (within 1e-9 degrees) draws nothing, and the import's reply says how many there were on the layers it read. An ARC over a whole turn, 0 to 360 say, is a circle as before.
+- **Before (main c23c67e536):** both came in as two half arcs, a circle.
+- **Why:** the two angles say where the arc starts and ends, so equal ones leave it no length. AutoCAD draws nothing for one. The note tells the user which kind of entity went missing, in a drawing whose writer meant a circle.
+- **Cost:** a drawing written with equal angles for a circle loses that circle, where main showed it.
+- **Decided:** Brett, 2026-12-22 (the scx port's decision D101): skip and report.
+- **Tests:** engine `cmd::sketch_import::tests::arcs_land_on_their_centre_radius_and_plane` (Test change); io `dxf3d::tests::an_arc_of_no_length_is_left_out_and_counted_and_a_whole_turn_is_a_circle`, `notes_of_arcs_go_with_their_layer`.
+- **Status:** branch `scx/PF5077-dxf-on-scx`.

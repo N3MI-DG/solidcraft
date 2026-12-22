@@ -4,11 +4,11 @@
 //! 3D vertices and LWPOLYLINE at an elevation. Only the ENTITIES section is read; block
 //! contents are not expanded.
 
-use solidcraft_kernel::dxf::wire::{self, NoArc, ObjectFrame, Placement};
+use solidcraft_kernel::dxf::wire::{self, ObjectFrame, Placement};
 use solidcraft_values::Vec3;
 
 use crate::sketch2d::MAX_ENTITIES as MAX_ENTITIES_3D;
-use crate::{IoError, Result};
+use crate::{ArcNotes, IoError, Result};
 
 /// One 3D entity, in millimetres (the file's `$INSUNITS` applied).
 #[derive(Clone, Debug, PartialEq)]
@@ -34,14 +34,38 @@ pub struct Drawing3 {
     /// The entities left out: their DXF type names (`SPLINE`, `INSERT`, ...) with how many of each,
     /// sorted by name.
     pub skipped: Vec<(String, usize)>,
-    /// ARCs left out for having no length: their two angles are the same.
-    pub arcs_without_length: usize,
-    /// ARCs whose ends all but meet, read as whole circles.
-    pub arcs_closed: usize,
-    /// The widest gap (mm, at the scale asked for) among those.
-    pub widest_gap: f64,
-    /// ARCs whose ends a sketch cannot tell apart, so far from the origin.
-    pub arcs_ends_lost: usize,
+    /// The ARCs left out or changed, by layer, in order of first use.
+    pub arcs: Vec<(String, ArcNotes)>,
+}
+
+impl Drawing3 {
+    /// The layers it has something on: an entity, or an ARC with something to say of it.
+    #[must_use]
+    pub fn layers(&self) -> Vec<String> {
+        let mut out = layers_3d(&self.entities);
+        for (layer, notes) in &self.arcs {
+            if *notes != ArcNotes::default() && !out.contains(layer) {
+                out.push(layer.clone());
+            }
+        }
+        out
+    }
+
+    /// Keeps the entities, and the notes of ARCs, on these layers only.
+    pub fn keep_layers(&mut self, layers: &[String]) {
+        self.entities.retain(|e| layers.contains(&e.layer));
+        self.arcs.retain(|(layer, _)| layers.contains(layer));
+    }
+
+    /// The notes of its ARCs, all layers together.
+    #[must_use]
+    pub fn arc_notes(&self) -> ArcNotes {
+        let mut all = ArcNotes::default();
+        for (_, notes) in &self.arcs {
+            all.add(notes, 1);
+        }
+        all
+    }
 }
 
 /// The 3D wire geometry of an ASCII DXF: the points and polylines of its ENTITIES section with
@@ -57,7 +81,7 @@ pub fn read_dxf_3d_at(text: &str, scale: f64) -> Result<Drawing3> {
     let groups = groups(text);
     // Millimetres, as the 2D reader gives them: `$INSUNITS` says what the file's unit is.
     let k = crate::dxf::units_scale(&groups);
-    let mut arcs = Drawing3::default();
+    let mut arcs: Vec<(String, ArcNotes)> = Vec::new();
     let mut skipped: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     let mut at = 0;
     // Skip to the ENTITIES section.
@@ -71,7 +95,7 @@ pub fn read_dxf_3d_at(text: &str, scale: f64) -> Result<Drawing3> {
         at += 1;
     }
     if !found {
-        return Ok(arcs);
+        return Ok(Drawing3::default());
     }
     let mut out: Vec<Entity3> = Vec::new();
     let push = |out: &mut Vec<Entity3>, g: Entity3| -> Result<()> {
@@ -114,21 +138,15 @@ pub fn read_dxf_3d_at(text: &str, scale: f64) -> Result<Drawing3> {
                 let (c, r) = (Vec3::new(num(body, 10), num(body, 20), num(body, 30)), num(body, 40));
                 let frame = ObjectFrame::new(extrusion_of(body));
                 let pieces = if name == "ARC" {
-                    match frame.arc(c, r, [num(body, 50), num(body, 51)], k * scale) {
-                        Ok(arc) => {
-                            if let Some(gap) = arc.closed_gap {
-                                arcs.arcs_closed += 1;
-                                arcs.widest_gap = arcs.widest_gap.max(gap);
-                            }
-                            arcs.arcs_ends_lost += usize::from(arc.ends_lost);
-                            arc.pieces
-                        }
-                        Err(NoArc::Degenerate) => {
-                            arcs.arcs_without_length += 1;
-                            Vec::new()
-                        }
-                        Err(NoArc::BadValue) => Vec::new(),
+                    let arc = frame.arc(c, r, [num(body, 50), num(body, 51)], k * scale);
+                    let of_layer = arcs.iter().position(|(name, _)| *name == layer).unwrap_or_else(|| {
+                        arcs.push((layer.clone(), ArcNotes::default()));
+                        arcs.len() - 1
+                    });
+                    if let Some((_, notes)) = arcs.get_mut(of_layer) {
+                        notes.count(&arc);
                     }
+                    arc.map_or_else(|_| Vec::new(), |arc| arc.pieces)
                 } else {
                     frame.circle(c, r).map_or_else(Vec::new, |halves| halves.to_vec())
                 };
@@ -213,7 +231,7 @@ pub fn read_dxf_3d_at(text: &str, scale: f64) -> Result<Drawing3> {
             *p = *p * k;
         }
     }
-    Ok(Drawing3 { entities: out, skipped: skipped.into_iter().collect(), ..arcs })
+    Ok(Drawing3 { entities: out, skipped: skipped.into_iter().collect(), arcs })
 }
 
 /// An entity's extrusion direction (groups 210, 220, 230), (0, 0, 1) when it has none.
@@ -500,10 +518,10 @@ mod tests {
     fn an_arc_of_no_length_is_left_out_and_counted_and_a_whole_turn_is_a_circle() {
         let arc = |from: &str, to: &str| format!("0\nARC\n10\n0\n20\n0\n40\n3\n50\n{from}\n51\n{to}\n");
         let read = read_dxf_3d_at(&dxf(&arc("40", "40")), 1.0).unwrap();
-        assert_eq!((read.entities.len(), read.arcs_without_length), (0, 1));
+        assert_eq!((read.entities.len(), read.arc_notes().without_length), (0, 1));
         for (from, to) in [("0", "360"), ("360", "0"), ("30", "390"), ("0", "720")] {
             let read = read_dxf_3d_at(&dxf(&arc(from, to)), 1.0).unwrap();
-            assert_eq!((read.entities.len(), read.arcs_without_length, read.arcs_closed), (2, 0, 0), "{from} {to}");
+            assert_eq!((read.entities.len(), read.arc_notes().without_length, read.arc_notes().closed), (2, 0, 0), "{from} {to}");
             assert_eq!(points_of(&read.entities[0].geom)[2], points_of(&read.entities[1].geom)[0]);
             assert_eq!(points_of(&read.entities[1].geom)[2], points_of(&read.entities[0].geom)[0]);
         }
@@ -515,15 +533,27 @@ mod tests {
     fn a_nearly_whole_arc_is_closed_by_its_gap_in_the_sketch() {
         let text = dxf("0\nARC\n10\n0\n20\n0\n40\n100\n50\n0\n51\n359.9999\n");
         let read = read_dxf_3d_at(&text, 1.0).unwrap();
-        assert_eq!((read.entities.len(), read.arcs_closed), (2, 1));
-        assert!((read.widest_gap - 1.745_329e-4).abs() < 1e-9, "{}", read.widest_gap);
+        assert_eq!((read.entities.len(), read.arc_notes().closed), (2, 1));
+        assert!((read.arc_notes().widest_gap - 1.745_329e-4).abs() < 1e-9, "{}", read.arc_notes().widest_gap);
         let ends = |d: &Drawing3| (points_of(&d.entities[0].geom)[0], points_of(&d.entities.last().unwrap().geom)[2]);
         let (a, b) = ends(&read);
         assert_eq!(a, b);
         let read = read_dxf_3d_at(&text, 10.0).unwrap();
-        assert_eq!((read.arcs_closed, read.widest_gap), (0, 0.0));
+        assert_eq!((read.arc_notes().closed, read.arc_notes().widest_gap), (0, 0.0));
         let (a, b) = ends(&read);
         assert!(((a.1 - b.1).abs() - 1.745_329e-4).abs() < 1e-9, "{a:?} {b:?}");
+    }
+
+    #[test]
+    fn notes_of_arcs_go_with_their_layer() {
+        let arc = |layer: &str, to: &str| format!("0\nARC\n8\n{layer}\n10\n0\n20\n0\n40\n3\n50\n40\n51\n{to}\n");
+        let text = dxf(&[arc("A", "40"), arc("B", "90"), arc("C", "40"), arc("C", "40")].concat());
+        let mut read = read_dxf_3d_at(&text, 1.0).unwrap();
+        assert_eq!((read.layers(), read.arc_notes().without_length), (vec!["B".to_string(), "A".into(), "C".into()], 3));
+        read.keep_layers(&["A".into(), "B".into()]);
+        assert_eq!((read.entities.len(), read.arc_notes().without_length), (1, 1));
+        read.keep_layers(&["B".into()]);
+        assert_eq!((read.entities.len(), read.arc_notes()), (1, ArcNotes::default()));
     }
 
     #[test]

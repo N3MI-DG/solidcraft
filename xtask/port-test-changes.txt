@@ -89,6 +89,7 @@ crates/engine/src/cmd/sheet_dxf_tests.rs::byte_regressions D42 these 54 outputs 
 crates/engine/src/cmd/sketch_canvas.rs::a_canvas_on_a_piece_a_join_splits_off_follows_the_body_rename PF2957 the piece was split off by shrinking the cylinder to d = 40, where it touched the slab along a line alone...
 crates/engine/src/cmd/sketch_canvas.rs::a_canvas_on_a_split_off_piece_stays_on_it_through_a_body_rename D34 the piece split off kept its name (Plate (1)) and only the canvas on the renamed body changed
 crates/engine/src/cmd/sketch_canvas.rs::canvases_on_a_primitive_face_stay_when_the_body_changes_beside_it unknown 6, not solidcore's 7
+crates/engine/src/cmd/sketch_import.rs::arcs_land_on_their_centre_radius_and_plane D113 an ARC from an angle to itself has no length and is left out by name, where main read a circle
 crates/engine/src/cmd/sketch_project_tests.rs::a_design_saved_with_two_projected_coil_rims_keeps_its_picked_profiles D39+D65+PF4809 the rims kept their ids by keeping the knots they were saved with, which the pin's kernel read on its coil...
 crates/engine/src/cmd/sketch_project_tests.rs::a_filleted_open_spline_edges_rim_is_the_profiles_offset_as_one_compact_spline unknown main also counted the rim's control points in the body's record (under half the traced build's 193)
 crates/engine/src/cmd/sketch_project_tests.rs::a_saved_offset_of_a_shelled_major_arc_reopens_with_its_sources PF4602 the test asserted the kind (a spline at through = 55 when saved as one, else an arc)

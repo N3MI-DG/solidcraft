@@ -575,7 +575,7 @@ fn insert(s: &mut Session, p: &Value, cmd: &str, svg: bool) -> Result<Value> {
         let read = |scale: f64| -> Result<solidcraft_io::Drawing3> {
             let mut drawing = solidcraft_io::read_dxf_3d_at(&text, scale).map_err(|e| drawing_error(p, false, e.to_string()))?;
             if let Some(names) = layer_names(p, cmd)? {
-                let have = solidcraft_io::layers_3d(&drawing.entities);
+                let have = drawing.layers();
                 let mut keep = Vec::new();
                 for n in &names {
                     match have.iter().find(|h| h.eq_ignore_ascii_case(n)) {
@@ -583,7 +583,7 @@ fn insert(s: &mut Session, p: &Value, cmd: &str, svg: bool) -> Result<Value> {
                         None => return Err(bad(cmd, format!("the drawing has no layer {n:?}; its layers are: {}", have.join(", ")))),
                     }
                 }
-                drawing.entities.retain(|g| keep.contains(&g.layer));
+                drawing.keep_layers(&keep);
             }
             Ok(drawing)
         };
@@ -616,7 +616,8 @@ fn insert(s: &mut Session, p: &Value, cmd: &str, svg: bool) -> Result<Value> {
         if k != 1.0 {
             drawing = read(k)?;
         }
-        let solidcraft_io::Drawing3 { entities: mut geom3, skipped, arcs_without_length, arcs_closed, widest_gap, arcs_ends_lost } = drawing;
+        let arcs = drawing.arc_notes();
+        let solidcraft_io::Drawing3 { entities: mut geom3, skipped, .. } = drawing;
         solidcraft_io::place_entities(&mut geom3, pivot, k, angle, [off.x, off.y]).map_err(|e| bad(cmd, e.to_string()))?;
         let flatten = num_any(p, "flatten").filter(|t| t.is_finite() && *t > 0.0).unwrap_or(0.0);
         let (flattened, left) = solidcraft_io::flatten_closed_loops(&mut geom3, flatten);
@@ -631,17 +632,7 @@ fn insert(s: &mut Session, p: &Value, cmd: &str, svg: bool) -> Result<Value> {
             };
             notes.push(format!("{list} entities are not read in 3D (only lines, polylines and points are)"));
         }
-        if arcs_without_length > 0 {
-            notes.push(format!("{arcs_without_length} ARC entities have no length (they start and end at the same angle) and were left out"));
-        }
-        if arcs_closed > 0 {
-            notes.push(format!(
-                "{arcs_closed} ARC entities whose ends all but meet came in as whole circles; the widest gap closed is {widest_gap:.1e} mm"
-            ));
-        }
-        if arcs_ends_lost > 0 {
-            notes.push(format!("{arcs_ends_lost} ARC entities lie so far from the origin that a sketch cannot tell their two ends apart"));
-        }
+        notes.extend(arcs.warnings());
         if flattened + left > 0 {
             notes.push(format!(
                 "{flattened} closed loops were snapped onto their best-fit plane (within {flatten} mm); {left} deviate more or do not settle on a plane and stay as measured"
@@ -1610,15 +1601,22 @@ mod tests {
         near(arcs[0].start, [-15.0, 0.0, -2.0]);
         near(arcs[0].end, [-10.0, 5.0, -2.0]);
         assert!((arcs[0].radius - 5.0).abs() < 1e-9);
-        // An ARC that turns a full circle is two half arcs, not lost; one from an angle to itself has
-        // no length and is left out by name.
+        // An ARC that turns a full circle is two half arcs, not lost.
         let arcs = arcs_of("0\nARC\n10\n0\n20\n0\n30\n0\n40\n3\n50\n0\n51\n360\n");
         assert_eq!(arcs.len(), 2);
+        // Test change: main read an ARC from 40 to 40 degrees as two half arcs, a circle. Two equal angles
+        // are an arc of no length, left out by name, as AutoCAD does (Brett, scx D101, 2026-12-22;
+        // docs/scx-behaviour-decisions.md D113).
         let dxf = "0\nSECTION\n2\nENTITIES\n0\nLINE\n10\n0\n20\n0\n11\n1\n21\n0\n\
                    0\nARC\n10\n0\n20\n0\n30\n0\n40\n3\n50\n40\n51\n40\n0\nENDSEC\n0\nEOF\n";
         let r = Session::default().execute("sketch.insert_dxf", &json!({"text": dxf, "three_d": true})).unwrap();
         assert_eq!(r["curves"], 1, "{r}");
-        assert!(r["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("1 ARC entities have no length")), "{r}");
+        assert!(r["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("1 ARC entity has no length")), "{r}");
+        // Imported without the ARC's layer, the drawing says nothing of it.
+        let dxf = dxf.replace("0\nLINE\n", "0\nLINE\n8\nL\n");
+        let r = Session::default().execute("sketch.insert_dxf", &json!({"text": dxf, "three_d": true, "layers": ["L"]})).unwrap();
+        assert_eq!(r["curves"], 1, "{r}");
+        assert!(!r.to_string().contains("no length"), "{r}");
     }
 
     /// A file that imported as chords before still imports: a bulge so small the arc's radius is
