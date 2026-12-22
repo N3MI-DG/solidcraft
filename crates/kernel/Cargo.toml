@@ -37,6 +37,7 @@ scx-cadir = { workspace = true }
 scx-cadir-model = { workspace = true }
 scx-deform = { workspace = true }
 scx-drawing = { workspace = true }
+scx-dxf = { workspace = true }
 scx-forms = { workspace = true }
 scx-frames = { workspace = true }
 scx-hlr = { workspace = true }

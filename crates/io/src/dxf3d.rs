@@ -4,6 +4,7 @@
 //! 3D vertices and LWPOLYLINE at an elevation. Only the ENTITIES section is read; block
 //! contents are not expanded.
 
+use solidcraft_kernel::dxf::wire::{self, NoArc, ObjectFrame, Placement};
 use solidcraft_values::Vec3;
 
 use crate::sketch2d::MAX_ENTITIES as MAX_ENTITIES_3D;
@@ -26,16 +27,37 @@ pub struct Entity3 {
     pub geom: Geom3,
 }
 
+/// What [`read_dxf_3d_at`] read, and what it has to say of it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Drawing3 {
+    pub entities: Vec<Entity3>,
+    /// The entities left out: their DXF type names (`SPLINE`, `INSERT`, ...) with how many of each,
+    /// sorted by name.
+    pub skipped: Vec<(String, usize)>,
+    /// ARCs left out for having no length: their two angles are the same.
+    pub arcs_without_length: usize,
+    /// ARCs whose ends all but meet, read as whole circles.
+    pub arcs_closed: usize,
+    /// The widest gap (mm, at the scale asked for) among those.
+    pub widest_gap: f64,
+    /// ARCs whose ends a sketch cannot tell apart, so far from the origin.
+    pub arcs_ends_lost: usize,
+}
+
 /// The 3D wire geometry of an ASCII DXF: the points and polylines of its ENTITIES section with
 /// their Z kept. Arcs, circles and the arc segments of polylines come in as arcs; splines, ellipses, text and block inserts are left out and counted.
 pub fn read_dxf_3d(text: &str) -> Result<Vec<Entity3>> {
-    read_dxf_3d_counting(text).map(|(entities, _)| entities)
+    read_dxf_3d_at(text, 1.0).map(|d| d.entities)
 }
 
-/// [`read_dxf_3d`], and the entities it left out: their DXF type names (`ARC`, `CIRCLE`, `INSERT`,
-/// ...) with how many of each, sorted by name.
-pub fn read_dxf_3d_counting(text: &str) -> Result<(Vec<Entity3>, Vec<(String, usize)>)> {
+/// [`read_dxf_3d`] for a drawing that will be placed at `scale`, and what it left out or changed.
+/// The points are not scaled by it: it tells how wide an ARC's gap will be in the sketch, and so
+/// whether the ARC is a circle its writer did not close.
+pub fn read_dxf_3d_at(text: &str, scale: f64) -> Result<Drawing3> {
     let groups = groups(text);
+    // Millimetres, as the 2D reader gives them: `$INSUNITS` says what the file's unit is.
+    let k = crate::dxf::units_scale(&groups);
+    let mut arcs = Drawing3::default();
     let mut skipped: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     let mut at = 0;
     // Skip to the ENTITIES section.
@@ -49,7 +71,7 @@ pub fn read_dxf_3d_counting(text: &str) -> Result<(Vec<Entity3>, Vec<(String, us
         at += 1;
     }
     if !found {
-        return Ok((Vec::new(), Vec::new()));
+        return Ok(arcs);
     }
     let mut out: Vec<Entity3> = Vec::new();
     let push = |out: &mut Vec<Entity3>, g: Entity3| -> Result<()> {
@@ -90,14 +112,29 @@ pub fn read_dxf_3d_counting(text: &str) -> Result<(Vec<Entity3>, Vec<(String, us
             }
             "ARC" | "CIRCLE" => {
                 let (c, r) = (Vec3::new(num(body, 10), num(body, 20), num(body, 30)), num(body, 40));
-                let extrusion = extrusion_of(body);
-                if finite(c) && r.is_finite() && r > 1e-12 {
-                    // A CIRCLE, and an ARC that turns a full circle, are two half arcs.
-                    let (from, to) = if name == "ARC" { (num(body, 50), num(body, 51)) } else { (0.0, 0.0) };
-                    for arc in solidcraft_math::placement3::dxf_arc_pieces(c, r, from, to, extrusion) {
-                        if let Some(g) = arc_entity(arc) {
-                            push(&mut out, on(g))?;
+                let frame = ObjectFrame::new(extrusion_of(body));
+                let pieces = if name == "ARC" {
+                    match frame.arc(c, r, [num(body, 50), num(body, 51)], k * scale) {
+                        Ok(arc) => {
+                            if let Some(gap) = arc.closed_gap {
+                                arcs.arcs_closed += 1;
+                                arcs.widest_gap = arcs.widest_gap.max(gap);
+                            }
+                            arcs.arcs_ends_lost += usize::from(arc.ends_lost);
+                            arc.pieces
                         }
+                        Err(NoArc::Degenerate) => {
+                            arcs.arcs_without_length += 1;
+                            Vec::new()
+                        }
+                        Err(NoArc::BadValue) => Vec::new(),
+                    }
+                } else {
+                    frame.circle(c, r).map_or_else(Vec::new, |halves| halves.to_vec())
+                };
+                for arc in pieces {
+                    if let Some(g) = arc_entity(arc) {
+                        push(&mut out, on(g))?;
                     }
                 }
                 at = end;
@@ -171,12 +208,12 @@ pub fn read_dxf_3d_counting(text: &str) -> Result<(Vec<Entity3>, Vec<(String, us
             }
         }
     }
-    // Millimetres, as the 2D reader gives them: `$INSUNITS` says what the file's unit is.
-    let k = crate::dxf::units_scale(&groups);
     if k != 1.0 {
-        solidcraft_math::placement3::scale_points(points_mut(&mut out), k);
+        for p in points_mut(&mut out) {
+            *p = *p * k;
+        }
     }
-    Ok((out, skipped.into_iter().collect()))
+    Ok(Drawing3 { entities: out, skipped: skipped.into_iter().collect(), ..arcs })
 }
 
 /// An entity's extrusion direction (groups 210, 220, 230), (0, 0, 1) when it has none.
@@ -198,7 +235,8 @@ fn polyline_pieces(
     extrusion: Vec3,
     push: &dyn Fn(&mut Vec<Entity3>, Geom3) -> Result<()>,
 ) -> Result<()> {
-    let world = |p: Vec3| solidcraft_math::placement3::ocs_to_world(p, extrusion);
+    let frame = ObjectFrame::new(extrusion);
+    let world = |p: Vec3| frame.to_world(p);
     if verts.iter().all(|(_, b)| *b == 0.0 || !b.is_finite()) {
         return finish_polyline(out, verts.iter().map(|(p, _)| world(*p)).collect(), closed, push);
     }
@@ -215,7 +253,7 @@ fn polyline_pieces(
         match bulge {
             b0 if *b0 != 0.0 && b0.is_finite() => {
                 flush(out, &mut run)?;
-                if let Some(m) = solidcraft_math::placement3::bulge_midpoint(*from, *to, *b0, extrusion)
+                if let Some(m) = frame.bulge_middle(*from, *to, *b0)
                     && !solidcraft_math::loop_flatten::within(a, b, 1e-12)
                     && let Some(g) = arc_entity([a, m, b])
                 {
@@ -236,8 +274,8 @@ fn polyline_pieces(
 /// An arc through three points; its chord when they are collinear (an arc of huge radius, which the
 /// 3D sketch cannot hold as an arc); nothing when its ends coincide.
 fn arc_entity(arc: [Vec3; 3]) -> Option<Geom3> {
-    let [from, through, to] = arc;
-    if solidcraft_math::placement3::is_arc(from, through, to) {
+    let [from, _, to] = arc;
+    if wire::is_arc(arc) {
         Some(Geom3::Arc(arc))
     } else if !solidcraft_math::loop_flatten::within(from, to, 1e-12) {
         Some(Geom3::Polyline(vec![from, to]))
@@ -294,16 +332,30 @@ pub fn xy_bounds_3d(geom: &[Entity3]) -> Option<([f64; 2], [f64; 2])> {
         match &e.geom {
             Geom3::Point(p) => pts.push(*p),
             Geom3::Polyline(v) => pts.extend(v.iter().copied()),
-            Geom3::Arc([a, m, b]) => pts.extend(solidcraft_math::placement3::arc_extremes(*a, *m, *b)),
+            Geom3::Arc(arc) => pts.extend(arc_box(arc)),
         }
     }
-    solidcraft_math::placement3::xy_bounds(&pts)
+    let [lo, hi] = wire::extent(pts)?;
+    Some(([lo.x, lo.y], [hi.x, hi.y]))
 }
 
-/// Place the drawing: move `pivot` to the origin, turn by `angle` (radians, about Z), scale by `k`,
-/// then move by `offset` in X and Y.
-pub fn place_entities(geom: &mut [Entity3], pivot: [f64; 2], k: f64, angle: f64, offset: [f64; 2]) {
-    solidcraft_math::placement3::place_points(points_mut(geom), pivot, k, angle, offset);
+/// The least and greatest corners of an arc's box; its own points where they are no arc.
+fn arc_box(arc: &[Vec3; 3]) -> Vec<Vec3> {
+    wire::arc_extent(*arc).map_or_else(|| arc.to_vec(), |corners| corners.to_vec())
+}
+
+/// Place the drawing: move `pivot` to the origin, turn by `degrees` about Z, scale by `k`, then
+/// move by `offset` in X and Y.
+///
+/// # Errors
+/// A value that is not finite, or a scale not above 0.
+pub fn place_entities(geom: &mut [Entity3], pivot: [f64; 2], k: f64, degrees: f64, offset: [f64; 2]) -> Result<()> {
+    let placement = Placement::new(pivot, degrees, k, offset)
+        .ok_or_else(|| IoError::Invalid("the drawing's place, turn or scale is not a usable number".into()))?;
+    for p in points_mut(geom) {
+        *p = placement.point(*p);
+    }
+    Ok(())
 }
 
 /// Snap each closed polyline (first point = last) that is flat within `tol` onto a plane, so
@@ -346,8 +398,8 @@ pub fn spans_z(geom: &[Entity3], tol: f64) -> bool {
         let pts: &[Vec3] = match &g.geom {
             Geom3::Point(p) => std::slice::from_ref(p),
             Geom3::Polyline(v) => v,
-            Geom3::Arc([a, m, b]) => {
-                arc_pts = solidcraft_math::placement3::arc_extremes(*a, *m, *b);
+            Geom3::Arc(arc) => {
+                arc_pts = arc_box(arc);
                 &arc_pts
             }
         };
@@ -407,9 +459,9 @@ mod tests {
     fn what_is_left_out_is_counted_by_type() {
         let e = "0\nSPLINE\n10\n0\n20\n0\n0\nTEXT\n10\n0\n20\n0\n1\nA\n0\nTEXT\n10\n5\n20\n0\n1\nB\n\
                  0\nINSERT\n2\nB\n10\n0\n20\n0\n0\nLINE\n10\n0\n20\n0\n30\n0\n11\n1\n21\n0\n31\n0\n";
-        let (read, skipped) = read_dxf_3d_counting(&dxf(e)).unwrap();
-        assert_eq!(read.len(), 1);
-        assert_eq!(skipped, vec![("INSERT".to_string(), 1), ("SPLINE".to_string(), 1), ("TEXT".to_string(), 2)]);
+        let read = read_dxf_3d_at(&dxf(e), 1.0).unwrap();
+        assert_eq!(read.entities.len(), 1);
+        assert_eq!(read.skipped, vec![("INSERT".to_string(), 1), ("SPLINE".to_string(), 1), ("TEXT".to_string(), 2)]);
     }
 
     #[test]
@@ -441,6 +493,45 @@ mod tests {
         let read = read_dxf_3d(&dxf(arc)).unwrap();
         let (lo, hi) = xy_bounds_3d(&read).unwrap();
         assert!((hi[0] - lo[0] - 20.0).abs() < 1e-9 && (hi[1] - lo[1] - 20.0).abs() < 1e-9, "{lo:?} {hi:?}");
+    }
+
+    /// Two equal angles draw nothing, as in AutoCAD; 0 to 360 is a circle.
+    #[test]
+    fn an_arc_of_no_length_is_left_out_and_counted_and_a_whole_turn_is_a_circle() {
+        let arc = |from: &str, to: &str| format!("0\nARC\n10\n0\n20\n0\n40\n3\n50\n{from}\n51\n{to}\n");
+        let read = read_dxf_3d_at(&dxf(&arc("40", "40")), 1.0).unwrap();
+        assert_eq!((read.entities.len(), read.arcs_without_length), (0, 1));
+        for (from, to) in [("0", "360"), ("360", "0"), ("30", "390"), ("0", "720")] {
+            let read = read_dxf_3d_at(&dxf(&arc(from, to)), 1.0).unwrap();
+            assert_eq!((read.entities.len(), read.arcs_without_length, read.arcs_closed), (2, 0, 0), "{from} {to}");
+            assert_eq!(points_of(&read.entities[0].geom)[2], points_of(&read.entities[1].geom)[0]);
+            assert_eq!(points_of(&read.entities[1].geom)[2], points_of(&read.entities[0].geom)[0]);
+        }
+    }
+
+    /// On a radius of 100, 1e-4 degrees left out is a gap of 200 sin(0.00005 deg) = 1.745e-4 mm, under the
+    /// 0.001 mm that closes a nearly whole arc. Imported 10 times as large it is 1.745e-3 mm, and is kept.
+    #[test]
+    fn a_nearly_whole_arc_is_closed_by_its_gap_in_the_sketch() {
+        let text = dxf("0\nARC\n10\n0\n20\n0\n40\n100\n50\n0\n51\n359.9999\n");
+        let read = read_dxf_3d_at(&text, 1.0).unwrap();
+        assert_eq!((read.entities.len(), read.arcs_closed), (2, 1));
+        assert!((read.widest_gap - 1.745_329e-4).abs() < 1e-9, "{}", read.widest_gap);
+        let ends = |d: &Drawing3| (points_of(&d.entities[0].geom)[0], points_of(&d.entities.last().unwrap().geom)[2]);
+        let (a, b) = ends(&read);
+        assert_eq!(a, b);
+        let read = read_dxf_3d_at(&text, 10.0).unwrap();
+        assert_eq!((read.arcs_closed, read.widest_gap), (0, 0.0));
+        let (a, b) = ends(&read);
+        assert!(((a.1 - b.1).abs() - 1.745_329e-4).abs() < 1e-9, "{a:?} {b:?}");
+    }
+
+    #[test]
+    fn a_drawing_is_placed_about_its_pivot_exactly_at_a_quarter_turn() {
+        let mut g = vec![Entity3 { layer: "0".into(), geom: Geom3::Point(Vec3::new(3.0, 1.0, 5.0)) }];
+        place_entities(&mut g, [1.0, 1.0], 2.0, 90.0, [10.0, 20.0]).unwrap();
+        assert_eq!(g[0].geom, Geom3::Point(Vec3::new(10.0, 24.0, 10.0)));
+        assert!(place_entities(&mut g, [0.0, 0.0], 0.0, 0.0, [0.0, 0.0]).is_err());
     }
 
     #[test]

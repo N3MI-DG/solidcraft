@@ -172,8 +172,6 @@ crates/math/src/loop_lines.rs:facing signature of scx-planar/src/loop_lines.rs:f
 crates/math/src/loop_lines.rs:foot signature of scx-planar/src/loop_lines.rs:foot; scx's port of this function (PF5080 part 1, APP-15, new in e8b0f67656); the app's own until it moves over: APP-17
 crates/math/src/loop_lines.rs:parallel signature of scx-planar/src/loop_lines.rs:parallel; scx's port of this function (PF5080 part 1, APP-15, new in e8b0f67656); the app's own until it moves over: APP-17
 crates/math/src/loop_lines.rs:same_way signature of scx-planar/src/loop_lines.rs:same_way; scx's port of this function (PF5080 part 1, APP-15, new in e8b0f67656); the app's own until it moves over: APP-17
-crates/math/src/placement3.rs:cross signature of scx-nurbs/src/lines.rs:cross
-crates/math/src/placement3.rs:dot signature of scx-nurbs/src/conic.rs:dot
 crates/math/src/planar.rs:Box2::size signature of scx-num/src/extent2d.rs:Extent2d::size
 crates/math/src/plane.rs:Plane::height signature of scx-algo/src/geom/cylinder_circle.rs:Cylinder::height
 crates/math/src/plane.rs:Plane::normal signature of scx-nurbs-surface/src/collapse.rs:PoleNormalRead::normal

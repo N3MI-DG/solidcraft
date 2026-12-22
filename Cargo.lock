@@ -6188,6 +6188,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "scx-dxf"
+version = "0.1.0"
+dependencies = [
+ "scx-num",
+ "scx-nurbs",
+ "scx-planar",
+]
+
+[[package]]
 name = "scx-epoch"
 version = "0.1.0"
 dependencies = [
@@ -7873,6 +7882,7 @@ dependencies = [
  "scx-curve",
  "scx-deform",
  "scx-drawing",
+ "scx-dxf",
  "scx-epoch",
  "scx-forms",
  "scx-frames",

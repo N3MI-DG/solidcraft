@@ -571,19 +571,24 @@ fn insert(s: &mut Session, p: &Value, cmd: &str, svg: bool) -> Result<Value> {
             return Err(bad(cmd, "`simplify` does not apply with `three_d`: every segment comes in as drawn"));
         }
         let text = source_text(p, cmd, false)?;
-        let (mut geom3, skipped) = solidcraft_io::read_dxf_3d_counting(&text).map_err(|e| drawing_error(p, false, e.to_string()))?;
-        if let Some(names) = layer_names(p, cmd)? {
-            let have = solidcraft_io::layers_3d(&geom3);
-            let mut keep = Vec::new();
-            for n in &names {
-                match have.iter().find(|h| h.eq_ignore_ascii_case(n)) {
-                    Some(h) => keep.push(h.clone()),
-                    None => return Err(bad(cmd, format!("the drawing has no layer {n:?}; its layers are: {}", have.join(", ")))),
+        // The drawing as it reads for a sketch at `scale`, its asked-for layers only.
+        let read = |scale: f64| -> Result<solidcraft_io::Drawing3> {
+            let mut drawing = solidcraft_io::read_dxf_3d_at(&text, scale).map_err(|e| drawing_error(p, false, e.to_string()))?;
+            if let Some(names) = layer_names(p, cmd)? {
+                let have = solidcraft_io::layers_3d(&drawing.entities);
+                let mut keep = Vec::new();
+                for n in &names {
+                    match have.iter().find(|h| h.eq_ignore_ascii_case(n)) {
+                        Some(h) => keep.push(h.clone()),
+                        None => return Err(bad(cmd, format!("the drawing has no layer {n:?}; its layers are: {}", have.join(", ")))),
+                    }
                 }
+                drawing.entities.retain(|g| keep.contains(&g.layer));
             }
-            geom3.retain(|g| keep.contains(&g.layer));
-        }
-        let Some((lo, hi)) = solidcraft_io::xy_bounds_3d(&geom3) else {
+            Ok(drawing)
+        };
+        let mut drawing = read(1.0)?;
+        let Some((lo, hi)) = solidcraft_io::xy_bounds_3d(&drawing.entities) else {
             return Err(drawing_error(p, false, "the DXF has no lines, polylines or points to read in 3D".into()));
         };
         // A size in millimetres wins over a factor, as in 2D; the aspect ratio is kept.
@@ -598,7 +603,7 @@ fn insert(s: &mut Session, p: &Value, cmd: &str, svg: bool) -> Result<Value> {
             (Some(k), _) | (None, Some(k)) => k,
             (None, None) => num(p, "scale").filter(|k| *k > 1e-9 && *k < 1e6).unwrap_or(1.0),
         };
-        let angle = p.get("angle").and_then(Value::as_f64).filter(|a| a.is_finite()).unwrap_or(0.0).to_radians();
+        let angle = p.get("angle").and_then(Value::as_f64).filter(|a| a.is_finite()).unwrap_or(0.0);
         let off = opt_vec2(cmd, p, "at")?.unwrap_or(Vec2::ZERO);
         let pivot = match str_(p, "align") {
             None | Some("origin") => [0.0, 0.0],
@@ -606,7 +611,13 @@ fn insert(s: &mut Session, p: &Value, cmd: &str, svg: bool) -> Result<Value> {
             Some(_) => return Err(bad(cmd, "`align` must be \"origin\" or \"center\"")),
         };
         // Placed in millimetres first, so `flatten` is the distance in the sketch, not in the file.
-        solidcraft_io::place_entities(&mut geom3, pivot, k, angle, [off.x, off.y]);
+        // perf: a scaled import reads the text twice: its size gives the scale, and the scale tells
+        // which nearly whole arcs are circles.
+        if k != 1.0 {
+            drawing = read(k)?;
+        }
+        let solidcraft_io::Drawing3 { entities: mut geom3, skipped, arcs_without_length, arcs_closed, widest_gap, arcs_ends_lost } = drawing;
+        solidcraft_io::place_entities(&mut geom3, pivot, k, angle, [off.x, off.y]).map_err(|e| bad(cmd, e.to_string()))?;
         let flatten = num_any(p, "flatten").filter(|t| t.is_finite() && *t > 0.0).unwrap_or(0.0);
         let (flattened, left) = solidcraft_io::flatten_closed_loops(&mut geom3, flatten);
         let by_layer = bool_(p, "by_layer").unwrap_or(true);
@@ -619,6 +630,17 @@ fn insert(s: &mut Session, p: &Value, cmd: &str, svg: bool) -> Result<Value> {
                 _ => parts.join(""),
             };
             notes.push(format!("{list} entities are not read in 3D (only lines, polylines and points are)"));
+        }
+        if arcs_without_length > 0 {
+            notes.push(format!("{arcs_without_length} ARC entities have no length (they start and end at the same angle) and were left out"));
+        }
+        if arcs_closed > 0 {
+            notes.push(format!(
+                "{arcs_closed} ARC entities whose ends all but meet came in as whole circles; the widest gap closed is {widest_gap:.1e} mm"
+            ));
+        }
+        if arcs_ends_lost > 0 {
+            notes.push(format!("{arcs_ends_lost} ARC entities lie so far from the origin that a sketch cannot tell their two ends apart"));
         }
         if flattened + left > 0 {
             notes.push(format!(
@@ -1588,11 +1610,15 @@ mod tests {
         near(arcs[0].start, [-15.0, 0.0, -2.0]);
         near(arcs[0].end, [-10.0, 5.0, -2.0]);
         assert!((arcs[0].radius - 5.0).abs() < 1e-9);
-        // An ARC that turns a full circle is two half arcs, not lost.
+        // An ARC that turns a full circle is two half arcs, not lost; one from an angle to itself has
+        // no length and is left out by name.
         let arcs = arcs_of("0\nARC\n10\n0\n20\n0\n30\n0\n40\n3\n50\n0\n51\n360\n");
         assert_eq!(arcs.len(), 2);
-        let arcs = arcs_of("0\nARC\n10\n0\n20\n0\n30\n0\n40\n3\n50\n40\n51\n40\n");
-        assert_eq!(arcs.len(), 2);
+        let dxf = "0\nSECTION\n2\nENTITIES\n0\nLINE\n10\n0\n20\n0\n11\n1\n21\n0\n\
+                   0\nARC\n10\n0\n20\n0\n30\n0\n40\n3\n50\n40\n51\n40\n0\nENDSEC\n0\nEOF\n";
+        let r = Session::default().execute("sketch.insert_dxf", &json!({"text": dxf, "three_d": true})).unwrap();
+        assert_eq!(r["curves"], 1, "{r}");
+        assert!(r["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("1 ARC entities have no length")), "{r}");
     }
 
     /// A file that imported as chords before still imports: a bulge so small the arc's radius is
