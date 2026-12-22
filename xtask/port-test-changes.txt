@@ -237,6 +237,7 @@ crates/kernel/src/surface_offset.rs::extended_corners_that_cannot_close_move_the
 crates/kernel/src/surface_offset.rs::face_samples unknown main's c18 offset tests sample a face over its record's parameter rectangle (record().faces[..].domain,...
 crates/kernel/src/surface_offset.rs::joined_on_the_z_axis unknown main joins the walls' solidcore records by hand into a Y; the port stitches them
 crates/kernel/src/surface_offset.rs::same unknown main compares the joined and apart offsets' solidcore records; the port compares faces, edges, shells, area and box
+crates/kernel/src/tests.rs::a_ball_less_a_strip_nearer_its_walls_than_the_resolution_is_two_caps PF6288 the cut was refused at the pole; scx now builds its two caps, measured by the ball's sections
 crates/kernel/src/tests.rs::a_block_shelled_closed_keeps_a_cavity_of_two_hundredths D32 a wall of half the height leaves a cavity thinner than the resolution: scx 1115 builds the block (60000 mm³, one shell)
 crates/kernel/src/tests.rs::a_corner_round_wider_than_its_faces_overflows_and_takes_the_corners_other_edges D18 the R5 picks are carried, not dropped, so each R5 round is cut too where it lies inside what R21 leaves
 crates/kernel/src/tests.rs::a_cut_by_a_screwed_disc_touching_a_groove_is_refused_not_returned_unchanged PF1543 scx answers this cut as unsupported, by name, and the pin cannot build it either (scx reply 1207b, PF1543)
