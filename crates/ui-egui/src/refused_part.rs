@@ -129,6 +129,17 @@ pub(crate) enum Ink {
     Warning,
 }
 
+impl Ink {
+    /// The colour it is drawn in: the error colour, or the warning mark's yellow
+    /// ([`Tokens::warning_mark`], APP-7), from the view's tokens `t`.
+    pub(crate) fn colour(self, t: &solidcraft_theme::Tokens) -> egui::Color32 {
+        match self {
+            Ink::Error => t.error,
+            Ink::Warning => t.warning_mark,
+        }
+    }
+}
+
 /// Ring `body`'s refused `face` in the viewport while this is called each frame.
 pub(crate) fn ring(app: &mut SolveApp, body: &str, face: usize) {
     ring_in(app, body, face, Ink::Error);

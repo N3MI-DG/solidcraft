@@ -191,7 +191,8 @@ fn hovering_a_row_whose_warning_names_points_and_edges_marks_them_all_until_the_
     hover_row(&mut h, "Round");
     assert_eq!(h.app.viewport.hover_feature, Some(round));
     let marked = shown(&h.app).expect("the warning is marked");
-    assert!(marked.warning, "in the warning colour");
+    assert!(marked.warning, "a warning's mark");
+    assert_eq!(ink_of(&marked), crate::refused_part::Ink::Warning, "drawn in the warning mark's yellow");
     let points: Vec<[f64; 3]> = marked.location.places().filter_map(|p| p.point).collect();
     assert_eq!(points, vec![[0.0, 2.0, 10.0], [2.0, 0.0, 10.0]], "both skipped picks, where they were picked");
     assert!(marked.location.places().all(|p| p.face.is_none()), "{:?}", marked.location);
@@ -244,7 +245,8 @@ fn hovering_a_row_whose_warning_names_a_face_tints_it_on_the_body_shown() {
         face.lines.iter().flatten().all(|[x, y, z]| (z - 10.0).abs() < 1e-6 && (-1e-6..=4.0 + 1e-6).contains(x) && (-1e-6..=60.0 + 1e-6).contains(y))
     );
     assert_eq!(*marked.faces, vec![(body.clone(), top)], "the top of the body shown is tinted");
-    assert_eq!(warning_rings(&h), vec![(body, top)], "ringed in the warning colour");
+    assert_eq!(warning_rings(&h), vec![(body, top)], "ringed in the warning mark's yellow");
+    assert_eq!(ink_of(&marked), crate::refused_part::Ink::Warning);
 
     hover_off(&mut h);
     assert!(shown(&h.app).is_none());
@@ -269,4 +271,24 @@ fn a_warning_with_no_place_marks_nothing() {
     assert!(shown(&h.app).is_none(), "nothing is marked");
     assert!(h.app.viewport.refused_ring.is_empty());
     assert!(crate::scenario::handle_at("failure_marker").is_none());
+}
+
+/// APP-7: a warning's mark, lines and face ring are drawn in the warning mark's yellow
+/// (`Tokens::warning_mark`), not the amber of warning text (`Tokens::warning`); an error's stay
+/// in the error colour. Every theme and colour vision mode.
+#[test]
+fn a_warning_is_inked_in_the_warning_mark_and_an_error_in_the_error_colour() {
+    use crate::refused_part::Ink;
+    use solidcraft_theme::{ColorVision, Tokens};
+    for dark in [false, true] {
+        for mode in ColorVision::ALL {
+            let t = Tokens::themed(dark, mode);
+            assert_eq!(Ink::Warning.colour(&t), t.warning_mark, "{dark} {mode:?}");
+            assert_ne!(Ink::Warning.colour(&t), t.warning, "{dark} {mode:?}");
+            assert_eq!(Ink::Error.colour(&t), t.error, "{dark} {mode:?}");
+        }
+    }
+    let warning = Marked { location: Rc::new(FailureLocation::default()), warning: true, faces: Rc::new(Vec::new()) };
+    assert_eq!(ink_of(&warning), Ink::Warning);
+    assert_eq!(ink_of(&Marked { warning: false, ..warning }), Ink::Error);
 }

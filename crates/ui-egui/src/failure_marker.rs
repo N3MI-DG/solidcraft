@@ -1,11 +1,11 @@
 //! Where an operation failed, marked in the view (decision 86, #34569): the point a refusal
 //! names, the edge it names drawn over the model, and the face it names outlined (and tinted, on
 //! the body it is shown on, by the view's ring of a refused face, `refused_part::ring`),
-//! in the error colour (the warning colour, lighter, for a warning). Shown for a dialog's preview
-//! that fails, and for a failed feature, or one that built with a located warning, that is
-//! hovered or selected in the History (APP-7: a warning hovered in the timeline is shown in the
-//! warning colour, every place it names together, its faces tinted in the warning colour on the
-//! body shown). Drawn on top of the model, never hidden by it; clicking the marker, or the
+//! in the error colour (for a warning, the warning mark's yellow, `Tokens::warning_mark`).
+//! Shown for a dialog's preview that fails, and for a failed feature, or one that built with a
+//! located warning, that is hovered or selected in the History (APP-7: a warning hovered in the
+//! timeline is shown in that yellow, every place it names together, its edges as one solid
+//! thick line, its faces outlined and tinted on the body shown). Drawn on top of the model, never hidden by it; clicking the marker, or the
 //! dialog's "Show where it failed", frames the place.
 //!
 //! The place comes in the world already ([`solidcraft_engine::doc::failure_location::in_world`]):
@@ -24,7 +24,8 @@ use crate::ui_kit::BackingTooltipExt as _;
 use crate::viewport::Proj;
 use solidcraft_theme::Tokens;
 
-/// What the view marks: the place, whether it is a warning's (drawn softer), and the faces it
+/// What the view marks: the place, whether it is a warning's (drawn in the warning mark's
+/// yellow), and the faces it
 /// names as they are shown, to tint.
 #[derive(Clone, Debug)]
 pub(crate) struct Marked {
@@ -52,6 +53,18 @@ thread_local! {
 
 /// The marker's size on screen (points): the cross's half length.
 const CROSS: f32 = 9.0;
+
+/// The width of an error's edge line (points).
+const EDGE_ERROR: f32 = 4.0;
+
+/// The width of a warning's edge line (points): one solid line over the model's edge (APP-7).
+pub(crate) const EDGE_WARNING: f32 = 5.0;
+
+/// The width of a warning's face outline (points).
+const FACE_WARNING: f32 = 2.5;
+
+/// The width of the dark rim each side of a warning's lines and marker (points).
+const RIM: f32 = 1.0;
 
 /// How near the pointer must come to the marker to take it (points).
 const REACH: f32 = 12.0;
@@ -120,6 +133,11 @@ pub(crate) fn shown(app: &SolveApp) -> Option<Marked> {
     Some(m)
 }
 
+/// The ink a marked place is drawn in: a warning's yellow mark (APP-7), else the error's.
+pub(crate) fn ink_of(m: &Marked) -> crate::refused_part::Ink {
+    if m.warning { crate::refused_part::Ink::Warning } else { crate::refused_part::Ink::Error }
+}
+
 /// `face` added to `faces` unless it is there.
 fn push_once(faces: &mut Vec<(String, usize)>, face: (String, usize)) {
     if !faces.contains(&face) {
@@ -161,10 +179,10 @@ pub(crate) fn zoom_to_shown(app: &mut SolveApp) {
 pub(crate) fn show(app: &mut SolveApp, ui: &egui::Ui, painter: &egui::Painter, proj: &Proj) {
     let Some(m) = shown(app) else { return };
     let t = Tokens::view();
-    let colour = if m.warning { t.warning } else { t.error };
     // A face on a body in view is tinted and outlined by the view's ring of a refused face, in
     // the same colour.
-    let ink = if m.warning { crate::refused_part::Ink::Warning } else { crate::refused_part::Ink::Error };
+    let ink = ink_of(&m);
+    let colour = ink.colour(&t);
     for (body, index) in m.faces.iter() {
         if crate::viewport::body_shown(app, body) {
             crate::refused_part::ring_in(app, body, *index, ink);
@@ -172,7 +190,7 @@ pub(crate) fn show(app: &mut SolveApp, ui: &egui::Ui, painter: &egui::Painter, p
     }
     // Every place named, together.
     for place in m.location.places() {
-        paint(painter, proj, place, colour, m.warning);
+        paint(painter, proj, place, colour, m.warning.then_some(t.body_edge));
     }
     let Some(at) = anchor(&m.location, proj).filter(|p| proj.rect.contains(*p)) else { return };
     crate::scenario::publish_handle("failure_marker", at);
@@ -186,30 +204,42 @@ pub(crate) fn show(app: &mut SolveApp, ui: &egui::Ui, painter: &egui::Painter, p
 }
 
 /// The face tinted and outlined, the edge drawn thick, and the point's cross in its ring.
-fn paint(painter: &egui::Painter, proj: &Proj, location: &FailureLocation, colour: Color32, warning: bool) {
-    let soft = if warning { 0.6 } else { 1.0 };
+fn paint(painter: &egui::Painter, proj: &Proj, location: &FailureLocation, colour: Color32, rim: Option<Color32>) {
+    let warning = rim.is_some();
+    // Opaque, so the model's own dark edge under it never shows through as a seam down the
+    // middle (APP-7); a warning's edge is the thicker, to read as one solid line over it, on a
+    // dark rim (`rim`, the model's edge colour) that keeps the yellow clear of a light face.
     let line = |points: &[[f64; 3]], width: f32| {
         let screen: Vec<Pos2> = points.iter().filter_map(|p| proj.to_screen(v3(*p))).collect();
         if screen.len() >= 2 {
-            painter.add(Shape::line(screen, Stroke::new(width, colour.gamma_multiply(soft))));
+            if let Some(rim) = rim {
+                painter.add(Shape::line(screen.clone(), Stroke::new(width + 2.0 * RIM, rim)));
+            }
+            painter.add(Shape::line(screen, Stroke::new(width, colour)));
         }
     };
     if let Some(face) = &location.face {
         for l in &face.lines {
-            line(l, 2.0);
+            line(l, if warning { FACE_WARNING } else { 2.0 });
         }
     }
     if let Some(edge) = &location.edge {
         for l in &edge.lines {
-            line(l, 4.0);
+            line(l, if warning { EDGE_WARNING } else { EDGE_ERROR });
         }
     }
     if let Some(p) = location.point.and_then(|p| proj.to_screen(v3(p))) {
-        let stroke = Stroke::new(if warning { 1.5 } else { 2.0 }, colour);
-        painter.circle_filled(p, 3.0, colour);
-        painter.circle_stroke(p, CROSS * 0.8, stroke);
-        painter.line_segment([p - vec2(CROSS, 0.0), p + vec2(CROSS, 0.0)], stroke);
-        painter.line_segment([p - vec2(0.0, CROSS), p + vec2(0.0, CROSS)], stroke);
+        let width = if warning { 2.5 } else { 2.0 };
+        let cross = |stroke: Stroke, dot: f32| {
+            painter.circle_filled(p, dot, stroke.color);
+            painter.circle_stroke(p, CROSS * 0.8, stroke);
+            painter.line_segment([p - vec2(CROSS, 0.0), p + vec2(CROSS, 0.0)], stroke);
+            painter.line_segment([p - vec2(0.0, CROSS), p + vec2(0.0, CROSS)], stroke);
+        };
+        if let Some(rim) = rim {
+            cross(Stroke::new(width + 2.0 * RIM, rim), 3.0 + RIM);
+        }
+        cross(Stroke::new(width, colour), 3.0);
     }
 }
 

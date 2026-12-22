@@ -512,7 +512,7 @@ theme_keys! {
         nav_hover, nav_press, nav_dim, nav_viewport, nav_tip, nav_tip_ink, nav_tip_key_border, nav_field,
         file_dim, file_recovery_well, file_background, file_surface, file_border, file_image_tint, file_rail, file_rail_ink, file_rail_hover,
         file_primary, file_primary_ink, file_primary_border, file_recovery, file_recovery_ink, file_recovery_border,
-        app_bar, toolbar, panel, panel_header, border, text, text_dim, accent, accent_soft, sketch_accent, error, warning,
+        app_bar, toolbar, panel, panel_header, border, text, text_dim, accent, accent_soft, sketch_accent, error, warning, warning_mark,
         icon, timeline, hover, sel_face, sel_face_kept, sel_edge, sel_edge_rim, hover_edge, hover_edge_halo, hover_edge_lit, hover_feature_edge, sel_profile,
         sel_profile_edge, hover_profile, hover_profile_edge, weld_lit, sel_vertex, origin_plane, origin_plane_edge, origin_plane_hover,
         origin_point, axis_x, axis_y, axis_z, principal_axis_1, principal_axis_2, principal_axis_3, construction_plane, construction_geom, body, body_edge, isoparm, manipulator, joint_manipulator,

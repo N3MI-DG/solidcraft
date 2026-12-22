@@ -11543,11 +11543,7 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
     };
     for (body, face, ink) in &app.viewport.refused_ring {
         let Some(b) = st.body(body).filter(|_| crate::viewport::body_shown(app, body)) else { continue };
-        let ink = match ink {
-            crate::refused_part::Ink::Error => t.error,
-            crate::refused_part::Ink::Warning => t.warning,
-        };
-        ring(&mut sc, &shown(b), &drawn_here(b), *face, ink, 1.0, 3.0);
+        ring(&mut sc, &shown(b), &drawn_here(b), *face, ink.colour(&t), 1.0, 3.0);
     }
     // The member ends an open Endplate Connector editor would fit: the same ring in the
     // selection's colour, fainter than a pick. Their faces are numbered as the preview built the
