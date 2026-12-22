@@ -23,6 +23,7 @@ fn kept(text: &str) -> ImportRecords {
             placement: None,
             brep: None,
             scx: Some(super::scx_record_text(&b.body).unwrap()),
+            frozen: None,
             face_origin: b.face_origin.clone(),
             sheet: !b.closed,
             copy_of: None,
@@ -174,6 +175,23 @@ fn an_open_record_marked_closed_is_still_open() {
     let imp = records_import(&r).unwrap();
     assert!(!imp.bodies[0].closed);
     assert_eq!(imp.report.solids, 0);
+}
+
+/// A 10 mm square frozen as a sheet keeps its area, 100 mm², and its box, and no volume; the record
+/// itself is as before.
+#[test]
+fn a_frozen_sheet_keeps_its_area_and_box_and_no_volume() {
+    let records = kept(SQUARE_SHEET);
+    let sheet = records_import(&records).unwrap().bodies.remove(0).body;
+    let mut frozen = ImportRecords::clone(&super::super::frozen::records_frozen(&records, &sheet));
+    let kept = frozen.bodies[0].frozen.take().unwrap();
+    assert_eq!(kept.volume, None);
+    let area = kept.area.unwrap();
+    assert!((area.value - 100.0).abs() <= area.error + 1e-13 && area.error < 1e-6, "{area:?}");
+    let bounds = kept.bounds.unwrap();
+    let near = |got: [f64; 3], want: [f64; 3]| got.iter().zip(want).all(|(g, w)| (g - w).abs() <= bounds.error);
+    assert!(near(bounds.min, [0.0; 3]) && near(bounds.max, [10.0, 10.0, 0.0]) && bounds.error < 1e-4, "{bounds:?}");
+    assert_eq!(frozen.bodies, records.bodies);
 }
 
 /// A copy of a record body is that body's part placed again: the same faces and volume where its
@@ -328,6 +346,7 @@ fn shared_records_wire_compatible_and_ptr_eq_short_circuit() {
         placement: None,
         brep: None,
         scx: None,
+        frozen: None,
         face_origin: Vec::new(),
         mesh: Some(RecordMesh { positions: vec![[f64::NAN, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], triangles: vec![[0, 1, 2]] }),
         copy_of: None,
@@ -376,6 +395,7 @@ fn streaming_digest_matches_serialized_text_key_and_sha256_bit_for_bit() {
         placement: None,
         brep: None,
         scx: None,
+        frozen: None,
         face_origin: Vec::new(),
         mesh: Some(RecordMesh { positions: vec![[0.0, 0.0, 0.0], [5.0, 0.0, 0.0], [0.0, 5.0, 0.0]], triangles: vec![[0, 1, 2]] }),
         copy_of: None,
@@ -453,6 +473,7 @@ fn parallel_records_import_preserves_order_geometry_copies_and_placements() {
         name: "WasherCopy4".into(),
         brep: None,
         scx: None,
+        frozen: None,
         face_origin: Vec::new(),
         copy_of: Some(0),
         placement: Some(rot_z_90_y25),
@@ -463,6 +484,7 @@ fn parallel_records_import_preserves_order_geometry_copies_and_placements() {
         name: "CylCopy5".into(),
         brep: None,
         scx: None,
+        frozen: None,
         face_origin: Vec::new(),
         copy_of: Some(3),
         placement: Some(translate(0.0, 0.0, 40.0)),
@@ -476,6 +498,7 @@ fn parallel_records_import_preserves_order_geometry_copies_and_placements() {
         name: "WasherIdentity7".into(),
         brep: None,
         scx: None,
+        frozen: None,
         face_origin: Vec::new(),
         copy_of: Some(0),
         placement: Some(IDENTITY),
@@ -618,6 +641,7 @@ fn parallel_records_import_matches_serial_and_respects_cancellation() {
             placement: Some([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [50.0 * (idx as f64 + 1.0), 0.0, 0.0, 1.0]]),
             brep: None,
             scx: None,
+            frozen: None,
             face_origin: Vec::new(),
             sheet: false,
             copy_of: Some(orig_index),

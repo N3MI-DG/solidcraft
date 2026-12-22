@@ -108,6 +108,7 @@ fn records_box(origin: Vec3, size: Vec3, name: &str) -> kernel::SharedRecords {
             placement: None,
             brep: None,
             scx: Some(scx),
+            frozen: None,
             face_origin,
             sheet: false,
             copy_of: None,
