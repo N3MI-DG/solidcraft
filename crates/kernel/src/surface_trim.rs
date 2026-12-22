@@ -650,21 +650,14 @@ fn keep_cut(x: &Body, split: &Body, tool: &SplitTool, keep: TrimKeep) -> Result<
 /// The regions of `split`, `x` cut by `tool` (the surface of a face, extended), as
 /// [`crate::splitface::regions`] gives them, but parted only at the cut: an edge the cut made
 /// (one no edge of `x` was before, by `split`'s history), or a join of the faces of `x` that lies
-/// on the tool (its quarter, middle and three-quarter points within [`touch_of`]: the cut runs
-/// along it). A join of `x` beside the cut, however near it, joins its faces.
+/// on the tool (all of it proved within [`ZONE`]: the cut runs along it). A join of `x` beside
+/// the cut, however near it, or across a shallow piece of it, joins its faces.
 fn cut_regions(x: &Body, split: &Body, tool: &SplitTool) -> Result<(Vec<usize>, usize)> {
     let history = split.history().ok_or_else(|| KernelError::Failed("mutual trim: the cut surface has no history".into()))?;
     let side = ToolSide::of(tool, x)?;
-    let touch = touch_of(x);
     crate::splitface::regions_where(split, |k, e| {
         let made = history.edges.get(k).is_none_or(|p| !p.origins.iter().any(|o| matches!(o, crate::history::EdgeOrigin::Edge { .. })));
-        if made {
-            return Ok(true);
-        }
-        let EdgeShape::Curve { curve, interval } = e.shape() else { return Ok(false) };
-        let (t0, t1) = (interval.min(), interval.max());
-        let at: Vec<Vec3> = [0.25, 0.5, 0.75].iter().map(|s| v3(curve.point(t0 + (t1 - t0) * s))).collect();
-        Ok(at.iter().all(|p| side.at(*p).abs() <= touch))
+        Ok(made || side.holds_edge(e, ZONE)?)
     })
 }
 
@@ -907,8 +900,8 @@ enum FaceMeet {
 }
 
 /// How `x` meets `tool`, the surface of a face, extended: split where the exact split of every
-/// face of `x` cuts one, or where a join of its faces lies on the tool (its middle within
-/// [`touch_of`]) and the faces that share it lie on both sides of the tool (it runs along that
+/// face of `x` cuts one, or where a join of its faces lies on the tool and the faces that share
+/// it go out on both sides of the tool ([`parted_along_a_join`]: it runs along that
 /// join: `x` as it is, each face its own; a fold whose faces stay on one side parts nothing,
 /// whatever other faces lie beyond); ending on it where the middle or an end (a corner) of a
 /// boundary edge of `x` lies on it; else short of it. A tool that stops inside `x` is refused
@@ -926,18 +919,41 @@ fn face_meet(x: &Body, tool: &SplitTool, probe: bool) -> Result<FaceMeet> {
         return Ok(FaceMeet::Split(Box::new(split)));
     }
     let side = ToolSide::of(tool, x)?;
-    let touch = touch_of(x);
-    let rim = boundary(x)?;
-    let sides = face_sides(x, &side)?;
-    let on = |faces: &[usize], beyond: fn(f64, f64) -> bool| faces.iter().any(|f| sides.get(*f).is_some_and(|s| beyond(*s, touch)));
-    let parted =
-        rim.seams.iter().zip(&rim.seam_faces).any(|(m, faces)| side.at(*m).abs() <= touch && on(faces, |s, t| s > t) && on(faces, |s, t| s < -t));
-    if parted {
+    if parted_along_a_join(x, &side)? {
         return Ok(FaceMeet::Split(Box::new(whole(x))));
     }
+    let touch = touch_of(x);
+    let rim = boundary(x)?;
     let (gap, _) = nearest_of(&rim.edges, |p| Ok(side.at(p).abs()))?;
     let corner = rim.ends.iter().any(|p| side.at(*p).abs() <= touch);
     Ok(if gap <= touch || corner { FaceMeet::Ends } else { FaceMeet::Short })
+}
+
+/// Whether the tool `side` measures, which cuts no face of `x`, runs along a join of its faces
+/// that parts them: all of the join within [`ZONE`] of the tool, and faces that share it going
+/// farther than that out on both sides.
+fn parted_along_a_join(x: &Body, side: &ToolSide) -> Result<bool> {
+    let mut inner = Vec::new();
+    for (_, e) in edges_in_order(x)? {
+        if e.uses().len() < 2 || !side.holds_edge(e, ZONE)? {
+            continue;
+        }
+        if inner.is_empty() {
+            inner = crate::splitface::inner_points(x)?;
+        }
+        let (mut ahead, mut behind) = (false, false);
+        for face in e.uses().filter_map(|u| x.face_index(u.face().id())) {
+            match side.beyond(x, face, inner.get(face).copied().flatten(), ZONE)? {
+                Some(true) => ahead = true,
+                Some(false) => behind = true,
+                None => {}
+            }
+        }
+        if ahead && behind {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// `x` (the `name` surface) extended to meet `other` where it stops short of it (`m`), `None`
@@ -1077,18 +1093,17 @@ fn edges_in_order(x: &Body) -> Result<Vec<(usize, scx_brep::Edge<'_>)>> {
 /// The boundary of a surface body: each edge one face uses once, by its middle (half-way along
 /// its interval) and its two vertices, and its index (`ids`), and the points its interval ends at
 /// (`ends`, the corners); the vertices where an edge two faces share ends (`joins`), and the
-/// middle of each such edge (`seams`) with the faces that use it (`seam_faces`, one list each).
+/// middle of each such edge (`seams`).
 struct Boundary {
     edges: Vec<(Vec3, [VertexId; 2])>,
     ids: Vec<usize>,
     ends: Vec<Vec3>,
     joins: Vec<VertexId>,
     seams: Vec<Vec3>,
-    seam_faces: Vec<Vec<usize>>,
 }
 
 fn boundary(x: &Body) -> Result<Boundary> {
-    let mut b = Boundary { edges: Vec::new(), ids: Vec::new(), ends: Vec::new(), joins: Vec::new(), seams: Vec::new(), seam_faces: Vec::new() };
+    let mut b = Boundary { edges: Vec::new(), ids: Vec::new(), ends: Vec::new(), joins: Vec::new(), seams: Vec::new() };
     for (k, e) in edges_in_order(x)? {
         let uses = e.uses().len();
         if uses == 0 {
@@ -1098,10 +1113,7 @@ fn boundary(x: &Body) -> Result<Boundary> {
         let mid = edge_middle(e);
         if uses >= 2 {
             b.joins.extend(vertices);
-            if let Some(mid) = mid {
-                b.seams.push(mid);
-                b.seam_faces.push(e.uses().filter_map(|u| x.face_index(u.face().id())).collect());
-            }
+            b.seams.extend(mid);
         } else {
             b.ids.push(k);
             b.edges.extend(mid.map(|m| (m, vertices)));
@@ -2009,7 +2021,8 @@ mod tests {
     /// x = 100 - d meets it at the angles ±a, cos a = 1 - d / 100, so sin²(a / 2) = d / 200 and
     /// a = 2 asin √(d / 200), 0.001. The cap beyond is 100 × 2a × 100 = 20000a, 20 of the 10000;
     /// the plane (y -60…60, z 0…100: 12000) inside the cylinder is 2 × 100 sin a × 100. A strip
-    /// of two faces (split at z = 50) is cut alike.
+    /// of two faces (split at z = 50) is cut alike, by side and by region: the join of its faces
+    /// crosses the cap, all within 5e-5 of the plane, and is no part of the cut.
     #[test]
     fn a_shallow_crossing_of_a_large_strip_is_a_cut() {
         let d = 5e-5_f64;
@@ -2022,14 +2035,45 @@ mod tests {
         let (cap, inside) = (20000.0 * a, 20000.0 * a.det_sin());
         let (beyond, before) = (Vec3::new(101.0, 0.0, 25.0), Vec3::new(90.0, 0.0, 25.0));
         let (within, outside) = (before, Vec3::new(100.0, 50.0, 25.0));
+        let (on_cap, in_plane) = ([Vec3::new(100.0, 0.0, 25.0)], [Vec3::new(100.0 - d, 0.0, 25.0)]);
         for (strip, faces) in [(&one, 1), (&two, 2)] {
             assert_eq!(strip.face_count(), faces);
             for extend in [false, true] {
-                for (ks, kp, want_s, want_p) in [(beyond, within, cap, inside), (before, outside, 10000.0 - cap, 12000.0 - inside)] {
-                    let (s, p) = mutual_trim(strip, &plane, TrimKeep::Side(ks), TrimKeep::Side(kp), extend).unwrap();
+                for (ks, kp, want_s, want_p) in [
+                    (TrimKeep::Side(beyond), TrimKeep::Side(within), cap, inside),
+                    (TrimKeep::Side(before), TrimKeep::Side(outside), 10000.0 - cap, 12000.0 - inside),
+                    (TrimKeep::Regions(&on_cap), TrimKeep::Regions(&in_plane), cap, inside),
+                ] {
+                    let (s, p) = mutual_trim(strip, &plane, ks, kp, extend).unwrap();
                     let (s, p) = (area(&s), area(&p));
                     assert!(rel(s, want_s) < 1e-6 && rel(p, want_p) < 1e-6, "{faces} faces, extend {extend}: {s} {want_s}, {p} {want_p}");
                 }
+            }
+        }
+    }
+
+    /// The shallow crossing of [`a_shallow_crossing_of_a_large_strip_is_a_cut`] where the strip
+    /// has joins already: it comes split along the plane x = 100 - 5e-5, in three faces (the cap
+    /// and the two beside it), so the plane cuts no face and runs along two joins. It parts the
+    /// strip there all the same: the cap, 20000a, or the two faces beside it, 10000 - 20000a.
+    #[test]
+    fn a_shallow_crossing_along_joins_is_a_cut() {
+        let d = 5e-5_f64;
+        let cut = SplitTool::Plane(Plane::new(Vec3::new(100.0 - d, 0.0, 0.0), Vec3::Y, Vec3::Z).unwrap());
+        let strip = crate::split_faces(&wide_strip(), &[0], &cut).unwrap();
+        assert_eq!(strip.face_count(), 3);
+        let plane = wall_at(100.0 - d, -60.0, 60.0, 0.0, 100.0);
+        let cap = 20000.0 * 2.0 * (d / 200.0).sqrt().det_asin();
+        let on_cap = [Vec3::new(100.0, 0.0, 25.0)];
+        let in_plane = TrimKeep::Side(Vec3::new(90.0, 0.0, 25.0));
+        for extend in [false, true] {
+            for (keep, want, faces) in [
+                (TrimKeep::Side(Vec3::new(101.0, 0.0, 25.0)), cap, 1),
+                (TrimKeep::Side(Vec3::new(90.0, 0.0, 25.0)), 10000.0 - cap, 2),
+                (TrimKeep::Regions(&on_cap), cap, 1),
+            ] {
+                let (s, _) = mutual_trim(&strip, &plane, keep, in_plane, extend).unwrap();
+                assert!(rel(area(&s), want) < 1e-6 && s.face_count() == faces, "extend {extend}: {} {want}, {} faces", area(&s), s.face_count());
             }
         }
     }

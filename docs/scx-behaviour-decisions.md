@@ -816,12 +816,15 @@ Each entry says:
 
 ### 110. Mutual Trim cuts only where a surface really crosses the other: a line of contact is no cut on a surface of several faces either, and a shallow crossing is one at any size (APP-8)
 - **Now:** where the other surface is one surface (one face, or several on one plane, cylinder and so on), Mutual Trim cuts this one only when pieces of the exact split go farther than the zone (1e-5 mm, `scx_num::consts::ZONE_DEFAULT`) out on both sides of the other. A surface the other only touches along a line is kept whole, however many faces it has. Each piece is judged by the farthest it goes, not by one point inside it (`scx_bodyq::face_surface_gap`).
-- **A different answer from main, twice** (main read, not run):
+- **A different answer from main, four times** (main read, not run; none of the four is pinned by a test or a commit message of main's):
   - a surface of **several faces** that is only touched: main cuts it along the line of contact (a region pick keeps the half it is on, a side pick beyond the tool is refused); here it is kept whole, as main keeps a surface of one face.
   - a **shallow real crossing**: main asks for pieces more than a millionth of the surface's size out on both sides, at one point inside each, so a strip over 100 mm in size that pokes 5e-5 through a plane is kept whole; here it is cut.
+  - a **shallow crossing along a join** the surface already has: main asks for the join's middle within a millionth of the size and a point inside each face beyond that, so the same strip split along the plane beforehand is kept whole; here all of the join must be proved within the zone (`scx_surface::curve_surface_gap`) and the faces that share it go past the zone on both sides, and it is cut.
+  - a **region pick on a shallow piece with a join across it**: main takes a join for part of the cut when three points of it are within a millionth of the size, so the pick keeps only the part of the piece up to the join; here only a join proved within the zone all along is part of the cut, and the pick keeps the whole piece.
+- **Unchanged:** how near a surface ends on the other (its edges' middles and corners within a millionth of its size), main's rule for "ends on it" against "stops short".
 - **Why:** splitting a sheet across its middle must not change what a trim keeps of it, and nor must its size. Best for users over the pin.
 - **Examples:** a strip of the cylinder of radius 5, 1 rad wide and 10 high (50), split at half its height, against its tangent plane: 50 kept. A strip of radius 100, 1 rad wide and 100 high (10000), the plane 5e-5 inside its tangent plane: the cap beyond is 20000a with a = 2 asin(sqrt(5e-5 / 200)) = 0.001, so 20, and the rest 9980.
 - **Until:** scx PF6582 makes a touch that does not cross no cut in the split itself, which should make this filter unnecessary; take it out then, keeping the tests.
 - **Decided:** APP-8, 2026-12-22, app-side; number 110 given by the coordinator.
-- **Tests:** kernel `surface_trim::tests::{a_strip_of_two_faces_that_only_touches_a_plane_is_kept_whole, a_shallow_crossing_of_a_large_strip_is_a_cut, a_large_strip_that_only_touches_a_plane_is_kept_whole, a_tangent_contact_at_an_inflection_is_a_cut}`.
+- **Tests:** kernel `surface_trim::tests::{a_strip_of_two_faces_that_only_touches_a_plane_is_kept_whole, a_shallow_crossing_of_a_large_strip_is_a_cut, a_shallow_crossing_along_joins_is_a_cut, a_large_strip_that_only_touches_a_plane_is_kept_whole, a_tangent_contact_at_an_inflection_is_a_cut}`.
 - **Status:** branch `app8-trim-touch`.

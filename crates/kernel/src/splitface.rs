@@ -494,6 +494,32 @@ impl ToolSide {
         self.0.iter().filter_map(|m| m.near(p, &mut budget, &stop)).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(f64::NAN, |(_, side)| side)
     }
 
+    /// The tool's surface, where it is one whole surface: a plane's or a face's.
+    fn whole_surface(&self) -> Result<&Surface> {
+        match self.0.as_slice() {
+            [Measured { swept: Swept { surface, u: None, v: None }, .. }] => Ok(surface),
+            _ => Err(KernelError::Internal("trim: a tool of one whole surface is needed here".into())),
+        }
+    }
+
+    /// Whether the whole of edge `e` lies within `zone` of the tool (one whole surface), proved
+    /// (`scx_surface::curve_surface_gap`); an edge at `zone` itself, which can't be proved within
+    /// it, does not. Its middle and quarters are only asked first, to leave an edge that is off
+    /// the tool at one of them without a search.
+    pub(crate) fn holds_edge(&self, e: scx_brep::Edge<'_>, zone: f64) -> Result<bool> {
+        let scx_brep::EdgeShape::Curve { curve, interval } = e.shape() else { return Ok(false) };
+        let (t0, t1) = (interval.min(), interval.max());
+        if [0.5, 0.25, 0.75].iter().any(|s| self.at(v3(curve.point(t0 + (t1 - t0) * s))).abs() > zone) {
+            return Ok(false);
+        }
+        let surface = self.whole_surface()?;
+        let (mut budget, stop) = (crate::scx::budget(), crate::scx::call_stop());
+        match scx_surface::curve_surface_gap(curve, &interval, surface, scx_surface::Aim::near(zone), &mut budget, &stop) {
+            Ok(gap) => Ok(gap.exceeds(zone) == Some(false)),
+            Err(e) => Err(KernelError::Failed(format!("trim: whether a join lies on the tool can't be told: {e}"))),
+        }
+    }
+
     /// The side of the tool (one whole surface: a plane's or a face's) that face `face` of
     /// `body` goes farther than `zone` out on: `true` its positive side, `None` where all of the
     /// face lies within `zone` of it. The face is a piece the tool has cut, so it lies on one
@@ -506,9 +532,7 @@ impl ToolSide {
         if let Some(s) = past.filter(|s| s.is_finite()) {
             return Ok(Some(s > 0.0));
         }
-        let [Measured { swept: Swept { surface, u: None, v: None }, .. }] = self.0.as_slice() else {
-            return Err(KernelError::Internal("trim: a tool of one whole surface is needed here".into()));
-        };
+        let surface = self.whole_surface()?;
         let (mut budget, stop) = (crate::scx::budget(), crate::scx::call_stop());
         let gap = scx_bodyq::face_surface_gap(body.scx()?, body.face_id(face)?, None, surface, Length::from_mm(zone), &mut budget, &stop)
             .map_err(|e| KernelError::Failed(format!("trim: how far a piece goes from the tool: {e}")))?;
