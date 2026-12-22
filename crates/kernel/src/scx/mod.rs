@@ -98,6 +98,22 @@ pub(crate) fn failed(stage: &str, e: impl std::fmt::Display) -> BackendError {
     BackendError::Failed(format!("scx {stage}: {e}"))
 }
 
+/// A Boolean's scx error as the kernel's: a sphere's pole between two faces of the other operand,
+/// nearer one than the resolution (scx `BooleanUnsupported::PoleBetweenFaces`, PF6219), in plain
+/// words ([`crate::POLE_BETWEEN_FACES`]) located at the pole, a point of `operands` (the squeezed
+/// operands the Boolean ran on, in its order); anything else as [`failed`].
+pub(crate) fn boolean_failed(e: scx_boolean::BooleanError, operands: [&scx_brep::Brep; 2]) -> BackendError {
+    if let scx_boolean::BooleanError::Unsupported(scx_boolean::BooleanUnsupported::PoleBetweenFaces { operand, vertex }) = &e {
+        let point = operands.get(operand.index()).and_then(|b| b.vertex(*vertex)).map(|v| {
+            let p = v.point();
+            [p.x, p.y, p.z]
+        });
+        let at = solidcraft_kernel_api::location::FailureLocation { point, ..Default::default() };
+        return BackendError::Invalid(format!("boolean: {}", crate::POLE_BETWEEN_FACES)).at(at);
+    }
+    failed("boolean", e)
+}
+
 impl ScxBody {
     /// The scx body as SolidCraft holds it, with no history.
     pub(crate) fn hold(body: scx_brep::Brep) -> ScxBody {
@@ -530,11 +546,11 @@ impl HeldKernel for ScxKernel {
             let done = with_cx(|cx| {
                 let (sa, sb) = squeezed_operands(&a.body, &b.body, cx).map_err(|e| failed("boolean: squeezing the operands", e))?;
                 if !sheet_a && !sheet_b {
-                    return scx_boolean::boolean(&sa, &sb, op, cx).map_err(|e| failed("boolean", e));
+                    return scx_boolean::boolean(&sa, &sb, op, cx).map_err(|e| boolean_failed(e, [&sa, &sb]));
                 }
                 let (solid, faces) = sheet_rule(op, sheet_a, sheet_b);
                 let rule = scx_boolean::Rule { solid: &*solid, faces: scx_boolean::Faces::Where(&*faces) };
-                scx_boolean::combine(&sa, &sb, &rule, cx).map_err(|e| failed("boolean", e))
+                scx_boolean::combine(&sa, &sb, &rule, cx).map_err(|e| boolean_failed(e, [&sa, &sb]))
             })?;
             removed_notices(&done.report.warnings);
             if done.body.faces().len() == 0 {
@@ -792,7 +808,7 @@ pub fn scx_of(body: &dyn HeldBody) -> Option<&scx_brep::Brep> {
 pub fn boolean_scx(a: &scx_brep::Brep, b: &scx_brep::Brep) -> Result<scx_brep::Brep, BackendError> {
     with_cx(|cx| {
         let (sa, sb) = squeezed_operands(a, b, cx).map_err(|e| failed("boolean: squeezing the operands", e))?;
-        scx_boolean::boolean(&sa, &sb, scx_boolean::BooleanOp::Subtract, cx).map(|d| d.body).map_err(|e| failed("boolean", e))
+        scx_boolean::boolean(&sa, &sb, scx_boolean::BooleanOp::Subtract, cx).map(|d| d.body).map_err(|e| boolean_failed(e, [&sa, &sb]))
     })
 }
 

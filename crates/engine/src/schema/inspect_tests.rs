@@ -5,9 +5,9 @@ use solidcraft_math::det::DetMath;
 
 use super::{
     BodyFeaturesParams, BodyListParams, ClassifyPointsParams, ClassifyPointsResult, ColoredComponentsParams, ColoredComponentsResult, CommandEntry,
-    CommandsParams, DescribeParams, DocInfoParams, DocInfoResult, DocumentInspectParams, DocumentInspectResult, DocumentRevisionParams,
-    MaterialAssignParams, MaterialAssignResult, MaterialListParams, MaterialListResult, MeasureParams, MeasureResult, ModelBodyFeatures, ModelEdges,
-    ModelFaces, ModelThreads, ModelThreadsParams, RevisionResult, SketchInspectParams, SketchInspected,
+    CommandsParams, DescribeParams, DistanceToBodyParams, DistanceToBodyResult, DocInfoParams, DocInfoResult, DocumentInspectParams,
+    DocumentInspectResult, DocumentRevisionParams, MaterialAssignParams, MaterialAssignResult, MaterialListParams, MaterialListResult, MeasureParams,
+    MeasureResult, ModelBodyFeatures, ModelEdges, ModelFaces, ModelThreads, ModelThreadsParams, RevisionResult, SketchInspectParams, SketchInspected,
 };
 use crate::Session;
 use crate::schema::tests::{assert_keys, assert_strict_keeps_todays_errors, conforms};
@@ -18,6 +18,7 @@ fn schemas_and_the_key_check_agree() {
     assert_keys(input_schema_for::<DescribeParams>(), &["command"]);
     assert_keys(input_schema_for::<BodyListParams>(), &["body"]);
     assert_keys(input_schema_for::<ClassifyPointsParams>(), &["body", "face", "points"]);
+    assert_keys(input_schema_for::<DistanceToBodyParams>(), &["body", "points"]);
     assert_keys(input_schema_for::<ModelThreadsParams>(), &[]);
     assert_keys(input_schema_for::<BodyFeaturesParams>(), &["body"]);
     assert_keys(input_schema_for::<ColoredComponentsParams>(), &["enabled"]);
@@ -401,7 +402,7 @@ fn inspect_schemas_and_the_key_check_agree() {
     assert_keys(input_schema_for::<MeasureParams>(), &["bodies", "count_only", "items", "limit", "mode", "names_only", "offset", "within"]);
     assert_keys(input_schema_for::<CommandsParams>(), &[]);
     assert_keys(input_schema_for::<MaterialListParams>(), &[]);
-    assert_keys(input_schema_for::<MaterialAssignParams>(), &["bodies", "material"]);
+    assert_keys(input_schema_for::<MaterialAssignParams>(), &["bodies", "entry", "material"]);
     assert_keys(input_schema_for::<SketchInspectParams>(), &["sketch"]);
     assert_keys(input_schema_for::<DocumentRevisionParams>(), &[]);
 }
@@ -534,7 +535,7 @@ fn the_types_read_each_key_as_the_handler_does() {
 }
 
 /// The schemas say what the handlers need: `material.assign` can't do without `bodies` and
-/// `material`, though its type leaves them to the handler's message; `inspect.measure` takes
+/// `material` or `entry` (one of them), though its type leaves them to the handler's message; `inspect.measure` takes
 /// bodies or items.
 #[test]
 fn the_schemas_take_what_the_handlers_read() {
@@ -553,6 +554,9 @@ fn the_schemas_take_what_the_handlers_read() {
             (json!({"bodies": ["A"]}), false),
             (json!({"bodies": [], "material": "Steel"}), false),
             (json!({"bodies": ["A"], "material": 4}), false),
+            (json!({"bodies": ["A"], "entry": "user.shop/material-steel"}), true),
+            (json!({"bodies": ["A"], "material": "Steel", "entry": "user.shop/material-steel"}), false),
+            (json!({"bodies": ["A"], "entry": 4}), false),
         ],
     );
     takes(
@@ -1075,6 +1079,46 @@ fn the_command_list_matches_its_schema() {
     assert!(run(&mut warn, "engine.commands", json!({"lst": 1})).is_array());
 }
 
+#[test]
+fn command_list_reports_default_ribbon_placements() {
+    let list = run(&mut Session::default(), "engine.commands", json!({}));
+    let entries = list.as_array().unwrap();
+    let entry = |id: &str| entries.iter().find(|c| c["id"] == id).unwrap();
+    assert!(entry("sketch.create")["ribbon"].as_array().unwrap().contains(&json!({
+        "tab": "Model", "group": "Sketch", "label": "New Sketch", "in_menu": false
+    })));
+    assert_eq!(entry("sketch.create")["label"], "Create Sketch");
+    assert!(entry("parameters.change")["ribbon"].as_array().unwrap().iter().any(|p| p["group"] == "Configure"));
+    assert_eq!(entry("sketch.solve")["ribbon"], json!([]));
+}
+
+#[test]
+fn every_default_ribbon_button_is_in_the_command_list() {
+    let list = run(&mut Session::default(), "engine.commands", json!({}));
+    let specs = crate::command_specs();
+    for section in crate::ribbon::SECTIONS {
+        let (commands, promoted) = crate::ribbon::layout(section.tab, section.panel, &specs).unwrap();
+        for command in commands.iter().take(promoted) {
+            let entry = list.as_array().unwrap().iter().find(|c| c["id"] == command.id).unwrap();
+            let placements = entry["ribbon"].as_array().unwrap();
+            assert!(
+                placements.iter().any(|p| {
+                    p["tab"].as_str().unwrap().eq_ignore_ascii_case(match section.tab {
+                        "DRAWING PARTS" => "Parts & Tables",
+                        tab => tab.strip_prefix("DRAWING ").unwrap_or(tab),
+                    }) && p["group"].as_str().unwrap().eq_ignore_ascii_case(section.panel)
+                        && p["label"] == crate::ribbon::ribbon_button_label(command)
+                        && p["in_menu"] == false
+                }),
+                "{} in {}/{}: {placements:?}",
+                command.id,
+                section.tab,
+                section.panel
+            );
+        }
+    }
+}
+
 /// A misspelt key runs in Warn and is reported, with a reply that still matches its schema.
 #[test]
 fn a_misspelt_key_is_reported_in_warn() {
@@ -1208,6 +1252,25 @@ fn classify_points_reads_material_and_outward_normals_without_editing() {
     assert_eq!(s.design_token(), revision);
 }
 
+/// Decision 105: a cone of radius 3 and height 4 on XY, its apex at (0, 0, 4). The apex is on the
+/// wall with no normal (null), and the wall point beside it in the same call keeps its own: at
+/// (1.5, 0, 2) the wall falls 3 out for 4 down, so its normal is (4, 0, 3) / 5.
+#[test]
+fn classify_points_answers_a_cones_apex_with_no_normal() {
+    let mut s = Session::default();
+    run(&mut s, "solid.cone", json!({"radius":3, "top_radius":0, "height":4, "base":[0,0,0], "body_name":"Cone"}));
+    let id = "inspect.classify_points";
+    let r = run(&mut s, id, json!({"body":"Cone", "points":[[0,0,4], [1.5,0,2], [0,0,1], [0,0,5]]}));
+    matches::<ClassifyPointsResult>(id, &r, false);
+    let (apex, wall) = (&r["results"][0], &r["results"][1]);
+    assert_eq!((apex["class"].as_str(), wall["class"].as_str()), (Some("on"), Some("on")), "{r}");
+    assert_eq!(apex["face"], wall["face"], "{r}");
+    assert!(apex.as_object().unwrap().contains_key("normal") && apex["normal"].is_null(), "{r}");
+    let n = crate::params::vec3(&wall["normal"]).unwrap();
+    assert!((n - solidcraft_values::Vec3::new(0.8, 0.0, 0.6)).len() < 1e-9, "{r}");
+    assert_eq!((&r["results"][2]["class"], &r["results"][3]["class"]), (&json!("inside"), &json!("outside")), "{r}");
+}
+
 /// A flat face's outward normal has plain zeros in its other two slots: the reply never
 /// reads `-0.0`, which prints as a signed zero a client has to special-case.
 #[test]
@@ -1256,6 +1319,54 @@ fn classify_points_honours_tolerance_trim_and_face_selection() {
     // The top plane extends over the hole; its trimmed face does not.
     assert!(s.execute(id, &json!({"body":"Block", "points":[[6,5,5]], "face":[2,2,10]})).is_err());
     assert!(s.execute(id, &json!({"body":"Block", "points":[[2,2,10]], "face":[5,5,10]})).is_err());
+}
+
+/// A point is on a face within one zone of it, on both sides: the larger of the document's
+/// resolution and the face's accuracy (decision 107), here 1e-5 mm, since these faces are exact.
+/// The probes at 1.9, 2 and 2.1 zones are region controls: on the material's side they are
+/// inside, on the other outside. The plane is also probed at the zone itself; on curved faces,
+/// where adding a tiny displacement to a large radius can round either way, the probes keep a
+/// little clear of the cutoff.
+/// Test change (decision 107, main #32815): main counts the point's tolerance and the face's
+/// together, a band of 1e-5 + 1e-5 = 2e-5 mm, so its probes at 1.9 and 2 zones were on. The
+/// zone is max(1e-5, 0) = 1e-5 mm, and 1.9 and 2 are past it as 2.1 is.
+#[test]
+fn classify_points_counts_both_tolerances_at_a_plane_bore_and_ball() {
+    const ZONE: f64 = 1e-5;
+    for scale in [1.0, 1000.0] {
+        let mut s = Session { param_check: ParamCheck::Strict, ..Session::default() };
+        run(&mut s, "solid.box", json!({"length":60.*scale, "width":40.*scale, "height":25.*scale, "body_name":"Block"}));
+        run(
+            &mut s,
+            "solid.cylinder",
+            json!({"radius":8.*scale, "height":25.*scale, "base":[30.*scale,20.*scale,0], "operation":"cut", "targets":["Block"]}),
+        );
+        run(&mut s, "solid.sphere", json!({"radius":20.*scale, "center":[0,0,0], "operation":"new", "body_name":"Ball"}));
+        for body in ["Block", "Ball"] {
+            assert_eq!(s.model.state().body(body).unwrap().body.tolerance(), ZONE, "{body}'s resolution");
+        }
+
+        // Positive distances point out of the material, towards the axis for the bore.
+        let mut check = |body: &str, zones: &[f64], at: &dyn Fn(f64) -> [f64; 3]| {
+            let points: Vec<[f64; 3]> = zones.iter().map(|z| at(z * ZONE)).collect();
+            let r = run(&mut s, "inspect.classify_points", json!({"body":body, "points":points}));
+            for (i, z) in zones.iter().enumerate() {
+                let expected = if z.abs() <= 1.0 {
+                    "on"
+                } else if *z < 0.0 {
+                    "inside"
+                } else {
+                    "outside"
+                };
+                assert_eq!(r["results"][i]["class"], expected, "{body}, {z} zones out, at {:?}: {r}", points[i]);
+            }
+        };
+        let clear = [-2.1, -2.0, -1.9, -1.1, -0.9, 0.9, 1.1, 1.9, 2.0, 2.1];
+        check("Block", &clear, &|d| [-d, 20. * scale, 12.5 * scale]);
+        check("Block", &[-1.0, 1.0], &|d| [-d, 20. * scale, 12.5 * scale]);
+        check("Block", &clear, &|d| [38. * scale - d, 20. * scale, 12.5 * scale]);
+        check("Ball", &clear, &|d| [12. * scale + 0.6 * d, 16. * scale + 0.8 * d, 0.]);
+    }
 }
 
 /// A hollow rectangular tube (60x25x238 mm, 2.5 mm walls) with a batch containing points
@@ -1366,6 +1477,105 @@ fn classify_points_refuses_hostile_inputs_in_every_check_mode() {
         }
         assert_eq!(s.doc, before);
     }
+}
+
+/// A radius-4 through bore in a 20 mm cube. The point above the opening is 3 mm
+/// radially and 4 mm vertically from the rim, so its closest distance is 5, not 4.
+#[test]
+fn distance_to_body_measures_material_void_and_trimmed_rims_in_order() {
+    let mut s = Session { param_check: ParamCheck::Warn, ..Session::default() };
+    run(&mut s, "solid.box", json!({"length":20, "width":20, "height":20, "body_name":"Block"}));
+    run(&mut s, "solid.cylinder", json!({"radius":4, "height":20, "base":[10,10,0], "operation":"cut", "targets":["Block"]}));
+    let before = s.doc.clone();
+    let revision = s.design_token();
+    let id = "inspect.distance_to_body";
+    let r = run(&mut s, id, json!({"body":"Block", "points":[[10,15,10], [10,13,10], [10,14,10], [10,11,24], [23,24,10]]}));
+    matches::<DistanceToBodyResult>(id, &r, false);
+    assert_eq!(r["body"], "Block");
+    let faces = listed_faces(&mut s, "Block");
+    let expected = [(-1., [10., 14., 10.]), (1., [10., 14., 10.]), (0., [10., 14., 10.]), (5., [10., 14., 20.]), (5., [20., 20., 10.])];
+    assert_eq!(r["results"].as_array().unwrap().len(), expected.len());
+    for (i, (distance, closest)) in expected.into_iter().enumerate() {
+        let row = &r["results"][i];
+        assert!((num(&row["distance_mm"]) - distance).abs() < 1e-8, "{row}");
+        let got = crate::params::vec3(&row["closest"]).unwrap();
+        assert!((got - solidcraft_values::Vec3::from(closest)).len() < 1e-8, "{row}");
+        let face = faces.iter().find(|f| f["name"] == row["face"]).unwrap();
+        if i < 3 {
+            assert!((num(&face["cylinder"]["radius"]) - 4.0).abs() < 1e-9, "{row}");
+        }
+    }
+    let warned = run(&mut s, id, json!({"body":"Block", "points":[[1,2,3]], "poins":[]}));
+    matches::<DistanceToBodyResult>(id, &warned, true);
+    assert_eq!(s.doc, before);
+    assert_eq!(s.design_token(), revision);
+}
+
+#[test]
+fn distance_to_body_uses_the_occurrence_in_world_space() {
+    let mut s = Session { param_check: ParamCheck::Strict, ..Session::default() };
+    let part = run(&mut s, "component.create", json!({"name":"Part", "grounded":false}));
+    run(&mut s, "solid.box", json!({"length":10, "width":20, "height":30, "body_name":"Box"}));
+    run(&mut s, "component.activate", json!({"component":0}));
+    run(&mut s, "occurrence.copy", json!({"component":part["component"], "translate":[40,0,0]}));
+    let body = "Box (Part:2)";
+    let id = "inspect.distance_to_body";
+    let r = run(&mut s, id, json!({"body":body, "points":[[37,6,6], [44,6,6]]}));
+    matches::<DistanceToBodyResult>(id, &r, false);
+    assert_eq!(r["body"], body);
+    for (i, distance) in [3., -4.].into_iter().enumerate() {
+        let row = &r["results"][i];
+        assert!((num(&row["distance_mm"]) - distance).abs() < 1e-9, "{row}");
+        let got = crate::params::vec3(&row["closest"]).unwrap();
+        assert!((got - solidcraft_values::Vec3::from([40., 6., 6.])).len() < 1e-9, "{row}");
+    }
+    let on = run(&mut s, "inspect.classify_points", json!({"body":body, "points":[[40,6,6]]}));
+    for i in 0..2 {
+        assert_eq!(r["results"][i]["face"], on["results"][0]["face"]);
+    }
+}
+
+#[test]
+fn distance_to_body_bounds_batches_and_refuses_invalid_points_in_every_mode() {
+    let schema = input_schema_for::<DistanceToBodyParams>();
+    assert_eq!(schema.as_value()["properties"]["points"]["maxItems"], 256);
+    let id = "inspect.distance_to_body";
+    let bad = [
+        json!({}),
+        json!({"body":"missing", "points":[[0,0,0]]}),
+        json!({"body":"Block", "points":[]}),
+        json!({"body":"Block", "points":vec![[0,0,0]; 257]}),
+        json!({"body":"Block", "points":[[1,2,3], [0,0]]}),
+        json!({"body":"Block", "points":[[0,"x",0]]}),
+        json!({"body":"Block", "points":[[1e100,0,0]]}),
+    ];
+    for mode in ParamCheck::ALL {
+        let mut s = Session { param_check: mode, ..Session::default() };
+        run(&mut s, "solid.box", json!({"length":10, "width":10, "height":10, "body_name":"Block"}));
+        for params in &bad {
+            assert!(matches!(s.execute(id, params), Err(crate::EngineError::BadParams { .. })), "{mode:?}: {params}");
+        }
+    }
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length":10, "width":10, "height":10, "body_name":"Block"}));
+    let tol = s.model.state().body("Block").unwrap().body.tolerance();
+    let r = run(&mut s, id, json!({"body":"Block", "points":vec![[tol*0.25,2.,5.]; 256]}));
+    let rows = r["results"].as_array().unwrap();
+    assert_eq!(rows.len(), 256);
+    assert!(rows.iter().all(|row| num(&row["distance_mm"]) == 0.0), "{}", rows[0]);
+}
+
+#[test]
+fn distance_to_body_refuses_mesh_and_open_surface_bodies() {
+    let id = "inspect.distance_to_body";
+    let mut s = mesh_box_session();
+    assert!(matches!(s.execute(id, &json!({"body":"Mesh", "points":[[0,0,0]]})), Err(crate::EngineError::BadParams { .. })));
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane":"XY", "name":"S"}));
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0":[0,0], "p1":[10,10]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "surface.patch", json!({"sketch":"S", "body_name":"Sheet"}));
+    assert!(matches!(s.execute(id, &json!({"body":"Sheet", "points":[[1,1,1]]})), Err(crate::EngineError::BadParams { .. })));
 }
 
 /// An assembly inventory lists placements, not just definitions (#21797). The three boxes'

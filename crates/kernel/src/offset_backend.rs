@@ -176,7 +176,7 @@ pub(crate) fn shell(b: &Body, open: &[Vec3], thickness: f64) -> Result<Body> {
             let out = result(b, done)?;
             // Said only for a shell that built.
             for n in gone {
-                crate::validation::feature_note(n);
+                crate::validation::feature_note_on(b, n);
             }
             Ok(out)
         }
@@ -545,7 +545,7 @@ pub(crate) fn draft_of(b: &Body, faces: Draft<'_>, neutral: &solidcraft_values::
     let out = result(b, done)?;
     // Said only for a draft that built.
     for n in upright {
-        crate::validation::feature_note(n);
+        crate::validation::feature_note_on(b, n);
     }
     Ok(out)
 }

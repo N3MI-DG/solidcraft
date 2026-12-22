@@ -18,6 +18,9 @@ pub trait PlaneGeom {
     fn to_world(&self, p: Vec2) -> Vec3;
     fn dir_to_world(&self, d: Vec2) -> Vec3;
     fn to_local(&self, p: Vec3) -> Vec2;
+    /// The sketch direction of space direction `d`, projected along the normal: its parts along
+    /// the plane's two axes ([`dir_to_world`](Self::dir_to_world) the other way).
+    fn dir_to_local(&self, d: Vec3) -> Vec2;
     /// Signed distance of `p` above the plane (along the normal).
     fn height(&self, p: Vec3) -> f64;
     /// Whether a planar face point and unit normal agree with this oriented plane.
@@ -59,7 +62,9 @@ impl PlaneGeom for Plane {
         self.x * d.x + self.y * d.y
     }
     fn to_local(&self, p: Vec3) -> Vec2 {
-        let d = p - self.origin;
+        self.dir_to_local(p - self.origin)
+    }
+    fn dir_to_local(&self, d: Vec3) -> Vec2 {
         Vec2::new(d.dot(self.x), d.dot(self.y))
     }
     fn height(&self, p: Vec3) -> f64 {

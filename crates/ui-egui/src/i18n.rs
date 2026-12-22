@@ -656,7 +656,12 @@ impl LocaleNames for Locale {
             "diagnostic.pattern_circular_coordinate_range",
             "diagnostic.pattern_spacing_coordinate_range",
             "diagnostic.blend_open_rim",
+            "diagnostic.boolean_pole_between_faces",
             "diagnostic.thread_flat_face",
+            "diagnostic.drawing_dimension_reads_zero_horizontal",
+            "diagnostic.drawing_dimension_reads_zero_vertical",
+            "diagnostic.drawing_dimension_reads_zero_along",
+            "diagnostic.drawing_dimension_reads_zero_end_on",
         ] {
             if let Some(message) = translated_detail(self, text, id) {
                 return message;
@@ -753,6 +758,7 @@ pub fn tr_engine_error(error: &str) -> String {
     if let Some(message) = revolve_axis_hint(locale, text)
         .or_else(|| translated_detail(locale, text, "diagnostic.blend_open_rim"))
         .or_else(|| translated_detail(locale, text, "diagnostic.thread_flat_face"))
+        .or_else(|| translated_detail(locale, text, "diagnostic.boolean_pole_between_faces"))
     {
         return message;
     }
@@ -954,6 +960,23 @@ mod tests {
         }
     }
 
+    /// A Boolean refused for a sphere's pole between two faces of the other body (scx PF6219): the
+    /// kernel's words are the catalog's English, so they read in the user's language in a command
+    /// error and in a timeline diagnostic, and the kernel's constant is that English.
+    #[test]
+    fn pole_between_faces_refusal_is_translated_in_command_and_timeline_errors() {
+        install();
+        let _scope = scope("de");
+        let id = "diagnostic.boolean_pole_between_faces";
+        let (english, german) = (Locale::for_language("en").text(id), Locale::for_language("de").text(id));
+        assert_eq!(english, solidcraft_engine::kernel::POLE_BETWEEN_FACES);
+        assert_ne!(english, german);
+        let message = format!("invalid input: boolean: {english}");
+        let translated = format!("invalid input: boolean: {german}");
+        assert_eq!(super::tr_engine_error(&message), translated);
+        assert_eq!(Locale::for_language("de").diagnostic(&format!("Cut1: {message}")), format!("Cut1: {translated}"));
+    }
+
     #[test]
     fn flat_face_thread_hint_is_translated_in_command_and_timeline_errors() {
         install();
@@ -969,6 +992,36 @@ mod tests {
             assert_eq!(Locale::for_language("en").diagnostic(&message), message);
         }
         assert_eq!(super::tr_engine_error(english), Locale::for_language("de").text(id));
+    }
+
+    /// A drawing dimension refused because it would read 0 gives its reason in the interface
+    /// language (#34609): the panel showed a Spanish lead-in followed by the engine's English. Each
+    /// reason the engine gives is the English text of its catalog message, and the Dimension tool's
+    /// panel (`tr_diagnostic`) puts the translation in its place, keeping what comes around it.
+    #[test]
+    fn a_drawing_dimension_that_reads_0_is_refused_in_the_interface_language() {
+        use super::LocaleNames;
+        use solidcraft_engine::doc::drawing::measure;
+
+        install();
+        for (engine, id) in [
+            (measure::READS_ZERO_HORIZONTAL, "diagnostic.drawing_dimension_reads_zero_horizontal"),
+            (measure::READS_ZERO_VERTICAL, "diagnostic.drawing_dimension_reads_zero_vertical"),
+            (measure::READS_ZERO_ALONG, "diagnostic.drawing_dimension_reads_zero_along"),
+            (measure::READS_ZERO_END_ON, "diagnostic.drawing_dimension_reads_zero_end_on"),
+        ] {
+            assert_eq!(Locale::for_language("en").text(id), engine, "{id}");
+            let message = format!("drawing view: {engine}");
+            assert_eq!(Locale::for_language("en").diagnostic(&message), message);
+            for language in ["es", "de", "ja", "zh", "ko", "vi", "ar", "he"] {
+                let locale = Locale::for_language(language);
+                let translated = locale.text(id);
+                assert_ne!(engine, translated, "{language} {id}");
+                assert_eq!(locale.diagnostic(&message), format!("drawing view: {translated}"), "{language} {id}");
+            }
+            let _scope = scope("es");
+            assert_eq!(super::tr_diagnostic(engine), Locale::for_language("es").text(id));
+        }
     }
 
     #[test]

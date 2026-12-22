@@ -15,6 +15,7 @@ pub mod matching;
 pub mod mirror_plane;
 pub mod pipe_network;
 pub mod primitives;
+pub mod profile_extrusion;
 pub mod projection;
 pub mod pull;
 mod scx_values;

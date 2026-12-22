@@ -72,6 +72,13 @@ pub fn near(coincidence: f64, reach: f64) -> Result<Near> {
     Ok(Near::new(Length::from_mm(coincidence), Length::from_mm(reach))?)
 }
 
+/// `body`'s zone tolerance (1e-5 mm at everyday sizes) held over its size: how near a side of a
+/// sheet lies to a line to be on it already, as main's joints read it (solidcore's zone).
+pub fn zone_near(body: &crate::Body) -> Result<Near> {
+    let zone = body.scx().map_err(|e| fail(&e.to_string()))?.resolution().zone();
+    Ok(Near::new(zone, Length::from_mm(body.size()))?)
+}
+
 fn p3(a: [f64; 3]) -> Point3 {
     Point3::new(a[0], a[1], a[2])
 }
@@ -276,7 +283,13 @@ pub struct PlanesAngle {
     /// Whether they are square to each other within the angular tolerance (half a degree,
     /// `scx_num::consts::PARALLEL_ANGLE_RAD`).
     pub square: bool,
+    /// Whether they are parallel to working precision (the angle effectively zero), not a slight
+    /// kink.
+    pub parallel: bool,
 }
+
+/// An angle no wider than this (radians) is no angle to working precision.
+const NO_ANGLE_RAD: f64 = 1e-12 * std::f64::consts::PI / 180.0;
 
 /// The angle between planes `a` and `b`, from 0 (parallel) to a right angle, and whether they are
 /// square to each other within the angular tolerance.
@@ -294,7 +307,7 @@ pub fn planes_angle(a: &OutwardPlane, b: &OutwardPlane, near: &Near) -> Result<P
     let half = std::f64::consts::FRAC_PI_2;
     let angle = if between > half { std::f64::consts::PI - between } else { between };
     let square = ua.dot(ub).abs() <= scx_num::fmath::sin(scx_num::consts::PARALLEL_ANGLE_RAD);
-    Ok(PlanesAngle { angle, square })
+    Ok(PlanesAngle { angle, square, parallel: angle <= NO_ANGLE_RAD })
 }
 
 /// A flat sheet as [`joint_lines`] reads it: its corners in order and the halfway plane it lies
@@ -433,9 +446,12 @@ struct WallOn {
 }
 
 impl WallOn {
-    /// Whether the plane through `point` with unit normal `normal` is this wall's.
-    fn holds(&self, normal: Vec3, point: Vec3, zone: f64, sine: f64) -> bool {
-        self.normal.cross(normal).length() <= sine && (point - self.point).dot(self.normal).abs() <= zone
+    /// Whether the plane through `point` with unit normal `normal` is this wall's: parallel to it
+    /// over `near`'s reach, as [`planes_meeting`] calls planes parallel, and within its
+    /// coincidence of it. Two planes that meet in a line, at however slight an angle, are two walls.
+    fn holds(&self, normal: Vec3, point: Vec3, near: &Near) -> bool {
+        let zone = near.coincidence().mm();
+        self.normal.cross(normal).length() * near.reach().mm() <= zone && (point - self.point).dot(self.normal).abs() <= zone
     }
 
     /// Whether the wall runs on past the line on both sides.
@@ -454,14 +470,14 @@ struct Piece {
 }
 
 /// Whether `a` and `b` are the same walls, each ending on the line or running on past it alike:
-/// matched one to one (augmenting paths), since within the angular tolerance one wall can hold
+/// matched one to one (augmenting paths), since within `near` one wall can hold
 /// two that do not hold each other.
-fn same_walls(a: &[WallOn], b: &[WallOn], zone: f64, sine: f64) -> bool {
+fn same_walls(a: &[WallOn], b: &[WallOn], near: &Near) -> bool {
     if a.len() != b.len() {
         return false;
     }
     let fits = |i: usize, j: usize| match (a.get(i), b.get(j)) {
-        (Some(w), Some(v)) => v.holds(w.normal, w.point, zone, sine) && v.through() == w.through(),
+        (Some(w), Some(v)) => v.holds(w.normal, w.point, near) && v.through() == w.through(),
         _ => false,
     };
     let mut of_b: Vec<Option<usize>> = vec![None; b.len()];
@@ -504,7 +520,7 @@ fn same_walls(a: &[WallOn], b: &[WallOn], zone: f64, sine: f64) -> bool {
 /// The stretch `(lo, hi)` of the line through `point` along `along`, read from `read`: the
 /// sheets with an edge all along it, or whose interior the line crosses all along it, grouped
 /// into walls. `None` when no sheet has an edge there or fewer than two walls are on it.
-fn piece(sheets: &[SheetOnPlane], read: &[(usize, Reading)], point: Vec3, along: Vec3, (lo, hi): (f64, f64), zone: f64, sine: f64) -> Option<Piece> {
+fn piece(sheets: &[SheetOnPlane], read: &[(usize, Reading)], point: Vec3, along: Vec3, (lo, hi): (f64, f64), near: &Near) -> Option<Piece> {
     let mid = (lo + hi) * 0.5;
     let covers = |a: f64, b: f64| a.min(b) < mid && mid < a.max(b);
     let mut walls: Vec<WallOn> = Vec::new();
@@ -518,7 +534,7 @@ fn piece(sheets: &[SheetOnPlane], read: &[(usize, Reading)], point: Vec3, along:
         }
         edged |= !edges.is_empty();
         let plane_point = sheets.get(*i).map_or(point, |s| v3(s.plane.point));
-        let at = if let Some(w) = walls.iter().position(|w| w.holds(r.normal, plane_point, zone, sine)) {
+        let at = if let Some(w) = walls.iter().position(|w| w.holds(r.normal, plane_point, near)) {
             w
         } else {
             walls.push(WallOn { normal: r.normal, point: plane_point, plus: false, minus: false });
@@ -559,7 +575,8 @@ fn piece(sheets: &[SheetOnPlane], read: &[(usize, Reading)], point: Vec3, along:
 /// coincidence of `near` all along the stretch their sheets reach) are read together. The line
 /// is cut wherever a sheet's edge on it, or a stretch of it inside a sheet, starts or ends, and
 /// each stretch between two cuts is read on its own: a sheet is on it when one of its edges lies
-/// all along it, or the line crosses its interior all along it. Sheets in one plane are one
+/// all along it, or the line crosses its interior all along it. Sheets in one plane (parallel over
+/// `near`'s reach and within its coincidence, as [`planes_meeting`] reads it) are one
 /// wall; how the walls meet is read from the sides of the line they lie on ([`WallsMeet`]). A
 /// stretch where no sheet has an edge, or with fewer than two walls, is left out. Neighbouring
 /// stretches with the same walls meeting the same way are one joint line. The angular tolerance
@@ -651,9 +668,9 @@ pub fn joint_lines(sheets: &[SheetOnPlane], meetings: &[Meeting], near: &Near) -
         let mut pieces: Vec<Piece> = Vec::new();
         for w in cuts.windows(2) {
             let [lo, hi] = w else { continue };
-            let Some(p) = piece(sheets, &read, point, along, (*lo, *hi), zone, sine) else { continue };
+            let Some(p) = piece(sheets, &read, point, along, (*lo, *hi), near) else { continue };
             match pieces.last_mut() {
-                Some(last) if p.lo <= last.hi + zone && last.meet == p.meet && same_walls(&last.walls, &p.walls, zone, sine) => {
+                Some(last) if p.lo <= last.hi + zone && last.meet == p.meet && same_walls(&last.walls, &p.walls, near) => {
                     last.hi = p.hi;
                     last.sheets.extend(p.sheets);
                 }
@@ -678,14 +695,177 @@ pub fn planes_meeting(a: &OutwardPlane, b: &OutwardPlane, near: &Near) -> Result
     })
 }
 
-/// `polygon` with its edge `edge` moved onto `line`, its neighbours stretched to meet it;
-/// `None` where the edge does not run along the line or a neighbour runs along it.
-pub fn move_edge_onto_line(polygon: &[[f64; 3]], edge: usize, line: &Line, near: &Near) -> Result<Option<Vec<[f64; 3]>>> {
-    let corners: Vec<Point3> = polygon.iter().map(|p| p3(*p)).collect();
-    let line = bq::Line3 { point: p3(line.point), direction: v3(line.direction) };
-    Ok(match bq::move_edge_onto_line(&corners, edge, &line, near.coincidence())? {
-        bq::Moved::Polygon(moved) => Some(moved.into_iter().map(ap).collect()),
-        _ => None,
+/// What [`move_edge_onto_line`] did with a side.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EdgeMove {
+    /// The side moved onto the line: the polygon's corners after it, as many as before.
+    Moved(Vec<[f64; 3]>),
+    /// The side is not parallel to the line, or a side beside it is parallel to the line (so it
+    /// never crosses it, and the corner has nowhere to slide to).
+    NotParallel,
+    /// The move would turn side `side` (its first corner's index) round past its far corner,
+    /// folding the polygon: not made.
+    Folds {
+        /// The side that would turn round.
+        side: usize,
+    },
+    /// Side `side`, the one moved or one beside it, has no length: not moved.
+    Collapsed {
+        /// The side with no length.
+        side: usize,
+    },
+    /// Moved, the side or one beside it would cross side `side`, one not beside it (the line
+    /// runs through a notch): not made.
+    Crosses {
+        /// The side that would be crossed.
+        side: usize,
+    },
+}
+
+/// What [`sides_along`] looks for a polygon's sides along.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Along {
+    /// A segment between two points: a side lies on its line, within its ends.
+    Segment([[f64; 3]; 2]),
+    /// A whole line: a side lies on it, anywhere.
+    Line(Line),
+}
+
+/// `polygon` as scx's points: three corners or more, not too many, all finite.
+fn corners_of(polygon: &[[f64; 3]]) -> Result<Vec<Point3>> {
+    if !(3..=MAX_CORNERS).contains(&polygon.len()) {
+        return Err(fail("a polygon has three or more corners, and not too many"));
+    }
+    if !polygon.iter().flatten().all(|c| c.is_finite()) {
+        return Err(fail("a polygon's corners must be finite"));
+    }
+    Ok(polygon.iter().map(|p| p3(*p)).collect())
+}
+
+/// Side `k` of `corners` (going round), from its first corner to the next.
+fn side_of(corners: &[Point3], k: usize) -> Option<(Point3, Point3)> {
+    Some((*corners.get(k)?, *corners.get(k + 1).or_else(|| corners.first())?))
+}
+
+/// The sides of `polygon` (each by its first corner's index, in order) lying along `along` within
+/// `slack`, parallel to it within the angular tolerance (`scx_num::consts::PARALLEL_ANGLE_RAD`),
+/// and for a segment within its ends, `slack` past them allowed. A side or segment no longer than
+/// `slack` has no direction to compare and lies along nothing.
+///
+/// # Errors
+/// Fewer than three corners or too many, a corner, point or direction that is not finite, a line's
+/// direction of zero length, or a slack that is negative or not finite.
+pub fn sides_along(polygon: &[[f64; 3]], along: &Along, slack: f64) -> Result<Vec<usize>> {
+    let corners = corners_of(polygon)?;
+    if !(slack.is_finite() && slack >= 0.0) {
+        return Err(fail("the slack is a finite length, zero or more"));
+    }
+    let finite = |v: &[f64; 3]| v.iter().all(|c| c.is_finite());
+    let (origin, unit, extent) = match along {
+        Along::Segment([s0, s1]) => {
+            let d = p3(*s1) - p3(*s0);
+            if !(finite(s0) && finite(s1) && finite(&av(d))) {
+                return Err(fail("the segment's ends must be finite and near enough to measure"));
+            }
+            match d.length_and_unit() {
+                Some((length, unit)) if length > slack => (p3(*s0), *unit, Some(length)),
+                _ => return Ok(Vec::new()),
+            }
+        }
+        Along::Line(line) => {
+            if !(finite(&line.point) && finite(&line.direction)) {
+                return Err(fail("the line must be finite"));
+            }
+            let unit = v3(line.direction).length_and_unit().map(|(_, u)| *u).ok_or_else(|| fail("the line's direction has zero length"))?;
+            (p3(line.point), unit, None)
+        }
+    };
+    let sine = scx_num::fmath::sin(scx_num::consts::PARALLEL_ANGLE_RAD);
+    let on = |p: Point3| {
+        let r = p - origin;
+        let t = r.dot(unit);
+        (r - unit * t).length() <= slack && extent.is_none_or(|length| t >= -slack && t <= length + slack)
+    };
+    Ok((0..corners.len())
+        .filter(|&k| {
+            side_of(&corners, k).is_some_and(|(a, b)| {
+                (b - a).length_and_unit().is_some_and(|(length, side)| length > slack && side.cross(unit).length() <= sine && on(a) && on(b))
+            })
+        })
+        .collect())
+}
+
+/// The sides of `polygon` that already lie on `line` within the coincidence of `near`.
+///
+/// # Errors
+/// As [`sides_along`].
+pub fn sides_on_line(polygon: &[[f64; 3]], line: &Line, near: &Near) -> Result<Vec<usize>> {
+    sides_along(polygon, &Along::Line(*line), near.coincidence().mm())
+}
+
+/// `polygon` with its edge `edge` moved onto `line`, its neighbours stretched to meet it, or why
+/// it was not moved ([`EdgeMove`]). scx moves the edge (`scx_bodyq::move_edge_onto_line`); it does
+/// not say whether the moved outline folds over or crosses itself, which is told here from the
+/// corners it gives.
+///
+/// # Errors
+/// A polygon or line scx refuses.
+pub fn move_edge_onto_line(polygon: &[[f64; 3]], edge: usize, line: &Line, near: &Near) -> Result<EdgeMove> {
+    let corners = corners_of(polygon)?;
+    let n = corners.len();
+    if edge >= n {
+        return Err(fail("an edge past the corners"));
+    }
+    let zone = near.coincidence().mm();
+    let before = |i: usize| if i == 0 { n - 1 } else { i - 1 };
+    let next = |i: usize| if i + 1 >= n { 0 } else { i + 1 };
+    // The side moved, then the ones beside it.
+    let changed = [edge, before(edge), next(edge)];
+    for side in changed {
+        if side_of(&corners, side).is_none_or(|(a, b)| a.distance(b) <= zone) {
+            return Ok(EdgeMove::Collapsed { side });
+        }
+    }
+    let target = bq::Line3 { point: p3(line.point), direction: v3(line.direction) };
+    let bq::Moved::Polygon(moved) = bq::move_edge_onto_line(&corners, edge, &target, near.coincidence())? else {
+        return Ok(EdgeMove::NotParallel);
+    };
+    // A side that now runs back the way it came folds the outline; one closed up to a point does not.
+    for side in [before(edge), next(edge), edge] {
+        let (Some((a, b)), Some((c, d))) = (side_of(&corners, side), side_of(&moved, side)) else { continue };
+        if (b - a).length_and_unit().is_some_and(|(_, unit)| (d - c).dot(*unit) < -zone) {
+            return Ok(EdgeMove::Folds { side });
+        }
+    }
+    if let Some(side) = crossed(&corners, &moved, changed, zone) {
+        return Ok(EdgeMove::Crosses { side });
+    }
+    Ok(EdgeMove::Moved(moved.into_iter().map(ap).collect()))
+}
+
+/// The first side of `moved` (a planar outline, `corners` before the move) that one of the sides
+/// `changed` properly crosses, other than the sides beside it: each side's ends lie more than
+/// `zone` either side of the other's line, so a side touching another, or one with no length,
+/// crosses nothing.
+fn crossed(corners: &[Point3], moved: &[Point3], changed: [usize; 3], zone: f64) -> Option<usize> {
+    let n = moved.len();
+    let [edge, first, _] = changed;
+    let (a, b) = side_of(corners, edge)?;
+    let (p, q) = side_of(corners, first)?;
+    let (_, normal) = (q - p).cross(b - a).length_and_unit()?;
+    // How far `c` lies from the line through a side (signed): none for a side with no length.
+    let from = |(a, b): (Point3, Point3), c: Point3| {
+        let (length, unit) = (b - a).length_and_unit()?;
+        (length > zone).then(|| normal.cross(*unit).dot(c - a))
+    };
+    let apart = |s: (Point3, Point3), t: (Point3, Point3)| {
+        let (Some(p), Some(q)) = (from(s, t.0), from(s, t.1)) else { return false };
+        (p > zone && q < -zone) || (p < -zone && q > zone)
+    };
+    let beside = |c: usize, j: usize| j == c || (j + 1) % n == c || (c + 1) % n == j;
+    changed.into_iter().find_map(|c| {
+        let mine = side_of(moved, c)?;
+        (0..n).filter(|j| !beside(c, *j)).find(|j| side_of(moved, *j).is_some_and(|other| apart(mine, other) && apart(other, mine)))
     })
 }
 
@@ -904,4 +1084,55 @@ fn regions2(regions: &[scx_planar::Region]) -> Result<Vec<Region2>> {
                 .ok_or_else(|| fail("a region scx made has a curve a sheet's outline does not hold (an ellipse or Bézier arc)"))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two sheets 10 x 4 that share the edge x = 0, y 0 to 10, the second tilted up `degrees`,
+    /// each plane given by a point of that edge: they are two walls meeting in a corner at 0.3
+    /// degrees as at 30, and one wall, so no joint, only when they lie in one plane.
+    #[test]
+    fn sheets_at_a_slight_angle_are_two_walls_and_sheets_in_one_plane_are_one() {
+        let near = near(1e-5, 1e2).unwrap();
+        let read = |degrees: f64| {
+            let (sin, cos) =
+                (scx_num::fmath::sin(degrees * std::f64::consts::PI / 180.0), scx_num::fmath::cos(degrees * std::f64::consts::PI / 180.0));
+            let flat = SheetOnPlane {
+                corners: vec![[-4.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 10.0, 0.0], [-4.0, 10.0, 0.0]],
+                plane: OutwardPlane { point: [0.0, 5.0, 0.0], outward: [0.0, 0.0, 1.0] },
+            };
+            let tilted = SheetOnPlane {
+                corners: vec![[0.0, 0.0, 0.0], [4.0 * cos, 0.0, 4.0 * sin], [4.0 * cos, 10.0, 4.0 * sin], [0.0, 10.0, 0.0]],
+                plane: OutwardPlane { point: [0.0, 5.0, 0.0], outward: [-sin, 0.0, cos] },
+            };
+            let line = Line { point: [0.0, 0.0, 0.0], direction: [0.0, 1.0, 0.0] };
+            joint_lines(&[flat, tilted], &[Meeting { line, sheets: vec![0, 1] }], &near).unwrap()
+        };
+        let corner = JointLine { sheets: vec![0, 1], ends: [[0.0, 0.0, 0.0], [0.0, 10.0, 0.0]], meet: WallsMeet::Corner };
+        assert_eq!(read(30.0), vec![corner.clone()]);
+        assert_eq!(read(0.3), vec![corner]);
+        assert_eq!(read(0.0), vec![]);
+    }
+
+    /// A sheet's side read along an edge and moved onto a line (main's test of its shipped kernel,
+    /// the lengths told apart as the mid-surface tells them).
+    #[test]
+    fn the_shipped_kernel_finds_and_moves_a_sheets_side() {
+        let near = near(1e-5, 1e2).unwrap();
+        let (x, y) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        let sheet = [[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [4.0, 2.0, 0.0], [0.0, 2.0, 0.0]];
+        let got = sides_along(&sheet, &Along::Segment([[-1.0, 0.0, 0.0], [5.0, 0.0, 0.0]]), 1e-9);
+        assert_eq!(got, Ok(vec![0]));
+        let at = |at: f64| Line { point: [at, 0.0, 0.0], direction: y };
+        assert_eq!(sides_on_line(&sheet, &at(0.0), &near), Ok(vec![3]));
+        assert_eq!(sides_on_line(&sheet, &at(5.0), &near), Ok(vec![]));
+        assert_eq!(move_edge_onto_line(&sheet, 3, &at(5.0), &near), Ok(EdgeMove::Folds { side: 2 }));
+        // Trimmed to x = 1: the left side's corners slide along the top and bottom to it.
+        let Ok(EdgeMove::Moved(trimmed)) = move_edge_onto_line(&sheet, 3, &at(1.0), &near) else { panic!("not moved") };
+        let want = [[1.0, 0.0, 0.0], [4.0, 0.0, 0.0], [4.0, 2.0, 0.0], [1.0, 2.0, 0.0]];
+        assert!(trimmed.iter().zip(want).all(|(p, w)| p.iter().zip(w).all(|(a, b)| (a - b).abs() < 1e-12)), "{trimmed:?}");
+        assert!(sides_along(&sheet, &Along::Segment([x, y]), -1.0).is_err_and(|e| !e.stopped()));
+    }
 }

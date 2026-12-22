@@ -142,7 +142,7 @@ impl Target<'_> {
                 let (side, normal) = match class? {
                     ClassifiedPoint::Inside => (Side::Inside, None),
                     ClassifiedPoint::Outside => (Side::Outside, None),
-                    ClassifiedPoint::On { normal, .. } => (Side::On, Some(Vec3::from(normal.value))),
+                    ClassifiedPoint::On { normal, .. } => (Side::On, normal.map(|n| Vec3::from(n.value))),
                 };
                 Some(Probe { foot, side, normal })
             })
@@ -196,7 +196,7 @@ impl Target<'_> {
             .classify(feet)?
             .into_iter()
             .map(|c| match c {
-                Some(ClassifiedPoint::On { normal, .. }) => Some(Vec3::from(normal.value)),
+                Some(ClassifiedPoint::On { normal, .. }) => normal.map(|n| Vec3::from(n.value)),
                 _ => None,
             })
             .collect())

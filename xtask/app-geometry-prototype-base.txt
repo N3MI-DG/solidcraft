@@ -29,4 +29,10 @@
 # c23 (3be001b3ab): the ledger commit after the merge 6d0eca5698; main's #35311 welds release (feature-weld,
 # weld-curved, engine and ui weld sites) is main's own; the port's hand-ports of main's cad-geom arc_fit,
 # chain, strip and simplify nearest into crates/kernel, and its scx-path pieces, are named in the base moves.
-a38752be9d
+# c24 (784a872481): the ledger commit after the merge 9f8a2b0c05; main's own new app geometry is main's;
+# the port's hand-ports of main's cad-geom arc_plane, raster and constraint helpers into crates/kernel are
+# named in the base moves.
+# c25 (54472e42f5): the ledger commit after the merge 02970bf6b4; main's own new app geometry is main's; the
+# port's hand-ports of main's cad-geom modules into crates/kernel, its solder-mask openings, mid-surface edge
+# moves and rail shortfall are named in the base moves.
+4d7a4c9302

@@ -45,7 +45,11 @@ pub enum FaceSurface {
         center: Vec3,
         radius: f64,
     },
-    /// Centre of the ring, its axis, the ring (major) and tube (minor) radii.
+    /// Centre of the ring, its axis, the ring (major) and tube (minor) radii. The ring radius is
+    /// negative on the lemon-shaped inner part of a torus whose tube is wider than its ring (a
+    /// turned barrel's side, #34092), as a STEP file gives it: there the tube's circle through a
+    /// point is about the ring point across the axis, `center + out * major` with `out` the unit
+    /// way from the axis to the point, as it is on its own side for a positive one.
     Torus {
         center: Vec3,
         axis: UnitVec3,
@@ -95,8 +99,22 @@ fn held_surface(b: &Body, face: usize) -> Option<HeldSurface> {
         Ok(Analytic::Cone { apex, axis, half_angle }) => HeldSurface::Cone { apex: pt(apex), axis: arr(axis.as_vec()), half_angle },
         Ok(Analytic::Sphere { centre, radius }) => HeldSurface::Sphere { center: pt(centre), radius },
         Ok(Analytic::Torus { centre, axis, major, minor }) => HeldSurface::Torus { center: pt(centre), axis: arr(axis.as_vec()), major, minor },
-        _ => HeldSurface::Other,
+        _ => lemon_of(surface).unwrap_or(HeldSurface::Other),
     })
+}
+
+/// The lemon of a spindle torus a revolved face lies on (a turned barrel's side, #34092), as a
+/// torus with a negative ring radius ([`FaceSurface::Torus`]): scx holds it as the revolution of
+/// its arc and reads the torus from that (`scx_surface::Revolution::spindle`).
+fn lemon_of(surface: &XSurface) -> Option<HeldSurface> {
+    let XSurface::Procedural(p) = surface else { return None };
+    let scx_surface::Definition::Revolution(turned) = p.definition() else { return None };
+    let torus = turned.spindle()?;
+    if torus.generator_part() != Some(scx_surface::TorusPart::Lemon) {
+        return None;
+    }
+    let (o, z) = (torus.frame().origin(), torus.frame().z().as_vec());
+    Some(HeldSurface::Torus { center: [o.x, o.y, o.z], axis: [z.x, z.y, z.z], major: -torus.major().mm(), minor: torus.minor().mm() })
 }
 
 /// The analytic surface a held body's kernel gave ([`held_surface`]); `None` for a
@@ -174,8 +192,9 @@ pub fn face_label(b: &Body, face: usize) -> FaceLabel {
     }
 }
 
-/// Whether every number of `s` is finite and in its range: a radius more than 0, a cone's
-/// half-angle more than 0 and less than a right angle. A number that is not finite would be
+/// Whether every number of `s` is finite and in its range: a radius more than 0 (a torus's ring
+/// radius may be negative, down to more than minus its tube's), a cone's half-angle more than 0
+/// and less than a right angle. A number that is not finite would be
 /// written as `null` where a reply promises a number.
 fn well_formed(s: &FaceSurface) -> bool {
     let finite = |v: Vec3| v.x.is_finite() && v.y.is_finite() && v.z.is_finite();
@@ -187,7 +206,10 @@ fn well_formed(s: &FaceSurface) -> bool {
             finite(apex) && finite(axis.vec()) && positive(half_angle) && half_angle < std::f64::consts::FRAC_PI_2
         }
         FaceSurface::Sphere { center, radius } => finite(center) && positive(radius),
-        FaceSurface::Torus { center, axis, major, minor } => finite(center) && finite(axis.vec()) && positive(major) && positive(minor),
+        // A negative ring radius is a lemon: only where the tube is wider than the ring.
+        FaceSurface::Torus { center, axis, major, minor } => {
+            finite(center) && finite(axis.vec()) && positive(minor) && (positive(major) || (positive(-major) && -major < minor))
+        }
     }
 }
 
@@ -882,9 +904,20 @@ fn circle_through(s: &[Vec3], tol: f64) -> Option<EdgeCircle> {
 }
 
 impl FaceSurface {
+    /// Whether this is a lemon: a torus whose ring radius is negative, the side of a turned barrel
+    /// (#34092). Such a face had no analytic surface before it was read as a torus, so a feature
+    /// that takes another path on an analytic face asks this to keep the path it took then: what
+    /// it builds on that face, and what it refuses, stay as they were.
+    #[must_use]
+    pub fn is_lemon(&self) -> bool {
+        matches!(*self, FaceSurface::Torus { major, .. } if major < 0.0)
+    }
+
     /// The point of the whole surface (not only of its face) nearest `p`. `None` where every
     /// point of a ring is as near (on a cylinder's or cone's axis, at a sphere's or torus's
-    /// centre), and for a point that is not finite.
+    /// centre), and for a point that is not finite. On a torus, the point of the tube's circle
+    /// about the ring point on the side of the axis its signed ring radius names
+    /// ([`FaceSurface::Torus`]): a lemon's own sheet, never the torus's outer one.
     pub fn nearest(&self, p: Vec3) -> Option<Vec3> {
         if !p.is_finite() {
             return None;
@@ -1092,6 +1125,24 @@ fn held_as_sweep(s: &scx_surface::Surface) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #34092: only a torus whose ring radius is negative is a lemon; a torus with a positive ring
+    /// radius and every other surface is not.
+    #[test]
+    fn only_a_torus_with_a_negative_ring_radius_is_a_lemon() {
+        let (z, x) = (UnitVec3::Z, UnitVec3::X);
+        let torus = |major: f64| FaceSurface::Torus { center: Vec3::ZERO, axis: z, major, minor: 24.0 };
+        assert!(torus(-10.0).is_lemon());
+        assert!(!torus(10.0).is_lemon() && !torus(0.0).is_lemon());
+        for s in [
+            FaceSurface::Plane { normal: z, point: Vec3::ZERO },
+            FaceSurface::Cylinder { origin: Vec3::ZERO, axis: z, radius: 5.0 },
+            FaceSurface::Cone { apex: Vec3::ZERO, axis: x, half_angle: 0.3 },
+            FaceSurface::Sphere { center: Vec3::ZERO, radius: 5.0 },
+        ] {
+            assert!(!s.is_lemon(), "{s:?}");
+        }
+    }
 
     fn near(a: Option<Vec3>, b: Vec3) -> bool {
         a.is_some_and(|a| a.dist(b) < 1e-12)

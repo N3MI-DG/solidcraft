@@ -57,6 +57,9 @@ pub struct Body {
     pub(crate) volume: std::sync::Arc<std::sync::Mutex<Option<f64>>>,
     /// The exact box ([`Body::exact_bounds`]), measured on first use and shared by clones.
     pub(crate) bounds: std::sync::Arc<std::sync::Mutex<Option<Aabb3>>>,
+    /// Set on a rigidly moved copy: the body it was moved from, whose exact box is measured once
+    /// for all its copies ([`Body::conservative_bounds`]).
+    pub(crate) placed: Option<std::sync::Arc<PlacedFrom>>,
     /// The body's topology in its own indices ([`Body::topology`]), read on first use and
     /// shared by clones and rigidly moved copies.
     pub(crate) topo: std::sync::Arc<std::sync::OnceLock<crate::topology::Topology>>,
@@ -100,6 +103,35 @@ pub struct Body {
     pub(crate) material: Option<std::sync::Arc<PhysicalMaterial>>,
 }
 
+/// The body a rigidly moved copy shows, and the motion that placed it. It does not keep that body:
+/// a copy that outlives it, its box not measured by then, is measured itself.
+#[derive(Debug)]
+pub(crate) struct PlacedFrom {
+    held: std::sync::Weak<dyn HeldBody>,
+    /// The source body's own box ([`Body::exact_bounds`]), shared with it.
+    bounds: std::sync::Arc<std::sync::Mutex<Option<Aabb3>>>,
+    motion: crate::placement::Rigid,
+}
+
+impl PlacedFrom {
+    /// The source body's exact box turned into place, and whether it is the copy's own exact box:
+    /// it is where no turn is off the axes. `None` where the source has no box or is gone.
+    fn bounds(&self) -> Option<(Aabb3, bool)> {
+        let mut slot = self.bounds.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let source = match *slot {
+            Some(b) => b,
+            None => {
+                let held = self.held.upgrade()?;
+                let body = held.as_any().downcast_ref::<crate::scx::ScxBody>()?;
+                let b = tight_box(body.brep()).ok()?;
+                *slot = Some(b);
+                b
+            }
+        };
+        self.motion.transform_aabb(source).map(|b| (b, self.motion.is_axis_aligned()))
+    }
+}
+
 /// A physical material as a STEP file states it (the CAx-IF practice for material identification
 /// and density): its name and its density in g/cm³ (main's #25169).
 #[derive(Clone, Debug, PartialEq)]
@@ -107,6 +139,25 @@ pub struct PhysicalMaterial {
     pub name: String,
     /// Density (g/cm³).
     pub density: f64,
+}
+
+/// The box of the values scx reaches on `body` ([`Body::exact_bounds`]).
+fn tight_box(body: &scx_brep::Brep) -> Result<Aabb3> {
+    let got = crate::scx::with_cx(|cx| scx_bodyq::tight_body_boxes(body, cx)).map_err(|e| bodyq_error("exact bounds", e))?;
+    // The box of the values scx reached on the body (within its search tolerance, a
+    // thousandth of the zone): its certified box is grown by the zone and by each
+    // entity's accuracy, up to 1e-6 mm past a cope's curved face.
+    let (lo, hi) = (sp(got.inner.min()), sp(got.inner.max()));
+    if lo.is_finite() && hi.is_finite() && lo.x <= hi.x && lo.y <= hi.y && lo.z <= hi.z {
+        Ok(Aabb3 { min: lo, max: hi })
+    } else {
+        // No value reached: the certified box less the zone it is grown by.
+        let zone = body.resolution().zone().mm();
+        let (lo, hi) = (sp(got.outer.min()), sp(got.outer.max()));
+        let z = Vec3::new(zone, zone, zone);
+        let (lo2, hi2) = (lo + z, hi - z);
+        Ok(if lo2.x <= hi2.x && lo2.y <= hi2.y && lo2.z <= hi2.z { Aabb3 { min: lo2, max: hi2 } } else { Aabb3 { min: lo, max: hi } })
+    }
 }
 
 /// What tells apart tied face pieces after their area centroids ([`Body::face_order_ties`]).
@@ -145,6 +196,7 @@ impl Body {
             mass: std::sync::Arc::new(std::sync::Mutex::new(None)),
             volume: std::sync::Arc::default(),
             bounds: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            placed: None,
             topo: std::sync::Arc::default(),
             ray_tolerance: std::sync::Arc::default(),
             face_areas: std::sync::Arc::default(),
@@ -2038,7 +2090,6 @@ impl Body {
     /// colour, paint, the display it shares with its part's other copies, its face areas and
     /// volume); its history is the identity. Its face sources are left for the caller to move.
     pub(crate) fn moved_lazily(&self, motion: crate::placement::Rigid, matrix: [[f64; 4]; 4]) -> Option<Body> {
-        let _ = motion;
         let held = self.scx_held().ok()?;
         let a = affine_of(&matrix);
         if !a.is_rigid(1e-9) {
@@ -2067,12 +2118,25 @@ impl Body {
         out.volume = self.volume.clone();
         out.topo = self.topo.clone();
         out.face_areas = self.face_areas.clone();
+        out.placed = self.placed_by(motion, &matrix);
         out.color = self.color;
         out.paint = self.paint.clone();
         out.regularization_protected = self.regularization_protected;
         out.history = Some(self.kept_identity());
         out.display_of = display_of;
         Some(out)
+    }
+
+    /// What a copy of this body moved by `motion` (`matrix`) was moved from: this body, or, for a
+    /// copy, the body it was itself moved from.
+    fn placed_by(&self, motion: crate::placement::Rigid, matrix: &[[f64; 4]; 4]) -> Option<std::sync::Arc<PlacedFrom>> {
+        if let Some(from) = &self.placed
+            && let Some(motion) = crate::placement::Rigid::of_matrix(&then(&from.motion.matrix(), matrix))
+        {
+            return Some(std::sync::Arc::new(PlacedFrom { held: from.held.clone(), bounds: from.bounds.clone(), motion }));
+        }
+        let held = std::sync::Arc::downgrade(self.held.as_ref()?);
+        Some(std::sync::Arc::new(PlacedFrom { held, bounds: self.bounds.clone(), motion }))
     }
 
     /// The body's kernel form without the body ([`KernelForms`]): what tells, later, whether
@@ -2273,6 +2337,26 @@ impl Body {
         self.is_mesh() || self.bounds.lock().ok().is_some_and(|g| g.is_some())
     }
 
+    /// A box that holds the whole body, and whether it is the exact one ([`Body::exact_bounds`]).
+    /// A copy placed without a turn off the axes takes its source's exact box, moved; one turned
+    /// off them the box around it, a little larger; the source is measured once for all its copies
+    /// (#32748). Any other body is measured.
+    ///
+    /// # Errors
+    /// As [`Body::exact_bounds`].
+    pub fn conservative_bounds(&self) -> Result<(Aabb3, bool)> {
+        if let Some(b) = self.bounds.lock().ok().and_then(|g| *g) {
+            return Ok((b, true));
+        }
+        if let Some((b, exact)) = self.placed.as_deref().and_then(PlacedFrom::bounds) {
+            if exact {
+                *self.bounds.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(b);
+            }
+            return Ok((b, exact));
+        }
+        Ok((self.exact_bounds()?, true))
+    }
+
     /// The exact box of the body's faces, edges and vertices (`scx_bodyq::tight_body_box`); a
     /// mesh body's is its triangles'. Measured once per body. A failure is not kept.
     pub fn exact_bounds(&self) -> Result<Aabb3> {
@@ -2291,22 +2375,7 @@ impl Body {
             }
             b
         } else {
-            let body = self.scx()?;
-            let got = crate::scx::with_cx(|cx| scx_bodyq::tight_body_boxes(body, cx)).map_err(|e| bodyq_error("exact bounds", e))?;
-            // The box of the values scx reached on the body (within its search tolerance, a
-            // thousandth of the zone): its certified box is grown by the zone and by each
-            // entity's accuracy, up to 1e-6 mm past a cope's curved face.
-            let (lo, hi) = (sp(got.inner.min()), sp(got.inner.max()));
-            if lo.is_finite() && hi.is_finite() && lo.x <= hi.x && lo.y <= hi.y && lo.z <= hi.z {
-                Aabb3 { min: lo, max: hi }
-            } else {
-                // No value reached: the certified box less the zone it is grown by.
-                let zone = body.resolution().zone().mm();
-                let (lo, hi) = (sp(got.outer.min()), sp(got.outer.max()));
-                let z = Vec3::new(zone, zone, zone);
-                let (lo2, hi2) = (lo + z, hi - z);
-                if lo2.x <= hi2.x && lo2.y <= hi2.y && lo2.z <= hi2.z { Aabb3 { min: lo2, max: hi2 } } else { Aabb3 { min: lo, max: hi } }
-            }
+            tight_box(self.scx()?)?
         };
         *slot = Some(b);
         Ok(b)
@@ -3364,7 +3433,8 @@ impl Body {
     }
 
     /// Each point's material class and, on the boundary, its face and outward normal
-    /// (`scx_bodyq::classify_with_normals`).
+    /// (`scx_bodyq::classify_with_normals`). A boundary point where the face has no normal (a
+    /// cone's apex) is on it with none, and the other points keep their answers (decision 105).
     pub fn classify_points_with_normals(
         &self,
         points: &[Vec3],
@@ -3390,7 +3460,8 @@ impl Body {
                     let face =
                         self.face_index(face).ok_or_else(|| KernelError::Internal("a classified point on a face the body does not have".into()))?;
                     // Rounded once from the exact normal: within a few ulps of it.
-                    Ok(ClassifiedPoint::On { face, normal: UnitNormal { value: [normal.x, normal.y, normal.z], bound: 1e-12 } })
+                    let normal = normal.map(|n| UnitNormal { value: [n.x, n.y, n.z], bound: 1e-12 });
+                    Ok(ClassifiedPoint::On { face, normal })
                 }
                 _ => Err(KernelError::Internal("a point class scx gives that is not read here".into())),
             })

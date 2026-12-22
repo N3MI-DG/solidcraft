@@ -17,26 +17,41 @@ use crate::{DocError, Document, FeatureResult, ModelState};
 /// name of their body where `before` (the model the feature started from) holds it.
 pub(crate) fn of_error(error: &DocError, before: &ModelState) -> Option<Arc<FailureLocation>> {
     let mut location = error.location().filter(|l| !l.is_empty())?;
+    name_bodies(&mut location, &[before]);
+    Some(Arc::new(location))
+}
+
+/// Gives the edge and face `location` names the name of their body, where one of `states`
+/// (looked in in order) holds that very body (the solid they were sampled from): by identity,
+/// never by place.
+fn name_bodies(location: &mut FailureLocation, states: &[&ModelState]) {
     for entity in [&mut location.edge, &mut location.face].into_iter().flatten() {
         if entity.body.is_none()
             && let Some(solid) = entity.solid
         {
-            entity.body = before.bodies.iter().find(|b| b.body.solid_id() == solid).map(|b| b.name.clone());
+            entity.body = states.iter().find_map(|st| st.bodies.iter().find(|b| b.body.solid_id() == solid)).map(|b| b.name.clone());
         }
     }
-    Some(Arc::new(location))
 }
 
-/// Where the feature's warning is: the first place said with it on this thread
-/// ([`kernel::warning_at`]), taken, with every unused corner pick the places name (decision 93),
-/// in list order, each once.
-pub(crate) fn of_warning() -> Option<Arc<FailureLocation>> {
+/// Where the feature's warning is: every place said with it on this thread
+/// ([`kernel::warning_at`]), taken: the first, with the others as its
+/// [`FailureLocation::more`] (in the order said), and every unused corner pick the places name
+/// (decision 93), in list order, each once. The edges and faces they name are given the name of
+/// their body, where `after` (the model the feature made) or else `before` (the one it started
+/// from) holds that very body.
+pub(crate) fn of_warning(before: &ModelState, after: &ModelState) -> Option<Arc<FailureLocation>> {
     let places = kernel::take_warning_places();
     let mut unused: Vec<usize> = places.iter().flat_map(|p| p.unused_corner_picks.iter().copied()).collect();
     unused.sort_unstable();
     unused.dedup();
-    let first = places.into_iter().next()?;
-    Some(Arc::new(FailureLocation { unused_corner_picks: unused, ..first }))
+    let mut places = places.into_iter().map(|mut p| {
+        name_bodies(&mut p, &[after, before]);
+        p
+    });
+    let first = places.next()?;
+    let more = places.map(|p| FailureLocation { unused_corner_picks: Vec::new(), more: Vec::new(), ..p }).collect();
+    Some(Arc::new(FailureLocation { unused_corner_picks: unused, more, ..first }))
 }
 
 /// The place of a pick a failure names: `point` (else the pick `at`), and the edge of `body`
@@ -72,21 +87,61 @@ pub(crate) fn reselect_at(name: &str, at: Vec3, body: Option<&kernel::Body>) -> 
 }
 
 /// Where the result `r` failed, or where its warning is, in the world: its location
-/// ([`FeatureResult::location`]) moved by the placement of the body
-/// it names in `st` (the model's own state), else of the feature's component. `None` when it
-/// names no place, or the feature is not in `doc`.
+/// ([`FeatureResult::location`]), each of its places moved by the placement of the body it names
+/// in `st` (the model's own state), else of the feature's component. `None` when it names no
+/// place, or the feature is not in `doc`.
 pub fn in_world(doc: &Document, st: &ModelState, r: &FeatureResult) -> Option<FailureLocation> {
-    let location = r.location.as_deref().cloned()?;
+    let location = r.location.as_deref()?;
     let feature = doc.feature(r.id)?;
-    let body = location.edge.iter().chain(&location.face).find_map(|e| e.body.as_deref()).and_then(|n| st.body(n));
-    let frame = match body {
-        Some(b) => doc.body_frame_at(b, &[]).ok()?,
-        None => doc.component_transform(feature.component),
+    let placed = |place: &FailureLocation| -> Option<FailureLocation> {
+        let body = place.edge.iter().chain(&place.face).find_map(|e| e.body.as_deref()).and_then(|n| st.body(n));
+        let frame = match body {
+            Some(b) => doc.body_frame_at(b, &[]).ok()?,
+            None => doc.component_transform(feature.component),
+        };
+        Some(FailureLocation { more: Vec::new(), ..place.clone() }.mapped(|[x, y, z]| {
+            let p = crate::apply_point(&frame, Vec3::new(x, y, z));
+            [p.x, p.y, p.z]
+        }))
     };
-    Some(location.mapped(|[x, y, z]| {
-        let p = crate::apply_point(&frame, Vec3::new(x, y, z));
-        [p.x, p.y, p.z]
-    }))
+    let first = placed(location)?;
+    // A place whose body has no frame now is left out; the others are shown.
+    let more = location.more.iter().filter_map(placed).collect();
+    Some(FailureLocation { more, ..first })
+}
+
+/// The face a place of the result `r` names ([`FailureLocation::face`], one of
+/// [`FailureLocation::places`]), as it is shown in `shown` (the model's own state): the body's
+/// name and the face's index there, for the view to tint. The same body, when `shown` holds the
+/// very body the face was sampled from; else the face of the body of the same name in `shown`
+/// that has the same name (exact, by history: [`crate::naming::face_name_exact`]) as the face on
+/// the body it was sampled from, in the state before or after the feature (a warning on the
+/// body the feature changed, or one a later feature changed). `None` when neither holds (the
+/// face is gone, or its name was worked out from geometry): the view then draws its outline
+/// alone, never a face guessed by place.
+///
+/// A place with no body identity (read back from a saved model, or a failure the kernel named
+/// a body for) is taken as named, as a failure's always was.
+pub fn face_shown(model: &crate::Model, shown: &ModelState, r: &FeatureResult, place: &FailureLocation) -> Option<(String, usize)> {
+    let face = place.face.as_ref()?;
+    let (name, index) = (face.body.as_deref()?, face.index?);
+    let body = shown.body(name)?;
+    let Some(solid) = face.solid else { return (index < body.body.face_count()).then(|| (name.to_owned(), index)) };
+    if body.body.solid_id() == solid {
+        return Some((name.to_owned(), index));
+    }
+    let k = model.results.iter().position(|x| x.id == r.id)?;
+    let after = &model.results[k].state;
+    let before = k.checked_sub(1).map(|j| &model.results[j].state);
+    let source = std::iter::once(after).chain(before).find_map(|st| st.bodies.iter().find(|b| b.body.solid_id() == solid))?;
+    if !crate::naming::face_name_exact(source, index) {
+        return None;
+    }
+    let wanted = crate::naming::face_names(source).get(index)?.clone();
+    let names = crate::naming::face_names(body);
+    let mut same = names.iter().enumerate().filter(|(_, n)| **n == wanted).map(|(i, _)| i);
+    let j = same.next().filter(|_| same.next().is_none())?;
+    crate::naming::face_name_exact(body, j).then(|| (name.to_owned(), j))
 }
 
 #[cfg(test)]

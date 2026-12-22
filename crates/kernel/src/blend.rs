@@ -3046,12 +3046,19 @@ mod tests {
     /// Test change (decision 99, scx PF5783): the distance on the boss is round its circle, not
     /// its chord ([`boss_chamfer_sides_section`]): 3 and 5 adds 159.015237 mm³ (159.786161 with
     /// the chord), 5 and 3 173.083541 (173.462633).
+    /// Test change (decision 108, scx PF6240): 5 at 60° was expected to build. The angle is the
+    /// chamfer's to the plate, at its foot P, 5 along the plate. The steepest line from P that
+    /// meets the boss's circle (centre C, radius R) is its tangent, at the angle of PC to the
+    /// plate and `asin(R / |PC|)`: 11.4887° + 46.5813° = 58.0700°. At 60° the line passes the
+    /// boss, so the size has no chamfer and is refused; the old kernel added 199.817720 mm³ with
+    /// its foot 3.92 along the plate at 52.8°. The angle that builds is 58°: 5 along the plate and
+    /// 10.170091 round the boss ([`boss_chamfer_angle_section`]), adding 432.464959 mm³.
     #[test]
     fn a_two_sided_chamfer_that_fits_its_face_is_the_plain_chamfer() {
         let body = boss_on_rounded_plate();
         let before = crate::measure(&body).unwrap().volume;
         let bytes = |b: &Body| crate::encode_native_body(b).unwrap();
-        for (d1, side) in [(3.0, ChamferSide::Distance(5.0)), (5.0, ChamferSide::Distance(3.0)), (5.0, ChamferSide::Angle(60f64.to_radians()))] {
+        for (d1, side) in [(3.0, ChamferSide::Distance(5.0)), (5.0, ChamferSide::Distance(3.0)), (5.0, ChamferSide::Angle(58f64.to_radians()))] {
             let unflipped = bytes(&chamfer_sides(&body, &[BOSS_EDGE], d1, side, false).unwrap());
             for flip in [false, true] {
                 let plain = chamfer_sides(&body, &[BOSS_EDGE], d1, side, flip).unwrap();
@@ -3062,15 +3069,28 @@ mod tests {
                 assert_eq!(first, Vec3::new(0.0, -1.0, 0.0), "the plate's front face");
                 let along = crate::scx::ops::blend::chamfer_sides_along(&body, &[BOSS_EDGE], d1, side, first).unwrap();
                 assert_eq!(bytes(&along), bytes(&plain), "{d1} {side:?} flip {flip}: along the first face's normal");
-                if let ChamferSide::Distance(d2) = side {
-                    let (p, q, area) = boss_chamfer_sides_section(d1, d2);
-                    let added = crate::measure(&plain).unwrap().volume - before;
-                    assert!((24.0 * area - added).abs() < 1e-4, "{d1} and {d2}: {added}");
-                    for v in [Vec3::new(p.0, -10.5, 0.0), Vec3::new(q.0, q.1, 0.0)] {
-                        assert!(has_vertex(&plain, v, 1e-6), "{d1} and {d2}: no vertex at {v:?}");
-                    }
+                let (p, q, area) = match side {
+                    ChamferSide::Distance(d2) => boss_chamfer_sides_section(d1, d2),
+                    ChamferSide::Angle(angle) => boss_chamfer_angle_section(d1, angle),
+                };
+                let added = crate::measure(&plain).unwrap().volume - before;
+                assert!((24.0 * area - added).abs() < 1e-4, "{d1} and {side:?}: {added}");
+                for v in [Vec3::new(p.0, -10.5, 0.0), Vec3::new(q.0, q.1, 0.0)] {
+                    assert!(has_vertex(&plain, v, 1e-6), "{d1} and {side:?}: no vertex at {v:?}");
                 }
             }
+        }
+        // The steepest angle from the foot 5 along the plate that still meets the boss's circle.
+        let (cx, cy, big): (f64, f64, f64) = (14.388009991673611, -14.038301415494109, 12.90348790056394);
+        let (px, py) = (BOSS_EDGE.x + 5.0 - cx, BOSS_EDGE.y - cy);
+        let steepest = (py.det_atan2(px) + (big / (px * px + py * py).sqrt()).det_asin()).to_degrees();
+        assert!((steepest - 58.0700).abs() < 1e-4, "{steepest}");
+        let past = ChamferSide::Angle(60f64.to_radians());
+        for flip in [false, true] {
+            let plain = chamfer_sides(&body, &[BOSS_EDGE], 5.0, past, flip).unwrap_err();
+            assert!(plain.to_string().contains("the chamfer's line would run through a face beside its edge"), "flip {flip}: {plain}");
+            let kept = chamfer_sides_carrying_face(&body, &[BOSS_EDGE], 5.0, past, flip).unwrap_err();
+            assert_eq!(kept.to_string(), plain.to_string(), "flip {flip}");
         }
     }
 
@@ -4330,19 +4350,30 @@ mod tests {
         crate::ops::boolean(&b, &c, crate::BoolOp::Union).unwrap().unwrap()
     }
 
+    /// Test change (decision 102, scx PF6133): the round or chamfer ends square on the plane
+    /// y = 8 where its edge meets the cylinder wall (the wall is tangent to that plane there, the
+    /// edge running square into it), with a flat cap face; it no longer runs on a little past
+    /// y = 8 under the wall onto the cylinder carried on inside the box. So the body gains two
+    /// faces (the blend face and its cap), not one, and the removed volume is exactly the
+    /// section along the edge's length 8: the round's section is a square of side 0.5 less its
+    /// quarter disc, (1 - π/4) · 0.25, the chamfer's the half square 0.5 · 0.5 / 2 = 0.125, each
+    /// times 8 (the old bound, area · 8 to area · 8.02, held it a little past the plane). Measured
+    /// exactly (the body's mass properties), not on the 1e-4 chord mesh the other tests here read,
+    /// whose own error on the cylinder (about 1.6e-4) is past the pin.
     #[test]
     fn a_blend_runs_into_a_cylinder_at_its_end() {
+        let exact = |b: &Body| b.volume_at(0.0).unwrap();
         let body = box_and_boss();
-        let v0 = vol(&body);
+        let v0 = exact(&body);
         // The edge (40, 0..8, 0) ends in the cylinder wall at y = 8.
         let len = 20.0 - (144.0f64 - 0.0).sqrt();
         for (round, size, area) in [(true, 0.5, (1.0 - std::f64::consts::PI / 4.0) * 0.25), (false, 0.5, 0.125)] {
             let out = blend(&body, &[Vec3::new(40.0, 4.0, 0.0)], size, round).unwrap();
             assert!(out.validity().is_empty(), "{:?}", out.validity());
-            let removed = v0 - vol(&out);
-            // The section runs on a little past y = 8 under the cylinder wall.
-            assert!(removed > area * len * 0.99 && removed < area * (len + 0.02), "{removed} vs {}", area * len);
-            assert_eq!(out.face_count(), body.face_count() + 1);
+            let removed = v0 - exact(&out);
+            // The section along the edge, ended square at y = 8.
+            assert!((removed - area * len).abs() < 1e-7, "{removed} vs {}", area * len);
+            assert_eq!(out.face_count(), body.face_count() + 2);
         }
     }
 

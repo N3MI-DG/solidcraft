@@ -12,6 +12,7 @@
 
 mod dome;
 mod face_boundary;
+mod face_set;
 pub mod lip_refusal;
 pub use lip_refusal::LipRefusal;
 
@@ -19,7 +20,14 @@ pub use lip_refusal::LipRefusal;
 /// profile reaches, used other than as a cut (a join, an intersect or a new body): only a cut
 /// takes such a sweep (`scx_paths::combine_folded`, sc-911 G16).
 pub const FOLDED_SWEEP: &str = "the swept body folds through itself where the path bends tighter than the profile reaches; use a smaller profile, a path with gentler bends, or a cut";
+/// The refusal of a Boolean where a sphere's pole lies between two faces of the other body, more
+/// than the resolution apart but nearer one of them than the resolution (scx
+/// `BooleanUnsupported::PoleBetweenFaces`, PF6219): the error is located at the pole. The app's
+/// catalog translates it by these words (`diagnostic.boolean_pole_between_faces`).
+pub const POLE_BETWEEN_FACES: &str = "a sphere's pole lies between two faces of the other body and almost touches one of them, closer than the model's resolution; move one body a little so the pole clearly touches that face or clearly clears it";
 mod arc_fit;
+/// main's cad-geom `arc_plane` (#33073: a planar 3D-sketch loop keeps its exact arcs), app maths.
+pub mod arc_plane;
 pub mod assemble;
 pub mod bead;
 pub use arc_fit::fit_arcs;
@@ -168,14 +176,27 @@ pub use par::kernel_thread;
 pub use par::map_on_threads;
 pub use par::map_with_local_pools;
 pub use sampled_display::SampledDisplay;
+/// main's cad-geom `buffer` (#33402: a solder mask's openings; #30481 KiCad pads), app maths.
+pub mod buffer;
+/// main's cad-geom `cage_profile` (Forms: a cage extruded from a profile), app maths.
+pub mod cage_profile;
+/// main's cad-geom `dimension_snap` (#29986: a drawing dimension dragged on paper), app maths.
+pub mod dimension_snap;
 #[cfg(test)]
 mod display_plan_tests;
 mod foot_blend;
+/// main's cad-geom `in_line` (#32542: extension lines in line with an edge on paper), app maths.
+pub mod in_line;
+/// main's cad-geom `junction` (sheet metal: where two bends of a split edge meet, flat), app maths.
+pub mod junction;
+/// main's cad-geom `mesh_radius` (a triangle mesh's least radius of curvature), app maths.
+pub mod mesh_radius;
 #[cfg(test)]
 mod pinch_tests;
 mod placement;
 #[cfg(test)]
 mod planar_faces_tests;
+mod planar_openings;
 mod plane_fit;
 pub mod point_path;
 mod polybool;
@@ -185,6 +206,8 @@ mod prism_curve;
 mod prism_measure;
 pub mod profile;
 pub mod provenance;
+/// main's cad-geom `raster` (#33455: a drawing drag's picture painted on the CPU as a GPU paints it), app maths.
+pub mod raster;
 mod ray_pick;
 pub mod record;
 mod repair;
@@ -229,6 +252,8 @@ mod sweeps_tests;
 mod swept_volume;
 #[cfg(test)]
 mod test_repro;
+/// main's cad-geom `torus_view::tangents_along` (a drawing's overall size to a round), app maths.
+pub mod torus_reach;
 pub use foot_blend::foot_blend_body;
 mod text;
 #[cfg(test)]
@@ -292,6 +317,7 @@ pub use blend_variable::fillet_tapered;
 pub use blend_variable::fillet_variable;
 pub use blend_variable::fillet_variable_points;
 pub use blend_variable::fillet_variable_spline;
+pub use blend_variable::fillet_variable_spline_along;
 pub use blend_variable::fillet_variable_spline_chain;
 pub use blend_variable::taper;
 pub use body::Body;
@@ -433,6 +459,7 @@ pub use eval_geometry::face_parameter_span;
 pub use eval_geometry::has_rectangular_trim;
 pub use eval_geometry::trimmed_guides;
 pub use face_debug::{BlendKind, CurveKind, FaceDebug, FaceKind, SplineNet, face_debug, face_kinds};
+pub use face_set::{FaceSetRefusal, FaceSetTool, face_set_tool};
 pub use faces_solid::solid_from_faces;
 pub use failure::ErrorCode;
 pub use failure::location::{CornerStyleRefusal, FailureLocation, LocatedEntity};
@@ -449,6 +476,7 @@ pub use fair::fair_surface;
 pub use fill::PATCH_ANGLE_TOL_DEG;
 pub use fill::PatchReport;
 pub use fill::PatchSpec;
+pub use fill::crown_loop_sheet;
 pub use fill::patch_alone;
 pub use fill::patch_edges_across;
 pub use fill::patch_edges_crowned;
@@ -542,6 +570,7 @@ pub use ops::transform_matrix;
 pub use ops::union_all;
 pub use ops::union_apart;
 pub use placement::COORDINATE_CEILING;
+pub use planar_openings::{buffer_planar_path, offset_planar_regions, subtract_planar_openings};
 pub use point_path::EdgeLine;
 pub use point_path::PARALLEL_ANGLE;
 pub use point_path::PathPiece;
@@ -712,8 +741,6 @@ pub mod api {
         pub const SOLIDCORE: &str = "solidcore";
     }
 }
-/// The inner loops Untrim takes away: kernel-api's.
-pub use solidcraft_kernel_api::UntrimHoles;
 /// The facts about a body's faces against a pull: kernel-api's types.
 pub use solidcraft_kernel_api::pull_side;
 /// An offset wall's facts.
@@ -722,6 +749,8 @@ pub use solidcraft_kernel_api::{AxialExtent, OffsetWall, WallLimits, WallRelatio
 pub use solidcraft_kernel_api::{OffsetCorners, OffsetKeptApart};
 /// A body's planar faces parallel to a plane ([`parallel_faces`]).
 pub use solidcraft_kernel_api::{ParallelFace, ParallelFaces};
+/// The inner loops Untrim takes away: kernel-api's.
+pub use solidcraft_kernel_api::{UntrimHoles, UntrimOuter};
 /// A wall scan's question and answers (the probe's `wall_scan`, end-plate mating).
 pub use solidcraft_kernel_api::{WallQuery, WallRun, WallScan, WallVerdict};
 
@@ -846,6 +875,7 @@ pub use splitface::face_split_if_on_face;
 pub use splitface::has_cap_at;
 pub use splitface::has_sweep_end_cap_at;
 pub use splitface::split_at_facing_side;
+pub use splitface::split_body_not_continued;
 pub use splitface::{FieldKind, PieceSides, split_piece_sides};
 pub use splitface::{SplitTool, SweptCurve, curves3d_tool};
 pub use step::step_export;
@@ -998,6 +1028,7 @@ pub use surface_trim::trim_dropped_keep;
 pub use surface_trim::trim_sheet_keep;
 pub use surface_untrim::untrim;
 pub use surfaces::SpaceLoftSection;
+pub use surfaces::as_surface;
 pub use surfaces::copy_faces;
 pub use surfaces::extend;
 pub use surfaces::extrude_sheet;
@@ -1103,6 +1134,7 @@ pub use validation::{FeatureNotes, noted, renote};
 pub use validation::{full_check_findings, with_full_check};
 pub use validity::Validity;
 pub use validity::validity;
+pub use validity::{Crossing, crossing};
 pub use vertex_chamfer::chamfer_vertices;
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]

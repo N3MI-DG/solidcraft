@@ -374,8 +374,13 @@ impl Traced {
     /// another feature made, get them when that feature used numbered names before it had roles. For a tool
     /// that is a body of its own; one joined to or cut from a body was numbered by its faces'
     /// places in the result, which its own faces don't tell.
-    pub fn with_numbered_names(mut self, feature: u64, was_numbered: impl Fn(u64) -> bool) -> Traced {
-        let numbered = |roles: &[Vec<String>]| -> Vec<Vec<String>> {
+    ///
+    /// A feature for which `numbered_first` holds keeps its place name as the face's own name, its
+    /// roles as synonyms: a standalone torus (APP-6, decision 104). Its one face was always
+    /// `face:0`, whatever the kernel's order, and the names of everything made from it since
+    /// (`F3:blend(F1:face:0#2|F2:side#2)`, `F11:inner(F1:face:0#1)`) are built from that name.
+    pub fn with_numbered_names(mut self, feature: u64, was_numbered: impl Fn(u64) -> bool, numbered_first: impl Fn(u64) -> bool) -> Traced {
+        let numbered = |roles: &[Vec<String>], first: bool| -> Vec<Vec<String>> {
             roles
                 .iter()
                 .enumerate()
@@ -383,7 +388,12 @@ impl Traced {
                     let mut names = names.clone();
                     // A face without a role stays named from geometry: never a partial guess.
                     if !names.is_empty() {
-                        names.push(format!("face:{k}"));
+                        let place = format!("face:{k}");
+                        if first {
+                            names.insert(0, place);
+                        } else {
+                            names.push(place);
+                        }
                     }
                     names
                 })
@@ -392,11 +402,14 @@ impl Traced {
         if let Some(lineage) = self.lineage.as_mut() {
             for operand in &mut lineage.operands {
                 let renamed = match operand.as_ref() {
-                    Operand::Made(roles) if was_numbered(feature) => Operand::Made(numbered(roles)),
+                    Operand::Made(roles) if was_numbered(feature) => Operand::Made(numbered(roles, numbered_first(feature))),
                     // A copy's faces were numbered as its source's, after the copy (`@F<pattern>.<k>`).
-                    Operand::CopiedTool { roles, feature, instance, source } if was_numbered(*feature) => {
-                        Operand::CopiedTool { roles: numbered(roles), feature: *feature, instance: *instance, source: source.clone() }
-                    }
+                    Operand::CopiedTool { roles, feature, instance, source } if was_numbered(*feature) => Operand::CopiedTool {
+                        roles: numbered(roles, numbered_first(*feature)),
+                        feature: *feature,
+                        instance: *instance,
+                        source: source.clone(),
+                    },
                     _ => continue,
                 };
                 *operand = Arc::new(renamed);
@@ -754,6 +767,19 @@ pub(crate) fn cylinder_tool(body: Body) -> Traced {
 pub(crate) fn sphere_tool(body: Body) -> Traced {
     round_primitive_tool(body, &["side", "sphere"])
 }
+
+/// The torus's profile makes its `side`, as the sphere's does, and its second role marks the
+/// face as a torus's, so an older pick that numbered it among a result's faces can find that torus
+/// again (see [`ROUND_MARKERS`]).
+pub(crate) fn torus_tool(body: Body) -> Traced {
+    round_primitive_tool(body, &["side", "torus"])
+}
+
+/// The second roles of the primitives whose curved face was numbered among a result's faces
+/// (`F3:face:20`) before it had a role: a sphere's and a torus's. Each such primitive is one face
+/// (the pin's sphere and torus are, and scx's are), so a numbered name of one stands for that
+/// face's `side`, found under the pick it was saved with.
+pub(crate) const ROUND_MARKERS: [&str; 2] = ["sphere", "torus"];
 
 fn round_primitive_tool(body: Body, profile_roles: &[&str]) -> Traced {
     let roles = body.history().filter(|h| h.operands == 0).map(|h| {
@@ -1631,14 +1657,17 @@ fn order_legacy_family(bodies: &mut [crate::ModelBody], members: &[usize], doc: 
     }
     // The body a name past the first was split off moves with the name (see `order_lumps`).
     #[allow(clippy::type_complexity)]
-    let split_from: Vec<(Option<String>, Vec<String>, bool)> = members
+    let split_from: Vec<(Option<String>, Option<(String, u64)>, Vec<String>, bool)> = members
         .iter()
-        .map(|i| bodies.get(*i).map(|b| (b.split_from.clone(), b.split_ancestry.clone(), b.kept_removed)).unwrap_or_default())
+        .map(|i| {
+            bodies.get(*i).map(|b| (b.split_from.clone(), b.separated_from.clone(), b.split_ancestry.clone(), b.kept_removed)).unwrap_or_default()
+        })
         .collect();
-    for ((name, (from, ancestry, kept_removed)), piece) in names.into_iter().zip(split_from).zip(order) {
+    for ((name, (from, separated_from, ancestry, kept_removed)), piece) in names.into_iter().zip(split_from).zip(order) {
         if let Some(b) = members.get(piece).and_then(|i| bodies.get_mut(*i)) {
             b.name = name;
             b.split_from = from;
+            b.separated_from = separated_from;
             b.split_ancestry = ancestry;
             b.kept_removed = kept_removed;
         }
@@ -1747,10 +1776,20 @@ pub(crate) fn order_lumps(bodies: &mut [crate::ModelBody], origin: &Arc<crate::n
         // the name's owner is the body's component rather than its feature's (a root cut's piece
         // of a placed part's body, #21156).
         #[allow(clippy::type_complexity)]
-        let names: Vec<(String, u64, Option<String>, Vec<String>, bool, bool)> = members
+        let names: Vec<(String, u64, Option<String>, Option<(String, u64)>, Vec<String>, bool, bool)> = members
             .iter()
             .filter_map(|i| {
-                bodies.get(*i).map(|b| (b.name.clone(), b.feature, b.split_from.clone(), b.split_ancestry.clone(), b.transferred, b.kept_removed))
+                bodies.get(*i).map(|b| {
+                    (
+                        b.name.clone(),
+                        b.feature,
+                        b.split_from.clone(),
+                        b.separated_from.clone(),
+                        b.split_ancestry.clone(),
+                        b.transferred,
+                        b.kept_removed,
+                    )
+                })
             })
             .collect();
         // The pieces take the family's places in that order too, so the state lists them as
@@ -1761,10 +1800,13 @@ pub(crate) fn order_lumps(bodies: &mut [crate::ModelBody], origin: &Arc<crate::n
         if moved.len() != members.len() || names.len() != members.len() {
             continue;
         }
-        for ((mut b, (name, feature, split_from, split_ancestry, transferred, kept_removed)), place) in moved.into_iter().zip(names).zip(&members) {
+        for ((mut b, (name, feature, split_from, separated_from, split_ancestry, transferred, kept_removed)), place) in
+            moved.into_iter().zip(names).zip(&members)
+        {
             b.name = name;
             b.feature = feature;
             b.split_from = split_from;
+            b.separated_from = separated_from;
             b.split_ancestry = split_ancestry;
             b.transferred = transferred;
             b.kept_removed = kept_removed;

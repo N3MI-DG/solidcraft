@@ -46,6 +46,32 @@ fn a_rigid_motion_keeps_the_topology_and_volume() {
     assert_topology(&body, &rigid, [[0., 1., 0., 0.], [-1., 0., 0., 0.], [0., 0., 1., 0.], [10., 10., 30., 1.]]);
 }
 
+/// A copy of a rod moved along and turned a quarter about the axes takes the rod's exact box,
+/// moved, as its own; one turned 30 degrees about Y a box around it: the rod's box, x and y -10 to
+/// 10 and z 0 to 20, reaches 10 cos 30 + 20 sin 30 in x. The rod's box is measured once: a copy of
+/// a copy still reads it.
+#[test]
+fn a_placed_copy_takes_its_sources_box_moved() {
+    let body = periodic_cylinder();
+    let near = |a: Vec3, b: Vec3| a.dist(b) < 1e-6;
+    let quarter = [[0., 0., -1., 0.], [0., 1., 0., 0.], [1., 0., 0., 0.], [5., 0., 0., 1.]];
+    let turned = transform_matrix(&body, quarter).unwrap();
+    let (b, exact) = turned.conservative_bounds().unwrap();
+    assert!(exact && near(b.min, Vec3::new(5., -10., -10.)) && near(b.max, Vec3::new(25., 10., 10.)), "{b:?}");
+    assert!(body.has_cached_bounds(), "the rod's own box was measured");
+    let own = Body::of_brep(turned.scx().unwrap().clone()).exact_bounds().unwrap();
+    assert!(near(b.min, own.min) && near(b.max, own.max), "{b:?} against {own:?}");
+    let (sin, cos) = (0.5, 0.75_f64.sqrt());
+    let tilt = [[cos, 0., -sin, 0.], [0., 1., 0., 0.], [sin, 0., cos, 0.], [0., 0., 0., 1.]];
+    let tilted =
+        transform_matrix(&transform_matrix(&body, [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 7., 0., 1.]]).unwrap(), tilt).unwrap();
+    let (b, exact) = tilted.conservative_bounds().unwrap();
+    assert!(
+        !exact && near(b.min, Vec3::new(-10. * cos, -3., -10. * sin)) && near(b.max, Vec3::new(10. * cos + 20. * sin, 17., 20. * cos + 10. * sin)),
+        "{b:?}"
+    );
+}
+
 /// A mirrored body measures as its source does, its box mirrored.
 #[test]
 fn a_mirrored_body_measures_as_its_source() {

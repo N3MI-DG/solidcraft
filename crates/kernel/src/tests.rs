@@ -362,6 +362,32 @@ fn a_cylinder_rim_round_goes_to_step_as_its_torus() {
     let pappus = PI * big * big * height - 2.0 * PI * (big - r * (10.0 - 3.0 * PI) / (3.0 * (4.0 - PI))) * (1.0 - PI / 4.0) * r * r;
     assert!(rel(a, pappus) < 1e-7 && rel(b, pappus) < 1e-7, "{a} {b} {pappus}");
 }
+/// A spline turned a full turn about an axis it does not touch is one rational B-spline face,
+/// closed around the axis and open along the profile (#34070). STEP says so: `u_closed .T.` (the
+/// angle: the net's first and last rows are one row) and `v_closed .F.` (the profile's ends are
+/// 20 apart), not `.U.`. No reader acts on the flags: the file reads back as the one with
+/// `.U.,.U.,.U.` reads, to the sheet's area.
+#[test]
+fn a_full_turn_of_a_spline_goes_to_step_closed_around_its_axis() {
+    let cubic = Seg2::Cubic { p0: Vec2::new(10.0, 0.0), p1: Vec2::new(16.0, 5.0), p2: Vec2::new(14.0, 12.0), p3: Vec2::new(12.0, 20.0) };
+    let sheet = revolve_sheet(&Plane::XZ, &[vec![cubic]], Vec2::ZERO, Vec2::Y, 0.0, 2.0 * PI).unwrap();
+    let text = step_export(&[&sheet], "turned").unwrap();
+    let flags: Vec<&str> = text
+        // (the B_SPLINE_SURFACE record of each complex entity, not RATIONAL_B_SPLINE_SURFACE)
+        .match_indices("()B_SPLINE_SURFACE(")
+        .map(|(i, _)| {
+            let end = i + text[i..].find(")B_SPLINE_SURFACE_WITH_KNOTS").unwrap();
+            &text[end - 11..end]
+        })
+        .collect();
+    assert_eq!(flags, [".T.,.F.,.U."], "{text}");
+    let area = |file: &str| measure(&step_import(file).unwrap().bodies.remove(0).body).unwrap().area;
+    let (flagged, unflagged) = (area(&text), area(&text.replace(".T.,.F.,.U.)", ".U.,.U.,.U.)")));
+    assert_eq!(flagged, unflagged);
+    let made = measure(&sheet).unwrap().area;
+    assert!(rel(flagged, made) < 1e-6, "{flagged} vs {made}");
+}
+
 /// A small round of a cylinder's rim builds whether the cylinder is the primitive (its seam at an
 /// odd angle) or an extruded circle (#16748: the primitive's was refused as larger than its faces
 /// allow, at any radius up to about a twentieth of the cylinder's). Pappus: the round takes off
@@ -1250,6 +1276,27 @@ fn a_shell_whose_walls_meet_leaves_the_body_solid_and_says_so() {
     assert!((m.volume - 4.0 * 60.0 * 10.0).abs() < 1e-9, "{}", m.volume);
     assert_eq!(s.shell_count(), 1);
     assert!(s.validity().is_empty(), "{:?}", s.validity());
+}
+
+/// APP-7: the shell above keeps the place of the face its note names (decision 86), as data
+/// beside the note: the top of the block it took, by its index, with its outline sampled from
+/// the block, every point of it on the top (z = 10, within 4 x 60), so the application shows
+/// where the note is without reading its words. A draft's note keeps its face the same way
+/// ([`FeatureNote::faces`]).
+#[test]
+fn a_shell_whose_walls_meet_keeps_the_place_of_the_face_it_names() {
+    let (b, top) = narrow_block_and_top();
+    let _ = (take_feature_notices(), take_feature_notes(), take_warning_places());
+    shell(&b, &[Vec3::new(2.0, 30.0, 10.0)], 2.0).unwrap_or_else(|e| panic!("{e}"));
+    let notes = take_feature_notes();
+    assert_eq!(notes.iter().flat_map(FeatureNote::faces).collect::<Vec<_>>(), vec![top]);
+    let places = take_warning_places();
+    assert_eq!(places.len(), 1, "{places:?}");
+    let face = places[0].face.as_ref().expect("the top's place");
+    assert_eq!((face.index, face.solid), (Some(top), Some(b.solid_id())), "the top of the block shelled");
+    assert!(!face.lines.is_empty());
+    let on_top = |[x, y, z]: [f64; 3]| (z - 10.0).abs() < 1e-6 && (-1e-6..=4.0 + 1e-6).contains(&x) && (-1e-6..=60.0 + 1e-6).contains(&y);
+    assert!(face.lines.iter().flatten().all(|p| on_top(*p)), "{:?}", face.lines);
 }
 
 /// The contrast to the shell above: at 1.9 mm the long walls leave a gap of 4 - 2 * 1.9 = 0.2 mm,
@@ -3340,7 +3387,7 @@ fn fillet_partial_mixed_arc_and_line_perimeter_run() {
 /// resolution, the intersection loop stays open, and main returned the sector unchanged
 /// (volume 20π) as success. The right cut is 479π/24 (kernel cases
 /// `booleans/23570-sector-groove-cut-by-screwed-disc-*`); until it is built (a filed follow-up)
-/// the cut is refused by name, never returned unchanged.
+/// the cut is refused by name, never returned unchanged. The tangent contact must be refused by name before radial-sector classification.
 #[test]
 fn a_cut_by_a_screwed_disc_touching_a_groove_is_refused_not_returned_unchanged() {
     let (lead, a0, turns) = (0.5, (-140f64).to_radians(), 280.0 / 360.0);
@@ -5474,4 +5521,18 @@ fn nearest_face_at_a_growing_reach_is_the_nearest_of_every_face() {
         assert!(f == all.0 && (d - all.1).abs() < 1e-9, "{p:?}: face {f} at {d}, every face measured: face {} at {}", all.0, all.1);
         assert!((drilled.nearest_distances(&[p])[0] - all.1).abs() < 1e-9, "{p:?}: in one pass");
     }
+}
+
+/// scx PF6219: a ball of radius 10 about the z axis less a strip x in [-0.99e-5, 0.99e-5] (the
+/// walls more than the 1e-5 resolution apart, the pole nearer each than it) is refused in plain
+/// words ([`crate::POLE_BETWEEN_FACES`]), located at one of the ball's poles, (0, 0, ±10).
+#[test]
+fn a_ball_less_a_strip_nearer_its_walls_than_the_resolution_is_refused_at_its_pole() {
+    let ball = sphere(Vec3::ZERO, 10.0).unwrap();
+    let d = 0.99e-5;
+    let strip = box_solid(Vec3::new(-d, -20.0, -20.0), Vec3::new(d, 20.0, 20.0)).unwrap();
+    let e = boolean(&ball, &strip, BoolOp::Cut).unwrap_err();
+    assert!(e.to_string().contains(crate::POLE_BETWEEN_FACES), "{e}");
+    let at = e.location().and_then(|l| l.point).unwrap_or_else(|| panic!("not located: {e}"));
+    assert!(at[0].abs() < 1e-9 && at[1].abs() < 1e-9 && (at[2].abs() - 10.0).abs() < 1e-9, "{at:?}");
 }

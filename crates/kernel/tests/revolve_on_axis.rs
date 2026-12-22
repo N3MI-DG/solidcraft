@@ -155,6 +155,53 @@ fn a_curved_end_a_hair_past_the_axis_revolves_as_on_it() {
     }
 }
 
+/// The snap answers alike on either side of the kernel's own resolution (1e-5), where scx's revolve
+/// takes an end past the axis by itself, and refuses one beyond it: a disc, an ellipse and a
+/// spline each give the solid they give drawn exactly on the axis, and past the snap reach none
+/// does, at a half turn as at a full one (tangency-labs/solidcore#3598).
+#[test]
+fn an_end_past_the_axis_gives_the_same_solid_on_either_side_of_the_kernel_s_resolution() {
+    let p = Vec2::new;
+    let disc = |past: f64| {
+        let over = (past / R).det_asin();
+        let arc = Seg2::Arc { center: Vec2::ZERO, radius: R, start: 0.0, sweep: FRAC_PI_2 + over };
+        region(vec![line((0.0, 0.0), (R, 0.0)), arc, line((-past, R * over.det_cos()), (0.0, 0.0))])
+    };
+    let ellipse = |past: f64| {
+        let conic = Seg2::Conic { a: p(200.0, 0.0), apex: p(200.0, 100.0), b: p(-past, 100.0), w: FRAC_1_SQRT_2 };
+        region(vec![line((0.0, 0.0), (200.0, 0.0)), conic, line((-past, 100.0), (0.0, 0.0))])
+    };
+    let spline = |past: f64| {
+        let cubic = Seg2::Cubic { p0: p(-past, 0.0), p1: p(1.0, 1.0), p2: p(2.0, 2.0), p3: p(2.0, 3.0) };
+        region(vec![cubic, line((2.0, 3.0), (-past, 0.0))])
+    };
+    let shapes: [(&str, &dyn Fn(f64) -> Region2); 3] = [("disc", &disc), ("ellipse", &ellipse), ("spline", &spline)];
+    for (name, shape) in shapes {
+        for turn in [PI, TAU] {
+            let turned = |past: f64| revolve(&Plane::XY, &[shape(past)], Vec2::ZERO, Vec2::new(0.0, 1.0), turn);
+            let solid = |past: f64| {
+                let mut bodies = turned(past).unwrap_or_else(|e| panic!("{name} {past} past the axis, turned {turn}: {e}"));
+                assert_eq!(bodies.len(), 1, "{name} {past} past the axis, turned {turn}");
+                let body = bodies.remove(0);
+                assert!(body.validity().is_empty(), "{name} {past} past the axis, turned {turn}: {:?}", body.validity());
+                (body.face_count(), measure(&body).unwrap().volume)
+            };
+            let (faces, volume) = solid(0.0);
+            for past in [1e-8, 1e-6, 9e-6, 1.1e-5, 5e-5, 9e-5] {
+                let (f, v) = solid(past);
+                assert_eq!(f, faces, "{name} {past} past the axis, turned {turn}");
+                assert!((v - volume).abs() <= 1e-9 * volume, "{name} {past} past the axis, turned {turn}: {v} instead of {volume}");
+            }
+            let refused = turned(1.5e-4);
+            assert!(
+                refused.as_ref().is_err_and(|e| e.to_string().contains("crosses the revolve axis")),
+                "{name} 1.5e-4 past the axis, turned {turn}: {:?}",
+                refused.map(|v| v.len())
+            );
+        }
+    }
+}
+
 /// A profile that stops short of the axis on purpose keeps its gap (#3598 moves only ends past
 /// the axis): a flat strip `gap` above the x axis between two quarter-circle conics, with square
 /// shoulders above, revolves into a ring whose bore has that radius, one face per segment.

@@ -453,3 +453,22 @@ fn a_copy_is_drawn_from_its_originals_sampled_display_moved() {
     assert_eq!(share.0.sampled.lock().unwrap().len(), 1, "the part is sampled once for every copy");
     assert!(share.0.meshes.lock().unwrap().is_empty(), "no proved mesh of the part made for drawing");
 }
+
+/// A traced cylinder intersection has its axial maximum between display mesh samples.
+#[test]
+fn cylinder_face_reaches_the_peak_of_a_curved_rim_without_a_mesh() {
+    let shaft = cylinder(Vec3::new(0.0, 0.0, 2.0), Vec3::Z, 5.0, 25.0).unwrap();
+    let cross = cylinder(Vec3::new(-10.0, 0.0, 10.0), Vec3::X, 10.0, 20.0).unwrap();
+    let body = boolean(&shaft, &cross, BoolOp::Intersect).unwrap().unwrap().keeping_meshes();
+    let before = body.cached_mesh_count();
+    let face = crate::cylinder_face_at(&body, Vec3::new(5.0, 0.0, 5.0)).expect("traced rim remains a usable thread face");
+    // x²+y²=25 and y²+(z-10)²=100 give z=10+sqrt(100-y²).
+    // Its maximum is 10+10=20 at y=0. The lower branch is at most
+    // 10-sqrt(75)<2 over the shaft, so the flat cap at z=2 survives.
+    let a = face.axis_point.z + face.axis.z * face.start;
+    let b = face.axis_point.z + face.axis.z * face.end;
+    let tolerance = body.tolerance();
+    assert!((a.min(b) - 2.0).abs() <= tolerance, "{face:?}");
+    assert!((a.max(b) - 20.0).abs() <= tolerance, "{face:?}");
+    assert_eq!(body.cached_mesh_count(), before, "the pick and extent query do not tessellate");
+}

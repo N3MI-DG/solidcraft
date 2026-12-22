@@ -347,7 +347,8 @@ fn narrow_gaps_cover_boss_channels_and_ignore_rib_separated_grooves() {
     assert_eq!(r["tool_rationalization"]["required_tools_mm"], json!([6.0]), "{r}");
 
     // A rounded boss rim beside the groove: scx tests it exactly, so the gap is checked and the
-    // 4 mm groove is reported.
+    // 4 mm groove is reported, its width measured (#24333: the round's box is clear of the
+    // groove's segment, so the groove is a proven narrow_gap).
     let mut s = crate::session();
     plate(&mut s, 120.0, 60.0, 12.0);
     run(&mut s, "solid.box", json!({"length": 122, "width": 4, "height": 7, "corner": [-1, 10, 6], "operation": "cut"}));
@@ -356,6 +357,8 @@ fn narrow_gaps_cover_boss_channels_and_ignore_rib_separated_grooves() {
     let r = run(&mut s, "inspect.machinability", json!({"body": "Plate", "tool_diameters_mm": [6, 12]}));
     assert_eq!(found(&r, "narrow_gap"), 1, "{r}");
     assert_eq!(r["narrow_gaps_checked"], true, "{r}");
+    let width = r["issues"].as_array().unwrap().iter().find(|i| i["kind"] == "narrow_gap").and_then(|i| i["measured_mm"].as_f64());
+    assert!(width.is_some_and(|w| (w - 4.0).abs() < 1e-6), "{r}");
 }
 
 /// The surface kinds of the faces the reply names as not judged, sorted.

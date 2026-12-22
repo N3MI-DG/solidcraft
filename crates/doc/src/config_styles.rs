@@ -232,7 +232,7 @@ impl Document {
         let valid = match &feature.kind {
             FeatureKind::Box { .. } => ["+x", "-x", "+y", "-y", "+z", "-z"].contains(&role),
             FeatureKind::Cylinder { .. } => ["top", "bottom", "side"].contains(&role),
-            FeatureKind::Sphere { .. } => role == "side",
+            FeatureKind::Sphere { .. } | FeatureKind::Torus { .. } => role == "side",
             // Curved side lineage currently uses centroid/nearest-curve heuristics;
             // certify caps only until the naming layer supplies proven curve provenance.
             FeatureKind::Extrude { extent, .. } => {
@@ -547,6 +547,14 @@ impl Document {
         let keep: Vec<bool> = self.configs.columns.iter().map(|c| !matches!(c,Column::ComponentAppearance(id) if ids.contains(id))).collect();
         self.retain_configuration_columns(&keep);
         self.appearances.components.retain(|id, _| !ids.contains(id));
+    }
+
+    /// Removing a placement also removes its suppression column, that column's cells and the
+    /// suppression the active row applied to it.
+    pub fn remove_configuration_occurrences(&mut self, ids: &std::collections::BTreeSet<u64>) {
+        self.configs.suppressed_occurrences.retain(|id| !ids.contains(id));
+        let keep: Vec<bool> = self.configs.columns.iter().map(|c| !matches!(c, Column::SuppressOccurrence(id) if ids.contains(id))).collect();
+        self.retain_configuration_columns(&keep);
     }
 
     fn retain_configuration_columns(&mut self, keep: &[bool]) {

@@ -247,7 +247,7 @@ fn changed_boxes(old: &[Aabb3], new: &[Aabb3], tol: f64) -> Vec<Aabb3> {
 }
 
 /// For each of `boxes`, its group: boxes that meet, directly or through others, share one.
-fn groups_of_meeting(boxes: &[Aabb3]) -> Vec<usize> {
+pub(crate) fn groups_of_meeting(boxes: &[Aabb3]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..boxes.len()).collect();
     order.sort_by(|&a, &b| {
         let x = |i: usize| boxes.get(i).map_or(f64::INFINITY, |b| b.min.x);

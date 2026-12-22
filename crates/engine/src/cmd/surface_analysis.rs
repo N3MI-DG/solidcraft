@@ -348,7 +348,8 @@ fn overhang_report(s: &mut Session, p: &Value) -> Result<Value> {
         angle_tolerance_deg: settings.angle_tolerance_deg,
         effective_angle_deg: settings.effective_angle_deg(),
         plate_level_mm,
-        total_area_mm2: faces.iter().map(|f| f.area_mm2).sum(),
+        // An empty f64 sum is -0.0, which the report would print as "-0.0"; an area total is never negative.
+        total_area_mm2: faces.iter().map(|f| f.area_mm2).sum::<f64>().abs(),
         face_count: faces.len(),
         steepest_angle_deg: steepest.map(|f| f.steepest_angle_deg),
         steepest_point_mm: steepest.map(|f| f.steepest_point_mm),
@@ -1475,12 +1476,13 @@ fn inward_normals(
         match b.body.classify_points_with_normals(&points, Some(PointNormalFace::Index(*f as usize))) {
             Ok(classes) => {
                 for ((&i, &p), c) in at.iter().zip(&points).zip(classes) {
-                    if let ClassifiedPoint::On { normal, .. } = c {
+                    // A point the face has no normal at (a pole) is left out.
+                    if let ClassifiedPoint::On { normal: Some(normal), .. } = c {
                         inward.insert(i, (-Vec3::from(normal.value), p));
                     }
                 }
             }
-            // One point the face has no normal at (a pole) refuses them all: each on its own
+            // One point off the face refuses them all: each on its own
             // ([`solidcraft_kernel::Body::face_normal_at`]).
             Err(_) => {
                 for (&i, p) in at.iter().zip(points) {

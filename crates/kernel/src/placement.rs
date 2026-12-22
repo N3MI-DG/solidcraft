@@ -48,6 +48,58 @@ impl Rigid {
         [r[0] + self.translation[0], r[1] + self.translation[1], r[2] + self.translation[2]]
     }
 
+    /// Whether the rotation part is a signed permutation of the coordinate axes (pure translation
+    /// or 90°/180°/270° turns about coordinate axes), so transforming an exact AABB yields the
+    /// exact AABB of the moved body with no rotational expansion.
+    pub(crate) fn is_axis_aligned(&self) -> bool {
+        // What rounding a quarter turn leaves: a few ulps of 1.
+        let rounding = 4.0 * f64::EPSILON;
+        let mut col_used = [false; 3];
+        for row in self.rotation {
+            let mut pivot = None;
+            for (j, v) in row.iter().enumerate() {
+                if (v.abs() - 1.0).abs() <= rounding {
+                    if pivot.is_some() || col_used[j] {
+                        return false;
+                    }
+                    pivot = Some(j);
+                } else if v.abs() > rounding {
+                    return false;
+                }
+            }
+            let Some(j) = pivot else { return false };
+            col_used[j] = true;
+        }
+        true
+    }
+
+    /// The tight AABB of `bb` moved by this rigid motion (Arvo's method): exact when
+    /// [`Self::is_axis_aligned`], and a conservative enclosing AABB for arbitrary rotations.
+    pub(crate) fn transform_aabb(&self, bb: solidcraft_geom::Aabb3) -> Option<solidcraft_geom::Aabb3> {
+        let lo = [bb.min.x, bb.min.y, bb.min.z];
+        let hi = [bb.max.x, bb.max.y, bb.max.z];
+        if bb.is_empty() || !lo.into_iter().chain(hi).all(f64::is_finite) {
+            return None;
+        }
+        let mut out_min = self.translation;
+        let mut out_max = self.translation;
+        for i in 0..3 {
+            for j in 0..3 {
+                let a = self.rotation[i][j] * lo[j];
+                let b = self.rotation[i][j] * hi[j];
+                out_min[i] += a.min(b);
+                out_max[i] += a.max(b);
+            }
+        }
+        if !out_min.into_iter().chain(out_max).all(f64::is_finite) {
+            return None;
+        }
+        Some(solidcraft_geom::Aabb3 {
+            min: solidcraft_kernel_api::Vec3::new(out_min[0], out_min[1], out_min[2]),
+            max: solidcraft_kernel_api::Vec3::new(out_max[0], out_max[1], out_max[2]),
+        })
+    }
+
     /// The column-major affine matrix of this motion.
     #[must_use]
     pub fn matrix(&self) -> [[f64; 4]; 4] {

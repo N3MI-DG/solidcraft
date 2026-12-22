@@ -124,3 +124,61 @@ fn a_previewed_refusal_carries_where_it_breaks_through() {
     assert!(r.error.is_some(), "the round is refused");
     assert_where_the_wall_opens(r.location.as_deref().expect("a location"), [0.0; 3]);
 }
+
+/// APP-7: a warning that names several places keeps them all, the first as its location and
+/// the rest as its `more`, each moved into the world by the part's placement. A 20 mm cube from
+/// the origin, in a part placed 100 mm along x and 5 down, its vertical edge at x = y = 0 rounded
+/// R2, so the round meets the faces x = 0 and y = 0 tangentially along (0, 2, z) and (2, 0, z);
+/// then an R1 round of those two tangent edges and the sharp edge at (20, 0, 10). The two
+/// tangent picks are skipped, each said where it was picked, in the order picked.
+#[test]
+fn a_warning_that_names_several_places_keeps_them_all() {
+    let mut doc = Document::new("skipped picks, placed");
+    let component = doc.add_component(Some("Part"), 0).unwrap();
+    let placed = doc.occurrences.iter_mut().find(|o| o.component == component).expect("its placement");
+    placed.transform = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [100.0, 0.0, -5.0, 1.0]];
+    let round = |edges: Vec<Vec3>, radius: &str| FeatureKind::Fillet {
+        faces: Vec::new(),
+        edges: edges.into_iter().map(Position).collect(),
+        radius: radius.into(),
+        body: None,
+        style: Default::default(),
+        fit: Default::default(),
+        corner: Default::default(),
+        setbacks: Vec::new(),
+        corner_styles: Vec::new(),
+        turn: Default::default(),
+        tangent_chain: false,
+        edge_radii: Vec::new(),
+        overflow: crate::FilletOverflow::RollPast,
+    };
+    let cube = FeatureKind::Box {
+        corner: point_expr(Vec3::ZERO),
+        length: "20".into(),
+        width: "20".into(),
+        height: "20".into(),
+        operation: Operation::NewBody,
+        centred: false,
+        turn: None,
+    };
+    let mut last = 0;
+    for kind in [
+        cube,
+        round(vec![Vec3::new(0.0, 0.0, 10.0)], "2"),
+        round(vec![Vec3::new(0.0, 2.0, 10.0), Vec3::new(2.0, 0.0, 10.0), Vec3::new(20.0, 0.0, 10.0)], "1"),
+    ] {
+        last = doc.add_feature(kind, None).unwrap();
+        doc.feature_mut(last).unwrap().component = component;
+    }
+    let mut model = Model::new();
+    model.evaluate(&doc);
+    let r = model.result(last).expect("a result");
+    assert!(r.error.is_none(), "{:?}", r.error);
+    let location = r.location.as_deref().unwrap_or_else(|| panic!("a place: {:?}", r.warning));
+    let points: Vec<_> = location.places().filter_map(|p| p.point).collect();
+    assert_eq!(points, vec![[0.0, 2.0, 10.0], [2.0, 0.0, 10.0]], "{:?}", r.warning);
+    assert!(location.more.iter().all(|m| m.more.is_empty() && m.unused_corner_picks.is_empty()));
+    let world = crate::failure_location::in_world(&doc, &model.state(), r).expect("in the world");
+    let points: Vec<_> = world.places().filter_map(|p| p.point).collect();
+    assert_eq!(points, vec![[100.0, 2.0, 5.0], [102.0, 0.0, 5.0]]);
+}

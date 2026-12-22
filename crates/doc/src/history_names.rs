@@ -1057,8 +1057,8 @@ fn qualify_at(named: Vec<Named>, adjacent: &[(usize, usize)], order: Option<Piec
 }
 
 /// A kernel index can move to another face on the next evaluation. Such a face cannot
-/// tell its neighbours apart. Sphere sides used to have only an index, so keep them
-/// out of their neighbours' names too (#19455), even on copies of the sphere.
+/// tell its neighbours apart. Sphere and torus sides used to have only an index, so keep them
+/// out of their neighbours' names too (#19455, APP-6), even on copies of the primitive.
 pub(crate) fn qualifies_neighbours(stem: &str, verified: bool, synonyms: &[String]) -> bool {
     if !verified && named_by_index(stem) {
         return false;
@@ -1067,10 +1067,13 @@ pub(crate) fn qualifies_neighbours(stem: &str, verified: bool, synonyms: &[Strin
         return true;
     }
     let (core, instance) = instance_suffix(stem);
-    let Some(feature) = crate::naming::strip_piece(core).strip_suffix(":side") else { return true };
+    // A standalone torus's face keeps its place name as its own (`F1:face:0`, decision 104).
+    let whole = crate::naming::strip_piece(core);
+    let place = whole.rsplit_once(":face:").filter(|(_, k)| !k.is_empty() && k.bytes().all(|c| c.is_ascii_digit())).map(|(feature, _)| feature);
+    let Some(feature) = whole.strip_suffix(":side").or(place) else { return true };
     !synonyms.iter().any(|s| {
         let (role, copy) = instance_suffix(s);
-        copy == instance && role.strip_suffix(":sphere") == Some(feature)
+        copy == instance && crate::lineage::ROUND_MARKERS.iter().any(|m| role.strip_suffix(m).and_then(|r| r.strip_suffix(':')) == Some(feature))
     })
 }
 
