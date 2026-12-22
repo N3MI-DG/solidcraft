@@ -478,7 +478,7 @@ impl Measured {
             }
         };
         let at_end = ends(at.x, &domain.u) || ends(at.y, &domain.v);
-        Some(Foot { distance: off.length(), side: off.dot(n.as_vec()) * self.sign, at_end })
+        Some(Foot { distance: off.length(), side: off.dot(n.as_vec()) * self.sign, normal: v3(Point3::ORIGIN + n.as_vec()), at_end })
     }
 }
 
@@ -487,8 +487,25 @@ struct Foot {
     distance: f64,
     /// The offset along the patch's side there.
     side: f64,
+    /// The surface's unit normal there.
+    normal: Vec3,
     /// On an end of the patch's surface.
     at_end: bool,
+}
+
+/// How many zones off a tool a face may be where its side is read ([`ToolSide::leaves_at`]): a
+/// contact up to the fourth order goes at most 16 times as far off in a step twice as long.
+const FIRST_PAST: f64 = 16.0;
+
+/// Whether the line from `a` to `b` in a face's parameters is proved inside the face, by the box
+/// round it, or round each half of it, `halvings` deep.
+fn all_inside(cells: &mut scx_brep::CellSides<'_>, a: Point2, b: Point2, halvings: u32) -> bool {
+    let Some(cell) = Extent2d::from_bounds(a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)) else { return false };
+    if cells.side_of(cell) == Some(scx_brep::UvSide::Inside) {
+        return true;
+    }
+    let m = Point2::new(0.5 * (a.x + b.x), 0.5 * (a.y + b.y));
+    halvings > 0 && all_inside(cells, a, m, halvings - 1) && all_inside(cells, m, b, halvings - 1)
 }
 
 /// The most work (cells and corners measured) to prove how far one piece goes from a tool.
@@ -524,42 +541,132 @@ impl ToolSide {
     /// an end of the surface, where the nearest point is on that end and the offset does not run
     /// square to the surface. There the sign changes from place to place with nothing crossed.
     pub(crate) fn beside(&self, p: Vec3) -> Option<f64> {
+        self.beside_and_normal(p).map(|(side, _)| side)
+    }
+
+    /// [`ToolSide::beside`], and the tool's normal there.
+    fn beside_and_normal(&self, p: Vec3) -> Option<(f64, Vec3)> {
         let [m] = self.0.as_slice() else { return None };
         let f = m.foot(p, &mut crate::scx::budget(), &crate::scx::call_stop())?;
         let along = (f.distance * f.distance - f.side * f.side).max(0.0).sqrt();
-        (f.side.is_finite() && !(f.at_end && along > 1e-3 * f.distance + 1e-9)).then_some(f.side)
+        (f.side.is_finite() && !(f.at_end && along > 1e-3 * f.distance + 1e-9)).then_some((f.side, f.normal))
     }
 
-    /// The side of the tool (one whole surface) that face `face` of `body` leaves edge `edge` on:
-    /// `true` its positive side. Read at the edge, whatever the face does farther on: from the
-    /// edge's middle square into the face (`scx_bodyq::edge_inward`), at twice the edge's zone
-    /// ([`zone_of`]) and then twice as far each time, the nearest point of the face, until one is
-    /// past the zone. `None` where the face stays within the zone all that way, or runs past an end
-    /// of the tool first ([`ToolSide::beside`]), or has no one direction from there.
-    ///
-    /// Read at points, not proved: scx's own certified reading of it (`scx_bodyq::side`) gives a
-    /// region of a solid and not a side of a sheet.
+    /// The side of the tool (one whole surface) that face `face` of `body`, a piece the tool has
+    /// cut, leaves edge `edge` on: `true` its positive side. Read at a quarter, half and three
+    /// quarters of the edge ([`ToolSide::leaves_at`]; where one of them reads nothing, once more
+    /// beside it), whatever the face does farther on. `None` unless all three say the same.
     pub(crate) fn leaves(&self, body: &Body, edge: scx_brep::Edge<'_>, face: usize) -> Result<Option<bool>> {
-        let scx_brep::EdgeShape::Curve { curve, interval } = edge.shape() else { return Ok(None) };
-        let from = v3(curve.point(0.5 * interval.min() + 0.5 * interval.max()));
         let id = body.face_id(face)?;
-        let brep = body.scx()?;
-        let inward = match crate::scx::with_cx(|cx| scx_bodyq::edge_inward(brep, edge.id(), id, cx)) {
-            Ok(d) => v3(Point3::ORIGIN + d.as_vec()),
-            Err(scx_bodyq::BodyqError::Cancelled) => return Err(KernelError::Stopped("trim: stopped".into())),
-            Err(_) => return Ok(None),
-        };
-        let past = zone_of(edge) * (1.0 + scx_surface::NEAR);
-        let (mut step, end) = (2.0 * zone_of(edge), body.size());
-        while step <= end {
-            let near = crate::distance::point_closest(from + inward * step, body, crate::distance::Members::Faces(&[face]))?;
-            let Some(side) = near.and_then(|n| self.beside(n.to)) else { return Ok(None) };
-            if side.abs() > past {
-                return Ok(Some(side > 0.0));
+        let mut fins = edge.fins().filter(|f| f.face == id);
+        // A seam of the face has it on both sides.
+        let (Some(fin), None, Some(f)) = (fins.next(), fins.next(), body.scx()?.face(id)) else { return Ok(None) };
+        let mut said = None;
+        for at in [[0.25, 0.3125], [0.5, 0.5625], [0.75, 0.6875]] {
+            let mut read = None;
+            for t in at {
+                read = self.leaves_at(f, edge, fin.sense, t, body.size());
+                if read.is_some() {
+                    break;
+                }
             }
+            if crate::stop::current().is_some_and(|s| s.is_stopped()) {
+                return Err(KernelError::Stopped("trim: stopped".into()));
+            }
+            if read.is_none() || said.is_some_and(|s| Some(s) != read) {
+                return Ok(None);
+            }
+            said = read;
+        }
+        Ok(said)
+    }
+
+    /// [`ToolSide::leaves`] at the share `share` of the edge's interval: along a line of the face's
+    /// parameters that starts there square to the edge, the side of the first point past the
+    /// edge's zone ([`zone_of`]).
+    ///
+    /// The line counts only while all of it is proved inside the face (`scx_brep::CellSides`): the
+    /// tool cuts a face wherever it crosses it, so no crossing lies on it, and it can't reach a
+    /// part of the face that lies beside it folded back. It is read at steps that double; the point
+    /// must be no more than [`FIRST_PAST`] zones off, so that the line has only just left the tool,
+    /// and the tool's normal there must be near the one at the edge. `None` where any of that
+    /// fails, or the tool ends beside the line.
+    fn leaves_at(&self, f: scx_brep::Face<'_>, edge: scx_brep::Edge<'_>, sense: Sense, share: f64, size: f64) -> Option<bool> {
+        let scx_brep::EdgeShape::Curve { curve, interval } = edge.shape() else { return None };
+        let zone = zone_of(edge);
+        let past = zone * (1.0 + scx_surface::NEAR);
+        let jet = curve.jet::<1>(interval.min() + share * (interval.max() - interval.min()), Approach::Above);
+        let run = if sense == Sense::Forward { jet.d[0] } else { -jet.d[0] };
+        let (_, normal) = self.beside_and_normal(v3(jet.point))?;
+        let (surface, window) = (f.surface(), f.uv_box()?);
+        let foot = surface.invert(jet.point, None, Some(&window), &mut crate::scx::budget(), &crate::scx::call_stop()).ok()?.into_foot().at;
+        let mut cells = f.cell_sides();
+        // On a seam of the surface the face may lie at its other end.
+        for u in [foot.x, window.min().x, window.max().x] {
+            for v in [foot.y, window.min().y, window.max().y] {
+                let from = Point2::new(u, v);
+                if (surface.point(from) - jet.point).length() > FIRST_PAST * zone {
+                    continue;
+                }
+                // The way into the face: its loops run about its natural normal.
+                let j = surface.jet::<1>(from, [Approach::Above; 2]);
+                let (Some(su), Some(sv)) = (j.get(1, 0), j.get(0, 1)) else { continue };
+                let Some((_, inward)) = su.cross(sv).cross(run).length_and_unit() else { continue };
+                let inward = inward.as_vec();
+                let (e, m, g) = (su.dot(su), su.dot(sv), sv.dot(sv));
+                let (a, b, det) = (inward.dot(su), inward.dot(sv), e * g - m * m);
+                let way = [(g * a - m * b) / det, (e * b - m * a) / det];
+                if !way.iter().all(|x| x.is_finite()) {
+                    continue;
+                }
+                if let Some(side) = self.first_past(surface, &mut cells, from, way, [zone, past], size, normal) {
+                    return Some(side);
+                }
+            }
+        }
+        None
+    }
+
+    /// The side of the first point past `past` along the line of `surface`'s parameters from `from`,
+    /// `way` for each mm, for [`ToolSide::leaves_at`].
+    #[allow(clippy::too_many_arguments)]
+    fn first_past(
+        &self,
+        surface: &Surface,
+        cells: &mut scx_brep::CellSides<'_>,
+        from: Point2,
+        way: [f64; 2],
+        [zone, past]: [f64; 2],
+        size: f64,
+        normal: Vec3,
+    ) -> Option<bool> {
+        let mut step = 2.0 * zone;
+        let mut before: Option<Point2> = None;
+        while step <= size {
+            let at = Point2::new(from.x + way[0] * step, from.y + way[1] * step);
+            let clear = match before {
+                Some(b) => all_inside(cells, b, at, 6),
+                None => cells.side_of_point(at) == Some(scx_brep::UvSide::Inside),
+            };
+            if !clear {
+                // So near the edge its own accuracy may hide which side of it this is.
+                if before.is_none() && step < FIRST_PAST * zone {
+                    step *= 2.0;
+                    continue;
+                }
+                return None;
+            }
+            let (side, there) = self.beside_and_normal(v3(surface.point(at)))?;
+            if there.dot(normal) < 0.9 {
+                return None;
+            }
+            if side.abs() > past {
+                return (side.abs() <= FIRST_PAST * past).then_some(side > 0.0);
+            }
+            before = Some(at);
             step *= 2.0;
         }
-        Ok(None)
+        None
     }
 
     /// The tool's surface, where it is one whole surface: a plane's or a face's.
@@ -624,11 +731,7 @@ impl ToolSide {
             scx_bodyq::FaceGap::Bounded { .. } => Ok(Reach::Within),
             scx_bodyq::FaceGap::Exceeds { at, .. } => {
                 let s = self.at(v3(at));
-                if s.is_finite() && s != 0.0 {
-                    Ok(Reach::side(s))
-                } else {
-                    Err(KernelError::Failed(format!("trim: the side of the piece at {} can't be told", place_of(v3(at)))))
-                }
+                if s.is_finite() && s != 0.0 { Ok(Reach::side(s)) } else { Ok(Reach::Unsure { lean: None }) }
             }
             scx_bodyq::FaceGap::Undecided { why: scx_surface::Short::Stopped, .. } => Err(KernelError::Stopped("trim: stopped".into())),
             scx_bodyq::FaceGap::Undecided { .. } => Ok(Reach::Unsure { lean: at_inner.filter(|s| *s != 0.0).map(|s| s > 0.0) }),

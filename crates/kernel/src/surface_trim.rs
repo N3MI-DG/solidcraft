@@ -645,45 +645,66 @@ fn keep_cut(x: &Body, cut: &Parted, tool: &SplitTool, keep: TrimKeep) -> Result<
     let split = &cut.split;
     let kept = match keep {
         TrimKeep::Side(p) => {
-            if let Some(f) = cut.sides.iter().position(|s| matches!(s, PieceSide::Unsure | PieceSide::Both)) {
-                return Err(cut.untold(f)?);
+            let untold = |s: &PieceSide| matches!(s, PieceSide::Unsure | PieceSide::Both | PieceSide::Apart);
+            if cut.sides.iter().any(untold) {
+                let all: Vec<bool> = cut.sides.iter().map(untold).collect();
+                return Err(cut.untold(&all)?);
             }
-            // A piece on the tool is on neither side: the point inside it says which it is nearer.
-            let near = side_kept(x, split, tool, p)?;
+            let refused = |why: &str| {
+                let at = crate::splitface::place_of(p);
+                KernelError::Failed(format!("trim: which side of the other surface {at} is on can't be told: {why}"))
+            };
             let side = ToolSide::of(tool, x)?;
-            let want = side.at(p) >= 0.0;
+            let there = side.at(p);
+            if !there.is_finite() {
+                return Err(refused("the other surface has no one direction at its nearest point"));
+            }
+            let want = there >= 0.0;
             if side.may_stop_short()? {
                 // Past an end of the tool, or on the surface itself, the side of the piece there
                 // must be the point's.
-                let there = nearest_faces(split, &[p])?.first().and_then(|f| cut.sides.get(*f));
-                let agrees = !matches!((there, want), (Some(PieceSide::Ahead), false) | (Some(PieceSide::Behind), true));
+                let beyond = side.beside(p).is_none();
+                let agrees = match nearest_faces(split, &[p])?.first().and_then(|f| cut.sides.get(*f)) {
+                    Some(PieceSide::Ahead) => want,
+                    Some(PieceSide::Behind) => !want,
+                    _ => !beyond,
+                };
                 if !agrees
-                    && (side.beside(p).is_none()
+                    && (beyond
                         || crate::distance::point_closest(p, split, crate::distance::Members::Faces(&cut.all()))?
                             .is_none_or(|c| c.distance <= touch_of(x)))
                 {
-                    return Err(KernelError::Failed(format!(
-                        "trim: which side of the other surface {} is on can't be told: the surface passes round the other one's end there",
-                        crate::splitface::place_of(p)
-                    )));
+                    return Err(refused("the surface passes round the other one's end there"));
                 }
             }
-            let by = |(side, near): (&PieceSide, bool)| match side {
-                PieceSide::Ahead => want,
-                PieceSide::Behind => !want,
-                PieceSide::On | PieceSide::Unsure | PieceSide::Both => near,
-            };
-            cut.sides.iter().zip(near).map(by).collect()
+            // A piece on the tool is on neither side: the point inside it says which it is nearer.
+            let inner = crate::splitface::inner_points(split)?;
+            let mut kept = Vec::with_capacity(cut.sides.len());
+            for (face, s) in cut.sides.iter().enumerate() {
+                kept.push(match s {
+                    PieceSide::Ahead => want,
+                    PieceSide::Behind => !want,
+                    PieceSide::On | PieceSide::Unsure | PieceSide::Both | PieceSide::Apart => {
+                        let near = inner.get(face).copied().flatten().map(|i| side.at(i)).filter(|s| s.is_finite());
+                        let Some(near) = near else { return Err(cut.untold(&cut.only(face))?) };
+                        (near >= 0.0) == want
+                    }
+                });
+            }
+            kept
         }
         TrimKeep::Regions(at) => {
+            // The most that may part. A point as near two of these regions picks neither.
+            let (least, parts) = cut.regions(true)?;
+            let open = cut.joins.values().any(|j| *j == Join::Unsure);
+            let picked = if x.face_count() == 1 && !open { nearest_faces(split, at)? } else { closest_faces(split, at, &least)? };
+            let least = regions_kept(&least, parts, &picked);
             let (region, count) = cut.regions(false)?;
-            let picked = if x.face_count() == 1 { nearest_faces(split, at)? } else { closest_faces(split, at, &region)? };
             let kept = regions_kept(&region, count, &picked);
-            // The most that may part: where it keeps less, the pick hangs on a join that can't be told.
-            let (region, count) = cut.regions(true)?;
-            let least = regions_kept(&region, count, &picked);
-            if let Some(f) = kept.iter().zip(&least).position(|(a, b)| a != b) {
-                return Err(cut.untold(f)?);
+            // Where the least that may part keeps more, the pick hangs on a join that can't be told.
+            let differ: Vec<bool> = kept.iter().zip(&least).map(|(a, b)| a != b).collect();
+            if differ.contains(&true) {
+                return Err(cut.untold(&differ)?);
             }
             kept
         }
@@ -713,6 +734,8 @@ enum PieceSide {
     Unsure,
     /// It hangs together with pieces on both sides, round an end of the tool.
     Both,
+    /// The tool ends somewhere, and comes to nothing this piece hangs together with.
+    Apart,
 }
 
 /// What an edge does to two pieces that share it.
@@ -768,12 +791,14 @@ impl Parted {
         // By face: its zone, and what it would be with every join that may lie on the tool.
         let mut zones = vec![[ZONE; 2]; split.face_count()];
         let mut meets: Vec<(EdgeId, usize, [usize; 2])> = Vec::new();
+        let mut known: BTreeMap<EdgeId, Held> = BTreeMap::new();
         for (k, e) in edges_in_order(&split)? {
             let pairs = crate::splitface::face_pairs(ids, e);
             let own = zone_of(e);
             // An edge the cut made is as near the tool as the cut is: it says nothing of its faces.
             if own > ZONE && !pairs.is_empty() && !made_by_the_cut(history, k) {
                 let held = side.holds_edge(e)?;
+                known.insert(e.id(), held);
                 for f in pairs.iter().flatten() {
                     if let Some([sure, may]) = zones.get_mut(*f) {
                         if held == Held::On {
@@ -807,7 +832,7 @@ impl Parted {
             if opposite
                 && !made_by_the_cut(history, *k)
                 && let Some(e) = brep.edge(*id)
-                && side.holds_edge(e)? == Held::Off
+                && known.get(id).map_or_else(|| side.holds_edge(e), |h| Ok(*h))? == Held::Off
             {
                 let at = edge_middle(e).map_or_else(String::new, |p| format!(" at {}", crate::splitface::place_of(p)));
                 return Err(KernelError::Failed(format!(
@@ -825,13 +850,20 @@ impl Parted {
     /// only at an edge the cut made, or a join on the tool: the one each piece leaves it on
     /// ([`ToolSide::leaves`]), against that edge's own zone. All that hangs together with the piece
     /// has that side, unless it comes to another cut from the other side: then it has both. Pieces
-    /// within the zone all over go with those beside them, as in [`Parted::by_pieces`].
+    /// within the zone all over go with those beside them, as in [`Parted::by_pieces`]. What no cut
+    /// comes to has no side.
+    ///
+    /// A join that can't be proved on the tool or off it tells no side. It joins its pieces where
+    /// they leave it on one side; else that is not told, and where what hangs together depends on
+    /// it, nor are the sides.
     fn by_cuts(split: Body, side: &ToolSide) -> Result<Parted> {
         let ids = ids_of(&split)?;
         let history = split.history();
-        let mut cuts = BTreeSet::new();
-        // By face: 1e-5 mm, or the accuracy of a coarser join of it that lies on the tool.
-        let mut zones = vec![ZONE; split.face_count()];
+        // The edges a side is told at, and those that may be such or not.
+        let (mut cuts, mut open) = (BTreeSet::new(), BTreeSet::new());
+        // By face: 1e-5 mm, or the accuracy of a coarser join of it that lies on the tool; and
+        // whether it has a join that may.
+        let mut zones = vec![(ZONE, false); split.face_count()];
         for (k, e) in edges_in_order(&split)? {
             let pairs = crate::splitface::face_pairs(ids, e);
             if pairs.is_empty() {
@@ -842,33 +874,58 @@ impl Parted {
                 continue;
             }
             let held = side.holds_edge(e)?;
-            if held != Held::Off {
-                cuts.insert(e.id());
-            }
-            for f in pairs.iter().flatten().filter(|_| held == Held::On) {
-                if let Some(z) = zones.get_mut(*f) {
-                    *z = z.max(zone_of(e));
+            match held {
+                Held::On => cuts.insert(e.id()),
+                Held::Unsure => open.insert(e.id()),
+                Held::Off => continue,
+            };
+            for f in pairs.iter().flatten() {
+                if let Some((zone, may)) = zones.get_mut(*f) {
+                    if held == Held::On {
+                        *zone = zone.max(zone_of(e));
+                    } else {
+                        *may = true;
+                    }
                 }
             }
         }
-        // What hangs together by joins off the tool.
-        let (part, count) = crate::splitface::regions_where(&split, |e, _| Ok(cuts.contains(&e.id())))?;
+        // What hangs together by joins off the tool, and by those that may be on it too.
+        let (part, count) = crate::splitface::regions_where(&split, |e, _| Ok(cuts.contains(&e.id()) || open.contains(&e.id())))?;
+        let (whole, _) = crate::splitface::regions_where(&split, |e, _| Ok(cuts.contains(&e.id())))?;
         let part_of = |f: usize| part.get(f).copied().unwrap_or(usize::MAX);
         let inner = crate::splitface::inner_points(&split)?;
-        // Whether each part lies within the zone all over, asked where no side is told at a cut.
-        let within = |p: usize| -> Result<bool> {
+        // Whether each part is proved within the zone all over, asked where no side is told at a cut.
+        let mut asked: BTreeMap<usize, bool> = BTreeMap::new();
+        let mut within = |p: usize| -> Result<bool> {
+            if let Some(known) = asked.get(&p) {
+                return Ok(*known);
+            }
+            let mut all = true;
             for f in part.iter().enumerate().filter_map(|(f, q)| (*q == p).then_some(f)) {
-                if side.beyond(&split, f, inner.get(f).copied().flatten(), zones.get(f).copied().unwrap_or(ZONE))? != SideReach::Within {
-                    return Ok(false);
+                let (zone, may) = zones.get(f).copied().unwrap_or((ZONE, true));
+                if may || side.beyond(&split, f, inner.get(f).copied().flatten(), zone)? != SideReach::Within {
+                    all = false;
+                    break;
                 }
             }
-            Ok(true)
+            asked.insert(p, all);
+            Ok(all)
         };
+        let mut joins: BTreeMap<(EdgeId, [usize; 2]), Join> = BTreeMap::new();
         // A node for each side a part leaves a cut on.
         let mut nodes: Vec<(usize, SideReach)> = Vec::new();
         let mut meets: Vec<[usize; 2]> = Vec::new();
         let mut at_cut: Vec<(EdgeId, [usize; 2])> = Vec::new();
-        for (_, e) in edges_in_order(&split)?.into_iter().filter(|(_, e)| cuts.contains(&e.id())) {
+        for (_, e) in edges_in_order(&split)? {
+            if open.contains(&e.id()) {
+                for pair in crate::splitface::face_pairs(ids, e) {
+                    let join = open_join(side.leaves(&split, e, pair[0])?, side.leaves(&split, e, pair[1])?);
+                    joins.insert((e.id(), pair), join);
+                }
+            }
+            if !cuts.contains(&e.id()) {
+                continue;
+            }
             for pair in crate::splitface::face_pairs(ids, e) {
                 let mut ends = [0; 2];
                 for (end, f) in ends.iter_mut().zip(pair) {
@@ -889,33 +946,20 @@ impl Parted {
             }
         }
         let told = sides_of(&nodes.iter().map(|(_, r)| *r).collect::<Vec<_>>(), &meets);
-        let mut joins: BTreeMap<(EdgeId, [usize; 2]), Join> = BTreeMap::new();
         for ((e, pair), [a, b]) in at_cut.into_iter().zip(&meets) {
             joins.insert((e, pair), Join::of(told.get(*a), told.get(*b)));
         }
         let mut of_part = Vec::with_capacity(count);
         for p in 0..count {
-            let mut found: Vec<PieceSide> = nodes.iter().zip(&told).filter(|((q, _), _)| *q == p).map(|(_, s)| *s).collect();
-            found.dedup();
+            let found: Vec<PieceSide> = nodes.iter().zip(&told).filter(|((q, _), _)| *q == p).map(|(_, s)| *s).collect();
             of_part.push(match found.as_slice() {
-                [one] => *one,
-                [_, ..] if found.contains(&PieceSide::Unsure) => PieceSide::Unsure,
-                [_, ..] => PieceSide::Both,
-                // No cut comes to it: a surface by itself, beside the tool or past its end.
-                [] => match part.iter().position(|q| *q == p).and_then(|f| inner.get(f).copied().flatten()).and_then(|i| side.beside(i)) {
-                    Some(s) if s.abs() > ZONE => {
-                        if s > 0.0 {
-                            PieceSide::Ahead
-                        } else {
-                            PieceSide::Behind
-                        }
-                    }
-                    _ if within(p)? => PieceSide::On,
-                    _ => PieceSide::Unsure,
-                },
+                [] if within(p)? => PieceSide::On,
+                [] => PieceSide::Apart,
+                found => one_side(found),
             });
         }
-        let sides = part.iter().map(|p| of_part.get(*p).copied().unwrap_or(PieceSide::Unsure)).collect();
+        let sides = part.iter().map(|p| of_part.get(*p).copied().unwrap_or(PieceSide::Unsure)).collect::<Vec<_>>();
+        let sides = agreed(&sides, &whole);
         Ok(Parted { split, sides, joins, why: "the other surface ends beside it, or runs too near it" })
     }
 
@@ -965,12 +1009,48 @@ impl Parted {
         (0..self.split.face_count()).collect()
     }
 
-    /// The failure where what is kept hangs on the side of piece `face`.
-    fn untold(&self, face: usize) -> Result<KernelError> {
-        let piece = piece_at(&crate::splitface::inner_points(&self.split)?, face);
-        let why = if self.sides.get(face) == Some(&PieceSide::Both) { "it passes round the other one's end" } else { self.why };
+    /// Only piece `face`, for [`Parted::untold`].
+    fn only(&self, face: usize) -> Vec<bool> {
+        (0..self.split.face_count()).map(|f| f == face).collect()
+    }
+
+    /// The failure where what is kept hangs on the side of the pieces `which` marks. It names one
+    /// place, whatever order the faces are in: the first of theirs by its coordinates.
+    fn untold(&self, which: &[bool]) -> Result<KernelError> {
+        let inner = crate::splitface::inner_points(&self.split)?;
+        let at = |f: usize| inner.get(f).copied().flatten().map_or([f64::INFINITY; 3], |p| [p.x, p.y, p.z]);
+        let order = |a: &usize, b: &usize| at(*a).iter().zip(at(*b)).map(|(a, b)| a.total_cmp(&b)).find(|o| o.is_ne()).unwrap_or(a.cmp(b));
+        let face = which.iter().enumerate().filter_map(|(f, w)| w.then_some(f)).min_by(order).unwrap_or(0);
+        let piece = piece_at(&inner, face);
+        let why = match self.sides.get(face) {
+            Some(PieceSide::Both) => "it passes round the other one's end",
+            Some(PieceSide::Apart) => "the other surface ends, and does not cut that part of this one",
+            _ => self.why,
+        };
         Ok(KernelError::Failed(format!("trim: which side of the other surface {piece} is on can't be told: {why}")))
     }
+}
+
+/// What a join does that can't be proved on the tool nor off it, by the sides its two pieces leave
+/// it on: off the tool it joins them, and on it too where they leave it on one side.
+fn open_join(a: Option<bool>, b: Option<bool>) -> Join {
+    if a.is_some() && a == b { Join::Joins } else { Join::Unsure }
+}
+
+/// The side of what leaves cuts on the sides `found` (one at least).
+fn one_side(found: &[PieceSide]) -> PieceSide {
+    match found {
+        [one, rest @ ..] if rest.iter().all(|s| s == one) => *one,
+        found if found.contains(&PieceSide::Unsure) => PieceSide::Unsure,
+        _ => PieceSide::Both,
+    }
+}
+
+/// `sides`, not told where pieces that may hang together (`whole`, the part of each with every
+/// join that may be off the tool joining) are given different ones.
+fn agreed(sides: &[PieceSide], whole: &[usize]) -> Vec<PieceSide> {
+    let of = |w: &usize| sides.iter().zip(whole).filter(|(_, v)| *v == w).map(|(s, _)| *s).collect::<Vec<_>>();
+    sides.iter().zip(whole).map(|(s, w)| if of(w).iter().all(|t| t == s) { *s } else { PieceSide::Unsure }).collect()
 }
 
 /// The ids of a split surface.
@@ -2878,5 +2958,292 @@ mod tests {
             let e = refusal(&closed, keep);
             assert!(e.contains("(0.500000, 0.000000, 0.000000)") && e.contains("hang together round"), "{e}");
         }
+    }
+
+    /// A sheet of the body that the tool's end keeps it from cutting has no side of it. The patch z =
+    /// 0, x 0…1, y -2…2, cuts the strip x = 0.5, y -0.5…0.5, z -1…1 in halves of 1; the sheet beside
+    /// it, y 0.6…1, on the x, z polyline (0.5, 1) (1.2, 1) (1.2, -1) (0.5, -1), passes round x = 1 with
+    /// a leg over the patch and one under it. A region pick keeps what it picks, 1, or that sheet
+    /// whole, 0.4 × 3.4 = 1.36; a side pick is refused at one place, in either order of its faces.
+    #[test]
+    fn a_sheet_the_tools_end_keeps_from_a_cut_has_no_side() {
+        let xz = |y: f64| Plane::new(Vec3::new(0.0, y, 0.0), Vec3::X, Vec3::Z).unwrap();
+        let chain = |at: &[(f64, f64)]| -> Vec<Seg2> {
+            at.windows(2).map(|p| Seg2::Line { a: Vec2::new(p[0].0, p[0].1), b: Vec2::new(p[1].0, p[1].1) }).collect()
+        };
+        let tool = bilinear([[0.0, -2.0, 0.0], [1.0, -2.0, 0.0], [0.0, 2.0, 0.0], [1.0, 2.0, 0.0]]);
+        let round = [(0.5, 1.0), (1.2, 1.0), (1.2, -1.0), (0.5, -1.0)];
+        let mut back = round;
+        back.reverse();
+        let mut said = Vec::new();
+        for at in [round, back] {
+            let strip = extrude_sheet(&xz(0.0), &[chain(&[(0.5, -1.0), (0.5, 1.0)])], -0.5, 0.5).unwrap();
+            let beside = extrude_sheet(&xz(0.8), &[chain(&at)], -0.2, 0.2).unwrap();
+            let x = stitch(&[&strip, &beside], 1e-6).unwrap();
+            assert_eq!(x.face_count(), 4);
+            assert!(rel(area(&x), 3.36) < 1e-12, "{}", area(&x));
+            let mut wrong = Vec::new();
+            let (above, over) = ([Vec3::new(0.5, 0.0, 0.5)], [Vec3::new(0.7, 0.8, 1.0)]);
+            check_picks(&x, &tool, &[(TrimKeep::Regions(&above), 1.0), (TrimKeep::Regions(&over), 1.36)], &mut wrong);
+            assert!(wrong.is_empty(), "{wrong:#?}");
+            for p in [above[0], over[0], Vec3::new(0.5, 0.0, -0.5)] {
+                match meet(&x, &tool, true, TrimKeep::Side(p), "first") {
+                    Err(e) => said.push(e.to_string()),
+                    Ok(Meet::Cut(kept)) => panic!("{p:?}: {} kept", area(&kept)),
+                    Ok(_) => panic!("{p:?}: not cut"),
+                }
+            }
+        }
+        assert!(said.iter().all(|e| *e == said[0] && e.contains("can't be told: the other surface ends") && e.contains("at (")), "{said:#?}");
+    }
+
+    /// A point whose side the tool does not give is refused with its place, not taken as behind it.
+    /// The nearest point of the cone to one on its axis past its apex is the apex, which has no
+    /// normal.
+    #[test]
+    fn a_side_that_cant_be_read_is_refused_at_the_pick() {
+        let line = Seg2::Line { a: Vec2::new(1.0, 0.0), b: Vec2::new(3.0, 2.0) };
+        let cone =
+            crate::revolve_sheet(&Plane::new(Vec3::ZERO, Vec3::X, Vec3::Z).unwrap(), &[vec![line]], Vec2::ZERO, Vec2::new(0.0, 1.0), 0.0, 2.0 * PI)
+                .unwrap();
+        let sheet = rect(&Plane { origin: Vec3::new(0.0, 0.0, 1.0), ..Plane::XY }, -5.0, -5.0, 5.0, 5.0);
+        // The cone, r = z + 1, cuts z = 1 along the circle of radius 2.
+        let e = match meet(&sheet, &cone, true, TrimKeep::Side(Vec3::new(0.0, 0.0, -4.0)), "first") {
+            Err(e) => e.to_string(),
+            Ok(Meet::Cut(kept)) => panic!("{} kept", area(&kept)),
+            Ok(_) => panic!("not cut"),
+        };
+        assert!(e.contains("(0.000000, 0.000000, -4.000000) is on can't be told"), "{e}");
+    }
+
+    /// The side a face leaves a cut on is read along the face itself. The sheet on the x, z polyline
+    /// (0, -1) (0, 2e-5) (3, 2e-5), y -1…1, turns 2e-5 above the patch z = 0, x -1…1, and runs on over
+    /// it and past its end: below the cut 2, above it 2 × (3 + 2e-5). A flat contact: the sheet z =
+    /// 5 (x / 50)⁵ is within the zone of z = 0 for |x| < 3.6, so the flat sheet x -40…40, y -30…30
+    /// is cut somewhere there, or refused with the place, never kept whole or by the wrong half.
+    #[test]
+    fn a_side_is_read_along_the_face() {
+        let xz = Plane::new(Vec3::ZERO, Vec3::X, Vec3::Z).unwrap();
+        let line = |a: (f64, f64), b: (f64, f64)| Seg2::Line { a: Vec2::new(a.0, a.1), b: Vec2::new(b.0, b.1) };
+        let tool = bilinear([[-1.0, -2.0, 0.0], [1.0, -2.0, 0.0], [-1.0, 2.0, 0.0], [1.0, 2.0, 0.0]]);
+        let low = 2e-5;
+        let x = extrude_sheet(&xz, &[vec![line((0.0, -1.0), (0.0, low)), line((0.0, low), (3.0, low))]], -1.0, 1.0).unwrap();
+        let mut wrong = Vec::new();
+        let (below, above) = (Vec3::new(0.0, 0.0, -0.5), Vec3::new(0.5, 0.0, low));
+        let rest = 2.0 * (3.0 + low);
+        check_picks(
+            &x,
+            &tool,
+            &[(TrimKeep::Regions(&[below]), 2.0), (TrimKeep::Regions(&[above]), rest), (TrimKeep::Side(below), 2.0), (TrimKeep::Side(above), rest)],
+            &mut wrong,
+        );
+        assert!(wrong.is_empty(), "{wrong:#?}");
+        // z = 5 u⁵, u = x / 50: the points of its degree-5 net have z 5 (-1)^(5 - i).
+        let points: Vec<Vec3> = [-1.0, 1.0]
+            .iter()
+            .flat_map(|y| (0..6).map(move |i| Vec3::new(-50.0 + 20.0 * f64::from(i), 40.0 * y, if i % 2 == 0 { -5.0 } else { 5.0 })))
+            .collect();
+        let knots = [[[0.0; 6], [1.0; 6]].concat(), vec![0.0, 0.0, 1.0, 1.0]];
+        let flat = crate::nurbs_sheet(&solidcraft_geom::bspline::NurbsSurface::new([5, 1], knots, &points, &[1.0; 12]).unwrap()).unwrap();
+        let sheet = rect(&Plane::XY, -40.0, -30.0, 40.0, 30.0);
+        for side in [1.0, -1.0] {
+            for keep in [TrimKeep::Side(Vec3::new(30.0 * side, 0.0, 0.0)), TrimKeep::Regions(&[Vec3::new(30.0 * side, 0.0, 0.0)])] {
+                match meet(&sheet, &flat, true, keep, "first") {
+                    Ok(Meet::Cut(kept)) => {
+                        let b = measure(&kept).unwrap().bbox;
+                        assert!((area(&kept) - 2400.0).abs() < 60.0 * 4.0 && b.max.x.max(-b.min.x) > 39.0, "{keep:?}: {}", area(&kept));
+                        assert!(if side > 0.0 { b.min.x > -4.0 } else { b.max.x < 4.0 }, "{keep:?}: {b:?}");
+                    }
+                    Ok(_) => panic!("{keep:?}: not cut"),
+                    Err(e) => assert!(e.to_string().contains("can't be told") && e.to_string().contains("at ("), "{keep:?}: {e}"),
+                }
+            }
+        }
+    }
+
+    /// A join that can't be proved on the tool or off it parts nothing for certain, and pieces that
+    /// hang together only by such a join have a side only where both have it.
+    #[test]
+    fn a_join_that_may_be_off_the_tool_tells_no_side() {
+        use PieceSide::{Ahead, Apart, Behind, Both, Unsure};
+        assert_eq!(open_join(Some(true), Some(false)), Join::Unsure);
+        assert_eq!(open_join(Some(true), Some(true)), Join::Joins);
+        assert_eq!(open_join(None, Some(true)), Join::Unsure);
+        assert_eq!(open_join(None, None), Join::Unsure);
+        assert_eq!(one_side(&[Ahead, Ahead]), Ahead);
+        assert_eq!(one_side(&[Ahead, Behind, Ahead]), Both);
+        assert_eq!(one_side(&[Ahead, Unsure, Behind]), Unsure);
+        assert_eq!(agreed(&[Ahead, Behind, Ahead, Apart], &[0, 0, 1, 2]), vec![Unsure, Unsure, Ahead, Apart]);
+        assert_eq!(agreed(&[Ahead, Ahead, Apart, Behind], &[0, 0, 0, 1]), vec![Unsure, Unsure, Unsure, Behind]);
+    }
+
+    /// What a pick makes of a join that can't be told: the strip x 0…4, y 0…1, in four pieces of 1, by
+    /// a plane at x = 2 that surely parts it, and the join at x = 1 given as not told. A pick past the
+    /// cut keeps its 2 whatever that join does. One before it, on one side of that join, hangs on it,
+    /// and is refused with the place. One on each side keeps both either way. A point right on the
+    /// join picks neither side of what may be a cut, though both beside it are picked.
+    #[test]
+    fn a_pick_that_hangs_on_a_join_that_cant_be_told_is_refused_there() {
+        let at = |x: f64| SplitTool::Plane(Plane::new(Vec3::new(x, 0.0, 0.0), Vec3::Y, Vec3::Z).unwrap());
+        let mut x = rect(&Plane::XY, 0.0, 0.0, 4.0, 1.0);
+        for cut in [1.0, 2.0, 3.0] {
+            let all: Vec<usize> = (0..x.face_count()).collect();
+            x = crate::splitface::split_if_crossed(&x, &all, &at(cut)).unwrap().unwrap().0;
+        }
+        assert_eq!(x.face_count(), 4);
+        let brep = x.scx().unwrap();
+        let ids = x.ids().unwrap();
+        let mut joins = BTreeMap::new();
+        for e in brep.edges() {
+            for pair in crate::splitface::face_pairs(ids, e) {
+                let at = edge_middle(e).unwrap().x;
+                joins.insert(
+                    (e.id(), pair),
+                    if at < 1.5 {
+                        Join::Unsure
+                    } else if at < 2.5 {
+                        Join::Parts
+                    } else {
+                        Join::Joins
+                    },
+                );
+            }
+        }
+        assert_eq!(joins.len(), 3);
+        let inner = crate::splitface::inner_points(&x).unwrap();
+        let sides = inner.iter().map(|p| if p.unwrap().x < 2.0 { PieceSide::Unsure } else { PieceSide::Ahead }).collect();
+        let cut = Parted { split: whole(&x), sides, joins, why: "a test says so" };
+        assert!(cut.parts().unwrap());
+        let p = |x: f64| Vec3::new(x, 0.5, 0.0);
+        let pick = |at: &[Vec3]| keep_cut(&x, &cut, &SplitTool::Plane(Plane::XY), TrimKeep::Regions(at));
+        for (at, want) in [(vec![p(3.5)], 2.0), (vec![p(3.0)], 2.0), (vec![p(0.5), p(1.5)], 2.0), (vec![p(0.5), p(1.5), p(3.5)], 4.0)] {
+            let kept = pick(&at).unwrap();
+            assert!(rel(area(&kept), want) < 1e-12, "{at:?}: {}", area(&kept));
+        }
+        for at in [vec![p(0.5)], vec![p(1.5)], vec![p(0.5), p(3.5)]] {
+            let e = pick(&at).unwrap_err().to_string();
+            assert!(e.contains("can't be told: a test says so") && e.contains("the piece at ("), "{at:?}: {e}");
+        }
+        for at in [vec![p(1.0)], vec![p(0.5), p(1.5), p(1.0)]] {
+            let e = pick(&at).unwrap_err().to_string();
+            assert!(e.contains("lies on a cut"), "{at:?}: {e}");
+        }
+        let e = keep_cut(&x, &cut, &SplitTool::Plane(Plane::XY), TrimKeep::Side(p(3.5))).unwrap_err().to_string();
+        assert!(e.contains("can't be told: a test says so"), "{e}");
+    }
+
+    /// A surface the cut is not finished on is refused with a point of the part still to cut: two
+    /// strips across x = 0, of which only one is cut there.
+    #[test]
+    fn a_cut_still_to_make_is_refused_with_its_place() {
+        let tool = SplitTool::Plane(Plane::new(Vec3::ZERO, Vec3::Y, Vec3::Z).unwrap());
+        let (near, far) = (rect(&Plane::XY, -1.0, 0.0, 1.0, 1.0), rect(&Plane::XY, -1.0, 5.0, 1.0, 6.0));
+        let two = stitch(&[&near, &far], 1e-6).unwrap();
+        let part = crate::split_faces(&two, &[0], &tool).unwrap();
+        assert_eq!(part.face_count(), 3);
+        let e = crate::splitface::cut_is_whole(&part, &tool).unwrap_err().to_string();
+        assert!(e.contains("still crosses the part at (") && e.contains(", 5."), "{e}");
+        let both = crate::split_faces(&two, &[0, 1], &tool).unwrap();
+        crate::splitface::cut_is_whole(&both, &tool).unwrap();
+    }
+
+    /// One face folded back round the tool's end: the arc of radius 0.3 about (1, 0) in x, z, from 10°
+    /// under its left end, over the top and down to 10° past its foot, 280° in all, y -1…1. The patch
+    /// z = 0, x -1…1, cuts it once, at x = 0.7: 10° below it and 270° that leave it upwards and come back under it.
+    /// The end there, under the patch, has the offset of the other side, and a side pick at it is
+    /// refused with the place.
+    #[test]
+    fn a_face_folded_back_under_the_tool_keeps_the_side_it_leaves_on() {
+        let xz = Plane::new(Vec3::ZERO, Vec3::X, Vec3::Z).unwrap();
+        let tool = bilinear([[-1.0, -2.0, 0.0], [1.0, -2.0, 0.0], [-1.0, 2.0, 0.0], [1.0, 2.0, 0.0]]);
+        let degree = PI / 180.0;
+        let arc = Seg2::Arc { center: Vec2::new(1.0, 0.0), radius: 0.3, start: 190.0 * degree, sweep: -280.0 * degree };
+        let x = extrude_sheet(&xz, &[vec![arc]], -1.0, 1.0).unwrap();
+        assert_eq!(x.face_count(), 1);
+        let on = |angle: f64| Vec3::new(1.0 + 0.3 * (angle * degree).det_cos(), 0.0, 0.3 * (angle * degree).det_sin());
+        let (short, long) = (0.6 * 10.0 * degree, 0.6 * 270.0 * degree);
+        let mut wrong = Vec::new();
+        check_picks(
+            &x,
+            &tool,
+            &[
+                (TrimKeep::Regions(&[on(185.0)]), short),
+                (TrimKeep::Regions(&[on(90.0)]), long),
+                (TrimKeep::Regions(&[on(-85.0)]), long),
+                (TrimKeep::Side(on(185.0)), short),
+                (TrimKeep::Side(on(120.0)), long),
+            ],
+            &mut wrong,
+        );
+        assert!(wrong.is_empty(), "{wrong:#?}");
+        match meet(&x, &tool, true, TrimKeep::Side(on(-89.5)), "first") {
+            Err(e) => assert!(e.to_string().contains("can't be told: the surface passes round"), "{e}"),
+            Ok(_) => panic!("not refused"),
+        }
+    }
+
+    /// An ordinary cut by a tool that ends is never refused: a patch far wider than the surface,
+    /// flat, tilted or twisted (z = ±xy / 20 + 0.3 for the last), right across a sheet, walls of four
+    /// faces, a tube, a cone, a ball and a spline tube, whose seams lie anywhere on the cut. Each
+    /// side pick and each region pick keeps its part, and the two parts are the whole.
+    #[test]
+    fn an_ordinary_cut_by_a_patch_is_never_refused() {
+        let xz = Plane::new(Vec3::ZERO, Vec3::X, Vec3::Z).unwrap();
+        let line = |a: (f64, f64), b: (f64, f64)| Seg2::Line { a: Vec2::new(a.0, a.1), b: Vec2::new(b.0, b.1) };
+        let turned = |seg: Seg2| crate::revolve_sheet(&xz, &[vec![seg]], Vec2::ZERO, Vec2::new(0.0, 1.0), 0.0, 2.0 * PI).unwrap();
+        let v = |x: f64, y: f64| Vec2::new(x, y);
+        let square = Loop2::polygon(&[v(-3.0, -3.0), v(3.0, -3.0), v(3.0, 3.0), v(-3.0, 3.0)]).segs;
+        let below = Plane { origin: Vec3::new(0.0, 0.0, -5.0), ..Plane::XY };
+        let circle = Seg2::Arc { center: Vec2::ZERO, radius: 3.0, start: 0.0, sweep: 2.0 * PI };
+        let quarter = |a: Vec2, b: Vec2| Seg2::Cubic { p0: a, p1: a + b * 0.6, p2: b + a * 0.6, p3: b };
+        let round = [v(3.0, 0.0), v(0.0, 2.0), v(-3.0, 0.0), v(0.0, -2.0), v(3.0, 0.0)];
+        let oval = round.windows(2).map(|p| quarter(p[0], p[1])).collect();
+        let targets = [
+            ("sheet", rect(&xz, -3.0, -5.0, 3.0, 5.0)),
+            ("walls", extrude_sheet(&below, &[square], 0.0, 10.0).unwrap()),
+            ("tube", extrude_sheet(&below, &[vec![circle]], 0.0, 10.0).unwrap()),
+            ("spline tube", extrude_sheet(&below, &[oval], 0.0, 10.0).unwrap()),
+            ("cone", turned(line((1.0, -5.0), (4.0, 5.0)))),
+            ("ball", turned(Seg2::Arc { center: Vec2::ZERO, radius: 5.0, start: -1.4, sweep: 2.8 })),
+        ];
+        let patch = |z: [f64; 4]| bilinear([[-20.0, -20.0, z[0]], [20.0, -20.0, z[1]], [-20.0, 20.0, z[2]], [20.0, 20.0, z[3]]]);
+        let tools = [
+            ("flat", patch([0.0; 4])),
+            ("raised", patch([0.3; 4])),
+            ("tilted", patch([-8.0, 8.0, -8.0, 8.0])),
+            ("twisted", patch([20.3, -19.7, -19.7, 20.3])),
+        ];
+        let mut wrong = Vec::new();
+        for (what, x) in &targets {
+            // A point of the surface near each end.
+            let ends = [1.0, -1.0].map(|s| {
+                crate::distance::point_closest(
+                    Vec3::new(3.0, 0.0, 4.5 * s),
+                    x,
+                    crate::distance::Members::Faces(&(0..x.face_count()).collect::<Vec<_>>()),
+                )
+                .unwrap()
+                .unwrap()
+                .to
+            });
+            for (how, tool) in &tools {
+                let mut parts = [[0.0; 2]; 2];
+                for (k, p) in ends.iter().enumerate() {
+                    for (n, keep) in [TrimKeep::Side(*p), TrimKeep::Regions(&[*p])].into_iter().enumerate() {
+                        match meet(x, tool, true, keep, "first") {
+                            Ok(Meet::Cut(kept)) => parts[n][k] = area(&kept),
+                            Ok(_) => wrong.push(format!("{what}, {how}, {keep:?}: not cut")),
+                            Err(e) => wrong.push(format!("{what}, {how}, {keep:?}: {e}")),
+                        }
+                    }
+                }
+                for [a, b] in parts {
+                    if a <= 0.0 || b <= 0.0 || rel(a + b, area(x)) > 1e-6 {
+                        wrong.push(format!("{what}, {how}: {a} and {b} of {}", area(x)));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 }
