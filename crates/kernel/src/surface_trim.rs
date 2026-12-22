@@ -3517,6 +3517,113 @@ mod tests {
         assert!(crate::take_feature_notes().is_empty() && crate::take_warning_places().is_empty());
     }
 
+    /// A patch over x from `x0` to `x1` and y from -1 to 1, laid out in space by `lay`, but for its
+    /// upper border, which dips to `least` at x = 0.4 and is back at 1 by 0.32 and 0.48.
+    fn dipping(x0: f64, x1: f64, least: f64, lay: impl Fn(f64, f64) -> [f64; 3]) -> Body {
+        let u = vec![x0, x0, x0, 0.32, 0.36, 0.40, 0.44, 0.48, x1, x1, x1];
+        // The border's x is the parameter, and two equal heights in a row are met between them.
+        let top = [1.0, 1.0, 1.0, least, least, 1.0, 1.0, 1.0];
+        let across: Vec<f64> = u.windows(3).skip(1).take(top.len()).map(|w| 0.5 * (w[0] + w[1])).collect();
+        let row = |ys: [f64; 8]| across.iter().zip(ys).map(|(x, y)| lay(*x, y)).collect::<Vec<_>>();
+        let points: Vec<Vec3> = [row([-1.0; 8]), row(top)].concat().iter().map(|p| Vec3::new(p[0], p[1], p[2])).collect();
+        let knots = [u, vec![0.0, 0.0, 1.0, 1.0]];
+        crate::nurbs_sheet(&solidcraft_geom::bspline::NurbsSurface::new([2, 1], knots, &points, &[1.0; 16]).unwrap()).unwrap()
+    }
+
+    /// Two flat surfaces at 45 degrees, cut along x, one of them reaching only a few millionths of a
+    /// millimetre past the cut near x = 0.4 and far past it wherever the sides are read. The angle
+    /// is proved all along, but nothing shows the side there: Fast keeps what the reads say and tells
+    /// the stretch, Certified refuses the pick with its place, before anything is joined or picked.
+    fn check_thin(which: &str, sheet: &Body, tool: &Body, pinched: bool) {
+        use crate::rigor::Rigor::{Certified, Fast};
+        for y in [0.5, -0.5] {
+            let at = Vec3::new(0.7, y, y);
+            for keep in [TrimKeep::Side(at), TrimKeep::Regions(&[at])] {
+                let (kept, told) = trimmed(Fast, sheet, tool, keep).unwrap();
+                // A border within the zone of the cut meets it: the split parts the surface there, and a
+                // region pick keeps the lobe beyond x = 0.4.
+                let least = if pinched && y > 0.0 && matches!(keep, TrimKeep::Regions(_)) { 0.5 } else { 0.8 };
+                assert!(area(&kept) > least * 2.0_f64.sqrt() && area(&kept) < 1.001 * 2.0_f64.sqrt(), "{which}, {keep:?}: {}", area(&kept));
+                let places: Vec<_> = told.iter().map(|u| (u.at.at.point.unwrap(), u.over)).collect();
+                assert!(!told.is_empty(), "{which}, {keep:?}");
+                for (u, ([x, y, z], [from, to])) in told.iter().zip(&places) {
+                    assert!(
+                        (x - 0.4).abs() < 0.05 && y.abs() < 1e-5 && z.abs() < 1e-5 && 0.0 < to - from && to - from < 0.1,
+                        "{which}, {keep:?}: {places:?}"
+                    );
+                    assert!(u.of_first && !u.at.located().edge.unwrap().is_shapeless(), "{which}, {keep:?}: {places:?}");
+                }
+                let e = trimmed(Certified, sheet, tool, keep).unwrap_err();
+                assert!(e.to_string().contains("could not be proved between them") && e.location().is_some(), "{which}, {keep:?}: {e}");
+            }
+        }
+    }
+
+    fn aslant(x: f64, y: f64) -> [f64; 3] {
+        [x, y, y]
+    }
+
+    fn level(x: f64, y: f64) -> [f64; 3] {
+        [x, y, 0.0]
+    }
+
+    fn plain(x0: f64, x1: f64, r: f64, lay: impl Fn(f64, f64) -> [f64; 3]) -> Body {
+        bilinear([lay(x0, -r), lay(x1, -r), lay(x0, r), lay(x1, r)])
+    }
+
+    #[test]
+    fn a_side_over_too_thin_a_tool_is_told_or_refused() {
+        for thin in [5e-6, 9e-6] {
+            check_thin("the tool", &plain(0.0, 1.0, 1.0, aslant), &dipping(-0.5, 1.5, thin, level), false);
+        }
+    }
+
+    #[test]
+    fn a_side_of_too_thin_a_strip_is_told_or_refused() {
+        let tool = plain(-0.5, 1.5, 2.0, level);
+        check_thin("the patch", &dipping(0.0, 1.0, 5e-6, aslant), &tool, true);
+        // The same dip as a trim of a flat face.
+        let up = 0.5_f64.sqrt();
+        let slope = Plane::new(Vec3::ZERO, Vec3::X, Vec3::new(0.0, up, up)).unwrap();
+        let v = |x: f64, y: f64| Vec2::new(x, y * 2.0_f64.sqrt());
+        for thin in [5e-6, 9e-6] {
+            let dip = |a: f64, b: f64, from: f64, to: f64| Seg2::Cubic {
+                p0: v(a, from),
+                p1: v(0.5 * (a + b), from),
+                p2: v(0.5 * (a + b), to),
+                p3: v(b, to),
+            };
+            let line = |a: Vec2, b: Vec2| Seg2::Line { a, b };
+            let segs = vec![
+                line(v(0.0, -1.0), v(1.0, -1.0)),
+                line(v(1.0, -1.0), v(1.0, 1.0)),
+                line(v(1.0, 1.0), v(0.48, 1.0)),
+                dip(0.48, 0.4, 1.0, thin),
+                dip(0.4, 0.32, thin, 1.0),
+                line(v(0.32, 1.0), v(0.0, 1.0)),
+                line(v(0.0, 1.0), v(0.0, -1.0)),
+            ];
+            let sheet = patch_region(&slope, &Region2 { outer: Loop2 { segs }, holes: vec![] }).unwrap();
+            check_thin("the flat face", &sheet, &tool, true);
+        }
+    }
+
+    /// The same shapes where the border dips but keeps a hundredth of a millimetre: enough room.
+    #[test]
+    fn a_dip_that_leaves_room_tells_nothing() {
+        for (sheet, tool) in
+            [(plain(0.0, 1.0, 1.0, aslant), dipping(-0.5, 1.5, 0.01, level)), (dipping(0.0, 1.0, 0.01, aslant), plain(-0.5, 1.5, 2.0, level))]
+        {
+            for y in [0.5, -0.5] {
+                let at = Vec3::new(0.7, y, y);
+                for rigor in [crate::rigor::Rigor::Fast, crate::rigor::Rigor::Certified] {
+                    let (_, told) = trimmed(rigor, &sheet, &tool, TrimKeep::Side(at)).unwrap();
+                    assert!(told.is_empty(), "{told:?}");
+                }
+            }
+        }
+    }
+
     /// An ordinary trim tells nothing, however it is asked: a plane's cut, a cylinder's and a
     /// patch's, flat, bent or a few degrees off the sheet's own plane.
     #[test]
