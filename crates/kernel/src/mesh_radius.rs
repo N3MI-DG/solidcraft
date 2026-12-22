@@ -1,6 +1,6 @@
 //! Normal-turn radius estimates for triangle meshes, never B-rep surfaces.
 
-use crate::prelude::*;
+use solidcraft_math::prelude::*;
 use solidcraft_values::Vec3;
 
 /// Smallest radius of curvature over each of the `count` faces numbered from `first` of a mesh,

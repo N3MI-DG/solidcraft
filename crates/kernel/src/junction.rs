@@ -1,10 +1,10 @@
 //! Where two bends of a sheet's split edge meet, laid out flat: the line their zones end on, how
 //! far flanges and material reach along it, and the strip that tries a cut with no width.
 
-use crate::Loop2Geom as _;
+use solidcraft_math::Loop2Geom as _;
 use solidcraft_values::{Loop2, Region2, Seg2, Vec2};
 
-use crate::vec_geom::Vec2Geom as _;
+use solidcraft_math::vec_geom::Vec2Geom as _;
 
 /// A point a signed distance along a unit direction from an origin.
 #[must_use]
@@ -30,7 +30,7 @@ pub fn junction_axis(near: Vec2, far: Vec2) -> Option<Vec2> {
 /// where no point lies on the line.
 #[must_use]
 pub fn flange_reach(outline: impl IntoIterator<Item = Vec2>, corner: Vec2, dir: Vec2, place: impl Fn(Vec2) -> Vec2, axis: Vec2) -> Option<f64> {
-    outline.into_iter().filter(|v| (*v - corner).dot(dir).abs() <= crate::EPS).map(|v| place(v).dot(axis)).reduce(f64::max)
+    outline.into_iter().filter(|v| (*v - corner).dot(dir).abs() <= solidcraft_math::EPS).map(|v| place(v).dot(axis)).reduce(f64::max)
 }
 
 /// The junction line along the unit `axis`, from the two bends' near points `near` and how far

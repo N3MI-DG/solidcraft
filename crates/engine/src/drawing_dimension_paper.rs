@@ -8,8 +8,8 @@
 //! ordinate set has no dimension lines: [`ordinate`] lays out its leaders and numbers itself, clear of
 //! what its view draws ([`ViewShape`]).
 
+use solidcraft_kernel::in_line::in_line_reach;
 use solidcraft_math::det::DetMath;
-use solidcraft_math::in_line::in_line_reach;
 use solidcraft_math::sketch;
 use std::cell::OnceCell;
 use std::collections::BTreeMap;

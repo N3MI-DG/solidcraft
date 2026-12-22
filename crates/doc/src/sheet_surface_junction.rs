@@ -19,7 +19,7 @@
 
 use solidcraft_feature_sheet_metal::{Anchor, Cut, Development, Joint, JointKind, Sheet};
 use solidcraft_geom::prelude::*;
-use solidcraft_math::junction::{flange_reach, junction_axis, junction_line, junction_slit, notch, point_along, room_behind, slit_strip};
+use solidcraft_kernel::junction::{flange_reach, junction_axis, junction_line, junction_slit, notch, point_along, room_behind, slit_strip};
 use solidcraft_values::{Loop2, Region2, Seg2, Vec2};
 
 use crate::sheet::{FlatWork, JunctionRelief, JunctionShape};

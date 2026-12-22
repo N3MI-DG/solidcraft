@@ -17,9 +17,9 @@
 //! ends are flat.
 //!
 //! Plain maths on points, with no kernel.
-use crate::Ring;
-use crate::det;
-use crate::prelude::*;
+use solidcraft_math::Ring;
+use solidcraft_math::det;
+use solidcraft_math::prelude::*;
 use solidcraft_values::{Plane, Seg2, Vec2, Vec3};
 
 mod cap;
@@ -620,7 +620,7 @@ fn meets_itself(source: &[Vec3], normal: Vec3, tolerance: f64) -> Result<bool, R
             if measured > MEETING_BUDGET {
                 return Err(Refused::Tangled);
             }
-            let distance = crate::profile::segment_distance(a, b, c, d);
+            let distance = segment_distance(a, b, c, d);
             if distance <= JOIN_TOLERANCE {
                 return Ok(true);
             }
@@ -652,7 +652,7 @@ fn thin(around: &[(Vec2, Vec2)], mut from: usize, mut to: usize, link: f64, meas
     let side = |index: usize| around.get(index % around.len()).copied();
     // Whether the side `starts` begins within `link` of the side `facing`.
     let close = |starts: usize, facing: usize| {
-        side(starts).zip(side(facing)).is_some_and(|((corner, _), (c, d))| crate::profile::segment_distance(corner, corner, c, d) <= link)
+        side(starts).zip(side(facing)).is_some_and(|((corner, _), (c, d))| segment_distance(corner, corner, c, d) <= link)
     };
     while to > from + 1 && *measured <= MEETING_BUDGET {
         *measured += 2;
@@ -665,6 +665,19 @@ fn thin(around: &[(Vec2, Vec2)], mut from: usize, mut to: usize, link: f64, meas
         }
     }
     to <= from + 1
+}
+
+/// The distance between segments `ab` and `cd` (0 where they cross), by scx's distance of a point
+/// from a segment.
+fn segment_distance(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> f64 {
+    let side = |p: Vec2, q: Vec2, r: Vec2| (q - p).cross(r - p);
+    let (d1, d2, d3, d4) = (side(c, d, a), side(c, d, b), side(a, b, c), side(a, b, d));
+    if ((d1 > 0.0 && d2 < 0.0) || (d1 < 0.0 && d2 > 0.0)) && ((d3 > 0.0 && d4 < 0.0) || (d3 < 0.0 && d4 > 0.0)) {
+        return 0.0;
+    }
+    let p = |v: Vec2| scx_num::vector2d::Point2::new(v.x, v.y);
+    let to = |q: Vec2, s: Vec2, e: Vec2| scx_num::line::segment_point_distance_2d(p(s), p(e), p(q)).0;
+    to(a, c, d).min(to(b, c, d)).min(to(c, a, b)).min(to(d, a, b))
 }
 
 /// The angle between two directions, 0 to pi.

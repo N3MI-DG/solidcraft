@@ -13,8 +13,6 @@
 mod aabb2;
 pub mod affine;
 pub mod annotation;
-pub mod buffer;
-pub mod cage_profile;
 mod chain;
 /// The spacing of copies along a path by a straight line (a Pattern on Path's chain links).
 pub mod chord_step;
@@ -22,19 +20,15 @@ pub mod circle_points;
 pub mod cylinder;
 pub mod det;
 pub mod dimension;
-pub mod dimension_snap;
 pub mod ellipse_distance;
 pub mod exact;
 pub mod frame;
-pub mod in_line;
 pub mod interval;
-pub mod junction;
 pub mod loop_close;
 pub mod loop_corner;
 pub mod loop_flatten;
 pub mod loop_lines;
 pub mod mass;
-pub mod mesh_radius;
 pub mod path;
 pub mod placed_copy;
 pub mod placement3;

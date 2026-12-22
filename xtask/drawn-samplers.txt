@@ -23,6 +23,9 @@ crates/doc/src/eval_more.rs:chain_points sampling
 crates/doc/src/eval_net_edit.rs:MAX_REBUILD_TOLERANCE_MM tolerance
 crates/doc/src/eval_surface.rs:boundary_frames sampling
 crates/doc/src/eval_tab_slot.rs:JOINT_TOL tolerance
+# main's Form pipe profile tolerances (c25); go when scx gives the cage's own (row to ask).
+crates/doc/src/forms/pipe.rs:PROFILE_TOLERANCE tolerance
+crates/doc/src/forms/pipe.rs:SAMPLE_TOLERANCE tolerance
 crates/doc/src/forms/weld_native.rs:MAP_TOLERANCE tolerance
 crates/doc/src/forms/weld_native.rs:SEW_TOLERANCE tolerance
 crates/doc/src/frame.rs:VERTICAL_TOLERANCE tolerance
@@ -80,6 +83,8 @@ crates/engine/src/cmd/sketch.rs:CONNECT_TOL tolerance
 crates/engine/src/cmd/sketch_drag.rs:SWEEP_EPS tolerance
 crates/engine/src/cmd/sketch_import.rs:DEFAULT_TOLERANCE_MM tolerance
 crates/engine/src/cmd/sketch_import.rs:bounds_of sampling
+# main's imported outlines past what is drawn already (c25); row to ask.
+crates/engine/src/cmd/sketch_import.rs:past_outlines::TOL tolerance
 crates/engine/src/cmd/sketch_inspect.rs:teeth_2d sampling
 crates/engine/src/cmd/sketch_modify.rs:TOL tolerance
 crates/engine/src/cmd/thread_engagement.rs:AXIS_ANGLE_TOL tolerance
@@ -160,6 +165,8 @@ crates/feature-sheet-metal/src/flat/layout.rs:UNIT_TOL tolerance
 crates/feature-sheet-metal/src/flat/layout.rs:crossings_of sampling
 crates/feature-sheet-metal/src/flat/layout.rs:spline sampling
 crates/feature-sheet-metal/src/flat/sheet.rs:LAP_ALONG_TOL tolerance
+# main's weld offset tolerance (c25); row to ask.
+crates/feature-weld/src/weld_build.rs:OFFSET_TOLERANCE tolerance
 crates/feature-weld/src/weld_float.rs:FREE_CURVE_TOL tolerance
 # main's welds release (#35311): the smooth sweep's fit tolerance (main's carried sections; the port's sweep_smooth is unported); row to ask (c23).
 crates/feature-weld/src/weld_float.rs:SMOOTH_TOL tolerance
@@ -187,12 +194,19 @@ crates/io/src/paper/pdf.rs:ARC_TOLERANCE_MM tolerance
 crates/io/src/svg_out.rs:FLATTEN_TOL tolerance
 crates/kernel-probe/src/lib.rs:TOLERANCE tolerance
 crates/kernel/src/blend_variable.rs:RadiusSpline::check sampling
+# main's KiCad pads drawn with a fixed number of sides (cad-geom buffer, c25); row to ask.
+crates/kernel/src/buffer.rs:faceted_loop sampling
 crates/kernel/src/build.rs:meet sampling
+# main's Form cage from a sketched profile (cad-geom cage_profile, c25); row to ask.
+crates/kernel/src/cage_profile.rs:JOIN_TOLERANCE tolerance
+crates/kernel/src/cage_profile.rs:Sampled::sketched sampling
 crates/kernel/src/fair.rs:TOLERANCE_SLACK tolerance
 crates/kernel/src/fill.rs:PATCH_ANGLE_TOL_DEG tolerance
 crates/kernel/src/helix.rs:check_turns_clear sampling
 crates/kernel/src/helix.rs:require_unfolded_screw_section sampling
 crates/kernel/src/iges_in.rs:Tr::curve_parts sampling
+# main's solder mask openings joined at once (solidcore_ops::prism, c25); goes with the scx_planar row.
+crates/kernel/src/planar_openings.rs:TOLERANCE tolerance
 crates/kernel/src/prism.rs:PLANAR_FIT_TOL tolerance
 crates/kernel/src/services/form_affine.rs:ANGLE_TOLERANCE tolerance
 crates/math/src/ellipse_distance.rs:TOLERANCE tolerance

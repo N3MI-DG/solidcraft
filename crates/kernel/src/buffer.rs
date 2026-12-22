@@ -3,9 +3,9 @@
 
 use solidcraft_values::{Loop2, Region2, Seg2, Vec2};
 
-use crate::Refused;
-use crate::Seg2Geom;
-use crate::det::DetMath;
+use solidcraft_math::Refused;
+use solidcraft_math::Seg2Geom;
+use solidcraft_math::det::DetMath;
 
 fn filled(outer: Loop2) -> Region2 {
     Region2 { outer, holes: Vec::new() }

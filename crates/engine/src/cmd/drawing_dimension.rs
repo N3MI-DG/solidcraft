@@ -26,7 +26,7 @@ use solidcraft_doc::drawing::{ByNumber, Drawing, kept_by_number};
 use solidcraft_doc::ids;
 use solidcraft_geom::Aabb2;
 use solidcraft_geom::prelude::*;
-use solidcraft_math::dimension_snap::{Distances, Drawn, Snap, SnapKind, Snaps};
+use solidcraft_kernel::dimension_snap::{Distances, Drawn, Snap, SnapKind, Snaps};
 use solidcraft_values::{Seg2, Vec2, Vec3};
 
 use solidcraft_geom::paper::Scene;
@@ -1672,7 +1672,7 @@ struct OnSheet {
     extensions: Vec<[Vec2; 2]>,
 }
 
-/// The snaps of `dimension` of `d` ([`solidcraft_math::dimension_snap::snaps`]), beside the straight
+/// The snaps of `dimension` of `d` ([`solidcraft_kernel::dimension_snap::snaps`]), beside the straight
 /// dimension lines of the other dimensions on its sheet: each laid out as the sheet draws it
 /// ([`paper_group`]), all read in one pass and each view placed once. None when it isn't laid out
 /// (its view isn't drawn, it has no place, or its text waits for a font).
@@ -1742,7 +1742,7 @@ fn snaps_on_sheet(s: &Session, d: &Drawing, dimension: &Dimension) -> Result<Opt
     let spacing = crate::drawing_dimension_paper::stack_mm_for(crate::drawing_dimension_paper::text_height_mm(d, dimension));
     let distances = Distances { part_offset: PART_OFFSET_MM, spacing, gap: GAP_MM };
     Ok(own.and_then(|(lines, extensions, text)| {
-        let snaps = solidcraft_math::dimension_snap::snaps(
+        let snaps = solidcraft_kernel::dimension_snap::snaps(
             Drawn { line: *lines.first()?, extensions: &extensions, outline: &outline, text },
             &others,
             distances,

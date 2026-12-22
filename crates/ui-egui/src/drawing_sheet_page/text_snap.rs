@@ -4,7 +4,7 @@
 use egui::{Color32, Stroke};
 use serde_json::{Value, json};
 use solidcraft_engine::doc::ids::encode;
-use solidcraft_math::dimension_snap::{self, Snap, SnapKind, Snapped};
+use solidcraft_kernel::dimension_snap::{self, Snap, SnapKind, Snapped};
 use solidcraft_theme::Tokens;
 use solidcraft_values::Vec2;
 

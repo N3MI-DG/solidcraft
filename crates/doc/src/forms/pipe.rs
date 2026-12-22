@@ -9,7 +9,7 @@ use solidcraft_feature_forms::{
     profile_extrusion::ExtrudeSettings,
 };
 use solidcraft_geom::prelude::*;
-use solidcraft_math::cage_profile::{MAX_SOURCE_POINTS, Piece, Sampled, Span, ends_meeting, out_of_reach};
+use solidcraft_kernel::cage_profile::{MAX_SOURCE_POINTS, Piece, Sampled, Span, ends_meeting, out_of_reach};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How far, in mm, a chord between two samples of a profile lies from its curve at most.

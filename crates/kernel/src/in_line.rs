@@ -5,7 +5,7 @@
 
 use solidcraft_values::{Seg2, Vec2};
 
-use crate::vec_geom::Vec2Geom;
+use solidcraft_math::vec_geom::Vec2Geom;
 
 /// How near the line of a ray a straight segment's ends lie when it runs along that line, in paper
 /// millimetres: drawn over it.

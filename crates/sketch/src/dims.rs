@@ -560,7 +560,7 @@ pub fn clear_start(p: Vec2, u: Vec2, across: f64, lines: &[Seg2], gap: f64) -> V
         return first;
     }
     // A straight line it runs along, from the leader's point: past its far end.
-    let along = |seg: &&Seg2| solidcraft_math::in_line::along_line(p, u, seg).map(|(a, b)| a.max(b));
+    let along = |seg: &&Seg2| solidcraft_kernel::in_line::along_line(p, u, seg).map(|(a, b)| a.max(b));
     let mut t = near.iter().filter_map(along).fold(p.dist(first), f64::max);
     // Then on until it is a gap clear of every line: no nearer start can be, as a point moved by `d`
     // along the leader comes at most `d` nearer a line.

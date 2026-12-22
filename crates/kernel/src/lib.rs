@@ -176,9 +176,21 @@ pub use par::kernel_thread;
 pub use par::map_on_threads;
 pub use par::map_with_local_pools;
 pub use sampled_display::SampledDisplay;
+/// main's cad-geom `buffer` (#33402: a solder mask's openings; #30481 KiCad pads), app maths.
+pub mod buffer;
+/// main's cad-geom `cage_profile` (Forms: a cage extruded from a profile), app maths.
+pub mod cage_profile;
+/// main's cad-geom `dimension_snap` (#29986: a drawing dimension dragged on paper), app maths.
+pub mod dimension_snap;
 #[cfg(test)]
 mod display_plan_tests;
 mod foot_blend;
+/// main's cad-geom `in_line` (#32542: extension lines in line with an edge on paper), app maths.
+pub mod in_line;
+/// main's cad-geom `junction` (sheet metal: where two bends of a split edge meet, flat), app maths.
+pub mod junction;
+/// main's cad-geom `mesh_radius` (a triangle mesh's least radius of curvature), app maths.
+pub mod mesh_radius;
 #[cfg(test)]
 mod pinch_tests;
 mod placement;
@@ -240,6 +252,8 @@ mod sweeps_tests;
 mod swept_volume;
 #[cfg(test)]
 mod test_repro;
+/// main's cad-geom `torus_view::tangents_along` (a drawing's overall size to a round), app maths.
+pub mod torus_reach;
 pub use foot_blend::foot_blend_body;
 mod text;
 #[cfg(test)]

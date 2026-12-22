@@ -1,7 +1,7 @@
 //! The grid of quads that fills a flat ring of controls.
-use crate::Ring;
-use crate::det;
-use crate::vec_geom::Vec3Geom;
+use solidcraft_math::Ring;
+use solidcraft_math::det;
+use solidcraft_math::vec_geom::Vec3Geom;
 use solidcraft_values::Vec3;
 
 /// A turn against the ring's direction smaller than this, in radians, is rounding.

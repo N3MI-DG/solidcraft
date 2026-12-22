@@ -1980,11 +1980,11 @@ fn sphere_tangent(b: &ModelBody, frame: &Mat, sphere: Sphere, faces: &[usize], w
 
 /// The point where the faces `faces` of `b` on torus `torus` (placed by `frame`, which is rigid)
 /// reach farthest along the unit `way` of the design's frame, at a tangent square to it
-/// ([`solidcraft_math::torus_view::tangents_along`]): the farthest of the torus's four such tangents that
+/// ([`solidcraft_kernel::torus_reach::tangents_along`]): the farthest of the torus's four such tangents that
 /// lies on one of them. None when none does. `way` must be square to the torus's axis.
 fn torus_tangent(b: &ModelBody, frame: &Mat, torus: Torus, faces: &[usize], way: Vec3, tol: f64) -> std::result::Result<Option<Vec3>, Status> {
     let local_way = apply_vector(&mat_inverse(frame).ok_or_else(|| Status::lost("its occurrence flattens it"))?, way);
-    let tangents = solidcraft_math::torus_view::tangents_along(torus.center, torus.axis, torus.major, torus.minor, local_way, 1e-6).map_err(
+    let tangents = solidcraft_kernel::torus_reach::tangents_along(torus.center, torus.axis, torus.major, torus.minor, local_way, 1e-6).map_err(
         |why| match why {
             solidcraft_math::torus_view::NoTubeCircle::Leans => {
                 Status::Unmeasurable("a rounded edge of a round part is measured to only along a direction square to its axis".into())

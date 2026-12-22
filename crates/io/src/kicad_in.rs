@@ -4897,10 +4897,10 @@ fn solder_mask_regions(board: &KicadBoard, base: &[Region2], side: usize, layer:
             };
             if let Some(sides) = sides {
                 for region in &mut regions {
-                    region.outer = solidcraft_math::buffer::faceted_loop(&region.outer, sides)
+                    region.outer = solidcraft_kernel::buffer::faceted_loop(&region.outer, sides)
                         .map_err(|_| IoError::Invalid("solder-mask curve could not be sampled".into()))?;
                     for hole in &mut region.holes {
-                        *hole = solidcraft_math::buffer::faceted_loop(hole, sides)
+                        *hole = solidcraft_kernel::buffer::faceted_loop(hole, sides)
                             .map_err(|_| IoError::Invalid("solder-mask curve could not be sampled".into()))?;
                     }
                 }
@@ -5019,7 +5019,7 @@ fn mask_pad_loop(pad: &KicadPad, transform: &Mat) -> Option<Loop2> {
         "roundrect" => pad.roundrect_ratio,
         _ => 0.0,
     };
-    let local = solidcraft_math::buffer::rounded_rectangle_relative(pad.size[0], height, ratio).ok()?;
+    let local = solidcraft_kernel::buffer::rounded_rectangle_relative(pad.size[0], height, ratio).ok()?;
     let placement = Rigid2::shifted(Vec2::new(pad.offset[0], pad.offset[1]))
         .then(&Rigid2::turn(-pad.at[2].to_radians()))
         .then_shift(Vec2::new(pad.at[0], pad.at[1]));

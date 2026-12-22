@@ -1,10 +1,10 @@
 //! Form Extrude: one closed, flat profile of sketch curves or CAD edges extruded into an
-//! editable cage. The cage is cad-geom's (`solidcraft_math::cage_profile`); here are the settings a
+//! editable cage. The cage is cad-geom's (`solidcraft_kernel::cage_profile`); here are the settings a
 //! design saves and the words of a refusal.
 use super::pipe_network::{Chain, PathEdge};
 use super::{Cage, EdgeCrease, Result, bad};
 use serde::{Deserialize, Serialize};
-use solidcraft_math::cage_profile::{self, Extrusion, Path, Piece, Refused};
+use solidcraft_kernel::cage_profile::{self, Extrusion, Path, Piece, Refused};
 use solidcraft_values::Vec3;
 use std::collections::BTreeMap;
 

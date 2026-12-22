@@ -319,7 +319,7 @@ thread_local! {
 #[cfg(test)]
 fn face_min_radius(m: &solidcraft_geom::Mesh, first: u32, count: u32) -> Vec<Option<(f64, Vec3)>> {
     let triangles = m.triangles.iter().zip(&m.tri_face).inspect(|_| TRIANGLES_READ.with(|n| n.set(n.get() + 1)));
-    solidcraft_math::mesh_radius::face_min_radius(&m.positions, &m.normals, triangles, first, count)
+    solidcraft_kernel::mesh_radius::face_min_radius(&m.positions, &m.normals, triangles, first, count)
 }
 
 /// Normal-turn estimates for imported mesh bodies only. A B-rep must use its exact surfaces.
@@ -327,7 +327,7 @@ fn mesh_body_minimum_radii(b: &solidcraft_doc::ModelBody, face: Option<u32>) -> 
     if !b.body.is_mesh() {
         return Err(bad("inspect.minimum_radius", "select a mesh body"));
     }
-    Ok(solidcraft_math::mesh_radius::mesh_minimum_radii(&b.mesh(), face, 100_000))
+    Ok(solidcraft_kernel::mesh_radius::mesh_minimum_radii(&b.mesh(), face, 100_000))
 }
 
 fn minimum_radius(s: &mut Session, p: &Value) -> Result<Value> {

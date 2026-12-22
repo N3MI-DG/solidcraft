@@ -9,7 +9,7 @@
 
 use solidcraft_values::{Seg2, Vec2};
 
-use crate::vec_geom::Vec2Geom;
+use solidcraft_math::vec_geom::Vec2Geom;
 
 /// How far from parallel two unit directions may be (the sine of the angle between them) and still
 /// be parallel: a dimension beside another at a slant gives it no snaps.
@@ -244,7 +244,7 @@ fn outline_reach(outline: &[Seg2], unit: Vec2, lo: f64, hi: f64, side: f64, piec
     for seg in outline {
         let points = match *seg {
             Seg2::Line { a, b } => vec![a, b],
-            _ => crate::sketch::seg_polyline(seg, OUTLINE_CHORD_MM),
+            _ => solidcraft_math::sketch::seg_polyline(seg, OUTLINE_CHORD_MM),
         };
         for (&p, &q) in points.iter().zip(points.iter().skip(1)) {
             *pieces += 1;

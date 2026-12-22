@@ -63,7 +63,7 @@ fn buffered(segments: &[Seg2], radius: f64, refused: impl Fn() -> KernelError) -
     }
     let mut pieces = Vec::new();
     for segment in segments {
-        pieces.extend(solidcraft_math::buffer::segment(segment, radius).map_err(|_| refused())?);
+        pieces.extend(crate::buffer::segment(segment, radius).map_err(|_| refused())?);
     }
     joined(&pieces)
 }
