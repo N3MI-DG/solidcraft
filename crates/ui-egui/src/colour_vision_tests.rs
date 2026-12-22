@@ -393,6 +393,15 @@ fn groups(t: &Tokens) -> Vec<Group> {
             &[("body", t.body)],
         ),
         group("interference", &[("interference", t.interference)], &[("body", t.body)]),
+        // Where a hovered feature's warning is (APP-7, decision 106): its points, edge lines,
+        // face outline and tint, told apart from an error's marks in the same places, from the
+        // selected and hovered edges that can lie beside them, and from the faces and edges they
+        // are drawn over.
+        group(
+            "warning marks",
+            &[("warning_mark", t.warning_mark), ("error", t.error)],
+            &[("sel_edge", t.sel_edge), ("hover_edge", t.hover_edge), ("body", t.body), ("body_edge", t.body_edge)],
+        ),
         group(
             "continuity seams",
             &[
@@ -660,9 +669,7 @@ const NO_MEANING: &[(&str, &str)] = &[
     ("timeline_marker", "the rollback marker, alone"),
     ("field", "a field's ground"),
     // Highlights: shades of the accent blue over what they mark, by design close to each other.
-    ("sel_edge", "selection highlight"),
     ("sel_edge_rim", "selection highlight"),
-    ("hover_edge", "hover highlight"),
     ("hover_edge_halo", "hover highlight"),
     ("hover_edge_lit", "hover highlight"),
     ("hover_feature_edge", "hover highlight"),
@@ -680,7 +687,6 @@ const NO_MEANING: &[(&str, &str)] = &[
     ("origin_plane_hover", "hover highlight"),
     ("origin_point", "the origin, alone"),
     ("construction_plane", "a plane"),
-    ("body_edge", "the model's edges"),
     ("isoparm", "a surface's flow lines: a lighter shade of its edges, told apart by width"),
     ("sketch_halo", "neutral rim beneath sketch curves; the curves carry the state colours"),
     ("grid", "the grid"),
@@ -740,6 +746,11 @@ fn field_of(name: &str) -> &str {
 
 #[test]
 fn every_token_is_measured_or_carries_no_meaning() {
+    // Test change (port, behaviour decision 106, APP-7): the warning mark (`warning_mark`) is
+    // measured in `groups` ("warning marks"), against the error's marks, the selected and hovered
+    // edges and the body and its edges; so `sel_edge`, `hover_edge` and `body_edge` are measured
+    // there too and are no longer listed in `NO_MEANING`. Its lowest difference for any eye is
+    // 12.3 (blue-yellow loss, light theme, against the error colour), above the floor of 10.
     for t in [Tokens::light(), Tokens::dark()] {
         let measured: BTreeSet<&str> =
             groups(&t).iter().flat_map(|g| g.members.iter().chain(&g.grounds).map(|(n, _)| field_of(n))).chain(SHADED).collect();
@@ -900,6 +911,8 @@ fn changed_fields(a: &Tokens, b: &Tokens) -> BTreeSet<String> {
 
 #[test]
 fn each_mode_changes_only_its_table() {
+    // Test change (port, behaviour decision 106, APP-7): the blue-yellow table on the light theme
+    // also changes `warning_mark`, from the warning triangle's yellow to a deep magenta, on purpose.
     let set = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<BTreeSet<_>>();
     let red_green_both = [
         "axis_x",
@@ -954,6 +967,8 @@ fn each_mode_changes_only_its_table() {
                 "sketch_conflict",
                 "analysis.hatch",
                 "sel_face_kept",
+                // Decision 106: yellow fades to pale pink for this eye on the light model's faces.
+                "warning_mark",
             ]),
         ),
         (
