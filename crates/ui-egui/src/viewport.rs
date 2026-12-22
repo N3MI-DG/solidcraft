@@ -209,11 +209,12 @@ pub struct ViewportState {
     pub(crate) pattern_skip_cache: Option<crate::pattern_skip::Cache>,
     pub(crate) pattern_marker_jobs: crate::pattern_skip::Jobs,
     /// The faces the modelling kernel refuses that the window points at (a failed operation's
-    /// message, a "needs repair" row under the pointer): ringed in the error colour. What this
-    /// frame asks for ([`crate::refused_part::ring`]) is drawn from the next one on, so the ring
+    /// message, a "needs repair" row under the pointer): ringed in the error colour; and the
+    /// faces a hovered feature's warning names, ringed in the warning colour. What this frame
+    /// asks for ([`crate::refused_part::ring_in`]) is drawn from the next one on, so the ring
     /// goes when nothing asks for it any more.
-    pub(crate) refused_ring: Vec<(String, usize)>,
-    pub(crate) refused_ring_next: Vec<(String, usize)>,
+    pub(crate) refused_ring: Vec<(String, usize, crate::refused_part::Ink)>,
+    pub(crate) refused_ring_next: Vec<(String, usize, crate::refused_part::Ink)>,
     /// A drag on the handles of the drawing being placed (Insert SVG / DXF).
     pub(crate) insert_drag: Option<crate::insert_handles::Drag>,
     /// A drag on the handles of the Transform window's box.
@@ -11520,8 +11521,8 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
         }
     }
     // A face the modelling kernel refuses, while the window points at it: a ring round its edges
-    // in the error colour, over the shading (and dimmed where the model hides it), like the
-    // selection's outline.
+    // in the error colour (the warning colour for a hovered feature's warning), over the shading
+    // (and dimmed where the model hides it), like the selection's outline.
     // The face itself tinted (a face whose edges are two small circles still reads as one),
     // `fill` the mesh the body is shaded with, `m` the one its edges are drawn from.
     let ring = |sc: &mut GpuScene,
@@ -11540,9 +11541,13 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
             }
         }
     };
-    for (body, face) in &app.viewport.refused_ring {
+    for (body, face, ink) in &app.viewport.refused_ring {
         let Some(b) = st.body(body).filter(|_| crate::viewport::body_shown(app, body)) else { continue };
-        ring(&mut sc, &shown(b), &drawn_here(b), *face, t.error, 1.0, 3.0);
+        let ink = match ink {
+            crate::refused_part::Ink::Error => t.error,
+            crate::refused_part::Ink::Warning => t.warning,
+        };
+        ring(&mut sc, &shown(b), &drawn_here(b), *face, ink, 1.0, 3.0);
     }
     // The member ends an open Endplate Connector editor would fit: the same ring in the
     // selection's colour, fainter than a pick. Their faces are numbered as the preview built the

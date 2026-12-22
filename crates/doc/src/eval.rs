@@ -1455,11 +1455,23 @@ fn without_smooth(st: &ModelState, groups: Vec<(usize, Vec<Vec3>)>, notes: &mut 
     let mut kept = Vec::with_capacity(groups.len());
     for ((ti, picks), smooth) in groups.into_iter().zip(smooth) {
         let (skipped, rest): (Vec<_>, Vec<_>) = picks.into_iter().zip(smooth).partition(|(_, s)| *s);
-        at.extend(skipped.iter().map(|(p, _)| {
-            crate::kernel::warned_at(
-                format!("({}, {}, {})", show_mm(p.x), show_mm(p.y), show_mm(p.z)),
-                crate::kernel::failure::location::Site::at([p.x, p.y, p.z]),
-            )
+        // Each skipped pick is said where it was picked, with the edge it takes on the body
+        // blended (APP-7: the view draws that edge), as a blend takes it.
+        let body = st.bodies.get(ti).map(|mb| &mb.body);
+        let points: Vec<Vec3> = skipped.iter().map(|(p, _)| *p).collect();
+        let edges = match body {
+            Some(b) if !points.is_empty() => kernel::blend_edges(b, &points).ok(),
+            _ => None,
+        };
+        at.extend(points.iter().enumerate().map(|(i, p)| {
+            let edge = edges.as_ref().and_then(|e| e.get(i).copied());
+            let site = crate::kernel::failure::location::Site {
+                point: Some(*p),
+                edge,
+                body: body.filter(|_| edge.is_some()).cloned(),
+                ..Default::default()
+            };
+            crate::kernel::warned_at(format!("({}, {}, {})", show_mm(p.x), show_mm(p.y), show_mm(p.z)), site)
         }));
         if !rest.is_empty() {
             kept.push((ti, rest.into_iter().map(|(p, _)| p).collect()));
@@ -12840,7 +12852,7 @@ impl Model {
                     // A result reused keeps its warning's place as it keeps the warning: nothing
                     // ran to say it again (an unused corner pick's index, decision 93).
                     (Some(c), None) if warning.is_some() => c.location.clone(),
-                    (None, None) if warning.is_some() => crate::failure_location::of_warning(),
+                    (None, None) if warning.is_some() => crate::failure_location::of_warning(&before, &state),
                     (_, None) => None,
                 };
                 let lost_projections = lost_projections.filter(|_| error.is_some());

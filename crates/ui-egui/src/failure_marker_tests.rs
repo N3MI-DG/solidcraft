@@ -149,3 +149,124 @@ fn a_face_only_place_is_marked_on_its_outline() {
     let face = FailureLocation { face: Some(line_through([0.0, 0.0, 30.0], [0.0, 20.0, 30.0])), ..FailureLocation::default() };
     assert_eq!(anchor(&face, &proj), proj.to_screen(Vec3::new(0.0, 10.0, 30.0)));
 }
+
+/// Hovers the timeline row of the feature `name`, for two frames: the marker is worked out, and
+/// the faces it asks to tint are ringed from the frame after.
+fn hover_row(h: &mut Harness, name: &str) {
+    h.frames(2);
+    let p = crate::scenario::handle_at(&format!("timeline:{name}")).unwrap_or_else(|| panic!("no timeline row {name}"));
+    h.step(&json!({"move": [p.x, p.y]})).unwrap();
+    h.frames(2);
+}
+
+/// Moves the pointer off the timeline, onto empty space, for two frames.
+fn hover_off(h: &mut Harness) {
+    h.step(&json!({"move": [5, 5]})).unwrap();
+    h.frames(2);
+}
+
+/// The faces the view rings in the warning colour.
+fn warning_rings(h: &Harness) -> Vec<(String, usize)> {
+    h.app.viewport.refused_ring.iter().filter(|(_, _, ink)| *ink == crate::refused_part::Ink::Warning).map(|(b, f, _)| (b.clone(), *f)).collect()
+}
+
+/// APP-7, point-located: a 20 mm cube, its vertical edge at x = y = 0 rounded R2 (so the round
+/// meets the faces x = 0 and y = 0 tangentially along the edges at (0, 2, z) and (2, 0, z)),
+/// then an R1 round "Round" picking both those tangent edges at mid-height and the sharp edge at
+/// (20, 0, 10). The two tangent picks are skipped, each said with its pick point and the edge it
+/// takes. Hovering Round's timeline row marks both points and both edges together, as a warning
+/// (the warning colour), with no face to tint; leaving the row clears the mark.
+#[test]
+fn hovering_a_row_whose_warning_names_points_and_edges_marks_them_all_until_the_hover_ends() {
+    let mut h = Harness::new();
+    h.app.set_origin_shown(false);
+    h.app.run("solid.box", json!({"length": 20, "width": 20, "height": 20})).unwrap();
+    h.app.run("solid.fillet", json!({"edges": [[0, 0, 10]], "radius": 2})).unwrap();
+    let reply = h.app.run("solid.fillet", json!({"edges": [[0, 2, 10], [2, 0, 10], [20, 0, 10]], "radius": 1, "name": "Round"})).unwrap();
+    let round = reply["feature"].as_u64().unwrap();
+    let r = h.app.session.model.result(round).unwrap();
+    assert!(r.error.is_none() && r.warning.as_deref().is_some_and(|w| w.contains("skipped")), "{:?} / {:?}", r.error, r.warning);
+    assert!(shown(&h.app).is_none(), "nothing is marked before the row is hovered");
+
+    hover_row(&mut h, "Round");
+    assert_eq!(h.app.viewport.hover_feature, Some(round));
+    let marked = shown(&h.app).expect("the warning is marked");
+    assert!(marked.warning, "in the warning colour");
+    let points: Vec<[f64; 3]> = marked.location.places().filter_map(|p| p.point).collect();
+    assert_eq!(points, vec![[0.0, 2.0, 10.0], [2.0, 0.0, 10.0]], "both skipped picks, where they were picked");
+    assert!(marked.location.places().all(|p| p.face.is_none()), "{:?}", marked.location);
+    // Each skipped edge is named with its line, drawn thick: the vertical lines where the R2
+    // round meets the faces x = 0 (at y = 2) and y = 0 (at x = 2), from z = 0 to 20.
+    for (place, [x, y]) in marked.location.places().zip([[0.0, 2.0], [2.0, 0.0]]) {
+        let edge = place.edge.as_ref().unwrap_or_else(|| panic!("the skipped edge is named: {place:?}"));
+        let points: Vec<[f64; 3]> = edge.lines.iter().flatten().copied().collect();
+        assert!(points.len() >= 2, "{edge:?}");
+        assert!(points.iter().all(|p| (p[0] - x).abs() < 1e-6 && (p[1] - y).abs() < 1e-6 && (-1e-6..=20.0 + 1e-6).contains(&p[2])), "{points:?}");
+        let zs = points.iter().map(|p| p[2]);
+        let (lo, hi) = zs.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), z| (lo.min(z), hi.max(z)));
+        assert!(lo.abs() < 1e-6 && (hi - 20.0).abs() < 1e-6, "the whole edge: {lo}..{hi}");
+    }
+    assert!(marked.faces.is_empty() && warning_rings(&h).is_empty(), "no face to tint");
+    assert!(crate::scenario::handle_at("failure_marker").is_some(), "the view draws the mark");
+
+    hover_off(&mut h);
+    assert_eq!(h.app.viewport.hover_feature, None);
+    assert!(shown(&h.app).is_none(), "the mark goes with the hover");
+}
+
+/// APP-7, face-located: a 4 x 60 x 10 block shelled 2 mm open at its top (PF6010). Its two long
+/// walls meet across the 4 mm width, so the block stays solid and the top stays closed: the
+/// shell's typed note names the top, and the note keeps the top's place (its face, on the block
+/// the shell took). The block shown is the shell's own, a body of its own made from the block,
+/// whose top is the face named as the block's top: hovering the row tints that face, found on
+/// the body shown by its name, in the warning colour, and outlines it; leaving the row clears
+/// both.
+#[test]
+fn hovering_a_row_whose_warning_names_a_face_tints_it_on_the_body_shown() {
+    let mut h = Harness::new();
+    h.app.set_origin_shown(false);
+    h.app.run("solid.box", json!({"length": 4, "width": 60, "height": 10})).unwrap();
+    let reply = h.app.run("solid.shell", json!({"faces": [[2, 30, 10]], "thickness": 2, "name": "Hollow"})).unwrap();
+    let hollow = reply["feature"].as_u64().unwrap();
+    let r = h.app.session.model.result(hollow).unwrap();
+    assert!(r.error.is_none() && r.warning.is_some(), "{:?} / {:?}", r.error, r.warning);
+    let st = h.app.session.model.state();
+    let body = st.bodies.first().expect("the block").name.clone();
+    let top = st.body(&body).unwrap().body.face_within(Vec3::new(2.0, 30.0, 10.0), 1e-6).unwrap().expect("the top");
+
+    hover_row(&mut h, "Hollow");
+    let marked = shown(&h.app).expect("the warning is marked");
+    assert!(marked.warning);
+    let face = marked.location.face.as_ref().expect("the top is named");
+    assert!(!face.lines.is_empty(), "its outline is drawn");
+    // Every point of the outline is on the top, z = 10, within the block.
+    assert!(
+        face.lines.iter().flatten().all(|[x, y, z]| (z - 10.0).abs() < 1e-6 && (-1e-6..=4.0 + 1e-6).contains(x) && (-1e-6..=60.0 + 1e-6).contains(y))
+    );
+    assert_eq!(*marked.faces, vec![(body.clone(), top)], "the top of the body shown is tinted");
+    assert_eq!(warning_rings(&h), vec![(body, top)], "ringed in the warning colour");
+
+    hover_off(&mut h);
+    assert!(shown(&h.app).is_none());
+    assert!(h.app.viewport.refused_ring.is_empty(), "the ring goes with the hover");
+}
+
+/// APP-7: a feature with a warning that names no place (here the box's own result given a
+/// warning and no location, as a warning said in words alone is kept) has its warning mark,
+/// and hovering its row marks nothing in the view.
+#[test]
+fn a_warning_with_no_place_marks_nothing() {
+    let mut h = Harness::new();
+    h.app.set_origin_shown(false);
+    let id = h.app.run("solid.box", json!({"length": 20, "width": 20, "height": 20, "name": "Block"})).unwrap()["feature"].as_u64().unwrap();
+    let k = h.app.session.model.results.iter().position(|r| r.id == id).unwrap();
+    let r = &mut h.app.session.model.results[k];
+    r.warning = Some("a warning said in words alone".into());
+    r.location = None;
+    assert_eq!(crate::timeline::feature_status(&h.app, id), Some(crate::ui_kit::Status::Warning), "the row has its warning mark");
+    hover_row(&mut h, "Block");
+    assert_eq!(h.app.viewport.hover_feature, Some(id));
+    assert!(shown(&h.app).is_none(), "nothing is marked");
+    assert!(h.app.viewport.refused_ring.is_empty());
+    assert!(crate::scenario::handle_at("failure_marker").is_none());
+}

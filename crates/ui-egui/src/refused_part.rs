@@ -122,10 +122,29 @@ fn why_key(part: &RefusedPart) -> &'static str {
     }
 }
 
+/// What a ringed face is: a refusal's (the error colour) or a warning's (the warning colour).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Ink {
+    Error,
+    Warning,
+}
+
 /// Ring `body`'s refused `face` in the viewport while this is called each frame.
 pub(crate) fn ring(app: &mut SolveApp, body: &str, face: usize) {
-    if !app.viewport.refused_ring_next.iter().any(|(b, f)| b == body && *f == face) {
-        app.viewport.refused_ring_next.push((body.to_string(), face));
+    ring_in(app, body, face, Ink::Error);
+}
+
+/// Ring `body`'s `face` in the viewport, in `ink`, while this is called each frame. A face asked
+/// for as a refusal's and as a warning's is ringed as the refusal's.
+pub(crate) fn ring_in(app: &mut SolveApp, body: &str, face: usize, ink: Ink) {
+    let next = &mut app.viewport.refused_ring_next;
+    match next.iter_mut().find(|(b, f, _)| b == body && *f == face) {
+        Some((_, _, was)) => {
+            if ink == Ink::Error {
+                *was = Ink::Error;
+            }
+        }
+        None => next.push((body.to_string(), face, ink)),
     }
 }
 
