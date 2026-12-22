@@ -4148,10 +4148,27 @@ impl Body {
         }
         match self.validated_volume() {
             Ok(volume) if volume.is_finite() && volume > 0.0 => {}
+            // A closed sheet has no material for scx to measure. Main measures its record's shell,
+            // so one of flat faces facing out is sound there and any other is not (#31037).
+            Ok(_) if out.is_empty() && self.flat_sheet_facing_out() => {}
             Ok(volume) => out.push(format!("volume {volume}")),
             Err(e) => out.push(format!("no measure: {e}")),
         }
         out
+    }
+
+    /// Whether the body is a closed sheet (no material on any side) of flat faces with straight
+    /// edges, each facing away from what the sheet encloses: the sheets main's validity passes,
+    /// their faceted volume being positive.
+    fn flat_sheet_facing_out(&self) -> bool {
+        let Ok(b) = self.scx() else { return false };
+        let void = |f: scx_brep::Face<'_>, side| {
+            let region = f.shell(side).region();
+            (!region.is_solid()).then(|| region.is_outside())
+        };
+        b.faces().len() > 0
+            && b.faces().all(|f| void(f, scx_brep::FaceSide::Back) == Some(false) && void(f, scx_brep::FaceSide::Front).is_some())
+            && scx_mass::faceted_volume(b).is_ok()
     }
 
     /// How many shells of faces (1 for a mesh body).
