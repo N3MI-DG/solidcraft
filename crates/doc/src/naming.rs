@@ -1495,6 +1495,49 @@ impl Former {
     }
 }
 
+/// The names body `b`'s edges had while a pole (a sphere's, a cone's apex) counted as an edge of
+/// its face (decision 57), where they differ from today's: (that name, today's) pairs. A pole
+/// took a number beside the edges sharing its face's name, so the seam reaching it had one too.
+/// A pole's own name, where an edge has it today, goes to a number no edge has: it found no
+/// edge's curve then and must not find another edge now.
+pub(crate) fn pole_renames(b: &ModelBody) -> Vec<(String, String)> {
+    let poles = b.body.poles();
+    if poles.is_empty() {
+        return Vec::new();
+    }
+    let (faces, now) = (face_names(b), edge_names(b));
+    let (lists, at) = (b.body.edge_face_lists(), b.body.edge_order_points());
+    // Every edge the B-rep has, in its order: its name today (none for a pole), its name before
+    // any number and the points it was numbered by.
+    let mut all: Vec<(Option<&String>, String, (Vec3, Vec3))> = Vec::with_capacity(now.len() + poles.len());
+    let mut poles = poles.iter().peekable();
+    for i in 0..=now.len() {
+        while let Some((_, fs, p)) = poles.next_if(|p| p.0 <= i) {
+            all.push((None, faces_name(&faces, fs), (*p, *p)));
+        }
+        if let (Some(n), Some(fs)) = (now.get(i), lists.get(i)) {
+            all.push((Some(n), faces_name(&faces, fs), at.get(i).copied().flatten().unwrap_or((Vec3::ZERO, Vec3::ZERO))));
+        }
+    }
+    let mut then: Vec<String> = all.iter().map(|(_, base, _)| base.clone()).collect();
+    number_groups(&mut then, '~', false, |same| {
+        along_spread_then(same.iter().filter_map(|&j| all.get(j).map(|(_, _, (first, second))| (j, *first, *second))).collect())
+    });
+    let mut out = Vec::new();
+    for (old, (new, base, _)) in then.into_iter().zip(&all) {
+        match new {
+            Some(new) if **new != old => out.push((old, (*new).clone())),
+            None if now.contains(&old) => {
+                let sharing = all.iter().filter(|(_, b, _)| b == base).count();
+                // An unshared pole's name is on no edge today, so it never comes here.
+                out.push((old, format!("{base}~{sharing}")));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 /// How tied face pieces of `b` were numbered before decision 28: along the spread of the
 /// centroids of its display mesh's faces ([`face_centres`]). Only for working out the names a
 /// design saved then holds.
@@ -3154,6 +3197,67 @@ mod tests {
         // A file saved now keeps its names as they are.
         let again = crate::Document::from_json(&doc.to_json()).unwrap();
         assert_eq!(again.features[n - 1].edge_names, vec![old2]);
+    }
+
+    /// Builds on scx that counted a pole as an edge (decision 57) saved a ball's seam as
+    /// `F1:side~2`, and the two pieces a side cut leaves of it as `~2` (south) and `~3` (north).
+    /// Opened now, each reference follows its edge to the name it has today, inside the name of
+    /// what was made on the edge too; a pole's own name goes to a number no edge has. A design
+    /// saved on solidcore, where `~2` was the northern piece, keeps its names, and so does one
+    /// this build saved.
+    #[test]
+    fn edge_names_saved_while_poles_were_edges_follow_their_edges() {
+        use serde_json::json;
+        let kind = |v: serde_json::Value| -> crate::FeatureKind { serde_json::from_value(v).unwrap() };
+        let ball = json!({"type": "sphere", "center": [0.0, 0.0, 0.0], "radius": "50", "operation": "new_body"});
+        let cut = |corner: [f64; 3], size: [&str; 3]| json!({"type": "box", "corner": corner, "length": size[0], "width": size[1], "height": size[2], "operation": "cut"});
+        let side = cut([20.0, -100.0, -100.0], ["50", "200", "200"]);
+        let top = cut([-100.0, -100.0, 20.0], ["200", "200", "50"]);
+        // The saved names, as fork r37 gave them, and today's.
+        type Case<'a> = (&'a str, Vec<serde_json::Value>, &'a [(&'a str, &'a str)]);
+        let cases: [Case; 3] = [
+            ("ball", vec![ball.clone()], &[("F1:side~2", "F1:side"), ("F9:blend(F1:side~2)", "F9:blend(F1:side)"), ("F1:side~1", "F1:side~1")]),
+            (
+                "side cut",
+                vec![ball.clone(), side],
+                &[
+                    ("F1:side~2", "F1:side~1"),
+                    ("F1:side~3", "F1:side~2"),
+                    ("F9:blend(F1:side~3)", "F9:blend(F1:side~2)"),
+                    ("F1:side~1", "F1:side~4"),
+                    ("F1:side~4", "F1:side~4"),
+                    ("F1:side|F2:-x~2", "F1:side|F2:-x~2"),
+                ],
+            ),
+            ("top cut", vec![ball, top], &[("F1:side~2", "F1:side"), ("F1:side|F2:-z", "F1:side|F2:-z")]),
+        ];
+        for (what, features, names) in cases {
+            let mut doc = crate::Document::new(what);
+            for f in features {
+                doc.add_feature(kind(f), None).unwrap();
+            }
+            let mut model = crate::Model::new();
+            model.evaluate(&doc);
+            let body = model.state().bodies[0].clone();
+            let now = edge_names(&body);
+            if what == "side cut" {
+                let z = |n: &str| body.body.edge_order_points()[now.iter().position(|x| x == n).unwrap()].unwrap().0.z;
+                assert!(z("F1:side~1") < -40.0 && z("F1:side~2") > 40.0, "{now:?}");
+            }
+            let (saved, want): (Vec<String>, Vec<String>) = names.iter().map(|(a, b)| (a.to_string(), b.to_string())).unzip();
+            doc.add_feature(kind(json!({"type": "fillet", "edges": vec![[0.0, 0.0, 0.0]; saved.len()], "radius": "1"})), None).unwrap();
+            doc.features.last_mut().unwrap().edge_names = saved.clone();
+            let mut file: serde_json::Value = serde_json::from_str(&doc.to_json()).unwrap();
+            let pending: Vec<String> = crate::format::pending_names().into_iter().filter(|n| n != "pole-edge-numbers").collect();
+            let opened =
+                |file: &serde_json::Value| crate::Document::from_json(&file.to_string()).unwrap().features.last().unwrap().edge_names.clone();
+            file["kernel"] = json!({"route": {"*": "scx"}});
+            assert_eq!(opened(&file), saved, "{what}: saved by this build");
+            file["format_pending"] = json!(pending);
+            assert_eq!(opened(&file), want, "{what}: saved while poles were edges");
+            file.as_object_mut().unwrap().remove("kernel");
+            assert_eq!(opened(&file), saved, "{what}: saved on solidcore");
+        }
     }
 
     /// Evaluate `opened`, read from a file when [`features_built_here`] was `built`: it builds

@@ -1538,6 +1538,33 @@ impl Body {
         (0..ids.edges.len()).map(|i| topology.edge_faces(i).into_iter().filter_map(|f| u32::try_from(f).ok()).collect()).collect()
     }
 
+    /// The poles of `self` (a sphere's, a cone's apex): the edges collapsed to a point, which have
+    /// no index. Each with how many of the edges that have one come before it in the B-rep's edge
+    /// order, the indices of its faces, and its point. Only names saved while a pole counted as an
+    /// edge need them (decision 57). Empty for a mesh body.
+    pub fn poles(&self) -> Vec<(usize, Vec<u32>, Vec3)> {
+        let Ok(b) = self.scx() else { return Vec::new() };
+        let mut poles: Vec<(EdgeId, usize, Vec<u32>, Vec3)> = Vec::new();
+        let mut before = 0;
+        for e in b.edges() {
+            match e.shape() {
+                EdgeShape::Collapsed => poles.push((e.id(), before, Vec::new(), sp(e.start().point()))),
+                EdgeShape::Curve { .. } => before += 1,
+            }
+        }
+        if !poles.is_empty() {
+            for (f, face) in (0u32..).zip(b.faces()) {
+                for u in face.loops().flat_map(|l| l.uses()) {
+                    let edge = u.record().edge;
+                    if let Some((_, _, faces, _)) = poles.iter_mut().find(|p| p.0 == edge && !p.2.contains(&f)) {
+                        faces.push(f);
+                    }
+                }
+            }
+        }
+        poles.into_iter().map(|(_, before, faces, at)| (before, faces, at)).collect()
+    }
+
     /// For each edge of `self` (in its edge order), the two points edges sharing a name are
     /// numbered by (decision 27): the midpoint of its two end vertices, and its curve's point at
     /// the middle of its parameter interval (its vertex for an edge collapsed to a point), which
