@@ -3061,10 +3061,9 @@ impl<'a> Lookup<'a> {
                 "edge `{name}`'s circle is square to the direction measured: every point of it is as far along it"
             )));
         }
-        let outermost =
-            solidcraft_kernel::axis_geom::circle_extreme(circle.center.into(), circle.axis.into(), circle.radius, way).ok_or_else(|| {
-                Status::Unmeasurable(format!("edge `{name}`'s circle is square to the direction measured: every point of it is as far along it"))
-            })?;
+        let outermost = solidcraft_kernel::axis_geom::circle_extreme(circle.center, circle.axis.into(), circle.radius, way).ok_or_else(|| {
+            Status::Unmeasurable(format!("edge `{name}`'s circle is square to the direction measured: every point of it is as far along it"))
+        })?;
         let tol = surface_tolerance(b);
         let on = found.pieces.iter().any(|&(e, _)| solidcraft_kernel::edge_distance(&b.body, e, outermost).ok().flatten().is_some_and(|d| d <= tol));
         if !on {

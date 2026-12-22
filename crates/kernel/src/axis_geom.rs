@@ -57,9 +57,8 @@ pub fn winding_turn(points: &[Vec3], on_axis: Vec3, axis: Vec3, zero: Vec3) -> f
 #[must_use]
 pub fn circle_extreme(centre: Vec3, axis: Vec3, radius: f64, along: Vec3) -> Option<Vec3> {
     use crate::loft_shape::{xp, xv};
-    let along = along.normalized()?;
-    let square = along - axis.normalized()? * along.dot(axis.normalized()?);
-    let frame = scx_num::frame::Frame::new(xp(centre), xv(axis), xv(square.normalized()?))?;
+    // The frame's x axis is the part of `along` square to the axis; it has none along the axis.
+    let frame = scx_num::frame::Frame::new(xp(centre), xv(axis), xv(along))?;
     let circle = scx_curve::Circle::new(frame, scx_num::units::Length::from_mm(radius), scx_num::frame::Sense::Forward).ok()?;
     let [_, most] = scx_curve::Curve::Circle(circle).ends_along(0.0, TAU, xv(along))?;
     Some(Vec3::new(most.x, most.y, most.z)).filter(|p| p.is_finite())
