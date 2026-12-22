@@ -792,15 +792,15 @@ enum Meet {
 
 /// How `x` (the `name` surface) meets `other`, from the exact geometry, when either has several
 /// faces. Where `other` lies on one surface (`one`): cut where that surface, extended, crosses
-/// it, keeping what `keep` says; ending on it; or short of it ([`face_meet`]). Else as
-/// [`sheet_meet`] says.
+/// it, keeping what `keep` says; ending on it, or only touching it along a line; or short of it
+/// ([`relation`]). Else as [`sheet_meet`] says.
 fn meet(x: &Body, other: &Body, one: bool, keep: TrimKeep, name: &str) -> Result<Meet> {
     if one {
         let tool = SplitTool::Face { body: other, face: 0 };
-        return Ok(match face_meet(x, &tool, false)? {
-            FaceMeet::Split(split) => Meet::Cut(Box::new(keep_cut(x, &split, &tool, keep)?)),
-            FaceMeet::Ends => Meet::Ends,
-            FaceMeet::Short => Meet::Short,
+        return Ok(match relation(x, &tool)? {
+            Relation::Crosses(split) => Meet::Cut(Box::new(keep_cut(x, &split, &tool, keep)?)),
+            Relation::Ends => Meet::Ends,
+            Relation::Short => Meet::Short,
         });
     }
     sheet_meet(x, other, keep, name)
@@ -1951,5 +1951,38 @@ mod tests {
                 assert!(rel(area(&s), want_s) < 1e-6 && rel(area(&p), want_p) < 1e-6, "{} {want_s}, {} {want_p}", area(&s), area(&p));
             }
         }
+    }
+
+    /// As [`surfaces_that_only_touch_along_a_line_are_kept_whole`], the strip being of two faces
+    /// (split at z = 5), which mutual trim takes by its path for several faces: still 50 and 80.
+    #[test]
+    fn a_strip_of_two_faces_that_only_touches_a_plane_is_kept_whole() {
+        let across = SplitTool::Plane(Plane { origin: Vec3::new(0.0, 0.0, 5.0), ..Plane::XY });
+        let (strip, plane) = (crate::split_faces(&strip(), &[0], &across).unwrap(), upright(5.0));
+        assert_eq!(strip.face_count(), 2);
+        let mut wrong = Vec::new();
+        for extend in [false, true] {
+            for side in [1.0, -1.0] {
+                let on_strip = [Vec3::new(5.0 * 0.25_f64.det_cos(), side * 5.0 * 0.25_f64.det_sin(), 2.0)];
+                let on_plane = [Vec3::new(5.0, side * 2.0, 2.0)];
+                let off = Vec3::new(5.0 + 5.0 * side, 0.0, 5.0);
+                for (how, ks, kp) in
+                    [("side", TrimKeep::Side(off), TrimKeep::Side(off)), ("half", TrimKeep::Regions(&on_strip), TrimKeep::Regions(&on_plane))]
+                {
+                    match mutual_trim(&strip, &plane, ks, kp, extend) {
+                        Ok((s, p)) if rel(area(&s), 50.0) < 1e-9 && rel(area(&p), 80.0) < 1e-9 && s.face_count() == 2 && p.face_count() == 1 => {}
+                        Ok((s, p)) => wrong.push(format!(
+                            "{how} {side}, extend {extend}: {} in {} faces, {} in {} faces",
+                            area(&s),
+                            s.face_count(),
+                            area(&p),
+                            p.face_count()
+                        )),
+                        Err(e) => wrong.push(format!("{how} {side}, extend {extend}: {e}")),
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 }

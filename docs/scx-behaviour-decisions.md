@@ -813,3 +813,12 @@ Each entry says:
 - **Decided:** scx PRV253 (scx main 9b90592fe9, 2026-12-22); number 105 reserved for it in the repin catch-up c25.
 - **Tests:** engine `schema::inspect_tests::classify_points_answers_a_cones_apex_with_no_normal` (that cone: apex, wall point, inside, outside in one call).
 - **Status:** branch `catchup-54472e42f5`.
+
+### 110. A surface of several faces that another only touches along a line is kept whole by Mutual Trim (APP-8)
+- **Now:** where the other surface is one surface (one face, or several on one plane, cylinder and so on) and only touches this one along a line, Mutual Trim keeps this one whole, however many faces it has. "Touches" is main's own test for a surface of one face: no pieces of the exact split on both sides of the other surface by more than a millionth of this one's size.
+- **Before (and on main, by reading):** only a surface of one face was kept whole. One of several faces was cut along the line of contact: a region pick kept the half it was on, and a side pick beyond the tool was refused ("nothing is left on that side of the tool").
+- **Why:** splitting a sheet across its middle must not change what a trim keeps of it. Best for users over the pin.
+- **Example:** a strip of the cylinder of radius 5, 1 rad wide and 10 high (area 5 × 1 × 10 = 50), split at half its height, against its tangent plane: 50 kept.
+- **Decided:** APP-8, 2026-12-22, app-side; number 110 given by the coordinator.
+- **Tests:** kernel `surface_trim::tests::a_strip_of_two_faces_that_only_touches_a_plane_is_kept_whole`.
+- **Status:** branch `app8-trim-touch`.
