@@ -2228,7 +2228,11 @@ impl Model {
             // failure after it, are worded by that. Never read as not lost: the next save would
             // write that guess. An explicit bit, either way, is taken as saved.
             causes_unknown |= errored && cause_unknown(r);
-            let failed = errored && error.is_some() && state.is_some() && !causes_unknown;
+            // What the record holds is checked against what it was saved as, before whether its
+            // result is taken: a failure saved with its error may carry what failed with it (the
+            // projections a sketch lost), also when it is evaluated again.
+            let saved_failure = errored && error.is_some();
+            let failed = saved_failure && state.is_some() && !causes_unknown;
             if errored && !failed {
                 state = None;
             }
@@ -2293,9 +2297,14 @@ impl Model {
                     .map(|v| serde_json::from_value::<kernel::ImportReport>(v.clone()).map(Arc::new).map_err(|_| bad("saved model: import report")))
                     .transpose()?,
                 repair: None,
+                // Only a failure saved with its error carries them; one evaluated again works its
+                // own out, so the saved list goes (read first: a malformed one is refused).
                 lost_projections: match r.get("lost_projections") {
-                    Some(_) if !failed => return Err(bad("saved model: lost projections")),
-                    Some(v) => Some(Arc::new(lost_from(v)?)),
+                    Some(_) if !saved_failure => return Err(bad("saved model: lost projections")),
+                    Some(v) => {
+                        let lost = lost_from(v)?;
+                        failed.then(|| Arc::new(lost))
+                    }
                     None => None,
                 },
                 // Not saved: the warning says it in plain English until the feature is
