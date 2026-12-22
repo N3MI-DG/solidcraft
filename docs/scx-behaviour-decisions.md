@@ -888,3 +888,12 @@ Each entry says:
 - **Why:** a clearance check that says "clear" without knowing is worse than one that says it can't tell. Moving a pair rounds its coordinates, which can take away the very hair in question.
 - **Tracking:** `interiors_disjoint` and `overlap_too_thin_to_tell` (crates/kernel/src/distance.rs), `retry_reframed_intersect` (crates/engine/src/cmd/clearance.rs); tests `a_pin_exactly_the_resolution_off_its_hole_is_not_said_to_be_clear`, `interference_of_a_pin_a_hair_over_the_resolution_off_its_hole_is_never_clear`, `a_pin_too_near_its_hole_to_tell_is_not_cleared_by_moving_it`.
 - **Status:** done. Open for scx: exactly at 1e-5 mm and 810 mm from the origin, `interference(plate, pin)` refuses and `interference(pin, plate)` says they touch.
+
+### 115. A loft saved on three or more rails before #36339 opens as a Saved Model (scx has one rail rule)
+- **Before (main):** new lofts on three or more rails follow their rails; a loft saved earlier is marked `rails_leaning`, is rebuilt leaning off its rails as it was made, and stays an ordinary feature until an edit changes what it is made from.
+- **Now:** scx has the rule that follows the rails only (`RailFit::LeaningWarp` is passed as `Scale`). The rebuilt loft therefore differs from the saved one, so opening the design keeps the saved body in front of it as `<body> Saved Model` and says so, as for every body that comes out differently. The saved shape is safe, and Undo shows the rebuilt loft. An edit of the loft does not show while the saved body stands in front of it.
+- **Why:** a second rule in scx would serve these saved lofts alone, whose shape is off the rails the user drew. Main's #36535 (`Use Rebuilt Body`) gives every kept body a way to its edits: it says when an edit does not reach the kept body and offers the rebuilt one. A switch that asks is better than one that acts by itself, since the rebuilt body may differ in places the user is not editing.
+- **Until that merge:** nothing says that an edit is hidden, and redefining the loft under the kept body's name leaves two bodies (`Skin (2)` beside `Skin`). Named in round 40's notes.
+- **Decided:** scx coordinator, 2026-12-22.
+- **Tests:** engine `loft_rails_tests::a_loft_along_three_rails_saved_by_0_69_0_keeps_its_shape_until_it_is_edited` (Test change).
+- **Status:** the rule is in place; `Use Rebuilt Body` comes with the next merge of main.

@@ -760,6 +760,12 @@ fn a_half_nose_lofted_along_rails_joins_its_mirror_image_on_x_0() {
 /// Opened now it is marked `rails_leaning` and keeps that shape, rebuilt too, without a word about
 /// a loft that came out differently. A redefine that changes none of its inputs keeps it too; one
 /// that does makes it anew, on its rails, and says so. A new loft is on its rails.
+///
+/// Test change (decision 115): scx has the rule that keeps a loft on its rails and no leaning one, so
+/// this build makes the saved loft flat too, and opening the design keeps the saved body in front of it
+/// (`Skin Saved Model`, as for every body that comes out differently). Skin has the saved area
+/// throughout, before and after an edit. Main read the edited loft's area in Skin; here it is read in
+/// the loft's own body, with the two features that keep the saved one deleted. It is main's flat area.
 #[test]
 fn a_loft_along_three_rails_saved_by_0_69_0_keeps_its_shape_until_it_is_edited() {
     let leaning = |s: &Session| match s.doc.find_feature("Loft").unwrap().kind {
@@ -767,6 +773,16 @@ fn a_loft_along_three_rails_saved_by_0_69_0_keeps_its_shape_until_it_is_edited()
         _ => panic!("Loft is a loft"),
     };
     let area = |s: &mut Session| run(s, "inspect.measure", json!({"bodies": ["Skin"]}))["bodies"][0]["area_mm2"].as_f64().unwrap();
+    // The area of the one body besides `others` once the saved one no longer hides it.
+    let own_body = |s: &mut Session, others: &[&str]| {
+        for f in ["Skin Saved Model", "Remove Skin"] {
+            run(s, "timeline.delete", json!({"feature": f}));
+        }
+        let all = run(s, "inspect.measure", json!({}))["bodies"].as_array().unwrap().clone();
+        let own: Vec<_> = all.iter().filter(|b| !others.iter().any(|o| b["name"] == *o)).collect();
+        assert_eq!(own.len(), 1, "one body of the loft: {all:?}");
+        own[0]["area_mm2"].as_f64().unwrap()
+    };
     let saved = 2126.425269570262;
     // 3/4 of the two triangles (10, 0, 100), (-20, 0, 0), (10, 20, 40) and (10, 0, 100),
     // (10, 20, 40), (40, 0, -10): half the lengths of (-30, 0, -100) x (0, 20, -60) =
@@ -778,6 +794,7 @@ fn a_loft_along_three_rails_saved_by_0_69_0_keeps_its_shape_until_it_is_edited()
     let mut s = crate::session();
     run(&mut s, "doc.open", json!({"path": path}));
     assert!(leaning(&s), "opened as it was made");
+    assert!(s.doc.find_feature("Skin Saved Model").is_some(), "this build makes it flat, so the saved body is kept");
     assert!((area(&mut s) - saved).abs() < 1e-6 * saved, "{}", area(&mut s));
     let said = s.settle_recheck(true).join(" ");
     assert!(!said.contains("differently"), "{said}");
@@ -817,7 +834,9 @@ fn a_loft_along_three_rails_saved_by_0_69_0_keeps_its_shape_until_it_is_edited()
     let moved = run(&mut s, "timeline.redefine", json!({"feature": "Loft", "command": "surface.loft", "params": turned}));
     assert!(!leaning(&s), "a changed input makes it anew");
     assert!(moved["note"].as_str().is_some_and(|n| n.contains("guide rails")), "{moved}");
-    assert!((area(&mut s) - flat).abs() < 1e-6 * flat, "edited, its walls are flat: {}, wanted {flat}", area(&mut s));
+    assert!((area(&mut s) - saved).abs() < 1e-6 * saved, "the saved body is safe: {}", area(&mut s));
+    let own = own_body(&mut s, &["Fresh"]);
+    assert!((own - flat).abs() < 1e-6 * flat, "edited, its walls are flat: {own}, wanted {flat}");
 
     // `timeline.edit` goes by the same rule: rails set as they were keep the mark, rails in another
     // order drop it and say so. Renamed, it keeps the shape too.
@@ -833,5 +852,7 @@ fn a_loft_along_three_rails_saved_by_0_69_0_keeps_its_shape_until_it_is_edited()
     let moved = run(&mut s, "timeline.edit", json!({"feature": "Loft", "set": {"rails": rails}}));
     assert!(!leaning(&s), "changed rails make it anew");
     assert!(moved["note"].as_str().is_some_and(|n| n.contains("guide rails")), "{moved}");
-    assert!((area(&mut s) - flat).abs() < 1e-6 * flat, "its rails changed, its walls are flat: {}, wanted {flat}", area(&mut s));
+    assert!((area(&mut s) - saved).abs() < 1e-6 * saved, "the saved body is safe: {}", area(&mut s));
+    let own = own_body(&mut s, &[]);
+    assert!((own - flat).abs() < 1e-6 * flat, "its rails changed, its walls are flat: {own}, wanted {flat}");
 }
