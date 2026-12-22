@@ -8378,16 +8378,11 @@ fn intersect_freeform_hull_by_face_and_body_reaches_its_source_profiles() {
 }
 
 /// Each feature of `model` fails as `s.model`, evaluated fresh, has it fail: the same error, the
-/// same cause (decision 100's `inputs_lost`) and the same lost projections.
+/// same cause (decision 100's [`solidcraft_doc::FailureCause`]) and the same lost projections.
 fn fails_as_evaluated(s: &Session, model: &solidcraft_doc::Model, what: &str) {
     for f in &s.doc.features {
         let (want, got) = (s.model.result(f.id).unwrap(), model.result(f.id).unwrap());
-        assert_eq!(
-            (&got.error, got.inputs_lost, &got.lost_projections),
-            (&want.error, want.inputs_lost, &want.lost_projections),
-            "{what}: {}",
-            f.name
-        );
+        assert_eq!((&got.error, got.cause, &got.lost_projections), (&want.error, want.cause, &want.lost_projections), "{what}: {}", f.name);
     }
 }
 
@@ -8395,14 +8390,12 @@ fn fails_as_evaluated(s: &Session, model: &solidcraft_doc::Model, what: &str) {
 /// bit missing or malformed), taken every way that may evaluate (the D100 review of ba61efda07):
 /// the failures from there on are evaluated again, so each says what a fresh evaluation says,
 /// lost projections included; saved again, each keeps its cause and its projections, and opening
-/// that evaluates nothing. Never taken whole ([`solidcraft_doc::Model::adopt_whole`]).
+/// that evaluates nothing. Never taken whole ([`solidcraft_doc::Model::adopt_whole`]). Another
+/// build's model, which a window rebuilds beside itself, is taken as saved instead (round 40):
+/// [`taken_from_another_build`].
 fn taken_every_way(s: &Session, old: &solidcraft_doc::SavedModel, what: &str) {
     assert!(solidcraft_doc::Model::adopt_whole(&s.doc, old).is_err(), "{what}: never taken whole");
-    let taken = [
-        ("adopt", solidcraft_doc::Model::adopt(&s.doc, old)),
-        ("adopt_final_only", solidcraft_doc::Model::adopt_final_only(&s.doc, old)),
-        ("adopt_from_another_build", solidcraft_doc::Model::adopt_from_another_build(&s.doc, old)),
-    ];
+    let taken = [("adopt", solidcraft_doc::Model::adopt(&s.doc, old)), ("adopt_final_only", solidcraft_doc::Model::adopt_final_only(&s.doc, old))];
     for (how, model) in taken {
         let what = format!("{what}, {how}");
         let model = model.unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -8412,7 +8405,12 @@ fn taken_every_way(s: &Session, old: &solidcraft_doc::SavedModel, what: &str) {
         for (f, r) in s.doc.features.iter().zip(again.records["features"].as_array().unwrap()) {
             let want = s.model.result(f.id).unwrap();
             if want.error.is_some() {
-                assert_eq!(r["inputs_lost"], json!(want.inputs_lost), "{what}: {} saved with its cause", f.name);
+                assert_eq!(
+                    r["inputs_lost"],
+                    json!(want.cause == solidcraft_doc::FailureCause::InputsLost),
+                    "{what}: {} saved with its cause",
+                    f.name
+                );
                 assert_eq!(r.get("lost_projections").is_some(), want.lost_projections.is_some(), "{what}: {}", f.name);
             }
         }
@@ -8420,11 +8418,52 @@ fn taken_every_way(s: &Session, old: &solidcraft_doc::SavedModel, what: &str) {
         assert_eq!(reopened.last_recomputed, 0, "{what}: reopened, nothing is evaluated");
         fails_as_evaluated(s, &reopened, &format!("{what}, reopened"));
     }
-    let opened = Session::opened_from_another_build((*s.doc).clone(), old, s.model.validation())
-        .unwrap_or_else(|_| panic!("{what}: another build's model is taken"));
-    fails_as_evaluated(s, &opened.model, &format!("{what}, opened from another build"));
     let opened = Session::opened((*s.doc).clone(), Some(old));
     fails_as_evaluated(s, &opened.model, &format!("{what}, opened"));
+    taken_from_another_build(s, old, what);
+}
+
+/// `old` taken as another build's model (round 40): nothing evaluated, each failure as saved,
+/// its words and lost projections, its cause not known where the record leaves it out and as
+/// saved where it holds it; saved again, the unknown cause is still left out and the projections
+/// kept. Once anything is evaluated, each says what a fresh evaluation says.
+fn taken_from_another_build(s: &Session, old: &solidcraft_doc::SavedModel, what: &str) {
+    let opened = Session::opened_from_another_build((*s.doc).clone(), old, s.model.validation())
+        .unwrap_or_else(|_| panic!("{what}: another build's model is taken"));
+    let adopted = solidcraft_doc::Model::adopt_from_another_build(&s.doc, old).unwrap_or_else(|e| panic!("{what}: {e}"));
+    for (how, model) in [("opened from another build", &opened.model), ("adopt_from_another_build", &adopted)] {
+        let what = format!("{what}, {how}");
+        assert_eq!(model.last_recomputed, 0, "{what}: nothing evaluated");
+        let again = model.saved(&s.doc).expect("saved again");
+        for (i, f) in s.doc.features.iter().enumerate() {
+            let (want, got) = (s.model.result(f.id).unwrap(), model.result(f.id).unwrap());
+            let record = &old.records["features"][i];
+            let cause = match record.get("inputs_lost").and_then(Value::as_bool) {
+                _ if want.error.is_none() => want.cause,
+                None => solidcraft_doc::FailureCause::Unknown,
+                Some(_) => want.cause,
+            };
+            assert_eq!((&got.error, got.cause, &got.lost_projections), (&want.error, cause, &want.lost_projections), "{what}: {}", f.name);
+            if want.error.is_some() {
+                assert_eq!(
+                    again.records["features"][i].get("inputs_lost"),
+                    record.get("inputs_lost").filter(|b| b.is_boolean()),
+                    "{what}: {}",
+                    f.name
+                );
+                assert_eq!(again.records["features"][i].get("lost_projections").is_some(), want.lost_projections.is_some(), "{what}: {}", f.name);
+            }
+        }
+        // Anything evaluated (here the last feature, as an edit of it would) evaluates the
+        // failures whose cause is not known too.
+        let mut evaluated = model.clone();
+        if let Some(last) = evaluated.results.last_mut() {
+            last.stale = true;
+        }
+        evaluated.evaluate(&s.doc);
+        assert!(evaluated.last_recomputed > 0, "{what}: evaluated");
+        fails_as_evaluated(s, &evaluated, &format!("{what}, evaluated"));
+    }
 }
 
 /// `saved` with the `inputs_lost` bit of the feature record at `at` removed (`None`) or set to
@@ -8450,7 +8489,7 @@ fn a_sketch_that_lost_a_projection_saved_without_its_cause_is_evaluated_again() 
     let (mut s, outline, front, _) = part_with_outline();
     redraw_front(&mut s, outline, &front);
     let failed = s.model.result(outline).unwrap();
-    assert!(failed.lost_projections.is_some() && failed.inputs_lost, "{:?}", failed.error);
+    assert!(failed.lost_projections.is_some() && failed.cause == solidcraft_doc::FailureCause::InputsLost, "{:?}", failed.error);
     let saved = s.model.saved(&s.doc).expect("saved");
     let at = s.doc.feature_index(outline).unwrap();
     assert!(saved.records["features"][at].get("lost_projections").is_some(), "saved with its lost projection");
@@ -8484,9 +8523,9 @@ fn a_lost_projection_after_a_failure_saved_without_its_cause_is_evaluated_again(
     run(&mut s, "parameters.change", json!({"name":"h","expression":"0 mm"}));
     redraw_front(&mut s, outline, &front);
     let first = s.model.result(extra).unwrap();
-    assert!(first.error.is_some() && !first.inputs_lost, "Extra fails in its own build: {:?}", first.error);
+    assert!(first.error.is_some() && first.cause == solidcraft_doc::FailureCause::OwnBuild, "Extra fails in its own build: {:?}", first.error);
     let failed = s.model.result(outline).unwrap();
-    assert!(failed.lost_projections.is_some() && failed.inputs_lost, "{:?}", failed.error);
+    assert!(failed.lost_projections.is_some() && failed.cause == solidcraft_doc::FailureCause::InputsLost, "{:?}", failed.error);
     let saved = s.model.saved(&s.doc).expect("saved");
     let at = s.doc.feature_index(extra).unwrap();
     let outline_at = s.doc.feature_index(outline).unwrap();

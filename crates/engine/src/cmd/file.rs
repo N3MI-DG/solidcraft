@@ -10390,8 +10390,8 @@ Shape { geometry Box { size 2 2 2 } }",
         failed.records["features"][1]["errored"] = json!(true);
         failed.records["features"][1]["error"] = json!("it failed in that build");
         failed.records["features"][1]["state"] = before;
-        // In its own build, as a build with decision 100 says: one saved without the bit, by a
-        // build before it, is evaluated again on open whatever build saved it (D100).
+        // In its own build, as a build with decision 100 says (one saved without the bit, by a
+        // build before it, is taken as saved too, its cause not known: round 40's D100 tests).
         failed.records["features"][1]["inputs_lost"] = json!(false);
         // A failure is saved without a tag of the kernel families it used: never kept as made the same.
         failed.records["features"][1].as_object_mut().unwrap().remove("results");

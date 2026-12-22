@@ -46,7 +46,7 @@ pub(super) struct Saved {
     pub poses: HashMap<u64, u64>,
     pub component_keys: HashMap<u64, u64>,
     pub moved: Vec<(u64, Vec<ModelBody>)>,
-    pub failed: HashMap<u64, (String, String, bool)>,
+    pub failed: HashMap<u64, (String, String, crate::FailureCause)>,
     pub rolled_results: HashMap<u64, (u64, Option<u64>, FeatureResult)>,
     pub occurrence_transforms: Option<Vec<crate::Mat>>,
     pub joint_states: Option<Vec<(Vec<f64>, Vec<Option<String>>)>>,
@@ -688,7 +688,7 @@ mod tests {
         let whole = CachedEval {
             error: None,
             error_code: None,
-            inputs_lost: false,
+            cause: crate::FailureCause::OwnBuild,
             location: None,
             warning: None,
             import_report: None,
