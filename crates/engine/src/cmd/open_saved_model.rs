@@ -44,7 +44,7 @@ pub(crate) enum Differs {
 #[cfg(test)]
 thread_local! {
     /// The bodies whose next comparison on this thread runs with too little work to decide, each
-    /// once (tests).
+    /// once (tests). An empty name lets one comparison, of any body, run with its full work first.
     pub(crate) static SHORT_OF_WORK: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -53,6 +53,10 @@ fn work(name: &str, a: &solidcraft_kernel::Body, b: &solidcraft_kernel::Body) ->
     #[cfg(test)]
     if SHORT_OF_WORK.with(|n| {
         let mut n = n.borrow_mut();
+        if n.first().is_some_and(String::is_empty) {
+            n.remove(0);
+            return false;
+        }
         n.iter().position(|b| b == name).map(|i| n.remove(i)).is_some()
     }) {
         return 1;
@@ -136,9 +140,22 @@ fn with_volume(what: String, saved: &ModelBody, rebuilt: &ModelBody) -> String {
     }
 }
 
-/// What the open says of body `name` kept as saved, as the base feature `base`.
-fn kept_line(name: &str, d: &Differs, base: &str) -> String {
-    shown_line(name, d, &format!(". The body as it was saved is kept, as the base feature {base}; Undo shows the rebuilt one instead"))
+/// What the open says of a body kept as saved. A measured difference is always named. Where
+/// something could not be verified, the rebuild or (`unsure`) the body put back, one message of the
+/// catalogue says which.
+fn kept_line(k: &Kept) -> String {
+    let (name, base) = (("name", k.body.as_str()), ("base", k.base.as_str()));
+    let say = solidcraft_ui_text::format_with_shared_english;
+    match (&k.why, &k.unsure) {
+        (Differs::Changed(_), None) => shown_line(
+            &k.body,
+            &k.why,
+            &format!(". The body as it was saved is kept, as the base feature {}; Undo shows the rebuilt one instead", k.base),
+        ),
+        (Differs::Changed(why), Some(_)) => say("document.saved_body_kept_changed_unverified", &[name, base, ("why", why)]),
+        (Differs::Unverified(why), None) => say("document.saved_body_kept_rebuild_unverified", &[name, base, ("why", why)]),
+        (Differs::Unverified(_), Some(why)) => say("document.saved_body_kept_unverified", &[base, ("why", why)]),
+    }
 }
 
 /// What the open says of body `name` whose rebuild differs as `d`, `then` saying what became of it.
@@ -322,8 +339,13 @@ pub(crate) fn keep_saved_model(s: &mut Session, saved: &SavedModel) -> Vec<Strin
             match saved_state.body(&k.body).map(|body| difference(body, now.body(&k.body))) {
                 Some(None) => {}
                 Some(Some(Differs::Unverified(why))) => k.unsure = Some(why),
-                Some(Some(Differs::Changed(_))) | None => {
-                    warnings.push(not_kept(&k.body, &k.why, "it did not come back the same"));
+                back => {
+                    // The difference measured on the body put back, beside the rebuild's own.
+                    let found = match back {
+                        Some(Some(Differs::Changed(found))) => format!(": {found}"),
+                        _ => String::new(),
+                    };
+                    warnings.push(not_kept(&k.body, &k.why, &format!("it did not come back the same{found}")));
                     failed.push(k.index);
                 }
             }
@@ -376,10 +398,7 @@ pub(crate) fn keep_saved_model(s: &mut Session, saved: &SavedModel) -> Vec<Strin
     s.undo.push(before);
     s.trim_undo_history();
     for k in kept {
-        warnings.push(kept_line(&k.body, &k.why, &k.base));
-        if let Some(why) = &k.unsure {
-            warnings.push(format!("{}: the base feature {} could not be verified to hold the body as saved ({why})", k.body, k.base));
-        }
+        warnings.push(kept_line(&k));
     }
     warnings
 }
@@ -1128,8 +1147,26 @@ mod tests {
         super::SHORT_OF_WORK.with(|n| n.borrow_mut().extend(["Block".to_string(), "Block".to_string()]));
         let said = super::keep_saved_model(&mut opened, &saved).join(" ");
         assert!(super::SHORT_OF_WORK.with(|n| n.borrow().is_empty()), "both comparisons ran short");
-        assert!(said.contains("the base feature Block Saved Model could not be verified to hold the body as saved"), "{said}");
-        assert!(!said.contains("could not be kept"), "{said}");
+        // One message, of the body put back: the rebuild's own undecided comparison adds nothing to it.
+        let one = "Kept Block Saved Model from the saved data. Its shape could not be verified against the saved body (";
+        assert!(said.starts_with(one) && said.ends_with("). Undo shows the rebuild."), "{said}");
+        assert_eq!(said.matches("could not be verified").count(), 1, "{said}");
+        assert!(opened.doc.features.iter().any(|f| f.name == "Block Saved Model"), "kept as saved: {said}");
+    }
+
+    /// The same where the rebuild was measured to differ (its bore is another size): the one message
+    /// says the difference found, and that the body put back could not be verified.
+    #[test]
+    fn a_kept_body_that_cannot_be_verified_still_says_what_differed() {
+        let saved_from = holed(6.0);
+        let saved = saved_from.model.saved(&saved_from.doc).expect("saved model");
+        let mut opened = holed(7.0);
+        super::SHORT_OF_WORK.with(|n| n.borrow_mut().extend([String::new(), "Block".to_string()]));
+        let said = super::keep_saved_model(&mut opened, &saved).join(" ");
+        assert!(super::SHORT_OF_WORK.with(|n| n.borrow().is_empty()), "the second comparison ran short");
+        assert!(said.starts_with("Block came out differently") && said.contains("moved or changed shape"), "{said}");
+        let one = "Kept Block Saved Model from the saved data. Its shape could not be verified against the saved body. Undo shows the rebuild.";
+        assert!(said.ends_with(one), "{said}");
         assert!(opened.doc.features.iter().any(|f| f.name == "Block Saved Model"), "kept as saved: {said}");
     }
 }
