@@ -4,7 +4,7 @@
 //! keeping its picked side, extended to meet first when one stops short of the other.
 
 use scx_boolean::stop::{Reach, Start, Stop, StopCause, StopError};
-use scx_boolean::{BooleanError, BooleanRefusal, Cut, DroppedRefusal, TrimRefusal};
+use scx_boolean::{BooleanError, BooleanRefusal, BooleanUnsupported, Cut, DroppedRefusal, TrimRefusal};
 use scx_brep::{EdgeId, EdgeShape, FaceId, VertexId};
 use scx_num::vector3d::{Point3, Vec3 as XVec3};
 use solidcraft_geom::prelude::*;
@@ -63,13 +63,23 @@ pub fn trim(body: &Body, tool: &SplitTool, keep: Vec3) -> Result<Body> {
 /// connected region, as it does for a tool of several sketch curves. The result's history is
 /// over `[body]`.
 pub fn trim_sheet_keep(body: &Body, sheet: &Body, keep: TrimKeep) -> Result<Body> {
-    sheet_trim(body, sheet, keep)?.ok_or_else(|| trim_error("trim sheet", &BooleanError::Refused(BooleanRefusal::Trim(TrimRefusal::DoesNotCut))))
+    sheet_trim(body, sheet, keep)?.map_err(|uncut| trim_error("trim sheet", &BooleanError::Refused(BooleanRefusal::Trim(uncut))))
 }
 
-/// [`trim_sheet_keep`]'s trim, `None` where the sheet separates no region of `body` (it misses
-/// it, only touches it, or ends inside a face: scx's [`TrimRefusal::DoesNotCut`]). A point to
-/// keep on the cut is refused as invalid input, in words that say what to do.
-fn sheet_trim(body: &Body, sheet: &Body, keep: TrimKeep) -> Result<Option<Body>> {
+/// scx's answer that the tool separates no region of the sheet, where `e` is one: it misses it or
+/// ends inside a face ([`TrimRefusal::DoesNotCut`]), or only touches it
+/// ([`TrimRefusal::OnlyTouches`], PF6582).
+fn uncut(e: &BooleanError) -> Option<TrimRefusal> {
+    match e {
+        BooleanError::Refused(BooleanRefusal::Trim(why @ (TrimRefusal::DoesNotCut | TrimRefusal::OnlyTouches))) => Some(*why),
+        _ => None,
+    }
+}
+
+/// [`trim_sheet_keep`]'s trim; the inner error where the sheet separates no region of `body`
+/// ([`uncut`]). A point to keep on the cut is refused as invalid input, in words that say what
+/// to do.
+fn sheet_trim(body: &Body, sheet: &Body, keep: TrimKeep) -> Result<std::result::Result<Body, TrimRefusal>> {
     body.require_brep("trim")?;
     sheet.require_brep("a trim tool")?;
     check_keep(&keep)?;
@@ -82,9 +92,8 @@ fn sheet_trim(body: &Body, sheet: &Body, keep: TrimKeep) -> Result<Option<Body>>
     let points: Vec<Point3> = keep.points().iter().map(|p| xp(*p)).collect();
     let (target, tool) = (body.scx()?, sheet.scx()?);
     match with_cx(|cx| scx_boolean::trim(target, tool, &points, cx)) {
-        Ok(done) => held(body, done).map(Some),
-        Err(BooleanError::Refused(BooleanRefusal::Trim(TrimRefusal::DoesNotCut))) => Ok(None),
-        Err(e) => Err(trim_error("trim sheet", &e)),
+        Ok(done) => held(body, done).map(Ok),
+        Err(e) => uncut(&e).map(Err).ok_or_else(|| trim_error("trim sheet", &e)),
     }
 }
 
@@ -92,6 +101,14 @@ fn sheet_trim(body: &Body, sheet: &Body, keep: TrimKeep) -> Result<Option<Body>>
 fn trim_error(stage: &str, e: &BooleanError) -> KernelError {
     match e {
         BooleanError::Refused(BooleanRefusal::Trim(TrimRefusal::DoesNotCut)) => KernelError::Invalid("the tool does not cut the surface".into()),
+        BooleanError::Refused(BooleanRefusal::Trim(TrimRefusal::OnlyTouches)) => {
+            KernelError::Invalid("the tool only touches the surface and does not cut it".into())
+        }
+        // PF6582: how far the tool goes past the surface beside a line they share is not proved.
+        BooleanError::Unsupported(BooleanUnsupported::TouchDepth { at, .. }) => {
+            let at = solidcraft_kernel_api::location::FailureLocation { point: Some([at.x, at.y, at.z]), ..Default::default() };
+            crate::scx::ops::boolean::boolean_error(stage, e).at(at)
+        }
         BooleanError::Refused(BooleanRefusal::Trim(TrimRefusal::AmbiguousPick(_))) => {
             KernelError::Invalid("a point to keep lies on a cut: pick inside the part to keep".into())
         }
@@ -120,7 +137,7 @@ pub fn split_sheet_where_it_cuts(body: &Body, sheet: &Body) -> Result<Option<Vec
     let (target, tool) = (body.scx()?, sheet.scx()?);
     let parts = match with_cx(|cx| scx_boolean::split_sheet(target, tool, cx)) {
         Ok(parts) => parts,
-        Err(BooleanError::Refused(BooleanRefusal::Trim(TrimRefusal::DoesNotCut))) => return Ok(None),
+        Err(e) if uncut(&e).is_some() => return Ok(None),
         Err(e) => return Err(trim_error("split sheet", &e)),
     };
     parts.into_iter().map(|done| held(body, done)).collect::<Result<Vec<_>>>().map(Some)
@@ -813,7 +830,7 @@ fn meet(x: &Body, other: &Body, one: bool, keep: TrimKeep, name: &str) -> Result
 /// corner or along an edge). Apart, `x` stops short, unless it reaches the surface (extended) of
 /// the sheet's face nearest it, where the sheet is the one short of `x`.
 fn sheet_meet(x: &Body, sheet: &Body, keep: TrimKeep, name: &str) -> Result<Meet> {
-    if let Some(cut) = sheet_trim(x, sheet, keep)? {
+    if let Ok(cut) = sheet_trim(x, sheet, keep)? {
         return Ok(Meet::Cut(Box::new(cut)));
     }
     let own: Vec<usize> = (0..x.face_count()).collect();
@@ -1225,6 +1242,27 @@ mod tests {
         assert_eq!(top.face_count(), 2);
         let expected = 5.0 * (10.0 + 116.0_f64.sqrt());
         assert!(rel(area(&top), expected) < 1e-9, "{} vs {expected}", area(&top));
+    }
+
+    /// scx PF6582: a flat sheet at y = 5 rests on a half tube of radius 5 along the ruling at its
+    /// top. It parts nothing, so the trim is refused in words that say so and the split makes no
+    /// parts; at y = 3 the same sheet cuts it in three, the top one 2 r acos(3/5) over the
+    /// height 10.
+    #[test]
+    fn a_sheet_that_only_touches_does_not_cut() {
+        let arc = Seg2::Arc { center: Vec2::ZERO, radius: 5.0, start: 0.0, sweep: PI };
+        let tube = extrude_sheet(&Plane::XY, &[vec![arc]], 0.0, 10.0).unwrap();
+        let flat = |y: f64| extrude_sheet(&Plane::XY, &[vec![Seg2::Line { a: Vec2::new(-9.0, y), b: Vec2::new(9.0, y) }]], -5.0, 15.0).unwrap();
+        let top = Vec3::new(0.0, 5.0, 5.0);
+        let e = trim_sheet_keep(&tube, &flat(5.0), TrimKeep::Side(Vec3::new(5.0, 0.0, 5.0))).unwrap_err();
+        assert_eq!(e.to_string(), KernelError::Invalid("the tool only touches the surface and does not cut it".into()).to_string());
+        assert!(split_sheet_where_it_cuts(&tube, &flat(5.0)).unwrap().is_none());
+        let e = trim_sheet_keep(&tube, &flat(6.0), TrimKeep::Side(top)).unwrap_err();
+        assert!(e.to_string().contains("the tool does not cut the surface"), "{e}");
+        let kept = trim_sheet_keep(&tube, &flat(3.0), TrimKeep::Side(top)).unwrap();
+        let expected = 2.0 * 5.0 * 0.6_f64.det_acos() * 10.0;
+        assert!(rel(area(&kept), expected) < 1e-9, "{} vs {expected}", area(&kept));
+        assert_eq!(split_sheet_where_it_cuts(&tube, &flat(3.0)).unwrap().map(|parts| parts.len()), Some(3));
     }
 
     /// A roof of two faces cuts the four walls of a closed square extrusion. Its height
