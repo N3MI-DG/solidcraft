@@ -1191,7 +1191,6 @@ pub use validation::{full_check_findings, with_full_check};
 pub use validity::Validity;
 pub use validity::validity;
 pub use validity::{Crossing, crossing};
-pub use validity::{OnItself, lies_on_itself};
 pub use vertex_chamfer::chamfer_vertices;
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]

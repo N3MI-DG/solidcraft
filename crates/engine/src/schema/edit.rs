@@ -660,7 +660,7 @@ pub struct TimelineUseRebuiltResult {
     /// Later features that worked before and fail now. Absent when there are none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failing: Option<Vec<FailingFeature>>,
-    /// For each body with sheets that face the other way than in the saved body, how many do.
+    /// For each body with sheets that face the other way than in the saved body, that some do.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
     /// In the warn parameter-check mode: what the call's parameters got wrong.

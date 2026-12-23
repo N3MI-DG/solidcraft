@@ -6,8 +6,6 @@
 //! in one undo step, so Undo shows the rebuilt body. The open says which body differed and how.
 //! A body a link's Import feature made is shown as rebuilt instead: it is the linked file's, and a
 //! saved copy in front of it would stop its component following the file through Update Links.
-//! So is one measured to differ whose saved boundary lies on itself where the rebuilt one's does not
-//! (0.69.0's folded blend sheet: its two seam edges along each other, not joined), and the open says so.
 //! A design whose rebuild matches is left exactly as it opened.
 //!
 //! The comparison is one geometric criterion (decision 97, PF6091): the saved body and its rebuild
@@ -431,22 +429,6 @@ pub(crate) fn keep_saved_model(s: &mut Session, saved: &SavedModel) -> Vec<Strin
     said
 }
 
-/// Where two edges of `saved` lie along each other, not joined, when the boundary of its rebuild is shown not to
-/// lie on itself: such a body is not kept over a sound rebuild it was measured to differ from. A saved flat face
-/// folded over itself is kept, as main keeps it (`a_match_folded_across_a_gap_saved_by_0_69_0_is_rebuilt_flat`). `None` too where either cannot be checked, or the
-/// difference is not measured, or a sheet of the rebuild faces the other way: the saved body is kept then. A
-/// turned sheet is shown only when the user asks for the rebuild (decision 126).
-fn lies_on_itself_as_saved_alone(saved: &ModelBody, rebuilt: Option<&ModelBody>, why: &Differs) -> Option<String> {
-    use solidcraft_kernel::{OnItself, lies_on_itself};
-    if !matches!(why, Differs::Changed(_)) {
-        return None;
-    }
-    let rebuilt = rebuilt?;
-    let Ok(Some(OnItself::Edges(fault))) = lies_on_itself(&saved.body) else { return None };
-    let sound = matches!(lies_on_itself(&rebuilt.body), Ok(None)) && super::open_saved_facing::turned_sheets(saved, rebuilt) == 0;
-    sound.then_some(fault)
-}
-
 /// [`keep_saved_model`]'s bodies that differ.
 fn keep_whole(s: &mut Session, saved: &SavedModel) -> Vec<String> {
     let Ok(saved_state) = saved.final_state() else { return Vec::new() };
@@ -560,10 +542,6 @@ fn keep_bodies(
                 &why,
                 &format!(": it is shown as rebuilt, not kept as saved, so the linked component {component} still follows its file"),
             ));
-            continue;
-        }
-        if let Some(fault) = still_built.then(|| lies_on_itself_as_saved_alone(body, rebuilt.body(&body.name), &why)).flatten() {
-            warnings.push(shown_line(&body.name, &why, &format!(", and as saved {fault}, which the rebuilt one does not: it is shown as rebuilt")));
             continue;
         }
         // Its faces have other numbers than the design now uses: a joint on it would go to another face.
@@ -1527,6 +1505,30 @@ mod tests {
         assert!(cover.widest >= strip * 0.5, "the strip is probed: {cover:?}, strip {strip:e}");
         assert_eq!(difference(&saved, Some(&rebuilt)), None);
         assert_eq!(difference(&rebuilt, Some(&saved)), None);
+    }
+
+    /// The rounded plate of `midsurface-rounded-plate-0.69.0.sc`, as 0.69.0 saved it against this build's: the
+    /// same within the work any two bodies are given, 2^22 and 2^14 for each face, which takes most of it. Given
+    /// one unit less than it did, half of it or a quarter, it is not verified, never the same nor a difference.
+    #[test]
+    fn a_rounded_plate_saved_by_0_69_0_is_the_same_only_within_its_work() {
+        use solidcraft_kernel::same_solid::{SolidMatch, same_solid_measured, work_for};
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/midsurface-rounded-plate-0.69.0.sc");
+        let (file, unread) =
+            solidcraft_io::read_design_file_to_open(&path.to_string_lossy(), None::<fn(solidcraft_io::DesignPreview)>, false, false).unwrap();
+        let kept = file.model.or(file.stale).or_else(|| unread.and_then(|u| u.read().0));
+        let kept = kept.expect("the file keeps 0.69.0's model").final_state().unwrap();
+        let state = Session::opened(file.doc, None).model.state();
+        let (saved, rebuilt) = (&kept.body("Plate").unwrap().body, &state.body("Plate").expect("the plate is built").body);
+        let given = work_for(saved, rebuilt);
+        let faces = u64::try_from(saved.face_count() + rebuilt.face_count()).unwrap();
+        assert_eq!(given, (1 << 22) + (1 << 14) * faces, "no more work than any two bodies get");
+        let (found, did) = same_solid_measured(saved, rebuilt, super::BASE_TOL, given);
+        assert!(matches!(found, SolidMatch::Same(_)), "{found:?}");
+        for less in [did.work - 1, did.work / 2, did.work / 4] {
+            let (found, _) = same_solid_measured(saved, rebuilt, super::BASE_TOL, less);
+            assert!(matches!(found, SolidMatch::Unverified(_)), "given {less} of {}: {found:?}", did.work);
+        }
     }
 
     /// Decision 97: the same design without its slot (the bores alone) is not the 0.60.2 block:
