@@ -1465,11 +1465,11 @@ mod tests {
         assert_eq!(nat.face_count(), 1);
     }
 
-    /// Curved sheets whose extensions run away from their faces build as one face (main's
-    /// #35353): the parabola z = x²/20 past x = 10, which opens upward, and an S-shaped cubic
+    /// Curved sheets whose extensions run away from their faces build as one face with
+    /// nothing said (main's #35353): the parabola z = x²/20 past x = 10, which opens upward, and an S-shaped cubic
     /// past either end, which bends away from the rest of the S.
     #[test]
-    fn extensions_clear_of_their_faces_are_built() {
+    fn extensions_clear_of_their_faces_are_checked_and_say_nothing() {
         let v = Vec2::new;
         let s = vec![Seg2::Cubic { p0: v(-10.0, 5.0), p1: v(-10.0 / 3.0, 0.0), p2: v(10.0 / 3.0, 0.0), p3: v(10.0, -5.0) }];
         let s_curve = crate::extrude_sheet(&Plane::XZ, &[s], 0.0, 10.0).unwrap();
@@ -1484,9 +1484,10 @@ mod tests {
             }
         }
         for (what, sheet, at, mode, d) in cases {
-            let out = extend_surface(sheet, &[at], &with(mode, ExtendLimit::Distance(d), true))
+            let (out, notes) = extend_surface_noted(sheet, &[at], &with(mode, ExtendLimit::Distance(d), true))
                 .unwrap_or_else(|e| panic!("{what} at {at:?}, {mode:?} {d}: {e}"));
             assert_eq!(out.face_count(), 1, "{what} at {at:?}, {mode:?} {d}");
+            assert!(notes.is_empty(), "{what} at {at:?}, {mode:?} {d}: {notes:?}");
         }
     }
 
