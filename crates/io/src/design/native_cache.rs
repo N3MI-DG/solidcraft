@@ -507,7 +507,10 @@ fn same_mesh(a: &solidcraft_kernel::Body, b: &solidcraft_kernel::Body) -> bool {
 
 /// A body of the cache's payload, mesh or B-rep by the slice's tag.
 fn decode_cached_body(bytes: &[u8]) -> Option<solidcraft_kernel::Body> {
-    if bytes.starts_with(MESH_TAG) { decode_mesh_body(bytes) } else { solidcraft_kernel::decode_native_body(bytes).ok() }
+    if bytes.starts_with(MESH_TAG) {
+        return decode_mesh_body(bytes);
+    }
+    solidcraft_kernel::decode_native_body(bytes).inspect_err(|e| log::warn!("a saved body cannot be read: {e}")).ok()
 }
 
 /// Pre-encode identity key for deduplicating identical bodies (same record/mesh, size, colour,
