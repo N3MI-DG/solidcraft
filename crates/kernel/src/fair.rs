@@ -194,7 +194,7 @@ pub struct FairNet<const N: usize> {
 /// A geom spline error as the kernel's.
 fn spline_error(what: &str, e: SplineError) -> KernelError {
     match e {
-        SplineError::TooLarge(m) => KernelError::TooLarge(format!("{what}: {m}")),
+        SplineError::TooLarge(m) => KernelError::TooLarge(format!("{what}: {m}").into()),
         other => KernelError::Invalid(format!("{what}: {other}")),
     }
 }
@@ -307,12 +307,14 @@ impl<'a, const N: usize> Net<'a, N> {
     fn new(degree: [usize; 2], knots: [Vec<f64>; 2], ctrl: &'a Grid<[f64; N]>, terms: &'static [(usize, usize, f64)]) -> Result<Net<'a, N>> {
         let count = ctrl.count();
         if ctrl.cells().len() > MAX_FAIR_POINTS {
-            return Err(KernelError::TooLarge(format!("fairing {} × {} control points (at most {MAX_FAIR_POINTS} in all)", count[0], count[1])));
+            return Err(KernelError::TooLarge(
+                format!("fairing {} × {} control points (at most {MAX_FAIR_POINTS} in all)", count[0], count[1]).into(),
+            ));
         }
         for d in 0..2 {
             let (p, c, kn) = (degree[d], count[d], &knots[d]);
             if p > MAX_SPLINE_DEGREE {
-                return Err(KernelError::TooLarge(format!("fairing a spline of degree {p} (at most {MAX_SPLINE_DEGREE})")));
+                return Err(KernelError::TooLarge(format!("fairing a spline of degree {p} (at most {MAX_SPLINE_DEGREE})").into()));
             }
             if c <= p {
                 return Err(KernelError::Invalid(format!("{c} control points is too few across one direction of a spline of degree {p}")));
@@ -618,7 +620,7 @@ struct Band {
 impl Band {
     fn new(n: usize, bw: usize) -> Result<Band> {
         let Some(len) = (bw + 1).checked_mul(n).filter(|&l| l <= MAX_FAIR_BAND) else {
-            return Err(KernelError::TooLarge(format!("a fairing system of {n} unknowns {bw} apart")));
+            return Err(KernelError::TooLarge(format!("a fairing system of {n} unknowns {bw} apart").into()));
         };
         Ok(Band { n, bw, a: vec![0.0; len], scale: 1.0 })
     }

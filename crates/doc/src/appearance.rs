@@ -639,6 +639,12 @@ impl Document {
             // one profile of an extrude is named by its own sides, so the other profiles' caps are
             // not it. Else by the point.
             if let Some(n) = &f.name {
+                // A sheet's number where the sheets are numbered in another order now: the point says which.
+                let names = names_cell.get_or_init(|| crate::naming::names(b));
+                if let Some(crate::name_lookup::NumberedSheet::On(face, _)) = crate::name_lookup::numbered_sheet(b, names, n, p) {
+                    slots.get_or_insert_with(|| FaceColorSlots::from_initial(std::mem::take(out))).set(face, look.clone());
+                    continue;
+                }
                 let lookup = lookup.get_or_insert_with(|| {
                     let names = names_cell.get_or_init(|| crate::naming::names(b));
                     crate::name_lookup::FaceNameLookup::new(names)

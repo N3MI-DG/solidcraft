@@ -1405,7 +1405,7 @@ fn fillet_fitted(
         // geometry (never by retrying builds): return it directly instead of running a search,
         // dropping any fit note naming a radius at or above the one just refused (#431).
         Err(kernel::KernelError::TooLarge(why)) if fit == crate::FilletFit::Exact => {
-            Err(kernel::KernelError::TooLarge(without_unusable_fit(&why, r)))
+            Err(kernel::KernelError::TooLarge(without_unusable_fit(&why, r).into()))
         }
         Err(kernel::KernelError::TooLarge(why)) if fit == crate::FilletFit::Reduce => {
             match kernel::fillet_max_each(body, edges, r, turn, kernel::named_fit(&why))? {
@@ -1637,30 +1637,33 @@ fn with_largest_fit(
 ) -> kernel::KernelError {
     if EVAL_VALIDATION.get() == kernel::Validation::Off {
         kernel::not_recordable();
-        return kernel::KernelError::TooLarge(without_unusable_fit(&why, f64::INFINITY));
+        return kernel::KernelError::TooLarge(without_unusable_fit(&why, f64::INFINITY).into());
     }
     match search() {
         Ok(kernel::FitSearch { found: Some((largest, _)), .. }) if kernel::names_largest_fit(&why) => {
-            kernel::KernelError::TooLarge(kernel::with_fit_note(&why, size, largest))
+            kernel::KernelError::TooLarge(kernel::with_fit_note(&why, size, largest).into())
         }
         Ok(kernel::FitSearch { found: Some((largest, _)), .. }) => {
-            kernel::KernelError::TooLarge(format!("{why}; {}", kernel::largest_fit_note(size, largest)))
+            kernel::KernelError::TooLarge(format!("{why}; {}", kernel::largest_fit_note(size, largest)).into())
         }
         Ok(kernel::FitSearch { found: None, smallest_refused: Some((at, e)), tried, .. }) if e.failed_or_refused() => {
             no_size_builds(&format!("no {size} tried builds ({tried} tried, down to {} mm)", show_mm(at)), e.failed_words().unwrap_or_default())
         }
         // The search samples sizes and building is not monotone in the size, so it says what it
         // tried, not that nothing smaller builds.
-        Ok(kernel::FitSearch { found: None, smallest_refused: Some((at, e)), tried, .. }) => kernel::KernelError::TooLarge(format!(
-            "{}; none of the {tried} sizes tried builds (the smallest, {} mm: {})",
-            kernel::without_fit_note(&why),
-            show_mm(at),
-            kernel::without_fit_note(&e.to_string())
-        )),
-        Ok(kernel::FitSearch { found: None, smallest_refused: None, .. }) => kernel::KernelError::TooLarge(kernel::without_fit_note(&why)),
+        Ok(kernel::FitSearch { found: None, smallest_refused: Some((at, e)), tried, .. }) => kernel::KernelError::TooLarge(
+            format!(
+                "{}; none of the {tried} sizes tried builds (the smallest, {} mm: {})",
+                kernel::without_fit_note(&why),
+                show_mm(at),
+                kernel::without_fit_note(&e.to_string())
+            )
+            .into(),
+        ),
+        Ok(kernel::FitSearch { found: None, smallest_refused: None, .. }) => kernel::KernelError::TooLarge(kernel::without_fit_note(&why).into()),
         Err(e) => {
             log::debug!("the largest {size} that fits: {e}");
-            kernel::KernelError::TooLarge(format!("{}; a smaller {size} fails otherwise: {e}", kernel::without_fit_note(&why)))
+            kernel::KernelError::TooLarge(format!("{}; a smaller {size} fails otherwise: {e}", kernel::without_fit_note(&why)).into())
         }
     }
 }
@@ -18919,6 +18922,8 @@ pub(crate) fn blend_edges_on(
     // looked up once for all the lost names.
     let mut replaced: Vec<usize> = Vec::new();
     let mut found_by_name: Option<Vec<Option<usize>>> = None;
+    // The edges of three faces or more that a pick of this blend has taken.
+    let mut sheets_met: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
     for &i in idx {
         let p = pick(i);
         let Some(stored) = f.edge_names.get(i).filter(|n| !n.is_empty()) else {
@@ -19033,6 +19038,10 @@ pub(crate) fn blend_edges_on(
         };
         if let Some(note) = hit.note(stored) {
             notes.push(note);
+        }
+        // Two old edges that are one shared edge now (scx PF6623): one pick of it.
+        if crate::name_lookup::several_sheets_meet(mb, hit.edge) && !sheets_met.insert(hit.edge) {
+            continue;
         }
         // Off the ends whether or not the body's box says it changed (#32693): two edits can
         // leave the box as it was (a plate 2 mm thicker under a boss 2 mm shorter) with the pick
@@ -34742,7 +34751,7 @@ pub(crate) fn legacy_flange_plane(st: &ModelState, plane: &PlaneRef) -> Result<(
 /// which must still be planar and face the picked plane's way (else the sketch fails, asking for
 /// its face to be picked again); without a name, among planar faces with the picked plane's
 /// normal, the one nearest `at`. The picked frame moves along its normal onto it.
-fn face_plane(st: &ModelState, picked: &Plane, at: Vec3, name: Option<&str>) -> Result<(Plane, Option<String>)> {
+pub(crate) fn face_plane(st: &ModelState, picked: &Plane, at: Vec3, name: Option<&str>) -> Result<(Plane, Option<String>)> {
     let n = picked.normal();
     if let Some(name) = name {
         let Some(hit) = crate::naming::locate_face(st, name, at) else {
@@ -34777,7 +34786,12 @@ fn face_plane(st: &ModelState, picked: &Plane, at: Vec3, name: Option<&str>) -> 
         let b = st.bodies.get(hit.body).ok_or_else(|| DocError::reselect(name))?;
         let tol = (b.body.size() * 1e-3).max(1e-3);
         let face = b.body.faces(tol)?.into_iter().find(|f| f.index == hit.face).ok_or_else(|| DocError::reselect(name))?;
-        if !face.plane_normal.is_some_and(|fnrm| fnrm.dot(n) > 1.0 - 1e-6) {
+        // Three sheets on one edge can face another way than when the pick was saved (scx PF6623): the
+        // sketch keeps the side it was drawn on.
+        let turned = |facing: f64| {
+            facing < 1e-6 - 1.0 && b.is_surface() && crate::name_lookup::numbered_sheet(b, &crate::naming::names(b), name, at).is_some()
+        };
+        if !face.plane_normal.map(|fnrm| fnrm.dot(n)).is_some_and(|facing| facing > 1.0 - 1e-6 || turned(facing)) {
             return Err(DocError::reselect(name));
         }
         let note = if !crate::naming::face_name_exact(b, hit.face) && (face.centroid - at).dot(n).abs() > tol {
@@ -34900,16 +34914,16 @@ fn chamfer_with_placed(
                         show_mm(at),
                         kernel::without_fit_note(&e.to_string())
                     ),
-                    _ => why,
+                    _ => why.into(),
                 };
-                return Err(kernel::KernelError::TooLarge(why).into());
+                return Err(kernel::KernelError::TooLarge(why.into()).into());
             }
             other => other?,
         },
         None => match kept_apart(placed, kernel::chamfer_carrying_face(b, edges, d)) {
             Err(kernel::KernelError::TooLarge(why)) => {
                 let hint = kernel::named_fit(&why);
-                return Err(with_largest_fit(why, "distance", || kernel::chamfer_max_why(b, edges, d, hint)).into());
+                return Err(with_largest_fit(why.into(), "distance", || kernel::chamfer_max_why(b, edges, d, hint)).into());
             }
             // An equal chamfer wider than a face beside its edge (a window's rim in a wall thinner
             // than the chamfer) can fail inside the blend, naming no size (#12906; on solidcore a
@@ -34921,9 +34935,10 @@ fn chamfer_with_placed(
                 Ok(kernel::FitSearch { found: Some((largest, _)), .. }) => {
                     let fits = kernel::largest_fit_note("distance", largest);
                     let why = e.failed_words().filter(|w| !w.is_empty()).map(|w| format!(" ({w})")).unwrap_or_default();
-                    return Err(
-                        kernel::KernelError::TooLarge(format!("the chamfer is larger than the faces beside its edges allow{why}; {fits}")).into()
-                    );
+                    return Err(kernel::KernelError::TooLarge(
+                        format!("the chamfer is larger than the faces beside its edges allow{why}; {fits}").into(),
+                    )
+                    .into());
                 }
                 _ => return Err(e.into()),
             },

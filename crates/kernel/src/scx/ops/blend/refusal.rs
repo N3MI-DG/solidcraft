@@ -214,6 +214,14 @@ fn sorted(what: &str, scale: bool, e: &InsertError) -> Refusal {
     }
 }
 
+/// The refusal of a blend on an edge where three faces or more meet: scx's own refusal names
+/// the edge and that it is not between two faces. `None` for any other refusal.
+pub(super) fn of_many_faces(brep: &scx_brep::Brep, what: &str, e: &InsertError) -> Option<String> {
+    let Some(TraceError::NotTwoFaces { edge }) = trace_cause(e) else { return None };
+    let faces = crate::scx::many_faces::on(brep, *edge)?;
+    Some(format!("This edge joins {faces}. The {what} needs an edge between two faces only."))
+}
+
 /// The pin's words for a blend on an edge of one face only (a sheet's open rim).
 const OPEN_RIM: &str = "This open rim belongs to only one face. Pick an edge shared by two faces, or thicken the surface first.";
 
