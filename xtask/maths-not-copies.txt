@@ -2,14 +2,20 @@
 # <reason>`. `cargo xtask maths-copies` and `cargo xtask maths-signatures` pass what this lists
 # (architecture audit c13, 7.4). Sorted; each line needs its reason. Add a line only for real
 # collisions (a different quantity under the same name or signature), never for a copy.
+crates/cadmpeg/src/cadir_read.rs:unit reads a file model's unit vector as three numbers (a type conversion, no maths); scx-surface extend uniform unit encloses a vector over its length in intervals (c28)
 crates/doc/src/drawing/centre_line.rs:CentreLine::ends a drawing centre line's two saved overshoots (mm past each end, an accessor of end_overshoot_mm); scx_curve HomeArc::ends is an arc's end points (main #32423, c17)
 crates/doc/src/eval_shaft_spline.rs:seam_angle reads the plan's hub_seam / shaft_seam field; scx_surface::gap::seam_angle is a surface seam's angle (audit c13 2.6)
+crates/dynamics/src/loads.rs:unit a vector made unit, or itself where it has no direction (main, c28); scx-surface extend uniform unit encloses a vector over its length in intervals and is private: different maths
 crates/engine/src/cmd/construct.rs:plane_square_to_line the command handler over plane_of_picks, not the datum maths (audit c13 2.10)
+crates/engine/src/cmd/section.rs:arr a vector as a reply gives it, a negative zero made plain (main, c28); scx-surface spine_skin arr is a private type conversion
 crates/feature-forms/src/mirror_plane.rs:SymmetryMap::distance name-only: a point's distance from a symmetry's mirror plane or circular axis (main #32327); scx-surface blend exact SpindleRound::distance is a point's distance from a spindle round's tube circle (scx coordinator ruling 2026-12-20, solidcorex agreed: different maths, no row needed)
 crates/feature-weld/src/weld_contact.rs:BraceWall::radial a brace wall's offset of a point from its own axis (main #35311, c23); scx-surface Revolution::radial is private to scx_surface's procedural revolution: no public scx item to call (row to ask)
 crates/feature-weld/src/weld_contact.rs:Line::ends a weld root line's first and last stations (main #35311, c23); scx-curve places Piece::ends is a proved curve piece's hull ends: different maths
+crates/feature-weld/src/weld_joints.rs:unit a unit direction as three numbers (a type conversion, no maths; main, c28); scx-surface extend uniform unit encloses a vector over its length in intervals
+crates/feature-weld/src/weld_mitre.rs:unit a vector made unit, or itself at zero length (main, c28); scx-surface extend uniform unit encloses a vector over its length in intervals and is private: different maths
 crates/geom/src/paper/cubic_pieces.rs:cubic_pieces a conic or high Bezier as cubics with a proved bound; scx_curve::cubic::cubic_pieces is a cubic's chord standing (audit c13 2.36)
 crates/kernel/src/cage_profile.rs:turn the angle between two directions of any length, by atan2 (main's cad-geom cage_profile, c25); scx-nurbs-surface constants::turn is private and reads unit vectors by acos: no public scx item to call (row to ask)
+crates/math/src/label_place.rs:segments_meet whether two drawn label lines cross or touch (main's cad-geom label_place, c28), parallel lines apart told by their ends; scx-planar cell_grid segments_meet is private and counts collinear segments apart as meeting: no public scx item to call (row to ask)
 crates/math/src/plane_geom.rs:FlatOutline::centre name-only: a flat outline's box centre; scx-forms-model Cell::centre is a subdivision cell's limit point (scx coordinator ruling 2026-12-19: different maths, no row needed)
 crates/math/src/symmetry.rs:MirrorPlane::normal the plane's stored unit normal (an accessor; the plane is made by scx_num Affine::reflection and length_and_unit); scx_nurbs_surface collapse PoleNormalRead::normal reads a surface's normal at a pole (PF5430 in r1051)
 crates/ui-egui/src/failure_marker.rs:v3 builds a solidcraft_values::Vec3 from a FailureLocation's [f64; 3] (a type conversion, no maths); scx_surface nurbs_hits v3 turns an interval vector into an array (failure marker, r1051)

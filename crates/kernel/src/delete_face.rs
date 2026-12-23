@@ -252,8 +252,9 @@ fn number_in_words(v: f64) -> String {
 }
 
 /// Face `f` as a user finds it in the view: the kind of surface, which way a flat face looks,
-/// and `point`, a point inside its edges, in millimetres, where the body could give one.
-fn face_in_words(body: &Body, f: usize, point: Option<solidcraft_values::Vec3>) -> String {
+/// and `point`, a point inside its edges, in millimetres, where the body could give one; with
+/// that point as the place of the refusal that says it.
+fn face_in_words(body: &Body, f: usize, point: Option<solidcraft_values::Vec3>) -> (String, Option<crate::failure::location::Placed>) {
     use crate::FaceSurface as Surf;
     let kind = match crate::face_surface(body, f) {
         Some(Surf::Plane { normal: n, .. }) => {
@@ -271,8 +272,14 @@ fn face_in_words(body: &Body, f: usize, point: Option<solidcraft_values::Vec3>) 
         None => "the free-form face".to_string(),
     };
     match point {
-        Some(p) => format!("{kind} at ({}, {}, {})", number_in_words(p.x), number_in_words(p.y), number_in_words(p.z)),
-        None => kind,
+        Some(p) => {
+            let (words, at) = crate::failure::location::place(
+                format!("{kind} at ({}, {}, {})", number_in_words(p.x), number_in_words(p.y), number_in_words(p.z)),
+                p,
+            );
+            (words, Some(at))
+        }
+        None => (kind, None),
     }
 }
 
@@ -296,18 +303,24 @@ fn left_with_no_edges(body: &Body, del: &BTreeSet<usize>) -> Vec<usize> {
 }
 
 /// The refusal of a selection that would leave the faces `stranded`, which it does not take, with
-/// no edges: names each in words ([`face_in_words`]) and says what to pick instead (#34320).
+/// no edges: names each in words ([`face_in_words`]) and says what to pick instead (#34320). Its place
+/// is the first of them.
 fn loses_its_boundary(body: &Body, stranded: &[usize]) -> KernelError {
-    let faces: Vec<String> = stranded.iter().map(|&f| face_in_words(body, f, crate::surface_untrim::face_point(body, f).ok())).collect();
+    let (faces, places): (Vec<String>, Vec<_>) =
+        stranded.iter().map(|&f| face_in_words(body, f, crate::surface_untrim::face_point(body, f).ok())).unzip();
     let (named, them, it, it_is) = match faces.as_slice() {
         [one] => (one.clone(), "that face", "it", "it is"),
         [rest @ .., last] => (format!("{} and {last}", rest.join(", ")), "those faces", "them", "they are"),
         [] => (String::new(), "that face", "it", "it is"),
     };
-    fail(format!(
+    let refusal = fail(format!(
         "{named} would be left with no edges, because every face around {it} is deleted and {it_is} not. \
          Add {them} to the selection, keep a face next to {it}, or delete the whole body instead"
-    ))
+    ));
+    match places.into_iter().flatten().next() {
+        Some(at) => refusal.at(at),
+        None => refusal,
+    }
 }
 
 fn heal_selection(body: &Body, faces: &[usize]) -> Result<Body> {

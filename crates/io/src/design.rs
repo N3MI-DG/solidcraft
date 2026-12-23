@@ -1835,7 +1835,10 @@ impl UnreadStale {
     /// The model, as [`DesignFile::stale`] holds it when read at once: `None` when it cannot be read.
     pub fn read(self) -> Option<solidcraft_doc::SavedModel> {
         let mut reader = PackageReader::new(self.source).ok()?;
-        native_cache::decode_geometry(&mut reader, self.manifest).ok()
+        // The open then has nothing to compare its rebuild with: the reason goes to the log.
+        native_cache::decode_geometry(&mut reader, self.manifest)
+            .inspect_err(|e| log::warn!("the model another build saved with this design cannot be read: {e}"))
+            .ok()
     }
 }
 

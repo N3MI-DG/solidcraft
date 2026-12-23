@@ -19,7 +19,7 @@ crates/doc/src/end_cap.rs:END_TOL tolerance
 crates/doc/src/end_cap.rs:samples sampling
 crates/doc/src/end_plate.rs:ANGLE_TOL tolerance
 crates/doc/src/end_plate.rs:TOL tolerance
-crates/doc/src/eval_more.rs:chain_points sampling
+crates/doc/src/eval_more.rs:sample_chain sampling
 crates/doc/src/eval_net_edit.rs:MAX_REBUILD_TOLERANCE_MM tolerance
 crates/doc/src/eval_surface.rs:boundary_frames sampling
 crates/doc/src/eval_tab_slot.rs:JOINT_TOL tolerance
@@ -185,6 +185,7 @@ crates/geom/src/fill_iso.rs:WEIGHT_TOL tolerance
 crates/geom/src/fill_iso.rs:linkage sampling
 crates/geom/src/fill_iso.rs:nearest sampling
 crates/geom/src/lib.rs:LINEAR_TOL tolerance
+crates/geom/src/ring.rs:length_tables sampling
 crates/geom/src/section.rs:FRAME_TOLERANCE tolerance
 crates/gpu/src/wavefront/caustic_receiver.rs:TOLERANCE tolerance
 crates/io/src/kicad_in.rs:CURVE_TOLERANCE tolerance

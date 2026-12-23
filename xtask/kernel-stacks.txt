@@ -23,6 +23,7 @@ apps/solidcraft/src/single_instance.rs forwards a second launch's files to the r
 apps/solidcraft/src/space_mouse.rs reads a 3D mouse device
 apps/solidcraft/src/system_quit.rs listens for the system's quit request
 apps/solidcraft/src/watchdog.rs watches for a hung window and passes signals on
+apps/solidcraft/src/x11_pointers.rs:forward waits for X pointer events and passes them on; no kernel work
 crates/engine/src/apps.rs waits for an app the design was sent to
 crates/engine/src/slicers.rs waits for a slicer process and reads the session bus
 crates/kernel/src/lib.rs:catch_worker_panic one thread that only panics, to test the panic hook
