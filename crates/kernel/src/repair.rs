@@ -591,36 +591,41 @@ mod tests {
     }
 
     /// Test change: main's part was a STEP block with two gaps, of which a narrow repair covered
-    /// one. scx proves both gaps as the block is read (behaviour decision 11), so there is no part
-    /// half covered. The part here is two boxes that run through each other, each without its lid:
-    /// the repair closes both, and what is left, that they cross, is not its to mend.
+    /// one and a wider one the other. scx proves both gaps as the block is read (behaviour
+    /// decision 11), and holds no body with an edge off its face, so there is no part half
+    /// covered. The part here is a box without its lid with a sharp cusp in an edge of its floor:
+    /// a repair that does not heal first makes the lid and leaves the cusp, and one that does
+    /// mends it.
     #[test]
     fn partial_repair_populates_remaining_check_failures_on_report() {
-        let open = open_box(&box_faces());
-        let moved = transform(&open, Vec3::new(4.0, 7.0, 0.0), Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0), 0.0).unwrap();
-        let bad = stitch(&[&open, &moved], 0.0).unwrap();
+        let bad = with_a_cusp(&open_box(&box_faces()), 1.0, [1e-4, 5e-5], [0.45e-3, 1.5e-3, 0.45e-3], 0.0);
         assert!(crate::validation::failing_check(&bad).unwrap().failure().is_some());
 
-        // Partial repair: the lids are made, the crossing stays.
-        let opts = RepairOptions { gap: 0.2, patch_holes: true, heal_first: true };
-        let (partial, report) = repair(&bad, &opts).unwrap();
+        // Partial repair: the lid is made, the cusp stays.
+        let (partial, report) = repair(&bad, &RepairOptions { gap: 0.2, patch_holes: true, heal_first: false }).unwrap();
         assert!(report.modelling);
-        assert_eq!(report.faces, [10, 12], "{report:?}");
+        assert_eq!(report.faces, [5, 6], "{report:?}");
         assert!(report.check.is_some(), "partial repair must preserve remaining check failure: {report:?}");
         assert_eq!(report.check, crate::validation::failing_check(&partial).unwrap().into_failure());
 
-        // Full repair: one box alone, whose lid is all it lacks.
-        let (full, full_report) = repair(&open, &opts).unwrap();
+        // Full repair: the heal mends the cusp.
+        let (full, full_report) = repair(&partial, &RepairOptions { gap: 0.2, patch_holes: false, heal_first: true }).unwrap();
         assert!(full_report.modelling);
         assert!(full_report.check.is_none(), "full repair clears check failure: {:?}", full_report.check);
         assert!(crate::validation::failing_check(&full).unwrap().passed());
     }
 
-    /// A 10 mm box one of whose edges along x is a cubic over `[0, span]` on main's cluster of
-    /// knots about its middle, `cluster` (its half widths, as shares of the span) apart. Its middle
-    /// control points are raised by `bump` (mm, along z), and its uses' pcurves are that curve's
-    /// own; `spike` raises the middle control point of one use's pcurve alone. The edge, its ends and its uses are 5e-3 mm accurate.
+    /// [`with_a_cusp`] of a 10 mm box.
     fn box_with_a_cusp(span: f64, cluster: [f64; 2], bump: [f64; 3], spike: f64) -> Body {
+        with_a_cusp(&box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap(), span, cluster, bump, spike)
+    }
+
+    /// `made` (of flat faces), one of its edges along x between two faces made a cubic over
+    /// `[0, span]` on main's cluster of knots about its middle, `cluster` (its half widths, as
+    /// shares of the span) apart. Its middle control points are raised by `bump` (mm, along z), and
+    /// its uses' pcurves are that curve's own; `spike` raises the middle control point of one use's
+    /// pcurve alone. The edge, its ends and its uses are 5e-3 mm accurate.
+    fn with_a_cusp(made: &Body, span: f64, cluster: [f64; 2], bump: [f64; 3], spike: f64) -> Body {
         use scx_brep::{EdgeShape, UseGeom};
         use scx_curve::{Curve, Curve2};
         use scx_num::cert::{Basis, Recorded};
@@ -629,13 +634,12 @@ mod tests {
         use scx_nurbs::{KnotVector, NurbsCurve};
         use std::sync::Arc;
 
-        let made = box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
         let brep = made.scx().unwrap();
         let (id, a, b, ends) = brep
             .edges()
             .find_map(|e| {
                 let (a, b) = (e.start().point(), e.end().point());
-                ((a.x - b.x).abs() > 5.0).then(|| (e.id(), a, b, [e.start().id(), e.end().id()]))
+                ((a.x - b.x).abs() > 5.0 && e.uses().count() == 2).then(|| (e.id(), a, b, [e.start().id(), e.end().id()]))
             })
             .expect("x-aligned box edge");
         let [wide, near] = cluster;
