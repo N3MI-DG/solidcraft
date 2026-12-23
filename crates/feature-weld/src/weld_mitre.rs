@@ -153,13 +153,13 @@ pub fn seam_round_bend(a: &Body, fa: usize, skin: usize) -> Option<bool> {
 /// [`MitreRefusal`].
 pub fn mitre_weld([(a, fa), (b, fb)]: [(&Body, usize); 2], face: MitreFace, inside: bool) -> Result<Body> {
     let picks = [(a, fa), (b, fb)];
-    let (sections, pieces) = mitre_sections(picks, face, inside, false)?;
+    let (sections, pieces) = uncut_sections(picks, face, inside, false)?;
     // edge by edge, joined; where the kernel will not join two pieces on their shared section
     // (Blended's cubic faces, sm13: "the union deleted face 5"; their cut pieces neither, SM14),
     // one loft through every station, graded along the straight edges
     let body = match joined(&sections, &pieces) {
         Ok(Some(body)) => body,
-        Ok(None) | Err(_) => loft_regions(&mitre_sections(picks, face, inside, true)?.0)?,
+        Ok(None) | Err(_) => loft_regions(&uncut_sections(picks, face, inside, true)?.0)?,
     };
     // each part cut out of the bead where it dips in.
     // shortcut: a cut the kernel refuses (SMLib "no radial sector" on the inside seam's lofted bead
@@ -177,12 +177,56 @@ pub fn mitre_weld([(a, fa), (b, fb)]: [(&Body, usize); 2], face: MitreFace, insi
 }
 
 /// [`mitre_weld`]'s sections, station by station, and where each seam edge starts; `graded` as
-/// [`stations`] takes it.
+/// [`stations`] takes it. Where the closing line of any of them cuts into its arc, all of them
+/// close [`DIP`] lower at their toes: a loft takes as many segments of every section.
+fn uncut_sections(picks: [(&Body, usize); 2], face: MitreFace, inside: bool, graded: bool) -> Result<(Vec<(Plane, Region2)>, Vec<usize>)> {
+    let made = mitre_sections(picks, face, inside, graded, false)?;
+    if made.0.iter().any(|(_, region)| closing_cuts_arc(&region.outer.segs)) {
+        return mitre_sections(picks, face, inside, graded, true);
+    }
+    Ok(made)
+}
+
+/// Whether a line of `segs` from an end of their arc comes back through it. The other end of its
+/// chord in the arc's circle lies then on the line and on the arc.
+fn closing_cuts_arc(segs: &[Seg2]) -> bool {
+    let Some(Seg2::Arc { center, radius, start, sweep }) = segs.iter().find(|s| matches!(s, Seg2::Arc { .. })) else { return false };
+    let c = [center.x, center.y];
+    let end = |t: f64| [c[0] + radius * t.det_cos(), c[1] + radius * t.det_sin()];
+    let ends = [end(*start), end(start + sweep)];
+    let same = |p: [f64; 2], q: [f64; 2]| dot2(sub2(p, q), sub2(p, q)) < 1e-18;
+    segs.iter().any(|s| {
+        let Seg2::Line { a, b } = s else { return false };
+        let (a, b) = ([a.x, a.y], [b.x, b.y]);
+        ends.iter().any(|&p| {
+            let far = if same(a, p) {
+                b
+            } else if same(b, p) {
+                a
+            } else {
+                return false;
+            };
+            let along = sub2(far, p);
+            let length = dot2(along, along).sqrt();
+            let along = unit2(along);
+            let chord = -2.0 * dot2(sub2(p, c), along);
+            if chord <= 1e-9 || chord >= length {
+                return false;
+            }
+            let q = sub2(add2(p, scale2(along, chord)), c);
+            let turned = (q[1].det_atan2(q[0]) - start) * sweep.signum();
+            turned.rem_euclid(std::f64::consts::TAU) < sweep.abs()
+        })
+    })
+}
+
+/// [`uncut_sections`], closing `lower` at the toes or straight from them.
 fn mitre_sections(
     [(a, fa), (b, fb)]: [(&Body, usize); 2],
     face: MitreFace,
     inside: bool,
     graded: bool,
+    lower: bool,
 ) -> Result<(Vec<(Plane, Region2)>, Vec<usize>)> {
     let gap = mitre_gap(a, fa, b, fb).ok_or(MitreRefusal::NotMitre)?;
     // each part's cut edge, this far from the gap's middle (the mitre plane)
@@ -254,7 +298,7 @@ fn mitre_sections(
         } else {
             Vec::new()
         };
-        let segs = section(face, half, e, &bottom, &skin)?;
+        let segs = section(face, half, e, &bottom, lower, &skin)?;
         sections.push((
             Plane { origin: Vec3::new(p[0], p[1], p[2]), x: Vec3::new(m[0], m[1], m[2]), y: Vec3::new(u[0], u[1], u[2]) },
             Region2 { outer: Loop2 { segs }, holes: Vec::new() },
@@ -455,8 +499,10 @@ struct Skin {
 /// (each part's cut edge `e` from the mitre plane) through it along `bottom` (from the second
 /// part to the first), the gap filled flush with the inner skins. `half` is how far across the
 /// mitre it reaches each side; `skin(a)` the skin `a` from the mitre plane (the first part's for
-/// `a > 0`).
-fn section(face: MitreFace, half: f64, e: f64, bottom: &[[f64; 2]], skin: &dyn Fn(f64) -> Result<Skin>) -> Result<Vec<Seg2>> {
+/// `a > 0`). With `lower`, a convex face's outline goes down [`DIP`] under each toe's skin before
+/// it closes: on the inside of a bend the straight line from the toe to under the seam lies above
+/// the arc's end, and cut into it by a hundredth of a millimetre (0.53 mm along it, SM45).
+fn section(face: MitreFace, half: f64, e: f64, bottom: &[[f64; 2]], lower: bool, skin: &dyn Fn(f64) -> Result<Skin>) -> Result<Vec<Seg2>> {
     let eps = 0.01_f64.min(half / 4.0);
     let (sa, sb) = (skin(e + eps)?.n, skin(-(e + eps))?.n);
     // the corner's offset along both skins: `k` off each (a sharp corner's mitred offset)
@@ -494,7 +540,13 @@ fn section(face: MitreFace, half: f64, e: f64, bottom: &[[f64; 2]], skin: &dyn F
                     let (from, to) = (at(start), at(start + sweep));
                     segs.push(Seg2::Arc { center, radius, start, sweep });
                     let mut pts = vec![to];
+                    if lower {
+                        pts.push(sub2(to, scale2(unit2(pb.n), DIP)));
+                    }
                     pts.extend(under.iter().copied());
+                    if lower {
+                        pts.push(sub2(from, scale2(unit2(pa.n), DIP)));
+                    }
                     pts.push(from);
                     segs.extend(pts.windows(2).map(|w| line(w[0], w[1])));
                 }
