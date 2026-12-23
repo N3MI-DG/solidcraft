@@ -2236,8 +2236,7 @@ fn read_known_document<R: Read + Seek>(
                 for (mi, mesh) in meshes.iter_mut().enumerate() {
                     check_empty_mesh(mesh)?;
                     if let Some(read) = read.next() {
-                        *mesh =
-                            MeshData { name: std::mem::take(&mut mesh.name), fan_diagonals: mesh.fan_diagonals.clone(), color: mesh.color, ..read };
+                        mesh.take_shape(&read);
                         validate_mesh(mesh)?;
                         continue;
                     }
@@ -6461,20 +6460,33 @@ mod tests {
 
     /// A ball whose seam a cut leaves in two pieces, with a drawing that measures `edges` of it.
     fn cut_ball_drawn(edges: &[&str]) -> Document {
-        use solidcraft_doc::drawing::view::{View, ViewKind, ViewPlace};
-        use solidcraft_doc::drawing::{Drawing, Source, dimension};
-        use solidcraft_doc::drawing_view::{ViewDirection, ViewOverrides};
-        use solidcraft_geom::drawing_sheet::{Orientation, PaperSize, Sheet};
         let mut doc = Document::new("Cut ball");
+        cut_ball(&mut doc);
+        let mut model = solidcraft_doc::Model::new();
+        model.evaluate(&doc);
+        let body = model.state().bodies[0].clone();
+        let picks: Vec<_> = edges.iter().map(|name| (body.name.as_str(), body.feature, *name)).collect();
+        draw(&mut doc, &picks);
+        doc
+    }
+
+    /// Adds a ball whose seam a cut leaves in two pieces.
+    fn cut_ball(doc: &mut Document) {
         for feature in [
             json!({"type": "sphere", "center": [0.0, 0.0, 0.0], "radius": "50", "operation": "new_body"}),
             json!({"type": "box", "corner": [20.0, -100.0, -100.0], "length": "50", "width": "200", "height": "200", "operation": "cut"}),
         ] {
             doc.add_feature(serde_json::from_value(feature).unwrap(), None).unwrap();
         }
-        let mut model = solidcraft_doc::Model::new();
-        model.evaluate(&doc);
-        let body = model.state().bodies[0].clone();
+    }
+
+    /// Gives `doc` a drawing that measures `picks`: each the body it is on, the feature that made
+    /// the body, and the edge's name.
+    fn draw(doc: &mut Document, picks: &[(&str, u64, &str)]) {
+        use solidcraft_doc::drawing::view::{View, ViewKind, ViewPlace};
+        use solidcraft_doc::drawing::{Drawing, Source, dimension};
+        use solidcraft_doc::drawing_view::{ViewDirection, ViewOverrides};
+        use solidcraft_geom::drawing_sheet::{Orientation, PaperSize, Sheet};
         let mut ids = solidcraft_doc::ids::IdSource::seeded(5388);
         let a3 = Sheet::standard(PaperSize::A3, Orientation::Landscape);
         let mut d = Drawing::new("Sheets", "en", "Sheet 1", a3, None, &BTreeSet::new(), &mut ids).unwrap();
@@ -6494,10 +6506,10 @@ mod tests {
             rotation: 0.0,
             name: String::new(),
         })]);
-        for name in edges {
+        for (body, origin_feature, name) in picks {
             let edge = solidcraft_doc::model_ref::ModelEdge {
-                body: body.name.clone(),
-                origin_feature: body.feature,
+                body: (*body).into(),
+                origin_feature: *origin_feature,
                 name: (*name).into(),
                 path: Vec::new(),
             };
@@ -6522,7 +6534,6 @@ mod tests {
             })]);
         }
         doc.drawings.push(Arc::new(d));
-        doc
     }
 
     fn dimensioned(doc: &Document) -> Vec<String> {
@@ -6676,6 +6687,61 @@ mod tests {
         let opened = crate::read_design(&package(&saved_before(&doc, &["pole-edge-numbers"]))).unwrap();
         assert_eq!(opened.features[1].edge_names, doc.features[1].edge_names, "{:?}", opened.load_warnings);
         assert_eq!(opened.features[0].kind, doc.features[0].kind);
+    }
+
+    /// An imported mesh is called what its file calls it while the design's names are followed, as
+    /// it is once the design is open: a pick on `Scan` stays, and one on the later body really
+    /// called `Body`, the name a mesh without one gets, is followed on that body. The mesh keeps
+    /// its colour and its fan diagonal, in this build's containers and a newer build's
+    /// (scx PF5388).
+    #[test]
+    fn an_imported_mesh_has_its_own_name_while_its_containers_names_are_followed() {
+        let scan = MeshData {
+            name: "Scan".into(),
+            positions: vec![200.0, 0.0, 0.0, 210.0, 0.0, 0.0, 210.0, 10.0, 0.0, 200.0, 10.0, 0.0].into(),
+            triangles: vec![0, 1, 2, 0, 2, 3].into(),
+            corner_normals: Default::default(),
+            fan_diagonals: vec![0, 2].into(),
+            color: Some([0.25, 0.5, 0.75]),
+        };
+        let mut doc = Document::new("Scan and ball");
+        doc.add_feature(FeatureKind::MeshImport { file: "scan.obj".into(), meshes: vec![scan] }, None).unwrap();
+        cut_ball(&mut doc);
+        doc.features[1].body_names = vec!["Body".into()];
+        let bodies = |doc: &Document| {
+            let mut model = solidcraft_doc::Model::new();
+            model.evaluate(doc);
+            assert!(model.results.iter().all(|r| r.error.is_none()), "{:?}", model.results);
+            model.state().bodies.clone()
+        };
+        let made = bodies(&doc);
+        let owners: Vec<_> = made.iter().map(|b| (b.name.as_str(), b.feature)).collect();
+        assert_eq!(owners, [("Scan", doc.features[0].id), ("Body", doc.features[1].id)]);
+        assert!(doc.features[0].body_names.is_empty(), "the mesh is called what its file calls it");
+        // This build names no edge of a mesh: a numbered name on one is an older design's, and stays.
+        let on_scan = format!("F{0}:face:0|F{0}:face:1~2", doc.features[0].id);
+        let ball = format!("F{}:side", doc.features[1].id);
+        let (scan_id, ball_id) = (doc.features[0].id, doc.features[1].id);
+        draw(&mut doc, &[("Scan", scan_id, &on_scan), ("Body", ball_id, &format!("{ball}~3"))]);
+
+        let before = saved_before(&doc, &["pole-edge-numbers"]);
+        let mut newer = before.clone();
+        let mut file: Value = serde_json::from_slice(&newer["document.json"]).unwrap();
+        file["format_pending"].as_array_mut().unwrap().push(json!("a-later-change"));
+        newer.insert("document.json".into(), serde_json::to_vec(&file).unwrap());
+        for (entries, is_newer) in [(before, false), (newer, true)] {
+            let opened = crate::read_design(&package(&entries)).unwrap();
+            assert_eq!(opened.newer_file.is_some(), is_newer);
+            let again = crate::read_design(&write_design_container(&opened).unwrap()).unwrap();
+            for read in [&opened, &again] {
+                assert_eq!(dimensioned(read), [on_scan.clone(), format!("{ball}~2")], "newer {is_newer}: {:?}", read.load_warnings);
+                assert!(!read.load_warnings.iter().any(|w| w.contains("pick it again")), "{:?}", read.load_warnings);
+                assert_eq!(read.features[0].kind, doc.features[0].kind);
+                let now = bodies(read);
+                assert_eq!(now.iter().map(|b| (b.name.as_str(), b.feature)).collect::<Vec<_>>(), owners);
+                assert_eq!((now[0].body.color(), now[0].body.fan_diagonals()), (Some([0.25, 0.5, 0.75]), Some(&[[0, 2]][..])));
+            }
+        }
     }
 
     #[test]
