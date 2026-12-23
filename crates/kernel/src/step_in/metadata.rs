@@ -72,6 +72,11 @@ impl Properties {
         }
         let mut out = Properties { by_definition: HashMap::new(), warnings: Vec::new() };
         for (property, (name, description, definition)) in defs {
+            // A material property (its name and density, the CAx-IF practice) is the body's
+            // physical material, read by `scx_step::material`, not a text property.
+            if name.trim().eq_ignore_ascii_case("material property") {
+                continue;
+            }
             let Some(representation) = reps.get(&property).copied() else { continue };
             let shown = if name.is_empty() { description.clone() } else { name.clone() };
             let Some(value) = property_value(ex, representation) else {

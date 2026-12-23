@@ -67,9 +67,9 @@ pub struct ImportedBody {
     /// The presentation layer the file puts the body on (`PRESENTATION_LAYER_ASSIGNMENT`), by
     /// its name; `None` when it is on none.
     pub layer: Option<String>,
-    /// The physical material the file states for the body (main's: on its solid's shape aspect,
-    /// else on its part). Not read from the file yet: the port's STEP reader reads no material
-    /// entities (main's `solidcore_step::material`, scx-step has none), so it is `None`.
+    /// The physical material the file states for the body ([`scx_step::material::read`]): on a
+    /// shape aspect of its part that lists the body, else on its part. `None` when the file
+    /// states none, or for a body outside any product.
     pub material: Option<FileMaterial>,
 }
 
@@ -461,6 +461,44 @@ struct Slot {
     m: M4,
 }
 
+/// The physical materials a file states ([`scx_step::material::read`]).
+#[derive(Default)]
+struct Materials {
+    /// Product definition → the part's material.
+    parts: HashMap<u64, FileMaterial>,
+    /// (Product definition, item) → the material a shape aspect of that part states for the item:
+    /// it wins over the part's, where that part holds the item.
+    aspects: HashMap<(u64, u64), FileMaterial>,
+}
+
+impl Materials {
+    fn read(ex: &Exchange) -> Materials {
+        use scx_step::material::Target;
+        let mut out = Materials::default();
+        for s in scx_step::material::read(ex) {
+            let material = FileMaterial { name: s.name, density: s.density };
+            match s.target {
+                Target::Definition(pd) => {
+                    out.parts.entry(pd).or_insert(material);
+                }
+                Target::Items { definition: Some(pd), items } => {
+                    for item in items {
+                        out.aspects.entry((pd, item)).or_insert_with(|| material.clone());
+                    }
+                }
+                Target::Items { definition: None, .. } => {}
+            }
+        }
+        out
+    }
+
+    /// The material of `item` where part `pd` holds it: a solid two parts share comes in with
+    /// each part's own.
+    fn of(&self, pd: u64, item: u64) -> Option<FileMaterial> {
+        self.aspects.get(&(pd, item)).or_else(|| self.parts.get(&pd)).cloned()
+    }
+}
+
 /// [`scx_step::import`] with its bodies built on up to `workers` threads, each body on a context
 /// of its own ([`crate::scx::with_cx`]: the stop and work budget of the work over the caller's
 /// thread), and the watch told as each body is done ("converting", done of total). scx builds
@@ -824,6 +862,7 @@ impl Reading {
             names.reverse();
             names
         };
+        let materials = Materials::read(&self.ex);
         let mut bodies: Vec<ImportedBody> = Vec::new();
         // Where each slot's body went, or why it did not.
         let mut made: Vec<Option<usize>> = Vec::with_capacity(slots.len());
@@ -966,7 +1005,11 @@ impl Reading {
                 hidden: self.invisible.contains(&item),
                 // On the layer that lists it, else the one that lists its representation.
                 layer: self.layers.get(&item).or_else(|| rep_of.get(&item).and_then(|r| self.layers.get(r))).cloned(),
-                material: None,
+                material: slot
+                    .instance
+                    .and_then(|i| products.instances.get(i))
+                    .and_then(|i| products.parts.get(i.part))
+                    .and_then(|p| materials.of(p.definition, item)),
             });
         }
         // Each part's metadata (its product definition's fields and properties), and what
