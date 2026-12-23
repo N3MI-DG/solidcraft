@@ -947,3 +947,11 @@ Each entry says:
 - **Decided:** the port, 2026-12-22, until scx PF4891.
 - **Tests:** kernel `delete_face::tests` (main's three on a later round's corner and a pocket's upright round).
 - **Status:** written on branch `r41-lost-fixes`, not built yet.
+
+### 119. Repair Part mends curve cusps with scx's heal, and counts its edits by comparing the edges
+- **Before (main):** `heal_curve_cusps` cut, split or refitted a curve or a UV trim that turned more sharply than its edge's tolerance, and reported each edit and the gap it measured. SMLib's numbered tests (#13, #14) found the cusps.
+- **Now:** `scx_repair::heal_cusps` does it, at the same place among the repair's steps and kept by the same rule (the check must fail fewer tests, and no kind of test more often). scx doesn't report which edit mended an edge, so the counts come from comparing each edge before and after. The largest gap is the bound each rebuilt trim is certified within (its edge's tolerance), not a measured gap. scx's check names what it finds (a trim's shape, a curve's shape) instead of numbering it.
+- **Why:** no tolerance is raised in either, and the part that comes out is what matters. The bound is at least the true gap.
+- **Decided:** the port, 2026-12-22.
+- **Tests:** kernel `repair::tests::repair_heals_2d_uv_trim_cusp_and_3d_bspline_cusp_without_raising_tolerances` (Test change), `tolerance_heal::tests::curve_cusp_heal_summary_mentions_actions_and_check_counts`.
+- **Status:** written on branch `r41-lost-fixes`, not built yet.
