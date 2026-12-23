@@ -613,10 +613,26 @@ fn face_sides(body: &Body, side: &ToolSide) -> Result<Vec<f64>> {
     Ok(sides)
 }
 
-/// For each point, the face of `body` nearest it, by each face's exact distance
-/// ([`Body::nearest_face`]; the lower face of two equally near).
+/// For each point, the face of `body` nearest it, by each face's exact distance (the lower face
+/// of two equally near). Only the faces whose box is within the reach asked of the point are
+/// measured, so the reach is the point's distance to the far corner of the body's box (past which
+/// no face lies), with room to spare. A fixed reach would leave a far point measured to some faces
+/// only, the nearest of those perhaps not the nearest face.
 fn nearest_faces(body: &Body, at: &[Vec3]) -> Result<Vec<usize>> {
-    at.iter().map(|p| body.nearest_face(*p).map(|(_, f)| f).ok_or_else(|| KernelError::Invalid("no face there".into()))).collect()
+    let no_face = || KernelError::Invalid("no face there".into());
+    let bounds = body.exact_bounds()?;
+    at.iter()
+        .map(|p| {
+            let far = |p: f64, min: f64, max: f64| (p - min).abs().max((max - p).abs());
+            let corner = Vec3::new(far(p.x, bounds.min.x, bounds.max.x), far(p.y, bounds.min.y, bounds.max.y), far(p.z, bounds.min.z, bounds.max.z));
+            let reach = corner.len() + body.size().max(1.0);
+            if !reach.is_finite() {
+                return Err(no_face());
+            }
+            let measured = body.face_distances_near(*p, reach)?;
+            measured.into_iter().min_by(|a, b| a.1.total_cmp(&b.1)).map(|(face, _)| face).ok_or_else(no_face)
+        })
+        .collect()
 }
 
 /// For each face of `split` (`body` cut by `tool`, a tool of one field), whether it lies on the
@@ -1889,6 +1905,26 @@ mod tests {
 
     fn area(b: &Body) -> f64 {
         measure(b).unwrap().area
+    }
+
+    /// A pick far from the sheet still finds the face nearest it. The sheet: the slanted strip
+    /// (0, 0), (1, 0), (11, 10), (10, 10) and, apart from it, the square 4.5…5.5 × −0.5…0.5, on
+    /// XY. The pick p = (R + 8, −(R − 1), 0), R a hundred times the sheet's size: the square is
+    /// nearer (its corner (5.5, −0.5) at squared distance 2R² + 2R + 8.5, the strip's nearest
+    /// point (5, 4) at 2R² + 10R + 13), but only the strip's box lies within R of p along x
+    /// (8 past the box's side x = 11 against 2.5 past the square's x = 5.5): measured within R,
+    /// only the strip would be measured, and taken as nearest.
+    #[test]
+    fn a_far_pick_finds_the_face_nearest_it() {
+        let outer = Loop2::polygon(&[Vec2::new(0.0, 0.0), Vec2::new(1.0, 0.0), Vec2::new(11.0, 10.0), Vec2::new(10.0, 10.0)]);
+        let strip = patch_region(&Plane::XY, &Region2 { outer, holes: vec![] }).unwrap();
+        let square = rect(&Plane::XY, 4.5, -0.5, 5.5, 0.5);
+        let both = stitch(&[&strip, &square], 0.0).unwrap();
+        assert_eq!(both.face_count(), 2);
+        let near = both.face_at(Vec3::new(5.0, 0.0, 0.0), 1e-6).unwrap();
+        let r = both.size().max(1.0) * 100.0;
+        let p = Vec3::new(r + 8.0, -(r - 1.0), 0.0);
+        assert_eq!(nearest_faces(&both, &[p]).unwrap(), vec![near]);
     }
 
     /// A trim that drops a piece keeps none of the lines its split cut along (they are the trim's
