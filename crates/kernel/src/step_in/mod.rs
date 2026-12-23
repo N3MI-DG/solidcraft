@@ -13,7 +13,7 @@ mod metadata;
 #[cfg(test)]
 use metadata::writer_label;
 pub mod p21;
-mod part;
+pub(crate) mod part;
 pub mod records;
 mod store;
 

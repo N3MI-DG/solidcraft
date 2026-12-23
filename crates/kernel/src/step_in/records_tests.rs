@@ -220,6 +220,7 @@ fn whole_solids_are_not_taken_for_open_bodies() {
         records.bodies.push(copy);
         records.tree[0].bodies = vec![0, 1];
         let read = records_import(&records).unwrap();
+        assert!(records.bodies.iter().all(|b| !b.is_open()), "{name}");
         assert_eq!(made.bodies[0].body.material_region_count(), if *name == "two lumps" { 2 } else { 1 }, "{name}");
         assert!(made.bodies[0].closed && read.bodies.len() == 2 && read.bodies.iter().all(|b| b.closed), "{name}: {:?}", read.warnings);
         assert_eq!((made.report.solids, read.report.solids, read.report.parts), (1, 1, 1), "{name}: a part placed twice is one solid");

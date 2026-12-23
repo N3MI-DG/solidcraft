@@ -17,7 +17,7 @@ pub struct RegionRead {
     pub record: String,
     /// Each of its faces' index in the model's faces, in the body's face order.
     pub face_origin: Vec<u64>,
-    /// Built as a sheet (no closed shell) rather than a solid.
+    /// Built as a sheet (no closed shell) or with an edge open on one side, so no solid.
     pub sheet: bool,
     /// The faces refused, each `face <id>: <cause>`, in the shells' order: the region came in
     /// without them.
@@ -59,7 +59,9 @@ pub fn read(model: &x::Model) -> Result<Vec<BodyRead>, String> {
                         Ok(RegionRead {
                             record,
                             face_origin,
-                            sheet: matches!(loaded.kind, scx_step::SolidOrSheet::Sheet),
+                            // A solid that lost faces can still hold a closed region beside its
+                            // open ones: no solid either.
+                            sheet: matches!(loaded.kind, scx_step::SolidOrSheet::Sheet) || !crate::step_in::part::closed(&loaded.body),
                             refused: region.refused.iter().map(|r| format!("face {}: {}", r.face, r.cause)).collect(),
                         })
                     })

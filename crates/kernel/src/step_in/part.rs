@@ -59,7 +59,7 @@ pub(super) fn origins(brep: &scx_brep::Brep, made: impl IntoIterator<Item = (Fac
 }
 
 /// Whether every edge of `brep` is used by two faces: a closed body.
-pub(super) fn closed(brep: &scx_brep::Brep) -> bool {
+pub(crate) fn closed(brep: &scx_brep::Brep) -> bool {
     brep.faces().next().is_some() && scx_stitch::open_edges(brep).is_empty()
 }
 

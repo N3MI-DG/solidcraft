@@ -216,6 +216,15 @@ pub struct RecordBody {
     pub sheet: bool,
 }
 
+impl RecordBody {
+    /// Whether its record is said to be no solid ([`RecordBody::sheet`]): the body made of it is
+    /// then a surface body, with no volume. A copy ([`RecordBody::copy_of`]) or a mesh has no
+    /// record to ask.
+    pub fn is_open(&self) -> bool {
+        self.sheet && (self.scx.is_some() || self.brep.is_some())
+    }
+}
+
 /// A mesh body's triangles: vertex positions (millimetres, in the body's own coordinates) and
 /// triangles of zero-based vertex indices, in the file's winding.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

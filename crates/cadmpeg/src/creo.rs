@@ -155,9 +155,12 @@ pub(crate) fn say_first(imported: &mut crate::Imported, file: &str, assembly: bo
         });
     }
     for (item, body) in (1u64..).zip(&records.bodies) {
-        let Some(brep) = body.brep.as_ref().filter(|_| body.is_open()) else { continue };
+        if !body.is_open() {
+            continue;
+        }
         let name = Some(body.name.as_str()).filter(|n| !n.is_empty()).or(body.path.last().map(String::as_str)).unwrap_or("a part");
-        let faces = brep.faces.len();
+        // The file's face of each of the record's faces: one a face.
+        let faces = body.face_origin.len();
         let detail = format!(
             "{name}: came in as an open surface with {faces} face{}, not a solid; faces of the part may be missing",
             if faces == 1 { "" } else { "s" }
