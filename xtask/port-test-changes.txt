@@ -104,6 +104,9 @@ crates/engine/src/cmd/sketch_project_tests.rs::offset_curve_from_an_imported_ell
 crates/engine/src/cmd/sketch_project_tests.rs::project_to_surface_lands_a_fitted_spline_across_a_sphere unknown main evaluates the piece through solidcore's record curve (record_curve, CurveEval::point)
 crates/engine/src/cmd/sketch_project_tests.rs::projected_curve_pieces_keep_no_joint_they_run_through_smoothly unknown a curve projected onto a sphere has no closed form, so both kernels fit it, and the fit's kind is not a...
 crates/engine/src/cmd/surface.rs::a_certified_spline_shell_saved_by_0_69_0_opens_the_same unknown main also reads from the record that an offset wall is stored by its definition; the port has no record
+crates/engine/src/cmd/surface.rs::extend_at_the_middle_only_says_why_the_offset_is_too_far unknown scx's reason is the true one (ruling 2026-12-23): 20 mm towards a centre 10 mm away folds over itself
+crates/engine/src/cmd/surface.rs::extend_both_sloping_tops_of_two_whole_box_flat_walls D124 each top moves exactly the 5 typed, so the walls end at different heights and the crease has a step
+crates/engine/src/cmd/surface.rs::extend_refuses_a_face_that_must_move_on_with_a_second_pick D124 no edge moves on past the 5 typed, so nothing refuses; areas and step derived
 crates/engine/src/kernel_case_tests.rs::wall PF5383 the refused fillet was the two top edges of a 30 x 2 x 10 wall at R1.5, which rule B builds as the two...
 crates/engine/src/plugin/tests.rs::nested_plugin_edits_save_their_current_token_without_retagging_at_acceptance D10 a save here stamps the design with scx's route (owner ruling 2026-12-09
 crates/engine/src/schema/features_tests.rs::fillet_replies_match_its_output_schema D39 r 15 on the plate's edge builds under rule B, so it applies no reduced radius
@@ -126,6 +129,7 @@ crates/engine/src/tests/blend_fit.rs::crease_round_too_large_for_a_narrow_round_
 crates/engine/src/tests/blend_fit.rs::crease_round_too_large_for_a_narrow_round_rolls_onto_the_side_wall D39+PF3745 0.5 was refused naming a fit between 0.38 and 0.4, as the pin refuses it (its rail leaves the strip)
 crates/engine/src/tests/blend_fit.rs::oversized_fillet_reports_the_fit_size_that_applies_cleanly D39 the two oversized fillets were the 14 x 6 x 10 bar's four uprights at 3.5 (fit 3) and the 80 x 15 x 20...
 crates/engine/src/tests/blend_fit.rs::shallow_circle_boss_round_above_its_height_is_the_edge_contact_round D39+PF4599 0.6 was refused naming 0.29 mm, as the pin refuses it
+crates/engine/src/tests/fillet_inside_out_saved.rs::a_fillet_0_69_0_turned_inside_out_is_refused_when_its_design_is_opened unknown scx's reason is the true one (ruling 2026-12-23): the body is turned inside out
 crates/engine/src/tests/nudge_slivers.rs::rounds_that_overlap_are_still_refused D39 the rounds were the slab's two long top edges at 2, over half its 3.5 mm thickness, which rule B now...
 crates/engine/src/tests/robustness.rs::rounds_wider_than_half_the_wall_meet_in_a_mitre_and_never_open_the_surface D39 radius 1 was refused, as the pin refuses it
 crates/engine/src/thread_tests.rs::a_modelled_thread_keeps_each_flank_as_one_face D58 the saved pick is a point of the exact flank (the face's spot projected onto it, as a named face's point...
@@ -226,6 +230,7 @@ crates/kernel/src/issue_32240_tests.rs::a_rim_cut_by_a_ball_blends_past_the_poin
 crates/kernel/src/issue_32240_tests.rs::blended D99+PF5783 a chamfer's foot on a ball was the chord d, not d round the ball
 crates/kernel/src/loft_rails_tests.rs::sections_alike_within_a_millionth_share_their_knots_and_build PF4876 the outcome, not the count of knot lines (an internal of how the joint is held)
 crates/kernel/src/mesh_memo_tests.rs::cylinder_face_reaches_the_peak_of_a_traced_rim unknown the edge's curve is read from scx, not from a record
+crates/kernel/src/mesh_memo_tests.rs::face_list_keeps_the_exterior_faces_of_a_partitioned_solid unknown scx counts a shell for each region's side (ruling 2026-12-23, row 14)
 crates/kernel/src/modify_history_tests.rs::a_closed_shell_of_crossing_bosses_says_their_insets_part D53+PF4420 this read TopologyChanges, scx's general refusal
 crates/kernel/src/modify_history_tests.rs::a_fold_names_its_room_as_the_largest_wall_and_tries_no_thinner_wall PF5384+PF5742 this test (PF5384) expected no largest wall for a fold and the hint to try thinner walls under its limit
 crates/kernel/src/modify_history_tests.rs::a_shell_of_an_l_past_half_its_legs_width_names_the_room PF6299 scx certifies the room it refused as NoSolid before

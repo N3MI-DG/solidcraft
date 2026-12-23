@@ -10,6 +10,9 @@ fn refusal(s: &Session, name: &str) -> Option<String> {
 /// made it without a word, and the body it saved is turned inside out: it has no positive volume, so
 /// it can't be measured.
 ///
+/// Test change (c28, scx's ruling): the measure says why in scx's true reason, that the body is turned
+/// inside out; main's words were "nonpositive mass or volume".
+///
 /// The design opens as saved, the note says Block came out differently, and Undo shows the plain block,
 /// `40 * 30 * 20` with 6 faces, and the fillet refused as too large.
 #[test]
@@ -20,7 +23,7 @@ fn a_fillet_0_69_0_turned_inside_out_is_refused_when_its_design_is_opened() {
     let inside_out = |s: &mut Session, when: &str| {
         let m = run(s, "inspect.measure", json!({}));
         let why = m["bodies"][0]["error"].as_str().unwrap_or_default();
-        assert!(m["bodies"][0]["name"] == "Block" && why.contains("nonpositive mass or volume"), "{when}: {m}");
+        assert!(m["bodies"][0]["name"] == "Block" && why.contains("the body is turned inside out"), "{when}: {m}");
     };
     inside_out(&mut s, "shown as saved");
     let said = s.settle_recheck(true).join(" ");

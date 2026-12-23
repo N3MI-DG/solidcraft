@@ -931,3 +931,10 @@ Each entry says:
 - **Why:** the shape is what the user made. Its history only helps later features find faces, and place does that too.
 - **Decided:** coordinator, 2026-12-23 (APP-38).
 - **Tests:** kernel `native::saved_before_scx_tests`; doc `model_cache::unread::tests`; engine `cmd::unread_saved_tests`.
+
+### 124. Extending edges that meet at a crease moves each by exactly the distance typed (scx's ruling D108)
+- **Before (main):** where two picked edges of flat walls met at a crease and their tops did not rise alike, the lower wall was moved on, past the distance typed, until the two met in one corner. Where that wall had another picked edge, the whole extension was refused, as that edge would have moved on too.
+- **Now:** every picked edge moves exactly the distance typed. The walls share the crease up to the lower top; from there the higher wall's side is a free edge, so the sheet has a small step at the crease. A second pick on either wall changes nothing in this, and is no longer a reason to refuse.
+- **Why:** the user typed a distance for each edge. Moving one of them farther without a word is not what was asked.
+- **Decided:** scx, 2026-12-23 (its D108; this list's own entry 108 is another matter).
+- **Tests:** engine `surface::tests::extend_both_sloping_tops_of_two_whole_box_flat_walls` (100 + 100√1.09 and 120 + 100√1.04, the shared edge up to 8 + 5√1.04) and `extend_refuses_a_face_that_must_move_on_with_a_second_pick` (137.5 + 125√1.04 with the far end picked too).

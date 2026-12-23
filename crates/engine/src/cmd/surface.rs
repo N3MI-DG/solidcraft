@@ -7155,14 +7155,18 @@ mod tests {
     /// (0, 0, 8) down to (0, 20, 2); wall B on y = 0, from (0, 0) to (20, 0) along x, its top from
     /// (0, 0, 8) down to (20, 0, 4). Stitched along the edge from the origin to (0, 0, 8), both
     /// tops extended 5 together. Neither top is a whole side of its plane's box, so each grows its
-    /// trim, and the corner is solved: alone A would carry the shared edge up to 8 + 5√1.09 and B
-    /// to 8 + 5√1.04, so A moves 5 and B moves on to meet it at (0, 0, 8 + 5√1.09), the sheet's
-    /// highest point. Each wall's area grows by its width times that rise: A from 100 (160 − 60)
-    /// to 100 + 100√1.09, B from 120 (160 − 40) to 120 + 100√1.09. One sheet of two faces, in
-    /// every mode.
+    /// trim. Each top moves exactly the 5 typed: A, falling 0.3 a unit, rises by 5√1.09 along
+    /// z, and B, falling 0.2, by 5√1.04. Each wall's area grows by its width times its own rise:
+    /// A from 100 (160 − 60) to 100 + 100√1.09, B from 120 (160 − 40) to 120 + 100√1.04. The walls
+    /// share the crease up to the lower of the two, (0, 0, 8 + 5√1.04); from there to
+    /// (0, 0, 8 + 5√1.09), the sheet's highest point, A's side is a free edge. One sheet of two
+    /// faces, in every mode.
+    ///
+    /// Test change (c28, decision 124): main moves B on, past the 5 typed, to meet A at
+    /// 8 + 5√1.09, so its B was 120 + 100√1.09.
     #[test]
     fn extend_both_sloping_tops_of_two_whole_box_flat_walls() {
-        let rise = 5.0 * 1.09f64.sqrt();
+        let (rise_a, rise_b) = (5.0 * 1.09f64.sqrt(), 5.0 * 1.04f64.sqrt());
         let areas = |s: &Session| -> Vec<f64> {
             let st = s.world_state().unwrap();
             let b = &st.body("WallA").unwrap().body;
@@ -7186,11 +7190,12 @@ mod tests {
             run(&mut s, "surface.extend", json!({"body": "WallA", "edges": [[0, 10, 5], [10, 0, 6]], "distance": 5, "mode": mode}));
             assert_eq!(s.world_state().unwrap().body("WallA").unwrap().body.face_count(), 2, "{mode}");
             let got = areas(&s);
-            for want in [100.0 + 20.0 * rise, 120.0 + 20.0 * rise] {
+            for want in [100.0 + 20.0 * rise_a, 120.0 + 20.0 * rise_b] {
                 assert!(has(&got, want), "{mode}: no face of {want} in {got:?}");
             }
             let top = bbox(&s, "WallA").max.z;
-            assert!((top - (8.0 + rise)).abs() < 1e-6, "{mode}: the corner at {top}, not {}", 8.0 + rise);
+            assert!((top - (8.0 + rise_a)).abs() < 1e-6, "{mode}: the top at {top}, not {}", 8.0 + rise_a);
+            crease_steps(&s, 8.0 + rise_b, 8.0 + rise_a, mode);
         }
     }
 
@@ -7228,20 +7233,46 @@ mod tests {
     }
 
     /// The sloping walls of [`extend_both_sloping_tops_of_two_whole_box_flat_walls`] with B's far
-    /// end (x = 20, from z = 0 to 4) picked too: B is the face that must move on to meet A's
-    /// corner, 5 sqrt(1.09 / 1.04), and it grows once past both its edges, so its far end would
-    /// move on with it: refused with the reason, the design as it was.
+    /// end (x = 20, from z = 0 to 4) picked too. Each of the three edges moves exactly 5: A's area
+    /// is 100 + 100√1.09 as there; B runs to x = 25 under its top z = 8 + 5√1.04 − 0.2 x, so its
+    /// area is 25 (8 + 5√1.04) − 0.1 · 25² = 137.5 + 125√1.04. The crease has the same step.
+    ///
+    /// Test change (c28, decision 124): it was refused, as main has B's top move on past the 5
+    /// typed to meet A's, and its far end would move on with it ("another picked edge would have to
+    /// move on"). No edge moves on now. (The test's name is main's.)
     #[test]
     fn extend_refuses_a_face_that_must_move_on_with_a_second_pick() {
         let mut s = Session::default();
         two_walls(&mut s, [[20.0, 2.0], [0.0, 8.0]], [[20.0, -4.0], [0.0, -8.0]]);
-        let before = s.doc.features.len();
-        let e = s
-            .execute("surface.extend", &json!({"body": "WallA", "edges": [[0, 10, 5], [10, 0, 6], [20, 0, 2]], "distance": 5}))
-            .unwrap_err()
-            .to_string();
-        assert!(e.contains("can't meet at their corner") && e.contains("another picked edge would have to move on"), "{e}");
-        assert_eq!(s.doc.features.len(), before);
+        run(&mut s, "surface.extend", json!({"body": "WallA", "edges": [[0, 10, 5], [10, 0, 6], [20, 0, 2]], "distance": 5}));
+        let (rise_a, rise_b) = (5.0 * 1.09f64.sqrt(), 5.0 * 1.04f64.sqrt());
+        let st = s.world_state().unwrap();
+        let body = &st.body("WallA").unwrap().body;
+        let mut areas: Vec<f64> = (0..body.face_count()).map(|f| crate::cmd::measure_exact::face_area(body, f).unwrap()).collect();
+        areas.sort_by(f64::total_cmp);
+        let want = [100.0 + 20.0 * rise_a, 137.5 + 25.0 * rise_b];
+        assert!(areas.len() == 2 && areas.iter().zip(want).all(|(a, w)| (a - w).abs() < w * 1e-6), "{areas:?}, not {want:?}");
+        crease_steps(&s, 8.0 + rise_b, 8.0 + rise_a, "with the far end");
+    }
+
+    /// The walls of WallA share one edge, on the z axis from the origin to z = `shared`, and one
+    /// free edge carries on from there to z = `top`.
+    fn crease_steps(s: &Session, shared: f64, top: f64, what: &str) {
+        let st = s.world_state().unwrap();
+        let body = &st.body("WallA").unwrap().body;
+        let topo = body.topology();
+        // (how many faces use it, its lower end, its upper end) of each edge on the z axis
+        let mut on_axis: Vec<(usize, f64, f64)> = (0..topo.edge_count())
+            .filter_map(|e| {
+                let ends: Vec<_> = topo.edge_vertices(e)?.iter().map(|&v| body.vertex_point(v as usize).unwrap()).collect();
+                let on = ends.iter().all(|p| p.x.abs() < 1e-6 && p.y.abs() < 1e-6);
+                on.then(|| (topo.edge_uses(e).unwrap().count(), ends[0].z.min(ends[1].z), ends[0].z.max(ends[1].z)))
+            })
+            .collect();
+        on_axis.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let want = [(2, 0.0, shared), (1, shared, top)];
+        let same = |(a, b): (&(usize, f64, f64), &(usize, f64, f64))| a.0 == b.0 && (a.1 - b.1).abs() < 1e-6 && (a.2 - b.2).abs() < 1e-6;
+        assert!(on_axis.len() == 2 && on_axis.iter().zip(&want).all(same), "{what}: the crease's edges {on_axis:?}, not {want:?}");
     }
 
     /// Wall A patched on YZ and wall B on XZ from sketches (0, 0) (20, 0) and their tops `a`, `b`
@@ -7357,6 +7388,10 @@ mod tests {
     /// box"); #32982 typed that refusal as too far, and the warning said only "the edge's offset
     /// across the surface does not reach that far". The reason names no distance, so the
     /// warning names none it builds all along to.
+    ///
+    /// Test change (c28, scx's ruling): the true reason. The edge's radius of curvature is 10 and
+    /// the offset runs 20 towards its centre, so past 10 it folds over itself; main's words were
+    /// "leaves the surface".
     #[test]
     fn extend_at_the_middle_only_says_why_the_offset_is_too_far() {
         let mut s = Session::default();
@@ -7376,7 +7411,7 @@ mod tests {
         assert_eq!(
             reply["warning"].as_str(),
             Some(
-                "the edge at [17.071, 22.929, 5] is extended 20 mm at its middle only (the moved edge's offset leaves the surface): the surface can't be extended 20 mm all along that edge"
+                "the edge at [17.071, 22.929, 5] is extended 20 mm at its middle only (the moved edge's offset folds over itself, past its radius of curvature on the surface): the surface can't be extended 20 mm all along that edge"
             ),
             "{reply}"
         );

@@ -391,6 +391,7 @@ crates/geom/src/grid.rs:Grid::map seeded 2026-12-18 (c13)
 crates/geom/src/grid.rs:Grid::row seeded 2026-12-18 (c13)
 crates/geom/src/grid.rs:Grid::transposed seeded 2026-12-18 (c13)
 crates/geom/src/grid.rs:Grid::try_map seeded 2026-12-18 (c13)
+crates/geom/src/helix_mesh.rs:sweep_helix_mesh app-only, no scx row: #33042 is app-only (scx ruling, 2026-12-23): a facet screw sweep for mesh bodies
 crates/geom/src/ids.rs:ID_CHARS seeded 2026-12-18 (c13)
 crates/geom/src/ids.rs:decode seeded 2026-12-18 (c13)
 crates/geom/src/ids.rs:deserialize seeded 2026-12-18 (c13)
@@ -430,6 +431,8 @@ crates/geom/src/mesh.rs:Aabb3::center seeded 2026-12-18 (c13)
 crates/geom/src/mesh.rs:Aabb3::contains seeded 2026-12-18 (c13)
 crates/geom/src/mesh.rs:Aabb3::diagonal seeded 2026-12-18 (c13)
 crates/geom/src/mesh.rs:Aabb3::distance_to seeded 2026-12-18 (c13)
+crates/geom/src/mesh.rs:Aabb3::distance_to_box scx has no equivalent: PF7491
+crates/geom/src/mesh.rs:Aabb3::half_space_side scx has no equivalent: PF7491
 crates/geom/src/mesh.rs:Aabb3::image_bounds seeded 2026-12-18 (c13)
 crates/geom/src/mesh.rs:Aabb3::inflated seeded 2026-12-18 (c13)
 crates/geom/src/mesh.rs:Aabb3::intersection seeded 2026-12-18 (c13)
@@ -611,6 +614,12 @@ crates/geom/src/revision.rs:RevisionRow::field seeded 2026-12-18 (c13)
 crates/geom/src/revision.rs:Tag seeded 2026-12-18 (c13)
 crates/geom/src/revision.rs:TagText seeded 2026-12-18 (c13)
 crates/geom/src/revision.rs:table seeded 2026-12-18 (c13)
+crates/geom/src/ring.rs:RING_LENGTH_SAMPLES scx has no equivalent: PF7491
+crates/geom/src/ring.rs:RING_SNAP_SHARE scx has no equivalent: PF7491
+crates/geom/src/ring.rs:RingEdge scx has no equivalent: PF7491
+crates/geom/src/ring.rs:RingEdge::domain scx has no equivalent: PF7491
+crates/geom/src/ring.rs:RingPiece scx has no equivalent: PF7491
+crates/geom/src/ring.rs:ring_sides scx has no equivalent: PF7491
 crates/geom/src/section.rs:CurveAccuracy seeded 2026-12-18 (c13)
 crates/geom/src/section.rs:CurveUse seeded 2026-12-18 (c13)
 crates/geom/src/section.rs:Invalid seeded 2026-12-18 (c13)
@@ -649,6 +658,7 @@ crates/geom/src/spline_space.rs:Space::polynomial seeded 2026-12-18 (c13)
 crates/geom/src/spline_space.rs:Space::refined seeded 2026-12-18 (c13)
 crates/geom/src/spline_space.rs:Space::with_breaks seeded 2026-12-18 (c13)
 crates/geom/src/spline_space.rs:embed seeded 2026-12-18 (c13)
+crates/geom/src/spline_space.rs:embedding scx has no equivalent: PF7491
 crates/geom/src/stderr.rs:note seeded 2026-12-18 (c13)
 crates/geom/src/step_text.rs:file_name_timestamp seeded 2026-12-18 (c13)
 crates/geom/src/step_text.rs:normalize_header_timestamps seeded 2026-12-18 (c13)
@@ -919,6 +929,8 @@ crates/math/src/ellipse_distance.rs:closest seeded 2026-12-18 (c13)
 crates/math/src/ellipse_distance.rs:closest_over seeded 2026-12-18 (c13)
 crates/math/src/exact.rs:diff_products_sign seeded 2026-12-18 (c13)
 crates/math/src/exact.rs:significand_exponent seeded 2026-12-18 (c13)
+crates/math/src/extrude.rs:WallSection app-only, no scx row: #36499 is app-only (scx ruling, 2026-12-23): the plane an extruded wall's sides are drafted about
+crates/math/src/extrude.rs:WallSection::draft_plane app-only, no scx row: #36499 is app-only (scx ruling, 2026-12-23): the plane an extruded wall's sides are drafted about
 crates/math/src/frame.rs:ZFrameRefused scx has no equivalent: PF6092
 crates/math/src/frame.rs:z_frame scx has no equivalent: PF6092
 crates/math/src/interval.rs:Interval seeded 2026-12-18 (c13)
@@ -959,6 +971,20 @@ crates/math/src/interval.rs:next_up seeded 2026-12-18 (c13)
 crates/math/src/interval.rs:ray_bounds seeded 2026-12-18 (c13)
 crates/math/src/interval.rs:round_down seeded 2026-12-18 (c13)
 crates/math/src/interval.rs:round_up seeded 2026-12-18 (c13)
+crates/math/src/label_place.rs:arrowhead_sides app-only, no scx row: #29997 is app-only (scx ruling, 2026-12-23): where a label goes among drawn things
+crates/math/src/label_place.rs:direction app-only, no scx row: #29997 is app-only (scx ruling, 2026-12-23): where a label goes among drawn things
+crates/math/src/label_place.rs:from_frame app-only, no scx row: #29997 is app-only (scx ruling, 2026-12-23): where a label goes among drawn things
+crates/math/src/label_place.rs:in_row app-only, no scx row: #29997 is app-only (scx ruling, 2026-12-23): where a label goes among drawn things
+crates/math/src/label_place.rs:in_sector_middle app-only, no scx row: #29997 is app-only (scx ruling, 2026-12-23): where a label goes among drawn things
+crates/math/src/label_place.rs:on_end_side app-only, no scx row: #29997 is app-only (scx ruling, 2026-12-23): where a label goes among drawn things
+crates/math/src/label_place.rs:polar app-only, no scx row: #29997 is app-only (scx ruling, 2026-12-23): where a label goes among drawn things
+crates/math/src/label_place.rs:polyline_length app-only, no scx row: #29997 is app-only (scx ruling, 2026-12-23): where a label goes among drawn things
+crates/math/src/label_place.rs:same_side_of_line app-only, no scx row: #29997 is app-only (scx ruling, 2026-12-23): where a label goes among drawn things
+crates/math/src/label_place.rs:segment_meets_box app-only, no scx row: #29997 is app-only (scx ruling, 2026-12-23): where a label goes among drawn things
+crates/math/src/label_place.rs:segment_meets_box_xy app-only, no scx row: #29997 is app-only (scx ruling, 2026-12-23): where a label goes among drawn things
+crates/math/src/label_place.rs:segments_meet app-only, no scx row: #29997 is app-only (scx ruling, 2026-12-23): where a label goes among drawn things
+crates/math/src/label_place.rs:span_along app-only, no scx row: #29997 is app-only (scx ruling, 2026-12-23): where a label goes among drawn things
+crates/math/src/label_place.rs:within_radius app-only, no scx row: #29997 is app-only (scx ruling, 2026-12-23): where a label goes among drawn things
 crates/math/src/lib.rs:EPS seeded 2026-12-18 (c13)
 crates/math/src/lib.rs:Refused seeded 2026-12-18 (c13)
 crates/math/src/lib.rs:prelude seeded 2026-12-18 (c13)
@@ -991,6 +1017,9 @@ crates/math/src/loop_lines.rs:straight_runs seeded 2026-12-18 (c13)
 crates/math/src/mass.rs:MeshMassProperties seeded 2026-12-18 (c13)
 crates/math/src/mass.rs:closed_mesh_mass_properties seeded 2026-12-18 (c13)
 crates/math/src/mass.rs:closed_surface_volume seeded 2026-12-18 (c13)
+crates/math/src/mass.rs:faceted_area_properties scx has no equivalent: PF7491
+crates/math/src/offset_ends.rs:BISECTIONS scx has no equivalent: PF7491
+crates/math/src/offset_ends.rs:cut_back_free_ends scx has no equivalent: PF7491
 crates/math/src/path.rs:DashPhase seeded 2026-12-18 (c13)
 crates/math/src/path.rs:DashPhase::advance seeded 2026-12-18 (c13)
 crates/math/src/path.rs:DashPhase::end seeded 2026-12-18 (c13)
@@ -1102,6 +1131,7 @@ crates/math/src/sketch.rs:line_direction seeded 2026-12-18 (c13)
 crates/math/src/sketch.rs:line_meets_circle seeded 2026-12-18 (c13)
 crates/math/src/sketch.rs:loop_ends_onto_line seeded 2026-12-18 (c13)
 crates/math/src/sketch.rs:plane_dir_to_world seeded 2026-12-18 (c13)
+crates/math/src/sketch.rs:plane_frame_facing app-only, no scx row: #36154 is app-only (scx ruling, 2026-12-23): the plane a 3D sketch click lands on
 crates/math/src/sketch.rs:plane_new seeded 2026-12-18 (c13)
 crates/math/src/sketch.rs:plane_normal seeded 2026-12-18 (c13)
 crates/math/src/sketch.rs:plane_to_world seeded 2026-12-18 (c13)
@@ -1119,6 +1149,7 @@ crates/math/src/sketch.rs:seg_reversed seeded 2026-12-18 (c13)
 crates/math/src/sketch.rs:seg_start seeded 2026-12-18 (c13)
 crates/math/src/sketch.rs:seg_start_tangent seeded 2026-12-18 (c13)
 crates/math/src/sketch.rs:seg_with_end_at seeded 2026-12-18 (c13)
+crates/math/src/sketch.rs:segs_may_meet app-only, no scx row: #34245 is app-only (scx ruling, 2026-12-23): a quick test before curves are intersected
 crates/math/src/sketch.rs:segs_reach seeded 2026-12-18 (c13)
 crates/math/src/sketch.rs:slid_along seeded 2026-12-18 (c13)
 crates/math/src/sketch.rs:width_across seeded 2026-12-18 (c13)
@@ -1132,10 +1163,12 @@ crates/math/src/symmetry.rs:MirrorPlane::project seeded 2026-12-18 (c13)
 crates/math/src/symmetry.rs:MirrorPlane::reflect seeded 2026-12-18 (c13)
 crates/math/src/symmetry.rs:MirrorPlane::reflect_vector seeded 2026-12-18 (c13)
 crates/math/src/symmetry.rs:MirrorPlane::through seeded 2026-12-18 (c13)
+crates/math/src/tangent_chain.rs:AtBranch scx has no equivalent: PF7491
 crates/math/src/tangent_chain.rs:Branches seeded 2026-12-18 (c13)
 crates/math/src/tangent_chain.rs:CurveEnds seeded 2026-12-18 (c13)
 crates/math/src/tangent_chain.rs:PointDir seeded 2026-12-18 (c13)
 crates/math/src/tangent_chain.rs:tangent_chain_order seeded 2026-12-18 (c13)
+crates/math/src/tangent_chain.rs:tangent_chain_order_with scx has no equivalent: PF7491
 crates/math/src/torus_view.rs:NoTubeCircle seeded 2026-12-18 (c13)
 crates/math/src/torus_view.rs:circle_point seeded 2026-12-18 (c13)
 crates/math/src/torus_view.rs:same_torus seeded 2026-12-18 (c13)
@@ -1158,8 +1191,11 @@ crates/math/src/vec.rs:off_unrolled_chord seeded 2026-12-18 (c13)
 crates/math/src/vec.rs:polyline_outside_rect seeded 2026-12-18 (c13)
 crates/math/src/vec.rs:reach_from_middle seeded 2026-12-18 (c13)
 crates/math/src/vec.rs:reading_way seeded 2026-12-18 (c13)
+crates/math/src/vec.rs:run_along app-only, no scx row: #33758 is app-only (scx ruling, 2026-12-23): a drawing's direction tests
+crates/math/src/vec.rs:side_on app-only, no scx row: #33758 is app-only (scx ruling, 2026-12-23): a drawing's direction tests
 crates/math/src/vec.rs:span_along seeded 2026-12-18 (c13)
 crates/math/src/vec.rs:span_through seeded 2026-12-18 (c13)
+crates/math/src/vec.rs:toward app-only, no scx row: #33758 is app-only (scx ruling, 2026-12-23): a drawing's direction tests
 crates/math/src/vector.rs:EFF_ZERO_SQ seeded 2026-12-18 (c13)
 crates/math/src/vector.rs:OrthoRefused seeded 2026-12-18 (c13)
 crates/math/src/vector.rs:Reach seeded 2026-12-18 (c13)
@@ -1192,7 +1228,10 @@ crates/math/src/vector.rs:unit_or_z seeded 2026-12-18 (c13)
 crates/math/src/vector.rs:unit_ortho_vectors seeded 2026-12-18 (c13)
 crates/math/src/vector.rs:with_sense_of seeded 2026-12-18 (c13)
 crates/math/src/view_orientation.rs:AlignmentRefused seeded 2026-12-18 (c13)
+crates/math/src/view_orientation.rs:EyeAngles app-only, no scx row: #33683 is app-only (scx ruling, 2026-12-23): a camera's angles from its eye and target
+crates/math/src/view_orientation.rs:EyeRefusal app-only, no scx row: #33683 is app-only (scx ruling, 2026-12-23): a camera's angles from its eye and target
 crates/math/src/view_orientation.rs:aligned_rotation seeded 2026-12-18 (c13)
+crates/math/src/view_orientation.rs:eye_angles app-only, no scx row: #33683 is app-only (scx ruling, 2026-12-23): a camera's angles from its eye and target
 crates/math/src/view_orientation.rs:in_plane_degrees seeded 2026-12-18 (c13)
 crates/math/src/view_orientation.rs:longest_straight seeded 2026-12-18 (c13)
 crates/math/src/view_orientation.rs:paper_sight seeded 2026-12-18 (c13)

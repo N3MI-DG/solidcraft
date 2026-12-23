@@ -3687,7 +3687,11 @@ impl Body {
     pub fn face_plane_normal(&self, face: usize) -> Result<Option<solidcraft_kernel_api::UnitNormal>> {
         let body = self.scx()?;
         let (mut budget, stop) = work();
-        let n = scx_bodyq::face_plane_normal(body, self.face_id(face)?, &mut budget, &stop).map_err(|e| bodyq_error("flat face normal", e))?;
+        let n = match scx_bodyq::face_plane_normal(body, self.face_id(face)?, &mut budget, &stop) {
+            // Solid on both sides (a partition): neither way is out of the material.
+            Err(scx_bodyq::BodyqError::Refused(scx_bodyq::BodyqRefusal::NoMaterialSide { .. })) => None,
+            n => n.map_err(|e| bodyq_error("flat face normal", e))?,
+        };
         // Rounded once from the exact normal: within a few ulps of it.
         Ok(n.map(|n| solidcraft_kernel_api::UnitNormal { value: [n.x, n.y, n.z], bound: 1e-12 }))
     }

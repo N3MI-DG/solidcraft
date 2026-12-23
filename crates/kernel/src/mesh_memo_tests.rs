@@ -338,6 +338,9 @@ fn face_list_keeps_the_exterior_faces_of_a_partitioned_solid() {
     let inner = box_solid(Vec3::new(3.0, 3.0, 3.0), Vec3::new(7.0, 7.0, 7.0)).unwrap();
     let hollow = boolean(&outer, &inner, BoolOp::Cut).unwrap().unwrap();
     // Both bounded regions are material. The inner shell is now a partition.
+    // Test change (c28, scx's ruling on row 14): 3 shells, was main's 2. scx counts a shell for each
+    // region's side: the outer region has two (its outside, 6 faces, and the inner box's faces seen
+    // from it) and the inner region one (the same 6 faces from within). The faces are still 12.
     let doc = scx_brep::Document::default();
     let brep = hollow.scx().unwrap();
     let void = brep.regions().find(|r| !r.is_solid() && !r.is_outside()).unwrap().id();
@@ -345,7 +348,7 @@ fn face_list_keeps_the_exterior_faces_of_a_partitioned_solid() {
     draft.region_mut(void).unwrap().solid = true;
     let body = Body::of_scx(crate::scx::ScxBody::hold(draft.finish(&doc).unwrap().0));
     let faces = body.faces(0.01).unwrap();
-    assert_eq!((faces.len(), body.edge_count(), body.vertex_count(), body.shell_count()), (12, 24, 16, 2));
+    assert_eq!((faces.len(), body.edge_count(), body.vertex_count(), body.shell_count()), (12, 24, 16, 3));
     for (index, face) in faces.iter().enumerate() {
         assert_eq!(face.index, index);
         if face.plane_normal.is_some() {
