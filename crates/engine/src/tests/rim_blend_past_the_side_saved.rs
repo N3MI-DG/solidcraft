@@ -39,10 +39,14 @@ fn a_refused_rim_blend_builds_on_open(fixture: &str, taken: f64) {
 
 /// The chamfer's cone runs from radius 7 on the top face to 2 along the ball, cut off at the
 /// plate's side, 6 from the pocket's axis.
+///
+/// Test change: the foot stands 2 round the ball, a turn of 2 / 5, not 2 in a straight line, a turn
+/// of 2 asin(1 / 5) (decision 99, scx D59 and PF7241). The integral below, which reads no kernel
+/// result, gives 62.128811 removed for the first and main's 62.454944 for the second.
 #[test]
 fn a_chamfer_past_the_side_refused_by_0_69_0_builds_on_open() {
     let (r, size, gap) = (5.0_f64, 2.0_f64, 6.0_f64);
-    let turn = 2.0 * (size / (2.0 * r)).det_asin();
+    let turn = size / r;
     let (deep, foot) = (r * turn.det_sin(), r * turn.det_cos());
     let taken = integral(deep, |z| disc_within(r + size - (r + size - foot) * z / deep, gap) - PI * (r * r - z * z));
     a_refused_rim_blend_builds_on_open("rim-chamfer-past-the-side-refused-0.69.0.sc", taken);

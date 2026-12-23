@@ -5168,14 +5168,18 @@ mod tests {
     ///
     /// Main's one test, its chamfers of the ball's pocket in a test of their own: scx's chamfer
     /// stands its feet the distance along each face, main's the straight distance (scx ruling
-    /// D59), so on a ball the two differ.
+    /// D59), so on a ball the two differ and the chamfers' test has its own volumes.
     #[test]
     fn a_rim_s_blend_past_the_plate_s_side_builds_after_step_on_either_side() {
         open_rim_blends(false);
     }
 
     /// The chamfers of [`a_rim_s_blend_past_the_plate_s_side_builds_after_step_on_either_side`]'s
-    /// ball pocket, main's volumes: the cone's foot stands `size` in a straight line from the rim.
+    /// ball pocket: the cone's foot stands `size` round the ball from the rim.
+    ///
+    /// Test change: a turn of `size / r`, not main's `2 asin(size / 2r)`, a straight `size`
+    /// (decision 99, scx D59 and PF7241). The integral reads no kernel result; for size 2 in a ball
+    /// of 5 with the side 6 off it gives 62.128811 removed, main's law 62.454944.
     #[test]
     fn a_ball_pocket_s_chamfer_past_the_plate_s_side_builds_after_step_on_either_side() {
         open_rim_blends(true);
@@ -5191,7 +5195,7 @@ mod tests {
                 let ball = crate::sphere(Vec3::new(0.0, side * y, 10.0), r).unwrap();
                 let in_ball = |z: f64| PI * (r * r - z * z);
                 // the chamfer's cone, from `r + size` on the face to `size` along the ball
-                let turn = 2.0 * (size / (2.0 * r)).det_asin();
+                let turn = size / r;
                 let (deep, foot) = (r * turn.det_sin(), r * turn.det_cos());
                 let cone = integral(deep, |z| disc_within(r + size - (r + size - foot) * z / deep, gap) - in_ball(z));
                 // the round's ring, from `contact` on the face to where it touches the ball
