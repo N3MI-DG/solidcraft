@@ -6,6 +6,8 @@
 //! in one undo step, so Undo shows the rebuilt body. The open says which body differed and how.
 //! A body a link's Import feature made is shown as rebuilt instead: it is the linked file's, and a
 //! saved copy in front of it would stop its component following the file through Update Links.
+//! So is one measured to differ whose saved boundary lies on itself where the rebuilt one's does not
+//! (0.69.0's folded blend sheet: its two seam edges along each other, not joined), and the open says so.
 //! A design whose rebuild matches is left exactly as it opened.
 //!
 //! The comparison is one geometric criterion (decision 97, PF6091): the saved body and its rebuild
@@ -87,14 +89,10 @@ pub(crate) fn difference(saved: &ModelBody, rebuilt: Option<&ModelBody>) -> Opti
         // The comparison takes no notice of the side a sheet faces: that is asked for itself.
         SolidMatch::Same(_) => super::open_saved_facing::facing_difference(saved, rebuilt)
             .map(Differs::Changed)
-            .or_else(|| changed_size(saved, rebuilt).map(Differs::Changed))
             .or_else(|| super::open_saved_facing::facing_unavailable(saved, rebuilt).map(Differs::Unverified))
             .or_else(|| inconsistent(saved, rebuilt).map(Differs::Unverified)),
         SolidMatch::Differs(found) => Some(Differs::Changed(diagnosed(words(&found), saved, rebuilt))),
-        SolidMatch::Unverified(found) => Some(match changed_size(saved, rebuilt) {
-            Some(measured) => Differs::Changed(measured),
-            None => Differs::Unverified(diagnosed(words(&found), saved, rebuilt)),
-        }),
+        SolidMatch::Unverified(found) => Some(Differs::Unverified(diagnosed(words(&found), saved, rebuilt))),
     }
 }
 
@@ -110,6 +108,8 @@ fn words(found: &solidcraft_kernel::same_solid::Finding) -> String {
         Finding::Sides { of_first: true, at: p } => format!("its face through {} has its material on the other side", at(p)),
         Finding::Sides { of_first: false, at: p } => format!("it has its material on the other side of a face through {}", at(p)),
         Finding::Pieces { first, second } => format!("its solid pieces and cavities do not correspond ({first} shells saved, {second} rebuilt)"),
+        Finding::Volume { first, second } => format!("it encloses a different volume (by {:.3e} mm³)", (second - first).abs()),
+        Finding::Area { first, second } => format!("its faces have an area of {first:.3} mm² saved, {second:.3} mm² rebuilt"),
         Finding::NoForm => "it has no exact form to compare".into(),
         Finding::Undecided { what, at: Some(p) } => format!("{what} at {}", at(p)),
         Finding::Undecided { what, at: None } => what.clone(),
@@ -128,32 +128,6 @@ fn diagnosed(what: String, saved: &ModelBody, rebuilt: &ModelBody) -> String {
         .collect();
     let what = if parts.is_empty() { what } else { format!("{what}; {}", parts.join(", ")) };
     with_volume(what, saved, rebuilt)
-}
-
-/// The area or volume that differs between a body and its rebuild by more than bodies whose faces
-/// and rims lie within their tolerances of each other can differ, said in plain words. Measured, so
-/// it decides where the comparison could not (a face folded over itself inside its own outline can
-/// use up its work); `None` says nothing of the two being the same.
-///
-/// Moving a face's rim by the tolerance changes its area by up to that times the rim's length.
-/// Moving the face itself changes it by that times the turn of its surface: for a round along an
-/// edge at most a half turn, π times its length, less than π times its rim. A hundred-thousandth
-/// is for a face that turns more and for the rounding of the integral. Moving the whole boundary
-/// changes the volume by up to the tolerance times its area, with a millionth for the rounding.
-fn changed_size(saved: &ModelBody, rebuilt: &ModelBody) -> Option<String> {
-    let (a, b) = (&saved.body, &rebuilt.body);
-    let (s, r) = (solidcraft_kernel::measure(a).ok()?, solidcraft_kernel::measure(b).ok()?);
-    let tol = body_tolerance(a).max(body_tolerance(b));
-    let area = s.area.max(r.area);
-    // Each edge is on two rims, its length by its points at a quarter, half and three quarters.
-    let v = |p: &[f64; 3]| solidcraft_values::Vec3::new(p[0], p[1], p[2]);
-    let length = |e: usize| edge_points(a, e).windows(2).map(|w| if let [p, q] = w { 2.0 * v(p).dist(v(q)) } else { 0.0 }).sum::<f64>();
-    let rims: f64 = 2.0 * (0..a.edge_count()).map(length).sum::<f64>();
-    if (s.area - r.area).abs() > tol * (1.0 + std::f64::consts::PI) * rims + 1e-5 * area {
-        return Some(format!("its faces have an area of {:.3} mm² saved, {:.3} mm² rebuilt", s.area, r.area));
-    }
-    let slack = tol * area + 1e-6 * s.volume.abs().max(r.volume.abs()).max(1.0);
-    ((s.volume - r.volume).abs() > slack).then(|| format!("volume {:.3} mm³ saved, {:.3} mm³ rebuilt", s.volume, r.volume))
 }
 
 /// Why a rebuild the comparison found the same is not taken as it: its volume or area disagrees
@@ -457,6 +431,22 @@ pub(crate) fn keep_saved_model(s: &mut Session, saved: &SavedModel) -> Vec<Strin
     said
 }
 
+/// Where two edges of `saved` lie along each other, not joined, when the boundary of its rebuild is shown not to
+/// lie on itself: such a body is not kept over a sound rebuild it was measured to differ from. A saved flat face
+/// folded over itself is kept, as main keeps it (`a_match_folded_across_a_gap_saved_by_0_69_0_is_rebuilt_flat`). `None` too where either cannot be checked, or the
+/// difference is not measured, or a sheet of the rebuild faces the other way: the saved body is kept then. A
+/// turned sheet is shown only when the user asks for the rebuild (decision 126).
+fn lies_on_itself_as_saved_alone(saved: &ModelBody, rebuilt: Option<&ModelBody>, why: &Differs) -> Option<String> {
+    use solidcraft_kernel::{OnItself, lies_on_itself};
+    if !matches!(why, Differs::Changed(_)) {
+        return None;
+    }
+    let rebuilt = rebuilt?;
+    let Ok(Some(OnItself::Edges(fault))) = lies_on_itself(&saved.body) else { return None };
+    let sound = matches!(lies_on_itself(&rebuilt.body), Ok(None)) && super::open_saved_facing::turned_sheets(saved, rebuilt) == 0;
+    sound.then_some(fault)
+}
+
 /// [`keep_saved_model`]'s bodies that differ.
 fn keep_whole(s: &mut Session, saved: &SavedModel) -> Vec<String> {
     let Ok(saved_state) = saved.final_state() else { return Vec::new() };
@@ -570,6 +560,10 @@ fn keep_bodies(
                 &why,
                 &format!(": it is shown as rebuilt, not kept as saved, so the linked component {component} still follows its file"),
             ));
+            continue;
+        }
+        if let Some(fault) = still_built.then(|| lies_on_itself_as_saved_alone(body, rebuilt.body(&body.name), &why)).flatten() {
+            warnings.push(shown_line(&body.name, &why, &format!(", and as saved {fault}, which the rebuilt one does not: it is shown as rebuilt")));
             continue;
         }
         match freeze(s, body) {

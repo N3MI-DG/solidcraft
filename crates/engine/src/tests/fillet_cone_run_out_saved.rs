@@ -15,19 +15,21 @@ fn other_faces(s: &mut Session) -> (u64, u64) {
 /// face lying on the frustum's cone (13 faces in the kernel, 2 of them splines). This build caps
 /// it on the cone itself, where it joins the cone face beside it (the blend family's pending
 /// result version, `blend-end-patch-on-its-cone.txt`): 11 faces, none a spline, the same solid
-/// (the volume is the same to the rounding). Opened, the design is shown as saved, the rebuild
-/// says the result came out differently and keeps it, and Undo shows it rebuilt.
+/// (the volume is the same to the rounding). Opened, the design is shown as saved, and the rebuild
+/// is proved the same solid (decision 97: the saved spline caps lie on the cones, and the edges of
+/// the two bodies within the 4e-5 mm the saved ones record), so it is shown with nothing said.
+///
+/// Test change (D97): the open said it came out differently and kept the saved body, for the caps
+/// alone. A cone cut into a cone and a spline cap on it is the same wall, so nothing differs.
 #[test]
-fn a_round_run_out_onto_cone_frusta_saved_by_0_67_1_is_rebuilt_on_the_cones() {
+fn a_round_run_out_onto_cone_frusta_saved_by_0_67_1_opens_rebuilt_on_the_cones() {
     let saved_volume = 13320.657255463751;
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/fillet-run-out-onto-cone-frusta-0.67.1.sc");
     let mut opened = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
     run(&mut opened, "doc.open", json!({"path": path}));
     assert_eq!(other_faces(&mut opened), (2, 13), "shown as 0.67.1 saved it at first");
-    let said = opened.settle_recheck(true).join(" ");
-    assert!(said.contains("came out differently"), "{said}");
-    assert_eq!(other_faces(&mut opened), (2, 13), "kept as saved");
-    run(&mut opened, "edit.undo", json!({}));
+    let said = opened.settle_recheck(true);
+    assert!(said.is_empty() && !opened.is_dirty(), "the same solid: {said:?}");
     assert_eq!(other_faces(&mut opened), (0, 11), "rebuilt on the cones");
     assert!(rel(volume(&mut opened), saved_volume) < 1e-12, "the same solid: {}", volume(&mut opened));
 }

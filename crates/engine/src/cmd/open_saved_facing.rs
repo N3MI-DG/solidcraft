@@ -39,7 +39,7 @@ pub(super) fn facing_difference(saved: &ModelBody, rebuilt: &ModelBody) -> Optio
 
 /// How many sheets of the rebuilt body face the other way than those of `saved` in the same places.
 /// As in [`facing_difference`], a saved face that is several now is asked from their side too.
-fn turned_sheets(saved: &ModelBody, rebuilt: &ModelBody) -> usize {
+pub(super) fn turned_sheets(saved: &ModelBody, rebuilt: &ModelBody) -> usize {
     match solidcraft_kernel::faces_turned_over(&saved.body, &rebuilt.body).len() {
         0 => solidcraft_kernel::faces_turned_over(&rebuilt.body, &saved.body).len(),
         n => n,
