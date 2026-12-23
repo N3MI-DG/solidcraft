@@ -3034,8 +3034,8 @@ struct PinnedImport {
 struct CachedEval<S> {
     error: Option<String>,
     error_code: Option<kernel::ErrorCode>,
-    /// [`FeatureResult::inputs_lost`].
-    inputs_lost: bool,
+    /// [`FeatureResult::cause`].
+    cause: FailureCause,
     /// Where it failed, or where its warning is ([`FeatureResult::location`]).
     location: Option<Arc<kernel::FailureLocation>>,
     warning: Option<String>,
@@ -3884,7 +3884,7 @@ impl<S> CachedEval<S> {
         CachedEval {
             error: self.error.clone(),
             error_code: self.error_code.clone(),
-            inputs_lost: self.inputs_lost,
+            cause: self.cause,
             location: self.location.clone(),
             warning: self.warning.clone(),
             import_report: self.import_report.clone(),
@@ -4443,6 +4443,36 @@ fn one_copy_per_solid_first(cold: Vec<&ModelBody>) -> Vec<&ModelBody> {
     first
 }
 
+/// What a feature's failure is owed to, as far as this build knows (behaviour decision 100).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureCause {
+    /// It built, or it failed in its own build: a kernel refusal, an error with its inputs present.
+    /// A pick on a face it makes names it ([`name_failed_makers`]).
+    OwnBuild,
+    /// An upstream edit took its inputs away (a stored pick no longer found, lost projections, no
+    /// profile or edge left, a reference no longer there), read from the error's kind
+    /// ([`crate::DocError::lost_its_inputs`]): a pick on a face of it keeps main's "reselect it".
+    InputsLost,
+    /// Not known: a failure taken as another build saved it, without the cause (a build before
+    /// decision 100). Its saved words, body and lists are shown as they are until this build
+    /// evaluates it: nothing names it, drops a pick or asks to reselect for it, a save leaves the
+    /// cause out, and no evaluation reuses it ([`Model::adopt_from_another_build`]).
+    Unknown,
+}
+
+impl FailureCause {
+    /// The cause read from an error's kind: lost inputs or the feature's own build.
+    pub fn of(inputs_lost: bool) -> FailureCause {
+        if inputs_lost { FailureCause::InputsLost } else { FailureCause::OwnBuild }
+    }
+
+    /// Built, or failed in its own build.
+    pub fn is_own_build(&self) -> bool {
+        *self == FailureCause::OwnBuild
+    }
+}
+
 /// Evaluation result of one feature.
 #[derive(Clone, Debug, Serialize)]
 pub struct FeatureResult {
@@ -4453,12 +4483,11 @@ pub struct FeatureResult {
     /// made from one: to group and replay failures by, without reading `error`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_code: Option<kernel::ErrorCode>,
-    /// Its error says an upstream edit took its inputs away (a stored pick no longer found, lost
-    /// projections, no profile or edge left, a reference no longer there), read from the error's
-    /// kind ([`crate::DocError::lost_its_inputs`]): a pick on a face of it keeps main's "reselect
-    /// it" rather than decision 100's words. `false` without an error.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub inputs_lost: bool,
+    /// What its error is owed to (decision 100): an upstream edit that took its inputs away, its
+    /// own build, or not known (a failure taken as another build saved it). `OwnBuild` without an
+    /// error.
+    #[serde(skip_serializing_if = "FailureCause::is_own_build")]
+    pub cause: FailureCause,
     /// Where the feature failed, or, when it built with a warning, where the warning is: the
     /// point, edge and face its error names, in the frame of its component's bodies (its part's
     /// own frame, before the part is placed; [`crate::failure_location::in_world`] places it).
@@ -4620,6 +4649,12 @@ pub struct FeatureChecksProgress {
 #[derive(Clone, Debug, Default)]
 pub struct Model {
     pub results: Vec<FeatureResult>,
+    /// Evaluates every failure whose cause is not known: the second pass of [`Model::evaluate`]
+    /// once the first evaluated anything.
+    evaluates_unknown_causes: bool,
+    /// Set by adoption alone, for its one pass that fills in what another build's model lacks
+    /// ([`Model::fill_another_builds_model`]): every result that model kept is taken as saved.
+    fills_another_builds_model: bool,
     /// Only shows a state another build computed ([`Model::showing`]): never evaluated, never
     /// current, never saved.
     shown_only: bool,
@@ -9293,8 +9328,8 @@ fn pose_only(f: &Feature) -> bool {
 
 /// The new bodies of pose-only `f`, evaluated again (to `state`) for its pose alone: the result
 /// `old` was on the same definitions and made bodies of the same names, and nothing besides.
-fn pose_moved(old: Option<&FeatureResult>, f: &Feature, fp: u64, state: &ModelState) -> Option<Vec<ModelBody>> {
-    let old = old.filter(|o| o.id == f.id && o.fingerprint == fp && !o.stale && !o.skipped && !o.unkept && o.error.is_none())?;
+fn pose_moved(old: Option<&FeatureResult>, f: &Feature, fp: u64, any_fingerprint: bool, state: &ModelState) -> Option<Vec<ModelBody>> {
+    let old = old.filter(|o| o.id == f.id && (o.fingerprint == fp || any_fingerprint) && !o.stale && !o.skipped && !o.unkept && o.error.is_none())?;
     let made = |st: &ModelState| st.bodies.iter().filter(|b| b.feature == f.id).cloned().collect::<Vec<_>>();
     let (before, after) = (made(&old.state), made(state));
     let names = |bodies: &[ModelBody]| bodies.iter().map(|b| b.name.clone()).collect::<std::collections::BTreeSet<_>>();
@@ -11608,6 +11643,34 @@ impl Model {
         self.results.iter().any(|r| r.stale)
     }
 
+    /// The one place that says a result is taken as saved (decision 100): neither the
+    /// components it reaches nor a failed input sketch make it evaluated again. Two kinds:
+    /// - a failure another build saved without its cause stands, its words, state and lists,
+    ///   while its fingerprint holds, until the pass of [`Model::evaluate`] that evaluates such
+    ///   failures;
+    /// - in [`Model::fill_another_builds_model`], every result that build's model kept.
+    fn taken_as_saved(&self, r: &FeatureResult) -> bool {
+        !r.unkept && (self.fills_another_builds_model || (r.cause == FailureCause::Unknown && !self.evaluates_unknown_causes))
+    }
+
+    /// Adoption's one pass over another build's model that lacks a state (a thinned file) or
+    /// holds a pose-only feature at another pose (#12139). In timeline order, as any evaluation:
+    /// each result that model kept stands as saved, whatever fingerprint that build gave it (its
+    /// way of writing the same features), unless a pose-only feature's pose is not the one it
+    /// was saved at; a state it left out is evaluated on the one that stands before it; a
+    /// pose-only feature evaluated again replaces its bodies in the kept results after it, and
+    /// each one that reads them is evaluated again. So the model never holds a kept result over
+    /// a state other than the one it was saved on. Each result then takes the fingerprint this
+    /// build gives it on the states as they stand, so later evaluations reuse it, as
+    /// [`Model::adopt_from_another_build`] does for a model it takes whole. One pass alone: a
+    /// failure of unknown cause stands as saved.
+    pub(crate) fn fill_another_builds_model(&mut self, doc: &Document, rigor: kernel::rigor::Rigor) {
+        self.fills_another_builds_model = true;
+        self.evaluate_at(doc, rigor);
+        self.fills_another_builds_model = false;
+        self.refingerprint(doc);
+    }
+
     /// Store in `doc` the sketches whose last evaluation solved them for new driving values
     /// (see `Document::solve_sketch`), so the stored sketch is the solved state the next value
     /// edit continues from (edits depend on their history, as a user editing dimensions one
@@ -11951,6 +12014,19 @@ impl Model {
     pub fn evaluate(&mut self, doc: &Document) {
         let rigor = kernel::rigor::for_design(doc.certify_geometry);
         kernel::with_rigor(rigor, || self.evaluate_at(doc, rigor));
+        // Decision 100: a failure whose cause is not known (another build's, shown as saved) is
+        // taken as it is while nothing is evaluated. Once anything is evaluated or restored (an
+        // edit, a rollback, a feature after it), the words of what was evaluated may read its
+        // cause: it is evaluated with what reads it, on the design as it is now, and gives its
+        // cause. Adoption fills in the states a file left out with `evaluate_at` alone, which
+        // takes it as saved.
+        if (self.last_recomputed > 0 || self.last_restored > 0) && self.results.iter().any(|r| r.cause == FailureCause::Unknown) {
+            let first = self.last_recomputed;
+            self.evaluates_unknown_causes = true;
+            kernel::with_rigor(rigor, || self.evaluate_at(doc, rigor));
+            self.evaluates_unknown_causes = false;
+            self.last_recomputed = self.last_recomputed.saturating_add(first);
+        }
     }
 
     /// Take the evaluation the upgrade made of `doc` as it opened ([`UpgradeEvaluation`]) into
@@ -12122,7 +12198,7 @@ impl Model {
         // replace the old ones in the results reused after them (#12139).
         let mut moved: Vec<(u64, Vec<ModelBody>)> = Vec::new();
         // The features that failed so far in this pass, by id: their names and errors (#9075).
-        let mut failed: std::collections::HashMap<u64, (String, String, bool)> = std::collections::HashMap::new();
+        let mut failed: std::collections::HashMap<u64, (String, String, FailureCause)> = std::collections::HashMap::new();
         // The kernel's check of a feature's bodies runs on another thread while the features after it
         // are evaluated ([`overlap`]). Their results, and the cache entries held until every
         // check before them passed, stand only once those checks pass; a refusal takes the pass
@@ -12202,7 +12278,7 @@ impl Model {
                 if let Some(r) = out.last()
                     && let Some(e) = &r.error
                 {
-                    failed.insert(r.id, (r.name.clone(), e.clone(), r.inputs_lost));
+                    failed.insert(r.id, (r.name.clone(), e.clone(), r.cause));
                 }
                 let rolled_back = i >= marker;
                 // Retain at most one active result per rolled-back feature, even across several
@@ -12229,8 +12305,15 @@ impl Model {
                     poses.insert(f.id, pose);
                 }
                 let posed = pose.is_none_or(|pose| self.poses.get(&f.id) == Some(&pose));
+                // A failure whose cause is not known (decision 100) is not reused by the pass that
+                // evaluates it ([`Model::evaluate`]).
                 let current = |old: &&FeatureResult| {
-                    old.id == f.id && old.fingerprint == fp && !old.stale && posed && !(old.unretried && self.preview != PreviewRigor::FastOnly)
+                    old.id == f.id
+                        && (old.fingerprint == fp || self.fills_another_builds_model)
+                        && !old.stale
+                        && posed
+                        && !(old.unretried && self.preview != PreviewRigor::FastOnly)
+                        && !(self.evaluates_unknown_causes && old.cause == FailureCause::Unknown)
                 };
                 // A state the saved model did not keep is evaluated again from the one before it; the
                 // results after it that the model did keep still stand (#3220).
@@ -12239,23 +12322,34 @@ impl Model {
                 if f.suppressed && !rolled_back {
                     reserved.extend(f.body_names.iter().map(|n| n.trim()).filter(|n| !n.is_empty()).map(str::to_string));
                 }
+                // The one rule for the bodies a pose-only feature evaluated again moved (#12139):
+                // a feature that may read one of them is evaluated again, whether its result was
+                // kept or the saved model left it out, and nothing after it is reused, since its
+                // own change of them (a move in place, say) is not carried on in `moved`. One
+                // that reads none of them keeps its result with theirs in place, and reuse goes
+                // on past it when it was left out (review 1222tG).
+                let reads_no_moved = moved.is_empty() || reads_none_of(f, &state, &moved, feature_component);
                 // A feature that names its pieces as later features pick them (saved before format 14)
                 // has a result only while those picks are what they were.
                 if reuse
                     && !unkept
-                    && (failed.is_empty() || f.kind.input_sketches().iter().all(|id| !failed.contains_key(id)))
+                    && (failed.is_empty()
+                        || f.kind.input_sketches().iter().all(|id| !failed.contains_key(id))
+                        || self.results.get(i).is_some_and(|old| self.taken_as_saved(old)))
                     && let Some(old) = self
                         .results
                         .get(i)
                         .filter(current)
-                        .filter(|old| moved.is_empty() || old.skipped || reads_none_of(f, &state, &moved, feature_component))
+                        .filter(|old| old.skipped || reads_no_moved)
                         .filter(|old| old.skipped || legacy_current(eval_doc, f, &state, &old.state))
                         .filter(|old| old.skipped || stamps.hold(&old.state, feature_component))
                         // A failed feature's error may name the components it reaches
                         // (`empty_boolean_targets`): it stands only while they are as they were, as
                         // a cached, rolled back or primed result does.
                         .filter(|old| {
-                            old.error.is_none() || self.component_keys.get(&f.id) == Some(&component_digests.reachable_digest(eval_doc, f, &state))
+                            old.error.is_none()
+                                || self.taken_as_saved(old)
+                                || self.component_keys.get(&f.id) == Some(&component_digests.reachable_digest(eval_doc, f, &state))
                         })
                 {
                     let before_reuse = stepper.is_some().then(|| state.clone());
@@ -12283,14 +12377,14 @@ impl Model {
                 }
                 // Reuse goes on past a pose-only feature evaluated again for its pose alone.
                 let reusing = reuse && !unkept && pose.is_some();
-                reuse = unkept && !cancelled;
+                reuse = unkept && !cancelled && reads_no_moved;
                 if f.suppressed || rolled_back || cancelled {
                     out.push(FeatureResult {
                         id: f.id,
                         name: f.name.clone(),
                         error: None,
                         error_code: None,
-                        inputs_lost: false,
+                        cause: FailureCause::OwnBuild,
                         location: None,
                         internal: false,
                         warning: None,
@@ -12328,12 +12422,12 @@ impl Model {
                         .input_sketches()
                         .into_iter()
                         .find_map(|id| failed.get(&id))
-                        .map(|(name, e, lost)| (format!("sketch `{name}` failed: {e}"), *lost))
+                        .map(|(name, e, cause)| (format!("sketch `{name}` failed: {e}"), *cause))
                 };
                 // Decision 100: it fails for its sketch, as the sketch does: an input loss when
                 // an upstream edit took the sketch's inputs (its projections), the sketch's own
-                // failure otherwise.
-                if let Some((e, sketch_inputs_lost)) = failed_sketch {
+                // failure otherwise, and not known when the sketch's cause is not.
+                if let Some((e, sketch_cause)) = failed_sketch {
                     recomputed += 1;
                     reuse &= unkept_error;
                     out.push(FeatureResult {
@@ -12341,7 +12435,7 @@ impl Model {
                         name: f.name.clone(),
                         error: Some(e),
                         error_code: None,
-                        inputs_lost: sketch_inputs_lost,
+                        cause: sketch_cause,
                         location: None,
                         internal: false,
                         warning: None,
@@ -12406,13 +12500,14 @@ impl Model {
                         })
                         .filter(|r| r.error.is_some() || legacy_current(eval_doc, f, &state, &r.state))
                 {
-                    if let Some(k) = kept {
+                    // A failure whose cause is not known is no result of these inputs to keep.
+                    if let Some(k) = kept.filter(|_| r.cause != FailureCause::Unknown) {
                         k.put(
                             key.whole,
                             &CachedEval {
                                 error: r.error.clone(),
                                 error_code: r.error_code.clone(),
-                                inputs_lost: r.inputs_lost,
+                                cause: r.cause,
                                 location: r.location.clone(),
                                 // Without the notes worked out from the state (retained outlines,
                                 // sampled-not-proved): the store keeps no record of them, and a
@@ -12471,7 +12566,7 @@ impl Model {
                     reuse &= c.error.is_some() == unkept_error;
                     if reusing
                         && c.error.is_none()
-                        && let Some(bodies) = pose_moved(self.results.get(i), f, fp, &state)
+                        && let Some(bodies) = pose_moved(self.results.get(i), f, fp, self.fills_another_builds_model, &state)
                     {
                         moved.retain(|(id, _)| *id != f.id);
                         moved.push((f.id, bodies));
@@ -12487,7 +12582,7 @@ impl Model {
                         name: f.name.clone(),
                         error: c.error,
                         error_code: c.error_code,
-                        inputs_lost: c.inputs_lost,
+                        cause: c.cause,
                         location: c.location,
                         internal: false,
                         warning,
@@ -12598,7 +12693,7 @@ impl Model {
                             let whole = CachedEval {
                                 error: None,
                                 error_code: None,
-                                inputs_lost: false,
+                                cause: FailureCause::OwnBuild,
                                 location: None,
                                 warning: build.warning.clone(),
                                 import_report: r.import_report.clone(),
@@ -12625,7 +12720,7 @@ impl Model {
                             name: f.name.clone(),
                             error: None,
                             error_code: None,
-                            inputs_lost: false,
+                            cause: FailureCause::OwnBuild,
                             location: None,
                             internal: false,
                             warning: build.warning.clone(),
@@ -13153,10 +13248,10 @@ impl Model {
                     (_, None) => None,
                 };
                 // As the code is kept: a result taken from the cache keeps what it was made with.
-                let inputs_lost = match (&cached, &error) {
-                    (Some(c), Some(_)) => c.inputs_lost,
-                    (None, Some(_)) => kernel_inputs_lost,
-                    (_, None) => false,
+                let cause = match (&cached, &error) {
+                    (Some(c), Some(_)) => c.cause,
+                    (None, Some(_)) => FailureCause::of(kernel_inputs_lost),
+                    (_, None) => FailureCause::OwnBuild,
                 };
                 // Where it failed, as the code is kept; else where its warning is.
                 let location = match (&cached, &error) {
@@ -13176,7 +13271,7 @@ impl Model {
                     let whole = CachedEval {
                         error: error.clone(),
                         error_code: error_code.clone(),
-                        inputs_lost,
+                        cause,
                         location: location.clone(),
                         warning: warning.clone(),
                         import_report: import_report.clone(),
@@ -13203,7 +13298,7 @@ impl Model {
                 reuse &= error.is_some() == unkept_error;
                 if reusing
                     && error.is_none()
-                    && let Some(bodies) = pose_moved(self.results.get(i), f, fp, &state)
+                    && let Some(bodies) = pose_moved(self.results.get(i), f, fp, self.fills_another_builds_model, &state)
                 {
                     moved.retain(|(id, _)| *id != f.id);
                     moved.push((f.id, bodies));
@@ -13217,7 +13312,7 @@ impl Model {
                     name: f.name.clone(),
                     error,
                     error_code,
-                    inputs_lost,
+                    cause,
                     location,
                     internal,
                     warning,
@@ -18445,7 +18540,7 @@ fn edge_maker_ids(name: &str) -> Vec<u64> {
 /// this evaluation says so instead, naming that feature (behaviour decision 100, APP-4): the pick
 /// carries the user's intent and is kept; it is not lost, its maker is. Only a maker that failed
 /// in its own build counts (a kernel refusal, an error with its inputs present): one that failed
-/// because an upstream edit took its inputs away ([`FeatureResult::inputs_lost`], read from the
+/// because an upstream edit took its inputs away ([`FeatureResult::cause`], read from the
 /// kind of its error by [`DocError::lost_its_inputs`]) leaves main's "reselect it" as it is,
 /// and the editor lists the picks it lost so they can be dropped (#26245). Of the failed makers
 /// the name holds, the one of lowest id is named ([`edge_maker_ids`] in order: maker id order,
@@ -18453,24 +18548,38 @@ fn edge_maker_ids(name: &str) -> Vec<u64> {
 /// usually the one whose build the user mends, a later one being found again once it builds).
 /// Features are read in timeline order, so a maker that says this
 /// itself (its own maker failed to build) counts as failed in its build. Only the words change:
-/// the feature still fails, and nothing it keyed or cached reads them.
+/// the feature still fails, and nothing it keyed or cached reads them. A failure whose cause is
+/// not known ([`FailureCause::Unknown`]) is neither named nor renamed, and a pick on a face of it
+/// is not known to be lost either: its feature's cause is not known.
 fn name_failed_makers(out: &mut [FeatureResult]) {
     if !out.iter().any(|r| r.error.is_some()) {
         return;
     }
     let mut built_and_failed: BTreeMap<u64, String> = BTreeMap::new();
+    let mut unknown: Vec<u64> = Vec::new();
     for r in out.iter_mut() {
-        if let Some((feature, reference)) = r.error.as_deref().and_then(crate::reselect_parts)
-            && let Some(maker) = edge_maker_ids(reference).into_iter().filter(|id| *id != r.id).find_map(|id| built_and_failed.get(&id))
+        if r.cause != FailureCause::Unknown
+            && let Some((feature, reference)) = r.error.as_deref().and_then(crate::reselect_parts)
         {
-            r.error = Some(crate::maker_failed_message(feature, reference, maker));
-            // Its pick was not taken by an upstream edit (its `Reselect` kind said so only
-            // because the maker failed): it counts as failed in its build for the picks on its
-            // own faces, as its words now say.
-            r.inputs_lost = false;
+            let own = r.id;
+            let makers: Vec<u64> = edge_maker_ids(reference).into_iter().filter(|id| *id != own).collect();
+            if let Some(maker) = makers.iter().find_map(|id| built_and_failed.get(id)) {
+                r.error = Some(crate::maker_failed_message(feature, reference, maker));
+                // Its pick was not taken by an upstream edit (its `Reselect` kind said so only
+                // because the maker failed): it counts as failed in its build for the picks on its
+                // own faces, as its words now say.
+                r.cause = FailureCause::OwnBuild;
+            } else if makers.iter().any(|id| unknown.contains(id)) {
+                r.cause = FailureCause::Unknown;
+            }
         }
-        if r.error.is_some() && !r.inputs_lost {
-            built_and_failed.insert(r.id, r.name.clone());
+        match r.cause {
+            _ if r.error.is_none() => {}
+            FailureCause::OwnBuild => {
+                built_and_failed.insert(r.id, r.name.clone());
+            }
+            FailureCause::Unknown => unknown.push(r.id),
+            FailureCause::InputsLost => {}
         }
     }
 }
