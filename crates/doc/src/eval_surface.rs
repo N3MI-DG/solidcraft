@@ -2132,6 +2132,10 @@ fn round_the_seam(sewn: &Traced, round: SeamBlend<'_>) -> Result<Traced> {
     let rounded = match round(&sewn.body, &picks) {
         Ok(rounded) => rounded,
         Err(e) if stopped(&e) => return Err(e),
+        // A refusal of what was asked (a two-sided chamfer whose reference surface changes along
+        // the seam, [`one_reference_along_each_seam`]) is the answer: the pieces set apart below no
+        // longer say which surface each face was sewn from, so there it would not be seen.
+        Err(e) if matches!(e.peeled(), DocError::Invalid(_)) => return Err(e),
         Err(e) => {
             // The code of the blend as it is, before the try below fails with its own.
             let code = match &e {

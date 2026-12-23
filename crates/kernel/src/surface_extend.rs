@@ -508,7 +508,7 @@ fn too_far(why: &scx_local::ExtendRefusal) -> bool {
     use scx_local::ExtendRefusal as R;
     matches!(
         why,
-        R::PastCentre(_) | R::Flips(_) | R::Crosses(_) | R::Wraps(_) | R::TooFar(_) | R::Folds(_) | R::SurfaceEnds { .. } | R::NeighbourEnds { .. }
+        R::PastCentre(_) | R::Flips(_) | R::Crosses(_) | R::Wraps(_) | R::Laps(_) | R::TooFar(_) | R::Folds(_) | R::SurfaceEnds { .. } | R::NeighbourEnds { .. }
     )
 }
 
