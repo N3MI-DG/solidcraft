@@ -1417,6 +1417,9 @@ fn stitch_using(bodies: &[&Body], gap: Option<f64>) -> Result<Body> {
 /// (negative: against them), or by half each way when `symmetric` (scx's thicken).
 pub fn thicken(body: &Body, thickness: f64, symmetric: bool) -> Result<Body> {
     body.require_brep("thicken")?;
+    if thickness.is_finite() && thickness.abs() > 1e6 {
+        return Err(invalid("thicken: the thickness must be at most 1000000 mm either way"));
+    }
     let held = body.held_body().ok_or_else(|| invalid("a mesh body has no B-rep"))?;
     let made = crate::scx::ops::offset::thicken(&crate::scx::ScxKernel, held, thickness, symmetric)
         .ok_or_else(|| failed("thicken: scx did not take the body"))?

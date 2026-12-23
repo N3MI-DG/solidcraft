@@ -221,6 +221,9 @@ pub fn find_span(knots: &[f64], p: usize, n: usize, u: f64) -> Option<usize> {
         return None;
     }
     let (lo, hi) = (*knots.get(p)?, *knots.get(n)?);
+    if !(lo.is_finite() && hi.is_finite()) {
+        return None;
+    }
     let slack = DOMAIN_ROUNDING * f64::EPSILON * lo.abs().max(hi.abs()).max(1.0);
     if u < lo - slack || u > hi + slack {
         return None;
@@ -381,6 +384,9 @@ fn span_of(len: usize, at: &impl Fn(usize) -> Option<f64>, p: usize, n: usize, u
         return None;
     }
     let (lo, hi) = (at(p)?, at(n)?);
+    if !(lo.is_finite() && hi.is_finite()) {
+        return None;
+    }
     let slack = DOMAIN_ROUNDING * f64::EPSILON * lo.abs().max(hi.abs()).max(1.0);
     if u < lo - slack || u > hi + slack {
         return None;
@@ -1602,13 +1608,28 @@ impl<const N: usize> CurveN<N> {
         Ok(CurveN { degree, knots: fit.knot_vector().knots().to_vec(), ctrl: fit.points().to_vec() })
     }
 
-    /// The point and first derivative at `t` (clamped to the curve's range).
+    /// Whether the knots are finite and in order.
+    fn knots_in_order(&self) -> bool {
+        self.knots.iter().all(|k| k.is_finite()) && self.knots.is_sorted()
+    }
+
+    /// The point and first derivative at `t` (clamped to the curve's range); `None` where a knot
+    /// is not finite or out of order.
     pub fn eval(&self, t: f64) -> Option<([f64; N], [f64; N])> {
+        if !self.knots_in_order() {
+            return None;
+        }
+        self.eval_in_order(t)
+    }
+
+    /// [`CurveN::eval`] of a curve whose knots are finite and in order ([`ArcLength`] checks them
+    /// once for all its points).
+    fn eval_in_order(&self, t: f64) -> Option<([f64; N], [f64; N])> {
         let (p, n) = (self.degree, self.ctrl.len());
         if n <= p || self.knots.len() != n + p + 1 || !t.is_finite() {
             return None;
         }
-        let t = t.clamp(*self.knots.get(p)?, *self.knots.get(n)?);
+        let t = t.max(*self.knots.get(p)?).min(*self.knots.get(n)?);
         let (first, values, slopes) = basis::values_and_slopes(&self.knots, p, t)?;
         let (mut x, mut dx) = ([0.0; N], [0.0; N]);
         let ctrl = self.ctrl.get(first..=first + p)?;
@@ -1618,12 +1639,12 @@ impl<const N: usize> CurveN<N> {
                 *dk += dn * ck;
             }
         }
-        Some((x, dx))
+        x.iter().chain(&dx).all(|v| v.is_finite()).then_some((x, dx))
     }
 
     /// The speed in space (the length of the first three coordinates' derivative) at `t`.
     fn speed(&self, t: f64) -> Option<f64> {
-        let (_, d) = self.eval(t)?;
+        let (_, d) = self.eval_in_order(t)?;
         Some(d.iter().take(3).map(|x| x * x).sum::<f64>().sqrt())
     }
 
@@ -1664,7 +1685,7 @@ impl ArcLength {
     /// The table of `c` (`None` for a curve that does not evaluate or has no finite length).
     pub fn of<const N: usize>(c: &CurveN<N>) -> Option<ArcLength> {
         let (p, n) = (c.degree, c.ctrl.len());
-        if n <= p || c.knots.len() != n + p + 1 || n > MAX_KNOTS {
+        if n <= p || c.knots.len() != n + p + 1 || n > MAX_KNOTS || !c.knots_in_order() {
             return None;
         }
         let mut pieces = Vec::new();
@@ -1722,6 +1743,44 @@ impl ArcLength {
 #[cfg(test)]
 mod curve_n_tests {
     use super::*;
+
+    /// solidcore's #35846, #37092: knots that are not finite or out of order give no point.
+    #[test]
+    fn curves_with_knots_out_of_order_or_not_finite_have_no_point_and_do_not_panic() {
+        for knots in [vec![0.0, f64::NAN, 1.0, 1.0], vec![0.0, 0.0, f64::NAN, 1.0], vec![0.0, 1.0, 0.0, 1.0]] {
+            let c = CurveN { degree: 1, knots, ctrl: vec![[0.0; 3], [1.0; 3]] };
+            assert_eq!(c.eval(0.5), None);
+        }
+        let nan_knots = [0.0, f64::NAN, 1.0, 1.0];
+        assert_eq!(span_of(nan_knots.len(), &|i| nan_knots.get(i).copied(), 1, 2, 0.5), None);
+        assert_eq!(find_span(&nan_knots, 1, 2, 0.5), None);
+
+        let interior_nan = CurveN { degree: 2, knots: vec![0.0, 0.0, 0.0, f64::NAN, 1.0, 1.0, 1.0], ctrl: vec![[0.0; 3]; 4] };
+        assert_eq!(interior_nan.eval(0.5), None);
+        assert_eq!(ArcLength::of(&interior_nan), None);
+
+        let decreasing_interior = CurveN { degree: 2, knots: vec![0.0, 0.0, 0.0, 0.8, 0.2, 1.0, 1.0, 1.0], ctrl: vec![[0.0; 3]; 5] };
+        assert_eq!(decreasing_interior.eval(0.5), None);
+        assert_eq!(ArcLength::of(&decreasing_interior), None);
+
+        let distant_nan =
+            CurveN { degree: 1, knots: vec![0.0, 0.0, 0.2, 0.3, 0.4, 0.5, 0.6, f64::NAN, 0.8, 0.9, 1.0, 1.0], ctrl: vec![[0.0; 3]; 10] };
+        assert_eq!(distant_nan.eval(0.1), None);
+        assert_eq!(ArcLength::of(&distant_nan), None);
+
+        let distant_decreasing =
+            CurveN { degree: 1, knots: vec![0.0, 0.0, 0.2, 0.3, 0.4, 0.5, 0.7, 0.6, 0.8, 0.9, 1.0, 1.0], ctrl: vec![[0.0; 3]; 10] };
+        assert_eq!(distant_decreasing.eval(0.1), None);
+        assert_eq!(ArcLength::of(&distant_decreasing), None);
+
+        let valid = CurveN {
+            degree: 2,
+            knots: vec![0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0],
+            ctrl: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0], [3.0, 0.0, 0.0]],
+        };
+        assert!(valid.eval(0.5).is_some());
+        assert!(ArcLength::of(&valid).is_some());
+    }
 
     #[test]
     fn interpolates_its_points_and_their_slope() {

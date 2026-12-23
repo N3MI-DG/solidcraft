@@ -690,7 +690,7 @@ pub fn merged_topology(b: &Body) -> Result<TopoCounts> {
             && gs.iter().all(|x| x == g)
             && faces.surf(*g).is_some()
             && welded_ends.get(we).is_some_and(|(a, z)| a == z)
-            && pts.iter().all(|p| p.dist(*p0) < tol * 10.0)
+            && pts.iter().all(|p| p.dist(*p0) < body_tol)
         {
             continue;
         }

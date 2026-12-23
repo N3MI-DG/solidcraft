@@ -177,6 +177,7 @@ fn extend_meeting(body: &Body, at: &[Vec3], opts: &ExtendOptions, notes: &mut Ve
     if at.iter().any(|p| !p.is_finite()) {
         return Err(KernelError::Invalid("an edge point is not finite".into()));
     }
+    let at = &off_seams(body, at)?;
     match opts.limit {
         ExtendLimit::Distance(d) if !(d.is_finite() && d > 0.0) => {
             return Err(KernelError::Invalid("the extension distance must be positive".into()));
@@ -292,6 +293,56 @@ fn plain_planar(body: &Body) -> Result<bool> {
         && face.uses().all(|u| matches!(u.edge().shape(), EdgeShape::Curve { curve: Curve::Line(_), .. })))
 }
 
+/// The edge of `brep` nearest `p` (its place in `edges`) and its exact distance: the first of
+/// equals.
+fn nearest_edge(brep: &scx_brep::Brep, edges: &[scx_brep::EdgeId], p: Vec3) -> Result<Option<(f64, usize)>> {
+    let mut budget = crate::scx::budget();
+    let stop = crate::scx::call_stop();
+    let mut best: Option<(f64, usize)> = None;
+    for (i, &e) in edges.iter().enumerate() {
+        let d = scx_bodyq::edge_distance(brep, e, point([p.x, p.y, p.z]), &mut budget, &stop).map_err(|err| failed("pick", err))?.mm();
+        if best.is_none_or(|(b, _)| d < b) {
+            best = Some((d, i));
+        }
+    }
+    Ok(best)
+}
+
+/// The picks `at`, one moved where [`picked_edges`] would take an edge that can't be extended at a
+/// point where an outline edge ends too (where a full cylinder's seam meets its rim, [r, 0, h]):
+/// to the middle of that outline edge, so that every later pick from the point finds it (#37010).
+fn off_seams(body: &Body, at: &[Vec3]) -> Result<Vec<Vec3>> {
+    let brep = body.scx()?;
+    let ids = body.ids().ok_or_else(|| failed("pick", "the body has no edges"))?;
+    let on = body.size() * 1e-9 + 1e-9;
+    // Whether an extension can grow the edge: one face's, on its outer loop (its first).
+    let on_an_outline = |i: usize| {
+        let uses: Vec<_> = ids.edges.get(i).and_then(|&e| brep.edge(e)).map(|e| e.uses().collect()).unwrap_or_default();
+        matches!(uses.as_slice(), [only] if only.lp().index() == 0)
+    };
+    let mut out = at.to_vec();
+    for p in &mut out {
+        let ends_here = |i: usize| {
+            ids.edges
+                .get(i)
+                .and_then(|&e| brep.edge(e))
+                .is_some_and(|e| [e.start().point(), e.end().point()].into_iter().any(|q| Vec3::new(q.x, q.y, q.z).dist(*p) <= on))
+        };
+        // Only a pick at an end of the unextendable edge moves: one along its middle is on it.
+        let Some((d, taken)) = nearest_edge(brep, &ids.edges, *p)? else { continue };
+        if d > on || on_an_outline(taken) || !ends_here(taken) {
+            continue;
+        }
+        let rim = (0..ids.edges.len()).find(|&i| ends_here(i) && on_an_outline(i));
+        if let Some(rim) = rim
+            && let Some(middle) = crate::edge_middle(body, rim)?
+        {
+            *p = middle;
+        }
+    }
+    Ok(out)
+}
+
 /// The boundary edges the points pick, each with its face (indices): for each point, the edge
 /// nearest it, within a twentieth of the body's size. An edge two faces share, or one of a
 /// hole, is refused.
@@ -299,18 +350,9 @@ fn picked_edges(body: &Body, at: &[Vec3]) -> Result<Vec<(usize, usize)>> {
     let brep = body.scx()?;
     let ids = body.ids().ok_or_else(|| failed("pick", "the body has no edges"))?;
     let reach = body.size() * 0.05 + 1e-6;
-    let mut budget = crate::scx::budget();
-    let stop = crate::scx::call_stop();
     let mut picked = Vec::with_capacity(at.len());
     for p in at {
-        let mut best: Option<(f64, usize)> = None;
-        for (i, &e) in ids.edges.iter().enumerate() {
-            let d = scx_bodyq::edge_distance(brep, e, point([p.x, p.y, p.z]), &mut budget, &stop).map_err(|err| failed("pick", err))?.mm();
-            if best.is_none_or(|(b, _)| d < b) {
-                best = Some((d, i));
-            }
-        }
-        let index = match best {
+        let index = match nearest_edge(brep, &ids.edges, *p)? {
             Some((d, i)) if d <= reach => i,
             _ => return Err(KernelError::Invalid(format!("no edge at {p}"))),
         };
@@ -1243,6 +1285,24 @@ mod tests {
     fn rel(a: f64, b: f64) -> f64 {
         (a - b).abs() / b.abs().max(1e-9)
     }
+
+    /// A pick where a tube's seam meets a rim is the rim's (#37010); one along the middle of the
+    /// seam stays on the seam, whose extension is refused.
+    #[test]
+    fn a_pick_where_a_seam_meets_a_rim_is_the_rims() {
+        let circle = vec![Seg2::Arc { center: Vec2::new(0.0, 0.0), radius: 5.0, start: 0.0, sweep: 2.0 * PI }];
+        let tube = crate::extrude_sheet(&Plane::XY, &[circle], 0.0, 10.0).unwrap();
+        for z in [0.0, 10.0] {
+            let moved = off_seams(&tube, &[Vec3::new(5.0, 0.0, z)]).unwrap();
+            let picked = picked_edges(&tube, &moved).unwrap();
+            let middle = crate::edge_middle(&tube, picked[0].0).unwrap().unwrap();
+            assert!((middle.z - z).abs() < 1e-9, "{middle:?} is on the rim at {z}");
+        }
+        let mid = Vec3::new(5.0, 0.0, 5.0);
+        assert_eq!(off_seams(&tube, &[mid]).unwrap(), vec![mid]);
+        assert!(picked_edges(&tube, &[mid]).is_err());
+    }
+
     fn area(b: &Body) -> f64 {
         measure(b).unwrap().area
     }
