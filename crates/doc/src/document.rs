@@ -4226,7 +4226,7 @@ pub enum FeatureKind {
     /// every [`FacePick`] names its face), the sheet halfway between them, joined to its
     /// neighbours. A rebuild checks the stored pairs again: they must still face each other
     /// between `min_thickness` and `max_thickness` apart, or the feature fails. A pair's order says
-    /// which way its sheet faces (decision 120). `min_aspect`
+    /// which way its sheet faces (decision 121). `min_aspect`
     /// (default 5) decides which pairs not chosen the warning says need a decision.
     /// `carry_holes`: holes through both faces stay holes, those no wider than
     /// `suppress_holes_below` filled; `stitch`: one surface body sewn where sheets meet, else one
@@ -7846,6 +7846,12 @@ pub struct Document {
     /// saved; shared by this design's copies (a cache of the built beads, not an input).
     #[serde(skip)]
     pub weld_touches: crate::joints::WeldTouches,
+    /// The file this came from was saved before a Midsurface's saved pairs said which way its
+    /// sheets face (`format/pending/midsurface-saved-pair-order.rs`): the open may turn a pair
+    /// round to match the saved model ([`crate::midsurface::pairs_turned_over`]). Never saved;
+    /// ignored by equality.
+    #[serde(skip)]
+    pub midsurface_facing_unsaid: bool,
     /// Named image intent and immutable embedded HDR sources. Active jobs and device state are not saved.
     #[serde(default, skip_serializing_if = "crate::render_settings::RenderSettings::is_empty")]
     pub render: std::sync::Arc<crate::render_settings::RenderSettings>,
@@ -8591,6 +8597,7 @@ impl Document {
             container_generator: None,
             upgrade_evaluation: Default::default(),
             weld_touches: Default::default(),
+            midsurface_facing_unsaid: false,
             render: Default::default(),
             format: default_format(),
             format_pending: crate::format::pending_names(),
@@ -9070,6 +9077,8 @@ impl Document {
             load_warnings,
             // which parts the built beads touch: read from the beads, never an edit
             weld_touches: _,
+            // what the file it came from left unsaid, not part of the design
+            midsurface_facing_unsaid: _,
             body_name_log: _,
             newer_file,
             container_generator,

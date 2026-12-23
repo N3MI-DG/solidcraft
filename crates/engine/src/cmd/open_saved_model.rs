@@ -22,6 +22,10 @@
 //! feature or a body turned in place does not. Members are found near a point through a grid of
 //! their sample points, so the comparison stays near linear in the number of faces. Rounding that
 //! differs between builds and operating systems stays far inside the tolerances.
+//!
+//! Two sheets of one shape are then compared by which way their faces face
+//! ([`super::open_saved_facing`]), which also turns an older design's Midsurface pairs to the
+//! facing its saved model shows before anything is kept as saved.
 
 use solidcraft_doc::display_quality::DisplayQuality;
 use solidcraft_doc::{BodyName, Document, FeatureKind, ModelBody, ModelState, SavedModel};
@@ -76,7 +80,7 @@ pub(crate) fn difference(saved: &ModelBody, rebuilt: Option<&ModelBody>) -> Opti
     if let Some(what) = moved_edge(a, b, tol).or_else(|| changed_face(a, b, tol)) {
         return Some(with_volume(what, saved, rebuilt));
     }
-    None
+    super::open_saved_facing::difference(saved, rebuilt)
 }
 
 /// The vertices of `body` that only split one curve in two: two edges end there, each once, and
@@ -612,17 +616,30 @@ fn linked_component(doc: &Document, body: &ModelBody) -> Option<String> {
 /// when every body matches.
 pub(crate) fn keep_saved_model(s: &mut Session, saved: &SavedModel) -> Vec<String> {
     let Ok(saved_state) = saved.final_state() else { return Vec::new() };
-    let rebuilt = s.model.state();
-    let changes = differing(&saved_state, &rebuilt);
-    // The press-in hardware of the sheets whose bodies match: said, and shown as rebuilt.
-    let differing_bodies: Vec<&str> = changes.iter().map(|(body, _, _)| body.name.as_str()).collect();
-    let hardware = hardware_differing(&saved_state, &rebuilt, &s.doc, &differing_bodies);
+    let mut rebuilt = s.model.state();
+    let mut changes = differing(&saved_state, &rebuilt);
     if changes.is_empty() {
-        return hardware;
+        return hardware_differing(&saved_state, &rebuilt, &s.doc, &[]);
     }
     let clean = !s.document_differs();
     let before = Snapshot::of(s, LABEL);
-    let mut warnings = hardware;
+    let faced = super::open_saved_facing::keep_midsurface_facing(s, saved);
+    if !faced.is_empty() {
+        rebuilt = s.model.state();
+        changes = differing(&saved_state, &rebuilt);
+    }
+    let turned = !faced.is_empty();
+    // The design the bodies are kept in: as it opened, its Midsurface pairs turned.
+    let opened = s.doc.clone();
+    // The press-in hardware of the sheets whose bodies match: said, and shown as rebuilt.
+    let differing_bodies: Vec<&str> = changes.iter().map(|(body, _, _)| body.name.as_str()).collect();
+    let hardware = hardware_differing(&saved_state, &rebuilt, &s.doc, &differing_bodies);
+    let mut warnings = faced;
+    warnings.extend(hardware);
+    if changes.is_empty() {
+        changed_on_open(s, before, clean);
+        return warnings;
+    }
     let not_kept = |name: &str, why: &str, how: &str| {
         format!(
             "{name} came out differently when this version of SolidCraft rebuilt the design ({why}), and its saved shape could not be kept ({how}): it is shown as rebuilt"
@@ -633,7 +650,7 @@ pub(crate) fn keep_saved_model(s: &mut Session, saved: &SavedModel) -> Vec<Strin
     let mut candidates: Vec<(&ModelBody, String, bool, Frozen)> = Vec::new();
     for (body, why, still_built) in changes {
         let why = why.unwrap_or_default();
-        let linked = linked_component(&before.doc, body).or_else(|| rebuilt.body(&body.name).and_then(|b| linked_component(&before.doc, b)));
+        let linked = linked_component(&opened, body).or_else(|| rebuilt.body(&body.name).and_then(|b| linked_component(&opened, b)));
         if let Some(component) = linked {
             warnings.push(format!(
                 "{} came out differently when this version of SolidCraft rebuilt the design ({why}): it is shown as rebuilt, \
@@ -648,13 +665,16 @@ pub(crate) fn keep_saved_model(s: &mut Session, saved: &SavedModel) -> Vec<Strin
         }
     }
     if candidates.is_empty() {
+        if turned {
+            changed_on_open(s, before, clean);
+        }
         return warnings;
     }
     // Put them in the design as it opened; one whose saved shape does not come back keeps its
     // rebuild, and the rest are put in again from the design as it opened, so nothing of it
     // stays (its features, its face references).
     let kept = loop {
-        let mut doc: Document = (*before.doc).clone();
+        let mut doc: Document = (*opened).clone();
         let mut kept: Vec<Kept> = Vec::new();
         let mut failed: Vec<usize> = Vec::new();
         for (i, (body, why, still_built, frozen)) in candidates.iter().enumerate() {
@@ -677,7 +697,7 @@ pub(crate) fn keep_saved_model(s: &mut Session, saved: &SavedModel) -> Vec<Strin
                 removed.remove(&body.name);
             }
             let removed: Vec<BodyName> = removed.into_iter().map(BodyName).collect();
-            match keep_body(&mut doc, &before.doc, body, &removed, frozen) {
+            match keep_body(&mut doc, &opened, body, &removed, frozen) {
                 Ok(k) => kept.push(Kept { index: i, why: why.clone(), ..k }),
                 Err(e) => {
                     warnings.push(not_kept(&body.name, why, &e.to_string()));
@@ -686,8 +706,11 @@ pub(crate) fn keep_saved_model(s: &mut Session, saved: &SavedModel) -> Vec<Strin
             }
         }
         if kept.is_empty() {
-            s.set_doc((*before.doc).clone());
+            s.set_doc((*opened).clone());
             s.refresh();
+            if turned {
+                changed_on_open(s, before, clean);
+            }
             return warnings;
         }
         s.set_doc(doc);
@@ -714,7 +737,7 @@ pub(crate) fn keep_saved_model(s: &mut Session, saved: &SavedModel) -> Vec<Strin
     let mut doc: Document = (*s.doc).clone();
     for k in &kept {
         let renamed: std::collections::BTreeMap<String, String> = k.map.iter().filter_map(|(old, new)| Some((old.clone(), new.clone()?))).collect();
-        for note in doc.rebind_frozen_faces(&before.doc, &k.body, k.base_id, &renamed, &rebuilt, &now) {
+        for note in doc.rebind_frozen_faces(&opened, &k.body, k.base_id, &renamed, &rebuilt, &now) {
             warnings.push(format!("{}: {note}", k.body));
         }
         let none = std::collections::BTreeMap::new();
@@ -740,12 +763,7 @@ pub(crate) fn keep_saved_model(s: &mut Session, saved: &SavedModel) -> Vec<Strin
     }
     s.set_doc(doc);
     s.refresh();
-    if s.read_only && clean {
-        s.saved = s.doc.clone();
-        s.forget_dirty_answer();
-    }
-    s.undo.push(before);
-    s.trim_undo_history();
+    changed_on_open(s, before, clean);
     for k in kept {
         warnings.push(format!(
             "{} came out differently when this version of SolidCraft rebuilt the design ({}). The body as it was saved is kept, as the base feature {}; Undo shows the rebuilt one instead",
@@ -753,6 +771,17 @@ pub(crate) fn keep_saved_model(s: &mut Session, saved: &SavedModel) -> Vec<Strin
         ));
     }
     warnings
+}
+
+/// The open changed the design `s` in one undo step, back to `before`. A read-only design that had
+/// nothing unsaved (`clean`) still has nothing unsaved.
+fn changed_on_open(s: &mut Session, before: Snapshot, clean: bool) {
+    if s.read_only && clean {
+        s.saved = s.doc.clone();
+        s.forget_dirty_answer();
+    }
+    s.undo.push(before);
+    s.trim_undo_history();
 }
 
 /// A body kept as it was saved: its place among the candidates, its name, how its rebuild

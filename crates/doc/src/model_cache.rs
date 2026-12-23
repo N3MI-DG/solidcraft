@@ -1734,6 +1734,21 @@ impl SavedModel {
         }
     }
 
+    /// The state this model has after each of `features` (by id), those it kept: a file without room
+    /// for every state leaves some out ([`Self::thinned`]).
+    pub fn states_after(&self, features: &[u64]) -> Result<BTreeMap<u64, Arc<ModelState>>> {
+        let states = self.states()?;
+        let records = self.records.get("features").and_then(Json::as_array).ok_or_else(|| bad("saved model: features"))?;
+        Ok(records
+            .iter()
+            .filter_map(|r| {
+                let id = r.get("id").and_then(Json::as_u64).filter(|id| features.contains(id))?;
+                let state = r.get("state").and_then(Json::as_u64).and_then(|i| states.get(usize::try_from(i).ok()?))?;
+                Some((id, state.clone()))
+            })
+            .collect())
+    }
+
     /// This model with fewer states, for a design file without room for all of them (#3220): the
     /// final state (what the design shows, kept whatever it costs), then the others, the slowest
     /// feature's first (the ones opening would take longest to evaluate again; of equal ones the

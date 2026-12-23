@@ -651,6 +651,12 @@ pub fn read(s: &str) -> Result<Document> {
             None => DocError::Invalid("document too large".into()),
         });
     }
+    // Whether its Midsurfaces' saved pairs say which way their sheets face (decision 121).
+    let unsaid = !DESIGN.written_with(header.version, header.applied.as_deref(), "midsurface-saved-pair-order");
+    let noted = |mut d: Document| {
+        d.midsurface_facing_unsaid = unsaid;
+        d
+    };
     let parsed_drawings = header.drawings.map(parse_raw_drawings);
     let raw_drawings = match &parsed_drawings {
         Some(RawDrawings::List(list)) => Some(list.as_slice()),
@@ -660,7 +666,7 @@ pub fn read(s: &str) -> Result<Document> {
         let mut v = crate::json_budget::from_str_bounded(s, crate::json_budget::MAX_VALUE_MEMORY_BYTES)
             .map_err(|e| DocError::Invalid(format!("not a SolidCraft design: {e}")))?;
         let (version, applied) = DESIGN.take_version(&mut v)?;
-        return crate::newer_file::read(v, version, applied, newer, raw_drawings);
+        return crate::newer_file::read(v, version, applied, newer, raw_drawings).map(noted);
     }
     if !DESIGN.needs_upgrade(header.version, header.applied.as_deref()) && header.version >= 10 && !header.has_unit_word_params {
         let drawings = match &parsed_drawings {
@@ -682,7 +688,7 @@ pub fn read(s: &str) -> Result<Document> {
         let d: Document =
             stream::with_streaming_features(|| crate::json_budget::from_str_bounded_typed(s, crate::json_budget::MAX_VALUE_MEMORY_BYTES))
                 .map_err(|e| DocError::Invalid(format!("design file: {e}")))?;
-        return finish_decode(d, drawings, Vec::new(), &[], &[]);
+        return finish_decode(d, drawings, Vec::new(), &[], &[]).map(noted);
     }
     let mut v = crate::json_budget::from_str_bounded(s, crate::json_budget::MAX_VALUE_MEMORY_BYTES)
         .map_err(|e| DocError::Invalid(format!("not a SolidCraft design: {e}")))?;
@@ -691,7 +697,7 @@ pub fn read(s: &str) -> Result<Document> {
         return Err(DocError::Invalid("not a SolidCraft design".into()));
     }
     let (version, applied) = DESIGN.take_version(&mut v)?;
-    decode(v, version, applied.as_deref(), raw_drawings)
+    decode(v, version, applied.as_deref(), raw_drawings).map(noted)
 }
 
 /// Whether a design's text says a newer build saved it, read before anything else in it is.

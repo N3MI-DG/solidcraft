@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use scx_brep::{Changes, EdgeId, Entity, FaceId, Origin};
 use scx_num::units::Length;
+use scx_num::vector3d::Alignment;
 use solidcraft_geom::bspline::NurbsSurface;
 use solidcraft_kernel_api::HeldHistory;
 use solidcraft_kernel_api::history::{Change, FaceProv};
@@ -846,6 +847,30 @@ pub fn reverse_faces(body: &Body, at: &[Vec3]) -> Result<Body> {
     }
     let chosen = picked_faces(body, at)?;
     taken(body, &(0..body.face_count()).map(|f| (f, chosen.contains(&f))).collect::<Vec<_>>())
+}
+
+/// The faces of sheet body `was` that `now` has in the same place facing the other way: each face's
+/// index in `was` and the point inside it that was looked at. A face `now` does not have there, or
+/// whose sides cannot be told, is not listed; nor is one lying on two faces of `now` that face
+/// opposite ways. None for a solid (its faces face out) or a mesh.
+pub fn faces_turned_over(was: &Body, now: &Body) -> Vec<(usize, Vec3)> {
+    if !was.is_surface() || !now.is_surface() {
+        return Vec::new();
+    }
+    let reach = was.tolerance().max(now.tolerance()).max(1e-6);
+    let turned = |face: usize| -> Option<Vec3> {
+        let p = was.point_inside_face(face).ok()?;
+        let up = xv(was.face_normal_at(face, p).ok()??);
+        // How face `g` of `now` faces at `p`, against this one.
+        let faces = |g: usize| now.face_normal_at(g, p).ok().flatten().map(|n| up.alignment(xv(n), std::f64::consts::FRAC_PI_3));
+        // Most often the same face has the same number: no search then.
+        if matches!(now.point_lies_on_face(face, p, reach), Ok(Some(_))) && faces(face) == Some(Alignment::Same) {
+            return None;
+        }
+        let there = now.faces_within(p, reach).ok()?;
+        (!there.is_empty() && there.iter().all(|(g, _)| faces(*g) == Some(Alignment::Opposite))).then_some(p)
+    };
+    (0..was.face_count()).filter_map(|f| turned(f).map(|p| (f, p))).collect()
 }
 
 /// A body with some of its faces (indices in its face order) taken away and the gap left open
@@ -3020,6 +3045,34 @@ mod tests {
         let down = measure(&thicken(&turned, 2.0, false).unwrap()).unwrap().bbox;
         assert!((up.min.z - down.min.z - 2.0).abs() < 1e-9 && (up.max.z - down.max.z - 2.0).abs() < 1e-9, "{up:?} vs {down:?}");
         assert!(reverse_faces(&box_solid(Vec3::ZERO, Vec3::new(1.0, 1.0, 1.0)).unwrap(), &[]).is_err());
+    }
+
+    /// Two squares side by side, at x 0..10 and 10..20 on z = 0, sewn into one sheet. With the
+    /// second turned over, that face alone is told, at a point of it, whichever body is asked
+    /// about the other and whatever the faces' numbers; against itself none is. A square lying 1
+    /// above is not in the same place, and a solid's faces are never told.
+    #[test]
+    fn a_face_turned_over_in_place_is_told_and_no_other() {
+        let square = |x: f64, z: f64| {
+            let corners = [Vec2::new(x, 0.0), Vec2::new(x + 10.0, 0.0), Vec2::new(x + 10.0, 10.0), Vec2::new(x, 10.0)];
+            let plane = Plane { origin: Vec3::new(0.0, 0.0, z), ..Plane::XY };
+            patch_region(&plane, &Region2 { outer: Loop2::polygon(&corners), holes: vec![] }).unwrap()
+        };
+        let (left, right) = (square(0.0, 0.0), square(10.0, 0.0));
+        let two = stitch(&[&left, &right], 0.0).unwrap();
+        assert_eq!(two.face_count(), 2);
+        assert!(faces_turned_over(&two, &two).is_empty());
+        let one_over = reverse_faces(&two, &[Vec3::new(15.0, 5.0, 0.0)]).unwrap();
+        for (was, now) in [(&two, &one_over), (&one_over, &two)] {
+            let told = faces_turned_over(was, now);
+            assert!(matches!(told.as_slice(), [(_, p)] if p.x > 10.0), "{told:?}");
+        }
+        let other_order = stitch(&[&right, &left], 0.0).unwrap();
+        assert!(faces_turned_over(&two, &other_order).is_empty());
+        assert_eq!(faces_turned_over(&two, &reverse_faces(&other_order, &[]).unwrap()).len(), 2);
+        assert!(faces_turned_over(&left, &reverse_faces(&square(0.0, 1.0), &[]).unwrap()).is_empty());
+        let solid = box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 1.0)).unwrap();
+        assert!(faces_turned_over(&left, &solid).is_empty() && faces_turned_over(&solid, &left).is_empty());
     }
 
     /// A half tube wall (the arc of radius 5 from 0 to π, swept 10 up z) thickens out by 1 to the

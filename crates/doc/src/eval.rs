@@ -4338,6 +4338,12 @@ impl ModelState {
             + self.net_sheets_bytes()
     }
 
+    /// Feature `id`'s face points as its evaluation moved them onto its named faces, in the order of
+    /// [`crate::FeatureKind::face_points`]; `None` when it names no face.
+    pub(crate) fn face_points_used(&self, id: u64) -> Option<&[Vec3]> {
+        self.named_faces.get(&id).map(Vec::as_slice)
+    }
+
     pub fn body(&self, name: &str) -> Option<&ModelBody> {
         #[cfg(test)]
         cost_tests::count(|c| c.body_searches += 1);
@@ -5146,7 +5152,7 @@ fn fingerprint(doc: &Document, prev: u64, f: &Feature, vals: &BTreeMap<String, V
         // file alone does not reach a flat-only one.
         "midsurface-distant-blend-pairs-33954".hash(&mut h);
         // And those predating a sheet that faces the way its saved pair says, not the way this
-        // kernel numbers the pair's faces (decision 120).
+        // kernel numbers the pair's faces (decision 121).
         "midsurface-faces-as-saved-pair".hash(&mut h);
     }
     if matches!(

@@ -1306,6 +1306,8 @@ fn same_geometry_inputs(a: &Document, b: &Document) -> bool {
         load_warnings: _,
         // Which parts the built beads touch: read from the beads, never an input.
         weld_touches: _,
+        // Read by an open alone, never an input.
+        midsurface_facing_unsaid: _,
         body_name_log: _,
         newer_file: _,
         // What opening the design evaluated, for its first evaluation; no input.

@@ -1116,20 +1116,22 @@ fn a_square_tee_saved_with_two_edges_on_its_line_is_shown_rebuilt_with_one() {
 /// Where Offset Surface puts the sheet of `body` at `at` when it is moved 5 mm: the lowest and
 /// highest z of the new surface, `name`.
 fn offset_z(s: &mut Session, body: &str, at: [f64; 3], name: &str) -> [f64; 2] {
+    offset_box(s, body, at, name).map(|corner| corner.z)
+}
+
+/// The box of that new surface: its lowest and highest corner.
+fn offset_box(s: &mut Session, body: &str, at: [f64; 3], name: &str) -> [Vec3; 2] {
     let p = json!({"faces": [at], "distance": 5, "body": body, "body_name": name});
     s.execute("surface.offset", &p).unwrap_or_else(|e| panic!("{p}: {e}"));
     let state = s.model.state();
     let b = state.body(name).unwrap_or_else(|| panic!("no body {name}")).body.exact_bounds().unwrap_or_else(|e| panic!("{e}"));
-    [b.min.z, b.max.z]
+    [b.min, b.max]
 }
 
-/// Decision 120: the tee of 0.67.0 stored each floor pair bottom face (z = 0) first, top (z = 4)
+/// Decision 121: the tee of 0.67.0 stored each floor pair bottom face (z = 0) first, top (z = 4)
 /// second, and a flat sheet faces from the first toward the second: both halves of the floor's
 /// sheet, at z = 2, face up. Offset by 5 they lie at z = 7, as 0.67.0 has them. scx numbers the
 /// floor's top on the +y side before its bottom, which turned that half over (z = -3).
-///
-/// The rib is left out: 0.67.0 has it facing -y, which its stitch made it, and scx's does not yet
-/// (scx PF7242).
 #[test]
 fn an_offset_of_either_half_of_the_0_67_0_tees_floor_goes_up() {
     let mut opened = open_saved("midsurface-square-tee-0.67.0.sc");
@@ -1140,7 +1142,47 @@ fn an_offset_of_either_half_of_the_0_67_0_tees_floor_goes_up() {
     }
 }
 
-/// Decision 120: the same tee drawn here, its pairs stored as each app stores them. Round 39
+/// Decision 121: 0.67.0 stored the rib's pair with its -y face (y = -1.5) first, so its sheet, at
+/// y = 0, goes into the stitch facing +y; that stitch turned it, and 0.67.0 shows it facing -y: offset by
+/// 5 it lies at y = -5. scx's stitch leaves it as given, so opening the design swaps that pair, and
+/// says so; the floor's two pairs, whose sheets match, stay. Then every sheet's offset lies where
+/// 0.67.0 puts it, saved and opened again too. Undo gives the pair as 0.67.0 stored it: y = 5.
+#[test]
+fn an_offset_of_every_sheet_of_the_0_67_0_tee_goes_where_it_did() {
+    let faces = |s: &Session| s.doc.find_feature("Midsurface1").unwrap_or_else(|| panic!("no Midsurface1")).face_names.clone();
+    let rib = |s: &mut Session, name: &str, want: f64| {
+        let [lo, hi] = offset_box(s, "Mid", [0.0, 0.0, 13.0], name);
+        assert!((lo.y - want).abs() < 1e-4 && (hi.y - want).abs() < 1e-4, "{name}: {lo} to {hi}, not at y = {want}");
+    };
+    let mut opened = open_saved("midsurface-square-tee-0.67.0.sc");
+    let stored = faces(&opened);
+    assert_eq!(stored[4..], ["F3:side:l4", "F3:side:l2"], "the rib's -y face first");
+    let said = opened.settle_recheck(true);
+    assert!(matches!(said.as_slice(), [one] if one.starts_with("Midsurface1: 1 sheet would face the other way")), "{said:?}");
+    let now = faces(&opened);
+    assert_eq!((&now[..4], &now[4..]), (&stored[..4], &["F3:side:l2".to_string(), "F3:side:l4".to_string()][..]));
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let path = dir.path().join("tee.sc");
+    opened.execute("file.save_as", &json!({"path": path})).unwrap_or_else(|e| panic!("{e}"));
+    let mut again = crate::session();
+    again.execute("doc.open", &json!({"path": path})).unwrap_or_else(|e| panic!("{e}"));
+    let _ = again.settle_recheck(true);
+    assert_eq!(faces(&again), now, "nothing swapped again");
+    for s in [&mut opened, &mut again] {
+        rib(s, "OffRib", -5.0);
+        for (at, name) in [([0.0, 20.0, 2.0], "OffRight"), ([0.0, -20.0, 2.0], "OffLeft")] {
+            let z = offset_z(s, "Mid", at, name);
+            assert!(z.iter().all(|z| (z - 7.0).abs() < 1e-4), "{name}: {z:?}");
+        }
+    }
+    let mut undone = open_saved("midsurface-square-tee-0.67.0.sc");
+    let _ = undone.settle_recheck(true);
+    undone.execute("edit.undo", &json!({})).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(faces(&undone), stored);
+    rib(&mut undone, "OffRib", 5.0);
+}
+
+/// Decision 121: the same tee drawn here, its pairs stored as each app stores them. Round 39
 /// stored the +y half top first, so that half faces down and its offset by 5 lies at z = 2 - 5 =
 /// -3: it stays there. 0.67.0 stored it bottom first: z = 7. The -y half is bottom first in both.
 /// What the design holds decides, not the numbers the faces have here, and a rebuild from the

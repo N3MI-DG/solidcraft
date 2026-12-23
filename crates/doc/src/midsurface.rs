@@ -46,7 +46,7 @@ use solidcraft_kernel::{
     planar_regions_boolean, smooth_picks, split_sheet_where_it_cuts, stitch,
 };
 use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::eval::mirror_y;
 use crate::sheet_surface_convert::{cylinder_chart, cylinder_chart_in, face_region, planar_face};
@@ -272,7 +272,7 @@ pub struct Pair {
     chords: bool,
     /// Whether a design names the pair's faces the other way round than `faces` ([`pairs_at`]).
     /// `faces` runs by face number, which a rebuild can change; the order a design saved does
-    /// not, and decides which way the sheet faces (decision 120).
+    /// not, and decides which way the sheet faces (decision 121).
     turned: bool,
 }
 
@@ -4673,7 +4673,7 @@ pub fn face_at(body: &Body, p: [f64; 3]) -> Option<usize> {
 /// The pairs of `analysis` whose faces hold `points` (one pair of points per pair, as a design
 /// stores them): the pairs a feature built, found again without the heuristics. A pair is matched
 /// by its faces whatever its confidence, and keeps the order its points are given in: that, not
-/// the faces' numbers, says which way its sheet faces ([`surface_bodies`], decision 120). A pair
+/// the faces' numbers, says which way its sheet faces ([`surface_bodies`], decision 121). A pair
 /// given twice is taken once, in its first order.
 ///
 /// # Errors
@@ -4697,6 +4697,79 @@ pub fn pairs_at(body: &Body, analysis: &Analysis, points: &[[[f64; 3]; 2]]) -> R
         }
     }
     Ok(out)
+}
+
+/// The pairs of Midsurface `feature` (counted from 0, in its saved order) whose sheet faces the
+/// other way in `saved` than in `rebuilt`, and how many of its sheets' faces do. `saved` is the
+/// state another build saved after the feature and `rebuilt` this build's, or both are the
+/// design's final state; `model` is the rebuild. Each sheet is compared with the saved face in the
+/// same place ([`solidcraft_kernel::faces_turned_over`]); its pair is the one whose two faces lie
+/// nearest it. A sheet no saved body shows is not told.
+pub fn pairs_turned_over(
+    doc: &crate::Document,
+    model: &crate::Model,
+    feature: u64,
+    saved: &crate::ModelState,
+    rebuilt: &crate::ModelState,
+) -> (BTreeSet<usize>, usize) {
+    let none = (BTreeSet::new(), 0);
+    let Some(crate::FeatureKind::SurfaceMidsurface { body, faces, .. }) = doc.feature(feature).map(|f| &f.kind) else { return none };
+    let of = |state: &crate::ModelState| state.bodies.iter().filter(|b| b.feature == feature).cloned().collect::<Vec<_>>();
+    let was = of(saved);
+    let turned: Vec<(crate::ModelBody, Vec<Vec3>)> = of(rebuilt)
+        .into_iter()
+        .map(|now| {
+            let at = was.iter().flat_map(|was| solidcraft_kernel::faces_turned_over(&was.body, &now.body)).map(|(_, p)| p).collect();
+            (now, at)
+        })
+        .filter(|(_, at): &(_, Vec<Vec3>)| !at.is_empty())
+        .collect();
+    let count = turned.iter().map(|(_, at)| at.len()).sum();
+    if count == 0 {
+        return none;
+    }
+    // The pairs' faces, found as the rebuild found them.
+    let before = model.state_before(feature);
+    let picks: Vec<Vec3> = rebuilt.face_points_used(feature).map_or_else(|| crate::plain(faces), <[Vec3]>::to_vec);
+    let Some(solid) = crate::eval::body_at(&before, body, &picks).ok().and_then(|i| before.bodies.get(i)) else { return (BTreeSet::new(), count) };
+    let walls: Vec<Option<[usize; 2]>> =
+        picks.as_chunks::<2>().0.iter().map(|[a, b]| Some([face_at(&solid.body, array(*a))?, face_at(&solid.body, array(*b))?])).collect();
+    let mut pairs = BTreeSet::new();
+    for (now, at) in &turned {
+        // The sheets lie where the solid is shown, unless their body has a placement of its own.
+        let placed = match doc.model_body_offset(solid).filter(|_| !doc.body_offsets.contains_key(&now.name)) {
+            Some(offset) => solidcraft_kernel::transform_matrix(&solid.body, *offset).ok(),
+            None => Some(solid.body.clone()),
+        };
+        let Some(placed) = placed else { continue };
+        for p in at {
+            let away = |f: usize| Some(placed.closest_to_point(&[f], &[], array(*p)).ok()??.distance);
+            let nearest = walls
+                .iter()
+                .enumerate()
+                .filter_map(|(k, wall)| wall.and_then(|[a, b]| Some((away(a)? + away(b)?, k))))
+                .min_by(|x, y| x.0.total_cmp(&y.0));
+            pairs.extend(nearest.map(|(_, k)| k));
+        }
+    }
+    (pairs, count)
+}
+
+/// Swap the two faces of each of `pairs` (counted from 0) of a Midsurface: their points and their
+/// saved names. A flat or drafted wall's sheet then faces the other way. Any other feature is left
+/// as it is.
+pub fn swap_pairs(feature: &mut crate::Feature, pairs: &BTreeSet<usize>) {
+    let crate::FeatureKind::SurfaceMidsurface { faces, .. } = &mut feature.kind else { return };
+    for &k in pairs {
+        let Some(second) = k.checked_mul(2).and_then(|first| first.checked_add(1)).filter(|second| *second < faces.len()) else { continue };
+        faces.swap(second - 1, second);
+        if feature.face_names.len() == second {
+            feature.face_names.push(String::new());
+        }
+        if second < feature.face_names.len() {
+            feature.face_names.swap(second - 1, second);
+        }
+    }
 }
 
 /// Where every face of the body went: in a built pair, the rim of a built wall, or reported.
