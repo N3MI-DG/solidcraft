@@ -883,6 +883,13 @@ pub fn reverse_faces(body: &Body, at: &[Vec3]) -> Result<Body> {
 /// A body with some of its faces (indices in its face order) taken away and the gap left open
 /// (`scx_local::remove_faces`). Deleting every face is refused. The history is over `[body]`.
 pub fn remove_faces(body: &Body, faces: &[usize]) -> Result<Body> {
+    Ok(faces_taken_away(body, faces)?.inherit_split_lines(&[body]))
+}
+
+/// [`remove_faces`] without the body's split lines: for a step inside another operation whose
+/// body carries lines that operation does not keep (a Surface Trim's split, whose new edges are
+/// its cut, not lines split on purpose).
+pub(crate) fn faces_taken_away(body: &Body, faces: &[usize]) -> Result<Body> {
     body.require_brep("Delete Face")?;
     if faces.is_empty() {
         return Err(invalid("no faces given"));
@@ -892,7 +899,7 @@ pub fn remove_faces(body: &Body, faces: &[usize]) -> Result<Body> {
     }
     let ids = faces.iter().map(|f| body.face_id(*f)).collect::<Result<Vec<_>>>()?;
     let r = with_cx(|cx| scx_local::remove_faces(body.scx()?, &ids, cx).map_err(|e| scx_err("Delete Face", e)))?;
-    Ok(made_body(r.done.body, &r.done.changes, &[body])?.inherit_split_lines(&[body]))
+    made_body(r.done.body, &r.done.changes, &[body])
 }
 
 /// Why an emboss on a freeform face has no slab of only the part of the face under its profiles
