@@ -82,3 +82,26 @@ pub fn crossing(body: &Body) -> Result<Option<Crossing>, String> {
     }
     Ok(None)
 }
+
+/// Where the boundary of one of `body`'s faces lies on itself or folds, in plain words with the place (mm),
+/// as scx's check of a feature's result finds it: two of its edges along each other that are not joined, or a
+/// face folded over. `None` where it finds neither; what it leaves undecided is not one. Two edges that cross
+/// are another fault, and not told here.
+///
+/// # Errors
+/// The body cannot be read, or the check could not run (out of work or cancelled).
+pub fn lies_on_itself(body: &Body) -> Result<Option<String>, String> {
+    if body.is_mesh() {
+        return Ok(None);
+    }
+    let b = body.scx().map_err(|e| e.to_string())?;
+    let found = crate::scx::with_cx(|cx| scx_check::check(b, cx, scx_check::Scope::Feature)).map_err(|e| format!("check: {}", e.name()))?;
+    let at = |p: scx_num::vector3d::Point3| format!("({:.3}, {:.3}, {:.3})", p.x, p.y, p.z);
+    Ok(found.list.iter().find_map(|f| match f {
+        scx_check::Finding::EdgesOverlap { ends: [p, q], .. } => {
+            Some(format!("two edges of one of its faces lie along each other, not joined, from {} to {}", at(*p), at(*q)))
+        }
+        scx_check::Finding::FaceFolds { .. } => Some("one of its faces folds over itself".to_owned()),
+        _ => None,
+    }))
+}

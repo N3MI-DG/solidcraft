@@ -123,6 +123,7 @@ crates/engine/src/tests/blend_fit.rs::crease_round_too_large_for_a_narrow_round_
 crates/engine/src/tests/blend_fit.rs::crease_round_too_large_for_a_narrow_round_rolls_onto_the_side_wall D39+PF3745 0.5 was refused naming a fit between 0.38 and 0.4, as the pin refuses it (its rail leaves the strip)
 crates/engine/src/tests/blend_fit.rs::oversized_fillet_reports_the_fit_size_that_applies_cleanly D39 the two oversized fillets were the 14 x 6 x 10 bar's four uprights at 3.5 (fit 3) and the 80 x 15 x 20...
 crates/engine/src/tests/blend_fit.rs::shallow_circle_boss_round_above_its_height_is_the_edge_contact_round D39+PF4599 0.6 was refused naming 0.29 mm, as the pin refuses it
+crates/engine/src/tests/fillet_cone_run_out_saved.rs::a_round_run_out_onto_cone_frusta_saved_by_0_67_1_opens_rebuilt_on_the_cones D97 the round's ends capped by the cones and not by spline faces on them: the same solid, opened as rebuilt
 crates/engine/src/tests/nudge_slivers.rs::rounds_that_overlap_are_still_refused D39 the rounds were the slab's two long top edges at 2, over half its 3.5 mm thickness, which rule B now...
 crates/engine/src/tests/rim_blend_past_the_side_saved.rs::a_chamfer_past_the_side_refused_by_0_69_0_builds_on_open D99+PF7241 the foot in the ball stood 2 in a straight line, not 2 round it
 crates/engine/src/tests/robustness.rs::rounds_wider_than_half_the_wall_meet_in_a_mitre_and_never_open_the_surface D39 radius 1 was refused, as the pin refuses it

@@ -1160,6 +1160,7 @@ pub use validation::{Checked, NotChecked};
 pub use validation::{FeatureNotes, noted, renote};
 pub use validation::{full_check_findings, with_full_check};
 pub use validity::Validity;
+pub use validity::lies_on_itself;
 pub use validity::validity;
 pub use validity::{Crossing, crossing};
 pub use vertex_chamfer::chamfer_vertices;

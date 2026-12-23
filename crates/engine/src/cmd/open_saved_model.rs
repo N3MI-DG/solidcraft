@@ -6,6 +6,8 @@
 //! in one undo step, so Undo shows the rebuilt body. The open says which body differed and how.
 //! A body a link's Import feature made is shown as rebuilt instead: it is the linked file's, and a
 //! saved copy in front of it would stop its component following the file through Update Links.
+//! So is one measured to differ whose saved boundary lies on itself where the rebuilt one's does not
+//! (0.69.0's folded blend sheet: its two seam edges along each other, not joined), and the open says so.
 //! A design whose rebuild matches is left exactly as it opened.
 //!
 //! The comparison is one geometric criterion (decision 97, PF6091): the saved body and its rebuild
@@ -100,6 +102,7 @@ fn words(found: &solidcraft_kernel::same_solid::Finding) -> String {
         Finding::Sides { of_first: true, at: p } => format!("its face through {} has its material on the other side", at(p)),
         Finding::Sides { of_first: false, at: p } => format!("it has its material on the other side of a face through {}", at(p)),
         Finding::Pieces { first, second } => format!("its solid pieces and cavities do not correspond ({first} shells saved, {second} rebuilt)"),
+        Finding::Volume { first, second } => format!("it encloses a different volume (by {:.3e} mm³)", (second - first).abs()),
         Finding::NoForm => "it has no exact form to compare".into(),
         Finding::Undecided { what, at: Some(p) } => format!("{what} at {}", at(p)),
         Finding::Undecided { what, at: None } => what.clone(),
@@ -267,6 +270,18 @@ pub(crate) fn keep_saved_model(s: &mut Session, saved: &SavedModel) -> Vec<Strin
     said
 }
 
+/// Where the boundary of `saved` lies on itself, when that of its rebuild is shown not to: such a body is not
+/// kept over a sound rebuild it was measured to differ from. `None` too where either cannot be checked, or the
+/// difference is not measured: the saved body is kept then.
+fn lies_on_itself_as_saved_alone(saved: &ModelBody, rebuilt: Option<&ModelBody>, why: &Differs) -> Option<String> {
+    use solidcraft_kernel::lies_on_itself;
+    if !matches!(why, Differs::Changed(_)) {
+        return None;
+    }
+    let fault = lies_on_itself(&saved.body).ok().flatten()?;
+    matches!(lies_on_itself(&rebuilt?.body), Ok(None)).then_some(fault)
+}
+
 /// [`keep_saved_model`]'s bodies that differ.
 fn keep_bodies(s: &mut Session, saved: &SavedModel) -> Vec<String> {
     let Ok(saved_state) = saved.final_state() else { return Vec::new() };
@@ -308,6 +323,10 @@ fn keep_bodies(s: &mut Session, saved: &SavedModel) -> Vec<String> {
                 &why,
                 &format!(": it is shown as rebuilt, not kept as saved, so the linked component {component} still follows its file"),
             ));
+            continue;
+        }
+        if let Some(fault) = still_built.then(|| lies_on_itself_as_saved_alone(body, rebuilt.body(&body.name), &why)).flatten() {
+            warnings.push(shown_line(&body.name, &why, &format!(", and as saved {fault}, which the rebuilt one does not: it is shown as rebuilt")));
             continue;
         }
         match freeze(s, body) {
