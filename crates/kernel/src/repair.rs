@@ -660,7 +660,7 @@ mod tests {
         let kv = KnotVector::new(3, knots).unwrap();
         let curve = Curve::Nurbs(Arc::new(NurbsCurve::new(kv.clone(), points, None).unwrap()));
         let over = Extent1d::new(0.0, span).unwrap();
-        let accuracy = || Some(Arc::new(Recorded { acc: Accuracy::new(Length::from_mm(5e-3)).unwrap(), basis: Basis::Measured }));
+        let accuracy = || Some(Arc::new(Recorded { acc: Accuracy::new(Length::from_mm(5e-3)).unwrap(), basis: Basis::Stated }));
         let mut draft = brep.edit();
         for v in ends {
             draft.vertex_mut(v).unwrap().accuracy = accuracy();
