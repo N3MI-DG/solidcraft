@@ -360,8 +360,8 @@ pub enum FeatureNote {
         body: String,
         /// The middle of each stretch of a cut it is not proved along.
         near: Vec<solidcraft_values::Vec3>,
-        /// Where the cut went through a neck of the surface narrower than the resolution, and what
-        /// lies past it on the same side was not kept.
+        /// Where the cut went through a neck of the surface, and what lies past it on the same side
+        /// was not kept.
         necks: Vec<solidcraft_values::Vec3>,
     },
 }
@@ -449,7 +449,7 @@ impl FeatureNote {
                 arg("places")
             ),
             "diagnostic.trim_neck_lost" => format!(
-                "Which part of {body} to keep was decided by checking a few places along the cut, not all of it. {body} is narrower than the model's resolution near {}, so the cut goes through it there and the part beyond was not kept. Check that the right part was kept near {}",
+                "Which part of {body} to keep was decided by checking a few places along the cut, not all of it. The cut goes through a neck of {body} near {}, and the part beyond it was not kept. Check that the right part was kept near {}",
                 arg("necks"),
                 arg("places"),
                 body = arg("body"),

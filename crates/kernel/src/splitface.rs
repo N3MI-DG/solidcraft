@@ -562,14 +562,21 @@ const SLANTS: [f64; 3] = [1.2, 0.5, LEAST_OPENING];
 /// two can be off by, beside what the vertex records.
 const SAME_END: f64 = 1e-9;
 
-/// How often a stretch of an edge is halved, and the most work (pieces of either surface), to
-/// prove that.
+/// How often a stretch of an edge is halved to prove that, and the most work (pieces of either
+/// surface): for what is asked once for the edge, and for each attempt at a stretch of it.
 const HALVINGS: u32 = 5;
 
 /// How often a stretch and a border are halved, and how many pairs of their pieces are looked at, to
 /// prove the room between them ([`opens`]).
 const ROOM_HALVINGS: u32 = 10;
 const ROOM_PAIRS: u32 = 400;
+
+/// How often the part of a curve beside an end of it is halved ([`Stretch::end_part`]).
+const END_HALVINGS: u32 = 64;
+
+/// How many steps, each twice the last, a face's side is read in ([`ToolSide::leaves_at`]).
+const READ_STEPS: u32 = 64;
+
 const PROOF_WORK: u64 = 20_000;
 const STRETCH_WORK: u64 = 4_000;
 
@@ -687,9 +694,16 @@ impl ToolSide {
     /// the zone, for one of the angles [`CROSSINGS`]. With `n` the tool's normal beside the stretch,
     /// a point's height is its offset along `n` from the tool, followed from the edge on:
     ///
-    /// - **The tool below the way is one graph over the plane square to `n`:** all its normals within
-    ///   reach lie within an eighth of a turn of `n`. So the point below moves without a jump while
-    ///   it stays off the tool's ends, and a height of `sqrt 2` times the zone is an offset of a zone.
+    /// - **The tool below the way is followed from the edge on.** All its normals within reach lie
+    ///   within an eighth of a turn of `n`, so about each of its points it is a graph over the plane
+    ///   square to `n`, and the point below the way moves on with it, without a jump, on the
+    ///   sheet that the edge lies on, for as long as it does not come to an end of the tool. That
+    ///   does not say that the tool covers the plane once: a shallow helicoid's coils lie over each
+    ///   other, all facing nearly one way. It is the condition that heights are measured from
+    ///   the edge's own sheet, never from the nearest: from there `sqrt 2` times the zone is an
+    ///   offset of a zone. Which side of that sheet the face leaves this cut on is all that is
+    ///   asked, so what else of the tool lies over it does not matter; a read whose foot is on
+    ///   another sheet proves nothing.
     /// - **The way rises all along at the sine of that angle or more:** it is the way of steepest
     ///   rise, and the angle between any normal of the face and any of the tool within reach is
     ///   bounded off 0 and off a half turn, by a cone of the face's normals over the edge's image
@@ -713,8 +727,8 @@ impl ToolSide {
     /// no part of the body, must pass through the vertex to what it records ([`SAME_END`]).
     ///
     /// A stretch without that proof is halved, and what is left of it is not proved. That the three
-    /// reads were made against the part of the tool the edge lies on, and not one folded back over
-    /// it, is checked at each read ([`ToolSide::leaves_at`]).
+    /// reads were made against the sheet of the tool the edge lies on, not one folded back or coiled
+    /// over it, is checked at each read ([`ToolSide::leaves_at`]).
     fn unproved(&self, f: scx_brep::Face<'_>, edge: scx_brep::Edge<'_>) -> Result<Option<[f64; 2]>> {
         let scx_brep::EdgeShape::Curve { curve, interval } = edge.shape() else { return Ok(None) };
         let whole = [interval.min(), interval.max()];
@@ -822,7 +836,7 @@ impl ToolSide {
                     if j == 0 { lo = part.over[1] } else { hi = part.over[0] }
                 }
                 let far = Stretch { over: [lo, hi], ends: [None; 2], ..*b };
-                if lo < hi && !far.keeps_out_of(&near) && !opens(&beside, &far, room, &stop) {
+                if lo < hi && !far.keeps_out_of(&near, &stop) && !opens(&beside, &far, room, &stop) {
                     return Some(false);
                 }
             }
@@ -862,10 +876,13 @@ impl ToolSide {
         let mut left: Option<[f64; 2]> = None;
         let mut open = vec![(whole, 0)];
         while let Some(([a, b], depth)) = open.pop() {
+            if stop.is_set() {
+                break;
+            }
             if proved(a, b) {
                 continue;
             }
-            let m = 0.5 * (a + b);
+            let m = a.midpoint(b);
             if depth < HALVINGS && a < m && m < b {
                 open.extend([([a, m], depth + 1), ([m, b], depth + 1)]);
             } else {
@@ -908,7 +925,10 @@ impl ToolSide {
         // Just past the zone, so that a piece little wider than it is read too.
         let mut step = 1.01 * zone;
         let mut before: Option<Point2> = None;
-        while step <= size {
+        for _ in 0..READ_STEPS {
+            if step > size || stop.is_set() {
+                return None;
+            }
             let at = foot(jet.point + inward * step)?;
             let clear = match before {
                 Some(b) => all_inside(&mut cells, b, at, 6),
@@ -939,25 +959,54 @@ impl ToolSide {
     }
 
     /// Whether the tool (one whole surface) runs on from its point at `a` to the one at `b`, a read's
-    /// two feet, without going more than some steps off and without folding back: so that the second
-    /// is not on another part of it lying over the first. By a box and a cone over the parameters
-    /// between them, round by its seam where the surface closes there.
+    /// two feet, as one graph over the plane square to its normal `n` at `a`: so that the second is
+    /// not on another part of it lying over the first, folded back or a coil farther on.
+    ///
+    /// A way on the tool joins them: the straight one in its parameters, or, only where a
+    /// direction really repeats ([`ParamDomain::Periodic`]), two such by one point of the seam. An open gap
+    /// between two ends, however narrow, is no way. All of it lies within `far` of the first
+    /// point. In a box `sqrt 2` times as far about that point the tool has no end, and all its
+    /// normals lie within [`MOST_TURN`] of `n`. So from the first point it can be followed over
+    /// every straight line of that plane, for `far`: those never leave the box, nor
+    /// reach an end. That makes one graph over a disc, whose points are each reached one way only, and
+    /// the way between the feet, which starts on it and stays over the disc, stays on it. What
+    /// else of the tool lies over the disc is another sheet, and does not matter.
     fn one_sheet(&self, a: Point2, b: Point2, step: f64) -> bool {
         let Ok(tool) = self.whole_surface() else { return false };
-        let domain = tool.domain().working(Clamp::Sample, Clamp::Sample);
-        let (u, v) = (domain.x_interval(), domain.y_interval());
-        let joined = |a: Point2, b: Point2| {
-            Extent2d::hull([a, b]).is_some_and(|r| {
-                tool.box_over(r).is_some_and(|b| b.max_length() <= 8.0 * step) && tool.normal_cone_over(r).is_some_and(|(_, half)| half < MOST_TURN)
-            })
+        let (mut budget, stop) = (Budget::new(STRETCH_WORK), crate::scx::call_stop());
+        let of = tool.domain();
+        let domain = of.working(Clamp::Sample, Clamp::Sample);
+        let from = tool.point(a);
+        let Some(n) = tool.normal(a, [Approach::Above; 2]) else { return false };
+        // How far a way goes from the first point, at most.
+        let far = |legs: &[[Point2; 2]]| -> Option<f64> {
+            legs.iter()
+                .map(|leg| {
+                    let b = tool.box_over(Extent2d::hull(*leg)?)?;
+                    Some(b.corners().into_iter().map(|c| (c - from).length()).fold(0.0, f64::max))
+                })
+                .try_fold(0.0, |most: f64, one| Some(most.max(one?)))
         };
-        let round = |over: Extent1d, at: &dyn Fn(f64) -> [Point2; 2]| {
-            [[over.min(), over.max()], [over.max(), over.min()]].into_iter().any(|[x, y]| {
-                let ([from, _], [_, to]) = (at(x), at(y));
-                tool.point(from).closer_than(step, tool.point(to)) && joined(a, from) && joined(to, b)
-            })
+        let one_graph = |legs: &[[Point2; 2]], budget: &mut Budget| -> Option<bool> {
+            let far = far(legs)?;
+            if far.is_nan() || far > 8.0 * step {
+                return Some(false);
+            }
+            let near = Extent3d::from_point(from)?.expanded(std::f64::consts::SQRT_2 * far * (1.0 + scx_surface::NEAR) + SAME_END)?;
+            let mut outside = |r: Extent2d| tool.box_over(r).is_some_and(|b| b.are_disjoint(&near, 0.0));
+            let [_, turn] = tool.normal_angle_over(domain, n.as_vec(), &mut outside, budget, &stop).ok()??;
+            Some(turn < MOST_TURN && ends_keep_out_of(tool, &near, &stop))
         };
-        joined(a, b) || round(u, &|u| [Point2::new(u, a.y), Point2::new(u, b.y)]) || round(v, &|v| [Point2::new(a.x, v), Point2::new(b.x, v)])
+        if one_graph(&[[a, b]], &mut budget) == Some(true) {
+            return true;
+        }
+        let (lo, hi) = (domain.min(), domain.max());
+        let mid = a.midpoint(b);
+        let seams = [(&of.u, [Point2::new(lo.x, mid.y), Point2::new(hi.x, mid.y)]), (&of.v, [Point2::new(mid.x, lo.y), Point2::new(mid.x, hi.y)])];
+        seams.into_iter().filter(|(d, _)| matches!(d, ParamDomain::Periodic { .. })).any(|(_, [p, q])| {
+            // The same point of the seam, by either end of the period.
+            [[p, q], [q, p]].into_iter().any(|[out, back]| one_graph(&[[a, out], [back, b]], &mut budget) == Some(true))
+        })
     }
 
     /// The tool's surface, where it is one whole surface: a plane's or a face's.
@@ -1073,7 +1122,7 @@ impl<'a> Stretch<'a> {
 
     fn halves(self) -> Option<[Stretch<'a>; 2]> {
         let [a, b] = self.over;
-        let m = 0.5 * (a + b);
+        let m = a.midpoint(b);
         (a < m && m < b)
             .then_some([Stretch { over: [a, m], ends: [self.ends[0], None], ..self }, Stretch { over: [m, b], ends: [None, self.ends[1]], ..self }])
     }
@@ -1094,19 +1143,26 @@ impl<'a> Stretch<'a> {
         let gone = |t: f64| !self.curve.point(t).closer_than(2.0 * size, p);
         // One that closes on itself has its farthest point about halfway.
         if !gone(far) {
-            far = 0.5 * (at + far);
+            far = at.midpoint(far);
         }
         if !gone(far) {
             return None;
         }
-        while gone(0.5 * (at + far)) {
-            far = 0.5 * (at + far);
+        // Each step must come strictly nearer the end; else, or after so many, `far` does as it is:
+        // it is one that goes far enough, only farther than need be.
+        let stop = crate::scx::call_stop();
+        for _ in 0..END_HALVINGS {
+            let near = at.midpoint(far);
+            if near == at || near == far || stop.is_set() || !gone(near) {
+                break;
+            }
+            far = near;
         }
         Some(Stretch { over: [at.min(far), at.max(far)], ..self })
     }
 
     /// Whether all of it is proved outside `near` (`scx_curve::Curve::enclose_over`, halved).
-    fn keeps_out_of(self, near: &Extent3d) -> bool {
+    fn keeps_out_of(self, near: &Extent3d, stop: &scx_num::budget::Stop) -> bool {
         let mut open = vec![self];
         let mut looked = 0;
         while let Some(s) = open.pop() {
@@ -1115,12 +1171,42 @@ impl<'a> Stretch<'a> {
                 continue;
             }
             match s.halves() {
-                Some(two) if looked < ROOM_PAIRS => open.extend(two),
+                Some(two) if looked < ROOM_PAIRS && !stop.is_set() => open.extend(two),
                 _ => return false,
             }
         }
         true
     }
+}
+
+/// Whether every end of `surface` is proved outside `near`: the sides of its parameters, but for a
+/// direction that repeats. One that only comes back to where it started has two ends here.
+fn ends_keep_out_of(surface: &Surface, near: &Extent3d, stop: &scx_num::budget::Stop) -> bool {
+    let of = surface.domain();
+    let (lo, hi) = {
+        let d = of.working(Clamp::Sample, Clamp::Sample);
+        (d.min(), d.max())
+    };
+    let mut open = Vec::new();
+    if !matches!(of.u, ParamDomain::Periodic { .. }) {
+        open.extend([lo.x, hi.x].map(|x| [Point2::new(x, lo.y), Point2::new(x, hi.y)]));
+    }
+    if !matches!(of.v, ParamDomain::Periodic { .. }) {
+        open.extend([lo.y, hi.y].map(|y| [Point2::new(lo.x, y), Point2::new(hi.x, y)]));
+    }
+    let mut looked = 0;
+    while let Some([a, b]) = open.pop() {
+        looked += 1;
+        if Extent2d::hull([a, b]).and_then(|r| surface.box_over(r)).is_some_and(|b| b.are_disjoint(near, 0.0)) {
+            continue;
+        }
+        let m = a.midpoint(b);
+        if looked >= ROOM_PAIRS || m == a || m == b || stop.is_set() {
+            return false;
+        }
+        open.extend([[a, m], [m, b]]);
+    }
+    true
 }
 
 /// A cone proved to hold every normal of `surface` on the part of it about `p`, a point on it, that can be
@@ -1188,7 +1274,7 @@ fn opens(stretch: &Stretch<'_>, border: &Stretch<'_>, room: f64, stop: &scx_num:
     let mut pairs = 0;
     while let Some((s, c, depth)) = open.pop() {
         pairs += 1;
-        if pairs > ROOM_PAIRS {
+        if pairs > ROOM_PAIRS || stop.is_set() {
             return false;
         }
         let shared: Vec<[usize; 2]> =
@@ -1831,6 +1917,99 @@ mod tests {
 
     fn top(b: &Body, z: f64) -> usize {
         b.faces(0.01).unwrap().iter().position(|f| (f.centroid.z - z).abs() < 1e-6 && f.plane_normal.is_some()).unwrap()
+    }
+
+    /// The halving towards an end of a stretch comes to an end also where no number lies between
+    /// the two parameters, from either end and whichever of them the middle rounds to.
+    #[test]
+    fn an_end_of_a_stretch_is_found_between_neighbouring_parameters() {
+        let along = |from: f64| Curve::Line(scx_curve::Line::new(Point3::new(-from, 0.0, 0.0), XVec3::new(1.0, 0.0, 0.0)).unwrap());
+        let big = 4_503_599_627_370_496.0; // 2^52: whole numbers follow each other from here on
+        for a in [big + 1.0, big + 2.0] {
+            let curve = along(a);
+            let stretch = Stretch { curve: &curve, over: [a, a + 1.0], ends: [None; 2] };
+            for end in [0, 1] {
+                assert_eq!(stretch.end_part(end, 0.001).map(|s| s.over), Some([a, a + 1.0]), "{a}, {end}");
+            }
+        }
+        let curve = along(0.0);
+        let stretch = Stretch { curve: &curve, over: [0.0, 1000.0], ends: [None; 2] };
+        for end in [0, 1] {
+            let [lo, hi] = stretch.end_part(end, 0.001).unwrap().over;
+            assert!((0.002..=0.004).contains(&(hi - lo)) && [lo, 1000.0 - hi][end] == 0.0, "{lo} {hi}");
+            assert!(Stretch { over: [0.0, 0.001], ..stretch }.end_part(end, 0.001).is_none());
+        }
+    }
+
+    /// The strip between the curves `rows` (each its points, a quadratic spline's), as a tool.
+    fn strip(rows: [Vec<Vec3>; 2]) -> ToolSide {
+        let n = rows[0].len();
+        let spans = n - 2;
+        let mut u = vec![0.0; 3];
+        u.extend((1..spans).map(|i| i as f64));
+        u.extend([spans as f64; 3]);
+        let points = rows.concat();
+        let body = crate::nurbs_sheet(
+            &solidcraft_geom::bspline::NurbsSurface::new([2, 1], [u, vec![0.0, 0.0, 1.0, 1.0]], &points, &vec![1.0; 2 * n]).unwrap(),
+        )
+        .unwrap();
+        ToolSide::of(&SplitTool::Face { body: &body, face: 0 }, &body).unwrap()
+    }
+
+    /// Two feet on a tool are on one sheet of it only where it runs on from one to the other close by:
+    /// not across the open gap of a strip bent almost shut, 2e-5 wide, whose lips face each other, but
+    /// across the seam of a surface that really repeats, a cylinder's or either of a torus's.
+    #[test]
+    fn a_tool_runs_on_across_its_period_and_not_across_a_gap() {
+        let gap = 1e-5;
+        let turn = |k: usize| gap + (2.0 * std::f64::consts::PI - 2.0 * gap) * k as f64 / 64.0;
+        let row = |z: f64| (0..=64).map(|k| Vec3::new(turn(k).det_cos(), turn(k).det_sin(), z)).collect::<Vec<_>>();
+        let open = strip([row(0.0), row(1.0)]);
+        let tool = open.whole_surface().unwrap();
+        let over = tool.domain().working(Clamp::Sample, Clamp::Sample);
+        let in_by = |u: f64| 1e-5 / tool.jet::<1>(Point2::new(u, 0.5), [Approach::Above; 2]).get(1, 0).unwrap().length();
+        let (first, last) = (over.min().x, over.max().x);
+        let feet = [Point2::new(first + in_by(first), 0.5), Point2::new(last - in_by(last), 0.5)];
+        assert!(tool.point(feet[0]).closer_than(4.1e-5, tool.point(feet[1])));
+        assert!(!open.one_sheet(feet[0], feet[1], 1e-4) && !open.one_sheet(feet[1], feet[0], 1e-4));
+        assert!(open.one_sheet(Point2::new(20.3, 0.5), Point2::new(20.301, 0.5), 1e-4));
+
+        let tube = cylinder(Vec3::ZERO, Vec3::Z, 1.0, 1.0).unwrap();
+        let round = (0..3).find(|f| tube.faces(0.01).unwrap()[*f].plane_normal.is_none()).unwrap();
+        let circle = Seg2::Arc { center: Vec2::new(5.0, 0.0), radius: 1.0, start: 0.0, sweep: 2.0 * std::f64::consts::PI };
+        let xz = Plane::new(Vec3::ZERO, Vec3::X, Vec3::Z).unwrap();
+        let ring = crate::revolve_sheet(&xz, &[vec![circle]], Vec2::ZERO, Vec2::new(0.0, 1.0), 0.0, 2.0 * std::f64::consts::PI).unwrap();
+        for (body, face, ways) in [(&tube, round, 1), (&ring, 0, 2)] {
+            let side = ToolSide::of(&SplitTool::Face { body, face }, body).unwrap();
+            let over = side.whole_surface().unwrap().domain().working(Clamp::Sample, Clamp::Sample);
+            let (lo, hi, mid) = (over.min(), over.max(), over.min().midpoint(over.max()));
+            let across = [
+                [Point2::new(lo.x + 1e-5, mid.y), Point2::new(hi.x - 1e-5, mid.y + 1e-5)],
+                [Point2::new(mid.x, lo.y + 1e-5), Point2::new(mid.x + 1e-6, hi.y - 1e-5)],
+            ];
+            for [a, b] in across.into_iter().take(ways) {
+                assert!(side.one_sheet(a, b, 1e-4) && side.one_sheet(b, a, 1e-4), "{a:?} {b:?}");
+                assert!(!side.one_sheet(a, mid, 1e-4));
+            }
+        }
+    }
+
+    /// The coils of a tiny helicoid lie over each other, a pitch of 3e-5 apart, all facing nearly one
+    /// way and all of it in a small box: two feet a turn apart are not on one sheet, two on one coil are.
+    #[test]
+    fn two_coils_of_a_helicoid_are_not_one_sheet() {
+        let turn = |k: usize| std::f64::consts::TAU * (k as f64 - 0.5) / 16.0;
+        let row = |r: f64| {
+            (0..=32).map(|k| Vec3::new(r * turn(k).det_cos(), r * turn(k).det_sin(), 3e-5 * turn(k) / std::f64::consts::TAU)).collect::<Vec<_>>()
+        };
+        let coils = strip([row(2e-5), row(1e-3)]);
+        let tool = coils.whole_surface().unwrap();
+        // Inwards enough that the way round is as small as the steps allow, outwards off the inner edge.
+        let at = |u: f64, r: f64| Point2::new(u, (r - 2e-5) / (1e-3 - 2e-5));
+        let (a, b) = (at(4.0, 6e-5), at(20.0, 6e-5));
+        assert!(tool.point(a).closer_than(3.1e-5, tool.point(b)));
+        assert!(!coils.one_sheet(a, b, 3e-5) && !coils.one_sheet(b, a, 3e-5));
+        assert!(coils.one_sheet(at(4.0, 5e-4), at(4.1, 5e-4), 3e-5));
     }
 
     #[test]
