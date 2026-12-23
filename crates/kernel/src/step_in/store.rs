@@ -75,7 +75,8 @@ pub(super) fn find(text: &str, body_index: Option<usize>, heal: bool) -> Option<
 
 /// The bytes' format: a reader of another one finds nothing.
 /// 3: bodies keep their exact mass properties and tight bounding box (the pin's #22667).
-/// 4: bodies keep the material the file states, so an import kept before that is read again.
+/// 4: bodies keep the material the file states, and a surface model with closed and open shells
+/// keeps all its bodies, so an import kept before that is read again.
 const MAGIC: &[u8; 8] = b"SCSTEPI4";
 
 fn key(identity: &str, text: &str, body_index: Option<usize>, heal: bool, mode: &str, rigor: &str) -> String {
