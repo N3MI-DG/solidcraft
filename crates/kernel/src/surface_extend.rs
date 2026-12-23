@@ -1465,6 +1465,31 @@ mod tests {
         assert_eq!(nat.face_count(), 1);
     }
 
+    /// Curved sheets whose extensions run away from their faces build as one face (main's
+    /// #35353): the parabola z = x²/20 past x = 10, which opens upward, and an S-shaped cubic
+    /// past either end, which bends away from the rest of the S.
+    #[test]
+    fn extensions_clear_of_their_faces_are_built() {
+        let v = Vec2::new;
+        let s = vec![Seg2::Cubic { p0: v(-10.0, 5.0), p1: v(-10.0 / 3.0, 0.0), p2: v(10.0 / 3.0, 0.0), p3: v(10.0, -5.0) }];
+        let s_curve = crate::extrude_sheet(&Plane::XZ, &[s], 0.0, 10.0).unwrap();
+        let p = parabola();
+        let mut cases: Vec<(&str, &Body, Vec3, ExtendMode, f64)> = vec![
+            ("parabola", &p, Vec3::new(10.0, 5.0, 5.0), ExtendMode::Tangent, 10.0),
+            ("parabola", &p, Vec3::new(10.0, 5.0, 5.0), ExtendMode::Curvature, 10.0),
+        ];
+        for at in [Vec3::new(10.0, 5.0, 5.0), Vec3::new(-10.0, 5.0, -5.0)] {
+            for (mode, d) in [(ExtendMode::Natural, 10.0), (ExtendMode::Natural, 30.0), (ExtendMode::Curvature, 10.0), (ExtendMode::Tangent, 10.0)] {
+                cases.push(("S-curve", &s_curve, at, mode, d));
+            }
+        }
+        for (what, sheet, at, mode, d) in cases {
+            let out = extend_surface(sheet, &[at], &with(mode, ExtendLimit::Distance(d), true))
+                .unwrap_or_else(|e| panic!("{what} at {at:?}, {mode:?} {d}: {e}"));
+            assert_eq!(out.face_count(), 1, "{what} at {at:?}, {mode:?} {d}");
+        }
+    }
+
     /// Back to the surface's own bounds: the half saddle (a B-spline over 0…10 × 0…10, x from 0
     /// to 5) goes back to its whole patch; the half cylinder trimmed by a slanted plane (top
     /// from z = 15 down to 10 and back) goes back to its span, heights 0…15: 150π.

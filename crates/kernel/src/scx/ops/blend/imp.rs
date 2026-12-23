@@ -285,8 +285,21 @@ fn run(body: &Body, what: &str, chamfer_scale: bool, asks: &[BlendAsk], opts: &B
     // scx carries an asked edge a larger round swallows (PF2798, decision 18), and says so where
     // its own round then adds nothing (PF3045): that edge is removed, not rounded.
     let removed = super::unhonoured(brep, body, what, &done.done.report.warnings);
+    law_by_parameter(what, &done.done.report.warnings);
     let out = held_result(body, done.done.body, &done.done.changes)?;
     Ok((out, removed))
+}
+
+/// Notes a changing radius that could not run evenly along its edge's length (scx PF5833): the
+/// radii at the ends are those asked, the ones between are not.
+fn law_by_parameter(what: &str, warnings: &[scx_brep::op::Warning]) {
+    let edges = warnings.iter().filter(|w| matches!(w.kind, scx_brep::op::WarningKind::LawByParameter { .. })).count();
+    if edges > 0 {
+        let places = if edges == 1 { String::new() } else { format!(" ({edges} edges)") };
+        crate::validation::notice(format!(
+            "the {what}'s radius is as set at the ends of its edge, but may change unevenly between them: the edge's length could not be measured{places}"
+        ));
+    }
 }
 
 pub(super) fn blend(body: &Body, what: &str, kind: Kind, edges: &[Vec3], sizes: &[f64]) -> Result<Body> {

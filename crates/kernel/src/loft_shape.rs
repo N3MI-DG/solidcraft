@@ -416,6 +416,18 @@ pub(crate) fn refusal(r: &LoftRefusal, count: usize, reversed: bool) -> KernelEr
         LoftRefusal::ConnectorAtEnd { connector, section: s } => {
             format!("loft connector {} lies at the end of an open section {}: move the connector", connector + 1, section(s))
         }
+        // scx PF6872: a loft whose wall would pass through itself, by how it does.
+        LoftRefusal::Pinched { .. } => {
+            "the loft would thin to nothing between its sections: move the sections or the end point, or add a section where it narrows".into()
+        }
+        LoftRefusal::TurnsOver { .. } => {
+            "the loft would turn inside out between its sections, so its wall would cross itself: move or turn a section, or add one between them"
+                .into()
+        }
+        LoftRefusal::WallsCross { .. } => {
+            "two neighbouring walls of the loft would cross beside the edge they share: turn or move a section, or add a guide rail or a connector"
+                .into()
+        }
         r => scx_make::loft::LoftError::Refused(r).to_string(),
     };
     KernelError::Invalid(message)

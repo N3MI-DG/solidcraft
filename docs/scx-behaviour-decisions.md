@@ -1092,3 +1092,39 @@ Each entry says:
 - **Differences from main:** a round wall held as a spline counts where scx proves it round. A size so near the body's tolerance that it can't be told from another counts as its own, so a count can be too low there, never too high.
 - **Decided:** scx, 2026-12-23.
 - **Tests:** kernel `surface_kind::tests::a_plate_s_like_holes_are_one_group` (main's); engine `cmd::drawing_gdt::tests::step_export_with_pmi_writes_a_counted_diameter_on_a_pattern_of_like_holes`.
+
+### 128. The wall a circle's sweep leaves is one face where it was two halves, and picks of a half follow (scx PF7366)
+- **Before (the port):** a circle swept with Stretch along a guide rail, or with an end scale on a leaning profile, has ellipses for its sections. Its wall was two half faces with an edge between them on each side, and each end had two half rims.
+- **Now:** it is one closed wall with one seam, where the circle starts, and one closed rim at each end.
+- **Saved picks:** a pick of either half wall takes the whole wall. A pick of a half rim takes the whole rim. The edge at the circle's start is the seam. The edge opposite the start is gone: a pick of it is reported lost. It is never put on the seam, which is the only edge left where the wall meets itself. A name of a piece of a half wall falls back to the whole wall.
+- **Why:** the user drew one circle. The halves were the kernel's, and the seam is not the edge that was picked on the other side.
+- **Decided:** scx, 2026-12-23 (PF7366); the picks by the port coordinator, 2026-12-23.
+- **Tests:** doc `names_of_a_stretched_circles_half_walls_find_the_whole_wall`.
+
+### 129. A round or chamfer that reaches a closed cavity opens into it (main's #34856, scx PF7217)
+- **Before (the port):** it was refused, as breaking through the wall into the hollow.
+- **Now, as in main:** the blend opens the cavity. A size found by a search (the largest that fits) and a tapered fillet still keep every cavity closed, and are refused past the wall.
+- **Decided:** main #34856; scx PF7217, 2026-12-23.
+- **Tests:** kernel `issue_1080_tests::a_chamfer_through_the_wall_into_a_cavity_opens_into_it`, `map_on_threads_carries_the_kept_voids`.
+
+### 130. A changing radius runs evenly along the edge's length (scx PF5833, its ruling D83)
+- **Before (the port):** on a spline or an ellipse it followed the curve's own parameter, so the same edge stored in another way got another round. Lines and circles were even already.
+- **Now:** halfway along the edge's length the radius is the one set for halfway, whatever the curve. One law along a chain of edges gives each edge its share by length. Where the length can't be measured, the radii at the ends are those set, the ones between may not be, and the feature says so.
+- **Differs from main:** main spreads the law along a chain by the edges' parameters.
+- **Saved designs:** such a round on a spline or an ellipse changes when the design is rebuilt.
+- **Why:** the user sets a radius at a place on the edge, and does not see the parameter.
+- **Decided:** scx, 2026-12-23 (D83).
+- **Tests:** scx's own (PF5833); none here yet.
+
+### 131. A loft whose wall would pass through itself is refused by name (scx PF6872)
+- **Before (the port):** some were built with a wall that crosses itself.
+- **Now:** refused, with the reason in the app's words: it would thin to nothing between its sections, turn inside out, or two neighbouring walls would cross beside the edge they share.
+- **To a point far to one side**, where the wall spaced by its lengths would come back through itself, scx spaces the sections by their planes' heights instead. Every other loft is spaced as in 122.
+- **Decided:** scx, 2026-12-23 (PF6872).
+- **Tests:** scx's own; none here yet.
+
+### 132. A STEP file with a broken product record opens, with the record named (scx PF7478)
+- **Before (the port):** one product record that named a missing or wrong entity refused the whole file.
+- **Now, as in main:** the record is left out and named in the import's messages, and the rest comes in. Products that no top-level product reaches are told once: their structure is left out and their solids come in without it.
+- **Decided:** scx, 2026-12-23 (PF7478).
+- **Tests:** scx's own; the import's messages here are main's (`step_in::tests`).

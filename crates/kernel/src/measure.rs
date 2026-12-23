@@ -511,37 +511,55 @@ pub fn reach_past(b: &Body, end: solidcraft_values::Vec3, toward: solidcraft_val
     Ok(hi.max(0.0))
 }
 
+/// `pull` as scx takes it.
+fn scx_pull(pull: &Pull) -> scx_bodyq::Pull {
+    let (o, d) = (pull.origin, pull.direction);
+    scx_bodyq::Pull { origin: crate::scx::point([o.x, o.y, o.z]), direction: crate::scx::vector([d.x, d.y, d.z]), on_plane: pull.on_plane }
+}
+
 /// The facts about each face of `b` against `pull`, in the body's face order: how it lies
 /// against the pull, its normals' proved angles to it, what keeps it from pulling free and the
 /// faces it is tangent to ([`FaceFacts`]).
 ///
 /// # Errors
-/// Unported: scx has no pull-side reading of a body's faces yet.
+/// Unported: scx finds the angles, catches and tangents (its row PF5712), but not yet how a
+/// face's surface lies against the pull ([`FaceFacts::lie`], its row PF7213).
 pub fn pull_side_facts(b: &Body, pull: &Pull) -> Result<Vec<FaceFacts>> {
     let _ = (b, pull);
-    Err(crate::route::unported(crate::scx::gaps::Gap::Queries, "pull side: the facts about each face against a pull (draft, catches, tangents)"))
+    Err(crate::route::unported(crate::scx::gaps::Gap::Queries, "pull side: how each face's surface lies against a pull"))
 }
 
 /// Whether each face of `b` in `faces` (its face order) has an outward normal that turns more
 /// than `angle` (radians) from `pull`'s direction anywhere on it, in order ([`NormalsPast`]).
 ///
 /// # Errors
-/// Unported: scx has no pull-side reading of a body's faces yet.
+/// A mesh body, a face the body does not have, a pull with no direction, an angle past a half
+/// turn; work stopped or past its bound.
 pub fn normals_past(b: &Body, faces: &[usize], pull: &Pull, angle: f64) -> Result<Vec<NormalsPast>> {
-    let _ = (b, faces, pull, angle);
-    Err(crate::route::unported(
-        crate::scx::gaps::Gap::Queries,
-        "pull side: whether a face's normals turn past an angle from a pull, with a point where they do",
-    ))
+    let _span = solidcraft_profile::span("kernel", "normals_past");
+    let brep = b.scx()?;
+    let ids = faces.iter().map(|&f| b.face_id(f)).collect::<Result<Vec<_>>>()?;
+    let (mut budget, stop) = crate::body::work();
+    let found = scx_bodyq::normals_past(brep, &ids, scx_pull(pull).direction, angle, &mut budget, &stop)
+        .map_err(|e| crate::body::bodyq_error("a face's normals against a pull", e))?;
+    Ok(found
+        .into_iter()
+        .map(|n| match n {
+            scx_bodyq::NormalsPast::Somewhere { point, .. } => NormalsPast::Somewhere { point: Vec3::new(point.x, point.y, point.z) },
+            scx_bodyq::NormalsPast::Nowhere => NormalsPast::Nowhere,
+            scx_bodyq::NormalsPast::Unknown => NormalsPast::Unknown,
+        })
+        .collect())
 }
 
 /// The faces of `b` in the plane `pull` starts from, by the way each faces.
 ///
 /// # Errors
-/// Unported: scx has no pull-side reading of a body's faces yet.
+/// A mesh body; a pull with no direction or not finite.
 pub fn faces_on_pull_plane(b: &Body, pull: &Pull) -> Result<PlaneFaces> {
-    let _ = (b, pull);
-    Err(crate::route::unported(crate::scx::gaps::Gap::Queries, "pull side: the faces in the plane a pull starts from"))
+    let found = scx_bodyq::faces_on_pull_plane(b.scx()?, &scx_pull(pull)).map_err(|e| crate::body::bodyq_error("the faces in a pull's plane", e))?;
+    let looks = |along: bool| found.iter().filter(|f| f.along == Some(along)).count();
+    Ok(PlaneFaces { count: found.len(), along: looks(true), against: looks(false) })
 }
 
 #[cfg(test)]

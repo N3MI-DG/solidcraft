@@ -1267,9 +1267,12 @@ impl Reading {
                 format!("{} entity ids are defined twice (first #{first}); the first definitions were used", duplicates.len()),
             );
         }
+        let mut not_reached = None;
         for w in &imp.read.report.warnings {
             match w {
                 scx_step::ImportWarning::NoBodies => {}
+                // Said once, below.
+                scx_step::ImportWarning::ProductsNotReached { .. } => not_reached = Some(w.to_string()),
                 scx_step::ImportWarning::Protocol(doubt) => self.note(IssueKind::File, None, 0, doubt.to_string()),
                 scx_step::ImportWarning::SeveralUncertainties { representation } => self.note(
                     IssueKind::File,
@@ -1293,6 +1296,8 @@ impl Reading {
                 cut_off.len(),
                 product_name(&self.ex, first)
             );
+            self.note(IssueKind::File, None, 0, said);
+        } else if let Some(said) = not_reached {
             self.note(IssueKind::File, None, 0, said);
         }
         if body_index.is_none() {
