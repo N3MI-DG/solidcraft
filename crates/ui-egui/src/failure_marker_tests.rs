@@ -44,6 +44,7 @@ fn refused_round_in_a_part(h: &mut Harness, shift: [f64; 3]) -> u64 {
         tangent_chain: true,
         edge_radii: Vec::new(),
         overflow: FilletOverflow::RollPast,
+        saved_radii: Vec::new(),
     };
     let mut last = 0;
     for kind in [

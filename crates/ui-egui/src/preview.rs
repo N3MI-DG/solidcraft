@@ -315,6 +315,12 @@ impl WorkerResult {
         let location = error.failure_location().cloned().map(Box::new);
         Self { unretried: error.is_unretried(), job: Err(error.to_string()), location }
     }
+
+    /// Whether the feature was refused: with no preview, or with the model as it is and the faces
+    /// refused ([`Built::refused`]).
+    fn is_refusal(&self) -> bool {
+        self.job.as_ref().map_or(true, |built| built.refused.is_some())
+    }
 }
 
 /// Set in the keys of the scenes a [`Layer`] moves (see [`PreviewState::moving_layer`]).
@@ -1042,7 +1048,7 @@ impl PreviewState {
                     // worker. Show completed joint/distance results from the same setup, and tools
                     // built for inputs since changed, then compute the latest. Errors still require
                     // an exact key.
-                    let located = outcome.job.is_err();
+                    let located = outcome.is_refusal();
                     self.apply(k, outcome.job);
                     // The place of this refusal; a built result has none.
                     self.error_location = outcome.location.filter(|_| located && self.error.is_some());
@@ -1674,7 +1680,7 @@ fn spawn(pv: &mut PreviewState, key: u64, scratch: Session, cmds: Vec<(String, V
     if outcome.unretried && !certify {
         pv.certify_retry = Some(key);
     } else {
-        let located = outcome.job.is_err();
+        let located = outcome.is_refusal();
         pv.apply(key, outcome.job);
         pv.error_location = outcome.location.filter(|_| located && pv.error.is_some());
     }
@@ -1838,7 +1844,7 @@ pub(crate) fn worker_location(
     colors: Colors,
 ) -> (bool, Option<Box<solidcraft_engine::kernel::FailureLocation>>) {
     let outcome = compute_candidate(s, cmds, colors, false, None, None);
-    (outcome.job.is_err(), outcome.location)
+    (outcome.is_refusal(), outcome.location)
 }
 
 #[cfg(test)]
@@ -1879,7 +1885,8 @@ fn compute_whole_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors, 
             };
             b.refused = e.refused_faces().cloned();
             b.error = Some(e.to_string());
-            return WorkerResult { job: Ok(b), unretried: e.is_unretried() };
+            let location = e.failure_location().cloned().map(Box::new);
+            return WorkerResult { job: Ok(b), unretried: e.is_unretried(), location };
         }
         Err(e) => return WorkerResult::err(e),
     };
