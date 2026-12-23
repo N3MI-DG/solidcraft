@@ -4344,6 +4344,37 @@ fn intersect_through_a_face_with_no_closed_form_cuts_the_other_faces_exactly() {
     assert!(!ends.iter().any(|e| sagged(e[1]) || sagged(e[3])), "a rim or bore end from the mesh: {ends:?}");
 }
 
+/// Points along a control-point spline without weights, both ends and five in every knot span,
+/// by de Boor's algorithm.
+fn control_spline_points(curve: &Value) -> Vec<[f64; 2]> {
+    let numbers = |v: &Value| v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect::<Vec<_>>();
+    assert!(curve["weights"].as_array().is_none_or(|w| w.iter().all(|w| w.as_f64() == Some(1.0))), "{curve:?}");
+    let degree = curve["degree"].as_u64().unwrap() as usize;
+    let knots = numbers(&curve["knots"]);
+    let control: Vec<Vec<f64>> = curve["points_at"].as_array().unwrap().iter().map(numbers).collect();
+    assert_eq!(knots.len(), control.len() + degree + 1, "{curve:?}");
+    let mut out = Vec::new();
+    for span in degree..control.len() {
+        let (a, b) = (knots[span], knots[span + 1]);
+        if a == b {
+            continue;
+        }
+        for k in 0..=5 {
+            let t = a + (b - a) * f64::from(k) / 5.0;
+            let mut d: Vec<[f64; 2]> = control[span - degree..=span].iter().map(|p| [p[0], p[1]]).collect();
+            for r in 1..=degree {
+                for j in (r..=degree).rev() {
+                    let (lo, hi) = (knots[j + span - degree], knots[j + 1 + span - r]);
+                    let s = (t - lo) / (hi - lo);
+                    d[j] = [0, 1].map(|i| (1.0 - s) * d[j - 1][i] + s * d[j][i]);
+                }
+            }
+            out.push(d[degree]);
+        }
+    }
+    out
+}
+
 /// Where Intersect's cut is already exact it stays as it is: a box's outline (through it and on
 /// its bottom face), a cylinder's and a sphere's circle, a tilted cylinder's 21 segments.
 #[test]

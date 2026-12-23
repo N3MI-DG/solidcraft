@@ -617,9 +617,9 @@ mod tests {
     }
 
     /// A 10 mm box one of whose edges along x is a cubic over `[0, span]` on main's cluster of
-    /// knots about its middle, `cluster` (its half widths, as shares of the span) apart, its middle control points raised by `bump` (mm, along z), its uses'
-    /// pcurves that curve's own. `spike` raises the middle control point of one use's pcurve
-    /// alone. The edge, its ends and its uses are 5e-3 mm accurate.
+    /// knots about its middle, `cluster` (its half widths, as shares of the span) apart. Its middle
+    /// control points are raised by `bump` (mm, along z), and its uses' pcurves are that curve's
+    /// own; `spike` raises the middle control point of one use's pcurve alone. The edge, its ends and its uses are 5e-3 mm accurate.
     fn box_with_a_cusp(span: f64, cluster: [f64; 2], bump: [f64; 3], spike: f64) -> Body {
         use scx_brep::{EdgeShape, UseGeom};
         use scx_curve::{Curve, Curve2};
