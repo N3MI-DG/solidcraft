@@ -931,3 +931,19 @@ Each entry says:
 - **Decided:** scx coordinator, 2026-12-22.
 - **Tests:** engine `loft_rails_tests::a_loft_along_three_rails_saved_by_0_69_0_keeps_its_shape_until_it_is_edited` (Test change).
 - **Status:** the rule is in place; `Use Rebuilt Body` comes with the next merge of main.
+
+### 117. Sketch Intersect: a face the kernel can't cut exactly falls back to the display mesh alone
+- **Before (main):** the body was cut once for all the faces that needed the kernel's curves. Where that cut failed, every one of those faces came from the display mesh.
+- **Now:** scx cuts each face on its own, so only the face it refuses comes from the mesh. The warning counts those faces, as in main. Stopping the work ends the Intersect with no result; main went on with the mesh.
+- **Why:** the other faces' exact curves are right whatever happens to one face.
+- **Decided:** the port, 2026-12-22.
+- **Tests:** doc `project::projection_cache_tests` (main's four on the fallback and its note).
+- **Status:** written on branch `r41-lost-fixes`, not built yet.
+
+### 118. Delete Face takes a later round off only where scx can do it from the body alone (scx PF4891)
+- **Before (main):** a round that ends in the corner of a later round is deleted by taking the later round off and putting it back. Where that fails, main could also undo the later feature by the body the timeline had before it (SolidCraft PR #30837).
+- **Now:** the first way works, through `scx_blend::delete_faces_past_later_round`. The second is not in scx: such a delete is refused, and the message names both faces and says to take the later round off in the timeline first.
+- **Why:** scx's Delete Face takes no earlier bodies yet. A refusal changes nothing in the part.
+- **Decided:** the port, 2026-12-22, until scx PF4891.
+- **Tests:** kernel `delete_face::tests` (main's three on a later round's corner and a pocket's upright round).
+- **Status:** written on branch `r41-lost-fixes`, not built yet.
