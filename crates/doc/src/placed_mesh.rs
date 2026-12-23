@@ -297,6 +297,181 @@ impl ModelBody {
     }
 }
 
+/// A set of display cells kept together, held apart from the body that fills them: a body's own
+/// cells (its reference mesh, its display plans, their meshes and its sampled displays at each quality), its edge
+/// polylines, or the definition cells a placed or mirrored copy shares with the other copies of
+/// its definition. A result the evaluation cache keeps pays for the units of its bodies once they
+/// are filled and no state of the design holds them ([`super::EvalCache`]): they are filled
+/// after the result is kept, when a view or a check (Clearance, Interference) meshes the body,
+/// and every clone of the body shares them.
+#[derive(Clone, Debug)]
+pub(super) enum DisplayUnit {
+    Own {
+        mesh: Arc<OnceLock<Arc<Mesh>>>,
+        plan: Arc<[OnceLock<Option<Arc<TessPlan>>>; 4]>,
+        plan_mesh: Arc<[OnceLock<Option<Arc<Mesh>>>; 4]>,
+        sampled: SampledCells,
+        /// The body's opposite hand, which may be made after the unit is held
+        /// ([`DisplayUnit::hand_units`]).
+        hand: Arc<OnceLock<OppositeHand>>,
+    },
+    /// A body's edge polylines: their own unit, since a body that keeps another's meshes
+    /// ([`ModelBody::keep_meshes_of`]) draws its edges again.
+    Lines(Arc<OnceLock<kernel::EdgeLines>>),
+    Placed(Arc<PlacedMesh>),
+}
+
+impl DisplayUnit {
+    /// What tells this unit apart while it lives: the address of its reference mesh cell, which
+    /// every holder of the unit shares, or of its edge polylines' cell.
+    pub(super) fn id(&self) -> usize {
+        match self {
+            DisplayUnit::Own { mesh, .. } => Arc::as_ptr(mesh) as usize,
+            DisplayUnit::Lines(lines) => Arc::as_ptr(lines) as usize,
+            DisplayUnit::Placed(placed) => Arc::as_ptr(&placed.mesh) as usize,
+        }
+    }
+
+    /// The bytes its filled cells hold.
+    pub(super) fn filled_bytes(&self) -> usize {
+        match self {
+            DisplayUnit::Own { mesh, plan, plan_mesh, sampled, .. } => filled_bytes(mesh, plan, plan_mesh, sampled),
+            DisplayUnit::Lines(lines) => lines.get().map_or(0, kernel::EdgeLines::heap_bytes),
+            DisplayUnit::Placed(placed) => filled_bytes(&placed.mesh, &placed.plans, &placed.plan_meshes, &placed.sampled),
+        }
+    }
+
+    /// Calls `f` with the units of the opposite hands made so far for the body or definition
+    /// whose cells these are ([`OppositeHand`]), each with the cell it lives in: they live as
+    /// long as that cell does. A hand is made when a copy is first mirrored from the body, which
+    /// may be after a holder took this unit, so a holder takes them when the unit is looked at
+    /// again.
+    pub(super) fn hand_units(&self, mut f: impl FnMut(DisplayUnit, &HandCell)) {
+        let cell = match self {
+            DisplayUnit::Own { hand, .. } => hand,
+            DisplayUnit::Placed(placed) => &placed.opposite_hand,
+            DisplayUnit::Lines(_) => return,
+        };
+        each_hand_unit(cell, &mut |unit| f(unit.held(), cell));
+    }
+}
+
+/// The cell a body's opposite hand is made in, shared by the body's clones and by the placements
+/// of a definition. Its address tells it apart while it lives ([`ModelBody::display_held_ids`]).
+pub(super) type HandCell = Arc<OnceLock<OppositeHand>>;
+
+/// Calls `f` with the units of the opposite hand in `cell` and of those made from it in turn: a
+/// definition's own opposite hand is that of the copies mirrored from its copies.
+fn each_hand_unit<'a>(cell: &'a OnceLock<OppositeHand>, f: &mut impl FnMut(UnitOf<'a>)) {
+    let mut hand = cell.get();
+    while let Some(h) = hand {
+        f(UnitOf::Own(&h.definition));
+        f(UnitOf::Lines(&h.definition.edge_lines));
+        hand = h.definition.opposite_hand.get();
+    }
+}
+
+/// A [`DisplayUnit`] borrowed from the body that holds it.
+enum UnitOf<'a> {
+    Own(&'a ModelBody),
+    Lines(&'a Arc<OnceLock<kernel::EdgeLines>>),
+    Placed(&'a Arc<PlacedMesh>),
+}
+
+impl UnitOf<'_> {
+    fn id(&self) -> usize {
+        match self {
+            UnitOf::Own(b) => b.mesh_cell_id(),
+            UnitOf::Lines(lines) => Arc::as_ptr(lines) as usize,
+            UnitOf::Placed(placed) => Arc::as_ptr(&placed.mesh) as usize,
+        }
+    }
+
+    fn held(&self) -> DisplayUnit {
+        match self {
+            UnitOf::Own(b) => DisplayUnit::Own {
+                mesh: b.mesh.clone(),
+                plan: b.plan.clone(),
+                plan_mesh: b.plan_mesh.clone(),
+                sampled: b.sampled.clone(),
+                hand: b.opposite_hand.clone(),
+            },
+            UnitOf::Lines(lines) => DisplayUnit::Lines(Arc::clone(lines)),
+            UnitOf::Placed(placed) => DisplayUnit::Placed(Arc::clone(placed)),
+        }
+    }
+}
+
+/// The bytes the filled cells of one unit hold. The display plans and their meshes are mostly the
+/// sampled displays' own (behaviour decision 42), and Normal quality's mesh can be the reference
+/// mesh: each plan and mesh counts once.
+fn filled_bytes(
+    mesh: &OnceLock<Arc<Mesh>>,
+    plans: &[OnceLock<Option<Arc<TessPlan>>>; 4],
+    plan_meshes: &[OnceLock<Option<Arc<Mesh>>>; 4],
+    sampled: &[OnceLock<Option<kernel::SampledDisplay>>; 4],
+) -> usize {
+    let sampled = || sampled.iter().filter_map(|cell| cell.get()?.as_ref());
+    let mut plans: Vec<&Arc<TessPlan>> =
+        plans.iter().filter_map(|cell| cell.get()?.as_ref()).chain(sampled().map(kernel::SampledDisplay::drawing_plan)).collect();
+    plans.sort_unstable_by_key(|p| Arc::as_ptr(p));
+    plans.dedup_by(|a, b| Arc::ptr_eq(a, b));
+    let mut meshes: Vec<&Arc<Mesh>> = mesh
+        .get()
+        .into_iter()
+        .chain(plan_meshes.iter().filter_map(|cell| cell.get()?.as_ref()))
+        .chain(sampled().map(kernel::SampledDisplay::drawing_mesh))
+        .collect();
+    meshes.sort_unstable_by_key(|m| Arc::as_ptr(m));
+    meshes.dedup_by(|a, b| Arc::ptr_eq(a, b));
+    let plans = plans.into_iter().map(|p| kernel::plan_heap_bytes(p));
+    plans.chain(meshes.into_iter().map(|m| m.heap_bytes())).fold(0, usize::saturating_add)
+}
+
+impl ModelBody {
+    /// Calls `f` with each of this body's display units: its own cells and edge polylines, its
+    /// definition's cells when it is a placed or mirrored copy, and those of the definitions its
+    /// opposite hands keep for its mirrored copies ([`OppositeHand`]), which stay alive with it
+    /// once those copies are gone. A cell not filled yet is only looked at, never filled.
+    fn each_display_unit<'a>(&'a self, f: &mut impl FnMut(UnitOf<'a>)) {
+        f(UnitOf::Own(self));
+        f(UnitOf::Lines(&self.edge_lines));
+        for p in [&self.mesh_placement, &self.mirrored_mesh].into_iter().flatten() {
+            f(UnitOf::Placed(p));
+        }
+        for cell in self.hand_cells() {
+            each_hand_unit(cell, f);
+        }
+    }
+
+    /// The cells this body's opposite hands are made in: its own, and its definition's when it is
+    /// a placed or mirrored copy.
+    fn hand_cells(&self) -> impl Iterator<Item = &HandCell> {
+        let placed = [&self.mesh_placement, &self.mirrored_mesh].into_iter().flatten();
+        std::iter::once(&self.opposite_hand).chain(placed.map(|p| &p.opposite_hand))
+    }
+
+    /// This body's display units ([`DisplayUnit`], [`ModelBody::each_display_unit`]).
+    pub(super) fn display_units(&self, out: &mut Vec<DisplayUnit>) {
+        self.each_display_unit(&mut |unit| out.push(unit.held()));
+    }
+
+    /// The [`DisplayUnit::id`] of each of this body's display units, without holding them.
+    pub(super) fn display_unit_ids(&self, mut out: impl FnMut(usize)) {
+        self.each_display_unit(&mut |unit| out(unit.id()));
+    }
+
+    /// What a state holding this body holds for display: its units ([`ModelBody::display_unit_ids`])
+    /// and the address of each cell its opposite hands are made in ([`HandCell`]), made or not.
+    /// A hand made after the state was counted is held through its cell.
+    pub(super) fn display_held_ids(&self, mut out: impl FnMut(usize)) {
+        self.display_unit_ids(&mut out);
+        for cell in self.hand_cells() {
+            out(Arc::as_ptr(cell) as usize);
+        }
+    }
+}
+
 /// What became of a sampled display asked for within a budget ([`ModelBody::sampled_display_within`]).
 #[derive(Clone, Debug)]
 pub enum SampledWithin {

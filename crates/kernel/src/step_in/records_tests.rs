@@ -194,6 +194,66 @@ fn a_frozen_sheet_keeps_its_area_and_box_and_no_volume() {
     assert_eq!(frozen.bodies, records.bodies);
 }
 
+/// Every kind of solid is still counted as one: poles and seams (a sphere, a cone, a torus, a
+/// cylinder), a void, two lumps in one body, and a copy placed elsewhere.
+#[test]
+fn whole_solids_are_not_taken_for_open_bodies() {
+    use crate::BoolOp;
+    use solidcraft_values::Vec3;
+    let cube = |at: f64, size: f64| crate::box_solid(Vec3::new(at, at, at), Vec3::new(at + size, at + size, at + size)).unwrap();
+    let cone = crate::revolve_about_axis(Vec3::ZERO, Vec3::Z, &[[0.0, 0.0], [5.0, 0.0], [0.0, 10.0]]).remove(0);
+    let shapes = [
+        ("sphere", crate::sphere(Vec3::ZERO, 5.0).unwrap()),
+        ("cone", cone),
+        ("torus", crate::torus(Vec3::ZERO, 10.0, 3.0).unwrap()),
+        ("cylinder", crate::cylinder(Vec3::ZERO, Vec3::Z, 5.0, 10.0).unwrap()),
+        ("void", crate::boolean(&cube(0.0, 20.0), &cube(5.0, 5.0), BoolOp::Cut).unwrap().unwrap()),
+        ("round void", crate::boolean(&cube(-10.0, 20.0), &crate::sphere(Vec3::ZERO, 5.0).unwrap(), BoolOp::Cut).unwrap().unwrap()),
+        ("two lumps", crate::boolean(&cube(0.0, 5.0), &cube(20.0, 5.0), BoolOp::Union).unwrap().unwrap()),
+    ];
+    for (name, body) in &shapes {
+        let input = [super::NativeRecordBody { name: (*name).into(), body, issues: Vec::new() }];
+        let (shared, made) = super::records_from_bodies("Part", &input).unwrap();
+        let mut records = ImportRecords::clone(&shared);
+        let mut copy = RecordBody { scx: None, face_origin: Vec::new(), copy_of: Some(0), ..records.bodies[0].clone() };
+        copy.placement = Some([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 400.0, 0.0, 1.0]]);
+        records.bodies.push(copy);
+        records.tree[0].bodies = vec![0, 1];
+        let read = records_import(&records).unwrap();
+        assert_eq!(made.bodies[0].body.material_region_count(), if *name == "two lumps" { 2 } else { 1 }, "{name}");
+        assert!(made.bodies[0].closed && read.bodies.len() == 2 && read.bodies.iter().all(|b| b.closed), "{name}: {:?}", read.warnings);
+        assert_eq!((made.report.solids, read.report.solids, read.report.parts), (1, 1, 1), "{name}: a part placed twice is one solid");
+        let volume = |b: &crate::Body| measure(b).unwrap().volume;
+        let v = volume(body);
+        assert!(read.bodies.iter().all(|b| (volume(&b.body) - v).abs() < 1e-6 * v), "{name}");
+    }
+}
+
+/// Why a body came in as surfaces is the same whether its records are made from bodies or read
+/// back, and a body beside it has no such reason.
+#[test]
+fn records_from_bodies_keep_why_a_body_came_in_as_surfaces() {
+    let open = records_import(&kept(SQUARE_SHEET)).unwrap().bodies.remove(0).body;
+    let solid = crate::box_solid(solidcraft_values::Vec3::ZERO, solidcraft_values::Vec3::new(10.0, 20.0, 30.0)).unwrap();
+    let why = crate::ImportIssue {
+        kind: crate::IssueKind::ImportedAsSurfaces,
+        item: None,
+        part: "Open".into(),
+        paths: Vec::new(),
+        faces: 0,
+        times: 1,
+        detail: "Open: came in as surfaces".into(),
+    };
+    let inputs = [
+        super::NativeRecordBody { name: "Open".into(), body: &open, issues: vec![why] },
+        super::NativeRecordBody { name: "Box".into(), body: &solid, issues: Vec::new() },
+    ];
+    let (records, made) = super::records_from_bodies("Part", &inputs).unwrap();
+    let read = records_import(&records).unwrap();
+    let refused = |imp: &crate::StepImport| imp.bodies.iter().map(|b| b.refused.clone()).collect::<Vec<_>>();
+    assert_eq!(refused(&made), [Some("Open: came in as surfaces".to_string()), None]);
+    assert_eq!(refused(&read), refused(&made));
+}
 /// A copy of a record body is that body's part placed again: the same faces and volume where its
 /// own placement puts it, and the same file item and face sources, so the design knows both as one
 /// part, and the import's report counts it once. The copy carries no record of its own.

@@ -106,8 +106,19 @@ pub(crate) fn convex_polyhedron_sides(hs: &[HalfSpace]) -> Result<(Body, Vec<usi
 /// came from (face certificates: sketches and press-pulls attach to them), and the body keeps
 /// the lines its faces were split along on purpose.
 pub fn shell(b: &Body, open: &[Vec3], thickness: f64) -> Result<Body> {
+    shell_with_walls(b, open, thickness).map(|(made, _)| made)
+}
+
+/// [`shell`], with each place where a feature it left solid leaves the wall thicker than asked
+/// (#36479): none, as scx refuses a body with a feature whose faces it cannot offset by the wall
+/// rather than leave that feature solid.
+pub fn shell_with_walls(b: &Body, open: &[Vec3], thickness: f64) -> Result<(Body, Vec<solidcraft_kernel_api::ThickWall>)> {
     let _span = solidcraft_profile::span("kernel", "shell");
-    crate::offset_backend::shell(b, open, thickness)?.inherit_split_lines(&[b]).with_shell_planar_sources(b, thickness, open)
+    if thickness.is_finite() && thickness > 1e6 {
+        return Err(KernelError::Invalid("shell: the thickness must be at most 1000000 mm".into()));
+    }
+    let made = crate::offset_backend::shell(b, open, thickness)?;
+    Ok((made.inherit_split_lines(&[b]).with_shell_planar_sources(b, thickness, open)?, Vec::new()))
 }
 
 /// Grow the closed solid `b` by `distance` along its faces' outward normals (negative: shrink it),
@@ -221,8 +232,11 @@ pub fn draft_faces(b: &Body, faces: &[usize], neutral: &solidcraft_values::Plane
 pub fn offset_faces(b: &Body, at: &[Vec3], distance: f64) -> Result<Body> {
     let _span = solidcraft_profile::span("kernel", "offset_faces");
     b.require_brep("offset faces")?;
-    if !distance.is_finite() || distance.abs() > 1e6 {
-        return Err(KernelError::Invalid("offset distance".into()));
+    if !distance.is_finite() {
+        return Err(KernelError::Invalid("the offset distance must be finite".into()));
+    }
+    if distance.abs() > 1e6 {
+        return Err(KernelError::Invalid("the offset distance must be at most 1000000 mm either way".into()));
     }
     let healed = crate::boolean_record::healed(b)?.with_split_lines(b.splits.clone());
     let mut chosen: Vec<usize> = Vec::new();

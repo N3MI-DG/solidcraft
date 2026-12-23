@@ -8,6 +8,9 @@ use solidcraft_geom::prelude::*;
 use solidcraft_math::det::DetMath;
 use solidcraft_values::{Plane, Vec3};
 
+/// What [`Document::rebind_faces`] calls a face painted in this design while it works.
+const OWN_LOOK: &str = "painted face";
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod rebind_tests;
@@ -842,11 +845,13 @@ impl Document {
         for (name, target) in &mut self.print_faces {
             renew(target, &format!("print face {name}"), None);
         }
-        let faces =
-            self.appearances.faces.iter_mut().chain(
-                self.links.values_mut().flat_map(|link| link.inherited.iter_mut().flat_map(|properties| properties.faces.iter_mut().flatten())),
-            );
-        for face in faces {
+        // A face painted in this design is also found by its place, so one that isn't renewed can
+        // still have its look. Who rebuilds the body says which are lost, on the body it is then
+        // ([`Document::painted_faces_found`]).
+        let own = self.appearances.faces.iter_mut().map(|face| (face, if linked { "face appearance" } else { OWN_LOOK }));
+        let inherited =
+            self.links.values_mut().flat_map(|link| link.inherited.iter_mut().flat_map(|properties| properties.faces.iter_mut().flatten()));
+        for (face, label) in own.chain(inherited.map(|face| (face, "face appearance"))) {
             if let Some(name) = &face.name {
                 let mut target = ConfigFaceTarget {
                     body: face.body.clone(),
@@ -856,7 +861,7 @@ impl Document {
                     certificate: face.certificate.clone(),
                     piece: false,
                 };
-                if renew(&mut target, "face appearance", None) {
+                if renew(&mut target, label, None) {
                     face.name = Some(target.name);
                 }
                 // A painted face (not strict, with no certificate) follows its face by name and
@@ -868,6 +873,7 @@ impl Document {
                 }
             }
         }
+        warnings.retain(|warning| !warning.starts_with(OWN_LOOK));
         warnings.extend(flat_lost);
         warnings
     }

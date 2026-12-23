@@ -241,6 +241,27 @@ impl<'a> Query<'a> {
         out
     }
 
+    /// Whether edge `e` meets its two faces outward (`Some(true)`, convex) or inward
+    /// (`Some(false)`, concave) by more than `min_angle_rad` radians, all along it where it is not
+    /// within that angle of tangent (`scx_bodyq::convex_along`, a proof). `None` when the edge is
+    /// tangent, changes side along itself, has not two faces, or scx cannot decide it. `accept` is
+    /// not needed.
+    #[must_use]
+    pub fn sharp_edge_side(&self, e: usize, min_angle_rad: f64, accept: f64) -> Option<bool> {
+        let _ = accept;
+        let b = self.body?;
+        let id = *self.ids().edges.get(e)?;
+        if !min_angle_rad.is_finite() {
+            return None;
+        }
+        let smooth = min_angle_rad.clamp(1e-9, std::f64::consts::FRAC_PI_2 - 1e-9);
+        match scx_bodyq::convex_along(b, id, smooth, &mut budget(), &self.stop) {
+            Ok(scx_bodyq::ConvexAlong::Convex) => Some(true),
+            Ok(scx_bodyq::ConvexAlong::Concave) => Some(false),
+            _ => None,
+        }
+    }
+
     /// Whether `p` lies within `margin` mm of any edge span `(edge, [t_lo, t_hi])` in `edges`:
     /// a span that is the whole edge by scx's exact distance, a part of one by 64 points along
     /// it.

@@ -79,8 +79,9 @@ fn sizes_ok(what: &str, sizes: &[f64]) -> Result<()> {
     if sizes.is_empty() || sizes.len() > MAX_POINTS {
         return Err(KernelError::Invalid(format!("{what}: select 1…{MAX_POINTS} edges")));
     }
-    if !sizes.iter().copied().all(size_ok) {
-        return Err(KernelError::Invalid(format!("{what}: the size must be positive and finite")));
+    if let Some(bad) = sizes.iter().copied().find(|s| !size_ok(*s)) {
+        let (subject, positive) = (format!("{what}: the size"), format!("{what}: the size must be positive and finite"));
+        return Err(crate::checks::blend_size_refusal(bad, &subject, &positive));
     }
     Ok(())
 }

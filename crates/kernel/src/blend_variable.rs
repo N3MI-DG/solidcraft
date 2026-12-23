@@ -588,8 +588,8 @@ pub fn fillet_tapered(body: &Body, edges: &[Vec3], radius: f64) -> Result<(Body,
 pub fn fillet_chord(body: &Body, edges: &[Vec3], chord: f64) -> Result<Body> {
     let _span = solidcraft_profile::span("kernel", "fillet_chord");
     body.require_brep("fillet")?;
-    if !(chord.is_finite() && chord > 1e-6 && chord < 1e6) {
-        return Err(KernelError::Invalid("the chord length must be positive".into()));
+    if !crate::checks::blend_size_ok(chord) {
+        return Err(crate::checks::blend_size_refusal(chord, "the chord length", "the chord length must be positive"));
     }
     if edges.is_empty() || edges.len() > 1000 {
         return Err(KernelError::Invalid("select 1…1000 edges".into()));

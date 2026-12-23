@@ -466,8 +466,11 @@ pub fn fillet_radii(body: &Body, edges: &[(Vec3, f64)]) -> Result<Body> {
     if edges.is_empty() || edges.len() > 1000 {
         return Err(KernelError::Invalid("select 1…1000 edges".into()));
     }
-    if edges.iter().any(|(p, r)| !(p.is_finite() && r.is_finite() && *r > 1e-6 && *r < 1e6)) {
-        return Err(KernelError::Invalid("fillet size must be positive".into()));
+    if edges.iter().any(|(p, _)| !p.is_finite()) {
+        return Err(KernelError::Invalid("the edge points must be finite".into()));
+    }
+    if let Some((_, bad)) = edges.iter().find(|(_, r)| !crate::checks::blend_size_ok(*r)) {
+        return Err(crate::checks::blend_size_refusal(*bad, "fillet size", "fillet size must be positive"));
     }
     let (points, radii): (Vec<Vec3>, Vec<f64>) = edges.iter().copied().unzip();
     crate::scx::ops::blend::fillet_each(body, &points, &radii, crate::FilletTurn::Mitre)

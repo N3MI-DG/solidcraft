@@ -4426,6 +4426,16 @@ fn exact_boxes_separate(a: &Body, b: &Body, gap: f64, tol: f64) -> bool {
 pub struct EdgeLines(Vec<(usize, Vec<Vec3>)>);
 
 impl EdgeLines {
+    /// The bytes these polylines hold on the heap, by capacity: for a cache with a byte budget,
+    /// as [`Mesh::heap_bytes`] is.
+    #[must_use]
+    pub fn heap_bytes(&self) -> usize {
+        let list = |bytes: usize, item: usize| bytes.saturating_mul(item);
+        self.0
+            .iter()
+            .fold(list(self.0.capacity(), size_of::<(usize, Vec<Vec3>)>()), |n, (_, pts)| n.saturating_add(list(pts.capacity(), size_of::<Vec3>())))
+    }
+
     /// The edge nearest `p`.
     pub fn nearest(&self, p: Vec3) -> Option<usize> {
         if !p.is_finite() {

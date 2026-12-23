@@ -61,8 +61,10 @@ fn inputs_ok(what: What, edges: &[Vec3], sizes: &[f64]) -> Result<(), BackendErr
     if edges.iter().any(|p| ![p.x, p.y, p.z].into_iter().all(f64::is_finite)) {
         return Err(BackendError::Invalid("edge picks must be finite points".into()));
     }
-    if !sizes.iter().copied().all(size_ok) {
-        return Err(BackendError::Invalid(format!("{}: the size must be positive and finite", what.word())));
+    if let Some(bad) = sizes.iter().copied().find(|s| !size_ok(*s)) {
+        let what = what.word();
+        let words = crate::checks::blend_size_words(bad, &format!("{what}: the size"), &format!("{what}: the size must be positive and finite"));
+        return Err(BackendError::Invalid(words));
     }
     Ok(())
 }
@@ -224,7 +226,8 @@ fn chamfer_by_sides(b: &ScxBody, edges: &[Vec3], d1: f64, side: ChamferSide, fli
     // Each refusal names the size that is wrong: a second distance of 0 is not an angle.
     match side {
         ChamferSide::Distance(d) if !size_ok(d) => {
-            return Err(BackendError::Invalid("the chamfer's second distance must be positive".into()));
+            let words = crate::checks::blend_size_words(d, "the chamfer's second distance", "the chamfer's second distance must be positive");
+            return Err(BackendError::Invalid(words));
         }
         ChamferSide::Angle(a) if !(a.is_finite() && a > 1e-3 && a < std::f64::consts::PI - 1e-3) => {
             return Err(BackendError::Invalid("the chamfer angle must be more than 0° and less than 180°".into()));

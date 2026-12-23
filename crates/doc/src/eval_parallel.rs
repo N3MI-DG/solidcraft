@@ -907,6 +907,7 @@ mod tests {
                         tangent_chain: false,
                         measure: crate::ChamferMeasure::NEW,
                         corner: crate::ChamferCorner::Mitre,
+                        overflow: crate::FilletOverflow::NEW_CHAMFER,
                     },
                     Some(&format!("Chamfer{k}")),
                 )

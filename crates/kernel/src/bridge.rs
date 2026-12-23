@@ -169,12 +169,17 @@ pub fn chain(body: &Body, at: &[Vec3]) -> Result<Chain> {
         return Err(KernelError::Invalid("pick 1 to 10000 points on the edges of a chain".into()));
     }
     let mut pool: Vec<usize> = Vec::new();
-    for p in at {
+    // Each picked edge's number in the pick (from 1, its first pick), for a refusal to name it.
+    let mut number: Vec<usize> = Vec::new();
+    for (k, p) in at.iter().enumerate() {
         let e = crate::surfaces::edge_near(body, *p).ok_or_else(|| KernelError::Invalid("no edge near a picked point".to_string()))?;
         if !pool.contains(&e) {
             pool.push(e);
+            number.push(k + 1);
         }
     }
+    let picked = pool.clone();
+    let numbered = |e: usize| picked.iter().position(|x| *x == e).and_then(|i| number.get(i).copied()).unwrap_or(0);
     let ends = |e: usize| edge_ends(body, e);
     let first = pool.remove(0);
     let mut chain = vec![(first, true)];
@@ -196,9 +201,119 @@ pub fn chain(body: &Body, at: &[Vec3]) -> Result<Chain> {
         chain.insert(0, (e, forward));
     }
     if !pool.is_empty() {
-        return Err(KernelError::Invalid("the picked edges do not run on from one another".into()));
+        return Err(KernelError::Invalid(not_running_on(body, &chain, [start, end], &pool, &picked, numbered)));
     }
     Ok(chain)
+}
+
+/// The refusal of picked edges that do not run on from one another (#35276): which two picked
+/// edges (numbered from 1 in the order picked) stop short of each other, how far apart their ends
+/// are, and, when unpicked edges of the body join them across that gap, that picking those joins
+/// them. A left-over edge that meets the run at one of its corners is named as a fork instead.
+fn not_running_on(
+    body: &Body,
+    chain: &Chain,
+    ends: [scx_brep::VertexId; 2],
+    rest: &[usize],
+    picked: &[usize],
+    numbered: impl Fn(usize) -> usize,
+) -> String {
+    const PLAIN: &str = "the picked edges do not run on from one another";
+    let meets = |e: usize, at: &dyn Fn(scx_brep::VertexId) -> bool| edge_ends(body, e).is_ok_and(|x| x.into_iter().any(at));
+    // A left-over edge that starts at a corner the run already passes through is a fork, not a
+    // gap: the nearest run end is then a whole edge away, and no edge between them is missing.
+    let on_run = |v: scx_brep::VertexId| chain.iter().any(|(e, _)| meets(*e, &|x| x == v));
+    if let Some(&fork) = rest.iter().find(|e| meets(**e, &on_run)) {
+        return format!(
+            "{PLAIN}: picked edge {} (numbered from 1 in the order picked) forks off at a corner where two of the others already meet",
+            numbered(fork)
+        );
+    }
+    let Some(gap) = chain_gap(body, ends, rest, picked) else { return PLAIN.into() };
+    let run_end = if gap.end == 0 { chain.first() } else { chain.last() };
+    let Some(&(near, _)) = run_end else { return PLAIN.into() };
+    let (mut a, mut b) = (numbered(near), numbered(gap.edge));
+    if a > b {
+        std::mem::swap(&mut a, &mut b);
+    }
+    let mut text = format!("{PLAIN}: picked edges {a} and {b} (numbered from 1 in the order picked) end {} mm apart", mm(gap.distance));
+    match gap.between {
+        0 => {}
+        1 => text.push_str("; the body's edge between them is not picked: pick it too to join them"),
+        n => text.push_str(&format!("; the body's {n} edges between them are not picked: pick them too to join them")),
+    }
+    text
+}
+
+/// Where a pick of edges that do not run on from one another breaks ([`chain_gap`]).
+struct ChainGap {
+    /// Which of the run's two ends the gap is at: 0 its start, 1 its end.
+    end: usize,
+    /// The left-over picked edge whose vertex is nearest that end.
+    edge: usize,
+    /// How far apart the two vertices are, in mm.
+    distance: f64,
+    /// How many unpicked edges join the two vertices without leaving the gap (every vertex on the
+    /// way within `distance` of one of them), at the fewest; 0 when none do.
+    between: usize,
+}
+
+/// Where a pick of `body`'s edges stops running on (main's `solidcore_ops::pick::chain_gap`): of a
+/// run of picked edges ending at vertices `ends` (its start and its end), and the picked edges
+/// `rest` it does not reach, the run end and left-over edge whose vertices are nearest, and how many
+/// edges not in `picked` join those two vertices inside the gap. `None` when `rest` is empty or a
+/// vertex cannot be read.
+fn chain_gap(body: &Body, ends: [scx_brep::VertexId; 2], rest: &[usize], picked: &[usize]) -> Option<ChainGap> {
+    use std::collections::{HashMap, HashSet};
+    let brep = body.scx().ok()?;
+    let point = |v: scx_brep::VertexId| brep.vertex(v).map(|x| v3(x.point()));
+    let mut best: Option<(usize, usize, scx_brep::VertexId, f64)> = None;
+    for (end, &from) in ends.iter().enumerate() {
+        for &edge in rest {
+            for to in edge_ends(body, edge).ok()? {
+                let d = point(from)?.dist(point(to)?);
+                if best.is_none_or(|b| d < b.3) {
+                    best = Some((end, edge, to, d));
+                }
+            }
+        }
+    }
+    let (end, edge, to, distance) = best?;
+    let from = *ends.get(end)?;
+    let (a, b) = (point(from)?, point(to)?);
+    let inside = |v: scx_brep::VertexId| point(v).is_some_and(|p| p.dist(a) <= distance || p.dist(b) <= distance);
+    // Fewest edges first: a breadth-first walk from the run's end over unpicked edges, through
+    // vertices inside the gap, to the left-over edge's vertex.
+    let mut at_vertex: HashMap<scx_brep::VertexId, Vec<scx_brep::VertexId>> = HashMap::new();
+    for e in (0..body.edge_count()).filter(|e| !picked.contains(e)) {
+        let [p, q] = edge_ends(body, e).ok()?;
+        if p != q {
+            at_vertex.entry(p).or_default().push(q);
+            at_vertex.entry(q).or_default().push(p);
+        }
+    }
+    let mut seen = HashSet::from([from]);
+    let mut front = vec![from];
+    let mut steps = 0;
+    while !front.is_empty() {
+        if seen.contains(&to) {
+            return Some(ChainGap { end, edge, distance, between: steps });
+        }
+        steps += 1;
+        let mut next = Vec::new();
+        for w in front.iter().filter_map(|v| at_vertex.get(v)).flatten() {
+            if inside(*w) && seen.insert(*w) {
+                next.push(*w);
+            }
+        }
+        front = next;
+    }
+    Some(ChainGap { end, edge, distance, between: 0 })
+}
+
+/// A length in mm for a message: to the thousandth, or in two significant figures below that.
+fn mm(v: f64) -> String {
+    if v >= 0.001 { format!("{v:.3}") } else { format!("{v:.1e}") }
 }
 
 /// The edges of `body` a path, rail or boundary pick of edges `edges` (the body's edge indices,
@@ -595,7 +710,7 @@ struct Support {
 
 /// What reading one station hands on to the next: the station's parameters (the hint for the
 /// next projection, which keeps the search on the same side of a periodic or split surface) and
-/// the finite-difference step that worked.
+/// the initial finite-difference step.
 struct Walk {
     hint: Option<[f64; 2]>,
     step: f64,
@@ -720,7 +835,6 @@ impl Support {
         // against the leave direction: the curvature vector is the same either way, the change of
         // curvature turns round with the direction of travel.
         let bend_change = if t.dot(w) < 0.0 { -bend_change } else { bend_change };
-        walk.step = h;
         Ok((Frame { p, leave: w, bend, bend_change }, n))
     }
 }

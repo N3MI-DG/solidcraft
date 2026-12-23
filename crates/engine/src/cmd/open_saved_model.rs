@@ -566,6 +566,11 @@ fn keep_bodies(
             warnings.push(shown_line(&body.name, &why, &format!(", and as saved {fault}, which the rebuilt one does not: it is shown as rebuilt")));
             continue;
         }
+        // Its faces have other numbers than the design now uses: a joint on it would go to another face.
+        if before.doc.faces_renumbered {
+            warnings.push(not_kept(&body.name, &why, "faces something else in the design is on have new names"));
+            continue;
+        }
         match freeze(s, body) {
             Ok(frozen) => candidates.push((body, why, still_built, frozen)),
             Err(e) => warnings.push(not_kept(&body.name, &why, &e.to_string())),
@@ -699,10 +704,19 @@ fn keep_bodies(
     }
     s.set_doc(doc);
     s.refresh();
+    let now = s.model.state();
+    let lost: Vec<String> = kept
+        .iter()
+        .filter_map(|k| {
+            let lost = super::remove_history::lost_looks((&opened, saved_state.body(&k.body)?), (&s.doc, now.body(&k.body)?))?;
+            Some(format!("{}: {lost}", k.body))
+        })
+        .collect();
     changed_on_open(s, before, clean);
     for k in &kept {
         warnings.push(kept_line(k, edited.is_some()));
     }
+    warnings.extend(lost);
     (warnings, kept.into_iter().map(|k| (k.body, k.base_id)).collect())
 }
 

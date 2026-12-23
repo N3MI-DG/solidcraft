@@ -56,7 +56,30 @@ pub struct Mesh {
     pub edge_faces: Vec<Vec<u32>>,
 }
 
+/// The bytes a list holds on the heap, by its capacity.
+fn list<T>(items: &Vec<T>) -> usize {
+    items.capacity().saturating_mul(size_of::<T>())
+}
+
 impl Mesh {
+    /// The bytes this mesh holds on the heap: every list by its capacity, each edge's polyline
+    /// and face list too. The mesh itself (`size_of::<Mesh>()`) is not included: it sits where
+    /// its owner keeps it. For a cache with a byte budget.
+    #[must_use]
+    pub fn heap_bytes(&self) -> usize {
+        let edges = self.edges.iter().fold(list(&self.edges), |n, e| n.saturating_add(list(e)));
+        let edge_faces = self.edge_faces.iter().fold(list(&self.edge_faces), |n, f| n.saturating_add(list(f)));
+        list(&self.positions)
+            .saturating_add(list(&self.normals))
+            .saturating_add(list(&self.triangles))
+            .saturating_add(list(&self.tri_face))
+            .saturating_add(edges)
+            .saturating_add(list(&self.seams))
+            .saturating_add(list(&self.smooth_edges))
+            .saturating_add(list(&self.sharp_edges))
+            .saturating_add(edge_faces)
+    }
+
     /// Whether every triangle has one normal at its three corners (a mesh of flat facets, such
     /// as an imported STL), so its simplified levels are lit flat too. Normals are compared as
     /// the renderer does: as `f32`, with `-0.0` and `0.0` the same.
@@ -187,6 +210,33 @@ impl Mesh {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The heap a mesh holds is every list's capacity times its item's size, and each edge's
+    /// polyline and face list on top: 3 positions and 3 normals (24 bytes each), one triangle (12)
+    /// and its face (4), two edge polylines (3 points) and their two face lists (3 labels), and 4
+    /// edge flags.
+    #[test]
+    fn heap_bytes_counts_every_list_by_its_capacity() {
+        let (o, x, y) = (Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0));
+        let mesh = Mesh {
+            positions: vec![o, x, y],
+            normals: vec![Vec3::new(0.0, 0.0, 1.0); 3],
+            triangles: vec![[0, 1, 2]],
+            tri_face: vec![7],
+            edges: vec![vec![o, x], vec![y]],
+            seams: vec![true],
+            smooth_edges: vec![false, true],
+            sharp_edges: vec![true],
+            edge_faces: vec![vec![6, 7], vec![7]],
+            ..Mesh::default()
+        };
+        let expected = 6 * 24 + 12 + 4 + (2 * size_of::<Vec<Vec3>>() + 3 * 24) + (2 * size_of::<Vec<u32>>() + 3 * 4) + 4;
+        assert_eq!(mesh.heap_bytes(), expected);
+        let mut roomy = mesh.clone();
+        roomy.positions.reserve_exact(100);
+        assert_eq!(roomy.heap_bytes(), expected + (roomy.positions.capacity() - 3) * 24, "spare capacity is held too");
+        assert_eq!(Mesh::default().heap_bytes(), 0);
+    }
 
     const LIMITS: MeshBufferLimits = MeshBufferLimits { positions: 3, triangles: 1, edges: 2, stations: 3, faces: 8, unowned_face: None };
 

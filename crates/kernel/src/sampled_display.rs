@@ -84,3 +84,21 @@ pub(crate) fn make(body: &Body, t: &MeshTolerance) -> Result<SampledDisplay> {
     body.flag_mesh_edges(&mut mesh);
     Ok(SampledDisplay { plan: Arc::new(plan), mesh: Arc::new(mesh), deferred })
 }
+
+/// The bytes `plan` holds on the heap, by capacity: its mesh's lists and each face's nodes and
+/// triangles. The surfaces' nets and profiles are shared with the body drawn, so they are not
+/// counted. For a cache with a byte budget, as [`Mesh::heap_bytes`] is.
+#[must_use]
+pub fn plan_heap_bytes(plan: &scx_tess::TessPlan) -> usize {
+    fn list<T>(items: &Vec<T>) -> usize {
+        items.capacity().saturating_mul(size_of::<T>())
+    }
+    let m = &plan.mesh;
+    let edges = m.edges.iter().fold(list(&m.edges), |n, e| n.saturating_add(list(&e.points)));
+    let mesh = [list(&m.positions), list(&m.triangles), list(&m.normals), list(&m.face_of), list(&m.chord_bound), edges];
+    let edge_faces = plan.edge_faces.iter().fold(list(&plan.edge_faces), |n, f| n.saturating_add(list(f)));
+    let faces = plan.faces.iter().fold(list(&plan.faces), |n, f| {
+        [list(&f.uv), list(&f.index), list(&f.fixed), list(&f.normals), list(&f.triangles), list(&f.poles)].into_iter().fold(n, usize::saturating_add)
+    });
+    mesh.into_iter().chain([edge_faces, faces, list(&plan.surfaces), list(&plan.unmeshed)]).fold(0, usize::saturating_add)
+}

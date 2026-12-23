@@ -52,6 +52,7 @@ scx-surface = { workspace = true }
 scx-nurbs-surface = { workspace = true }
 # det: the transcendental functions, the same bits on every platform (#13866).
 solidcraft-math = { workspace = true }
+solidcraft-design-preview = { workspace = true }
 solidcraft-viewport-gpu = { workspace = true }
 solidcraft-viewport = { workspace = true }
 # plugins: local sessions (`--plugins-dir`, plugin.install, importers) and headless MCP run plugins (the workspace
@@ -63,6 +64,7 @@ solidcraft-gpu = { workspace = true }
 solidcraft-mcp = { workspace = true }
 solidcraft-kernel-probe = { workspace = true, optional = true }
 log = { workspace = true }
+png = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 

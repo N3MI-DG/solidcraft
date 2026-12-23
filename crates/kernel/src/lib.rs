@@ -50,6 +50,7 @@ pub mod build;
 pub mod cadir;
 #[cfg(test)]
 mod chamfer_sides_curved_tests;
+mod checks;
 #[cfg(test)]
 mod contact_meshes_tests;
 mod continuity;
@@ -178,7 +179,7 @@ pub use par::for_each_on_threads;
 pub use par::kernel_thread;
 pub use par::map_on_threads;
 pub use par::map_with_local_pools;
-pub use sampled_display::SampledDisplay;
+pub use sampled_display::{SampledDisplay, plan_heap_bytes};
 /// main's cad-geom `axis_geom` (#36071: contact of analytic faces; #34811: 3D Line's axis snap), app maths.
 pub mod axis_geom;
 /// main's cad-geom `affine` (#33332: a body's box against a plane and in its canonical pose), app maths.
@@ -608,6 +609,7 @@ pub use polyhedron::HalfSpace;
 pub use polyhedron::convex_polyhedron;
 pub use polyhedron::offset_solid;
 pub use polyhedron::offset_tool;
+pub use polyhedron::shell_with_walls;
 pub use prism::PLANAR_FIT_TOL;
 pub use prism::bridge_walls;
 pub use prism::fill_channel;
@@ -760,6 +762,8 @@ pub mod api {
         pub const SOLIDCORE: &str = "solidcore";
     }
 }
+/// A wall Shell left thicker than asked ([`shell_with_walls`]): kernel-api's.
+pub use solidcraft_kernel_api::ThickWall;
 /// The facts about a body's faces against a pull: kernel-api's types.
 pub use solidcraft_kernel_api::pull_side;
 /// An offset wall's facts.
@@ -957,6 +961,7 @@ pub use step_in::records::RecordMesh;
 pub use step_in::records::RecordsDigest;
 pub use step_in::records::SharedRecords;
 pub use step_in::records::body_of_scx_record_text;
+pub use step_in::records::record_note;
 pub use step_in::records::records_digest;
 pub use step_in::records::records_from_bodies;
 pub use step_in::records::records_import;
@@ -1133,6 +1138,7 @@ pub use tolerance_heal::heals_tolerance_defects;
 pub use tolerance_heal::set_heals_tolerance_defects;
 pub use topo::CylinderFace;
 pub use topo::CylinderStart;
+pub use topo::EndOpening;
 pub use topo::RunningOn;
 pub use topo::TopoCounts;
 pub use topo::cone_face;
@@ -1141,6 +1147,7 @@ pub use topo::cylinder_end_at;
 pub use topo::cylinder_face;
 pub use topo::cylinder_face_at;
 pub use topo::cylinder_start_at;
+pub use topo::end_opening;
 pub use topo::exact_cylinder_face;
 pub use topo::material_in_ring;
 pub use topo::merged_topology;
