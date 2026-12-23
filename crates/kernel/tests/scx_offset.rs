@@ -125,6 +125,42 @@ fn transform_face_turns_and_shifts_in_one_motion() {
     agree("turn the top 65 degrees and lift it 30", || turned(30.0), Some(60.0 * 40.0 * 55.0));
 }
 
+/// The top of a 20 mm cube turned 70 degrees about its middle line reaches 10 tan 70 = 27.5 below it, past the bottom 20
+/// down. Lifted 30 as well it clears the bottom by 22.5. The height stays linear across the cube, so the volume is the
+/// base by the height over the middle: 20 x 20 x 50.
+#[test]
+fn transform_face_turns_a_cubes_top_70_degrees_and_lifts_it_clear() {
+    let cube = || solidcraft_kernel::box_solid(v(0.0, 0.0, 0.0), v(20.0, 20.0, 20.0)).unwrap();
+    let middle = v(10.0, 10.0, 20.0);
+    let made = agree(
+        "turn a cube's top 70 degrees and lift it 30",
+        || solidcraft_kernel::transform_face(&cube(), middle, v(0.0, 0.0, 30.0), middle, v(1.0, 0.0, 0.0), 70f64.to_radians()),
+        Some(20.0 * 20.0 * 50.0),
+    );
+    assert_eq!(made.face_count(), 6);
+}
+
+/// A hole's wall turned a quarter about Z at the origin goes from the axis (10, 10) to (-10, 10), clear of the cube; the
+/// shift of 20 along X brings it back on its own place. The whole motion leaves the body as it was: the cube less the
+/// hole, 8000 - 9 pi x 20 = 7434.51332.
+#[test]
+fn transform_face_turns_a_hole_out_of_the_cube_and_shifts_it_back() {
+    let holed = || {
+        let cube = solidcraft_kernel::box_solid(v(0.0, 0.0, 0.0), v(20.0, 20.0, 20.0)).unwrap();
+        let rod = solidcraft_kernel::cylinder(v(10.0, 10.0, -5.0), v(0.0, 0.0, 1.0), 3.0, 30.0).unwrap();
+        solidcraft_kernel::boolean(&cube, &rod, solidcraft_kernel::BoolOp::Cut).unwrap().unwrap()
+    };
+    let made = agree(
+        "turn a hole's wall a quarter and shift it back",
+        || {
+            let (wall, by) = (v(13.0, 10.0, 10.0), v(20.0, 0.0, 0.0));
+            solidcraft_kernel::transform_face(&holed(), wall, by, v(0.0, 0.0, 0.0), v(0.0, 0.0, 1.0), 90f64.to_radians())
+        },
+        Some(8000.0 - PI * 9.0 * 20.0),
+    );
+    assert_eq!(made.face_count(), 7);
+}
+
 #[test]
 fn draft_leans_sides_in_along_the_pull() {
     let a = 5f64.to_radians();
