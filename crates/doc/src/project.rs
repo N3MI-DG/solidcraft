@@ -6969,6 +6969,64 @@ mod exact_loop_tests {
         assert!((area - std::f64::consts::PI * 25.).abs() < 1e-10, "{area}");
     }
 
+    /// A use of edge 0 along the whole of `curve`, over 0 to 1.
+    fn whole_use(curve: &scx_curve::Curve2) -> LoopUse<'_> {
+        LoopUse { edge: 0, forward: true, start: 0, end: 0, collapsed: false, pcurve: Some((curve, [0.0, 1.0])), uv_point: None }
+    }
+
+    /// The rational curve in (u, v) of homogeneous control points `[x·w, y·w, w]`.
+    fn rational2(degree: usize, knots: Vec<f64>, homogeneous: &[[f64; 3]]) -> scx_curve::Curve2 {
+        let weighted = homogeneous.iter().map(|h| [h[0], h[1]]).collect();
+        let weights = homogeneous.iter().map(|h| h[2]).collect();
+        let knots = scx_nurbs::KnotVector::new(degree, knots).unwrap();
+        scx_curve::Curve2::Nurbs(std::sync::Arc::new(scx_nurbs::NurbsCurve::<2>::from_homogeneous(knots, weighted, weights).unwrap()))
+    }
+
+    /// Test change: main made the curve as its record (`Curve2::RationalSpline`) and counted the
+    /// four spans it was split into (`pcurve_spans`). Here the same knots and control points make
+    /// scx's curve, and what is checked of the split is that each joint between the four quarters
+    /// is one of its levels. The area and how near it must be are main's.
+    #[test]
+    fn a_full_rational_circle_has_an_exact_signed_area() {
+        let c = std::f64::consts::FRAC_1_SQRT_2;
+        let curve = rational2(
+            2,
+            vec![0.0, 0.0, 0.0, 0.25, 0.25, 0.5, 0.5, 0.75, 0.75, 1.0, 1.0, 1.0],
+            &[
+                [5., 0., 1.],
+                [5. * c, 5. * c, c],
+                [0., 5., 1.],
+                [-5. * c, 5. * c, c],
+                [-5., 0., 1.],
+                [-5. * c, -5. * c, c],
+                [0., -5., 1.],
+                [5. * c, -5. * c, c],
+                [5., 0., 1.],
+            ],
+        );
+        let levels = pcurve_levels(&curve, 0.0, 1.0);
+        assert!([0.0, 0.25, 0.5, 0.75, 1.0].iter().all(|t| levels.contains(t)), "{levels:?}");
+        let area = loop_area(&[whole_use(&curve)]).unwrap();
+        assert!((area - std::f64::consts::PI * 25.).abs() < 1e-10, "{area}");
+    }
+
+    /// A standard quarter-circle, degree-elevated to a cubic rational Bézier. W'(t) changes
+    /// sign on this curve, so the area must not require a positive derivative weight.
+    ///
+    /// Test change: main gave the four homogeneous control points to its own integral over one
+    /// Bézier span (`rational_area`). Here they make scx's curve, whose area as a loop's use is
+    /// taken (its two radii, straight through the origin, would add nothing).
+    #[test]
+    fn a_degree_elevated_quarter_circle_has_the_expected_area() {
+        let c = std::f64::consts::FRAC_1_SQRT_2;
+        let (p0, p1, p2) = ([1.0, 0.0, 1.0], [c, c, c], [0.0, 1.0, 1.0]);
+        let mix = |a: [f64; 3], s: f64, b: [f64; 3], t: f64| [0, 1, 2].map(|i| a[i] * s + b[i] * t);
+        let cubic = [p0, mix(p0, 1.0 / 3.0, p1, 2.0 / 3.0), mix(p1, 2.0 / 3.0, p2, 1.0 / 3.0), p2];
+        let curve = rational2(3, vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0], &cubic);
+        let area = loop_area(&[whole_use(&curve)]).expect("degree-elevated quarter circle");
+        assert!((area - std::f64::consts::FRAC_PI_4).abs() < 1e-8, "{area}");
+    }
+
     /// A shallow circular arc (e.g. 10 degrees on an R10 torus, #17498) is preserved as an arc
     /// rather than being flattened into a chord or discarded.
     #[test]
@@ -7675,5 +7733,131 @@ mod projection_cache_tests {
         assert!(cache.get(&lookup_huge).is_none());
         assert!(cache.get(&lookup_b).is_some());
         assert!(cache.get(&lookup_c).is_some());
+    }
+
+    /// A cylinder about z, radius 10, z 0 to 10, written as STEP text by hand (AP214, mm): its
+    /// seam and both rims' vertices are at angle 0, and each rim's circle is measured from an
+    /// axis at 60°.
+    fn cylinder_with_rims_from_a_turned_axis() -> String {
+        let mut s = String::from(
+            "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('t','',(''),(''),'','hand','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n",
+        );
+        s += "#1=DIRECTION('',(0.,0.,1.));\n#2=DIRECTION('',(1.,0.,0.));\n";
+        s += &format!("#3=DIRECTION('',(0.5,{:.17},0.));\n", 0.75_f64.sqrt());
+        // Per rim: its centre, vertex, circle, edge and plane.
+        for (n, z) in [(10, "0."), (30, "10.")] {
+            s += &format!("#{n}=CARTESIAN_POINT('',(0.,0.,{z}));\n#{}=CARTESIAN_POINT('',(10.,0.,{z}));\n", n + 1);
+            s += &format!("#{}=VERTEX_POINT('',#{});\n#{}=AXIS2_PLACEMENT_3D('',#{n},#1,#3);\n", n + 2, n + 1, n + 3);
+            s += &format!("#{}=CIRCLE('',#{},10.);\n#{}=EDGE_CURVE('',#{},#{},#{},.T.);\n", n + 4, n + 3, n + 5, n + 2, n + 2, n + 4);
+            s += &format!("#{}=AXIS2_PLACEMENT_3D('',#{n},#1,#2);\n#{}=PLANE('',#{});\n", n + 6, n + 7, n + 6);
+        }
+        // The side, its seam up the line at angle 0, and the two caps.
+        s += "#50=CYLINDRICAL_SURFACE('',#16,10.);\n#51=VECTOR('',#1,1.);\n#52=LINE('',#11,#51);\n#53=EDGE_CURVE('',#12,#32,#52,.T.);\n";
+        s += "#54=ORIENTED_EDGE('',*,*,#15,.T.);\n#55=ORIENTED_EDGE('',*,*,#53,.T.);\n#56=ORIENTED_EDGE('',*,*,#35,.F.);\n#57=ORIENTED_EDGE('',*,*,#53,.F.);\n";
+        s += "#58=EDGE_LOOP('',(#54,#55,#56,#57));\n#59=FACE_OUTER_BOUND('',#58,.T.);\n#60=ADVANCED_FACE('',(#59),#50,.T.);\n";
+        s +=
+            "#61=ORIENTED_EDGE('',*,*,#15,.F.);\n#62=EDGE_LOOP('',(#61));\n#63=FACE_OUTER_BOUND('',#62,.T.);\n#64=ADVANCED_FACE('',(#63),#17,.F.);\n";
+        s +=
+            "#65=ORIENTED_EDGE('',*,*,#35,.T.);\n#66=EDGE_LOOP('',(#65));\n#67=FACE_OUTER_BOUND('',#66,.T.);\n#68=ADVANCED_FACE('',(#67),#37,.T.);\n";
+        s += "#70=CLOSED_SHELL('',(#60,#64,#68));\n#71=MANIFOLD_SOLID_BREP('B',#70);\n#72=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#71),#80);\n";
+        s += "#80=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#81))GLOBAL_UNIT_ASSIGNED_CONTEXT((#82,#83))REPRESENTATION_CONTEXT('',''));\n";
+        s += "#81=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-6),#82,'','');\n";
+        s += "#82=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n#83=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));\n";
+        s += "ENDSEC;\nEND-ISO-10303-21;\n";
+        s
+    }
+
+    /// An included closed circular model edge whose seam vertex does not lie on its `Curve::Circle`
+    /// frame's `+x` axis must keep its own start parameter so construction geometry along it (at
+    /// `t = 0` and along the loop) stays at the edge's vertex rather than shifting to `+x`.
+    ///
+    /// Test change: main turned the circle's frame by 60° in the body's record, which kept a
+    /// NURBS curve beside it for the edge's parameters. Here the edge has one curve, so the same
+    /// cylinder is read from STEP text whose rim circles are written from an axis 60° past their
+    /// vertex. The body is checked first: the rim's curve is a circle, its own start more than
+    /// 5 mm from the vertex (main's check). What is asked of the points is main's.
+    #[test]
+    fn included_closed_circular_edge_preserves_vertex_start_for_construction_point() {
+        let mut doc = Document::new("closed circular edge start");
+        doc.add_feature(
+            crate::FeatureKind::Cylinder {
+                base: crate::point_expr(Vec3::ZERO),
+                axis: crate::dir_expr(Vec3::Z),
+                radius: "10".into(),
+                height: "10".into(),
+                operation: crate::Operation::NewBody,
+                references: Vec::new(),
+            },
+            Some("Cyl1"),
+        )
+        .unwrap();
+        let mut model = crate::Model::new();
+        model.evaluate(&doc);
+        let mut state = (*model.state()).clone();
+
+        let import = crate::kernel::step_import(&cylinder_with_rims_from_a_turned_axis()).unwrap();
+        assert_eq!(import.bodies.len(), 1, "{:?}", import.warnings);
+        assert!(import.bodies[0].closed, "{:?}", import.warnings);
+        let body = import.bodies.into_iter().next().unwrap().body;
+        let (edge_vertex, x_axis_pt, mid_pt) = {
+            let view = body.view().unwrap();
+            (0..view.edge_count())
+                .find_map(|e| {
+                    let [a, b] = view.ends(e)?;
+                    let vtx = view.point(a)?;
+                    let (curve, interval) = view.edge_curve(e)?;
+                    if a != b || (vtx.z - 10.0).abs() >= 1e-6 || !matches!(curve, scx_curve::Curve::Circle(_)) {
+                        return None;
+                    }
+                    let len = crate::kernel::curves::arc_length(curve, Some(interval)).unwrap();
+                    let sample = crate::kernel::curves::point_at_arc_length(curve, Some(interval), false, 0.25 * len).unwrap();
+                    Some((vtx, crate::kernel::curves::curve_point(curve, 0.0)?, Vec3::from(sample.point)))
+                })
+                .expect("expected top closed circular edge on cylinder")
+        };
+        assert!((edge_vertex - x_axis_pt).len() > 5.0, "vertex={edge_vertex:?} x_axis={x_axis_pt:?}");
+
+        state.bodies[0].body = body;
+        let vals = BTreeMap::new();
+        let src = LinkSource::Edge { body: "Body1".into(), at: mid_pt };
+        let resolved = cache_test_hooks::without_cache(|| resolve(&doc, &vals, &state, &Plane::XY, LinkKind::Include, &src).unwrap());
+        assert!(
+            matches!(resolved.exact.as_slice(), [curves] if matches!(curves.as_slice(), [wc] if matches!(wc.curve, solidcraft_sketch::ExactCurve::Circle { .. }))),
+            "{:?}",
+            resolved.exact
+        );
+
+        let mut sk = solidcraft_sketch::Sketch::new();
+        let link_id = sk.add_link_with_wires(LinkKind::Include, resolved.source.clone(), &resolved.geom, &resolved.wires).unwrap();
+        sk.set_link_wire_curves(&link_id, &resolved.exact).unwrap();
+        let wire_id = sk.wires[0].id.clone();
+        let report = solidcraft_sketch::solve(&mut sk);
+        let ends = solidcraft_sketch::loose_ends(&sk);
+        state.sketches.push(std::sync::Arc::new(crate::SolvedSketch {
+            feature: 99,
+            name: "Sketch3D".into(),
+            plane: Plane::XY,
+            sketch: sk,
+            report,
+            profiles: Vec::new(),
+            profiles_3d: Vec::new(),
+            ends,
+        }));
+
+        let pts = crate::construct::along_path_points(
+            &doc,
+            &state,
+            &crate::construct::GeoRef::SketchCurve { sketch: 99, curve: wire_id },
+            false,
+            &[0.0, 0.25],
+        )
+        .unwrap();
+        assert_eq!(pts.len(), 2, "{pts:?}");
+        assert!(
+            (pts[0].1 - edge_vertex).len() < 1e-6,
+            "construction point at t=0 moved away from edge vertex: got={:?}, expected={edge_vertex:?}, x_axis={x_axis_pt:?}",
+            pts[0].1
+        );
+        assert!((pts[1].1 - mid_pt).len() < 1e-6, "construction point at t=0.25 drifted: got={:?}, expected={mid_pt:?}", pts[1].1);
     }
 }
