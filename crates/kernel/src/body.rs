@@ -379,12 +379,18 @@ fn foreign_history(given: &solidcraft_kernel_api::HeldHistory, taken: &Taken) ->
             Ok((one("face", *id, found)?, prov.clone()))
         })
         .collect::<Result<Vec<_>>>()?;
+    // An edge that became a collapsed one (another kernel's own edge at a pole) has no index.
+    let collapsed = |e: &EdgeId| taken.body.brep().edge(*e).is_some_and(|e| matches!(e.shape(), EdgeShape::Collapsed));
     let edges = given
         .edges
         .iter()
-        .map(|(id, origins)| {
-            let found = taken.edges.iter().filter(|(o, _)| o == id).filter_map(|(_, e)| ids.edge_index(*e)).collect();
-            Ok((one("edge", *id, found)?, origins.clone()))
+        .filter_map(|(id, origins)| {
+            let of = || taken.edges.iter().filter(|(o, _)| o == id).map(|(_, e)| e);
+            if of().next().is_some() && of().all(collapsed) {
+                return None;
+            }
+            let found = of().filter_map(|e| ids.edge_index(*e)).collect();
+            Some(one("edge", *id, found).map(|id| (id, origins.clone())))
         })
         .collect::<Result<Vec<_>>>()?;
     Ok(solidcraft_kernel_api::HeldHistory { operands: given.operands, faces, edges })
@@ -1530,6 +1536,33 @@ impl Body {
         let Some(ids) = self.ids() else { return Vec::new() };
         let topology = self.topology();
         (0..ids.edges.len()).map(|i| topology.edge_faces(i).into_iter().filter_map(|f| u32::try_from(f).ok()).collect()).collect()
+    }
+
+    /// The poles of `self` (a sphere's, a cone's apex): the edges collapsed to a point, which have
+    /// no index. Each with how many of the edges that have one come before it in the B-rep's edge
+    /// order, the indices of its faces, and its point. Only names saved while a pole counted as an
+    /// edge need them (decision 57). Empty for a mesh body.
+    pub fn poles(&self) -> Vec<(usize, Vec<u32>, Vec3)> {
+        let Ok(b) = self.scx() else { return Vec::new() };
+        let mut poles: Vec<(EdgeId, usize, Vec<u32>, Vec3)> = Vec::new();
+        let mut before = 0;
+        for e in b.edges() {
+            match e.shape() {
+                EdgeShape::Collapsed => poles.push((e.id(), before, Vec::new(), sp(e.start().point()))),
+                EdgeShape::Curve { .. } => before += 1,
+            }
+        }
+        if !poles.is_empty() {
+            for (f, face) in (0u32..).zip(b.faces()) {
+                for u in face.loops().flat_map(|l| l.uses()) {
+                    let edge = u.record().edge;
+                    if let Some((_, _, faces, _)) = poles.iter_mut().find(|p| p.0 == edge && !p.2.contains(&f)) {
+                        faces.push(f);
+                    }
+                }
+            }
+        }
+        poles.into_iter().map(|(_, before, faces, at)| (before, faces, at)).collect()
     }
 
     /// For each edge of `self` (in its edge order), the two points edges sharing a name are
@@ -2848,24 +2881,11 @@ impl Body {
         Ok(m)
     }
 
-    /// Sets a mesh's seam, smooth and sharp edge flags from this body. A collapsed edge (a pole:
-    /// no curve) is flagged as a seam and not sharp, so it is neither drawn nor marked nor
-    /// picked, though its polyline (its one point) stays: the pin's sphere has no pole edge, only
-    /// its seam reaching the pole (sc-911 G6 [104], decision 57).
+    /// Sets a mesh's seam, smooth and sharp edge flags from this body.
     pub fn flag_mesh_edges(&self, mesh: &mut Mesh) {
         if !self.is_mesh() {
             mesh.seams = crate::topo::seam_flags(self, mesh);
             (mesh.smooth_edges, mesh.sharp_edges) = crate::smooth_edges::flags(self, mesh);
-            if let Ok(view) = self.view() {
-                for e in (0..mesh.edges.len()).filter(|&e| view.is_collapsed(e)) {
-                    if let Some(seam) = mesh.seams.get_mut(e) {
-                        *seam = true;
-                    }
-                    if let Some(sharp) = mesh.sharp_edges.get_mut(e) {
-                        *sharp = false;
-                    }
-                }
-            }
         }
     }
 
@@ -2898,7 +2918,7 @@ impl Body {
             return Ok(mb.to_mesh().edges.into_iter().nth(index));
         }
         let body = self.scx()?;
-        let Some(edge) = body.edges().nth(index) else { return Ok(None) };
+        let Some(edge) = crate::scx::edges_of(body).nth(index) else { return Ok(None) };
         Ok(Some(self.edge_points(edge.id(), tol)?))
     }
 
@@ -2967,9 +2987,9 @@ impl Body {
             return Ok(m.edges.into_iter().enumerate().map(|(index, points)| make(index, None, points)).collect());
         }
         let body = self.scx()?;
-        let mut out = Vec::with_capacity(body.edges().len());
+        let mut out = Vec::with_capacity(self.edge_count());
         let sampler = self.edge_sampler(tol);
-        for (index, edge) in body.edges().enumerate() {
+        for (index, edge) in crate::scx::edges_of(body).enumerate() {
             let points = self.edge_points_by(edge.id(), tol, sampler.as_ref())?;
             out.push(make(index, Some(edge), points));
         }
@@ -3186,8 +3206,7 @@ impl Body {
         let at = xp(p);
         // Each edge by how near its box comes to `p`, a lower bound on its distance (scx's edge
         // box holds the edge, grown by its accuracy); an edge with no box is read first.
-        let mut order: Vec<(f64, usize, EdgeId)> = body
-            .edges()
+        let mut order: Vec<(f64, usize, EdgeId)> = crate::scx::edges_of(body)
             .enumerate()
             .map(|(index, edge)| {
                 let below = edge.bounding_box().map_or(0.0, |b| {
@@ -3802,7 +3821,7 @@ impl Body {
         let topology = self.topology();
         let mut out = SeamExtremes { seams: Vec::new(), unmeasured: Vec::new() };
         let (mut budget, stop) = work();
-        for (index, edge) in body.edges().enumerate() {
+        for (index, edge) in crate::scx::edges_of(body).enumerate() {
             if topology.edge_faces(index).len() != 2 {
                 continue;
             }

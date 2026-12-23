@@ -1,0 +1,1008 @@
+use super::*;
+use serde_json::json;
+
+fn kind(v: Value) -> crate::FeatureKind {
+    serde_json::from_value(v).unwrap()
+}
+
+fn ball() -> Value {
+    json!({"type": "sphere", "center": [0.0, 0.0, 0.0], "radius": "50", "operation": "new_body"})
+}
+
+/// A cut that leaves the ball's seam in two pieces, south and north.
+fn side_cut() -> Value {
+    json!({"type": "box", "corner": [20.0, -100.0, -100.0], "length": "50", "width": "200", "height": "200", "operation": "cut"})
+}
+
+const NORTH: [f64; 3] = [10.0, 0.0, 48.989_794_855_663_56];
+const SOUTH: [f64; 3] = [10.0, 0.0, -48.989_794_855_663_56];
+const NOWHERE: [f64; 3] = [-50.0, 0.0, 0.0];
+
+fn design(features: Vec<Value>) -> Document {
+    let mut doc = Document::new("poles");
+    for f in features {
+        doc.add_feature(kind(f), None).unwrap();
+    }
+    doc
+}
+
+/// A round of the edge `name` picked at `at`, the last feature of `doc`.
+fn round(doc: &mut Document, name: &str, at: [f64; 3]) {
+    doc.add_feature(kind(json!({"type": "fillet", "edges": [at], "radius": "1"})), None).unwrap();
+    doc.features.last_mut().unwrap().edge_names = vec![name.into()];
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum By {
+    /// A build on scx while poles were edges.
+    Poles,
+    /// A build on scx before exact numbers.
+    EarlyScx,
+    Solidcore,
+    ThisBuild,
+}
+
+/// `doc` as `by` saved it.
+fn saved(doc: &Document, by: By) -> Value {
+    let mut file: Value = serde_json::from_str(&doc.to_json()).unwrap();
+    let lacks: &[&str] = match by {
+        By::Poles | By::Solidcore => &["pole-edge-numbers"],
+        By::EarlyScx => &["pole-edge-numbers", "exact-piece-numbers"],
+        By::ThisBuild => &[],
+    };
+    let pending: Vec<String> = crate::format::pending_names().into_iter().filter(|n| !lacks.contains(&n.as_str())).collect();
+    file["format_pending"] = json!(pending);
+    file.as_object_mut().unwrap().remove("kernel");
+    if by != By::Solidcore {
+        file["kernel"] = json!({"route": {"*": "scx"}});
+    }
+    file
+}
+
+fn open(file: &Value) -> Document {
+    Document::from_json(&file.to_string()).unwrap()
+}
+
+fn last_name(doc: &Document) -> String {
+    doc.features.last().unwrap().edge_names[0].clone()
+}
+
+/// The height of the middle of the edge `name` finds on `body` for a pick at `at`.
+fn height(doc: &Document, name: &str, at: Vec3) -> f64 {
+    let mut model = Model::new();
+    model.evaluate(doc);
+    let body = model.state().bodies[0].clone();
+    let hit = crate::name_lookup::locate_edge(&body, name, at).unwrap();
+    solidcraft_kernel::edge_middle(&body.body, hit.edge).unwrap().unwrap().z
+}
+
+/// Builds on scx that counted a pole as an edge (decision 57) numbered a ball's seam after its
+/// south pole, so `F1:side~2` on a side-cut ball was the southern piece there and the northern
+/// one on solidcore, as it is today. A design opened there keeps names of both. The pick saved
+/// with a reference tells them apart; without one that does, the reference must be picked again.
+#[test]
+fn edge_names_saved_while_poles_were_edges_follow_their_edges() {
+    let whole = || vec![ball()];
+    let cut = || vec![ball(), side_cut()];
+    let cases: Vec<(&str, Vec<Value>, &str, [f64; 3], &str)> = vec![
+        ("the seam", whole(), "F1:side~2", NORTH, "F1:side"),
+        ("a pole", whole(), "F1:side~1", NORTH, "??F1:side~1"),
+        ("only then", cut(), "F1:side~3", NOWHERE, "F1:side~2"),
+        ("only today", cut(), "F1:side~1", SOUTH, "F1:side~1"),
+        ("picked south", cut(), "F1:side~2", SOUTH, "F1:side~1"),
+        ("picked north on solidcore", cut(), "F1:side~2", NORTH, "F1:side~2"),
+        ("no telling", cut(), "F1:side~2", NOWHERE, "??F1:side~2"),
+        ("a pole's number no edge has", cut(), "F1:side~4", NORTH, "??F1:side~4"),
+        // South's number today was the south pole's: a point on neither, or at the pole, where
+        // the seam's southern piece ends too, tells nothing.
+        ("a pole's or an edge's", cut(), "F1:side~1", NOWHERE, "??F1:side~1"),
+        ("picked at the pole", cut(), "F1:side~1", [0.0, 0.0, -50.0], "??F1:side~1"),
+        ("no pole's group", cut(), "F1:side|F2:-x~2", NOWHERE, "F1:side|F2:-x~2"),
+    ];
+    for (what, features, name, at, want) in cases {
+        let mut doc = design(features);
+        round(&mut doc, name, at);
+        let opened = open(&saved(&doc, By::Poles));
+        assert_eq!(last_name(&opened), want, "{what}");
+        let label = &opened.features.last().unwrap().name;
+        assert_eq!(opened.load_warnings.iter().any(|w| w.starts_with(label.as_str()) && w.contains(name)), want.starts_with('?'), "{what}");
+        for by in [By::Solidcore, By::ThisBuild] {
+            assert_eq!(last_name(&open(&saved(&doc, by))), name, "{what}: left alone");
+        }
+        // Saved again by this build, it opens as it is.
+        let again = open(&serde_json::from_str(&opened.to_json()).unwrap());
+        assert_eq!(last_name(&again), want, "{what}: again");
+    }
+}
+
+/// A design saved on scx before edges were numbered by exact points lacks both changes: its
+/// names are read once, by the numbers with poles and without, and not a second time.
+#[test]
+fn an_early_scx_design_is_read_once_for_both_numberings() {
+    for (at, want) in [(SOUTH, "F1:side~1"), (NORTH, "F1:side~2"), (NOWHERE, "??F1:side~2")] {
+        let mut doc = design(vec![ball(), side_cut()]);
+        round(&mut doc, "F1:side~2", at);
+        assert_eq!(last_name(&open(&saved(&doc, By::EarlyScx))), want, "{at:?}");
+    }
+}
+
+/// A reference stands in the model just before its feature, whatever the history marker, and one
+/// saved before an earlier feature was suppressed in the model with that feature.
+#[test]
+fn names_follow_past_the_marker_and_suppressed_features() {
+    let mut doc = design(vec![ball(), side_cut()]);
+    round(&mut doc, "F1:side~3", NORTH);
+    for marker in [1, 2] {
+        doc.marker = Some(marker);
+        let opened = open(&saved(&doc, By::Poles));
+        assert_eq!((last_name(&opened).as_str(), opened.marker), ("F1:side~2", Some(marker)));
+    }
+    doc.marker = None;
+    doc.features[1].suppressed = true;
+    let opened = open(&saved(&doc, By::Poles));
+    assert_eq!(last_name(&opened), "F1:side~2");
+    assert!(opened.features[1].suppressed);
+    // The round itself suppressed.
+    doc.features[1].suppressed = false;
+    doc.features[2].suppressed = true;
+    assert_eq!(last_name(&open(&saved(&doc, By::Poles))), "F1:side~2");
+}
+
+/// A drawing of `doc`'s one body, labelled like an edge, with a dimension of each edge named.
+fn measured(doc: &Document, edges: &[&str]) -> crate::drawing::Drawing {
+    use crate::drawing::view::{View, ViewKind, ViewPlace};
+    use crate::drawing::{
+        self, Drawing,
+        dimension::{Dimension, DimensionKind, TextPlace},
+    };
+    use crate::drawing_view::{ViewDirection, ViewOverrides};
+    use solidcraft_geom::drawing_sheet::{Orientation, PaperSize, Sheet};
+    let body = {
+        let mut model = Model::new();
+        model.evaluate(doc);
+        model.state().bodies[0].clone()
+    };
+    let mut ids = crate::ids::IdSource::seeded(4896);
+    let a3 = Sheet::standard(PaperSize::A3, Orientation::Landscape);
+    let mut d = Drawing::new("F1:side~2", "en", "Sheet 1", a3, None, &BTreeSet::new(), &mut ids).unwrap();
+    let source = d.allocate_id(&mut ids).unwrap();
+    d.sources.push(drawing::Source { id: source, path: None });
+    let (view, sheet) = (d.allocate_id(&mut ids).unwrap(), d.sheets[0].id);
+    d.add_views([Arc::new(View {
+        id: view,
+        sheet,
+        kind: ViewKind::Base { source, view: ViewDirection::Named(solidcraft_geom::drawing_view::NamedView::Front) },
+        place: ViewPlace::At([150.0, 150.0]),
+        settings: ViewOverrides { scale: Some("1:2".parse().unwrap()), ..ViewOverrides::default() },
+        reference_shown_percent: 0.0,
+        centre_marks: None,
+        breaks: None,
+        label: None,
+        rotation: 0.0,
+        name: String::new(),
+    })]);
+    for name in edges {
+        let edge = crate::model_ref::ModelEdge { body: body.name.clone(), origin_feature: body.feature, name: (*name).into(), path: Vec::new() };
+        let id = d.allocate_id(&mut ids).unwrap();
+        d.add_dimensions([Arc::new(Dimension {
+            id,
+            view,
+            kind: DimensionKind::Radial { edge, diameter: false },
+            offset_mm: -10.0,
+            text: TextPlace::Centred,
+            decimals: 2,
+            override_text: None,
+            tolerance: None,
+            role: Default::default(),
+            last_good: None,
+            from_model: None,
+            text_height: None,
+            length_format: None,
+            first_end: None,
+            second_end: None,
+            extension_from_point: false,
+        })]);
+    }
+    d
+}
+
+/// Joints and drawing dimensions move in the same step as the features, each to the piece it was
+/// on, and stay there saved and opened again; a feature, a joint or a design labelled like an
+/// edge keeps its label.
+#[test]
+fn joints_and_dimensions_follow_their_edges_and_labels_stay() {
+    use crate::drawing::dimension::DimensionKind;
+    let mut doc = design(vec![ball(), side_cut()]);
+    doc.features[1].name = "F1:side~2".into();
+    doc.drawings.push(Arc::new(measured(&doc, &["F1:side~3", "F1:side~2"])));
+    let mut design = saved(&doc, By::Poles);
+    let origin = |name: &str, pick: [f64; 3]| json!({"occurrence": 0, "snap": {"type": "edge", "pick": pick, "edge": name}});
+    design["assembly"] =
+        json!({"joints": [{"id": 900, "name": "F1:side~2", "kind": "rigid", "a": origin("F1:side~2", SOUTH), "b": origin("F1:side~3", NORTH)}]});
+    let opened = open(&design);
+    let again = open(&serde_json::from_str(&opened.to_json()).unwrap());
+    for doc in [&opened, &again] {
+        let v: Value = serde_json::from_str(&doc.to_json()).unwrap();
+        let joint = &v["assembly"]["joints"][0];
+        assert_eq!(
+            (&joint["name"], &v["features"][1]["name"], &v["drawings"][0]["name"]),
+            (&json!("F1:side~2"), &json!("F1:side~2"), &json!("F1:side~2"))
+        );
+        for (side, pick, north) in [("a", SOUTH, false), ("b", NORTH, true)] {
+            let name = joint[side]["snap"]["edge"].as_str().unwrap();
+            assert_eq!(height(doc, name, Vec3::new(pick[0], pick[1], pick[2])) > 0.0, north, "{side}: {name}");
+        }
+        // Nothing but its name says which piece a dimension measures: the one name both builds
+        // gave is marked, the other is the northern piece.
+        let names: Vec<&str> = doc.drawings[0]
+            .dimensions
+            .iter()
+            .map(|d| match &d.kind {
+                DimensionKind::Radial { edge, .. } => edge.name.as_str(),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(names, ["F1:side~2", "??F1:side~2"]);
+        assert!(height(doc, names[0], Vec3::new(NOWHERE[0], NOWHERE[1], NOWHERE[2])) > 0.0);
+    }
+    assert_eq!(opened.load_warnings.iter().filter(|w| w.contains("pick it again")).count(), 1, "{:?}", opened.load_warnings);
+}
+
+/// The names of the edges the dimensions of `doc`'s one drawing measure.
+fn dimensioned(doc: &Document) -> Vec<String> {
+    doc.drawings[0]
+        .dimensions
+        .iter()
+        .flat_map(|d| d.kind.references())
+        .map(|r| match r {
+            crate::model_ref::Reference::Edge(e) => e.name.clone(),
+            other => panic!("{other:?}"),
+        })
+        .collect()
+}
+
+fn origin(occurrence: u64, name: &str, pick: [f64; 3]) -> Value {
+    json!({"occurrence": occurrence, "snap": {"type": "edge", "pick": pick, "edge": name}})
+}
+
+/// `doc` as a build with poles saved it, with one joint between `a` and `b`.
+fn joined(doc: &Document, a: Value, b: Value) -> Value {
+    let mut file = saved(doc, By::Poles);
+    file["assembly"] = json!({"joints": [{"id": 900, "name": "hinge", "kind": "rigid", "a": a, "b": b}], "origins": [{"name": "tip", "origin": a}]});
+    file
+}
+
+/// Each reference of a joint is read once, by its own part: a name already brought to today's
+/// is not read again as an older one, whatever point is saved with it.
+#[test]
+fn a_joint_is_followed_once() {
+    for stale in [NOWHERE, SOUTH] {
+        let doc = design(vec![ball(), side_cut()]);
+        // The northern piece, by the one number only builds with poles gave.
+        let opened = open(&joined(&doc, origin(0, "F1:side~3", stale), origin(0, "F1:side~3", stale)));
+        let again = open(&serde_json::from_str(&opened.to_json()).unwrap());
+        for doc in [&opened, &again] {
+            assert!(doc.load_warnings.is_empty(), "{:?}", doc.load_warnings);
+            let joint = &doc.assembly.joints[0];
+            for side in [&joint.a, &joint.b, &doc.assembly.origins[0].origin] {
+                assert_eq!(side.snap.face_names(), ["F1:side~2"], "{stale:?}");
+                assert!(height(doc, "F1:side~2", Vec3::new(stale[0], stale[1], stale[2])) > 0.0);
+            }
+        }
+    }
+}
+
+/// A joint side whose part is gone reads no other part's edges: it waits, and is found when the
+/// part is back.
+#[test]
+fn a_joint_on_a_part_that_is_gone_waits_for_it() {
+    let doc = design(vec![ball(), side_cut()]);
+    let opened = open(&joined(&doc, origin(7, "F1:side~3", NORTH), origin(0, "F1:side~3", NORTH)));
+    assert_eq!(opened.assembly.joints[0].a.snap.face_names(), ["?????F1:side~3"]);
+    assert_eq!(opened.assembly.joints[0].b.snap.face_names(), ["F1:side~2"]);
+    let mut file: Value = serde_json::from_str(&opened.to_json()).unwrap();
+    file["assembly"]["joints"][0]["a"]["occurrence"] = json!(0);
+    file["assembly"]["origins"][0]["origin"]["occurrence"] = json!(0);
+    let back = open(&file);
+    assert_eq!(back.assembly.joints[0].a.snap.face_names(), ["F1:side~2"]);
+    assert!(back.load_warnings.is_empty(), "{:?}", back.load_warnings);
+}
+
+/// Every name a joint origin's snap holds is visited, once: the face across a round face's end,
+/// where the pick on the round face says nothing, and the snap nested between two walls.
+#[test]
+fn every_name_of_a_joint_origin_is_visited_once() {
+    let circle = json!({"type": "circle_center", "pick": [1.0, 2.0, 3.0], "face": "F2:bore#1", "end": "F1:top#2",
+        "x": {"reference": {"type": "circle_center", "name": "F3:bore#1", "end": "F1:top#1"}}});
+    let mut v = json!({"occurrence": 4, "inside": [5, 6], "snap": {"type": "between_faces",
+        "a": {"pick": [0.0, 0.0, 0.0], "face": "F1:side#1"}, "b": {"pick": [9.0, 0.0, 0.0], "face": "F1:side#2"}, "snap": circle}});
+    let names: crate::joints::JointOrigin = serde_json::from_value(v.clone()).unwrap();
+    let mut seen = Vec::new();
+    visit(&mut v, Around::default(), &mut |s| {
+        assert_eq!(s.part, Some(6), "{}", s.name);
+        seen.push((s.name.clone(), s.at.map(|p| p.x)));
+    });
+    seen.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut all: Vec<String> = names.snap.face_names().into_iter().cloned().collect();
+    all.sort();
+    assert_eq!(seen.iter().map(|s| s.0.clone()).collect::<Vec<_>>(), all);
+    let at = |name: &str| seen.iter().find(|s| s.0 == name).unwrap().1;
+    assert_eq!((at("F2:bore#1"), at("F1:top#2"), at("F1:top#1")), (Some(1.0), None, None));
+    assert_eq!((at("F1:side#1"), at("F1:side#2")), (Some(0.0), Some(9.0)));
+}
+
+/// The frame between two walls takes its z from the wall whose name comes second: renumbering
+/// that swaps their order leaves the frame as it was, there and back again.
+#[test]
+fn renumbered_walls_do_not_turn_the_frame_between_them_around() {
+    use crate::joints::{FacePick, JointOrigin, Snap, resolve_origin, walls_in_order};
+    let mut v =
+        json!({"type": "between_faces", "a": {"pick": [0.0, 0.0, 0.0], "face": "F1:side#1"}, "b": {"pick": [9.0, 0.0, 0.0], "face": "F1:side#2"}});
+    let last = |v: &Value| {
+        let [a, b] = walls(v.as_object().unwrap()).unwrap();
+        walls_in_order(&a, &b).1.pick.x
+    };
+    assert_eq!(last(&v), 9.0);
+    for (turned, first) in [(true, "F1:side#2"), (false, "F1:side#1")] {
+        visit(&mut v, Around::default(), &mut |s| {
+            let now = if s.name.ends_with('1') { "F1:side#2" } else { "F1:side#1" };
+            *s.name = now.into();
+        });
+        assert_eq!((v["a"]["face"].as_str(), last(&v)), (Some(first), 9.0));
+        assert_eq!(v["b"].get("last").is_some(), turned);
+        assert!(v["a"].get("last").is_none());
+        // What opening the design warns an older build does not know.
+        assert_eq!(kept_walls(&v), usize::from(turned));
+    }
+    // What the mark does to the frame a joint gets.
+    let doc = design(vec![json!({"type": "box", "corner": [0.0, 0.0, 0.0], "length": "9", "width": "4", "height": "4", "operation": "new_body"})]);
+    let mut model = Model::new();
+    model.evaluate(&doc);
+    let z = |marked: bool| {
+        let a = FacePick { last: marked, ..FacePick::new(Vec3::new(0.0, 2.0, 2.0), "F1:-x") };
+        let b = FacePick::new(Vec3::new(9.0, 2.0, 2.0), "F1:+x");
+        // In name order `+x` comes first, so `-x` gives the z either way; then `+x` by its mark.
+        let (a, b) = if marked { (FacePick { last: false, ..a }, FacePick { last: true, ..b }) } else { (a, b) };
+        resolve_origin(&doc, &model.state(), &JointOrigin::new(0, Snap::BetweenFaces { a, b, snap: None })).unwrap()
+    };
+    let (plain, marked) = (z(false), z(true));
+    assert_eq!((plain[2][0], marked[2][0]), (-1.0, 1.0));
+    assert_eq!(plain[3], marked[3]);
+}
+
+/// What decides between several meanings of a name: a point on exactly one, with every other
+/// one measured, and no pole at it. A measurement that fails leaves the name waiting.
+#[test]
+fn a_name_is_never_decided_by_a_point_that_could_not_be_measured() {
+    use Witness::{Off, On, Unknown};
+    let of = |a, b, poles: &[Witness], failing| {
+        choose("n~2", &[("n~1".into(), a), ("n~2".into(), b)], &poles.iter().copied().map(Some).collect::<Vec<_>>(), failing)
+    };
+    assert_eq!(of(Some(On), Some(Off), &[], false), Now::Named("n~1".into()));
+    assert_eq!(of(Some(Off), Some(On), &[Off], true), Now::Kept);
+    assert_eq!(of(Some(On), Some(Unknown), &[], false), Now::Wait);
+    assert_eq!(of(Some(Off), Some(Unknown), &[], false), Now::Wait);
+    assert_eq!(of(Some(On), Some(Off), &[Unknown], false), Now::Wait);
+    assert_eq!(of(Some(On), Some(Off), &[On], false), Now::PickAgain);
+    assert_eq!(of(Some(On), Some(On), &[], false), Now::PickAgain);
+    assert_eq!(of(None, None, &[], false), Now::PickAgain);
+    assert_eq!(of(None, None, &[], true), Now::Wait);
+    // One meaning, and nothing to measure it by: enough, unless what it was read on may lack a
+    // feature that fails.
+    let one = |now: &str, at, failing| choose("n~2", &[(now.into(), at)], &[], failing);
+    assert_eq!(one("n~1", None, false), Now::Named("n~1".into()));
+    assert_eq!(one("n~1", None, true), Now::Wait);
+    assert_eq!(one("n~1", Some(On), true), Now::Named("n~1".into()));
+    assert_eq!(one("n~2", Some(On), true), Now::Kept);
+    // Spelled the same it may be another piece's number by now.
+    assert_eq!(one("n~2", None, true), Now::Wait);
+}
+
+/// The same for a name whose number is gone, which only the pieces of its faces answer to.
+#[test]
+fn a_lost_number_is_recovered_only_by_what_was_measured() {
+    use Witness::{Off, On, Unknown};
+    let of =
+        |like: &[(&str, Option<Witness>)], failing| recover("n~5", &like.iter().map(|&(now, at)| (now.to_string(), at)).collect::<Vec<_>>(), failing);
+    let pieces = |a, b| [("n~1", a), ("n~2", b)];
+    let first = || Now::Named("n~1".into());
+    assert_eq!(of(&pieces(Some(On), Some(Off)), false), first());
+    assert_eq!(of(&pieces(Some(On), Some(Off)), true), first());
+    assert_eq!(of(&pieces(Some(On), Some(Unknown)), false), Now::Wait);
+    assert_eq!(of(&pieces(Some(Off), Some(Unknown)), false), Now::Wait);
+    // A point on neither, or on both, tells nothing by being there.
+    for at in [Some(Off), Some(On), None] {
+        assert_eq!(of(&pieces(at, at), false), Now::PickAgain, "{at:?}");
+    }
+    assert_eq!(of(&pieces(None, None), true), Now::Wait);
+    // Being the only one left says no more, whatever its number is.
+    for name in ["n", "n~1", "n~5"] {
+        let only = |at, failing| of(&[(name, at)], failing);
+        let found = if name == "n~5" { Now::Kept } else { Now::Named(name.into()) };
+        assert_eq!((only(Some(On), false), only(Some(On), true)), (found.clone(), found), "{name}");
+        assert_eq!((only(Some(Unknown), false), only(Some(Unknown), true)), (Now::Wait, Now::Wait), "{name}");
+        for at in [None, Some(Off)] {
+            assert_eq!((only(at, false), only(at, true)), (Now::PickAgain, Now::Wait), "{name}: {at:?}");
+        }
+    }
+    assert_eq!((of(&[], false), of(&[], true)), (Now::PickAgain, Now::Wait));
+}
+
+fn block(x: f64, length: &str, operation: &str) -> Value {
+    json!({"type": "box", "corner": [x, 0.0, 0.0], "length": length, "width": "10", "height": "10", "operation": operation})
+}
+
+/// The one edge left of two that a number told apart is the one a selection was saved with only
+/// where its point is on it: the right-hand stretch cut away is not the left-hand one.
+#[test]
+fn the_one_edge_left_is_not_taken_for_one_cut_away() {
+    const LOST: &str = "F1:+y|F1:+z~2";
+    // The box alone, and a longer one whose right-hand end a later edit cut off.
+    for features in [vec![block(0.0, "40", "new_body")], vec![block(0.0, "100", "new_body"), block(40.0, "60", "cut")]] {
+        let doc = design(features);
+        let body = only_body(&doc);
+        for (at, want) in [([80.0, 10.0, 10.0], "??F1:+y|F1:+z~2"), ([20.0, 10.0, 10.0], "F1:+y|F1:+z")] {
+            let there = Vec3::new(at[0], at[1], at[2]);
+            let finds = |name: &str| crate::name_lookup::locate_edge(&body, name, there).is_ok();
+            assert_eq!(finds(LOST), at[0] < 40.0, "the lookup before");
+            let mut opened = open(&selecting(saved(&doc, By::Poles), &body.name, LOST, at));
+            for turn in ["opened", "saved and opened again"] {
+                assert_eq!(selected(&opened), want, "{turn}, picked at {at:?}");
+                assert_eq!(finds(selected(&opened)), at[0] < 40.0, "{turn}, picked at {at:?}");
+                opened = open(&serde_json::from_str(&opened.to_json()).unwrap());
+            }
+        }
+    }
+    // Without a point nothing tells which it was.
+    let mut doc = design(vec![block(0.0, "40", "new_body")]);
+    doc.drawings.push(Arc::new(measured(&doc, &[LOST])));
+    assert_eq!(dimensioned(&open(&saved(&doc, By::Poles))), ["??F1:+y|F1:+z~2"]);
+}
+
+/// A name with a piece of a face that is whole now is not the whole edge's, though the point is on
+/// it: a lookup asks for it to be picked again, and so does opening the design.
+#[test]
+fn a_piece_of_an_edge_that_is_whole_again_is_not_widened_to_it() {
+    const PIECE: &str = "F1:+y#1|F1:+z";
+    let doc = design(vec![block(0.0, "40", "new_body")]);
+    let body = only_body(&doc);
+    let at = [20.0, 10.0, 10.0];
+    let finds = |name: &str| crate::name_lookup::locate_edge(&body, name, Vec3::new(at[0], at[1], at[2])).is_ok();
+    assert!(finds("F1:+y|F1:+z") && !finds(PIECE), "the lookup before");
+    let mut opened = open(&selecting(saved(&doc, By::Poles), &body.name, PIECE, at));
+    for turn in ["opened", "saved and opened again"] {
+        assert_eq!(selected(&opened), "??F1:+y#1|F1:+z", "{turn}");
+        assert!(!finds(selected(&opened)), "{turn}");
+        opened = open(&serde_json::from_str(&opened.to_json()).unwrap());
+    }
+}
+
+/// A point just as far from the one edge left as a pick reaches is not on it, for the lookup and
+/// for what follows the name alike: past its end, one representable step nearer is.
+#[test]
+fn a_point_at_the_reach_of_a_pick_leaves_a_lost_number_to_pick_again() {
+    const LOST: &str = "F1:+y|F1:+z~2";
+    let doc = design(vec![block(0.0, "40", "new_body")]);
+    let body = only_body(&doc);
+    let reach = crate::pick_reach(&body);
+    let left = crate::naming::edge_names(&body).iter().position(|n| n == "F1:+y|F1:+z").unwrap();
+    for (d, on) in [(reach.next_down(), true), (reach, false), (reach.next_up(), false)] {
+        let at = Vec3::new(-d, 10.0, 10.0);
+        assert_eq!(solidcraft_kernel::edge_distance(&body.body, left, at).unwrap(), Some(d));
+        assert_eq!(solidcraft_kernel::edge_closest_point(&body.body, left, at).unwrap().unwrap().dist(at), d);
+        assert_eq!(crate::name_lookup::locate_edge(&body, LOST, at).is_ok(), on, "the lookup before, {d} off");
+        let want = if on { "F1:+y|F1:+z" } else { "??F1:+y|F1:+z~2" };
+        let mut opened = open(&selecting(saved(&doc, By::Poles), &body.name, LOST, [at.x, at.y, at.z]));
+        for turn in ["opened", "saved and opened again"] {
+            assert_eq!(opened.named_selections[0].items[0]["point"][0].as_f64(), Some(at.x), "{turn}: the same point");
+            assert_eq!(selected(&opened), want, "{turn}, {d} off");
+            assert_eq!(crate::name_lookup::locate_edge(&body, selected(&opened), at).is_ok(), on, "{turn}, {d} off");
+            opened = open(&serde_json::from_str(&opened.to_json()).unwrap());
+        }
+    }
+}
+
+/// A round wall's own seam is never the edge a lost number was on, as for a lookup: that is
+/// measured, and does not leave the name waiting. A point that cannot be measured does.
+#[test]
+fn a_seam_is_not_what_a_lost_number_was_on() {
+    let body = only_body(&design(vec![ball(), side_cut()]));
+    let north = Vec3::new(NORTH[0], NORTH[1], NORTH[2]);
+    let edges = 0..body.body.edge_count();
+    let seams: Vec<usize> = edges.filter(|&i| witness(&body, Entity::Edge(i), north) == Witness::On).collect();
+    assert_eq!(seams.len(), 1);
+    let seam = Entity::Edge(seams[0]);
+    assert_eq!(lost_witness(&body, seam, north), Witness::Off);
+    assert_eq!(lost_witness(&body, seam, Vec3::new(f64::NAN, 0.0, 0.0)), Witness::Unknown);
+}
+
+/// An edge whose other face is gone is found by its point alone. A body the point could not be
+/// taken into may hold it all the same, also where another body does.
+#[test]
+fn a_body_whose_frame_is_missing_may_hold_the_edge() {
+    let doc = design(vec![block(0.0, "100", "new_body"), block(40.0, "20", "cut")]);
+    let mut model = Model::new();
+    model.evaluate(&doc);
+    let state = model.state();
+    let (name, at) = ("F1:+z|F2:lost~2", Vec3::new(20.0, 10.0, 10.0));
+    let holding = state.bodies.iter().find(|b| crate::name_lookup::locate_edge(b, name, at).is_ok()).expect("one body has the edge").name.clone();
+    let come_to = |name: &str, lacks: &dyn Fn(&ModelBody) -> bool| {
+        let states = States { own: &state, others: &Vec::new, before: &|_| None, failing: &|_, _| false };
+        find_again(&states, &Follow { owner: &|_| true, name, at: Some(at), frame: &|b, p| (!lacks(b)).then_some(p), own_rules: false })
+    };
+    assert_eq!(come_to(name, &|_| false), Now::Named("F1:+y#[F1:-x,F2:-x]|F1:+z#[F1:-x,F2:-x]".into()));
+    assert_eq!(come_to(name, &|b| b.name == holding), Now::Wait);
+    assert_eq!(come_to(name, &|b| b.name != holding), Now::Wait, "another owner may hold it too");
+    // Nothing of the name on either body: neither can hold it.
+    assert_eq!(come_to("F8:+z|F9:lost~2", &|_| true), Now::PickAgain);
+}
+
+/// A design linked while another build numbered its faces says so as it opens; its names stay.
+#[test]
+fn the_numbers_a_linked_design_gave_are_told_of() {
+    let mut doc = design(vec![block(0.0, "40", "new_body")]);
+    for (name, told) in [("F1:+z#2", true), ("F1:+z", false)] {
+        doc.features[0].link_faces = vec![vec![name.into()]];
+        for (by, told) in [(By::Poles, told), (By::ThisBuild, false)] {
+            let opened = open(&saved(&doc, by));
+            assert_eq!(opened.features[0].link_faces, [[name]]);
+            assert_eq!(opened.load_warnings.iter().any(|w| w.contains("check it after an update")), told, "{name}: {:?}", opened.load_warnings);
+        }
+    }
+}
+
+/// A box a cut leaves in two bodies, both with a piece of its top: a pick on one piece finds it
+/// again, unless the other could not be measured.
+#[test]
+fn a_piece_that_could_not_be_measured_leaves_the_name_waiting() {
+    let doc = design(vec![block(0.0, "100", "new_body"), block(40.0, "20", "cut")]);
+    let mut model = Model::new();
+    model.evaluate(&doc);
+    let state = model.state();
+    assert_eq!(state.bodies.len(), 2);
+    let on = |b: &ModelBody, p: Vec3| (0..b.body.face_count()).any(|f| b.body.point_lies_on_face(f, p, 1e-6).unwrap().is_some());
+    for (name, at) in [("F1:+z#9", Vec3::new(20.0, 5.0, 10.0)), ("F1:+y|F1:+z~9", Vec3::new(20.0, 10.0, 10.0))] {
+        let come_to = |measured: bool| {
+            let states = States { own: &state, others: &Vec::new, before: &|_| None, failing: &|_, _| false };
+            let frame = |b: &ModelBody, p: Vec3| (measured || on(b, p)).then_some(p);
+            find_again(&states, &Follow { owner: &|_| true, name, at: Some(at), frame: &frame, own_rules: false })
+        };
+        assert!(matches!(come_to(true), Now::Named(_)), "{name}: {:?}", come_to(true));
+        assert_eq!(come_to(false), Now::Wait, "{name}");
+    }
+}
+
+/// What a failing feature cannot have changed keeps its names; what it can waits, also where the
+/// number is spelled as today's.
+#[test]
+fn a_failing_feature_holds_back_only_the_bodies_it_may_change() {
+    let mut doc = design(vec![ball(), side_cut()]);
+    let far = json!({"type": "box", "corner": [500.0, 0.0, 0.0], "length": "5", "width": "5", "height": "5", "operation": "new_body"});
+    doc.add_feature(kind(far), None).unwrap();
+    let bodies: Vec<String> = {
+        let mut model = Model::new();
+        model.evaluate(&doc);
+        model.state().bodies.iter().map(|b| b.name.clone()).collect()
+    };
+    for (body, want) in [(&bodies[1], "F1:side~2"), (&bodies[0], "?????F1:side~3")] {
+        let mut doc = doc.clone();
+        doc.add_feature(kind(json!({"type": "shell", "body": body, "faces": [], "thickness": "no_such_parameter"})), None).unwrap();
+        round(&mut doc, "F1:side~3", NOWHERE);
+        let opened = open(&saved(&doc, By::Poles));
+        assert_eq!(last_name(&opened), want, "a shell of {body} fails");
+    }
+}
+
+/// `file` with a selection kept of the edge `name` of `body`, which the first feature made,
+/// picked at `at`.
+fn selecting(mut file: Value, body: &str, name: &str, at: [f64; 3]) -> Value {
+    let item = json!({"type": "edge", "body": body, "index": 0, "point": at, "name": name, "made_by": 1});
+    file["named_selections"] = json!([{"name": "F1:side~2", "items": [item]}]);
+    file
+}
+
+fn selected(doc: &Document) -> &str {
+    assert_eq!(doc.named_selections[0].name, "F1:side~2", "a label");
+    doc.named_selections[0].items[0]["name"].as_str().unwrap()
+}
+
+fn only_body(doc: &Document) -> ModelBody {
+    let mut model = Model::new();
+    model.evaluate(doc);
+    model.state().bodies[0].clone()
+}
+
+/// A saved selection is the only numbered reference of a design: it is followed as any other.
+#[test]
+fn a_named_selection_follows_its_edge() {
+    let doc = design(vec![ball(), side_cut()]);
+    let body = only_body(&doc).name;
+    for (at, want) in [(SOUTH, "F1:side~1"), (NORTH, "F1:side~2"), (NOWHERE, "??F1:side~2")] {
+        let opened = open(&selecting(saved(&doc, By::Poles), &body, "F1:side~2", at));
+        let again = open(&serde_json::from_str(&opened.to_json()).unwrap());
+        assert_eq!((selected(&opened), selected(&again)), (want, want));
+        assert_eq!(opened.load_warnings.iter().any(|w| w.contains("named selection")), want.starts_with('?'), "{:?}", opened.load_warnings);
+    }
+    // One of a body gone since is another body's name by now, and says nothing.
+    let mut gone = selecting(saved(&doc, By::Poles), &body, "F1:side~2", SOUTH);
+    gone["named_selections"][0]["items"][0]["gone"] = json!(true);
+    assert_eq!(selected(&open(&gone)), "F1:side~2");
+}
+
+/// A saved selection says its body and its point as the assembled design has them.
+#[test]
+fn a_named_selection_is_read_in_the_assembled_design() {
+    let mut doc = design(vec![ball(), side_cut()]);
+    let part = doc.add_component(Some("part"), 0).unwrap();
+    doc.features.iter_mut().for_each(|f| f.component = part);
+    // Turned half round about x, so that south is up, and set aside.
+    for x in [300.0, 600.0] {
+        doc.add_occurrence(part, 0, [[1.0, 0.0, 0.0, 0.0], [0.0, -1.0, 0.0, 0.0], [0.0, 0.0, -1.0, 0.0], [x, 0.0, 0.0, 1.0]]).unwrap();
+    }
+    let mut model = Model::new();
+    model.evaluate(&doc);
+    let frames = doc.body_frames(&model.state());
+    assert!(frames.len() >= 2);
+    for (name, _, _, m) in frames {
+        for (at, want) in [(SOUTH, "F1:side~1"), (NORTH, "F1:side~2")] {
+            let world = crate::apply_point(&m, Vec3::new(at[0], at[1], at[2]));
+            let opened = open(&selecting(saved(&doc, By::Poles), &name, "F1:side~2", [world.x, world.y, world.z]));
+            assert_eq!(selected(&opened), want, "{name}");
+        }
+    }
+}
+
+/// A reference in a list of the design's waits there, and is found in a later pass.
+#[test]
+fn a_waiting_name_in_a_list_is_looked_for_again() {
+    let doc = design(vec![ball(), side_cut()]);
+    let mut file = selecting(saved(&doc, By::Poles), &only_body(&doc).name, "F1:side~3", NOWHERE);
+    let width = file["features"][1]["width"].clone();
+    file["features"][1]["width"] = json!("no_such_parameter");
+    let opened = open(&file);
+    assert_eq!(selected(&opened), "?????F1:side~3");
+    let mut file: Value = serde_json::from_str(&opened.to_json()).unwrap();
+    file["features"][1]["width"] = width;
+    let back = open(&file);
+    assert_eq!(selected(&back), "F1:side~2");
+    assert!(back.load_warnings.is_empty(), "{:?}", back.load_warnings);
+}
+
+/// A weld on the old number is built on the edge it was picked on: following its parts goes by
+/// the name and saves the point it finds, so a name left behind moved the weld for good.
+#[test]
+fn a_weld_stays_on_its_edge() {
+    use crate::weld::{WeldPick, WeldRecord, WeldSettings};
+    let mut doc = design(vec![ball(), side_cut()]);
+    let body = only_body(&doc);
+    for (at, want) in [(SOUTH, "F1:side~1"), (NORTH, "F1:side~2"), (NOWHERE, "??F1:side~2")] {
+        let pick: WeldPick = serde_json::from_value(json!({"edge": at, "body": body.name, "index": 0, "name": "F1:side~2"})).unwrap();
+        let settings = WeldSettings { picks: [("line".to_string(), vec![pick])].into(), ..WeldSettings::default() };
+        let record = WeldRecord {
+            id: 900,
+            number: 1,
+            label: Some("F1:side~2".into()),
+            settings,
+            symbol: None,
+            symbol_place: None,
+            suppressed: false,
+            symbol_deleted: false,
+        };
+        doc.welds = vec![record];
+        let opened = open(&saved(&doc, By::Poles));
+        let again = open(&serde_json::from_str(&opened.to_json()).unwrap());
+        for doc in [&opened, &again] {
+            let weld = &doc.welds[0];
+            assert_eq!((weld.settings.picks["line"][0].name.as_deref(), weld.label.as_deref()), (Some(want), Some("F1:side~2")));
+            match crate::weld_follow::follow_picks(&weld.settings, &[&body]) {
+                Ok(now) => assert_eq!(now.picks["line"][0].edge.unwrap()[2] > 0.0, at == NORTH, "{want}"),
+                Err(_) => assert_eq!(at, NOWHERE),
+            }
+        }
+    }
+}
+
+/// A canvas on a face whose number is gone is on the face its pick is on.
+#[test]
+fn a_canvas_follows_the_face_it_is_on() {
+    let doc = design(vec![ball(), side_cut()]);
+    let plane = json!({"origin": [20.0, 0.0, 0.0], "x_dir": [0.0, 1.0, 0.0], "y_dir": [0.0, 0.0, 1.0]});
+    for (on, want) in [([20.0, 0.0, 0.0], "F2:-x"), ([20.0, 9.0, 200.0], "??F2:-x#2")] {
+        let mut file = saved(&doc, By::Poles);
+        file["canvases"] = json!([{"id": 900, "name": "F1:side~2", "format": "png", "pixels": [1, 1], "center": [0.0, 0.0], "width": 10.0,
+            "plane": {"type": "face", "plane": plane, "at": on, "name": "F2:-x#2"}}]);
+        let opened = open(&file);
+        let crate::PlaneRef::Face { name, .. } = &opened.canvases[0].plane else { panic!("{:?}", opened.canvases[0].plane) };
+        assert_eq!((name.as_deref(), opened.canvases[0].name.as_str()), (Some(want), "F1:side~2"));
+    }
+}
+
+/// Every list beside the timeline that holds references is walked, each name with the body and
+/// the point its record says, in the coordinates it says them in; labels and what other tools
+/// keep are not references.
+#[test]
+fn the_lists_of_a_design_are_walked_by_what_their_records_say() {
+    let p = [1.0, 2.0, 3.0];
+    let sections = json!({
+        "welds": [{"number": 1, "label": "L~1", "settings": {"face": "L~2", "picks": {"point": [
+            {"face": p, "body": "A", "index": 0, "name": "weld#1", "from_edges": {"edges": ["from~1", "from~2"], "inward": [1.0, 2.0]}}]}}}],
+        "appearances": {"bodies": {"L~3": {"name": "L~3"}}, "faces": [{"body": "A", "point": p, "look": {"name": "L~4"}, "name": "look#1"}]},
+        "links": {"5": {"path": "L~5", "importer": {"options": {"edge": "L~6"}}, "inherited": [
+            {"material": "", "faces": [{"body": "A", "point": p, "look": {"name": "L~4"}, "name": "linked#1"}]}]}},
+        "print_faces": {"A": {"body": "A", "origin_feature": 1, "name": "print#1", "point": p}},
+        "bend_notes": [{"id": 7, "at": p, "face": {"body": "A", "origin_feature": 1, "name": "bend#1"}}],
+        "canvases": [{"name": "L~7", "plane": {"type": "face", "at": [9.0, 9.0, 9.0], "name": "canvas#1", "anchor": {"path": [4], "author_path": [],
+            "target": {"body": "A", "origin_feature": 1, "name": "target#1", "point": p}}}}],
+        "assembly": {"joints": [{"name": "L~8", "cam": {"profile": {"type": "edges", "occurrence": 4, "picks": [p], "names": ["cam~1"]}}}]},
+        "metadata": {"tool": {"type": "edge", "at": p, "name": "L~9", "edge": "L~9"}},
+        "plugin_data_omissions": [{"type": "edge", "at": p, "name": "L~10"}],
+    });
+    let mut seen: Vec<(String, Option<String>, bool, Frame, Option<u64>)> = Vec::new();
+    for (key, section) in sections.as_object().unwrap() {
+        if !beside_timeline(key) {
+            continue;
+        }
+        visit_section(&mut section.clone(), key, &mut |_, s| {
+            assert!(s.at.is_none_or(|at| at == Vec3::new(1.0, 2.0, 3.0)), "{}: {:?}", s.name, s.at);
+            seen.push((s.name.clone(), s.body.map(str::to_string), s.at.is_some(), s.frame, s.part));
+        });
+    }
+    seen.sort_by(|a, b| a.0.cmp(&b.0));
+    let on = |name: &str, at: bool, frame: Frame| (name.to_string(), Some("A".to_string()), at, frame, None);
+    let want = vec![
+        on("bend#1", false, Frame::Component),
+        ("cam~1".into(), None, true, Frame::Component, Some(4)),
+        on("canvas#1", true, Frame::Body),
+        on("from~1", false, Frame::World),
+        on("from~2", false, Frame::World),
+        on("linked#1", true, Frame::Body),
+        on("look#1", true, Frame::Body),
+        on("print#1", true, Frame::Body),
+        on("target#1", true, Frame::Body),
+        on("weld#1", true, Frame::World),
+    ];
+    assert_eq!(seen, want);
+    // An edge of a Form's wire support is on the support's body, which the edge does not say.
+    let mut wire =
+        json!({"type": "form", "definition": {"pipe": {"source": {"kind": "wire", "body": "A", "edges": [{"name": "wire~1", "pick": p}]}}}});
+    let mut wired = Vec::new();
+    visit_feature(&mut wire, &[], &mut |s| wired.push((s.name.clone(), s.body.map(str::to_string), s.at.is_some())));
+    assert_eq!(wired, [("wire~1".to_string(), Some("A".to_string()), true)]);
+}
+
+/// A reference after a feature that fails is not read by the numbers of the body that feature
+/// left unmade: it waits through a save, finding nothing, and is found once the feature works.
+#[test]
+fn a_reference_behind_a_failing_feature_waits_for_it() {
+    let mut doc = design(vec![ball(), side_cut()]);
+    round(&mut doc, "F1:side~3", NOWHERE);
+    let mut file = saved(&doc, By::Poles);
+    let width = file["features"][1]["width"].clone();
+    file["features"][1]["width"] = json!("no_such_parameter");
+    let mut opened = open(&file);
+    for _ in 0..2 {
+        assert_eq!(last_name(&opened), "?????F1:side~3");
+        assert!(opened.load_warnings.iter().any(|w| w.contains("looked for again")), "{:?}", opened.load_warnings);
+        file = serde_json::from_str(&opened.to_json()).unwrap();
+        opened = open(&file);
+    }
+    file["features"][1]["width"] = width;
+    let back = open(&file);
+    assert_eq!(last_name(&back), "F1:side~2");
+    assert!(back.load_warnings.is_empty(), "{:?}", back.load_warnings);
+    let built = crate::features_built_here();
+    assert_eq!(last_name(&open(&serde_json::from_str(&back.to_json()).unwrap())), "F1:side~2");
+    assert_eq!(crate::features_built_here(), built, "nothing is left to look for");
+}
+
+/// A number nothing answers to on a body that is there is not left to meet a later edge; one
+/// whose faces and point still find one edge gets that edge's name.
+#[test]
+fn a_name_no_numbering_has_is_found_by_its_faces_and_point_or_picked_again() {
+    // The ball's seam ends in the cut's rim, which is two edges.
+    let rim = [20.0, 45.825_756_949_558_4, 0.0];
+    for (name, at, want) in [
+        ("F1:side|F2:-x~5", rim, "F1:side|F2:-x~2"),
+        // A point on no piece tells none from the others by being there.
+        ("F1:side|F2:-x~5", NOWHERE, "??F1:side|F2:-x~5"),
+        // A lookup finds no edge of one face by its point.
+        ("F1:side~7", NORTH, "??F1:side~7"),
+        ("F2:+y|F2:-x~2", NOWHERE, "??F2:+y|F2:-x~2"),
+    ] {
+        let mut doc = design(vec![ball(), side_cut()]);
+        round(&mut doc, name, at);
+        assert_eq!(last_name(&open(&saved(&doc, By::Poles))), want, "{name}");
+    }
+    // A dimension saves no point to choose a piece by.
+    let mut doc = design(vec![ball(), side_cut()]);
+    doc.drawings.push(Arc::new(measured(&doc, &["F1:side|F2:-x~5"])));
+    assert_eq!(dimensioned(&open(&saved(&doc, By::Poles))), ["??F1:side|F2:-x~5"]);
+}
+
+/// Both sides of a joint between two placements of one part are read on that part's own body, in
+/// its own coordinates, not on another part's edge of the same name; a pick placed through an
+/// occurrence, at any depth below it, is no point of the body's.
+#[test]
+fn two_placements_of_a_part_are_read_on_that_part() {
+    let mut doc = design(vec![ball(), side_cut()]);
+    let part = doc.add_component(Some("part"), 0).unwrap();
+    for f in &mut doc.features {
+        f.component = part;
+    }
+    let far = |x: f64| [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [x, 0.0, 0.0, 1.0]];
+    let [p, q] = [300.0, 600.0].map(|x| doc.add_occurrence(part, 0, far(x)).unwrap());
+    let opened = open(&joined(&doc, origin(p, "F1:side~2", SOUTH), origin(q, "F1:side~2", NORTH)));
+    let joint = &opened.assembly.joints[0];
+    assert_eq!(joint.a.snap.face_names(), ["F1:side~1"]);
+    assert_eq!(joint.b.snap.face_names(), ["F1:side~2"]);
+    // On the design itself, which has no such body, neither is found.
+    let opened = open(&joined(&doc, origin(0, "F1:side~2", SOUTH), origin(q, "F1:side~2", [300.0, 0.0, 0.0])));
+    let joint = &opened.assembly.joints[0];
+    assert_eq!(joint.a.snap.face_names(), ["?????F1:side~2"]);
+    assert_eq!(joint.b.snap.face_names(), ["??F1:side~2"]);
+    let mut v = json!({"type": "edge", "path": [p], "at": NORTH, "name": "F1:side~2", "edge": {"type": "edge", "at": NORTH, "name": "F1:side~2"}});
+    let mut seen = 0;
+    visit(&mut v, Around::default(), &mut |s| {
+        assert!(s.at.is_none());
+        seen += 1;
+    });
+    assert_eq!(seen, 2);
+}
+
+/// A design whose record does not read as the step finds it: every number is left waiting, none
+/// taken for today's.
+#[test]
+fn a_design_that_cannot_be_read_leaves_its_numbers_waiting() {
+    let mut doc = design(vec![ball(), side_cut()]);
+    round(&mut doc, "F1:side~3", NORTH);
+    let mut v = joined(&doc, origin(0, "F1:side~3", NORTH), origin(0, "F1:side", NORTH));
+    v["features"][0]["id"] = json!("not a number");
+    let drawing = measured(&design(vec![ball(), side_cut()]), &["F1:side~3"]);
+    let (_, drawings, warnings) = with_drawings(vec![drawing], || follow(&mut v, &[Numbering::Today, Numbering::ExactWithPoles])).unwrap();
+    assert_eq!(v["features"][2]["edge_names"], json!(["?????F1:side~3"]));
+    let joint = &v["assembly"]["joints"][0];
+    assert_eq!((&joint["a"]["snap"]["edge"], &joint["b"]["snap"]["edge"]), (&json!("?????F1:side~3"), &json!("F1:side")));
+    doc.drawings.push(Arc::new(drawings.into_iter().next().unwrap()));
+    assert_eq!(dimensioned(&doc), ["?????F1:side~3"]);
+    assert!(warnings.len() == 1 && warnings[0].starts_with("4 saved"), "{warnings:?}");
+}
+
+/// A drawing a newer build saved keeps all it holds when one of its dimensions is renumbered:
+/// the records this build cannot read, the ids they use, and what reading it had to say.
+#[test]
+fn a_renumbered_drawing_of_a_newer_build_loses_nothing() {
+    let doc = design(vec![ball(), side_cut()]);
+    let d = measured(&doc, &["F1:side~3"]);
+    let mut drawing: Value = serde_json::from_str(&d.to_json().unwrap()).unwrap();
+    let format = drawing["format"].as_str().unwrap().to_string();
+    let (prefix, number) = format.rsplit_once('/').unwrap();
+    drawing["format"] = json!(format!("{prefix}/{}", number.parse::<u32>().unwrap() + 1));
+    let kept = crate::ids::encode(77);
+    let future = json!([{"id": kept, "edge": "F1:side~3"}]);
+    drawing["future_views"] = future.clone();
+    let mut unread = drawing["dimensions"][0].clone();
+    unread["id"] = json!(crate::ids::encode(78));
+    unread["future_style"] = json!({"wavy": true});
+    drawing["dimensions"].as_array_mut().unwrap().push(unread.clone());
+    let mut file = saved(&doc, By::Poles);
+    file["drawings"] = json!([drawing]);
+    let opened = open(&file);
+    let saved_again: Value = serde_json::from_str(&opened.to_json()).unwrap();
+    let again = open(&saved_again);
+    for doc in [&opened, &again] {
+        assert_eq!(dimensioned(doc), ["F1:side~2"]);
+        assert!(height(doc, "F1:side~2", Vec3::new(NOWHERE[0], NOWHERE[1], NOWHERE[2])) > 0.0);
+        let newer = doc.drawings[0].newer_file.as_ref().expect("still a newer build's");
+        assert_eq!(newer.not_understood.len(), 2, "{:?}", newer.not_understood);
+        let v: Value = serde_json::from_str(&doc.to_json()).unwrap();
+        let v = &v["drawings"][0];
+        assert_eq!((&v["format"], &v["future_views"]), (&drawing["format"], &future));
+        assert!(v["dimensions"].as_array().unwrap().contains(&unread), "{}", v["dimensions"]);
+        // Their ids are still taken: an object given one is refused.
+        let mut clash = (*doc.drawings[0]).clone();
+        clash.each_reference(&mut |_| {});
+        Arc::make_mut(&mut clash.dimensions[0]).id = 77;
+        assert!(clash.to_json().is_err());
+    }
+    assert!(opened.load_warnings.iter().any(|w| w.contains("newer SolidCraft")), "{:?}", opened.load_warnings);
+}
+
+/// What opening a design took to repair in its drawings is said when a dimension of the same
+/// drawing is renumbered too.
+#[test]
+fn a_renumbered_drawing_keeps_its_own_warnings() {
+    let doc = design(vec![ball(), side_cut()]);
+    let mut d = measured(&doc, &["F1:side~3"]);
+    d.load_warnings.push("Sheet 1 sketch: repaired".into());
+    let mut v = saved(&doc, By::Poles);
+    let (_, drawings, _) = with_drawings(vec![d], || follow(&mut v, &[Numbering::Today, Numbering::ExactWithPoles])).unwrap();
+    assert_eq!(drawings[0].load_warnings, ["Sheet 1 sketch: repaired"]);
+}
+
+/// The side-cut ball with `n` pockets in its flat face, each with a rounded corner whose edge name
+/// holds a number: two features a pocket, every second one asking for the model before it.
+fn long_history(n: usize) -> Document {
+    let mut doc = design(vec![ball(), side_cut()]);
+    for k in 0..n {
+        let (y, z) = (-28.0 + 5.0 * (k % 12) as f64, -28.0 + 5.0 * (k / 12) as f64);
+        doc.add_feature(kind(json!({"type": "box", "corner": [17.0, y, z], "length": "10", "width": "3", "height": "3", "operation": "cut"})), None)
+            .unwrap();
+        let id = doc.features.last().unwrap().id;
+        round(&mut doc, &format!("F{id}:+y|F{id}:+z~2"), [18.5, y + 3.0, z + 3.0]);
+        if let crate::FeatureKind::Fillet { radius, .. } = &mut doc.features.last_mut().unwrap().kind {
+            *radius = "0.5".into();
+        }
+    }
+    doc
+}
+
+/// Opening a long history that holds a number in every second feature builds each feature once,
+/// the design's own evaluation included.
+#[test]
+fn a_long_history_is_built_once_as_it_opens() {
+    let doc = long_history(12);
+    let built = crate::features_built_here();
+    let opened = open(&saved(&doc, By::Poles));
+    let mut model = Model::new();
+    model.evaluate(&opened);
+    assert!(model.results.iter().all(|r| r.error.is_none()));
+    assert_eq!(crate::features_built_here() - built, doc.features.len());
+}
+
+/// What opening `file` with its saved model `cache` builds, and the milliseconds the read and the
+/// model took.
+fn open_cached(file: &Value, cache: Option<&crate::SavedModel>) -> (Document, Model, usize, [f64; 2]) {
+    let text = file.to_string();
+    let (built, start) = (crate::features_built_here(), std::time::Instant::now());
+    let doc = Document::from_json(&text).unwrap();
+    let read = start.elapsed().as_secs_f64() * 1e3;
+    let model = cache.and_then(|cache| Model::adopt(&doc, cache).ok()).unwrap_or_else(|| {
+        let mut model = Model::new();
+        model.evaluate(&doc);
+        model
+    });
+    let all = start.elapsed().as_secs_f64() * 1e3;
+    (doc, model, crate::features_built_here() - built, [read, all - read])
+}
+
+/// The builds and times of opening a design of `n` pockets by its saved model: the first time,
+/// again without a save, after a save, and a design that holds no number.
+fn opening_costs(n: usize) -> [(usize, [f64; 2]); 4] {
+    let plain = |doc: &Document| {
+        let mut doc = doc.clone();
+        for f in &mut doc.features {
+            f.edge_names.clear();
+        }
+        doc
+    };
+    let cached = |doc: &Document| {
+        let mut model = Model::new();
+        model.evaluate(doc);
+        model.saved(doc).unwrap()
+    };
+    let doc = long_history(n);
+    let (file, cache) = (saved(&doc, By::Poles), cached(&doc));
+    let (_, _, first, t1) = open_cached(&file, Some(&cache));
+    let (opened, model, again, t2) = open_cached(&file, Some(&cache));
+    let (kept, resaved) = (model.saved(&opened).unwrap(), serde_json::from_str(&opened.to_json()).unwrap());
+    let (_, _, after, t3) = open_cached(&resaved, Some(&kept));
+    let control = plain(&doc);
+    let (_, _, none, t4) = open_cached(&saved(&control, By::Poles), Some(&cached(&control)));
+    [(first, t1), (again, t2), (after, t3), (none, t4)]
+}
+
+/// A design with a saved model that holds a number is built once each time it opens until it is
+/// saved; saved, and when it holds none, it opens by its model.
+#[test]
+fn a_design_opens_by_its_saved_model_once_it_is_saved() {
+    let n = long_history(4).features.len();
+    assert_eq!(opening_costs(4).map(|(built, _)| built), [n, n, 0, 0]);
+}
+
+#[test]
+#[ignore = "prints times"]
+fn opening_times() {
+    for n in [12, 48, 96] {
+        eprintln!("COST {} features (first cached open, unsaved reopen, after save, no number): {:?}", 2 * n + 2, opening_costs(n));
+    }
+}

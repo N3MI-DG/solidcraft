@@ -142,6 +142,75 @@ fn a_revolution_names_its_walls_by_segment_and_skips_the_axis() {
     assert_eq!(origins(&b), want);
 }
 
+/// The spans of one spline turn into one face where the caller says they are one curve (scx
+/// PF6486), whether or not arcs of one circle join too, over a full or a part turn, and into a face
+/// a span where it does not. The profile runs from the axis out to x = 5 + 6 t (1 - t), y = 30 t (a
+/// cubic given as its two halves) and back: its volume over a turn `a` is
+/// a / 2 ∫ x² dy = 15 a ∫ (5 + 6 t - 6 t²)² dt = 15 a (25 + 10 + 6 / 5) = 543 a.
+#[test]
+fn the_spans_of_one_spline_revolve_into_one_face() {
+    let v = Vec2::new;
+    let outer = Loop2 {
+        segs: vec![
+            Seg2::Line { a: v(0.0, 0.0), b: v(5.0, 0.0) },
+            Seg2::Cubic { p0: v(5.0, 0.0), p1: v(6.0, 5.0), p2: v(6.5, 10.0), p3: v(6.5, 15.0) },
+            Seg2::Cubic { p0: v(6.5, 15.0), p1: v(6.5, 20.0), p2: v(6.0, 25.0), p3: v(5.0, 30.0) },
+            Seg2::Line { a: v(5.0, 30.0), b: v(0.0, 30.0) },
+            Seg2::Line { a: v(0.0, 30.0), b: v(0.0, 0.0) },
+        ],
+    };
+    let regions = [region(outer)];
+    let one = |_: &Seg2, _: &Seg2| true;
+    let spline = format!("{:?}", vec![FaceOrigin::Profile { segment: 1 }, FaceOrigin::Profile { segment: 2 }]);
+    for turn in [TAU, PI / 2.0] {
+        let caps = if turn < TAU { vec![cap(false), cap(true)] } else { Vec::new() };
+        let sorted = |walls: Vec<String>| {
+            let mut all = [caps.clone(), vec![profile(0), profile(3)], walls].concat();
+            all.sort();
+            all
+        };
+        let apart = crate::revolve(&Plane::XY, &regions, Vec2::ZERO, Vec2::Y, turn).unwrap();
+        assert_eq!(origins(&apart[0]), sorted(vec![profile(1), profile(2)]), "a face a span, turned {turn}");
+        for (what, made) in [
+            ("curves", crate::revolve_whole_sides(&Plane::XY, &regions, Vec2::ZERO, Vec2::Y, turn, &one)),
+            ("arcs and curves", crate::revolve_joining_arcs_and_curves(&Plane::XY, &regions, Vec2::ZERO, Vec2::Y, turn, &one)),
+        ] {
+            let b = &made.unwrap()[0];
+            assert_eq!(origins(b), sorted(vec![spline.clone()]), "{what}, turned {turn}");
+            close(volume(b), 543.0 * turn, 1e-3, what);
+        }
+    }
+}
+
+/// A pole is no edge of a body: scx closes a face's loop there with a collapsed edge, which has no
+/// index ([`crate::scx::Ids`], scx PF5388). A ball has its seam alone, from pole to pole, and a
+/// cone (radius 10, height 20) its base circle and its seam, which alone ends at the apex; every
+/// edge has a middle on the surface, and each index says the same edge everywhere.
+#[test]
+fn a_pole_is_not_an_edge() {
+    let ball = crate::sphere(Vec3::ZERO, 5.0).unwrap();
+    let cone = region(Loop2::polygon(&[Vec2::new(0.0, 0.0), Vec2::new(10.0, 0.0), Vec2::new(0.0, 20.0)]));
+    let cone = crate::revolve(&Plane::XY, &[cone], Vec2::ZERO, Vec2::Y, TAU).unwrap().remove(0);
+    for (what, b, edges, tips) in
+        [("ball", &ball, 1, vec![Vec3::new(0.0, 0.0, -5.0), Vec3::new(0.0, 0.0, 5.0)]), ("cone", &cone, 2, vec![Vec3::new(0.0, 20.0, 0.0)])]
+    {
+        assert!(b.scx().unwrap().edges().len() > edges, "{what}: scx holds its poles' edges");
+        let t = b.topology();
+        assert_eq!((b.edge_count(), t.edge_count(), b.view().unwrap().edge_count()), (edges, edges, edges), "{what}");
+        assert_eq!(crate::measure(b).unwrap().edges, edges, "{what}");
+        assert_eq!((b.history().unwrap().edges.len(), b.edge_polylines(0.01).unwrap().len()), (edges, edges), "{what}");
+        for e in 0..edges {
+            let middle = crate::edge_middle(b, e).unwrap().unwrap();
+            assert!(b.edge_exact(e).is_some() && b.nearest_edge(middle, 0.01).unwrap().is_some_and(|(i, d)| i == e && d < 1e-9), "{what}: edge {e}");
+        }
+        for tip in tips {
+            let ends = |v: u32| b.vertex_point(v as usize).is_some_and(|p| p.dist(tip) < 1e-9);
+            let there = (0..edges).filter_map(|e| t.edge_vertices(e)).flatten().filter(|&v| ends(v)).count();
+            assert_eq!(there, 1, "{what}: the seam alone ends at {tip}");
+        }
+    }
+}
+
 /// The solid loft (`crate::loft_with_rails_joined`) through `sections` of pieces, each piece's
 /// [`Piece::joins_previous`] its join when `joined`, else every piece a curve of its own.
 fn loft_of(sections: &[(Plane, Vec<Piece>)], joined: bool) -> crate::Result<crate::Body> {

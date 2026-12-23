@@ -133,7 +133,7 @@ pub(crate) fn derive(b: &ModelBody, o: &NamingOrigin, lineage: &Lineage) -> Opti
 
 /// [`derive`] as a build before decisions 27 and 28 named the body, given `former`: tied pieces
 /// numbered by the display mesh's face centres ([`crate::naming::former_piece_order`]) and the
-/// operands named by their own former names ([`crate::naming::Former`]), so a piece of a piece is
+/// operands named by their own former names ([`crate::naming::Former`], which says how), so a piece of a piece is
 /// named as it was then at every depth. Only to bring an older design's references up to date as
 /// it opens.
 pub(crate) fn derive_by(b: &ModelBody, o: &NamingOrigin, lineage: &Lineage, former: Option<&crate::naming::Former>) -> Option<Names> {
@@ -164,7 +164,10 @@ pub(crate) fn derive_by(b: &ModelBody, o: &NamingOrigin, lineage: &Lineage, form
     }
     let named: Vec<Named> = named.into_iter().collect::<Option<_>>()?;
     let named = pushed_faces(named, o, h, &operands);
-    let order = |tied: Vec<usize>| if former.is_some() { crate::naming::former_piece_order(b, tied) } else { crate::naming::piece_order(b, tied) };
+    let order = |tied: Vec<usize>| match former {
+        Some(f) => f.order(b, tied),
+        None => crate::naming::piece_order(b, tied),
+    };
     let parents: Vec<(String, bool)> = named.iter().map(|n| (n.name.clone(), n.verified)).collect();
     let adjacent = adjacency(h);
     let legacy = lineage.pieces.as_ref().and_then(|_| former_pieces(&named, &adjacent, by_place(&o.feature, &order)));
@@ -482,10 +485,7 @@ impl<'a> OperandNames<'a> {
                 };
                 let names = match former {
                     // A stage is no model body of its own: its former names are worked out here.
-                    Some(f) => Arc::new(
-                        derive_by(body, o, &stage.lineage, Some(f))
-                            .unwrap_or_else(|| geometric(&|tied| crate::naming::former_piece_order(body, tied))),
-                    ),
+                    Some(f) => Arc::new(derive_by(body, o, &stage.lineage, Some(f)).unwrap_or_else(|| geometric(&|tied| f.order(body, tied)))),
                     None => stage
                         .names
                         .get_or_init(|| {

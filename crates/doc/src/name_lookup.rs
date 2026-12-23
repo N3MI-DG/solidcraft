@@ -43,9 +43,62 @@ use crate::{FeatureKind, ModelBody, ModelState};
 /// its exact name (a sketch names the projection it lost; repairing it stores the exact name).
 pub const LEGACY_MARK: char = '?';
 
-/// A name saved before format 14, without its mark (`None`: an exact name).
+/// Whether a marked name finds nothing for good, or until its design next opens. How many marks a
+/// name has says so: to every reader one or more mean that the name finds nothing, builds before
+/// this one included.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Marked {
+    /// Saved before format 14.
+    Old,
+    /// Builds numbered edges or face pieces differently, and nothing saved with the name says
+    /// which it is ([`crate::former_names`]).
+    Renumbered,
+    /// So numbered, on a part of the design that could not be read as it was opened: looked for
+    /// again each time the design opens. Which numberings it may have, by its place in
+    /// [`crate::former_names`]'s list.
+    Waiting(usize),
+}
+
+impl Marked {
+    /// `name`, which has no mark, marked so.
+    pub(crate) fn mark(self, name: &str) -> String {
+        let marks = match self {
+            Marked::Old => 1,
+            Marked::Renumbered => 2,
+            Marked::Waiting(set) => 3 + set,
+        };
+        let mut out: String = std::iter::repeat_n(LEGACY_MARK, marks).collect();
+        out.push_str(name);
+        out
+    }
+
+    /// How `name` is marked (`None`: an exact name).
+    pub fn of(name: &str) -> Option<Marked> {
+        Some(match name.len() - legacy_name(name)?.len() {
+            1 => Marked::Old,
+            2 => Marked::Renumbered,
+            more => Marked::Waiting(more - 3),
+        })
+    }
+
+    /// What is wrong with the `what` so marked, after its name.
+    pub fn why(self, what: &str) -> String {
+        match self {
+            Marked::Old => "was named by a build before format 14".into(),
+            Marked::Renumbered => {
+                format!("was numbered differently by another build, and nothing saved with it says which {what} it is: pick it again")
+            }
+            Marked::Waiting(_) => {
+                "was numbered by another build on a part that could not be read: it is looked for again when the saved design next opens".into()
+            }
+        }
+    }
+}
+
+/// A name saved before format 14, or that finds nothing since ([`Marked`]), without its marks
+/// (`None`: an exact name).
 pub fn legacy_name(name: &str) -> Option<&str> {
-    name.strip_prefix(LEGACY_MARK)
+    name.strip_prefix(LEGACY_MARK).map(|n| n.trim_start_matches(LEGACY_MARK))
 }
 
 /// Where a stored edge name was found.
@@ -144,8 +197,8 @@ impl BodyEdges {
 /// several edges whose faces now bound one edge elsewhere, or a name saved before format 14.
 /// It also reports an exact distance query that was stopped.
 pub fn locate_edge(b: &ModelBody, name: &str, near: Vec3) -> Result<EdgeHit, String> {
-    if legacy_name(name).is_some() {
-        return Err(format!("edge `{name}` was named by a build before format 14"));
+    if let Some(marked) = Marked::of(name) {
+        return Err(format!("edge `{name}` {}", marked.why("edge")));
     }
     let lookup = LookupEdges::of(b);
     let edges = naming::edge_name_index(b);
@@ -1502,8 +1555,8 @@ impl VertexHit {
 /// was one of several vertices with the same incident faces, told apart only by where they lay,
 /// so the one vertex left is it only where the reference's point still lies on it.
 pub fn locate_vertex(b: &ModelBody, name: &str, near: Vec3) -> Result<VertexHit, String> {
-    if legacy_name(name).is_some() {
-        return Err(format!("vertex `{name}` was named by a build before format 14"));
+    if let Some(marked) = Marked::of(name) {
+        return Err(format!("vertex `{name}` {}", marked.why("vertex")));
     }
     if b.body.is_mesh() {
         return Err(format!("vertex `{name}` cannot be found on a mesh body"));
@@ -1933,22 +1986,32 @@ impl<'a> LookupEdges<'a> {
     /// its display polyline if the kernel gives no distance or refuses the query
     /// ([`unmeasured_edge_near`]); on a mesh body, of its polyline. A stopped query ends the lookup.
     fn near(&self, i: usize, near: Vec3) -> solidcraft_kernel::Result<bool> {
+        match self.measured_near(i, near) {
+            Err(e) if !matches!(e, solidcraft_kernel::KernelError::Stopped(_)) => self.near_polyline(i, near),
+            measured => measured,
+        }
+    }
+
+    /// [`LookupEdges::near`], but a query the kernel refuses is its error, not the polyline's answer.
+    fn measured_near(&self, i: usize, near: Vec3) -> solidcraft_kernel::Result<bool> {
         match &self.mesh_body {
             Some(m) => Ok(edge_near(self.b, &m.edges, i, near)),
-            None => match solidcraft_kernel::edge_distance(&self.b.body, i, near) {
-                Ok(Some(d)) => Ok(d < pick_reach(self.b)),
-                Err(e @ solidcraft_kernel::KernelError::Stopped(_)) => Err(e),
-                Ok(None) | Err(_) => {
-                    if solidcraft_kernel::stop_token().is_some_and(|token| token.is_cancelled())
-                        || solidcraft_kernel::watch::cancelled()
-                        || crate::progress::cancelled()
-                    {
-                        return Err(solidcraft_kernel::KernelError::Stopped("edge lookup cancelled".into()));
-                    }
-                    Ok(unmeasured_edge_near(self.b, i, near))
-                }
+            None => match solidcraft_kernel::edge_distance(&self.b.body, i, near)? {
+                Some(d) => Ok(d < pick_reach(self.b)),
+                None => self.near_polyline(i, near),
             },
         }
+    }
+
+    /// [`unmeasured_edge_near`], unless the lookup was cancelled.
+    fn near_polyline(&self, i: usize, near: Vec3) -> solidcraft_kernel::Result<bool> {
+        if solidcraft_kernel::stop_token().is_some_and(|token| token.is_cancelled())
+            || solidcraft_kernel::watch::cancelled()
+            || crate::progress::cancelled()
+        {
+            return Err(solidcraft_kernel::KernelError::Stopped("edge lookup cancelled".into()));
+        }
+        Ok(unmeasured_edge_near(self.b, i, near))
     }
 
     /// The middle of edge `i`: on a B-rep, the middle of its parameter interval on its exact curve
@@ -1961,6 +2024,12 @@ impl<'a> LookupEdges<'a> {
             None => solidcraft_kernel::edge_middle(&self.b.body, i).ok().flatten(),
         }
     }
+}
+
+/// Whether [`locate_edge`] takes the picked point `near` to lie on edge `i` of body `b`; `None`
+/// where that could not be measured.
+pub(crate) fn pick_on_edge(b: &ModelBody, i: usize, near: Vec3) -> Option<bool> {
+    LookupEdges::of(b).measured_near(i, near).ok()
 }
 
 /// An imported mesh body's mesh, whose edges are the body's edges; `None` for a B-rep.
@@ -4525,7 +4594,7 @@ pub(crate) fn recover_segmented_flank_face(body: &ModelBody, name: &str, pick: V
 
 /// The point of face `face` nearest `pick`, when `pick` lies on that face itself (the exact
 /// query is the kernel's [`solidcraft_kernel::Body::point_lies_on_face`]).
-fn on_face(body: &ModelBody, face: usize, pick: Vec3) -> Option<(usize, Vec3)> {
+pub(crate) fn on_face(body: &ModelBody, face: usize, pick: Vec3) -> Option<(usize, Vec3)> {
     let tolerance = (body.body.size() * 1e-3).max(1e-3);
     let point = body.body.point_lies_on_face(face, pick, tolerance).ok()??;
     Some((face, point))
@@ -4839,8 +4908,10 @@ mod tests {
                 hit.point,
                 hit.point.dist(Vec3::ZERO) - 50.0
             );
-            let polyline = edge_mid(&m.edges, i).unwrap();
-            arcs += usize::from((polyline.dist(Vec3::ZERO) - 50.0).abs() > 1e-6);
+            // Test change (scx PF5296): the middle of each chord, not of the whole polyline, which
+            // on scx is a point of the arc itself.
+            let inside = |w: &[Vec3]| (((w[0] + w[1]) * 0.5).dist(Vec3::ZERO) - 50.0).abs() > 1e-6;
+            arcs += usize::from(m.edges[i].windows(2).any(inside));
         }
         assert!(arcs >= 2, "the slot's walls should meet the sphere along arcs whose polylines stand inside it: {arcs}");
     }

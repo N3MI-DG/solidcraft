@@ -668,7 +668,12 @@ pub fn read(s: &str) -> Result<Document> {
         let (version, applied) = DESIGN.take_version(&mut v)?;
         return crate::newer_file::read(v, version, applied, newer, raw_drawings).map(noted);
     }
-    if !DESIGN.needs_upgrade(header.version, header.applied.as_deref()) && header.version >= 10 && !header.has_unit_word_params {
+    if !DESIGN.needs_upgrade(header.version, header.applied.as_deref())
+        && header.version >= 10
+        && !header.has_unit_word_params
+        && !may_wait(s)
+        && !crate::render_resources::container_drawings_wait()
+    {
         let drawings = match &parsed_drawings {
             None => Vec::new(),
             Some(RawDrawings::NotAList) => return Err(DocError::Invalid("damaged design: `drawings` is not a list".into())),
@@ -698,6 +703,12 @@ pub fn read(s: &str) -> Result<Document> {
     }
     let (version, applied) = DESIGN.take_version(&mut v)?;
     decode(v, version, applied.as_deref(), raw_drawings).map(noted)
+}
+
+/// Whether a design's or a drawing's text may hold a name an earlier opening left waiting, which
+/// reading the design looks for again.
+pub fn may_wait(text: &str) -> bool {
+    crate::former_names::may_wait(text)
 }
 
 /// Whether a design's text says a newer build saved it, read before anything else in it is.
@@ -891,9 +902,11 @@ pub(crate) const PATCH_LOOPS_EXACT: &str = "patch_loops_exact";
 /// Told by an upgrade step, never saved: an object of [`Document::faces_renumbered`].
 pub(crate) const FACES_RENUMBERED: &str = "faces_renumbered";
 
-/// Upgrade a design's JSON. Returns the faces something outside the timeline is on that have other names now
-/// ([`Document::faces_renumbered`]).
-fn upgrade(v: &mut Value, version: u32, applied: Option<&[String]>) -> Result<std::collections::BTreeMap<String, Option<String>>> {
+/// The format steps of a design of `version` with the changes `applied`, then another look for the
+/// names left waiting when it opened before ([`crate::former_names`]), which is no step: whether
+/// they can be found depends on the design, not on its format. Returns the faces something outside
+/// the timeline is on that have other names now ([`Document::faces_renumbered`]).
+pub(crate) fn upgrade(v: &mut Value, version: u32, applied: Option<&[String]>) -> Result<std::collections::BTreeMap<String, Option<String>>> {
     // The nightly of 2026-12-22 saved exact patches, and lists this change, which came after them.
     let exact = applied.is_some_and(|names| names.iter().any(|n| n == "corner-join-miter"));
     if let Some(design) = v.as_object_mut() {
@@ -901,10 +914,15 @@ fn upgrade(v: &mut Value, version: u32, applied: Option<&[String]>) -> Result<st
         design.insert(PATCH_LOOPS_EXACT.into(), Value::Bool(exact));
     }
     DESIGN.upgrade(v, version, applied)?;
-    let Some(design) = v.as_object_mut() else { return Ok(Default::default()) };
-    design.remove(PATCH_LOOPS_EXACT);
-    let Some(Value::Object(names)) = design.remove(FACES_RENUMBERED) else { return Ok(Default::default()) };
-    Ok(names.into_iter().map(|(now, then)| (now, then.as_str().map(str::to_owned))).collect())
+    let mut renumbered = std::collections::BTreeMap::new();
+    if let Some(design) = v.as_object_mut() {
+        design.remove(PATCH_LOOPS_EXACT);
+        if let Some(Value::Object(names)) = design.remove(FACES_RENUMBERED) {
+            renumbered.extend(names.into_iter().map(|(now, then)| (now, then.as_str().map(str::to_owned))));
+        }
+    }
+    crate::former_names::look_again(v);
+    Ok(renumbered)
 }
 
 /// The upgrade, the validator and the typed record alone: what a piece of a design must pass by
@@ -927,11 +945,18 @@ pub(crate) fn decode(
     drawing_text: Option<&[&serde_json::value::RawValue]>,
 ) -> Result<Document> {
     // Each drawing is a record of its own family, read by its own rules, numbers and all.
-    let drawings = take_drawings(&mut v, drawing_text)?;
+    let mut drawings = take_drawings(&mut v, drawing_text)?;
+    // A container holds its drawings as parts of their own; they stay so, but their references
+    // are brought up to date in the same step.
+    let own = drawings.len();
+    drawings.extend(crate::render_resources::container_drawings().into_iter().map(std::sync::Arc::unwrap_or_clone));
     let legacy_wires = legacy_wire_spaces(&v, version);
     // What a step evaluated (rewriting numbered references) goes on to the design's first
     // evaluation, so opening it builds each feature once.
-    let (evaluated, faces_renumbered) = crate::UpgradeEvaluation::upgrading(|| upgrade(&mut v, version, applied))?;
+    let (evaluated, faces_renumbered, mut drawings, pick_again) =
+        crate::UpgradeEvaluation::upgrading_drawings(drawings, || upgrade(&mut v, version, applied))?;
+    let in_container = drawings.split_off(own.min(drawings.len()));
+    crate::render_resources::leave_container_drawings(in_container.into_iter().map(std::sync::Arc::new).collect());
     let unit_words = solidcraft_format::take_names(&mut v, UNIT_WORD_PARAMS, "design")?.unwrap_or_default();
     let recovered = solidcraft_format::take_names(&mut v, "recovered_unit_word_params", "design")?.unwrap_or_default();
     validate_design_value(&v)?;
@@ -939,6 +964,7 @@ pub(crate) fn decode(
     d.faces_renumbered = faces_renumbered;
     let mut d = finish_decode(d, drawings, legacy_wires, &unit_words, &recovered)?;
     d.upgrade_evaluation = evaluated;
+    d.load_warnings.extend(pick_again);
     Ok(d)
 }
 

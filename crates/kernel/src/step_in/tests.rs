@@ -463,9 +463,8 @@ fn a_ball_written_as_a_cap_and_the_rest_round_it_imports_whole() {
         );
         assert!(imp.bodies[0].closed, "{what}: {:?}", imp.warnings);
         let m = measure(&imp.bodies[0].body).unwrap_or_else(|e| panic!("{what}: {e}"));
-        // The circle, the rest's seam to its pole, and the collapsed edge scx closes the rest's
-        // loop with at the pole.
-        assert_eq!((m.faces, m.edges, m.vertices, m.shells), (2, 3, 2, 1), "{what}");
+        // The circle and the rest's seam to its pole.
+        assert_eq!((m.faces, m.edges, m.vertices, m.shells), (2, 2, 2, 1), "{what}");
         assert!(rel(m.area, area) < 1e-6, "{what}: area {} vs {area}", m.area);
         assert!(rel(m.volume, volume) < 1e-6, "{what}: volume {} vs {volume}", m.volume);
         // Each face's own triangles: the cap's zone of height r − 3 has area 2πr·2, the rest the
@@ -536,9 +535,8 @@ fn a_ball_cut_flat_imports_as_the_sphere_less_the_cap_its_one_loop_bounds() {
         );
         assert!(imp.bodies[0].closed, "{what}: {:?}", imp.warnings);
         let m = measure(&imp.bodies[0].body).unwrap_or_else(|e| panic!("{what}: {e}"));
-        // The circle, the rest's seam to its pole, and the collapsed edge scx closes the rest's
-        // loop with at the pole.
-        assert_eq!((m.faces, m.edges, m.vertices, m.shells), (2, 3, 2, 1), "{what}");
+        // The circle and the rest's seam to its pole.
+        assert_eq!((m.faces, m.edges, m.vertices, m.shells), (2, 2, 2, 1), "{what}");
         assert!(rel(m.volume, volume) < 1e-6, "{what}: volume {} vs {volume}", m.volume);
         assert!(rel(m.area, area) < 1e-6, "{what}: area {} vs {area}", m.area);
     }
@@ -604,20 +602,20 @@ fn cut_ball_with_slit(angles: &[f64], bounds: &str, cap: bool) -> String {
 /// 2π·5·8 plus the disc's 16π, so 96π. A slit in the cap itself leaves the cap: 52π/3, area
 /// 2π·5·2 + 16π = 36π. The edges and vertices each case has are derived below.
 ///
-/// Test change (scx PF5714, round 34): the counts (faces, edges, vertices, shells) are scx's
-/// topology, derived from its rules, not read from its output: a sphere face whose seam runs
-/// pole to pole carries the rim, the seam and a collapsed edge at each pole; a cap (a sphere face
-/// bounded by one circle, about that circle's axis) carries the rim, a seam from it to the cap's
-/// pole and one collapsed edge there. The counts are of every edge the body has; measure hides
-/// none to match the pin's. With the seam from pole to pole (one edge): the rim, the seam and the
-/// two pole edges, 4; the rim's vertex and the two poles, 3. With the seam in two edges: 5 and 4,
-/// the vertex at 3 between them added. A part of the seam that reaches no pole lies on the face
-/// and is left out: the face is the ball's side of the rim alone, the cap about the rim's axis
-/// whose pole is (-5, 0, 0): the rim, its seam and the pole's edge, 3; the rim's vertex and that
-/// pole, 2. A part of the seam from a pole: the file's pole (0, 0, -5) is a vertex of the face,
-/// which keeps the face on the sphere's own axis, where it covers both poles: the pole-to-pole
-/// seam, as with the whole seam, 4 and 3, the slit's free end inside that seam no vertex of it.
-/// A slit in the cap is left out: the cap about the rim's axis, pole (5, 0, 0), 3 and 2. The
+/// Test change (scx PF5714, round 34; PF5388): the counts (faces, edges, vertices, shells) are
+/// scx's topology, derived from its rules, not read from its output: a sphere face whose seam runs
+/// pole to pole carries the rim and the seam; a cap (a sphere face bounded by one circle, about
+/// that circle's axis) carries the rim and a seam from it to the cap's pole. The collapsed edge scx
+/// closes a loop with at a pole is no edge of the body ([`crate::scx::Ids`]). With the seam from
+/// pole to pole (one edge): the rim and the seam, 2; the rim's vertex and the two poles, 3. With
+/// the seam in two edges: 3 and 4, the vertex at 3 between them added. A part of the seam that
+/// reaches no pole lies on the face and is left out: the face is the ball's side of the rim alone,
+/// the cap about the rim's axis whose pole is (-5, 0, 0): the rim and its seam, 2; the rim's vertex
+/// and that pole, 2. A part of the seam from a pole: the file's pole (0, 0, -5) is a vertex of the
+/// face, which keeps the face on the sphere's own axis, where it covers both poles: the
+/// pole-to-pole seam, as with the whole seam, 2 and 3, the slit's free end inside that seam no
+/// vertex of it. A slit in the cap is left out: the cap about the rim's axis, pole (5, 0, 0), 2 and
+/// 2. The
 /// two faces and one shell are the file's. Volume and area are unchanged. Red until scx's held
 /// slit change (the PF5714 follow-up builder) lands.
 #[test]
@@ -626,15 +624,15 @@ fn a_cut_ball_whose_sphere_face_has_a_slit_imports_on_the_slits_side() {
     let seam = [FRAC_PI_2, 3.0 * FRAC_PI_2];
     let (ball, cap) = ((448.0 * PI / 3.0, 96.0 * PI), (52.0 * PI / 3.0, 36.0 * PI));
     for (what, angles, bounds, is_cap, (volume, area), counts) in [
-        ("the seam, as the issue writes it", &seam[..], "sc", false, ball, (2, 4, 3, 1)),
-        ("the rim first", &seam, "cs", false, ball, (2, 4, 3, 1)),
-        ("the rim marked outer", &seam, "sC", false, ball, (2, 4, 3, 1)),
-        ("the seam marked outer", &seam, "Sc", false, ball, (2, 4, 3, 1)),
-        ("the seam in two edges", &[FRAC_PI_2, 3.0, 3.0 * FRAC_PI_2], "sc", false, ball, (2, 5, 4, 1)),
-        ("a part of the seam", &[2.5, 4.0], "sc", false, ball, (2, 3, 2, 1)),
-        ("a part of the seam, marked outer", &[2.5, 4.0], "Sc", false, ball, (2, 3, 2, 1)),
-        ("a part of the seam from a pole", &[FRAC_PI_2, 4.0], "cs", false, ball, (2, 4, 3, 1)),
-        ("a slit in the cap", &[-0.3, 0.4], "sc", true, cap, (2, 3, 2, 1)),
+        ("the seam, as the issue writes it", &seam[..], "sc", false, ball, (2, 2, 3, 1)),
+        ("the rim first", &seam, "cs", false, ball, (2, 2, 3, 1)),
+        ("the rim marked outer", &seam, "sC", false, ball, (2, 2, 3, 1)),
+        ("the seam marked outer", &seam, "Sc", false, ball, (2, 2, 3, 1)),
+        ("the seam in two edges", &[FRAC_PI_2, 3.0, 3.0 * FRAC_PI_2], "sc", false, ball, (2, 3, 4, 1)),
+        ("a part of the seam", &[2.5, 4.0], "sc", false, ball, (2, 2, 2, 1)),
+        ("a part of the seam, marked outer", &[2.5, 4.0], "Sc", false, ball, (2, 2, 2, 1)),
+        ("a part of the seam from a pole", &[FRAC_PI_2, 4.0], "cs", false, ball, (2, 2, 3, 1)),
+        ("a slit in the cap", &[-0.3, 0.4], "sc", true, cap, (2, 2, 2, 1)),
     ] {
         let imp = step_import(&cut_ball_with_slit(angles, bounds, is_cap)).unwrap_or_else(|e| panic!("{what}: {e}"));
         assert_eq!(imp.bodies.len(), 1, "{what}: {:?}", imp.warnings);
@@ -1140,9 +1138,7 @@ fn a_sphere_face_that_holds_its_frames_pole_reads_as_with_the_pole_outside() {
             // once, on a new vertex.
             let (faces, edges) = if closed { (3, 3) } else { (1, 2) };
             let seam = 2 * usize::from(inside);
-            // scx closes the face's loop at the pole with a collapsed edge there.
-            let pole = usize::from(inside);
-            assert_eq!((m.faces, m.edges, m.vertices, m.shells), (faces, edges + seam + pole, 2 + seam, 1), "{case}: {:?}", imp.warnings);
+            assert_eq!((m.faces, m.edges, m.vertices, m.shells), (faces, edges + seam, 2 + seam, 1), "{case}: {:?}", imp.warnings);
             assert!(!imp.warnings.iter().any(|w| w.contains("left out") || w.contains("refused")), "{case}: {:?}", imp.warnings);
             if closed {
                 assert!(rel(m.area, area) < 1e-6, "{case}: area {} vs {area}", m.area);

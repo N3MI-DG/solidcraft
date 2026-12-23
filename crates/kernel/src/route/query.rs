@@ -68,12 +68,7 @@ impl<'a> Query<'a> {
     /// An scx body made ready, its faces and edges indexed in id order.
     #[must_use]
     pub fn new(body: &'a Brep) -> Query<'a> {
-        let ids = Ids {
-            faces: body.faces().map(|f| f.id()).collect(),
-            edges: body.edges().map(|e| e.id()).collect(),
-            vertices: body.vertices().map(|v| v.id()).collect(),
-        };
-        Query { body: Some(body), ids: HeldIds::Own(ids), stop: crate::scx::call_stop() }
+        Query { body: Some(body), ids: HeldIds::Own(Ids::of(body)), stop: crate::scx::call_stop() }
     }
 
     /// `body` made ready. A body with no scx form (a mesh body) answers no query.

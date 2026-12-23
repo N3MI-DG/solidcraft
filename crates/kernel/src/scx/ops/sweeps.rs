@@ -50,7 +50,7 @@ fn made_history(body: &scx_brep::Brep, roles: &HashMap<FaceId, Vec<Origin>>) -> 
         origins.dedup();
         faces.push((i as u64, FaceProv { origins, change: Change::Generated }));
     }
-    let edges = (0..body.edges().count()).map(|j| (j as u64, Vec::<EdgeOrigin>::new())).collect();
+    let edges = (0..crate::scx::edges_of(body).count()).map(|j| (j as u64, Vec::<EdgeOrigin>::new())).collect();
     Ok(HeldHistory { operands: 0, faces, edges })
 }
 

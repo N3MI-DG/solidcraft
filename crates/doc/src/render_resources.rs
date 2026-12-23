@@ -29,16 +29,64 @@ pub struct ContainerParts {
     /// When set, point cloud complexes are validated after the container hydrates `points_blob`
     /// and `complex_blob` instead of against the empty inline `points` placeholder.
     pub defer_point_cloud_complex: bool,
+    /// What its imports are read from, by the import's place in the timeline: an import's record
+    /// in the design is empty until the design is read, and a format step that evaluates the
+    /// design ([`crate::former_names`]) needs its bodies before.
+    pub imports: BTreeMap<usize, ImportPart>,
+    /// Its drawings, each a part of its own: a format step that brings the design's references up
+    /// to date brings theirs too.
+    pub drawings: Vec<std::sync::Arc<crate::drawing::Drawing>>,
+    /// Whether a drawing may hold a name to look for again ([`crate::format::may_wait`]).
+    pub drawings_wait: bool,
+}
+
+/// What a container holds of one import, as a part of its own.
+#[derive(Clone)]
+pub enum ImportPart {
+    Step {
+        step: std::sync::Arc<str>,
+        records: Option<crate::SharedRecords>,
+    },
+    /// Each mesh's triangles alone: its name, colour and fan diagonals are in the design's own
+    /// record of it, and stay the design's ([`crate::MeshData::take_shape`]).
+    Meshes(Vec<crate::MeshData>),
+}
+
+/// Gives the imports of `doc`, made of a record of the container's design being read, what the
+/// container holds of them. An import that has its own keeps it, and one whose meshes are not all
+/// there gets none.
+pub(crate) fn give_imports(doc: &mut crate::Document) {
+    CONTAINER_PARTS.with(|held| {
+        for (index, part) in &held.borrow().imports {
+            match (doc.features.get_mut(*index).map(|f| &mut f.kind), part) {
+                (Some(crate::FeatureKind::Import { step, records, .. }), ImportPart::Step { step: text, records: read }) if step.is_empty() => {
+                    *step = text.clone();
+                    if records.is_none() {
+                        records.clone_from(read);
+                    }
+                }
+                (Some(crate::FeatureKind::MeshImport { meshes, .. }), ImportPart::Meshes(read))
+                    if meshes.len() == read.len() && meshes.iter().all(|m| m.positions.is_empty()) =>
+                {
+                    meshes.iter_mut().zip(read).for_each(|(mesh, read)| mesh.take_shape(read));
+                }
+                _ => {}
+            }
+        }
+    });
 }
 
 thread_local! {
     static CONTAINER_PARTS: std::cell::RefCell<ContainerParts> = std::cell::RefCell::default();
+    /// The container's drawings as the last reading of its design left them.
+    static DRAWINGS_LEFT: std::cell::RefCell<Option<Vec<std::sync::Arc<crate::drawing::Drawing>>>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Runs `read` (a container's design being read) with the files it holds as parts: a resource
 /// whose record has an empty `data` takes its bytes from here, as they are. Outside it, an empty
-/// `data` names no file and the resource is refused.
-pub fn with_container_parts<T>(parts: ContainerParts, read: impl FnOnce() -> T) -> T {
+/// `data` names no file and the resource is refused. Gives the container's drawings back too, with
+/// their references as the design's format steps leave them.
+pub fn with_container_parts<T>(parts: ContainerParts, read: impl FnOnce() -> T) -> (T, Vec<std::sync::Arc<crate::drawing::Drawing>>) {
     struct Clear;
     impl Drop for Clear {
         fn drop(&mut self) {
@@ -47,7 +95,26 @@ pub fn with_container_parts<T>(parts: ContainerParts, read: impl FnOnce() -> T) 
     }
     CONTAINER_PARTS.with(|held| *held.borrow_mut() = parts);
     let _clear = Clear;
-    read()
+    DRAWINGS_LEFT.with(|left| left.take());
+    let done = read();
+    let left = DRAWINGS_LEFT.with(|left| left.take());
+    (done, left.unwrap_or_else(|| CONTAINER_PARTS.with(|held| std::mem::take(&mut held.borrow_mut().drawings))))
+}
+
+/// Whether a drawing of the container being read may hold a name to look for again.
+pub(crate) fn container_drawings_wait() -> bool {
+    CONTAINER_PARTS.with(|held| held.borrow().drawings_wait)
+}
+
+/// The container's drawings as they came. The design may be read more than once (a newer build's,
+/// a section at a time), each time from these: one brought up to date must not be again.
+pub(crate) fn container_drawings() -> Vec<std::sync::Arc<crate::drawing::Drawing>> {
+    CONTAINER_PARTS.with(|held| held.borrow().drawings.clone())
+}
+
+/// Leaves the container's drawings as the format steps made them, for [`with_container_parts`].
+pub(crate) fn leave_container_drawings(drawings: Vec<std::sync::Arc<crate::drawing::Drawing>>) {
+    DRAWINGS_LEFT.with(|left| left.replace(Some(drawings)));
 }
 
 /// The bytes of the container's part for this HDR (`texture`: this texture). Every decode during
@@ -578,4 +645,51 @@ fn validate_controls(rotation: f64, intensity: f64, maximum: f64) -> Result<()> 
         return Err(invalid(format!("saved HDR requires finite rotation within +/-1000000 radians and intensity 0..{maximum}")));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod import_tests {
+    use super::*;
+    use crate::{Document, FeatureKind, MeshData};
+
+    fn mesh(name: &str, positions: &[f64], color: Option<[f32; 3]>, fan_diagonals: &[u32]) -> MeshData {
+        let triangles: &[u32] = if positions.is_empty() { &[] } else { &[0, 1, 2, 0, 2, 3] };
+        MeshData {
+            name: name.into(),
+            positions: positions.into(),
+            triangles: triangles.into(),
+            corner_normals: Default::default(),
+            fan_diagonals: fan_diagonals.into(),
+            color,
+        }
+    }
+
+    /// The format steps' design gets each of its meshes' triangles by place, and keeps what the
+    /// design itself says of the mesh: its name, by which picks find its body, its colour and its
+    /// fan diagonals. A list that is not whole gives none of them (scx PF5388).
+    #[test]
+    fn a_containers_meshes_keep_what_the_design_says_of_them() {
+        const SQUARE: [f64; 12] = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0];
+        let said = |positions: &[f64]| vec![mesh("Scan", positions, Some([0.25, 0.5, 0.75]), &[0, 2]), mesh("Other", positions, None, &[])];
+        let given = |count: usize| {
+            let mut doc = Document::new("Meshes");
+            doc.add_feature(FeatureKind::MeshImport { file: "scan.obj".into(), meshes: said(&[]) }, None).unwrap();
+            let read = vec![mesh("", &SQUARE, None, &[]); count];
+            let parts = ContainerParts { imports: [(0, ImportPart::Meshes(read))].into(), ..Default::default() };
+            with_container_parts(parts, || give_imports(&mut doc));
+            doc
+        };
+        let meshes = |doc: &Document| match &doc.features[0].kind {
+            FeatureKind::MeshImport { meshes, .. } => meshes.clone(),
+            other => panic!("{other:?}"),
+        };
+        let whole = given(2);
+        assert_eq!(meshes(&whole), said(&SQUARE));
+        let mut model = crate::Model::new();
+        model.evaluate(&whole);
+        assert_eq!(model.state().bodies.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Scan", "Other"]);
+        for count in [0, 1, 3] {
+            assert_eq!(meshes(&given(count)), said(&[]), "{count} of 2");
+        }
+    }
 }

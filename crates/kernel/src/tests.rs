@@ -4433,7 +4433,7 @@ fn vertex_points(body: &Body) -> Vec<Vec3> {
 /// The start and end vertex (by index) of each edge of `body`, by edge index.
 fn edge_vertices(body: &Body) -> Vec<[usize; 2]> {
     let ids = body.ids().unwrap();
-    body.scx().unwrap().edges().map(|e| e.ends().map(|v| ids.vertex_index(v).unwrap())).collect()
+    crate::scx::edges_of(body.scx().unwrap()).map(|e| e.ends().map(|v| ids.vertex_index(v).unwrap())).collect()
 }
 
 /// Whether an edge of `body` runs from `p` to `q` (either way).

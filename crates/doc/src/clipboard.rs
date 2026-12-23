@@ -11,7 +11,7 @@ use crate::{FeatureKind, PlaneRef};
 pub fn remap_topology(name: &str, ids: &BTreeMap<u64, u64>, bodies: &BTreeMap<String, String>) -> String {
     // An older design's name keeps its mark; what follows it is remapped as any name.
     if let Some(old) = crate::naming::legacy_name(name) {
-        return format!("{}{}", crate::naming::LEGACY_MARK, remap_topology(old, ids, bodies));
+        return format!("{}{}", name.strip_suffix(old).unwrap_or_default(), remap_topology(old, ids, bodies));
     }
     // Imported names belong to the complete canonical body prefix, even when that prefix
     // happens to contain text resembling a feature token.
@@ -169,7 +169,7 @@ pub fn remap_topology_faces(
         return Ok(remap_topology(name, ids, bodies));
     }
     if let Some(old) = crate::naming::legacy_name(name) {
-        return Ok(format!("{}{}", crate::naming::LEGACY_MARK, remap_topology_faces(old, ids, bodies, faces)?));
+        return Ok(format!("{}{}", name.strip_suffix(old).unwrap_or_default(), remap_topology_faces(old, ids, bodies, faces)?));
     }
     // A canonical body name may itself contain `|`; check the whole face before parsing an edge.
     if let Some(mapped) = replacement(name, faces)? {

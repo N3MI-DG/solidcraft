@@ -89,11 +89,13 @@ impl AxisRef {
 }
 
 /// A between-faces pair in the order its frame is built from, whichever order the walls were
-/// picked in: by face name, then by pick. The second wall gives the frame's z.
-pub(super) fn walls_in_order<'p>(a: &'p FacePick, b: &'p FacePick) -> (&'p FacePick, &'p FacePick) {
+/// picked in: by face name, then by pick, or as [`FacePick::last`] says. The second wall gives the
+/// frame's z.
+pub(crate) fn walls_in_order<'p>(a: &'p FacePick, b: &'p FacePick) -> (&'p FacePick, &'p FacePick) {
     let order = a
-        .face
-        .cmp(&b.face)
+        .last
+        .cmp(&b.last)
+        .then_with(|| a.face.cmp(&b.face))
         .then_with(|| a.pick.x.total_cmp(&b.pick.x))
         .then_with(|| a.pick.y.total_cmp(&b.pick.y))
         .then_with(|| a.pick.z.total_cmp(&b.pick.z));
@@ -108,6 +110,16 @@ pub struct FacePick {
     #[serde_as(as = "Arr")]
     pub pick: Vec3,
     pub face: String,
+    /// This wall gives the frame's z though its name comes first: the faces were renumbered since
+    /// the walls were picked ([`crate::former_names`]), which must not turn the frame around.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub last: bool,
+}
+
+impl FacePick {
+    pub fn new(pick: Vec3, face: impl Into<String>) -> FacePick {
+        FacePick { pick, face: face.into(), last: false }
+    }
 }
 
 /// Where a joint origin sits on a component's geometry (component coordinates).
@@ -6508,8 +6520,8 @@ mod tests {
         assert_eq!(
             legacy,
             Snap::BetweenFaces {
-                a: FacePick { pick: Vec3::new(10.0, 0.0, 0.0), face: "F1:-x".into() },
-                b: FacePick { pick: Vec3::new(30.0, 0.0, 0.0), face: "F1:+x".into() },
+                a: FacePick::new(Vec3::new(10.0, 0.0, 0.0), "F1:-x"),
+                b: FacePick::new(Vec3::new(30.0, 0.0, 0.0), "F1:+x"),
                 snap: None,
             }
         );
@@ -6519,8 +6531,8 @@ mod tests {
 
         // With an inner persistent snap, face_names/face_names_mut include both walls and the inner snap.
         let mut with_snap = Snap::BetweenFaces {
-            a: FacePick { pick: Vec3::new(10.0, 0.0, 0.0), face: "F1:-x".into() },
-            b: FacePick { pick: Vec3::new(30.0, 0.0, 0.0), face: "F1:+x".into() },
+            a: FacePick::new(Vec3::new(10.0, 0.0, 0.0), "F1:-x"),
+            b: FacePick::new(Vec3::new(30.0, 0.0, 0.0), "F1:+x"),
             snap: Some(Box::new(Snap::CircleCenter {
                 pick: Vec3::new(10.0, 15.0, 20.0),
                 face: Some("F2:bore".into()),
@@ -6539,11 +6551,7 @@ mod tests {
         assert_eq!(roundtrip, with_snap);
 
         // Nested BetweenFaces is rejected by is_finite.
-        let nested = Snap::BetweenFaces {
-            a: FacePick { pick: Vec3::ZERO, face: "F1:-x".into() },
-            b: FacePick { pick: Vec3::X, face: "F1:+x".into() },
-            snap: Some(Box::new(legacy)),
-        };
+        let nested = Snap::BetweenFaces { a: FacePick::new(Vec3::ZERO, "F1:-x"), b: FacePick::new(Vec3::X, "F1:+x"), snap: Some(Box::new(legacy)) };
         assert!(!nested.is_finite());
     }
 

@@ -3442,17 +3442,16 @@ fn straight_ends(b: &ModelBody, e: usize, frame: &Mat) -> Option<[Vec3; 2]> {
 }
 
 /// The edges where `faces` of `b` meet a face that isn't one of them, or meet none (a free edge),
-/// each once. None when the faces close up on their own, as a whole sphere's do: its seam's and
-/// its poles' uses are all its own. Read off the record's topology, so exact.
+/// each once. None when the faces close up on their own, as a whole sphere's do: its seam's
+/// uses are all its own. Read off the record's topology, so exact.
 fn rim(b: &ModelBody, faces: &[usize]) -> Vec<usize> {
     let Ok(view) = b.body.view() else { return Vec::new() };
     let edges = faces.iter().flat_map(|f| view.uses(*f)).map(|(e, _)| e);
-    // A pole's collapsed edge has one use but bounds nothing. A use by a face the body's indices
-    // do not name bounds the faces.
+    // A use by a face the body's indices do not name bounds the faces.
     let bounds = |e: &usize| {
         let uses = view.fin_count(*e);
         let named = view.edge_faces(*e);
-        !view.is_collapsed(*e) && (uses < 2 || named.len() < uses || named.iter().any(|f| !faces.contains(f)))
+        uses < 2 || named.len() < uses || named.iter().any(|f| !faces.contains(f))
     };
     let mut rim: Vec<usize> = edges.filter(bounds).collect();
     rim.sort_unstable();

@@ -5452,6 +5452,14 @@ pub struct MeshData {
     pub color: Option<[f32; 3]>,
 }
 
+impl MeshData {
+    /// Takes the triangles of `read`, a container's part, with their vertices and shading; the
+    /// name, colour and fan diagonals, which the design's own record holds, stay.
+    pub fn take_shape(&mut self, read: &Self) {
+        *self = Self { name: std::mem::take(&mut self.name), fan_diagonals: self.fan_diagonals.clone(), color: self.color, ..read.clone() };
+    }
+}
+
 /// The same mesh: shared arrays are the same without reading them, so the dirty check and
 /// autosave after an edit elsewhere do not walk a scan's millions of coordinates. Arrays that
 /// are not shared compare value by value, as before. Coordinates are finite (a design that

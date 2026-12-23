@@ -3396,10 +3396,20 @@ impl UpgradeEvaluation {
     /// Run `upgrade` (a design's format steps), giving what a step evaluated on the way
     /// ([`UpgradeEvaluation::hand_on`]) for the document it makes, and what `upgrade` told.
     pub(crate) fn upgrading<T>(upgrade: impl FnOnce() -> crate::Result<T>) -> crate::Result<(UpgradeEvaluation, T)> {
+        Self::upgrading_drawings(Vec::new(), upgrade).map(|(evaluated, told, ..)| (evaluated, told))
+    }
+
+    /// [`UpgradeEvaluation::upgrading`] with the design's `drawings`, whose references a step
+    /// brings up to date with the design's own ([`crate::former_names`]): after what `upgrade`
+    /// told, the drawings as they are then, and what to say of references that must be picked again.
+    pub(crate) fn upgrading_drawings<T>(
+        drawings: Vec<crate::drawing::Drawing>,
+        upgrade: impl FnOnce() -> crate::Result<T>,
+    ) -> crate::Result<(UpgradeEvaluation, T, Vec<crate::drawing::Drawing>, Vec<String>)> {
         UPGRADE_EVALUATION.with(|slot| slot.borrow_mut().take());
-        let done = upgrade();
+        let done = crate::former_names::with_drawings(drawings, upgrade);
         let made = UPGRADE_EVALUATION.with(|slot| slot.borrow_mut().take());
-        done.map(|told| (UpgradeEvaluation(Arc::new(std::sync::Mutex::new(made))), told))
+        done.map(|(told, drawings, warnings)| (UpgradeEvaluation(Arc::new(std::sync::Mutex::new(made))), told, drawings, warnings))
     }
 
     /// Hand `model`'s results on from a format step to the document being read

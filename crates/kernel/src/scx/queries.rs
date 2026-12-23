@@ -411,7 +411,8 @@ pub(crate) fn vertex_tolerance(b: &ScxBody, vertex: u64) -> Option<Result<f64, B
 
 /// The body's topology in its indices ([`ScxBody::ids`]): regions in id order (the outside
 /// first), each shell's faces with whether the shell uses each forward (its normal pointing out
-/// of the shell's region), each face's loops as edge uses, each edge's end vertices.
+/// of the shell's region), each face's loops as edge uses (a loop that is only a pole as its
+/// vertex), each edge's end vertices.
 pub(crate) fn topology(b: &ScxBody) -> Result<HeldTopology, BackendError> {
     let ids = b.ids();
     let fi = |f: FaceId| ids.face_index(f).map(|i| i as u64).ok_or_else(|| invalid("a face the body does not list"));
@@ -439,7 +440,13 @@ pub(crate) fn topology(b: &ScxBody) -> Result<HeldTopology, BackendError> {
         let loops = face
             .loops()
             .map(|l| {
-                l.uses()
+                // A collapsed edge (a pole's) has no index: a loop of nothing else is its vertex.
+                let (poles, edges): (Vec<_>, Vec<_>) = l.uses().partition(|u| matches!(u.edge().shape(), scx_brep::EdgeShape::Collapsed));
+                if let (Some(pole), true) = (poles.first(), edges.is_empty()) {
+                    return Ok(HeldLoop::Vertex(vi(pole.edge().start().id())?));
+                }
+                edges
+                    .iter()
                     .map(|u| Ok((ei(u.record().edge)?, u.sense() == scx_num::frame::Sense::Forward)))
                     .collect::<Result<Vec<_>, BackendError>>()
                     .map(HeldLoop::Edges)

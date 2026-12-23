@@ -68,17 +68,38 @@ pub struct ScxBody {
 
 /// A body's live face, edge and vertex ids in id order ([`ScxBody::ids`]). SolidCraft's face,
 /// edge and vertex indices are positions in these, everywhere: history, names, meshes, picks.
+///
+/// scx closes a face's loop at a pole (a sphere's, a cone's apex) with a collapsed edge: no curve,
+/// both ends the pole's vertex. It is how scx holds the loop, not an edge of the shape, so it has
+/// no index: it is not counted, named, drawn, picked or measured, and the seam that reaches the
+/// pole is the one edge ending there. This is the one place it is left out ([`edges_of`]); what
+/// reads scx's loops directly meets it as a use with no edge index.
 #[derive(Clone, Debug, Default)]
 pub struct Ids {
     /// The faces, in id order.
     pub faces: Vec<FaceId>,
-    /// The edges, in id order.
+    /// The edges, in id order, without the collapsed ones ([`edges_of`]).
     pub edges: Vec<EdgeId>,
     /// The vertices, in id order.
     pub vertices: Vec<scx_brep::VertexId>,
 }
 
+/// The edges of `body` SolidCraft lists, in id order: every one but those collapsed to a point
+/// ([`Ids`]).
+pub(crate) fn edges_of(body: &scx_brep::Brep) -> impl Iterator<Item = scx_brep::Edge<'_>> {
+    body.edges().filter(|e| !matches!(e.shape(), scx_brep::EdgeShape::Collapsed))
+}
+
 impl Ids {
+    /// The ids of `body`.
+    pub(crate) fn of(body: &scx_brep::Brep) -> Ids {
+        Ids {
+            faces: body.faces().map(|f| f.id()).collect(),
+            edges: edges_of(body).map(|e| e.id()).collect(),
+            vertices: body.vertices().map(|v| v.id()).collect(),
+        }
+    }
+
     /// The index of face `f`, if it is live.
     pub fn face_index(&self, f: FaceId) -> Option<usize> {
         self.faces.binary_search(&f).ok()
@@ -142,11 +163,7 @@ impl ScxBody {
 
     /// The body's live ids in id order: what SolidCraft's face, edge and vertex indices index.
     pub fn ids(&self) -> &Ids {
-        self.ids.get_or_init(|| Ids {
-            faces: self.body.faces().map(|f| f.id()).collect(),
-            edges: self.body.edges().map(|e| e.id()).collect(),
-            vertices: self.body.vertices().map(|v| v.id()).collect(),
-        })
+        self.ids.get_or_init(|| Ids::of(&self.body))
     }
 
     /// The scx body.

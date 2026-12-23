@@ -62,6 +62,7 @@ pub use face_anchor::feature_face_anchor_bodies;
 pub use face_anchor::feature_face_anchor_targets;
 pub mod format;
 mod format_offsets;
+mod former_names;
 pub mod forms;
 pub mod frame;
 pub mod frame_cope;

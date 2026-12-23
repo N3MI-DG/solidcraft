@@ -116,8 +116,9 @@ pub fn face_loops(body: &Body, face: usize, group: &[usize]) -> Option<Vec<[usiz
         // Each edge: `None` along a seam, else `(0 in the group or 1 outside, the face beside it)`.
         let mut marks: Vec<Option<(usize, Option<usize>)>> = Vec::new();
         {
-            for u in &l {
-                let fins: Vec<usize> = view.edge_faces(u.edge);
+            // A pole (a use with no edge) bounds the face against nothing.
+            for e in l.iter().filter_map(|u| u.edge) {
+                let fins: Vec<usize> = view.edge_faces(e);
                 let others: Vec<usize> = fins.iter().copied().filter(|f| *f != face).collect();
                 marks.push(if others.is_empty() && fins.len() > 1 {
                     None

@@ -65,7 +65,8 @@ pub fn comb_edge_near(body: &Body, at: Vec3) -> Result<Option<(f64, usize)>> {
 
 /// The exact distance from `at` to edge `edge` of `body` (its index in the body's edge order):
 /// to the edge's own curve over its interval, ends included (`scx_bodyq::edge_distance`). `None`
-/// for an edge that is a periodic face's own seam or a pole, or that is not there.
+/// for an edge that is a periodic face's own seam or a pole, or that is not there; an error where
+/// it could not be measured.
 pub fn edge_distance(body: &Body, edge: usize, at: Vec3) -> Result<Option<f64>> {
     if !at.is_finite() {
         return Err(KernelError::Invalid("the point must be finite".into()));
@@ -82,7 +83,7 @@ pub fn edge_distance(body: &Body, edge: usize, at: Vec3) -> Result<Option<f64>> 
     }
     let mut budget = Budget::new(WORK);
     let stop = crate::scx::call_stop();
-    Ok(scx_bodyq::edge_distance(brep, id, crate::scx::point([at.x, at.y, at.z]), &mut budget, &stop).ok().map(|d| d.mm()))
+    scx_bodyq::edge_distance(brep, id, crate::scx::point([at.x, at.y, at.z]), &mut budget, &stop).map(|d| Some(d.mm())).map_err(failed)
 }
 
 /// The point of edge `edge` of `body` (its index in the body's edge order) closest to `at`, exactly

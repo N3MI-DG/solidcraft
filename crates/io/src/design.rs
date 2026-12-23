@@ -26,6 +26,8 @@ pub use text::{design_text, large_file_text};
 pub use thumbnail::{THUMBNAIL_SIZE, read_design_thumbnail, read_design_thumbnail_file};
 
 use serde_json::{Map, Value, json};
+use solidcraft_doc::drawing::Drawing;
+use solidcraft_doc::render_resources::ImportPart;
 use solidcraft_doc::{Document, FeatureKind, MeshData};
 use solidcraft_format::container::{Limits, Reader, Writer, digest};
 
@@ -2288,13 +2290,17 @@ fn read_document_within<R: Read + Seek>(reader: &mut PackageReader<R>, record_bo
         }
         Ok(())
     };
-    let mut doc = if newer {
-        read_newer_document(reader, &bytes, container, newer_container, unknown_parts, record_bodies, &check_empty_mesh)?
+    // Read first, for the references they hold to be brought up to date with the design's; what
+    // is wrong with one is said after what is wrong with the design.
+    let drawn = drawing::read(reader);
+    let drawings = drawn.as_ref().map(|d| (d.drawings.clone(), d.wait)).unwrap_or_default();
+    let (mut doc, drawings) = if newer {
+        read_newer_document(reader, &bytes, container, newer_container, unknown_parts, record_bodies, drawings, &check_empty_mesh)?
     } else {
-        read_known_document(reader, &bytes, text, record_bodies, &check_empty_mesh)?
+        read_known_document(reader, &bytes, text, record_bodies, drawings, &check_empty_mesh)?
     };
     doc.container_generator = generator;
-    let (drawings, kept) = drawing::read(reader)?;
+    let kept = drawn?.kept;
     doc.drawings = drawings;
     // A drawing a newer build saved that this build can't read is kept as it came: the rest of the
     // design opens, the notice names it, and saving writes it and its parts back.
@@ -2327,21 +2333,32 @@ fn read_known_document<R: Read + Seek>(
     bytes: &[u8],
     text: &str,
     record_bodies: usize,
+    drawings: (Vec<Arc<Drawing>>, bool),
     check_empty_mesh: &impl Fn(&MeshData) -> Result<()>,
-) -> Result<Document> {
+) -> Result<(Document, Vec<Arc<Drawing>>)> {
     check_hdr_manifest(bytes)?;
     check_texture_manifest(bytes)?;
     let refs = extract_container_refs(bytes)?;
-    let mut parts = solidcraft_doc::render_resources::ContainerParts { defer_point_cloud_complex: true, ..Default::default() };
+    let mut records_parts = RecordsParts::new(false, record_bodies);
+    // The imports are read before the design, whose format steps may have to build them. One that
+    // does not read is left for the checks below to refuse.
+    let mut imports = read_imports(&refs, reader, &mut records_parts);
+    let mut parts = solidcraft_doc::render_resources::ContainerParts {
+        defer_point_cloud_complex: true,
+        imports: imports.clone(),
+        drawings: drawings.0,
+        drawings_wait: drawings.1,
+        ..Default::default()
+    };
     hydrate_hdr_from_refs(&refs.hdr_blobs, reader, &mut parts)?;
     hydrate_texture_from_refs(&refs.texture_blobs, reader, &mut parts)?;
     // Migrations and all document validation run directly on the JSON text without an extra Value
     // round-trip; binary arrays have their own equivalent numeric/index validation below.
-    let mut doc = solidcraft_doc::render_resources::with_container_parts(parts, || Document::from_json(text))?;
+    let (doc, drawings) = solidcraft_doc::render_resources::with_container_parts(parts, || Document::from_json(text));
+    let mut doc = doc?;
     if !doc.drawings.is_empty() {
         return Err(invalid("ambiguous drawings in document.json and in their own entries"));
     }
-    let mut records_parts = RecordsParts::new(false, record_bodies);
     hydrate_plugin_data(&mut doc, reader);
     hydrate_markup_images(&mut doc, reader);
     unread::hydrate(&mut doc, reader);
@@ -2353,18 +2370,38 @@ fn read_known_document<R: Read + Seek>(
                     return Err(invalid("ambiguous embedded STEP and blob"));
                 }
                 let step_name = fref.and_then(|r| r.step_blob.as_deref()).ok_or_else(|| invalid("missing `step_blob` reference"))?;
-                *step = std::str::from_utf8(reader.blob_named(step_name, "step")?).map_err(invalid)?.into();
+                let read = match imports.remove(&index) {
+                    Some(ImportPart::Step { step, records }) => Some((step, records)),
+                    _ => None,
+                };
+                let (text, read_records) = match read {
+                    Some(read) => read,
+                    None => (std::str::from_utf8(reader.blob_named(step_name, "step")?).map_err(invalid)?.into(), None),
+                };
+                *step = text;
                 if let Some(BlobField::Present(opt)) = fref.map(|r| &r.records_blob) {
                     if records.is_some() {
                         return Err(invalid("ambiguous embedded import records and blob"));
                     }
                     let rec_name = opt.as_deref().ok_or_else(|| invalid("missing `records_blob` reference"))?;
-                    *records = Some(solidcraft_kernel::SharedRecords::from(records_parts.get_named(reader, rec_name)?));
+                    *records = Some(match read_records {
+                        Some(read) => read,
+                        None => solidcraft_kernel::SharedRecords::from(records_parts.get_named(reader, rec_name)?),
+                    });
                 }
             }
             FeatureKind::MeshImport { meshes, .. } => {
+                let mut read = match imports.remove(&index) {
+                    Some(ImportPart::Meshes(read)) if read.len() == meshes.len() => read.into_iter(),
+                    _ => Vec::new().into_iter(),
+                };
                 for (mi, mesh) in meshes.iter_mut().enumerate() {
                     check_empty_mesh(mesh)?;
+                    if let Some(read) = read.next() {
+                        mesh.take_shape(&read);
+                        validate_mesh(mesh)?;
+                        continue;
+                    }
                     let mesh_name =
                         fref.and_then(|r| r.meshes.get(&mi)).map(String::as_str).ok_or_else(|| invalid("missing `mesh_blob` reference"))?;
                     decode_mesh(reader.blob_named(mesh_name, "mesh")?, mesh)?;
@@ -2396,7 +2433,42 @@ fn read_known_document<R: Read + Seek>(
         let points_name = cref.and_then(|c| c.points_blob.as_deref()).ok_or_else(|| invalid("missing `points_blob` reference"))?;
         decode_cloud(reader.blob_named(points_name, "points")?, cloud)?;
     }
-    Ok(doc)
+    Ok((doc, drawings))
+}
+
+/// What the container holds of its imports, by their place in the timeline, for the format steps
+/// that build them ([`solidcraft_doc::render_resources::ContainerParts::imports`]). One that does
+/// not read is left out: the design's own reading says what is wrong with it.
+fn read_imports<R: Read + Seek>(refs: &ContainerRefs, reader: &mut PackageReader<R>, records: &mut RecordsParts) -> BTreeMap<usize, ImportPart> {
+    let mut one = |of: &FeatureBlobRefs| -> Result<ImportPart> {
+        if let Some(name) = &of.step_blob {
+            let step = std::str::from_utf8(reader.blob_named(name, "step")?).map_err(invalid)?.into();
+            let records = match &of.records_blob {
+                BlobField::Present(Some(name)) => Some(solidcraft_kernel::SharedRecords::from(records.get_named(reader, name)?)),
+                _ => None,
+            };
+            return Ok(ImportPart::Step { step, records });
+        }
+        let mut meshes = Vec::with_capacity(of.meshes.len());
+        for (i, (at, name)) in of.meshes.iter().enumerate() {
+            if i != *at {
+                return Err(invalid("missing `mesh_blob` reference"));
+            }
+            let none = || Vec::<u32>::new().into();
+            let mut mesh = MeshData {
+                name: String::new(),
+                positions: Vec::new().into(),
+                triangles: none(),
+                corner_normals: Vec::new().into(),
+                fan_diagonals: none(),
+                color: None,
+            };
+            decode_mesh(reader.blob_named(name, "mesh")?, &mut mesh)?;
+            meshes.push(mesh);
+        }
+        Ok(ImportPart::Meshes(meshes))
+    };
+    refs.features.iter().filter_map(|(index, of)| Some((*index, one(of).ok()?))).collect()
 }
 
 /// Newer-format container reader: preserves unknown fields, features and parts through `newer_file`,
@@ -2408,8 +2480,10 @@ fn read_newer_document<R: Read + Seek>(
     newer_container: bool,
     unknown_parts: bool,
     record_bodies: usize,
+    drawings: (Vec<Arc<Drawing>>, bool),
     check_empty_mesh: &impl Fn(&MeshData) -> Result<()>,
-) -> Result<Document> {
+) -> Result<(Document, Vec<Arc<Drawing>>)> {
+    let counted = reader.hydrated;
     let mut metadata: Value =
         solidcraft_doc::json_budget::from_slice_bounded(bytes, solidcraft_doc::json_budget::MAX_VALUE_MEMORY_BYTES).map_err(invalid)?;
     // What the drawings' images are, for a release that can't read the drawings: this build reads
@@ -2427,6 +2501,13 @@ fn read_newer_document<R: Read + Seek>(
     if done.is_ok() {
         parts = found;
     }
+    (parts.drawings, parts.drawings_wait) = drawings;
+    // For its format steps alone, so not counted: what the design keeps of them is read below.
+    let before = reader.hydrated;
+    if let Ok(refs) = extract_container_refs(bytes) {
+        parts.imports = read_imports(&refs, reader, &mut RecordsParts::new(true, record_bodies));
+    }
+    reader.hydrated = before;
     let hydrated_text;
     let text = if named_drawing_parts {
         hydrated_text = serde_json::to_string(&metadata).map_err(invalid)?;
@@ -2434,7 +2515,8 @@ fn read_newer_document<R: Read + Seek>(
     } else {
         std::str::from_utf8(bytes).map_err(invalid)?
     };
-    let mut doc = solidcraft_doc::render_resources::with_container_parts(parts, || Document::from_json(text))?;
+    let (doc, drawings) = solidcraft_doc::render_resources::with_container_parts(parts, || Document::from_json(text));
+    let mut doc = doc?;
     if !doc.drawings.is_empty() {
         return Err(invalid("ambiguous drawings in document.json and in their own entries"));
     }
@@ -2453,6 +2535,8 @@ fn read_newer_document<R: Read + Seek>(
     let mut records_parts = RecordsParts::new(doc.newer_file.is_some(), record_bodies);
     if doc.newer_file.is_some() {
         hydrate_newer(&mut doc, &metadata, container, reader, &mut records_parts)?;
+        // It counts from nothing again: the drawings' images stay counted.
+        reader.hydrated = reader.hydrated.saturating_add(counted);
     }
     hydrate_plugin_data(&mut doc, reader);
     hydrate_markup_images(&mut doc, reader);
@@ -2500,7 +2584,7 @@ fn read_newer_document<R: Read + Seek>(
         let value = metadata.get("point_clouds").and_then(|v| v.get(index)).ok_or_else(|| invalid("missing point cloud metadata"))?;
         decode_cloud(reader.blob(value, "points_blob", "points")?, cloud)?;
     }
-    Ok(doc)
+    Ok((doc, drawings))
 }
 
 #[derive(Default)]
@@ -6524,6 +6608,303 @@ mod tests {
             zip.write_all(bytes).unwrap();
         }
         zip.finish().unwrap().into_inner()
+    }
+
+    /// `doc`'s container as a build on scx that counted poles as edges saved it, or, with no
+    /// `lacks`, as this build does.
+    fn saved_before(doc: &Document, lacks: &[&str]) -> BTreeMap<String, Vec<u8>> {
+        let mut entries = parts(&write_design_container(doc).unwrap());
+        let mut file: Value = serde_json::from_slice(&entries["document.json"]).unwrap();
+        file["format_pending"].as_array_mut().unwrap().retain(|name| !lacks.contains(&name.as_str().unwrap()));
+        file["kernel"] = json!({"route": {"*": "scx"}});
+        entries.insert("document.json".into(), serde_json::to_vec(&file).unwrap());
+        entries
+    }
+
+    /// A ball whose seam a cut leaves in two pieces, with a drawing that measures `edges` of it.
+    fn cut_ball_drawn(edges: &[&str]) -> Document {
+        let mut doc = Document::new("Cut ball");
+        cut_ball(&mut doc);
+        let mut model = solidcraft_doc::Model::new();
+        model.evaluate(&doc);
+        let body = model.state().bodies[0].clone();
+        let picks: Vec<_> = edges.iter().map(|name| (body.name.as_str(), body.feature, *name)).collect();
+        draw(&mut doc, &picks);
+        doc
+    }
+
+    /// Adds a ball whose seam a cut leaves in two pieces.
+    fn cut_ball(doc: &mut Document) {
+        for feature in [
+            json!({"type": "sphere", "center": [0.0, 0.0, 0.0], "radius": "50", "operation": "new_body"}),
+            json!({"type": "box", "corner": [20.0, -100.0, -100.0], "length": "50", "width": "200", "height": "200", "operation": "cut"}),
+        ] {
+            doc.add_feature(serde_json::from_value(feature).unwrap(), None).unwrap();
+        }
+    }
+
+    /// Gives `doc` a drawing that measures `picks`: each the body it is on, the feature that made
+    /// the body, and the edge's name.
+    fn draw(doc: &mut Document, picks: &[(&str, u64, &str)]) {
+        use solidcraft_doc::drawing::view::{View, ViewKind, ViewPlace};
+        use solidcraft_doc::drawing::{Drawing, Source, dimension};
+        use solidcraft_doc::drawing_view::{ViewDirection, ViewOverrides};
+        use solidcraft_geom::drawing_sheet::{Orientation, PaperSize, Sheet};
+        let mut ids = solidcraft_doc::ids::IdSource::seeded(5388);
+        let a3 = Sheet::standard(PaperSize::A3, Orientation::Landscape);
+        let mut d = Drawing::new("Sheets", "en", "Sheet 1", a3, None, &BTreeSet::new(), &mut ids).unwrap();
+        let source = d.allocate_id(&mut ids).unwrap();
+        d.sources.push(Source { id: source, path: None });
+        let (view, sheet) = (d.allocate_id(&mut ids).unwrap(), d.sheets[0].id);
+        d.add_views([Arc::new(View {
+            id: view,
+            sheet,
+            kind: ViewKind::Base { source, view: ViewDirection::Named(solidcraft_geom::drawing_view::NamedView::Front) },
+            place: ViewPlace::At([150.0, 150.0]),
+            settings: ViewOverrides { scale: Some("1:2".parse().unwrap()), ..ViewOverrides::default() },
+            reference_shown_percent: 0.0,
+            centre_marks: None,
+            breaks: None,
+            label: None,
+            rotation: 0.0,
+            name: String::new(),
+        })]);
+        for (body, origin_feature, name) in picks {
+            let edge = solidcraft_doc::model_ref::ModelEdge {
+                body: (*body).into(),
+                origin_feature: *origin_feature,
+                name: (*name).into(),
+                path: Vec::new(),
+            };
+            let id = d.allocate_id(&mut ids).unwrap();
+            d.add_dimensions([Arc::new(dimension::Dimension {
+                id,
+                view,
+                kind: dimension::DimensionKind::Radial { edge, diameter: false },
+                offset_mm: -10.0,
+                text: dimension::TextPlace::Centred,
+                decimals: 2,
+                override_text: None,
+                tolerance: None,
+                role: Default::default(),
+                last_good: None,
+                from_model: None,
+                text_height: None,
+                length_format: None,
+                first_end: None,
+                second_end: None,
+                extension_from_point: false,
+            })]);
+        }
+        doc.drawings.push(Arc::new(d));
+    }
+
+    fn dimensioned(doc: &Document) -> Vec<String> {
+        doc.drawings[0]
+            .dimensions
+            .iter()
+            .map(|d| match &d.kind {
+                solidcraft_doc::drawing::dimension::DimensionKind::Radial { edge, .. } => edge.name.clone(),
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    }
+
+    /// A container keeps its drawings beside the design: the edges they measure are followed all
+    /// the same when the design's numbers change, once, and again when the design next opens
+    /// where they were left waiting (scx PF5388).
+    #[test]
+    fn a_containers_drawings_follow_their_edges_with_the_design() {
+        // The two builds' numbers of the ball's seam: its southern piece was `~2` and its
+        // northern `~3`, which is `~2` today and on solidcore. No point says which `~2` is meant.
+        let doc = cut_ball_drawn(&["F1:side~3", "F1:side~2"]);
+        let opened = crate::read_design(&package(&saved_before(&doc, &["pole-edge-numbers"]))).unwrap();
+        assert_eq!(dimensioned(&opened), ["F1:side~2", "??F1:side~2"]);
+        assert_eq!(opened.load_warnings.iter().filter(|w| w.contains("pick it again")).count(), 1, "{:?}", opened.load_warnings);
+        let again = crate::read_design(&write_design_container(&opened).unwrap()).unwrap();
+        assert_eq!(dimensioned(&again), dimensioned(&opened));
+        // Today's numbers stay.
+        let today = crate::read_design(&package(&saved_before(&doc, &[]))).unwrap();
+        assert_eq!(dimensioned(&today), ["F1:side~3", "F1:side~2"]);
+        // One left waiting is looked for as the design opens, which nothing else in it asks for.
+        let waiting = cut_ball_drawn(&["?????F1:side~3"]);
+        let found = crate::read_design(&write_design_container(&waiting).unwrap()).unwrap();
+        assert_eq!(dimensioned(&found), ["F1:side~2"]);
+    }
+
+    /// A design 0.69.0 saved with a round on a rim of an imported plate: the container keeps the
+    /// STEP text beside the design, and the round's edge is followed on the plate it makes, not
+    /// left waiting for a part that could not be read (scx PF5388).
+    #[test]
+    fn a_name_on_an_imported_part_is_followed_as_its_container_opens() {
+        let bytes = include_bytes!("../../engine/src/tests/fixtures/rim-round-past-the-side-refused-0.69.0.sc");
+        let doc = crate::read_design(bytes).unwrap();
+        assert_eq!((doc.features[1].edge_names.as_slice(), doc.load_warnings.as_slice()), (&["F3:face:0|F3:face:6~1".to_string()][..], &[][..]));
+        let mut model = solidcraft_doc::Model::new();
+        model.evaluate(&doc);
+        assert!(model.results.iter().all(|r| r.error.is_none()), "{:?}", model.results);
+    }
+
+    /// A 100 x 10 x 10 block with a pocket 20 wide and 5 deep in the middle of its top, open at the
+    /// front to y = 5, as an imported STEP part, with a round of the edge `name` picked at `at`: the
+    /// block's front and top faces meet along two edges, which only a number tells apart.
+    fn round_on_an_imported_pocketed_block(name: impl Fn(&[String]) -> String, at: [f64; 3]) -> Document {
+        let add = |doc: &mut Document, feature: Value| doc.add_feature(serde_json::from_value(feature).unwrap(), None).unwrap();
+        let mut source = Document::new("Block");
+        for (corner, size, operation) in [([0.0; 3], ["100", "10", "10"], "new_body"), ([40.0, -5.0, 5.0], ["20", "10", "10"], "cut")] {
+            let [length, width, height] = size;
+            let block = json!({"type": "box", "corner": corner, "length": length, "width": width, "height": height, "operation": operation});
+            add(&mut source, block);
+        }
+        let mut model = solidcraft_doc::Model::new();
+        model.evaluate(&source);
+        let state = model.state();
+        let (step, _) = crate::export_step_products(&state, &[state.bodies[0].name.clone()], "Block", &Default::default()).unwrap();
+        let mut doc = Document::new("Imported");
+        let step = String::from_utf8(step).unwrap().into();
+        let import =
+            FeatureKind::Import { file: "block.step".into(), step, components: Vec::new(), skip: Vec::new(), records: None, body_index: None };
+        doc.add_feature(import, None).unwrap();
+        model.evaluate(&doc);
+        let name = name(&solidcraft_doc::naming::edge_names(&model.state().bodies[0]));
+        add(&mut doc, json!({"type": "fillet", "edges": [at], "radius": "1"}));
+        doc.features[1].edge_names = vec![name];
+        doc
+    }
+
+    /// The volume of `doc`'s one body and what its round says.
+    fn rounded(doc: &Document) -> (f64, Option<String>) {
+        let mut model = solidcraft_doc::Model::new();
+        model.evaluate(doc);
+        (model.state().bodies[0].body.volume_at(1e-6).unwrap(), model.results[1].error.clone())
+    }
+
+    /// A numbered name on an imported part is followed on the part as its container opens, by the
+    /// same rule as on any other: the edge the name has, or one of its faces' that the point is
+    /// on; with a point elsewhere it must be picked again, and is not left waiting (scx PF5388).
+    #[test]
+    fn a_number_on_an_imported_block_is_followed_as_its_container_opens() {
+        let right = [80.0, 0.0, 10.0];
+        // The number of the edge the point is on, whichever the kernel gives it.
+        let on_right = |names: &[String]| {
+            let doc = round_on_an_imported_pocketed_block(|_| String::new(), right);
+            let mut model = solidcraft_doc::Model::new();
+            model.evaluate(&doc);
+            let body = model.state_before(doc.features[1].id).bodies[0].body.clone();
+            let near = solidcraft_values::Vec3::new(right[0], right[1], right[2]);
+            let on = |i: usize| solidcraft_kernel::edge_distance(&body, i, near).unwrap().is_some_and(|d| d < 1e-9);
+            let i = (0..names.len()).find(|&i| on(i)).unwrap();
+            assert!(names[i].contains('~'), "{}", names[i]);
+            names[i].clone()
+        };
+        let lost = |names: &[String]| format!("{}~9", on_right(names).split('~').next().unwrap());
+        let whole = 100.0 * 10.0 * 10.0 - 20.0 * 5.0 * 5.0;
+        // A round of radius 1 along the 40 mm right of the pocket.
+        let round = 40.0 * (1.0 - std::f64::consts::FRAC_PI_4);
+        let opened = |doc: &Document| crate::read_design(&package(&saved_before(doc, &["pole-edge-numbers"]))).unwrap();
+        let found = round_on_an_imported_pocketed_block(on_right, right);
+        let doc = opened(&found);
+        assert_eq!((&doc.features[1].edge_names, &doc.load_warnings), (&found.features[1].edge_names, &Vec::new()));
+        let (volume, error) = rounded(&doc);
+        assert!(error.is_none() && (volume - (whole - round)).abs() < 1e-6, "{volume} {error:?}");
+        // A number no build gives: the point says which of the two it is.
+        let doc = opened(&round_on_an_imported_pocketed_block(lost, right));
+        assert_eq!(doc.features[1].edge_names, found.features[1].edge_names, "{:?}", doc.load_warnings);
+        // In the pocket, on neither.
+        let gone = round_on_an_imported_pocketed_block(lost, [50.0, 0.0, 10.0]);
+        let doc = opened(&gone);
+        assert_eq!(doc.features[1].edge_names, [format!("??{}", gone.features[1].edge_names[0])], "{:?}", doc.load_warnings);
+        assert!(rounded(&doc).1.is_some());
+    }
+
+    /// An import whose file is empty still opens, its feature says that it has none, and a
+    /// numbered name on it waits, said as the design opens, for the part to be there.
+    #[test]
+    fn a_name_on_an_import_with_no_text_waits_and_the_design_opens() {
+        let mut doc = round_on_an_imported_pocketed_block(|names| names.iter().find(|n| n.ends_with("~2")).unwrap().clone(), [80.0, 0.0, 10.0]);
+        let whole = doc.clone();
+        let FeatureKind::Import { step, .. } = &mut doc.features[0].kind else { panic!("an import") };
+        *step = "".into();
+        let name = doc.features[1].edge_names[0].clone();
+        let opened = crate::read_design(&package(&saved_before(&doc, &["pole-edge-numbers"]))).unwrap();
+        assert_eq!(opened.features[1].edge_names, [format!("?????{name}")]);
+        let said = |w: &String| w.contains(&name) && w.contains("could not be read");
+        assert_eq!(opened.load_warnings.iter().filter(|w| said(w)).count(), 1, "{:?}", opened.load_warnings);
+        let mut model = solidcraft_doc::Model::new();
+        model.evaluate(&opened);
+        assert!(model.results[0].error.is_some(), "the import says so");
+        // Saved with the file there again, it is looked for as the design next opens.
+        let mut repaired = opened.clone();
+        repaired.features[0].kind = whole.features[0].kind.clone();
+        let again = crate::read_design(&write_design_container(&repaired).unwrap()).unwrap();
+        assert_eq!(again.features[1].edge_names, [name], "{:?}", again.load_warnings);
+    }
+
+    /// The same for an imported mesh, whose edges no build has numbered otherwise.
+    #[test]
+    fn a_name_on_an_imported_mesh_stays_as_its_container_opens() {
+        let mut doc = Document::new("Scan");
+        doc.add_feature(FeatureKind::MeshImport { file: "scan.stl".into(), meshes: vec![mesh()] }, None).unwrap();
+        doc.add_feature(serde_json::from_value(json!({"type": "fillet", "edges": [[0.0, 0.0, 0.0]], "radius": "1"})).unwrap(), None).unwrap();
+        doc.features[1].edge_names = vec!["F1:face:0|F1:face:1~2".into()];
+        let opened = crate::read_design(&package(&saved_before(&doc, &["pole-edge-numbers"]))).unwrap();
+        assert_eq!(opened.features[1].edge_names, doc.features[1].edge_names, "{:?}", opened.load_warnings);
+        assert_eq!(opened.features[0].kind, doc.features[0].kind);
+    }
+
+    /// An imported mesh is called what its file calls it while the design's names are followed, as
+    /// it is once the design is open: a pick on `Scan` stays, and one on the later body really
+    /// called `Body`, the name a mesh without one gets, is followed on that body. The mesh keeps
+    /// its colour and its fan diagonal, in this build's containers and a newer build's
+    /// (scx PF5388).
+    #[test]
+    fn an_imported_mesh_has_its_own_name_while_its_containers_names_are_followed() {
+        let scan = MeshData {
+            name: "Scan".into(),
+            positions: vec![200.0, 0.0, 0.0, 210.0, 0.0, 0.0, 210.0, 10.0, 0.0, 200.0, 10.0, 0.0].into(),
+            triangles: vec![0, 1, 2, 0, 2, 3].into(),
+            corner_normals: Default::default(),
+            fan_diagonals: vec![0, 2].into(),
+            color: Some([0.25, 0.5, 0.75]),
+        };
+        let mut doc = Document::new("Scan and ball");
+        doc.add_feature(FeatureKind::MeshImport { file: "scan.obj".into(), meshes: vec![scan] }, None).unwrap();
+        cut_ball(&mut doc);
+        doc.features[1].body_names = vec!["Body".into()];
+        let bodies = |doc: &Document| {
+            let mut model = solidcraft_doc::Model::new();
+            model.evaluate(doc);
+            assert!(model.results.iter().all(|r| r.error.is_none()), "{:?}", model.results);
+            model.state().bodies.clone()
+        };
+        let made = bodies(&doc);
+        let owners: Vec<_> = made.iter().map(|b| (b.name.as_str(), b.feature)).collect();
+        assert_eq!(owners, [("Scan", doc.features[0].id), ("Body", doc.features[1].id)]);
+        assert!(doc.features[0].body_names.is_empty(), "the mesh is called what its file calls it");
+        // This build names no edge of a mesh: a numbered name on one is an older design's, and stays.
+        let on_scan = format!("F{0}:face:0|F{0}:face:1~2", doc.features[0].id);
+        let ball = format!("F{}:side", doc.features[1].id);
+        let (scan_id, ball_id) = (doc.features[0].id, doc.features[1].id);
+        draw(&mut doc, &[("Scan", scan_id, &on_scan), ("Body", ball_id, &format!("{ball}~3"))]);
+
+        let before = saved_before(&doc, &["pole-edge-numbers"]);
+        let mut newer = before.clone();
+        let mut file: Value = serde_json::from_slice(&newer["document.json"]).unwrap();
+        file["format_pending"].as_array_mut().unwrap().push(json!("a-later-change"));
+        newer.insert("document.json".into(), serde_json::to_vec(&file).unwrap());
+        for (entries, is_newer) in [(before, false), (newer, true)] {
+            let opened = crate::read_design(&package(&entries)).unwrap();
+            assert_eq!(opened.newer_file.is_some(), is_newer);
+            let again = crate::read_design(&write_design_container(&opened).unwrap()).unwrap();
+            for read in [&opened, &again] {
+                assert_eq!(dimensioned(read), [on_scan.clone(), format!("{ball}~2")], "newer {is_newer}: {:?}", read.load_warnings);
+                assert!(!read.load_warnings.iter().any(|w| w.contains("pick it again")), "{:?}", read.load_warnings);
+                assert_eq!(read.features[0].kind, doc.features[0].kind);
+                let now = bodies(read);
+                assert_eq!(now.iter().map(|b| (b.name.as_str(), b.feature)).collect::<Vec<_>>(), owners);
+                assert_eq!((now[0].body.color(), now[0].body.fan_diagonals()), (Some([0.25, 0.5, 0.75]), Some(&[[0, 2]][..])));
+            }
+        }
     }
 
     #[test]

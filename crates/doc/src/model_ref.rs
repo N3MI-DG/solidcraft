@@ -143,14 +143,6 @@ impl AngleArm {
             AngleArm::Axis(line) => Reference::Face(&line.axis),
         }
     }
-
-    /// Its body's name, for a rename of the body.
-    pub fn body_mut(&mut self) -> &mut String {
-        match self {
-            AngleArm::Edge(edge) => &mut edge.body,
-            AngleArm::Axis(line) => &mut line.axis.body,
-        }
-    }
 }
 
 impl From<ModelEdge> for AngleArm {

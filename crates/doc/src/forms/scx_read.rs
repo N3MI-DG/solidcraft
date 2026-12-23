@@ -114,7 +114,7 @@ pub(crate) fn project(surface: &Surface, p: Vec3, hint: Option<[f64; 2]>, accept
     (uv.x.is_finite() && uv.y.is_finite()).then_some([uv.x, uv.y])
 }
 
-/// One use of an edge in a face's loop: the edge (by body index) and its pcurve over the edge's interval (`None` for a collapsed edge's point).
+/// One use of an edge in a face's loop: the edge (by body index) and its pcurve over the edge's interval.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct RecUse<'a> {
     pub edge: u32,
@@ -129,8 +129,7 @@ pub(crate) struct RecEdgeUse {
     pub position: u32,
 }
 
-/// An edge in body indices: its vertices, its interval and curve (none when collapsed), and its
-/// uses face by face.
+/// An edge in body indices: its vertices, its interval and curve, and its uses face by face.
 #[derive(Clone, Debug)]
 pub(crate) struct RecEdge<'a> {
     pub vertices: [u32; 2],
@@ -188,10 +187,11 @@ pub(crate) fn rec(body: &kernel::Body) -> Result<Rec<'_>> {
         let mut loops = Vec::with_capacity(face_loops.len());
         for (li, lp) in face_loops.iter().enumerate() {
             let mut run = Vec::with_capacity(lp.len());
-            for (position, u) in lp.iter().enumerate() {
-                run.push(RecUse { edge: at(u.edge)?, pcurve: u.pcurve.map(|(curve, _)| curve) });
-                let edge = edges.get_mut(u.edge).ok_or_else(missing)?;
-                edge.uses.push(RecEdgeUse { face: at(fi)?, r#loop: at(li)?, position: at(position)? });
+            // A pole (a use with no edge) is no use in body indices.
+            for (e, u) in lp.iter().filter_map(|u| Some((u.edge?, u))) {
+                let edge = edges.get_mut(e).ok_or_else(missing)?;
+                edge.uses.push(RecEdgeUse { face: at(fi)?, r#loop: at(li)?, position: at(run.len())? });
+                run.push(RecUse { edge: at(e)?, pcurve: u.pcurve.map(|(curve, _)| curve) });
             }
             loops.push(run);
         }

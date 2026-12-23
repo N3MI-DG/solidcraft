@@ -4435,7 +4435,7 @@ fn hole_edges(body: &solidcraft_kernel::Body, face: usize, at: Vec3) -> Option<V
 
     uses.iter()
         .map(|used| {
-            let (curve, [t0, t1]) = view.edge_curve(used.edge)?;
+            let (curve, [t0, t1]) = view.edge_curve(used.edge?)?;
             Some(crate::scx_values::sp(curve.point(t0.midpoint(t1)))).filter(|p| p.is_finite())
         })
         .collect::<Option<Vec<_>>>()
@@ -6988,7 +6988,7 @@ mod exact_loop_tests {
 
     /// A use of edge 0 along the whole of `curve`, over 0 to 1.
     fn whole_use(curve: &scx_curve::Curve2) -> LoopUse<'_> {
-        LoopUse { edge: 0, forward: true, start: 0, end: 0, collapsed: false, pcurve: Some((curve, [0.0, 1.0])), uv_point: None }
+        LoopUse { edge: Some(0), forward: true, start: 0, end: 0, pcurve: Some((curve, [0.0, 1.0])), uv_point: None }
     }
 
     /// The rational curve in (u, v) of homogeneous control points `[x·w, y·w, w]`.

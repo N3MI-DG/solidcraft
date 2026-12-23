@@ -236,6 +236,9 @@ fn revolved(plane: &Plane, regions: &[Region2], origin: Vec2, dir: Vec2, angle: 
             RevolveSides::AsDrawn => crate::build::revolve(plane, regions, origin, dir, angle),
             RevolveSides::JoinArcs => crate::build::revolve_joining_arcs(plane, regions, origin, dir, angle),
             RevolveSides::JoinFreeForm(one_curve) => crate::build::revolve_whole_sides(plane, regions, origin, dir, angle, one_curve),
+            RevolveSides::JoinArcsAndFreeForm(one_curve) => {
+                crate::build::revolve_joining_arcs_and_curves(plane, regions, origin, dir, angle, one_curve)
+            }
         };
     }
     held_make_each(OpKind::Revolve, |k| k.revolve(plane, regions, Axis2 { origin, dir }, angle, whole, sides))

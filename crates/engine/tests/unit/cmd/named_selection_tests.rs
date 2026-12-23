@@ -379,3 +379,59 @@ fn a_drawing_item_is_saved_only_when_its_object_is_in_the_open_drawing() {
     assert!(updated.is_err(), "updated to an object the drawing has not got: {updated:?}");
     assert_eq!(s.doc.named_selections.len(), 1);
 }
+
+/// A selection of one piece of a ball's seam, saved by a build that numbered the ball's poles as
+/// edges and so called the southern piece what is the northern one's name today, selects the
+/// piece it was made of: as the design opens, and saved and opened again.
+#[test]
+fn a_selection_saved_while_poles_were_edges_selects_the_same_edge() {
+    let mut s = crate::session();
+    run(&mut s, "solid.sphere", json!({"radius": 50, "center": [0, 0, 0]}));
+    run(&mut s, "solid.box", json!({"length": 50, "width": 200, "height": 200, "corner": [20, -100, -100], "operation": "cut"}));
+    let body = s.world_state().unwrap().bodies[0].name.clone();
+    for z in [-48.989_794_855_663_56_f64, 48.989_794_855_663_56] {
+        let mut s = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+        run(&mut s, "named_selection.save", json!({"name": "seam", "items": [{"type": "edge", "body": body, "point": [10.0, 0.0, z]}]}));
+        let mut file: Value = serde_json::from_str(&s.doc.to_json()).unwrap();
+        file["named_selections"][0]["items"][0]["name"] = json!("F1:side~2");
+        file["kernel"] = json!({"route": {"*": "scx"}});
+        file["format_pending"].as_array_mut().unwrap().retain(|n| n != "pole-edge-numbers");
+        for opened in ["opened", "saved and opened again"] {
+            let mut s = Session::new(solidcraft_doc::Document::from_json(&file.to_string()).unwrap());
+            let applied = run(&mut s, "named_selection.apply", json!({"selection": "seam"}));
+            assert_eq!((applied["selected"].as_u64(), applied["skipped"].as_u64()), (Some(1), Some(0)));
+            let at = serde_json::to_value(&s.selection[0]).unwrap()["point"][2].as_f64().unwrap();
+            assert!(at * z > 0.0, "{opened}: picked at {z}, selects an edge at {at}");
+            file = serde_json::from_str(&s.doc.to_json()).unwrap();
+        }
+    }
+}
+
+/// A selection of one of two stretches of a box's edge, of which a later edit left one: it selects
+/// that one only where it was picked on it, as the design opens, and saved and opened again. A pick
+/// just as far past its end as a pick reaches is not on it.
+#[test]
+fn a_selection_of_a_stretch_cut_away_does_not_select_the_one_left() {
+    let mut s = crate::session();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 10, "height": 10, "corner": [0, 0, 0]}));
+    let (body, reach) = {
+        let world = s.world_state().unwrap();
+        (world.bodies[0].name.clone(), solidcraft_doc::pick_reach(&world.bodies[0]))
+    };
+    run(&mut s, "named_selection.save", json!({"name": "stretch", "items": [{"type": "edge", "body": body, "point": [20, 10, 10]}]}));
+    let mut saved: Value = serde_json::from_str(&s.doc.to_json()).unwrap();
+    assert_eq!(saved["named_selections"][0]["items"][0]["name"], "F1:+y|F1:+z");
+    saved["named_selections"][0]["items"][0]["name"] = json!("F1:+y|F1:+z~2");
+    saved["kernel"] = json!({"route": {"*": "scx"}});
+    saved["format_pending"].as_array_mut().unwrap().retain(|n| n != "pole-edge-numbers");
+    for (x, selects) in [(80.0, false), (20.0, true), (-reach.next_down(), true), (-reach, false), (-reach.next_up(), false)] {
+        let mut file = saved.clone();
+        file["named_selections"][0]["items"][0]["point"] = json!([x, 10.0, 10.0]);
+        for opened in ["opened", "saved and opened again"] {
+            let mut s = Session::new(solidcraft_doc::Document::from_json(&file.to_string()).unwrap());
+            let applied = s.execute("named_selection.apply", &json!({"selection": "stretch"}));
+            assert_eq!(!s.selection.is_empty(), selects, "{opened}, picked at x = {x}: {applied:?}");
+            file = serde_json::from_str(&s.doc.to_json()).unwrap();
+        }
+    }
+}

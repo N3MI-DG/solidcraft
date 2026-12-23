@@ -211,6 +211,9 @@ pub enum RevolveSides<'a> {
     /// Each run of free-form segments the predicate calls one curve turned as that curve into
     /// one face.
     JoinFreeForm(OneCurve<'a>),
+    /// Both at once: pieces of one circle joined, and each run of free-form segments the predicate
+    /// calls one curve turned as that curve into one face.
+    JoinArcsAndFreeForm(OneCurve<'a>),
 }
 
 impl std::fmt::Debug for RevolveSides<'_> {
@@ -219,6 +222,7 @@ impl std::fmt::Debug for RevolveSides<'_> {
             RevolveSides::AsDrawn => "AsDrawn",
             RevolveSides::JoinArcs => "JoinArcs",
             RevolveSides::JoinFreeForm(_) => "JoinFreeForm",
+            RevolveSides::JoinArcsAndFreeForm(_) => "JoinArcsAndFreeForm",
         })
     }
 }

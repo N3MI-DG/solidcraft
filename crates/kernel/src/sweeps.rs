@@ -118,6 +118,12 @@ fn joins_of(pieces: &[Piece]) -> Result<Vec<Vec<bool>>> {
     Ok(out)
 }
 
+/// Whether `t` goes on the curve of `s`, the segment before it ([`Piece::joins_previous`]): what
+/// the held kernel asks of a profile's neighbouring segments.
+fn one_curve_of(pieces: &[Piece]) -> impl Fn(&Seg2, &Seg2) -> bool {
+    move |s, t| pieces.windows(2).any(|w| matches!(w, [a, b] if b.joins_previous && a.seg == *s && b.seg == *t))
+}
+
 /// The region `pieces` bound: the first loop outer, the rest holes.
 fn region_of(pieces: &[Piece]) -> Result<Region2> {
     let mut loops = loops_of(pieces)?.into_iter();
@@ -223,7 +229,7 @@ pub(crate) fn extrude(
         let made = xsweeps::extrude_tapered(&base, &drawn, &taper)?;
         return renamed("a tapered extrusion", made, numbers.as_deref(), false);
     }
-    let joins = |s: &Seg2, t: &Seg2| pieces.windows(2).any(|w| matches!(w, [a, b] if b.joins_previous && a.seg == *s && b.seg == *t));
+    let joins = one_curve_of(pieces);
     let whole = region.is_some() && pieces.iter().any(|x| x.numbers.len() > 1 || x.joins_previous);
     let sides = if whole { solidcraft_kernel_api::ExtrudeSides::Whole(&joins) } else { solidcraft_kernel_api::ExtrudeSides::AsDrawn };
     let made = xsweeps::extrude(plane, &drawn, from, from + sign * distance, sides)?;
@@ -366,11 +372,19 @@ pub(crate) fn extrude_drafted_with_holes(
 }
 
 /// The profile `pieces` on `plane` turned `angle` radians (signed, right-handed about `axis`)
-/// about the axis through `origin` (both in the plane). Segments on the axis sweep nothing.
+/// about the axis through `origin` (both in the plane). Segments on the axis sweep nothing. Each
+/// run of pieces of one curve ([`Piece::joins_previous`]) turns into one face, and each run of arcs
+/// of one circle too when `join_arcs`.
 pub(crate) fn revolve(plane: &Plane, pieces: &[Piece], origin: Vec3, axis: Vec3, angle: f64, join_arcs: bool) -> Result<Body> {
     let local = |v: Vec3| Vec2::new(v.dot(plane.x), v.dot(plane.y));
     let axis2 = solidcraft_kernel_api::Axis2 { origin: local(origin - plane.origin), dir: local(axis) };
-    let sides = if join_arcs { solidcraft_kernel_api::RevolveSides::JoinArcs } else { solidcraft_kernel_api::RevolveSides::AsDrawn };
+    let joins = one_curve_of(pieces);
+    let sides = match (join_arcs, pieces.iter().any(|x| x.joins_previous)) {
+        (true, true) => solidcraft_kernel_api::RevolveSides::JoinArcsAndFreeForm(&joins),
+        (true, false) => solidcraft_kernel_api::RevolveSides::JoinArcs,
+        (false, true) => solidcraft_kernel_api::RevolveSides::JoinFreeForm(&joins),
+        (false, false) => solidcraft_kernel_api::RevolveSides::AsDrawn,
+    };
     let region = region_of(pieces)?;
     // `angle` is already turned toward the sketch normal ([`crate::build`] flips it for a
     // profile on the side where the axis turns it away): right-handed about `axis`. The held

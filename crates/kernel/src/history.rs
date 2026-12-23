@@ -90,7 +90,7 @@ impl BodyHistory for History {
 /// order of the edge's fins.
 pub fn edge_faces(body: &scx_brep::Brep) -> Vec<Vec<usize>> {
     let faces: HashMap<scx_brep::FaceId, usize> = body.faces().enumerate().map(|(i, f)| (f.id(), i)).collect();
-    body.edges()
+    crate::scx::edges_of(body)
         .map(|e| {
             let mut out: Vec<usize> = Vec::with_capacity(2);
             for fin in e.fins() {
@@ -130,8 +130,7 @@ pub(crate) fn of_part(part: &scx_brep::Brep, operands: &[(&Ids, Option<&scx_brep
             change: Change::Kept,
         })
         .collect();
-    let edges = part
-        .edges()
+    let edges = crate::scx::edges_of(part)
         .zip(edge_faces(part))
         .map(|(e, faces)| EdgeProv {
             faces,
