@@ -12,8 +12,9 @@
 //!   one of them is there. Otherwise it is marked [`Marked::Renumbered`]: it finds nothing, so it
 //!   can never come to mean another edge later, and the design says as it opens that it must be
 //!   picked again. It is never guessed.
-//! - A name no numbering has is found by its faces and its point as a lookup finds it; one nothing
-//!   answers to is marked the same.
+//! - A name no numbering has is found by its faces and its point as a lookup finds it. Its number
+//!   says there were several like it, so the only one left is the one meant only if the point is on
+//!   it. Without a point, or with one elsewhere, the name is marked the same.
 //! - When what a name is on cannot be read (a feature before it fails, its body is not there, a
 //!   distance cannot be measured) and nothing else decides, it is marked [`Marked::Waiting`] with
 //!   the numberings it may have: it finds nothing until then, and every time the design opens it
@@ -576,42 +577,34 @@ fn follow_name(numbers: &[&Numbers], states: &States<'_>, r: &Follow<'_>, depth:
     }
 }
 
-/// What answers to a name whose number is gone.
-struct Like {
-    /// Its name today.
-    now: String,
-    /// It answers to the name alone on its body, not as one of the pieces that do.
-    whole: bool,
-    /// Where the saved point is to it (`None`: no point was saved).
-    at: Option<Witness>,
-}
-
-/// What `name` comes to, which no numbering has, when each of `like` answers to it; `failing` as
-/// [`States::spoilt`]. Whatever is not decided here is marked: left as it is, a later edit could
-/// give its number to another edge.
-fn recover(name: &str, like: &[Like], failing: bool) -> Now {
-    let is = |w: Witness| like.iter().filter(move |l| l.at == Some(w));
-    let all: BTreeSet<&str> = like.iter().map(|l| l.now.as_str()).collect();
-    let on: BTreeSet<&str> = is(Witness::On).map(|l| l.now.as_str()).collect();
-    // Found by its text alone it is another thing: no numbering gave that one this name.
-    let other = |l: &Like| l.now == name && l.at != Some(Witness::On);
-    // One that could not be measured may be the one the point is on.
-    let unread = is(Witness::Unknown).any(|l| !on.contains(l.now.as_str()) && (all.len() > 1 || failing || other(l)));
-    let only = all.first().filter(|_| all.len() == 1 && like.iter().all(|l| l.whole && !other(l)));
-    match (on.len(), on.first().or(only)) {
-        (0 | 1, _) if unread => Now::Wait,
+/// What `name`, which no numbering has, comes to, when each of `like` answers to it: its name today
+/// and where the saved point is to it (`None`: no point was saved); `failing` as
+/// [`States::spoilt`]. The name had a number, so there were several like it once: one that answers
+/// to it, though the only one left, is the one meant only if the point is on it. Whatever is not
+/// decided here is marked: left as it is, a later edit could give its number to another edge.
+fn recover(name: &str, like: &[(String, Option<Witness>)], failing: bool) -> Now {
+    let is = |w: Witness| like.iter().filter(move |(_, at)| *at == Some(w)).map(|(now, _)| now.as_str()).collect::<BTreeSet<_>>();
+    let on = is(Witness::On);
+    match (on.len(), on.first()) {
+        // One that could not be measured may be the one the point is on.
+        (0 | 1, _) if is(Witness::Unknown).difference(&on).next().is_some() => Now::Wait,
         (1, Some(now)) if *now == name => Now::Kept,
         (1, Some(now)) => Now::Named((*now).to_string()),
-        (0, Some(now)) if !failing => Now::Named((*now).to_string()),
         (0, _) if failing => Now::Wait,
         _ => Now::PickAgain,
     }
 }
 
+/// The features the edge or face name `name` tells of (`None`: it does not read).
+fn told_of(name: &str) -> Option<BTreeSet<u64>> {
+    let read = EdgeName::parse(name).ok()?;
+    Some(read.faces.iter().flat_map(FaceName::features).map(|f| f.0).collect())
+}
+
 /// A name no numbering has, looked for by its faces and its point, as a lookup finds a name whose
 /// number is gone ([`crate::name_lookup::locate_edge`]).
 fn find_again(states: &States<'_>, r: &Follow<'_>) -> Now {
-    use crate::history_names::{Match, matches_read};
+    use crate::history_names::matches_read;
     use crate::name_lookup::{BodyEdges, EdgeMatch, locate_edge};
     // Text of no known form names nothing this pass knows.
     let Ok(read) = EdgeName::parse(r.name) else { return Now::Kept };
@@ -620,7 +613,8 @@ fn find_again(states: &States<'_>, r: &Follow<'_>) -> Now {
     }
     let edge = read.tie.is_some() || read.faces.len() > 1;
     let face = FaceName::parse(r.name).ok();
-    let mut like: Vec<Like> = Vec::new();
+    let mut like: Vec<(String, Option<Witness>)> = Vec::new();
+    let mut unread = false;
     // Only on its owner: another part's body answering to the name says nothing of this one.
     let owners: Vec<&ModelBody> = states.own.bodies.iter().filter(|b| (r.owner)(b)).collect();
     if owners.is_empty() {
@@ -633,25 +627,39 @@ fn find_again(states: &States<'_>, r: &Follow<'_>) -> Now {
         }
         let p = r.at.map(|p| (r.frame)(b, p));
         let at = |e: Entity| p.map(|p| p.map_or(Witness::Unknown, |p| witness(b, e, p)));
+        let faces = crate::naming::names(b);
         if edge {
             let edges = BodyEdges::new(b);
             let found = match edges.matching(r.name) {
-                Some(EdgeMatch::Edge(i)) => vec![(i, true)],
-                Some(EdgeMatch::Pieces(several)) => several.into_iter().map(|i| (i, false)).collect(),
-                // A lookup knows more ways to a name, each of which its point must bear out.
-                None => match p.flatten().and_then(|p| locate_edge(b, r.name, p).ok()) {
-                    Some(hit) => vec![(hit.edge, false)],
-                    None => Vec::new(),
-                },
+                Some(EdgeMatch::Edge(i)) => vec![i],
+                Some(EdgeMatch::Pieces(several)) => several,
+                None => {
+                    // A lookup knows more ways to a name, each by the point and a face the name's
+                    // features made: it says nothing of an edge there that was not measured.
+                    let wanted = told_of(r.name).unwrap_or_default();
+                    let told = |f: usize| {
+                        let others = faces.info.get(f).into_iter().flat_map(|i| i.synonyms.iter().chain(&i.aliases));
+                        faces.faces.get(f).into_iter().chain(others).any(|n| told_of(n).is_none_or(|of| !of.is_disjoint(&wanted)))
+                    };
+                    let told: Vec<bool> = (0..faces.faces.len()).map(told).collect();
+                    let may_be = |fs: &[u32]| fs.iter().any(|f| told.get(*f as usize) == Some(&true));
+                    unread |= edges
+                        .view
+                        .edge_faces
+                        .iter()
+                        .enumerate()
+                        .any(|(i, fs)| p.is_some() && may_be(fs) && at(Entity::Edge(i)) == Some(Witness::Unknown));
+                    p.flatten().and_then(|p| locate_edge(b, r.name, p).ok()).map(|hit| hit.edge).into_iter().collect()
+                }
             };
-            like.extend(found.into_iter().filter_map(|(i, whole)| Some(Like { now: edges.name(i)?.to_string(), whole, at: at(Entity::Edge(i)) })));
+            like.extend(found.into_iter().filter_map(|i| Some((edges.name(i)?.to_string(), at(Entity::Edge(i))))));
         } else {
-            let faces = crate::naming::names(b);
-            let found: Vec<(usize, Match)> =
-                (0..faces.faces.len()).filter_map(|f| Some((f, matches_read(&faces, f, r.name, face.as_ref())?))).collect();
-            let alone = matches!(found.as_slice(), [(_, Match::Exact | Match::Piece)]);
-            like.extend(found.iter().filter_map(|(f, _)| Some(Like { now: faces.faces.get(*f)?.clone(), whole: alone, at: at(Entity::Face(*f)) })));
+            let found = (0..faces.faces.len()).filter(|f| matches_read(&faces, *f, r.name, face.as_ref()).is_some());
+            like.extend(found.filter_map(|f| Some((faces.faces.get(f)?.clone(), at(Entity::Face(f))))));
         }
+    }
+    if unread {
+        return Now::Wait;
     }
     recover(r.name, &like, states.spoilt(r))
 }
@@ -849,6 +857,19 @@ fn rewrite(v: &mut Value, drawings: &mut [Drawing], pass: Pass, warnings: &mut V
                 "{}: what a newer SolidCraft saved in it may name edges or faces by the numbers another build gave them, and is kept as it was",
                 d.name
             ));
+        }
+    }
+    if matches!(pass, Pass::All(_)) {
+        // The numbers the linked design gave its faces: this design cannot say what they are today.
+        for f in v.get("features").and_then(Value::as_array).into_iter().flatten() {
+            let mut names = f.get("link_faces").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_array).flatten();
+            if names.any(|n| n.as_str().is_some_and(numbered)) {
+                warnings.push(format!(
+                    "{}: some faces of this linked design are told apart by numbers another build gave them. Updating the link can move what refers \
+                     to those faces to another piece: check it after an update",
+                    f.get("name").and_then(Value::as_str).unwrap_or("linked design")
+                ));
+            }
         }
     }
     if holding.is_empty() && sections.is_empty() && drawn.is_empty() {

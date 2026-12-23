@@ -402,10 +402,9 @@ fn a_name_is_never_decided_by_a_point_that_could_not_be_measured() {
 #[test]
 fn a_lost_number_is_recovered_only_by_what_was_measured() {
     use Witness::{Off, On, Unknown};
-    let of = |like: &[(&str, bool, Option<Witness>)], failing| {
-        recover("n~5", &like.iter().map(|&(now, whole, at)| Like { now: now.into(), whole, at }).collect::<Vec<_>>(), failing)
-    };
-    let pieces = |a, b| [("n~1", false, a), ("n~2", false, b)];
+    let of =
+        |like: &[(&str, Option<Witness>)], failing| recover("n~5", &like.iter().map(|&(now, at)| (now.to_string(), at)).collect::<Vec<_>>(), failing);
+    let pieces = |a, b| [("n~1", a), ("n~2", b)];
     let first = || Now::Named("n~1".into());
     assert_eq!(of(&pieces(Some(On), Some(Off)), false), first());
     assert_eq!(of(&pieces(Some(On), Some(Off)), true), first());
@@ -416,21 +415,89 @@ fn a_lost_number_is_recovered_only_by_what_was_measured() {
         assert_eq!(of(&pieces(at, at), false), Now::PickAgain, "{at:?}");
     }
     assert_eq!(of(&pieces(None, None), true), Now::Wait);
-    for at in [None, Some(Off), Some(Unknown)] {
-        assert_eq!(of(&[("n~1", true, at)], false), first(), "{at:?}");
-        assert_eq!(of(&[("n~1", true, at)], true), Now::Wait, "{at:?}");
-        assert_ne!(of(&[("n~5", true, at)], false), Now::Kept, "another thing has the number: {at:?}");
+    // Being the only one left says no more, whatever its number is.
+    for name in ["n", "n~1", "n~5"] {
+        let only = |at, failing| of(&[(name, at)], failing);
+        let found = if name == "n~5" { Now::Kept } else { Now::Named(name.into()) };
+        assert_eq!((only(Some(On), false), only(Some(On), true)), (found.clone(), found), "{name}");
+        assert_eq!((only(Some(Unknown), false), only(Some(Unknown), true)), (Now::Wait, Now::Wait), "{name}");
+        for at in [None, Some(Off)] {
+            assert_eq!((only(at, false), only(at, true)), (Now::PickAgain, Now::Wait), "{name}: {at:?}");
+        }
     }
-    assert_eq!(of(&[("n~5", true, Some(On))], false), Now::Kept);
     assert_eq!((of(&[], false), of(&[], true)), (Now::PickAgain, Now::Wait));
+}
+
+fn block(x: f64, length: &str, operation: &str) -> Value {
+    json!({"type": "box", "corner": [x, 0.0, 0.0], "length": length, "width": "10", "height": "10", "operation": operation})
+}
+
+/// The one edge left of two that a number told apart is the one a selection was saved with only
+/// where its point is on it: the right-hand stretch cut away is not the left-hand one.
+#[test]
+fn the_one_edge_left_is_not_taken_for_one_cut_away() {
+    const LOST: &str = "F1:+y|F1:+z~2";
+    // The box alone, and a longer one whose right-hand end a later edit cut off.
+    for features in [vec![block(0.0, "40", "new_body")], vec![block(0.0, "100", "new_body"), block(40.0, "60", "cut")]] {
+        let doc = design(features);
+        let body = only_body(&doc);
+        for (at, want) in [([80.0, 10.0, 10.0], "??F1:+y|F1:+z~2"), ([20.0, 10.0, 10.0], "F1:+y|F1:+z")] {
+            let there = Vec3::new(at[0], at[1], at[2]);
+            let finds = |name: &str| crate::name_lookup::locate_edge(&body, name, there).is_ok();
+            assert_eq!(finds(LOST), at[0] < 40.0, "the lookup before");
+            let mut opened = open(&selecting(saved(&doc, By::Poles), &body.name, LOST, at));
+            for turn in ["opened", "saved and opened again"] {
+                assert_eq!(selected(&opened), want, "{turn}, picked at {at:?}");
+                assert_eq!(finds(selected(&opened)), at[0] < 40.0, "{turn}, picked at {at:?}");
+                opened = open(&serde_json::from_str(&opened.to_json()).unwrap());
+            }
+        }
+    }
+    // Without a point nothing tells which it was.
+    let mut doc = design(vec![block(0.0, "40", "new_body")]);
+    doc.drawings.push(Arc::new(measured(&doc, &[LOST])));
+    assert_eq!(dimensioned(&open(&saved(&doc, By::Poles))), ["??F1:+y|F1:+z~2"]);
+}
+
+/// An edge whose other face is gone is found by its point alone. A body the point could not be
+/// taken into may hold it all the same, also where another body does.
+#[test]
+fn a_body_whose_frame_is_missing_may_hold_the_edge() {
+    let doc = design(vec![block(0.0, "100", "new_body"), block(40.0, "20", "cut")]);
+    let mut model = Model::new();
+    model.evaluate(&doc);
+    let state = model.state();
+    let (name, at) = ("F1:+z|F2:lost~2", Vec3::new(20.0, 10.0, 10.0));
+    let holding = state.bodies.iter().find(|b| crate::name_lookup::locate_edge(b, name, at).is_ok()).expect("one body has the edge").name.clone();
+    let come_to = |name: &str, lacks: &dyn Fn(&ModelBody) -> bool| {
+        let states = States { own: &state, others: &Vec::new, before: &|_| None, failing: &|_, _| false };
+        find_again(&states, &Follow { owner: &|_| true, name, at: Some(at), frame: &|b, p| (!lacks(b)).then_some(p), own_rules: false })
+    };
+    assert_eq!(come_to(name, &|_| false), Now::Named("F1:+y#[F1:-x,F2:-x]|F1:+z#[F1:-x,F2:-x]".into()));
+    assert_eq!(come_to(name, &|b| b.name == holding), Now::Wait);
+    assert_eq!(come_to(name, &|b| b.name != holding), Now::Wait, "another owner may hold it too");
+    // Nothing of the name on either body: neither can hold it.
+    assert_eq!(come_to("F8:+z|F9:lost~2", &|_| true), Now::PickAgain);
+}
+
+/// A design linked while another build numbered its faces says so as it opens; its names stay.
+#[test]
+fn the_numbers_a_linked_design_gave_are_told_of() {
+    let mut doc = design(vec![block(0.0, "40", "new_body")]);
+    for (name, told) in [("F1:+z#2", true), ("F1:+z", false)] {
+        doc.features[0].link_faces = vec![vec![name.into()]];
+        for (by, told) in [(By::Poles, told), (By::ThisBuild, false)] {
+            let opened = open(&saved(&doc, by));
+            assert_eq!(opened.features[0].link_faces, [[name]]);
+            assert_eq!(opened.load_warnings.iter().any(|w| w.contains("check it after an update")), told, "{name}: {:?}", opened.load_warnings);
+        }
+    }
 }
 
 /// A box a cut leaves in two bodies, both with a piece of its top: a pick on one piece finds it
 /// again, unless the other could not be measured.
 #[test]
 fn a_piece_that_could_not_be_measured_leaves_the_name_waiting() {
-    let block =
-        |x: f64, l: &str, op: &str| json!({"type": "box", "corner": [x, 0.0, 0.0], "length": l, "width": "10", "height": "10", "operation": op});
     let doc = design(vec![block(0.0, "100", "new_body"), block(40.0, "20", "cut")]);
     let mut model = Model::new();
     model.evaluate(&doc);
