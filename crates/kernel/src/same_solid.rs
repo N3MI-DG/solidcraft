@@ -38,6 +38,43 @@
 //!   the whole rim of their union not through its inside, every edge of every loop proved over
 //!   its whole length by enclosures and none by samples.
 //!
+//! **What each step to the same rests on.** The answer is the same only at the end of
+//! [`same_solid_measured`], after every one of these; each is a certified bound or a count. A
+//! recorded accuracy is what a distance is allowed, never the evidence of it. *Reach* is the
+//! coincidence of the resolution and the records of the entities asked, never under the floor.
+//!
+//! | step | what is shown | by |
+//! |---|---|---|
+//! | the probes ([`cover_faces`], [`cover_edges`]) | nothing of the same: they only find differences | `pick_at` |
+//! | shells and regions ([`pieces`]) | those the probes tell apart pair off one to one | the holders of every probe |
+//! | no loose edge or point ([`certify`]) | a body that has one is not compared | the shells' own lists |
+//! | a face counts as covering ([`cover_of`]) | its surface within reach of every point of the part, the material on the same side | `same_surface`, two proved forms ([`Run::form`]) or the certified gap ([`within_reach`]); the regions on both sides |
+//! | a part of a cut face is skipped | none of the face is in it | `Face::side_of_cell`: outside its trims in uv |
+//! | the part's inside ([`covered`], 3) | one point of it is on a covering face. A part with no such point is passed only where the face's rim runs through it | `pick_at`; `side_of_cell` not inside |
+//! | the face's rim ([`rim_on`], 1), a stretch at a time | off the part: its box farther from the part's than its trim may be from it, or its trim off the part in uv | [`curve_box`], [`trim_off_part`] |
+//! | | at a corner of theirs: all of it within that vertex's record | the stretch's box |
+//! | | along an edge of theirs: within reach of it all along | `curve_curve_gap` |
+//! | | inside a face of theirs | its image within reach all along, on one side of trims as measured ([`side_all_along`]) |
+//! | their union's rim ([`rim_not_through`], 2), a stretch at a time | off the part | [`curve_box`]; its image within reach all along and off the part in uv ([`off_part`]) |
+//! | | along the face's rim: within reach of it all along, the insides on one side; no side is asked of a stretch no longer than the reach | `curve_curve_gap`, the tangents and the uses' senses |
+//! | | outside the face, or inside another covering face | [`side_all_along`], [`lapped`] |
+//! | **the trims of every face of both bodies** ([`trims_held`]) | each use's image within its record of its edge at the same parameter, over all of it; a collapsed edge's image within the records of use, edge and vertex of its point; the straight piece of uv from each use to the next within the records of the two ends it joins | `pcurve_edge_gap`, `Surface::box_over` |
+//! | the work ([`Run::goes_on`]) | the last query too ended within it | the charges |
+//!
+//! The steps on rims speak of edges' curves, while a face ends at its trims, so none of them is
+//! enough without the trims' own step: it covers the edges the rims leave out too (the collapsed
+//! ones, the seams and splits two uses cancel on, and the edges two covering faces share).
+//!
+//! **The sliver convention.** Two faces' boundaries are one physical rim where, along the whole of
+//! it, the distances *add* to no more than the stated ones do (scx's rule for a vertex's ball and an
+//! edge's tube): the one trim from its edge (measured, within the use's record), that edge from the
+//! other body's (measured, within reach), and the other trim from its own edge (measured, within
+//! its use's record), whichever way each of the trims moved; at a corner the vertex's record, and
+//! between two uses the records of the ends, take the middle one's place. A sliver so narrow between
+//! the two trims, with the faces on the same side of the rim, the material on the same side and
+//! each body's faces covering the other's, is no difference. One that a trim leaves wider than its
+//! own record is not passed, however near the edges are.
+//!
 //! A query scx cannot answer, a change of face not followed within [`HALVINGS`], a tangency scx
 //! cannot decide where it matters, or a face not proved covered makes the answer
 //! [`SolidMatch::Unverified`]: nothing is taken as a match without a proof, and no query that
@@ -853,7 +890,8 @@ struct Cover {
 /// For a piece of the part off the union would be bounded by the union's rim: a rim through the
 /// face's inside is excluded by 2; and one along the face's rim, which by 1 is on the union, has
 /// the union outside it there, excluded by the side in 2; with neither the piece is the whole
-/// part, excluded by 3. 1 and 2 are proved over the whole length of each edge
+/// part, excluded by 3. The rims are read by their edges' curves; that the faces end there is
+/// [`trims_held`]'s to show, of both bodies. 1 and 2 are proved over the whole length of each edge
 /// ([`whole_length`]), by scx's enclosures. A part they do not prove is cut in two while a face
 /// of `to` near it is not within reach of all of it (a strip one body gives a plane and the other
 /// a cylinder: the plane is near the wall only along the strip) and that face holds the point the
@@ -1153,6 +1191,23 @@ fn off_part(run: &Run<'_>, part: &Part<'_>, image: &Curve2, curve: &Curve, over:
     near_all_along(pcurve_edge_gap(&part.surface, image, curve, &over, Aim::Against(within.mm()), &mut run.piece_budget(), run.stop), within)
 }
 
+/// Whether a stretch of the face's own rim is off the part of a cut face: every use the face makes of
+/// the edge has its trim there, which is what bounds the face, off the part's box of uv.
+fn trim_off_part(part: &Part<'_>, e: EdgeId, over: Extent1d) -> bool {
+    let off = |u: Use<'_>| {
+        let UseGeom::Pcurve { curve, .. } = u.geom() else { return false };
+        let uv = uv_box(curve, over).and_then(|uv| match (part.face.surface(), &part.surface) {
+            (Surface::Plane(own), Surface::Plane(turned)) if part.turned => {
+                let (lo, hi) = (uv.min(), uv.max());
+                corners_box(&[lo, Point2::new(hi.x, lo.y), hi, Point2::new(lo.x, hi.y)].map(|c| turned.invert(own.point(c), None).into_foot().at))
+            }
+            _ => Some(uv),
+        });
+        uv.is_some_and(|uv| off_cell(part, uv))
+    };
+    !part.whole && part.face.uses().filter(|u| u.edge().id() == e).all(off)
+}
+
 /// Whether the point `q` at `t` of an edge is in the part: in its box in space, and in its box of uv
 /// where the edge has an image there.
 fn in_part(part: &Part<'_>, image: Option<&Curve2>, t: f64, q: Point3, reach: Length) -> bool {
@@ -1178,6 +1233,32 @@ enum Stands {
 struct Trim {
     of: Stands,
     off: f64,
+    /// Whether all it was measured by is within what the body allows it ([`use_reach`],
+    /// [`end_reach`]).
+    held: bool,
+    /// Where its edge starts, to say where one that is not held is.
+    at: Point3,
+}
+
+/// How far the image of `u` may lie from its edge: its own record, at least the zone (scx's rule).
+fn use_reach(run: &Run<'_>, b: &Brep, u: Use<'_>) -> Length {
+    run.reach(b, u.bound().map(|r| r.acc))
+}
+
+/// How far (mm) an end of the image of `u` may lie from the edge's vertex there, and a collapsed
+/// edge's whole image from its point: the records of the use, of the edge and of the vertex, one on
+/// the other (scx's rule for both).
+fn end_reach(run: &Run<'_>, b: &Brep, u: Use<'_>, last: bool) -> f64 {
+    let e = u.edge();
+    let v = if (u.sense() == Sense::Forward) == last { e.end() } else { e.start() };
+    use_reach(run, b, u).mm() + run.reach(b, e.accuracy().map(|r| r.acc)).mm() + run.reach(b, v.accuracy().map(|r| r.acc)).mm()
+}
+
+/// The widest [`use_reach`] of edge `e` of `b` in the faces `of` holds.
+fn trim_reach(run: &Run<'_>, b: &Brep, e: Edge<'_>, of: &dyn Fn(FaceId) -> bool) -> Length {
+    let faces: BTreeSet<FaceId> = e.fins().map(|f| f.face).filter(|f| of(*f)).collect();
+    let uses = faces.iter().filter_map(|f| b.face(*f)).flat_map(|f| f.uses().filter(|u| u.edge().id() == e.id()));
+    uses.map(|u| use_reach(run, b, u)).fold(Length::from_mm(0.0), wider)
 }
 
 /// `x` mm rounded up past the few roundings of a distance between two boxes.
@@ -1192,13 +1273,14 @@ fn boxes_apart(a: &Extent3d, b: &Extent3d, clear: f64) -> bool {
 }
 
 /// How far the image of use `u` lies from its edge's `curve` at most, measured: a certified upper
-/// bound (`pcurve_edge_gap`), whatever the edge or the use records. Asked against the edge's reach,
-/// and where the image leaves that, against the use's own. `None` where nothing bounds it.
+/// bound (`pcurve_edge_gap`), whatever the edge or the use records. Asked against the smaller of the
+/// edge's reach and the use's own, and where the image leaves that, against the use's own, which it
+/// may leave too: the bound is what was measured, not what was allowed. `None` where nothing bounds it.
 fn lift(run: &Run<'_>, b: &Brep, u: Use<'_>, image: &Curve2, curve: &Curve, over: Extent1d) -> Result<Option<f64>, Stopped> {
     let edge = run.reach(b, u.edge().accuracy().map(|r| r.acc)).mm();
-    let own = run.reach(b, u.bound().map(|r| r.acc)).mm();
+    let own = use_reach(run, b, u).mm();
     let mut least = f64::INFINITY;
-    for reach in [edge, own] {
+    for reach in [edge.min(own), own] {
         match pcurve_edge_gap(u.face().surface(), image, curve, &over, Aim::Against(reach), &mut run.piece_budget(), run.stop) {
             Ok(gap) => least = least.min(gap.upper()),
             Err(GapError::Undecided { why: Short::Stopped, .. }) => return Err(not_proved("the comparison was stopped", None)),
@@ -1237,18 +1319,21 @@ fn trims_of(run: &Run<'_>, b: &Side<'_>, face: Face<'_>) -> Result<Option<Rc<Vec
         run.charge(1);
         let edge = u.edge();
         let next = end_of(u.next(), false);
+        // What the straight piece on to the next use may be off: what the two ends it joins may.
+        let joined = end_reach(run, b.brep, u, true) + end_reach(run, b.brep, u.next(), false);
+        let at_edge = edge.start().point();
         let found = match (edge.shape(), u.geom()) {
             (EdgeShape::Curve { curve, interval }, UseGeom::Pcurve { curve: image, interval: over }) if over == interval => {
                 let t = if u.sense() == Sense::Forward { interval.max() } else { interval.min() };
                 let off = lift(run, b.brep, u, image, curve, *interval)?;
                 let joint = end_of(u, true).zip(next).zip(curve_box_over(curve, Ivl::from(t))).and_then(|((end, next), at)| {
                     let off = from(end.union(next), &at)?;
-                    Some(Trim { of: Stands::Point(at), off })
+                    Some(Trim { of: Stands::Point(at), off, held: off <= joined, at: at_edge })
                 });
                 off.zip(joint).map(|(off, joint)| {
                     // Within the image's own bound, the edge's piece holds the joint's too.
                     let joint = Some(joint).filter(|j| j.off > off);
-                    (Trim { of: Stands::Edge(edge.id()), off }, joint)
+                    (Trim { of: Stands::Edge(edge.id()), off, held: off <= use_reach(run, b.brep, u).mm(), at: at_edge }, joint)
                 })
             }
             (EdgeShape::Collapsed, geom) => {
@@ -1257,8 +1342,10 @@ fn trims_of(run: &Run<'_>, b: &Side<'_>, face: Face<'_>) -> Result<Option<Rc<Vec
                     UseGeom::Point(p) => Extent2d::from_point(*p),
                 };
                 image.zip(next).zip(Extent3d::from_point(edge.start().point())).and_then(|((image, next), at)| {
+                    let own = from(image, &at)?;
                     let off = from(image.union(next), &at)?;
-                    Some((Trim { of: Stands::Point(at), off }, None))
+                    let held = own <= end_reach(run, b.brep, u, true) && off <= joined;
+                    Some((Trim { of: Stands::Point(at), off, held, at: at_edge }, None))
                 })
             }
             _ => None,
@@ -1275,6 +1362,24 @@ fn trims_of(run: &Run<'_>, b: &Side<'_>, face: Face<'_>) -> Result<Option<Rc<Vec
     let trims = trims.map(Rc::new);
     run.trims.borrow_mut().insert((b.first, face.id()), trims.clone());
     Ok(trims)
+}
+
+/// Prove every trim of every face of `b` where the body says it is: each use's image within the use's
+/// record of its edge, over its whole length, a collapsed edge's within its records of its point,
+/// and the straight piece of uv from each use to the next within the records of the ends it joins.
+/// All by [`trims_of`]'s measured bounds; a record measured by samples is not taken for one. What
+/// [`certify`] shows of the edges is then so of the trims (the module's notes say within what);
+/// without it, two faces with the same edges may have other trims, and the answer is not the same.
+fn trims_held(run: &Run<'_>, b: &Side<'_>) -> Result<(), Stopped> {
+    for face in b.brep.faces() {
+        let Some(trims) = trims_of(run, b, face)? else {
+            return Err(not_proved("how far a face's trims lie from its edges could not be measured", None));
+        };
+        if let Some(astray) = trims.iter().find(|t| !t.held) {
+            return Err(not_proved("a face's trim is not shown within its recorded tolerance of its edge", Some(arr(astray.at))));
+        }
+    }
+    Ok(())
 }
 
 /// On which side of the trims of `face` of `b` the whole of `image` over `over` is proved to lie,
@@ -1343,20 +1448,17 @@ fn rim_on(run: &mut Run<'_>, part: &Part<'_>, cover: &Cover, to: &Side<'_>, e: E
     let own = run.reach(part.from.brep, edge.accuracy().map(|r| r.acc));
     let mine = image_on(curve, &part.surface, *interval, part.from.brep.resolution(), own);
     let mut images: BTreeMap<FaceId, Option<Curve2>> = BTreeMap::new();
+    // The face ends at the edge's trim, which may be this far from it.
+    let trim = trim_reach(run, part.from.brep, edge, &|f| f == part.face.id());
     whole_length(run, *interval, what, &|t| curve.point(t), &mut |run, over| {
         let Some(space) = curve_box(curve, over) else { return Ok(false) };
         let reach = stretch_reach(run, part.from.brep, edge, &space);
-        if space.are_disjoint(&part.space, reach.mm()) {
+        if space.are_disjoint(&part.space, wider(reach, trim).mm()) || trim_off_part(part, e, over) {
             return Ok(true);
         }
         let q = curve.point(over.mid());
         // The reach at the middle itself, an end's record included: no stretch about it has more.
         let there = Extent3d::from_point(q).map_or(reach, |b| stretch_reach(run, part.from.brep, edge, &b));
-        if let Some(mine) = &mine
-            && off_part(run, part, mine, curve, over, reach)?
-        {
-            return Ok(true);
-        }
         // Past the part, other faces may well hold it: only a point in the part ends the search.
         let here = in_part(part, mine.as_ref(), over.mid(), q, reach);
         let of_cover = |e: Edge<'_>| e.fins().any(|f| cover.faces.contains_key(&f.face));
@@ -1452,10 +1554,11 @@ fn rim_not_through(run: &mut Run<'_>, part: &Part<'_>, cover: &Cover, to: &Side<
     let own = run.reach(to.brep, edge.accuracy().map(|r| r.acc));
     let whole = image_on(curve, surface, *interval, brep.resolution(), own);
     let what = "a face is not proved covered: the other body's faces on it are not shown to reach its rim all along";
+    let trim = trim_reach(run, to.brep, edge, &|f| cover.faces.contains_key(&f));
     whole_length(run, *interval, what, &|t| curve.point(t), &mut |run, over| {
         let Some(space) = curve_box(curve, over) else { return Ok(false) };
         let reach = stretch_reach(run, to.brep, edge, &space);
-        if space.are_disjoint(&part.space, reach.mm()) {
+        if space.are_disjoint(&part.space, wider(reach, trim).mm()) {
             return Ok(true);
         }
         let t = over.mid();
@@ -1587,6 +1690,9 @@ pub fn same_solid_measured(first: &crate::Body, second: &crate::Body, floor: f64
         .and_then(|()| pieces(&run, a, b))
         .and_then(|()| certify(&mut run, &sa, &sb))
         .and_then(|()| certify(&mut run, &sb, &sa))
+        // What was shown of the edges is so of the trims.
+        .and_then(|()| trims_held(&run, &sa))
+        .and_then(|()| trims_held(&run, &sb))
         // The last query's work counts too, and nothing after it asked.
         .and_then(|()| run.goes_on());
     run.coverage.work = spent.get();
@@ -1936,5 +2042,139 @@ mod tests {
         }
         let (found, _) = same_solid_measured(&a, &a.clone(), 1e-6, did.work + 1);
         assert!(matches!(found, SolidMatch::Same(_)), "{found:?}");
+    }
+
+    /// The 8 x 4 plate from the origin, its lower side's image bowed into it by `h` over x = 0.49 .. 0.51
+    /// (peak at 0.5), `bound` recorded for the use. The edge itself stays straight.
+    fn bowed_plate(h: f64, bound: f64) -> (crate::Body, crate::Body) {
+        let v = Vec2::new;
+        let segs = vec![(v(0.0, 0.0), v(8.0, 0.0)), (v(8.0, 0.0), v(8.0, 4.0)), (v(8.0, 4.0), v(0.0, 4.0)), (v(0.0, 4.0), v(0.0, 0.0))];
+        let outer = Loop2 { segs: segs.into_iter().map(|(a, b)| Seg2::Line { a, b }).collect() };
+        let plain = crate::patch_region(&Plane::XY, &Region2 { outer, holes: vec![] }).unwrap();
+        let body = plain.scx().unwrap().clone();
+        let f = body.faces().next().unwrap().id();
+        let e = body.edges().find(|e| e.start().point().y.abs() + e.end().point().y.abs() < 1e-9).unwrap().id();
+        let surface = body.face(f).unwrap().surface().clone();
+        let bowed = with_trim(&body, f, e, bound, |l, i| {
+            // The image's parameter where the model's x is `x`: the edge is 8 long, whichever way it runs.
+            let from = surface.point(l.point(i.min())).x;
+            let to = surface.point(l.point(i.max())).x;
+            let at = |x: f64| i.evaluate((x - from) / (to - from));
+            let up = Uv::new(0.0, h);
+            assert!((surface.point(l.point(at(0.5)) + up).y - h).abs() < 1e-12, "the plane's v is the model's y");
+            let mut bow = [(at(0.49), 0.0), (at(0.5), 1.0), (at(0.51), 0.0)];
+            bow.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let at: Vec<(f64, f64)> = [(i.min(), 0.0)].into_iter().chain(bow).chain([(i.max(), 0.0)]).collect();
+            let points = at.iter().map(|(t, s)| l.point(*t) + up * *s).map(|p| [p.x, p.y]).collect();
+            let knots = [i.min()].into_iter().chain(at.iter().map(|(t, _)| *t)).chain([i.max()]).collect();
+            Curve2::Nurbs(Arc::new(NurbsCurve::<2>::new(KnotVector::new(1, knots).unwrap(), points, None).unwrap()))
+        });
+        (plain, crate::Body::of_brep(bowed))
+    }
+
+    /// Decision 97, t2's fourth review of PF6091 (1222sQ): the edges of two faces may be one while a trim
+    /// leaves its own by more than it records. The bow, `20 z` high under a record of `z`, lies between
+    /// the lines probed and moves the area by 2e-6 mm² alone: not the same, either way round, nor is the
+    /// bowed plate proved the same as itself. fe51cb58b6 called them the same by their edges. A bow of
+    /// `3 z` under a record of `4 z` is within what the plate says of itself: the same solid.
+    #[test]
+    fn a_trim_farther_off_its_edge_than_it_records_is_not_the_same() {
+        let z = scx_num::units::Resolution::DEFAULT.zone().mm();
+        let same = |x: &crate::Body, y: &crate::Body| same_solid(x, y, 1e-6, work_for(x, y));
+        let (plain, bowed) = bowed_plate(20.0 * z, z);
+        for (x, y) in [(&plain, &bowed), (&bowed, &plain), (&bowed, &bowed)] {
+            let found = same(x, y);
+            assert!(!matches!(found, SolidMatch::Same(_)), "{found:?}");
+        }
+        let (plain, sliver) = bowed_plate(3.0 * z, 4.0 * z);
+        // Both trims moved, and apart: one into the plate and one out of it.
+        let (_, other) = bowed_plate(-3.0 * z, 4.0 * z);
+        for (x, y) in [(&plain, &sliver), (&sliver, &plain), (&sliver, &sliver), (&other, &sliver), (&sliver, &other)] {
+            let found = same(x, y);
+            assert!(matches!(found, SolidMatch::Same(_)), "{found:?}");
+        }
+    }
+
+    /// The same 8 x 4 plate as one bilinear net whose corner at (8, 0) is a square of its uv, u 0.6 .. 1 and
+    /// v 0 .. 0.4, all at that corner but for its middle, which stands `h` into the plate. The images of the
+    /// lower and the right side end at the square's two far corners, both exactly on the vertex; the
+    /// straight joint between them (from (0.6, 0) to (1, 0.4)) passes the middle, `h` from it.
+    fn jointed_plate(h: f64) -> crate::Body {
+        let (us, vs) = ([0.0, 0.6, 0.8, 1.0], [0.0, 0.2, 0.4, 1.0]);
+        let corner = Vec3::new(8.0, 0.0, 0.0);
+        let mut net = Vec::new();
+        for (j, v) in vs.iter().enumerate() {
+            for (i, u) in us.iter().enumerate() {
+                net.push(match (i, j) {
+                    (0, _) => Vec3::new(0.0, 4.0 * v, 0.0),
+                    (_, 3) => Vec3::new(8.0 * u, 4.0, 0.0),
+                    (2, 1) => corner + Vec3::new(-h, h, 0.0) * std::f64::consts::FRAC_1_SQRT_2,
+                    _ => corner,
+                });
+            }
+        }
+        let knots = |k: [f64; 4]| [k[0]].into_iter().chain(k).chain([k[3]]).collect::<Vec<_>>();
+        let surface = NurbsSurface::new([1, 1], [knots(us), knots(vs)], &net, &[1.0; 16]).unwrap();
+        let net = crate::tspline::nurbs_sheet(&surface).unwrap();
+        let net = net.scx().unwrap().faces().next().unwrap().surface().clone();
+        let (plain, _) = bowed_plate(0.0, 1e-5);
+        let body = plain.scx().unwrap();
+        let mut d = body.edit();
+        let f = body.faces().next().unwrap().id();
+        let ends: BTreeMap<EdgeId, (Extent1d, [Point3; 2])> = body
+            .edges()
+            .filter_map(|e| match e.shape() {
+                EdgeShape::Curve { interval, .. } => Some((e.id(), (*interval, [e.start().point(), e.end().point()]))),
+                EdgeShape::Collapsed => None,
+            })
+            .collect();
+        let face = d.face_mut(f).unwrap();
+        face.surface = net;
+        for u in face.loops.iter_mut().flat_map(|l| l.uses.iter_mut()) {
+            let (over, at) = ends[&u.edge];
+            let right = at.iter().all(|p| p.x > 7.0);
+            let uv = at.map(|p| {
+                let u = if p.x < 1.0 {
+                    0.0
+                } else if right || p.y > 1.0 {
+                    1.0
+                } else {
+                    0.6
+                };
+                let v = if p.y > 1.0 {
+                    1.0
+                } else if right {
+                    0.4
+                } else {
+                    0.0
+                };
+                [u, v]
+            });
+            let knots = KnotVector::new(1, vec![over.min(), over.min(), over.max(), over.max()]).unwrap();
+            u.geom = UseGeom::Pcurve { curve: Curve2::Nurbs(Arc::new(NurbsCurve::<2>::new(knots, uv.to_vec(), None).unwrap())), interval: over };
+            u.bound = None;
+        }
+        let made = d.finish(&scx_brep::Document::with_resolution(body.resolution())).map_err(|e| format!("{e:?}")).unwrap();
+        crate::Body::of_brep(made.0)
+    }
+
+    /// The same of the piece of the boundary between two uses: every use lies on its edge and both ends of
+    /// the joint on the vertex, yet it strays `20 z` between them. No record allows that, so what the face
+    /// covers there is not known: not proved the same even as itself (its surface being the same record,
+    /// nothing else is in the way; fe51cb58b6 called it the same), nor as the plain plate. Straying `2 z`,
+    /// within what the two ends may be off the vertex, it is the same as itself.
+    #[test]
+    fn a_joint_farther_off_than_its_ends_is_not_the_same() {
+        let z = scx_num::units::Resolution::DEFAULT.zone().mm();
+        let same = |x: &crate::Body, y: &crate::Body| same_solid(x, y, 1e-6, work_for(x, y));
+        let near = jointed_plate(2.0 * z);
+        let found = same(&near, &near.clone());
+        assert!(matches!(found, SolidMatch::Same(_)), "{found:?}");
+        let (plain, _) = bowed_plate(0.0, z);
+        let far = jointed_plate(20.0 * z);
+        for (x, y) in [(&far, &far.clone()), (&plain, &far), (&far, &plain)] {
+            let found = same(x, y);
+            assert!(!matches!(found, SolidMatch::Same(_)), "{found:?}");
+        }
     }
 }

@@ -1036,6 +1036,35 @@ mod tests {
         }
     }
 
+    /// Manual timing on the saved designs of the fixtures, each final body as its file keeps it against the
+    /// rebuild: `cargo test -p solidcraft-engine --lib saved_designs_timing -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "manual timing of the comparison on the saved designs"]
+    fn saved_designs_timing() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures");
+        let mut paths: Vec<_> =
+            std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "sc")).collect();
+        paths.sort();
+        for path in paths {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let read = solidcraft_io::read_design_file_to_open(&path.to_string_lossy(), None::<fn(solidcraft_io::DesignPreview)>, false, false);
+            let Ok((file, unread)) = read else { continue };
+            let Some(kept) = file.model.or(file.stale).or_else(|| unread.and_then(solidcraft_io::UnreadStale::read)) else { continue };
+            let Ok(kept) = kept.final_state() else { continue };
+            let s = Session::opened(file.doc, None);
+            let state = s.model.state();
+            for saved in &kept.bodies {
+                let Some(rebuilt) = state.body(&saved.name) else { continue };
+                let given = solidcraft_kernel::same_solid::work_for(&saved.body, &rebuilt.body);
+                let t = std::time::Instant::now();
+                let (found, did) = solidcraft_kernel::same_solid::same_solid_measured(&saved.body, &rebuilt.body, super::BASE_TOL, given);
+                let ms = t.elapsed().as_secs_f64() * 1000.0;
+                let faces = saved.body.face_count();
+                println!("design={name} body={:?} faces={faces} ms={ms:.1} work={} of {given} {found:?}", saved.name, did.work);
+            }
+        }
+    }
+
     /// `slot-tangent-to-bore-0.60.2.sc` (main #34113): the design, the block as 0.60.2 saved it (the
     /// model the file keeps) and as this build builds it (evaluated from the design alone, so no
     /// model this machine kept from another test's open stands in).
