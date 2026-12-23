@@ -90,6 +90,11 @@ enum Why {
     NearlySquare,
     /// It has less than the draft angle somewhere and can't follow the drafted walls.
     TooLittle,
+    /// Kept undrafted beside a wall that is drafted, and the kernel can prove neither that the
+    /// two are tangent nor that they meet at an angle.
+    KeptUnproved,
+    /// Whether it hangs over material, or leans back toward the parting plane, was not settled.
+    Unsettled,
     /// Its draft can't be proved (a surface the kernel can't bound).
     Unproved,
 }
@@ -162,9 +167,10 @@ fn rides_drafted_planes(facts: &[FaceFacts], i: usize, angle: f64, hi: Option<f6
 /// How the draft treats each face of one side of the body (`facts`, its faces' facts against
 /// the pull on that side), drafted at `angle` (radians), `kept` its faces kept exactly as drawn.
 ///
-/// Refused: a kept face tangent to a drafted wall it meets; a wall cone that leans back, or
+/// Refused: a kept face tangent to a drafted wall it meets, or not proved clear of one (where
+/// the kernel was asked and could not tell, [`FaceFacts::unresolved`]); a wall cone that leans back, or
 /// leans away by less than the angle; a ring cut through its axis beside a drafted plane; a
-/// plane across the pull that hangs over material; and any face that is neither a wall, left
+/// plane across the pull that hangs over material, or may; and any face that is neither a wall, left
 /// alone nor cut through its axis, unless it already has the angle's draft everywhere (a
 /// tapered plane, a cone, a dome) or is a round riding drafted planes.
 fn sort_side(facts: &[FaceFacts], angle: f64, kept: &BTreeSet<usize>) -> Sorted {
@@ -179,6 +185,8 @@ fn sort_side(facts: &[FaceFacts], angle: f64, kept: &BTreeSet<usize>) -> Sorted 
             // rebuilds or loses the tangent edge).
             if f.tangent.iter().any(|t| t.shares_edge && wall(t.face)) {
                 refused.push((i, Why::KeptTangent));
+            } else if f.unresolved.iter().any(|&w| wall(w)) {
+                refused.push((i, Why::KeptUnproved));
             }
             continue;
         }
@@ -207,6 +215,8 @@ fn sort_side(facts: &[FaceFacts], angle: f64, kept: &BTreeSet<usize>) -> Sorted 
             Lie::Across => {
                 if f.catch == Catch::Overhang {
                     refused.push((i, Why::Undercut));
+                } else if f.catch == Catch::Undecided {
+                    refused.push((i, Why::Unsettled));
                 }
             }
             Lie::RoundAcross | Lie::Other => {
@@ -220,6 +230,8 @@ fn sort_side(facts: &[FaceFacts], angle: f64, kept: &BTreeSet<usize>) -> Sorted 
                     Why::NearlySquare
                 } else if f.catch == Catch::Hole {
                     Why::HoleAcross
+                } else if f.catch == Catch::Undecided {
+                    Why::Unsettled
                 } else if f.catch == Catch::FacesBack || hi.is_some_and(|hi| hi > FRAC_PI_2 + UNDERCUT_SLACK) {
                     Why::Undercut
                 } else if hi.is_some() {
@@ -399,7 +411,8 @@ fn advice(doc: &Document, mb: &ModelBody, why: Why, faces: &[(String, bool)], an
     let rounds = names.iter().all(|n| crate::naming::blend_sides(n).is_some());
     match why {
         Why::Undercut => "keep them undrafted, or check the parting plane".into(),
-        Why::KeptTangent => {
+        Why::Unsettled => "keep them undrafted, or check the parting plane".into(),
+        Why::KeptTangent | Why::KeptUnproved => {
             let listed = if faces.len() == 1 { "the listed face" } else { "the listed faces" };
             format!("remove {listed} from Keep undrafted, or add the walls next to {listed} to Keep undrafted")
         }
@@ -425,7 +438,17 @@ fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], ang
     let names = crate::naming::face_names(mb);
     let deg = degrees(angle);
     let mut parts = Vec::new();
-    for why in [Why::Undercut, Why::KeptTangent, Why::HoleAcross, Why::DraftedLess, Why::NearlySquare, Why::TooLittle, Why::Unproved] {
+    for why in [
+        Why::Undercut,
+        Why::KeptTangent,
+        Why::HoleAcross,
+        Why::DraftedLess,
+        Why::NearlySquare,
+        Why::TooLittle,
+        Why::KeptUnproved,
+        Why::Unsettled,
+        Why::Unproved,
+    ] {
         let faces: Vec<String> =
             refused.iter().filter(|(_, w)| *w == why).map(|&(k, _)| names.get(k).cloned().unwrap_or_else(|| format!("face {k}"))).collect();
         if faces.is_empty() {
@@ -485,6 +508,20 @@ fn refusal_message(doc: &Document, mb: &ModelBody, refused: &[(usize, Why)], ang
                     "is almost, but not exactly, along the pull (within 0.01°)"
                 } else {
                     "are almost, but not exactly, along the pull (within 0.01°)"
+                }
+            }
+            Why::KeptUnproved => {
+                if one {
+                    "could not be shown to meet the drafted wall beside it at an angle, so it cannot be kept undrafted"
+                } else {
+                    "could not be shown to meet the drafted walls beside them at an angle, so they cannot be kept undrafted"
+                }
+            }
+            Why::Unsettled => {
+                if one {
+                    "could not be settled: it may lean back toward the parting plane or hang over material"
+                } else {
+                    "could not be settled: they may lean back toward the parting plane or hang over material"
                 }
             }
             Why::Unproved => "can't be checked for draft",
@@ -882,7 +919,12 @@ pub(crate) fn evaluate(
     // How solidcore's sorting treats each face of one side `body` (pulled along `side` × `n`),
     // `kept` its faces kept as drawn.
     let side_of = |body: &kernel::Body, side: f64, kept: &BTreeSet<usize>| -> Result<Sorted> {
-        Ok(sort_side(&kernel::pull_side_facts(body, &pull(side))?, a, kept))
+        let mut facts = kernel::pull_side_facts(body, &pull(side))?;
+        // A kept face must be clear of the walls drafted beside it, and the facts leave some
+        // pairs unsaid (a blend held as a spline beside a wall): ask about those.
+        let walls = facts.iter().enumerate().filter(|(k, f)| f.lie == Lie::Along && !kept.contains(k)).map(|(k, _)| k).collect();
+        kernel::settle_tangent(body, &mut facts, kept, &walls)?;
+        Ok(sort_side(&facts, a, kept))
     };
     // The walls of `cut` that `done` (its faces' treatment) drafts: not kept as drawn (Keep
     // undrafted), and not a cone that already leans away by the angle (it keeps its taper).
@@ -1070,7 +1112,7 @@ mod tests {
     use solidcraft_kernel::pull_side::Tangent;
 
     fn facts(lie: Lie, shape: Shape, normals: [f64; 2], tangent: Vec<Tangent>, plane: Option<usize>) -> FaceFacts {
-        FaceFacts { lie, shape, normals: Some(normals), catch: Catch::Free, tangent, plane, full_round: false }
+        FaceFacts { lie, shape, normals: Some(normals), catch: Catch::Free, tangent, unresolved: Vec::new(), plane, full_round: false }
     }
 
     /// A round across the pull rides two drafted planes only where it meets them along edges:
@@ -1108,6 +1150,44 @@ mod tests {
         let refused = |facts: &[FaceFacts]| sort_side(facts, angle, &BTreeSet::new()).refused;
         assert_eq!(refused(&with(true)), vec![(0, Why::TooLittle)]);
         assert!(refused(&with(false)).is_empty());
+    }
+
+    /// A face whose catch was not settled is refused as that: never let through as free, and never
+    /// called an undercut. A plane across the pull that may hang over material, and a boss across
+    /// it that may face back at the plane, whose normals' range reaches past a quarter turn.
+    #[test]
+    fn a_face_whose_catch_is_not_settled_is_refused_as_not_settled() {
+        use std::f64::consts::{FRAC_PI_2, PI};
+        let undecided = |mut f: FaceFacts| {
+            f.catch = Catch::Undecided;
+            f
+        };
+        let ceiling = facts(Lie::Across, Shape::Plane, [PI, PI], Vec::new(), Some(0));
+        let boss = facts(Lie::RoundAcross, Shape::Cylinder, [FRAC_PI_2, PI], Vec::new(), None);
+        let wall = facts(Lie::Along, Shape::Plane, [FRAC_PI_2, FRAC_PI_2], Vec::new(), Some(2));
+        let side = vec![undecided(ceiling.clone()), undecided(boss), wall.clone()];
+        let sorted = |facts: &[FaceFacts], kept: &[usize]| sort_side(facts, 3f64.to_radians(), &kept.iter().copied().collect());
+        assert_eq!(sorted(&side, &[]).refused, vec![(0, Why::Unsettled), (1, Why::Unsettled)]);
+        // kept undrafted, as the refusal advises, both build
+        assert_eq!(sorted(&side, &[0, 1]).done, vec![Done::Kept, Done::Kept, Done::Drafted]);
+        // a ceiling nothing was found under is left alone
+        assert_eq!(sorted(&[ceiling, wall], &[]).done, vec![Done::LeftAlone, Done::Drafted]);
+    }
+
+    /// A kept face not proved clear of the drafted wall beside it is refused as that; proved
+    /// tangent, it is refused as tangent; beside a wall that is kept too, it stays.
+    #[test]
+    fn a_kept_face_not_proved_clear_of_a_drafted_wall_is_refused_as_that() {
+        use std::f64::consts::FRAC_PI_2;
+        let mut blend = facts(Lie::Other, Shape::Other, [0.0, FRAC_PI_2], Vec::new(), None);
+        blend.unresolved = vec![1];
+        let wall = facts(Lie::Along, Shape::Plane, [FRAC_PI_2, FRAC_PI_2], Vec::new(), Some(1));
+        let sorted = |facts: &[FaceFacts], kept: &[usize]| sort_side(facts, 3f64.to_radians(), &kept.iter().copied().collect());
+        let side = vec![blend.clone(), wall.clone()];
+        assert_eq!(sorted(&side, &[0]).refused, vec![(0, Why::KeptUnproved)]);
+        assert_eq!(sorted(&side, &[0, 1]).done, vec![Done::Kept, Done::Kept]);
+        blend.tangent = vec![Tangent { face: 1, shares_edge: true }];
+        assert_eq!(sorted(&[blend, wall], &[0]).refused, vec![(0, Why::KeptTangent)]);
     }
 
     /// A split side's name passes over a name a suppressed feature's body keeps.

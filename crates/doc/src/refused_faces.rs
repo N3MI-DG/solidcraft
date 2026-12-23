@@ -99,7 +99,7 @@ mod tests {
     use super::*;
 
     fn facts(lie: Lie, shape: Shape, catch: Catch) -> FaceFacts {
-        FaceFacts { lie, shape, normals: None, catch, tangent: Vec::new(), plane: None, full_round: false }
+        FaceFacts { lie, shape, normals: None, catch, tangent: Vec::new(), unresolved: Vec::new(), plane: None, full_round: false }
     }
 
     /// Each kind of face reads as the agreed word: planes by how they lie against the pull, a

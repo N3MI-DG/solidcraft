@@ -4,7 +4,7 @@ use solidcraft_geom::prelude::*;
 use solidcraft_values::Vec3;
 use solidcraft_values::wire::Arr;
 
-use solidcraft_kernel_api::pull_side::{FaceFacts, NormalsPast, PlaneFaces, Pull};
+use solidcraft_kernel_api::pull_side::{Catch, FaceFacts, Lie, NormalsPast, PlaneFaces, Pull, Shape, Tangent};
 
 use crate::Result;
 use crate::body::Body;
@@ -521,12 +521,149 @@ fn scx_pull(pull: &Pull) -> scx_bodyq::Pull {
 /// against the pull, its normals' proved angles to it, what keeps it from pulling free and the
 /// faces it is tangent to ([`FaceFacts`]).
 ///
+/// A catch the kernel doesn't look for (a surface that is neither a plane square to the pull nor
+/// a cylinder square to it) is [`Catch::Free`], "nothing found"; one it looked for and could not
+/// settle is [`Catch::Undecided`].
+///
 /// # Errors
-/// Unported: scx finds the angles, catches and tangents (its row PF5712), but not yet how a
-/// face's surface lies against the pull ([`FaceFacts::lie`], its row PF7213).
+/// A mesh body; a pull with no direction or not finite; work stopped or past its bound.
 pub fn pull_side_facts(b: &Body, pull: &Pull) -> Result<Vec<FaceFacts>> {
-    let _ = (b, pull);
-    Err(crate::route::unported(crate::scx::gaps::Gap::Queries, "pull side: how each face's surface lies against a pull"))
+    let _span = solidcraft_profile::span("kernel", "pull_side_facts");
+    let brep = b.scx()?;
+    let (mut budget, stop) = crate::body::work();
+    let found =
+        scx_bodyq::pull_side_facts(brep, &scx_pull(pull), &mut budget, &stop).map_err(|e| crate::body::bodyq_error("the faces against a pull", e))?;
+    let index = |f| b.face_index(f).ok_or_else(|| crate::KernelError::Internal("the faces against a pull: a face the body does not have".into()));
+    let mut facts = Vec::with_capacity(found.len());
+    for p in &found {
+        let tangent = p.tangent.iter().map(|t| Ok(Tangent { face: index(t.face)?, shares_edge: t.shares_edge })).collect::<Result<Vec<_>>>()?;
+        facts.push((
+            index(p.face)?,
+            FaceFacts {
+                lie: lie_of(p.lie),
+                shape: shape_of(brep, p.face),
+                normals: p.normals,
+                catch: catch_of(&p.catch),
+                tangent,
+                unresolved: Vec::new(),
+                plane: p.plane.map(index).transpose()?,
+                full_round: p.full_round,
+            },
+        ));
+    }
+    facts.sort_by_key(|(i, _)| *i);
+    if facts.iter().map(|(i, _)| *i).ne(0..b.face_count()) {
+        return Err(crate::KernelError::Internal("the faces against a pull: not one answer for each face".into()));
+    }
+    Ok(facts.into_iter().map(|(_, f)| f).collect())
+}
+
+/// scx's word for how a surface lies against a pull, as the interface's.
+fn lie_of(lie: scx_bodyq::Lie) -> Lie {
+    match lie {
+        scx_bodyq::Lie::Along => Lie::Along,
+        scx_bodyq::Lie::Across => Lie::Across,
+        scx_bodyq::Lie::CutThroughAxis => Lie::CutThroughAxis,
+        scx_bodyq::Lie::RoundAcross => Lie::RoundAcross,
+        _ => Lie::Other,
+    }
+}
+
+/// What keeps a face from pulling free, as the interface says it. A word a newer scx adds is one
+/// nothing here can read, so it is not [`Catch::Free`].
+fn catch_of(catch: &scx_bodyq::Catch) -> Catch {
+    match catch {
+        scx_bodyq::Catch::Free | scx_bodyq::Catch::NotRead => Catch::Free,
+        scx_bodyq::Catch::Overhang { .. } => Catch::Overhang,
+        scx_bodyq::Catch::Hole => Catch::Hole,
+        scx_bodyq::Catch::FacesBack { .. } => Catch::FacesBack,
+        _ => Catch::Undecided,
+    }
+}
+
+/// The kind of surface face `f` of `brep` lies on, as the body holds it (a round held as a
+/// spline is [`Shape::Other`]).
+fn shape_of(brep: &scx_brep::Brep, f: scx_brep::FaceId) -> Shape {
+    use scx_surface::SurfaceKind as K;
+    match brep.face(f).map(|f| K::of(f.surface())) {
+        Some(K::Plane) => Shape::Plane,
+        Some(K::Cylinder) => Shape::Cylinder,
+        Some(K::Cone) => Shape::Cone,
+        Some(K::Sphere) => Shape::Sphere,
+        Some(K::Torus) => Shape::Torus,
+        _ => Shape::Other,
+    }
+}
+
+/// Whether [`pull_side_facts`] reads from two faces' surfaces alone, both ways, if they are
+/// tangent along an edge they share: a plane with a cylinder or a torus, and two faces of one
+/// kind (two planes, two pieces of a split round), which it never calls tangent. Any other pair
+/// (a spline or a blend, a cone, a sphere, a cylinder run into a tube's bend) has to be asked.
+fn tangency_read(a: Shape, b: Shape) -> bool {
+    (a != Shape::Other && a == b) || matches!((a, b), (Shape::Plane, Shape::Cylinder | Shape::Torus) | (Shape::Cylinder | Shape::Torus, Shape::Plane))
+}
+
+/// The angle (radians) below which two faces' normals along an edge are one direction: the angle
+/// [`pull_side_facts`]'s own tangent faces are read to (a cosine within 1e-7 of 1).
+const TANGENT_ALONG: f64 = 4.472136e-4;
+
+/// Asks, for each face of `b` in `faces` and each of `beside` it shares an edge with, whether the
+/// two are tangent along an edge, where `facts` ([`pull_side_facts`]'s) doesn't say: a pair
+/// proved tangent along one whole edge is added to the face's [`FaceFacts::tangent`], and one
+/// neither proved so nor proved to meet at an angle on every edge to its
+/// [`FaceFacts::unresolved`].
+///
+/// # Errors
+/// A mesh body; the work stopped.
+pub fn settle_tangent(
+    b: &Body,
+    facts: &mut [FaceFacts],
+    faces: &std::collections::BTreeSet<usize>,
+    beside: &std::collections::BTreeSet<usize>,
+) -> Result<()> {
+    if faces.is_empty() || beside.is_empty() {
+        return Ok(());
+    }
+    let brep = b.scx()?;
+    let topology = b.topology();
+    // What the edges asked of each pair said so far: `true` a proof that they are tangent, `false`
+    // no answer. A pair whose every edge is proved to meet at an angle is not listed.
+    let mut said: std::collections::BTreeMap<(usize, usize), bool> = std::collections::BTreeMap::new();
+    for e in 0..topology.edge_count() {
+        let &[f, g] = topology.edge_faces(e).as_slice() else { continue };
+        for (face, other) in [(f, g), (g, f)] {
+            if !faces.contains(&face) || !beside.contains(&other) || said.get(&(face, other)) == Some(&true) {
+                continue;
+            }
+            let (Some(a), Some(c)) = (facts.get(face), facts.get(other)) else { continue };
+            if tangency_read(a.shape, c.shape) || a.tangent.iter().any(|t| t.face == other && t.shares_edge) {
+                continue;
+            }
+            let (mut budget, stop) = crate::body::work();
+            match scx_bodyq::tangent_all_along(brep, b.edge_id(e)?, TANGENT_ALONG, &mut budget, &stop) {
+                Ok(scx_bodyq::Tangency::Tangent { .. }) => {
+                    said.insert((face, other), true);
+                }
+                Ok(scx_bodyq::Tangency::NotTangent { .. }) => {}
+                Err(scx_bodyq::BodyqError::Cancelled) => {
+                    return Err(crate::KernelError::Stopped("deciding whether two faces are tangent: stopped".into()));
+                }
+                // Undecided, a surface scx doesn't read across an edge, or its work bound.
+                Ok(_) | Err(_) => {
+                    said.entry((face, other)).or_insert(false);
+                }
+            }
+        }
+    }
+    for ((face, other), tangent) in said {
+        let Some(f) = facts.get_mut(face) else { continue };
+        if tangent {
+            f.tangent.push(Tangent { face: other, shares_edge: true });
+        } else {
+            f.unresolved.push(other);
+        }
+    }
+    Ok(())
 }
 
 /// Whether each face of `b` in `faces` (its face order) has an outward normal that turns more

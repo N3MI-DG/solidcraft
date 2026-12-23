@@ -542,7 +542,7 @@ pub use measure::measure_mass_many;
 pub use measure::past_plane_by_box_or_vertex;
 pub use measure::reach_past;
 pub use measure::reaches_past_plane;
-pub use measure::{faces_on_pull_plane, normals_past, pull_side_facts};
+pub use measure::{faces_on_pull_plane, normals_past, pull_side_facts, settle_tangent};
 pub use meshbody::MAX_TRIANGLES;
 pub use meshbody::mesh_body;
 pub use meshbody::mesh_body_with_fan_diagonals;

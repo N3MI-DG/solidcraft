@@ -31,6 +31,9 @@ pub fn set_max_bytes(bytes: usize) {
 pub fn max_bytes() -> usize {
     MAX_BYTES.load(Ordering::Relaxed)
 }
+/// The FILE_NAME preprocessor version of an IGES file restated as STEP, whoever wrote it: the
+/// file's own system is its originating system.
+pub(crate) const PREPROCESSOR: &str = "SolidCraft IGES";
 const MAX_ENTITIES: usize = 2_000_000;
 const MAX_DEPTH: usize = 32;
 const MAX_LIST: usize = 1_000_000;
@@ -1566,7 +1569,7 @@ fn translate(bytes: &[u8], decode: &dyn Fn(&[u8]) -> String) -> std::result::Res
     // The global section's native system ID (field 5) is the file's originating system.
     let native = header_system(&f.native_system).replace('\'', "''");
     let mut s = format!(
-        "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('IGES import'),'2;1');\nFILE_NAME('','',(''),(''),'SolidCraft IGES','{}','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n",
+        "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('IGES import'),'2;1');\nFILE_NAME('','',(''),(''),'{PREPROCESSOR}','{}','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n",
         native.trim()
     );
     for (i, l) in t.o.lines.iter().enumerate() {
@@ -1997,7 +2000,15 @@ fn shells_held_by_solids(t: &Tr, seqs: &[usize]) -> R<std::collections::HashSet<
 fn shell_body(t: &mut Tr, seq: i64, face_styles: &mut Vec<(u64, [f32; 3])>) -> R<(u64, Option<[f32; 3]>)> {
     let xf = t.own_xf(seq, 0)?;
     let (shell, closed) = brep_shell(t, seq, true, &xf, face_styles)?;
-    let id = if closed { t.o.add(format!("MANIFOLD_SOLID_BREP('',#{shell})")) } else { t.o.add(format!("SHELL_BASED_SURFACE_MODEL('',(#{shell}))")) };
+    // Many systems write a solid as a closed shell no solid holds. A file of ours writes one only
+    // for a closed surface (`iges_out`), so there it is restated as a surface model, which the
+    // STEP reader knows for ours by the originating system.
+    let ours = t.f.native_system == crate::step_out::PREPROCESSOR;
+    let id = if closed && !ours {
+        t.o.add(format!("MANIFOLD_SOLID_BREP('',#{shell})"))
+    } else {
+        t.o.add(format!("SHELL_BASED_SURFACE_MODEL('',(#{shell}))"))
+    };
     Ok((id, color_of(t, seq)))
 }
 

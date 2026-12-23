@@ -56,8 +56,7 @@ pub enum Catch {
     /// Nothing found.
     Free,
     /// A plane square to the pull that faces back at the plane with material between them (the
-    /// top of a window through a wall). Found along one ray, so a face only partly over
-    /// material can be missed.
+    /// top of a window through a wall), under any part of it.
     Overhang,
     /// A cylinder square to the pull or at a slant to it, with the material outside it: a hole
     /// or an inside round.
@@ -65,6 +64,9 @@ pub enum Catch {
     /// An outside cylinder across the pull (a boss, a lug) with part of it facing straight back
     /// at the plane.
     FacesBack,
+    /// Not settled within the search's bound: a plane that may hang over material, or an
+    /// outside cylinder that may face back at the plane. Not [`Catch::Free`].
+    Undecided,
 }
 
 /// A face that another face is tangent to.
@@ -104,6 +106,11 @@ pub struct FaceFacts {
     /// The faces it is tangent to: a cylinder and a plane along its side, a torus and the
     /// cylinder or the plane it rounds into.
     pub tangent: Vec<Tangent>,
+    /// The faces it shares an edge with where it was asked whether the two are tangent along it
+    /// and neither yes nor no was proved. Empty until it is asked (the kernel's
+    /// `settle_tangent`): a face not in [`FaceFacts::tangent`] is not thereby proved to meet at an
+    /// angle.
+    pub unresolved: Vec<usize>,
     /// For a plane, the index of the first face on the same plane (its own when none comes
     /// before it), so faces on one plane share it; `None` for any other surface, and when the
     /// kernel gives no box for the body.

@@ -62,6 +62,30 @@ fn a_surface_body_round_trips_through_iges_as_an_open_body() {
     assert!(rel(a1, a0) < 1e-6, "area {a1} vs {a0}");
 }
 
+/// A closed surface is exported to IGES as a closed shell (514 form 1) that no solid holds, and
+/// comes back as that surface: a 40 x 30 x 10 box's skin, 2 (1200 + 400 + 300) = 3800 mm2, with
+/// its name and no warning. The same shell in another system's file is the solid it encloses,
+/// 12000 mm3, since many systems write their solids so.
+#[test]
+fn a_closed_surface_comes_back_from_our_iges_as_a_surface_and_from_another_s_as_a_solid() {
+    let skin = box_solid(Vec3::ZERO, Vec3::new(40.0, 30.0, 10.0)).unwrap().as_closed_surface().unwrap();
+    let text = iges_export_bodies(&[ExportBody { name: "Hull".into(), body: &skin, color: None }], &StepHeader::default()).unwrap();
+    let imp = iges_import(&text).unwrap();
+    assert!(imp.warnings.is_empty(), "{:?}", imp.warnings);
+    assert_eq!(imp.bodies.len(), 1);
+    assert_eq!(imp.bodies[0].name, "Hull");
+    assert!(!imp.bodies[0].closed && imp.bodies[0].body.is_surface(), "a closed surface became a solid");
+    let area = measure(&imp.bodies[0].body).unwrap().area;
+    assert!(rel(area, 3800.0) < 1e-9, "area {area}");
+    // Another system's name of the same length, so every card keeps its columns.
+    assert!(text.contains("10HSolidCraft"), "{text}");
+    let imp = iges_import(&text.replace("10HSolidCraft", "10HOtherCraft")).unwrap();
+    assert_eq!(imp.bodies.len(), 1);
+    assert!(imp.bodies[0].closed && !imp.bodies[0].body.is_surface(), "another system's closed shell is a solid");
+    let volume = measure(&imp.bodies[0].body).unwrap().volume;
+    assert!(rel(volume, 12000.0) < 1e-9, "volume {volume}");
+}
+
 /// A body colour is written as a Color Definition (314) that IGES 5.3 readers accept: its
 /// directory status is subordinate switch 00 and entity use flag 02, "definition"
 /// (§2.2.4.4.9, §4.76), and its unnamed CNAME is omitted rather than written as `0H` (a

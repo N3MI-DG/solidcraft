@@ -398,12 +398,22 @@ fn product_name(ex: &Exchange, definition: u64) -> String {
     text(1).or_else(|| text(0)).unwrap_or("Import").to_string()
 }
 
-/// Whether `item` is a closed surface SolidCraft wrote (#35269): a `SHELL_BASED_SURFACE_MODEL` of
-/// closed shells only, in a file whose FILE_NAME preprocessor version is ours. In another system's
-/// file such a model stays the solid it encloses.
+/// Whether SolidCraft wrote the file (#35269): its FILE_NAME preprocessor version is ours, or it
+/// is an IGES file of ours restated ([`crate::iges_in`]), whose own system is the originating one.
+fn own_file(ex: &Exchange) -> bool {
+    ex.header.file_name().is_some_and(|f| match f.preprocessor_version.trim() {
+        crate::step_out::PREPROCESSOR => true,
+        crate::iges_in::PREPROCESSOR => f.originating_system.trim() == crate::step_out::PREPROCESSOR,
+        _ => false,
+    })
+}
+
+/// Whether `item` is a closed surface of a file SolidCraft wrote ([`own_file`]): a
+/// `SHELL_BASED_SURFACE_MODEL` of closed shells only. In another system's file such a model stays
+/// the solid it encloses.
 fn own_closed_surface(ex: &Exchange, item: u64) -> bool {
     let closed_shell = |id: u64| ex.get(id).is_some_and(|e| e.name() == "CLOSED_SHELL");
-    ex.header.file_name().is_some_and(|f| f.preprocessor_version.trim() == crate::step_out::PREPROCESSOR)
+    own_file(ex)
         && ex.get(item).filter(|e| e.name() == "SHELL_BASED_SURFACE_MODEL").is_some_and(|e| {
             e.params().get(1).and_then(Param::as_list).is_some_and(|s| !s.is_empty() && s.iter().all(|p| p.as_ref_id().is_some_and(closed_shell)))
         })
@@ -777,7 +787,12 @@ impl Reading {
     /// tessellated items.
     fn build(&mut self, heal: bool, workers: usize) -> Result<()> {
         let _span = solidcraft_profile::span("import", "step.convert");
-        let opts = Self::options(heal);
+        let mut opts = Self::options(heal);
+        // scx reads a surface model of closed shells as the solid it encloses unless told that
+        // the file's writer means the surface (PF7473): a solid of ours is written as one.
+        if self.closed_surface_models && own_file(&self.ex) {
+            opts = opts.reading_closed_models(scx_step::ClosedModels::Surfaces);
+        }
         let ex = self.ex.clone();
         let imp = import_bodies(&ex, &opts, workers);
         // Stopped: the bodies stopped part way or never started are the import cancelled.
@@ -1420,10 +1435,10 @@ impl Reading {
             return Err(format!("shell #{} has no faces", empty_shell(&self.ex, item)));
         }
         let face_origin = part::origins(&b.body, b.faces.iter().map(|&(entity, f)| (f, entity)));
-        let whole = b.kind == scx_step::SolidOrSheet::Solid && part::closed(&b.body);
+        let shut = part::closed(&b.body);
+        let closed = b.kind == scx_step::SolidOrSheet::Solid && shut;
         // A closed surface of ours is one still, neither a solid nor an open body.
-        let closed_surface = whole && self.closed_surface_models && own_closed_surface(&self.ex, item);
-        let closed = whole && !closed_surface;
+        let closed_surface = !closed && shut && self.closed_surface_models && own_closed_surface(&self.ex, item);
         // No solid could be made of the part: it is a sheet of the faces that could be, and this
         // is why.
         // The face whose refusal it is is named, as solidcore named it.
@@ -1447,12 +1462,11 @@ impl Reading {
             }
             // A declared surface is open by definition; the note is for a solid or a closed shell
             // whose faces do not close.
-            if !whole && refused.is_none() && !declared_open(&self.ex, item) {
+            if !closed && !closed_surface && refused.is_none() && !declared_open(&self.ex, item) {
                 self.note(IssueKind::OpenBody, Some(item), 0, format!("{label}: imported as an open body (the shell is not closed)"));
             }
         }
         let body = Body::of_scx(crate::scx::ScxBody::hold(b.body.clone()));
-        let body = if closed_surface { body.as_closed_surface().map_err(|e| e.to_string())? } else { body };
         // The faces the file had: those of a part kept as surfaces include the faces left out.
         let file_faces = b.faces.len() + b.surfaces.as_ref().map_or(0, |s| s.left_out.len());
         Ok(part::Part { body, closed, file_faces, face_origin, refused })

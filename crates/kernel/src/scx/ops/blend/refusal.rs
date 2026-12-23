@@ -191,6 +191,11 @@ fn sorted(what: &str, scale: bool, e: &InsertError) -> Refusal {
         InsertError::Fill { cause: scx_blend::FillError::Setback { why, .. }, .. } => {
             Refusal::Refused(format!("the {what}'s setback corner cannot be built: {} ({})", without_row_codes(&why.to_string()), why.name()))
         }
+        // A chamfer that would run on past its edge's end (as a round does) where the strip it
+        // leaves has nothing to lie on (PF7133): the part's shape there refuses it.
+        InsertError::StripLift { .. } => {
+            Refusal::Refused(format!("the {what} can't be carried on past the end of this edge ({shown}, {})", e.name()))
+        }
         InsertError::CornerPick { why, .. } => {
             Refusal::Refused(format!("the {what}'s corner style cannot be used: {} ({})", without_row_codes(&why.to_string()), why.code()))
         }
@@ -324,6 +329,18 @@ mod tests {
         for cause in [TraceError::RollOn { edge, boundary: edge, face }, TraceError::Procedural { face }] {
             assert!(matches!(sort("fillet", false, &traced(cause)), Refusal::Unported(_)), "{cause:?}");
         }
+    }
+
+    /// A chamfer that can't run on past its edge's end (PF7133) is a refusal of the part's shape in
+    /// the user's words, though scx files it as not built; its name stays in them for a report.
+    #[test]
+    fn a_chamfer_that_cannot_run_on_past_its_edge_is_a_refusal() {
+        let cube = crate::box_solid(solidcraft_values::Vec3::new(0.0, 0.0, 0.0), solidcraft_values::Vec3::new(1.0, 1.0, 1.0)).unwrap();
+        let face = cube.scx().unwrap().faces().next().unwrap().id();
+        let e = InsertError::StripLift { face, edge: an_edge() };
+        let Refusal::Refused(words) = sort("chamfer", false, &e) else { panic!("{:?}", sort("chamfer", false, &e)) };
+        assert!(words.starts_with("the chamfer can't be carried on past the end of this edge"), "{words}");
+        assert!(words.contains(e.name()) && !words.contains("unported"), "{words}");
     }
 
     /// A lone round that keeps a face's far edge and does not finish (PF3892) is a refusal of

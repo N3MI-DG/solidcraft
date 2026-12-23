@@ -109,12 +109,24 @@ pub fn write(body: &crate::Body) -> Result<Written, String> {
     let doc = Document::default();
     let mut plain = PlainCx::new();
     let mut cx = plain.cx(&doc);
-    let written = scx_cadir::write(held.brep(), &mut cx).map_err(|e| format!("scx's CADIR writer: {e}"))?;
+    let written = scx_cadir::write(held.brep(), &mut cx).map_err(|e| refused(&e))?;
     let faces = written.faces.iter().filter_map(|(f, id)| Some((held.ids().face_index(*f)?, id.clone()))).collect();
     // A sampled or deferred body is written as built; its model's description says so.
     let (model, provenance) = written.into_parts();
     crate::validation::note_export_provenance(provenance.lines());
     Ok(Written { model, faces })
+}
+
+/// scx's refusal to write a body in the neutral model, in the user's words where the body itself is
+/// the cause: a closed surface holds no material, and the model has no form for its faces (PF7473).
+fn refused(e: &scx_cadir::WriteError) -> String {
+    match e {
+        scx_cadir::WriteError::FaceLeftOut { .. } => {
+            "the body has a closed surface with no material inside, which this format can't hold: make it a solid with Stitch, or export STEP or IGES"
+                .into()
+        }
+        e => format!("scx's CADIR writer: {e}"),
+    }
 }
 
 /// `body` written as scx's neutral model in its JSON form ([`json::to_json`]), the model's faces

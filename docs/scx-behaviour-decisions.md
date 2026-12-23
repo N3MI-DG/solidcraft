@@ -1040,9 +1040,9 @@ Each entry says:
 
 ### 122. A loft of three or more sections to a point spaces its sections by their control points' distances, with or without guide rails
 - **Before (main, #34991):** the sections are placed by the distances between the means of their walls' starts, whatever their sizes. Off one cone or pyramid the walls can bulge outside the sections or dent between them, and a circle drawn in two halves gives another body than a whole one.
-- **Now:** scx spaces a loft's sections by the average distance between their control points. On one cone or pyramid both rules give it exactly. Elsewhere the volume differs, and it still depends on how a section is drawn, though less than in main: circles of radius 15 and 10 at z 0 and 20 on to a point at z 30 hold 12836.357 mm³ here drawn whole, in halves or in quarters, and 12932.350 in thirds or sixths; main gives 13001.331 whole and 13960.452 cut. A loft saved by main can therefore come out differently and keeps its saved body in front of it, as in 115. Open at scx (PF7220): some saved lofts may move again when it is settled.
+- **Now:** scx spaces a loft's sections by the average distance between their control points. On one cone or pyramid both rules give it exactly. Elsewhere the volume differs. scx's lofts are the same for circles drawn whole, in halves or in quarters, as measured. They are not the same for other splits: circles 15 and 10 to a point 30 up give 12836.357 whole and 12932.350 in thirds. Matching, spacing and the choice of skin each can depend on the drawing. Main gives 13001.331 whole and 13960.452 cut. A loft saved by main can therefore come out differently and keeps its saved body in front of it, as in 115.
 - **Guide rails** through every section to the point build too (scx `loft_rails_to_point` over all sections, PF6992). The point must be the first or last section, and only one: the app refuses the rest before the kernel, in main's words. A point not past the last section is refused in main's words.
-- **Why:** a loft has no one right wall between its sections, but the drawing's splits should be no part of its shape (scx docs/12, `loft-to-point-spaced-by-centres`); scx's rule is not there yet.
+- **Why:** a loft has no one right wall between its sections, but the drawing's splits should be no part of its shape (scx docs/12, `loft-to-point-spaced-by-centres`). scx's rule is not there yet; today's loft walls stay the default (Brett, scx D130).
 - **Decided:** scx coordinator, 2026-12-23 (PF6992, PF7185).
 - **Tests:** kernel `sweeps_tests::a_loft_to_a_point_places_its_rows_by_the_drawn_curves`, `a_loft_through_three_squares_closes_at_a_point`; engine `features_more_tests::a_loft_of_three_or_more_sections_closes_at_a_point` (rails). All as main's; none states a volume that follows the spacing.
 
@@ -1162,10 +1162,13 @@ Each entry says:
 ### 136. A closed surface is exported to STEP and IGES as a surface (scx PF7473)
 - **Before (the port):** a body whose faces close but hold no material was refused: "a closed surface body is not written yet".
 - **Now, as in main (#35269):** STEP gets a surface model of closed shells, IGES a closed shell that no solid holds. A STEP file we wrote opens with the surface again. The same model in another program's file is still read as the solid it encloses, since many programs write their solids so.
+- **Reading:** scx reads such a model as a solid unless it is asked for the surface (`ReadOptions::reading_closed_models`). We ask only where the file's preprocessor is SolidCraft and the saved import has `closed_surface_models`; an import saved before that keeps its solid.
+- **IGES, more than main:** a closed surface in an IGES file we wrote also opens as the surface. In main it comes back as a solid. Designs that already hold such an import keep the solid: the text they saved says so.
+- **Other formats:** those written from scx's neutral model have no form for a closed surface. The export stops and says to make it a solid with Stitch, or to use STEP or IGES.
 - **A face that belongs to no solid and no surface** stops the export and is named. No face is left out in silence.
 - **Decided:** main #35269 and scx, 2026-12-23 (PF7473).
-- **Tests:** main's: kernel `a_closed_surface_body_round_trips_through_step_and_writes_iges_closed_shell`, `a_closed_surface_is_written_and_read_back_as_a_surface`; io `a_closed_surface_revolve_exports_as_surface_in_step_and_iges_and_reimports_as_surface`.
-- **Status:** branch `catchup-bce254529d-g1242`; needs scx 2b90afc7e5; not compiled yet.
+- **Tests:** main's: kernel `a_closed_surface_body_round_trips_through_step_and_writes_iges_closed_shell`, `a_closed_surface_is_written_and_read_back_as_a_surface`; ours: kernel `a_closed_surface_comes_back_from_our_iges_as_a_surface_and_from_another_s_as_a_solid`; main's io `a_closed_surface_revolve_exports_as_surface_in_step_and_iges_and_reimports_as_surface`.
+- **Status:** branch `catchup-bce254529d`; needs scx bc3081b288; not compiled yet.
 
 ### 137. A draft or an offset that leaves a gap says what no longer meets (scx PF7212)
 - **Before (the port):** "the new surfaces do not meet the faces' neighbours where the edges and vertices can follow", with one face marked and no cause. An offset said only "the offsets change the body's topology".
@@ -1173,27 +1176,69 @@ Each entry says:
 - **Parting Draft** can now give main's advice for these refusals too (a smaller angle, Shrink or Enlarge), as it goes by the cause.
 - **Decided:** scx, 2026-12-23 (PF7212); words by the port.
 - **Tests:** kernel `modify_history_tests::a_gap_that_does_not_close_says_what_and_between_which_faces`; doc `each_kernel_cause_reads_as_its_method_s_advice` (main's).
-- **Status:** branch `catchup-bce254529d-g1242`; needs scx 2b90afc7e5; not compiled yet.
+- **Status:** branch `catchup-bce254529d`; needs scx bc3081b288; not compiled yet.
 
 ### 138. A round past a corner that is rounded smaller is the smaller ball rolled along (scx PF7558)
 - **In main:** the corner gets a patch that is no ball's and cuts too deep, by up to 0.13 mm where the walls turn 150 degrees.
 - **Now:** the larger rounds run on to where they meet, and the ball of the corner's own radius rolls along that line. A 40 x 20 x 20 block with its uprights rounded 2 and its top loop 5 has 15341.5573 mm3; main has 15341.1798.
 - **Saved designs** with such a corner build slightly differently now. As with any body that differs, the saved one is kept and the message says so.
 - **Decided:** scx, 2026-12-23 (PF7558).
-- **Tests:** scx's own; none here yet.
-- **Status:** needs scx 2b90afc7e5.
+- **Tests:** scx's own. Doc `a_propagated_chain_past_a_smaller_round_builds_its_tight_corner` still states main's volume, 7909.022098; by a separate integral the ball gives 7909.053555. It is changed once the run confirms it.
+- **Status:** needs scx bc3081b288.
 
 ### 139. Faces offset as a surface stay joined only along edges they shared (scx PF7474)
 - **Before (the port):** they were joined wherever they landed on each other, also where they had nothing in common.
 - **In main:** where one join of a set fails, every face is left apart.
 - **Now:** two faces stay joined along an edge they shared, where its two images still coincide. A smooth seam therefore stays joined, and faces that only land on each other stay apart.
 - **Decided:** scx, 2026-12-23 (PF7474).
-- **Tests:** scx's own; none here yet.
-- **Status:** needs scx 2b90afc7e5.
+- **Tests:** scx's own. Two of ours state the old answer (kernel `surface_offset`): the spiral sheet, whose smooth seams now stay, and the block's top and bottom moved onto each other, which main refuses to stitch.
+- **Status:** needs scx bc3081b288.
 
 ### 140. A circle in a loft starts at the angle of the circle before it, on a tilted plane too (scx PF7234)
 - **Before (the port):** it started at the point nearest the start of the section before. For a circle moved aside or tilted, that twisted the wall.
 - **Now:** it starts at the same angle, turned with its plane. Main does this for circles in parallel planes; on a tilted plane it takes the nearest knot.
 - **Decided:** scx, 2026-12-23 (PF7234).
 - **Tests:** scx's own; none here yet.
-- **Status:** needs scx 2b90afc7e5.
+- **Status:** needs scx bc3081b288.
+
+### 141. Parting Draft works, and says when something could not be settled (scx PF7213, PF5712)
+- **Before (the port):** Parting Draft was refused as not ported.
+- **Now:** it sorts the faces as in main. What a face is called differs from main in three ways, each closer to the part:
+  - **An overhang is found** also where the face is only partly over material. Main looks along one line and can miss it.
+  - **"Could not be settled"** is new: scx may be unable to tell whether a face hangs over material or a boss leans back. The face is then refused by name, never let through and never called an undercut. The user can keep it undrafted.
+  - **A face scx doesn't look at** for an overhang (a slanted plane, a cone, a ball, a spline) counts as nothing found, as in main. Its slope is judged all the same.
+- **Not the same as main:** a round read from an old file or a STEP file as a spline is not known to be a round. The rule for a boss's top round cut through its axis does not see it; the face is judged by its slope alone.
+- **Decided:** the port coordinator, 2026-12-23 (PF7213, PF5712).
+- **Tests:** doc `a_face_whose_catch_is_not_settled_is_refused_as_not_settled`; main's Parting Draft tests.
+- **Status:** branch `catchup-bce254529d`; needs scx bc3081b288; not compiled yet.
+
+### 142. A face kept undrafted must be shown to meet the drafted walls at an angle
+- **In main:** a kept face is refused only where it is known to run smoothly into a drafted wall. Pairs main cannot read, such as a curvature round or a ball beside a wall, count as clear, and the draft goes ahead.
+- **Now:** such pairs are checked along every edge they share. Smooth along one edge: refused as in main. At an angle along all of them: kept. Neither shown: refused by name, with main's advice (take the face out of Keep undrafted, or keep the walls beside it too).
+- **Unchanged:** two faces of one kind, such as two halves of one cylinder, are not asked about, as in main.
+- **Decided:** the port coordinator, 2026-12-23. When scx says itself which pairs it left open (PF7575), this check gets shorter.
+- **Tests:** doc `a_kept_face_not_proved_clear_of_a_drafted_wall_is_refused_as_that`.
+- **Status:** branch `catchup-bce254529d`; needs scx bc3081b288; not compiled yet.
+
+### 143. A chamfer runs on down past the end of its edge, as a round does (scx PF7133)
+- **In main:** the chamfer on a column's edge stops on a flat shelf at the column's foot, or is refused, where the column's side runs on below it.
+- **Now:** it goes on down with the side. On a 20 mm cube with its top edge rounded 9 and a 10 x 10 column on it, a chamfer of 5 takes 126.209940 mm3 off.
+- **New refusal:** "the chamfer can't be carried on past the end of this edge", where the strip it would leave has nothing to lie on.
+- **Saved designs** with such a chamfer build differently now. The saved body is kept and the message says so.
+- **Decided:** scx, 2026-12-23 (PF7133).
+- **Tests:** kernel `a_chamfer_that_cannot_run_on_past_its_edge_is_a_refusal`; the shape is tested at scx.
+- **Status:** branch `catchup-bce254529d`; needs scx bc3081b288; not compiled yet.
+
+### 144. A round is one face where only a seam crosses its neighbour (scx PF7072, PF7158)
+- **In main:** a round or chamfer round a hole or a boss is split where the wall beside it closes on itself, though nothing is there to see.
+- **Now:** it is one face. The shape and the volume stay the same; the body has fewer faces, and faces can have other names than in a design saved by main. Whether every pick saved on one of the pieces finds the whole face has not been tried yet.
+- **Decided:** scx, 2026-12-23 (PF7072, PF7158), from two reports by Brett.
+- **Tests:** scx's own; none here yet.
+- **Status:** needs scx bc3081b288.
+
+### 145. A corner of two equal rounds and a larger one beside spline faces is exact or refused (scx PF7379)
+- **Before (the port):** where the faces were splines that lie on planes, the corner was filled with another surface and nothing was said. One body lacked 18.532 mm3.
+- **Now:** the corner is the same exact ring as between planes. Where scx cannot read the faces as planes, the round is refused by name. Asking for a setback corner still fills it.
+- **Decided:** scx, 2026-12-23 (PF7379).
+- **Tests:** scx's own; none here yet.
+- **Status:** needs scx bc3081b288.
