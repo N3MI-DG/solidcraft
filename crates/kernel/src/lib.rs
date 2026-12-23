@@ -222,6 +222,7 @@ pub mod result_versions;
 /// Revolve-to-plane: the sweep angle's values, and its decision (unported).
 pub mod revolve_plane;
 pub mod route;
+pub mod same_solid;
 mod sampled_display;
 #[cfg(test)]
 mod seam_faces_tests;

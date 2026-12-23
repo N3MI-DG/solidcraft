@@ -88,6 +88,8 @@ crates/engine/src/cmd/frame_tests.rs::assert_box_tube_fit_as_on_main unknown mai
 crates/engine/src/cmd/motion_analysis_tests.rs::interference_is_deepest_where_the_parts_share_the_most_volume D91 the depth was a certified lower bound, at most the true 5 mm
 crates/engine/src/cmd/motion_collide_tests.rs::degenerate_and_non_finite_bodies_are_checked_or_named D92 a body in an overlapping pair whose depth is not resolved against the tolerance is named DepthUnresolved...
 crates/engine/src/cmd/motion_tests.rs::contact_check_decides_a_spline_shell_by_its_shared_volume unknown main asserts the shell holds a face solidcore keeps as an offset blend record (Surface::Blend with...
+crates/engine/src/cmd/open_saved_model.rs::reordered_faces_compare_equal D97 this also counted the old comparison's exact solves a point; that comparison is gone, the outcome stays
+crates/engine/src/cmd/sheet_convert_tests.rs::converted_plate_side_accepts_an_exact_face_sketch_attachment unknown the pin's convert listed the y = 0 side as face 4, the index the report's pick carried
 crates/engine/src/cmd/sheet_dxf_tests.rs::byte_regressions D42 these 54 outputs were pinned by length and SHA-256 as first recorded from upstream main (c0fb2cbce9) and...
 crates/engine/src/cmd/sketch_canvas.rs::a_canvas_on_a_piece_a_join_splits_off_follows_the_body_rename PF2957 the piece was split off by shrinking the cylinder to d = 40, where it touched the slab along a line alone...
 crates/engine/src/cmd/sketch_canvas.rs::a_canvas_on_a_split_off_piece_stays_on_it_through_a_body_rename D34 the piece split off kept its name (Plate (1)) and only the canvas on the renamed body changed
@@ -99,6 +101,7 @@ crates/engine/src/cmd/sketch_project_tests.rs::noisy_mount D42+PF4764 the scan i
 crates/engine/src/cmd/sketch_project_tests.rs::offset_curve_from_an_imported_ellipse_rim_lies_its_distance_away unknown main first checked, in solidcore's record, that the two ellipse rims are parameterised on their NURBS forms
 crates/engine/src/cmd/sketch_project_tests.rs::project_to_surface_lands_a_fitted_spline_across_a_sphere unknown main evaluates the piece through solidcore's record curve (record_curve, CurveEval::point)
 crates/engine/src/cmd/sketch_project_tests.rs::projected_curve_pieces_keep_no_joint_they_run_through_smoothly unknown a curve projected onto a sphere has no closed form, so both kernels fit it, and the fit's kind is not a...
+crates/engine/src/cmd/surface.rs::a_large_patch_saved_by_0_64_0_is_made_again_and_thickens D97 a vertex splits the trimmed edge: the same sheet, opened as rebuilt
 crates/engine/src/kernel_case_tests.rs::wall PF5383 the refused fillet was the two top edges of a 30 x 2 x 10 wall at R1.5, which rule B builds as the two...
 crates/engine/src/plugin/tests.rs::nested_plugin_edits_save_their_current_token_without_retagging_at_acceptance D10 a save here stamps the design with scx's route (owner ruling 2026-12-09
 crates/engine/src/schema/features_tests.rs::fillet_replies_match_its_output_schema D39 r 15 on the plate's edge builds under rule B, so it applies no reduced radius
@@ -141,12 +144,14 @@ crates/engine/tests/unit/cmd/sketch_knots_tests.rs::the_issue_spline_is_drawn_wi
 crates/engine/tests/unit/cmd/sweep_options_tests.rs::a_sweep_along_each_edge_of_a_coil_is_its_closed_form_or_refused unknown a pick inside the start section, off its rim, still takes the section
 crates/engine/tests/unit/cmd/sweep_options_tests.rs::a_sweep_round_a_circle_edge_begun_at_a_joint_of_its_pieces_builds unknown two cylinders and two flat rings, one shell
 crates/engine/tests/unit/cmd/vertex_chamfer_tests.rs::what_cannot_be_cut_is_refused_and_leaves_the_block unknown a distance as long as its edge (10, 20 + 20 on the 40 edge) now cuts to the far vertex
+crates/engine/tests/unit/delete_face_tests.rs::a_split_piece_deleted_by_0_64_0_opens_as_rebuilt D97 the split line runs elsewhere across a flat side: the same solid, opened as rebuilt
 crates/engine/tests/unit/naming_history_tests.rs::a_round_saved_on_a_whole_closed_edge_builds_again_where_a_seam_split_it PF4665 on scx the circle at r 30, z -5 is one whole edge (no seam vertex lands on it) carrying the saved whole...
 crates/engine/tests/unit/schema/file_locks_tests.rs::opening_a_design_clears_a_stale_lock_and_says_so D10 each design here is saved unstamped, and unstamped means built on solidcore (main's rule)
 crates/engine/tests/unit/schema/motion_analysis_tests.rs::motion_analysis_replies_with_its_schemas D91 a colliding pair also says whether its depth is an upper bound (depth_not_proved, null or the note)
 crates/engine/tests/unit/schema/save_tests.rs::cache_level_sets_how_hard_one_save_compresses_the_saved_model D10 a save here stamps the design with scx's route (owner ruling 2026-12-09
 crates/engine/tests/unit/schema/surface_midsurface_tests.rs::the_acceptance_stiffened_panel_pairs_its_drafted_walls_and_reports_its_lofts unknown the web bay under the lofted fairing is no longer a third, unchecked, decision
 crates/engine/tests/unit/split_face_tests.rs::a_canopy_split_by_a_closed_3d_spline_computes_each_polar_box_once unknown the test counted solidcore's polar boxes (a cache with no scx analogue, dropped) and pinned the pieces'...
+crates/engine/tests/unit/split_face_tests.rs::a_split_face_on_a_moved_part_saved_by_0_62_0_opens_as_rebuilt D97 the split line runs elsewhere across a flat top: the same solid, opened as rebuilt
 crates/exchange/tests/contract.rs::the_record_comes_when_asked_numbered_as_the_body D69 the record was scx's text record, read back as a body and compared corner by corner
 crates/exchange/tests/topology.rs::free_form_faces_are_nurbs_patches_their_mesh_lies_on unknown the two outlines are B-splines in the record
 crates/feature-drawing/src/round_axes_tests.rs::* unknown main built these bodies as solidcore records by hand

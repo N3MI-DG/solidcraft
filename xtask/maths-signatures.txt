@@ -46,7 +46,6 @@ crates/engine/src/cmd/markups.rs:vec signature of scx-surface/src/blend/section.
 crates/engine/src/cmd/measure_exact.rs:v3 signature of scx-surface/src/nurbs_hits.rs:v3
 crates/engine/src/cmd/motion_load_case.rs:PartFrame::point signature of scx-interchange/src/decode.rs:Frame::point
 crates/engine/src/cmd/motion_simulate.rs:arr signature of scx-surface/src/spine_skin.rs:arr
-crates/engine/src/cmd/open_saved_model.rs:dist signature of scx-nurbs/src/conic.rs:dist
 crates/engine/src/cmd/render/surface_bindings.rs:vec signature of scx-surface/src/blend/section.rs:vec
 crates/engine/src/cmd/sketch_canvas.rs:dist signature of scx-planar/src/boolean.rs:dist
 crates/engine/src/cmd/sketch_corner_freeform.rs:Side::at signature of scx-planar/src/boolean/conic.rs:Rq::at

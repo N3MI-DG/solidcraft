@@ -635,10 +635,18 @@ fn split_face_by_a_top_level_sketch_on_a_moved_and_turned_part() {
 
 /// `split-face-root-sketch-moved-part-0.62.0.sc` was saved by SolidCraft 0.62.0 from the design
 /// above, when the top was split away from the drawn line (1258 and 2342 mm²). Opened now, the
-/// rebuild beside the window says the plate came out differently and keeps it as saved; Undo
-/// shows it rebuilt, split where the line is drawn.
+/// rebuild beside the window is the same solid with its top split where the line is drawn: it is
+/// shown as rebuilt and nothing is said.
+///
+/// Test change: this said the plate came out differently and kept it as saved, Undo showing it
+/// rebuilt. The two differ only in where the split line runs across the flat top (1258 and 2342
+/// mm² against 1200 and 2400): a partition of a smooth wall, so the same solid (decision 97),
+/// opened as rebuilt; the test is renamed from
+/// `a_split_face_on_a_moved_part_saved_by_0_62_0_says_it_came_out_differently`. Both pieces are
+/// checked where they are shown: the plate's top is z = 20 in the part, cut along y = 20, so its
+/// pieces' centres are (30, 10, 20) (1200 mm²) and (30, 40, 20) (2400 mm²) placed by the part.
 #[test]
-fn a_split_face_on_a_moved_part_saved_by_0_62_0_says_it_came_out_differently() {
+fn a_split_face_on_a_moved_part_saved_by_0_62_0_opens_as_rebuilt() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/split-face-root-sketch-moved-part-0.62.0.sc");
     let mut opened = crate::session();
     // Opened in a window: the rebuild runs beside it and is taken by `settle_recheck`.
@@ -647,12 +655,25 @@ fn a_split_face_on_a_moved_part_saved_by_0_62_0_says_it_came_out_differently() {
     let a = body_faces(&mut opened, "Plate");
     assert!(!a.iter().any(|x| close(*x, 2400.0)), "shown as 0.62.0 saved it at first: {a:?}");
     let said = opened.settle_recheck(true).join(" ");
-    assert!(said.contains("Plate came out differently"), "{said}");
-    let a = body_faces(&mut opened, "Plate");
-    assert!(!a.iter().any(|x| close(*x, 2400.0)), "kept as saved: {a:?}");
-    run(&mut opened, "edit.undo", json!({}));
+    assert!(!said.contains("Plate came out differently") && !said.contains("could not be verified"), "{said}");
+    assert!(opened.undo.is_empty(), "nothing kept as saved, nothing to undo");
     let a = body_faces(&mut opened, "Plate");
     assert!(a.len() == 7 && close(a[5], 2400.0) && close(a[6], 3600.0), "{a:?}");
+    let part = opened.doc.components.iter().find(|c| c.name == "Part").map(|c| c.id).expect("the part");
+    let placed = opened.doc.component_transform(part);
+    let listed = run(&mut opened, "model.faces", json!({"body": "Plate"}));
+    let faces = listed["faces"].as_array().cloned().unwrap_or_default();
+    for (area, centre) in [(1200.0, [30.0, 10.0, 20.0]), (2400.0, [30.0, 40.0, 20.0])] {
+        let want = solidcraft_doc::apply_point(&placed, solidcraft_values::Vec3::new(centre[0], centre[1], centre[2]));
+        let found = faces.iter().any(|f| {
+            let c = |k: usize| f["centroid"][k].as_f64().unwrap_or(f64::NAN);
+            close(f["area"].as_f64().unwrap_or(f64::NAN), area)
+                && (c(0) - want.x).abs() < 1e-6
+                && (c(1) - want.y).abs() < 1e-6
+                && (c(2) - want.z).abs() < 1e-6
+        });
+        assert!(found, "a top piece of {area} mm² centred at {want:?}: {faces:?}");
+    }
 }
 
 /// The areas of body `b`'s faces, smallest first.

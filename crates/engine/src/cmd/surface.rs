@@ -9819,30 +9819,60 @@ mod tests {
 
     /// `large-patch-trimmed-0.64.0.sc` was saved by the SolidCraft 0.64.0 release CLI: the patch
     /// and the trim of the test above (#32867), the sheet's tolerance 0.014 then, where 0.64.0
-    /// refused the thicken ("not a closed solid"). Opened now, the patch is made again with its
-    /// working tolerance (the Make family's pending change): the rebuild says the sheet came out
-    /// differently and keeps it as saved. The sheet as saved thickens on scx (the pin refused it,
-    /// docs/12 saved-trimmed-patch-thicken-refused), and Undo shows the rebuilt sheet, which
-    /// thickens too; both slabs are the disc less its four caps, 2000 thick.
+    /// refused the thicken ("not a closed solid"). Kept as a base feature (a comparison that cannot
+    /// decide keeps it, as one here made to run out of work does), the sheet as 0.64.0 saved it
+    /// (nine edges) thickens on scx (the pin refused it, docs/12
+    /// saved-trimmed-patch-thicken-refused). The rebuild beside the window makes the patch again
+    /// with its working tolerance (the Make family's pending change): the saved sheet with a vertex
+    /// fewer on its trimmed edge, the same sheet, so it is shown as rebuilt with nothing said, and
+    /// it thickens too. Each slab is the disc of radius r = 10000.00002 about the square of half
+    /// side h = 10000 less its four caps, 2000 thick: its four flat sides are the caps' chords,
+    /// 2 sqrt(r² - h²) ≈ 1.265 mm wide, so 2000 x 1.265 mm² each (the volume alone would hardly
+    /// see them: all four caps are about 0.135 mm³ of it).
+    ///
+    /// Test change: this said the sheet came out differently, kept it as saved and thickened both
+    /// it and, after Undo, the rebuilt one to that slab. The two differ only by a vertex that splits
+    /// a trimmed edge (9 edges against 8): a partition, the same sheet (decision 97), opened as
+    /// rebuilt; the saved sheet is still thickened, kept by a script's open made undecided, and both
+    /// slabs' four flats are checked.
     #[test]
     fn a_large_patch_saved_by_0_64_0_is_made_again_and_thickens() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/large-patch-trimmed-0.64.0.sc");
-        let mut s = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
-        run(&mut s, "doc.open", json!({"path": path.to_string_lossy()}));
-        let said = s.settle_recheck(true).join(" ");
-        // 0.64.0's trim kept 9 edges of the sheet, the rebuilt one 8: kept as saved until Undo.
-        assert!(said.contains("A~sheet came out differently"), "{said}");
         let (h, r) = (10_000.0_f64, 10_000.000_02_f64);
         let want =
             2000.0 * (std::f64::consts::PI * r * r - 4.0 * (r * r * solidcraft_math::det::DetMath::det_acos(h / r) - h * (r * r - h * h).sqrt()));
-        run(&mut s, "surface.thicken", json!({"bodies": ["A~sheet"], "thickness": 2000, "body_name": "Saved"}));
-        let v = volume(&s, "Saved");
-        assert!((v - want).abs() < 1e-9 * want, "as saved: {v} against {want}");
-        run(&mut s, "edit.undo", json!({}));
-        run(&mut s, "edit.undo", json!({}));
+        let flat = 2000.0 * 2.0 * (r * r - h * h).sqrt();
+        let check = |s: &Session, name: &str| {
+            let v = volume(s, name);
+            assert!((v - want).abs() < 1e-9 * want, "{name}: {v} against {want}");
+            let st = s.world_state().unwrap();
+            let body = &st.body(name).unwrap().body;
+            let flats = (0..body.face_count()).filter_map(|i| body.face_area(i).ok().flatten()).filter(|a| (a - flat).abs() < 1e-6 * flat).count();
+            assert_eq!(flats, 4, "{name}: four flats of {flat} mm²");
+        };
+        let opened = || {
+            let mut s = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
+            run(&mut s, "doc.open", json!({"path": path.to_string_lossy()}));
+            s
+        };
+        // As 0.64.0 saved it: a script's open rebuilds first and compares on this thread, so the
+        // comparison is made to run out of work, and the open keeps the saved sheet (nine edges)
+        // as a base feature, as it keeps any body it cannot prove the same.
+        let mut saved = Session::default();
+        crate::cmd::open_saved_model::SHORT_OF_WORK.with(|n| n.borrow_mut().push("A~sheet".into()));
+        let reply = run(&mut saved, "doc.open", json!({"path": path.to_string_lossy()}));
+        assert!(reply["warnings"].to_string().contains("could not be verified"), "{reply}");
+        assert_eq!(saved.model.state().body("A~sheet").unwrap().body.edge_count(), 9, "0.64.0's trim kept nine edges");
+        run(&mut saved, "surface.thicken", json!({"bodies": ["A~sheet"], "thickness": 2000, "body_name": "Saved"}));
+        check(&saved, "Saved");
+        // As this version makes it again, taken beside the window.
+        let mut s = opened();
+        let said = s.settle_recheck(true).join(" ");
+        // 0.64.0's trim kept 9 edges of the sheet, the rebuilt one 8: the same sheet.
+        assert!(!said.contains("came out differently") && !said.contains("could not be verified"), "{said}");
+        assert_eq!(s.model.state().body("A~sheet").unwrap().body.edge_count(), 8, "{said}");
         run(&mut s, "surface.thicken", json!({"bodies": ["A~sheet"], "thickness": 2000, "body_name": "Slab"}));
-        let v = volume(&s, "Slab");
-        assert!((v - want).abs() < 1e-9 * want, "{v} against {want}, after: {said}");
+        check(&s, "Slab");
     }
 
     /// A rectangle patched, trimmed by a plane and thickened; a box's open top patched; a rim

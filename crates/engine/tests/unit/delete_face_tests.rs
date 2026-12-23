@@ -281,10 +281,16 @@ fn deleting_one_piece_of_a_split_face_leaves_the_neighbours_split_lines_where_th
 
 /// `delete-face-split-piece-0.64.0.sc` was saved by the SolidCraft 0.64.0 release CLI from the
 /// two-sides script above (#32212), when the heal slanted the +Y side's split line: its pieces
-/// 300 and 100 mm². Opened now, the rebuild says the block came out differently and keeps it as
-/// saved; Undo shows it rebuilt, the +Y pieces 200 mm² each.
+/// 300 and 100 mm². Opened now, the rebuild is the same solid with the +Y side split elsewhere: it
+/// is shown as rebuilt, the +Y pieces 200 mm² each, and nothing is said.
+///
+/// Test change: this said the block came out differently and kept it as saved, Undo showing it
+/// rebuilt. The two differ only in where the split line runs across the flat +Y side (pieces of
+/// 100 and 300 mm² against 200 and 200 on one plane): a partition of a smooth wall, so the same
+/// solid (decision 97), opened as rebuilt; the test is renamed from
+/// `a_split_piece_deleted_by_0_64_0_says_it_came_out_differently`.
 #[test]
-fn a_split_piece_deleted_by_0_64_0_says_it_came_out_differently() {
+fn a_split_piece_deleted_by_0_64_0_opens_as_rebuilt() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/delete-face-split-piece-0.64.0.sc");
     let mut opened = crate::session();
     opened.open_stale = Some(Box::new(|_| panic!("nothing view-only is shown")));
@@ -306,10 +312,8 @@ fn a_split_piece_deleted_by_0_64_0_says_it_came_out_differently() {
     let saved = y_pieces(&mut opened);
     assert!(near(&saved, [100.0, 300.0]), "shown as 0.64.0 saved it at first: {saved:?}");
     let said = opened.settle_recheck(true).join(" ");
-    assert!(said.contains("Block came out differently"), "{said}");
-    let kept = y_pieces(&mut opened);
-    assert!(near(&kept, [100.0, 300.0]), "kept as saved: {kept:?}");
-    run(&mut opened, "edit.undo", json!({}));
+    assert!(!said.contains("Block came out differently") && !said.contains("could not be verified"), "{said}");
+    assert!(opened.undo.is_empty(), "nothing kept as saved, nothing to undo");
     let rebuilt = y_pieces(&mut opened);
     assert!(near(&rebuilt, [200.0, 200.0]), "{rebuilt:?}");
 }
