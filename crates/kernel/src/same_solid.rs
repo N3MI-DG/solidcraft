@@ -64,7 +64,7 @@
 //! | | along an edge of theirs: within reach of it all along, the reach that of either edge's record | `curve_curve_gap`, once for each two whole edges ([`Run::near_whole`]) |
 //! | | inside a face of theirs | its image within reach all along, on one side of trims as measured ([`side_all_along`]) |
 //! | their union's rim ([`rim_not_through`], 2), a stretch at a time | off the part, its box or its image in uv | [`curve_box`], [`clear_of_part`]; its image within reach all along and off the part in uv ([`off_part`]) |
-//! | | along the face's rim: within reach of it all along, the insides on one side all along; no side is asked where the stretches left without one are no longer than the reach, all that lie together ([`Run::left_unsided`]) | `curve_curve_gap`, `Curve::tangent_cone` of both and the uses' senses ([`runs_one_way`]) |
+//! | | along the face's rim: within reach of it all along, the insides on one side all along; no side is asked where the stretches left without one are no longer than the least of their reaches, all that lie together ([`Run::left_unsided`]) | `curve_curve_gap`, `Curve::tangent_cone` of both and the uses' senses ([`runs_one_way`]) |
 //! | | outside the face, or inside another covering face | [`side_all_along`], [`lapped`] |
 //! | | along another edge of that rim: within reach of a stretch of it all along, the insides on opposite sides all along, so the union goes on across the two; a stretch without a side as above | `curve_curve_gap`, `Curve::tangent_cone` of both and the uses' senses ([`carried_on`], [`run_beside`]) |
 //! | **the trims of every face of both bodies** ([`trims_held`]) | each use's image within its record of its edge at the same parameter, over all of it; a collapsed edge's image within the records of use, edge and vertex of its point; the straight piece of uv from each use to the next within the records of the two ends it joins | `pcurve_edge_gap`, `Surface::box_over` |
@@ -324,8 +324,19 @@ struct Run<'s> {
     /// whole length ([`Run::near_whole`]).
     along: RefCell<BTreeMap<(bool, EdgeId), BTreeMap<EdgeId, Along>>>,
     /// Where stretches of the covering faces' rims were left without a proven side, on the face being proved
-    /// ([`Run::left_unsided`]): each connected lot's box, and its reach.
-    unsided: Vec<(Extent3d, Length)>,
+    /// ([`Run::left_unsided`]): by connected lots.
+    unsided: Vec<Lot>,
+}
+
+/// Stretches left without a proven side that lie together ([`Run::left_unsided`]).
+#[derive(Clone, Copy)]
+struct Lot {
+    /// The box that holds them.
+    space: Extent3d,
+    /// The widest of their reaches: what lies within it of the box is of the lot too.
+    widest: Length,
+    /// The least of their reaches: how long the lot may be.
+    least: Length,
 }
 
 /// What is known of one whole edge's distance from another: within `within` mm of it all along, proved, if
@@ -523,23 +534,31 @@ impl<'s> Run<'s> {
         known.filter(|(_, a)| a.within.is_some_and(|w| w <= reach.mm())).map(|(g, _)| *g).collect()
     }
 
-    /// Leave a stretch of a covering face's rim, in the box `space` and within `reach` of the rim it is on, without a proven
-    /// side: at a corner some stretch always is, however short. Only where it and all others left so that it lies
-    /// together with are no longer than the reach in all, by the box that holds them: of one edge, of edges that
-    /// follow each other, over a closed edge's start or in the next part of a cut face. Else `false`: a long run
-    /// whose side is not known never passes as many short ones.
-    fn left_unsided(&mut self, space: Extent3d, reach: Length) -> bool {
-        let (mut lot, mut widest) = (space, reach);
+    /// Leave a stretch of a covering face's rim without a proven side (`left`: its box, and the widest and the least reach
+    /// of the rims it is along): at a corner some stretch always is, however short. Only where it and all others
+    /// left so that it lies together with are no longer than the least reach of them all, by the box that holds
+    /// them: of one edge, of edges that follow each other, over a closed edge's start or in the next part of a
+    /// cut face. Else `false`: a long run whose side is not known never passes as many short ones.
+    ///
+    /// In whatever order they come the answer is one. Two lots are one where their boxes are within the wider of their
+    /// widest reaches. A stretch more only grows a lot's box and widest reach, so what was one lot stays one, and the
+    /// lots at the end are the same however they were joined; and it only lessens the least reach, so a lot
+    /// refused before the last stretch came is part of one refused after it.
+    fn left_unsided(&mut self, left: Lot) -> bool {
+        let mut lot = left;
         let mut rest = std::mem::take(&mut self.unsided);
         // The box grows with each lot it takes, and may then touch one passed before.
         loop {
             self.charge(u64::try_from(rest.len()).unwrap_or(u64::MAX));
             let before = rest.len();
-            rest.retain(|(b, r)| {
-                let apart = boxes_apart(&lot, b, r.mm().min(widest.mm()));
+            rest.retain(|other| {
+                let apart = boxes_apart(&lot.space, &other.space, wider(lot.widest, other.widest).mm());
                 if !apart {
-                    lot = lot.union(*b);
-                    widest = wider(widest, *r);
+                    lot = Lot {
+                        space: lot.space.union(other.space),
+                        widest: wider(lot.widest, other.widest),
+                        least: Length::from_mm(lot.least.mm().min(other.least.mm())),
+                    };
                 }
                 apart
             });
@@ -547,9 +566,9 @@ impl<'s> Run<'s> {
                 break;
             }
         }
-        rest.push((lot, widest));
+        rest.push(lot);
         self.unsided = rest;
-        lot.size().length() <= widest.mm()
+        lot.space.size().length() <= lot.least.mm()
     }
 
     /// The reach of a probe on an entity of `from` of accuracy `acc`: their coincidence, never
@@ -2273,7 +2292,7 @@ fn runs_one_way(
 /// (`pcurve_edge_gap`), or proved so inside another covering face's ([`lapped`]), or carried on
 /// across another edge of that rim ([`carried_on`]). What none of these proves is halved until it is a
 /// small share of the reach, and such pieces pass only while all that lie together are no longer than the
-/// reach ([`Run::left_unsided`]).
+/// least of their reaches ([`Run::left_unsided`]).
 fn rim_not_through(run: &mut Run<'_>, part: &Part<'_>, cover: &Cover, to: &Side<'_>, e: EdgeId, uses: i32) -> Result<(), Stopped> {
     let Some(edge) = to.brep.edge(e) else { return Err(not_proved("an edge of a face could not be read", None)) };
     let EdgeShape::Curve { curve, interval } = edge.shape() else { return Ok(()) };
@@ -2339,8 +2358,12 @@ fn rim_not_through(run: &mut Run<'_>, part: &Part<'_>, cover: &Cover, to: &Side<
             return Ok(true);
         }
         let (mut rim_there, mut other_side) = (false, false);
-        // The reach of a rim this stretch is all along but too short to have a side of.
-        let mut short: Option<Length> = None;
+        // The widest and the least reach of the rims this stretch is all along, its side of none of them proved. How
+        // short it must be to be left so, the least says: one rim's loose record is no leave for another's.
+        let mut beside_rims: Option<(Length, Length)> = None;
+        let with = |rims: Option<(Length, Length)>, near: Length| {
+            Some(rims.map_or((near, near), |(widest, least)| (wider(widest, near), Length::from_mm(least.mm().min(near.mm())))))
+        };
         for h in run.near(part.from, q, aperture, EntityKind::Edge)? {
             let Entity::Edge(f) = h.entity else { continue };
             let Some(&mine) = part.rim.get(&f) else { continue };
@@ -2367,9 +2390,7 @@ fn rim_not_through(run: &mut Run<'_>, part: &Part<'_>, cover: &Cover, to: &Side<
                 Alignment::Opposite => other_side |= long > 4.0,
                 Alignment::Neither => {}
             }
-            if long <= SHORT {
-                short = Some(short.map_or(near, |s| wider(s, near)));
-            }
+            beside_rims = with(beside_rims, near);
         }
         let (image, off) = placed(run)?;
         if off || part.whole && !rim_there && clear_of_part(run, part, &space, clear) {
@@ -2385,14 +2406,14 @@ fn rim_not_through(run: &mut Run<'_>, part: &Part<'_>, cover: &Cover, to: &Side<
         for lap in [lapped(run, cover, to, e, curve, over, reach)?, carried_on(run, cover, to, e, uses, curve, over, reach)?] {
             match lap {
                 Lap::Whole => return Ok(true),
-                Lap::Short => short = Some(short.map_or(reach, |s| wider(s, reach))),
+                Lap::Short => beside_rims = with(beside_rims, reach),
                 Lap::Middle => there = true,
                 Lap::No => {}
             }
         }
         // Nothing proves on which side so short a stretch lies.
-        if let Some(near) = short {
-            return if run.left_unsided(space, near) { Ok(true) } else { Err(not_proved(what, Some(arr(q)))) };
+        if let Some((widest, least)) = beside_rims.filter(|(_, least)| space.size().length() <= SHORT * least.mm()) {
+            return if run.left_unsided(Lot { space, widest, least }) { Ok(true) } else { Err(not_proved(what, Some(arr(q)))) };
         }
         run.charge(part.trims.saturating_mul(2));
         let through = !rim_there && image.as_ref().is_some_and(|i| part.face.contains_uv(i.point(t)) == Some(UvSide::Inside));
@@ -2618,7 +2639,7 @@ mod tests {
     use scx_surface::{Aim, Surface, curve_curve_gap, pcurve_edge_gap};
 
     use super::{
-        Cover, Finding, Lap, Part, PlaneMap, Run, Side, SolidMatch, add_uses, carried_on, certify, clear_of_part, compared, cover_of, covered,
+        Cover, Finding, Lap, Lot, Part, PlaneMap, Run, Side, SolidMatch, add_uses, carried_on, certify, clear_of_part, compared, cover_of, covered,
         holding, image_on, inside, near_all_along, one_record, rim_not_through, runs_one_way, side_all_along, sizes_apart, stretch_image,
         trim_off_part, turned_plane, twin_nets, witness, work_for,
     };
@@ -3752,18 +3773,36 @@ mod tests {
         }
     }
 
-    /// Stretches left without a side pass while all that lie together are no longer than the reach, in whatever order
-    /// they come, and those of two corners apart from each other are counted apart.
+    /// Stretches left without a side pass while all that lie together are no longer than the least of their reaches, and
+    /// the answer is the same in whatever order they come. A loose one lends its reach to no chain of finer ones
+    /// (review 1235U: eight of 0.2 in a row, the first of reach 2, the others of 1: 1.6 in all); it does join
+    /// lots that lie within its own reach. Those of two corners apart from each other are counted apart.
     #[test]
-    fn stretches_without_a_side_are_measured_together() {
-        let (spent, stop) = (Cell::new(0), scx_num::budget::Stop::new());
-        let mut run = Run::new(1 << 22, &spent, &stop, 1e-6);
-        let at = |x: f64| scx_num::extent3d::Extent3d::from_bounds(x, 0.0, 0.0, x + 0.2, 0.0, 0.0).unwrap();
-        let mut left = |x: f64| run.left_unsided(at(x), Length::from_mm(1.0));
-        assert!(left(0.0) && left(0.2) && left(0.6), "0.8 in all");
-        assert!(left(5.0), "another corner");
-        assert!(left(2.5), "and one between, more than the reach from both");
-        assert!(!left(1.0), "1.2 in all");
+    fn stretches_without_a_side_are_measured_together_in_any_order() {
+        // Whether all pass, each from `x` to `x + 0.2` with its reach, in this order.
+        let pass = |left: &[(f64, f64)]| {
+            let (spent, stop) = (Cell::new(0), scx_num::budget::Stop::new());
+            let mut run = Run::new(1 << 22, &spent, &stop, 1e-6);
+            left.iter().fold(true, |all, &(x, reach)| {
+                let space = scx_num::extent3d::Extent3d::from_bounds(x, 0.0, 0.0, x + 0.2, 0.0, 0.0).unwrap();
+                let reach = Length::from_mm(reach);
+                run.left_unsided(Lot { space, widest: reach, least: reach }) && all
+            })
+        };
+        let row = |n: u32, first: f64| (0..n).map(|i| (f64::from(i) * 0.2, if i == 0 { first } else { 1.0 })).collect::<Vec<_>>();
+        let turned = |mut left: Vec<(f64, f64)>| {
+            left.reverse();
+            left
+        };
+        assert!(!pass(&row(8, 2.0)) && !pass(&turned(row(8, 2.0))), "a loose one and seven finer, 1.6 in all");
+        assert!(!pass(&row(8, 1.0)) && !pass(&turned(row(8, 1.0))), "eight of one reach");
+        assert!(pass(&row(4, 2.0)) && pass(&turned(row(4, 2.0))), "0.8 in all");
+        // Three in every order: the middle one joins the other two, or does not.
+        let every = |[a, b, c]: [(f64, f64); 3]| [[a, b, c], [a, c, b], [b, a, c], [b, c, a], [c, a, b], [c, b, a]].map(|left| pass(&left));
+        assert_eq!(every([(0.0, 2.0), (1.1, 1.0), (2.6, 1.0)]), [false; 6], "joined by the loose one's reach, 2.8 in all");
+        assert_eq!(every([(0.0, 1.0), (0.4, 2.0), (0.7, 1.0)]), [true; 6], "joined, 0.9 in all");
+        assert_eq!(every([(0.0, 1.0), (0.4, 1.0), (0.9, 1.0)]), [false; 6], "joined, 1.1 in all");
+        assert_eq!(every([(0.0, 1.0), (1.3, 1.0), (2.6, 1.0)]), [true; 6], "three corners, each apart from the next");
     }
 
     /// Two edges on one circle run one way beside each other all round, wherever each begins and however its parameter
