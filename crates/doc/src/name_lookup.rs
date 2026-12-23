@@ -1894,10 +1894,15 @@ impl<'a> LookupEdges<'a> {
     /// periodic face's seam or a pole, which it does not measure, is never near); on a mesh body,
     /// of its polyline. Then a reference keeps it.
     fn near(&self, i: usize, near: Vec3) -> bool {
+        self.measured_near(i, near) == Some(true)
+    }
+
+    /// [`LookupEdges::near`], or `None` where the distance could not be measured.
+    fn measured_near(&self, i: usize, near: Vec3) -> Option<bool> {
         let reach = pick_reach(self.b);
         match &self.mesh_body {
-            Some(m) => m.edges.get(i).is_some_and(|e| e.windows(2).any(|w| near.dist_to_segment(w[0], w[1]) < reach)),
-            None => solidcraft_kernel::edge_distance(&self.b.body, i, near).ok().flatten().is_some_and(|d| d < reach),
+            Some(m) => Some(m.edges.get(i).is_some_and(|e| e.windows(2).any(|w| near.dist_to_segment(w[0], w[1]) < reach))),
+            None => solidcraft_kernel::edge_distance(&self.b.body, i, near).ok().map(|d| d.is_some_and(|d| d < reach)),
         }
     }
 
@@ -1911,6 +1916,12 @@ impl<'a> LookupEdges<'a> {
             None => solidcraft_kernel::edge_middle(&self.b.body, i).ok().flatten(),
         }
     }
+}
+
+/// Whether [`locate_edge`] takes the picked point `near` to lie on edge `i` of body `b`; `None`
+/// where that could not be measured.
+pub(crate) fn pick_on_edge(b: &ModelBody, i: usize, near: Vec3) -> Option<bool> {
+    LookupEdges::of(b).measured_near(i, near)
 }
 
 /// An imported mesh body's mesh, whose edges are the body's edges; `None` for a B-rep.

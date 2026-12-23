@@ -479,6 +479,7 @@ enum Witness {
     Unknown,
 }
 
+/// Whether `p` lies on `e`, which a former numbering gave the name to.
 fn witness(b: &ModelBody, e: Entity, p: Vec3) -> Witness {
     let on = match e {
         Entity::Edge(i) => match solidcraft_kernel::edge_closest_point(&b.body, i, p) {
@@ -491,6 +492,20 @@ fn witness(b: &ModelBody, e: Entity, p: Vec3) -> Witness {
         },
     };
     if on { Witness::On } else { Witness::Off }
+}
+
+/// Whether `p` lies on `e`, which only answers to a name whose number is lost: an edge, just where
+/// a lookup of that name takes the point to be on it. Any wider, and the name given to it here
+/// would find it from a point that the lookup of the saved one refuses.
+fn lost_witness(b: &ModelBody, e: Entity, p: Vec3) -> Witness {
+    match e {
+        Entity::Edge(i) => match crate::name_lookup::pick_on_edge(b, i, p) {
+            Some(true) => Witness::On,
+            Some(false) => Witness::Off,
+            None => Witness::Unknown,
+        },
+        Entity::Face(_) => witness(b, e, p),
+    }
 }
 
 /// What `name` comes to when it may mean each of `candidates`, by its name today and where the
@@ -626,7 +641,7 @@ fn find_again(states: &States<'_>, r: &Follow<'_>) -> Now {
             return Now::Kept;
         }
         let p = r.at.map(|p| (r.frame)(b, p));
-        let at = |e: Entity| p.map(|p| p.map_or(Witness::Unknown, |p| witness(b, e, p)));
+        let at = |e: Entity| p.map(|p| p.map_or(Witness::Unknown, |p| lost_witness(b, e, p)));
         let faces = crate::naming::names(b);
         if edge {
             let edges = BodyEdges::new(b);

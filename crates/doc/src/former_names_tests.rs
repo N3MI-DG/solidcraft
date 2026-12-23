@@ -459,6 +459,45 @@ fn the_one_edge_left_is_not_taken_for_one_cut_away() {
     assert_eq!(dimensioned(&open(&saved(&doc, By::Poles))), ["??F1:+y|F1:+z~2"]);
 }
 
+/// A point just as far from the one edge left as a pick reaches is not on it, for the lookup and
+/// for what follows the name alike: past its end, one representable step nearer is.
+#[test]
+fn a_point_at_the_reach_of_a_pick_leaves_a_lost_number_to_pick_again() {
+    const LOST: &str = "F1:+y|F1:+z~2";
+    let doc = design(vec![block(0.0, "40", "new_body")]);
+    let body = only_body(&doc);
+    let reach = crate::pick_reach(&body);
+    let left = crate::naming::edge_names(&body).iter().position(|n| n == "F1:+y|F1:+z").unwrap();
+    for (d, on) in [(reach.next_down(), true), (reach, false), (reach.next_up(), false)] {
+        let at = Vec3::new(-d, 10.0, 10.0);
+        assert_eq!(solidcraft_kernel::edge_distance(&body.body, left, at).unwrap(), Some(d));
+        assert_eq!(solidcraft_kernel::edge_closest_point(&body.body, left, at).unwrap().unwrap().dist(at), d);
+        assert_eq!(crate::name_lookup::locate_edge(&body, LOST, at).is_ok(), on, "the lookup before, {d} off");
+        let want = if on { "F1:+y|F1:+z" } else { "??F1:+y|F1:+z~2" };
+        let mut opened = open(&selecting(saved(&doc, By::Poles), &body.name, LOST, [at.x, at.y, at.z]));
+        for turn in ["opened", "saved and opened again"] {
+            assert_eq!(opened.named_selections[0].items[0]["point"][0].as_f64(), Some(at.x), "{turn}: the same point");
+            assert_eq!(selected(&opened), want, "{turn}, {d} off");
+            assert_eq!(crate::name_lookup::locate_edge(&body, selected(&opened), at).is_ok(), on, "{turn}, {d} off");
+            opened = open(&serde_json::from_str(&opened.to_json()).unwrap());
+        }
+    }
+}
+
+/// A round wall's own seam is never the edge a lost number was on, as for a lookup: that is
+/// measured, and does not leave the name waiting. A point that cannot be measured does.
+#[test]
+fn a_seam_is_not_what_a_lost_number_was_on() {
+    let body = only_body(&design(vec![ball(), side_cut()]));
+    let north = Vec3::new(NORTH[0], NORTH[1], NORTH[2]);
+    let edges = 0..body.body.edge_count();
+    let seams: Vec<usize> = edges.filter(|&i| witness(&body, Entity::Edge(i), north) == Witness::On).collect();
+    assert_eq!(seams.len(), 1);
+    let seam = Entity::Edge(seams[0]);
+    assert_eq!(lost_witness(&body, seam, north), Witness::Off);
+    assert_eq!(lost_witness(&body, seam, Vec3::new(f64::NAN, 0.0, 0.0)), Witness::Unknown);
+}
+
 /// An edge whose other face is gone is found by its point alone. A body the point could not be
 /// taken into may hold it all the same, also where another body does.
 #[test]
