@@ -424,9 +424,13 @@ pub(crate) fn refusal(r: &LoftRefusal, count: usize, reversed: bool) -> KernelEr
             "the loft would turn inside out between its sections, so its wall would cross itself: move or turn a section, or add one between them"
                 .into()
         }
+        // scx PF7471: a flat wall whose two sides change places. Any other crossing is of two walls,
+        // which need not share an edge.
+        LoftRefusal::WallsCross { how: scx_make::loft::Crossed::Width, .. } => {
+            "a flat wall of the loft would turn over between its sections: turn or move a section, or add one between them".into()
+        }
         LoftRefusal::WallsCross { .. } => {
-            "two neighbouring walls of the loft would cross beside the edge they share: turn or move a section, or add a guide rail or a connector"
-                .into()
+            "two walls of the loft would cross between its sections: turn or move a section, or add a guide rail or a connector".into()
         }
         r => scx_make::loft::LoftError::Refused(r).to_string(),
     };

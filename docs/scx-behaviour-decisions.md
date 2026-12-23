@@ -1121,7 +1121,7 @@ Each entry says:
 
 ### 131. A loft whose wall would pass through itself is refused by name (scx PF6872)
 - **Before (the port):** some were built with a wall that crosses itself.
-- **Now:** refused, with the reason in the app's words: it would thin to nothing between its sections, turn inside out, or two neighbouring walls would cross beside the edge they share.
+- **Now:** refused, with the reason in the app's words: it would thin to nothing between its sections, turn inside out, two of its walls would cross between its sections, or a flat wall would turn over between them (PF7471: also walls that share no edge).
 - **To a point far to one side**, where the wall spaced by its lengths would come back through itself, scx spaces the sections by their planes' heights instead. Every other loft is spaced as in 122.
 - **Decided:** scx, 2026-12-23 (PF6872).
 - **Tests:** scx's own; none here yet.
