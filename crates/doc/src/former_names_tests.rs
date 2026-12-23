@@ -351,6 +351,8 @@ fn renumbered_walls_do_not_turn_the_frame_between_them_around() {
         assert_eq!((v["a"]["face"].as_str(), last(&v)), (Some(first), 9.0));
         assert_eq!(v["b"].get("last").is_some(), turned);
         assert!(v["a"].get("last").is_none());
+        // What opening the design warns an older build does not know.
+        assert_eq!(kept_walls(&v), usize::from(turned));
     }
     // What the mark does to the frame a joint gets.
     let doc = design(vec![json!({"type": "box", "corner": [0.0, 0.0, 0.0], "length": "9", "width": "4", "height": "4", "operation": "new_body"})]);
@@ -391,7 +393,257 @@ fn a_name_is_never_decided_by_a_point_that_could_not_be_measured() {
     assert_eq!(one("n~1", None, false), Now::Named("n~1".into()));
     assert_eq!(one("n~1", None, true), Now::Wait);
     assert_eq!(one("n~1", Some(On), true), Now::Named("n~1".into()));
-    assert_eq!(one("n~2", None, true), Now::Kept);
+    assert_eq!(one("n~2", Some(On), true), Now::Kept);
+    // Spelled the same it may be another piece's number by now.
+    assert_eq!(one("n~2", None, true), Now::Wait);
+}
+
+/// The same for a name whose number is gone, which only the pieces of its faces answer to.
+#[test]
+fn a_lost_number_is_recovered_only_by_what_was_measured() {
+    use Witness::{Off, On, Unknown};
+    let of = |like: &[(&str, bool, Option<Witness>)], failing| {
+        recover("n~5", &like.iter().map(|&(now, whole, at)| Like { now: now.into(), whole, at }).collect::<Vec<_>>(), failing)
+    };
+    let pieces = |a, b| [("n~1", false, a), ("n~2", false, b)];
+    let first = || Now::Named("n~1".into());
+    assert_eq!(of(&pieces(Some(On), Some(Off)), false), first());
+    assert_eq!(of(&pieces(Some(On), Some(Off)), true), first());
+    assert_eq!(of(&pieces(Some(On), Some(Unknown)), false), Now::Wait);
+    assert_eq!(of(&pieces(Some(Off), Some(Unknown)), false), Now::Wait);
+    // A point on neither, or on both, tells nothing by being there.
+    for at in [Some(Off), Some(On), None] {
+        assert_eq!(of(&pieces(at, at), false), Now::PickAgain, "{at:?}");
+    }
+    assert_eq!(of(&pieces(None, None), true), Now::Wait);
+    for at in [None, Some(Off), Some(Unknown)] {
+        assert_eq!(of(&[("n~1", true, at)], false), first(), "{at:?}");
+        assert_eq!(of(&[("n~1", true, at)], true), Now::Wait, "{at:?}");
+        assert_ne!(of(&[("n~5", true, at)], false), Now::Kept, "another thing has the number: {at:?}");
+    }
+    assert_eq!(of(&[("n~5", true, Some(On))], false), Now::Kept);
+    assert_eq!((of(&[], false), of(&[], true)), (Now::PickAgain, Now::Wait));
+}
+
+/// A box a cut leaves in two bodies, both with a piece of its top: a pick on one piece finds it
+/// again, unless the other could not be measured.
+#[test]
+fn a_piece_that_could_not_be_measured_leaves_the_name_waiting() {
+    let block =
+        |x: f64, l: &str, op: &str| json!({"type": "box", "corner": [x, 0.0, 0.0], "length": l, "width": "10", "height": "10", "operation": op});
+    let doc = design(vec![block(0.0, "100", "new_body"), block(40.0, "20", "cut")]);
+    let mut model = Model::new();
+    model.evaluate(&doc);
+    let state = model.state();
+    assert_eq!(state.bodies.len(), 2);
+    let on = |b: &ModelBody, p: Vec3| (0..b.body.face_count()).any(|f| b.body.point_lies_on_face(f, p, 1e-6).unwrap().is_some());
+    for (name, at) in [("F1:+z#9", Vec3::new(20.0, 5.0, 10.0)), ("F1:+y|F1:+z~9", Vec3::new(20.0, 10.0, 10.0))] {
+        let come_to = |measured: bool| {
+            let states = States { own: &state, others: &Vec::new, before: &|_| None, failing: &|_, _| false };
+            let frame = |b: &ModelBody, p: Vec3| (measured || on(b, p)).then_some(p);
+            find_again(&states, &Follow { owner: &|_| true, name, at: Some(at), frame: &frame, own_rules: false })
+        };
+        assert!(matches!(come_to(true), Now::Named(_)), "{name}: {:?}", come_to(true));
+        assert_eq!(come_to(false), Now::Wait, "{name}");
+    }
+}
+
+/// What a failing feature cannot have changed keeps its names; what it can waits, also where the
+/// number is spelled as today's.
+#[test]
+fn a_failing_feature_holds_back_only_the_bodies_it_may_change() {
+    let mut doc = design(vec![ball(), side_cut()]);
+    let far = json!({"type": "box", "corner": [500.0, 0.0, 0.0], "length": "5", "width": "5", "height": "5", "operation": "new_body"});
+    doc.add_feature(kind(far), None).unwrap();
+    let bodies: Vec<String> = {
+        let mut model = Model::new();
+        model.evaluate(&doc);
+        model.state().bodies.iter().map(|b| b.name.clone()).collect()
+    };
+    for (body, want) in [(&bodies[1], "F1:side~2"), (&bodies[0], "?????F1:side~3")] {
+        let mut doc = doc.clone();
+        doc.add_feature(kind(json!({"type": "shell", "body": body, "faces": [], "thickness": "no_such_parameter"})), None).unwrap();
+        round(&mut doc, "F1:side~3", NOWHERE);
+        let opened = open(&saved(&doc, By::Poles));
+        assert_eq!(last_name(&opened), want, "a shell of {body} fails");
+    }
+}
+
+/// `file` with a selection kept of the edge `name` of `body`, which the first feature made,
+/// picked at `at`.
+fn selecting(mut file: Value, body: &str, name: &str, at: [f64; 3]) -> Value {
+    let item = json!({"type": "edge", "body": body, "index": 0, "point": at, "name": name, "made_by": 1});
+    file["named_selections"] = json!([{"name": "F1:side~2", "items": [item]}]);
+    file
+}
+
+fn selected(doc: &Document) -> &str {
+    assert_eq!(doc.named_selections[0].name, "F1:side~2", "a label");
+    doc.named_selections[0].items[0]["name"].as_str().unwrap()
+}
+
+fn only_body(doc: &Document) -> ModelBody {
+    let mut model = Model::new();
+    model.evaluate(doc);
+    model.state().bodies[0].clone()
+}
+
+/// A saved selection is the only numbered reference of a design: it is followed as any other.
+#[test]
+fn a_named_selection_follows_its_edge() {
+    let doc = design(vec![ball(), side_cut()]);
+    let body = only_body(&doc).name;
+    for (at, want) in [(SOUTH, "F1:side~1"), (NORTH, "F1:side~2"), (NOWHERE, "??F1:side~2")] {
+        let opened = open(&selecting(saved(&doc, By::Poles), &body, "F1:side~2", at));
+        let again = open(&serde_json::from_str(&opened.to_json()).unwrap());
+        assert_eq!((selected(&opened), selected(&again)), (want, want));
+        assert_eq!(opened.load_warnings.iter().any(|w| w.contains("named selection")), want.starts_with('?'), "{:?}", opened.load_warnings);
+    }
+    // One of a body gone since is another body's name by now, and says nothing.
+    let mut gone = selecting(saved(&doc, By::Poles), &body, "F1:side~2", SOUTH);
+    gone["named_selections"][0]["items"][0]["gone"] = json!(true);
+    assert_eq!(selected(&open(&gone)), "F1:side~2");
+}
+
+/// A saved selection says its body and its point as the assembled design has them.
+#[test]
+fn a_named_selection_is_read_in_the_assembled_design() {
+    let mut doc = design(vec![ball(), side_cut()]);
+    let part = doc.add_component(Some("part"), 0).unwrap();
+    doc.features.iter_mut().for_each(|f| f.component = part);
+    // Turned half round about x, so that south is up, and set aside.
+    for x in [300.0, 600.0] {
+        doc.add_occurrence(part, 0, [[1.0, 0.0, 0.0, 0.0], [0.0, -1.0, 0.0, 0.0], [0.0, 0.0, -1.0, 0.0], [x, 0.0, 0.0, 1.0]]).unwrap();
+    }
+    let mut model = Model::new();
+    model.evaluate(&doc);
+    let frames = doc.body_frames(&model.state());
+    assert!(frames.len() >= 2);
+    for (name, _, _, m) in frames {
+        for (at, want) in [(SOUTH, "F1:side~1"), (NORTH, "F1:side~2")] {
+            let world = crate::apply_point(&m, Vec3::new(at[0], at[1], at[2]));
+            let opened = open(&selecting(saved(&doc, By::Poles), &name, "F1:side~2", [world.x, world.y, world.z]));
+            assert_eq!(selected(&opened), want, "{name}");
+        }
+    }
+}
+
+/// A reference in a list of the design's waits there, and is found in a later pass.
+#[test]
+fn a_waiting_name_in_a_list_is_looked_for_again() {
+    let doc = design(vec![ball(), side_cut()]);
+    let mut file = selecting(saved(&doc, By::Poles), &only_body(&doc).name, "F1:side~3", NOWHERE);
+    let width = file["features"][1]["width"].clone();
+    file["features"][1]["width"] = json!("no_such_parameter");
+    let opened = open(&file);
+    assert_eq!(selected(&opened), "?????F1:side~3");
+    let mut file: Value = serde_json::from_str(&opened.to_json()).unwrap();
+    file["features"][1]["width"] = width;
+    let back = open(&file);
+    assert_eq!(selected(&back), "F1:side~2");
+    assert!(back.load_warnings.is_empty(), "{:?}", back.load_warnings);
+}
+
+/// A weld on the old number is built on the edge it was picked on: following its parts goes by
+/// the name and saves the point it finds, so a name left behind moved the weld for good.
+#[test]
+fn a_weld_stays_on_its_edge() {
+    use crate::weld::{WeldPick, WeldRecord, WeldSettings};
+    let mut doc = design(vec![ball(), side_cut()]);
+    let body = only_body(&doc);
+    for (at, want) in [(SOUTH, "F1:side~1"), (NORTH, "F1:side~2"), (NOWHERE, "??F1:side~2")] {
+        let pick: WeldPick = serde_json::from_value(json!({"edge": at, "body": body.name, "index": 0, "name": "F1:side~2"})).unwrap();
+        let settings = WeldSettings { picks: [("line".to_string(), vec![pick])].into(), ..WeldSettings::default() };
+        let record = WeldRecord {
+            id: 900,
+            number: 1,
+            label: Some("F1:side~2".into()),
+            settings,
+            symbol: None,
+            symbol_place: None,
+            suppressed: false,
+            symbol_deleted: false,
+        };
+        doc.welds = vec![record];
+        let opened = open(&saved(&doc, By::Poles));
+        let again = open(&serde_json::from_str(&opened.to_json()).unwrap());
+        for doc in [&opened, &again] {
+            let weld = &doc.welds[0];
+            assert_eq!((weld.settings.picks["line"][0].name.as_deref(), weld.label.as_deref()), (Some(want), Some("F1:side~2")));
+            match crate::weld_follow::follow_picks(&weld.settings, &[&body]) {
+                Ok(now) => assert_eq!(now.picks["line"][0].edge.unwrap()[2] > 0.0, at == NORTH, "{want}"),
+                Err(_) => assert_eq!(at, NOWHERE),
+            }
+        }
+    }
+}
+
+/// A canvas on a face whose number is gone is on the face its pick is on.
+#[test]
+fn a_canvas_follows_the_face_it_is_on() {
+    let doc = design(vec![ball(), side_cut()]);
+    let plane = json!({"origin": [20.0, 0.0, 0.0], "x_dir": [0.0, 1.0, 0.0], "y_dir": [0.0, 0.0, 1.0]});
+    for (on, want) in [([20.0, 0.0, 0.0], "F2:-x"), ([20.0, 9.0, 200.0], "??F2:-x#2")] {
+        let mut file = saved(&doc, By::Poles);
+        file["canvases"] = json!([{"id": 900, "name": "F1:side~2", "format": "png", "pixels": [1, 1], "center": [0.0, 0.0], "width": 10.0,
+            "plane": {"type": "face", "plane": plane, "at": on, "name": "F2:-x#2"}}]);
+        let opened = open(&file);
+        let crate::PlaneRef::Face { name, .. } = &opened.canvases[0].plane else { panic!("{:?}", opened.canvases[0].plane) };
+        assert_eq!((name.as_deref(), opened.canvases[0].name.as_str()), (Some(want), "F1:side~2"));
+    }
+}
+
+/// Every list beside the timeline that holds references is walked, each name with the body and
+/// the point its record says, in the coordinates it says them in; labels and what other tools
+/// keep are not references.
+#[test]
+fn the_lists_of_a_design_are_walked_by_what_their_records_say() {
+    let p = [1.0, 2.0, 3.0];
+    let sections = json!({
+        "welds": [{"number": 1, "label": "L~1", "settings": {"face": "L~2", "picks": {"point": [
+            {"face": p, "body": "A", "index": 0, "name": "weld#1", "from_edges": {"edges": ["from~1", "from~2"], "inward": [1.0, 2.0]}}]}}}],
+        "appearances": {"bodies": {"L~3": {"name": "L~3"}}, "faces": [{"body": "A", "point": p, "look": {"name": "L~4"}, "name": "look#1"}]},
+        "links": {"5": {"path": "L~5", "importer": {"options": {"edge": "L~6"}}, "inherited": [
+            {"material": "", "faces": [{"body": "A", "point": p, "look": {"name": "L~4"}, "name": "linked#1"}]}]}},
+        "print_faces": {"A": {"body": "A", "origin_feature": 1, "name": "print#1", "point": p}},
+        "bend_notes": [{"id": 7, "at": p, "face": {"body": "A", "origin_feature": 1, "name": "bend#1"}}],
+        "canvases": [{"name": "L~7", "plane": {"type": "face", "at": [9.0, 9.0, 9.0], "name": "canvas#1", "anchor": {"path": [4], "author_path": [],
+            "target": {"body": "A", "origin_feature": 1, "name": "target#1", "point": p}}}}],
+        "assembly": {"joints": [{"name": "L~8", "cam": {"profile": {"type": "edges", "occurrence": 4, "picks": [p], "names": ["cam~1"]}}}]},
+        "metadata": {"tool": {"type": "edge", "at": p, "name": "L~9", "edge": "L~9"}},
+        "plugin_data_omissions": [{"type": "edge", "at": p, "name": "L~10"}],
+    });
+    let mut seen: Vec<(String, Option<String>, bool, Frame, Option<u64>)> = Vec::new();
+    for (key, section) in sections.as_object().unwrap() {
+        if !beside_timeline(key) {
+            continue;
+        }
+        visit_section(&mut section.clone(), key, &mut |_, s| {
+            assert!(s.at.is_none_or(|at| at == Vec3::new(1.0, 2.0, 3.0)), "{}: {:?}", s.name, s.at);
+            seen.push((s.name.clone(), s.body.map(str::to_string), s.at.is_some(), s.frame, s.part));
+        });
+    }
+    seen.sort_by(|a, b| a.0.cmp(&b.0));
+    let on = |name: &str, at: bool, frame: Frame| (name.to_string(), Some("A".to_string()), at, frame, None);
+    let want = vec![
+        on("bend#1", false, Frame::Component),
+        ("cam~1".into(), None, true, Frame::Component, Some(4)),
+        on("canvas#1", true, Frame::Body),
+        on("from~1", false, Frame::World),
+        on("from~2", false, Frame::World),
+        on("linked#1", true, Frame::Body),
+        on("look#1", true, Frame::Body),
+        on("print#1", true, Frame::Body),
+        on("target#1", true, Frame::Body),
+        on("weld#1", true, Frame::World),
+    ];
+    assert_eq!(seen, want);
+    // An edge of a Form's wire support is on the support's body, which the edge does not say.
+    let mut wire =
+        json!({"type": "form", "definition": {"pipe": {"source": {"kind": "wire", "body": "A", "edges": [{"name": "wire~1", "pick": p}]}}}});
+    let mut wired = Vec::new();
+    visit_feature(&mut wire, &[], &mut |s| wired.push((s.name.clone(), s.body.map(str::to_string), s.at.is_some())));
+    assert_eq!(wired, [("wire~1".to_string(), Some("A".to_string()), true)]);
 }
 
 /// A reference after a feature that fails is not read by the numbers of the body that feature
@@ -427,7 +679,8 @@ fn a_name_no_numbering_has_is_found_by_its_faces_and_point_or_picked_again() {
     let rim = [20.0, 45.825_756_949_558_4, 0.0];
     for (name, at, want) in [
         ("F1:side|F2:-x~5", rim, "F1:side|F2:-x~2"),
-        ("F1:side|F2:-x~5", NOWHERE, "F1:side|F2:-x~5"),
+        // A point on no piece tells none from the others by being there.
+        ("F1:side|F2:-x~5", NOWHERE, "??F1:side|F2:-x~5"),
         // A lookup finds no edge of one face by its point.
         ("F1:side~7", NORTH, "??F1:side~7"),
         ("F2:+y|F2:-x~2", NOWHERE, "??F2:+y|F2:-x~2"),

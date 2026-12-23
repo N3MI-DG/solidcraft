@@ -379,3 +379,30 @@ fn a_drawing_item_is_saved_only_when_its_object_is_in_the_open_drawing() {
     assert!(updated.is_err(), "updated to an object the drawing has not got: {updated:?}");
     assert_eq!(s.doc.named_selections.len(), 1);
 }
+
+/// A selection of one piece of a ball's seam, saved by a build that numbered the ball's poles as
+/// edges and so called the southern piece what is the northern one's name today, selects the
+/// piece it was made of: as the design opens, and saved and opened again.
+#[test]
+fn a_selection_saved_while_poles_were_edges_selects_the_same_edge() {
+    let mut s = crate::session();
+    run(&mut s, "solid.sphere", json!({"radius": 50, "center": [0, 0, 0]}));
+    run(&mut s, "solid.box", json!({"length": 50, "width": 200, "height": 200, "corner": [20, -100, -100], "operation": "cut"}));
+    let body = s.world_state().unwrap().bodies[0].name.clone();
+    for z in [-48.989_794_855_663_56_f64, 48.989_794_855_663_56] {
+        let mut s = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+        run(&mut s, "named_selection.save", json!({"name": "seam", "items": [{"type": "edge", "body": body, "point": [10.0, 0.0, z]}]}));
+        let mut file: Value = serde_json::from_str(&s.doc.to_json()).unwrap();
+        file["named_selections"][0]["items"][0]["name"] = json!("F1:side~2");
+        file["kernel"] = json!({"route": {"*": "scx"}});
+        file["format_pending"].as_array_mut().unwrap().retain(|n| n != "pole-edge-numbers");
+        for opened in ["opened", "saved and opened again"] {
+            let mut s = Session::new(solidcraft_doc::Document::from_json(&file.to_string()).unwrap());
+            let applied = run(&mut s, "named_selection.apply", json!({"selection": "seam"}));
+            assert_eq!((applied["selected"].as_u64(), applied["skipped"].as_u64()), (Some(1), Some(0)));
+            let at = serde_json::to_value(&s.selection[0]).unwrap()["point"][2].as_f64().unwrap();
+            assert!(at * z > 0.0, "{opened}: picked at {z}, selects an edge at {at}");
+            file = serde_json::from_str(&s.doc.to_json()).unwrap();
+        }
+    }
+}

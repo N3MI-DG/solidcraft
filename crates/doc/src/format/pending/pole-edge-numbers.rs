@@ -9,8 +9,10 @@
 //! again each time the design opens. A between-faces joint origin whose walls change their order
 //! by name saves which one gives its z (`last`), so the joint does not turn around. A design saved
 //! on solidcore never counted poles and is left as it is. The last release warns about the newer
-//! format number and opens the design, its names as this build saved them; it does not know
-//! `last`, and turns such a joint origin around.
+//! format number and opens the design, its names as this build saved them. It does not know
+//! `last`: it turns such a joint origin around, and a save there drops the mark, so the joint
+//! stays turned when this build opens the design again. A design that gets the mark says so as it
+//! opens.
 use crate::naming::Numbering;
 use serde_json::Value;
 

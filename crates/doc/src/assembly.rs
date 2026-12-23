@@ -1452,18 +1452,23 @@ impl Document {
 
     /// Body frames with explicit definition names; callers must not infer them from labels.
     pub fn body_frames_with_source(&self, st: &crate::ModelState) -> Vec<(String, String, u64, Vec<u64>, Mat)> {
+        let placed = self.placed_bodies(st).into_iter();
+        placed.filter_map(|(name, i, comp, path, w)| Some((name, st.bodies.get(i)?.definition_name().to_string(), comp, path, w))).collect()
+    }
+
+    /// Every placement of each body of `st`: its name in the assembled design, its place in `st`,
+    /// its component, the occurrences it is placed through, and its frame.
+    pub(crate) fn placed_bodies(&self, st: &crate::ModelState) -> Vec<(String, usize, u64, Vec<u64>, Mat)> {
         let mut out = Vec::new();
         let owners = self.model_body_components(st);
         let names = WorldNames::new(self, st);
         let mut by_component: std::collections::HashMap<u64, Vec<_>> = std::collections::HashMap::new();
-        for (b, owner) in st.bodies.iter().zip(&owners) {
+        for (b, owner) in st.bodies.iter().enumerate().zip(&owners) {
             by_component.entry(*owner).or_default().push(b);
         }
         for (comp, path, m) in self.placements() {
-            for b in by_component.get(&comp).into_iter().flatten().copied() {
-                let name = names.name(&b.name, comp, &path);
-                let w = self.placed_body_frame(b, &m);
-                out.push((name, b.definition_name().to_string(), comp, path.clone(), w));
+            for (i, b) in by_component.get(&comp).into_iter().flatten().copied() {
+                out.push((names.name(&b.name, comp, &path), i, comp, path.clone(), self.placed_body_frame(b, &m)));
             }
         }
         out
