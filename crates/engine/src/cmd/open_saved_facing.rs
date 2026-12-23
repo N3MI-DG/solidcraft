@@ -37,6 +37,49 @@ pub(super) fn facing_difference(saved: &ModelBody, rebuilt: &ModelBody) -> Optio
     }
 }
 
+/// How many sheets of the rebuilt body face the other way than those of `saved` in the same places.
+/// As in [`facing_difference`], a saved face that is several now is asked from their side too.
+fn turned_sheets(saved: &ModelBody, rebuilt: &ModelBody) -> usize {
+    match solidcraft_kernel::faces_turned_over(&saved.body, &rebuilt.body).len() {
+        0 => solidcraft_kernel::faces_turned_over(&rebuilt.body, &saved.body).len(),
+        n => n,
+    }
+}
+
+/// What the open adds of a body whose shape came out differently (`why` says how) when sheets of it
+/// turned over too, in plain words. `None` when none did, for a solid, and where `why` is the
+/// facing already ([`facing_difference`]).
+pub(super) fn turned_too(saved: &ModelBody, rebuilt: &ModelBody, why: &str) -> Option<String> {
+    let turned = turned_sheets(saved, rebuilt);
+    if turned == 0 || facing_difference(saved, rebuilt).as_deref() == Some(why) {
+        return None;
+    }
+    let id = if turned == 1 { "document.saved_body_sheet_turned" } else { "document.saved_body_sheets_turned" };
+    Some(solidcraft_ui_text::format_with_shared_english(id, &[("count", &turned.to_string())]))
+}
+
+/// What Use Rebuilt Body says of the body `name` when sheets of the rebuilt one face the other way
+/// than those of the saved one it replaces: the open that said so may be long past.
+pub(super) fn turned_by_use(name: &str, saved: &ModelBody, rebuilt: &ModelBody) -> Option<String> {
+    let turned = turned_sheets(saved, rebuilt);
+    let id = match turned {
+        0 => return None,
+        1 => "document.rebuilt_body_sheet_turned",
+        _ => "document.rebuilt_body_sheets_turned",
+    };
+    Some(solidcraft_ui_text::format_with_shared_english(id, &[("name", name), ("count", &turned.to_string())]))
+}
+
+/// Why a rebuilt sheet body of the same shape as `saved` is not taken as the same when none of its
+/// faces is known to be turned over: the facing of some could not be compared, from either side.
+/// That is no match. `None` when every face was compared, or for a solid.
+pub(super) fn facing_unavailable(saved: &ModelBody, rebuilt: &ModelBody) -> Option<String> {
+    let of = |a: &ModelBody, b: &ModelBody| solidcraft_kernel::sheet_facings(&a.body, &b.body).unavailable.len();
+    let n = of(saved, rebuilt);
+    (n > 0 && of(rebuilt, saved) > 0)
+        .then(|| format!("it has the same shape, but which way {n} of its {} faces face could not be compared", saved.body.face_count()))
+}
+
 /// The pairs of each Midsurface, by feature, whose sheets face the other way in the rebuild, and
 /// how many faces do in all.
 type Turned = (BTreeMap<u64, BTreeSet<usize>>, usize);

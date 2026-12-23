@@ -1,8 +1,12 @@
 {
   "document.link_check_incomplete": "The link check for {name} reached its limit. No cycle was found in the links checked. You can continue using the design.",
+  "document.rebuilt_body_sheet_turned": "{name}: {count} sheet faces the other way than in the saved body. Check offsets and thickens made from it.",
+  "document.rebuilt_body_sheets_turned": "{name}: {count} sheets face the other way than in the saved body. Check offsets and thickens made from them.",
   "document.saved_body_kept_changed_unverified": "{name} came out differently when this version of SolidCraft rebuilt the design ({why}). Kept {base} from the saved data. Its shape could not be verified against the saved body. Undo shows the rebuild.",
   "document.saved_body_kept_rebuild_unverified": "Kept {base} from the saved data. The rebuild of {name} could not be verified against the saved body ({why}). Undo shows the rebuild.",
   "document.saved_body_kept_unverified": "Kept {base} from the saved data. Its shape could not be verified against the saved body ({why}). Undo shows the rebuild.",
+  "document.saved_body_sheet_turned": "{count} sheet faces the other way in the rebuild",
+  "document.saved_body_sheets_turned": "{count} sheets face the other way in the rebuild",
   "policy.set_by_organization": "Set by your organization",
   "prefs.anti_aliasing_amd_dx12": "Anti-aliasing uses 1× because the startup check drew nothing with multisampling and passed at 1×. You can choose another setting above; restart to apply it if the check passes.",
   "prefs.appearance.colour": "Color",

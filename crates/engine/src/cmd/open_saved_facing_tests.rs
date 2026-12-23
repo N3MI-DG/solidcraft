@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use solidcraft_doc::{Document, SavedModel};
 
 use super::open_kept_tests::{numbered_otherwise, with_stale_model};
-use super::open_saved_facing::facing_difference;
+use super::open_saved_facing::{facing_difference, facing_unavailable};
 use super::open_saved_model::difference;
 use crate::Session;
 
@@ -94,6 +94,108 @@ fn a_sheet_saved_facing_the_other_way_is_told_and_kept_as_saved() {
     assert!((up(&shown, "Sheet") + here).abs() < 1e-9, "kept as saved");
     run(&mut shown, "edit.undo", json!({}));
     assert!((up(&shown, "Sheet") - here).abs() < 1e-9, "as this build makes it");
+}
+
+/// A patch the file has 10 x 12 and facing the other way, where this build makes it 10 x 10: the one
+/// sentence that says it is kept names both. Of the same patch facing as here it names the shape alone.
+#[test]
+fn a_sheet_of_another_shape_that_also_faces_the_other_way_is_told_for_both() {
+    let patch = |to: f64| {
+        let mut s = Session::default();
+        run(&mut s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+        run(&mut s, "sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [10, to]}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "surface.patch", json!({"sketch": "S", "body_name": "Sheet"}));
+        s
+    };
+    let (s, other) = (patch(10.0), patch(12.0));
+    let here = up(&s, "Sheet");
+    let dir = tempfile::tempdir().unwrap();
+    for turned in [true, false] {
+        let mut saved = other.model.saved(&other.doc).unwrap();
+        if turned {
+            for body in &mut saved.bodies {
+                *body = turn(body, |_| true);
+            }
+        }
+        numbered_otherwise(&mut saved);
+        let (mut shown, said) = opened(&with_stale_model(dir.path(), &format!("{turned}.sc"), &s.doc, &saved));
+        let [one] = said.as_slice() else { panic!("{said:?}") };
+        assert!(one.starts_with("Sheet came out differently") && one.contains("is kept"), "{one}");
+        assert_eq!(one.contains("; 1 sheet faces the other way in the rebuild). "), turned, "{one}");
+        assert_eq!(one.contains("the other way"), turned, "{one}");
+        assert!((up(&shown, "Sheet") - if turned { -here } else { here }).abs() < 1e-9, "kept as saved");
+        run(&mut shown, "edit.undo", json!({}));
+        assert!((up(&shown, "Sheet") - here).abs() < 1e-9, "as this build makes it");
+    }
+}
+
+/// The two ribs of the 0.67.0 design lean, and its file has the halves of each facing apart. The
+/// rebuild has other edges and turns one half of each to the other: the open says both, and keeps
+/// the saved body. An offset of such a half by 5 goes to the side its sheet faces: the saved side
+/// while the saved body is shown, the other after Undo or Use Rebuilt Body, which says it again.
+#[test]
+fn leaning_ribs_saved_facing_apart_are_told_and_offset_to_the_side_shown() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/midsurface-leaning-ribs-0.67.0.sc");
+    let dir = tempfile::tempdir().unwrap();
+    let copy = dir.path().join("ribs.sc");
+    std::fs::copy(path, &copy).unwrap();
+    let mid = |s: &Session| s.model.state().body("Mid").unwrap().body.clone();
+    let normal = |b: &solidcraft_kernel::Body, p: solidcraft_values::Vec3| {
+        let on = b.faces_within(p, 1e-6).unwrap();
+        let [(face, _)] = on.as_slice() else { panic!("{} faces at {p}", on.len()) };
+        b.face_normal_at(*face, p).unwrap().unwrap()
+    };
+    let (mut ways, mut saved, mut turned) = (Vec::new(), None, Vec::new());
+    for way in ["", "edit.undo", "timeline.use_rebuilt"] {
+        let (mut s, said) = opened(&copy);
+        let about: Vec<&String> = said.iter().filter(|one| one.starts_with("Mid came out differently")).collect();
+        let [one] = about.as_slice() else { panic!("{said:?}") };
+        assert!(one.contains("; 2 sheets face the other way in the rebuild). The body as it was saved is kept"), "{one}");
+        if way.is_empty() {
+            saved = Some(mid(&s));
+        } else {
+            let reply = run(&mut s, way, json!({}));
+            turned = solidcraft_kernel::faces_turned_over(saved.as_ref().unwrap(), &mid(&s));
+            assert_eq!(turned.len(), 2, "{way}: one half of each rib");
+            if way == "timeline.use_rebuilt" {
+                assert!(reply["warnings"][0].as_str().unwrap().starts_with("Mid: 2 sheets face the other way than in the saved body"), "{reply}");
+            }
+        }
+        ways.push((way, s));
+    }
+    let saved = saved.unwrap();
+    for (way, s) in &mut ways {
+        for (i, (_, p)) in turned.iter().enumerate() {
+            let here = normal(&mid(s), *p);
+            let side = if way.is_empty() { 1.0 } else { -1.0 };
+            let was = normal(&saved, *p);
+            assert!((here.x * was.x + here.y * was.y + here.z * was.z - side).abs() < 1e-9, "{way:?}: the sheet at {p}");
+            let name = format!("Off{i}");
+            run(s, "surface.offset", json!({"faces": [[p.x, p.y, p.z]], "distance": 5, "body": "Mid", "body_name": name}));
+            let off = s.model.state().body(&name).unwrap().body.clone();
+            let at = |d: f64| off.faces_within(*p + here * d, 1e-4).unwrap().len();
+            assert_eq!((at(5.0), at(-5.0)), (1, 0), "{way:?}: the offset of the sheet at {p}");
+        }
+    }
+}
+
+/// A sheet whose facing can't be compared is not taken for one that faces the same way: here the
+/// two bodies have no face in the same place, so nothing is known of either side.
+#[test]
+fn a_sheet_that_could_not_be_compared_is_no_match_in_facing() {
+    let patch = |x: f64| {
+        let mut s = Session::default();
+        run(&mut s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+        run(&mut s, "sketch.rectangle.two_point", json!({"p0": [x, 0], "p1": [x + 10.0, 10]}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "surface.patch", json!({"sketch": "S", "body_name": "Sheet"}));
+        s.model.state().body("Sheet").unwrap().clone()
+    };
+    let (here, there) = (patch(0.0), patch(20.0));
+    assert!(facing_unavailable(&here, &here).is_none());
+    assert!(facing_difference(&here, &there).is_none(), "not known to be turned");
+    assert!(facing_unavailable(&here, &there).unwrap().contains("which way 1 of its 1 faces face could not be compared"));
 }
 
 /// A 40 x 30 plate 2 thick and its Midsurface, Halfway, at z = 1.

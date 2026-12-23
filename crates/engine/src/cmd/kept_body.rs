@@ -26,7 +26,7 @@ pub static COMMANDS: &[CommandSpec] = &[CommandSpec::new(CMD, "Use Rebuilt Body"
     .contract(&CONTRACT)
     .output(output_schema_for::<TimelineUseRebuiltResult>)
     .params(
-        "bodies?: [names of bodies kept as they were saved] (default: every one) → bodies: the bodies shown as rebuilt now; no_longer_built?: saved bodies this version no longer builds, taken away with them (all of them when `bodies` is not given, else those lying wholly in a rebuilt body); still_saved?: bodies still kept as they were saved; deleted: the features that kept them as saved, by id; failing?: [{feature, error}] (later features that worked and now fail). When a design opens and a body comes out differently from the saved one, the saved one is kept by two features (Remove <body>, <body> Saved Model), and edits of earlier features do not show in it. This deletes the two, in one undo step",
+        "bodies?: [names of bodies kept as they were saved] (default: every one) → bodies: the bodies shown as rebuilt now; no_longer_built?: saved bodies this version no longer builds, taken away with them (all of them when `bodies` is not given, else those lying wholly in a rebuilt body); still_saved?: bodies still kept as they were saved; deleted: the features that kept them as saved, by id; failing?: [{feature, error}] (later features that worked and now fail); warnings?: [text] (sheets that face the other way than in the saved body). When a design opens and a body comes out differently from the saved one, the saved one is kept by two features (Remove <body>, <body> Saved Model), and edits of earlier features do not show in it. This deletes the two, in one undo step",
     )];
 
 /// A body kept as it was saved, in a design's history.
@@ -545,12 +545,14 @@ fn use_rebuilt(s: &mut Session, p: &Value) -> Result<Value> {
         model
     };
     let mut doc = (*s.doc).clone();
+    let mut turned: Vec<String> = Vec::new();
     // The last first: the faces of a body kept twice become those of the first saved one, and then
     // the rebuilt one's.
     for k in chosen.iter().rev() {
         let (Some(remove), Some(base)) = (k.remove, model.result(k.base)) else { continue };
         let before = model.state_before(remove);
         let (Some(saved), Some(rebuilt)) = (base.state.body(&k.body), before.body(&k.rebuilt)) else { continue };
+        turned.extend(super::open_saved_facing::turned_by_use(shown_name(&kept, k), saved, rebuilt));
         let Some(named) = named_faces_of(&doc, k.base)? else { continue };
         let faces = solidcraft_doc::naming::face_names(saved);
         let wanted: Vec<bool> = faces.iter().map(|name| named.has(k.base, name)).collect();
@@ -640,6 +642,7 @@ fn use_rebuilt(s: &mut Session, p: &Value) -> Result<Value> {
         still_saved: staying,
         deleted,
         failing: (!failing.is_empty()).then_some(failing),
+        warnings: turned,
         param_warnings: Vec::new(),
     };
     serde_json::to_value(out).map_err(|e| bad(CMD, e.to_string()))

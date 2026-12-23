@@ -88,6 +88,7 @@ pub(crate) fn difference(saved: &ModelBody, rebuilt: Option<&ModelBody>) -> Opti
         SolidMatch::Same(_) => super::open_saved_facing::facing_difference(saved, rebuilt)
             .map(Differs::Changed)
             .or_else(|| changed_size(saved, rebuilt).map(Differs::Changed))
+            .or_else(|| super::open_saved_facing::facing_unavailable(saved, rebuilt).map(Differs::Unverified))
             .or_else(|| inconsistent(saved, rebuilt).map(Differs::Unverified)),
         SolidMatch::Differs(found) => Some(Differs::Changed(diagnosed(words(&found), saved, rebuilt))),
         SolidMatch::Unverified(found) => Some(match changed_size(saved, rebuilt) {
@@ -364,6 +365,14 @@ pub(super) fn lies_in(a: &solidcraft_kernel::Body, b: &solidcraft_kernel::Body) 
     !points.is_empty() && b.classify_points(&points).is_ok_and(|at| at.iter().all(|c| !matches!(c, solidcraft_kernel::PointClass::Outside)))
 }
 
+/// `why` and, when there is one, what `also` adds to it.
+fn joined(also: Option<String>, why: String) -> String {
+    match also {
+        Some(also) => format!("{why}; {also}"),
+        None => why,
+    }
+}
+
 /// The bodies a design's saved model has, each with how the rebuild in `rebuilt` differs from it:
 /// those that differ only, in the saved model's order.
 fn differing<'a>(saved: &'a ModelState, rebuilt: &ModelState) -> Vec<(&'a ModelBody, Differs, bool)> {
@@ -372,7 +381,13 @@ fn differing<'a>(saved: &'a ModelState, rebuilt: &ModelState) -> Vec<(&'a ModelB
         .iter()
         .filter_map(|body| {
             let now = rebuilt.body(&body.name);
-            difference(body, now).map(|why| (body, why, now.is_some()))
+            // Sheets that face the other way in a body whose shape differs too are named beside it.
+            let turned = |why: &str| now.and_then(|now| super::open_saved_facing::turned_too(body, now, why));
+            let why = match difference(body, now)? {
+                Differs::Changed(why) => Differs::Changed(joined(turned(&why), why)),
+                Differs::Unverified(why) => Differs::Unverified(joined(turned(&why), why)),
+            };
+            Some((body, why, now.is_some()))
         })
         .collect()
 }

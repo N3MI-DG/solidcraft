@@ -2853,8 +2853,9 @@ impl SolveApp {
                 }
                 // A linked design that couldn't be read keeps its bodies without history, the joints
                 // a flexible occurrence had go, and the kept parts move on their own: say each, so
-                // every one is in Messages and the last is on the status line (#34020).
-                "component.break_link" => {
+                // every one is in Messages and the last is on the status line (#34020). A rebuilt body used
+                // in place of the saved one says how many of its sheets face the other way.
+                "component.break_link" | "timeline.use_rebuilt" => {
                     for w in v.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
                         self.set_status(w.to_string(), false);
                     }

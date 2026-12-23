@@ -1,0 +1,44 @@
+{
+  "ar": {
+    "document.rebuilt_body_sheet_turned": "{name}: يتجه {count} سطح إلى الجهة المعاكسة لما هو في الجسم المحفوظ. تحقق من عمليات إزاحة السطح والتثخين المبنية عليه.",
+    "document.rebuilt_body_sheets_turned": "{name}: تتجه {count} أسطح إلى الجهة المعاكسة لما هي في الجسم المحفوظ. تحقق من عمليات إزاحة السطح والتثخين المبنية عليها.",
+    "document.saved_body_sheet_turned": "يتجه {count} سطح إلى الجهة المعاكسة في إعادة البناء",
+    "document.saved_body_sheets_turned": "تتجه {count} أسطح إلى الجهة المعاكسة في إعادة البناء"
+  },
+  "de": {
+    "document.rebuilt_body_sheet_turned": "{name}: {count} Fläche zeigt in die andere Richtung als im gespeicherten Körper. Prüfe die daraus erstellten Offsetflächen und Aufdickungen.",
+    "document.rebuilt_body_sheets_turned": "{name}: {count} Flächen zeigen in die andere Richtung als im gespeicherten Körper. Prüfe die daraus erstellten Offsetflächen und Aufdickungen.",
+    "document.saved_body_sheet_turned": "{count} Fläche zeigt im Neuaufbau in die andere Richtung",
+    "document.saved_body_sheets_turned": "{count} Flächen zeigen im Neuaufbau in die andere Richtung"
+  },
+  "he": {
+    "document.rebuilt_body_sheet_turned": "{name}: משטח {count} פונה לכיוון ההפוך מאשר בגוף השמור. בדקו את היסטי המשטח והעיבויים שנוצרו ממנו.",
+    "document.rebuilt_body_sheets_turned": "{name}: {count} משטחים פונים לכיוון ההפוך מאשר בגוף השמור. בדקו את היסטי המשטח והעיבויים שנוצרו מהם.",
+    "document.saved_body_sheet_turned": "משטח {count} פונה לכיוון ההפוך בבנייה מחדש",
+    "document.saved_body_sheets_turned": "{count} משטחים פונים לכיוון ההפוך בבנייה מחדש"
+  },
+  "ja": {
+    "document.rebuilt_body_sheet_turned": "{name}: {count} 個のサーフェスが保存済みボディとは逆向きです。そこから作成したオフセットサーフェスと厚み付けを確認してください。",
+    "document.rebuilt_body_sheets_turned": "{name}: {count} 個のサーフェスが保存済みボディとは逆向きです。それらから作成したオフセットサーフェスと厚み付けを確認してください。",
+    "document.saved_body_sheet_turned": "再構築結果では {count} 個のサーフェスが逆向きです",
+    "document.saved_body_sheets_turned": "再構築結果では {count} 個のサーフェスが逆向きです"
+  },
+  "ko": {
+    "document.rebuilt_body_sheet_turned": "{name}: 곡면 {count}개가 저장된 바디와 반대 방향을 향합니다. 이 곡면으로 만든 오프셋 서피스와 두께 주기를 확인하십시오.",
+    "document.rebuilt_body_sheets_turned": "{name}: 곡면 {count}개가 저장된 바디와 반대 방향을 향합니다. 이 곡면들로 만든 오프셋 서피스와 두께 주기를 확인하십시오.",
+    "document.saved_body_sheet_turned": "다시 작성한 결과에서 곡면 {count}개가 반대 방향을 향합니다",
+    "document.saved_body_sheets_turned": "다시 작성한 결과에서 곡면 {count}개가 반대 방향을 향합니다"
+  },
+  "vi": {
+    "document.rebuilt_body_sheet_turned": "{name}: {count} bề mặt quay về hướng ngược lại so với thân đã lưu. Hãy kiểm tra các phép offset và làm dày tạo từ bề mặt đó.",
+    "document.rebuilt_body_sheets_turned": "{name}: {count} bề mặt quay về hướng ngược lại so với thân đã lưu. Hãy kiểm tra các phép offset và làm dày tạo từ các bề mặt đó.",
+    "document.saved_body_sheet_turned": "{count} bề mặt quay về hướng ngược lại trong bản dựng lại",
+    "document.saved_body_sheets_turned": "{count} bề mặt quay về hướng ngược lại trong bản dựng lại"
+  },
+  "zh": {
+    "document.rebuilt_body_sheet_turned": "{name}：{count} 个曲面的朝向与已保存的实体相反。请检查由它创建的偏移曲面和加厚。",
+    "document.rebuilt_body_sheets_turned": "{name}：{count} 个曲面的朝向与已保存的实体相反。请检查由它们创建的偏移曲面和加厚。",
+    "document.saved_body_sheet_turned": "重建结果中有 {count} 个曲面朝向相反",
+    "document.saved_body_sheets_turned": "重建结果中有 {count} 个曲面朝向相反"
+  }
+}

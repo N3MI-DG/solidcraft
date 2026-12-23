@@ -888,27 +888,53 @@ pub fn reverse_faces(body: &Body, at: &[Vec3]) -> Result<Body> {
 }
 
 /// The faces of sheet body `was` that `now` has in the same place facing the other way: each face's
-/// index in `was` and the point inside it that was looked at. A face `now` does not have there, or
-/// whose sides cannot be told, is not listed; nor is one lying on two faces of `now` that face
-/// opposite ways. None for a solid (its faces face out) or a mesh.
+/// index in `was` and the point inside it that was looked at. A face that could not be compared is
+/// not listed: [`sheet_facings`] tells it apart. None for a solid (its faces face out) or a mesh.
 pub fn faces_turned_over(was: &Body, now: &Body) -> Vec<(usize, Vec3)> {
+    sheet_facings(was, now).turned
+}
+
+/// How the faces of one sheet body face in another ([`sheet_facings`]). A face in neither list
+/// faces the same way in both.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SheetFacings {
+    /// The faces that face the other way, each with the point inside it that was looked at.
+    pub turned: Vec<(usize, Vec3)>,
+    /// The faces whose facing could not be compared: the other body has no face there, or faces
+    /// there that face opposite ways, or a side that can't be read.
+    pub unavailable: Vec<usize>,
+}
+
+/// Which way each face of sheet body `was` faces in `now`, at a point inside it. Empty for a solid
+/// or a mesh, on either side.
+pub fn sheet_facings(was: &Body, now: &Body) -> SheetFacings {
+    let mut out = SheetFacings::default();
     if !was.is_surface() || !now.is_surface() {
-        return Vec::new();
+        return out;
     }
     let reach = was.tolerance().max(now.tolerance()).max(1e-6);
-    let turned = |face: usize| -> Option<Vec3> {
+    // `Some(None)`: the same way.
+    let compare = |face: usize| -> Option<Option<Vec3>> {
         let p = was.point_inside_face(face).ok()?;
         let up = xv(was.face_normal_at(face, p).ok()??);
         // How face `g` of `now` faces at `p`, against this one.
         let faces = |g: usize| now.face_normal_at(g, p).ok().flatten().map(|n| up.alignment(xv(n), std::f64::consts::FRAC_PI_3));
         // Most often the same face has the same number: no search then.
         if matches!(now.point_lies_on_face(face, p, reach), Ok(Some(_))) && faces(face) == Some(Alignment::Same) {
-            return None;
+            return Some(None);
         }
-        let there = now.faces_within(p, reach).ok()?;
-        (!there.is_empty() && there.iter().all(|(g, _)| faces(*g) == Some(Alignment::Opposite))).then_some(p)
+        let there: Vec<_> = now.faces_within(p, reach).ok()?.iter().map(|(g, _)| faces(*g)).collect();
+        let all = |way: Alignment| !there.is_empty() && there.iter().all(|f| *f == Some(way));
+        if all(Alignment::Opposite) { Some(Some(p)) } else { all(Alignment::Same).then_some(None) }
     };
-    (0..was.face_count()).filter_map(|f| turned(f).map(|p| (f, p))).collect()
+    for face in 0..was.face_count() {
+        match compare(face) {
+            Some(Some(p)) => out.turned.push((face, p)),
+            Some(None) => {}
+            None => out.unavailable.push(face),
+        }
+    }
+    out
 }
 
 /// Whether every face of sheet body `body` lies, facing either way, on a face of one of `others` in
@@ -3286,6 +3312,10 @@ mod tests {
         assert!(faces_turned_over(&two, &other_order).is_empty());
         assert_eq!(faces_turned_over(&two, &reverse_faces(&other_order, &[]).unwrap()).len(), 2);
         assert!(faces_turned_over(&left, &reverse_faces(&square(0.0, 1.0), &[]).unwrap()).is_empty());
+        // Not in the same place is not the same way: it is told apart.
+        assert_eq!(sheet_facings(&two, &left), SheetFacings { turned: vec![], unavailable: vec![1] });
+        assert_eq!(sheet_facings(&two, &one_over).unavailable, [0usize; 0]);
+        assert_eq!(sheet_facings(&left, &square(0.0, 1.0)).unavailable, [0]);
         let solid = box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 1.0)).unwrap();
         assert!(faces_turned_over(&left, &solid).is_empty() && faces_turned_over(&solid, &left).is_empty());
     }
