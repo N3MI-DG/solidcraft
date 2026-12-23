@@ -3247,8 +3247,8 @@ fn repair_body(s: &mut Session, p: &Value) -> Result<Value> {
         volume,
         healed: report.healed.as_ref().map(solidcraft_kernel::ToleranceHeal::summary),
         gap_repaired: report.gap_repaired.as_ref().map(solidcraft_kernel::GapRepair::summary),
-        // The scx repair has no curve-cusp or periodic-seam heal (SMLib's): it never does either.
-        cusp_healed: None,
+        cusp_healed: report.cusp_healed.as_ref().map(solidcraft_kernel::CurveCuspHeal::summary),
+        // The scx repair has no periodic-seam heal (SMLib's).
         seam_healed: None,
         heal_failed: report.heal_failed.clone(),
         reoriented: report.reoriented,

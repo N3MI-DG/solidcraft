@@ -7,6 +7,10 @@
 //!    certified and grows no accuracy. The healed part is kept when its check fails fewer tests
 //!    and no kind of test more often (or passes); a heal that cannot run is skipped and the
 //!    steps below go on.
+//!    Then, where the check still fails, curve cusps ([`crate::heal_curve_cusps`],
+//!    `scx_repair::heal_cusps`): an edge curve or a UV trim that turns more sharply than its
+//!    edge's tolerance is cut, split or refitted, with no accuracy raised, and kept by the same
+//!    rule.
 //! 1. Free edges that pair up within `gap` (a sliver between two faces that should meet) are sewn
 //!    (`scx_repair::sew`): the kept edge's accuracy is raised to the certified gap; every other
 //!    edge stays as it was.
@@ -132,6 +136,9 @@ pub struct RepairReport {
     /// Bad edge/surface, vertex/edge, and vertex/face gaps certified and
     /// repaired within `gap`.
     pub gap_repaired: Option<crate::GapRepair>,
+    /// Curve cusps and UV trims turning too sharply, healed without raising tolerances
+    /// ([`crate::heal_curve_cusps`]).
+    pub cusp_healed: Option<crate::CurveCuspHeal>,
     /// The heal of those defects failed inside the kernel (a panic it caught), and this is
     /// why: the repair went on without it, from the part as it was.
     pub heal_failed: Option<String>,
@@ -149,6 +156,7 @@ impl RepairReport {
         self.reoriented
             || self.healed.is_some()
             || self.gap_repaired.is_some()
+            || self.cusp_healed.is_some()
             || !self.rebuilt.is_empty()
             || !self.sewn.is_empty()
             || self.holes.iter().any(|h| h.patched)
@@ -205,6 +213,27 @@ pub fn repair(body: &Body, opts: &RepairOptions) -> Result<(Body, RepairReport)>
         None => body.clone(),
     };
 
+    // 0c. A part whose check still fails: its curve cusps healed without raising any edge,
+    // vertex, or face tolerance.
+    let own = report.healed.as_ref().map(|h| h.check.as_ref());
+    if opts.heal_first && own.is_none_or(|check| check.is_some()) {
+        match crate::tolerance_heal::heal_curve_cusps_given_check(&current, own.flatten()) {
+            Ok(Some((healed, cusps))) => {
+                report.cusp_healed = Some(cusps);
+                current = healed;
+            }
+            Ok(None) => {}
+            Err(e @ KernelError::Heal(crate::HealFailure::Stopped)) => return Err(e),
+            Err(KernelError::Internal(e)) => {
+                log::warn!(target: "repair", "the curve cusp heal failed: kernel internal error: {e}");
+                if report.heal_failed.is_none() {
+                    report.heal_failed = Some(format!("kernel internal error: {e}"));
+                }
+            }
+            Err(e) => log::debug!(target: "repair", "the curve cusp heal could not run: {e}"),
+        }
+    }
+
     // 2. The free edges that pair within the gap, sewn (`scx_repair::sew`).
     {
         let brep = current.scx()?;
@@ -255,10 +284,11 @@ pub fn repair(body: &Body, opts: &RepairOptions) -> Result<(Body, RepairReport)>
     report.largest_edge_tolerance[1] = largest_tolerance(after);
     report.closed = after.faces().len() > 0 && scx_stitch::open_edges(after).is_empty();
     report.modelling = true;
-    // The heal checked the body it gave back; a later step makes another body, checked here.
+    // The last heal checked the body it gave back; a later step makes another body, checked here.
     let changed_after_heal = !report.sewn.is_empty() || report.holes.iter().any(|h| h.patched);
-    report.check = match &report.healed {
-        Some(heal) if !changed_after_heal => heal.check.clone(),
+    let healed = report.cusp_healed.as_ref().map(|c| &c.check).or(report.healed.as_ref().map(|h| &h.check));
+    report.check = match healed {
+        Some(check) if !changed_after_heal => check.clone(),
         _ => crate::validation::failing_check(&current)?.into_failure(),
     };
     Ok((current, report))
@@ -584,5 +614,118 @@ mod tests {
         assert!(full_report.modelling);
         assert!(full_report.check.is_none(), "full repair clears check failure: {:?}", full_report.check);
         assert!(crate::validation::failing_check(&full).unwrap().passed());
+    }
+
+    /// A 10 mm box one of whose edges along x is a cubic over `[0, span]` on main's cluster of
+    /// knots about its middle, `cluster` (its half widths, as shares of the span) apart, its middle control points raised by `bump` (mm, along z), its uses'
+    /// pcurves that curve's own. `spike` raises the middle control point of one use's pcurve
+    /// alone. The edge, its ends and its uses are 5e-3 mm accurate.
+    fn box_with_a_cusp(span: f64, cluster: [f64; 2], bump: [f64; 3], spike: f64) -> Body {
+        use scx_brep::{EdgeShape, UseGeom};
+        use scx_curve::{Curve, Curve2};
+        use scx_num::cert::{Basis, Recorded};
+        use scx_num::extent1d::Extent1d;
+        use scx_num::units::{Accuracy, Length};
+        use scx_nurbs::{KnotVector, NurbsCurve};
+        use std::sync::Arc;
+
+        let made = box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
+        let brep = made.scx().unwrap();
+        let (id, a, b, ends) = brep
+            .edges()
+            .find_map(|e| {
+                let (a, b) = (e.start().point(), e.end().point());
+                ((a.x - b.x).abs() > 5.0).then(|| (e.id(), a, b, [e.start().id(), e.end().id()]))
+            })
+            .expect("x-aligned box edge");
+        let [wide, near] = cluster;
+        let knots: Vec<f64> = [0.0, 0.0, 0.0, 0.0, 0.25, 0.5 - wide, 0.5 - near, 0.5, 0.5 + near, 0.5 + wide, 0.75, 1.0, 1.0, 1.0, 1.0]
+            .iter()
+            .map(|k| k * span)
+            .collect();
+        let at = |t: f64, dz: f64| [a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), a.z + t * (b.z - a.z) + dz];
+        let points = vec![
+            at(0.0, 0.0),
+            at(0.08, 0.0),
+            at(0.20, 0.0),
+            at(0.35, 0.0),
+            at(0.5 - wide, bump[0]),
+            at(0.5, bump[1]),
+            at(0.5 + wide, bump[2]),
+            at(0.65, 0.0),
+            at(0.80, 0.0),
+            at(0.92, 0.0),
+            at(1.0, 0.0),
+        ];
+        let kv = KnotVector::new(3, knots).unwrap();
+        let curve = Curve::Nurbs(Arc::new(NurbsCurve::new(kv.clone(), points, None).unwrap()));
+        let over = Extent1d::new(0.0, span).unwrap();
+        let accuracy = || Some(Arc::new(Recorded { acc: Accuracy::new(Length::from_mm(5e-3)).unwrap(), basis: Basis::Measured }));
+        let mut draft = brep.edit();
+        for v in ends {
+            draft.vertex_mut(v).unwrap().accuracy = accuracy();
+        }
+        let g = draft.edge_mut(id).unwrap();
+        g.shape = EdgeShape::Curve { curve: curve.clone(), interval: over };
+        g.accuracy = accuracy();
+        let faces: Vec<_> = brep.edge(id).unwrap().uses().map(|u| u.face().id()).collect();
+        for (k, face) in faces.into_iter().enumerate() {
+            let mut pcurve =
+                scx_surface::pcurve_of_projection(&curve, brep.face(face).unwrap().surface(), over, brep.resolution(), Length::from_mm(5e-3))
+                    .unwrap();
+            if k == 0 && spike != 0.0 {
+                let Curve2::Nurbs(c) = &pcurve else { panic!("{pcurve:?}") };
+                let mut points = c.points().to_vec();
+                let [p, q] = [points[0], points[10]];
+                let along = [(q[0] - p[0]) / 10.0, (q[1] - p[1]) / 10.0];
+                points[5] = [points[5][0] - spike * along[1], points[5][1] + spike * along[0]];
+                pcurve = Curve2::Nurbs(Arc::new(NurbsCurve::new(kv.clone(), points, None).unwrap()));
+            }
+            draft
+                .edit_face(face, |f| {
+                    for u in f.loops.iter_mut().flat_map(|l| l.uses.iter_mut()).filter(|u| u.edge == id) {
+                        u.geom = UseGeom::Pcurve { curve: pcurve.clone(), interval: over };
+                        u.bound = accuracy();
+                    }
+                })
+                .unwrap();
+        }
+        let (body, _) = draft.finish(&scx_brep::Document::default()).map_err(|u| u.cause).unwrap();
+        Body::of_scx(crate::scx::ScxBody::hold(body))
+    }
+
+    /// Test change: main's two parts were written as solidcore records, which are gone; the same
+    /// box, knots, control points and tolerance are made as scx bodies. scx reads a pcurve at its
+    /// edge's own parameter, so the edge under the sharp trim is that cubic less its spike, not
+    /// the line, and its cluster of knots is ten times narrower, where scx's check, which reads a
+    /// trim against its edge's length, finds it sharp. scx's check names what it finds (a trim's shape, a curve's shape) where main's
+    /// numbered it (#13, #14).
+    #[test]
+    fn repair_heals_2d_uv_trim_cusp_and_3d_bspline_cusp_without_raising_tolerances() {
+        let bad_2d = box_with_a_cusp(10.0, [1e-5, 2e-6], [0.0; 3], 2e-3);
+        let before_2d = crate::validation::failing_check(&bad_2d).unwrap().into_failure().expect("the trim's shape fails before repair");
+        assert!(before_2d.tests.iter().any(|t| t.name == "TrimShape"), "{before_2d:?}");
+
+        // With `heal_first: false`, the cusp heal is skipped cleanly.
+        let skipped = repair(&bad_2d, &RepairOptions { gap: 0.2, patch_holes: false, heal_first: false }).unwrap_err();
+        assert!(matches!(skipped, KernelError::Repair(RepairRefusal::CheckFails(_))), "{skipped:?}");
+
+        // With `heal_first: true`, the trim is healed with zero tolerance growth.
+        let (healed_2d, rep_2d) = repair(&bad_2d, &RepairOptions { gap: 0.2, patch_holes: false, heal_first: true }).unwrap();
+        let ch = rep_2d.cusp_healed.as_ref().expect("cusp_healed populated");
+        assert!(ch.healed_trims >= 1, "{ch:?}");
+        assert_eq!(rep_2d.largest_edge_tolerance[0], rep_2d.largest_edge_tolerance[1]);
+        assert!(rep_2d.closed && rep_2d.modelling);
+        assert_eq!(crate::validation::failing_check(&healed_2d).unwrap(), crate::validation::Checked::Passed);
+
+        // 3D curve cusp healed cleanly through `repair`.
+        let bad_3d = box_with_a_cusp(1.0, [1e-4, 5e-5], [0.45e-3, 1.5e-3, 0.45e-3], 0.0);
+        let before_3d = crate::validation::failing_check(&bad_3d).unwrap().into_failure().expect("the curve's shape fails before repair");
+        assert!(before_3d.tests.iter().any(|t| t.name == "CurveShape"), "{before_3d:?}");
+        let (healed_3d, rep_3d) = repair(&bad_3d, &RepairOptions { gap: 0.2, patch_holes: false, heal_first: true }).unwrap();
+        assert!(rep_3d.cusp_healed.is_some(), "{rep_3d:?}");
+        assert_eq!(rep_3d.largest_edge_tolerance[0], rep_3d.largest_edge_tolerance[1]);
+        assert!(rep_3d.closed && rep_3d.modelling);
+        assert_eq!(crate::validation::failing_check(&healed_3d).unwrap(), crate::validation::Checked::Passed);
     }
 }

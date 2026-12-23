@@ -256,6 +256,140 @@ pub(crate) fn heal_given_check(body: &Body, own: Option<&CheckFailure>) -> Resul
     Ok(Some((out, heal)))
 }
 
+/// What [`heal_curve_cusps`] did.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CurveCuspHeal {
+    /// Edges whose curve was cut to their interval, or spread over their length: the same points.
+    pub trimmed_edges: usize,
+    /// Edges split at interior cusps or sharp ends.
+    pub split_edges: usize,
+    /// Edges whose 3D curves were smoothly refitted within tolerance.
+    pub refit_edges: usize,
+    /// 2D UV trim curves rebuilt smoothly within tolerance.
+    pub healed_trims: usize,
+    /// The largest distance a rebuilt UV trim is certified to lie within of its 3D edge curve
+    /// (its edge's tolerance), mm.
+    pub largest_gap: f64,
+    /// Failed tests before and after, by the check.
+    pub failed: [usize; 2],
+    /// For each face of the healed part, the face of the part it was.
+    pub face_source: Vec<usize>,
+    /// The check of the healed body as kept (`None` when it passes).
+    pub check: Option<crate::CheckFailure>,
+}
+
+impl CurveCuspHeal {
+    /// The curve-cusp heal in a line, for an import note or a repair report.
+    pub fn summary(&self) -> String {
+        let mut done = Vec::new();
+        if self.trimmed_edges > 0 {
+            done.push(format!("{} edge curves trimmed", self.trimmed_edges));
+        }
+        if self.split_edges > 0 {
+            done.push(format!("{} cusp edges split", self.split_edges));
+        }
+        if self.refit_edges > 0 {
+            done.push(format!("{} cusp edges refitted within tolerance", self.refit_edges));
+        }
+        if self.healed_trims > 0 {
+            done.push(format!("{} UV trims rebuilt", self.healed_trims));
+        }
+        format!(
+            "{} (max trim gap {:.2e} mm; no tolerance raised); the check fails {} tests, was {}",
+            done.join(", "),
+            self.largest_gap,
+            self.failed[1],
+            self.failed[0]
+        )
+    }
+}
+
+/// Heals curve cusps on `body` (an edge curve or a UV trim turning more sharply than its edge's
+/// tolerance: `scx_repair::heal_cusps`) without raising any edge, vertex, or face tolerance,
+/// returning `None` when nothing can be healed or the check is not strictly improved.
+///
+/// # Errors
+/// As [`heal_tolerance_defects`].
+pub fn heal_curve_cusps(body: &Body) -> Result<Option<(Body, CurveCuspHeal)>> {
+    heal_curve_cusps_given_check(body, None)
+}
+
+/// [`heal_curve_cusps`], reusing `own` (`crate::validation::failing_check(body)`) when the
+/// caller already ran the check.
+///
+/// # Errors
+/// As [`heal_curve_cusps`].
+pub(crate) fn heal_curve_cusps_given_check(body: &Body, own: Option<&CheckFailure>) -> Result<Option<(Body, CurveCuspHeal)>> {
+    let Ok(held) = body.scx_held() else {
+        return Ok(None);
+    };
+    let brep = held.brep();
+    let done = crate::scx::with_cx(|cx| scx_repair::heal_cusps(brep, scx_repair::OnItemFailure::Skip, cx)).map_err(|e| match e {
+        scx_repair::RepairError::Cancelled => KernelError::Heal(HealFailure::Stopped),
+        e => KernelError::Heal(HealFailure::CouldNotRun(e.to_string())),
+    })?;
+    if done.changes.is_empty() {
+        log::debug!(target: "repair", "curve cusp heal not kept: nothing healed ({} items failed)", done.report.skipped.len());
+        return Ok(None);
+    }
+    let mut heal = cusp_edits(brep, &done);
+    let old_faces = held.ids();
+    heal.face_source = done.body.faces().enumerate().map(|(i, f)| old_faces.face_index(f.id()).unwrap_or(i)).collect();
+    let out = Body::held(crate::scx::made(done.body, &done.changes, &[held])?).with_color(body.color()).inherit_regularization_protection(body);
+    let checked = |b: &Body, what: &str| {
+        crate::validation::failing_check(b).and_then(crate::validation::Checked::gate).map_err(|e| match e {
+            e @ KernelError::Internal(_) => e,
+            e => KernelError::Heal(HealFailure::CouldNotRun(format!("the check of {what}: {e}"))),
+        })
+    };
+    let check = checked(&out, "the cusp-healed body")?;
+    let before = match own {
+        Some(own) => Some(own.clone()),
+        None => checked(body, "the body")?,
+    };
+    let Some(before) = before else {
+        log::debug!(target: "repair", "curve cusp heal not kept: the check passes the body");
+        return Ok(None);
+    };
+    if let Some(why) = worse_than(&before, check.as_ref()) {
+        log::debug!(target: "repair", "curve cusp heal not kept: {why}");
+        return Ok(None);
+    }
+    heal.failed = [before.failures, check.as_ref().map_or(0, |c| c.failures)];
+    heal.check = check;
+    Ok(Some((out, heal)))
+}
+
+/// What a cusp heal of `was` changed, counted from the edges themselves: scx's report lists the
+/// items it could not mend, not which of its edits mended the others.
+fn cusp_edits(was: &scx_brep::Brep, done: &scx_brep::op::Done<scx_repair::CuspCause>) -> CurveCuspHeal {
+    use scx_brep::EdgeShape;
+    let mut heal = CurveCuspHeal { split_edges: done.changes.edges.split.len(), ..CurveCuspHeal::default() };
+    for new in done.body.edges() {
+        let Some(old) = was.edge(new.id()) else { continue };
+        let (EdgeShape::Curve { curve: c0, interval: i0 }, EdgeShape::Curve { curve: c1, interval: i1 }) = (old.shape(), new.shape()) else {
+            continue;
+        };
+        if c0 != c1 {
+            // Cut to its interval, or its parameter spread over its length; else another curve.
+            if i0 != i1 || c0.restrict(*i0).is_ok_and(|cut| cut == *c1) {
+                heal.trimmed_edges += 1;
+            } else {
+                heal.refit_edges += 1;
+            }
+            continue;
+        }
+        let rebuilt =
+            new.uses().filter(|u| old.uses().any(|v| v.face().id() == u.face().id() && v.sense() == u.sense() && v.geom() != u.geom())).count();
+        if rebuilt > 0 {
+            heal.healed_trims += rebuilt;
+            let within = new.accuracy().map_or(done.body.resolution().zone().mm(), |a| a.acc.length().mm());
+            heal.largest_gap = heal.largest_gap.max(within);
+        }
+    }
+    heal
+}
+
 /// What a bad-gap repair did. scx records each edge's and vertex's certified gap as its
 /// accuracy when a body is made, so no repair of SolidCraft's makes one now; the type stays for
 /// the report ([`crate::RepairReport::gap_repaired`]).
@@ -375,5 +509,26 @@ mod tests {
         assert!(worse_than(&own, Some(&failed(&[("SmLoop::Test #2 Bad Loop Orient", 1)]))).is_some_and(|w| w.contains("SmLoop::Test #2")));
         assert!(worse_than(&own, Some(&failed(&[("SmFace::Test #34 Face has", 2)]))).is_some_and(|w| w.contains("SmFace::Test #34")));
         assert!(worse_than(&own, Some(&failed(&[("SmEdge::Test #7 Bad Edge Length", 3)]))).is_some_and(|w| w.contains("SmEdge::Test #7")));
+    }
+
+    #[test]
+    fn curve_cusp_heal_summary_mentions_actions_and_check_counts() {
+        let heal = CurveCuspHeal {
+            trimmed_edges: 1,
+            split_edges: 2,
+            refit_edges: 1,
+            healed_trims: 3,
+            largest_gap: 0.0025,
+            failed: [4, 0],
+            face_source: vec![0, 1],
+            check: None,
+        };
+        let s = heal.summary();
+        assert!(s.contains("1 edge curves trimmed"), "{s}");
+        assert!(s.contains("2 cusp edges split"), "{s}");
+        assert!(s.contains("1 cusp edges refitted within tolerance"), "{s}");
+        assert!(s.contains("3 UV trims rebuilt"), "{s}");
+        assert!(s.contains("no tolerance raised"), "{s}");
+        assert!(s.contains("fails 0 tests, was 4"), "{s}");
     }
 }
