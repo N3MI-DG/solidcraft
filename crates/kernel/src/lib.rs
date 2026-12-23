@@ -861,7 +861,8 @@ pub enum OffsetCause {
     EdgeVanishes,
     /// The moved faces' loops cross in a way the kernel does not resolve.
     LoopsCross,
-    /// A gap in the moved faces' loops cannot be bridged within tolerance.
+    /// A gap in the moved faces' loops cannot be bridged within tolerance: two faces have no edge,
+    /// or the faces round a corner no point, in common any more.
     LoopGap,
     /// The body built fails the kernel's check where its input did not.
     FailsCheck,
@@ -871,9 +872,9 @@ pub enum OffsetCause {
 
 /// The cause `e` names for a refusal to move faces ([`OffsetCause`]), carried with the place the
 /// refusal names. scx's refusals of crossing loops, of a closed edge or an arc that shrinks to
-/// nothing and of a cone past its apex say it; its refusal of a gap that does not close is one
-/// for a vanished edge, a closed face and a gap too wide, so it names its face and no cause
-/// until scx tells them apart (PF7212): a caller passes that on in the kernel's words.
+/// nothing and of a cone past its apex say it; its refusal of a gap that does not close
+/// says which of a vanished edge, a closed face and a gap it is (PF7212). A refusal with no cause
+/// is passed on in the kernel's words.
 #[must_use]
 pub fn offset_cause(e: &KernelError) -> Option<OffsetCause> {
     match e {

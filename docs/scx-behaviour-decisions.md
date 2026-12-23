@@ -1158,3 +1158,42 @@ Each entry says:
 - **Decided:** the port coordinator, 2026-12-23, from the review of PF6091.
 - **Tests:** engine `a_patch_saved_by_0_69_0_with_a_joint_on_it_is_kept_and_the_joint_with_it`, `open_saved_model::tests::a_renumbered_name_leads_to_the_face_it_was_saved_for`; doc `changed_names_are_told_with_the_ones_they_were_saved_as`.
 - **Status:** branch `catchup-bce254529d`; not compiled yet.
+
+### 136. A closed surface is exported to STEP and IGES as a surface (scx PF7473)
+- **Before (the port):** a body whose faces close but hold no material was refused: "a closed surface body is not written yet".
+- **Now, as in main (#35269):** STEP gets a surface model of closed shells, IGES a closed shell that no solid holds. A STEP file we wrote opens with the surface again. The same model in another program's file is still read as the solid it encloses, since many programs write their solids so.
+- **A face that belongs to no solid and no surface** stops the export and is named. No face is left out in silence.
+- **Decided:** main #35269 and scx, 2026-12-23 (PF7473).
+- **Tests:** main's: kernel `a_closed_surface_body_round_trips_through_step_and_writes_iges_closed_shell`, `a_closed_surface_is_written_and_read_back_as_a_surface`; io `a_closed_surface_revolve_exports_as_surface_in_step_and_iges_and_reimports_as_surface`.
+- **Status:** branch `catchup-bce254529d-g1242`; needs scx 2b90afc7e5; not compiled yet.
+
+### 137. A draft or an offset that leaves a gap says what no longer meets (scx PF7212)
+- **Before (the port):** "the new surfaces do not meet the faces' neighbours where the edges and vertices can follow", with one face marked and no cause. An offset said only "the offsets change the body's topology".
+- **Now:** the edge, face or corner is named, with faces counted from 1: "the edge between faces 2 and 5 would shrink to nothing", "face 3 would close to nothing between the faces beside it", "the faces round the corner at (20, 30, 40) would no longer meet in one point".
+- **Parting Draft** can now give main's advice for these refusals too (a smaller angle, Shrink or Enlarge), as it goes by the cause.
+- **Decided:** scx, 2026-12-23 (PF7212); words by the port.
+- **Tests:** kernel `modify_history_tests::a_gap_that_does_not_close_says_what_and_between_which_faces`; doc `each_kernel_cause_reads_as_its_method_s_advice` (main's).
+- **Status:** branch `catchup-bce254529d-g1242`; needs scx 2b90afc7e5; not compiled yet.
+
+### 138. A round past a corner that is rounded smaller is the smaller ball rolled along (scx PF7558)
+- **In main:** the corner gets a patch that is no ball's and cuts too deep, by up to 0.13 mm where the walls turn 150 degrees.
+- **Now:** the larger rounds run on to where they meet, and the ball of the corner's own radius rolls along that line. A 40 x 20 x 20 block with its uprights rounded 2 and its top loop 5 has 15341.5573 mm3; main has 15341.1798.
+- **Saved designs** with such a corner build slightly differently now. As with any body that differs, the saved one is kept and the message says so.
+- **Decided:** scx, 2026-12-23 (PF7558).
+- **Tests:** scx's own; none here yet.
+- **Status:** needs scx 2b90afc7e5.
+
+### 139. Faces offset as a surface stay joined only along edges they shared (scx PF7474)
+- **Before (the port):** they were joined wherever they landed on each other, also where they had nothing in common.
+- **In main:** where one join of a set fails, every face is left apart.
+- **Now:** two faces stay joined along an edge they shared, where its two images still coincide. A smooth seam therefore stays joined, and faces that only land on each other stay apart.
+- **Decided:** scx, 2026-12-23 (PF7474).
+- **Tests:** scx's own; none here yet.
+- **Status:** needs scx 2b90afc7e5.
+
+### 140. A circle in a loft starts at the angle of the circle before it, on a tilted plane too (scx PF7234)
+- **Before (the port):** it started at the point nearest the start of the section before. For a circle moved aside or tilted, that twisted the wall.
+- **Now:** it starts at the same angle, turned with its plane. Main does this for circles in parallel planes; on a tilted plane it takes the nearest knot.
+- **Decided:** scx, 2026-12-23 (PF7234).
+- **Tests:** scx's own; none here yet.
+- **Status:** needs scx 2b90afc7e5.

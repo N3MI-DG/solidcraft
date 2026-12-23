@@ -301,7 +301,7 @@ impl SampledCheck {
             | Owed::FitWithin
             | Owed::DropTrace => Self::EdgeOnFace,
             Owed::SurfaceHealth | Owed::SurfaceClosure | Owed::SizeSamples | Owed::PoleNormalMean | Owed::SampledCurveMinimum => Self::SurfaceQuality,
-            Owed::ShapeSamples | Owed::SurfaceShapeSamples | Owed::SingularPiece | Owed::UnreadSpan => Self::KnownShape,
+            Owed::ShapeSamples | Owed::SurfaceShapeSamples | Owed::SingularPiece | Owed::UnreadSpan | Owed::RoundedPole => Self::KnownShape,
             Owed::WallsFold | Owed::FlatWallFold | Owed::HeightSlices | Owed::ApexCrossing | Owed::KeptSpan => Self::LoftWalls,
             Owed::BoundaryContinuity | Owed::MatchSeam => Self::LoftJoin,
             Owed::HelixTilt | Owed::PathSkin | Owed::SpineFrame | Owed::PathStations | Owed::HelixFit | Owed::SeamWallSpeed => Self::SweepShape,

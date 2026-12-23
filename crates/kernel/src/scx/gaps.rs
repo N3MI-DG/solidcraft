@@ -71,9 +71,6 @@ pub(crate) enum Gap {
     /// Surface Offset's joined offset across a sharp edge (main #32959, corners extended):
     /// scx_offset::offset_sheets moves each face on its own.
     JoinedSheetOffset,
-    /// A closed surface (its faces between two empty regions) written to STEP or IGES (main
-    /// #35269): scx's writers leave its faces out and say nothing.
-    ClosedSheetExport,
 }
 
 impl Gap {
@@ -101,8 +98,7 @@ impl Gap {
             | Self::Helper
             | Self::FormWallContacts
             | Self::StepPmi
-            | Self::JoinedSheetOffset
-            | Self::ClosedSheetExport => return None,
+            | Self::JoinedSheetOffset => return None,
         })
     }
 
@@ -116,8 +112,7 @@ impl Gap {
             | Self::ScxRefuses
             | Self::Helper
             | Self::FormWallContacts
-            | Self::JoinedSheetOffset
-            | Self::ClosedSheetExport => Owner::Scx,
+            | Self::JoinedSheetOffset => Owner::Scx,
             Self::CarriedFace | Self::OpenCorners | Self::ChamferSides | Self::LoftHoles => Owner::Wire,
             Self::TaperFromFoot
             | Self::CurveSheetTools

@@ -298,9 +298,8 @@ from scx.
 
 ## Added at the catch-up to 0711cd35e3 (c28)
 
-- **`ClosedSheetExport`:** a closed surface body (its faces between two empty regions, main #35269) is not written by
-  scx's STEP and IGES writers, which leave its faces out and say nothing. The adapter refuses such an export
-  (`step_out::writes_every_face`). Wanted: STEP `SHELL_BASED_SURFACE_MODEL` over a `CLOSED_SHELL`, IGES 514 form 1.
+- **`ClosedSheetExport`:** closed by scx PF7473 (main #35269): a closed surface body is written to STEP and IGES, and a
+  face scx cannot place is refused by name instead of being left out. The adapter's own refusal is gone (decision 136).
 
 ## Not scx's (SolidCraft's own)
 

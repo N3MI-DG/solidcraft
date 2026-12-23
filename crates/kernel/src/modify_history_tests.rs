@@ -1536,4 +1536,49 @@ mod scx_offset_ops {
         let measured = volume(&final_body);
         assert!((measured - expected).abs() / expected < 1e-10, "measured={measured} expected={expected}");
     }
+
+    /// scx says what does not follow the moved faces where a gap does not close (PF7212): each cause
+    /// is told by the faces' numbers from 1 (decision 98), and has the cause the Parting Draft's
+    /// advice goes by. On a block of 20 x 30 x 40, whose edges each lie between two faces.
+    #[test]
+    fn a_gap_that_does_not_close_says_what_and_between_which_faces() {
+        use crate::OffsetCause as Cause;
+        use crate::offset_backend::{gap_place, gap_words};
+        use scx_local::GapCause as G;
+        let b = box_solid(Vec3::ZERO, Vec3::new(20.0, 30.0, 40.0)).unwrap();
+        let brep = b.scx().unwrap();
+        let edge = b.edge_id(0).unwrap();
+        let mut beside = crate::surfaces::use_faces(&b, 0);
+        beside.sort_unstable();
+        let [f, g] = beside[..] else { panic!("two faces beside an edge: {beside:?}") };
+        let between = format!("the edge between faces {} and {}", f + 1, g + 1);
+        let face = b.face_id(f).unwrap();
+        let far = brep.vertices().find(|v| v.point().x > 19.0 && v.point().y > 29.0 && v.point().z > 39.0).unwrap().id();
+        let named = format!("face {}", f + 1);
+        let cases = [
+            (G::EdgeVanishes { edge }, format!("{between} would shrink to nothing"), beside.clone(), Cause::EdgeVanishes),
+            (G::FaceCloses { face }, format!("{named} would close to nothing between the faces beside it"), vec![f], Cause::FaceCloses),
+            (G::NoCurve { edge }, format!("the faces beside {between} would no longer meet along it"), beside.clone(), Cause::LoopGap),
+            (
+                G::NoPoint { vertex: far },
+                "the faces round the corner at (20, 30, 40) would no longer meet in one point".to_string(),
+                Vec::new(),
+                Cause::LoopGap,
+            ),
+            (G::OffSurface { vertex: far, face }, format!("the corner at (20, 30, 40) would come off {named}"), vec![f], Cause::LoopGap),
+        ];
+        for (gap, words, faces, cause) in cases {
+            assert_eq!(gap_words(Some(&b), gap), Some(words));
+            let (mut at, why) = gap_place(&b, gap);
+            at.sort_unstable();
+            assert_eq!((at, why), (faces, Some(cause)), "{gap:?}");
+        }
+        // an offset whose faces part so is still one scx does not build, and says the same
+        let parted = scx_offset::OffsetError::Unsupported(scx_offset::OffsetUnsupported::TopologyChanges {
+            faces: vec![face],
+            cause: Some(scx_offset::TopologyCause::LoopCrossesItself { face }),
+        });
+        let said = crate::offset_backend::refused("offset faces", None, parted).to_string();
+        assert!(said.contains("not supported yet: offset faces: the outline of a face would cross itself"), "{said}");
+    }
 }

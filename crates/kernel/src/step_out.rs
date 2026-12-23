@@ -104,27 +104,9 @@ struct Prepared<'a> {
     material: Option<sw::Material>,
 }
 
-/// Refuses a body with a face between two different empty regions, a closed surface's: scx's
-/// writers write a solid's shells and open sheets, and leave such a face out without a word.
-pub(crate) fn writes_every_face(b: &scx_brep::Brep, op: &str) -> Result<()> {
-    use scx_brep::FaceSide;
-    let closed = b.faces().any(|f| {
-        let [front, back] = [FaceSide::Front, FaceSide::Back].map(|side| f.shell(side).region());
-        front.id() != back.id() && !front.is_solid() && !back.is_solid()
-    });
-    if closed {
-        return Err(crate::route::unported(
-            crate::scx::gaps::Gap::ClosedSheetExport,
-            format!("{op}: a closed surface body is not written yet; stitch it into a solid, or delete a face, and export that"),
-        ));
-    }
-    Ok(())
-}
-
 fn prepare<'a>(b: &'a ExportBody<'a>) -> Result<Prepared<'a>> {
     b.body.require_brep("STEP export")?;
     let brep = b.body.scx()?;
-    writes_every_face(brep, "STEP export")?;
     let (body_colour, faces) = export_colours(b, "STEP export")?;
     let paint = b.body.paint();
     let layer = paint.and_then(|p| p.layer.clone()).unwrap_or_default();

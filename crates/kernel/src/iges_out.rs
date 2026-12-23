@@ -1,7 +1,7 @@
-//! IGES 5.3 export: each body's solids as manifold solid B-reps (186, with their voids) and its
-//! sheets as open shells (514 form 2), written by scx's IGES writer ([`scx_iges::write_bodies`]),
-//! whose geometry is the STEP writer's, exact. Body names, body colours and face colours are
-//! written.
+//! IGES 5.3 export: each body's solids as manifold solid B-reps (186, with their voids), its
+//! sheets as open shells (514 form 2) and its closed surfaces as closed shells (514 form 1),
+//! written by scx's IGES writer ([`scx_iges::write_bodies`]), whose geometry is the STEP writer's,
+//! exact. Body names, body colours and face colours are written.
 
 use crate::{ExportBody, KernelError, Result, StepHeader};
 
@@ -11,9 +11,7 @@ pub fn iges_export_bodies(bodies: &[ExportBody], header: &StepHeader) -> Result<
     for eb in bodies {
         eb.body.require_brep("IGES export")?;
         let (colour, faces) = crate::step_out::export_colours(eb, "IGES export")?;
-        let brep = eb.body.scx()?;
-        crate::step_out::writes_every_face(brep, "IGES export")?;
-        prepared.push((brep, colour, faces));
+        prepared.push((eb.body.scx()?, colour, faces));
     }
     let list: Vec<scx_iges::Body> = bodies
         .iter()
