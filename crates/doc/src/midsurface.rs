@@ -46,8 +46,9 @@ use solidcraft_kernel::{
     planar_regions_boolean, smooth_picks, split_sheet_where_it_cuts, stitch,
 };
 use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
+use crate::eval::mirror_y;
 use crate::sheet_surface_convert::{cylinder_chart, cylinder_chart_in, face_region, planar_face};
 use crate::{DocError, Result};
 use solidcraft_feature_sheet_metal::Query;
@@ -269,6 +270,10 @@ pub struct Pair {
     /// its regions are polygons), so a comparison of it is on chords even where `shared` has no
     /// curve of its own.
     chords: bool,
+    /// Whether a design names the pair's faces the other way round than `faces` ([`pairs_at`]).
+    /// `faces` runs by face number, which a rebuild can change; the order a design saved does
+    /// not, and decides which way the sheet faces (decision 121).
+    turned: bool,
 }
 
 impl Pair {
@@ -280,6 +285,13 @@ impl Pair {
     /// Whether the wall is flat or drafted (two planes).
     pub fn is_flat(&self) -> bool {
         self.round.is_none()
+    }
+
+    /// The pair's two points in the order the design names its faces: `points`, or the other way
+    /// round. A feature stores these, so that each rebuild gives its sheet the same facing.
+    pub fn points_as_named(&self) -> [[f64; 3]; 2] {
+        let [a, b] = self.points;
+        if self.turned { [b, a] } else { [a, b] }
     }
 
     /// A freeform wall's proof: `None` for a flat or round wall.
@@ -1252,6 +1264,7 @@ fn round_pair(
         round: Some(Round { sheet_face, whole, full, holes }),
         free: None,
         chords: false,
+        turned: false,
     }))
 }
 
@@ -1437,6 +1450,7 @@ fn free_pair(look: &Look, w: &OffsetWall) -> Result<FreeRead> {
             cut_at: ends.map(|e| e.cut_at).unwrap_or_default(),
         }),
         chords: false,
+        turned: false,
     })))
 }
 
@@ -2661,6 +2675,7 @@ fn pair_of(look: &Look, faces: [usize; 2], a: &Flat, b: &Flat, gap: f64, mid: Ou
         round: None,
         free: None,
         chords: false,
+        turned: false,
     }))
 }
 
@@ -3155,6 +3170,7 @@ fn drafted_pair(look: &Look, faces: [usize; 2], a: &Flat, b: &Flat, d: &DraftedP
         free: None,
         // Read as polygons through the faces' edge points: curved edges are chords here.
         chords: !(straight_edged(q, faces[0]) && straight_edged(q, faces[1])),
+        turned: false,
     })))
 }
 
@@ -3180,8 +3196,13 @@ pub struct Sheet {
     /// Whether the joints left nothing of the sheet (a wall no taller than the plate it stands
     /// in): it is not built, and the walls it joins hold its material.
     pub collapsed: bool,
-    /// The sheet's unit normal: toward the first face of its pair.
+    /// The halfway plane's unit normal: toward the first of `faces`. Not the way the sheet's body
+    /// faces: that is `frame`'s, or the opposite when `turned`.
     pub normal: [f64; 3],
+    /// Whether the sheet is built facing the other way than `frame` (its pair's order as the
+    /// design saved it, against the order of `faces`). Only a flat or drafted wall's sheet is: a
+    /// round wall's follows its material, whatever its pair's order.
+    pub turned: bool,
     /// The sheet's plane frame: the halfway plane, in the coordinates `holes` are read in.
     pub frame: Plane,
     /// The holes through the sheet (an opening through both faces of the pair), in `frame`'s
@@ -3650,6 +3671,7 @@ fn make_sheets(body: &Body, pairs: &[Pair], build: &Build, run: Run) -> Result<(
                     curved: true,
                     collapsed: false,
                     normal: [0.0, 0.0, 0.0],
+                    turned: false,
                     frame: Plane::XY,
                     holes: Vec::new(),
                     notes,
@@ -3729,6 +3751,7 @@ fn make_sheets(body: &Body, pairs: &[Pair], build: &Build, run: Run) -> Result<(
                     thickness: p.thickness,
                     corners,
                     normal: p.mid.outward,
+                    turned: p.turned,
                     frame,
                     outline: region.outer.clone(),
                     curved,
@@ -4649,7 +4672,9 @@ pub fn face_at(body: &Body, p: [f64; 3]) -> Option<usize> {
 
 /// The pairs of `analysis` whose faces hold `points` (one pair of points per pair, as a design
 /// stores them): the pairs a feature built, found again without the heuristics. A pair is matched
-/// by its faces whatever its confidence.
+/// by its faces whatever its confidence, and keeps the order its points are given in: that, not
+/// the faces' numbers, says which way its sheet faces ([`surface_bodies`], decision 121). A pair
+/// given twice is taken once, in its first order.
 ///
 /// # Errors
 /// A point on no face, or two faces that are no pair of the analysis (the design changed so that
@@ -4668,10 +4693,83 @@ pub fn pairs_at(body: &Body, analysis: &Analysis, points: &[[[f64; 3]; 2]]) -> R
             )));
         };
         if !out.iter().any(|p| p.faces == found.faces) {
-            out.push(found.clone());
+            out.push(Pair { turned: found.faces != [fa, fb], ..found.clone() });
         }
     }
     Ok(out)
+}
+
+/// The pairs of Midsurface `feature` (counted from 0, in its saved order) whose sheet faces the
+/// other way in `saved` than in `rebuilt`, and how many of its sheets' faces do. `saved` is the
+/// state another build saved after the feature and `rebuilt` this build's, or both are the
+/// design's final state; `model` is the rebuild. Each sheet is compared with the saved face in the
+/// same place ([`solidcraft_kernel::faces_turned_over`]); its pair is the one whose two faces lie
+/// nearest it. A sheet no saved body shows is not told.
+pub fn pairs_turned_over(
+    doc: &crate::Document,
+    model: &crate::Model,
+    feature: u64,
+    saved: &crate::ModelState,
+    rebuilt: &crate::ModelState,
+) -> (BTreeSet<usize>, usize) {
+    let none = (BTreeSet::new(), 0);
+    let Some(crate::FeatureKind::SurfaceMidsurface { body, faces, .. }) = doc.feature(feature).map(|f| &f.kind) else { return none };
+    let of = |state: &crate::ModelState| state.bodies.iter().filter(|b| b.feature == feature).cloned().collect::<Vec<_>>();
+    let was = of(saved);
+    let turned: Vec<(crate::ModelBody, Vec<Vec3>)> = of(rebuilt)
+        .into_iter()
+        .map(|now| {
+            let at = was.iter().flat_map(|was| solidcraft_kernel::faces_turned_over(&was.body, &now.body)).map(|(_, p)| p).collect();
+            (now, at)
+        })
+        .filter(|(_, at): &(_, Vec<Vec3>)| !at.is_empty())
+        .collect();
+    let count = turned.iter().map(|(_, at)| at.len()).sum();
+    if count == 0 {
+        return none;
+    }
+    // The pairs' faces, found as the rebuild found them.
+    let before = model.state_before(feature);
+    let picks: Vec<Vec3> = rebuilt.face_points_used(feature).map_or_else(|| crate::plain(faces), <[Vec3]>::to_vec);
+    let Some(solid) = crate::eval::body_at(&before, body, &picks).ok().and_then(|i| before.bodies.get(i)) else { return (BTreeSet::new(), count) };
+    let walls: Vec<Option<[usize; 2]>> =
+        picks.as_chunks::<2>().0.iter().map(|[a, b]| Some([face_at(&solid.body, array(*a))?, face_at(&solid.body, array(*b))?])).collect();
+    let mut pairs = BTreeSet::new();
+    for (now, at) in &turned {
+        // The sheets lie where the solid is shown, unless their body has a placement of its own.
+        let placed = match doc.model_body_offset(solid).filter(|_| !doc.body_offsets.contains_key(&now.name)) {
+            Some(offset) => solidcraft_kernel::transform_matrix(&solid.body, *offset).ok(),
+            None => Some(solid.body.clone()),
+        };
+        let Some(placed) = placed else { continue };
+        for p in at {
+            let away = |f: usize| Some(placed.closest_to_point(&[f], &[], array(*p)).ok()??.distance);
+            let nearest = walls
+                .iter()
+                .enumerate()
+                .filter_map(|(k, wall)| wall.and_then(|[a, b]| Some((away(a)? + away(b)?, k))))
+                .min_by(|x, y| x.0.total_cmp(&y.0));
+            pairs.extend(nearest.map(|(_, k)| k));
+        }
+    }
+    (pairs, count)
+}
+
+/// Swap the two faces of each of `pairs` (counted from 0) of a Midsurface: their points and their
+/// saved names. A flat or drafted wall's sheet then faces the other way. Any other feature is left
+/// as it is.
+pub fn swap_pairs(feature: &mut crate::Feature, pairs: &BTreeSet<usize>) {
+    let crate::FeatureKind::SurfaceMidsurface { faces, .. } = &mut feature.kind else { return };
+    for &k in pairs {
+        let Some(second) = k.checked_mul(2).and_then(|first| first.checked_add(1)).filter(|second| *second < faces.len()) else { continue };
+        faces.swap(second - 1, second);
+        if feature.face_names.len() == second {
+            feature.face_names.push(String::new());
+        }
+        if second < feature.face_names.len() {
+            feature.face_names.swap(second - 1, second);
+        }
+    }
 }
 
 /// Where every face of the body went: in a built pair, the rim of a built wall, or reported.
@@ -5021,6 +5119,10 @@ fn holes_within(region: Region2, faces: [usize; 2]) -> Result<Vec<Region2>> {
 /// The surface bodies of `sheets`: one, sewn where they meet, when `sew`; otherwise a body per
 /// sheet, joined to none. Sheets that close up when sewn (a sealed hollow box's six walls) give a
 /// solid, as every sewing does (`surface.stitch`): the same faces, with the side they bound.
+///
+/// Which way a sheet faces: a flat wall's away from the first face of its pair, toward the
+/// second; a drafted wall's toward the first; both as the design names the pair
+/// ([`Sheet::turned`]). A round wall's faces out from the material its sheet face bounds.
 pub fn surface_bodies(sheets: &[Sheet], sew: bool) -> Result<Vec<Body>> {
     let bad = |m: String| DocError::Invalid(format!("midsurface: {m}"));
     let mut patches: Vec<Body> = Vec::with_capacity(sheets.len());
@@ -5054,7 +5156,14 @@ pub fn surface_bodies(sheets: &[Sheet], sew: bool) -> Result<Vec<Body>> {
         // A curved outline is never moved by a joint: its holes stay where the pair put them.
         let regions = if sheet.curved || sheet.holes.is_empty() { vec![region] } else { holes_within(region, sheet.faces)? };
         for r in &regions {
-            patches.push(patch_region(&plane, r).map_err(|e| bad(format!("sheet of faces {:?}: {e}", sheet.faces)))?);
+            // A turned sheet is the same region on the same plane seen from behind: the frame's y
+            // axis the other way, and the region mirrored with it.
+            let made = if sheet.turned {
+                patch_region(&Plane { origin: plane.origin, x: plane.x, y: -plane.y }, &mirror_y(r))
+            } else {
+                patch_region(&plane, r)
+            };
+            patches.push(made.map_err(|e| bad(format!("sheet of faces {:?}: {e}", sheet.faces)))?);
         }
     }
     match patches.as_slice() {
@@ -5982,6 +6091,55 @@ mod tests {
         assert!(pairs_at(&beam, &a, &[[[500.0, 0.0, 0.0], [0.0, 0.0, 0.0]]]).is_err());
         let not_a_pair = [a.pairs[0].points[0], [0.0, 30.0, 50.0]];
         assert!(pairs_at(&beam, &a, &[not_a_pair]).is_err());
+    }
+
+    /// The one sheet `points` give on `body`: its way of facing (its face's normal), its area and
+    /// its lowest and highest z.
+    fn sheet_named(body: &Body, max: f64, points: [[f64; 3]; 2]) -> (Vec3, f64, [f64; 2]) {
+        let a = analyze(body, &opts(max)).unwrap();
+        let chosen = pairs_at(body, &a, &[points]).unwrap();
+        assert_eq!(chosen[0].points_as_named().map(|p| face_at(body, p)), points.map(|p| face_at(body, p)), "stored again in the same order");
+        let made = surface_body(&sheets(body, &chosen).unwrap()).unwrap();
+        let b = made.exact_bounds().unwrap();
+        (made.planar_face(0).unwrap().normal(), solidcraft_kernel::measure(&made).unwrap().area, [b.min.z, b.max.z])
+    }
+
+    #[test]
+    fn a_flat_sheet_faces_as_its_pair_was_saved_whatever_the_faces_numbers() {
+        // A plate 40 x 30 x 2 with a hole of radius 5 off its middle, at (10, 15). Its two faces
+        // are named by points at z = 0 and z = 2. The sheet, at z = 1 and 1200 - 25 pi in area, faces from the
+        // first point named to the second: up for (0, 2), down for (2, 0).
+        let hole = Loop2::circle(Vec2::new(10.0, 15.0), 5.0);
+        let plate = extrude(&Plane::XY, &[Region2 { outer: rect(40.0, 30.0).outer, holes: vec![hole] }], 0.0, 2.0).unwrap().pop().unwrap();
+        // The same plate made upside down and turned half round on y = 15, z = 1, which leaves it
+        // where it was: the same solid, its two faces numbered the other way round.
+        let over = solidcraft_kernel::transform(&plate, Vec3::ZERO, Vec3::new(0.0, 15.0, 1.0), Vec3::X, PI).unwrap();
+        let first_z = |b: &Body| analyze(b, &opts(5.0)).unwrap().pairs[0].points[0][2];
+        assert!((first_z(&plate) - first_z(&over)).abs() > 1.0, "the pair's first face is the other one there");
+        let (low, high) = ([30.0, 15.0, 0.0], [30.0, 15.0, 2.0]);
+        for body in [&plate, &over] {
+            for (points, up) in [([low, high], 1.0), ([high, low], -1.0)] {
+                let (n, area, z) = sheet_named(body, 5.0, points);
+                assert!((n.z - up).abs() < 1e-9, "{points:?}: {n}");
+                assert!((area - (1200.0 - 25.0 * PI)).abs() < 1e-6, "{area}");
+                assert!(z.iter().all(|z| (z - 1.0).abs() < 1e-4), "{z:?}");
+                // The hole stays at x = 10: mirrored with the frame, not left on the other side.
+                let a = analyze(body, &opts(5.0)).unwrap();
+                let made = surface_body(&sheets(body, &pairs_at(body, &a, &[points]).unwrap()).unwrap()).unwrap();
+                assert!(face_at(&made, [10.0, 15.0, 1.0]).is_none() && face_at(&made, [30.0, 15.0, 1.0]).is_some());
+                assert!(face_at(&made, [10.0, 21.0, 1.0]).is_some() && face_at(&made, [10.0, 9.0, 1.0]).is_some());
+            }
+        }
+    }
+
+    #[test]
+    fn a_drafted_sheet_turns_over_with_its_saved_pair() {
+        // The wedge's one pair, named both ways round: the same sheet, facing opposite ways.
+        let body = wedge(60.0, 3.0);
+        let [a, b] = analyze(&body, &opts(10.0)).unwrap().pairs[0].points;
+        let ((one, area, _), (other, again, _)) = (sheet_named(&body, 10.0, [a, b]), sheet_named(&body, 10.0, [b, a]));
+        assert!((one.dot(other) + 1.0).abs() < 1e-9, "{one} and {other}");
+        assert!((area - again).abs() < 1e-6 * area, "{area} and {again}");
     }
 
     /// The pairs' thicknesses and areas, sorted: what a body's analysis says whatever its faces'
@@ -9270,6 +9428,7 @@ mod tests {
             curved: false,
             collapsed: false,
             normal: [0.0, 0.0, 1.0],
+            turned: false,
             frame: Plane::XY,
             holes: vec![],
             notes: vec![],
@@ -9318,6 +9477,7 @@ mod tests {
             curved: false,
             collapsed: false,
             normal: [0.0, 0.0, 1.0],
+            turned: false,
             frame: Plane::XY,
             holes: vec![],
             notes: vec![],
@@ -9351,6 +9511,7 @@ mod tests {
             curved: false,
             collapsed: false,
             normal: [0.0, 0.0, 1.0],
+            turned: false,
             frame: Plane::XY,
             holes: vec![],
             notes: vec![],
@@ -9388,6 +9549,7 @@ mod tests {
                 curved: false,
                 collapsed: false,
                 normal: [0.0, 0.0, 1.0],
+                turned: false,
                 frame: Plane::XY,
                 holes: vec![],
                 notes: vec![],

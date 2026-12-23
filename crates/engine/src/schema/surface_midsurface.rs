@@ -59,8 +59,9 @@ pub struct MidsurfaceParams {
     #[serde(default)]
     pub min_aspect: Option<f64>,
     /// The pairs to build, each two points `[[x,y,z], [x,y,z]]`, one on each face (as
-    /// `surface.midsurface_analyze` lists them), 1 to 10,000 of them. Default: the confident
-    /// pairs.
+    /// `surface.midsurface_analyze` lists them), 1 to 10,000 of them. A pair's order says which
+    /// way its sheet faces: a flat wall's from the first face toward the second, a drafted wall's
+    /// toward the first; a round wall's does not depend on it. Default: the confident pairs.
     #[serde(default)]
     #[schemars(length(min = 1, max = 10000))]
     pub pairs: Option<Vec<[Point3; 2]>>,

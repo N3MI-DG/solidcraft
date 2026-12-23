@@ -2078,7 +2078,7 @@ fn mirrored_y(s: &Seg2) -> Seg2 {
 
 /// A region mirrored in the sketch x axis (y → −y), exactly: free-form curves through their
 /// control points.
-fn mirror_y(r: &Region2) -> Region2 {
+pub(crate) fn mirror_y(r: &Region2) -> Region2 {
     let f = |p: Vec2| Vec2::new(p.x, -p.y);
     let m = |l: &Loop2| {
         // -0.0: a start of +0.0 mirrors to -0.0, as `-start` does.

@@ -2844,9 +2844,12 @@ impl KeepOpened {
     /// Keep it once the design is open in `s`, on a thread of its own once its imports' checks
     /// end: the open does not wait for it. Only when the open left the design as it was read: one
     /// that changed it (a rebuild that differs from the file's stale model keeps the saved
-    /// bodies in new features, an unsaved change) is opened as before the next time.
+    /// bodies in new features, an unsaved change) is opened as before the next time. A read-only
+    /// design changed so has nothing unsaved, but its change is an undo step
+    /// ([`super::open_saved_model::keep_saved_model`]): the rebuild kept here is not what it shows.
+    /// Nor an older design whose sheets' facing may have to be told each time it is opened.
     pub(super) fn write(self, s: &Session) {
-        if s.is_dirty() {
+        if s.is_dirty() || !s.undo.is_empty() || super::open_saved_facing::may_be_told(&s.doc, &s.model) {
             return;
         }
         let pending = self.pending;

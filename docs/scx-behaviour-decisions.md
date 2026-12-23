@@ -947,7 +947,7 @@ Each entry says:
 - **Why:** the other faces' exact curves are right whatever happens to one face.
 - **Decided:** the port, 2026-12-22.
 - **Tests:** doc `project::projection_cache_tests` (main's four on the fallback and its note).
-- **Status:** written on branch `r41-lost-fixes`, not built yet.
+- **Status:** branch `r41-lost-fixes`, tested.
 
 ### 118. Delete Face takes a later round off only where scx can do it from the body alone (scx PF4891)
 - **Before (main):** a round that ends in the corner of a later round is deleted by taking the later round off and putting it back. Where that fails, main could also undo the later feature by the body the timeline had before it (SolidCraft PR #30837).
@@ -955,7 +955,7 @@ Each entry says:
 - **Why:** scx's Delete Face takes no earlier bodies yet. A refusal changes nothing in the part.
 - **Decided:** the port, 2026-12-22, until scx PF4891.
 - **Tests:** kernel `delete_face::tests` (main's three on a later round's corner and a pocket's upright round).
-- **Status:** written on branch `r41-lost-fixes`, not built yet.
+- **Status:** branch `r41-lost-fixes`, tested.
 
 ### 119. Repair Part mends curve cusps with scx's heal, and counts its edits by comparing the edges
 - **Before (main):** `heal_curve_cusps` cut, split or refitted a curve or a UV trim that turned more sharply than its edge's tolerance, and reported each edit and the gap it measured. SMLib's numbered tests (#13, #14) found the cusps.
@@ -963,7 +963,7 @@ Each entry says:
 - **Why:** no tolerance is raised in either, and the part that comes out is what matters. The bound is at least the true gap.
 - **Decided:** the port, 2026-12-22.
 - **Tests:** kernel `repair::tests::repair_heals_2d_uv_trim_cusp_and_3d_bspline_cusp_without_raising_tolerances` (Test change), `tolerance_heal::tests::curve_cusp_heal_summary_mentions_actions_and_check_counts`.
-- **Status:** written on branch `r41-lost-fixes`, not built yet.
+- **Status:** branch `r41-lost-fixes`, tested.
 
 ### 120. Every body of a STEP surface model has the model's layer and is hidden with it
 - **Before (main):** a surface model with closed shells beside open ones came in as one body per closed shell and one or more sheets. The closed shells' bodies had the model's colour and material, but not its layer, and showed when the file hid the model.
@@ -971,4 +971,25 @@ Each entry says:
 - **Why:** the file says it of the model, which is all of its bodies.
 - **Decided:** the port coordinator asked for the layer, 2026-12-22; hiding follows the same rule.
 - **Tests:** kernel `step_in::tests::an_assembly_places_every_body_of_a_surface_model_twice`, `a_surface_models_body_that_is_not_built_is_said_beside_the_one_that_is`.
-- **Status:** written on branch `r41-lost-fixes`, not built yet.
+- **Status:** branch `r41-lost-fixes`, tested.
+
+### 121. A Midsurface sheet faces the way its saved pair says (APP-31), and an older design opens with the facing it was saved with
+- **Before (main too):** a flat wall's sheet faces away from its pair's first face, toward the second (a drafted wall's toward the first). The first was the face with the lower number, at every rebuild, whatever order the feature had saved. scx numbers the faces of a joined body in another order than solidcore, so half of a T's floor turned over when a 0.67.0 design was rebuilt, and an Offset Surface of it went the other way.
+- **Now:** the feature's saved pair decides: its first point's face is the first. A renumbering of the solid's faces, by another kernel or by an edit upstream, no longer turns a sheet over. `surface.midsurface`'s `pairs` are saved in the order given, and Find Pairs keeps the order of a pair that already has a card.
+- **Unchanged:** the analysis lists pairs by face number, and that is the order saved when no `pairs` are given, so new sheets face as before. A round wall's sheet follows its material and never depended on the order.
+- **Designs saved before this rule:** the pair can name another facing than the saved model shows, because the faces were numbered another way, or because solidcore's stitch turned the sheet over (the rib of that T, saved facing -y from a pair that says +y). Opening such a design compares each sheet with the saved body's face in the same place, as the feature left it (or in the final model, when the file has no room for that state). Where they face opposite ways the pair's two faces are swapped in the feature, once, in the open's one undo step, and the open says so by the feature's name. A swap that does not turn its sheet is taken back. Without a saved model that shows the sheet nothing is swapped.
+- **Designs saved since:** never swapped, nor is any design while it is edited. `midsurface-saved-pair-order` in a file's `format_pending` tells them apart; nothing else is saved. A 0.67.0 design that an earlier scx build turned over and saved keeps the facing that build saved: that is what its model shows.
+- **Sheets on opening, any feature:** two sheets of one shape are now also compared by which way their faces face. One that turned over is a difference ("it has the same shape, but faces the other way") and is treated like any other: the body is kept as it was saved and Undo shows the rebuilt one. Before, nothing was said, and only an offset of it came out elsewhere. Solids are not asked.
+- **An edit before the rebuild ends:** as for every other difference, the design is then rebuilt as edited and compared with what it shows; a sheet that turned over is told, but no pair is swapped.
+- **Only told:** Stitch, and the other features that sew sheets (Surface Trim with `stitch`, the rounds of surfaces, Patch, Blend Between), store no facing and get nothing extra for now: a result of theirs that turns over is told and kept as saved. No Reverse Normal feature and no stored list of facings until a real case turns up (the port coordinator, 2026-12-22).
+- **Sheets the saved model can't show:** where a later feature used the sheets up, nothing in the file may say which way they faced. The open then says so, by name: "Tee: its sheets may face another way than when the design was saved, by an older version of SolidCraft, and Wall goes by the side they face. Check that it, and every offset or thicken after it, is on the side you want". Only when all of this holds: the design was saved before this rule; the feature sews sheets (Stitch, Patch, Midsurface, Trim and Blend with `stitch`, the rounds of surfaces) and its rebuilt sheet has an edge where three or more faces meet; the file shows neither the feature's own state nor, at the end, every one of its sheets in place; and a later feature goes by the side they face, directly or through a feature between: Thicken (not symmetric), Offset Surface, Extend at an angle, Ruled Surface along or at an angle to the normal, a chamfer of two sizes, Morph along the normals. Where the file kept the feature's own state it is compared: the same facing says nothing, another says the sheets "face another way". Such a design's rebuild is not kept as this build's model, so each open says it until the design is saved. A sketch or a plane on a sheet's face needs no notice: it loses a face that turned over and says so (coordinator, 2026-12-23).
+- **On the same scx:** the rule is the app's, so the kernel's number does not tell an older result from this one. A Midsurface of a design saved before the rule is always evaluated again when the design is opened, and compared.
+- **Read-only opens (APP-33):** the rebuild of a design is kept so the next open need not repeat it, only where the open changed nothing. A read-only open that kept a saved body (or swapped a pair) has nothing unsaved and passed for unchanged: every later open then showed the rebuilt body, with no word of the saved one. Now such a rebuild is not kept.
+- **Scripts:** `pairs` given in the other order than `surface.midsurface_analyze` lists them now turn the sheet; before, the order was ignored.
+- **Not covered:** a freeform wall's sheet is its first face's offset. scx builds none yet; when it does, the saved order has to be read there too.
+- **Open:** which way a new sheet should face when nothing is saved yet.
+- **Why:** the order was the only record of the facing the user saw and worked with.
+- **Decided:** the port coordinator, 2026-12-22.
+- **scx PF7242:** at an edge of three or more sheets scx will turn sheets that run on smoothly into each other to one side; it waits for this. The T needs nothing from it: its floor halves agree and its rib is square to them.
+- **Tests:** kernel `a_face_turned_over_in_place_is_told_and_no_other`; format `a_file_says_which_changes_it_was_written_with`; `a_sheet_is_shown_where_each_of_its_faces_is_in_place`; engine `cmd::open_saved_facing_tests`, `cmd::open_kept_tests::a_read_only_open_that_kept_a_saved_body_is_compared_again_the_next_time`, `an_offset_of_every_sheet_of_the_0_67_0_tee_goes_where_it_did`; doc `midsurface::tests::{a_flat_sheet_faces_as_its_pair_was_saved_whatever_the_faces_numbers, a_drafted_sheet_turns_over_with_its_saved_pair}`; engine `an_offset_of_either_half_of_the_0_67_0_tees_floor_goes_up`, `each_half_of_a_tees_floor_faces_as_its_own_design_stored_it`; ui-egui `find_pairs_keeps_the_order_an_edited_feature_stored`.
+- **Status:** branch `r41-mid-facing`, built on scx 4345cf80ae; the tests above pass. Of the repository's 141 saved designs two say something new, `midsurface-square-tee-0.67.0.sc` and `midsurface-leaning-ribs-0.67.0.sc`: one sheet each keeps its saved side by its pair's swap.
