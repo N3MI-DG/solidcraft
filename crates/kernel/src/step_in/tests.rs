@@ -2585,8 +2585,8 @@ fn an_assembly_places_every_body_of_a_surface_model_twice() {
     let placed: Vec<(Vec<usize>, Vec<u64>)> = imp.tree[0].children.iter().map(|n| (n.bodies.clone(), n.items.clone())).collect();
     assert_eq!(placed, [(vec![0, 1], vec![100, 110]), (vec![2, 3], vec![100, 110])]);
     // Each of them can be picked out by its place among the file's bodies.
-    let third = step_import_selection_shared(&t, Some(3)).unwrap();
-    assert_eq!(third.bodies.iter().map(|b| b.source_item).collect::<Vec<_>>(), [110]);
+    let last = step_import_selection_shared(&t, Some(3)).unwrap();
+    assert_eq!(last.bodies.iter().map(|b| b.source_item).collect::<Vec<_>>(), [110]);
 }
 
 /// One body of a surface model that can't be made is said, by its own item, beside the one that
