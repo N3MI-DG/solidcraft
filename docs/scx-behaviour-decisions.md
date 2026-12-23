@@ -43,6 +43,7 @@ Each entry says:
 - **Tracking:** scx PF2702 (`crates/scx-blend/src/narrow_end.rs`), docs/12 `chamfer-notch-past-narrow-end-face`; scx ruled PF4646 no gap (round 24).
 - **Effect:** hell_with_a_chamfer after Chamfer5 is 99811.8006 mm3 on scx against the current pin's (v0.64) 99770.1340: the pin's carried-on cap notches the boss by `int_0^8 s (8 - s) ds = 256/3` at each end, `125/6` more than the chamfer's own section reaches, so scx keeps `2 x 125/6 = 41.667` mm3 more (99770.1340 + 41.6667 = 99811.8007, the last digit the two bodies' own rounding). Benchmarks expect this difference; no test asserts hwc's volume (checked round 24).
 - **Status:** done (scx PF2702, best for users over the pin, as asked in our 12-08 repro-hell-chamfer README). Designs that relied on the notch rebuild differently.
+- **Main agrees since 2026-12-23 (#33634):** its chamfers and rounds now stop at the bevel too, and the volume it moves by, `5^3 / 6 = 125/6` mm3 a side, is the one above.
 
 ### 5. A chamfer continuous across a support's seam is one face
 - **Before:** solidcore split it into one face per picked edge piece at the seam.
@@ -1128,3 +1129,14 @@ Each entry says:
 - **Now, as in main:** the record is left out and named in the import's messages, and the rest comes in. Products that no top-level product reaches are told once: their structure is left out and their solids come in without it.
 - **Decided:** scx, 2026-12-23 (PF7478).
 - **Tests:** scx's own; the import's messages here are main's (`step_in::tests`).
+
+### 133. What scx sampled instead of proving is told in words, and a face that can't be moved says what closes
+- **Before (the port):** the Surface Types panel and the Certify geometry warning listed scx's own names for what a body rests on samples for ("WallsFold", "HeightSlices"). A face too tight to offset was told as "its offset by 2.4 mm collapses (a radius of curvature 1.5 mm)", or in scx's words.
+- **Now:** each of scx's marks has a short name in plain words, such as "folds in the walls of a loft". Marks that mean the same to the user share one, and it is said once. A mark that a newer scx adds stops the build until it has words.
+- **Scripts:** `inspect.face_kernel_info` still gives scx's exact names in `sampled_not_proved`.
+- **A face that can't be moved** is named with the distance, what would shrink to nothing or fold, and at which distance: "shell: face 3 could not be moved in by 2.4 mm: its radius would shrink to nothing at 1.5 mm; the distance must be less than that".
+- **A wall exactly half the width between two faces of a boss** asks for a slightly thinner or slightly thicker wall, as in main (#17272). Before, it said the wall must be thinner, though a thicker one may build too.
+- **Why:** the names mean nothing outside scx's code.
+- **Decided:** the port coordinator, 2026-12-23.
+- **Tests:** kernel `sampled_check::tests::every_mark_of_scx_has_words`, `marks_that_share_words_are_said_once`, `modify_history_tests::a_face_that_cannot_be_moved_in_says_what_closes_and_where`, `a_shell_where_the_walls_meet_asks_for_another_wall_than_the_refused_one`; ui-egui `surface_types_view_tests::every_sampled_check_has_a_label`. Test changes: `the_tooltip_lists_what_the_body_s_steps_sampled_rather_than_proved` and three in engine `sampled_not_proved_tests`.
+- **Status:** branch `catchup-bce254529d`; not compiled yet.

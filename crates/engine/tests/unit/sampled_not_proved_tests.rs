@@ -7,6 +7,12 @@ use solidcraft_derive::json;
 
 use crate::Session;
 
+/// What a feature warning says for the checks `owed` (`inspect`'s names).
+fn words(owed: &[&str]) -> String {
+    use solidcraft_engine::kernel::sampled_check::{SampledCheck, in_words};
+    in_words(owed.iter().copied(), SampledCheck::words).join(", ")
+}
+
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"))
 }
@@ -16,6 +22,8 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 /// surface's smoothness at their full knots. Those are listed with the body's details
 /// (`inspect.face_kernel_info`'s `sampled_not_proved`) whatever "Certify geometry" says, and are a
 /// feature warning only with it on: a check that was sampled, not failed.
+/// Test change: the warning listed scx's names, as `inspect` still does; it now says what was sampled
+/// in words (behaviour decision 133), for these two checks as written here.
 #[test]
 fn a_parallel_loft_lists_what_it_sampled_and_warns_of_it_only_with_certify_geometry_on() {
     solidcraft_engine::kernel::rigor::following_designs(|| {
@@ -45,7 +53,10 @@ fn a_parallel_loft_lists_what_it_sampled_and_warns_of_it_only_with_certify_geome
                 }
                 if certify {
                     let warning = warning.as_deref().unwrap_or_default();
-                    assert!(warning.contains("Duct: sampled, not proved: ") && owed.iter().all(|o| warning.contains(o)), "{case}: {warning:?}");
+                    assert!(warning.contains(&format!("Duct: sampled, not proved: {}", words(&owed))), "{case}: {warning:?}");
+                    assert!(warning.contains("folds in the walls of a loft"), "{case}: {warning:?}");
+                    assert!(!arcs || warning.contains("smoothness of a surface"), "{case}: {warning:?}");
+                    assert!(owed.iter().all(|o| !warning.contains(o)), "{case}: scx's names are not shown: {warning:?}");
                 } else {
                     assert_eq!(warning, None, "{case}");
                 }
@@ -60,6 +71,7 @@ fn a_parallel_loft_lists_what_it_sampled_and_warns_of_it_only_with_certify_geome
 /// reads like a note (here one put on the loft's result by hand, as a build gives one) is kept
 /// whole with "Certify geometry" off and on. Switching it off drops the note, on brings it back,
 /// once.
+/// Test change: the note's text is in words, not scx's names (behaviour decision 133).
 #[test]
 fn a_loft_s_sampled_note_comes_off_exactly_with_a_punctuated_body_name_and_an_ordinary_warning() {
     solidcraft_engine::kernel::rigor::following_designs(|| {
@@ -77,7 +89,7 @@ fn a_loft_s_sampled_note_comes_off_exactly_with_a_punctuated_body_name_and_an_or
             let info = run(&mut s, "inspect.face_kernel_info", json!({"body": "Duct; East", "face": 0}));
             let owed: Vec<&str> = info["sampled_not_proved"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
             assert!(owed.contains(&"WallsFold") && owed.contains(&"SurfaceHealth"), "{info}");
-            let note = format!("Duct; East: sampled, not proved: {}", owed.join(", "));
+            let note = format!("Duct; East: sampled, not proved: {}", words(&owed));
             let warning = |s: &Session| s.model.results.iter().find(|r| r.id == id).and_then(|r| r.warning.clone());
             assert_eq!(warning(&s), certify.then(|| note.clone()), "certify {certify}");
             // An ordinary warning before the notes, as a build leaves one.
@@ -122,6 +134,7 @@ fn a_loft_s_sampled_note_comes_off_exactly_with_a_punctuated_body_name_and_an_or
 /// warning, the note being worked out again from the bodies), and its saved record keeps only
 /// the ordinary warning. A body named `Duct; East` and an ordinary warning that reads like a note
 /// are kept whole.
+/// Test change: the note's text is in words, not scx's names (behaviour decision 133).
 #[test]
 fn a_loft_s_sampled_note_passed_on_through_kept_results_is_added_once_and_never_saved() {
     use solidcraft_engine::doc::{KeptResults, Model};
@@ -139,7 +152,7 @@ fn a_loft_s_sampled_note_passed_on_through_kept_results_is_added_once_and_never_
         let info = run(&mut s, "inspect.face_kernel_info", json!({"body": "Duct; East", "face": 0}));
         let owed: Vec<&str> = info["sampled_not_proved"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
         assert!(owed.contains(&"WallsFold") && owed.contains(&"SurfaceHealth"), "{info}");
-        let note = format!("Duct; East: sampled, not proved: {}", owed.join(", "));
+        let note = format!("Duct; East: sampled, not proved: {}", words(&owed));
         let want = format!("{ordinary}; {note}");
         let warning = |m: &Model| m.results.iter().find(|r| r.id == id).and_then(|r| r.warning.clone());
         // An ordinary warning before the note, as a build leaves one; refreshed, the evaluation settled.

@@ -36548,7 +36548,7 @@ const SAMPLED_NOT_PROVED: &str = ": sampled, not proved: ";
 
 /// A feature's notes for the proofs the kernel sampled rather than proved in the bodies it made
 /// (`Body::sampled_not_proved`), one per body, joined as warnings are: `<body>: sampled, not
-/// proved: SurfaceHealth, WallsFold`, only with the design's "Certify geometry" on (decision 68).
+/// proved: smoothness of a surface, folds in the walls of a loft`, only with the design's "Certify geometry" on (decision 68).
 /// With it off these are no warning: they are listed with the body's details (Inspect), and the
 /// feature is not marked for a check that did not fail. `None` where there are none.
 fn sampled_not_proved_notes(doc: &Document, f: &Feature, st: &ModelState) -> Option<Arc<str>> {
@@ -36561,7 +36561,8 @@ fn sampled_not_proved_notes(doc: &Document, f: &Feature, st: &ModelState) -> Opt
         .filter(|b| b.feature == f.id)
         .filter_map(|b| {
             let owed = b.body.sampled_not_proved();
-            (!owed.is_empty()).then(|| format!("{}{SAMPLED_NOT_PROVED}{}", b.name, owed.join(", ")))
+            let words = kernel::sampled_check::in_words(owed.iter().map(String::as_str), kernel::sampled_check::SampledCheck::words);
+            (!words.is_empty()).then(|| format!("{}{SAMPLED_NOT_PROVED}{}", b.name, words.join(", ")))
         })
         .collect();
     (!notes.is_empty()).then(|| notes.join("; ").into())

@@ -98,6 +98,8 @@ fn the_tooltip_describes_a_cylinder_wall() {
 /// parallel planes lists the proof its walls owe (scx samples whether they fold) on a labelled
 /// row, with "Certify geometry" off and on alike; a box made beside it lists none (the clean
 /// control).
+/// Test change: the row said scx's own name for the check, `WallsFold`; it now says what was
+/// sampled in words (behaviour decision 133).
 #[test]
 fn the_tooltip_lists_what_the_body_s_steps_sampled_rather_than_proved() {
     crate::i18n::install();
@@ -116,9 +118,24 @@ fn the_tooltip_lists_what_the_body_s_steps_sampled_rather_than_proved() {
         let duct = rows("Duct");
         let owed: Vec<&String> = duct.iter().filter(|r| r.starts_with("Sampled, not proved: ")).collect();
         assert_eq!(owed.len(), 1, "certify {certify}: {duct:?}");
-        assert!(owed[0].contains("WallsFold"), "certify {certify}: {duct:?}");
+        assert!(owed[0].contains("folds in the walls of a loft") && !owed[0].contains("WallsFold"), "certify {certify}: {duct:?}");
         let block = rows("Block");
         assert!(!block.iter().any(|r| r.contains("Sampled, not proved")), "certify {certify}: {block:?}");
+    }
+}
+
+/// Every check scx can leave unproved has a label of its own words, in every language the panel's
+/// texts are written in; the English one is the kernel's, which a feature's warning uses.
+#[test]
+fn every_sampled_check_has_a_label() {
+    crate::i18n::install();
+    for check in SampledCheck::ALL {
+        assert_eq!(sampled_label(check), check.words(), "{check:?}");
+        let id = format!("ui.sampled_check_{}", check.id());
+        for language in ["ar", "de", "he", "ja", "ko", "vi", "zh"] {
+            let text = solidcraft_ui_text::Locale::for_language(language).text(&id);
+            assert!(!text.is_empty() && text != id && text != check.words(), "{language}: {id}: {text}");
+        }
     }
 }
 

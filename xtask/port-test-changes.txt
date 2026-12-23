@@ -162,6 +162,9 @@ crates/engine/tests/unit/cmd/sweep_options_tests.rs::a_sweep_round_a_circle_edge
 crates/engine/tests/unit/cmd/vertex_chamfer_tests.rs::what_cannot_be_cut_is_refused_and_leaves_the_block unknown a distance as long as its edge (10, 20 + 20 on the 40 edge) now cuts to the far vertex
 crates/engine/tests/unit/delete_face_tests.rs::a_split_piece_deleted_by_0_64_0_opens_as_rebuilt D97 the split line runs elsewhere across a flat side: the same solid, opened as rebuilt
 crates/engine/tests/unit/naming_history_tests.rs::a_round_saved_on_a_whole_closed_edge_builds_again_where_a_seam_split_it PF4665 on scx the circle at r 30, z -5 is one whole edge (no seam vertex lands on it) carrying the saved whole...
+crates/engine/tests/unit/sampled_not_proved_tests.rs::a_loft_s_sampled_note_comes_off_exactly_with_a_punctuated_body_name_and_an_ordinary_warning D133 the warning says what was sampled in words, not by scx's names
+crates/engine/tests/unit/sampled_not_proved_tests.rs::a_loft_s_sampled_note_passed_on_through_kept_results_is_added_once_and_never_saved D133 the warning says what was sampled in words, not by scx's names
+crates/engine/tests/unit/sampled_not_proved_tests.rs::a_parallel_loft_lists_what_it_sampled_and_warns_of_it_only_with_certify_geometry_on D133 the warning says what was sampled in words, not by scx's names
 crates/engine/tests/unit/schema/file_locks_tests.rs::opening_a_design_clears_a_stale_lock_and_says_so D10 each design here is saved unstamped, and unstamped means built on solidcore (main's rule)
 crates/engine/tests/unit/schema/motion_analysis_tests.rs::motion_analysis_replies_with_its_schemas D91 a colliding pair also says whether its depth is an upper bound (depth_not_proved, null or the note)
 crates/engine/tests/unit/schema/save_tests.rs::cache_level_sets_how_hard_one_save_compresses_the_saved_model D10 a save here stamps the design with scx's route (owner ruling 2026-12-09
@@ -315,6 +318,7 @@ crates/ui-egui/src/preselect_tests.rs::thread_face unknown the pick was the cent
 crates/ui-egui/src/preview_placement_tests.rs::a_fillet_reduced_in_a_component_reports_the_radius_it_used D39 the fillet was on the rail's four long edges, 20 × 18 in section, expected to fit at 9 at most
 crates/ui-egui/src/primitive_units_tests.rs::wedge_dialog_makes_a_wedge_and_edits_it_into_a_prismatoid PF4766 this read the fields after two frames while the preview of the new wedge was still running off the window...
 crates/ui-egui/src/sketch_attachment_ui_tests.rs::lost_attachment_ghost_rebind_preview_cancel_apply_and_undo_preserve_sketch D10 a save here stamps the design with scx's route (owner ruling 2026-12-09
+crates/ui-egui/src/surface_types_view_tests.rs::the_tooltip_lists_what_the_body_s_steps_sampled_rather_than_proved D133 the row says what was sampled in words, not by scx's names
 crates/ui-egui/src/test_support.rs::failing_sample_steps D39 the failing sample was the plate made 5 mm wide, narrower than Fillet1's 6 mm corner rounds
 crates/ui-egui/src/timeline.rs::the_timeline_tooltip_says_a_shell_whose_walls_meet_in_a_reordering_translation D98 the tooltip said the note's index for the face, not its number from 1
 crates/ui-egui/src/timeline_2d/canvas.rs::a_chip_tooltip_says_a_shell_whose_walls_meet_in_a_reordering_translation D98 the tooltip said the note's index for the face, not its number from 1

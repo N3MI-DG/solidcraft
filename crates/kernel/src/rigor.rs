@@ -214,7 +214,7 @@ impl crate::Body {
     /// The proofs the steps that made the body owe, by name (scx's `Owed`, e.g. `WallsFold`,
     /// `SurfaceHealth`): each a check the kernel sampled rather than proved, whatever "Certify
     /// geometry" said, where it has no proof yet (decision 68). Shown with the body's details as
-    /// "sampled, not proved"; a feature warns of them only with "Certify geometry" on. Read from
+    /// "sampled, not proved", in words ([`crate::sampled_check`]); a feature warns of them only with "Certify geometry" on. Read from
     /// the body's records, so it costs no check; none for a body every step of which was proved,
     /// a mesh body or another kernel's.
     #[must_use]

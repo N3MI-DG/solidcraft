@@ -5,6 +5,7 @@
 use egui::Color32;
 use serde_json::{Value, json};
 use solidcraft_kernel::FaceKind;
+use solidcraft_kernel::sampled_check::{SampledCheck, in_words};
 use solidcraft_theme::Tokens;
 
 use crate::SolveApp;
@@ -52,6 +53,46 @@ fn detail_label(id: &str) -> Option<&'static str> {
         "intersection" => tr!("ui.kernel_curve_intersection"),
         _ => return None,
     })
+}
+
+/// What a check the kernel sampled looked at, in the user's language (behaviour decision 133).
+fn sampled_label(check: SampledCheck) -> &'static str {
+    match check {
+        SampledCheck::RoundPath => tr!("ui.sampled_check_round_path"),
+        SampledCheck::RoundShape => tr!("ui.sampled_check_round_shape"),
+        SampledCheck::RoundSize => tr!("ui.sampled_check_round_size"),
+        SampledCheck::RoundCorner => tr!("ui.sampled_check_round_corner"),
+        SampledCheck::RoundEnd => tr!("ui.sampled_check_round_end"),
+        SampledCheck::Chamfer => tr!("ui.sampled_check_chamfer"),
+        SampledCheck::WeldBead => tr!("ui.sampled_check_weld_bead"),
+        SampledCheck::FacesCross => tr!("ui.sampled_check_faces_cross"),
+        SampledCheck::CurvesCross => tr!("ui.sampled_check_curves_cross"),
+        SampledCheck::FacesTouch => tr!("ui.sampled_check_faces_touch"),
+        SampledCheck::Coincide => tr!("ui.sampled_check_coincide"),
+        SampledCheck::EdgeOnFace => tr!("ui.sampled_check_edge_on_face"),
+        SampledCheck::SurfaceQuality => tr!("ui.sampled_check_surface_quality"),
+        SampledCheck::KnownShape => tr!("ui.sampled_check_known_shape"),
+        SampledCheck::LoftWalls => tr!("ui.sampled_check_loft_walls"),
+        SampledCheck::LoftJoin => tr!("ui.sampled_check_loft_join"),
+        SampledCheck::SweepShape => tr!("ui.sampled_check_sweep_shape"),
+        SampledCheck::OffsetFace => tr!("ui.sampled_check_offset_face"),
+        SampledCheck::Thickened => tr!("ui.sampled_check_thickened"),
+        SampledCheck::PatchShape => tr!("ui.sampled_check_patch_shape"),
+        SampledCheck::Extension => tr!("ui.sampled_check_extension"),
+        SampledCheck::Projected => tr!("ui.sampled_check_projected"),
+        SampledCheck::Reshaped => tr!("ui.sampled_check_reshaped"),
+        SampledCheck::Inside => tr!("ui.sampled_check_inside"),
+        SampledCheck::FacesMeet => tr!("ui.sampled_check_faces_meet"),
+        SampledCheck::SelfCrossing => tr!("ui.sampled_check_self_crossing"),
+        SampledCheck::Distance => tr!("ui.sampled_check_distance"),
+        SampledCheck::WallSize => tr!("ui.sampled_check_wall_size"),
+        SampledCheck::Profile => tr!("ui.sampled_check_profile"),
+        SampledCheck::ImportedSeam => tr!("ui.sampled_check_imported_seam"),
+        SampledCheck::ExportedFace => tr!("ui.sampled_check_exported_face"),
+        SampledCheck::Drawing => tr!("ui.sampled_check_drawing"),
+        SampledCheck::Display => tr!("ui.sampled_check_display"),
+        SampledCheck::SecondWay => tr!("ui.sampled_check_second_way"),
+    }
 }
 
 /// The legend: each kind of face the model has, in its colour, while the view is on.
@@ -266,7 +307,7 @@ pub(crate) fn describe(v: &Value) -> Lines {
     // Sampled, not proved (decision 68): the proofs the steps that made the body owe, each a check
     // the kernel sampled where it has no proof yet. Listed whatever "Certify geometry" says; a
     // feature warns of them only with it on.
-    let owed: Vec<&str> = v["sampled_not_proved"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let owed = in_words(v["sampled_not_proved"].as_array().into_iter().flatten().filter_map(Value::as_str), sampled_label);
     if !owed.is_empty() {
         rows.push(tr!("ui.surface_types_sampled_not_proved", proofs = &owed.join(", ")).to_string());
     }
