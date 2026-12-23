@@ -1140,3 +1140,21 @@ Each entry says:
 - **Decided:** the port coordinator, 2026-12-23.
 - **Tests:** kernel `sampled_check::tests::every_mark_of_scx_has_words`, `marks_that_share_words_are_said_once`, `modify_history_tests::a_face_that_cannot_be_moved_in_says_what_closes_and_where`, `a_shell_where_the_walls_meet_asks_for_another_wall_than_the_refused_one`; ui-egui `surface_types_view_tests::every_sampled_check_has_a_label`. Test changes: `the_tooltip_lists_what_the_body_s_steps_sampled_rather_than_proved` and three in engine `sampled_not_proved_tests`.
 - **Status:** branch `catchup-bce254529d`; not compiled yet.
+
+### 134. A thread saved before threads had cone tips keeps the end it was saved with
+- **Before (0.69.0):** the end of a thread on a countersunk or partly covered hole was cut as a plain ring.
+- **Now, as in main (#34549):** a new thread follows the cone at its end. A thread saved without `cone_tip` still cuts the plain ring.
+- **Why this is an exception:** our rule is that a better behaviour applies to every design. Here main itself keeps the old end, because something picked on that end's edge (a chamfer, say) would lose it: the new end has another edge there.
+- **Until when:** until such a pick can follow the new edge. Then the old end goes, and every thread gets the new one.
+- **Decided:** the port coordinator, 2026-12-23.
+- **Tests:** main's, unchanged: doc `a_thread_of_an_older_design_cuts_its_end_ring_as_before_on_a_countersunk_hole`, `a_thread_with_cone_tips_is_salted_and_one_without_is_not`; engine `a_partly_covered_rim_still_builds_and_an_older_design_cuts_its_chamfer_as_before`, `a_thread_on_a_countersunk_hole_saved_by_the_last_release_says_it_came_out_differently`.
+- **Status:** branch `catchup-bce254529d`; not compiled yet.
+
+### 135. A saved body that differs is kept also where its faces have other numbers today
+- **Before (0.69.0):** patches of closed 3D curves with arcs numbered their faces in another order. Opening such a design now gives the joints, colours and the like on those faces their numbers of today.
+- **In main:** where that happened, every body that came out differently was shown as rebuilt, because a joint on the saved body would go to another face.
+- **Now:** the body is kept as saved, as every body measured to differ is. What is on it is found by the number it was saved with. Where one number of today stands for several saved ones, it is not moved, and shows as lost.
+- **Why:** opening a design must never replace a body that differs without being asked.
+- **Decided:** the port coordinator, 2026-12-23, from the review of PF6091.
+- **Tests:** engine `a_patch_saved_by_0_69_0_with_a_joint_on_it_is_kept_and_the_joint_with_it`, `open_saved_model::tests::a_renumbered_name_leads_to_the_face_it_was_saved_for`; doc `changed_names_are_told_with_the_ones_they_were_saved_as`.
+- **Status:** branch `catchup-bce254529d`; not compiled yet.

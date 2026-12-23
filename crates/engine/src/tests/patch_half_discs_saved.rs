@@ -187,7 +187,7 @@ fn a_design_saved_rolled_back_or_with_the_patch_suppressed_finds_its_side() {
 /// `patch-joint-0.69.0.sc`: a block that slides on the straight side of the half disc, each in a component of its own.
 /// The joint finds the side: it holds the block to its one direction, where it was, from the moment the design
 /// opens, and moves it by what it is driven. The model 0.69.0 saved has another face by the side's new number (a sample
-/// of the arc, 10 away), so it is neither shown nor kept.
+/// of the arc, 10 away), so it is not shown before the rebuild; kept after it, the joint is on the side still.
 #[test]
 fn a_joint_on_the_straight_side_of_a_patch_saved_by_0_69_0_finds_it() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/patch-joint-0.69.0.sc");
@@ -219,6 +219,28 @@ fn a_joint_on_the_straight_side_of_a_patch_saved_by_0_69_0_finds_it() {
         run(&mut s, "joint.drive", json!({"joint": "Slide", "value": 5}));
         let after = centre(&mut s);
         assert!((apart(&before, &after) - 5.0).abs() < 1e-9, "{before:?} to {after:?}");
+    }
+}
+
+/// `patch-joint-0.69.0.sc` again: the half disc came out differently (0.69.0 made it of samples), so it is kept as it
+/// was saved, as any body is (decision 135), and the joint is on the side there: at (0, 0, 1), not on the sample of
+/// the arc that had the side's new number. Undo shows the rebuild, with the joint on its side.
+#[test]
+fn a_patch_saved_by_0_69_0_with_a_joint_on_it_is_kept_and_the_joint_with_it() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/patch-joint-0.69.0.sc");
+    let mut s = Session::default();
+    let opened = run(&mut s, "doc.open", json!({"path": path})).to_string();
+    let kept = |s: &Session| s.doc.features.iter().any(|f| f.name.ends_with("Saved Model"));
+    assert!(kept(&s) && opened.contains("The body as it was saved is kept"), "{opened}");
+    for undone in [false, true] {
+        if undone {
+            run(&mut s, "edit.undo", json!({}));
+            assert!(!kept(&s), "the rebuild");
+        }
+        let joints = run(&mut s, "joint.list", json!({}));
+        assert_eq!(joints["errors"], json!([]), "undone {undone}: {opened}");
+        let side: Vec<f64> = joints["joints"][0]["frame_b"]["origin"].as_array().unwrap().iter().map(|c| c.as_f64().unwrap()).collect();
+        assert!(side[0].abs() < 1e-9 && side[1].abs() < 1e-9 && (side[2] - 1.0).abs() < 1e-9, "undone {undone}: {side:?}");
     }
 }
 

@@ -544,11 +544,6 @@ fn keep_bodies(
             ));
             continue;
         }
-        // Its faces have other numbers than the design now uses: a joint on it would go to another face.
-        if before.doc.faces_renumbered {
-            warnings.push(not_kept(&body.name, &why, "faces something else in the design is on have new names"));
-            continue;
-        }
         match freeze(s, body) {
             Ok(frozen) => candidates.push((body, why, still_built, frozen)),
             Err(e) => warnings.push(not_kept(&body.name, &why, &e.to_string())),
@@ -591,7 +586,10 @@ fn keep_bodies(
             }
             let removed: Vec<BodyName> = removed.into_iter().map(BodyName).collect();
             match keep_body(&mut doc, &opened, body, &removed, frozen) {
-                Ok(k) => kept.push(Kept { index: i, why: why.clone(), ..k }),
+                Ok(mut k) => {
+                    under_todays_names(&mut k.map, &before.doc.faces_renumbered);
+                    kept.push(Kept { index: i, why: why.clone(), ..k });
+                }
                 Err(e) => {
                     warnings.push(not_kept(&body.name, why, &e.to_string()));
                     failed.push(i);
@@ -721,6 +719,20 @@ struct Kept {
     base: String,
     base_id: u64,
     map: std::collections::BTreeMap<String, Option<String>>,
+}
+
+/// `map` ([`Kept::map`], by the names the saved body has) for a design whose joints, colours and the
+/// like got other names for some of its faces when it was opened: `renumbered`
+/// ([`Document::faces_renumbered`]) gives each new name the saved one. A new name can be the saved
+/// name of another face, so one whose saved face isn't known leads nowhere.
+fn under_todays_names(map: &mut std::collections::BTreeMap<String, Option<String>>, renumbered: &std::collections::BTreeMap<String, Option<String>>) {
+    let saved = map.clone();
+    for (now, then) in renumbered {
+        match then.as_ref().and_then(|then| saved.get(then)) {
+            Some(face) => map.insert(now.clone(), face.clone()),
+            None => map.remove(now),
+        };
+    }
 }
 
 /// Put the saved `body` (`frozen`) in `doc` where the history marker is, as adding a feature
@@ -1529,6 +1541,19 @@ mod tests {
             let (found, _) = same_solid_measured(saved, rebuilt, super::BASE_TOL, less);
             assert!(matches!(found, SolidMatch::Unverified(_)), "given {less} of {}: {found:?}", did.work);
         }
+    }
+
+    /// Decision 135: a name the design got on opening leads to the face it was saved for, though the
+    /// saved body has another face by it; one that stands for several saved faces leads nowhere.
+    #[test]
+    fn a_renumbered_name_leads_to_the_face_it_was_saved_for() {
+        let some = |s: &str| Some(s.to_string());
+        let names = |list: &[(&str, Option<String>)]| -> std::collections::BTreeMap<String, Option<String>> {
+            list.iter().map(|(a, b)| ((*a).to_string(), b.clone())).collect()
+        };
+        let mut map = names(&[("side~1", some("F9:face:1")), ("side~2", some("F9:face:2")), ("side~57", some("F9:face:57"))]);
+        super::under_todays_names(&mut map, &names(&[("side~1", some("side~57")), ("side~2", None), ("other", some("elsewhere"))]));
+        assert_eq!(map, names(&[("side~1", some("F9:face:57")), ("side~57", some("F9:face:57"))]));
     }
 
     /// Decision 97: the same design without its slot (the bores alone) is not the 0.60.2 block:

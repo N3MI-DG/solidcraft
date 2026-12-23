@@ -10,8 +10,9 @@
 //! changed the sheet before the pick, or loops patched together disagree, the name stays as saved.
 //! Names kept outside the timeline (a joint on a side, a coloured face) are rewritten the same way. A
 //! design saved rolled back, or with the patch suppressed, is worked out as if it weren't. Where such a
-//! name outside the timeline changes, the model the old build saved is not shown or kept: it has the
-//! faces by their old numbers.
+//! name outside the timeline changes, the model the old build saved is not shown before the rebuild: it has
+//! the faces by their old numbers. Each such name is told with the one it was saved as, so what is on a body
+//! kept as it was saved is found there.
 //!
 //! The nightly of 2026-12-22 already patched the exact arcs, so its designs are left alone.
 //!
@@ -93,6 +94,34 @@ fn visit_rest(design: &mut Value, f: &mut dyn FnMut(&mut String)) {
     let text = |k: &str| matches!(k, "features" | "name" | "metadata" | "notes" | "param_comments");
     let parts = design.as_object_mut().into_iter().flatten().filter(|(k, _)| !text(k));
     parts.for_each(|(_, v)| visit(v, f));
+}
+
+/// The names outside the timeline that the step changed (`before` and `after`, string by string), each with
+/// the one it was saved as, and so for a face named in the name of an edge (`a|b`) or with its piece's number.
+/// `None` where a name stands for several saved ones, or is also there as it was saved.
+fn told(before: &[String], after: &[String]) -> BTreeMap<String, Option<String>> {
+    fn faces(name: &str) -> Vec<&str> {
+        let mut depth = 0i64;
+        let of_edge = name.split(|c: char| {
+            depth += i64::from(c == '(') - i64::from(c == ')');
+            c == '|' && depth == 0
+        });
+        of_edge.flat_map(|face| [face, crate::naming::strip_piece(face)]).collect()
+    }
+    let pairs = || before.iter().zip(after).flat_map(|(then, now)| faces(then).into_iter().zip(faces(now)));
+    let mut out: BTreeMap<String, Option<String>> = BTreeMap::new();
+    for (then, now) in pairs().filter(|(then, now)| then != now) {
+        let saved = out.entry(now.to_owned()).or_insert_with(|| Some(then.to_owned()));
+        if saved.as_deref() != Some(then) {
+            *saved = None;
+        }
+    }
+    for (_, now) in pairs().filter(|(then, now)| then == now) {
+        if let Some(saved) = out.get_mut(now) {
+            *saved = None;
+        }
+    }
+    out
 }
 
 /// The first `upto` features of `doc` worked out: as saved, and with none of them suppressed where some are.
@@ -389,6 +418,12 @@ pub fn step(v: &mut Value) -> crate::Result<()> {
     // Only what that feature was given is needed, nothing after it.
     let models = worked_out(doc, last);
     let mut shorts: BTreeMap<u64, Short> = BTreeMap::new();
+    let names_outside = |v: &mut Value| {
+        let mut names = Vec::new();
+        visit_rest(v, &mut |s| names.push(s.clone()));
+        names
+    };
+    let saved = names_outside(v);
     for (id, sketch, loops) in jobs {
         let Some(wanted) = picked.get(&id) else { continue };
         let built: Vec<_> = models.iter().filter_map(|m| Some((m, renumbered(&m.state_before(id), id, sketch, &loops, wanted)?))).collect();
@@ -429,15 +464,7 @@ pub fn step(v: &mut Value) -> crate::Result<()> {
                 s.replace_range(from..at + len, &new);
             }
         };
-        let mut renumbered = false;
-        visit_rest(v, &mut |s| {
-            let saved = s.clone();
-            rewrite(s, None);
-            renumbered |= *s != saved;
-        });
-        if renumbered && let Some(design) = v.as_object_mut() {
-            design.insert(crate::format::FACES_RENUMBERED.into(), Value::Bool(true));
-        }
+        visit_rest(v, &mut |s| rewrite(s, None));
         for feature in v.get_mut("features").and_then(Value::as_array_mut).into_iter().flatten() {
             let Some(own) = feature.get("id").and_then(Value::as_u64) else { continue };
             if matches!(feature.get("type").and_then(Value::as_str), Some("fillet" | "chamfer"))
@@ -460,6 +487,13 @@ pub fn step(v: &mut Value) -> crate::Result<()> {
             visit_feature(feature, &mut |s| rewrite(s, Some(own)));
         }
     }
+    let told = told(&saved, &names_outside(v));
+    if !told.is_empty()
+        && let Some(design) = v.as_object_mut()
+    {
+        let told = told.into_iter().map(|(now, then)| (now, then.map_or(Value::Null, Value::String))).collect();
+        design.insert(crate::format::FACES_RENUMBERED.into(), Value::Object(told));
+    }
     // In the order they are built: each is worked out on what the ones before it leave.
     let mut order: Vec<u64> = shorts.keys().copied().collect();
     order.sort_by_key(|id| place.get(id));
@@ -474,6 +508,22 @@ pub fn step(v: &mut Value) -> crate::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A joint on side 57, now side 1, and a colour on sample 3, now the arc 0, are told by both names. Two samples of
+    /// the arc make its name stand for both, and so does a name another place still has as it was saved.
+    #[test]
+    fn changed_names_are_told_with_the_ones_they_were_saved_as() {
+        let list = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+        let side = |n: &str| format!("F3:blend(F2:face:0~{n})");
+        let then = [side("57"), side("3"), "Body1".to_owned()];
+        let now = [side("1"), side("0"), "Body1".to_owned()];
+        assert_eq!(told(&then, &now), BTreeMap::from([(side("1"), Some(side("57"))), (side("0"), Some(side("3")))]));
+        assert_eq!(told(&[side("3"), side("4")], &[side("0"), side("0")]), BTreeMap::from([(side("0"), None)]));
+        assert_eq!(told(&[side("57"), side("1")], &[side("1"), side("1")]), BTreeMap::from([(side("1"), None)]));
+        let edge = |n: &str| format!("{}|F2:face:0", side(n));
+        assert_eq!(told(&[edge("57")], &[edge("1")]), BTreeMap::from([(side("1"), Some(side("57")))]));
+        assert_eq!(told(&list(&["F2:face:0~1"]), &list(&["F2:face:0~1"])), BTreeMap::new());
+    }
 
     #[test]
     fn only_a_patch_s_own_numbered_edges_are_read() {

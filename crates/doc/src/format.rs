@@ -888,11 +888,12 @@ fn legacy_wire_spaces(value: &Value, version: u32) -> Vec<(usize, usize)> {
 
 /// Told to the upgrade steps, never saved: the build that saved the design patched 3D sketch loops exactly.
 pub(crate) const PATCH_LOOPS_EXACT: &str = "patch_loops_exact";
-/// Told by an upgrade step, never saved: see [`Document::faces_renumbered`].
+/// Told by an upgrade step, never saved: an object of [`Document::faces_renumbered`].
 pub(crate) const FACES_RENUMBERED: &str = "faces_renumbered";
 
-/// Upgrade a design's JSON. Returns whether faces that something outside the timeline is on have other names now.
-fn upgrade(v: &mut Value, version: u32, applied: Option<&[String]>) -> Result<bool> {
+/// Upgrade a design's JSON. Returns the faces something outside the timeline is on that have other names now
+/// ([`Document::faces_renumbered`]).
+fn upgrade(v: &mut Value, version: u32, applied: Option<&[String]>) -> Result<std::collections::BTreeMap<String, Option<String>>> {
     // The nightly of 2026-12-22 saved exact patches, and lists this change, which came after them.
     let exact = applied.is_some_and(|names| names.iter().any(|n| n == "corner-join-miter"));
     if let Some(design) = v.as_object_mut() {
@@ -900,10 +901,10 @@ fn upgrade(v: &mut Value, version: u32, applied: Option<&[String]>) -> Result<bo
         design.insert(PATCH_LOOPS_EXACT.into(), Value::Bool(exact));
     }
     DESIGN.upgrade(v, version, applied)?;
-    Ok(v.as_object_mut().is_some_and(|design| {
-        design.remove(PATCH_LOOPS_EXACT);
-        design.remove(FACES_RENUMBERED).is_some()
-    }))
+    let Some(design) = v.as_object_mut() else { return Ok(Default::default()) };
+    design.remove(PATCH_LOOPS_EXACT);
+    let Some(Value::Object(names)) = design.remove(FACES_RENUMBERED) else { return Ok(Default::default()) };
+    Ok(names.into_iter().map(|(now, then)| (now, then.as_str().map(str::to_owned))).collect())
 }
 
 /// The upgrade, the validator and the typed record alone: what a piece of a design must pass by

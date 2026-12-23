@@ -7908,11 +7908,12 @@ pub struct Document {
     /// Repairs made while opening this design, reported by `doc.open`; never saved.
     #[serde(skip)]
     pub load_warnings: Vec<String>,
-    /// Opening this design gave faces that a joint, a colour or the like is on their numbers of today. The model an
-    /// older build saved with it has them by their old numbers, so it can't stand in for the rebuild. Never saved;
-    /// ignored by equality.
+    /// Opening this design gave faces that a joint, a colour or the like is on their numbers of today: each such name,
+    /// with the one it was saved as (`None` where it stands for several). The model an older build saved with the design
+    /// has the faces by their old numbers, so it is not shown before the rebuild, and what is on a body kept from it is
+    /// found by the old name. Never saved; ignored by equality.
     #[serde(skip)]
-    pub faces_renumbered: bool,
+    pub faces_renumbered: std::collections::BTreeMap<String, Option<String>>,
     /// Process-local log of simultaneous body renames leading to this design; ignored by equality.
     #[serde(skip)]
     pub body_name_log: BodyNameLog,
@@ -8738,7 +8739,7 @@ impl Document {
     pub fn new(name: &str) -> Self {
         Document {
             load_warnings: Vec::new(),
-            faces_renumbered: false,
+            faces_renumbered: std::collections::BTreeMap::new(),
             body_name_log: BodyNameLog::default(),
             newer_file: None,
             container_generator: None,
