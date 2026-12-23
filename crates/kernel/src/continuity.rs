@@ -250,10 +250,10 @@ fn topology(body: &Body) -> Result<Topology<'_>> {
     let held = body.scx_held()?;
     let (brep, ids) = (held.brep(), held.ids());
     if ids.faces.len() > MAX_FACES {
-        return Err(KernelError::TooLarge(format!("the body has more than {MAX_FACES} faces")));
+        return Err(KernelError::TooLarge(format!("the body has more than {MAX_FACES} faces").into()));
     }
     if ids.edges.len() > MAX_EDGES {
-        return Err(KernelError::TooLarge(format!("the body has more than {MAX_EDGES} edges")));
+        return Err(KernelError::TooLarge(format!("the body has more than {MAX_EDGES} edges").into()));
     }
     let adjacent = ids
         .edges

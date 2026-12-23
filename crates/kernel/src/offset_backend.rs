@@ -85,10 +85,33 @@ fn refused_on(b: Option<&Body>, op: &str, wall: Option<f64>, e: OffsetError) -> 
             mm(wall.unwrap_or(at.abs())),
             mm(at.abs())
         )),
+        // scx PF5711: main's words for its own PastSide. The side is always curved: scx names it only
+        // for a kept sphere, cylinder, cone or torus beside a moved plane.
+        OffsetError::PastSide { largest, .. } if op == "offset faces" => KernelError::Invalid(format!(
+            "{op}: the face would move past the curved face beside it; keep the distance below {} mm in magnitude",
+            mm(largest.mm())
+        )),
+        // scx thickens no sheet with an edge of three faces or more (`SheetWhy::Edge`), whichever
+        // place it names first: said so, at that edge.
+        OffsetError::Unsupported(OffsetUnsupported::Sheet(_)) if op == "thicken" && many_faces(b).is_some() => {
+            let (faces, at) = many_faces(b).unwrap_or_default();
+            KernelError::Failed(format!(
+                "not supported yet: {op}: the sheet has an edge that joins {faces}: take it apart there with Unstitch and thicken the parts"
+            ))
+            .at(crate::failure::location::Site::at(at))
+        }
         OffsetError::Stopped => KernelError::Failed(format!("{op}: cancelled")),
         OffsetError::Unsupported(why) => KernelError::Failed(format!("not supported yet: {op}: {why}")),
         e => KernelError::Failed(format!("{op}: {e}")),
     }
+}
+
+/// How many faces the first edge of `b` where three or more meet joins, in words, and its middle.
+fn many_faces(b: Option<&Body>) -> Option<(String, [f64; 3])> {
+    let brep = b?.scx().ok()?;
+    let (edge, faces) = crate::scx::many_faces::first(brep)?;
+    let p = scx_bodyq::edge_middle(brep, edge)?;
+    Some((faces, [p.x, p.y, p.z]))
 }
 
 /// The face `face` of `b` as a message names it: "face N", N its number in `b`'s face order

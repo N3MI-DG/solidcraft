@@ -2392,10 +2392,13 @@ pub fn loft_sheet_square_ends(
 /// [`scx_make::loft::MAX_SECTION_CURVES`]); the rest as [`sheet_loft_error`].
 fn space_loft_error(e: scx_make::MakeError, count: usize) -> KernelError {
     if let scx_make::MakeError::Loft(scx_make::loft::LoftError::Refused(scx_make::loft::LoftRefusal::TooManyCurves { count: curves })) = &e {
-        return KernelError::TooLarge(format!(
-            "a surface loft takes at most {} curves in all its sections and stations, this one has {curves}",
-            scx_make::loft::MAX_SECTION_CURVES
-        ));
+        return KernelError::TooLarge(
+            format!(
+                "a surface loft takes at most {} curves in all its sections and stations, this one has {curves}",
+                scx_make::loft::MAX_SECTION_CURVES
+            )
+            .into(),
+        );
     }
     sheet_loft_error(e, count)
 }
@@ -2421,7 +2424,7 @@ const MAX_SPACE_SECTION_PIECES: usize = 4096;
 /// build another way (the app blends such sections); none at all is invalid input.
 fn space_section_pieces(n: usize) -> Result<()> {
     if n > MAX_SPACE_SECTION_PIECES {
-        return Err(KernelError::TooLarge(format!("a loft section takes at most {MAX_SPACE_SECTION_PIECES} pieces, this one has {n}")));
+        return Err(KernelError::TooLarge(format!("a loft section takes at most {MAX_SPACE_SECTION_PIECES} pieces, this one has {n}").into()));
     }
     if n == 0 {
         return Err(invalid("a loft section has no curves"));

@@ -179,7 +179,7 @@ fn side_edge_search(brep: &scx_brep::Brep, asks: &[BlendAsk], opts: &BlendOption
 /// scx's refusal of a blend as the kernel's error ([`super::refusal::sort`]).
 pub(super) fn refusal(what: &str, chamfer_scale: bool, e: &InsertError) -> KernelError {
     match super::refusal::sort(what, chamfer_scale, e) {
-        Refusal::TooLarge { why, .. } => KernelError::TooLarge(why),
+        Refusal::TooLarge { why, .. } => KernelError::TooLarge(why.into()),
         Refusal::TooSmall(why) => KernelError::Invalid(why),
         Refusal::Refused(why) => KernelError::Refused(why),
         Refusal::Unported(why) => KernelError::from(unported(Gap::ScxRefuses, why)),
@@ -243,6 +243,15 @@ fn corner_style_named(brep: &scx_brep::Brep, reach: f64, picks: &[Vec3], e: &Ins
     crate::failure::remember(named, code)
 }
 
+/// [`refusal`] of a blend on `brep`, which says how many faces an edge joins where it joins
+/// three or more.
+fn refusal_on(brep: &scx_brep::Brep, what: &str, chamfer_scale: bool, e: &InsertError) -> KernelError {
+    match super::refusal::of_many_faces(brep, what, e) {
+        Some(why) => KernelError::Refused(why),
+        None => refusal(what, chamfer_scale, e),
+    }
+}
+
 pub(super) fn held_result(body: &Body, brep: scx_brep::Brep, changes: &scx_brep::Changes) -> Result<Body> {
     let before = body.scx_held()?;
     let mut out = ScxBody::hold_with(brep, None);
@@ -256,12 +265,12 @@ pub(super) fn held_result(body: &Body, brep: scx_brep::Brep, changes: &scx_brep:
 fn run(body: &Body, what: &str, chamfer_scale: bool, asks: &[BlendAsk], opts: &BlendOptions, picks: &[Vec3]) -> Result<(Body, Vec<EdgeId>)> {
     let brep = body.scx()?;
     let done = super::blend_keeping_or_rolling_past(brep, asks, opts).map_err(|e| {
-        let refused = corner_style_named(brep, pick_tolerance(body), picks, &e, refusal(what, chamfer_scale, &e));
+        let refused = corner_style_named(brep, pick_tolerance(body), picks, &e, refusal_on(brep, what, chamfer_scale, &e));
         // scx names the radius below which the end reaches the side edge, not one that builds:
         // the largest a short search builds is the one offered.
         let refused = match (side_edge_fit(&e), &refused) {
             (Some(fits), KernelError::TooLarge(why)) if !chamfer_scale => match side_edge_search(brep, asks, opts, fits) {
-                Some(found) => KernelError::TooLarge(format!("{why}; {}", crate::blend::largest_fit_note(size_word(what), found))),
+                Some(found) => KernelError::TooLarge(format!("{why}; {}", crate::blend::largest_fit_note(size_word(what), found)).into()),
                 None => refused,
             },
             _ => refused,
@@ -456,7 +465,7 @@ pub(super) fn blend_cornered(
         .map_err(|e| {
             setback_too_short(brep, what, &opts, &e)
                 .or_else(|| setback_too_long(brep, what, &e))
-                .unwrap_or_else(|| corner_style_named(brep, pick_tolerance(body), &pick_points(corners), &e, refusal(what, false, &e)))
+                .unwrap_or_else(|| corner_style_named(brep, pick_tolerance(body), &pick_points(corners), &e, refusal_on(brep, what, false, &e)))
         })
         .map_err(|e| crate::blend::with_continuation(e, next))?;
     if done.made.is_empty() {
@@ -558,7 +567,7 @@ pub(super) fn blend_setback(body: &Body, edges: &[Vec3], sizes: &[f64], setbacks
         .map_err(|e| {
             setback_too_short(brep, what, &opts, &e)
                 .or_else(|| setback_too_long(brep, what, &e))
-                .unwrap_or_else(|| corner_style_named(brep, pick_tolerance(body), &[], &e, refusal(what, false, &e)))
+                .unwrap_or_else(|| corner_style_named(brep, pick_tolerance(body), &[], &e, refusal_on(brep, what, false, &e)))
         })
         .map_err(|e| crate::blend::with_continuation(e, next))?;
     if done.made.is_empty() {
@@ -641,10 +650,10 @@ fn setback_too_long(brep: &scx_brep::Brep, what: &str, e: &InsertError) -> Optio
         .map(|p| crate::failure::location::place(format!(" at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z), crate::failure::location::Site::point(p)))
         .unwrap_or_default();
     Some(
-        KernelError::TooLarge(format!(
-            "the setback{at} of the {what} reaches past the room along its edge: at most {} mm fits",
-            crate::blend::trimmed_mm(largest.mm())
-        ))
+        KernelError::TooLarge(
+            format!("the setback{at} of the {what} reaches past the room along its edge: at most {} mm fits", crate::blend::trimmed_mm(largest.mm()))
+                .into(),
+        )
         .at(place),
     )
 }
@@ -679,7 +688,7 @@ pub(super) fn blend_setback_open(body: &Body, kind: Kind, edges: &[Vec3], sizes:
     }
     let open = open
         .map_err(|e| match e {
-            scx_blend::OpenError::Blend(e) => fill_setback_too_short(brep, what, &opts, &e).unwrap_or_else(|| refusal(what, false, &e)),
+            scx_blend::OpenError::Blend(e) => fill_setback_too_short(brep, what, &opts, &e).unwrap_or_else(|| refusal_on(brep, what, false, &e)),
             e => KernelError::Failed(format!("scx refuses the {what}: {e:?}")),
         })
         .map_err(|e| crate::blend::with_continuation(e, next))?;

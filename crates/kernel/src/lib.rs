@@ -84,6 +84,8 @@ mod fillet_hole_corner_tests;
 mod fillet_setback_tests;
 pub mod rigor;
 pub use scx_forms::curves as form_curves;
+#[cfg(test)]
+mod edge_of_three_tests;
 pub mod form_queries;
 mod freeform;
 pub mod fuzz;
@@ -163,6 +165,7 @@ mod offset_curve_tests;
 pub mod ops;
 #[cfg(test)]
 mod outline_tests;
+mod oversize;
 mod par;
 #[cfg(test)]
 mod split_cone_tests;
@@ -556,6 +559,7 @@ pub use ops::BoolOp;
 pub use ops::EndChamfer;
 pub use ops::chamfer_end;
 pub use ops::mirror_symmetric;
+pub use oversize::{BeadFit, Oversize};
 pub use scx::ops::blend::CHAMFER_BUILT_AT;
 // The boolean with its operands' roles carried over (face sources, regularization protection,
 // split lines), its watch's cancel and its profiler span; it runs `route::boolean` inside.
@@ -1189,7 +1193,7 @@ pub enum KernelError {
     /// work past one of the kernel's caps. A refusal of the input, not a missing feature
     /// (decision 38 in `docs/scx-behaviour-decisions.md`).
     #[error("too large: {0}")]
-    TooLarge(String),
+    TooLarge(Oversize),
     /// A sheet loft whose strip between curve `curve` of section `section` and the same curve of
     /// the section after it has no area: the two lie on one straight line, so the skin through
     /// them is a line, not a surface (both counted from 0). With `column`, the skin is of a degree
@@ -1474,6 +1478,15 @@ impl KernelError {
     pub fn largest_fit(&self) -> Option<f64> {
         match self.peeled() {
             KernelError::TooLarge(why) => blend::named_fit(why),
+            _ => None,
+        }
+    }
+
+    /// The largest leg or face height of a weld bead that fits, where a [`KernelError::TooLarge`]
+    /// refusal carries one from scx.
+    pub fn bead_fit(&self) -> Option<BeadFit> {
+        match self.peeled() {
+            KernelError::TooLarge(why) => why.bead(),
             _ => None,
         }
     }

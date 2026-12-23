@@ -68,7 +68,7 @@ impl From<KernelError> for BackendError {
             KernelError::Invalid(m) => BackendError::Invalid(m),
             KernelError::TooLarge(why) => {
                 let largest = crate::blend::named_fit(&why);
-                BackendError::TooLarge { why, largest }
+                BackendError::TooLarge { why: why.into(), largest }
             }
             KernelError::Internal(m) => BackendError::Internal(m),
             KernelError::Failed(m) => BackendError::Failed(m),
@@ -104,7 +104,7 @@ impl From<BackendError> for KernelError {
                     }
                     _ => why,
                 };
-                KernelError::TooLarge(why)
+                KernelError::TooLarge(why.into())
             }
             BackendError::Internal(m) => KernelError::Internal(m),
             // Each its own kind, so its words carry one prefix (decision 38).

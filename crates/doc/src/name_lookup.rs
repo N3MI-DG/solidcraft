@@ -161,8 +161,17 @@ pub fn locate_edge(b: &ModelBody, name: &str, near: Vec3) -> Result<EdgeHit, Str
             .map(|p| EdgeHit { edge: i, point: if on { near } else { p }, verified: verified(i), on_point: on })
             .ok_or_else(|| "edge".into())
     };
+    let shared = SharedEdge::of(b, &lookup, &faces, name);
     if let Some(i) = edges.find_exact(name) {
-        return exact(i);
+        let hit = exact(i)?;
+        // The numbers of a sheet's free edges move when one of them is joined to other sheets.
+        return match shared.as_ref().filter(|_| !hit.on_point).and_then(|s| s.at(b, &lookup, &faces, near)) {
+            Some(j) => exact(j),
+            None => Ok(hit),
+        };
+    }
+    if let Some(j) = shared.as_ref().and_then(|s| s.at(b, &lookup, &faces, near)) {
+        return exact(j);
     }
     // By the faces it separates: the best way any edge matches.
     let wanted = strip_edge_number(name);
@@ -187,6 +196,10 @@ pub fn locate_edge(b: &ModelBody, name: &str, near: Vec3) -> Result<EdgeHit, Str
     };
     let numbered = wanted.len() != name.len();
     let Some((_, cands)) = best else {
+        // Its two faces meet on one edge only, with a third.
+        if !numbered && let Some(j) = shared.as_ref().and_then(SharedEdge::only) {
+            return exact(j);
+        }
         if let Some(hit) = recover_numbered_sphere_edge(b, &faces, wanted, near) {
             return hit;
         }
@@ -213,6 +226,135 @@ pub fn locate_edge(b: &ModelBody, name: &str, near: Vec3) -> Result<EdgeHit, Str
             .or_else(|| numbered.then(|| retied_piece(b, &faces, &edges.names, &cands, wanted, near)).flatten().map(|i| Ok(at_pick(i))))
             .unwrap_or_else(|| Err(format!("edge `{name}` is no longer one edge"))),
     }
+}
+
+/// Whether three or more faces meet on edge `edge` of body `b`: sheets joined on one edge.
+pub(crate) fn several_sheets_meet(b: &ModelBody, edge: usize) -> bool {
+    LookupEdges::of(b).faces_of(edge).is_some_and(|fs| fs.len() > 2)
+}
+
+/// A stored edge name read on a body with an edge where three sheets or more meet. solidcore kept
+/// two edges lying on each other there, one between two of the sheets and one with the third
+/// alone, and a design saved with a pick on either means the edge the sheets share now (scx
+/// PF6623). The faces of such a body are numbered in another order too, and the numbers that tell
+/// a sheet's free edges apart move when one of them is joined.
+struct SharedEdge<'a> {
+    names: Vec<&'a str>,
+    /// The edges of three faces or more that have every face the name names.
+    edges: Vec<usize>,
+    /// The one face a name of one face names.
+    alone: Option<u32>,
+    /// The feature that numbered every face the name names (`F5:face:0`): a number says nothing
+    /// of which face was meant once the order changes.
+    numbered_by: Option<u64>,
+}
+
+impl<'a> SharedEdge<'a> {
+    /// `None` on a body where no three sheets meet on one edge.
+    fn of(b: &ModelBody, lookup: &LookupEdges<'_>, faces: &Names, name: &'a str) -> Option<Self> {
+        if b.body.is_mesh() || !lookup.faces().iter().any(|fs| fs.len() > 2) {
+            return None;
+        }
+        let names = split_top_level_bars(strip_edge_number(name));
+        let answers = |f: u32, x: &str| crate::history_names::matches(faces, f as usize, x).is_some_and(exactly);
+        let holds = |fs: &[u32]| match names.as_slice() {
+            [x] => fs.iter().any(|f| answers(*f, x)),
+            [x, y] => fs.iter().any(|f| answers(*f, x) && fs.iter().any(|g| g != f && answers(*g, y))),
+            _ => false,
+        };
+        let edges: Vec<usize> = lookup.faces().iter().enumerate().filter(|(_, fs)| fs.len() > 2 && holds(fs)).map(|(i, _)| i).collect();
+        let alone = match names.as_slice() {
+            [x] => {
+                let mut hits = (0..faces.faces.len()).filter_map(|f| u32::try_from(f).ok()).filter(|f| answers(*f, x));
+                hits.next().filter(|_| hits.next().is_none())
+            }
+            _ => None,
+        };
+        let numbered_by = numbered_by(names.iter().copied());
+        Some(SharedEdge { names, edges, alone, numbered_by })
+    }
+
+    /// The edge the picked point `near` lies on, clear of its ends, where the name can mean it: a
+    /// shared edge with its faces, another free edge of its one face, or, for a name of faces
+    /// told apart by number alone, a shared edge or an edge of as many faces that the same feature
+    /// numbered.
+    fn at(&self, b: &ModelBody, lookup: &LookupEdges<'_>, faces: &Names, near: Vec3) -> Option<usize> {
+        let i = near.is_finite().then(|| exact_edge_through(b, near)).flatten()?;
+        let fs = lookup.faces().get(i)?;
+        let free = self.alone.is_some() && fs.as_slice() == self.alone.as_slice();
+        let renumbered = || {
+            self.numbered_by.is_some()
+                && (fs.len() > 2 || fs.len() == self.names.len())
+                && fs.iter().map(|f| faces.faces.get(*f as usize).map(String::as_str)).collect::<Option<Vec<_>>>().and_then(numbered_by)
+                    == self.numbered_by
+        };
+        (self.edges.contains(&i) || free || renumbered()).then_some(i)
+    }
+
+    /// The one shared edge of a name of two faces, wherever it lies now.
+    fn only(&self) -> Option<usize> {
+        match self.edges.as_slice() {
+            [i] if self.names.len() == 2 => Some(*i),
+            _ => None,
+        }
+    }
+}
+
+/// What a saved point says of a face name told by its number alone (`F5:face:0`), see [`numbered_sheet`].
+pub(crate) enum NumberedSheet {
+    /// The one face the feature numbered that the point lies on, and the point on it.
+    On(usize, Vec3),
+    /// The point lies on several of them (an edge they share), or only on another feature's face.
+    Unsure,
+    /// The point lies on no face of the body, which changed since: it says nothing.
+    OffTheBody,
+}
+
+/// The face a name told by its number alone means on a body where three sheets or more share an
+/// edge. solidcore numbered the sheets of such a body in another order than scx (scx PF6623), so
+/// the number may be another sheet's now and the saved point `p` decides. `None` for any other
+/// name or body, or without a point: the number is read as it is.
+pub(crate) fn numbered_sheet(b: &ModelBody, names: &Names, name: &str, p: Vec3) -> Option<NumberedSheet> {
+    use crate::history_names::instance_suffix;
+    let (core, copy) = instance_suffix(name);
+    let maker = numbered_by([core])?;
+    if !p.is_finite() || b.body.is_mesh() {
+        return None;
+    }
+    let topology = b.body.topology();
+    if !(0..topology.edge_count()).any(|e| topology.edge_faces(e).len() > 2) {
+        return None;
+    }
+    let numbered = |face: &usize| {
+        names.faces.get(*face).is_some_and(|own| {
+            let (core, of) = instance_suffix(own);
+            of == copy && numbered_by([core]) == Some(maker)
+        })
+    };
+    // A point just off the edge the sheets share lies on one of them alone: exactly first.
+    for tolerance in [saved_point_tolerance(b), (b.body.size() * 1e-3).max(1e-3)] {
+        let held = crate::appearance::faces_within(b, p, tolerance);
+        if held.is_empty() {
+            continue;
+        }
+        let sheets: Vec<usize> = held.into_iter().filter(numbered).collect();
+        let [face] = sheets.as_slice() else { return Some(NumberedSheet::Unsure) };
+        return Some(b.body.point_lies_on_face(*face, p, tolerance).ok().flatten().map_or(NumberedSheet::Unsure, |at| NumberedSheet::On(*face, at)));
+    }
+    Some(NumberedSheet::OffTheBody)
+}
+
+/// Whether the saved point leaves open which numbered sheet of `b` was meant ([`numbered_sheet`]): the
+/// lookups tried after [`locate_face`] found nothing do not take the number either.
+fn sheet_unsure(b: &ModelBody, names: &Names, name: &str, p: Vec3) -> bool {
+    matches!(numbered_sheet(b, names, name, p), Some(NumberedSheet::Unsure))
+}
+
+/// The one feature that made every face of `names`, each named by its number alone.
+fn numbered_by<'n>(names: impl IntoIterator<Item = &'n str>) -> Option<u64> {
+    let mut makers = names.into_iter().map(|n| crate::history_names::named_by_index(n).then(|| crate::persistent_name::made_by(n)).flatten());
+    let first = makers.next()??;
+    makers.all(|m| m == Some(first)).then_some(first)
 }
 
 /// The group a stored face name `lost` is one of: its base and its piece qualifiers (`#[…]`),
@@ -2979,6 +3121,9 @@ pub fn face_moved_along_normal(st: &ModelState, name: &str, p: Vec3) -> Option<F
     let mut under = None;
     for (bi, b) in st.bodies.iter().enumerate().filter(|(_, b)| !b.body.is_mesh()) {
         let names = naming::names(b);
+        if sheet_unsure(b, &names, name, p) {
+            return None;
+        }
         let tolerance = on_tolerance(b);
         for face in (0..names.faces.len()).filter(|&f| crate::history_names::matches(&names, f, name).is_some_and(exactly)) {
             let nearest = solidcraft_kernel::point_closest(p, &b.body, solidcraft_kernel::Members::Faces(&[face])).ok()??;
@@ -3015,7 +3160,9 @@ pub fn hole_entry_face(st: &ModelState, name: &str, p: Vec3, axis: Vec3) -> Opti
     let axis = crate::unit_direction(axis)?;
     let mut entered = st.bodies.iter().enumerate().filter(|(_, b)| !b.body.is_mesh()).flat_map(|(bi, b)| {
         let names = naming::names(b);
+        let sure = !sheet_unsure(b, &names, name, p);
         (0..names.faces.len())
+            .filter(|_| sure)
             .filter(|&f| crate::history_names::matches(&names, f, name).is_some_and(exactly))
             .filter_map(|f| on_face(b, f, p))
             .filter(|&(face, point)| b.body.face_normal_at(face, point).ok().flatten().is_some_and(|n| n.dot(axis) < -1e-6))
@@ -3044,8 +3191,9 @@ pub fn coplanar_level_face(st: &ModelState, name: &str, p: Vec3) -> Option<FaceH
         .filter(|(_, b)| !b.body.is_mesh())
         .flat_map(|(bi, b)| {
             let names = naming::names(b);
+            let sure = !sheet_unsure(b, &names, name, p);
             (0..names.faces.len())
-                .filter(|&f| crate::history_names::matches(&names, f, name).is_some_and(exactly))
+                .filter(|&f| sure && crate::history_names::matches(&names, f, name).is_some_and(exactly))
                 .filter_map(|f| on_face(b, f, p))
                 .map(|(face, point)| (FaceHit { body: bi, face, point, verified: names.verified(face), on_point: true }, b.body.planar_face(face)))
                 .collect::<Vec<_>>()
@@ -3535,11 +3683,17 @@ fn locate_in<'a>(bodies: impl Iterator<Item = (usize, &'a ModelBody)> + Clone, n
         let (distance, point) = nearest_on_body_face(b, face, p)?;
         Some(FaceHit { body, face, point, verified: naming::names(b).verified(face), on_point: distance <= (b.body.size() * 1e-3).max(1e-3) })
     };
+    // The face with the name, or the one the point says a sheet's number meant (see [`numbered_sheet`]).
+    let meant = |(body, b, face): (usize, &ModelBody, usize)| match pick.and_then(|p| numbered_sheet(b, &naming::names(b), name, p)) {
+        Some(NumberedSheet::On(face, point)) => Ok(FaceHit { body, face, point, verified: naming::names(b).verified(face), on_point: true }),
+        Some(NumberedSheet::Unsure) => Err(Miss::Several),
+        Some(NumberedSheet::OffTheBody) | None => found((body, b, face)).ok_or(Miss::Gone),
+    };
     let Some((level, faces)) = best else {
         return resuffixed_face(&stem, name, pick, found).map_or_else(|| recover_numbered_sphere_face(bodies, name, pick), Ok);
     };
     if let [one] = faces.as_slice() {
-        return found(*one).ok_or(Miss::Gone);
+        return meant(*one);
     }
     // The very face on several bodies (a body and its copies, whose faces keep their names): the
     // one the reference's point lies on. Pieces of one face on one body are never told apart by
@@ -3600,7 +3754,7 @@ fn locate_in<'a>(bodies: impl Iterator<Item = (usize, &'a ModelBody)> + Clone, n
     if level != Match::Exact || bodies.len() < faces.len() || pick.is_none() {
         return Err(Miss::Several);
     }
-    let mut on = faces.into_iter().filter_map(found).filter(|hit| hit.on_point);
+    let mut on = faces.into_iter().filter_map(|face| meant(face).ok()).filter(|hit| hit.on_point);
     match (on.next(), on.next()) {
         (Some(hit), None) => Ok(hit),
         _ => Err(Miss::Several),
@@ -4805,6 +4959,144 @@ mod tests {
         let faces = vec![blend.into(), "F2:side:l1".into(), "F2:side:l2".into(), "F2:side:l3".into(), "F2:side:l4".into(), "F2:top".into()];
         body.names = NameCell::known(Arc::new(faces));
         body
+    }
+
+    /// Three sheets on the x axis, x from 0 to 100, stitched on one edge: `F5:face:0` to `:2`.
+    fn tee() -> ModelBody {
+        sheets_on_the_x_axis(&[(Vec3::new(0., -1., 0.), 40.), (Vec3::Y, 40.), (Vec3::Z, 22.)])
+    }
+
+    fn sheets_on_the_x_axis(each: &[(Vec3, f64)]) -> ModelBody {
+        use solidcraft_kernel::api::{Loop2, Plane, Region2, Vec2};
+        let sheet = |y: Vec3, wide: f64| {
+            let plane = Plane { origin: Vec3::ZERO, x: Vec3::X, y };
+            let corners = [Vec2::new(0., 0.), Vec2::new(100., 0.), Vec2::new(100., wide), Vec2::new(0., wide)];
+            solidcraft_kernel::patch_region(&plane, &Region2 { outer: Loop2::polygon(&corners), holes: Vec::new() }).unwrap()
+        };
+        let sheets: Vec<_> = each.iter().map(|(y, wide)| sheet(*y, *wide)).collect();
+        let stitched = solidcraft_kernel::stitch(&sheets.iter().collect::<Vec<_>>(), 0.0).unwrap();
+        let mut body = ModelBody::new("Mid".into(), stitched, 5);
+        body.names = NameCell::known(Arc::new((0..each.len()).map(|k| format!("F5:face:{k}")).collect()));
+        body
+    }
+
+    fn one_body(b: ModelBody) -> ModelState {
+        let mut st = ModelState::default();
+        st.bodies.push(b);
+        st
+    }
+
+    /// The three sheets of [`tee`] renumbered since a pick was saved: the saved point says which sheet
+    /// was meant, whichever number the name has.
+    #[test]
+    fn a_numbered_sheet_of_a_shared_edge_is_the_one_its_saved_point_lies_on() {
+        // A number is no exact history.
+        let mut body = tee();
+        let mut names = Names::given(naming::face_names(&body));
+        names.info.iter_mut().for_each(|i| i.verified = false);
+        body.names = NameCell::shared(Arc::new(names));
+        let (left, right, rib) = (Vec3::new(50., -20., 0.), Vec3::new(50., 20., 0.), Vec3::new(50., 0., 11.));
+        let at = |p: Vec3| crate::appearance::face_index_at(&body, p).unwrap();
+        let st = one_body(body.clone());
+        for name in ["F5:face:0", "F5:face:1", "F5:face:2"] {
+            for p in [left, right, rib] {
+                for hit in [locate_face(&st, name, p), locate_face_on_body(&st, Some("Mid"), name, p), locate_on(&body, name, p)] {
+                    let hit = hit.unwrap_or_else(|| panic!("`{name}` at {p}"));
+                    assert!(hit.face == at(p) && hit.on_point, "`{name}` at {p}: {hit:?}");
+                }
+            }
+            // On the edge the three share the point says nothing: asked for again.
+            assert!(locate_face(&st, name, Vec3::new(50., 0., 0.)).is_none(), "{name}");
+            // On no face of the body: it changed since. The number is all there is, and the hit says so.
+            let moved = locate_face(&st, name, Vec3::new(50., 0., 300.)).unwrap();
+            assert!(!moved.on_point && moved.note(name).is_some(), "{moved:?}");
+            assert_eq!(moved.face, locate_one(&st, None, name).unwrap().face, "{name}");
+        }
+        // A face's colour follows its point too.
+        for p in [left, right, rib] {
+            let look = serde_json::from_value(serde_json::json!({"name": "Red", "color": [255, 0, 0]})).unwrap();
+            let mut doc = crate::Document::default();
+            doc.appearances.faces.push(crate::appearance::FaceLook {
+                body: "Mid".into(),
+                point: p,
+                look,
+                name: Some("F5:face:0".into()),
+                strict_name: false,
+                certificate: None,
+            });
+            assert_eq!(doc.face_colors(&body).iter().map(|(f, _)| *f).collect::<Vec<_>>(), [at(p)], "{p}");
+        }
+    }
+
+    /// A sheet of such a body can face the other way than when a sketch was drawn on it: the sketch keeps
+    /// its own side. On a body without a shared edge a face that turned asks for the pick again.
+    #[test]
+    fn a_sketch_on_a_numbered_sheet_of_a_shared_edge_keeps_its_side() {
+        use solidcraft_kernel::api::Plane;
+        let on = |st: &ModelState, at: Vec3, x: Vec3, y: Vec3| crate::eval::face_plane(st, &Plane { origin: at, x, y }, at, Some("F5:face:0"));
+        let st = one_body(tee());
+        let (right, rib) = (Vec3::new(50., 20., 0.), Vec3::new(50., 0., 11.));
+        for (at, x, y) in [(right, Vec3::X, Vec3::Y), (right, Vec3::Y, Vec3::X), (rib, Vec3::X, Vec3::Z), (rib, Vec3::Z, Vec3::X)] {
+            let (plane, _) = on(&st, at, x, y).unwrap_or_else(|e| panic!("{at} {x} {y}: {e}"));
+            assert!(plane.origin.dist(at) < 1e-9 && (plane.x, plane.y) == (x, y), "{plane:?}");
+        }
+        assert!(on(&st, right, Vec3::Y, Vec3::Z).is_err(), "a plane square to the sheet is not its plane");
+        let two = one_body(sheets_on_the_x_axis(&[(Vec3::Y, 40.), (Vec3::Z, 22.)]));
+        let kept = [(Vec3::X, Vec3::Y), (Vec3::Y, Vec3::X)].map(|(x, y)| on(&two, right, x, y).is_ok());
+        assert_eq!(kept.iter().filter(|k| **k).count(), 1, "one side only: {kept:?}");
+    }
+
+    /// Only the sheets the same feature numbered stand for each other, a copy's among the copy's: a
+    /// point on any other face of the body asks for the pick again.
+    #[test]
+    fn a_numbered_sheet_is_never_another_features_face() {
+        let mut body = tee();
+        let rib = crate::appearance::face_index_at(&body, Vec3::new(50., 0., 11.)).unwrap();
+        for other in ["F6:face:7", "F5:top", "F5:face:3@F9.1"] {
+            let names = (0..3).map(|k| if k == rib { other.to_string() } else { format!("F5:face:{k}") });
+            body.names = NameCell::known(Arc::new(names.collect()));
+            let named = format!("F5:face:{}", (rib + 1) % 3);
+            let hit = locate_face(&one_body(body.clone()), &named, Vec3::new(50., 0., 11.));
+            assert!(hit.is_none(), "`{other}`: {hit:?}");
+        }
+    }
+
+    /// Where no three sheets share an edge the numbers are read as they were: two sheets stitched on
+    /// one edge, and the pick off its face.
+    #[test]
+    fn a_numbered_face_of_a_body_without_a_shared_edge_keeps_its_number() {
+        let body = sheets_on_the_x_axis(&[(Vec3::new(0., -1., 0.), 40.), (Vec3::Z, 22.)]);
+        let middles = [0, 1].map(|f| body.body.face_tight_centre(f).unwrap().unwrap());
+        let st = one_body(body);
+        let hit = locate_face(&st, "F5:face:0", middles[1]).unwrap();
+        assert!(hit.face == 0 && !hit.on_point, "{hit:?}");
+        assert!(locate_face(&st, "F5:face:0", middles[0]).unwrap().on_point);
+    }
+
+    /// scx PF6623: a blend saved by solidcore on both edges that lay on the line of the three sheets,
+    /// one between two of them and one of the third alone, has one pick of the edge they share. A
+    /// saved point on a free edge of a sheet still means that edge.
+    #[test]
+    fn a_blend_saved_on_both_old_edges_of_a_shared_edge_keeps_one_pick() {
+        let body = tee();
+        let shared = (0..body.body.edge_count()).find(|&e| body.body.topology().edge_faces(e).len() == 3).unwrap();
+        let (a, b, top) = (Vec3::new(30., 0., 0.), Vec3::new(60., 0., 0.), Vec3::new(50., 0., 22.));
+        let (pair, alone) = ("F5:face:0|F5:face:1", "F5:face:2~2");
+        for (name, near) in [(pair, a), (alone, b)] {
+            assert_eq!(locate_edge(&body, name, near).unwrap().edge, shared, "{name}");
+        }
+        // Moved since, the point says nothing: the pair's two faces still share one edge only.
+        assert_eq!(locate_edge(&body, pair, Vec3::new(30., 0., 500.)).unwrap().edge, shared);
+        let mut doc = crate::Document::default();
+        let kind = serde_json::json!({"type": "fillet", "edges": [a, b, top], "radius": "2", "body": "Mid"});
+        let id = doc.add_feature(serde_json::from_value(kind).unwrap(), None).unwrap();
+        let f = doc.feature_mut(id).unwrap();
+        f.edge_names = vec![pair.into(), alone.into(), "F5:face:0~3".into()];
+        let f = f.clone();
+        let edges = [a, b, top].map(crate::Position);
+        let got = crate::eval::blend_edges_on(&doc, &body, &f, &edges, &[0, 1, 2], false, false, false).unwrap();
+        assert_eq!(got.points.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [0, 2], "{:?}", got.points);
+        assert!((got.points[1].1.z - 22.).abs() < 1e-9, "the rib's top: {:?}", got.points);
     }
 
     #[test]

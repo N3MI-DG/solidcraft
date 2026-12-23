@@ -178,7 +178,7 @@ pub fn boundary_surface(u: &[BoundaryCurve], v: &[BoundaryCurve]) -> Result<Body
         }
     }
     if u.len() > MAX_NETWORK_CURVES || v.len() > MAX_NETWORK_CURVES {
-        return Err(KernelError::TooLarge(format!("more than {MAX_NETWORK_CURVES} curves in one direction")));
+        return Err(KernelError::TooLarge(format!("more than {MAX_NETWORK_CURVES} curves in one direction").into()));
     }
     let to_net = |c: &BoundaryCurve, doc: &scx_brep::Document| -> Result<ScxCurve> {
         let order = net_order(c)?;
