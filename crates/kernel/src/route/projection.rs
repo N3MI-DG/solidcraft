@@ -295,7 +295,7 @@ pub fn round_images(images: Vec<SketchImage>) -> Vec<SketchImage> {
         if let SketchImage::Segment(s @ (SketchSeg::Arc { .. } | SketchSeg::Conic { .. })) = &image
             && let Ok(segment) = scx_planar::Segment::from_loose(s, scx_num::units::Resolution::DEFAULT)
         {
-            run.push((s.clone(), segment));
+            run.push((*s, segment));
             continue;
         }
         flush(&mut run, &mut out);
