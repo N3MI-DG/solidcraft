@@ -267,6 +267,44 @@ pub fn tidy_silhouette(geom: Vec<OutlinePiece>) -> Result<Vec<Seg2>, ProjectionR
     sketch_segments(scx_planar::tidy::tidy_silhouette(geom, TIDY_COINCIDE).map_err(refused)?)
 }
 
+/// `images` with arcs of one circle that follow each other joined, a run that closes as the
+/// whole circle (`scx_planar::tidy::round_conics`, the pin's); every other piece as it came, in
+/// order. A section is cut where its curve closes and at the surface's seam.
+#[must_use]
+pub fn round_images(images: Vec<SketchImage>) -> Vec<SketchImage> {
+    fn flush(run: &mut Vec<(SketchSeg, scx_planar::Segment)>, out: &mut Vec<SketchImage>) {
+        let (given, segments): (Vec<_>, Vec<_>) = std::mem::take(run).into_iter().unzip();
+        let joined = scx_planar::tidy::round_conics(segments, TIDY_COINCIDE);
+        // Nothing joined: each piece as it came, to the digit, but a conic that is an arc of a
+        // circle.
+        if joined.len() == given.len() {
+            for (piece, segment) in given.into_iter().zip(&joined) {
+                if matches!((&piece, segment), (SketchSeg::Conic { .. }, scx_planar::Segment::Arc { .. })) {
+                    out.extend(segment.to_loose().into_iter().map(SketchImage::Segment));
+                } else {
+                    out.push(SketchImage::Segment(piece));
+                }
+            }
+        } else {
+            out.extend(joined.iter().flat_map(scx_planar::Segment::to_loose).map(SketchImage::Segment));
+        }
+    }
+    let mut out = Vec::with_capacity(images.len());
+    let mut run = Vec::new();
+    for image in images {
+        if let SketchImage::Segment(s @ (SketchSeg::Arc { .. } | SketchSeg::Conic { .. })) = &image
+            && let Ok(segment) = scx_planar::Segment::from_loose(s, scx_num::units::Resolution::DEFAULT)
+        {
+            run.push((s.clone(), segment));
+            continue;
+        }
+        flush(&mut run, &mut out);
+        out.push(image);
+    }
+    flush(&mut run, &mut out);
+    out
+}
+
 /// scx's tidied segments as sketch segments (an ellipse arc as its conic arcs).
 fn sketch_segments(segments: Vec<scx_planar::Segment>) -> Result<Vec<Seg2>, ProjectionRefused> {
     let mut out = Vec::with_capacity(segments.len());
