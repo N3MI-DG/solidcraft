@@ -34642,7 +34642,7 @@ pub(crate) fn legacy_flange_plane(st: &ModelState, plane: &PlaneRef) -> Result<(
 /// which must still be planar and face the picked plane's way (else the sketch fails, asking for
 /// its face to be picked again); without a name, among planar faces with the picked plane's
 /// normal, the one nearest `at`. The picked frame moves along its normal onto it.
-fn face_plane(st: &ModelState, picked: &Plane, at: Vec3, name: Option<&str>) -> Result<(Plane, Option<String>)> {
+pub(crate) fn face_plane(st: &ModelState, picked: &Plane, at: Vec3, name: Option<&str>) -> Result<(Plane, Option<String>)> {
     let n = picked.normal();
     if let Some(name) = name {
         let Some(hit) = crate::naming::locate_face(st, name, at) else {
@@ -34677,7 +34677,12 @@ fn face_plane(st: &ModelState, picked: &Plane, at: Vec3, name: Option<&str>) -> 
         let b = st.bodies.get(hit.body).ok_or_else(|| DocError::reselect(name))?;
         let tol = (b.body.size() * 1e-3).max(1e-3);
         let face = b.body.faces(tol)?.into_iter().find(|f| f.index == hit.face).ok_or_else(|| DocError::reselect(name))?;
-        if !face.plane_normal.is_some_and(|fnrm| fnrm.dot(n) > 1.0 - 1e-6) {
+        // Three sheets on one edge can face another way than when the pick was saved (scx PF6623): the
+        // sketch keeps the side it was drawn on.
+        let turned = |facing: f64| {
+            facing < 1e-6 - 1.0 && b.is_surface() && crate::name_lookup::numbered_sheet(b, &crate::naming::names(b), name, at).is_some()
+        };
+        if !face.plane_normal.map(|fnrm| fnrm.dot(n)).is_some_and(|facing| facing > 1.0 - 1e-6 || turned(facing)) {
             return Err(DocError::reselect(name));
         }
         let note = if !crate::naming::face_name_exact(b, hit.face) && (face.centroid - at).dot(n).abs() > tol {

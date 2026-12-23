@@ -1165,6 +1165,37 @@ fn a_blend_of_a_tees_shared_edge_says_it_joins_three_faces() {
     }
 }
 
+/// Each face of a model's one sheet body: its name and its middle.
+fn sheet_faces(s: &Session) -> Vec<(String, Vec3)> {
+    let state = s.model.state();
+    let b = state.bodies.iter().find(|b| b.is_surface()).unwrap_or_else(|| panic!("no sheet"));
+    let names = solidcraft_doc::naming::face_names(b);
+    (0..b.body.face_count())
+        .map(|f| (names[f].clone(), b.body.face_tight_centre(f).ok().flatten().unwrap_or_else(|| panic!("face {f} has no middle"))))
+        .collect()
+}
+
+/// The tee of 0.67.0 numbered its rib `F5:face:0` and the floor's halves 1 and 2; the rebuilt body numbers
+/// them 2, 1 and 0. A pick saved on a sheet finds that sheet, not the one with its number now. A
+/// pick on the line all three share can't say which was meant and finds none.
+#[test]
+fn a_pick_saved_on_each_of_a_tees_sheets_finds_that_sheet() {
+    let mut opened = open_saved("midsurface-square-tee-0.67.0.sc");
+    let saved = sheet_faces(&opened);
+    let _ = opened.settle_recheck(true);
+    let now = sheet_faces(&opened);
+    assert_eq!((saved.len(), now.len()), (3, 3), "{saved:?} {now:?}");
+    let state = opened.model.state();
+    for (name, at) in &saved {
+        let hit = solidcraft_doc::naming::locate_face(&state, name, *at).unwrap_or_else(|| panic!("`{name}` at {at} finds nothing"));
+        let (_, there) = &now[hit.face];
+        let apart = (there.x - at.x).abs() + (there.y - at.y).abs() + (there.z - at.z).abs();
+        assert!(hit.on_point && apart < 1e-6, "`{name}` at {at} found the sheet at {there}");
+        let on_the_line = solidcraft_doc::naming::locate_face(&state, name, Vec3::new(10.0, 0.0, 2.0));
+        assert!(on_the_line.is_none(), "`{name}`: {on_the_line:?}");
+    }
+}
+
 /// #24285: a hopper, a 60 x 60 square drawn on z = 0 and extruded 30 up with its sides tapered 20
 /// degrees outward, shelled 3 inward with its top open. Each wall's halfway plane stands
 /// 1.5 / cos 20 in from its outer face, c + z tan 20 from the axis (c = 30 - 1.5 / cos 20); the
