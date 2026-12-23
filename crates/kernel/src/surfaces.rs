@@ -1365,7 +1365,19 @@ pub fn thicken_opposite_sides(body: &Body, thickness: f64) -> Result<(Body, Hist
 pub fn offset_faces(body: &Body, picked: &[usize], distance: f64, tolerance: f64) -> Result<Body> {
     body.require_brep("offset faces")?;
     if distance == 0.0 {
-        return taken(body, &picked.iter().map(|f| (*f, false)).collect::<Vec<_>>());
+        let copy = taken(body, &picked.iter().map(|f| (*f, false)).collect::<Vec<_>>())?;
+        let history = copy.history().cloned().map(|mut h| {
+            for face in &mut h.faces {
+                face.change = Change::Generated;
+                for o in &mut face.origins {
+                    if let FaceOrigin::Face { operand, face } = *o {
+                        *o = FaceOrigin::Offset { operand, face };
+                    }
+                }
+            }
+            h
+        });
+        return Ok(copy.with_checked_history(history, &[(body.face_count(), body.edge_count())]));
     }
     if !distance.is_finite() {
         return Err(invalid("the offset distance is not finite"));
@@ -1373,7 +1385,13 @@ pub fn offset_faces(body: &Body, picked: &[usize], distance: f64, tolerance: f64
     let asks = picked.iter().map(|f| Ok((body.face_id(*f)?, Length::from_mm(distance)))).collect::<Result<Vec<_>>>()?;
     let aim = if tolerance.is_finite() && tolerance > 0.0 { tolerance } else { 1e-3 };
     let s = with_cx(|cx| scx_offset::offset_sheets(body.scx()?, &asks, aim, cx).map_err(|e| scx_err("offset faces", e)))?;
-    made_body(s.done.body, &s.done.changes, &[body])
+    // scx's changes are over the sheets it stitched, one a face, not over `body`: the faces it
+    // says each asked face went to give the history.
+    let mut roles = Roles::new();
+    for (made, &face) in s.faces.iter().zip(picked) {
+        roles.entry(made.face).or_default().push(FaceOrigin::Offset { operand: 0, face });
+    }
+    Ok(fresh(s.done.body, &roles, &[body]))
 }
 
 /// [`offset_faces`] with the picked faces' sharp edges kept joined (main #32959,
@@ -3992,7 +4010,9 @@ mod requested_tolerance_tests {
         let ring = face_sheet(&slab, nearest_face(&slab, Vec3::new(0.0, 0.0, -5.0)).unwrap()).unwrap();
         let taken = faces_crossed_from(&bx, &ring, top, Vec3::new(0.0, 0.0, 3.0), false).unwrap().expect("four faces");
         assert!(taken.is_surface() && taken.face_count() == 4, "{}", taken.face_count());
-        let b = taken.outline_bounds();
+        // Test change (port): main reads `outline_bounds`, exact there for planes; the port's is
+        // grown by each entity's accuracy, so the exact box is read.
+        let b = taken.exact_bounds().unwrap();
         let near = |a: Vec3, w: Vec3| a.dist(w) < 1e-9;
         assert!(near(b.min, Vec3::new(-10.0, -5.0, -10.0)) && near(b.max, Vec3::new(10.0, 5.0, 0.0)), "{b:?}");
         let wall = box_solid(Vec3::new(-1.0, -5.0, -5.0), Vec3::new(0.0, 5.0, 5.0)).unwrap();

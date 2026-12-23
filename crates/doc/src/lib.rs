@@ -454,7 +454,7 @@ pub enum DocError {
     /// error always reads; `faces` lists them, grouped by why, for a dialog to list and light;
     /// `code`, the failure code of the kernel call that refused them, where one did.
     #[error("{message}")]
-    RefusedFaces { message: String, faces: Box<RefusedFaces>, code: Option<solidcraft_kernel::ErrorCode> },
+    RefusedFaces { message: String, faces: Box<RefusedFaces>, code: Option<Box<solidcraft_kernel::ErrorCode>> },
 }
 
 /// Faces a feature refused ([`DocError::RefusedFaces`]), as faces of the body before the feature.

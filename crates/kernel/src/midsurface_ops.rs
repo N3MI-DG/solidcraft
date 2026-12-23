@@ -804,68 +804,20 @@ pub fn sides_on_line(polygon: &[[f64; 3]], line: &Line, near: &Near) -> Result<V
 }
 
 /// `polygon` with its edge `edge` moved onto `line`, its neighbours stretched to meet it, or why
-/// it was not moved ([`EdgeMove`]). scx moves the edge (`scx_bodyq::move_edge_onto_line`); it does
-/// not say whether the moved outline folds over or crosses itself, which is told here from the
-/// corners it gives.
+/// it was not moved ([`EdgeMove`]): `scx_bodyq::move_edge_onto_line`.
 ///
 /// # Errors
 /// A polygon or line scx refuses.
 pub fn move_edge_onto_line(polygon: &[[f64; 3]], edge: usize, line: &Line, near: &Near) -> Result<EdgeMove> {
-    let corners = corners_of(polygon)?;
-    let n = corners.len();
-    if edge >= n {
-        return Err(fail("an edge past the corners"));
-    }
-    let zone = near.coincidence().mm();
-    let before = |i: usize| if i == 0 { n - 1 } else { i - 1 };
-    let next = |i: usize| if i + 1 >= n { 0 } else { i + 1 };
-    // The side moved, then the ones beside it.
-    let changed = [edge, before(edge), next(edge)];
-    for side in changed {
-        if side_of(&corners, side).is_none_or(|(a, b)| a.distance(b) <= zone) {
-            return Ok(EdgeMove::Collapsed { side });
-        }
-    }
     let target = bq::Line3 { point: p3(line.point), direction: v3(line.direction) };
-    let bq::Moved::Polygon(moved) = bq::move_edge_onto_line(&corners, edge, &target, near.coincidence())? else {
-        return Ok(EdgeMove::NotParallel);
-    };
-    // A side that now runs back the way it came folds the outline; one closed up to a point does not.
-    for side in [before(edge), next(edge), edge] {
-        let (Some((a, b)), Some((c, d))) = (side_of(&corners, side), side_of(&moved, side)) else { continue };
-        if (b - a).length_and_unit().is_some_and(|(_, unit)| (d - c).dot(*unit) < -zone) {
-            return Ok(EdgeMove::Folds { side });
-        }
-    }
-    if let Some(side) = crossed(&corners, &moved, changed, zone) {
-        return Ok(EdgeMove::Crosses { side });
-    }
-    Ok(EdgeMove::Moved(moved.into_iter().map(ap).collect()))
-}
-
-/// The first side of `moved` (a planar outline, `corners` before the move) that one of the sides
-/// `changed` properly crosses, other than the sides beside it: each side's ends lie more than
-/// `zone` either side of the other's line, so a side touching another, or one with no length,
-/// crosses nothing.
-fn crossed(corners: &[Point3], moved: &[Point3], changed: [usize; 3], zone: f64) -> Option<usize> {
-    let n = moved.len();
-    let [edge, first, _] = changed;
-    let (a, b) = side_of(corners, edge)?;
-    let (p, q) = side_of(corners, first)?;
-    let (_, normal) = (q - p).cross(b - a).length_and_unit()?;
-    // How far `c` lies from the line through a side (signed): none for a side with no length.
-    let from = |(a, b): (Point3, Point3), c: Point3| {
-        let (length, unit) = (b - a).length_and_unit()?;
-        (length > zone).then(|| normal.cross(*unit).dot(c - a))
-    };
-    let apart = |s: (Point3, Point3), t: (Point3, Point3)| {
-        let (Some(p), Some(q)) = (from(s, t.0), from(s, t.1)) else { return false };
-        (p > zone && q < -zone) || (p < -zone && q > zone)
-    };
-    let beside = |c: usize, j: usize| j == c || (j + 1) % n == c || (c + 1) % n == j;
-    changed.into_iter().find_map(|c| {
-        let mine = side_of(moved, c)?;
-        (0..n).filter(|j| !beside(c, *j)).find(|j| side_of(moved, *j).is_some_and(|other| apart(mine, other) && apart(other, mine)))
+    Ok(match bq::move_edge_onto_line(&corners_of(polygon)?, edge, &target, near.coincidence())? {
+        bq::Moved::Polygon(moved) => EdgeMove::Moved(moved.into_iter().map(ap).collect()),
+        bq::Moved::EdgeNotParallel | bq::Moved::NeighbourParallel { .. } => EdgeMove::NotParallel,
+        bq::Moved::Folds { edge } => EdgeMove::Folds { side: edge },
+        bq::Moved::Collapsed { edge } => EdgeMove::Collapsed { side: edge },
+        bq::Moved::Crosses { edge } => EdgeMove::Crosses { side: edge },
+        // `TooFar` answers a limit on the travel, which is not given here.
+        _ => return Err(fail("a move past a limit not given")),
     })
 }
 

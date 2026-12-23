@@ -44,7 +44,7 @@ pub(crate) fn of_kernel(doc: &Document, mb: &ModelBody, e: KernelError, head: Re
     let faces =
         RefusedFaces { body: mb.name.clone(), head, groups: vec![RefusedGroup { why, faces: vec![RefusedFace { face, name, feature, kind }] }] };
     // Where the kernel says it is stays on the error (decision 86).
-    DocError::RefusedFaces { message, faces: Box::new(faces), code }.at(place.unwrap_or_default())
+    DocError::RefusedFaces { message, faces: Box::new(faces), code: code.map(Box::new) }.at(place.unwrap_or_default())
 }
 
 /// The kernel's facts about a body's faces (`facts`, its answer), or none where it couldn't give

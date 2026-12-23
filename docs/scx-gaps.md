@@ -296,6 +296,12 @@ from scx.
 - **Exporter:** sheets in `ExactBody`. scx now makes many sheets (`split_sheet`, `blend_open`,
   `iso_sheet`).
 
+## Added at the catch-up to 0711cd35e3 (c28)
+
+- **`ClosedSheetExport`:** a closed surface body (its faces between two empty regions, main #35269) is not written by
+  scx's STEP and IGES writers, which leave its faces out and say nothing. The adapter refuses such an export
+  (`step_out::writes_every_face`). Wanted: STEP `SHELL_BASED_SURFACE_MODEL` over a `CLOSED_SHELL`, IGES 514 form 1.
+
 ## Not scx's (SolidCraft's own)
 
 These are in the SolidCraft adapter or router, not in scx:

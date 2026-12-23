@@ -11201,7 +11201,7 @@ fn feature_failure_code(error: &DocError) -> Option<kernel::ErrorCode> {
     match error.peeled() {
         DocError::Kernel(error) => kernel::failure::code_for(error),
         // the code of the kernel call whose refusal named the faces
-        DocError::RefusedFaces { code, .. } => code.clone(),
+        DocError::RefusedFaces { code, .. } => code.as_deref().cloned(),
         _ => None,
     }
 }

@@ -48,6 +48,15 @@ fn refused_on(b: Option<&Body>, op: &str, wall: Option<f64>, e: OffsetError) -> 
         OffsetError::Collapses { .. } | OffsetError::NoSolid | OffsetError::NoRoom { .. } if op == "offset faces" => {
             KernelError::Invalid(format!("{op}: the face moves in too far: it leaves no room inside the body"))
         }
+        // The pin's PastSide and FaceCloses (#18564, #19904), in main's words.
+        OffsetError::PastSide { largest, .. } if op == "offset faces" => KernelError::Invalid(format!(
+            "{op}: the face would move past the curved face beside it; keep the distance below {} mm in magnitude",
+            mm(largest.mm())
+        )),
+        OffsetError::FaceCloses { largest, .. } if op == "offset faces" => KernelError::Invalid(format!(
+            "{op}: the face would close between its neighbours; keep the distance below {} mm in magnitude",
+            mm(largest.mm())
+        )),
         // scx's NoSolid on a shell is its own cause, never told as a want of room: the walls
         // offset from the body wind round nothing (an L, say), whatever room there is (t2 zzLG (a)).
         OffsetError::NoSolid if op == "shell" => KernelError::Invalid(format!("{op}: {NO_SOLID}")),

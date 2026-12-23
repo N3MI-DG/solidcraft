@@ -11,7 +11,9 @@ pub fn iges_export_bodies(bodies: &[ExportBody], header: &StepHeader) -> Result<
     for eb in bodies {
         eb.body.require_brep("IGES export")?;
         let (colour, faces) = crate::step_out::export_colours(eb, "IGES export")?;
-        prepared.push((eb.body.scx()?, colour, faces));
+        let brep = eb.body.scx()?;
+        crate::step_out::writes_every_face(brep, "IGES export")?;
+        prepared.push((brep, colour, faces));
     }
     let list: Vec<scx_iges::Body> = bodies
         .iter()
