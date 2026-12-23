@@ -10756,7 +10756,7 @@ fn a_draft_that_closes_a_cone_lists_its_side() {
     let refused = e.refused_faces().unwrap_or_else(|| panic!("no faces listed: {e}"));
     assert_eq!(refused.body, "Rod");
     let [group] = refused.groups.as_slice() else { panic!("{refused:?}") };
-    assert_eq!(group.why, RefusedWhy::FaceCloses);
+    assert_eq!(group.why, RefusedWhy::Closes);
     let [face] = group.faces.as_slice() else { panic!("{refused:?}") };
     assert_eq!(face.feature.as_deref(), Some("Cylinder1"));
     let names = solidcraft_doc::naming::face_names(s.model.state().body("Rod").unwrap());
