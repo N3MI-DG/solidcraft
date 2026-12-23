@@ -64,7 +64,7 @@
 //! | | along an edge of theirs: within reach of it all along, the reach that of either edge's record | `curve_curve_gap`, once for each two whole edges ([`Run::near_whole`]) |
 //! | | inside a face of theirs | its image within reach all along, on one side of trims as measured ([`side_all_along`]) |
 //! | their union's rim ([`rim_not_through`], 2), a stretch at a time | off the part, its box or its image in uv | [`curve_box`], [`clear_of_part`]; its image within reach all along and off the part in uv ([`off_part`]) |
-//! | | along the face's rim: within reach of it all along, the insides on one side; no side is asked of a stretch no longer than the reach | `curve_curve_gap`, the tangents and the uses' senses |
+//! | | along the face's rim: within reach of it all along, the insides on one side all along; no side is asked of a stretch no longer than the reach | `curve_curve_gap`, `Curve::tangent_cone` of both and the uses' senses ([`runs_one_way`]) |
 //! | | outside the face, or inside another covering face | [`side_all_along`], [`lapped`] |
 //! | | along another edge of that rim: within reach of a stretch of it all along, the insides on opposite sides all along, so the union goes on across the two | `curve_curve_gap`, `Curve::tangent_cone` of both and the uses' senses ([`carried_on`], [`run_beside`]) |
 //! | **the trims of every face of both bodies** ([`trims_held`]) | each use's image within its record of its edge at the same parameter, over all of it; a collapsed edge's image within the records of use, edge and vertex of its point; the straight piece of uv from each use to the next within the records of the two ends it joins | `pcurve_edge_gap`, `Surface::box_over` |
@@ -175,6 +175,9 @@ const TURNED_AREA: f64 = 2.5;
 const LIFTED: f64 = 1.0 / 1024.0;
 /// The angle (radians) under which a direction is a plane's own axis.
 const ON_AXIS: f64 = 4e-5;
+/// The most pairs of stretches two edges are cut into to show that they run one way beside each other
+/// ([`runs_one_way`]).
+const WAYS: usize = 1 << 10;
 /// The angle (radians) under which two surfaces' normals run the same way, or against.
 const SAME_WAY: f64 = std::f64::consts::FRAC_PI_3;
 
@@ -2164,9 +2167,62 @@ fn run_beside(
     Ok(cones.filter(|(e, g)| e.axis.alignment(g.axis, SAME_WAY - e.half_angle - g.half_angle) == across).map(|_| beside))
 }
 
+/// Whether `curve` over `over` and `other` over `all` run `way` ([`Alignment::Same`] or
+/// [`Alignment::Opposite`]) wherever the two come within `reach` of each other: every stretch of the one is
+/// either farther than that from a stretch of the other, by their boxes, or every direction of the two is within
+/// [`SAME_WAY`] (`Curve::tangent_cone`). So the side one lies on of the other at one point is its side all
+/// along, also where one of them turns and comes back beside itself: `Some(false)` where a stretch runs the other
+/// way there, `None` where neither is shown. One curve at the same parameters runs its own way everywhere.
+fn runs_one_way(
+    run: &Run<'_>,
+    (curve, over): (&Curve, Extent1d),
+    (other, all): (&Curve, Extent1d),
+    way: Alignment,
+    reach: Length,
+) -> Result<Option<bool>, Stopped> {
+    if way == Alignment::Same && all.min() <= over.min() && over.max() <= all.max() && curve == other {
+        return Ok(Some(true));
+    }
+    let size = |b: &Option<Extent3d>| b.as_ref().map_or(f64::INFINITY, |b| b.size().length());
+    let mut todo = vec![(over, all)];
+    let mut looked = 0_usize;
+    while let Some((a, b)) = todo.pop() {
+        run.goes_on()?;
+        run.charge(2);
+        looked += 1;
+        let boxes = [curve_box(curve, a), curve_box(other, b)];
+        if let [Some(p), Some(q)] = &boxes
+            && boxes_apart(p, q, reach.mm())
+        {
+            continue;
+        }
+        let cones = [curve.tangent_cone(a.min(), a.max()), other.tangent_cone(b.min(), b.max())];
+        let runs = match &cones {
+            [Some(p), Some(q)] => p.axis.alignment(q.axis, SAME_WAY - p.half_angle - q.half_angle),
+            _ => Alignment::Neither,
+        };
+        if runs == way {
+            continue;
+        }
+        let sizes = [size(&boxes[0]), size(&boxes[1])];
+        if sizes.iter().all(|s| *s <= reach.mm()) {
+            // Both as short as the reach and within it of each other.
+            return Ok((runs != Alignment::Neither).then_some(false));
+        }
+        // The longer of the two is halved.
+        let first = sizes[0] >= sizes[1];
+        let cut = if first { a } else { b };
+        let m = cut.mid();
+        let halves = Extent1d::new(cut.min(), m).zip(Extent1d::new(m, cut.max())).filter(|_| cut.min() < m && m < cut.max());
+        let Some((low, high)) = halves.filter(|_| looked < WAYS) else { return Ok(None) };
+        todo.extend(if first { [(high, b), (low, b)] } else { [(a, high), (a, low)] });
+    }
+    Ok(Some(true))
+}
+
 /// Prove edge `e` of the rim of the covering faces' union (`uses`: which way its inside lies) not
 /// to pass through the part: each stretch of it off the part's box, or within reach of an edge
-/// of the face's rim all along with the insides on one side, or its image proved outside the
+/// of the face's rim all along with the insides on one side all along ([`runs_one_way`]), or its image proved outside the
 /// face's trims (`Face::side_of_cell` of its enclosure) and to stand for it all along
 /// (`pcurve_edge_gap`), or proved so inside another covering face's ([`lapped`]), or carried on
 /// across another edge of that rim ([`carried_on`]).
@@ -2188,29 +2244,30 @@ fn rim_not_through(run: &mut Run<'_>, part: &Part<'_>, cover: &Cover, to: &Side<
         let t = over.mid();
         let q = curve.point(t);
         let entire = over == *interval;
-        // How a rim of the face this stretch is proved along runs by it: its inside on this one's side,
-        // or on the other.
-        let beside = |run: &Run<'_>, f: EdgeId, mine: i32| -> Result<Alignment, Stopped> {
+        // How a rim of the face this stretch is proved along, within `near` of it, runs by it: its inside on this
+        // one's side, or on the other. On the same side only where it is so all along, not at the middle alone: either
+        // edge may turn and come back beside itself. With it, whether a run the other way there is why not.
+        let beside = |run: &Run<'_>, f: EdgeId, mine: i32, near: Length| -> Result<(Alignment, bool), Stopped> {
             let foot =
                 scx_bodyq::edge_closest_point(brep, f, q, &mut run.piece_budget(), run.stop).map_err(|e| undecided("an edge's nearest point", &e))?;
             let along = scx_bodyq::edge_at(brep, f, foot.parameter).map_err(|e| undecided("a point of an edge", &e))?.tangent;
             let theirs = scx_bodyq::edge_at(to.brep, e, t).map_err(|e| undecided("a point of an edge", &e))?.tangent;
             let runs = along.alignment(theirs, SAME_WAY);
-            Ok(if mine.signum() == uses.signum() {
-                runs
-            } else {
-                match runs {
-                    Alignment::Same => Alignment::Opposite,
-                    Alignment::Opposite => Alignment::Same,
-                    Alignment::Neither => Alignment::Neither,
-                }
-            })
+            let one_side = if mine.signum() == uses.signum() { Alignment::Same } else { Alignment::Opposite };
+            if runs != one_side {
+                return Ok((if runs == Alignment::Neither { runs } else { Alignment::Opposite }, false));
+            }
+            let Some(EdgeShape::Curve { curve: fc, interval: fi }) = brep.edge(f).map(Edge::shape) else {
+                return Ok((Alignment::Neither, false));
+            };
+            let all_along = runs_one_way(run, (curve, over), (fc, *fi), one_side, near)?;
+            Ok((if all_along == Some(true) { Alignment::Same } else { Alignment::Neither }, all_along == Some(false)))
         };
         // What is known of the whole edge answers first.
         if entire {
             for f in run.runs_along(to, e, reach) {
                 if let Some(&mine) = part.rim.get(&f)
-                    && beside(run, f, mine)? == Alignment::Same
+                    && beside(run, f, mine, reach)?.0 == Alignment::Same
                 {
                     return Ok(true);
                 }
@@ -2253,11 +2310,16 @@ fn rim_not_through(run: &mut Run<'_>, part: &Part<'_>, cover: &Cover, to: &Side<
             if space.size().length() <= near.mm() {
                 return Ok(true);
             }
-            match beside(run, f, mine)? {
+            let (side, back) = beside(run, f, mine, near)?;
+            // A run the other way beside so short a stretch is beside most of it: halved on, its pieces would pass
+            // as too short to have a side.
+            let long = space.size().length() / near.mm();
+            other_side |= back && long > 4.0 && long <= 16.0;
+            match side {
                 Alignment::Same => return Ok(true),
                 // Along the face's rim with its inside on the other side: a real side where the
                 // stretch is longer than a corner's crossing of the reach.
-                Alignment::Opposite => other_side |= space.size().length() > 4.0 * near.mm(),
+                Alignment::Opposite => other_side |= long > 4.0,
                 Alignment::Neither => {}
             }
         }
@@ -2495,17 +2557,17 @@ mod tests {
     use scx_num::cert::{Basis, Recorded};
     use scx_num::extent1d::Extent1d;
     use scx_num::extent2d::Extent2d;
-    use scx_num::frame::Frame;
+    use scx_num::frame::{Frame, Sense};
     use scx_num::units::{Accuracy, Length};
     use scx_num::vector2d::{Point2, Vec2 as Uv};
-    use scx_num::vector3d::{Point3, Vec3 as V3};
+    use scx_num::vector3d::{Alignment, Point3, Vec3 as V3};
     use scx_nurbs::{KnotVector, NurbsCurve};
     use scx_surface::{Aim, Surface, curve_curve_gap, pcurve_edge_gap};
 
     use super::{
         Cover, Finding, Lap, Part, PlaneMap, Run, Side, SolidMatch, add_uses, carried_on, certify, clear_of_part, compared, cover_of, covered,
-        holding, image_on, inside, near_all_along, one_record, side_all_along, sizes_apart, stretch_image, trim_off_part, turned_plane, twin_nets,
-        witness, work_for,
+        holding, image_on, inside, near_all_along, one_record, rim_not_through, runs_one_way, side_all_along, sizes_apart, stretch_image,
+        trim_off_part, turned_plane, twin_nets, witness, work_for,
     };
     use solidcraft_geom::bspline::NurbsSurface;
     use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
@@ -3393,14 +3455,8 @@ mod tests {
         assert!(matches!(asked(&cover, 0.002), Lap::No));
     }
 
-    /// An edge that turns and comes back beside itself is carried on across another only where their insides
-    /// are on opposite sides. In a 10 x 4 plate a slit runs from x = 3 between the straight edge at y = 2 and one
-    /// Bezier edge, x = 3 + 8 (1.4 t - t²), y = 2.001 + 0.0005 t: out to x = 6.92 at t = 0.7, facing the straight
-    /// one, and back to x = 6.2, where the plate between its two runs is a tongue and the hole is on its other
-    /// side. All of it is within 0.0015 of the straight edge and its middle, at t = 0.5, faces that: so asked
-    /// at the middle alone, the run back passed too.
-    #[test]
-    fn a_rim_that_comes_back_is_not_carried_on_by_its_middle() {
+    /// The plate of [`a_rim_that_comes_back_is_not_carried_on_by_its_middle`].
+    fn slit_plate() -> crate::Body {
         let v = Vec2::new;
         let line = |a, b| Seg2::Line { a, b };
         let (start, end) = (v(3.0, 2.001), v(6.2, 2.0015));
@@ -3417,7 +3473,18 @@ mod tests {
                 line(v(7.5, 2.0), v(3.0, 2.0)),
             ],
         };
-        let plate = flat_sheet(Loop2::polygon(&[v(0.0, 0.0), v(10.0, 0.0), v(10.0, 4.0), v(0.0, 4.0)]), vec![hole]);
+        flat_sheet(Loop2::polygon(&[v(0.0, 0.0), v(10.0, 0.0), v(10.0, 4.0), v(0.0, 4.0)]), vec![hole])
+    }
+
+    /// An edge that turns and comes back beside itself is carried on across another only where their insides
+    /// are on opposite sides. In a 10 x 4 plate a slit runs from x = 3 between the straight edge at y = 2 and one
+    /// Bezier edge, x = 3 + 8 (1.4 t - t²), y = 2.001 + 0.0005 t: out to x = 6.92 at t = 0.7, facing the straight
+    /// one, and back to x = 6.2, where the plate between its two runs is a tongue and the hole is on its other
+    /// side. All of it is within 0.0015 of the straight edge and its middle, at t = 0.5, faces that: so asked
+    /// at the middle alone, the run back passed too.
+    #[test]
+    fn a_rim_that_comes_back_is_not_carried_on_by_its_middle() {
+        let plate = slit_plate();
         let body = plate.scx().unwrap();
         let (spent, stop) = (Cell::new(0), scx_num::budget::Stop::new());
         let run = Run::new(1 << 22, &spent, &stop, 1e-6);
@@ -3431,7 +3498,8 @@ mod tests {
             let ends = |e: &scx_brep::Edge<'_>| (e.start().point(), e.end().point());
             body.edges().find(|e| matches!(ends(e), (s, t) if at(s, a) && at(t, b) || at(s, b) && at(t, a))).unwrap()
         };
-        let (back, straight) = (between(start, end), between(v(7.5, 2.0), v(3.0, 2.0)));
+        let v = Vec2::new;
+        let (back, straight) = (between(v(3.0, 2.001), v(6.2, 2.0015)), between(v(7.5, 2.0), v(3.0, 2.0)));
         let (EdgeShape::Curve { curve, interval }, EdgeShape::Curve { curve: along, interval: whole }) = (back.shape(), straight.shape()) else {
             panic!("two curves")
         };
@@ -3448,6 +3516,101 @@ mod tests {
         assert!(matches!(asked(0.0, 1.0), Lap::Middle), "not all of it, though its middle is");
         assert!(matches!(asked(0.0, 0.5), Lap::Whole), "the run out");
         assert!(matches!(asked(0.75, 1.0), Lap::No), "the run back");
+    }
+
+    /// The slit's edge that turns and comes back ([`slit_plate`]) against the straight side of another plate, y = 2 to 4,
+    /// whichever of the two is the face to cover: all of the one is within 0.002 of the other and at the middle
+    /// their insides are on one side, but not where the edge comes back, from x = 6.92 to 6.2, away from the
+    /// middle. So the whole is not passed by its middle, asked for the first time or with what is known of the whole edges,
+    /// and the run back leaves the face not proved covered. A straight edge along that side passes both ways.
+    #[test]
+    fn a_rim_that_comes_back_is_not_along_the_faces_rim_by_its_middle() {
+        let v = Vec2::new;
+        let rect = |a: f64, b: f64, y: f64| flat_sheet(Loop2::polygon(&[v(a, y), v(b, y), v(b, 4.0), v(a, 4.0)]), vec![]);
+        let reach = Length::from_mm(0.002);
+        // The edge of the sheet from `a` to `b`.
+        let edge = |b: &Brep, ends: [Vec2; 2]| {
+            let at = |q: Point3, p: Vec2| q.distance(Point3::new(p.x, p.y, 0.0)) < 1e-9;
+            let [p, q] = ends;
+            b.edges()
+                .find(|e| {
+                    let (s, t) = (e.start().point(), e.end().point());
+                    at(s, p) && at(t, q) || at(s, q) && at(t, p)
+                })
+                .unwrap()
+                .id()
+        };
+        let (slit, back) = (slit_plate(), [v(3.0, 2.001), v(6.2, 2.0015)]);
+        let (long, long_side) = (rect(0.0, 10.0, 2.0), [v(0.0, 2.0), v(10.0, 2.0)]);
+        let (short, short_side) = (rect(3.0, 6.9, 2.0), [v(3.0, 2.0), v(6.9, 2.0)]);
+        let (close, close_side) = (rect(3.0, 6.9, 2.001), [v(3.0, 2.001), v(6.9, 2.001)]);
+        // The face to cover and its edge, the sheet over it and its edge, and whether that edge runs one way.
+        let cases = [
+            ((&long, long_side), (&slit, back), false),
+            ((&slit, back), (&short, short_side), false),
+            ((&long, long_side), (&close, close_side), true),
+            ((&close, close_side), (&short, short_side), true),
+        ];
+        for (case, ((of, f), (over, e), one_way)) in cases.into_iter().enumerate() {
+            let (a, b) = (of.scx().unwrap(), over.scx().unwrap());
+            let (f, e) = (edge(a, f), edge(b, e));
+            for primed in [false, true] {
+                let (spent, stop) = (Cell::new(0), scx_num::budget::Stop::new());
+                let mut run = Run::new(1 << 22, &spent, &stop, reach.mm());
+                let from = Side { brep: a, first: true, kinds: Default::default() };
+                let to = Side { brep: b, first: false, kinds: Default::default() };
+                let (face, theirs) = (a.faces().next().unwrap(), b.faces().next().unwrap());
+                let mut all = BTreeMap::new();
+                add_uses(&mut all, face, 1);
+                // The one edge alone: the slit's straight side is beside it too.
+                let rim = BTreeMap::from([(f, all[&f])]);
+                let part = Part { reach, ..whole_part(&from, face, &rim) };
+                let mut cover = Cover {
+                    faces: BTreeMap::from([(theirs.id(), 1)]),
+                    rim: BTreeMap::new(),
+                    against: BTreeSet::new(),
+                    off: Vec::new(),
+                    ran_out: false,
+                };
+                add_uses(&mut cover.rim, theirs, 1);
+                if primed {
+                    assert!(run.near_whole(&to, e, &from, f, reach).is_ok_and(|near| near), "{case}: all of it is near");
+                    assert_eq!(run.runs_along(&to, e, reach), [f], "{case}: and known to be");
+                }
+                let asked = rim_not_through(&mut run, &part, &cover, &to, e, cover.rim[&e]);
+                assert_eq!(asked.is_ok(), one_way, "{case}, primed {primed}");
+                assert!(!matches!(asked, Err(super::Stopped::Differs(_))), "{case}: undecided, no difference");
+                // The two whole edges themselves: at the middle they run as their uses say, and not all along.
+                let (EdgeShape::Curve { curve, interval }, EdgeShape::Curve { curve: fc, interval: fi }) =
+                    (b.edge(e).unwrap().shape(), a.edge(f).unwrap().shape())
+                else {
+                    panic!("two curves")
+                };
+                let way = if rim[&f].signum() == cover.rim[&e].signum() { Alignment::Same } else { Alignment::Opposite };
+                let told = runs_one_way(&run, (curve, *interval), (fc, *fi), way, reach);
+                assert_eq!(matches!(told, Ok(Some(true))), one_way, "{case}: the whole of the two");
+            }
+        }
+    }
+
+    /// Two edges on one circle run one way beside each other all round, wherever each begins and however its parameter
+    /// goes, and never the other way; the one circle at the same parameters needs no cone.
+    #[test]
+    fn edges_on_one_line_run_one_way_all_along() {
+        let circle = |x: V3, z: V3| {
+            Curve::Circle(scx_curve::Circle::new(Frame::from_axes(Point3::ORIGIN, x, z).unwrap(), Length::from_mm(5.0), Sense::Forward).unwrap())
+        };
+        let [x, y, z] = [V3::new(1.0, 0.0, 0.0), V3::new(0.0, 1.0, 0.0), V3::new(0.0, 0.0, 1.0)];
+        let all = Extent1d::new(0.0, std::f64::consts::TAU).unwrap();
+        let (spent, stop) = (Cell::new(0), scx_num::budget::Stop::new());
+        let run = Run::new(1 << 22, &spent, &stop, 1e-6);
+        let asked = |a: &Curve, b: &Curve, way| runs_one_way(&run, (a, all), (b, all), way, Length::from_mm(1e-5)).map_err(|_| "stopped").unwrap();
+        let first = circle(x, z);
+        for (other, way) in [(circle(x, z), Alignment::Same), (circle(y, z), Alignment::Same), (circle(y, -z), Alignment::Opposite)] {
+            let against = if way == Alignment::Same { Alignment::Opposite } else { Alignment::Same };
+            assert_eq!(asked(&first, &other, way), Some(true));
+            assert_eq!(asked(&first, &other, against), Some(false));
+        }
     }
 
     /// 2^40 mm, where neighbouring coordinates are 2^-12 apart.
