@@ -59,6 +59,7 @@
 //! | their union's rim ([`rim_not_through`], 2), a stretch at a time | off the part, its box or its image in uv | [`curve_box`]; its image within reach all along and off the part in uv ([`off_part`]) |
 //! | | along the face's rim: within reach of it all along, the insides on one side; no side is asked of a stretch no longer than the reach | `curve_curve_gap`, the tangents and the uses' senses |
 //! | | outside the face, or inside another covering face | [`side_all_along`], [`lapped`] |
+//! | | along another edge of that rim: within reach of it all along, the insides on opposite sides, so the union goes on across the two | `curve_curve_gap`, the tangents and the uses' senses ([`carried_on`]) |
 //! | **the trims of every face of both bodies** ([`trims_held`]) | each use's image within its record of its edge at the same parameter, over all of it; a collapsed edge's image within the records of use, edge and vertex of its point; the straight piece of uv from each use to the next within the records of the two ends it joins | `pcurve_edge_gap`, `Surface::box_over` |
 //! | the work ([`Run::goes_on`]) | the last query too ended within it | the charges |
 //!
@@ -135,6 +136,9 @@ const WORK: u64 = 1 << 22;
 const WORK_PER_FACE: u64 = 1 << 14;
 /// The work one enclosure of a stretch of an edge, or one point's place on a surface, may do.
 const PIECE_WORK: u64 = 1 << 14;
+/// The work more than that, for each use of an edge its loops make, one line across a face may do: a
+/// line meeting a trim is halved to adjacent floats, some sixty pieces.
+const LINE_WORK: u64 = 1 << 7;
 /// The work one part of a face's certified gap from a surface may do before the part is cut, or
 /// not proved; also one face's reading as the analytic surface its NURBS record stands for.
 const FACE_WORK: u64 = 1 << 17;
@@ -965,7 +969,8 @@ struct Cover {
 /// 2. the whole rim of their union, every component of it (the edges on which their uses do not
 ///    cancel), runs along the face's rim with its inside on the same side as the face's, or off
 ///    the part, or inside another of them (two sheets of one body may lie over each other: the
-///    union goes on there), and
+///    union goes on there), or along another edge of that rim with the insides on opposite sides
+///    (two edges kept on one line where three faces meet: [`carried_on`]), and
 /// 3. where the part has a point inside the face, that point lies on them.
 ///
 /// For a piece of the part off the union would be bounded by the union's rim: a rim through the
@@ -1215,7 +1220,16 @@ fn inside(run: &Run<'_>, part: &Part<'_>) -> Result<Option<(Point2, Point3)>, St
     }
     for f in [0.5, 0.25, 0.75] {
         let u = c.min().lerp(c.max(), f).x;
-        let spans = tf.v_spans(u, &mut run.budget(), run.stop).map_err(|e| undecided("a face's lines", &e))?;
+        // Where a trim runs along the line within the last digits, scx halves the trim down to them all
+        // along: such a line is left for the next one. (It only gives a witness.)
+        let spans = match tf.v_spans(u, &mut run.budget_within(PIECE_WORK.saturating_add(part.trims.saturating_mul(LINE_WORK))), run.stop) {
+            Ok(spans) => spans,
+            Err(BodyqError::Exhausted { .. }) => {
+                run.goes_on()?;
+                continue;
+            }
+            Err(e) => return Err(undecided("a face's lines", &e)),
+        };
         let best = spans.iter().filter_map(|s| s.intersect(vs)).filter(|s| s.length() > 0.0).max_by(|a, b| a.length().total_cmp(&b.length()));
         if let Some(s) = best {
             let uv = Point2::new(u, s.mid());
@@ -1654,11 +1668,50 @@ fn lapped(run: &Run<'_>, cover: &Cover, to: &Side<'_>, e: EdgeId, curve: &Curve,
     Ok(lap)
 }
 
+/// Whether along the stretch `over` of edge `e` of the covering faces' rim (`uses`: which way its inside
+/// lies) another edge of that rim runs within `reach` with its inside on the other side: the union goes
+/// on across the two, as across one edge the uses cancel on. A kernel may keep two edges on one line
+/// where three or more faces meet (0.67.0's T: two of its sheets on one, the third on the other).
+/// What lies between the two is a sliver no wider than the reach (the module's sliver convention).
+#[allow(clippy::too_many_arguments)]
+fn carried_on(
+    run: &Run<'_>,
+    cover: &Cover,
+    to: &Side<'_>,
+    e: EdgeId,
+    uses: i32,
+    curve: &Curve,
+    over: Extent1d,
+    reach: Length,
+) -> Result<Lap, Stopped> {
+    let mut lap = Lap::No;
+    let q = curve.point(over.mid());
+    for h in run.near(to, q, reach, EntityKind::Edge)? {
+        let Entity::Edge(g) = h.entity else { continue };
+        let Some(&theirs) = cover.rim.get(&g).filter(|_| g != e) else { continue };
+        let Some(EdgeShape::Curve { curve: gc, interval: gi }) = to.brep.edge(g).map(Edge::shape) else { continue };
+        let foot =
+            scx_bodyq::edge_closest_point(to.brep, g, q, &mut run.piece_budget(), run.stop).map_err(|e| undecided("an edge's nearest point", &e))?;
+        let there = scx_bodyq::edge_at(to.brep, g, foot.parameter).map_err(|e| undecided("a point of an edge", &e))?.tangent;
+        let here = scx_bodyq::edge_at(to.brep, e, over.mid()).map_err(|e| undecided("a point of an edge", &e))?.tangent;
+        let across = if theirs.signum() == uses.signum() { Alignment::Opposite } else { Alignment::Same };
+        if here.alignment(there, SAME_WAY) != across {
+            continue;
+        }
+        if near_all_along(curve_curve_gap(curve, &over, gc, gi, Aim::Against(reach.mm()), &mut run.piece_budget(), run.stop), reach)? {
+            return Ok(Lap::Whole);
+        }
+        lap = Lap::Middle;
+    }
+    Ok(lap)
+}
+
 /// Prove edge `e` of the rim of the covering faces' union (`uses`: which way its inside lies) not
 /// to pass through the part: each stretch of it off the part's box, or within reach of an edge
 /// of the face's rim all along with the insides on one side, or its image proved outside the
 /// face's trims (`Face::side_of_cell` of its enclosure) and to stand for it all along
-/// (`pcurve_edge_gap`), or proved so inside another covering face's ([`lapped`]).
+/// (`pcurve_edge_gap`), or proved so inside another covering face's ([`lapped`]), or carried on
+/// across another edge of that rim ([`carried_on`]).
 fn rim_not_through(run: &mut Run<'_>, part: &Part<'_>, cover: &Cover, to: &Side<'_>, e: EdgeId, uses: i32) -> Result<(), Stopped> {
     let Some(edge) = to.brep.edge(e) else { return Err(not_proved("an edge of a face could not be read", None)) };
     let EdgeShape::Curve { curve, interval } = edge.shape() else { return Ok(()) };
@@ -1718,11 +1771,14 @@ fn rim_not_through(run: &mut Run<'_>, part: &Part<'_>, cover: &Cover, to: &Side<
         {
             return Ok(true);
         }
-        let there = match lapped(run, cover, to, e, curve, over, reach)? {
-            Lap::Whole => return Ok(true),
-            Lap::Middle => true,
-            Lap::No => false,
-        };
+        let mut there = false;
+        for lap in [lapped(run, cover, to, e, curve, over, reach)?, carried_on(run, cover, to, e, uses, curve, over, reach)?] {
+            match lap {
+                Lap::Whole => return Ok(true),
+                Lap::Middle => there = true,
+                Lap::No => {}
+            }
+        }
         run.charge(part.trims.saturating_mul(2));
         let through = !rim_there && image.is_some_and(|i| part.face.contains_uv(i.point(t)) == Some(UvSide::Inside));
         if here && !there && (other_side || through) {
@@ -1816,7 +1872,7 @@ pub fn same_solid_measured(first: &crate::Body, second: &crate::Body, floor: f64
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::f64::consts::FRAC_1_SQRT_2;
     use std::sync::Arc;
 
@@ -1833,7 +1889,8 @@ mod tests {
     use scx_surface::Surface;
 
     use super::{
-        Part, PlaneMap, Run, Side, SolidMatch, image_on, same_solid, same_solid_measured, side_all_along, trim_off_part, turned_plane, work_for,
+        Cover, Lap, Part, PlaneMap, Run, Side, SolidMatch, add_uses, carried_on, image_on, same_solid, same_solid_measured, side_all_along,
+        trim_off_part, turned_plane, work_for,
     };
     use solidcraft_geom::bspline::NurbsSurface;
     use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
@@ -2291,6 +2348,82 @@ mod tests {
             let found = same(x, y);
             assert!(!matches!(found, SolidMatch::Same(_)), "{found:?}");
         }
+    }
+
+    /// A T of 10 x 10 sheets sewn along the x axis, the floor's halves at z = 0 and the rib up from them; `two`,
+    /// as 0.67.0 kept it: the half at +y on an edge of its own, lying on the other two's between the same
+    /// two vertices.
+    fn tee(two: bool) -> crate::Body {
+        let square = |plane: &Plane, y0: f64, y1: f64| {
+            let p = [(0.0, y0), (10.0, y0), (10.0, y1), (0.0, y1)].map(|(x, y)| Vec2::new(x, y));
+            let segs = (0..4).map(|i| Seg2::Line { a: p[i], b: p[(i + 1) % 4] }).collect();
+            crate::patch_region(plane, &Region2 { outer: Loop2 { segs }, holes: vec![] }).unwrap()
+        };
+        let upright = Plane { origin: Vec3::ZERO, x: Vec3::new(1.0, 0.0, 0.0), y: Vec3::new(0.0, 0.0, 1.0) };
+        let (left, right, rib) = (square(&Plane::XY, -10.0, 0.0), square(&Plane::XY, 0.0, 10.0), square(&upright, 0.0, 10.0));
+        let sewn = crate::stitch(&[&left, &right, &rib], 0.0).unwrap();
+        if !two {
+            return sewn;
+        }
+        let body = sewn.scx().unwrap();
+        let line = body.edges().find(|e| e.fins().count() == 3).unwrap();
+        let right = body.faces().find(|f| f.bounding_box().unwrap().max().y > 5.0).unwrap().id();
+        let mut d = body.edit();
+        let own = d.add_edge(scx_brep::EdgeGeom::new(line.shape().clone(), [line.start().id(), line.end().id()])).unwrap();
+        let mut face = d.remove_face(right).unwrap();
+        for u in face.loops.iter_mut().flat_map(|l| l.uses.iter_mut()).filter(|u| u.edge == line.id()) {
+            u.edge = own;
+        }
+        d.add_face(face).unwrap();
+        let made = d.finish(&scx_brep::Document::with_resolution(body.resolution())).map_err(|e| format!("{e:?}")).unwrap().0;
+        crate::Body::of_brep(made)
+    }
+
+    /// Decision 97 (APP-22, scx PF6623): 0.67.0 kept two edges on the line where a T's three sheets meet, one
+    /// with two of them and one with the third, 11 in all; scx keeps one, 10 in all. They are the same
+    /// sheets, both ways round.
+    #[test]
+    fn a_tee_with_two_edges_on_its_line_is_the_tee_with_one() {
+        let (one, two) = (tee(false), tee(true));
+        assert_eq!([one.edge_count(), two.edge_count()], [10, 11]);
+        for (x, y) in [(&one, &two), (&two, &one), (&two, &two)] {
+            let found = same_solid(x, y, 1e-6, work_for(x, y));
+            assert!(matches!(found, SolidMatch::Same(_)), "{found:?}");
+        }
+    }
+
+    /// Two edges of the covering faces' rim are one the union goes on across only when they run within the
+    /// reach of each other with their insides on opposite sides: the long sides, at y = 2 and 2.001, of a
+    /// slot through a 10 x 4 plate, asked within 0.002 and within 0.0005; and with one's inside turned.
+    #[test]
+    fn a_rim_is_carried_on_only_by_one_as_near_facing_it() {
+        let round = |p: [(f64, f64); 4]| Loop2 {
+            segs: (0..4).map(|i| Seg2::Line { a: Vec2::new(p[i].0, p[i].1), b: Vec2::new(p[(i + 1) % 4].0, p[(i + 1) % 4].1) }).collect(),
+        };
+        let region = Region2 {
+            outer: round([(0.0, 0.0), (10.0, 0.0), (10.0, 4.0), (0.0, 4.0)]),
+            holes: vec![round([(3.0, 2.0), (3.0, 2.001), (7.0, 2.001), (7.0, 2.0)])],
+        };
+        let plate = crate::patch_region(&Plane::XY, &region).unwrap();
+        let body = plate.scx().unwrap();
+        let (spent, stop) = (Cell::new(0), scx_num::budget::Stop::new());
+        let run = Run::new(1 << 22, &spent, &stop, 1e-6);
+        let side = Side { brep: body, first: false, kinds: BTreeMap::new() };
+        let face = body.faces().next().unwrap();
+        let mut cover = Cover { faces: BTreeMap::from([(face.id(), 1)]), rim: BTreeMap::new(), against: BTreeSet::new(), off: Vec::new() };
+        add_uses(&mut cover.rim, face, 1);
+        let at = |y: f64| body.edges().find(|e| [e.start(), e.end()].iter().all(|v| (v.point().y - y).abs() < 1e-9)).unwrap();
+        let (low, high) = (at(2.0), at(2.001));
+        let EdgeShape::Curve { curve, interval } = low.shape() else { panic!("a line") };
+        let uses = cover.rim[&low.id()];
+        let asked = |cover: &Cover, reach: f64| {
+            carried_on(&run, cover, &side, low.id(), uses, curve, *interval, Length::from_mm(reach)).map_err(|_| "stopped").unwrap()
+        };
+        assert!(matches!(asked(&cover, 0.002), Lap::Whole));
+        assert!(matches!(asked(&cover, 0.0005), Lap::No));
+        let turned = -cover.rim[&high.id()];
+        cover.rim.insert(high.id(), turned);
+        assert!(matches!(asked(&cover, 0.002), Lap::No));
     }
 
     /// 2^40 mm, where neighbouring coordinates are 2^-12 apart.
