@@ -4225,7 +4225,8 @@ pub enum FeatureKind {
     /// was made; a rebuild chooses no other pairs: each pair is the faces at its two points, as
     /// every [`FacePick`] names its face), the sheet halfway between them, joined to its
     /// neighbours. A rebuild checks the stored pairs again: they must still face each other
-    /// between `min_thickness` and `max_thickness` apart, or the feature fails. `min_aspect`
+    /// between `min_thickness` and `max_thickness` apart, or the feature fails. A pair's order says
+    /// which way its sheet faces (decision 120). `min_aspect`
     /// (default 5) decides which pairs not chosen the warning says need a decision.
     /// `carry_holes`: holes through both faces stay holes, those no wider than
     /// `suppress_holes_below` filled; `stitch`: one surface body sewn where sheets meet, else one

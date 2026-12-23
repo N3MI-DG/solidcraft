@@ -5145,6 +5145,9 @@ fn fingerprint(doc: &Document, prev: u64, f: &Feature, vals: &BTreeMap<String, V
         // every Midsurface, not only where the extension marks the offset family, so the offset
         // file alone does not reach a flat-only one.
         "midsurface-distant-blend-pairs-33954".hash(&mut h);
+        // And those predating a sheet that faces the way its saved pair says, not the way this
+        // kernel numbers the pair's faces (decision 120).
+        "midsurface-faces-as-saved-pair".hash(&mut h);
     }
     if matches!(
         f.kind,
@@ -33101,6 +33104,7 @@ mod model_cache;
 mod more;
 pub use cable_body::{installation_now, path_seg as cable_path_seg, solved_shape, swept_cable_body};
 pub use model_cache::{PendingChecks, SavedModel};
+pub(crate) use more::mirror_y;
 pub use more::{align_motion, edge_flange_cut_salt};
 #[path = "eval_ancestry.rs"]
 mod ancestry;

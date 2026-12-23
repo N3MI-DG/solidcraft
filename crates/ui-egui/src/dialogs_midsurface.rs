@@ -42,7 +42,7 @@ pub struct Found {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Proposed {
     /// The two face points `surface.midsurface` takes for it. They are the pair's identity: Find
-    /// Pairs keeps the card's Build value while it finds the same two points again.
+    /// Pairs keeps the card's Build value and their order while it finds the same two points again.
     pub points: Value,
     /// What the analysis says of it; `None` for a stored pair of an edited feature, which holds
     /// its points only.
@@ -128,10 +128,17 @@ fn number(v: &Value, key: &str) -> f64 {
     v.get(key).and_then(Value::as_f64).unwrap_or(0.0)
 }
 
+/// Whether two pairs of points are the same two, in either order.
+fn same_pair(a: &Value, b: &Value) -> bool {
+    a == b || matches!((a.as_array().map(Vec::as_slice), b.as_array().map(Vec::as_slice)), (Some([p, q]), Some([r, s])) if p == s && q == r)
+}
+
 /// Reads `surface.midsurface_analyze`'s reply into the cards: one per pair, the limit they were
 /// found with, and the faces left uncovered. It writes no field: Max thickness stays as typed,
 /// and a pair that already has a card (the same two points) keeps its Build value, so only a pair
-/// new to the list starts with the analysis's answer (ticked when it is sure of the pair).
+/// new to the list starts with the analysis's answer (ticked when it is sure of the pair). A card
+/// also keeps its points in the order it had: an edited feature's pair may be stored the other way
+/// round than the analysis lists it, and the order says which way the sheet faces.
 fn propose(o: &mut MidOpts, reply: &Value) {
     // Rounded to a nanometre: a coarser rounding would show a tiny part's limit as 0 mm.
     o.found_up_to = format!("{} mm", (number(reply, "max_thickness") * 1e6).round() / 1e6);
@@ -151,7 +158,10 @@ fn propose(o: &mut MidOpts, reply: &Value) {
                 .map(|n| n.iter().filter_map(Value::as_str).map(str::to_string).collect())
                 .unwrap_or_default();
             let sure = p.get("confidence").and_then(Value::as_str) == Some("high");
-            let build = shown.iter().find(|card| card.points == points).map_or(sure, |card| card.build);
+            let (points, build) = match shown.iter().find(|card| same_pair(&card.points, &points)) {
+                Some(card) => (card.points.clone(), card.build),
+                None => (points, sure),
+            };
             let found = Found {
                 faces: [face(0), face(1)],
                 thickness: number(p, "thickness"),
@@ -470,6 +480,19 @@ mod tests {
         // build its confident pairs unseen).
         let unproposed = MidOpts { max_thickness: "10 mm".into(), ..MidOpts::default() };
         assert!(command(&unproposed, &ins).is_err());
+    }
+
+    /// The analysis lists the plate's pair top first; the edited feature stored it bottom first,
+    /// left out by the user. Find Pairs finds the same card: its order (which way the sheet
+    /// faces) and its Build value stay.
+    #[test]
+    fn find_pairs_keeps_the_order_an_edited_feature_stored() {
+        let stored = json!([[1, 1, 0], [1, 1, 2]]);
+        let mut o = MidOpts { pairs: vec![Proposed { points: stored.clone(), found: None, notes: Vec::new(), build: false }], ..MidOpts::default() };
+        propose(&mut o, &reply());
+        assert_eq!(o.pairs.len(), 2);
+        assert_eq!((&o.pairs[0].points, o.pairs[0].build), (&stored, false));
+        assert!(o.pairs[0].found.is_some(), "with what the analysis says of it");
     }
 
     #[test]

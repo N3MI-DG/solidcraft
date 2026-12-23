@@ -1113,6 +1113,70 @@ fn a_square_tee_saved_with_two_edges_on_its_line_is_shown_rebuilt_with_one() {
     assert_eq!(edges(&opened), [10], "rebuilt");
 }
 
+/// Where Offset Surface puts the sheet of `body` at `at` when it is moved 5 mm: the lowest and
+/// highest z of the new surface, `name`.
+fn offset_z(s: &mut Session, body: &str, at: [f64; 3], name: &str) -> [f64; 2] {
+    let p = json!({"faces": [at], "distance": 5, "body": body, "body_name": name});
+    s.execute("surface.offset", &p).unwrap_or_else(|e| panic!("{p}: {e}"));
+    let state = s.model.state();
+    let b = state.body(name).unwrap_or_else(|| panic!("no body {name}")).body.exact_bounds().unwrap_or_else(|e| panic!("{e}"));
+    [b.min.z, b.max.z]
+}
+
+/// Decision 120: the tee of 0.67.0 stored each floor pair bottom face (z = 0) first, top (z = 4)
+/// second, and a flat sheet faces from the first toward the second: both halves of the floor's
+/// sheet, at z = 2, face up. Offset by 5 they lie at z = 7, as 0.67.0 has them. scx numbers the
+/// floor's top on the +y side before its bottom, which turned that half over (z = -3).
+///
+/// The rib is left out: 0.67.0 has it facing -y, which its stitch made it, and scx's does not yet
+/// (scx PF7242).
+#[test]
+fn an_offset_of_either_half_of_the_0_67_0_tees_floor_goes_up() {
+    let mut opened = open_saved("midsurface-square-tee-0.67.0.sc");
+    let _ = opened.settle_recheck(true);
+    for (at, name) in [([0.0, 20.0, 2.0], "OffRight"), ([0.0, -20.0, 2.0], "OffLeft")] {
+        let z = offset_z(&mut opened, "Mid", at, name);
+        assert!(z.iter().all(|z| (z - 7.0).abs() < 1e-4), "{name}: {z:?}");
+    }
+}
+
+/// Decision 120: the same tee drawn here, its pairs stored as each app stores them. Round 39
+/// stored the +y half top first, so that half faces down and its offset by 5 lies at z = 2 - 5 =
+/// -3: it stays there. 0.67.0 stored it bottom first: z = 7. The -y half is bottom first in both.
+/// What the design holds decides, not the numbers the faces have here, and a rebuild from the
+/// stored feature gives the same again.
+#[test]
+fn each_half_of_a_tees_floor_faces_as_its_own_design_stored_it() {
+    let (top, bottom) = ([0.0, 20.75, 4.0], [0.0, 20.0, 0.0]);
+    for (right, want) in [([top, bottom], -3.0), ([bottom, top], 7.0)] {
+        let mut s = design(&[
+            ("solid.box", json!({"corner": [-50, -40, 0], "length": 100, "width": 80, "height": 4, "body_name": "Part"})),
+            ("sketch.create", json!({"plane": {"origin": [-50, 0, 0], "x_dir": [0, 1, 0], "y_dir": [0, 0, 1]}, "name": "SRib"})),
+            ("sketch.line", json!({"points": [[-1.5, 2], [1.5, 2], [1.5, 24], [-1.5, 24], [-1.5, 2]]})),
+            ("sketch.finish", json!({})),
+            ("solid.extrude", json!({"sketch": "SRib", "distance": 100, "operation": "new", "body_name": "Rib"})),
+            ("solid.combine", json!({"target": "Part", "tools": ["Rib"], "operation": "join"})),
+        ]);
+        let left = [[0.0, -20.0, 0.0], [0.0, -20.75, 4.0]];
+        let rib = [[0.0, -1.5, 14.0], [0.0, 1.5, 14.0]];
+        let (area, _) = midsurface_area(&mut s, "Part", json!({"pairs": [left, right, rib]}));
+        assert!((area - 10200.0).abs() < 1e-6, "{area}");
+        let z = offset_z(&mut s, "Mid", [0.0, 20.0, 2.0], "OffRight");
+        assert!(z.iter().all(|z| (z - want).abs() < 1e-4), "{right:?}: {z:?}");
+        let z = offset_z(&mut s, "Mid", [0.0, -20.0, 2.0], "OffLeft");
+        assert!(z.iter().all(|z| (z - 7.0).abs() < 1e-4), "{z:?}");
+        // The floor made narrower on the +y side, 70 wide: the feature is rebuilt from its stored
+        // pairs, and both halves still face as they did.
+        s.execute("timeline.edit", &json!({"feature": "Box1", "set": {"width": "70"}})).unwrap_or_else(|e| panic!("{e}"));
+        let state = s.model.state();
+        for (name, want, side) in [("OffRight", want, 30.0), ("OffLeft", 7.0, 40.0)] {
+            let b = state.body(name).unwrap_or_else(|| panic!("no body {name}")).body.exact_bounds().unwrap_or_else(|e| panic!("{e}"));
+            assert!((b.max.y - b.min.y - side).abs() < 1e-3, "{name} was rebuilt: {b:?}");
+            assert!((b.min.z - want).abs() < 1e-4 && (b.max.z - want).abs() < 1e-4, "{name}: {b:?}");
+        }
+    }
+}
+
 /// Each edge of a model's one sheet body: its name, its middle and how many faces meet on it.
 fn sheet_edges(s: &Session) -> Vec<(String, Vec3, usize)> {
     let state = s.model.state();
