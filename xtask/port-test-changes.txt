@@ -136,6 +136,8 @@ crates/engine/src/tests/blend_fit.rs::crease_round_too_large_for_a_narrow_round_
 crates/engine/src/tests/blend_fit.rs::crease_round_too_large_for_a_narrow_round_rolls_onto_the_side_wall D39+PF3745 0.5 was refused naming a fit between 0.38 and 0.4, as the pin refuses it (its rail leaves the strip)
 crates/engine/src/tests/blend_fit.rs::oversized_fillet_reports_the_fit_size_that_applies_cleanly D39 the two oversized fillets were the 14 x 6 x 10 bar's four uprights at 3.5 (fit 3) and the 80 x 15 x 20...
 crates/engine/src/tests/blend_fit.rs::shallow_circle_boss_round_above_its_height_is_the_edge_contact_round D39+PF4599 0.6 was refused naming 0.29 mm, as the pin refuses it
+crates/engine/src/tests/chord_g2_band_features.rs::chord_and_g2_rounds_beside_a_pin_keep_it D125+PF7468 scx builds these rounds with the pin whole where main refuses them
+crates/engine/src/tests/chord_g2_band_features.rs::rounds_0_69_0_lost_a_pin_and_a_hole_to_say_so_when_opened D125+PF7468 the rebuild has the chord round and the pin, not a refusal
 crates/engine/src/tests/fillet_inside_out_saved.rs::a_fillet_0_69_0_turned_inside_out_is_refused_when_its_design_is_opened unknown scx's reason is the true one (ruling 2026-12-23): the body is turned inside out
 crates/engine/src/tests/nudge_slivers.rs::rounds_that_overlap_are_still_refused D39 the rounds were the slab's two long top edges at 2, over half its 3.5 mm thickness, which rule B now...
 crates/engine/src/tests/rim_blend_past_the_side_saved.rs::a_chamfer_past_the_side_refused_by_0_69_0_builds_on_open D99+PF7241 the foot in the ball stood 2 in a straight line, not 2 round it
@@ -162,6 +164,7 @@ crates/engine/tests/unit/naming_history_tests.rs::a_round_saved_on_a_whole_close
 crates/engine/tests/unit/schema/file_locks_tests.rs::opening_a_design_clears_a_stale_lock_and_says_so D10 each design here is saved unstamped, and unstamped means built on solidcore (main's rule)
 crates/engine/tests/unit/schema/motion_analysis_tests.rs::motion_analysis_replies_with_its_schemas D91 a colliding pair also says whether its depth is an upper bound (depth_not_proved, null or the note)
 crates/engine/tests/unit/schema/save_tests.rs::cache_level_sets_how_hard_one_save_compresses_the_saved_model D10 a save here stamps the design with scx's route (owner ruling 2026-12-09
+crates/engine/tests/unit/schema/surface_midsurface_tests.rs::both_halves_of_a_tees_floor_face_as_the_first_pair_stored D126+PF7242 the two halves of a tee's floor face one way, as the first pair says
 crates/engine/tests/unit/schema/surface_midsurface_tests.rs::the_acceptance_stiffened_panel_pairs_its_drafted_walls_and_reports_its_lofts unknown the web bay under the lofted fairing is no longer a third, unchecked, decision
 crates/engine/tests/unit/split_face_tests.rs::a_canopy_split_by_a_closed_3d_spline_computes_each_polar_box_once unknown the test counted solidcore's polar boxes (a cache with no scx analogue, dropped) and pinned the pieces'...
 crates/engine/tests/unit/split_face_tests.rs::a_split_face_on_a_moved_part_saved_by_0_62_0_opens_as_rebuilt D97 the split line runs elsewhere across a flat top: the same solid, opened as rebuilt

@@ -1029,8 +1029,8 @@ Each entry says:
 - **Open:** which way a new sheet should face when nothing is saved yet.
 - **Why:** the order was the only record of the facing the user saw and worked with.
 - **Decided:** the port coordinator, 2026-12-22.
-- **scx PF7242:** at an edge of three or more sheets scx will turn sheets that run on smoothly into each other to one side; it waits for this. The T needs nothing from it: its floor halves agree and its rib is square to them.
-- **Tests:** kernel `a_face_turned_over_in_place_is_told_and_no_other`; format `a_file_says_which_changes_it_was_written_with`; `a_sheet_is_shown_where_each_of_its_faces_is_in_place`; engine `cmd::open_saved_facing_tests`, `cmd::open_kept_tests::a_read_only_open_that_kept_a_saved_body_is_compared_again_the_next_time`, `an_offset_of_every_sheet_of_the_0_67_0_tee_goes_where_it_did`; doc `midsurface::tests::{a_flat_sheet_faces_as_its_pair_was_saved_whatever_the_faces_numbers, a_drafted_sheet_turns_over_with_its_saved_pair}`; engine `an_offset_of_either_half_of_the_0_67_0_tees_floor_goes_up`, `each_half_of_a_tees_floor_faces_as_its_own_design_stored_it`; ui-egui `find_pairs_keeps_the_order_an_edited_feature_stored`.
+- **scx PF7242:** at an edge of three or more sheets scx turns sheets that run on smoothly into each other to one side since 5b4f230ebd: 126.
+- **Tests:** kernel `a_face_turned_over_in_place_is_told_and_no_other`; format `a_file_says_which_changes_it_was_written_with`; `a_sheet_is_shown_where_each_of_its_faces_is_in_place`; engine `cmd::open_saved_facing_tests`, `cmd::open_kept_tests::a_read_only_open_that_kept_a_saved_body_is_compared_again_the_next_time`, `an_offset_of_every_sheet_of_the_0_67_0_tee_goes_where_it_did`; doc `midsurface::tests::{a_flat_sheet_faces_as_its_pair_was_saved_whatever_the_faces_numbers, a_drafted_sheet_turns_over_with_its_saved_pair}`; engine `an_offset_of_either_half_of_the_0_67_0_tees_floor_goes_up`, `both_halves_of_a_tees_floor_face_as_the_first_pair_stored` (as 126 has it); ui-egui `find_pairs_keeps_the_order_an_edited_feature_stored`.
 - **Status:** branch `r41-mid-facing`, built on scx 4345cf80ae; the tests above pass. Of the repository's 141 saved designs two say something new, `midsurface-square-tee-0.67.0.sc` and `midsurface-leaning-ribs-0.67.0.sc`: one sheet each keeps its saved side by its pair's swap.
 
 ### 122. A loft of three or more sections to a point spaces its sections by its walls' lengths, with or without guide rails
@@ -1060,3 +1060,29 @@ Each entry says:
 - **Why:** the user typed a distance for each edge. Moving one of them farther without a word is not what was asked.
 - **Decided:** scx, 2026-12-23 (its D108; this list's own entry 108 is another matter).
 - **Tests:** engine `surface::tests::extend_both_sloping_tops_of_two_whole_box_flat_walls` (100 + 100√1.09 and 120 + 100√1.04, the shared edge up to 8 + 5√1.04) and `extend_refuses_a_face_that_must_move_on_with_a_second_pick` (137.5 + 125√1.04 with the far end picked too).
+
+### 125. A round, chamfer or conic blend beside a pin is built, and the pin stays (scx PF7468)
+- **Before (main):** a constant round whose band holds a pin taller than it was refused, naming the pin ("boss inside its band"). A chord or curvature round removed the pin without a word up to 0.69.1, and is refused the same way since #36692.
+- **Now:** all of them are built, and the pin stands out of the blend, whole. It takes the piece of the blend over its own circle, as a hole there does. On a block with a pin of radius 0.5 whose middle is 0.8 from the wall, a round of 2.5 adds 26.275071 mm³ over 20 mm; with no pin it adds 26.825.
+- **Designs saved with the pin gone** (0.69.0) open as saved, and the open says the body came out differently; Undo shows it with the round and the pin.
+- **Not covered yet:** a blind hole under such a round (scx PF7469).
+- **Why:** the part the user drew has the pin, and the blend fits round it.
+- **Decided:** scx, 2026-12-23 (PF7468).
+- **Tests:** engine `tests::chord_g2_band_features::chord_and_g2_rounds_beside_a_pin_keep_it` (constant and chord by formula; the curvature round against the same round beside a hole, and within bounds), `rounds_0_69_0_lost_a_pin_and_a_hole_to_say_so_when_opened`.
+
+### 126. Where three or more sheets meet on one edge, two that run smoothly into each other face the same way (scx PF7242)
+- **Before:** each sheet kept the facing it was given, so the two halves of a T's floor could face apart, and an offset of the T went up on one side and down on the other.
+- **Now:** of two such sheets, one each side of the edge, the one given to the stitch first keeps its facing and the other turns to match, with every sheet joined to it by ordinary edges. A Midsurface gives its sheets in the order of its pairs. A rib, or any sheet at an angle to the others, keeps its own facing. Sheets that meet only two at an edge face as before.
+- **Where:** every operation that sews sheets: Stitch, Midsurface, and Trim, Patch and Blend Between with `stitch`.
+- **Saved designs:** an older design whose two halves were saved facing apart can't be given that facing by swapping a pair (121), as the stitch turns the half again. The sheets are compared with the saved ones all the same, and where they differ the body is kept as saved and the open says so. Undo shows the rebuilt one. `midsurface-leaning-ribs-0.67.0.sc` is such a design: before, one of its two turned sheets was put right by a swap.
+- **What the message does not say:** where the body's shape differs too, the open names the shape alone, and a turned sheet is not mentioned. The body is kept as saved either way.
+- **Why:** the two halves are one wall to the user, and an offset or thicken of them should go to one side.
+- **Decided:** scx, 2026-12-23 (PF7242), agreed with the port coordinator.
+- **Tests:** engine `unit::schema::surface_midsurface::tests::both_halves_of_a_tees_floor_face_as_the_first_pair_stored`, `an_offset_of_every_sheet_of_the_0_67_0_tee_goes_where_it_did`, `cmd::open_saved_facing_tests`.
+
+### 127. A size given for a pattern of like holes or bosses goes into STEP with every one of them (scx PF5362, PF4936)
+- **Before (the port):** scx could not find the holes or bosses of one size, so a STEP export with PMI left out a counted size such as "4x Ø5" and said why.
+- **Now:** they are found, as in main: whole round holes, or bosses, of one radius and one length, wherever they are and whichever way they point. A counterbored hole counts as two features, and a countersink does not count. Slot ends, holes cut by a slanted face and holes another hole breaks into are left out.
+- **Differences from main:** a round wall held as a spline counts where scx proves it round. A size so near the body's tolerance that it can't be told from another counts as its own, so a count can be too low there, never too high.
+- **Decided:** scx, 2026-12-23.
+- **Tests:** kernel `surface_kind::tests::a_plate_s_like_holes_are_one_group` (main's); engine `cmd::drawing_gdt::tests::step_export_with_pmi_writes_a_counted_diameter_on_a_pattern_of_like_holes`.

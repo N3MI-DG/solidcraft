@@ -68,10 +68,6 @@ pub(crate) enum Gap {
     /// AP242 semantic PMI read back from a STEP file: scx-step reads it, but the adapter's import
     /// keeps no edge or vertex of the file to put it on. (Writing it is done.)
     StepPmi,
-    /// Like features: whole round holes and bosses of a body, with their faces, grouped by way,
-    /// radius and length (`scx_bodyq::bores` gives holes and slots without their faces, and no
-    /// bosses).
-    LikeFeatures,
     /// Surface Offset's joined offset across a sharp edge (main #32959, corners extended):
     /// scx_offset::offset_sheets moves each face on its own.
     JoinedSheetOffset,
@@ -105,7 +101,6 @@ impl Gap {
             | Self::Helper
             | Self::FormWallContacts
             | Self::StepPmi
-            | Self::LikeFeatures
             | Self::JoinedSheetOffset
             | Self::ClosedSheetExport => return None,
         })
@@ -121,7 +116,6 @@ impl Gap {
             | Self::ScxRefuses
             | Self::Helper
             | Self::FormWallContacts
-            | Self::LikeFeatures
             | Self::JoinedSheetOffset
             | Self::ClosedSheetExport => Owner::Scx,
             Self::CarriedFace | Self::OpenCorners | Self::ChamferSides | Self::LoftHoles => Owner::Wire,

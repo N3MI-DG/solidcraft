@@ -1188,6 +1188,20 @@ mod tests {
         assert!((s.near - 5.0).abs() < 0.02 && (s.far - 15.0).abs() < 0.02 && s.gap > 4.0, "{s:?}");
     }
 
+    /// Two like through holes of a plate are one group, a bigger one its own.
+    #[test]
+    fn a_plate_s_like_holes_are_one_group() {
+        let mut plate = crate::box_solid(Vec3::ZERO, Vec3::new(40.0, 20.0, 6.0)).unwrap();
+        for (x, r) in [(8.0, 2.0), (20.0, 3.0), (32.0, 2.0)] {
+            let tool = crate::cylinder(Vec3::new(x, 10.0, -1.0), Vec3::new(0.0, 0.0, 1.0), r, 8.0).unwrap();
+            plate = crate::boolean(&plate, &tool, crate::BoolOp::Cut).unwrap().unwrap();
+        }
+        let groups = like_features(&plate).unwrap();
+        let mut counts: Vec<_> = groups.iter().map(|g| (g.len(), (g[0].radius * 1e3).round() as i64, g[0].inward)).collect();
+        counts.sort_unstable();
+        assert_eq!(counts, [(1, 3000, true), (2, 2000, true)]);
+    }
+
     /// #11876: A constant-radius fillet (held as a NURBS surface) is recognized as a
     /// torus by face_surface so Quick Measure and Measure report its radius and diameter.
     #[test]
@@ -1422,7 +1436,7 @@ pub struct RoundFeature {
     pub origin: Vec3,
     /// The unit axis.
     pub axis: Vec3,
-    /// The radius (its first wall's).
+    /// The radius (its most accurate wall's, the farthest reaching of those).
     pub radius: f64,
     /// The distance between its two levels.
     pub length: f64,
@@ -1430,20 +1444,33 @@ pub struct RoundFeature {
     pub inward: bool,
 }
 
-/// The whole round holes and bosses of `b`, grouped into like features (same way, radius and
-/// length within the body's tolerance). Refused: scx has no like-feature query
-/// ([`crate::scx::gaps::Gap::LikeFeatures`]).
+/// The whole round holes and bosses of `b`, grouped into like features: the same way, radius and
+/// length within the body's tolerance ([`scx_bodyq::like_features`]), wherever they are and
+/// whichever way they point. A counterbored hole is two features; a slot's end, a hole cut by a
+/// slanted face and one another hole breaks into are none.
 ///
 /// # Errors
 ///
-/// [`KernelError::Failed`] for a mesh body; the unported refusal otherwise.
+/// [`KernelError::Failed`] for a mesh body; what scx refuses or cannot decide otherwise.
 pub fn like_features(b: &Body) -> Result<Vec<Vec<RoundFeature>>> {
     if b.is_mesh() {
         return Err(KernelError::Failed("like features: a mesh body".into()));
     }
-    Err(crate::scx::gaps::unported(
-        crate::scx::gaps::Gap::LikeFeatures,
-        "like features: whole round holes and bosses grouped by way, radius and length",
-    )
-    .into())
+    let (mut budget, stop) = crate::body::work();
+    let groups = scx_bodyq::like_features(b.scx()?, &mut budget, &stop).map_err(|e| crate::body::bodyq_error("like features", e))?;
+    let feature = |f: scx_bodyq::RoundFeature| {
+        let index = |id: &_| b.face_index(*id).ok_or_else(|| KernelError::Internal(format!("like features: no index for face {id:?}")));
+        // The body's face order need not be the order of scx's ids.
+        let mut faces = f.faces.iter().map(index).collect::<Result<Vec<usize>>>()?;
+        faces.sort_unstable();
+        Ok(RoundFeature {
+            faces,
+            origin: Vec3::new(f.origin.x, f.origin.y, f.origin.z),
+            axis: Vec3::new(f.axis.x, f.axis.y, f.axis.z),
+            radius: f.radius,
+            length: f.length,
+            inward: f.inward,
+        })
+    };
+    groups.into_iter().map(|group| group.into_iter().map(feature).collect()).collect()
 }

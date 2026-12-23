@@ -1182,15 +1182,22 @@ fn an_offset_of_every_sheet_of_the_0_67_0_tee_goes_where_it_did() {
     rib(&mut undone, "OffRib", 5.0);
 }
 
-/// Decision 121: the same tee drawn here, its pairs stored as each app stores them. Round 39
-/// stored the +y half top first, so that half faces down and its offset by 5 lies at z = 2 - 5 =
-/// -3: it stays there. 0.67.0 stored it bottom first: z = 7. The -y half is bottom first in both.
-/// What the design holds decides, not the numbers the faces have here, and a rebuild from the
-/// stored feature gives the same again.
+/// Decision 121: the same tee drawn here, its pairs stored as each app stores them. The floor's two
+/// halves run on smoothly into each other across the rib, so they face one way, as the pair stored
+/// first says: the -y half's. Bottom first, both face up and their offsets by 5 lie at z = 7,
+/// whether the +y half was stored bottom first (0.67.0) or top first (round 39); top first, both
+/// face down, z = 2 - 5 = -3. What the design holds decides, not the numbers the faces have here,
+/// and a rebuild from the stored feature gives the same again.
+///
+/// Test change: a +y half stored top first faced down beside a -y half facing up. The stitch gives
+/// both one facing now (decision 126, scx PF7242); the test is renamed from
+/// `each_half_of_a_tees_floor_faces_as_its_own_design_stored_it`.
 #[test]
-fn each_half_of_a_tees_floor_faces_as_its_own_design_stored_it() {
+fn both_halves_of_a_tees_floor_face_as_the_first_pair_stored() {
     let (top, bottom) = ([0.0, 20.75, 4.0], [0.0, 20.0, 0.0]);
-    for (right, want) in [([top, bottom], -3.0), ([bottom, top], 7.0)] {
+    let (left_top, left_bottom) = ([0.0, -20.75, 4.0], [0.0, -20.0, 0.0]);
+    let up = [left_bottom, left_top];
+    for (left, right, want) in [(up, [top, bottom], 7.0), (up, [bottom, top], 7.0), ([left_top, left_bottom], [bottom, top], -3.0)] {
         let mut s = design(&[
             ("solid.box", json!({"corner": [-50, -40, 0], "length": 100, "width": 80, "height": 4, "body_name": "Part"})),
             ("sketch.create", json!({"plane": {"origin": [-50, 0, 0], "x_dir": [0, 1, 0], "y_dir": [0, 0, 1]}, "name": "SRib"})),
@@ -1199,19 +1206,18 @@ fn each_half_of_a_tees_floor_faces_as_its_own_design_stored_it() {
             ("solid.extrude", json!({"sketch": "SRib", "distance": 100, "operation": "new", "body_name": "Rib"})),
             ("solid.combine", json!({"target": "Part", "tools": ["Rib"], "operation": "join"})),
         ]);
-        let left = [[0.0, -20.0, 0.0], [0.0, -20.75, 4.0]];
         let rib = [[0.0, -1.5, 14.0], [0.0, 1.5, 14.0]];
         let (area, _) = midsurface_area(&mut s, "Part", json!({"pairs": [left, right, rib]}));
         assert!((area - 10200.0).abs() < 1e-6, "{area}");
         let z = offset_z(&mut s, "Mid", [0.0, 20.0, 2.0], "OffRight");
         assert!(z.iter().all(|z| (z - want).abs() < 1e-4), "{right:?}: {z:?}");
         let z = offset_z(&mut s, "Mid", [0.0, -20.0, 2.0], "OffLeft");
-        assert!(z.iter().all(|z| (z - 7.0).abs() < 1e-4), "{z:?}");
+        assert!(z.iter().all(|z| (z - want).abs() < 1e-4), "{left:?}: {z:?}");
         // The floor made narrower on the +y side, 70 wide: the feature is rebuilt from its stored
         // pairs, and both halves still face as they did.
         s.execute("timeline.edit", &json!({"feature": "Box1", "set": {"width": "70"}})).unwrap_or_else(|e| panic!("{e}"));
         let state = s.model.state();
-        for (name, want, side) in [("OffRight", want, 30.0), ("OffLeft", 7.0, 40.0)] {
+        for (name, want, side) in [("OffRight", want, 30.0), ("OffLeft", want, 40.0)] {
             let b = state.body(name).unwrap_or_else(|| panic!("no body {name}")).body.exact_bounds().unwrap_or_else(|e| panic!("{e}"));
             assert!((b.max.y - b.min.y - side).abs() < 1e-3, "{name} was rebuilt: {b:?}");
             assert!((b.min.z - want).abs() < 1e-4 && (b.max.z - want).abs() < 1e-4, "{name}: {b:?}");

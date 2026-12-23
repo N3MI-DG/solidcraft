@@ -87,19 +87,61 @@ fn chord_and_g2_rounds_keep_a_blind_hole_they_roll_over() {
     }
 }
 
-/// #36692: a chord or G2 round over a pin taller than the round is refused, naming the pin, as
-/// the constant round is, and the part stays as it was. Both removed it with no message.
+/// #36692: a chord or G2 round beside a pin taller than the round keeps the pin, standing out of the
+/// round, as the constant round of the same width does. Both removed it with no message, up to 0.69.1.
+/// The pin takes the piece of the round over its circle, as a hole there does ([`over_hole`]), so
+/// what the chord round and the constant one add is a formula. The G2 round has none: it adds what
+/// it adds beside a hole right through the block in the pin's place, which is less than it adds
+/// with neither, by no more than the pin's circle under the straight line between the round's two
+/// rims (the round is hollow, so it lies below that line).
+///
+/// Test change: main refused both rounds and the constant one, naming the pin. scx builds them and
+/// the pin stays whole (decision 125, scx PF7468).
 #[test]
-fn chord_and_g2_rounds_that_would_remove_a_pin_are_refused() {
+fn chord_and_g2_rounds_beside_a_pin_keep_it() {
+    let added = |s: &mut Session, params: &Value| {
+        let before = volume(s);
+        run(s, "solid.fillet", params.clone());
+        volume(s) - before
+    };
+    let circle = PI * 0.25;
     for off in [0.8, 1.0] {
-        for (kind, size) in sizes() {
+        let [chord, g2] = sizes();
+        for (kind, size) in [("circular", R), chord, g2] {
+            let mut params = json!({"edges": [[5, -10, 12]], "radius": size});
+            if kind != "circular" {
+                params["type"] = json!(kind);
+            }
             let mut s = Session::default();
             block(&mut s, 0.0, "B");
             pin(&mut s, off, 6.0);
-            let before = volume(&mut s);
-            let e = s.execute("solid.fillet", &json!({"edges": [[5, -10, 12]], "radius": size, "type": kind})).unwrap_err().to_string();
-            assert!(e.contains("boss inside its band"), "{kind}, {off} from the wall: {e}");
-            assert!((volume(&mut s) - before).abs() < 1e-9, "{kind}, {off} from the wall");
+            assert!((volume(&mut s) - (9000.0 + 6.0 * circle)).abs() < 1e-9, "the pin before the round");
+            let got = added(&mut s, &params);
+            let what = format!("{kind}, {off} from the wall: {got}");
+            if kind == "curvature" {
+                let mut drilled = Session::default();
+                block(&mut drilled, 0.0, "B");
+                let through = json!({"radius": 0.5, "height": 14, "base": [10.0, -10.0 - off, -1.0], "axis": [0, 0, 1], "operation": "cut"});
+                run(&mut drilled, "solid.cylinder", through);
+                let beside_a_hole = added(&mut drilled, &params);
+                assert!((got - beside_a_hole).abs() < 1e-5, "{what} against {beside_a_hole} beside a hole");
+                let mut plain = Session::default();
+                block(&mut plain, 0.0, "B");
+                let taken = added(&mut plain, &params) - got;
+                assert!(taken > 0.0 && taken < circle * (R - off), "{what}, the pin takes {taken}");
+            } else {
+                let want = fill() - over_hole(off);
+                assert!((got - want).abs() < 1e-5, "{what} against {want}");
+            }
+            // One solid with the pin whole at the top: its end 6 over the block, its wall round it.
+            let faces = run(&mut s, "model.faces", json!({"body": "B"}))["faces"].as_array().unwrap().clone();
+            let area = |f: &&Value| f["area"].as_f64().unwrap();
+            let ends = faces.iter().filter(|f| f["surface_type"] == "plane" && (area(f) - circle).abs() < 1e-9).count();
+            assert_eq!(ends, 1, "{what}: the pin's end");
+            // Its wall runs from the round to its end: at most 6 high, and past the round's 2.5.
+            let walls: Vec<f64> = faces.iter().filter(|f| f["surface_type"] == "cylinder").map(|f| area(&f)).collect();
+            assert!(walls.iter().any(|a| *a < PI * 6.0 && *a > PI * (6.0 - R)), "{what}: the pin's wall, {walls:?}");
+            assert_eq!(s.model.state().bodies.len(), 1, "{what}");
         }
     }
 }
@@ -153,8 +195,11 @@ fn error_of(s: &Session, name: &str) -> Option<String> {
 /// (`solidcraft-cli run --save`): "Pinned", whose chord round removed its pin, and "Drilled",
 /// whose G2 round filled its hole, both saved with no error as the block with its round alone,
 /// `9000 + (1 - pi/4) 2.5^2 20`. Opened, both are shown as saved. The rebuild says both came out
-/// differently and keeps the saved ones. Undo shows the rebuild: the chord round refused, the pin
-/// there, and the G2 round with the hole through it.
+/// differently and keeps the saved ones. Undo shows the rebuild: the chord round with the pin
+/// standing out of it, and the G2 round with the hole through it.
+///
+/// Test change: main's rebuild refuses the chord round and leaves the pin on the bare block; scx
+/// builds the round and keeps the pin (decision 125, scx PF7468).
 #[test]
 fn rounds_0_69_0_lost_a_pin_and_a_hole_to_say_so_when_opened() {
     let lost = 9000.0 + fill();
@@ -170,14 +215,14 @@ fn rounds_0_69_0_lost_a_pin_and_a_hole_to_say_so_when_opened() {
         assert!((volume_of(&mut s, name) - lost).abs() < 1e-5, "{name} kept: {}", volume_of(&mut s, name));
     }
     run(&mut s, "edit.undo", json!({}));
-    let refused = error_of(&s, "Chord round");
-    assert!(refused.as_deref().is_some_and(|e| e.contains("boss inside its band")), "{refused:?}");
+    assert_eq!(error_of(&s, "Chord round"), None);
     assert_eq!(error_of(&s, "G2 round"), None);
-    // the pin stands 6 over the block; the hole takes 4 of its circle below the block's top and
+    // the pin, 1 from the wall, stands 6 over the block and takes its piece of the round, which is
+    // the circle's; the hole takes 4 of its circle below the block's top and
     // its piece of the round, which is not the circle's here but within 0.05 of it
     let circle = PI * 0.25;
     let pinned = volume_of(&mut s, "Pinned");
-    assert!((pinned - (9000.0 + 6.0 * circle)).abs() < 1e-5, "{pinned}");
+    assert!((pinned - (lost + 6.0 * circle - over_hole(1.0))).abs() < 1e-5, "{pinned}");
     let drilled = volume_of(&mut s, "Drilled");
     assert!((drilled - (lost - 4.0 * circle - over_hole(1.0))).abs() < 0.05, "{drilled}");
 }
