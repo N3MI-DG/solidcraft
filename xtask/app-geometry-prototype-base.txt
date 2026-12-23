@@ -39,4 +39,6 @@
 # port's copies of main's cad-geom axis_geom and box pose, and its projection folds and straight sweep path,
 # are named in the base moves.
 # c27 (6fc7c8262c): the ledger commit after the merge 713724c517; its two new sites are main's own.
-a6cdae0573
+# c28 (0711cd35e3): the ledger commit after the merge 11dfb96b92; the port's copies of main's cad-geom and its
+# seam adapters are named in the base moves.
+4581b23168

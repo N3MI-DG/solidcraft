@@ -5,7 +5,28 @@
 # crates have it at `main` (a hand-port of solidcore's cad-geom into crates/math is the port's,
 # not main's). Each baseline move rewrites this file: set the three commits, run
 # `cargo xtask app-geometry --print-moves`, and give each site its reason. Sorted.
-base a6cdae0573
-previous f62eda55cc
-main 6fc7c8262c
-crates/doc/src/drawing/dimension.rs:Lookup::extreme c27 main's own test (#32409: a dimension along a circle's axis); main asks its kernel's direction_cosine, the port solidcraft_math's, no new copy
+base 4581b23168
+previous a6cdae0573
+main 0711cd35e3
+crates/geom/src/helix_mesh.rs:rot c28 copy of main's cad-geom helix_mesh (facet screw sweeps for mesh bodies); row to ask
+crates/geom/src/helix_mesh.rs:sweep_helix_mesh c28 copy of main's cad-geom helix_mesh (facet screw sweeps for mesh bodies); row to ask
+crates/kernel/src/route/affine.rs:region_reach_behind c28 main's solidcore-ops prism region_reach_behind, over the extent the port already reads by scx; row to ask
+crates/kernel/src/seam_ends.rs:faces_running_on c28 the adapter of main's solidcore-ops seam_ends (#32433, a seam that ends partway along an edge) on scx's split and stitch; row to ask
+crates/kernel/src/seam_ends.rs:leaving c28 the adapter of main's solidcore-ops seam_ends (#32433, a seam that ends partway along an edge) on scx's split and stitch; row to ask
+crates/kernel/src/seam_ends.rs:lies_behind c28 the adapter of main's solidcore-ops seam_ends (#32433, a seam that ends partway along an edge) on scx's split and stitch; row to ask
+crates/kernel/src/seam_ends.rs:seam_direction c28 the adapter of main's solidcore-ops seam_ends (#32433, a seam that ends partway along an edge) on scx's split and stitch; row to ask
+crates/kernel/src/seam_ends.rs:seam_runs_straight_on c28 the adapter of main's solidcore-ops seam_ends (#32433, a seam that ends partway along an edge) on scx's split and stitch; row to ask
+crates/math/src/label_place.rs:arrowhead_sides c28 copy of main's cad-geom label_place (where a drawing or sketch label goes among drawn things); label placement, row to ask
+crates/math/src/label_place.rs:from_frame c28 copy of main's cad-geom label_place (where a drawing or sketch label goes among drawn things); label placement, row to ask
+crates/math/src/label_place.rs:in_row c28 copy of main's cad-geom label_place (where a drawing or sketch label goes among drawn things); label placement, row to ask
+crates/math/src/label_place.rs:on_end_side c28 copy of main's cad-geom label_place (where a drawing or sketch label goes among drawn things); label placement, row to ask
+crates/math/src/label_place.rs:side c28 copy of main's cad-geom label_place (where a drawing or sketch label goes among drawn things); label placement, row to ask
+crates/math/src/label_place.rs:span_along c28 copy of main's cad-geom label_place (where a drawing or sketch label goes among drawn things); label placement, row to ask
+crates/math/src/label_place.rs:within_radius c28 copy of main's cad-geom label_place (where a drawing or sketch label goes among drawn things); label placement, row to ask
+crates/math/src/mass.rs:faceted_area_properties c28 copy of main's cad-geom mass (area and centroid of a mesh body measured as one face); row to ask
+crates/math/src/sketch.rs:plane_frame_facing c28 copy of main's cad-geom sketch (#19426, the plane a 3D sketch click lands on); row to ask
+crates/math/src/tangent_chain.rs:tangent_chain_order_with c28 copy of main's cad-geom chain (a tangent chain that stops at a branch); the port's own order function, now with the choice; row to ask
+crates/math/src/vec.rs:run_along c28 copy of main's cad-geom vec_geom (how far points run along a stretch); row to ask
+crates/math/src/vec.rs:side_on c28 copy of main's cad-geom vec_geom (whether a face is seen side on); row to ask
+crates/math/src/vec.rs:toward c28 copy of main's cad-geom vec_geom (a direction turned toward a point); row to ask
+crates/math/src/view_orientation.rs:eye_angles c28 copy of main's cad-geom view_orientation (a camera's angles from its eye); row to ask
