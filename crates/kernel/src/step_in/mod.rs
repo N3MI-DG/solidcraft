@@ -67,9 +67,9 @@ pub struct ImportedBody {
     /// The presentation layer the file puts the body on (`PRESENTATION_LAYER_ASSIGNMENT`), by
     /// its name; `None` when it is on none.
     pub layer: Option<String>,
-    /// The physical material the file states for the body (main's: on its solid's shape aspect,
-    /// else on its part). Not read from the file yet: the port's STEP reader reads no material
-    /// entities (main's `solidcore_step::material`, scx-step has none), so it is `None`.
+    /// The physical material the file states for the body ([`scx_step::material::read`]): on a
+    /// shape aspect of its part that lists the body, else on its part. `None` when the file
+    /// states none, or for a body outside any product.
     pub material: Option<FileMaterial>,
 }
 
@@ -533,6 +533,55 @@ struct Slot {
     m: M4,
 }
 
+/// The physical materials a file states ([`scx_step::material::read`]).
+#[derive(Default)]
+struct Materials {
+    /// Product definition → the part's material.
+    parts: HashMap<u64, FileMaterial>,
+    /// (Product definition, item) → the material a shape aspect of that part states for the item:
+    /// it wins over the part's, where that part holds the item.
+    aspects: HashMap<(u64, u64), FileMaterial>,
+}
+
+impl Materials {
+    fn read(ex: &Exchange) -> Materials {
+        use scx_step::material::Target;
+        let mut out = Materials::default();
+        for s in scx_step::material::read(ex) {
+            let material = FileMaterial { name: s.name, density: s.density };
+            match s.target {
+                Target::Definition(pd) => {
+                    out.parts.entry(pd).or_insert(material);
+                }
+                Target::Items { definition: Some(pd), items } => {
+                    for item in items {
+                        out.aspects.entry((pd, item)).or_insert_with(|| material.clone());
+                    }
+                }
+                Target::Items { definition: None, .. } => {}
+            }
+        }
+        out
+    }
+
+    /// A shape aspect's material for a surface model is that of each body the model is read as.
+    fn pass_on(&mut self, pieces: &HashMap<u64, Vec<u64>>) {
+        let of_models: Vec<((u64, u64), FileMaterial)> =
+            self.aspects.iter().filter(|((_, item), _)| pieces.contains_key(item)).map(|(k, m)| (*k, m.clone())).collect();
+        for ((pd, model), material) in of_models {
+            for item in pieces.get(&model).into_iter().flatten() {
+                self.aspects.entry((pd, *item)).or_insert_with(|| material.clone());
+            }
+        }
+    }
+
+    /// The material of `item` where part `pd` holds it: a solid two parts share comes in with
+    /// each part's own.
+    fn of(&self, pd: u64, item: u64) -> Option<FileMaterial> {
+        self.aspects.get(&(pd, item)).or_else(|| self.parts.get(&pd)).cloned()
+    }
+}
+
 /// [`scx_step::import`] with its bodies built on up to `workers` threads, each body on a context
 /// of its own ([`crate::scx::with_cx`]: the stop and work budget of the work over the caller's
 /// thread), and the watch told as each body is done ("converting", done of total). scx builds
@@ -567,12 +616,16 @@ fn import_bodies(ex: &Exchange, opts: &scx_step::ReadOptions, workers: usize) ->
         counter.add();
         made
     });
+    // From here on each body goes by its own item: scx gives the bodies of one surface model the
+    // model's, and what is keyed by an item would keep one of them.
+    let pieces = pieces(ex, &mut read.bodies);
     let mut built = Vec::new();
     let mut unbuilt = Vec::new();
     for (body, made) in read.bodies.iter().zip(made) {
         // `None`: the build panicked (caught by the thread's guard): not built.
         match made.unwrap_or(Err(scx_step::BuildError::Cancelled)) {
-            Ok(b) => {
+            Ok(mut b) => {
+                b.entity = body.entity;
                 read.report.raised.extend(b.raised.iter().copied());
                 built.push(b);
             }
@@ -580,7 +633,47 @@ fn import_bodies(ex: &Exchange, opts: &scx_step::ReadOptions, workers: usize) ->
         }
     }
     read.report.raised.sort_by_key(|r| r.entity);
-    Ok(Built { read, built, unbuilt })
+    Ok(Built { read, built, unbuilt, pieces })
+}
+
+/// Give each body of a surface model read as several (its closed shells beside open ones, scx row
+/// PF3095) an item of its own, as main's reader names them ([`shell_items`]), in the read's order.
+/// Returns each such model's items.
+fn pieces(ex: &Exchange, bodies: &mut [scx_step::ImportedBody]) -> HashMap<u64, Vec<u64>> {
+    let mut of: HashMap<u64, Vec<usize>> = HashMap::new();
+    for (i, b) in bodies.iter().enumerate() {
+        of.entry(b.entity).or_default().push(i);
+    }
+    let mut out = HashMap::new();
+    for (model, at) in of.into_iter().filter(|(_, at)| at.len() > 1) {
+        let named = shell_items(ex, model);
+        let mut items = Vec::with_capacity(at.len());
+        for (k, i) in at.iter().enumerate() {
+            let Some(b) = bodies.get_mut(*i) else { continue };
+            // Main's name where the two readers part the model alike, else the piece's shell.
+            let own = if named.len() == at.len() { named.get(k).copied() } else { b.shells.first().map(|s| s.entity) };
+            b.entity = own.unwrap_or(model);
+            items.push(b.entity);
+        }
+        out.insert(model, items);
+    }
+    out
+}
+
+/// The items of a surface model with both closed and open shells: each closed shell, then the open
+/// ones, where a lone open shell goes by the model itself (which carries its name). Empty for an
+/// item that is no surface model.
+fn shell_items(ex: &Exchange, model: u64) -> Vec<u64> {
+    let Some(e) = ex.get(model).filter(|e| e.name() == "SHELL_BASED_SURFACE_MODEL") else { return Vec::new() };
+    let shells = e.params().get(1).and_then(Param::as_list).unwrap_or_default().iter().filter_map(Param::as_ref_id);
+    let (mut items, open): (Vec<u64>, Vec<u64>) =
+        shells.partition(|s| ex.get(*s).is_some_and(|e| matches!(e.name(), "CLOSED_SHELL" | "ORIENTED_CLOSED_SHELL")));
+    if open.len() == 1 {
+        items.push(model);
+    } else {
+        items.extend(open);
+    }
+    items
 }
 
 /// What [`scx_step::Import`] holds (whose fields we can read but not make): the read, the bodies
@@ -589,6 +682,8 @@ struct Built {
     read: scx_step::Imported,
     built: Vec<scx_step::Built>,
     unbuilt: Vec<scx_step::Unbuilt>,
+    /// The items of each surface model read as several bodies ([`pieces`]).
+    pieces: HashMap<u64, Vec<u64>>,
 }
 
 /// The file read: the exchange and scx's import of it, with its looks.
@@ -697,8 +792,36 @@ impl Reading {
             });
             self.meshes.insert(t.entity, made);
         }
+        for (model, items) in &imp.pieces {
+            self.pass_looks_on(*model, items);
+        }
         self.imp = Some(imp);
         Ok(())
+    }
+
+    /// Give `items`, the bodies surface model `model` is read as, the looks the file gives the
+    /// model (its colour with its name, opacity, layer, and whether it is hidden), where an item
+    /// has none of its own.
+    fn pass_looks_on(&mut self, model: u64, items: &[u64]) {
+        for item in items.iter().copied().filter(|i| *i != model) {
+            if let Some(c) = self.colors.get(&model).copied()
+                && !self.colors.contains_key(&item)
+            {
+                self.colors.insert(item, c);
+                if let Some(name) = self.color_names.get(&model).cloned() {
+                    self.color_names.insert(item, name);
+                }
+            }
+            if let Some(o) = self.opacity.get(&model).copied() {
+                self.opacity.entry(item).or_insert(o);
+            }
+            if let Some(layer) = self.layers.get(&model).cloned() {
+                self.layers.entry(item).or_insert(layer);
+            }
+            if self.invisible.contains(&model) {
+                self.invisible.insert(item);
+            }
+        }
     }
 
     fn note(&mut self, kind: IssueKind, item: Option<u64>, faces: usize, detail: String) {
@@ -814,8 +937,12 @@ impl Reading {
                 }
             };
             rep_instance.entry(p.representation).or_insert((p.instance, m));
-            placed_items.insert(p.body);
-            slots.push(Slot { item: p.body, instance: Some(p.instance), m });
+            // A surface model read as several bodies places each of them.
+            let one = [p.body];
+            for item in imp.pieces.get(&p.body).map_or(&one[..], Vec::as_slice).iter().copied() {
+                placed_items.insert(item);
+                slots.push(Slot { item, instance: Some(p.instance), m });
+            }
         }
         let tess_reps: Vec<(u64, u64)> = scx_step::tessellated::tessellated(&self.ex, &Self::options(false), &scx_brep::Document::default())
             .iter()
@@ -900,6 +1027,8 @@ impl Reading {
             names.reverse();
             names
         };
+        let mut materials = Materials::read(&self.ex);
+        materials.pass_on(&imp.pieces);
         let mut bodies: Vec<ImportedBody> = Vec::new();
         // Where each slot's body went, or why it did not.
         let mut made: Vec<Option<usize>> = Vec::with_capacity(slots.len());
@@ -1042,7 +1171,11 @@ impl Reading {
                 hidden: self.invisible.contains(&item),
                 // On the layer that lists it, else the one that lists its representation.
                 layer: self.layers.get(&item).or_else(|| rep_of.get(&item).and_then(|r| self.layers.get(r))).cloned(),
-                material: None,
+                material: slot
+                    .instance
+                    .and_then(|i| products.instances.get(i))
+                    .and_then(|i| products.parts.get(i.part))
+                    .and_then(|p| materials.of(p.definition, item)),
             });
         }
         // Each part's metadata (its product definition's fields and properties), and what

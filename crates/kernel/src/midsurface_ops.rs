@@ -804,20 +804,21 @@ pub fn sides_on_line(polygon: &[[f64; 3]], line: &Line, near: &Near) -> Result<V
 }
 
 /// `polygon` with its edge `edge` moved onto `line`, its neighbours stretched to meet it, or why
-/// it was not moved ([`EdgeMove`]): `scx_bodyq::move_edge_onto_line`.
+/// it was not moved ([`EdgeMove`]), as scx tells it (`scx_bodyq::move_edge_onto_line`).
 ///
 /// # Errors
 /// A polygon or line scx refuses.
 pub fn move_edge_onto_line(polygon: &[[f64; 3]], edge: usize, line: &Line, near: &Near) -> Result<EdgeMove> {
+    let corners = corners_of(polygon)?;
     let target = bq::Line3 { point: p3(line.point), direction: v3(line.direction) };
-    Ok(match bq::move_edge_onto_line(&corners_of(polygon)?, edge, &target, near.coincidence())? {
+    Ok(match bq::move_edge_onto_line(&corners, edge, &target, near.coincidence())? {
         bq::Moved::Polygon(moved) => EdgeMove::Moved(moved.into_iter().map(ap).collect()),
         bq::Moved::EdgeNotParallel | bq::Moved::NeighbourParallel { .. } => EdgeMove::NotParallel,
         bq::Moved::Folds { edge } => EdgeMove::Folds { side: edge },
         bq::Moved::Collapsed { edge } => EdgeMove::Collapsed { side: edge },
         bq::Moved::Crosses { edge } => EdgeMove::Crosses { side: edge },
-        // `TooFar` answers a limit on the travel, which is not given here.
-        _ => return Err(fail("a move past a limit not given")),
+        // `TooFar` is the answer to a limit on the move, and none is given here.
+        _ => return Err(fail("the kernel gave an answer this move doesn't ask for")),
     })
 }
 
@@ -1081,6 +1082,19 @@ mod tests {
         assert_eq!(sides_on_line(&sheet, &at(0.0), &near), Ok(vec![3]));
         assert_eq!(sides_on_line(&sheet, &at(5.0), &near), Ok(vec![]));
         assert_eq!(move_edge_onto_line(&sheet, 3, &at(5.0), &near), Ok(EdgeMove::Folds { side: 2 }));
+        // A 10 x 10 sheet notched from its top down to y = 3 between x = 3 and 7: its bottom onto
+        // y = 5 would run through the notch's sides at x = 7 and x = 3 (3 and 5); onto y = 2 it moves.
+        let notched =
+            [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [7.0, 10.0], [7.0, 3.0], [3.0, 3.0], [3.0, 10.0], [0.0, 10.0]].map(|[x, y]| [x, y, 0.0]);
+        let level = |at: f64| Line { point: [0.0, at, 0.0], direction: x };
+        let crossed = move_edge_onto_line(&notched, 0, &level(5.0), &near);
+        assert!(matches!(crossed, Ok(EdgeMove::Crosses { side: 3 | 5 })), "{crossed:?}");
+        assert!(matches!(move_edge_onto_line(&notched, 0, &level(2.0), &near), Ok(EdgeMove::Moved(_))));
+        // The left side is square to the line.
+        assert_eq!(move_edge_onto_line(&notched, 7, &level(2.0), &near), Ok(EdgeMove::NotParallel));
+        // A side with no length can't be moved, nor one beside it.
+        let closed_up = [[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [4.0, 0.0, 0.0], [0.0, 2.0, 0.0]];
+        assert_eq!(move_edge_onto_line(&closed_up, 0, &level(1.0), &near), Ok(EdgeMove::Collapsed { side: 1 }));
         // Trimmed to x = 1: the left side's corners slide along the top and bottom to it.
         let Ok(EdgeMove::Moved(trimmed)) = move_edge_onto_line(&sheet, 3, &at(1.0), &near) else { panic!("not moved") };
         let want = [[1.0, 0.0, 0.0], [4.0, 0.0, 0.0], [4.0, 2.0, 0.0], [1.0, 2.0, 0.0]];

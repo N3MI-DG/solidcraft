@@ -1698,6 +1698,56 @@ impl Body {
         Ok(self.nearest_face_query(p, reach)?.filter(|(d, _)| *d <= reach).map(|(_, face)| face))
     }
 
+    /// Where each of `faces` crosses `plane`, exactly from its surface and trims
+    /// (`scx_boolean::face_section`), in order: the section's curves, each on its interval, none
+    /// where the plane misses the face; a face lying in the plane gives its edges. `None` for a
+    /// face whose section scx does not make, so its caller can say so for that face alone.
+    ///
+    /// # Errors
+    /// [`KernelError::Stopped`] when the work is stopped; a mesh body, a plane with no normal and
+    /// a face the body does not have.
+    pub fn selected_plane_sections(
+        &self,
+        plane: &solidcraft_values::Plane,
+        faces: &[usize],
+    ) -> Result<Vec<Option<Vec<(scx_curve::Curve, [f64; 2])>>>> {
+        let brep = self.scx()?;
+        let cut = crate::prism::scx_plane(plane)?;
+        let zone = self.tolerance();
+        let by = scx_surface::Surface::Plane(cut);
+        let mut out = Vec::with_capacity(faces.len());
+        for &index in faces {
+            let id = self.face_id(index)?;
+            let face = brep.face(id).ok_or_else(|| KernelError::Invalid(format!("no face {index}")))?;
+            // A face whose box lies on one side of the plane does not meet it.
+            let apart = face.bounding_box().is_some_and(|b| {
+                let [lo, hi] = b.span_along(cut.frame().origin(), *cut.frame().z());
+                lo > zone || hi < -zone
+            });
+            if apart {
+                out.push(Some(Vec::new()));
+                continue;
+            }
+            match crate::scx::with_cx(|cx| scx_boolean::face_section(brep, id, &by, cx)) {
+                Ok(done) => out.push(Some(
+                    done.body
+                        .edges()
+                        .filter_map(|e| match e.shape() {
+                            EdgeShape::Curve { curve, interval } => Some((curve.clone(), [interval.min(), interval.max()])),
+                            EdgeShape::Collapsed => None,
+                        })
+                        .collect(),
+                )),
+                Err(scx_boolean::BooleanError::Cancelled) => return Err(KernelError::Stopped("plane section cancelled".into())),
+                Err(e) => {
+                    log::debug!("face {index}: no exact section: {e}");
+                    out.push(None);
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// Whether each of `points` has a face within `reach` ([`Body::face_within`]), in input
     /// order. (Main measures them in one solidcore pass; scx's face query is asked point by point.)
     ///
@@ -3746,7 +3796,7 @@ impl Body {
         }
         let body = self.scx()?;
         if body.edges().len() > crate::continuity::MAX_EDGES {
-            return Err(KernelError::TooLarge(format!("{WHAT}: the body has more than {} edges", crate::continuity::MAX_EDGES)));
+            return Err(KernelError::TooLarge(format!("{WHAT}: the body has more than {} edges", crate::continuity::MAX_EDGES).into()));
         }
         let tol = crate::ContinuityTolerances::default().to_scx();
         let topology = self.topology();

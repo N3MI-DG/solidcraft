@@ -1113,6 +1113,195 @@ fn a_square_tee_saved_with_two_edges_on_its_line_is_shown_rebuilt_with_one() {
     assert_eq!(edges(&opened), [10], "rebuilt");
 }
 
+/// Where Offset Surface puts the sheet of `body` at `at` when it is moved 5 mm: the lowest and
+/// highest z of the new surface, `name`.
+fn offset_z(s: &mut Session, body: &str, at: [f64; 3], name: &str) -> [f64; 2] {
+    offset_box(s, body, at, name).map(|corner| corner.z)
+}
+
+/// The box of that new surface: its lowest and highest corner.
+fn offset_box(s: &mut Session, body: &str, at: [f64; 3], name: &str) -> [Vec3; 2] {
+    let p = json!({"faces": [at], "distance": 5, "body": body, "body_name": name});
+    s.execute("surface.offset", &p).unwrap_or_else(|e| panic!("{p}: {e}"));
+    let state = s.model.state();
+    let b = state.body(name).unwrap_or_else(|| panic!("no body {name}")).body.exact_bounds().unwrap_or_else(|e| panic!("{e}"));
+    [b.min, b.max]
+}
+
+/// Decision 121: the tee of 0.67.0 stored each floor pair bottom face (z = 0) first, top (z = 4)
+/// second, and a flat sheet faces from the first toward the second: both halves of the floor's
+/// sheet, at z = 2, face up. Offset by 5 they lie at z = 7, as 0.67.0 has them. scx numbers the
+/// floor's top on the +y side before its bottom, which turned that half over (z = -3).
+#[test]
+fn an_offset_of_either_half_of_the_0_67_0_tees_floor_goes_up() {
+    let mut opened = open_saved("midsurface-square-tee-0.67.0.sc");
+    let _ = opened.settle_recheck(true);
+    for (at, name) in [([0.0, 20.0, 2.0], "OffRight"), ([0.0, -20.0, 2.0], "OffLeft")] {
+        let z = offset_z(&mut opened, "Mid", at, name);
+        assert!(z.iter().all(|z| (z - 7.0).abs() < 1e-4), "{name}: {z:?}");
+    }
+}
+
+/// Decision 121: 0.67.0 stored the rib's pair with its -y face (y = -1.5) first, so its sheet, at
+/// y = 0, goes into the stitch facing +y; that stitch turned it, and 0.67.0 shows it facing -y: offset by
+/// 5 it lies at y = -5. scx's stitch leaves it as given, so opening the design swaps that pair, and
+/// says so; the floor's two pairs, whose sheets match, stay. Then every sheet's offset lies where
+/// 0.67.0 puts it, saved and opened again too. Undo gives the pair as 0.67.0 stored it: y = 5.
+#[test]
+fn an_offset_of_every_sheet_of_the_0_67_0_tee_goes_where_it_did() {
+    let faces = |s: &Session| s.doc.find_feature("Midsurface1").unwrap_or_else(|| panic!("no Midsurface1")).face_names.clone();
+    let rib = |s: &mut Session, name: &str, want: f64| {
+        let [lo, hi] = offset_box(s, "Mid", [0.0, 0.0, 13.0], name);
+        assert!((lo.y - want).abs() < 1e-4 && (hi.y - want).abs() < 1e-4, "{name}: {lo} to {hi}, not at y = {want}");
+    };
+    let mut opened = open_saved("midsurface-square-tee-0.67.0.sc");
+    let stored = faces(&opened);
+    assert_eq!(stored[4..], ["F3:side:l4", "F3:side:l2"], "the rib's -y face first");
+    let said = opened.settle_recheck(true);
+    assert!(matches!(said.as_slice(), [one] if one.starts_with("Midsurface1: 1 sheet would face the other way")), "{said:?}");
+    let now = faces(&opened);
+    assert_eq!((&now[..4], &now[4..]), (&stored[..4], &["F3:side:l2".to_string(), "F3:side:l4".to_string()][..]));
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let path = dir.path().join("tee.sc");
+    opened.execute("file.save_as", &json!({"path": path})).unwrap_or_else(|e| panic!("{e}"));
+    let mut again = crate::session();
+    again.execute("doc.open", &json!({"path": path})).unwrap_or_else(|e| panic!("{e}"));
+    let _ = again.settle_recheck(true);
+    assert_eq!(faces(&again), now, "nothing swapped again");
+    for s in [&mut opened, &mut again] {
+        rib(s, "OffRib", -5.0);
+        for (at, name) in [([0.0, 20.0, 2.0], "OffRight"), ([0.0, -20.0, 2.0], "OffLeft")] {
+            let z = offset_z(s, "Mid", at, name);
+            assert!(z.iter().all(|z| (z - 7.0).abs() < 1e-4), "{name}: {z:?}");
+        }
+    }
+    let mut undone = open_saved("midsurface-square-tee-0.67.0.sc");
+    let _ = undone.settle_recheck(true);
+    undone.execute("edit.undo", &json!({})).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(faces(&undone), stored);
+    rib(&mut undone, "OffRib", 5.0);
+}
+
+/// Decision 121: the same tee drawn here, its pairs stored as each app stores them. Round 39
+/// stored the +y half top first, so that half faces down and its offset by 5 lies at z = 2 - 5 =
+/// -3: it stays there. 0.67.0 stored it bottom first: z = 7. The -y half is bottom first in both.
+/// What the design holds decides, not the numbers the faces have here, and a rebuild from the
+/// stored feature gives the same again.
+#[test]
+fn each_half_of_a_tees_floor_faces_as_its_own_design_stored_it() {
+    let (top, bottom) = ([0.0, 20.75, 4.0], [0.0, 20.0, 0.0]);
+    for (right, want) in [([top, bottom], -3.0), ([bottom, top], 7.0)] {
+        let mut s = design(&[
+            ("solid.box", json!({"corner": [-50, -40, 0], "length": 100, "width": 80, "height": 4, "body_name": "Part"})),
+            ("sketch.create", json!({"plane": {"origin": [-50, 0, 0], "x_dir": [0, 1, 0], "y_dir": [0, 0, 1]}, "name": "SRib"})),
+            ("sketch.line", json!({"points": [[-1.5, 2], [1.5, 2], [1.5, 24], [-1.5, 24], [-1.5, 2]]})),
+            ("sketch.finish", json!({})),
+            ("solid.extrude", json!({"sketch": "SRib", "distance": 100, "operation": "new", "body_name": "Rib"})),
+            ("solid.combine", json!({"target": "Part", "tools": ["Rib"], "operation": "join"})),
+        ]);
+        let left = [[0.0, -20.0, 0.0], [0.0, -20.75, 4.0]];
+        let rib = [[0.0, -1.5, 14.0], [0.0, 1.5, 14.0]];
+        let (area, _) = midsurface_area(&mut s, "Part", json!({"pairs": [left, right, rib]}));
+        assert!((area - 10200.0).abs() < 1e-6, "{area}");
+        let z = offset_z(&mut s, "Mid", [0.0, 20.0, 2.0], "OffRight");
+        assert!(z.iter().all(|z| (z - want).abs() < 1e-4), "{right:?}: {z:?}");
+        let z = offset_z(&mut s, "Mid", [0.0, -20.0, 2.0], "OffLeft");
+        assert!(z.iter().all(|z| (z - 7.0).abs() < 1e-4), "{z:?}");
+        // The floor made narrower on the +y side, 70 wide: the feature is rebuilt from its stored
+        // pairs, and both halves still face as they did.
+        s.execute("timeline.edit", &json!({"feature": "Box1", "set": {"width": "70"}})).unwrap_or_else(|e| panic!("{e}"));
+        let state = s.model.state();
+        for (name, want, side) in [("OffRight", want, 30.0), ("OffLeft", 7.0, 40.0)] {
+            let b = state.body(name).unwrap_or_else(|| panic!("no body {name}")).body.exact_bounds().unwrap_or_else(|e| panic!("{e}"));
+            assert!((b.max.y - b.min.y - side).abs() < 1e-3, "{name} was rebuilt: {b:?}");
+            assert!((b.min.z - want).abs() < 1e-4 && (b.max.z - want).abs() < 1e-4, "{name}: {b:?}");
+        }
+    }
+}
+
+/// Each edge of a model's one sheet body: its name, its middle and how many faces meet on it.
+fn sheet_edges(s: &Session) -> Vec<(String, Vec3, usize)> {
+    let state = s.model.state();
+    let b = state.bodies.iter().find(|b| b.is_surface()).unwrap_or_else(|| panic!("no sheet"));
+    let names = solidcraft_doc::naming::edge_names(b);
+    (0..b.body.edge_count())
+        .map(|e| {
+            let at = solidcraft_kernel::edge_middle(&b.body, e).ok().flatten().unwrap_or_else(|| panic!("edge {e} has no middle"));
+            (names[e].clone(), at, b.body.topology().edge_faces(e).len())
+        })
+        .collect()
+}
+
+/// scx PF6623: a pick saved on any edge of the tee of 0.67.0 finds the edge that lies there in the
+/// rebuilt body. Both edges that lay on the line of the three sheets are the one edge there now.
+#[test]
+fn a_pick_saved_on_either_of_a_tees_two_edges_finds_the_one_its_sheets_share() {
+    let mut opened = open_saved("midsurface-square-tee-0.67.0.sc");
+    let saved = sheet_edges(&opened);
+    let _ = opened.settle_recheck(true);
+    let now = sheet_edges(&opened);
+    assert_eq!((saved.len(), now.len()), (11, 10), "{saved:?} {now:?}");
+    let state = opened.model.state();
+    let b = state.bodies.iter().find(|b| b.is_surface()).unwrap_or_else(|| panic!("no sheet"));
+    let mut shared = 0;
+    for (name, at, _) in &saved {
+        let hit = solidcraft_doc::naming::locate_edge(b, name, *at).unwrap_or_else(|e| panic!("`{name}` at {at}: {e}"));
+        let (_, there, faces) = &now[hit.edge];
+        assert!((there.x - at.x).abs() + (there.y - at.y).abs() + (there.z - at.z).abs() < 1e-6, "`{name}` at {at} found the edge at {there}");
+        shared += usize::from(*faces == 3);
+    }
+    assert_eq!(shared, 2, "both old edges on the line: {saved:?} {now:?}");
+}
+
+/// A blend, an extension or a thicken of the edge the tee's three sheets share says what the edge
+/// is; it is not asked for again.
+#[test]
+fn a_blend_of_a_tees_shared_edge_says_it_joins_three_faces() {
+    let mut opened = open_saved("midsurface-square-tee-0.67.0.sc");
+    let _ = opened.settle_recheck(true);
+    let on = json!([[-20, 0, 2], [20, 0, 2]]);
+    for (command, params) in [
+        ("solid.fillet", json!({"edges": on, "radius": 2, "body": "Mid"})),
+        ("solid.chamfer", json!({"edges": on, "distance": 2, "body": "Mid"})),
+        ("surface.extend", json!({"edges": [[0, 0, 2]], "distance": 5, "body": "Mid"})),
+        ("surface.thicken", json!({"bodies": ["Mid"], "thickness": 2})),
+    ] {
+        let e = opened.execute(command, &params).map(|_| ()).expect_err(command).to_string();
+        assert!(e.contains("joins three faces") && !e.contains("reselect"), "{command}: {e}");
+    }
+}
+
+/// Each face of a model's one sheet body: its name and its middle.
+fn sheet_faces(s: &Session) -> Vec<(String, Vec3)> {
+    let state = s.model.state();
+    let b = state.bodies.iter().find(|b| b.is_surface()).unwrap_or_else(|| panic!("no sheet"));
+    let names = solidcraft_doc::naming::face_names(b);
+    (0..b.body.face_count())
+        .map(|f| (names[f].clone(), b.body.face_tight_centre(f).ok().flatten().unwrap_or_else(|| panic!("face {f} has no middle"))))
+        .collect()
+}
+
+/// The tee of 0.67.0 numbered its rib `F5:face:0` and the floor's halves 1 and 2; the rebuilt body numbers
+/// them 2, 1 and 0. A pick saved on a sheet finds that sheet, not the one with its number now. A
+/// pick on the line all three share can't say which was meant and finds none.
+#[test]
+fn a_pick_saved_on_each_of_a_tees_sheets_finds_that_sheet() {
+    let mut opened = open_saved("midsurface-square-tee-0.67.0.sc");
+    let saved = sheet_faces(&opened);
+    let _ = opened.settle_recheck(true);
+    let now = sheet_faces(&opened);
+    assert_eq!((saved.len(), now.len()), (3, 3), "{saved:?} {now:?}");
+    let state = opened.model.state();
+    for (name, at) in &saved {
+        let hit = solidcraft_doc::naming::locate_face(&state, name, *at).unwrap_or_else(|| panic!("`{name}` at {at} finds nothing"));
+        let (_, there) = &now[hit.face];
+        let apart = (there.x - at.x).abs() + (there.y - at.y).abs() + (there.z - at.z).abs();
+        assert!(hit.on_point && apart < 1e-6, "`{name}` at {at} found the sheet at {there}");
+        let on_the_line = solidcraft_doc::naming::locate_face(&state, name, Vec3::new(10.0, 0.0, 2.0));
+        assert!(on_the_line.is_none(), "`{name}`: {on_the_line:?}");
+    }
+}
+
 /// #24285: a hopper, a 60 x 60 square drawn on z = 0 and extruded 30 up with its sides tapered 20
 /// degrees outward, shelled 3 inward with its top open. Each wall's halfway plane stands
 /// 1.5 / cos 20 in from its outer face, c + z tan 20 from the axis (c = 30 - 1.5 / cos 20); the

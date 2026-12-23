@@ -1,0 +1,37 @@
+{
+  "ar": {
+    "document.saved_body_kept_changed_unverified": "اختلف {name} عندما أعاد هذا الإصدار من SolidCraft بناء التصميم ({why}). تم الاحتفاظ بـ {base} من البيانات المحفوظة. تعذر التحقق من شكله مقارنةً بالجسم المحفوظ. يعرض التراجع إعادة البناء.",
+    "document.saved_body_kept_rebuild_unverified": "تم الاحتفاظ بـ {base} من البيانات المحفوظة. تعذر التحقق من إعادة بناء {name} مقارنةً بالجسم المحفوظ ({why}). يعرض التراجع إعادة البناء.",
+    "document.saved_body_kept_unverified": "تم الاحتفاظ بـ {base} من البيانات المحفوظة. تعذر التحقق من شكله مقارنةً بالجسم المحفوظ ({why}). يعرض التراجع إعادة البناء."
+  },
+  "de": {
+    "document.saved_body_kept_changed_unverified": "{name} ist anders ausgefallen, als diese Version von SolidCraft die Konstruktion neu aufgebaut hat ({why}). {base} wurde aus den gespeicherten Daten beibehalten. Die Form konnte nicht mit dem gespeicherten Körper abgeglichen werden. Rückgängig zeigt den Neuaufbau.",
+    "document.saved_body_kept_rebuild_unverified": "{base} wurde aus den gespeicherten Daten beibehalten. Der Neuaufbau von {name} konnte nicht mit dem gespeicherten Körper abgeglichen werden ({why}). Rückgängig zeigt den Neuaufbau.",
+    "document.saved_body_kept_unverified": "{base} wurde aus den gespeicherten Daten beibehalten. Die Form konnte nicht mit dem gespeicherten Körper abgeglichen werden ({why}). Rückgängig zeigt den Neuaufbau."
+  },
+  "he": {
+    "document.saved_body_kept_changed_unverified": "{name} יצא שונה כאשר גרסה זו של SolidCraft בנתה מחדש את התכנון ({why}). {base} נשמר מהנתונים השמורים. לא ניתן היה לאמת את צורתו מול הגוף השמור. ביטול מציג את הבנייה מחדש.",
+    "document.saved_body_kept_rebuild_unverified": "{base} נשמר מהנתונים השמורים. לא ניתן היה לאמת את הבנייה מחדש של {name} מול הגוף השמור ({why}). ביטול מציג את הבנייה מחדש.",
+    "document.saved_body_kept_unverified": "{base} נשמר מהנתונים השמורים. לא ניתן היה לאמת את צורתו מול הגוף השמור ({why}). ביטול מציג את הבנייה מחדש."
+  },
+  "ja": {
+    "document.saved_body_kept_changed_unverified": "このバージョンの SolidCraft でデザインを再構築したところ、{name} の結果が異なりました ({why})。保存データの {base} を保持しました。その形状を保存済みボディと照合して確認できませんでした。元に戻すと再構築結果が表示されます。",
+    "document.saved_body_kept_rebuild_unverified": "保存データの {base} を保持しました。{name} の再構築結果を保存済みボディと照合して確認できませんでした ({why})。元に戻すと再構築結果が表示されます。",
+    "document.saved_body_kept_unverified": "保存データの {base} を保持しました。その形状を保存済みボディと照合して確認できませんでした ({why})。元に戻すと再構築結果が表示されます。"
+  },
+  "ko": {
+    "document.saved_body_kept_changed_unverified": "이 버전의 SolidCraft에서 설계를 다시 작성한 결과 {name}이(가) 다르게 나왔습니다({why}). 저장된 데이터의 {base}을(를) 유지했습니다. 그 형상을 저장된 바디와 대조하여 확인할 수 없었습니다. 실행 취소하면 다시 작성한 결과가 표시됩니다.",
+    "document.saved_body_kept_rebuild_unverified": "저장된 데이터의 {base}을(를) 유지했습니다. 다시 작성한 {name}을(를) 저장된 바디와 대조하여 확인할 수 없었습니다({why}). 실행 취소하면 다시 작성한 결과가 표시됩니다.",
+    "document.saved_body_kept_unverified": "저장된 데이터의 {base}을(를) 유지했습니다. 그 형상을 저장된 바디와 대조하여 확인할 수 없었습니다({why}). 실행 취소하면 다시 작성한 결과가 표시됩니다."
+  },
+  "vi": {
+    "document.saved_body_kept_changed_unverified": "{name} cho kết quả khác khi phiên bản SolidCraft này dựng lại thiết kế ({why}). Đã giữ {base} từ dữ liệu đã lưu. Không thể xác minh hình dạng của nó so với thân đã lưu. Hoàn tác sẽ hiển thị bản dựng lại.",
+    "document.saved_body_kept_rebuild_unverified": "Đã giữ {base} từ dữ liệu đã lưu. Không thể xác minh bản dựng lại của {name} so với thân đã lưu ({why}). Hoàn tác sẽ hiển thị bản dựng lại.",
+    "document.saved_body_kept_unverified": "Đã giữ {base} từ dữ liệu đã lưu. Không thể xác minh hình dạng của nó so với thân đã lưu ({why}). Hoàn tác sẽ hiển thị bản dựng lại."
+  },
+  "zh": {
+    "document.saved_body_kept_changed_unverified": "此版本的 SolidCraft 重建设计时，{name} 的结果不同（{why}）。已保留保存数据中的 {base}。无法对照已保存的实体验证其形状。撤消可显示重建结果。",
+    "document.saved_body_kept_rebuild_unverified": "已保留保存数据中的 {base}。无法对照已保存的实体验证 {name} 的重建结果（{why}）。撤消可显示重建结果。",
+    "document.saved_body_kept_unverified": "已保留保存数据中的 {base}。无法对照已保存的实体验证其形状（{why}）。撤消可显示重建结果。"
+  }
+}

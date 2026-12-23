@@ -234,7 +234,7 @@ impl NameCell {
         cell.saved_depth = self.saved_depth;
         cell
     }
-    fn shared(names: Arc<Names>) -> Self {
+    pub(crate) fn shared(names: Arc<Names>) -> Self {
         let cell = OnceLock::new();
         let _ = cell.set(names);
         NameCell {

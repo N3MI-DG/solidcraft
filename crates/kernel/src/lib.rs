@@ -84,6 +84,8 @@ mod fillet_hole_corner_tests;
 mod fillet_setback_tests;
 pub mod rigor;
 pub use scx_forms::curves as form_curves;
+#[cfg(test)]
+mod edge_of_three_tests;
 pub mod form_queries;
 mod freeform;
 pub mod fuzz;
@@ -163,6 +165,7 @@ mod offset_curve_tests;
 pub mod ops;
 #[cfg(test)]
 mod outline_tests;
+mod oversize;
 mod par;
 #[cfg(test)]
 mod split_cone_tests;
@@ -219,6 +222,7 @@ pub mod result_versions;
 /// Revolve-to-plane: the sweep angle's values, and its decision (unported).
 pub mod revolve_plane;
 pub mod route;
+pub mod same_solid;
 mod sampled_display;
 mod seam_ends;
 #[cfg(test)]
@@ -559,6 +563,7 @@ pub use ops::BoolOp;
 pub use ops::EndChamfer;
 pub use ops::chamfer_end;
 pub use ops::mirror_symmetric;
+pub use oversize::{BeadFit, Oversize};
 pub use scx::ops::blend::CHAMFER_BUILT_AT;
 // The boolean with its operands' roles carried over (face sources, regularization protection,
 // split lines), its watch's cancel and its profiler span; it runs `route::boolean` inside.
@@ -1054,8 +1059,11 @@ pub use surface_ruled::ruled_surface;
 pub use surface_ruled::ruled_surface_with;
 pub use surface_trim::ToNextEnd;
 pub use surface_trim::TrimKeep;
+pub use surface_trim::UnprovedSide;
 pub use surface_trim::extrude_to_next;
 pub use surface_trim::mutual_trim;
+pub use surface_trim::mutual_trim_telling;
+pub use surface_trim::note_unproved_sides;
 pub use surface_trim::split_sheet_where_it_cuts;
 pub use surface_trim::stop_at_bodies;
 pub use surface_trim::trim;
@@ -1065,10 +1073,12 @@ pub use surface_untrim::untrim;
 pub use surfaces::SpaceLoftSection;
 pub use surfaces::as_surface;
 pub use surfaces::copy_faces;
+pub use surfaces::every_face_shown;
 pub use surfaces::extend;
 pub use surfaces::extrude_sheet;
 pub use surfaces::extrude_sheet_tapered;
 pub use surfaces::extrude_sheet_whole_curves;
+pub use surfaces::faces_turned_over;
 pub use surfaces::loft_section_closed;
 pub use surfaces::loft_section_spans_plane;
 pub use surfaces::loft_sheet;
@@ -1109,10 +1119,12 @@ pub use sweep_path::SweepControl;
 pub use sweep_path::SweepOrientation;
 pub use sweep_path::sweep_path;
 pub use sweep_path::sweep_path_with;
+pub use tolerance_heal::CurveCuspHeal;
 pub use tolerance_heal::GapRepair;
 pub use tolerance_heal::HealFailure;
 pub use tolerance_heal::HealPreferenceForTests;
 pub use tolerance_heal::ToleranceHeal;
+pub use tolerance_heal::heal_curve_cusps;
 pub use tolerance_heal::heal_preference_for_tests;
 pub use tolerance_heal::heal_tolerance_defects;
 pub use tolerance_heal::heals_tolerance_defects;
@@ -1204,7 +1216,7 @@ pub enum KernelError {
     /// work past one of the kernel's caps. A refusal of the input, not a missing feature
     /// (decision 38 in `docs/scx-behaviour-decisions.md`).
     #[error("too large: {0}")]
-    TooLarge(String),
+    TooLarge(Oversize),
     /// A sheet loft whose strip between curve `curve` of section `section` and the same curve of
     /// the section after it has no area: the two lie on one straight line, so the skin through
     /// them is a line, not a surface (both counted from 0). With `column`, the skin is of a degree
@@ -1489,6 +1501,15 @@ impl KernelError {
     pub fn largest_fit(&self) -> Option<f64> {
         match self.peeled() {
             KernelError::TooLarge(why) => blend::named_fit(why),
+            _ => None,
+        }
+    }
+
+    /// The largest leg or face height of a weld bead that fits, where a [`KernelError::TooLarge`]
+    /// refusal carries one from scx.
+    pub fn bead_fit(&self) -> Option<BeadFit> {
+        match self.peeled() {
+            KernelError::TooLarge(why) => why.bead(),
             _ => None,
         }
     }

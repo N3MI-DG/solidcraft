@@ -8981,6 +8981,8 @@ fn same_but_features(a: &Document, b: &Document) -> bool {
     let Document {
         load_warnings: _,
         weld_touches: _,
+        // Read by an open alone, when it compares its rebuild with the saved model.
+        midsurface_facing_unsaid: _,
         body_name_log: _,
         newer_file: _,
         // What opening the design evaluated, for its first evaluation; no input.

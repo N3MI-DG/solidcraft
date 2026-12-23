@@ -195,6 +195,24 @@ impl<E> Family<'_, E> {
     }
 }
 
+impl<E> Family<'_, E> {
+    /// Whether a file of format `version` listing the changes `applied` was written with change
+    /// `name` (a file's name in a `v<N>/` or `pending/` folder): it lists it, or it is of a later
+    /// format, or of that one with no list (a release's). For a change whose older files are told
+    /// apart after they are read, not rewritten by a step.
+    pub fn written_with(&self, version: u32, applied: Option<&[String]>, name: &str) -> bool {
+        if applied.is_some_and(|names| names.iter().any(|n| self.canonical_applied_name(version, n) == name)) {
+            return true;
+        }
+        let named = |parts: &[Part<E>]| parts.iter().any(|part| part.name == name);
+        let formats = &self.formats;
+        let number = formats.folded.iter().find(|(_, parts)| named(parts)).map(|(number, _)| *number);
+        number
+            .or_else(|| named(formats.pending).then(|| self.current()))
+            .is_some_and(|number| version > number || (version == number && applied.is_none()))
+    }
+}
+
 impl<E: From<FormatError>> Family<'_, E> {
     /// Whether bringing a file of format `version` with `applied` pending changes up to this
     /// build's format will actually run at least one JSON-level upgrade step.

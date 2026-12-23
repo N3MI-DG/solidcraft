@@ -363,6 +363,9 @@ mod net_edits;
 mod notes;
 #[cfg(test)]
 mod open_kept_tests;
+mod open_saved_facing;
+#[cfg(test)]
+mod open_saved_facing_tests;
 pub(crate) mod open_saved_model;
 #[cfg(test)]
 mod open_saved_model_pass_tests;

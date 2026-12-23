@@ -1026,8 +1026,13 @@ impl Model {
                         // Decision 100: whether the failure lost its inputs, written for every
                         // kept failure, also when false: a kept failure without it is from a build
                         // before the bit and proves neither cause, so it is evaluated again
-                        // ([`saved_results`]).
-                        f["inputs_lost"] = json!(r.inputs_lost);
+                        // ([`saved_results`]). Left out while the cause is not known (another
+                        // build's failure taken as saved), so no save turns it into one.
+                        match r.cause {
+                            crate::FailureCause::OwnBuild => f["inputs_lost"] = json!(false),
+                            crate::FailureCause::InputsLost => f["inputs_lost"] = json!(true),
+                            crate::FailureCause::Unknown => {}
+                        }
                         if let Some(w) = &r.warning {
                             f["warning"] = json!(w);
                         }
@@ -1173,7 +1178,9 @@ impl SavedModel {
     /// The model another build saved for `doc`, kept up to the first feature whose result this
     /// build may make otherwise: one whose tag of kernel families and their numbers
     /// (`kernel::result_versions`) is not this build's, or that has no tag, or a sketch whose tag
-    /// names no sketch solve (saved before sketches were numbered). That feature and every one
+    /// names no sketch solve (saved before sketches were numbered), or a Midsurface of a design
+    /// saved before its pairs' order said the facing (`Document::midsurface_facing_unsaid`): that
+    /// rule is this app's, so the kernel's numbers do not tell. That feature and every one
     /// after it lose their states, so [`Model::adopt`] evaluates them again as it does those a
     /// file left out; the features before keep that build's results, whose fingerprints must
     /// match. `None` when the first feature already differs (nothing to keep) or the records are
@@ -1186,7 +1193,12 @@ impl SavedModel {
         let first = features
             .iter()
             .enumerate()
-            .position(|(i, r)| saved_results(r, doc.features.get(i).and_then(|f| required_family(&f.kind, &vals))).is_none())
+            .position(|(i, r)| {
+                let feature = doc.features.get(i);
+                let faced_otherwise =
+                    doc.midsurface_facing_unsaid && feature.is_some_and(|f| matches!(f.kind, FeatureKind::SurfaceMidsurface { .. }));
+                faced_otherwise || saved_results(r, feature.and_then(|f| required_family(&f.kind, &vals))).is_none()
+            })
             .unwrap_or(features.len());
         if first == 0 {
             return None;
@@ -1749,6 +1761,21 @@ impl SavedModel {
         }
     }
 
+    /// The state this model has after each of `features` (by id), those it kept: a file without room
+    /// for every state leaves some out ([`Self::thinned`]).
+    pub fn states_after(&self, features: &[u64]) -> Result<BTreeMap<u64, Arc<ModelState>>> {
+        let states = self.states()?;
+        let records = self.records.get("features").and_then(Json::as_array).ok_or_else(|| bad("saved model: features"))?;
+        Ok(records
+            .iter()
+            .filter_map(|r| {
+                let id = r.get("id").and_then(Json::as_u64).filter(|id| features.contains(id))?;
+                let state = r.get("state").and_then(Json::as_u64).and_then(|i| states.get(usize::try_from(i).ok()?))?;
+                Some((id, state.clone()))
+            })
+            .collect())
+    }
+
     /// This model with fewer states, for a design file without room for all of them (#3220): the
     /// final state (what the design shows, kept whatever it costs), then the others, the slowest
     /// feature's first (the ones opening would take longest to evaluate again; of equal ones the
@@ -2018,7 +2045,7 @@ impl Model {
                 name: f.name.clone(),
                 error: None,
                 error_code: None,
-                inputs_lost: false,
+                cause: crate::FailureCause::OwnBuild,
                 location: None,
                 internal: false,
                 warning: None,
@@ -2204,7 +2231,9 @@ impl Model {
         // unkept below, which drops this cache: then none is filled, the results being cached
         // after the evaluation (or not at all when the final state alone is taken).
         let any_unkept = features.iter().any(|r| {
-            r.get("state").is_none() || (r.get("errored").and_then(Json::as_bool) == Some(true) && r.get("error").is_none()) || cause_unknown(r)
+            r.get("state").is_none()
+                || (r.get("errored").and_then(Json::as_bool) == Some(true) && r.get("error").is_none())
+                || (fingerprints_match && cause_unknown(r))
         });
         let mut pass1_cache = (!any_unkept).then(EvalCache::default);
         let feature_components = super::FeatureComponents::new(doc);
@@ -2251,13 +2280,16 @@ impl Model {
                 Some(v) => Some(serde_json::from_value::<kernel::ErrorCode>(v.clone()).map_err(|_| bad("saved model: error code"))?),
                 None => None,
             };
-            // Its error without its state, or its state without its error: evaluated again. So is
-            // a failure kept without decision 100's bit (`inputs_lost`, saved before it or
-            // malformed), whichever way the model is taken: whether it failed in its own build or
-            // lost its inputs is not known, and the picks on its faces, its own and those of every
-            // failure after it, are worded by that. Never read as not lost: the next save would
-            // write that guess. An explicit bit, either way, is taken as saved.
-            causes_unknown |= errored && cause_unknown(r);
+            // Its error without its state, or its state without its error: evaluated again. A
+            // failure kept without decision 100's bit (`inputs_lost`, saved before it or
+            // malformed) proves neither cause, and the picks on its faces, its own and those of
+            // every failure after it, are worded by that: never read as not lost, as the next save
+            // would write that guess. Another build's model, which a rebuild beside the window
+            // compares, takes it as saved with its cause not known ([`crate::FailureCause::Unknown`]);
+            // every other adoption evaluates it and every kept failure after it. An explicit bit,
+            // either way, is taken as saved.
+            let unknown = errored && cause_unknown(r);
+            causes_unknown |= fingerprints_match && unknown;
             // What the record holds is checked against what it was saved as, before whether its
             // result is taken: a failure saved with its error may carry what failed with it (the
             // projections a sketch lost), also when it is evaluated again.
@@ -2317,7 +2349,11 @@ impl Model {
                 name: f.name.clone(),
                 error: error.filter(|_| failed),
                 error_code: error_code.filter(|_| failed),
-                inputs_lost: failed && r.get("inputs_lost").and_then(Json::as_bool) == Some(true),
+                cause: match r.get("inputs_lost").and_then(Json::as_bool) {
+                    _ if !failed => crate::FailureCause::OwnBuild,
+                    _ if unknown => crate::FailureCause::Unknown,
+                    lost => crate::FailureCause::of(lost == Some(true)),
+                },
                 location: None,
                 internal: false,
                 warning: r.get("warning").map(|w| text(Some(w))).transpose()?,
@@ -2486,7 +2522,13 @@ impl Model {
             if stale {
                 model.stamped_records = Some(doc.body_components.clone());
             }
-            model.evaluate(doc);
+            let rigor = kernel::rigor::for_design(doc.certify_geometry);
+            if fingerprints_match {
+                // One pass alone: a failure of unknown cause stands as saved (`Model::taken_as_saved`).
+                kernel::with_rigor(rigor, || model.evaluate_at(doc, rigor));
+            } else {
+                kernel::with_rigor(rigor, || model.fill_another_builds_model(doc, rigor));
+            }
             // Backfill `feature_bodies` on any reused saved states that followed an omitted state
             // in a thinned file written before `feature_bodies` was saved.
             {
@@ -2516,7 +2558,13 @@ impl Model {
             let mut cache_stepper = super::CaptureStepper::new(doc, &vals);
             let mut cache_joints = std::collections::BTreeMap::new();
             // A stale model's results are not what these inputs give: none goes into the cache.
-            if let (false, Ok(mut cache)) = (stale, model.cache.lock()) {
+            // Nor another build's: its kept results stand beside this build's fill until the
+            // rebuild beside the window ends, never as what these inputs give here. What the fill
+            // itself evaluated was stored as it ran (`checks.store`), each under a key that holds
+            // the digest of the state it was evaluated on (`EvalKey::with_state_digest`), or of
+            // the bodies it reads for a partial entry, so it is found again only on those same
+            // inputs: this build's own answer for them.
+            if let (true, false, Ok(mut cache)) = (fingerprints_match, stale, model.cache.lock()) {
                 for (i, (f, r)) in doc.features.iter().zip(&model.results).enumerate().filter(|(_, (_, r))| !r.skipped && r.error.is_none()) {
                     if let Some(s) = cache_stepper.as_mut() {
                         s.flush_for_feature(f, &before);
@@ -2839,7 +2887,7 @@ fn cache_adopted_result(
     let whole = CachedEval {
         error: None,
         error_code: None,
-        inputs_lost: false,
+        cause: crate::FailureCause::OwnBuild,
         location: None,
         warning: crate::eval::without_retained_notes(r.ordinary_warning()),
         import_report: r.import_report.clone(),

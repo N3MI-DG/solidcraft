@@ -9,7 +9,12 @@ fn volumes(s: &Session) -> Vec<(String, f64)> {
 }
 
 /// The bytes of `doc` saved with `saved` as its model cache, stamped as another day's build's.
-fn with_stale_model(dir: &std::path::Path, name: &str, doc: &solidcraft_doc::Document, saved: &solidcraft_doc::SavedModel) -> std::path::PathBuf {
+pub(super) fn with_stale_model(
+    dir: &std::path::Path,
+    name: &str,
+    doc: &solidcraft_doc::Document,
+    saved: &solidcraft_doc::SavedModel,
+) -> std::path::PathBuf {
     use std::io::{Read as _, Write as _};
     let bytes = solidcraft_io::write_design_container_with_cache(doc, solidcraft_io::DesignCompression::Fast, None, Some(saved)).unwrap();
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
@@ -34,6 +39,15 @@ fn with_stale_model(dir: &std::path::Path, name: &str, doc: &solidcraft_doc::Doc
     let path = dir.join(name);
     std::fs::write(&path, out.into_inner()).unwrap();
     path
+}
+
+/// Every feature's results in `saved` numbered as another scx's: a rebuild evaluates them again.
+pub(super) fn numbered_otherwise(saved: &mut solidcraft_doc::SavedModel) {
+    for feature in saved.records["features"].as_array_mut().unwrap() {
+        for number in feature.get_mut("results").and_then(Value::as_object_mut).into_iter().flat_map(|tag| tag.values_mut()) {
+            *number = json!(number.as_u64().unwrap() + 1);
+        }
+    }
 }
 
 /// A window opening a thinned file another build saved takes that build's model at once, and
@@ -90,6 +104,44 @@ fn a_thinned_model_another_build_saved_is_never_kept_as_this_builds() {
     assert_eq!(names, ["Box1", "Fillet1", "Remove Block", "Block Saved Model"], "compared with the file's model, not taken as kept");
     scripted.execute("edit.undo", &json!({})).unwrap();
     assert_eq!(volumes(&scripted), volumes(&s), "this build's model, not the other build's");
+}
+
+/// APP-33: a read-only open that keeps a body as another build saved it leaves nothing unsaved, but
+/// the rebuild is not what it shows. It is not kept as this build's model of the design: every later
+/// open, read-only or not, by a script or in a window, compares again and shows the saved body
+/// (40 tall: 8000 mm³), with Undo giving the rebuilt one (30 tall: 6000 mm³).
+#[test]
+fn a_read_only_open_that_kept_a_saved_body_is_compared_again_the_next_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let block = |height: u32| {
+        let mut s = Session::default();
+        s.execute("solid.box", &json!({"body_name": "Block", "length": 10, "width": 20, "height": height})).unwrap();
+        s
+    };
+    let (s, other) = (block(30), block(40));
+    let mut differs = s.model.saved(&s.doc).unwrap();
+    differs.bodies = other.model.saved(&other.doc).unwrap().bodies;
+    numbered_otherwise(&mut differs);
+    let path = with_stale_model(dir.path(), "read-only.sc", &s.doc, &differs);
+    let volume = |s: &Session| volumes(s).iter().map(|(_, v)| v.round() as i64).collect::<Vec<_>>();
+    for (read_only, windowed) in [(true, false), (true, false), (false, false), (true, true)] {
+        let mut opened = Session::default();
+        if windowed {
+            opened.open_stale = Some(Box::new(|_| panic!("nothing view-only is shown")));
+        }
+        let reply = opened.execute("doc.open", &json!({"path": path, "read_only": read_only})).unwrap();
+        assert_eq!(opened.rechecking(), windowed, "read_only {read_only}: the file's model is not passed over");
+        let said = format!("{reply} {}", opened.settle_recheck(true).join(" "));
+        assert!(said.contains("came out differently"), "read_only {read_only}, windowed {windowed}: {said}");
+        assert_eq!(volume(&opened), [8000], "read_only {read_only}, windowed {windowed}: as saved");
+        assert_eq!(opened.is_dirty(), !read_only);
+        assert_eq!(opened.undo.len(), 1, "the change is one undo step");
+        crate::wait_for_kept_designs();
+    }
+    let mut undone = Session::default();
+    undone.execute("doc.open", &json!({"path": path})).unwrap();
+    undone.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(volume(&undone), [6000], "rebuilt");
 }
 
 /// A design opened as another build's saved model and rebuilt on another kernel (Preferences'

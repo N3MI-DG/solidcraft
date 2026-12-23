@@ -2852,9 +2852,12 @@ impl KeepOpened {
     /// Keep it once the design is open in `s`, on a thread of its own once its imports' checks
     /// end: the open does not wait for it. Only when the open left the design as it was read: one
     /// that changed it (a rebuild that differs from the file's stale model keeps the saved
-    /// bodies in new features, an unsaved change) is opened as before the next time.
+    /// bodies in new features, an unsaved change) is opened as before the next time. A read-only
+    /// design changed so has nothing unsaved, but its change is an undo step
+    /// ([`super::open_saved_model::keep_saved_model`]): the rebuild kept here is not what it shows.
+    /// Nor an older design whose sheets' facing may have to be told each time it is opened.
     pub(super) fn write(self, s: &Session) {
-        if s.is_dirty() {
+        if s.is_dirty() || !s.undo.is_empty() || super::open_saved_facing::may_be_told(&s.doc, &s.model) {
             return;
         }
         let pending = self.pending;
@@ -10539,8 +10542,8 @@ Shape { geometry Box { size 2 2 2 } }",
         failed.records["features"][1]["errored"] = json!(true);
         failed.records["features"][1]["error"] = json!("it failed in that build");
         failed.records["features"][1]["state"] = before;
-        // In its own build, as a build with decision 100 says: one saved without the bit, by a
-        // build before it, is evaluated again on open whatever build saved it (D100).
+        // In its own build, as a build with decision 100 says (one saved without the bit, by a
+        // build before it, is taken as saved too, its cause not known: round 40's D100 tests).
         failed.records["features"][1]["inputs_lost"] = json!(false);
         // A failure is saved without a tag of the kernel families it used: never kept as made the same.
         failed.records["features"][1].as_object_mut().unwrap().remove("results");

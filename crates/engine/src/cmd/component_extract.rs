@@ -411,8 +411,12 @@ fn linked_rename(old: &ModelState, old_bodies: &[&ModelBody], new: &[&ModelBody]
         .iter()
         .map(|face| {
             let text = face.to_string();
-            let hit = naming::locate_face(old, &text, Vec3::ZERO).filter(|h| old.bodies.get(h.body).is_some_and(|b| own(&b.name)));
-            match hit.and_then(|_| renamed(old, new, &text, Vec3::ZERO)) {
+            // No point was saved for the face: one inside the face that has the name now, as a point
+            // elsewhere can lie on another sheet its feature numbered.
+            let inside = |h: naming::FaceHit| old.bodies.get(h.body).and_then(|b| b.body.point_inside_face(h.face).ok());
+            let near = naming::locate_one(old, None, &text).ok().and_then(inside).unwrap_or(Vec3::ZERO);
+            let hit = naming::locate_face(old, &text, near).filter(|h| old.bodies.get(h.body).is_some_and(|b| own(&b.name)));
+            match hit.and_then(|_| renamed(old, new, &text, near)) {
                 Some(n) => {
                     mapped += 1;
                     n

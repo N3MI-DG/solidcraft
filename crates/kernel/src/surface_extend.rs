@@ -315,6 +315,9 @@ fn picked_edges(body: &Body, at: &[Vec3]) -> Result<Vec<(usize, usize)>> {
             _ => return Err(KernelError::Invalid(format!("no edge at {p}"))),
         };
         let edge = brep.edge(ids.edges[index]).ok_or_else(|| failed("pick", "a picked edge is missing"))?;
+        if let Some(faces) = crate::scx::many_faces::on(brep, edge.id()) {
+            return Err(KernelError::Invalid(format!("this edge joins {faces} and can't be extended: pick edges on the surface's boundary")));
+        }
         let uses: Vec<_> = edge.uses().collect();
         let [only] = uses.as_slice() else {
             return Err(KernelError::Invalid("an edge between two faces can't be extended: pick edges on the surface's boundary".into()));
@@ -426,7 +429,7 @@ fn refusal(e: scx_local::LocalError, distance: f64) -> KernelError {
         // Too long to build (the pin's `too_long`): a shorter extension may build, so an
         // up-to search shortens it ([`too_long`]).
         scx_local::LocalError::Refused(scx_local::LocalRefusal::Extend(why)) if too_far(&why) => {
-            KernelError::TooLarge(format!("{TOO_LONG} {distance} mm there: {why}"))
+            KernelError::TooLarge(format!("{TOO_LONG} {distance} mm there: {why}").into())
         }
         scx_local::LocalError::Refused(scx_local::LocalRefusal::Extend(why)) => {
             KernelError::Invalid(format!("the surface cannot be extended {distance} mm there: {why}"))

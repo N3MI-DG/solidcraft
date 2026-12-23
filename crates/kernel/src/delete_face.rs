@@ -1,7 +1,9 @@
 //! Delete Face with healing extends the neighbours of the selected faces to close the gap:
 //! `scx_local::delete_faces`, the body less the faces with the gap closed by the neighbours
 //! (planes and curved supports extended, a round's chain taken off with its supports' sharp
-//! edge restored). The history comes from scx's changes over `[body]`.
+//! edge restored). Where a deleted round ends in the corner patch of a later round, that round
+//! comes off first and goes back on after (`scx_blend::delete_faces_past_later_round`). The
+//! history comes from scx's changes over `[body]`.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -21,17 +23,19 @@ const OPEN_GAP: &str = "the neighbouring faces do not close the gap";
 
 /// Run `run` (a [`delete_faces`] or [`delete_faces_grown`]) knowing, per face of the body it
 /// deletes faces of, the timeline position of the feature that made it and the body before that
-/// feature (main's #29693 later-round undo: a round ending in the corner patch of a later round
-/// is taken off with that later round undone and put back). The port's Delete Face is scx's
-/// (`scx_local::delete_faces`), which takes no earlier bodies: `run` runs as it would without
-/// them, so such a round is healed, or refused, as scx heals it.
+/// feature (main's undo of a later feature by the body before it, SolidCraft PR #30837; scx row
+/// PF4891). scx's Delete Face takes no earlier bodies: `run` runs as it would without them. A
+/// later round is still taken off and put back where scx can do so from the body alone
+/// ([`delete_faces`]); any other is refused.
 pub fn knowing_earlier_bodies<R>(before: Vec<Option<(usize, Body)>>, run: impl FnOnce() -> R) -> R {
     drop(before);
     run()
 }
 
 /// Delete faces (indices in the body's face order, as in its mesh's `tri_face`) and heal the
-/// gap by extending the neighbours. The result's history is over `[body]`.
+/// gap by extending the neighbours. A round that ends in a later round's corner patch takes that
+/// round off, and it goes back on along the edges it ran along that are still there: its corner is
+/// made anew. The result's history is over `[body]`.
 pub fn delete_faces(body: &Body, faces: &[usize]) -> Result<Body> {
     let _span = solidcraft_profile::span("kernel", "delete_faces");
     heal_selection(body, faces).map_err(|e| match &e {
@@ -338,7 +342,7 @@ fn heal_selection(body: &Body, faces: &[usize]) -> Result<Body> {
     }
     let ids: Vec<FaceId> = del.iter().map(|&f| body.face_id(f)).collect::<Result<_>>()?;
     let done = with_cx(|cx| {
-        scx_local::delete_faces(body.scx()?, &ids, cx).map_err(|e| {
+        scx_blend::delete_faces_past_later_round(body.scx()?, &ids, cx).map_err(|e| {
             // A stop is a stop; any refusal of a selection that strands a face is that face's.
             let stranded = if matches!(e, LocalError::Stopped) { Vec::new() } else { left_with_no_edges(body, &del) };
             if stranded.is_empty() { refused(body, e) } else { loses_its_boundary(body, &stranded) }
@@ -366,11 +370,25 @@ fn refused(body: &Body, e: LocalError) -> KernelError {
             let named = body.face_index(face).map(|i| format!(" (face {})", solidcraft_values::numbering::shown(i))).unwrap_or_default();
             fail(format!("healing this selection would run its neighbouring faces through the rest of the part{named}"))
         }
+        LocalError::Refused(LocalRefusal::Delete(DeleteRefusal::LaterRoundCorner { face, by })) => corner_patch_refusal(body, by, face),
         LocalError::Refused(why) => fail(format!("{why:?}")),
         LocalError::Stopped => KernelError::Failed("Delete Face: cancelled".into()),
         LocalError::Unsupported(why) => KernelError::Failed(format!("Delete Face: not supported yet: {why:?}")),
         e => KernelError::Failed(format!("Delete Face: {e}")),
     }
+}
+
+/// The refusal for a round `by` that ends in face `patch`, the corner patch of a later round,
+/// which could not be taken off and put back for the round's sharp edge.
+fn corner_patch_refusal(body: &Body, by: FaceId, patch: FaceId) -> KernelError {
+    let (at, patch) = (body.face_index(by), body.face_index(patch));
+    let named = |f: Option<usize>| f.map_or_else(|| "a face".to_owned(), |f| format!("face {}", solidcraft_values::numbering::shown(f)));
+    let kind = at.map(|f| format!(" ({})", surface_kind(body, f))).unwrap_or_default();
+    let by = named(at);
+    fail(format!(
+        "{by}{kind} ends in {}, the corner of a round made after it, and Delete Face could not rebuild that corner for a sharp edge. Take off the later round in the timeline first, or the feature that made {by}",
+        named(patch)
+    ))
 }
 
 #[cfg(test)]
@@ -1967,6 +1985,101 @@ mod tests {
         assert!((v - w).abs() < 1e-6 * w, "{v} vs {w}");
         assert_eq!(back.face_count(), plain.face_count());
         sound(&back);
+    }
+
+    /// An upright round whose foot a later round runs round (from the side across the bottom
+    /// round and up over the upright's end) ends in that round's free-form corner patch, which
+    /// no extension of the neighbours closes. The later round comes off, then the upright, and
+    /// the later round goes back on along the side's bottom edges: its corner is made anew
+    /// against the sharp upright edge, as if the upright round had never been there.
+    #[test]
+    fn deleting_a_round_that_ends_in_a_later_rounds_corner_patch_rebuilds_that_corner() {
+        let block = box_solid(Vec3::ZERO, Vec3::new(40.0, 20.0, 30.0)).unwrap();
+        let bottom = fillet(&block, &[Vec3::new(20.0, 0.0, 0.0)], 5.0).unwrap();
+        let upright = fillet(&bottom, &[Vec3::new(0.0, 0.0, 15.0)], 3.0).unwrap();
+        let chain = crate::tangent_chain(&upright, &[Vec3::new(0.0, 4.0, 0.101)]).unwrap();
+        let input = fillet(&upright, &chain, 1.0).unwrap();
+        let round = input.nearest_face(Vec3::new(0.879, 0.879, 15.0)).unwrap().1;
+        // The later round along the side's bottom edge, whose name the healed face keeps.
+        let side_round = Vec3::new(0.293, 12.5, 0.293);
+        let side_face = input.nearest_face(side_round).unwrap().1;
+        let corner = Vec3::new(0.05, 0.05, 18.0);
+        assert!(!input.contains(corner), "the round is there before");
+
+        let healed = delete_faces(&input, &[round]).unwrap();
+        assert!(crate::validation::failing_check(&healed).unwrap().passed());
+        assert_eq!(healed.unmeshed_display_faces(), 0);
+        assert!(healed.volume_at(1e-8).unwrap() > input.volume_at(1e-8).unwrap());
+        assert!(healed.contains(corner), "the upright edge is sharp");
+        // Just above the bottom round the corner is sharp too; just below, the later round
+        // rounds the side's bottom edge right up to it.
+        assert!(healed.contains(Vec3::new(0.05, 0.05, 5.05)));
+        assert!(!healed.contains(Vec3::new(0.1, 0.1, 4.98)));
+        // As if the upright had never been rounded: the same as the later round put on the
+        // side's two bottom edges of the block with only the bottom round.
+        let never = fillet(&bottom, &[Vec3::new(0.0, 4.0, 0.101), Vec3::new(0.0, 12.5, 0.0)], 1.0).unwrap();
+        assert_eq!(healed.face_count(), never.face_count());
+        let (got, want) = (healed.volume_at(1e-8).unwrap(), never.volume_at(1e-8).unwrap());
+        assert!((got - want).abs() < 1e-6 * want, "{got} vs {want}");
+        // The later round's face along the side keeps its name.
+        let history = healed.history().unwrap();
+        let kept = healed.nearest_face(side_round).unwrap().1;
+        assert_eq!(history.faces[kept].origins, vec![crate::history::FaceOrigin::Face { operand: 0, face: side_face }]);
+    }
+
+    /// The same in a pocket's corner, where every round is concave (it fills the corner, so the
+    /// round's corner patch runs out to a point where the upright and bottom rounds touch). The
+    /// later round comes off by its neighbours' extensions; the upright comes off its bottom
+    /// round, whose arc on the wall runs on round its own circle to the sharp corner; and the
+    /// later round goes back on.
+    #[test]
+    fn deleting_a_pocket_corners_round_that_ends_in_a_later_rounds_corner_patch_rebuilds_that_corner() {
+        let outer = box_solid(Vec3::new(-10.0, -10.0, -10.0), Vec3::new(50.0, 30.0, 30.0)).unwrap();
+        let hole = box_solid(Vec3::ZERO, Vec3::new(40.0, 20.0, 40.0)).unwrap();
+        let pocket = boolean(&outer, &hole, BoolOp::Cut).unwrap().unwrap();
+        let bottom = fillet(&pocket, &[Vec3::new(20.0, 0.0, 0.0)], 5.0).unwrap();
+        let upright = fillet(&bottom, &[Vec3::new(0.0, 0.0, 15.0)], 3.0).unwrap();
+        let chain = crate::tangent_chain(&upright, &[Vec3::new(0.0, 12.0, 0.0)]).unwrap();
+        let input = fillet(&upright, &chain, 1.0).unwrap();
+        let round = input.nearest_face(Vec3::new(0.879, 0.879, 15.0)).unwrap().1;
+        let side_round = Vec3::new(0.293, 12.5, 0.293);
+        let side_face = input.nearest_face(side_round).unwrap().1;
+        let corner = Vec3::new(0.05, 0.05, 18.0);
+        assert!(input.contains(corner), "the round fills the corner before");
+
+        let healed = delete_faces(&input, &[round]).unwrap();
+        assert!(crate::validation::failing_check(&healed).unwrap().passed());
+        assert_eq!(healed.unmeshed_display_faces(), 0);
+        assert!(healed.volume_at(1e-8).unwrap() < input.volume_at(1e-8).unwrap());
+        assert!(!healed.contains(corner), "the upright corner is sharp");
+        // As if the upright had never been rounded: the later round on the wall's two bottom
+        // edges of the pocket with only the bottom round.
+        let never = fillet(&bottom, &[Vec3::new(0.0, 4.0, 0.101), Vec3::new(0.0, 12.5, 0.0)], 1.0).unwrap();
+        assert_eq!(healed.face_count(), never.face_count());
+        let (got, want) = (healed.volume_at(1e-8).unwrap(), never.volume_at(1e-8).unwrap());
+        assert!((got - want).abs() < 1e-6 * want, "{got} vs {want}");
+        let history = healed.history().unwrap();
+        let kept = healed.nearest_face(side_round).unwrap().1;
+        assert_eq!(history.faces[kept].origins, vec![crate::history::FaceOrigin::Face { operand: 0, face: side_face }]);
+    }
+
+    /// A pocket's upright round (r3) whose foot ends on the bottom round (r5) along the wall it
+    /// is tangent to: the bottom round's arc on the other wall stops short of the sharp corner
+    /// and runs on round its own circle to it.
+    #[test]
+    fn deleting_a_pocket_corners_upright_round_runs_the_bottom_rounds_arc_on_to_the_corner() {
+        let outer = box_solid(Vec3::new(-10.0, -10.0, -10.0), Vec3::new(50.0, 30.0, 30.0)).unwrap();
+        let hole = box_solid(Vec3::ZERO, Vec3::new(40.0, 20.0, 40.0)).unwrap();
+        let pocket = boolean(&outer, &hole, BoolOp::Cut).unwrap().unwrap();
+        let bottom = fillet(&pocket, &[Vec3::new(20.0, 0.0, 0.0)], 5.0).unwrap();
+        let input = fillet(&bottom, &[Vec3::new(0.0, 0.0, 15.0)], 3.0).unwrap();
+        let round = input.nearest_face(Vec3::new(0.879, 0.879, 15.0)).unwrap().1;
+        let healed = delete_faces(&input, &[round]).unwrap();
+        assert!(crate::validation::failing_check(&healed).unwrap().passed());
+        assert_eq!(healed.face_count(), bottom.face_count());
+        let (got, want) = (healed.volume_at(1e-8).unwrap(), bottom.volume_at(1e-8).unwrap());
+        assert!((got - want).abs() < 1e-6 * want, "{got} vs {want}");
+        assert!(!healed.contains(Vec3::new(0.05, 0.05, 18.0)));
     }
 
     /// A blind hole's wall picked alone: its floor has no edge left on the rest of the body, so

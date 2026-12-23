@@ -1,0 +1,34 @@
+{
+  "en": {
+    "diagnostic.trim_neck_lost": "Which part of {body} to keep was decided by checking a few places along the cut, not all of it. The cut goes through a neck of {body} near {necks}, and the part beyond it was not kept. Check that the right part was kept near {places}",
+    "diagnostic.trim_side_unproved": "Which part of {body} to keep was decided by checking a few places along the cut, not all of it. Check that the right part was kept near {places}"
+  },
+  "ar": {
+    "diagnostic.trim_neck_lost": "حُدّد الجزء الذي يُحتفظ به من {body} بفحص بضعة مواضع على امتداد القطع، لا القطع كله. يمر القطع عبر عنق في {body} قرب {necks}، ولم يُحتفظ بالجزء الواقع بعده. تحقق من أن الجزء الصحيح قد احتُفظ به قرب {places}",
+    "diagnostic.trim_side_unproved": "حُدّد الجزء الذي يُحتفظ به من {body} بفحص بضعة مواضع على امتداد القطع، لا القطع كله. تحقق من أن الجزء الصحيح قد احتُفظ به قرب {places}"
+  },
+  "he": {
+    "diagnostic.trim_neck_lost": "החלק של {body} שנשמר נקבע לפי בדיקה של כמה מקומות לאורך החיתוך, ולא של כולו. החיתוך עובר דרך צוואר של {body} ליד {necks}, והחלק שמעבר לו לא נשמר. יש לוודא שהחלק הנכון נשמר ליד {places}",
+    "diagnostic.trim_side_unproved": "החלק של {body} שנשמר נקבע לפי בדיקה של כמה מקומות לאורך החיתוך, ולא של כולו. יש לוודא שהחלק הנכון נשמר ליד {places}"
+  },
+  "ja": {
+    "diagnostic.trim_neck_lost": "{body}のどの部分を残すかは、切断線全体ではなく、その途中の数か所を調べて決めました。切断線は{necks}の付近で{body}のくびれを通っており、その先の部分は残っていません。{places}の付近で正しい部分が残っているか確認してください",
+    "diagnostic.trim_side_unproved": "{body}のどの部分を残すかは、切断線全体ではなく、その途中の数か所を調べて決めました。{places}の付近で正しい部分が残っているか確認してください"
+  },
+  "vi": {
+    "diagnostic.trim_neck_lost": "Phần được giữ lại của {body} được xác định bằng cách kiểm tra vài vị trí dọc theo đường cắt, không phải toàn bộ. Đường cắt đi xuyên qua một chỗ thắt của {body} gần {necks}, và phần phía bên kia không được giữ lại. Hãy kiểm tra xem phần được giữ gần {places} có đúng không",
+    "diagnostic.trim_side_unproved": "Phần được giữ lại của {body} được xác định bằng cách kiểm tra vài vị trí dọc theo đường cắt, không phải toàn bộ. Hãy kiểm tra xem phần được giữ gần {places} có đúng không"
+  },
+  "zh": {
+    "diagnostic.trim_neck_lost": "保留 {body} 的哪一部分，是通过检查切口上的几处位置决定的，并未检查整个切口。切口在 {necks} 附近穿过 {body} 的狭窄处，另一侧的部分未保留。请确认 {places} 附近保留的部分正确",
+    "diagnostic.trim_side_unproved": "保留 {body} 的哪一部分，是通过检查切口上的几处位置决定的，并未检查整个切口。请确认 {places} 附近保留的部分正确"
+  },
+  "de": {
+    "diagnostic.trim_neck_lost": "Welcher Teil von {body} erhalten bleibt, wurde an einigen Stellen des Schnitts geprüft, nicht am ganzen Schnitt. Der Schnitt geht nahe {necks} durch eine Engstelle von {body}, und der Teil dahinter blieb nicht erhalten. Prüfe, ob nahe {places} der richtige Teil erhalten blieb",
+    "diagnostic.trim_side_unproved": "Welcher Teil von {body} erhalten bleibt, wurde an einigen Stellen des Schnitts geprüft, nicht am ganzen Schnitt. Prüfe, ob nahe {places} der richtige Teil erhalten blieb"
+  },
+  "ko": {
+    "diagnostic.trim_neck_lost": "{body}에서 유지할 부분은 절단선 전체가 아니라 그중 몇 곳을 확인하여 정했습니다. 절단선이 {necks} 근처에서 {body}의 좁은 목을 지나며, 그 너머 부분은 유지되지 않았습니다. {places} 근처에서 올바른 부분이 유지되었는지 확인하세요",
+    "diagnostic.trim_side_unproved": "{body}에서 유지할 부분은 절단선 전체가 아니라 그중 몇 곳을 확인하여 정했습니다. {places} 근처에서 올바른 부분이 유지되었는지 확인하세요"
+  }
+}

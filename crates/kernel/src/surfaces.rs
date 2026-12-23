@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use scx_brep::{Changes, EdgeId, Entity, FaceId, Origin};
 use scx_num::units::Length;
+use scx_num::vector3d::Alignment;
 use solidcraft_geom::bspline::NurbsSurface;
 use solidcraft_kernel_api::HeldHistory;
 use solidcraft_kernel_api::history::{Change, FaceProv};
@@ -466,13 +467,45 @@ fn edge_ends(body: &Body, e: usize) -> Option<[scx_brep::VertexId; 2]> {
 /// chain runs from the free end met first in pick order. Edges that branch, or form more than one
 /// chain, are refused.
 pub(crate) fn picked_chain(body: &Body, at: &[Vec3]) -> Result<(Chain, bool)> {
+    chained(body, picked_edges(body, at, false)?)
+}
+
+/// [`picked_chain`] where a pick takes the whole edge the user sees: every piece a seam of a
+/// curved surface cuts the picked edge into ([`crate::topo::whole_edge`] between two faces,
+/// [`crate::topo::whole_rim`] on a sheet's rim), so the two halves of a mirrored body give
+/// mirrored chains from mirrored picks, wherever the seam lies (#27910).
+pub(crate) fn picked_whole_chain(body: &Body, at: &[Vec3]) -> Result<(Chain, bool)> {
+    chained(body, picked_edges(body, at, true)?)
+}
+
+/// The edges of `body` nearest the points `at`, each once, in pick order; with `whole`, each
+/// with the other pieces of the edge the user sees after it. An edge in so many pieces that the
+/// gathering stopped at its limit ([`crate::topo::MAX_PIECES`]) may not be whole: only its
+/// picked piece is taken.
+fn picked_edges(body: &Body, at: &[Vec3], whole: bool) -> Result<Vec<usize>> {
     let mut edges: Vec<usize> = Vec::new();
     for p in at {
         let e = edge_near(body, *p).ok_or_else(|| invalid(format!("no edge at {p}")))?;
-        if !edges.contains(&e) {
-            edges.push(e);
+        let pieces = if whole {
+            match crate::topo::whole_edge(body, e) {
+                one if one.len() == 1 => crate::topo::whole_rim(body, e),
+                pieces => pieces,
+            }
+        } else {
+            Vec::new()
+        };
+        let pieces = if pieces.len() < crate::topo::MAX_PIECES { pieces } else { Vec::new() };
+        for e in std::iter::once(e).chain(pieces) {
+            if !edges.contains(&e) {
+                edges.push(e);
+            }
         }
     }
+    Ok(edges)
+}
+
+/// [`picked_chain`]'s chain of `edges`, in pick order.
+fn chained(body: &Body, edges: Vec<usize>) -> Result<(Chain, bool)> {
     let ends = |e: usize| edge_ends(body, e);
     let mut uses: HashMap<scx_brep::VertexId, usize> = HashMap::new();
     for &e in &edges {
@@ -854,9 +887,63 @@ pub fn reverse_faces(body: &Body, at: &[Vec3]) -> Result<Body> {
     taken(body, &(0..body.face_count()).map(|f| (f, chosen.contains(&f))).collect::<Vec<_>>())
 }
 
+/// The faces of sheet body `was` that `now` has in the same place facing the other way: each face's
+/// index in `was` and the point inside it that was looked at. A face `now` does not have there, or
+/// whose sides cannot be told, is not listed; nor is one lying on two faces of `now` that face
+/// opposite ways. None for a solid (its faces face out) or a mesh.
+pub fn faces_turned_over(was: &Body, now: &Body) -> Vec<(usize, Vec3)> {
+    if !was.is_surface() || !now.is_surface() {
+        return Vec::new();
+    }
+    let reach = was.tolerance().max(now.tolerance()).max(1e-6);
+    let turned = |face: usize| -> Option<Vec3> {
+        let p = was.point_inside_face(face).ok()?;
+        let up = xv(was.face_normal_at(face, p).ok()??);
+        // How face `g` of `now` faces at `p`, against this one.
+        let faces = |g: usize| now.face_normal_at(g, p).ok().flatten().map(|n| up.alignment(xv(n), std::f64::consts::FRAC_PI_3));
+        // Most often the same face has the same number: no search then.
+        if matches!(now.point_lies_on_face(face, p, reach), Ok(Some(_))) && faces(face) == Some(Alignment::Same) {
+            return None;
+        }
+        let there = now.faces_within(p, reach).ok()?;
+        (!there.is_empty() && there.iter().all(|(g, _)| faces(*g) == Some(Alignment::Opposite))).then_some(p)
+    };
+    (0..was.face_count()).filter_map(|f| turned(f).map(|p| (f, p))).collect()
+}
+
+/// Whether every face of sheet body `body` lies, facing either way, on a face of one of `others` in
+/// the same place, or one of theirs lies on it (a sheet trimmed or grown since). A face with no
+/// point inside it to look at is not shown.
+pub fn every_face_shown(body: &Body, others: &[&Body]) -> bool {
+    // A point inside `face` of `a` lies on a face of `b` that is tangent to it there; `on`: on
+    // that face alone.
+    let lies = |a: &Body, face: usize, b: &Body, on: Option<usize>| -> bool {
+        let reach = a.tolerance().max(b.tolerance()).max(1e-6);
+        let Ok(p) = a.point_inside_face(face) else { return false };
+        let Ok(Some(up)) = a.face_normal_at(face, p) else { return false };
+        let tangent = |g: usize| {
+            let there = b.face_normal_at(g, p).ok().flatten().map(|n| xv(up).alignment(xv(n), std::f64::consts::FRAC_PI_3));
+            matches!(there, Some(Alignment::Same | Alignment::Opposite))
+        };
+        match on {
+            Some(g) => matches!(b.point_lies_on_face(g, p, reach), Ok(Some(_))) && tangent(g),
+            None => b.faces_within(p, reach).is_ok_and(|there| there.iter().any(|(g, _)| tangent(*g))),
+        }
+    };
+    (0..body.face_count())
+        .all(|f| others.iter().any(|other| lies(body, f, other, None) || (0..other.face_count()).any(|g| lies(other, g, body, Some(f)))))
+}
+
 /// A body with some of its faces (indices in its face order) taken away and the gap left open
 /// (`scx_local::remove_faces`). Deleting every face is refused. The history is over `[body]`.
 pub fn remove_faces(body: &Body, faces: &[usize]) -> Result<Body> {
+    Ok(faces_taken_away(body, faces)?.inherit_split_lines(&[body]))
+}
+
+/// [`remove_faces`] without the body's split lines: for a step inside another operation whose
+/// body carries lines that operation does not keep (a Surface Trim's split, whose new edges are
+/// its cut, not lines split on purpose).
+pub(crate) fn faces_taken_away(body: &Body, faces: &[usize]) -> Result<Body> {
     body.require_brep("Delete Face")?;
     if faces.is_empty() {
         return Err(invalid("no faces given"));
@@ -866,7 +953,7 @@ pub fn remove_faces(body: &Body, faces: &[usize]) -> Result<Body> {
     }
     let ids = faces.iter().map(|f| body.face_id(*f)).collect::<Result<Vec<_>>>()?;
     let r = with_cx(|cx| scx_local::remove_faces(body.scx()?, &ids, cx).map_err(|e| scx_err("Delete Face", e)))?;
-    Ok(made_body(r.done.body, &r.done.changes, &[body])?.inherit_split_lines(&[body]))
+    made_body(r.done.body, &r.done.changes, &[body])
 }
 
 /// Why an emboss on a freeform face has no slab of only the part of the face under its profiles
@@ -2506,10 +2593,13 @@ pub fn loft_sheet_square_ends(
 /// [`scx_make::loft::MAX_SECTION_CURVES`]); the rest as [`sheet_loft_error`].
 fn space_loft_error(e: scx_make::MakeError, count: usize) -> KernelError {
     if let scx_make::MakeError::Loft(scx_make::loft::LoftError::Refused(scx_make::loft::LoftRefusal::TooManyCurves { count: curves })) = &e {
-        return KernelError::TooLarge(format!(
-            "a surface loft takes at most {} curves in all its sections and stations, this one has {curves}",
-            scx_make::loft::MAX_SECTION_CURVES
-        ));
+        return KernelError::TooLarge(
+            format!(
+                "a surface loft takes at most {} curves in all its sections and stations, this one has {curves}",
+                scx_make::loft::MAX_SECTION_CURVES
+            )
+            .into(),
+        );
     }
     sheet_loft_error(e, count)
 }
@@ -2535,7 +2625,7 @@ const MAX_SPACE_SECTION_PIECES: usize = 4096;
 /// build another way (the app blends such sections); none at all is invalid input.
 fn space_section_pieces(n: usize) -> Result<()> {
     if n > MAX_SPACE_SECTION_PIECES {
-        return Err(KernelError::TooLarge(format!("a loft section takes at most {MAX_SPACE_SECTION_PIECES} pieces, this one has {n}")));
+        return Err(KernelError::TooLarge(format!("a loft section takes at most {MAX_SPACE_SECTION_PIECES} pieces, this one has {n}").into()));
     }
     if n == 0 {
         return Err(invalid("a loft section has no curves"));
@@ -3170,6 +3260,55 @@ mod tests {
         let down = measure(&thicken(&turned, 2.0, false).unwrap()).unwrap().bbox;
         assert!((up.min.z - down.min.z - 2.0).abs() < 1e-9 && (up.max.z - down.max.z - 2.0).abs() < 1e-9, "{up:?} vs {down:?}");
         assert!(reverse_faces(&box_solid(Vec3::ZERO, Vec3::new(1.0, 1.0, 1.0)).unwrap(), &[]).is_err());
+    }
+
+    /// Two squares side by side, at x 0..10 and 10..20 on z = 0, sewn into one sheet. With the
+    /// second turned over, that face alone is told, at a point of it, whichever body is asked
+    /// about the other and whatever the faces' numbers; against itself none is. A square lying 1
+    /// above is not in the same place, and a solid's faces are never told.
+    #[test]
+    fn a_face_turned_over_in_place_is_told_and_no_other() {
+        let square = |x: f64, z: f64| {
+            let corners = [Vec2::new(x, 0.0), Vec2::new(x + 10.0, 0.0), Vec2::new(x + 10.0, 10.0), Vec2::new(x, 10.0)];
+            let plane = Plane { origin: Vec3::new(0.0, 0.0, z), ..Plane::XY };
+            patch_region(&plane, &Region2 { outer: Loop2::polygon(&corners), holes: vec![] }).unwrap()
+        };
+        let (left, right) = (square(0.0, 0.0), square(10.0, 0.0));
+        let two = stitch(&[&left, &right], 0.0).unwrap();
+        assert_eq!(two.face_count(), 2);
+        assert!(faces_turned_over(&two, &two).is_empty());
+        let one_over = reverse_faces(&two, &[Vec3::new(15.0, 5.0, 0.0)]).unwrap();
+        for (was, now) in [(&two, &one_over), (&one_over, &two)] {
+            let told = faces_turned_over(was, now);
+            assert!(matches!(told.as_slice(), [(_, p)] if p.x > 10.0), "{told:?}");
+        }
+        let other_order = stitch(&[&right, &left], 0.0).unwrap();
+        assert!(faces_turned_over(&two, &other_order).is_empty());
+        assert_eq!(faces_turned_over(&two, &reverse_faces(&other_order, &[]).unwrap()).len(), 2);
+        assert!(faces_turned_over(&left, &reverse_faces(&square(0.0, 1.0), &[]).unwrap()).is_empty());
+        let solid = box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 1.0)).unwrap();
+        assert!(faces_turned_over(&left, &solid).is_empty() && faces_turned_over(&solid, &left).is_empty());
+    }
+
+    /// Two squares side by side are shown by themselves turned over, by a smaller square lying on
+    /// each, and not by one of them alone, by squares 1 above, or by squares standing through them.
+    #[test]
+    fn a_sheet_is_shown_where_each_of_its_faces_is_in_place() {
+        let square = |plane: Plane, x: f64, size: f64| {
+            let corners = [Vec2::new(x, 0.0), Vec2::new(x + size, 0.0), Vec2::new(x + size, size), Vec2::new(x, size)];
+            patch_region(&plane, &Region2 { outer: Loop2::polygon(&corners), holes: vec![] }).unwrap()
+        };
+        let (left, right) = (square(Plane::XY, 0.0, 10.0), square(Plane::XY, 10.0, 10.0));
+        let two = stitch(&[&left, &right], 0.0).unwrap();
+        let turned = reverse_faces(&two, &[]).unwrap();
+        assert!(every_face_shown(&two, &[&two]) && every_face_shown(&two, &[&turned]) && every_face_shown(&two, &[&right, &left]));
+        let (small_left, small_right) = (square(Plane::XY, 0.5, 1.0), square(Plane::XY, 18.0, 1.0));
+        assert!(every_face_shown(&two, &[&small_left, &small_right]) && every_face_shown(&small_left, &[&two]));
+        assert!(!every_face_shown(&two, &[&left]) && !every_face_shown(&two, &[]));
+        let above = Plane { origin: Vec3::new(0.0, 0.0, 1.0), ..Plane::XY };
+        assert!(!every_face_shown(&two, &[&square(above, 0.0, 10.0), &square(above, 10.0, 10.0)]));
+        let through = Plane::new(Vec3::new(0.0, 5.0, -5.0), Vec3::X, Vec3::Z).unwrap();
+        assert!(!every_face_shown(&two, &[&square(through, 0.0, 10.0), &square(through, 10.0, 10.0)]));
     }
 
     /// A half tube wall (the arc of radius 5 from 0 to π, swept 10 up z) thickens out by 1 to the

@@ -101,7 +101,11 @@ fn picked(b: &ScxBody, edges: &[Vec3]) -> Result<(Vec<EdgeId>, Vec<usize>), Back
 /// `asks` blended on `b` under `opts`, held with its history; the edges given a face, and the
 /// asked edges a larger round took away whole, which scx names (PF3045).
 fn blended(b: &ScxBody, what: What, asks: &[BlendAsk], opts: &BlendOptions) -> Result<(Arc<dyn HeldBody>, Rounded), BackendError> {
-    let done = super::blend_keeping_or_rolling_past(&b.body, asks, opts).map_err(|e| refusal(what, &e))?;
+    let done =
+        super::blend_keeping_or_rolling_past(&b.body, asks, opts).map_err(|e| match super::refusal::of_many_faces(&b.body, what.word(), &e) {
+            Some(why) => BackendError::Refused(why),
+            None => refusal(what, &e),
+        })?;
     if done.made.is_empty() {
         return Err(BackendError::Failed(format!("scx: the {} made no face", what.word())));
     }

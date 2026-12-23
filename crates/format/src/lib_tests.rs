@@ -107,6 +107,27 @@ fn a_file_is_taken_apart_or_refused_with_the_apps_words() {
     assert_eq!(refused(json!({"format": "app/2", "format_pending": [1]})), "damaged design: `format_pending` is not a short list of names");
 }
 
+/// Change c came with format 5 and d is pending for 6: a file has one that it lists, or that its
+/// format number is past, or that a release gave its number (such a file lists none).
+#[test]
+fn a_file_says_which_changes_it_was_written_with() {
+    let listed = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+    for (version, applied, c, d) in [
+        (1, None, false, false),
+        (4, None, false, false),
+        (5, Some(listed(&["b"])), false, false),
+        (5, Some(listed(&["old-c"])), true, false),
+        (5, None, true, false),
+        (6, Some(listed(&["e"])), true, false),
+        (5, Some(listed(&["d"])), false, true),
+        (6, Some(listed(&["d"])), true, true),
+        (7, None, true, true),
+    ] {
+        let has = |name| FAMILY.written_with(version, applied.as_deref(), name);
+        assert_eq!((has("c"), has("d"), has("unheard-of")), (c, d, false), "{version} {applied:?}");
+    }
+}
+
 #[test]
 fn every_step_runs_once_in_order() {
     assert_eq!(steps_run(1, None), ["1to2", "2to3", "a", "c", "d", "e"]);

@@ -388,7 +388,7 @@ pub fn region_reach_lower(region: &Region2, from: Vec2, along: solidcraft_kernel
 }
 
 /// The scx plane of a sketch plane.
-fn scx_plane(plane: &Plane) -> Result<scx_surface::Plane> {
+pub(crate) fn scx_plane(plane: &Plane) -> Result<scx_surface::Plane> {
     let p = |v: solidcraft_values::Vec3| scx_num::vector3d::Vec3::new(v.x, v.y, v.z);
     let n = plane.normal();
     let frame = scx_num::frame::Frame::new(scx_num::vector3d::Point3::new(plane.origin.x, plane.origin.y, plane.origin.z), p(n), p(plane.x))

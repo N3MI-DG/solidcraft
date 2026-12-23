@@ -155,6 +155,18 @@ fn sketch_side(label: &str, plane: &Plane, segs: &[Seg2], doc: &scx_brep::Docume
     }
 }
 
+/// The chain of `body`'s edges picked by the points `at`, and whether it closes: each pick takes
+/// the whole edge the user sees ([`crate::surfaces::picked_whole_chain`]), so a rim that a
+/// face's seam cuts in two is one curve from a pick on either piece (#27910). Where the whole
+/// edges close on themselves (a full rim, picked for a part of it) or do not chain, the pieces
+/// as picked ([`crate::surfaces::picked_chain`]).
+fn edge_chain(body: &Body, at: &[Vec3]) -> Result<(crate::surfaces::Chain, bool)> {
+    match crate::surfaces::picked_whole_chain(body, at) {
+        Ok((chain, false)) => Ok((chain, false)),
+        _ => crate::surfaces::picked_chain(body, at),
+    }
+}
+
 /// One B-spline face through curves `u` (two or more; or one with a continuity condition, crossed
 /// by `v`) and `v` (none: a loft through `u`; two each way: a Coons patch; more: a Gordon surface
 /// through the network). A surface body; its history has no operands (the face and its edges are
@@ -166,7 +178,7 @@ pub fn boundary_surface(u: &[BoundaryCurve], v: &[BoundaryCurve]) -> Result<Body
         }
     }
     if u.len() > MAX_NETWORK_CURVES || v.len() > MAX_NETWORK_CURVES {
-        return Err(KernelError::TooLarge(format!("more than {MAX_NETWORK_CURVES} curves in one direction")));
+        return Err(KernelError::TooLarge(format!("more than {MAX_NETWORK_CURVES} curves in one direction").into()));
     }
     let to_net = |c: &BoundaryCurve, doc: &scx_brep::Document| -> Result<ScxCurve> {
         let order = net_order(c)?;
@@ -200,7 +212,7 @@ pub fn boundary_surface(u: &[BoundaryCurve], v: &[BoundaryCurve]) -> Result<Body
                 if at.is_empty() || at.len() > MAX_EDGE_PICKS || at.iter().any(|p| !p.is_finite()) {
                     return Err(KernelError::Invalid(format!("{}: pick 1 to {MAX_EDGE_PICKS} points on its edges", c.label)));
                 }
-                let (chain, closed) = crate::surfaces::picked_chain(body, at)?;
+                let (chain, closed) = edge_chain(body, at)?;
                 if closed {
                     return Err(KernelError::Invalid(format!("not supported yet: {} is a closed chain of edges", c.label)));
                 }
@@ -237,7 +249,7 @@ pub fn boundary_join(target: &Body, made: &Body) -> Result<Body> {
 mod tests {
     use super::*;
     use crate::patch_region;
-    use solidcraft_values::{Loop2, Region2, Vec2};
+    use solidcraft_values::{Loop2, Region2, Seg2, Vec2};
 
     fn line3(label: &str, a: Vec3, b: Vec3) -> BoundaryCurve<'static> {
         BoundaryCurve { label: label.into(), source: CurveSource::Points(vec![a, b]), continuity: Continuity::G0, strength: 1.0 }
@@ -299,5 +311,52 @@ mod tests {
             strength: 1.0,
         };
         assert!(boundary_surface(&[nan, line3("b", Vec3::Y, Vec3::new(1.0, 1.0, 0.0))], &[]).is_err());
+    }
+
+    /// A half cylinder stitched from two quarter walls of one circle is one face to the user, its
+    /// two pieces split only by a seam, and each rim one edge the seam cuts in two (#27910). A
+    /// pick on either piece of a rim takes the whole rim: the surface between the two rims is
+    /// the half cylinder, whichever quarter was picked, not a surface from one quarter of a rim.
+    #[test]
+    fn a_rim_cut_by_a_seam_is_taken_whole_from_a_pick_on_one_piece() {
+        use solidcraft_math::det::DetMath;
+        use std::f64::consts::PI;
+        /// Main's fit tolerance, mm.
+        const FIT_TOLERANCE: f64 = 1e-4;
+        let (r, h) = (300.0, 200.0);
+        let quarter = |start: f64| Seg2::Arc { center: Vec2::new(0.0, 0.0), radius: r, start, sweep: 0.5 * PI };
+        let part = |start: f64| crate::extrude_sheet(&Plane::XY, &[vec![quarter(start)]], 0.0, h).unwrap();
+        let wall = crate::stitch(&[&part(0.0), &part(0.5 * PI)], 1e-6).unwrap();
+        assert_eq!(crate::merged_topology(&wall).unwrap().faces, 1, "one face to the user");
+        let at = |a: f64, z: f64| Vec3::new(r * a.det_cos(), r * a.det_sin(), z);
+        assert_ne!(
+            crate::surfaces::edge_near(&wall, at(0.25 * PI, 0.0)),
+            crate::surfaces::edge_near(&wall, at(0.75 * PI, 0.0)),
+            "the seam cuts the rim in two"
+        );
+        for picked in [0.25 * PI, 0.75 * PI] {
+            let rim = |l: &str, z: f64| BoundaryCurve {
+                label: l.into(),
+                source: CurveSource::Edges { body: &wall, at: vec![at(picked, z)] },
+                continuity: Continuity::G0,
+                strength: 1.0,
+            };
+            let made = boundary_surface(&[rim("bottom", 0.0), rim("top", h)], &[]).unwrap();
+            // Half a turn of the cylinder: π r h.
+            let area: f64 = made.faces(0.01).unwrap().iter().map(|f| f.area).sum();
+            assert!((area - PI * r * h).abs() < 1e-3 * PI * r * h, "picked at {picked}: area {area}");
+            let faces: Vec<crate::bridge::SurfaceEval> =
+                (0..made.face_count()).map(|f| crate::bridge::SurfaceEval::of(&made, f).unwrap().0).collect();
+            for z in [0.0, h] {
+                for k in 0..=90 {
+                    let p = at(PI * k as f64 / 90.0, z);
+                    let d = faces
+                        .iter()
+                        .filter_map(|s| s.project(p, None, f64::INFINITY).and_then(|uv| s.point(uv)).map(|q| q.dist(p)))
+                        .fold(f64::INFINITY, f64::min);
+                    assert!(d < 10.0 * FIT_TOLERANCE, "picked at {picked}: {p:?} is {d} mm from the surface");
+                }
+            }
+        }
     }
 }

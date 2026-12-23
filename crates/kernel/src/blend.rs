@@ -3584,11 +3584,11 @@ mod tests {
     /// smallest candidate's failure instead of repeating the first refusal's estimate.
     #[test]
     fn a_search_that_builds_nothing_keeps_its_smallest_refusal() {
-        let search = largest_that_fits(0.3, None, |d| Err(KernelError::TooLarge(format!("refused at {d}")))).unwrap();
+        let search = largest_that_fits(0.3, None, |d| Err(KernelError::TooLarge(format!("refused at {d}").into()))).unwrap();
         assert!(search.found.is_none());
         let (at, e) = search.smallest_refused.expect("a refusal");
         assert_eq!(at, radius_step(0.3), "the search reaches the smallest grid size");
-        assert_eq!(e.to_string(), KernelError::TooLarge(format!("refused at {at}")).to_string());
+        assert_eq!(e.to_string(), KernelError::TooLarge(format!("refused at {at}").into()).to_string());
     }
 
     /// The fuzzer's seed 242 builds only in a band between failures. Refusing 0.078 must not
@@ -3616,7 +3616,7 @@ mod tests {
                         // At 9.999, the chain 9, 8, 7, ... must not consume the
                         // exploration budget before the search reaches the band.
                         let estimate = if estimate_chain { (r - 1.0).max(0.01) } else { 0.01 };
-                        Err(KernelError::TooLarge(format!("too large; {}", largest_fit_note("radius", estimate))))
+                        Err(KernelError::TooLarge(format!("too large; {}", largest_fit_note("radius", estimate)).into()))
                     }
                 })
                 .unwrap();
@@ -3641,7 +3641,11 @@ mod tests {
         let body = crate::build::box_solid(Vec3::ZERO, Vec3::new(1.0, 1.0, 1.0)).unwrap();
         for hint in [None, Some(0.01)] {
             let search = largest_that_fits(9.999, hint, |r| {
-                if r == 0.001 { Ok(body.clone()) } else { Err(KernelError::TooLarge(format!("too large; {}", largest_fit_note("radius", r * 0.5)))) }
+                if r == 0.001 {
+                    Ok(body.clone())
+                } else {
+                    Err(KernelError::TooLarge(format!("too large; {}", largest_fit_note("radius", r * 0.5)).into()))
+                }
             })
             .unwrap();
             assert_eq!(search.found.map(|f| f.0), Some(0.001), "hint {hint:?}");
@@ -3659,7 +3663,7 @@ mod tests {
                 None,
                 |r| {
                     calls.set(calls.get() + 1);
-                    if builds { Ok(body.clone()) } else { Err(KernelError::TooLarge(format!("refused at {r}"))) }
+                    if builds { Ok(body.clone()) } else { Err(KernelError::TooLarge(format!("refused at {r}").into())) }
                 },
                 1,
             )
@@ -3691,7 +3695,7 @@ mod tests {
             let tried = std::cell::RefCell::new(Vec::new());
             let found = search(&|r| {
                 tried.borrow_mut().push(r);
-                if r < 0.01235 { Ok(body.clone()) } else { Err(KernelError::TooLarge(format!("refused at {r}"))) }
+                if r < 0.01235 { Ok(body.clone()) } else { Err(KernelError::TooLarge(format!("refused at {r}").into())) }
             });
             (found.found.map(|f| f.0), found.tried, tried.into_inner())
         };
@@ -3819,7 +3823,11 @@ mod tests {
         // Builds up to 1.904 mm (q = 0.001 for a 2 mm request); a refusal estimates 1.904762.
         // Sizes are n·q, as the search builds them.
         let blend = |r: f64| {
-            if r <= 1.9045 { Ok(body.clone()) } else { Err(KernelError::TooLarge(format!("too large; {}", largest_fit_note("radius", 1.904762)))) }
+            if r <= 1.9045 {
+                Ok(body.clone())
+            } else {
+                Err(KernelError::TooLarge(format!("too large; {}", largest_fit_note("radius", 1.904762)).into()))
+            }
         };
         // The ordinary search: the same refusals, naming no estimate.
         let unnamed = |r: f64| if r <= 1.9045 { Ok(body.clone()) } else { Err(KernelError::TooLarge("too large".into())) };
@@ -3853,7 +3861,7 @@ mod tests {
                 } else if names.is_nan() {
                     Err(KernelError::TooLarge("too large".into()))
                 } else {
-                    Err(KernelError::TooLarge(format!("too large; {}", largest_fit_note("radius", names))))
+                    Err(KernelError::TooLarge(format!("too large; {}", largest_fit_note("radius", names)).into()))
                 }
             }
         };
@@ -5173,14 +5181,18 @@ mod tests {
     ///
     /// Main's one test, its chamfers of the ball's pocket in a test of their own: scx's chamfer
     /// stands its feet the distance along each face, main's the straight distance (scx ruling
-    /// D59), so on a ball the two differ.
+    /// D59), so on a ball the two differ and the chamfers' test has its own volumes.
     #[test]
     fn a_rim_s_blend_past_the_plate_s_side_builds_after_step_on_either_side() {
         open_rim_blends(false);
     }
 
     /// The chamfers of [`a_rim_s_blend_past_the_plate_s_side_builds_after_step_on_either_side`]'s
-    /// ball pocket, main's volumes: the cone's foot stands `size` in a straight line from the rim.
+    /// ball pocket: the cone's foot stands `size` round the ball from the rim.
+    ///
+    /// Test change: a turn of `size / r`, not main's `2 asin(size / 2r)`, a straight `size`
+    /// (decision 99, scx D59 and PF7241). The integral reads no kernel result; for size 2 in a ball
+    /// of 5 with the side 6 off it gives 62.128811 removed, main's law 62.454944.
     #[test]
     fn a_ball_pocket_s_chamfer_past_the_plate_s_side_builds_after_step_on_either_side() {
         open_rim_blends(true);
@@ -5196,7 +5208,7 @@ mod tests {
                 let ball = crate::sphere(Vec3::new(0.0, side * y, 10.0), r).unwrap();
                 let in_ball = |z: f64| PI * (r * r - z * z);
                 // the chamfer's cone, from `r + size` on the face to `size` along the ball
-                let turn = 2.0 * (size / (2.0 * r)).det_asin();
+                let turn = size / r;
                 let (deep, foot) = (r * turn.det_sin(), r * turn.det_cos());
                 let cone = integral(deep, |z| disc_within(r + size - (r + size - foot) * z / deep, gap) - in_ball(z));
                 // the round's ring, from `contact` on the face to where it touches the ball

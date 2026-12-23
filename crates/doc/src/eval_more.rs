@@ -1244,6 +1244,8 @@ fn point_on_polyline(pts: &[Vec2], d: f64) -> Vec2 {
 /// with a warning.
 fn edge_picks(f: &Feature, mb: &ModelBody, picks: &[crate::Position], warning: &mut Option<String>) -> Result<Vec<Vec3>> {
     let mut out = Vec::with_capacity(picks.len());
+    // The edges of three faces or more taken: two old edges can be one such edge now (scx PF6623).
+    let mut sheets_met: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
     for (i, p) in picks.iter().enumerate() {
         // A name that no longer finds its edge fails the feature, asking for the edge to be
         // picked again.
@@ -1253,6 +1255,9 @@ fn edge_picks(f: &Feature, mb: &ModelBody, picks: &[crate::Position], warning: &
                 let hit = crate::naming::locate_edge(mb, n, p.0).map_err(|_| DocError::reselect(n.as_str()))?;
                 if let Some(note) = hit.note(n) {
                     append_warning(warning, note);
+                }
+                if crate::name_lookup::several_sheets_meet(mb, hit.edge) && !sheets_met.insert(hit.edge) {
+                    continue;
                 }
                 hit.point
             }
@@ -2151,7 +2156,7 @@ fn mirrored_y(s: &Seg2) -> Seg2 {
 
 /// A region mirrored in the sketch x axis (y → −y), exactly: free-form curves through their
 /// control points.
-fn mirror_y(r: &Region2) -> Region2 {
+pub(crate) fn mirror_y(r: &Region2) -> Region2 {
     let f = |p: Vec2| Vec2::new(p.x, -p.y);
     let m = |l: &Loop2| {
         // -0.0: a start of +0.0 mirrors to -0.0, as `-start` does.

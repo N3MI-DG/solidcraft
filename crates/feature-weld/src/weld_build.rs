@@ -38,7 +38,8 @@ use solidcraft_geom::PlaneGeom;
 use solidcraft_kernel::api::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 use solidcraft_kernel::bead::End;
 use solidcraft_kernel::{
-    Body, BoolOp, Contour, EdgeCurveKind, FaceSurface, FillOptions, KernelError, PathSeg, extrude_planar_regions, face_surface, fill_channel, revolve,
+    BeadFit, Body, BoolOp, Contour, EdgeCurveKind, FaceSurface, FillOptions, KernelError, PathSeg, extrude_planar_regions, face_surface,
+    fill_channel, revolve,
 };
 use solidcraft_math::det::DetMath;
 
@@ -5050,15 +5051,15 @@ fn fillet_side(
         }
     }
     let attempt = |size: FilletSize| attempt_with(&picks, size, other_side);
-    // a convex face too high for a sharp corner's narrow face: the kernel names the highest crest
-    // that fits ("the largest Sagitta that fits is 0.1"); built a little under it, the user told
+    // a convex face too high for a sharp corner's narrow face: the kernel states the highest
+    // crest that fits; built a little under it, the user told
     // (Q135)
     let mut lowered = None;
     let crest = match (&built, face) {
-        (Err(e), FilletFace::Convex { height: asked }) => e.to_string().split("Sagitta that fits is ").nth(1).and_then(|rest| {
-            let number: String = rest.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
-            number.parse::<f64>().ok().map(|fits| (fits, asked))
-        }),
+        (Err(R::Kernel(e)), FilletFace::Convex { height: asked }) => match e.bead_fit() {
+            Some(BeadFit::Crown(fits)) => Some((fits, asked)),
+            _ => None,
+        },
         _ => None,
     };
     if let Some((fits, asked)) = crest
@@ -5084,12 +5085,7 @@ fn fillet_side(
             FilletSize::Throat(a) => FilletSize::Throat(a * k),
         };
         // where the kernel says the largest leg that fits: that one, a little under
-        let told = built.as_ref().err().and_then(|e| {
-            let text = e.to_string();
-            // the kernel names the size with a capital ("the largest Leg that fits is 3.2")
-            let number: String = text.split("eg that fits is ").nth(1)?.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
-            number.parse::<f64>().ok().filter(|v| *v > 0.0)
-        });
+        let told = built.as_ref().err().and_then(leg_that_fits);
         let largest = match size {
             FilletSize::Legs([z1, z2]) => z1.max(z2),
             FilletSize::Throat(a) => a * std::f64::consts::SQRT_2,
@@ -5356,12 +5352,14 @@ fn fillet_side(
 /// welds of more joints turn up with a sliver among them.
 const MOST_JOINTS_ALONE: usize = 8;
 
-/// The largest leg that fits, where `e` is the kernel's refusal of a fillet as too large and names
-/// it ("the largest Leg that fits is 0.9999999405964032").
+/// The largest leg that fits, where `e` is the kernel's refusal of a fillet as too large and
+/// states it ([`KernelError::bead_fit`]).
 fn leg_that_fits(e: &crate::weld_fillet::FilletRefusal) -> Option<f64> {
-    let crate::weld_fillet::FilletRefusal::Kernel(KernelError::TooLarge(why)) = e else { return None };
-    let number: String = why.split("eg that fits is ").nth(1)?.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
-    number.parse::<f64>().ok().filter(|v| *v > 0.0)
+    let crate::weld_fillet::FilletRefusal::Kernel(e) = e else { return None };
+    match e.bead_fit() {
+        Some(BeadFit::Leg(fits)) => Some(fits).filter(|v| *v > 0.0),
+        _ => None,
+    }
 }
 
 /// The equal legs of a fillet of `size` along `joint` between the two parts `pair`, for the gap

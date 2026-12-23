@@ -870,6 +870,47 @@ fn intersect_cuts_a_body_with_the_sketch_plane() {
     assert_eq!(si["profiles"].as_array().unwrap().len(), 1);
 }
 
+/// Four vertical R5 rounds leave four straight sides and four quarter circles at z = 5.
+/// Resolving all record faces together exercises the batched multi-face Intersect path.
+#[test]
+fn intersect_multiple_faces_of_a_filleted_box_keeps_the_exact_rounds() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length":40,"width":30,"height":10}));
+    run(&mut s, "solid.fillet", json!({"edges":[[0,0,5],[40,0,5],[40,30,5],[0,30,5]],"radius":5}));
+    let state = s.model.state();
+    let body = &state.bodies[0];
+    let indices: Vec<_> = (0..body.body.face_count()).collect();
+    let plane = solidcraft_values::Plane { origin: solidcraft_values::Vec3::new(0., 0., 5.), ..solidcraft_values::Plane::XY };
+    let resolved = solidcraft_doc::project::resolve_face_indices(
+        &state,
+        &plane,
+        solidcraft_sketch::LinkKind::Intersect,
+        &body.name,
+        &indices,
+        &Default::default(),
+        None,
+        false,
+    )
+    .unwrap();
+    assert_eq!(resolved.section_mesh_faces, 0);
+    assert_eq!(resolved.geom.len(), 8, "{:?}", resolved.geom);
+    let mut rounds = 0;
+    for piece in resolved.geom {
+        match piece {
+            solidcraft_sketch::LinkGeom::Line(..) => {}
+            solidcraft_sketch::LinkGeom::Arc { c, a, b } => {
+                rounds += 1;
+                assert!((a.dist(c) - 5.).abs() < 1e-8);
+                assert!((b.dist(c) - 5.).abs() < 1e-8);
+                assert!([5., 35.].iter().any(|x| (c.x - x).abs() < 1e-8));
+                assert!([5., 25.].iter().any(|y| (c.y - y).abs() < 1e-8));
+            }
+            other => panic!("unexpected section {other:?}"),
+        }
+    }
+    assert_eq!(rounds, 4);
+}
+
 /// #29763: Sketch Intersect of a whole turned body through its axis must place the lines on the
 /// exact cylindrical and planar faces rather than display-mesh chords, even when the plane falls
 /// between mesh meridians, and still fall back to the mesh for faces without an exact axial
@@ -4358,6 +4399,37 @@ fn intersect_through_a_face_with_no_closed_form_cuts_the_other_faces_exactly() {
     assert!(!ends.iter().any(|e| sagged(e[1]) || sagged(e[3])), "a rim or bore end from the mesh: {ends:?}");
 }
 
+/// Points along a control-point spline without weights, both ends and five in every knot span,
+/// by de Boor's algorithm.
+fn control_spline_points(curve: &Value) -> Vec<[f64; 2]> {
+    let numbers = |v: &Value| v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect::<Vec<_>>();
+    assert!(curve["weights"].as_array().is_none_or(|w| w.iter().all(|w| w.as_f64() == Some(1.0))), "{curve:?}");
+    let degree = curve["degree"].as_u64().unwrap() as usize;
+    let knots = numbers(&curve["knots"]);
+    let control: Vec<Vec<f64>> = curve["points_at"].as_array().unwrap().iter().map(numbers).collect();
+    assert_eq!(knots.len(), control.len() + degree + 1, "{curve:?}");
+    let mut out = Vec::new();
+    for span in degree..control.len() {
+        let (a, b) = (knots[span], knots[span + 1]);
+        if a == b {
+            continue;
+        }
+        for k in 0..=5 {
+            let t = a + (b - a) * f64::from(k) / 5.0;
+            let mut d: Vec<[f64; 2]> = control[span - degree..=span].iter().map(|p| [p[0], p[1]]).collect();
+            for r in 1..=degree {
+                for j in (r..=degree).rev() {
+                    let (lo, hi) = (knots[j + span - degree], knots[j + 1 + span - r]);
+                    let s = (t - lo) / (hi - lo);
+                    d[j] = [0, 1].map(|i| (1.0 - s) * d[j - 1][i] + s * d[j][i]);
+                }
+            }
+            out.push(d[degree]);
+        }
+    }
+    out
+}
+
 /// Where Intersect's cut is already exact it stays as it is: a box's outline (through it and on
 /// its bottom face), a cylinder's and a sphere's circle, a tilted cylinder's 21 segments.
 #[test]
@@ -4374,23 +4446,51 @@ fn intersect_keeps_its_exact_cuts() {
         let c = intersect_curves(&steps, plane).unwrap();
         assert!(c.len() == 1 && c[0]["type"] == "circle" && (c[0]["radius"].as_f64().unwrap() - radius).abs() < 1e-4, "{c:?}");
     }
-    // The tilted cylinder's cut is an ellipse the section leaves as the mesh's segments, as many
-    // as the tessellation crosses (21 on truck's mesh, 20 on the old kernel's): each end on the cylinder
-    // within the section's own reach of the surface, the display tolerance (a thousandth of the
-    // mesh's size, doc::project::fit_segments), which the old pin of one end to 1e-4 assumed of
-    // one mesh.
+    // For axis (1,0,1)/√2, squared distance to the axis on z = 10 is
+    // (x - 10)²/2 + y² = 25: an ellipse centred at (10,0), semiaxes 5√2 and 5.
+    // Cut from the surface, it comes back as one curve or a few, with no line pieces from a mesh.
     let tilted = [("solid.cylinder", json!({"base": [0, 0, 0], "radius": 5, "height": 40, "axis": [1, 0, 1]}))];
     let curves = intersect_curves(&tilted, json!({"plane": "XY", "offset": 10})).unwrap();
-    let ends = line_ends(&curves);
-    assert!(ends.len() == curves.len() && ends.len() >= 16, "{curves:?}");
-    let axis = solidcraft_values::Vec3::new(1.0, 0.0, 1.0).normalized().unwrap();
-    // The cylinder's box: its axis 40 along (1, 0, 1)/√2 and its ends' discs of radius 5 span
-    // (40 + 2·5)/√2 in x and z and 10 in y.
-    let span = 50.0 * std::f64::consts::FRAC_1_SQRT_2;
-    let reach = 1e-3 * (2.0 * span * span + 100.0).sqrt();
-    for e in &ends {
-        for p in [solidcraft_values::Vec3::new(e[0], e[1], 10.0), solidcraft_values::Vec3::new(e[2], e[3], 10.0)] {
-            assert!(((p - axis * p.dot(axis)).len() - 5.0).abs() < reach, "{p:?}");
+    assert!(!curves.is_empty(), "{curves:?}");
+    assert!(curves.iter().all(|c| matches!(c["type"].as_str(), Some("spline" | "ellipse" | "conic"))), "{curves:?}");
+    // r = 5 and a = pi/4: semi-axes r and r/cos(a) = 5 and 5 sqrt(2).
+    let on_ellipse = |point: &Value| {
+        let point = point.as_array().unwrap();
+        let (x, y) = (point[0].as_f64().unwrap(), point[1].as_f64().unwrap());
+        assert!(((x - 10.0) * (x - 10.0) / 2.0 + y * y - 25.0).abs() < 1e-3, "off the ellipse: {point:?}");
+    };
+    for curve in &curves {
+        match curve["type"].as_str().unwrap() {
+            "ellipse" => {
+                let center = curve["center_at"].as_array().unwrap();
+                assert!((center[0].as_f64().unwrap() - 10.0).abs() < 1e-4);
+                assert!(center[1].as_f64().unwrap().abs() < 1e-4);
+                assert!((curve["minor_radius"].as_f64().unwrap() - 5.0).abs() < 1e-4);
+                let major = curve["major_at"].as_array().unwrap();
+                let dx = major[0].as_f64().unwrap() - 10.0;
+                let dy = major[1].as_f64().unwrap();
+                assert!((dx.det_hypot(dy) - 5.0 * 2f64.sqrt()).abs() < 1e-4);
+                on_ellipse(&curve["major_at"]);
+            }
+            "spline" => {
+                let points = curve["points_at"].as_array().unwrap();
+                assert!(!points.is_empty(), "{curve:?}");
+                if curve["control"] == true {
+                    // Control points stand off the curve: the curve itself is on the ellipse.
+                    for point in control_spline_points(curve) {
+                        on_ellipse(&json!(point));
+                    }
+                } else {
+                    for point in points {
+                        on_ellipse(point);
+                    }
+                }
+            }
+            "conic" => {
+                on_ellipse(&curve["start_at"]);
+                on_ellipse(&curve["end_at"]);
+            }
+            kind => panic!("unexpected section type {kind}"),
         }
     }
 }
@@ -8434,16 +8534,11 @@ fn intersect_freeform_hull_by_face_and_body_reaches_its_source_profiles() {
 }
 
 /// Each feature of `model` fails as `s.model`, evaluated fresh, has it fail: the same error, the
-/// same cause (decision 100's `inputs_lost`) and the same lost projections.
+/// same cause (decision 100's [`solidcraft_doc::FailureCause`]) and the same lost projections.
 fn fails_as_evaluated(s: &Session, model: &solidcraft_doc::Model, what: &str) {
     for f in &s.doc.features {
         let (want, got) = (s.model.result(f.id).unwrap(), model.result(f.id).unwrap());
-        assert_eq!(
-            (&got.error, got.inputs_lost, &got.lost_projections),
-            (&want.error, want.inputs_lost, &want.lost_projections),
-            "{what}: {}",
-            f.name
-        );
+        assert_eq!((&got.error, got.cause, &got.lost_projections), (&want.error, want.cause, &want.lost_projections), "{what}: {}", f.name);
     }
 }
 
@@ -8451,14 +8546,12 @@ fn fails_as_evaluated(s: &Session, model: &solidcraft_doc::Model, what: &str) {
 /// bit missing or malformed), taken every way that may evaluate (the D100 review of ba61efda07):
 /// the failures from there on are evaluated again, so each says what a fresh evaluation says,
 /// lost projections included; saved again, each keeps its cause and its projections, and opening
-/// that evaluates nothing. Never taken whole ([`solidcraft_doc::Model::adopt_whole`]).
+/// that evaluates nothing. Never taken whole ([`solidcraft_doc::Model::adopt_whole`]). Another
+/// build's model, which a window rebuilds beside itself, is taken as saved instead (round 40):
+/// [`taken_from_another_build`].
 fn taken_every_way(s: &Session, old: &solidcraft_doc::SavedModel, what: &str) {
     assert!(solidcraft_doc::Model::adopt_whole(&s.doc, old).is_err(), "{what}: never taken whole");
-    let taken = [
-        ("adopt", solidcraft_doc::Model::adopt(&s.doc, old)),
-        ("adopt_final_only", solidcraft_doc::Model::adopt_final_only(&s.doc, old)),
-        ("adopt_from_another_build", solidcraft_doc::Model::adopt_from_another_build(&s.doc, old)),
-    ];
+    let taken = [("adopt", solidcraft_doc::Model::adopt(&s.doc, old)), ("adopt_final_only", solidcraft_doc::Model::adopt_final_only(&s.doc, old))];
     for (how, model) in taken {
         let what = format!("{what}, {how}");
         let model = model.unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -8468,7 +8561,12 @@ fn taken_every_way(s: &Session, old: &solidcraft_doc::SavedModel, what: &str) {
         for (f, r) in s.doc.features.iter().zip(again.records["features"].as_array().unwrap()) {
             let want = s.model.result(f.id).unwrap();
             if want.error.is_some() {
-                assert_eq!(r["inputs_lost"], json!(want.inputs_lost), "{what}: {} saved with its cause", f.name);
+                assert_eq!(
+                    r["inputs_lost"],
+                    json!(want.cause == solidcraft_doc::FailureCause::InputsLost),
+                    "{what}: {} saved with its cause",
+                    f.name
+                );
                 assert_eq!(r.get("lost_projections").is_some(), want.lost_projections.is_some(), "{what}: {}", f.name);
             }
         }
@@ -8476,11 +8574,52 @@ fn taken_every_way(s: &Session, old: &solidcraft_doc::SavedModel, what: &str) {
         assert_eq!(reopened.last_recomputed, 0, "{what}: reopened, nothing is evaluated");
         fails_as_evaluated(s, &reopened, &format!("{what}, reopened"));
     }
-    let opened = Session::opened_from_another_build((*s.doc).clone(), old, s.model.validation())
-        .unwrap_or_else(|_| panic!("{what}: another build's model is taken"));
-    fails_as_evaluated(s, &opened.model, &format!("{what}, opened from another build"));
     let opened = Session::opened((*s.doc).clone(), Some(old));
     fails_as_evaluated(s, &opened.model, &format!("{what}, opened"));
+    taken_from_another_build(s, old, what);
+}
+
+/// `old` taken as another build's model (round 40): nothing evaluated, each failure as saved,
+/// its words and lost projections, its cause not known where the record leaves it out and as
+/// saved where it holds it; saved again, the unknown cause is still left out and the projections
+/// kept. Once anything is evaluated, each says what a fresh evaluation says.
+fn taken_from_another_build(s: &Session, old: &solidcraft_doc::SavedModel, what: &str) {
+    let opened = Session::opened_from_another_build((*s.doc).clone(), old, s.model.validation())
+        .unwrap_or_else(|_| panic!("{what}: another build's model is taken"));
+    let adopted = solidcraft_doc::Model::adopt_from_another_build(&s.doc, old).unwrap_or_else(|e| panic!("{what}: {e}"));
+    for (how, model) in [("opened from another build", &opened.model), ("adopt_from_another_build", &adopted)] {
+        let what = format!("{what}, {how}");
+        assert_eq!(model.last_recomputed, 0, "{what}: nothing evaluated");
+        let again = model.saved(&s.doc).expect("saved again");
+        for (i, f) in s.doc.features.iter().enumerate() {
+            let (want, got) = (s.model.result(f.id).unwrap(), model.result(f.id).unwrap());
+            let record = &old.records["features"][i];
+            let cause = match record.get("inputs_lost").and_then(Value::as_bool) {
+                _ if want.error.is_none() => want.cause,
+                None => solidcraft_doc::FailureCause::Unknown,
+                Some(_) => want.cause,
+            };
+            assert_eq!((&got.error, got.cause, &got.lost_projections), (&want.error, cause, &want.lost_projections), "{what}: {}", f.name);
+            if want.error.is_some() {
+                assert_eq!(
+                    again.records["features"][i].get("inputs_lost"),
+                    record.get("inputs_lost").filter(|b| b.is_boolean()),
+                    "{what}: {}",
+                    f.name
+                );
+                assert_eq!(again.records["features"][i].get("lost_projections").is_some(), want.lost_projections.is_some(), "{what}: {}", f.name);
+            }
+        }
+        // Anything evaluated (here the last feature, as an edit of it would) evaluates the
+        // failures whose cause is not known too.
+        let mut evaluated = model.clone();
+        if let Some(last) = evaluated.results.last_mut() {
+            last.stale = true;
+        }
+        evaluated.evaluate(&s.doc);
+        assert!(evaluated.last_recomputed > 0, "{what}: evaluated");
+        fails_as_evaluated(s, &evaluated, &format!("{what}, evaluated"));
+    }
 }
 
 /// `saved` with the `inputs_lost` bit of the feature record at `at` removed (`None`) or set to
@@ -8506,7 +8645,7 @@ fn a_sketch_that_lost_a_projection_saved_without_its_cause_is_evaluated_again() 
     let (mut s, outline, front, _) = part_with_outline();
     redraw_front(&mut s, outline, &front);
     let failed = s.model.result(outline).unwrap();
-    assert!(failed.lost_projections.is_some() && failed.inputs_lost, "{:?}", failed.error);
+    assert!(failed.lost_projections.is_some() && failed.cause == solidcraft_doc::FailureCause::InputsLost, "{:?}", failed.error);
     let saved = s.model.saved(&s.doc).expect("saved");
     let at = s.doc.feature_index(outline).unwrap();
     assert!(saved.records["features"][at].get("lost_projections").is_some(), "saved with its lost projection");
@@ -8540,9 +8679,9 @@ fn a_lost_projection_after_a_failure_saved_without_its_cause_is_evaluated_again(
     run(&mut s, "parameters.change", json!({"name":"h","expression":"0 mm"}));
     redraw_front(&mut s, outline, &front);
     let first = s.model.result(extra).unwrap();
-    assert!(first.error.is_some() && !first.inputs_lost, "Extra fails in its own build: {:?}", first.error);
+    assert!(first.error.is_some() && first.cause == solidcraft_doc::FailureCause::OwnBuild, "Extra fails in its own build: {:?}", first.error);
     let failed = s.model.result(outline).unwrap();
-    assert!(failed.lost_projections.is_some() && failed.inputs_lost, "{:?}", failed.error);
+    assert!(failed.lost_projections.is_some() && failed.cause == solidcraft_doc::FailureCause::InputsLost, "{:?}", failed.error);
     let saved = s.model.saved(&s.doc).expect("saved");
     let at = s.doc.feature_index(extra).unwrap();
     let outline_at = s.doc.feature_index(outline).unwrap();
@@ -8550,4 +8689,56 @@ fn a_lost_projection_after_a_failure_saved_without_its_cause_is_evaluated_again(
     assert_eq!(old.records["features"][outline_at]["inputs_lost"], json!(true), "Outline keeps its explicit cause");
     assert!(old.records["features"][outline_at].get("lost_projections").is_some());
     taken_every_way(&s, &old, "Extra's cause missing");
+}
+
+/// The review of a5a52031d3 (t2, 1222qE), test 2: Outline (a sketch that lost a projection) and
+/// Peg (which fails for it) kept as failures without their causes, with that build's words; the
+/// state of Spare1, a later feature that built, left out by a thinned file, the final state
+/// (Spare2's) kept. A window fills in Spare1's state; Outline and Peg stay as saved (words, cause
+/// not known, Outline's lost projection), a save leaves their causes out, and the rebuild beside
+/// the window ends with the same bodies and this build's answer.
+#[test]
+fn a_kept_failed_sketch_and_its_dependent_before_a_state_left_out_stay_as_saved_in_a_window() {
+    let (mut s, outline, front, _) = part_with_outline();
+    redraw_front(&mut s, outline, &front);
+    for (name, y) in [("Spare1", 100), ("Spare2", 200)] {
+        run(&mut s, "solid.box", json!({"body_name": name, "length": 5, "width": 5, "height": 5, "center": [0, y, 0], "operation": "new"}));
+    }
+    let peg = s.doc.find_feature("Peg").unwrap().id;
+    assert!(s.model.result(outline).unwrap().lost_projections.is_some());
+    assert!(s.model.result(peg).unwrap().error.is_some());
+    let saved = s.model.saved(&s.doc).expect("saved");
+    let mut old = solidcraft_doc::SavedModel { records: saved.records.clone(), bodies: saved.bodies.clone() };
+    // Spare1's box, the feature before the last.
+    let spare1 = s.doc.features.len() - 2;
+    let words = [(outline, "Outline: failed in the build that saved it"), (peg, "Peg: failed in the build that saved it")];
+    {
+        let records = old.records["features"].as_array_mut().unwrap();
+        assert!(records[spare1].as_object_mut().unwrap().remove("state").is_some());
+        assert!(records.last().unwrap().get("state").is_some(), "the final state kept");
+        for (id, w) in words {
+            let record = records[s.doc.feature_index(id).unwrap()].as_object_mut().unwrap();
+            assert!(record.remove("inputs_lost").is_some());
+            record.insert("error".into(), json!(w));
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = crate::cmd::open_kept_tests::with_stale_model(dir.path(), "thinned.sc", &s.doc, &old);
+    let mut opened = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
+    run(&mut opened, "doc.open", json!({"path": path}));
+    assert!(opened.rechecking());
+    for (id, w) in words {
+        let r = opened.model.result(id).unwrap();
+        assert_eq!((r.error.as_deref(), r.cause), (Some(w), solidcraft_doc::FailureCause::Unknown), "{}: as saved", r.name);
+    }
+    assert_eq!(opened.model.result(outline).unwrap().lost_projections, s.model.result(outline).unwrap().lost_projections);
+    let again = opened.model.saved(&opened.doc).expect("saved again");
+    for (id, _) in words {
+        let record = &again.records["features"][s.doc.feature_index(id).unwrap()];
+        assert!(record.get("inputs_lost").is_none(), "{record}");
+    }
+    assert!(again.records["features"][s.doc.feature_index(outline).unwrap()].get("lost_projections").is_some());
+    let said = opened.settle_recheck(true);
+    assert!(said.is_empty(), "the same bodies: {said:?}");
+    fails_as_evaluated(&s, &opened.model, "settled");
 }

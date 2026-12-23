@@ -5373,7 +5373,7 @@ fn a_pick_on_the_round_of_a_fillet_the_kernel_refused_names_that_fillet() {
     assert!(refused.error.is_some(), "rounds of 100 on a 4 x 10 bar are refused");
     let code = refused.error_code.as_ref().expect("the kernel's refusal has its code");
     assert_eq!((code.operation.as_str(), code.class.as_str()), ("blend_too_large", "refusal"), "{code:?}");
-    assert!(!refused.inputs_lost, "a kernel refusal is no input lost: {:?}", refused.error);
+    assert_eq!(refused.cause, solidcraft_doc::FailureCause::OwnBuild, "a kernel refusal is no input lost: {:?}", refused.error);
     let error = s.model.result(second).unwrap().error.clone().unwrap();
     assert_eq!(error, solidcraft_doc::maker_failed_message("Fillet2", &reference, "Fillet1"));
     assert_eq!(s.doc.feature(second).unwrap().edge_names[0], reference);
@@ -5409,7 +5409,7 @@ fn a_pick_on_a_face_of_a_feature_whose_sketch_was_deleted_asks_to_reselect() {
     run(&mut s, "sketch.delete", json!({"entities": ["l1", "l2", "l3", "l4"]}));
     run(&mut s, "sketch.finish", json!({}));
     assert!(s.model.result(lugs).unwrap().error.is_some(), "Lugs has no profile now");
-    assert!(s.model.result(lugs).unwrap().inputs_lost, "{:?}", s.model.result(lugs).unwrap().error);
+    assert_eq!(s.model.result(lugs).unwrap().cause, solidcraft_doc::FailureCause::InputsLost, "{:?}", s.model.result(lugs).unwrap().error);
     let error = s.model.result(round).unwrap().error.clone().unwrap();
     assert_eq!(solidcraft_doc::reselect_parts(&error), Some(("Round", reference.as_str())), "{error}");
     assert_eq!(solidcraft_doc::maker_failed_parts(&error), None, "{error}");
@@ -5454,7 +5454,7 @@ fn lug_chain() -> (Session, [u64; 3], [String; 2]) {
 fn chain_says(s: &Session, model: &solidcraft_doc::Model, ids: [u64; 3], picks: &[String; 2], own_build: bool) {
     let a = model.result(ids[0]).unwrap();
     assert!(a.error.is_some(), "A fails");
-    assert_eq!(a.inputs_lost, !own_build, "{:?}", a.error);
+    assert_eq!(a.cause, if own_build { solidcraft_doc::FailureCause::OwnBuild } else { solidcraft_doc::FailureCause::InputsLost }, "{:?}", a.error);
     for (k, name) in ["Round", "Round2"].into_iter().enumerate() {
         let r = model.result(ids[k + 1]).unwrap();
         let error = r.error.clone().unwrap_or_else(|| panic!("{name} fails"));
@@ -5462,12 +5462,12 @@ fn chain_says(s: &Session, model: &solidcraft_doc::Model, ids: [u64; 3], picks: 
             // A failed in its own build: B names A, and so does C, whose edge is on a face of A
             // as well as one of B (see [`lug_chain`]).
             assert_eq!(solidcraft_doc::maker_failed_parts(&error), Some((name, picks[k].as_str(), "Lugs")), "{error}");
-            assert!(!r.inputs_lost, "{name}: named, so failed in its build for the picks on its faces");
+            assert_eq!(r.cause, solidcraft_doc::FailureCause::OwnBuild, "{name}: named, so failed in its build for the picks on its faces");
         } else {
             // A lost its inputs: main's "reselect it" all the way down.
             assert_eq!(solidcraft_doc::reselect_parts(&error), Some((name, picks[k].as_str())), "{error}");
             assert_eq!(solidcraft_doc::maker_failed_parts(&error), None, "{error}");
-            assert!(r.inputs_lost, "{name}: {error}");
+            assert_eq!(r.cause, solidcraft_doc::FailureCause::InputsLost, "{name}: {error}");
         }
         // The pick is kept as it was, and the editor lists it to drop on request (#26245), as on
         // main: only the words differ between the two causes.
@@ -5510,7 +5510,9 @@ fn chain_three_ways(s: &mut Session, ids: [u64; 3], picks: &[String; 2], own_bui
 /// take it (the D100 review of 7427c768eb): never through [`solidcraft_doc::SavedModel::up_to_first_changed`].
 /// With the bit, each failure is taken as saved and nothing is evaluated. Without it (a build
 /// before decision 100: no failure has it) or with it malformed, the failures are evaluated again
-/// rather than read as not lost, and stay right after an edit, a save and opening that again.
+/// rather than read as not lost, and stay right after an edit, a save and opening that again;
+/// except that another build's model, which a window rebuilds beside itself, takes them as saved
+/// with their cause not known (round 40), until an edit evaluates them.
 fn chain_taken_whole(s: &Session, saved: &solidcraft_doc::SavedModel, ids: [u64; 3], picks: &[String; 2], own_build: bool) {
     let taken = solidcraft_doc::Model::adopt(&s.doc, saved).expect("taken");
     chain_says(s, &taken, ids, picks, own_build);
@@ -5545,9 +5547,37 @@ fn chain_taken_whole(s: &Session, saved: &solidcraft_doc::SavedModel, ids: [u64;
             Session::opened(doc.clone(), Some(&old)),
             Session::opened_from_another_build(doc, &old, validation).unwrap_or_else(|_| panic!("another build's model is taken ({bit:?})")),
         ];
-        for mut o in opened {
-            chain_says(&o, &o.model, ids, picks, own_build);
+        for (k, mut o) in opened.into_iter().enumerate() {
+            if k == 0 {
+                chain_says(&o, &o.model, ids, picks, own_build);
+            } else {
+                // Another build's: the saved words and picks, nothing evaluated, the causes not known.
+                assert_eq!(o.model.last_recomputed, 0, "{bit:?}");
+                for id in ids {
+                    let (got, want) = (o.model.result(id).unwrap(), taken.result(id).unwrap());
+                    assert_eq!((&got.error, got.cause), (&want.error, solidcraft_doc::FailureCause::Unknown), "{bit:?}");
+                    assert_eq!(o.doc.feature(id).unwrap().edge_names, s.doc.feature(id).unwrap().edge_names);
+                }
+                let pending = o.model.saved(&o.doc).expect("saved while not known");
+                for &i in &failures {
+                    assert!(pending.records["features"][i].get("inputs_lost").is_none(), "left out ({bit:?})");
+                }
+            }
+            // An edit that evaluates nothing leaves a cause not known as it is.
             run(&mut o, "parameters.add", json!({"name": "spare", "expression": "5 mm"}));
+            if k == 1 {
+                assert_eq!(o.model.last_recomputed, 0);
+                assert_eq!(o.model.result(ids[0]).unwrap().cause, solidcraft_doc::FailureCause::Unknown);
+            }
+            // An edit of Round2 (its radius) evaluates the chain on the edited design, A again
+            // with it: Round2 says what this build finds of A, and fails, so the edit is refused
+            // and the design is left as it was, its failures as this build evaluated them.
+            let before = (*o.doc).clone();
+            let said = o.execute("timeline.edit", &json!({"feature": "Round2", "set": {"radius": 0.4}})).unwrap_err().to_string();
+            let named = solidcraft_doc::maker_failed_parts(&said).is_some_and(|(_, _, maker)| maker == "Lugs");
+            assert_eq!(named, own_build, "{said}");
+            assert!(said.contains("reselect it") != own_build, "{said}");
+            assert_eq!(*o.doc, before, "the edit is refused");
             chain_says(&o, &o.model, ids, picks, own_build);
             let again = o.model.saved(&o.doc).expect("saved again");
             for &i in &failures {

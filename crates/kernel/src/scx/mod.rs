@@ -16,6 +16,7 @@ pub(crate) mod findings;
 pub(crate) mod gaps;
 pub mod handover;
 pub(crate) mod history;
+pub(crate) mod many_faces;
 pub(crate) mod ops;
 pub(crate) mod picks;
 pub(crate) mod pipe;
