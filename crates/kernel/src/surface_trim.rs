@@ -106,7 +106,7 @@ fn sheet_trim(body: &Body, sheet: &Body, keep: TrimKeep) -> Result<std::result::
 }
 
 /// A trim's refusal in the user's words; anything else as scx's failure.
-fn trim_error(stage: &str, e: &BooleanError) -> KernelError {
+pub(crate) fn trim_error(stage: &str, e: &BooleanError) -> KernelError {
     match e {
         BooleanError::Refused(BooleanRefusal::Trim(TrimRefusal::DoesNotCut)) => KernelError::Invalid("the tool does not cut the surface".into()),
         BooleanError::Refused(BooleanRefusal::Trim(TrimRefusal::OnlyTouches)) => {
@@ -572,9 +572,19 @@ pub fn trim_dropped_keep(body: &Body, plane: &Plane, curves: &[Vec<Seg2>], keep:
         .iter()
         .map(|chain| chain.iter().map(|s| crate::splitface::seg_piece(plane, s).map(|p| Cut::over(p.curve, p.span))).collect::<Result<Vec<_>>>())
         .collect::<Result<_>>()?;
-    let points: Vec<Point3> = keep.points().iter().map(|p| xp(*p)).collect();
+    trim_dropped_curves(body, &chains, keep.points(), dropped_refusal)
+}
+
+/// `body` cut along `chains` of 3D curves (each a list of curves that together bound something)
+/// dropped square onto its faces, keeping the regions of the faces nearest `points`
+/// (`scx_boolean::trim_by_dropped_curves`): the core of [`trim_dropped_keep`], and how Match
+/// carries a face's holes and side trims onto the surface it rebuilds. A refusal of the cut is
+/// worded by `refusal`. The cut lines are an authored boundary, which later rebuilds keep. Each
+/// kept face is the face it is a piece of (history over `[body]`).
+pub(crate) fn trim_dropped_curves(body: &Body, chains: &[Vec<Cut>], points: &[Vec3], refusal: fn(BooleanError) -> KernelError) -> Result<Body> {
+    let points: Vec<Point3> = points.iter().map(|p| xp(*p)).collect();
     let target = body.scx()?;
-    let done = with_cx(|cx| scx_boolean::trim_by_dropped_curves(target, &chains, &points, cx)).map_err(dropped_refusal)?;
+    let done = with_cx(|cx| scx_boolean::trim_by_dropped_curves(target, chains, &points, cx)).map_err(refusal)?;
     held(body, done)
 }
 
