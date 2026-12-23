@@ -6446,14 +6446,19 @@ fn a_torus_face_round_most_of_its_tube_is_formed_within_one_turn_of_it() {
 }
 
 /// A body's physical material goes out as a STEP material property and comes back on the body it
-/// was written for (#25169), each of two bodies with its own; a body with no material writes the
-/// very bytes it wrote before materials were written, and comes back with none.
+/// was written for (#25169), each of two bodies with its own; a body with no material writes no
+/// material property and no unit of mass, and comes back with none.
+///
+/// Test change (APP-37): this wanted no PROPERTY_DEFINITION at all without a material. scx's STEP
+/// writer always states each part's volume, area and centroid as geometric validation properties,
+/// which are PROPERTY_DEFINITIONs too and say nothing of a material. A material is stated by the
+/// ones named `material property`, its density in a MASS_UNIT: neither may be there.
 #[test]
 fn a_bodys_material_goes_out_and_comes_back() {
     let block = box_solid(Vec3::ZERO, Vec3::new(10.0, 20.0, 30.0)).unwrap();
     let pin = cylinder(Vec3::new(40.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 1.0), 2.0, 8.0).unwrap();
     let plain = step_export(&[&block, &pin], "materials").unwrap();
-    assert!(!plain.contains("PROPERTY_DEFINITION") && !plain.contains("MASS_UNIT"), "{plain}");
+    assert!(!plain.to_ascii_lowercase().contains("material property") && !plain.contains("MASS_UNIT"), "{plain}");
     assert_eq!(step_import(&plain).unwrap().bodies.iter().map(|b| b.material.clone()).collect::<Vec<_>>(), vec![None, None]);
 
     let steel = crate::PhysicalMaterial { name: "Steel".into(), density: 7.85 };
