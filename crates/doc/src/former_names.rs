@@ -14,7 +14,8 @@
 //!   picked again. It is never guessed.
 //! - A name no numbering has is found by its faces and its point as a lookup finds it. Its number
 //!   says there were several like it, so the only one left is the one meant only if the point is on
-//!   it. Without a point, or with one elsewhere, the name is marked the same.
+//!   it and, for an edge, a lookup of the saved name takes it there: a piece of an edge that is
+//!   whole again is not widened to it. Without a point, or with one elsewhere, the name is marked the same.
 //! - When what a name is on cannot be read (a feature before it fails, its body is not there, a
 //!   distance cannot be measured) and nothing else decides, it is marked [`Marked::Waiting`] with
 //!   the numberings it may have: it finds nothing until then, and every time the design opens it
@@ -667,7 +668,15 @@ fn find_again(states: &States<'_>, r: &Follow<'_>) -> Now {
                     p.flatten().and_then(|p| locate_edge(b, r.name, p).ok()).map(|hit| hit.edge).into_iter().collect()
                 }
             };
-            like.extend(found.into_iter().filter_map(|i| Some((edges.name(i)?.to_string(), at(Entity::Edge(i))))));
+            // An edge that answers to the name less closely than a lookup takes (the whole edge of a
+            // face the name has a piece of) is not the one picked, though the point is on it: the
+            // name given to it here would find what the lookup of the saved one refuses.
+            let taken = std::cell::LazyCell::new(|| locate_edge(b, r.name, p.flatten()?).ok().map(|hit| hit.edge));
+            let on = |i: usize| match at(Entity::Edge(i)) {
+                Some(Witness::On) if *taken != Some(i) => Some(Witness::Off),
+                at => at,
+            };
+            like.extend(found.into_iter().filter_map(|i| Some((edges.name(i)?.to_string(), on(i)))));
         } else {
             let found = (0..faces.faces.len()).filter(|f| matches_read(&faces, *f, r.name, face.as_ref()).is_some());
             like.extend(found.filter_map(|f| Some((faces.faces.get(f)?.clone(), at(Entity::Face(f))))));
@@ -891,10 +900,13 @@ fn rewrite(v: &mut Value, drawings: &mut [Drawing], pass: Pass, warnings: &mut V
         return None;
     }
     // Deserialize directly: calling the public reader here would reenter upgrades.
-    let Ok(doc) = serde_json::from_value::<Document>(v.clone()) else {
+    let Ok(mut doc) = serde_json::from_value::<Document>(v.clone()) else {
         wait_all(v, drawings, pass, warnings);
         return None;
     };
+    // A container keeps its imports' files beside the design: without them no import builds here,
+    // and every name on one would wait for ever.
+    crate::render_resources::give_imports(&mut doc);
     let first_suppressed = doc.features.iter().position(|f| f.suppressed);
     let rolled_back = doc.marker;
     let end = doc.features.len();

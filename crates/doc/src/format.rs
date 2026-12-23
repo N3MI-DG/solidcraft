@@ -665,7 +665,8 @@ pub fn read(s: &str) -> Result<Document> {
     if !DESIGN.needs_upgrade(header.version, header.applied.as_deref())
         && header.version >= 10
         && !header.has_unit_word_params
-        && !crate::former_names::may_wait(s)
+        && !may_wait(s)
+        && !crate::render_resources::container_drawings_wait()
     {
         let drawings = match &parsed_drawings {
             None => Vec::new(),
@@ -696,6 +697,12 @@ pub fn read(s: &str) -> Result<Document> {
     }
     let (version, applied) = DESIGN.take_version(&mut v)?;
     decode(v, version, applied.as_deref(), raw_drawings)
+}
+
+/// Whether a design's or a drawing's text may hold a name an earlier opening left waiting, which
+/// reading the design looks for again.
+pub fn may_wait(text: &str) -> bool {
+    crate::former_names::may_wait(text)
 }
 
 /// Whether a design's text says a newer build saved it, read before anything else in it is.
@@ -913,11 +920,17 @@ pub(crate) fn decode(
     drawing_text: Option<&[&serde_json::value::RawValue]>,
 ) -> Result<Document> {
     // Each drawing is a record of its own family, read by its own rules, numbers and all.
-    let drawings = take_drawings(&mut v, drawing_text)?;
+    let mut drawings = take_drawings(&mut v, drawing_text)?;
+    // A container holds its drawings as parts of their own; they stay so, but their references
+    // are brought up to date in the same step.
+    let own = drawings.len();
+    drawings.extend(crate::render_resources::container_drawings().into_iter().map(std::sync::Arc::unwrap_or_clone));
     let legacy_wires = legacy_wire_spaces(&v, version);
     // What a step evaluated (rewriting numbered references) goes on to the design's first
     // evaluation, so opening it builds each feature once.
-    let (evaluated, drawings, pick_again) = crate::UpgradeEvaluation::upgrading_drawings(drawings, || upgrade(&mut v, version, applied))?;
+    let (evaluated, mut drawings, pick_again) = crate::UpgradeEvaluation::upgrading_drawings(drawings, || upgrade(&mut v, version, applied))?;
+    let in_container = drawings.split_off(own.min(drawings.len()));
+    crate::render_resources::leave_container_drawings(in_container.into_iter().map(std::sync::Arc::new).collect());
     let unit_words = solidcraft_format::take_names(&mut v, UNIT_WORD_PARAMS, "design")?.unwrap_or_default();
     let recovered = solidcraft_format::take_names(&mut v, "recovered_unit_word_params", "design")?.unwrap_or_default();
     validate_design_value(&v)?;

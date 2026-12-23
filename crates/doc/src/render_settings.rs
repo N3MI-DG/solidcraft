@@ -471,7 +471,7 @@ mod tests {
         let mut parts = crate::render_resources::ContainerParts::default();
         parts.hdr.insert(id, document.render.resources.required(&id).unwrap().bytes().to_vec());
         // Every decode in the read gets the part: a newer file is checked a section at a time first.
-        let (from_part, again) = crate::render_resources::with_container_parts(parts, || {
+        let ((from_part, again), _) = crate::render_resources::with_container_parts(parts, || {
             (Document::from_json(&saved.to_string()), Document::from_json(&saved.to_string()))
         });
         assert_eq!((document.clone(), document.clone()), (from_part.unwrap(), again.unwrap()));

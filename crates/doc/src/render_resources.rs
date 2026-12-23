@@ -29,16 +29,56 @@ pub struct ContainerParts {
     /// When set, point cloud complexes are validated after the container hydrates `points_blob`
     /// and `complex_blob` instead of against the empty inline `points` placeholder.
     pub defer_point_cloud_complex: bool,
+    /// What its imports are read from, by the import's place in the timeline: an import's record
+    /// in the design is empty until the design is read, and a format step that evaluates the
+    /// design ([`crate::former_names`]) needs its bodies before.
+    pub imports: BTreeMap<usize, ImportPart>,
+    /// Its drawings, each a part of its own: a format step that brings the design's references up
+    /// to date brings theirs too.
+    pub drawings: Vec<std::sync::Arc<crate::drawing::Drawing>>,
+    /// Whether a drawing may hold a name to look for again ([`crate::format::may_wait`]).
+    pub drawings_wait: bool,
+}
+
+/// What a container holds of one import, as a part of its own.
+#[derive(Clone)]
+pub enum ImportPart {
+    Step { step: std::sync::Arc<str>, records: Option<crate::SharedRecords> },
+    Meshes(Vec<crate::MeshData>),
+}
+
+/// Gives the imports of `doc`, made of a record of the container's design being read, what the
+/// container holds of them. An import that has its own keeps it.
+pub(crate) fn give_imports(doc: &mut crate::Document) {
+    CONTAINER_PARTS.with(|held| {
+        for (index, part) in &held.borrow().imports {
+            match (doc.features.get_mut(*index).map(|f| &mut f.kind), part) {
+                (Some(crate::FeatureKind::Import { step, records, .. }), ImportPart::Step { step: text, records: read }) if step.is_empty() => {
+                    *step = text.clone();
+                    if records.is_none() {
+                        records.clone_from(read);
+                    }
+                }
+                (Some(crate::FeatureKind::MeshImport { meshes, .. }), ImportPart::Meshes(read)) if meshes.iter().all(|m| m.positions.is_empty()) => {
+                    meshes.clone_from(read);
+                }
+                _ => {}
+            }
+        }
+    });
 }
 
 thread_local! {
     static CONTAINER_PARTS: std::cell::RefCell<ContainerParts> = std::cell::RefCell::default();
+    /// The container's drawings as the last reading of its design left them.
+    static DRAWINGS_LEFT: std::cell::RefCell<Option<Vec<std::sync::Arc<crate::drawing::Drawing>>>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Runs `read` (a container's design being read) with the files it holds as parts: a resource
 /// whose record has an empty `data` takes its bytes from here, as they are. Outside it, an empty
-/// `data` names no file and the resource is refused.
-pub fn with_container_parts<T>(parts: ContainerParts, read: impl FnOnce() -> T) -> T {
+/// `data` names no file and the resource is refused. Gives the container's drawings back too, with
+/// their references as the design's format steps leave them.
+pub fn with_container_parts<T>(parts: ContainerParts, read: impl FnOnce() -> T) -> (T, Vec<std::sync::Arc<crate::drawing::Drawing>>) {
     struct Clear;
     impl Drop for Clear {
         fn drop(&mut self) {
@@ -47,7 +87,26 @@ pub fn with_container_parts<T>(parts: ContainerParts, read: impl FnOnce() -> T) 
     }
     CONTAINER_PARTS.with(|held| *held.borrow_mut() = parts);
     let _clear = Clear;
-    read()
+    DRAWINGS_LEFT.with(|left| left.take());
+    let done = read();
+    let left = DRAWINGS_LEFT.with(|left| left.take());
+    (done, left.unwrap_or_else(|| CONTAINER_PARTS.with(|held| std::mem::take(&mut held.borrow_mut().drawings))))
+}
+
+/// Whether a drawing of the container being read may hold a name to look for again.
+pub(crate) fn container_drawings_wait() -> bool {
+    CONTAINER_PARTS.with(|held| held.borrow().drawings_wait)
+}
+
+/// The container's drawings as they came. The design may be read more than once (a newer build's,
+/// a section at a time), each time from these: one brought up to date must not be again.
+pub(crate) fn container_drawings() -> Vec<std::sync::Arc<crate::drawing::Drawing>> {
+    CONTAINER_PARTS.with(|held| held.borrow().drawings.clone())
+}
+
+/// Leaves the container's drawings as the format steps made them, for [`with_container_parts`].
+pub(crate) fn leave_container_drawings(drawings: Vec<std::sync::Arc<crate::drawing::Drawing>>) {
+    DRAWINGS_LEFT.with(|left| left.replace(Some(drawings)));
 }
 
 /// The bytes of the container's part for this HDR (`texture`: this texture). Every decode during

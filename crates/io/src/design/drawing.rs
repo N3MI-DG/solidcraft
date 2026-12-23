@@ -193,15 +193,25 @@ pub(super) struct KeptDrawing {
     pub note: String,
 }
 
+/// The drawings a design's container holds ([`read`]).
+pub(super) struct Drawings {
+    pub drawings: Vec<Arc<Drawing>>,
+    /// Those this build can't read, as they came.
+    pub kept: Vec<KeptDrawing>,
+    /// Whether one may hold a name to look for again as the design is read.
+    pub wait: bool,
+}
+
 /// Read the container's drawings, in their order. A drawing a newer build saved that this build
 /// can't read is kept as it came, with the parts it names (`KeptDrawing`), so the rest of the
 /// design opens and saving writes it back; one this build's own format says is damaged refuses
 /// the design, as damage does.
-pub(super) fn read<R: Read + Seek>(reader: &mut PackageReader<R>) -> Result<(Vec<Arc<Drawing>>, Vec<KeptDrawing>)> {
+pub(super) fn read<R: Read + Seek>(reader: &mut PackageReader<R>) -> Result<Drawings> {
     let names: Vec<String> = reader.part_names().into_iter().filter(|n| n.starts_with(FOLDER)).collect();
     drawing::check_count(names.len()).map_err(invalid)?;
     let mut drawings = Vec::with_capacity(names.len());
     let mut kept = Vec::new();
+    let mut wait = false;
     for name in names {
         let id = name.strip_prefix(FOLDER).and_then(|n| n.strip_suffix(".json")).and_then(ids::decode);
         let id = id.ok_or_else(|| invalid(format!("`{name}` is not a drawing's entry")))?;
@@ -219,9 +229,10 @@ pub(super) fn read<R: Read + Seek>(reader: &mut PackageReader<R>) -> Result<(Vec
         if d.id != id {
             return Err(invalid(format!("`{name}` holds the drawing {}", ids::encode(d.id))));
         }
+        wait |= std::str::from_utf8(&bytes).is_ok_and(solidcraft_doc::format::may_wait);
         drawings.push(d);
     }
-    Ok((drawing::in_design(drawings).map_err(invalid)?, kept))
+    Ok(Drawings { drawings: drawing::in_design(drawings).map_err(invalid)?, kept, wait })
 }
 
 #[derive(Default)]

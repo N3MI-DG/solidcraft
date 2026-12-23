@@ -459,6 +459,24 @@ fn the_one_edge_left_is_not_taken_for_one_cut_away() {
     assert_eq!(dimensioned(&open(&saved(&doc, By::Poles))), ["??F1:+y|F1:+z~2"]);
 }
 
+/// A name with a piece of a face that is whole now is not the whole edge's, though the point is on
+/// it: a lookup asks for it to be picked again, and so does opening the design.
+#[test]
+fn a_piece_of_an_edge_that_is_whole_again_is_not_widened_to_it() {
+    const PIECE: &str = "F1:+y#1|F1:+z";
+    let doc = design(vec![block(0.0, "40", "new_body")]);
+    let body = only_body(&doc);
+    let at = [20.0, 10.0, 10.0];
+    let finds = |name: &str| crate::name_lookup::locate_edge(&body, name, Vec3::new(at[0], at[1], at[2])).is_ok();
+    assert!(finds("F1:+y|F1:+z") && !finds(PIECE), "the lookup before");
+    let mut opened = open(&selecting(saved(&doc, By::Poles), &body.name, PIECE, at));
+    for turn in ["opened", "saved and opened again"] {
+        assert_eq!(selected(&opened), "??F1:+y#1|F1:+z", "{turn}");
+        assert!(!finds(selected(&opened)), "{turn}");
+        opened = open(&serde_json::from_str(&opened.to_json()).unwrap());
+    }
+}
+
 /// A point just as far from the one edge left as a pick reaches is not on it, for the lookup and
 /// for what follows the name alike: past its end, one representable step nearer is.
 #[test]
