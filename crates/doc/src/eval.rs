@@ -23359,6 +23359,11 @@ fn centered_extrude(
     named_extrude(plane, region, start, end, crate::lineage::ProfileRoles { sketch, region: Some(region), caps, cap_synonyms, thin })
 }
 
+/// The segments of `r` as its sweep's history numbers them: the outer loop's, then the holes'.
+fn segments_of(r: &Region2) -> impl Iterator<Item = &solidcraft_values::Seg2> {
+    std::iter::once(&r.outer).chain(&r.holes).flat_map(|l| &l.segs)
+}
+
 /// The region `r` of `ss` swept along `segs`. With `whole_curves` each run of spans of one spline
 /// or ellipse (and of lines in one straight line) is one wall, as Extrude's walls are (#11687): a
 /// profile with a fit spline through five points made four walls of it, each joint an edge. A
@@ -25485,7 +25490,10 @@ fn feature_tools_with_constructor(
                 let path_start = segs.first().map(kernel::PathSeg::start).unwrap_or(start);
                 let rails = rail_polylines(doc, st, rails, f.component, path_start)?;
                 let ctl = sweep_control(vals, orientation, twist, scale, rails, *rail_fit)?;
-                return regions.iter().map(|r| Ok(tool(r, swept_region(ss, r, &segs, &ctl, *whole_curves)?))).collect();
+                return regions
+                    .iter()
+                    .map(|r| Ok(tool(r, swept_region(ss, r, &segs, &ctl, *whole_curves)?).with_half_walls(&ctl, segments_of(r))))
+                    .collect();
             }
             // Each path curve in the sketch it is in, mapped into the feature's frame: the path
             // may join the curves of several sketches (#16168). The profile and the path are read
@@ -25515,9 +25523,12 @@ fn feature_tools_with_constructor(
             let ctl = sweep_control(vals, orientation, twist, scale, rails, *rail_fit)?;
             // A path through 3D sketch curves: its drawn splines exactly, the rest as points.
             if let Some(path) = points {
-                return regions.iter().map(|r| Ok(tool(r, kernel::sweep_point_path_with(&ss.plane, r, &path, &ctl)?))).collect();
+                return regions
+                    .iter()
+                    .map(|r| Ok(tool(r, kernel::sweep_point_path_with(&ss.plane, r, &path, &ctl)?).with_half_walls(&ctl, segments_of(r))))
+                    .collect();
             }
-            regions.iter().map(|r| Ok(tool(r, swept_region(ss, r, &segs, &ctl, *whole_curves)?))).collect()
+            regions.iter().map(|r| Ok(tool(r, swept_region(ss, r, &segs, &ctl, *whole_curves)?).with_half_walls(&ctl, segments_of(r)))).collect()
         }
         FeatureKind::Pipe { path_sketch, path, path_body, path_edges, diameter, wall, .. } => {
             let r = val(vals, diameter, Kind::Length)? / 2.0;

@@ -1251,3 +1251,38 @@ fn hole_touching_a_seam_twice_is_watertight() {
         assert!((got - volume).abs() <= area * chord * 1.5, "{name}: {got} vs {volume}");
     }
 }
+
+/// An S-shaped spline edge whose middle lies on its chord stays within the chord asked for
+/// (solidcore's #37225, #37274): y = 3h t(1 - t)(1 - 2t), zero at the middle and largest at
+/// t = 0.21 and 0.79.
+#[test]
+fn an_s_shaped_edge_stays_within_the_chord() {
+    let h = 0.043;
+    let row = |z: f64| [Vec3::new(0.0, 0.0, z), Vec3::new(1.3, h, z), Vec3::new(2.6, -h, z), Vec3::new(3.9, 0.0, z)];
+    let points = [row(0.0), row(1.0)].concat();
+    let knots = [vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0], vec![0.0, 0.0, 1.0, 1.0]];
+    let net = solidcraft_geom::bspline::NurbsSurface::new([3, 1], knots, &points, &[1.0; 8]).unwrap();
+    let sheet = crate::surfaces::tensor_sheet(&net).unwrap();
+    for chord in [0.002, 0.001] {
+        let (_, lines) = sheet.edge_faces_and_lines(chord);
+        let long: Vec<_> = lines.iter().filter(|l| l.first().zip(l.last()).is_some_and(|(a, b)| a.dist(*b) > 3.0)).collect();
+        assert_eq!(long.len(), 2);
+        for line in long {
+            let z = line[0].z;
+            for k in 0..=1000 {
+                let t = f64::from(k) / 1000.0;
+                // 3t(1-t)^2 h - 3t^2(1-t) h
+                let p = Vec3::new(3.9 * t, 3.0 * h * t * (1.0 - t) * (1.0 - 2.0 * t), z);
+                let off = line
+                    .windows(2)
+                    .map(|w| {
+                        let d = w[1] - w[0];
+                        let s = ((p - w[0]).dot(d) / d.dot(d)).clamp(0.0, 1.0);
+                        p.dist(w[0] + d * s)
+                    })
+                    .fold(f64::INFINITY, f64::min);
+                assert!(off <= chord * (1.0 + 1e-9), "{off} at chord {chord}, {} points", line.len());
+            }
+        }
+    }
+}

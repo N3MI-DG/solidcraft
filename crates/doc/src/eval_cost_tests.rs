@@ -13249,6 +13249,70 @@ fn planar_loft_rail_in_moved_component_recomputes_and_matches_fresh() {
     assert_body_matches_fresh(&model, &fresh, "RailedLoft");
 }
 
+/// A circle a stretching rail turns into ellipses was swept as two half walls before scx PF7366 and
+/// is one closed wall now (decision 128): a saved name of either half finds the wall, one of a half
+/// rim the whole rim, the edge at the circle's start the wall's seam; the edge opposite is gone and
+/// finds nothing.
+#[test]
+fn names_of_a_stretched_circles_half_walls_find_the_whole_wall() {
+    let mut doc = Document::new("stretched circle");
+    let prof = add_circle_sketch(&mut doc, 0, PlaneRef::Origin { name: "XY".into() }, Vec2::ZERO, 10.0, "c");
+    let path = add_line_sketch(&mut doc, 0, PlaneRef::Origin { name: "XZ".into() }, Vec2::ZERO, Vec2::new(0.0, -40.0), "up");
+    let rail = add_line_sketch(&mut doc, 0, PlaneRef::Origin { name: "XZ".into() }, Vec2::new(10.0, 0.0), Vec2::new(5.0, -40.0), "in");
+    let sweep = doc
+        .add_feature(
+            FeatureKind::Sweep {
+                sketch: SketchId(prof),
+                profiles: ProfileSel::All,
+                path_sketch: SketchId(path),
+                path: vec![PathEntry::OfPathSketch("up".into())],
+                path_body: None,
+                path_edges: Vec::new(),
+                orientation: Default::default(),
+                twist: None,
+                scale: None,
+                rails: vec![SweepRail { sketch: SketchId(rail), curves: vec!["in".into()] }],
+                rail_fit: RailFit::Stretch,
+                whole_curves: true,
+                operation: Operation::NewBody,
+                targets: Vec::new(),
+                target_features: Vec::new(),
+            },
+            None,
+        )
+        .unwrap();
+    doc.feature_mut(sweep).unwrap().body_names = vec!["Horn".into()];
+    let mut model = Model::new();
+    model.evaluate(&doc);
+    assert!(model.results.iter().all(|r| r.error.is_none()), "{:?}", model.results);
+    let st = model.state();
+    let b = st.body("Horn").unwrap();
+    assert_eq!(b.body.face_count(), 3, "two caps and one wall");
+    // The path runs 40 along z, up or down as the XZ plane's y is drawn; half way along it the
+    // section is the ellipse of half axes 7.5 and 10.
+    let bounds = b.body.mesh(&kernel::MeshTolerance::chord(0.01)).unwrap().bounds();
+    let far = if bounds.max.z > 1.0 { 40.0 } else { -40.0 };
+    let wall = format!("F{sweep}:side:c");
+    for (half, y) in [(1, 10.0), (2, -10.0), (1, -10.0), (2, 10.0)] {
+        let p = Vec3::new(0.0, y, 0.5 * far);
+        let hit = crate::name_lookup::locate_face(st, &format!("{wall}#{half}"), p).unwrap_or_else(|| panic!("half {half} at {y}"));
+        assert_eq!(crate::naming::face_names(b)[hit.face], wall);
+        assert!(hit.on_point);
+        let rim = format!("F{sweep}:start|{wall}#{half}");
+        let on_rim = Vec3::new(0.0, y, 0.0);
+        let edge = crate::name_lookup::locate_edge(b, &rim, on_rim).unwrap_or_else(|e| panic!("{rim}: {e}"));
+        assert!(edge.on_point);
+        assert_eq!(crate::naming::edge_names(b)[edge.edge], format!("F{sweep}:start|{wall}"));
+    }
+    for tie in ["~1", "~2"] {
+        let between = format!("{wall}#1|{wall}#2{tie}");
+        let seam = crate::name_lookup::locate_edge(b, &between, Vec3::new(7.5, 0.0, 0.5 * far)).unwrap_or_else(|e| panic!("{between}: {e}"));
+        let uses: Vec<u32> = b.body.topology().edge_uses(seam.edge).into_iter().flatten().map(|u| u.face).collect();
+        assert!(matches!(uses[..], [f, g] if f == g), "the wall's seam: {uses:?}");
+        assert!(crate::name_lookup::locate_edge(b, &between, Vec3::new(-7.5, 0.0, 0.5 * far)).is_err(), "the edge opposite is gone");
+    }
+}
+
 #[test]
 fn planar_surface_sweep_rail_in_moved_component_recomputes_and_matches_fresh() {
     let mut doc = Document::new("surface sweep rail in C2");

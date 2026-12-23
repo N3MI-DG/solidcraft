@@ -87,20 +87,44 @@ thread_local! {
     /// The blends made on this thread that kept a face's far edge (a made face rolling on that
     /// edge, `MadeBlend::OnEdge`, of a blend asked keeping edges).
     static EDGES_KEPT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// Whether this thread's blends are refused where they reach a closed cavity
+    /// ([`crate::with_voids_kept`]) rather than open it.
+    static VOIDS_KEPT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether this thread's blends keep closed cavities closed ([`crate::with_voids_kept`]), for the
+/// worker threads of [`crate::par::map_on_threads`] to take.
+pub(crate) fn voids_kept() -> bool {
+    VOIDS_KEPT.with(std::cell::Cell::get)
+}
+
+/// `f` with this thread's blends refused where they reach a closed cavity (`kept`) or opening it;
+/// what held before is back when it returns or unwinds.
+pub(crate) fn within_voids<T>(kept: bool, f: impl FnOnce() -> T) -> T {
+    struct Back(bool);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            VOIDS_KEPT.with(|k| k.set(self.0));
+        }
+    }
+    let _back = Back(VOIDS_KEPT.with(|k| k.replace(kept)));
+    f()
 }
 
 /// `opts` with the edge overflow of the [`FilletOverflowScope`] this thread holds, or rolling
 /// past where none is held (the pin's kernel default, #30466; g1056
-/// `round_past_a_thin_tilted_disc_side_builds`).
+/// `round_past_a_thin_tilted_disc_side_builds`), and closed cavities kept closed inside
+/// [`crate::with_voids_kept`].
 pub(crate) fn scoped_options(opts: &BlendOptions) -> std::borrow::Cow<'_, BlendOptions> {
     let overflow = match OVERFLOW.with(std::cell::Cell::get) {
         Some(FilletOverflow::KeepEdges) => scx_blend::EdgeOverflow::KeepEdges,
         Some(FilletOverflow::RollPast) | None => scx_blend::EdgeOverflow::RollPast,
     };
-    if opts.edge_overflow == overflow {
+    let voids = if voids_kept() { scx_blend::Voids::Keep } else { opts.voids };
+    if opts.edge_overflow == overflow && opts.voids == voids {
         std::borrow::Cow::Borrowed(opts)
     } else {
-        std::borrow::Cow::Owned(BlendOptions { edge_overflow: overflow, ..opts.clone() })
+        std::borrow::Cow::Owned(BlendOptions { edge_overflow: overflow, voids, ..opts.clone() })
     }
 }
 

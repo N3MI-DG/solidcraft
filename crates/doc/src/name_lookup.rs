@@ -195,6 +195,10 @@ pub fn locate_edge(b: &ModelBody, name: &str, near: Vec3) -> Result<EdgeHit, Str
     };
     let numbered = wanted.len() != name.len();
     let Some((_, cands)) = best else {
+        // An edge of the halves of a wall that is one closed wall now.
+        if let Some(i) = edge_of_halves(b, &faces, wanted, near) {
+            return Ok(at_pick(i));
+        }
         // Its two faces meet on one edge only, with a third.
         if !numbered && let Some(j) = shared.as_ref().and_then(SharedEdge::only) {
             return exact(j, on_edge(j)?);
@@ -228,6 +232,35 @@ pub fn locate_edge(b: &ModelBody, name: &str, near: Vec3) -> Result<EdgeHit, Str
             .or_else(|| numbered.then(|| retied_piece(b, &faces, &edges.names, &cands, wanted, near)).flatten().map(|i| Ok(at_pick(i))))
             .unwrap_or_else(|| Err(format!("edge `{name}` is no longer one edge"))),
     }
+}
+
+/// The edge of a closed wall that was made in two halves (a swept circle's,
+/// [`crate::lineage::Traced::with_half_walls`]) that the edge name `wanted` meant, where the saved
+/// point lies on it (decision 128): for a name of both halves the wall's seam, for one of a half
+/// alone (a sheet's free rim) the whole rim. The halves met on two edges: at the circle's start,
+/// where the seam is, and opposite, where there is no edge now; a point there finds nothing.
+fn edge_of_halves(b: &ModelBody, faces: &Names, wanted: &str, near: Vec3) -> Option<usize> {
+    if b.body.is_mesh() || !near.is_finite() {
+        return None;
+    }
+    let wall_of = |x: &str| {
+        let half = |i: &crate::history_names::FaceInfo| i.synonyms.iter().any(|s| s == x);
+        (strip_piece(x) != x).then(|| faces.info.iter().position(half)).flatten()
+    };
+    let between = wanted.match_indices('|').find_map(|(k, _)| {
+        let (x, y) = (wanted.get(..k)?, wanted.get(k + 1..)?);
+        wall_of(x).filter(|w| x != y && wall_of(y) == Some(*w))
+    });
+    let bounds = match between {
+        Some(wall) => vec![wall, wall],
+        None => vec![wall_of(wanted)?],
+    };
+    let topology = b.body.topology();
+    let mut on = (0..topology.edge_count()).filter(|&i| {
+        let uses: Vec<usize> = topology.edge_uses(i).into_iter().flatten().map(|u| u.face as usize).collect();
+        uses == bounds && solidcraft_kernel::edge_distance(&b.body, i, near).ok().flatten().is_some_and(|d| d < pick_reach(b))
+    });
+    on.next().filter(|_| on.next().is_none())
 }
 
 /// Whether three or more faces meet on edge `edge` of body `b`: sheets joined on one edge.

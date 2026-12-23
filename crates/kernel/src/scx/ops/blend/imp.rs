@@ -662,7 +662,10 @@ fn setback_too_long(brep: &scx_brep::Brep, what: &str, e: &InsertError) -> Optio
 /// [`blend_setback`] with the set-back corners left open (`super::OpenCorners`).
 pub(super) fn blend_setback_open(body: &Body, kind: Kind, edges: &[Vec3], sizes: &[f64], setbacks: &[(Vec3, f64)]) -> Result<super::OpenCorners> {
     let what = "fillet with open setback corners";
-    let (asks, opts, next) = setback_plan(body, what, kind, edges, sizes, setbacks)?;
+    let (asks, mut opts, next) = setback_plan(body, what, kind, edges, sizes, setbacks)?;
+    if super::voids_kept() {
+        opts.voids = scx_blend::Voids::Keep;
+    }
     let brep = body.scx()?;
     let open = crate::scx::with_cx(|cx| scx_blend::blend_open(brep, &asks, &opts, cx));
     #[cfg(test)]

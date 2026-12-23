@@ -636,6 +636,58 @@ impl<'a> ProfileRoles<'a> {
     }
 }
 
+/// Whether a sweep under `ctl` can turn a circle of its profile into ellipses: along a rail that
+/// stretches it, or growing to an end scale while it leans.
+pub(crate) fn may_make_ellipses(ctl: &solidcraft_kernel::SweepControl) -> bool {
+    ctl.scale != 1.0 || (!ctl.rails.is_empty() && ctl.rail_fit == solidcraft_kernel::RailFit::Stretch)
+}
+
+impl Traced {
+    /// This sweep of `segments` (as its history numbers them) under `ctl`, the wall of each whole
+    /// circle also answering to the names of the two half walls it was made in before scx made one
+    /// of them (`side:c1#1` and `side:c1#2`; decision 128), where the sweep can turn a circle into
+    /// ellipses ([`may_make_ellipses`]): so a pick of either half, or of its half of a rim, finds
+    /// the whole one.
+    pub fn with_half_walls<'s>(
+        mut self,
+        ctl: &solidcraft_kernel::SweepControl,
+        segments: impl IntoIterator<Item = &'s solidcraft_values::Seg2>,
+    ) -> Traced {
+        use solidcraft_values::Seg2;
+        if !may_make_ellipses(ctl) {
+            return self;
+        }
+        let circles: Vec<bool> =
+            segments.into_iter().map(|s| matches!(s, Seg2::Arc { sweep, .. } if (sweep.abs() - std::f64::consts::TAU).abs() < 1e-9)).collect();
+        let Some(history) = self.body.history().filter(|h| h.operands == 0) else { return self };
+        let of_circle = |face: &FaceProv| match face.origins.as_slice() {
+            [FaceOrigin::Profile { segment }] if circles.get(*segment) == Some(&true) => Some(*segment),
+            _ => None,
+        };
+        // A circle whose wall is still in pieces keeps the pieces' own names.
+        let mut walls: std::collections::HashMap<usize, Vec<usize>> = std::collections::HashMap::new();
+        for (face, h) in history.faces.iter().enumerate() {
+            if let Some(segment) = of_circle(h) {
+                walls.entry(segment).or_default().push(face);
+            }
+        }
+        let whole: Vec<usize> = walls.into_values().filter_map(|faces| <[usize; 1]>::try_from(faces).ok()).map(|[face]| face).collect();
+        if let Some(lineage) = self.lineage.as_mut() {
+            for operand in &mut lineage.operands {
+                let Operand::Made(roles) = operand.as_ref() else { continue };
+                let mut roles = roles.clone();
+                for names in whole.iter().filter_map(|&face| roles.get_mut(face)) {
+                    if let Some(first) = names.first().cloned() {
+                        names.extend([format!("{first}#1"), format!("{first}#2")]);
+                    }
+                }
+                *operand = Arc::new(Operand::Made(roles));
+            }
+        }
+        self
+    }
+}
+
 /// How a surface built from chains of sketch segments (Surface Extrude, Revolve, Sweep) names
 /// its walls: each `side:<curve>` of the sketch curve its segment lies on exactly, segments
 /// numbered through the chains in order. It has no caps.

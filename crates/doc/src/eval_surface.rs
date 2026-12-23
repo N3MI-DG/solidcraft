@@ -1068,7 +1068,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                 let rails = crate::eval::rail_polylines(doc, st, rails, f.component, path_start)?;
                 let ctl = crate::eval::sweep_control(vals, orientation, twist, scale, rails, *rail_fit)?;
                 let body = sheet_swept(ss, &chains, &segs, &ctl, *whole_curves)?;
-                let traced = crate::lineage::ChainRoles { sketch: ss, chains: &chains }.tool(body);
+                let traced = crate::lineage::ChainRoles { sketch: ss, chains: &chains }.tool(body).with_half_walls(&ctl, chains.iter().flatten());
                 push_sheet(st, f, traced);
                 return Ok(());
             }
@@ -1087,29 +1087,30 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             // The path runs on from the end nearest the middle of the curves.
             let pts: Vec<Vec2> = chains.iter().flatten().flat_map(|s| s.polyline(1e-2)).collect();
             let start = ss.plane.to_world(pts.iter().fold(Vec2::default(), |a, p| a + *p) * (1.0 / pts.len().max(1) as f64));
-            let body = match path_points(&curves_in(ps, path), start)? {
+            let (body, ctl) = match path_points(&curves_in(ps, path), start)? {
                 Some(path) => {
                     let pts = path.points();
                     let rails = crate::eval::rail_polylines(doc, st, rails, f.component, pts.first().copied().unwrap_or(start))?;
                     let ctl = crate::eval::sweep_control(vals, orientation, twist, scale, rails, *rail_fit)?;
-                    if *spline_as_samples {
+                    let body = if *spline_as_samples {
                         kernel::sweep_sheet_points_with(&ss.plane, &chains, &pts, &ctl)?
                     } else if *whole_curves {
                         let one = one_curve(ss);
                         kernel::sweep_sheet_point_path_whole_curves(&ss.plane, &chains, &path, &ctl, &|s, t| one.joins(s, t))?
                     } else {
                         kernel::sweep_sheet_point_path_with(&ss.plane, &chains, &path, &ctl)?
-                    }
+                    };
+                    (body, ctl)
                 }
                 None => {
                     let segs = path_segments_at(&curves_in(ps, path), start, Some(&ss.plane))?;
                     let path_start = segs.first().map_or(start, kernel::PathSeg::start);
                     let rails = crate::eval::rail_polylines(doc, st, rails, f.component, path_start)?;
                     let ctl = crate::eval::sweep_control(vals, orientation, twist, scale, rails, *rail_fit)?;
-                    sheet_swept(ss, &chains, &segs, &ctl, *whole_curves)?
+                    (sheet_swept(ss, &chains, &segs, &ctl, *whole_curves)?, ctl)
                 }
             };
-            let traced = crate::lineage::ChainRoles { sketch: ss, chains: &chains }.tool(body);
+            let traced = crate::lineage::ChainRoles { sketch: ss, chains: &chains }.tool(body).with_half_walls(&ctl, chains.iter().flatten());
             push_sheet(st, f, traced);
             stays_a_surface(st, *stays_surface)?;
             Ok(())

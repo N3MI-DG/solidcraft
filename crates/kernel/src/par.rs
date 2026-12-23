@@ -90,6 +90,8 @@ pub fn map_on_threads<T: Sync, R: Send>(items: &[T], max_threads: usize, f: impl
     let overflow = crate::scx::ops::blend::overflow_held();
     // And how equal chamfers close their corners (#14244), for a chamfer over several bodies.
     let corner = crate::scx::ops::blend::chamfer_corner_held();
+    // And whether a blend may open a closed cavity (#34666).
+    let voids = crate::scx::ops::blend::voids_kept();
     let caller = std::thread::current().id();
     let kept_elsewhere = std::sync::atomic::AtomicU64::new(0);
     let one = |item: &T| {
@@ -99,7 +101,11 @@ pub fn map_on_threads<T: Sync, R: Send>(items: &[T], max_threads: usize, f: impl
             crate::rigor::with_rigor(rigor, || {
                 crate::tolerance_heal::within_held(held_heal, || {
                     crate::watch::scoped(watch.clone(), || {
-                        crate::stop::scoped(stop.clone(), || crate::validation::within(scope.clone(), || guard("parallel item", || Ok(f(item))).ok()))
+                        crate::stop::scoped(stop.clone(), || {
+                            crate::validation::within(scope.clone(), || {
+                                guard("parallel item", || Ok(crate::scx::ops::blend::within_voids(voids, || f(item)))).ok()
+                            })
+                        })
                     })
                 })
             })
@@ -282,6 +288,20 @@ mod tests {
         assert!(map_on_threads(&items, 4, slow).iter().all(|r| *r == Some(ChamferCorner::Facet)));
         drop(facet);
         assert!(map_on_threads(&items, 4, slow).iter().all(|r| *r == Some(ChamferCorner::Mitre)));
+    }
+
+    /// Keeping closed cavities closed ([`crate::with_voids_kept`]) reaches the worker threads, and
+    /// is gone from them after it.
+    #[test]
+    fn map_on_threads_carries_the_kept_voids() {
+        use crate::scx::ops::blend::voids_kept;
+        let items: Vec<u32> = (0..64).collect();
+        let slow = |_: &u32| {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            voids_kept()
+        };
+        assert!(crate::with_voids_kept(|| map_on_threads(&items, 4, slow)).iter().all(|r| *r == Some(true)));
+        assert!(map_on_threads(&items, 4, slow).iter().all(|r| *r == Some(false)));
     }
 
     /// A fast feature whose failure is run again certified hands that to its worker threads: a
