@@ -37,6 +37,7 @@ use std::collections::BTreeSet;
 
 use scx_brep::{EdgeId, EdgeShape};
 use scx_curve::Curve;
+use scx_local::Measure;
 use scx_num::units::Length;
 use scx_num::vector3d::Point3;
 use scx_surface::Surface;
@@ -114,7 +115,7 @@ pub struct ExtendOptions<'a> {
 /// a surface body whose history is over `[body]`: an extended face is the face it was (bounded
 /// differently) and its edges the edges they continue.
 pub fn extend_surface(body: &Body, at: &[Vec3], opts: &ExtendOptions) -> Result<Body> {
-    extend_meeting(body, at, opts).map(|(out, _)| out)
+    extend_surface_noted(body, at, opts).map(|(out, _)| out)
 }
 
 /// What a caller may want to say about a surface extension that built ([`extend_surface_noted`]).
@@ -151,19 +152,21 @@ pub enum ExtendNote {
 pub const TANGENT_FOLLOWS_THE_SURFACE: &str =
     "Tangent could not run off flat from these edges (flat strips off them would not meet), so the extension follows the surface and bends with it";
 
-/// [`extend_surface`], with what the caller may want to say about the extension (main: a distance
-/// met at the side's middle only, where it could not be met all along the edge). scx's extension
-/// tells nothing of the kind about what it built, so there is nothing to note.
+/// [`extend_surface`], with what the caller may want to say about the extension: a distance met at
+/// the side's middle only, where it could not be met all along the edge ([`all_along`]).
 ///
 /// # Errors
 /// Those of [`extend_surface`].
 pub fn extend_surface_noted(body: &Body, at: &[Vec3], opts: &ExtendOptions) -> Result<(Body, Vec<ExtendNote>)> {
-    Ok((extend_surface(body, at, opts)?, Vec::new()))
+    let mut notes = Vec::new();
+    let (out, _) = extend_meeting(body, at, opts, &mut notes)?;
+    Ok((out, notes))
 }
 
 /// [`extend_surface`], and the faces of the target body whose surfaces, extended, cut the
 /// extension (up to a whole body smaller than the extension, [`past_the_body`]; none otherwise).
-fn extend_meeting(body: &Body, at: &[Vec3], opts: &ExtendOptions) -> Result<(Body, Vec<usize>)> {
+/// What is to be said of it goes to `notes`.
+fn extend_meeting(body: &Body, at: &[Vec3], opts: &ExtendOptions, notes: &mut Vec<ExtendNote>) -> Result<(Body, Vec<usize>)> {
     body.require_brep("extend")?;
     if at.is_empty() {
         return Err(KernelError::Invalid("pick the edges to extend".into()));
@@ -221,7 +224,7 @@ fn extend_meeting(body: &Body, at: &[Vec3], opts: &ExtendOptions) -> Result<(Bod
         }
         ExtendLimit::Distance(d) => {
             picked_once(at, &picked)?;
-            continued(body, &picked, d, opts.mode).map(|(out, _)| (out, Vec::new()))
+            all_along(body, at, &picked, d, opts.mode, notes).map(alone)
         }
         ExtendLimit::UpTo(tool) => up_to(body, &picked, tool, opts.mode).map(alone),
         ExtendLimit::UpToBody(target) => up_to_body(body, at, &picked, target, opts.mode),
@@ -245,7 +248,7 @@ pub fn extend_surface_growing_target(body: &Body, at: &[Vec3], opts: &ExtendOpti
     let ExtendLimit::UpToBody(target) = opts.limit else {
         return Err(KernelError::Invalid("only an extension up to a whole body grows the body it extends up to".into()));
     };
-    let (out, faces) = extend_meeting(body, at, opts)?;
+    let (out, faces) = extend_meeting(body, at, opts, &mut Vec::new())?;
     if faces.is_empty() {
         return Ok((out, None));
     }
@@ -340,10 +343,59 @@ fn picked_once(at: &[Vec3], picked: &[(usize, usize)]) -> Result<()> {
     Ok(())
 }
 
-/// The faces of `body` continued `distance` past the picked edges (`picked`, edge and face), as
-/// `mode` says (`scx_local::extend_sheet`, the sides next to them carried along), and the faces
-/// of the picked edges.
+/// `body` extended by its own `distance` past the edges picked at `at` (`picked`, edge and face):
+/// met all along each edge ([`Measure::AllAlong`]) or, where scx refuses that and the middle of the
+/// side can meet it ([`Measure::AtMiddle`]), at the middle, said in `notes` with scx's reason, as
+/// main does. Where neither builds, the refusal is the middle's.
+fn all_along(body: &Body, at: &[Vec3], picked: &[(usize, usize)], distance: f64, mode: ExtendMode, notes: &mut Vec<ExtendNote>) -> Result<Body> {
+    let why = match grown(body, picked, distance, mode, Measure::AllAlong)? {
+        Ok(out) => return Ok(out),
+        Err(e) => match &e {
+            scx_local::LocalError::Refused(scx_local::LocalRefusal::Extend(why)) => offset_refusal(why),
+            scx_local::LocalError::Unsupported(scx_local::LocalCause::Extend(why)) => format!("not supported yet: {why}"),
+            _ => return Err(refusal(e, distance)),
+        },
+    };
+    let out = grown(body, picked, distance, mode, Measure::AtMiddle)?.map_err(|e| refusal(e, distance))?;
+    // scx names no distance the whole edge is sure to move by (`reach` is measured, no promise).
+    notes.extend(at.iter().map(|p| ExtendNote::MiddleOnly { at: *p, uniform_up_to: None, why: why.clone() }));
+    Ok(out)
+}
+
+/// Why the distance is not met all along an edge, inside the note's brackets: main's words where it
+/// has the reason, else scx's.
+fn offset_refusal(why: &scx_local::ExtendRefusal) -> String {
+    use scx_local::ExtendRefusal as R;
+    match why {
+        R::Folds(_) => "the moved edge's offset folds over itself, past its radius of curvature on the surface".into(),
+        R::SurfaceEnds { .. } | R::NeighbourEnds { .. } | R::TooFar(_) => "the moved edge's offset leaves the surface".into(),
+        R::Crosses(_) => "the grown trim crosses the face's own outline".into(),
+        R::Wraps(_) => "it would wrap round its surface past a full turn".into(),
+        why => why.to_string(),
+    }
+}
+
+/// The faces of `body` continued `distance` past the picked edges (`picked`, edge and face), to be
+/// trimmed back to a target: the distance is a reach, met at the middle of each side
+/// ([`Measure::AtMiddle`]). With the faces of the picked edges.
 fn continued(body: &Body, picked: &[(usize, usize)], distance: f64, mode: ExtendMode) -> Result<(Body, Vec<usize>)> {
+    let out = grown(body, picked, distance, mode, Measure::AtMiddle)?.map_err(|e| refusal(e, distance))?;
+    let mut faces: Vec<usize> = picked.iter().map(|(_, f)| *f).collect();
+    faces.sort_unstable();
+    faces.dedup();
+    Ok((out, faces))
+}
+
+/// The faces of `body` continued `distance` past the picked edges as `mode` says
+/// (`scx_local::extend_sheet`, the sides next to them carried along), the distance met where
+/// `measure` says; or scx's refusal.
+fn grown(
+    body: &Body,
+    picked: &[(usize, usize)],
+    distance: f64,
+    mode: ExtendMode,
+    measure: Measure,
+) -> Result<std::result::Result<Body, scx_local::LocalError>> {
     let how = match mode {
         ExtendMode::Natural => scx_local::Continuation::Natural,
         ExtendMode::Tangent => scx_local::Continuation::Tangent,
@@ -357,30 +409,31 @@ fn continued(body: &Body, picked: &[(usize, usize)], distance: f64, mode: Extend
             edges.push(id);
         }
     }
-    let done = with_cx(|cx| {
-        scx_local::extend_sheet(body.scx()?, &edges, Length::from_mm(distance), how, cx).map_err(|e| match e {
-            // scx's extend causes carry the pin's words in their Display.
-            scx_local::LocalError::Unsupported(scx_local::LocalCause::Extend(why)) => {
-                KernelError::Invalid(format!("not supported yet: extending this edge: {why}"))
-            }
-            // Too long to build (the pin's `too_long`): a shorter extension may build, so an
-            // up-to search shortens it ([`too_long`]).
-            scx_local::LocalError::Refused(scx_local::LocalRefusal::Extend(why)) if too_far(&why) => {
-                KernelError::TooLarge(format!("{TOO_LONG} {distance} mm there: {why}"))
-            }
-            scx_local::LocalError::Refused(scx_local::LocalRefusal::Extend(why)) => {
-                KernelError::Invalid(format!("the surface cannot be extended {distance} mm there: {why}"))
-            }
-            scx_local::LocalError::Unsupported(why) => KernelError::Invalid(format!("not supported yet: extending this edge: {why:?}")),
-            scx_local::LocalError::Refused(why) => KernelError::Invalid(format!("the surface cannot be extended {distance} mm there: {why:?}")),
-            e => failed("extend", e),
-        })
-    })?;
-    let out = Body::held(made(done.body, &done.changes, &[body.scx_held()?])?);
-    let mut faces: Vec<usize> = picked.iter().map(|(_, f)| *f).collect();
-    faces.sort_unstable();
-    faces.dedup();
-    Ok((out, faces))
+    match with_cx(|cx| Ok(scx_local::extend_sheet(body.scx()?, &edges, Length::from_mm(distance), how, measure, cx)))? {
+        Ok(done) => Ok(Ok(Body::held(made(done.body, &done.changes, &[body.scx_held()?])?))),
+        Err(e) => Ok(Err(e)),
+    }
+}
+
+/// scx's refusal of an extension by `distance`, as this command says it.
+fn refusal(e: scx_local::LocalError, distance: f64) -> KernelError {
+    match e {
+        // scx's extend causes carry the pin's words in their Display.
+        scx_local::LocalError::Unsupported(scx_local::LocalCause::Extend(why)) => {
+            KernelError::Invalid(format!("not supported yet: extending this edge: {why}"))
+        }
+        // Too long to build (the pin's `too_long`): a shorter extension may build, so an
+        // up-to search shortens it ([`too_long`]).
+        scx_local::LocalError::Refused(scx_local::LocalRefusal::Extend(why)) if too_far(&why) => {
+            KernelError::TooLarge(format!("{TOO_LONG} {distance} mm there: {why}"))
+        }
+        scx_local::LocalError::Refused(scx_local::LocalRefusal::Extend(why)) => {
+            KernelError::Invalid(format!("the surface cannot be extended {distance} mm there: {why}"))
+        }
+        scx_local::LocalError::Unsupported(why) => KernelError::Invalid(format!("not supported yet: extending this edge: {why:?}")),
+        scx_local::LocalError::Refused(why) => KernelError::Invalid(format!("the surface cannot be extended {distance} mm there: {why:?}")),
+        e => failed("extend", e),
+    }
 }
 
 /// The point halfway along edge `e` (an index) of `body`.
@@ -452,7 +505,10 @@ fn reach_of(body: &Body, at: &[Vec3], target: &Body) -> Result<f64> {
 /// leaves the surface (wraps onto itself, or past where it can be continued).
 fn too_far(why: &scx_local::ExtendRefusal) -> bool {
     use scx_local::ExtendRefusal as R;
-    matches!(why, R::PastCentre(_) | R::Flips(_) | R::Crosses(_) | R::Wraps(_) | R::TooFar(_) | R::Folds(_))
+    matches!(
+        why,
+        R::PastCentre(_) | R::Flips(_) | R::Crosses(_) | R::Wraps(_) | R::TooFar(_) | R::Folds(_) | R::SurfaceEnds { .. } | R::NeighbourEnds { .. }
+    )
 }
 
 /// How [`continued`] begins its refusal of an extension too long to build ([`too_far`]), read

@@ -623,7 +623,7 @@ pub(crate) fn loft_to_point(
                     .map_err(|e| loft_refused("scx_make::loft::loft_to_point", e, 1))?
             } else {
                 let tolerance = rail_tolerance(cx, &[(plane, section)]).map_err(|e| loft_refused("scx_make::loft::loft_rails_to_point", e, 1))?;
-                scx_make::loft::loft_rails_to_point(&s, p3(apex), &rails, rail_fit(fit), tolerance, cx)
+                scx_make::loft::loft_rails_to_point(core::slice::from_ref(&s), p3(apex), &rails, rail_fit(fit), tolerance, cx)
                     .map_err(|e| loft_refused("scx_make::loft::loft_rails_to_point", e, 1))?
             };
             let mut roles = Roles::default();

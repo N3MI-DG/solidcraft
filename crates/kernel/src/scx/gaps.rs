@@ -75,9 +75,6 @@ pub(crate) enum Gap {
     /// Surface Offset's joined offset across a sharp edge (main #32959, corners extended):
     /// scx_offset::offset_sheets moves each face on its own.
     JoinedSheetOffset,
-    /// Guide rails on a loft through two or more profiles to a point (main #34991):
-    /// scx_make::loft::loft_rails_to_point takes one section.
-    RailedSectionsToPoint,
 }
 
 impl Gap {
@@ -106,8 +103,7 @@ impl Gap {
             | Self::FormWallContacts
             | Self::StepPmi
             | Self::LikeFeatures
-            | Self::JoinedSheetOffset
-            | Self::RailedSectionsToPoint => return None,
+            | Self::JoinedSheetOffset => return None,
         })
     }
 
@@ -122,8 +118,7 @@ impl Gap {
             | Self::Helper
             | Self::FormWallContacts
             | Self::LikeFeatures
-            | Self::JoinedSheetOffset
-            | Self::RailedSectionsToPoint => Owner::Scx,
+            | Self::JoinedSheetOffset => Owner::Scx,
             Self::CarriedFace | Self::OpenCorners | Self::ChamferSides | Self::LoftHoles => Owner::Wire,
             Self::TaperFromFoot
             | Self::CurveSheetTools

@@ -1445,7 +1445,7 @@ pub fn extend(body: &Body, at: &[Vec3], distance: f64) -> Result<Body> {
         }
     }
     let done = with_cx(|cx| {
-        scx_local::extend_sheet(body.scx()?, &edges, Length::from_mm(distance), scx_local::Continuation::Natural, cx)
+        scx_local::extend_sheet(body.scx()?, &edges, Length::from_mm(distance), scx_local::Continuation::Natural, scx_local::Measure::AllAlong, cx)
             .map_err(|e| scx_err("extend", e))
     })?;
     made_body(done.body, &done.changes, &[body])
@@ -2128,7 +2128,7 @@ fn section_bases(counts: impl IntoIterator<Item = usize>) -> Vec<usize> {
 /// A rail fit as scx's.
 fn rail_fit(fit: crate::RailFit) -> scx_make::RailFit {
     match fit {
-        // As the solid loft: scx has the leaning warp only (#36339).
+        // As the solid loft: one warp, square to the rails, for new and saved lofts (#36339).
         crate::RailFit::Scale | crate::RailFit::LeaningWarp => scx_make::RailFit::Scale,
         crate::RailFit::Stretch => scx_make::RailFit::Stretch,
     }

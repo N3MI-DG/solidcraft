@@ -1356,6 +1356,15 @@ fn loft_sections_ok(sections: &[(Plane, Loop2)]) -> Result<()> {
     Ok(())
 }
 
+/// scx's rail fit. scx warps along three or more rails one way only, square to them, for new and
+/// saved lofts alike (#36339, decision 115), so the saved lofts' leaning warp is the same fit.
+const fn rail_fit(fit: RailFit) -> scx_make::RailFit {
+    match fit {
+        RailFit::Scale | RailFit::LeaningWarp => scx_make::RailFit::Scale,
+        RailFit::Stretch => scx_make::RailFit::Stretch,
+    }
+}
+
 fn loft_with_rails_by(sections: &[(Plane, Loop2)], joins: LoftJoins, rails: &[Vec<Vec3>], fit: RailFit, shape: &LoftShape) -> Result<Body> {
     let _span = solidcraft_profile::span("kernel", "loft_with_rails");
     refuse_shape_unjoined(joins, shape)?;
@@ -1371,11 +1380,7 @@ fn loft_with_rails_by(sections: &[(Plane, Loop2)], joins: LoftJoins, rails: &[Ve
     let given = loft_sections(sections, joins)?;
     let how = loft_how(shape)?;
     let rails = rails.iter().map(|r| loft_shape::rail_curve(r, sections.first().map(|(p, _)| p))).collect::<Result<Vec<_>>>()?;
-    let fit = match fit {
-        // scx warps along three or more rails one way only, today's leaning one (#36339).
-        RailFit::Scale | RailFit::LeaningWarp => scx_make::RailFit::Scale,
-        RailFit::Stretch => scx_make::RailFit::Stretch,
-    };
+    let fit = rail_fit(fit);
     let made = crate::scx::with_cx(|cx| {
         if rails.is_empty() && joins.is_none() {
             // Every segment a curve of its own (no joins, so no shape control either): each
@@ -1396,13 +1401,14 @@ fn loft_with_rails_by(sections: &[(Plane, Loop2)], joins: LoftJoins, rails: &[Ve
 }
 
 /// A loft through the closed planar `sections`, in order, closing at `apex` past the last (main's
-/// `loft_sections_to_point`, #15860; `scx_make::loft::loft_to_point`): scx matches the sections as
+/// `loft_sections_to_point`, #15860; `scx_make::loft::loft_to_point`, or
+/// `scx_make::loft::loft_rails_to_point` along guide `rails` that run through every section to the
+/// apex): scx matches the sections as
 /// a plain loft's, `joins` as [`LoftJoins`] says (each drawn curve one wall). The first section is
 /// the base: its cap is the start cap and the walls are named after its segments.
 ///
 /// # Errors
-/// As [`loft`], an apex in the base's plane or not past the last section, and unported for guide
-/// `rails` through more than one section (scx's railed loft to a point takes one).
+/// As [`loft_with_rails`], and an apex in the base's plane or not past the last section.
 pub fn loft_sections_to_point(sections: &[(Plane, Loop2)], joins: &[bool], apex: Vec3, rails: &[Vec<Vec3>], fit: RailFit) -> Result<Body> {
     let _span = solidcraft_profile::span("kernel", "loft_sections_to_point");
     let (plane, base) = match sections {
@@ -1417,15 +1423,20 @@ pub fn loft_sections_to_point(sections: &[(Plane, Loop2)], joins: &[bool], apex:
     crate::helix::apex_above(plane, apex)?;
     if !rails.is_empty() {
         crate::sweeps::check_rail_count(rails.len())?;
-        return Err(crate::scx::gaps::unported(
-            crate::scx::gaps::Gap::RailedSectionsToPoint,
-            "guide rails on a loft through two or more profiles to a point: scx_make::loft::loft_rails_to_point takes one section",
-        )
-        .into());
     }
     let given = loft_sections(sections, joins.contains(&true).then_some(joins))?;
     let end = scx_num::vector3d::Point3::new(apex.x, apex.y, apex.z);
-    let made = crate::scx::with_cx(|cx| scx_make::loft::loft_to_point(&given, end, scx_make::loft::LoftEnd::Free, cx)).map_err(|e| match &e {
+    let rails = rails.iter().map(|r| loft_shape::rail_curve(r, Some(plane))).collect::<Result<Vec<_>>>()?;
+    let fit = rail_fit(fit);
+    let made = crate::scx::with_cx(|cx| {
+        if rails.is_empty() {
+            return scx_make::loft::loft_to_point(&given, end, scx_make::loft::LoftEnd::Free, cx);
+        }
+        let size = loft_shape::sections_size(sections.iter().map(|(p, l)| (p, l.segs.as_slice())));
+        let tolerance = loft_shape::rail_tolerance(cx, size)?;
+        scx_make::loft::loft_rails_to_point(&given, end, &rails, fit, tolerance, cx)
+    })
+    .map_err(|e| match &e {
         scx_make::MakeError::Loft(scx_make::loft::LoftError::Refused(scx_make::loft::LoftRefusal::ApexNotAhead)) => {
             KernelError::Invalid("loft to a point: the point must lie past the last section, on the side away from the section before it".into())
         }

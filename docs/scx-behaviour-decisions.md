@@ -910,3 +910,11 @@ Each entry says:
 - **Decided:** scx coordinator, 2026-12-22 (the section spacing too).
 - **Tests:** engine `loft_rails_tests::a_loft_along_three_rails_saved_by_0_69_0_keeps_its_shape_until_it_is_edited` (Test change).
 - **Status:** the rule is in place, and so is main's `Use Rebuilt Body` (#36535), merged with main 0711cd35e3 (c28): the paragraph "Until that merge" describes builds before it.
+
+### 122. A loft of three or more sections to a point spaces its sections by its walls' lengths, with or without guide rails
+- **Before (main, #34991):** the sections are placed by the distances between the means of their walls' starts, whatever their sizes. Off one cone or pyramid the walls can bulge outside the sections or dent between them, and a circle drawn in two halves gives another body than a whole one.
+- **Now:** scx places them by chord lengths of the walls, as in its other lofts, so how a section is split does not matter. On one cone or pyramid both rules give it exactly. Elsewhere the volume differs: circles of radius 15 and 10 at z 0 and 20 on to a point at z 30 hold 12836.357 mm³ here and 13001.331 in main. A loft saved by main therefore can come out differently and keeps its saved body in front of it, as in 115.
+- **Guide rails** through every section to the point build too (scx `loft_rails_to_point` over all sections, PF6992). The point must be the first or last section, and only one: the app refuses the rest before the kernel, in main's words. A point not past the last section is refused in main's words.
+- **Why:** a loft has no one right wall between its sections, but the drawing's splits are no part of its shape (scx docs/12, `loft-to-point-spaced-by-centres`).
+- **Decided:** scx coordinator, 2026-12-23 (PF6992, PF7185).
+- **Tests:** kernel `sweeps_tests::a_loft_to_a_point_places_its_rows_by_the_drawn_curves`, `a_loft_through_three_squares_closes_at_a_point`; engine `features_more_tests::a_loft_of_three_or_more_sections_closes_at_a_point` (rails). All as main's; none states a volume that follows the spacing.
