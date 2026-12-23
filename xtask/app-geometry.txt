@@ -2742,9 +2742,7 @@ crates/kernel/src/meshbody.rs:unify_winding triangles=7
 crates/kernel/src/meshbody.rs:weld_mesh normalized=1,triangles=2
 crates/kernel/src/midsurface_ops.rs:Frame::x cross=1
 crates/kernel/src/midsurface_ops.rs:WallOn::holds cross=1,dot=1
-crates/kernel/src/midsurface_ops.rs:crossed cross=2,dot=1
 crates/kernel/src/midsurface_ops.rs:joint_lines cross=2,dot=1
-crates/kernel/src/midsurface_ops.rs:move_edge_onto_line distance=1,dot=1
 crates/kernel/src/midsurface_ops.rs:piece cross=1,dot=1
 crates/kernel/src/midsurface_ops.rs:planes_angle cross=1,dot=2,unit=2
 crates/kernel/src/midsurface_ops.rs:read_sheet cross=4,dot=8
