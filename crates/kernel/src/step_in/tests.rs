@@ -2520,6 +2520,93 @@ fn a_surface_models_closed_shell_beside_a_sheet_is_a_solid_of_its_own() {
     assert!(imp.bodies.iter().all(|b| b.color == Some([1.0, 0.5, 0.0])));
 }
 
+/// The unit square sheet at z = 5 (`OPEN_SHELL` #130) and the surface model #110 'Thigh' of the
+/// cube's closed shell #100 and that sheet.
+fn thigh() -> String {
+    let corners = [(0, 0), (1, 0), (1, 1), (0, 1)];
+    let mut t = String::new();
+    let mut oes = Vec::new();
+    for (i, (x, y)) in corners.iter().enumerate() {
+        let to = corners[(i + 1) % 4];
+        t += &format!("#{}=CARTESIAN_POINT('',({x}.,{y}.,5.));\n#{}=VERTEX_POINT('',#{});\n", 800 + i, 810 + i, 800 + i);
+        t += &format!("#{}=DIRECTION('',({}.,{}.,0.));\n#{}=VECTOR('',#{},1.);\n", 820 + 2 * i, to.0 - x, to.1 - y, 821 + 2 * i, 820 + 2 * i);
+        t += &format!("#{}=LINE('',#{},#{});\n", 830 + i, 800 + i, 821 + 2 * i);
+        t += &format!("#{}=EDGE_CURVE('',#{},#{},#{},.T.);\n", 840 + i, 810 + i, 810 + (i + 1) % 4, 830 + i);
+        t += &format!("#{}=ORIENTED_EDGE('',*,*,#{},.T.);\n", 850 + i, 840 + i);
+        oes.push(format!("#{}", 850 + i));
+    }
+    t += &format!("#860=EDGE_LOOP('',({}));\n#861=FACE_OUTER_BOUND('',#860,.T.);\n", oes.join(","));
+    t += "#862=CARTESIAN_POINT('',(0.,0.,5.));\n#863=DIRECTION('',(0.,0.,1.));\n#864=AXIS2_PLACEMENT_3D('',#862,#863,$);\n#865=PLANE('',#864);\n";
+    t += "#866=ADVANCED_FACE('',(#861),#865,.T.);\n#130=OPEN_SHELL('',(#866));\n#110=SHELL_BASED_SURFACE_MODEL('Thigh',(#100,#130));\n";
+    t
+}
+
+/// A part whose shape is a surface model of a closed shell and an open one, placed twice in an
+/// assembly (the second turned 90° about z and moved 100 mm along x): each instance has both
+/// bodies, the solid first, where the assembly puts it, on the model's layer, in its colour and
+/// of the part's material. The part is in centimetres, so its cube is 1000 mm³ and its sheet
+/// 100 mm², 50 mm up. The file has two parts to the report, one of them a solid.
+#[test]
+fn an_assembly_places_every_body_of_a_surface_model_twice() {
+    let looks = "#900=PRESENTATION_LAYER_ASSIGNMENT('Legs','',(#110));\n#901=STYLED_ITEM('',(#902),#110);\n\
+        #902=PRESENTATION_STYLE_ASSIGNMENT((#903));\n#903=SURFACE_STYLE_USAGE(.BOTH.,#904);\n#904=SURFACE_SIDE_STYLE('',(#905));\n\
+        #905=SURFACE_STYLE_FILL_AREA(#906);\n#906=FILL_AREA_STYLE('',(#907));\n#907=FILL_AREA_STYLE_COLOUR('',#908);\n\
+        #908=COLOUR_RGB('',1.,0.5,0.);\n";
+    let density = "#930=(MASS_UNIT()NAMED_UNIT(*)SI_UNIT(.KILO.,.GRAM.));\n#931=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT($,.METRE.));\n\
+        #932=DERIVED_UNIT_ELEMENT(#930,1.);\n#933=DERIVED_UNIT_ELEMENT(#931,-3.);\n#34=DERIVED_UNIT((#932,#933));\n";
+    let added = thigh() + looks + density + &material_property(700, "#50", "Steel", "7850.");
+    let rep = "#60=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#101,#65),#20);";
+    let usual = two_instance_assembly();
+    assert!(usual.contains(rep));
+    let t = usual.replace(rep, "#60=MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#110,#65),#20);").replace(TAIL, &format!("{added}{TAIL}"));
+
+    let imp = step_import(&t).unwrap();
+    let items: Vec<u64> = imp.bodies.iter().map(|b| b.source_item).collect();
+    assert_eq!(items, [100, 110, 100, 110], "{:?}", imp.warnings);
+    // Where the two placements put the part's (5, 5): as it is, and turned to (-5, 5) and moved.
+    for (pair, (x, y)) in imp.bodies.chunks(2).zip([(5.0, 5.0), (95.0, 5.0)]) {
+        let (solid, sheet) = (&pair[0], &pair[1]);
+        assert!(solid.closed && !solid.body.is_surface() && !sheet.closed && sheet.body.is_surface());
+        // The shell has no name of its own, so the solid goes by its part's.
+        assert_eq!((solid.name.as_str(), sheet.name.as_str()), ("Block", "Thigh"));
+        let (a, b) = (crate::measure_mass(&solid.body).unwrap(), measure(&sheet.body).unwrap());
+        assert!(rel(a.volume, 1000.0) < 1e-9 && rel(b.area, 100.0) < 1e-9, "{} {}", a.volume, b.area);
+        assert!(a.centroid.dist(Vec3::new(x, y, 5.0)) < 1e-6, "{:?}", a.centroid);
+        let middle = (b.bbox.min + b.bbox.max) / 2.0;
+        assert!(middle.dist(Vec3::new(x, y, 50.0)) < 1e-4, "{middle:?}");
+        for body in pair {
+            assert_eq!(body.color, Some([1.0, 0.5, 0.0]));
+            assert_eq!(body.layer.as_deref(), Some("Legs"));
+            assert_eq!(body.material, file_material("Steel", 7.85));
+            assert_eq!(body.path.last().map(String::as_str), Some("Block"));
+        }
+    }
+    assert_eq!((imp.report.parts, imp.report.solids), (2, 1));
+    let placed: Vec<(Vec<usize>, Vec<u64>)> = imp.tree[0].children.iter().map(|n| (n.bodies.clone(), n.items.clone())).collect();
+    assert_eq!(placed, [(vec![0, 1], vec![100, 110]), (vec![2, 3], vec![100, 110])]);
+    // Each of them can be picked out by its place among the file's bodies.
+    let third = step_import_selection_shared(&t, Some(3)).unwrap();
+    assert_eq!(third.bodies.iter().map(|b| b.source_item).collect::<Vec<_>>(), [110]);
+}
+
+/// One body of a surface model that can't be made is said, by its own item, beside the one that
+/// comes in: the closed shell here lists no face.
+#[test]
+fn a_surface_models_body_that_is_not_built_is_said_beside_the_one_that_is() {
+    let cube = cube_entities();
+    let at = cube.find("#100=CLOSED_SHELL").unwrap();
+    let end = at + cube[at..].find('\n').unwrap();
+    let mut t = format!("{HEAD}{}#100=CLOSED_SHELL('',());{}", &cube[..at], &cube[end..]);
+    t += &thigh();
+    t += &context(20, "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))");
+    t += "#60=MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#110),#20);\n";
+    t += TAIL;
+    let imp = step_import(&t).unwrap();
+    assert_eq!(imp.bodies.iter().map(|b| b.source_item).collect::<Vec<_>>(), [110], "{:?}", imp.warnings);
+    let lost: Vec<_> = imp.report.issues.iter().filter(|i| i.kind == IssueKind::NotImported).map(|i| i.item).collect();
+    assert_eq!(lost, [Some(100)], "{:?}", imp.warnings);
+}
+
 /// A part the file declares a surface (a surface model of open shells, as PCB exports write
 /// silkscreen and soldermask: one open shell of one planar face) is open by definition: it comes
 /// in as a surface body with no open-body note. The note is for a shell the file calls closed

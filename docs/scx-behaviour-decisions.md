@@ -955,3 +955,11 @@ Each entry says:
 - **Decided:** the port, 2026-12-22.
 - **Tests:** kernel `repair::tests::repair_heals_2d_uv_trim_cusp_and_3d_bspline_cusp_without_raising_tolerances` (Test change), `tolerance_heal::tests::curve_cusp_heal_summary_mentions_actions_and_check_counts`.
 - **Status:** written on branch `r41-lost-fixes`, not built yet.
+
+### 120. Every body of a STEP surface model has the model's layer and is hidden with it
+- **Before (main):** a surface model with closed shells beside open ones came in as one body per closed shell and one or more sheets. The closed shells' bodies had the model's colour and material, but not its layer, and showed when the file hid the model.
+- **Now:** the same bodies, in the same order, with main's items and names (a closed shell without a name goes by its part's), and each also takes the model's layer and is hidden with it.
+- **Why:** the file says it of the model, which is all of its bodies.
+- **Decided:** the port coordinator asked for the layer, 2026-12-22; hiding follows the same rule.
+- **Tests:** kernel `step_in::tests::an_assembly_places_every_body_of_a_surface_model_twice`, `a_surface_models_body_that_is_not_built_is_said_beside_the_one_that_is`.
+- **Status:** written on branch `r41-lost-fixes`, not built yet.
