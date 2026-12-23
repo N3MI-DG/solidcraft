@@ -1852,7 +1852,6 @@ impl UnreadStale {
     pub fn read(self) -> (Option<solidcraft_doc::SavedModel>, Vec<solidcraft_doc::unread_body::UnreadBody>) {
         // The open then has nothing to compare its rebuild with: the reason goes to the log.
         PackageReader::new(self.source)
-            .map_err(IoError::from)
             .and_then(|mut reader| native_cache::decode_geometry(&mut reader, self.manifest))
             .inspect_err(|e| log::warn!("the model another build saved with this design cannot be read: {e}"))
             .map_or_else(|_| (None, Vec::new()), |read| (read.model, read.unread))
