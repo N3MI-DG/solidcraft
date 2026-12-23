@@ -138,6 +138,9 @@ pub struct RepairReport {
     /// The part was a closed solid inside out (its volume proved negative): its faces were
     /// turned over, so that it faces outward (#21738).
     pub reoriented: bool,
+    /// The check of the repaired body as kept ([`crate::validation::failing_check`]): what it
+    /// fails, `None` when it passes.
+    pub check: Option<crate::CheckFailure>,
 }
 
 impl RepairReport {
@@ -252,6 +255,12 @@ pub fn repair(body: &Body, opts: &RepairOptions) -> Result<(Body, RepairReport)>
     report.largest_edge_tolerance[1] = largest_tolerance(after);
     report.closed = after.faces().len() > 0 && scx_stitch::open_edges(after).is_empty();
     report.modelling = true;
+    // The heal checked the body it gave back; a later step makes another body, checked here.
+    let changed_after_heal = !report.sewn.is_empty() || report.holes.iter().any(|h| h.patched);
+    report.check = match &report.healed {
+        Some(heal) if !changed_after_heal => heal.check.clone(),
+        _ => crate::validation::failing_check(&current)?.into_failure(),
+    };
     Ok((current, report))
 }
 
@@ -549,5 +558,31 @@ mod tests {
         for gap in [0.0, -1.0, 2.0, f64::NAN, f64::INFINITY] {
             assert!(repair(&b, &RepairOptions { gap, patch_holes: false, heal_first: true }).is_err(), "{gap}");
         }
+    }
+
+    /// Test change: main's part was a STEP block with two gaps, of which a narrow repair covered
+    /// one. scx proves both gaps as the block is read (behaviour decision 11), so there is no part
+    /// half covered. The part here is two boxes that run through each other, each without its lid:
+    /// the repair closes both, and what is left, that they cross, is not its to mend.
+    #[test]
+    fn partial_repair_populates_remaining_check_failures_on_report() {
+        let open = open_box(&box_faces());
+        let moved = transform(&open, Vec3::new(4.0, 7.0, 0.0), Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0), 0.0).unwrap();
+        let bad = stitch(&[&open, &moved], 0.0).unwrap();
+        assert!(crate::validation::failing_check(&bad).unwrap().failure().is_some());
+
+        // Partial repair: the lids are made, the crossing stays.
+        let opts = RepairOptions { gap: 0.2, patch_holes: true, heal_first: true };
+        let (partial, report) = repair(&bad, &opts).unwrap();
+        assert!(report.modelling);
+        assert_eq!(report.faces, [10, 12], "{report:?}");
+        assert!(report.check.is_some(), "partial repair must preserve remaining check failure: {report:?}");
+        assert_eq!(report.check, crate::validation::failing_check(&partial).unwrap().into_failure());
+
+        // Full repair: one box alone, whose lid is all it lacks.
+        let (full, full_report) = repair(&open, &opts).unwrap();
+        assert!(full_report.modelling);
+        assert!(full_report.check.is_none(), "full repair clears check failure: {:?}", full_report.check);
+        assert!(crate::validation::failing_check(&full).unwrap().passed());
     }
 }

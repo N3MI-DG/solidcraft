@@ -222,6 +222,7 @@ crates/kernel/src/modify_history_tests.rs::a_fold_names_its_room_as_the_largest_
 crates/kernel/src/modify_history_tests.rs::a_shell_of_an_l_past_half_its_legs_width_names_the_room PF6299 scx certifies the room it refused as NoSolid before
 crates/kernel/src/nets.rs::edit_refusals_and_edge_kinds_have_their_own_codes D98 a refusal named face index 4 as "face 4"
 crates/kernel/src/record_tests.rs::clockwise_loops_and_a_circle_of_arcs_keep_their_numbers unknown back to the pin's expectation
+crates/kernel/src/repair.rs::partial_repair_populates_remaining_check_failures_on_report D11 main's part was a STEP block with two gaps, a narrow repair covering one; scx proves both as it reads the block
 crates/kernel/src/scx/ops/blend/refusal.rs::a_kept_edge_that_does_not_finish_is_a_refusal D48+D56+PF3892 scx writes this refusal's row "(row PF3892)" into its message
 crates/kernel/src/scx/ops/blend/tests.rs::a_chamfer_wider_than_the_rounded_corners_builds_a_cone_to_the_setback_corner D50+PF3899 this asserted a 3 mm chamfer is refused naming a fit of at most 2.5 (the rounds' radius)
 crates/kernel/src/scx/ops/blend/tests.rs::a_fillet_too_large_for_its_faces_is_refused_as_too_large_not_unported D38+D39 the bar's four uprights at 3.5 used to be refused naming 3

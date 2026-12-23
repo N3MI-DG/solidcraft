@@ -38612,8 +38612,18 @@ fn repair_outcome_notes(name: &str, repaired: &Body, report: &kernel::RepairRepo
         refusal_notes.push("the kernel still refuses it".to_string());
     }
     let kind_word = if repaired.is_surface() { "surface" } else { "solid" };
-    let issue = (!report.modelling).then(|| {
-        Arc::new(kernel::ImportIssue {
+    let issue = if let Some(check) = &report.check {
+        Some(Arc::new(kernel::ImportIssue {
+            kind: kernel::IssueKind::NeedsRepair,
+            item: None,
+            part: name.to_string(),
+            paths: Vec::new(),
+            faces: 0,
+            times: 1,
+            detail: format!("{kind_word} '{name}': needs repair before it can be modelled: the kernel's check fails it: {check}"),
+        }))
+    } else if !report.modelling {
+        Some(Arc::new(kernel::ImportIssue {
             kind: kernel::IssueKind::NeedsRepair,
             item: None,
             part: name.to_string(),
@@ -38621,13 +38631,13 @@ fn repair_outcome_notes(name: &str, repaired: &Body, report: &kernel::RepairRepo
             faces: report.refused.len(),
             times: 1,
             detail: format!("{kind_word} '{name}': needs repair before it can be modelled: {}", refusal_notes.join("; ")),
-        })
-    });
+        }))
+    } else {
+        None
+    };
 
     let mut left = refusal_notes;
-    if !repaired.is_mesh()
-        && let Some(check) = kernel::failing_check(repaired).ok().and_then(kernel::Checked::into_failure)
-    {
+    if let Some(check) = &report.check {
         left.push(format!("the kernel's check still fails it: {check}"));
     }
     left.extend(
