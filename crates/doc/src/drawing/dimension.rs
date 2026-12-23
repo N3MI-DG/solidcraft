@@ -3079,7 +3079,8 @@ impl<'a> Lookup<'a> {
         // axis says nothing about the side.
         if let Some(picked) = point.extreme_along.map(Vec3::from) {
             let picked = farthest(apply_vector(&back, if side == Extreme::High { picked } else { -picked }));
-            let same_way = picked.and_then(|p| solidcraft_kernel::direction_cosine((outermost - centre).into(), (p - centre).into())).unwrap_or(0.0);
+            let same_way =
+                picked.and_then(|p| solidcraft_math::vector::direction_cosine((outermost - centre).into(), (p - centre).into(), 1e-9)).unwrap_or(0.0);
             if same_way.abs() <= 1e-6 {
                 return Err(Status::Unmeasurable(format!(
                     "edge `{name}`'s outermost point was picked along a direction square to the one measured now: neither side of its circle is that point"

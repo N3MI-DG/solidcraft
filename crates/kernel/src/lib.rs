@@ -521,6 +521,7 @@ pub use matchsurf::seam_continuity;
 pub use measure::BodyMeasure;
 pub use measure::MASS_ACCURACY;
 pub use measure::MassMeasure;
+pub use measure::box_clear_behind_plane;
 pub use measure::box_levels;
 pub use measure::cut_taken_volume;
 pub use measure::exact_mass_properties;

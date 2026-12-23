@@ -490,7 +490,8 @@ mod tests {
         assert_eq!(imp.bodies.len(), 1);
         let back = &imp.bodies[0];
         assert!(!back.closed && back.body.is_surface(), "re-imported closed surface became a solid");
-        assert!(back.body.topology().open_face_shells().is_empty(), "re-imported closed surface must remain closed");
+        let t = back.body.topology();
+        assert!((0..t.edge_count()).all(|e| t.edge_uses(e).is_some_and(|uses| uses.count() == 2)), "re-imported closed surface must remain closed");
         let area = crate::measure(&back.body).unwrap().area;
         assert!((area - 3800.0).abs() < 1e-6, "area {area} vs 3800.0");
 

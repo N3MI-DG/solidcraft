@@ -288,6 +288,7 @@ pub use eval::abandoned_sampled_displays;
 pub use eval::align_motion;
 pub use eval::blend_edge_by_name;
 pub use eval::blend_target;
+pub use eval::cable_path_seg;
 pub use eval::cell_grid::MAX_CUT_CELLS;
 pub use eval::cell_grid::SLOW_CUT_CELLS;
 pub use eval::cell_grid::cell_profile;
@@ -365,7 +366,6 @@ pub use eval::world_state_reusing;
 pub use eval::{BlendPick, blend_picks};
 pub use eval::{KeptEvaluation, STEP_EVALUATION_BYTES, StepEvaluationLedger, UpgradeEvaluation, features_built_here, step_evaluation_bytes};
 pub use eval::{NoRoom, no_room_for_tests};
-pub use eval::{cable_path_seg, swept_cable_body};
 #[doc(hidden)]
 pub use eval::{edge_flange_cut_salt, mirror_torus_salt};
 pub use eval::{feature_operation, keeps_removed_material, names_pieces_by_size};

@@ -408,11 +408,11 @@ pub fn end_directions(points: &[Vec2], chord: Vec2) -> (Vec2, Vec2) {
     (first.unwrap_or(chord * -1.0), last.unwrap_or(chord))
 }
 
-/// `dir`, or its reverse when `to` lies behind `from` along it (by more than [`EPS`]): the way of
+/// `dir`, or its reverse when `to` lies behind `from` along it (by more than [`crate::EPS`]): the way of
 /// `dir` that points from `from` toward `to`. A `to` level with `from` keeps `dir`.
 #[must_use]
 pub fn toward(dir: Vec3, from: Vec3, to: Vec3) -> Vec3 {
-    if (to - from).dot(dir) < -EPS { dir * -1.0 } else { dir }
+    if (to - from).dot(dir) < -crate::EPS { dir * -1.0 } else { dir }
 }
 
 /// Whether a face whose unit normal is `normal` is seen side on along the unit direction `view`:

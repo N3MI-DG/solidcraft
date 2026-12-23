@@ -53,6 +53,11 @@ pub fn cancelled() -> bool {
     CURRENT.with(|c| c.borrow().as_ref().is_some_and(|w| w.cancelled()))
 }
 
+/// Whether this thread's work was asked to stop, by its watch or by its stop token.
+pub(crate) fn stopped() -> bool {
+    cancelled() || crate::stop_token().is_some_and(|token| token.is_cancelled())
+}
+
 /// The error long work returns when its watch cancelled it.
 pub(crate) fn cancelled_error(what: &str) -> crate::KernelError {
     crate::KernelError::Failed(format!("{what} cancelled"))

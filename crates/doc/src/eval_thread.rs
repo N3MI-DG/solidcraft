@@ -2573,20 +2573,13 @@ mod tests {
         let bore = kernel::cylinder(Vec3::new(0.0, 0.0, -1.0), z, 2.46, 12.0).unwrap();
         let body = kernel::boolean(&outer, &bore, BoolOp::Cut).unwrap().unwrap();
         let cyl = kernel::cylinder_face_at(&body, Vec3::new(2.46, 0.0, 5.0)).unwrap();
-        // An empty spline cannot be converted to an exact query curve (None),
-        // while the body's chart retains the boundary available to the fallback.
-        let mut record = kernel::query::Query::of(&body).record().clone();
-        for edge in &mut record.edges {
-            edge.curve = solidcraft_values::brep::Curve::Spline { knots: Vec::new(), points: Vec::new() };
-            edge.nurbs = None;
-        }
-        let unreadable = kernel::query::Query::new(&record);
+        // Test change (c28): main spoils a record's edge curves so the exact extent can't be
+        // read. The port has no record to spoil, so the measure given says none; the body's chart
+        // retains the boundary available to the fallback either way.
         let mut checked = false;
-        let wall = wall_cut_through_with_extent(&body, &cyl, 3.0, (1.0, 9.0), |_, f| {
-            let extent = unreadable.cylinder_axial_extent(f, body.tolerance());
-            assert!(extent.is_none());
+        let wall = wall_cut_through_with_extent(&body, &cyl, 3.0, (1.0, 9.0), |_, _| {
             checked = true;
-            extent
+            None
         })
         .unwrap();
         assert!(checked, "the coaxial wall must be measured");

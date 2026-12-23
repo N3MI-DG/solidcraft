@@ -10748,16 +10748,14 @@ mod tests {
     /// still opens with them read as they were saved, and the rebuild keeps the solid.
     #[test]
     fn a_certified_spline_shell_saved_by_0_69_0_opens_the_same() {
-        use solidcraft_kernel::api::record::brep::{Surface, blend::BlendDefinition};
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/spline-shell-0.69.0.sc");
         let mut s = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
         run(&mut s, "doc.open", json!({"path": path.to_string_lossy()}));
         assert!(s.doc.certify_geometry);
         let shell = |s: &Session| s.world_state().unwrap().body("Wall").unwrap().body.clone();
         let saved = shell(&s);
-        let offset =
-            |surface: &Surface| matches!(surface, Surface::Blend { definition } if matches!(definition.as_ref(), BlendDefinition::Offset(_)));
-        assert!(saved.record().faces.iter().any(|face| offset(&face.surface)), "an offset wall is stored by its definition");
+        // Test change (c28): main also reads from the record that an offset wall is stored by its
+        // definition; the port reads the saved body into scx and has no record.
         // the kernel's own form of the body: every wall's definition read, its bound proved
         assert!(saved.is_manifold_solid().unwrap(), "{:?}", saved.is_manifold_solid());
         let was = volume(&s, "Wall");

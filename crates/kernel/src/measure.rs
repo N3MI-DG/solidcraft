@@ -1063,10 +1063,10 @@ mod tests {
         let station = |x: f64| Plane { origin: Vec3::new(x, 0.0, 0.0), x: Vec3::Y, y: Vec3::Z };
         let body = crate::loft(&[(station(0.0), ellipse(30.0, 20.0)), (station(100.0), ellipse(20.0, 12.0))]).unwrap();
         let pull = Pull { origin: Vec3::ZERO, direction: Vec3::Y, on_plane: 1e-9 };
-        let facts = crate::pull_side::pull_side_facts(&body, &pull).unwrap();
+        let facts = crate::measure::pull_side_facts(&body, &pull).unwrap();
         let faces: Vec<usize> = (0..facts.len()).collect();
         let hundredth = 0.01 * std::f64::consts::PI / 180.0;
-        let past = crate::pull_side::normals_past(&body, &faces, &pull, std::f64::consts::FRAC_PI_2 + hundredth).unwrap();
+        let past = crate::measure::normals_past(&body, &faces, &pull, std::f64::consts::FRAC_PI_2 + hundredth).unwrap();
         assert_eq!(past.len(), facts.len());
         for (f, p) in facts.iter().zip(&past) {
             match f.shape {
@@ -1078,7 +1078,7 @@ mod tests {
             }
         }
         assert!(facts.iter().any(|f| f.shape == Shape::Other), "{facts:?}");
-        assert!(crate::pull_side::normals_past(&body, &[facts.len()], &pull, 1.0).is_err());
-        assert!(crate::pull_side::normals_past(&body, &faces, &pull, 4.0).is_err());
+        assert!(crate::measure::normals_past(&body, &[facts.len()], &pull, 1.0).is_err());
+        assert!(crate::measure::normals_past(&body, &faces, &pull, 4.0).is_err());
     }
 }

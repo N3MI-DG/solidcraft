@@ -206,7 +206,7 @@ fn cylinder_face_reaches_the_peak_of_a_traced_rim() {
         // Test change (c28): the edge's curve is read from scx: neither a line nor a circle or
         // ellipse, a curve traced or fitted.
         let kind = cut.edge_curve_kind(e);
-        !matches!(kind, crate::EdgeCurveKind::Line | crate::EdgeCurveKind::Circle | crate::EdgeCurveKind::Ellipse)
+        !matches!(kind, crate::EdgeCurveKind::Line | crate::EdgeCurveKind::Circle { .. } | crate::EdgeCurveKind::Ellipse)
     }));
     let c = crate::cylinder_face(&cut, face).unwrap();
     // On the shaft the crossing cylinder gives z = 10 + sqrt(100 - y²), with a maximum

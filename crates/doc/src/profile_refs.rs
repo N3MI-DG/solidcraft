@@ -1948,6 +1948,7 @@ mod tests {
             outputs: ["l7", "l8", "l9", "l10"].iter().map(|id| id.to_string()).collect(),
             distance: 2.0,
             closed: true,
+            free_ends: false,
             topology: None,
         });
         let report = solve(&mut sketch);

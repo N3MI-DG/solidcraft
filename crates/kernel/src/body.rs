@@ -3080,14 +3080,14 @@ impl Body {
     /// passed on. A mesh body's are its triangles'.
     pub fn faces(&self, _tol: f64) -> Result<Vec<FaceInfo>> {
         let stopped = || KernelError::Stopped("face measurement cancelled".into());
-        if crate::watch::cancelled() {
+        if crate::watch::stopped() {
             return Err(stopped());
         }
         let Some(mb) = &self.mesh else {
             self.scx()?;
             return (0..self.face_count())
                 .map(|index| {
-                    if crate::watch::cancelled() {
+                    if crate::watch::stopped() {
                         return Err(stopped());
                     }
                     let unmeasured = FaceInfo { index, area: 0.0, centroid: Vec3::ZERO, plane_normal: None };
@@ -3103,35 +3103,7 @@ impl Body {
                 })
                 .collect();
         };
-        let m = mb.to_mesh();
-        let nf = self.face_count();
-        let mut acc: Vec<(f64, Vec3, Vec3, bool)> = vec![(0.0, Vec3::ZERO, Vec3::ZERO, true); nf];
-        for (t, f) in m.triangles.iter().zip(&m.tri_face) {
-            let Some([a, b, c]) = m.tri(t) else { continue };
-            let cr = (b - a).cross(c - a);
-            let ar = cr.len() * 0.5;
-            if let Some(slot) = acc.get_mut(*f as usize) {
-                slot.0 += ar;
-                slot.1 += (a + b + c) * (ar / 3.0);
-                if let Some(n) = cr.normalized() {
-                    if slot.2 == Vec3::ZERO {
-                        slot.2 = n;
-                    } else if slot.2.dot(n) < 1.0 - 1e-6 {
-                        slot.3 = false;
-                    }
-                }
-            }
-        }
-        Ok(acc
-            .into_iter()
-            .enumerate()
-            .map(|(index, (area, c, n, planar))| FaceInfo {
-                index,
-                area,
-                centroid: if area > 0.0 { c / area } else { Vec3::ZERO },
-                plane_normal: (planar && n != Vec3::ZERO).then_some(n),
-            })
-            .collect())
+        crate::meshbody::face_info(&mb.positions, &mb.triangles).map(|face| vec![face])
     }
 
     /// The edge nearest `p` and its distance: for a B-rep, the exact distance to each edge's own

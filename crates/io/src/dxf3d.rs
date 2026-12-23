@@ -592,9 +592,9 @@ mod tests {
     #[test]
     fn a_drawing_is_placed_about_its_pivot_exactly_at_a_quarter_turn() {
         let mut g = vec![Entity3 { layer: "0".into(), geom: Geom3::Point(Vec3::new(3.0, 1.0, 5.0)) }];
-        place_entities(&mut g, [1.0, 1.0], 2.0, 90.0, [10.0, 20.0]).unwrap();
-        assert_eq!(g[0].geom, Geom3::Point(Vec3::new(10.0, 24.0, 10.0)));
-        assert!(place_entities(&mut g, [0.0, 0.0], 0.0, 0.0, [0.0, 0.0]).is_err());
+        place_entities(&mut g, [1.0, 1.0, 1.0], 2.0, 90.0, [10.0, 20.0, 30.0]).unwrap();
+        assert_eq!(g[0].geom, Geom3::Point(Vec3::new(10.0, 24.0, 38.0)));
+        assert!(place_entities(&mut g, [0.0; 3], 0.0, 0.0, [0.0; 3]).is_err());
     }
 
     #[test]

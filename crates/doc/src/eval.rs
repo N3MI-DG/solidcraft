@@ -21844,7 +21844,7 @@ fn hole_reach(
         }
         _ => 0.0,
     };
-    let recess_end = if recess > 0.0 { recess_past_exit(st, position, dir, recess, wide, -bottom, cut) } else { None };
+    let recess_end = if recess > 0.0 { recess_past_exit(st, position, dir, recess, wide, -bottom, cut)? } else { None };
     Ok(HoleReach { size, top, rise, above, full_run_on: top == column_top, exits, bottom, bore_end, recess_end, far })
 }
 
@@ -21923,26 +21923,26 @@ fn countersink_cuts(rc: f64, r: f64, rb: f64) -> Option<bool> {
 /// the hole comes out as wide as the recess at every size of part (#32267). `None` when its floor
 /// lies anywhere else, the exit slants or curves away from it, or other material is close beyond:
 /// it is then cut as deep as it says. `reach` is the hole's own.
-fn recess_past_exit(st: &ModelState, position: &Vec3, dir: Vec3, recess: f64, rc: f64, reach: f64, cut: &[String]) -> Option<f64> {
+fn recess_past_exit(st: &ModelState, position: &Vec3, dir: Vec3, recess: f64, rc: f64, reach: f64, cut: &[String]) -> Result<Option<f64>> {
     let size = hole_axis_size(st, position, dir);
     // Nearly every recess ends inside the material, which one point past its floor tells.
     let past = *position + dir * (recess + size * 1e-6);
     let mut cuts = st.bodies.iter().filter(|b| !b.body.is_mesh() && (cut.is_empty() || cut.contains(&b.name)) && may_hold(b, past));
     if cuts.any(|b| matches!(b.body.classify_point(past), Ok(kernel::PointClass::Inside))) {
-        return None;
+        return Ok(None);
     }
-    let FarExit::At(exit) = hole_last_exit(st, position, dir, reach, cut) else { return None };
+    let FarExit::At(exit) = hole_last_exit(st, position, dir, reach, cut) else { return Ok(None) };
     // The exit is found on the faces, so a recess exactly as deep as the material can read a
     // rounding shallower or deeper than it.
     if (recess - exit).abs() > size * HOLE_ROUNDING {
-        return None;
+        return Ok(None);
     }
-    let exit_plane = Plane::from_normal(*position + dir * exit, dir)?;
+    let Some(exit_plane) = Plane::from_normal(*position + dir * exit, dir) else { return Ok(None) };
     if entry_face_rise(st, &exit_plane.origin, &exit_plane, rc) > rc * 1e-4 {
-        return None;
+        return Ok(None);
     }
-    let (run, near) = hole_run_on(st, &exit_plane, rc, (size * 0.01).max(0.1), cut);
-    near.is_empty().then_some(exit + run)
+    let (run, near) = hole_run_on(st, &exit_plane, rc, (size * 0.01).max(0.1), cut)?;
+    Ok(near.is_empty().then_some(exit + run))
 }
 
 /// How far a planar or curved face the hole enters by at `position` rises above `plane` (the

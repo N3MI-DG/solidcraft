@@ -253,9 +253,10 @@ fn number_in_words(v: f64) -> String {
 
 /// Face `f` as a user finds it in the view: the kind of surface, which way a flat face looks,
 /// and `point`, a point inside its edges, in millimetres, where the body could give one.
-fn face_in_words(body: &Body, f: usize, point: Option<Vec3>) -> String {
-    let kind = match surf_of(body, f) {
-        Some(Surf::Plane { n, .. }) => {
+fn face_in_words(body: &Body, f: usize, point: Option<solidcraft_values::Vec3>) -> String {
+    use crate::FaceSurface as Surf;
+    let kind = match crate::face_surface(body, f) {
+        Some(Surf::Plane { normal: n, .. }) => {
             let axis = [(n.x, "X", "", ""), (n.y, "Y", "", ""), (n.z, "Z", " (up)", " (down)")]
                 .into_iter()
                 .find(|(c, ..)| c.abs() > 1.0 - 1e-9)

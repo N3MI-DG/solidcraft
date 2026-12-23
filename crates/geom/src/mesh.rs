@@ -129,6 +129,11 @@ impl Aabb3 {
         let d = (self.min - p).max(p - self.max).max(Vec3::ZERO);
         solidcraft_math::det::hypot(solidcraft_math::det::hypot(d.x, d.y), d.z)
     }
+    /// The distance between the two boxes' nearest points: 0 when they meet.
+    pub fn distance_to_box(&self, o: &Aabb3) -> f64 {
+        let d = (self.min - o.max).max(o.min - self.max).max(Vec3::ZERO);
+        solidcraft_math::det::hypot(solidcraft_math::det::hypot(d.x, d.y), d.z)
+    }
     /// The box both hold: empty when they do not meet.
     pub fn intersection(&self, o: &Aabb3) -> Aabb3 {
         Aabb3 { min: self.min.max(o.min), max: self.max.min(o.max) }

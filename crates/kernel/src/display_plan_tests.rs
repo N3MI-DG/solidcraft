@@ -826,9 +826,8 @@ fn a_ring_touching_itself_at_a_vertex_meshes_strictly() {
     };
     let stepped =
         ok(crate::boolean(&prism(Vec2::ZERO, 20.0, 0.0, 5.0), &prism(Vec2::new(10.0, 0.0), 10.0, 5.0, 15.0), crate::BoolOp::Union)).unwrap();
-    let (_, stats) = ok(plan(&stepped, 1e-4, None));
+    let (mesh, stats) = ok(plan(&stepped, 1e-4, None));
     assert!(stats.lenient.is_empty(), "{:?}", stats.lenient.iter().map(|r| &r.reason).collect::<Vec<_>>());
-    let mesh = plan.evaluate_mesh();
     let area: f64 = mesh
         .triangles
         .iter()

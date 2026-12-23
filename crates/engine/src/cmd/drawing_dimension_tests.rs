@@ -7512,17 +7512,17 @@ fn a_section_views_lines_name_the_parts_own_faces_and_edges() {
     let named = |index: usize| json!({"body": "Bush", "index": index, "path": []});
     for (walls, value, text) in [([274.0, 286.0], 12.0, "Ø12.00"), ([265.0, 295.0], 30.0, "Ø30.00")] {
         for x in walls {
-            let solidcraft_kernel::hlr::Source::Silhouette { face } = pick(&mut s, x, 155.0) else {
+            let crate::drawing_view::Source::Silhouette { face } = pick(&mut s, x, 155.0) else {
                 panic!("the wall at x = {x} isn't its surface's outline: {:?}", pick(&mut s, x, 155.0))
             };
             reads(&add(&mut s, section, json!({"cylinder": {"face": named(face)}})), value, text);
         }
     }
     for x in [250.0, 310.0] {
-        let solidcraft_kernel::hlr::Source::Silhouette { face } = pick(&mut s, x, 129.0) else { panic!("the flange's wall at x = {x}") };
+        let crate::drawing_view::Source::Silhouette { face } = pick(&mut s, x, 129.0) else { panic!("the flange's wall at x = {x}") };
         reads(&add(&mut s, section, json!({"cylinder": {"face": named(face)}})), 60.0, "Ø60.00");
     }
-    let solidcraft_kernel::hlr::Source::Edge { edge, .. } = pick(&mut s, 302.0, 133.0) else { panic!("the flange's top isn't an edge") };
+    let crate::drawing_view::Source::Edge { edge, .. } = pick(&mut s, 302.0, 133.0) else { panic!("the flange's top isn't an edge") };
     reads(&add(&mut s, section, json!({"length": {"edge": named(edge)}})), 60.0, "60.00");
 }
 
@@ -7546,7 +7546,7 @@ fn an_edge_the_cut_leaves_whole_names_the_parts_edge() {
     let d = s.drawing("test").unwrap().clone();
     let centre = crate::drawing_scene::views_on(&s, &d, sheet).unwrap().into_iter().find(|(id, ..)| *id == view).map(|(.., c)| c).unwrap();
     let hit = crate::drawing_scene::line_at(&mut s, sheet, centre + Vec2::new(0.0, 10.0), 0.3).unwrap().unwrap();
-    let solidcraft_kernel::hlr::Source::Edge { edge, .. } = hit.source else { panic!("an edge: {hit:?}") };
+    let crate::drawing_view::Source::Edge { edge, .. } = hit.source else { panic!("an edge: {hit:?}") };
     let model = EdgePick::Index { body: "Plate".into(), index: edge };
     let ends = s.doc.edge_line(&s.model, &model, &[]).unwrap();
     assert!(ends.iter().all(|p| (p.z - 20.0).abs() < 1e-9) && (ends[0].x - ends[1].x).abs() > 9.0, "{ends:?}");
@@ -7579,7 +7579,7 @@ fn lines_clicked_on_a_section_are_drawn_there(y: f64) {
             // On the section's plane: x across, z up, the cut at y = 0.
             let model = Vec3::new(at.x - 280.0, 0.0, at.y - 125.0);
             match hit.source {
-                solidcraft_kernel::hlr::Source::Edge { edge, .. } => {
+                crate::drawing_view::Source::Edge { edge, .. } => {
                     let line = edges.get(edge).unwrap_or_else(|| panic!("{at:?}: the part has no edge {edge}"));
                     let off = line
                         .windows(2)
@@ -7588,7 +7588,7 @@ fn lines_clicked_on_a_section_are_drawn_there(y: f64) {
                     assert!(off < 0.6, "{at:?} names edge {edge}, {off} mm away on the section's plane (cut at y = {y})");
                     on_edges += 1;
                 }
-                solidcraft_kernel::hlr::Source::Silhouette { face } => {
+                crate::drawing_view::Source::Silhouette { face } => {
                     let read =
                         outline(&s, section, "Bush", face, &[], at).unwrap_or_else(|| panic!("{at:?} names face {face}, no cylinder of the part"));
                     let c = read.seen.cylinder;

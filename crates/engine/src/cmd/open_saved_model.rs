@@ -601,7 +601,7 @@ pub(super) fn same_faces(a: &solidcraft_kernel::Body, b: &solidcraft_kernel::Bod
             (0..3).all(|k| !(p[k] < lo[k] - reach || p[k] > hi[k] + reach))
         })
     };
-    let v = |p: &[f64; 3]| solidcraft_kernel::api::record::Vec3::new(p[0], p[1], p[2]);
+    let v = |p: &[f64; 3]| solidcraft_values::Vec3::new(p[0], p[1], p[2]);
     (0..a.face_count())
         .map(|i| {
             if wanted.get(i) != Some(&true) {
@@ -629,10 +629,8 @@ pub(super) fn lies_in(a: &solidcraft_kernel::Body, b: &solidcraft_kernel::Body) 
         return false;
     }
     let (tol, edges) = (body_tolerance(a), face_edges(a));
-    let points: Vec<_> = (0..a.face_count())
-        .flat_map(|i| face_points(a, i, &edges, tol))
-        .map(|p| solidcraft_kernel::api::record::Vec3::new(p[0], p[1], p[2]))
-        .collect();
+    let points: Vec<_> =
+        (0..a.face_count()).flat_map(|i| face_points(a, i, &edges, tol)).map(|p| solidcraft_values::Vec3::new(p[0], p[1], p[2])).collect();
     !points.is_empty() && b.classify_points(&points).is_ok_and(|at| at.iter().all(|c| !matches!(c, solidcraft_kernel::PointClass::Outside)))
 }
 

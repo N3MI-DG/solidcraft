@@ -111,7 +111,7 @@ pub fn of_scx(b: &scx_brep::Brep, ids: &crate::scx::Ids) -> Topology {
 }
 
 /// A body's topology in indices ([`Topology`]).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BodyTopology<'a> {
     Held(&'a Topology),
 }

@@ -26,7 +26,6 @@ use solidcraft_geom::drawing_detail::{Boundary, Shape};
 use solidcraft_geom::drawing_view::{Scale, ViewFrame};
 use solidcraft_geom::paper::line::LineGroup;
 use solidcraft_geom::{Aabb2, EPS};
-use solidcraft_kernel::hlr::Source;
 use solidcraft_render::VisualStyle;
 use solidcraft_values::{Plane, Vec2};
 
@@ -1087,7 +1086,7 @@ fn clear_of_plane(body: &ModelBody, plane: &Plane) -> Option<SectionCut> {
     // For retained bodies the regular section constructor resets placement-dependent mesh
     // sharing and creates the two-operand history. Reusing the original body instead can
     // change which tessellation supplies an occurrence, even when the plane misses it.
-    solidcraft_kernel::measure::box_clear_behind_plane(&body.body, plane).ok()?.then_some(SectionCut::Away)
+    solidcraft_kernel::box_clear_behind_plane(&body.body, plane).ok()?.then_some(SectionCut::Away)
 }
 
 /// Pre-warms the display meshes of unmeshed bodies in parallel so measuring extents across

@@ -396,7 +396,7 @@ fn product_name(ex: &Exchange, definition: u64) -> String {
 /// file such a model stays the solid it encloses.
 fn own_closed_surface(ex: &Exchange, item: u64) -> bool {
     let closed_shell = |id: u64| ex.get(id).is_some_and(|e| e.name() == "CLOSED_SHELL");
-    ex.header().file_name().is_ok_and(|f| f.preprocessor_version.trim() == crate::step_out::PREPROCESSOR)
+    ex.header.file_name().is_some_and(|f| f.preprocessor_version.trim() == crate::step_out::PREPROCESSOR)
         && ex.get(item).filter(|e| e.name() == "SHELL_BASED_SURFACE_MODEL").is_some_and(|e| {
             e.params().get(1).and_then(Param::as_list).is_some_and(|s| !s.is_empty() && s.iter().all(|p| p.as_ref_id().is_some_and(closed_shell)))
         })

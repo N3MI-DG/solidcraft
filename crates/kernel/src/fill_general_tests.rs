@@ -11,7 +11,7 @@ use scx_nurbs::Approach;
 use scx_surface::Surface as XSurface;
 use solidcraft_geom::prelude::*;
 use solidcraft_math::det::DetMath as _;
-use solidcraft_values::{Loop2, Plane, Region2, Vec2, Vec3};
+use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 
 use super::{PatchReport, PatchSpec, patch_edges_across, patch_edges_crowned, patch_edges_report};
 use crate::body::Body;
@@ -744,6 +744,15 @@ fn a_corner_of_three_rounds_patched_g2_meets_the_rounds() {
     assert!(patch_edges_report(&b, &top, &spec(Continuity::G3)).is_err());
 }
 
+/// The prism on `outer`, `height` high, its top cut by a cylinder of radius `r` along x at z =
+/// `axis`: the faces of it at `keep` (a sheet), and the cut solid's volume.
+fn saddle_cut(outer: Loop2, height: f64, r: f64, axis: f64, keep: &[Vec3]) -> (Body, f64) {
+    let prism = extrude(&Plane::XY, &[Region2 { outer, holes: vec![] }], 0.0, height).unwrap().pop().unwrap();
+    let tool = cylinder(Vec3::new(-60.0, 0.0, axis), Vec3::X, r, 120.0).unwrap();
+    let solid = boolean(&prism, &tool, BoolOp::Cut).unwrap().unwrap();
+    (copy_faces(&solid, keep).unwrap(), measure(&solid).unwrap().volume)
+}
+
 /// A hole of fewer than three corners is the ring whatever its count of edges, each the rim of
 /// a saddle cut on a prism's top: a whole circle (one edge), patched G1 to the walls, and three
 /// tangent arcs meeting in one corner (a half circle and two arcs twice its radius), patched
@@ -771,11 +780,13 @@ fn a_saddle_hole_of_fewer_than_three_corners_is_patched_on_any_count_of_edges() 
     ];
     for (name, g, (open, cut)) in cases {
         let rim = free_edge_points(&open);
-        let (fill, r) = patch_edges_report(&open, &rim, &spec(g)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let (closed, r) = patch_edges_report(&open, &rim, &spec(g)).unwrap_or_else(|e| panic!("{name}: {e}"));
         report(name, &r);
-        check_face(name, &open, &fill);
-        assert!(r.normal_deviation_deg <= PATCH_ANGLE_TOL_DEG, "{name}");
-        let volume = measure(&stitch(&[&open, &fill], 0.0).unwrap()).unwrap().volume;
+        // Test change (c28): scx's patch comes stitched to the part, so the closed body is what is
+        // checked, not the patch alone and a stitch of the two.
+        check_closed(name, &open, &closed);
+        assert!(r.normal_deviation_deg <= super::PATCH_ANGLE_TOL_DEG, "{name}");
+        let volume = measure(&closed).unwrap().volume;
         eprintln!("{name}: sealed {volume:.2} mm³, the cut solid {cut:.2}");
         // G0 spans the rim about as the saddle did; G1 carries the walls up into a dome over it.
         let held = if g == Continuity::G0 { (volume - cut).abs() <= 0.02 * cut } else { volume > cut };

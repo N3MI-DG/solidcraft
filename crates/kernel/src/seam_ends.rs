@@ -172,7 +172,7 @@ fn face_from(h: &History, f: usize) -> Option<usize> {
 /// body): `body`'s history over the sewn body.
 fn over(body: &Body, inner: &History) -> Result<History> {
     let h = body.history().ok_or_else(|| failed("a step of setting a seam's ends apart left no history"))?;
-    h.clone().substituted(0, inner).map_err(crate::history::history_failed)
+    h.clone().substituted(0, inner).map_err(KernelError::from)
 }
 
 /// `sewn` (two surface bodies sewn by [`crate::stitch`], whose history it carries) with each face
@@ -248,12 +248,8 @@ pub fn seam_ends_rejoined(apart: &SeamEndsSetApart, blended: &Body) -> Result<Bo
     let aside_h = apart.aside.history().ok_or_else(|| failed("the pieces set aside have no history"))?;
     let blended_h = over(blended, kept_h)?;
     let joined = crate::stitch(&[blended, &apart.aside], 0.0)?;
-    let joined_h = joined
-        .history()
-        .ok_or_else(|| failed("the stitch left no history"))?
-        .clone()
-        .over(&[&blended_h, aside_h])
-        .map_err(crate::history::history_failed)?;
+    let joined_h =
+        joined.history().ok_or_else(|| failed("the stitch left no history"))?.clone().over(&[&blended_h, aside_h]).map_err(KernelError::from)?;
     let joined = joined.with_history_counts(joined_h.clone(), &apart.counts)?;
     // The edges between two pieces of one face this split.
     let eligible: Vec<usize> = (0..joined.edge_count())
@@ -269,6 +265,6 @@ pub fn seam_ends_rejoined(apart: &SeamEndsSetApart, blended: &Body) -> Result<Bo
         return Ok(joined);
     }
     let Some((merged, h)) = merge_across(&joined, &eligible)? else { return Ok(joined) };
-    let h = h.substituted(0, &joined_h).map_err(crate::history::history_failed)?;
+    let h = h.substituted(0, &joined_h).map_err(KernelError::from)?;
     merged.with_history_counts(h, &apart.counts)
 }

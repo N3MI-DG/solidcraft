@@ -727,7 +727,6 @@ mod tests {
     /// lowers the star-point bound.
     #[test]
     fn star_point_seams_are_only_positional_today() {
-        use solidcraft_geom::tess::nurbs_surface;
         use solidcraft_math::det::DetMath;
         use solidcraft_values::Vec3;
         // Four spans a side: interior faces have all vertices valence 4 (regular), corners have
@@ -756,7 +755,7 @@ mod tests {
                 2 => (1.0 - s, 1.0),
                 _ => (0.0, 1.0 - s),
             };
-            let jet = nurbs_surface(patch).jet(u, v).unwrap();
+            let jet = patch.jet([u, v]).unwrap();
             (jet.point, jet.normal().expect("a fitted patch is not singular"))
         };
         let regular_face = |f: usize| cage.faces[f].iter().all(|&v| topo.incident[v].len() == 4);

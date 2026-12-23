@@ -198,13 +198,13 @@ fn length_tables(edges: &[RingEdge<'_>]) -> Option<Vec<Vec<(f64, f64)>>> {
     let mut from = 0.0;
     for e in edges {
         let space = Space::new(e.degree, e.knots.to_vec()).ok()?;
+        let points: Vec<HPoint> = e.points.iter().map(|&[x, y, z, w]| HPoint { x, y, z, w }).collect();
         let [a, b] = e.domain();
         let mut table = Vec::with_capacity(RING_LENGTH_SAMPLES + 1);
         let mut last: Option<Vec3> = None;
         for i in 0..=RING_LENGTH_SAMPLES {
             let t = if i == RING_LENGTH_SAMPLES { b } else { a + (b - a) * i as f64 / RING_LENGTH_SAMPLES as f64 };
-            let [x, y, z, w] = space.eval(e.points, t, 0).ok()?;
-            let p = HPoint { x, y, z, w }.project()?;
+            let p = space.eval(&points, t, 0).ok()?.project()?;
             if let Some(q) = last {
                 from += q.dist(p);
             }
@@ -237,15 +237,15 @@ mod tests {
     /// A circle of radius `r` about the origin in the xy plane from angle `a0` to `a1`
     /// (radians, at most a half turn), as a rational quadratic arc: its knots and homogeneous
     /// points.
-    fn arc(r: f64, a0: f64, a1: f64) -> (Vec<f64>, Vec<[f64; 4]>) {
+    fn arc(r: f64, a0: f64, a1: f64) -> (Vec<f64>, Vec<HPoint>) {
         let half = 0.5 * (a1 - a0);
         let w = half.det_cos();
         let mid = 0.5 * (a0 + a1);
         let m = r / w;
         let points = vec![
-            [r * a0.det_cos(), r * a0.det_sin(), 0.0, 1.0],
-            [w * m * mid.det_cos(), w * m * mid.det_sin(), 0.0, w],
-            [r * a1.det_cos(), r * a1.det_sin(), 0.0, 1.0],
+            HPoint { x: r * a0.det_cos(), y: r * a0.det_sin(), z: 0.0, w: 1.0 },
+            HPoint { x: w * m * mid.det_cos(), y: w * m * mid.det_sin(), z: 0.0, w },
+            HPoint { x: r * a1.det_cos(), y: r * a1.det_sin(), z: 0.0, w: 1.0 },
         ];
         (vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0], points)
     }
@@ -253,8 +253,7 @@ mod tests {
     /// The point of `edge` at `t`, projected.
     fn at(edge: &RingEdge<'_>, t: f64) -> Vec3 {
         let space = Space::new(edge.degree, edge.knots.to_vec()).unwrap();
-        let [x, y, z, w] = space.eval(edge.points, t, 0).unwrap();
-        HPoint { x, y, z, w }.project().unwrap()
+        space.eval(edge.points, t, 0).unwrap().project().unwrap()
     }
 
     /// Each side's pieces run on from the last and share the side's fractions from 0 to 1, and

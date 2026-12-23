@@ -1,6 +1,5 @@
 //! Helical sweeps (coils, springs) and lofts to a point (pyramids, cones).
 
-use solidcraft_geom::Mesh;
 use solidcraft_geom::prelude::*;
 use solidcraft_math::det::DetMath;
 use solidcraft_values::{Loop2, Plane, Region2, Vec2, Vec3};

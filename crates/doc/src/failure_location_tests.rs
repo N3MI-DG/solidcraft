@@ -42,6 +42,7 @@ fn refused_round(doc: &mut Document, component: u64) -> u64 {
             tangent_chain: true,
             edge_radii: Vec::new(),
             overflow: crate::FilletOverflow::RollPast,
+            saved_radii: Vec::new(),
         },
     )
 }
@@ -151,6 +152,7 @@ fn a_warning_that_names_several_places_keeps_them_all() {
         tangent_chain: false,
         edge_radii: Vec::new(),
         overflow: crate::FilletOverflow::RollPast,
+        saved_radii: Vec::new(),
     };
     let cube = FeatureKind::Box {
         corner: point_expr(Vec3::ZERO),

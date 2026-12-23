@@ -22,8 +22,8 @@ pub fn hole_stacks(bodies: &[&Body], o: &Options) -> Result<Stacks, HoleStacksRe
 /// # Errors
 /// As [`hole_stacks`].
 pub fn hole_stacks_with(bodies: &[&Body], whole: &[Vec<Bore>], o: &Options) -> Result<Stacks, HoleStacksRefused> {
-    let records = bodies.iter().map(|b| b.try_record().map_err(|e| HoleStacksRefused(e.to_string()))).collect::<Result<Vec<_>, _>>()?;
-    crate::ops::hole_stacks::hole_stacks_with(&records, whole, o)
+    let views = bodies.iter().map(|b| b.view().map_err(|e| HoleStacksRefused(e.to_string()))).collect::<Result<Vec<_>, _>>()?;
+    crate::ops::hole_stacks::hole_stacks_with(&views, whole, o)
 }
 
 /// The bores of one `body`: every round hole (a wall a keyway interrupts too) and every

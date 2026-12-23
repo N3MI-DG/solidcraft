@@ -1,8 +1,8 @@
 //! Faceted screw sweeps on plain points, for mesh bodies and reference inputs.
 
-use crate::Mesh;
+use crate::{Mesh, MeshGeom};
+use solidcraft_math::PlaneGeom;
 use solidcraft_math::det::DetMath;
-use solidcraft_math::plane_geom::PlaneGeom;
 use solidcraft_math::vec_geom::Vec3Geom;
 use solidcraft_values::{Plane, Vec2, Vec3};
 

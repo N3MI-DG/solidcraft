@@ -7922,6 +7922,7 @@ fn a_fast_round_its_check_refuses_beside_the_evaluation_is_run_again_certified()
             tangent_chain: true,
             edge_radii: Vec::new(),
             overflow: crate::FilletOverflow::RollPast,
+            saved_radii: Vec::new(),
         };
         let mut rounded = solid.clone();
         let fillet = rounded.add_feature(round, Some("Round")).unwrap();

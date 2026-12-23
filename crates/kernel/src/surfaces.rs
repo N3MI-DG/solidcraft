@@ -3941,6 +3941,7 @@ mod tests {
 #[cfg(test)]
 mod requested_tolerance_tests {
     use super::*;
+    use crate::box_solid;
 
     /// Main's #30637 test: a lid lifted by `gap` leaves four pairs of rim edges unless the
     /// requested tolerance spans that gap: closed topology is [6, 12, 8], open is [6, 16, 12].

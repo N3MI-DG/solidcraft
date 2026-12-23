@@ -411,7 +411,7 @@ fn without_face_ties(name: &str) -> Option<crate::persistent_name::EdgeName> {
 /// other cap's edge. The caller checks that the body has not moved: its box is the saved one, and
 /// no earlier feature places bodies whole.
 pub(crate) fn retied_edge(b: &ModelBody, m: &EdgeView, name: &str, found: Option<usize>, near: Vec3) -> Option<usize> {
-    if b.body.is_mesh() || !near.is_finite() || found.is_some_and(|found| edge_near(b, m, found, near)) {
+    if b.body.is_mesh() || !near.is_finite() || found.is_some_and(|found| edge_near(b, &m.edges, found, near)) {
         return None;
     }
     let wanted = without_face_ties(name)?;
@@ -483,7 +483,7 @@ fn old_numbered_cap_edge(b: &ModelBody, saved: &str, now: &str, near: Vec3) -> b
 /// was picked on the edge the name was given to, so, as for [`retied_edge`], it says which one
 /// that is on the body it was picked on. The caller checks that the body has not moved.
 pub(crate) fn renumbered_positional_edge(b: &ModelBody, m: &EdgeView, name: &str, found: Option<usize>, near: Vec3, dir: Vec3) -> Option<usize> {
-    if b.body.is_mesh() || !near.is_finite() || !by_face_numbers(b, name) || found.is_some_and(|found| edge_near(b, m, found, near)) {
+    if b.body.is_mesh() || !near.is_finite() || !by_face_numbers(b, name) || found.is_some_and(|found| edge_near(b, &m.edges, found, near)) {
         return None;
     }
     let j = edge_through(b, m, near).filter(|j| Some(*j) != found)?;
@@ -1759,7 +1759,7 @@ impl<'a> LookupEdges<'a> {
     /// ([`unmeasured_edge_near`]); on a mesh body, of its polyline. A stopped query ends the lookup.
     fn near(&self, i: usize, near: Vec3) -> solidcraft_kernel::Result<bool> {
         match &self.mesh_body {
-            Some(m) => Ok(edge_near(self.b, m, i, near)),
+            Some(m) => Ok(edge_near(self.b, &m.edges, i, near)),
             None => match solidcraft_kernel::edge_distance(&self.b.body, i, near) {
                 Ok(Some(d)) => Ok(d < pick_reach(self.b)),
                 Err(e @ solidcraft_kernel::KernelError::Stopped(_)) => Err(e),
@@ -1802,10 +1802,10 @@ fn unmeasured_edge_near(b: &ModelBody, i: usize, near: Vec3) -> bool {
     b.edge_view().edges.get(i).is_some_and(|e| e.windows(2).any(|w| near.dist_to_segment(w[0], w[1]) < reach))
 }
 
-/// Whether the picked point `near` lies on edge `i` of body `b` (whose mesh is `m`): then a
-/// reference keeps it.
-fn edge_near(b: &ModelBody, m: &EdgeView, i: usize, near: Vec3) -> bool {
-    m.edges.get(i).is_some_and(|e| e.windows(2).any(|w| near.dist_to_segment(w[0], w[1]) < pick_reach(b)))
+/// Whether the picked point `near` lies on edge `i` of body `b`, whose edges' polylines are
+/// `edges`: then a reference keeps it.
+fn edge_near(b: &ModelBody, edges: &[Vec<Vec3>], i: usize, near: Vec3) -> bool {
+    edges.get(i).is_some_and(|e| e.windows(2).any(|w| near.dist_to_segment(w[0], w[1]) < pick_reach(b)))
 }
 
 /// The edge of body `b` whose exact curve passes through the picked point `near` (see
@@ -5019,7 +5019,7 @@ mod tests {
         assert!(!name.is_empty(), "the seam has a name: {:?}", names.names);
         // A point on the seam's display polyline: the kernel's exact edge distance leaves a seam
         // out, so the polyline, which runs along the straight seam, measures it.
-        let pick = edge_mid(&m, i).unwrap();
+        let pick = edge_mid(&m.edges, i).unwrap();
         assert_eq!(solidcraft_kernel::edge_distance(&body.body, i, pick).unwrap(), None, "the kernel does not measure the seam `{name}`");
         let hit = locate_edge(body, &name, pick).unwrap_or_else(|e| panic!("`{name}`: {e}"));
         assert_eq!(hit.edge, i, "`{name}`");
@@ -5034,56 +5034,15 @@ mod tests {
     }
 
     #[test]
-    fn a_numbered_edge_keeps_its_pick_when_the_exact_distance_query_fails() {
-        use solidcraft_kernel::api::{BackendError, BackendId, Exported, HeldBody, HeldMesh, HeldTopology, topology::of_record};
-
-        #[derive(Debug)]
-        struct HeldBox {
-            topology: HeldTopology,
-            mesh: HeldMesh,
-        }
-
-        impl HeldBody for HeldBox {
-            fn backend(&self) -> BackendId {
-                BackendId("held test box")
-            }
-            fn export(&self) -> Result<Exported, BackendError> {
-                Err(BackendError::Failed("test box cannot export an exact record".into()))
-            }
-            fn as_any(&self) -> &dyn std::any::Any {
-                self
-            }
-            fn counts(&self) -> Option<(usize, usize)> {
-                Some((self.topology.faces.len(), self.topology.edges.len()))
-            }
-            fn topology(&self) -> Option<Result<HeldTopology, BackendError>> {
-                Some(Ok(self.topology.clone()))
-            }
-            fn tessellate(&self, _chord: f64, _angle: Option<f64>) -> Option<Result<HeldMesh, BackendError>> {
-                Some(Ok(self.mesh.clone()))
-            }
-        }
-
-        // The backend can draw the box and answer topology queries without exporting a record.
+    fn a_numbered_edge_keeps_its_pick_and_a_stopped_lookup_says_so() {
+        // Test change (c28): main's body is held by a test backend whose exact distance query
+        // fails. The port has one kernel and no such backend, so the box is scx's, whose query
+        // answers; what the lookup gives, and says when stopped, is main's.
         let solid = solidcraft_kernel::box_solid(Vec3::ZERO, Vec3::new(10., 6., 4.)).unwrap();
-        let topology = of_record(solid.try_record().unwrap());
-        let mesh = solid.mesh(&solidcraft_kernel::MeshTolerance::chord(0.01)).unwrap();
-        let point = |p: Vec3| [p.x, p.y, p.z];
-        let mesh = HeldMesh {
-            positions: mesh.positions.into_iter().map(point).collect(),
-            normals: mesh.normals.into_iter().map(point).collect(),
-            triangles: mesh.triangles,
-            tri_face: mesh.tri_face.into_iter().map(u64::from).collect(),
-            edges: mesh.edges.into_iter().map(|edge| edge.into_iter().map(point).collect()).collect(),
-            edge_faces: mesh.edge_faces.iter().map(|faces| faces.iter().map(|&f| u64::from(f)).collect()).collect(),
-            edge_ids: topology.edges.iter().map(|edge| edge.id).collect(),
-            ..HeldMesh::default()
-        };
-        let body = ModelBody::new("HeldBox".into(), solidcraft_kernel::Body::held(Arc::new(HeldBox { topology, mesh })), 1);
+        let body = ModelBody::new("HeldBox".into(), solid, 1);
         let i = 0;
-        let pick = edge_mid(&body.mesh(), i).unwrap();
+        let pick = edge_mid(&body.mesh().edges, i).unwrap();
         assert_eq!(body.body.topology().edge_faces(i).len(), 2);
-        assert!(matches!(solidcraft_kernel::edge_distance(&body.body, i, pick), Err(solidcraft_kernel::KernelError::Failed(_))));
 
         let name = &edge_name_index(&body).names[i];
         let numbered = format!("{name}~1");
@@ -5215,8 +5174,10 @@ mod tests {
         // A reference tessellation omitting edge samples (and thus mesh incidence) must
         // still resolve all 12 exact edges, with the same names and verified status.
         // The old implementation loses all fallback matches after this mesh change.
-        Arc::make_mut(&mut named.mesh).edge_faces.clear();
-        assert_eq!(named.edge_faces.len(), 12);
+        // Test change (c28): the port's lookup holds no mesh, only each edge's line and its exact
+        // faces, so the lines are what is taken away.
+        named.view = Arc::new(EdgeView { edges: Vec::new(), edge_faces: named.view.edge_faces.clone() });
+        assert_eq!(named.view.edge_faces.len(), 12);
         for edge in 0..12 {
             let fs = body.body.topology().edge_faces(edge);
             assert_eq!(fs.len(), 2);

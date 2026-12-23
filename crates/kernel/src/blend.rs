@@ -378,6 +378,15 @@ fn closed(input: &Body, b: Body) -> Result<Body> {
     }
 }
 
+/// Whether the blend of a solid `input` gave `b` with no positive enclosed volume: two rounds
+/// that each overflow both their faces and meet past them can come back turned inside out, with
+/// no error and no crossed face (#33882). The volume is [`crate::measure_mass`]'s, which the body
+/// keeps, so a later measure reuses it. A sheet's blend, and a body whose volume cannot be
+/// measured, are left to the other checks.
+fn inside_out(input: &Body, b: &Body) -> bool {
+    !input.is_mesh() && !input.is_surface() && crate::measure_mass(b).is_ok_and(|m| m.volume <= 0.0)
+}
+
 pub use solidcraft_kernel_api::FilletTurn;
 
 /// Constant-radius fillet of the edges nearest to the given points. A radius too large for the
