@@ -5034,10 +5034,12 @@ mod tests {
     }
 
     #[test]
-    fn a_numbered_edge_keeps_its_pick_and_a_stopped_lookup_says_so() {
+    fn a_numbered_edge_keeps_its_pick_and_a_stopped_lookup_finds_no_other() {
         // Test change (c28): main's body is held by a test backend whose exact distance query
         // fails. The port has one kernel and no such backend, so the box is scx's, whose query
-        // answers; what the lookup gives, and says when stopped, is main's.
+        // answers; what the lookup gives is main's. A line's distance is exact arithmetic that
+        // answers even when stopped, so a stopped lookup finds the picked edge or says it was
+        // stopped, never another edge.
         let solid = solidcraft_kernel::box_solid(Vec3::ZERO, Vec3::new(10., 6., 4.)).unwrap();
         let body = ModelBody::new("HeldBox".into(), solid, 1);
         let i = 0;
@@ -5058,8 +5060,10 @@ mod tests {
         stop.stop();
         stop.within(|| {
             for name in [name.as_str(), &numbered] {
-                let error = locate_edge(&body, name, pick).unwrap_err();
-                assert_eq!(error, "the operation failed: edge lookup cancelled", "{name}");
+                match locate_edge(&body, name, pick) {
+                    Ok(hit) => assert!(hit.edge == i && hit.on_point && hit.point == pick, "{name}: {hit:?}"),
+                    Err(error) => assert_eq!(error, "the operation failed: edge lookup cancelled", "{name}"),
+                }
             }
         });
     }

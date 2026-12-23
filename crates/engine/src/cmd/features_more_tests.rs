@@ -10740,6 +10740,32 @@ fn a_draft_refused_at_a_face_lists_the_face_and_keeps_its_code() {
     assert_eq!((s.doc.features.len(), body_volume(&s, "Post")), (features, volume), "nothing changes");
 }
 
+/// The port's own case of the list (c28): the kernel builds the post's 20° draft of the test
+/// above as the pyramid it closes to, so the list is also checked where it does refuse. A rod
+/// of radius 10 and 100 high, its side drafted 6° from the bottom, closes to its apex at
+/// 10 / tan 6° = 95.1 mm, inside the face: the side is listed, as a face that closes, and
+/// nothing changes.
+#[test]
+fn a_draft_that_closes_a_cone_lists_its_side() {
+    use solidcraft_doc::{RefusedHead, RefusedWhy};
+    let mut s = Session::default();
+    run(&mut s, "solid.cylinder", json!({"radius": 10, "height": 100, "body_name": "Rod"}));
+    let (features, volume) = (s.doc.features.len(), body_volume(&s, "Rod"));
+    let draft = json!({"faces": [[10, 0, 50]], "angle": "6 deg", "neutral": "XY", "body": "Rod"});
+    let e = s.execute("solid.draft", &draft).unwrap_err();
+    let refused = e.refused_faces().unwrap_or_else(|| panic!("no faces listed: {e}"));
+    assert_eq!(refused.body, "Rod");
+    let [group] = refused.groups.as_slice() else { panic!("{refused:?}") };
+    assert_eq!(group.why, RefusedWhy::FaceCloses);
+    let [face] = group.faces.as_slice() else { panic!("{refused:?}") };
+    assert_eq!(face.feature.as_deref(), Some("Cylinder1"));
+    let names = solidcraft_doc::naming::face_names(s.model.state().body("Rod").unwrap());
+    assert_eq!(names.get(face.face), Some(&face.name), "the list names the face by its index");
+    let RefusedHead::Draft { degrees } = refused.head else { panic!("{:?}", refused.head) };
+    assert!((degrees - 6.0).abs() < 1e-9, "{degrees}");
+    assert_eq!((s.doc.features.len(), body_volume(&s, "Rod")), (features, volume), "nothing changes");
+}
+
 /// The same refusal reached by redefining a built draft (`timeline.redefine`, the marker at the
 /// end, as a script or an agent edits it): the post drafted 5° builds, and redefined to 20° the
 /// error lists the -X wall with its code, as the draft's own command does (the redefine runs the
