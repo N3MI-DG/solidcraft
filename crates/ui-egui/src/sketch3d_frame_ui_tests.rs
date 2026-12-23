@@ -3,7 +3,7 @@
 use serde_json::json;
 use solidcraft_engine::geom::prelude::*;
 use solidcraft_math::det::DetMath;
-use solidcraft_values::Vec3;
+use solidcraft_values::{Plane, Vec3};
 
 #[test]
 fn bridge_line_snaps_to_points_on_two_visible_sketch_planes() {
