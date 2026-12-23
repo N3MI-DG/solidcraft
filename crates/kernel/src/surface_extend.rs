@@ -409,7 +409,8 @@ fn grown(
             edges.push(id);
         }
     }
-    match with_cx(|cx| Ok(scx_local::extend_sheet(body.scx()?, &edges, Length::from_mm(distance), how, measure, cx)))? {
+    let brep = body.scx()?;
+    match with_cx(|cx| scx_local::extend_sheet(brep, &edges, Length::from_mm(distance), how, measure, cx)) {
         Ok(done) => Ok(Ok(Body::held(made(done.body, &done.changes, &[body.scx_held()?])?))),
         Err(e) => Ok(Err(e)),
     }
@@ -834,7 +835,7 @@ fn grown_target(target: &Body, faces: &[usize], out: &Body, body: &Body, at: &[V
             let gap = || cant("part of the extension's far end crosses a gap or notch in it".into());
             let Some(g) = grown else { return Err(gap()) };
             let met = ExtendOptions { limit: ExtendLimit::UpToBody(&g), ..*opts };
-            let (_, extended) = extend_meeting(body, at, &met).map_err(|e| cant(e.to_string()))?;
+            let (_, extended) = extend_meeting(body, at, &met, &mut Vec::new()).map_err(|e| cant(e.to_string()))?;
             if !extended.is_empty() {
                 return Err(gap());
             }
