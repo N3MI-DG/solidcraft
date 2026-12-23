@@ -177,34 +177,17 @@ pub(crate) fn transform_face(
         let shift = translate.x != 0.0 || translate.y != 0.0 || translate.z != 0.0;
         let refused = |e: scx_local::LocalError| scx_refused("transform_face (move_faces)", e.kind(), &e);
         with_cx(|cx| {
-            let mut now: Option<scx_brep::op::Done<scx_local::Moved>> = None;
-            if turn {
-                let axis =
-                    vector([axis.x, axis.y, axis.z]).normalized().ok_or_else(|| BackendError::Invalid("transform face: a zero axis".into()))?;
-                let by = scx_local::Motion::Rotate { point: point([origin.x, origin.y, origin.z]), axis, angle };
-                now = Some(scx_local::move_faces(&b.body, &[face], by, cx).map_err(refused)?);
-            }
-            if shift {
-                let by = scx_local::Motion::Translate(vector([translate.x, translate.y, translate.z]));
-                now = Some(match now {
-                    None => scx_local::move_faces(&b.body, &[face], by, cx).map_err(refused)?,
-                    Some(first) => {
-                        // The face keeps its id through the turn unless scx made it anew.
-                        let moved = if first.body.face(face).is_some() {
-                            face
-                        } else {
-                            return Err(unported(Gap::Offsets, "transform face: the turned face has a new id"));
-                        };
-                        let next = scx_local::move_faces(&first.body, &[moved], by, cx).map_err(refused)?;
-                        let changes = first.changes.then(next.changes, &next.body, |o| o);
-                        scx_brep::op::Done::new(next.body, changes, next.report)
-                    }
-                });
-            }
-            let Some(done) = now else {
+            let axis = || vector([axis.x, axis.y, axis.z]).normalized().ok_or_else(|| BackendError::Invalid("transform face: a zero axis".into()));
+            let (at, by) = (point([origin.x, origin.y, origin.z]), vector([translate.x, translate.y, translate.z]));
+            // A turn and a shift are one rigid motion, the turn first: one rebuild, with no body between that may refuse.
+            let motion = match (turn, shift) {
+                (true, true) => scx_local::Motion::TurnThenShift { point: at, axis: axis()?, angle, shift: by },
+                (true, false) => scx_local::Motion::Rotate { point: at, axis: axis()?, angle },
+                (false, true) => scx_local::Motion::Translate(by),
                 // No motion: solidcore gives the body unchanged.
-                return Err(unported(Gap::RefusalWords, "transform face: no motion (solidcore keeps the body)"));
+                (false, false) => return Err(unported(Gap::RefusalWords, "transform face: no motion (solidcore keeps the body)")),
             };
+            let done = scx_local::move_faces(&b.body, &[face], motion, cx).map_err(refused)?;
             made(done.body, &done.changes, &[b])
         })
     })())

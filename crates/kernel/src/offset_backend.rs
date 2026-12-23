@@ -501,29 +501,15 @@ pub(crate) fn transform_face(b: &Body, at: Vec3, translate: Vec3, origin: Vec3, 
     }
     let brep = b.scx()?;
     let refused = |e: scx_local::LocalError| KernelError::Failed(format!("{NAME}: {e}"));
-    let done = with_cx(|cx| -> Result<scx_brep::op::Done<scx_local::Moved>> {
-        let mut now: Option<scx_brep::op::Done<scx_local::Moved>> = None;
-        if turn {
-            let axis = vector([axis.x, axis.y, axis.z]).normalized().ok_or_else(|| KernelError::Invalid(format!("{NAME}: a zero axis")))?;
-            let by = scx_local::Motion::Rotate { point: point([origin.x, origin.y, origin.z]), axis, angle };
-            now = Some(scx_local::move_faces(brep, &[face], by, cx).map_err(refused)?);
-        }
-        if shift {
-            let by = scx_local::Motion::Translate(vector([translate.x, translate.y, translate.z]));
-            now = Some(match now {
-                None => scx_local::move_faces(brep, &[face], by, cx).map_err(refused)?,
-                Some(first) => {
-                    if first.body.face(face).is_none() {
-                        return Err(crate::scx::gaps::unported(crate::scx::gaps::Gap::Offsets, "transform face: the turned face has a new id").into());
-                    }
-                    let next = scx_local::move_faces(&first.body, &[face], by, cx).map_err(refused)?;
-                    let changes = first.changes.then(next.changes, &next.body, |o| o);
-                    scx_brep::op::Done::new(next.body, changes, next.report)
-                }
-            });
-        }
-        now.ok_or_else(|| KernelError::Internal(format!("{NAME}: no motion")))
-    })?;
+    let axis = || vector([axis.x, axis.y, axis.z]).normalized().ok_or_else(|| KernelError::Invalid(format!("{NAME}: a zero axis")));
+    let (at, by) = (point([origin.x, origin.y, origin.z]), vector([translate.x, translate.y, translate.z]));
+    // A turn and a shift are one rigid motion, the turn first: one rebuild, with no body between that may refuse.
+    let motion = match (turn, shift) {
+        (true, true) => scx_local::Motion::TurnThenShift { point: at, axis: axis()?, angle, shift: by },
+        (true, false) => scx_local::Motion::Rotate { point: at, axis: axis()?, angle },
+        (false, _) => scx_local::Motion::Translate(by),
+    };
+    let done = with_cx(|cx| scx_local::move_faces(brep, &[face], motion, cx).map_err(refused))?;
     // A motion that leaves the face where it was (a plane slid along itself, a face turned
     // about its own axis) changes nothing: the body as it was, with identity history.
     if done.changes.is_empty() {
