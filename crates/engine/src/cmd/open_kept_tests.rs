@@ -9,7 +9,12 @@ fn volumes(s: &Session) -> Vec<(String, f64)> {
 }
 
 /// The bytes of `doc` saved with `saved` as its model cache, stamped as another day's build's.
-fn with_stale_model(dir: &std::path::Path, name: &str, doc: &solidcraft_doc::Document, saved: &solidcraft_doc::SavedModel) -> std::path::PathBuf {
+pub(super) fn with_stale_model(
+    dir: &std::path::Path,
+    name: &str,
+    doc: &solidcraft_doc::Document,
+    saved: &solidcraft_doc::SavedModel,
+) -> std::path::PathBuf {
     use std::io::{Read as _, Write as _};
     let bytes = solidcraft_io::write_design_container_with_cache(doc, solidcraft_io::DesignCompression::Fast, None, Some(saved)).unwrap();
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();

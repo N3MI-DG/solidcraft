@@ -341,11 +341,18 @@ pub(crate) fn mesh_with_guides(body: &Body, t: &MeshTolerance, guides: &[scx_tes
 }
 
 /// `body` meshed at `t` for export, no side longer than `size` and shaped to the smallest
-/// angle `min_angle_degrees` where given: watertight (faces share their edges' points), strict: a
-/// face with no triangles or an edge not sampled is an error naming each.
-pub(crate) fn export_mesh(body: &Body, t: &MeshTolerance, size: Option<f64>, min_angle_degrees: Option<f64>) -> Result<(Mesh, scx_tess::PlanStats)> {
+/// angle `min_angle_degrees` where given, each kind of face as `faces` says: watertight (faces
+/// share their edges' points), strict: a face with no triangles or an edge not sampled is an
+/// error naming each.
+pub(crate) fn export_mesh(
+    body: &Body,
+    t: &MeshTolerance,
+    size: Option<f64>,
+    min_angle_degrees: Option<f64>,
+    faces: scx_tess::FaceModes,
+) -> Result<(Mesh, scx_tess::PlanStats)> {
     let brep = body.scx()?;
-    let mut spec = spec(body, brep, t)?;
+    let mut spec = spec(body, brep, t)?.with_faces(faces);
     if let Some(size) = size {
         spec = spec.with_edge_length(scx_num::units::Length::from_mm(size)).map_err(|e| tess_failed("mesh size", e))?;
     }

@@ -662,7 +662,7 @@ fn eval_component_chain(
         let cached = CachedEval {
             error: None,
             error_code: None,
-            inputs_lost: false,
+            cause: crate::FailureCause::OwnBuild,
             location: None,
             warning,
             import_report,

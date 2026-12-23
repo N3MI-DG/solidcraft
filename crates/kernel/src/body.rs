@@ -761,43 +761,8 @@ impl MeshSpec {
     }
 }
 
-/// How [`Body::export_mesh_with`] meshes a face that lies on a plane.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PlanarFaces {
-    /// As every face ([`Body::export_mesh`]): shaped to the smallest angle, inner points too.
-    #[default]
-    Shaped,
-    /// As few triangles as the boundary allows (#24520): any triangulation of a flat face's
-    /// boundary is exact. For print exports, where the count matters more than the shape.
-    Compact,
-}
-
-/// How [`Body::export_mesh_with`] meshes a face that does not lie on a plane (#25950).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum CurvedFaces {
-    /// Refined to the chord and the size asked, then shaped to the smallest angle.
-    #[default]
-    Shaped,
-    /// Refined to the chord and the size asked alone, with no shaping to an angle: every facet
-    /// within the chord, in far fewer triangles on a narrow or long face.
-    Chord,
-}
-
-/// How [`Body::export_mesh_with`] meshes each kind of face. A [`PlanarFaces`] alone leaves the
-/// curved faces shaped.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct FaceModes {
-    /// How a face on a plane is meshed.
-    pub planar: PlanarFaces,
-    /// How a curved face is meshed.
-    pub curved: CurvedFaces,
-}
-
-impl From<PlanarFaces> for FaceModes {
-    fn from(planar: PlanarFaces) -> Self {
-        FaceModes { planar, curved: CurvedFaces::Shaped }
-    }
-}
+/// How [`Body::export_mesh_with`] meshes each kind of face (#24520, #25950): scx's own.
+pub use scx_tess::{CurvedFaces, FaceModes, PlanarFaces};
 
 pub(crate) fn polyline_mid(pts: &[Vec3]) -> (Vec3, f64) {
     let len: f64 = pts.windows(2).map(|w| w.first().zip(w.get(1)).map(|(a, b)| a.dist(*b)).unwrap_or(0.0)).sum();
@@ -2559,32 +2524,19 @@ impl Body {
         self.export_mesh_with(spec, FaceModes::default())
     }
 
-    /// [`Body::export_mesh`], with the faces meshed as `faces` says (main's #24520, #25950).
-    /// scx shapes every face of a mesh to the smallest angle or none (`TessSpec::with_min_angle`;
-    /// unshaped, a flat face takes no inner points and a curved one is refined to the chord and
-    /// size alone): every face shaped is [`Body::export_mesh`]; flat faces compact with curved
-    /// faces to the chord is the mesh unshaped.
+    /// [`Body::export_mesh`], with its faces on a plane and its curved faces meshed as `faces`
+    /// says (main's #24520, #25950; `scx_tess::TessSpec::with_faces`): a [`PlanarFaces`] alone
+    /// leaves the curved faces shaped.
     ///
     /// # Errors
-    /// As [`Body::export_mesh`]; unported for one kind of face shaped and the other not (scx
-    /// takes no shaping per kind of face).
+    /// As [`Body::export_mesh`].
     pub fn export_mesh_with(&self, spec: &MeshSpec, faces: impl Into<FaceModes>) -> Result<(Mesh, PlanStats)> {
         let faces = faces.into();
         crate::profile::timed(crate::profile::Kind::Tessellate, "export_mesh", || {
             if let Some(m) = &self.mesh {
                 return Ok((m.to_mesh(), PlanStats::default()));
             }
-            let shaped = match (faces.planar, faces.curved) {
-                (PlanarFaces::Shaped, CurvedFaces::Shaped) => Some(spec.min_angle),
-                (PlanarFaces::Compact, CurvedFaces::Chord) => None,
-                _ => {
-                    return Err(KernelError::from(crate::scx::gaps::unported(
-                        crate::scx::gaps::Gap::Helper,
-                        "an export mesh with its flat faces and its curved faces meshed differently (scx_tess shapes every face to the smallest angle or none)",
-                    )));
-                }
-            };
-            crate::mesh_cache::export_mesh(self, &MeshTolerance::chord(spec.chord), spec.size, shaped)
+            crate::mesh_cache::export_mesh(self, &MeshTolerance::chord(spec.chord), spec.size, Some(spec.min_angle), faces)
         })
     }
 

@@ -15416,7 +15416,7 @@ fn imports_stay_cached_while_their_feature_is_in_the_design() {
     let import = |n: usize| CachedEval {
         error: None,
         error_code: None,
-        inputs_lost: false,
+        cause: crate::FailureCause::OwnBuild,
         location: None,
         warning: None,
         import_report: None,
@@ -15457,7 +15457,7 @@ fn kept_results_are_bounded_by_bytes() {
     let e = CachedEval {
         error: None,
         error_code: None,
-        inputs_lost: false,
+        cause: crate::FailureCause::OwnBuild,
         location: None,
         warning: None,
         import_report: None,
@@ -15490,7 +15490,7 @@ fn rebuilt_kept_results_share_one_byte_budget() {
     let e = CachedEval {
         error: None,
         error_code: None,
-        inputs_lost: false,
+        cause: crate::FailureCause::OwnBuild,
         location: None,
         warning: None,
         import_report: None,
@@ -15530,7 +15530,7 @@ fn a_rename_gives_the_bytes_it_forgets_back_to_the_shared_budget() {
     let result = |warning: Option<&str>| CachedEval {
         error: None,
         error_code: None,
-        inputs_lost: false,
+        cause: crate::FailureCause::OwnBuild,
         location: None,
         warning: warning.map(str::to_string),
         import_report: None,
