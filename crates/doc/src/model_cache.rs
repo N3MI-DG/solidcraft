@@ -9,6 +9,10 @@
 //! that was saved did. A file without room for every state keeps fewer
 //! ([`SavedModel::thinned`]); opening evaluates the features whose state it left out again.
 
+#[path = "model_cache/unread.rs"]
+mod unread;
+pub use unread::{ReadBody, UnreadName};
+
 use super::*;
 use crate::history_names::{FaceInfo, Names};
 use serde_json::{Value as Json, json};
@@ -1247,10 +1251,13 @@ impl SavedModel {
             b.key = unhex(r.get("key").unwrap_or(&Json::Null))?;
             let depth =
                 r.get("depth").map(|d| d.as_u64().and_then(|d| usize::try_from(d).ok()).ok_or_else(|| bad("saved model: depth"))).transpose()?;
-            b.names = crate::naming::NameCell::saved(
-                names.get(index(r.get("names"), names.len())?).cloned().ok_or_else(|| bad("saved model: names"))?,
-                depth,
-            );
+            let named = names.get(index(r.get("names"), names.len())?).cloned().ok_or_else(|| bad("saved model: names"))?;
+            // Opened with other faces than were saved: the saved names are not of these faces.
+            b.names = if r.get("faces_by_place").and_then(Json::as_bool) == Some(true) {
+                crate::naming::NameCell::default()
+            } else {
+                crate::naming::NameCell::saved(named, depth)
+            };
             b.source_name = r.get("source_name").map(|s| text(Some(s))).transpose()?;
             if let Some(m) = r.get("source_transform") {
                 let m: crate::Mat = decode(m).map_err(|_| bad("saved model: transform"))?;
@@ -2090,6 +2097,9 @@ impl Model {
     }
 
     fn adopt_with(doc: &Document, saved: &SavedModel, fingerprints_match: bool, final_only: bool, evaluate_missing: bool) -> Result<Model> {
+        if saved.is_partial() {
+            return Err(bad("saved model: bodies of it could not be read"));
+        }
         if doc.features.iter().any(|f| matches!(f.kind, FeatureKind::FrameMember { .. } | FeatureKind::FrameCope { .. }))
             && saved.records.get("round_member_records").and_then(Json::as_u64) != Some(1)
         {

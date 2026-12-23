@@ -8151,6 +8151,10 @@ pub struct Document {
     /// that copies the design does not copy the pictures.
     #[serde(default, skip_serializing, deserialize_with = "crate::markup_image::deserialize")]
     pub markup_images: std::collections::BTreeMap<String, crate::blob::Blob>,
+    /// The saved shapes of bodies this version could not read ([`crate::unread_body`]). A
+    /// container keeps them beside the model cache; a plain JSON design can't hold them.
+    #[serde(skip)]
+    pub unread_bodies: Vec<crate::unread_body::UnreadBody>,
 }
 
 /// A part of a design that a change can be limited to: [`Document::same_apart_from`] leaves it out.
@@ -8722,6 +8726,7 @@ impl Document {
             plugin_data: Default::default(),
             plugin_data_omissions: serde_json::Value::Null,
             markup_images: Default::default(),
+            unread_bodies: Vec::new(),
         }
     }
 
@@ -9208,6 +9213,8 @@ impl Document {
             plugin_data,
             plugin_data_omissions,
             markup_images,
+            // Kept for a version that can read them: no part of what the design is.
+            unread_bodies: _,
         } = self;
         let leave = |part: DesignPart| apart.contains(&part);
         // A model edit keeps every drawing's and the render settings' `Arc`: the same pointer is the
@@ -10016,6 +10023,9 @@ impl Document {
         }
         if !self.markup_images.is_empty() {
             kinds.push("review pictures");
+        }
+        if !self.unread_bodies.is_empty() {
+            kinds.push("saved shapes this version can't read");
         }
         kinds
     }

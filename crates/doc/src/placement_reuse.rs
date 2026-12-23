@@ -1387,6 +1387,8 @@ fn same_geometry_inputs(a: &Document, b: &Document) -> bool {
         plugin_data_omissions: _,
         // Review pictures: no feature reads them.
         markup_images: _,
+        // Bytes of saved shapes this version can't read: nothing is built from them.
+        unread_bodies: _,
         // Display only: where a plugin's canvas is drawn shapes nothing.
         plugin_screens: _,
         // Container provenance is informational and cannot affect geometry.

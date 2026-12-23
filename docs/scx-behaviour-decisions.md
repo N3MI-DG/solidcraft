@@ -918,3 +918,16 @@ Each entry says:
 - **Why:** a loft has no one right wall between its sections, but the drawing's splits are no part of its shape (scx docs/12, `loft-to-point-spaced-by-centres`).
 - **Decided:** scx coordinator, 2026-12-23 (PF6992, PF7185).
 - **Tests:** kernel `sweeps_tests::a_loft_to_a_point_places_its_rows_by_the_drawn_curves`, `a_loft_through_three_squares_closes_at_a_point`; engine `features_more_tests::a_loft_of_three_or_more_sections_closes_at_a_point` (rails). All as main's; none states a volume that follows the spacing.
+
+### 123. A saved shape is never lost for its history, nor for another body's
+- **Before (the port):** a body saved before scx was refused when scx opened it with more or fewer faces or edges than its history lists, and one refused body refused the whole saved model. The design was then rebuilt and nothing said that its saved shape had not been read. The next save wrote the rebuild over it. Nine of main's own saved designs opened so.
+- **Now:**
+  - **The history is checked against the record it was saved with.** One that does not fit its own record is damage, and refused as before. Where only scx's faces or edges differ from the record's, the shape is kept and the history left out. Where the edges alone differ, the faces keep their saved names. Where the faces differ, their names, sketch frames and colours by face number go too, and the faces are named by place. Nothing is matched by a guess, and equal counts alone are not taken as proof: each face and edge must still be the one it was built as.
+  - **One unreadable body takes no other with it.** Those that open are compared with the rebuild and kept where they differ, as always. A saved model that lacks a body of the finished design is never shown or taken as the design's model.
+  - **The user is told once, on opening, by the body's name:** "its saved shape could not be read, so what is shown is rebuilt and may differ from it". Where a feature that made the body fails now, or the body is no longer built, the message says that the shape was saved and that the file still holds it.
+  - **The bytes stay in the file.** A save writes them beside the model cache (`cache/unread.json`, `cache/unread.bin`), and every later save carries them on. This needs no new file format: releases ignore parts of `cache/` they do not know. A release before this one leaves them out when it saves. A plain JSON design cannot hold them, so that save is refused by name.
+- **Not told:** a signed design (its saved model is never read as the design's), and a component inserted from a design file whose saved shape cannot be read (its own file still holds it, and opening that says so).
+- **Could be carried over later, with proof:** scx reports which record face and edge each opened one was built from, and what its heal joined or cut (`Opened::index`, `Opened::changes`). Where one became one, its history entry, its name and its colour could follow it. Not built.
+- **Why:** the shape is what the user made. Its history only helps later features find faces, and place does that too.
+- **Decided:** coordinator, 2026-12-23 (APP-38).
+- **Tests:** kernel `native::saved_before_scx_tests`; doc `model_cache::unread::tests`; engine `cmd::unread_saved_tests`.

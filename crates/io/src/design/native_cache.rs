@@ -506,11 +506,15 @@ fn same_mesh(a: &solidcraft_kernel::Body, b: &solidcraft_kernel::Body) -> bool {
 }
 
 /// A body of the cache's payload, mesh or B-rep by the slice's tag.
-fn decode_cached_body(bytes: &[u8]) -> Option<solidcraft_kernel::Body> {
+fn decode_cached_body(bytes: &[u8]) -> Option<solidcraft_doc::ReadBody> {
     if bytes.starts_with(MESH_TAG) {
-        return decode_mesh_body(bytes);
+        return decode_mesh_body(bytes).map(|body| solidcraft_doc::ReadBody { body, same_faces: true, whole: true });
     }
-    solidcraft_kernel::decode_native_body(bytes).inspect_err(|e| log::warn!("a saved body cannot be read: {e}")).ok()
+    let read = solidcraft_kernel::decode_saved_body(bytes).inspect_err(|e| log::warn!("a saved body cannot be read: {e}")).ok()?;
+    if !read.whole {
+        log::info!("a saved body is opened without its history: opening it changed its faces or edges (the same faces: {})", read.same_faces);
+    }
+    Some(solidcraft_doc::ReadBody { body: read.body, same_faces: read.same_faces, whole: read.whole })
 }
 
 /// Pre-encode identity key for deduplicating identical bodies (same record/mesh, size, colour,
@@ -913,7 +917,7 @@ impl OtherRounds {
                 .or_insert_with(|| {
                     let at = self.slices.get(slice)?;
                     let (offset, length) = (number(at.get(0))?, number(at.get(1))?);
-                    decode_cached_body(data.get(offset..offset.checked_add(length)?)?)
+                    decode_cached_body(data.get(offset..offset.checked_add(length)?)?).map(|read| read.body)
                 })
                 .clone()
         };
@@ -1042,7 +1046,7 @@ fn read_geometry<R: Read + Seek>(reader: &mut PackageReader<R>, document: &[u8])
     #[cfg(test)]
     VALIDATED.with(|n| n.set(n.get() + 1));
     Document::from_json(std::str::from_utf8(document).map_err(invalid)?)?;
-    Ok((decode_geometry(reader, manifest)?, standing))
+    Ok((decode_geometry(reader, manifest)?.model.ok_or_else(|| invalid("cached body"))?, standing))
 }
 
 /// The model cache's manifest and how it stands for `document`, its bodies not read yet
@@ -1057,9 +1061,18 @@ pub(super) fn read_manifest<R: Read + Seek>(reader: &mut PackageReader<R>, docum
     Ok((manifest, standing))
 }
 
+/// A model cache as it was read.
+pub(super) struct Decoded {
+    /// `None` when no body of it could be read.
+    pub(super) model: Option<SavedModel>,
+    /// The final state's bodies that could not, with their bytes.
+    pub(super) unread: Vec<solidcraft_doc::unread_body::UnreadBody>,
+}
+
 /// The model `manifest` ([`read_manifest`]) describes, its bodies decoded from `reader`'s
-/// payload.
-pub(super) fn decode_geometry<R: Read + Seek>(reader: &mut PackageReader<R>, mut manifest: Value) -> Result<SavedModel> {
+/// payload. Of a model another build wrote, one body that cannot be read takes no other with it
+/// ([`SavedModel::of_read`]). This build's own is refused whole: it computes the same again.
+pub(super) fn decode_geometry<R: Read + Seek>(reader: &mut PackageReader<R>, mut manifest: Value) -> Result<Decoded> {
     let data = reader.limited_part(PAYLOAD, max_design())?;
     if manifest.get("payload").and_then(Value::as_str) != Some(digest(&data).as_str()) {
         return Err(invalid("model cache payload key"));
@@ -1084,7 +1097,10 @@ pub(super) fn decode_geometry<R: Read + Seek>(reader: &mut PackageReader<R>, mut
         return Err(invalid("trailing cached data"));
     }
     let decoded = solidcraft_kernel::map_on_threads(&parts, 16, |bytes| decode_cached_body(bytes));
-    let unique = decoded.into_iter().map(Option::flatten).collect::<Option<Vec<_>>>().ok_or_else(|| invalid("cached body"))?;
+    let unique: Vec<Option<solidcraft_doc::ReadBody>> = decoded.into_iter().map(Option::flatten).collect();
+    if unique.iter().any(Option::is_none) && !by_another_build(&manifest) {
+        return Err(invalid("cached body"));
+    }
     let body = |v: Option<&Value>| unique.get(count(v)?).ok_or_else(|| invalid("cached body index"));
     let shares = manifest
         .get("shares")
@@ -1092,7 +1108,7 @@ pub(super) fn decode_geometry<R: Read + Seek>(reader: &mut PackageReader<R>, mut
         .filter(|s| s.len() <= MAX_UNIQUE)
         .ok_or_else(|| invalid("cached shares"))?
         .iter()
-        .map(|i| Ok(solidcraft_kernel::DisplayShare::new(body(Some(i))?.clone())))
+        .map(|i| Ok(body(Some(i))?.as_ref().map(|read| solidcraft_kernel::DisplayShare::new(read.body.clone()))))
         .collect::<Result<Vec<_>>>()?;
     let table = manifest
         .get("bodies")
@@ -1100,20 +1116,42 @@ pub(super) fn decode_geometry<R: Read + Seek>(reader: &mut PackageReader<R>, mut
         .filter(|s| !s.is_empty() && s.len() <= MAX_RECORDS)
         .ok_or_else(|| invalid("cached body table"))?;
     let mut bodies = Vec::with_capacity(table.len());
+    let mut stored = Vec::with_capacity(table.len());
     for entry in table {
         let mut b = body(entry.get(0))?.clone();
         if let Some(share) = entry.get(1) {
             let s = shares.get(count(Some(share))?).ok_or_else(|| invalid("cached share index"))?;
             let numbers: Vec<f64> = serde_json::from_value(entry.get(2).cloned().unwrap_or(Value::Null)).map_err(invalid)?;
-            b = b.with_display_share(s, matrix_of(&numbers)?);
+            let matrix = matrix_of(&numbers)?;
+            // Only the picture is shared: a body whose share cannot be read draws its own.
+            if let (Some(b), Some(s)) = (&mut b, s) {
+                b.body = b.body.clone().with_display_share(s, matrix);
+            }
         }
         bodies.push(b);
+        stored.push(count(entry.get(0))?);
     }
+    let said = |key: &str| manifest.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+    let (app, kernel) = (said("app"), said("kernel"));
     let records = manifest.get_mut("model").map(Value::take).ok_or_else(|| invalid("cached model"))?;
     if solidcraft_kernel::persistent_cache_backend().is_none() {
         return Err(invalid("model cache disabled after an explicit kernel override"));
     }
-    Ok(SavedModel { records, bodies })
+    let (model, names) = SavedModel::of_read(records, bodies).ok_or_else(|| invalid("cached model"))?;
+    let unread = names
+        .into_iter()
+        .map(|unread| {
+            let bytes = stored.get(unread.body).and_then(|slice| parts.get(*slice)).ok_or_else(|| invalid("cached body index"))?;
+            Ok(solidcraft_doc::unread_body::UnreadBody {
+                name: unread.name,
+                features: unread.features,
+                app: app.clone(),
+                kernel: kernel.clone(),
+                bytes: (*bytes).into(),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(Decoded { model, unread })
 }
 
 /// A 4 x 4 matrix from its 16 numbers in storage order, finite.

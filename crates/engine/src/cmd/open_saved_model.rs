@@ -707,7 +707,8 @@ pub(crate) fn keep_saved_model(s: &mut Session, saved: &SavedModel) -> Vec<Strin
         return Vec::new();
     }
     let Ok(saved_state) = saved.final_state() else { return Vec::new() };
-    keep_bodies(s, &saved_state, None).0
+    let unread: Vec<String> = if saved.is_partial() { s.doc.unread_bodies.iter().map(|b| b.name.clone()).collect() } else { Vec::new() };
+    keep_bodies(s, &saved_state, None, &unread).0
 }
 
 /// An edit made while the design was rebuilt beside the window: what that rebuild, of the design
@@ -748,7 +749,7 @@ fn keep_edited(s: &mut Session, early: &Early) -> (Vec<String>, BTreeMap<u64, Mo
     doc.marker = (at < doc.features.len()).then_some(at);
     s.set_doc(doc);
     s.refresh();
-    let (mut said, bases) = keep_bodies(s, &saved, Some(&bodies));
+    let (mut said, bases) = keep_bodies(s, &saved, Some(&bodies), &[]);
     let mut doc = if bases.is_empty() { (*edited).clone() } else { (*s.doc).clone() };
     let added = doc.features.len().saturating_sub(edited.features.len());
     doc.marker = edited.marker.map(|m| if m < at { m } else { m + added });
@@ -763,8 +764,14 @@ fn keep_edited(s: &mut Session, early: &Early) -> (Vec<String>, BTreeMap<u64, Mo
 
 /// Keep the bodies of `saved_state` that the rebuild `s` has differ from: those it finds itself, or
 /// `edited`, the ones (with how they differ) a rebuild before the design was edited found. Returns
-/// what to say, and the base feature of each body kept.
-fn keep_bodies(s: &mut Session, saved_state: &ModelState, edited: Option<&[(String, String)]>) -> (Vec<String>, BTreeMap<String, u64>) {
+/// what to say, and the base feature of each body kept. The bodies named in `unread` were saved too,
+/// but `saved_state` lacks them, since their shape could not be read.
+fn keep_bodies(
+    s: &mut Session,
+    saved_state: &ModelState,
+    edited: Option<&[(String, String)]>,
+    unread: &[String],
+) -> (Vec<String>, BTreeMap<String, u64>) {
     let rebuilt = s.model.state();
     let changes = match edited {
         None => differing(saved_state, &rebuilt),
@@ -823,7 +830,10 @@ fn keep_bodies(s: &mut Session, saved_state: &ModelState, edited: Option<&[(Stri
             for _ in 0..rebuilt.bodies.len() {
                 let mut changed = false;
                 for piece in &rebuilt.bodies {
-                    if saved_state.body(&piece.name).is_none() && piece.split_from.as_ref().is_some_and(|parent| removed.contains(parent)) {
+                    if saved_state.body(&piece.name).is_none()
+                        && !unread.contains(&piece.name)
+                        && piece.split_from.as_ref().is_some_and(|parent| removed.contains(parent))
+                    {
                         changed |= removed.insert(piece.name.clone());
                     }
                 }

@@ -2865,6 +2865,10 @@ impl Session {
     }
 
     fn final_state_of(doc: &Document, saved: &solidcraft_doc::SavedModel) -> Option<Model> {
+        // Bodies missing without a word would look like a design that lost them.
+        if saved.is_partial() {
+            return None;
+        }
         Some(Model::showing(doc, saved.final_state().map_err(|e| log::info!("the saved model is not shown: {e}")).ok()?))
     }
 
@@ -9050,6 +9054,8 @@ fn same_but_features(a: &Document, b: &Document) -> bool {
         kernel,
         // The names of deleted features change only with the features.
         deleted_feature_names: _,
+        // Bytes of saved shapes this version cannot read: nothing is built from them.
+        unread_bodies: _,
     } = a;
     *plugin_data == b.plugin_data
         && *plugin_data_omissions == b.plugin_data_omissions

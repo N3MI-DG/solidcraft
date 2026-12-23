@@ -333,6 +333,18 @@ can carry any geometry. Every decoded body passes the same structural and resour
 checks, under `kernel::guard`, and Compute All (`timeline.compute_all`) evaluates
 the whole timeline again.
 
+A cache another version wrote is read body by body. A shape in it that this version cannot
+read is told once on opening, by the body's name, and the design is rebuilt from its timeline;
+the other bodies are compared with the rebuild as always. The unreadable shape is not thrown
+away: a save writes its bytes to `cache/unread.bin`, with `cache/unread.json` (format
+`solidcraft-unread-bodies/1`) naming each body, the features that made it, the version and
+kernel that saved it, and its length. Every later save carries both on, also one with
+`cache: false` and a recovery copy. They are no part of the document: no hash or signature
+covers them, keeping them is no unsaved change, and a release that does not know them opens the
+file as before (and leaves them out when it saves). A plain JSON design cannot hold them, so
+saving one as JSON is refused. A signed file's cache is never read as its model, so nothing is
+told of it.
+
 Before the session is ready the cache still supplies the picture (a bounded mesh
 of the placed bodies) shown while opening. Earlier `cache/key.json` and
 `cache/brep.bin` entries are ignored.

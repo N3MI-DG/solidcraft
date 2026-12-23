@@ -788,13 +788,38 @@ impl HeldKernel for ScxKernel {
     }
 }
 
+/// A body saved before scx, opened ([`read_saved`]).
+pub(crate) struct OpenedSaved {
+    pub(crate) body: ScxBody,
+    /// Whether scx's faces are proven to be the record's, one for one and in its order.
+    pub(crate) faces: bool,
+    /// The same of the edges.
+    pub(crate) edges: bool,
+}
+
 /// A body saved by SolidCraft before scx (solidcore's saved form, `SCBREP05` bytes, in old
-/// design files), opened by `scx_import_sc` and held as scx holds it. Its indices are scx's
-/// order, not the old record's.
-pub(crate) fn read_saved(bytes: &[u8]) -> Result<ScxBody, BackendError> {
+/// design files), opened by `scx_import_sc` and held as scx holds it. Opening may join, cut or
+/// drop faces and edges of the record; whether it did is told from the ids each of them was built
+/// with, never from the counts alone.
+pub(crate) fn read_saved(bytes: &[u8]) -> Result<OpenedSaved, BackendError> {
+    /// Each of `built`, the record's entities in its order, is still itself at its own place in `held`.
+    fn same<I: scx_brep::Tracked>(built: &[I], changes: &scx_brep::EntityChanges<I>, held: &[I]) -> bool {
+        built.len() == held.len() && built.iter().zip(held).all(|(b, h)| b == h && (changes.is_empty() || changes.kept(*b) == [*h]))
+    }
     let read = scx_import_sc::read(bytes, &scx_import_sc::Limits::FORMAT).map_err(|e| failed("scx_import_sc::read", e))?;
     let opened = with_cx(|cx| scx_import_sc::open(&read.solid, scx_import_sc::Trust::Heal, cx)).map_err(|e| failed("scx_import_sc::open", e))?;
-    Ok(ScxBody::hold(opened.body))
+    let body = ScxBody::hold(opened.body);
+    // The edges the build adds for poles come after the record's own, and make the lengths differ.
+    let faces = same(&opened.index.faces, &opened.changes.faces, &body.ids().faces);
+    let edges = same(&opened.index.edges, &opened.changes.edges, &body.ids().edges);
+    log::debug!(
+        "a body saved before scx: {} faces and {} edges in its record, {} and {} as opened; the same faces: {faces}, edges: {edges}",
+        read.solid.faces.len(),
+        read.solid.edges.len(),
+        body.ids().faces.len(),
+        body.ids().edges.len()
+    );
+    Ok(OpenedSaved { body, faces, edges })
 }
 
 /// For measurement: the scx body a held body is, if scx holds it.

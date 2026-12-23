@@ -14,6 +14,7 @@ mod native_cache;
 mod provenance;
 mod text;
 mod thumbnail;
+mod unread;
 pub use drawing::{FileKind, file_kind, read_drawing, read_drawing_file, write_drawing_container};
 pub use import_cache::ImportCache;
 pub use native_cache::{CacheStanding, read_design_geometry, take_last_cache_partial, take_last_cache_refusal};
@@ -639,6 +640,8 @@ fn write_container(
         ContainerContents::Signed(save) => provenance::write(save, &mut writer, &metadata, &container_bytes, &doc.format, &doc.format_pending)?,
         ContainerContents::Design | ContainerContents::Recovery(None) => {}
     }
+    // Before the model cache, which is made again from the design: these cannot be.
+    unread::write(&mut writer, doc, budget)?;
     // The model cache is optional: one that does not fit the container keeps fewer states, or is
     // left out, never a failed save. Encoding it is a save's longest step: not begun once cancelled.
     if crate::safe_write::cancelled() {
@@ -1175,13 +1178,19 @@ pub struct DesignContainerReader<R: Read + Seek> {
     /// The fitted rounds of a model cache another build wrote, once a cache's manifest was read:
     /// [`Self::read_document`] keeps their radii.
     other_rounds: Option<native_cache::OtherRounds>,
+    /// The bodies of the model cache just read ([`Self::cache_before_document`]) that could not be.
+    unread: Vec<solidcraft_doc::unread_body::UnreadBody>,
 }
 
 impl<'a> DesignContainerReader<Cursor<&'a [u8]>> {
     /// Inspect only bytes this process just wrote. Report the expanded opening limit separately so
     /// an oversized save can still inspect its cache and keep its provenance chain.
     pub fn from_written_bytes(bytes: &'a [u8]) -> Result<Self> {
-        Ok(Self { reader: PackageReader(Reader::with_open_limits(Cursor::new(bytes), WRITTEN_LIMITS, Some(LIMITS))?), other_rounds: None })
+        Ok(Self {
+            reader: PackageReader(Reader::with_open_limits(Cursor::new(bytes), WRITTEN_LIMITS, Some(LIMITS))?),
+            other_rounds: None,
+            unread: Vec::new(),
+        })
     }
 
     /// Whether the directory of the just-written container exceeds a part or total opening limit.
@@ -1193,7 +1202,7 @@ impl<'a> DesignContainerReader<Cursor<&'a [u8]>> {
 impl<R: Read + Seek> DesignContainerReader<R> {
     /// Open a container (not plain JSON), enforcing the same budgets as byte IO.
     pub fn new(source: R) -> Result<Self> {
-        Ok(Self { reader: PackageReader::new(source)?, other_rounds: None })
+        Ok(Self { reader: PackageReader::new(source)?, other_rounds: None, unread: Vec::new() })
     }
 
     /// Optional display-only data. Corruption or incompatibility is a cache miss.
@@ -1320,7 +1329,7 @@ impl<R: Read + Seek> DesignContainerReader<R> {
     fn cache_or_stale_manifest(&mut self) -> Option<std::result::Result<(solidcraft_doc::SavedModel, CacheStanding), Value>> {
         match self.manifest_before_document()? {
             (manifest, CacheStanding::Stale) => Some(Err(manifest)),
-            (manifest, standing) => native_cache::decode_geometry(&mut self.reader, manifest).ok().map(|model| Ok((model, standing))),
+            (manifest, standing) => native_cache::decode_geometry(&mut self.reader, manifest).ok()?.model.map(|model| Ok((model, standing))),
         }
     }
 
@@ -1333,7 +1342,9 @@ impl<R: Read + Seek> DesignContainerReader<R> {
     /// [`Self::geometry_before_document`], a stale cache too, saying which it read.
     fn cache_before_document(&mut self) -> Option<(solidcraft_doc::SavedModel, CacheStanding)> {
         let (manifest, standing) = self.manifest_before_document()?;
-        native_cache::decode_geometry(&mut self.reader, manifest).ok().map(|model| (model, standing))
+        let read = native_cache::decode_geometry(&mut self.reader, manifest).ok()?;
+        self.unread = read.unread;
+        read.model.map(|model| (model, standing))
     }
 
     /// What this container's design is read from, as a digest: `document.json` and every other
@@ -1755,6 +1766,10 @@ pub struct DesignFile {
     /// evaluates the design from its timeline, since the signature does not cover it. Never the
     /// design's model, never compared with or kept, and `None` for an unsigned file.
     pub shown: Option<solidcraft_doc::SavedModel>,
+    /// The bodies of that model ([`DesignFile::stale`] or [`DesignFile::shown`]) whose saved shape
+    /// this version cannot read, for the open to tell of and the design to keep
+    /// ([`Document::unread_bodies`]).
+    pub unread: Vec<solidcraft_doc::unread_body::UnreadBody>,
     /// What the design was read from, as a digest, when the file keeps no model this build takes
     /// and is not signed: what names the model a build keeps for it
     /// ([`ImportCache::design_key`]). `None` otherwise, and for a container whose parts cannot be
@@ -1833,12 +1848,14 @@ pub struct UnreadStale {
 
 impl UnreadStale {
     /// The model, as [`DesignFile::stale`] holds it when read at once: `None` when it cannot be read.
-    pub fn read(self) -> Option<solidcraft_doc::SavedModel> {
-        let mut reader = PackageReader::new(self.source).ok()?;
+    /// With it, the bodies whose saved shape cannot ([`DesignFile::unread`]).
+    pub fn read(self) -> (Option<solidcraft_doc::SavedModel>, Vec<solidcraft_doc::unread_body::UnreadBody>) {
         // The open then has nothing to compare its rebuild with: the reason goes to the log.
-        native_cache::decode_geometry(&mut reader, self.manifest)
+        PackageReader::new(self.source)
+            .map_err(IoError::from)
+            .and_then(|mut reader| native_cache::decode_geometry(&mut reader, self.manifest))
             .inspect_err(|e| log::warn!("the model another build saved with this design cannot be read: {e}"))
-            .ok()
+            .map_or_else(|_| (None, Vec::new()), |read| (read.model, read.unread))
     }
 }
 
@@ -1909,6 +1926,7 @@ fn read_design_file_for(
             report: None,
             stale: None,
             shown: None,
+            unread: Vec::new(),
             content,
         });
     }
@@ -1943,13 +1961,14 @@ fn read_design_file_for(
     let report = if verify { reader.provenance() } else { None };
     // Only when an open looks for a model kept for the design ([`DesignFile::content`]).
     let read = if model.is_none() && !signed { reader.content_digest().ok() } else { None };
+    let unread_bodies = std::mem::take(&mut reader.unread);
     let doc = reader.read_document()?;
     let content = read.map(|read| content_digest(&read, &doc));
     // Read the same open file, after notifying the caller of its preview. The container
     // reader seeks between entries, so the bytes it visits need not cover the whole file.
     #[cfg(not(target_arch = "wasm32"))]
     let disk = disk.map(|stamp| stamp.with_file_digest(&mut source));
-    Ok(DesignFile { doc, disk, model, signed, chain, report, stale, shown, content })
+    Ok(DesignFile { doc, disk, model, signed, chain, report, stale, shown, unread: unread_bodies, content })
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -2323,6 +2342,7 @@ fn read_known_document<R: Read + Seek>(
     let mut records_parts = RecordsParts::new(false, record_bodies);
     hydrate_plugin_data(&mut doc, reader);
     hydrate_markup_images(&mut doc, reader);
+    unread::hydrate(&mut doc, reader);
     for (index, feature) in doc.features.iter_mut().enumerate() {
         let fref = refs.features.get(&index);
         match &mut feature.kind {
@@ -2434,6 +2454,7 @@ fn read_newer_document<R: Read + Seek>(
     }
     hydrate_plugin_data(&mut doc, reader);
     hydrate_markup_images(&mut doc, reader);
+    unread::hydrate(&mut doc, reader);
     for (index, feature) in doc.features.iter_mut().enumerate() {
         let value = metadata.get("features").and_then(|v| v.get(index)).ok_or_else(|| invalid("missing feature metadata"))?;
         match &mut feature.kind {

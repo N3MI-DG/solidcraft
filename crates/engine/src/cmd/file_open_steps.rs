@@ -42,6 +42,8 @@ pub struct OpenSteps {
     /// That cache, which the design keeps where its rebuild here differs from it
     /// (`open_saved_model`).
     stale: Option<solidcraft_doc::SavedModel>,
+    /// The bodies of the file's model whose saved shape cannot be read, for the open to tell of.
+    unread: Vec<solidcraft_doc::unread_body::UnreadBody>,
     /// The model this build kept when it last rebuilt the design, or where it keeps the one this
     /// open evaluates ([`OpenedEvaluation`]).
     kept: Option<OpenedEvaluation>,
@@ -85,8 +87,9 @@ impl OpenSteps {
         // The file's cache from another build is neither taken, shown nor compared with a kept
         // model taken: it is read only otherwise (#29815).
         if !reused {
-            super::read_stale(&mut file.stale, &mut unread);
+            super::read_stale(&mut file.stale, &mut unread, &mut file.unread);
         }
+        solidcraft_doc::unread_body::add(&mut doc.unread_bodies, &file.unread);
         // Another build's saved model is taken as it is, as a window's `doc.open` takes it.
         let taken = !signed && saved.is_none() && file.stale.is_some() && super::stale_model_taken();
         let (saved, file_stale, taken) = if taken { (None, None, file.stale) } else { (saved, file.stale, None) };
@@ -150,8 +153,11 @@ impl OpenSteps {
             linked_bodies,
             provisional,
             stale,
-            // Kept again only when this open evaluates the design.
-            kept: kept.filter(|_| !reused),
+            // Kept again only when this open evaluates the design, and tells of no body it could
+            // not read: the next open must read and tell of it again.
+            kept: kept.filter(|_| !reused && file.unread.is_empty()),
+            // A signed file's model is only shown: what it shows is always rebuilt.
+            unread: if signed { Vec::new() } else { file.unread },
             taken,
             kept_stale,
         };
@@ -238,7 +244,7 @@ impl OpenSteps {
         // design was evaluated here, and is compared with it as an open that rebuilt first is.
         // Never one saved while its checks ran ([`solidcraft_doc::SavedModel::is_unchecked`]).
         let compare = self.stale.as_ref().or(self.taken.as_ref().filter(|m| evaluated && !m.is_unchecked()));
-        let reply = opened_design(s, opened, &self.path, self.read_only, self.disk, self.checked, self.linked, compare)?;
+        let reply = opened_design(s, opened, &self.path, self.read_only, self.disk, self.checked, self.linked, compare, &self.unread)?;
         if let Some(keep) = keep {
             keep.write(s);
         }

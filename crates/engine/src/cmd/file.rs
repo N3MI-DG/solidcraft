@@ -2686,8 +2686,11 @@ fn open(s: &mut Session, p: &Value) -> Result<Value> {
     // The file's cache from another build is used below only when this build kept no model for
     // the design, or did not take it: it is read then (#29815).
     if !kept_current {
-        read_stale(&mut file.stale, &mut unread);
+        read_stale(&mut file.stale, &mut unread, &mut file.unread);
     }
+    // Bodies whose saved shape cannot be read: the design keeps the bytes and the open tells of
+    // them. Before the design becomes a session's, so keeping them is no edit.
+    solidcraft_doc::unread_body::add(&mut doc.unread_bodies, &file.unread);
     // Leap before you look: in a window, the model another build computed for this design (its
     // file's cache, else one an earlier build kept here) is the design's model at once, and this
     // build rebuilds it beside the window when the window is idle ([`stale_model_taken`]).
@@ -2729,19 +2732,24 @@ fn open(s: &mut Session, p: &Value) -> Result<Value> {
     // A kept model this open did not take (one kept under another check mode) is no reason to
     // leave the file's model uncompared: the design was evaluated here.
     let kept_taken = kept_current && opened.model.recomputed == 0;
-    if !kept_taken {
-        read_stale(&mut file.stale, &mut unread);
+    let mut opened = opened;
+    if !kept_taken && unread.is_some() {
+        read_stale(&mut file.stale, &mut unread, &mut file.unread);
+        opened.keep_unread_bodies(&file.unread);
     }
     // Another build's model taken as it is is never kept as this build's, even when it evaluated
     // the features whose state a thinned file left out: its rebuild beside the window decides.
-    let keep = kept.filter(|_| !rebuild).and_then(|kept| kept.prepare(&opened));
+    let keep = kept.filter(|_| !rebuild && file.unread.is_empty()).and_then(|kept| kept.prepare(&opened));
     // A kept model was kept only where the rebuild matched the file's stale model: nothing to
     // compare again. A model taken as it is is compared when its rebuild ends
     // ([`Session::settle_recheck`]).
     let compare = !rebuild && !kept_taken;
     // Nor with a model saved while its checks ran ([`solidcraft_doc::SavedModel::is_unchecked`]).
     linked.extend(solidcraft_doc::occurrence_mirror::moving_after_open(&opened.doc, Some(&opened.model.state())));
-    let reply = opened_design(s, opened, path, read_only, disk, checked, linked, file.stale.as_ref().filter(|m| compare && !m.is_unchecked()))?;
+    // A signed file's model is only shown: what it shows is always rebuilt.
+    let unread = if file.signed { &[][..] } else { &file.unread };
+    let saved = file.stale.as_ref().filter(|m| compare && !m.is_unchecked());
+    let reply = opened_design(s, opened, path, read_only, disk, checked, linked, saved, unread)?;
     super::component_link::settle_old_links(s);
     if let Some(keep) = keep {
         keep.write(s);
@@ -3039,11 +3047,16 @@ fn read_design(s: &mut Session, path: &str, verify: bool, show: bool) -> Result<
 
 /// Read another build's model cache the open left unread into `stale`, as reading the file at
 /// once would have given it (#29815).
-fn read_stale(stale: &mut Option<solidcraft_doc::SavedModel>, unread: &mut Option<solidcraft_io::UnreadStale>) {
+/// The bodies of it that cannot be read go into `lost`.
+fn read_stale(
+    stale: &mut Option<solidcraft_doc::SavedModel>,
+    unread: &mut Option<solidcraft_io::UnreadStale>,
+    lost: &mut Vec<solidcraft_doc::unread_body::UnreadBody>,
+) {
     if let Some(unread) = unread.take() {
         #[cfg(test)]
         STALE_READS.with(|n| n.set(n.get() + 1));
-        *stale = unread.read();
+        (*stale, *lost) = unread.read();
     }
 }
 
@@ -3072,6 +3085,7 @@ fn opened_design(
     checked: OpenChecks,
     linked: Vec<String>,
     saved: Option<&solidcraft_doc::SavedModel>,
+    unread: &[solidcraft_doc::unread_body::UnreadBody],
 ) -> Result<Value> {
     // A file read-only on disk (a PDM marks checked-in files so) opens as `read_only` does: Save
     // asks for a new file instead of replacing it.
@@ -3097,6 +3111,7 @@ fn opened_design(
     };
     // A saved model another build computed: a body the rebuild changed is kept as it was saved.
     let kept = saved.map(|saved| super::open_saved_model::keep_saved_model(s, saved)).unwrap_or_default();
+    let unread = super::unread_saved::notices(s, unread);
     // Built on another kernel route than this run's: what differs here (`kernel_stamp`). It opens
     // all the same.
     let kernel = solidcraft_doc::kernel_stamp::differences(s.doc.kernel.as_ref(), &s.model);
@@ -3136,6 +3151,7 @@ fn opened_design(
                 .chain(s.doc.plugin_data.warnings())
                 .chain(linked)
                 .chain(lost_imported_bodies(s, s.doc.links.values().map(|link| link.feature)))
+                .chain(unread)
                 .chain(kept)
                 .chain(kernel)
                 .collect(),

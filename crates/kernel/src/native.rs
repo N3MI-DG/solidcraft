@@ -4,6 +4,8 @@ use crate::{Body, KernelError, Result, guard};
 
 mod metadata;
 mod preview;
+#[cfg(test)]
+mod saved_before_scx_tests;
 mod wire;
 pub use preview::native_preview_mesh;
 
@@ -237,8 +239,9 @@ fn json_of_saved(v: &scx_import_sc::Value) -> serde_json::Value {
     }
 }
 
-/// The metadata's references into the body: every face source, history entry and painted face
-/// names a face (and edge) the restored body has.
+/// The metadata's references into a body of `faces` faces and `edges` edges (the restored body, or
+/// for one saved before scx its own record): every face source, history entry and painted face
+/// names a face (and edge) it has.
 fn check_held_metadata(saved: &wire::Metadata, faces: usize, edges: usize) -> Result<()> {
     if saved.version != wire::VERSION {
         return Err(invalid("metadata version"));
@@ -295,22 +298,46 @@ pub fn shared_brep_record(body: &Body) -> Result<std::sync::Arc<scx_brep::Brep>>
 /// The first eight bytes of a body SolidCraft saved before scx (solidcore's form).
 const SAVED_BEFORE_SCX: &[u8; 8] = b"SCBREP05";
 
+/// A body read from a saved design ([`decode_saved_body`]).
+#[derive(Clone, Debug)]
+pub struct SavedBody {
+    pub body: Body,
+    /// Whether the body's faces are the saved ones, in the saved order, so that what the design
+    /// kept beside the body by face number (its face names) is still of these faces.
+    pub same_faces: bool,
+    /// Whether all the record kept came with the shape: `false` when its history, and perhaps
+    /// what it kept of each face, was left out because opening the shape changed its faces or edges.
+    pub whole: bool,
+}
+
 /// Decode bounded untrusted data. Validate indices before topology extraction.
 /// Only a caller that has checked who produced the data may treat it as evaluated geometry.
 ///
-/// A body saved before scx is opened by `scx_import_sc` ([`crate::scx::read_saved`]); its
-/// metadata (face sources, history, paint) is in the old body's face order, so it is not kept.
+/// See [`decode_saved_body`], which also says what came with the shape.
 pub fn decode_native_body(bytes: &[u8]) -> Result<Body> {
+    decode_saved_body(bytes).map(|read| read.body)
+}
+
+/// [`decode_native_body`], saying whether the body's faces are still the saved ones.
+///
+/// A body saved before scx is opened by `scx_import_sc` ([`crate::scx::read_saved`]). Its metadata
+/// (face sources, history, paint) counts the record's own faces and edges: one that does not fit
+/// the record is corrupt and refused. Opening the shape may join or cut faces and edges; a body is
+/// never lost for its history then: the shape is kept, and what counts the changed faces or edges
+/// is left out, never matched by a guess. (Where one face or edge became one, the ids scx reports
+/// would prove which: that part could be carried over; nothing does so yet.)
+pub fn decode_saved_body(bytes: &[u8]) -> Result<SavedBody> {
     let _span = solidcraft_profile::span("kernel", "decode_native_body");
     if bytes.starts_with(HELD_MAGIC) {
-        return guard("decode native B-rep", || decode_held(bytes));
+        return guard("decode native B-rep", || decode_held(bytes)).map(|body| SavedBody { body, same_faces: true, whole: true });
     }
     if bytes.starts_with(SAVED_BEFORE_SCX) {
         if bytes.len() > MAX_BYTES {
             return Err(invalid("version or size"));
         }
         return guard("decode native B-rep", || {
-            let mut body = Body::of_scx(crate::scx::read_saved(bytes)?);
+            let opened = crate::scx::read_saved(bytes)?;
+            let mut body = Body::of_scx(opened.body);
             // `read_saved` above has already required `metadata` and `runtime` (scx_import_sc's
             // `Saved` reads both), so a record without them never opens, as before this change.
             let tree = scx_import_sc::decode_value(bytes, &scx_import_sc::Limits::FORMAT).map_err(invalid)?;
@@ -318,14 +345,26 @@ pub fn decode_native_body(bytes: &[u8]) -> Result<Body> {
                 scx_import_sc::Value::Object(o) => o.get(key).map(json_of_saved),
                 _ => None,
             };
-            let saved: wire::Metadata = serde_json::from_value(field("metadata").ok_or_else(|| invalid("saved metadata"))?).map_err(invalid)?;
-            check_held_metadata(&saved, body.face_count(), body.edge_count())?;
+            let mut saved: wire::Metadata = serde_json::from_value(field("metadata").ok_or_else(|| invalid("saved metadata"))?).map_err(invalid)?;
+            let solid = field("solid").ok_or_else(|| invalid("saved record"))?;
+            let count = |key: &str| solid.get(key).and_then(serde_json::Value::as_array).map(Vec::len).ok_or_else(|| invalid("saved record"));
+            check_held_metadata(&saved, count("faces")?, count("edges")?)?;
+            let whole = opened.faces && opened.edges;
+            if !whole {
+                saved.history = None;
+            }
+            if !opened.faces {
+                saved.face_sources = None;
+                if let Some(paint) = &mut saved.paint {
+                    paint.faces.clear();
+                }
+            }
             let size = field("runtime").and_then(|r| r.get("size").and_then(serde_json::Value::as_f64)).unwrap_or(0.0);
             if size.is_finite() && size > 0.0 {
                 body.size = size;
             }
             metadata::apply(&mut body, saved)?;
-            Ok(body)
+            Ok(SavedBody { body, same_faces: opened.faces, whole })
         });
     }
     Err(invalid("version or size"))
