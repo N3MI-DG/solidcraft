@@ -1052,6 +1052,7 @@ pub use surface_untrim::untrim;
 pub use surfaces::SpaceLoftSection;
 pub use surfaces::as_surface;
 pub use surfaces::copy_faces;
+pub use surfaces::every_face_shown;
 pub use surfaces::extend;
 pub use surfaces::extrude_sheet;
 pub use surfaces::extrude_sheet_tapered;

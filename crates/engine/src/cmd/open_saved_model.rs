@@ -80,7 +80,7 @@ pub(crate) fn difference(saved: &ModelBody, rebuilt: Option<&ModelBody>) -> Opti
     if let Some(what) = moved_edge(a, b, tol).or_else(|| changed_face(a, b, tol)) {
         return Some(with_volume(what, saved, rebuilt));
     }
-    super::open_saved_facing::difference(saved, rebuilt)
+    super::open_saved_facing::facing_difference(saved, rebuilt)
 }
 
 /// The vertices of `body` that only split one curve in two: two edges end there, each once, and
@@ -613,8 +613,16 @@ fn linked_component(doc: &Document, body: &ModelBody) -> Option<String> {
 
 /// Keep the saved model `saved` of the design `s` just opened and rebuilt, where a body of the
 /// rebuild differs from it (see the module notes). Returns what the open says about it: nothing
-/// when every body matches.
+/// when every body matches and no sheet that matters went uncompared
+/// ([`super::open_saved_facing::not_compared`]).
 pub(crate) fn keep_saved_model(s: &mut Session, saved: &SavedModel) -> Vec<String> {
+    let mut said = keep_bodies(s, saved);
+    said.extend(super::open_saved_facing::not_compared(&s.doc, &s.model, saved));
+    said
+}
+
+/// [`keep_saved_model`]'s bodies that differ.
+fn keep_bodies(s: &mut Session, saved: &SavedModel) -> Vec<String> {
     let Ok(saved_state) = saved.final_state() else { return Vec::new() };
     let mut rebuilt = s.model.state();
     let mut changes = differing(&saved_state, &rebuilt);
@@ -987,7 +995,13 @@ impl Recheck {
                     let said = solidcraft_doc::progress::watch(watched.clone(), || keep_saved_model(&mut on, saved));
                     ((*on.doc).clone(), on.model, said)
                 });
-                let hardware = if kept.is_some() { Vec::new() } else { hardware_differing(&shown, &model.state(), &design, &[]) };
+                let hardware = if kept.is_some() {
+                    Vec::new()
+                } else {
+                    let mut said = hardware_differing(&shown, &model.state(), &design, &[]);
+                    said.extend(against.iter().flat_map(|saved| super::open_saved_facing::not_compared(&design, &model, saved)));
+                    said
+                };
                 Rebuilt { model, realigned, differs, hardware, kept }
             });
             let rebuilt = rebuilt.filter(|_| !watched.is_cancelled());

@@ -1170,7 +1170,9 @@ impl SavedModel {
     /// The model another build saved for `doc`, kept up to the first feature whose result this
     /// build may make otherwise: one whose tag of kernel families and their numbers
     /// (`kernel::result_versions`) is not this build's, or that has no tag, or a sketch whose tag
-    /// names no sketch solve (saved before sketches were numbered). That feature and every one
+    /// names no sketch solve (saved before sketches were numbered), or a Midsurface of a design
+    /// saved before its pairs' order said the facing (`Document::midsurface_facing_unsaid`): that
+    /// rule is this app's, so the kernel's numbers do not tell. That feature and every one
     /// after it lose their states, so [`Model::adopt`] evaluates them again as it does those a
     /// file left out; the features before keep that build's results, whose fingerprints must
     /// match. `None` when the first feature already differs (nothing to keep) or the records are
@@ -1181,7 +1183,12 @@ impl SavedModel {
         let first = features
             .iter()
             .enumerate()
-            .position(|(i, r)| saved_results(r, doc.features.get(i).and_then(|f| required_family(&f.kind))).is_none())
+            .position(|(i, r)| {
+                let feature = doc.features.get(i);
+                let faced_otherwise =
+                    doc.midsurface_facing_unsaid && feature.is_some_and(|f| matches!(f.kind, FeatureKind::SurfaceMidsurface { .. }));
+                faced_otherwise || saved_results(r, feature.and_then(|f| required_family(&f.kind))).is_none()
+            })
             .unwrap_or(features.len());
         if first == 0 {
             return None;
