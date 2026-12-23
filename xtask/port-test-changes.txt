@@ -72,6 +72,7 @@ crates/engine/src/cmd/features.rs::a_tube_saved_with_the_old_auto_turn_keeps_its
 crates/engine/src/cmd/features.rs::rim_rounds_mitre_at_inside_and_outside_corners_by_default PF4667 the full check too, not only the per-feature one
 crates/engine/src/cmd/features.rs::setback_at_a_turn_under_the_default_turn_is_the_swept_patch_not_the_mitre D93+PF5890 forced Mitre with a Setback pick was the closed-form mitre (8 faces); it refuses by name (explicit_turn), the closed form kept on the plain Mitre turn
 crates/engine/src/cmd/features_more_tests.rs::a_draft_angle_of_zero_sets_an_upright_wall_upright_and_a_right_angle_is_refused D95+PF5888 main refuses a 0 draft; scx stands the face upright (an upright wall unchanged); small drafts change the volume by 20^3·tan|θ|/2
+crates/engine/src/cmd/features_more_tests.rs::a_symmetric_rib_saved_by_0_64_0_opens_as_rebuilt D97 the saved wall's 152 slivers are strips of one flat side: the same solid, opened as rebuilt
 crates/engine/src/cmd/features_more_tests.rs::edge_at unknown the seam is left out
 crates/engine/src/cmd/features_more_tests.rs::edge_mid_at_a_floor_just_past_or_short_of_the_nearest_edge unknown the gaps were fixed around the old kernel's edge boxes, as tight as the edges, so the margin (1e-6 of the...
 crates/engine/src/cmd/features_more_tests.rs::emboss_on_a_turned_barrels_side_adds_what_it_did_before_it_was_read_as_a_torus unknown main pinned its kernel's volume, 1.4e-5 mm³ short of the closed form scx adds

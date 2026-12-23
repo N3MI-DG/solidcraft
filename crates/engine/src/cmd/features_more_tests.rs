@@ -1091,19 +1091,23 @@ fn rib_symmetric_with_one_open_side_is_the_one_sided_wall() {
 }
 
 /// `rib-symmetric-open-side-0.64.0.sc` was saved by the SolidCraft 0.64.0 release CLI from the
-/// symmetric rib above, its wall's free side 152 sliver faces (#32930). Opened now, the rebuild
-/// says the body came out differently and keeps it as saved; Undo shows it rebuilt, one wall.
+/// symmetric rib above, its wall's free side 152 sliver faces (#32930). Opened now, it is shown
+/// as rebuilt, one wall, with nothing said.
+/// Test change: this said the body came out differently and kept it as saved, Undo showing it
+/// rebuilt. The slivers are strips of the wall's one side, a partition of a smooth wall, so the two
+/// are the same solid (decision 97); the test is renamed from
+/// `a_symmetric_rib_saved_by_0_64_0_says_it_came_out_differently`.
 #[test]
-fn a_symmetric_rib_saved_by_0_64_0_says_it_came_out_differently() {
+fn a_symmetric_rib_saved_by_0_64_0_opens_as_rebuilt() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/rib-symmetric-open-side-0.64.0.sc");
     let mut opened = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Default::default() };
     run(&mut opened, "doc.open", json!({"path": path}));
     assert_eq!(kernel_counts(&mut opened), (162, 480), "shown as 0.64.0 saved it at first");
+    let saved = volume(&mut opened);
     let said = opened.settle_recheck(true).join(" ");
-    assert!(said.contains("came out differently"), "{said}");
-    assert_eq!(kernel_counts(&mut opened), (162, 480), "kept as saved");
-    run(&mut opened, "edit.undo", json!({}));
-    assert_eq!(kernel_counts(&mut opened), (11, 27));
+    assert!(said.is_empty() && !opened.is_dirty(), "{said}");
+    assert_eq!(kernel_counts(&mut opened), (11, 27), "rebuilt, one wall");
+    assert!(rel(volume(&mut opened), saved) < 1e-6, "{} against {saved} saved", volume(&mut opened));
 }
 
 #[test]
