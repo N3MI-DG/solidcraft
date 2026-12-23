@@ -45,17 +45,18 @@
 //!
 //! | step | what is shown | by |
 //! |---|---|---|
-//! | the probes ([`cover_faces`], [`cover_edges`]) | nothing of the same: they only find differences | `pick_at` |
-//! | shells and regions ([`pieces`]) | those the probes tell apart pair off one to one | the holders of every probe |
+//! | the probes ([`cover_faces`], [`cover_edges`]) | nothing of the same: they find differences, and only witness which face, edge and shell of the other body holds a point (membership) and so which shells answer to which (pairing) | `pick_at` at points |
+//! | shells and regions ([`pieces`]) | the pairing so witnessed is one to one, and the regions' with it; that paired shells are the same is the faces' steps' to show | the holders of every probe |
 //! | no loose edge or point ([`certify`]) | a body that has one is not compared | the shells' own lists |
 //! | a face counts as covering ([`cover_of`]) | its surface within reach of every point of the part, the material on the same side | `same_surface`, two proved forms ([`Run::form`]) or the certified gap ([`within_reach`]); the regions on both sides |
-//! | a part of a cut face is skipped | none of the face is in it | `Face::side_of_cell`: outside its trims in uv |
-//! | the part's inside ([`covered`], 3) | one point of it is on a covering face. A part with no such point is passed only where the face's rim runs through it | `pick_at`; `side_of_cell` not inside |
+//! | a part of a cut face is skipped | none of the face is in it | `Face::side_of_cell`: outside its trims in uv, by [`PlaneMap`] from a turned plane's |
+//! | a planar part is turned ([`turned_plane`]) | the turned box holds all of the part, each point within its lift, which the reach asked there gives up | [`PlaneMap`]: enclosures with the common origin cancelled first; else it is not turned |
+//! | the part's inside ([`covered`], 3) | a witness: one point of it is on a covering face. A part with no such point is passed only where the face's rim runs through it | `pick_at`; `side_of_cell` not inside |
 //! | the face's rim ([`rim_on`], 1), a stretch at a time | off the part: its box farther from the part's than its trim may be from it, or its trim off the part in uv | [`curve_box`], [`trim_off_part`] |
 //! | | at a corner of theirs: all of it within that vertex's record | the stretch's box |
 //! | | along an edge of theirs: within reach of it all along | `curve_curve_gap` |
 //! | | inside a face of theirs | its image within reach all along, on one side of trims as measured ([`side_all_along`]) |
-//! | their union's rim ([`rim_not_through`], 2), a stretch at a time | off the part | [`curve_box`]; its image within reach all along and off the part in uv ([`off_part`]) |
+//! | their union's rim ([`rim_not_through`], 2), a stretch at a time | off the part, its box or its image in uv | [`curve_box`]; its image within reach all along and off the part in uv ([`off_part`]) |
 //! | | along the face's rim: within reach of it all along, the insides on one side; no side is asked of a stretch no longer than the reach | `curve_curve_gap`, the tangents and the uses' senses |
 //! | | outside the face, or inside another covering face | [`side_all_along`], [`lapped`] |
 //! | **the trims of every face of both bodies** ([`trims_held`]) | each use's image within its record of its edge at the same parameter, over all of it; a collapsed edge's image within the records of use, edge and vertex of its point; the straight piece of uv from each use to the next within the records of the two ends it joins | `pcurve_edge_gap`, `Surface::box_over` |
@@ -64,6 +65,17 @@
 //! The steps on rims speak of edges' curves, while a face ends at its trims, so none of them is
 //! enough without the trims' own step: it covers the edges the rims leave out too (the collapsed
 //! ones, the seams and splits two uses cancel on, and the edges two covering faces share).
+//!
+//! **From uv to the model and back.** What decides a step to the same never passes through a rounded
+//! point of the model: a turned plane's uv and the face's own go to each other by [`PlaneMap`] alone.
+//! Points do pass through it where a rounding cannot make a proof: the probes and the inside point
+//! (witnesses, held within reach by `pick_at`, their faces proved within reach of the whole part by
+//! enclosures; the inside point is refused where its rounding is past the reach); the direction a
+//! plane is turned to and the way a part is cut ([`turned_plane`], [`halves`]: any choice is sound);
+//! the side of a surface's normal at a point ([`cover_of`]: read to
+//! within [`SAME_WAY`]); a point past reach of a surface ([`cover_of`]: it only refuses a face); and an
+//! edge's image on a surface ([`image_on`]), of which nothing is said before `pcurve_edge_gap` has
+//! bounded it from the edge.
 //!
 //! **The sliver convention.** Two faces' boundaries are one physical rim where, along the whole of
 //! it, the distances *add* to no more than the stated ones do (scx's rule for a vertex's ball and an
@@ -93,7 +105,7 @@ use scx_num::budget::{Budget, Stop};
 use scx_num::extent1d::Extent1d;
 use scx_num::extent2d::Extent2d;
 use scx_num::extent3d::Extent3d;
-use scx_num::frame::Sense;
+use scx_num::frame::{Frame, Sense};
 use scx_num::interval::Ivl;
 use scx_num::units::{Accuracy, Length, Resolution, coincident};
 use scx_num::vector2d::Point2;
@@ -138,6 +150,9 @@ const CELLS: usize = 1 << 10;
 const TURNS: u32 = 8;
 /// How many times its area a part's box may grow to when turned: twice for a square's.
 const TURNED_AREA: f64 = 2.5;
+/// The share of a part's reach its [`Part::lift`] may take: a plane whose axes' rounding takes more
+/// (its uv are too large for its tolerance) is not turned.
+const LIFTED: f64 = 1.0 / 1024.0;
 /// The angle (radians) under which a direction is a plane's own axis.
 const ON_AXIS: f64 = 4e-5;
 /// The angle (radians) under which two surfaces' normals run the same way, or against.
@@ -795,6 +810,9 @@ struct Part<'a> {
     /// ([`turned_plane`]).
     surface: Surface,
     turned: bool,
+    /// How far (mm) a point of the face in the part may be from `surface` at some uv of `cell`: 0 on
+    /// the face's own surface, the rounding of the turned axes on a turned plane ([`PlaneMap`]).
+    lift: f64,
     cell: Extent2d,
     /// The whole face's box of uv, uncut.
     whole: bool,
@@ -809,12 +827,23 @@ struct Part<'a> {
 }
 
 impl Part<'_> {
-    /// The face's own uv of the part's `uv`.
-    fn own_uv(&self, uv: Point2) -> Point2 {
-        match self.face.surface() {
-            Surface::Plane(plane) if self.turned => plane.invert(self.surface.point(uv), None).into_foot().at,
-            _ => uv,
+    /// The face's own uv at the part's `uv` (on a turned plane, within its enclosure there).
+    fn own_uv(&self, uv: Point2) -> Option<Point2> {
+        if !self.turned {
+            return Some(uv);
         }
+        PlaneMap::between(&self.surface, self.face.surface())?.enclose(&[uv]).map(|(uv, _)| uv.mid())
+    }
+
+    /// A box of `cell`'s uv holding every point of the hull of `points`, given in the face's own uv:
+    /// a point of the face there is in the part only if it is in the cell there. `None` where that
+    /// is not proved.
+    fn placed(&self, points: &[Point2]) -> Option<Extent2d> {
+        if !self.turned {
+            return Extent2d::hull(points.iter().copied());
+        }
+        let (uv, off) = PlaneMap::between(self.face.surface(), &self.surface)?.enclose(points)?;
+        grown(uv, across(off, self.lift))
     }
 
     /// On which side of the face's trims all of the part's box lies.
@@ -822,24 +851,77 @@ impl Part<'_> {
         if !self.turned {
             return self.face.side_of_cell(self.cell);
         }
-        let (lo, hi) = (self.cell.min(), self.cell.max());
-        let corners = [lo, Point2::new(hi.x, lo.y), hi, Point2::new(lo.x, hi.y)].map(|c| self.own_uv(c));
-        self.face.side_of_cell(corners_box(&corners)?)
+        let (uv, off) = PlaneMap::between(&self.surface, self.face.surface())?.enclose(&corners(self.cell))?;
+        self.face.side_of_cell(grown(uv, across(off, self.lift))?)
     }
 }
 
-/// The box of `points`, wider by their rounding.
-fn corners_box(points: &[Point2; 4]) -> Option<Extent2d> {
-    let hull = Extent2d::hull(*points)?;
-    let (lo, hi) = (hull.min(), hull.max());
-    hull.expanded(64.0 * f64::EPSILON * [lo.x, lo.y, hi.x, hi.y].iter().fold(1.0, |m: f64, x| m.max(x.abs())))
+/// The corners of a box of uv.
+fn corners(uv: Extent2d) -> [Point2; 4] {
+    let (lo, hi) = (uv.min(), uv.max());
+    [lo, Point2::new(hi.x, lo.y), hi, Point2::new(lo.x, hi.y)]
+}
+
+/// `uv` grown by `d` each way, rounded outward.
+fn grown(uv: Extent2d, d: f64) -> Option<Extent2d> {
+    let (lo, hi) = (uv.min(), uv.max());
+    let (down, up) = (|x: f64| (x - d).next_down(), |x: f64| (x + d).next_up());
+    Extent2d::from_bounds(down(lo.x), down(lo.y), up(hi.x), up(hi.y))
+}
+
+/// How far apart in uv two points of a plane may be that lie within `a` and `b` mm of one point: the
+/// distance between them, twice over for axes unit and square but for their rounding.
+fn across(a: f64, b: f64) -> f64 {
+    outward(2.0 * outward(a + b))
+}
+
+/// The map from the uv of one plane to the uv of another through the same origin, in the same plane
+/// but for the rounding of their axes. Both are placed at the world's origin first: the origin they
+/// share is cancelled before anything is evaluated, so none of its size is in the rounding, however
+/// far off the planes lie.
+struct PlaneMap {
+    from: Surface,
+    to: Surface,
+}
+
+impl PlaneMap {
+    /// `None` for two planes that do not share their origin to the bit (a turned plane keeps the
+    /// face's: [`turned_plane`]), or are not planes.
+    fn between(from: &Surface, to: &Surface) -> Option<Self> {
+        let (Surface::Plane(a), Surface::Plane(b)) = (from, to) else { return None };
+        if a.frame().origin() != b.frame().origin() {
+            return None;
+        }
+        // The axes to the bit.
+        let here =
+            |f: &Frame| Frame::from_axes(Point3::ORIGIN, f.x().as_vec(), f.z().as_vec()).ok().map(|f| Surface::Plane(scx_surface::Plane::new(f)));
+        Some(Self { from: here(a.frame())?, to: here(b.frame())? })
+    }
+
+    /// A box of the second plane's uv holding the image of the hull of `points`, uv of the first, and
+    /// how far (mm) a point there may lie from its image. All by scx's enclosures: a point's box
+    /// (`Surface::box_over`), the box of its foot (`Surface::foot_over`), and the distance from that
+    /// foot's box back to it. The foot is affine in the point, so what holds the corners' holds the
+    /// hull's, and the distance is greatest at a corner. Nothing is assumed of the axes: what they
+    /// lack of unit, square or coplanar is in the distance.
+    fn enclose(&self, points: &[Point2]) -> Option<(Extent2d, f64)> {
+        let mut all: Option<(Extent2d, f64)> = None;
+        for p in points {
+            let at = self.from.box_over(Extent2d::from_point(*p)?)?;
+            let [Some(u), Some(v)] = self.to.foot_over(&at, 0.0) else { return None };
+            let foot = Extent2d::from_bounds(u.lo, v.lo, u.hi, v.hi)?;
+            let off = outward(self.to.box_over(foot)?.max_distance(&at));
+            all = Some(all.map_or((foot, off), |(uv, most)| (uv.union(foot), most.max(off))));
+        }
+        all.filter(|(_, off)| off.is_finite())
+    }
 }
 
 /// A part of a planar face in the plane turned so that its u runs along the line at which one of
-/// the surfaces `toward` touches it at `q` (a cylinder's or a cone's ruling), and the box of that uv
-/// holding the part. The strip near the touch is then long boxes; slanted across the face's own
-/// axes, it is thousands of small ones.
-fn turned_plane(part: &Part<'_>, toward: &[FaceId], to: &Side<'_>, q: Point3) -> Option<(Surface, Extent2d)> {
+/// the surfaces `toward` touches it at `q` (a cylinder's or a cone's ruling), the box of that uv
+/// holding the part ([`PlaneMap`]) and the part's [`Part::lift`] there. The strip near the touch is
+/// then long boxes; slanted across the face's own axes, it is thousands of small ones.
+fn turned_plane(part: &Part<'_>, toward: &[FaceId], to: &Side<'_>, q: Point3) -> Option<(Surface, Extent2d, f64)> {
     let Surface::Plane(plane) = &part.surface else { return None };
     let frame = plane.frame();
     let along = toward.iter().filter_map(|g| to.brep.face(*g)).find_map(|g| match g.surface() {
@@ -847,18 +929,17 @@ fn turned_plane(part: &Part<'_>, toward: &[FaceId], to: &Side<'_>, q: Point3) ->
         Surface::Cone(c) => Some(q - c.pole().point),
         _ => None,
     })?;
-    let turned = scx_num::frame::Frame::new(frame.origin(), frame.z().as_vec(), along)?;
+    let turned = Frame::new(frame.origin(), frame.z().as_vec(), along)?;
     let line = turned.x().as_vec();
     if [frame.x(), frame.y()].iter().any(|axis| line.is_parallel_to(axis.as_vec(), ON_AXIS)) {
         return None;
     }
-    let turned = scx_surface::Plane::new(turned);
-    let (lo, hi) = (part.cell.min(), part.cell.max());
-    let corners = [lo, Point2::new(hi.x, lo.y), hi, Point2::new(lo.x, hi.y)].map(|c| turned.invert(plane.point(c), None).into_foot().at);
-    let cell = corners_box(&corners)?;
+    let turned = Surface::Plane(scx_surface::Plane::new(turned));
+    let (cell, off) = PlaneMap::between(&part.surface, &turned)?.enclose(&corners(part.cell))?;
+    let lift = outward(part.lift + off);
     // A long thin box turned is mostly beside the part: it is cut instead.
     let area = |c: Extent2d| c.x_interval().length() * c.y_interval().length();
-    (area(cell) <= TURNED_AREA * area(part.cell)).then_some((Surface::Plane(turned), cell))
+    (lift <= LIFTED * part.reach.mm() && area(cell) <= TURNED_AREA * area(part.cell)).then_some((turned, cell, lift))
 }
 
 /// The other body's faces a part is asked covered by.
@@ -910,15 +991,15 @@ fn certify(run: &mut Run<'_>, from: &Side<'_>, to: &Side<'_>) -> Result<(), Stop
         rim.retain(|_, n| *n != 0);
         let reach = run.reach(from.brep, face.accuracy());
         let trims = u64::try_from(face.uses().count()).unwrap_or(u64::MAX);
-        let mut todo = vec![(None::<Surface>, whole, 0_u32, 0_u32)];
+        let mut todo = vec![(None::<(Surface, f64)>, whole, 0_u32, 0_u32)];
         let mut cut = 0_usize;
         while let Some((turned, cell, depth, turns)) = todo.pop() {
             run.goes_on()?;
             run.charge(trims);
-            let surface = turned.as_ref().unwrap_or_else(|| face.surface()).clone();
+            let (surface, lift) = turned.clone().unwrap_or_else(|| (face.surface().clone(), 0.0));
             let space = if depth == 0 { face.surface_box() } else { surface.box_over(cell) };
             let space = space.ok_or_else(|| not_proved("a face could not be boxed", None))?;
-            let part = Part { from, face, surface, turned: turned.is_some(), cell, whole: depth == 0, space, rim: &rim, reach, trims };
+            let part = Part { from, face, surface, turned: turned.is_some(), lift, cell, whole: depth == 0, space, rim: &rim, reach, trims };
             if depth > 0 && part.side() == Some(UvSide::Outside) {
                 continue;
             }
@@ -942,9 +1023,9 @@ fn certify(run: &mut Run<'_>, from: &Side<'_>, to: &Side<'_>) -> Result<(), Stop
                 return Err(why);
             }
             if turns < TURNS
-                && let Some((plane, cell)) = turned_plane(&part, &toward, to, q)
+                && let Some((plane, cell, lift)) = turned_plane(&part, &toward, to, q)
             {
-                todo.push((Some(plane), cell, depth + 1, turns + 1));
+                todo.push((Some((plane, lift)), cell, depth + 1, turns + 1));
                 continue;
             }
             let Some([a, b]) = halves(&part, &toward, to, run) else { return Err(why) };
@@ -989,7 +1070,9 @@ fn halves(part: &Part<'_>, toward: &[FaceId], to: &Side<'_>, run: &Run<'_>) -> O
 fn within_reach(run: &Run<'_>, part: &Part<'_>, theirs: &Surface) -> Result<bool, Stopped> {
     let mut budget = run.budget_within(FACE_WORK);
     let stopped = if part.turned {
-        match sheet_surface_gap(&part.surface, part.cell, &mut WholeCell, theirs, part.reach.mm(), &mut budget, run.stop) {
+        // The face's own points lie within the lift of the turned plane's.
+        let reach = (part.reach.mm() - part.lift).next_down();
+        match sheet_surface_gap(&part.surface, part.cell, &mut WholeCell, theirs, reach, &mut budget, run.stop) {
             Ok(SheetGap::Within { .. }) => return Ok(true),
             Err(GapError::Undecided { why, .. }) => matches!(why, Short::Stopped),
             Ok(_) | Err(_) => false,
@@ -1012,7 +1095,8 @@ fn cover_of(run: &Run<'_>, part: &Part<'_>, inside: Option<(Point2, Point3)>, to
     let mut cover = Cover { faces: BTreeMap::new(), rim: BTreeMap::new(), against: BTreeSet::new(), off: Vec::new() };
     let surface = part.face.surface();
     // A point of the part where it has one, else of its surface, to compare the normals at.
-    let uv = inside.map_or_else(|| part.own_uv(part.cell.mid()), |(uv, _)| uv);
+    let uv = inside.map(|(uv, _)| uv).or_else(|| part.own_uv(part.cell.mid()));
+    let uv = uv.ok_or_else(|| not_proved("a point of a face could not be placed on it", None))?;
     let (p, n) = (surface.point(uv), surface.normal(uv, [Approach::Above; 2]));
     let solid = |f: Face<'_>| [FaceSide::Front, FaceSide::Back].map(|s| f.shell(s).region().is_solid());
     let mine = solid(part.face);
@@ -1020,7 +1104,7 @@ fn cover_of(run: &Run<'_>, part: &Part<'_>, inside: Option<(Point2, Point3)>, to
         run.goes_on()?;
         let theirs = g.surface();
         let same = surface == theirs
-            || g.bounding_box().is_some_and(|gb| scx_surface::same_surface(surface, theirs, &part.space.union(gb), to.brep.resolution()));
+            || g.bounding_box().is_some_and(|gb| scx_surface::same_surface(surface, theirs, &window.union(gb), to.brep.resolution()));
         // A NURBS record of an analytic surface against that surface, or another record of it: each is
         // proved within an eighth of the resolution of its form, and the forms the same within half.
         let same = same
@@ -1028,7 +1112,7 @@ fn cover_of(run: &Run<'_>, part: &Part<'_>, inside: Option<(Point2, Point3)>, to
                 && g.bounding_box().zip(Resolution::new(Length::from_mm(to.brep.resolution().zone().mm() / 2.0))).is_some_and(|(gb, half)| {
                     run.form(part.from, part.face)
                         .zip(run.form(to, g))
-                        .is_some_and(|(a, b)| scx_surface::same_surface(&a, &b, &part.space.union(gb), half))
+                        .is_some_and(|(a, b)| scx_surface::same_surface(&a, &b, &window.union(gb), half))
                 });
         // A point of the part past reach of the surface already answers no, for one search.
         let past = |q| theirs.invert(q, None, None, &mut run.piece_budget(), run.stop).is_ok_and(|i| i.into_foot().distance > part.reach.mm());
@@ -1101,18 +1185,30 @@ fn covered(run: &mut Run<'_>, part: &Part<'_>, inside: Option<Point3>, cover: &C
 }
 
 /// A point of the part inside the face: at the middle of the longest stretch of one of its iso
-/// lines there.
+/// lines there. Not one the model's numbers cannot hold within the part's reach (far off the origin):
+/// what is asked at it would be asked elsewhere.
 fn inside(run: &Run<'_>, part: &Part<'_>) -> Result<Option<(Point2, Point3)>, Stopped> {
     let tf = scx_bodyq::trimmed_face(part.from.brep, part.face.id()).map_err(|e| undecided("a face's trims", &e))?;
+    let written = |uv: Point2| {
+        let p = tf.sample(uv).map_err(|e| undecided("a point of a face", &e))?.point;
+        let at = Extent2d::from_point(uv).and_then(|at| part.face.surface().box_over(at));
+        if at.is_some_and(|at| outward(at.max_distance_to_point(p)) <= part.reach.mm()) {
+            Ok(Some((uv, p)))
+        } else {
+            Err(not_proved("a point of a face could not be placed within its tolerance", None))
+        }
+    };
     let (c, vs) = (part.cell, part.cell.y_interval());
     if part.turned {
         // No iso line of the face runs along the turned box: a point of a grid over it.
         let at = [0.5, 0.25, 0.75];
         for (u, v) in at.iter().flat_map(|u| at.iter().map(move |v| (*u, *v))) {
-            let uv = part.own_uv(c.evaluate(u, v));
+            let Some(uv) = part.own_uv(c.evaluate(u, v)) else { continue };
             run.charge(part.trims);
-            if part.face.contains_uv(uv) == Some(UvSide::Inside) {
-                return tf.sample(uv).map(|s| Some((uv, s.point))).map_err(|e| undecided("a point of a face", &e));
+            // In the part, not only near it.
+            let within = part.placed(&[uv]).is_some_and(|at| at.is_contained_by(&c, 0.0));
+            if within && part.face.contains_uv(uv) == Some(UvSide::Inside) {
+                return written(uv);
             }
         }
         return Ok(None);
@@ -1123,7 +1219,7 @@ fn inside(run: &Run<'_>, part: &Part<'_>) -> Result<Option<(Point2, Point3)>, St
         let best = spans.iter().filter_map(|s| s.intersect(vs)).filter(|s| s.length() > 0.0).max_by(|a, b| a.length().total_cmp(&b.length()));
         if let Some(s) = best {
             let uv = Point2::new(u, s.mid());
-            return tf.sample(uv).map(|s| Some((uv, s.point))).map_err(|e| undecided("a point of a face", &e));
+            return written(uv);
         }
     }
     Ok(None)
@@ -1181,38 +1277,52 @@ fn off_cell(part: &Part<'_>, uv: Extent2d) -> bool {
     off(uv.x_interval(), part.cell.x_interval(), domain.u.period()) || off(uv.y_interval(), part.cell.y_interval(), domain.v.period())
 }
 
-/// Whether a stretch of an edge is proved off the part of a cut face: its image on the face's
-/// surface off the part's box of uv, and within `within` of the stretch all along. (The part's box
-/// in space holds much that is not in the part.)
-fn off_part(run: &Run<'_>, part: &Part<'_>, image: &Curve2, curve: &Curve, over: Extent1d, within: Length) -> Result<bool, Stopped> {
-    if part.whole || !uv_box(image, over).is_some_and(|uv| off_cell(part, uv)) {
+/// Points of uv whose hull holds `image` over `over`: about a line's two ends, else the corners of its
+/// box. (A slanted stretch of a line is then as thin on a turned plane as it is.)
+fn image_hull(image: &Curve2, over: Extent1d) -> Option<Vec<Point2>> {
+    if !matches!(image, Curve2::Line(_)) {
+        return uv_box(image, over).map(|uv| corners(uv).to_vec());
+    }
+    let ends = [over.min(), over.max()].map(|t| uv_box_over(image, Ivl::from(t)));
+    ends.into_iter().map(|e| e.map(corners)).collect::<Option<Vec<_>>>().map(|e| e.concat())
+}
+
+/// Whether a stretch of an edge is proved off the part of a cut face: `image`, on the face's own
+/// surface, off the part's box of uv ([`Part::placed`]), and within `within` of the stretch all along.
+/// (The part's box in space holds much that is not in the part.) Every part of the face is asked of
+/// the same image where it is the edge's one (`whole`), so what one part passes over another holds.
+/// An image made for the stretch alone may differ from one part's stretch to the next's by as far as
+/// each is off the edge: it must be off the box by more than that, which is known only of a plane's uv.
+fn off_part(run: &Run<'_>, part: &Part<'_>, image: &Curve2, whole: bool, curve: &Curve, over: Extent1d, within: Length) -> Result<bool, Stopped> {
+    if part.whole || !(whole || matches!(part.face.surface(), Surface::Plane(_))) {
         return Ok(false);
     }
-    near_all_along(pcurve_edge_gap(&part.surface, image, curve, &over, Aim::Against(within.mm()), &mut run.piece_budget(), run.stop), within)
+    let Some(uv) = image_hull(image, over).and_then(|at| part.placed(&at)).filter(|uv| off_cell(part, *uv)) else { return Ok(false) };
+    match pcurve_edge_gap(part.face.surface(), image, curve, &over, Aim::Against(within.mm()), &mut run.piece_budget(), run.stop) {
+        Ok(gap) if gap.exceeds(within.mm()) == Some(false) => {
+            Ok(whole || grown(uv, across(gap.upper(), within.mm())).is_some_and(|uv| off_cell(part, uv)))
+        }
+        Err(GapError::Undecided { why: Short::Stopped, .. }) => Err(not_proved("the comparison was stopped", None)),
+        _ => Ok(false),
+    }
 }
 
 /// Whether a stretch of the face's own rim is off the part of a cut face: every use the face makes of
-/// the edge has its trim there, which is what bounds the face, off the part's box of uv.
+/// the edge has its trim there, which is what bounds the face, off the part's box of uv
+/// ([`Part::placed`]).
 fn trim_off_part(part: &Part<'_>, e: EdgeId, over: Extent1d) -> bool {
     let off = |u: Use<'_>| {
         let UseGeom::Pcurve { curve, .. } = u.geom() else { return false };
-        let uv = uv_box(curve, over).and_then(|uv| match (part.face.surface(), &part.surface) {
-            (Surface::Plane(own), Surface::Plane(turned)) if part.turned => {
-                let (lo, hi) = (uv.min(), uv.max());
-                corners_box(&[lo, Point2::new(hi.x, lo.y), hi, Point2::new(lo.x, hi.y)].map(|c| turned.invert(own.point(c), None).into_foot().at))
-            }
-            _ => Some(uv),
-        });
-        uv.is_some_and(|uv| off_cell(part, uv))
+        image_hull(curve, over).and_then(|at| part.placed(&at)).is_some_and(|uv| off_cell(part, uv))
     };
     !part.whole && part.face.uses().filter(|u| u.edge().id() == e).all(off)
 }
 
 /// Whether the point `q` at `t` of an edge is in the part: in its box in space, and in its box of uv
-/// where the edge has an image there.
+/// where the edge has an image on the face's surface there. It only ends a search early, unproved.
 fn in_part(part: &Part<'_>, image: Option<&Curve2>, t: f64, q: Point3, reach: Length) -> bool {
     part.space.contains_point(q, 2.0 * reach.mm())
-        && (part.whole || !image.and_then(|i| Extent2d::from_point(i.point(t))).is_some_and(|uv| off_cell(part, uv)))
+        && (part.whole || !image.and_then(|i| part.placed(&[i.point(t)])).is_some_and(|uv| off_cell(part, uv)))
 }
 
 /// On which side of `face`'s trims the whole of `image` over `over` lies, by one box holding it.
@@ -1401,7 +1511,9 @@ fn side_all_along(
 ) -> Result<Option<UvSide>, Stopped> {
     run.charge(u64::try_from(face.uses().count()).unwrap_or(u64::MAX));
     let by_box = cell_side(face, image, over).filter(|s| *s != UvSide::Near);
-    let Some(side) = by_box.or_else(|| face.contains_uv(image.point(over.mid()))).filter(|s| *s != UvSide::Near) else { return Ok(None) };
+    let Some(side) = by_box.or_else(|| face.side_of_cell(uv_box_over(image, Ivl::from(over.mid()))?)).filter(|s| *s != UvSide::Near) else {
+        return Ok(None);
+    };
     let gap = match pcurve_edge_gap(face.surface(), image, curve, &over, Aim::Against(within.mm()), &mut run.piece_budget(), run.stop) {
         Ok(gap) if gap.exceeds(within.mm()) == Some(false) => gap.upper(),
         Err(GapError::Undecided { why: Short::Stopped, .. }) => return Err(not_proved("the comparison was stopped", None)),
@@ -1446,14 +1558,14 @@ fn rim_on(run: &mut Run<'_>, part: &Part<'_>, cover: &Cover, to: &Side<'_>, e: E
     let of_first = part.from.first;
     let what = "a face is not proved covered: its rim is not shown on the other body's faces all along";
     let own = run.reach(part.from.brep, edge.accuracy().map(|r| r.acc));
-    let mine = image_on(curve, &part.surface, *interval, part.from.brep.resolution(), own);
+    let mine = image_on(curve, part.face.surface(), *interval, part.from.brep.resolution(), own);
     let mut images: BTreeMap<FaceId, Option<Curve2>> = BTreeMap::new();
     // The face ends at the edge's trim, which may be this far from it.
     let trim = trim_reach(run, part.from.brep, edge, &|f| f == part.face.id());
     whole_length(run, *interval, what, &|t| curve.point(t), &mut |run, over| {
         let Some(space) = curve_box(curve, over) else { return Ok(false) };
         let reach = stretch_reach(run, part.from.brep, edge, &space);
-        if space.are_disjoint(&part.space, wider(reach, trim).mm()) || trim_off_part(part, e, over) {
+        if boxes_apart(&space, &part.space, outward(wider(reach, trim).mm() + part.lift)) || trim_off_part(part, e, over) {
             return Ok(true);
         }
         let q = curve.point(over.mid());
@@ -1471,7 +1583,7 @@ fn rim_on(run: &mut Run<'_>, part: &Part<'_>, cover: &Cover, to: &Side<'_>, e: E
             if !v.edges().any(of_cover) {
                 continue;
             }
-            if space.max_distance_to_point(v.point()) <= record.mm() {
+            if outward(space.max_distance_to_point(v.point())) <= record.mm() {
                 return Ok(true);
             }
             by_corner |= h.distance <= record.mm();
@@ -1558,7 +1670,7 @@ fn rim_not_through(run: &mut Run<'_>, part: &Part<'_>, cover: &Cover, to: &Side<
     whole_length(run, *interval, what, &|t| curve.point(t), &mut |run, over| {
         let Some(space) = curve_box(curve, over) else { return Ok(false) };
         let reach = stretch_reach(run, to.brep, edge, &space);
-        if space.are_disjoint(&part.space, wider(reach, trim).mm()) {
+        if boxes_apart(&space, &part.space, outward(wider(reach, trim).mm() + part.lift)) {
             return Ok(true);
         }
         let t = over.mid();
@@ -1567,15 +1679,12 @@ fn rim_not_through(run: &mut Run<'_>, part: &Part<'_>, cover: &Cover, to: &Side<
         let q_box = Extent3d::from_point(q).unwrap_or(space);
         let aperture = wider(run.reach(brep, part.face.rim_accuracy()), wider(part.reach, stretch_reach(run, to.brep, edge, &q_box)));
         let image = whole.clone().or_else(|| image_on(curve, surface, over, brep.resolution(), aperture));
-        // Its image in the part's box, on a turned plane another than that in the face's own uv.
-        let turned = if part.turned { image_on(curve, &part.surface, over, brep.resolution(), aperture) } else { None };
-        let placed = if part.turned { &turned } else { &image };
-        if let Some(placed) = placed
-            && off_part(run, part, placed, curve, over, aperture)?
+        if let Some(image) = &image
+            && off_part(run, part, image, whole.is_some(), curve, over, aperture)?
         {
             return Ok(true);
         }
-        let here = in_part(part, placed.as_ref(), t, q, reach);
+        let here = in_part(part, image.as_ref(), t, q, reach);
         let (mut rim_there, mut other_side) = (false, false);
         for h in run.near(part.from, q, aperture, EntityKind::Edge)? {
             let Entity::Edge(f) = h.entity else { continue };
@@ -1708,18 +1817,24 @@ pub fn same_solid_measured(first: &crate::Body, second: &crate::Body, floor: f64
 mod tests {
     use std::cell::Cell;
     use std::collections::BTreeMap;
+    use std::f64::consts::FRAC_1_SQRT_2;
     use std::sync::Arc;
 
     use scx_brep::{Brep, EdgeId, EdgeShape, FaceId, UseGeom, UvSide};
     use scx_curve::{Curve, Curve2, Line, Line2};
     use scx_num::cert::{Basis, Recorded};
     use scx_num::extent1d::Extent1d;
+    use scx_num::extent2d::Extent2d;
+    use scx_num::frame::Frame;
     use scx_num::units::{Accuracy, Length};
-    use scx_num::vector2d::Vec2 as Uv;
-    use scx_num::vector3d::Point3;
+    use scx_num::vector2d::{Point2, Vec2 as Uv};
+    use scx_num::vector3d::{Point3, Vec3 as V3};
     use scx_nurbs::{KnotVector, NurbsCurve};
+    use scx_surface::Surface;
 
-    use super::{Run, Side, SolidMatch, image_on, same_solid, same_solid_measured, side_all_along, work_for};
+    use super::{
+        Part, PlaneMap, Run, Side, SolidMatch, image_on, same_solid, same_solid_measured, side_all_along, trim_off_part, turned_plane, work_for,
+    };
     use solidcraft_geom::bspline::NurbsSurface;
     use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 
@@ -2175,6 +2290,144 @@ mod tests {
         for (x, y) in [(&far, &far.clone()), (&plain, &far), (&far, &plain)] {
             let found = same(x, y);
             assert!(!matches!(found, SolidMatch::Same(_)), "{found:?}");
+        }
+    }
+
+    /// 2^40 mm, where neighbouring coordinates are 2^-12 apart.
+    const FAR: f64 = 1_099_511_627_776.0;
+    /// The side of [`far_plates`]'s face the trims are drawn off to, and how far past it (t2's numbers).
+    const OFF: f64 = 1.0 / 16384.0;
+    const LITTLE: f64 = 1.0 / 65536.0;
+
+    /// The 4 x 4 plate from (1, 0) to (5, 4) of a plane's uv, the image of its side at u = 1 drawn at
+    /// `1 + OFF` (recorded), on the plane of t2's fifth review, whose origin is 2^40 off, and as controls
+    /// on the same plane at the origin and on one moved and slanted: the body, its face and that side.
+    fn far_plates() -> Vec<(Brep, FaceId, EdgeId)> {
+        let slanted = |k: f64| Plane { origin: Vec3::new(k, -k, k), x: Vec3::new(0.8, 0.0, -0.6), y: Vec3::new(0.36, 0.8, 0.48) };
+        [Plane { origin: Vec3::new(FAR, 0.0, 0.0), ..Plane::XY }, Plane::XY, slanted(1048576.0)]
+            .map(|plane| {
+                let p = [(1.0, 0.0), (5.0, 0.0), (5.0, 4.0), (1.0, 4.0)].map(|(x, y)| Vec2::new(x, y));
+                let segs = (0..4).map(|i| Seg2::Line { a: p[i], b: p[(i + 1) % 4] }).collect();
+                let sheet = crate::patch_region(&plane, &Region2 { outer: Loop2 { segs }, holes: vec![] }).unwrap();
+                let body = sheet.scx().unwrap().clone();
+                let face = body.faces().next().unwrap();
+                let at_one = |c: &Curve2, t: f64| (c.point(t).x - 1.0).abs() < 1e-3;
+                let on_side = |g: &UseGeom| match g {
+                    UseGeom::Pcurve { curve, interval } => at_one(curve, interval.min()) && at_one(curve, interval.max()),
+                    UseGeom::Point(_) => false,
+                };
+                let (f, e) = (face.id(), face.uses().find(|u| on_side(u.geom())).unwrap().edge().id());
+                let moved = with_trim(&body, f, e, 1e-3, |l, _| Curve2::Line(Line2::new(l.origin() + Uv::new(OFF, 0.0), l.direction()).unwrap()));
+                (moved, f, e)
+            })
+            .into()
+    }
+
+    /// The part of face `f` in `cell` of its plane turned so that u runs along its (1, 1), or of its own uv.
+    fn part_in<'a>(side: &'a Side<'a>, f: FaceId, rim: &'a BTreeMap<EdgeId, i32>, turned: bool, cell: Extent2d) -> Part<'a> {
+        let face = side.brep.face(f).unwrap();
+        let Surface::Plane(own) = face.surface() else { panic!("a plane") };
+        let frame = own.frame();
+        let along = frame.x().as_vec() + frame.y().as_vec();
+        let surface = if turned {
+            Surface::Plane(scx_surface::Plane::new(Frame::new(frame.origin(), frame.z().as_vec(), along).unwrap()))
+        } else {
+            face.surface().clone()
+        };
+        let space = surface.box_over(cell).unwrap();
+        Part { from: side, face, surface, turned, lift: 0.0, cell, whole: false, space, rim, reach: Length::from_mm(1e-5), trims: 4 }
+    }
+
+    /// Decision 97, t2's fifth review of PF6091 (1222vY): a plane's uv and its turned plane's go to each
+    /// other without the size of their common origin. The trim stands at x = 1 + 2^-14; the piece of it at
+    /// y in [1, 1 + 2^-16] has turned v = (y - x) / √2 in [-4.31584e-5, -3.23688e-5], so it is in the cell
+    /// of v in [-5e-5, -3e-5] and off that of [1e-5, 3e-5]. Through the points of a plane 2^40 off it was
+    /// put at v from 0, off the first cell: a trim passed over (d7c1d0b7af).
+    #[test]
+    fn a_trim_is_placed_on_a_turned_plane_however_far_off_its_origin_is() {
+        for (body, f, e) in far_plates() {
+            let (side, rim) = (Side { brep: &body, first: true, kinds: BTreeMap::new() }, BTreeMap::new());
+            let u = body.face(f).unwrap().uses().find(|u| u.edge().id() == e).unwrap();
+            let UseGeom::Pcurve { curve, interval } = u.geom() else { panic!("an image") };
+            let (from, to) = (curve.point(interval.min()).y, curve.point(interval.max()).y);
+            let mut ends = [1.0, 1.0 + LITTLE].map(|y| interval.evaluate((y - from) / (to - from)));
+            ends.sort_by(f64::total_cmp);
+            let over = Extent1d::new(ends[0], ends[1]).unwrap();
+            let passed =
+                |lo: f64, hi: f64| trim_off_part(&part_in(&side, f, &rim, true, Extent2d::from_bounds(1.414, lo, 1.415, hi).unwrap()), e, over);
+            assert!(!passed(-5e-5, -3e-5), "the trim is in the cell");
+            assert!(passed(1e-5, 3e-5), "the trim is off the cell");
+        }
+    }
+
+    /// The other way, from a turned cell to the face's own uv: one of 2^-19 about the point 2^-16 inside the
+    /// trim is inside the face, and one as far outside it outside. Through points 2^40 off (whose
+    /// coordinates are 2^-12 apart) both were outside, and a part of the face was skipped.
+    #[test]
+    fn a_turned_cell_is_on_its_side_of_the_trims_however_far_off_its_origin_is() {
+        for (body, f, _) in far_plates() {
+            let (side, rim) = (Side { brep: &body, first: true, kinds: BTreeMap::new() }, BTreeMap::new());
+            for (past, want) in [(LITTLE, UvSide::Inside), (-LITTLE, UvSide::Outside)] {
+                let (x, y) = (1.0 + OFF + past, 2.0);
+                let (u, v, h) = ((x + y) * FRAC_1_SQRT_2, (y - x) * FRAC_1_SQRT_2, LITTLE / 16.0);
+                let cell = Extent2d::from_bounds(u - h, v - h, u + h, v + h).unwrap();
+                assert_eq!(part_in(&side, f, &rim, true, cell).side(), Some(want));
+            }
+        }
+    }
+
+    /// The part of a face in a cell of its own uv, turned along a cylinder's ruling, is in the turned
+    /// cell, and that is no wider than the cell's corners make it: x in 1 + 2^-14 + [0, 2^-16] and y in
+    /// 1 + [0, 2^-16] have (x + y, y - x) / √2 for the plates whose ruling (1, 1, 0) is in their plane.
+    #[test]
+    fn a_part_turned_is_in_its_cell_however_far_off_its_origin_is() {
+        let c = FRAC_1_SQRT_2;
+        let across = Plane { origin: Vec3::ZERO, x: Vec3::new(0.0, 0.0, 1.0), y: Vec3::new(c, -c, 0.0) };
+        let rod =
+            crate::prism::extrude_planar_regions(&across, &[Region2 { outer: Loop2::circle(Vec2::ZERO, 1.0), holes: vec![] }], 0.0, 5.0).unwrap();
+        let rod = rod.scx().unwrap();
+        let wall = rod.faces().find(|f| matches!(f.surface(), Surface::Cylinder(_))).unwrap().id();
+        let to = Side { brep: rod, first: false, kinds: BTreeMap::new() };
+        for (body, f, _) in far_plates().into_iter().take(2) {
+            let (side, rim) = (Side { brep: &body, first: true, kinds: BTreeMap::new() }, BTreeMap::new());
+            let (x, y) = (1.0 + OFF, 1.0);
+            let part = part_in(&side, f, &rim, false, Extent2d::from_bounds(x, y, x + LITTLE, y + LITTLE).unwrap());
+            let cell = turned_plane(&part, &[wall], &to, Point3::ORIGIN).unwrap().1;
+            // The ruling may be read either way along: u and v then both change sign.
+            let same_way = if cell.mid().x > 0.0 { 1.0 } else { -1.0 };
+            let true_u = [(x + y) * c, (x + y + 2.0 * LITTLE) * c].map(|u| u * same_way);
+            let true_v = [(y - x - LITTLE) * c, (y - x + LITTLE) * c].map(|v| v * same_way);
+            for (at, [a, b]) in [(cell.x_interval(), true_u), (cell.y_interval(), true_v)] {
+                let (lo, hi) = (a.min(b), a.max(b));
+                assert!(at.min() <= lo + 1e-15 && hi - 1e-15 <= at.max(), "{at:?} holds {lo} .. {hi}");
+                assert!(at.min() >= lo - 1e-13 && at.max() <= hi + 1e-13, "{at:?} is no wider than {lo} .. {hi}");
+            }
+        }
+    }
+
+    /// The map itself, there and back, on planes at the origin, far off, and far off and slanted: each box
+    /// holds the point's place on the other plane ((x + y, y - x) / √2 there) and is no wider than
+    /// rounding, whatever the origin. Two planes that do not share it have no map.
+    #[test]
+    fn two_planes_uv_are_mapped_without_their_origin() {
+        let slant = (V3::new(0.48, -0.6, 0.64), V3::new(0.8, 0.0, -0.6));
+        let flat = (V3::new(0.0, 0.0, 1.0), V3::new(1.0, 0.0, 0.0));
+        for (origin, (z, x)) in
+            [(Point3::ORIGIN, flat), (Point3::new(FAR, 0.0, 0.0), flat), (Point3::ORIGIN, slant), (Point3::new(FAR, -FAR, 0.5 * FAR), slant)]
+        {
+            let own = Frame::new(origin, z, x).unwrap();
+            let turned = Frame::new(origin, z, own.x().as_vec() + own.y().as_vec()).unwrap();
+            let [own, turned] = [own, turned].map(|f| Surface::Plane(scx_surface::Plane::new(f)));
+            for (x, y) in [(1.0 + OFF, 1.0), (3.0, -2.0)] {
+                let (p, q) = (Point2::new(x, y), Point2::new((x + y) * FRAC_1_SQRT_2, (y - x) * FRAC_1_SQRT_2));
+                for (from, to, at, want) in [(&own, &turned, p, q), (&turned, &own, q, p)] {
+                    let (uv, off) = PlaneMap::between(from, to).unwrap().enclose(&[at]).unwrap();
+                    assert!(uv.contains_point(want, 2e-15), "{uv:?} holds {want:?}");
+                    assert!(uv.size().length() < 1e-13 && off < 1e-13, "{uv:?} {off}");
+                }
+            }
+            let elsewhere = Surface::Plane(scx_surface::Plane::new(Frame::new(origin + V3::new(0.0, 1.0, 0.0), z, x).unwrap()));
+            assert!(PlaneMap::between(&own, &elsewhere).is_none());
         }
     }
 }
