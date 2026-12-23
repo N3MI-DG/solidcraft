@@ -1163,7 +1163,7 @@ Each entry says:
 - **Before (the port):** a body whose faces close but hold no material was refused: "a closed surface body is not written yet".
 - **Now, as in main (#35269):** STEP gets a surface model of closed shells, IGES a closed shell that no solid holds. A STEP file we wrote opens with the surface again. The same model in another program's file is still read as the solid it encloses, since many programs write their solids so.
 - **Reading:** scx reads such a model as a solid unless it is asked for the surface (`ReadOptions::reading_closed_models`). We ask only where the file's preprocessor is SolidCraft and the saved import has `closed_surface_models`; an import saved before that keeps its solid.
-- **IGES, more than main:** a closed surface in an IGES file we wrote also opens as the surface. In main it comes back as a solid. Designs that already hold such an import keep the solid: the text they saved says so.
+- **IGES goes further than main:** a closed surface in an IGES file we wrote also opens as the surface. In main it comes back as a solid. Why: what was exported as a surface should come back as one, in both formats, and we write a closed shell outside a solid only for a closed surface. Decided by the port coordinator, 2026-12-23. Designs that already hold such an import keep the solid: the text they saved says so.
 - **Other formats:** those written from scx's neutral model have no form for a closed surface. The export stops and says to make it a solid with Stitch, or to use STEP or IGES.
 - **A face that belongs to no solid and no surface** stops the export and is named. No face is left out in silence.
 - **Decided:** main #35269 and scx, 2026-12-23 (PF7473).
