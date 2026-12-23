@@ -2236,7 +2236,8 @@ fn read_known_document<R: Read + Seek>(
                 for (mi, mesh) in meshes.iter_mut().enumerate() {
                     check_empty_mesh(mesh)?;
                     if let Some(read) = read.next() {
-                        (mesh.positions, mesh.triangles, mesh.corner_normals) = (read.positions, read.triangles, read.corner_normals);
+                        *mesh =
+                            MeshData { name: std::mem::take(&mut mesh.name), fan_diagonals: mesh.fan_diagonals.clone(), color: mesh.color, ..read };
                         validate_mesh(mesh)?;
                         continue;
                     }
@@ -6648,7 +6649,7 @@ mod tests {
     fn a_name_on_an_import_with_no_text_waits_and_the_design_opens() {
         let mut doc = round_on_an_imported_pocketed_block(|names| names.iter().find(|n| n.ends_with("~2")).unwrap().clone(), [80.0, 0.0, 10.0]);
         let whole = doc.clone();
-        let FeatureKind::Import { step, .. } = &mut doc.features[0].kind else { unreachable!() };
+        let FeatureKind::Import { step, .. } = &mut doc.features[0].kind else { panic!("an import") };
         *step = "".into();
         let name = doc.features[1].edge_names[0].clone();
         let opened = crate::read_design(&package(&saved_before(&doc, &["pole-edge-numbers"]))).unwrap();
