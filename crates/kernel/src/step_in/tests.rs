@@ -2572,7 +2572,7 @@ fn an_assembly_places_every_body_of_a_surface_model_twice() {
         let (a, b) = (crate::measure_mass(&solid.body).unwrap(), measure(&sheet.body).unwrap());
         assert!(rel(a.volume, 1000.0) < 1e-9 && rel(b.area, 100.0) < 1e-9, "{} {}", a.volume, b.area);
         assert!(a.centroid.dist(Vec3::new(x, y, 5.0)) < 1e-6, "{:?}", a.centroid);
-        let middle = (b.bbox.min + b.bbox.max) / 2.0;
+        let middle = (b.bbox.min + b.bbox.max) * 0.5;
         assert!(middle.dist(Vec3::new(x, y, 50.0)) < 1e-4, "{middle:?}");
         for body in pair {
             assert_eq!(body.color, Some([1.0, 0.5, 0.0]));
