@@ -1190,6 +1190,56 @@ mod scx_offset_ops {
         }
     }
 
+    /// A face scx cannot move by the distance is named with what closes and where, in plain words
+    /// (PF7408): a radius of 1.5 is gone at 1.5, so a wall of 2.4 leaves 1.5 - 2.4 = -0.9 of it. An
+    /// offset that gives no wall is told by the same two figures; a cone's size does not add up so,
+    /// and is told without. A tube of 7 round a ring of 5 is 2 too wide.
+    #[test]
+    fn a_face_that_cannot_be_moved_in_says_what_closes_and_where() {
+        use crate::offset_backend::refused;
+        use scx_offset::{OffsetError, OffsetFacesError, OffsetSurfaceError as Why, Part};
+        let at = |cause| OffsetError::Faces(OffsetFacesError::Face { face: scx_brep::FaceId::from_raw(0), cause });
+        let closes = |part| at(Why::Collapses { part, radius: -0.9, at: -1.5 });
+        let cases = [
+            (Part::Radius, "its radius would shrink to nothing at 1.5 mm"),
+            (Part::Tube, "the radius of its tube would shrink to nothing at 1.5 mm"),
+            (Part::Apex, "the cone would close at its tip at 1.5 mm"),
+            (Part::Round, "the radius of the round would shrink to nothing at 1.5 mm"),
+            (Part::Everywhere, "it curves too tightly, so it would fold over itself at 1.5 mm"),
+        ];
+        for (part, why) in cases {
+            let e = refused("shell", Some(2.4), closes(part)).to_string();
+            assert!(e.contains(&format!("shell: a face could not be moved in by 2.4 mm: {why}; the distance must be less than that")), "{e}");
+            let e = refused("offset faces", None, closes(part)).to_string();
+            let by = if part == Part::Apex { "" } else { " by 2.4 mm" };
+            assert!(e.contains(&format!("offset faces: a face could not be moved{by}: {why}")), "{e}");
+        }
+        let e = refused("shell", Some(3.0), at(Why::Spindle { major: 5.0, minor: 7.0 })).to_string();
+        assert!(e.contains("could not be moved in by 3 mm: its tube would have a radius of 7 mm, more than the 5 mm of the ring"), "{e}");
+        assert!(e.contains("at least 2 mm smaller"), "{e}");
+    }
+
+    /// #17272: where two opposite faces lie exactly twice the wall apart, the kernel names half
+    /// their gap, which is the refused wall itself: only at that wall do the insets meet on one
+    /// plane, so the hint asks for a wall slightly thinner or thicker, never saying that the refused
+    /// one is the largest that fits. A thicker wall, whose insets cross, must be thinner than half.
+    #[test]
+    fn a_shell_where_the_walls_meet_asks_for_another_wall_than_the_refused_one() {
+        use crate::offset_backend::hinted_shell_refusal;
+        use scx_offset::OffsetError;
+        let failure = || OffsetError::WallsMeetAcross { face: scx_brep::FaceId::from_raw(0), largest: scx_num::units::Length::from_mm(2.0) };
+        let said = |wall: f64| hinted_shell_refusal(failure(), wall, |w| w <= 1.5).to_string();
+        let e = said(2.0);
+        assert!(e.contains("shell: the kernel refused a wall of 2 mm: the wall is exactly half the width between two opposite faces"), "{e}");
+        assert!(e.contains("slightly thinner or slightly thicker than 2 mm") && e.contains("a wall of 1 mm builds"), "{e}");
+        assert!(!e.contains("largest wall that fits") && !e.contains("must be thinner"), "{e}");
+        let e = said(3.0);
+        assert!(e.contains("a wall there must be thinner than 2 mm") && e.contains("a wall of 1.5 mm builds"), "{e}");
+        // Where no thinner wall builds, the refusal asks for the same.
+        let e = hinted_shell_refusal(failure(), 2.0, |_| false).to_string();
+        assert!(e.contains("slightly thinner or slightly thicker than 2 mm") && !e.contains("must be thinner"), "{e}");
+    }
+
     /// A wall refused for folding says where the fold is proved and the largest wall that works
     /// on that side; one that rounds to 0 mm says that no wall works on that side, because the
     /// face comes to a crease there, rather than naming a 0 mm wall.

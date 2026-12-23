@@ -4,7 +4,9 @@
 //! came a rounding short of a whole turn, the cylinder's NURBS form started a quarter early and
 //! its last quarter was off the form: the tube measured 14 % over.
 
-use solidcraft_kernel::{BoolOp, boolean, cylinder, measure_mass, step_export, step_import};
+use solidcraft_kernel::{
+    Body, BoolOp, boolean, box_solid, copy_faces, cylinder, edge_middle, face_min_radius, faces_closest, measure_mass, step_export, step_import,
+};
 use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec3;
 
@@ -55,12 +57,68 @@ fn tiny_ellipsoid_step_round_trip_far_from_origin() {
 
 #[test]
 fn touches_within_finds_a_shared_box_face_and_rejects_a_one_mm_gap() {
-    use solidcraft_kernel::box_solid;
-
     let a = box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
     let touching = box_solid(Vec3::new(10.0, 0.0, 0.0), Vec3::new(20.0, 10.0, 10.0)).unwrap();
     let apart = box_solid(Vec3::new(11.0, 0.0, 0.0), Vec3::new(21.0, 10.0, 10.0)).unwrap();
     let tol = a.tolerance().max(touching.tolerance());
     assert_eq!(a.touches_within(&touching, tol).unwrap(), Some(true));
     assert_eq!(a.touches_within(&apart, tol).unwrap(), Some(false));
+}
+
+/// The wall alone of a cylinder of `radius` and length 4 on the z axis.
+fn wall(radius: f64) -> Body {
+    let post = cylinder(Vec3::ZERO, Vec3::Z, radius, 4.0).unwrap();
+    let sheet = copy_faces(&post, &[Vec3::new(0.0, radius, 2.0)]).unwrap();
+    assert_eq!(sheet.face_count(), 1);
+    sheet
+}
+
+/// Imported edges lie 0.0005 outside the wall's surface, inside the file's 0.001 tolerance. A box
+/// that touches the edge, and not the surface, touches the body: the edge counts where it lies.
+#[test]
+fn touches_within_keeps_tolerant_cylinder_boundary_contact() {
+    let (radius, offset) = (2.0, 5e-4);
+    let tol = 1e-5;
+    // The wall written with its edges at radius 2.0005, its surface then put back to 2.
+    let text = step_export(&[&wall(radius + offset)], "wall").unwrap();
+    let at = text.find("CYLINDRICAL_SURFACE(").expect("the wall's surface");
+    let end = at + text[at..].find(");").expect("the end of the surface");
+    let comma = at + text[at..end].rfind(',').expect("the radius");
+    assert!((text[comma + 1..end].trim().parse::<f64>().unwrap() - (radius + offset)).abs() < 1e-9, "{}", &text[at..end]);
+    let text = format!("{}{radius:?}{}", &text[..=comma], &text[end..]);
+    let unit = text.find("UNCERTAINTY_MEASURE_WITH_UNIT(").expect("the file's uncertainty");
+    let measure = unit + text[unit..].find("LENGTH_MEASURE(").expect("its length") + "LENGTH_MEASURE(".len();
+    let close = measure + text[measure..].find(')').expect("the end of the uncertainty");
+    let text = format!("{}1.E-3{}", &text[..measure], &text[close..]);
+    let read = step_import(&text).unwrap();
+    assert_eq!(read.bodies.len(), 1, "{:?}", read.warnings);
+    let sheet = &read.bodies[0].body;
+    // The edges stay where the file has them, off the surface.
+    let (surface, _) = face_min_radius(sheet, 0).unwrap().expect("a curved wall");
+    assert!((surface - radius).abs() < 1e-9, "the surface's radius {surface}");
+    for e in 0..sheet.edge_count() {
+        let p = edge_middle(sheet, e).unwrap().expect("the edge's middle");
+        assert!(((p.x * p.x + p.y * p.y).sqrt() - (radius + offset)).abs() < 1e-6, "edge {e} at {p:?}");
+    }
+    let corner = |x: f64| box_solid(Vec3::new(x, -0.1, 3.9), Vec3::new(x + 0.1, 0.1, 4.1)).unwrap();
+    let other = corner(radius + offset);
+    assert_eq!(sheet.touches_within(&other, tol).unwrap(), Some(true));
+    assert_eq!(other.touches_within(sheet, tol).unwrap(), Some(true));
+}
+
+/// A small box on the axis of a radius 2 wall: their boxes overlap, and the bodies are far from
+/// touching. The box's corners are at most 0.1 √2 from the axis, so the gap is 2 − 0.1 √2.
+#[test]
+fn touches_within_rules_out_a_box_inside_the_walls_own_box() {
+    let sheet = wall(2.0);
+    let other = box_solid(Vec3::new(-0.1, -0.1, 1.9), Vec3::new(0.1, 0.1, 2.1)).unwrap();
+    let around = sheet.face_boxes().unwrap()[0];
+    for b in other.face_boxes().unwrap() {
+        assert!(!around.intersection(&b).is_empty(), "the box test alone keeps {b:?}");
+    }
+    let faces: Vec<usize> = (0..other.face_count()).collect();
+    let exact = faces_closest(&sheet, &[0], &other, &faces).unwrap().unwrap();
+    assert!((exact.distance - (2.0 - 0.1 * 2f64.sqrt())).abs() < 1e-5, "{exact:?}");
+    assert_eq!(sheet.touches_within(&other, 1e-5).unwrap(), Some(false));
+    assert_eq!(other.touches_within(&sheet, 1e-5).unwrap(), Some(false));
 }

@@ -2807,6 +2807,36 @@ fn select_sharp_edges_tells_the_rim_of_a_bore_from_the_foot_of_a_boss() {
     assert_eq!(convex + reply["selected"].as_u64().unwrap(), all, "every sharp edge is one or the other");
 }
 
+/// An edge that is neither outward nor inward is in neither selection and is listed as
+/// `unclassified` with either: here the edge along (0, 10) of a loft whose top turns up beside it by
+/// atan(12 / 20) = 31° at one end and down by atan(8 / 20) = 22° at the other. The loft joins five
+/// corners to five, so it has 15 edges; the other 14 turn outward. (Main's test asks the same of a
+/// body whose every edge its kernel fails to read.)
+#[test]
+fn select_sharp_edges_lists_an_edge_of_two_sides_as_unclassified() {
+    let mut s = Session::default();
+    for (name, z, top) in [("Low", 0.0, 22.0), ("High", 40.0, 2.0)] {
+        run(&mut s, "sketch.create", json!({"plane": "XY", "offset": z, "name": name}));
+        run(&mut s, "sketch.line", json!({"points": [[-20, 0], [20, 0], [20, top], [0, 10], [-20, 10]], "closed": true}));
+        run(&mut s, "sketch.finish", json!({}));
+    }
+    run(&mut s, "solid.loft", json!({"sections": [{"sketch": "Low"}, {"sketch": "High"}], "body_name": "Twist"}));
+    let sharp = |s: &mut Session, convexity: &str| run(s, "select.sharp_edges", json!({"body": "Twist", "angle_deg": 20, "convexity": convexity}));
+    let all = sharp(&mut s, "any");
+    assert_eq!(all["selected"], 15, "{all}");
+    assert!(all.get("unclassified").is_none(), "{all}");
+    let on = |sel: &Sel| matches!(sel, Sel::Edge { point, .. } if point.x.abs() < 1e-6 && (point.y - 10.0).abs() < 1e-6 && point.z > 1e-6 && point.z < 40.0 - 1e-6);
+    let twisted: Vec<usize> =
+        s.selection.iter().filter(|x| on(x)).filter_map(|x| if let Sel::Edge { index, .. } = x { Some(*index) } else { None }).collect();
+    assert_eq!(twisted.len(), 1, "{:?}", s.selection);
+    for (convexity, taken) in [("convex", 14), ("concave", 0)] {
+        let reply = sharp(&mut s, convexity);
+        assert_eq!(reply["selected"], taken, "{convexity}: {reply}");
+        assert!(!s.selection.iter().any(on), "{convexity}: {:?}", s.selection);
+        assert_eq!(reply["unclassified"], json!([{"body": "Twist", "edge": twisted[0]}]), "{convexity}: {reply}");
+    }
+}
+
 /// #18096: Select Parallel Edges takes the straight edges parallel to one, by their exact lines:
 /// the four edges of a box that run along the picked one (two of them shortened by the round). With no parameters (command search, a
 /// key, the menu) it takes the selected edge. A curved edge is refused.

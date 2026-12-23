@@ -194,6 +194,37 @@ fn a_frozen_sheet_keeps_its_area_and_box_and_no_volume() {
     assert_eq!(frozen.bodies, records.bodies);
 }
 
+/// A body with a closed region and an open shell beside it is no solid: it has no volume, so the
+/// import does not count it as one, even where its record is not marked as a sheet. The body is the
+/// washer with a 10 mm square 500 mm above it, as a reader leaves a solid whose other faces it could
+/// not read. The washer alone is a solid.
+#[test]
+fn a_solid_with_loose_faces_beside_it_is_open() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/step-conformance");
+    let washer = kept(&std::fs::read_to_string(dir.join("washer.step")).unwrap());
+    // Clear of the washer: 500 mm above where the sheet is written.
+    let far = ["0.,0.", "10.,0.", "10.,10.", "0.,10."].iter().fold(SQUARE_SHEET.to_string(), |text, at| {
+        text.replace(&format!("CARTESIAN_POINT('',({at},0.))"), &format!("CARTESIAN_POINT('',({at},500.))"))
+    });
+    let alone = records_import(&washer).unwrap();
+    assert!(!washer.bodies[0].is_open() && alone.bodies[0].closed);
+    assert_eq!((alone.report.parts, alone.report.solids), (1, 1));
+    let square = records_import(&kept(&far)).unwrap();
+    let parts = [alone.bodies[0].body.scx().unwrap(), square.bodies[0].body.scx().unwrap()];
+    let (both, _) = scx_brep::compound(&parts, &scx_brep::Document::default()).unwrap();
+    let both = crate::Body::of_brep(both);
+    assert_eq!(both.face_count(), alone.bodies[0].body.face_count() + 1);
+    assert!(both.material_region_count() == 1, "the washer's region is there");
+    let mut r = washer;
+    r.bodies[0].scx = Some(super::scx_record_text(&both).unwrap());
+    r.bodies[0].face_origin = (0..both.face_count() as u64).collect();
+    assert!(!r.bodies[0].sheet, "nothing marks the record as open");
+    let imp = records_import(&r).unwrap();
+    assert_eq!(imp.bodies.len(), 1, "{:?}", imp.warnings);
+    assert!(imp.bodies[0].body.is_surface() && !imp.bodies[0].closed);
+    assert_eq!((imp.report.parts, imp.report.solids), (1, 0));
+}
+
 /// Every kind of solid is still counted as one: poles and seams (a sphere, a cone, a torus, a
 /// cylinder), a void, two lumps in one body, and a copy placed elsewhere.
 #[test]

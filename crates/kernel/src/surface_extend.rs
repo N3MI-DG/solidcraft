@@ -2074,6 +2074,27 @@ mod tests {
         assert!(extend_surface(&s, &at, &with(ExtendMode::Natural, ExtendLimit::UpTo(&behind), true)).is_err());
     }
 
+    /// A pick along the middle of a tube's seam stays there, though an outline edge ends at it: the
+    /// edge of another sheet of the same body, a square whose corner is on the seam. A pick at the
+    /// seam's end, where the tube's rim ends too, goes to the rim (#37010).
+    #[test]
+    fn a_pick_along_a_seam_stays_where_an_outline_edge_ends_on_it() {
+        let circle = vec![Seg2::Arc { center: Vec2::new(0.0, 0.0), radius: 5.0, start: 0.0, sweep: 2.0 * PI }];
+        let tube = crate::extrude_sheet(&Plane::XY, &[circle], 0.0, 10.0).unwrap();
+        let mid = Vec3::new(5.0, 0.0, 5.0);
+        assert_eq!(off_seams(&tube, &[mid]).unwrap(), vec![mid]);
+        let square = Loop2::polygon(&[Vec2::new(5.0, 0.0), Vec2::new(8.0, 0.0), Vec2::new(8.0, 3.0), Vec2::new(5.0, 3.0)]);
+        let plane = Plane { origin: Vec3::new(0.0, 0.0, 5.0), ..Plane::XY };
+        let fin = patch_region(&plane, &Region2 { outer: square, holes: vec![] }).unwrap();
+        let (both, _) = scx_brep::compound(&[tube.scx().unwrap(), fin.scx().unwrap()], &scx_brep::Document::default()).unwrap();
+        let both = Body::of_brep(both);
+        assert_eq!(both.face_count(), 2, "the tube and the square, not sewn");
+        assert_eq!(off_seams(&both, &[mid]).unwrap(), vec![mid]);
+        let end = Vec3::new(5.0, 0.0, 10.0);
+        let moved = off_seams(&both, &[end]).unwrap();
+        assert!((moved[0].x.det_hypot(moved[0].y) - 5.0).abs() < 1e-9 && (moved[0].z - 10.0).abs() < 1e-9 && moved[0].dist(end) > 1.0, "{moved:?}");
+    }
+
     /// Matrix 15 (#32917): a flat strip z = 0 (x 0…10, y −10…130) extended along +x up to a
     /// flat B-spline wall on x = 25 that spans only y 0…120: the extension overruns the wall's
     /// box, so the wall's surface is continued past y = 0 and y = 120 (straight, in its plane),

@@ -5,6 +5,7 @@
 //! are offsets of the faces they came from (`FaceOrigin::Offset`).
 
 use scx_brep::FaceId;
+use scx_num::error::ErrorKind;
 use scx_num::units::Length;
 use scx_offset::{Join, OffsetError, OffsetFacesError, OffsetSurfaceError, OffsetUnsupported, Part, Thicken, WallLimit};
 use solidcraft_values::Vec3;
@@ -15,7 +16,7 @@ use crate::{KernelError, Result};
 
 /// The error for scx's refusal of `op`, in the words of the operation; `wall` is its wall's
 /// thickness, where it has one.
-fn refused(op: &str, wall: Option<f64>, e: OffsetError) -> KernelError {
+pub(crate) fn refused(op: &str, wall: Option<f64>, e: OffsetError) -> KernelError {
     refused_on(None, op, wall, e)
 }
 
@@ -69,9 +70,9 @@ fn refused_on(b: Option<&Body>, op: &str, wall: Option<f64>, e: OffsetError) -> 
         }
         // scx PF4420: a refused inward shell named by the pin's cause (#18284, #18239).
         OffsetError::BossInsetsPart { .. } | OffsetError::WallsMeetAcross { .. } => {
+            let wall_mm = wall.unwrap_or(0.0);
             let wall = wall.map(|t| format!(" of {} mm", mm(t))).unwrap_or_default();
-            let (cause, below) = shell_cause(&e, 0.0);
-            let cause = with_wall_limit(cause, below);
+            let cause = boss_cause(&e, wall_mm);
             KernelError::Invalid(format!("{op}: a wall{wall} does not fit: {cause}"))
         }
         // PF3453: the offset result has a face that runs round its closed direction onto itself
@@ -88,12 +89,14 @@ fn refused_on(b: Option<&Body>, op: &str, wall: Option<f64>, e: OffsetError) -> 
         OffsetError::Faces(OffsetFacesError::Face { cause: OffsetSurfaceError::Collapses { part: Part::Fold { .. }, at, .. }, .. }) => {
             KernelError::WallFolds { op: op.into(), largest: Some(at.abs()), at: None }
         }
-        OffsetError::Faces(OffsetFacesError::Face { face, cause: OffsetSurfaceError::Collapses { at, .. } }) => KernelError::Invalid(format!(
-            "{op}: the offset is refused at {}: its offset by {} mm collapses (a radius of curvature {} mm)",
-            face_named(b, face),
-            mm(wall.unwrap_or(at.abs())),
-            mm(at.abs())
-        )),
+        // Every other cause at a face says which face could not be moved, how far, and why.
+        OffsetError::Faces(OffsetFacesError::Face { face, cause }) if cause.kind() != ErrorKind::Cancelled => {
+            let moved = if op == "shell" && wall.is_none_or(|t| t > 0.0) { "moved in" } else { "moved" };
+            let by = asked_of(&cause, wall).map(|d| format!(" by {} mm", mm(d))).unwrap_or_default();
+            let said = format!("{op}: {} could not be {moved}{by}: {}", face_named(b, face), face_cause(&cause));
+            // A collapse is the distance's fault; the others are what scx cannot offset.
+            if matches!(cause, OffsetSurfaceError::Collapses { .. }) { KernelError::Invalid(said) } else { KernelError::Failed(said) }
+        }
         // scx PF5711: main's words for its own PastSide. The side is always curved: scx names it only
         // for a kept sphere, cylinder, cone or torus beside a moved plane.
         OffsetError::PastSide { largest, .. } if op == "offset faces" => KernelError::Invalid(format!(
@@ -112,6 +115,42 @@ fn refused_on(b: Option<&Body>, op: &str, wall: Option<f64>, e: OffsetError) -> 
         OffsetError::Stopped => KernelError::Failed(format!("{op}: cancelled")),
         OffsetError::Unsupported(why) => KernelError::Failed(format!("not supported yet: {op}: {why}")),
         e => KernelError::Failed(format!("{op}: {e}")),
+    }
+}
+
+/// How far the face was to move: the wall asked for, or, without one, what scx's cause says. A
+/// size falls to zero at `at` and would be `radius` (zero or below) at the distance asked, so for
+/// all but a cone (whose size changes with its slope) the two add up to that distance.
+fn asked_of(cause: &OffsetSurfaceError, wall: Option<f64>) -> Option<f64> {
+    wall.map(f64::abs).or(match cause {
+        OffsetSurfaceError::Collapses { part, radius, at } if *part != Part::Apex => Some(at.abs() + radius.abs()),
+        _ => None,
+    })
+}
+
+/// Why a face's offset is refused, in plain words: what closes and at which distance, as main says
+/// it ("the distance must be less than 4 mm"), or scx's own words for what is not a size.
+fn face_cause(cause: &OffsetSurfaceError) -> String {
+    let mm = crate::blend::trimmed_mm;
+    match cause {
+        OffsetSurfaceError::Collapses { part, at, .. } => {
+            let closes = match part {
+                Part::Radius => "its radius would shrink to nothing",
+                Part::Tube => "the radius of its tube would shrink to nothing",
+                Part::Apex => "the cone would close at its tip",
+                Part::Round => "the radius of the round would shrink to nothing",
+                Part::Fold { .. } | Part::Everywhere => "it curves too tightly, so it would fold over itself",
+            };
+            format!("{closes} at {} mm; the distance must be less than that", mm(at.abs()))
+        }
+        OffsetSurfaceError::Spindle { major, minor } => format!(
+            "its tube would have a radius of {} mm, more than the {} mm of the ring it runs round, so it would pass through itself; \
+             the distance must be at least {} mm smaller",
+            mm(*minor),
+            mm(*major),
+            mm(minor - major)
+        ),
+        other => other.to_string(),
     }
 }
 
@@ -312,7 +351,7 @@ pub(crate) fn hinted_shell_refusal(e: OffsetError, thickness: f64, builds: impl 
     }
     let (cause, largest) = shell_cause(&e, thickness);
     let cause = match &e {
-        OffsetError::BossInsetsPart { .. } | OffsetError::WallsMeetAcross { .. } => with_wall_limit(cause, largest),
+        OffsetError::BossInsetsPart { .. } | OffsetError::WallsMeetAcross { .. } => boss_cause(&e, thickness),
         _ => cause.to_string(),
     };
     let first = refused("shell", Some(thickness), e);
@@ -363,8 +402,30 @@ pub(crate) fn shell_cause(e: &OffsetError, thickness: f64) -> (&'static str, Opt
         OffsetError::BossInsetsPart { below, .. } => {
             ("the wall parts the insets of two bosses whose sides cross, so there is no offset where the sides meet", Some(below.mm()))
         }
+        OffsetError::WallsMeetAcross { largest, .. } if is_half(thickness, largest.mm()) => {
+            ("the wall is exactly half the width between two opposite faces of a boss, so their insets meet there", Some(largest.mm()))
+        }
         OffsetError::WallsMeetAcross { largest, .. } => ("the wall reaches half the width between two opposite faces of a boss", Some(largest.mm())),
         _ => (NO_SOLID, None),
+    }
+}
+
+/// Whether a wall of `thickness` is `half` the width between two faces, as main tells it (#17272).
+fn is_half(thickness: f64, half: f64) -> bool {
+    (thickness.abs() - half).abs() <= 1e-3
+}
+
+/// The cause of `e` (bosses whose insets part, or walls that meet across) for a wall of
+/// `thickness`, with what to do about it: a wall under the limit the kernel names, or, where the
+/// refused wall is exactly half the width, a wall to either side of it (#17272). Only at that wall
+/// do the two insets lie on one plane, so it is not the largest that fits.
+fn boss_cause(e: &OffsetError, thickness: f64) -> String {
+    let (cause, limit) = shell_cause(e, thickness);
+    match e {
+        OffsetError::WallsMeetAcross { largest, .. } if is_half(thickness, largest.mm()) => {
+            format!("{cause}; use a wall slightly thinner or slightly thicker than {} mm", crate::blend::trimmed_mm(largest.mm()))
+        }
+        _ => with_wall_limit(cause, limit),
     }
 }
 

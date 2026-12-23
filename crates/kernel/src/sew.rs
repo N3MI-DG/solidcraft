@@ -1603,4 +1603,58 @@ mod tests {
             }
         }
     }
+
+    /// A 1 mm plate with an `n` x `n` grid of 2 mm round holes at a 4 mm pitch, and its volume.
+    fn perforated(n: usize) -> (Vec<FaceSpec>, f64) {
+        let at = |x: f64, y: f64, z: f64| Vec3::new(x, y, z);
+        let side = 4.0 * n as f64;
+        let outline = [(0.0, 0.0), (side, 0.0), (side, side), (0.0, side)];
+        let down = |l: &[EdgeSpec]| -> Vec<EdgeSpec> { l.iter().rev().map(EdgeSpec::reversed).collect() };
+        let ring = |z: f64| -> Vec<EdgeSpec> {
+            (0..4).map(|i| (outline[i], outline[(i + 1) % 4])).map(|(p, q)| EdgeSpec::Line { a: at(p.0, p.1, z), b: at(q.0, q.1, z) }).collect()
+        };
+        let mut faces: Vec<FaceSpec> = (0..4)
+            .map(|i| (outline[i], outline[(i + 1) % 4]))
+            .map(|(p, q)| quad(at(p.0, p.1, 0.0), at(q.0, q.1, 0.0), at(q.0, q.1, 1.0), at(p.0, p.1, 1.0)))
+            .collect();
+        let (mut top, mut bottom) = (vec![ring(1.0)], vec![down(&ring(0.0))]);
+        for c in (0..n * n).map(|k| at(4.0 * (k % n) as f64 + 2.0, 4.0 * (k / n) as f64 + 2.0, 0.0)) {
+            // Clockwise: a hole, as two half turns.
+            let halves = [(-Vec3::X, Vec3::Y, Vec3::X), (Vec3::X, -Vec3::Y, -Vec3::X)];
+            let arcs = |up: Vec3| halves.map(|(a, mid, b)| EdgeSpec::Arc { a: c + a + up, b: c + b + up, mid: c + mid + up });
+            top.push(arcs(Vec3::Z).to_vec());
+            bottom.push(down(&arcs(Vec3::ZERO)));
+            for (low, (a, mid, b)) in arcs(Vec3::ZERO).into_iter().zip(halves) {
+                let high = EdgeSpec::Arc { a: c + b + Vec3::Z, b: c + a + Vec3::Z, mid: c + mid + Vec3::Z };
+                let (rise, fall) = (EdgeSpec::Line { a: c + b, b: c + b + Vec3::Z }, EdgeSpec::Line { a: c + a + Vec3::Z, b: c + a });
+                faces.push(FaceSpec {
+                    loops: vec![vec![low, rise, high, fall]],
+                    surface: SurfSpec::Extruded { a: c + a, b: c + b, mid: c + mid, dir: Vec3::Z },
+                    probe: Some((c + mid + Vec3::Z * 0.5, -mid)),
+                });
+            }
+        }
+        faces.extend([top, bottom].map(|loops| FaceSpec { loops, surface: SurfSpec::Plane, probe: None }));
+        (faces, side * side - (n * n) as f64 * std::f64::consts::PI)
+    }
+
+    /// A perforated plate of some three hundred faces: the same body every time, every hole two
+    /// walls and a loop of each cap, with the exact volume. Main's test also asks that its faces are
+    /// worked out on threads, which this sew does not do.
+    #[test]
+    fn a_perforated_plate_is_the_same_body_every_time() {
+        let n = 12;
+        let (faces, volume) = perforated(n);
+        let body = sew_touching(&faces).unwrap();
+        assert_eq!(body.face_count(), 6 + 2 * n * n);
+        let brep = body.scx().unwrap();
+        assert_eq!(brep.faces().filter(|f| f.loops().count() == 1 + n * n).count(), 2, "each cap: the outline and every hole");
+        let got = crate::measure(&body).unwrap().volume;
+        assert!((got - volume).abs() < 1e-9 * volume, "{got} vs {volume}");
+        assert!(crate::validity(&body).ok());
+        let record = scx_record::encode(brep).unwrap();
+        for _ in 0..3 {
+            assert!(scx_record::encode(sew_touching(&faces).unwrap().scx().unwrap()).unwrap() == record, "another record");
+        }
+    }
 }

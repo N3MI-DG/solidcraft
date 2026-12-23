@@ -257,7 +257,7 @@ pub enum OffsetCorners {
 
 /// A wall Shell left thicker than asked: a feature of the body whose faces cannot be offset by
 /// the wall stays solid, and is wider than two walls (tangency-labs/solidcraft#36479). Said with
-/// the result, never silently.
+/// the result, never silently. Shown with the face's number counted from 1 (behaviour decision 98).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThickWall {
     /// The feature's face over the place measured, by index in the body's face order; none where
@@ -276,7 +276,7 @@ impl std::fmt::Display for ThickWall {
         // to a hundredth: a place to look at, not a number to model with
         let place = |v: f64| crate::fit::trimmed_mm((v * 100.0).round() / 100.0 + 0.0);
         let asked = crate::fit::trimmed_mm(self.asked);
-        let face = self.face.map_or_else(|| "a face".to_owned(), |i| format!("face {i}"));
+        let face = self.face.map_or_else(|| "a face".to_owned(), |i| format!("face {}", solidcraft_values::numbering::shown(i)));
         write!(
             f,
             "the wall under {face} is {:.2} mm thick at ({}, {}, {}), not {asked} mm: that face cannot be moved in by {asked} mm, so the body stays solid under it",

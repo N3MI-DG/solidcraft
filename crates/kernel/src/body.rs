@@ -4619,3 +4619,16 @@ fn point_may_reach_box(b: &Aabb3, p: Vec3, reach: f64) -> bool {
     let r = reach + margin;
     gap2 <= r * r
 }
+
+#[cfg(test)]
+mod edge_lines_tests {
+    use super::*;
+
+    /// The heap edge polylines hold: the list of edges by its capacity, and each polyline's points.
+    #[test]
+    fn edge_lines_heap_bytes_counts_the_list_and_every_polyline() {
+        let lines = EdgeLines(vec![(0, vec![Vec3::ZERO, Vec3::X]), (3, vec![Vec3::Y])]);
+        assert_eq!(lines.heap_bytes(), 2 * size_of::<(usize, Vec<Vec3>)>() + 3 * size_of::<Vec3>());
+        assert_eq!(EdgeLines::default().heap_bytes(), 0);
+    }
+}
