@@ -21,53 +21,39 @@ use crate::Session;
 /// How the faces of the rebuilt sheet body differ in facing from `saved`, a body of the same shape,
 /// in plain words; `None` when none does, or for a solid. The whole of the facing check: whatever
 /// finds two bodies the same shape asks this before it takes one for the other, as a comparison of
-/// shapes says nothing of the side a sheet faces. The two may cut that shape into faces otherwise.
+/// shapes says nothing of the side a sheet faces. The two may cut that shape into faces otherwise,
+/// so no number of faces is given: a face that is several in the other body is looked at in one
+/// place only, and one count would stand for them all.
 pub(super) fn facing_difference(saved: &ModelBody, rebuilt: &ModelBody) -> Option<String> {
-    let turned = solidcraft_kernel::faces_turned_over(&saved.body, &rebuilt.body).len();
-    let all = saved.body.face_count();
-    match turned {
-        // A saved face that is several now is looked at in one place only: asked from their side too.
-        0 => {
-            let (new, of) = (solidcraft_kernel::faces_turned_over(&rebuilt.body, &saved.body).len(), rebuilt.body.face_count());
-            (new > 0).then(|| format!("it has the same shape, but {new} of its {of} rebuilt faces are turned the other way"))
-        }
-        n if n == all => Some("it has the same shape, but faces the other way".into()),
-        1 => Some(format!("it has the same shape, but 1 of its {all} faces is turned the other way")),
-        n => Some(format!("it has the same shape, but {n} of its {all} faces are turned the other way")),
+    let [was, now] = turned_from_each(saved, rebuilt);
+    if was == 0 && now == 0 {
+        return None;
     }
+    let all = was == saved.body.face_count() && now == rebuilt.body.face_count();
+    let how = if all { "but faces the other way" } else { "but some of its faces are turned the other way" };
+    Some(format!("it has the same shape, {how}"))
 }
 
-/// How many sheets of the rebuilt body face the other way than those of `saved` in the same places.
-/// As in [`facing_difference`], a saved face that is several now is asked from their side too.
-pub(super) fn turned_sheets(saved: &ModelBody, rebuilt: &ModelBody) -> usize {
-    match solidcraft_kernel::faces_turned_over(&saved.body, &rebuilt.body).len() {
-        0 => solidcraft_kernel::faces_turned_over(&rebuilt.body, &saved.body).len(),
-        n => n,
-    }
+/// How many faces of `saved` are turned over in the rebuilt body, and how many of the rebuilt body's
+/// against `saved`. A face that is several in the other body is looked at in one place only, so each
+/// is asked from its own side, and neither says how many sheets of the other body turned.
+fn turned_from_each(saved: &ModelBody, rebuilt: &ModelBody) -> [usize; 2] {
+    [(saved, rebuilt), (rebuilt, saved)].map(|(a, b)| solidcraft_kernel::faces_turned_over(&a.body, &b.body).len())
 }
 
 /// What the open adds of a body whose shape came out differently (`why` says how) when sheets of it
 /// turned over too, in plain words. `None` when none did, for a solid, and where `why` is the
 /// facing already ([`facing_difference`]).
 pub(super) fn turned_too(saved: &ModelBody, rebuilt: &ModelBody, why: &str) -> Option<String> {
-    let turned = turned_sheets(saved, rebuilt);
-    if turned == 0 || facing_difference(saved, rebuilt).as_deref() == Some(why) {
-        return None;
-    }
-    let id = if turned == 1 { "document.saved_body_sheet_turned" } else { "document.saved_body_sheets_turned" };
-    Some(solidcraft_ui_text::format_with_shared_english(id, &[("count", &turned.to_string())]))
+    let told = facing_difference(saved, rebuilt)?;
+    (told != why).then(|| solidcraft_ui_text::format_with_shared_english("document.saved_body_sheets_turned", &[]))
 }
 
 /// What Use Rebuilt Body says of the body `name` when sheets of the rebuilt one face the other way
 /// than those of the saved one it replaces: the open that said so may be long past.
 pub(super) fn turned_by_use(name: &str, saved: &ModelBody, rebuilt: &ModelBody) -> Option<String> {
-    let turned = turned_sheets(saved, rebuilt);
-    let id = match turned {
-        0 => return None,
-        1 => "document.rebuilt_body_sheet_turned",
-        _ => "document.rebuilt_body_sheets_turned",
-    };
-    Some(solidcraft_ui_text::format_with_shared_english(id, &[("name", name), ("count", &turned.to_string())]))
+    facing_difference(saved, rebuilt)
+        .map(|_| solidcraft_ui_text::format_with_shared_english("document.rebuilt_body_sheets_turned", &[("name", name)]))
 }
 
 /// Why a rebuilt sheet body of the same shape as `saved` is not taken as the same when none of its

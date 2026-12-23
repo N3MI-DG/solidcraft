@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use solidcraft_doc::{Document, SavedModel};
 
 use super::open_kept_tests::{numbered_otherwise, with_stale_model};
-use super::open_saved_facing::{facing_difference, facing_unavailable};
+use super::open_saved_facing::{facing_difference, facing_unavailable, turned_by_use, turned_too};
 use super::open_saved_model::difference;
 use crate::Session;
 
@@ -122,7 +122,7 @@ fn a_sheet_of_another_shape_that_also_faces_the_other_way_is_told_for_both() {
         let (mut shown, said) = opened(&with_stale_model(dir.path(), &format!("{turned}.sc"), &s.doc, &saved));
         let [one] = said.as_slice() else { panic!("{said:?}") };
         assert!(one.starts_with("Sheet came out differently") && one.contains("is kept"), "{one}");
-        assert_eq!(one.contains("; 1 sheet faces the other way in the rebuild). "), turned, "{one}");
+        assert_eq!(one.contains("; some sheets face the other way in the rebuild). "), turned, "{one}");
         assert_eq!(one.contains("the other way"), turned, "{one}");
         assert!((up(&shown, "Sheet") - if turned { -here } else { here }).abs() < 1e-9, "kept as saved");
         run(&mut shown, "edit.undo", json!({}));
@@ -151,7 +151,7 @@ fn leaning_ribs_saved_facing_apart_are_told_and_offset_to_the_side_shown() {
         let (mut s, said) = opened(&copy);
         let about: Vec<&String> = said.iter().filter(|one| one.starts_with("Mid came out differently")).collect();
         let [one] = about.as_slice() else { panic!("{said:?}") };
-        assert!(one.contains("; 2 sheets face the other way in the rebuild). The body as it was saved is kept"), "{one}");
+        assert!(one.contains("; some sheets face the other way in the rebuild). The body as it was saved is kept"), "{one}");
         if way.is_empty() {
             saved = Some(mid(&s));
         } else {
@@ -159,7 +159,7 @@ fn leaning_ribs_saved_facing_apart_are_told_and_offset_to_the_side_shown() {
             turned = solidcraft_kernel::faces_turned_over(saved.as_ref().unwrap(), &mid(&s));
             assert_eq!(turned.len(), 2, "{way}: one half of each rib");
             if way == "timeline.use_rebuilt" {
-                assert!(reply["warnings"][0].as_str().unwrap().starts_with("Mid: 2 sheets face the other way than in the saved body"), "{reply}");
+                assert!(reply["warnings"][0].as_str().unwrap().starts_with("Mid: some sheets face the other way than in the saved body"), "{reply}");
             }
         }
         ways.push((way, s));
@@ -288,7 +288,7 @@ fn a_shape_found_the_same_is_still_asked_which_way_it_faces() {
     };
     let tee = body(&plates(true), "Left");
     assert!(difference(&tee, Some(&tee)).is_none() && facing_difference(&tee, &tee).is_none());
-    for (over, words) in [(turned(&tee, &|_| true), "faces the other way"), (turned(&tee, &|p| p.z.abs() > 1.0), "1 of its 3 faces is turned")] {
+    for (over, words) in [(turned(&tee, &|_| true), "faces the other way"), (turned(&tee, &|p| p.z.abs() > 1.0), "some of its faces are turned")] {
         assert!(difference(&tee, Some(&over)).is_some(), "{words}");
         assert!(facing_difference(&tee, &over).unwrap().contains(words));
         assert!(facing_difference(&over, &tee).unwrap().contains(words));
@@ -310,6 +310,47 @@ fn a_shape_found_the_same_is_still_asked_which_way_it_faces() {
         let mut over = halves.clone();
         over.body = solidcraft_kernel::reverse_faces(&halves.body, &[solidcraft_values::Vec3::new(5.0, y, 0.0)]).unwrap();
         assert!(difference(&whole, Some(&over)).is_some() && facing_difference(&whole, &over).is_some(), "the half at y = {y}");
+    }
+}
+
+/// A saved face that came out in several pieces: one 10 x 20 floor against its two halves, with both
+/// turned over or either one. Asked from the saved face alone, in one place, both turned count as one, and one
+/// turned as one or none. No message gives a number: the same words are said each time, on opening and by Use Rebuilt
+/// Body, and the floor is said to face the other way as a whole only when all of it does. Nothing is said
+/// of halves that face as the floor does. The same the other way round, halves saved and the floor whole now.
+#[test]
+fn a_split_sheet_that_turned_is_told_without_a_number() {
+    let body = |s: &Session, name: &str| s.model.state().body(name).unwrap().clone();
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [0, -10], "p1": [10, 10]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "surface.patch", json!({"sketch": "S", "body_name": "Floor"}));
+    let whole = body(&s, "Floor");
+    let halves = body(&plates(false), "Left");
+    let half = |y: f64| solidcraft_values::Vec3::new(5.0, y, 0.0);
+    let turned = |of: &solidcraft_doc::ModelBody, at: &[f64]| {
+        let mut over = of.clone();
+        let at: Vec<_> = at.iter().map(|y| half(*y)).collect();
+        over.body = solidcraft_kernel::reverse_faces(&of.body, &at).unwrap();
+        over
+    };
+    let alike = if facing_difference(&whole, &halves).is_none() { halves } else { turned(&halves, &[-5.0, 5.0]) };
+    assert_eq!((whole.body.face_count(), alike.body.face_count()), (1, 2));
+    for (a, b) in [(&whole, &alike), (&alike, &whole)] {
+        assert_eq!((turned_too(a, b, "it moved"), turned_by_use("Floor", a, b)), (None, None));
+    }
+    for (at, all) in [(&[-5.0, 5.0][..], true), (&[-5.0][..], false), (&[5.0][..], false)] {
+        let over = turned(&alike, at);
+        for (a, b) in [(&whole, &over), (&over, &whole)] {
+            assert_eq!(turned_too(a, b, "it moved").as_deref(), Some("some sheets face the other way in the rebuild"), "{at:?}");
+            let told = turned_by_use("Floor", a, b).unwrap();
+            assert_eq!(told, "Floor: some sheets face the other way than in the saved body. Check offsets and thickens made from them.", "{at:?}");
+            let shape = facing_difference(a, b).unwrap();
+            assert_eq!(shape.ends_with("but faces the other way"), all, "{at:?}: {shape}");
+            assert!(!shape.contains(|c: char| c.is_ascii_digit()), "{shape}");
+            assert_eq!(turned_too(a, b, &shape), None, "said already");
+        }
     }
 }
 
