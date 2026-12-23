@@ -275,7 +275,7 @@ fn face_in_words(body: &Body, f: usize, point: Option<solidcraft_values::Vec3>) 
         Some(p) => {
             let (words, at) = crate::failure::location::place(
                 format!("{kind} at ({}, {}, {})", number_in_words(p.x), number_in_words(p.y), number_in_words(p.z)),
-                p,
+                crate::failure::location::Site::point(p),
             );
             (words, Some(at))
         }

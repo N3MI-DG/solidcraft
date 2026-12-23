@@ -872,7 +872,15 @@ fn pcurve_pieces(curve: &Curve2, range: [f64; 2], remaining: &mut usize) -> Resu
             };
             (borrowed_knots.to_vec(), controls)
         }
-        _ => return Err("exact Form region selection requires line or NURBS trim pcurves".into()),
+        // A conic (a disc's rim on its plane) is read in its exact rational form: only the image
+        // counts here, not where the parameter lies inside.
+        _ => {
+            let form = scx_num::extent1d::Extent1d::new(range[0], range[1])
+                .filter(|_| range[0] < range[1])
+                .and_then(|over| curve.nurbs_over(over))
+                .ok_or("exact Form region selection requires trim pcurves with a NURBS form")?;
+            return pcurve_pieces(&Curve2::Nurbs(std::sync::Arc::new(form)), range, remaining);
+        }
     };
     let degree = knots.len().checked_sub(controls.len() + 1).ok_or("invalid raw Form pcurve degree")?;
     if degree == 0

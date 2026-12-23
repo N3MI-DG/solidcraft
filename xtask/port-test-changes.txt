@@ -13,6 +13,8 @@ apps/solidcraft-cli/tests/run_results.rs::a_profile_names_the_feature_and_step_p
 apps/solidcraft-cli/tests/run_strict.rs::fail_on_import_warnings_stops_on_a_part_the_import_check_fails D11 on solidcore the reader was silent and SMLib's check failed the block, so the gate stopped on "needs...
 apps/solidcraft-cli/tests/run_strict.rs::grazing_cut_names_the_original_selectable_face unknown the pin refused the grazing case (diameter 15.10) with Bad CurveCusp and named the side face in a hint
 apps/solidcraft-cli/tests/run_strict.rs::step_inputs D88 the warning names the part that holds the refused solid, boxes, the product the export wrote both boxes under
+crates/cadmpeg/src/tests.rs::a_creo_assembly_places_its_parts_from_their_files unknown the port's import holds a body in scx's form, not as a record
+crates/cadmpeg/src/tests.rs::a_part_two_creo_subassemblies_share_is_one_part unknown the port's import holds a body in scx's form, not as a record
 crates/doc/src/display_quality.rs::each_level_has_its_own_plan_and_the_reference_mesh_stays D42 this compared with the proved plan at the reference tolerance
 crates/doc/src/end_plate_mating_tests.rs::a_real_miss_of_the_mating_wall_is_no_wall unknown main's test also held the body in a loopback kernel made from its solidcore record
 crates/doc/src/eval.rs::a_blend_without_tangent_propagation_says_which_smooth_continuations_it_left_sharp unknown how many pieces the rim is stored in follows where the sphere's seam crosses it

@@ -258,7 +258,8 @@ fn a_creo_assembly_places_its_parts_from_their_files() {
     let imported = import(MEMBERS_ASM, Format::Creo, &options).unwrap();
     let r = &imported.records;
     assert_eq!(r.bodies.len(), 2, "{:?}", r.warnings);
-    assert!(r.bodies[0].brep.is_some() && r.bodies[0].copy_of.is_none());
+    // Test change (c28): the port's import holds a body in scx's form, not as a record.
+    assert!(r.bodies[0].scx.is_some() && r.bodies[0].copy_of.is_none());
     assert_eq!(r.bodies[1].copy_of, Some(0));
     // Column-major: the last column is where each placement puts the part's origin.
     let origin = |k: usize| r.bodies[k].placement.unwrap()[3];
@@ -332,7 +333,8 @@ fn a_part_two_creo_subassemblies_share_is_one_part() {
     let imported = import(&top, Format::Creo, &options).unwrap();
     let r = &imported.records;
     assert_eq!(r.bodies.iter().map(|b| b.copy_of).collect::<Vec<_>>(), [None, Some(0), Some(0), Some(0), Some(0)], "{:?}", r.warnings);
-    assert!(r.bodies[0].brep.is_some() && r.bodies[1..].iter().all(|b| b.brep.is_none()));
+    // Test change (c28): the port's import holds a body in scx's form, not as a record.
+    assert!(r.bodies[0].scx.is_some() && r.bodies[1..].iter().all(|b| b.scx.is_none() && b.brep.is_none()));
     assert_eq!(*asked.lock().unwrap(), ["SUBASM.asm", "ABSENT.asm", "BRACKET.prt", "SUBASMB.asm"]);
     assert_eq!(r.warnings.iter().filter(|w| w.starts_with("BRACKET.prt")).count(), {
         let alone = import(TETRA_PRT, Format::Creo, &ImportOptions::new("BRACKET.prt")).unwrap();
