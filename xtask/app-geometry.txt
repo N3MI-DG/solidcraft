@@ -727,6 +727,7 @@ crates/doc/src/sheet_surface_tab.rs:SurfaceSheet::add_tab cross=1,dot=1
 crates/doc/src/sketch_equation.rs:extent components=2
 crates/doc/src/sketch_equation.rs:extent3 components=3
 crates/doc/src/sketch_equation.rs:variable_value length=1
+crates/doc/src/weld_copy.rs:Placing::place vector_fn=1
 crates/doc/src/weld_path.rs:chained_path tangent_chain=1
 crates/dynamics/src/linalg.rs:solve_psd solve=1
 crates/dynamics/src/loads.rs:Wrench::at cross=1
@@ -870,6 +871,7 @@ crates/engine/src/cmd/features.rs:edge_points dot=1,triangles=1
 crates/engine/src/cmd/features.rs:extrude_reach dot=1
 crates/engine/src/cmd/features.rs:leaving normalized=2
 crates/engine/src/cmd/features.rs:move_bodies_as_given normalized=1
+crates/engine/src/cmd/features.rs:referenced_centre length=2
 crates/engine/src/cmd/features.rs:thin_regions length=2
 crates/engine/src/cmd/features_more.rs:align_as_given dot=1,normalized=2
 crates/engine/src/cmd/file.rs:mesh_data triangles=2
@@ -941,6 +943,7 @@ crates/engine/src/cmd/motion_load_case.rs:load_case unit=3
 crates/engine/src/cmd/motion_load_case.rs:plan_bolts unit=3
 crates/engine/src/cmd/motion_load_case_math.rs:size components=5,sqrt=1
 crates/engine/src/cmd/open_saved_model.rs:hardware_differing length=2
+crates/engine/src/cmd/open_saved_model.rs:on_surface components=9
 crates/engine/src/cmd/parameter_sweep.rs:degrees acos=1,dot=1,normalized=2
 crates/engine/src/cmd/parts.rs:HoleWall::same_hole cross=2,dot=1
 crates/engine/src/cmd/parts.rs:head_direction normalized=1
@@ -1124,7 +1127,7 @@ crates/engine/src/mesh_lines/coincide.rs:within components=3,dot=4
 crates/engine/src/mesh_lines/meshes.rs:Scene::triangle_count triangles=1
 crates/engine/src/mesh_lines/meshes.rs:buffer_bytes triangles=1
 crates/engine/src/mesh_lines/meshes.rs:rigid cross=1,dot=4
-crates/engine/src/mesh_lines/meshes.rs:trim_mesh triangles=1
+crates/engine/src/mesh_lines/meshes.rs:shrink_buffers triangles=1
 crates/engine/src/mesh_lines/projection.rs:View::project dot=5
 crates/engine/src/mesh_lines/projection.rs:cross components=3
 crates/engine/src/mesh_lines/projection.rs:merge_lines cross=1,dot=2
@@ -2635,6 +2638,7 @@ crates/kernel/src/cage_profile.rs:split_middle components=1
 crates/kernel/src/cage_profile.rs:turn cross=1,dot=1
 crates/kernel/src/cage_profile/cap.rs:convex dot=1
 crates/kernel/src/cage_profile/cap.rs:turn cross=1,dot=2
+crates/kernel/src/curvature_comb.rs:face_min_radius components=2
 crates/kernel/src/cylinder_clear.rs:Body::face_clear cross=3,dot=3,unit=2
 crates/kernel/src/cylinder_clear.rs:Body::faces_clear_above_plane_in_box unit=1
 crates/kernel/src/cylinder_clear.rs:Body::faces_clear_of_cylinder unit=1
@@ -2849,6 +2853,7 @@ crates/kernel/src/route/projection.rs:frame cross=1
 crates/kernel/src/route/projection.rs:plane_silhouettes components=3,cross=1,dot=2
 crates/kernel/src/route/query.rs:Query::cylinder_axial_extent components=5
 crates/kernel/src/route/query.rs:Query::point_near_edges dot=2
+crates/kernel/src/sampled_display.rs:plan_heap_bytes triangles=2
 crates/kernel/src/scx/history.rs:same_region distance=2
 crates/kernel/src/scx/mod.rs:ScxKernel::primitive components=4,cross=1
 crates/kernel/src/scx/ops/blend/held.rs:nearest_vertex distance=1
@@ -2976,6 +2981,7 @@ crates/kernel/src/topo.rs:cylinder_between_rims dot=2
 crates/kernel/src/topo.rs:cylinder_end_at dot=1
 crates/kernel/src/topo.rs:cylinder_extent dot=1
 crates/kernel/src/topo.rs:cylinder_of components=2
+crates/kernel/src/topo.rs:end_opening vector_fn=3
 crates/kernel/src/topo.rs:frame_on_axis cross=1,dot=2,vector_fn=1
 crates/kernel/src/topo.rs:polygon_area cross=1
 crates/kernel/src/topo.rs:runs_on dot=1
@@ -3642,6 +3648,7 @@ crates/ui-egui/src/browser/range_track.rs:paint_bars components=3
 crates/ui-egui/src/browser/range_track.rs:range_track components=11
 crates/ui-egui/src/browser_canvas.rs:drag vector_fn=6
 crates/ui-egui/src/browser_canvas.rs:on_image dot=4
+crates/ui-egui/src/browser_canvas.rs:plane_point vector_fn=1
 crates/ui-egui/src/browser_canvas.rs:regions_match components=2
 crates/ui-egui/src/brush_3d.rs:InkPickCache::update vector_fn=1
 crates/ui-egui/src/brush_3d.rs:copy_strokes vector_fn=1
@@ -4314,7 +4321,7 @@ crates/ui-kit/src/preferences_small.rs:settings_locked_note_width components=1
 crates/ui-kit/src/prefs_appearance_figures.rs:status_palette_sample components=1
 crates/ui-kit/src/radial.rs:boundaries unit=5
 crates/ui-kit/src/radial.rs:contains components=6
-crates/ui-kit/src/radial.rs:radial_menu unit=1
+crates/ui-kit/src/radial.rs:paint_menu unit=1
 crates/ui-kit/src/ribbon.rs:drag_ghost cross=1
 crates/ui-kit/src/search.rs:CommandSearch::key_with_padding components=2
 crates/ui-kit/src/search.rs:MenuItem::search_row components=2
@@ -4337,6 +4344,7 @@ crates/ui-kit/src/view_compass.rs:show distance=1
 crates/ui-kit/src/viewport_status.rs:viewport_status_summary components=3
 crates/ui-kit/src/wheel.rs:panel_scroll_offset components=2
 crates/values/src/mesh.rs:Mesh::buffers_within triangles=4
+crates/values/src/mesh.rs:Mesh::heap_bytes triangles=1
 crates/values/src/mesh.rs:Mesh::is_flat_lit triangles=1
 crates/values/src/mesh.rs:Mesh::push_triangle triangles=1
 crates/values/src/mesh.rs:Mesh::remap_faces triangles=2
