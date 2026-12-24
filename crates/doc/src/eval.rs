@@ -15366,19 +15366,35 @@ fn drafted_tool(
     Ok(roles.tool(body, None))
 }
 
+/// A body a feature works on, and the matrix that takes a point of the feature's drawn tools into
+/// the body's own frame (`None`: the same frame).
+type ScopedBody = (Body, Option<Mat>);
+
+/// The solid bodies that `f`, an operation `op` on `targets` (its feature targets among them), works
+/// on, as its boolean takes them ([`boolean_targets`]). Empty where that refuses a target: the
+/// boolean then says why itself.
+fn through_scope(doc: &Document, st: &ModelState, f: &Feature, op: Operation, targets: &[String]) -> Vec<ScopedBody> {
+    let targets = whole_target_pieces(st, f, op, joined_face_targets(doc, st, f, op, targets.to_vec()));
+    let scope = boolean_targets(doc, st, f, &targets, false).unwrap_or_default();
+    let solid = scope.into_iter().filter_map(|i| st.bodies.get(i)).filter(|b| !b.body.is_mesh());
+    solid.map(|b| (b.body.clone(), tool_frame(&b.name))).collect()
+}
+
 /// The end a drafted side was asked to run to, which says whether walls that meet before the end of
 /// its tool are news (behaviour decision 152).
 #[derive(Clone, Copy)]
 enum DraftedEnd<'a> {
     /// A distance, or how far off the object it runs to is. The tool may run on past that.
     At(f64),
-    /// Through every body of the model: the tool's own end lies past them all.
-    Through(&'a ModelState),
+    /// Through every body the feature works on ([`through_scope`]): the tool's own end lies past
+    /// them all.
+    Through(&'a [ScopedBody]),
 }
 
 impl DraftedEnd<'_> {
     /// The tools `build` makes, with walls that meet said where they meet short of this end: short
-    /// of the distance, or inside a body the side was to run through.
+    /// of the distance, or inside a body the side was to run through. A body the feature leaves
+    /// alone is not one.
     fn said<T>(self, build: impl FnOnce() -> T) -> T {
         use kernel::{EndedWhat, FeatureNote};
         kernel::with_feature_notes(build, |n| match (n, self) {
@@ -15386,8 +15402,8 @@ impl DraftedEnd<'_> {
                 let short = reached.is_none_or(|r| r < asked - solidcraft_geom::LINEAR_TOL);
                 short.then_some(FeatureNote::EndedShort { at, reached, asked, what })
             }
-            (FeatureNote::EndedShort { at, reached, asked, .. }, Self::Through(st)) => {
-                let inside = st.bodies.iter().any(|b| !b.body.is_mesh() && b.body.contains(at));
+            (FeatureNote::EndedShort { at, reached, asked, .. }, Self::Through(scope)) => {
+                let inside = scope.iter().any(|(body, frame)| body.contains(frame.map_or(at, |m| crate::apply_point(&m, at))));
                 inside.then_some(FeatureNote::EndedShort { at, reached, asked, what: EndedWhat::Through })
             }
             (n, _) => Some(n),
@@ -23910,6 +23926,9 @@ fn feature_tools_with_constructor(
                     }
                 }
             }
+            // What a drafted Through All side is to run through, before anything is moved.
+            let drafted = extent.taper.is_some() || extent.taper2.is_some();
+            let through = if extent.through_all && drafted { through_scope(doc, st, f, *operation, &shown_targets) } else { Vec::new() };
             let shown = targets_as_shown(st, f, &shown_targets)?;
             let st: &ModelState = &shown;
             // The face names follow `face_points`: To, then From.
@@ -24368,8 +24387,9 @@ fn feature_tools_with_constructor(
                 // To a curved face (the first side's end): that side runs past the face, as a
                 // one-sided taper does, and is cut back to it before the sides are joined.
                 let target = curved.and_then(|bi| tst.bodies.get(bi)).zip(to_end_face).zip(extent.to);
-                let first_end = if extent.through_all { DraftedEnd::Through(st) } else { DraftedEnd::At(b.abs()) };
-                let second_end = if extent.through_all && extent.distance2.is_none() { DraftedEnd::Through(st) } else { DraftedEnd::At(a.abs()) };
+                let first_end = if extent.through_all { DraftedEnd::Through(&through) } else { DraftedEnd::At(b.abs()) };
+                let second_end =
+                    if extent.through_all && extent.distance2.is_none() { DraftedEnd::Through(&through) } else { DraftedEnd::At(a.abs()) };
                 let b = match target {
                     Some(((tb, (_, fi)), p)) if b != 0.0 => {
                         b.signum() * tapered_reach(&ss, &regions, (tb, fi, p.0, to_offset), base, b.signum(), b.abs(), taper, extent.corner)?
@@ -24512,7 +24532,7 @@ fn feature_tools_with_constructor(
                     };
                 // To a curved face the tool runs past the face and is cut back to it once built.
                 let target = curved.and_then(|bi| tst.bodies.get(bi)).zip(to_end_face).zip(extent.to);
-                let end = if extent.through_all { DraftedEnd::Through(st) } else { DraftedEnd::At(len) };
+                let end = if extent.through_all { DraftedEnd::Through(&through) } else { DraftedEnd::At(len) };
                 let len = match target {
                     Some(((tb, (_, fi)), p)) => tapered_reach(&ss, &regions, (tb, fi, p.0, to_offset), base, sign, len, taper, extent.corner)?,
                     None => len,
