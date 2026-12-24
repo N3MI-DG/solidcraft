@@ -216,6 +216,16 @@ fn ids(b: &Body, faces: &[usize]) -> Result<Vec<FaceId>> {
     faces.iter().map(|&f| b.face_id(f)).collect()
 }
 
+/// Refuses `made`, what `op` left of a body by moving its faces, where no solid of it is left: a
+/// face moved onto or past the far side. Where another lump is left, that lump is the result.
+/// Replaced by scx's own refusal (`NoSolid`, PF8079) at the next pin.
+pub(crate) fn solid_left(op: &str, made: &scx_brep::Brep) -> Result<()> {
+    if made.faces().next().is_some() {
+        return Ok(());
+    }
+    Err(KernelError::Failed(format!("{op}: the face moves onto or past the far side, so nothing of the body would be left")))
+}
+
 /// `brep` and `changes` from an operation on `input`, held with its history over `[input]`.
 fn result(input: &Body, done: scx_brep::op::Done<impl Sized>) -> Result<Body> {
     // A region the offset left out as thinner than the resolution (a shell's cavity under half
@@ -532,6 +542,7 @@ pub(crate) fn offset_faces(b: &Body, chosen: &[usize], distance: f64) -> Result<
     b.require_brep("offset faces")?;
     let asks: Vec<(FaceId, Length)> = ids(b, chosen)?.into_iter().map(|f| (f, Length::from_mm(distance))).collect();
     let done = with_cx(|cx| scx_offset::offset_faces(b.scx()?, &asks, Join::Extend, cx).map_err(|e| refused_on(Some(b), "offset faces", None, e)))?;
+    solid_left("offset faces", &done.body)?;
     result(b, done)
 }
 
@@ -564,6 +575,7 @@ pub(crate) fn transform_face(b: &Body, at: Vec3, translate: Vec3, origin: Vec3, 
     if done.changes.is_empty() {
         return Ok(b.unchanged_step());
     }
+    solid_left(NAME, &done.body)?;
     Ok(result(b, done)?.with_split_lines(b.split_lines().cloned()).inherit_regularization_protection(b))
 }
 

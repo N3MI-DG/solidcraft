@@ -761,9 +761,17 @@ fn transform_face_requires_an_unambiguous_owner() {
     assert!((body_volume(&mut s, "Big") - 24000.).abs() < 1e-6);
 
     // A refused retrim keeps the input to that step, not the original 500 mm³ box.
-    let error = s.execute("solid.transform_face", &json!({"body":"Small","face":[15,2,7.5],"translate":[0,-13,0]})).unwrap_err();
-    assert!(error.to_string().contains("edge"), "{error}");
-    assert!((body_volume(&mut s, "Small") - 600.).abs() < 1e-6);
+    // Test change (the port coordinator's ruling, 2026-12-24): main looks for "edge", a word of
+    // solidcore's refusal; the message is ours. The box is 10 + 2 = 12 deep there, so its end moved
+    // back by 12 or 13 sweeps all of it. Moved back by 11 it leaves 1 of the 12: 10 x 1 x 5.
+    for back in [-13, -12] {
+        let error = s.execute("solid.transform_face", &json!({"body":"Small","face":[15,2,7.5],"translate":[0,back,0]})).unwrap_err();
+        assert!(error.to_string().contains("nothing of the body would be left"), "{back}: {error}");
+        assert!((body_volume(&mut s, "Small") - 600.).abs() < 1e-6);
+        assert!((body_volume(&mut s, "Big") - 24000.).abs() < 1e-6);
+    }
+    run(&mut s, "solid.transform_face", json!({"body":"Small","face":[15,2,7.5],"translate":[0,-11,0]}));
+    assert!((body_volume(&mut s, "Small") - 50.).abs() < 1e-6);
     assert!((body_volume(&mut s, "Big") - 24000.).abs() < 1e-6);
 }
 

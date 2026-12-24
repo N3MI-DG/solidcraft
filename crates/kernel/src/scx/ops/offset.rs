@@ -150,6 +150,7 @@ pub(crate) fn offset_faces(_k: &ScxKernel, body: &dyn HeldBody, at: &[Vec3], dis
         let faces = picked(b, at)?;
         let asks: Vec<(FaceId, Length)> = faces.iter().map(|&f| (f, Length::from_mm(distance))).collect();
         let done = with_cx(|cx| scx_offset::offset_faces(&b.body, &asks, Join::Extend, cx)).map_err(|e| scx_refused("offset_faces", e.kind(), &e))?;
+        crate::offset_backend::solid_left("offset faces", &done.body).map_err(|e| BackendError::Failed(e.to_string()))?;
         made(done.body, &done.changes, &[b])
     })())
 }
@@ -188,6 +189,7 @@ pub(crate) fn transform_face(
                 (false, false) => return Err(unported(Gap::RefusalWords, "transform face: no motion (solidcore keeps the body)")),
             };
             let done = scx_local::move_faces(&b.body, &[face], motion, cx).map_err(refused)?;
+            crate::offset_backend::solid_left("transform face", &done.body).map_err(|e| BackendError::Failed(e.to_string()))?;
             made(done.body, &done.changes, &[b])
         })
     })())

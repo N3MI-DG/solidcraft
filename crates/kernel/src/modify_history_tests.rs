@@ -1582,3 +1582,40 @@ mod scx_offset_ops {
         assert!(said.contains("not supported yet: offset faces: the outline of a face would cross itself"), "{said}");
     }
 }
+
+/// A face moved onto or past the far side of its body leaves no solid: refused, by both ways in, as
+/// Transform Face and as Offset Face, never handed back as a body of no faces. Where the body has
+/// another lump, that one is what is left.
+#[test]
+fn a_face_moved_past_the_far_side_is_refused_unless_another_lump_is_left() {
+    let block = crate::box_solid(Vec3::ZERO, Vec3::new(10.0, 20.0, 30.0)).unwrap();
+    let beside = crate::box_solid(Vec3::new(50.0, 0.0, 0.0), Vec3::new(60.0, 20.0, 30.0)).unwrap();
+    let two = crate::boolean(&block, &beside, crate::BoolOp::Union).unwrap().unwrap();
+    let side = Vec3::new(10.0, 10.0, 15.0);
+    let volume = |b: &Body| crate::measure(b).unwrap().volume;
+    let kernel = crate::scx::ScxKernel;
+    let moved = |b: &Body, by: f64| -> [std::result::Result<Body, String>; 2] {
+        let (shift, held) = (Vec3::X * by, b.scx_held().unwrap());
+        let other = crate::scx::ops::offset::transform_face(&kernel, held, side, shift, side, Vec3::Z, 0.0).unwrap();
+        [crate::transform_face(b, side, shift, side, Vec3::Z, 0.0).map_err(|e| e.to_string()), other.map(Body::held).map_err(|e| format!("{e:?}"))]
+    };
+    for by in [-10.0, -11.0, -40.0] {
+        for r in moved(&block, by) {
+            let e = r.map(|b| b.face_count()).unwrap_err();
+            assert!(e.contains("nothing of the body would be left"), "{by}: {e}");
+        }
+        for r in moved(&two, by) {
+            assert!((volume(&r.unwrap()) - 6000.0).abs() < 1e-6, "{by}: the other lump");
+        }
+    }
+    for r in moved(&block, -9.0) {
+        assert!((volume(&r.unwrap()) - 600.0).abs() < 1e-6);
+    }
+    // A rod's end moved in by exactly its length.
+    let rod = crate::cylinder(Vec3::ZERO, Vec3::Z, 5.0, 20.0).unwrap();
+    let end = Vec3::Z * 20.0;
+    let e = crate::offset_faces(&rod, &[end], -20.0).map(|b| b.face_count()).unwrap_err().to_string();
+    assert!(e.contains("nothing of the body would be left"), "{e}");
+    let other = crate::scx::ops::offset::offset_faces(&kernel, rod.scx_held().unwrap(), &[end], -20.0).unwrap();
+    assert!(other.is_err_and(|e| format!("{e:?}").contains("nothing of the body would be left")));
+}
