@@ -294,7 +294,6 @@ fn recorded_format(cmd: &str, p: &Value) -> Result<RecordedFormat> {
 /// steps left them, so a parameter a step renames is renamed where the feature uses it too.
 /// `None` when the steps leave a name they could not resolve: see below.
 fn recorded_feature(cmd: &str, raw: &Map<String, Value>, format: &RecordedFormat, params: &[Param]) -> Result<Option<(Feature, Vec<Param>)>> {
-    let recorded = Value::Object(raw.clone());
     let mut raw = raw.clone();
     // A hand-written step may leave out the id and the name: they are then given new ones.
     raw.entry("id").or_insert(json!(0));
@@ -313,7 +312,9 @@ fn recorded_feature(cmd: &str, raw: &Map<String, Value>, format: &RecordedFormat
     let mut design = format.header.clone();
     design.extend([("name".into(), json!("")), ("params".into(), brought), ("features".into(), json!([Value::Object(raw)]))]);
     let design = Value::Object(design);
-    let mut d = Document::from_json(&design.to_string()).map_err(|e| bad(cmd, format!("invalid feature: {e}")))?;
+    // No feature that its names are on is in this design: they stay as the step gives them.
+    let mut d =
+        solidcraft_doc::keeping_references(|| Document::from_json(&design.to_string())).map_err(|e| bad(cmd, format!("invalid feature: {e}")))?;
     // A name an older format kept where this one keeps a feature id (`v85/construction-refs-by-id.rs`)
     // resolves against the design being read. This one-feature design has no other feature, so
     // the step gives the name an id no feature here has, which a feature of the replayed design may
@@ -321,8 +322,7 @@ fn recorded_feature(cmd: &str, raw: &Map<String, Value>, format: &RecordedFormat
     if !d.deleted_feature_names.is_empty() {
         return Ok(None);
     }
-    let f = d.features.pop().ok_or_else(|| bad(cmd, "invalid feature"))?;
-    let mut f = if format.upgrades { solidcraft_doc::as_recorded(f, &recorded) } else { f };
+    let mut f = d.features.pop().ok_or_else(|| bad(cmd, "invalid feature"))?;
     // An input the step names keeps the name the steps gave it; one it leaves unnamed is named
     // by the real design.
     f.param_names = inputs

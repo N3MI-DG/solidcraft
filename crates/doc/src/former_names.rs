@@ -57,6 +57,8 @@ struct Reading {
 
 thread_local! {
     static READING: RefCell<Reading> = RefCell::default();
+    /// Whether the references of what is being read stay as they are ([`keeping_references`]).
+    static KEPT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Run `upgrade` with `drawings` in reach of its steps, which rewrite the references they hold in
@@ -969,40 +971,24 @@ pub(crate) fn look_again(v: &mut Value) {
     }
 }
 
-/// `read`, a script step's feature read through a design of its own, with every name that reading
-/// left waiting ([`Marked::Waiting`]) as the step `recorded` it. No feature the name is on is in that
-/// design, and nothing looks again in the design the step goes into, where the name and the pick
-/// beside it find what they are on. A name the step itself holds marked stays marked.
-#[must_use]
-pub fn as_recorded(read: crate::Feature, recorded: &Value) -> crate::Feature {
-    fn holds(v: &Value, name: &str) -> bool {
-        match v {
-            Value::String(s) => s == name,
-            Value::Array(a) => a.iter().any(|v| holds(v, name)),
-            Value::Object(o) => o.values().any(|v| holds(v, name)),
-            _ => false,
+/// `read`, which reads a design holding one feature alone (a script step's), with the feature's
+/// references left as they are: no feature they are on is in that design, so nothing there says what
+/// they are today, and nothing looks again in the design the step goes into.
+pub fn keeping_references<T>(read: impl FnOnce() -> T) -> T {
+    struct Before(bool);
+    impl Drop for Before {
+        fn drop(&mut self) {
+            KEPT.with(|kept| kept.set(self.0));
         }
     }
-    fn restore(v: &mut Value, recorded: &Value) -> bool {
-        match v {
-            Value::String(s) if matches!(Marked::of(s), Some(Marked::Waiting(_))) && !holds(recorded, s) => {
-                let Some(bare) = legacy_name(s).map(str::to_string) else { return false };
-                *s = bare;
-                true
-            }
-            Value::Array(a) => a.iter_mut().fold(false, |any, v| restore(v, recorded) || any),
-            Value::Object(o) => o.values_mut().fold(false, |any, v| restore(v, recorded) || any),
-            _ => false,
-        }
-    }
-    let Ok(mut v) = serde_json::to_value(&read) else { return read };
-    if !restore(&mut v, recorded) {
-        return read;
-    }
-    serde_json::from_value(v).unwrap_or(read)
+    let _before = Before(KEPT.with(|kept| kept.replace(true)));
+    read()
 }
 
 fn bring_up_to_date(v: &mut Value, pass: Pass) {
+    if KEPT.with(std::cell::Cell::get) {
+        return;
+    }
     let mut drawings = READING.with(|r| std::mem::take(&mut r.borrow_mut().drawings));
     let mut warnings = Vec::new();
     let evaluated = rewrite(v, &mut drawings, pass, &mut warnings);

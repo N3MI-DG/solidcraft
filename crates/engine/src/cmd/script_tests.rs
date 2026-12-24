@@ -1773,6 +1773,28 @@ fn a_loft_from_an_older_script_keeps_the_ends_it_was_recorded_with() {
     assert!((closed_volume(&mut opened) - replayed).abs() < 1e-9);
 }
 
+/// A step from an older format keeps each name of an edge as it was recorded: the design it is read
+/// through has none of the features the names are on, so nothing there can say what they are today.
+/// Nor does a name the step holds marked, or its label spelled so, mark the one without.
+#[test]
+fn an_older_step_keeps_each_name_as_it_was_recorded() {
+    use solidcraft_doc::format::{FORMAT, format_string, pending_names};
+    let (bare, marked) = ("F1:side#1|F1:top", "???F1:side#1|F1:top");
+    let pending: Vec<String> = pending_names().into_iter().filter(|n| n != "exact-piece-numbers" && n != "pole-edge-numbers").collect();
+    let at = json!([10, 0, 10]);
+    for (names, label) in [(vec![bare, marked], "Round"), (vec![marked, bare], "Round"), (vec![bare], marked)] {
+        let picks = vec![at.clone(); names.len()];
+        let feature = json!({"type": "fillet", "name": label, "edges": picks, "edge_names": names, "radius": "1"});
+        for given in [feature.clone(), json!({"definition": feature})] {
+            let mut s = Session::default();
+            run(&mut s, "solid.cylinder", json!({"base": [0, 0, 0], "radius": 10, "height": 10, "body_name": "Disc"}));
+            run(&mut s, "timeline.add", json!({"feature": given, "format": format_string(FORMAT), "format_pending": pending}));
+            let added = s.doc.features.last().unwrap();
+            assert_eq!((&added.edge_names, added.name.as_str()), (&names.iter().map(|n| n.to_string()).collect(), label), "{given}");
+        }
+    }
+}
+
 /// A script at this build's format replays unchanged, and so does one that says no format (a
 /// hand-written one, or one whose `about` names none), one whose `about.format` is no design
 /// format, and one a newer build wrote, which this build has no steps for: each is read as this
