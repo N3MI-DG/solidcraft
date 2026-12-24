@@ -25793,15 +25793,15 @@ fn pipe_region(vals: &BTreeMap<String, Value>, r: f64, wall: &Option<crate::Expr
     Ok(Region2 { outer: Loop2::circle(Vec2::ZERO, r), holes })
 }
 
-/// A pipe's failed sweep. A bore of radius 1e-6 mm or less fails along lines and arcs with a bare status, so the refusal names the
-/// wall and the limit. It only rewords a failure: what the kernel does build, along a spline, is kept, and so is a refusal that already
-/// says what is wrong (a path of too many segments).
+/// A pipe's failed sweep. scx refuses a bore of a radius up to its resolution, 1e-5 mm, in words of its own (at just that radius, along
+/// some paths only), so the refusal names the wall and the limit. It only rewords a failure: what the kernel does build is kept, and so is
+/// a refusal that already says what is wrong (a path of too many segments).
 fn pipe_sweep_error(e: kernel::KernelError, bore: Option<f64>) -> DocError {
     // The slack covers the rounding of the radius less the wall.
     match e {
         kernel::KernelError::Stopped(_) | kernel::KernelError::Internal(_) | kernel::KernelError::Invalid(_) => e.into(),
-        _ if bore.is_some_and(|b| b <= 1.000_001e-6) => DocError::Invalid(
-            "the wall must be thinner than the radius by more than 0.000001 mm: the bore it leaves is too small to build along this path".into(),
+        _ if bore.is_some_and(|b| b <= 1.000_001e-5) => DocError::Invalid(
+            "the wall must be thinner than the radius by more than 0.00001 mm: the bore it leaves is too small to build along this path".into(),
         ),
         _ => e.into(),
     }

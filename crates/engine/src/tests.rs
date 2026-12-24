@@ -6285,6 +6285,10 @@ fn a_pipe_wall_of_zero_or_less_is_refused_as_not_positive() {
 
 /// A size past what SMLib builds was refused with its own "invalid argument for SMLib" (Thicken, Shell) or a bare "status 1001"
 /// (a pipe wall a hair under the radius). The refusal names the option and the limit, and the design is left as it was.
+///
+/// Test change: main builds a bore of radius 0.0000005 mm along a spline, and this test wanted it. scx refuses it on purpose, along
+/// every path: its resolution is 0.00001 mm, and no shape is told apart below it (scx coordinator, 2026-12-24). The limit the refusal
+/// names is that one now, where it said 0.000001 mm, main's. A bore above it still builds.
 #[test]
 fn a_size_past_the_kernels_limit_is_refused_naming_the_limit() {
     let mut s = Session::default();
@@ -6299,7 +6303,7 @@ fn a_size_past_the_kernels_limit_is_refused_naming_the_limit() {
     let before = s.doc.features.len();
     let thick = "the thickness must be at most 1000000 mm either way";
     let shelled = "shell: the thickness must be at most 1000000 mm";
-    let bore = "the wall must be thinner than the radius by more than 0.000001 mm";
+    let bore = "the wall must be thinner than the radius by more than 0.00001 mm";
     let mut wrong = Vec::new();
     for (command, params, want) in [
         ("surface.thicken", json!({"bodies": ["P"], "thickness": 1000001}), thick),
@@ -6309,6 +6313,8 @@ fn a_size_past_the_kernels_limit_is_refused_naming_the_limit() {
         // The diameter 8 makes the radius 4.
         ("solid.pipe", json!({"path_sketch": "Path", "path": ["l1"], "diameter": 8, "wall": "3.9999995 mm"}), bore),
         ("solid.pipe", json!({"path_sketch": "Path", "path": ["l1"], "diameter": 8, "wall": "3.99999999 mm"}), bore),
+        // Between main's limit and scx's: the refusal still speaks of the wall.
+        ("solid.pipe", json!({"path_sketch": "Path", "path": ["l1"], "diameter": 8, "wall": "3.999995 mm"}), bore),
     ] {
         match s.execute(command, &params) {
             Ok(_) => wrong.push(format!("{command} {params}: was accepted")),
@@ -6318,11 +6324,31 @@ fn a_size_past_the_kernels_limit_is_refused_naming_the_limit() {
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
     assert_eq!(s.doc.features.len(), before);
-    // A spline path builds a bore this small, and still does.
+    // Along a spline a bore this small is refused the same way, and one of radius 0.01 mm builds.
     run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Curve"}));
     run(&mut s, "sketch.spline.fit_point", json!({"points": [[0, 90], [54, 101], [108, 90]]}));
     run(&mut s, "sketch.finish", json!({}));
-    run(&mut s, "solid.pipe", json!({"path_sketch": "Curve", "path": ["s1"], "diameter": 8, "wall": "3.9999995 mm"}));
+    let along = |wall: Value| json!({"path_sketch": "Curve", "path": ["s1"], "diameter": 8, "wall": wall});
+    let e = s.execute("solid.pipe", &along(json!("3.9999995 mm"))).unwrap_err().to_string();
+    assert!(e.contains(bore), "{e}");
+    let built = |s: &mut Session, name: &str, params: Value| {
+        let mut params = params;
+        params["body_name"] = json!(name);
+        params["operation"] = json!("new_body");
+        run(s, "solid.pipe", params);
+        run(s, "inspect.measure", json!({"bodies": [name]}))["total"]["volume_mm3"].as_f64().unwrap()
+    };
+    // A section carried square to a plane path sweeps its area times the path's length: 30 for the
+    // line. The spline's length is the full rod's volume over 16π, so the bore takes 0.01² / 4² of it.
+    let straight = built(&mut s, "Straight", json!({"path_sketch": "Path", "path": ["l1"], "diameter": 8, "wall": "3.99 mm"}));
+    let want = 30.0 * std::f64::consts::PI * (16.0 - 1e-4);
+    assert!((straight - want).abs() < 1e-6, "{straight} against {want}");
+    let mut rod = along(json!(null));
+    rod.as_object_mut().unwrap().remove("wall");
+    let full = built(&mut s, "Rod", rod);
+    let hollow = built(&mut s, "Hollow", along(json!("3.99 mm")));
+    let bored = full * 1e-4 / 16.0;
+    assert!((full - hollow - bored).abs() < 1e-3 * bored, "{full} less {hollow}, the bore {bored}");
 }
 
 /// A Bounding Solid of listed bodies (no `contents`), as every saved design has it, builds its box
