@@ -250,25 +250,28 @@ fn delete_a_fillet() {
     assert!(h.edges.iter().any(|e| e.origins == [EdgeOrigin::meet(x, y)]));
 }
 
+/// Test change: main asks solidcore's own classifier (`offset_backend::with_offsets`), which this
+/// kernel does not have: scx's history names what each face came from. The same turned cylinder is
+/// read from the history `transform` gives, at three turns, with main's expectations.
 #[test]
 fn offset_history_ignores_cylinder_tessellation_phase() {
     let input = cylinder(Vec3::ZERO, Vec3::Z, 1.0, 2.0).unwrap();
-    let result = crate::transform(&input, Vec3::ZERO, Vec3::ZERO, Vec3::Z, std::f64::consts::PI / 7.0).unwrap();
     let original = History::identity(&input);
     // Rotation about its axis preserves the radius-1 cylinder and both caps:
     // all three faces have exactly zero separation, hence zero offset origins.
-    // The rotation shifts the angular phase of the reference mesh. Chords from
-    // different phases do not coincide, so a triangle centroid can be farther
-    // than 0.5e-7 from the other mesh despite lying on the same exact support.
-    // Refining that mesh changes the old classification as its sagitta shrinks.
-    let h = crate::offset_backend::with_offsets(&result, &input, original.clone(), 1e-7).unwrap();
-    assert_eq!(h.faces.len(), 3);
-    for (actual, expected) in h.faces.iter().zip(&original.faces) {
-        assert_eq!(actual.origins, expected.origins);
-        assert_eq!(actual.change, Change::Kept);
+    // The rotation shifts where the cylinder's seam and its mesh's facets start, so nothing
+    // read from either may show here.
+    for turn in [1.0 / 7.0, 0.5, 1.3].map(|t| t * std::f64::consts::PI) {
+        let result = crate::transform(&input, Vec3::ZERO, Vec3::ZERO, Vec3::Z, turn).unwrap();
+        let h = result.history().unwrap();
+        assert_eq!(h.faces.len(), 3, "{turn}");
+        for (actual, expected) in h.faces.iter().zip(&original.faces) {
+            assert_eq!(actual.origins, expected.origins, "{turn}");
+            assert_eq!(actual.change, Change::Kept, "{turn}");
+        }
+        let offsets = h.faces.iter().filter(|f| matches!(f.origins.as_slice(), [FaceOrigin::Offset { .. }])).count();
+        assert_eq!(offsets, 0, "{turn}");
     }
-    let offsets = h.faces.iter().filter(|f| matches!(f.origins.as_slice(), [FaceOrigin::Offset { .. }])).count();
-    assert_eq!(offsets, 0);
 }
 
 #[test]

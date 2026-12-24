@@ -272,6 +272,7 @@ crates/kernel/src/modify_history_tests.rs::a_closed_shell_of_crossing_bosses_say
 crates/kernel/src/modify_history_tests.rs::a_fold_names_its_room_as_the_largest_wall_and_tries_no_thinner_wall PF5384+PF5742 this test (PF5384) expected no largest wall for a fold and the hint to try thinner walls under its limit
 crates/kernel/src/modify_history_tests.rs::a_shell_of_an_l_past_half_its_legs_width_names_the_room PF6299 scx certifies the room it refused as NoSolid before
 crates/kernel/src/modify_history_tests.rs::draft_cylinder_closing_below_top_is_refused_with_reason D86 the refusal carries its face, so its kind is read under it
+crates/kernel/src/modify_history_tests.rs::offset_history_ignores_cylinder_tessellation_phase unknown main asks solidcore's own classifier (offset_backend::with_offsets), which scx's history replaces; read from transform's history at three turns, main's expectations
 crates/kernel/src/native/saved_before_scx_tests.rs::a_body_that_opens_with_another_edge_keeps_its_shape_without_its_history unknown our own test: a marked point's edge of no length is no longer counted, so a real edge more, of two sheets sewn anew, stands for it
 crates/kernel/src/nets.rs::edit_refusals_and_edge_kinds_have_their_own_codes D98 a refusal named face index 4 as "face 4"
 crates/kernel/src/record_tests.rs::clockwise_loops_and_a_circle_of_arcs_keep_their_numbers unknown back to the pin's expectation
