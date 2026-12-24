@@ -294,6 +294,7 @@ fn recorded_format(cmd: &str, p: &Value) -> Result<RecordedFormat> {
 /// steps left them, so a parameter a step renames is renamed where the feature uses it too.
 /// `None` when the steps leave a name they could not resolve: see below.
 fn recorded_feature(cmd: &str, raw: &Map<String, Value>, format: &RecordedFormat, params: &[Param]) -> Result<Option<(Feature, Vec<Param>)>> {
+    let recorded = Value::Object(raw.clone());
     let mut raw = raw.clone();
     // A hand-written step may leave out the id and the name: they are then given new ones.
     raw.entry("id").or_insert(json!(0));
@@ -320,7 +321,8 @@ fn recorded_feature(cmd: &str, raw: &Map<String, Value>, format: &RecordedFormat
     if !d.deleted_feature_names.is_empty() {
         return Ok(None);
     }
-    let mut f = d.features.pop().ok_or_else(|| bad(cmd, "invalid feature"))?;
+    let f = d.features.pop().ok_or_else(|| bad(cmd, "invalid feature"))?;
+    let mut f = if format.upgrades { solidcraft_doc::as_recorded(f, &recorded) } else { f };
     // An input the step names keeps the name the steps gave it; one it leaves unnamed is named
     // by the real design.
     f.param_names = inputs

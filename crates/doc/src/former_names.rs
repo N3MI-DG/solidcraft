@@ -837,6 +837,39 @@ pub(crate) fn look_again(v: &mut Value) {
     }
 }
 
+/// `read`, a script step's feature read through a design of its own, with every name that reading
+/// left waiting ([`Marked::Waiting`]) as the step `recorded` it. No feature the name is on is in that
+/// design, and nothing looks again in the design the step goes into, where the name and the pick
+/// beside it find what they are on. A name the step itself holds marked stays marked.
+#[must_use]
+pub fn as_recorded(read: crate::Feature, recorded: &Value) -> crate::Feature {
+    fn holds(v: &Value, name: &str) -> bool {
+        match v {
+            Value::String(s) => s == name,
+            Value::Array(a) => a.iter().any(|v| holds(v, name)),
+            Value::Object(o) => o.values().any(|v| holds(v, name)),
+            _ => false,
+        }
+    }
+    fn restore(v: &mut Value, recorded: &Value) -> bool {
+        match v {
+            Value::String(s) if matches!(Marked::of(s), Some(Marked::Waiting(_))) && !holds(recorded, s) => {
+                let Some(bare) = legacy_name(s).map(str::to_string) else { return false };
+                *s = bare;
+                true
+            }
+            Value::Array(a) => a.iter_mut().fold(false, |any, v| restore(v, recorded) || any),
+            Value::Object(o) => o.values_mut().fold(false, |any, v| restore(v, recorded) || any),
+            _ => false,
+        }
+    }
+    let Ok(mut v) = serde_json::to_value(&read) else { return read };
+    if !restore(&mut v, recorded) {
+        return read;
+    }
+    serde_json::from_value(v).unwrap_or(read)
+}
+
 fn bring_up_to_date(v: &mut Value, pass: Pass) {
     let mut drawings = READING.with(|r| std::mem::take(&mut r.borrow_mut().drawings));
     let mut warnings = Vec::new();
