@@ -1581,6 +1581,17 @@ mod scx_offset_ops {
         let said = crate::offset_backend::refused("offset faces", None, parted).to_string();
         assert!(said.contains("not supported yet: offset faces: the outline of a face would cross itself"), "{said}");
     }
+
+    /// An offset scx makes by moving the faces is refused in the move's own words, not only as "the
+    /// faces could not be put on their offsets".
+    #[test]
+    fn an_offset_refused_as_a_move_says_what_the_move_says() {
+        let b = box_solid(Vec3::ZERO, Vec3::new(20.0, 30.0, 40.0)).unwrap();
+        let why = scx_local::MoveRefusal::Separates { faces: vec![b.face_id(0).unwrap()] };
+        let refused = scx_offset::OffsetError::Local(scx_local::LocalError::Refused(scx_local::LocalRefusal::Move(why)));
+        let said = crate::offset_backend::refused("offset faces", None, refused).to_string();
+        assert!(said.contains("offset faces: ") && said.contains("the move would cut the body into separate pieces"), "{said}");
+    }
 }
 
 /// A face moved onto or past the far side of its body leaves no solid: refused, by both ways in, as
