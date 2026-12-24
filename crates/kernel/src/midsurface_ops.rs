@@ -132,6 +132,32 @@ pub fn facing_planes(a: &OutwardPlane, b: &OutwardPlane, near: &Near) -> Result<
     })
 }
 
+impl crate::Body {
+    /// The middles of two walls' edges on the end between them and the radius of the round
+    /// tangent to both walls, half the wall's thickness ([`facing_planes`] over the body's size).
+    /// `walls` are the two (wall, edge) pairs and `caps` the faces at either end of those edges,
+    /// by index. `None` for walls that are not flat or do not face each other across material,
+    /// edges that are not straight, or caps that are not square to them.
+    pub fn full_round_section(&self, walls: [(usize, usize); 2], caps: [usize; 2]) -> crate::Result<Option<([solidcraft_values::Vec3; 2], f64)>> {
+        let wall = |(face, edge): (usize, usize)| -> crate::Result<Option<OutwardPlane>> {
+            let (Some(line), Some(normal)) = (crate::edge_line(self, edge), self.face_plane_normal(face)?) else { return Ok(None) };
+            let Some(middle) = crate::curvature_comb::edge_middle(self, edge)? else { return Ok(None) };
+            for cap in caps {
+                if self.face_square_level(cap, line.direction, middle)?.is_none() {
+                    return Ok(None);
+                }
+            }
+            Ok(Some(OutwardPlane { point: middle.into(), outward: normal.value }))
+        };
+        let [first, second] = walls;
+        let (Some(a), Some(b)) = (wall(first)?, wall(second)?) else { return Ok(None) };
+        let refused = |e: Error| crate::KernelError::Invalid(format!("full round: {e}"));
+        let near = zone_near(self).map_err(refused)?;
+        let facing = facing_planes(&a, &b, &near).map_err(refused)?;
+        Ok(facing.map(|f| ([a.point.into(), b.point.into()], f.thickness * 0.5)))
+    }
+}
+
 /// Two planes tilted apart across material: the draft between them (degrees), their bisector,
 /// and the bisector's axes.
 #[derive(Clone, Copy, Debug, PartialEq)]

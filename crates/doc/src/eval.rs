@@ -6145,7 +6145,7 @@ impl LastImport {
 }
 
 /// Why nothing can be done with a body just read from a file: it has no faces, or the kernel
-/// refuses its record, so it has no volume and no operation takes it. `None` for a usable one.
+/// refuses it, so it has no volume and no operation takes it. `None` for a usable one.
 fn unusable_import(body: &Body) -> Option<String> {
     if body.is_mesh() {
         return None;
@@ -6153,13 +6153,13 @@ fn unusable_import(body: &Body) -> Option<String> {
     if body.face_count() == 0 {
         return Some("it has no faces".into());
     }
-    body.smlib_refusal().map(|refusal| refusal.why.to_string())
+    body.view().err().map(|e| e.to_string())
 }
 
-/// Whether a body read again has the record it had: then it is as good as it was, and there is no
+/// Whether a body read again is entity by entity what it was: then it is as good as it was, and there is no
 /// need to have the kernel take it in ([`unusable_import`]), which costs more than reading it.
 fn reads_the_same(body: &Body, was: &Body) -> bool {
-    !body.is_mesh() && !was.is_mesh() && matches!((body.try_record(), was.try_record()), (Ok(now), Ok(then)) if now == then)
+    body.same_exact(was)
 }
 
 /// What an import says of its body `name`, of the file's part `part`, which stays `was` because
@@ -6199,7 +6199,8 @@ fn keep_import(last: &LastImport, f: &Feature, e: &DocError, st: &mut ModelState
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpoiledImports {
-    /// Each body with an edge looser than the 1 mm a body's record can hold, as in #37093.
+    /// Each body as something nothing can use, as an edge looser than a body can hold makes it
+    /// (#37093).
     LooseEdge,
     /// The file fails to read.
     File,
@@ -6222,13 +6223,25 @@ pub fn with_spoiled_imports<R>(how: SpoiledImports, f: impl FnOnce() -> R) -> R 
     f()
 }
 
+/// A body that hands scx nothing: no faces, no volume, taken by no operation ([`spoiled_import`]).
+#[derive(Debug)]
+struct Unusable;
+
+impl kernel::api::HeldBody for Unusable {
+    fn backend(&self) -> kernel::api::BackendId {
+        kernel::api::BackendId("unusable")
+    }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+
 fn spoiled_import(body: &Body) -> Option<Body> {
     if SPOILED_IMPORTS.get() != Some(SpoiledImports::LooseEdge) {
         return None;
     }
-    let mut record = body.try_record().ok()?.clone();
-    record.edges.first_mut()?.tolerance = 1.2;
-    Body::from_record(record).ok()
+    (!body.is_mesh()).then(|| Body::held(Arc::new(Unusable)))
 }
 
 fn spoiled_file() -> Result<()> {

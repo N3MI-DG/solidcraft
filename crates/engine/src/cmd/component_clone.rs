@@ -661,11 +661,10 @@ fn flatten_frozen_faces(by_body: &BTreeMap<String, FrozenBodyInfo>) -> BTreeMap<
 /// The note that `body` needs repair, when the kernel refuses it or its check fails it: the copy
 /// is the same geometry, so it is marked as the original is.
 fn needs_repair(name: &str, body: &solidcraft_kernel::Body) -> Vec<solidcraft_kernel::ImportIssue> {
-    let (faces, why) = if let Some(refusal) = body.smlib_refusal() {
-        let at = refusal.face.map(|f| format!(" (face {})", f + 1)).unwrap_or_default();
-        (usize::from(refusal.face.is_some()), format!("{}{at}", refusal.why))
+    let why = if let Err(refusal) = body.view() {
+        refusal.to_string()
     } else if let Ok(solidcraft_kernel::Checked::Failed(check)) = solidcraft_kernel::failing_check(body) {
-        (0, format!("SMLib's check fails it: {check}"))
+        format!("the kernel's check fails it: {check}")
     } else {
         return Vec::new();
     };
@@ -675,7 +674,7 @@ fn needs_repair(name: &str, body: &solidcraft_kernel::Body) -> Vec<solidcraft_ke
         item: None,
         part: name.to_string(),
         paths: Vec::new(),
-        faces,
+        faces: 0,
         times: 1,
         detail: format!("{kind} '{name}': needs repair before it can be modelled: {why}"),
     }]

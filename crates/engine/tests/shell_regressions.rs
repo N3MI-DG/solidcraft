@@ -843,7 +843,7 @@ fn a_second_shell_both_ways_builds_or_names_the_wall_that_fits() {
         let state = s.model.state();
         for body in &state.bodies {
             assert!(body.body.validity().is_empty(), "{:?}", body.body.validity());
-            assert!(body.body.is_manifold_solid().unwrap(), "closed");
+            assert!(body.body.view().unwrap().is_manifold_solid(), "closed");
         }
         let mut got: Vec<f64> = state.bodies.iter().map(|b| solidcraft_kernel::measure(&b.body).unwrap().volume).collect();
         got.sort_by(f64::total_cmp);

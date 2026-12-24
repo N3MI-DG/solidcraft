@@ -2910,6 +2910,23 @@ impl Body {
         self.each_edge(tol, |_, _, points| points)
     }
 
+    /// Each edge's two ends, in the body's edge order: its two vertices' points, sampling no
+    /// curve. `tol` is the polylines' chord, which only a mesh body's edges read; a mesh edge
+    /// without points is left out.
+    pub fn edge_ends(&self, tol: f64) -> Result<Vec<[Vec3; 2]>> {
+        if self.mesh.is_some() {
+            let ends = self.each_edge(tol, |_, _, points| Some([*points.first()?, *points.last()?]))?;
+            return Ok(ends.into_iter().flatten().collect());
+        }
+        let b = self.scx()?;
+        (0..self.edge_count())
+            .map(|index| {
+                let edge = b.edge(self.edge_id(index)?).ok_or_else(|| KernelError::Invalid("edge reference".into()))?;
+                Ok([sp(edge.start().point()), sp(edge.end().point())])
+            })
+            .collect()
+    }
+
     /// Edge `index` (in the body's edge order) as a polyline within `tol` of its curve: the one
     /// [`Body::edge_polylines`] gives for it, sampling no other edge. `None` when there is no
     /// such edge.

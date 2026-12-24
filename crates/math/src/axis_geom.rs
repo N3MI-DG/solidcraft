@@ -15,3 +15,21 @@ pub fn segment_past_box(on_axis: Vec3, axis: Vec3, min: Vec3, max: Vec3) -> Opti
     let past = (max - min).len().max(1.0);
     Some((on_axis + unit * (near - past), on_axis + unit * (far + past)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The box (0, 0, 0)..(2, 3, 6), diagonal 7, spans 10..16 along +z from z = -10, so the
+    /// segment runs from 3 to 23 along it: z = -7 to 13.
+    #[test]
+    fn a_segment_runs_past_a_box_by_its_diagonal() {
+        let on_axis = Vec3::new(5.0, 5.0, -10.0);
+        let max = Vec3::new(2.0, 3.0, 6.0);
+        assert_eq!(
+            segment_past_box(on_axis, Vec3::new(0.0, 0.0, 2.0), Vec3::ZERO, max),
+            Some((Vec3::new(5.0, 5.0, -7.0), Vec3::new(5.0, 5.0, 13.0)))
+        );
+        assert_eq!(segment_past_box(on_axis, Vec3::ZERO, Vec3::ZERO, max), None);
+    }
+}

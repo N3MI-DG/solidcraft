@@ -29,7 +29,7 @@ fn section(body: &Body, left: usize, middle: usize, right: usize) -> Result<([Ve
         let edge = edge as usize;
         let [a, b] = topo.edge_face_pair(edge).ok_or_else(prism)?;
         let other = if a as usize == middle { b as usize } else { a as usize };
-        body.edge_line(edge).ok_or_else(prism)?;
+        kernel::edge_line(body, edge).ok_or_else(prism)?;
         if let Some(slot) = [left, right].iter().position(|&i| i == other) {
             if sides[slot].replace(edge).is_some() {
                 return Err(prism());
@@ -67,7 +67,7 @@ pub(super) fn apply(st: &mut ModelState, f: &Feature) -> Result<()> {
     let (mi, middle) = fillet_face(st, f, body, 1, end)?;
     let (ri, right) = fillet_face(st, f, body, 2, last)?;
     let mb = st.bodies.get(ti).ok_or_else(pick_order)?;
-    if ti != mi || ti != ri || left == right || left == middle || right == middle || mb.sheet || !mb.body.is_manifold_solid()? {
+    if ti != mi || ti != ri || left == right || left == middle || right == middle || mb.sheet || !mb.body.view()?.is_manifold_solid() {
         return Err(pick_order());
     }
     let (points, radius) = section(&mb.body, left, middle, right)?;

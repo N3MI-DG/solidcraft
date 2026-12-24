@@ -281,6 +281,12 @@ impl crate::Body {
     pub fn same_exact(&self, other: &crate::Body) -> bool {
         matches!((self.scx(), other.scx()), (Ok(a), Ok(b)) if same_brep(a, b))
     }
+
+    /// Whether `other` has the same content, whatever its colour, paint or history: it is this
+    /// very body ([`crate::Body::same_shape`], the quick yes), or [`Self::same_exact`].
+    pub fn same_content(&self, other: &crate::Body) -> bool {
+        self.same_shape(other) || self.same_exact(other)
+    }
 }
 
 /// Whether two B-reps hold the same topology and geometry, entity by entity.
