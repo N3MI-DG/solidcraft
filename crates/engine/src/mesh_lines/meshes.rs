@@ -325,20 +325,24 @@ impl MeshBudget {
     }
 }
 
+/// Drops the spare capacity a fresh tessellation can carry and a cached one does not, so the budget
+/// counts the same bytes for the same mesh.
+fn shrink_buffers(m: &mut Mesh) {
+    m.positions.shrink_to_fit();
+    m.normals.shrink_to_fit();
+    m.triangles.shrink_to_fit();
+    m.tri_face.shrink_to_fit();
+    m.edges.shrink_to_fit();
+    m.edges.iter_mut().for_each(Vec::shrink_to_fit);
+}
+
 fn trim_mesh(mesh: &mut Arc<Mesh>, share: bool) -> Option<(usize, SharedEdges)> {
     // A unique mesh can shed all display metadata. Never clone a shared one to trim it.
     let adjacency = Arc::get_mut(mesh).map(|m| {
         m.seams = Vec::new();
         m.smooth_edges = Vec::new();
         m.sharp_edges = Vec::new();
-        // A fresh tessellation can carry spare capacity a cached one does not: drop it, so the
-        // budget counts the same bytes for the same mesh.
-        m.positions.shrink_to_fit();
-        m.normals.shrink_to_fit();
-        m.triangles.shrink_to_fit();
-        m.tri_face.shrink_to_fit();
-        m.edges.shrink_to_fit();
-        m.edges.iter_mut().for_each(Vec::shrink_to_fit);
+        shrink_buffers(m);
         std::mem::take(&mut m.edge_faces)
     });
     let faces = adjacency.as_ref().unwrap_or(&mesh.edge_faces);
@@ -419,7 +423,10 @@ fn prepare_limited(
         if let Some(mesh) = found.and_then(|cache| cache.find(item.body, tolerance)) {
             return Ok(mesh);
         }
-        let mesh = Arc::new(make(item, tolerance)?);
+        let mut fresh = make(item, tolerance)?;
+        // Before it is shared: once the cache holds it too, `trim_mesh` cannot.
+        shrink_buffers(&mut fresh);
+        let mesh = Arc::new(fresh);
         if found.is_some() {
             let bytes = kept_buffer_bytes(&mesh);
             if claim(&staged, bytes, KEPT_MESH_BYTES)

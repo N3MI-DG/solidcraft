@@ -123,12 +123,24 @@ pub struct Lines {
     pub made: Made,
 }
 
+/// An exact edge omitted under another stroke, for picks only.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CoveredEdge {
+    /// The shown body it is of.
+    pub shown: usize,
+    pub source: Source,
+    /// Its line, in paper coordinates.
+    pub seg: Seg2,
+    /// How far into the view the middle of the span it is part of lies, in model mm.
+    pub depth: f64,
+}
+
 /// How a view's lines were made: how many shown bodies were drawn exact, and why the others came
 /// from the mesh.
 #[derive(Clone, Debug, Default)]
 pub struct Made {
     /// Omitted hidden edges of exact bodies, for picking only.
-    pub(crate) covered_edges: Vec<(usize, Source, Seg2)>,
+    pub(crate) covered_edges: Vec<CoveredEdge>,
     pub exact: usize,
     pub from_mesh: BTreeMap<Fallback, usize>,
     /// Edges of the bodies drawn exact that came from the mesh: splits between two faces of one
@@ -236,7 +248,7 @@ fn lines_with(
     };
     // A later refusal can have sent an entire body to the mesh projection.
     made.covered_edges = drawn.covered_edges;
-    made.covered_edges.retain(|(i, _, _)| drawn.drawn.get(*i).is_some_and(|lines| lines.is_ok()));
+    made.covered_edges.retain(|edge| drawn.drawn.get(edge.shown).is_some_and(|lines| lines.is_ok()));
     let mut covered = drawn.covered;
     let mut out = Vec::new();
     let mut from_mesh = vec![false; placed.len()];

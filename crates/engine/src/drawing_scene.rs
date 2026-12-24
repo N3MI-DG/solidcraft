@@ -81,7 +81,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::drawing_view::Source;
+use crate::drawing_view::{CoveredEdge, Source};
 use solidcraft_doc::bom::{Tree, Unlisted};
 use solidcraft_doc::drawing::balloon::{Balloon, RowRead, balloon_rows};
 use solidcraft_doc::drawing::cutting_line::CuttingLine;
@@ -1508,24 +1508,28 @@ impl Drawn {
 struct Owners {
     bodies: Vec<Shown>,
     items: Vec<Option<(usize, Source)>>,
-    covered_edges: Vec<(usize, Source, Seg2)>,
+    covered_edges: Vec<CoveredEdge>,
 }
 
 impl Owners {
     /// The nearest exact edge behind the ordinary pick. Do not swap a body's front and
-    /// rear rims or reach past the selected stroke to another edge nearby.
+    /// rear rims or reach past the selected stroke to another edge nearby. Of edges on one line
+    /// of the paper, it is the one nearest the viewer, whatever order the view has them in.
     fn covered_under(&self, front: usize, point: Vec2, band: f64, distance: f64) -> Option<(usize, Source, Seg2, f64)> {
-        let mut best = None;
-        for &(shown, source, seg) in &self.covered_edges {
+        let eps = solidcraft_geom::EPS;
+        let mut best: Option<(CoveredEdge, f64)> = None;
+        for &edge in &self.covered_edges {
+            let CoveredEdge { shown, seg, depth, .. } = edge;
             if shown == front || !seg.bounds().inflated(band).contains(point) {
                 continue;
             }
             let d = seg.point_at(seg.closest_param(point)).dist(point);
-            if d <= band && d <= distance + solidcraft_geom::EPS && best.is_none_or(|(_, _, _, nearest)| d < nearest) {
-                best = Some((shown, source, seg, d));
+            let better = best.is_none_or(|(b, nearest)| d < nearest - eps || (d <= nearest + eps && depth < b.depth));
+            if d <= band && d <= distance + eps && better {
+                best = Some((edge, d));
             }
         }
-        best
+        best.map(|(edge, d)| (edge.shown, edge.source, edge.seg, d))
     }
 }
 

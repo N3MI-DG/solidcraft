@@ -3765,12 +3765,15 @@ impl Body {
         Ok(n.map(|n| solidcraft_kernel_api::UnitNormal { value: [n.x, n.y, n.z], bound: 1e-12 }))
     }
 
-    /// The edges round the rim of `faces` (`scx_bodyq::rim_edges`), by index.
+    /// The edges round the rim of `faces` (`scx_bodyq::rim_edges`), by index. An edge collapsed to
+    /// a point (a ball's pole) has no index and is none of them.
     pub fn rim_edges(&self, faces: &[usize]) -> Result<Vec<usize>> {
         let body = self.scx()?;
         let faces = faces.iter().map(|&f| self.face_id(f)).collect::<Result<Vec<_>>>()?;
         let edges = scx_bodyq::rim_edges(body, &faces).map_err(|e| bodyq_error("rim edges", e))?;
-        edges.into_iter().map(|e| self.edge_index(e).ok_or_else(|| KernelError::Internal("a rim edge the body does not have".into()))).collect()
+        let collapsed = |e: &EdgeId| body.edge(*e).is_some_and(|e| matches!(e.shape(), EdgeShape::Collapsed));
+        let drawn = edges.into_iter().filter(|e| !collapsed(e));
+        drawn.map(|e| self.edge_index(e).ok_or_else(|| KernelError::Internal("a rim edge the body does not have".into()))).collect()
     }
 
     /// How far face `face` strays from straight along `direction` (`scx_bodyq::face_straying`).

@@ -574,6 +574,10 @@ pub(crate) fn thicken(b: &Body, thickness: f64, symmetric: bool) -> Result<Body>
         return Err(KernelError::Invalid("thickness must be non-zero".into()));
     }
     b.require_brep("thicken")?;
+    // Main's limit, in its words.
+    if thickness.abs() > 1e6 {
+        return Err(KernelError::Invalid("thicken: the thickness must be at most 1000000 mm either way".into()));
+    }
     let how = if symmetric {
         let half = Length::from_mm(thickness.abs() / 2.0);
         Thicken::Both { out: half, inside: half }

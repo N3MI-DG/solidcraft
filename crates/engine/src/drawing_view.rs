@@ -53,7 +53,7 @@ pub use lines::{
     CHORD_MM, CHORD_RANGE, LineRequest, Lines, MIN_MODEL_CHORD_MM, Made, Piece, Source, Stats, ViewLine, Visibility, lines, paper_group, paper_lines,
     phantom_items,
 };
-pub(crate) use lines::{centred as centred_dashes, chain_line, flatten_paper_arc, paper_arc_fits};
+pub(crate) use lines::{CoveredEdge, centred as centred_dashes, chain_line, flatten_paper_arc, paper_arc_fits};
 pub use threads::ThreadLine;
 
 #[path = "drawing_view_flat.rs"]

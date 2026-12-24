@@ -290,7 +290,7 @@ pub fn face_min_radius(body: &Body, face: usize) -> Result<Option<(f64, Vec3)>> 
         let p = surface.point(Point2::new(u, v));
         Vec3::new(p.x, p.y, p.z)
     };
-    let poles = poles_of([[u0, u1], [v0, v1]], point);
+    let poles = poles_of(surface, [[u0, u1], [v0, v1]]);
     let at_pole = |p: Vec3| poles.iter().any(|q| q.dist(p) <= POLE_REACH);
     let inside = |[u, v]: [f64; 2]| f.contains_uv(Point2::new(u, v)).is_some_and(|s| s != UvSide::Outside);
     let sharpness = |[u, v]: [f64; 2]| -> Option<(f64, Vec3)> {
@@ -376,17 +376,20 @@ fn span_knots(surface: &scx_surface::Surface, [u, v]: [[f64; 2]; 2]) -> [Vec<f64
     [knots_inside(net.knots(ParamAxis::U), u, domain.u.period()), knots_inside(net.knots(ParamAxis::V), v, domain.v.period())]
 }
 
-/// The points that whole sides of the parameter box `extent` collapse to (a surface's poles).
-fn poles_of([[u0, u1], [v0, v1]]: [[f64; 2]; 2], point: impl Fn([f64; 2]) -> Vec3) -> Vec<Vec3> {
-    let along = |a: [f64; 2], b: [f64; 2]| {
-        let first = point(a);
-        let one = (1..=4).all(|k| {
-            let t = f64::from(k) / 4.0;
-            point([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]).dist(first) <= 1e-9 * (1.0 + first.len())
-        });
-        one.then_some(first)
-    };
-    [along([u0, v0], [u1, v0]), along([u0, v1], [u1, v1]), along([u0, v0], [u0, v1]), along([u1, v0], [u1, v1])].into_iter().flatten().collect()
+/// The points that whole sides of the parameter box collapse to (a surface's poles), by scx's one
+/// test of a pole for every kind of surface ([`scx_surface::Surface::collapse`]). A side it can't
+/// decide is taken for none.
+fn poles_of(surface: &scx_surface::Surface, [[u0, u1], [v0, v1]]: [[f64; 2]; 2]) -> Vec<Vec3> {
+    use scx_nurbs_surface::ParamAxis::{U, V};
+    [(u0, v0, U), (u0, v1, U), (u0, v0, V), (u1, v0, V)]
+        .into_iter()
+        .filter_map(|(u, v, along)| {
+            let uv = scx_num::vector2d::Point2::new(u, v);
+            let p = surface.point(uv);
+            let reach = 1e-9 * (1.0 + p.to_vec().length());
+            surface.collapse(uv, reach).is_ok_and(|c| c.along(along)).then(|| Vec3::new(p.x, p.y, p.z))
+        })
+        .collect()
 }
 
 #[cfg(test)]
