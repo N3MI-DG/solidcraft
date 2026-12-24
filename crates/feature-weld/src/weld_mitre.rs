@@ -360,8 +360,10 @@ fn cut_edges(body: &Body, f: usize, n: [f64; 3]) -> Vec<CutEdge> {
 struct Run {
     pts: Vec<[f64; 3]>,
     /// Read from the curve, not from the points: the chord of a bend's last two points leans off it
-    /// by half the turn between them (5 degrees at SM45's bend), and the section planes built on it
-    /// crossed inside the bead.
+    /// by half the turn between them (5 degrees at SM45's bend). At a bend with a [`pivot`] the section
+    /// planes built on such chords crossed inside the bead; square to these directions they all pass
+    /// through the pivot's line. Where the end directions are nearly parallel there is no pivot, and
+    /// the sections stand on the chords still.
     dirs: [[f64; 3]; 2],
 }
 
