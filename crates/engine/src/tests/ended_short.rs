@@ -68,7 +68,7 @@ fn an_opening_that_closes_is_said_to_be_blind() {
     assert!((reached - 10.0).abs() < 1e-9 && *asked == 15.0, "{notes:?}");
     assert!(warning.unwrap().contains("so it does not go through"));
     // Side 40 + 2z over 15 mm, less the pyramid.
-    let outer = (70.0_f64.powi(3) - 40.0_f64.powi(3)) / 6.0;
+    let outer = (70.0_f64.det_powi(3) - 40.0_f64.det_powi(3)) / 6.0;
     assert!((volume(&mut s) - (outer - 4000.0 / 3.0)).abs() < 1e-6, "{}", volume(&mut s));
 }
 
@@ -88,7 +88,7 @@ fn a_through_all_cut_says_only_that_it_closes_inside_the_body() {
     let (warning, notes) = square_extruded(&mut s, &[20.0], cut());
     assert!(warning.is_none() && notes.is_empty(), "{warning:?}");
     // The square is 20 - 2z wide at z.
-    let gone = (20.0_f64.powi(3) - 10.0_f64.powi(3)) / 6.0;
+    let gone = (20.0_f64.det_powi(3) - 10.0_f64.det_powi(3)) / 6.0;
     assert!((volume(&mut s) - (60.0 * 60.0 * 5.0 - gone)).abs() < 1e-6, "{}", volume(&mut s));
 }
 
@@ -110,7 +110,7 @@ fn a_through_all_cut_that_closes_in_a_body_it_leaves_alone_says_nothing() {
         assert_eq!(told(&mut s, 5.0, scope.clone()), None, "{scope}");
         assert!((volume_of(&s, "Plate") - 1800.0).abs() < 1e-6, "{scope}: the plate is left alone");
         // The square is 20 - 2z wide at z.
-        let gone = (20.0_f64.powi(3) - 10.0_f64.powi(3)) / 6.0;
+        let gone = (20.0_f64.det_powi(3) - 10.0_f64.det_powi(3)) / 6.0;
         assert!((volume_of(&s, "Block") - (18000.0 - gone)).abs() < 1e-6, "{scope}");
         let said = told(&mut Session::default(), 50.0, scope.clone());
         assert!(said.is_some_and(|w| w.contains("does not go all the way through")), "{scope}");
@@ -158,7 +158,7 @@ fn a_through_all_cut_that_skips_a_missing_target_still_says_that_it_closes() {
         let ended = notes.iter().filter(|n| matches!(n, FeatureNote::EndedShort { what: EndedWhat::Through, .. })).count();
         assert_eq!(ended, usize::from(closes), "{height}: {notes:?}");
         // The square is 20 - 2z wide at z: all of the pyramid, or what is below 5.
-        let gone = if closes { 4000.0 / 3.0 } else { (20.0_f64.powi(3) - 10.0_f64.powi(3)) / 6.0 };
+        let gone = if closes { 4000.0 / 3.0 } else { (20.0_f64.det_powi(3) - 10.0_f64.det_powi(3)) / 6.0 };
         assert!((volume(&mut s) - (3600.0 * height - gone)).abs() < 1e-6, "{height}: {}", volume(&mut s));
     }
 }

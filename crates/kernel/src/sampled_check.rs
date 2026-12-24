@@ -82,7 +82,7 @@ pub enum SampledCheck {
 
 impl SampledCheck {
     /// Every one, in the order of the type.
-    pub const ALL: [SampledCheck; 34] = [
+    pub const ALL: &[SampledCheck] = &[
         Self::RoundPath,
         Self::RoundShape,
         Self::RoundSize,
@@ -386,7 +386,7 @@ mod tests {
             let words = check.words();
             assert!(!words.is_empty() && words != name && words != owed.name() && !words.contains('_'), "{name}: {words}");
         }
-        for (k, a) in SampledCheck::ALL.into_iter().enumerate() {
+        for (k, &a) in SampledCheck::ALL.iter().enumerate() {
             assert!(Owed::ALL.into_iter().any(|o| SampledCheck::of(o) == a), "{a:?} stands for no mark");
             assert!(SampledCheck::ALL[k + 1..].iter().all(|b| a != *b && a.id() != b.id() && a.words() != b.words()), "{a:?} twice");
         }
