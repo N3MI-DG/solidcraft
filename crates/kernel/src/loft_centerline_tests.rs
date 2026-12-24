@@ -87,6 +87,35 @@ fn a_straight_centerline_leaves_the_plain_loft() {
     assert!(close(m.volume, plain.volume, 1e-6), "{} vs the plain loft's {}", m.volume, plain.volume);
 }
 
+/// The surface along a centerline is the solid's walls: the same walls in the same order, from the
+/// same section segments and facing the same way, and the solid's area less its two ends. A square
+/// of side 6 to one of side 4 round a quarter circle, and straight up beside their middles.
+#[test]
+fn a_sheet_along_a_centerline_is_the_solids_walls() {
+    use solidcraft_kernel_api::history::FaceOrigin;
+    let square = |r: f64| Loop2::polygon(&[Vec2::new(-r, -r), Vec2::new(r, -r), Vec2::new(r, r), Vec2::new(-r, r)]);
+    let at = |z: f64| Plane { origin: Vec3::new(0.0, 0.0, z), x: Vec3::X, y: Vec3::Y };
+    let bent = [(standing(Vec3::new(R, 0.0, 0.0), Vec3::X), square(3.0)), (standing(Vec3::new(0.0, R, 0.0), Vec3::Y), square(2.0))];
+    let level = [(at(0.0), square(3.0)), (at(40.0), square(2.0))];
+    let line = vec![PathSeg::Line { a: Vec3::new(1.0, 0.0, -5.0), b: Vec3::new(1.0, 0.0, 50.0) }];
+    for (sections, path) in [(&bent, bend(PI / 2.0)), (&level, line)] {
+        let solid = loft_along_centerline(sections, &path, false).unwrap();
+        let sheet = crate::loft_sheet_along_centerline(sections, &path, false).unwrap();
+        assert!(sheet.is_surface() && sheet.validity().is_empty(), "{:?}", sheet.validity());
+        let origins = |b: &crate::Body| -> Vec<Vec<FaceOrigin>> { b.history().unwrap().faces.iter().map(|f| f.origins.clone()).collect() };
+        let is_end = |o: &Vec<FaceOrigin>| o.iter().any(|o| matches!(o, FaceOrigin::Cap { .. }));
+        let of_solid = origins(&solid);
+        let ends: Vec<usize> = (0..of_solid.len()).filter(|&i| is_end(&of_solid[i])).collect();
+        assert_eq!((ends.len(), of_solid.len()), (2, 6));
+        assert_eq!(origins(&sheet), of_solid.iter().filter(|o| !is_end(o)).cloned().collect::<Vec<_>>());
+        let walls = crate::surfaces::remove_faces(&solid, &ends).unwrap();
+        let facings = crate::sheet_facings(&walls, &sheet);
+        assert!(facings.turned.is_empty() && facings.unavailable.is_empty(), "{facings:?}");
+        let area = |b: &crate::Body| measure(b).unwrap().area;
+        assert!(close(area(&sheet), area(&solid) - 36.0 - 16.0, 1e-9), "{} of {}", area(&sheet), area(&solid));
+    }
+}
+
 /// Refused, saying why: a centerline that stops short of the last section's plane, one with a
 /// corner, and one with a spline in it.
 #[test]

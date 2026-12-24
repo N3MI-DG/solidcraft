@@ -113,9 +113,11 @@ impl PatchDistance {
     pub fn of(patch: &solidcraft_geom::bspline::NurbsSurface) -> Option<PatchDistance> {
         Some(PatchDistance(scx_surface::Surface::Nurbs(Arc::new(patch.to_scx()?))))
     }
-    /// The distance from `p` to the foot of `p` on the patch that scx finds from the parameters
-    /// `near` ([`scx_surface::Surface::foot_near`]), which is never less than the distance to the
-    /// patch; `None` where that is more than `accept`, or no foot was found.
+    /// How far `p` lies from the patch, `None` where that is more than `accept`. The foot found
+    /// from the parameters `near` alone ([`scx_surface::Surface::foot_near`]) is a point of the
+    /// patch, so within `accept` it answers (its distance is never less than the patch's); it may
+    /// be a farther foot than the nearest, so past `accept` the certified nearest point
+    /// ([`scx_surface::Surface::invert`]) decides.
     #[must_use]
     pub fn within(&self, p: Vec3, near: [f64; 2], accept: f64) -> Option<f64> {
         if !p.is_finite() || near.iter().any(|x| !x.is_finite()) {
@@ -124,9 +126,12 @@ impl PatchDistance {
         let stop = crate::scx::call_stop();
         let mut budget = Budget::new(WORK);
         let q = crate::scx::point([p.x, p.y, p.z]);
-        let foot = self.0.foot_near(q, Point2::new(near[0], near[1]), &mut budget, &stop).ok()?;
-        let distance = (self.0.point(foot) - q).length();
-        (distance <= accept).then_some(distance)
+        let near = Point2::new(near[0], near[1]);
+        let to = |foot: Point2| Some((self.0.point(foot) - q).length()).filter(|d| *d <= accept);
+        if let Some(distance) = self.0.foot_near(q, near, &mut budget, &stop).ok().and_then(to) {
+            return Some(distance);
+        }
+        to(self.0.invert(q, Some(near), None, &mut budget, &stop).ok()?.foot().at)
     }
 }
 /// Report which guide points come within tolerance of the actual trimmed

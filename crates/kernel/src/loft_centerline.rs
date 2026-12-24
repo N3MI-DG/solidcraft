@@ -48,6 +48,18 @@ pub(crate) fn piece(seg: &PathSeg) -> Result<scx_make::Piece> {
 pub fn loft_along_centerline(sections: &[(Plane, Loop2)], centerline: &[PathSeg], homogeneous_spacing: bool) -> Result<Body> {
     let _ = homogeneous_spacing;
     let _span = solidcraft_profile::span("kernel", "loft_along_centerline");
+    lofted(sections, centerline, scx_make::loft::loft_centerline)
+}
+
+/// scx's loft of `sections` along a centerline: the solid's or the sheet's.
+type Along = fn(
+    &[scx_make::loft::Section],
+    &scx_make::Path,
+    &mut scx_brep::op::Cx<'_>,
+) -> std::result::Result<scx_make::Made<scx_make::loft::LoftFaces>, scx_make::MakeError>;
+
+/// `sections` lofted along `centerline` by `along`.
+fn lofted(sections: &[(Plane, Loop2)], centerline: &[PathSeg], along: Along) -> Result<Body> {
     if centerline.is_empty() || centerline.len() > 1000 {
         return Err(KernelError::Invalid("a loft's centerline needs 1…1000 curves".into()));
     }
@@ -59,7 +71,7 @@ pub fn loft_along_centerline(sections: &[(Plane, Loop2)], centerline: &[PathSeg]
     let counts: Vec<usize> = sections.iter().map(|(_, l)| l.segs.len()).collect();
     let made = crate::scx::with_cx(|cx| {
         let path = scx_make::Path::new(&pieces, cx.doc.resolution()).map_err(|e| KernelError::Invalid(format!("a loft's centerline: {e}")))?;
-        scx_make::loft::loft_centerline(&given, &path, cx).map_err(|e| match &e {
+        along(&given, &path, cx).map_err(|e| match &e {
             scx_make::MakeError::Loft(scx_make::loft::LoftError::Refused(r)) => crate::loft_shape::refusal(r, sections.len(), false),
             _ => make_error("loft along a centerline", e),
         })
@@ -68,30 +80,17 @@ pub fn loft_along_centerline(sections: &[(Plane, Loop2)], centerline: &[PathSeg]
 }
 
 /// [`loft_along_centerline`] as a surface (#7754): the walls of the loft along `centerline`
-/// through `sections`, without its two ends. Each wall keeps the history the loft gives it (the
-/// section segments it runs between), so a surface loft names its walls as a solid loft does, and
-/// faces out of the region the sections bound, as the solid's walls do. `homogeneous_spacing` as
-/// [`crate::LoftShape::homogeneous_spacing`].
+/// through `sections`, without its two ends (`scx_make::loft::loft_centerline_sheet`). Each wall
+/// has the history the solid's has (the section segments it runs between), so a surface loft names
+/// its walls as a solid loft does, and faces out of the region the sections bound, as the solid's
+/// walls do. `homogeneous_spacing` as [`crate::LoftShape::homogeneous_spacing`].
 ///
 /// # Errors
-/// What [`loft_along_centerline`] refuses; a loft whose history does not say which faces are its
-/// two ends.
+/// What [`loft_along_centerline`] refuses.
 pub fn loft_sheet_along_centerline(sections: &[(Plane, Loop2)], centerline: &[PathSeg], homogeneous_spacing: bool) -> Result<Body> {
-    use solidcraft_kernel_api::history::FaceOrigin;
+    let _ = homogeneous_spacing;
     let _span = solidcraft_profile::span("kernel", "loft_sheet_along_centerline");
-    let solid = loft_along_centerline(sections, centerline, homogeneous_spacing)?;
-    let ends: Vec<usize> = solid
-        .history()
-        .filter(|h| h.faces.len() == solid.face_count())
-        .map(|h| h.faces.iter().enumerate().filter(|(_, f)| f.origins.iter().any(|o| matches!(o, FaceOrigin::Cap { .. }))).map(|(i, _)| i).collect())
-        .unwrap_or_default();
-    if ends.len() != 2 {
-        return Err(KernelError::Failed("a surface loft along a centerline: the loft's two end faces could not be told from its walls".into()));
-    }
-    let sheet = crate::surfaces::remove_faces(&solid, &ends)?;
-    // The walls' history over the loft's sections, not over the solid they were taken from.
-    let history = crate::boolean_record::through(&sheet, 0, solid.history());
-    Ok(sheet.with_checked_history(history, &[]))
+    lofted(sections, centerline, scx_make::loft::loft_centerline_sheet)
 }
 
 /// Whether `rail` (a polyline) runs through the middle of every one of `sections` (closed loops
