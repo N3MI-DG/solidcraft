@@ -1097,7 +1097,13 @@ fn rewrite(
     // Everything beside the timeline is on the finished model.
     let mut sections: Vec<String> = Vec::new();
     for (k, part) in &design.fields {
-        if beside_timeline(k) && may_hold(part, pass) && holds(&DesignText::value(part)?, pass, |v, f| visit_section(v, k, &mut |_, s| f(s))) {
+        if !(beside_timeline(k) && may_hold(part, pass)) {
+            continue;
+        }
+        // A field too large to look through is none a design has (`format::feature_budget`): it
+        // stays as it was saved, and the design opens.
+        let Ok(v) = DesignText::value(part) else { continue };
+        if holds(&v, pass, |v, f| visit_section(v, k, &mut |_, s| f(s))) {
             sections.push(k.clone());
         }
     }
@@ -1462,8 +1468,9 @@ fn wait_all(design: &mut DesignText<'_>, drawings: &mut [Drawing], pass: Pass, w
             design.edit(index, |f| visit_feature(f, &[], &mut one))?;
         }
     }
-    design
-        .edit_fields(|key, part| beside_timeline(key) && may_hold(part, pass), &mut |key, section| visit_section(section, key, &mut |_, s| one(s)))?;
+    design.edit_fields(|key, part| beside_timeline(key) && may_hold(part, pass) && DesignText::value(part).is_ok(), &mut |key, section| {
+        visit_section(section, key, &mut |_, s| one(s))
+    })?;
     drawings.iter_mut().for_each(|d| visit_drawing(d, &mut one));
     if waiting > 0 {
         warnings.push(format!(
