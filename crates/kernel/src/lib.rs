@@ -447,6 +447,7 @@ pub use distance::bodies_touch;
 pub use distance::body_distance;
 pub use distance::edges_closest;
 pub use distance::faces_closest;
+pub use distance::faces_meet_within;
 pub use distance::faces_near;
 pub use distance::interiors_disjoint;
 pub use distance::overlap_too_thin_to_tell;
