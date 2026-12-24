@@ -4020,7 +4020,8 @@ impl Body {
         let Some(scx_brep::EdgeShape::Curve { curve, interval }) = probe.edge(id).map(|e| e.shape()) else {
             return Err(KernelError::Invalid(format!("closest points: edge {edge} has no curve")));
         };
-        let found = crate::distance::curve_closest(curve, *interval, body, &faces, &edges, self.size().max(other.size()))?;
+        let scale = || crate::distance::largest_coordinate(&[self, other]);
+        let found = crate::distance::curve_closest(curve, *interval, body, &faces, &edges, self.size().max(other.size()), &scale)?.nearest;
         Ok(Some(solidcraft_kernel_api::MembersClosest {
             distance: found.distance,
             from: [found.from.x, found.from.y, found.from.z],

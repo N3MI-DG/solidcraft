@@ -184,10 +184,12 @@ fn a_pin_exactly_the_resolution_off_its_hole_is_not_said_to_be_clear() {
 }
 
 /// A rod's top rim against the rim of a rod standing 0.5 mm above it. A metre from the origin the
-/// coordinates round too coarsely for the width asked for, so scx ends the search short there: the
-/// distance is right, and is not said to be exact. At the origin the same search is met.
+/// coordinates round too coarsely for the width asked for, so scx ends the search there, with the
+/// bracket as narrow as that rounding allows: the distance is as exact as at the origin, where the
+/// search is met. A search out of work is not, wherever the rims are: the budget here is too small
+/// for it, as no rims this simple use up the real one.
 #[test]
-fn an_edge_distance_whose_search_was_cut_short_is_not_said_to_be_exact() {
+fn an_edge_distance_is_exact_to_the_coordinates_rounding_and_not_when_cut_short() {
     let up = v(0.0, 0.0, 1.0);
     for (at, met) in [(v(0.0, 0.0, 0.0), true), (v(500.0, -1000.0, 250.0), false)] {
         let rod = cylinder(at, up, 5.0, 20.0).unwrap();
@@ -199,13 +201,56 @@ fn an_edge_distance_whose_search_was_cut_short_is_not_said_to_be_exact() {
         let (low, high) = (rim(&rod, at.z + 20.0), rim(&above, at.z + 20.5));
         let (ra, rb) = (exact_body(&rod).unwrap().unwrap(), exact_body(&above).unwrap().unwrap());
         let Some(EdgeShape::Curve { curve, interval }) = ra.edge(rod.edge_id(low).unwrap()).map(|e| e.shape()) else { panic!("a rim") };
-        let (mut budget, stop) = (Budget::new(WORK), crate::scx::call_stop());
-        let width = aim(rod.size().max(above.size()));
-        let search = scx_bodyq::curve_contact(curve, *interval, rb, &[], &[above.edge_id(high).unwrap()], width, &mut budget, &stop);
-        assert_eq!(search.is_ok(), met, "at {at:?}: {search:?}");
-        assert!(met || matches!(search, Err(scx_bodyq::ContactError::Short { .. })), "at {at:?}: {search:?}");
+        let (size, stop) = (rod.size().max(above.size()), crate::scx::call_stop());
+        let search = |work: u64| {
+            let on = [above.edge_id(high).unwrap()];
+            reached(scx_bodyq::curve_contact(curve, *interval, rb, &[], &on, aim(size), &mut Budget::new(work), &stop)).unwrap()
+        };
+        let (gap, short) = search(WORK);
+        assert_eq!(short, (!met).then_some(scx_surface::Short::Precision), "at {at:?}");
         let d = edges_closest(&rod, &[low], &above, Members::Edges(&[high])).unwrap().unwrap();
-        assert!((d.distance - 0.5).abs() < 1e-9, "at {at:?}: {}", d.distance);
-        assert_eq!(d.exact, met, "at {at:?}");
+        assert!((d.distance - 0.5).abs() < 1e-9 && d.exact, "at {at:?}: {d:?}");
+
+        // The gap is 0.5 to the last bit at both places, 270.5 - 270: it lies in the bracket, and the
+        // distance told is within scx's finest width for these coordinates of the bracket's lower end.
+        let scale = || largest_coordinate(&[&rod, &above]);
+        assert!((scale() - if met { 25.5 } else { 1005.0 }).abs() < 1e-6, "{}", scale());
+        let scx_surface::Aim::Width(finest) = scx_surface::Aim::finest(scale()) else { panic!("a width") };
+        let (lower, upper) = (gap.gap.lower(), gap.gap.upper());
+        assert!(lower <= 0.5 && 0.5 <= upper && d.distance - lower <= finest, "at {at:?}: {lower} to {upper}, {finest}");
+        let (gap, short) = search(1);
+        assert!(matches!(short, Some(scx_surface::Short::Exhausted(_))), "at {at:?}: {short:?}");
+        assert!(!proved(short, gap.gap.lower(), 0.5, &scale), "at {at:?}");
+        // However narrow the bracket was when the work ran out.
+        assert!(!proved(short, 0.5, 0.5, &scale) && !proved(Some(scx_surface::Short::Stopped), 0.5, 0.5, &scale));
+        // Nor where it could cut no finer, but far from what the rounding allows.
+        let ended = Some(scx_surface::Short::Precision);
+        assert!(proved(ended, 0.5 - finest / 2.0, 0.5, &scale) && !proved(ended, 0.5 - 2.0 * finest, 0.5, &scale));
     }
+}
+
+/// Several edges, one of whose searches stopped short: the least distance is proved only when that
+/// one could not have come nearer still. A finished 1 beside a search that reached 2 but leaves
+/// 0.25 possible is not proved, whichever comes first; one that leaves only 1 or more is.
+#[test]
+fn a_losing_search_that_stopped_short_leaves_the_least_distance_unproved() {
+    let searched = |distance: f64, exact: bool, at_least: f64| Searched {
+        nearest: BodyDistance { distance, from: Vec3::ZERO, to: v(distance, 0.0, 0.0), exact },
+        at_least,
+    };
+    let done = searched(1.0, true, 1.0);
+    for (short, exact) in [
+        (searched(2.0, false, 0.25), false),
+        (searched(1.0, false, 0.25), false),
+        (searched(2.0, false, 1.0), true),
+        (searched(2.0, false, 1.5), true),
+    ] {
+        for found in [[done, short], [short, done]] {
+            let d = least_of(&found).unwrap();
+            assert_eq!((d.distance, d.exact), (1.0, exact), "{found:?}");
+        }
+    }
+    let alone = least_of(&[searched(2.0, false, 0.25)]).unwrap();
+    assert_eq!((alone.distance, alone.exact), (2.0, false));
+    assert!(least_of(&[]).is_none());
 }

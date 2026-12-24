@@ -1672,8 +1672,9 @@ pub struct MeasuredItems {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min: Option<f64>,
     /// Two items: `false` when the closest distance between edges, faces, vertices or whole
-    /// bodies of a solid or surface body is approximate, measured on the display mesh because
-    /// the kernel's exact solve gave no answer for them (`closest_note` says why). Absent where
+    /// bodies of a solid or surface body is approximate: measured on the display mesh because
+    /// the kernel's exact solve gave no answer for them, or on the exact geometry by a search that
+    /// stopped before it proved the points the closest (`closest_note` says which). Absent where
     /// it is exact, and for mesh bodies, whose triangles are their geometry.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub closest_exact: Option<bool>,

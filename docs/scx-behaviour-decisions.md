@@ -1306,9 +1306,9 @@ Each entry says:
 ### 152. Walls that lean together and meet before the end asked for are said (scx PF7500, D128)
 - **Before (the port), and in main:** a tapered extrusion whose walls meet ended there, at a ridge or a point, and nothing was said. A 20 mm square leaning in at 45 degrees and asked to be 30 mm high was a 10 mm pyramid. A draft whose walls meet over the top face used that face up without a word. scx reports both; we read only one other kind of its warnings.
 - **Now:** the shape is the same and the feature says so: how far along the walls meet, near which point, and how far was asked. It says whether that is the whole body, one piece of it, or an opening that closes and so does not go through. A draft names the face that is gone.
-- **When not:** walls that meet exactly at the end asked for, or past it. A tool may run on past the asked end for our own reasons (up to a curved face, the inside of a closed thin wall); only an end short of what was asked is said. With Through All it is said only where the walls meet inside a body. A tool built just to measure a reach says nothing.
+- **When not:** walls that meet exactly at the end asked for, or past it. A tool may run on past the asked end for our own reasons (up to a curved face, the inside of a closed thin wall); only an end short of what was asked is said. With Through All it is said only where the walls meet inside a body the feature works on (its targets, feature targets and participants, where they are shown); a body it leaves alone does not count. A tool built just to measure a reach says nothing.
 - **Existing designs:** they rebuild to the same shape, and may show the new warning.
 - **Limits:** where scx knows the place but not the height, the text leaves the height out. The place is in the design's millimetres, as for the other notices.
 - **Decided:** the port coordinator, 2026-12-24, on the rule that a result that ends short must not pass in silence.
-- **Tests:** engine `ended_short` (four tests); kernel `a_draft_that_uses_up_the_top_says_so`.
+- **Tests:** engine `ended_short` (six tests); kernel `a_draft_that_uses_up_the_top_says_so`.
 - **Status:** needs scx 7d450bb58b.

@@ -91,3 +91,46 @@ fn a_through_all_cut_says_only_that_it_closes_inside_the_body() {
     let gone = (20.0_f64.powi(3) - 10.0_f64.powi(3)) / 6.0;
     assert!((volume(&mut s) - (60.0 * 60.0 * 5.0 - gone)).abs() < 1e-6, "{}", volume(&mut s));
 }
+
+/// Only the bodies the cut works on count. The walls meet at (0, 0, 10), in a plate from 9 to 11
+/// that is no target: a cut of a 5 mm block below it goes through that block, and nothing is said,
+/// however the block is chosen. With the plate a target, or a block 50 mm thick, it says so.
+#[test]
+fn a_through_all_cut_that_closes_in_a_body_it_leaves_alone_says_nothing() {
+    let told = |s: &mut Session, height: f64, scope: Value| {
+        block(s, height);
+        run(s, "solid.box", json!({"corner": [-15, -15, 9], "length": 30, "width": 30, "height": 2, "operation": "new", "body_name": "Plate"}));
+        let mut params = json!({"through_all": true, "taper": "-45 deg", "operation": "cut"});
+        params.as_object_mut().unwrap().extend(scope.as_object().unwrap().clone());
+        square_extruded(s, &[20.0], params).0
+    };
+    let volume_of = |s: &Session, name: &str| solidcraft_kernel::measure(&s.model.state().body(name).unwrap().body).unwrap().volume;
+    for scope in [json!({"targets": ["Block"]}), json!({"target_features": [1]})] {
+        let mut s = Session::default();
+        assert_eq!(told(&mut s, 5.0, scope.clone()), None, "{scope}");
+        assert!((volume_of(&s, "Plate") - 1800.0).abs() < 1e-6, "{scope}: the plate is left alone");
+        // The square is 20 - 2z wide at z.
+        let gone = (20.0_f64.powi(3) - 10.0_f64.powi(3)) / 6.0;
+        assert!((volume_of(&s, "Block") - (18000.0 - gone)).abs() < 1e-6, "{scope}");
+        let said = told(&mut Session::default(), 50.0, scope.clone());
+        assert!(said.is_some_and(|w| w.contains("does not go all the way through")), "{scope}");
+    }
+    let said = told(&mut Session::default(), 5.0, json!({"targets": ["Block", "Plate"]}));
+    assert!(said.is_some_and(|w| w.contains("does not go all the way through")));
+}
+
+/// A target in a component moved 100 mm is met where it is shown: the walls meet inside it there,
+/// and not in the frame its own shape is kept in.
+#[test]
+fn a_through_all_cut_that_closes_in_a_moved_target_says_so() {
+    let told = |height: f64| {
+        let mut s = Session::default();
+        run(&mut s, "component.create", json!({"name": "Part", "grounded": false}));
+        run(&mut s, "occurrence.move", json!({"occurrence": "Part:1", "translate": [100, 0, 0]}));
+        run(&mut s, "solid.box", json!({"corner": [-30, -30, 0], "length": 60, "width": 60, "height": height, "body_name": "Block"}));
+        run(&mut s, "component.activate", json!({"component": 0}));
+        square_extruded(&mut s, &[20.0], json!({"through_all": true, "taper": "-45 deg", "operation": "cut", "targets": ["Block"]})).0
+    };
+    assert!(told(50.0).is_some_and(|w| w.contains("does not go all the way through")));
+    assert_eq!(told(5.0), None);
+}
