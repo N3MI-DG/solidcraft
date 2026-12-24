@@ -58,8 +58,12 @@ fn face_of(b: &ModelBody, i: usize, name: Option<&str>, pick: Vec3) -> Result<(u
     let planar = |f: usize| infos.iter().find(|x| x.index == f).and_then(|x| x.plane_normal.map(|n| (x.index, n, x.centroid, x.area)));
     let chosen = match name {
         Some(n) => {
-            let (f, _) = crate::naming::face_on_body(b, n, pick)
-                .ok_or_else(|| DocError::Invalid(format!("joint origin: the face `{n}` no longer exists (edit the joint to pick again)")))?;
+            let (f, _) = crate::naming::face_on_body(b, n, pick).ok_or_else(|| {
+                DocError::Invalid(format!(
+                    "joint origin: the face `{}` no longer exists (edit the joint to pick again)",
+                    crate::naming::plain_name(n)
+                ))
+            })?;
             if !beside.contains(&f) {
                 return Err(DocError::Invalid(format!("joint origin: the face `{n}` no longer meets its edge (edit the joint to pick again)")));
             }
@@ -121,7 +125,7 @@ pub(super) fn edge_frame(doc: &Document, st: &ModelState, comp: u64, snap: &Snap
         edge_index(b, edge.as_deref(), local).map(|i| (b, i, local, m))
     });
     let (b, i, pick, placed) = found.ok_or_else(|| match edge {
-        Some(n) => gone(&format!("the edge `{n}`")),
+        Some(n) => gone(&format!("the edge `{}`", crate::naming::plain_name(n))),
         None => DocError::Invalid("joint origin: no edge there".into()),
     })?;
     let m = b.mesh();
@@ -143,7 +147,7 @@ pub(super) fn edge_frame(doc: &Document, st: &ModelState, comp: u64, snap: &Snap
                 .ok()
                 .map(|hit| hit.edge)
                 .filter(|j| *j != i)
-                .ok_or_else(|| gone(&format!("the edge `{other}`")))?;
+                .ok_or_else(|| gone(&format!("the edge `{}`", crate::naming::plain_name(other))))?;
             let f = m.edges.get(j).ok_or_else(bad)?;
             let t = tol(b);
             let at = meeting(e, f, t).ok_or_else(|| DocError::Invalid(format!("joint origin: its edges no longer meet at a corner (`{other}`)")))?;

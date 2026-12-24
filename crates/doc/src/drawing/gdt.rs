@@ -315,7 +315,7 @@ impl Document {
                 if self.finds_one(model, Reference::Face(face)) {
                     (Status::Ok, None)
                 } else {
-                    (Status::lost(format!("face `{}` is not found as one face", face.name)), None)
+                    (Status::lost(format!("face `{}` is not found as one face", crate::naming::plain_name(&face.name))), None)
                 }
             }
             Controls::Dimension(id) => match drawing.dimension(*id) {

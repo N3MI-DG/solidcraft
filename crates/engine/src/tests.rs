@@ -8926,8 +8926,14 @@ mod naming {
         old.format = "solidcraft/10".into();
         let legacy = Session::new(solidcraft_doc::Document::from_json(&old.to_json()).unwrap());
         let error = |s: &Session, name: &str| s.model.results.iter().find(|r| r.id == s.doc.find_feature(name).unwrap().id).unwrap().error.clone();
-        let reference = format!("{}{saved}", solidcraft_doc::naming::LEGACY_MARK);
-        assert_eq!(error(&legacy, "Top").as_deref().and_then(solidcraft_doc::reselect_parts), Some(("Top", reference.as_str())));
+        // Test change (scx PF5388): the message says the name without its marks (`?`), which only the file keeps.
+        assert_eq!(error(&legacy, "Top").as_deref().and_then(solidcraft_doc::reselect_parts), Some(("Top", saved.as_str())));
+        let solidcraft_doc::FeatureKind::Sketch { plane: solidcraft_doc::PlaneRef::Face { name, .. }, .. } =
+            &legacy.doc.find_feature("Top").unwrap().kind
+        else {
+            panic!("the sketch is on its face");
+        };
+        assert_eq!(*name, Some(format!("{}{saved}", solidcraft_doc::naming::LEGACY_MARK)));
         assert!(error(&legacy, "Peg").is_some());
         assert!(error(&legacy, "Block").is_none());
         // An upstream join that trims the certified face: the attachment stays on what is left

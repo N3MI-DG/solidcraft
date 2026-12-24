@@ -229,7 +229,9 @@ fn legacy_v9_annulus_outer_side_emboss_asks_for_its_face_again() {
     }
     let reopened = Session::new(solidcraft_doc::Document::from_json(&legacy.to_string()).unwrap());
     let error = reopened.model.result(feature_id).unwrap().error.clone().unwrap();
-    assert_eq!(solidcraft_doc::reselect_parts(&error), Some(("Raised Badge", "?F2:side:inner#4")), "{error}");
+    // Test change (scx PF5388): the message says the name without its marks (`?`), which only the file keeps.
+    assert_eq!(solidcraft_doc::reselect_parts(&error), Some(("Raised Badge", "F2:side:inner#4")), "{error}");
+    assert_eq!(reopened.doc.feature(feature_id).unwrap().face_names, ["?F2:side:inner#4"]);
     let sleeve = reopened.model.state().body("Sleeve").unwrap().body.mesh(&solidcraft_kernel::MeshTolerance::chord(1e-4)).unwrap().measure().volume;
     assert!((sleeve - std::f64::consts::PI * 380.).abs() < 0.2, "volume {sleeve}");
     assert!(reopened.model.results.iter().filter(|r| r.id != feature_id).all(|r| r.error.is_none()), "{:?}", reopened.model.results);

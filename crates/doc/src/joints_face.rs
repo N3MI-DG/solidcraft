@@ -29,6 +29,7 @@ pub(super) struct NamedFace<'a> {
 }
 
 fn gone(name: &str) -> DocError {
+    let name = crate::naming::plain_name(name);
     DocError::Invalid(format!("joint origin: the face `{name}` no longer exists (edit the joint to pick again)"))
 }
 
