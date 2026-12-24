@@ -4215,15 +4215,15 @@ fn loop_members(tree: &Tree, id: u64) -> (Vec<u64>, Vec<u64>) {
 fn snap_names(doc: &Document, snap: &Snap, out: &mut Vec<String>) {
     use crate::persistent_name::{EdgeName, FaceName};
     let face = |name: &str| -> String {
-        let bare = crate::naming::legacy_name(name).unwrap_or(name);
-        match FaceName::parse(bare).ok().and_then(|f| f.made_by()).and_then(|id| doc.feature(id.0)) {
+        let name = crate::naming::plain_name(name);
+        match FaceName::parse(name).ok().and_then(|f| f.made_by()).and_then(|id| doc.feature(id.0)) {
             Some(f) => format!("{} ({name})", f.name),
             None => name.to_string(),
         }
     };
     let edge = |name: &str| -> String {
-        let bare = crate::naming::legacy_name(name).unwrap_or(name);
-        match EdgeName::parse(bare) {
+        let name = crate::naming::plain_name(name);
+        match EdgeName::parse(name) {
             Ok(e) if !e.faces.is_empty() => e.faces.iter().map(|f| face(&f.to_string())).collect::<Vec<_>>().join(" | "),
             _ => name.to_string(),
         }

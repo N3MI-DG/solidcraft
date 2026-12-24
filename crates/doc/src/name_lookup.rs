@@ -101,6 +101,11 @@ pub fn legacy_name(name: &str) -> Option<&str> {
     name.strip_prefix(LEGACY_MARK).map(|n| n.trim_start_matches(LEGACY_MARK))
 }
 
+/// `name` as it is told to the user: without its marks ([`Marked`]), which only the file keeps.
+pub fn plain_name(name: &str) -> &str {
+    name.trim_start_matches(LEGACY_MARK)
+}
+
 /// Where a stored edge name was found.
 #[derive(Clone, Copy, Debug)]
 pub struct EdgeHit {
@@ -198,7 +203,7 @@ impl BodyEdges {
 /// It also reports an exact distance query that was stopped.
 pub fn locate_edge(b: &ModelBody, name: &str, near: Vec3) -> Result<EdgeHit, String> {
     if let Some(marked) = Marked::of(name) {
-        return Err(format!("edge `{name}` {}", marked.why("edge")));
+        return Err(format!("edge `{}` {}", plain_name(name), marked.why("edge")));
     }
     let lookup = LookupEdges::of(b);
     let edges = naming::edge_name_index(b);
@@ -1567,7 +1572,7 @@ impl VertexHit {
 /// so the one vertex left is it only where the reference's point still lies on it.
 pub fn locate_vertex(b: &ModelBody, name: &str, near: Vec3) -> Result<VertexHit, String> {
     if let Some(marked) = Marked::of(name) {
-        return Err(format!("vertex `{name}` {}", marked.why("vertex")));
+        return Err(format!("vertex `{}` {}", plain_name(name), marked.why("vertex")));
     }
     if b.body.is_mesh() {
         return Err(format!("vertex `{name}` cannot be found on a mesh body"));

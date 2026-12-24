@@ -2563,7 +2563,7 @@ impl<'a> Lookup<'a> {
     /// How a reference to edge `name` of body `i` stands when it isn't found ([`gone`]): when lost,
     /// with its leads ([`Leads::for_edge`]). A suppressed or failed one comes back by itself.
     fn lost_edge(&mut self, i: usize, name: &str) -> Status {
-        match gone(self.model, &edge_makers(name), format!("edge `{name}` no longer exists")) {
+        match gone(self.model, &edge_makers(name), format!("edge `{}` no longer exists", crate::naming::plain_name(name))) {
             Status::Lost(why, _) => {
                 let mesh = self.state.bodies.get(i).map(ModelBody::mesh);
                 let leads = self.body_leads(i).zip(mesh).map_or_else(Vec::new, |(leads, mesh)| leads.for_edge(name, &mesh.edge_faces));
@@ -2576,7 +2576,7 @@ impl<'a> Lookup<'a> {
     /// As [`Lookup::lost_edge`], for face `name` ([`Leads::for_face`]).
     fn lost_face(&mut self, i: usize, name: &str) -> Status {
         let makers: Vec<FeatureId> = face_maker(name).into_iter().collect();
-        match gone(self.model, &makers, format!("face `{name}` no longer exists")) {
+        match gone(self.model, &makers, format!("face `{}` no longer exists", crate::naming::plain_name(name))) {
             Status::Lost(why, _) => Status::Lost(why, self.body_leads(i).map_or_else(Vec::new, |leads| leads.for_face(name))),
             status => status,
         }
@@ -2740,7 +2740,7 @@ impl<'a> Lookup<'a> {
         }
         let length = |line: &[Vec3]| line.windows(2).map(|w| w.first().zip(w.last()).map_or(0.0, |(a, b)| a.dist(*b))).sum::<f64>();
         let longest = found.pieces.iter().max_by(|a, b| length(&a.1).total_cmp(&length(&b.1)));
-        let not_found = || Status::lost(format!("edge `{}` no longer exists", edge.name));
+        let not_found = || Status::lost(format!("edge `{}` no longer exists", crate::naming::plain_name(&edge.name)));
         let (radius, points) = self.arc(edge, found, longest.ok_or_else(not_found)?, basis)?;
         Ok((radius, points, found.exact))
     }

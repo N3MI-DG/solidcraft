@@ -306,8 +306,8 @@ fn saved_former_strip_projection_asks_for_its_face_again_without_expanding_healt
             // The name was saved before format 14 (marked): it finds no face, so the sketch on it
             // fails, asking for its face again, and so does the material made from it.
             let result = current.results.iter().find(|r| r.id == sk).unwrap();
-            let reference = format!("{}{former}", crate::naming::LEGACY_MARK);
-            assert_eq!(result.error.as_deref().and_then(crate::reselect_parts), Some(("Saved strip sketch", reference.as_str())), "{result:?}");
+            // Test change (scx PF5388): the message says the name without its marks (`?`), which only the file keeps.
+            assert_eq!(result.error.as_deref().and_then(crate::reselect_parts), Some(("Saved strip sketch", former.as_str())), "{result:?}");
             assert!(current.results.iter().find(|r| r.id == boss).unwrap().error.is_some());
             assert!(current.state().bodies.iter().all(|body| body.feature != boss), "old 24 mm3 profile must not silently become the 120 mm3 wall");
         }

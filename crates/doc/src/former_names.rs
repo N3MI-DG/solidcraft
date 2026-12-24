@@ -19,6 +19,8 @@
 //! - A round's or chamfer's edge that solidcore cut in pieces at a wall's seam, and scx has whole,
 //!   is that whole edge ([`whole_now`]): the blend ran on along its tangent chain, over all of it.
 //!   Only where the model the release saved with the design had that piece ([`crate::saved_pieces`]).
+//!   One whose radius varies along the edge is so only where its picks are all of the edge's pieces
+//!   ([`whole_law`]).
 //! - When what a name is on cannot be read (a feature before it fails, its body is not there, a
 //!   distance cannot be measured) and nothing else decides, it is marked [`Marked::Waiting`] with
 //!   the numberings it may have: it finds nothing until then, and every time the design opens it
@@ -351,7 +353,7 @@ fn visit_feature(slot: &mut Value, face_points: &[Vec3], f: &mut dyn FnMut(Saved
     let Value::Object(o) = slot else { return };
     // Other features' edge names are sheet metal's own.
     let blend = o.get("type").and_then(Value::as_str).is_some_and(|t| matches!(t, "fillet" | "chamfer"));
-    // A radius that varies along the edge had the picked piece alone, whatever the chain switch says.
+    // Where the radius varies along the edge, one pick alone does not tell: see [`whole_law`].
     let varies = o.get("style").and_then(|s| s.get("type")).and_then(Value::as_str).is_some_and(|t| matches!(t, "variable" | "spline"));
     let chained = blend && !varies && o.get("tangent_chain").and_then(Value::as_bool) != Some(false);
     let body = o.get("body").and_then(Value::as_str).map(str::to_string);
@@ -797,6 +799,61 @@ fn whole_now(states: &States<'_>, r: &Follow<'_>) -> Option<String> {
     <[String; 1]>::try_from(on).ok().map(|[name]| name)
 }
 
+/// The one edge, by its name today, that the picks of the fillet `slot` are together, where its
+/// radius varies along it and solidcore had it in pieces at a wall's seam (the exception of decision
+/// 151). The release laid the law once along the pieces, joined as one tangent chain, from the end
+/// nearest its start. Along the whole edge it is laid the same where:
+/// - the chain switch is on (off, the release laid the law along each piece by itself);
+/// - each pick is a seam's piece of the same edge ([`whole_now`]), and they are every piece the
+///   release had of it, only one of its two walls being in pieces;
+/// - that edge has two ends, the law's start is at one of them, and no other edge continues it, so
+///   the run is that edge and its direction is told.
+///
+/// `None` for everything else, which asks for its edges again: a piece missing, a start between the
+/// ends, a closed rim, several edges under one law.
+fn whole_law(slot: &Value, states: &States<'_>, seams: &Seams<'_>, gone_since: &dyn Fn(u64) -> bool) -> Option<String> {
+    let text = |key: &str| slot.pointer(key).and_then(Value::as_str);
+    let list = |key: &str| slot.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let law = text("/type") == Some("fillet") && matches!(text("/style/type"), Some("variable" | "spline"));
+    if !law || slot.get("tangent_chain").and_then(Value::as_bool) == Some(false) || !list("faces").is_empty() {
+        return None;
+    }
+    let start = slot.pointer("/style/start").and_then(point)?;
+    let names = list("edge_names").iter().map(Value::as_str).collect::<Option<Vec<_>>>()?;
+    let picks = list("edges").iter().map(point).collect::<Option<Vec<_>>>()?;
+    if names.len() != picks.len() {
+        return None;
+    }
+    let owner = |b: &ModelBody| text("/body").is_none_or(|o| b.name == o);
+    let mut whole: BTreeSet<String> = BTreeSet::new();
+    let (mut pieces, mut faces) = (BTreeSet::new(), BTreeSet::new());
+    for (&name, &at) in names.iter().zip(&picks) {
+        let r = Follow { owner: &owner, name, at: Some(at), frame: &|_, p| Some(p), own_rules: false, seams: Some(seams), gone_since };
+        whole.insert(whole_now(states, &r)?);
+        let read = EdgeName::parse(name).ok().filter(|read| read.tie.is_none())?;
+        faces.extend(read.faces.iter().map(ToString::to_string));
+        pieces.insert(name);
+    }
+    let [whole] = <[String; 1]>::try_from(whole.into_iter().collect::<Vec<_>>()).ok()?;
+    let mut edges = states.own.bodies.iter().filter(|b| owner(b) && !b.body.is_mesh()).flat_map(|b| {
+        let named = edge_names(b);
+        (0..named.len()).filter(|i| named.get(*i) == Some(&whole)).map(|i| (b, i)).collect::<Vec<_>>()
+    });
+    let (Some((b, edge)), None) = (edges.next(), edges.next()) else { return None };
+    // One wall whole and the other in as many pieces as were picked: the pieces are the whole edge.
+    let read = EdgeName::parse(names.first()?).ok()?;
+    let had = seams.saved.pieces_of(seams.blend, seams.before, &b.name, &read.faces);
+    let one_wall = read.faces.iter().any(|f| had.iter().filter(|h| strip_piece(h) == strip_piece(&f.to_string())).count() == 1);
+    if !one_wall || had.len() != pieces.len() + 1 || had.iter().map(ToString::to_string).collect::<BTreeSet<_>>() != faces {
+        return None;
+    }
+    let at_start = |v: u32| b.body.vertex_point(v as usize).map(|p| p.dist(start) <= pick_reach(b));
+    let [v, w] = b.body.topology().edge_vertices(edge)?;
+    let one_end = v != w && at_start(v)? != at_start(w)?;
+    let alone = solidcraft_kernel::tangent_chain_edges(&b.body, picks.get(..1)?).ok()? == [edge];
+    (one_end && alone).then_some(whole)
+}
+
 /// Whether a face of the pick `r`, whose name reads as `read`, may be a piece that a feature cut
 /// and that is whole only because the feature no longer does: a piece told by a face that another
 /// feature made; one in pieces in another state of the design (a feature suppressed since, the
@@ -1156,6 +1213,12 @@ fn rewrite(
             (Some(saved), (Some(blend), Some(before))) => Some(Seams { saved, blend: blend.id, before: before.id, found: RefCell::default() }),
             _ => None,
         };
+        // What a design holds is numbered in the order it is made, and a number is not used again.
+        let gone_since = |maker: u64| {
+            let last = doc.features.get(index).map_or(doc.next_id, |f| f.id);
+            let held: BTreeSet<u64> = doc.item_ids().filter(|id| *id > maker && *id < last).collect();
+            last.saturating_sub(maker) > 1 + held.len() as u64
+        };
         // The names with a number first: a pick of the wall's own name is a seam's piece beside one.
         let beside = std::cell::Cell::new(false);
         let mut one = |what: &str, s: Saved<'_>| {
@@ -1189,12 +1252,6 @@ fn rewrite(
                     Some(m) => crate::mat_inverse(m).map(|m| crate::apply_point(&m, p)),
                     None => Some(p),
                 }
-            };
-            // What a design holds is numbered in the order it is made, and a number is not used again.
-            let gone_since = |maker: u64| {
-                let last = doc.features.get(index).map_or(doc.next_id, |f| f.id);
-                let held: BTreeSet<u64> = doc.item_ids().filter(|id| *id > maker && *id < last).collect();
-                last.saturating_sub(maker) > 1 + held.len() as u64
             };
             let pick = Follow { owner: &owner, name: &bare, at: s.at, frame: &frame, own_rules: s.own_rules, seams, gone_since: &gone_since };
             if !numbered {
@@ -1233,19 +1290,33 @@ fn rewrite(
         };
         if index < end {
             let (what, points) = own.doc.features.get(index).map(|f| (f.name.clone(), f.kind.face_points())).unwrap_or_default();
-            let mut turned = false;
+            let (mut turned, mut whole) = (false, None);
             design.edit(index, |slot| {
                 let held = kept_walls(slot);
+                // One law along all the pieces of an edge is that edge's, picked once.
+                whole = seams.as_ref().and_then(|s| whole_law(slot, &states, s, &gone_since));
+                if let (Some(_), Value::Object(o)) = (&whole, &mut *slot) {
+                    o.remove("edge_names");
+                    for key in ["edges", "edge_refs"] {
+                        if let Some(Value::Array(picks)) = o.get_mut(key) {
+                            picks.truncate(1);
+                        }
+                    }
+                }
                 visit_feature(slot, &points, &mut |s| one(&what, s));
                 if seams.as_ref().is_some_and(|s| !s.found.borrow().is_empty()) {
                     beside.set(true);
                     visit_feature(slot, &points, &mut |s| one(&what, s));
+                }
+                if let (Some(whole), Value::Object(o)) = (&whole, &mut *slot) {
+                    o.insert("edge_names".into(), vec![whole.clone()].into());
                 }
                 turned = kept_walls(slot) > held;
             })?;
             if turned {
                 warnings.push(older_reader(&what));
             }
+            changed |= whole.is_some();
             if changed && let Some(Ok(feature)) = design.features.get(index).map(|part| crate::format::typed_feature(part)) {
                 if let Some(place) = lifted.borrow_mut().as_mut().and_then(|l| l.doc.features.get_mut(index)) {
                     *place = crate::Feature { suppressed: false, ..feature.clone() };

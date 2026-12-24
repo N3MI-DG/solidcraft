@@ -715,9 +715,11 @@ impl DocError {
 /// patches' names and a `)` (`format/v99/patch-3d-loop-arc-names.rs`).
 pub(crate) const LOST_CHAIN: &str = "lost-tangent-chain(";
 
-/// What a feature that lost a reference says ([`DocError::Reselect`]).
+/// What a feature that lost a reference says ([`DocError::Reselect`]): the name without the marks
+/// that the file keeps on it ([`naming::Marked`]).
 fn reselect_message(feature: &str, reference: &str) -> String {
     let feature = if feature.is_empty() { "this feature" } else { feature };
+    let reference = naming::plain_name(reference);
     if let Some(patches) = reference.split_once(LOST_CHAIN).and_then(|(_, rest)| rest.strip_suffix(')')) {
         return format!(
             "{feature}: it was saved with a side of `{patches}` and with other edges it followed round their outlines, and can't keep both; edit it and select the rest of those outlines"
@@ -741,6 +743,7 @@ pub fn reselect_parts(text: &str) -> Option<(&str, &str)> {
 #[must_use]
 pub fn maker_failed_message(feature: &str, reference: &str, maker: &str) -> String {
     let feature = if feature.is_empty() { "this feature" } else { feature };
+    let reference = naming::plain_name(reference);
     format!(
         "{feature}: the reference `{reference}` is on a face `{maker}` makes, and `{maker}` failed; the pick is kept and is found again once `{maker}` builds"
     )

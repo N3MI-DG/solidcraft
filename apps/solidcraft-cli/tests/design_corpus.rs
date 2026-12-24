@@ -76,9 +76,10 @@ fn names_saved_before_exact_history_ask_for_their_faces_again() {
         let r = s.model.result(feature(name).id).unwrap_or_else(|| panic!("{name}"));
         r.error.as_deref().and_then(solidcraft_engine::doc::reselect_parts).map(|(f, reference)| (f.to_string(), reference.to_string()))
     };
-    assert_eq!(asked("Round"), Some(("Round".into(), "?F2:side:l2|F2:top#2".into())));
-    assert_eq!(asked("Bevel"), Some(("Bevel".into(), "?F2:side:l4|F2:top#1".into())));
-    assert_eq!(asked("Raise"), Some(("Raise".into(), "?F2:top#1".into())));
+    // Test change (scx PF5388): the message says the name without its marks (`?`), which only the file keeps.
+    assert_eq!(asked("Round"), Some(("Round".into(), "F2:side:l2|F2:top#2".into())));
+    assert_eq!(asked("Bevel"), Some(("Bevel".into(), "F2:side:l4|F2:top#1".into())));
+    assert_eq!(asked("Raise"), Some(("Raise".into(), "F2:top#1".into())));
     for r in s.model.results.iter().filter(|r| !["Round", "Bevel", "Raise"].contains(&r.name.as_str())) {
         assert!(r.error.is_none(), "{}: {:?}", r.name, r.error);
     }
@@ -97,7 +98,10 @@ fn body_names_saved_before_exact_history_open_marked_and_evaluate() {
     assert!(s.doc.features.iter().all(|f| f.shell_piece_order), "every saved feature keeps the shell order");
     for r in &s.model.results {
         let asked = r.error.as_deref().and_then(solidcraft_engine::doc::reselect_parts);
-        assert!(r.error.is_none() || asked.is_some_and(|(_, reference)| reference.starts_with('?')), "{}: {:?}", r.name, r.error);
+        // Test change (scx PF5388): the message says the name without its marks (`?`), which only the file keeps: the name
+        // it says is one that the feature holds marked.
+        let marked = |name: &str| s.doc.feature(r.id).is_some_and(|f| f.edge_names.contains(&format!("?{name}")));
+        assert!(r.error.is_none() || asked.is_some_and(|(_, reference)| marked(reference)), "{}: {:?}", r.name, r.error);
     }
     let state = s.model.state();
     for name in ["Body1", "Body1 (1)"] {

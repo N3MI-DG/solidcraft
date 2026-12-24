@@ -8,6 +8,8 @@
 # `cargo xtask port-tests --since <old-main> <new-main>` (plans/scx-port/tools/repin-catchup.md).
 # Seeded 2026-12-19 from the `Test change` comments on round 35's branch (r1093).
 apps/solidcraft-cli/src/lib.rs::a_step_file_is_measured_while_its_import_check_runs D11 scx's STEP writer states each part's volume, area and centroid (geometric validation properties), and the...
+apps/solidcraft-cli/tests/design_corpus.rs::body_names_saved_before_exact_history_open_marked_and_evaluate PF5388 the message says the name without the marks (`?`), which only the file keeps
+apps/solidcraft-cli/tests/design_corpus.rs::names_saved_before_exact_history_ask_for_their_faces_again PF5388 the message says the name without the marks (`?`), which only the file keeps
 apps/solidcraft-cli/tests/export_snapshot.rs::export_snapshot_writes_the_design_at_the_values_given D69 the record was scx's text record
 apps/solidcraft-cli/tests/run_results.rs::a_profile_names_the_feature_and_step_part_of_each_span D11 solidcore's import read each solid (step.read_solid) and checked its mesh (step.mesh_check) as stages of...
 apps/solidcraft-cli/tests/run_strict.rs::fail_on_import_warnings_stops_on_a_part_the_import_check_fails D11 on solidcore the reader was silent and SMLib's check failed the block, so the gate stopped on "needs...
@@ -15,6 +17,7 @@ apps/solidcraft-cli/tests/run_strict.rs::grazing_cut_names_the_original_selectab
 apps/solidcraft-cli/tests/run_strict.rs::step_inputs D88 the warning names the part that holds the refused solid, boxes, the product the export wrote both boxes under
 crates/cadmpeg/src/tests.rs::a_creo_assembly_places_its_parts_from_their_files unknown the port's import holds a body in scx's form, not as a record
 crates/cadmpeg/src/tests.rs::a_part_two_creo_subassemblies_share_is_one_part unknown the port's import holds a body in scx's form, not as a record
+crates/doc/src/config_shell_tests.rs::saved_former_strip_projection_asks_for_its_face_again_without_expanding_healthy_material PF5388 the message says the name without the marks (`?`), which only the file keeps
 crates/doc/src/display_quality.rs::each_level_has_its_own_plan_and_the_reference_mesh_stays D42 this compared with the proved plan at the reference tolerance
 crates/doc/src/drawing/centre_circle_tests.rs::the_kernel_off_line_key_and_circle_match_the_old_formulas PF5388 scx reads a point on the line as exactly 0, the old formula as its own rounding (-3.6e-15)
 crates/doc/src/end_plate_mating_tests.rs::a_real_miss_of_the_mating_wall_is_no_wall unknown main's test also held the body in a loopback kernel made from its solidcore record
@@ -54,6 +57,7 @@ crates/doc/src/project.rs::curved_body_and_face_silhouette_projections_are_deter
 crates/doc/src/project.rs::included_closed_circular_edge_preserves_vertex_start_for_construction_point unknown main turned the rim circle's frame in the body's record; the same cylinder is read from STEP text here
 crates/doc/src/tests.rs::a_knife_chamfer_saved_before_rebuilds_by_the_ball D90+D99+PF5783 main rebuilds the saved-before chamfer by the ball (the chord between the contacts of the ball of radius d)
 crates/doc/src/tests.rs::a_result_shown_before_its_check_refuses_it_is_not_kept D11 the join was on an imported block that failed solidcore's check (an edge 2 µm off its face, the file...
+crates/doc/src/tests.rs::a_sketch_on_a_face_saved_by_a_guessed_name_stays_on_the_same_plane PF5388 the message says the name without the marks (`?`), which only the file keeps
 crates/doc/src/tests.rs::block_with_a_refused_join PF4969 the block is STEP_BLOCK_WITH_A_SLIT (the block [0, 10]^3, its top cut by a slit from (0, 0, 10) to (3, 3,...
 crates/engine/src/cmd/browser.rs::a_command_that_reads_the_model_reads_it_checked_in_a_window D11 on solidcore the block failed the check, so the join was refused once its check ended
 crates/engine/src/cmd/browser.rs::a_step_insert_names_a_part_the_check_fails_in_its_reply D11 on solidcore the check failed the block and the reply named it once as needing repair
@@ -130,6 +134,7 @@ crates/engine/src/tests.rs::a_pattern_of_a_reduced_fillet_rounds_each_copy_alike
 crates/engine/src/tests.rs::a_round_whose_contact_line_misses_the_seam_it_joins_across_builds_to_the_opening D39 at 6 the pin refuses the round as too large, naming about 3.72, the largest ball that touches the...
 crates/engine/src/tests.rs::a_round_whose_edge_a_larger_round_removes_mitres_into_it D18+PF2689 this asserted solidcore's outcome, the upright dropped with the warning "the edge at (0, 0, 10) was...
 crates/engine/src/tests.rs::a_size_past_the_kernels_limit_is_refused_naming_the_limit unknown main builds a bore of radius 0.0000005 mm along a spline; scx refuses it on purpose, below its resolution of...
+crates/engine/src/tests.rs::a_sketch_on_a_face_stays_on_that_face PF5388 the message says the name without the marks (`?`), which only the file keeps
 crates/engine/src/tests.rs::a_variable_round_peaking_halfway_round_a_cone_rim_builds_at_every_height D3+PF2614+PF2670 5 faces became 6: the corner ball's sphere patch at the law minimum is a face
 crates/engine/src/tests.rs::every_pattern_tooth_touching_a_ring_at_points_extrudes_beside_it unknown back to the pin's four-sided prism
 crates/engine/src/tests.rs::fillet_fit_reduce_keeps_the_radius_where_it_fits D39 the edges too large were a 14 x 6 x 10 post's four uprights at 3.5, reduced to 3
@@ -161,6 +166,7 @@ crates/engine/src/thumbnail.rs::a_picture_meshes_its_bodies_at_once_and_draws_wh
 crates/engine/tests/chamfer_no_size_builds.rs::a_chamfer_no_size_of_which_builds_says_why_not_too_large PF4427 the pin built no size of this chamfer, so it said why instead of "too large"
 crates/engine/tests/shell_regressions.rs::a_closed_shell_of_a_cone_with_a_variable_rim_round_is_never_the_solid_unchanged PF4819 the pin's test wants the shell refused for its cavity and the solid kept
 crates/engine/tests/unit/boolean_regression_tests.rs::a_whole_turn_revolve_cut_from_a_whole_turn_revolve_body_builds unknown was the pin's 8854.30886576782 within 1e-6
+crates/engine/tests/unit/cmd/config_certificate_tests.rs::legacy_v9_annulus_outer_side_emboss_asks_for_its_face_again PF5388 the message says the name without the marks (`?`), which only the file keeps
 crates/engine/tests/unit/cmd/control_net_tests.rs::an_isocurve_pick_on_a_curved_face_names_its_own_body_not_a_nearer_mesh D58 picks are exact, so a nearer display mesh cannot be staged; a copy a hair off the point, the pick names the lens
 crates/engine/tests/unit/cmd/loft_rails_tests.rs::a_loft_along_three_rails_saved_by_0_69_0_keeps_its_shape_until_it_is_edited D115 scx has the rule that follows the rails only, so the saved body is kept in front of the loft and the edited...
 crates/engine/tests/unit/cmd/sketch_flip_tests.rs::a_flipped_sketch_extrudes_the_other_way_and_offsets_along_the_planes_own_normal D10 a save here stamps the design with scx's route (owner ruling 2026-12-09

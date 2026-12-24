@@ -6126,8 +6126,10 @@ fn a_fillet_saved_on_a_piece_of_a_tapered_side_that_is_whole_now_asks_for_its_ed
     let fillet = s.doc.find_feature("Fillet2").unwrap().id;
     let error = s.model.result(fillet).unwrap().error.clone().unwrap();
     // Test change (scx PF5388): opening the design marks the name (`??`), so that it cannot come to
-    // mean another edge later, and says so.
-    assert_eq!(solidcraft_doc::reselect_parts(&error), Some(("Fillet2", "??F4:side:c1#1|F4:top#[F4:side:c1]")), "{error}");
+    // mean another edge later, and says so. The mark is the file's: no message shows it.
+    assert_eq!(solidcraft_doc::reselect_parts(&error), Some(("Fillet2", "F4:side:c1#1|F4:top#[F4:side:c1]")), "{error}");
+    assert_eq!(s.doc.feature(fillet).unwrap().edge_names, ["??F4:side:c1#1|F4:top#[F4:side:c1]"]);
+    assert!(s.doc.load_warnings.iter().all(|w| !w.contains('?')), "{:?}", s.doc.load_warnings);
     assert!(s.doc.load_warnings.iter().any(|w| w.starts_with("Fillet2: ") && w.contains("pick it again")), "{:?}", s.doc.load_warnings);
     // In closed form: the 80 × 40 × 20 block, the 20 × 20 boss 10 high tapered 5° in (a frustum,
     // top 20 − 20 tan 5° square: 3660.251034), the Ø16 boss tapered alike (a cone frustum, top
@@ -6137,6 +6139,16 @@ fn a_fillet_saved_on_a_piece_of_a_tapered_side_that_is_whole_now_asks_for_its_ed
     // the failed fillet's.
     assert!((volume - 69456.878467).abs() < 1e-3, "{volume}");
     assert_eq!(s.world_state().unwrap().bodies.len(), 1);
+    // Picked again as the message asks, at the same point, the edge is found: the R0.5 round comes
+    // back and takes its 1.928463 off, and the name saved is an exact one.
+    let pick = json!([[62.125_113_364_740_76, 20, 30]]);
+    run(&mut s, "timeline.edit", json!({"feature": "Fillet2", "set": {"edges": pick}}));
+    let r = s.model.result(fillet).unwrap();
+    assert!(r.error.is_none(), "{:?}", r.error);
+    let names = &s.doc.feature(fillet).unwrap().edge_names;
+    assert!(names.len() == 1 && solidcraft_doc::naming::legacy_name(&names[0]).is_none(), "{names:?}");
+    let rounded = run(&mut s, "inspect.measure", json!({}))["total"]["volume_mm3"].as_f64().unwrap();
+    assert!((volume - rounded - 1.928463).abs() < 1e-3, "{volume} - {rounded}");
 }
 
 /// #1360: a ring drawn round a hole, its inner circle on the hole's wall, cut into a chamfered

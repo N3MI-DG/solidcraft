@@ -1394,7 +1394,29 @@ fn a_sketch_on_a_face_saved_by_a_guessed_name_stays_on_the_same_plane() {
     // A name saved before format 14 is never found by its point.
     let legacy = format!("{}{guessed}", naming::LEGACY_MARK);
     let (result, _) = sketch_on(20.0, Vec3::new(10.0, 10.0, 20.0), &legacy);
-    assert!(lost(&result, &legacy), "{result:?}");
+    // Test change (scx PF5388): the message says the name without its marks (`?`), which only the file keeps.
+    assert!(lost(&result, guessed), "{result:?}");
+}
+
+/// A name keeps its marks (`?`) in the file only: no message shows them, however many, and what
+/// reads a message back gets the bare name. A joint's and a lookup's words are no different.
+#[test]
+fn no_message_shows_the_marks_of_a_name() {
+    for marks in ["", "?", "??", "???", "?????"] {
+        let name = format!("{marks}F1:side#1|F1:top");
+        let said = DocError::reselect(name.as_str()).in_feature("Fillet1").to_string();
+        assert_eq!(reselect_parts(&said), Some(("Fillet1", "F1:side#1|F1:top")), "{said}");
+        let said = maker_failed_message("Fillet1", &name, "Boss");
+        assert_eq!(maker_failed_parts(&said), Some(("Fillet1", "F1:side#1|F1:top", "Boss")), "{said}");
+        let (doc, _) = plate_doc();
+        let mut m = Model::new();
+        m.evaluate(&doc);
+        let body = m.state().bodies[0].clone();
+        let edge = naming::locate_edge(&body, &format!("{marks}F9:side#1|F9:top"), Vec3::ZERO).unwrap_err();
+        assert!(edge.contains("`F9:side#1|F9:top`") && !edge.contains('?'), "{edge}");
+        let vertex = naming::locate_vertex(&body, &format!("{marks}F9:side#1|F9:top"), Vec3::ZERO).unwrap_err();
+        assert!(vertex.contains("`F9:side#1|F9:top`") && !vertex.contains('?'), "{vertex}");
+    }
 }
 
 /// Rolling the marker back must not discard unchanged results just because the bounded cache
