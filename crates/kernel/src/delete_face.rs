@@ -59,9 +59,41 @@ fn surface_kind(body: &Body, f: usize) -> &'static str {
     }
 }
 
+/// The radius a face rounds with: a cylinder's, a ball's, or a torus's tube.
+fn round_radius(body: &Body, f: usize) -> Option<f64> {
+    use crate::offset::Surf;
+    match crate::offset::surf_of(body, f)? {
+        Surf::Cylinder { r, .. } | Surf::Sphere { r, .. } | Surf::Torus { r, .. } => Some(r),
+        _ => None,
+    }
+}
+
+fn is_plane(body: &Body, f: usize) -> bool {
+    matches!(crate::offset::surf_of(body, f), Some(crate::offset::Surf::Plane { .. }))
+}
+
+/// A curved face left out of a picked chain that carries it on: it meets a picked face tangentially
+/// along their edge, and is no wider a round than the picked ones (a curved wall a round is
+/// tangent to is not one of them). As `(f, by)`, the lowest first.
+fn next_in_chain(body: &Body, del: &BTreeSet<usize>) -> Option<(usize, usize)> {
+    // A free-form round has no radius to compare by, so the picked ones that have one decide.
+    let picked: Vec<f64> = del.iter().filter_map(|&d| round_radius(body, d)).collect();
+    let alike = |f: usize| round_radius(body, f).is_none_or(|a| picked.is_empty() || picked.iter().any(|b| (a - b).abs() <= 1e-6 * a.max(1.0)));
+    let topology = body.topology();
+    let mut found: BTreeSet<(usize, usize, usize)> = BTreeSet::new();
+    for &d in del {
+        for (e, _) in topology.face_edge_loops(d).unwrap_or_default().into_iter().flatten() {
+            let e = e as usize;
+            found.extend(topology.edge_faces(e).into_iter().filter(|&f| !del.contains(&f) && !is_plane(body, f) && alike(f)).map(|f| (f, d, e)));
+        }
+    }
+    found.into_iter().find(|&(_, _, e)| crate::blend::smooth_joins(body, &[e]).is_ok_and(|s| s.first() == Some(&true))).map(|(f, d, _)| (f, d))
+}
+
 /// A gap the neighbours do not close (`why`, scx's refusal) explained by the lowest curved
 /// neighbour `f` of a picked face `by`: a planar pick needs planar neighbours to heal; a curved
-/// pick is most likely part of a tangent chain of rounds. `None` when every neighbour is planar.
+/// pick is most likely part of a tangent chain of rounds. Of a chain already picked, the round that
+/// carries it on is named, and no other (main #31702). `None` when every neighbour is planar.
 fn curved_refusal(body: &Body, faces: &[usize], why: &str) -> Option<KernelError> {
     let del: BTreeSet<usize> = faces.iter().copied().collect();
     let topology = body.topology();
@@ -77,9 +109,21 @@ fn curved_refusal(body: &Body, faces: &[usize], why: &str) -> Option<KernelError
             }
         }
     }
-    let (f, by) = found.into_iter().next()?;
-    let reason = if matches!(crate::offset::surf_of(body, by), Some(crate::offset::Surf::Plane { .. })) {
+    let first = found.into_iter().next()?;
+    // Two or more faces, none planar: a chain of rounds.
+    let chain = del.len() >= 2 && !del.iter().any(|&d| is_plane(body, d));
+    let next = chain.then(|| next_in_chain(body, &del)).flatten();
+    let (f, by) = next.unwrap_or(first);
+    let reason = if is_plane(body, by) {
         "healing this selection requires planar neighbours to close the gap. If a feature created the selected face, edit that feature in the timeline".to_owned()
+    } else if next.is_some() {
+        format!(
+            "face {f} may be a round or chamfer of this chain too: include it, or take off the feature that made the selected faces in the timeline"
+        )
+    } else if chain {
+        // Several curved faces are already picked: asking for "all the round faces" would be a
+        // guess (they may be all there are), so say what is known: nothing could be removed.
+        "no round or chamfer could be taken off with this selection; take off the feature that made the selected faces in the timeline".to_owned()
     } else {
         format!(
             "to remove a tangent chain of rounds, select all the round faces. Include face {f} if it should go too, or take off the feature that made it in the timeline"
@@ -1324,6 +1368,56 @@ mod tests {
         let wall = cylinder_faces(&chamfered);
         assert_eq!(wall.len(), 1, "{wall:?}");
         heals_to(&chamfered, &wall, 6000.0 - frustum(5.0, 6.0, 11.0));
+    }
+
+    /// Both chamfers of a tube picked (every blend face there is): the refusal does not ask for
+    /// "all the round faces" (#31702).
+    #[test]
+    fn deleting_every_chamfer_of_a_tube_does_not_ask_for_more_round_faces() {
+        let tube = turned(&[(14.0, 0.0), (20.0, 0.0), (20.0, 60.0), (14.0, 60.0)]);
+        let chamfered = chamfer(&tube, &[Vec3::new(14.0, 0.0, 60.0), Vec3::new(20.0, 0.0, 60.0)], 2.0).unwrap();
+        let cones = cone_faces(&chamfered, false);
+        assert_eq!(cones.len(), 2, "{cones:?}");
+        let e = delete_faces(&chamfered, &cones).unwrap_err().to_string();
+        assert!(!e.contains("select all the round faces"), "{e}");
+        assert!(e.contains("no round or chamfer could be taken off"), "{e}");
+        // The issue's second row: both chamfers and the bore wall (radius 14). Neither wall is a
+        // round, so no face is offered as one worth adding.
+        let bore = (0..chamfered.face_count())
+            .find(|&i| matches!(crate::offset::surf_of(&chamfered, i), Some(crate::offset::Surf::Cylinder { r, .. }) if (r - 14.0).abs() < 1e-6))
+            .expect("the bore wall");
+        let picked: Vec<usize> = cones.iter().copied().chain([bore]).collect();
+        let e = delete_faces(&chamfered, &picked).unwrap_err().to_string();
+        assert!(e.contains("no round or chamfer could be taken off"), "{e}");
+        assert!(!e.contains("worth adding") && !e.contains("select all the round faces"), "{e}");
+        assert!(!e.contains("is only") && !e.contains("Include face"), "no face is offered as a round: {e}");
+    }
+
+    /// Two of the three tangent rounds round a corner picked: the refusal names the third.
+    #[test]
+    fn deleting_two_of_three_tangent_rounds_names_the_third() {
+        let plate = box_solid(Vec3::ZERO, Vec3::new(40.0, 30.0, 10.0)).unwrap();
+        let cornered = fillet(&plate, &[Vec3::new(40.0, 0.0, 5.0)], 8.0).unwrap();
+        let top = [Vec3::new(20.0, 0.0, 10.0), Vec3::new(37.657, 2.343, 10.0), Vec3::new(40.0, 20.0, 10.0)];
+        let rounded = fillet(&cornered, &top, 2.0).unwrap();
+        // The corner's round is a free-form face (no `Surf`), the two straight ones cylinders.
+        let rounds: Vec<usize> = (0..rounded.face_count())
+            .filter(|&i| crate::offset::surf_of(&rounded, i).is_none() || super::round_radius(&rounded, i).is_some_and(|r| (r - 2.0).abs() < 1e-6))
+            .collect();
+        assert_eq!(rounds.len(), 3, "{rounds:?}");
+        for left_out in &rounds {
+            let picked: Vec<usize> = rounds.iter().copied().filter(|f| f != left_out).collect();
+            let result = delete_faces(&rounded, &picked);
+            // Only the corner round in the middle of the chain holds the others: with a straight
+            // end left out, the other two come off and the gap closes.
+            if crate::offset::surf_of(&rounded, *left_out).is_some() {
+                let body = result.unwrap();
+                sound(&body);
+                continue;
+            }
+            let e = result.unwrap_err().to_string();
+            assert!(e.contains(&format!("face {left_out} may be a round or chamfer of this chain too")), "{picked:?}: {e}");
+        }
     }
 
     /// The body of the profile `(r, z)` turned about the z axis.

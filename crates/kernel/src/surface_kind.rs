@@ -1432,6 +1432,9 @@ pub fn walls_draft_to(b: &Body, face: usize) -> Option<Option<f64>> {
 pub struct RoundFeature {
     /// Its faces (the body's face indices), ascending.
     pub faces: Vec<usize>,
+    /// Its rims (the body's edge indices), ascending: the circles at its two levels, as many
+    /// pieces as they are split into. A seam and an edge between two of its walls are not rims.
+    pub rims: Vec<usize>,
     /// The axis point at its lower level along `axis`.
     pub origin: Vec3,
     /// The unit axis.
@@ -1458,13 +1461,22 @@ pub fn like_features(b: &Body) -> Result<Vec<Vec<RoundFeature>>> {
     }
     let (mut budget, stop) = crate::body::work();
     let groups = scx_bodyq::like_features(b.scx()?, &mut budget, &stop).map_err(|e| crate::body::bodyq_error("like features", e))?;
+    let topology = b.topology();
     let feature = |f: scx_bodyq::RoundFeature| {
         let index = |id: &_| b.face_index(*id).ok_or_else(|| KernelError::Internal(format!("like features: no index for face {id:?}")));
         // The body's face order need not be the order of scx's ids.
         let mut faces = f.faces.iter().map(index).collect::<Result<Vec<usize>>>()?;
         faces.sort_unstable();
+        // The edges its walls use once: a seam is used twice by one wall, and an edge between two
+        // of its walls once by each.
+        let mut uses: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+        for (e, _) in faces.iter().filter_map(|&f| topology.face_edge_loops(f)).flatten().flatten() {
+            *uses.entry(e as usize).or_default() += 1;
+        }
+        let rims = uses.into_iter().filter(|&(_, n)| n == 1).map(|(e, _)| e).collect();
         Ok(RoundFeature {
             faces,
+            rims,
             origin: Vec3::new(f.origin.x, f.origin.y, f.origin.z),
             axis: Vec3::new(f.axis.x, f.axis.y, f.axis.z),
             radius: f.radius,

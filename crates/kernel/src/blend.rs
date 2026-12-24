@@ -2148,6 +2148,12 @@ fn smooth_join(rec: &Faces, e: usize) -> Result<bool> {
     Ok(join(rec, e)? != Join::Crease)
 }
 
+/// Whether the faces at each of `edges` meet tangentially all along it ([`smooth_join`]).
+pub(crate) fn smooth_joins(body: &Body, edges: &[usize]) -> Result<Vec<bool>> {
+    let rec = Faces::of(body)?;
+    edges.iter().map(|&e| smooth_join(&rec, e)).collect()
+}
+
 /// How edge `e`'s faces meet, as [`smooth_join`] decides it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Join {
