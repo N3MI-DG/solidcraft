@@ -517,14 +517,16 @@ pub(crate) fn curve_closest(
 ) -> Result<BodyDistance> {
     let stop = crate::scx::call_stop();
     let mut budget = Budget::new(WORK);
-    let gap = match scx_bodyq::curve_contact(curve, over, body, faces, edges, aim(size), &mut budget, &stop) {
-        Ok(g) | Err(scx_bodyq::ContactError::Short { reached: g, .. }) => g,
+    let (gap, exact) = match scx_bodyq::curve_contact(curve, over, body, faces, edges, aim(size), &mut budget, &stop) {
+        Ok(g) => (g, true),
+        // Cut short: the points it reached, not certified to the aim.
+        Err(scx_bodyq::ContactError::Short { reached, .. }) => (reached, false),
         Err(scx_bodyq::ContactError::Query(e)) => return Err(failed(&e)),
     };
     let w = gap.witness.ok_or_else(|| KernelError::Failed("measure: the kernel found no closest points".into()))?;
     let (from, to) = polished(curve, over, body, &w).unwrap_or((w.on_curve, w.on_body.point));
     let (from, to) = (v3(from), v3(to));
-    Ok(BodyDistance { distance: from.dist(to), from, to, exact: true })
+    Ok(BodyDistance { distance: from.dist(to), from, to, exact })
 }
 
 /// Most Newton steps of [`polished`].
