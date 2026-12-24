@@ -1245,3 +1245,29 @@ Each entry says:
 - **Decided:** scx, 2026-12-23 (PF7379).
 - **Tests:** scx's own; none here yet.
 - **Status:** needs scx bc3081b288.
+
+### 147. A tangent extension runs off flat, and one that would run back through its own face is refused (scx PF6014, PF7303)
+- **Before (the port):** Tangent was scx's mirrored continuation, which curls back the way the surface came. An extension through its own face was built without a word.
+- **Now, as in main (#31971, #34464):** Tangent goes on straight along the surface's tangent (scx's `Continuation::Ruled`). Where the surface bends across a trimmed edge, the flat strip is built from the edge (the law extension at 0 degrees). Where such strips can't be built, the extension follows the surface and says that it bends.
+- **Refused:** an extension by a distance that would run back through the face it extends. One that is cut back to a plane, a face or a body is not asked this, since what runs back may be cut off. Where scx can't settle it, the extension is built and the feature says to look it over.
+- **Every design, no old mode:** a design saved with the curled extension is shown as saved. The rebuild runs off flat, so the saved body is kept and named, and Undo shows the new one. This is main's rule, and main's tests expect it.
+- **A sheet of several faces that doesn't grow evenly past an edge (PF7487):** the distance is met at the middle of the edge, and the feature says so in plain words. scx refuses to meet it all along (`UnevenInSheet`).
+- **Decided:** main's behaviour, 2026-12-24.
+- **Tests:** engine `a_tangent_extension_saved_curled_by_0_67_1_rebuilds_flat_when_opened`, `a_hooked_extension_saved_by_0_68_0_is_refused_when_opened`, `a_tangent_extension_saved_by_0_58_rebuilds_flat_once`.
+- **Status:** needs scx 3d3daf602f.
+
+### 148. A round or chamfer that cuts through an edge nobody picked says where (scx PF6853)
+- **Before, and in main:** it was built without a word.
+- **Now:** it is built all the same. The feature names the two places where the edge stops and starts again, and keeps both as places for the view. An edge that only got shorter, or went whole, isn't named; nor is a closed rim left in one piece.
+- **Not known:** where scx ran out of work while looking, the feature says that, never that nothing was cut.
+- **Limits:** the places are in the body's own coordinates and in millimetres, as for the setback notices.
+- **Decided:** scx D109; the port coordinator, 2026-12-24.
+- **Tests:** kernel blend `a_blend_that_cuts_through_an_edge_nobody_picked_names_both_places`, `a_blend_not_read_for_cut_edges_says_so`.
+- **Status:** needs scx 3d3daf602f.
+
+### 149. A shell says when a face asked open stays closed (scx PF7356)
+- **Before (the port):** the face stayed closed and nothing was said, unless the whole hollow was gone.
+- **Now:** the feature names the face and says that the other walls close the hollow before it gets there, or that the reason could not be told. A round asked open between walls so thick that they meet before it is open all the way across, and that is said too.
+- **Decided:** by the port, 2026-12-24, on the rule that no pick is dropped without a word (decision 29).
+- **Tests:** kernel `a_shell_whose_opening_is_walled_off_says_so`.
+- **Status:** needs scx 3d3daf602f.

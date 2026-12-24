@@ -250,7 +250,9 @@ pub(crate) fn shell(b: &Body, open: &[Vec3], thickness: f64) -> Result<Body> {
     match first {
         Ok(done) => {
             let gone = cavity_gone(b, &done.report.warnings, thickness);
+            let openings = openings_said(b, &done.report.warnings);
             let out = result(b, done)?;
+            openings.into_iter().for_each(crate::validation::notice);
             // Said only for a shell that built.
             for n in gone {
                 crate::validation::feature_note_on(b, n);
@@ -292,6 +294,45 @@ pub(crate) fn keeps_cavity(warnings: &[scx_brep::op::Warning]) -> bool {
             WarningKind::CavityGone | WarningKind::PickNotHonoured { why: NotHonoured::ShellWallsMeet | NotHonoured::ShellCavityGone { .. } }
         )
     })
+}
+
+/// What a shell of `b` that built says of faces it opened otherwise than asked (scx PF7356): one
+/// that stays closed, since the other faces' walls close the cavity before it (`ShellSealed`) or
+/// for a reason scx can't tell (`ShellNotOpened`), and a round that went all the way across
+/// (`RoundOpenedAcross`). Each names its faces by their numbers in `b`.
+fn openings_said(b: &Body, warnings: &[scx_brep::op::Warning]) -> Vec<String> {
+    use scx_brep::Entity;
+    use scx_brep::op::{NotHonoured, WarningKind};
+    let named = |kind: WarningKind| -> Option<String> {
+        let mut any = false;
+        let mut faces = std::collections::BTreeSet::new();
+        for w in warnings.iter().filter(|w| w.kind == kind) {
+            any = true;
+            if let Entity::Face(f) = w.entity {
+                faces.extend(b.face_index(f).map(solidcraft_values::numbering::shown));
+            }
+        }
+        let list = faces.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+        any.then(|| match faces.len() {
+            0 => "a face".to_string(),
+            1 => format!("face {list}"),
+            _ => format!("faces {list}"),
+        })
+    };
+    let closed = |why| named(WarningKind::PickNotHonoured { why });
+    let mut said = Vec::new();
+    if let Some(f) = closed(NotHonoured::ShellSealed) {
+        said.push(format!("shell: {f}, asked open, stays closed: the walls of the other faces close the hollow before it gets there"));
+    }
+    if let Some(f) = closed(NotHonoured::ShellNotOpened) {
+        said.push(format!("shell: {f}, asked open, stays closed, and why could not be told: check the walls there"));
+    }
+    if let Some(f) = named(WarningKind::RoundOpenedAcross) {
+        said.push(format!(
+            "shell: the round asked open ({f}) is open all the way across: the walls beside it are so thick that they meet before they reach it"
+        ));
+    }
+    said
 }
 
 /// The notes of a shell of `wall` on `b` that left no cavity (the owner's 12-12 ruling,

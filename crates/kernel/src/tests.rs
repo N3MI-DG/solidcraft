@@ -1497,6 +1497,26 @@ fn a_shell_whose_walls_meet_keeps_the_place_of_the_face_it_names() {
     assert!(face.lines.iter().flatten().all(|p| on_top(*p)), "{:?}", face.lines);
 }
 
+/// Decision 149 (scx PF7356): a ball r 5 cut flat at z = 4.5 and shelled by 1, open at the flat.
+/// The hollow, the ball r 4, ends at z = 4 and never reaches the flat, so the wall seals it: the
+/// flat stays, the feature says so, and the body is the cut ball less a whole ball,
+/// 500 pi/3 - pi h² (15 - h)/3 (h = 1/2) - 256 pi/3.
+#[test]
+fn a_shell_whose_opening_is_walled_off_says_so() {
+    use std::f64::consts::PI;
+    let above = box_solid(Vec3::new(-6.0, -6.0, 4.5), Vec3::new(12.0, 12.0, 3.0)).unwrap();
+    let b = boolean(&sphere(Vec3::ZERO, 5.0).unwrap(), &above, BoolOp::Cut).unwrap().unwrap();
+    let (_, flat) = b.nearest_face(Vec3::new(0.0, 0.0, 4.5)).unwrap();
+    let _ = (take_feature_notices(), take_feature_notes());
+    let s = shell(&b, &[Vec3::new(0.0, 0.0, 4.5)], 1.0).unwrap_or_else(|e| panic!("{e}"));
+    let said = take_feature_notices();
+    let want = format!("shell: face {}, asked open, stays closed: the walls of the other faces close the hollow before it gets there", flat + 1);
+    assert_eq!(said, vec![want]);
+    let want = 500.0 * PI / 3.0 - PI * 0.25 * 14.5 / 3.0 - 256.0 * PI / 3.0;
+    let m = measure(&s).unwrap();
+    assert!(rel(m.volume, want) < 1e-6, "{} vs {want}", m.volume);
+}
+
 /// The contrast to the shell above: at 1.9 mm the long walls leave a gap of 4 - 2 * 1.9 = 0.2 mm,
 /// so a cavity 0.2 x (60 - 3.8) x (10 - 1.9) stays open at the top and nothing is said:
 /// 2400 - 0.2 * 56.2 * 8.1 = 2308.956 mm³.

@@ -759,3 +759,49 @@ fn a_corner_built_at_a_larger_round_keeps_both_edges_as_its_places() {
     assert!(on_line(&places[0], [(1, 0.0), (2, 20.0)]), "{:?}", places[0]);
     assert!(on_line(&places[1], [(0, 0.0), (2, 20.0)]), "{:?}", places[1]);
 }
+
+/// Decision 148 (scx PF6853): the top rim of a hole r 5, its axis 6 from the side x = 0 of a
+/// 50 x 50 x 10 block, chamfered or rounded by 2. Its foot on the top is the circle of radius 7
+/// about (6, 25), which leaves the block between y = 25 -+ sqrt(7² - 6²): the top's edge at x = 0
+/// stops there, and the feature says both places, in words and as data. At 0.9 (radius 5.9) the
+/// foot stays inside and nothing is said.
+#[test]
+fn a_blend_that_cuts_through_an_edge_nobody_picked_names_both_places() {
+    let block = box_solid(Vec3::ZERO, Vec3::new(50.0, 50.0, 10.0)).unwrap();
+    let hole = crate::cylinder(Vec3::new(6.0, 25.0, -1.0), Vec3::Z, 5.0, 12.0).unwrap();
+    let b = crate::boolean(&block, &hole, crate::BoolOp::Cut).unwrap().unwrap();
+    let rim = [Vec3::new(6.0, 30.0, 10.0)];
+    let made = |round: bool, size: f64| {
+        let _ = (crate::take_feature_notices(), crate::take_warning_places());
+        if round { fillet(&b, &rim, size, FilletTurn::Mitre) } else { chamfer(&b, &rim, size) }.unwrap();
+        (crate::take_feature_notices(), crate::take_warning_places())
+    };
+    let half = 13f64.sqrt();
+    for round in [false, true] {
+        assert_eq!(made(round, 0.9).0, Vec::<String>::new(), "round {round}");
+        let (said, places) = made(round, 2.0);
+        let [said] = said.as_slice() else { panic!("round {round}: {said:?}") };
+        let what = if round { "fillet" } else { "chamfer" };
+        assert!(said.starts_with(&format!("the {what} cut through an edge that was not picked")), "{said}");
+        assert!(said.contains(&format!("(0.000, {:.3}, 10.000)", 25.0 - half)), "{said}");
+        assert!(said.contains(&format!("(0.000, {:.3}, 10.000)", 25.0 + half)), "{said}");
+        let mut y: Vec<f64> = places.iter().filter_map(|p| p.point).map(|p| p[1]).collect();
+        y.sort_by(f64::total_cmp);
+        let [low, high] = y[..] else { panic!("round {round}: {places:?}") };
+        assert!((low - 25.0 + half).abs() < 1e-5 && (high - 25.0 - half).abs() < 1e-5, "round {round}: {y:?}");
+    }
+}
+
+/// A blend whose read for cut edges ran out of work says that it is not known, not that nothing
+/// was cut (scx's `BlendCutsUnread`).
+#[test]
+fn a_blend_not_read_for_cut_edges_says_so() {
+    use scx_brep::op::{Warning, WarningKind};
+    let b = cube();
+    let id = b.ids().expect("scx ids").edges[0];
+    let _ = crate::take_feature_notices();
+    let warning = Warning { entity: scx_brep::Entity::Edge(id), kind: WarningKind::BlendCutsUnread };
+    assert!(super::unhonoured(b.scx().unwrap(), &b, "fillet", &[warning]).is_empty());
+    let said = crate::take_feature_notices();
+    assert!(matches!(said.as_slice(), [s] if s.contains("the fillet is complete") && s.contains("no room left to look")), "{said:?}");
+}

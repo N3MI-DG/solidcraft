@@ -44,6 +44,10 @@ fn a_block_0_69_0_lost_to_its_hollow_is_back_when_the_step_runs_again() {
     let bore = std::f64::consts::PI * 0.91 * 0.91 * 50.0 - 0.627_014_321_55 * 11.39;
     let block = 60000.0 - 13.86 * 11.39 * 15.64 - bore - ball;
     assert!(rel(volume(&mut s), block) < 1e-9, "the block: {} not {block}", volume(&mut s));
-    let refused: Vec<_> = s.model.results.iter().filter_map(|r| r.error.as_deref()).collect();
-    assert!(matches!(refused[..], [e] if e.contains("not a manifold solid")), "{refused:?}");
+    // Test change (the port coordinator's ruling, 2026-12-24): main looks for solidcore's
+    // sentence, "not a manifold solid"; scx refuses the same step in its own. The refusal is still the only
+    // one, and the Transform Face step's.
+    let step = s.doc.features.iter().find(|f| matches!(f.kind, solidcraft_doc::FeatureKind::TransformFace { .. })).expect("the step").id;
+    let refused: Vec<_> = s.model.results.iter().filter_map(|r| Some((r.id, r.error.as_deref()?))).collect();
+    assert!(matches!(refused[..], [(id, e)] if id == step && e.contains("transform face: replace refused")), "{refused:?}");
 }

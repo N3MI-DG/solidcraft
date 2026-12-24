@@ -220,7 +220,8 @@ impl SampledCheck {
             | Owed::ExitSamples
             | Owed::ExitPastEnd
             | Owed::TraceAlongKnot
-            | Owed::RibOnSurfaces => Self::RoundPath,
+            | Owed::RibOnSurfaces
+            | Owed::WallColumnOrder => Self::RoundPath,
             Owed::OverflowNotLine
             | Owed::FarNetSpan
             | Owed::RailsCross
@@ -234,7 +235,8 @@ impl SampledCheck {
             | Owed::OffChainOverflowJudged
             | Owed::CreaseTrim
             | Owed::LawArcLength
-            | Owed::MovedRound => Self::RoundShape,
+            | Owed::MovedRound
+            | Owed::WallFoot => Self::RoundShape,
             Owed::FitSize | Owed::FitFoot | Owed::FitSheet | Owed::BandCutSections | Owed::BandSectionSolve | Owed::RoomCross | Owed::StallFit => {
                 Self::RoundSize
             }
@@ -316,7 +318,7 @@ impl SampledCheck {
             Owed::CoonsFold | Owed::GuidedFit | Owed::MatchedFill | Owed::HeightFieldRoute | Owed::IsoOrderJump | Owed::ChannelFill => {
                 Self::PatchShape
             }
-            Owed::ReachSampled | Owed::ExtensionSide | Owed::RuledFarCurve | Owed::RuledCorner => Self::Extension,
+            Owed::ReachSampled | Owed::ExtensionSide | Owed::RuledFarCurve | Owed::RuledCorner | Owed::RunsBack => Self::Extension,
             Owed::ProjectTrim | Owed::ProjectFit => Self::Projected,
             Owed::MorphFit | Owed::EditPairs | Owed::SectorSampled => Self::Reshaped,
             Owed::VolumeSign | Owed::NoVolumeArea | Owed::PointClass | Owed::SampledRoots | Owed::SolidFacesOut => Self::Inside,

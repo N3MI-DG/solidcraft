@@ -277,11 +277,28 @@ fn chamfer_size(size: scx_brep::op::ChamferSize) -> String {
     }
 }
 
+/// What a blend (`what`) that cut through an edge nobody picked says (scx's `BlendCutEdge`,
+/// PF6853): the two places the edge stops at, each with its place as data; or, for
+/// `BlendCutsUnread`, that whether it cut one is not known.
+fn cut_edge(what: &str, kind: scx_brep::op::WarningKind) -> String {
+    let scx_brep::op::WarningKind::BlendCutEdge { at, .. } = kind else {
+        return format!(
+            "the {what} is complete, but there was no room left to look whether it cuts through an edge that was not picked: look over the edges beside it"
+        );
+    };
+    let [stops, starts] = at.map(|p| {
+        let [x, y, z] = p.map(|v| v.mm());
+        crate::validation::warned_at(format!("({x:.3}, {y:.3}, {z:.3})"), crate::failure::location::Site::at([x, y, z]))
+    });
+    format!("the {what} cut through an edge that was not picked: the edge now stops at {stops} and starts again at {starts}")
+}
+
 /// The picks a blend built without honouring (scx's `PickNotHonoured` warnings, decision 29,
 /// PF3114): the asked edges a larger round of the same request took away whole (PF3045), for
 /// the caller to name as removed, and a feature notice for each other pick, naming where it is
 /// in `before` (the body blended, `on` the same body as SolidCraft holds it), with the place of
-/// the edge it names as data (APP-7: the view draws it). The body is valid all the same.
+/// the edge it names as data (APP-7: the view draws it). The body is valid all the same. An edge
+/// nobody picked that the blend cut through is said too ([`cut_edge`]).
 pub(crate) fn unhonoured(before: &scx_brep::Brep, on: &Body, what: &str, warnings: &[scx_brep::op::Warning]) -> Vec<EdgeId> {
     use scx_brep::op::{NotHonoured, WarningKind};
     let at = |v: VertexId| {
@@ -302,7 +319,14 @@ pub(crate) fn unhonoured(before: &scx_brep::Brep, on: &Body, what: &str, warning
     };
     let mut taken = Vec::new();
     for w in warnings {
-        let WarningKind::PickNotHonoured { why } = w.kind else { continue };
+        let why = match w.kind {
+            WarningKind::PickNotHonoured { why } => why,
+            WarningKind::BlendCutEdge { .. } | WarningKind::BlendCutsUnread => {
+                crate::validation::notice(cut_edge(what, w.kind));
+                continue;
+            }
+            _ => continue,
+        };
         let said = match why {
             NotHonoured::TakenByRound { .. } => {
                 if let scx_brep::Entity::Edge(e) = w.entity {

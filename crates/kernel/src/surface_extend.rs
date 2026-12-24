@@ -5,7 +5,8 @@
 //!
 //! - natural: the surface itself continued (a B-spline's end spans as their own polynomials,
 //!   which keeps a plane, a cylinder or any conic section on itself);
-//! - tangent: continued tangent to the surface across the edge (G1);
+//! - tangent: straight on along the surface's tangent across the edge (G1), never bending (scx's
+//!   `Continuation::Ruled`, main #31971);
 //! - curvature: continued keeping the surface's curvature across the edge too (G2).
 //!
 //! The face is extended where it is its surface's whole parameter box and the edge is a whole
@@ -66,7 +67,7 @@ pub enum ExtendMode {
     /// The surface itself, continued.
     #[default]
     Natural,
-    /// Continued tangent to the surface across the edge (G1).
+    /// Straight on along the surface's tangent across the edge (G1), never bending.
     Tangent,
     /// Continued keeping the surface's curvature across the edge (G2).
     Curvature,
@@ -135,16 +136,14 @@ pub enum ExtendNote {
         why: String,
     },
     /// The extension of a one-face sheet could not be checked for running back through the face
-    /// it extends (main #34464): built unchecked rather than shown to pass. The port makes no
-    /// such check yet (scx row), so it never says this.
+    /// it extends (main #34464): built all the same. scx marks such a result as sampled, not
+    /// proved ([`scx_num::cert::Owed::RunsBack`]).
     SelfCrossingUnchecked {
         /// Why the check could not be made, in the kernel's words.
         why: String,
     },
     /// A tangent extension of an edge trimmed within a curved surface could not run off flat, so
-    /// the trim grew along the surface and the extension bends with it (main #31971). The port's
-    /// tangent is scx's mirrored continuation, never the flat run-off (scx row), so it never says
-    /// this.
+    /// the trim grew along the surface and the extension bends with it (main #31971).
     TangentFollowsSurface,
 }
 
@@ -219,7 +218,7 @@ fn extend_meeting(body: &Body, at: &[Vec3], opts: &ExtendOptions, notes: &mut Ve
         return crate::surfaces::extend(body, at, d).map(alone);
     }
     let picked = picked_edges(body, at)?;
-    match opts.limit {
+    let out = match opts.limit {
         ExtendLimit::Bounds => {
             let faces: BTreeSet<usize> = picked.iter().map(|(_, f)| *f).collect();
             back_to_bounds(body, &faces.into_iter().collect::<Vec<_>>()).map(alone)
@@ -231,7 +230,50 @@ fn extend_meeting(body: &Body, at: &[Vec3], opts: &ExtendOptions, notes: &mut Ve
         ExtendLimit::UpTo(tool) => up_to(body, &picked, tool, opts.mode).map(alone),
         ExtendLimit::UpToBody(target) => up_to_body(body, at, &picked, target, opts.mode),
         ExtendLimit::EachOther => each_other(body, &picked, opts.mode).map(alone),
+    };
+    match out {
+        Err(KernelError::Invalid(m)) if opts.mode == ExtendMode::Tangent && no_flat_run_off(body, &picked, &m)? => {
+            flat_from_edges(body, at, &picked, opts.limit, m, notes)
+        }
+        out => out,
     }
+}
+
+/// Whether `m` is [`refusal`]'s of a flat run-off that is not on the surface past one of the
+/// picked edges (`ExtendUnsupported::FlatRunOff`).
+fn no_flat_run_off(body: &Body, picked: &[(usize, usize)], m: &str) -> Result<bool> {
+    let Some((e, _)) = picked.first() else { return Ok(false) };
+    Ok(m.contains(&scx_local::ExtendUnsupported::FlatRunOff(body.edge_id(*e)?).to_string()))
+}
+
+/// Tangent off an edge the surface bends across (`m`: scx's refusal of it), as main builds it
+/// (#31971): the flat run-off made from the edges themselves, the law strip at 0° (tangent to the
+/// surface, square to the edge), sewn on. Where no such strip can be built (strips off a corner
+/// whose far edges don't meet), the trim is grown along the surface, as it was before tangent ran
+/// off flat, so a design that built then still builds, and `notes` says that it bends.
+fn flat_from_edges(
+    body: &Body,
+    at: &[Vec3],
+    picked: &[(usize, usize)],
+    limit: ExtendLimit,
+    m: String,
+    notes: &mut Vec<ExtendNote>,
+) -> Result<(Body, Vec<usize>)> {
+    let edges: BTreeSet<usize> = picked.iter().map(|(e, _)| *e).collect();
+    let strip = match limit {
+        ExtendLimit::Distance(d) => law(body, at, edges.len(), 0.0, d),
+        ExtendLimit::UpTo(tool) => law_up_to(body, at, &edges, 0.0, tool),
+        _ => return Err(KernelError::Invalid(m)),
+    };
+    let grown = match (strip, limit) {
+        (Ok(out), _) => return Ok(alone(out)),
+        (Err(e), _) if halts(&e) => return Err(e),
+        (Err(_), ExtendLimit::Distance(d)) => all_along(body, at, picked, d, ExtendMode::Natural, notes)?,
+        (Err(_), ExtendLimit::UpTo(tool)) => up_to(body, picked, tool, ExtendMode::Natural)?,
+        (Err(e), _) => return Err(e),
+    };
+    notes.push(ExtendNote::TangentFollowsSurface);
+    Ok(alone(grown))
 }
 
 /// An extension that extends no face of the target.
@@ -258,17 +300,27 @@ pub fn extend_surface_growing_target(body: &Body, at: &[Vec3], opts: &ExtendOpti
     Ok((out, Some(grown)))
 }
 
+/// How scx continues a surface in `mode`; none for a law extension, which is built from its edges.
+/// Tangent goes on flat, as main's does since #31971, in every design: the mirrored run-off of
+/// earlier builds curled back the way the surface came.
+fn continuation(mode: ExtendMode) -> Option<scx_local::Continuation> {
+    match mode {
+        ExtendMode::Natural => Some(scx_local::Continuation::Natural),
+        ExtendMode::Tangent => Some(scx_local::Continuation::Ruled),
+        ExtendMode::Curvature => Some(scx_local::Continuation::Curvature),
+        ExtendMode::Law => None,
+    }
+}
+
 /// Two faces at a corner they share, each continued until it reaches the other's surface, both
 /// cut and sewn where they meet (`scx_local::extend_each_other`; main #31078). `picked` is the
 /// two picked edges, each with its face. The refusals keep the pin's wording. The history is
 /// scx's: a face cut where it met is the face it was, bounded differently; a face scx did not
 /// touch is kept.
 fn each_other(body: &Body, picked: &[(usize, usize)], mode: ExtendMode) -> Result<Body> {
-    let how = match mode {
-        ExtendMode::Natural => scx_local::Continuation::Natural,
-        ExtendMode::Tangent => scx_local::Continuation::Tangent,
-        ExtendMode::Curvature => scx_local::Continuation::Curvature,
-        ExtendMode::Law => return Err(KernelError::Invalid("extending at each other continues each face in its own surface (natural, tangent or curvature): a law extension builds a new strip off the edges".into())),
+    let how = match continuation(mode) {
+        Some(how) => how,
+        None => return Err(KernelError::Invalid("extending at each other continues each face in its own surface (natural, tangent or curvature): a law extension builds a new strip off the edges".into())),
     };
     let mut picks = Vec::with_capacity(picked.len());
     for &(e, f) in picked {
@@ -392,20 +444,41 @@ fn picked_once(at: &[Vec3], picked: &[(usize, usize)]) -> Result<()> {
 /// `body` extended by its own `distance` past the edges picked at `at` (`picked`, edge and face):
 /// met all along each edge ([`Measure::AllAlong`]) or, where scx refuses that and the middle of the
 /// side can meet it ([`Measure::AtMiddle`]), at the middle, said in `notes` with scx's reason, as
-/// main does. Where neither builds, the refusal is the middle's.
+/// main does. Where neither builds, the refusal is the middle's. An extension that would run back
+/// through its own face, or a flat run-off that is not on the surface, is refused as it is: the
+/// middle is no way round either.
 fn all_along(body: &Body, at: &[Vec3], picked: &[(usize, usize)], distance: f64, mode: ExtendMode, notes: &mut Vec<ExtendNote>) -> Result<Body> {
-    let why = match grown(body, picked, distance, mode, Measure::AllAlong)? {
-        Ok(out) => return Ok(out),
+    use scx_local::{ExtendRefusal, ExtendUnsupported, LocalCause, LocalError, LocalRefusal};
+
+    let why = match grown(body, picked, distance, mode, Measure::AllAlong, Use::Result)? {
+        Ok(out) => {
+            notes.extend(self_crossing_unchecked(body, &out));
+            return Ok(out);
+        }
         Err(e) => match &e {
+            LocalError::Refused(LocalRefusal::Extend(ExtendRefusal::RunsBack(_)))
+            | LocalError::Unsupported(LocalCause::Extend(ExtendUnsupported::RunBackUndecided(_) | ExtendUnsupported::FlatRunOff(_))) => {
+                return Err(refusal(e, distance));
+            }
             scx_local::LocalError::Refused(scx_local::LocalRefusal::Extend(why)) => offset_refusal(why),
             scx_local::LocalError::Unsupported(scx_local::LocalCause::Extend(why)) => format!("not supported yet: {why}"),
             _ => return Err(refusal(e, distance)),
         },
     };
-    let out = grown(body, picked, distance, mode, Measure::AtMiddle)?.map_err(|e| refusal(e, distance))?;
+    let out = grown(body, picked, distance, mode, Measure::AtMiddle, Use::Result)?.map_err(|e| refusal(e, distance))?;
+    notes.extend(self_crossing_unchecked(body, &out));
     // scx names no distance the whole edge is sure to move by (`reach` is measured, no promise).
     notes.extend(at.iter().map(|p| ExtendNote::MiddleOnly { at: *p, uniform_up_to: None, why: why.clone() }));
     Ok(out)
+}
+
+/// The note of an extension `out` of `body` that scx built without settling whether it runs back
+/// through the face it extends (`Owed::RunsBack`, new on `out`).
+fn self_crossing_unchecked(body: &Body, out: &Body) -> Option<ExtendNote> {
+    let owed = format!("{:?}", scx_num::cert::Owed::RunsBack);
+    let owes = |b: &Body| b.sampled_not_proved().contains(&owed);
+    (owes(out) && !owes(body))
+        .then(|| ExtendNote::SelfCrossingUnchecked { why: "scx did not settle whether the grown face crosses itself (Owed::RunsBack)".into() })
 }
 
 /// Why the distance is not met all along an edge, inside the note's brackets: main's words where it
@@ -417,6 +490,8 @@ fn offset_refusal(why: &scx_local::ExtendRefusal) -> String {
         R::SurfaceEnds { .. } | R::NeighbourEnds { .. } | R::TooFar(_) => "the moved edge's offset leaves the surface".into(),
         R::Crosses(_) => "the grown trim crosses the face's own outline".into(),
         R::Wraps(_) => "it would wrap round its surface past a full turn".into(),
+        R::UnevenInSheet(_) => "the surface has several faces, and past this edge one of them does not grow the same distance all along".into(),
+        R::SeveralUneven(_) => "two of the picked edges meet at a corner of a face that does not grow the same distance all along them".into(),
         why => why.to_string(),
     }
 }
@@ -425,11 +500,21 @@ fn offset_refusal(why: &scx_local::ExtendRefusal) -> String {
 /// trimmed back to a target: the distance is a reach, met at the middle of each side
 /// ([`Measure::AtMiddle`]). With the faces of the picked edges.
 fn continued(body: &Body, picked: &[(usize, usize)], distance: f64, mode: ExtendMode) -> Result<(Body, Vec<usize>)> {
-    let out = grown(body, picked, distance, mode, Measure::AtMiddle)?.map_err(|e| refusal(e, distance))?;
+    let out = grown(body, picked, distance, mode, Measure::AtMiddle, Use::CutBack)?.map_err(|e| refusal(e, distance))?;
     let mut faces: Vec<usize> = picked.iter().map(|(_, f)| *f).collect();
     faces.sort_unstable();
     faces.dedup();
     Ok((out, faces))
+}
+
+/// What an extension is for ([`grown`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Use {
+    /// It is the result, so it must not run back through its own face (`scx_local::extend_sheet`).
+    Result,
+    /// It is a reach, cut back to a target afterwards: what runs back out there may be cut off
+    /// (`scx_local::extend_sheet_to_cut`).
+    CutBack,
 }
 
 /// The faces of `body` continued `distance` past the picked edges as `mode` says
@@ -441,13 +526,9 @@ fn grown(
     distance: f64,
     mode: ExtendMode,
     measure: Measure,
+    used: Use,
 ) -> Result<std::result::Result<Body, scx_local::LocalError>> {
-    let how = match mode {
-        ExtendMode::Natural => scx_local::Continuation::Natural,
-        ExtendMode::Tangent => scx_local::Continuation::Tangent,
-        ExtendMode::Curvature => scx_local::Continuation::Curvature,
-        ExtendMode::Law => return Err(failed("extend", "a law extension is built from its edges, not by scx's continuation")),
-    };
+    let how = continuation(mode).ok_or_else(|| failed("extend", "a law extension is built from its edges, not by scx's continuation"))?;
     let mut edges: Vec<EdgeId> = Vec::with_capacity(picked.len());
     for (e, _) in picked {
         let id = body.edge_id(*e)?;
@@ -456,7 +537,11 @@ fn grown(
         }
     }
     let brep = body.scx()?;
-    match with_cx(|cx| scx_local::extend_sheet(brep, &edges, Length::from_mm(distance), how, measure, cx)) {
+    let extend = match used {
+        Use::Result => scx_local::extend_sheet,
+        Use::CutBack => scx_local::extend_sheet_to_cut,
+    };
+    match with_cx(|cx| extend(brep, &edges, Length::from_mm(distance), how, measure, cx)) {
         Ok(done) => Ok(Ok(Body::held(made(done.body, &done.changes, &[body.scx_held()?])?))),
         Err(e) => Ok(Err(e)),
     }
@@ -464,7 +549,14 @@ fn grown(
 
 /// scx's refusal of an extension by `distance`, as this command says it.
 fn refusal(e: scx_local::LocalError, distance: f64) -> KernelError {
+    use scx_local::{ExtendRefusal, ExtendUnsupported};
     match e {
+        scx_local::LocalError::Refused(scx_local::LocalRefusal::Extend(ExtendRefusal::RunsBack(_))) => {
+            KernelError::Invalid("the extension would run back through the face it extends: extend it a shorter distance, or in another mode".into())
+        }
+        scx_local::LocalError::Unsupported(scx_local::LocalCause::Extend(ExtendUnsupported::RunBackUndecided(_))) => KernelError::Invalid(
+            "it could not be proved that the extension stays clear of the face it extends: extend it a shorter distance, or in another mode".into(),
+        ),
         // scx's extend causes carry the pin's words in their Display.
         scx_local::LocalError::Unsupported(scx_local::LocalCause::Extend(why)) => {
             KernelError::Invalid(format!("not supported yet: extending this edge: {why}"))
