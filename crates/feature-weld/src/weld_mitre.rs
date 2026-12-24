@@ -179,7 +179,7 @@ pub fn mitre_weld([(a, fa), (b, fb)]: [(&Body, usize); 2], face: MitreFace, insi
 /// [`mitre_weld`]'s sections, station by station, and where each seam edge starts; `graded` as
 /// [`stations`] takes it. Where the closing line of any of them cuts into its arc, all of them
 /// close [`DIP`] lower at their toes: a loft takes as many segments of every section.
-fn uncut_sections(picks: [(&Body, usize); 2], face: MitreFace, inside: bool, graded: bool) -> Result<(Vec<(Plane, Region2)>, Vec<usize>)> {
+pub(crate) fn uncut_sections(picks: [(&Body, usize); 2], face: MitreFace, inside: bool, graded: bool) -> Result<(Vec<(Plane, Region2)>, Vec<usize>)> {
     let made = mitre_sections(picks, face, inside, graded, false)?;
     if made.0.iter().any(|(_, region)| closing_cuts_arc(&region.outer.segs)) {
         return mitre_sections(picks, face, inside, graded, true);
@@ -249,7 +249,11 @@ fn mitre_sections(
         })
         .ok_or(MitreRefusal::NotMitre)?;
     let skins = solidcraft_kernel::tangent_face_chain_of_faces(a, &[seed.skin], solidcraft_geom::TANGENT_CHAIN)?;
-    let runs: Vec<Vec<[f64; 3]>> = edges.iter().filter(|e| e.skin == seed.skin || skins.contains(&e.skin)).map(|e| e.pts.clone()).collect();
+    let runs = edges
+        .iter()
+        .filter(|e| (e.skin == seed.skin || skins.contains(&e.skin)) && e.pts.len() > 1)
+        .map(|e| Run::of(a, e))
+        .collect::<Result<Vec<_>>>()?;
     let m = scale(n, -1.0);
     let (along, pieces) = stations(&chained(runs)?, m, graded);
     // across a gap each toe lies its half of the width out from its own part's edge
@@ -327,6 +331,7 @@ fn joined(sections: &[(Plane, Region2)], pieces: &[usize]) -> Result<Option<Body
 /// One edge of a part's cut face: its other face, its points, and the cosine between that face's
 /// normal (at the edge's middle) and the cut's: below 0 where the part comes to a sharp edge.
 struct CutEdge {
+    edge: usize,
     skin: usize,
     pts: Vec<[f64; 3]>,
     lean: f64,
@@ -336,7 +341,8 @@ struct CutEdge {
 fn cut_edges(body: &Body, f: usize, n: [f64; 3]) -> Vec<CutEdge> {
     body.edge_faces_and_points()
         .into_iter()
-        .filter_map(|(faces, pts)| {
+        .enumerate()
+        .filter_map(|(edge, (faces, pts))| {
             if !faces.iter().any(|&g| g as usize == f) {
                 return None;
             }
@@ -344,17 +350,46 @@ fn cut_edges(body: &Body, f: usize, n: [f64; 3]) -> Vec<CutEdge> {
             let pts: Vec<[f64; 3]> = pts.into_iter().map(arr).collect();
             let mid = *pts.get(pts.len() / 2)?;
             let m = body.face_normal_at(skin, mid.into()).ok().flatten()?;
-            Some(CutEdge { skin, lean: dot(arr(m), n), pts })
+            Some(CutEdge { edge, skin, lean: dot(arr(m), n), pts })
         })
         .collect()
 }
 
+/// A seam edge as the seam runs it: its points (two or more) and its curve's direction at both ends.
+#[derive(Debug, Clone, PartialEq)]
+struct Run {
+    pts: Vec<[f64; 3]>,
+    /// Read from the curve, not from the points: the chord of a bend's last two points leans off it
+    /// by half the turn between them (5 degrees at SM45's bend), and the section planes built on it
+    /// crossed inside the bead.
+    dirs: [[f64; 3]; 2],
+}
+
+impl Run {
+    fn of(body: &Body, e: &CutEdge) -> Result<Run> {
+        let n = e.pts.len();
+        let from = |fraction: f64| solidcraft_kernel::datum::point_along_edge(body, e.edge, fraction);
+        let ((p, s), (_, t)) = (from(0.0)?, from(1.0)?);
+        let run = Run { pts: e.pts.clone(), dirs: [arr(s), arr(t)] };
+        // the curve may run the other way from the points
+        Ok(if near(arr(p), e.pts[0]) || !near(arr(p), e.pts[n - 1]) { run } else { Run { pts: e.pts.clone(), ..run.turned() } })
+    }
+
+    fn tips(&self) -> [[f64; 3]; 2] {
+        [self.pts[0], self.pts[self.pts.len() - 1]]
+    }
+
+    /// It run the other way.
+    fn turned(mut self) -> Run {
+        self.pts.reverse();
+        let [s, t] = self.dirs;
+        Run { pts: self.pts, dirs: [scale(t, -1.0), scale(s, -1.0)] }
+    }
+}
+
 /// The seam's edges one after another from one end to the other, each turned to run that way.
-fn chained(mut runs: Vec<Vec<[f64; 3]>>) -> Result<Vec<Vec<[f64; 3]>>> {
-    runs.retain(|r| r.len() > 1);
-    let ends = |r: &Vec<[f64; 3]>| [r[0], r[r.len() - 1]];
-    let meets =
-        |p: [f64; 3], others: &[Vec<[f64; 3]>], me: usize| others.iter().enumerate().any(|(k, r)| k != me && ends(r).iter().any(|&q| near(p, q)));
+fn chained(mut runs: Vec<Run>) -> Result<Vec<Run>> {
+    let meets = |p: [f64; 3], others: &[Run], me: usize| others.iter().enumerate().any(|(k, r)| k != me && r.tips().iter().any(|&q| near(p, q)));
     // an open end: an edge's end that meets no other edge; of the seam's two, the lowest (then
     // least x, then y), so the seam runs the same way however the part's faces are numbered
     // (their order changes with what the process built before: the gap-apart mitre after a
@@ -362,7 +397,7 @@ fn chained(mut runs: Vec<Vec<[f64; 3]>>) -> Result<Vec<Vec<[f64; 3]>>> {
     let below = |p: [f64; 3], q: [f64; 3]| [2, 0, 1].iter().map(|&i| p[i] - q[i]).find(|d| d.abs() > 1e-6).is_some_and(|d| d < 0.0);
     let start = (0..runs.len())
         .flat_map(|k| {
-            let [s, e] = ends(&runs[k]);
+            let [s, e] = runs[k].tips();
             [(!meets(s, &runs, k)).then_some((k, false, s)), (!meets(e, &runs, k)).then_some((k, true, e))]
         })
         .flatten()
@@ -371,21 +406,15 @@ fn chained(mut runs: Vec<Vec<[f64; 3]>>) -> Result<Vec<Vec<[f64; 3]>>> {
     let Some((k, turn)) = start else {
         return Err(if runs.is_empty() { MitreRefusal::SeamNotOneRun } else { MitreRefusal::SeamClosed });
     };
-    let mut first = runs.swap_remove(k);
-    if turn {
-        first.reverse();
-    }
-    let mut path = vec![first];
+    let first = runs.swap_remove(k);
+    let mut path = vec![if turn { first.turned() } else { first }];
     while !runs.is_empty() {
-        let last = path.last().and_then(|r| r.last().copied()).ok_or(MitreRefusal::SeamNotOneRun)?;
-        let Some(k) = runs.iter().position(|r| ends(r).iter().any(|&q| near(last, q))) else {
+        let last = path.last().map(|r| r.tips()[1]).ok_or(MitreRefusal::SeamNotOneRun)?;
+        let Some(k) = runs.iter().position(|r| r.tips().iter().any(|&q| near(last, q))) else {
             return Err(MitreRefusal::SeamNotOneRun);
         };
-        let mut next = runs.swap_remove(k);
-        if !near(next[0], last) {
-            next.reverse();
-        }
-        path.push(next);
+        let next = runs.swap_remove(k);
+        path.push(if near(next.tips()[0], last) { next } else { next.turned() });
     }
     Ok(path)
 }
@@ -401,10 +430,10 @@ fn chained(mut runs: Vec<Vec<[f64; 3]>>) -> Result<Vec<Vec<[f64; 3]>>> {
 /// `graded` adds stations along each straight edge, [`GRADE_FIRST`] in from each end and doubling
 /// apart towards its middle, for one loft through the whole seam (two stations 31 mm apart beside
 /// a bend's 0.6 mm swung that loft out to 3x the bead's volume, SM14).
-fn stations(path: &[Vec<[f64; 3]>], m: [f64; 3], graded: bool) -> (Vec<([f64; 3], [f64; 3])>, Vec<usize>) {
+fn stations(path: &[Run], m: [f64; 3], graded: bool) -> (Vec<([f64; 3], [f64; 3])>, Vec<usize>) {
     let mut out: Vec<([f64; 3], [f64; 3])> = Vec::new();
     let mut pieces = Vec::new();
-    for pts in path {
+    for Run { pts, dirs } in path {
         let n = pts.len();
         let (first, last) = (pts[0], pts[n - 1]);
         let chord = sub(last, first);
@@ -443,7 +472,7 @@ fn stations(path: &[Vec<[f64; 3]>], m: [f64; 3], graded: bool) -> (Vec<([f64; 3]
             (0..k).map(|j| (j * (n - 1) + (k - 1) / 2) / (k - 1)).collect()
         };
         let tangent = |i: usize| if straight { along } else { unit(sub(pts[(i + 1).min(n - 1)], pts[i.saturating_sub(1)])) };
-        let hub = if straight { None } else { pivot(pts[0], tangent(0), pts[n - 1], tangent(n - 1), m) };
+        let hub = if straight { None } else { pivot(pts[0], dirs[0], pts[n - 1], dirs[1], m) };
         // the section plane's normal: square to the seam, or fanned about the hub
         let facing = |i: usize| match hub {
             Some(o) => {
@@ -703,19 +732,22 @@ fn toward(a: [f64; 2], sign: f64) -> [f64; 2] {
 
 #[cfg(test)]
 mod tests {
-    use super::chained;
+    use super::{Run, chained};
 
     /// The seam runs from its lowest open end whatever order its edges come in: a part's faces are
     /// numbered differently after other work in the process (the gap-apart mitre after a rolled
     /// tube was walked from the top and refused).
     #[test]
     fn a_seam_runs_from_its_lowest_end_whatever_order_its_edges_come_in() {
-        let top = vec![[0.0, 0.0, 35.0], [0.0, 0.0, 4.0]];
-        let bend = vec![[0.0, 0.0, 4.0], [2.0, -2.0, 0.5], [4.0, -4.0, 0.0]];
-        let bottom = vec![[35.0, -35.0, 0.0], [4.0, -4.0, 0.0]];
+        let s = std::f64::consts::FRAC_1_SQRT_2;
+        let (down, out) = ([0.0, 0.0, -1.0], [s, -s, 0.0]);
+        let top = Run { pts: vec![[0.0, 0.0, 35.0], [0.0, 0.0, 4.0]], dirs: [down, down] };
+        let bend = Run { pts: vec![[0.0, 0.0, 4.0], [2.0, -2.0, 0.5], [4.0, -4.0, 0.0]], dirs: [down, out] };
+        let bottom = Run { pts: vec![[35.0, -35.0, 0.0], [4.0, -4.0, 0.0]], dirs: [[-s, s, 0.0]; 2] };
         let a = chained(vec![top.clone(), bend.clone(), bottom.clone()]).unwrap();
         let b = chained(vec![bottom, bend, top]).unwrap();
         assert_eq!(a, b, "the same way round");
-        assert_eq!(a[0][0], [35.0, -35.0, 0.0], "from the lowest end");
+        assert_eq!(a[0].pts[0], [35.0, -35.0, 0.0], "from the lowest end");
+        assert_eq!(a[1].dirs, [[-s, s, -0.0], [-0.0, -0.0, 1.0]], "the bend turned, its directions with it");
     }
 }
