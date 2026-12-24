@@ -3146,3 +3146,108 @@ mod split_face_attach {
         }
     }
 }
+
+/// A cylinder of radius 20, 60 high, hollowed 2.4 with nothing open, and a blind hole of radius 2.4
+/// from its top to z = 40 at x = 17, whose floor lies partly in the cavity. Its top moved down short
+/// of that floor takes just what it passes. Moved past it, no step of the floor may stay above the
+/// new top (scx PF8465): the whole solid as cut off there, or a refusal in words that leaves the part
+/// as it was. The volumes are those of the solid cut off at z = 50, 39.5 and 30.
+#[test]
+fn a_top_moved_down_past_a_holes_floor_in_a_cavity_leaves_no_step() {
+    const WHOLE: f64 = 21524.099679;
+    for (down, want, may_refuse) in [(10., 16445.980429, false), (20.5, 13533.679559, true), (30., 10840.455009, true)] {
+        for (command, params) in [
+            ("solid.offset_face", json!({"faces": [[-5, 0, 60]], "body": "Part", "distance": -down})),
+            ("solid.transform_face", json!({"face": [-5, 0, 60], "body": "Part", "translate": [0, 0, -down]})),
+        ] {
+            let mut s = Session::default();
+            run(&mut s, "solid.cylinder", json!({"radius": 20, "height": 60, "body_name": "Part"}));
+            run(&mut s, "solid.cylinder", json!({"base": [0, 0, 2.4], "radius": 17.6, "height": 55.2, "operation": "cut"}));
+            run(&mut s, "solid.cylinder", json!({"base": [17, 0, 40], "radius": 2.4, "height": 25, "operation": "cut"}));
+            assert!((body_volume(&mut s, "Part") - WHOLE).abs() < 1e-4);
+            let moved = s.execute(command, &params);
+            let got = body_volume(&mut s, "Part");
+            match moved {
+                Ok(out) if out["error"].is_null() => assert!((got - want).abs() < 1e-4, "{command} by {down}: {got}, wanted {want}"),
+                refused => assert!(may_refuse && (got - WHOLE).abs() < 1e-4, "{command} by {down}: {got}, {refused:?}"),
+            }
+        }
+    }
+}
+
+/// The same fault at the outline of the moved face: a cylinder of radius 20, 60 high, with a shelf cut
+/// at its side down to z = 40 and a closed void of 4 x 4 x 4. Its top moved down by 30, past both,
+/// leaves the cylinder 30 high, or is refused in words and leaves the part as it was (scx PF8465).
+#[test]
+fn a_top_moved_down_past_a_shelf_at_its_edge_leaves_no_step() {
+    let whole = PI * 400. * 30.;
+    for (command, params) in [
+        ("solid.offset_face", json!({"faces": [[-15, 0, 60]], "body": "Part", "distance": -30})),
+        ("solid.transform_face", json!({"face": [-15, 0, 60], "body": "Part", "translate": [0, 0, -30]})),
+    ] {
+        let mut s = Session::default();
+        run(&mut s, "solid.cylinder", json!({"radius": 20, "height": 60, "body_name": "Part"}));
+        run(&mut s, "solid.box", json!({"corner": [12, -30, 40], "length": 20, "width": 60, "height": 40, "operation": "cut"}));
+        run(&mut s, "solid.box", json!({"corner": [-2, -2, 45], "length": 4, "width": 4, "height": 4, "operation": "cut"}));
+        let before = body_volume(&mut s, "Part");
+        let moved = s.execute(command, &params);
+        let got = body_volume(&mut s, "Part");
+        match moved {
+            Ok(out) if out["error"].is_null() => assert!((got - whole).abs() < 1e-4, "{command}: {got}, wanted {whole}"),
+            refused => assert!((got - before).abs() < 1e-6, "{command}: {got}, {refused:?}"),
+        }
+    }
+}
+
+/// A boss of 10 x 10 x 10 on a plate of 40 x 40 x 20, its top offset down into the plate past a closed
+/// void: a pocket of 10 x 10 is left where the boss stood, as deep as the top went below the plate's.
+/// Round 41 built this too: it must not be refused with the parts above.
+#[test]
+fn a_boss_with_a_void_offset_into_its_plate_leaves_a_pocket() {
+    for (boss, void, down, want) in [
+        // The void in the plate, z 12 to 16; the top ends at z = 8.
+        ([15, 15, 20], [18, 18, 12], 22., 32000. - 100. * 12.),
+        // The void in the boss, z 23 to 27; the top ends at z = 16.
+        ([15, 15, 20], [18, 18, 23], 14., 32000. - 100. * 4.),
+        // The boss flush with the plate's side: the pocket is open there.
+        ([0, 15, 20], [3, 18, 12], 22., 32000. - 100. * 12.),
+    ] {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length": 40, "width": 40, "height": 20, "body_name": "Plate"}));
+        run(&mut s, "solid.box", json!({"corner": boss, "length": 10, "width": 10, "height": 10, "operation": "join"}));
+        run(&mut s, "solid.box", json!({"corner": void, "length": 4, "width": 4, "height": 4, "operation": "cut"}));
+        let top = [boss[0] + 5, boss[1] + 5, 30];
+        let out = run(&mut s, "solid.offset_face", json!({"faces": [top], "body": "Plate", "distance": -down}));
+        assert!(out["error"].is_null(), "{boss:?}, {void:?}: {out}");
+        let got = body_volume(&mut s, "Plate");
+        assert!((got - want).abs() < 1e-6, "{boss:?}, {void:?}: {got}, wanted {want}");
+    }
+}
+
+/// A plate of 40 x 40 x 5 with a pin on it: a stem of radius 3 to z = 8, a head of radius 6 to z = 10.
+/// The plate's top moved up under the head leaves the rest of the stem. Moved up to z = 15 it takes
+/// the whole pin in, with no pit where the head stood: a block 15 high, or a refusal in words that
+/// leaves the part as it was (scx PF8465).
+#[test]
+fn a_plate_raised_past_the_head_of_a_pin_on_it_leaves_no_pit() {
+    let (stem, head) = (9. * PI, 36. * 2. * PI);
+    for (up, want, may_refuse) in [(2., 1600. * 7. + stem + head, false), (10., 1600. * 15., true)] {
+        for (command, params) in [
+            ("solid.offset_face", json!({"faces": [[-15, -15, 5]], "body": "Plate", "distance": up})),
+            ("solid.transform_face", json!({"face": [-15, -15, 5], "body": "Plate", "translate": [0, 0, up]})),
+        ] {
+            let mut s = Session::default();
+            run(&mut s, "solid.box", json!({"corner": [-20, -20, 0], "length": 40, "width": 40, "height": 5, "body_name": "Plate"}));
+            run(&mut s, "solid.cylinder", json!({"base": [0, 0, 5], "radius": 3, "height": 3, "operation": "join"}));
+            run(&mut s, "solid.cylinder", json!({"base": [0, 0, 8], "radius": 6, "height": 2, "operation": "join"}));
+            let before = body_volume(&mut s, "Plate");
+            assert!((before - (8000. + 3. * stem + head)).abs() < 1e-4, "{before}");
+            let moved = s.execute(command, &params);
+            let got = body_volume(&mut s, "Plate");
+            match moved {
+                Ok(out) if out["error"].is_null() => assert!((got - want).abs() < 1e-4, "{command} by {up}: {got}, wanted {want}"),
+                refused => assert!(may_refuse && (got - before).abs() < 1e-6, "{command} by {up}: {got}, {refused:?}"),
+            }
+        }
+    }
+}
