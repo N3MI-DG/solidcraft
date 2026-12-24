@@ -2184,8 +2184,9 @@ mod tests {
         assert_eq!(both.face_count(), 2, "the tube and the square, not sewn");
         assert_eq!(off_seams(&both, &[mid]).unwrap(), vec![mid]);
         let end = Vec3::new(5.0, 0.0, 10.0);
-        let moved = off_seams(&both, &[end]).unwrap();
-        assert!((moved[0].x.det_hypot(moved[0].y) - 5.0).abs() < 1e-9 && (moved[0].z - 10.0).abs() < 1e-9 && moved[0].dist(end) > 1.0, "{moved:?}");
+        let picked = picked_edges(&both, &off_seams(&both, &[end]).unwrap()).unwrap();
+        let middle = crate::edge_middle(&both, picked[0].0).unwrap().unwrap();
+        assert!((middle.x.det_hypot(middle.y) - 5.0).abs() < 1e-9 && (middle.z - 10.0).abs() < 1e-9 && middle.dist(end) > 1.0, "{middle:?}");
     }
 
     /// Matrix 15 (#32917): a flat strip z = 0 (x 0…10, y −10…130) extended along +x up to a

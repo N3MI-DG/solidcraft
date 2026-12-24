@@ -567,13 +567,13 @@ fn a_point_where_a_seam_meets_a_rim_is_told_by_the_name() {
     let names = crate::naming::edge_names(&body);
     let start = wall.replace("side:c", "start");
     let edge = |name: &str| names.iter().position(|n| n == name).unwrap_or_else(|| panic!("{name}: {names:?}"));
-    let (seam, rim) = (edge(&wall), edge(&format!("{start}|{wall}")));
+    let (seam, rim) = (edge(&wall), edge(&format!("{wall}|{start}")));
     let end = Vec3::new(10.0, 0.0, 0.0);
     for e in [seam, rim] {
         assert_eq!(crate::name_lookup::pick_on_edge(&body, e, end), Some(true), "{}", names[e]);
     }
     let halves = format!("{wall}#1|{wall}#2~1");
-    let half_rim = format!("{start}|{wall}#1");
+    let half_rim = format!("{wall}#1|{start}");
     for (name, at, want) in [(&halves, end, seam), (&halves, Vec3::new(7.5, 0.0, 20.0), seam), (&half_rim, end, rim)] {
         let hit = crate::name_lookup::locate_edge(&body, name, at).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!((hit.edge, hit.on_point), (want, true), "{name}");
