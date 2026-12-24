@@ -746,7 +746,7 @@ impl NurbsSurface {
         for i in 0..=steps {
             let t = f64::from(i) / f64::from(steps.max(1));
             let ([u, v], [s, w]) = (at(line, t), at(other_line, t));
-            let gap = self.eval(u, v)?.dist(other.eval(s, w)?);
+            let gap = solidcraft_math::Vec3Geom::dist(self.eval(u, v)?, other.eval(s, w)?);
             if !gap.is_finite() {
                 return Err(SplineError::Invalid("the gap between two surfaces is not a finite number".into()));
             }

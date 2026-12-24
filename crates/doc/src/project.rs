@@ -2937,7 +2937,7 @@ fn joined_arcs(pieces: &[LinkGeom]) -> Option<LinkGeom> {
 /// so it comes back on as many control points as it had, each within the gap at the vertex.
 /// Pieces that turn at the vertex are not one spline.
 fn joined_splines(pieces: &[LinkGeom]) -> Option<LinkGeom> {
-    use solidcraft_kernel::api::record::brep::Curve;
+    use solidcraft_sketch::ExactCurve as Curve;
     let mut ends = Vec::with_capacity(pieces.len());
     let mut curves = Vec::with_capacity(pieces.len());
     let mut weighted = false;
@@ -2961,7 +2961,7 @@ fn joined_splines(pieces: &[LinkGeom]) -> Option<LinkGeom> {
         if !split_curve::runs_on(last.0, next.0) {
             return None;
         }
-        whole = solidcraft_kernel::curves::join_curves(&whole, &next.1, near).ok()?;
+        whole = Curve::of_scx(&solidcraft_kernel::curves::join_curves(&whole.to_scx()?, &next.1.to_scx()?, near).ok()?)?;
         last = next;
     }
     let Curve::RationalSpline { knots, homogeneous } = crate::project3d::without_smooth_joints(&whole, near) else { return None };

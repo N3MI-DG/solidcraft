@@ -313,7 +313,6 @@ fn a_step_file_too_large_for_the_memory_opens_with_a_warning() {
 /// part is linked to its file, so the design now shows the solid and says it came out differently:
 /// 7 faces in the kernel, 6 as measured (the split top is one smooth face), and
 /// 50 x (10 x 100 + 0.003 x 100³ / 3) = 100,000 mm³.
-#[cfg(feature = "solidcore")]
 #[test]
 fn a_part_with_a_long_plain_edge_saved_open_by_0_69_0_opens_as_the_solid() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/long-plain-edge-open-0.69.0.sc");

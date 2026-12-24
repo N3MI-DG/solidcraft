@@ -139,12 +139,6 @@ pub fn stacks_at_one_height(rise: [f64; 2], [tx, ty]: [f64; 2], centres: &[[f64;
     rise.iter().all(|k| k.abs() <= 1e-8) && centres.first().is_some_and(|&first| centres.iter().any(|&c| (lost(c) - lost(first)).abs() > tol))
 }
 
-/// The angle of `off` (square to the axis) from the unit `radial` towards the unit `tangent`, on
-/// the turn about the angle `near`: within a half turn of it.
-fn angle_near(off: [f64; 3], radial: [f64; 3], tangent: [f64; 3], near: f64) -> f64 {
-    on_turn_about(dot(off, tangent).det_atan2(dot(off, radial)), near)
-}
-
 /// The angle `a` on the turn about the angle `near`: whole turns added, within a half turn of it.
 pub fn on_turn_about(a: f64, near: f64) -> f64 {
     let tau = std::f64::consts::TAU;

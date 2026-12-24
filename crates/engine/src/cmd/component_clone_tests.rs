@@ -2937,7 +2937,6 @@ fn a_copy_of_an_assembly_follows_the_parameters_its_parts_were_moved_by() {
 /// it, is copied as it is, inside its design and into another: the same record apart from its
 /// place, still marked as needing repair. Through STEP it came back as another shape and the
 /// copy was refused.
-#[cfg(feature = "solidcore")]
 #[test]
 fn a_copied_import_that_needs_repair_is_the_same_body() {
     let dir = std::env::temp_dir().join(format!("solidcraft-paste-needs-repair-{}", std::process::id()));

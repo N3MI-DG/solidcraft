@@ -449,7 +449,7 @@ fn a_surface_loft_follows_a_3d_spline() {
     let square = spline(json!(points));
     let bent_back = spline(json!([[20, 0, 0], [h, h, 0.5], [0, 20, 0]]));
     run(&mut s, "sketch.finish", json!({}));
-    let fit = points.map(|[x, y, z]| solidcraft_kernel::api::record::Vec3::new(x, y, z));
+    let fit = points.map(|[x, y, z]| solidcraft_values::Vec3::new(x, y, z));
     let n = 1000;
     let length: f64 = solidcraft_geom::catmull_rom::beziers(&fit)
         .unwrap()

@@ -11137,7 +11137,6 @@ fn connectors_on_3d_sketch_sections_are_refused_where_they_do_not_pair() {
     assert!(crossing.contains("cross"), "{crossing}");
 }
 
-#[cfg(feature = "solidcore")]
 /// The handles of a surface loft through 3D sketch sections (#34055): the zig-zags A and B with
 /// the connector from A's (10,0,2) (the end of `w1`) to B's (20,20,0) (the end of `w2`). Each
 /// outline is the section's five corners, each a piece of length √104 (10 along, 2 up or down),
@@ -11209,7 +11208,6 @@ fn a_surface_loft_through_3d_sketch_sections_shows_its_connectors() {
     assert!(missing["proposed"].is_null() && missing["problems"][0].as_str().unwrap().contains("w9"), "{missing}");
 }
 
-#[cfg(feature = "solidcore")]
 /// The first connector of a surface loft through 3D sketch sections, made from what the loft shows
 /// without any (#34055). The zig-zags A and B have four lines each, so the loft pairs their three
 /// inner corners, and shows those: x = 10, 20 and 30. Stored as the dialog stores a dragged dot
@@ -11245,7 +11243,6 @@ fn the_first_connector_of_a_surface_loft_through_3d_sketch_sections() {
     }
 }
 
-#[cfg(feature = "solidcore")]
 /// The handles place every outline point on its own curve, by where it was made (#34055). A is a
 /// quarter circle of radius 20 about the origin in y = 0, from (20,0,0) to (0,0,20), then a line
 /// drawn towards it, from (-10,0,20) to (0,0,20): the section runs against that line, so it meets
@@ -11294,7 +11291,6 @@ fn a_surface_loft_through_a_3d_arc_and_a_spline_labels_each_point_on_its_curve()
     }
 }
 
-#[cfg(feature = "solidcore")]
 /// A connector can be asked for on 3D sections where one is a spline and the other lines, before
 /// and after one is stored (#34055): the spline is several pieces and still one run. A is the line
 /// (0,0,0) to (14,0,4), then a spline through (22,0,9) to (30,0,-3); B is the lines (0,20,0),
@@ -11363,7 +11359,6 @@ fn a_connector_is_offered_on_3d_sections_of_a_spline_and_lines() {
     }
 }
 
-#[cfg(feature = "solidcore")]
 /// Every pair a surface loft shows by itself can be stored as it is shown, also where two curves
 /// of a section meet with a small gap (#34055). A's curves meet 0.0005 mm apart, first at the
 /// start of a line, then of an arc.
@@ -11395,7 +11390,6 @@ fn every_pair_a_3d_surface_loft_shows_can_be_stored_beside_a_small_gap() {
     }
 }
 
-#[cfg(feature = "solidcore")]
 /// A planar surface loft without connectors shows the pairs it makes too (#34055). A is the lines
 /// (0,0), (10,5), (20,0), (30,5) at z = 0 and B (0,0), (15,5), (30,0) at z = 20: B's second line is
 /// halved, at (22.5,2.5), so the pairs are (10,5) with (15,5) and (20,0) with (22.5,2.5).
@@ -11421,7 +11415,6 @@ fn a_planar_surface_loft_without_connectors_shows_its_pairs() {
     }
 }
 
-#[cfg(feature = "solidcore")]
 /// A surface loft without connectors that builds is not warned about connectors (#34055). Through
 /// closed 3D sections, which take none yet, the handles are refused, as before, and the dialog
 /// shows nothing. Through open ones past the exact loft's 4096 pieces a section (nine 500-point

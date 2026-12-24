@@ -34,10 +34,13 @@ const TOO_LARGE_FOR_THE_BODY: [&str; 8] = [
 /// and any other feature's error, is as it was.
 pub(crate) fn with_bump_note(f: &Feature, st: &ModelState, error: DocError) -> DocError {
     use kernel::KernelError as K;
-    let known = matches!(
-        &error,
-        DocError::Invalid(_) | DocError::Kernel(K::Invalid(_) | K::Failed(_) | K::TooLarge(_) | K::Wrapper { .. } | K::WallFolds { .. })
-    );
+    // Under the place a refusal of the port carries. scx refuses the input where main's kernel
+    // failed, so a refusal counts as a failure does (never work that stopped).
+    let known = match error.peeled() {
+        DocError::Invalid(_) => true,
+        DocError::Kernel(k) => k.failed_or_refused() || matches!(k.peeled(), K::Invalid(_) | K::TooLarge(_) | K::WallFolds { .. }),
+        _ => false,
+    };
     let size = known && {
         let words = error.to_string();
         TOO_LARGE_FOR_THE_BODY.iter().any(|reason| words.contains(reason))
@@ -45,14 +48,18 @@ pub(crate) fn with_bump_note(f: &Feature, st: &ModelState, error: DocError) -> D
     let Some(at) = (known && !size).then(|| bump_beside(f, st)).flatten() else { return error };
     let [x, y, z] = at.map(|c| if c.abs() < 5e-4 { 0.0 } else { c });
     let note = format!(". {START}{x:.3}, {y:.3}, {z:.3}{REST}");
-    match error {
+    let (error, place) = error.into_parts();
+    let noted = match error {
         DocError::Invalid(words) => DocError::Invalid(words + &note),
         DocError::Kernel(K::Invalid(words)) => DocError::Kernel(K::Invalid(words + &note)),
-        DocError::Kernel(K::Failed(words)) => DocError::Kernel(K::Failed(words + &note)),
         DocError::Kernel(K::TooLarge(words)) => DocError::Kernel(K::TooLarge(words + &note)),
-        DocError::Kernel(K::Wrapper { call, error, note: said }) => DocError::Kernel(K::Wrapper { call, error, note: said + &note }),
+        DocError::Kernel(k) if k.failed_or_refused() => DocError::Kernel(k.failed_and(&note)),
         // (its words are made from its numbers, so it says the same as plain words)
         other => DocError::Invalid(format!("{other}{note}")),
+    };
+    match place {
+        Some(place) => noted.at(place),
+        None => noted,
     }
 }
 

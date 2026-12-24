@@ -308,7 +308,7 @@ fn parameter_near(span: &PathSeg, at: Vec3) -> Result<f64> {
     let t = crate::scx::with_cx(|cx| {
         let mut budget = cx.budget();
         let found = curve.invert_within(q, Some(&domain), &mut budget, cx.stop).ok()?;
-        Some(curve.foot_within(&domain, q, found).t)
+        Some(curve.foot_within(&domain, q, found).at)
     })
     .ok_or_else(bad)?;
     Ok(((t - a) / (b - a)).clamp(0.0, 1.0))

@@ -1695,8 +1695,8 @@ mod tests {
             assert_eq!(corner, Some(text_corners::Cut::shortest(TextCorner::Pointed)));
             let segs = text_corners::cut(&ob.loops, ob.noise, corner.unwrap()).unwrap().remove(0);
             assert_eq!(segs.iter().filter(|s| matches!(s, Seg2::Line { .. })).count(), 3);
-            let region = solidcraft_kernel::api::record::Region2 { outer: solidcraft_kernel::api::record::Loop2 { segs }, holes: vec![] };
-            let body = solidcraft_kernel::extrude_planar_regions(&solidcraft_kernel::api::record::Plane::XY, &[region], 0.0, 19.05).unwrap();
+            let region = solidcraft_values::Region2 { outer: solidcraft_values::Loop2 { segs }, holes: vec![] };
+            let body = solidcraft_kernel::extrude_planar_regions(&solidcraft_values::Plane::XY, &[region], 0.0, 19.05).unwrap();
             assert!(solidcraft_kernel::failing_check(&body).unwrap().passed());
         }
     }

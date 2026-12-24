@@ -54,7 +54,7 @@ pub(super) fn apply(st: &mut ModelState, f: &Feature) -> Result<()> {
     if !edges.is_empty()
         || !radius.is_empty()
         || !fit.is_exact()
-        || !corner.is_rolling()
+        || !corner.is_auto()
         || !setbacks.is_empty()
         || *tangent_chain
         || !edge_radii.is_empty()

@@ -193,7 +193,7 @@ mod tests {
                     let at = |degrees: i32| tilted(now, against, f64::from(degrees).to_radians());
                     for degrees in 1..179 {
                         for (a, b) in at(degrees).into_iter().zip(at(degrees + 1)) {
-                            let moved = length(sub(a, b));
+                            let moved = crate::vector::length([a[0] - b[0], a[1] - b[1], a[2] - b[2]]);
                             assert!(moved < most, "{against} {facing} {turned}, {degrees} deg: {moved}");
                         }
                     }

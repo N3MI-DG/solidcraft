@@ -4,7 +4,7 @@ use std::cell::LazyCell;
 
 use solidcraft_values::{Plane, Vec3};
 
-use crate::plane_geom::PlaneGeom as _;
+use crate::PlaneGeom as _;
 use crate::vec_geom::Vec3Geom as _;
 
 /// The part of a point's slack that is left behind a flat cover: room for the rounding of an edge

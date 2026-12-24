@@ -8,18 +8,6 @@ use solidcraft_math::Vec3Geom;
 use solidcraft_math::det::DetMath;
 use solidcraft_values::Vec3;
 
-/// How much an end-tangency row's residual turns as its endpoint moves: a cylinder's
-/// normal is its position's own (the shape operator 1/r), so a direction share `dir` that
-/// moves the endpoint by `step` along it turns the normal, and the row's own tangent `t`
-/// reads its share of the turn. A plane's normal never turns (0).
-#[must_use]
-pub fn normal_turn(wall: &LeanWall, t: Vec3, normal: Vec3, dir: Vec3, step: f64) -> f64 {
-    let LeanWall::Cylinder { axis, radius, .. } = *wall else {
-        return 0.0;
-    };
-    step / radius * (t.dot(dir) - t.dot(normal) * dir.dot(normal) - t.dot(axis) * dir.dot(axis))
-}
-
 /// A wall a cable leans on: a plane, or a rounded one (a cylinder). The cable stays where the
 /// wall's `clearance` is zero or above, and leans on it where the clearance is zero — the
 /// touch's `outward` naming the cable's own side, the side the wall pushes it to.
@@ -153,6 +141,7 @@ pub fn turn_share(t: Vec3, normal: Vec3) -> f64 {
 /// least-change turn off the wall's own side (the correction's `amount` carries its sign —
 /// a node under the wall turns a negative amount, towards it). `None` if the result has no
 /// length.
+#[cfg(test)]
 pub fn slid_off(t: Vec3, normal: Vec3, amount: f64) -> Option<Vec3> {
     let along = normal - t * t.dot(normal);
     (t - along * amount).normalized()
@@ -341,29 +330,6 @@ pub fn cyl_basis(origin: Vec3, axis: Vec3, point: Vec3) -> Option<(Vec3, Vec3)> 
 /// A point's own shadow on a wall's plane: the point moved onto the plane along its normal.
 pub fn plane_shadow(point: Vec3, wall_point: Vec3, normal: Vec3) -> Vec3 {
     point - normal * (point - wall_point).dot(normal)
-}
-
-/// A direction's own shadow on a wall's plane, unit: the chord's part that runs along the
-/// wall. `None` where the chord runs straight into the plane.
-pub fn shadow_dir(chord: Vec3, normal: Vec3) -> Option<Vec3> {
-    (chord - normal * chord.dot(normal)).normalized()
-}
-
-/// A point's parameter along a line: how far along `along` from `base` its own shadow sits.
-pub fn line_param(base: Vec3, along: Vec3, point: Vec3) -> f64 {
-    (point - base).dot(along)
-}
-
-/// A cylinder's surface point at `angle` round its axis: `origin` plus the radial basis
-/// `(radial, side)` turned by the angle, at `radius`.
-pub fn cyl_point(origin: Vec3, radial: Vec3, side: Vec3, radius: f64, angle: f64) -> Vec3 {
-    origin + (radial * angle.det_cos() + side * angle.det_sin()) * radius
-}
-
-/// The cylinder's own tangent at `angle`: the direction of increasing angle, the radial
-/// basis `(radial, side)` turned a quarter turn.
-pub fn cyl_tangent(radial: Vec3, side: Vec3, angle: f64) -> Vec3 {
-    side * angle.det_cos() - radial * angle.det_sin()
 }
 
 /// The angle of a point's own projection on the radial basis `(radial, side)`: `atan2`

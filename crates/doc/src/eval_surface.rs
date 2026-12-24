@@ -1201,7 +1201,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                     kernel::loft_sheet_space_connected(&secs, &joins, &points, *faced, homogeneous_spacing).map_err(space_connected_failure)?;
                 let name = new_name(st, f, 0);
                 st.bodies.push(ModelBody::new(name, body, f.id));
-                stays_a_surface(st, *stays_surface);
+                stays_a_surface(st, *stays_surface)?;
                 return Ok(());
             }
             let plain = planar && *continuity == [G0, G0];
@@ -2521,7 +2521,7 @@ fn trimmed_as_a_surface(b: &ModelBody, shown: Traced) -> Result<Traced> {
 /// shells of it that still close (one the cut missed, or one with every piece kept) held round
 /// material again, as `b`'s were.
 fn filled_where_still_closed(b: &ModelBody, made: Traced) -> Result<Traced> {
-    if b.body.is_mesh() || b.body.material_region_count() == 0 || made.body.topology().open_face_shells().len() == made.body.shell_count() {
+    if b.body.is_mesh() || b.body.material_region_count() == 0 || !made.body.has_closed_shell() {
         return Ok(made);
     }
     Ok(Traced::step(kernel::fill_closed_shells(&made.body)?, &[&made]))
@@ -3023,8 +3023,7 @@ fn surface_loft_along_centerline(
     let body = kernel::loft_sheet_along_centerline(&outlines, &path, homogeneous_spacing)?;
     let traced = crate::lineage::SectionRoles { sections: sketches.iter().zip(&outlines).map(|(s, (_, lp))| (s, vec![lp])).collect() }.tool(body);
     push_sheet(st, f, traced);
-    stays_a_surface(st, stays_surface);
-    Ok(())
+    stays_a_surface(st, stays_surface)
 }
 
 /// Whether `e` is work that was stopped (a cancel, out of fuel) rather than an answer about the

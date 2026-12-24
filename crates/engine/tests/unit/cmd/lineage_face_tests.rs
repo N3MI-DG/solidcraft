@@ -382,7 +382,7 @@ fn the_end_faces_of_a_pipe_take_a_sketch_that_follows_the_pipe() {
 /// take a sketch that attaches by the end's history name and survives a save.
 #[test]
 fn the_ends_of_a_coil_take_a_sketch() {
-    use solidcraft_kernel::api::record::Vec3;
+    use solidcraft_values::Vec3;
     let mut s = crate::session();
     // As in the report: 20 mm across, 5 turns of 4 mm, a round section of 2 mm. It starts at
     // (10, 0, 0) and ends 20 mm above.

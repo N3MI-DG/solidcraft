@@ -1688,7 +1688,7 @@ mod tests {
         assert_eq!(names(&s), ["A", "B"]);
 
         let opened = s.doc.clone();
-        let (said, bases) = super::keep_bodies(&mut s, (&model, &opened), &saved, &built, None);
+        let (said, bases) = super::keep_bodies(&mut s, (&model, &opened), &saved, &built, None, &[]);
         let said = said.join(" ");
         assert!(bases.is_empty(), "no body is brought back: {said}");
         assert!(said.contains("Combine1 built when this design was saved") && said.contains("B is left out"), "{said}");
@@ -1723,7 +1723,7 @@ mod tests {
         s.refresh();
 
         let opened = s.doc.clone();
-        let (said, _) = super::keep_bodies(&mut s, (&model, &opened), &saved, &built, None);
+        let (said, _) = super::keep_bodies(&mut s, (&model, &opened), &saved, &built, None, &[]);
         let said = said.join(" ");
         assert!(said.contains("B is left out: Combine2 had used it up"), "{said}");
         assert!(said.contains("C is left out: Combine1 had used it up"), "{said}");

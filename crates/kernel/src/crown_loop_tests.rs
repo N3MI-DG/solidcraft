@@ -11,7 +11,7 @@ fn flat(segs: Vec<Seg2>) -> Body {
 
 /// The crowned sheet keeps the flat one's edges and raises the point over `middle` to `height`.
 fn raised(sheet: &Body, crown: f64, middle: Vec2, height: f64) {
-    let full = crown_loop_sheet(sheet, crown).unwrap();
+    let full = crown_loop_sheet(sheet, crown, &[]).unwrap();
     assert_eq!((full.face_count(), full.edge_count()), (1, sheet.edge_count()));
     let at = Vec3::new(middle.x, middle.y, height);
     let near = Vec3::from(full.closest_to_point(&[0], &[], at.into()).unwrap().unwrap().to);
@@ -28,10 +28,10 @@ fn raised(sheet: &Body, crown: f64, middle: Vec2, height: f64) {
 fn a_crowned_loop_sheet_raises_its_middle_and_keeps_its_edges() {
     let v = Vec2::new;
     let square = flat(Loop2::polygon(&[v(0.0, 0.0), v(20.0, 0.0), v(20.0, 20.0), v(0.0, 20.0)]).segs);
-    let same = crown_loop_sheet(&square, 0.0).unwrap();
+    let same = crown_loop_sheet(&square, 0.0, &[]).unwrap();
     assert_eq!(measure(&same).unwrap().area, measure(&square).unwrap().area, "crown 0 is the flat patch");
     for crown in [f64::NAN, f64::INFINITY, 3.01, -0.91, 1e300] {
-        let e = crown_loop_sheet(&square, crown).unwrap_err();
+        let e = crown_loop_sheet(&square, crown, &[]).unwrap_err();
         assert!(e.to_string().contains("crown must be between -0.9 and 3"), "crown {crown}: {e}");
     }
     for crown in [0.5, -0.5] {
@@ -54,7 +54,7 @@ fn a_crowned_loop_sheet_faces_as_its_flat_sheet() {
     let mut seen = Vec::new();
     for sheet in [&ccw, &cw] {
         let facing = |b: &Body, z: f64| b.face_normal_at(0, Vec3::new(10.0, 10.0, z)).unwrap().unwrap().z.signum();
-        let full = crown_loop_sheet(sheet, 0.5).unwrap();
+        let full = crown_loop_sheet(sheet, 0.5, &[]).unwrap();
         assert_eq!(facing(sheet, 0.0), facing(&full, 20.4));
         raised(sheet, 0.5, v(10.0, 10.0), 20.4);
         seen.push(facing(sheet, 0.0));
@@ -72,7 +72,7 @@ fn a_crowned_loop_sheet_with_an_arc_side_keeps_its_edge() {
     let half = Seg2::Arc { center: Vec2::new(10.0, 10.0), radius: 10.0, start: 0.0, sweep: std::f64::consts::PI };
     for (arc, top) in [(bowed, 20.0), (half, 10.0)] {
         let sheet = flat(vec![line([0.0, 0.0], [20.0, 0.0]), line([20.0, 0.0], [20.0, top]), arc, line([0.0, top], [0.0, 0.0])]);
-        let full = crown_loop_sheet(&sheet, 0.25).unwrap();
+        let full = crown_loop_sheet(&sheet, 0.25, &[]).unwrap();
         let lengths = |b: &Body| -> Vec<f64> {
             let mut all: Vec<f64> = crate::edge_geometry(b, &(0..b.edge_count()).collect::<Vec<_>>())
                 .unwrap()

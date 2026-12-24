@@ -1132,13 +1132,13 @@ fn the_pieces_of_a_split_edge_join_only_into_the_curve_they_lie_on() {
     // A spline cut in three at its knots comes back on the control points it had; without its
     // middle it does not.
     let knots = vec![0., 0., 0., 0., 0.4, 0.7, 1., 1., 1., 1.];
-    let whole = solidcraft_kernel::projection::PlanarSpline {
+    let whole = solidcraft_kernel::PlanarSpline {
         degree: 3,
         knots: knots.clone(),
         points: vec![v(0., 0.), v(5., 18.), v(25., -5.), v(40., 9.), v(45., 20.), v(50., 1.)],
         weights: vec![1., 0.8, 1.4, 0.9, 1.1, 1.],
     };
-    let piece = |s: &solidcraft_kernel::projection::PlanarSpline| LinkGeom::Spline {
+    let piece = |s: &solidcraft_kernel::PlanarSpline| LinkGeom::Spline {
         pts: s.points.clone(),
         control: true,
         degree: 3,
@@ -1147,8 +1147,8 @@ fn the_pieces_of_a_split_edge_join_only_into_the_curve_they_lie_on() {
     };
     let nurbs = solidcraft_sketch::Nurbs { knots, weights: whole.weights.clone() };
     let at = |t: f64| solidcraft_sketch::spline_point_mode(&whole.points, true, 3, false, Some(&nurbs), t);
-    let cut = solidcraft_kernel::projection::split_spline_at(&whole, &[at(0.4), at(0.7)], 1e-3).unwrap().unwrap();
-    let [first, middle, last] = cut.iter().map(piece).collect::<Vec<_>>().try_into().unwrap();
+    let cut = solidcraft_kernel::projection::split_spline_at(&whole.to_scx().unwrap(), &[at(0.4), at(0.7)], 1e-3).unwrap().unwrap();
+    let [first, middle, last] = cut.iter().map(|c| piece(&solidcraft_kernel::PlanarSpline::of(c))).collect::<Vec<_>>().try_into().unwrap();
     let Some(LinkGeom::Spline { pts, degree: 3, nurbs: Some(joined), .. }) = joined_pieces(&[last.clone(), first.clone(), middle]) else {
         panic!("one spline")
     };

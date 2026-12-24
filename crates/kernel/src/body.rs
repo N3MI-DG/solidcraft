@@ -4204,6 +4204,14 @@ impl Body {
             && scx_mass::faceted_volume(b).is_ok()
     }
 
+    /// Whether a shell of the body's faces is closed: some face has another region behind it than
+    /// in front. An open sheet lies in one region (main's `open_face_shells` counts those). False
+    /// for a mesh body.
+    pub fn has_closed_shell(&self) -> bool {
+        let region = |f: scx_brep::Face<'_>, side| f.shell(side).region().id();
+        self.scx().is_ok_and(|b| b.faces().any(|f| region(f, scx_brep::FaceSide::Front) != region(f, scx_brep::FaceSide::Back)))
+    }
+
     /// How many shells of faces (1 for a mesh body).
     pub fn shell_count(&self) -> usize {
         if self.mesh.is_some() { 1 } else { self.topology().face_shell_count() }

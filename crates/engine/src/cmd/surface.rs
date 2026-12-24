@@ -11434,7 +11434,6 @@ mod tests {
     /// offset by 2 mm as `Off`, and Edit Face moving every point of one side of `Off` by -2 in x.
     /// The edit is stored point by point of the fitted offset's net as 0.69.2 had it; the offset is
     /// fitted to another net now, and the side's edge is this face's alone, so the edit follows.
-    #[cfg(feature = "solidcore")]
     #[test]
     fn an_edit_face_on_a_certified_offset_saved_by_0_69_2_opens_the_same() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/edit-face-certified-offset-0.69.2.sc");
@@ -11459,7 +11458,6 @@ mod tests {
 
     /// The point at `t` of the boundary curve along v at `net`'s u index `row`: de Boor on that
     /// row of control points (NURBS Book A4.1 along one row).
-    #[cfg(feature = "solidcore")]
     fn u_side_point(net: &solidcraft_kernel::nets::FaceNet, row: usize, t: f64) -> [f64; 3] {
         let (p, n, knots) = (net.degree[1], net.count[1], &net.knots[1]);
         let k = (p..n - 1).find(|&k| t < knots[k + 1]).unwrap_or(n - 1);
@@ -11480,7 +11478,6 @@ mod tests {
     /// Saved by 0.69.2, which fitted the offset with 62 x 15 points, and by 0.70.0, which fitted
     /// it with 61 x 17. Either way the rebuilt edit moves the side's edge by exactly -1 in x (all
     /// its points move alike, and the basis functions sum to 1) and leaves the opposite edge.
-    #[cfg(feature = "solidcore")]
     #[test]
     fn an_edit_face_on_an_offset_follows_it_to_either_releases_net() {
         for release in ["0.69.2", "0.70.0"] {

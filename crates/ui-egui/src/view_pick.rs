@@ -22,7 +22,7 @@ use solidcraft_engine::SectionPlane;
 use solidcraft_engine::doc::{apply_point, is_identity};
 use solidcraft_engine::geom::Mesh;
 use solidcraft_math::cover::Cover;
-use solidcraft_values::Vec3;
+use solidcraft_values::{Plane, Vec3};
 
 use crate::SolveApp;
 

@@ -4,8 +4,6 @@
 
 use solidcraft_values::{Seg2, Vec2};
 
-use crate::vec_geom::Vec2Geom as _;
-
 // A pair of outward-rounded coordinates. Every subdivision below encloses the
 // exact restriction of the input cubic, including de Casteljau rounding.
 #[derive(Clone, Copy)]
@@ -319,6 +317,8 @@ pub fn cubic_cleanup_corners(points: [Vec2; 4], tolerance: f64, join: f64, other
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Seg2Geom as _;
+    use crate::vec_geom::Vec2Geom as _;
 
     #[test]
     fn text_curvature_corners_have_a_certified_height_bound() {

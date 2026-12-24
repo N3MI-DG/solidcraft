@@ -7,8 +7,7 @@ use std::sync::{Mutex, OnceLock};
 use solidcraft_geom::prelude::*;
 use solidcraft_geom::{Ring, TextCorner};
 use solidcraft_kernel::KernelError;
-use solidcraft_kernel::api::record::Plane;
-use solidcraft_values::{Loop2, Seg2, Vec2};
+use solidcraft_values::{Loop2, Plane, Seg2, Vec2};
 
 use crate::link::{LinkGeom, LinkKind, LinkSource};
 use crate::model::{Result, Sketch, SketchError};
@@ -184,7 +183,7 @@ fn bodies(loops: &[Vec<Seg2>], height: f64) -> Result<Option<usize>> {
     });
     match checked {
         Ok(bodies) => Ok(bodies),
-        Err(e) if matches!(e, KernelError::Stopped(_)) || crate::cancel::is_cancelled() || solidcraft_kernel::api::watch::cancelled() => {
+        Err(e) if matches!(e, KernelError::Stopped(_)) || crate::cancel::is_cancelled() || solidcraft_kernel::watch::cancelled() => {
             Err(SketchError::Invalid("the text was stopped".into()))
         }
         Err(_) => Ok(None),

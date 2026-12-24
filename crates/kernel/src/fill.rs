@@ -267,14 +267,14 @@ pub fn patch_edges_crowned(body: &Body, at: &[Vec3], crown: f64) -> Result<Body>
 
 /// A one-face sheet — the flat patch of a loop of three or four sketch curves (Surface › Boundary,
 /// #34060) — with its middle raised by `crown` times the loop's size, its edges kept (main's
-/// #35547). `crown` 0 gives the sheet back as it is. A crown is unported: scx's patch at G0 keeps
+/// #35547), the plane kept along them to the highest of `orders` (#37200). `crown` 0 gives the sheet back as it is. A crown is unported: scx's patch at G0 keeps
 /// a planar loop on its plane whatever the crown (`scx_repair::patch_loop`), and nothing else in
 /// scx raises the middle of a flat face.
 ///
 /// # Errors
 /// A crown out of -0.9…3, a mesh body, a sheet of more than one face or with a hole, or any crown
 /// but 0.
-pub fn crown_loop_sheet(sheet: &Body, crown: f64) -> Result<Body> {
+pub fn crown_loop_sheet(sheet: &Body, crown: f64, _orders: &[Continuity]) -> Result<Body> {
     sheet.require_brep("crown")?;
     // A range test also throws out NaN.
     if !(scx_surfacing::fill::MIN_CROWN..=scx_surfacing::fill::MAX_CROWN).contains(&crown) {

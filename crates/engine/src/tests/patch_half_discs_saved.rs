@@ -416,7 +416,7 @@ fn a_large_design_with_a_patch_saved_by_0_69_0_opens() {
         let own = small.features.len();
         assert_eq!(opened.features.len(), own + 18, "{name}");
         assert_eq!(opened.features[..own], small.features[..], "{name}");
-        assert_eq!((&opened.assembly, opened.faces_renumbered), (&small.assembly, small.faces_renumbered), "{name}");
+        assert_eq!((&opened.assembly, &opened.faces_renumbered), (&small.assembly, &small.faces_renumbered), "{name}");
         assert!(!picks(&text).is_empty() && picks(&text) != picks(&serde_json::to_string(&small).unwrap()), "{name}: renumbered");
     }
 }

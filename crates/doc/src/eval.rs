@@ -1504,12 +1504,10 @@ fn fillet_as_fitted(
     let (built, at) = kernel::failure::location::set_apart(kernel::fillet_removing(body, edges, r, turn));
     let r_out = match built {
         Ok((b, gone)) => Ok((b, None, gone)),
-        Err(e @ (kernel::KernelError::TooLarge(_) | kernel::KernelError::Failed(_) | kernel::KernelError::Wrapper { .. }))
-            if fit == crate::FilletFit::Exact && edges.len() > 1 =>
-        {
+        Err(e) if (e.failed_or_refused() || matches!(e, kernel::KernelError::TooLarge(_))) && fit == crate::FilletFit::Exact && edges.len() > 1 => {
             match kernel::paired_riser_rounds(e, body, edges, r, turn) {
                 Ok((b, gone)) => Ok((b, None, gone)),
-                Err(kernel::KernelError::TooLarge(why)) => Err(kernel::KernelError::TooLarge(without_unusable_fit(&why, r))),
+                Err(kernel::KernelError::TooLarge(why)) => Err(kernel::KernelError::TooLarge(without_unusable_fit(&why, r).into())),
                 Err(e) => Err(e),
             }
         }
