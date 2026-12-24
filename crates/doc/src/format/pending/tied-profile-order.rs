@@ -13,6 +13,7 @@
 //! changes pending and may come from either side of #29898; it is taken as saved after it, as
 //! most such builds were. The last release warns about the newer format number and opens the
 //! design, its picks as this build saved them.
+use crate::design_text::DesignText;
 use serde_json::Value;
 use solidcraft_geom::Seg2Geom;
 use std::collections::BTreeMap;
@@ -20,15 +21,19 @@ use std::collections::BTreeMap;
 /// The last design format written before #29898 changed the order of tied profiles.
 const LAST_FORMAT_BEFORE_29898: u32 = 88;
 
+/// Every pick by place says it is one.
+pub const TEXT_WORDS: &[&str] = &["indices"];
+
 /// Runs once per design, as every pending step does (`format_pending` records it), and a design
 /// this build saves says a format past 88, so it never runs on picks already in the new order.
-pub fn step(v: &mut Value) -> crate::Result<()> {
-    let version = match v.get("format").and_then(Value::as_str) {
+pub fn text_step(text: &str, _applied: Option<&[String]>) -> crate::Result<Option<String>> {
+    let Some(mut design) = DesignText::read(text) else { return Ok(None) };
+    let version = match design.field("format").as_ref().and_then(Value::as_str) {
         Some(format) => crate::format::version_of(format),
         None => Some(1),
     };
     if !version.is_some_and(|n| n <= LAST_FORMAT_BEFORE_29898) {
-        return Ok(());
+        return Ok(None);
     }
     fn holds_indices(v: &Value) -> bool {
         match v {
@@ -37,12 +42,16 @@ pub fn step(v: &mut Value) -> crate::Result<()> {
             _ => false,
         }
     }
-    if !v.get("features").is_some_and(holds_indices) {
-        return Ok(());
+    let mut any = false;
+    for part in design.features.iter().filter(|part| part.contains("indices") || part.contains("\\u")) {
+        any |= holds_indices(&DesignText::value(part)?);
+    }
+    if !any {
+        return Ok(None);
     }
     // Deserialize directly: calling the public reader here would reenter upgrades.
-    let Ok(mut doc) = serde_json::from_value::<crate::Document>(v.clone()) else {
-        return Ok(());
+    let Ok(mut doc) = crate::format::typed(text) else {
+        return Ok(None);
     };
     // For each sketch a pick by place names, the profile now at each former place, when any moved.
     let mut moved: BTreeMap<u64, Option<Vec<usize>>> = BTreeMap::new();
@@ -59,12 +68,9 @@ pub fn step(v: &mut Value) -> crate::Result<()> {
         }
     }
     if moved.values().all(Option::is_none) {
-        return Ok(());
+        return Ok(None);
     }
-    let Some(features) = v.get_mut("features").and_then(Value::as_array_mut) else {
-        return Ok(());
-    };
-    for (feature, saved) in doc.features.iter_mut().zip(features.iter_mut()) {
+    for (index, feature) in doc.features.iter_mut().enumerate() {
         let mut changed = false;
         for (sketch, sel) in feature.kind.profile_sels_mut() {
             if let Some(Some(now)) = moved.get(&sketch) {
@@ -72,10 +78,11 @@ pub fn step(v: &mut Value) -> crate::Result<()> {
             }
         }
         if changed {
-            *saved = serde_json::to_value(&*feature).map_err(|e| crate::DocError::Invalid(format!("design file: {e}")))?;
+            let now = serde_json::to_value(&*feature).map_err(|e| crate::DocError::Invalid(format!("design file: {e}")))?;
+            design.edit(index, |saved| *saved = now)?;
         }
     }
-    Ok(())
+    if design.changed { design.text("").map(Some) } else { Ok(None) }
 }
 
 /// Whether a selection picks profiles by their place in the list, alone or in a mixed pick.

@@ -655,6 +655,54 @@ pub fn as_surface(body: &Body) -> Result<Body> {
     })
 }
 
+/// [`as_surface`] undone (main's `fill_closed_shells`): the same faces, edges and vertices, the
+/// space inside each closed shell material again, or empty where it lies in a shell around
+/// material (a cavity). Open shells stay as they are. Its history is over `[body]`: each face and
+/// edge the body's, kept.
+///
+/// A region is material when an odd number of walls lie between it and the outside: the walls are
+/// the faces with another region behind them, so an open sheet, with one region on both sides, is
+/// none.
+///
+/// # Errors
+/// A mesh body; scx's refusal of the edit.
+pub fn fill_closed_shells(body: &Body) -> Result<Body> {
+    body.require_brep("fill closed shells")?;
+    let b = body.scx()?;
+    let Some(outside) = b.regions().find(|r| r.is_outside()).map(|r| r.id()) else {
+        return made_body(b.clone(), &Changes::default(), &[body]);
+    };
+    // The regions either side of each wall.
+    let mut beside: HashMap<scx_brep::RegionId, Vec<scx_brep::RegionId>> = HashMap::new();
+    for f in b.faces() {
+        let [front, back] = [scx_brep::FaceSide::Front, scx_brep::FaceSide::Back].map(|side| f.shell(side).region().id());
+        if front != back {
+            beside.entry(front).or_default().push(back);
+            beside.entry(back).or_default().push(front);
+        }
+    }
+    let mut material: HashMap<scx_brep::RegionId, bool> = HashMap::from([(outside, false)]);
+    let mut queue = std::collections::VecDeque::from([(outside, false)]);
+    while let Some((region, solid)) = queue.pop_front() {
+        for next in beside.get(&region).into_iter().flatten() {
+            if !material.contains_key(next) {
+                material.insert(*next, !solid);
+                queue.push_back((*next, !solid));
+            }
+        }
+    }
+    with_cx(|cx| {
+        let mut draft = b.edit();
+        for (region, solid) in material {
+            if let Some(rec) = draft.region_mut(region) {
+                rec.solid = solid;
+            }
+        }
+        let (brep, changes) = draft.finish(cx.doc).map_err(|e| scx_err("a surface as a solid", format!("{e:?}")))?;
+        made_body(brep, &changes, &[body])
+    })
+}
+
 /// Face `face` of a body alone, as a surface body of one face (its edges and vertices only).
 pub(crate) fn face_sheet(body: &Body, face: usize) -> Result<Body> {
     body.require_brep("face sheet")?;
@@ -2144,6 +2192,93 @@ pub fn loft_sheet_space_with_rails_legacy_sides(
 ) -> Result<Body> {
     let _ = homogeneous_spacing;
     lofted_sheet_space(sections, Some(joins), rails, fit, false)
+}
+
+/// The refusal of connectors in a loft through 3D sketch curves: scx pairs such sections by their
+/// lengths alone and takes no connector on them (`scx_make::loft::loft_open_space`).
+fn space_connectors_unported() -> KernelError {
+    unported(Gap::Sweeps, "a loft with connectors through 3D sketch curves").into()
+}
+
+/// The sections and connectors of a loft through 3D sketch curves, checked as main checks them
+/// before it matches them.
+fn check_space_connectors(sections: &[SpaceLoftSection], connectors: &[Vec<crate::SpaceLoftPoint>]) -> Result<()> {
+    if sections.len() < 2 || sections.len() > 50 {
+        return Err(invalid("a loft needs 2…50 sections"));
+    }
+    if sections.iter().any(space_loft_section_closed) {
+        return Err(KernelError::Failed("not supported yet: connectors on a closed section in a loft through 3D sketch curves".into()));
+    }
+    for (c, at) in connectors.iter().enumerate() {
+        if at.len() != sections.len() {
+            return Err(invalid(format!(
+                "loft connector {} has {} points: it needs one on each of the {} sections, in order",
+                c + 1,
+                at.len(),
+                sections.len()
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The connectors a surface loft through open 3D sketch sections shows (#34055): each given one
+/// (its place in `connectors`) and each pair of vertices the match finds by itself (`None`), with
+/// its point on every section in loft order.
+///
+/// # Errors
+/// As [`loft_sheet_space_connected`] for sections and connectors it refuses. Unported: scx does
+/// not say how it pairs sections in space.
+pub fn loft_space_shown(
+    sections: &[SpaceLoftSection],
+    joins: &[Vec<bool>],
+    connectors: &[Vec<crate::SpaceLoftPoint>],
+) -> Result<Vec<(Option<usize>, Vec<crate::SpaceLoftPoint>)>> {
+    let _ = joins;
+    check_space_connectors(sections, connectors)?;
+    Err(space_connectors_unported())
+}
+
+/// The points the loft [`loft_space_shown`] shows pairs with the one at the fraction of a piece of
+/// a section (`(section, piece, fraction)`): one on every section. `None` where there is no such
+/// point.
+///
+/// # Errors
+/// As [`loft_space_shown`].
+pub fn loft_space_paired(
+    sections: &[SpaceLoftSection],
+    joins: &[Vec<bool>],
+    connectors: &[Vec<crate::SpaceLoftPoint>],
+    (section, _piece, _fraction): (usize, usize, f64),
+) -> Result<Option<Vec<crate::SpaceLoftPoint>>> {
+    let _ = joins;
+    check_space_connectors(sections, connectors)?;
+    if section >= sections.len() {
+        return Ok(None);
+    }
+    Err(space_connectors_unported())
+}
+
+/// [`loft_sheet_space_with_rails_joined`] without rails, with `connectors` (#34055): each a point
+/// on every section, in order, pairing those points as connectors pair the points of planar sketch
+/// sections. Without connectors it is that loft.
+///
+/// # Errors
+/// As [`loft_sheet_space_with_rails_joined`]; invalid input for a connector with not one point a
+/// section; not supported yet for closed sections. Unported with any connector.
+pub fn loft_sheet_space_connected(
+    sections: &[SpaceLoftSection],
+    joins: &[Vec<bool>],
+    connectors: &[Vec<crate::SpaceLoftPoint>],
+    faced: bool,
+    homogeneous_spacing: bool,
+) -> Result<Body> {
+    let _ = homogeneous_spacing;
+    if connectors.is_empty() {
+        return lofted_sheet_space(sections, Some(joins), &[], crate::RailFit::default(), faced);
+    }
+    check_space_connectors(sections, connectors)?;
+    Err(space_connectors_unported())
 }
 
 /// Whether a section of a loft through 3D sketch curves ([`loft_sheet_space_with_rails`]) is

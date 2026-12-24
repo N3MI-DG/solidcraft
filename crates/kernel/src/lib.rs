@@ -247,6 +247,7 @@ pub mod step_pmi;
 mod step_probe_tests;
 mod stitch_split;
 pub mod stop;
+mod support;
 mod surface_extend;
 mod surface_kind;
 mod surface_offset;
@@ -312,6 +313,7 @@ pub use blend::largest_fit_note;
 pub use blend::named_blend_fit;
 pub use blend::named_fit;
 pub use blend::names_largest_fit;
+pub use blend::paired_riser_rounds;
 pub use blend::scale_fit_note;
 pub use blend::sewn_seam_changing_chamfer_side;
 pub use blend::smooth_picks;
@@ -465,6 +467,7 @@ pub use draft_corners::draft_corners;
 pub use eval_geometry::BoundaryEdge;
 pub use eval_geometry::CurveGeometry;
 pub use eval_geometry::FaceGeometry;
+pub use eval_geometry::PatchDistance;
 pub use eval_geometry::edge_geometry;
 pub use eval_geometry::edge_wire_plane;
 pub use eval_geometry::face_boundaries;
@@ -518,6 +521,7 @@ pub use iso::iso_grid;
 pub use loft_blend::loft_blend;
 pub use loft_centerline::loft_along_centerline;
 pub use loft_centerline::loft_rail_runs_through_middles;
+pub use loft_centerline::loft_sheet_along_centerline;
 pub use loft_shape::{
     LoftArrowsGiven, LoftEndFrame, LoftLeave, LoftPoint, LoftShape, LoftShown, loft_arrow_angle, loft_end_arrows, loft_outline_lengths,
     loft_outline_place, loft_paired_points, loft_section_point, profile_curve_fraction, profile_curve_point,
@@ -593,6 +597,7 @@ pub use point_path::PARALLEL_ANGLE;
 pub use point_path::PathPiece;
 pub use point_path::PointPath;
 pub use point_path::SpaceBezier;
+pub use point_path::SpaceLoftPoint;
 pub use point_path::along_path;
 pub use point_path::curve_path;
 pub use point_path::directions_parallel;
@@ -600,11 +605,13 @@ pub use point_path::edge_line;
 pub use point_path::edge_path;
 pub use point_path::face_section_along;
 pub use point_path::path_segs;
+pub use point_path::point_path_outline;
 pub use point_path::polyline_fraction_at;
 pub use point_path::polyline_point_at;
 pub use point_path::project_onto_face;
 pub use point_path::projection_folds;
 pub use point_path::sketch_record_curve;
+pub use point_path::space_loft_curve_point;
 pub use polybool::faceted_boolean;
 pub use polyhedron::HalfSpace;
 pub use polyhedron::convex_polyhedron;
@@ -736,7 +743,12 @@ pub use sew::sew_touching;
 pub use sew::sew_touching_traced;
 /// Whether two directions agree within a cosine: main's `solidcraft_kernel` name for it.
 pub use solidcraft_geom::measure::directions_aligned;
-pub use swept_volume::swept_volume_along;
+/// How far apart two curves of a path may end and start and still run on.
+pub use solidcraft_kernel_api::PATH_JOIN;
+/// The cosine between two directions of any length: main's `solidcraft_kernel` name for it.
+pub use solidcraft_math::affine::direction_cosine;
+pub use support::{leaves_support_edge, trim_and_union};
+pub use swept_volume::{swept_parts, swept_volume_along, swept_volume_direct};
 
 /// A display mesh whose triangle sides run along the guides ([`Body::mesh_with_guides`]).
 #[derive(Clone, Debug, Default)]
@@ -1086,11 +1098,13 @@ pub use surfaces::extrude_sheet;
 pub use surfaces::extrude_sheet_tapered;
 pub use surfaces::extrude_sheet_whole_curves;
 pub use surfaces::faces_turned_over;
+pub use surfaces::fill_closed_shells;
 pub use surfaces::loft_section_closed;
 pub use surfaces::loft_section_spans_plane;
 pub use surfaces::loft_sheet;
 pub use surfaces::loft_sheet_planar_g1;
 pub use surfaces::loft_sheet_shaped;
+pub use surfaces::loft_sheet_space_connected;
 pub use surfaces::loft_sheet_space_with_rails;
 pub use surfaces::loft_sheet_space_with_rails_joined;
 pub use surfaces::loft_sheet_space_with_rails_legacy_sides;
@@ -1098,6 +1112,8 @@ pub use surfaces::loft_sheet_square_ends;
 pub use surfaces::loft_sheet_with_rails;
 pub use surfaces::loft_sheet_with_rails_joined;
 pub use surfaces::loft_sheet_with_rails_legacy_sides;
+pub use surfaces::loft_space_paired;
+pub use surfaces::loft_space_shown;
 pub use surfaces::morph_surface;
 pub use surfaces::patch_edges;
 pub use surfaces::patch_edges_on_face;

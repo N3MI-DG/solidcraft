@@ -204,6 +204,116 @@ pub fn path_segs(path: &PointPath) -> Result<Vec<PathSeg>> {
     path.segs()
 }
 
+/// A point of a loft section drawn in a 3D sketch ([`crate::SpaceLoftSection::Space`]) and where on
+/// it: the piece of its path (one drawn curve) and the fraction (0 to 1) of that piece in the
+/// path's direction, each span of the piece an equal share.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpaceLoftPoint {
+    pub at: Vec3,
+    pub piece: usize,
+    pub fraction: f64,
+}
+
+/// The point at `t` (0 to 1) of `seg`'s own parameter: a line's and an arc's grow with the
+/// length, a free-form span's is its Bézier parameter.
+fn at_parameter(seg: &PathSeg, t: f64) -> Option<Vec3> {
+    match seg {
+        PathSeg::Line { a, b } => Some(a.lerp(*b, t)),
+        _ => match seg.space_bezier() {
+            Some(span) => span.point(t),
+            None => seg.along(t).map(|(p, _)| p),
+        },
+    }
+}
+
+/// The point at `fraction` (0 to 1) of a 3D sketch curve held as `path` (its drawn direction), as a
+/// loft connector's point on it is placed: each span of the curve takes the same part of the
+/// fraction, at its own parameter (main's `space_loft_curve_point`). `None` for a curve with no
+/// spans or a fraction that is not a number.
+///
+/// # Errors
+/// A path whose pieces do not read.
+pub fn space_loft_curve_point(path: &PointPath, fraction: f64) -> Result<Option<Vec3>> {
+    let spans = path.segs()?;
+    if spans.is_empty() || fraction.is_nan() {
+        return Ok(None);
+    }
+    let along = fraction.clamp(0.0, 1.0) * spans.len() as f64;
+    let i = (along.floor() as usize).min(spans.len() - 1);
+    Ok(spans.get(i).and_then(|s| at_parameter(s, along - i as f64)))
+}
+
+/// [`PointPath::points`], each point with the piece of the path it is on and the fraction of that
+/// piece there ([`SpaceLoftPoint`]). Where two pieces meet, the point is the end of the first. A
+/// point is only ever looked for on the span it was made from, so the work grows with the number
+/// of points, not with points times spans.
+///
+/// # Errors
+/// A piece with a point that is not finite, or a span that does not evaluate.
+pub fn point_path_outline(path: &PointPath) -> Result<Vec<SpaceLoftPoint>> {
+    /// Lines shorter than this are left out of a polyline's spans ([`PointPath::segs_by_piece`]).
+    const NO_LENGTH: f64 = 1e-9;
+    let mut out: Vec<SpaceLoftPoint> = Vec::new();
+    for (piece, p) in path.pieces.iter().enumerate() {
+        let points: Vec<(Vec3, f64)> = match p {
+            // A drawn spline's samples are at even steps of each span's own parameter.
+            PathPiece::Spline { fit, .. } if fit.len() > 2 => {
+                let pts = p.points();
+                let steps = pts.len().saturating_sub(1).max(1) as f64;
+                pts.into_iter().enumerate().map(|(i, at)| (at, i as f64 / steps)).collect()
+            }
+            PathPiece::Spline { .. } | PathPiece::Polyline(_) => {
+                let pts = p.points();
+                let lines = pts.windows(2).filter(|w| w[0].dist(w[1]) > NO_LENGTH).count().max(1) as f64;
+                let mut before = 0usize;
+                let mut from = pts.first().copied();
+                pts.into_iter()
+                    .map(|at| {
+                        before += usize::from(from.is_some_and(|f| f.dist(at) > NO_LENGTH));
+                        from = Some(at);
+                        (at, before as f64 / lines)
+                    })
+                    .collect()
+            }
+            PathPiece::Segs(spans) => {
+                let n = spans.len().max(1) as f64;
+                let mut pts: Vec<(Vec3, f64)> = spans.first().map(|s| (s.start(), 0.0)).into_iter().collect();
+                for (i, span) in spans.iter().enumerate() {
+                    let after = span.points_after_start(1e-2);
+                    let last = after.len().saturating_sub(1);
+                    for (j, at) in after.into_iter().enumerate() {
+                        let t = if j == last { 1.0 } else { parameter_near(span, at)? };
+                        pts.push((at, (i as f64 + t) / n));
+                    }
+                }
+                pts
+            }
+        };
+        if !points.iter().all(|(at, _)| at.is_finite()) {
+            return Err(KernelError::Invalid("the sweep path has a bad point".into()));
+        }
+        let skip = usize::from(!out.is_empty());
+        out.extend(points.into_iter().skip(skip).map(|(at, fraction)| SpaceLoftPoint { at, piece, fraction }));
+    }
+    Ok(out)
+}
+
+/// The fraction of `span`'s own parameter at `at`, a point on it: the span's parameter nearest it
+/// (scx's inversion of the curve).
+fn parameter_near(span: &PathSeg, at: Vec3) -> Result<f64> {
+    let bad = || KernelError::Invalid("a segment of the path does not evaluate".into());
+    let (curve, [a, b]) = crate::scx::ops::sweeps::path_curve(span)?;
+    let domain = scx_num::extent1d::Extent1d::new(a, b).ok_or_else(bad)?;
+    let q = crate::scx::point(at.into());
+    let t = crate::scx::with_cx(|cx| {
+        let mut budget = cx.budget();
+        let found = curve.invert_within(q, Some(&domain), &mut budget, cx.stop).ok()?;
+        Some(curve.foot_within(&domain, q, found).t)
+    })
+    .ok_or_else(bad)?;
+    Ok(((t - a) / (b - a)).clamp(0.0, 1.0))
+}
+
 /// Sweep a planar region along a path through 3D sketch curves: its splines exactly, its
 /// polylines as lines.
 pub fn sweep_point_path_with(plane: &Plane, region: &Region2, path: &PointPath, ctl: &SweepControl) -> Result<Body> {

@@ -1,7 +1,7 @@
 //! Points on a cylinder's wall, on `[x, y, z]` points.
 
 use crate::det::DetMath;
-use crate::vector::{add, cross, dot, scaled, sub};
+use crate::vector::{add, cross, dot, length_and_unit, scaled, sub};
 
 /// A point of the generator in the unit radial direction `way`, and the normal of the plane
 /// through that generator and the cylinder axis. `axis` and `way` are in the same frame.
@@ -120,6 +120,38 @@ pub fn hull_round_axis(
     (b[1] - b[0] < std::f64::consts::PI && b.iter().all(|v| v.is_finite())).then_some(b)
 }
 
+/// Whether a plane is transverse to the unit cylinder axis. Its two in-plane directions
+/// then have no axial extent, so a profile cannot be laid out on the wall. The plane's
+/// normal may have any length; a zero or non-finite normal is not transverse.
+#[must_use]
+pub fn plane_is_transverse(normal: [f64; 3], axis: [f64; 3]) -> bool {
+    length_and_unit(normal).is_some_and(|(_, n)| dot(n, axis).abs() >= 1.0 - 1e-8)
+}
+
+/// Whether profiles laid on a cylinder's wall would lose how far apart they are: the sketch plane
+/// is square to the axis (`rise`, the parts of its unit x and y along the axis, both zero), so no
+/// direction of it moves a point along the wall, and two of the profiles' `centres` (`[x, y]` on
+/// the sketch) differ by more than `tol` square to `round`, the parts of x and y that move a
+/// point round it. Such profiles would all be laid at one height.
+#[must_use]
+pub fn stacks_at_one_height(rise: [f64; 2], [tx, ty]: [f64; 2], centres: &[[f64; 2]], tol: f64) -> bool {
+    let lost = |[x, y]: [f64; 2]| y * tx - x * ty;
+    rise.iter().all(|k| k.abs() <= 1e-8) && centres.first().is_some_and(|&first| centres.iter().any(|&c| (lost(c) - lost(first)).abs() > tol))
+}
+
+/// The angle of `off` (square to the axis) from the unit `radial` towards the unit `tangent`, on
+/// the turn about the angle `near`: within a half turn of it.
+fn angle_near(off: [f64; 3], radial: [f64; 3], tangent: [f64; 3], near: f64) -> f64 {
+    on_turn_about(dot(off, tangent).det_atan2(dot(off, radial)), near)
+}
+
+/// The angle `a` on the turn about the angle `near`: whole turns added, within a half turn of it.
+pub fn on_turn_about(a: f64, near: f64) -> f64 {
+    let tau = std::f64::consts::TAU;
+    let a = a - near;
+    near + (a - tau * (a / tau).round())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -187,5 +219,32 @@ mod tests {
         assert!(hull_round_axis(&[], o, Z, x, y, 0.0).is_none());
         assert!(hull_round_axis(&[[f64::NAN, 1.0, 0.0]], o, Z, x, y, 0.0).is_none());
         assert!(hull_round_axis(&pts, o, Z, x, y, f64::INFINITY).is_none());
+    }
+
+    #[test]
+    fn a_plane_transverse_to_the_axis_has_no_axial_extent() {
+        assert!(plane_is_transverse(Z, Z));
+        assert!(plane_is_transverse([0.0, 0.0, -1.0], Z));
+        assert!(!plane_is_transverse([0.0, 1.0, 0.0], Z));
+        assert!(!plane_is_transverse([0.0, 0.6, 0.8], Z));
+        assert!(plane_is_transverse([0.0, 0.0, 2.5], Z));
+        assert!(!plane_is_transverse([0.0, 1.2, 1.6], Z));
+        assert!(!plane_is_transverse([0.0, 0.0, 0.0], Z));
+    }
+
+    #[test]
+    fn profiles_stack_only_where_the_plane_is_square_to_the_axis() {
+        // x runs round the wall: what differs in y is lost.
+        let apart = [[0.0, 8.0], [0.0, -10.0]];
+        let level = [[-5.0, 8.0], [5.0, 8.0]];
+        let stacks = |rise, centres: &[[f64; 2]]| stacks_at_one_height(rise, [1.0, 0.0], centres, 1e-6);
+        assert!(stacks([0.0, 0.0], &apart));
+        assert!(!stacks([0.0, 0.0], &level));
+        assert!(!stacks([0.0, 0.0], &[[0.0, 8.0]]));
+        assert!(!stacks([0.0, 0.0], &[]));
+        // y runs along the axis, as on an upright sketch.
+        assert!(!stacks([0.0, 1.0], &apart));
+        // x is turned a quarter: now it is x that is lost.
+        assert!(stacks_at_one_height([0.0, 0.0], [0.0, 1.0], &level, 1e-6));
     }
 }

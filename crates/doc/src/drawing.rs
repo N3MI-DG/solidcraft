@@ -1716,8 +1716,8 @@ impl Drawing {
         }
         fn controls(c: &mut gdt::Controls, f: Visit<'_>) {
             match c {
-                gdt::Controls::Edge { edge: e, .. } => edge(e, None, f),
-                gdt::Controls::Face { face: a, .. } => face(a, f),
+                gdt::Controls::Edge { edge: e, .. } | gdt::Controls::Axis(gdt::AxisPick::Edge { edge: e, .. }) => edge(e, None, f),
+                gdt::Controls::Face { face: a, .. } | gdt::Controls::Axis(gdt::AxisPick::Face { face: a, .. }) => face(a, f),
                 gdt::Controls::Dimension(_) => {}
             }
         }

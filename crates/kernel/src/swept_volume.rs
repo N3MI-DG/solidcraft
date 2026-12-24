@@ -49,6 +49,28 @@ pub fn swept_volume(b: &Body, motion: &SolidMotion) -> Result<Body> {
     Ok(Body::of_scx(ScxBody::hold(swept.body)))
 }
 
+/// [`swept_volume`] where the kernel joins it directly, refused where only a slower way round
+/// would: scx has one way, so this is it.
+///
+/// # Errors
+/// As [`swept_volume`].
+pub fn swept_volume_direct(b: &Body, motion: &SolidMotion) -> Result<Body> {
+    swept_volume(b, motion)
+}
+
+/// The parts of [`swept_volume`], apart: `b` where it starts and what each of its leading faces
+/// sweeps, whether or not they join into one solid. Unported: scx gives the joined volume only.
+///
+/// # Errors
+/// A mesh body; else always.
+pub fn swept_parts(b: &Body, _motion: &SolidMotion) -> Result<Vec<Body>> {
+    b.require_brep("swept volume")?;
+    Err(KernelError::from(crate::scx::gaps::unported(
+        crate::scx::gaps::Gap::ScxRefuses,
+        "the parts of a swept volume, apart: scx_make::sweep_solid gives the joined volume only",
+    )))
+}
+
 /// The swept volume of `b` carried along `path` without turning (#33511, scx row PF6722). A path that runs on in
 /// one straight line, one way, is a slide, built exactly ([`swept_volume`]). Any other path is
 /// unported: main carries a ball or an upright solid of revolution along it only once the path is

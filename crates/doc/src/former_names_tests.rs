@@ -858,7 +858,9 @@ fn a_design_that_cannot_be_read_leaves_its_numbers_waiting() {
     let mut v = joined(&doc, origin(0, "F1:side~3", NORTH), origin(0, "F1:side", NORTH));
     v["features"][0]["id"] = json!("not a number");
     let drawing = measured(&design(vec![ball(), side_cut()]), &["F1:side~3"]);
-    let (_, drawings, warnings) = with_drawings(vec![drawing], || follow(&mut v, &[Numbering::Today, Numbering::ExactWithPoles])).unwrap();
+    let text = v.to_string();
+    let (now, drawings, warnings) = with_drawings(vec![drawing], || follow(&text, &[Numbering::Today, Numbering::ExactWithPoles])).unwrap();
+    let v: Value = serde_json::from_str(&now.unwrap()).unwrap();
     assert_eq!(v["features"][2]["edge_names"], json!(["?????F1:side~3"]));
     let joint = &v["assembly"]["joints"][0];
     assert_eq!((&joint["a"]["snap"]["edge"], &joint["b"]["snap"]["edge"]), (&json!("?????F1:side~3"), &json!("F1:side")));
@@ -914,8 +916,8 @@ fn a_renumbered_drawing_keeps_its_own_warnings() {
     let doc = design(vec![ball(), side_cut()]);
     let mut d = measured(&doc, &["F1:side~3"]);
     d.load_warnings.push("Sheet 1 sketch: repaired".into());
-    let mut v = saved(&doc, By::Poles);
-    let (_, drawings, _) = with_drawings(vec![d], || follow(&mut v, &[Numbering::Today, Numbering::ExactWithPoles])).unwrap();
+    let text = saved(&doc, By::Poles).to_string();
+    let (_, drawings, _) = with_drawings(vec![d], || follow(&text, &[Numbering::Today, Numbering::ExactWithPoles])).unwrap();
     assert_eq!(drawings[0].load_warnings, ["Sheet 1 sketch: repaired"]);
 }
 

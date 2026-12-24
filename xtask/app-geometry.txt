@@ -157,7 +157,7 @@ crates/doc/src/construct.rs:scale_point vector_fn=1
 crates/doc/src/construct.rs:straight_direction normalized=1
 crates/doc/src/document.rs:AlignFrame::resolve normalized=1
 crates/doc/src/document.rs:Document::resolve_plane_in dot=2,length=7,normalized=2
-crates/doc/src/document.rs:MeshData::eq triangles=4
+crates/doc/src/document.rs:MeshData::eq triangles=2
 crates/doc/src/document.rs:MeshData::generate_crease_normals triangles=3
 crates/doc/src/document.rs:onto_axis vector_fn=1
 crates/doc/src/drawing/auto_marks.rs:KernelRounds::edge dot=5
@@ -261,12 +261,9 @@ crates/doc/src/end_plate_mating.rs:area vector_fn=1
 crates/doc/src/end_plate_mating.rs:non_flat components=4
 crates/doc/src/end_plate_mating.rs:read_end vector_fn=2
 crates/doc/src/end_plate_mating.rs:tolerance_for vector_fn=1
-crates/doc/src/eval.rs:ImportDigests::of triangles=1
-crates/doc/src/eval.rs:MeshDigest::matches triangles=2
 crates/doc/src/eval.rs:ModelBody::mesh_bounds_in dot=6
 crates/doc/src/eval.rs:ModelBody::sketch_frame dot=2
 crates/doc/src/eval.rs:ModelState::driven_params length=1
-crates/doc/src/eval.rs:PreparedMeshImport::body triangles=2
 crates/doc/src/eval.rs:ahead_of vector_fn=1
 crates/doc/src/eval.rs:bridge_tools cross=1,dot=2,normalized=1
 crates/doc/src/eval.rs:build_import_mesh triangles=2
@@ -275,7 +272,6 @@ crates/doc/src/eval.rs:eval_feature_kind components=8
 crates/doc/src/eval.rs:face_plane closest_on_triangle=1,components=2,dot=10,triangles=1
 crates/doc/src/eval.rs:face_samples triangles=1
 crates/doc/src/eval.rs:face_through dot=5,normalized=6
-crates/doc/src/eval.rs:feature_json triangles=1
 crates/doc/src/eval.rs:feature_tools_with_constructor cross=4,dot=9,normalized=5,vector_fn=4
 crates/doc/src/eval.rs:flat_to_end dot=1
 crates/doc/src/eval.rs:footprint_points components=4
@@ -512,11 +508,9 @@ crates/doc/src/naming.rs:samples_up_to triangles=1
 crates/doc/src/occurrence_mirror.rs:is_reflection vector_fn=2
 crates/doc/src/params.rs:Document::driven_params length=1
 crates/doc/src/parting_draft.rs:evaluate vector_fn=1
-crates/doc/src/placed_mesh.rs:PlacedMesh::moved triangles=1
 crates/doc/src/placed_mesh.rs:mesh_outlines cross=1,dot=1,normalized=1
 crates/doc/src/placed_mesh.rs:proper_rigid cross=1,dot=5
 crates/doc/src/placed_mesh.rs:straight_runs dot=1,normalized=2
-crates/doc/src/placement_reuse.rs:same_feature triangles=1
 crates/doc/src/plastic.rs:Document::plastic_values length=1
 crates/doc/src/point_cloud.rs:PointCloud::isolated_points triangles=2
 crates/doc/src/point_cloud.rs:PointCloud::local_ray normalized=2
@@ -824,9 +818,7 @@ crates/engine/src/cmd/component_matrix.rs:inverse_transpose components=1
 crates/engine/src/cmd/component_matrix.rs:rigid_numbers components=14
 crates/engine/src/cmd/component_mirror.rs:mirror vector_fn=1
 crates/engine/src/cmd/component_properties.rs:proper_rotation cross=1,dot=5
-crates/engine/src/cmd/contact_sweep.rs:ContactGeometry::gap triangles=1
 crates/engine/src/cmd/contact_sweep.rs:ContactGeometry::gaps triangles=1
-crates/engine/src/cmd/contact_sweep.rs:ContactGeometry::placed triangles=1
 crates/engine/src/cmd/contact_sweep.rs:ContactGeometry::samples_within components=6
 crates/engine/src/cmd/contact_sweep.rs:ContactGeometry::turned_about_own_axis vector_fn=1
 crates/engine/src/cmd/contact_sweep.rs:contact_mesh cross=1,dot=2,normalized=1,triangles=2
@@ -1074,8 +1066,6 @@ crates/engine/src/cmd/view_navigation.rs:normal_to dot=1
 crates/engine/src/cmd/view_pick.rs:kept_material_from dot=2,normalized=1
 crates/engine/src/cmd/weld.rs:settings_from length=4
 crates/engine/src/cmd/weld.rs:sized length=1
-crates/engine/src/cosmetic_threads.rs:segments_with_budget components=1,cross=2,dot=6,normalized=1,triangles=1
-crates/engine/src/cosmetic_threads.rs:trim dot=2
 crates/engine/src/drawing_balloon_paper.rs:leader normalized=1
 crates/engine/src/drawing_dimension_paper.rs:Turn::on components=2
 crates/engine/src/drawing_dimension_paper.rs:across_ends normalized=2
@@ -2394,8 +2384,6 @@ crates/io/src/airfoil.rs:normalized_points vector_fn=1
 crates/io/src/blend/mesh.rs:mul vector_fn=1
 crates/io/src/blend/mesh/mirror.rs:apply vector_fn=3
 crates/io/src/blend/mesh/mirror.rs:point vector_fn=1
-crates/io/src/design.rs:decode_complex triangles=1
-crates/io/src/design.rs:decode_mesh triangles=1
 crates/io/src/design.rs:encode_complex triangles=1
 crates/io/src/design.rs:encode_mesh triangles=3
 crates/io/src/design.rs:encode_preview triangles=2
@@ -2431,7 +2419,7 @@ crates/io/src/glb.rs:arrays triangles=1
 crates/io/src/glb.rs:export_glb_with unit=1
 crates/io/src/glb.rs:thickness components=3
 crates/io/src/gltf_in.rs:Reader::accessor normalized=1
-crates/io/src/gltf_in.rs:Reader::primitive triangles=3
+crates/io/src/gltf_in.rs:Reader::primitive triangles=2
 crates/io/src/gltf_in.rs:split_rigid cross=1,dot=1,normalized=2
 crates/io/src/kicad_in.rs:Plate::add_mesh triangles=1
 crates/io/src/kicad_in.rs:Plate::into_meshes triangles=4
@@ -2531,6 +2519,7 @@ crates/kernel-probe/src/lib.rs:distance components=5,sqrt=1
 crates/kernel-probe/src/lib.rs:extruded_rectangle components=10
 crates/kernel-probe/src/lib.rs:sub components=3
 crates/kernel-probe/src/lib.rs:unit components=5,sqrt=1
+crates/kernel-solidcore/src/meshbody.rs:Body::mesh_transformed components=11,cross=3,normalized=1,triangles=1
 crates/kernel/services/src/form_fit.rs:star_tangents components=3
 crates/kernel/services/src/mesh_levels.rs:Level::smoothed cross=1,dot=2,triangles=5,unit=2
 crates/kernel/services/src/mesh_levels.rs:cross components=9
@@ -3296,7 +3285,6 @@ crates/render/src/raytrace/glass_mesh.rs:selected_count triangles=1
 crates/render/src/raytrace/image.rs:ImageTask::new_prepared_with_workers triangles=6
 crates/render/src/raytrace/image.rs:ImageTask::prepare_one triangles=3
 crates/render/src/raytrace/image.rs:ImageTask::progress triangles=4
-crates/render/src/raytrace/image.rs:ImageTask::release_completed_work triangles=1
 crates/render/src/raytrace/image.rs:admit_layout_with_workers hypot=2,triangles=3
 crates/render/src/raytrace/image.rs:area_one dot=2
 crates/render/src/raytrace/image.rs:lens_primary_ray dot=3,sqrt=1,unit=1
@@ -3839,7 +3827,7 @@ crates/ui-egui/src/feature_dims.rs:extrude_lines unit=1
 crates/ui-egui/src/file_load.rs:partial_picture triangles=1
 crates/ui-egui/src/file_load.rs:preview_work_fits components=2,triangles=1
 crates/ui-egui/src/file_load.rs:saved_picture cross=1,normalized=2,triangles=2
-crates/ui-egui/src/file_load.rs:step_staged triangles=3
+crates/ui-egui/src/file_load.rs:step_staged triangles=2
 crates/ui-egui/src/forms_prototype.rs:fallback components=2
 crates/ui-egui/src/forms_prototype/region_geometry/native_face.rs:PreparedFace::classify components=10
 crates/ui-egui/src/forms_prototype/region_geometry/native_face.rs:PreparedFace::empty_tile components=1
@@ -4159,7 +4147,7 @@ crates/ui-egui/src/view_gizmo.rs:widths dot=1,normalized=1
 crates/ui-egui/src/view_pick.rs:apply_dir normalized=1
 crates/ui-egui/src/view_pick.rs:barycentric dot=5
 crates/ui-egui/src/view_pick.rs:cloud_candidates distance=1
-crates/ui-egui/src/view_pick.rs:near_edges distance=1,dot=1
+crates/ui-egui/src/view_pick.rs:near_edges distance=1
 crates/ui-egui/src/view_pick.rs:pick_command normalized=1
 crates/ui-egui/src/view_pick.rs:refine components=6,cross=1,dot=2,normalized=4,triangles=1
 crates/ui-egui/src/view_pick.rs:section_entry dot=2
@@ -4383,8 +4371,8 @@ crates/viewport-gpu/src/view/cell_occlusion.rs:edge components=5
 crates/viewport-gpu/src/view/clouds.rs:CloudDraws::prepare triangles=1
 crates/viewport-gpu/src/view/indirect.rs:Arena::new components=1
 crates/viewport-gpu/src/view/indirect.rs:Arena::with components=3
-crates/viewport-gpu/src/view/indirect.rs:Indirect::contents triangles=2
-crates/viewport-gpu/src/view/indirect.rs:Indirect::counted triangles=2
+crates/viewport-gpu/src/view/indirect.rs:Indirect::contents triangles=1
+crates/viewport-gpu/src/view/indirect.rs:Indirect::counted triangles=1
 crates/viewport-gpu/src/view/indirect.rs:Indirect::draw triangles=1
 crates/viewport/src/arcball.rs:rotation atan2=1,cross=1,dot=1,normalized=1
 crates/viewport/src/arcball.rs:sheet_point hypot=1

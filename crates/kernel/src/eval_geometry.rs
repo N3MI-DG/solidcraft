@@ -104,6 +104,31 @@ impl FaceGeometry {
             .ok_or_else(|| invalid("point cannot be resolved within the exact face surface tolerance"))
     }
 }
+/// A fitted patch, asked how far points lie from it (a Form's fit, #37130).
+#[derive(Clone, Debug)]
+pub struct PatchDistance(scx_surface::Surface);
+impl PatchDistance {
+    /// `None` for a surface scx does not take.
+    #[must_use]
+    pub fn of(patch: &solidcraft_geom::bspline::NurbsSurface) -> Option<PatchDistance> {
+        Some(PatchDistance(scx_surface::Surface::Nurbs(Arc::new(patch.to_scx()?))))
+    }
+    /// The distance from `p` to the foot of `p` on the patch that scx finds from the parameters
+    /// `near` ([`scx_surface::Surface::foot_near`]), which is never less than the distance to the
+    /// patch; `None` where that is more than `accept`, or no foot was found.
+    #[must_use]
+    pub fn within(&self, p: Vec3, near: [f64; 2], accept: f64) -> Option<f64> {
+        if !p.is_finite() || near.iter().any(|x| !x.is_finite()) {
+            return None;
+        }
+        let stop = crate::scx::call_stop();
+        let mut budget = Budget::new(WORK);
+        let q = crate::scx::point([p.x, p.y, p.z]);
+        let foot = self.0.foot_near(q, Point2::new(near[0], near[1]), &mut budget, &stop).ok()?;
+        let distance = (self.0.point(foot) - q).length();
+        (distance <= accept).then_some(distance)
+    }
+}
 /// Report which guide points come within tolerance of the actual trimmed
 /// material of this body (`scx_bodyq::closest_to_point` over every face).
 pub fn trimmed_guides(body: &Body, points: &[Vec3], tolerance: f64) -> Result<Vec<bool>> {

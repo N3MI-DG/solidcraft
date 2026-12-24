@@ -339,6 +339,36 @@ pub fn face_onto_plane(at: Vec3, normal: Vec3, target: &Plane) -> Option<FaceOnt
     Some(FaceOntoPlane::Turn { origin: at, axis, angle, translate: to * (target.origin - at).dot(to) })
 }
 
+/// World points comparing a run across a sketch plane at a curve's tip and just in from it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EdgeRunProbes {
+    /// The end of the curve.
+    pub tip: Vec3,
+    /// A point a short way along the curve from the tip.
+    pub inset: Vec3,
+    /// The end of the run from the tip.
+    pub tip_end: Vec3,
+    /// The end of the same run from the inset point.
+    pub inset_end: Vec3,
+    /// The first step away from the tip along the run.
+    pub first_step: Vec3,
+}
+
+impl EdgeRunProbes {
+    /// The two parallel runs of length `reach` along the unit direction `across`,
+    /// and a first step of length `step` from the tip, all in `plane`.
+    #[must_use]
+    pub fn new(plane: &Plane, tip: Vec2, inset: Vec2, across: Vec2, reach: f64, step: f64) -> Self {
+        Self {
+            tip: plane.to_world(tip),
+            inset: plane.to_world(inset),
+            tip_end: plane.to_world(tip + across * reach),
+            inset_end: plane.to_world(inset + across * reach),
+            first_step: plane.to_world(tip + across * step),
+        }
+    }
+}
+
 #[cfg(test)]
 mod face_onto_plane_tests {
     use super::*;
@@ -686,5 +716,16 @@ mod same_cut_tests {
         assert!(!same_cut(cut, (Vec3::new(20.001, 0.0, 0.0), cut.1)));
         assert!(!same_cut(cut, (cut.0, Vec3::new(-1.0, 0.0, 0.0))));
         assert!(!same_cut(cut, (Vec3::new(20.0, 5.0, 0.0), cut.1)));
+    }
+
+    #[test]
+    fn edge_run_probes_follow_the_plane_axes_and_origin() {
+        let plane = Plane { origin: Vec3::new(10.0, 20.0, 30.0), ..Plane::YZ };
+        let p = EdgeRunProbes::new(&plane, Vec2::ZERO, Vec2::X, Vec2::Y, 2.0, 0.25);
+        assert_eq!(p.tip, plane.origin);
+        assert_eq!(p.inset, Vec3::new(10.0, 21.0, 30.0));
+        assert_eq!(p.tip_end, Vec3::new(10.0, 20.0, 32.0));
+        assert_eq!(p.inset_end, Vec3::new(10.0, 21.0, 32.0));
+        assert_eq!(p.first_step, Vec3::new(10.0, 20.0, 30.25));
     }
 }

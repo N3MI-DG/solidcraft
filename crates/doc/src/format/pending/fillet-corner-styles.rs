@@ -9,6 +9,8 @@
 //! about the newer format, and keeps the fillets it cannot read.
 use serde_json::Value;
 
+pub const EACH_FEATURE: &[&str] = &["rolling"];
+
 pub fn step(v: &mut Value) -> crate::Result<()> {
     for feature in v.get_mut("features").and_then(Value::as_array_mut).into_iter().flatten() {
         if feature.get("type").and_then(Value::as_str) != Some("fillet") {

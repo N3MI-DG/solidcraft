@@ -31,6 +31,7 @@ pub mod fill_matched;
 mod fill_solve;
 pub mod gdt;
 mod grid;
+pub mod helix_hatch;
 pub mod helix_mesh;
 pub mod ids;
 pub mod inertia;
@@ -101,11 +102,13 @@ pub use solidcraft_math::Region2Geom;
 pub use solidcraft_math::Ring;
 pub use solidcraft_math::Seg2Geom;
 pub use solidcraft_math::Similarity2;
+pub use solidcraft_math::TextCorner;
 pub use solidcraft_math::UnitVec3;
 pub use solidcraft_math::Vec2Geom;
 pub use solidcraft_math::Vec3Geom;
 pub use solidcraft_math::bezier;
 pub use solidcraft_math::chord_step;
+pub use solidcraft_math::cubic_cleanup_corners;
 pub use solidcraft_math::regions_apart;
 
 /// The geometry traits of the record's plain data ([`solidcraft_values::Vec3`],

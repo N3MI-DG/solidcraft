@@ -8,12 +8,15 @@
 //! The last release warns about the newer format number and opens the design, its numbers as
 //! this build saved them.
 use crate::naming::Numbering;
-use serde_json::Value;
 
-pub fn step(v: &mut Value) -> crate::Result<()> {
-    if crate::former_names::saved_on_scx(v) {
-        crate::former_names::follow(v, &[Numbering::Sampled, Numbering::SampledWithPoles])
+/// Every design: one whose own text holds no number may have a drawing that does, a part of its own
+/// in a container.
+pub const TEXT_WORDS: &[&str] = &["{"];
+
+pub fn text_step(text: &str, _applied: Option<&[String]>) -> crate::Result<Option<String>> {
+    if crate::former_names::saved_on_scx(text) {
+        crate::former_names::follow(text, &[Numbering::Sampled, Numbering::SampledWithPoles])
     } else {
-        crate::former_names::follow(v, &[Numbering::Sampled])
+        crate::former_names::follow(text, &[Numbering::Sampled])
     }
 }

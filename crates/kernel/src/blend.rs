@@ -332,7 +332,7 @@ pub fn fillet_g2(body: &Body, edges: &[Vec3], radius: f64) -> Result<Body> {
     if edges.is_empty() || edges.len() > 1000 || edges.iter().any(|p| ![p.x, p.y, p.z].into_iter().all(f64::is_finite)) {
         return Err(KernelError::Invalid("G2 fillet needs 1 to 1000 finite edge points".into()));
     }
-    let plain = crate::scx::ops::blend::fillet_g2(body, edges, radius).and_then(|b| closed(body, b));
+    let plain = crate::scx::ops::blend::fillet_g2(body, edges, radius).and_then(|b| closed(body, b)).and_then(|b| joined(body, b));
     or_carried_on(plain, body, edges, radius, |carried| crate::scx::ops::blend::fillet_g2(carried, edges, radius))
 }
 
@@ -352,6 +352,38 @@ pub(crate) fn or_carried_on(plain: Result<Body>, body: &Body, edges: &[Vec3], re
         (Err(e), [_, _, ..]) if loop_may_carry(&e) => concave_loop_round(body, edges, reach, blend)?.ok_or(e),
         (plain, _) => plain,
     }
+}
+
+/// A sheet's rounds, refused where they leave it with more openings than `input` had: rounding a
+/// seam makes none. Where a seam turns by a few thousandths of a degree the two rounds lie almost
+/// on each other, and their mitre may be found for one of them only (#36217): the other runs on
+/// past it, its edges a loop of their own inside the sheet that no check of a sheet minds.
+fn joined(input: &Body, b: Body) -> Result<Body> {
+    if !b.is_surface() || open_loops(&b)? <= open_loops(input)? {
+        return Ok(b);
+    }
+    Err(KernelError::Failed(
+        "the rounds come apart where the seam turns very slightly: make the seam straight there, or its turn larger, or use a round of constant radius".into(),
+    ))
+}
+
+/// How many separate runs the open edges of `body` make, read from its topology.
+fn open_loops(body: &Body) -> Result<usize> {
+    let brep = body.scx()?;
+    // Each run as the vertices its edges end at; a closed edge has one.
+    let mut runs: Vec<BTreeSet<VertexId>> = Vec::new();
+    for e in brep.edges().filter(|e| e.uses().count() == 1) {
+        let mut run: BTreeSet<VertexId> = [e.start().id(), e.end().id()].into_iter().collect();
+        runs.retain(|other| {
+            let meets = !run.is_disjoint(other);
+            if meets {
+                run.extend(other);
+            }
+            !meets
+        });
+        runs.push(run);
+    }
+    Ok(runs.len())
 }
 
 /// A fillet's result, refused when a face's boundary crosses itself (#871): rounds that
@@ -454,6 +486,24 @@ fn fillet_carrying(body: &Body, edges: &[Vec3], radius: f64, turn: FilletTurn) -
         },
         Err(e) => Err(e),
     }
+}
+
+/// Two equal rounds on the edges of a step that use up its riser and meet along one edge
+/// (main's 8db7672611). The pair places a round elsewhere than the rounds
+/// made one at a time do, so it is for a caller that wants exactly this radius and that
+/// [`fillet_removing`] has refused, with `refused`: one that would take a smaller radius searches
+/// for it instead.
+///
+/// scx has no such pair yet (its row for solidcore's `BlendOptions::paired_riser`), so the
+/// refusal stands.
+///
+/// # Errors
+/// `refused`; or that the work was stopped.
+pub fn paired_riser_rounds(refused: KernelError, _body: &Body, _edges: &[Vec3], _radius: f64, _turn: FilletTurn) -> Result<(Body, Vec<Vec3>)> {
+    if stopped() || crate::watch::cancelled() {
+        return Err(crate::watch::cancelled_error("fillet"));
+    }
+    Err(refused)
 }
 
 /// Whether the stop token over this thread's work was stopped.
@@ -4098,6 +4148,125 @@ mod tests {
             }
         }
         chain
+    }
+
+    /// solidcore#3466: the round 2.8 of a window's outer top edge in a wall 3 thick (x 0 to 3,
+    /// the window z 15 to 45 through it, its sides `|y| = 15 + 0.2 x` to x = 2.6, then narrowing
+    /// by 1.05 a unit of x: filled inner corners), whose rail reaches the corner cuts past the
+    /// edge's ends. SMLib refuses it as running into the material (the plain fillet, and the
+    /// taper fit's first try), and every fallback of the feature's fillet refuses it too; the
+    /// feature's last try builds it cut off by the window's walls carried on up through the
+    /// ceiling. What it takes: at `x` in from the outer face the round's section rises
+    /// `r - sqrt(r^2 - (r - x)^2)` above the ceiling, over the window's width there with its
+    /// sides and corner cuts carried on, `2 (15 + 0.2 x)` to 2.6 and less `2 (0.2 + 1.05)` a
+    /// unit of x past it (Simpson's rule in `x = t^2`, split at 2.6; 2000 panels a piece).
+    #[test]
+    fn a_window_round_the_fallbacks_refuse_builds_cut_off_by_the_window_s_walls() {
+        let (r, cut) = (2.8_f64, 2.6_f64);
+        let side = |x: f64| 15.0 + 0.2 * x;
+        let pts = [(-1.0, side(-1.0)), (cut, side(cut)), (3.5, side(cut) - 1.05 * (3.5 - cut))];
+        let mut outline: Vec<Vec2> = pts.iter().map(|&(x, y)| Vec2::new(x, -y)).collect();
+        outline.extend(pts.iter().rev().map(|&(x, y)| Vec2::new(x, y)));
+        let window = crate::extrude(&Plane::XY, &[Region2 { outer: Loop2::polygon(&outline), holes: vec![] }], 15.0, 45.0).unwrap().pop().unwrap();
+        let wall = crate::box_solid(Vec3::new(0.0, -30.0, 0.0), Vec3::new(3.0, 30.0, 60.0)).unwrap();
+        let part = crate::boolean(&wall, &window, crate::BoolOp::Cut).unwrap().unwrap();
+        let edge = [Vec3::new(0.0, 0.0, 45.0)];
+        assert!(matches!(crate::fillet(&part, &edge, r), Err(KernelError::TooLarge(_))), "the plain fillet is refused");
+        let (rounded, gone) = fillet_removing(&part, &edge, r, FilletTurn::Mitre).unwrap();
+        assert!(gone.is_empty());
+        assert_eq!(rounded.shell_count(), 1);
+        assert!(rounded.validity().is_empty(), "{:?}", rounded.validity());
+        let width = |x: f64| 2.0 * if x <= cut { side(x) } else { side(cut) - 1.05 * (x - cut) };
+        let f = |t: f64| {
+            let x = t * t;
+            2.0 * t * (r - (r * r - (r - x) * (r - x)).max(0.0).sqrt()) * width(x)
+        };
+        let simpson = |lo: f64, hi: f64| {
+            let n = 2000;
+            let h = (hi - lo) / f64::from(n);
+            let inner: f64 = (1..n).map(|i| if i % 2 == 1 { 4.0 } else { 2.0 } * f(lo + f64::from(i) * h)).sum();
+            (f(lo) + f(hi) + inner) * h / 3.0
+        };
+        let expect = simpson(0.0, cut.sqrt()) + simpson(cut.sqrt(), r.sqrt());
+        let got = crate::measure(&part).unwrap().volume - crate::measure(&rounded).unwrap().volume;
+        assert!((got - expect).abs() < 1e-6, "took {got}, expected {expect}");
+    }
+
+    /// A 90 x 50 x 12 plate with a 12 thick wall standing on its back, the wall's sides leaning
+    /// in 30 over a height of 40 (#12979). The plate's top side edges run on along y into the
+    /// wall's side edges at (+-45, -12, 12), where the wall's front lies between the plate's top
+    /// and the wall's leaning side: the two rounds end there in a step on that front.
+    ///
+    /// With t(a) = tan(a/2) - a/2, a round of radius r between faces whose normals are a apart
+    /// takes r^2 t(a) off for each unit of length. The plate's edges have a = pi/2 over the
+    /// lengths 2 (12 - r) upright, 90 - 2r along the front and 2 (38 - r) along the sides, with a
+    /// ball corner of r^3 (1 - pi/6) at each front corner; the wall's have cos a = 4/5, so
+    /// tan(a/2) = 1/3, over 12 each.
+    #[test]
+    fn a_tangent_chain_running_on_past_a_step_rounds_every_edge_of_it() {
+        let plate = crate::build::box_solid(Vec3::new(-45.0, -50.0, 0.0), Vec3::new(45.0, 0.0, 12.0)).unwrap();
+        // the wall's profile in (x, -z), extruded along +y
+        let side = Plane { origin: Vec3::ZERO, x: Vec3::new(1.0, 0.0, 0.0), y: Vec3::new(0.0, 0.0, -1.0) };
+        let outline = [Vec2::new(-45.0, -12.0), Vec2::new(-15.0, -52.0), Vec2::new(15.0, -52.0), Vec2::new(45.0, -12.0)];
+        let wall = crate::build::extrude(&side, &[Region2 { outer: Loop2::polygon(&outline), holes: vec![] }], -12.0, 0.0).unwrap().pop().unwrap();
+        let body = crate::boolean(&plate, &wall, crate::BoolOp::Union).unwrap().unwrap();
+        // 90 * 50 * 12, and the trapezium (90 + 30) / 2 * 40 by 12
+        assert!((crate::measure(&body).unwrap().volume - 82800.0).abs() < 1e-6);
+        // the report's five picks
+        let picks = [
+            Vec3::new(0.0, -50.0, 12.0),
+            Vec3::new(-45.0, -50.0, 6.0),
+            Vec3::new(45.0, -50.0, 6.0),
+            Vec3::new(45.0, -31.0, 12.0),
+            Vec3::new(-45.0, -31.0, 12.0),
+        ];
+        let chain = tangent_chain(&body, &picks).unwrap();
+        assert_eq!(chain.len(), 7, "the wall's two side edges are in the chain: {chain:?}");
+        let pi = std::f64::consts::PI;
+        let (square, leaning) = (1.0 - pi / 4.0, 1.0 / 3.0 - 0.8f64.det_acos() / 2.0);
+        for r in [1.0, 2.0, 3.0, 5.0] {
+            let length = 2.0 * (12.0 - r) + (90.0 - 2.0 * r) + 2.0 * (38.0 - r);
+            let taken = r * r * (square * length + leaning * 24.0) + 2.0 * r * r * r * (1.0 - pi / 6.0);
+            let (out, gone) = fillet_removing(&body, &chain, r, FilletTurn::Mitre).unwrap();
+            assert!(gone.is_empty(), "r {r}: {gone:?}");
+            assert!(out.validity().is_empty(), "r {r}: {:?}", out.validity());
+            let volume = crate::measure(&out).unwrap().volume;
+            assert!((volume - (82800.0 - taken)).abs() < 1e-6, "r {r}: {volume}, not {}", 82800.0 - taken);
+            assert!(out.history().is_some(), "r {r}: the rounds' faces come from the picked edges");
+        }
+    }
+
+    /// Two upright edges in one line at (0, 10): below z = 10 their other face is y = 10, above
+    /// it y = 10 + x, and they share x = 0. The rounds' rails on x = 0 are y = 10 - r and
+    /// y = 10 + r - r sqrt(2), apart by r (2 - sqrt(2)) at every r, so they end in a step on the
+    /// upper block's underside. The narrower wedge goes first, whichever is picked first.
+    ///
+    /// Each takes off its section over a length of 10: with the faces' normals pi/2 and pi/4
+    /// apart, a round r^2 (tan(a/2) - a/2) and a chamfer d^2 sin(a) / 2.
+    #[test]
+    fn blends_that_end_in_a_step_go_narrower_wedge_first_in_either_pick_order() {
+        let lower = crate::build::box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
+        let outline = [Vec2::ZERO, Vec2::new(10.0, 0.0), Vec2::new(10.0, 20.0), Vec2::new(0.0, 10.0)];
+        let upper =
+            crate::build::extrude(&Plane::XY, &[Region2 { outer: Loop2::polygon(&outline), holes: vec![] }], 10.0, 20.0).unwrap().pop().unwrap();
+        let body = crate::boolean(&lower, &upper, crate::BoolOp::Union).unwrap().unwrap();
+        // the box's 1000, and the trapezium (10 + 20) / 2 * 10 by 10
+        let whole = 2500.0;
+        assert!((crate::measure(&body).unwrap().volume - whole).abs() < 1e-6);
+        let (below, above) = (Vec3::new(0.0, 10.0, 5.0), Vec3::new(0.0, 10.0, 15.0));
+        let pi = std::f64::consts::PI;
+        let round = (1.0 - pi / 4.0) + (2f64.sqrt() - 1.0 - pi / 8.0);
+        let bevel = 0.5 + 2f64.sqrt() / 4.0;
+        for picks in [[below, above], [above, below]] {
+            for size in [1.0, 2.0, 3.0] {
+                for (what, built, section) in [("round", fillet(&body, &picks, size), round), ("chamfer", chamfer(&body, &picks, size), bevel)] {
+                    let out = built.unwrap();
+                    assert!(out.validity().is_empty(), "{what} {size}: {:?}", out.validity());
+                    let (volume, want) = (crate::measure(&out).unwrap().volume, whole - 10.0 * size * size * section);
+                    assert!((volume - want).abs() < 1e-6, "{what} {size}: {volume}, not {want}");
+                }
+            }
+        }
     }
 
     /// Keeping chain membership in an array changes neither which edges a tangent chain holds nor

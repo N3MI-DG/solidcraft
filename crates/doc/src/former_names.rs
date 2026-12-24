@@ -33,6 +33,7 @@ use serde_json::{Map, Value};
 use solidcraft_geom::prelude::*;
 use solidcraft_values::Vec3;
 
+use crate::design_text::DesignText;
 use crate::drawing::Drawing;
 use crate::name_lookup::{LEGACY_MARK, Marked, legacy_name, pick_reach};
 use crate::naming::{Former, Numbering, edge_names, names_identity};
@@ -64,9 +65,15 @@ pub(crate) fn with_drawings<T>(drawings: Vec<Drawing>, upgrade: impl FnOnce() ->
     done.map(|done| (done, reading.drawings, reading.warnings))
 }
 
-/// Whether the design `v` was last saved by a build on scx: its kernel stamp names scx.
-pub(crate) fn saved_on_scx(v: &Value) -> bool {
-    v.pointer("/kernel/route").and_then(Value::as_object).is_some_and(|r| r.values().any(|k| k == "scx"))
+/// Whether the design of this text was last saved by a build on scx: its kernel stamp names scx.
+pub(crate) fn saved_on_scx(text: &str) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Says {
+        #[serde(default)]
+        kernel: Value,
+    }
+    let says = serde_json::from_str::<Says>(text).ok();
+    says.as_ref().and_then(|s| s.kernel.get("route")).and_then(Value::as_object).is_some_and(|r| r.values().any(|k| k == "scx"))
 }
 
 /// Whether a step of this read has already brought the references to today's numbers.
@@ -111,6 +118,15 @@ impl Pass {
 /// Whether the text of a design may hold a name to look for again ([`look_again`]).
 pub(crate) fn may_wait(text: &str) -> bool {
     text.contains("\"???")
+}
+
+/// Whether a part of a design's text may hold a name `pass` takes: an escape may spell it another way.
+fn may_hold(text: &str, pass: Pass) -> bool {
+    text.contains("\\u")
+        || match pass {
+            Pass::All(_) => numbered(text),
+            Pass::Waiting => may_wait(text),
+        }
 }
 
 /// One saved reference: its name, the body it says it is on, and the point saved with it.
@@ -819,53 +835,60 @@ impl Timeline {
     }
 }
 
-/// Bring every numbered reference in the design `v`, and in its drawings, to today's names, `v`
-/// having been saved by a build that numbered as one of `numberings` says (one of [`NUMBERINGS`]).
-pub(crate) fn follow(v: &mut Value, numberings: &[Numbering]) -> crate::Result<()> {
+/// Bring every numbered reference in the design of this text, and in its drawings, to today's
+/// names, the design having been saved by a build that numbered as one of `numberings` says (one of
+/// [`NUMBERINGS`]). Gives the text rewritten, or `None` where nothing in it changes.
+pub(crate) fn follow(text: &str, numberings: &[Numbering]) -> crate::Result<Option<String>> {
     let set = NUMBERINGS.iter().position(|set| *set == numberings);
     let set = set.ok_or_else(|| crate::DocError::Invalid("a format step gives numberings that are not listed".into()))?;
     READING.with(|r| r.borrow_mut().followed = true);
-    bring_up_to_date(v, Pass::All(set));
-    Ok(())
+    bring_up_to_date(text, Pass::All(set))
 }
 
-/// Look again for the names in the design `v`, and in its drawings, that were left waiting when
-/// it opened before ([`Marked::Waiting`]).
-pub(crate) fn look_again(v: &mut Value) {
-    if !followed() {
-        bring_up_to_date(v, Pass::Waiting);
-    }
+/// Look again for the names in the design of this text, and in its drawings, that were left waiting
+/// when it opened before ([`Marked::Waiting`]). Gives the text as [`follow`] does.
+pub(crate) fn look_again(text: &str) -> crate::Result<Option<String>> {
+    if followed() { Ok(None) } else { bring_up_to_date(text, Pass::Waiting) }
 }
 
-fn bring_up_to_date(v: &mut Value, pass: Pass) {
+fn bring_up_to_date(text: &str, pass: Pass) -> crate::Result<Option<String>> {
+    let Some(mut design) = DesignText::read(text) else { return Ok(None) };
     let mut drawings = READING.with(|r| std::mem::take(&mut r.borrow_mut().drawings));
     let mut warnings = Vec::new();
-    let evaluated = rewrite(v, &mut drawings, pass, &mut warnings);
+    let evaluated = rewrite(text, &mut design, &mut drawings, pass, &mut warnings);
     READING.with(|r| {
         let mut r = r.borrow_mut();
         r.drawings = drawings;
         r.warnings.append(&mut warnings);
     });
-    if let Some(model) = evaluated {
+    if let Some(model) = evaluated? {
         crate::UpgradeEvaluation::hand_on(model);
     }
+    if design.changed { design.text("").map(Some) } else { Ok(None) }
 }
 
-/// The names of `v` and `drawings` that `pass` takes, brought to today's. Gives the evaluation it
-/// made, if any.
-fn rewrite(v: &mut Value, drawings: &mut [Drawing], pass: Pass, warnings: &mut Vec<String>) -> Option<Model> {
-    let holding: Vec<usize> = match v.get("features").and_then(Value::as_array) {
-        Some(a) => a.iter().enumerate().filter(|(_, f)| holds(f, pass, |v, f| visit_feature(v, &[], f))).map(|(i, _)| i).collect(),
-        None => Vec::new(),
-    };
+/// The names of `design`, the parts of `text`, and of `drawings` that `pass` takes, brought to
+/// today's. Gives the evaluation it made, if any.
+fn rewrite(
+    text: &str,
+    design: &mut DesignText<'_>,
+    drawings: &mut [Drawing],
+    pass: Pass,
+    warnings: &mut Vec<String>,
+) -> crate::Result<Option<Model>> {
+    let mut holding: Vec<usize> = Vec::new();
+    for (i, part) in design.features.iter().enumerate() {
+        if may_hold(part, pass) && holds(&DesignText::value(part)?, pass, |v, f| visit_feature(v, &[], f)) {
+            holding.push(i);
+        }
+    }
     // Everything beside the timeline is on the finished model.
-    let sections: Vec<String> = v
-        .as_object()
-        .map(|o| {
-            let held = |k: &str, v: &Value| beside_timeline(k) && holds(v, pass, |v, f| visit_section(v, k, &mut |_, s| f(s)));
-            o.iter().filter(|(k, v)| held(k, v)).map(|(k, _)| k.clone()).collect()
-        })
-        .unwrap_or_default();
+    let mut sections: Vec<String> = Vec::new();
+    for (k, part) in &design.fields {
+        if beside_timeline(k) && may_hold(part, pass) && holds(&DesignText::value(part)?, pass, |v, f| visit_section(v, k, &mut |_, s| f(s))) {
+            sections.push(k.clone());
+        }
+    }
     // The drawings that hold such a name, by their place among the design's.
     let mut drawn: Vec<usize> = Vec::new();
     for (i, d) in drawings.iter_mut().enumerate() {
@@ -885,7 +908,8 @@ fn rewrite(v: &mut Value, drawings: &mut [Drawing], pass: Pass, warnings: &mut V
     }
     if matches!(pass, Pass::All(_)) {
         // The numbers the linked design gave its faces: this design cannot say what they are today.
-        for f in v.get("features").and_then(Value::as_array).into_iter().flatten() {
+        for part in design.features.iter().filter(|part| part.contains("link_faces") && may_hold(part, pass)) {
+            let f = DesignText::value(part)?;
             let mut names = f.get("link_faces").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_array).flatten();
             if names.any(|n| n.as_str().is_some_and(numbered)) {
                 warnings.push(format!(
@@ -897,12 +921,12 @@ fn rewrite(v: &mut Value, drawings: &mut [Drawing], pass: Pass, warnings: &mut V
         }
     }
     if holding.is_empty() && sections.is_empty() && drawn.is_empty() {
-        return None;
+        return Ok(None);
     }
     // Deserialize directly: calling the public reader here would reenter upgrades.
-    let Ok(mut doc) = serde_json::from_value::<Document>(v.clone()) else {
-        wait_all(v, drawings, pass, warnings);
-        return None;
+    let Ok(mut doc) = crate::format::typed(text) else {
+        wait_all(design, drawings, pass, warnings)?;
+        return Ok(None);
     };
     // A container keeps its imports' files beside the design: without them no import builds here,
     // and every name on one would wait for ever.
@@ -1021,14 +1045,17 @@ fn rewrite(v: &mut Value, drawings: &mut [Drawing], pass: Pass, warnings: &mut V
             *s.name = now;
         };
         if index < end {
-            let Some(slot) = v.get_mut("features").and_then(Value::as_array_mut).and_then(|a| a.get_mut(index)) else { continue };
             let (what, points) = own.doc.features.get(index).map(|f| (f.name.clone(), f.kind.face_points())).unwrap_or_default();
-            let held = kept_walls(slot);
-            visit_feature(slot, &points, &mut |s| one(&what, s));
-            if kept_walls(slot) > held {
+            let mut turned = false;
+            design.edit(index, |slot| {
+                let held = kept_walls(slot);
+                visit_feature(slot, &points, &mut |s| one(&what, s));
+                turned = kept_walls(slot) > held;
+            })?;
+            if turned {
                 warnings.push(older_reader(&what));
             }
-            if changed && let Ok(feature) = serde_json::from_value::<crate::Feature>(slot.clone()) {
+            if changed && let Some(Ok(feature)) = design.features.get(index).map(|part| crate::format::typed_feature(part)) {
                 if let Some(place) = lifted.borrow_mut().as_mut().and_then(|l| l.doc.features.get_mut(index)) {
                     *place = crate::Feature { suppressed: false, ..feature.clone() };
                 }
@@ -1040,13 +1067,11 @@ fn rewrite(v: &mut Value, drawings: &mut [Drawing], pass: Pass, warnings: &mut V
         }
         let mut turned = false;
         for key in &sections {
-            if let Some(section) = v.get_mut(key.as_str()) {
+            design.edit_fields(|k, _| k == key, &mut |_, section| {
                 let held = kept_walls(section);
                 visit_section(section, key, &mut one);
-                if kept_walls(section) > held {
-                    turned = true;
-                }
-            }
+                turned |= kept_walls(section) > held;
+            })?;
         }
         for (i, d) in drawings.iter_mut().enumerate() {
             if drawn.contains(&i) {
@@ -1058,7 +1083,7 @@ fn rewrite(v: &mut Value, drawings: &mut [Drawing], pass: Pass, warnings: &mut V
             warnings.push(older_reader("joints"));
         }
     }
-    Some(own.model)
+    Ok(Some(own.model))
 }
 
 /// How many between-faces origins in `v` say themselves which wall gives their z.
@@ -1080,9 +1105,10 @@ fn older_reader(what: &str) -> String {
     )
 }
 
-/// Whether the part of a design under `key` is on the finished model and may hold references.
+/// Whether the part of a design under `key` is on the finished model and may hold references. Its
+/// drawings are read on their own, and what an earlier step tells of the design is no part of it.
 fn beside_timeline(key: &str) -> bool {
-    !matches!(key, "features" | "params") && !foreign(key)
+    !matches!(key, "features" | "params" | "drawings" | "faces_renumbered" | "patch_edges_kept") && !foreign(key)
 }
 
 /// Visit the references of a part of the design beside its timeline, held under `key`, each once,
@@ -1161,7 +1187,7 @@ fn visit_weld_pick(pick: &mut Map<String, Value>, f: &mut dyn FnMut(Saved<'_>)) 
 
 /// The names `pass` takes, left waiting: the design's record does not read as it stands, so
 /// nothing says what they are on, and unread numbers must not be taken for today's.
-fn wait_all(v: &mut Value, drawings: &mut [Drawing], pass: Pass, warnings: &mut Vec<String>) {
+fn wait_all(design: &mut DesignText<'_>, drawings: &mut [Drawing], pass: Pass, warnings: &mut Vec<String>) -> crate::Result<()> {
     let mut waiting = 0;
     let mut one = |s: Saved<'_>| {
         if let Some((set, bare)) = pass.takes(s.name) {
@@ -1169,12 +1195,13 @@ fn wait_all(v: &mut Value, drawings: &mut [Drawing], pass: Pass, warnings: &mut 
             waiting += 1;
         }
     };
-    v.get_mut("features").and_then(Value::as_array_mut).into_iter().flatten().for_each(|f| visit_feature(f, &[], &mut one));
-    for (key, section) in v.as_object_mut().into_iter().flatten() {
-        if beside_timeline(key) {
-            visit_section(section, key, &mut |_, s| one(s));
+    for index in 0..design.features.len() {
+        if design.features.get(index).is_some_and(|part| may_hold(part, pass)) {
+            design.edit(index, |f| visit_feature(f, &[], &mut one))?;
         }
     }
+    design
+        .edit_fields(|key, part| beside_timeline(key) && may_hold(part, pass), &mut |key, section| visit_section(section, key, &mut |_, s| one(s)))?;
     drawings.iter_mut().for_each(|d| visit_drawing(d, &mut one));
     if waiting > 0 {
         warnings.push(format!(
@@ -1182,6 +1209,7 @@ fn wait_all(v: &mut Value, drawings: &mut [Drawing], pass: Pass, warnings: &mut 
              they find nothing now, and are looked for again when the saved design next opens"
         ));
     }
+    Ok(())
 }
 
 #[cfg(test)]

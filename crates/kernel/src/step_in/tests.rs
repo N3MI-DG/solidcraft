@@ -1001,6 +1001,208 @@ fn two_rings_written_as_a_torus_less_a_disc_each_import_whole() {
     }
 }
 
+/// A tube bent through the angles `bends` in turn (#34575): its centre line is the circle of
+/// radius 30 about the z axis through (0, −30, 0), from (0, 0, 0) on it clockwise about +z (two
+/// quarter bends: round through (30, −30, 0) to (0, −60, 0)). Its walls have the radii `walls`,
+/// the outer one first; with one, it is a solid rod. Its ends are flat, across the tube. Each
+/// wall of each bend is one face on its own torus about that axis, bounded by the two circles at
+/// its ends and one seam edge round the axis, at tube angle `seam` (0 on the outer equator,
+/// rising towards +z). The inner walls face into the tube (`same_sense` false). The innermost
+/// wall of bend `j`, where `against[j]`, has its loop listed the way round that disagrees with
+/// its `same_sense`: clockwise about its surface's normal on the outer wall, counter-clockwise
+/// on an inner one.
+fn bent_tube_step(walls: &[f64], bends: &[f64], against: &[bool], seam: f64) -> String {
+    use std::f64::consts::FRAC_PI_2;
+    let (bend, centre) = (30.0_f64, [0.0, -30.0, 0.0]);
+    let longitudes: Vec<f64> = std::iter::once(FRAC_PI_2)
+        .chain(bends.iter().scan(FRAC_PI_2, |u, b| {
+            *u -= b;
+            Some(*u)
+        }))
+        .collect();
+    let mut lines: Vec<String> = Vec::new();
+    fn add(lines: &mut Vec<String>, body: String) -> usize {
+        lines.push(format!("#{}={body};\n", lines.len() + 1));
+        lines.len()
+    }
+    fn point(lines: &mut Vec<String>, p: [f64; 3]) -> usize {
+        add(lines, format!("CARTESIAN_POINT('',({:.16},{:.16},{:.16}))", p[0], p[1], p[2]))
+    }
+    fn frame(lines: &mut Vec<String>, origin: [f64; 3], axis: [f64; 3], x: [f64; 3]) -> usize {
+        let o = point(lines, origin);
+        let a = add(lines, format!("DIRECTION('',({:.16},{:.16},{:.16}))", axis[0], axis[1], axis[2]));
+        let x = add(lines, format!("DIRECTION('',({:.16},{:.16},{:.16}))", x[0], x[1], x[2]));
+        add(lines, format!("AXIS2_PLACEMENT_3D('',#{o},#{a},#{x})"))
+    }
+    let at = |p: [f64; 3], d: [f64; 3], s: f64| [p[0] + d[0] * s, p[1] + d[1] * s, p[2] + d[2] * s];
+    let z = [0.0, 0.0, 1.0];
+    // Out from the axis at a longitude, and the way the tube runs there as the longitude grows.
+    let radial = |u: f64| [u.det_cos(), u.det_sin(), 0.0];
+    let along = |u: f64| [-u.det_sin(), u.det_cos(), 0.0];
+    let back = |d: [f64; 3]| [-d[0], -d[1], -d[2]];
+    // Each wall: the circles at the three longitudes, round the tube the way its tube angle
+    // grows (about the tube's way back), each from its one vertex at the seam's tube angle; and
+    // each bend's seam, round the axis the way the longitude grows, from the bend's far end.
+    let mut circles = vec![vec![0_usize; longitudes.len()]; walls.len()];
+    let mut seams = vec![vec![0_usize; bends.len()]; walls.len()];
+    for (w, &radius) in walls.iter().enumerate() {
+        let mut vertices = vec![0_usize; longitudes.len()];
+        for (k, &u) in longitudes.iter().enumerate() {
+            let middle = at(centre, radial(u), bend);
+            let out = at(at([0.0; 3], radial(u), seam.det_cos()), z, seam.det_sin());
+            let p = point(&mut lines, at(middle, out, radius));
+            vertices[k] = add(&mut lines, format!("VERTEX_POINT('',#{p})"));
+            let f = frame(&mut lines, middle, back(along(u)), out);
+            let c = add(&mut lines, format!("CIRCLE('',#{f},{radius:.1})"));
+            circles[w][k] = add(&mut lines, format!("EDGE_CURVE('',#{},#{},#{c},.T.)", vertices[k], vertices[k]));
+        }
+        for j in 0..bends.len() {
+            let f = frame(&mut lines, at(centre, z, radius * seam.det_sin()), z, [1.0, 0.0, 0.0]);
+            let c = add(&mut lines, format!("CIRCLE('',#{f},{:.16})", bend + radius * seam.det_cos()));
+            seams[w][j] = add(&mut lines, format!("EDGE_CURVE('',#{},#{},#{c},.T.)", vertices[j + 1], vertices[j]));
+        }
+    }
+    let face = |lines: &mut Vec<String>, bounds: &[(&str, Vec<(usize, bool)>)], surface: usize, sense: bool| {
+        let mut ids = Vec::new();
+        for (kind, uses) in bounds {
+            let oriented: Vec<String> = uses
+                .iter()
+                .map(|&(e, s)| format!("#{}", add(lines, format!("ORIENTED_EDGE('',*,*,#{e},.{}.)", if s { 'T' } else { 'F' }))))
+                .collect();
+            let l = add(lines, format!("EDGE_LOOP('',({}))", oriented.join(",")));
+            ids.push(format!("#{}", add(lines, format!("{kind}('',#{l},.T.)"))));
+        }
+        add(lines, format!("ADVANCED_FACE('',({}),#{surface},.{}.)", ids.join(","), if sense { 'T' } else { 'F' }))
+    };
+    let mut faces = Vec::new();
+    for (w, &radius) in walls.iter().enumerate() {
+        let outer = w == 0;
+        for j in 0..bends.len() {
+            let f = frame(&mut lines, centre, z, [1.0, 0.0, 0.0]);
+            let torus = add(&mut lines, format!("TOROIDAL_SURFACE('',#{f},{bend:.1},{radius:.1})"));
+            // Counter-clockwise about the torus's normal (out of the tube) round the bend's
+            // (longitude, tube angle) box: along the seam, up the near circle, back along the
+            // seam, down the far circle.
+            let (s, near, far) = (seams[w][j], circles[w][j], circles[w][j + 1]);
+            let mut uses = vec![(s, true), (near, true), (s, false), (far, false)];
+            if outer == (w + 1 == walls.len() && against.get(j) == Some(&true)) {
+                uses.reverse();
+                uses.iter_mut().for_each(|u| u.1 = !u.1);
+            }
+            faces.push(face(&mut lines, &[("FACE_BOUND", uses)], torus, outer));
+        }
+    }
+    // The first end faces back the way the longitude grows, the last on along it. The circles
+    // round the tube run counter-clockwise about that way back, so clockwise about the first
+    // end's normal and counter-clockwise about the last's.
+    let last = longitudes.len() - 1;
+    for (k, first) in [(0, true), (last, false)] {
+        let u = longitudes[k];
+        let normal = if first { along(u) } else { back(along(u)) };
+        let f = frame(&mut lines, at(centre, radial(u), bend), normal, z);
+        let plane = add(&mut lines, format!("PLANE('',#{f})"));
+        let mut bounds = vec![("FACE_OUTER_BOUND", vec![(circles[0][k], !first)])];
+        bounds.extend(circles.iter().skip(1).map(|c| ("FACE_BOUND", vec![(c[k], first)])));
+        faces.push(face(&mut lines, &bounds, plane, true));
+    }
+    let list: Vec<String> = faces.iter().map(|f| format!("#{f}")).collect();
+    let shell = add(&mut lines, format!("CLOSED_SHELL('',({}))", list.join(",")));
+    let solid = add(&mut lines, format!("MANIFOLD_SOLID_BREP('tube',#{shell})"));
+    let ctx = lines.len() as u64 + 2;
+    add(&mut lines, format!("ADVANCED_BREP_SHAPE_REPRESENTATION('',(#{solid}),#{ctx})"));
+    let mut t = String::from(HEAD);
+    t += &lines.concat();
+    t += &context(ctx, "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))");
+    t += TAIL;
+    t
+}
+
+/// The bent tube of [`bent_tube_step`] imports whole whichever inner wall's loop disagrees with
+/// its `same_sense`. One that did, beside the other bend's inner wall, was read as the rest of
+/// its torus round its loop: the tube came in closed, reaching x = −35, with 2.3 times its
+/// volume and no error (#34575). By Pappus the tube's volume is its ring's area π(8² − 5²) times
+/// its centre line's length 30π, and its area is the two walls' 2π(8 + 5) times 30π and the two
+/// rings.
+#[test]
+fn a_tube_bent_through_two_torus_faces_imports_whole_whichever_loop_disagrees() {
+    use std::f64::consts::{FRAC_PI_2, PI};
+    let volume = PI * (64.0 - 25.0) * 30.0 * PI;
+    let area = 2.0 * PI * 13.0 * 30.0 * PI + 2.0 * PI * (64.0 - 25.0);
+    let mut failed = Vec::new();
+    for against in [[false, false], [true, false], [false, true], [true, true]] {
+        for seam in [0.0, FRAC_PI_2, PI] {
+            let what = format!("inner loops against same_sense {against:?}, seam at tube angle {seam:.3}");
+            let imp = match step_import(&bent_tube_step(&[8.0, 5.0], &[FRAC_PI_2, FRAC_PI_2], &against, seam)) {
+                Ok(imp) => imp,
+                Err(e) => {
+                    failed.push(format!("{what}: {e}"));
+                    continue;
+                }
+            };
+            let body = imp.bodies.first().filter(|b| imp.bodies.len() == 1 && b.closed && b.refused.is_none() && !b.body.is_surface());
+            let m = body.and_then(|b| measure(&b.body).ok());
+            let fits = m.as_ref().is_some_and(|m| {
+                let (lo, hi) = (m.bbox.min, m.bbox.max);
+                let corners = [lo.x, lo.y, lo.z, hi.x, hi.y, hi.z];
+                rel(m.volume, volume) < 1e-6
+                    && rel(m.area, area) < 1e-6
+                    && corners.iter().zip([0.0, -68.0, -8.0, 38.0, 8.0, 8.0]).all(|(a, b)| (a - b).abs() < 1e-4)
+            });
+            if !fits {
+                failed.push(format!(
+                    "{what}: {:?} against volume {volume}, area {area}: {:?}",
+                    m.map(|m| (m.faces, m.volume, m.area, m.bbox)),
+                    imp.warnings
+                ));
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:#?}");
+}
+
+/// A rod of radius 8 bent through three, four and five bends ([`bent_tube_step`] with one wall)
+/// imports whole whichever bends have their loops the wrong way round. With the bends of 30°,
+/// 90° and 30° all three the wrong way round, the middle one was read as the rest of its torus:
+/// it has only bends beside it, and with their loops as wrong as its own each confirmed it. The
+/// rod came in closed with 22205.355 mm³ (#34575). By Pappus its volume is its section π 8²
+/// times its centre line's length, 30 times the bends' angle, and its area is the section's
+/// perimeter 2π 8 times that length and the two discs.
+#[test]
+fn a_rod_bent_through_three_to_five_torus_faces_imports_whole_whichever_loops_disagree() {
+    use std::f64::consts::{FRAC_PI_2, PI};
+    let mut failed = Vec::new();
+    for degrees in [&[30.0, 90.0, 30.0][..], &[30.0, 40.0, 50.0, 30.0], &[30.0; 5]] {
+        let bends: Vec<f64> = degrees.iter().map(|d| d * PI / 180.0).collect();
+        let length = 30.0 * bends.iter().sum::<f64>();
+        let (volume, area) = (PI * 64.0 * length, 2.0 * PI * 8.0 * length + 2.0 * PI * 64.0);
+        for wrong in 0..1_u32 << bends.len() {
+            let against: Vec<bool> = (0..bends.len()).map(|j| wrong >> j & 1 == 1).collect();
+            for seam in [0.0, FRAC_PI_2] {
+                let what = format!("bends {degrees:?}, loops against same_sense {against:?}, seam at tube angle {seam:.3}");
+                let imp = match step_import(&bent_tube_step(&[8.0], &bends, &against, seam)) {
+                    Ok(imp) => imp,
+                    Err(e) => {
+                        failed.push(format!("{what}: {e}"));
+                        continue;
+                    }
+                };
+                let body = imp.bodies.first().filter(|b| imp.bodies.len() == 1 && b.closed && b.refused.is_none() && !b.body.is_surface());
+                let m = body.and_then(|b| measure(&b.body).ok());
+                if !m.as_ref().is_some_and(|m| rel(m.volume, volume) < 1e-6 && rel(m.area, area) < 1e-6) {
+                    failed.push(format!(
+                        "{what}: {:?} against volume {volume}, area {area}: {:?}",
+                        m.map(|m| (m.faces, m.volume, m.area)),
+                        imp.warnings
+                    ));
+                }
+            }
+        }
+    }
+    let volume = PI * 64.0 * 30.0 * (150.0 * PI / 180.0);
+    assert!((volume - 15791.367).abs() < 1e-3, "{volume}");
+    assert!(failed.is_empty(), "{} of 112 imports: {failed:#?}", failed.len());
+}
+
 /// The lens of #22669 on the sphere of radius 100 about the origin, bounded by two circle arcs
 /// that meet at A = (60, 69.28, −40) and B = (60, 69.28, 40): the sphere's circle in the plane
 /// x = 60 (radius 80 about +x) from A to B through (60, 80, 0), and its circle through B,
@@ -4744,6 +4946,65 @@ fn a_block_with_a_4400_point_spline_lid_imports_whole_facing_out() {
     assert!(rel(m.volume, want) < 1e-5, "volume {} vs {want}", m.volume);
 }
 
+/// A block under a B-spline top split by a cubic B-spline edge of 5,000 control points lying on
+/// it ([`Synthetic::split_top_block`]). SMLib gives the edge's trim on the top as cubic Bézier
+/// pieces, 3 · 4,997 + 1 = 14,992 points: the export dropped a trim past 4,096 points (the
+/// record's old cap, raised to `MAX_SPLINE_CONTROLS` by #25446) and left it to the kernel, which
+/// builds only straight (u, v) trims on a spline surface, so both top faces were left out ("no
+/// exact p-curve of a B-spline on a spline surface") and the body came in open. Its volume does not
+/// depend on the split: 50 · ∫₀¹⁰⁰ (10 + 0.003 x²) dx = 50 · (1,000 + 1,000) = 100,000 mm³. The
+/// 1,368-point edge (a trim of exactly 4,096 points) imported closed before, and still does.
+#[test]
+fn a_spline_top_split_by_an_edge_with_a_trim_past_4096_points_imports_closed() {
+    for poles in [1_368, 5_000] {
+        let mut w = Synthetic::default();
+        let block = w.split_top_block(poles);
+        let imp = step_import(&w.file(&[block])).unwrap();
+        assert_eq!(imp.bodies.len(), 1, "{poles}: {:?}", imp.warnings);
+        assert!(!imp.warnings.iter().any(|m| m.contains("left out") || m.contains("as surfaces")), "{poles}: {:?}", imp.warnings);
+        let body = &imp.bodies[0];
+        assert!(body.closed && !body.body.is_surface(), "{poles}: {:?}", imp.warnings);
+        let m = measure(&body.body).unwrap();
+        assert!(rel(m.volume, 100_000.0) < 1e-9, "{poles}: volume {} vs 100000", m.volume);
+    }
+}
+
+/// The same block, its splitting edge of 5,000 control points rippled by 1 µm so that no 4,096 of
+/// them hold it to within half the edge's tolerance. The edge was refused ("cannot be reduced to the
+/// 4096 the record holds"), its two faces were left out and the solid with them. The volume does
+/// not depend on where the top is split: 100,000 mm³ as above.
+#[test]
+fn a_spline_top_split_by_a_plain_edge_that_needs_its_5000_points_imports_closed() {
+    let mut w = Synthetic::default();
+    let block = w.rippled_split_top_block(5_000, 1e-3);
+    let imp = step_import(&w.file(&[block])).unwrap();
+    assert_eq!(imp.bodies.len(), 1, "{:?}", imp.warnings);
+    assert!(!imp.warnings.iter().any(|m| m.contains("left out") || m.contains("not imported") || m.contains("as surfaces")), "{:?}", imp.warnings);
+    let body = &imp.bodies[0];
+    assert!(body.closed && !body.body.is_surface(), "{:?}", imp.warnings);
+    assert_eq!(body.body.face_count(), 7);
+    let m = measure(&body.body).unwrap();
+    assert!(rel(m.volume, 100_000.0) < 1e-9, "volume {} vs 100000", m.volume);
+}
+
+/// #28105: a solid whose B-spline top is split by a rational cubic B-spline edge of 5,185 control
+/// points (more than 4,096, within `MAX_SPLINE_CONTROLS = 131,072`) imports whole and closed.
+/// Before the fix, `smlib::export::long_spline` rejected any rational edge spline over 4,096
+/// control points when building the top faces' SMLib pcurves, dropping the solid.
+#[test]
+fn a_spline_top_split_by_a_rational_edge_past_4096_points_imports_closed() {
+    let mut w = Synthetic::default();
+    let block = w.rational_split_top_block(1_728);
+    let imp = step_import(&w.file(&[block])).unwrap();
+    assert_eq!(imp.bodies.len(), 1, "{:?}", imp.warnings);
+    assert!(!imp.warnings.iter().any(|m| m.contains("left out") || m.contains("not imported") || m.contains("as surfaces")), "{:?}", imp.warnings);
+    let body = &imp.bodies[0];
+    assert!(body.closed && !body.body.is_surface(), "{:?}", imp.warnings);
+    assert_eq!(body.body.face_count(), 7);
+    let m = measure(&body.body).unwrap();
+    assert!(rel(m.volume, 100_000.0) < 1e-9, "volume {} vs 100000", m.volume);
+}
+
 /// Times importing a block whose top is one B-spline surface of 4,400 x 2 control points (cubic
 /// along its length, a gentle wave; [`Synthetic::spline_lid_block`]), and prints its faces,
 /// volume and warnings. `SPLINE_LID_POLES` and `SPLINE_LID_DEGREE` change the net. Run by hand:
@@ -5408,6 +5669,31 @@ fn faces_smaller_than_a_coarse_tolerance_read() {
     let half = std::f64::consts::FRAC_PI_2;
     let area = half * r + 4.0 * std::f64::consts::PI * r * r / 8.0 + half * r * (ring * half + r);
     assert!(rel(m.area, area) < 1e-3, "area {} vs {area}", m.area);
+}
+
+/// `tiny_rounds_stepped_bar` (tests/step-regressions): a stepped bar 1 mm deep with two of its
+/// edges rounded 0.008 mm through 45 degrees, in a file stating 0.01 mm. The round's arcs are
+/// 0.0061 mm long, and at the stated tolerance a round's loop encloses no (u, v) area, so the bar
+/// came in as open surfaces. It is read again at a quarter of that arc, as one closed solid with
+/// all 11 faces and the profile's area times the depth: 8 + 3.5 u - u^2 with sharp corners, where
+/// u = r (sqrt 2 - 1) is the height of the middle step, less r^2 (tan(pi / 8) - pi / 8) for each
+/// round.
+#[test]
+fn a_round_with_no_area_at_the_stated_tolerance_is_read_finer() {
+    let imp = step_import(include_str!("../../../../tests/step-regressions/tiny_rounds_stepped_bar.step")).unwrap();
+    assert_eq!(imp.bodies.len(), 1, "{:?}", imp.warnings);
+    let body = &imp.bodies[0];
+    assert!(body.closed, "{:?}", imp.warnings);
+    assert_eq!(body.body.face_count(), 11);
+    let note = "the file states a tolerance of 0.01 mm, but at it a face with edges as short as 6.123e-3 mm encloses no area: read at 1.531e-3 mm";
+    assert!(imp.warnings.iter().any(|w| w.ends_with(note)), "{:?}", imp.warnings);
+    assert_eq!(crate::validation::failing_check(&body.body).unwrap(), crate::validation::Checked::Passed, "{:?}", imp.warnings);
+    let r = 0.008;
+    let t = std::f64::consts::SQRT_2 - 1.0;
+    let u = r * t;
+    let volume = 8.0 + 3.5 * u - u * u - 2.0 * r * r * (t - std::f64::consts::FRAC_PI_8);
+    let m = measure(&body.body).unwrap();
+    assert!(rel(m.volume, volume) < 1e-9, "volume {} vs {volume}", m.volume);
 }
 
 /// Knot insertion leaves a rational quarter-cylinder unchanged. A ball as wide as
@@ -10500,6 +10786,166 @@ impl Synthetic {
         self.add(format_args!("MANIFOLD_SOLID_BREP('spline lid',#{shell})"))
     }
 
+    /// A block 100 x 50 mm from the origin under the top z = 10 + 0.003 x², written as one
+    /// B-spline surface (degree 2 along x, 1 across, 3 x 2 control points) split into two faces by
+    /// one edge from (0, y₀) to (100, y₁) across it: a clamped uniform cubic B-spline of `poles`
+    /// control points with x(t) = t and z(t) = 10 + 0.003 t² exactly (control x the Greville
+    /// abscissae, control z the blossom of t²), so it lies on the top, and y(t) the spline on
+    /// 25 + 10 sin(2π · 2 x / 100) at those abscissae, so its trim on the top is curved. The
+    /// bottom and the four walls are planes; the top's edges at y = 0 and 50 quadratic Béziers.
+    fn split_top_block(&mut self, poles: usize) -> u64 {
+        self.rippled_split_top_block(poles, 0.0)
+    }
+
+    /// [`Self::split_top_block`] with every other control point of the splitting edge moved
+    /// `ripple` along y. The top runs straight along y, so the edge still lies on it.
+    fn rippled_split_top_block(&mut self, poles: usize, ripple: f64) -> u64 {
+        let (l, w, h, c) = (100.0_f64, 50.0_f64, 10.0_f64, 0.003_f64);
+        let top = |x: f64| h + c * x * x;
+        let spans = poles - 3;
+        let knot = |i: usize| l * (i.saturating_sub(3).min(spans)) as f64 / spans as f64;
+        let wavy: Vec<[f64; 3]> = (0..poles)
+            .map(|i| {
+                let (a, b, k) = (knot(i + 1), knot(i + 2), knot(i + 3));
+                let (x, x2) = ((a + b + k) / 3.0, (a * b + a * k + b * k) / 3.0);
+                let side = if i % 2 == 0 { 0.0 } else { ripple };
+                [x, 25.0 + 10.0 * (2.0 * std::f64::consts::TAU * x / l).det_sin() + side, h + c * x2]
+            })
+            .collect();
+        let (p, q) = ([0.0, wavy[0][1], top(0.0)], [l, wavy[poles - 1][1], top(l)]);
+        let pts = [
+            [0.0, 0.0, 0.0],
+            [l, 0.0, 0.0],
+            [l, w, 0.0],
+            [0.0, w, 0.0],
+            [0.0, 0.0, top(0.0)],
+            [l, 0.0, top(l)],
+            [l, w, top(l)],
+            [0.0, w, top(0.0)],
+            p,
+            q,
+        ];
+        let v: Vec<(u64, [f64; 3])> = pts.iter().map(|p| (self.vertex(*p), *p)).collect();
+        let [a0, b0, c0, d0, a, b, cc, d, p, q] = [v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9]];
+        let (a0b0, b0c0, c0d0, d0a0) = (self.line_edge(a0, b0), self.line_edge(b0, c0), self.line_edge(c0, d0), self.line_edge(d0, a0));
+        let (a0a, b0b, c0c, d0d) = (self.line_edge(a0, a), self.line_edge(b0, b), self.line_edge(c0, cc), self.line_edge(d0, d));
+        let (bq, qc, dp, pa) = (self.line_edge(b, q), self.line_edge(q, cc), self.line_edge(d, p), self.line_edge(p, a));
+        let parabola = |s: &mut Self, (va, pa): (u64, [f64; 3]), (vb, _): (u64, [f64; 3])| {
+            let y = pa[1];
+            let curve = s.spline_of_degree(&[[0.0, y, h], [l / 2.0, y, h], [l, y, top(l)]], 2);
+            s.add(format_args!("EDGE_CURVE('',#{va},#{vb},#{curve},.T.)"))
+        };
+        let (ab, dc) = (parabola(self, a, b), parabola(self, d, cc));
+        let wavy_curve = self.spline_of_degree(&wavy, 3);
+        let pq = self.add(format_args!("EDGE_CURVE('',#{},#{},#{wavy_curve},.T.)", p.0, q.0));
+        let net = [[0.0, 0.0, h], [0.0, w, h], [l / 2.0, 0.0, h], [l / 2.0, w, h], [l, 0.0, top(l)], [l, w, top(l)]].map(|p| self.point(p));
+        let lid = self.add(format_args!(
+            "B_SPLINE_SURFACE_WITH_KNOTS('',2,1,((#{},#{}),(#{},#{}),(#{},#{})),.UNSPECIFIED.,.F.,.F.,.F.,(3,3),(2,2),(0.,1.),(0.,1.),.UNSPECIFIED.)",
+            net[0], net[1], net[2], net[3], net[4], net[5]
+        ));
+        let mut faces = vec![
+            self.face(&[(bq, true), (pq, false), (pa, true), (ab, true)], lid),
+            self.face(&[(dp, true), (pq, true), (qc, true), (dc, false)], lid),
+        ];
+        let floor = self.plane(a0.1, [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]);
+        faces.push(self.face(&[(d0a0, false), (c0d0, false), (b0c0, false), (a0b0, false)], floor));
+        let front = self.plane(a0.1, [0.0, -1.0, 0.0], [1.0, 0.0, 0.0]);
+        faces.push(self.face(&[(a0b0, true), (b0b, true), (ab, false), (a0a, false)], front));
+        let back = self.plane(d0.1, [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]);
+        faces.push(self.face(&[(d0d, true), (dc, true), (c0c, false), (c0d0, true)], back));
+        let left = self.plane(a0.1, [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0]);
+        faces.push(self.face(&[(a0a, true), (pa, false), (dp, false), (d0d, false), (d0a0, true)], left));
+        let right = self.plane(b0.1, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        faces.push(self.face(&[(b0c0, true), (c0c, true), (qc, false), (bq, false), (b0b, false)], right));
+        let list: Vec<String> = faces.iter().map(|f| format!("#{f}")).collect();
+        let shell = self.add(format_args!("CLOSED_SHELL('',({}))", list.join(",")));
+        self.add(format_args!("MANIFOLD_SOLID_BREP('split top',#{shell})"))
+    }
+
+    /// Like [`Self::split_top_block`], but the splitting edge is a rational cubic B-spline of
+    /// `3 * spans + 1` control points (C0 Bézier spans with alternating Möbius weights
+    /// `[1, α, α², α³]` / `[α³, α², α, 1]`, which reparameterise each span without moving it off
+    /// the top surface z = 10 + 0.003 x²). `spans = 1_728` gives 5,185 control points (#28105).
+    fn rational_split_top_block(&mut self, spans: usize) -> u64 {
+        let (l, w, h, c) = (100.0_f64, 50.0_f64, 10.0_f64, 0.003_f64);
+        let top = |x: f64| h + c * x * x;
+        let alpha = 1.2_f64;
+        let even_w = [1.0, alpha, alpha * alpha, alpha * alpha * alpha];
+        let odd_w = [even_w[3], even_w[2], even_w[1], even_w[0]];
+        let mut poles = Vec::with_capacity(3 * spans + 1);
+        let mut weights = Vec::with_capacity(3 * spans + 1);
+        for k in 0..spans {
+            let (a, b) = (l * k as f64 / spans as f64, l * (k + 1) as f64 / spans as f64);
+            let xs = [a, (2.0 * a + b) / 3.0, (a + 2.0 * b) / 3.0, b];
+            let x2s = [a * a, (a * a + 2.0 * a * b) / 3.0, (2.0 * a * b + b * b) / 3.0, b * b];
+            let ws = if k % 2 == 0 { even_w } else { odd_w };
+            let start = usize::from(k > 0);
+            for j in start..4 {
+                let x = xs[j];
+                poles.push([x, 25.0 + 10.0 * (2.0 * std::f64::consts::TAU * x / l).det_sin(), h + c * x2s[j]]);
+                weights.push(ws[j]);
+            }
+        }
+        let (p, q) = ([0.0, poles[0][1], top(0.0)], [l, poles[poles.len() - 1][1], top(l)]);
+        let pts = [
+            [0.0, 0.0, 0.0],
+            [l, 0.0, 0.0],
+            [l, w, 0.0],
+            [0.0, w, 0.0],
+            [0.0, 0.0, top(0.0)],
+            [l, 0.0, top(l)],
+            [l, w, top(l)],
+            [0.0, w, top(0.0)],
+            p,
+            q,
+        ];
+        let v: Vec<(u64, [f64; 3])> = pts.iter().map(|p| (self.vertex(*p), *p)).collect();
+        let [a0, b0, c0, d0, a, b, cc, d, p, q] = [v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9]];
+        let (a0b0, b0c0, c0d0, d0a0) = (self.line_edge(a0, b0), self.line_edge(b0, c0), self.line_edge(c0, d0), self.line_edge(d0, a0));
+        let (a0a, b0b, c0c, d0d) = (self.line_edge(a0, a), self.line_edge(b0, b), self.line_edge(c0, cc), self.line_edge(d0, d));
+        let (bq, qc, dp, pa) = (self.line_edge(b, q), self.line_edge(q, cc), self.line_edge(d, p), self.line_edge(p, a));
+        let parabola = |s: &mut Self, (va, pa): (u64, [f64; 3]), (vb, _): (u64, [f64; 3])| {
+            let y = pa[1];
+            let curve = s.spline_of_degree(&[[0.0, y, h], [l / 2.0, y, h], [l, y, top(l)]], 2);
+            s.add(format_args!("EDGE_CURVE('',#{va},#{vb},#{curve},.T.)"))
+        };
+        let (ab, dc) = (parabola(self, a, b), parabola(self, d, cc));
+        let ps: Vec<String> = poles.iter().map(|pt| format!("#{}", self.point(*pt))).collect();
+        let mults: Vec<String> = (0..=spans).map(|i| if i == 0 || i == spans { "4" } else { "3" }.to_string()).collect();
+        let knots: Vec<String> = (0..=spans).map(|i| format!("{i}.")).collect();
+        let ws: Vec<String> = weights.iter().map(|weight| format!("{weight:.16}")).collect();
+        let wavy_curve = self.add(format_args!(
+            "(BOUNDED_CURVE()B_SPLINE_CURVE(3,({}),.UNSPECIFIED.,.F.,.F.)B_SPLINE_CURVE_WITH_KNOTS(({}),({}),.UNSPECIFIED.)CURVE()GEOMETRIC_REPRESENTATION_ITEM()RATIONAL_B_SPLINE_CURVE(({}))REPRESENTATION_ITEM(''))",
+            ps.join(","),
+            mults.join(","),
+            knots.join(","),
+            ws.join(","),
+        ));
+        let pq = self.add(format_args!("EDGE_CURVE('',#{},#{},#{wavy_curve},.T.)", p.0, q.0));
+        let net = [[0.0, 0.0, h], [0.0, w, h], [l / 2.0, 0.0, h], [l / 2.0, w, h], [l, 0.0, top(l)], [l, w, top(l)]].map(|p| self.point(p));
+        let lid = self.add(format_args!(
+            "B_SPLINE_SURFACE_WITH_KNOTS('',2,1,((#{},#{}),(#{},#{}),(#{},#{})),.UNSPECIFIED.,.F.,.F.,.F.,(3,3),(2,2),(0.,1.),(0.,1.),.UNSPECIFIED.)",
+            net[0], net[1], net[2], net[3], net[4], net[5]
+        ));
+        let mut faces = vec![
+            self.face(&[(bq, true), (pq, false), (pa, true), (ab, true)], lid),
+            self.face(&[(dp, true), (pq, true), (qc, true), (dc, false)], lid),
+        ];
+        let floor = self.plane(a0.1, [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]);
+        faces.push(self.face(&[(d0a0, false), (c0d0, false), (b0c0, false), (a0b0, false)], floor));
+        let front = self.plane(a0.1, [0.0, -1.0, 0.0], [1.0, 0.0, 0.0]);
+        faces.push(self.face(&[(a0b0, true), (b0b, true), (ab, false), (a0a, false)], front));
+        let back = self.plane(d0.1, [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]);
+        faces.push(self.face(&[(d0d, true), (dc, true), (c0c, false), (c0d0, true)], back));
+        let left = self.plane(a0.1, [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0]);
+        faces.push(self.face(&[(a0a, true), (pa, false), (dp, false), (d0d, false), (d0a0, true)], left));
+        let right = self.plane(b0.1, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        faces.push(self.face(&[(b0c0, true), (c0c, true), (qc, false), (bq, false), (b0b, false)], right));
+        let list: Vec<String> = faces.iter().map(|f| format!("#{f}")).collect();
+        let shell = self.add(format_args!("CLOSED_SHELL('',({}))", list.join(",")));
+        self.add(format_args!("MANIFOLD_SOLID_BREP('rational split top',#{shell})"))
+    }
+
     /// The file: every item in one shape representation, in millimetres.
     fn file(mut self, items: &[u64]) -> String {
         let l = self.add("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))");
@@ -11220,5 +11666,29 @@ fn a_box_on_a_loose_corner_cuts_intersects_and_joins_as_before() {
         assert!(out.validity().is_empty(), "{offset:?} {op:?}: {:?}", out.validity());
         let volume = measure(&out).unwrap().volume;
         assert!((volume - want).abs() < 0.01, "{offset:?} {op:?}: volume {volume} want {want}");
+    }
+}
+
+/// `loose_step_part.step`: a 9 x 7.2 x 3.6 mm box with a hole of radius 1.5, two of its corners
+/// moved 0.7 mm off their edges. It reads the same whatever the design being evaluated asks for
+/// (Certify geometry off or on), and as a design saved before #35269 reads it. With the setting
+/// off it was read with an edge tolerance of 1.04 mm, over the 1 mm a body may have.
+#[test]
+fn a_loose_part_reads_the_same_with_certify_geometry_off() {
+    use crate::rigor::{Rigor, with_rigor};
+    let text = include_str!("../../tests/fixtures/loose_step_part.step");
+    let read = |rigor, closed_surface_models| {
+        RECENT.lock().unwrap().clear();
+        with_rigor(rigor, || step_import_selection_shared_mode(text, None, closed_surface_models)).unwrap()
+    };
+    let want = read(Rigor::Certified, true);
+    let [part] = want.bodies.as_slice() else { panic!("{:?}", want.warnings) };
+    for (rigor, mode) in [(Rigor::Fast, true), (Rigor::Certified, false), (Rigor::Fast, false)] {
+        let got = read(rigor, mode);
+        let [body] = got.bodies.as_slice() else { panic!("{rigor:?} {mode}: {:?}", got.warnings) };
+        assert!(body.body.same_exact(&part.body), "{rigor:?} {mode}");
+        // Measured from its stored form alone, as a design opened from a file has it.
+        let stored = crate::decode_native_body(&crate::encode_native_body(&body.body).unwrap()).unwrap();
+        assert_eq!(measure(&stored).unwrap().faces, 5, "{rigor:?} {mode}");
     }
 }

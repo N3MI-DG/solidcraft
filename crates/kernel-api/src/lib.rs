@@ -75,7 +75,7 @@ pub use query::{
 pub use regions::{ParallelFace, ParallelFaces, PlanarFaceOn, PlaneDirection, RegionPlace};
 pub use runtime::{ErrorClass, FailureCode};
 pub use sections::{BlendFrame, FramesRefused, TurnRefusal};
-pub use sweep::{Helix, PathSpan, PointPath, PointPiece, RailFit, SpaceSpan, SweepOptions, SweepOrientation};
+pub use sweep::{Helix, PATH_JOIN, PathSpan, PointPath, PointPiece, RailFit, SpaceSpan, SweepOptions, SweepOrientation};
 pub use tessellate::{PlanarFill, TessRefused};
 pub use topology::{FaceLoop, TopologyCounts};
 pub use tspline::TSplineError;

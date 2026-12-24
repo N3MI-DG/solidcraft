@@ -205,6 +205,13 @@ impl Vec3Geom for Vec3 {
 /// The squared length under which a line's direction is taken as no direction.
 const NO_DIRECTION_SQ: f64 = 1.0e-24;
 
+/// The unit normal of the triangle `a`, `b`, `c`, by the right hand round its corners; `None` for
+/// one with no area.
+#[must_use]
+pub fn triangle_unit_normal([a, b, c]: [Vec3; 3]) -> Option<Vec3> {
+    (b - a).cross(c - a).normalized()
+}
+
 /// The distance of `point` from the line through `line_point` along `line_dir` (not necessarily
 /// a unit vector): its distance from its foot on the line. A direction whose squared length is
 /// below `1e-24` is no direction, and the line's start is the foot. Numbers that are not finite
@@ -432,6 +439,25 @@ pub fn run_along(start: Vec3, end: Vec3, points: &[Vec3]) -> Option<f64> {
     let at = points.iter().map(|p| (*p - start).dot(along));
     let (low, high) = at.fold(None, |span: Option<(f64, f64)>, at| Some(span.map_or((at, at), |(l, h)| (l.min(at), h.max(at)))))?;
     Some(high.min(length) - low.max(0.0))
+}
+
+/// A point's distance to a polyline: the nearest of its segments' own distances.
+#[must_use]
+pub fn polyline_distance(point: Vec3, points: &[Vec3]) -> f64 {
+    points
+        .windows(2)
+        .map(|w| {
+            let [a, b] = w else { return f64::INFINITY };
+            point.dist_to_segment(*a, *b)
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// How far a point set has moved from a polyline: the farthest any of its points lies from
+/// the polyline (one way - the moving set's own extent against where it went).
+#[must_use]
+pub fn moved_distance(from: &[Vec3], to: &[Vec3]) -> f64 {
+    from.iter().map(|p| polyline_distance(*p, to)).fold(0.0, f64::max)
 }
 
 #[cfg(test)]

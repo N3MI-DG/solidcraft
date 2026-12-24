@@ -14,12 +14,15 @@
 //! stays turned when this build opens the design again. A design that gets the mark says so as it
 //! opens.
 use crate::naming::Numbering;
-use serde_json::Value;
 
-pub fn step(v: &mut Value) -> crate::Result<()> {
+/// Every design: one whose own text holds no number may have a drawing that does, a part of its own
+/// in a container.
+pub const TEXT_WORDS: &[&str] = &["{"];
+
+pub fn text_step(text: &str, _applied: Option<&[String]>) -> crate::Result<Option<String>> {
     // `exact-piece-numbers.rs`, where a design lacks it too, has read both and left today's names.
-    if !crate::former_names::saved_on_scx(v) || crate::former_names::followed() {
-        return Ok(());
+    if crate::former_names::followed() || !crate::former_names::saved_on_scx(text) {
+        return Ok(None);
     }
-    crate::former_names::follow(v, &[Numbering::Today, Numbering::ExactWithPoles])
+    crate::former_names::follow(text, &[Numbering::Today, Numbering::ExactWithPoles])
 }

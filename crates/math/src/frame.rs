@@ -99,3 +99,41 @@ mod tests {
         assert_eq!(z_frame([0.0, 0.0, 1.0], Some([0.0, 0.0, -3.0])), Err(ZFrameRefused::XAlongZ));
     }
 }
+
+/// Two z axes nearer than this (the sine of the angle between them) count as parallel in
+/// [`tilt_turns`].
+///
+/// A part that leans by more tilts towards its lean, the one nearest way. So two parts that lean by
+/// a little less and a little more than this can tilt about different lines: no choice of line for
+/// parallel axes agrees with every direction of lean.
+pub const PARALLEL_Z: f64 = 1e-6;
+
+/// The turns `[turn, spin]` that take the axes `[x, y, z]` of a part, in the coordinates of a
+/// base, to the nearest axes whose z is tilted by `tilt` from the base's z (from its opposite when
+/// `against`). `turn` is about the base's z and `spin` about the part's own; the tilted axes are
+/// the rows of `Rz(spin) · Rx(tilt) · F · Rz(turn)` for row vectors, where `F` is a half turn
+/// about x when `against` and nothing otherwise.
+///
+/// The part tilts about the line square to both z axes, which is the least it can turn. When the
+/// two z axes are parallel (to [`PARALLEL_Z`]), every line square to them is as near as the others.
+/// Then it is always the line halfway between the two x axes, which does not depend on `tilt`, so
+/// a small change of the tilt is a small change of the axes. `None` for numbers that are not finite.
+#[must_use]
+pub fn tilt_turns([x, y, z]: [[f64; 3]; 3], against: bool, tilt: f64) -> Option<[f64; 2]> {
+    let ([xx, xy, _], [yx, yy, _], [zx, zy, _]) = (x, y, z);
+    let turn = if crate::det::hypot(zx, zy) > PARALLEL_Z {
+        // Towards the side the part leans to. A tilt past a half turn leans the other way.
+        let side = if against == (crate::det::sin(tilt) < 0.0) { 1.0 } else { -1.0 };
+        crate::det::atan2(side * zx, -side * zy)
+    } else {
+        // Opposite x axes, a hair either way, count as a half turn one way.
+        let apart = crate::det::atan2(xy, xx);
+        let opposite = apart < PARALLEL_Z - std::f64::consts::PI;
+        0.5 * if opposite { apart + std::f64::consts::TAU } else { apart }
+    };
+    // The line the part tilts about keeps its place in the part.
+    let (s, c) = (crate::det::sin(turn), crate::det::cos(turn));
+    let spin = crate::det::atan2(-(yx * c + yy * s), xx * c + xy * s);
+    let finite = |v: [f64; 3]| v.iter().all(|x| x.is_finite());
+    (finite(x) && finite(y) && finite(z) && turn.is_finite() && spin.is_finite() && tilt.is_finite()).then_some([turn, spin])
+}
