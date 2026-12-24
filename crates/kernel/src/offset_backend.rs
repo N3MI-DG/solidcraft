@@ -680,10 +680,11 @@ pub(crate) fn draft_of(b: &Body, faces: Draft<'_>, neutral: &solidcraft_values::
             e => refused_on(Some(b), "draft", None, e),
         })
     })?;
-    let upright = straightened(b, &done.report.warnings, chosen.len() > 1);
+    let mut said = straightened(b, &done.report.warnings, chosen.len() > 1);
+    said.extend(used_up(b, &done.report.warnings));
     let out = result(b, done)?;
     // Said only for a draft that built.
-    for n in upright {
+    for n in said {
         crate::validation::feature_note_on(b, n);
     }
     Ok(out)
@@ -706,6 +707,27 @@ fn straightened(b: &Body, warnings: &[scx_brep::op::Warning], named: bool) -> Ve
         .filter_map(|w| match (w.entity, w.kind) {
             (Entity::Face(f), WarningKind::DraftStraightened { tilt }) => {
                 Some(crate::FeatureNote::DraftStraightened { face: b.face_index(f), tilt: tilt.rad(), named })
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Each face of `b` a draft left nothing of (scx's `EndedShort` with a lost face and `FaceUsedUp`,
+/// PF7500, behaviour decision 152), by its index in `b`'s face order.
+fn used_up(b: &Body, warnings: &[scx_brep::op::Warning]) -> Vec<crate::FeatureNote> {
+    use scx_brep::Entity;
+    use scx_brep::op::WarningKind;
+    let place = |[x, y, z]: [scx_brep::op::Mm; 3]| Vec3::new(x.mm(), y.mm(), z.mm());
+    warnings
+        .iter()
+        .filter_map(|w| match (w.entity, w.kind) {
+            (_, WarningKind::EndedShort { at, reached, asked, lost: Some(f), .. }) => {
+                let (at, reached, asked) = (place(at), reached.map(|r| r.mm()), asked.mm());
+                Some(crate::FeatureNote::DraftEndedShort { at, reached, asked, face: b.face_index(f)? })
+            }
+            (Entity::Face(f), WarningKind::FaceUsedUp { at, others, .. }) => {
+                Some(crate::FeatureNote::FaceUsedUp { at: place(at), face: b.face_index(f)?, others })
             }
             _ => None,
         })

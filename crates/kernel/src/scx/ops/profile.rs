@@ -409,7 +409,7 @@ pub(crate) fn extrude_tapered(_k: &ScxKernel, plane: &Plane, region: &Region2, t
         let t = scx_taper::Taper::new(-angle, corner);
         // A foot: scx's footed extrusion (the prism, the steeper slope from the knee, their
         // union), each wall's foot and slope both the segment's, as solidcore names them.
-        let (body, start, ends, walls, corners) = if foot > 0.0 {
+        let (body, start, ends, walls, corners, warnings) = if foot > 0.0 {
             let made = with_cx(|cx| scx_taper::extrude_footed(&planned.region, &frame, span, t, Length::from_mm(foot), cx))
                 .map_err(|e| unported(Gap::ScxRefuses, format!("scx_taper::extrude_footed: {e:?}")))?;
             let f = made.faces;
@@ -430,12 +430,12 @@ pub(crate) fn extrude_tapered(_k: &ScxKernel, plane: &Plane, region: &Region2, t
                     l.iter().map(once).collect()
                 })
                 .collect();
-            (made.body, f.start, f.ends, walls, f.corners)
+            (made.body, f.start, f.ends, walls, f.corners, f.warnings)
         } else {
             let made = with_cx(|cx| scx_taper::extrude(&planned.region, &frame, span, t, cx))
                 .map_err(|e| unported(Gap::ScxRefuses, format!("scx_taper::extrude: {e}")))?;
             let f = made.faces;
-            (made.body, f.start, f.ends, f.walls, f.corners)
+            (made.body, f.start, f.ends, f.walls, f.corners, f.warnings)
         };
         // No end cap: the walls close to an apex or a ridge below the end. Several: the section
         // splits on the way; each piece's cap is an end cap.
@@ -461,7 +461,9 @@ pub(crate) fn extrude_tapered(_k: &ScxKernel, plane: &Plane, region: &Region2, t
         for (_, f) in &corners {
             roles.insert(*f, FaceProv { origins: Vec::new(), change: Change::Generated });
         }
-        hold(body, &roles)
+        let held = hold(body, &roles)?;
+        crate::validation::ended_short(&warnings);
+        Ok(held)
     })())
 }
 

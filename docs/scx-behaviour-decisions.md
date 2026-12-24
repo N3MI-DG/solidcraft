@@ -1294,3 +1294,13 @@ Each entry says:
 - **Decided:** the port coordinator, 2026-12-24, on the rule that an old design must not ask for an edge that is plainly still there; narrowed the same day after review to what the release's own model shows.
 - **Tests:** doc `a_blend_on_a_piece_solidcore_cut_at_a_seam_is_on_the_whole_edge`, `a_piece_that_may_not_be_a_seams_is_asked_for_again`, `a_law_along_a_piece_is_asked_for_again`, `a_piece_behind_a_failing_cut_waits_for_it`, `a_piece_of_a_cut_changed_since_is_asked_for_again`, `a_piece_that_waited_is_not_widened_later`; io `a_seams_piece_is_told_by_the_model_its_release_saved`; engine `a_g2_round_at_two_close_bosses_saved_by_0_69_0_reopens_as_saved_and_takes_another_size`, `a_slanted_flat_round_saved_by_0_67_1_reopens_matching_its_twin`.
 - **Status:** in the port.
+
+### 152. Walls that lean together and meet before the end asked for are said (scx PF7500, D128)
+- **Before (the port), and in main:** a tapered extrusion whose walls meet ended there, at a ridge or a point, and nothing was said. A 20 mm square leaning in at 45 degrees and asked to be 30 mm high was a 10 mm pyramid. A draft whose walls meet over the top face used that face up without a word. scx reports both; we read only one other kind of its warnings.
+- **Now:** the shape is the same and the feature says so: how far along the walls meet, near which point, and how far was asked. It says whether that is the whole body, one piece of it, or an opening that closes and so does not go through. A draft names the face that is gone.
+- **When not:** walls that meet exactly at the end asked for, or past it. A tool may run on past the asked end for our own reasons (up to a curved face, the inside of a closed thin wall); only an end short of what was asked is said. With Through All it is said only where the walls meet inside a body. A tool built just to measure a reach says nothing.
+- **Existing designs:** they rebuild to the same shape, and may show the new warning.
+- **Limits:** where scx knows the place but not the height, the text leaves the height out. The place is in the design's millimetres, as for the other notices.
+- **Decided:** the port coordinator, 2026-12-24, on the rule that a result that ends short must not pass in silence.
+- **Tests:** engine `ended_short` (four tests); kernel `a_draft_that_uses_up_the_top_says_so`.
+- **Status:** needs scx 7d450bb58b.

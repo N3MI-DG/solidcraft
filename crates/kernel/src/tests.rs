@@ -2960,6 +2960,38 @@ fn shell_with_cylindrical_faces() {
     assert!(rel(v, outer - cavity) < 1e-4, "{v} vs {}", outer - cavity);
 }
 
+/// Behaviour decision 152: the four sides of a 20 x 20 block drafted in by 45° about its bottom meet
+/// at 10. Of a block 30 high that leaves a pyramid, and the draft says that the top is gone, where
+/// the walls meet and where the top lay; of one 10 high they meet on the top, which is used up.
+#[test]
+fn a_draft_that_uses_up_the_top_says_so() {
+    let drafted = |height: f64| {
+        let b = box_solid(Vec3::ZERO, Vec3::new(20.0, 20.0, height)).unwrap();
+        let z = height / 2.0;
+        let sides = [Vec3::new(0.0, 10.0, z), Vec3::new(20.0, 10.0, z), Vec3::new(10.0, 0.0, z), Vec3::new(10.0, 20.0, z)];
+        let top = b.nearest_face(Vec3::new(10.0, 10.0, height)).unwrap().1;
+        let _ = take_feature_notes();
+        let d = draft(&b, &sides, &Plane::XY, Vec3::Z, 45f64.to_radians()).unwrap();
+        assert!((measure(&d).unwrap().volume - 4000.0 / 3.0).abs() < 1e-6, "{height}: {}", measure(&d).unwrap().volume);
+        (take_feature_notes(), top)
+    };
+    let peak = Vec3::new(10.0, 10.0, 10.0);
+    let (notes, top) = drafted(30.0);
+    let [note @ FeatureNote::DraftEndedShort { at, reached: Some(reached), asked, face }] = notes.as_slice() else { panic!("{notes:?}") };
+    assert!(at.dist(peak) < 1e-9 && (reached - 10.0).abs() < 1e-9 && (asked - 30.0).abs() < 1e-9 && face == &top, "{notes:?}");
+    assert_eq!(
+        note.words(),
+        format!(
+            "The drafted walls meet 10 mm from the neutral plane, near (10, 10, 10), before they reach face {}, 30 mm from it: that face is gone and the body ends lower",
+            top + 1
+        )
+    );
+    let (notes, top) = drafted(10.0);
+    let [note @ FeatureNote::FaceUsedUp { at, face, others: 0 }] = notes.as_slice() else { panic!("{notes:?}") };
+    assert!(at.dist(peak) < 1e-9 && face == &top, "{notes:?}");
+    assert_eq!(note.words(), format!("The draft used up face {}: the faces beside it meet over it, near (10, 10, 10)", top + 1));
+}
+
 #[test]
 fn draft_of_a_round_ended_pocket() {
     use solidcraft_values::Seg2;
