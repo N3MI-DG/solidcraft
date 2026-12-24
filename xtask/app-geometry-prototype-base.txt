@@ -41,4 +41,6 @@
 # c27 (6fc7c8262c): the ledger commit after the merge 713724c517; its two new sites are main's own.
 # c28 (0711cd35e3): the ledger commit after the merge 11dfb96b92; the port's copies of main's cad-geom and its
 # seam adapters are named in the base moves.
-4581b23168
+# c29 (bce254529d): the gate list commit after the merge c4d9852099; the sites that are neither main's own nor moved
+# are named in the base moves.
+aa892ae327
