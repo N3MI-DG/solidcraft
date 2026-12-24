@@ -250,7 +250,16 @@ fn a_losing_search_that_stopped_short_leaves_the_least_distance_unproved() {
             assert_eq!((d.distance, d.exact), (1.0, exact), "{found:?}");
         }
     }
-    let alone = least_of(&[searched(2.0, false, 0.25)]).unwrap();
-    assert_eq!((alone.distance, alone.exact), (2.0, false));
+    // One that stopped is never proved by itself, also where nothing could be nearer, and neither
+    // where it wins; an exact one as near as it is.
+    for short in [searched(2.0, false, 0.25), searched(0.0, false, 0.0), searched(0.5, false, 0.5)] {
+        let alone = least_of(&[short]).unwrap();
+        assert_eq!((alone.distance, alone.exact), (short.nearest.distance, false));
+    }
+    for (short, exact) in [(searched(0.5, false, 0.5), false), (searched(1.0, false, 1.0), true)] {
+        for found in [[done, short], [short, done]] {
+            assert_eq!(least_of(&found).unwrap().exact, exact, "{found:?}");
+        }
+    }
     assert!(least_of(&[]).is_none());
 }
