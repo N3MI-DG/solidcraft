@@ -38,6 +38,9 @@ pub struct ContainerParts {
     pub drawings: Vec<std::sync::Arc<crate::drawing::Drawing>>,
     /// Whether a drawing may hold a name to look for again ([`crate::format::may_wait`]).
     pub drawings_wait: bool,
+    /// What the model a release on solidcore saved with exactly this design says of the pieces its
+    /// walls were in ([`crate::format::may_hold_pieces`]).
+    pub saved_pieces: Option<std::sync::Arc<crate::saved_pieces::SavedPieces>>,
 }
 
 /// What a container holds of one import, as a part of its own.
@@ -104,6 +107,11 @@ pub fn with_container_parts<T>(parts: ContainerParts, read: impl FnOnce() -> T) 
 /// Whether a drawing of the container being read may hold a name to look for again.
 pub(crate) fn container_drawings_wait() -> bool {
     CONTAINER_PARTS.with(|held| held.borrow().drawings_wait)
+}
+
+/// What the container's own model says of the pieces a release had walls in.
+pub(crate) fn container_pieces() -> Option<std::sync::Arc<crate::saved_pieces::SavedPieces>> {
+    CONTAINER_PARTS.with(|held| held.borrow().saved_pieces.clone())
 }
 
 /// The container's drawings as they came. The design may be read more than once (a newer build's,

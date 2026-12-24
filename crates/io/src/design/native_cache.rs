@@ -1068,6 +1068,29 @@ pub(super) fn read_manifest<R: Read + Seek>(reader: &mut PackageReader<R>, docum
     Ok((manifest, standing))
 }
 
+/// What the model a release on solidcore saved with `document` says of the pieces its walls were
+/// in, where a name in the design may be of one. Only a model that is whole, was finished and is of
+/// exactly this document says anything: any other counts as none, and is no error.
+pub(super) fn release_pieces<R: Read + Seek>(
+    reader: &mut PackageReader<R>,
+    document: &[u8],
+    text: &str,
+) -> Option<std::sync::Arc<solidcraft_doc::saved_pieces::SavedPieces>> {
+    if !solidcraft_doc::format::may_hold_pieces(text) {
+        return None;
+    }
+    let (mut manifest, _) = read_manifest(reader, document).ok()?;
+    let says = |key: &str| manifest.get(key).and_then(Value::as_str);
+    if says("kernel") != Some(SAVED_BEFORE_SCX) || says("evaluation").is_none_or(|e| e.ends_with("/unchecked")) {
+        return None;
+    }
+    let bodies = reader.limited_part(PAYLOAD, max_design()).ok()?;
+    if says("payload") != Some(digest(&bodies).as_str()) {
+        return None;
+    }
+    solidcraft_doc::saved_pieces::SavedPieces::read(manifest.get_mut("model")?.take()).map(std::sync::Arc::new)
+}
+
 /// A model cache as it was read.
 pub(super) struct Decoded {
     /// `None` when no body of it could be read.

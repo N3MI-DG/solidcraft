@@ -18,6 +18,7 @@
 //!   whole again is not widened to it. Without a point, or with one elsewhere, the name is marked the same.
 //! - A round's or chamfer's edge that solidcore cut in pieces at a wall's seam, and scx has whole,
 //!   is that whole edge ([`whole_now`]): the blend ran on along its tangent chain, over all of it.
+//!   Only where the model the release saved with the design had that piece ([`crate::saved_pieces`]).
 //! - When what a name is on cannot be read (a feature before it fails, its body is not there, a
 //!   distance cannot be measured) and nothing else decides, it is marked [`Marked::Waiting`] with
 //!   the numberings it may have: it finds nothing until then, and every time the design opens it
@@ -332,7 +333,9 @@ fn visit_feature(slot: &mut Value, face_points: &[Vec3], f: &mut dyn FnMut(Saved
     let Value::Object(o) = slot else { return };
     // Other features' edge names are sheet metal's own.
     let blend = o.get("type").and_then(Value::as_str).is_some_and(|t| matches!(t, "fillet" | "chamfer"));
-    let chained = blend && o.get("tangent_chain").and_then(Value::as_bool) != Some(false);
+    // A radius that varies along the edge had the picked piece alone, whatever the chain switch says.
+    let varies = o.get("style").and_then(|s| s.get("type")).and_then(Value::as_str).is_some_and(|t| matches!(t, "variable" | "spline"));
+    let chained = blend && !varies && o.get("tangent_chain").and_then(Value::as_bool) != Some(false);
     let body = o.get("body").and_then(Value::as_str).map(str::to_string);
     let picks: Vec<Option<Vec3>> = o.get("edges").and_then(Value::as_array).map(|a| a.iter().map(point).collect()).unwrap_or_default();
     let mut lists: Vec<(&str, Value)> = Vec::new();
@@ -566,10 +569,21 @@ struct Follow<'a> {
     at: Option<Vec3>,
     frame: &'a dyn Fn(&ModelBody, Vec3) -> Option<Vec3>,
     own_rules: bool,
-    /// Whether a piece of an edge that is whole now may be the whole edge ([`whole_now`]).
-    widen: bool,
+    /// What says that a piece of an edge that is whole now is the whole edge ([`whole_now`]).
+    seams: Option<&'a Seams<'a>>,
     /// Whether a feature made after the one given, and before this reference, was deleted since.
     gone_since: &'a dyn Fn(u64) -> bool,
+}
+
+/// What tells the pieces that solidcore cut at a seam among the picks of one round or chamfer.
+struct Seams<'a> {
+    /// What the release's own model of the design had.
+    saved: &'a crate::saved_pieces::SavedPieces,
+    /// The round or chamfer, and the feature before it.
+    blend: u64,
+    before: u64,
+    /// The edges, without their pieces, that a pick was found to be a seam's piece of.
+    found: RefCell<BTreeSet<String>>,
 }
 
 /// What the name of `r` is today.
@@ -716,7 +730,7 @@ fn find_again(states: &States<'_>, r: &Follow<'_>) -> Now {
         return Now::Wait;
     }
     match recover(r.name, &like, states.spoilt(r)) {
-        lost @ (Now::PickAgain | Now::Wait) if r.widen => whole_now(states, r).map_or(lost, Now::Named),
+        Now::PickAgain => whole_now(states, r).map_or(Now::PickAgain, Now::Named),
         now => now,
     }
 }
@@ -728,13 +742,16 @@ fn find_again(states: &States<'_>, r: &Follow<'_>) -> Now {
 /// the edge between the two that the point lies on holds the piece picked. With its tangent chain
 /// on, the blend ran on through the seam there too, so the whole edge gives the part as saved.
 ///
-/// `None` where a face is still in pieces, where the point is on no such edge or on two, and where
-/// the name may be of a piece that a feature cut ([`cut_by_a_feature`]).
+/// `None` unless the release's own model of this design had that piece there ([`Seams`]), where a
+/// feature that fails may have left the body otherwise, where a face is still in pieces, where the
+/// point is on no such edge or on two, and where the name may be of a piece that a feature cut
+/// ([`cut_by_a_feature`]).
 fn whole_now(states: &States<'_>, r: &Follow<'_>) -> Option<String> {
     use crate::name_lookup::{faces_with_stem, pick_on_edge};
     let read = EdgeName::parse(r.name).ok()?;
     let [first, second] = read.faces.as_slice() else { return None };
-    if cut_by_a_feature(states, r, &read) {
+    let seams = r.seams?;
+    if states.spoilt(r) || cut_by_a_feature(states, r, &read) {
         return None;
     }
     let (x, y) = (first.to_string(), second.to_string());
@@ -752,6 +769,9 @@ fn whole_now(states: &States<'_>, r: &Follow<'_>) -> Option<String> {
         for (i, faces) in b.edge_view().edge_faces.iter().enumerate() {
             let between = matches!(faces.as_slice(), &[a, c] if (a as usize, c as usize) == (f.min(g), f.max(g)));
             if between && pick_on_edge(b, i, p)? {
+                if !seams.saved.has_piece(seams.blend, seams.before, &b.name, &read.faces) {
+                    return None;
+                }
                 on.push(names.get(i)?.clone());
             }
         }
@@ -790,11 +810,13 @@ fn cut_by_a_feature(states: &States<'_>, r: &Follow<'_>, read: &EdgeName) -> boo
 }
 
 /// The name today of a pick whose name has no number, on a body where a lookup does not find it:
-/// the piece solidcore gave the wall's own name to ([`whole_now`]), picked beside another piece.
+/// the piece solidcore gave the wall's own name to ([`whole_now`]), picked beside another piece of
+/// the same edge that was found to be a seam's.
 fn unnumbered_now(states: &States<'_>, r: &Follow<'_>) -> Option<String> {
     let found = |b: &ModelBody| r.at.and_then(|p| (r.frame)(b, p)).is_some_and(|p| crate::name_lookup::locate_edge(b, r.name, p).is_ok());
     let looked_up = states.own.bodies.iter().filter(|b| (r.owner)(b)).any(found);
-    (!looked_up).then(|| whole_now(states, r)).flatten()
+    let beside = r.seams.is_some_and(|s| s.found.borrow().contains(r.name));
+    (beside && !looked_up).then(|| whole_now(states, r)).flatten()
 }
 
 /// A name no body has whole (a face split since, say): each edge a face in it was made on is
@@ -819,7 +841,7 @@ fn follow_parts(numbers: &[&Numbers], states: &States<'_>, name: &str, depth: us
                     let failing = |of: Option<u64>, b: &ModelBody| (self.states.failing)(of.or(Some(feature.0)), b);
                     let states = States { own: &before, others: &Vec::new, before: self.states.before, failing: &failing };
                     let r =
-                        Follow { owner: &|_| true, name: &text, at: None, frame: &|_, _| None, own_rules: true, widen: false, gone_since: &|_| true };
+                        Follow { owner: &|_| true, name: &text, at: None, frame: &|_, _| None, own_rules: true, seams: None, gone_since: &|_| true };
                     match follow_name(self.numbers, &states, &r, self.depth + 1) {
                         Now::Kept => {}
                         Now::Named(now) => match EdgeName::parse(&now) {
@@ -1001,8 +1023,10 @@ fn rewrite(v: &mut Value, drawings: &mut [Drawing], pass: Pass, warnings: &mut V
         Some(a) => a.iter().enumerate().filter(|(_, f)| holds(f, pass, |v, f| visit_feature(v, &[], f))).map(|(i, _)| i).collect(),
         None => Vec::new(),
     };
-    // A solidcore of today's names, whose walls may have been in pieces that scx has whole.
-    let pieces = pass == Pass::All(0) && READING.with(|r| r.borrow().version) > LAST_BEFORE_WHOLE_TAPERS;
+    // A solidcore of today's names, whose walls may have been in pieces that scx has whole. Never
+    // when a name that waited is looked for again: the model that tells is gone with the first save.
+    let told = pass == Pass::All(0) && READING.with(|r| r.borrow().version) > LAST_BEFORE_WHOLE_TAPERS;
+    let saved = told.then(crate::render_resources::container_pieces).flatten();
     // Everything beside the timeline is on the finished model.
     let sections: Vec<String> = v
         .as_object()
@@ -1117,16 +1141,17 @@ fn rewrite(v: &mut Value, drawings: &mut [Drawing], pass: Pass, warnings: &mut V
         };
         let mut changed = false;
         let doc = &own.doc;
-        // The edges its picks name a piece of: the piece with the wall's own name is one too.
-        let in_pieces: BTreeSet<String> = doc
-            .features
-            .get(index)
-            .filter(|_| pieces)
-            .map(|f| f.edge_names.iter().map(|n| (n, strip_edge_piece(n))).filter(|(n, whole)| *n != whole).map(|(_, whole)| whole).collect())
-            .unwrap_or_default();
+        let ids = (doc.features.get(index), index.checked_sub(1).and_then(|i| doc.features.get(i)));
+        let seams = match (saved.as_deref(), ids) {
+            (Some(saved), (Some(blend), Some(before))) => Some(Seams { saved, blend: blend.id, before: before.id, found: RefCell::default() }),
+            _ => None,
+        };
+        // The names with a number first: a pick of the wall's own name is a seam's piece beside one.
+        let beside = std::cell::Cell::new(false);
         let mut one = |what: &str, s: Saved<'_>| {
-            let taken = pass.takes(s.name);
-            if taken.is_none() && !(s.chained && in_pieces.contains(s.name.as_str())) {
+            let seams = seams.as_ref().filter(|_| s.chained);
+            let taken = if beside.get() { None } else { pass.takes(s.name) };
+            if taken.is_none() && !(beside.get() && seams.is_some()) {
                 return;
             }
             let numbered = taken.is_some();
@@ -1161,8 +1186,7 @@ fn rewrite(v: &mut Value, drawings: &mut [Drawing], pass: Pass, warnings: &mut V
                 let held: BTreeSet<u64> = doc.item_ids().filter(|id| *id > maker && *id < last).collect();
                 last.saturating_sub(maker) > 1 + held.len() as u64
             };
-            let widen = s.chained && (pieces || (pass == Pass::Waiting && set == 0));
-            let pick = Follow { owner: &owner, name: &bare, at: s.at, frame: &frame, own_rules: s.own_rules, widen, gone_since: &gone_since };
+            let pick = Follow { owner: &owner, name: &bare, at: s.at, frame: &frame, own_rules: s.own_rules, seams, gone_since: &gone_since };
             if !numbered {
                 if let Some(now) = unnumbered_now(&states, &pick) {
                     (*s.name, changed) = (now, true);
@@ -1171,6 +1195,12 @@ fn rewrite(v: &mut Value, drawings: &mut [Drawing], pass: Pass, warnings: &mut V
             }
             let held: Vec<&Numbers> = NUMBERINGS.get(set).into_iter().flat_map(|set| set.iter()).filter_map(|n| numbers.get(n)).collect();
             let now = follow_name(&held, &states, &pick, 0);
+            // Also where a lookup knew the way from the piece's name to the whole edge.
+            if let (Some(seams), Now::Named(name)) = (seams, &now)
+                && whole_now(&states, &pick).as_ref() == Some(name)
+            {
+                seams.found.borrow_mut().insert(strip_edge_piece(&bare));
+            }
             let now = match now {
                 Now::Kept => bare,
                 Now::Named(now) => now,
@@ -1196,6 +1226,10 @@ fn rewrite(v: &mut Value, drawings: &mut [Drawing], pass: Pass, warnings: &mut V
             let (what, points) = own.doc.features.get(index).map(|f| (f.name.clone(), f.kind.face_points())).unwrap_or_default();
             let held = kept_walls(slot);
             visit_feature(slot, &points, &mut |s| one(&what, s));
+            if seams.as_ref().is_some_and(|s| !s.found.borrow().is_empty()) {
+                beside.set(true);
+                visit_feature(slot, &points, &mut |s| one(&what, s));
+            }
             if kept_walls(slot) > held {
                 warnings.push(older_reader(&what));
             }

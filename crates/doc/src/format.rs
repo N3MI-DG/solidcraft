@@ -711,6 +711,22 @@ pub fn may_wait(text: &str) -> bool {
     crate::former_names::may_wait(text)
 }
 
+/// Whether a design's text may hold the name of a face's piece from a release whose saved model
+/// tells where the piece came from ([`crate::saved_pieces`]).
+pub fn may_hold_pieces(text: &str) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Says {
+        format: Option<String>,
+        format_pending: Option<Vec<String>>,
+    }
+    let piece = |w: &[u8]| matches!(w, [b'#', b'[' | b'0'..=b'9']);
+    text.as_bytes().windows(2).any(piece)
+        && serde_json::from_str::<Says>(text).is_ok_and(|says| {
+            let version = says.format.as_deref().and_then(version_of);
+            version.is_some_and(|v| DESIGN.needs_upgrade(v, says.format_pending.as_deref()))
+        })
+}
+
 /// Whether a design's text says a newer build saved it, read before anything else in it is.
 pub fn says_newer(text: &str) -> bool {
     #[derive(serde::Deserialize)]
