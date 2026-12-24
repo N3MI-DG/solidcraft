@@ -977,17 +977,21 @@ fn exact_closest(st: &solidcraft_doc::ModelState, a: &Item, b: &Item) -> std::re
         }
         _ => Ok(None),
     };
+    #[cfg(test)]
+    let found = found.map(|d| d.map(|d| BodyDistance { exact: d.exact && !forced::short(), ..d }));
     found.map_err(|e| e.to_string())
 }
 
-/// A forced failure of [`exact_closest`], for the measure tests: no geometry the tests can build
-/// makes the kernel's solve fail, so a test asks for it. Compiled only for tests.
+/// A forced failure of [`exact_closest`], or a search of it that stops short, for the measure
+/// tests: no geometry the tests can build makes the kernel's solve fail, so a test asks for it.
+/// Compiled only for tests.
 #[cfg(test)]
 pub(crate) mod forced {
     use std::cell::Cell;
 
     thread_local! {
         static FAIL: Cell<bool> = const { Cell::new(false) };
+        static SHORT: Cell<bool> = const { Cell::new(false) };
     }
 
     /// Fails every exact closest-points solve on this thread until the guard is dropped.
@@ -996,12 +1000,24 @@ pub(crate) mod forced {
     impl Drop for Failing {
         fn drop(&mut self) {
             FAIL.with(|f| f.set(false));
+            SHORT.with(|f| f.set(false));
         }
     }
 
     pub(crate) fn fail() -> Failing {
         FAIL.with(|f| f.set(true));
         Failing
+    }
+
+    /// Has every exact closest-points solve on this thread stop short of its proof until the
+    /// guard is dropped.
+    pub(crate) fn stop_short() -> Failing {
+        SHORT.with(|f| f.set(true));
+        Failing
+    }
+
+    pub(super) fn short() -> bool {
+        SHORT.with(Cell::get)
     }
 
     pub(super) fn failing() -> bool {
@@ -1191,8 +1207,12 @@ pub(crate) fn measure_items(s: &Session, items: &Value) -> Result<Value> {
         // surfaces do, not where the display mesh's chords and triangles do (#17823). Where the
         // kernel's solve can't answer for face pairs, measurement fails; existing edge paths
         // retain their marked approximate result.
+        let mut stopped = false;
         match exact_closest(&world, a, b) {
-            Ok(Some(e)) => out.set_closest(e.distance, e.from, e.to),
+            Ok(Some(e)) => {
+                out.set_closest(e.distance, e.from, e.to);
+                stopped = !e.exact;
+            }
             Ok(None) => {}
             Err(e) => {
                 if matches!((&a.exact, &b.exact), (Some(Exact::Faces { .. }), Some(Exact::Faces { .. }))) {
@@ -1216,10 +1236,16 @@ pub(crate) fn measure_items(s: &Session, items: &Value) -> Result<Value> {
             .filter(|(d, p, q, _)| d.is_finite() && p.is_finite() && q.is_finite())
         {
             out.set_closest(d, p, q);
+            // The searched points are not the answer any more.
+            stopped = false;
             if !exact {
                 out.closest_exact = Some(false);
                 out.closest_note = Some("approximate, from the display mesh".into());
             }
+        }
+        if stopped {
+            out.closest_exact = Some(false);
+            out.closest_note = Some("approximate: the search stopped before it could prove these points the closest".into());
         }
         // A sketch ellipse comes nearest where the ellipse itself does (#22981), by the kernel's
         // ellipse query. The answer is exact where it is proved closest; where the search stopped

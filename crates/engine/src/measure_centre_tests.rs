@@ -630,6 +630,34 @@ fn edges_the_exact_solve_cant_answer_still_measure_marked_approximate() {
     assert!(close(&r["distance_mm"], 15.0, 1e-9) && r.get("closest_exact").is_none(), "{r}");
 }
 
+/// The rim of a rod against the rim of one 0.5 mm above it, `at` from the origin.
+fn two_rims(s: &mut Session, at: [f64; 3]) -> Vec<Value> {
+    let [x, y, z] = at;
+    run(s, "solid.cylinder", json!({"radius": 5, "height": 20, "base": at, "operation": "new", "body_name": "Rod"}));
+    run(s, "solid.cylinder", json!({"radius": 5, "height": 5, "base": [x, y, z + 20.5], "operation": "new", "body_name": "Above"}));
+    vec![
+        json!({"type": "edge", "body": "Rod", "point": [x + 5.0, y, z + 20.0]}),
+        json!({"type": "edge", "body": "Above", "point": [x + 5.0, y, z + 20.5]}),
+    ]
+}
+
+/// A search on the exact curves that stops before its proof: the distance stands, and the reply
+/// says that it is not proved, and that it was a search that stopped, not the display mesh.
+#[test]
+fn a_distance_whose_search_stopped_short_is_said_to_be_unproved() {
+    let mut s = Session::default();
+    let items = two_rims(&mut s, [0.0, 0.0, 0.0]);
+    let r = {
+        let _short = crate::cmd::measure_sel::forced::stop_short();
+        measure(&mut s, items.clone())
+    };
+    assert!(close(&r["distance_mm"], 0.5, 1e-9), "{r}");
+    assert_eq!(r["closest_exact"], false, "{r}");
+    assert!(r["closest_note"].as_str().is_some_and(|n| n.starts_with("approximate: the search stopped") && !n.contains("mesh")), "{r}");
+    let r = measure(&mut s, items);
+    assert!(close(&r["distance_mm"], 0.5, 1e-9) && r.get("closest_exact").is_none() && r.get("closest_note").is_none(), "{r}");
+}
+
 /// Two whole bodies measure the distance between the bodies, not between their display meshes
 /// (#28236): two spheres of radius 20 whose centres are 41 apart have a gap of exactly 1 mm,
 /// which the chords of their display meshes put at 1.075 mm.

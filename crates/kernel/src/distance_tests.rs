@@ -209,3 +209,29 @@ fn an_edge_distance_whose_search_was_cut_short_is_not_said_to_be_exact() {
         assert_eq!(d.exact, met, "at {at:?}");
     }
 }
+
+/// Several edges, one of whose searches stopped short: the least distance is proved only when that
+/// one could not have come nearer still. A finished 1 beside a search that reached 2 but leaves
+/// 0.25 possible is not proved, whichever comes first; one that leaves only 1 or more is.
+#[test]
+fn a_losing_search_that_stopped_short_leaves_the_least_distance_unproved() {
+    let searched = |distance: f64, exact: bool, at_least: f64| Searched {
+        nearest: BodyDistance { distance, from: Vec3::ZERO, to: v(distance, 0.0, 0.0), exact },
+        at_least,
+    };
+    let done = searched(1.0, true, 1.0);
+    for (short, exact) in [
+        (searched(2.0, false, 0.25), false),
+        (searched(1.0, false, 0.25), false),
+        (searched(2.0, false, 1.0), true),
+        (searched(2.0, false, 1.5), true),
+    ] {
+        for found in [[done, short], [short, done]] {
+            let d = least_of(&found).unwrap();
+            assert_eq!((d.distance, d.exact), (1.0, exact), "{found:?}");
+        }
+    }
+    let alone = least_of(&[searched(2.0, false, 0.25)]).unwrap();
+    assert_eq!((alone.distance, alone.exact), (2.0, false));
+    assert!(least_of(&[]).is_none());
+}

@@ -43,8 +43,9 @@ pub struct BodyDistance {
     pub from: Vec3,
     /// On the second body.
     pub to: Vec3,
-    /// Measured on the exact faces and edges (false: on the meshes, for a mesh body or where the
-    /// exact geometry gave no answer).
+    /// Measured on the exact faces and edges, and proved the least. False: measured on the meshes
+    /// (a mesh body, or no answer from the exact geometry), or on the exact geometry by a search
+    /// that stopped before it proved these points the closest.
     pub exact: bool,
 }
 
@@ -492,18 +493,30 @@ pub enum Members<'a> {
 pub fn edges_closest(a: &Body, edges: &[usize], b: &Body, to: Members) -> Result<Option<BodyDistance>> {
     let (Some(ra), Some(rb)) = (exact_body(a)?, exact_body(b)?) else { return Ok(None) };
     let (faces, to_edges) = members(b, to)?;
-    let mut best: Option<BodyDistance> = None;
+    let mut found = Vec::with_capacity(edges.len());
     for &edge in edges {
         let id = a.edge_id(edge)?;
         let Some(EdgeShape::Curve { curve, interval }) = ra.edge(id).map(|e| e.shape()) else {
             return Err(KernelError::Invalid(format!("measure: edge {edge} has no curve")));
         };
-        let found = curve_closest(curve, *interval, rb, &faces, &to_edges, a.size().max(b.size()))?;
-        if best.is_none_or(|bd| found.distance < bd.distance) {
-            best = Some(found);
-        }
+        found.push(curve_closest(curve, *interval, rb, &faces, &to_edges, a.size().max(b.size()))?);
     }
-    Ok(best)
+    Ok(least_of(&found))
+}
+
+/// What one contact search came to: the points it reached, and the least distance it left possible.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Searched {
+    pub(crate) nearest: BodyDistance,
+    at_least: f64,
+}
+
+/// The nearest of `found`, the same whatever their order but for equal distances' points. Exact
+/// only when no search that stopped short, its own or another's, left a nearer pair possible.
+fn least_of(found: &[Searched]) -> Option<BodyDistance> {
+    let best = found.iter().map(|s| s.nearest).min_by(|x, y| x.distance.total_cmp(&y.distance))?;
+    let exact = found.iter().all(|s| s.nearest.exact || s.at_least >= best.distance);
+    Some(BodyDistance { exact, ..best })
 }
 
 /// The closest points of `curve` over `over` and the faces and edges of `body`.
@@ -514,7 +527,7 @@ pub(crate) fn curve_closest(
     faces: &[FaceId],
     edges: &[EdgeId],
     size: f64,
-) -> Result<BodyDistance> {
+) -> Result<Searched> {
     let stop = crate::scx::call_stop();
     let mut budget = Budget::new(WORK);
     let (gap, exact) = match scx_bodyq::curve_contact(curve, over, body, faces, edges, aim(size), &mut budget, &stop) {
@@ -526,7 +539,7 @@ pub(crate) fn curve_closest(
     let w = gap.witness.ok_or_else(|| KernelError::Failed("measure: the kernel found no closest points".into()))?;
     let (from, to) = polished(curve, over, body, &w).unwrap_or((w.on_curve, w.on_body.point));
     let (from, to) = (v3(from), v3(to));
-    Ok(BodyDistance { distance: from.dist(to), from, to, exact })
+    Ok(Searched { nearest: BodyDistance { distance: from.dist(to), from, to, exact }, at_least: gap.gap.lower() })
 }
 
 /// Most Newton steps of [`polished`].
@@ -718,7 +731,7 @@ pub fn segment_closest(start: Vec3, end: Vec3, body: &Body, to: Members) -> Resu
     };
     let (faces, edges) = members(body, to)?;
     let over = Extent1d::new(0.0, 1.0).ok_or_else(|| KernelError::Failed("measure: segment range".into()))?;
-    curve_closest(&scx_curve::Curve::Line(line), over, rb, &faces, &edges, body.size()).map(Some)
+    curve_closest(&scx_curve::Curve::Line(line), over, rb, &faces, &edges, body.size()).map(|s| Some(s.nearest))
 }
 
 /// Certified non-boolean test for whether two solid B-rep bodies share no interior volume
