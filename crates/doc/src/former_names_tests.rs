@@ -502,17 +502,23 @@ fn a_point_at_the_reach_of_a_pick_leaves_a_lost_number_to_pick_again() {
     }
 }
 
-/// A round wall's own seam is never the edge a lost number was on, as for a lookup: that is
-/// measured, and does not leave the name waiting. A point that cannot be measured does.
+/// What a pick can take, a followed name can find: a point on a round wall's own seam is on that
+/// edge, as [`crate::name_lookup::locate_edge`] takes it. A point that cannot be measured leaves the name
+/// waiting.
+///
+/// Test change: this was `a_seam_is_not_what_a_lost_number_was_on` and expected the seam to be off, because
+/// the lookup then left seams out. The lookup reads a seam off its drawn line now, so a user can pick it. The
+/// ball's seam is the half circle x² + z² = 50², y = 0, x > 0, cut off at x = 20; `north` is (10, 0, √2400)
+/// on it, so its distance is 0: `On`.
 #[test]
-fn a_seam_is_not_what_a_lost_number_was_on() {
+fn a_lost_number_on_a_walls_own_seam_is_found_there() {
     let body = only_body(&design(vec![ball(), side_cut()]));
     let north = Vec3::new(NORTH[0], NORTH[1], NORTH[2]);
     let edges = 0..body.body.edge_count();
     let seams: Vec<usize> = edges.filter(|&i| witness(&body, Entity::Edge(i), north) == Witness::On).collect();
     assert_eq!(seams.len(), 1);
     let seam = Entity::Edge(seams[0]);
-    assert_eq!(lost_witness(&body, seam, north), Witness::Off);
+    assert_eq!(lost_witness(&body, seam, north), Witness::On);
     assert_eq!(lost_witness(&body, seam, Vec3::new(f64::NAN, 0.0, 0.0)), Witness::Unknown);
 }
 
