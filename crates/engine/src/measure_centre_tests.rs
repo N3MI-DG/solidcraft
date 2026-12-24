@@ -641,6 +641,27 @@ fn two_rims(s: &mut Session, at: [f64; 3]) -> Vec<Value> {
     ]
 }
 
+/// Parts away from the origin measure as exactly as parts at it: the two rims, the ends of the rods
+/// that face each other, and the rods, 0.5 mm apart, at the origin, 1 m and 100 m from it.
+#[test]
+fn a_distance_away_from_the_origin_is_as_exact_as_at_it() {
+    for at in [[0.0, 0.0, 0.0], [500.0, -1000.0, 250.0], [50_000.0, -80_000.0, 20_000.0]] {
+        let mut s = Session::default();
+        let rims = two_rims(&mut s, at);
+        let [x, y, z] = at;
+        let ends = vec![
+            json!({"type": "face", "body": "Rod", "point": [x, y, z + 20.0]}),
+            json!({"type": "face", "body": "Above", "point": [x, y, z + 20.5]}),
+        ];
+        let rods = vec![json!({"type": "body", "name": "Rod"}), json!({"type": "body", "name": "Above"})];
+        for (what, items) in [("rims", rims), ("ends", ends), ("rods", rods)] {
+            let r = measure(&mut s, items);
+            assert!(close(&r["distance_mm"], 0.5, 1e-9), "{what} at {at:?}: {r}");
+            assert!(r.get("closest_exact").is_none() && r.get("closest_note").is_none(), "{what} at {at:?}: {r}");
+        }
+    }
+}
+
 /// A search on the exact curves that stops before its proof: the distance stands, and the reply
 /// says that it is not proved, and that it was a search that stopped, not the display mesh.
 #[test]

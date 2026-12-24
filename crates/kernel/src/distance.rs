@@ -43,7 +43,8 @@ pub struct BodyDistance {
     pub from: Vec3,
     /// On the second body.
     pub to: Vec3,
-    /// Measured on the exact faces and edges, and proved the least. False: measured on the meshes
+    /// Measured on the exact faces and edges, and proved the least, as finely as the rounding of
+    /// the coordinates there allows. False: measured on the meshes
     /// (a mesh body, or no answer from the exact geometry), or on the exact geometry by a search
     /// that stopped before it proved these points the closest.
     pub exact: bool,
@@ -499,7 +500,7 @@ pub fn edges_closest(a: &Body, edges: &[usize], b: &Body, to: Members) -> Result
         let Some(EdgeShape::Curve { curve, interval }) = ra.edge(id).map(|e| e.shape()) else {
             return Err(KernelError::Invalid(format!("measure: edge {edge} has no curve")));
         };
-        found.push(curve_closest(curve, *interval, rb, &faces, &to_edges, a.size().max(b.size()))?);
+        found.push(curve_closest(curve, *interval, rb, &faces, &to_edges, a.size().max(b.size()), &|| largest_coordinate(&[a, b]))?);
     }
     Ok(least_of(&found))
 }
@@ -519,7 +520,8 @@ fn least_of(found: &[Searched]) -> Option<BodyDistance> {
     Some(BodyDistance { exact, ..best })
 }
 
-/// The closest points of `curve` over `over` and the faces and edges of `body`.
+/// The closest points of `curve` over `over` and the faces and edges of `body`: `size` is the
+/// bodies' size, `scale` gives the largest coordinate of the curve and the body ([`proved`]).
 pub(crate) fn curve_closest(
     curve: &scx_curve::Curve,
     over: Extent1d,
@@ -527,19 +529,17 @@ pub(crate) fn curve_closest(
     faces: &[FaceId],
     edges: &[EdgeId],
     size: f64,
+    scale: &dyn Fn() -> f64,
 ) -> Result<Searched> {
     let stop = crate::scx::call_stop();
     let mut budget = Budget::new(WORK);
-    let (gap, exact) = match scx_bodyq::curve_contact(curve, over, body, faces, edges, aim(size), &mut budget, &stop) {
-        Ok(g) => (g, true),
-        // Cut short: the points it reached, not certified to the aim.
-        Err(scx_bodyq::ContactError::Short { reached, .. }) => (reached, false),
-        Err(scx_bodyq::ContactError::Query(e)) => return Err(failed(&e)),
-    };
+    let (gap, short) = reached(scx_bodyq::curve_contact(curve, over, body, faces, edges, aim(size), &mut budget, &stop))?;
     let w = gap.witness.ok_or_else(|| KernelError::Failed("measure: the kernel found no closest points".into()))?;
     let (from, to) = polished(curve, over, body, &w).unwrap_or((w.on_curve, w.on_body.point));
     let (from, to) = (v3(from), v3(to));
-    Ok(Searched { nearest: BodyDistance { distance: from.dist(to), from, to, exact }, at_least: gap.gap.lower() })
+    let (distance, at_least) = (from.dist(to), gap.gap.lower());
+    let exact = proved(short, at_least, distance, scale);
+    Ok(Searched { nearest: BodyDistance { distance, from, to, exact }, at_least })
 }
 
 /// Most Newton steps of [`polished`].
@@ -646,6 +646,42 @@ fn aim(size: f64) -> scx_surface::Aim {
     scx_surface::Aim::Width(1e-13 * size.max(1.0))
 }
 
+/// What a contact search reached, and why it ended before its aim, if it did.
+fn reached<G>(found: std::result::Result<G, scx_bodyq::ContactError<G>>) -> Result<(G, Option<scx_surface::Short>)> {
+    match found {
+        Ok(g) => Ok((g, None)),
+        Err(scx_bodyq::ContactError::Short { reached, why }) => Ok((reached, Some(why))),
+        Err(scx_bodyq::ContactError::Query(e)) => Err(failed(&e)),
+    }
+}
+
+/// The largest coordinate (mm, of any axis, without its sign) of `bodies` in their own frame. A body
+/// that cannot be boxed adds nothing: the smaller value is the stricter one.
+pub(crate) fn largest_coordinate(bodies: &[&Body]) -> f64 {
+    let boxes = bodies.iter().filter_map(|b| b.exact_bounds().ok()).filter(|b| !b.is_empty());
+    boxes.flat_map(|b| [b.min, b.max]).map(largest_of).fold(0.0, f64::max)
+}
+
+fn largest_of(p: Vec3) -> f64 {
+    p.x.abs().max(p.y.abs()).max(p.z.abs())
+}
+
+/// Whether a search that asked for [`aim`]'s width proved `distance`, the one reported, between two
+/// points it found: it met the width, or could cut no finer (`Short::Precision`) with no pair of
+/// points nearer than `distance` by more than the coordinates' own rounding, scx's `Aim::finest`:
+/// `at_least`, the bracket's lower end, is within it of `distance`. Away from the origin that is
+/// coarser than the width asked for, which goes by the bodies' size alone. A search the budget or
+/// the caller ended proved nothing, however narrow. `scale` gives the largest coordinate the search
+/// read, asked for only where it matters.
+fn proved(short: Option<scx_surface::Short>, at_least: f64, distance: f64, scale: &dyn Fn() -> f64) -> bool {
+    use scx_surface::{Aim, Short};
+    match short {
+        None => true,
+        Some(Short::Precision) => matches!(Aim::finest(scale()), Aim::Width(finest) if distance - at_least <= finest),
+        Some(_) => false,
+    }
+}
+
 /// The closest points between trimmed faces of two B-rep bodies, including their exact
 /// boundary curves and vertices. `None` for a mesh body, whose triangles are its geometry.
 ///
@@ -657,15 +693,13 @@ pub fn faces_closest(a: &Body, faces: &[usize], b: &Body, to: &[usize]) -> Resul
     let fb = to.iter().map(|&f| b.face_id(f)).collect::<Result<Vec<_>>>()?;
     let stop = crate::scx::call_stop();
     let mut budget = Budget::new(WORK);
-    let (gap, exact) = match scx_bodyq::faces_contact(ra, &fa, rb, &fb, aim(a.size().max(b.size())), &mut budget, &stop) {
-        Ok(g) => (g, true),
-        // Cut short: the points it reached, not certified to the aim.
-        Err(scx_bodyq::ContactError::Short { reached, .. }) => (reached, false),
-        Err(scx_bodyq::ContactError::Query(e)) => return Err(failed(&e)),
-    };
+    let size = a.size().max(b.size());
+    let (gap, short) = reached(scx_bodyq::faces_contact(ra, &fa, rb, &fb, aim(size), &mut budget, &stop))?;
     let w = gap.witness.ok_or_else(|| KernelError::Failed("measure: the kernel found no closest points".into()))?;
     let (from, to) = (v3(w.a.point), v3(w.b.point));
-    Ok(Some(BodyDistance { distance: from.dist(to), from, to, exact }))
+    let distance = from.dist(to);
+    let exact = proved(short, gap.gap.lower(), distance, &|| largest_coordinate(&[a, b]));
+    Ok(Some(BodyDistance { distance, from, to, exact }))
 }
 
 /// The width (mm) at which [`faces_meet_within`] leaves a gap at the reach undecided, where a
@@ -731,7 +765,8 @@ pub fn segment_closest(start: Vec3, end: Vec3, body: &Body, to: Members) -> Resu
     };
     let (faces, edges) = members(body, to)?;
     let over = Extent1d::new(0.0, 1.0).ok_or_else(|| KernelError::Failed("measure: segment range".into()))?;
-    curve_closest(&scx_curve::Curve::Line(line), over, rb, &faces, &edges, body.size()).map(|s| Some(s.nearest))
+    let scale = || largest_coordinate(&[body]).max(largest_of(start)).max(largest_of(end));
+    curve_closest(&scx_curve::Curve::Line(line), over, rb, &faces, &edges, body.size(), &scale).map(|s| Some(s.nearest))
 }
 
 /// Certified non-boolean test for whether two solid B-rep bodies share no interior volume
