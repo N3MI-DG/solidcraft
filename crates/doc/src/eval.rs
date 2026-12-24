@@ -42686,7 +42686,7 @@ mod chain_tests {
         let steps = 2000;
         let width = pi / 2.0 / f64::from(steps);
         let sector = |i: i32| {
-            let sin2 = (width * f64::from(i)).det_sin().powi(2).min(1.0);
+            let sin2 = (width * f64::from(i)).det_sin().det_powi(2).min(1.0);
             let weight = if i == 0 || i == steps { 1.0 } else { f64::from(2 + 2 * (i % 2)) };
             weight * 2.0 * sin2.det_acos() * (1.0 + sin2).sqrt()
         };

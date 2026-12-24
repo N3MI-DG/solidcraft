@@ -129,7 +129,7 @@ fn the_tooltip_lists_what_the_body_s_steps_sampled_rather_than_proved() {
 #[test]
 fn every_sampled_check_has_a_label() {
     crate::i18n::install();
-    for check in SampledCheck::ALL {
+    for &check in SampledCheck::ALL {
         assert_eq!(sampled_label(check), check.words(), "{check:?}");
         let id = format!("ui.sampled_check_{}", check.id());
         for language in ["ar", "de", "he", "ja", "ko", "vi", "zh"] {

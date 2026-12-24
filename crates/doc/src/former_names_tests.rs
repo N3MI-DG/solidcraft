@@ -1294,7 +1294,8 @@ fn a_law_along_every_piece_of_an_edge_is_on_the_whole_edge() {
 /// Such a round asks for its edges again where the whole edge may not have the law as it was saved:
 /// a piece not picked; a start between the ends; each piece by itself, the chain switch off; another
 /// edge beside them; two edges under one law; a rim that closes, whose start does not tell the
-/// direction; an edge that others continue; and a design without its release's model.
+/// direction; an edge that others continue; both walls in pieces; edges the
+/// release told apart by their place among those of two faces; and a design without its release's model.
 #[test]
 fn a_law_that_may_run_otherwise_along_the_whole_edge_is_asked_for_again() {
     let both = [SOUTH_ARC, NORTH_ARC];
@@ -1306,6 +1307,11 @@ fn a_law_that_may_run_otherwise_along_the_whole_edge_is_asked_for_again() {
         let picks = [("F1:side#1|F1:top", [0.0, -10.0, 10.0]), ("F1:side#2|F1:top", [0.0, 10.0, 10.0])];
         law_along(design(vec![cylinder([0.0, 0.0, 0.0], "10", "new_body")]), &picks, radii, [10.0, 0.0, 10.0])
     };
+    // The top in two pieces too, along the same seam.
+    let parted = [("F1:side#1|F1:top#1", SOUTH_ARC.1), ("F1:side#2|F1:top#2", NORTH_ARC.1)];
+    let both_walls = ["F1:side#1", "F1:side#2", "F1:top#1", "F1:top#2", "F1:bottom", "F2:+x"];
+    let tied = [("F1:side#1|F1:top~1", SOUTH_ARC.1), ("F1:side#1|F1:top~2", NORTH_ARC.1)];
+    let each = [("F1:side#1|F1:top~1", SOUTH_ARC.1), ("F1:side#2|F1:top~2", NORTH_ARC.1)];
     let three: Vec<&str> = HALF.into_iter().chain(["F1:side#3"]).collect();
     let mut wrong = Vec::new();
     for (what, file, faces) in [
@@ -1319,6 +1325,9 @@ fn a_law_that_may_run_otherwise_along_the_whole_edge_is_asked_for_again() {
         ("two edges", half(&[both, foot].concat(), SOUTH_END), &HALF),
         ("a closed rim", rim(["2", "3", "4"]), &HALF),
         ("a closed rim, the other way", rim(["4", "3", "2"]), &HALF),
+        ("both walls in pieces", half(&parted, SOUTH_END), &both_walls),
+        ("told by their place", half(&tied, SOUTH_END), &HALF),
+        ("each piece told by its place too", half(&each, SOUTH_END), &HALF),
         ("no model", half(&both, SOUTH_END), &[]),
     ] {
         let names = file["features"].as_array().unwrap().last().unwrap()["edge_names"].as_array().unwrap().clone();

@@ -119,6 +119,9 @@ fn refused_on(b: Option<&Body>, op: &str, wall: Option<f64>, e: OffsetError) -> 
              opening only one of the two may build",
             face_named(b, face)
         )),
+        // An offset made by moving the faces, refused as a move is: OffsetError's own words for it
+        // are general, the move's say what is in the way.
+        OffsetError::Local(e @ scx_local::LocalError::Refused(scx_local::LocalRefusal::Move(_))) => KernelError::Failed(format!("{op}: {e}")),
         // What the moved faces do there, where scx says it (PF7212).
         OffsetError::Unsupported(OffsetUnsupported::TopologyChanges { cause: Some(cause), .. }) => {
             KernelError::Failed(format!("not supported yet: {op}: {}", topology_words(b, cause)))
