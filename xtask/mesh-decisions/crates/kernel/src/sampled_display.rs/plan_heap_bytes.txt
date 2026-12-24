@@ -1,0 +1,1 @@
+byte counting only: how much a display plan's triangle list holds on the heap, for a cache with a byte budget (as `Mesh::heap_bytes`); it decides nothing about a shape

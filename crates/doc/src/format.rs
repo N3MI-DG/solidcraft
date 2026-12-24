@@ -705,6 +705,7 @@ pub fn read(s: &str) -> Result<Document> {
         // What a step evaluated (rewriting numbered references) goes on to the design's first
         // evaluation, so opening it builds each feature once.
         let (evaluated, upgraded, mut drawings, pick_again) = crate::UpgradeEvaluation::upgrading_drawings(drawings, || {
+            crate::former_names::saved_in(header.version);
             let text = upgrade_features(s, &steps, header.applied.as_deref())?;
             let looked = if waiting { crate::former_names::look_again(&text)? } else { None };
             Ok(looked.map_or(text, std::borrow::Cow::Owned))
@@ -850,6 +851,22 @@ pub(crate) fn value_to_upgrade(s: &str, budget: usize) -> Result<Value> {
             format!("not a SolidCraft design: {e}")
         })
     })
+}
+
+/// Whether a design's text may hold the name of a face's piece from a release whose saved model
+/// tells where the piece came from ([`crate::saved_pieces`]).
+pub fn may_hold_pieces(text: &str) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Says {
+        format: Option<String>,
+        format_pending: Option<Vec<String>>,
+    }
+    let piece = |w: &[u8]| matches!(w, [b'#', b'[' | b'0'..=b'9']);
+    text.as_bytes().windows(2).any(piece)
+        && serde_json::from_str::<Says>(text).is_ok_and(|says| {
+            let version = says.format.as_deref().and_then(version_of);
+            version.is_some_and(|v| DESIGN.needs_upgrade(v, says.format_pending.as_deref()))
+        })
 }
 
 /// Whether a design's text says a newer build saved it, read before anything else in it is.
@@ -1096,6 +1113,7 @@ impl Told {
 /// they can be found depends on the design, not on its format.
 pub(crate) fn upgrade(v: &mut Value, version: u32, applied: Option<&[String]>) -> Result<Told> {
     Told::take(v);
+    crate::former_names::saved_in(version);
     DESIGN.upgrade(v, version, applied)?;
     let told = Told::take(v);
     if !crate::former_names::followed() {

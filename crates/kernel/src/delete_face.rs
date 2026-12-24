@@ -677,6 +677,12 @@ mod tests {
         }
     }
 
+    /// A post of radius 4 under a cap of a ball of radius 5, the rim between them rounded 1. Taking
+    /// the round away gives the sharp rim back, the circle of radius 4 at z = 6, and the volume.
+    ///
+    /// Test change: the round is one face. Only the walls' seams cross it, and scx no longer splits
+    /// a round where its neighbour merely closes on itself (decision 144, PF7072, PF7158); main
+    /// makes two of it here.
     #[test]
     fn deleting_a_round_between_curved_supports_restores_the_sharp_rim() {
         use crate::history::{EdgeOrigin, FaceOrigin};
@@ -699,7 +705,7 @@ mod tests {
             .filter(|(_, f)| f.origins.iter().any(|o| matches!(o, FaceOrigin::Edge { .. })))
             .map(|(i, _)| i)
             .collect();
-        assert_eq!(rounds.len(), 2);
+        assert_eq!(rounds.len(), 1);
 
         let input = rounded.clone().without_history();
         let healed = delete_faces(&input, &rounds).unwrap();
@@ -711,6 +717,11 @@ mod tests {
         let expected = 340.0 * std::f64::consts::PI / 3.0;
         let actual = crate::measure_mass(&healed).unwrap().volume;
         assert!((actual - expected).abs() < 1e-7, "restored volume {actual}, expected {expected}");
+        let all: Vec<usize> = (0..healed.edge_count()).collect();
+        for (x, y) in [(4.0, 0.0), (2.4, 3.2), (0.0, 4.0), (-3.2, 2.4), (-4.0, 0.0), (-2.4, -3.2), (0.0, -4.0), (3.2, -2.4)] {
+            let rim = crate::point_closest(Vec3::new(x, y, 6.0), &healed, crate::Members::Edges(&all)).unwrap().unwrap();
+            assert!(rim.distance < 1e-9, "the sharp rim at ({x}, {y}): {}", rim.distance);
+        }
     }
 
     #[test]

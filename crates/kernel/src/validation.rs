@@ -364,6 +364,53 @@ pub enum FeatureNote {
         /// was not kept.
         necks: Vec<solidcraft_values::Vec3>,
     },
+    /// Walls that lean together meet before the end asked for, so the extrusion, or a piece of it,
+    /// ends there (behaviour decision 152, scx PF7500 `EndedShort`).
+    EndedShort {
+        /// Where the walls meet: the point, or the middle of the ridge.
+        at: solidcraft_values::Vec3,
+        /// How far along they meet, millimetres from where the extrusion starts (`None`: not known).
+        reached: Option<f64>,
+        /// How far it was asked to go, millimetres.
+        asked: f64,
+        /// What of it ends there.
+        what: EndedWhat,
+    },
+    /// Drafted walls meet before they reach a face the body had at their end: the face is gone and
+    /// the body ends lower (behaviour decision 152, scx PF7500 `EndedShort` with a lost face).
+    DraftEndedShort {
+        /// Where the walls meet: the point, or the middle of the ridge.
+        at: solidcraft_values::Vec3,
+        /// How far from the neutral plane they meet, millimetres (`None`: not known).
+        reached: Option<f64>,
+        /// How far from it the face lay, millimetres.
+        asked: f64,
+        /// The face, by its index (from 0; the words count from 1) in the drafted body's face order.
+        face: usize,
+    },
+    /// A draft moved the faces beside a face until they meet over it: the face is gone and the body
+    /// ends where it did (behaviour decision 152, scx PF7500 `FaceUsedUp`).
+    FaceUsedUp {
+        /// Where the body closes over the face.
+        at: solidcraft_values::Vec3,
+        /// The face, by its index (from 0; the words count from 1) in the drafted body's face order.
+        face: usize,
+        /// How many more faces went with it.
+        others: usize,
+    },
+}
+
+/// What ends where the walls meet ([`FeatureNote::EndedShort`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EndedWhat {
+    /// All of the extrusion.
+    Part,
+    /// A piece of it, while the rest goes on.
+    Arm,
+    /// An opening in it, which closes there.
+    Opening,
+    /// An extrusion asked to run through everything, inside a body.
+    Through,
 }
 
 impl FeatureNote {
@@ -374,7 +421,8 @@ impl FeatureNote {
         match self {
             Self::DraftStraightened { face, .. } => face.iter().copied().collect(),
             Self::ShellWallsMeet { openings, .. } | Self::ShellCavityGone { openings, .. } => openings.clone(),
-            Self::TrimSideUnproved { .. } => Vec::new(),
+            Self::DraftEndedShort { face, .. } | Self::FaceUsedUp { face, .. } => vec![*face],
+            Self::TrimSideUnproved { .. } | Self::EndedShort { .. } => Vec::new(),
         }
     }
 
@@ -398,6 +446,14 @@ impl FeatureNote {
             },
             Self::TrimSideUnproved { necks, .. } if !necks.is_empty() => "diagnostic.trim_neck_lost",
             Self::TrimSideUnproved { .. } => "diagnostic.trim_side_unproved",
+            Self::EndedShort { what: EndedWhat::Through, .. } => "diagnostic.ended_short_through",
+            Self::EndedShort { reached: None, .. } => "diagnostic.ended_short_near",
+            Self::EndedShort { what: EndedWhat::Part, .. } => "diagnostic.ended_short_part",
+            Self::EndedShort { what: EndedWhat::Arm, .. } => "diagnostic.ended_short_arm",
+            Self::EndedShort { what: EndedWhat::Opening, .. } => "diagnostic.ended_short_opening",
+            Self::DraftEndedShort { reached: Some(_), .. } => "diagnostic.draft_ended_short",
+            Self::DraftEndedShort { .. } | Self::FaceUsedUp { others: 0, .. } => "diagnostic.draft_face_used_up",
+            Self::FaceUsedUp { .. } => "diagnostic.draft_faces_used_up",
         }
     }
 
@@ -430,6 +486,22 @@ impl FeatureNote {
                 }
                 out
             }
+            Self::EndedShort { at, reached, asked, .. } => {
+                let mut out = vec![("place", crate::text::point_text(*at)), ("asked", crate::blend::trimmed_mm(*asked))];
+                out.extend(reached.map(|r| ("reached", crate::blend::trimmed_mm(r))));
+                out
+            }
+            Self::DraftEndedShort { at, reached, asked, face } => {
+                let face = solidcraft_values::numbering::shown(*face).to_string();
+                let mut out = vec![("place", crate::text::point_text(*at)), ("asked", crate::blend::trimmed_mm(*asked)), ("face", face)];
+                out.extend(reached.map(|r| ("reached", crate::blend::trimmed_mm(r))));
+                out
+            }
+            Self::FaceUsedUp { at, face, others } => vec![
+                ("place", crate::text::point_text(*at)),
+                ("face", solidcraft_values::numbering::shown(*face).to_string()),
+                ("others", others.to_string()),
+            ],
         }
     }
 
@@ -453,6 +525,43 @@ impl FeatureNote {
                 arg("necks"),
                 arg("places"),
                 body = arg("body"),
+            ),
+            "diagnostic.ended_short_part" => {
+                format!("The walls meet {} mm along, near {}, so it ends there, short of the {} mm asked", arg("reached"), arg("place"), arg("asked"))
+            }
+            "diagnostic.ended_short_arm" => format!(
+                "The walls of one piece meet {} mm along, near {}, so that piece ends there, short of the {} mm asked",
+                arg("reached"),
+                arg("place"),
+                arg("asked")
+            ),
+            "diagnostic.ended_short_opening" => format!(
+                "An opening closes {} mm along, near {}, short of the {} mm asked, so it does not go through",
+                arg("reached"),
+                arg("place"),
+                arg("asked")
+            ),
+            "diagnostic.ended_short_near" => {
+                format!("The walls meet near {}, so it ends there, short of the {} mm asked", arg("place"), arg("asked"))
+            }
+            "diagnostic.ended_short_through" => {
+                format!("The walls meet inside the body, near {}, so it does not go all the way through", arg("place"))
+            }
+            "diagnostic.draft_ended_short" => format!(
+                "The drafted walls meet {} mm from the neutral plane, near {}, before they reach face {}, {} mm from it: that face is gone and the body ends lower",
+                arg("reached"),
+                arg("place"),
+                arg("face"),
+                arg("asked")
+            ),
+            "diagnostic.draft_face_used_up" => {
+                format!("The draft used up face {}: the faces beside it meet over it, near {}", arg("face"), arg("place"))
+            }
+            "diagnostic.draft_faces_used_up" => format!(
+                "The draft used up face {} and {} more: the faces beside them meet over them, near {}",
+                arg("face"),
+                arg("others"),
+                arg("place")
             ),
             "diagnostic.shell_walls_meet" => {
                 format!("Walls of {} mm meet: the shell leaves no cavity, so the body stays solid", arg("wall"))
@@ -525,6 +634,31 @@ pub(crate) fn feature_note_on(b: &crate::Body, n: FeatureNote) {
         warning_at(crate::failure::location::Site { face: Some(face), body: Some(b.clone()), ..Default::default() });
     }
     feature_note(n);
+}
+
+/// Runs `build`, giving each typed note it queues to `say`, which gives the note the feature shows
+/// or none: for a caller that knows what the operation's length was asked for.
+pub fn with_feature_notes<T>(build: impl FnOnce() -> T, say: impl FnMut(FeatureNote) -> Option<FeatureNote>) -> T {
+    let before = take_feature_notes();
+    let built = build();
+    let new = take_feature_notes().into_iter().filter_map(say);
+    FEATURE_NOTES.with(|v| *v.borrow_mut() = before.into_iter().chain(new).collect());
+    built
+}
+
+/// A tapered extrusion's `EndedShort` warnings (scx PF7500) as typed notes, heights from its start.
+pub(crate) fn ended_short(warnings: &[scx_brep::op::Warning]) {
+    use scx_brep::op::{Ended, WarningKind};
+    for w in warnings {
+        let WarningKind::EndedShort { at: [x, y, z], reached, asked, what, .. } = w.kind else { continue };
+        let what = match what {
+            Ended::Arm => EndedWhat::Arm,
+            Ended::Opening => EndedWhat::Opening,
+            _ => EndedWhat::Part,
+        };
+        let at = solidcraft_values::Vec3::new(x.mm(), y.mm(), z.mm());
+        feature_note(FeatureNote::EndedShort { at, reached: reached.map(|r| r.mm()), asked: asked.mm(), what });
+    }
 }
 
 /// The typed notes of the operations on this thread since the last call, taken: the feature that

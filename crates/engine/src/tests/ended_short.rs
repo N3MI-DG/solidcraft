@@ -1,0 +1,93 @@
+//! Behaviour decision 152: walls that lean together and meet before the end asked for are said on
+//! the feature, with where they meet, how far along, and how far was asked (scx PF7500). It passed
+//! without a word, and the part was shorter than the number in the dialog.
+
+use serde_json::{Value, json};
+use solidcraft_doc::kernel::{EndedWhat, FeatureNote};
+
+use super::*;
+
+/// A square of `side` about the origin on XY, extruded with `params` into `s`; the feature's warning
+/// and its typed notes.
+fn square_extruded(s: &mut Session, sides: &[f64], params: Value) -> (Option<String>, Vec<FeatureNote>) {
+    run(s, "sketch.create", json!({"plane": "XY", "name": "Square"}));
+    for side in sides {
+        let h = side / 2.0;
+        run(s, "sketch.rectangle.two_point", json!({"p0": [-h, -h], "p1": [h, h]}));
+    }
+    run(s, "sketch.finish", json!({}));
+    run(s, "solid.extrude", params);
+    let last = s.model.results.last().unwrap();
+    assert!(last.error.is_none(), "{:?}", last.error);
+    (last.warning.clone(), last.typed_notes.as_deref().cloned().unwrap_or_default())
+}
+
+fn block(s: &mut Session, height: f64) {
+    run(s, "solid.box", json!({"corner": [-30, -30, 0], "length": 60, "width": 60, "height": height, "body_name": "Block"}));
+}
+
+/// A 20 mm square leaning in at 45° closes at 10: asked 30 it is a pyramid of 20² × 10 / 3 and says
+/// so; asked 10 it ends where it was asked to, and nothing is said.
+#[test]
+fn a_tapered_extrude_that_closes_before_its_end_says_where() {
+    let mut s = Session::default();
+    let (warning, notes) = square_extruded(&mut s, &[20.0], json!({"distance": 30, "taper": "-45 deg"}));
+    let [FeatureNote::EndedShort { at, reached: Some(reached), asked, what: EndedWhat::Part }] = notes.as_slice() else { panic!("{notes:?}") };
+    assert!(at.dist(Vec3::new(0.0, 0.0, 10.0)) < 1e-9 && (reached - 10.0).abs() < 1e-9 && *asked == 30.0, "{notes:?}");
+    assert_eq!(warning.as_deref(), Some("The walls meet 10 mm along, near (0, 0, 10), so it ends there, short of the 30 mm asked"));
+    assert!((volume(&mut s) - 4000.0 / 3.0).abs() < 1e-6, "{}", volume(&mut s));
+
+    let mut s = Session::default();
+    let (warning, notes) = square_extruded(&mut s, &[20.0], json!({"distance": 10, "taper": "-45 deg"}));
+    assert!(warning.is_none() && notes.is_empty(), "{warning:?}");
+}
+
+/// Both ways from the sketch, 15 each: each side closes at 10 and says so for its own place.
+#[test]
+fn each_side_of_a_symmetric_tapered_extrude_says_where_it_closes() {
+    let mut s = Session::default();
+    let (_, notes) = square_extruded(&mut s, &[20.0], json!({"distance": 30, "direction": "symmetric", "taper": "-45 deg"}));
+    let mut heights: Vec<f64> = notes
+        .iter()
+        .map(|n| match n {
+            FeatureNote::EndedShort { at, reached: Some(r), .. } if (r - 10.0).abs() < 1e-9 => at.z,
+            n => panic!("{n:?}"),
+        })
+        .collect();
+    heights.sort_by(f64::total_cmp);
+    assert!(heights.len() == 2 && (heights[0] + 10.0).abs() < 1e-9 && (heights[1] - 10.0).abs() < 1e-9, "{notes:?}");
+}
+
+/// A 40 mm square leaning out at 45° with a 20 mm square opening, whose walls lean together: the
+/// opening closes at 10 of the 15 asked and the part goes on.
+#[test]
+fn an_opening_that_closes_is_said_to_be_blind() {
+    let mut s = Session::default();
+    let (warning, notes) = square_extruded(&mut s, &[40.0, 20.0], json!({"distance": 15, "taper": "45 deg"}));
+    let [FeatureNote::EndedShort { reached: Some(reached), asked, what: EndedWhat::Opening, .. }] = notes.as_slice() else { panic!("{notes:?}") };
+    assert!((reached - 10.0).abs() < 1e-9 && *asked == 15.0, "{notes:?}");
+    assert!(warning.unwrap().contains("so it does not go through"));
+    // Side 40 + 2z over 15 mm, less the pyramid.
+    let outer = (70.0_f64.powi(3) - 40.0_f64.powi(3)) / 6.0;
+    assert!((volume(&mut s) - (outer - 4000.0 / 3.0)).abs() < 1e-6, "{}", volume(&mut s));
+}
+
+/// Through All has no length of the user's: its tool runs on past every body. A cut that closes
+/// inside the block says it does not go through; one that closes after it has left the block, 5 mm
+/// thick, does go through, and nothing is said.
+#[test]
+fn a_through_all_cut_says_only_that_it_closes_inside_the_body() {
+    let cut = || json!({"through_all": true, "taper": "-45 deg", "operation": "cut", "targets": ["Block"]});
+    let mut s = Session::default();
+    block(&mut s, 50.0);
+    let (warning, _) = square_extruded(&mut s, &[20.0], cut());
+    assert_eq!(warning.as_deref(), Some("The walls meet inside the body, near (0, 0, 10), so it does not go all the way through"));
+
+    let mut s = Session::default();
+    block(&mut s, 5.0);
+    let (warning, notes) = square_extruded(&mut s, &[20.0], cut());
+    assert!(warning.is_none() && notes.is_empty(), "{warning:?}");
+    // The square is 20 - 2z wide at z.
+    let gone = (20.0_f64.powi(3) - 10.0_f64.powi(3)) / 6.0;
+    assert!((volume(&mut s) - (60.0 * 60.0 * 5.0 - gone)).abs() < 1e-6, "{}", volume(&mut s));
+}

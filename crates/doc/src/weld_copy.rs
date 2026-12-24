@@ -14,16 +14,11 @@ use std::collections::BTreeMap;
 use solidcraft_kernel::Body;
 
 use solidcraft_math::symmetry::MirrorPlane;
-use solidcraft_values::Vec3;
 
 use crate::weld::WeldSettings;
 use crate::weld_build::TOUCH;
 use crate::weld_follow::{WeldStatus, follow_picks};
 use crate::{ModelBody, ModelState};
-
-fn v3([x, y, z]: [f64; 3]) -> Vec3 {
-    Vec3::new(x, y, z)
-}
 
 /// How a copy is placed: moved by an offset, or mirrored about the plane through a point square
 /// to a normal.
@@ -39,10 +34,7 @@ impl Placing {
     fn place(&self, p: [f64; 3]) -> Option<[f64; 3]> {
         match *self {
             Placing::Offset(d) => Some(solidcraft_kernel::affine::translated_point(p, d)),
-            Placing::Mirror { point, normal } => {
-                let image = MirrorPlane::through(v3(point), v3(normal))?.reflect(v3(p));
-                Some([image.x, image.y, image.z])
-            }
+            Placing::Mirror { point, normal } => MirrorPlane::through(point.into(), normal.into()).map(|plane| plane.reflect(p.into()).into()),
         }
     }
 
@@ -57,7 +49,7 @@ impl Placing {
         match self {
             Placing::Offset(d) if !finite(d) => Some("the offset is not three finite numbers"),
             Placing::Mirror { point, normal } if !finite(point) || !finite(normal) => Some("the mirror plane is not given in finite numbers"),
-            Placing::Mirror { point, normal } if MirrorPlane::through(v3(*point), v3(*normal)).is_none() => {
+            Placing::Mirror { point, normal } if MirrorPlane::through((*point).into(), (*normal).into()).is_none() => {
                 Some("the mirror plane's normal has no length")
             }
             _ => None,
@@ -109,7 +101,7 @@ pub fn copied(settings: &WeldSettings, parts: &BTreeMap<String, String>, placing
                 (None, Some(q)) => {
                     let q = place(q)?;
                     pick.face = Some(q);
-                    let face = body.body.face_within(v3(q), TOUCH).ok().flatten();
+                    let face = body.body.face_within(q.into(), TOUCH).ok().flatten();
                     pick.index = Some(face.ok_or_else(|| format!("a `{group}` pick lands on no face of {name}"))?);
                 }
                 (None, None) => return Err(format!("a `{group}` pick has no point to find it again by on {name}")),
@@ -133,7 +125,7 @@ fn not_followed(status: WeldStatus) -> String {
 /// The edge of `body` nearest `q`, within the weld tolerance.
 fn edge_at(body: &Body, q: [f64; 3]) -> Option<usize> {
     (0..body.edge_count())
-        .filter_map(|e| solidcraft_kernel::edge_distance(body, e, v3(q)).ok().flatten().map(|d| (e, d)))
+        .filter_map(|e| solidcraft_kernel::edge_distance(body, e, q.into()).ok().flatten().map(|d| (e, d)))
         .filter(|&(_, d)| d <= TOUCH)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(e, _)| e)

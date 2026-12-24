@@ -143,15 +143,22 @@ impl NearFaces {
     }
 }
 
-/// Whether two solids' exact faces come within their reach: [`NEAR_FRACTION`] of the smaller
-/// one's size plus both tolerances. Only the faces whose boxes come within the reach of a face
+/// The reach (mm) of [`near_faces`]: [`NEAR_FRACTION`] of the smaller body's size plus both
+/// tolerances.
+fn near_reach(a: &Body, b: &Body) -> f64 {
+    NEAR_FRACTION * a.size().min(b.size()) + a.tolerance() + b.tolerance()
+}
+
+/// Whether two solids' exact faces come within their reach ([`near_reach`]), or that is not
+/// decided. Only the faces whose boxes come within the reach of a face
 /// box of the other body can (a face further than that from a box holding the other face is
-/// further from that face), and those are measured on their trimmed faces in one
-/// [`solidcraft_kernel::faces_closest`]. Only routes the pair: near, it is intersected without
-/// the exact contact test; otherwise, or when the faces cannot be measured, that test decides.
-/// Neither way clears a pair.
+/// further from that face), and those are asked on their trimmed faces in one
+/// [`solidcraft_kernel::faces_meet_within`], which stops as soon as the answer is known: the
+/// distance itself took minutes where a pin lies against its bore. Only routes the pair: near, or
+/// not told apart from near, it is intersected without the exact contact test; otherwise, or when
+/// the faces cannot be asked, that test decides. Neither way clears a pair.
 fn near_faces((a, boxes_a): (&Body, &[Aabb3]), (b, boxes_b): (&Body, &[Aabb3])) -> bool {
-    let reach = NEAR_FRACTION * a.size().min(b.size()) + a.tolerance() + b.tolerance();
+    let reach = near_reach(a, b);
     if !reach.is_finite() {
         return false;
     }
@@ -182,7 +189,7 @@ fn near_faces((a, boxes_a): (&Body, &[Aabb3]), (b, boxes_b): (&Body, &[Aabb3])) 
     if faces_a.is_empty() || faces_b.is_empty() {
         return false;
     }
-    matches!(solidcraft_kernel::faces_closest(a, &faces_a, b, &faces_b), Ok(Some(d)) if d.distance <= reach)
+    solidcraft_kernel::faces_meet_within(a, &faces_a, b, &faces_b, reach).is_ok_and(|near| near != Some(false))
 }
 
 /// Most pairs [`PairCache`] keeps; it starts over when full.

@@ -15621,8 +15621,44 @@ fn drafted_tool(
         Some(c) => c,
         None => draft_corner_for(ss, r, to - from, taper, notes)?,
     };
-    let body = kernel::extrude_tapered_between(start_plane, r, from, to, 0.0, sign, taper, corner)?;
+    // The kernel measures from where the tool starts, `from` of the profile.
+    let from_profile = |n| match n {
+        kernel::FeatureNote::EndedShort { at, reached, asked, what } => {
+            Some(kernel::FeatureNote::EndedShort { at, reached: reached.map(|r| r + from), asked: asked + from, what })
+        }
+        n => Some(n),
+    };
+    let body = kernel::with_feature_notes(|| kernel::extrude_tapered_between(start_plane, r, from, to, 0.0, sign, taper, corner), from_profile)?;
     Ok(roles.tool(body, None))
+}
+
+/// The end a drafted side was asked to run to, which says whether walls that meet before the end of
+/// its tool are news (behaviour decision 152).
+#[derive(Clone, Copy)]
+enum DraftedEnd<'a> {
+    /// A distance, or how far off the object it runs to is. The tool may run on past that.
+    At(f64),
+    /// Through every body of the model: the tool's own end lies past them all.
+    Through(&'a ModelState),
+}
+
+impl DraftedEnd<'_> {
+    /// The tools `build` makes, with walls that meet said where they meet short of this end: short
+    /// of the distance, or inside a body the side was to run through.
+    fn said<T>(self, build: impl FnOnce() -> T) -> T {
+        use kernel::{EndedWhat, FeatureNote};
+        kernel::with_feature_notes(build, |n| match (n, self) {
+            (FeatureNote::EndedShort { at, reached, what, .. }, Self::At(asked)) => {
+                let short = reached.is_none_or(|r| r < asked - solidcraft_geom::LINEAR_TOL);
+                short.then_some(FeatureNote::EndedShort { at, reached, asked, what })
+            }
+            (FeatureNote::EndedShort { at, reached, asked, .. }, Self::Through(st)) => {
+                let inside = st.bodies.iter().any(|b| !b.body.is_mesh() && b.body.contains(at));
+                inside.then_some(FeatureNote::EndedShort { at, reached, asked, what: EndedWhat::Through })
+            }
+            (n, _) => Some(n),
+        })
+    }
 }
 
 /// The thin wall `r` of one closed chain of curves of `ss` (its outline the chain's outer side,
@@ -15657,7 +15693,14 @@ fn drafted_closed_wall(
     // The inner side's caps lie outside the wall: they name nothing.
     let roles = crate::lineage::ProfileRoles { sketch: Some(ss), region: Some(&inner), caps: [None, None], cap_synonyms: Default::default(), thin };
     let past = CLOSED_WALL_PAST * len.max(1.0);
-    let cut = drafted_tool(ss, &inner, start_plane, (-past, len + past), sign, taper, corner, roles, notes)?;
+    // Where the inner side closes, the wall has an opening that does.
+    let opening = |n| match n {
+        kernel::FeatureNote::EndedShort { at, reached, asked, .. } => {
+            Some(kernel::FeatureNote::EndedShort { at, reached, asked, what: kernel::EndedWhat::Opening })
+        }
+        n => Some(n),
+    };
+    let cut = kernel::with_feature_notes(|| drafted_tool(ss, &inner, start_plane, (-past, len + past), sign, taper, corner, roles, notes), opening)?;
     let made = kernel::boolean(&wall.body, &cut.body, BoolOp::Cut)?.ok_or_else(|| DocError::Invalid("the taper closes the thin wall".into()))?;
     Ok(Traced::step(made, &[&wall, &cut]))
 }
@@ -24703,6 +24746,8 @@ fn feature_tools_with_constructor(
                 // To a curved face (the first side's end): that side runs past the face, as a
                 // one-sided taper does, and is cut back to it before the sides are joined.
                 let target = curved.and_then(|bi| tst.bodies.get(bi)).zip(to_end_face).zip(extent.to);
+                let first_end = if extent.through_all { DraftedEnd::Through(st) } else { DraftedEnd::At(b.abs()) };
+                let second_end = if extent.through_all && extent.distance2.is_none() { DraftedEnd::Through(st) } else { DraftedEnd::At(a.abs()) };
                 let b = match target {
                     Some(((tb, (_, fi)), p)) if b != 0.0 => {
                         b.signum() * tapered_reach(&ss, &regions, (tb, fi, p.0, to_offset), base, b.signum(), b.abs(), taper, extent.corner)?
@@ -24737,7 +24782,8 @@ fn feature_tools_with_constructor(
                             cap_synonyms: [s0.clone(), s1.clone()],
                             thin: None,
                         };
-                        tools.push(drafted_tool(&ss, r, &start_plane, (-a.abs(), b.abs()), b.signum(), taper, extent.corner, roles, &mut notes)?);
+                        let ends = (-a.abs(), b.abs());
+                        tools.push(first_end.said(|| drafted_tool(&ss, r, &start_plane, ends, b.signum(), taper, extent.corner, roles, &mut notes))?);
                     }
                 } else {
                     // Each side drafted on its own from the start plane, and the two joined per
@@ -24775,7 +24821,7 @@ fn feature_tools_with_constructor(
                         }
                         Ok(out)
                     };
-                    let mut first = side(b, a, taper, &mut notes)?;
+                    let mut first = first_end.said(|| side(b, a, taper, &mut notes))?;
                     if let Some(((tb, (_, fi)), p)) = target
                         && !first.is_empty()
                     {
@@ -24795,7 +24841,7 @@ fn feature_tools_with_constructor(
                         )?;
                         cut_stops_short(*operation, at_body, &tb.name, warning);
                     }
-                    let second = side(a, b, taper2, &mut notes)?;
+                    let second = second_end.said(|| side(a, b, taper2, &mut notes))?;
                     // Two caps named alike (both ends on one side of the sketch plane) are pieces
                     // of one face, numbered by where they lie as the straight extrude's are; the
                     // union numbers pieces from different operands in operand order, so the
@@ -24844,6 +24890,7 @@ fn feature_tools_with_constructor(
                     };
                 // To a curved face the tool runs past the face and is cut back to it once built.
                 let target = curved.and_then(|bi| tst.bodies.get(bi)).zip(to_end_face).zip(extent.to);
+                let end = if extent.through_all { DraftedEnd::Through(st) } else { DraftedEnd::At(len) };
                 let len = match target {
                     Some(((tb, (_, fi)), p)) => tapered_reach(&ss, &regions, (tb, fi, p.0, to_offset), base, sign, len, taper, extent.corner)?,
                     None => len,
@@ -24865,39 +24912,36 @@ fn feature_tools_with_constructor(
                 // How far a tool grows past its profile, at most: its sides' run over its length.
                 let growth = len * taper.det_tan().abs();
                 let mut notes = Vec::new();
-                let mut tools: Vec<Traced> = regions
-                    .iter()
-                    .enumerate()
-                    .map(|(k, r)| {
-                        // A closed curve's thin wall keeps its thickness (#7016): both of its
-                        // sides lean the way the outer one does. Its outline alone is drafted,
-                        // and its inner side, drafted the same way as an outline of its own,
-                        // is cut out of that.
-                        if let (Some(true), [hole]) = (closed_walls.get(k), r.holes.as_slice()) {
-                            return drafted_closed_wall(
-                                &ss,
-                                r,
-                                hole,
-                                &start_plane,
-                                len,
-                                sign,
-                                taper,
-                                extent.corner,
-                                (&caps, &cap_synonyms),
-                                thin_roles.as_ref(),
-                                &mut notes,
-                            );
-                        }
-                        let roles = crate::lineage::ProfileRoles {
-                            sketch: Some(&ss),
-                            region: Some(r),
-                            caps: caps.clone(),
-                            cap_synonyms: cap_synonyms.clone(),
-                            thin: thin_roles.as_ref(),
-                        };
-                        drafted_tool(&ss, r, &start_plane, (0.0, len), sign, taper, extent.corner, roles, &mut notes)
-                    })
-                    .collect::<Result<_>>()?;
+                let mut tool = |(k, r): (usize, &Region2)| {
+                    // A closed curve's thin wall keeps its thickness (#7016): both of its
+                    // sides lean the way the outer one does. Its outline alone is drafted,
+                    // and its inner side, drafted the same way as an outline of its own,
+                    // is cut out of that.
+                    if let (Some(true), [hole]) = (closed_walls.get(k), r.holes.as_slice()) {
+                        return drafted_closed_wall(
+                            &ss,
+                            r,
+                            hole,
+                            &start_plane,
+                            len,
+                            sign,
+                            taper,
+                            extent.corner,
+                            (&caps, &cap_synonyms),
+                            thin_roles.as_ref(),
+                            &mut notes,
+                        );
+                    }
+                    let roles = crate::lineage::ProfileRoles {
+                        sketch: Some(&ss),
+                        region: Some(r),
+                        caps: caps.clone(),
+                        cap_synonyms: cap_synonyms.clone(),
+                        thin: thin_roles.as_ref(),
+                    };
+                    drafted_tool(&ss, r, &start_plane, (0.0, len), sign, taper, extent.corner, roles, &mut notes)
+                };
+                let mut tools: Vec<Traced> = end.said(|| regions.iter().enumerate().map(&mut tool).collect::<Result<_>>())?;
                 for note in notes {
                     append_warning(warning, note);
                 }
@@ -26219,15 +26263,15 @@ fn pipe_region(vals: &BTreeMap<String, Value>, r: f64, wall: &Option<crate::Expr
     Ok(Region2 { outer: Loop2::circle(Vec2::ZERO, r), holes })
 }
 
-/// A pipe's failed sweep. A bore of radius 1e-6 mm or less fails along lines and arcs with a bare status, so the refusal names the
-/// wall and the limit. It only rewords a failure: what the kernel does build, along a spline, is kept, and so is a refusal that already
-/// says what is wrong (a path of too many segments).
+/// A pipe's failed sweep. scx refuses a bore of a radius up to its resolution, 1e-5 mm, in words of its own (at just that radius, along
+/// some paths only), so the refusal names the wall and the limit. It only rewords a failure: what the kernel does build is kept, and so is
+/// a refusal that already says what is wrong (a path of too many segments).
 fn pipe_sweep_error(e: kernel::KernelError, bore: Option<f64>) -> DocError {
     // The slack covers the rounding of the radius less the wall.
     match e {
         kernel::KernelError::Stopped(_) | kernel::KernelError::Internal(_) | kernel::KernelError::Invalid(_) => e.into(),
-        _ if bore.is_some_and(|b| b <= 1.000_001e-6) => DocError::Invalid(
-            "the wall must be thinner than the radius by more than 0.000001 mm: the bore it leaves is too small to build along this path".into(),
+        _ if bore.is_some_and(|b| b <= 1.000_001e-5) => DocError::Invalid(
+            "the wall must be thinner than the radius by more than 0.00001 mm: the bore it leaves is too small to build along this path".into(),
         ),
         _ => e.into(),
     }
@@ -35563,7 +35607,10 @@ fn tapered_reach(
                 Some(c) => c,
                 None => draft_corner_for(ss, &outer, through, taper, &mut Vec::new())?,
             };
-            envelopes.push(Traced::unnamed(kernel::extrude_tapered_between(&start_plane, &outer, 0.0, through, 0.0, sign, taper, corner)?));
+            // A measure of the walls' reach, no part of the design: where it ends is no news.
+            let quiet = |n| (!matches!(n, kernel::FeatureNote::EndedShort { .. })).then_some(n);
+            let build = || kernel::extrude_tapered_between(&start_plane, &outer, 0.0, through, 0.0, sign, taper, corner);
+            envelopes.push(Traced::unnamed(kernel::with_feature_notes(build, quiet)?));
         } else {
             let (lo, hi) = if sign < 0.0 { (base - through, base) } else { (base, base + through) };
             envelopes.extend(centered_extrude(&ss.plane, &outer, lo, hi, None, None, CapRoles::ByHeight, None)?);
@@ -42549,11 +42596,24 @@ mod chain_tests {
 
     /// A 20 box's top edge along y rounded r2, then the top front edge (along x) rounded r3: that
     /// edge runs on tangentially into the round's end arc and on down the front vertical edge, so
-    /// by default (tangent propagation) the three are rounded together. The r3 ball rolls past
-    /// the r2 arc as an exact tight corner (#24283), so the chain builds, removing
-    /// (L + H − 2R)(1 − π/4)R² + (R/3)(R² − r²(1 − π/4)) with L = H = 20, R = 3, r = 2 from the
-    /// r2-rounded box (8000 − 80(1 − π/4)). With propagation off the edge is rounded alone,
-    /// ending on the r2 round.
+    /// by default (tangent propagation) the three are rounded together. The r3 ball does not fit
+    /// the r2 arc (a tight corner, #24283): the two r3 rounds run on to where they meet, and a ball
+    /// of the arc's own radius rolls along that line. With propagation off the edge is rounded
+    /// alone, ending on the r2 round.
+    ///
+    /// Test change: main fills the corner with a patch that is no ball's and removes
+    /// (L + H − 2R)(1 − π/4)R² + (R/3)(R² − r²(1 − π/4)) from the r2-rounded box, which leaves
+    /// 7909.022098. The rolled ball leaves 7909.053555 (decision 138, scx PF7558), worked out here
+    /// from the geometry alone. With L = 20, R = 3, r = 2, k = 1 − π/4 and q = R − r = 1:
+    /// - The r2 round behind the corner, 17 long, takes 17 r² k.
+    /// - The two r3 rounds take 2 L R² k, less what they share, ∫ t² over the depth, where t is how
+    ///   far each stands in: 27 (5/3 − π/2).
+    /// - The ball's centre runs at c(θ) = (17 + q cos θ, 3 − q sin θ, 17 + q cos θ), θ from 0 to π/2,
+    ///   q from the axis of each r3 round, and touches both where they turn by θ. Between those two
+    ///   contacts and the mitre line, the two r3 rounds hold 2 ∫ cos θ dθ ∫ (t − q) t dt, t from q to
+    ///   R: 28/3. The ball fills r² Ψ s / 2 + (r³ / 3) 2 tan(Ψ / 2) / s for each dθ of it, with
+    ///   s = √(1 + sin² θ) and cos Ψ = sin² θ the angle between its contacts. The second term is
+    ///   (16/3) cos θ / (1 + sin² θ), which integrates to 4π/3. The rest of the 28/3 is taken away.
     #[test]
     fn a_propagated_chain_past_a_smaller_round_builds_its_tight_corner() {
         let build = |chain: bool| {
@@ -42575,14 +42635,23 @@ mod chain_tests {
             let first = m.state().bodies.first().map(|b| (b.body.face_count(), kernel::measure(&b.body).unwrap().volume));
             (m.result(last).and_then(|r| r.error.clone()), first.map(|f| f.0), first.map(|f| f.1))
         };
-        let k = 1.0 - std::f64::consts::FRAC_PI_4;
-        let (big, small) = (3.0_f64, 2.0_f64);
-        let rounded = 8000.0 - 80.0 * k;
-        let removed = (40.0 - 2.0 * big) * k * big * big + big / 3.0 * (big * big - small * small * k);
+        let pi = std::f64::consts::PI;
+        let k = 1.0 - pi / 4.0;
+        // ∫ 2 Ψ s over θ from 0 to π/2, by Simpson's rule.
+        let steps = 2000;
+        let width = pi / 2.0 / f64::from(steps);
+        let sector = |i: i32| {
+            let sin2 = (width * f64::from(i)).det_sin().powi(2).min(1.0);
+            let weight = if i == 0 || i == steps { 1.0 } else { f64::from(2 + 2 * (i % 2)) };
+            weight * 2.0 * sin2.det_acos() * (1.0 + sin2).sqrt()
+        };
+        let filled = 4.0 * pi / 3.0 + (0..=steps).map(sector).sum::<f64>() * width / 3.0;
+        let rounds = 17.0 * 4.0 * k + 2.0 * 20.0 * 9.0 * k - 27.0 * (5.0 / 3.0 - pi / 2.0);
+        let want = 8000.0 - rounds - (28.0 / 3.0 - filled);
         let (on, _, volume) = build(true);
         assert_eq!(on, None, "the propagated chain builds");
         let volume = volume.expect("a body");
-        assert!((volume - (rounded - removed)).abs() < 1e-6, "{volume} vs {}", rounded - removed);
+        assert!((volume - want).abs() < 1e-6, "{volume} vs {want}");
         let (off, faces, _) = build(false);
         assert_eq!(off, None);
         assert_eq!(faces, Some(8));

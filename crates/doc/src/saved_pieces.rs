@@ -1,0 +1,97 @@
+//! What the model a release kept in a design file says of the pieces it had a wall in.
+//!
+//! solidcore cuts a round wall at a seam and may leave its faces, and the edges across the seam, in
+//! pieces (`F2:side#1`), which scx has whole. A saved name alone does not say whether its piece was
+//! a seam's or one that a feature cut, nor whether the release rounded it. The model saved with the
+//! design shows more: what the release made of exactly this document, with the pieces the round was
+//! given and whether it ran without a word. That is what is checked (decision 151); it is no proof
+//! that the cut in the wall was a seam.
+
+use serde::Deserialize;
+
+use crate::naming::strip_piece;
+use crate::persistent_name::FaceName;
+
+/// The names a release's saved model has for the faces of each body, after each feature. The parts
+/// of the model's records that hold them, and nothing else of it. Whatever does not fit together
+/// says nothing.
+#[derive(Debug, Deserialize)]
+pub struct SavedPieces {
+    features: Vec<SavedFeature>,
+    states: Vec<SavedState>,
+    model_bodies: Vec<SavedBody>,
+    names: Vec<SavedNames>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SavedFeature {
+    id: u64,
+    /// `None` where the model was saved without the state it left.
+    #[serde(default)]
+    state: Option<usize>,
+    #[serde(default)]
+    errored: bool,
+    /// Suppressed, or after the history marker: its state is the one before it.
+    #[serde(default)]
+    skipped: Option<bool>,
+    /// What it said, in the words of the release, which saved no kind with them.
+    #[serde(default)]
+    warning: Option<serde_json::Value>,
+}
+
+impl SavedFeature {
+    /// Whether it says that it ran, and built.
+    fn ran(&self) -> bool {
+        self.skipped == Some(false) && !self.errored
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct SavedState {
+    /// Runs of the bodies: the first and how many.
+    bodies: Vec<(usize, usize)>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SavedBody {
+    name: String,
+    names: usize,
+}
+
+#[derive(Debug, Deserialize)]
+struct SavedNames {
+    faces: Vec<String>,
+}
+
+impl SavedPieces {
+    /// Those of a saved model's records (`model` of the container's manifest), which the caller has
+    /// found to be a release's for exactly the design being read. `None` when they do not read.
+    pub fn read(model: serde_json::Value) -> Option<SavedPieces> {
+        serde_json::from_value(model).ok()
+    }
+
+    /// The faces of `body` in the model that the round or chamfer `id` was given, which ran without a
+    /// word: one that builds may have left out a pick it lost and said so, and nothing saved with a
+    /// warning tells which kind it is. `before` is the feature just before it in the design.
+    fn given(&self, id: u64, before: u64, body: &str) -> Option<&[String]> {
+        let at = self.features.iter().position(|f| f.id == id)?;
+        let (last, own) = (self.features.get(at.checked_sub(1)?)?, self.features.get(at)?);
+        if last.id != before || !last.ran() || !own.ran() || own.warning.is_some() {
+            return None;
+        }
+        let state = self.states.get(last.state?)?;
+        let held = |&(first, count): &(usize, usize)| self.model_bodies.get(first..first.checked_add(count)?);
+        let body = state.bodies.iter().filter_map(held).flatten().find(|b| b.name == body)?;
+        self.names.get(body.names).map(|n| n.faces.as_slice())
+    }
+
+    /// Whether on `body`, as feature `id` was given it, the release had the very `faces` that an
+    /// edge's name tells it by, one of them at least a piece beside another of the same wall.
+    pub(crate) fn has_piece(&self, id: u64, before: u64, body: &str, faces: &[FaceName]) -> bool {
+        let Some(given) = self.given(id, before, body) else { return false };
+        let named: Vec<String> = faces.iter().map(ToString::to_string).collect();
+        let has = |face: &String| given.contains(face);
+        let beside = |face: &String| given.iter().any(|other| other != face && strip_piece(other) == strip_piece(face));
+        named.iter().all(has) && named.iter().any(beside)
+    }
+}

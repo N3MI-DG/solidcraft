@@ -312,7 +312,9 @@ fn recorded_feature(cmd: &str, raw: &Map<String, Value>, format: &RecordedFormat
     let mut design = format.header.clone();
     design.extend([("name".into(), json!("")), ("params".into(), brought), ("features".into(), json!([Value::Object(raw)]))]);
     let design = Value::Object(design);
-    let mut d = Document::from_json(&design.to_string()).map_err(|e| bad(cmd, format!("invalid feature: {e}")))?;
+    // No feature that its names are on is in this design: they stay as the step gives them.
+    let mut d =
+        solidcraft_doc::keeping_references(|| Document::from_json(&design.to_string())).map_err(|e| bad(cmd, format!("invalid feature: {e}")))?;
     // A name an older format kept where this one keeps a feature id (`v85/construction-refs-by-id.rs`)
     // resolves against the design being read. This one-feature design has no other feature, so
     // the step gives the name an id no feature here has, which a feature of the replayed design may

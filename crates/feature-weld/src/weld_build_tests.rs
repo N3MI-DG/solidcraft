@@ -1096,6 +1096,83 @@ fn a_blended_butt_weld_on_a_touching_mitre_runs_out_past_the_toes() {
     assert!(v > convex, "wider than the convex face: {v} {convex}");
 }
 
+/// Round the bend, inside and outside, a touching mitre's convex bead is its section swept about the
+/// line through the crossing of both bends' axes, square to the mitre: a slice an angle `df` wide
+/// holds `r da dr df`, `r` from that line. All the section planes meet there and nowhere nearer, so
+/// none passes through its neighbour in the bead (SM45's last two did, 1.99 in from the seam).
+///
+/// At an angle `f` from the bottoms, a skin of bend radius `q` lies `a` from the mitre at the `r`
+/// with `(a + r sin f)² / 2 + (r cos f)² = q²`. The face is the arc through the toes, 2 from the
+/// mitre on the skins, and the crest, 1 off the seam: 5.07 mm³ inside, 35.87 outside.
+#[test]
+fn a_convex_bead_round_a_mitres_bend_has_its_section_swept_about_the_bends_axes() {
+    use crate::weld_mitre::{MitreFace, mitre_weld, uncut_sections};
+    use std::f64::consts::FRAC_PI_2;
+    const N: u32 = 200;
+    let middles = |from: f64, to: f64| (0..N).map(move |i| from + (to - from) * (f64::from(i) + 0.5) / f64::from(N));
+    let (w, h) = (4.0, 1.0);
+    // the moment about the line of the section at `f`
+    let moment = |q: f64, side: f64, f: f64| {
+        let skin = |a: f64| {
+            let (s, c) = (f.det_sin(), f.det_cos());
+            let (k, half) = (s * s / 2.0 + c * c, a.abs() * s / 2.0);
+            (-half + (half * half + k * (q * q - a * a / 2.0)).sqrt()) / k
+        };
+        let crest = skin(0.0) - side * h;
+        let rise = skin(w / 2.0) - crest;
+        let radius = (rise * rise + w * w / 4.0) / (2.0 * rise.abs());
+        let face = |a: f64| crest + rise.signum() * (radius - (radius * radius - a * a).sqrt());
+        let slices = middles(-w / 2.0, w / 2.0).map(|a| (skin(a), face(a))).filter(|(s, r)| (s - r) * side > 0.0);
+        let between = slices.map(|(s, r)| (s * s - r * r).abs() / 2.0).sum::<f64>() * w / f64::from(N);
+        // an arc of more than a half circle (the outside corner's) also bulges out past its toes
+        let centre = crest + rise.signum() * radius;
+        let past = if rise.abs() > w / 2.0 { radius - w / 2.0 } else { 0.0 };
+        let bulge = middles(w / 2.0, w / 2.0 + past).map(|a| {
+            let reach = (radius * radius - a * a).sqrt();
+            let (low, high) = (skin(a).max(centre - reach), centre + reach);
+            (high * high - low * low).max(0.0) / 2.0
+        });
+        between + 2.0 * bulge.sum::<f64>() * past / f64::from(N)
+    };
+    let (a, b) = (mitred_angle(true, 0.0), mitred_angle(false, 0.0));
+    let q = [1.0, -1.0, 20.0];
+    let cuts = [(&a, a.nearest_face(q.into()).unwrap().1), (&b, b.nearest_face(q.into()).unwrap().1)];
+    // between the planes square to the seam at the bend's ends: x - y = 8 and z = 4
+    let corner = [[8.0, 0.0, -10.0], [-32.0, 40.0, -10.0], [-32.0, -40.0, -10.0]];
+    let sides = [0, 1, 2].map(|k| Curve::Line { start: corner[k], end: corner[(k + 1) % 3] });
+    let bend = profiles::extrude_curves(&sides, [0.0, 0.0, 1.0], 14.0, true).unwrap();
+    for (radius, inside) in [(2.0, true), (4.0, false)] {
+        let side = if inside { 1.0 } else { -1.0 };
+        let swept = middles(0.0, FRAC_PI_2).map(|f| moment(radius, side, f)).sum::<f64>() * FRAC_PI_2 / f64::from(N);
+        let face = MitreFace::Convex { h, w };
+        // the planes: through the line at (4, -4, 4), square to the seam where it runs straight
+        // (a micron: the seam round the bend is a curve fitted to the ellipse it is)
+        let s45 = std::f64::consts::FRAC_1_SQRT_2;
+        let (sections, _) = uncut_sections(cuts, face, inside, false).unwrap();
+        let (mut low, mut high, mut between) = (0, 0, 0);
+        for (plane, _) in &sections {
+            let (o, u) = (plane.origin, plane.y);
+            // out of the plane, in the mitre: `u` turned by a right angle there
+            let along = |d: [f64; 3]| s45 * (d[0] - d[1]) * u.z - d[2] * s45 * (u.x - u.y);
+            if o.z > 4.0 - 1e-9 {
+                high += 1;
+                assert!(along([1.0, -1.0, 0.0]).abs() < 1e-3, "inside {inside}: not square to the corner at {o:?}: {u:?}");
+            } else if o.x > 4.0 - 1e-9 {
+                low += 1;
+                assert!(along([0.0, 0.0, 1.0]).abs() < 1e-3, "inside {inside}: not square to the bottom at {o:?}: {u:?}");
+            } else {
+                between += 1;
+                assert!(along([4.0 - o.x, -4.0 - o.y, 4.0 - o.z]).abs() < 1e-3, "inside {inside}: off the line at {o:?}: {u:?}");
+            }
+        }
+        assert!(low == 2 && high == 2 && between >= 6, "inside {inside}: {low}, {high}, {between}");
+        let bead = mitre_weld(cuts, face, inside).unwrap_or_else(|e| panic!("inside {inside}: {e}"));
+        let round = solidcraft_kernel::boolean(&bead, &bend, BoolOp::Intersect).unwrap().unwrap();
+        let (v, _) = volume_and_x(&[round]);
+        assert!((v - swept).abs() < 0.01 * swept, "inside {inside}: {v} against {swept}");
+    }
+}
+
 /// B13 SM16: a fillet on a bend lying on a plate, the bend ending in round reliefs at both ends
 /// (a cylinder r3 square to the plate through each end of the bend), builds in the curve from end
 /// to end, stopping at the reliefs. It fell to the gap builder ("gap 4.00 mm", the upright's

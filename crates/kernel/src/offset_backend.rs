@@ -113,6 +113,12 @@ fn refused_on(b: Option<&Body>, op: &str, wall: Option<f64>, e: OffsetError) -> 
             .at(crate::failure::location::Site::at(at))
         }
         OffsetError::Stopped => KernelError::Failed(format!("{op}: cancelled")),
+        // scx PF7214: an open dome cut off by an open flat is taken as whole, and could not be made so.
+        OffsetError::Local(scx_local::LocalError::Defect(scx_local::LocalDefect::Cap { face, .. })) => KernelError::Failed(format!(
+            "{op}: {}, a dome cut off flat, could not be carried on over the flat to find where the wall ends: \
+             opening only one of the two may build",
+            face_named(b, face)
+        )),
         // What the moved faces do there, where scx says it (PF7212).
         OffsetError::Unsupported(OffsetUnsupported::TopologyChanges { cause: Some(cause), .. }) => {
             KernelError::Failed(format!("not supported yet: {op}: {}", topology_words(b, cause)))
@@ -250,7 +256,9 @@ pub(crate) fn shell(b: &Body, open: &[Vec3], thickness: f64) -> Result<Body> {
     match first {
         Ok(done) => {
             let gone = cavity_gone(b, &done.report.warnings, thickness);
+            let openings = openings_said(b, &done.report.warnings);
             let out = result(b, done)?;
+            openings.into_iter().for_each(crate::validation::notice);
             // Said only for a shell that built.
             for n in gone {
                 crate::validation::feature_note_on(b, n);
@@ -292,6 +300,45 @@ pub(crate) fn keeps_cavity(warnings: &[scx_brep::op::Warning]) -> bool {
             WarningKind::CavityGone | WarningKind::PickNotHonoured { why: NotHonoured::ShellWallsMeet | NotHonoured::ShellCavityGone { .. } }
         )
     })
+}
+
+/// What a shell of `b` that built says of faces it opened otherwise than asked (scx PF7356): one
+/// that stays closed, since the other faces' walls close the cavity before it (`ShellSealed`) or
+/// for a reason scx can't tell (`ShellNotOpened`), and a round that went all the way across
+/// (`RoundOpenedAcross`). Each names its faces by their numbers in `b`.
+fn openings_said(b: &Body, warnings: &[scx_brep::op::Warning]) -> Vec<String> {
+    use scx_brep::Entity;
+    use scx_brep::op::{NotHonoured, WarningKind};
+    let named = |kind: WarningKind| -> Option<String> {
+        let mut any = false;
+        let mut faces = std::collections::BTreeSet::new();
+        for w in warnings.iter().filter(|w| w.kind == kind) {
+            any = true;
+            if let Entity::Face(f) = w.entity {
+                faces.extend(b.face_index(f).map(solidcraft_values::numbering::shown));
+            }
+        }
+        let list = faces.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+        any.then(|| match faces.len() {
+            0 => "a face".to_string(),
+            1 => format!("face {list}"),
+            _ => format!("faces {list}"),
+        })
+    };
+    let closed = |why| named(WarningKind::PickNotHonoured { why });
+    let mut said = Vec::new();
+    if let Some(f) = closed(NotHonoured::ShellSealed) {
+        said.push(format!("shell: {f}, asked open, stays closed: the walls of the other faces close the hollow before it gets there"));
+    }
+    if let Some(f) = closed(NotHonoured::ShellNotOpened) {
+        said.push(format!("shell: {f}, asked open, stays closed, and why could not be told: check the walls there"));
+    }
+    if let Some(f) = named(WarningKind::RoundOpenedAcross) {
+        said.push(format!(
+            "shell: the round asked open ({f}) is open all the way across: the walls beside it are so thick that they meet before they reach it"
+        ));
+    }
+    said
 }
 
 /// The notes of a shell of `wall` on `b` that left no cavity (the owner's 12-12 ruling,
@@ -527,6 +574,10 @@ pub(crate) fn thicken(b: &Body, thickness: f64, symmetric: bool) -> Result<Body>
         return Err(KernelError::Invalid("thickness must be non-zero".into()));
     }
     b.require_brep("thicken")?;
+    // Main's limit, in its words.
+    if thickness.abs() > 1e6 {
+        return Err(KernelError::Invalid("thicken: the thickness must be at most 1000000 mm either way".into()));
+    }
     let how = if symmetric {
         let half = Length::from_mm(thickness.abs() / 2.0);
         Thicken::Both { out: half, inside: half }
@@ -629,10 +680,11 @@ pub(crate) fn draft_of(b: &Body, faces: Draft<'_>, neutral: &solidcraft_values::
             e => refused_on(Some(b), "draft", None, e),
         })
     })?;
-    let upright = straightened(b, &done.report.warnings, chosen.len() > 1);
+    let mut said = straightened(b, &done.report.warnings, chosen.len() > 1);
+    said.extend(used_up(b, &done.report.warnings));
     let out = result(b, done)?;
     // Said only for a draft that built.
-    for n in upright {
+    for n in said {
         crate::validation::feature_note_on(b, n);
     }
     Ok(out)
@@ -655,6 +707,27 @@ fn straightened(b: &Body, warnings: &[scx_brep::op::Warning], named: bool) -> Ve
         .filter_map(|w| match (w.entity, w.kind) {
             (Entity::Face(f), WarningKind::DraftStraightened { tilt }) => {
                 Some(crate::FeatureNote::DraftStraightened { face: b.face_index(f), tilt: tilt.rad(), named })
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Each face of `b` a draft left nothing of (scx's `EndedShort` with a lost face and `FaceUsedUp`,
+/// PF7500, behaviour decision 152), by its index in `b`'s face order.
+fn used_up(b: &Body, warnings: &[scx_brep::op::Warning]) -> Vec<crate::FeatureNote> {
+    use scx_brep::Entity;
+    use scx_brep::op::WarningKind;
+    let place = |[x, y, z]: [scx_brep::op::Mm; 3]| Vec3::new(x.mm(), y.mm(), z.mm());
+    warnings
+        .iter()
+        .filter_map(|w| match (w.entity, w.kind) {
+            (_, WarningKind::EndedShort { at, reached, asked, lost: Some(f), .. }) => {
+                let (at, reached, asked) = (place(at), reached.map(|r| r.mm()), asked.mm());
+                Some(crate::FeatureNote::DraftEndedShort { at, reached, asked, face: b.face_index(f)? })
+            }
+            (Entity::Face(f), WarningKind::FaceUsedUp { at, others, .. }) => {
+                Some(crate::FeatureNote::FaceUsedUp { at: place(at), face: b.face_index(f)?, others })
             }
             _ => None,
         })

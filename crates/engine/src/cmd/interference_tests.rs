@@ -2414,3 +2414,28 @@ fn a_pin_that_fills_its_hole_far_from_the_origin_is_checked_in_little_work() {
         }
     }
 }
+
+/// A pin on the axis of a wider bore, the gap just under, at and just over the reach at which a
+/// pair goes to the boolean. The gap at the reach itself is not told from it, and counts as near:
+/// never as clear. The same bore off the pin's axis comes nearer on one side only.
+#[test]
+fn a_pin_is_near_its_bore_up_to_the_reach_and_not_past_it() {
+    use solidcraft_values::Vec3;
+    let rod = |x: f64, r: f64| solidcraft_kernel::cylinder(Vec3::new(x, 0.0, -2.0), Vec3::Z, r, 9.0).unwrap();
+    let block = solidcraft_kernel::box_solid(Vec3::new(-20.0, -20.0, 0.0), Vec3::new(20.0, 20.0, 5.0)).unwrap();
+    let pin = rod(0.0, 3.0);
+    let reach = super::near_reach(&block, &pin);
+    assert!(reach > 0.4 && reach < 1.0, "{reach}");
+    for (share, want) in [(0.99, true), (1.0, true), (1.01, false)] {
+        for off in [0.0, 0.1] {
+            let plate = solidcraft_kernel::boolean(&block, &rod(off, 3.0 + off + share * reach), solidcraft_kernel::BoolOp::Cut).unwrap().unwrap();
+            assert!((super::near_reach(&plate, &pin) - reach).abs() < 1e-9, "the pin is the smaller");
+            let (a, b) = (plate.face_boxes().unwrap(), pin.face_boxes().unwrap());
+            for (order, near) in
+                [("plate, pin", super::near_faces((&plate, &a), (&pin, &b))), ("pin, plate", super::near_faces((&pin, &b), (&plate, &a)))]
+            {
+                assert_eq!(near, want, "a gap of {share} of the reach, {off} mm off the axis, {order}");
+            }
+        }
+    }
+}

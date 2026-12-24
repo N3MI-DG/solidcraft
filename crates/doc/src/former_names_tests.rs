@@ -39,6 +39,8 @@ enum By {
     /// A build on scx before exact numbers.
     EarlyScx,
     Solidcore,
+    /// A release on solidcore, which knows neither change.
+    Release,
     ThisBuild,
 }
 
@@ -47,13 +49,13 @@ fn saved(doc: &Document, by: By) -> Value {
     let mut file: Value = serde_json::from_str(&doc.to_json()).unwrap();
     let lacks: &[&str] = match by {
         By::Poles | By::Solidcore => &["pole-edge-numbers"],
-        By::EarlyScx => &["pole-edge-numbers", "exact-piece-numbers"],
+        By::EarlyScx | By::Release => &["pole-edge-numbers", "exact-piece-numbers"],
         By::ThisBuild => &[],
     };
     let pending: Vec<String> = crate::format::pending_names().into_iter().filter(|n| !lacks.contains(&n.as_str())).collect();
     file["format_pending"] = json!(pending);
     file.as_object_mut().unwrap().remove("kernel");
-    if by != By::Solidcore {
+    if !matches!(by, By::Solidcore | By::Release) {
         file["kernel"] = json!({"route": {"*": "scx"}});
     }
     file
@@ -544,7 +546,7 @@ fn stretched(x: f64) -> (Document, ModelBody, String) {
     // In the XZ plane a sketch's y runs down world Z.
     let path = sketch("XZ", line(Vec2::new(x, 0.0), Vec2::new(x, -40.0), "up"));
     let rail = sketch("XZ", line(Vec2::new(x + 10.0, 0.0), Vec2::new(x + 5.0, -40.0), "in"));
-    let sweep = json!({"type": "sweep", "sketch": profile, "path_sketch": path, "path": ["up"], "operation": "new_body",
+    let sweep = json!({"type": "sweep", "sketch": profile, "profiles": {"type": "all"}, "path_sketch": path, "path": ["up"], "operation": "new_body",
         "rails": [{"sketch": rail, "curves": ["in"]}], "rail_fit": "stretch"});
     let id = doc.add_feature(kind(sweep), None).unwrap();
     let body = only_body(&doc);
@@ -567,13 +569,13 @@ fn a_point_where_a_seam_meets_a_rim_is_told_by_the_name() {
     let names = crate::naming::edge_names(&body);
     let start = wall.replace("side:c", "start");
     let edge = |name: &str| names.iter().position(|n| n == name).unwrap_or_else(|| panic!("{name}: {names:?}"));
-    let (seam, rim) = (edge(&wall), edge(&format!("{start}|{wall}")));
+    let (seam, rim) = (edge(&wall), edge(&format!("{wall}|{start}")));
     let end = Vec3::new(10.0, 0.0, 0.0);
     for e in [seam, rim] {
         assert_eq!(crate::name_lookup::pick_on_edge(&body, e, end), Some(true), "{}", names[e]);
     }
     let halves = format!("{wall}#1|{wall}#2~1");
-    let half_rim = format!("{start}|{wall}#1");
+    let half_rim = format!("{wall}#1|{start}");
     for (name, at, want) in [(&halves, end, seam), (&halves, Vec3::new(7.5, 0.0, 20.0), seam), (&half_rim, end, rim)] {
         let hit = crate::name_lookup::locate_edge(&body, name, at).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!((hit.edge, hit.on_point), (want, true), "{name}");
@@ -628,7 +630,18 @@ fn a_body_whose_frame_is_missing_may_hold_the_edge() {
     let holding = state.bodies.iter().find(|b| crate::name_lookup::locate_edge(b, name, at).is_ok()).expect("one body has the edge").name.clone();
     let come_to = |name: &str, lacks: &dyn Fn(&ModelBody) -> bool| {
         let states = States { own: &state, others: &Vec::new, before: &|_| None, failing: &|_, _| false };
-        find_again(&states, &Follow { owner: &|_| true, name, at: Some(at), frame: &|b, p| (!lacks(b)).then_some(p), own_rules: false })
+        find_again(
+            &states,
+            &Follow {
+                owner: &|_| true,
+                name,
+                at: Some(at),
+                frame: &|b, p| (!lacks(b)).then_some(p),
+                own_rules: false,
+                seams: None,
+                gone_since: &|_| true,
+            },
+        )
     };
     assert_eq!(come_to(name, &|_| false), Now::Named("F1:+y#[F1:-x,F2:-x]|F1:+z#[F1:-x,F2:-x]".into()));
     assert_eq!(come_to(name, &|b| b.name == holding), Now::Wait);
@@ -665,7 +678,7 @@ fn a_piece_that_could_not_be_measured_leaves_the_name_waiting() {
         let come_to = |measured: bool| {
             let states = States { own: &state, others: &Vec::new, before: &|_| None, failing: &|_, _| false };
             let frame = |b: &ModelBody, p: Vec3| (measured || on(b, p)).then_some(p);
-            find_again(&states, &Follow { owner: &|_| true, name, at: Some(at), frame: &frame, own_rules: false })
+            find_again(&states, &Follow { owner: &|_| true, name, at: Some(at), frame: &frame, own_rules: false, seams: None, gone_since: &|_| true })
         };
         assert!(matches!(come_to(true), Now::Named(_)), "{name}: {:?}", come_to(true));
         assert_eq!(come_to(false), Now::Wait, "{name}");
@@ -1106,5 +1119,285 @@ fn a_design_opens_by_its_saved_model_once_it_is_saved() {
 fn opening_times() {
     for n in [12, 48, 96] {
         eprintln!("COST {} features (first cached open, unsaved reopen, after save, no number): {:?}", 2 * n + 2, opening_costs(n));
+    }
+}
+
+fn cylinder(base: [f64; 3], radius: &str, operation: &str) -> Value {
+    json!({"type": "cylinder", "base": base, "axis": [0.0, 0.0, 1.0], "radius": radius, "height": "10", "operation": operation})
+}
+
+/// A box through the cylinder of radius 10 at the origin that cuts from `corner`.
+fn cut_through(corner: [f64; 3], length: &str) -> Value {
+    json!({"type": "box", "corner": corner, "length": length, "width": "40", "height": "20", "operation": "cut"})
+}
+
+/// `doc` with a `blend` ("fillet" or "chamfer") of the edges `picks`, each its name and its point.
+fn blended(mut doc: Document, blend: &str, picks: &[(&str, [f64; 3])]) -> Document {
+    let size = if blend == "fillet" { "radius" } else { "distance" };
+    let mut record = json!({"type": blend, "edges": picks.iter().map(|p| p.1).collect::<Vec<_>>()});
+    record[size] = json!("1");
+    doc.add_feature(kind(record), None).unwrap();
+    doc.features.last_mut().unwrap().edge_names = picks.iter().map(|p| p.0.to_string()).collect();
+    doc
+}
+
+/// Faces a release may have named on a cylinder `F1`, its seam's and a cut's pieces both, and on a
+/// boss `F2` on a block: more than any one release body had, for the other limits to be what decides.
+const PIECES: [&str; 13] = [
+    "F1:side",
+    "F1:side#1",
+    "F1:side#2",
+    "F1:side#7",
+    "F1:side#[F1:top]",
+    "F1:side#[F2:+x]",
+    "F1:side#[F2:-x]",
+    "F1:top",
+    "F2:-y",
+    "F1:+z",
+    "F2:side",
+    "F2:side#1",
+    "F2:side#2",
+];
+
+/// The model a release keeps beside the design `file`: one body, on which each feature found `faces`.
+fn release_model(file: &Value, faces: &[&str]) -> Value {
+    let ids = file["features"].as_array().unwrap().iter().map(|f| json!({"id": f["id"], "skipped": false, "state": 0}));
+    json!({
+        "features": ids.collect::<Vec<_>>(),
+        "states": [{"bodies": [[0, 1]]}],
+        "model_bodies": [{"name": "Body1", "names": 0}],
+        "names": [{"faces": faces}],
+    })
+}
+
+/// `file` opened with the `model` its release kept.
+fn open_with(file: &Value, model: Value) -> Document {
+    let model = std::sync::Arc::new(crate::saved_pieces::SavedPieces::read(model).expect("a model is read"));
+    let parts = crate::render_resources::ContainerParts { saved_pieces: Some(model), ..Default::default() };
+    crate::render_resources::with_container_parts(parts, || open(file)).0
+}
+
+/// `file` opened with a release's model whose body had `faces`.
+fn open_release(file: &Value, faces: &[&str]) -> Document {
+    open_with(file, release_model(file, faces))
+}
+
+fn reopened(doc: &Document) -> Document {
+    open(&serde_json::from_str(&doc.to_json()).unwrap())
+}
+
+/// A fillet of variable radius, or of a spline of radii, had its one picked arc on solidcore, also
+/// with the tangent chain on, so neither goes to the whole rim, and nor does a pick beside it.
+#[test]
+fn a_law_along_a_piece_is_asked_for_again() {
+    let (foot, across) = ([20.0, 1.0, 10.0], [20.0, 9.0, 10.0]);
+    for style in [
+        json!({"type": "variable", "radius2": "1", "start": foot, "mid": [[0.5, "2"]]}),
+        json!({"type": "spline", "start": foot, "knots": [0.0, 0.0, 0.0, 1.0, 1.0, 1.0], "radii": ["2", "1"]}),
+    ] {
+        let boss = design(vec![block(0.0, "40", "new_body"), cylinder([20.0, 5.0, 10.0], "4", "join")]);
+        let mut file = saved(&blended(boss, "fillet", &[("F1:+z|F2:side#1", foot), ("F1:+z|F2:side", across)]), By::Release);
+        file["features"][2]["style"] = style.clone();
+        let mut opened = open_release(&file, &PIECES);
+        for _ in 0..2 {
+            assert_eq!(opened.features[2].edge_names, ["??F1:+z|F2:side#1", "F1:+z|F2:side"], "{style}");
+            opened = reopened(&opened);
+        }
+    }
+    // Beside a piece that is asked for, a pick of the wall's own name is left as it is.
+    let flat = design(vec![cylinder([0.0, 0.0, 0.0], "10", "new_body"), cut_through([-20.0, 6.0, -5.0], "40")]);
+    let picks = [("F1:side#2|F2:-y", [0.0, -10.0, 5.0]), ("F1:side|F2:-y", [8.0, 6.0, 2.0])];
+    let opened = open_release(&saved(&blended(flat, "fillet", &picks), By::Release), &PIECES);
+    assert_eq!(opened.features[2].edge_names, ["??F1:side#2|F2:-y", "F1:side|F2:-y"]);
+}
+
+/// The slot that leaves the wall in two pieces fails to build: its body has the wall whole, which
+/// says nothing of the piece picked. The pick waits, also beside others and once saved again, and is
+/// on its piece when the slot is repaired.
+#[test]
+fn a_piece_behind_a_failing_cut_waits_for_it() {
+    let doc = design(vec![cylinder([0.0, 0.0, 0.0], "10", "new_body"), cut_through([-2.0, -20.0, -5.0], "4")]);
+    let rim = [10.0, 0.0, 10.0];
+    let mut file = saved(&blended(doc, "fillet", &[("F1:side#1|F1:top", rim), ("F1:side|F1:top", rim)]), By::Release);
+    file["features"][1]["length"] = json!("no_such_parameter");
+    let mut opened = open_release(&file, &PIECES);
+    for _ in 0..2 {
+        assert_eq!(opened.features[2].edge_names, ["???F1:side#1|F1:top", "F1:side|F1:top"]);
+        opened = reopened(&opened);
+    }
+    let mut file: Value = serde_json::from_str(&opened.to_json()).unwrap();
+    file["features"][1]["length"] = json!("4");
+    assert_eq!(last_name(&open(&file)), "F1:side#[F2:+x]|F1:top#[F2:+x]");
+}
+
+/// The slot was changed since into a pocket from below that reaches neither the rim nor the wall. No
+/// feature is gone, but the release's own model had the wall whole there: the piece was the slot's.
+#[test]
+fn a_piece_of_a_cut_changed_since_is_asked_for_again() {
+    let rim = [10.0, 0.0, 10.0];
+    let pocket = json!({"type": "box", "corner": [-2.0, -2.0, -1.0], "length": "4", "width": "4", "height": "3", "operation": "cut"});
+    let doc = design(vec![cylinder([0.0, 0.0, 0.0], "10", "new_body"), pocket]);
+    let file = saved(&blended(doc, "fillet", &[("F1:side#1|F1:top", rim)]), By::Release);
+    let mut opened = open_release(&file, &["F1:side", "F1:top", "F1:bottom", "F2:+x", "F2:-x", "F2:+y", "F2:-y", "F2:+z"]);
+    for _ in 0..2 {
+        assert_eq!(last_name(&opened), "??F1:side#1|F1:top");
+        opened = reopened(&opened);
+    }
+}
+
+/// The release's model has the piece on the body before the round, but not that the round had it: the
+/// round was suppressed, or after the history marker, or ran with a warning, as when one of two
+/// picks was lost and the other built. The pick is asked for again, the one of the wall's own name
+/// beside it left as it is; the same model of a round that ran clean widens both.
+#[test]
+fn a_piece_is_widened_only_where_the_release_made_the_round_without_a_word() {
+    let flat = design(vec![cylinder([0.0, 0.0, 0.0], "10", "new_body"), cut_through([-20.0, 6.0, -5.0], "40")]);
+    let picks = [("F1:side#2|F2:-y", [8.0, 6.0, 5.0]), ("F1:side|F2:-y", [8.0, 6.0, 2.0])];
+    let file = saved(&blended(flat, "fillet", &picks), By::Release);
+    let with = |step: usize, key: &str, value: Value| {
+        let mut model = release_model(&file, &PIECES);
+        model["features"][step][key] = value;
+        model
+    };
+    let lost = "1 edge is no longer there and was left out";
+    let mut wrong = Vec::new();
+    for (what, model, asks) in [
+        ("made", release_model(&file, &PIECES), false),
+        ("the round skipped", with(2, "skipped", json!(true)), true),
+        ("the round without a word of having run", with(2, "skipped", Value::Null), true),
+        ("the step before skipped", with(1, "skipped", json!(true)), true),
+        ("a pick lost", with(2, "warning", json!(lost)), true),
+        ("a warning of a newer kind", with(2, "warning", json!({"key": "blend.lost"})), true),
+        ("the round failed", with(2, "errored", json!(true)), true),
+    ] {
+        let mut opened = open_with(&file, model);
+        for turn in ["opened", "saved and opened again"] {
+            let names = &opened.features[2].edge_names;
+            let whole = names.iter().all(|n| n.starts_with("F1:side|F2:-y~")) && names[0] == names[1];
+            if if asks { names != &["??F1:side#2|F2:-y", "F1:side|F2:-y"] } else { !whole } {
+                wrong.push(format!("{what}, {turn}: {names:?}"));
+            }
+            opened = reopened(&opened);
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// A piece left waiting has no evidence when it is looked for again, the release's model being
+/// gone with its file: one of a format whose pieces main asks for, or of any, is then not widened.
+#[test]
+fn a_piece_that_waited_is_not_widened_later() {
+    let foot = [20.0, 1.0, 10.0];
+    let far = json!({"type": "box", "corner": [0.0, 0.0, -1.0], "length": "no_such_parameter", "width": "2", "height": "2", "operation": "cut"});
+    let doc = design(vec![block(0.0, "40", "new_body"), cylinder([20.0, 5.0, 10.0], "4", "join"), far]);
+    for old in [true, false] {
+        let mut file = saved(&blended(doc.clone(), "fillet", &[("F1:+z|F2:side#1", foot)]), By::Release);
+        if old {
+            file["format"] = json!(crate::format::format_string(LAST_BEFORE_WHOLE_TAPERS));
+            file.as_object_mut().unwrap().remove("format_pending");
+        }
+        let mut opened = open_release(&file, &PIECES);
+        for _ in 0..2 {
+            assert_eq!(last_name(&opened), "???F1:+z|F2:side#1", "old {old}");
+            opened = reopened(&opened);
+        }
+        let mut file: Value = serde_json::from_str(&opened.to_json()).unwrap();
+        file["features"][2]["length"] = json!("2");
+        let mut opened = open(&file);
+        for _ in 0..2 {
+            assert_eq!(last_name(&opened), "??F1:+z|F2:side#1", "old {old}");
+            opened = reopened(&opened);
+        }
+    }
+}
+
+/// Releases on solidcore cut a round wall at its seam, and the edges across it too; scx has both
+/// whole. A round or chamfer saved on such a piece is on the whole edge, which its tangent chain
+/// ran over all of on solidcore (decision 151): the foot of a boss, one of the two edges a flat cuts
+/// a disc in, and that edge again under the wall's own name, which solidcore gave to another
+/// piece. The design says nothing, and stays so when it is saved and opened again.
+#[test]
+fn a_blend_on_a_piece_solidcore_cut_at_a_seam_is_on_the_whole_edge() {
+    let boss = design(vec![block(0.0, "40", "new_body"), cylinder([20.0, 5.0, 10.0], "4", "join")]);
+    // The flat y = 6 cuts the disc of radius 10 at x = -8 and 8.
+    let disc = design(vec![cylinder([0.0, 0.0, 0.0], "10", "new_body"), cut_through([-20.0, 6.0, -5.0], "40")]);
+    let named = |doc: &Document, at: [f64; 3]| {
+        let body = only_body(doc);
+        let i = (0..body.body.edge_count()).find(|i| crate::name_lookup::pick_on_edge(&body, *i, Vec3::new(at[0], at[1], at[2])) == Some(true));
+        edge_names(&body)[i.unwrap()].clone()
+    };
+    let (foot, right) = ([20.0, 1.0, 10.0], [8.0, 6.0, 5.0]);
+    let whole = named(&disc, right);
+    assert!(whole.starts_with("F1:side|F2:-y~"), "{whole}");
+    let cases: Vec<(&Document, Vec<(&str, [f64; 3])>, &str)> = vec![
+        (&boss, vec![("F1:+z|F2:side#1", foot)], "F1:+z|F2:side"),
+        (&disc, vec![("F1:side#2|F2:-y", right), ("F1:side|F2:-y", [8.0, 6.0, 2.0])], &whole),
+        (&disc, vec![("F1:side#[F1:top]|F2:-y~2", right), ("F1:side|F2:-y", [8.0, 6.0, 2.0])], &whole),
+    ];
+    for blend in ["fillet", "chamfer"] {
+        for (part, picks, want) in &cases {
+            let what = format!("{blend} on {picks:?}");
+            let mut opened = open_release(&saved(&blended((*part).clone(), blend, picks), By::Release), &PIECES);
+            for turn in ["opened", "saved and opened again"] {
+                assert!(opened.features.last().unwrap().edge_names.iter().all(|n| n == want), "{what}, {turn}: {:?}", opened.features.last());
+                assert!(opened.load_warnings.is_empty(), "{what}, {turn}: {:?}", opened.load_warnings);
+                let text = opened.to_json();
+                opened = open(&serde_json::from_str(&text).unwrap());
+                assert_eq!(opened.to_json(), text, "{what}, {turn}");
+            }
+            let mut model = Model::new();
+            model.evaluate(&opened);
+            let made = model.results.last().unwrap();
+            assert!(made.error.is_none(), "{what}: {:?}", made.error);
+            assert!(only_body(&opened).body.validity().is_empty(), "{what}");
+        }
+    }
+}
+
+/// Such a piece is asked for again where the whole edge may not be what was rounded: the picked
+/// edge alone; a point on no such edge, or near two; a wall in pieces today, off the point; a piece that
+/// a feature cut, deleted or suppressed since; and a design scx saved, whose pieces were its own.
+#[test]
+fn a_piece_that_may_not_be_a_seams_is_asked_for_again() {
+    const WHOLE_RIM: &str = "F1:side|F1:top";
+    let disc = |cut: Value| design(vec![cylinder([0.0, 0.0, 0.0], "10", "new_body"), cut]);
+    let flat = || disc(cut_through([-20.0, 6.0, -5.0], "40"));
+    // A slot through the middle, which leaves the wall and its rims in two pieces.
+    let slot = || disc(cut_through([-2.0, -20.0, -5.0], "4"));
+    let (right, rim) = ([8.0, 6.0, 5.0], [10.0, 0.0, 10.0]);
+    let without_slot = |name: &str| {
+        let mut doc = blended(slot(), "fillet", &[(name, rim)]);
+        doc.features.remove(1);
+        doc
+    };
+    let mut alone = saved(&blended(flat(), "fillet", &[("F1:side#2|F2:-y", right)]), By::Release);
+    alone["features"][2]["tangent_chain"] = json!(false);
+    // The flat y = 9.99998 cuts the disc at x = -0.02 and 0.02, both within a pick's reach of the middle.
+    let two = disc(cut_through([-20.0, 9.999_98, -5.0], "40"));
+    let release = |doc: Document| saved(&doc, By::Release);
+    let cases = [
+        ("the picked edge alone", alone, "F1:side#2|F2:-y"),
+        ("a point on no such edge", release(blended(flat(), "fillet", &[("F1:side#2|F2:-y", [0.0, -10.0, 5.0])])), "F1:side#2|F2:-y"),
+        ("two edges at the point", release(blended(two, "fillet", &[("F1:side#2|F2:-y", [0.0, 10.0, 5.0])])), "F1:side#2|F2:-y"),
+        ("cut by a feature deleted since", release(without_slot("F1:side#1|F1:top")), "F1:side#1|F1:top"),
+        ("saved on scx", saved(&blended(flat(), "fillet", &[("F1:side#2|F2:-y", right)]), By::EarlyScx), "F1:side#2|F2:-y"),
+    ];
+    for (what, file, name) in cases {
+        let opened = open_release(&file, &PIECES);
+        assert_eq!(last_name(&opened), format!("??{name}"), "{what}");
+        assert!(opened.load_warnings.iter().any(|w| w.contains(name) && w.contains("pick it again")), "{what}: {:?}", opened.load_warnings);
+    }
+    // Told by a feature deleted since, not by a number: a name of today's kind, left to the lookup.
+    assert_eq!(last_name(&open_release(&release(without_slot("F1:side#[F2:+x]|F1:top")), &PIECES)), "F1:side#[F2:+x]|F1:top");
+    // A wall in two pieces today: the piece the point is on, as for any name whose number is gone.
+    let opened = open_release(&release(blended(slot(), "fillet", &[("F1:side#7|F1:top", rim)])), &PIECES);
+    assert_eq!(last_name(&opened), "F1:side#[F2:+x]|F1:top#[F2:+x]");
+    let opened = open_release(&release(blended(slot(), "fillet", &[("F1:side#7|F1:top", [0.0, 0.0, 10.0])])), &PIECES);
+    assert_eq!(last_name(&opened), "??F1:side#7|F1:top", "on neither piece");
+    // Suppressed, the slot is there to be read, and the piece keeps a name that is not the whole rim's.
+    for name in ["F1:side#1|F1:top", "F1:side#7|F1:top"] {
+        let mut doc = blended(slot(), "fillet", &[(name, rim)]);
+        doc.features[1].suppressed = true;
+        assert_ne!(last_name(&open_release(&release(doc), &PIECES)), WHOLE_RIM, "{name}");
     }
 }

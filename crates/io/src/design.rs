@@ -2381,6 +2381,7 @@ fn read_known_document<R: Read + Seek>(
         imports: imports.clone(),
         drawings: drawings.0,
         drawings_wait: drawings.1,
+        saved_pieces: native_cache::release_pieces(reader, bytes, text),
         ..Default::default()
     };
     hydrate_hdr_from_refs(&refs.hdr_blobs, reader, &mut parts)?;
@@ -6661,6 +6662,64 @@ mod tests {
             zip.write_all(bytes).unwrap();
         }
         zip.finish().unwrap().into_inner()
+    }
+
+    /// 0.69.0 saved the model of exactly this design with it, whose boss has its round wall in two
+    /// pieces beside another boss, `F2:side#1` and `F2:side#2`; scx has it whole. That model is what
+    /// says the round's edge is a seam's piece (decision 151). Without it, or with one that is of
+    /// another document or kernel, unfinished, cut short or unreadable, the design opens all the same
+    /// and asks for the edge. Either way it stays so once this build saves it, whose own model says
+    /// nothing of it.
+    #[test]
+    fn a_seams_piece_is_told_by_the_model_its_release_saved() {
+        const PIECE: &str = "F1:+z|F2:side#1";
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../engine/src/tests/fixtures/g2-round-two-close-bosses-0.69.0.sc");
+        let saved = parts(&std::fs::read(file).unwrap());
+        let settles = |what: &str, entries: &BTreeMap<String, Vec<u8>>, want: &str| {
+            let mut bytes = package(entries);
+            for turn in ["opened", "saved and opened again"] {
+                let doc = read(&bytes).unwrap_or_else(|e| panic!("{what}, {turn}: {e}"));
+                assert_eq!(doc.features[3].edge_names, [want], "{what}, {turn}");
+                let asks = doc.load_warnings.iter().any(|w| w.contains(PIECE) && w.contains("pick it again"));
+                assert_eq!(asks, turn == "opened" && want.starts_with('?'), "{what}, {turn}: {:?}", doc.load_warnings);
+                bytes = write_design_container(&doc).unwrap();
+            }
+        };
+        settles("as saved", &saved, "F1:+z|F2:side");
+        let asked = format!("??{PIECE}");
+        let manifest = |change: &dyn Fn(&mut Value)| {
+            let mut manifest: Value = serde_json::from_slice(&saved["cache/model.json"]).unwrap();
+            change(&mut manifest);
+            let mut entries = saved.clone();
+            entries.insert("cache/model.json".into(), serde_json::to_vec(&manifest).unwrap());
+            entries
+        };
+        let cut_short = |part: &str| {
+            let mut entries = saved.clone();
+            let whole = entries.get_mut(part).unwrap();
+            whole.truncate(whole.len() / 2);
+            entries
+        };
+        let mut without = saved.clone();
+        without.retain(|name, _| !name.starts_with("cache/"));
+        let mut changed = saved.clone();
+        let mut document: Value = serde_json::from_slice(&saved["document.json"]).unwrap();
+        document["name"] = json!("changed since");
+        changed.insert("document.json".into(), serde_json::to_vec(&document).unwrap());
+        for (what, entries) in [
+            ("no model", without),
+            ("a design changed since", changed),
+            ("a model of another kernel", manifest(&|m| m["kernel"] = json!("scx"))),
+            ("a model still being checked", manifest(&|m| m["evaluation"] = json!("0/x86_64-linux/unchecked"))),
+            ("a model without the state before the round", manifest(&|m| m["model"]["features"][2]["state"] = Value::Null)),
+            ("a round that failed", manifest(&|m| m["model"]["features"][3]["errored"] = json!(true))),
+            ("records that do not fit", manifest(&|m| m["model"]["model_bodies"][2]["names"] = json!(99))),
+            ("records of another shape", manifest(&|m| m["model"]["names"] = json!("none"))),
+            ("a manifest cut short", cut_short("cache/model.json")),
+            ("bodies cut short", cut_short("cache/bodies.bin")),
+        ] {
+            settles(what, &entries, &asked);
+        }
     }
 
     /// `doc`'s container as a build on scx that counted poles as edges saved it, or, with no

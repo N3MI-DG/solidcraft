@@ -1497,6 +1497,26 @@ fn a_shell_whose_walls_meet_keeps_the_place_of_the_face_it_names() {
     assert!(face.lines.iter().flatten().all(|p| on_top(*p)), "{:?}", face.lines);
 }
 
+/// Decision 149 (scx PF7356): a ball r 5 cut flat at z = 4.5 and shelled by 1, open at the flat.
+/// The hollow, the ball r 4, ends at z = 4 and never reaches the flat, so the wall seals it: the
+/// flat stays, the feature says so, and the body is the cut ball less a whole ball,
+/// 500 pi/3 - pi h² (15 - h)/3 (h = 1/2) - 256 pi/3.
+#[test]
+fn a_shell_whose_opening_is_walled_off_says_so() {
+    use std::f64::consts::PI;
+    let above = box_solid(Vec3::new(-6.0, -6.0, 4.5), Vec3::new(6.0, 6.0, 7.5)).unwrap();
+    let b = boolean(&sphere(Vec3::ZERO, 5.0).unwrap(), &above, BoolOp::Cut).unwrap().unwrap();
+    let (_, flat) = b.nearest_face(Vec3::new(0.0, 0.0, 4.5)).unwrap();
+    let _ = (take_feature_notices(), take_feature_notes());
+    let s = shell(&b, &[Vec3::new(0.0, 0.0, 4.5)], 1.0).unwrap_or_else(|e| panic!("{e}"));
+    let said = take_feature_notices();
+    let want = format!("shell: face {}, asked open, stays closed: the walls of the other faces close the hollow before it gets there", flat + 1);
+    assert_eq!(said, vec![want]);
+    let want = 500.0 * PI / 3.0 - PI * 0.25 * 14.5 / 3.0 - 256.0 * PI / 3.0;
+    let m = measure(&s).unwrap();
+    assert!(rel(m.volume, want) < 1e-6, "{} vs {want}", m.volume);
+}
+
 /// The contrast to the shell above: at 1.9 mm the long walls leave a gap of 4 - 2 * 1.9 = 0.2 mm,
 /// so a cavity 0.2 x (60 - 3.8) x (10 - 1.9) stays open at the top and nothing is said:
 /// 2400 - 0.2 * 56.2 * 8.1 = 2308.956 mm³.
@@ -2957,6 +2977,38 @@ fn shell_with_cylindrical_faces() {
     let cavity = 56.0 * 56.0 * 8.0 + PI * 100.0 * 20.0;
     let v = measure(&s).unwrap().volume;
     assert!(rel(v, outer - cavity) < 1e-4, "{v} vs {}", outer - cavity);
+}
+
+/// Behaviour decision 152: the four sides of a 20 x 20 block drafted in by 45° about its bottom meet
+/// at 10. Of a block 30 high that leaves a pyramid, and the draft says that the top is gone, where
+/// the walls meet and where the top lay; of one 10 high they meet on the top, which is used up.
+#[test]
+fn a_draft_that_uses_up_the_top_says_so() {
+    let drafted = |height: f64| {
+        let b = box_solid(Vec3::ZERO, Vec3::new(20.0, 20.0, height)).unwrap();
+        let z = height / 2.0;
+        let sides = [Vec3::new(0.0, 10.0, z), Vec3::new(20.0, 10.0, z), Vec3::new(10.0, 0.0, z), Vec3::new(10.0, 20.0, z)];
+        let top = b.nearest_face(Vec3::new(10.0, 10.0, height)).unwrap().1;
+        let _ = take_feature_notes();
+        let d = draft(&b, &sides, &Plane::XY, Vec3::Z, 45f64.to_radians()).unwrap();
+        assert!((measure(&d).unwrap().volume - 4000.0 / 3.0).abs() < 1e-6, "{height}: {}", measure(&d).unwrap().volume);
+        (take_feature_notes(), top)
+    };
+    let peak = Vec3::new(10.0, 10.0, 10.0);
+    let (notes, top) = drafted(30.0);
+    let [note @ FeatureNote::DraftEndedShort { at, reached: Some(reached), asked, face }] = notes.as_slice() else { panic!("{notes:?}") };
+    assert!(at.dist(peak) < 1e-9 && (reached - 10.0).abs() < 1e-9 && (asked - 30.0).abs() < 1e-9 && face == &top, "{notes:?}");
+    assert_eq!(
+        note.words(),
+        format!(
+            "The drafted walls meet 10 mm from the neutral plane, near (10, 10, 10), before they reach face {}, 30 mm from it: that face is gone and the body ends lower",
+            top + 1
+        )
+    );
+    let (notes, top) = drafted(10.0);
+    let [note @ FeatureNote::FaceUsedUp { at, face, others: 0 }] = notes.as_slice() else { panic!("{notes:?}") };
+    assert!(at.dist(peak) < 1e-9 && face == &top, "{notes:?}");
+    assert_eq!(note.words(), format!("The draft used up face {}: the faces beside it meet over it, near (10, 10, 10)", top + 1));
 }
 
 #[test]
@@ -6127,4 +6179,31 @@ fn issue_35263_parallel_cylinders_overlapping_by_2e_5() {
         }
     }
     assert!(failed.is_empty(), "#35263 failures ({}):\n{}", failed.len(), failed.join("\n"));
+}
+
+/// Decision 150 (scx PF7214, Brett's D126): a cylinder r 5, 10 high, under a half ball cut off
+/// flat at `cut`, shelled by 1 and open at the ball and the flat. The wall's inside, the cylinder
+/// r 4, runs on up to the outside of the body: the flat, or, from z = 13 up, the ball, which it
+/// meets at 10 + sqrt(5² - 4²). So over the base 25 pi and the wall 9 pi 9 stands the ring
+/// between r 4 and the ball up to u = min(cut, 13) - 10: the integral of pi (25 - z² - 16) is
+/// pi (9 u - u³/3). Below 13 a ring of the flat and a ring of the ball are left, 6 faces with
+/// the base, the floor and the wall's two sides; above it only the ring of the ball, 5.
+#[test]
+fn a_shell_open_at_a_cut_dome_runs_its_wall_on_to_the_outside() {
+    use std::f64::consts::PI;
+    let rod = crate::cylinder(Vec3::ZERO, Vec3::Z, 5.0, 10.0).unwrap();
+    let whole = boolean(&rod, &sphere(Vec3::new(0.0, 0.0, 10.0), 5.0).unwrap(), BoolOp::Union).unwrap().unwrap();
+    for (cut, faces) in [(11.0, 6), (12.0, 6), (14.0, 5)] {
+        let above = box_solid(Vec3::new(-6.0, -6.0, cut), Vec3::new(6.0, 6.0, 16.0)).unwrap();
+        let b = boolean(&whole, &above, BoolOp::Cut).unwrap().unwrap();
+        let on_ball = Vec3::new(24f64.sqrt(), 0.0, 11.0);
+        let on_ball = if cut > 11.0 { on_ball } else { Vec3::new(24.75f64.sqrt(), 0.0, 10.5) };
+        let s = shell(&b, &[on_ball, Vec3::new(0.0, 0.0, cut)], 1.0).unwrap_or_else(|e| panic!("cut {cut}: {e}"));
+        let u = f64::min(cut, 13.0) - 10.0;
+        let want = PI * (106.0 + 9.0 * u - u * u * u / 3.0);
+        let got = measure(&s).unwrap().volume;
+        assert!(rel(got, want) < 1e-9, "cut {cut}: {got} vs {want}");
+        assert_eq!(s.face_count(), faces, "cut {cut}");
+        assert!(s.validity().is_empty(), "cut {cut}: {:?}", s.validity());
+    }
 }

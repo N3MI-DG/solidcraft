@@ -182,3 +182,30 @@ fn a_pin_exactly_the_resolution_off_its_hole_is_not_said_to_be_clear() {
         assert_eq!(matches!(depth, Penetration::Bracket([_, 0.0])), clear, "{off}: {depth:?}");
     }
 }
+
+/// A rod's top rim against the rim of a rod standing 0.5 mm above it. A metre from the origin the
+/// coordinates round too coarsely for the width asked for, so scx ends the search short there: the
+/// distance is right, and is not said to be exact. At the origin the same search is met.
+#[test]
+fn an_edge_distance_whose_search_was_cut_short_is_not_said_to_be_exact() {
+    let up = v(0.0, 0.0, 1.0);
+    for (at, met) in [(v(0.0, 0.0, 0.0), true), (v(500.0, -1000.0, 250.0), false)] {
+        let rod = cylinder(at, up, 5.0, 20.0).unwrap();
+        let above = cylinder(at + up * 20.5, up, 5.0, 5.0).unwrap();
+        let rim = |b: &Body, z: f64| {
+            let on = |k: &usize| crate::datum::edge_circle(b, *k).is_ok_and(|(c, _, _)| (c.z - z).abs() < 1e-6);
+            (0..b.edge_count()).find(on).unwrap()
+        };
+        let (low, high) = (rim(&rod, at.z + 20.0), rim(&above, at.z + 20.5));
+        let (ra, rb) = (exact_body(&rod).unwrap().unwrap(), exact_body(&above).unwrap().unwrap());
+        let Some(EdgeShape::Curve { curve, interval }) = ra.edge(rod.edge_id(low).unwrap()).map(|e| e.shape()) else { panic!("a rim") };
+        let (mut budget, stop) = (Budget::new(WORK), crate::scx::call_stop());
+        let width = aim(rod.size().max(above.size()));
+        let search = scx_bodyq::curve_contact(curve, *interval, rb, &[], &[above.edge_id(high).unwrap()], width, &mut budget, &stop);
+        assert_eq!(search.is_ok(), met, "at {at:?}: {search:?}");
+        assert!(met || matches!(search, Err(scx_bodyq::ContactError::Short { .. })), "at {at:?}: {search:?}");
+        let d = edges_closest(&rod, &[low], &above, Members::Edges(&[high])).unwrap().unwrap();
+        assert!((d.distance - 0.5).abs() < 1e-9, "at {at:?}: {}", d.distance);
+        assert_eq!(d.exact, met, "at {at:?}");
+    }
+}

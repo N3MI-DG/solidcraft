@@ -517,14 +517,16 @@ pub(crate) fn curve_closest(
 ) -> Result<BodyDistance> {
     let stop = crate::scx::call_stop();
     let mut budget = Budget::new(WORK);
-    let gap = match scx_bodyq::curve_contact(curve, over, body, faces, edges, aim(size), &mut budget, &stop) {
-        Ok(g) | Err(scx_bodyq::ContactError::Short { reached: g, .. }) => g,
+    let (gap, exact) = match scx_bodyq::curve_contact(curve, over, body, faces, edges, aim(size), &mut budget, &stop) {
+        Ok(g) => (g, true),
+        // Cut short: the points it reached, not certified to the aim.
+        Err(scx_bodyq::ContactError::Short { reached, .. }) => (reached, false),
         Err(scx_bodyq::ContactError::Query(e)) => return Err(failed(&e)),
     };
     let w = gap.witness.ok_or_else(|| KernelError::Failed("measure: the kernel found no closest points".into()))?;
     let (from, to) = polished(curve, over, body, &w).unwrap_or((w.on_curve, w.on_body.point));
     let (from, to) = (v3(from), v3(to));
-    Ok(BodyDistance { distance: from.dist(to), from, to, exact: true })
+    Ok(BodyDistance { distance: from.dist(to), from, to, exact })
 }
 
 /// Most Newton steps of [`polished`].
@@ -651,6 +653,38 @@ pub fn faces_closest(a: &Body, faces: &[usize], b: &Body, to: &[usize]) -> Resul
     let w = gap.witness.ok_or_else(|| KernelError::Failed("measure: the kernel found no closest points".into()))?;
     let (from, to) = (v3(w.a.point), v3(w.b.point));
     Ok(Some(BodyDistance { distance: from.dist(to), from, to, exact }))
+}
+
+/// The width (mm) at which [`faces_meet_within`] leaves a gap at the reach undecided, where a
+/// share of the reach would be finer: scx's resolution.
+const REACH_WIDTH: f64 = 1e-5;
+
+/// Whether trimmed faces `faces` of `a` come within `reach` (mm) of the faces `to` of `b`: the
+/// contact search of [`faces_closest`], which ends as soon as the gap is surely above or below the
+/// reach. `None` when that is not decided: the gap is the reach to within a thousandth of it (or
+/// [`REACH_WIDTH`]), or the search was cut short before it told.
+///
+/// # Errors
+/// [`KernelError::Invalid`] for a mesh body or a reach that is negative or not finite,
+/// [`KernelError::Failed`] when the kernel cannot take either body or answer the query.
+pub fn faces_meet_within(a: &Body, faces: &[usize], b: &Body, to: &[usize], reach: f64) -> Result<Option<bool>> {
+    if !(reach.is_finite() && reach >= 0.0) {
+        return Err(KernelError::Invalid(format!("measure: a reach of {reach} mm")));
+    }
+    let (Some(ra), Some(rb)) = (exact_body(a)?, exact_body(b)?) else {
+        return Err(KernelError::Invalid("measure: a mesh body has no exact faces".into()));
+    };
+    let fa = faces.iter().map(|&f| a.face_id(f)).collect::<Result<Vec<_>>>()?;
+    let fb = to.iter().map(|&f| b.face_id(f)).collect::<Result<Vec<_>>>()?;
+    let stop = crate::scx::call_stop();
+    let mut budget = Budget::new(WORK);
+    let aim = scx_surface::Aim::Decide { allowance: reach, width: (scx_surface::NEAR * reach).max(REACH_WIDTH) };
+    let found = match scx_bodyq::faces_contact(ra, &fa, rb, &fb, aim, &mut budget, &stop) {
+        Ok(g) => g,
+        Err(scx_bodyq::ContactError::Short { reached, .. }) => reached,
+        Err(scx_bodyq::ContactError::Query(e)) => return Err(failed(&e)),
+    };
+    Ok(found.gap.exceeds(reach).map(|past| !past))
 }
 
 /// The closest points of `p` and the faces or edges `to` of `b`, as [`edges_closest`] measures

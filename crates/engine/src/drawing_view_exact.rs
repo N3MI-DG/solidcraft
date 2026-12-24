@@ -32,7 +32,9 @@ use solidcraft_kernel::hlr::{self, Drawing, HlrError, Omissions, SilhouetteCurve
 use solidcraft_values::{Plane, Seg2, Vec2, Vec3};
 
 use super::ShownSet;
-use super::lines::{LineRequest, Piece, Source, ViewLine, Visibility, continues, flatten_paper_arc, joined_sweep, on_arc, paper_arc_fits, within};
+use super::lines::{
+    CoveredEdge, LineRequest, Piece, Source, ViewLine, Visibility, continues, flatten_paper_arc, joined_sweep, on_arc, paper_arc_fits, within,
+};
 use crate::mesh_lines::{self, Index, KeptMeshes, Placed, Scene, Stage};
 
 /// The edges the view draws of a body, in its edge order, and which of them are tangent edges.
@@ -73,8 +75,8 @@ pub(super) struct Exact {
     /// The edges of bodies drawn exact that the view draws and `hlr` doesn't, by shown body and edge:
     /// splits between two faces of one surface (#2455). The caller draws them from the mesh.
     pub split: Vec<(usize, usize)>,
-    /// Exact edges omitted under another stroke. Pick-only, in paper coordinates.
-    pub covered_edges: Vec<(usize, Source, Seg2)>,
+    /// Exact edges omitted under another stroke, for picks only.
+    pub covered_edges: Vec<CoveredEdge>,
     /// Spans `hlr` finds lying on another span that draws the same place, left out (`Cover::Under`).
     pub covered: usize,
     /// Pieces whose visibility `hlr` couldn't tell, drawn as visible.
@@ -674,10 +676,11 @@ impl Calls<'_> {
                     {
                         let remaining = MAX_COVERED_EDGES - exact.covered_edges.len();
                         let (geometry, accuracy) = curve.on_plane([span.t.min(), span.t.max()], place, &self.basis, self.model_chord);
+                        let depth = curve.depth(0.5 * (span.t.min() + span.t.max()), place, &self.basis, &self.view).unwrap_or(f64::INFINITY);
                         for seg in covered_segments(&geometry, accuracy).take(remaining) {
                             let paper = self.frame.seg_to_paper(&seg);
                             if paper_arc_fits(&paper) {
-                                exact.covered_edges.push((i, source, paper));
+                                exact.covered_edges.push(CoveredEdge { shown: i, source, seg: paper, depth });
                             }
                         }
                     }
@@ -735,6 +738,14 @@ impl Drawn {
 
     fn straight(&self) -> bool {
         matches!(self, Drawn::Edge(scx_curve::Curve::Line(_)) | Drawn::Silhouette(SilhouetteCurve::Line(_)))
+    }
+
+    /// How far into `view` the curve's point at `t` lies past the view's `plane`, placed by `place`.
+    /// `None` where the view gives no frame.
+    fn depth(&self, t: f64, place: &Frame, plane: &Plane, view: &hlr::View) -> Option<f64> {
+        let o = plane.origin;
+        let sight = Frame::new(XPoint3::new(o.x, o.y, o.z), *view.d(), *view.x())?;
+        Some(sight.to_local(place.to_world(self.point(t))).z)
     }
 
     /// The curve over `t` placed by `place`, on the view's `plane` (measured from its origin along

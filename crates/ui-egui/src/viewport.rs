@@ -7861,7 +7861,8 @@ fn surface_under_with(app: &mut SolveApp, proj: &Proj, pos: Pos2, options: &Pick
             }
         }
         let (m, place) = b.mesh_in_place();
-        let place = chain_of(chained.as_ref(), &b.name).map_or(place, |c| solidcraft_engine::doc::mat_mul(&c, &place));
+        let motion = chain_of(chained.as_ref(), &b.name);
+        let place = motion.as_ref().map_or(place, |c| solidcraft_engine::doc::mat_mul(c, &place));
         let index = app.viewport.pick_index.of(&m);
         if scan_too_long(m.triangle_count(), index.is_some()) {
             return None;
@@ -7870,10 +7871,13 @@ fn surface_under_with(app: &mut SolveApp, proj: &Proj, pos: Pos2, options: &Pick
         let nearest = first_kept_mesh_face(&m, index.as_deref(), &place, (o, d), f64::INFINITY, walk_eps, |t, ti| {
             kept(o + d * t) && wanted(m.tri_face.get(ti).copied().unwrap_or(0) as usize)
         });
-        if let Some((t, _)) = nearest
-            && best.is_none_or(|(bt, _)| t < bt)
-        {
-            *best = Some((t, o + d * t));
+        if let Some((t, ti)) = nearest {
+            // The point a click there takes: the exact face's (behaviour decision 58).
+            let face = m.tri_face.get(ti).copied().unwrap_or(0) as usize;
+            let (t, point) = refined_face_pick(b, motion.as_ref(), face, o, d, t).unwrap_or((t, o + d * t));
+            if best.is_none_or(|(bt, _)| t < bt) {
+                *best = Some((t, point));
+            }
         }
     }
     // A disabled placement's face is taken only when no enabled face lies along the ray.
