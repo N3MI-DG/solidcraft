@@ -134,3 +134,31 @@ fn a_through_all_cut_that_closes_in_a_moved_target_says_so() {
     assert!(told(50.0).is_some_and(|w| w.contains("does not go all the way through")));
     assert_eq!(told(5.0), None);
 }
+
+/// A target that is gone is skipped with a word where a feature target still gives a body, and the
+/// cut goes on without it: that the walls close inside that body is said as well, each once.
+#[test]
+fn a_through_all_cut_that_skips_a_missing_target_still_says_that_it_closes() {
+    for (height, closes) in [(50.0, true), (5.0, false)] {
+        let mut s = Session::default();
+        block(&mut s, height);
+        let made = s.model.results.last().unwrap().id;
+        let cut = json!({"through_all": true, "taper": "-45 deg", "operation": "cut", "targets": ["Block"], "target_features": [made]});
+        square_extruded(&mut s, &[20.0], cut);
+        let feature = s.doc_mut().features.last_mut().unwrap();
+        let solidcraft_doc::FeatureKind::Extrude { targets, .. } = &mut feature.kind else { panic!("the cut") };
+        targets.push(solidcraft_doc::BodyName("Gone".into()));
+        s.refresh();
+        let last = s.model.results.last().unwrap();
+        assert!(last.error.is_none(), "{:?}", last.error);
+        let said = last.warning.clone().unwrap_or_default();
+        assert_eq!(said.matches("`Gone` is missing and was skipped").count(), 1, "{height}: {said}");
+        assert_eq!(said.matches("does not go all the way through").count(), usize::from(closes), "{height}: {said}");
+        let notes = last.typed_notes.as_deref().cloned().unwrap_or_default();
+        let ended = notes.iter().filter(|n| matches!(n, FeatureNote::EndedShort { what: EndedWhat::Through, .. })).count();
+        assert_eq!(ended, usize::from(closes), "{height}: {notes:?}");
+        // The square is 20 - 2z wide at z: all of the pyramid, or what is below 5.
+        let gone = if closes { 4000.0 / 3.0 } else { (20.0_f64.powi(3) - 10.0_f64.powi(3)) / 6.0 };
+        assert!((volume(&mut s) - (3600.0 * height - gone)).abs() < 1e-6, "{height}: {}", volume(&mut s));
+    }
+}
