@@ -78,11 +78,7 @@ pub fn without_fit_note(why: &str) -> String {
     format!("{head}{}", why.get(start + len + 3..).unwrap_or_default())
 }
 
-/// `v` to the micrometre, without trailing zeros.
-pub(crate) fn trimmed_mm(v: f64) -> String {
-    let s = format!("{v:.6}");
-    s.trim_end_matches('0').trim_end_matches('.').to_string()
-}
+pub(crate) use solidcraft_kernel_api::modelling::trimmed_mm;
 
 /// An scx point or vector as SolidCraft's.
 pub(crate) fn of_scx(p: scx_num::vector3d::Vec3) -> Vec3 {

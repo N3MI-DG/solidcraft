@@ -259,6 +259,12 @@ pub enum OffsetCorners {
     Apart,
 }
 
+/// `v` to the micrometre, without trailing zeros.
+pub fn trimmed_mm(v: f64) -> String {
+    let s = format!("{v:.6}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
 /// A wall Shell left thicker than asked: a feature of the body whose faces cannot be offset by
 /// the wall stays solid, and is wider than two walls (tangency-labs/solidcraft#36479). Said with
 /// the result, never silently. Shown with the face's number counted from 1 (behaviour decision 98).
@@ -278,8 +284,8 @@ pub struct ThickWall {
 impl std::fmt::Display for ThickWall {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // to a hundredth: a place to look at, not a number to model with
-        let place = |v: f64| crate::fit::trimmed_mm((v * 100.0).round() / 100.0 + 0.0);
-        let asked = crate::fit::trimmed_mm(self.asked);
+        let place = |v: f64| trimmed_mm((v * 100.0).round() / 100.0 + 0.0);
+        let asked = trimmed_mm(self.asked);
         let face = self.face.map_or_else(|| "a face".to_owned(), |i| format!("face {}", solidcraft_values::numbering::shown(i)));
         write!(
             f,
