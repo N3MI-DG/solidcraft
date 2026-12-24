@@ -1474,6 +1474,27 @@ mod tests {
         }
     }
 
+    /// The comparison ends undecided where the certified gap of two faces has run out of work three times
+    /// (decision 97). A saved body that loses one such try is still proved the same: a face that is near
+    /// another only along a strip runs out on the whole and is proved in parts.
+    #[test]
+    fn a_saved_body_whose_gap_runs_out_on_a_whole_face_is_still_the_same_solid() {
+        for (file, name) in [("strip-round-reduce-0.69.0.sc", "Block"), ("offset-prism-large-rounds-0.69.0.sc", "B")] {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures").join(file);
+            let (read, unread) =
+                solidcraft_io::read_design_file_to_open(&path.to_string_lossy(), None::<fn(solidcraft_io::DesignPreview)>, false, false).unwrap();
+            let kept = read.model.or(read.stale).or_else(|| unread.and_then(|u| u.read().0));
+            let kept = kept.expect("the file keeps its model").final_state().unwrap();
+            let saved = kept.bodies.iter().find(|b| b.name == name).expect("the body is saved");
+            let s = Session::opened(read.doc, None);
+            let rebuilt = s.model.state().body(name).expect("the body is built").clone();
+            let given = solidcraft_kernel::same_solid::work_for(&saved.body, &rebuilt.body);
+            let found = solidcraft_kernel::same_solid::same_solid(&saved.body, &rebuilt.body, super::BASE_TOL, given);
+            let solidcraft_kernel::same_solid::SolidMatch::Same(cover) = found else { panic!("{file}: {found:?}") };
+            assert!(cover.ran_out >= 1, "{file} no longer loses a try, take a body that does: {cover:?}");
+        }
+    }
+
     /// `slot-tangent-to-bore-0.60.2.sc` (main #34113): the design, the block as 0.60.2 saved it (the
     /// model the file keeps) and as this build builds it (evaluated from the design alone, so no
     /// model this machine kept from another test's open stands in).

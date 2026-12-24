@@ -99,7 +99,8 @@
 //! cannot decide where it matters, or a face not proved covered makes the answer
 //! [`SolidMatch::Unverified`]: nothing is taken as a match without a proof, and no query that
 //! failed as a difference. The whole comparison has one budget of work ([`work_for`]); out of it,
-//! the answer is that too, unless a difference was measured before.
+//! the answer is that too, unless a difference was measured before. So it is, sooner, once the certified
+//! gap of one face from one of the other body's has run out of a full try's work three times.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -158,6 +159,10 @@ const BRIEF_WORK: u64 = 1 << 14;
 /// For how many cuts after a gap ran out its next tries are brief: the third halves each way once and
 /// one of them again.
 const BRIEF: u32 = 2;
+/// How many tries of the full [`FACE_WORK`] at one face and one of the other body's may run out before the
+/// comparison ends undecided: a face is cut towards what is not proved, and where the gap from that face is too
+/// dear on the whole it is on the parts, so each cut only loses another try.
+const RAN_OUT: u32 = 3;
 /// What one proof that two curves keep apart counts as: scx's takes no budget and does not say what
 /// it did. Some five times what one takes on the slot block of decision 97, about as many proved as
 /// not (one ends unproved at its depth, after a piece or two a level).
@@ -219,6 +224,9 @@ pub struct Coverage {
     /// The work done (scx budget units), never past what the comparison was given but for the
     /// last charge of the query that ran out.
     pub work: u64,
+    /// The most tries at the certified gap of one face from one of the other body's that ran out of the
+    /// work a try may do; the comparison ends undecided at three.
+    pub ran_out: u32,
 }
 
 /// What was found: on which body, where.
@@ -323,6 +331,9 @@ struct Run<'s> {
     /// For each edge (keyed as [`Self::forms`]), the other body's edges it was asked near all along its
     /// whole length ([`Run::near_whole`]).
     along: RefCell<BTreeMap<(bool, EdgeId), BTreeMap<EdgeId, Along>>>,
+    /// How many full tries at the certified gap of each face from each of the other body's ran out, keyed as
+    /// [`Self::forms`] ([`Run::again`]).
+    ran_out: RefCell<BTreeMap<(bool, FaceId, FaceId), u32>>,
     /// Where stretches of the covering faces' rims were left without a proven side, on the face being proved
     /// ([`Run::left_unsided`]): by connected lots.
     unsided: Vec<Lot>,
@@ -359,6 +370,7 @@ impl<'s> Run<'s> {
             forms: RefCell::default(),
             trims: RefCell::default(),
             along: RefCell::default(),
+            ran_out: RefCell::default(),
             unsided: Vec::new(),
         }
     }
@@ -379,6 +391,18 @@ impl<'s> Run<'s> {
         }
         if self.spent.get() >= self.work {
             return Err(not_proved("the comparison ran out of the work it is given", None));
+        }
+        Ok(())
+    }
+
+    /// Count a full try at the certified gap of the part's face from face `g` that ran out. `Err`, the comparison
+    /// undecided, at [`RAN_OUT`] for the two: it only ever ends a proof sooner, so nothing is the same by it.
+    fn again(&self, part: &Part<'_>, g: FaceId, at: Option<Point3>) -> Result<(), Stopped> {
+        let mut ran_out = self.ran_out.borrow_mut();
+        let tries = ran_out.entry((part.from.first, part.face.id(), g)).or_default();
+        *tries += 1;
+        if *tries >= RAN_OUT {
+            return Err(not_proved("whether two faces lie together could not be decided in the work it is given", at.map(arr)));
         }
         Ok(())
     }
@@ -1490,7 +1514,10 @@ fn cover_of(run: &Run<'_>, part: &Part<'_>, inside: Option<(Point2, Point3)>, to
         } else {
             within_reach(run, part, theirs)?
         };
-        cover.ran_out |= within == Within::RanOut;
+        if within == Within::RanOut {
+            cover.ran_out = true;
+            run.again(part, g.id(), inside.map(|(_, p)| p))?;
+        }
         if within != Within::Proved {
             cover.off.push(g.id());
             continue;
@@ -2611,6 +2638,7 @@ fn compared(first: &crate::Body, second: &crate::Body, floor: f64, work: u64) ->
         // The last query's work counts too, and nothing after it asked.
         .and_then(|()| run.goes_on());
     run.coverage.work = spent.get();
+    run.coverage.ran_out = run.ran_out.borrow().values().copied().max().unwrap_or(0);
     let found = match done {
         Ok(()) => SolidMatch::Same(run.coverage),
         Err(Stopped::Differs(f)) => SolidMatch::Differs(f),
@@ -2639,9 +2667,9 @@ mod tests {
     use scx_surface::{Aim, Surface, curve_curve_gap, pcurve_edge_gap};
 
     use super::{
-        Cover, Finding, Lap, Lot, Part, PlaneMap, Run, Side, SolidMatch, add_uses, carried_on, certify, clear_of_part, compared, cover_of, covered,
-        holding, image_on, inside, near_all_along, one_record, rim_not_through, runs_one_way, side_all_along, sizes_apart, stretch_image,
-        trim_off_part, turned_plane, twin_nets, witness, work_for,
+        Cover, FACE_WORK, Finding, Lap, Lot, Part, PlaneMap, RAN_OUT, Run, Side, SolidMatch, Stopped, add_uses, carried_on, certify, clear_of_part,
+        compared, cover_of, covered, holding, image_on, inside, near_all_along, one_record, rim_not_through, runs_one_way, side_all_along,
+        sizes_apart, stretch_image, trim_off_part, turned_plane, twin_nets, witness, work_for,
     };
     use solidcraft_geom::bspline::NurbsSurface;
     use solidcraft_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
@@ -2830,6 +2858,68 @@ mod tests {
         }
         let (short, _) = same_solid_measured(&a, &a, 1e-6, 1);
         assert!(matches!(short, SolidMatch::Unverified(_)), "{short:?}");
+    }
+
+    /// A 400 x 400 mm bicubic sheet 60 mm high in its middle. With `pace` other than 1 the control (i, j) weighs
+    /// `pace^i`: the same surface at every point, run along u at another pace (`u -> pace u / (1 - u + pace u)`).
+    fn paced(pace: f64) -> crate::Body {
+        let mut net = Vec::new();
+        let mut weights = Vec::new();
+        let weigh = [1.0, pace, pace * pace, pace * pace * pace];
+        for j in 0..4_i32 {
+            for (i, w) in (0..4_i32).zip(weigh) {
+                let high = if (1..3).contains(&i) && (1..3).contains(&j) { 320.0 / 3.0 } else { 0.0 };
+                net.push(Vec3::new(400.0 * f64::from(i) / 3.0, 400.0 * f64::from(j) / 3.0, high));
+                weights.push(w);
+            }
+        }
+        let knots = vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+        crate::tspline::nurbs_sheet(&NurbsSurface::new([3, 3], [knots.clone(), knots], &net, &weights).unwrap()).unwrap()
+    }
+
+    /// Two faces scx's certified gap cannot tell to lie together in a full try's work end the comparison at
+    /// the third try, undecided: cut towards their rim they took all the work there is (0.67.0's chamfered
+    /// plate, 12 s). One sheet run at two paces is such a pair: the points where the two have the same
+    /// parameters are millimetres apart, so no net is the other's. Where scx comes to prove it within a try
+    /// (PF7584) the two are the same, and this needs another pair.
+    #[test]
+    fn two_faces_whose_gap_runs_out_three_times_end_undecided() {
+        let (a, b) = (paced(1.0), paced(2.0));
+        for (x, y) in [(&a, &b), (&b, &a)] {
+            let given = work_for(x, y);
+            let (found, did) = same_solid_measured(x, y, 1e-6, given);
+            let SolidMatch::Unverified(Finding::Undecided { what, at }) = &found else { panic!("{found:?}") };
+            assert!(what.contains("whether two faces lie together"), "{found:?}");
+            assert!(at.is_some(), "{found:?}");
+            assert_eq!(did.ran_out, RAN_OUT);
+            // Three full tries, and what the probes and the parts' other questions took.
+            assert!(did.work > 3 * FACE_WORK && did.work < given / 4, "{} of {given}", did.work);
+        }
+        // The same pace: one net, and nothing runs out.
+        let (found, did) = same_solid_measured(&b, &paced(2.0), 1e-6, work_for(&b, &b));
+        assert!(matches!(found, SolidMatch::Same(_)) && did.ran_out == 0, "{found:?} {did:?}");
+    }
+
+    /// The tries that ran out are counted for each two faces by themselves, each way: the third ends the
+    /// comparison, and tries at other faces count for nothing.
+    #[test]
+    fn tries_that_run_out_are_counted_for_two_faces_alone() {
+        let body = holed(0.0);
+        let brep = body.scx().unwrap();
+        let (spent, stop) = (Cell::new(0), scx_num::budget::Stop::new());
+        let run = Run::new(1 << 22, &spent, &stop, 1e-6);
+        let rim = BTreeMap::new();
+        let sides = [true, false].map(|first| Side { brep, first, kinds: Default::default() });
+        let face = brep.faces().next().unwrap();
+        let [one, other] = sides.each_ref().map(|side| whole_part(side, face, &rim));
+        let tee = tee(true);
+        let mut to = tee.scx().unwrap().faces().map(|f| f.id());
+        let (g, h) = (to.next().unwrap(), to.next().unwrap());
+        for (part, face) in [(&one, g), (&one, g), (&one, h), (&one, h), (&other, g), (&other, g)] {
+            assert!(run.again(part, face, None).is_ok());
+        }
+        assert!(matches!(run.again(&one, g, None), Err(Stopped::Unverified(_))));
+        assert!(matches!(run.again(&other, g, None), Err(Stopped::Unverified(_))));
     }
 
     /// `body` with the image of face `f`'s use of edge `e` made by `to` from its line and interval, and
