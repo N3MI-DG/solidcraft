@@ -1184,8 +1184,9 @@ fn reopened(doc: &Document) -> Document {
     open(&serde_json::from_str(&doc.to_json()).unwrap())
 }
 
-/// A fillet of variable radius, or of a spline of radii, had its one picked arc on solidcore, also
-/// with the tangent chain on, so neither goes to the whole rim, and nor does a pick beside it.
+/// A fillet of variable radius, or of a spline of radii, on the two pieces of a closed rim had each
+/// piece by itself on solidcore, also with the tangent chain on: neither goes to the whole rim, and
+/// nor does a pick beside it.
 #[test]
 fn a_law_along_a_piece_is_asked_for_again() {
     let (foot, across) = ([20.0, 1.0, 10.0], [20.0, 9.0, 10.0]);
@@ -1207,6 +1208,141 @@ fn a_law_along_a_piece_is_asked_for_again() {
     let picks = [("F1:side#2|F2:-y", [0.0, -10.0, 5.0]), ("F1:side|F2:-y", [8.0, 6.0, 2.0])];
     let opened = open_release(&saved(&blended(flat, "fillet", &picks), By::Release), &PIECES);
     assert_eq!(opened.features[2].edge_names, ["??F1:side#2|F2:-y", "F1:side|F2:-y"]);
+}
+
+/// Half of a cylinder of radius 10 and height 10 (x > 0), whose round wall solidcore had in two
+/// pieces, south and north. Its top edge runs from (0, -10, 10) to (0, 10, 10).
+fn half_cylinder() -> Document {
+    design(vec![cylinder([0.0, 0.0, 0.0], "10", "new_body"), cut_through([-20.0, -20.0, -5.0], "20")])
+}
+
+const HALF: [&str; 5] = ["F1:side#1", "F1:side#2", "F1:top", "F1:bottom", "F2:+x"];
+const SOUTH_ARC: (&str, [f64; 3]) = ("F1:side#1|F1:top", [6.0, -8.0, 10.0]);
+const NORTH_ARC: (&str, [f64; 3]) = ("F1:side#2|F1:top", [6.0, 8.0, 10.0]);
+const SOUTH_END: [f64; 3] = [0.0, -10.0, 10.0];
+const NORTH_END: [f64; 3] = [0.0, 10.0, 10.0];
+
+/// `doc` as a release saved it, with a fillet of `picks` whose radius is `radii` at the end nearest
+/// `start`, halfway, and at the other end.
+fn law_along(doc: Document, picks: &[(&str, [f64; 3])], radii: [&str; 3], start: [f64; 3]) -> Value {
+    let mut file = saved(&blended(doc, "fillet", picks), By::Release);
+    let round = file["features"].as_array_mut().unwrap().last_mut().unwrap();
+    round["radius"] = json!(radii[0]);
+    round["style"] = json!({"type": "variable", "radius2": radii[2], "start": start, "mid": [[0.5, radii[1]]]});
+    round["edge_refs"] = picks.iter().map(|_| json!({"dir": [0.0, 0.0, 0.0], "min": [0.0, -10.0, 0.0], "max": [10.0, 10.0, 10.0]})).collect();
+    file
+}
+
+/// The volume of the design's one body, which passes the kernel's full check, and whether it has a
+/// corner at each point.
+fn built(doc: &Document, corners: &[[f64; 3]]) -> (f64, Vec<bool>) {
+    let mut model = Model::new();
+    model.evaluate(doc);
+    let made = model.results.last().unwrap();
+    assert!(made.error.is_none() && made.warning.is_none(), "{:?} {:?}", made.error, made.warning);
+    let body = &model.state().bodies[0].body;
+    let check = solidcraft_kernel::validity(body);
+    assert!(check.ok(), "{:?}", check.check);
+    let points: Vec<Vec3> = (0..body.vertex_count()).filter_map(|v| body.vertex_point(v)).collect();
+    let at = |c: &[f64; 3]| points.iter().any(|p| p.dist(Vec3::new(c[0], c[1], c[2])) < 1e-6);
+    (solidcraft_kernel::measure(body).unwrap().volume, corners.iter().map(at).collect())
+}
+
+/// A round whose radius varies along an edge that solidcore had in two pieces, both picked, is on
+/// the whole edge, picked once: the law ran once along both from the end at its start (decision
+/// 151). The body is that of a round of the one edge drawn today, in whichever order the pieces were
+/// picked, and one picked twice counts once. The radius r at an end of the edge leaves the wall's
+/// upright there at z = 10 - r, so the law runs from the end it was saved to start at.
+#[test]
+fn a_law_along_every_piece_of_an_edge_is_on_the_whole_edge() {
+    const WHOLE: &str = "F1:side|F1:top";
+    let (forth, back) = (vec![SOUTH_ARC, NORTH_ARC], vec![NORTH_ARC, SOUTH_ARC]);
+    let twice = vec![SOUTH_ARC, NORTH_ARC, SOUTH_ARC];
+    let corners = |south: f64, north: f64| [[0.0, -10.0, 10.0 - south], [0.0, 10.0, 10.0 - north]];
+    for (radii, start, ends) in [
+        (["2", "3", "2"], SOUTH_END, corners(2.0, 2.0)),
+        (["2", "3", "4"], SOUTH_END, corners(2.0, 4.0)),
+        (["2", "3", "4"], NORTH_END, corners(4.0, 2.0)),
+    ] {
+        let twin = open(&law_along(half_cylinder(), &[(WHOLE, [10.0, 0.0, 10.0])], radii, start));
+        let (volume, there) = built(&twin, &ends);
+        assert_eq!(there, [true, true], "{radii:?} from {start:?}: the twin's ends");
+        // 0.68.0 made this body of 2-3-2 with 1530.607 mm³, its round a little off the law.
+        assert!(radii[2] != "2" || (volume - 1530.607).abs() < 0.02, "{volume}");
+        for picks in [&forth, &back, &twice] {
+            let what = format!("{radii:?} from {start:?}, picked {picks:?}");
+            let mut opened = open_release(&law_along(half_cylinder(), picks, radii, start), &HALF);
+            for turn in ["opened", "saved and opened again"] {
+                let f = opened.features.last().unwrap();
+                assert_eq!((f.edge_names.as_slice(), f.edge_refs.len()), ([WHOLE.to_string()].as_slice(), 1), "{what}, {turn}");
+                let crate::FeatureKind::Fillet { edges, .. } = &f.kind else { panic!("{what}: a fillet") };
+                assert_eq!(edges.len(), 1, "{what}, {turn}");
+                assert!(opened.load_warnings.is_empty(), "{what}, {turn}: {:?}", opened.load_warnings);
+                let (now, there) = built(&opened, &ends);
+                assert!((now - volume).abs() < 1e-9 * volume, "{what}, {turn}: {now}, drawn today {volume}");
+                assert_eq!(there, [true, true], "{what}, {turn}");
+                let text = opened.to_json();
+                opened = reopened(&opened);
+                assert_eq!(opened.to_json(), text, "{what}, {turn}");
+            }
+        }
+    }
+}
+
+/// Such a round asks for its edges again where the whole edge may not have the law as it was saved:
+/// a piece not picked; a start between the ends; each piece by itself, the chain switch off; another
+/// edge beside them; two edges under one law; a rim that closes, whose start does not tell the
+/// direction; an edge that others continue; and a design without its release's model.
+#[test]
+fn a_law_that_may_run_otherwise_along_the_whole_edge_is_asked_for_again() {
+    let both = [SOUTH_ARC, NORTH_ARC];
+    let half = |picks: &[(&str, [f64; 3])], start: [f64; 3]| law_along(half_cylinder(), picks, ["2", "3", "4"], start);
+    let mut alone = half(&both, SOUTH_END);
+    alone["features"][2]["tangent_chain"] = json!(false);
+    let foot = [("F1:side#1|F1:bottom", [6.0, -8.0, 0.0]), ("F1:side#2|F1:bottom", [6.0, 8.0, 0.0])];
+    let rim = |radii| {
+        let picks = [("F1:side#1|F1:top", [0.0, -10.0, 10.0]), ("F1:side#2|F1:top", [0.0, 10.0, 10.0])];
+        law_along(design(vec![cylinder([0.0, 0.0, 0.0], "10", "new_body")]), &picks, radii, [10.0, 0.0, 10.0])
+    };
+    let three: Vec<&str> = HALF.into_iter().chain(["F1:side#3"]).collect();
+    let mut wrong = Vec::new();
+    for (what, file, faces) in [
+        ("one piece", half(&[SOUTH_ARC], SOUTH_END), &HALF[..]),
+        ("one piece twice", half(&[NORTH_ARC, NORTH_ARC], SOUTH_END), &HALF),
+        ("a third piece", half(&both, SOUTH_END), &three),
+        ("from the middle", half(&both, [10.0, 0.0, 10.0]), &HALF),
+        ("from off the edge", half(&both, [0.0, -10.0, 5.0]), &HALF),
+        ("each piece alone", alone, &HALF),
+        ("another edge too", half(&[SOUTH_ARC, NORTH_ARC, ("F1:top|F2:+x", [0.0, 0.0, 10.0])], SOUTH_END), &HALF),
+        ("two edges", half(&[both, foot].concat(), SOUTH_END), &HALF),
+        ("a closed rim", rim(["2", "3", "4"]), &HALF),
+        ("a closed rim, the other way", rim(["4", "3", "2"]), &HALF),
+        ("no model", half(&both, SOUTH_END), &[]),
+    ] {
+        let names = file["features"].as_array().unwrap().last().unwrap()["edge_names"].as_array().unwrap().clone();
+        let marked = |n: &Value| n.as_str().map(|n| if n.contains('#') { format!("??{n}") } else { n.to_string() }).unwrap();
+        let want: Vec<String> = names.iter().map(marked).collect();
+        let mut opened = if faces.is_empty() { open(&file) } else { open_release(&file, faces) };
+        for turn in ["opened", "saved and opened again"] {
+            let f = opened.features.last().unwrap();
+            if f.edge_names != want || f.edge_refs.len() != want.len() {
+                wrong.push(format!("{what}, {turn}: {:?}", f.edge_names));
+            }
+            opened = reopened(&opened);
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    // The arc round the end of a slab, which the slab's sides continue: at one radius it is the whole
+    // arc, but a law may have run on along the sides.
+    let slab = || {
+        let flat = json!({"type": "box", "corner": [-20.0, -10.0, 0.0], "length": "20", "width": "20", "height": "10", "operation": "join"});
+        design(vec![cylinder([0.0, 0.0, 0.0], "10", "new_body"), flat])
+    };
+    let file = law_along(slab(), &both, ["2", "3", "2"], SOUTH_END);
+    assert_eq!(open_release(&file, &HALF).features[2].edge_names, both.map(|(n, _)| format!("??{n}")));
+    let mut constant = file.clone();
+    constant["features"][2]["style"] = json!({"type": "constant"});
+    assert_eq!(open_release(&constant, &HALF).features[2].edge_names, ["F1:side|F1:top"; 2]);
 }
 
 /// The slot that leaves the wall in two pieces fails to build: its body has the wall whole, which

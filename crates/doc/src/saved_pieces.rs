@@ -85,6 +85,14 @@ impl SavedPieces {
         self.names.get(body.names).map(|n| n.faces.as_slice())
     }
 
+    /// What the release had, on `body` as feature `id` was given it, of the walls that `faces` are, or
+    /// are pieces of: each wall whole, or every piece of it.
+    pub(crate) fn pieces_of(&self, id: u64, before: u64, body: &str, faces: &[FaceName]) -> Vec<&str> {
+        let walls: Vec<String> = faces.iter().map(|f| strip_piece(&f.to_string()).to_string()).collect();
+        let given = self.given(id, before, body).unwrap_or_default().iter().map(String::as_str);
+        given.filter(|face| walls.iter().any(|w| w == strip_piece(face))).collect()
+    }
+
     /// Whether on `body`, as feature `id` was given it, the release had the very `faces` that an
     /// edge's name tells it by, one of them at least a piece beside another of the same wall.
     pub(crate) fn has_piece(&self, id: u64, before: u64, body: &str, faces: &[FaceName]) -> bool {
