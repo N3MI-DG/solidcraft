@@ -221,6 +221,7 @@ impl SampledCheck {
             | Owed::ExitPastEnd
             | Owed::TraceAlongKnot
             | Owed::RibOnSurfaces
+            | Owed::EndReads
             | Owed::WallColumnOrder => Self::RoundPath,
             Owed::OverflowNotLine
             | Owed::FarNetSpan
@@ -229,6 +230,7 @@ impl SampledCheck {
             | Owed::NetSpanFloor
             | Owed::FocalSampled
             | Owed::BallsFold
+            | Owed::BallsCover
             | Owed::BallNotEnclosed
             | Owed::BlendNet
             | Owed::FoldUnproved
