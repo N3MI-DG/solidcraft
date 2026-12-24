@@ -15636,13 +15636,25 @@ fn drafted_tool(
 /// the body's own frame (`None`: the same frame).
 type ScopedBody = (Body, Option<Mat>);
 
-/// The solid bodies that `f`, an operation `op` on `targets` (its feature targets among them), works
-/// on, as its boolean takes them ([`boolean_targets`]). Empty where that refuses a target: the
-/// boolean then says why itself.
-fn through_scope(doc: &Document, st: &ModelState, f: &Feature, op: Operation, targets: &[String]) -> Vec<ScopedBody> {
-    let targets = whole_target_pieces(st, f, op, joined_face_targets(doc, st, f, op, targets.to_vec()));
-    let scope = boolean_targets(doc, st, f, &targets, false).unwrap_or_default();
-    let solid = scope.into_iter().filter_map(|i| st.bodies.get(i)).filter(|b| !b.body.is_mesh());
+/// The solid bodies that `f`, an operation `op`, works on, as its boolean takes them: the same
+/// names ([`edit_targets`]), found the same way ([`boolean_targets`]). A new body works on none and
+/// is held against those of its component. Empty where a target is refused: the feature then says
+/// why itself.
+fn through_scope(
+    doc: &Document,
+    st: &ModelState,
+    f: &Feature,
+    op: Operation,
+    targets: &[crate::BodyName],
+    target_features: &[FeatureId],
+) -> Vec<ScopedBody> {
+    let scope: Result<Vec<usize>> = if op == Operation::NewBody {
+        Ok((0..st.bodies.len()).filter(|i| st.bodies.get(*i).is_some_and(|b| b.in_default_scope(f))).collect())
+    } else {
+        // What is skipped is said where the feature's own targets are read.
+        edit_targets(doc, st, f, op, targets, target_features, &mut None).and_then(|names| boolean_targets(doc, st, f, &names, false))
+    };
+    let solid = scope.unwrap_or_default().into_iter().filter_map(|i| st.bodies.get(i)).filter(|b| !b.body.is_mesh());
     solid.map(|b| (b.body.clone(), tool_frame(&b.name))).collect()
 }
 
@@ -17141,6 +17153,25 @@ pub(super) fn resolve_target_inputs(
         return Ok(crate::plain(targets));
     }
     Ok(crate::plain(&resolve_body_inputs(doc, st, f, targets, target_features, warning)?))
+}
+
+/// The names of the bodies `f`, an `operation` that makes tools, is worked into: its targets with
+/// what its target features made and without those that are missing ([`resolve_target_inputs`]),
+/// as they are called and in pieces now. The one reading of them: what else asks which bodies the
+/// feature changes asks here.
+fn edit_targets(
+    doc: &Document,
+    st: &ModelState,
+    f: &Feature,
+    operation: Operation,
+    targets: &[crate::BodyName],
+    target_features: &[FeatureId],
+    warning: &mut Option<String>,
+) -> Result<Vec<String>> {
+    let resolved =
+        if operation == Operation::NewBody { crate::plain(targets) } else { resolve_target_inputs(doc, st, f, targets, target_features, warning)? };
+    let joined = joined_face_targets(doc, st, f, operation, resolved);
+    Ok(whole_target_pieces(st, f, operation, joined))
 }
 
 /// The body a feature's target name `name` picks. Body names are unique, so a body of the
@@ -24306,7 +24337,7 @@ fn feature_tools_with_constructor(
             }
             // What a drafted Through All side is to run through, before anything is moved.
             let drafted = extent.taper.is_some() || extent.taper2.is_some();
-            let through = if extent.through_all && drafted { through_scope(doc, st, f, *operation, &shown_targets) } else { Vec::new() };
+            let through = if extent.through_all && drafted { through_scope(doc, st, f, *operation, targets, target_features) } else { Vec::new() };
             let shown = targets_as_shown(st, f, &shown_targets)?;
             let st: &ModelState = &shown;
             // The face names follow `face_points`: To, then From.
@@ -37563,13 +37594,7 @@ fn eval_feature_kind(
         | FeatureKind::Loft { operation, targets, target_features, .. }
         | FeatureKind::Coil { operation, targets, target_features, .. }
         | FeatureKind::Sweep { operation, targets, target_features, .. } => {
-            let resolved_targets = if *operation == Operation::NewBody {
-                crate::plain(targets)
-            } else {
-                resolve_target_inputs(doc, st, f, targets, target_features, warning)?
-            };
-            let targets = &joined_face_targets(doc, st, f, *operation, resolved_targets);
-            let targets = &whole_target_pieces(st, f, *operation, targets.clone());
+            let targets = &edit_targets(doc, st, f, *operation, targets, target_features, warning)?;
             refuse_ambiguous_targets(doc, st, f, targets)?;
             let mut constructor = None;
             let mut to_body = Vec::new();

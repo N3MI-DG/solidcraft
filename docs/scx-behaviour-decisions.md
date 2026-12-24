@@ -1310,5 +1310,5 @@ Each entry says:
 - **Existing designs:** they rebuild to the same shape, and may show the new warning.
 - **Limits:** where scx knows the place but not the height, the text leaves the height out. The place is in the design's millimetres, as for the other notices.
 - **Decided:** the port coordinator, 2026-12-24, on the rule that a result that ends short must not pass in silence.
-- **Tests:** engine `ended_short` (six tests); kernel `a_draft_that_uses_up_the_top_says_so`.
+- **Tests:** engine `ended_short` (seven tests); kernel `a_draft_that_uses_up_the_top_says_so`.
 - **Status:** needs scx 7d450bb58b.

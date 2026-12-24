@@ -1292,7 +1292,7 @@ pub(crate) fn measure_items(s: &Session, items: &Value) -> Result<Value> {
         }
         if stopped {
             out.closest_exact = Some(false);
-            out.closest_note = Some("approximate: the search stopped before it could prove these points the closest".into());
+            out.closest_note = Some("approximate: the search stopped before it could prove this distance the least".into());
         }
         // A sketch ellipse comes nearest where the ellipse itself does (#22981), by the kernel's
         // ellipse query. The answer is exact where it is proved closest; where the search stopped

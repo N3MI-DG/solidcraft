@@ -43,10 +43,14 @@ pub struct BodyDistance {
     pub from: Vec3,
     /// On the second body.
     pub to: Vec3,
-    /// Measured on the exact faces and edges, and proved the least, as finely as the rounding of
-    /// the coordinates there allows. False: measured on the meshes
-    /// (a mesh body, or no answer from the exact geometry), or on the exact geometry by a search
-    /// that stopped before it proved these points the closest.
+    /// Measured on the exact faces and edges. False: measured on the meshes (a mesh body, or no
+    /// answer from the exact geometry), or by a search on the exact geometry that stopped before
+    /// it was done.
+    ///
+    /// From the queries Measure asks ([`edges_closest`], [`faces_closest`], [`segment_closest`]) it
+    /// also says that the distance is proved the least, to the kernel's search resolution at the
+    /// largest coordinate of the bodies, 4e-12 x (1 + that) mm. It says nothing of where the points
+    /// lie, nor that no other pair is as near. [`body_distance`] may set it on a sampled answer.
     pub exact: bool,
 }
 
@@ -512,11 +516,13 @@ pub(crate) struct Searched {
     at_least: f64,
 }
 
-/// The nearest of `found`, the same whatever their order but for equal distances' points. Exact
-/// only when no search that stopped short, its own or another's, left a nearer pair possible.
+/// The nearest of `found`, an exact one before another as near. Exact only when that one is and no
+/// other search that stopped short left a nearer pair possible: a stop is always told where its
+/// own distance is the answer.
 fn least_of(found: &[Searched]) -> Option<BodyDistance> {
-    let best = found.iter().map(|s| s.nearest).min_by(|x, y| x.distance.total_cmp(&y.distance))?;
-    let exact = found.iter().all(|s| s.nearest.exact || s.at_least >= best.distance);
+    let nearer = |x: &BodyDistance, y: &BodyDistance| x.distance.total_cmp(&y.distance).then(y.exact.cmp(&x.exact));
+    let best = found.iter().map(|s| s.nearest).min_by(nearer)?;
+    let exact = best.exact && found.iter().all(|s| s.nearest.exact || s.at_least >= best.distance);
     Some(BodyDistance { exact, ..best })
 }
 
@@ -668,7 +674,8 @@ fn largest_of(p: Vec3) -> f64 {
 
 /// Whether a search that asked for [`aim`]'s width proved `distance`, the one reported, between two
 /// points it found: it met the width, or could cut no finer (`Short::Precision`) with no pair of
-/// points nearer than `distance` by more than the coordinates' own rounding, scx's `Aim::finest`:
+/// points nearer than `distance` by more than the kernel's search resolution, scx's `Aim::finest`,
+/// 4e-12 x (1 + the largest coordinate) mm:
 /// `at_least`, the bracket's lower end, is within it of `distance`. Away from the origin that is
 /// coarser than the width asked for, which goes by the bodies' size alone. A search the budget or
 /// the caller ended proved nothing, however narrow. `scale` gives the largest coordinate the search
