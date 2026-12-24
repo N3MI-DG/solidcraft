@@ -285,3 +285,25 @@ fn a_feature_refused_at_a_narrow_bump_names_it() {
         assert!(refused.contains(reason) && !refused.contains("narrow bump"), "{id}: {refused}");
     }
 }
+
+/// The port's own part of [`a_feature_refused_at_a_narrow_bump_names_it`]: a refusal in this
+/// kernel's own kinds (what scx does not build, a refusal that carries its place) names the bump
+/// too, after the refusal's own words, and keeps the place it carries.
+#[test]
+fn a_refusal_with_its_own_place_names_a_narrow_bump_too() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+    let points: Vec<[f64; 2]> = (0..=200).map(|i| [f64::from(i) * 0.04, if i == 71 { 0.3 } else { 0.0 }]).collect();
+    run(&mut s, "sketch.spline.control_point", json!({"points": points}));
+    run(&mut s, "sketch.line", json!({"points": [[8, 0], [8, -4], [0, -4], [0, 0]]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"sketch": "S", "distance": 10}));
+    for (id, params) in
+        [("solid.fillet", json!({"edges": [[5, 0, 10]], "radius": 0.5})), ("solid.chamfer", json!({"edges": [[5, 0, 10]], "distance": 0.3}))]
+    {
+        let refused = s.execute(id, &params).map(|_| ()).unwrap_err().to_string();
+        let (own, note) =
+            refused.split_once(". The flat side at (2.840, 0.000, 5.000) has a narrow bump").unwrap_or_else(|| panic!("{id}: {refused}"));
+        assert!(!own.is_empty() && !note.contains("narrow bump"), "{id}: said once: {refused}");
+    }
+}

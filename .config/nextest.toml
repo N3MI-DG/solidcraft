@@ -151,7 +151,7 @@ threads-required = 12
 # The slowest test of all (about 10 minutes) starts before the ones below, so that nothing waits
 # for it: it used to run on alone for 2 to 4 minutes at the end of a merge batch's Linux tests.
 [[profile.ci.overrides]]
-filter = "package(solidcraft-kernel-solidcore) & test(=tests::a_mitred_elbows_halves_are_blended_and_deleted_as_one_face_each)"
+filter = "package(solidcraft-kernel) & test(=tests::a_mitred_elbows_halves_are_blended_and_deleted_as_one_face_each)"
 priority = 100
 
 # The slowest tests start first, so a shard does not end with one of them running alone on a

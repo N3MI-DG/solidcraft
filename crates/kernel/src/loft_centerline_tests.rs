@@ -101,7 +101,7 @@ fn a_sheet_along_a_centerline_is_the_solids_walls() {
     for (sections, path) in [(&bent, bend(PI / 2.0)), (&level, line)] {
         let solid = loft_along_centerline(sections, &path, false).unwrap();
         let sheet = crate::loft_sheet_along_centerline(sections, &path, false).unwrap();
-        assert!(sheet.is_surface() && sheet.validity().is_empty(), "{:?}", sheet.validity());
+        assert!(sheet.is_surface() && crate::failing_check(&sheet).unwrap().passed(), "{:?}", crate::failing_check(&sheet));
         let origins = |b: &crate::Body| -> Vec<Vec<FaceOrigin>> { b.history().unwrap().faces.iter().map(|f| f.origins.clone()).collect() };
         let is_end = |o: &Vec<FaceOrigin>| o.iter().any(|o| matches!(o, FaceOrigin::Cap { .. }));
         let of_solid = origins(&solid);
