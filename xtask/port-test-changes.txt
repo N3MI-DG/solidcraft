@@ -276,11 +276,13 @@ crates/kernel/src/step_in/tests.rs::a_mapped_item_placed_by_an_operator_with_axi
 crates/kernel/src/step_in/tests.rs::a_plane_along_an_edge_tilted_inside_its_corner_tolerance_splits_the_part unknown main edits a record; here scx's own vertex takes the point and accuracy
 crates/kernel/src/step_in/tests.rs::a_refused_solid_with_a_cavity_comes_in_as_surfaces unknown the port's import words a left-out face differently, with the reason
 crates/kernel/src/surface_offset.rs::a_sheet_kinked_a_hair_offsets_face_by_face D7 main's last assertion here, that the stitch's own pass is not taken as the record's check...
+crates/kernel/src/surface_offset.rs::a_smooth_sheet_whose_offset_meets_itself_is_not_welded D139+PF7474 main leaves all five faces apart where one weld fails (5 shells, 20 edges); the 4 smooth seams stay now: 1 shell, 16 edges, 12 free
 crates/kernel/src/surface_offset.rs::apart_faces_are_never_sewn_where_one_lands_on_another unknown main compares two records' text; the port compares the topology and every vertex
 crates/kernel/src/surface_offset.rs::extended_corners_extend_and_trim_at_other_angles_and_keep_a_vanishing_face_apart D98 the note named the faces by their indices from 0
 crates/kernel/src/surface_offset.rs::extended_corners_keep_faces_facing_different_ways_apart_saying_so D98 the note named the faces and the shared edge by their indices from 0
 crates/kernel/src/surface_offset.rs::extended_corners_that_cannot_close_move_the_faces_apart_saying_so D98 the note named the faces by their indices from 0
 crates/kernel/src/surface_offset.rs::face_samples unknown main's c18 offset tests sample a face over its record's parameter rectangle (record().faces[..].domain,...
+crates/kernel/src/surface_offset.rs::faces_whose_offsets_lie_on_each_other_stay_two_faces D139+PF7474 it was faces_whose_offsets_lie_on_each_other_are_refused_by_the_stitch_as_on_main and wanted the stitch's refusal: two faces now, 2 x 100 x 60 = 12000
 crates/kernel/src/surface_offset.rs::joined_on_the_z_axis unknown main joins the walls' solidcore records by hand into a Y; the port stitches them
 crates/kernel/src/surface_offset.rs::same unknown main compares the joined and apart offsets' solidcore records; the port compares faces, edges, shells, area and box
 crates/kernel/src/surfaces.rs::faces_crossed_from_takes_the_faces_a_seam_runs_across unknown main reads outline_bounds, exact there for planes; the port's is grown by each entity's accuracy, so the exact box is read

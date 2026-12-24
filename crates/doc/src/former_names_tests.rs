@@ -544,7 +544,7 @@ fn stretched(x: f64) -> (Document, ModelBody, String) {
     // In the XZ plane a sketch's y runs down world Z.
     let path = sketch("XZ", line(Vec2::new(x, 0.0), Vec2::new(x, -40.0), "up"));
     let rail = sketch("XZ", line(Vec2::new(x + 10.0, 0.0), Vec2::new(x + 5.0, -40.0), "in"));
-    let sweep = json!({"type": "sweep", "sketch": profile, "path_sketch": path, "path": ["up"], "operation": "new_body",
+    let sweep = json!({"type": "sweep", "sketch": profile, "profiles": {"type": "all"}, "path_sketch": path, "path": ["up"], "operation": "new_body",
         "rails": [{"sketch": rail, "curves": ["in"]}], "rail_fit": "stretch"});
     let id = doc.add_feature(kind(sweep), None).unwrap();
     let body = only_body(&doc);

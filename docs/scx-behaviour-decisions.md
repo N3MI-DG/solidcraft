@@ -1194,7 +1194,7 @@ Each entry says:
 - **Now:** two faces stay joined along an edge they shared, where its two images still coincide. A smooth seam therefore stays joined, and faces that only land on each other stay apart.
 - **Also at full overlap, unlike main:** two faces moved exactly onto each other stay two separate faces, and nothing is refused. Main refuses that at its stitch. The top and bottom of a 100 x 60 x 20 block moved in by 10 give two faces, 12000 mm2 together.
 - **Decided:** scx, 2026-12-23 (PF7474); full overlap confirmed by the scx coordinator as meant, 2026-12-23 (scx's test `a_blocks_faces_moved_onto_each_other_stay_apart`).
-- **Tests:** scx's own. Two of ours state the old answer (kernel `surface_offset`): the spiral sheet, whose smooth seams now stay, and the block's top and bottom moved onto each other, which main refuses to stitch. Each is changed only once a run on bc3081b288 shows the new answer.
+- **Tests:** scx's own. Two of ours in kernel `surface_offset` stated the old answer and were changed after a run on scx 0957a33507 showed the new one: `a_smooth_sheet_whose_offset_meets_itself_is_not_welded` (the spiral, whose smooth seams stay) and `faces_whose_offsets_lie_on_each_other_stay_two_faces` (the block's top and bottom, which main refuses to stitch).
 - **Status:** needs scx bc3081b288.
 
 ### 140. A circle in a loft starts at the angle of the circle before it, on a tilted plane too (scx PF7234)

@@ -583,15 +583,20 @@ mod tests {
     }
 
     /// A box's top and bottom (100 × 60, 20 apart) moved in by 10 both land on z = 10 with one
-    /// outline: the two moved faces lie on each other entirely. SMLib's stitch, which runs before
-    /// the sewing check, refuses that (status 1001), as main and 0.66.0 do ("SMLib stitch: SMLib
-    /// failed (status 1001)"): an error, not a panic and not a body.
+    /// outline: the two moved faces lie on each other entirely. They share no edge on the box, so
+    /// they are two open shells of 4 free edges each, 2 · 100 · 60 = 12000 together.
+    // Test change (D139, scx PF7474): main's stitch refuses this (status 1001), and this test, then
+    // named `faces_whose_offsets_lie_on_each_other_are_refused_by_the_stitch_as_on_main`, wanted
+    // that refusal; faces that only land on each other now stay apart at full overlap too.
     #[test]
-    fn faces_whose_offsets_lie_on_each_other_are_refused_by_the_stitch_as_on_main() {
+    fn faces_whose_offsets_lie_on_each_other_stay_two_faces() {
         let b = box_solid(Vec3::ZERO, Vec3::new(100.0, 60.0, 20.0)).unwrap();
         let faces = [face_at(&b, Vec3::new(50.0, 30.0, 20.0)), face_at(&b, Vec3::new(50.0, 30.0, 0.0))];
-        let e = offset_surface(&b, &faces, -10.0, 0.01).unwrap_err().to_string();
-        assert!(e.contains("stitch"), "{e}");
+        let out = offset_surface(&b, &faces, -10.0, 0.01).unwrap();
+        assert!(rel(measure(&out).unwrap().area, 12000.0) < 1e-9);
+        assert_eq!((out.face_count(), out.shell_count(), edges(&out)), (2, 2, 8));
+        assert_eq!(sewn_soundly(&out), (true, 8));
+        offsets_of(&out, &faces);
     }
 
     /// The top and the front of a 10 × 1 × 1 box moved in by 1: the top goes to z = 0, the front
@@ -639,8 +644,8 @@ mod tests {
     /// to (0, 1), each tangent to the next, the normals outward. Moved in by 1, the last line's
     /// end edge goes to x = 1, y = 1, inside the first line's offset (y = 1, x 0…20), its corners
     /// on that face's top and bottom edges. That weld is refused even inside a sheet whose faces
-    /// meet smoothly; the faces come apart (the smooth seams with them, a known limit), each its
-    /// own offset: 10 · (20 + 4π + 15 + 2π + 4) = 10 · (39 + 6π), radii 4.
+    /// meet smoothly, while the 4 smooth seams, edges the faces shared, stay joined: one shell of
+    /// 5 · 4 − 4 = 16 edges, 16 − 4 = 12 of them free. Each face is its own offset: 10 · (20 + 4π + 15 + 2π + 4) = 10 · (39 + 6π), radii 4.
     #[test]
     fn a_smooth_sheet_whose_offset_meets_itself_is_not_welded() {
         use solidcraft_values::{Plane, Seg2, Vec2};
@@ -659,9 +664,10 @@ mod tests {
         let out = offset_surface(&spiral, &all, -1.0, 0.01).unwrap();
         let want = 10.0 * (39.0 + 6.0 * PI);
         assert!(rel(measure(&out).unwrap().area, want) < 1e-3, "{} vs {want}", measure(&out).unwrap().area); // (measured on meshes)
-        // no edge cut where the last face's corners land: 5 faces of 4 edges, all free
-        assert_eq!(sewn_soundly(&out), (true, 20));
-        assert_eq!((out.face_count(), out.shell_count(), edges(&out)), (5, 5, 20));
+        // Test change (D139, scx PF7474): main leaves every face apart where one weld fails (5 shells,
+        // 20 free edges); the smooth seams stay now. No edge is cut where the last face's corners land.
+        assert_eq!(sewn_soundly(&out), (true, 12));
+        assert_eq!((out.face_count(), out.shell_count(), edges(&out)), (5, 1, 16));
         offsets_of(&out, &all);
         // Moved out by 1 nothing lands anywhere: the smooth seams stay sewn, one shell.
         let out = offset_surface(&spiral, &all, 1.0, 0.01).unwrap();
