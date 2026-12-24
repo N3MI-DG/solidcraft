@@ -575,8 +575,12 @@ fn touching_sheets(faces: &[FaceSpec]) -> Result<(HashMap<EdgeUse, usize>, HashM
         }
     }
     // Each contact edge's sheets: its faces in the pairs that bound a wedge of material.
+    // In the order of their first use, so that the one refused, and what is said, is the same
+    // each time: the map's own order changes from map to map.
+    let mut contacts: Vec<_> = uses.values().filter(|g| g.len() > 2).collect();
+    contacts.sort_by_key(|g| g.first().map(|(u, ..)| *u));
     let mut sheets = HashMap::new();
-    for group in uses.values().filter(|g| g.len() > 2) {
+    for group in contacts {
         for (sheet, pair) in edge_sheets(faces, group)?.iter().enumerate() {
             for u in pair {
                 sheets.insert(*u, sheet);
@@ -1655,6 +1659,27 @@ mod tests {
         let record = scx_record::encode(brep).unwrap();
         for _ in 0..3 {
             assert!(scx_record::encode(sew_touching(&faces).unwrap().scx().unwrap()).unwrap() == record, "another record");
+        }
+    }
+
+    /// Two edges that cannot be told apart, for two reasons: one with four faces that lie on each
+    /// other in pairs, one with five. What is said is of the first in the order of the faces, each
+    /// time, whatever order the map of a call gives them in.
+    #[test]
+    fn the_first_edge_contact_that_cannot_be_told_is_the_one_refused() {
+        let leaf = |x: f64, out: f64, up: f64| {
+            let (a, b, c) = (Vec3::new(x, 0.0, 0.0), Vec3::new(x, 0.0, 10.0), Vec3::new(x + out, up, 5.0));
+            let line = |a: Vec3, b: Vec3| EdgeSpec::Line { a, b };
+            FaceSpec { loops: vec![vec![line(a, b), line(b, c), line(c, a)]], surface: SurfSpec::Plane, probe: None }
+        };
+        let ambiguous = vec![leaf(0.0, 5.0, 0.0), leaf(0.0, 5.0, 0.0), leaf(0.0, -5.0, 0.0), leaf(0.0, -5.0, 0.0)];
+        let five: Vec<FaceSpec> = (0..5).map(|k| leaf(100.0, 5.0, f64::from(k))).collect();
+        for (first, then, want) in [(&ambiguous, &five, "ambiguous edge contact"), (&five, &ambiguous, "unsupported edge contact")] {
+            let faces: Vec<FaceSpec> = first.iter().chain(then).cloned().collect();
+            for call in 0..64 {
+                let said = touching_sheets(&faces).unwrap_err().to_string();
+                assert!(said.contains(want), "call {call}: {said}, not {want}");
+            }
         }
     }
 }
