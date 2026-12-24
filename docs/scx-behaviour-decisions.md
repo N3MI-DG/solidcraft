@@ -1245,3 +1245,10 @@ Each entry says:
 - **Decided:** scx, 2026-12-23 (PF7379).
 - **Tests:** scx's own; none here yet.
 - **Status:** needs scx bc3081b288.
+
+### 146. A saved body whose flat side came back curved is said to be that (main #36318, #36536)
+- **In main:** opening an older design tells the user "a flat side now follows the curve it was drawn with", from a comparison of its own that also measures the area of the changed faces.
+- **Now:** the words are main's. Whether the body differs at all stays decision 97's comparison; only then is it asked whether a flat side of the saved body now follows a narrow bump. An area that differs is said for the whole body, not for the changed faces alone.
+- **Decided:** the port's catch-up to main c72e97cac7, 2026-12-23, from decision 97.
+- **Tests:** main's, unchanged. Not run yet.
+- **Status:** branch `catchup-c72e97cac7`; not compiled yet.
