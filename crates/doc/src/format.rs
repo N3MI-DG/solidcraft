@@ -913,6 +913,7 @@ pub(crate) fn upgrade(v: &mut Value, version: u32, applied: Option<&[String]>) -
         design.remove(FACES_RENUMBERED);
         design.insert(PATCH_LOOPS_EXACT.into(), Value::Bool(exact));
     }
+    crate::former_names::saved_in(version);
     DESIGN.upgrade(v, version, applied)?;
     let mut renumbered = std::collections::BTreeMap::new();
     if let Some(design) = v.as_object_mut() {

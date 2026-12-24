@@ -16,6 +16,8 @@
 //!   says there were several like it, so the only one left is the one meant only if the point is on
 //!   it and, for an edge, a lookup of the saved name takes it there: a piece of an edge that is
 //!   whole again is not widened to it. Without a point, or with one elsewhere, the name is marked the same.
+//! - A round's or chamfer's edge that solidcore cut in pieces at a wall's seam, and scx has whole,
+//!   is that whole edge ([`whole_now`]): the blend ran on along its tangent chain, over all of it.
 //! - When what a name is on cannot be read (a feature before it fails, its body is not there, a
 //!   distance cannot be measured) and nothing else decides, it is marked [`Marked::Waiting`] with
 //!   the numberings it may have: it finds nothing until then, and every time the design opens it
@@ -35,7 +37,7 @@ use solidcraft_values::Vec3;
 
 use crate::drawing::Drawing;
 use crate::name_lookup::{LEGACY_MARK, Marked, legacy_name, pick_reach};
-use crate::naming::{Former, Numbering, edge_names, names_identity};
+use crate::naming::{Former, Numbering, edge_names, face_names, names_identity, strip_edge_piece, strip_piece};
 use crate::persistent_name::{Base, EdgeName, FaceName, Qualifier, Rounds, Suffix};
 use crate::{Document, Model, ModelBody, ModelState};
 
@@ -48,6 +50,8 @@ struct Reading {
     warnings: Vec<String>,
     /// A step has already brought every reference to today's numbers.
     followed: bool,
+    /// The format number the design was saved with.
+    version: u32,
 }
 
 thread_local! {
@@ -63,6 +67,15 @@ pub(crate) fn with_drawings<T>(drawings: Vec<Drawing>, upgrade: impl FnOnce() ->
     let reading = READING.with(RefCell::take);
     done.map(|done| (done, reading.drawings, reading.warnings))
 }
+
+/// Says that the design being read was saved with format number `version`.
+pub(crate) fn saved_in(version: u32) {
+    READING.with(|r| r.borrow_mut().version = version);
+}
+
+/// The last format whose designs may name pieces that solidcore itself made whole after (#1014, a
+/// tapered side): main asks for their edges to be picked again.
+const LAST_BEFORE_WHOLE_TAPERS: u32 = 19;
 
 /// Whether the design `v` was last saved by a build on scx: its kernel stamp names scx.
 pub(crate) fn saved_on_scx(v: &Value) -> bool {
@@ -127,6 +140,8 @@ struct Saved<'a> {
     /// Looked up by rules of its own (a corner, sheet metal's edges): not finding it on a body as
     /// an edge or a face says nothing.
     own_rules: bool,
+    /// A pick of a round or chamfer that runs on along each edge's tangent chain.
+    chained: bool,
 }
 
 /// The coordinates a saved point is in.
@@ -241,7 +256,7 @@ fn visit_object(o: &mut Map<String, Value>, key: &str, mut around: Around<'_>, f
         for (i, name) in names.iter_mut().enumerate() {
             let Value::String(name) = name else { continue };
             let at = picks.get(i).copied().flatten().filter(|_| paired);
-            f(Saved { name, body: None, at, made_by, frame: Frame::Component, part, own_rules: false });
+            f(Saved { name, body: None, at, made_by, frame: Frame::Component, part, own_rules: false, chained: false });
         }
     }
     for (k, v) in o.iter_mut().filter(|(k, _)| !foreign(k)) {
@@ -261,7 +276,7 @@ fn visit_object(o: &mut Map<String, Value>, key: &str, mut around: Around<'_>, f
                 // The point is on the edge or face picked, not on the edge a corner is shared with
                 // or the face across a round face's end.
                 let at = at.filter(|_| !matches!(k.as_str(), "corner" | "vertex_name" | "end"));
-                f(Saved { name, body: body.as_deref(), at, made_by, frame, part, own_rules: k == "vertex_name" });
+                f(Saved { name, body: body.as_deref(), at, made_by, frame, part, own_rules: k == "vertex_name", chained: false });
             }
             Value::Array(names) => {
                 let own_rules = !matches!(k.as_str(), "edges" | "face_names" | "curve_edges");
@@ -269,7 +284,16 @@ fn visit_object(o: &mut Map<String, Value>, key: &str, mut around: Around<'_>, f
                 for v in names {
                     match v {
                         Value::String(name) if many => {
-                            f(Saved { name, body: body.as_deref(), at: at.filter(|_| k == "edges"), made_by, frame, part, own_rules });
+                            f(Saved {
+                                name,
+                                body: body.as_deref(),
+                                at: at.filter(|_| k == "edges"),
+                                made_by,
+                                frame,
+                                part,
+                                own_rules,
+                                chained: false,
+                            });
                         }
                         Value::Object(o) => visit_object(o, k, inner, false, f),
                         other => visit(other, inner, f),
@@ -308,6 +332,7 @@ fn visit_feature(slot: &mut Value, face_points: &[Vec3], f: &mut dyn FnMut(Saved
     let Value::Object(o) = slot else { return };
     // Other features' edge names are sheet metal's own.
     let blend = o.get("type").and_then(Value::as_str).is_some_and(|t| matches!(t, "fillet" | "chamfer"));
+    let chained = blend && o.get("tangent_chain").and_then(Value::as_bool) != Some(false);
     let body = o.get("body").and_then(Value::as_str).map(str::to_string);
     let picks: Vec<Option<Vec3>> = o.get("edges").and_then(Value::as_array).map(|a| a.iter().map(point).collect()).unwrap_or_default();
     let mut lists: Vec<(&str, Value)> = Vec::new();
@@ -343,6 +368,7 @@ fn visit_feature(slot: &mut Value, face_points: &[Vec3], f: &mut dyn FnMut(Saved
                 frame: Frame::Body,
                 part: None,
                 own_rules: *key == "whole_faces" || (*key == "edge_names" && !blend),
+                chained: *key == "edge_names" && chained,
             });
             if *key == "face_names" {
                 faces.insert(was, name.clone());
@@ -380,7 +406,7 @@ fn visit_drawing(d: &mut Drawing, f: &mut dyn FnMut(Saved<'_>)) {
     d.each_reference(&mut |r| {
         for name in r.names {
             let at = r.near.filter(|_| r.path.is_empty());
-            f(Saved { name, body: Some(r.body.as_str()), at, made_by: None, frame: Frame::Component, part: None, own_rules: false });
+            f(Saved { name, body: Some(r.body.as_str()), at, made_by: None, frame: Frame::Component, part: None, own_rules: false, chained: false });
         }
     });
 }
@@ -540,6 +566,10 @@ struct Follow<'a> {
     at: Option<Vec3>,
     frame: &'a dyn Fn(&ModelBody, Vec3) -> Option<Vec3>,
     own_rules: bool,
+    /// Whether a piece of an edge that is whole now may be the whole edge ([`whole_now`]).
+    widen: bool,
+    /// Whether a feature made after the one given, and before this reference, was deleted since.
+    gone_since: &'a dyn Fn(u64) -> bool,
 }
 
 /// What the name of `r` is today.
@@ -685,7 +715,86 @@ fn find_again(states: &States<'_>, r: &Follow<'_>) -> Now {
     if unread {
         return Now::Wait;
     }
-    recover(r.name, &like, states.spoilt(r))
+    match recover(r.name, &like, states.spoilt(r)) {
+        lost @ (Now::PickAgain | Now::Wait) if r.widen => whole_now(states, r).map_or(lost, Now::Named),
+        now => now,
+    }
+}
+
+/// The name today of the edge that the pick `r` of a round or chamfer is on, where solidcore had
+/// it cut at a wall's seam and scx has it whole (decision 151). solidcore closes a round wall at a
+/// seam and may leave its faces, and the edges across the seam, in pieces: `F2:side#1`, and
+/// `F2:side` for another piece. In scx's body each face the name has a piece of is one face, so
+/// the edge between the two that the point lies on holds the piece picked. With its tangent chain
+/// on, the blend ran on through the seam there too, so the whole edge gives the part as saved.
+///
+/// `None` where a face is still in pieces, where the point is on no such edge or on two, and where
+/// the name may be of a piece that a feature cut ([`cut_by_a_feature`]).
+fn whole_now(states: &States<'_>, r: &Follow<'_>) -> Option<String> {
+    use crate::name_lookup::{faces_with_stem, pick_on_edge};
+    let read = EdgeName::parse(r.name).ok()?;
+    let [first, second] = read.faces.as_slice() else { return None };
+    if cut_by_a_feature(states, r, &read) {
+        return None;
+    }
+    let (x, y) = (first.to_string(), second.to_string());
+    let mut on: Vec<String> = Vec::new();
+    for b in states.own.bodies.iter().filter(|b| (r.owner)(b) && !b.body.is_mesh()) {
+        let (&[f], &[g]) = (faces_with_stem(b, &x).as_slice(), faces_with_stem(b, &y).as_slice()) else { continue };
+        // Only a round wall has a seam: a flat face in pieces was cut.
+        let flat = |f: usize| matches!(solidcraft_kernel::face_surface(&b.body, f), Some(solidcraft_kernel::FaceSurface::Plane { .. }));
+        let cut_flat = |f: usize, name: &FaceName| flat(f) && name.suffixes.iter().any(|s| !matches!(s, Suffix::Copy { .. }));
+        if f == g || cut_flat(f, first) || cut_flat(g, second) {
+            continue;
+        }
+        let Some(p) = r.at.and_then(|p| (r.frame)(b, p)) else { continue };
+        let names = edge_names(b);
+        for (i, faces) in b.edge_view().edge_faces.iter().enumerate() {
+            let between = matches!(faces.as_slice(), &[a, c] if (a as usize, c as usize) == (f.min(g), f.max(g)));
+            if between && pick_on_edge(b, i, p)? {
+                on.push(names.get(i)?.clone());
+            }
+        }
+    }
+    <[String; 1]>::try_from(on).ok().map(|[name]| name)
+}
+
+/// Whether a face of the pick `r`, whose name reads as `read`, may be a piece that a feature cut
+/// and that is whole only because the feature no longer does: a piece told by a face that another
+/// feature made; one in pieces in another state of the design (a feature suppressed since, the
+/// history rolled back); and one told by a number alone where a feature between the one that made
+/// the face and the pick is gone from the design.
+fn cut_by_a_feature(states: &States<'_>, r: &Follow<'_>, read: &EdgeName) -> bool {
+    let others = (states.others)();
+    read.faces.iter().any(|face| {
+        let text = face.to_string();
+        let named = |st: &ModelState| {
+            let owners = st.bodies.iter().filter(|b| (r.owner)(b) && !b.body.is_mesh());
+            let faces = |b: &ModelBody| {
+                let names = face_names(b);
+                crate::name_lookup::faces_with_stem(b, &text).into_iter().filter_map(|f| names.get(f).cloned()).collect::<Vec<_>>()
+            };
+            owners.flat_map(faces).collect::<BTreeSet<_>>()
+        };
+        // A cut that parts the body leaves one piece on each: the name tells it is one.
+        let today = named(states.own);
+        let elsewhere = |st: &Arc<ModelState>| named(st).difference(&today).any(|n| strip_piece(n) != *n);
+        let maker = face.made_by();
+        let told = face.suffixes.iter().any(|s| match s {
+            Suffix::Copy { .. } => false,
+            Suffix::Piece(q) if !q.around().is_empty() => q.around().iter().any(|f| f.made_by() != maker),
+            Suffix::Piece(_) | Suffix::Numbered(_) => maker.is_none_or(|f| (r.gone_since)(f.0)),
+        });
+        told || others.iter().any(elsewhere)
+    })
+}
+
+/// The name today of a pick whose name has no number, on a body where a lookup does not find it:
+/// the piece solidcore gave the wall's own name to ([`whole_now`]), picked beside another piece.
+fn unnumbered_now(states: &States<'_>, r: &Follow<'_>) -> Option<String> {
+    let found = |b: &ModelBody| r.at.and_then(|p| (r.frame)(b, p)).is_some_and(|p| crate::name_lookup::locate_edge(b, r.name, p).is_ok());
+    let looked_up = states.own.bodies.iter().filter(|b| (r.owner)(b)).any(found);
+    (!looked_up).then(|| whole_now(states, r)).flatten()
 }
 
 /// A name no body has whole (a face split since, say): each edge a face in it was made on is
@@ -709,7 +818,8 @@ fn follow_parts(numbers: &[&Numbers], states: &States<'_>, name: &str, depth: us
                     let Some(before) = (self.states.before)(feature.0).filter(|_| numbered(&text)) else { return };
                     let failing = |of: Option<u64>, b: &ModelBody| (self.states.failing)(of.or(Some(feature.0)), b);
                     let states = States { own: &before, others: &Vec::new, before: self.states.before, failing: &failing };
-                    let r = Follow { owner: &|_| true, name: &text, at: None, frame: &|_, _| None, own_rules: true };
+                    let r =
+                        Follow { owner: &|_| true, name: &text, at: None, frame: &|_, _| None, own_rules: true, widen: false, gone_since: &|_| true };
                     match follow_name(self.numbers, &states, &r, self.depth + 1) {
                         Now::Kept => {}
                         Now::Named(now) => match EdgeName::parse(&now) {
@@ -891,6 +1001,8 @@ fn rewrite(v: &mut Value, drawings: &mut [Drawing], pass: Pass, warnings: &mut V
         Some(a) => a.iter().enumerate().filter(|(_, f)| holds(f, pass, |v, f| visit_feature(v, &[], f))).map(|(i, _)| i).collect(),
         None => Vec::new(),
     };
+    // A solidcore of today's names, whose walls may have been in pieces that scx has whole.
+    let pieces = pass == Pass::All(0) && READING.with(|r| r.borrow().version) > LAST_BEFORE_WHOLE_TAPERS;
     // Everything beside the timeline is on the finished model.
     let sections: Vec<String> = v
         .as_object()
@@ -1005,8 +1117,20 @@ fn rewrite(v: &mut Value, drawings: &mut [Drawing], pass: Pass, warnings: &mut V
         };
         let mut changed = false;
         let doc = &own.doc;
+        // The edges its picks name a piece of: the piece with the wall's own name is one too.
+        let in_pieces: BTreeSet<String> = doc
+            .features
+            .get(index)
+            .filter(|_| pieces)
+            .map(|f| f.edge_names.iter().map(|n| (n, strip_edge_piece(n))).filter(|(n, whole)| *n != whole).map(|(_, whole)| whole).collect())
+            .unwrap_or_default();
         let mut one = |what: &str, s: Saved<'_>| {
-            let Some((set, bare)) = pass.takes(s.name) else { return };
+            let taken = pass.takes(s.name);
+            if taken.is_none() && !(s.chained && in_pieces.contains(s.name.as_str())) {
+                return;
+            }
+            let numbered = taken.is_some();
+            let (set, bare) = taken.unwrap_or((0, s.name.as_str()));
             let bare = bare.to_string();
             // The component its part is of; a part that is gone owns no body.
             let component = s.part.map(|part| if part == 0 { Some(0) } else { doc.occurrences.iter().find(|o| o.id == part).map(|o| o.component) });
@@ -1031,8 +1155,22 @@ fn rewrite(v: &mut Value, drawings: &mut [Drawing], pass: Pass, warnings: &mut V
                     None => Some(p),
                 }
             };
+            // What a design holds is numbered in the order it is made, and a number is not used again.
+            let gone_since = |maker: u64| {
+                let last = doc.features.get(index).map_or(doc.next_id, |f| f.id);
+                let held: BTreeSet<u64> = doc.item_ids().filter(|id| *id > maker && *id < last).collect();
+                last.saturating_sub(maker) > 1 + held.len() as u64
+            };
+            let widen = s.chained && (pieces || (pass == Pass::Waiting && set == 0));
+            let pick = Follow { owner: &owner, name: &bare, at: s.at, frame: &frame, own_rules: s.own_rules, widen, gone_since: &gone_since };
+            if !numbered {
+                if let Some(now) = unnumbered_now(&states, &pick) {
+                    (*s.name, changed) = (now, true);
+                }
+                return;
+            }
             let held: Vec<&Numbers> = NUMBERINGS.get(set).into_iter().flat_map(|set| set.iter()).filter_map(|n| numbers.get(n)).collect();
-            let now = follow_name(&held, &states, &Follow { owner: &owner, name: &bare, at: s.at, frame: &frame, own_rules: s.own_rules }, 0);
+            let now = follow_name(&held, &states, &pick, 0);
             let now = match now {
                 Now::Kept => bare,
                 Now::Named(now) => now,
@@ -1182,7 +1320,7 @@ fn visit_weld_pick(pick: &mut Map<String, Value>, f: &mut dyn FnMut(Saved<'_>)) 
     let at = pick.get("edge").or_else(|| pick.get("face")).and_then(point);
     let mut one = |name: &mut Value, at: Option<Vec3>| {
         if let Value::String(name) = name {
-            f(Saved { name, body: body.as_deref(), at, made_by: None, frame: Frame::World, part: None, own_rules: false });
+            f(Saved { name, body: body.as_deref(), at, made_by: None, frame: Frame::World, part: None, own_rules: false, chained: false });
         }
     };
     if let Some(name) = pick.get_mut("name") {

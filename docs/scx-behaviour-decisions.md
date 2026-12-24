@@ -1281,3 +1281,13 @@ Each entry says:
 - **Decided:** Brett, 2026-12-23.
 - **Tests:** kernel `a_shell_open_at_a_cut_dome_runs_its_wall_on_to_the_outside`.
 - **Status:** needs scx 5e8ef76525.
+
+### 151. A round or chamfer saved on a piece of an edge that solidcore cut at a seam is on the whole edge (PF5388)
+- **Before (the port, not in any published round):** the design asked for the edge again when it was opened, and the round was gone, though the edge was plainly there. solidcore cuts a round wall at a seam, and may leave its faces and the edges across the seam in pieces (`F2:side#1`). scx has them whole, so the saved piece's name was no edge's.
+- **Now:** the pick goes to the whole edge, on opening, without a word. This is right because the tangent chain was on: solidcore then rounded the edge through its seam pieces anyway, so the whole edge gives the part that was saved.
+- **When:** only for a design saved by a released SolidCraft (on solidcore, from the format that has today's names on), and only for a fillet or chamfer with its tangent chain on. Both faces must be one face today, and the saved point must lie on exactly one edge between them. A piece picked under the wall's own name, without a number, goes the same way if another piece of that edge is picked in the same feature.
+- **Still asks:** with the tangent chain off, since solidcore rounded only the piece then; where the point is on no such edge or on two; where a face is in pieces today and the point is on none of them (else the piece under the point is taken, as before); where the piece may be one that a feature cut (a face of another feature tells it, the face is in pieces in another state of the design, also one on each part of a body cut in two, or a feature between the wall and the round is gone); and for a design saved by scx, whose pieces were real.
+- **Published rounds:** none has the version that marked such names, so no published build saved a design with the marks.
+- **Decided:** the port coordinator, 2026-12-24, on the rule that an old design must not ask for an edge that is plainly still there.
+- **Tests:** doc `a_blend_on_a_piece_solidcore_cut_at_a_seam_is_on_the_whole_edge`, `a_piece_that_may_not_be_a_seams_is_asked_for_again`; engine `a_g2_round_at_two_close_bosses_saved_by_0_69_0_reopens_as_saved_and_takes_another_size`, `a_slanted_flat_round_saved_by_0_67_1_reopens_matching_its_twin`.
+- **Status:** in the port.
