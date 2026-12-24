@@ -2,9 +2,10 @@
 //!
 //! solidcore cuts a round wall at a seam and may leave its faces, and the edges across the seam, in
 //! pieces (`F2:side#1`), which scx has whole. A saved name alone does not say whether its piece was
-//! a seam's or one that a feature cut. The model saved with the design does: it is what the release
-//! made of exactly this document, so a wall in pieces there and whole today, with every feature
-//! before it building, was in pieces by the kernel and not by the design (decision 151).
+//! a seam's or one that a feature cut, nor whether the release rounded it. The model saved with the
+//! design shows more: what the release made of exactly this document, with the pieces the round was
+//! given and whether it ran without a word. That is what is checked (decision 151); it is no proof
+//! that the cut in the wall was a seam.
 
 use serde::Deserialize;
 
@@ -30,6 +31,19 @@ struct SavedFeature {
     state: Option<usize>,
     #[serde(default)]
     errored: bool,
+    /// Suppressed, or after the history marker: its state is the one before it.
+    #[serde(default)]
+    skipped: Option<bool>,
+    /// What it said, in the words of the release, which saved no kind with them.
+    #[serde(default)]
+    warning: Option<serde_json::Value>,
+}
+
+impl SavedFeature {
+    /// Whether it says that it ran, and built.
+    fn ran(&self) -> bool {
+        self.skipped == Some(false) && !self.errored
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -56,12 +70,13 @@ impl SavedPieces {
         serde_json::from_value(model).ok()
     }
 
-    /// The faces of `body` in the model that feature `id`, which built, was given. `before` is the
-    /// feature just before it in the design.
+    /// The faces of `body` in the model that the round or chamfer `id` was given, which ran without a
+    /// word: one that builds may have left out a pick it lost and said so, and nothing saved with a
+    /// warning tells which kind it is. `before` is the feature just before it in the design.
     fn given(&self, id: u64, before: u64, body: &str) -> Option<&[String]> {
         let at = self.features.iter().position(|f| f.id == id)?;
         let (last, own) = (self.features.get(at.checked_sub(1)?)?, self.features.get(at)?);
-        if last.id != before || last.errored || own.errored {
+        if last.id != before || !last.ran() || !own.ran() || own.warning.is_some() {
             return None;
         }
         let state = self.states.get(last.state?)?;

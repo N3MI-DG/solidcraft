@@ -1243,6 +1243,44 @@ fn a_piece_of_a_cut_changed_since_is_asked_for_again() {
     }
 }
 
+/// The release's model has the piece on the body before the round, but not that the round had it: the
+/// round was suppressed, or after the history marker, or ran with a warning, as when one of two
+/// picks was lost and the other built. The pick is asked for again, the one of the wall's own name
+/// beside it left as it is; the same model of a round that ran clean widens both.
+#[test]
+fn a_piece_is_widened_only_where_the_release_made_the_round_without_a_word() {
+    let flat = design(vec![cylinder([0.0, 0.0, 0.0], "10", "new_body"), cut_through([-20.0, 6.0, -5.0], "40")]);
+    let picks = [("F1:side#2|F2:-y", [8.0, 6.0, 5.0]), ("F1:side|F2:-y", [8.0, 6.0, 2.0])];
+    let file = saved(&blended(flat, "fillet", &picks), By::Release);
+    let with = |step: usize, key: &str, value: Value| {
+        let mut model = release_model(&file, &PIECES);
+        model["features"][step][key] = value;
+        model
+    };
+    let lost = "1 edge is no longer there and was left out";
+    let mut wrong = Vec::new();
+    for (what, model, asks) in [
+        ("made", release_model(&file, &PIECES), false),
+        ("the round skipped", with(2, "skipped", json!(true)), true),
+        ("the round without a word of having run", with(2, "skipped", Value::Null), true),
+        ("the step before skipped", with(1, "skipped", json!(true)), true),
+        ("a pick lost", with(2, "warning", json!(lost)), true),
+        ("a warning of a newer kind", with(2, "warning", json!({"key": "blend.lost"})), true),
+        ("the round failed", with(2, "errored", json!(true)), true),
+    ] {
+        let mut opened = open_with(&file, model);
+        for turn in ["opened", "saved and opened again"] {
+            let names = &opened.features[2].edge_names;
+            let whole = names.iter().all(|n| n.starts_with("F1:side|F2:-y~")) && names[0] == names[1];
+            if if asks { names != &["??F1:side#2|F2:-y", "F1:side|F2:-y"] } else { !whole } {
+                wrong.push(format!("{what}, {turn}: {names:?}"));
+            }
+            opened = reopened(&opened);
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// A piece left waiting has no evidence when it is looked for again, the release's model being
 /// gone with its file: one of a format whose pieces main asks for, or of any, is then not widened.
 #[test]
