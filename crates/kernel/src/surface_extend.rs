@@ -43,6 +43,7 @@ use scx_num::vector3d::Point3;
 use scx_surface::Surface;
 use scx_surface::ruled_strip::{Reach, Refused, Toward, far_tolerance, first_length, ruling_angle};
 use solidcraft_geom::PlaneGeom;
+use solidcraft_math::Vec3Geom as _;
 use solidcraft_values::Vec3;
 
 use crate::body::Body;

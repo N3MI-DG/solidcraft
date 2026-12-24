@@ -356,7 +356,10 @@ impl SampledCheck {
 pub fn in_words<'a>(names: impl IntoIterator<Item = &'a str>, word: impl Fn(SampledCheck) -> &'static str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for name in names {
-        let said = SampledCheck::named(name).map_or(name, &word);
+        let said: &str = match SampledCheck::named(name) {
+            Some(check) => word(check),
+            None => name,
+        };
         if !out.iter().any(|o| o == said) {
             out.push(said.to_owned());
         }

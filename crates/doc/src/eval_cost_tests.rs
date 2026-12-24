@@ -7727,7 +7727,7 @@ fn new_surface_faces_answer_as_over_the_tight_boxes_without_measuring_them() {
     let old = kernel::box_solid(Vec3::ZERO, Vec3::new(20.0, 20.0, 20.0)).unwrap();
     let pocket = kernel::cylinder(Vec3::new(10.0, 10.0, 12.0), Vec3::Z, 3.0, 20.0).unwrap();
     let new = kernel::boolean(&old, &pocket, kernel::BoolOp::Cut).unwrap().unwrap();
-    let got = super::new_surface_faces(&old, &new);
+    let got = super::new_surface_faces(&old, &new, &[]);
     assert!(!old.has_cached_exact_bounds() && !new.has_cached_exact_bounds(), "no tight box measured");
     // The answer over the tight boxes, as `new_surface_faces` gave it before.
     let tol = (old.size().max(new.size()) * 1e-7).max(1e-7);
@@ -13301,7 +13301,7 @@ fn names_of_a_stretched_circles_half_walls_find_the_whole_wall() {
     let wall = format!("F{sweep}:side:c");
     for (half, y) in [(1, 10.0), (2, -10.0), (1, -10.0), (2, 10.0)] {
         let p = Vec3::new(0.0, y, 0.5 * far);
-        let hit = crate::name_lookup::locate_face(st, &format!("{wall}#{half}"), p).unwrap_or_else(|| panic!("half {half} at {y}"));
+        let hit = crate::name_lookup::locate_face(&st, &format!("{wall}#{half}"), p).unwrap_or_else(|| panic!("half {half} at {y}"));
         assert_eq!(crate::naming::face_names(b)[hit.face], wall);
         assert!(hit.on_point);
         let rim = format!("F{sweep}:start|{wall}#{half}");

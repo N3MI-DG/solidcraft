@@ -144,6 +144,8 @@ fn face_cause(cause: &OffsetSurfaceError) -> String {
                 Part::Apex => "the cone would close at its tip",
                 Part::Round => "the radius of the round would shrink to nothing",
                 Part::Fold { .. } | Part::Everywhere => "it curves too tightly, so it would fold over itself",
+                // A part scx names that this list does not have yet: scx's own words.
+                _ => return cause.to_string(),
             };
             format!("{closes} at {} mm; the distance must be less than that", mm(at.abs()))
         }

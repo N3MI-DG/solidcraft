@@ -676,7 +676,8 @@ impl Traced {
             for operand in &mut lineage.operands {
                 let Operand::Made(roles) = operand.as_ref() else { continue };
                 let mut roles = roles.clone();
-                for names in whole.iter().filter_map(|&face| roles.get_mut(face)) {
+                for &face in &whole {
+                    let Some(names) = roles.get_mut(face) else { continue };
                     if let Some(first) = names.first().cloned() {
                         names.extend([format!("{first}#1"), format!("{first}#2")]);
                     }

@@ -650,7 +650,7 @@ fn closed_chain_line_keeps_last_edge_parameter_at_seam() {
 fn support_station_does_not_permanently_shrink_walk_step() {
     let cyl = cylinder(Vec3::ZERO, Vec3::Z, 10.0, 20.0).unwrap();
     let f = face_at(&cyl, Vec3::new(10.0, 0.0, 10.0));
-    let mut support = Support::of(cyl.record(), f, 100.0).unwrap();
+    let mut support = Support::of(&cyl, f, 100.0).unwrap();
     let orig_range = support.range;
     let mut walk = Walk::new(100.0);
     let initial_step = walk.step;

@@ -516,6 +516,100 @@ fn a_seam_is_not_what_a_lost_number_was_on() {
     assert_eq!(lost_witness(&body, seam, Vec3::new(f64::NAN, 0.0, 0.0)), Witness::Unknown);
 }
 
+/// A circle of radius 10 about (`x`, 0) swept 40 up from the ground along a rail that draws it in to 5 along X
+/// (decision 128): its wall was two halves, which met on its seam, from (`x` + 10, 0, 0) to (`x` + 5, 0, 40), and
+/// on an edge opposite that is gone. The body and the wall's name.
+fn stretched(x: f64) -> (Document, ModelBody, String) {
+    use solidcraft_sketch::Sketch;
+    use solidcraft_values::Vec2;
+    let mut doc = Document::new("stretched circle");
+    let mut sketch = |plane: &str, sketch: Sketch| {
+        doc.add_feature(crate::FeatureKind::Sketch { plane: crate::PlaneRef::Origin { name: plane.into() }, sketch }, None).unwrap()
+    };
+    let line = |a: Vec2, b: Vec2, id: &str| {
+        let mut sk = Sketch::new();
+        let (a, b) = (sk.add_point(a, None).unwrap(), sk.add_point(b, None).unwrap());
+        sk.add_line_pts(a, b, Some(id)).unwrap();
+        sk
+    };
+    let mut circle = Sketch::new();
+    circle.add_circle(Vec2::new(x, 0.0), 10.0, None, Some("c")).unwrap();
+    let profile = sketch("XY", circle);
+    // In the XZ plane a sketch's y runs down world Z.
+    let path = sketch("XZ", line(Vec2::new(x, 0.0), Vec2::new(x, -40.0), "up"));
+    let rail = sketch("XZ", line(Vec2::new(x + 10.0, 0.0), Vec2::new(x + 5.0, -40.0), "in"));
+    let sweep = json!({"type": "sweep", "sketch": profile, "path_sketch": path, "path": ["up"], "operation": "new_body",
+        "rails": [{"sketch": rail, "curves": ["in"]}], "rail_fit": "stretch"});
+    let id = doc.add_feature(kind(sweep), None).unwrap();
+    let body = only_body(&doc);
+    (doc, body, format!("F{id}:side:c"))
+}
+
+/// `name` picked at `at` on `body` of `doc`, by a design solidcore saved before edges were numbered by exact points.
+fn picked_on_halves(doc: &Document, body: &ModelBody, name: &str, at: Vec3) -> Document {
+    let mut file = selecting(saved(doc, By::EarlyScx), &body.name, name, [at.x, at.y, at.z]);
+    file.as_object_mut().unwrap().remove("kernel");
+    file["named_selections"][0]["items"][0].as_object_mut().unwrap().remove("made_by");
+    open(&file)
+}
+
+/// A point at the end of a wall's seam is on the rim too. The former name of the seam still finds the seam there and
+/// the rim's the rim, in the lookup and as the design opens; a name that says neither is to be picked again.
+#[test]
+fn a_point_where_a_seam_meets_a_rim_is_told_by_the_name() {
+    let (doc, body, wall) = stretched(0.0);
+    let names = crate::naming::edge_names(&body);
+    let start = wall.replace("side:c", "start");
+    let edge = |name: &str| names.iter().position(|n| n == name).unwrap_or_else(|| panic!("{name}: {names:?}"));
+    let (seam, rim) = (edge(&wall), edge(&format!("{start}|{wall}")));
+    let end = Vec3::new(10.0, 0.0, 0.0);
+    for e in [seam, rim] {
+        assert_eq!(crate::name_lookup::pick_on_edge(&body, e, end), Some(true), "{}", names[e]);
+    }
+    let halves = format!("{wall}#1|{wall}#2~1");
+    let half_rim = format!("{start}|{wall}#1");
+    for (name, at, want) in [(&halves, end, seam), (&halves, Vec3::new(7.5, 0.0, 20.0), seam), (&half_rim, end, rim)] {
+        let hit = crate::name_lookup::locate_edge(&body, name, at).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!((hit.edge, hit.on_point), (want, true), "{name}");
+        let opened = picked_on_halves(&doc, &body, name, at);
+        let hit = crate::name_lookup::locate_edge(&body, selected(&opened), at).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!((hit.edge, hit.on_point), (want, true), "{name}: opened as {}", selected(&opened));
+    }
+    // On a ball cut at x = 20, where a piece of its seam ends on the cut's circle: a number nothing has says neither.
+    let doc = design(vec![ball(), side_cut()]);
+    let body = only_body(&doc);
+    let end = Vec3::new(20.0, 0.0, 2100f64.sqrt());
+    let on = (0..body.body.edge_count()).filter(|&e| crate::name_lookup::pick_on_edge(&body, e, end) == Some(true)).count();
+    assert!(on >= 2, "the seam and the circle: {on}");
+    assert!(crate::name_lookup::locate_edge(&body, "F1:side~9", end).is_err());
+    let opened = open(&selecting(saved(&doc, By::Poles), &body.name, "F1:side~9", [end.x, end.y, end.z]));
+    assert_eq!(selected(&opened), "??F1:side~9");
+}
+
+/// The circle moved along X after its seam was picked, so that the saved point is on the far side of the wall, away
+/// from the seam: on no edge half way up, and on the rim at the ground. The pick is neither moved to the seam nor to
+/// the rim.
+#[test]
+fn a_seam_that_moved_away_from_its_saved_point_is_to_be_picked_again() {
+    for (moved, at, on_rim) in [(15.0, Vec3::new(7.5, 0.0, 20.0), false), (20.0, Vec3::new(10.0, 0.0, 0.0), true)] {
+        let (_, before, wall) = stretched(0.0);
+        let halves = format!("{wall}#1|{wall}#2~1");
+        assert!(crate::name_lookup::locate_edge(&before, &halves, at).is_ok(), "on the seam when it was picked");
+        let (doc, body, _) = stretched(moved);
+        let names = crate::naming::edge_names(&body);
+        let on: Vec<&String> =
+            (0..names.len()).filter(|&e| crate::name_lookup::pick_on_edge(&body, e, at) == Some(true)).map(|e| &names[e]).collect();
+        assert_eq!(on.len(), usize::from(on_rim), "{on:?}");
+        assert!(!on.contains(&&wall), "the seam is elsewhere: {on:?}");
+        assert!(crate::name_lookup::locate_edge(&body, &halves, at).is_err(), "moved {moved}");
+        let mut opened = picked_on_halves(&doc, &body, &halves, at);
+        for turn in ["opened", "saved and opened again"] {
+            assert_eq!(selected(&opened), format!("??{halves}"), "{turn}, moved {moved}");
+            opened = open(&serde_json::from_str(&opened.to_json()).unwrap());
+        }
+    }
+}
+
 /// An edge whose other face is gone is found by its point alone. A body the point could not be
 /// taken into may hold it all the same, also where another body does.
 #[test]

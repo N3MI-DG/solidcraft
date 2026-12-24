@@ -3805,6 +3805,88 @@ mod tests {
         assert_eq!(every([(0.0, 1.0), (1.3, 1.0), (2.6, 1.0)]), [true; 6], "three corners, each apart from the next");
     }
 
+    /// The corner of a plate, above y = 2 and right of x = 3, whose two sides have the records `r` and 2 `r` (the bottom the
+    /// finer, or else the side), under a sheet whose rim cuts across the corner at 45 degrees in four edges 0.3 `r` long
+    /// one after the other, all within `r` of both sides and with its inside against both of theirs. Asks these of
+    /// the four, one after the other, along both sides or the looser alone, for the first time or with the whole edges
+    /// known: whether all pass, and the least reach the stretches left without a side are held to.
+    fn across_a_corner(r: f64, asked: std::ops::Range<usize>, bottom_finer: bool, both: bool, primed: bool) -> (bool, f64) {
+        let v = Vec2::new;
+        let plate = flat_sheet(Loop2::polygon(&[v(3.0, 2.0), v(10.0, 2.0), v(10.0, 4.0), v(3.0, 4.0)]), vec![]);
+        let step = 0.3 * r * FRAC_1_SQRT_2;
+        let across = |i: u32| v(3.0 + 0.05 * r + f64::from(i) * step, 2.0 + 0.05 * r + f64::from(4 - i) * step);
+        let mut around = vec![v(1.0, across(0).y), v(1.0, 1.0), v(across(4).x, 1.0)];
+        around.extend((0..=4).rev().map(across));
+        let sheet = flat_sheet(Loop2::polygon(&around), vec![]);
+        let (plain, b) = (plate.scx().unwrap(), sheet.scx().unwrap());
+        let ends = |e: &scx_brep::Edge<'_>| [e.start().point(), e.end().point()];
+        let bottom = plain.edges().find(|e| ends(e).iter().all(|p| p.y < 2.5)).unwrap().id();
+        let side = plain.edges().find(|e| ends(e).iter().all(|p| p.x < 5.0)).unwrap().id();
+        let mut cuts: Vec<_> = b.edges().filter(|e| ends(e).iter().all(|p| p.x > 2.9 && p.y > 1.9)).collect();
+        cuts.sort_by(|e, f| ends(e)[0].x.total_cmp(&ends(f)[0].x));
+        assert_eq!(cuts.len(), 4);
+        let (fine, loose) = if bottom_finer { (bottom, side) } else { (side, bottom) };
+        let mut d = plain.edit();
+        for (e, record) in [(fine, r), (loose, 2.0 * r)] {
+            let acc = Accuracy::new(Length::from_mm(record)).unwrap();
+            d.edge_mut(e).unwrap().accuracy = Some(Arc::new(Recorded { acc, basis: Basis::Measured }));
+        }
+        let a = d.finish(&scx_brep::Document::with_resolution(plain.resolution())).map_err(|e| format!("{e:?}")).unwrap().0;
+        let sides = if both { vec![(loose, 2.0 * r), (fine, r)] } else { vec![(loose, 2.0 * r)] };
+        let (spent, stop) = (Cell::new(0), scx_num::budget::Stop::new());
+        let mut run = Run::new(1 << 22, &spent, &stop, 1e-6);
+        let from = Side { brep: &a, first: true, kinds: Default::default() };
+        let to = Side { brep: b, first: false, kinds: Default::default() };
+        let (face, theirs) = (a.faces().next().unwrap(), b.faces().next().unwrap());
+        let mut rim = BTreeMap::new();
+        add_uses(&mut rim, face, 1);
+        rim.retain(|f, _| sides.iter().any(|(g, _)| f == g));
+        let part = whole_part(&from, face, &rim);
+        let mut cover =
+            Cover { faces: BTreeMap::from([(theirs.id(), 1)]), rim: BTreeMap::new(), against: BTreeSet::new(), off: Vec::new(), ran_out: false };
+        add_uses(&mut cover.rim, theirs, 1);
+        let mut held = true;
+        for e in &cuts[asked] {
+            if primed {
+                for (f, record) in &sides {
+                    assert!(run.near_whole(&to, e.id(), &from, *f, Length::from_mm(*record)).is_ok_and(|near| near), "along it");
+                }
+            }
+            let told = rim_not_through(&mut run, &part, &cover, &to, e.id(), cover.rim[&e.id()]);
+            assert!(!matches!(told, Err(super::Stopped::Differs(_))), "undecided, no difference");
+            held &= told.is_ok();
+        }
+        (held, run.unsided.iter().map(|lot| lot.least.mm()).fold(f64::INFINITY, f64::min))
+    }
+
+    /// Which side is the finer, and whether the whole edges are known: the four ways [`across_a_corner`] is asked.
+    const CORNERS: [(bool, bool); 4] = [(true, false), (true, true), (false, false), (false, true)];
+
+    /// A stretch along two rims without a proven side of either is held to the finer of their records (review 1236M): 0.3 r is
+    /// short enough for the record 2 r alone, and with r there too it passes only in halves, held to r.
+    #[test]
+    fn a_stretch_along_two_rims_is_held_to_the_finer_record() {
+        let r = 0.002;
+        for (bottom_finer, primed) in CORNERS {
+            for i in 0..4 {
+                let (held, least) = across_a_corner(r, i..i + 1, bottom_finer, false, primed);
+                assert!(held && least > 1.9 * r, "the loose side alone: {least}");
+                let (held, least) = across_a_corner(r, i..i + 1, bottom_finer, true, primed);
+                assert!(held && least < 1.1 * r, "both: in halves, held to the finer: {least}");
+            }
+        }
+    }
+
+    /// Four such stretches one after the other, 1.2 r in all, are no longer than the record 2 r of the one side alone, and
+    /// too long together with r there too (review 1236M).
+    #[test]
+    fn stretches_along_two_rims_are_too_long_together_for_the_finer_record() {
+        for (bottom_finer, primed) in CORNERS {
+            assert!(across_a_corner(0.002, 0..4, bottom_finer, false, primed).0, "by the loose side alone");
+            assert!(!across_a_corner(0.002, 0..4, bottom_finer, true, primed).0, "by both");
+        }
+    }
+
     /// Two edges on one circle run one way beside each other all round, wherever each begins and however its parameter
     /// goes, and never the other way; the one circle at the same parameters needs no cone.
     #[test]

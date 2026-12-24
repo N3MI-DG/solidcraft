@@ -9,6 +9,7 @@
 
 use scx_bodyq::{Running, Tooth};
 use scx_num::budget::Budget;
+use solidcraft_math::Vec3Geom as _;
 use solidcraft_values::Vec3;
 
 use crate::body::Body;

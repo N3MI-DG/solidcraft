@@ -196,6 +196,12 @@ fn sorted(what: &str, scale: bool, e: &InsertError) -> Refusal {
         InsertError::StripLift { .. } => {
             Refusal::Refused(format!("the {what} can't be carried on past the end of this edge ({shown}, {})", e.name()))
         }
+        // Chamfers that cover another picked edge whole are cut apart, and what they leave is
+        // intersected (scx PF7628): where that does not finish, the picked edges are the way round it.
+        InsertError::CrossingPasses { .. } if matches!(e.kind(), ErrorKind::Refused | ErrorKind::Unsupported) => Refusal::Refused(format!(
+            "the {what} covers another picked edge whole, and the two could not be joined there: pick fewer edges or use a smaller {word} ({shown}, {})",
+            e.name()
+        )),
         InsertError::CornerPick { why, .. } => {
             Refusal::Refused(format!("the {what}'s corner style cannot be used: {} ({})", without_row_codes(&why.to_string()), why.code()))
         }
