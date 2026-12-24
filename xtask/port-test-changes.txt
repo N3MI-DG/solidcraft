@@ -19,6 +19,7 @@ crates/doc/src/display_quality.rs::each_level_has_its_own_plan_and_the_reference
 crates/doc/src/drawing/centre_circle_tests.rs::the_kernel_off_line_key_and_circle_match_the_old_formulas PF5388 scx reads a point on the line as exactly 0, the old formula as its own rounding (-3.6e-15)
 crates/doc/src/end_plate_mating_tests.rs::a_real_miss_of_the_mating_wall_is_no_wall unknown main's test also held the body in a loopback kernel made from its solidcore record
 crates/doc/src/eval.rs::a_blend_without_tangent_propagation_says_which_smooth_continuations_it_left_sharp unknown how many pieces the rim is stored in follows where the sphere's seam crosses it
+crates/doc/src/eval.rs::a_propagated_chain_past_a_smaller_round_builds_its_tight_corner D138+PF7558 the corner is a rolled ball's, 7909.053555 by the test's own integral, where main's patch leaves 7909.022098
 crates/doc/src/eval.rs::a_refusal_names_only_the_results_own_inputs_that_failed_the_check D11 the lifted-edge block failed solidcore's check (its edge 2 µm off its face, the file stating 1e-6 mm), and...
 crates/doc/src/eval.rs::a_two_distance_chamfer_whose_line_meets_the_boss_before_its_foot_builds D39+D99+PF4599+PF5783 it failed inside the blend (status 1001) before the port to scx and was then refused naming the scale of...
 crates/doc/src/eval_cost_tests.rs::a_failing_import_is_refused_once_with_certify_geometry_off D16 it was retried certified (2 reads)
@@ -27,6 +28,7 @@ crates/doc/src/eval_cost_tests.rs::a_round_too_large_is_refused_once_with_certif
 crates/doc/src/eval_cost_tests.rs::bodies_keeping_their_plans_or_meshes_give_the_old_meshes D42 this shared the reference mesh at Normal
 crates/doc/src/eval_cost_tests.rs::eval_cut_join_and_certified_retry_stay_identical_without_quadratic_body_scans D39+PF4599 the certified-retry part's refused feature was the sphere-trimmed block's four top edges rounded 5...
 crates/doc/src/eval_cost_tests.rs::feature_error_codes_do_not_describe_recovered_kernel_failures D39 the refused kernel call was a 30 x 2 x 10 wall's two top edges rounded 1.5, past half its 2 mm top
+crates/doc/src/eval_cost_tests.rs::names_of_a_stretched_circles_half_walls_find_the_whole_wall unknown our own test, first run in round 42: a name's faces stand in sorted order, the wall before the cap
 crates/doc/src/eval_cost_tests.rs::normal_evaluates_no_plan_once_the_reference_mesh_is_made D42 this read "the other levels, and Normal asked first, evaluate their plan once"
 crates/doc/src/eval_cost_tests.rs::ok_refuses_its_previews_round_with_the_words_building_it_gives D11 on solidcore the block failed the check (its edge lies 2 µm off its face, the file states 1e-6 mm), so the...
 crates/doc/src/eval_cost_tests.rs::ok_takes_its_previews_round_and_only_checks_it unknown on solidcore a kept check took the recorded step's operands, so a second copy found the build spent...
@@ -146,6 +148,7 @@ crates/engine/src/tests/fillet_cone_run_out_saved.rs::a_round_run_out_onto_cone_
 crates/engine/src/tests/fillet_inside_out_saved.rs::a_fillet_0_69_0_turned_inside_out_is_refused_when_its_design_is_opened unknown scx's reason is the true one (ruling 2026-12-23): the body is turned inside out
 crates/engine/src/tests/nudge_slivers.rs::rounds_that_overlap_are_still_refused D39 the rounds were the slab's two long top edges at 2, over half its 3.5 mm thickness, which rule B now...
 crates/engine/src/tests/rim_blend_past_the_side_saved.rs::a_chamfer_past_the_side_refused_by_0_69_0_builds_on_open D99+PF7241 the foot in the ball stood 2 in a straight line, not 2 round it
+crates/engine/src/tests/rim_blend_past_the_side_saved.rs::a_refused_rim_blend_builds_on_open D148+PF6853 the blend's warning that it cut through the side's edge, with its two places; main says nothing
 crates/engine/src/tests/robustness.rs::rounds_wider_than_half_the_wall_meet_in_a_mitre_and_never_open_the_surface D39 radius 1 was refused, as the pin refuses it
 crates/engine/src/tests/transform_face_through_saved.rs::a_block_0_69_0_lost_to_its_hollow_is_back_when_the_step_runs_again unknown main looks for solidcore's words of the refusal; scx refuses the same step in its own, and the test now names the step
 crates/engine/src/thread_tests.rs::a_modelled_thread_keeps_each_flank_as_one_face D58 the saved pick is a point of the exact flank (the face's spot projected onto it, as a named face's point...
@@ -240,6 +243,7 @@ crates/kernel/src/corner_g2_tests.rs::a_mixed_convexity_corner_is_refused PF5803
 crates/kernel/src/corner_g2_tests.rs::a_setback_too_short_for_the_fill_does_not_claim_to_build_the_g2_corner PF2026 the port's version expected scx's "1.017 times them builds it" and a G2 corner built at 3.57
 crates/kernel/src/corner_g2_tests.rs::a_shell_under_a_g2_corner_is_sized_by_the_patch_on_its_face PF5742 the 2 wall's refusal offered a thinner wall that the hint had tried and built
 crates/kernel/src/delete_face.rs::delete_fillet_chamfer_hole_and_boss_faces D98 the refusal named the deleted face by its index from 0
+crates/kernel/src/delete_face.rs::deleting_a_round_between_curved_supports_restores_the_sharp_rim D144+PF7072+PF7158 the round is one face where main has two
 crates/kernel/src/display_plan_tests.rs::a_face_a_display_plan_leaves_out_is_kept_with_the_body D30+D42+D98 this read "the whole proved display replaces the holed sampled one"
 crates/kernel/src/display_plan_tests.rs::a_plan_with_a_face_left_out_is_noted_as_a_hole D98 the notes read "face 2", "edge 3" for face index 2 and edge index 3
 crates/kernel/src/display_plan_tests.rs::the_sampled_display_draws_the_body_as_the_proved_one_does D20+PF4407 this read "analytic faces are proved", deferred_faces() == 0
@@ -260,6 +264,7 @@ crates/kernel/src/modify_history_tests.rs::a_closed_shell_of_crossing_bosses_say
 crates/kernel/src/modify_history_tests.rs::a_fold_names_its_room_as_the_largest_wall_and_tries_no_thinner_wall PF5384+PF5742 this test (PF5384) expected no largest wall for a fold and the hint to try thinner walls under its limit
 crates/kernel/src/modify_history_tests.rs::a_shell_of_an_l_past_half_its_legs_width_names_the_room PF6299 scx certifies the room it refused as NoSolid before
 crates/kernel/src/modify_history_tests.rs::draft_cylinder_closing_below_top_is_refused_with_reason D86 the refusal carries its face, so its kind is read under it
+crates/kernel/src/native/saved_before_scx_tests.rs::a_body_that_opens_with_another_edge_keeps_its_shape_without_its_history unknown our own test: a marked point's edge of no length is no longer counted, so a real edge more, of two sheets sewn anew, stands for it
 crates/kernel/src/nets.rs::edit_refusals_and_edge_kinds_have_their_own_codes D98 a refusal named face index 4 as "face 4"
 crates/kernel/src/record_tests.rs::clockwise_loops_and_a_circle_of_arcs_keep_their_numbers unknown back to the pin's expectation
 crates/kernel/src/repair.rs::partial_repair_populates_remaining_check_failures_on_report D11 main's part was a STEP block with two gaps, which scx proves as it reads it; an open box with a cusp in an edge here

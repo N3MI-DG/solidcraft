@@ -1185,7 +1185,7 @@ Each entry says:
 - **Now:** the larger rounds run on to where they meet, and the ball of the corner's own radius rolls along that line. A 40 x 20 x 20 block with its uprights rounded 2 and its top loop 5 has 15341.5573 mm3; main has 15341.1798.
 - **Saved designs** with such a corner build slightly differently now. As with any body that differs, the saved one is kept and the message says so.
 - **Decided:** scx, 2026-12-23 (PF7558).
-- **Tests:** scx's own. Doc `a_propagated_chain_past_a_smaller_round_builds_its_tight_corner` still states main's volume, 7909.022098; by a separate integral the ball gives 7909.053555. It is changed once the run confirms it.
+- **Tests:** scx's own. Doc `a_propagated_chain_past_a_smaller_round_builds_its_tight_corner` (Test change): main's volume there is 7909.022098. The test works out the rolled ball's, 7909.053555, by an integral of its own that reads no kernel result, and the body has it within the test's 1e-6.
 - **Status:** needs scx bc3081b288.
 
 ### 139. Faces offset as a surface stay joined only along edges they shared (scx PF7474)
@@ -1236,7 +1236,7 @@ Each entry says:
 - **In main:** a round or chamfer round a hole or a boss is split where the wall beside it closes on itself, though nothing is there to see.
 - **Now:** it is one face. The shape and the volume stay the same; the body has fewer faces, and faces can have other names than in a design saved by main. Whether every pick saved on one of the pieces finds the whole face has not been tried yet.
 - **Decided:** scx, 2026-12-23 (PF7072, PF7158), from two reports by Brett.
-- **Tests:** scx's own; none here yet.
+- **Tests:** scx's own. Kernel `deleting_a_round_between_curved_supports_restores_the_sharp_rim` (Test change: one round face where main has two; that deleting it gives the sharp rim and the volume back is checked as before).
 - **Status:** needs scx bc3081b288.
 
 ### 145. A corner of two equal rounds and a larger one beside spline faces is exact or refused (scx PF7379)
@@ -1263,7 +1263,7 @@ Each entry says:
 - **Not known:** where scx ran out of work while looking, the feature says that, never that nothing was cut.
 - **Limits:** the places are in the body's own coordinates and in millimetres, as for the setback notices.
 - **Decided:** scx D109; the port coordinator, 2026-12-24.
-- **Tests:** kernel blend `a_blend_that_cuts_through_an_edge_nobody_picked_names_both_places`, `a_blend_not_read_for_cut_edges_says_so`.
+- **Tests:** kernel blend `a_blend_that_cuts_through_an_edge_nobody_picked_names_both_places`, `a_blend_not_read_for_cut_edges_says_so`; engine `rim_blend_past_the_side_saved`, both tests (Test change: main says nothing there; the two places are worked out from the blend's reach on the top face, and the edge is checked to be gone between them and there on both sides).
 - **Status:** needs scx 3d3daf602f.
 
 ### 149. A shell says when a face asked open stays closed (scx PF7356)

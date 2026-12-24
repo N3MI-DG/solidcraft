@@ -23,7 +23,13 @@ fn disc_within(rho: f64, gap: f64) -> f64 {
 /// build makes it (the blend family's pending result version,
 /// `blend-split-rim-past-a-flat-faces-edge.txt`): opened and rebuilt, `Rim` has no error and the
 /// plate has lost `taken`.
-fn a_refused_rim_blend_builds_on_open(fixture: &str, taken: f64) {
+///
+/// Test change: `Rim` says one thing, that the `blend` cut through an edge nobody picked, and where
+/// (decision 148, scx PF6853); main says nothing. The edge is the plate's top one along the side,
+/// `y = 15`, `z = 10`, `x` from -20 to 20. The blend reaches `reach` from the pocket's axis on the
+/// top face, and the side stands 6 from it, so the edge is gone for `x` within
+/// `sqrt(reach² - 36)` of the middle and is there on both sides of that.
+fn a_refused_rim_blend_builds_on_open(fixture: &str, blend: &str, reach: f64, taken: f64) {
     let plate = 12000.0 - 2.0 / 3.0 * PI * 125.0;
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures").join(fixture);
     let mut opened = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
@@ -32,7 +38,22 @@ fn a_refused_rim_blend_builds_on_open(fixture: &str, taken: f64) {
     let rim = opened.model.results.iter().find(|r| r.name == "Rim").expect("the blend");
     let (error, warning) = (rim.error.clone(), rim.warning.clone());
     let now = volume(&mut opened);
-    assert!(error.is_none() && warning.is_none(), "{fixture}: {error:?} {warning:?}, said {said}");
+    let x = (reach * reach - 36.0).sqrt();
+    let cut = format!(
+        "the {blend} cut through an edge that was not picked: the edge now stops at ({x:.3}, 15.000, 10.000) and starts again at (-{x:.3}, 15.000, 10.000)"
+    );
+    assert_eq!((error, warning), (None, Some(cut)), "{fixture}, said {said}");
+    let part = opened.model.state().bodies[0].body.clone();
+    let edges: Vec<usize> = (0..part.edge_count()).collect();
+    let off = |x: f64| {
+        let at = solidcraft_kernel::api::Vec3::new(x, 15.0, 10.0);
+        solidcraft_kernel::point_closest(at, &part, solidcraft_kernel::Members::Edges(&edges)).unwrap().unwrap().distance
+    };
+    for x in [-19.0, -12.0, -x - 0.01, x + 0.01, 12.0, 19.0] {
+        assert!(off(x) < 1e-6, "{fixture}: the edge is there at x = {x}: {}", off(x));
+    }
+    // In the middle the blend is 0.13 (the round) or 0.81 (the chamfer) under the top face.
+    assert!(off(0.0) > 0.1, "{fixture}: the edge is gone in the middle: {}", off(0.0));
     assert!((now - (plate - taken)).abs() < 1e-4, "{fixture}: {now} vs {}", plate - taken);
     assert_eq!(opened.model.state().bodies.len(), 1, "{fixture}: one body");
 }
@@ -49,7 +70,7 @@ fn a_chamfer_past_the_side_refused_by_0_69_0_builds_on_open() {
     let turn = size / r;
     let (deep, foot) = (r * turn.det_sin(), r * turn.det_cos());
     let taken = integral(deep, |z| disc_within(r + size - (r + size - foot) * z / deep, gap) - PI * (r * r - z * z));
-    a_refused_rim_blend_builds_on_open("rim-chamfer-past-the-side-refused-0.69.0.sc", taken);
+    a_refused_rim_blend_builds_on_open("rim-chamfer-past-the-side-refused-0.69.0.sc", "chamfer", r + size, taken);
 }
 
 /// The round's ring runs from its contact on the top face to where it touches the ball, cut off
@@ -62,5 +83,5 @@ fn a_round_past_the_side_refused_by_0_69_0_builds_on_open() {
         let z = size * (1.0 - a.det_cos());
         (disc_within(contact - size * a.det_sin(), gap) - PI * (r * r - z * z)) * size * a.det_sin()
     });
-    a_refused_rim_blend_builds_on_open("rim-round-past-the-side-refused-0.69.0.sc", taken);
+    a_refused_rim_blend_builds_on_open("rim-round-past-the-side-refused-0.69.0.sc", "fillet", contact, taken);
 }

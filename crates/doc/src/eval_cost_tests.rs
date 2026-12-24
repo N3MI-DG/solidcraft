@@ -13253,6 +13253,9 @@ fn planar_loft_rail_in_moved_component_recomputes_and_matches_fresh() {
 /// is one closed wall now (decision 128): a saved name of either half finds the wall, one of a half
 /// rim the whole rim, the edge at the circle's start the wall's seam; the edge opposite is gone and
 /// finds nothing.
+///
+/// Test change: a name's faces stand in sorted order, the wall before the cap (`F1:side:c|F1:start`).
+/// The test, never run before, had them the other way round.
 #[test]
 fn names_of_a_stretched_circles_half_walls_find_the_whole_wall() {
     let mut doc = Document::new("stretched circle");
@@ -13298,11 +13301,11 @@ fn names_of_a_stretched_circles_half_walls_find_the_whole_wall() {
         let hit = crate::name_lookup::locate_face(&st, &format!("{wall}#{half}"), p).unwrap_or_else(|| panic!("half {half} at {y}"));
         assert_eq!(crate::naming::face_names(b)[hit.face], wall);
         assert!(hit.on_point);
-        let rim = format!("F{sweep}:start|{wall}#{half}");
+        let rim = format!("{wall}#{half}|F{sweep}:start");
         let on_rim = Vec3::new(0.0, y, 0.0);
         let edge = crate::name_lookup::locate_edge(b, &rim, on_rim).unwrap_or_else(|e| panic!("{rim}: {e}"));
         assert!(edge.on_point);
-        assert_eq!(crate::naming::edge_names(b)[edge.edge], format!("F{sweep}:start|{wall}"));
+        assert_eq!(crate::naming::edge_names(b)[edge.edge], format!("{wall}|F{sweep}:start"));
     }
     for tie in ["~1", "~2"] {
         let between = format!("{wall}#1|{wall}#2{tie}");
