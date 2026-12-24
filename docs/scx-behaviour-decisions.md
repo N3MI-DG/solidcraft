@@ -1251,8 +1251,9 @@ Each entry says:
 - **Now, as in main (#31971, #34464):** Tangent goes on straight along the surface's tangent (scx's `Continuation::Ruled`). Where the surface bends across a trimmed edge, the flat strip is built from the edge (the law extension at 0 degrees). Where such strips can't be built, the extension follows the surface and says that it bends.
 - **Refused:** an extension by a distance that would run back through the face it extends. One that is cut back to a plane, a face or a body is not asked this, since what runs back may be cut off. Where scx can't settle it, the extension is built and the feature says to look it over.
 - **Every design, no old mode:** a design saved with the curled extension is shown as saved. The rebuild runs off flat, so the saved body is kept and named, and Undo shows the new one. This is main's rule, and main's tests expect it.
+- **Not used:** scx's `Continuation::Tangent`, the curled continuation it keeps for old designs. The product has no legacy modes, main has no such mode either, and the shape as saved isn't lost: it stays until Undo.
 - **A sheet of several faces that doesn't grow evenly past an edge (PF7487):** the distance is met at the middle of the edge, and the feature says so in plain words. scx refuses to meet it all along (`UnevenInSheet`).
-- **Decided:** main's behaviour, 2026-12-24.
+- **Decided:** main's behaviour; the port coordinator, 2026-12-24.
 - **Tests:** engine `a_tangent_extension_saved_curled_by_0_67_1_rebuilds_flat_when_opened`, `a_hooked_extension_saved_by_0_68_0_is_refused_when_opened`, `a_tangent_extension_saved_by_0_58_rebuilds_flat_once`.
 - **Status:** needs scx 3d3daf602f.
 
@@ -1271,3 +1272,12 @@ Each entry says:
 - **Decided:** by the port, 2026-12-24, on the rule that no pick is dropped without a word (decision 29).
 - **Tests:** kernel `a_shell_whose_opening_is_walled_off_says_so`.
 - **Status:** needs scx 3d3daf602f.
+
+### 150. The wall under a dome cut off flat runs on to the outside of the body (scx PF7214, D126)
+- **Before, and in main:** a cylinder under a ball-shaped dome, the dome cut off by a flat, shelled with the dome and the flat both open: for a low cut the wall stopped at the circle where the dome begins, for a high one it ran on. With radius 5, height 10 and a wall of 1, cut at 12, that was 106 pi.
+- **Now:** the wall's inside always runs on until it meets the outside of the body, the flat or the dome, as it does under a whole dome. The same body is 121.333 pi. With u = min(cut, 13) - 10 the volume is pi (106 + 9 u - u^3 / 3).
+- **Designs saved by main:** such a body gets more material when it is rebuilt. The saved body is kept and named, and Undo shows the new one. A later feature that picked the rim where the dome begins won't find it, since that rim is gone.
+- **Refused in plain words:** a dome that scx can't carry on over the flat. A ball whose poles are off the cylinder's axis isn't built yet (PF7666).
+- **Decided:** Brett, 2026-12-23.
+- **Tests:** kernel `a_shell_open_at_a_cut_dome_runs_its_wall_on_to_the_outside`.
+- **Status:** needs scx 5e8ef76525.

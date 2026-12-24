@@ -113,6 +113,12 @@ fn refused_on(b: Option<&Body>, op: &str, wall: Option<f64>, e: OffsetError) -> 
             .at(crate::failure::location::Site::at(at))
         }
         OffsetError::Stopped => KernelError::Failed(format!("{op}: cancelled")),
+        // scx PF7214: an open dome cut off by an open flat is taken as whole, and could not be made so.
+        OffsetError::Local(scx_local::LocalError::Defect(scx_local::LocalDefect::Cap { face, .. })) => KernelError::Failed(format!(
+            "{op}: {}, a dome cut off flat, could not be carried on over the flat to find where the wall ends: \
+             opening only one of the two may build",
+            face_named(b, face)
+        )),
         // What the moved faces do there, where scx says it (PF7212).
         OffsetError::Unsupported(OffsetUnsupported::TopologyChanges { cause: Some(cause), .. }) => {
             KernelError::Failed(format!("not supported yet: {op}: {}", topology_words(b, cause)))

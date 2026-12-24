@@ -287,7 +287,8 @@ fn cut_edge(what: &str, kind: scx_brep::op::WarningKind) -> String {
         );
     };
     let [stops, starts] = at.map(|p| {
-        let [x, y, z] = p.map(|v| v.mm());
+        // A coordinate that shows as zero is shown without a sign.
+        let [x, y, z] = p.map(|v| if v.mm().abs() < 5e-4 { 0.0 } else { v.mm() });
         crate::validation::warned_at(format!("({x:.3}, {y:.3}, {z:.3})"), crate::failure::location::Site::at([x, y, z]))
     });
     format!("the {what} cut through an edge that was not picked: the edge now stops at {stops} and starts again at {starts}")

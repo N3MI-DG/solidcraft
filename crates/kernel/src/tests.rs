@@ -1504,7 +1504,7 @@ fn a_shell_whose_walls_meet_keeps_the_place_of_the_face_it_names() {
 #[test]
 fn a_shell_whose_opening_is_walled_off_says_so() {
     use std::f64::consts::PI;
-    let above = box_solid(Vec3::new(-6.0, -6.0, 4.5), Vec3::new(12.0, 12.0, 3.0)).unwrap();
+    let above = box_solid(Vec3::new(-6.0, -6.0, 4.5), Vec3::new(6.0, 6.0, 7.5)).unwrap();
     let b = boolean(&sphere(Vec3::ZERO, 5.0).unwrap(), &above, BoolOp::Cut).unwrap().unwrap();
     let (_, flat) = b.nearest_face(Vec3::new(0.0, 0.0, 4.5)).unwrap();
     let _ = (take_feature_notices(), take_feature_notes());
@@ -6053,4 +6053,31 @@ fn issue_35263_parallel_cylinders_overlapping_by_2e_5() {
         }
     }
     assert!(failed.is_empty(), "#35263 failures ({}):\n{}", failed.len(), failed.join("\n"));
+}
+
+/// Decision 150 (scx PF7214, Brett's D126): a cylinder r 5, 10 high, under a half ball cut off
+/// flat at `cut`, shelled by 1 and open at the ball and the flat. The wall's inside, the cylinder
+/// r 4, runs on up to the outside of the body: the flat, or, from z = 13 up, the ball, which it
+/// meets at 10 + sqrt(5² - 4²). So over the base 25 pi and the wall 9 pi 9 stands the ring
+/// between r 4 and the ball up to u = min(cut, 13) - 10: the integral of pi (25 - z² - 16) is
+/// pi (9 u - u³/3). Below 13 a ring of the flat and a ring of the ball are left, 6 faces with
+/// the base, the floor and the wall's two sides; above it only the ring of the ball, 5.
+#[test]
+fn a_shell_open_at_a_cut_dome_runs_its_wall_on_to_the_outside() {
+    use std::f64::consts::PI;
+    let rod = crate::cylinder(Vec3::ZERO, Vec3::Z, 5.0, 10.0).unwrap();
+    let whole = boolean(&rod, &sphere(Vec3::new(0.0, 0.0, 10.0), 5.0).unwrap(), BoolOp::Union).unwrap().unwrap();
+    for (cut, faces) in [(11.0, 6), (12.0, 6), (14.0, 5)] {
+        let above = box_solid(Vec3::new(-6.0, -6.0, cut), Vec3::new(6.0, 6.0, 16.0)).unwrap();
+        let b = boolean(&whole, &above, BoolOp::Cut).unwrap().unwrap();
+        let on_ball = Vec3::new(24f64.sqrt(), 0.0, 11.0);
+        let on_ball = if cut > 11.0 { on_ball } else { Vec3::new(24.75f64.sqrt(), 0.0, 10.5) };
+        let s = shell(&b, &[on_ball, Vec3::new(0.0, 0.0, cut)], 1.0).unwrap_or_else(|e| panic!("cut {cut}: {e}"));
+        let u = f64::min(cut, 13.0) - 10.0;
+        let want = PI * (106.0 + 9.0 * u - u * u * u / 3.0);
+        let got = measure(&s).unwrap().volume;
+        assert!(rel(got, want) < 1e-9, "cut {cut}: {got} vs {want}");
+        assert_eq!(s.face_count(), faces, "cut {cut}");
+        assert!(s.validity().is_empty(), "cut {cut}: {:?}", s.validity());
+    }
 }
