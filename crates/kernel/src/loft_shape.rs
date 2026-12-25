@@ -779,7 +779,8 @@ mod tests {
 
     /// Every loft names the rule its end angles are held by: scx's own `Loft::new`, `Loft::default`
     /// and `loft_sheet` hold them along the end without asking, so a call of one of them outside
-    /// [`loft_by`] and [`sheet_by`] would change saved lofts in silence.
+    /// [`loft_by`] and [`sheet_by`] would change saved lofts in silence. This reads the source as
+    /// text: a call through a renamed import (`use ... as ...`) would get past it.
     #[test]
     fn every_loft_names_its_angle_rule() {
         const SILENT: [&str; 4] = ["Loft::new(", "Loft::default(", "loft::Loft {", "loft::loft_sheet("];

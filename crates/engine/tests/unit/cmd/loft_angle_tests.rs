@@ -200,6 +200,101 @@ fn a_loft_saved_without_the_mark_keeps_its_shape_until_it_is_given_the_mark() {
     }
 }
 
+/// A redefine that asks for the mark, as the window's check box does, gives an old loft its angle at
+/// every point of the end, and Undo brings back the shape it had. One that says `false` keeps the old
+/// rule, and one that names no rule keeps what the loft has.
+#[test]
+fn a_redefine_can_ask_for_the_mark_and_undo_takes_it_back() {
+    let mut s = saved_before(&lofts());
+    for (body, command) in [("Solid", "solid.loft"), ("Sheet", "surface.loft")] {
+        let loft = format!("{body} loft");
+        let was = off_of(&s, body, ASKED);
+        let redefine = |s: &mut Session, mark: Value| {
+            let mut p = params(command, body, ASKED);
+            if !mark.is_null() {
+                p["angle_along_end"] = mark;
+            }
+            run(s, "timeline.redefine", json!({"feature": loft, "command": command, "params": p}));
+        };
+        for mark in [json!(null), json!(false)] {
+            redefine(&mut s, mark);
+            assert!(!marked(&s, &loft), "{body}");
+            same(&off_of(&s, body, ASKED), &was, body);
+        }
+        redefine(&mut s, json!(true));
+        assert!(marked(&s, &loft) && most(&off_of(&s, body, ASKED)) < close(), "{body}");
+        run(&mut s, "edit.undo", json!({}));
+        assert!(!marked(&s, &loft), "{body}");
+        same(&off_of(&s, body, ASKED), &was, "undone, it is as it was");
+        run(&mut s, "edit.redo", json!({}));
+        redefine(&mut s, json!(null));
+        assert!(marked(&s, &loft) && most(&off_of(&s, body, ASKED)) < close(), "{body} keeps the mark");
+    }
+}
+
+/// An old loft without an end angle has no angled shape to keep: the edit that first gives it one,
+/// a redefine or `timeline.edit`, holds it at every point of the end. Until then an edit leaves the
+/// loft unmarked, one that sets only a strength too.
+#[test]
+fn an_old_loft_without_an_angle_holds_the_first_one_it_is_given() {
+    let mut s = lofts();
+    for (command, body) in [("solid.loft", "Bare"), ("surface.loft", "Bare sheet")] {
+        run(&mut s, command, params(command, body, 0.0));
+    }
+    let mut s = saved_before(&s);
+    for (command, body) in [("solid.loft", "Bare"), ("surface.loft", "Bare sheet")] {
+        let loft = format!("{body} loft");
+        let mut strong = params(command, body, 0.0);
+        strong["leave"] = json!([{"strength": 1.5}, null]);
+        for mut p in [strong, params(command, body, 0.0)] {
+            if p.get("leave").is_none() {
+                p["leave"] = json!([null, null]);
+            }
+            run(&mut s, "timeline.redefine", json!({"feature": loft, "command": command, "params": p}));
+            assert!(!marked(&s, &loft), "{body}: no angle yet");
+        }
+        let first = [
+            ("timeline.redefine", json!({"feature": loft, "command": command, "params": params(command, body, ASKED)})),
+            ("timeline.edit", json!({"feature": loft, "set": {"leave": [{"angle": ASKED, "strength": 1.0}, null]}})),
+        ];
+        for (edit, p) in first {
+            run(&mut s, edit, p);
+            let off = off_of(&s, body, ASKED);
+            assert!(marked(&s, &loft) && most(&off) < close(), "{body} by {edit}: {off:?}");
+            run(&mut s, "edit.undo", json!({}));
+            assert!(!marked(&s, &loft), "{body}: undone");
+            same(&off_of(&s, body, 0.0), &vec![0.0; places().len()], "undone, it has no angle");
+        }
+    }
+}
+
+/// An old loft's saved 0 can be read as "no angle" because an end angle is a number and nothing
+/// else: an expression or a variable (here one now at 0) is refused by every way in, so none can
+/// stand for an angle in another state of the design. If this fails because an expression is taken,
+/// `hold_first_loft_angle` must keep the old rule for one.
+#[test]
+fn an_end_angle_is_never_an_expression() {
+    let mut s = saved_before(&lofts());
+    run(&mut s, "parameters.add", json!({"name": "lean", "expression": "0 deg"}));
+    for (command, body) in [("solid.loft", "Solid"), ("surface.loft", "Sheet")] {
+        let loft = format!("{body} loft");
+        let before = s.doc.find_feature(&loft).unwrap().kind.clone();
+        for angle in [json!("lean"), json!("0 deg")] {
+            let leave = json!([{"angle": angle, "strength": 1.0}, null]);
+            let mut p = params(command, body, 0.0);
+            p["leave"] = leave.clone();
+            for (cmd, p) in [
+                (command, p.clone()),
+                ("timeline.redefine", json!({"feature": loft, "command": command, "params": p})),
+                ("timeline.edit", json!({"feature": loft, "set": {"leave": leave}})),
+            ] {
+                assert!(s.execute(cmd, &p).is_err(), "{cmd} takes {angle}");
+            }
+        }
+        assert_eq!(s.doc.find_feature(&loft).unwrap().kind, before);
+    }
+}
+
 /// A component pasted as a new one has lofts of its own, each held as the one it was copied from.
 #[test]
 fn a_copied_loft_is_held_as_its_source() {

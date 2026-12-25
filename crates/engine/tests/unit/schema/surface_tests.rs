@@ -542,9 +542,12 @@ fn loft_of(section: Value) -> Value {
 /// replies as a feature command does.
 #[test]
 fn surface_loft_contract_and_reply() {
+    // Test change: `angle_along_end` is a parameter of its own now (behaviour decision 159), so the
+    // schema lists it; every key it listed before is still there.
     assert_keys(
         input_schema_for::<SurfaceLoftParams>(),
         &[
+            "angle_along_end",
             "body_name",
             "body_names",
             "centerline",
@@ -680,10 +683,13 @@ fn solid_loft(extra: Value) -> Value {
 
 #[test]
 fn solid_loft_contract_describes_sections_guides_and_operations() {
+    // Test change: `angle_along_end` is a parameter of its own now (behaviour decision 159), so the
+    // schema lists it; every key it listed before is still there.
     assert_keys(
         input_schema_for::<SolidLoftParams>(),
         &[
             "all_bodies_touched",
+            "angle_along_end",
             "body",
             "body_name",
             "body_names",

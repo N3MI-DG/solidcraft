@@ -2270,7 +2270,8 @@ pub enum FeatureKind {
         /// The angle of an end (`leave`) is held at every point of it (scx PF8131), as every loft
         /// made since holds it. Off in a loft saved before: it is held at the section's control
         /// points only, as it was then, so its shape stays as it was
-        /// (`format/pending/loft-angle-along-end.rs`), whatever an edit changes.
+        /// (`format/pending/loft-angle-along-end.rs`), until an edit asks for this or gives a
+        /// loft without an angle its first one.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         angle_along_end: bool,
     },
@@ -4290,7 +4291,8 @@ pub enum FeatureKind {
         /// The angle of an end (`leave`) is held at every point of it (scx PF8131), as every loft
         /// made since holds it. Off in a loft saved before: it is held at the section's control
         /// points only, as it was then, so its shape stays as it was
-        /// (`format/pending/loft-angle-along-end.rs`), whatever an edit changes.
+        /// (`format/pending/loft-angle-along-end.rs`), until an edit asks for this or gives a
+        /// loft without an angle its first one.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         angle_along_end: bool,
     },
@@ -5823,6 +5825,11 @@ impl LoftEndLeave {
     /// angle 0 and strength 1 is no leave.
     pub fn any_set(leave: &[Option<LoftEndLeave>; 2]) -> bool {
         leave.iter().flatten().any(|l| !l.is_default())
+    }
+
+    /// Whether either of a loft's ends asks an angle, whatever their strengths.
+    pub fn any_angle(leave: &[Option<LoftEndLeave>; 2]) -> bool {
+        leave.iter().flatten().any(|l| l.angle != 0.0)
     }
 }
 

@@ -1090,6 +1090,12 @@ pub struct SurfaceLoftParams {
     #[serde(default, deserialize_with = "loft_leave", skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "loft_leave_schema")]
     pub leave: Option<Value>,
+    /// An end's angle is held at every point of the end, where the end is of lines and arcs.
+    /// Default: true. False holds it at the section's control points only, as lofts saved before
+    /// it build. `timeline.redefine` without it keeps what the loft has, and holds the first angle
+    /// given to a loft that had none along the end.
+    #[serde(default)]
+    pub angle_along_end: Option<bool>,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: FeatureCommon,
 }
@@ -1275,6 +1281,12 @@ pub struct SolidLoftParams {
     #[serde(default, deserialize_with = "loft_leave", skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "loft_leave_schema")]
     pub leave: Option<Value>,
+    /// An end's angle is held at every point of the end, where the end is of lines and arcs.
+    /// Default: true. False holds it at the section's control points only, as lofts saved before
+    /// it build. `timeline.redefine` without it keeps what the loft has, and holds the first angle
+    /// given to a loft that had none along the end.
+    #[serde(default)]
+    pub angle_along_end: Option<bool>,
     /// How the loft meets the straight extrusion of each end section. The default g0 meets it,
     /// g1 matches the tangent plane, g2 also the curvature and g3 also its rate of change.
     /// Use g0 with rails, an apex, a centerline, connectors or a change to an end's angle or strength.

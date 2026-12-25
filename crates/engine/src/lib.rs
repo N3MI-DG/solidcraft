@@ -8406,7 +8406,8 @@ impl Session {
     }
 
     /// [`Session::loft_handles_at`] of the existing loft `edited` as `params` would redefine it: a
-    /// loft an older version made keeps how its sections are spaced.
+    /// loft an older version made keeps how its sections are spaced and its angles held, as the edit
+    /// would.
     pub fn loft_handles_editing(
         &self,
         edited: Option<&str>,

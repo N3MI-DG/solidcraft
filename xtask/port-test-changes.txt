@@ -186,6 +186,8 @@ crates/engine/tests/unit/schema/motion_analysis_tests.rs::motion_analysis_replie
 crates/engine/tests/unit/schema/save_tests.rs::cache_level_sets_how_hard_one_save_compresses_the_saved_model D10 a save here stamps the design with scx's route (owner ruling 2026-12-09
 crates/engine/tests/unit/schema/surface_midsurface_tests.rs::both_halves_of_a_tees_floor_face_as_the_first_pair_stored D126+PF7242 the two halves of a tee's floor face one way, as the first pair says
 crates/engine/tests/unit/schema/surface_midsurface_tests.rs::the_acceptance_stiffened_panel_pairs_its_drafted_walls_and_reports_its_lofts unknown the web bay under the lofted fairing is no longer a third, unchecked, decision
+crates/engine/tests/unit/schema/surface_tests.rs::solid_loft_contract_describes_sections_guides_and_operations D159 the schema lists the new `angle_along_end` parameter
+crates/engine/tests/unit/schema/surface_tests.rs::surface_loft_contract_and_reply D159 the schema lists the new `angle_along_end` parameter
 crates/engine/tests/unit/split_face_tests.rs::a_canopy_split_by_a_closed_3d_spline_computes_each_polar_box_once unknown the test counted solidcore's polar boxes (a cache with no scx analogue, dropped) and pinned the pieces'...
 crates/engine/tests/unit/split_face_tests.rs::a_split_face_on_a_moved_part_saved_by_0_62_0_opens_as_rebuilt D97 the split line runs elsewhere across a flat top: the same solid, opened as rebuilt
 crates/exchange/tests/contract.rs::the_record_comes_when_asked_numbered_as_the_body D69 the record was scx's text record, read back as a body and compared corner by corner
