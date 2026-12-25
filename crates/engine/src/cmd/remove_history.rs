@@ -61,15 +61,19 @@ pub(super) struct Frozen {
     pub(super) component: u64,
 }
 
+/// The body's B-rep kept as the design's own record; `None` where it doesn't read back whole. A
+/// closed surface body is kept as the surface it is, its inside empty ([`ModelBody::exchange_body`]):
+/// only the model's word says so, and a record has the kernel's body alone.
 pub(super) fn try_freeze_native(body: &ModelBody) -> Option<FrozenPayload> {
+    let kept = body.exchange_body().ok()?;
     // Kept native only on a check that ran and passed (a mesh as always): `gate` takes a check
     // that did not run as not verified.
-    if !matches!(solidcraft_kernel::failing_check(&body.body).and_then(solidcraft_kernel::Checked::gate), Ok(None)) {
+    if !matches!(solidcraft_kernel::failing_check(&kept).and_then(solidcraft_kernel::Checked::gate), Ok(None)) {
         return None;
     }
-    let entry = solidcraft_kernel::NativeRecordBody { name: body.name.clone(), body: &body.body, issues: Vec::new() };
+    let entry = solidcraft_kernel::NativeRecordBody { name: body.name.clone(), body: &kept, issues: Vec::new() };
     let (records, _) = solidcraft_kernel::records_from_bodies(&body.name, &[entry]).ok()?;
-    let records = solidcraft_kernel::records_frozen(&records, &body.body);
+    let records = solidcraft_kernel::records_frozen(&records, &kept);
     let imp = solidcraft_kernel::records_import(&records).ok()?;
     (imp.bodies.len() == 1 && imp.warnings.is_empty()).then_some(FrozenPayload::Records(records))
 }
@@ -81,7 +85,7 @@ pub(super) fn freeze(s: &Session, body: &ModelBody) -> Result<Frozen> {
         let faces = (0..body.body.face_count()).map(Some).collect();
         return Ok(Frozen { payload, faces, names, component });
     }
-    let exported = solidcraft_kernel::step_export_with_face_ids(&[&body.body], "SolidCraft base body")?;
+    let exported = solidcraft_kernel::step_export_with_face_ids(&[&*body.exchange_body()?], "SolidCraft base body")?;
     let step: std::sync::Arc<str> = exported.text.into();
     let imported = solidcraft_kernel::step_import_shared(&step)?;
     let [read] = imported.bodies.as_slice() else {
@@ -131,7 +135,8 @@ pub(super) struct Shape {
 const IDENTITY: [[f64; 4]; 4] = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
 
 pub(super) fn shape(body: &ModelBody) -> Result<Shape> {
-    let m = solidcraft_kernel::measure(&body.body)?;
+    // A closed surface body holds no volume, before and after.
+    let m = solidcraft_kernel::measure(&*body.exchange_body()?)?;
     Ok(Shape {
         faces: body.body.face_count(),
         edges: body.body.edge_count(),
