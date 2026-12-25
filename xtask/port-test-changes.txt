@@ -264,7 +264,9 @@ crates/kernel/src/corner_g2_tests.rs::a_mixed_convexity_corner_is_refused PF5803
 crates/kernel/src/corner_g2_tests.rs::a_setback_too_short_for_the_fill_does_not_claim_to_build_the_g2_corner PF2026 the port's version expected scx's "1.017 times them builds it" and a G2 corner built at 3.57
 crates/kernel/src/corner_g2_tests.rs::a_shell_under_a_g2_corner_is_sized_by_the_patch_on_its_face PF5742 the 2 wall's refusal offered a thinner wall that the hint had tried and built
 crates/kernel/src/delete_face.rs::delete_fillet_chamfer_hole_and_boss_faces D98 the refusal named the deleted face by its index from 0
+crates/kernel/src/delete_face.rs::deleting_a_pocket_flat_alone_is_refused unknown the refusal names the end walls to select too, and with them the shaft is whole again, 4000 pi; main asks for planar neighbours only
 crates/kernel/src/delete_face.rs::deleting_a_round_between_curved_supports_restores_the_sharp_rim D144+PF7072+PF7158 the round is one face where main has two
+crates/kernel/src/delete_face.rs::deleting_two_of_three_tangent_rounds_names_the_third unknown the corner's round is an exact torus on scx, a free-form face in main, so the straight ones are told by their radius and axis
 crates/kernel/src/display_plan_tests.rs::a_face_a_display_plan_leaves_out_is_kept_with_the_body D30+D42+D98 this read "the whole proved display replaces the holed sampled one"
 crates/kernel/src/display_plan_tests.rs::a_plan_with_a_face_left_out_is_noted_as_a_hole D98 the notes read "face 2", "edge 3" for face index 2 and edge index 3
 crates/kernel/src/display_plan_tests.rs::the_sampled_display_draws_the_body_as_the_proved_one_does D20+PF4407 this read "analytic faces are proved", deferred_faces() == 0

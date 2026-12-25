@@ -414,6 +414,10 @@ fn refused(body: &Body, e: LocalError) -> KernelError {
             let named = body.face_index(face).map(|i| format!(" (face {})", solidcraft_values::numbering::shown(i))).unwrap_or_default();
             fail(format!("healing this selection would run its neighbouring faces through the rest of the part{named}"))
         }
+        // [`curved_refusal`] names the round that carries the chain on.
+        LocalError::Refused(LocalRefusal::Delete(DeleteRefusal::IncompleteChain { .. })) => {
+            fail(format!("{OPEN_GAP}: the selected rounds run on into a round that is not selected"))
+        }
         LocalError::Refused(LocalRefusal::Delete(DeleteRefusal::LaterRoundCorner { face, by })) => corner_patch_refusal(body, by, face),
         LocalError::Refused(why) => fail(format!("{why:?}")),
         LocalError::Stopped => KernelError::Failed("Delete Face: cancelled".into()),
@@ -1411,17 +1415,29 @@ mod tests {
         let cornered = fillet(&plate, &[Vec3::new(40.0, 0.0, 5.0)], 8.0).unwrap();
         let top = [Vec3::new(20.0, 0.0, 10.0), Vec3::new(37.657, 2.343, 10.0), Vec3::new(40.0, 20.0, 10.0)];
         let rounded = fillet(&cornered, &top, 2.0).unwrap();
-        // The corner's round is a free-form face (no `Surf`), the two straight ones cylinders.
+        // Test change: the corner's round is a free-form face in main (no `Surf`) and here the
+        // torus it is, so the straight ones are told by what they are: the cylinders of radius 2
+        // about the lines 2 mm in from the plate's sides y = 0 and x = 40 and 2 mm under its top.
+        let straight = |f: usize| match crate::offset::surf_of(&rounded, f) {
+            Some(crate::offset::Surf::Cylinder { o, a, r, .. }) => {
+                let near = |v: f64, w: f64| (v - w).abs() < 1e-9;
+                let along_x = near(a.x.abs(), 1.0) && near(o.y, 2.0);
+                let along_y = near(a.y.abs(), 1.0) && near(o.x, 38.0);
+                near(r, 2.0) && near(o.z, 8.0) && (along_x || along_y)
+            }
+            _ => false,
+        };
         let rounds: Vec<usize> = (0..rounded.face_count())
             .filter(|&i| crate::offset::surf_of(&rounded, i).is_none() || super::round_radius(&rounded, i).is_some_and(|r| (r - 2.0).abs() < 1e-6))
             .collect();
         assert_eq!(rounds.len(), 3, "{rounds:?}");
+        assert_eq!(rounds.iter().filter(|f| straight(**f)).count(), 2, "{rounds:?}");
         for left_out in &rounds {
             let picked: Vec<usize> = rounds.iter().copied().filter(|f| f != left_out).collect();
             let result = delete_faces(&rounded, &picked);
             // Only the corner round in the middle of the chain holds the others: with a straight
             // end left out, the other two come off and the gap closes.
-            if crate::offset::surf_of(&rounded, *left_out).is_some() {
+            if straight(*left_out) {
                 let body = result.unwrap();
                 sound(&body);
                 continue;
@@ -1799,6 +1815,10 @@ mod tests {
     }
 
     /// A pocket flat (z 10 to 30, with end walls) alone is refused: its end walls would close inside the solid.
+    ///
+    /// Test change: main says only that the neighbours must be planar. Here the refusal names the two
+    /// end walls and says that with them the rest heals. It does: the shaft is whole again, a cylinder
+    /// of radius 10 and height 40, 4000 pi, in three faces.
     #[test]
     fn deleting_a_pocket_flat_alone_is_refused() {
         let shaft = cylinder(Vec3::ZERO, Vec3::Z, 10.0, 40.0).unwrap();
@@ -1807,9 +1827,23 @@ mod tests {
         let flat = faces_where(&pocketed, |p| (p.x - 8.0).abs() < 1e-6);
         assert_eq!(flat.len(), 1, "{flat:?}");
         let Err(crate::KernelError::Invalid(why)) = delete_faces(&pocketed, &flat) else {
-            panic!("expected the curved-neighbour refusal");
+            panic!("expected a refusal");
         };
-        assert!(why.contains("a cylinder") && why.contains("requires planar neighbours"), "{why}");
+        assert!(why.contains("Select them too, and the rest heals"), "{why}");
+        // The two points it names lie on the end walls, inside the pocket (x 8 to the round).
+        let ends = faces_where(&pocketed, |p| p.x > 8.0 - 1e-6 && ((p.z - 10.0).abs() < 1e-6 || (p.z - 30.0).abs() < 1e-6));
+        assert_eq!(ends.len(), 2, "{ends:?}");
+        for &end in &ends {
+            let at = crate::surface_untrim::face_point(&pocketed, end).unwrap();
+            assert!(why.contains(&crate::text::point_text(at)), "{at:?}: {why}");
+        }
+        let whole = delete_faces(&pocketed, &[flat, ends].concat()).unwrap();
+        let m = crate::measure(&whole).unwrap();
+        let pi = std::f64::consts::PI;
+        // Within 1e-6 mm over the shaft's area, 1000 pi.
+        assert!((m.volume - 4000.0 * pi).abs() < 1e-6 * 1000.0 * pi, "{}", m.volume);
+        assert_eq!(whole.face_count(), 3);
+        sound(&whole);
     }
 
     #[test]
