@@ -1286,6 +1286,9 @@ impl Reading {
         for w in &imp.read.report.warnings {
             match w {
                 scx_step::ImportWarning::NoBodies => {}
+                // What the file holds beside its bodies (dates, people, views, curves). Many files
+                // from other systems hold some of it, so it is no fault to report.
+                scx_step::ImportWarning::Unused { .. } | scx_step::ImportWarning::UnusedInAll { .. } => {}
                 // Said once, below.
                 scx_step::ImportWarning::ProductsNotReached { .. } => not_reached = Some(w.to_string()),
                 scx_step::ImportWarning::Protocol(doubt) => self.note(IssueKind::File, None, 0, doubt.to_string()),

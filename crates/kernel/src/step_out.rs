@@ -116,7 +116,8 @@ fn prepare<'a>(b: &'a ExportBody<'a>) -> Result<Prepared<'a>> {
 }
 
 fn written_body<'a>(p: &'a Prepared<'a>) -> sw::Body<'a> {
-    sw::Body { name: p.name, body: p.brep, colour: p.colour.as_ref(), faces: &p.faces, layer: &p.layer, material: p.material.as_ref() }
+    // `new` leaves room for what a later scx adds.
+    sw::Body { colour: p.colour.as_ref(), faces: &p.faces, layer: &p.layer, material: p.material.as_ref(), ..sw::Body::new(p.name, p.brep) }
 }
 
 fn kernel_error(e: WriteError) -> KernelError {
@@ -156,7 +157,7 @@ pub fn step_export_products(products: &[ExportProduct], root: usize, header: &St
             revision: &p.revision,
             bodies: bodies.iter().map(written_body).collect(),
             children,
-            pmi: scx_step::pmi::Pmi::default(),
+            ..Default::default()
         });
     }
     let opts = options(header);
@@ -208,7 +209,7 @@ pub fn step_export_bodies_with_pmi(
     // The part is named after the file without its .step/.stp ending, as before the port.
     let name = if header.file_name.is_empty() { "Part" } else { strip_suffix(strip_suffix(&header.file_name, ".step"), ".stp") };
     // One part with the header's part number and revision (`write_bodies` writes neither).
-    let part = sw::Part { name, part_number: &header.part_number, revision: &header.revision, bodies: list, children: Vec::new(), pmi };
+    let part = sw::Part { name, part_number: &header.part_number, revision: &header.revision, bodies: list, pmi, ..Default::default() };
     let written = crate::scx::with_cx(|cx| sw::write(std::slice::from_ref(&part), 0, &opts, cx)).map_err(kernel_error)?;
     let by_body = written.faces.first().cloned().ok_or_else(|| KernelError::Failed("STEP export omitted its product face map".into()))?;
     let text = written_text(written);

@@ -286,7 +286,9 @@ impl SampledCheck {
             | Owed::NodeArmRead
             | Owed::SphereEdgeMeetings
             | Owed::CornerPass
-            | Owed::StartUnheld => Self::FacesCross,
+            | Owed::StartUnheld
+            | Owed::NodeArmUnread
+            | Owed::LineBesideTouch => Self::FacesCross,
             Owed::ChordTouch | Owed::MeetingsSeeded | Owed::CrossPairSeeded | Owed::LongOverlapSampled => Self::CurvesCross,
             Owed::TangentContact | Owed::TangentTrace | Owed::TacnodeSpan | Owed::LensBound | Owed::BesideTangent | Owed::RimCornerLeave => {
                 Self::FacesTouch
@@ -303,7 +305,9 @@ impl SampledCheck {
             | Owed::CoincideBudget
             | Owed::BridgeGap
             | Owed::SurfaceFoot
-            | Owed::FilmReadApart => Self::Coincide,
+            | Owed::FilmReadApart
+            | Owed::FilmLocal
+            | Owed::LegacyRemoved => Self::Coincide,
             Owed::CurveOnSurface
             | Owed::PcurveEdgeGap
             | Owed::EdgeFaceGap
@@ -316,7 +320,8 @@ impl SampledCheck {
             | Owed::FitWithin
             | Owed::DropTrace
             | Owed::FitPastProof
-            | Owed::StripArea => Self::EdgeOnFace,
+            | Owed::StripArea
+            | Owed::OtherWallGap => Self::EdgeOnFace,
             Owed::SurfaceHealth | Owed::SurfaceClosure | Owed::SizeSamples | Owed::PoleNormalMean | Owed::SampledCurveMinimum => Self::SurfaceQuality,
             Owed::ShapeSamples | Owed::SurfaceShapeSamples | Owed::SingularPiece | Owed::UnreadSpan | Owed::RoundedPole => Self::KnownShape,
             Owed::WallsFold | Owed::FlatWallFold | Owed::HeightSlices | Owed::ApexCrossing | Owed::KeptSpan | Owed::LoftNeck => Self::LoftWalls,
