@@ -61,8 +61,16 @@ fn build() -> String {
 /// computes the same numbers, so only caches of that source are its results. An update that left
 /// that source as it was (only the interface or the commands changed) reads the caches of the
 /// build before it; one that changed it (a kernel fix, the codec) evaluates the design again.
-fn evaluation() -> String {
-    format!("{}/{}-{}", env!("SOLIDCRAFT_EVALUATION_SOURCE"), std::env::consts::ARCH, std::env::consts::OS)
+/// scx's source is not in that digest, so its results epoch is named beside it: a build of the same
+/// source on another scx computes other numbers.
+pub(super) fn evaluation() -> String {
+    evaluation_on(&solidcraft_kernel::scx_epoch())
+}
+
+/// [`evaluation`] with the scx key given.
+pub(super) fn evaluation_on(scx_key: &str) -> String {
+    let scx = scx_key.replace([' ', '/'], "-");
+    format!("{}+{scx}/{}-{}", env!("SOLIDCRAFT_EVALUATION_SOURCE"), std::env::consts::ARCH, std::env::consts::OS)
 }
 
 pub(super) fn identity() -> Value {
@@ -519,12 +527,19 @@ fn same_mesh(a: &solidcraft_kernel::Body, b: &solidcraft_kernel::Body) -> bool {
         && a.paint() == b.paint()
 }
 
-/// A body of the cache's payload, mesh or B-rep by the slice's tag.
-fn decode_cached_body(bytes: &[u8]) -> Option<solidcraft_doc::ReadBody> {
+/// A body of the cache's payload, mesh or B-rep by the slice's tag. Of a cache this build wrote only
+/// a body this build stored; of `another`'s, what the design was saved with, whichever version of the
+/// kernel stored it ([`solidcraft_kernel::decode_saved_body`]).
+fn decode_cached_body(bytes: &[u8], another: bool) -> Option<solidcraft_doc::ReadBody> {
     if bytes.starts_with(MESH_TAG) {
         return decode_mesh_body(bytes).map(|body| solidcraft_doc::ReadBody { body, same_faces: true, whole: true });
     }
-    let read = solidcraft_kernel::decode_saved_body(bytes).inspect_err(|e| log::warn!("a saved body cannot be read: {e}")).ok()?;
+    let read = if another {
+        solidcraft_kernel::decode_saved_body(bytes)
+    } else {
+        solidcraft_kernel::decode_native_body(bytes).map(|body| solidcraft_kernel::SavedBody { body, same_faces: true, whole: true })
+    };
+    let read = read.inspect_err(|e| log::warn!("a saved body cannot be read: {e}")).ok()?;
     if !read.whole {
         log::info!("a saved body is opened without its history: opening it changed its faces or edges (the same faces: {})", read.same_faces);
     }
@@ -931,7 +946,7 @@ impl OtherRounds {
                 .or_insert_with(|| {
                     let at = self.slices.get(slice)?;
                     let (offset, length) = (number(at.get(0))?, number(at.get(1))?);
-                    decode_cached_body(data.get(offset..offset.checked_add(length)?)?).map(|read| read.body)
+                    decode_cached_body(data.get(offset..offset.checked_add(length)?)?, true).map(|read| read.body)
                 })
                 .clone()
         };
@@ -1133,9 +1148,10 @@ pub(super) fn decode_geometry<R: Read + Seek>(reader: &mut PackageReader<R>, mut
     if end != data.len() {
         return Err(invalid("trailing cached data"));
     }
-    let decoded = solidcraft_kernel::map_on_threads(&parts, 16, |bytes| decode_cached_body(bytes));
+    let another = by_another_build(&manifest);
+    let decoded = solidcraft_kernel::map_on_threads(&parts, 16, |bytes| decode_cached_body(bytes, another));
     let unique: Vec<Option<solidcraft_doc::ReadBody>> = decoded.into_iter().map(Option::flatten).collect();
-    if unique.iter().any(Option::is_none) && !by_another_build(&manifest) {
+    if unique.iter().any(Option::is_none) && !another {
         return Err(invalid("cached body"));
     }
     let body = |v: Option<&Value>| unique.get(count(v)?).ok_or_else(|| invalid("cached body index"));

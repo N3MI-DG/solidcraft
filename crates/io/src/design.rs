@@ -5673,6 +5673,10 @@ mod tests {
         assert_eq!(native_cache::identity_for_kernel("scx"), native_cache::identity_with_epoch("scx", &here));
         assert_ne!(native_cache::identity_with_epoch("scx", &here), native_cache::identity_with_epoch("scx", "scx-record 1 epoch other"));
         assert_eq!(native_cache::identity_with_epoch("occt", &here), native_cache::identity_with_epoch("occt", "other"), "only scx carries it");
+        // The model a design keeps and the kept imports are this build's only on the same scx.
+        assert_eq!(native_cache::evaluation(), native_cache::evaluation_on(&here));
+        assert_ne!(native_cache::evaluation(), native_cache::evaluation_on("scx-record 1 epoch other"));
+        assert!(import_store_identity().is_none_or(|who| who.contains(&native_cache::evaluation())));
     }
 
     #[test]

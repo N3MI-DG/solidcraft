@@ -10,7 +10,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use solidcraft_doc::{Document, FeatureKind, Model, Visibility};
 
-use super::{OpenChecks, OpenedEvaluation, opened_design, read_design};
+use super::{Compared, OpenChecks, OpenedEvaluation, opened_design, read_design};
 use crate::params::bool_;
 use crate::{Result, Session};
 
@@ -244,8 +244,8 @@ impl OpenSteps {
         // design was evaluated here, and is compared with it as an open that rebuilt first is.
         // Never one saved while its checks ran ([`solidcraft_doc::SavedModel::is_unchecked`]).
         let compare = self.stale.as_ref().or(self.taken.as_ref().filter(|m| evaluated && !m.is_unchecked()));
-        let reply = opened_design(s, opened, &self.path, self.read_only, self.disk, self.checked, self.linked, compare, &self.unread)?;
-        if let Some(keep) = keep {
+        let (reply, compared) = opened_design(s, opened, &self.path, self.read_only, self.disk, self.checked, self.linked, compare, &self.unread)?;
+        if let Some(keep) = keep.filter(|_| compared == Compared::Same) {
             keep.write(s);
         }
         if rebuild {

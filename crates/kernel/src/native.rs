@@ -175,8 +175,9 @@ fn encode_held(body: &Body, (kernel, stored): &(&'static str, solidcraft_kernel_
 
 /// The body [`encode_held`] wrote, read back by the kernel that holds it: `Err` (a cache miss:
 /// the design replays) when this build has no such kernel, another version of it wrote the body,
-/// or the kernel or its metadata refuses it.
-fn decode_held(bytes: &[u8]) -> Result<Body> {
+/// or the kernel or its metadata refuses it. `by_any`: a saved design's body is asked for, which
+/// another version of the scx kernel may have written ([`decode_saved_body`]).
+fn decode_held(bytes: &[u8], by_any: bool) -> Result<Body> {
     if bytes.len() > MAX_BYTES {
         return Err(invalid("version or size"));
     }
@@ -195,7 +196,11 @@ fn decode_held(bytes: &[u8]) -> Result<Body> {
     let saved: wire::Metadata =
         serde_json::from_value(header.get("metadata").cloned().ok_or_else(|| invalid("held body metadata"))?).map_err(invalid)?;
     let stored = solidcraft_kernel_api::StoredBody { version: version.to_owned(), bytes: input.to_vec() };
-    let mut body = restore(kernel, &stored)?;
+    let mut body = if by_any && kernel == crate::scx::NAME {
+        Body::held(crate::scx::queries::restore_saved(&stored).map_err(KernelError::from)?)
+    } else {
+        restore(kernel, &stored)?
+    };
     check_held_metadata(&saved, body.face_count(), body.edge_count())?;
     if size > 0.0 {
         body.size = size;
@@ -313,12 +318,18 @@ pub struct SavedBody {
 /// Decode bounded untrusted data. Validate indices before topology extraction.
 /// Only a caller that has checked who produced the data may treat it as evaluated geometry.
 ///
-/// See [`decode_saved_body`], which also says what came with the shape.
+/// This is what every cache reads by: a body another version of the scx kernel wrote is refused,
+/// for it is not what this build computes. See [`decode_saved_body`] for a saved design's own body.
 pub fn decode_native_body(bytes: &[u8]) -> Result<Body> {
-    decode_saved_body(bytes).map(|read| read.body)
+    decode(bytes, false).map(|read| read.body)
 }
 
-/// [`decode_native_body`], saying whether the body's faces are still the saved ones.
+/// The body a saved design keeps, whichever version of SolidCraft wrote it, saying whether its
+/// faces are still the saved ones. It is what the design was saved with, never what this build
+/// computes, so no cache reads by it ([`decode_native_body`]).
+///
+/// One another version on scx wrote is read where scx reads its record (behaviour decision 174).
+/// scx proves a surface's net again on reading: one it cannot prove is refused, never another shape.
 ///
 /// A body saved before scx is opened by `scx_import_sc` ([`crate::scx::read_saved`]). Its metadata
 /// (face sources, history, paint) counts the record's own faces and edges: one that does not fit
@@ -327,9 +338,13 @@ pub fn decode_native_body(bytes: &[u8]) -> Result<Body> {
 /// is left out, never matched by a guess. (Where one face or edge became one, the ids scx reports
 /// would prove which: that part could be carried over; nothing does so yet.)
 pub fn decode_saved_body(bytes: &[u8]) -> Result<SavedBody> {
+    decode(bytes, true)
+}
+
+fn decode(bytes: &[u8], by_any: bool) -> Result<SavedBody> {
     let _span = solidcraft_profile::span("kernel", "decode_native_body");
     if bytes.starts_with(HELD_MAGIC) {
-        return guard("decode native B-rep", || decode_held(bytes)).map(|body| SavedBody { body, same_faces: true, whole: true });
+        return guard("decode native B-rep", || decode_held(bytes, by_any)).map(|body| SavedBody { body, same_faces: true, whole: true });
     }
     if bytes.starts_with(SAVED_BEFORE_SCX) {
         if bytes.len() > MAX_BYTES {
@@ -406,6 +421,28 @@ mod tests {
             let b = crate::boolean(&decoded, &bore, crate::BoolOp::Cut).unwrap().unwrap();
             assert!((crate::measure(&a).unwrap().volume - crate::measure(&b).unwrap().volume).abs() < 1e-7);
         }
+    }
+
+    /// A body another version on scx stored is no cache's: it is what that version computed. A saved design's
+    /// own body is read all the same (behaviour decision 174), and one no version on scx stored is not.
+    #[test]
+    fn a_body_another_scx_stored_is_read_as_a_designs_own_and_never_as_a_caches() {
+        let body = crate::box_solid(Vec3::ZERO, Vec3::new(10., 20., 30.)).unwrap();
+        let bytes = encode_native_body(&body).unwrap();
+        let stored_by = |who: &str| {
+            let here = format!("scx {} {}", env!("CARGO_PKG_VERSION"), crate::scx_epoch());
+            let at = bytes.windows(here.len()).position(|w| w == here.as_bytes()).unwrap();
+            assert!(who.len() <= here.len());
+            let mut other = bytes.clone();
+            other.splice(at..at + here.len(), format!("{who:<width$}", width = here.len()).into_bytes());
+            other
+        };
+        let other = stored_by("scx 0.69.0 scx-record 27 epoch other");
+        assert!(decode_native_body(&other).is_err());
+        let read = decode_saved_body(&other).unwrap();
+        assert!(read.same_faces && read.whole);
+        equal(&body, &read.body);
+        assert!(decode_saved_body(&stored_by("another kernel 1")).is_err());
     }
 
     #[test]

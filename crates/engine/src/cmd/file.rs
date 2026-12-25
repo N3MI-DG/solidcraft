@@ -2740,9 +2740,9 @@ fn open(s: &mut Session, p: &Value) -> Result<Value> {
     // A signed file's model is only shown: what it shows is always rebuilt.
     let unread = if file.signed { &[][..] } else { &file.unread };
     let saved = file.stale.as_ref().filter(|m| compare && !m.is_unchecked());
-    let reply = opened_design(s, opened, path, read_only, disk, checked, linked, saved, unread)?;
+    let (reply, compared) = opened_design(s, opened, path, read_only, disk, checked, linked, saved, unread)?;
     super::component_link::settle_old_links(s);
-    if let Some(keep) = keep {
+    if let Some(keep) = keep.filter(|_| compared == Compared::Same) {
         keep.write(s);
     }
     if rebuild {
@@ -3060,6 +3060,17 @@ thread_local! {
     static STALE_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// What came of comparing an opened design with the model saved in its file.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Compared {
+    /// Nothing to say: every body is as it was saved, or there was nothing to compare.
+    Same,
+    /// The open said something of it. The rebuild is then not kept for the next open
+    /// ([`KeepOpened::write`]), which would take it without comparing and say nothing: a linked
+    /// component's body is shown as rebuilt and leaves the design as it was read.
+    Told,
+}
+
 /// The checks performed on the staged open worker before the design lands in the session.
 struct OpenChecks {
     report: Option<solidcraft_io::ProvenanceReport>,
@@ -3080,7 +3091,7 @@ fn opened_design(
     linked: Vec<String>,
     saved: Option<&solidcraft_doc::SavedModel>,
     unread: &[solidcraft_doc::unread_body::UnreadBody],
-) -> Result<Value> {
+) -> Result<(Value, Compared)> {
     // A file read-only on disk (a PDM marks checked-in files so) opens as `read_only` does: Save
     // asks for a new file instead of replacing it.
     let on_disk = !read_only && solidcraft_io::safe_write::is_read_only_on_disk(std::path::Path::new(path));
@@ -3105,6 +3116,7 @@ fn opened_design(
     };
     // A saved model another build computed: a body the rebuild changed is kept as it was saved.
     let kept = saved.map(|saved| super::open_saved_model::keep_saved_model(s, saved)).unwrap_or_default();
+    let compared = if kept.is_empty() { Compared::Same } else { Compared::Told };
     let unread = super::unread_saved::notices(s, unread);
     // Built on another kernel route than this run's: what differs here (`kernel_stamp`). It opens
     // all the same.
@@ -3157,6 +3169,7 @@ fn opened_design(
         drawing_file: None,
         param_warnings: Vec::new(),
     }))
+    .map(|reply| (reply, compared))
 }
 
 /// `doc.open`'s warnings: what the design's links say, a newer file's, then what reading the
@@ -11403,6 +11416,36 @@ Shape { geometry Box { size 2 2 2 } }",
         assert!(edited_ro.is_dirty(), "deliberate edit on read-only design must remain dirty");
         let err = edited_ro.execute("document.close", &json!({})).unwrap_err();
         assert!(err.to_string().contains("file.save_as"), "{err}");
+    }
+
+    /// A linked component's body that came out differently is shown as rebuilt and the design stays as it
+    /// was read. Every open of the file says so, not only the first: the rebuild is not kept for the
+    /// next open, which would take it without comparing.
+    #[test]
+    fn a_linked_body_that_came_out_differently_is_said_on_every_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let part = dir.path().join("bracket.scprt");
+        let assembly = |name: &str, height: f64| {
+            let mut p = Session::default();
+            p.execute("solid.box", &json!({"body_name": "Bracket", "length": 10, "width": 20, "height": height})).unwrap();
+            p.execute("file.save_as", &json!({"path": part})).unwrap();
+            let mut s = Session::default();
+            s.execute("file.save_as", &json!({"path": dir.path().join(name)})).unwrap();
+            s.execute("component.insert_design", &json!({"path": part})).unwrap();
+            s
+        };
+        let other = assembly("other.scasm", 40.0);
+        let mut saved = other.model.saved(&other.doc).unwrap();
+        bump_result_numbers(&mut saved);
+        let now = assembly("frame.scasm", 30.0);
+        let path = with_stale_model(dir.path(), "frame.scasm", &now.doc, &saved);
+        for open in ["first", "second", "third"] {
+            let mut s = Session::default();
+            let reply = s.execute("doc.open", &json!({"path": path})).unwrap();
+            assert!(reply["warnings"].to_string().contains("Bracket came out differently"), "the {open} open: {reply}");
+            assert!(!s.is_dirty(), "the {open} open");
+            crate::wait_for_kept_designs();
+        }
     }
 
     /// A body a link made that differs from another build's saved model is never frozen behind
