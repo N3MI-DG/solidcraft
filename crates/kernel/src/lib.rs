@@ -691,6 +691,7 @@ pub use route::loft_with_rails_shaped;
 /// signatures.
 pub use route::mesh_edit;
 pub use route::offset_faces;
+pub use route::offset_faces_said;
 pub use route::planar;
 pub use route::points;
 pub use route::probe;

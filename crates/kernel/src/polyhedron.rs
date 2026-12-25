@@ -230,6 +230,18 @@ pub fn draft_faces(b: &Body, faces: &[usize], neutral: &solidcraft_values::Plane
 /// the body), scx's offset of faces: the faces around them are extended or trimmed to meet them.
 /// The lines `b`'s faces were split along on purpose stay on the result, as a shell's do.
 pub fn offset_faces(b: &Body, at: &[Vec3], distance: f64) -> Result<Body> {
+    offset_faces_warned(b, at, distance).map(|(moved, _)| moved)
+}
+
+/// [`offset_faces`] for the Offset Face feature: a face the move used up, and an end it didn't
+/// reach, are said on the feature (behaviour decision 172).
+pub fn offset_faces_said(b: &Body, at: &[Vec3], distance: f64) -> Result<Body> {
+    let (moved, warnings) = offset_faces_warned(b, at, distance)?;
+    crate::offset_backend::say_offset(b, &warnings);
+    Ok(moved)
+}
+
+fn offset_faces_warned(b: &Body, at: &[Vec3], distance: f64) -> Result<(Body, Vec<scx_brep::op::Warning>)> {
     let _span = solidcraft_profile::span("kernel", "offset_faces");
     b.require_brep("offset faces")?;
     if !distance.is_finite() {
@@ -252,6 +264,6 @@ pub fn offset_faces(b: &Body, at: &[Vec3], distance: f64) -> Result<Body> {
         }
     }
     let chosen = crate::offset::with_same_surface(&healed, &chosen);
-    let moved = crate::offset_backend::offset_faces(&healed, &chosen, distance)?;
-    Ok(crate::record::after(moved, &healed, &crate::record::counts(&[b])).inherit_split_lines(&[b]))
+    let (moved, warnings) = crate::offset_backend::offset_faces_warned(&healed, &chosen, distance)?;
+    Ok((crate::record::after(moved, &healed, &crate::record::counts(&[b])).inherit_split_lines(&[b]), warnings))
 }

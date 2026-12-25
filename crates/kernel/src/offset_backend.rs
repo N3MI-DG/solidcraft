@@ -541,6 +541,11 @@ pub(crate) fn thinner_shell_hint(
 /// [`crate::offset_faces`] on scx: the faces `chosen` (indices in `b`'s face order) moved
 /// `distance` along their outward normals.
 pub(crate) fn offset_faces(b: &Body, chosen: &[usize], distance: f64) -> Result<Body> {
+    offset_faces_warned(b, chosen, distance).map(|(moved, _)| moved)
+}
+
+/// [`offset_faces`] with scx's warnings, for a caller that says them ([`say_offset`]).
+pub(crate) fn offset_faces_warned(b: &Body, chosen: &[usize], distance: f64) -> Result<(Body, Vec<scx_brep::op::Warning>)> {
     if !distance.is_finite() || distance.abs() > 1e6 {
         return Err(KernelError::Invalid("the offset distance must be finite and at most 1e6 mm".into()));
     }
@@ -548,7 +553,26 @@ pub(crate) fn offset_faces(b: &Body, chosen: &[usize], distance: f64) -> Result<
     let asks: Vec<(FaceId, Length)> = ids(b, chosen)?.into_iter().map(|f| (f, Length::from_mm(distance))).collect();
     let done = with_cx(|cx| scx_offset::offset_faces(b.scx()?, &asks, Join::Extend, cx).map_err(|e| refused_on(Some(b), "offset faces", None, e)))?;
     solid_left("offset faces", &done.body)?;
-    result(b, done)
+    let warnings = done.report.warnings.to_vec();
+    Ok((result(b, done)?, warnings))
+}
+
+/// Says on the feature what an offset of `b`'s faces used up, and where it ended short (scx PF7500,
+/// Brett's D163): call it once the result is made. A face has its index in `b`'s face order; one
+/// `b` doesn't hold (`b` was healed first, and the id is new) is said without a number.
+pub(crate) fn say_offset(b: &Body, warnings: &[scx_brep::op::Warning]) {
+    use scx_brep::Entity;
+    use scx_brep::op::WarningKind;
+    for w in warnings {
+        let (Entity::Face(f), WarningKind::FaceUsedUp { at: [x, y, z], others, .. }) = (w.entity, w.kind) else { continue };
+        let at = Vec3::new(x.mm(), y.mm(), z.mm());
+        let face = b.face_index(f);
+        if face.is_none() {
+            crate::validation::warning_at(crate::failure::location::Site::point(at));
+        }
+        crate::validation::feature_note_on(b, crate::FeatureNote::OffsetUsedUp { at, face, others });
+    }
+    crate::validation::ended_short(warnings);
 }
 
 /// Move or turn the one face under `at` (not widened): the turn about `origin`/`axis` by

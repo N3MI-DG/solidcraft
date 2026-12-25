@@ -162,3 +162,53 @@ fn a_through_all_cut_that_skips_a_missing_target_still_says_that_it_closes() {
         assert!((volume(&mut s) - (3600.0 * height - gone)).abs() < 1e-6, "{height}: {}", volume(&mut s));
     }
 }
+
+/// Offset Face with `params` on the body in `s`; its typed notes and warning.
+fn moved(s: &mut Session, params: Value) -> (Option<String>, Vec<FeatureNote>) {
+    run(s, "solid.offset_face", params);
+    let last = s.model.results.last().unwrap();
+    assert!(last.error.is_none(), "{:?}", last.error);
+    (last.warning.clone(), last.typed_notes.as_deref().cloned().unwrap_or_default())
+}
+
+/// A block's top lowered past its one chamfer of 1 leaves the plain block, and the feature names the
+/// chamfer (behaviour decision 172); lowered by half of it, the chamfer stays and nothing is said.
+#[test]
+fn an_offset_face_that_uses_up_a_chamfer_says_so() {
+    for (down, gone) in [(0.5, false), (2.0, true)] {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"corner": [0, 0, 0], "length": 20, "width": 10, "height": 20, "body_name": "Block"}));
+        run(&mut s, "solid.chamfer", json!({"edges": [[10, 0, 20]], "distance": 1}));
+        let chamfer = s.model.state().body("Block").unwrap().body.nearest_face(Vec3::new(10.0, 0.5, 19.5)).unwrap().1;
+        let (warning, notes) = moved(&mut s, json!({"faces": [[10, 5, 20]], "distance": -down}));
+        // The chamfer is 1 - down high and as deep, on a block 20 - down high.
+        let left = if gone { 0.0 } else { (1.0 - down) * (1.0 - down) / 2.0 };
+        let truth = 20.0 * (10.0 * (20.0 - down) - left);
+        assert!((volume(&mut s) - truth).abs() < 1e-6, "{down}: {}", volume(&mut s));
+        if gone {
+            let [FeatureNote::OffsetUsedUp { face, others: 0, .. }] = notes.as_slice() else { panic!("{notes:?}") };
+            assert_eq!(*face, Some(chamfer));
+            let said = format!("The move used up face {}: nothing of it is left", chamfer + 1);
+            assert!(warning.as_deref().is_some_and(|w| w.starts_with(&said)), "{warning:?}");
+        } else {
+            assert!(warning.is_none() && notes.is_empty(), "{warning:?}");
+        }
+    }
+}
+
+/// The wall a round leans on is lowered to the floor it stands on: the round goes with it, the block
+/// is the plain 20 x 30 x 12, and the feature says that the round is used up (scx's D163).
+#[test]
+fn an_offset_face_that_takes_a_rounds_wall_away_says_the_round_is_gone() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"corner": [0, -30, 0], "length": 20, "width": 30, "height": 12, "body_name": "Block"}));
+    run(&mut s, "solid.box", json!({"corner": [0, -10, 12], "length": 20, "width": 10, "height": 9, "operation": "join"}));
+    run(&mut s, "solid.fillet", json!({"edges": [[1, -10, 12]], "radius": 2}));
+    // The middle of the round's arc, about its axis at y -12, z 14.
+    let half = 2.0 * std::f64::consts::FRAC_1_SQRT_2;
+    let round = s.model.state().body("Block").unwrap().body.nearest_face(Vec3::new(10.0, -12.0 + half, 14.0 - half)).unwrap().1;
+    let (warning, notes) = moved(&mut s, json!({"faces": [[10, -5, 21]], "distance": -9}));
+    assert!((volume(&mut s) - 7200.0).abs() < 1e-6, "{}", volume(&mut s));
+    assert!(notes.iter().any(|n| matches!(n, FeatureNote::OffsetUsedUp { face: Some(f), .. } if *f == round)), "round {round}: {notes:?}");
+    assert!(warning.is_some());
+}

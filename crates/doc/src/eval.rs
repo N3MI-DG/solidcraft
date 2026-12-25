@@ -1990,9 +1990,10 @@ fn append_warning(warning: &mut Option<String>, note: String) {
 /// feature itself and by a pattern or mirror that repeats it. A thread's flank is moved exactly,
 /// as a sweep, only when its thread runs along a world axis and its groove starts in a world plane
 /// (#14683). Any other swept face is moved as a spline fitted to its offset, and so fewer faces are
-/// sweeps: `warning` then says so, once.
+/// sweeps: `warning` then says so, once. A face the move used up is said as a typed note
+/// ([`kernel::offset_faces_said`]).
 fn offset_faces_noting(body: &Body, faces: &[Vec3], d: f64, warning: &mut Option<String>) -> Result<Body> {
-    let moved = kernel::offset_faces(body, faces, d)?;
+    let moved = kernel::offset_faces_said(body, faces, d)?;
     if kernel::sweep_face_count(&moved) < kernel::sweep_face_count(body) && !warning.as_deref().is_some_and(|w| w.contains(APPROXIMATE_FLANK)) {
         append_warning(
             warning,
@@ -5413,12 +5414,15 @@ fn fingerprint(doc: &Document, prev: u64, f: &Feature, vals: &BTreeMap<String, V
     if matches!(f.kind, FeatureKind::OffsetFace { .. }) {
         // Saved Offset Faces predating the note on a thread flank moved approximately rebuild once.
         "offset-face-approximate-flank-note".hash(&mut h);
+        // And once more for the note on a face the move used up.
+        "offset-face-used-up-note".hash(&mut h);
     }
     if let FeatureKind::Pattern { features, .. } | FeatureKind::Mirror { features, .. } = &f.kind
         && features.iter().any(|g| doc.feature(g.0).is_some_and(|g| matches!(g.kind, FeatureKind::OffsetFace { .. })))
     {
-        // Saved patterns and mirrors of an Offset Face rebuild once, for the same note.
+        // Saved patterns and mirrors of an Offset Face rebuild once, for the same notes.
         "offset-face-approximate-flank-note".hash(&mut h);
+        "offset-face-used-up-note".hash(&mut h);
     }
     if matches!(f.kind, FeatureKind::Hole { far: Some(_), .. }) {
         // Saved holes with a far seat, built before seats that meet were refused, are checked once.

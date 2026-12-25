@@ -1403,3 +1403,14 @@ Each entry says:
 - **Decided:** by scx (its coordinator and reviewer), 2026-12-25, as a question of what the solid's faces mean. Nothing changes where solidcore builds.
 - **Tests:** engine `a_top_moved_down_past_a_step_in_a_pocket_cuts_only_a_step_that_spans_its_wall`.
 - **Status:** in the port; needs scx a141f51a92, which gives these volumes (checked 2026-12-25). A top stopped exactly at some heights is refused by name (scx PF8813).
+
+### 172. Offset Face says when the move uses up a face, such as a round whose wall is moved away (scx D163, APP-95)
+- **The case:** a block with a wall on it and a round at the wall's foot. The wall's top is moved down to the block. The round has nothing left to lean on.
+- **Before:** main's solidcore refuses this. The port up to round 42 built the plain block, without the round, and said nothing. A top moved down past its chamfer lost the chamfer in silence too, in main as well.
+- **Now:** the shape is the same and the feature says which face is used up, and near which point. An offset that ends short of what was asked is said in the words of decision 152.
+- **Partly backed:** where a part of the round's run still has its wall, scx keeps that part. What scx can't tell, it refuses by name.
+- **Not said:** where another feature moves faces for its own reasons (a thread's size, a shell to both sides, a weld).
+- **Existing designs:** they rebuild once to the same shape, and may show the new warning.
+- **Decided:** Brett, 2026-12-25 (D163, "drop").
+- **Tests:** engine `an_offset_face_that_uses_up_a_chamfer_says_so`, `an_offset_face_that_takes_a_rounds_wall_away_says_the_round_is_gone`.
+- **Status:** in the port.

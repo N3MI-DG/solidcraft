@@ -439,6 +439,17 @@ pub enum FeatureNote {
         /// How many more faces went with it.
         others: usize,
     },
+    /// Offset Face left nothing of a face, such as a round whose wall was moved away: the body
+    /// closes without it (behaviour decision 172, scx PF7500 `FaceUsedUp`, Brett's D163).
+    OffsetUsedUp {
+        /// Where the body closes over the face.
+        at: solidcraft_values::Vec3,
+        /// The face, by its index (from 0; the words count from 1) in the face order of the body
+        /// the feature took. `None`: it has no number there.
+        face: Option<usize>,
+        /// How many more faces went with it.
+        others: usize,
+    },
     /// A loft's end asks an angle that its walls are held to at some places only, because its
     /// section has a curve that is neither a line nor a circular arc, or the walls would need too
     /// high a degree (behaviour decision 159, scx PF8131 `LeaveAngleOff`).
@@ -471,7 +482,7 @@ impl FeatureNote {
     #[must_use]
     pub fn faces(&self) -> Vec<usize> {
         match self {
-            Self::DraftStraightened { face, .. } => face.iter().copied().collect(),
+            Self::DraftStraightened { face, .. } | Self::OffsetUsedUp { face, .. } => face.iter().copied().collect(),
             Self::ShellWallsMeet { openings, .. } | Self::ShellCavityGone { openings, .. } => openings.clone(),
             Self::DraftEndedShort { face, .. } | Self::FaceUsedUp { face, .. } => vec![*face],
             Self::TrimSideUnproved { .. } | Self::EndedShort { .. } | Self::LoftAngleOff { .. } => Vec::new(),
@@ -506,6 +517,9 @@ impl FeatureNote {
             Self::DraftEndedShort { reached: Some(_), .. } => "diagnostic.draft_ended_short",
             Self::DraftEndedShort { .. } | Self::FaceUsedUp { others: 0, .. } => "diagnostic.draft_face_used_up",
             Self::FaceUsedUp { .. } => "diagnostic.draft_faces_used_up",
+            Self::OffsetUsedUp { face: None, .. } => "diagnostic.offset_used_up_unnumbered",
+            Self::OffsetUsedUp { others: 0, .. } => "diagnostic.offset_face_used_up",
+            Self::OffsetUsedUp { .. } => "diagnostic.offset_faces_used_up",
             Self::LoftAngleOff { last: false, .. } => "diagnostic.loft_angle_off_first",
             Self::LoftAngleOff { last: true, .. } => "diagnostic.loft_angle_off_last",
         }
@@ -556,6 +570,14 @@ impl FeatureNote {
                 ("face", solidcraft_values::numbering::shown(*face).to_string()),
                 ("others", others.to_string()),
             ],
+            Self::OffsetUsedUp { at, face, others } => {
+                let mut out = vec![("place", crate::text::point_text(*at))];
+                if let Some(face) = face {
+                    out.push(("face", solidcraft_values::numbering::shown(*face).to_string()));
+                    out.push(("others", others.to_string()));
+                }
+                out
+            }
             // Rounded up, as the words say "up to".
             Self::LoftAngleOff { by, .. } => {
                 let tenths = (by * (180.0 / std::f64::consts::PI) * 10.0).ceil().max(1.0);
@@ -622,6 +644,11 @@ impl FeatureNote {
                 arg("others"),
                 arg("place")
             ),
+            "diagnostic.offset_face_used_up" => format!("The move used up face {}: nothing of it is left, near {}", arg("face"), arg("place")),
+            "diagnostic.offset_faces_used_up" => {
+                format!("The move used up face {} and {} more: nothing of them is left, near {}", arg("face"), arg("others"), arg("place"))
+            }
+            "diagnostic.offset_used_up_unnumbered" => format!("The move used up a face: nothing of it is left, near {}", arg("place")),
             "diagnostic.loft_angle_off_first" => format!("The angle at the first section is approximate: up to {}° off", arg("angle")),
             "diagnostic.loft_angle_off_last" => format!("The angle at the last section is approximate: up to {}° off", arg("angle")),
             "diagnostic.shell_walls_meet" => {

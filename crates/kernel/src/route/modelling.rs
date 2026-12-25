@@ -612,6 +612,15 @@ pub fn offset_faces(b: &Body, at: &[Vec3], distance: f64) -> Result<Body> {
     checked("offset faces", held_one(b, OpKind::OffsetFaces, |k, o| k.offset_faces(o.h, at, distance)))
 }
 
+/// [`offset_faces`] for the Offset Face feature, which shows what the move used up as typed notes
+/// ([`crate::take_feature_notes`]).
+pub fn offset_faces_said(b: &Body, at: &[Vec3], distance: f64) -> Result<Body> {
+    if held_by_scx(b) {
+        return checked("offset faces", crate::polyhedron::offset_faces_said(b, at, distance));
+    }
+    offset_faces(b, at, distance)
+}
+
 /// Rotate one face's support about `axis` through `origin` by `angle` radians, then translate
 /// it. The neighbouring faces extend or trim to meet it.
 pub fn transform_face(b: &Body, at: Vec3, translate: Vec3, origin: Vec3, axis: Vec3, angle: f64) -> Result<Body> {

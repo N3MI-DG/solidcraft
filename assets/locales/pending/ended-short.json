@@ -7,7 +7,10 @@
     "diagnostic.ended_short_through": "The walls meet inside the body, near {place}, so it does not go all the way through",
     "diagnostic.draft_ended_short": "The drafted walls meet {reached} mm from the neutral plane, near {place}, before they reach face {face}, {asked} mm from it: that face is gone and the body ends lower",
     "diagnostic.draft_face_used_up": "The draft used up face {face}: the faces beside it meet over it, near {place}",
-    "diagnostic.draft_faces_used_up": "The draft used up face {face} and {others} more: the faces beside them meet over them, near {place}"
+    "diagnostic.draft_faces_used_up": "The draft used up face {face} and {others} more: the faces beside them meet over them, near {place}",
+    "diagnostic.offset_face_used_up": "The move used up face {face}: nothing of it is left, near {place}",
+    "diagnostic.offset_faces_used_up": "The move used up face {face} and {others} more: nothing of them is left, near {place}",
+    "diagnostic.offset_used_up_unnumbered": "The move used up a face: nothing of it is left, near {place}"
   },
   "ar": {
     "diagnostic.ended_short_part": "تلتقي الجدران عند {reached} mm قرب {place}، فينتهي الجسم هناك قبل {asked} mm المطلوبة",
@@ -17,7 +20,10 @@
     "diagnostic.ended_short_through": "تلتقي الجدران داخل الجسم قرب {place}، فلا ينفذ البثق بالكامل",
     "diagnostic.draft_ended_short": "تلتقي الجدران المسحوبة على بعد {reached} mm من المستوى المحايد قرب {place}، قبل أن تبلغ الوجه {face} الذي يبعد عنه {asked} mm: اختفى ذلك الوجه وينتهي الجسم قبله",
     "diagnostic.draft_face_used_up": "استهلك السحب الوجه {face}: تلتقي الوجوه المجاورة فوقه قرب {place}",
-    "diagnostic.draft_faces_used_up": "استهلك السحب الوجه {face} و{others} غيره: تلتقي الوجوه المجاورة فوقها قرب {place}"
+    "diagnostic.draft_faces_used_up": "استهلك السحب الوجه {face} و{others} غيره: تلتقي الوجوه المجاورة فوقها قرب {place}",
+    "diagnostic.offset_face_used_up": "استهلك التحريك الوجه {face}: لم يبقَ منه شيء، قرب {place}",
+    "diagnostic.offset_faces_used_up": "استهلك التحريك الوجه {face} و{others} غيره: لم يبقَ منها شيء، قرب {place}",
+    "diagnostic.offset_used_up_unnumbered": "استهلك التحريك وجهًا: لم يبقَ منه شيء، قرب {place}"
   },
   "he": {
     "diagnostic.ended_short_part": "הדפנות נפגשות אחרי {reached} mm, ליד {place}, ולכן הגוף מסתיים שם, לפני {asked} mm שהתבקשו",
@@ -27,7 +33,10 @@
     "diagnostic.ended_short_through": "הדפנות נפגשות בתוך הגוף, ליד {place}, ולכן השיחול אינו עובר עד הסוף",
     "diagnostic.draft_ended_short": "הדפנות המוטות נפגשות במרחק {reached} mm מהמישור הנייטרלי, ליד {place}, לפני שהן מגיעות לפאה {face} שבמרחק {asked} mm ממנו: הפאה הזאת נעלמה והגוף מסתיים מוקדם יותר",
     "diagnostic.draft_face_used_up": "ההטיה כילתה את פאה {face}: הפאות שלצידה נפגשות מעליה, ליד {place}",
-    "diagnostic.draft_faces_used_up": "ההטיה כילתה את פאה {face} ועוד {others}: הפאות שלצידן נפגשות מעליהן, ליד {place}"
+    "diagnostic.draft_faces_used_up": "ההטיה כילתה את פאה {face} ועוד {others}: הפאות שלצידן נפגשות מעליהן, ליד {place}",
+    "diagnostic.offset_face_used_up": "ההזזה כילתה את פאה {face}: לא נותר ממנה דבר, ליד {place}",
+    "diagnostic.offset_faces_used_up": "ההזזה כילתה את פאה {face} ועוד {others}: לא נותר מהן דבר, ליד {place}",
+    "diagnostic.offset_used_up_unnumbered": "ההזזה כילתה פאה: לא נותר ממנה דבר, ליד {place}"
   },
   "ja": {
     "diagnostic.ended_short_part": "壁が{reached} mmの位置({place}の付近)で交わるため、指定の{asked} mmに届かずそこで終わります",
@@ -37,7 +46,10 @@
     "diagnostic.ended_short_through": "壁がボディの内部、{place}の付近で交わるため、完全には貫通しません",
     "diagnostic.draft_ended_short": "抜き勾配を付けた壁が、中立面から{asked} mmの面{face}に届く前に、{reached} mmの位置({place}の付近)で交わります。その面はなくなり、ボディは手前で終わります",
     "diagnostic.draft_face_used_up": "抜き勾配により面{face}がなくなりました。隣の面がその上、{place}の付近で交わります",
-    "diagnostic.draft_faces_used_up": "抜き勾配により面{face}とほか{others}個の面がなくなりました。隣の面がその上、{place}の付近で交わります"
+    "diagnostic.draft_faces_used_up": "抜き勾配により面{face}とほか{others}個の面がなくなりました。隣の面がその上、{place}の付近で交わります",
+    "diagnostic.offset_face_used_up": "移動により{place}の付近の面{face}がなくなりました",
+    "diagnostic.offset_faces_used_up": "移動により{place}の付近の面{face}とほか{others}個の面がなくなりました",
+    "diagnostic.offset_used_up_unnumbered": "移動により{place}の付近の面がなくなりました"
   },
   "vi": {
     "diagnostic.ended_short_part": "Các vách gặp nhau ở {reached} mm, gần {place}, nên khối kết thúc tại đó, chưa tới {asked} mm đã yêu cầu",
@@ -47,7 +59,10 @@
     "diagnostic.ended_short_through": "Các vách gặp nhau bên trong khối, gần {place}, nên không xuyên qua hết",
     "diagnostic.draft_ended_short": "Các vách vuốt nghiêng gặp nhau cách mặt trung hòa {reached} mm, gần {place}, trước khi tới mặt {face} cách nó {asked} mm: mặt đó không còn và khối kết thúc sớm hơn",
     "diagnostic.draft_face_used_up": "Vuốt nghiêng đã làm mất mặt {face}: các mặt bên cạnh gặp nhau phía trên nó, gần {place}",
-    "diagnostic.draft_faces_used_up": "Vuốt nghiêng đã làm mất mặt {face} và {others} mặt nữa: các mặt bên cạnh gặp nhau phía trên chúng, gần {place}"
+    "diagnostic.draft_faces_used_up": "Vuốt nghiêng đã làm mất mặt {face} và {others} mặt nữa: các mặt bên cạnh gặp nhau phía trên chúng, gần {place}",
+    "diagnostic.offset_face_used_up": "Phép di chuyển đã làm mất mặt {face}: không còn lại gì của nó, gần {place}",
+    "diagnostic.offset_faces_used_up": "Phép di chuyển đã làm mất mặt {face} và {others} mặt nữa: không còn lại gì của chúng, gần {place}",
+    "diagnostic.offset_used_up_unnumbered": "Phép di chuyển đã làm mất một mặt: không còn lại gì của nó, gần {place}"
   },
   "zh": {
     "diagnostic.ended_short_part": "侧壁在 {reached} mm 处（{place} 附近）相交，因此实体在该处结束，未达到要求的 {asked} mm",
@@ -57,7 +72,10 @@
     "diagnostic.ended_short_through": "侧壁在实体内部 {place} 附近相交，因此没有完全贯通",
     "diagnostic.draft_ended_short": "拔模后的侧壁在距中性面 {reached} mm 处（{place} 附近）相交，未到达距其 {asked} mm 的面 {face}：该面已消失，实体提前结束",
     "diagnostic.draft_face_used_up": "拔模使面 {face} 消失：相邻的面在其上方 {place} 附近相交",
-    "diagnostic.draft_faces_used_up": "拔模使面 {face} 及另外 {others} 个面消失：相邻的面在其上方 {place} 附近相交"
+    "diagnostic.draft_faces_used_up": "拔模使面 {face} 及另外 {others} 个面消失：相邻的面在其上方 {place} 附近相交",
+    "diagnostic.offset_face_used_up": "移动使 {place} 附近的面 {face} 消失",
+    "diagnostic.offset_faces_used_up": "移动使 {place} 附近的面 {face} 及另外 {others} 个面消失",
+    "diagnostic.offset_used_up_unnumbered": "移动使 {place} 附近的一个面消失"
   },
   "de": {
     "diagnostic.ended_short_part": "Die Wände treffen sich nach {reached} mm bei {place}; dort endet der Körper, vor den verlangten {asked} mm",
@@ -67,7 +85,10 @@
     "diagnostic.ended_short_through": "Die Wände treffen sich im Körper bei {place}; die Extrusion geht daher nicht ganz hindurch",
     "diagnostic.draft_ended_short": "Die ausgeformten Wände treffen sich {reached} mm von der neutralen Ebene bei {place}, bevor sie Fläche {face} in {asked} mm Abstand erreichen: Diese Fläche entfällt und der Körper endet früher",
     "diagnostic.draft_face_used_up": "Die Ausformung hat Fläche {face} aufgebraucht: Die Nachbarflächen treffen sich über ihr bei {place}",
-    "diagnostic.draft_faces_used_up": "Die Ausformung hat Fläche {face} und {others} weitere aufgebraucht: Die Nachbarflächen treffen sich über ihnen bei {place}"
+    "diagnostic.draft_faces_used_up": "Die Ausformung hat Fläche {face} und {others} weitere aufgebraucht: Die Nachbarflächen treffen sich über ihnen bei {place}",
+    "diagnostic.offset_face_used_up": "Die Verschiebung hat Fläche {face} aufgebraucht: Bei {place} ist nichts von ihr übrig",
+    "diagnostic.offset_faces_used_up": "Die Verschiebung hat Fläche {face} und {others} weitere aufgebraucht: Bei {place} ist nichts von ihnen übrig",
+    "diagnostic.offset_used_up_unnumbered": "Die Verschiebung hat eine Fläche aufgebraucht: Bei {place} ist nichts von ihr übrig"
   },
   "ko": {
     "diagnostic.ended_short_part": "벽이 {reached} mm 지점({place} 부근)에서 만나므로, 요청한 {asked} mm에 못 미쳐 그곳에서 끝납니다",
@@ -77,6 +98,9 @@
     "diagnostic.ended_short_through": "벽이 바디 내부의 {place} 부근에서 만나므로 완전히 관통하지 않습니다",
     "diagnostic.draft_ended_short": "구배를 준 벽이 중립 평면에서 {asked} mm 떨어진 면 {face}에 닿기 전에 {reached} mm 지점({place} 부근)에서 만납니다. 그 면은 없어지고 바디가 더 일찍 끝납니다",
     "diagnostic.draft_face_used_up": "구배로 면 {face}이(가) 없어졌습니다. 옆 면들이 그 위 {place} 부근에서 만납니다",
-    "diagnostic.draft_faces_used_up": "구배로 면 {face} 외 {others}개 면이 없어졌습니다. 옆 면들이 그 위 {place} 부근에서 만납니다"
+    "diagnostic.draft_faces_used_up": "구배로 면 {face} 외 {others}개 면이 없어졌습니다. 옆 면들이 그 위 {place} 부근에서 만납니다",
+    "diagnostic.offset_face_used_up": "이동으로 {place} 부근의 면 {face}이(가) 없어졌습니다",
+    "diagnostic.offset_faces_used_up": "이동으로 {place} 부근의 면 {face} 외 {others}개 면이 없어졌습니다",
+    "diagnostic.offset_used_up_unnumbered": "이동으로 {place} 부근의 면 하나가 없어졌습니다"
   }
 }
