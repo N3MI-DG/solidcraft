@@ -6,9 +6,17 @@ use std::collections::HashMap;
 
 use solidcraft_math::cylinder::{on_turn_about, quarter_radials, station};
 use solidcraft_math::det::DetMath;
-use solidcraft_math::vector::{add, cross, dot, length_squared, scaled, sub};
+use solidcraft_math::vector::{cross, dot, length_squared, scaled};
 
 use crate::Mesh;
+
+fn add(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    std::array::from_fn(|i| a[i] + b[i])
+}
+
+fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    std::array::from_fn(|i| a[i] - b[i])
+}
 
 /// A round wall: a cylinder of `radius` about the unit `axis` through `point`.
 #[derive(Clone, Copy, Debug, PartialEq)]
