@@ -165,6 +165,7 @@ crates/engine/src/tests/fillet_inside_out_saved.rs::a_fillet_0_69_0_turned_insid
 crates/engine/src/tests/nudge_slivers.rs::rounds_that_overlap_are_still_refused D39 the rounds were the slab's two long top edges at 2, over half its 3.5 mm thickness, which rule B now...
 crates/engine/src/tests/offset_over_features.rs::a_move_that_would_lose_a_pin_is_refused_and_names_it D125+PF7468 the move keeps the pin, at the derived volume
 crates/engine/src/tests/patch_half_discs_saved.rs::a_patch_whose_edges_cannot_be_worked_out_still_opens unknown the port's look for former edge numbers finds all three picks, the same edges and the same face as without the field
+crates/engine/src/tests/reduced_rim_round_saved.rs::a_rim_round_0_70_0_reduced_is_kept_as_saved_and_has_its_full_size_once_edited D134+PF8766 the saved round says keep_edges, so the edited sizes keep the boss's foot; main's round rolls past it
 crates/engine/src/tests/rim_blend_past_the_side_saved.rs::a_chamfer_past_the_side_refused_by_0_69_0_builds_on_open D99+PF7241 the foot in the ball stood 2 in a straight line, not 2 round it
 crates/engine/src/tests/rim_blend_past_the_side_saved.rs::a_refused_rim_blend_builds_on_open D148+PF6853 the blend's warning that it cut through the side's edge, with its two places; main says nothing
 crates/engine/src/tests/robustness.rs::rounds_wider_than_half_the_wall_meet_in_a_mitre_and_never_open_the_surface D39 radius 1 was refused, as the pin refuses it
@@ -176,6 +177,7 @@ crates/engine/src/thread_tests.rs::offset_face_moves_a_thread_flank_beside_root_
 crates/engine/src/thumbnail.rs::a_picture_meshes_its_bodies_at_once_and_draws_what_one_by_one_would D20 main's warmed each body's reference mesh (mesh_in_place) on threads and checked it was kept
 crates/engine/tests/chamfer_no_size_builds.rs::a_chamfer_no_size_of_which_builds_says_why_not_too_large PF4427 the pin built no size of this chamfer, so it said why instead of "too large"
 crates/engine/tests/shell_regressions.rs::a_closed_shell_of_a_cone_with_a_variable_rim_round_is_never_the_solid_unchanged PF4819 the pin's test wants the shell refused for its cavity and the solid kept
+crates/engine/tests/shell_regressions.rs::a_shell_of_a_wall_with_very_close_breaks_builds unknown the volume is the wall's own integral, within 1e-6 mm over the shell's area; main asked 1e-5 mm3 around 0.69.0's figure
 crates/engine/tests/unit/boolean_regression_tests.rs::a_surface_of_open_and_closed_shells_is_trimmed_again D136 a closed surface is written as a surface, not as a solid; the file is read back to show it
 crates/engine/tests/unit/boolean_regression_tests.rs::a_whole_turn_revolve_cut_from_a_whole_turn_revolve_body_builds unknown was the pin's 8854.30886576782 within 1e-6
 crates/engine/tests/unit/cmd/config_certificate_tests.rs::legacy_v9_annulus_outer_side_emboss_asks_for_its_face_again PF5388 the message says the name without the marks (`?`), which only the file keeps

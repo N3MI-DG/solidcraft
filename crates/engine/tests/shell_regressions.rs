@@ -466,8 +466,14 @@ fn shell_of_a_stitched_railed_loft_with_split_rims() {
 ///
 /// The wall is the cubic with points (40, 20), (33, 26), (20, 14), (8, 27), (0, 20) and one knot
 /// at its middle; the area under it is 870.7 mm² by the integral of its two Bezier pieces, so the
-/// block is 8707 mm³. 2794.751476 mm³ is the shell 0.69.0 builds of the same wall with the clean
-/// knot vector.
+/// block is 8707 mm³.
+///
+/// The cavity is 10 − 1.5 = 8.5 mm deep, its plan between y = 1.5, x = 1.5, x = 38.5 and the wall
+/// moved 1.5 mm in along its normal, taken here in 20000 steps a piece.
+///
+/// Test change: main asks 1e-5 mm³ around the volume 0.69.0 built. The volume may be off by the
+/// design's tolerance, 1e-6 mm, over the shell's whole area: outside the plan, the walls 10 mm high
+/// and the open rim, inside the floor and the walls 8.5 mm high.
 #[test]
 fn a_shell_of_a_wall_with_very_close_breaks_builds() {
     let step = include_str!("../src/tests/fixtures/shell-close-knot-wall.step");
@@ -480,8 +486,56 @@ fn a_shell_of_a_wall_with_very_close_breaks_builds() {
     assert!((solid - 8707.0).abs() < 1e-6, "block: {solid}");
     run(&mut s, "solid.shell", json!({"faces": [[20, 5, 10]], "thickness": 1.5}));
     sound(&s);
+    // The wall's two Bezier pieces, split at its knot, run from x = 40 down to 0. `[x, y]` of the
+    // wall and of the wall moved in, at `t` of a piece.
+    let pieces = [[[40.0, 20.0], [33.0, 26.0], [26.5, 20.0], [20.25, 20.25]], [[20.25, 20.25], [14.0, 20.5], [8.0, 27.0], [0.0, 20.0]]];
+    let at = |p: &[[f64; 2]; 4], t: f64| {
+        let u = 1.0 - t;
+        let on = |d: usize| u * u * u * p[0][d] + 3.0 * t * u * u * p[1][d] + 3.0 * t * t * u * p[2][d] + t * t * t * p[3][d];
+        let way = |d: usize| u * u * (p[1][d] - p[0][d]) + 2.0 * t * u * (p[2][d] - p[1][d]) + t * t * (p[3][d] - p[2][d]);
+        let (dx, dy) = (way(0), way(1));
+        let len = (dx * dx + dy * dy).sqrt();
+        ([on(0), on(1)], [on(0) - 1.5 * dy / len, on(1) + 1.5 * dx / len])
+    };
+    let steps = 20_000_u32;
+    let (mut outer, mut inner) = (Vec::new(), Vec::new());
+    for p in &pieces {
+        for k in 0..=steps {
+            let (o, i) = at(p, f64::from(k) / f64::from(steps));
+            outer.push(o);
+            inner.push(i);
+        }
+    }
+    // The run's length, the area under it down to `floor` and its heights over that at both ends,
+    // between x = `left` and x = `right`.
+    let run = |points: &[[f64; 2]], left: f64, right: f64, floor: f64| {
+        let (mut length, mut area, mut ends) = (0.0, 0.0, [0.0; 2]);
+        for w in points.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            if a[0] <= b[0] || b[0] >= right || a[0] <= left {
+                continue;
+            }
+            let y = |x: f64| a[1] + (b[1] - a[1]) * (a[0] - x) / (a[0] - b[0]) - floor;
+            let (x0, x1) = (a[0].min(right), b[0].max(left));
+            let (y0, y1) = (y(x0), y(x1));
+            length += ((x0 - x1) * (x0 - x1) + (y0 - y1) * (y0 - y1)).sqrt();
+            area += (x0 - x1) * (y0 + y1) / 2.0;
+            if a[0] >= right {
+                ends[0] = y0;
+            }
+            if b[0] <= left {
+                ends[1] = y1;
+            }
+        }
+        (length, area, ends[0] + ends[1])
+    };
+    let (wall, plan, sides) = run(&outer, 0.0, 40.0, 0.0);
+    let (lining, cavity, linings) = run(&inner, 1.5, 38.5, 1.5);
+    assert!((plan - 870.7).abs() < 1e-6 && (sides - 40.0).abs() < 1e-9, "the plan is {plan}, its sides {sides}");
+    let want = 8707.0 - 8.5 * cavity;
+    let area = plan + 10.0 * (40.0 + sides + wall) + (plan - cavity) + cavity + 8.5 * (37.0 + linings + lining);
     let got = volume(&s);
-    assert!((got - 2_794.751_476).abs() < 1e-5, "shell volume {got}");
+    assert!((got - want).abs() < 1e-6 * area, "shell volume {got}, wanted {want} within 1e-6 mm over {area} mm²");
 }
 
 /// #24206: a 40 × 20 × 10 block with one quadratic spline wall whose two double breaks are

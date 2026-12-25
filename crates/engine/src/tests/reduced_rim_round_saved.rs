@@ -11,13 +11,17 @@ fn holds(s: &mut Session, when: &str, volume: f64) {
 }
 
 /// The volume of the 40 x 40 x 10 plate and its boss (radius 8, 0.5 high) with the boss's top rim
-/// rounded `r` past its foot. In the half plane through the axis the round's circle has its centre
-/// `r` in from the rim and `r` down from the top, and meets the plate `s = sqrt(r^2 - (r - h)^2)`
-/// out from the centre. What is left of the boss is the disc of radius `8 - r` and, over each
-/// height, the circle's reach `x` past it, so the boss is `int pi (8 - r + x)^2 dz` for `z` from
-/// `r - h` to `r` above the centre, with `x^2 = r^2 - z^2`.
+/// rounded `r`, wider than the boss is high, its foot kept. In the half plane through the axis the
+/// round's circle touches the top, `r` above its centre, and passes through the foot, so its centre
+/// is `s = sqrt(r^2 - (r - h)^2)` in from the foot. The boss is `int pi (8 - s + x)^2 dz`, `x` the
+/// circle's reach past its centre at each height, for `z` from `r - h` to `r` above the centre, with
+/// `x^2 = r^2 - z^2`.
+///
+/// Test change: main's round rolls past the foot (centre `r` in from the rim). The saved file says
+/// `"overflow": "keep_edges"`, and D134 keeps the foot there (scx PF8766).
 fn rounded(r: f64) -> f64 {
-    let (h, c) = (0.5_f64, 8.0 - r);
+    let h = 0.5_f64;
+    let c = 8.0 - (r * r - (r - h) * (r - h)).sqrt();
     let low = r - h;
     let segment = 0.5 * (r * r * (PI / 2.0 - solidcraft_math::det::asin(low / r)) - low * (r * r - low * low).sqrt());
     let squares = r * r * h - (r * r * r - low * low * low) / 3.0;
