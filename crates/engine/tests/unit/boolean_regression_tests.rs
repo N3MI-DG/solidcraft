@@ -7435,7 +7435,9 @@ fn a_mutual_trim_of_three_takes_a_closed_revolved_surface() {
 ///
 /// Test change: main holds material in a closed can and writes it as a solid, one
 /// MANIFOLD_SOLID_BREP here. The port writes a closed surface as a surface, as it writes an uncut
-/// can (decision 136), so none is written, and what was written is read back to show it.
+/// can (decision 136), so none is written, and what was written is read back to show it. It is
+/// written as file.export writes it, since only the model knows the body is a surface: a Stitch can
+/// make a solid with an open sheet beside it (see the next test).
 #[test]
 fn a_surface_of_open_and_closed_shells_is_trimmed_again() {
     let pi = std::f64::consts::PI;
@@ -7463,7 +7465,10 @@ fn a_surface_of_open_and_closed_shells_is_trimmed_again() {
         };
         s.execute("surface.trim", &json!({"body": "Can", "tool": {"body": "First"}, "keep": [top, other]})).unwrap();
         near(&s, 260.0 * pi + whole, 2 + faces, "the first cut");
-        let step = solidcraft_kernel::step_export(&[&s.model.state().body("Can").unwrap().body], "SolidCraft").unwrap();
+        // As file.export writes it: which body is a surface is the model's word, not the kernel's.
+        let written = s.model.state().body("Can").unwrap().exchange_body().unwrap().into_owned();
+        assert!(solidcraft_kernel::cadir::write(&written).is_err(), "the neutral model has no form for the closed shell");
+        let step = solidcraft_kernel::step_export(&[&written], "SolidCraft").unwrap();
         assert_eq!(step.matches("ADVANCED_FACE(").count(), 2 + faces, "every face is written");
         assert_eq!(step.matches("MANIFOLD_SOLID_BREP(").count(), 0, "a surface holds no material");
         let back = solidcraft_kernel::step_import(&step).unwrap();
@@ -7492,6 +7497,51 @@ fn a_surface_of_open_and_closed_shells_is_trimmed_again() {
         s.execute("surface.trim", &json!({"body": "Can", "tool": {"body": "Third"}, "keep": [top, other]})).unwrap();
         near(&s, 200.0 * pi + whole, 2 + faces, "the first can again");
     }
+}
+
+/// Two bodies of one closed can (radius 10, height 20) and one open sheet: a revolved surface of a
+/// can and a tube, trimmed, holds no solid in the files written, though the can still closes; a
+/// Stitch of the can and a 10 x 10 sheet inside it holds the can as a solid. In STEP and in IGES
+/// (entity 186 is a solid, 514 a shell).
+#[test]
+fn only_the_stitched_one_of_two_bodies_with_an_open_and_a_closed_shell_is_written_as_a_solid() {
+    let dir = tempfile::tempdir().unwrap();
+    let written = |s: &mut Session, name: &str| {
+        let mut read = |ending: &str| {
+            let path = dir.path().join(format!("{name}.{ending}"));
+            s.execute("file.export", &json!({"path": path, "bodies": ["Can"]})).unwrap();
+            std::fs::read_to_string(&path).unwrap()
+        };
+        let (step, iges) = (read("step"), read("igs"));
+        let entities =
+            |number: &str| iges.lines().filter(|l| l.get(72..73) == Some("D") && l.get(..8).is_some_and(|n| n.trim() == number)).count() / 2;
+        let count = |what: &str| step.matches(what).count();
+        ([count("MANIFOLD_SOLID_BREP("), count("CLOSED_SHELL("), count("OPEN_SHELL(")], [entities("186"), entities("514")])
+    };
+    let with_patch = |z: f64, half: f64| {
+        let mut s = crate::session();
+        let mut run = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd}: {e}"));
+        run("sketch.create", json!({"plane": "XZ", "name": "S"}));
+        run("sketch.line", json!({"points": [[0, 0], [10, 0], [10, 20], [0, 20]]}));
+        run("sketch.line", json!({"points": [[0, 30], [10, 30], [10, 50], [0, 50]]}));
+        run("sketch.finish", json!({}));
+        run("sketch.create", json!({"plane": "XY", "offset": z, "name": "P"}));
+        run("sketch.rectangle.two_point", json!({"p0": [-half, -half], "p1": [half, half]}));
+        run("sketch.finish", json!({}));
+        run("surface.patch", json!({"sketch": "P", "body_name": "Sheet"}));
+        s
+    };
+    let mut trimmed = with_patch(-40.0, 15.0);
+    let both = json!({"sketch": "S", "axis": "Z", "curves": ["l1", "l2", "l3", "l4", "l5", "l6"], "body_name": "Can"});
+    trimmed.execute("surface.revolve", &both).unwrap();
+    trimmed.execute("surface.trim", &json!({"body": "Can", "tool": {"body": "Sheet"}, "keep": [[5, 0, 0], [5, 0, -30]]})).unwrap();
+    assert_eq!(written(&mut trimmed, "trimmed"), ([0, 1, 1], [0, 2]));
+
+    let mut stitched = with_patch(-10.0, 5.0);
+    let one = json!({"sketch": "S", "axis": "Z", "curves": ["l1", "l2", "l3"], "body_name": "Can"});
+    stitched.execute("surface.revolve", &one).unwrap();
+    stitched.execute("surface.stitch", &json!({"bodies": ["Can", "Sheet"]})).unwrap();
+    assert_eq!(written(&mut stitched, "stitched"), ([1, 1, 1], [1, 2]));
 }
 
 /// A solid is still no surface to trim: as the body to cut, as the cutting body and on either side

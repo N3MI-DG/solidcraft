@@ -33,11 +33,11 @@ impl Body {
         self.held_body().and_then(|h| h.is_sheet()).unwrap_or(false)
     }
 
-    /// A copy of a closed body whose material regions are empty space, so STEP and IGES export it
-    /// as a closed surface rather than a solid, keeping colour, paint and material: [`as_surface`]
-    /// without its history. The body itself when it is already a surface.
+    /// A copy of the body whose material regions are empty space, so STEP and IGES export its
+    /// closed shells as closed surfaces rather than solids, keeping colour, paint and material:
+    /// [`as_surface`] without its history. The body itself when no region of it holds material.
     pub fn as_closed_surface(&self) -> Result<Body> {
-        if self.is_surface() {
+        if !self.is_mesh() && self.material_region_count() == 0 {
             return Ok(self.clone());
         }
         Ok(as_surface(self)?.without_history().with_color(self.color()).with_paint(self.paint().cloned()).with_material(self.material().cloned()))

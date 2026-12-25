@@ -76,7 +76,10 @@ fn export_body(
         name: b.name.clone(),
         definition: b.definition_name().to_string(),
         is_mesh: geometry.is_some_and(solidcraft_kernel::Body::is_mesh),
-        record: geometry.ok_or_else(|| "it has no geometry".to_string()).and_then(|g| solidcraft_kernel::brep_body(g).map_err(|e| e.to_string())),
+        record: geometry.ok_or_else(|| "it has no geometry".to_string()).and_then(|g| {
+            // A surface's closed shell is no solid here either (decision 136).
+            b.exchange_of(g).and_then(|g| solidcraft_kernel::brep_body(&g)).map_err(|e| e.to_string())
+        }),
         mesh: geometry.filter(|g| needs.meshes == Meshes::Every || g.is_mesh()).map(|g| mesh_of(g, quality)),
         offset,
         source_transform: *b.source_transform,

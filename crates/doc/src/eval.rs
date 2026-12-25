@@ -673,15 +673,21 @@ impl ModelBody {
         !self.is_open() && !self.is_closed_sheet()
     }
 
-    /// The body as exchange formats (STEP, IGES) should write it: a closed surface body whose
-    /// kernel record still carries a material region (`self.sheet`, #21969) gets its bounded
-    /// regions marked void so exporters write a closed-shell surface instead of a solid (#35269).
-    /// Every other body is borrowed as it is.
+    /// The body as exchange formats (STEP, IGES) should write it: a surface body whose kernel
+    /// record still carries a material region (`self.sheet`, #21969) gets its bounded regions
+    /// marked void so exporters write a closed-shell surface instead of a solid (#35269), also
+    /// where another of its shells is open. Every other body is borrowed as it is: one that is no
+    /// surface by what made it keeps the solid it has beside an open sheet (a Stitch makes such a one).
     pub fn exchange_body(&self) -> std::result::Result<std::borrow::Cow<'_, Body>, solidcraft_kernel::KernelError> {
-        if self.is_closed_sheet() && !self.body.is_surface() {
-            Ok(std::borrow::Cow::Owned(self.body.as_closed_surface()?))
+        self.exchange_of(&self.body)
+    }
+
+    /// [`ModelBody::exchange_body`] of `shown`, this body or a copy of it placed elsewhere.
+    pub fn exchange_of<'b>(&self, shown: &'b Body) -> std::result::Result<std::borrow::Cow<'b, Body>, solidcraft_kernel::KernelError> {
+        if self.sheet && !shown.is_mesh() && shown.material_region_count() > 0 {
+            Ok(std::borrow::Cow::Owned(shown.as_closed_surface()?))
         } else {
-            Ok(std::borrow::Cow::Borrowed(&self.body))
+            Ok(std::borrow::Cow::Borrowed(shown))
         }
     }
 
