@@ -1168,9 +1168,10 @@ Each entry says:
 - **Reading:** scx reads such a model as a solid unless it is asked for the surface (`ReadOptions::reading_closed_models`). We ask only where the file's preprocessor is SolidCraft and the saved import has `closed_surface_models`; an import saved before that keeps its solid.
 - **IGES goes further than main:** a closed surface in an IGES file we wrote also opens as the surface. In main it comes back as a solid. Why: what was exported as a surface should come back as one, in both formats, and we write a closed shell outside a solid only for a closed surface. Decided by the port coordinator, 2026-12-23. Designs that already hold such an import keep the solid: the text they saved says so.
 - **Other formats:** those written from scx's neutral model have no form for a closed surface. The export stops and says to make it a solid with Stitch, or to use STEP or IGES.
+- **A surface body of open and closed shells** is included: each shell is written as a surface, the closed one too, where main writes the closed one as a solid.
 - **A face that belongs to no solid and no surface** stops the export and is named. No face is left out in silence.
 - **Decided:** main #35269 and scx, 2026-12-23 (PF7473).
-- **Tests:** main's: kernel `a_closed_surface_body_round_trips_through_step_and_writes_iges_closed_shell`, `a_closed_surface_is_written_and_read_back_as_a_surface`; ours: kernel `a_closed_surface_comes_back_from_our_iges_as_a_surface_and_from_another_s_as_a_solid`; main's io `a_closed_surface_revolve_exports_as_surface_in_step_and_iges_and_reimports_as_surface`.
+- **Tests:** main's: kernel `a_closed_surface_body_round_trips_through_step_and_writes_iges_closed_shell`, `a_closed_surface_is_written_and_read_back_as_a_surface`; ours: kernel `a_closed_surface_comes_back_from_our_iges_as_a_surface_and_from_another_s_as_a_solid`; main's io `a_closed_surface_revolve_exports_as_surface_in_step_and_iges_and_reimports_as_surface`; engine `a_surface_of_open_and_closed_shells_is_trimmed_again` (the file is read back).
 - **Status:** branch `catchup-bce254529d`; needs scx bc3081b288; not compiled yet.
 
 ### 137. A draft or an offset that leaves a gap says what no longer meets (scx PF7212)

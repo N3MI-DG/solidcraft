@@ -7428,9 +7428,14 @@ fn a_mutual_trim_of_three_takes_a_closed_revolved_surface() {
 
 /// One surface body of several shells, some closed, is trimmed again and again (#35984). Two cans
 /// of radius 10 and height 20 on one axis are 600π each; the first cut at z = -8 keeps 260π and the
-/// other stays closed, written to STEP as the solid the kernel holds, as an uncut can is. Cut
-/// again, the other one keeps its top and 10 of its wall, 300π, and the first its top and 5, 200π.
-/// The same with the second can made without its top, 500π, and the first closed from the start.
+/// other stays closed. Written to STEP and read back, both are surfaces of the same area, one open
+/// and one closed (with the second can's top). Cut again, the other one keeps its top and 10 of its
+/// wall, 300π, and the first its top and 5, 200π. The same with the second can made without its
+/// top, 500π, and the first closed from the start.
+///
+/// Test change: main holds material in a closed can and writes it as a solid, one
+/// MANIFOLD_SOLID_BREP here. The port writes a closed surface as a surface, as it writes an uncut
+/// can (decision 136), so none is written, and what was written is read back to show it.
 #[test]
 fn a_surface_of_open_and_closed_shells_is_trimmed_again() {
     let pi = std::f64::consts::PI;
@@ -7460,7 +7465,20 @@ fn a_surface_of_open_and_closed_shells_is_trimmed_again() {
         near(&s, 260.0 * pi + whole, 2 + faces, "the first cut");
         let step = solidcraft_kernel::step_export(&[&s.model.state().body("Can").unwrap().body], "SolidCraft").unwrap();
         assert_eq!(step.matches("ADVANCED_FACE(").count(), 2 + faces, "every face is written");
-        assert_eq!(step.matches("MANIFOLD_SOLID_BREP(").count(), usize::from(faces == 3));
+        assert_eq!(step.matches("MANIFOLD_SOLID_BREP(").count(), 0, "a surface holds no material");
+        let back = solidcraft_kernel::step_import(&step).unwrap();
+        assert!(back.bodies.iter().all(|b| b.body.is_surface() && !b.closed), "read back as surfaces: {:?}", back.warnings);
+        let shells: usize = back.bodies.iter().map(|b| b.body.shell_count()).sum();
+        let rims: usize = back.bodies.iter().map(|b| b.body.view().unwrap().open_edges().len()).sum();
+        assert_eq!(
+            (shells, rims),
+            (2, if faces == 3 { 1 } else { 2 }),
+            "both shells, open at the first cut's rim, the second can's only where it has no top"
+        );
+        // Within the design's tolerance along the rims: at most two circles of radius 10 a face.
+        let slack = solidcraft_geom::LINEAR_TOL * (2 + faces) as f64 * 2.0 * 20.0 * pi;
+        let area: f64 = back.bodies.iter().map(|b| solidcraft_kernel::measure(&b.body).unwrap().area).sum();
+        assert!((area - (260.0 * pi + whole)).abs() <= slack, "read back: {area}");
         // The second can's top (where it has one) and 10 of its wall, by the whole sheet and in a mutual trim.
         let left = 200.0 * pi + if faces == 3 { 100.0 * pi } else { 0.0 };
         for trim in [
