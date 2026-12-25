@@ -347,7 +347,9 @@ pub struct ValidationParams {
     #[serde(default, deserialize_with = "validation_mode")]
     pub mode: Option<ValidationMode>,
     /// Check the bodies now: the faces built with Certify Geometry off are proved first, and the
-    /// reply says what the proofs gave (`proved`). Default false.
+    /// reply says what the proofs gave (`proved`), which bodies' faces cross (`crossings`) and
+    /// what the full check finds, leaves undecided or takes unproved in each body (`checks`).
+    /// Default false.
     #[serde(default)]
     pub prove: bool,
 }
@@ -366,6 +368,28 @@ pub struct ValidationReply {
     /// face), the first such edge found in each.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crossings: Option<Vec<BodyCrossing>>,
+    /// With `prove`: what the kernel's full check, every proof asked, says of each body, in body
+    /// order. Mesh bodies are left out: they have nothing to check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checks: Option<Vec<BodyCheck>>,
+}
+
+/// What the kernel's full check says of a body. All four lists empty: the body is proved.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct BodyCheck {
+    /// The body, by name.
+    pub body: String,
+    /// What is wrong with the body, one `Kind: detail` each.
+    pub findings: Vec<String>,
+    /// What the check could not decide, one `Kind: detail` each: the body is not known to be
+    /// wrong there, nor to be right.
+    pub undecided: Vec<String>,
+    /// The vertices where the body is not manifold, one `Kind: detail` each. A body may have some
+    /// and pass.
+    pub not_manifold: Vec<String>,
+    /// The proofs the body still owes, each once, by name: decisions its features took on
+    /// samples, with Certify Geometry off. The body may well be right.
+    pub not_proved: Vec<String>,
 }
 
 /// A body two of whose faces cross: an edge of it runs through the inside of one of its faces.

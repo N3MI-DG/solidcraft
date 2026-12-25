@@ -649,18 +649,28 @@ fn owed_by<'a>(bases: impl IntoIterator<Item = &'a scx_num::cert::Basis>) -> Vec
     owed.into_iter().map(|o| format!("{o:?}")).collect()
 }
 
-/// Whether scx's full check of `b`, under `Proofs::Prove`, proves it: every bound it reads,
-/// a Deferred record's too, is proved, and it finds nothing (a vertex that is not manifold
-/// alone aside, as the per-feature check passes it). `Err` where the check cannot run.
-pub(crate) fn proves_under_prove(b: &ScxBody) -> Result<bool, BackendError> {
-    let found = crate::rigor::with_rigor(crate::rigor::Rigor::Certified, || with_cx(|cx| scx_check::check(&b.body, cx, scx_check::Scope::Full)));
-    match found {
-        Ok(found) => Ok(found.undecided.is_empty()
-            && found.unchecked.is_empty()
-            && found.list.iter().all(|f| matches!(f, scx_check::Finding::VertexNotManifold { .. }))),
-        Err(scx_check::CheckError::Cancelled) => Err(BackendError::Cancelled("scx check".into())),
-        Err(e) => Err(BackendError::Failed(format!("scx check: {e:?}"))),
+/// scx's full check of `b` at this thread's rigor, its answers told apart
+/// ([`crate::FullCheckReport`]). A check that ran out of work is an undecided question; `Err` only
+/// where it was cancelled.
+pub(crate) fn full_check_report(b: &ScxBody) -> Result<crate::FullCheckReport, BackendError> {
+    let line = |d: String| format!("{}: {d}", kind(&d));
+    let mut out = crate::FullCheckReport::default();
+    let found = match with_cx(|cx| scx_check::check(&b.body, cx, scx_check::Scope::Full)) {
+        Ok(found) => found,
+        Err(scx_check::CheckError::Cancelled) => return Err(BackendError::Cancelled("scx check".into())),
+        Err(e) => {
+            out.undecided.push(line(format!("{e:?}")));
+            return Ok(out);
+        }
+    };
+    for f in &found.list {
+        let of = if matches!(f, scx_check::Finding::VertexNotManifold { .. }) { &mut out.not_manifold } else { &mut out.findings };
+        of.push(line(finding_line(f)));
     }
+    out.undecided.extend(found.undecided.iter().map(|u| line(format!("{u:?}"))));
+    let owed: std::collections::BTreeSet<scx_num::cert::Owed> = found.unchecked.iter().map(|(_, owed)| *owed).collect();
+    out.not_proved.extend(owed.into_iter().map(|o| format!("{o:?}")));
+    Ok(out)
 }
 
 pub(crate) fn prove(b: &ScxBody, faces: Option<&[u64]>) -> Option<Result<Vec<(u64, Certainty)>, BackendError>> {

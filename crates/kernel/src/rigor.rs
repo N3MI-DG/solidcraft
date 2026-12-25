@@ -250,11 +250,23 @@ impl crate::Body {
         if looked.is_empty() {
             return Ok(Proved::default());
         }
-        let held = self.scx_held()?;
-        let proved = crate::scx::queries::proves_under_prove(held).map_err(crate::KernelError::from)?;
-        let certainty = if proved { Certainty::Proved } else { Certainty::Unchecked };
+        let report = with_rigor(Rigor::Certified, || crate::full_check_report(self))?;
+        let certainty = certainty_by(&report);
         Ok(Proved { faces: looked.into_iter().map(|f| (f, certainty)).collect() })
     }
+
+    /// [`Self::prove`] of every unchecked face, read from `report`: this body's full check made
+    /// certified ([`crate::full_check_report`]), for a caller that has it already.
+    #[must_use]
+    pub fn proved_by(&self, report: &crate::FullCheckReport) -> Proved {
+        let certainty = certainty_by(report);
+        Proved { faces: self.unchecked_faces().into_iter().map(|f| (f, certainty)).collect() }
+    }
+}
+
+/// The certainty the certified full check `report` gives a body's unchecked faces.
+fn certainty_by(report: &crate::FullCheckReport) -> Certainty {
+    if report.proves() { Certainty::Proved } else { Certainty::Unchecked }
 }
 
 /// `body` with its blend faces unchecked when this thread is [`Rigor::Fast`]. On scx every face

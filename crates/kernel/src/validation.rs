@@ -233,6 +233,47 @@ pub fn full_check_findings(body: &Body) -> Result<Option<String>> {
     })
 }
 
+/// What the kernel's full check says of a body ([`full_check_report`]), each kind of answer on
+/// its own: a question the check could not decide is no finding, and no pass either.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct FullCheckReport {
+    /// What the check found wrong, one `Kind: detail` each, as [`full_check_findings`] gives them.
+    pub findings: Vec<String>,
+    /// What the check could not decide, one `Kind: detail` each. A check that ran out of work is
+    /// one of these, and answered nothing else.
+    pub undecided: Vec<String>,
+    /// The vertices where the body is not manifold, one `Kind: detail` each. They fail no body.
+    pub not_manifold: Vec<String>,
+    /// The proofs the body still owes, each once, by scx's name for it (as
+    /// [`crate::Body::sampled_not_proved`] names them): taken as recorded, not proved. A body made
+    /// with Certify Geometry off may owe some and be right.
+    pub not_proved: Vec<String>,
+}
+
+impl FullCheckReport {
+    /// Whether the check proved the body: nothing found, undecided or owed. A vertex that is not
+    /// manifold is passed.
+    #[must_use]
+    pub fn proves(&self) -> bool {
+        self.findings.is_empty() && self.undecided.is_empty() && self.not_proved.is_empty()
+    }
+}
+
+/// The full check of `body` at this thread's rigor, told apart as [`FullCheckReport`] does. A mesh
+/// body has nothing to check: an empty report.
+///
+/// # Errors
+///
+/// The check was cancelled, or failed in the kernel.
+pub fn full_check_report(body: &Body) -> Result<FullCheckReport> {
+    if body.is_mesh() {
+        return Ok(FullCheckReport::default());
+    }
+    let held = body.scx_held()?;
+    crate::guard("body check", || crate::scx::queries::full_check_report(held).map_err(KernelError::from))
+}
+
 /// Outcome of the kernel's check of a body, as [`held_check`] reads it.
 enum Verdict {
     /// The check accepted the body.

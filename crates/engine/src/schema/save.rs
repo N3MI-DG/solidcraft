@@ -219,6 +219,14 @@ pub struct SaveResult {
     /// omitted only because a sketch is open (`cache_not_saved` alone says that).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warnings: Option<Vec<String>>,
+    /// With Certify Geometry on: one item for each body the kernel's full check fails, or could
+    /// not check, naming what it found. Also in `warnings`. The file is written all the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub full_check: Option<Vec<String>>,
+    /// With Certify Geometry on: one item for each body the full check left questions undecided
+    /// on, naming them. Such a body is not known to be wrong, nor to be right. Not in `warnings`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub full_check_undecided: Option<Vec<String>>,
     /// Saving to a new file: the component link check stopped at a link graph limit, as opening
     /// the file will say. Also the last of `warnings`.
     #[serde(default, skip_serializing_if = "Option::is_none")]

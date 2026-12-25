@@ -219,3 +219,33 @@ fn a_body_the_check_refuses_still_fails_its_feature_once_per_feature() {
         assert!(off.is_ok(), "off keeps the body the check refuses: {off:?}");
     }
 }
+
+/// With `prove` the reply gives each body's full check in three parts. A block whose top face a
+/// slit cuts (`STEP_BLOCK_WITH_A_SLIT`, a part made faulty on purpose, taken in with the check
+/// after each feature off) has a finding, and nothing undecided. A box with a round, built with
+/// Certify Geometry off, has no finding: it owes proofs, so its faces stay unproved.
+#[test]
+fn a_check_on_request_tells_a_bodys_findings_from_the_proofs_it_owes() {
+    solidcraft_kernel::rigor::following_designs(|| {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("slit.step");
+        std::fs::write(&path, solidcraft_kernel::STEP_BLOCK_WITH_A_SLIT).unwrap();
+        let mut s = Session::default();
+        s.execute("diagnostics.validation", &json!({"mode": "off"})).unwrap();
+        s.execute("file.insert_step", &json!({"path": path})).unwrap();
+        s.execute("solid.box", &json!({"length": 20, "width": 20, "height": 20, "corner": [50, 0, 0], "operation": "new", "body_name": "Round"}))
+            .unwrap();
+        s.execute("solid.fillet", &json!({"body": "Round", "edges": [[60, 0, 20]], "radius": 2})).unwrap();
+        assert!(s.execute("diagnostics.validation", &json!({})).unwrap().get("checks").is_none(), "only with prove");
+        let said = s.execute("diagnostics.validation", &json!({"prove": true})).unwrap();
+        let checks = said["checks"].as_array().unwrap();
+        assert_eq!(checks.len(), 2, "{said}");
+        let round = checks.iter().find(|c| c["body"] == "Round").unwrap();
+        let slit = checks.iter().find(|c| c["body"] != "Round").unwrap();
+        let found = slit["findings"].as_array().unwrap();
+        assert!(found.iter().any(|f| f.as_str().unwrap().starts_with("Slit: ")), "{said}");
+        assert_eq!((&slit["undecided"], &round["findings"], &round["undecided"]), (&json!([]), &json!([]), &json!([])), "{said}");
+        assert!(!round["not_proved"].as_array().unwrap().is_empty(), "{said}");
+        assert_eq!(said["proved"]["not_proved"], json!(["Round"]), "{said}");
+    });
+}

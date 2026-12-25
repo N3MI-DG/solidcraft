@@ -1205,7 +1205,7 @@ pub use validation::warning_at;
 pub use validation::{Checked, NotChecked};
 pub use validation::{EndedWhat, FeatureNote, with_feature_notes};
 pub use validation::{FeatureNotes, noted, renote};
-pub use validation::{full_check_findings, with_full_check};
+pub use validation::{FullCheckReport, full_check_findings, full_check_report, with_full_check};
 pub use validity::Validity;
 pub use validity::validity;
 pub use validity::{Crossing, crossing};

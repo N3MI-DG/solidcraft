@@ -3510,7 +3510,12 @@ fn write(
         && let Some(reply) = reply.as_object_mut()
         && s.doc.certify_geometry
     {
-        let found = full_check_warnings(s, &[]);
+        let checks = full_checks(s, &[]);
+        let undecided: Vec<Value> = checks.iter().filter_map(|(name, found)| undecided_line(name, found.as_ref())).map(Value::String).collect();
+        if !undecided.is_empty() {
+            reply.insert("full_check_undecided".into(), Value::Array(undecided));
+        }
+        let found: Vec<String> = checks.iter().filter_map(|(name, found)| full_check_line(name, found.as_ref())).collect();
         if !found.is_empty() {
             if let Value::Array(warnings) = reply.entry("warnings").or_insert_with(|| Value::Array(Vec::new())) {
                 warnings.extend(found.iter().cloned().map(Value::String));
@@ -3881,6 +3886,8 @@ fn write_bytes(
         // reported in `cache_not_saved` alone and the save reads as the success it is (#37243).
         warnings: cache_not_saved.as_ref().filter(|_| s.active_sketch.is_none()).map(|message| vec![message.clone()]),
         link_warning: None,
+        full_check: None,
+        full_check_undecided: None,
         cache_not_saved,
         // The file's copy left them out (`design_at`); the session keeps them (#11512).
         print_faces_left_out: if s.keep_print_faces { Vec::new() } else { super::print_face::bodies_with_print_faces(s) },
@@ -5306,6 +5313,44 @@ fn refuse_cancelled_export() -> Result<()> {
     Ok(())
 }
 
+/// The full check of each of `bodies` (every body when empty), in body order: its name with the
+/// report, or why the check could not run (`None` from a worker that failed). Save and STEP
+/// export carry these as warnings and never refuse; a check on request gives them whole.
+///
+/// The bodies are checked at once on up to [`FULL_CHECK_THREADS`] threads, each under the
+/// caller's rigor, validation and stop token (`kernel::map_on_threads`): a design's slowest body
+/// bounds the check, not the sum of them all.
+pub(super) fn full_checks(s: &Session, bodies: &[String]) -> Vec<(String, Option<FullCheck>)> {
+    let state = s.model.state();
+    let checked: Vec<&solidcraft_doc::ModelBody> = state.bodies.iter().filter(|b| bodies.is_empty() || bodies.contains(&b.name)).collect();
+    let found = solidcraft_kernel::map_on_threads(&checked, FULL_CHECK_THREADS, |b| solidcraft_kernel::full_check_report(&b.body));
+    checked.iter().zip(found).map(|(b, found)| (b.name.clone(), found)).collect()
+}
+
+/// One body's full check, or why it could not run.
+pub(super) type FullCheck = solidcraft_kernel::Result<solidcraft_kernel::FullCheckReport>;
+
+/// At most this many bodies' full checks run at once ([`full_checks`]).
+const FULL_CHECK_THREADS: usize = 8;
+
+/// The warning line for body `name`'s full check (`None` from a worker that failed: the check
+/// could not run), naming what it found, or `None` when it found nothing.
+fn full_check_line(name: &str, found: Option<&FullCheck>) -> Option<String> {
+    match found {
+        Some(Ok(report)) if report.findings.is_empty() => None,
+        Some(Ok(report)) => Some(format!("{name}: the full check finds:\n{}", report.findings.join("\n"))),
+        Some(Err(e)) => Some(format!("{name}: the full check could not run: {e}")),
+        None => Some(format!("{name}: the full check could not run: it failed in the kernel")),
+    }
+}
+
+/// The line saying which questions body `name`'s full check left undecided, or `None` when it
+/// decided all of them. Such a body is not known to be wrong, nor to be right.
+fn undecided_line(name: &str, found: Option<&FullCheck>) -> Option<String> {
+    let undecided = &found?.as_ref().ok()?.undecided;
+    (!undecided.is_empty()).then(|| format!("{name}: the full check could not decide:\n{}", undecided.join("\n")))
+}
+
 /// For a design with Certify Geometry on: proves the unchecked blend faces of the bodies an exact
 /// export writes (`bodies`, or every body) ([`solidcraft_kernel::Body::prove`], which answers at
 /// once for a body with none), with one warning for each body with faces the proof could not
@@ -5314,40 +5359,14 @@ fn refuse_cancelled_export() -> Result<()> {
 /// way. With the setting off (the default) nothing is proved and the bodies are written as
 /// built, as other CAD programs write theirs; a check on request (`diagnostics.validation` with
 /// `prove`) still proves them.
-/// The full check of each of `bodies` (every body when empty): one line per body it fails or
-/// can't run on, naming what it found. Save and STEP export carry these as warnings and never
-/// refuse.
-///
-/// The bodies are checked at once on up to [`FULL_CHECK_THREADS`] threads, each under the
-/// caller's rigor, validation and stop token (`kernel::map_on_threads`), and the lines are in
-/// body order: a design's slowest body bounds the check, not the sum of them all.
-fn full_check_warnings(s: &Session, bodies: &[String]) -> Vec<String> {
-    let state = s.model.state();
-    let checked: Vec<&solidcraft_doc::ModelBody> = state.bodies.iter().filter(|b| bodies.is_empty() || bodies.contains(&b.name)).collect();
-    let found = solidcraft_kernel::map_on_threads(&checked, FULL_CHECK_THREADS, |b| solidcraft_kernel::full_check_findings(&b.body));
-    checked.iter().zip(found).filter_map(|(b, found)| full_check_line(&b.name, found)).collect()
-}
-
-/// At most this many bodies' full checks run at once ([`full_check_warnings`]).
-const FULL_CHECK_THREADS: usize = 8;
-
-/// The warning line for body `name`'s full check (`None` from a worker that failed: the check
-/// could not run), or `None` when it passes.
-fn full_check_line(name: &str, found: Option<solidcraft_kernel::Result<Option<String>>>) -> Option<String> {
-    match found {
-        Some(Ok(None)) => None,
-        Some(Ok(Some(found))) => Some(format!("{name}: the full check finds:\n{found}")),
-        Some(Err(e)) => Some(format!("{name}: the full check could not run: {e}")),
-        None => Some(format!("{name}: the full check could not run: it failed in the kernel")),
-    }
-}
-
 fn prove_for_export(s: &Session, bodies: &[String]) -> Result<Vec<String>> {
     let _span = solidcraft_profile::span("export", "prove");
     // The STEP export's report carries the full check's failures, and the file is written.
     // Provenance left by an earlier write on this thread is not this file's.
     let _ = solidcraft_kernel::take_export_provenance();
-    let mut notes = full_check_warnings(s, bodies);
+    let checks = full_checks(s, bodies);
+    let mut notes: Vec<String> =
+        checks.iter().flat_map(|(name, found)| [full_check_line(name, found.as_ref()), undecided_line(name, found.as_ref())]).flatten().collect();
     let state = s.model.state();
     for b in state.bodies.iter().filter(|b| bodies.is_empty() || bodies.contains(&b.name)) {
         // Off, the faces built with Certify Geometry off are written as built (decision 8); on,
@@ -13613,32 +13632,42 @@ Shape { geometry Box { size 2 2 2 } }",
         assert_eq!(volumes(&other), volumes(&first));
     }
 
-    /// The full checks run at once on several bodies give the lines checking them one after
-    /// another gives, in body order (and only for the bodies asked).
+    /// The full checks run at once on several bodies give what checking them one after another
+    /// gives, in body order (and only for the bodies asked).
     #[test]
-    fn full_check_warnings_in_parallel_are_the_serial_ones_in_body_order() {
+    fn full_checks_in_parallel_are_the_serial_ones_in_body_order() {
         let mut s = Session::default();
         for (i, name) in ["A", "B", "C", "D", "E", "F"].into_iter().enumerate() {
             let x = 30.0 * i as f64;
             s.execute("solid.box", &json!({"length": 10, "width": 10, "height": 10, "corner": [x, 0, 0], "body_name": name})).unwrap();
             s.execute("solid.fillet", &json!({"body": name, "edges": [[x + 5.0, 0, 10]], "radius": 2})).unwrap();
         }
-        let serial = |bodies: &[String]| -> Vec<String> {
+        let checks =
+            |bodies: &[String]| -> Vec<_> { super::full_checks(&s, bodies).into_iter().map(|(name, r)| (name, r.unwrap().unwrap())).collect() };
+        let serial = |bodies: &[String]| -> Vec<_> {
             let state = s.model.state();
-            state
-                .bodies
-                .iter()
-                .filter(|b| bodies.is_empty() || bodies.contains(&b.name))
-                .filter_map(|b| super::full_check_line(&b.name, Some(solidcraft_kernel::full_check_findings(&b.body))))
-                .collect()
+            let asked = state.bodies.iter().filter(|b| bodies.is_empty() || bodies.contains(&b.name));
+            asked.map(|b| (b.name.clone(), solidcraft_kernel::full_check_report(&b.body).unwrap())).collect()
         };
-        assert_eq!(super::full_check_warnings(&s, &[]), serial(&[]));
+        assert_eq!(checks(&[]), serial(&[]));
         let some = vec!["E".to_string(), "B".to_string()];
-        assert_eq!(super::full_check_warnings(&s, &some), serial(&some));
-        assert_eq!(
-            super::full_check_line("Pin", Some(Ok(Some("FacesCross: f1 f2".into())))).as_deref(),
-            Some("Pin: the full check finds:\nFacesCross: f1 f2")
-        );
+        assert_eq!(checks(&some), serial(&some));
+    }
+
+    /// A body the full check fails, one it could not decide on and one it could not check each
+    /// say so in words of their own; a body it passes says nothing.
+    #[test]
+    fn a_full_check_says_what_it_found_apart_from_what_it_could_not_decide() {
+        let failed = solidcraft_kernel::full_check_report(&solidcraft_kernel::faulty_block().unwrap());
+        let line = super::full_check_line("Pin", Some(&failed)).unwrap();
+        assert!(line.starts_with("Pin: the full check finds:\nEdgeOffFace: "), "{line}");
+        assert_eq!(super::undecided_line("Pin", Some(&failed)), None);
+        let mut open = solidcraft_kernel::FullCheckReport::default();
+        assert_eq!((super::full_check_line("Pin", Some(&Ok(open.clone()))), super::undecided_line("Pin", Some(&Ok(open.clone())))), (None, None));
+        open.undecided.push("SsiRefused: f5 f8".into());
+        let open = Ok(open);
+        assert_eq!(super::full_check_line("Pin", Some(&open)), None, "an open question is no finding");
+        assert_eq!(super::undecided_line("Pin", Some(&open)).as_deref(), Some("Pin: the full check could not decide:\nSsiRefused: f5 f8"));
         assert!(super::full_check_line("Pin", None).is_some_and(|l| l.contains("could not run")));
     }
 

@@ -105,7 +105,8 @@ pub static COMMANDS: &[CommandSpec] = &[
              The app's preference of the same name sets it. prove?: bool (default false: check the bodies now, proving the faces \
              built with Certify Geometry off first, and finding bodies two of whose faces cross: an edge that runs through the \
              inside of a face). Returns {mode, previous, proved?: {bodies, proved, checked, unchecked, not_proved}, crossings?: \
-             [{body, edge, face, at}]}",
+             [{body, edge, face, at}], checks?: [{body, findings, undecided, not_manifold, not_proved}]}: with prove, what the full check \
+             finds wrong in each body, what it could not decide, and the proofs a body built with Certify Geometry off still owes",
         ),
     CommandSpec::new("diagnostics.crash_test", "Crash Test", crate::checked!("diagnostics.crash_test", crash_test))
         .any_part()
@@ -204,35 +205,47 @@ fn validation(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(mode) = mode {
         s.set_validation(mode);
     }
-    let (proved, crossings) = match p.get("prove") {
-        None | Some(Value::Null | Value::Bool(false)) => (None, None),
-        Some(Value::Bool(true)) => (Some(prove_bodies(s, cmd)?), Some(crossing_bodies(s, cmd)?)),
+    let (proved, crossings, checks) = match p.get("prove") {
+        None | Some(Value::Null | Value::Bool(false)) => (None, None, None),
+        Some(Value::Bool(true)) => {
+            let (proved, checks) = prove_bodies(s, cmd)?;
+            (Some(proved), Some(crossing_bodies(s, cmd)?), Some(checks))
+        }
         Some(_) => return Err(bad(cmd, "`prove` must be true or false")),
     };
-    let out = crate::schema::diagnostics::ValidationReply { mode: s.validation().into(), previous: previous.into(), proved, crossings };
+    let out = crate::schema::diagnostics::ValidationReply { mode: s.validation().into(), previous: previous.into(), proved, crossings, checks };
     serde_json::to_value(out).map_err(|e| EngineError::Other(format!("{cmd}: {e}")))
 }
 
-/// Proves the faces every body of the design was built with Certify Geometry off
-/// ([`solidcraft_kernel::Body::prove`]), as a check of the bodies asks first.
-fn prove_bodies(s: &Session, cmd: &str) -> Result<crate::schema::diagnostics::FacesProved> {
-    use solidcraft_kernel::rigor::Certainty;
+/// The full check of every body of the design with every proof asked
+/// ([`solidcraft_kernel::full_check_report`]), and what it makes of the faces built with Certify
+/// Geometry off ([`solidcraft_kernel::Body::proved_by`]).
+fn prove_bodies(s: &Session, cmd: &str) -> Result<(crate::schema::diagnostics::FacesProved, Vec<crate::schema::diagnostics::BodyCheck>)> {
+    use solidcraft_kernel::rigor::{Certainty, Rigor, with_rigor};
     let mut out = crate::schema::diagnostics::FacesProved::default();
-    for b in &s.model.state().bodies {
-        if b.body.unchecked_faces().is_empty() {
+    let mut checks = Vec::new();
+    let found = with_rigor(Rigor::Certified, || super::file::full_checks(s, &[]));
+    for (b, (name, report)) in s.model.state().bodies.iter().zip(found) {
+        if b.body.is_mesh() {
             continue;
         }
-        let proof = b.body.prove(None).map_err(|e| bad(cmd, format!("{}: {e}", b.name)))?;
-        out.bodies += 1;
-        out.proved += proof.count(Certainty::Proved);
-        out.checked += proof.count(Certainty::Checked);
-        let unchecked = proof.count(Certainty::Unchecked);
-        out.unchecked += unchecked;
-        if unchecked > 0 {
-            out.not_proved.push(b.name.clone());
+        let report = report.ok_or_else(|| bad(cmd, format!("{name}: the full check failed in the kernel")))?;
+        let report = report.map_err(|e| bad(cmd, format!("{name}: {e}")))?;
+        let proof = b.body.proved_by(&report);
+        if !proof.faces.is_empty() {
+            out.bodies += 1;
+            out.proved += proof.count(Certainty::Proved);
+            out.checked += proof.count(Certainty::Checked);
+            let unchecked = proof.count(Certainty::Unchecked);
+            out.unchecked += unchecked;
+            if unchecked > 0 {
+                out.not_proved.push(name.clone());
+            }
         }
+        let solidcraft_kernel::FullCheckReport { findings, undecided, not_manifold, not_proved, .. } = report;
+        checks.push(crate::schema::diagnostics::BodyCheck { body: name, findings, undecided, not_manifold, not_proved });
     }
-    Ok(out)
+    Ok((out, checks))
 }
 
 /// Each body of the design two of whose faces cross ([`solidcraft_kernel::crossing`]: an edge
