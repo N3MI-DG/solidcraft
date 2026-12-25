@@ -1404,6 +1404,24 @@ Each entry says:
 - **Tests:** engine `a_top_moved_down_past_a_step_in_a_pocket_cuts_only_a_step_that_spans_its_wall`.
 - **Status:** in the port; needs scx a141f51a92, which gives these volumes (checked 2026-12-25). A top stopped exactly at some heights is refused by name (scx PF8813).
 
+### 169. A round tip follows the side that Offset Face moves, and a round end of half a turn or more stays (scx PF8061)
+- **The case:** a lug whose two sides lean towards each other, with a round tip (an arc under 180°) tangent to both. Offset Face moves one side, back or out.
+- **Before:** solidcore 0.68 refuses this where the sides lean by up to 2° each. From 3° its tip follows.
+- **Now:** the tip follows at every lean. It keeps its radius and stays tangent to both sides, so it moves back as well as out. At a lean of 2° and 1.5 mm in, it moves back by 21.49 mm.
+- **What stays:** a round end of 180° or more, such as the big end of a link or the ends of a slot. It is the boss the sides run into and stays where it was drawn. A side moved out ends in a step on it, and a side moved in cuts it.
+- **Truth:** worked out from the drawn sizes: the tip's centre is where both sides are its radius away.
+- **Decided:** the tip by Brett, 2026-12-25 (dashboard D156, "follow"). The end of 180° or more is not part of that answer: it is the shared reading of scx's coordinator and ours, 2026-12-25.
+- **Tests:** engine `a_lugs_round_tip_follows_the_side_that_is_moved`, `a_round_end_of_half_a_turn_or_more_stays_when_a_side_is_moved`.
+- **Status:** in the port, since round 42 or earlier (checked at leans of 1° to 5°, on a link and on a slot).
+
+### 170. A round or chamfer that runs over a low pin or tube covers it (scx PF8695, PF8899)
+- **The case:** a round or chamfer at the foot of a wall is large enough to run over a low pin or tube that stands in its way.
+- **To be:** the blend's material covers the pin, or the tube's ring. Only the bores stay open, and whatever stands out of the blend stays standing.
+- **Existing designs:** the saved body is kept where the rebuilt one differs, through the check on opening (decision 97).
+- **Truth:** the volumes come from the drawn sizes, not from another program.
+- **Decided:** Brett, 2026-12-25 (dashboard D160, "cover").
+- **Status:** not in the port yet; waits for scx PF8695 and PF8899. The tests of #38336 and #38410 change with it.
+
 ### 172. Offset Face says when the move uses up a face, such as a round whose wall is moved away (scx D163, APP-95)
 - **The case:** a block with a wall on it and a round at the wall's foot. The wall's top is moved down to the block. The round has nothing left to lean on.
 - **Before:** main's solidcore refuses this. The port up to round 42 built the plain block, without the round, and said nothing. A top moved down past its chamfer lost the chamfer in silence too, in main as well.
