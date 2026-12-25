@@ -1715,7 +1715,10 @@ mod scx_offset_ops {
             (G::OffSurface { vertex: far, face }, format!("the corner at (20, 30, 40) would come off {named}"), vec![f], Cause::LoopGap),
         ];
         for (gap, words, faces, cause) in cases {
-            assert_eq!(gap_words(Some(&b), gap), Some(words));
+            let (said, placed) = gap_words(Some(&b), gap).unwrap();
+            assert_eq!(said, words);
+            // The corner the words name is the error's place too.
+            assert_eq!(placed.at.point, said.contains("corner").then_some([20.0, 30.0, 40.0]), "{said}");
             let (mut at, why) = gap_place(&b, gap);
             at.sort_unstable();
             assert_eq!((at, why), (faces, Some(cause)), "{gap:?}");

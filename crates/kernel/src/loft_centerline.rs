@@ -48,7 +48,7 @@ pub(crate) fn piece(seg: &PathSeg) -> Result<scx_make::Piece> {
 pub fn loft_along_centerline(sections: &[(Plane, Loop2)], centerline: &[PathSeg], homogeneous_spacing: bool) -> Result<Body> {
     let _ = homogeneous_spacing;
     let _span = solidcraft_profile::span("kernel", "loft_along_centerline");
-    lofted(sections, centerline, scx_make::loft::loft_centerline)
+    lofted(sections, centerline, |sections, path, cx| scx_make::loft::loft_centerline(sections, path, cx))
 }
 
 /// scx's loft of `sections` along a centerline: the solid's or the sheet's.
@@ -90,7 +90,7 @@ fn lofted(sections: &[(Plane, Loop2)], centerline: &[PathSeg], along: Along) -> 
 pub fn loft_sheet_along_centerline(sections: &[(Plane, Loop2)], centerline: &[PathSeg], homogeneous_spacing: bool) -> Result<Body> {
     let _ = homogeneous_spacing;
     let _span = solidcraft_profile::span("kernel", "loft_sheet_along_centerline");
-    lofted(sections, centerline, scx_make::loft::loft_centerline_sheet)
+    lofted(sections, centerline, |sections, path, cx| scx_make::loft::loft_centerline_sheet(sections, path, cx))
 }
 
 /// Whether `rail` (a polyline) runs through the middle of every one of `sections` (closed loops

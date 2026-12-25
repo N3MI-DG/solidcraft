@@ -255,7 +255,7 @@ fn chamfer_by_sides(b: &ScxBody, edges: &[Vec3], d1: f64, side: ChamferSide, fli
             BlendAsk { edges, size: Size::Chamfer(chamfer), section: Section::Chord }
         })
         .collect();
-    let (held, rounded) = blended(b, What::ChamferSides, &asks, &BlendOptions::default())?;
+    let (held, rounded) = blended(b, What::ChamferSides, &asks, &super::chamfer_options())?;
     all_rounded(What::ChamferSides, &asked, &rounded)?;
     Ok(held)
 }
@@ -375,7 +375,7 @@ pub(crate) fn chamfer(k: &ScxKernel, body: &dyn HeldBody, edges: &[Vec3], distan
         let b = ours(body)?;
         let (asked, _) = picked(b, edges)?;
         let asks = [BlendAsk { edges: asked.clone(), size: Size::Chamfer(Chamfer::Equal(Length::from_mm(distance))), section: Section::Chord }];
-        let (held, rounded) = blended(b, What::Chamfer, &asks, &BlendOptions::default())?;
+        let (held, rounded) = blended(b, What::Chamfer, &asks, &super::chamfer_options())?;
         all_rounded(What::Chamfer, &asked, &rounded)?;
         Ok(held)
     })())

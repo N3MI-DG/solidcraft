@@ -238,7 +238,11 @@ impl SampledCheck {
             | Owed::CreaseTrim
             | Owed::LawArcLength
             | Owed::MovedRound
-            | Owed::WallFoot => Self::RoundShape,
+            | Owed::WallFoot
+            | Owed::NetOwnPlane
+            | Owed::NetPlaneUntold
+            | Owed::NetOverTolerance
+            | Owed::BlendFaceFold => Self::RoundShape,
             Owed::FitSize | Owed::FitFoot | Owed::FitSheet | Owed::BandCutSections | Owed::BandSectionSolve | Owed::RoomCross | Owed::StallFit => {
                 Self::RoundSize
             }
@@ -254,8 +258,8 @@ impl SampledCheck {
             | Owed::SideFaceTurn
             | Owed::TwoPointDirect
             | Owed::CrossingNewton => Self::RoundCorner,
-            Owed::CrestMarch | Owed::RailEnd | Owed::OpenEndLift => Self::RoundEnd,
-            Owed::ChamferAlong => Self::Chamfer,
+            Owed::CrestMarch | Owed::RailEnd | Owed::OpenEndLift | Owed::PartEnd | Owed::EndBallGrown => Self::RoundEnd,
+            Owed::ChamferAlong | Owed::HeldRevolutionFit | Owed::WedgeKept | Owed::RimBetween => Self::Chamfer,
             Owed::FootNet | Owed::FacesJoint | Owed::FootRamp | Owed::JointStretchSampled | Owed::CarriedRoundSampled => Self::WeldBead,
             Owed::TracedSpan
             | Owed::BoundaryCurve
@@ -278,9 +282,15 @@ impl SampledCheck {
             | Owed::TraceOnFoundCurve
             | Owed::NodeNotCrossing
             | Owed::CurveSurfaceSeeds
-            | Owed::SplitMeetingsUnproved => Self::FacesCross,
+            | Owed::SplitMeetingsUnproved
+            | Owed::NodeArmRead
+            | Owed::SphereEdgeMeetings
+            | Owed::CornerPass
+            | Owed::StartUnheld => Self::FacesCross,
             Owed::ChordTouch | Owed::MeetingsSeeded | Owed::CrossPairSeeded | Owed::LongOverlapSampled => Self::CurvesCross,
-            Owed::TangentContact | Owed::TangentTrace | Owed::TacnodeSpan | Owed::LensBound => Self::FacesTouch,
+            Owed::TangentContact | Owed::TangentTrace | Owed::TacnodeSpan | Owed::LensBound | Owed::BesideTangent | Owed::RimCornerLeave => {
+                Self::FacesTouch
+            }
             Owed::SurfaceCover
             | Owed::CoincidentRange
             | Owed::CoincidentPatches
@@ -292,7 +302,8 @@ impl SampledCheck {
             | Owed::EdgeCoincidenceSampled
             | Owed::CoincideBudget
             | Owed::BridgeGap
-            | Owed::SurfaceFoot => Self::Coincide,
+            | Owed::SurfaceFoot
+            | Owed::FilmReadApart => Self::Coincide,
             Owed::CurveOnSurface
             | Owed::PcurveEdgeGap
             | Owed::EdgeFaceGap
@@ -303,19 +314,24 @@ impl SampledCheck {
             | Owed::JoinedGap
             | Owed::TrimShape
             | Owed::FitWithin
-            | Owed::DropTrace => Self::EdgeOnFace,
+            | Owed::DropTrace
+            | Owed::FitPastProof
+            | Owed::StripArea => Self::EdgeOnFace,
             Owed::SurfaceHealth | Owed::SurfaceClosure | Owed::SizeSamples | Owed::PoleNormalMean | Owed::SampledCurveMinimum => Self::SurfaceQuality,
             Owed::ShapeSamples | Owed::SurfaceShapeSamples | Owed::SingularPiece | Owed::UnreadSpan | Owed::RoundedPole => Self::KnownShape,
-            Owed::WallsFold | Owed::FlatWallFold | Owed::HeightSlices | Owed::ApexCrossing | Owed::KeptSpan => Self::LoftWalls,
+            Owed::WallsFold | Owed::FlatWallFold | Owed::HeightSlices | Owed::ApexCrossing | Owed::KeptSpan | Owed::LoftNeck => Self::LoftWalls,
             Owed::BoundaryContinuity | Owed::MatchSeam => Self::LoftJoin,
-            Owed::HelixTilt | Owed::PathSkin | Owed::SpineFrame | Owed::PathStations | Owed::HelixFit | Owed::SeamWallSpeed => Self::SweepShape,
+            Owed::HelixTilt | Owed::PathSkin | Owed::SpineFrame | Owed::PathStations | Owed::HelixFit | Owed::SeamWallSpeed | Owed::LeanFold => {
+                Self::SweepShape
+            }
             Owed::GeodesicOffset
             | Owed::FoldWall
             | Owed::OffsetFit
             | Owed::PartedSampled
             | Owed::FitNetRead
             | Owed::GateLiftSampled
-            | Owed::OffsetLength => Self::OffsetFace,
+            | Owed::OffsetLength
+            | Owed::CutInSampled => Self::OffsetFace,
             Owed::CreaseStations | Owed::PartingSamples | Owed::ThickenSweep => Self::Thickened,
             Owed::CoonsFold | Owed::GuidedFit | Owed::MatchedFill | Owed::HeightFieldRoute | Owed::IsoOrderJump | Owed::ChannelFill => {
                 Self::PatchShape

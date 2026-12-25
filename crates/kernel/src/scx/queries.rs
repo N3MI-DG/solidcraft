@@ -624,9 +624,7 @@ pub(crate) fn unchecked(b: &ScxBody) -> Vec<usize> {
 }
 
 /// The proofs `b` was made without (decision 68): each step that kept a sampled answer, or took a
-/// decision on a sample, owes one. Read from every record the body holds, not from one summary per
-/// entity (`scx_brep::op::Marks` keeps only the least owed proof of an edge and its uses, so a
-/// second proof owed by another use of the same edge would be lost): the body's own notes
+/// decision on a sample, owes one. Read from every record the body holds: the body's own notes
 /// (`Brep::noted`: a maker's whole-body note, a loft's `WallsFold` or `SurfaceHealth`, kept however
 /// later operations rebuilt its entities), each edge's record and its uses' bounds, and each
 /// vertex's record. Each owed proof once, by its name, in scx's order. Empty for a body every step
@@ -646,14 +644,8 @@ fn sampled_records(body: &Brep) -> impl Iterator<Item = &scx_num::cert::Basis> {
 /// The proofs `bases` owe, Sampled and Decided alike, each once, by name, in scx's order. A
 /// Deferred record owes none here: it was skipped at the caller's choice and Prove proves it.
 fn owed_by<'a>(bases: impl IntoIterator<Item = &'a scx_num::cert::Basis>) -> Vec<String> {
-    use scx_num::cert::Basis;
-    let owed: std::collections::BTreeSet<scx_num::cert::Owed> = bases
-        .into_iter()
-        .filter_map(|b| match *b {
-            Basis::Sampled { owed } | Basis::Decided { owed } => Some(owed),
-            _ => None,
-        })
-        .collect();
+    let owed: std::collections::BTreeSet<scx_num::cert::Owed> =
+        bases.into_iter().map(|b| scx_num::cert::Debts::of(*b)).flat_map(|debts| debts.sampled().chain(debts.decided())).collect();
     owed.into_iter().map(|o| format!("{o:?}")).collect()
 }
 
@@ -722,8 +714,8 @@ mod sampled_not_proved_tests {
     /// 10 mm box whose first edge's own record owes `SurfaceHealth` and one of its uses' bounds
     /// owes `WallsFold` (two Sampled proofs on one edge), whose other use of that edge was decided
     /// by `MatchSeam`'s sampled arm and one vertex by `TracedSpan`'s, lists all four; a Deferred
-    /// record owes nothing here. `scx_brep::op::Marks`, one summary per edge, keeps only the least
-    /// of the two Sampled proofs and of the two decisions (the control that tells the two apart).
+    /// record owes nothing here. scx's own summary of the edge (`scx_brep::op::Marks`) holds the
+    /// same three, and a record that owes several at once (`Basis::Several`) lists each.
     /// The box as made owes nothing (the clean control).
     #[test]
     fn every_proof_a_body_s_records_owe_is_listed_not_only_the_least_per_edge() {
@@ -751,7 +743,9 @@ mod sampled_not_proved_tests {
         draft.edge_mut(other).unwrap().accuracy = rec(Basis::Deferred { owed: Owed::ChannelFill });
         let (marked, _) = draft.finish(&scx_brep::Document::default()).unwrap();
         let marks = scx_brep::op::Marks::of_edge(marked.edges().find(|e| e.id() == edge).unwrap());
-        assert_eq!((marks.sampled, marks.decided), (Some(Owed::SurfaceHealth.min(Owed::WallsFold)), Some(Owed::MatchSeam)));
+        let both: std::collections::BTreeSet<_> = [Owed::SurfaceHealth, Owed::WallsFold].into();
+        assert_eq!((marks.0.sampled().collect(), marks.0.decided().collect::<Vec<_>>()), (both, vec![Owed::MatchSeam]));
+        assert_eq!(owed_by(marks.0.basis().iter()).len(), 3, "one record of three debts");
         let owed = [Owed::SurfaceHealth, Owed::WallsFold, Owed::MatchSeam, Owed::TracedSpan];
         let want: Vec<String> = owed.into_iter().collect::<std::collections::BTreeSet<_>>().iter().map(|o| format!("{o:?}")).collect();
         assert_eq!(sampled_not_proved(&ScxBody::hold(marked)), want);

@@ -316,7 +316,7 @@ pub(super) fn blend_dropping(body: &Body, what: &str, kind: Kind, edges: &[Vec3]
         // An equal chamfer's corners close as this thread's scope says (#14244); chord and
         // curvature rounds keep scx's default there.
         let opts = match kind {
-            Kind::Chamfer => BlendOptions { chamfer_corner: super::chamfer_corner(), ..BlendOptions::default() },
+            Kind::Chamfer => BlendOptions { chamfer_corner: super::chamfer_corner(), ..super::chamfer_options() },
             _ => BlendOptions::default(),
         };
         return run(body, what, false, &asks(kind, &picked.ids, sizes), &opts, &[])
@@ -763,7 +763,7 @@ pub(super) fn sides_along(body: &Body, edges: &[Vec3], d1: f64, side: crate::Cha
         };
         asks.push(BlendAsk { edges: vec![e], size: Size::Chamfer(chamfer), section: Section::Chord });
     }
-    run(body, "chamfer", true, &asks, &BlendOptions::default(), &[]).map(|(out, _)| out).map_err(|e| crate::blend::with_continuation(e, next))
+    run(body, "chamfer", true, &asks, &super::chamfer_options(), &[]).map(|(out, _)| out).map_err(|e| crate::blend::with_continuation(e, next))
 }
 
 pub(super) fn two_distances(body: &Body, edges: &[Vec3], distances: [f64; 2], flip: bool) -> Result<Body> {

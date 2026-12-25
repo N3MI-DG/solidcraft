@@ -222,6 +222,13 @@ pub(crate) fn chamfer_corner_held() -> ChamferCorner {
     CHAMFER_CORNER.with(std::cell::Cell::get)
 }
 
+/// What every chamfer takes besides its sizes: where an edge it fills and one it cuts meet beside
+/// a sharp edge, the corner is one flat face, as solidcore closed it (scx PF7424, D127), so that a
+/// saved chamfer keeps its shape. scx's own default fills first and cuts through the fill.
+fn chamfer_options() -> BlendOptions {
+    BlendOptions { mixed_chamfers: scx_blend::MixedChamfers::Flat, ..BlendOptions::default() }
+}
+
 /// [`chamfer_corner_held`] as scx takes it.
 fn chamfer_corner() -> scx_blend::ChamferCorner {
     match chamfer_corner_held() {
@@ -370,6 +377,16 @@ pub(crate) fn unhonoured(before: &scx_brep::Brep, on: &Body, what: &str, warning
                     _ => None,
                 };
                 chamfer_built_at(edge.as_deref().unwrap_or("an edge"), &chamfer_size(built), &chamfer_size(asked))
+            }
+            // The body is right, with the corner scx makes by default ([`chamfer_options`]).
+            NotHonoured::FlatChamferCorner { .. } => {
+                let corner = match w.entity {
+                    scx_brep::Entity::Vertex(v) => at(v),
+                    _ => "a corner".to_string(),
+                };
+                format!(
+                    "the {what}: at {corner}, where it fills one edge and cuts another, no single flat face fits, so the cut runs through the fill there"
+                )
             }
             other => format!("the {what}: a pick was not used ({other:?})"),
         };

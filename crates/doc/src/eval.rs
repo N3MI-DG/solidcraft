@@ -38003,7 +38003,8 @@ fn eval_feature_kind(
             st.bodies.splice(i..i + 1, bodies);
             // a wall left thicker than asked: never silently (#36479)
             for wall in thick {
-                append_warning(warning, wall.to_string());
+                let at = kernel::failure::location::Site::point(wall.at);
+                append_warning(warning, kernel::warned_at(wall.to_string(), at));
             }
             Ok(())
         }

@@ -5373,7 +5373,7 @@ fn keep_rails_leaning_for_the_same_loft(before: &Feature, after: &mut Feature) -
 /// first angle ([`hold_first_loft_angle`]).
 pub(super) fn keep_loft_marks(before: &FeatureKind, after: &mut FeatureKind, params: &Value) {
     let named = params.get("angle_along_end").is_some_and(|v| !v.is_null());
-    match (before, after) {
+    match (before, &mut *after) {
         (FeatureKind::Loft { measured_spacing: spaced, angle_along_end: held, .. }, FeatureKind::Loft { measured_spacing, angle_along_end, .. })
         | (
             FeatureKind::SurfaceLoft { measured_spacing: spaced, angle_along_end: held, .. },

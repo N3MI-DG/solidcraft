@@ -11,6 +11,7 @@ use scx_offset::{Join, OffsetError, OffsetFacesError, OffsetSurfaceError, Offset
 use solidcraft_values::Vec3;
 
 use crate::body::Body;
+use crate::failure::location::{Placed, Site, place};
 use crate::scx::{made, point, vector, with_cx};
 use crate::{KernelError, Result};
 
@@ -124,7 +125,8 @@ fn refused_on(b: Option<&Body>, op: &str, wall: Option<f64>, e: OffsetError) -> 
         OffsetError::Local(e @ scx_local::LocalError::Refused(scx_local::LocalRefusal::Move(_))) => KernelError::Failed(format!("{op}: {e}")),
         // What the moved faces do there, where scx says it (PF7212).
         OffsetError::Unsupported(OffsetUnsupported::TopologyChanges { cause: Some(cause), .. }) => {
-            KernelError::Failed(format!("not supported yet: {op}: {}", topology_words(b, cause)))
+            let (said, at) = topology_words(b, cause);
+            KernelError::Failed(format!("not supported yet: {op}: {said}")).at(at)
         }
         OffsetError::Unsupported(why) => KernelError::Failed(format!("not supported yet: {op}: {why}")),
         e => KernelError::Failed(format!("{op}: {e}")),
@@ -793,35 +795,42 @@ pub(crate) fn gap_place(b: &Body, gap: scx_local::GapCause) -> (Vec<usize>, Opti
     }
 }
 
-/// What does not follow the moved faces of `b` at scx's gap, in the user's words; `None` for a
-/// cause a newer scx adds.
-pub(crate) fn gap_words(b: Option<&Body>, gap: scx_local::GapCause) -> Option<String> {
+/// What does not follow the moved faces of `b` at scx's gap, in the user's words, with the place
+/// of the corner they name; `None` for a cause a newer scx adds.
+pub(crate) fn gap_words(b: Option<&Body>, gap: scx_local::GapCause) -> Option<(String, Placed)> {
     use scx_local::GapCause as G;
     let corner = |vertex| {
         let p = b?.scx().ok()?.vertex(vertex)?.point();
         let [x, y, z] = [p.x, p.y, p.z].map(crate::blend::trimmed_mm);
-        Some(format!("the corner at ({x}, {y}, {z})"))
+        Some(place(format!("the corner at ({x}, {y}, {z})"), Site::at([p.x, p.y, p.z])))
     };
-    let corner = |vertex| corner(vertex).unwrap_or_else(|| "a corner".into());
+    let corner = |vertex| corner(vertex).unwrap_or_else(|| ("a corner".into(), Placed::default()));
     Some(match gap {
-        G::EdgeVanishes { edge } => format!("{} would shrink to nothing", edge_between(b, edge)),
-        G::FaceCloses { face } => format!("{} would close to nothing between the faces beside it", face_named(b, face)),
-        G::NoCurve { edge } => format!("the faces beside {} would no longer meet along it", edge_between(b, edge)),
-        G::NoPoint { vertex } => format!("the faces round {} would no longer meet in one point", corner(vertex)),
-        G::OffSurface { vertex, face } => format!("{} would come off {}", corner(vertex), face_named(b, face)),
+        G::EdgeVanishes { edge } => (format!("{} would shrink to nothing", edge_between(b, edge)), Placed::default()),
+        G::FaceCloses { face } => (format!("{} would close to nothing between the faces beside it", face_named(b, face)), Placed::default()),
+        G::NoCurve { edge } => (format!("the faces beside {} would no longer meet along it", edge_between(b, edge)), Placed::default()),
+        G::NoPoint { vertex } => {
+            let (corner, at) = corner(vertex);
+            (format!("the faces round {corner} would no longer meet in one point"), at)
+        }
+        G::OffSurface { vertex, face } => {
+            let (corner, at) = corner(vertex);
+            (format!("{corner} would come off {}", face_named(b, face)), at)
+        }
         _ => return None,
     })
 }
 
-/// How the offsets of `b`'s faces change its shape there, in the user's words.
-fn topology_words(b: Option<&Body>, cause: scx_offset::TopologyCause) -> String {
+/// How the offsets of `b`'s faces change its shape there, in the user's words, with the place they
+/// name.
+fn topology_words(b: Option<&Body>, cause: scx_offset::TopologyCause) -> (String, Placed) {
     use scx_offset::TopologyCause as T;
     let said = match cause {
         T::Gap(gap) => gap_words(b, gap),
-        T::LoopCrossesItself { face } => Some(format!("the outline of {} would cross itself", face_named(b, face))),
+        T::LoopCrossesItself { face } => Some((format!("the outline of {} would cross itself", face_named(b, face)), Placed::default())),
         _ => None,
     };
-    said.unwrap_or_else(|| "the moved faces no longer meet as they did".into())
+    said.unwrap_or_else(|| ("the moved faces no longer meet as they did".into(), Placed::default()))
 }
 
 /// The edge `edge` of `b` by the faces beside it, their numbers counted from 1 (behaviour
@@ -871,7 +880,8 @@ fn draft_refused(b: &Body, e: scx_local::LocalError) -> KernelError {
         }
         // What does not follow the drafted faces, and where (scx PF7212).
         LocalError::Refused(LocalRefusal::Replace(ReplaceRefusal::GapDoesNotClose { cause, .. })) if gap_words(Some(b), cause).is_some() => {
-            KernelError::Invalid(format!("draft: {}", gap_words(Some(b), cause).unwrap_or_default()))
+            let (said, at) = gap_words(Some(b), cause).unwrap_or_default();
+            KernelError::Invalid(format!("draft: {said}")).at(at)
         }
         LocalError::Refused(_) => KernelError::Invalid(format!("draft: {e}")),
         LocalError::Stopped => KernelError::Failed("draft: cancelled".into()),
