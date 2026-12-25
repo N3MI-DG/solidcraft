@@ -29,7 +29,7 @@ use solidcraft_kernel_api::{BackendError, HeldBody, HeldHistory, Loop2, PathSpan
 
 use crate::scx::{ScxBody, ScxKernel, held, with_cx};
 
-use section::{Into2, frame_on, loop_bases, normal};
+use section::{Into2, frame_on, normal};
 
 fn p3(v: solidcraft_kernel_api::Vec3) -> Point3 {
     Point3::new(v.x, v.y, v.z)
@@ -52,6 +52,16 @@ impl Roles {
 
     fn wall(&mut self, f: FaceId, segment: usize) {
         self.0.entry(f).or_default().push(FaceOrigin::Profile { segment });
+    }
+
+    /// `f` a wall over the profile segments `segments`, each named once (the parts of one halved
+    /// curve share their wall).
+    fn walls(&mut self, f: FaceId, segments: &[usize]) {
+        for &segment in segments {
+            if !self.0.get(&f).is_some_and(|o| o.contains(&FaceOrigin::Profile { segment })) {
+                self.wall(f, segment);
+            }
+        }
     }
 
     /// A face at a corner of the path that is no wall and no cap (on a mitre plane): made by the
@@ -355,23 +365,25 @@ pub(crate) fn sweep_joined(
     with_cx(|cx| {
         let res = cx.doc.resolution();
         let profile = Into2::new(plane, &frame)?.region(region, true, res)?;
+        let (joins, numbers) = (profile.built_joins(joins), profile.built_numbers()?);
+        let (profile, joins) = (profile.drawn.region(), joins.as_slice());
         // Along lines and arcs where scx's exact sweep builds the walls: its faces by role name
         // the walls and caps.
         if let Some(pieces) = &exact {
             // The path read for this profile: scx smooths short bridge lines and near-tangent
             // joints only when it knows the profile's reach.
-            let route = scx_make::sweep_path(pieces, &profile, res).map_err(|e| refused("scx_make::sweep_path", e))?;
+            let route = scx_make::sweep_path(pieces, profile, res).map_err(|e| refused("scx_make::sweep_path", e))?;
             if scx_make::has_walls(&route, &frame_kind, res) {
-                let made = scx_make::sweep_joined(&profile, joins, &frame, &route, &frame_kind, cx)
+                let made = scx_make::sweep_joined(profile, joins, &frame, &route, &frame_kind, cx)
                     .map_err(|e| railed_refused("scx_make::sweep_joined", &e, &segs, &options.rails))?;
-                return sweep_roles(&made.faces, region).and_then(|roles| roles.held(made.body));
+                return sweep_roles(&made.faces, &numbers).and_then(|roles| roles.held(made.body));
             }
         }
         // A free-form path, or laws or rails through corners: the skinned sweep, which gives no
         // faces by role (the body carries no history).
         let route = scx_paths::PointPath { pieces: vec![scx_paths::PathPiece::Segs(segs.clone())] };
         let mut budget = crate::scx::budget();
-        let made = scx_paths::sweep_point_path_with(&profile, joins, &frame, &route, &frame_kind, scx_paths::SweepFold::Allow, cx, &mut budget)
+        let made = scx_paths::sweep_point_path_with(profile, joins, &frame, &route, &frame_kind, scx_paths::SweepFold::Allow, cx, &mut budget)
             .map_err(|e| match &e {
                 scx_paths::PathSweepCause::Make(m) => railed_refused("scx_paths::sweep_point_path", m, &segs, &options.rails),
                 e => path_sweep_refused(e),
@@ -461,7 +473,14 @@ fn carried_back(plane: &Plane, region: &Region2, pieces: &[scx_make::Piece], par
 }
 
 /// The roles of an exact sweep's faces: the caps, and each wall from its profile segment.
-fn sweep_roles(faces: &scx_make::SweepFaces, region: &Region2) -> Result<Roles, BackendError> {
+/// The profile segments that segment `s` of loop `l` of the region scx swept was made from
+/// ([`crate::scx::ops::profile::PlannedDrawn::built_numbers`]).
+fn segment_numbers(numbers: &[Vec<Vec<usize>>], l: usize, s: usize) -> Result<&[usize], BackendError> {
+    let of = numbers.get(l).and_then(|l| l.get(s)).map(Vec::as_slice);
+    of.ok_or_else(|| BackendError::Failed(format!("scx: a sweep wall of segment {s} of loop {l}, which the profile has not")))
+}
+
+fn sweep_roles(faces: &scx_make::SweepFaces, numbers: &[Vec<Vec<usize>>]) -> Result<Roles, BackendError> {
     let mut roles = Roles::default();
     // A cap a bend or a union splits is several faces, each the cap (PF3238).
     for &f in &faces.start {
@@ -470,16 +489,13 @@ fn sweep_roles(faces: &scx_make::SweepFaces, region: &Region2) -> Result<Roles, 
     for &f in &faces.end {
         roles.cap(Some(f), true);
     }
-    let bases = loop_bases(region.loops());
     for piece in &faces.walls {
         for (l, walls) in piece.iter().enumerate() {
-            let base =
-                bases.get(l).copied().ok_or_else(|| BackendError::Failed(format!("scx: sweep wall of loop {l}, which the profile has not")))?;
             for (s, wall) in walls.iter().enumerate() {
                 // A buried wall (a bend's inside past its axis) has no face of the body; a
                 // split or a bend cut's pieces (WHV1) are each a face named by the segment.
                 for f in wall.faces() {
-                    roles.wall(f, base + s);
+                    roles.walls(f, segment_numbers(numbers, l, s)?);
                 }
             }
         }
@@ -488,13 +504,9 @@ fn sweep_roles(faces: &scx_make::SweepFaces, region: &Region2) -> Result<Roles, 
     // the mitre plane is the corner's, not a cap (the caps are `start` and `end` alone).
     for corner in &faces.corners {
         for (l, leads) in corner.leads.iter().enumerate() {
-            let base = bases
-                .get(l)
-                .copied()
-                .ok_or_else(|| BackendError::Failed(format!("scx: sweep corner lead of loop {l}, which the profile has not")))?;
             for (s, lead) in leads.iter().enumerate() {
                 for &f in lead {
-                    roles.wall(f, base + s);
+                    roles.walls(f, segment_numbers(numbers, l, s)?);
                 }
             }
         }
@@ -532,7 +544,9 @@ fn helix_on_scx(plane: &Plane, region: &Region2, helix: &solidcraft_kernel_api::
     with_cx(|cx| {
         let res = cx.doc.resolution();
         let profile = Into2::new(plane, &frame)?.region(region, false, res)?;
-        let made = scx_make::screw(&profile, &frame, axis, &motion, cx).map_err(|e| refused("scx_make::screw", e))?;
+        // `scx_make::screw` takes no joins: the parts of a halved cubic are a wall each.
+        let numbers = profile.built_numbers()?;
+        let made = scx_make::screw(profile.drawn.region(), &frame, axis, &motion, cx).map_err(|e| refused("scx_make::screw", e))?;
         let mut roles = Roles::default();
         for f in &made.faces.start {
             roles.cap(Some(*f), false);
@@ -546,7 +560,7 @@ fn helix_on_scx(plane: &Plane, region: &Region2, helix: &solidcraft_kernel_api::
             }
             for (s, faces) in segs.iter().enumerate() {
                 for f in faces {
-                    roles.wall(*f, s);
+                    roles.walls(*f, segment_numbers(&numbers, l, s)?);
                 }
             }
         }
@@ -719,7 +733,9 @@ pub(crate) fn sweep_points(
         let res = cx.doc.resolution();
         let profile = Into2::new(plane, &frame)?.region(region, true, res)?;
         let mut budget = crate::scx::budget();
-        let made = scx_paths::sweep_point_path(&profile, &frame, &route, &frame_kind, cx, &mut budget).map_err(|e| path_sweep_refused(&e))?;
+        let made =
+            scx_paths::sweep_point_path_joined(profile.drawn.region(), &profile.built_joins(&[]), &frame, &route, &frame_kind, cx, &mut budget)
+                .map_err(|e| path_sweep_refused(&e))?;
         Ok(held(ScxBody::hold(made.body)))
     })
 }

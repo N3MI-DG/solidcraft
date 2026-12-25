@@ -852,6 +852,63 @@ fn a_profile_beside_the_path_travels_beside_it() {
     assert!(b.min.dist(min) < 1e-3 && b.max.dist(max) < 1e-3, "beside the path: {b:?} vs {min:?}..{max:?}");
 }
 
+/// A profile of one cubic that turns a half turn, (0, 0), (0, 12), (8, 12), (8, 0), closed by a
+/// line. y = 36 t (1 - t) and x = 24 t^2 - 16 t^3 give it the area 1728 / 30, its middle at x = 4.
+/// The cubic makes one wall in a sweep and a revolve, as it does in a straight extrusion: four
+/// faces, the wall named by the cubic.
+#[test]
+fn a_curve_that_turns_a_half_turn_makes_one_wall_however_its_profile_is_swept() {
+    let (left, right) = (Vec2::ZERO, Vec2::new(8.0, 0.0));
+    let cubic = Seg2::Cubic { p0: left, p1: Vec2::new(0.0, 12.0), p2: Vec2::new(8.0, 12.0), p3: right };
+    let arch = region(Loop2 { segs: vec![cubic, Seg2::Line { a: right, b: left }] });
+    let area = 1728.0 / 30.0;
+    let mut want = vec![cap(false), cap(true), profile(0), profile(1)];
+    want.sort();
+    // Along a line, and round a quarter turn about the axis x = -40 (Pappus).
+    let line = [crate::PathSeg::Line { a: Vec3::ZERO, b: Vec3::new(0.0, 0.0, 30.0) }];
+    let arc = [crate::PathSeg::Arc { a: Vec3::ZERO, center: Vec3::new(-40.0, 0.0, 0.0), axis: -Vec3::Y, angle: FRAC_PI_2 }];
+    for (what, path, volume_of) in [("line", &line[..], area * 30.0), ("arc", &arc[..], area * 44.0 * FRAC_PI_2)] {
+        let b = sweeps::sweep(&Plane::XY, &pieces_of(&arch), path, false).unwrap();
+        close(volume(&b), volume_of, 1e-6, what);
+        assert_eq!(origins(&b), want, "{what}");
+    }
+    let turned = crate::revolve(&Plane::XY, std::slice::from_ref(&arch), Vec2::new(-20.0, 0.0), Vec2::new(0.0, 1.0), FRAC_PI_2).unwrap();
+    close(volume(&turned[0]), area * 24.0 * FRAC_PI_2, 1e-6, "revolved");
+    assert_eq!(origins(&turned[0]), want, "revolved");
+    // Tapered 5 degrees outward over 5, its sharp corners closed along their tangents: at height h
+    // the outline stands u = h tan 5 out, so its area is the profile's, u times its length, the
+    // turning of its smooth part (pi less the closing line's corners) and the corner fills. The
+    // two corners are square: each fills u^2, and the cubic turns by pi, which adds pi u^2 / 2.
+    let taper = 5.0_f64.to_radians();
+    let u = 5.0 * taper.det_tan();
+    let speed = |t: f64| ((36.0 - 72.0 * t).powi(2) + (48.0 * t * (1.0 - t)).powi(2)).sqrt();
+    let steps = 2000;
+    let simpson = |i: u32| {
+        if i == 0 || i == steps {
+            1.0
+        } else if i % 2 == 1 {
+            4.0
+        } else {
+            2.0
+        }
+    };
+    let length = (0..=steps).map(|i| simpson(i) * speed(f64::from(i) / f64::from(steps))).sum::<f64>() / (3.0 * f64::from(steps));
+    let tapered = crate::extrude_tapered(&Plane::XY, &arch, 5.0, 1.0, taper, crate::DraftCorner::Tangent).unwrap();
+    let want = 5.0 * (area + (length + 8.0) * u / 2.0 + (2.0 + FRAC_PI_2) * u * u / 3.0);
+    close(volume(&tapered), want, 1e-6, "tapered");
+}
+
+/// A cubic that crosses itself bounds no one area: a sweep of it is refused, and says why.
+#[test]
+fn a_sweep_of_a_curve_that_crosses_itself_is_refused() {
+    let (left, right) = (Vec2::ZERO, Vec2::new(8.0, 0.0));
+    let cubic = Seg2::Cubic { p0: left, p1: Vec2::new(12.0, 12.0), p2: Vec2::new(-4.0, 12.0), p3: right };
+    let looped = region(Loop2 { segs: vec![cubic, Seg2::Line { a: right, b: left }] });
+    let line = [crate::PathSeg::Line { a: Vec3::ZERO, b: Vec3::new(0.0, 0.0, 30.0) }];
+    let refused = sweeps::sweep(&Plane::XY, &pieces_of(&looped), &line, false).unwrap_err().to_string();
+    assert!(refused.contains("the profile curve crosses itself"), "{refused}");
+}
+
 #[test]
 fn a_controlled_sweep_takes_a_profile_drawn_part_way_along_its_path_as_its_start() {
     // Twisted, and scaled, along a line and an arc (smooth), and scaled along two lines meeting

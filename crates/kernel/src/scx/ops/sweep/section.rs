@@ -8,13 +8,14 @@
 //! and an arc's sense turns over where the frame's z is the profile's normal reversed.
 
 use crate::scx::gaps::{Gap, unported};
+use crate::scx::ops::profile::PlannedDrawn;
 use solidcraft_math::det::DetMath as _;
 use std::f64::consts::TAU;
 
 use scx_num::frame::{Frame, Sense};
 use scx_num::vector2d::Point2;
 use scx_num::vector3d::{Point3, Vec3 as XVec3};
-use scx_planar::{Region, Segment};
+use scx_planar::{PlanarError, Region, Segment};
 use solidcraft_kernel_api::{BackendError, Loop2, Plane, Region2, Seg2, Vec2};
 
 fn w(v: solidcraft_kernel_api::Vec3) -> XVec3 {
@@ -114,11 +115,25 @@ impl Into2 {
         lp.segs.iter().map(|s| self.segment(s)).collect()
     }
 
-    /// `region` (its outer loop alone unless `holes`) as an scx region at `res`.
-    pub(crate) fn region(&self, region: &Region2, holes: bool, res: scx_num::units::Resolution) -> Result<Region, BackendError> {
-        let outer = self.segments(&region.outer)?;
-        let holes = if holes { region.holes.iter().map(|h| self.segments(h)).collect::<Result<Vec<_>, _>>()? } else { Vec::new() };
-        Region::new(outer, holes, res).map_err(|e| unported(Gap::ScxRefuses, format!("scx_planar::Region::new refuses the profile: {e}")))
+    /// `region` (its outer loop alone unless `holes`) as an scx region as drawn at `res`
+    /// ([`scx_planar::Region::drawn`]: a cubic that turns past a half turn is halved), with the
+    /// number of each segment given ([`loop_bases`]).
+    pub(crate) fn region(&self, region: &Region2, holes: bool, res: scx_num::units::Resolution) -> Result<PlannedDrawn, BackendError> {
+        let taken: Vec<&Loop2> = if holes { region.loops().collect() } else { vec![&region.outer] };
+        let mut segs = taken.iter().map(|l| self.segments(l)).collect::<Result<Vec<_>, _>>()?.into_iter();
+        let outer = segs.next().ok_or_else(|| BackendError::Invalid("scx: a profile with no loop".into()))?;
+        let numbers = loop_bases(taken.iter().copied()).iter().zip(&taken).map(|(b, l)| (0..l.segs.len()).map(|s| vec![b + s]).collect()).collect();
+        let drawn = Region::drawn(outer, segs.collect(), res).map_err(|e| match e {
+            // One curve that meets itself bounds no one area.
+            PlanarError::Crossing { a, b } | PlanarError::Touching { a, b } if a == b => {
+                BackendError::Invalid("the profile curve crosses itself".into())
+            }
+            e => unported(Gap::ScxRefuses, format!("scx_planar::Region::drawn refuses the profile: {e}")),
+        })?;
+        match drawn.lobes() {
+            [] => Ok(PlannedDrawn { drawn, numbers }),
+            _ => Err(unported(Gap::ScxRefuses, "a profile with a circle outside its outline: scx builds the lobe only in a straight extrusion")),
+        }
     }
 }
 

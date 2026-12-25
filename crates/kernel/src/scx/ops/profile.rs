@@ -66,25 +66,14 @@ fn numbered(r: &Region2) -> Result<NumberedRegion, BackendError> {
     number_regions(std::slice::from_ref(r)).pop().ok_or_else(|| invalid("profile"))
 }
 
-/// The profile segments `loops` sweep, as scx's region in the frame `map` places, each segment's
-/// numbers beside it in the order given.
-struct Planned {
-    region: Region,
-    numbers: Vec<Vec<Vec<usize>>>,
-}
-
-fn plan(loops: &[&NumberedLoop], map: &Map2) -> Result<Planned, BackendError> {
-    let mut segs: Vec<Vec<Segment>> = Vec::with_capacity(loops.len());
-    let mut numbers = Vec::with_capacity(loops.len());
-    for l in loops {
-        segs.push(l.lp.segs.iter().map(|s| convert::segment(s, map)).collect::<Result<_, _>>()?);
-        numbers.push((0..l.lp.segs.len()).map(|i| l.numbers(i).to_vec()).collect());
+/// The profile segments `loops` sweep as scx's one region ([`plan_drawn`], whose region is all of
+/// the profile): refused for a profile with a lobe, which only the straight extrusion builds.
+fn plan(loops: &[&NumberedLoop], map: &Map2) -> Result<PlannedDrawn, BackendError> {
+    let planned = plan_drawn(loops, map)?;
+    match planned.drawn.lobes() {
+        [] => Ok(planned),
+        _ => Err(unported(Gap::ScxRefuses, "a profile with a circle outside its outline: scx builds the lobe only in a straight extrusion")),
     }
-    let mut it = segs.into_iter();
-    let outer = it.next().ok_or_else(|| invalid("a profile with no loop"))?;
-    let region = Region::new(outer, it.collect(), scx_num::units::Resolution::default())
-        .map_err(|e| unported(Gap::ScxRefuses, format!("scx_planar::Region::new refuses a profile solidcore takes ({e})")))?;
-    Ok(Planned { region, numbers })
 }
 
 /// The face provenance of each face of `body` from scx's roles, as the history of a body made
@@ -253,9 +242,9 @@ fn extrude_region(
 /// The profile segments `loops` sweep as scx's region as drawn ([`scx_planar::Region::drawn`]: a
 /// whole circle in a loop with other segments taken out as a loop of its own, a cubic turning
 /// past a half turn halved), with each given segment's numbers in the order given.
-struct PlannedDrawn {
-    drawn: scx_planar::Drawn,
-    numbers: Vec<Vec<Vec<usize>>>,
+pub(crate) struct PlannedDrawn {
+    pub(crate) drawn: scx_planar::Drawn,
+    pub(crate) numbers: Vec<Vec<Vec<usize>>>,
 }
 
 impl PlannedDrawn {
@@ -278,7 +267,7 @@ impl PlannedDrawn {
 
     /// The numbers of each segment of the region as built: those of the segment given it was
     /// made from.
-    fn built_numbers(&self) -> Result<Vec<Vec<Vec<usize>>>, BackendError> {
+    pub(crate) fn built_numbers(&self) -> Result<Vec<Vec<Vec<usize>>>, BackendError> {
         self.built_lengths()
             .into_iter()
             .enumerate()
@@ -299,7 +288,7 @@ impl PlannedDrawn {
     /// of the region as built: a later part of a halved segment goes on the part before it
     /// ([`scx_planar::Drawn::joins`]), and a segment's first part goes on the segment before it
     /// where the given segments join.
-    fn built_joins(&self, joins: &[Vec<bool>]) -> Vec<Vec<bool>> {
+    pub(crate) fn built_joins(&self, joins: &[Vec<bool>]) -> Vec<Vec<bool>> {
         let halves = self.drawn.joins();
         let given_len = |l: scx_planar::LoopId| self.numbers.get(Self::index(l)).map_or(0, Vec::len);
         self.built_lengths()
@@ -395,6 +384,8 @@ pub(crate) fn extrude_tapered(_k: &ScxKernel, plane: &Plane, region: &Region2, t
         let loops: Vec<&NumberedLoop> = n.loops().collect();
         let map = Map2::turned(0.0);
         let planned = plan(&loops, &map)?;
+        // A cubic that turns past a half turn is halved for scx; its halves stay one wall.
+        let (section, joins, numbers) = (planned.drawn.region(), planned.built_joins(&[]), planned.built_numbers()?);
         let x = plane.x;
         let z = plane.x.cross(plane.y);
         let frame = Frame::new(point(arr(plane.origin)), vector(arr(z)), vector(arr(x))).ok_or_else(|| invalid("extrude frame"))?;
@@ -410,8 +401,8 @@ pub(crate) fn extrude_tapered(_k: &ScxKernel, plane: &Plane, region: &Region2, t
         // A foot: scx's footed extrusion (the prism, the steeper slope from the knee, their
         // union), each wall's foot and slope both the segment's, as solidcore names them.
         let (body, start, ends, walls, corners, warnings) = if foot > 0.0 {
-            let made = with_cx(|cx| scx_taper::extrude_footed(&planned.region, &frame, span, t, Length::from_mm(foot), cx))
-                .map_err(|e| unported(Gap::ScxRefuses, format!("scx_taper::extrude_footed: {e:?}")))?;
+            let made = with_cx(|cx| scx_taper::extrude_footed_joined(section, &joins, &frame, span, t, Length::from_mm(foot), cx))
+                .map_err(|e| unported(Gap::ScxRefuses, format!("scx_taper::extrude_footed_joined: {e:?}")))?;
             let f = made.faces;
             let walls: Vec<Vec<Vec<FaceId>>> = f
                 .walls
@@ -432,8 +423,8 @@ pub(crate) fn extrude_tapered(_k: &ScxKernel, plane: &Plane, region: &Region2, t
                 .collect();
             (made.body, f.start, f.ends, walls, f.corners, f.warnings)
         } else {
-            let made = with_cx(|cx| scx_taper::extrude(&planned.region, &frame, span, t, cx))
-                .map_err(|e| unported(Gap::ScxRefuses, format!("scx_taper::extrude: {e}")))?;
+            let made = with_cx(|cx| scx_taper::extrude_joined(section, &joins, &frame, span, t, cx))
+                .map_err(|e| unported(Gap::ScxRefuses, format!("scx_taper::extrude_joined: {e}")))?;
             let f = made.faces;
             (made.body, f.start, f.ends, f.walls, f.corners, f.warnings)
         };
@@ -443,11 +434,7 @@ pub(crate) fn extrude_tapered(_k: &ScxKernel, plane: &Plane, region: &Region2, t
         let mut roles = HashMap::new();
         for (l, ws) in walls.iter().enumerate() {
             for (i, faces) in ws.iter().enumerate() {
-                let n = planned
-                    .numbers
-                    .get(l)
-                    .and_then(|l| l.get(i))
-                    .ok_or_else(|| BackendError::Failed("scx taper: more walls than segments".into()))?;
+                let n = numbers.get(l).and_then(|l| l.get(i)).ok_or_else(|| BackendError::Failed("scx taper: more walls than segments".into()))?;
                 for f in faces {
                     roles.insert(*f, profile_prov(n));
                 }
@@ -569,16 +556,17 @@ fn revolve_region(
     let m = [[plane.x.dot(x), plane.y.dot(x)], [plane.x.dot(k), plane.y.dot(k)]];
     let map = Map2 { m, o: [-(m[0][0] * px.x + m[0][1] * px.y), -(m[1][0] * px.x + m[1][1] * px.y)] };
     let planned = plan(&loops, &map)?;
+    let (section, joins, numbers) = (planned.drawn.region(), planned.built_joins(&joins), planned.built_numbers()?);
     let frame = Frame::new(point(arr(o)), vector(arr(x.cross(k))), vector(arr(x))).ok_or_else(|| invalid("revolve frame"))?;
     let full = turn >= TAU - 1e-9;
     let t = if full { scx_make::Turn::Full } else { scx_make::Turn::Partial { from: 0.0, to: turn } };
     // `revolve_arcs_joined` makes a run of arcs of one circle one wall; `revolve_joined` keeps
     // each arc as its own wall (scx KS57S3).
     let made = if join_arcs {
-        with_cx(|cx| scx_make::revolve_arcs_joined(&planned.region, &joins, &frame, t, cx))
+        with_cx(|cx| scx_make::revolve_arcs_joined(section, &joins, &frame, t, cx))
             .map_err(|e| unported(Gap::ScxRefuses, format!("scx_make::revolve_arcs_joined: {e}")))?
     } else {
-        with_cx(|cx| scx_make::revolve_joined(&planned.region, &joins, &frame, t, cx))
+        with_cx(|cx| scx_make::revolve_joined(section, &joins, &frame, t, cx))
             .map_err(|e| unported(Gap::ScxRefuses, format!("scx_make::revolve_joined: {e}")))?
     };
     // Each wall's segments: a run of arcs of one circle (`join_arcs`) or of one curve (`joins`).
@@ -586,7 +574,7 @@ fn revolve_region(
     for (l, ws) in made.faces.walls.iter().enumerate() {
         for (i, w) in ws.iter().enumerate() {
             let numbers =
-                planned.numbers.get(l).and_then(|l| l.get(i)).ok_or_else(|| BackendError::Failed("scx revolve: more walls than segments".into()))?;
+                numbers.get(l).and_then(|l| l.get(i)).ok_or_else(|| BackendError::Failed("scx revolve: more walls than segments".into()))?;
             match w {
                 // A revolve never names a buried wall (scx_make::Wall::Buried is a sweep's).
                 scx_make::Wall::OnAxis | scx_make::Wall::Buried => {}
