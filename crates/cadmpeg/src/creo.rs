@@ -142,7 +142,7 @@ fn faces_read(records: &ImportRecords, sources: &[Source]) -> HashMap<String, us
     let mut seen = HashSet::new();
     let mut read = HashMap::new();
     for (body, source) in records.bodies.iter().zip(sources) {
-        if body.brep.is_some() && seen.insert(source) {
+        if (body.brep.is_some() || body.scx.is_some()) && seen.insert(source) {
             *read.entry(source.0.clone()).or_default() += body.face_origin.iter().collect::<HashSet<_>>().len();
         }
     }
