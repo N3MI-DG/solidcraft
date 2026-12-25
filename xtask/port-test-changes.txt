@@ -163,6 +163,7 @@ crates/engine/src/tests/fillet_cone_run_out_saved.rs::a_round_run_out_onto_cone_
 crates/engine/src/tests/fillet_inside_out_saved.rs::a_fillet_0_69_0_turned_inside_out_is_refused_when_its_design_is_opened unknown scx's reason is the true one (ruling 2026-12-23): the body is turned inside out
 crates/engine/src/tests/nudge_slivers.rs::rounds_that_overlap_are_still_refused D39 the rounds were the slab's two long top edges at 2, over half its 3.5 mm thickness, which rule B now...
 crates/engine/src/tests/offset_over_features.rs::a_move_that_would_lose_a_pin_is_refused_and_names_it D125+PF7468 the move keeps the pin, at the derived volume
+crates/engine/src/tests/patch_half_discs_saved.rs::a_patch_whose_edges_cannot_be_worked_out_still_opens unknown the port's look for former edge numbers finds all three picks, the same edges and the same face as without the field
 crates/engine/src/tests/rim_blend_past_the_side_saved.rs::a_chamfer_past_the_side_refused_by_0_69_0_builds_on_open D99+PF7241 the foot in the ball stood 2 in a straight line, not 2 round it
 crates/engine/src/tests/rim_blend_past_the_side_saved.rs::a_refused_rim_blend_builds_on_open D148+PF6853 the blend's warning that it cut through the side's edge, with its two places; main says nothing
 crates/engine/src/tests/robustness.rs::rounds_wider_than_half_the_wall_meet_in_a_mitre_and_never_open_the_surface D39 radius 1 was refused, as the pin refuses it

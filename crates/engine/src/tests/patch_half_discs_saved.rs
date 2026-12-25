@@ -455,8 +455,12 @@ fn a_patch_among_features_other_changes_rewrite_gets_every_change() {
     assert!(solidcraft_doc::format::read(&own).unwrap().faces_renumbered.is_empty());
 }
 
-/// Where the edges can't be worked out, here for a field too large to look through, the design opens with its picks
-/// as saved, and the steps that lose their edge say so.
+/// Where the edges can't be worked out, here for a field too large to look through, the design opens with
+/// each step on what it was on, and says that edges could not be matched.
+///
+/// Test change: main leaves all three picks as saved, and three steps lose theirs. The port also looks for the edges
+/// former numbers meant (`solidcraft_doc::former_names`), field or not. It finds the round's and the chamfer's, the
+/// same edges as in the design without the field, and the Offset's face by its saved point (decision 156).
 #[test]
 fn a_patch_whose_edges_cannot_be_worked_out_still_opens() {
     let text = fixture_text("patch-half-discs-0.69.0.sc");
@@ -464,14 +468,33 @@ fn a_patch_whose_edges_cannot_be_worked_out_still_opens() {
     let padding = vec![r#"{"":0}"#; 450_000].join(",");
     let crafted = format!(r#"{{"x":["\u0041",{padding}],{}"#, text.trim_start().strip_prefix('{').unwrap());
     let doc = solidcraft_doc::format::read(&crafted).unwrap();
-    assert_eq!(picks(&serde_json::to_string(&doc).unwrap()), picks(&text), "as saved");
     assert!(matches!(doc.load_warnings.as_slice(), [w] if w.contains("could not be matched")), "{:?}", doc.load_warnings);
     let fine = solidcraft_doc::format::read(&text).unwrap();
     assert!(fine.load_warnings.is_empty(), "{:?}", fine.load_warnings);
+    let of = |doc: &solidcraft_doc::Document| picks(&serde_json::to_string(doc).unwrap());
+    assert_eq!(of(&doc), of(&fine), "the same edges and the same face");
+    // The edge each blend takes, by its place on the body before it.
+    let edges = |doc: &solidcraft_doc::Document| -> Vec<(String, solidcraft_values::Vec3)> {
+        let blends = doc.features.iter().enumerate().filter(|(_, f)| !f.edge_names.is_empty());
+        blends
+            .map(|(i, f)| {
+                let mut before = doc.clone();
+                before.features.truncate(i);
+                let mut model = solidcraft_doc::Model::new();
+                model.evaluate(&before);
+                let state = model.state();
+                let near = solidcraft_values::Vec3::ZERO;
+                let at = state.bodies.iter().find_map(|b| solidcraft_doc::naming::find_edge(b, &f.edge_names[0], near).ok());
+                (f.name.clone(), at.unwrap_or_else(|| panic!("{}: {:?}", f.name, f.edge_names)))
+            })
+            .collect()
+    };
+    let (here, there) = (edges(&doc), edges(&fine));
+    assert_eq!(here.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["Round", "Chamfer"]);
+    assert!(here.iter().zip(&there).all(|(a, b)| a.0 == b.0 && a.1.dist(b.1) <= solidcraft_geom::LINEAR_TOL), "{here:?} against {there:?}");
     let mut model = solidcraft_doc::Model::new();
     model.evaluate(&doc);
-    let errors: Vec<String> = model.results.iter().filter_map(|r| r.error.as_ref().map(ToString::to_string)).collect();
-    assert_eq!(errors.len(), 3, "{errors:?}");
+    assert!(model.results.iter().all(|r| r.error.is_none()), "{:?}", model.results);
 }
 
 /// `patch-half-disc-0.70.0.sc`: the half disc with its round, saved by the published 0.70.0, whose edges have their

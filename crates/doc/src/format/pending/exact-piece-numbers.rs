@@ -5,6 +5,8 @@
 //! (decision 57) as well. A number that could mean several edges or pieces is told by the point
 //! saved with it, must be picked again, or waits for what it is on (`crate::former_names`,
 //! `pole-edge-numbers.rs`).
+//! In a design last saved on solidcore, a face told by its place alone (`F2:face:4`) is the one
+//! under the point saved with it, or must be picked again (decision 156).
 //! The last release warns about the newer format number and opens the design, its numbers as
 //! this build saved them.
 use crate::naming::Numbering;

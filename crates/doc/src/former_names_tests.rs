@@ -1,5 +1,6 @@
 use super::*;
 use serde_json::json;
+use solidcraft_math::det::DetMath;
 
 fn kind(v: Value) -> crate::FeatureKind {
     serde_json::from_value(v).unwrap()
@@ -125,6 +126,43 @@ fn an_early_scx_design_is_read_once_for_both_numberings() {
         let mut doc = design(vec![ball(), side_cut()]);
         round(&mut doc, "F1:side~2", at);
         assert_eq!(last_name(&open(&saved(&doc, By::EarlyScx))), want, "{at:?}");
+    }
+}
+
+/// `file`, a saved design, with 18 sketches of 5,000 lines after its features, as text: more than a
+/// design may take as JSON values.
+fn with_large_sketches(file: &Value) -> String {
+    let (mut points, mut curves) = (vec![r#"{"id":"origin","pos":[0.0,0.0],"fixed":true}"#.to_string()], Vec::new());
+    for i in 1..=5_000 {
+        let (x, y) = (f64::from(i % 100) * 2.0, f64::from(i / 100) * 2.0);
+        let (a, b) = (2 * i - 1, 2 * i);
+        points.push(format!(r#"{{"id":"p{a}","pos":[{x:?},{y:?}],"fixed":false}}"#));
+        points.push(format!(r#"{{"id":"p{b}","pos":[{:?},{:?}],"fixed":false}}"#, x + 1.234567, y + 0.5));
+        curves.push(format!(r#"{{"id":"l{i}","type":"line","a":{a},"b":{b},"construction":false}}"#));
+    }
+    let sketch = format!(r#"{{"points":[{}],"curves":[{}],"constraints":[]}}"#, points.join(","), curves.join(","));
+    let mut features: Vec<String> = file["features"].as_array().unwrap().iter().map(ToString::to_string).collect();
+    features.extend((100..118).map(|id| {
+        format!(r#"{{"id":{id},"name":"Large{id}","suppressed":false,"type":"sketch","plane":{{"type":"origin","name":"XY"}},"sketch":{sketch}}}"#)
+    }));
+    let mut design = file.clone();
+    design["next_id"] = json!(200);
+    design["features"] = json!("HERE");
+    design.to_string().replace(r#""HERE""#, &format!("[{}]", features.join(",")))
+}
+
+/// A design too large to hold as JSON values opens, its former numbers followed as in a small one:
+/// one saved while poles were edges (`pole-edge-numbers`) and one from before exact numbers
+/// (`exact-piece-numbers`).
+#[test]
+fn a_large_design_has_its_former_numbers_followed() {
+    for (by, name, at, want) in [(By::Poles, "F1:side~3", NORTH, "F1:side~2"), (By::EarlyScx, "F1:side~2", SOUTH, "F1:side~1")] {
+        let mut doc = design(vec![ball(), side_cut()]);
+        round(&mut doc, name, at);
+        let large = with_large_sketches(&saved(&doc, by));
+        assert!(crate::json_budget::from_str_bounded(&large, crate::json_budget::MAX_VALUE_MEMORY_BYTES).is_err(), "too large to hold");
+        let opened = Document::from_json(&large).unwrap();
+        assert_eq!((opened.features.len(), opened.features[2].edge_names[0].as_str()), (21, want));
     }
 }
 
@@ -1545,4 +1583,153 @@ fn a_piece_that_may_not_be_a_seams_is_asked_for_again() {
         doc.features[1].suppressed = true;
         assert_ne!(last_name(&open_release(&release(doc), &PIECES)), WHOLE_RIM, "{name}");
     }
+}
+
+/// A spring of a square section 2 wide and high about radius 10, one turn of pitch 8.
+fn spring() -> Value {
+    json!({"type": "coil", "base": [0.0, 0.0, 0.0], "axis": [0.0, 0.0, 1.0], "diameter": "20", "pitch": "8", "turns": "1", "section": "square",
+        "section_size": "2", "operation": "new_body"})
+}
+
+/// The point of the spring's section at (`r`, `z`) from its middle at the start, `turn` of a turn on.
+fn on_spring(r: f64, z: f64, turn: f64) -> [f64; 3] {
+    let angle = turn * std::f64::consts::TAU;
+    [r * angle.det_cos(), r * angle.det_sin(), z + 8.0 * turn]
+}
+
+/// `name`, picked at `at` for an offset of the spring's faces, as opened from a file `by` saved:
+/// its name, and whether the design asks for the pick again.
+fn spring_face(name: &str, at: [f64; 3], by: By) -> (String, bool) {
+    let mut doc = design(vec![spring()]);
+    doc.add_feature(kind(json!({"type": "offset_face", "faces": [at], "distance": "1"})), Some("Move".into())).unwrap();
+    let mut file = saved(&doc, by);
+    file["features"][1]["face_names"] = json!([name]);
+    let opened = open(&file);
+    let back: Value = serde_json::from_str(&opened.to_json()).unwrap();
+    let asks = opened.load_warnings.iter().any(|w| w.starts_with("Move") && w.contains(name) && w.contains("pick it again"));
+    assert_eq!(opened.load_warnings.is_empty(), !asks, "{:?}", opened.load_warnings);
+    (back["features"][1]["face_names"][0].as_str().unwrap().to_string(), asks)
+}
+
+/// solidcore made a coil's faces in another order and more pieces than scx, so its `F1:face:4` was
+/// the outer wall of a spring that has only four walls and two ends here. The saved point says
+/// which face it was, whatever its place says, without a word; one on no face, on the edge of two
+/// or on none at all asks for the pick again. A design saved on scx has today's places.
+#[test]
+fn a_coils_face_saved_by_its_place_on_solidcore_is_the_one_under_its_point() {
+    let outer = on_spring(11.0, 0.3, 0.2);
+    let mut model = Model::new();
+    model.evaluate(&design(vec![spring()]));
+    let body = model.state().bodies[0].clone();
+    let names = face_names(&body);
+    let at = |p: [f64; 3]| {
+        let found = crate::name_lookup::faces_at_saved_point(&body, Vec3::new(p[0], p[1], p[2]));
+        assert_eq!(found.len(), 1, "{p:?}");
+        names[found[0].0].clone()
+    };
+    let walls = [
+        outer,
+        on_spring(9.0, 0.3, 0.7),
+        on_spring(10.2, 1.0, 0.4),
+        on_spring(10.2, -1.0, 0.9),
+        on_spring(10.2, 0.3, 0.0),
+        on_spring(10.2, 0.3, 1.0),
+    ];
+    assert_eq!(walls.iter().map(|p| at(*p)).collect::<BTreeSet<_>>().len(), 6, "each on a face of its own");
+    for (i, p) in walls.into_iter().enumerate() {
+        for place in 0..10 {
+            let name = format!("F1:face:{place}");
+            assert_eq!(spring_face(&name, p, By::Release), (at(p), false), "wall {i} as {name}");
+        }
+    }
+    let off = [("off every face", on_spring(12.0, 0.3, 0.2)), ("on an edge", on_spring(11.0, 1.0, 0.2))];
+    for (what, p) in off {
+        let (now, asks) = spring_face("F1:face:4", p, By::Release);
+        assert!(asks && now != "F1:face:4" && now.ends_with("F1:face:4"), "{what}: {now}");
+    }
+    for name in ["F1:face:0", "F1:face:3"] {
+        assert_eq!(spring_face(name, outer, By::Poles), (name.into(), false), "saved on scx");
+    }
+}
+
+/// An edge between two such faces is the one under its point too. The end of a coil is whole in
+/// both kernels, its walls were not: a round that stays on the piece picked asks for a wall's edge.
+#[test]
+fn a_coils_edge_saved_by_its_places_on_solidcore_is_the_one_under_its_point() {
+    let rounded = |at: [f64; 3], chain: bool| {
+        let mut doc = design(vec![spring()]);
+        round(&mut doc, "F1:face:8|F1:face:9", at);
+        let mut file = saved(&doc, By::Release);
+        file["features"][1]["tangent_chain"] = json!(chain);
+        let opened = open(&file);
+        let name = last_name(&opened);
+        let asks = opened.load_warnings.iter().any(|w| w.contains("pick it again"));
+        assert_eq!(asks, name.starts_with(LEGACY_MARK), "{name}: {:?}", opened.load_warnings);
+        (!asks).then(|| {
+            let mut model = Model::new();
+            model.evaluate(&opened);
+            let body = model.state_before(opened.features[1].id).bodies[0].clone();
+            let at = Vec3::new(at[0], at[1], at[2]);
+            let hit = crate::name_lookup::locate_edge(&body, &name, at).unwrap();
+            assert!(solidcraft_kernel::edge_closest_point(&body.body, hit.edge, at).unwrap().unwrap().dist(at) < 1e-3, "{name}");
+            name
+        })
+    };
+    let (end, wall) = (on_spring(11.0, 0.3, 0.0), on_spring(11.0, 1.0, 0.2));
+    assert!(rounded(end, true).unwrap().contains(":start"));
+    assert_eq!(rounded(end, false), rounded(end, true));
+    assert!(rounded(wall, true).is_some());
+    assert_eq!(rounded(wall, false), None, "a piece of it alone was rounded");
+    assert_eq!(rounded(on_spring(10.0, 0.0, 0.5), true), None, "inside the wire");
+}
+
+/// The body `features` make, with a point inside each of its faces beside the face's name.
+fn faces_of(features: &[Value]) -> Vec<(String, [f64; 3])> {
+    let mut model = Model::new();
+    model.evaluate(&design(features.to_vec()));
+    assert!(model.results.iter().all(|r| r.error.is_none()), "{:?}", model.results);
+    let body = model.state().bodies[0].clone();
+    let at = |f: usize| body.body.point_inside_face(f).map(|p| [p.x, p.y, p.z]).unwrap();
+    face_names(&body).iter().enumerate().map(|(f, name)| (name.clone(), at(f))).collect()
+}
+
+/// The other features whose faces solidcore placed otherwise: a wedge's last two are the other way
+/// round, and a dome's are its own there and pieces of the domed wall here. Each is the one under
+/// its point, whatever its place says; and a point on a wall that was there before the dome asks.
+#[test]
+fn a_wedges_and_a_domes_faces_saved_by_their_places_are_the_ones_under_their_points() {
+    let picked = |features: &[Value], name: &str, at: [f64; 3]| {
+        let mut doc = design(features.to_vec());
+        doc.add_feature(kind(json!({"type": "offset_face", "faces": [at], "distance": "1"})), Some("Move".into())).unwrap();
+        let mut file = saved(&doc, By::Release);
+        file["features"][features.len()]["face_names"] = json!([name]);
+        let opened = open(&file);
+        let back: Value = serde_json::from_str(&opened.to_json()).unwrap();
+        let now = back["features"][features.len()]["face_names"][0].as_str().unwrap().to_string();
+        assert_eq!(opened.load_warnings.is_empty(), !now.starts_with(LEGACY_MARK), "{now}: {:?}", opened.load_warnings);
+        now
+    };
+    let wedge = [json!({"type": "wedge", "corner": [0.0, 0.0, 0.0], "length": "20", "width": "10", "height": "8",
+        "top_x_min": "5", "top_x_max": "12", "top_z_min": "2", "top_z_max": "6", "operation": "new_body"})];
+    let walls = faces_of(&wedge);
+    assert_eq!(walls.len(), 6);
+    for (name, at) in &walls {
+        for place in 0..6 {
+            assert_eq!(picked(&wedge, &format!("F1:face:{place}"), *at), *name, "from place {place}");
+        }
+    }
+    let block = json!({"type": "box", "corner": [0.0, 0.0, 0.0], "length": "20", "width": "20", "height": "8", "operation": "new_body"});
+    let domed = [block, json!({"type": "dome", "face": [10.0, 10.0, 8.0], "height": "3"})];
+    let (mut of_dome, mut before) = (0, 0);
+    for (name, at) in &faces_of(&domed) {
+        let now = picked(&domed, "F2:face:2", *at);
+        if at[2] > 8.0 {
+            assert_eq!(now, *name, "{at:?}");
+            of_dome += 1;
+        } else {
+            assert!(now.starts_with(LEGACY_MARK), "{name} was there before the dome: {now}");
+            before += 1;
+        }
+    }
+    assert_eq!((of_dome, before), (4, 5));
 }

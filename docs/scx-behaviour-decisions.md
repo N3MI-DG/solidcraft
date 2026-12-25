@@ -1344,3 +1344,16 @@ Each entry says:
 - **Decided:** the port coordinator, 2026-12-25.
 - **Tests:** engine `a_linked_part_whose_import_is_refused_now_keeps_its_saved_body`, `an_inserted_file_that_reads_only_in_part_now_keeps_the_rest_as_saved`.
 - **Status:** in the port.
+
+### 156. A face that a design saved on solidcore names by its place alone is the one under its saved point (APP-74)
+- **What the names are:** most faces are named by what made them (a cylinder's `side`, a box's `+z`). Some features only count theirs: `F2:face:4` is face 4 of feature 2.
+- **Which count otherwise in scx:** a coil and a modelled thread (each wall is one face here, and in pieces along the turns in solidcore), a wedge (its last two faces are the other way round), a dome (its faces are pieces of the domed wall here), and the sides of a thickened sheet. An imported part's faces have the file's order in both, except where a kernel had to mend the file: 4 of 45 test files differ. A Patch has one face, so its count says all.
+- **Before (the port):** the count was read as ours. An offset of a spring's outer wall moved the flat end of the wire instead, without a word: the body came out at 255.33 mm³ where 395.84 (126 pi) is right.
+- **Now:** as such a design opens, the saved point decides. If it lies on exactly one face, one the named feature made, that is the face, and nothing is said. If it lies on none, on more than one, or on a face that another feature made, the design says that the face must be picked again. It never becomes another face in silence. An edge named by such faces goes the same way.
+- **Without a saved point:** the count is kept as before, except on the features above that are known to count otherwise: there the pick is asked for again.
+- **A round or chamfer with Tangent Chain off, or with a radius that varies, on an edge along a coil's or a thread's wall:** asks again, because solidcore rounded only the piece of the edge that was picked, and here the edge is whole. An edge at the end of the wire is whole in both.
+- **When:** only for a design last saved on solidcore. One saved on scx has our own count and stays as it is; so does one that an earlier test build of ours opened and saved with the wrong face.
+- **Cost:** a pick whose face has moved away from its point since (a parameter changed after the pick) is asked for again, though the count might still have been right.
+- **Decided:** the port coordinator, 2026-12-25.
+- **Tests:** doc `a_coils_face_saved_by_its_place_on_solidcore_is_the_one_under_its_point`, `a_coils_edge_saved_by_its_places_on_solidcore_is_the_one_under_its_point`, `a_wedges_and_a_domes_faces_saved_by_their_places_are_the_ones_under_their_points`; main's engine test `a_springs_wall_offset_refused_by_0_69_0_builds_when_its_design_is_opened`.
+- **Status:** in the port.
