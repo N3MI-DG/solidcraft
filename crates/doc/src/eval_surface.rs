@@ -1145,6 +1145,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             sampled_sections,
             rails_leaning,
             measured_spacing,
+            angle_along_end,
         } => {
             // How its sections are spaced (#33625): a loft saved before keeps the spacing it had.
             // Whether the loft asks for the spacing of before #33625. It has no effect on scx, which has
@@ -1333,7 +1334,8 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                 let fit = crate::eval::loft_rail_fit(*rail_fit, *rails_leaning, rails.len());
                 let shaped: Vec<super::loft_shape::ShapeSection> =
                     sketches.iter().zip(&secs).map(|(ss, (_, chain))| super::loft_shape::ShapeSection { ss, segs: chain.as_slice() }).collect();
-                let shape = kernel::LoftShape { homogeneous_spacing, ..super::loft_shape::kernel_shape(connectors, leave, &shaped)? };
+                let shape =
+                    kernel::LoftShape { homogeneous_spacing, ..super::loft_shape::kernel_shape(connectors, leave, *angle_along_end, &shaped)? };
                 // The pieces of one drawn curve are one curve for the loft (#17014); with `faced`
                 // off, each wall along its skinned surface's normal, as designs saved before it.
                 kernel::loft_sheet_shaped(&secs, &joins, &rails, fit, *faced, &shape)?

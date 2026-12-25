@@ -1320,7 +1320,7 @@ fn loft_sections(sections: &[(Plane, Loop2)], joins: LoftJoins) -> Result<Vec<sc
 /// The loft's connectors and ends as scx takes them, the sections in the order given.
 pub(crate) fn loft_how(shape: &LoftShape) -> Result<scx_make::loft::Loft> {
     let (connectors, _) = loft_shape::Pins { connectors: &shape.connectors, guides: &[] }.ops(false);
-    let mut how = scx_make::loft::Loft::new().with_connectors(connectors);
+    let mut how = loft_shape::loft_by(shape.angle_rule).with_connectors(connectors);
     if let Some([a, b]) = shape.ends(false)? {
         how = how.with_ends(a, b);
     } else if !shape.leaves_default() {
@@ -1536,8 +1536,10 @@ fn loft_regions_by(sections: &[(Plane, Region2)], joins: LoftJoins, shape: &Loft
                 })
             })
             .collect::<Result<Vec<_>>>()?;
-        let matched = crate::scx::with_cx(|cx| scx_make::loft::matched_sections(&scx_sections, &scx_make::loft::Loft::new(), &[], cx))
-            .map_err(|e| loft_error(e, sections.len()))?;
+        // The matching alone: sections with holes take no end angle.
+        let how = loft_shape::loft_by(shape.angle_rule);
+        let matched =
+            crate::scx::with_cx(|cx| scx_make::loft::matched_sections(&scx_sections, &how, &[], cx)).map_err(|e| loft_error(e, sections.len()))?;
         if matched.len() != sections.len() {
             return Err(KernelError::Failed("loft: scx matched another number of sections".into()));
         }

@@ -9892,8 +9892,8 @@ pub(crate) fn loft_shape_params(p: &Value, cmd: &str, count: usize) -> Result<(V
 /// What the app draws to edit a loft's shape (#16528, [`solidcraft_doc::loft_handles`]): for the
 /// loft `command` (`solid.loft` or `surface.loft`) would make with `params`, worked out on a
 /// scratch copy of the session, so a dialog's preview and an existing feature's parameters both
-/// give it. With `edited`, the loft those parameters redefine, it is spaced as that one stays
-/// ([`super::edit::keep_loft_spacing`]). Nothing in `s` changes.
+/// give it. With `edited`, the loft those parameters redefine, it keeps the marks of that one
+/// ([`super::edit::keep_loft_marks`]). Nothing in `s` changes.
 pub(crate) fn loft_handles(
     s: &Session,
     command: &str,
@@ -9908,7 +9908,7 @@ pub(crate) fn loft_handles(
         _ => return Err(EngineError::Other("loft handles are for solid.loft or surface.loft".into())),
     };
     if let Some(old) = edited.and_then(|name| s.doc.find_feature(name)) {
-        super::edit::keep_loft_spacing(&old.kind, &mut kind);
+        super::edit::keep_loft_marks(&old.kind, &mut kind);
     }
     // A section given as a body face is a sketch the copy made: evaluate it.
     scratch.refresh();
@@ -10095,6 +10095,7 @@ pub(super) fn loft_kind(s: &mut Session, p: &Value) -> Result<FeatureKind> {
         continuity,
         rails_leaning: false,
         measured_spacing: true,
+        angle_along_end: true,
     })
 }
 

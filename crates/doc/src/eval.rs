@@ -25812,7 +25812,19 @@ fn feature_tools_with_constructor(
             let coil = if own_body { crate::lineage::ProfileRoles::swept(None, Some(&region)).tool(body, None) } else { Traced::unnamed(body) };
             Ok(vec![coil.with_recipe(tool_recipe_in(doc, f, vals, st))])
         }
-        FeatureKind::Loft { sections, rails, rail_fit, centerline, connectors, leave, continuity, rails_leaning, measured_spacing, .. } => {
+        FeatureKind::Loft {
+            sections,
+            rails,
+            rail_fit,
+            centerline,
+            connectors,
+            leave,
+            continuity,
+            rails_leaning,
+            measured_spacing,
+            angle_along_end,
+            ..
+        } => {
             let mut secs = Vec::new();
             let mut sketches = Vec::new();
             // Which segments come from the drawn curve of the segment before them, outline then
@@ -25925,7 +25937,7 @@ fn feature_tools_with_constructor(
                     draft,
                     // No effect on scx (behaviour decision 115): it has the newer spacing only.
                     homogeneous_spacing: !*measured_spacing,
-                    ..loft_shape::kernel_shape(connectors, leave, &shaped)?
+                    ..loft_shape::kernel_shape(connectors, leave, *angle_along_end, &shaped)?
                 };
                 if rails.is_empty() {
                     kernel::loft_regions_shaped(&secs, &joins, &shape)?
@@ -45126,6 +45138,7 @@ mod blend_failing_edge_diagnostic_tests {
                     target_features: Vec::new(),
                     rails_leaning: false,
                     measured_spacing: true,
+                    angle_along_end: true,
                 },
                 Some("LoftTest"),
             )

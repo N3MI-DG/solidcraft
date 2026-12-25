@@ -1,0 +1,34 @@
+{
+  "en": {
+    "diagnostic.loft_angle_off_first": "The angle at the first section is approximate: up to {angle}° off",
+    "diagnostic.loft_angle_off_last": "The angle at the last section is approximate: up to {angle}° off"
+  },
+  "ar": {
+    "diagnostic.loft_angle_off_first": "الزاوية عند المقطع الأول تقريبية: فرق يصل إلى {angle}°",
+    "diagnostic.loft_angle_off_last": "الزاوية عند المقطع الأخير تقريبية: فرق يصل إلى {angle}°"
+  },
+  "he": {
+    "diagnostic.loft_angle_off_first": "הזווית בחתך הראשון מקורבת: סטייה של עד {angle}°",
+    "diagnostic.loft_angle_off_last": "הזווית בחתך האחרון מקורבת: סטייה של עד {angle}°"
+  },
+  "ja": {
+    "diagnostic.loft_angle_off_first": "最初の断面の角度は近似です: 最大{angle}°ずれています",
+    "diagnostic.loft_angle_off_last": "最後の断面の角度は近似です: 最大{angle}°ずれています"
+  },
+  "vi": {
+    "diagnostic.loft_angle_off_first": "Góc tại tiết diện đầu là gần đúng: lệch tối đa {angle}°",
+    "diagnostic.loft_angle_off_last": "Góc tại tiết diện cuối là gần đúng: lệch tối đa {angle}°"
+  },
+  "zh": {
+    "diagnostic.loft_angle_off_first": "第一个截面处的角度为近似值：偏差最大 {angle}°",
+    "diagnostic.loft_angle_off_last": "最后一个截面处的角度为近似值：偏差最大 {angle}°"
+  },
+  "de": {
+    "diagnostic.loft_angle_off_first": "Der Winkel am ersten Querschnitt ist nur angenähert: bis zu {angle}° Abweichung",
+    "diagnostic.loft_angle_off_last": "Der Winkel am letzten Querschnitt ist nur angenähert: bis zu {angle}° Abweichung"
+  },
+  "ko": {
+    "diagnostic.loft_angle_off_first": "첫 번째 단면의 각도는 근사값입니다: 최대 {angle}° 차이",
+    "diagnostic.loft_angle_off_last": "마지막 단면의 각도는 근사값입니다: 최대 {angle}° 차이"
+  }
+}

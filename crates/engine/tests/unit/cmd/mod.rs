@@ -99,6 +99,7 @@ pub(crate) mod fastener_rationalize {
 pub(crate) mod features {
     mod finger_joint_tests;
     mod lineage_face_tests;
+    mod loft_angle_tests;
     mod loft_centerline_tests;
     mod loft_rails_tests;
     mod loft_shell_tests;

@@ -2267,6 +2267,12 @@ pub enum FeatureKind {
         /// anew has it.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         measured_spacing: bool,
+        /// The angle of an end (`leave`) is held at every point of it (scx PF8131), as every loft
+        /// made since holds it. Off in a loft saved before: it is held at the section's control
+        /// points only, as it was then, so its shape stays as it was
+        /// (`format/pending/loft-angle-along-end.rs`), whatever an edit changes.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        angle_along_end: bool,
     },
     /// Sweep profiles along a chain of sketch curves, or along a chain of a body's edges.
     Sweep {
@@ -4281,6 +4287,12 @@ pub enum FeatureKind {
         /// anew has it.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         measured_spacing: bool,
+        /// The angle of an end (`leave`) is held at every point of it (scx PF8131), as every loft
+        /// made since holds it. Off in a loft saved before: it is held at the section's control
+        /// points only, as it was then, so its shape stays as it was
+        /// (`format/pending/loft-angle-along-end.rs`), whatever an edit changes.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        angle_along_end: bool,
     },
     /// The faces at `faces` copied out at a signed `distance` along their normals as a new
     /// surface body (0 copies them); `chain` takes each pick's whole smooth chain of faces;

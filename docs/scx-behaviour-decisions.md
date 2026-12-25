@@ -1315,3 +1315,16 @@ Each entry says:
 - **Decided:** the port coordinator, 2026-12-24, on the rule that a result that ends short must not pass in silence.
 - **Tests:** engine `ended_short` (seven tests); kernel `a_draft_that_uses_up_the_top_says_so`.
 - **Status:** needs scx 7d450bb58b.
+
+### 159. A loft holds the angle asked at an end at every point of that end; a saved loft keeps its shape (scx PF8131, D137)
+- **Before (the port), and in main:** the angle typed at a loft's end is held only at the control points of its section. Between them the walls drift off it, on a square whose sides bow in by up to 7.5 degrees, and nothing says so.
+- **Now:** a Loft or Surface Loft made from now on has the angle at every point of an end of lines and circular arcs. It is saved with a mark, `angle_along_end`. Where no end asks an angle nothing changes, whatever the strengths.
+- **Saved lofts:** one without the mark is built by the old rule, as it was made. A copy, a pattern or a paste follows its source.
+- **Edits:** every edit keeps the rule, of the angle too, as with the section spacing (`measured_spacing`). A loft gets the new rule by being made again, or by setting the mark (`timeline.edit` with `angle_along_end`). The window has no button for it yet.
+- **Said:** on an end with any other curve (an ellipse, a spline), or where the walls would need too high a degree, the angle can't be held all along. The loft is built as before, and the feature warns how far off it is: "The angle at the first section is approximate: up to 3.9° off". A loft kept on the old rule says nothing.
+- **Refused:** at a narrow corner of bent sides the walls pass through each other once the angle is held. Such a loft, which the old rule built with walls far off the angle, is refused, and the message says that a smaller angle or strength may help.
+- **Handles:** the arrows at the ends stand in the frame of the loft without angles, the same under both rules. On a loft kept on the old rule a wall between the control points can stand off its arrow by the drift.
+- **Kept so:** the rule is named at every call of scx's loft, because its default would change a saved loft without a word (`loft_by` and `sheet_by` in crates/kernel/src/loft_shape.rs, and a test that no other call exists).
+- **Decided:** Brett, 2026-12-24 (D137): new lofts hold it, saved ones keep their shape until the user updates them.
+- **Tests:** engine `loft_angle_tests` (four tests), and `loft_spacing_tests` for a loft saved by 0.69.0 with an angle; kernel `every_loft_names_its_angle_rule`, `walls_that_cross_for_their_end_angle_say_a_smaller_one_may_help`, `an_open_surface_loft_holds_its_angle_as_its_rule_says`.
+- **Status:** needs scx f61b022f77. Not built or run yet.

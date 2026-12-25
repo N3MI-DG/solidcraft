@@ -13237,6 +13237,7 @@ fn planar_loft_rail_in_moved_component_recomputes_and_matches_fresh() {
                 continuity: [kernel::Continuity::G0; 2],
                 rails_leaning: false,
                 measured_spacing: true,
+                angle_along_end: true,
             },
             None,
         )
@@ -13401,6 +13402,7 @@ fn planar_surface_loft_rail_in_moved_component_recomputes_and_matches_fresh() {
                 sampled_sections: false,
                 rails_leaning: false,
                 measured_spacing: true,
+                angle_along_end: true,
             },
             None,
         )
@@ -14656,6 +14658,7 @@ fn circle_loft(connectors: Vec<LoftConnector>, leave: [Option<LoftEndLeave>; 2])
                 continuity: [kernel::Continuity::G0; 2],
                 rails_leaning: false,
                 measured_spacing: true,
+                angle_along_end: true,
             },
             None,
         )

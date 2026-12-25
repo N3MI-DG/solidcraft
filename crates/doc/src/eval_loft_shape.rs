@@ -162,15 +162,26 @@ fn on_section_tolerance(segs: &[Seg2]) -> f64 {
 }
 
 /// The kernel's shape control for a loft's `connectors` and `leave` on its `sections` (in the
-/// feature's order).
+/// feature's order), its end angles held as its mark `angle_along_end` says ([`angle_rule`]).
 ///
 /// # Errors
 /// A connector without one point a section, a point outside 0 to 1, or on a section picked from a
 /// body's edges (not supported yet); [`DocError::LoftConnectorLost`] for a point whose curve the
 /// section no longer has.
-pub(crate) fn kernel_shape(connectors: &[LoftConnector], leave: &[Option<LoftEndLeave>; 2], sections: &[ShapeSection]) -> Result<kernel::LoftShape> {
+pub(crate) fn kernel_shape(
+    connectors: &[LoftConnector],
+    leave: &[Option<LoftEndLeave>; 2],
+    angle_along_end: bool,
+    sections: &[ShapeSection],
+) -> Result<kernel::LoftShape> {
     let connectors = connectors.iter().enumerate().map(|(c, connector)| resolved_connector(c, connector, sections)).collect::<Result<Vec<_>>>()?;
-    Ok(kernel::LoftShape { connectors, leave: kernel_leave(leave), ..Default::default() })
+    Ok(kernel::LoftShape { connectors, leave: kernel_leave(leave), angle_rule: angle_rule(angle_along_end), ..Default::default() })
+}
+
+/// Where along its ends a loft holds their angles: at every point with its mark `angle_along_end`,
+/// at the sections' control points without it, as lofts saved before it were made.
+fn angle_rule(angle_along_end: bool) -> kernel::LoftAngleRule {
+    if angle_along_end { kernel::LoftAngleRule::AlongEnd } else { kernel::LoftAngleRule::ControlPoints }
 }
 
 /// [`kernel_shape`] for the handles, which show what they can: the connectors that resolve, the
@@ -178,6 +189,7 @@ pub(crate) fn kernel_shape(connectors: &[LoftConnector], leave: &[Option<LoftEnd
 fn kernel_shape_kept(
     connectors: &[LoftConnector],
     leave: &[Option<LoftEndLeave>; 2],
+    angle_along_end: bool,
     sections: &[ShapeSection],
 ) -> (kernel::LoftShape, Vec<usize>, Vec<String>) {
     let (mut kept, mut places, mut problems) = (Vec::new(), Vec::new(), Vec::new());
@@ -190,7 +202,8 @@ fn kernel_shape_kept(
             Err(e) => problems.push(e.to_string()),
         }
     }
-    (kernel::LoftShape { connectors: kept, leave: kernel_leave(leave), ..Default::default() }, places, problems)
+    let angle_rule = angle_rule(angle_along_end);
+    (kernel::LoftShape { connectors: kept, leave: kernel_leave(leave), angle_rule, ..Default::default() }, places, problems)
 }
 
 /// The ends as the kernel takes them: none is angle 0 and strength 1.
@@ -583,18 +596,20 @@ type EndFrames<'a> = Box<dyn FnOnce(&kernel::LoftShape, &[(Plane, Vec<Seg2>)]) -
 
 /// The handles of a loft through `sections` (in the feature's order) with `joins` (which segments
 /// of each section go on the drawn curve of the one before), `rails` (polylines), its stored
-/// `connectors` and `leave`, and the kernel's `frames` at its ends.
+/// `connectors` and `leave`, its mark `angle_along_end`, and the kernel's `frames` at its ends: the
+/// frames of the loft without end angles, the same with the mark or without it.
 fn handles_of(
     sections: &[ShapeSection],
     joins: &[Vec<bool>],
     rails: &[Vec<Vec3>],
     connectors: &[LoftConnector],
     leave: &[Option<LoftEndLeave>; 2],
+    angle_along_end: bool,
     frames: EndFrames,
     refused: &LeaveRefused,
     at: Option<&LoftHandleAt>,
 ) -> Result<LoftHandles> {
-    let (shape, places, mut problems) = kernel_shape_kept(connectors, leave, sections);
+    let (shape, places, mut problems) = kernel_shape_kept(connectors, leave, angle_along_end, sections);
     let secs: Vec<_> = sections.iter().map(|s| (s.ss.plane, s.segs.to_vec())).collect();
     // A loft that does not match its sections with these connectors still shows them, as stored.
     let shown = kernel::loft_shown(&secs, joins, rails, &shape).unwrap_or_else(|e| {
@@ -673,7 +688,7 @@ fn handles_of(
 /// `at`, when given, asks for a new connector through that point ([`LoftHandles::proposed`]).
 pub fn loft_handles(doc: &Document, st: &ModelState, kind: &FeatureKind, component: u64, at: Option<&LoftHandleAt>) -> Result<LoftHandles> {
     match kind {
-        FeatureKind::Loft { sections, rails, centerline, connectors, leave, continuity, measured_spacing, .. } => {
+        FeatureKind::Loft { sections, rails, centerline, connectors, leave, continuity, measured_spacing, angle_along_end, .. } => {
             if sections.iter().any(|s| s.point.is_some()) {
                 return Err(DocError::Invalid("a loft to a point has no connectors or end arrows".into()));
             }
@@ -724,9 +739,11 @@ pub fn loft_handles(doc: &Document, st: &ModelState, kind: &FeatureKind, compone
             } else {
                 LeaveRefused::default()
             };
-            handles_of(&sections, &joins, &rails, connectors, leave, frames, &refused, at)
+            handles_of(&sections, &joins, &rails, connectors, leave, *angle_along_end, frames, &refused, at)
         }
-        FeatureKind::SurfaceLoft { sections, rails, rail_fit, centerline, connectors, leave, continuity, measured_spacing, .. } => {
+        FeatureKind::SurfaceLoft {
+            sections, rails, rail_fit, centerline, connectors, leave, continuity, measured_spacing, angle_along_end, ..
+        } => {
             if centerline.is_some() {
                 return Err(DocError::Invalid("not supported yet: connectors and end arrows on a surface loft along a centerline".into()));
             }
@@ -781,7 +798,7 @@ pub fn loft_handles(doc: &Document, st: &ModelState, kind: &FeatureKind, compone
             } else {
                 LeaveRefused::default()
             };
-            handles_of(&sections, &joins, &rails, connectors, leave, frames, &refused, at)
+            handles_of(&sections, &joins, &rails, connectors, leave, *angle_along_end, frames, &refused, at)
         }
         _ => Err(DocError::Invalid("only a loft or a surface loft has connectors".into())),
     }
