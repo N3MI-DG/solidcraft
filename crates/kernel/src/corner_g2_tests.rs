@@ -111,6 +111,22 @@ fn the_box_corner_g2_patch_is_a_closed_solid_curvature_continuous_to_its_neighbo
     assert!(clear <= CURVATURE_SHARE / 5.0, "{clear}");
 }
 
+/// The limit on a G2 patch's curvature jump holds for the fill scx matches to its neighbours too
+/// (APP-81): the patch of the box's corner has a miss, is made where that much is allowed, and is
+/// refused by name where half of it is.
+#[test]
+fn a_corner_patch_past_the_curvature_allowed_is_refused() {
+    let (body, edges) = box_corner();
+    let set_back = [(Vec3::new(60., 40., 20.), crate::corner_g2::DEFAULT_SETBACK_FACTOR * 5.)];
+    let open = crate::scx::ops::blend::fillet_setback_open(&body, &edges, 5., &set_back, false).unwrap();
+    let patch = |allowed: f64| crate::fill::matched_patch(&open.sheet, &open.holes[0], allowed);
+    let miss = patch(f64::INFINITY).unwrap().1.jumps[2];
+    assert!(miss > 0.0 && miss <= CURVATURE_SHARE / 5.0, "{miss}");
+    assert!(patch(miss).is_ok());
+    let refused = patch(0.5 * miss).unwrap_err().to_string();
+    assert!(refused.contains("a G2 patch's curvature jumps"), "{refused}");
+}
+
 /// Set back 8, as the kernel's own setback test: outside the corner cube [52, 60] x [32, 40] x
 /// [12, 20] the body is the sphere corner's, and inside it the convex body holds the hull of its
 /// points on the cube's faces (299.0201, by a hull of them sampled) and lies within the three

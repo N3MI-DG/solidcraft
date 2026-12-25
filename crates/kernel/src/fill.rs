@@ -57,7 +57,8 @@ pub struct PatchReport {
     /// loop edge's own lean out of that neighbour's tangent plane.
     pub normal_excess_deg: f64,
     /// `jumps[k]`, k = 2 … 4: the largest jump across the edges asked for order k or more of the
-    /// k-th derivative across the seam; scx reports the curvature jump (k = 2) of a G2 patch.
+    /// k-th derivative across the seam; scx reports the curvature jump (k = 2) of a G2 patch, for a
+    /// matched fill clear of the loop's corners.
     pub jumps: [f64; solidcraft_geom::linkage::MAX_CONTINUITY + 1],
     /// The farthest point from the surface.
     pub point_gap: f64,
@@ -215,6 +216,13 @@ fn patched(body: &Body, edges: &[usize], continuity: scx_repair::Continuity, poi
         report.general |= !matches!(hole.fill, scx_repair::Fill::Plane);
         if let Some(m) = &hole.matched {
             report.point_gap = report.point_gap.max(m.points);
+            // A matched fill gives its curvature miss here and leaves `Hole::jumps` empty. Where no
+            // curvature was asked its tolerance is infinite, and the miss says nothing.
+            if m.curvature_tol.is_finite()
+                && let Some(slot) = report.jumps.get_mut(2)
+            {
+                *slot = slot.max(m.curvature);
+            }
         }
         for j in &hole.jumps {
             let jump = match *j {
