@@ -287,7 +287,7 @@ fn chamfer_size(size: scx_brep::op::ChamferSize) -> String {
 /// What a blend (`what`) that cut through an edge nobody picked says (scx's `BlendCutEdge`,
 /// PF6853): the two places the edge stops at, each with its place as data; or, for
 /// `BlendCutsUnread`, that whether it cut one is not known.
-fn cut_edge(what: &str, kind: scx_brep::op::WarningKind) -> String {
+pub(crate) fn cut_edge(what: &str, kind: scx_brep::op::WarningKind) -> String {
     let scx_brep::op::WarningKind::BlendCutEdge { at, .. } = kind else {
         return format!(
             "the {what} is complete, but there was no room left to look whether it cuts through an edge that was not picked: look over the edges beside it"
@@ -333,6 +333,7 @@ pub(crate) fn unhonoured(before: &scx_brep::Brep, on: &Body, what: &str, warning
                 crate::validation::notice(cut_edge(what, w.kind));
                 continue;
             }
+            // Said below, in the words every operation shares.
             _ => continue,
         };
         let said = match why {
@@ -391,10 +392,26 @@ pub(crate) fn unhonoured(before: &scx_brep::Brep, on: &Body, what: &str, warning
                     "the {what}: at {corner}, where it fills one edge and cuts another, no single flat face fits, so the cut runs through the fill there"
                 )
             }
-            other => format!("the {what}: a pick was not used ({other:?})"),
+            // Said below too.
+            _ => continue,
         };
         crate::validation::notice(said);
     }
+    crate::scx::warned::say(what, Some(on), warnings, |k| match k {
+        WarningKind::BlendCutEdge { .. } | WarningKind::BlendCutsUnread => true,
+        WarningKind::PickNotHonoured { why } => matches!(
+            why,
+            NotHonoured::TakenByRound { .. }
+                | NotHonoured::SetbackOffItsEdge { .. }
+                | NotHonoured::SetbackAtRoundEnd { .. }
+                | NotHonoured::SetbackOnEdgeNotBlended { .. }
+                | NotHonoured::CornerAtLarger { .. }
+                | NotHonoured::ChamferOnStraightSection { .. }
+                | NotHonoured::EdgeRolledPast
+                | NotHonoured::FlatChamferCorner { .. }
+        ),
+        _ => false,
+    });
     taken
 }
 

@@ -21,6 +21,7 @@ pub(crate) mod ops;
 pub(crate) mod picks;
 pub(crate) mod pipe;
 pub(crate) mod queries;
+pub(crate) mod warned;
 
 use std::sync::Arc;
 
@@ -552,7 +553,7 @@ impl HeldKernel for ScxKernel {
                     scx_paths::PathSweepCause::Folds(_) => BackendError::Invalid(crate::FOLDED_SWEEP.into()),
                     e => failed("boolean of a folded sweep", format!("{e:?}")),
                 })?;
-                removed_notices(&done.report.warnings);
+                warned::say_all(boolean_word(op), None, &done.report.warnings);
                 if done.body.faces().len() == 0 {
                     return Ok(None);
                 }
@@ -570,7 +571,7 @@ impl HeldKernel for ScxKernel {
                 let rule = scx_boolean::Rule { solid: &*solid, faces: scx_boolean::Faces::Where(&*faces) };
                 scx_boolean::combine(&sa, &sb, &rule, cx).map_err(|e| boolean_failed(e, [&sa, &sb]))
             })?;
-            removed_notices(&done.report.warnings);
+            warned::say_all(boolean_word(op), None, &done.report.warnings);
             if done.body.faces().len() == 0 {
                 return Ok(None);
             }
@@ -871,6 +872,15 @@ pub(crate) fn squeezed_operands(
     Ok((a, b))
 }
 
+/// A Boolean's name in a warning's words.
+fn boolean_word(op: scx_boolean::BooleanOp) -> &'static str {
+    match op {
+        scx_boolean::BooleanOp::Union => "join",
+        scx_boolean::BooleanOp::Subtract => "cut",
+        scx_boolean::BooleanOp::Intersect => "intersection",
+    }
+}
+
 /// A feature notice for each kind of region an operation left out as thinner than the model's
 /// resolution (scx's `FeatureRemoved` warnings, decisions 17 and 32; a rim strip beside a rod a
 /// hair into a thread, PF3006): what it did, and how many times. The body is valid all the same.
@@ -885,6 +895,9 @@ pub(crate) fn removed_notices(warnings: &[scx_brep::op::Warning]) {
             WarningKind::FeatureRemoved { how: Removal::Opened } => opened += 1,
             WarningKind::FeatureRemoved { how: Removal::Closed } => closed += 1,
             WarningKind::FeatureRemoved { how: Removal::Collapsed } => collapsed += 1,
+            // A narrow flat a round or chamfer asked across it took whole: as asked, and no matter of the
+            // resolution.
+            WarningKind::FeatureRemoved { how: Removal::Rounded } => {}
             WarningKind::FeatureRemoved { .. } => other += 1,
             _ => {}
         }

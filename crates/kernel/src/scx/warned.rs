@@ -1,0 +1,313 @@
+//! What scx says of a body it built (`scx_brep::op::Warning`), in words on the feature that asked
+//! for it (behaviour decision 175).
+//!
+//! Every kind scx has is answered here: with words, or as one that is no news to the user
+//! ([`quiet`], with why). A kind this build doesn't know (scx's lists are open) is said as such: a
+//! warning is never dropped in silence. An operation with typed notes of its own for some kinds
+//! ([`crate::FeatureNote`]) names those kinds to [`say`] and says them itself.
+
+use scx_brep::op::{Ended, Mm, NotHonoured, Undrafted, Warning, WarningKind};
+use scx_brep::{Entity, FaceId, VertexId};
+
+use crate::Body;
+use crate::blend::trimmed_mm;
+use crate::failure::location::Site;
+
+/// What a warning says, and the places it names.
+#[derive(Default)]
+struct Said {
+    words: String,
+    sites: Vec<Site>,
+}
+
+/// Says on the feature what `warnings`, of operation `what` (its name in words, "fillet"), say of its result.
+/// `on`: the body the operation took, by whose numbers a face is named. `own`: the kinds the
+/// caller says itself, passed over here.
+pub(crate) fn say(what: &str, on: Option<&Body>, warnings: &[Warning], own: impl Fn(&WarningKind) -> bool) {
+    super::removed_notices(warnings);
+    for w in warnings.iter().filter(|w| !quiet(&w.kind) && !own(&w.kind)) {
+        let mut said = Said::default();
+        said.words = words(what, on, w, &mut said.sites);
+        crate::validation::notice_once(said.words, said.sites);
+    }
+}
+
+/// [`say`] for an operation that says no kind itself.
+pub(crate) fn say_all(what: &str, on: Option<&Body>, warnings: &[Warning]) {
+    say(what, on, warnings, |_| false);
+}
+
+/// The kinds that are no news to the user: the body is as asked, to the model's resolution.
+fn quiet(kind: &WarningKind) -> bool {
+    match kind {
+        // What is sampled and not proved: Certify Geometry and the check on request tell it
+        // (decision 157).
+        WarningKind::Sampled { .. } | WarningKind::Deferred { .. } | WarningKind::Decided { .. }
+        // How exactly the body's points and curves meet: the check of the finished body judges it.
+        | WarningKind::AccuracyRaised | WarningKind::Coincident | WarningKind::AccuracyPastResolution
+        // A repair in the record: the solid is the one the file means.
+        | WarningKind::ShellReversed
+        // Within the resolution, and `FeatureRemoved` beside it says so ([`super::removed_notices`]).
+        | WarningKind::LensDropped { .. } | WarningKind::StripDropped { .. } | WarningKind::FeatureRemoved { .. }
+        // A net put on the sphere it is, by less than the resolution.
+        | WarningKind::PolesMadePoints { .. } => true,
+        // Whether a section crosses itself is searched the same way with Certify Geometry off,
+        // where nothing is promised: said only where the user asked for proof.
+        WarningKind::SectionNotChecked { .. } => crate::rigor::rigor() != crate::rigor::Rigor::Certified,
+        _ => false,
+    }
+}
+
+/// `p` in words, kept in `sites` as a place.
+fn at(p: [Mm; 3], sites: &mut Vec<Site>) -> String {
+    // A coordinate that shows as zero is shown without a sign.
+    let [x, y, z] = p.map(|v| if v.mm().abs() < 5e-4 { 0.0 } else { v.mm() });
+    sites.push(Site::at([x, y, z]));
+    format!("({x:.3}, {y:.3}, {z:.3})")
+}
+
+/// Vertex `v` of the body taken, in words.
+fn corner(on: Option<&Body>, v: VertexId, sites: &mut Vec<Site>) -> String {
+    let p = on.and_then(|b| b.scx().ok()).and_then(|b| b.vertex(v)).map(|v| v.point());
+    p.map_or_else(|| "a corner".to_string(), |p| at([p.x, p.y, p.z].map(Mm::new), sites))
+}
+
+/// The face of the body taken that `entity` is, in words: "face 3", or "a face" where it has no
+/// number there.
+fn face(on: Option<&Body>, entity: Entity, sites: &mut Vec<Site>) -> String {
+    let Entity::Face(f) = entity else { return "a face".to_string() };
+    numbered(on, f, sites)
+}
+
+fn numbered(on: Option<&Body>, f: FaceId, sites: &mut Vec<Site>) -> String {
+    match on.and_then(|b| Some((b, b.face_index(f)?))) {
+        Some((b, i)) => {
+            sites.push(Site { face: Some(i), body: Some(b.clone()), ..Site::default() });
+            format!("face {}", solidcraft_values::numbering::shown(i))
+        }
+        None => "a face".to_string(),
+    }
+}
+
+/// The words of one warning.
+fn words(what: &str, on: Option<&Body>, w: &Warning, sites: &mut Vec<Site>) -> String {
+    match w.kind {
+        WarningKind::LawByParameter { .. } => format!(
+            "the {what}'s radius is as set at the ends of its edge, but may change unevenly between them: the edge's length could not be measured"
+        ),
+        WarningKind::ChamferRanRound { at: p } => {
+            format!("the {what} runs on round the part from the ends of the groove and closes on itself at {}", at(p, sites))
+        }
+        WarningKind::BlendRanPastEnd { end, by } => {
+            let by = by.map_or_else(String::new, |by| format!(" by {} mm", trimmed_mm(by.mm())));
+            format!("the {what} runs on past the end of its edge at {}{by}, to the wall that stands there", corner(on, end, sites))
+        }
+        WarningKind::RailEndMoved { on: p, .. } => {
+            format!("the {what}: a tip thinner than the model's resolution was left out at {}", at(p, sites))
+        }
+        WarningKind::BlendCutEdge { .. } | WarningKind::BlendCutsUnread => super::ops::blend::cut_edge(what, w.kind),
+        WarningKind::CavityGone => format!("the {what}: the hollow is thinner than the model's resolution, so the body stays solid"),
+        WarningKind::RoundOpenedAcross => format!("the {what}: the round asked open is open all the way across"),
+        WarningKind::PickNotHonoured { why } => not_honoured(what, on, w.entity, why, sites),
+        WarningKind::SectionMayCross { section, .. } => format!(
+            "section {} of the {what} may cross itself: it comes too close to itself to tell. The {what} is built as if it does not",
+            solidcraft_values::numbering::shown(section)
+        ),
+        WarningKind::SectionNotChecked { section, .. } => format!(
+            "whether section {} of the {what} crosses itself could not be checked. The {what} is built as if it does not",
+            solidcraft_values::numbering::shown(section)
+        ),
+        WarningKind::CornerNotMitred { corner } => {
+            let corner = solidcraft_values::numbering::shown(corner);
+            format!(
+                "the {what} is not mitred at corner {corner} of its path: its two sides run into each other there, because the bend beside the corner leaves no room for a mitre"
+            )
+        }
+        WarningKind::DraftStraightened { tilt } => {
+            format!("the {what}: {} leaned by {:.4}° and now stands upright", face(on, w.entity, sites), tilt.rad().to_degrees())
+        }
+        WarningKind::ProfileClipped { at: p, .. } => {
+            format!("the {what}: a profile reaches past the face it is on, and is cut off there at {}", at(p, sites))
+        }
+        WarningKind::Pinched { at: p } => format!(
+            "the result touches itself at a single point, {}: it is built as asked, but what lies on either side of that point is joined there by nothing else",
+            at(p, sites)
+        ),
+        WarningKind::FaceUsedUp { at: p, others, .. } => {
+            let more = match others {
+                0 => String::new(),
+                1 => " and one more face".to_string(),
+                n => format!(" and {n} more faces"),
+            };
+            format!("the {what} left nothing of {}{more}: the body closes without it near {}", face(on, w.entity, sites), at(p, sites))
+        }
+        WarningKind::EndedShort { at: p, reached, asked, what: part, .. } => {
+            let part = match part {
+                Ended::Arm => "a part of the result",
+                Ended::Opening => "an opening in the result",
+                _ => "the result",
+            };
+            let reached = reached.map_or_else(String::new, |r| format!(" after {} mm", trimmed_mm(r.mm())));
+            format!("the {what}: {part} ends{reached} instead of {} mm, because its walls meet at {}", trimmed_mm(asked.mm()), at(p, sites))
+        }
+        WarningKind::FinsRemoved { pairs } => {
+            let pairs = if pairs == 1 { "a pair".to_string() } else { format!("{pairs} pairs") };
+            format!("the {what}: {pairs} of triangles on the same three corners, facing opposite ways, bound nothing and were left out")
+        }
+        WarningKind::PieceGone { at: p, .. } => format!("the {what} left nothing of a separate piece of the body, near {}", at(p, sites)),
+        WarningKind::TouchNotJoined { at: p, proved, .. } => {
+            let touch = if proved { "touch" } else { "may touch" };
+            format!("the bodies {touch} along a line at {} and are not joined there: make them overlap to join them", at(p, sites))
+        }
+        WarningKind::LeaveAngleOff { last, by, .. } => {
+            let end = if last { "last" } else { "first" };
+            format!("the {what}: the angle at the {end} section is approximate, up to {:.4}° off", by.rad().to_degrees())
+        }
+        WarningKind::LeftStanding { at: p, above, passed, .. } => {
+            let place = at(p, sites);
+            let stays = numbered(on, passed, sites);
+            let (far, side) = (trimmed_mm(above.mm().abs()), if above.mm() < 0.0 { "below" } else { "above" });
+            format!("{stays} was not picked and stays: at {place} it now lies {far} mm {side} the moved face. Pick it too to move both")
+        }
+        // The quiet ones, and what a later scx adds.
+        other => {
+            let name = format!("{other:?}");
+            let name = name.split([' ', '{', '(']).next().unwrap_or_default();
+            log::warn!("{what}: no words for the kernel's warning {other:?} on {:?}", w.entity);
+            format!("the {what} was built, but the kernel warns of something this version has no words for ({name}): check the result")
+        }
+    }
+}
+
+/// The words of a pick the operation built without ([`WarningKind::PickNotHonoured`]); the
+/// blend's own are in [`super::ops::blend::unhonoured`].
+fn not_honoured(what: &str, on: Option<&Body>, entity: Entity, why: NotHonoured, sites: &mut Vec<Site>) -> String {
+    let unused = |place: String, cause: &str| format!("the {what}: the setback at {place} {cause}, so it was not used");
+    match why {
+        NotHonoured::SetbackAtJoin { vertex } => {
+            unused(corner(on, vertex, sites), "is where one round runs on into the next, with no corner to set back")
+        }
+        NotHonoured::SetbackAtBridge { vertex } => {
+            unused(corner(on, vertex, sites), "is where the round runs over an arc tighter than itself, with no corner to set back")
+        }
+        NotHonoured::SetbackAtSweptTurn { vertex } => {
+            unused(corner(on, vertex, sites), "is where the rounds turn about the sharp edge, with no corner to set back")
+        }
+        NotHonoured::EndFollowsFace { vertex } => format!(
+            "the {what} ends at {} on the face there carried on, not straight on from it: the slope of that face changes along the wall",
+            corner(on, vertex, sites)
+        ),
+        NotHonoured::EndNotVerified { vertex } => format!(
+            "the {what} at {}: whether it ends straight on from the face there, or on that face carried on, could not be checked",
+            corner(on, vertex, sites)
+        ),
+        NotHonoured::DistanceStopsAtEdge { edge } => {
+            let brep = on.and_then(|b| b.scx().ok());
+            let place = brep
+                .and_then(|b| scx_bodyq::edge_middle(b, edge))
+                .map_or_else(String::new, |p| format!(" at {}", at([p.x, p.y, p.z].map(Mm::new), sites)));
+            format!(
+                "the {what}: a distance is longer than the face it is measured on, so the {what} ends at that face's far edge{place} and its slope is not the one set"
+            )
+        }
+        NotHonoured::RoundsNotOnChamfer => {
+            let place = match entity {
+                Entity::Vertex(v) => corner(on, v, sites),
+                _ => "a corner".to_string(),
+            };
+            format!("the {what}: at {place}, where rounds and chamfers meet, one curved patch closes the corner, and its shape is approximate")
+        }
+        NotHonoured::NotDrafted { why } => {
+            let because = match why {
+                Undrafted::NotPlaneOrCone => "it is a ball or a ring face, which cannot be drafted",
+                Undrafted::PlaneAcrossPull => "it lies across the pull direction",
+                Undrafted::PlaneParallelToNeutral => "it does not meet the neutral plane",
+                Undrafted::HingeAlongPull => "it meets the neutral plane along the pull direction",
+                Undrafted::AngleTooSteep => "the angle is too steep for it",
+                Undrafted::AxisNotAlongPull => "its axis is not along the pull direction",
+                Undrafted::NeutralPlanePastApex => "the neutral plane lies past its tip",
+                Undrafted::ConeCloses => "the angle would open it flat",
+                Undrafted::WallFolds => "it would fold over itself at that angle",
+                _ => "it cannot take that angle",
+            };
+            format!("the {what}: {} was not drafted, because {because}", face(on, entity, sites))
+        }
+        NotHonoured::RoundCollapses => {
+            format!("the {what}: {}, a round, would be left with no radius, so it is gone and its edge is sharp", face(on, entity, sites))
+        }
+        NotHonoured::SurfaceUnchanged => {
+            format!("the {what}: {} already has the surface asked for, so nothing changed there", face(on, entity, sites))
+        }
+        NotHonoured::ShellWallsMeet | NotHonoured::ShellCavityGone { .. } => {
+            format!("the {what}: {}, asked open, stays closed, because no hollow is left", face(on, entity, sites))
+        }
+        NotHonoured::ShellSealed | NotHonoured::ShellNotOpened => format!("the {what}: {}, asked open, stays closed", face(on, entity, sites)),
+        other => {
+            log::warn!("{what}: no words for the pick the kernel did not use, {other:?} on {entity:?}");
+            format!("the {what}: a pick was not used")
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use solidcraft_values::Vec3;
+
+    use crate::{Body, BoolOp};
+
+    fn block(a: [f64; 3], b: [f64; 3]) -> Body {
+        crate::box_solid(Vec3::new(a[0], a[1], a[2]), Vec3::new(b[0], b[1], b[2])).unwrap()
+    }
+
+    /// What the feature says of `f`'s operation, and its body.
+    fn said(f: impl FnOnce() -> Body) -> (Body, Vec<String>) {
+        let _ = (crate::take_feature_notices(), crate::take_warning_places());
+        let body = f();
+        (body, crate::take_feature_notices())
+    }
+
+    fn volume(b: &Body) -> f64 {
+        crate::measure(b).unwrap().volume
+    }
+
+    /// Two blocks of 10 mm that share the corner (10, 10, 10) alone: joined, they are 2000 mm3
+    /// held together by that point, and the feature says so once, naming it.
+    #[test]
+    fn a_join_that_holds_at_one_point_says_so() {
+        let (joined, notes) = said(|| crate::boolean(&block([0.0; 3], [10.0; 3]), &block([10.0; 3], [20.0; 3]), BoolOp::Union).unwrap().unwrap());
+        assert!((volume(&joined) - 2000.0).abs() < 1e-6, "{}", volume(&joined));
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("touches itself at a single point, (10.000, 10.000, 10.000)"), "{notes:?}");
+    }
+
+    /// Two blocks that overlap are joined without a word.
+    #[test]
+    fn a_plain_join_says_nothing() {
+        let (joined, notes) = said(|| crate::boolean(&block([0.0; 3], [10.0; 3]), &block([5.0; 3], [15.0; 3]), BoolOp::Union).unwrap().unwrap());
+        assert!((volume(&joined) - (2000.0 - 125.0)).abs() < 1e-6, "{}", volume(&joined));
+        assert!(notes.is_empty(), "{notes:?}");
+    }
+
+    /// A block 20 x 10 x 10 with a shelf at height 6 beside it (10 more in x). The block's top moved
+    /// down 7, to 3, goes past the shelf, which nobody picked: 20 * 10 * 3 + 10 * 10 * 6 mm3, and the
+    /// feature says that the shelf stays, 3 mm above the moved face.
+    #[test]
+    fn a_shelf_the_moved_top_goes_past_is_said_to_stay() {
+        let part = crate::boolean(&block([0.0; 3], [20.0, 10.0, 10.0]), &block([20.0, 0.0, 0.0], [30.0, 10.0, 6.0]), BoolOp::Union).unwrap().unwrap();
+        let (moved, notes) = said(|| crate::offset_faces_said(&part, &[Vec3::new(10.0, 5.0, 10.0)], -7.0).unwrap());
+        assert!((volume(&moved) - 1200.0).abs() < 1e-6, "{}", volume(&moved));
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("was not picked and stays") && notes[0].contains("3 mm above the moved face"), "{notes:?}");
+    }
+
+    /// A boss 10 x 10, 5 high, on a plate 40 x 40 x 10, its top pushed down 8: a pocket 3 deep in the
+    /// plate, 16000 - 300 mm3. The plate is all round it and stays as meant: nothing is said.
+    #[test]
+    fn a_boss_pushed_into_its_plate_says_nothing() {
+        let part =
+            crate::boolean(&block([0.0; 3], [40.0, 40.0, 10.0]), &block([15.0, 15.0, 10.0], [25.0, 25.0, 15.0]), BoolOp::Union).unwrap().unwrap();
+        let (moved, notes) = said(|| crate::offset_faces_said(&part, &[Vec3::new(20.0, 20.0, 15.0)], -8.0).unwrap());
+        assert!((volume(&moved) - 15700.0).abs() < 1e-6, "{}", volume(&moved));
+        assert!(notes.is_empty(), "{notes:?}");
+    }
+}

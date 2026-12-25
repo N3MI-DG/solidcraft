@@ -56,6 +56,7 @@ pub fn foot_blend_body(body: &Body, edge: Vec3, legs: [f64; 2], sagitta: f64) ->
     };
     let run = scx_weld::BeadRun::whole();
     let made = guard(WHAT, || crate::scx::with_cx(|cx| scx_weld::bead(brep, joint, crown, &run, cx)).map_err(|e| kernel_error(&e)))?;
+    crate::scx::warned::say_all("fillet", None, &made.done.report.warnings);
     Ok(Body::of_scx(crate::scx::ScxBody::hold(made.done.body)))
 }
 

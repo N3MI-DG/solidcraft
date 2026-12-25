@@ -52,6 +52,7 @@ pub fn reconstruct(soup: &[[Vec3; 3]], deviation: f64, work: u64) -> Result<(Bod
     let mut plain = PlainCx::with_budget(work);
     let mut cx = plain.cx_stopping(&doc, stop);
     let made = scx_mesh::reconstruct(&tri, Fit { deviation: Length::from_mm(deviation) }, &mut cx).map_err(mesh_error)?;
+    crate::scx::warned::say_all("solid from the mesh", None, &made.warnings);
     let faceted = matches!(made.form, Form::Faceted { .. });
     Ok((Body::of_brep(made.body), faceted))
 }

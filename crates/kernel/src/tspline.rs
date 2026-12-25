@@ -35,6 +35,7 @@ pub fn tspline_sheet(ts: &TSpline) -> Result<Body> {
     }
     let stitched = crate::scx::with_cx(|cx| scx_surfacing::patches::patch_sheet(&surfaces, cx))
         .map_err(|e| KernelError::Failed(format!("t-spline sheet: {e}")))?;
+    crate::scx::warned::say_all("form", None, &stitched.done.report.warnings);
     Ok(Body::of_scx(ScxBody::hold(stitched.done.body)))
 }
 

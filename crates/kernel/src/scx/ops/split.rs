@@ -164,6 +164,7 @@ pub(crate) fn split_faces(
                 return Err(BackendError::Invalid(format!("{} face {id}", crate::splitface::NOT_CROSSED)));
             }
         }
+        crate::scx::warned::say_all("split", Some(&b.as_body()), &done.report.warnings);
         made(done.body, &done.changes, &[b])
     })())
 }
@@ -447,6 +448,8 @@ pub(crate) fn trim_keep(
 /// body whole (with `whole_when_missed`), or is refused.
 fn parts(b: &ScxBody, sides: scx_boolean::Sides, whole_when_missed: bool) -> Result<Vec<Arc<dyn HeldBody>>, BackendError> {
     let scx_boolean::Sides { done, front, back } = sides;
+    // The two sides are one body here, so a point at which only they touch is none of either part.
+    crate::scx::warned::say("split", Some(&b.as_body()), &done.report.warnings, |k| matches!(k, scx_brep::op::WarningKind::Pinched { .. }));
     if front.is_empty() || back.is_empty() {
         if !whole_when_missed {
             return Err(BackendError::Invalid("the tool does not cut the body through".into()));

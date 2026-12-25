@@ -1286,6 +1286,11 @@ impl Reading {
         for w in &imp.read.report.warnings {
             match w {
                 scx_step::ImportWarning::NoBodies => {}
+                // Where the file's meshes gave bodies of their own, it isn't without shape.
+                scx_step::ImportWarning::OnlyMeshes { .. } if !bodies.is_empty() => {}
+                // Of scx's list of meshes, which the import doesn't use: the ones it does come from
+                // `tessellated`, all of them.
+                scx_step::ImportWarning::MeshesLeftOut { .. } | scx_step::ImportWarning::FacesNotCompared { .. } => {}
                 // What the file holds beside its bodies (dates, people, views, curves). Many files
                 // from other systems hold some of it, so it is no fault to report.
                 scx_step::ImportWarning::Unused { .. } | scx_step::ImportWarning::UnusedInAll { .. } => {}
@@ -1302,6 +1307,33 @@ impl Reading {
                     },
                 ),
                 other => self.note(IssueKind::File, None, 0, other.to_string()),
+            }
+        }
+        // A unit the file doesn't name, for a body read in it: the same words for every such body. A
+        // representation written without a context (`$`) is read in millimetres and radians, as main
+        // reads it, and nothing is said.
+        let ex = self.ex.clone();
+        let no_context = |r: Option<u64>| {
+            let context = r.and_then(|r| ex.get(r)).and_then(|e| e.params().get(2));
+            context.is_some_and(|c| c.as_ref_id().is_none())
+        };
+        let read_in: HashSet<Option<u64>> = imp.read.bodies.iter().map(|b| b.representation).collect();
+        for a in imp.read.report.assumed.iter().filter(|a| read_in.contains(&a.representation) && !no_context(a.representation)) {
+            if a.which.length {
+                self.note(
+                    IssueKind::File,
+                    None,
+                    0,
+                    format!("the file names no length unit for some of its shapes, so they are read at {} mm per unit", a.units.len),
+                );
+            }
+            if a.which.angle {
+                self.note(
+                    IssueKind::File,
+                    None,
+                    0,
+                    "the file names no angle unit for some of its shapes, so their angles are read in radians".into(),
+                );
             }
         }
         // A product no top-level product reaches is never walked: say its structure is left out (its

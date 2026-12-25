@@ -54,6 +54,7 @@ fn v3(p: Point3) -> Vec3 {
 
 /// An scx result held with its history over `[body]`, marked as an authored boundary.
 fn held(body: &Body, done: scx_brep::op::Done<scx_boolean::NoItems>) -> Result<Body> {
+    crate::scx::warned::say_all("trim", Some(body), &done.report.warnings);
     let mut out = Body::held(made(done.body, &done.changes, &[body.scx_held()?])?).with_color(body.color());
     // An authored boundary: later rebuilds keep it.
     out.regularization_protected = true;

@@ -243,6 +243,7 @@ pub fn repair(body: &Body, opts: &RepairOptions) -> Result<(Body, RepairReport)>
             let gap = scx_num::units::Length::from_mm(opts.gap);
             let done = crate::scx::with_cx(|cx| scx_repair::sew(brep, gap, scx_repair::OnItemFailure::Skip, cx))
                 .map_err(|e| crate::scx::failed("repair: sew", e))?;
+            crate::scx::warned::say_all("repair", None, &done.report.warnings);
             for p in &pairs {
                 report.sewn.push(SewnGap { faces: p.faces, gap: p.gap, at: p.at });
             }
@@ -480,6 +481,7 @@ fn patch_holes(body: Body, loops: &[Vec<EdgeId>], holes: &mut [Hole]) -> Result<
     let held = body.scx_held()?;
     let patched = crate::scx::with_cx(|cx| scx_repair::patch_holes(held.brep(), scx_repair::OnItemFailure::Skip, cx))
         .map_err(|e| crate::scx::failed("repair: patch holes", e))?;
+    crate::scx::warned::say_all("repair", None, &patched.done.report.warnings);
     let which = |edges: &[EdgeId]| {
         let set: std::collections::BTreeSet<EdgeId> = edges.iter().copied().collect();
         loops.iter().position(|l| l.iter().any(|e| set.contains(e)))

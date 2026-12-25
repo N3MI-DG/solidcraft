@@ -751,7 +751,8 @@ pub(crate) fn ended_short(warnings: &[scx_brep::op::Warning]) {
 
 /// A loft's `LeaveAngleOff` warnings (scx PF8131) as typed notes, each with its place kept as the
 /// warning's ([`warning_at`]): call it once the loft is made. scx gives one for every such end; one
-/// off by less than its own zero for angles (a straight spline's, say) is not said.
+/// off by less than its own zero for angles (a straight spline's, say) is not said. What else scx
+/// warns of a loft is said with it ([`crate::scx::warned`]).
 pub(crate) fn loft_angle_off(warnings: &[scx_brep::op::Warning]) {
     for w in warnings {
         let scx_brep::op::WarningKind::LeaveAngleOff { last, by, at: [x, y, z] } = w.kind else { continue };
@@ -762,6 +763,7 @@ pub(crate) fn loft_angle_off(warnings: &[scx_brep::op::Warning]) {
         warning_at(crate::failure::location::Site::point(at));
         feature_note(FeatureNote::LoftAngleOff { last, by: by.rad(), at });
     }
+    crate::scx::warned::say("loft", None, warnings, |k| matches!(k, scx_brep::op::WarningKind::LeaveAngleOff { .. }));
 }
 
 /// The typed notes of the operations on this thread since the last call, taken: the feature that
@@ -775,6 +777,16 @@ pub fn take_feature_notes() -> Vec<FeatureNote> {
 pub(crate) fn notice(why: String) {
     log::info!("feature notice: {why}");
     NOTICES.with(|n| n.borrow_mut().push(why));
+}
+
+/// [`notice`] with the places it names ([`warning_at`]), unless this feature said the same words
+/// already: a feature of several steps can meet one warning at each.
+pub(crate) fn notice_once(why: String, sites: Vec<crate::failure::location::Site>) {
+    if NOTICES.with(|n| n.borrow().contains(&why)) {
+        return;
+    }
+    sites.into_iter().for_each(warning_at);
+    notice(why);
 }
 
 /// The notices of the operations on this thread since the last call, taken: for the feature

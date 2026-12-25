@@ -1582,6 +1582,7 @@ pub fn field_face(body: &crate::Body, face: usize, field: &FaceField) -> Result<
     let kept = scx_field(field)?;
     let (held, id) = field_target(body, face)?;
     let done = crate::scx::with_cx(|cx| scx_local::field_face(held.brep(), id, &kept, cx)).map_err(|e| field_refused(e, face))?;
+    crate::scx::warned::say_all("reshaped face", None, &done.report.warnings);
     let made = crate::scx::made(done.body, &done.changes, &[held]).map_err(|e| NetEditRefused::Failed(e.to_string()))?;
     Ok(crate::Body::held(made).with_kernel_history(&[body]).with_color(body.color()))
 }

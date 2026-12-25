@@ -141,6 +141,7 @@ fn refusal(e: StripError) -> KernelError {
 /// The sheet scx made, its faces named by the chain edges of `body` each piece stands on.
 fn held(body: &Body, made: scx_surfacing::ruled::Ruled) -> Result<Body> {
     let ids = body.ids().ok_or_else(|| KernelError::Failed("ruled surface: the body has no ids".into()))?;
+    crate::scx::warned::say_all("ruled surface", None, &made.done.report.warnings);
     let edge = |e: EdgeId| ids.edge_index(e).map(|edge| FaceOrigin::Edge { operand: 0, edge });
     let piece_origins = |i: usize| -> Vec<FaceOrigin> {
         match made.pieces.get(i) {

@@ -8,6 +8,7 @@
 //! History comes from scx's changes where a body is edited, and from the faces scx names for each
 //! profile segment where a sheet is made from sketch curves.
 
+use scx_brep::op::Outcome as _;
 use solidcraft_geom::prelude::*;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -583,6 +584,7 @@ pub fn patch_edges_on_face(body: &Body, at: &[Vec3], support: &Body, face: usize
     let on = support.face_id(face)?;
     let done = with_cx(|cx| scx_repair::patch_on_face(held.brep(), &ids, under.brep(), on, Length::from_mm(tolerance), cx))
         .map_err(|e| invalid(format!("cannot cap the rim on the support face: {e}")))?;
+    crate::scx::warned::say_all("cap", None, &done.done.report.warnings);
     let closed = Body::held(crate::scx::made(done.done.body, &done.done.changes, &[held]).map_err(KernelError::from)?);
     // The cap is the one face not from `body`.
     let history = closed.history().ok_or_else(|| invalid("the capped body has no history"))?;
@@ -1458,6 +1460,7 @@ fn stitch_using(bodies: &[&Body], gap: Option<f64>) -> Result<Body> {
         }
     }
     let s = s.map_err(|e| scx_err("stitch", e))?;
+    crate::scx::warned::say_all("stitch", None, &s.done.report.warnings);
     made_body(s.done.body, &s.done.changes, bodies)
 }
 
@@ -1549,6 +1552,7 @@ pub fn offset_faces(body: &Body, picked: &[usize], distance: f64, tolerance: f64
     let asks = picked.iter().map(|f| Ok((body.face_id(*f)?, Length::from_mm(distance)))).collect::<Result<Vec<_>>>()?;
     let aim = if tolerance.is_finite() && tolerance > 0.0 { tolerance } else { 1e-3 };
     let s = with_cx(|cx| scx_offset::offset_sheets(body.scx()?, &asks, aim, cx).map_err(|e| scx_err("offset faces", e)))?;
+    crate::scx::warned::say_all("offset", Some(body), &s.done.report.warnings);
     // scx's changes are over the sheets it stitched, one a face, not over `body`: the faces it
     // says each asked face went to give the history.
     let mut roles = Roles::new();
@@ -1725,6 +1729,7 @@ fn extruded_sheet(plane: &Plane, chains: &[Vec<Seg2>], start: f64, end: f64, one
             let profile = polycurve(chain, |p| p, cx.doc.resolution())?;
             scx_make::extrude_sheet_arcs_joined(&profile, &joins, &frame, span, cx).map_err(|e| make_error("surface extrude", e))
         })?;
+        crate::scx::warned::say_all("surface extrude", None, &made.warnings());
         let mut roles = Roles::new();
         wall_roles(&mut roles, made.faces.walls.iter().copied().enumerate(), base);
         base += chain.len();
@@ -1894,6 +1899,7 @@ fn revolved_sheet(
         let made = with_cx(|cx| {
             let profile = polycurve(chain, to_frame, cx.doc.resolution())?;
             let mut made = scx_make::revolve_open(&profile, &joins, &frame, turn, cx).map_err(|e| make_error("surface revolve", e))?;
+            crate::scx::warned::say_all("surface revolve", None, &made.warnings());
             // A sheet that closes on itself (a half circle with its ends on the axis, a closed
             // curve turned a whole turn) bounds a solid: it is one, outward, its faces' ids kept.
             if scx_stitch::open_edges(&made.body).is_empty() {
@@ -2033,6 +2039,7 @@ fn swept_sheet(
                     scx_make::sweep_path_reaching(exact, scx_make::chain_reach(&profile), res).map_err(|e| invalid(format!("sweep path: {e}")))?;
                 if scx_make::has_walls(&route, &how, res) {
                     let made = scx_make::sweep_open_joined(&profile, &joins, &frame, &route, &how, cx).map_err(sheet_sweep_error)?;
+                    crate::scx::warned::say_all("surface sweep", None, &made.warnings());
                     let mut roles = Roles::new();
                     for piece in &made.faces.walls {
                         for walls in piece {
@@ -2050,6 +2057,7 @@ fn swept_sheet(
                 scx_paths::PathSweepCause::Make(m) => sheet_sweep_error(m),
                 e => failed(format!("surface sweep: {e:?}")),
             })?;
+            crate::scx::warned::say_all("surface sweep", None, &made.warnings());
             Ok::<_, KernelError>((made.body, Roles::new()))
         })?;
         base += chain.len();
@@ -2323,6 +2331,7 @@ pub fn loft_sheet_planar_g1(sections: &[(Plane, Vec<Seg2>); 2], tangent_at: usiz
     let (first, last) = (first?, last?);
     let made =
         with_cx(|cx| scx_make::loft::loft_sheet_planar_g1(&first, &last, at, crown, faced, cx)).map_err(|e| sheet_loft_error(e, sections.len()))?;
+    crate::validation::loft_angle_off(&made.warnings());
     // Each wall from the given segments it runs over, numbered section after section.
     let bases = section_bases(sections.iter().map(|(_, c)| c.len()));
     let mut roles = Roles::new();
@@ -2584,6 +2593,7 @@ fn rails_space(
         scx_make::loft::loft_rails_space(&given, &rails, rail_fit(fit), tolerance, scx_make::loft::SpaceEnds::Open, cx)
             .map_err(|e| sheet_loft_error(e, count))
     })?;
+    crate::validation::loft_angle_off(&made.warnings());
     let faces = match &made.faces.skin {
         scx_make::loft::SpaceSkin::Sheet(f) => vec![*f],
         scx_make::loft::SpaceSkin::Tube(fs) => fs.clone(),

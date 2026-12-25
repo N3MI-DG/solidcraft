@@ -237,7 +237,7 @@ pub fn offset_faces(b: &Body, at: &[Vec3], distance: f64) -> Result<Body> {
 /// reach, are said on the feature (behaviour decision 172).
 pub fn offset_faces_said(b: &Body, at: &[Vec3], distance: f64) -> Result<Body> {
     let (moved, warnings) = offset_faces_warned(b, at, distance)?;
-    crate::offset_backend::say_offset(b, &warnings);
+    crate::offset_backend::say_offset(b, &moved, &warnings);
     Ok(moved)
 }
 

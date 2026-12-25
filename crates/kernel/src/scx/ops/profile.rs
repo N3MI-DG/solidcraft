@@ -18,6 +18,7 @@
 mod convert;
 
 use crate::scx::gaps::{Gap, unported};
+use scx_brep::op::Outcome as _;
 use std::collections::HashMap;
 use std::f64::consts::TAU;
 use std::sync::Arc;
@@ -450,6 +451,7 @@ pub(crate) fn extrude_tapered(_k: &ScxKernel, plane: &Plane, region: &Region2, t
         }
         let held = hold(body, &roles)?;
         crate::validation::ended_short(&warnings);
+        crate::scx::warned::say("extrusion", None, &warnings, |k| matches!(k, scx_brep::op::WarningKind::EndedShort { .. }));
         Ok(held)
     })())
 }
@@ -569,6 +571,7 @@ fn revolve_region(
         with_cx(|cx| scx_make::revolve_joined(section, &joins, &frame, t, cx))
             .map_err(|e| unported(Gap::ScxRefuses, format!("scx_make::revolve_joined: {e}")))?
     };
+    crate::scx::warned::say_all("revolve", None, &made.warnings());
     // Each wall's segments: a run of arcs of one circle (`join_arcs`) or of one curve (`joins`).
     let mut walls: HashMap<FaceId, Vec<usize>> = HashMap::new();
     for (l, ws) in made.faces.walls.iter().enumerate() {

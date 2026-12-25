@@ -46,6 +46,7 @@ pub fn swept_volume(b: &Body, motion: &SolidMotion) -> Result<Body> {
         scx_make::SweepSolidError::Unsupported(u) => KernelError::from(crate::scx::gaps::unported(crate::scx::gaps::Gap::ScxRefuses, format!("scx_make::sweep_solid: {u:?}"))),
         e => KernelError::Failed(format!("swept volume: {e:?}")),
     })?;
+    crate::scx::warned::say_all("swept volume", None, &swept.warnings);
     Ok(Body::of_scx(ScxBody::hold(swept.body)))
 }
 

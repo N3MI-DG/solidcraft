@@ -1681,6 +1681,7 @@ fn split_or(
     let asked: Vec<FaceId> = faces.iter().map(|f| body.face_id(*f)).collect::<Result<_>>()?;
     let done = crate::scx::with_cx(|cx| scx_boolean::split_faces(held.brep(), &asked, &tools, cx))
         .map_err(|e| cut_failed(NAME, &e, &|face| short(held.ids().face_index(face))))?;
+    crate::scx::warned::say_all("split", Some(body), &done.report.warnings);
     // The body face each face of the result is, or is a piece of.
     let c = &done.changes.faces;
     let ids = held.ids();

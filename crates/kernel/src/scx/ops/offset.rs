@@ -77,6 +77,7 @@ pub(crate) fn shell(_k: &ScxKernel, body: &dyn HeldBody, open: &[Vec3], thicknes
         let open = picked(b, open)?;
         let done = with_cx(|cx| scx_offset::shell(&b.body, &open, Length::from_mm(-thickness), Join::Extend, cx))
             .map_err(|e| scx_refused("shell", e.kind(), &e))?;
+        crate::scx::warned::say_all("shell", Some(&b.as_body()), &done.report.warnings);
         made(done.body, &done.changes, &[b])
     })())
 }
@@ -131,6 +132,7 @@ pub(crate) fn thicken(_k: &ScxKernel, body: &dyn HeldBody, thickness: f64, symme
             Thicken::Toward { point: point(p), thickness: Length::from_mm(thickness.abs()) }
         };
         let done = with_cx(|cx| scx_offset::thicken(&b.body, how, Join::Extend, cx)).map_err(|e| scx_refused("thicken", e.kind(), &e))?;
+        crate::scx::warned::say_all("thicken", Some(&b.as_body()), &done.report.warnings);
         made(done.body, &done.changes, &[b])
     })())
 }
@@ -151,6 +153,7 @@ pub(crate) fn offset_faces(_k: &ScxKernel, body: &dyn HeldBody, at: &[Vec3], dis
         let asks: Vec<(FaceId, Length)> = faces.iter().map(|&f| (f, Length::from_mm(distance))).collect();
         let done = with_cx(|cx| scx_offset::offset_faces(&b.body, &asks, Join::Extend, cx)).map_err(|e| scx_refused("offset_faces", e.kind(), &e))?;
         crate::offset_backend::solid_left("offset faces", &done.body).map_err(|e| BackendError::Failed(e.to_string()))?;
+        crate::scx::warned::say_all("offset", Some(&b.as_body()), &done.report.warnings);
         made(done.body, &done.changes, &[b])
     })())
 }
@@ -190,6 +193,7 @@ pub(crate) fn transform_face(
             };
             let done = scx_local::move_faces(&b.body, &[face], motion, cx).map_err(refused)?;
             crate::offset_backend::solid_left("transform face", &done.body).map_err(|e| BackendError::Failed(e.to_string()))?;
+            crate::scx::warned::say_all("face move", Some(&b.as_body()), &done.report.warnings);
             made(done.body, &done.changes, &[b])
         })
     })())
@@ -221,6 +225,7 @@ pub(crate) fn draft(
         let plane = scx_surface::Plane::new(frame);
         let done = with_cx(|cx| scx_offset::draft_faces(&b.body, &chosen, &plane, pull, angle, cx))
             .map_err(|e| scx_refused("draft (draft_faces)", e.kind(), &e))?;
+        crate::scx::warned::say_all("draft", Some(&b.as_body()), &done.report.warnings);
         made(done.body, &done.changes, &[b])
     })())
 }

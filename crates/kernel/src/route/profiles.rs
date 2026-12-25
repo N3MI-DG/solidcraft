@@ -2,6 +2,7 @@
 //! space revolved or extruded, a sheet of planar faces, a ball, the pieces an scx curve gives a
 //! profile, and a planar segment's Bézier spans.
 
+use scx_brep::op::Outcome as _;
 use scx_num::extent1d::Extent1d;
 use scx_num::frame::{Frame, Sense};
 use scx_num::math::Affine;
@@ -163,11 +164,13 @@ pub fn revolve_curves(
         // Each arc its own wall, as each curve is (`revolve_joined` keeps arcs as given).
         if full || cap {
             let made = scx_make::revolve_joined(&r.region, &r.joins, &frame, turn, cx).map_err(|e| refused(format!("{WHAT}: {e}")))?;
+            crate::scx::warned::say_all("revolve", None, &made.warnings());
             Ok(made.body)
         } else {
             // The pin's uncapped part turn: arcs as given, a curve's spans one wall by `joins`
             // (scx KS57S4, PF4682).
             let made = scx_make::revolve_sheet_joined(&r.region, &r.joins, &frame, turn, cx).map_err(|e| refused(format!("{WHAT}: {e}")))?;
+            crate::scx::warned::say_all("revolve", None, &made.warnings());
             Ok(made.body)
         }
     })?;
@@ -201,6 +204,7 @@ pub fn extrude_curves(profile: &[ProfileCurve], direction: [f64; 3], distance: f
         let r = one_region(WHAT, &pieces, &frame, cx)?;
         let span = scx_make::Span::new(Length::from_mm(0.0), Length::from_mm(distance));
         let made = scx_make::extrude_joined(&r.region, &r.joins, &frame, span, cx).map_err(|e| refused(format!("{WHAT}: {e}")))?;
+        crate::scx::warned::say_all("extrusion", None, &made.warnings());
         Ok(made.body)
     })?;
     placed(brep, None)

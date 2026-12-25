@@ -4,6 +4,7 @@
 //! Edges and faces are named by their indices in the body's order, as every other pick is.
 //! Built by `scx_weld`.
 
+use scx_brep::op::Outcome as _;
 use scx_brep::{EdgeId, FaceId};
 use scx_num::error::ErrorKind;
 use scx_num::units::Length;
@@ -350,6 +351,7 @@ pub fn weld(
         guard(WHAT, || crate::scx::with_cx(|cx| scx_weld::beads_with(&[brep], &joints, crown, &run, outside, cx)).map_err(|e| beads_error(&e)))?;
     let mut out: Option<Body> = None;
     for w in welds {
+        crate::scx::warned::say_all("weld", None, &w.warnings());
         let made = match w {
             scx_weld::Weld::Alone { bead, .. } => bead.done.body,
             scx_weld::Weld::Corners { done, .. } => done.body,
@@ -770,6 +772,7 @@ pub fn weld_among(
     let welds = guard(WHAT, || crate::scx::with_cx(|cx| scx_weld::beads_with(&breps, &out, crown, &run, outside, cx)).map_err(|e| beads_error(&e)))?;
     let mut made: Option<Body> = None;
     for w in welds {
+        crate::scx::warned::say_all("weld", None, &w.warnings());
         let body = match w {
             scx_weld::Weld::Alone { bead, .. } => bead.done.body,
             scx_weld::Weld::Corners { done, .. } => done.body,

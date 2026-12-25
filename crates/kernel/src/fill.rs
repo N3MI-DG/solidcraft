@@ -211,6 +211,7 @@ fn patched(body: &Body, edges: &[usize], continuity: scx_repair::Continuity, poi
         ),
     );
     let done = done.map_err(|e| KernelError::Invalid(format!("cannot patch the loop: {e}")))?;
+    crate::scx::warned::say_all("patch", None, &done.done.report.warnings);
     let mut report = PatchReport::default();
     for hole in &done.holes {
         report.general |= !matches!(hole.fill, scx_repair::Fill::Plane);
@@ -307,6 +308,7 @@ pub fn crown_loop_sheet(sheet: &Body, crown: f64, orders: &[Continuity]) -> Resu
         }
         e => KernelError::Invalid(format!("cannot crown the loop: {e}")),
     })?;
+    crate::scx::warned::say_all("patch", None, &done.done.report.warnings);
     Ok(Body::held(crate::scx::made(done.done.body, &done.done.changes, &[held]).map_err(KernelError::from)?))
 }
 

@@ -18,6 +18,7 @@
 mod section;
 
 use crate::scx::gaps::{Gap, unported};
+use scx_brep::op::Outcome as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -376,6 +377,7 @@ pub(crate) fn sweep_joined(
             if scx_make::has_walls(&route, &frame_kind, res) {
                 let made = scx_make::sweep_joined(profile, joins, &frame, &route, &frame_kind, cx)
                     .map_err(|e| railed_refused("scx_make::sweep_joined", &e, &segs, &options.rails))?;
+                crate::scx::warned::say_all("sweep", None, &made.warnings());
                 return sweep_roles(&made.faces, &numbers).and_then(|roles| roles.held(made.body));
             }
         }
@@ -388,6 +390,7 @@ pub(crate) fn sweep_joined(
                 scx_paths::PathSweepCause::Make(m) => railed_refused("scx_paths::sweep_point_path", m, &segs, &options.rails),
                 e => path_sweep_refused(e),
             })?;
+        crate::scx::warned::say_all("sweep", None, &made.warnings());
         if made.faces.folds.is_empty() {
             return Ok(held(ScxBody::hold(made.body)));
         }
@@ -547,6 +550,7 @@ fn helix_on_scx(plane: &Plane, region: &Region2, helix: &solidcraft_kernel_api::
         // `scx_make::screw` takes no joins: the parts of a halved cubic are a wall each.
         let numbers = profile.built_numbers()?;
         let made = scx_make::screw(profile.drawn.region(), &frame, axis, &motion, cx).map_err(|e| refused("scx_make::screw", e))?;
+        crate::scx::warned::say_all("helix", None, &made.warnings());
         let mut roles = Roles::default();
         for f in &made.faces.start {
             roles.cap(Some(*f), false);
@@ -640,6 +644,7 @@ pub(crate) fn loft_to_point(
                 scx_make::loft::loft_rails_to_point(core::slice::from_ref(&s), p3(apex), &rails, rail_fit(fit), tolerance, cx)
                     .map_err(|e| loft_refused("scx_make::loft::loft_rails_to_point", e, 1))?
             };
+            crate::validation::loft_angle_off(&made.warnings());
             let mut roles = Roles::default();
             roles.cap(made.faces.start, false);
             roles.cap(made.faces.end, true);
@@ -661,6 +666,7 @@ pub(crate) fn loft_to_point_tangent(
         with_cx(|cx| {
             let made =
                 scx_make::loft::loft_to_point_tangent(&s, p3(apex), cx).map_err(|e| loft_refused("scx_make::loft::loft_to_point_tangent", e, 1))?;
+            crate::validation::loft_angle_off(&made.warnings());
             let mut roles = Roles::default();
             roles.cap(made.faces.start, false);
             roles.cap(made.faces.end, true);
@@ -696,6 +702,7 @@ pub(crate) fn loft(
                 scx_make::loft::loft_rails(&made_sections, &how, &rails, rail_fit(fit), tolerance, cx)
                     .map_err(|e| loft_refused("scx_make::loft::loft_rails", e, sections.len()))?
             };
+            crate::validation::loft_angle_off(&made.warnings());
             let mut roles = Roles::default();
             roles.cap(made.faces.start, false);
             roles.cap(made.faces.end, true);
@@ -736,6 +743,7 @@ pub(crate) fn sweep_points(
         let made =
             scx_paths::sweep_point_path_joined(profile.drawn.region(), &profile.built_joins(&[]), &frame, &route, &frame_kind, cx, &mut budget)
                 .map_err(|e| path_sweep_refused(&e))?;
+        crate::scx::warned::say_all("sweep", None, &made.warnings());
         Ok(held(ScxBody::hold(made.body)))
     })
 }

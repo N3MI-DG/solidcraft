@@ -333,6 +333,7 @@ fn each_other(body: &Body, picked: &[(usize, usize)], mode: ExtendMode) -> Resul
             e => failed("each other", e),
         })
     })?;
+    crate::scx::warned::say_all("extend", Some(body), &done.report.warnings);
     Ok(Body::held(made(done.body, &done.changes, &[body.scx_held()?])?))
 }
 
@@ -542,7 +543,10 @@ fn grown(
         Use::CutBack => scx_local::extend_sheet_to_cut,
     };
     match with_cx(|cx| extend(brep, &edges, Length::from_mm(distance), how, measure, cx)) {
-        Ok(done) => Ok(Ok(Body::held(made(done.body, &done.changes, &[body.scx_held()?])?))),
+        Ok(done) => {
+            crate::scx::warned::say_all("extend", Some(body), &done.report.warnings);
+            Ok(Ok(Body::held(made(done.body, &done.changes, &[body.scx_held()?])?)))
+        }
         Err(e) => Ok(Err(e)),
     }
 }

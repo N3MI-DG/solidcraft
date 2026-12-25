@@ -118,6 +118,7 @@ pub fn untrim(body: &Body, face: usize, holes: UntrimHoles, outer: impl Into<Unt
             Ok(scx_local::untrim(brep, id, what, cx).map_err(refused)?.done)
         }
     })?;
+    crate::scx::warned::say_all("untrim", None, &done.report.warnings);
     Ok(Body::held(made(done.body, &done.changes, &[body.scx_held()?])?))
 }
 

@@ -392,7 +392,8 @@ fn heal_selection(body: &Body, faces: &[usize]) -> Result<Body> {
             if stranded.is_empty() { refused(body, e) } else { loses_its_boundary(body, &stranded) }
         })
     })?;
-    let healed = Body::held(made(done.body, &done.changes, &[body.scx_held()?])?);
+    crate::scx::warned::say_all("Delete Face", Some(body), &done.report.warnings);
+    let healed = Body::held(made(done.body, &done.changes, &[body.scx_held()?]).map_err(KernelError::from)?);
     Ok(healed.inherit_split_lines(&[body]).inherit_regularization_protection(body))
 }
 

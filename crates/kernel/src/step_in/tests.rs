@@ -3262,6 +3262,28 @@ fn a_length_unit_the_file_cannot_state_is_named_in_the_warnings() {
     assert!(none.iter().any(|w| w.contains("names no length unit") && w.contains("1 mm per unit")), "{none:?}");
 }
 
+/// A unit the part's context doesn't name is said, with what the part is read in: a unit cube is
+/// then 1 mm³, 1 mm per unit. A context that names both units says nothing.
+#[test]
+fn a_part_whose_context_names_no_unit_says_what_it_is_read_in() {
+    let part = |units: &str| {
+        let mut t = String::from(HEAD);
+        t += &cube_entities();
+        t += &format!("#20=(GEOMETRIC_REPRESENTATION_CONTEXT(3){units}REPRESENTATION_CONTEXT('',''));\n");
+        t += "#22=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n#23=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));\n";
+        t += "#60=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#101),#20);\n";
+        t += TAIL;
+        let imp = step_import(&t).unwrap();
+        assert!((measure(&imp.bodies[0].body).unwrap().volume - 1.0).abs() < 1e-6, "{units}");
+        let said = |words: &str| imp.warnings.iter().filter(|w| w.contains(words)).count();
+        (said("names no length unit for some of its shapes, so they are read at 1 mm per unit"), said("names no angle unit"))
+    };
+    assert_eq!(part("GLOBAL_UNIT_ASSIGNED_CONTEXT((#22,#23))"), (0, 0));
+    assert_eq!(part("GLOBAL_UNIT_ASSIGNED_CONTEXT((#23))"), (1, 0));
+    assert_eq!(part("GLOBAL_UNIT_ASSIGNED_CONTEXT((#22))"), (0, 1));
+    assert_eq!(part(""), (1, 1));
+}
+
 /// A cube part (in cm) placed twice in a millimetre assembly: the file asks one brep item for
 /// two bodies.
 fn two_instance_assembly() -> String {

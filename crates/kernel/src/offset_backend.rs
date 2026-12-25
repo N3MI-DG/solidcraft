@@ -5,6 +5,7 @@
 //! are offsets of the faces they came from (`FaceOrigin::Offset`).
 
 use scx_brep::FaceId;
+use scx_brep::op::WarningKind;
 use scx_num::error::ErrorKind;
 use scx_num::units::Length;
 use scx_offset::{Join, OffsetError, OffsetFacesError, OffsetSurfaceError, OffsetUnsupported, Part, Thicken, WallLimit};
@@ -231,11 +232,10 @@ pub(crate) fn solid_left(op: &str, made: &scx_brep::Brep) -> Result<()> {
     Err(KernelError::Failed(format!("{op}: the face moves onto or past the far side, so nothing of the body would be left")))
 }
 
-/// `brep` and `changes` from an operation on `input`, held with its history over `[input]`.
-fn result(input: &Body, done: scx_brep::op::Done<impl Sized>) -> Result<Body> {
-    // A region the offset left out as thinner than the resolution (a shell's cavity under half
-    // the zone, PF3415-3418; an offset step under the zone, PF3447/3448) is a feature notice.
-    crate::scx::removed_notices(&done.report.warnings);
+/// `brep` and `changes` from operation `what` on `input`, held with its history over `[input]`, and
+/// what scx warns of said on the feature, but for the kinds the caller says itself (`own`).
+fn result(what: &str, input: &Body, done: scx_brep::op::Done<impl Sized>, own: impl Fn(&WarningKind) -> bool) -> Result<Body> {
+    crate::scx::warned::say(what, Some(input), &done.report.warnings, own);
     let held = made(done.body, &done.changes, &[input.scx_held()?])?;
     Ok(Body::held(held))
 }
@@ -272,7 +272,16 @@ pub(crate) fn shell(b: &Body, open: &[Vec3], thickness: f64) -> Result<Body> {
         Ok(done) => {
             let gone = cavity_gone(b, &done.report.warnings, thickness);
             let openings = openings_said(b, &done.report.warnings);
-            let out = result(b, done)?;
+            // Said by `cavity_gone` and `openings_said`.
+            let out = result("shell", b, done, |k| {
+                use scx_brep::op::NotHonoured as N;
+                matches!(
+                    k,
+                    WarningKind::CavityGone
+                        | WarningKind::RoundOpenedAcross
+                        | WarningKind::PickNotHonoured { why: N::ShellWallsMeet | N::ShellCavityGone { .. } | N::ShellSealed | N::ShellNotOpened }
+                )
+            })?;
             openings.into_iter().for_each(crate::validation::notice);
             // Said only for a shell that built.
             for n in gone {
@@ -554,13 +563,23 @@ pub(crate) fn offset_faces_warned(b: &Body, chosen: &[usize], distance: f64) -> 
     let done = with_cx(|cx| scx_offset::offset_faces(b.scx()?, &asks, Join::Extend, cx).map_err(|e| refused_on(Some(b), "offset faces", None, e)))?;
     solid_left("offset faces", &done.body)?;
     let warnings = done.report.warnings.to_vec();
-    Ok((result(b, done)?, warnings))
+    // Said by `say_offset`, for the feature alone (decision 172).
+    let moved = |k: &WarningKind| {
+        matches!(
+            k,
+            WarningKind::FaceUsedUp { .. } | WarningKind::EndedShort { .. } | WarningKind::PieceGone { .. } | WarningKind::LeftStanding { .. }
+        )
+    };
+    Ok((result("offset", b, done, moved)?, warnings))
 }
 
 /// Says on the feature what an offset of `b`'s faces used up, and where it ended short (scx PF7500,
 /// Brett's D163): call it once the result is made. A face has its index in `b`'s face order; one
-/// `b` doesn't hold (`b` was healed first, and the id is new) is said without a number.
-pub(crate) fn say_offset(b: &Body, warnings: &[scx_brep::op::Warning]) {
+/// `b` doesn't hold (`b` was healed first, and the id is new) is said without a number. `moved` is
+/// the result: a separate piece the move left nothing of, and a face beside the moved one that it
+/// went past (scx PF8520), are said too, but for a boss pushed into the face it stands on, which
+/// is what was asked ([`pushed_in`]).
+pub(crate) fn say_offset(b: &Body, moved: &Body, warnings: &[scx_brep::op::Warning]) {
     use scx_brep::Entity;
     use scx_brep::op::WarningKind;
     for w in warnings {
@@ -573,6 +592,33 @@ pub(crate) fn say_offset(b: &Body, warnings: &[scx_brep::op::Warning]) {
         crate::validation::feature_note_on(b, crate::FeatureNote::OffsetUsedUp { at, face, others });
     }
     crate::validation::ended_short(warnings);
+    let others: Vec<scx_brep::op::Warning> = warnings
+        .iter()
+        .filter(|w| match w.kind {
+            WarningKind::PieceGone { .. } => true,
+            WarningKind::LeftStanding { at, above, .. } => !(above.mm() > 0.0 && pushed_in(moved, w.entity, at.map(scx_brep::op::Mm::mm))),
+            _ => false,
+        })
+        .copied()
+        .collect();
+    crate::scx::warned::say_all("offset", Some(b), &others);
+}
+
+/// Whether the ledge at `at` is the rim of an opening in the face `entity` of `moved`: the moved face
+/// lies inside that face's outline, as a boss's top pushed down into its plate does. `false`
+/// where it can't be told, so that the face is said.
+fn pushed_in(moved: &Body, entity: scx_brep::Entity, at: [f64; 3]) -> bool {
+    let (scx_brep::Entity::Face(f), Ok(brep)) = (entity, moved.scx()) else { return false };
+    let Some(f) = brep.face(f) else { return false };
+    let mut nearest: Option<(f64, bool)> = None;
+    for (l, record) in f.loops().zip(&f.record().loops) {
+        let edges: Vec<usize> = l.uses().filter_map(|u| moved.edge_index(u.edge().id())).collect();
+        let Ok(Some(near)) = moved.closest_to_point(&[], &edges, at) else { continue };
+        if nearest.is_none_or(|(d, _)| near.distance < d) {
+            nearest = Some((near.distance, record.is_outer(f.surface()) == Some(false)));
+        }
+    }
+    nearest.is_some_and(|(_, inner)| inner)
 }
 
 /// Move or turn the one face under `at` (not widened): the turn about `origin`/`axis` by
@@ -605,7 +651,7 @@ pub(crate) fn transform_face(b: &Body, at: Vec3, translate: Vec3, origin: Vec3, 
         return Ok(b.unchanged_step());
     }
     solid_left(NAME, &done.body)?;
-    Ok(result(b, done)?.with_split_lines(b.split_lines().cloned()).inherit_regularization_protection(b))
+    Ok(result("face move", b, done, |_| false)?.with_split_lines(b.split_lines().cloned()).inherit_regularization_protection(b))
 }
 
 /// [`crate::thicken`] on scx: the sheet `b` grown by `thickness` along its natural normal
@@ -632,7 +678,7 @@ pub(crate) fn thicken(b: &Body, thickness: f64, symmetric: bool) -> Result<Body>
     if symmetric {
         both_skins_offset(&mut done.changes);
     }
-    result(b, done)
+    result("thicken", b, done, |_| false)
 }
 
 /// A symmetric thicken's new skin, made by scx as a copy of a sheet face, as that face's offset;
@@ -657,7 +703,7 @@ pub(crate) fn offset_solid(b: &Body, distance: f64, round: bool) -> Result<Body>
     let join = if round { Join::Round } else { Join::Extend };
     let done =
         with_cx(|cx| scx_offset::offset_sheet(b.scx()?, Length::from_mm(distance), join, cx).map_err(|e| refused_on(Some(b), "offset", None, e)))?;
-    result(b, done)
+    result("offset", b, done, |_| false)
 }
 
 /// [`crate::draft`] on scx: the faces under the points `at` tilted by `angle` about their lines
@@ -723,7 +769,10 @@ pub(crate) fn draft_of(b: &Body, faces: Draft<'_>, neutral: &solidcraft_values::
     })?;
     let mut said = straightened(b, &done.report.warnings, chosen.len() > 1);
     said.extend(used_up(b, &done.report.warnings));
-    let out = result(b, done)?;
+    // Said by `straightened` and `used_up`.
+    let out = result("draft", b, done, |k| {
+        matches!(k, WarningKind::DraftStraightened { .. } | WarningKind::FaceUsedUp { .. } | WarningKind::EndedShort { lost: Some(_), .. })
+    })?;
     // Said only for a draft that built.
     for n in said {
         crate::validation::feature_note_on(b, n);

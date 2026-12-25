@@ -1414,3 +1414,14 @@ Each entry says:
 - **Decided:** Brett, 2026-12-25 (D163, "drop").
 - **Tests:** engine `an_offset_face_that_uses_up_a_chamfer_says_so`, `an_offset_face_that_takes_a_rounds_wall_away_says_the_round_is_gone`.
 - **Status:** in the port.
+
+### 175. Every warning the kernel gives of a result is said on the feature
+- **Before:** the port said the kinds of warning it knew and passed over the others in silence. A few were shown as the kernel's own debug text ("a pick was not used (EndNotVerified ...)").
+- **Now:** every operation's warnings go through one place (`crates/kernel/src/scx/warned.rs`), which has words for each kind and names the point or face as every message does. The same words are said once a feature.
+- **New to the user:** a blend that runs on past the end of its edge, a chamfer that runs round the part, a tip too thin that was left out, a law measured by parameter (all blends), a sweep's corner that is not mitred, a section that may cross itself, a result that touches itself at one point or along a line, a separate piece or a face used up or an end that stops short outside Offset Face and Draft, a face left standing beside one that Offset Face moved past it, a face not drafted, a round that lost its radius, triangles left out of a mesh. On a STEP import: shapes read without a stated length or angle unit, and every note of the reader but those below.
+- **Left unsaid, on purpose:** what is sampled and not proved (decision 157 has a place for it); how exactly points and curves meet, which the check of the body judges; a shell turned the right way in the record; a net put on the sphere it is. A section not checked for crossing itself is said with Certify Geometry on only. Notes of a STEP file's meshes that this import doesn't use.
+- **Not said either:** a plate that stands round a boss pushed down into it with Offset Face. That is what was asked.
+- **A kind added later:** a kernel that warns of something this version has no words for is said as that, with the kernel's name for it. It is never dropped.
+- **Shapes:** none changes.
+- **Tests:** kernel `scx::warned::tests` and `a_part_whose_context_names_no_unit_says_what_it_is_read_in`.
+

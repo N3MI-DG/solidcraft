@@ -832,6 +832,7 @@ pub fn fair_faces(body: &Body, faces: &[usize], opts: &FairOptions) -> Result<(B
             _ => KernelError::Failed(text),
         }
     })?;
+    crate::scx::warned::say_all("fair", None, &done.body.warnings());
     let r = done.fairing;
     let report = FairReport {
         energy_before: r.energy_before,

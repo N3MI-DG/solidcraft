@@ -27,6 +27,7 @@ pub fn dome(b: &Body, face: usize, height: f64, shape: DomeShape, reverse: bool)
             e => KernelError::Failed(format!("dome: {e}")),
         })
     })?;
+    crate::scx::warned::say_all("dome", Some(b), &done.report.warnings);
     let domed = Body::held(made(done.body, &done.changes, &[b.scx_held()?])?);
     // Every face kept keeps its construction source; the dome, reshaped, is no longer what
     // its face's source describes (a plane), so it has none.
