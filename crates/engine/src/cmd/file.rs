@@ -13710,32 +13710,172 @@ Shape { geometry Box { size 2 2 2 } }",
         assert!((wider[0].1 - 1730.541662).abs() < 1e-5, "the block follows w: {wider:?}");
     }
 
-    /// `combine-cut-cones-0.69.0.sc`, saved by the 0.69.0 release with its model: a cone frustum
-    /// `A` (radius 7.4167701846236325 at z = -6, 3.0472465482640554 at its top, 10.30351358956114
-    /// tall), less the same frustum `B` moved 0.001 along X. This version refuses that Combine. The
-    /// design opens with `A` alone, as saved, says that the Combine no longer builds, and Undo shows
-    /// the rebuild with `B` back.
+    /// A cone frustum with its axis along Z through `x`, `y = 0`: radius `foot` at `z0`, `top` at
+    /// `z0 + h`. The numbers are the design's own, read from its features.
+    #[derive(Clone, Copy)]
+    struct Frustum {
+        x: f64,
+        z0: f64,
+        h: f64,
+        foot: f64,
+        top: f64,
+    }
+
+    impl Frustum {
+        fn of(feature: &Value) -> Frustum {
+            let of = |v: &Value| v.as_f64().or_else(|| v.as_str()?.parse().ok()).unwrap();
+            Frustum {
+                x: of(&feature["base"][0]),
+                z0: of(&feature["base"][2]),
+                h: of(&feature["height"]),
+                foot: of(&feature["radius"]),
+                top: of(&feature["top_radius"]),
+            }
+        }
+        fn radius(self, z: f64) -> f64 {
+            self.foot + (self.top - self.foot) * (z - self.z0) / self.h
+        }
+        /// The cosine between the wall's normal and the XY plane.
+        fn lean(self) -> f64 {
+            let slope = (self.foot - self.top) / self.h;
+            1.0 / (1.0 + slope * slope).sqrt()
+        }
+        /// How far `p` is outside the wall, square to it (negative inside).
+        fn off(self, p: solidcraft_values::Vec3) -> f64 {
+            (((p.x - self.x) * (p.x - self.x) + p.y * p.y).sqrt() - self.radius(p.z)) * self.lean()
+        }
+    }
+
+    /// `shown` is `a` less `b`, the same frustum moved along +X, within `tol`: a closed body the
+    /// kernel's check passes; every point sampled on its faces and edges within `tol` of the
+    /// surface it belongs to, and no further than that outside `a` or inside `b`; nothing of the
+    /// true crescent missing where it is thicker than twice `tol`; its volume the integral of the
+    /// crescent within `tol` times its area.
     ///
-    /// What is left of `A` is the shift times the frustum's area seen along X, a trapezium:
-    /// 0.001 (R + r) h = 0.001 × 10.4640167 × 10.3035136 = 0.10782 mm³, to terms in the shift
-    /// squared. The whole frustum is π h (R² + R r + r²) / 3 = 937.580 mm³.
+    /// Where the tips end along the walls is not asked. At the angle φ from the tip, seen from the
+    /// axis, the walls stand d sin φ × lean apart. That is 2 tol = 2e-6 for d = 0.001 at φ = 0.0022,
+    /// which is 0.007 to 0.016 mm along walls of radius 3 to 7.4: a tip that ends anywhere in
+    /// that stretch leaves every surface within `tol`.
+    fn is_the_crescent(shown: &solidcraft_doc::ModelBody, a: Frustum, b: Frustum, tol: f64, what: &str) {
+        use solidcraft_kernel::{Checked, failing_check, measure};
+        use solidcraft_values::Vec3;
+        let body = &shown.body;
+        assert!(shown.is_closed(), "{what}: closed");
+        assert_eq!(failing_check(body).unwrap(), Checked::Passed, "{what}");
+
+        // The four surfaces it can have: the two walls and the two end planes.
+        let surfaces: [&dyn Fn(Vec3) -> f64; 4] = [&|p| a.off(p), &|p| b.off(p), &|p| p.z - a.z0, &|p| p.z - a.z0 - a.h];
+        let allowed = |p: Vec3| a.off(p) <= tol && b.off(p) >= -tol && p.z >= a.z0 - tol && p.z <= a.z0 + a.h + tol;
+        let mesh = body.mesh(&solidcraft_kernel::MeshTolerance::chord(1e-3)).unwrap();
+        let mut met = [false; 4];
+        for f in 0..body.face_count() {
+            let mut points: Vec<Vec3> = body.face_edge_polylines(f).concat();
+            assert!(!points.is_empty(), "{what}: face {f} has edges");
+            let edges = points.len();
+            // Points all over each drawn triangle, each taken to the face itself.
+            for (t, _) in mesh.triangles.iter().zip(&mesh.tri_face).filter(|(_, face)| **face as usize == f) {
+                let [p, q, r] = t.map(|i| mesh.positions[i as usize]);
+                for i in 0..=6 {
+                    for j in 0..=6 - i {
+                        let at = p + (q - p) * (f64::from(i) / 6.0) + (r - p) * (f64::from(j) / 6.0);
+                        // The foot, and only where it lies in the face to the design's tolerance.
+                        let foot = body.point_lies_on_face(f, at, 2e-3).unwrap();
+                        points.extend(foot.filter(|p| body.point_lies_on_face(f, *p, tol).unwrap().is_some()));
+                    }
+                }
+            }
+            let on: Vec<usize> = (0..4).filter(|s| points.iter().all(|p| surfaces[*s](*p).abs() <= tol)).collect();
+            assert_eq!(on.len(), 1, "{what}: face {f} lies on one of the true surfaces: {on:?}");
+            assert!(on[0] > 1 || points.len() - edges > 400, "{what}: wall {f} is sampled inside: {}", points.len() - edges);
+            met[on[0]] = true;
+            for p in points {
+                assert!(allowed(p), "{what}: {p} of face {f}: {} outside A, {} outside B", a.off(p), b.off(p));
+            }
+        }
+        assert_eq!(met, [true; 4], "{what}: both walls and both ends");
+        for p in body.edge_polylines(1e-3).unwrap().concat() {
+            assert!(allowed(p) && surfaces.iter().filter(|s| s(p).abs() <= tol).count() >= 2, "{what}: the edge point {p}");
+        }
+
+        // Points midway between the walls, all round and up, those near the tips closest together.
+        let d = b.x - a.x;
+        let mut asked = 0;
+        for k in 1..20 {
+            let z = a.z0 + a.h * f64::from(k) / 20.0;
+            let r = a.radius(z);
+            for n in 0..=60 {
+                // From straight across the crescent (0) to within 1e-4 of a tip.
+                let back = std::f64::consts::FRAC_PI_2 * 1e-4_f64.det_powf(f64::from(n) / 60.0);
+                for side in [1.0, -1.0] {
+                    let (sin, cos) = (std::f64::consts::FRAC_PI_2 - back).det_sin_cos();
+                    // The other wall along the ray from A's axis.
+                    let inner = (r * r - (d * sin) * (d * sin)).sqrt() - d * cos;
+                    if (r - inner) * a.lean() <= 2.0 * tol {
+                        continue;
+                    }
+                    let mid = (r + inner) / 2.0;
+                    let p = Vec3::new(a.x - mid * cos, side * mid * sin, z);
+                    assert!(body.contains(p), "{what}: {p}, inside the crescent, is missing");
+                    asked += 1;
+                }
+            }
+        }
+        assert!(asked > 1000, "{what}: {asked} points");
+
+        // Two circles of radius r, d apart: the crescent is 2 r² (asin x + x √(1 - x²)), x = d / 2r.
+        let crescent = |z: f64| {
+            let r = a.radius(z);
+            let x = d / (2.0 * r);
+            2.0 * r * r * (x.det_asin() + x * (1.0 - x * x).sqrt())
+        };
+        // Simpson's rule.
+        let steps = 200;
+        let weight = |i: i32| {
+            if i == 0 || i == steps {
+                1.0
+            } else if i % 2 == 1 {
+                4.0
+            } else {
+                2.0
+            }
+        };
+        let sum: f64 = (0..=steps).map(|i| weight(i) * crescent(a.z0 + a.h * f64::from(i) / f64::from(steps))).sum();
+        let truth = sum * a.h / f64::from(steps) / 3.0;
+        let m = measure(body).unwrap();
+        assert!((m.volume - truth).abs() <= tol * m.area, "{what}: {} mm³ for {truth}, area {}", m.volume, m.area);
+    }
+
+    /// `combine-cut-cones-0.69.0.sc`, saved by the 0.69.0 release with its model: a cone frustum
+    /// `A`, less the same frustum `B` moved 0.001 along X. The design opens with `A` alone, the
+    /// Combine not said to fail and `B` not said to be left out, and the shape is the true one
+    /// within the design's tolerance, as the body shown and, where the open kept the saved one, as
+    /// this version's rebuild behind it.
+    ///
+    /// Test change: main refuses this Combine, so its test expects the open to say so and Undo to
+    /// bring `B` back. scx builds it, and the truth is worked out here from the two cones. That a
+    /// tool used up by a Combine which no longer builds is left out, and comes back with Undo, is
+    /// held by `open_saved_model`'s `a_failing_combine_leaves_its_tool_out_where_nothing_else_differs`.
     #[test]
     fn a_refused_combine_saved_by_0_69_0_opens_without_the_tool_it_used_up() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/combine-cut-cones-0.69.0.sc");
         let mut opened = Session::default();
         let reply = opened.execute("doc.open", &json!({"path": path})).unwrap();
         let said = format!("{reply} {}", opened.settle_recheck(true).join(" "));
-        assert!(said.contains("Combine1 built when this design was saved and no longer builds"), "{said}");
-        assert!(said.contains("B is left out"), "{said}");
-        let kept = volumes(&opened);
-        assert_eq!(kept.len(), 1, "{kept:?} {said}");
-        assert!(kept[0].0 == "A" && (kept[0].1 - 0.10782).abs() < 1e-4, "{kept:?}");
-        assert_eq!(opened.undo.len(), 1, "one undo step");
-
-        opened.execute("edit.undo", &json!({})).unwrap();
-        let rebuilt = volumes(&opened);
-        assert_eq!(rebuilt.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["A", "B"]);
-        assert!(rebuilt.iter().all(|(_, volume)| (volume - 937.580).abs() < 1e-2), "{rebuilt:?}");
+        assert!(!said.contains("no longer builds") && !said.contains("is left out"), "{said}");
+        let design: Value = serde_json::from_str(&opened.doc.to_json()).unwrap();
+        let cone = |name: &str| Frustum::of(design["features"].as_array().unwrap().iter().find(|f| f["name"] == name).unwrap());
+        let (a, b) = (cone("Cone1"), cone("Cone2"));
+        let tol = solidcraft_geom::LINEAR_TOL;
+        let only_a = |s: &Session, what: &str| {
+            let state = s.model.state();
+            assert_eq!(state.bodies.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["A"], "{what}: {said}");
+            is_the_crescent(&state.bodies[0], a, b, tol, what);
+        };
+        only_a(&opened, "as opened");
+        if !opened.undo.is_empty() {
+            opened.execute("edit.undo", &json!({})).unwrap();
+            only_a(&opened, "as rebuilt");
+        }
     }
 
     /// #33627 / PR #33858 review: `step-1e-7-gap-2e-6-join-0.69.0.sc`, saved by the 0.69.0

@@ -93,6 +93,7 @@ crates/engine/src/cmd/features_more_tests.rs::emboss_on_a_turned_barrels_side_ad
 crates/engine/src/cmd/features_more_tests.rs::fillet_edges_meeting_at_the_front_corner_of_the_arc unknown what a set takes off is measured on the exact bodies, not on display meshes
 crates/engine/src/cmd/file.rs::a_part_or_an_assembly_file_is_a_design_file_under_another_name D10 a save here stamps the design with scx's route (owner ruling 2026-12-09
 crates/engine/src/cmd/file.rs::a_rebuild_that_differs_from_the_saved_model_keeps_the_saved_model D10 the matching rebuild opens an unstamped design, and unstamped means built on solidcore (main's rule)
+crates/engine/src/cmd/file.rs::a_refused_combine_saved_by_0_69_0_opens_without_the_tool_it_used_up unknown scx builds the Combine main refuses; the shape is proved from the two cones within the design's tolerance
 crates/engine/src/cmd/file.rs::a_save_run_on_a_copy_and_adopted_matches_saving_directly D10 a save here stamps the design with scx's route (owner ruling 2026-12-09
 crates/engine/src/cmd/file.rs::a_saved_model_writes_each_tap_marking_once unknown the growth bound counts the markings' bytes in the manifest only (the written markings and each state's...
 crates/engine/src/cmd/file.rs::design_save_formats_reopen_and_preserve_atomic_backups D10 a save here stamps the design with scx's route (owner ruling 2026-12-09
