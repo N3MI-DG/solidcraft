@@ -792,6 +792,19 @@ fn a_blend_that_cuts_through_an_edge_nobody_picked_names_both_places() {
     }
 }
 
+/// A round that scx itself rolled past the edge it was asked to keep (`EdgeRolledPast`, PF9256)
+/// says so in the words of a round we ask again rolling past.
+#[test]
+fn a_round_scx_rolls_past_the_edge_says_so_in_the_same_words() {
+    use scx_brep::op::{NotHonoured, Warning, WarningKind};
+    let b = cube();
+    let id = b.ids().expect("scx ids").edges[0];
+    let _ = crate::take_feature_notices();
+    let warning = Warning { entity: scx_brep::Entity::Edge(id), kind: WarningKind::PickNotHonoured { why: NotHonoured::EdgeRolledPast } };
+    assert!(super::unhonoured(b.scx().unwrap(), &b, "fillet", &[warning]).is_empty());
+    assert_eq!(crate::take_feature_notices(), vec![super::KEEP_EDGES_ROLLED_PAST.to_string()]);
+}
+
 /// A blend whose read for cut edges ran out of work says that it is not known, not that nothing
 /// was cut (scx's `BlendCutsUnread`).
 #[test]

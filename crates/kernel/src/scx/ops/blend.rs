@@ -378,6 +378,9 @@ pub(crate) fn unhonoured(before: &scx_brep::Brep, on: &Body, what: &str, warning
                 };
                 chamfer_built_at(edge.as_deref().unwrap_or("an edge"), &chamfer_size(built), &chamfer_size(asked))
             }
+            // Asked to keep the far edge, scx rolled past it itself: said as where we ask again
+            // ([`blend_keeping_or_rolling_past`]).
+            NotHonoured::EdgeRolledPast => KEEP_EDGES_ROLLED_PAST.to_string(),
             // The body is right, with the corner scx makes by default ([`chamfer_options`]).
             NotHonoured::FlatChamferCorner { .. } => {
                 let corner = match w.entity {
