@@ -1,0 +1,1346 @@
+[
+ {
+  "command": "file.new",
+  "params": {
+   "name": "solidcore#3361 \u2014 a 1.2 mm wall leaves an M6 \u00d7 1 thread's teeth no cavity",
+   "width": 1440,
+   "height": 780,
+   "units": "Points",
+   "backgroundContents": "white",
+   "created": 1798156800
+  }
+ },
+ {
+  "command": "shape.rectangle",
+  "params": {
+   "x": 0,
+   "y": 0,
+   "width": 1440,
+   "height": 780
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$1.id",
+   "color": "#ffffff"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$1.id",
+   "none": true
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40,
+   "y": 45,
+   "text": "solidcore#3361: why a 1.2 mm wall leaves an M6 \u00d7 1 thread's teeth no cavity of their own",
+   "size": 20,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$4.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40,
+   "y": 72,
+   "text": "Half-section of acid-3's tapped bore in a plane through the screw axis (the axis is 2 mm to the left of the figure); radius across, height up; 1 mm = 160 points.",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$6.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 40,
+   "y": 90,
+   "text": "Schematic of the section: the exact flank inset is a screw offset that leaves this plane (section_order::Flank::inverse encloses where it meets R + t).",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$8.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 153.36,
+     "y": 680.0
+    },
+    {
+     "x": 153.36,
+     "y": 644.022
+    },
+    {
+     "x": 240.0,
+     "y": 594.0
+    },
+    {
+     "x": 240.0,
+     "y": 574.0
+    },
+    {
+     "x": 153.36,
+     "y": 523.978
+    },
+    {
+     "x": 153.36,
+     "y": 484.022
+    },
+    {
+     "x": 240.0,
+     "y": 434.0
+    },
+    {
+     "x": 240.0,
+     "y": 414.0
+    },
+    {
+     "x": 153.36,
+     "y": 363.978
+    },
+    {
+     "x": 153.36,
+     "y": 324.022
+    },
+    {
+     "x": 240.0,
+     "y": 274.0
+    },
+    {
+     "x": 240.0,
+     "y": 254.0
+    },
+    {
+     "x": 153.36,
+     "y": 203.978
+    },
+    {
+     "x": 153.36,
+     "y": 168.0
+    },
+    {
+     "x": 544.0,
+     "y": 168.0
+    },
+    {
+     "x": 544.0,
+     "y": 680.0
+    }
+   ],
+   "closed": true
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$10.id",
+   "color": "#f0f0f0"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$10.id",
+   "none": true
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 153.36,
+     "y": 680.0
+    },
+    {
+     "x": 153.36,
+     "y": 644.022
+    },
+    {
+     "x": 240.0,
+     "y": 594.0
+    },
+    {
+     "x": 240.0,
+     "y": 574.0
+    },
+    {
+     "x": 153.36,
+     "y": 523.978
+    },
+    {
+     "x": 153.36,
+     "y": 484.022
+    },
+    {
+     "x": 240.0,
+     "y": 434.0
+    },
+    {
+     "x": 240.0,
+     "y": 414.0
+    },
+    {
+     "x": 153.36,
+     "y": 363.978
+    },
+    {
+     "x": 153.36,
+     "y": 324.022
+    },
+    {
+     "x": 240.0,
+     "y": 274.0
+    },
+    {
+     "x": 240.0,
+     "y": 254.0
+    },
+    {
+     "x": 153.36,
+     "y": 203.978
+    },
+    {
+     "x": 153.36,
+     "y": 168.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$13.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$13.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$13.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "shape.rectangle",
+  "params": {
+   "x": 424.0,
+   "y": 463.149,
+   "width": 16,
+   "height": 81.702
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$17.id",
+   "color": "#dce9f5"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$17.id",
+   "none": true
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 240.0,
+     "y": 680.0
+    },
+    {
+     "x": 240.0,
+     "y": 168.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$20.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$20.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$20.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [
+    7,
+    5
+   ],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 432.0,
+     "y": 680.0
+    },
+    {
+     "x": 432.0,
+     "y": 168.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$24.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$24.id",
+   "color": "#1f6fb2"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$24.id",
+   "weight": 3.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 432.0,
+     "y": 463.149
+    },
+    {
+     "x": 345.36,
+     "y": 413.132
+    },
+    {
+     "x": 345.36,
+     "y": 594.868
+    },
+    {
+     "x": 432.0,
+     "y": 544.851
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$28.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$28.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$28.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [
+    3,
+    3
+   ],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "shape.ellipse",
+  "params": {
+   "x": 428.0,
+   "y": 459.149,
+   "width": 8,
+   "height": 8
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$32.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$32.id",
+   "none": true
+  }
+ },
+ {
+  "command": "shape.ellipse",
+  "params": {
+   "x": 428.0,
+   "y": 540.851,
+   "width": 8,
+   "height": 8
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$35.id",
+   "color": "#000000"
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$35.id",
+   "none": true
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 179.2,
+   "y": 589.0,
+   "text": "A",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$38.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 179.2,
+   "y": 429.0,
+   "text": "B",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Bold",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$40.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 112.0,
+     "y": 584.0
+    },
+    {
+     "x": 112.0,
+     "y": 424.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$42.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$42.id",
+   "color": "#999999"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$42.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [
+    5,
+    4
+   ],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 106.0,
+     "y": 584.0
+    },
+    {
+     "x": 118.0,
+     "y": 584.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$46.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$46.id",
+   "color": "#999999"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$46.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 106.0,
+     "y": 424.0
+    },
+    {
+     "x": 118.0,
+     "y": 424.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$50.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$50.id",
+   "color": "#999999"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$50.id",
+   "weight": 1.5,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 104.0,
+   "y": 509.0,
+   "text": "P = 1",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "right"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$54.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 159.36,
+     "y": 184.0
+    },
+    {
+     "x": 622,
+     "y": 184.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$56.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$56.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$56.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 630,
+   "y": 189.0,
+   "text": "crest: the bore, radius 2.4585 (\u00d8 4.917)",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$60.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 438.0,
+     "y": 216.0
+    },
+    {
+     "x": 622,
+     "y": 216.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$62.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$62.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$62.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 630,
+   "y": 221.0,
+   "text": "the cavity's wall: the root cylinder, radius R + t = 4.2 (t = 1.2)",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$66.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 246.0,
+     "y": 264.0
+    },
+    {
+     "x": 622,
+     "y": 264.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$68.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$68.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$68.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 630,
+   "y": 269.0,
+   "text": "groove root, radius R = 3",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$72.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 246.0,
+     "y": 344.0
+    },
+    {
+     "x": 622,
+     "y": 344.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$74.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$74.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$74.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 630,
+   "y": 349.0,
+   "text": "this PR's private copy: the teeth filled to R, so its inset is the cylinder alone;",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$78.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 630,
+   "y": 367.0,
+   "text": "it makes the cavity only, and the shell keeps the thread",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$80.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 438.0,
+     "y": 463.149
+    },
+    {
+     "x": 622,
+     "y": 463.149
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$82.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$82.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$82.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 630,
+   "y": 468.149,
+   "text": "groove A's upper flank inset meets R + t 0.755 above A's root (P/16 + t tan 30\u00b0)",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$86.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 446.0,
+     "y": 504.0
+    },
+    {
+     "x": 622,
+     "y": 504.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$88.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$88.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$88.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 630,
+   "y": 509.0,
+   "text": "overlap 0.51: the roots' insets meet on R + t (from t = 0.875 cos 30\u00b0 = 0.758)",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$92.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 438.0,
+     "y": 544.851
+    },
+    {
+     "x": 622,
+     "y": 544.851
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$94.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$94.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$94.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 630,
+   "y": 549.851,
+   "text": "groove B's lower flank inset meets it 0.245 above A's root",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$98.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "path.create",
+  "params": {
+   "anchors": [
+    {
+     "x": 351.36,
+     "y": 584.0
+    },
+    {
+     "x": 622,
+     "y": 584.0
+    }
+   ],
+   "closed": false
+  }
+ },
+ {
+  "command": "paint.setFill",
+  "params": {
+   "id": "$100.id",
+   "none": true
+  }
+ },
+ {
+  "command": "paint.setStroke",
+  "params": {
+   "id": "$100.id",
+   "color": "#555555"
+  }
+ },
+ {
+  "command": "stroke.set",
+  "params": {
+   "id": "$100.id",
+   "weight": 1.0,
+   "cap": "butt",
+   "join": "miter",
+   "dash": [],
+   "startArrow": null,
+   "endArrow": null,
+   "arrowAlign": "tip"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 630,
+   "y": 589.0,
+   "text": "the tooth's own inset (dotted) turns inside out: it holds no cavity,",
+   "size": 14,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$104.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 630,
+   "y": 607.0,
+   "text": "yet main offsets and closes it for every tooth",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$106.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 630,
+   "y": 690,
+   "text": "main 47d91ba1d8: refused after minutes (\u201can edge of its offset closes to nothing\u201d);",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$108.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 630,
+   "y": 708,
+   "text": "with acid-3's notch at a corner, the shell runs past five minutes.",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$110.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 630,
+   "y": 734,
+   "text": "This PR: thread 2.2 s, thread + notch 2.2 s (cold, release CLI), one closed valid body;",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$112.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.create",
+  "params": {
+   "x": 630,
+   "y": 752,
+   "text": "the notch takes the same volume off as off the plain bored block, to 1e-9.",
+   "size": 12,
+   "font": "Helvetica",
+   "style": "Regular",
+   "color": "#000000",
+   "justify": "left"
+  }
+ },
+ {
+  "command": "text.setStyle",
+  "params": {
+   "id": "$114.id",
+   "fill": "#000000",
+   "stroke": "none"
+  }
+ },
+ {
+  "command": "text.fonts",
+  "params": {}
+ },
+ {
+  "command": "document.save",
+  "params": {
+   "path": "3361-thread-teeth-consumed/3361-thread-teeth-consumed.vectorcraft",
+   "format": "vectorcraft",
+   "compress": false,
+   "preview": false,
+   "pdfCompatible": false,
+   "modified": 1798156800
+  }
+ },
+ {
+  "command": "document.export",
+  "params": {
+   "path": "3361-thread-teeth-consumed/3361-thread-teeth-consumed.png",
+   "format": "png",
+   "scale": 1.5,
+   "background": "white",
+   "artboard": 0
+  }
+ }
+]

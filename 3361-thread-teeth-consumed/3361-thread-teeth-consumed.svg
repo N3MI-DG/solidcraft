@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1440" height="780" viewBox="0 0 1440 780">
+  <title>Artboard 1</title>
+  <metadata>
+    <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/">
+      <rdf:Description rdf:about="">
+        <dc:format>image/svg+xml</dc:format>
+        <dc:title>solidcore#3361 — a 1.2 mm wall leaves an M6 × 1 thread&apos;s teeth no cavity</dc:title>
+        <dc:date>2026-12-25T00:00:00Z</dc:date>
+      </rdf:Description>
+    </rdf:RDF>
+  </metadata>
+  <g id="Layer_1" data-name="Layer 1">
+    <rect x="0" y="0" width="1440" height="780" fill="#ffffff"/>
+    <text transform="matrix(1 0 0 1 40 45)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="20" font-weight="bold" fill="#000000"><tspan x="0" y="0">solidcore#3361: why a 1.2 mm wall leaves an M6 × 1 thread&apos;s teeth no cavity of their own</tspan></text>
+    <text transform="matrix(1 0 0 1 40 72)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">Half-section of acid-3&apos;s tapped bore in a plane through the screw axis (the axis is 2 mm to the left of the figure); radius across, height up; 1 mm = 160 points.</tspan></text>
+    <text transform="matrix(1 0 0 1 40 90)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">Schematic of the section: the exact flank inset is a screw offset that leaves this plane (section_order::Flank::inverse encloses where it meets R + t).</tspan></text>
+    <polygon points="153.36,680 153.36,644.022 240,594 240,574 153.36,523.978 153.36,484.022 240,434 240,414 153.36,363.978 153.36,324.022 240,274 240,254 153.36,203.978 153.36,168 544,168 544,680" fill="#f0f0f0"/>
+    <polyline points="153.36,680 153.36,644.022 240,594 240,574 153.36,523.978 153.36,484.022 240,434 240,414 153.36,363.978 153.36,324.022 240,274 240,254 153.36,203.978 153.36,168" fill="none" stroke="#555555" stroke-miterlimit="10"/>
+    <rect x="424" y="463.149" width="16" height="81.702" fill="#dce9f5"/>
+    <line x1="240" y1="680" x2="240" y2="168" fill="none" stroke="#555555" stroke-width="1.5" stroke-miterlimit="10" stroke-dasharray="7 5"/>
+    <line x1="432" y1="680" x2="432" y2="168" fill="none" stroke="#1f6fb2" stroke-width="3" stroke-miterlimit="10"/>
+    <polyline points="432,463.149 345.36,413.132 345.36,594.868 432,544.851" fill="none" stroke="#000000" stroke-width="1.5" stroke-miterlimit="10" stroke-dasharray="3 3"/>
+    <circle cx="432" cy="463.149" r="4" fill="#000000"/>
+    <circle cx="432" cy="544.851" r="4" fill="#000000"/>
+    <text transform="matrix(1 0 0 1 179.2 589)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" font-weight="bold" fill="#000000"><tspan x="0" y="0">A</tspan></text>
+    <text transform="matrix(1 0 0 1 179.2 429)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" font-weight="bold" fill="#000000"><tspan x="0" y="0">B</tspan></text>
+    <line x1="112" y1="584" x2="112" y2="424" fill="none" stroke="#999999" stroke-width="1.5" stroke-miterlimit="10" stroke-dasharray="5 4"/>
+    <line x1="106" y1="584" x2="118" y2="584" fill="none" stroke="#999999" stroke-width="1.5" stroke-miterlimit="10"/>
+    <line x1="106" y1="424" x2="118" y2="424" fill="none" stroke="#999999" stroke-width="1.5" stroke-miterlimit="10"/>
+    <text transform="matrix(1 0 0 1 104 509)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000" text-anchor="end"><tspan x="0" y="0">P = 1</tspan></text>
+    <line x1="159.36" y1="184" x2="622" y2="184" fill="none" stroke="#555555" stroke-miterlimit="10"/>
+    <text transform="matrix(1 0 0 1 630 189)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">crest: the bore, radius 2.4585 (Ø 4.917)</tspan></text>
+    <line x1="438" y1="216" x2="622" y2="216" fill="none" stroke="#555555" stroke-miterlimit="10"/>
+    <text transform="matrix(1 0 0 1 630 221)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">the cavity&apos;s wall: the root cylinder, radius R + t = 4.2 (t = 1.2)</tspan></text>
+    <line x1="246" y1="264" x2="622" y2="264" fill="none" stroke="#555555" stroke-miterlimit="10"/>
+    <text transform="matrix(1 0 0 1 630 269)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">groove root, radius R = 3</tspan></text>
+    <line x1="246" y1="344" x2="622" y2="344" fill="none" stroke="#555555" stroke-miterlimit="10"/>
+    <text transform="matrix(1 0 0 1 630 349)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">this PR&apos;s private copy: the teeth filled to R, so its inset is the cylinder alone;</tspan></text>
+    <text transform="matrix(1 0 0 1 630 367)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">it makes the cavity only, and the shell keeps the thread</tspan></text>
+    <line x1="438" y1="463.149" x2="622" y2="463.149" fill="none" stroke="#555555" stroke-miterlimit="10"/>
+    <text transform="matrix(1 0 0 1 630 468.149)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">groove A&apos;s upper flank inset meets R + t 0.755 above A&apos;s root (P/16 + t tan 30°)</tspan></text>
+    <line x1="446" y1="504" x2="622" y2="504" fill="none" stroke="#555555" stroke-miterlimit="10"/>
+    <text transform="matrix(1 0 0 1 630 509)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">overlap 0.51: the roots&apos; insets meet on R + t (from t = 0.875 cos 30° = 0.758)</tspan></text>
+    <line x1="438" y1="544.851" x2="622" y2="544.851" fill="none" stroke="#555555" stroke-miterlimit="10"/>
+    <text transform="matrix(1 0 0 1 630 549.851)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">groove B&apos;s lower flank inset meets it 0.245 above A&apos;s root</tspan></text>
+    <line x1="351.36" y1="584" x2="622" y2="584" fill="none" stroke="#555555" stroke-miterlimit="10"/>
+    <text transform="matrix(1 0 0 1 630 589)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="14" fill="#000000"><tspan x="0" y="0">the tooth&apos;s own inset (dotted) turns inside out: it holds no cavity,</tspan></text>
+    <text transform="matrix(1 0 0 1 630 607)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">yet main offsets and closes it for every tooth</tspan></text>
+    <text transform="matrix(1 0 0 1 630 690)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">main 47d91ba1d8: refused after minutes (“an edge of its offset closes to nothing”);</tspan></text>
+    <text transform="matrix(1 0 0 1 630 708)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">with acid-3&apos;s notch at a corner, the shell runs past five minutes.</tspan></text>
+    <text transform="matrix(1 0 0 1 630 734)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">This PR: thread 2.2 s, thread + notch 2.2 s (cold, release CLI), one closed valid body;</tspan></text>
+    <text transform="matrix(1 0 0 1 630 752)" x="0" y="0" xml:space="preserve" font-family="Helvetica, sans-serif" font-size="12" fill="#000000"><tspan x="0" y="0">the notch takes the same volume off as off the plain bored block, to 1e-9.</tspan></text>
+  </g>
+</svg>
