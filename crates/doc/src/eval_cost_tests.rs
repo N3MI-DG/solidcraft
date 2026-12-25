@@ -67,6 +67,8 @@ pub(crate) struct Counts {
     pub surfaces: usize,
     /// Faces measured one by one for a point near them (`faces_near`).
     pub faces_measured: usize,
+    /// Bodies asked for the exact faces a hole's point lies on (`hole_exact_normal`).
+    pub hole_bodies: usize,
     pub flats: usize,
     pub joined_apart: usize,
     pub kept_checks: usize,
@@ -149,6 +151,7 @@ thread_local! {
             apart_unions: 0,
             surfaces: 0,
             faces_measured: 0,
+            hole_bodies: 0,
             flats: 0,
             joined_apart: 0,
             kept_checks: 0,
@@ -357,6 +360,7 @@ pub(crate) fn add(delta: Counts) {
         apart_unions,
         surfaces,
         faces_measured,
+        hole_bodies,
         flats,
         joined_apart,
         kept_checks,
@@ -413,6 +417,7 @@ pub(crate) fn add(delta: Counts) {
         c.apart_unions += apart_unions;
         c.surfaces += surfaces;
         c.faces_measured += faces_measured;
+        c.hole_bodies += hole_bodies;
         c.flats += flats;
         c.joined_apart += joined_apart;
         c.kept_checks += kept_checks;
@@ -6817,8 +6822,10 @@ fn a_hole_classifies_the_faces_it_reads_not_every_face_of_the_design() {
     let work = counted(|| dir = super::hole_direction_at(&st, Vec3::new(250.5, 0.5, 10.0), &[]));
     let dir = dir.unwrap();
     assert!((dir - Vec3::new(0.0, 0.0, -1.0)).len() < 1e-9, "drills down into the top: {dir:?}");
-    assert!(work.surfaces <= 2, "classified {} face surfaces for one hole", work.surfaces);
-    assert_eq!(work.faces_measured, 1, "the top alone: none of the other 119 faces is measured");
+    // Test change: main measures the top alone, one face. The port asks the kernel for the exact
+    // faces at the point, of the one body whose box holds it, and measures none by itself.
+    assert_eq!((work.hole_bodies, work.surfaces), (1, 1), "one body of the 40 asked, its top alone looked at");
+    assert_eq!(work.faces_measured, 0, "none of the 120 faces is measured one by one");
     // A point on a side wall drills into that wall.
     let side = super::hole_direction_at(&st, Vec3::new(252.0, 0.0, 5.0), &[]).unwrap();
     assert!((side - Vec3::new(-1.0, 0.0, 0.0)).len() < 1e-6, "into the side wall: {side:?}");

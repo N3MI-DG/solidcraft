@@ -19074,6 +19074,8 @@ fn hole_exact_normal(st: &ModelState, p: Vec3, on: f64, scope: &[String]) -> Opt
             {
                 continue;
             }
+            #[cfg(test)]
+            cost_tests::count(|c| c.hole_bodies += 1);
             let Ok(faces) = b.body.faces_within(p, on) else { continue };
             out.extend(faces.into_iter().map(|(f, d)| (d, i, f)));
         }
