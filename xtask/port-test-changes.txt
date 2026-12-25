@@ -278,6 +278,7 @@ crates/kernel/src/issue_1080_tests.rs::open_pocket_chamfer D99+PF5783 the foot o
 crates/kernel/src/issue_32240_tests.rs::a_rim_cut_by_a_ball_blends_past_the_points_the_balls_rim_is_split_at D99+PF5783 a chamfer's foot on a ball was the chord d, not d round the ball
 crates/kernel/src/issue_32240_tests.rs::blended D99+PF5783 a chamfer's foot on a ball was the chord d, not d round the ball
 crates/kernel/src/loft_rails_tests.rs::sections_alike_within_a_millionth_share_their_knots_and_build PF4876 the outcome, not the count of knot lines (an internal of how the joint is held)
+crates/kernel/src/loft_rails_tests.rs::sections_of_an_arc_and_a_line_take_rails D6+PF8785 the rail is held to the tolerance ordered, 1e-4 of the sections' diagonal (0.006 mm); main asked 0.001
 crates/kernel/src/matchsurf_tests.rs::a_match_keeps_the_faces_holes_where_they_were unknown scx takes a cut chain's curves in any direction, so head to tail is checked as the loop runs them
 crates/kernel/src/mesh_memo_tests.rs::cylinder_face_reaches_the_peak_of_a_traced_rim unknown the edge's curve is read from scx, not from a record
 crates/kernel/src/mesh_memo_tests.rs::face_list_keeps_the_exterior_faces_of_a_partitioned_solid unknown scx counts a shell for each region's side (ruling 2026-12-23, row 14)

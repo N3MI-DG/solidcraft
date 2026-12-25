@@ -479,10 +479,10 @@ pub(crate) fn refusal(r: &LoftRefusal, count: usize, reversed: bool) -> KernelEr
         // An angle held all along an end can carry the walls through each other at a narrow corner
         // (scx PF8131), so the advice on it is scx's own.
         LoftRefusal::WallsCross { how: scx_make::loft::Crossed::Walls, .. } => {
-            "two walls of the loft would cross between its sections: turn or move a section, or add a guide rail or a connector. Where an end asks an angle or a strength, a smaller one may keep them apart".into()
+            "the loft walls cross between its sections: turn or move a section, or add a guide rail or a connector. Where an end asks an angle or a strength, a smaller one may keep them apart".into()
         }
         LoftRefusal::WallsCross { .. } => {
-            "two walls of the loft would cross between its sections: turn or move a section, or add a guide rail or a connector".into()
+            "the loft walls cross between its sections: turn or move a section, or add a guide rail or a connector".into()
         }
         r => scx_make::loft::LoftError::Refused(r).to_string(),
     };
@@ -796,6 +796,8 @@ mod tests {
                     let text = std::fs::read_to_string(&path).unwrap();
                     // The code alone, up to a comment, and without the list above.
                     for line in text.lines().filter_map(|l| l.split("//").next()).filter(|l| !l.contains("SILENT")) {
+                        // A function's own first line names what it returns before its `{`.
+                        let line = if line.contains("fn ") { line.replace("-> scx_make::loft::Loft {", "") } else { line.to_owned() };
                         if SILENT.iter().any(|call| line.contains(call)) {
                             calls.push(format!("{}: {}", path.file_name().unwrap().to_string_lossy(), line.trim()));
                         }
@@ -837,7 +839,7 @@ mod tests {
     #[test]
     fn walls_that_cross_for_their_end_angle_say_a_smaller_one_may_help() {
         let refused = lofted(&bowed(4.0), [15.0, 30.0], LoftAngleRule::AlongEnd).unwrap_err().to_string();
-        assert!(refused.contains("two walls of the loft would cross") && refused.contains("a smaller one may keep them apart"), "{refused}");
+        assert!(refused.contains("the loft walls cross") && refused.contains("a smaller one may keep them apart"), "{refused}");
         for (angles, rule) in [([15.0, 30.0], LoftAngleRule::ControlPoints), ([0.0, 0.0], LoftAngleRule::AlongEnd)] {
             let body = lofted(&bowed(4.0), angles, rule).unwrap();
             assert!(body.validity().is_empty(), "{:?}", body.validity());

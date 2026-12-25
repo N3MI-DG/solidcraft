@@ -358,7 +358,11 @@ fn sections_of_an_arc_and_a_line_take_rails() {
     let b = loft_with_rails(&sections, std::slice::from_ref(&r), RailFit::Scale).unwrap();
     let m = measure(&b).unwrap();
     let worst = r.iter().map(|p| off(&b, *p)).fold(0.0, f64::max);
-    assert!(worst < 1e-3, "the rail is {worst} mm off the loft");
+    // Test change: main asks 0.001 mm, tighter than SolidCraft ever ordered. scx promises the
+    // tolerance ordered (its PF8785): 1e-4 of the diagonal of the sections' box (decision 6),
+    // here 40 by 20 (the rectangle, which the half-disc is inside) by 40 high: 60, so 0.006 mm.
+    let ordered = 1e-4 * (40.0f64 * 40.0 + 20.0 * 20.0 + 40.0 * 40.0).sqrt();
+    assert!(worst < ordered, "the rail is {worst} mm off the loft, {ordered} ordered");
     // PROPOSED, for the maintainer to choose. The rectangle prism (40 x 800) was no derived cap:
     // each station is the plain section scaled about its middle until the guided point (the top
     // segment's middle) reaches the rail, which bulges 5 mm past the rectangle's top edge, so
