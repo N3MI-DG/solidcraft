@@ -65,3 +65,15 @@ fn a_body_without_its_history_saved_on_an_earlier_scx_opens_with_its_shape() {
         assert_eq!(s.doc.features.len(), 1, "{file}: only the body as it was kept");
     }
 }
+
+/// A ball of radius 12 bored through its middle by radius 2, saved by round 41, which counted the ball's two
+/// poles as edges: 4/3·π·(12² − 2²)^(3/2), read and held against the rebuild with nothing said.
+#[test]
+fn a_ball_saved_while_its_poles_were_edges_is_read() {
+    let want = 4.0 / 3.0 * PI * 140.0 * 140.0_f64.sqrt();
+    let saved = saved_volumes("ball-bored-scx-record-27.sc");
+    assert!(saved.len() == 1 && (saved[0] - want).abs() < 1e-6, "{saved:?} for {want}");
+    let (mut s, said) = opened("ball-bored-scx-record-27.sc");
+    assert_eq!(said, "");
+    assert!(!s.is_dirty() && (volume(&mut s) - want).abs() < 1e-6);
+}

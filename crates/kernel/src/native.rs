@@ -177,7 +177,7 @@ fn encode_held(body: &Body, (kernel, stored): &(&'static str, solidcraft_kernel_
 /// the design replays) when this build has no such kernel, another version of it wrote the body,
 /// or the kernel or its metadata refuses it. `by_any`: a saved design's body is asked for, which
 /// another version of the scx kernel may have written ([`decode_saved_body`]).
-fn decode_held(bytes: &[u8], by_any: bool) -> Result<Body> {
+fn decode_held(bytes: &[u8], by_any: bool) -> Result<SavedBody> {
     if bytes.len() > MAX_BYTES {
         return Err(invalid("version or size"));
     }
@@ -193,7 +193,7 @@ fn decode_held(bytes: &[u8], by_any: bool) -> Result<Body> {
     let (kernel, version) = (text("kernel")?, text("version")?);
     let size =
         header.get("size").and_then(serde_json::Value::as_f64).filter(|s| s.is_finite() && *s >= 0.0).ok_or_else(|| invalid("runtime values"))?;
-    let saved: wire::Metadata =
+    let mut saved: wire::Metadata =
         serde_json::from_value(header.get("metadata").cloned().ok_or_else(|| invalid("held body metadata"))?).map_err(invalid)?;
     let stored = solidcraft_kernel_api::StoredBody { version: version.to_owned(), bytes: input.to_vec() };
     let mut body = if by_any && kernel == crate::scx::NAME {
@@ -201,12 +201,54 @@ fn decode_held(bytes: &[u8], by_any: bool) -> Result<Body> {
     } else {
         restore(kernel, &stored)?
     };
+    let whole = !by_any || leave_out_poles(&mut saved, &body, version);
     check_held_metadata(&saved, body.face_count(), body.edge_count())?;
     if size > 0.0 {
         body.size = size;
     }
     metadata::apply(&mut body, saved)?;
-    Ok(body)
+    Ok(SavedBody { body, same_faces: true, whole })
+}
+
+/// The last record format of scx's that builds which counted poles as edges wrote (round 41).
+const POLES_WERE_EDGES: u32 = 27;
+
+/// The number of scx's record format in what a body's header says stored it
+/// (`scx <version> scx-record <format> epoch <digest>`).
+fn record_format(version: &str) -> Option<u32> {
+    version.split_once(" scx-record ")?.1.split(' ').next()?.parse().ok()
+}
+
+/// Builds on scx up to round 41 counted an edge collapsed to a point (a ball's pole, a cone's apex) as
+/// an edge of the body, in its place among the others by id; since then it is none (behaviour decision
+/// 57). Brings the history such a build (`version`) saved with `body` to today's count: the entries of
+/// the body's own poles are left out, and every other entry stays with its own edge. Where the
+/// history names edges of the bodies it was built from, whose poles are not known here, all of it is
+/// left out rather than taken by a number that may be another edge's. Returns whether it was kept.
+fn leave_out_poles(saved: &mut wire::Metadata, body: &Body, version: &str) -> bool {
+    if record_format(version).is_none_or(|format| format > POLES_WERE_EDGES) {
+        return true;
+    }
+    let Some(history) = &mut saved.history else { return true };
+    let of_edge = |o: &wire::FaceOrigin| matches!(o, wire::FaceOrigin::Edge { .. });
+    let names_edges = history.faces.iter().any(|f| f.origins.iter().any(of_edge))
+        || history.edges.iter().flat_map(|e| &e.origins).any(|o| match o {
+            wire::EdgeOrigin::Edge { .. } => true,
+            wire::EdgeOrigin::Meeting { sides } => sides.iter().flatten().any(of_edge),
+        });
+    let Ok(brep) = body.scx() else { return true };
+    let kept: Vec<bool> = brep.edges().map(|e| !matches!(e.shape(), scx_brep::EdgeShape::Collapsed)).collect();
+    // Another length is damage, which `check_held_metadata` refuses.
+    if history.edges.len() != kept.len() {
+        return true;
+    }
+    if names_edges {
+        saved.history = None;
+        return false;
+    }
+    let mut kept = kept.into_iter();
+    history.edges.retain(|_| kept.next().unwrap_or(true));
+    true
 }
 
 /// The body `kernel` stored as `stored`, held by that kernel again: `Err` when this build has
@@ -344,7 +386,7 @@ pub fn decode_saved_body(bytes: &[u8]) -> Result<SavedBody> {
 fn decode(bytes: &[u8], by_any: bool) -> Result<SavedBody> {
     let _span = solidcraft_profile::span("kernel", "decode_native_body");
     if bytes.starts_with(HELD_MAGIC) {
-        return guard("decode native B-rep", || decode_held(bytes, by_any)).map(|body| SavedBody { body, same_faces: true, whole: true });
+        return guard("decode native B-rep", || decode_held(bytes, by_any));
     }
     if bytes.starts_with(SAVED_BEFORE_SCX) {
         if bytes.len() > MAX_BYTES {
@@ -443,6 +485,47 @@ mod tests {
         assert!(read.same_faces && read.whole);
         equal(&body, &read.body);
         assert!(decode_saved_body(&stored_by("another kernel 1")).is_err());
+    }
+
+    /// A ball, as a build that counted poles as edges saved it: its history has an entry more for each
+    /// pole. Read as a saved design's, each edge keeps its own entry. A history that names edges of
+    /// the bodies it was built from is left out, and another count is damage still.
+    #[test]
+    fn a_history_saved_while_poles_were_edges_keeps_each_edges_own_entry() {
+        let (old, new) = ("scx 0.69.0 scx-record 27 epoch a", "scx 0.70.0 scx-record 31 epoch a");
+        let body = crate::sphere(Vec3::ZERO, 12.).unwrap();
+        let entry = |n: u32| wire::EdgeHistory {
+            faces: vec![0],
+            origins: vec![wire::EdgeOrigin::Meeting { sides: [vec![wire::FaceOrigin::Profile { segment: n }], vec![]] }],
+        };
+        let face = wire::FaceHistory { origins: vec![wire::FaceOrigin::Profile { segment: 0 }], change: wire::Change::Generated };
+        let collapsed: Vec<bool> = body.scx().unwrap().edges().map(|e| matches!(e.shape(), scx_brep::EdgeShape::Collapsed)).collect();
+        assert_eq!((collapsed.iter().filter(|c| **c).count(), collapsed.len() - body.edge_count()), (2, 2), "the ball's two poles");
+        let edges: Vec<wire::EdgeHistory> = (0_u32..).zip(&collapsed).map(|(n, _)| entry(n)).collect();
+        let saved = wire::Metadata {
+            version: wire::VERSION,
+            color: None,
+            paint: None,
+            boundaries: None,
+            face_sources: None,
+            history: Some(wire::History { operands: 0, faces: vec![face; body.face_count()], edges }),
+            preserve_boundaries: false,
+        };
+        let fits = |m: &wire::Metadata| check_held_metadata(m, body.face_count(), body.edge_count()).is_ok();
+        assert!(!fits(&saved));
+        let mut read = saved.clone();
+        assert!(leave_out_poles(&mut read, &body, old) && fits(&read));
+        let want: Vec<wire::EdgeHistory> = (0_u32..).zip(&collapsed).filter(|(_, c)| !**c).map(|(n, _)| entry(n)).collect();
+        assert_eq!(read.history.unwrap().edges, want);
+        // A build since then never counted them: a count that is off is damage.
+        let mut read = saved.clone();
+        assert!(leave_out_poles(&mut read, &body, new) && !fits(&read));
+        let mut read = saved.clone();
+        read.history.as_mut().unwrap().edges.push(entry(9));
+        assert!(leave_out_poles(&mut read, &body, old) && !fits(&read));
+        let mut read = saved;
+        read.history.as_mut().unwrap().edges[0].origins = vec![wire::EdgeOrigin::Edge { operand: 0, edge: 3 }];
+        assert!(!leave_out_poles(&mut read, &body, old) && read.history.is_none());
     }
 
     #[test]
