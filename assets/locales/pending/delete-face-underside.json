@@ -1,0 +1,34 @@
+{
+  "en": {
+    "diagnostic.delete_face_grew_underside": "Delete Face: also removed {count} faces (the undersides of what hangs over the edge)",
+    "diagnostic.delete_face_grew_underside_one": "Delete Face: also removed 1 face (the underside of what hangs over the edge)"
+  },
+  "de": {
+    "diagnostic.delete_face_grew_underside": "Fläche löschen: {count} weitere Flächen entfernt (die Unterseiten dessen, was über die Kante ragt)",
+    "diagnostic.delete_face_grew_underside_one": "Fläche löschen: 1 weitere Fläche entfernt (die Unterseite dessen, was über die Kante ragt)"
+  },
+  "ar": {
+    "diagnostic.delete_face_grew_underside": "حذف وجه: أُزيلت أيضًا {count} وجوه (الأوجه السفلية لما يبرز عن الحافة)",
+    "diagnostic.delete_face_grew_underside_one": "حذف وجه: أُزيل أيضًا وجه واحد (الوجه السفلي لما يبرز عن الحافة)"
+  },
+  "he": {
+    "diagnostic.delete_face_grew_underside": "מחיקת פאה: הוסרו גם {count} פאות (הצדדים התחתונים של מה שבולט מעבר לקצה)",
+    "diagnostic.delete_face_grew_underside_one": "מחיקת פאה: הוסרה גם פאה אחת (הצד התחתון של מה שבולט מעבר לקצה)"
+  },
+  "ja": {
+    "diagnostic.delete_face_grew_underside": "面を削除: さらに {count} 個の面を削除しました (縁から張り出した部分の下面)",
+    "diagnostic.delete_face_grew_underside_one": "面を削除: さらに 1 個の面を削除しました (縁から張り出した部分の下面)"
+  },
+  "ko": {
+    "diagnostic.delete_face_grew_underside": "면 삭제: 면 {count}개를 추가로 삭제함 (가장자리 밖으로 튀어나온 부분의 아랫면)",
+    "diagnostic.delete_face_grew_underside_one": "면 삭제: 면 1개를 추가로 삭제함 (가장자리 밖으로 튀어나온 부분의 아랫면)"
+  },
+  "vi": {
+    "diagnostic.delete_face_grew_underside": "Xóa mặt: đã xóa thêm {count} mặt (mặt dưới của phần nhô ra khỏi cạnh)",
+    "diagnostic.delete_face_grew_underside_one": "Xóa mặt: đã xóa thêm 1 mặt (mặt dưới của phần nhô ra khỏi cạnh)"
+  },
+  "zh": {
+    "diagnostic.delete_face_grew_underside": "删除面：另外删除了 {count} 个面（悬出边缘部分的底面）",
+    "diagnostic.delete_face_grew_underside_one": "删除面：另外删除了 1 个面（悬出边缘部分的底面）"
+  }
+}

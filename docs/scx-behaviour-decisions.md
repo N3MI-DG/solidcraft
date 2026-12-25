@@ -1436,3 +1436,10 @@ Each entry says:
 - **A kind added later:** a kernel that warns of something this version has no words for is said as that, with the kernel's name for it. It is never dropped.
 - **Shapes:** none changes.
 - **Tests:** kernel `scx::warned::tests` and `a_part_whose_context_names_no_unit_says_what_it_is_read_in`.
+
+### 176. Delete Face names the underside of what hangs over the edge, and takes it when it may (scx PF9090)
+- **The case:** a boss or post stands on a face and hangs over that face's edge. Its top and sides are selected, its underside is not.
+- **Before:** refused with "the neighbouring faces do not close the gap", without a word about which face was missing. With the underside selected too it was refused as well.
+- **Now:** with the underside selected the post comes off. Without it, the refusal names each underside by its direction and place and asks for it. Where the feature may delete more than the pick (every new one), it takes the undersides itself and says how many faces went. With several such posts it asks once for each.
+- **Existing designs:** a Delete Face saved without `grow` still refuses, with the new words.
+- **Tests:** kernel `a_post_over_the_edge_names_its_underside_and_the_grown_entry_takes_it`, `several_posts_over_the_edge_get_their_undersides_one_by_one`.

@@ -37,12 +37,20 @@ pub fn knowing_earlier_bodies<R>(before: Vec<Option<(usize, Body)>>, run: impl F
 /// round off, and it goes back on along the edges it ran along that are still there: its corner is
 /// made anew. The result's history is over `[body]`.
 pub fn delete_faces(body: &Body, faces: &[usize]) -> Result<Body> {
+    healed_or_undersides(body, faces).map_err(|(e, _)| e)
+}
+
+/// [`delete_faces`], its refusal with the undersides the selection leaves out ([`Refusal`]).
+fn healed_or_undersides(body: &Body, faces: &[usize]) -> std::result::Result<Body, (KernelError, Vec<usize>)> {
     let _span = solidcraft_profile::span("kernel", "delete_faces");
-    heal_selection(body, faces).map_err(|e| match &e {
-        KernelError::Invalid(m) if m.contains(OPEN_GAP) => {
-            open_gap_with_faces_to_add(body, faces).or_else(|| curved_refusal(body, faces, m)).unwrap_or(e)
-        }
-        _ => e,
+    heal_selection(body, faces).map_err(|Refusal { error, undersides }| {
+        let error = match &error {
+            KernelError::Invalid(m) if m.contains(OPEN_GAP) => {
+                open_gap_with_faces_to_add(body, faces).or_else(|| curved_refusal(body, faces, m)).unwrap_or(error)
+            }
+            _ => error,
+        };
+        (error, undersides)
     })
 }
 
@@ -148,6 +156,9 @@ pub enum Growth {
     /// The rest of a boss or pocket that what is left of it cannot close round: a box boss
     /// short of a side or its top.
     Lump,
+    /// The underside of a boss or post that hangs over the edge of the face it stands on, its top
+    /// and sides picked (scx PF9090).
+    Underside,
 }
 
 /// A Delete Face that may delete more than the pick: the healed body (history over `[body]`) and
@@ -164,13 +175,17 @@ pub struct Grown {
 /// selection heals. The plain pick always runs first and its result is the answer, so no
 /// selection that heals on its own changes; if no rule heals, the plain refusal stands.
 pub fn delete_faces_grown(body: &Body, faces: &[usize]) -> Result<Grown> {
-    let refused = match delete_faces(body, faces) {
+    let (refused, undersides) = match healed_or_undersides(body, faces) {
         Ok(body) => return Ok(Grown { body, added: Vec::new(), growth: None }),
-        Err(e) => e,
+        Err(refused) => refused,
     };
     let del: BTreeSet<usize> = faces.iter().copied().collect();
     if body.is_mesh() || del.iter().any(|f| *f >= body.face_count()) {
         return Err(refused);
+    }
+    // The undersides scx names go first: it has seen that the pick lacks them.
+    if let Some((body, added)) = with_undersides(body, &del, undersides) {
+        return Ok(Grown { body, added, growth: Some(Growth::Underside) });
     }
     // Each rule gives the larger selections to try, in order; the first that heals wins.
     let enclosed = || vec![enclosed_faces(body, &del)];
@@ -193,6 +208,26 @@ pub fn delete_faces_grown(body: &Body, faces: &[usize]) -> Result<Grown> {
         }
     }
     Err(refused)
+}
+
+/// The heal of `del` with the `undersides` its refusal names, and the faces added. scx names those
+/// round the first gap that fails only, so where several posts lack theirs it is asked again after
+/// each, once a post. `None` where the heal is refused for anything else.
+fn with_undersides(body: &Body, del: &BTreeSet<usize>, mut undersides: Vec<usize>) -> Option<(Body, Vec<usize>)> {
+    let (mut with, mut added) = (del.clone(), Vec::new());
+    loop {
+        undersides.retain(|&f| with.insert(f));
+        // Nothing new to add: the refusal is another. Each turn adds a face, so there is an end.
+        if undersides.is_empty() {
+            return None;
+        }
+        added.append(&mut undersides);
+        let selection: Vec<usize> = with.iter().copied().collect();
+        match heal_selection(body, &selection) {
+            Ok(healed) => return Some((healed, added)),
+            Err(refusal) => undersides = refusal.undersides,
+        }
+    }
 }
 
 /// The faces [`Growth::Emptied`] adds, round by round (main: at most 3 rounds, each adding the
@@ -371,25 +406,47 @@ fn loses_its_boundary(body: &Body, stranded: &[usize]) -> KernelError {
     }
 }
 
-fn heal_selection(body: &Body, faces: &[usize]) -> Result<Body> {
+/// Why a selection does not heal, and the faces scx names as the undersides it leaves out
+/// ([`DeleteRefusal::LeavesUnderside`]; none for any other refusal).
+struct Refusal {
+    error: KernelError,
+    undersides: Vec<usize>,
+}
+
+impl From<KernelError> for Refusal {
+    fn from(error: KernelError) -> Self {
+        Self { error, undersides: Vec::new() }
+    }
+}
+
+fn heal_selection(body: &Body, faces: &[usize]) -> std::result::Result<Body, Refusal> {
     body.require_brep("Delete Face")?;
     let n = body.face_count();
     if faces.is_empty() {
-        return Err(fail("no faces given"));
+        return Err(Refusal::from(fail("no faces given")));
     }
     let del: BTreeSet<usize> = faces.iter().copied().collect();
     if let Some(bad) = del.iter().find(|f| **f >= n) {
-        return Err(fail(format!("there is no face {bad} (the body has {n})")));
+        return Err(Refusal::from(fail(format!("there is no face {bad} (the body has {n})"))));
     }
     if del.len() >= n {
-        return Err(fail("that would delete every face of the body: to remove the body, select the body itself (not its faces) and delete it"));
+        return Err(Refusal::from(fail(
+            "that would delete every face of the body: to remove the body, select the body itself (not its faces) and delete it",
+        )));
     }
     let ids: Vec<FaceId> = del.iter().map(|&f| body.face_id(f)).collect::<Result<_>>()?;
     let done = with_cx(|cx| {
         scx_blend::delete_faces_past_later_round(body.scx()?, &ids, cx).map_err(|e| {
             // A stop is a stop; any refusal of a selection that strands a face is that face's.
             let stranded = if matches!(e, LocalError::Stopped) { Vec::new() } else { left_with_no_edges(body, &del) };
-            if stranded.is_empty() { refused(body, e) } else { loses_its_boundary(body, &stranded) }
+            let undersides = match &e {
+                LocalError::Refused(LocalRefusal::Delete(DeleteRefusal::LeavesUnderside { faces })) if stranded.is_empty() => {
+                    faces.iter().filter_map(|f| body.face_index(*f)).collect()
+                }
+                _ => Vec::new(),
+            };
+            let error = if stranded.is_empty() { refused(body, e) } else { loses_its_boundary(body, &stranded) };
+            Refusal { error, undersides }
         })
     })?;
     crate::scx::warned::say_all("Delete Face", Some(body), &done.report.warnings);
@@ -415,6 +472,9 @@ fn refused(body: &Body, e: LocalError) -> KernelError {
             let named = body.face_index(face).map(|i| format!(" (face {})", solidcraft_values::numbering::shown(i))).unwrap_or_default();
             fail(format!("healing this selection would run its neighbouring faces through the rest of the part{named}"))
         }
+        LocalError::Refused(LocalRefusal::Delete(DeleteRefusal::LeavesUnderside { faces })) => {
+            leaves_underside(body, &faces.iter().filter_map(|f| body.face_index(*f)).collect::<Vec<_>>())
+        }
         // [`curved_refusal`] names the round that carries the chain on.
         LocalError::Refused(LocalRefusal::Delete(DeleteRefusal::IncompleteChain { .. })) => {
             fail(format!("{OPEN_GAP}: the selected rounds run on into a round that is not selected"))
@@ -424,6 +484,25 @@ fn refused(body: &Body, e: LocalError) -> KernelError {
         LocalError::Stopped => KernelError::Failed("Delete Face: cancelled".into()),
         LocalError::Unsupported(why) => KernelError::Failed(format!("Delete Face: not supported yet: {why:?}")),
         e => KernelError::Failed(format!("Delete Face: {e}")),
+    }
+}
+
+/// The refusal of a selection that hangs over the edge of the face it stands on and lacks its
+/// `undersides`: names each in words, its place the first of them.
+fn leaves_underside(body: &Body, undersides: &[usize]) -> KernelError {
+    let (faces, places): (Vec<String>, Vec<_>) =
+        undersides.iter().map(|&f| face_in_words(body, f, crate::surface_untrim::face_point(body, f).ok())).unzip();
+    let (named, it) = match faces.as_slice() {
+        [] => return fail("the selected faces hang over the edge of the face they stand on, and their underside is not selected. Select it too"),
+        [one] => (one.clone(), "it"),
+        [rest @ .., last] => (format!("{} and {last}", rest.join(", ")), "them"),
+    };
+    let refusal = fail(format!(
+        "the selected faces hang over the edge of the face they stand on, and their underside is not selected: {named}. Select {it} too"
+    ));
+    match places.into_iter().flatten().next() {
+        Some(at) => refusal.at(at),
+        None => refusal,
     }
 }
 
@@ -2367,6 +2446,57 @@ mod tests {
         let grown = delete_faces_grown(&body, &picked).unwrap();
         assert_eq!((grown.added, grown.growth), (other_side, Some(Growth::Stranded)));
         assert!((volume(&grown.body) - 3_200_000.0).abs() < 1e-6 * 3_200_000.0, "{}", volume(&grown.body));
+        assert_eq!(grown.body.face_count(), 6);
+    }
+
+    /// A plate 40 x 40 x 10, its top at z 10, and posts of `side` mm square and 5 high on its top
+    /// that hang 2 over its side x = 40, one round each y of `ys`.
+    fn posts_over_the_edge(side: f64, ys: &[f64]) -> crate::Body {
+        let plate = box_solid(Vec3::ZERO, Vec3::new(40.0, 40.0, 10.0)).unwrap();
+        ys.iter().fold(plate, |body, y| {
+            let low = Vec3::new(42.0 - side, y - side / 2.0, 10.0);
+            boolean(&body, &box_solid(low, low + Vec3::new(side, side, 5.0)).unwrap(), BoolOp::Union).unwrap().unwrap()
+        })
+    }
+
+    /// A post on a plate that hangs over its edge, its top and four sides picked: the refusal names
+    /// the underside it lacks, with its place, and the grown entry takes it: the plate is whole again,
+    /// 40 * 40 * 10 mm3 and six faces.
+    #[test]
+    fn a_post_over_the_edge_names_its_underside_and_the_grown_entry_takes_it() {
+        use super::{Growth, delete_faces_grown};
+
+        let body = posts_over_the_edge(6.0, &[20.0]);
+        let at = [[39.0, 20.0, 15.0], [36.0, 20.0, 12.0], [42.0, 20.0, 12.0], [39.0, 17.0, 12.0], [39.0, 23.0, 12.0]];
+        let picked = picked_faces(&body, &at.map(|[x, y, z]| Vec3::new(x, y, z)));
+        let under = picked_faces(&body, &[Vec3::new(41.0, 20.0, 10.0)]);
+        let why = delete_faces(&body, &picked).unwrap_err().to_string();
+        assert!(why.contains("their underside is not selected: the flat face facing -Z (down) at (41, 20, 10). Select it too"), "{why}");
+        let grown = delete_faces_grown(&body, &picked).unwrap();
+        assert_eq!((grown.added, grown.growth), (under, Some(Growth::Underside)));
+        assert!((volume(&grown.body) - 16000.0).abs() < 1e-6, "{}", volume(&grown.body));
+        assert_eq!(grown.body.face_count(), 6);
+    }
+
+    /// Three such posts picked together, each without its underside: scx names one post's at a time, and
+    /// the grown entry asks again after each, until the plate is whole.
+    #[test]
+    fn several_posts_over_the_edge_get_their_undersides_one_by_one() {
+        use super::{Growth, delete_faces_grown};
+
+        let ys = [8.0, 20.0, 32.0];
+        let body = posts_over_the_edge(6.0, &ys);
+        let sides = |y: f64| {
+            [[39.0, y, 15.0], [36.0, y, 12.0], [42.0, y, 12.0], [39.0, y - 3.0, 12.0], [39.0, y + 3.0, 12.0]].map(|[x, y, z]| Vec3::new(x, y, z))
+        };
+        let picked = picked_faces(&body, &ys.iter().flat_map(|&y| sides(y)).collect::<Vec<_>>());
+        let mut under = picked_faces(&body, &ys.map(|y| Vec3::new(41.0, y, 10.0)));
+        let grown = delete_faces_grown(&body, &picked).unwrap();
+        let mut added = grown.added;
+        added.sort_unstable();
+        under.sort_unstable();
+        assert_eq!((added, grown.growth), (under, Some(Growth::Underside)));
+        assert!((volume(&grown.body) - 16000.0).abs() < 1e-6, "{}", volume(&grown.body));
         assert_eq!(grown.body.face_count(), 6);
     }
 
