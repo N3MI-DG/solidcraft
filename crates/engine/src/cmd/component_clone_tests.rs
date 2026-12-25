@@ -2937,25 +2937,21 @@ fn a_copy_of_an_assembly_follows_the_parameters_its_parts_were_moved_by() {
 /// it, is copied as it is, inside its design and into another: the same record apart from its
 /// place, still marked as needing repair. Through STEP it came back as another shape and the
 /// copy was refused.
+///
+/// Test change: main's part is a block whose edge ends 4e-4 mm off its vertex, which solidcore's
+/// own modeller refuses to work on; that is what its mark says. scx reads the vertex at that
+/// accuracy, says so, and works on the block
+/// ([`an_import_with_an_edge_end_off_its_vertex_can_be_modelled_on`]), so the part here is one
+/// scx's check does fail.
 #[test]
 fn a_copied_import_that_needs_repair_is_the_same_body() {
     let dir = std::env::temp_dir().join(format!("solidcraft-paste-needs-repair-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("block.step");
-    // The block's edge ends 4e-4 mm off its vertex: the reader keeps it, SMLib's check fails it.
-    let step = include_str!("../../../../tests/step-regressions/block_edge_off_its_face.step")
-        .replace("LENGTH_MEASURE(1.E-6)", "LENGTH_MEASURE(1.E-5)")
-        .replace(
-            "#200=CARTESIAN_POINT('',(0.00000000000000000E0,0.00000000000000000E0,0.00000000000000000E0));",
-            "#200=CARTESIAN_POINT('',(4.00000000000000019E-4,0.00000000000000000E0,0.00000000000000000E0));",
-        )
-        .replace("2.00000000000000004E-3", "0.00000000000000000E0")
-        .replace("#320=EDGE_CURVE('',#220,#228,#300,.T.);", "#320=EDGE_CURVE('',#220,#221,#300,.T.);")
-        .replace("#403=ORIENTED_EDGE('',#332,.F.);", "")
-        .replace(",#403,", ",")
-        .replace("#403=ORIENTED_EDGE('',*,*,#332,.F.);", "")
-        .replace("#441=ORIENTED_EDGE('',*,*,#332,.T.);", "")
-        .replace(",#441,", ",");
+    // A block with a pocket whose mouth lies beside the block's top face, not in it: the reader
+    // keeps it as written, and scx's check fails the face, whose inner loop is outside its outer
+    // one (LoopNotNested). SolidCraft 0.68 marks it for the same reason.
+    let step = block_with_its_pocket_beside_it();
     std::fs::write(&file, step).unwrap();
     let mut s = Session::default();
     run(&mut s, "file.insert_step", json!({"path": file.to_string_lossy()}));
@@ -2998,5 +2994,82 @@ fn a_copied_import_that_needs_repair_is_the_same_body() {
     let pasted = target.model.state().bodies[0].clone();
     let component = target.doc.model_body_component(&pasted);
     check(&mut target, component);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// STEP text of a 20 × 20 × 10 block with a 7 × 6 × 7 pocket in its top, the pocket moved 25 mm
+/// along X, off the block: the top face's inner loop is then outside its outer one.
+fn block_with_its_pocket_beside_it() -> String {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"corner": [0, 0, 0], "length": 20, "width": 20, "height": 10, "body_name": "Block"}));
+    run(&mut s, "solid.box", json!({"corner": [5, 6, 3], "length": 7, "width": 6, "height": 7, "operation": "cut", "targets": ["Block"]}));
+    let text = solidcraft_kernel::step_export(&[&s.model.state().body("Block").unwrap().body], "SolidCraft").unwrap();
+    let mut moved = 0;
+    let out: Vec<String> = text
+        .split_inclusive('\n')
+        .map(|line| {
+            for (x, to) in [("(5.,", "(30.,"), ("(12.,", "(37.,")] {
+                if line.contains("=CARTESIAN_POINT(") && line.contains(x) {
+                    moved += 1;
+                    return line.replacen(x, to, 1);
+                }
+            }
+            line.to_string()
+        })
+        .collect();
+    assert_eq!(moved, 8, "the pocket's eight corners: {text}");
+    out.concat()
+}
+
+/// STEP text of the 20 × 30 × 10 block `Bloco` whose edge along X starts at a vertex 4e-4 mm from
+/// its end at the origin, in a file that states 1e-5 mm.
+fn block_with_an_edge_end_off_its_vertex() -> String {
+    include_str!("../../../../tests/step-regressions/block_edge_off_its_face.step")
+        .replace("LENGTH_MEASURE(1.E-6)", "LENGTH_MEASURE(1.E-5)")
+        .replace(
+            "#200=CARTESIAN_POINT('',(0.00000000000000000E0,0.00000000000000000E0,0.00000000000000000E0));",
+            "#200=CARTESIAN_POINT('',(4.00000000000000019E-4,0.00000000000000000E0,0.00000000000000000E0));",
+        )
+        .replace("2.00000000000000004E-3", "0.00000000000000000E0")
+        .replace("#320=EDGE_CURVE('',#220,#228,#300,.T.);", "#320=EDGE_CURVE('',#220,#221,#300,.T.);")
+        .replace("#403=ORIENTED_EDGE('',#332,.F.);", "")
+        .replace(",#403,", ",")
+        .replace("#403=ORIENTED_EDGE('',*,*,#332,.F.);", "")
+        .replace("#441=ORIENTED_EDGE('',*,*,#332,.T.);", "")
+        .replace(",#441,", ",")
+}
+
+/// An imported solid whose edge ends 4e-4 mm off its vertex, forty times what the file states, comes
+/// in closed with a warning that says how far, listed with what the import put right and not as
+/// needing repair, and can be worked on at that very corner: a 3 mm cube 1 mm out over it takes away
+/// 2 × 2 × 2 or adds 27 - 8 to the block's 20 × 30 × 10, within the design's tolerance times the area.
+#[test]
+fn an_import_with_an_edge_end_off_its_vertex_can_be_modelled_on() {
+    let dir = std::env::temp_dir().join(format!("solidcraft-edge-end-off-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("block.step");
+    std::fs::write(&file, block_with_an_edge_end_off_its_vertex()).unwrap();
+    let block = 20.0 * 30.0 * 10.0;
+    for (operation, want) in [("cut", block - 8.0), ("join", block + 19.0)] {
+        let mut s = Session::default();
+        let reply = run(&mut s, "file.insert_step", json!({"path": file.to_string_lossy()}));
+        s.settle_import_checks();
+        let warnings = reply["warnings"].to_string();
+        assert!(warnings.contains("vertices lie off their edges' ends, by up to 4.000e-4 mm") && !warnings.contains("needs repair"), "{reply}");
+        let inspected = run(&mut s, "document.inspect", json!({"bodies": "names"}));
+        let kinds: Vec<&str> = inspected["defects"].as_array().unwrap().iter().filter_map(|d| d["kind"].as_str()).collect();
+        assert_eq!(kinds, ["repaired"], "{inspected}");
+        let near = |s: &Session, want: f64| {
+            let state = s.model.state();
+            let body = state.body("Bloco").unwrap();
+            let m = solidcraft_kernel::measure(&body.body).unwrap();
+            assert!(body.is_closed() && (m.volume - want).abs() <= solidcraft_geom::LINEAR_TOL * m.area, "{operation}: {} for {want}", m.volume);
+        };
+        near(&s, block);
+        run(&mut s, "solid.box", json!({"corner": [-1, -1, -1], "length": 3, "width": 3, "height": 3, "operation": operation, "targets": ["Bloco"]}));
+        near(&s, want);
+        let made = s.model.state().body("Bloco").unwrap().body.clone();
+        assert_eq!(solidcraft_kernel::failing_check(&made).unwrap(), solidcraft_kernel::Checked::Passed, "{operation}");
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }

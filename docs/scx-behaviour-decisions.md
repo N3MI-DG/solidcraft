@@ -1315,3 +1315,11 @@ Each entry says:
 - **Decided:** the port coordinator, 2026-12-24, on the rule that a result that ends short must not pass in silence.
 - **Tests:** engine `ended_short` (seven tests); kernel `a_draft_that_uses_up_the_top_says_so`.
 - **Status:** needs scx 7d450bb58b.
+
+### 153. An imported edge that ends off its vertex is no reason to ask for a repair
+- **In main:** a solid with an edge that ends 0.0004 mm from its vertex, in a file that states 0.00001, is marked "needs repair". That mark says that solidcore's own modeller would refuse the part.
+- **Now:** scx reads the vertex at the accuracy it really has, and the import says how far off it was, with what else it put right. There is no "needs repair" mark, because the part can be worked on as it is: a cut and a union right at that corner come out at their exact volumes.
+- **What is still marked or refused:** a part that scx's check at import fails is marked, for instance one with a pocket beside its face instead of in it. An edge too far off its face for the size of the body is refused.
+- **Decided:** scx, 2026-12-25 (its reading is final), asked by the port coordinator.
+- **Tests:** engine `an_import_with_an_edge_end_off_its_vertex_can_be_modelled_on`; main's `a_copied_import_that_needs_repair_is_the_same_body`, with a part that scx's check fails.
+- **Status:** in the port.
