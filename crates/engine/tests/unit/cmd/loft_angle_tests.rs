@@ -375,3 +375,23 @@ fn an_end_that_is_no_line_or_arc_says_how_far_off_its_angle_is() {
         assert_eq!(result(&old, body), (None, Vec::new()), "{body}");
     }
 }
+
+/// A design's script makes its lofts by the rule each was made with: replayed, an angled loft saved
+/// before the mark keeps its shape, and one made now holds its angle.
+#[test]
+fn a_script_of_the_design_makes_each_loft_by_its_own_rule() {
+    let now = lofts();
+    let old = saved_before(&now);
+    for (source, along) in [(old, false), (now, true)] {
+        let mut from = reopened(&source);
+        let script = run(&mut from, "timeline.export_script", json!({}));
+        let mut to = crate::session();
+        to.run_script(&script["script"]).unwrap();
+        for body in ["Solid", "Sheet"] {
+            assert_eq!(marked(&to, &format!("{body} loft")), along, "{body}");
+            let shape = off_of(&from, body, ASKED);
+            assert_eq!(most(&shape) < close(), along, "{body}: {shape:?}");
+            same(&off_of(&to, body, ASKED), &shape, body);
+        }
+    }
+}
