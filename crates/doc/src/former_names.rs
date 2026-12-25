@@ -28,6 +28,8 @@
 //! - A name that tells a face by its place alone (`F2:face:4`), in a design last saved on
 //!   solidcore, is decided by the point saved with it ([`under_point`], decision 156): solidcore
 //!   made some features' faces in another order, and a coil's walls in more pieces ([`Places`]).
+//!   So is a numbered piece of a round that is whole here ([`piece_of_a_blend`]), where the feature
+//!   only asks where the face lies ([`crate::FeatureKind::asks_where_a_face_lies`]).
 //!
 //! Only fields that hold references are read ([`visit`]), so a label spelled like a name stays. A
 //! drawing's are rewritten where they stand ([`Drawing::each_reference`]), so nothing a newer build
@@ -131,6 +133,12 @@ fn placed_by(name: &str) -> BTreeSet<u64> {
 /// Whether `name` is a face's, not an edge's.
 fn told_face(name: &str) -> bool {
     EdgeName::parse(name).is_ok_and(|e| e.tie.is_none() && e.faces.len() == 1)
+}
+
+/// Whether `name` is a numbered piece of a round's or a chamfer's face. solidcore may have made one
+/// face along an arc in two, both named after the first edge of the chain.
+fn piece_of_a_blend(name: &str) -> bool {
+    numbered(name) && FaceName::parse(name).is_ok_and(|f| matches!(f.base, Base::Blend { .. }))
 }
 
 /// Whether `name` tells a face by its place alone ([`placed_by`]).
@@ -763,7 +771,7 @@ fn follow_name(numbers: &[&Numbers], states: &States<'_>, r: &Follow<'_>, depth:
 /// coil's wall, which is whole here, is another shape.
 fn under_point(states: &States<'_>, r: &Follow<'_>, places: &Places, along_piece: bool) -> Now {
     let makers = placed_by(r.name);
-    let Some(wanted) = told_of(r.name) else { return Now::Kept };
+    let Some(wanted) = makers_of(r.name) else { return Now::Kept };
     let edge = !told_face(r.name);
     let Some(at) = r.at else { return if makers.is_disjoint(&places.otherwise) { Now::Kept } else { Now::PickAgain } };
     let owners: Vec<&ModelBody> = states.own.bodies.iter().filter(|b| (r.owner)(b)).collect();
@@ -773,7 +781,7 @@ fn under_point(states: &States<'_>, r: &Follow<'_>, places: &Places, along_piece
     if owners.iter().any(|b| b.body.is_mesh()) {
         return Now::Kept;
     }
-    let Some(on) = names_at(&owners, r, at, edge).filter(|_| !states.spoilt(r)) else { return Now::Wait };
+    let Some(on) = names_at(&owners, r, at, edge, piece_of_a_blend(r.name)).filter(|_| !states.spoilt(r)) else { return Now::Wait };
     let mut on = on.into_iter();
     let (Some(now), None) = (on.next(), on.next()) else { return Now::PickAgain };
     // An end of a coil is one face in both kernels, so its edges are whole in both.
@@ -786,8 +794,9 @@ fn under_point(states: &States<'_>, r: &Follow<'_>, places: &Places, along_piece
 }
 
 /// The names of the edges, or the faces, of `bodies` that the point `at` of `r` is on; `None` where
-/// that could not be measured.
-fn names_at(bodies: &[&ModelBody], r: &Follow<'_>, at: Vec3, edge: bool) -> Option<BTreeSet<String>> {
+/// that could not be measured. `exactly`: only a face the point is on as a point the face had, within
+/// the saved point's rounding.
+fn names_at(bodies: &[&ModelBody], r: &Follow<'_>, at: Vec3, edge: bool, exactly: bool) -> Option<BTreeSet<String>> {
     let mut on = BTreeSet::new();
     for b in bodies {
         let p = (r.frame)(b, at)?;
@@ -806,7 +815,7 @@ fn names_at(bodies: &[&ModelBody], r: &Follow<'_>, at: Vec3, edge: bool) -> Opti
         // A pick is a point the face had. Only one taken off a drawn face is further from it.
         let exact = crate::name_lookup::faces_at_saved_point(b, p);
         let near = || (0..b.body.face_count()).filter_map(|f| crate::name_lookup::on_face(b, f, p)).collect::<Vec<_>>();
-        let found = if exact.is_empty() { near() } else { exact };
+        let found = if exact.is_empty() && !exactly { near() } else { exact };
         let names = face_names(b);
         on.extend(found.into_iter().filter_map(|(f, _)| names.get(f).cloned()));
     }
@@ -817,7 +826,7 @@ fn names_at(bodies: &[&ModelBody], r: &Follow<'_>, at: Vec3, edge: bool) -> Opti
 /// features `wanted` made: no later one made it, and that one did, or it was not there before (a
 /// dome's faces are pieces of the wall it stands on here, and its own on solidcore).
 fn made_there(states: &States<'_>, r: &Follow<'_>, places: &Places, (now, at, edge): (&str, Vec3, bool), wanted: &BTreeSet<u64>) -> bool {
-    let Some(of) = told_of(now) else { return false };
+    let Some(of) = makers_of(now) else { return false };
     let place = |f: &u64| places.order.get(f).copied();
     let Some(last) = wanted.iter().max_by_key(|f| place(f)) else { return of.is_empty() };
     if of == *wanted {
@@ -829,7 +838,7 @@ fn made_there(states: &States<'_>, r: &Follow<'_>, places: &Places, (now, at, ed
     let before = || {
         let st = (states.before)(*last)?;
         let bodies: Vec<&ModelBody> = st.bodies.iter().filter(|b| (r.owner)(b) && !b.body.is_mesh()).collect();
-        names_at(&bodies, r, at, edge).map(|on| on.is_empty())
+        names_at(&bodies, r, at, edge, false).map(|on| on.is_empty())
     };
     of.contains(last) || before() == Some(true)
 }
@@ -856,6 +865,17 @@ fn recover(name: &str, like: &[(String, Option<Witness>)], failing: bool) -> Now
 fn told_of(name: &str) -> Option<BTreeSet<u64>> {
     let read = EdgeName::parse(name).ok()?;
     Some(read.faces.iter().flat_map(FaceName::features).map(|f| f.0).collect())
+}
+
+/// The features that made what `name` names: [`told_of`] without the faces around a piece, which only
+/// say which piece it is, as made by any feature since.
+fn makers_of(name: &str) -> Option<BTreeSet<u64>> {
+    let read = EdgeName::parse(name).ok()?;
+    let own = |f: &FaceName| {
+        let copies = f.suffixes.iter().filter(|s| matches!(s, Suffix::Copy { .. })).cloned().collect();
+        FaceName { base: f.base.clone(), suffixes: copies }.features()
+    };
+    Some(read.faces.iter().flat_map(own).map(|f| f.0).collect())
 }
 
 /// A name no numbering has, looked for by its faces and its point, as a lookup finds a name whose
@@ -1405,6 +1425,7 @@ fn rewrite(
         let places = Places::of(doc);
         // Whether the feature is a round or chamfer that does not run on past the piece picked.
         let along_piece = std::cell::Cell::new(false);
+        let asks_where = doc.features.get(index).is_some_and(|f| f.kind.asks_where_a_face_lies());
         // The names with a number first: a pick of the wall's own name is a seam's piece beside one.
         let beside = std::cell::Cell::new(false);
         let mut one = |what: &str, s: Saved<'_>| {
@@ -1458,7 +1479,7 @@ fn rewrite(
                 seams.found.borrow_mut().insert(strip_edge_piece(&bare));
             }
             // A face whose number says nothing is still the one its point is on.
-            let place = set == 0 && !certified && by_place(&bare) && told_face(&bare);
+            let place = set == 0 && !certified && told_face(&bare) && (by_place(&bare) || (asks_where && piece_of_a_blend(&bare)));
             let now = if now == Now::PickAgain && place { under_point(&states, &pick, &places, false) } else { now };
             let now = match now {
                 Now::Kept => bare,

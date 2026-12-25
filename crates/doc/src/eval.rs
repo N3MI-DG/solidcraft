@@ -30718,14 +30718,7 @@ fn with_named_face_points(doc: &Document, vals: &BTreeMap<String, Value>, state:
             })
         } else if matches!(f.kind, FeatureKind::Thread { .. }) {
             crate::name_lookup::locate_thread_face_on_body(input, body, n, from)
-        } else if matches!(
-            f.kind,
-            FeatureKind::Extrude { .. }
-                | FeatureKind::Hole { .. }
-                | FeatureKind::Boss { .. }
-                | FeatureKind::SnapFit { .. }
-                | FeatureKind::Rest { .. }
-        ) {
+        } else if f.kind.asks_where_a_face_lies() {
             // Faces that only locate where a surface lies (an extrude's From/To face, a hole's
             // start or To face, …) stay valid when an unrelated split elsewhere on the same face
             // appears (#22281) or disappears.

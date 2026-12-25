@@ -66,6 +66,19 @@ impl FeatureKind {
         v
     }
 
+    /// Whether the faces picked only say where a surface lies (an extrude's From or To face, a hole's
+    /// start or To face): how such a face is cut elsewhere does not matter to the feature.
+    pub(crate) fn asks_where_a_face_lies(&self) -> bool {
+        matches!(
+            self,
+            FeatureKind::Extrude { .. }
+                | FeatureKind::Hole { .. }
+                | FeatureKind::Boss { .. }
+                | FeatureKind::SnapFit { .. }
+                | FeatureKind::Rest { .. }
+        )
+    }
+
     /// Read-only view of [`FeatureKind::face_points_mut`].
     pub fn face_points(&self) -> Vec<Vec3> {
         let mut v = Vec::new();

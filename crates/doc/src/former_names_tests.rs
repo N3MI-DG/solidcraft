@@ -1733,3 +1733,52 @@ fn a_wedges_and_a_domes_faces_saved_by_their_places_are_the_ones_under_their_poi
     }
     assert_eq!((of_dome, before), (4, 5));
 }
+
+/// 0.69.0 made some rounds along an arc in two faces, both named after the first edge of the chain:
+/// `F2:blend(F1:side:l1|F1:top)#[F1:side:a1]#2`. Here each round is one face, named after its own
+/// edge. An extrude that ends on such a piece takes the one face under the saved point. A point on
+/// two faces, or 0.01 mm off the round, asks for the pick again, though a lookup would take the
+/// round for the second. So does a feature that works on the face itself: the whole round is more
+/// than the piece that was picked.
+#[test]
+fn a_numbered_piece_of_a_round_that_is_whole_is_the_face_under_its_point() {
+    let block = json!({"type": "box", "corner": [0.0, 0.0, 0.0], "length": "20", "width": "20", "height": "8", "operation": "new_body"});
+    // Both top edges along Y: the axes of the rounds are at x = 1 and x = 19, z = 7.
+    let rounds = json!({"type": "fillet", "edges": [[0.0, 10.0, 8.0], [20.0, 10.0, 8.0]], "radius": "1"});
+    let part = [block, rounds];
+    let blends: Vec<_> = faces_of(&part).into_iter().filter(|(name, _)| name.starts_with("F2:blend(")).collect();
+    let named = |low: bool| blends.iter().find(|(_, at)| (at[0] < 10.0) == low).unwrap().0.clone();
+    let (first, second) = (named(true), named(false));
+    assert!(blends.len() == 2 && first != second, "{blends:?}");
+    let piece = format!("{first}#[F1:+y]#2");
+    let read = |features: &[Value], at: [f64; 3], last: Value| {
+        let mut doc = design(features.to_vec());
+        doc.add_feature(kind(last), None).unwrap();
+        let mut file = saved(&doc, By::Release);
+        file["features"][features.len()]["face_names"] = json!([piece]);
+        let opened = open(&file);
+        let now = opened.features.last().unwrap().face_names[0].clone();
+        assert_eq!(opened.load_warnings.iter().any(|w| w.contains("pick it again")), now.starts_with(LEGACY_MARK), "{at:?}: {now}");
+        now
+    };
+    let sketch = json!({"type": "sketch",
+        "plane": {"type": "custom", "plane": {"origin": [0.0, 0.0, 12.0], "x_dir": [1.0, 0.0, 0.0], "y_dir": [0.0, 1.0, 0.0]}},
+        "sketch": {"constraints": [], "counters": {"c": 1},
+            "curves": [{"c": 1, "construction": false, "id": "c1", "r": 0.1, "type": "circle"}],
+            "points": [{"fixed": true, "id": "origin", "pos": [0.0, 0.0]}, {"fixed": false, "id": "c1.center", "pos": [19.7, 10.0]}]}});
+    let with_sketch = [part.as_slice(), &[sketch]].concat();
+    let pin_to = |at: [f64; 3]| {
+        read(
+            &with_sketch,
+            at,
+            json!({"type": "extrude", "sketch": 3, "profiles": {"type": "all"}, "operation": "new_body",
+                "extent": {"convention": "total_distance", "direction": "negative", "distance": "1", "to": at}}),
+        )
+    };
+    let on_round = [19.7, 10.0, 7.0 + (1.0_f64 - 0.49).sqrt()];
+    assert_eq!(pin_to(on_round), second, "the one round under the point");
+    assert!(pin_to([19.0, 10.0, 8.0]).starts_with(LEGACY_MARK), "on the round and the top");
+    assert!(pin_to([19.7, 10.0, on_round[2] + 0.01]).starts_with(LEGACY_MARK), "on no face");
+    let moved = read(&part, on_round, json!({"type": "offset_face", "faces": [on_round], "distance": "0.1"}));
+    assert!(moved.starts_with(LEGACY_MARK), "a feature that works on the face: {moved}");
+}
