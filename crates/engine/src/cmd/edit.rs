@@ -3367,13 +3367,14 @@ fn convert_blend_kind(kind: &FeatureKind, target: Option<BlendTarget>) -> std::r
                     // Made now, so measured as a new chamfer is.
                     measure: solidcraft_doc::ChamferMeasure::NEW,
                     corner: solidcraft_doc::ChamferCorner::Mitre,
+                    one_plane: false,
                     // As a new chamfer: past the far edge, which is also what `roll_past` asks.
                     overflow: FilletOverflow::NEW_CHAMFER,
                 },
                 warnings,
             ))
         }
-        FeatureKind::Chamfer { edges, distance, distance2, angle, flip, body, tangent_chain, measure: _, corner, overflow: _ } => {
+        FeatureKind::Chamfer { edges, distance, distance2, angle, flip, body, tangent_chain, measure: _, corner, one_plane: _, overflow: _ } => {
             let to = target.unwrap_or(BlendTarget::Fillet);
             if to == BlendTarget::Chamfer {
                 return Err("feature is already a chamfer".into());
@@ -5391,6 +5392,18 @@ pub(super) fn keep_loft_marks(before: &FeatureKind, after: &mut FeatureKind, par
     }
 }
 
+/// A chamfer keeps how its chamfers meet over a flat narrower than two of them (`one_plane`, behaviour
+/// decision 168) whatever a redefine changes, unless its `params` say it: one saved by an older build
+/// keeps its shape.
+fn keep_one_plane(before: &FeatureKind, after: &mut FeatureKind, params: &Value) {
+    if params.get("one_plane").is_some_and(|v| !v.is_null()) {
+        return;
+    }
+    if let (FeatureKind::Chamfer { one_plane: held, .. }, FeatureKind::Chamfer { one_plane, .. }) = (before, after) {
+        *one_plane = *held;
+    }
+}
+
 /// A loft saved without `angle_along_end` gets it at the edit that first gives it an end angle:
 /// without an angle both rules make the same loft, so there is no shape to keep. A saved angle is a
 /// plain number, never an expression or a variable, and no configuration column changes it, so a
@@ -6415,6 +6428,7 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     keep_scale_thread_records(&old, &mut new);
     let on_its_rails = keep_rails_leaning_for_the_same_loft(&old, &mut new);
     keep_loft_marks(&old.kind, &mut new.kind, &params);
+    keep_one_plane(&old.kind, &mut new.kind, &params);
     keep_pick_clamped_for_the_same_picks(&old, &mut new);
     let resized = keep_saved_radii_for_the_same_round(s, &old, &mut new);
     keep_to_snapped_face_on_the_same_pick(&old, &mut new);

@@ -28,7 +28,7 @@ use crate::body::Body;
 use crate::scx::ScxBody;
 use crate::scx::gaps::{Gap, unported};
 use crate::{FilletTurn, KernelError, Result};
-use solidcraft_kernel_api::modelling::{ChamferCorner, FilletOverflow};
+use solidcraft_kernel_api::modelling::{ChamferCorner, ChamfersMeet, FilletOverflow};
 
 /// The feature notice of a lone round that could not keep the far edge of a face beside its
 /// edge and rolls past it instead (main's wording, #30466; behaviour decision 51).
@@ -222,11 +222,52 @@ pub(crate) fn chamfer_corner_held() -> ChamferCorner {
     CHAMFER_CORNER.with(std::cell::Cell::get)
 }
 
+thread_local! {
+    /// What this thread's chamfers leave of a flat they are together wider than
+    /// ([`chamfers_meet_scope`]).
+    static CHAMFERS_MEET: std::cell::Cell<ChamfersMeet> = const { std::cell::Cell::new(ChamfersMeet::Ridge) };
+}
+
+/// What [`chamfers_meet_scope`] holds: this thread's chamfers meet its way until it is dropped,
+/// when the way held before it is back. It belongs to its thread.
+#[must_use = "the choice holds only while the scope is kept"]
+#[derive(Debug)]
+pub struct ChamfersMeetScope {
+    before: ChamfersMeet,
+    own_thread: std::marker::PhantomData<*const ()>,
+}
+
+impl Drop for ChamfersMeetScope {
+    fn drop(&mut self) {
+        CHAMFERS_MEET.with(|c| c.set(self.before));
+    }
+}
+
+/// Every chamfer this thread makes on both edges of a flat narrower than the two leaves of it what
+/// `meet` says until the returned scope is dropped (scx's `BlendOptions::chamfers_meet`). With
+/// none held, [`ChamfersMeet::Ridge`], as solidcore builds them.
+pub fn chamfers_meet_scope(meet: ChamfersMeet) -> ChamfersMeetScope {
+    ChamfersMeetScope { before: CHAMFERS_MEET.with(|c| c.replace(meet)), own_thread: std::marker::PhantomData }
+}
+
+/// The choice this thread's [`ChamfersMeetScope`] holds, for the worker threads of
+/// [`crate::par::map_on_threads`] to take.
+pub(crate) fn chamfers_meet_held() -> ChamfersMeet {
+    CHAMFERS_MEET.with(std::cell::Cell::get)
+}
+
 /// What every chamfer takes besides its sizes: where an edge it fills and one it cuts meet beside
 /// a sharp edge, the corner is one flat face, as solidcore closed it (scx PF7424, D127), so that a
-/// saved chamfer keeps its shape. scx's own default fills first and cuts through the fill.
+/// saved chamfer keeps its shape. scx's own default fills first and cuts through the fill. And two
+/// chamfers wider than the flat between them meet as this thread's scope says
+/// ([`chamfers_meet_scope`]). Every chamfer asked of scx takes its options from here: scx's own
+/// default for the second would change a saved chamfer without a word.
 fn chamfer_options() -> BlendOptions {
-    BlendOptions { mixed_chamfers: scx_blend::MixedChamfers::Flat, ..BlendOptions::default() }
+    let chamfers_meet = match chamfers_meet_held() {
+        ChamfersMeet::Ridge => scx_blend::ChamfersMeet::Ridge,
+        ChamfersMeet::OnePlane => scx_blend::ChamfersMeet::OnePlane,
+    };
+    BlendOptions { mixed_chamfers: scx_blend::MixedChamfers::Flat, chamfers_meet, ..BlendOptions::default() }
 }
 
 /// [`chamfer_corner_held`] as scx takes it.

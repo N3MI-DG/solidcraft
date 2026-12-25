@@ -1,0 +1,34 @@
+{
+  "en": {
+    "ui.chamfer_one_plane": "One Plane",
+    "ui.chamfer_one_plane_tip": "Chamfers on both edges of a flat that together are wider than it.\nOff: each stands as set and the two meet in a ridge.\nOn: one plane takes the flat's place, where the two are equal and the walls beside the flat lean together. Between parallel walls the ridge stays."
+  },
+  "de": {
+    "ui.chamfer_one_plane": "Eine Ebene",
+    "ui.chamfer_one_plane_tip": "Fasen an beiden Kanten einer Fläche, die zusammen breiter sind als sie.\nAus: Jede bleibt wie eingestellt, und beide treffen sich in einem Grat.\nEin: Eine Ebene tritt an die Stelle der Fläche, wenn beide gleich sind und die Wände daneben zueinander geneigt sind. Zwischen parallelen Wänden bleibt der Grat."
+  },
+  "ar": {
+    "ui.chamfer_one_plane": "مستوى واحد",
+    "ui.chamfer_one_plane_tip": "شطفات على حافتي وجه مستوٍ تكون معًا أعرض منه.\nإيقاف: تبقى كل شطفة كما ضُبطت وتلتقيان في حرف.\nتشغيل: يحل مستوى واحد محل الوجه إذا كانت الشطفتان متساويتين وكان الجداران المجاوران يميلان أحدهما نحو الآخر. وبين الجدران المتوازية يبقى الحرف."
+  },
+  "he": {
+    "ui.chamfer_one_plane": "מישור אחד",
+    "ui.chamfer_one_plane_tip": "פאזות בשני המקצועות של פאה ישרה, שיחד הן רחבות ממנה.\nכבוי: כל אחת נשארת כפי שהוגדרה והשתיים נפגשות ברכס.\nפעיל: מישור אחד בא במקום הפאה, כששתי הפאזות שוות והקירות שלידה נוטים זה אל זה. בין קירות מקבילים הרכס נשאר."
+  },
+  "ja": {
+    "ui.chamfer_one_plane": "1 つの平面",
+    "ui.chamfer_one_plane_tip": "平面の両側の辺に付けた面取りの合計が、その平面の幅を超える場合です。\nオフ：それぞれ設定どおりに残り、2 つは稜線で交わります。\nオン：2 つが等しく、両側の壁が互いに向かって傾いている場合、平面の代わりに 1 つの平面になります。平行な壁の間では稜線のままです。"
+  },
+  "ko": {
+    "ui.chamfer_one_plane": "한 평면",
+    "ui.chamfer_one_plane_tip": "평면의 양쪽 모서리에 만든 모따기의 폭을 합하면 그 평면보다 넓은 경우입니다.\n끔: 각각 설정한 대로 남고 두 모따기가 능선에서 만납니다.\n켬: 두 모따기가 같고 옆 벽이 서로를 향해 기울어 있으면 평면 하나가 그 자리를 대신합니다. 평행한 벽 사이에서는 능선이 남습니다."
+  },
+  "vi": {
+    "ui.chamfer_one_plane": "Một mặt phẳng",
+    "ui.chamfer_one_plane_tip": "Các vát mép ở cả hai cạnh của một mặt phẳng, cộng lại rộng hơn mặt đó.\nTắt: mỗi vát mép giữ nguyên như đã đặt và hai vát mép gặp nhau ở một gờ.\nBật: một mặt phẳng thay cho mặt đó, khi hai vát mép bằng nhau và hai vách bên cạnh nghiêng vào nhau. Giữa hai vách song song vẫn là gờ."
+  },
+  "zh": {
+    "ui.chamfer_one_plane": "单一平面",
+    "ui.chamfer_one_plane_tip": "平面两侧边上的倒角合起来比该平面更宽时的处理方式。\n关闭：各倒角保持设定值，两者相交成一条脊线。\n开启：当两个倒角相等且两侧的壁彼此倾斜靠拢时，用一个平面取代该平面。平行的壁之间仍保留脊线。"
+  }
+}

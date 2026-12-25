@@ -1658,6 +1658,14 @@ pub enum FeatureKind {
         /// (`format/pending/chamfer-corner.rs`). Equal-distance chamfers only.
         #[serde(default, skip_serializing_if = "ChamferCorner::is_mitre")]
         corner: ChamferCorner,
+        /// What two of the chamfers, on both edges of a flat, leave of it where together they are
+        /// wider than it (scx PF8849, behaviour decision 168): `true`, one plane in the flat's place
+        /// where the walls beside it lean together and the two are equal; `false`, what a new chamfer
+        /// gets, each as asked and a ridge where they meet. Always written. A chamfer saved without
+        /// it reads by who saved the design: `false` for solidcore, `true` for a build on scx
+        /// (`format/pending/chamfer-one-plane.rs`), as each built it.
+        #[serde(default)]
+        one_plane: bool,
         /// What a chamfer bigger than a face beside its edge does at that face's far edge: end
         /// on it (`keep_edges`) or cut past it (`roll_past`), #36390. A lone chamfer of equal
         /// distances only. A chamfer saved without it, as every chamfer before the option, reads

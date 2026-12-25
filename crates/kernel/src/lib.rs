@@ -844,6 +844,9 @@ pub fn kernel_case<T, E: std::fmt::Display>(
 /// How this thread's equal chamfers close their corners while the scope is held, as scx's
 /// `BlendOptions::chamfer_corner` (#14244).
 pub use scx::ops::blend::{ChamferCornerScope, chamfer_corner_scope};
+/// What this thread's chamfers on both edges of a flat narrower than the two leave of it while the
+/// scope is held, as scx's `BlendOptions::chamfers_meet` (scx PF8849, behaviour decision 168).
+pub use scx::ops::blend::{ChamfersMeetScope, chamfers_meet_scope};
 /// The overflow this thread's fillets take while the scope is held, as scx's
 /// `BlendOptions::edge_overflow`, and whether a blend made meanwhile kept an edge.
 pub use scx::ops::blend::{FilletOverflowScope, fillet_overflow_scope};
@@ -899,7 +902,7 @@ pub fn offset_cause(e: &KernelError) -> Option<OffsetCause> {
 
 /// What a lone constant round bigger than a face beside its edge does at that face's far edge
 /// (#30466): kernel-api's value, the Fillet feature's setting.
-pub use solidcraft_kernel_api::modelling::{ChamferCorner, FilletOverflow};
+pub use solidcraft_kernel_api::modelling::{ChamferCorner, ChamfersMeet, FilletOverflow};
 /// How rounds close where they meet at a vertex, for the whole blend and per corner.
 pub use solidcraft_kernel_api::modelling::{CornerStyle, CornerStyles};
 pub use stop::Stop;

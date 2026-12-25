@@ -97,6 +97,18 @@ pub enum ChamferCorner {
     Facet,
 }
 
+/// What two chamfers of one feature leave of a flat they are together wider than, chamfered on
+/// both its edges (scx PF8849).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ChamfersMeet {
+    /// Each chamfer stands as asked, and the two meet in a ridge.
+    #[default]
+    Ridge,
+    /// One plane in the flat's place, where the two are equal and the walls beside the flat lean
+    /// towards each other; between parallel walls the ridge.
+    OnePlane,
+}
+
 /// The second side of an unequal chamfer: a distance along the other face, or the angle the
 /// chamfer makes with the first face.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -9582,6 +9582,109 @@ fn a_chamfers_corner_is_mitred_or_chamfered() {
     assert!(rel(volume(&mut s), 2000.0 - 4.0 * corner_cut) < 1e-6, "{}", volume(&mut s));
 }
 
+/// A 20 x 30 x 20 block whose long edges at the top and at the bottom are cut back 8 mm at 45
+/// degrees, so that a flat 4 wide is left at each, its walls leaning together at 45 degrees; and a
+/// Chamfer of 3 mm on both edges of the top flat, which the two together are wider than, with `extra`.
+fn flat_narrower_than_its_chamfers(extra: Value) -> Session {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"corner": [0, 0, 0], "length": 20, "width": 30, "height": 20}));
+    let long = json!([[0, 15, 20], [20, 15, 20], [0, 15, 0], [20, 15, 0]]);
+    run(&mut s, "solid.chamfer", json!({"edges": long, "distance": 8, "name": "Walls"}));
+    let mut p = json!({"edges": [[8, 15, 20], [12, 15, 20]], "distance": 3, "name": "Pair"});
+    p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    run(&mut s, "solid.chamfer", p);
+    s
+}
+
+/// What the block of [`flat_narrower_than_its_chamfers`] has before its pair of chamfers: 20 x 20
+/// less four triangles of 8 x 8 / 2, by 30.
+const WALLED: f64 = (400.0 - 128.0) * 30.0;
+
+/// What the pair takes, each chamfer as asked. Across the flat, from its middle: its edge is at
+/// (2, 0), the wall's foot 3 down the wall at (2 + a, -a), a = 3 / sqrt 2. The chamfer runs from there
+/// to (-1, 0), 3 in on the flat, at 22.5 degrees, and crosses the middle t = tan 22.5 = sqrt 2 - 1
+/// below the flat, where the other meets it in the ridge. Each half is the polygon (0, 0), (2, 0),
+/// (2 + a, -a), (0, -t) of (2 a + (2 + a) t) / 2.
+fn ridge_takes() -> f64 {
+    let (a, t) = (3.0 / 2f64.sqrt(), 2f64.sqrt() - 1.0);
+    (2.0 * a + (2.0 + a) * t) * 30.0
+}
+
+/// What the pair takes as one plane: all down to the feet, 4 wide above, 4 + 2 a below, a high.
+fn plane_takes() -> f64 {
+    let a = 3.0 / 2f64.sqrt();
+    (4.0 + a) * a * 30.0
+}
+
+fn one_plane_of(s: &Session, name: &str) -> bool {
+    match s.doc.find_feature(name).unwrap().kind {
+        solidcraft_doc::FeatureKind::Chamfer { one_plane, .. } => one_plane,
+        _ => panic!("{name} is a chamfer"),
+    }
+}
+
+/// Decision 168 (scx PF8849): two chamfers of one feature wider together than the flat between them
+/// meet in a ridge, each as asked, and leave one plane in the flat's place only where `one_plane`
+/// asks it. A mirror's copy, on the flat below, is cut as its source. Between parallel walls both
+/// leave the ridge: on a rib 4 wide two of 3 at 45 degrees meet 1 below its top, taking
+/// 4 x 3 less the 4 x 2 / 2 left between them, 8, each mm.
+#[test]
+fn chamfers_wider_than_their_flat_meet_in_a_ridge_unless_one_plane_is_asked() {
+    for (extra, takes, plane) in
+        [(json!({}), ridge_takes(), false), (json!({"one_plane": false}), ridge_takes(), false), (json!({"one_plane": true}), plane_takes(), true)]
+    {
+        let mut s = flat_narrower_than_its_chamfers(extra.clone());
+        assert!((volume(&mut s) - (WALLED - takes)).abs() < 1e-6, "{extra}: {} not {}", volume(&mut s), WALLED - takes);
+        // Written whatever it is.
+        assert_eq!(serde_json::to_value(s.doc.find_feature("Pair").unwrap()).unwrap()["one_plane"], json!(plane), "{extra}");
+        run(&mut s, "solid.mirror", json!({"features": ["Pair"], "plane": {"origin": [0, 0, 10], "normal": [0, 0, 1]}, "name": "Twin"}));
+        assert!((volume(&mut s) - (WALLED - 2.0 * takes)).abs() < 1e-6, "{extra}, mirrored: {}", volume(&mut s));
+        let mut rib = Session::default();
+        run(&mut rib, "solid.box", json!({"corner": [0, 0, 0], "length": 4, "width": 30, "height": 20}));
+        let mut p = json!({"edges": [[0, 15, 20], [4, 15, 20]], "distance": 3});
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        run(&mut rib, "solid.chamfer", p);
+        assert!((volume(&mut rib) - (80.0 - 8.0) * 30.0).abs() < 1e-6, "{extra}, a rib: {}", volume(&mut rib));
+    }
+}
+
+/// Decision 168: a design saved before `one_plane` was written keeps the shape its kernel built: one
+/// last saved by a build on scx the plane, one last saved on solidcore the ridge. An edit keeps it, of
+/// the chamfer's size too, until it says `one_plane` itself.
+#[test]
+fn a_saved_chamfer_pair_keeps_the_shape_of_the_kernel_that_saved_it() {
+    fn forget(v: &mut Value) {
+        match v {
+            Value::Object(o) => {
+                o.remove("one_plane");
+                o.values_mut().for_each(forget);
+            }
+            Value::Array(a) => a.iter_mut().for_each(forget),
+            _ => {}
+        }
+    }
+    let made = flat_narrower_than_its_chamfers(json!({}));
+    for (kernel, takes, plane) in [("scx", plane_takes(), true), ("solidcore", ridge_takes(), false)] {
+        let mut file: Value = serde_json::from_str(&made.doc.to_json()).unwrap();
+        forget(&mut file);
+        file["kernel"] = json!({"route": {"*": kernel}});
+        file["format_pending"].as_array_mut().unwrap().retain(|n| n != "chamfer-one-plane");
+        let mut s = Session::new(solidcraft_doc::Document::from_json(&file.to_string()).unwrap());
+        assert_eq!(one_plane_of(&s, "Pair"), plane, "{kernel}");
+        assert!((volume(&mut s) - (WALLED - takes)).abs() < 1e-6, "{kernel}: {} not {}", volume(&mut s), WALLED - takes);
+        // Saved now, it says so itself, whoever's stamp the file has.
+        let again = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+        assert_eq!(one_plane_of(&again, "Pair"), plane, "{kernel}, saved again");
+        let edges = json!([[8, 15, 20], [12, 15, 20]]);
+        run(&mut s, "timeline.redefine", json!({"feature": "Pair", "command": "solid.chamfer", "params": {"edges": edges, "distance": 3}}));
+        assert_eq!(one_plane_of(&s, "Pair"), plane, "{kernel}: an edit keeps it");
+        assert!((volume(&mut s) - (WALLED - takes)).abs() < 1e-6, "{kernel}, edited: {}", volume(&mut s));
+        run(&mut s, "timeline.edit", json!({"feature": "Pair", "set": {"one_plane": !plane}}));
+        let other = if plane { ridge_takes() } else { plane_takes() };
+        assert!((volume(&mut s) - (WALLED - other)).abs() < 1e-6, "{kernel}, changed: {}", volume(&mut s));
+    }
+}
+
 /// #36390: a 5 mm chamfer along the 60 mm top edge of a 1 mm step on a wider block. Cut past the
 /// step's foot, as every chamfer was before `overflow` and as one without it is, it takes the
 /// whole triangle, 5 x 5 / 2 x 60 = 750, partly from the floor beside the step; keeping the foot

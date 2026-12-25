@@ -1404,6 +1404,18 @@ Each entry says:
 - **Tests:** engine `a_top_moved_down_past_a_step_in_a_pocket_cuts_only_a_step_that_spans_its_wall`.
 - **Status:** in the port; needs scx a141f51a92, which gives these volumes (checked 2026-12-25). A top stopped exactly at some heights is refused by name (scx PF8813).
 
+### 168. Two chamfers wider than the flat between them meet in a ridge, or leave one plane (scx PF8849, Brett's D159, APP-84)
+- **The case:** one Chamfer feature takes both edges of a flat, and the two together are wider than it.
+- **Before:** solidcore keeps each chamfer as asked and they meet in a ridge. Every build on scx so far put one plane in the flat's place where the walls beside it lean together and the two are equal.
+- **Now:** a new chamfer leaves the ridge. "One Plane" in the window, `one_plane: true` in `solid.chamfer`, asks for the plane. Between parallel walls the ridge stays either way.
+- **Saved:** every chamfer saves `one_plane`, off too. A chamfer without it is read by who last saved the design, by the kernel stamp as in decision 156: a build on scx gives the plane, solidcore the ridge. Each keeps the shape it had.
+- **Edits:** a redefine that doesn't name `one_plane` keeps the feature's own. The window always sends it when it edits.
+- **Refused:** with the ridge, a chamfer so large that it leaves nothing of the other at one end is refused as too large, and the message names the size that fits.
+- **Window:** the row shows from two picked edges on, or where the choice is on. It is greyed for two distances or an angle, whose chamfers always meet in a ridge.
+- **Other features** that chamfer for themselves (an end plate, the end of an extrusion) have the ridge and save nothing for it. One of a design from an scx build whose own chamfers are wider than a flat with leaning walls between them changes to the ridge.
+- **Decided:** Brett, 2026-12-25 (D159).
+- **Tests:** engine `chamfers_wider_than_their_flat_meet_in_a_ridge_unless_one_plane_is_asked`, `a_saved_chamfer_pair_keeps_the_shape_of_the_kernel_that_saved_it`; doc `a_chamfer_saved_before_the_choice_keeps_the_shape_its_kernel_built`; kernel `map_on_threads_carries_the_chamfers_meet_scope`; window `a_chamfers_one_plane_row_maps_to_one_plane`.
+
 ### 172. Offset Face says when the move uses up a face, such as a round whose wall is moved away (scx D163, APP-95)
 - **The case:** a block with a wall on it and a round at the wall's foot. The wall's top is moved down to the block. The round has nothing left to lean on.
 - **Before:** main's solidcore refuses this. The port up to round 42 built the plain block, without the round, and said nothing. A top moved down past its chamfer lost the chamfer in silence too, in main as well.
@@ -1424,4 +1436,3 @@ Each entry says:
 - **A kind added later:** a kernel that warns of something this version has no words for is said as that, with the kernel's name for it. It is never dropped.
 - **Shapes:** none changes.
 - **Tests:** kernel `scx::warned::tests` and `a_part_whose_context_names_no_unit_says_what_it_is_read_in`.
-

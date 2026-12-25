@@ -840,6 +840,7 @@ impl Builder {
                     tangent_chain: true,
                     measure: solidcraft_doc::ChamferMeasure::NEW,
                     corner: solidcraft_doc::ChamferCorner::Mitre,
+                    one_plane: false,
                     overflow: solidcraft_doc::FilletOverflow::NEW_CHAMFER,
                 }
             };

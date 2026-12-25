@@ -1671,6 +1671,12 @@ pub struct ChamferParams {
     pub tangent_chain: Option<bool>,
     #[serde(default)]
     pub corner: Option<ChamferCornerParam>,
+    /// What chamfers on both edges of a flat leave of it where together they are wider than it.
+    /// Default: false, each stands as asked and the two meet in a ridge. True: one plane in the
+    /// flat's place, where the two are equal and the walls beside the flat lean together; between
+    /// parallel walls the ridge all the same.
+    #[serde(default)]
+    pub one_plane: Option<bool>,
     #[serde(default)]
     pub overflow: Option<ChamferOverflowParam>,
     #[serde(flatten, deserialize_with = "feature_common")]

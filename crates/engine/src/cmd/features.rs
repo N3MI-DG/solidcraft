@@ -268,6 +268,7 @@ pub static COMMANDS: &[CommandSpec] = &[
             "tangent_chain?: bool (default true: each picked edge's tangent chain is cut with it; false: exactly the picked edges); ",
             "distance2?: expr (along the second face) | angle?: expr (from the first face); ",
             "flip?: bool (which face is first: by default the one facing up most); ",
+            "one_plane?: bool (chamfers on both edges of a flat that together are wider than it: false, the default, each stands as asked and they meet in a ridge; true, one plane in the flat's place where the two are equal and the walls beside it lean together); ",
             "body?: the body the edges are on (without it, each point is looked up on every placed body, shown or hidden, and a point on edges of 2 bodies is refused, naming them)",
             feature_common_doc!(),
         )),
@@ -4671,6 +4672,7 @@ fn chamfer(s: &mut Session, p: &Value) -> Result<Value> {
             tangent_chain: bool_(p, "tangent_chain").unwrap_or(true),
             measure: solidcraft_doc::ChamferMeasure::NEW,
             corner,
+            one_plane: bool_(p, "one_plane").unwrap_or(false),
             overflow,
         },
     )

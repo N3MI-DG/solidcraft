@@ -644,6 +644,25 @@ fn chamfer_corner_row(
     }
 }
 
+/// A chamfer dialog's One Plane choice in its `extra`, sent under this name to `solid.chamfer`.
+pub(super) const ONE_PLANE: &str = "one_plane";
+
+/// A chamfer's One Plane row (scx PF8849, behaviour decision 168): whether chamfers on both edges of a flat
+/// that together are wider than it leave one plane in its place, or, off, as a new chamfer has it, a
+/// ridge where they meet. Shown while there are two edges to meet, or the choice is on. Greyed for a
+/// chamfer of two distances or an angle (`equal` false), whose chamfers always meet in a ridge.
+fn chamfer_one_plane_row(host: &mut impl ToolBody, extra: &mut serde_json::Map<String, Value>, edges: usize, equal: bool) {
+    let was = extra.get(ONE_PLANE).and_then(Value::as_bool).unwrap_or(false);
+    if !was && edges < 2 {
+        return;
+    }
+    let mut on = was;
+    render(host, [Field::toggle("ch_one_plane", "ui.chamfer_one_plane", &mut on).enabled(equal).with_help(tr!("ui.chamfer_one_plane_tip"))]);
+    if on != was {
+        extra.insert(ONE_PLANE.into(), json!(on));
+    }
+}
+
 /// The `corner` a chamfer dialog's `extra` sends to `solid.chamfer`: its Corners choice for an
 /// equal-distance chamfer (`equal`), none for the default Mitre or a chamfer of two distances or
 /// an angle.
@@ -1670,6 +1689,7 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
             }
             if *chamfer {
                 chamfer_corner_row(host, &app.session, &mut d.extra, &d.inputs, *ctype == 0);
+                chamfer_one_plane_row(host, &mut d.extra, selection::items(&d.inputs, 0).len(), *ctype == 0);
             }
             // A round bigger than a face beside its edge keeps that face's far edge (#30466), the
             // default for a new fillet; off, it rolls past it, as a fillet saved before the
@@ -4658,6 +4678,49 @@ mod tests {
             let (cmd, p) = commands.first().unwrap();
             assert_eq!((cmd.as_str(), &p["command"]), ("timeline.redefine", &json!("solid.chamfer")), "{p}");
             assert_eq!(p["params"].get("corner").and_then(Value::as_str), sent, "{corner:?}: {p}");
+            h.step(&json!({"widget":"Cancel"})).unwrap();
+            h.frames(2);
+            h.app.run("timeline.delete", json!({"features": [saved]})).unwrap();
+        }
+    }
+
+    /// Decision 168: a chamfer's One Plane row shows once two edges are picked, off for a new chamfer, which
+    /// sends nothing; ticked it sends `one_plane: true`. Editing sends the chamfer's own choice, so an
+    /// edit never changes it, and unticking it there sends `false`.
+    #[test]
+    fn a_chamfers_one_plane_row_maps_to_one_plane() {
+        let mut h = Harness::new();
+        h.call("ui.resize", json!({"width":1400,"height":1000}));
+        sample(&mut h);
+        let edge = edge_sel(&h.app.session, Vec3::new(5.0, 0.0, 5.0)).unwrap();
+        h.app.session.selection = vec![edge];
+        h.step(&json!({"start":"solid.chamfer"})).unwrap();
+        h.frames(4);
+        let sent = |h: &Harness| {
+            let commands = apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap();
+            let p = commands.first().unwrap().1.clone();
+            p.get("params").unwrap_or(&p).get("one_plane").cloned()
+        };
+        set_edges(&mut h, 1);
+        assert!(scenario::handle_at("dialog:ui.chamfer_one_plane").is_none(), "one edge has no other to meet");
+        set_edges(&mut h, 2);
+        assert!(scenario::handle_at("dialog:ui.chamfer_one_plane").is_some());
+        assert_eq!(sent(&h), None, "off for a new chamfer");
+        h.step(&json!({"widget":"ui.chamfer_one_plane"})).unwrap();
+        h.frames(2);
+        assert_eq!(sent(&h), Some(json!(true)));
+        h.step(&json!({"widget":"Cancel"})).unwrap();
+        h.frames(2);
+        for one_plane in [false, true] {
+            let edges = [[5.0, 0.0, 5.0], [10.0, 5.0, 5.0]];
+            h.app.run("solid.chamfer", json!({"edges": edges, "distance": "1", "one_plane": one_plane})).unwrap();
+            let saved = h.app.session.doc.features.last().unwrap().id;
+            h.app.edit_feature(saved);
+            h.frames(4);
+            assert_eq!(sent(&h), Some(json!(one_plane)));
+            h.step(&json!({"widget":"ui.chamfer_one_plane"})).unwrap();
+            h.frames(2);
+            assert_eq!(sent(&h), Some(json!(!one_plane)));
             h.step(&json!({"widget":"Cancel"})).unwrap();
             h.frames(2);
             h.app.run("timeline.delete", json!({"features": [saved]})).unwrap();

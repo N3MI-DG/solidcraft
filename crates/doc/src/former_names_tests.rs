@@ -166,6 +166,29 @@ fn a_large_design_has_its_former_numbers_followed() {
     }
 }
 
+/// So has it its chamfers marked by who saved it (`chamfer-one-plane`, behaviour decision 168): one saved on
+/// scx keeps the one plane two of them left of a flat, one saved on solidcore the ridge.
+#[test]
+fn a_large_design_has_its_chamfers_marked_by_who_saved_it() {
+    for (by, want) in [(By::EarlyScx, true), (By::Release, false)] {
+        let mut doc = design(vec![ball(), side_cut()]);
+        doc.add_feature(kind(json!({"type": "chamfer", "edges": [NORTH], "distance": "1"})), None).unwrap();
+        let mut file = saved(&doc, by);
+        file["format_pending"].as_array_mut().unwrap().retain(|n| n != "chamfer-one-plane");
+        for feature in file["features"].as_array_mut().unwrap() {
+            feature.as_object_mut().unwrap().remove("one_plane");
+        }
+        let large = with_large_sketches(&file);
+        assert!(crate::json_budget::from_str_bounded(&large, crate::json_budget::MAX_VALUE_MEMORY_BYTES).is_err(), "too large to hold");
+        let opened = Document::from_json(&large).unwrap();
+        assert!(
+            matches!(opened.features[2].kind, crate::FeatureKind::Chamfer { one_plane, .. } if one_plane == want),
+            "{:?}",
+            opened.features[2].kind
+        );
+    }
+}
+
 /// A reference stands in the model just before its feature, whatever the history marker, and one
 /// saved before an earlier feature was suppressed in the model with that feature.
 #[test]
