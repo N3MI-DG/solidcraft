@@ -2429,7 +2429,7 @@ fn open_sheet(made: scx_make::Made<scx_make::loft::LoftSheet>, bases: &[usize], 
         }
     }
     let (brep, roles) = faced(made.body, roles, sides)?;
-    crate::validation::loft_angle_off(&made.faces.warnings);
+    crate::validation::loft_warnings(&made.faces.warnings);
     Ok(fresh(brep, &roles, &[]))
 }
 
@@ -2684,7 +2684,7 @@ fn capless_sheet(made: scx_make::Made<scx_make::loft::LoftFaces>, bases: &[usize
         (r.done.body, roles)
     };
     let (brep, roles) = faced(brep, roles, sides)?;
-    crate::validation::loft_angle_off(&made.faces.warnings);
+    crate::validation::loft_warnings(&made.faces.warnings);
     Ok(fresh(brep, &roles, &[]))
 }
 

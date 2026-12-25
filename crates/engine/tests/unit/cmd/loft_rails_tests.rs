@@ -911,3 +911,27 @@ fn a_loft_along_three_rails_saved_by_0_69_0_keeps_its_shape_until_it_is_edited()
     let own = own_body(&mut s, &[]);
     assert!((own - flat).abs() < 1e-6 * flat, "its rails changed, its walls are flat: {own}, wanted {flat}");
 }
+
+/// A rectangle 20 x 10, one a hundredth as wide 10 above it and a point 2 above that. The section
+/// shrinks through nothing on the way and grows again, turned round, so the loft is two parts that
+/// share one point on the axis: it builds, and says so with the point's place (APP-85, scx PF7206).
+#[test]
+fn a_loft_that_narrows_to_a_point_between_its_sections_says_so() {
+    let mut s = crate::session();
+    for (name, z, half) in [("Base", 0, [10.0, 5.0]), ("Neck", 10, [0.1, 0.05])] {
+        run(&mut s, "sketch.create", json!({"plane": "XY", "offset": z, "name": name}));
+        run(&mut s, "sketch.rectangle.two_point", json!({"p0": [-half[0], -half[1]], "p1": half}));
+        run(&mut s, "sketch.finish", json!({}));
+    }
+    run(&mut s, "sketch.create", json!({"plane": "XY", "offset": 12, "name": "Tip"}));
+    run(&mut s, "sketch.point", json!({"point": [0, 0], "id": "apex"}));
+    run(&mut s, "sketch.finish", json!({}));
+    let sections = json!([{"sketch": "Base"}, {"sketch": "Neck"}, {"sketch": "Tip", "point": "apex"}]);
+    let made = run(&mut s, "solid.loft", json!({"sections": sections, "operation": "new", "body_name": "Spike"}));
+    let warning = made["warning"].as_str().unwrap_or_default();
+    assert!(warning.contains("the loft narrows to a single point near (0, 0, "), "{made}");
+    // The tip a loft is asked to end in is no such place.
+    let cone = json!([{"sketch": "Base"}, {"sketch": "Tip", "point": "apex"}]);
+    let made = run(&mut s, "solid.loft", json!({"sections": cone, "operation": "new", "body_name": "Cone"}));
+    assert!(made["warning"].is_null(), "{made}");
+}

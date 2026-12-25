@@ -751,8 +751,10 @@ pub(crate) fn ended_short(warnings: &[scx_brep::op::Warning]) {
 
 /// A loft's `LeaveAngleOff` warnings (scx PF8131) as typed notes, each with its place kept as the
 /// warning's ([`warning_at`]): call it once the loft is made. scx gives one for every such end; one
-/// off by less than its own zero for angles (a straight spline's, say) is not said.
-pub(crate) fn loft_angle_off(warnings: &[scx_brep::op::Warning]) {
+/// off by less than its own zero for angles (a straight spline's, say) is not said. A loft that
+/// narrows to a point between its sections says so too (scx PF7206).
+pub(crate) fn loft_warnings(warnings: &[scx_brep::op::Warning]) {
+    crate::scx::pinched_notice(warnings, "the loft narrows to a single point");
     for w in warnings {
         let scx_brep::op::WarningKind::LeaveAngleOff { last, by, at: [x, y, z] } = w.kind else { continue };
         if by.rad() <= scx_num::math::EFF_ZERO_RAD {
