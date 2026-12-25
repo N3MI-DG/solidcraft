@@ -1261,3 +1261,92 @@ fn an_older_loft_moves_onto_its_rails_only_when_its_edit_changes_them_and_says_s
         assert!((now - want).abs() < 1e-6 * want, "swapped {swap}: {now}, wanted {want}");
     }
 }
+
+/// A square of half side 10 whose sides bow in by 2 (arcs of radius 26 through (±10, -10) and
+/// (0, -8), and the same turned) at z = 0, and a circle of radius 5 at z = 20: between the control
+/// points of its arcs a loft of them drifts off its end angle unless it is held along the end.
+fn bowed_sections(h: &mut Harness) -> serde_json::Value {
+    let sides = [[[-10, -10], [0, -8], [10, -10]], [[10, -10], [8, 0], [10, 10]], [[10, 10], [0, 8], [-10, 10]], [[-10, 10], [-8, 0], [-10, -10]]];
+    let arcs = sides.map(|[start, through, end]| ("sketch.arc.three_point", json!({"start": start, "through": through, "end": end})));
+    let low = sketch_at(h, "Bowed", 0, &arcs);
+    let high = sketch_at(h, "Ring", 20, &[("sketch.circle.center", json!({"center": [0, 0], "radius": 5}))]);
+    json!([{"sketch": low}, {"sketch": high}])
+}
+
+const HOLD_ANGLE: &str = "dialog:checkbox:ui.loft_hold_angle";
+
+/// A Loft or Surface Loft saved before its end angles were held along the whole end, with an angle,
+/// offers to hold it so (behaviour decision 159). Left alone, OK keeps its shape; ticked, the
+/// preview and OK give the shape a loft made now has, and Undo brings the old one back. A marked
+/// loft, and an old one without an angle, show no check box.
+#[test]
+fn an_older_loft_with_an_end_angle_offers_to_hold_it_along_the_whole_end() {
+    for command in ["solid.loft", "surface.loft"] {
+        let mut h = Harness::new();
+        let sections = bowed_sections(&mut h);
+        for (name, angle, along) in [("Old", 15.0, false), ("New", 15.0, true), ("Straight", 0.0, false)] {
+            let loft = json!({
+                "sections": sections, "leave": [{"angle": angle}, null], "angle_along_end": along,
+                "name": name, "body_name": format!("{name} body"),
+            });
+            h.app.run(command, loft).unwrap();
+        }
+        let marked = |h: &Harness, name: &str| match h.app.session.doc.find_feature(name).unwrap().kind {
+            FeatureKind::Loft { angle_along_end, .. } | FeatureKind::SurfaceLoft { angle_along_end, .. } => angle_along_end,
+            ref other => panic!("{other:?}"),
+        };
+        // The area: a solid and a sheet both have one.
+        let area = |st: &solidcraft_engine::doc::ModelState, name: &str| {
+            solidcraft_engine::doc::kernel::measure(&st.body(&format!("{name} body")).unwrap().body).unwrap().area
+        };
+        let now = |h: &Harness, name: &str| area(&h.app.session.world_state().unwrap(), name);
+        let previewed = |h: &Harness| {
+            let commands = crate::dialogs::apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap();
+            area(&h.app.session.preview_world(&commands).unwrap().after, "Old")
+        };
+        let (old, held) = (now(&h, "Old"), now(&h, "New"));
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-9 * b;
+        assert!((old - held).abs() > 1e-4 * held, "{command}: the two rules differ here: {old}, {held}");
+
+        for (name, offered) in [("New", false), ("Straight", false), ("Old", true)] {
+            edit(&mut h, name);
+            assert_eq!(crate::scenario::rect_of(HOLD_ANGLE).is_some(), offered, "{command} {name}");
+            if name == "Old" {
+                assert!(near(previewed(&h), old), "{command}: unticked, the preview is as it was");
+            }
+            let was = marked(&h, name);
+            ok(&mut h);
+            assert_eq!(marked(&h, name), was, "{command} {name}: left alone");
+        }
+        assert!(near(now(&h, "Old"), old), "{command}: left alone, it is as it was");
+
+        edit(&mut h, "Old");
+        h.step(&json!({"widget": "Hold the angle along the whole end"})).unwrap();
+        h.frames(2);
+        assert!(near(previewed(&h), held), "{command}: the preview follows the check box");
+        ok(&mut h);
+        assert!(marked(&h, "Old") && near(now(&h, "Old"), held), "{command}: {} held, {held} made so", now(&h, "Old"));
+        edit(&mut h, "Old");
+        assert!(crate::scenario::rect_of(HOLD_ANGLE).is_none(), "{command}: it is no older loft now");
+        h.step(&json!({"widget": "Cancel"})).unwrap();
+        h.app.run("edit.undo", json!({})).unwrap();
+        assert!(!marked(&h, "Old") && near(now(&h, "Old"), old), "{command}: undone");
+    }
+}
+
+/// An old loft without an end angle, given its first in the window, holds it along the whole end
+/// without being asked, and the window shows no check box: there was no angled shape to keep.
+#[test]
+fn an_older_loft_given_its_first_angle_in_the_window_holds_it() {
+    let mut h = Harness::new();
+    let sections = bowed_sections(&mut h);
+    h.app.run("solid.loft", json!({"sections": sections, "angle_along_end": false, "name": "Loft"})).unwrap();
+    edit(&mut h, "Loft");
+    h.app.dialog.as_mut().unwrap().extra.insert("leave".into(), json!([{"angle": 15.0, "strength": 1.0}, null]));
+    h.frames(4);
+    assert!(crate::scenario::rect_of(HOLD_ANGLE).is_none());
+    ok(&mut h);
+    let FeatureKind::Loft { leave, angle_along_end, .. } = &h.app.session.doc.find_feature("Loft").unwrap().kind else { panic!() };
+    assert_eq!(leave[0].map(|l| l.angle), Some(15.0));
+    assert!(*angle_along_end);
+}

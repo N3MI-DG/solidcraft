@@ -398,6 +398,17 @@ pub enum FeatureNote {
         /// How many more faces went with it.
         others: usize,
     },
+    /// A loft's end asks an angle that its walls are held to at some places only, because its
+    /// section has a curve that is neither a line nor a circular arc, or the walls would need too
+    /// high a degree (behaviour decision 159, scx PF8131 `LeaveAngleOff`).
+    LoftAngleOff {
+        /// Whether it is the last section, not the first.
+        last: bool,
+        /// The largest angle the walls were seen off the one asked for, radians.
+        by: f64,
+        /// Where that was, on the section.
+        at: solidcraft_values::Vec3,
+    },
 }
 
 /// What ends where the walls meet ([`FeatureNote::EndedShort`]).
@@ -422,7 +433,7 @@ impl FeatureNote {
             Self::DraftStraightened { face, .. } => face.iter().copied().collect(),
             Self::ShellWallsMeet { openings, .. } | Self::ShellCavityGone { openings, .. } => openings.clone(),
             Self::DraftEndedShort { face, .. } | Self::FaceUsedUp { face, .. } => vec![*face],
-            Self::TrimSideUnproved { .. } | Self::EndedShort { .. } => Vec::new(),
+            Self::TrimSideUnproved { .. } | Self::EndedShort { .. } | Self::LoftAngleOff { .. } => Vec::new(),
         }
     }
 
@@ -454,6 +465,8 @@ impl FeatureNote {
             Self::DraftEndedShort { reached: Some(_), .. } => "diagnostic.draft_ended_short",
             Self::DraftEndedShort { .. } | Self::FaceUsedUp { others: 0, .. } => "diagnostic.draft_face_used_up",
             Self::FaceUsedUp { .. } => "diagnostic.draft_faces_used_up",
+            Self::LoftAngleOff { last: false, .. } => "diagnostic.loft_angle_off_first",
+            Self::LoftAngleOff { last: true, .. } => "diagnostic.loft_angle_off_last",
         }
     }
 
@@ -502,6 +515,11 @@ impl FeatureNote {
                 ("face", solidcraft_values::numbering::shown(*face).to_string()),
                 ("others", others.to_string()),
             ],
+            // Rounded up, as the words say "up to".
+            Self::LoftAngleOff { by, .. } => {
+                let tenths = (by * (180.0 / std::f64::consts::PI) * 10.0).ceil().max(1.0);
+                vec![("angle", format!("{:.1}", tenths / 10.0))]
+            }
         }
     }
 
@@ -563,6 +581,8 @@ impl FeatureNote {
                 arg("others"),
                 arg("place")
             ),
+            "diagnostic.loft_angle_off_first" => format!("The angle at the first section is approximate: up to {}° off", arg("angle")),
+            "diagnostic.loft_angle_off_last" => format!("The angle at the last section is approximate: up to {}° off", arg("angle")),
             "diagnostic.shell_walls_meet" => {
                 format!("Walls of {} mm meet: the shell leaves no cavity, so the body stays solid", arg("wall"))
             }
@@ -658,6 +678,21 @@ pub(crate) fn ended_short(warnings: &[scx_brep::op::Warning]) {
         };
         let at = solidcraft_values::Vec3::new(x.mm(), y.mm(), z.mm());
         feature_note(FeatureNote::EndedShort { at, reached: reached.map(|r| r.mm()), asked: asked.mm(), what });
+    }
+}
+
+/// A loft's `LeaveAngleOff` warnings (scx PF8131) as typed notes, each with its place kept as the
+/// warning's ([`warning_at`]): call it once the loft is made. scx gives one for every such end; one
+/// off by less than its own zero for angles (a straight spline's, say) is not said.
+pub(crate) fn loft_angle_off(warnings: &[scx_brep::op::Warning]) {
+    for w in warnings {
+        let scx_brep::op::WarningKind::LeaveAngleOff { last, by, at: [x, y, z] } = w.kind else { continue };
+        if by.rad() <= scx_num::math::EFF_ZERO_RAD {
+            continue;
+        }
+        let at = solidcraft_values::Vec3::new(x.mm(), y.mm(), z.mm());
+        warning_at(crate::failure::location::Site::point(at));
+        feature_note(FeatureNote::LoftAngleOff { last, by: by.rad(), at });
     }
 }
 

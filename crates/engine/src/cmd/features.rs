@@ -161,6 +161,7 @@ pub static COMMANDS: &[CommandSpec] = &[
             "centerline?: {sketch, curves: [ids in order]} (one chain of lines, arcs and splines meeting tangent, crossing or ending on the plane of every section, in the sections' order; it need not pass through the profiles: the loft follows it like a sweep along its path, the sections between staying square to it while they blend from one profile to the next; not with rails, an apex or sections that have holes); ",
             "connectors?: [[{curve: id, at: 0…1}, …]] (at most 64, each one point on every section in order, on a curve of that section's sketch at the fraction of the curve's own parameter: the walls join these points; the vertices between pair as without them; not on sections with holes, an apex or a centerline); ",
             "leave?: [null | {angle?: degrees within 85 either way (default 0, positive turns outwards), strength?: above 0 and below 3 (default 1)}, same for the last section] (how the loft leaves its first section and arrives at its last against the loft without it; not with rails, an apex or a centerline); ",
+            "angle_along_end?: bool (default true: an end angle is held at every point of the end, where the end is of lines and arcs; false: at the section's control points only, as lofts saved before it keep; timeline.redefine without it keeps what the loft has, and holds the first angle given to a loft that had none along the end); ",
             "continuity?: [g0|g1|g2|g3, g0|g1|g2|g3] (each end, default g0: how smoothly the loft meets the straight extrusion of its first and last section, square to the section's plane, such as the walls of a body extruded from it — g0 only passes through the section, g1 tangent, g2 curvature, g3 the change of curvature; with one or two rails the end leaves square and the loft follows the rails from there; not with three or more rails, an apex, a centerline, connectors or an end angle or strength); ",
             "operation?: new|join|cut|intersect|new_component (new_component: the new body in a new component under the active one, which stays active; the feature belongs to that component), component_name?: string (with new_component: the component's name; default Component1, Component2…), new_component?: bool (true: as operation new_component; false, in timeline.redefine: take the feature out of the component it started), touching?, keep_removed?: bool (as solid.extrude's), targets? (Join excludes hidden bodies from automatic targets; explicit targets or participants may include them)",
             feature_common_doc!(all_bodies_touched),
@@ -9889,11 +9890,19 @@ pub(crate) fn loft_shape_params(p: &Value, cmd: &str, count: usize) -> Result<(V
     Ok((connectors, leave))
 }
 
+/// A loft's `angle_along_end` (behaviour decision 159): held along the whole end without it.
+pub(crate) fn loft_angle_along_end(p: &Value, cmd: &str) -> Result<bool> {
+    match p.get("angle_along_end") {
+        None | Some(Value::Null) => Ok(true),
+        Some(v) => v.as_bool().ok_or_else(|| bad(cmd, "`angle_along_end` must be true or false")),
+    }
+}
+
 /// What the app draws to edit a loft's shape (#16528, [`solidcraft_doc::loft_handles`]): for the
 /// loft `command` (`solid.loft` or `surface.loft`) would make with `params`, worked out on a
 /// scratch copy of the session, so a dialog's preview and an existing feature's parameters both
-/// give it. With `edited`, the loft those parameters redefine, it is spaced as that one stays
-/// ([`super::edit::keep_loft_spacing`]). Nothing in `s` changes.
+/// give it. With `edited`, the loft those parameters redefine, it keeps the marks of that one
+/// ([`super::edit::keep_loft_marks`]). Nothing in `s` changes.
 pub(crate) fn loft_handles(
     s: &Session,
     command: &str,
@@ -9908,7 +9917,7 @@ pub(crate) fn loft_handles(
         _ => return Err(EngineError::Other("loft handles are for solid.loft or surface.loft".into())),
     };
     if let Some(old) = edited.and_then(|name| s.doc.find_feature(name)) {
-        super::edit::keep_loft_spacing(&old.kind, &mut kind);
+        super::edit::keep_loft_marks(&old.kind, &mut kind, params);
     }
     // A section given as a body face is a sketch the copy made: evaluate it.
     scratch.refresh();
@@ -10095,6 +10104,7 @@ pub(super) fn loft_kind(s: &mut Session, p: &Value) -> Result<FeatureKind> {
         continuity,
         rails_leaning: false,
         measured_spacing: true,
+        angle_along_end: loft_angle_along_end(p, cmd)?,
     })
 }
 

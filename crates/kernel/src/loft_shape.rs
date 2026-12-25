@@ -5,7 +5,7 @@
 //!
 //! No connector and both ends at their default build exactly the loft without them.
 
-use scx_make::loft::{Connector, Leave as OpsLeave, LoftRefusal, SectionPoint as LoftSectionPoint};
+use scx_make::loft::{Connector, Leave as OpsLeave, LeaveRule, Leaves, LoftRefusal, SectionPoint as LoftSectionPoint};
 use scx_num::frame::Frame;
 use scx_num::vector2d::Point2;
 use scx_num::vector3d::{Point3, Vec3 as XVec3};
@@ -140,6 +140,49 @@ impl LoftLeave {
     }
 }
 
+/// Where along an end a loft holds the angle of its [`LoftLeave`] (behaviour decision 159, scx
+/// PF8131). It says nothing where both ends' angles are 0: the loft is then the same under either.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LoftAngleRule {
+    /// At every point of the end. An end with a piece that is neither a line nor a circular arc is
+    /// held as [`Self::ControlPoints`] holds it, and the feature says how far off it is
+    /// ([`crate::FeatureNote::LoftAngleOff`]).
+    #[default]
+    AlongEnd,
+    /// At the section's control points only, the walls drifting off the angle between them without
+    /// a word: lofts saved before that rule, which keep the shape they were made with.
+    ControlPoints,
+}
+
+impl LoftAngleRule {
+    /// As scx takes it.
+    pub(crate) fn ops(self) -> LeaveRule {
+        match self {
+            Self::AlongEnd => LeaveRule::AlongEnd,
+            Self::ControlPoints => LeaveRule::ControlPoints,
+        }
+    }
+}
+
+/// An scx loft whose end angles are held by `rule`, free at both ends. Every loft of this crate
+/// starts here: scx's own `new` holds them along the end without asking, so a call that forgot a
+/// saved loft's rule would change its shape in silence (the test `every_loft_names_its_angle_rule`).
+pub(crate) fn loft_by(rule: LoftAngleRule) -> scx_make::loft::Loft {
+    scx_make::loft::Loft::new().with_leave_rule(rule.ops())
+}
+
+/// A surface loft through curve sections (`scx_make::loft::loft_sheet`) whose end angles are held
+/// by `rule`: the one call of it, as [`loft_by`] is for the others.
+pub(crate) fn sheet_by(
+    sections: &[Vec<scx_make::PatchSide>],
+    degree: usize,
+    leaves: [OpsLeave; 2],
+    rule: LoftAngleRule,
+    cx: &mut scx_brep::op::Cx<'_>,
+) -> std::result::Result<scx_make::Made<scx_make::loft::LoftSheet>, scx_make::MakeError> {
+    scx_make::loft::loft_sheet(sections, degree, Leaves::from(leaves).with_rule(rule.ops()), cx)
+}
+
 /// A loft's shape control: its connectors, each one point on every section in the order the
 /// sections are given, how it leaves its first and arrives at its last section given, and how
 /// smoothly it meets each end section's extrusion (`continuity`, `g0` at both ends: as without
@@ -148,6 +191,8 @@ impl LoftLeave {
 pub struct LoftShape {
     pub connectors: Vec<Vec<LoftPoint>>,
     pub leave: [LoftLeave; 2],
+    /// Where along each end the angle of its `leave` is held.
+    pub angle_rule: LoftAngleRule,
     pub continuity: [crate::Continuity; 2],
     /// The draft (radians) each end above `g0` leaves along: 0 square to the section's plane,
     /// otherwise along the section's extrusion drafted by it, outward from its inside when
@@ -167,6 +212,7 @@ impl Default for LoftShape {
         Self {
             connectors: Vec::new(),
             leave: [LoftLeave::default(); 2],
+            angle_rule: LoftAngleRule::default(),
             continuity: [crate::Continuity::G0; 2],
             draft: [0.0; 2],
             homogeneous_spacing: false,
@@ -176,7 +222,8 @@ impl Default for LoftShape {
 
 impl LoftShape {
     /// Whether it changes nothing: no connector, both ends at their default and at `g0`, the
-    /// sections spaced as a new loft's.
+    /// sections spaced as a new loft's. [`Self::angle_rule`] is not asked: with both ends at their
+    /// default it changes nothing.
     pub fn is_plain(&self) -> bool {
         self.connectors.is_empty() && self.leaves_default() && self.free_ends() && !self.homogeneous_spacing
     }
@@ -429,6 +476,11 @@ pub(crate) fn refusal(r: &LoftRefusal, count: usize, reversed: bool) -> KernelEr
         LoftRefusal::WallsCross { how: scx_make::loft::Crossed::Width, .. } => {
             "a flat wall of the loft would turn over between its sections: turn or move a section, or add one between them".into()
         }
+        // An angle held all along an end can carry the walls through each other at a narrow corner
+        // (scx PF8131), so the advice on it is scx's own.
+        LoftRefusal::WallsCross { how: scx_make::loft::Crossed::Walls, .. } => {
+            "two walls of the loft would cross between its sections: turn or move a section, or add a guide rail or a connector. Where an end asks an angle or a strength, a smaller one may keep them apart".into()
+        }
         LoftRefusal::WallsCross { .. } => {
             "two walls of the loft would cross between its sections: turn or move a section, or add a guide rail or a connector".into()
         }
@@ -663,7 +715,8 @@ pub fn loft_paired_points(
         })
         .collect::<Result<Vec<_>>>()?;
     let rails = rails.iter().map(|r| rail_curve(r, sections.first().map(|(p, _)| p))).collect::<Result<Vec<_>>>()?;
-    let how = scx_make::loft::Loft::new().with_connectors(connectors);
+    // The pairing, which no end angle changes.
+    let how = loft_by(shape.angle_rule).with_connectors(connectors);
     let asked = LoftSectionPoint { segment: point.piece, fraction: point.fraction };
     let paired = crate::scx::with_cx(|cx| scx_make::loft::loft_paired_points(&given, &how, &rails, section, asked, cx))
         .map_err(|e| make_error("loft pairing", e))?;
@@ -675,6 +728,7 @@ pub fn loft_paired_points(
 /// segments on section `k`), and the caps.
 pub(crate) fn loft_body(made: scx_make::Made<scx_make::loft::LoftFaces>, counts: &[usize]) -> Result<crate::body::Body> {
     use solidcraft_kernel_api::history::{Change, FaceOrigin, FaceProv};
+    crate::validation::loft_angle_off(&made.faces.warnings);
     let faces = made.faces;
     let mut held = crate::scx::ScxBody::hold(made.body);
     let (face_ids, edge_count) = (held.ids().faces.clone(), held.ids().edges.len());
@@ -714,4 +768,118 @@ pub(crate) fn loft_body(made: scx_make::Made<scx_make::loft::LoftFaces>, counts:
     };
     held.history = Some(history);
     Ok(crate::body::Body::of_scx(held).with_kernel_history(&[]))
+}
+
+#[cfg(test)]
+mod tests {
+    use solidcraft_geom::LINEAR_TOL;
+    use solidcraft_values::Loop2;
+
+    use super::*;
+
+    /// Every loft names the rule its end angles are held by: scx's own `Loft::new`, `Loft::default`
+    /// and `loft_sheet` hold them along the end without asking, so a call of one of them outside
+    /// [`loft_by`] and [`sheet_by`] would change saved lofts in silence. This reads the source as
+    /// text: a call through a renamed import (`use ... as ...`) would get past it.
+    #[test]
+    fn every_loft_names_its_angle_rule() {
+        const SILENT: [&str; 4] = ["Loft::new(", "Loft::default(", "loft::Loft {", "loft::loft_sheet("];
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut dirs = vec![src];
+        let mut calls = Vec::new();
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    // The code alone, up to a comment, and without the list above.
+                    for line in text.lines().filter_map(|l| l.split("//").next()).filter(|l| !l.contains("SILENT")) {
+                        if SILENT.iter().any(|call| line.contains(call)) {
+                            calls.push(format!("{}: {}", path.file_name().unwrap().to_string_lossy(), line.trim()));
+                        }
+                    }
+                }
+            }
+        }
+        calls.sort();
+        assert_eq!(calls.len(), 2, "only `loft_by` and `sheet_by` call these: {calls:#?}");
+        assert!(calls.iter().all(|c| c.starts_with("loft_shape.rs: ") && c.contains("rule.ops()")), "{calls:#?}");
+    }
+
+    /// The square of half side 10 with its sides bowed in by `bow`, in z = 0, and a circle of radius
+    /// 5 at z = 20.
+    fn bowed(bow: f64) -> Vec<(Plane, Loop2)> {
+        let radius = (100.0 + bow * bow) / (2.0 * bow);
+        let half = (10.0 / radius).det_asin();
+        let up = std::f64::consts::FRAC_PI_2;
+        let segs = (0..4)
+            .map(|k| {
+                let (x, y) = [(0.0, 1.0), (-1.0, 0.0), (0.0, -1.0), (1.0, 0.0)][k];
+                let far = bow - 10.0 - radius;
+                let turn = up * (1.0 + k as f64);
+                Seg2::Arc { center: Vec2::new(x * far, y * far), radius, start: turn + half, sweep: -2.0 * half }
+            })
+            .collect();
+        vec![(Plane::XY, Loop2 { segs }), (Plane::XY.offset(20.0), Loop2::circle(Vec2::ZERO, 5.0))]
+    }
+
+    fn lofted(sections: &[(Plane, Loop2)], angles: [f64; 2], angle_rule: LoftAngleRule) -> Result<crate::Body> {
+        let count = sections.iter().map(|(_, l)| l.segs.len()).sum();
+        let shape = LoftShape { leave: angles.map(|angle| LoftLeave { angle, strength: 1.0 }), angle_rule, ..LoftShape::default() };
+        crate::loft_with_rails_shaped(sections, &vec![false; count], &[], crate::RailFit::Scale, &shape)
+    }
+
+    /// Held at every point of the end, the walls of a square whose sides bow in by 4 mm pass through
+    /// each other at its narrow corners: refused, saying that a smaller angle may help. A loft saved
+    /// before that rule still builds with the same numbers.
+    #[test]
+    fn walls_that_cross_for_their_end_angle_say_a_smaller_one_may_help() {
+        let refused = lofted(&bowed(4.0), [15.0, 30.0], LoftAngleRule::AlongEnd).unwrap_err().to_string();
+        assert!(refused.contains("two walls of the loft would cross") && refused.contains("a smaller one may keep them apart"), "{refused}");
+        for (angles, rule) in [([15.0, 30.0], LoftAngleRule::ControlPoints), ([0.0, 0.0], LoftAngleRule::AlongEnd)] {
+            let body = lofted(&bowed(4.0), angles, rule).unwrap();
+            assert!(body.validity().is_empty(), "{:?}", body.validity());
+        }
+    }
+
+    /// A surface loft of open sections, an arc and a line above it, leaves the arc at the angle asked
+    /// at every point of it, and with the older rule drifts off it between the control points.
+    #[test]
+    fn an_open_surface_loft_holds_its_angle_as_its_rule_says() {
+        let (radius, half) = (26.0, (10.0_f64 / 26.0).det_asin());
+        let up = std::f64::consts::FRAC_PI_2;
+        let arc = Seg2::Arc { center: Vec2::new(0.0, -radius), radius, start: up + half, sweep: -2.0 * half };
+        let line = Seg2::Line { a: Vec2::new(-5.0, 0.0), b: Vec2::new(5.0, 0.0) };
+        let sections = [(Plane::XY, vec![arc]), (Plane::XY.offset(20.0), vec![line])];
+        let made = |angle: f64, strength: f64, angle_rule: LoftAngleRule| {
+            let leave = [LoftLeave { angle, strength }, LoftLeave::default()];
+            let shape = LoftShape { leave, angle_rule, ..LoftShape::default() };
+            crate::loft_sheet_shaped(&sections, &[vec![false], vec![false]], &[], crate::RailFit::Scale, true, &shape).unwrap()
+        };
+        // The angle the sheet leaves the arc in, about the arc's tangent, at 19 points of it.
+        let leaves = |body: &crate::Body| -> Vec<f64> {
+            (1..20)
+                .map(|i| {
+                    let (sin, cos) = (half * (f64::from(i) / 10.0 - 1.0)).det_sin_cos();
+                    let n = body.face_normal_at(0, Vec3::new(radius * sin, radius * (cos - 1.0), 0.0)).unwrap().unwrap();
+                    let into = Vec3::new(cos, -sin, 0.0).cross(n);
+                    let into = if into.z < 0.0 { into * -1.0 } else { into };
+                    into.dot(Vec3::new(sin, cos, 0.0)).det_atan2(into.z)
+                })
+                .collect()
+        };
+        // A strength alone leaves in the free sheet's direction, and is built by the same call as an angle.
+        let free = leaves(&made(0.0, 1.5, LoftAngleRule::AlongEnd));
+        // How far the turn from the free sheet is from 15 degrees, to either side, at most.
+        let off = |rule| {
+            let turned = leaves(&made(15.0, 1.0, rule));
+            turned.iter().zip(&free).fold(0.0_f64, |most, (t, f)| most.max(((t - f).abs() - 15.0_f64.to_radians()).abs()))
+        };
+        // Half the arc's chord turned by this moves its end by the design's tolerance.
+        let close = LINEAR_TOL / 10.0;
+        assert!(off(LoftAngleRule::AlongEnd) < close, "{}", off(LoftAngleRule::AlongEnd));
+        assert!(off(LoftAngleRule::ControlPoints) > 1e3 * close, "{}", off(LoftAngleRule::ControlPoints));
+    }
 }

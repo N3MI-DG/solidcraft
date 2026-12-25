@@ -1,0 +1,34 @@
+{
+  "en": {
+    "ui.loft_hold_angle": "Hold the angle along the whole end",
+    "ui.loft_hold_angle_tip": "This loft was made by an older version, which held the end angle only at some points of the section. Turn this on to hold it at every point. The shape of the loft changes."
+  },
+  "ar": {
+    "ui.loft_hold_angle": "تثبيت الزاوية على امتداد الطرف كله",
+    "ui.loft_hold_angle_tip": "أُنشئ هذا التشكيل الانتقالي بإصدار أقدم كان يثبّت زاوية الطرف عند بعض نقاط المقطع فقط. فعّل هذا الخيار لتثبيتها عند كل نقطة. يتغير عندئذٍ شكله."
+  },
+  "he": {
+    "ui.loft_hold_angle": "שמור על הזווית לאורך כל הקצה",
+    "ui.loft_hold_angle_tip": "הלופט הזה נוצר בגרסה ישנה יותר, ששמרה על זווית הקצה רק בחלק מנקודות החתך. הפעל כדי לשמור עליה בכל נקודה. צורת הלופט תשתנה."
+  },
+  "ja": {
+    "ui.loft_hold_angle": "端全体で角度を保持",
+    "ui.loft_hold_angle_tip": "このロフトは、断面の一部の点でのみ端の角度を保持する古いバージョンで作成されました。オンにすると、すべての点で角度を保持します。ロフトの形状が変わります。"
+  },
+  "vi": {
+    "ui.loft_hold_angle": "Giữ góc dọc toàn bộ đầu",
+    "ui.loft_hold_angle_tip": "Hình vuốt nối này được tạo bằng phiên bản cũ, chỉ giữ góc đầu tại một số điểm của tiết diện. Bật tùy chọn này để giữ góc tại mọi điểm. Hình dạng của nó sẽ thay đổi."
+  },
+  "zh": {
+    "ui.loft_hold_angle": "沿整个端部保持角度",
+    "ui.loft_hold_angle_tip": "此放样由旧版本创建，旧版本只在截面的部分点上保持端部角度。启用后，每个点都保持该角度。放样的形状会改变。"
+  },
+  "de": {
+    "ui.loft_hold_angle": "Winkel am ganzen Ende halten",
+    "ui.loft_hold_angle_tip": "Diese Erhebung stammt aus einer älteren Version, die den Endwinkel nur an einigen Punkten des Querschnitts hielt. Eingeschaltet wird er an jedem Punkt gehalten. Ihre Form ändert sich dadurch."
+  },
+  "ko": {
+    "ui.loft_hold_angle": "끝 전체에서 각도 유지",
+    "ui.loft_hold_angle_tip": "이 로프트는 단면의 일부 점에서만 끝 각도를 유지하던 이전 버전에서 만들어졌습니다. 켜면 모든 점에서 각도를 유지합니다. 로프트의 형상이 바뀝니다."
+  }
+}

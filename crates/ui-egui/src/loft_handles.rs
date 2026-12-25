@@ -25,7 +25,7 @@ use crate::viewport::Proj;
 use egui::{Color32, Pos2, Stroke, vec2};
 use serde_json::{Map, Value, json};
 use solidcraft_engine::doc::expr::Kind as ValueKind;
-use solidcraft_engine::doc::{LoftConnector, LoftConnectorPoint, LoftEndLeave, LoftHandleAt, LoftHandleSection, LoftHandles};
+use solidcraft_engine::doc::{FeatureKind, LoftConnector, LoftConnectorPoint, LoftEndLeave, LoftHandleAt, LoftHandleSection, LoftHandles};
 use solidcraft_engine::geom::prelude::*;
 use solidcraft_kernel::api::Vec3;
 use solidcraft_math::det::DetMath;
@@ -37,6 +37,10 @@ use std::sync::Arc;
 const CONNECTORS: &str = "connectors";
 /// The dialog parameter that holds the first and the last section's `{angle, strength}` (or null).
 const LEAVE: &str = "leave";
+/// The dialog parameter that has the ends' angles held along the whole end. The dialog holds it
+/// only once it is ticked for a loft saved without it ([`legacy_angle`]): without it the command
+/// keeps what the loft has.
+const ALONG_END: &str = "angle_along_end";
 /// Each end's crown, which an edited Surface Loft keeps and its dialog does not show.
 const CROWN: &str = "crown";
 /// The most connectors a loft takes (the engine's `MAX_LOFT_CONNECTORS`).
@@ -298,6 +302,20 @@ pub(crate) fn shape_params(extra: &Map<String, Value>, sections: usize, p: &mut 
     if let Some(Value::Array(list)) = extra.get(LEAVE) {
         m.insert(LEAVE.into(), json!([list.first().cloned().unwrap_or(Value::Null), list.get(1).cloned().unwrap_or(Value::Null)]));
     }
+    if let Some(along) = extra.get(ALONG_END) {
+        m.insert(ALONG_END.into(), along.clone());
+    }
+}
+
+/// Whether `kind` is a loft saved before its end angles were held along the whole end, with an
+/// angle at an end (behaviour decision 159): its dialog offers to hold it so.
+pub(crate) fn legacy_angle(kind: &FeatureKind) -> bool {
+    match kind {
+        FeatureKind::Loft { leave, angle_along_end: false, .. } | FeatureKind::SurfaceLoft { leave, angle_along_end: false, .. } => {
+            LoftEndLeave::any_angle(leave)
+        }
+        _ => false,
+    }
 }
 
 /// The command's parameters `p` for a loft along a centerline, which takes no connectors or end
@@ -518,7 +536,26 @@ pub(crate) fn rows(app: &SolveApp, host: &mut impl ToolBody, d: &mut Dialog) -> 
             }
         }
     }
+    hold_angle_row(host, d);
     enter
+}
+
+/// Hold the angle along the whole end, on a loft saved while an end's angle was held at its
+/// section's control points only, as long as an end has an angle. Ticked, the loft saves
+/// `angle_along_end` and its shape changes; unticked, it keeps the shape it was saved with.
+fn hold_angle_row(host: &mut impl ToolBody, d: &mut Dialog) {
+    let angled = d.loft_shape.ends_shown.iter().enumerate().any(|(end, [angle_shown, _])| *angle_shown && leave_of(&d.extra, end).0 != 0.0);
+    if !d.legacy_loft_angle || !angled {
+        return;
+    }
+    let before = d.extra.get(ALONG_END).and_then(Value::as_bool).unwrap_or(false);
+    let mut hold = before;
+    host.show([Field::toggle("loft_hold_angle", "ui.loft_hold_angle", &mut hold).with_help(tr!("ui.loft_hold_angle_tip"))]);
+    if hold && !before {
+        d.extra.insert(ALONG_END.into(), json!(true));
+    } else if before && !hold {
+        d.extra.remove(ALONG_END);
+    }
 }
 
 /// What the dialog says about its connectors: that the stored ones do not fit the sections now

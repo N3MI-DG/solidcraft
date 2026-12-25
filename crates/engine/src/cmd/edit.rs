@@ -3118,6 +3118,9 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
     }
     keep_scale_thread_records(&f, &mut nf);
     let on_its_rails = !sets_path(set, "rails_leaning") && keep_rails_leaning_for_the_same_loft(&f, &mut nf);
+    if !sets_path(set, "angle_along_end") {
+        hold_first_loft_angle(&f.kind, &mut nf.kind);
+    }
     if !sets_path(set, "extent.pick_clamped") {
         keep_pick_clamped_for_the_same_picks(&f, &mut nf);
     }
@@ -5364,11 +5367,44 @@ fn keep_rails_leaning_for_the_same_loft(before: &Feature, after: &mut Feature) -
 
 /// A loft saved before its sections were spaced by points on them (`measured_spacing`, #33625)
 /// keeps the spacing it was made with, whatever a redefine changes, its sections and rails too, so
-/// an edit moves only what it changes. Making the loft again gives it the new spacing.
-pub(super) fn keep_loft_spacing(before: &FeatureKind, after: &mut FeatureKind) {
+/// an edit moves only what it changes. Making the loft again gives it the new spacing. One saved
+/// before its end angles were held all along the ends (`angle_along_end`, behaviour decision 159)
+/// keeps its rule in the same way, unless the redefine's `params` name the rule or give the loft its
+/// first angle ([`hold_first_loft_angle`]).
+pub(super) fn keep_loft_marks(before: &FeatureKind, after: &mut FeatureKind, params: &Value) {
+    let named = params.get("angle_along_end").is_some_and(|v| !v.is_null());
     match (before, after) {
-        (FeatureKind::Loft { measured_spacing: was, .. }, FeatureKind::Loft { measured_spacing, .. })
-        | (FeatureKind::SurfaceLoft { measured_spacing: was, .. }, FeatureKind::SurfaceLoft { measured_spacing, .. }) => *measured_spacing = *was,
+        (FeatureKind::Loft { measured_spacing: spaced, angle_along_end: held, .. }, FeatureKind::Loft { measured_spacing, angle_along_end, .. })
+        | (
+            FeatureKind::SurfaceLoft { measured_spacing: spaced, angle_along_end: held, .. },
+            FeatureKind::SurfaceLoft { measured_spacing, angle_along_end, .. },
+        ) => {
+            *measured_spacing = *spaced;
+            if !named {
+                *angle_along_end = *held;
+            }
+        }
+        _ => {}
+    }
+    if !named {
+        hold_first_loft_angle(before, after);
+    }
+}
+
+/// A loft saved without `angle_along_end` gets it at the edit that first gives it an end angle:
+/// without an angle both rules make the same loft, so there is no shape to keep. A saved angle is a
+/// plain number, never an expression or a variable, and no configuration column changes it, so a
+/// saved 0 is 0 in every state of the design. If an end angle ever takes an expression, only a
+/// literal 0 may count here.
+fn hold_first_loft_angle(before: &FeatureKind, after: &mut FeatureKind) {
+    use solidcraft_doc::LoftEndLeave;
+    match (before, after) {
+        (FeatureKind::Loft { leave: was, .. }, FeatureKind::Loft { leave: is, angle_along_end, .. })
+        | (FeatureKind::SurfaceLoft { leave: was, .. }, FeatureKind::SurfaceLoft { leave: is, angle_along_end, .. })
+            if !LoftEndLeave::any_angle(was) && LoftEndLeave::any_angle(is) =>
+        {
+            *angle_along_end = true;
+        }
         _ => {}
     }
 }
@@ -6378,7 +6414,7 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     keep_from_curved_level_on_the_same_face(s, &old, &mut new);
     keep_scale_thread_records(&old, &mut new);
     let on_its_rails = keep_rails_leaning_for_the_same_loft(&old, &mut new);
-    keep_loft_spacing(&old.kind, &mut new.kind);
+    keep_loft_marks(&old.kind, &mut new.kind, &params);
     keep_pick_clamped_for_the_same_picks(&old, &mut new);
     let resized = keep_saved_radii_for_the_same_round(s, &old, &mut new);
     keep_to_snapped_face_on_the_same_pick(&old, &mut new);

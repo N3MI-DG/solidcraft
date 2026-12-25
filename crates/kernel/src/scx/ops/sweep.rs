@@ -675,7 +675,8 @@ pub(crate) fn loft(
                 // parameter, as solidcore's plain skin (`smlib_sweeps::loft`) builds it.
                 scx_make::loft::loft_piecewise(&made_sections, cx).map_err(|e| loft_refused("scx_make::loft::loft_piecewise", e, sections.len()))?
             } else {
-                let how = scx_make::loft::Loft::new();
+                // Free ends: no angle for the rule to hold.
+                let how = crate::loft_shape::loft_by(crate::LoftAngleRule::AlongEnd);
                 let given: Vec<(&Plane, &Loop2)> = sections.iter().map(|(p, l)| (p, l)).collect();
                 let tolerance = rail_tolerance(cx, &given).map_err(|e| loft_refused("scx_make::loft::loft_rails", e, sections.len()))?;
                 scx_make::loft::loft_rails(&made_sections, &how, &rails, rail_fit(fit), tolerance, cx)

@@ -1145,6 +1145,9 @@ pub struct Dialog {
     /// Editing a surface feature saved before `stays_surface` whose result closed into a solid
     /// (#21969): the form offers Keep as Surface, which saves `stays_surface: true`.
     pub(crate) legacy_closed_sheet: bool,
+    /// Editing a Loft or Surface Loft saved before `angle_along_end` with an angle at an end
+    /// (behaviour decision 159): the form offers to hold it along the whole end.
+    pub(crate) legacy_loft_angle: bool,
     /// Its handle drags, for Undo and Redo while it is open (#22838).
     pub(crate) drag_undo: crate::dialog_drag_undo::DragUndo,
     /// Loft and Surface Loft: the shape handles the engine last gave and the one being dragged
@@ -1614,6 +1617,7 @@ impl Dialog {
             auto_targets: AutoTargets::default(),
             new_sketch: false,
             legacy_closed_sheet: false,
+            legacy_loft_angle: false,
             drag_undo: Default::default(),
             loft_shape: Default::default(),
             path_plane_grip: None,
@@ -17332,6 +17336,7 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
         }
     }
     d.legacy_closed_sheet = legacy_closed_sheet(app, &f);
+    d.legacy_loft_angle = crate::loft_handles::legacy_angle(&f.kind);
     // The name the feature gave its body, if it gave one: shown in Body Name, kept on OK. A cut
     // names the material it keeps there (#29393), never a piece it split a body into.
     let names = if solidcraft_engine::doc::keeps_removed_material(&f.kind) { &f.kept_names } else { &f.body_names };
