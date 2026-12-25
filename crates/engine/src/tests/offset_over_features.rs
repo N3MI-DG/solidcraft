@@ -101,17 +101,20 @@ fn a_low_pin_the_round_covers_whole_is_inside_it() {
     assert!((got - bare(2.0)).abs() < 1e-5, "{got}");
 }
 
-/// A pin that ends up touching the round's edge exactly (its far side 2 from the wall) isn't
-/// built yet: refused, naming it, and the part stays as it was.
+/// A pin that ends up touching the round's edge exactly (its far side 2 from the wall) is kept
+/// like any other, in one piece with the block.
+///
+/// Test change: main doesn't build this one yet and refuses it, naming the pin (decision 125, scx
+/// PF7468). The volume is the block's with the wall moved, the round, and the pin out of it.
 #[test]
 fn a_move_that_would_lose_a_pin_is_refused_and_names_it() {
     let mut s = Session::default();
     walled(&mut s, 0.0, "B", Feature::Pin(6.0));
-    let before = volume(&mut s);
     let d = OFF + PIN - R;
-    let e = s.execute("solid.offset_face", &json!({"faces": [[1, -10, 18]], "distance": d})).unwrap_err().to_string();
-    assert!(e.contains("would remove the boss at (10.000, -12.450, 12.000)"), "{e}");
-    assert!((volume(&mut s) - before).abs() < 1e-9);
+    run(&mut s, "solid.offset_face", json!({"faces": [[1, -10, 18]], "distance": d}));
+    let (got, want) = (volume(&mut s), with(Feature::Pin(6.0), d));
+    assert!((got - want).abs() <= volume_slack(&mut s), "{got} against {want}");
+    assert_eq!(solid_pieces(&s), 1);
 }
 
 /// The volume of the body called `name`.

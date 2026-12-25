@@ -1074,6 +1074,16 @@ fn rel(a: f64, b: f64) -> f64 {
     (a - b).abs() / b.abs().max(1e-12)
 }
 
+/// How far a body's volume may be from the true one: the design's tolerance over all its faces.
+fn volume_slack(s: &mut Session) -> f64 {
+    solidcraft_geom::LINEAR_TOL * run(s, "inspect.measure", json!({}))["total"]["area_mm2"].as_f64().unwrap()
+}
+
+/// How many pieces of material the design's bodies have in all.
+fn solid_pieces(s: &Session) -> usize {
+    s.model.state().bodies.iter().map(|b| b.body.material_region_count()).sum()
+}
+
 /// Every body of the session passes scx's Full check (`solidcraft_kernel::validity`, strict:
 /// any finding fails, undecided ones too).
 fn full_check_clean(s: &Session) {

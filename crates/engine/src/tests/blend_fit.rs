@@ -8,7 +8,7 @@ use std::path::Path;
 
 use solidcraft_derive::json;
 
-use super::{crossing_chamfers, crossing_corners, full_check_clean, rel, run, volume};
+use super::{crossing_chamfers, crossing_corners, full_check_clean, rel, run, solid_pieces, volume, volume_slack};
 use crate::Session;
 
 fn open_fixture() -> Session {
@@ -2578,25 +2578,49 @@ fn a_bottom_offset_beside_a_chamfer_round_saved_by_0_69_0_opens_unchanged() {
 ///   x = 20, past the edge's end.
 ///
 /// Cutting the chamfer's plane right through would leave the post floating, or take the edge past
-/// the slot too. The rebuild refuses both as the release did: nothing came out differently, and
-/// the block is as saved. The two earlier chamfers take 3.2 each, less the 0.8^3 / 3 they share.
+/// the slot too. The rebuild does neither: the post keeps its column of the block, and the chamfer
+/// stops at the slot. Opened, both are shown as saved; the rebuild says that they came out
+/// differently and keeps the saved ones; Undo shows the rebuilt, and 1.9 builds as well.
+///
+/// The two earlier chamfers take 3.2 each, less the 0.8³ / 3 they share. One of `d` takes
+/// d² / 2 × 20 (20 is the block's length, and the way to the slot), less what those two had taken
+/// of it: with `m` the smaller of the way in and the way down, 4 ∫₀^0.8 (0.8 - m)(d / 2 - m) dm. The post's
+/// column, 0.4 to 0.7 in from the side, is d - 0.55 high over the chamfer in the mean.
+///
+/// Test change: main refuses both, as the release did. The tangent chain is on in both files (its
+/// default), but the edge past the slot starts at another vertex than the picked one ends at, so
+/// there is nothing for it to follow: that edge is whole (decision 154, D133). The post stays on
+/// its column (decision 125, scx PF7468).
 #[test]
 fn a_chamfer_0_69_0_refused_under_a_post_or_across_a_slot_stays_refused_when_opened() {
     let corner = 6.4 - 0.512 / 3.0;
-    for (file, saved) in
-        [("chamfer-under-a-post-refused-0.69.0.sc", 2000.0 - corner + 0.45), ("chamfer-across-a-slot-refused-0.69.0.sc", 3000.0 - corner - 15.0)]
-    {
+    let shared = |d: f64| 4.0 * (0.64 * d / 2.0 - 0.32 * (0.8 + d / 2.0) + 0.512 / 3.0);
+    for (file, saved, post) in [
+        ("chamfer-under-a-post-refused-0.69.0.sc", 2000.0 - corner + 0.45, true),
+        ("chamfer-across-a-slot-refused-0.69.0.sc", 3000.0 - corner - 15.0, false),
+    ] {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures").join(file);
         let mut s = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
         run(&mut s, "doc.open", json!({"path": path}));
-        let refused = |s: &Session| feature_error(s, "Front bevel").is_some_and(|e| e.contains("larger than the faces beside its edges"));
-        assert!(refused(&s), "{file}: 0.69.0 refused it: {:?}", feature_error(&s, "Front bevel"));
-        assert!(rel(volume(&mut s), saved) < 1e-9, "{file}: shown as saved: {}", volume(&mut s));
+        assert!((volume(&mut s) - saved).abs() <= volume_slack(&mut s), "{file}: shown as saved: {}", volume(&mut s));
         let said = s.settle_recheck(true).join(" ");
-        assert!(!said.contains("came out differently"), "{file}: {said}");
-        run(&mut s, "parameters.change", json!({"name": "bevel", "expression": "1.9 mm"}));
-        assert!(refused(&s), "{file}: still refused: {:?}", feature_error(&s, "Front bevel"));
-        assert!(rel(volume(&mut s), saved) < 1e-9, "{file}: the same at 1.9, built afresh: {}", volume(&mut s));
+        assert!(said.contains("Block came out differently"), "{file}: {said}");
+        assert!((volume(&mut s) - saved).abs() <= volume_slack(&mut s), "{file}: kept: {}", volume(&mut s));
+        run(&mut s, "edit.undo", json!({}));
+        for d in [2.0, 1.9] {
+            if d < 2.0 {
+                run(&mut s, "parameters.change", json!({"name": "bevel", "expression": format!("{d} mm")}));
+            }
+            assert_eq!(feature_error(&s, "Front bevel"), None, "{file} at {d}");
+            let column = if post { 0.09 * (d - 0.55) } else { 0.0 };
+            let (got, want) = (volume(&mut s), saved - (10.0 * d * d - shared(d) - column));
+            assert!((got - want).abs() <= volume_slack(&mut s), "{file} at {d}: {got} against {want}");
+            assert_eq!(solid_pieces(&s), 1, "{file} at {d}: one piece, the post standing on the block");
+            let body = s.model.state().bodies[0].body.clone();
+            assert!(s.model.state().bodies[0].is_closed(), "{file} at {d}");
+            let past = |i: i32| solidcraft_values::Vec3::new(23.0 + f64::from(i), 0.0, 10.0);
+            assert!(post || (0..=7).all(|i| body.contains(past(i))), "{file} at {d}: the edge past the slot is whole");
+        }
     }
 }
 
@@ -2604,33 +2628,51 @@ fn a_chamfer_0_69_0_refused_under_a_post_or_across_a_slot_stays_refused_when_ope
 /// earlier chamfers run into the picked edge's end, both refused by SolidCraft 0.69.0: of 5 under a
 /// pin of radius 0.8 on the band, which came loose from the block, and of 5 before a slot 2 deep
 /// from x = 40 to 48, past the edge's end, which also cut the edge beyond the slot (22410.58 mm³).
-/// Both are refused and leave the block as it was.
+/// The first is [`a_chamfer_under_a_pin_keeps_the_pin_on_its_column`]. The second is here.
+///
+/// Test change: main refuses both. With the tangent chain off only the picked edge is cut (D133),
+/// so the chamfer stops square where that edge does, at x = 40, below the slot's floor too, and
+/// the edge past the slot stays whole. With `a` the way in from the long side and `c` the way down
+/// from the top, it takes 5² / 2 × 40 less what the two chamfers of 6 at the start had taken of it,
+/// ∬ (6 - min(a, c)) over a + c < 5: 500 - (6 × 12.5 - 125 / 12) = 435.41667.
 #[test]
 fn a_chamfer_that_would_free_a_pin_or_cut_past_a_slot_is_refused() {
-    let pin = ("solid.cylinder", json!({"radius": 0.8, "height": 6, "base": [30, 18, 20], "axis": [0, 0, 1], "operation": "join"}));
-    let slot = ("solid.box", json!({"corner": [40, -1, 18], "length": 8, "width": 22, "height": 4, "operation": "cut"}));
-    for (what, (command, params), earlier, last) in [
-        ("pin", pin, vec![json!({"edges": [[0, 20, 10]], "distance": 3})], json!({"edges": [[40, 20, 20]], "distance": 5})),
-        (
-            "slot",
-            slot,
-            vec![json!({"edges": [[0, 20, 10]], "distance": 6}), json!({"edges": [[0, 8, 20]], "distance": 6})],
-            json!({"edges": [[25, 20, 20]], "distance": 5, "tangent_chain": false}),
-        ),
-    ] {
-        let mut s = Session::default();
-        run(&mut s, "solid.box", json!({"corner": [0, 0, 0], "length": 60, "width": 20, "height": 20}));
-        run(&mut s, command, params);
-        for c in earlier {
-            run(&mut s, "solid.chamfer", c);
-        }
-        let before = volume(&mut s);
-        let made = s.execute("solid.chamfer", &last);
-        let after = volume(&mut s);
-        let e = made.expect_err(&format!("{what}: built, {before} to {after}")).to_string();
-        assert!(e.contains("larger than the faces beside its edges"), "{what}: {e}");
-        assert!(rel(after, before) < 1e-12, "{what}: {after} vs {before}");
-    }
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"corner": [0, 0, 0], "length": 60, "width": 20, "height": 20}));
+    run(&mut s, "solid.box", json!({"corner": [40, -1, 18], "length": 8, "width": 22, "height": 4, "operation": "cut"}));
+    run(&mut s, "solid.chamfer", json!({"edges": [[0, 20, 10]], "distance": 6}));
+    run(&mut s, "solid.chamfer", json!({"edges": [[0, 8, 20]], "distance": 6}));
+    let before = volume(&mut s);
+    run(&mut s, "solid.chamfer", json!({"edges": [[25, 20, 20]], "distance": 5, "tangent_chain": false}));
+    let (taken, want) = (before - volume(&mut s), 500.0 - (6.0 * 12.5 - 125.0 / 12.0));
+    assert!((taken - want).abs() <= volume_slack(&mut s), "{taken} against {want}");
+    assert_eq!(solid_pieces(&s), 1);
+    let body = s.model.state().bodies[0].body.clone();
+    let holds = |x: f64, y: f64, z: f64| body.contains(solidcraft_values::Vec3::new(x, y, z));
+    // Under the slot's floor (z 18), on either side of the chamfer's end.
+    assert!(!holds(39.99, 19.5, 17.0) && holds(40.01, 19.5, 17.0), "it ends flat at x = 40");
+    assert!((0..=12).all(|i| holds(48.0 + f64::from(i), 20.0, 20.0)), "the edge past the slot is whole");
+}
+
+/// The first chamfer of tangency-labs/solidcraft#35074: 5 along the 60 mm edge of a 60 x 20 x 20
+/// block, under a pin of radius 0.8 whose middle is 2 in from the edge, after a chamfer of 3 on the
+/// upright edge at the start. The pin keeps the block under it down to the chamfer, so nothing comes
+/// loose (decision 125, scx PF7468).
+///
+/// Taken off: the prism 5² / 2 × 60 = 750; less what the first chamfer had taken of it, where `a`
+/// is the way in from the long side, ∫₀³ (3 - a)(5 - a) da = 18; less the pin's column, whose
+/// height over the chamfer, 5 - a, is 3 in the mean over its circle: 0.64 π × 3.
+#[test]
+fn a_chamfer_under_a_pin_keeps_the_pin_on_its_column() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"corner": [0, 0, 0], "length": 60, "width": 20, "height": 20}));
+    run(&mut s, "solid.cylinder", json!({"radius": 0.8, "height": 6, "base": [30, 18, 20], "axis": [0, 0, 1], "operation": "join"}));
+    run(&mut s, "solid.chamfer", json!({"edges": [[0, 20, 10]], "distance": 3}));
+    let before = volume(&mut s);
+    run(&mut s, "solid.chamfer", json!({"edges": [[40, 20, 20]], "distance": 5}));
+    let (taken, want) = (before - volume(&mut s), 750.0 - 18.0 - 0.64 * PI * 3.0);
+    assert!((taken - want).abs() <= volume_slack(&mut s), "{taken} against {want}");
+    assert_eq!(solid_pieces(&s), 1, "the pin stands on the block");
 }
 
 /// `fillet-pin-on-low-step-0.69.0.sc` was saved by SolidCraft 0.69.0 (#36291): a step 10 x 10 and

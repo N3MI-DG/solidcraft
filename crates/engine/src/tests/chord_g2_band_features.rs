@@ -40,6 +40,12 @@ fn fill() -> f64 {
 /// from the wall: the round's height `R - sqrt(R^2 - (R - t)^2)` at `t` from the wall (none past
 /// `R`), over the hole's circle, summed over its half angle.
 fn over_hole(off: f64) -> f64 {
+    over_pin(off, f64::MAX)
+}
+
+/// The same up to `cap` over the block's top: the piece of the round's fill that a pin of radius
+/// 0.5 and that height takes up.
+fn over_pin(off: f64, cap: f64) -> f64 {
     let n = 20_000;
     let step = PI / f64::from(n);
     (0..n)
@@ -47,7 +53,7 @@ fn over_hole(off: f64) -> f64 {
             let a = (f64::from(i) + 0.5) * step;
             let t = off - 0.5 * a.det_cos();
             let height = if t < R { R - (R * R - (R - t) * (R - t)).sqrt() } else { 0.0 };
-            2.0 * 0.25 * a.det_sin() * a.det_sin() * height * step
+            2.0 * 0.25 * a.det_sin() * a.det_sin() * height.min(cap) * step
         })
         .sum()
 }
@@ -229,8 +235,12 @@ fn rounds_0_69_0_lost_a_pin_and_a_hole_to_say_so_when_opened() {
 
 /// #36825: a pin 0.5 high whose middle is 1 from the wall. The round of [`R`] is 0.5 high at the
 /// pin's middle and `R - sqrt(R^2 - 1)` = 0.209 at its far side, so a piece of the pin stands out
-/// of it. Every type of round removed that piece with no message: refused, naming the pin, and
-/// the part stays as it was.
+/// of it. Every type of round removed that piece with no message, up to 0.69.0. The round keeps the
+/// pin: it adds its fill less what the pin takes up of it, and the part is one piece.
+///
+/// Test change: main refuses these rounds; scx builds them round the pin (decision 125, scx
+/// PF7468), so the volume is the test. A curvature round's fill is not the circle's: within 0.05 of
+/// it, as in [`rounds_0_69_0_lost_a_pin_and_a_hole_to_say_so_when_opened`].
 #[test]
 fn rounds_that_would_remove_a_piece_of_a_short_pin_are_refused() {
     for (kind, size) in [("constant", R)].into_iter().chain(sizes()) {
@@ -239,9 +249,11 @@ fn rounds_that_would_remove_a_piece_of_a_short_pin_are_refused() {
             block(&mut s, 0.0, "B");
             pin(&mut s, off, height);
             let before = volume(&mut s);
-            let e = s.execute("solid.fillet", &json!({"edges": [[5, -10, 12]], "radius": size, "type": kind})).unwrap_err().to_string();
-            assert!(e.contains("boss inside its band"), "{kind}, {off} from the wall, {height} high: {e}");
-            assert!((volume(&mut s) - before).abs() < 1e-9, "{kind}, {off} from the wall, {height} high");
+            run(&mut s, "solid.fillet", json!({"edges": [[5, -10, 12]], "radius": size, "type": kind}));
+            let (added, want) = (volume(&mut s) - before, fill() - over_pin(off, height));
+            let slack = if kind == "curvature" { 0.05 } else { volume_slack(&mut s) };
+            assert!((added - want).abs() <= slack, "{kind}, {off} from the wall, {height} high: {added} against {want}");
+            assert_eq!(solid_pieces(&s), 1, "{kind}, {off} from the wall, {height} high");
         }
     }
 }
@@ -268,7 +280,10 @@ fn rounds_over_a_pin_they_cover_all_over_build_as_before() {
 /// `fillet-short-pin-piece-lost-0.69.0.sc`, saved by SolidCraft 0.69.0 (`solidcraft-cli run
 /// --save`): the pin of the test above and a constant round, which removed its piece with no
 /// error, `9000 + (1 - pi/4) 2.5^2 20`. Opened, it is shown as saved. The rebuild says it came out
-/// differently and keeps the saved one. Undo shows the rebuild: the round refused, the pin there.
+/// differently and keeps the saved one. Undo shows the rebuild: the round, and the pin in it.
+///
+/// Test change: main's rebuild refuses the round and leaves the pin on the bare block (decision
+/// 125, scx PF7468, as in the test above).
 #[test]
 fn a_round_0_69_0_lost_a_piece_of_a_pin_to_says_so_when_opened() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/fillet-short-pin-piece-lost-0.69.0.sc");
@@ -280,6 +295,8 @@ fn a_round_0_69_0_lost_a_piece_of_a_pin_to_says_so_when_opened() {
     assert!((volume(&mut s) - (9000.0 + fill())).abs() < 1e-5, "kept: {}", volume(&mut s));
     run(&mut s, "edit.undo", json!({}));
     let refused: Vec<_> = s.model.results.iter().filter_map(|r| r.error.clone()).collect();
-    assert!(matches!(&refused[..], [e] if e.contains("boss inside its band")), "{refused:?}");
-    assert!((volume(&mut s) - (9000.0 + 0.5 * PI * 0.25)).abs() < 1e-5, "the pin there: {}", volume(&mut s));
+    assert!(refused.is_empty(), "{refused:?}");
+    let (got, want) = (volume(&mut s), 9000.0 + 0.5 * PI * 0.25 + fill() - over_pin(1.0, 0.5));
+    assert!((got - want).abs() <= volume_slack(&mut s), "the pin there: {got} against {want}");
+    assert_eq!(solid_pieces(&s), 1);
 }

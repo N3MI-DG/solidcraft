@@ -1323,3 +1323,12 @@ Each entry says:
 - **Decided:** scx, 2026-12-25 (its reading is final), asked by the port coordinator.
 - **Tests:** engine `an_import_with_an_edge_end_off_its_vertex_can_be_modelled_on`; main's `a_copied_import_that_needs_repair_is_the_same_body`, with a part that scx's check fails.
 - **Status:** in the port.
+
+### 154. With Tangent Chain off a chamfer or a round ends square where the picked edge ends (scx D133)
+- **In main:** a chamfer of 5 along an edge that ends at a slot 2 deep is refused, as larger than the faces beside it. Below the slot's floor the block goes on, and the chamfer has nowhere to end.
+- **Now:** it is built. Only the picked edge is cut, so the chamfer stops with a flat end where that edge stops, below the slot's floor too. The edge past the slot stays whole.
+- **With Tangent Chain on** the edges that go on from the picked one are cut as well, as before.
+- **Later, perhaps:** an option to run straight on past the end (scx PF7967).
+- **Decided:** Brett, 2026-12-24 (D133), for a chamfer beside a bulging wall; the scx coordinator, 2026-12-25, that the slot is the same case.
+- **Tests:** main's engine test `a_chamfer_that_would_free_a_pin_or_cut_past_a_slot_is_refused`, changed to the volume and the flat end.
+- **Status:** in scx b5333a66c7.
