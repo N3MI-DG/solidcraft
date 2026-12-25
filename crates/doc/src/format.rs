@@ -4491,7 +4491,14 @@ mod tests {
         // that opens a design too large for that (`a_large_design_with_a_patch_saved_by_0_69_0_opens`).
         let on_text: Vec<&str> =
             FOLDED.iter().flat_map(|(_, parts)| *parts).chain(PENDING).filter(|p| p.text_step.is_some()).map(|p| p.name).collect();
-        assert_eq!(on_text, ["patch-3d-loop-arc-names"], "rewrite features one by one instead, or open a large design in a test and name it here");
+        // Test change: the port has three of its own. The two that follow former numbers open such a
+        // design in `former_names::tests::a_large_design_has_its_former_numbers_followed`; the third
+        // leaves every design past format 88, so any the last release saved, before it builds any of it.
+        assert_eq!(
+            on_text,
+            ["patch-3d-loop-arc-names", "exact-piece-numbers", "pole-edge-numbers", "tied-profile-order"],
+            "rewrite features one by one instead, or open a large design in a test and name it here"
+        );
     }
 
     /// A design 0.69.0 saved with a large field this build doesn't know opens without building it;
