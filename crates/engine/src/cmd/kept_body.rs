@@ -509,6 +509,37 @@ fn chosen_bodies(kept: &[KeptBody], names: Option<&Value>, model: &solidcraft_do
     Ok((chosen, unbuilt().filter(taken_over).cloned().collect()))
 }
 
+/// Show the bodies of the link whose import is the feature `link` again, now that Update Links has
+/// read its file: an open kept them as saved while the import was refused, and nothing was built
+/// to stand behind them. As `timeline.use_rebuilt` does it. Returns what to say.
+pub(super) fn use_linked_again(s: &mut Session, link: u64) -> Vec<String> {
+    if s.model.result(link).is_none_or(|r| r.error.is_some()) {
+        return Vec::new();
+    }
+    let made: BTreeSet<String> = s.model.state().feature_body_names(link).into_iter().map(str::to_string).collect();
+    let bases: BTreeSet<u64> = s.kept_as_saved().iter().filter(|k| k.remove.is_none() && made.contains(&k.rebuilt)).map(|k| k.base).collect();
+    if bases.is_empty() {
+        return Vec::new();
+    }
+    s.hide_built_again();
+    let kept = s.kept_as_saved();
+    let names: Vec<&str> = kept.iter().filter(|k| k.remove.is_some() && bases.contains(&k.base)).map(|k| shown_name(&kept, k)).collect();
+    if names.is_empty() {
+        return Vec::new();
+    }
+    match use_rebuilt(s, &json!({"bodies": names})) {
+        Ok(reply) => {
+            let mut said =
+                vec![format!("{}: the file can be read again, so its own body is shown in place of the one kept as saved", names.join(", "))];
+            for f in reply.get("failing").and_then(Value::as_array).into_iter().flatten() {
+                said.push(format!("{}: {}", f["feature"].as_str().unwrap_or_default(), f["error"].as_str().unwrap_or_default()));
+            }
+            said
+        }
+        Err(e) => vec![format!("{} still shown as saved: {e}", names.join(", "))],
+    }
+}
+
 /// `timeline.use_rebuilt`: delete the two features that keep a body as saved, and the saved bodies
 /// the features before them no longer build. What was built or put on the saved body's faces since
 /// (later features, joints, face appearances) moves to the same faces of the rebuilt body, where it

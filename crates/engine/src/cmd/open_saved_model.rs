@@ -777,16 +777,22 @@ fn keep_bodies(
     };
     // Each body as saved, frozen once. A body a link made is its linked file's: a saved copy in
     // front of it would hide what Update Links brings from the file, so it is shown as rebuilt.
+    // Where the rebuild has no such body, the file's import being refused, the saved one is kept: it is all
+    // there is of the part.
     let mut candidates: Vec<(&ModelBody, Differs, bool, Frozen)> = Vec::new();
+    let mut linked_kept: Vec<(&str, String)> = Vec::new();
     for (body, why, still_built) in changes {
         let linked = linked_component(&opened, body).or_else(|| rebuilt.body(&body.name).and_then(|b| linked_component(&opened, b)));
-        if let Some(component) = linked {
+        if let Some(component) = linked.clone().filter(|_| still_built) {
             warnings.push(shown_line(
                 &body.name,
                 &why,
                 &format!(": it is shown as rebuilt, not kept as saved, so the linked component {component} still follows its file"),
             ));
             continue;
+        }
+        if let Some(component) = linked {
+            linked_kept.push((body.name.as_str(), component));
         }
         match freeze(s, body) {
             Ok(frozen) => candidates.push((body, why, still_built, frozen)),
@@ -834,6 +840,10 @@ fn keep_bodies(
             return (warnings, BTreeMap::new());
         }
         for (id, bodies) in &lost {
+            // A link's import stays in the timeline, so that Update Links can still read its file.
+            if doc.links.values().any(|link| link.feature == *id) {
+                continue;
+            }
             if bodies.iter().all(|body| kept.iter().any(|k| k.body == *body))
                 && let Some(f) = doc.feature_mut(*id)
             {
@@ -969,6 +979,10 @@ fn keep_bodies(
     changed_on_open(s, before, clean);
     for k in &kept {
         warnings.push(kept_line(k));
+        if let Some((_, component)) = linked_kept.iter().find(|(body, _)| *body == k.body) {
+            warnings
+                .push(format!("{component} is still linked to its file: Update Links shows the file's own body again once that file can be read"));
+        }
     }
     // A step whose work a kept body still has says that instead, unless what it used up says more.
     for (step, said) in refused.iter().zip(warnings.iter_mut().skip(said_from)) {

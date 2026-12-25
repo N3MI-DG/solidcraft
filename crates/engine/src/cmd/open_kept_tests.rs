@@ -1022,3 +1022,117 @@ fn a_look_is_lost_only_with_its_face() {
     assert_eq!(said(&boxed(0., 1)), None, "the same faces, found by their place");
     assert_eq!(said(&boxed(500., 1)).as_deref(), Some("the appearance of 2 faces could not be kept"));
 }
+
+/// A design with a linked STEP part, 10 x 10 x 10, saved by another build, whose import this build
+/// refuses (no body can be read from the text it holds): the saved body stays, in the window, in a
+/// script's open, and in a file saved before or after the rebuild ends. The refusal is said, the file's
+/// text stays as it was, and Update Links takes the kept body away once it can read the file.
+///
+/// Before, a linked body was always shown as rebuilt, so the design opened without its part.
+#[test]
+fn a_linked_part_whose_import_is_refused_now_keeps_its_saved_body() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |s: &mut Session, id: &str, p: Value| s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"));
+    let part = dir.path().join("part.step");
+    let export = |side: i32| {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length": side, "width": side, "height": side, "body_name": "Part"}));
+        run(&mut s, "file.export", json!({"path": part}));
+    };
+    export(10);
+    let mut s = Session::default();
+    run(&mut s, "file.insert_step", json!({"path": part}));
+    let saved = s.model.saved(&s.doc).unwrap();
+    let mut doc = (*s.doc).clone();
+    let link = doc.links.values().next().unwrap().feature;
+    let solidcraft_doc::FeatureKind::Import { step, records, .. } = &mut doc.feature_mut(link).unwrap().kind else { panic!("an import") };
+    let unreadable = step.replace("MANIFOLD_SOLID_BREP", "MANIFOLD_LOST_BREP");
+    assert_ne!(unreadable, **step);
+    (*step, *records) = (unreadable.as_str().into(), None);
+    let path = with_stale_model(dir.path(), "host.sc", &doc, &saved);
+
+    let whole = |s: &Session, when: &str| {
+        let now = volumes(s);
+        assert!(now.len() == 1 && (now[0].1 - 1000.0).abs() < 1e-6, "{when}: {now:?}");
+        let solidcraft_doc::FeatureKind::Import { step, .. } = &s.doc.feature(link).unwrap().kind else { panic!("an import") };
+        assert_eq!(**step, unreadable, "{when}: the file's text is kept");
+        assert!(s.doc.links.values().any(|l| l.feature == link) && !s.doc.feature(link).unwrap().suppressed, "{when}: still linked");
+    };
+    for window in [true, false] {
+        let open = |path: &std::path::Path| {
+            let mut s = Session::default();
+            if window {
+                s.open_stale = Some(Box::new(|_| panic!("nothing view-only is shown")));
+            }
+            let mut said = run(&mut s, "doc.open", json!({"path": path}))["warnings"].to_string();
+            said.push_str(&s.settle_recheck(true).join(" "));
+            (s, said)
+        };
+        let (mut s, said) = open(&path);
+        whole(&s, "opened");
+        assert!(said.contains("can't be rebuilt in this version") && said.contains("still linked to its file"), "{said}");
+        let refusal = s.model.result(link).unwrap().error.clone().unwrap();
+        assert!(said.contains(&refusal), "{said} says why: {refusal}");
+
+        let after = dir.path().join("after.sc");
+        run(&mut s, "file.save_as", json!({"path": after}));
+        whole(&open(&after).0, "saved and opened again");
+
+        // Saved while the rebuild beside the window is not taken yet.
+        let mut early = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
+        run(&mut early, "doc.open", json!({"path": path}));
+        let before = dir.path().join("before.sc");
+        run(&mut early, "file.save_as", json!({"path": before}));
+        whole(&open(&before).0, "saved before the rebuild was known");
+
+        export(12);
+        let reply = run(&mut s, "component.update_links", json!({}));
+        let now = volumes(&s);
+        assert!(now.len() == 1 && (now[0].1 - 1728.0).abs() < 1e-6, "{now:?}: {reply}");
+        assert!(reply["warnings"].to_string().contains("its own body is shown"), "{reply}");
+        assert!(!s.doc.features.iter().any(|f| f.name.contains("Saved Model")), "one body, the file's");
+        export(10);
+    }
+}
+
+/// A file of two parts of which one is refused now keeps that one as saved too, linked or not.
+#[test]
+fn an_inserted_file_that_reads_only_in_part_now_keeps_the_rest_as_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |s: &mut Session, id: &str, p: Value| s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"));
+    let parts = dir.path().join("parts.step");
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10, "body_name": "Cube"}));
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 30, "corner": [50, 0, 0], "body_name": "Bar"}));
+    run(&mut s, "file.export", json!({"path": parts}));
+    for link in [true, false] {
+        for lost in [0, 1] {
+            let mut s = Session::default();
+            run(&mut s, "file.insert_step", json!({"path": parts, "link": link}));
+            let saved = s.model.saved(&s.doc).unwrap();
+            let sorted = |s: &Session| {
+                let mut all = volumes(s);
+                all.sort_by(|a, b| a.0.cmp(&b.0));
+                all
+            };
+            let before = sorted(&s);
+            assert_eq!(before.len(), 2);
+            let mut doc = (*s.doc).clone();
+            for f in &mut doc.features {
+                if let solidcraft_doc::FeatureKind::Import { step, records, .. } = &mut f.kind {
+                    let mut pieces: Vec<&str> = step.split("MANIFOLD_SOLID_BREP").collect();
+                    assert_eq!(pieces.len(), 3);
+                    let tail = pieces.split_off(lost + 1);
+                    let text = format!("{}MANIFOLD_LOST_BREP{}", pieces.join("MANIFOLD_SOLID_BREP"), tail.join("MANIFOLD_SOLID_BREP"));
+                    (*step, *records) = (text.as_str().into(), None);
+                }
+            }
+            let path = with_stale_model(dir.path(), "host.sc", &doc, &saved);
+            let mut s = Session::default();
+            let reply = run(&mut s, "doc.open", json!({"path": path}));
+            let now = sorted(&s);
+            let same = before.len() == now.len() && before.iter().zip(&now).all(|(a, b)| a.0 == b.0 && (a.1 - b.1).abs() < 1e-6);
+            assert!(same, "link {link}, part {lost} refused: {now:?} against {before:?}: {reply}");
+        }
+    }
+}

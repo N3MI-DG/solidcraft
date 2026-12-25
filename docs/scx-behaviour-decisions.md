@@ -1333,3 +1333,14 @@ Each entry says:
 - **Decided:** Brett, 2026-12-24 (D133), for a chamfer beside a bulging wall; the scx coordinator, 2026-12-25, that the slot is the same case.
 - **Tests:** main's engine test `a_chamfer_that_would_free_a_pin_or_cut_past_a_slot_is_refused`, changed to the volume and the flat end.
 - **Status:** in scx b5333a66c7.
+
+### 155. A saved body never vanishes because its file can no longer be read (APP-75)
+- **Before (the port):** a component linked to a file, whose part scx refuses, opened without its body. The body that was saved was in the file, but the design showed what the rebuild gave, which was nothing, and a save then lost it for good.
+- **In main:** the same can happen, only there solidcore reads those files.
+- **Now:** the design opens with the body as it was saved. The feature list shows that the import is refused and why, the opening note says that the saved body is kept and that the component is still linked to its file, and the file's own bytes stay in the design. A save from that state keeps all of it, also one made before the rebuild has ended.
+- **Later:** when the file can be read again, Update Links puts the file's own body in the place of the kept one and says so. Undo brings the kept one back.
+- **The same for** a file inserted without a link, and for a file of several parts of which only some are refused: each part that is lost is kept, the others follow the file.
+- **Not kept:** the bodies of a link saved with its own bodies left out, which is the user's choice when saving: such a design never held them.
+- **Decided:** the port coordinator, 2026-12-25.
+- **Tests:** engine `a_linked_part_whose_import_is_refused_now_keeps_its_saved_body`, `an_inserted_file_that_reads_only_in_part_now_keeps_the_rest_as_saved`.
+- **Status:** in the port.
