@@ -239,6 +239,7 @@ impl SampledCheck {
             | Owed::LawArcLength
             | Owed::MovedRound
             | Owed::WallFoot
+            | Owed::ContactHeightSampled
             | Owed::NetOwnPlane
             | Owed::NetPlaneUntold
             | Owed::NetOverTolerance
@@ -290,9 +291,14 @@ impl SampledCheck {
             | Owed::NodeArmUnread
             | Owed::LineBesideTouch => Self::FacesCross,
             Owed::ChordTouch | Owed::MeetingsSeeded | Owed::CrossPairSeeded | Owed::LongOverlapSampled => Self::CurvesCross,
-            Owed::TangentContact | Owed::TangentTrace | Owed::TacnodeSpan | Owed::LensBound | Owed::BesideTangent | Owed::RimCornerLeave => {
-                Self::FacesTouch
-            }
+            Owed::TangentContact
+            | Owed::TangentTrace
+            | Owed::TacnodeSpan
+            | Owed::LensBound
+            | Owed::BesideTangent
+            | Owed::RimCornerLeave
+            | Owed::RimParting
+            | Owed::OneTouchHeld => Self::FacesTouch,
             Owed::SurfaceCover
             | Owed::CoincidentRange
             | Owed::CoincidentPatches
@@ -324,7 +330,9 @@ impl SampledCheck {
             | Owed::OtherWallGap => Self::EdgeOnFace,
             Owed::SurfaceHealth | Owed::SurfaceClosure | Owed::SizeSamples | Owed::PoleNormalMean | Owed::SampledCurveMinimum => Self::SurfaceQuality,
             Owed::ShapeSamples | Owed::SurfaceShapeSamples | Owed::SingularPiece | Owed::UnreadSpan | Owed::RoundedPole => Self::KnownShape,
-            Owed::WallsFold | Owed::FlatWallFold | Owed::HeightSlices | Owed::ApexCrossing | Owed::KeptSpan | Owed::LoftNeck => Self::LoftWalls,
+            Owed::WallsFold | Owed::FlatWallFold | Owed::HeightSlices | Owed::ApexCrossing | Owed::KeptSpan | Owed::LoftNeck | Owed::StationAxis => {
+                Self::LoftWalls
+            }
             Owed::BoundaryContinuity | Owed::MatchSeam => Self::LoftJoin,
             Owed::HelixTilt | Owed::PathSkin | Owed::SpineFrame | Owed::PathStations | Owed::HelixFit | Owed::SeamWallSpeed | Owed::LeanFold => {
                 Self::SweepShape
@@ -353,7 +361,7 @@ impl SampledCheck {
             Owed::WallReading | Owed::InradiusGrid => Self::WallSize,
             Owed::ChordArrangement => Self::Profile,
             Owed::SeamWinding | Owed::SplinePoleSampled => Self::ImportedSeam,
-            Owed::ExportNetGap => Self::ExportedFace,
+            Owed::ExportNetGap | Owed::FigureGaps => Self::ExportedFace,
             Owed::PaperGaps | Owed::SplineChords | Owed::TorusChords | Owed::OutlineSampled => Self::Drawing,
             Owed::LenientFill
             | Owed::DisplayNet

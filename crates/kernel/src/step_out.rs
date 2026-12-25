@@ -148,7 +148,7 @@ pub fn step_export_products(products: &[ExportProduct], root: usize, header: &St
             if *part >= products.len() {
                 return Err(KernelError::Invalid("STEP export: a child that is not a product".into()));
             }
-            children.push(sw::Child { part: *part, placement: frame_of(m)?, name });
+            children.push(sw::Child { name, ..sw::Child::new(*part, frame_of(m)?) });
         }
         // PMI is written on a flat export only ([`step_export_bodies_with_pmi`]).
         parts.push(sw::Part {
