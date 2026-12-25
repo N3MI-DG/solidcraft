@@ -266,15 +266,18 @@ pub fn patch_edges_crowned(body: &Body, at: &[Vec3], crown: f64) -> Result<Body>
 }
 
 /// A one-face sheet — the flat patch of a loop of three or four sketch curves (Surface › Boundary,
-/// #34060) — with its middle raised by `crown` times the loop's size, its edges kept (main's
-/// #35547), the plane kept along them to the highest of `orders` (#37200). `crown` 0 gives the sheet back as it is. A crown is unported: scx's patch at G0 keeps
-/// a planar loop on its plane whatever the crown (`scx_repair::patch_loop`), and nothing else in
-/// scx raises the middle of a flat face.
+/// #34060) — raised to a dome over its loop (`scx_repair::crown_sheet`): its highest point is
+/// `crown` times the loop's size from the loop's plane, along the plane's normal (its largest
+/// component positive), and the dome has the loop's own shape (#37200). Along the loop it keeps
+/// the plane to the highest of `orders`, at least the tangent plane. The face is on the sheet's
+/// own edges and keeps the sheet's side. `crown` 0 gives the sheet back as it is. Its history is
+/// over `[sheet]`: the face is new, its edges the sheet's own.
 ///
 /// # Errors
-/// A crown out of -0.9…3, a mesh body, a sheet of more than one face or with a hole, or any crown
-/// but 0.
-pub fn crown_loop_sheet(sheet: &Body, crown: f64, _orders: &[Continuity]) -> Result<Body> {
+/// A crown out of -0.9…3, a mesh body, a sheet of more than one face or with a hole, or a loop
+/// scx finds no raised face for.
+pub fn crown_loop_sheet(sheet: &Body, crown: f64, orders: &[Continuity]) -> Result<Body> {
+    use scx_repair::{PatchCause, RepairCause, RepairError};
     sheet.require_brep("crown")?;
     // A range test also throws out NaN.
     if !(scx_surfacing::fill::MIN_CROWN..=scx_surfacing::fill::MAX_CROWN).contains(&crown) {
@@ -283,8 +286,20 @@ pub fn crown_loop_sheet(sheet: &Body, crown: f64, _orders: &[Continuity]) -> Res
     if crown == 0.0 {
         return Ok(sheet.clone());
     }
-    Err(unported(Gap::ScxRefuses, "a crown on a flat sheet (scx_repair::patch_loop keeps a planar loop on its plane at G0 whatever the crown)")
-        .into())
+    let contact = match orders.iter().map(|g| g.order()).max().unwrap_or(1) {
+        0 | 1 => scx_repair::Continuity::G1,
+        2 => scx_repair::Continuity::G2,
+        3 => scx_repair::Continuity::G3,
+        _ => scx_repair::Continuity::G4,
+    };
+    let held = sheet.scx_held()?;
+    let done = crate::scx::with_cx(|cx| scx_repair::crown_sheet(held.brep(), crown, contact, cx)).map_err(|e| match e {
+        RepairError::Cause(RepairCause::Patch(PatchCause::NotOneLoop { .. })) => {
+            KernelError::Invalid("not supported yet: a crown on a sheet that is not one face inside one loop".into())
+        }
+        e => KernelError::Invalid(format!("cannot crown the loop: {e}")),
+    })?;
+    Ok(Body::held(crate::scx::made(done.done.body, &done.done.changes, &[held]).map_err(KernelError::from)?))
 }
 
 /// The patch on the closed loop of `body`'s edges picked by `at`, crowned by `crown`: what

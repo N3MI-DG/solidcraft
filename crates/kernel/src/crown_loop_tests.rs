@@ -1,4 +1,4 @@
-//! Main's tests of a crowned loop sheet (#34060, #35547), on the port's public reads.
+//! Main's tests of a crowned loop sheet (#34060, #37444), on the port's public reads.
 use super::crown_loop_sheet;
 use crate::{Body, measure};
 use solidcraft_geom::prelude::*;
@@ -9,21 +9,27 @@ fn flat(segs: Vec<Seg2>) -> Body {
     crate::patch_region(&Plane::XY, &Region2 { outer: Loop2 { segs }, holes: Vec::new() }).unwrap()
 }
 
-/// The crowned sheet keeps the flat one's edges and raises the point over `middle` to `height`.
+/// The crowned sheet keeps the flat one's edges, and its highest point is over `middle` at
+/// `height`. The height is the face's box's end; that it is reached over `middle` is asked within
+/// 1e-4: a crest 0.01 aside, as far as main's test lets it be, would leave the point over the
+/// middle less than that below it (the dome bends by less than 1 per mm there).
 fn raised(sheet: &Body, crown: f64, middle: Vec2, height: f64) {
     let full = crown_loop_sheet(sheet, crown, &[]).unwrap();
     assert_eq!((full.face_count(), full.edge_count()), (1, sheet.edge_count()));
+    let m = measure(&full).unwrap();
+    let top = if crown > 0.0 { m.bbox.max.z } else { m.bbox.min.z };
+    assert!((top - height).abs() < 1e-9 * height.abs(), "crown {crown}: the crest is {top} high, wanted {height}");
     let at = Vec3::new(middle.x, middle.y, height);
     let near = Vec3::from(full.closest_to_point(&[0], &[], at.into()).unwrap().unwrap().to);
-    assert!(near.dist(at) < 1e-9 * height.abs(), "crown {crown}: nearest the middle's place is {near}, wanted {at}");
-    assert!(measure(&full).unwrap().area > measure(sheet).unwrap().area, "a raised patch is larger than its plan");
+    assert!(near.dist(at) < 1e-4, "crown {crown}: nearest the crest's place is {near}, wanted {at}");
+    assert!(m.area > measure(sheet).unwrap().area, "a raised patch is larger than its plan");
 }
 
-/// The 20 by 20 square's fill box is the square seen along its diagonals and 1% more on each
-/// side, 20 sqrt 2 * 1.02 each way: its diagonal is 40.8, and its middle (10, 10) moves to
-/// z = crown * 40.8. The equilateral triangle of side 20 spans 10 sqrt 3 along its first axis and
-/// 20 across, so its size is 1.02 * sqrt(300 + 400) = 10.2 sqrt 7, and its box's middle lies 1.25
-/// R - R from the centroid along that axis (R = 20 / sqrt 3), R / 4 towards the corner (20, 0).
+/// The 20 by 20 square's box is the square seen along its diagonals and 1% more on each side,
+/// 20 sqrt 2 * 1.02 each way: its diagonal, the loop's size, is 40.8, and the dome's highest point
+/// is over its middle (10, 10), by symmetry, at crown * 40.8. The equilateral triangle of side 20
+/// spans 10 sqrt 3 along its first axis and 20 across, so its size is 1.02 * sqrt(300 + 400) =
+/// 10.2 sqrt 7, and the highest point is over its centroid (10, 10 / sqrt 3), again by symmetry.
 #[test]
 fn a_crowned_loop_sheet_raises_its_middle_and_keeps_its_edges() {
     let v = Vec2::new;
@@ -37,11 +43,9 @@ fn a_crowned_loop_sheet_raises_its_middle_and_keeps_its_edges() {
     for crown in [0.5, -0.5] {
         raised(&square, crown, v(10.0, 10.0), crown * 40.8);
     }
-    let (r, tall) = (20.0 / 3.0f64.sqrt(), 10.0 * 3.0f64.sqrt());
+    let tall = 10.0 * 3.0f64.sqrt();
     let triangle = flat(Loop2::polygon(&[v(0.0, 0.0), v(20.0, 0.0), v(10.0, tall)]).segs);
-    // From the centroid (10, tall / 3) towards (20, 0): the way (cos 30, -sin 30).
-    let middle = v(10.0 + 0.25 * r * 0.75f64.sqrt(), tall / 3.0 - 0.125 * r);
-    raised(&triangle, 0.5, middle, 0.5 * 10.2 * 7.0f64.sqrt());
+    raised(&triangle, 0.5, v(10.0, tall / 3.0), 0.5 * 10.2 * 7.0f64.sqrt());
 }
 
 /// A sheet facing either way keeps its side: the crowned face's normal at its middle has the sign
@@ -63,7 +67,7 @@ fn a_crowned_loop_sheet_faces_as_its_flat_sheet() {
 }
 
 /// A loop with an arc side, tangent to its neighbours (a 20 by 10 rectangle capped by a half
-/// circle) or not (the square's top bowed out to radius 10 sqrt 2), keeps that edge's length.
+/// circle) or not (the square's top bowed out to radius 10 sqrt 2), keeps that edge.
 #[test]
 fn a_crowned_loop_sheet_with_an_arc_side_keeps_its_edge() {
     let line = |a: [f64; 2], b: [f64; 2]| Seg2::Line { a: Vec2::new(a[0], a[1]), b: Vec2::new(b[0], b[1]) };
@@ -73,18 +77,53 @@ fn a_crowned_loop_sheet_with_an_arc_side_keeps_its_edge() {
     for (arc, top) in [(bowed, 20.0), (half, 10.0)] {
         let sheet = flat(vec![line([0.0, 0.0], [20.0, 0.0]), line([20.0, 0.0], [20.0, top]), arc, line([0.0, top], [0.0, 0.0])]);
         let full = crown_loop_sheet(&sheet, 0.25, &[]).unwrap();
-        let lengths = |b: &Body| -> Vec<f64> {
-            let mut all: Vec<f64> = crate::edge_geometry(b, &(0..b.edge_count()).collect::<Vec<_>>())
-                .unwrap()
-                .iter()
-                .map(|e| e.path_samples(1e-6, 100_000).unwrap().windows(2).map(|p| p[0].dist(p[1])).sum::<f64>())
-                .collect();
-            all.sort_by(f64::total_cmp);
-            all
-        };
-        let (was, is) = (lengths(&sheet), lengths(&full));
-        assert_eq!(was.len(), is.len());
-        assert!(was.iter().zip(&is).all(|(a, b)| (a - b).abs() < 1e-9), "{was:?} became {is:?}");
         assert!(measure(&full).unwrap().area > measure(&sheet).unwrap().area);
+        // Each edge is the flat sheet's own, where it was and as loose, so a body on the arc still sews.
+        let of = |b: &Body, e: usize| crate::edge_geometry(b, &[e]).unwrap().remove(0);
+        let history = full.history().unwrap();
+        for (e, from) in history.edges.iter().enumerate() {
+            let [crate::history::EdgeOrigin::Edge { operand: 0, edge }] = from.origins.as_slice() else { panic!("a new edge") };
+            assert!(full.edge_tolerance(e).unwrap() >= sheet.edge_tolerance(*edge).unwrap(), "edge {edge} got tighter");
+            let flat_edge = of(&sheet, *edge);
+            for p in (0..=64).map(|k| flat_edge.at(f64::from(k) / 64.0).unwrap().0) {
+                let near = Vec3::from(full.closest_to_point(&[], &[e], p.into()).unwrap().unwrap().to);
+                assert!(near.dist(p) < 1e-9, "edge {edge} is {near} at {p}");
+            }
+        }
+    }
+}
+
+/// Four quarter arcs of radius 50 meeting tangent (#37200): the crowned sheet is the surface of
+/// revolution H (1 - r²/50²)², H = 0.12 * 1.02 * 100 sqrt 2 (the circle's box is 100 each way),
+/// and H (1 - r²/50²)³ where a side asks for its curvature too. Main holds the height at a place
+/// to 1e-4 H and 1e-3 H. Here the distance to the face is read, which is the height's miss times
+/// the cosine of the slope: the slope is at most 1.54 H / 50 = 0.53 and 1.72 H / 50 = 0.60, so the
+/// distance is held to 0.85 of main's bounds.
+#[test]
+fn a_crowned_circle_of_arcs_is_a_surface_of_revolution() {
+    use crate::Continuity;
+    use std::f64::consts::FRAC_PI_2;
+    let arc = |k: u32| Seg2::Arc { center: Vec2::ZERO, radius: 50.0, start: f64::from(k) * FRAC_PI_2, sweep: FRAC_PI_2 };
+    let sheet = flat((0..4).map(arc).collect());
+    let h = 0.12 * 1.02 * 100.0 * 2.0f64.sqrt();
+    for (orders, power, close) in
+        [(vec![Continuity::G1; 4], 2, 1e-4), (vec![Continuity::G1, Continuity::G2, Continuity::G0, Continuity::G1], 3, 1e-3)]
+    {
+        let full = crown_loop_sheet(&sheet, 0.12, &orders).unwrap();
+        assert_eq!((full.face_count(), full.edge_count()), (1, sheet.edge_count()));
+        let mut seen = 0;
+        for i in -20..=20 {
+            for j in -20..=20 {
+                let (x, y) = (2.5 * f64::from(i), 2.5 * f64::from(j));
+                let inside = 1.0 - (x * x + y * y) / 2500.0;
+                if inside > 0.0 {
+                    let want = Vec3::new(x, y, h * (0..power).map(|_| inside).product::<f64>());
+                    let near = Vec3::from(full.closest_to_point(&[0], &[], want.into()).unwrap().unwrap().to);
+                    assert!(near.dist(want) < 0.85 * close * h, "power {power}: the face is {} from {want}", near.dist(want));
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen > 1000, "{seen} points inside the circle");
     }
 }
