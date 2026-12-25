@@ -14,6 +14,7 @@ mod metadata;
 use metadata::writer_label;
 pub mod p21;
 pub(crate) mod part;
+mod read_as;
 pub mod records;
 mod store;
 
@@ -31,6 +32,7 @@ pub use checks::ImportCheckWait;
 pub use checks::ImportChecks;
 pub use checks::ImportHeals;
 use p21::{Exchange, Param};
+pub use read_as::StepReadAs;
 pub use store::{ImportStore, finish_kept_imports, set_import_store, wait_for_kept_imports, with_import_store};
 
 /// A body read from a STEP file.
@@ -340,9 +342,9 @@ fn declared_open(ex: &Exchange, item: u64) -> bool {
 /// The product definitions that no top-level product reaches through the assembly usages (their
 /// parent is missing, or they and their parents are components of one another), in id order, and
 /// whether some of them are components of one another in a loop.
-fn products_no_root_reaches(ex: &Exchange) -> (Vec<u64>, bool) {
+fn products_no_root_reaches(ex: &Exchange, layers: &HashSet<u64>) -> (Vec<u64>, bool) {
     let definitions: Vec<u64> = {
-        let mut ids: Vec<u64> = ex.instances().filter(|(_, e)| e.name() == "PRODUCT_DEFINITION").map(|(id, _)| id).collect();
+        let mut ids: Vec<u64> = ex.instances().filter(|(id, e)| e.name() == "PRODUCT_DEFINITION" && !layers.contains(id)).map(|(id, _)| id).collect();
         ids.sort_unstable();
         ids
     };
@@ -718,20 +720,23 @@ struct Reading {
     invisible: HashSet<u64>,
     /// The warnings by their words, each with how often.
     warnings: BTreeMap<String, Noted>,
-    /// Read a `SHELL_BASED_SURFACE_MODEL` of closed shells SolidCraft wrote as a closed surface
-    /// body (`true`) rather than the solid it encloses (`false`, for designs saved before #35269).
-    closed_surface_models: bool,
+    /// What it reads as a version before this one did ([`StepReadAs`]).
+    read_as: StepReadAs,
 }
 
 impl Reading {
-    fn new(text: &str) -> Result<Reading> {
+    fn new(text: &str, read_as: StepReadAs) -> Result<Reading> {
         let parsed = solidcraft_profile::scope("import", "step.parse", || p21::parse(text));
         let parsed = match parsed {
             Ok(p) => p,
             Err(_) if crate::watch::cancelled() => return Err(crate::watch::cancelled_error("STEP import")),
             Err(e) => return Err(KernelError::Invalid(e)),
         };
-        let ex = Arc::new(parsed.exchange);
+        let mut ex = parsed.exchange;
+        if !read_as.main_shapes_only {
+            read_as::forget_layers_and_alternatives(&mut ex);
+        }
+        let ex = Arc::new(ex);
         let pres = scx_step::presentation::presentation(&ex);
         let (mut colors, mut color_names, mut opacity) = (HashMap::new(), HashMap::new(), HashMap::new());
         let unit = |x: f64| if x.is_finite() { x.clamp(0.0, 1.0) as f32 } else { 1.0 };
@@ -765,7 +770,7 @@ impl Reading {
             layers,
             invisible: pres.invisible.into_iter().collect(),
             warnings: BTreeMap::new(),
-            closed_surface_models: true,
+            read_as,
         })
     }
 
@@ -790,7 +795,7 @@ impl Reading {
         let mut opts = Self::options(heal);
         // scx reads a surface model of closed shells as the solid it encloses unless told that
         // the file's writer means the surface (PF7473): a solid of ours is written as one.
-        if self.closed_surface_models && own_file(&self.ex) {
+        if self.read_as.closed_surface_models && own_file(&self.ex) {
             opts = opts.reading_closed_models(scx_step::ClosedModels::Surfaces);
         }
         let ex = self.ex.clone();
@@ -966,8 +971,20 @@ impl Reading {
                 slots.push(Slot { item, instance: Some(p.instance), m });
             }
         }
+        // The bodies and meshes that only an alternative shape of a part has: no bodies of the
+        // import. (A read as an earlier version's finds none marked.)
+        let mut alternatives: HashSet<u64> = HashSet::new();
+        for p in &products.alternatives {
+            let one = [p.body];
+            alternatives.extend(imp.pieces.get(&p.body).map_or(&one[..], Vec::as_slice).iter().filter(|i| !placed_items.contains(*i)));
+        }
+        let of_alternative = |shape: usize| products.shapes.get(shape).is_some_and(|s| s.alternative);
+        let main_meshes: HashSet<u64> = products.meshes.iter().filter(|m| !of_alternative(m.shape)).map(|m| m.mesh).collect();
+        alternatives.extend(products.meshes.iter().filter(|m| of_alternative(m.shape) && !main_meshes.contains(&m.mesh)).map(|m| m.mesh));
         let tess_reps: Vec<(u64, u64)> = scx_step::tessellated::tessellated(&self.ex, &Self::options(false), &scx_brep::Document::default())
             .iter()
+            // Nor is the mesh of a composite part's layer a body.
+            .filter(|t| t.of.is_none() && !alternatives.contains(&t.entity))
             .map(|t| (t.entity, t.representation))
             .collect();
         // A tessellated representation no placed body shares is a part's shape of its own: it
@@ -1011,12 +1028,12 @@ impl Reading {
             }
         }
         for b in &imp.read.bodies {
-            if placed_items.insert(b.entity) {
+            if !alternatives.contains(&b.entity) && placed_items.insert(b.entity) {
                 slots.push(Slot { item: b.entity, instance: None, m: IDENTITY });
             }
         }
         for s in &imp.read.skipped {
-            if placed_items.insert(s.entity) {
+            if !alternatives.contains(&s.entity) && placed_items.insert(s.entity) {
                 slots.push(Slot { item: s.entity, instance: None, m: IDENTITY });
             }
         }
@@ -1283,6 +1300,8 @@ impl Reading {
             );
         }
         let mut not_reached = None;
+        // The plies, cores and stock materials a laminate table places, said with the table.
+        let mut layer_products: HashSet<u64> = HashSet::new();
         for w in &imp.read.report.warnings {
             match w {
                 scx_step::ImportWarning::NoBodies => {}
@@ -1294,6 +1313,17 @@ impl Reading {
                 // What the file holds beside its bodies (dates, people, views, curves). Many files
                 // from other systems hold some of it, so it is no fault to report.
                 scx_step::ImportWarning::Unused { .. } | scx_step::ImportWarning::UnusedInAll { .. } => {}
+                // The layers of composite parts, in the user's words.
+                scx_step::ImportWarning::PliesNotParts { bodies: layers, definitions, .. } => {
+                    layer_products.extend(definitions);
+                    let said = format!(
+                        "the file describes a laminate: its plies, cores and stock materials are layers of a part and are not imported as bodies ({} left out)",
+                        count_of(layers.len())
+                    );
+                    self.note(IssueKind::File, None, 0, said);
+                }
+                // Said below, with the meshes, which it does not count.
+                scx_step::ImportWarning::AlternativeBodies { .. } => {}
                 // Said once, below.
                 scx_step::ImportWarning::ProductsNotReached { .. } => not_reached = Some(w.to_string()),
                 scx_step::ImportWarning::Protocol(doubt) => self.note(IssueKind::File, None, 0, doubt.to_string()),
@@ -1308,6 +1338,15 @@ impl Reading {
                 ),
                 other => self.note(IssueKind::File, None, 0, other.to_string()),
             }
+        }
+        if !alternatives.is_empty() {
+            let left = count_of(alternatives.len());
+            self.note(
+                IssueKind::File,
+                None,
+                0,
+                format!("the file gives parts alternative shapes too: only their main shapes are imported ({left} left out)"),
+            );
         }
         // A unit the file doesn't name, for a body read in it: the same words for every such body. A
         // representation written without a context (`$`) is read in millimetres and radians, as main
@@ -1338,7 +1377,7 @@ impl Reading {
         }
         // A product no top-level product reaches is never walked: say its structure is left out (its
         // solids still come in).
-        let (cut_off, in_loop) = products_no_root_reaches(&self.ex);
+        let (cut_off, in_loop) = products_no_root_reaches(&self.ex, &layer_products);
         if let Some(&first) = cut_off.first() {
             let looping = if in_loop { ", and some of them are components of one another" } else { "" };
             let said = format!(
@@ -1473,7 +1512,7 @@ impl Reading {
         let shut = part::closed(&b.body);
         let closed = b.kind == scx_step::SolidOrSheet::Solid && shut;
         // A closed surface of ours is one still, neither a solid nor an open body.
-        let closed_surface = !closed && shut && self.closed_surface_models && own_closed_surface(&self.ex, item);
+        let closed_surface = !closed && shut && self.read_as.closed_surface_models && own_closed_surface(&self.ex, item);
         // No solid could be made of the part: it is a sheet of the faces that could be, and this
         // is why.
         // The face whose refusal it is is named, as solidcore named it.
@@ -1756,6 +1795,11 @@ pub fn step_validate(text: &str) -> std::result::Result<usize, String> {
     Ok(n)
 }
 
+/// `n` bodies, in words.
+fn count_of(n: usize) -> String {
+    if n == 1 { "1 body".to_string() } else { format!("{n} bodies") }
+}
+
 /// The hash and length of the STEP text, and the selected body occurrence.
 type ImportKey = (u64, usize, Option<usize>);
 
@@ -1790,43 +1834,42 @@ pub fn step_import_shared(text: &str) -> Result<std::sync::Arc<StepImport>> {
 /// slot, and each placement of a repeated part has its own. The file is parsed and walked once and
 /// only the selected occurrence is converted. A selected read is cached apart from a whole one.
 pub fn step_import_selection_shared(text: &str, body_index: Option<usize>) -> Result<std::sync::Arc<StepImport>> {
-    step_import_selection_shared_mode(text, body_index, true)
+    step_import_selection_shared_mode(text, body_index, StepReadAs::NEW)
 }
 
-/// [`step_import_selection_shared`] choosing whether a `SHELL_BASED_SURFACE_MODEL` of closed
-/// shells SolidCraft wrote stays a closed surface body (`closed_surface_models == true`) or keeps
-/// the legacy solid reading (`false`, for designs saved before #35269).
-pub fn step_import_selection_shared_mode(text: &str, body_index: Option<usize>, closed_surface_models: bool) -> Result<std::sync::Arc<StepImport>> {
-    step_import_selection_with_workers(text, part::workers(), body_index, closed_surface_models)
+/// [`step_import_selection_shared`] read as `read_as` says: as a new import, or as the
+/// version that made a saved one.
+pub fn step_import_selection_shared_mode(text: &str, body_index: Option<usize>, read_as: StepReadAs) -> Result<std::sync::Arc<StepImport>> {
+    step_import_selection_with_workers(text, part::workers(), body_index, read_as)
 }
 
 /// [`step_import_shared`] with at most `workers` inner worker threads for solid conversion and
 /// background checks, used when a caller decodes multiple independent imports in parallel so
 /// nested parallelism stays bounded while preserving background check semantics on native targets.
 pub fn step_import_shared_with_workers(text: &str, workers: usize) -> Result<std::sync::Arc<StepImport>> {
-    step_import_shared_with_workers_mode(text, workers, true)
+    step_import_shared_with_workers_mode(text, workers, StepReadAs::NEW)
 }
 
-/// [`step_import_shared_with_workers`] choosing how a surface model of closed shells is read, as
+/// [`step_import_shared_with_workers`] read as `read_as` says, as
 /// [`step_import_selection_shared_mode`].
-pub fn step_import_shared_with_workers_mode(text: &str, workers: usize, closed_surface_models: bool) -> Result<std::sync::Arc<StepImport>> {
-    step_import_selection_with_workers(text, workers, None, closed_surface_models)
+pub fn step_import_shared_with_workers_mode(text: &str, workers: usize, read_as: StepReadAs) -> Result<std::sync::Arc<StepImport>> {
+    step_import_selection_with_workers(text, workers, None, read_as)
 }
 
 fn step_import_selection_with_workers(
     text: &str,
     workers: usize,
     body_index: Option<usize>,
-    closed_surface_models: bool,
+    read_as: StepReadAs,
 ) -> Result<std::sync::Arc<StepImport>> {
-    let (key, heal) = (text_key_mode(text, body_index, closed_surface_models), crate::heals_tolerance_defects());
+    let (key, heal) = (text_key_mode(text, body_index, read_as), crate::heals_tolerance_defects());
     if let Some(imp) = recent(key, heal) {
         return Ok(imp);
     }
     let _span = solidcraft_profile::span("import", "step.import");
     // The same bytes read under the same settings by this build before, checked: taken as kept
     // ([`store`]), not read again.
-    let stored = store::find(text, body_index, heal, closed_surface_models);
+    let stored = store::find(text, body_index, heal, read_as);
     if let Some((store, stored_key)) = &stored
         && let Some(imp) = store::load(store.as_ref(), stored_key)
     {
@@ -1834,10 +1877,8 @@ fn step_import_selection_with_workers(
         remember(key, heal, &imp, text.len() <= KEEP_SMALL_BYTES);
         return Ok(imp);
     }
-    let mut reading = StepReading::new_selection(text, body_index)?;
+    let mut reading = StepReading::new_selection_as(text, body_index, read_as)?;
     reading.workers = workers.max(1);
-    reading.reading.closed_surface_models = closed_surface_models;
-    reading.key = key;
     let imp = reading.finish_shared()?;
     if let Some((store, stored_key)) = stored {
         store::keep_when_checked(store, stored_key, &imp);
@@ -1850,19 +1891,21 @@ fn recent(key: ImportKey, heal: bool) -> Option<Arc<StepImport>> {
     RECENT.lock().ok()?.iter().filter(|r| r.key == key && r.heal == heal).find_map(|r| r.import.upgrade())
 }
 
-/// The cache key of a STEP text and selection: a whole read and a selected one are apart.
+/// The cache key of a STEP text and selection, read as a new import.
+#[cfg(test)]
 fn text_key(text: &str, body_index: Option<usize>) -> ImportKey {
-    text_key_mode(text, body_index, true)
+    text_key_mode(text, body_index, StepReadAs::NEW)
 }
 
-/// The cache key of a STEP text, selection and closed-surface-model mode: a whole read, a
-/// selected one and a legacy solid read are kept apart.
-fn text_key_mode(text: &str, body_index: Option<usize>, closed_surface_models: bool) -> ImportKey {
+/// The cache key of a STEP text, selection and how it is read: a whole read, a selected one and
+/// one as an earlier version read are kept apart.
+fn text_key_mode(text: &str, body_index: Option<usize>, read_as: StepReadAs) -> ImportKey {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     text.hash(&mut h);
-    if !closed_surface_models {
-        "legacy-closed-surface-solid".hash(&mut h);
+    // A new import's key is the text's alone, as a digest taken while it streams has it.
+    if read_as != StepReadAs::NEW {
+        read_as.hash(&mut h);
     }
     (h.finish(), text.len(), body_index)
 }
@@ -2002,12 +2045,17 @@ impl StepReading {
     /// As [`Self::new`], keeping only the body occurrence `body_index` names when one is given
     /// (see [`step_import_selection_shared`]).
     pub fn new_selection(text: &str, body_index: Option<usize>) -> Result<StepReading> {
+        Self::new_selection_as(text, body_index, StepReadAs::NEW)
+    }
+
+    /// As [`Self::new_selection`], read as `read_as` says.
+    pub fn new_selection_as(text: &str, body_index: Option<usize>, read_as: StepReadAs) -> Result<StepReading> {
         let _span = solidcraft_profile::span("import", "step.read_structure");
         Ok(StepReading {
-            reading: Reading::new(text)?,
+            reading: Reading::new(text, read_as)?,
             built: false,
             body_index,
-            key: text_key(text, body_index),
+            key: text_key_mode(text, body_index, read_as),
             small: text.len() <= KEEP_SMALL_BYTES,
             heal: crate::heals_tolerance_defects(),
             workers: part::workers(),

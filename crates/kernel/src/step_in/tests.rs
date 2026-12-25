@@ -11700,8 +11700,9 @@ fn a_loose_part_reads_the_same_with_certify_geometry_off() {
     use crate::rigor::{Rigor, with_rigor};
     let text = include_str!("../../tests/fixtures/loose_step_part.step");
     let read = |rigor, closed_surface_models| {
+        let read_as = StepReadAs { closed_surface_models, ..StepReadAs::NEW };
         RECENT.lock().unwrap().clear();
-        with_rigor(rigor, || step_import_selection_shared_mode(text, None, closed_surface_models)).unwrap()
+        with_rigor(rigor, || step_import_selection_shared_mode(text, None, read_as)).unwrap()
     };
     let want = read(Rigor::Certified, true);
     let [part] = want.bodies.as_slice() else { panic!("{:?}", want.warnings) };
@@ -11713,4 +11714,157 @@ fn a_loose_part_reads_the_same_with_certify_geometry_off() {
         let stored = crate::decode_native_body(&crate::encode_native_body(&body.body).unwrap()).unwrap();
         assert_eq!(measure(&stored).unwrap().faces, 5, "{rigor:?} {mode}");
     }
+}
+
+/// Ids `base`.. : a surface model #`base` of one square sheet of side `side` at height `z`, whose
+/// area tells it from the others of its file.
+fn square_model(base: u64, side: f64, z: f64) -> String {
+    let corners = [[0.0, 0.0], [side, 0.0], [side, side], [0.0, side]];
+    let mut t = String::new();
+    for (i, k) in (0..4u64).enumerate() {
+        let (a, b) = (corners[i], corners[(i + 1) % 4]);
+        t +=
+            &format!("#{}=CARTESIAN_POINT('',({:?},{:?},{z:?}));\n#{}=VERTEX_POINT('',#{});\n", base + 1 + k, a[0], a[1], base + 5 + k, base + 1 + k);
+        t += &format!(
+            "#{}=DIRECTION('',({:?},{:?},0.));\n#{}=VECTOR('',#{},1.);\n",
+            base + 9 + k,
+            b[0] - a[0],
+            b[1] - a[1],
+            base + 13 + k,
+            base + 9 + k
+        );
+        t += &format!("#{}=LINE('',#{},#{});\n", base + 17 + k, base + 1 + k, base + 13 + k);
+        t += &format!("#{}=EDGE_CURVE('',#{},#{},#{},.T.);\n", base + 21 + k, base + 5 + k, base + 5 + (k + 1) % 4, base + 17 + k);
+        t += &format!("#{}=ORIENTED_EDGE('',*,*,#{},.T.);\n", base + 25 + k, base + 21 + k);
+    }
+    t += &format!("#{}=EDGE_LOOP('',(#{},#{},#{},#{}));\n", base + 29, base + 25, base + 26, base + 27, base + 28);
+    t += &format!("#{}=FACE_OUTER_BOUND('',#{},.T.);\n#{}=CARTESIAN_POINT('',(0.,0.,{z:?}));\n", base + 30, base + 29, base + 31);
+    t += &format!("#{}=DIRECTION('',(0.,0.,1.));\n#{}=AXIS2_PLACEMENT_3D('',#{},#{},$);\n", base + 32, base + 33, base + 31, base + 32);
+    t += &format!("#{}=PLANE('',#{});\n#{}=ADVANCED_FACE('',(#{}),#{},.T.);\n", base + 34, base + 33, base + 35, base + 30, base + 34);
+    t += &format!("#{}=OPEN_SHELL('',(#{}));\n#{base}=SHELL_BASED_SURFACE_MODEL('',(#{}));\n", base + 36, base + 35, base + 36);
+    t
+}
+
+/// The surface model #`model` in representation #`rep`, the shape of the definition #`pd` ([`product`])
+/// by the record #`rep` + 1.
+fn square_shape(rep: u64, model: u64, pd: u64) -> String {
+    format!("#{rep}=MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#{model}),#20);\n#{}=SHAPE_DEFINITION_REPRESENTATION(#{},#{rep});\n", rep + 1, pd + 4)
+}
+
+fn squares_file(entities: &str) -> String {
+    let mut t = String::from(HEAD);
+    t += "#8=PRODUCT_DEFINITION_CONTEXT('part definition',#9,'design');\n#9=APPLICATION_CONTEXT('');\n";
+    t += &context(20, "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))");
+    t + entities + TAIL
+}
+
+/// A plate (area 1) laid up of two plies by a laminate table, and a rib (area 9) after it. The
+/// first ply (area 4) has its sheet as its product's shape. The second (area 16) has it as the outline
+/// of an aspect of it, as CAx-IF's practice for composites writes them, and the file says that this
+/// representation is of the plate's shape.
+fn laminate_file() -> String {
+    let mut t = String::new();
+    for (model, side) in [(1000, 1.0), (1100, 2.0), (1200, 3.0), (1300, 4.0)] {
+        t += &square_model(model, side, 0.0);
+    }
+    t += &product(5000, "Plate");
+    t += &product(5100, "P1");
+    t += &product(5150, "P2");
+    t += &product(5200, "Rib");
+    t += &square_shape(6000, 1000, 5000);
+    t += &square_shape(6100, 1100, 5100);
+    t += &square_shape(6200, 1200, 5200);
+    t += "#6300=MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#1300),#20);\n#6301=SHAPE_ASPECT('laid ply shape','',#5154,.T.);\n";
+    t += "#6302=PROPERTY_DEFINITION('','',#6301);\n#6303=SHAPE_DEFINITION_REPRESENTATION(#6302,#6300);\n";
+    t += "#6304=SHAPE_REPRESENTATION_RELATIONSHIP('','',#6000,#6300);\n";
+    t += "#7000=PLY_LAMINATE_TABLE('table','',#5003,#8);\n#7001=PLY_LAMINATE_SEQUENCE_DEFINITION('s','',#5003,#8);\n";
+    t += "#7002=MEASURE_WITH_UNIT(COUNT_MEASURE(1.),#22);\n#7003=MAKE_FROM_USAGE_OPTION('m','','',#5000,#7000,1,'',#7002);\n";
+    t += "#7004=NEXT_ASSEMBLY_USAGE_OCCURRENCE('a','','',#7000,#7001,$);\n#7005=NEXT_ASSEMBLY_USAGE_OCCURRENCE('b','','',#7001,#5100,$);\n";
+    t += "#7006=NEXT_ASSEMBLY_USAGE_OCCURRENCE('c','','',#7001,#5150,$);\n";
+    squares_file(&t)
+}
+
+/// A part (area 1) with an alternative shape (area 4), and a rib (area 9) after it. `first`: the
+/// alternative's representation is before the main shape's in the file.
+fn alternative_file(first: bool) -> String {
+    let mut t = String::new();
+    for (model, side) in [(1000, 1.0), (1100, 2.0), (1200, 3.0)] {
+        t += &square_model(model, side, 0.0);
+    }
+    t += &product(5000, "Block");
+    t += &product(5200, "Rib");
+    let (main, other) = if first { (6050, 6000) } else { (6000, 6050) };
+    t += &square_shape(main, 1000, 5000);
+    t += &square_shape(other, 1100, 5000);
+    t += &square_shape(6200, 1200, 5200);
+    t += &format!("#6300=NAME_ATTRIBUTE('alternative shape representation',#{});\n", other + 1);
+    squares_file(&t)
+}
+
+fn areas(imp: &StepImport) -> Vec<i64> {
+    imp.bodies.iter().map(|b| measure(&b.body).unwrap().area).map(|a| if rel(a, a.round()) < 1e-9 { a.round() as i64 } else { -1 }).collect()
+}
+
+const SAVED_BEFORE: StepReadAs = StepReadAs { main_shapes_only: false, ..StepReadAs::NEW };
+
+/// Decision 177 (APP-91, scx PF8669): a new import has the plate and the rib and says the plies stay
+/// out. One of a design saved before reads the file as it did: the bodies of the products that are
+/// placed, in the file's order, the second ply with the plate it is related to and before the rib;
+/// then the first ply, whose product only the table's sequence uses, so that nothing places it. A saved
+/// `body_index` finds the body it found, each of them, and one of a new import counts the bodies
+/// a new import has.
+#[test]
+fn plies_are_no_bodies_of_a_new_import_and_stay_those_of_a_saved_one() {
+    let text = laminate_file();
+    let new = step_import(&text).unwrap();
+    assert_eq!(areas(&new), [1, 9], "{:?}", new.warnings);
+    let said: Vec<_> = new.warnings.iter().filter(|w| w.contains("laminate")).collect();
+    assert!(matches!(said[..], [w] if w.contains("2 bodies")) && new.warnings.len() == 1, "{:?}", new.warnings);
+    let saved = step_import_selection_shared_mode(&text, None, SAVED_BEFORE).unwrap();
+    assert_eq!(areas(&saved), [1, 16, 9, 4], "{:?}", saved.warnings);
+    assert!(!saved.warnings.iter().any(|w| w.contains("laminate")), "{:?}", saved.warnings);
+    let one = |index, read_as| areas(&step_import_selection_shared_mode(&text, Some(index), read_as).unwrap());
+    for (index, area) in [1, 16, 9, 4].into_iter().enumerate() {
+        assert_eq!(one(index, SAVED_BEFORE), [area], "saved body {index}");
+    }
+    assert_eq!((one(0, StepReadAs::NEW), one(1, StepReadAs::NEW)), (vec![1], vec![9]));
+    let past = step_import_selection_shared_mode(&text, Some(2), StepReadAs::NEW).unwrap_err().to_string();
+    assert!(past.contains("the file has 2 body slots"), "{past}");
+}
+
+/// Decision 177 (APP-92): the same for a part's alternative shape, whichever of its two
+/// representations the file has first: a saved import has them in the order of the file.
+#[test]
+fn an_alternative_shape_is_no_body_of_a_new_import_and_stays_one_of_a_saved_one() {
+    for (first, then) in [(false, [1, 4, 9]), (true, [4, 1, 9])] {
+        let text = alternative_file(first);
+        let new = step_import(&text).unwrap();
+        assert_eq!(areas(&new), [1, 9], "{first}: {:?}", new.warnings);
+        assert!(new.warnings.iter().any(|w| w.contains("alternative") && w.contains("1 body")), "{first}: {:?}", new.warnings);
+        let saved = step_import_selection_shared_mode(&text, None, SAVED_BEFORE).unwrap();
+        assert_eq!(areas(&saved), then, "{first}: {:?}", saved.warnings);
+        assert!(!saved.warnings.iter().any(|w| w.contains("alternative")), "{:?}", saved.warnings);
+        for (index, area) in then.into_iter().enumerate() {
+            let one = step_import_selection_shared_mode(&text, Some(index), SAVED_BEFORE).unwrap();
+            assert_eq!(areas(&one), [area], "{first}: saved body {index}");
+        }
+    }
+}
+
+/// Decision 177: an alternative shape given as a mesh stays out too, and is said.
+#[test]
+fn an_alternative_mesh_is_no_body_of_a_new_import() {
+    let mut t = square_model(1000, 1.0, 0.0);
+    t += &product(5000, "Block");
+    t += &square_shape(6000, 1000, 5000);
+    t += &format!("#771=COORDINATES_LIST('',4,((0.,0.,0.),(1.,0.,0.),(0.,1.,0.),(0.,0.,1.)));\n#770={TETRAHEDRON};\n");
+    t += "#6050=TESSELLATED_SHAPE_REPRESENTATION('',(#770),#20);\n#6051=SHAPE_DEFINITION_REPRESENTATION(#5004,#6050);\n";
+    t += "#6300=NAME_ATTRIBUTE('alternative shape representation',#6051);\n";
+    let text = squares_file(&t)
+        .replace("AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }", "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }");
+    let new = step_import(&text).unwrap();
+    assert_eq!(areas(&new), [1], "{:?}", new.warnings);
+    assert!(new.warnings.iter().any(|w| w.contains("alternative")), "{:?}", new.warnings);
+    let saved = step_import_selection_shared_mode(&text, None, SAVED_BEFORE).unwrap();
+    assert_eq!(saved.bodies.iter().map(|b| b.source_item).collect::<Vec<_>>(), [1000, 770], "{:?}", saved.warnings);
 }

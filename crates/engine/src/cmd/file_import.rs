@@ -525,8 +525,8 @@ pub(crate) fn realign_imports(doc: &mut solidcraft_doc::Document) -> Vec<std::sy
     let cores = 1usize;
     if targets.len() > 1 && cores > 1 && !solidcraft_doc::progress::cancelled() {
         enum RealignPayload {
-            /// The text, and how the feature reads it (`Feature::closed_surface_models`).
-            Step(std::sync::Arc<str>, bool),
+            /// The text, and how the feature reads it (`Feature::step_read_as`).
+            Step(std::sync::Arc<str>, solidcraft_kernel::StepReadAs),
             Records(solidcraft_doc::SharedRecords),
         }
         // Deduplicate identical STEP or records payloads so shared imports decode once across worker threads.
@@ -535,7 +535,7 @@ pub(crate) fn realign_imports(doc: &mut solidcraft_doc::Document) -> Vec<std::sy
         let mut target_job: Vec<usize> = Vec::with_capacity(targets.len());
         for &idx in &targets {
             let FeatureKind::Import { step, records, .. } = &doc.features[idx].kind else { continue };
-            let closed_surface_models = doc.features[idx].closed_surface_models;
+            let read_as = doc.features[idx].step_read_as();
             let (key, payload) = match records {
                 Some(r) => {
                     let (hash, len) = solidcraft_doc::kernel::records_digest(r).map_or((0, 0), |d| (d.hash, d.bytes));
@@ -545,8 +545,8 @@ pub(crate) fn realign_imports(doc: &mut solidcraft_doc::Document) -> Vec<std::sy
                     let mut h = std::collections::hash_map::DefaultHasher::new();
                     step.hash(&mut h);
                     (
-                        (if closed_surface_models { 2u8 } else { 0u8 }, h.finish(), step.len()),
-                        RealignPayload::Step(step.clone(), closed_surface_models),
+                        (2 * u8::from(read_as.closed_surface_models) + 4 * u8::from(read_as.main_shapes_only), h.finish(), step.len()),
+                        RealignPayload::Step(step.clone(), read_as),
                     )
                 }
             };
@@ -578,7 +578,7 @@ pub(crate) fn realign_imports(doc: &mut solidcraft_doc::Document) -> Vec<std::sy
                     return None;
                 }
                 match payload {
-                    RealignPayload::Step(step, closed) => solidcraft_doc::kernel::step_import_shared_with_workers_mode(step, inner, *closed).ok(),
+                    RealignPayload::Step(step, read_as) => solidcraft_doc::kernel::step_import_shared_with_workers_mode(step, inner, *read_as).ok(),
                     RealignPayload::Records(r) => solidcraft_doc::kernel::records_import_shared_with_workers(r, inner).ok(),
                 }
             })
@@ -589,7 +589,7 @@ pub(crate) fn realign_imports(doc: &mut solidcraft_doc::Document) -> Vec<std::sy
             unique
                 .iter()
                 .map(|payload| match payload {
-                    RealignPayload::Step(step, closed) => solidcraft_doc::kernel::step_import_selection_shared_mode(step, None, *closed).ok(),
+                    RealignPayload::Step(step, read_as) => solidcraft_doc::kernel::step_import_selection_shared_mode(step, None, *read_as).ok(),
                     RealignPayload::Records(r) => solidcraft_doc::kernel::records_import_shared(r).ok(),
                 })
                 .collect()
@@ -614,7 +614,7 @@ pub(crate) fn realign_imports(doc: &mut solidcraft_doc::Document) -> Vec<std::sy
         // A file that doesn't read fails the feature when it is evaluated, which reports it.
         let Ok(imp) = (match records {
             Some(r) => solidcraft_doc::kernel::records_import_shared(r),
-            None => solidcraft_doc::kernel::step_import_selection_shared_mode(step, None, f.closed_surface_models),
+            None => solidcraft_doc::kernel::step_import_selection_shared_mode(step, None, f.step_read_as()),
         }) else {
             continue;
         };

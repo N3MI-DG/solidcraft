@@ -1443,3 +1443,13 @@ Each entry says:
 - **Now:** with the underside selected the post comes off. Without it, the refusal names each underside by its direction and place and asks for it. Where the feature may delete more than the pick (every new one), it takes the undersides itself and says how many faces went. With several such posts it asks once for each.
 - **Existing designs:** a Delete Face saved without `grow` still refuses, with the new words.
 - **Tests:** kernel `a_post_over_the_edge_names_its_underside_and_the_grown_entry_takes_it`, `several_posts_over_the_edge_get_their_undersides_one_by_one`.
+
+### 177. Plies and alternative shapes in a STEP file are no bodies of a new import (scx PF8669, PF9229; APP-91, APP-92)
+- **The case:** a STEP file of a composite part has a laminate table with a product and a shape for each ply, core and stock material. A file may also give a part's shape a second time, marked as an alternative (coarser or simplified).
+- **Before:** each of those came in as a body among the parts.
+- **Now:** a new import has the parts in their main shapes only, meshes included. It says how many bodies it left out, and why. A part that the file gives only in alternative shapes comes in as the first of them.
+- **Saved designs:** an import saved before has no `main_shapes_only` and reads its file as it did. Every ply and alternative shape is a body in its old place, so names, skipped bodies, `body_index` and the features after it stay on the bodies they had. This does not use scx's `old_places`: the marks scx goes by are taken from the file's records before it reads them, and it then finds the products, placements and order that it found before it knew those marks.
+- **Links:** a linked STEP file is read as the version that made the link read it.
+- **`body_index`:** in a new import it counts the bodies a new import has.
+- **No option** brings the plies or alternative shapes in as bodies.
+- **Tests:** kernel `plies_are_no_bodies_of_a_new_import_and_stay_those_of_a_saved_one`, `an_alternative_shape_is_no_body_of_a_new_import_and_stays_one_of_a_saved_one`, `an_alternative_mesh_is_no_body_of_a_new_import`; engine `a_saved_import_keeps_its_plies_and_alternative_shapes_and_a_new_one_has_none`; doc `main_shapes_only_is_saved_only_on_imports_that_have_it`.

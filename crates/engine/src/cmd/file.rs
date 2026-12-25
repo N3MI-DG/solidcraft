@@ -866,7 +866,14 @@ fn add_step_bytes(
             Err(why) => not_rebuilt = Some(format!("the feature history was not rebuilt, so the file's solids were imported instead: {why}")),
         }
     }
-    let mut sf = match solidcraft_io::step_import_feature_selection(bytes, path, options.names, options.reader, options.body_index) {
+    let mut sf = match solidcraft_io::step_import_feature_selection(
+        bytes,
+        path,
+        options.names,
+        options.reader,
+        options.body_index,
+        solidcraft_kernel::StepReadAs::NEW,
+    ) {
         Ok(sf) => sf,
         // A FreeCAD file with no solid or surface to import, only sketches (#26882).
         Err(e) => match solidcraft_io::is_freecad_path(path).then(|| solidcraft_io::native_cad_shapeless_sketches(bytes, path)).flatten() {

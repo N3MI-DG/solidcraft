@@ -2081,10 +2081,10 @@ fn step_opening(
         }
         let next = opening.progress().0;
         if staged.read_for != Some(next)
-            && let Some((text, body_index)) = opening.next_import_selection()
+            && let Some((text, body_index, read_as)) = opening.next_import_selection()
         {
             staged.read_for = Some(next);
-            staged.reading = watch(progress.clone(), || solidcraft_engine::kernel::StepReading::new_selection(&text, body_index)).ok();
+            staged.reading = watch(progress.clone(), || solidcraft_engine::kernel::StepReading::new_selection_as(&text, body_index, read_as)).ok();
             continue;
         }
         let more = scoped(scope.clone(), || watch(progress.clone(), || opening.step()));

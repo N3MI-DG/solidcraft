@@ -157,6 +157,81 @@ fn a_0_69_0_design_importing_a_closed_surface_model_keeps_its_solid_and_cut() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The volume of each body of `s`, by its name.
+fn volumes(s: &Session) -> std::collections::BTreeMap<String, f64> {
+    s.model.state().bodies.iter().map(|b| (b.name.clone(), measure(&b.body).unwrap().volume)).collect()
+}
+
+fn are(got: &std::collections::BTreeMap<String, f64>, want: &[(&str, f64)]) -> bool {
+    got.len() == want.len() && want.iter().all(|(name, v)| got.get(*name).is_some_and(|g| (g - v).abs() < 1e-6))
+}
+
+/// Behaviour decision 177 (APP-91, APP-92): cubes of 2, 3, 4 and 5 mm. In `laminate_cubes.step` they are a
+/// plate (2), a ply P1 with a shape of its own that no product places (3), a rib (4) and a ply P2 (5)
+/// drawn as an aspect and related to the plate's shape, by which it is placed with the plate; in `alternative_shape_cubes.step` a block (2 mm), an alternative shape of it
+/// (3 mm), which the file has before the main one, and a rib (4 mm). A design saved before keeps
+/// every one of them under its name, whole, read as one body and with bodies skipped, and the chamfer on
+/// the 3 mm cube (1 mm on a 3 mm edge: 1.5 mm³) stays on it. It is built from its STEP text here, again
+/// after a save. A new import of the same file has the parts alone and says what it left out.
+#[test]
+fn a_saved_import_keeps_its_plies_and_alternative_shapes_and_a_new_one_has_none() {
+    use solidcraft_engine::doc::{Document, FeatureKind};
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures");
+    let laminate: &[(&str, f64)] = &[("Plate", 8.0), ("P2", 125.0), ("Rib", 64.0), ("P1", 27.0)];
+    let alternative: &[(&str, f64)] = &[("Other", 27.0), ("Block", 8.0), ("Rib", 64.0)];
+    for (file, saved, cut, new, said) in [
+        ("laminate_cubes.step", laminate, "P1", vec![("Plate", 8.0), ("Rib", 64.0)], "laminate"),
+        ("alternative_shape_cubes.step", alternative, "Other", vec![("Block", 8.0), ("Rib", 64.0)], "alternative shapes"),
+    ] {
+        let text = std::fs::read_to_string(fixtures.join(file)).unwrap();
+        // As a version before the mark saved it: the bodies' names in the order it read them.
+        let design = |skip: Vec<u64>, body_index: Option<usize>, chamfer: bool| {
+            let mut doc = Document::new("Saved");
+            let kind = FeatureKind::Import { file: file.into(), step: text.as_str().into(), components: Vec::new(), skip, records: None, body_index };
+            let id = doc.add_feature(kind, None).unwrap();
+            let f = doc.feature_mut(id).unwrap();
+            f.main_shapes_only = false;
+            f.body_names = match body_index {
+                Some(i) => vec![saved[i].0.to_string()],
+                None => saved.iter().map(|(n, _)| n.to_string()).collect(),
+            };
+            let mut s = Session::new(doc);
+            s.refresh();
+            if chamfer {
+                s.execute("solid.chamfer", &json!({"edges": [[11.5, 0, 3]], "distance": 1, "body": cut})).unwrap();
+            }
+            let json = s.doc.to_json();
+            assert!(!json.contains("main_shapes_only"));
+            solidcraft_kernel::forget_recent_step_imports();
+            let mut s = Session::new(Document::from_json(&json).unwrap());
+            s.refresh();
+            for r in &s.model.results {
+                assert!(r.error.is_none(), "{file}: {:?}", r.error);
+            }
+            volumes(&s)
+        };
+        let whole = design(Vec::new(), None, true);
+        let want: Vec<(&str, f64)> = saved.iter().map(|&(n, v)| (n, if n == cut { v - 1.5 } else { v })).collect();
+        assert!(are(&whole, &want), "{file}: {whole:?}");
+        let skipped = design(vec![0, 1], None, false);
+        assert!(are(&skipped, &saved[2..]), "{file}, two skipped: {skipped:?}");
+        for (i, one) in saved.iter().enumerate() {
+            let got = design(Vec::new(), Some(i), false);
+            assert!(are(&got, &[*one]), "{file}, body {i}: {got:?}");
+        }
+        let mut s = crate::session();
+        let reply = s.execute("file.insert_step", &json!({"path": fixtures.join(file)})).unwrap();
+        assert!(are(&volumes(&s), &new), "{file}: {:?}", volumes(&s));
+        assert!(reply.to_string().contains(said), "{file}: {reply}");
+        assert!(s.doc.features.iter().any(|f| f.main_shapes_only), "{file}: marked as read so");
+        // Copied within a design, or saved and opened, it is still a new import.
+        solidcraft_kernel::forget_recent_step_imports();
+        let mut again = Session::new(Document::from_json(&s.doc.to_json()).unwrap());
+        again.refresh();
+        assert!(are(&volumes(&again), &new), "{file}, opened again: {:?}", volumes(&again));
+    }
+}
+
 /// `loose-step-part-0.69.0.sc`, saved by SolidCraft 0.69.0 (`file.insert_step`), and
 /// `loose-step-part-0.70.0.sc`, the same design opened and saved again by 0.70.0: a 9 x 7.2 x
 /// 3.6 mm box with a hole of radius 1.5 through it, two of its corners 0.7 mm off their edges.

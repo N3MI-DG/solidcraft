@@ -7355,6 +7355,12 @@ pub struct Feature {
     /// `0.69.0`'s solid reading so downstream cuts and fillets rebuild unchanged.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub closed_surface_models: bool,
+    /// An `Import` feature reads only the main shapes of the parts of its STEP file: the layers of
+    /// composite parts (plies, cores) and alternative shapes are no bodies
+    /// (`format/pending/import-main-shapes-only.rs`, behaviour decision 177). Set on new imports; absent
+    /// (`false`) in designs saved before it, which keep every body in its place.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub main_shapes_only: bool,
     /// This body Pattern reads its stored `body_names` in the order it makes its copies, as builds
     /// before #12114 read them, instead of by source and copy number. Set on the Patterns of
     /// several bodies in designs saved before then, whose stored names mean that order. The
@@ -7442,6 +7448,17 @@ fn set_request(requests: &mut Vec<String>, slot: usize, name: &str) {
 }
 
 impl Feature {
+    /// How this feature, an `Import`, reads its STEP text: as the version that made it did.
+    pub fn step_read_as(&self) -> solidcraft_kernel::StepReadAs {
+        solidcraft_kernel::StepReadAs { closed_surface_models: self.closed_surface_models, main_shapes_only: self.main_shapes_only }
+    }
+
+    /// Read this feature's STEP text as `read_as` says from now on.
+    pub fn set_step_read_as(&mut self, read_as: solidcraft_kernel::StepReadAs) {
+        self.closed_surface_models = read_as.closed_surface_models;
+        self.main_shapes_only = read_as.main_shapes_only;
+    }
+
     /// The component whose bodies the feature takes part in when its `participants` are a part
     /// scope ([`PART_SCOPE`]); `None` otherwise.
     pub fn part_scope(&self) -> Option<u64> {
@@ -10550,7 +10567,7 @@ impl Document {
             return Err(DocError::Invalid(format!("another feature is called `{name}`")));
         }
         let id = self.allocate_model_id()?;
-        let closed_surface_models = matches!(&kind, FeatureKind::Import { records: None, .. });
+        let reads_step = matches!(&kind, FeatureKind::Import { records: None, .. });
         let f = Feature {
             id,
             name,
@@ -10574,7 +10591,8 @@ impl Document {
             name_kept_by: None,
             section_face_order: false,
             plate_face_history: false,
-            closed_surface_models,
+            closed_surface_models: reads_step,
+            main_shapes_only: reads_step,
             pattern_names_in_order: false,
             pattern_names_by_place: false,
             made_component: None,

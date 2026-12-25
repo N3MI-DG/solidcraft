@@ -335,6 +335,10 @@ struct StepImportMode {
     body_index: Option<usize>,
     /// Read by cadmpeg (`reader: cadmpeg`): the only reader whose STEP import holds records.
     cadmpeg: bool,
+    /// How our own reader reads it: as the version that made the link did, so its bodies stay
+    /// the ones the design has (behaviour decision 177).
+    #[serde(default)]
+    read_as: solidcraft_kernel::StepReadAs,
 }
 
 fn step_import_mode(doc: &Document, comp: u64, link: &DesignLink) -> StepImportMode {
@@ -345,11 +349,12 @@ fn step_import_mode(doc: &Document, comp: u64, link: &DesignLink) -> StepImportM
     // show a later placement of a part (#37184).
     let flat_skip = step_import_flat(doc, link) && !step_import_nested(doc, comp, link);
     let flat_names = flat_skip && !doc.components.iter().any(|c| c.parent == comp);
+    let read_as = doc.feature(link.feature).map(|f| f.step_read_as()).unwrap_or_default();
     let (body_index, cadmpeg) = match doc.feature(link.feature).map(|f| &f.kind) {
         Some(FeatureKind::Import { body_index, records, .. }) => (*body_index, records.is_some()),
         _ => (None, false),
     };
-    StepImportMode { flat_skip, flat_names, body_index, cadmpeg }
+    StepImportMode { flat_skip, flat_names, body_index, cadmpeg, read_as }
 }
 
 /// `design`, the copy of `doc` a save writes, without the bodies of its linked designs and
@@ -2847,7 +2852,7 @@ fn source_bodies(
     let parsed_names = solidcraft_io::StepNames::parse(names).ok_or_else(|| EngineError::Other("invalid linked STEP naming policy".into()))?;
     let shown = file.to_string_lossy();
     let reader = if mode.cadmpeg { solidcraft_io::StepReader::Cadmpeg } else { solidcraft_io::StepReader::SolidCraft };
-    let mut feature = solidcraft_io::step_import_feature_selection(bytes, &shown, parsed_names, reader, mode.body_index)
+    let mut feature = solidcraft_io::step_import_feature_selection(bytes, &shown, parsed_names, reader, mode.body_index, mode.read_as)
         .map_err(|e| EngineError::Other(format!("{shown}: {e}")))?;
     // Assembly body slots and offsets are retained by the Import feature, like body names.
     // Repeated placements must remain skipped rather than being imported a second time, where
@@ -8158,7 +8163,7 @@ fn linked_body_entries(s: &Session, feature_id: u64) -> Vec<(String, String)> {
         FeatureKind::Import { step, records, .. } => {
             let imp = match records {
                 Some(r) => solidcraft_kernel::records_import_shared(r).ok(),
-                None if !step.is_empty() => solidcraft_kernel::step_import_selection_shared_mode(step, None, f.closed_surface_models).ok(),
+                None if !step.is_empty() => solidcraft_kernel::step_import_selection_shared_mode(step, None, f.step_read_as()).ok(),
                 None => None,
             };
             imp.map(|imp| imp.bodies.iter().map(|b| b.name.clone()).collect()).unwrap_or_default()

@@ -1,6 +1,6 @@
 //! The Part 21 parser is scx's ([`scx_p21`]); this reads with the kernel's progress watch.
 
-pub use scx_p21::{Exchange, Param};
+pub use scx_p21::{Exchange, Instance, Param, Record};
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 

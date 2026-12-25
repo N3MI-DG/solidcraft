@@ -187,18 +187,18 @@ impl OpenSteps {
 
     /// The STEP text of the next feature when it imports the whole file and is not suppressed.
     pub fn next_import(&self) -> Option<Arc<str>> {
-        self.next_import_selection().and_then(|(text, index)| index.is_none().then_some(text))
+        self.next_import_selection().and_then(|(text, index, _)| index.is_none().then_some(text))
     }
 
     /// The STEP text the next feature imports, when it is an import that is not suppressed, with
     /// the body occurrence it selects: a caller can read it in parts first
     /// (`kernel::StepReading::new_selection`), and while it holds that reading's result the step
     /// finds the file read.
-    pub fn next_import_selection(&self) -> Option<(Arc<str>, Option<usize>)> {
+    pub fn next_import_selection(&self) -> Option<(Arc<str>, Option<usize>, solidcraft_kernel::StepReadAs)> {
         let f = self.doc.features.get(self.next).filter(|_| !self.done())?;
         match &f.kind {
             // An import kept as records has no STEP text to read first.
-            FeatureKind::Import { step, records: None, body_index, .. } if !f.suppressed => Some((step.clone(), *body_index)),
+            FeatureKind::Import { step, records: None, body_index, .. } if !f.suppressed => Some((step.clone(), *body_index, f.step_read_as())),
             _ => None,
         }
     }
