@@ -1420,9 +1420,9 @@ Each entry says:
 - **The case:** a lug whose two sides lean towards each other, with a round tip (an arc under 180°) tangent to both. Offset Face moves one side, back or out.
 - **Before:** solidcore 0.68 refuses this where the sides lean by up to 2° each. From 3° its tip follows.
 - **Now:** the tip follows at every lean. It keeps its radius and stays tangent to both sides, so it moves back as well as out. At a lean of 2° and 1.5 mm in, it moves back by 21.49 mm.
-- **What stays:** a round end of 180° or more, such as the big end of a link or the ends of a slot. It is the boss the sides run into and stays where it was drawn. A side moved out ends in a step on it, and a side moved in cuts it.
+- **What stays:** a round end of 180° or more, such as the big end of a link or the ends of a slot, and with it the smaller end of the same link. It is the boss the sides run into and stays where it was drawn. A side moved out ends in a step on each end, and a side moved in cuts both. Up to round 42 a link's smaller end followed the side; since scx 0e7e87b547 (PF8061) it stays, as in main (#37343).
 - **Truth:** worked out from the drawn sizes: the tip's centre is where both sides are its radius away.
-- **Decided:** the tip by Brett, 2026-12-25 (dashboard D156, "follow"). The end of 180° or more is not part of that answer: it is the shared reading of scx's coordinator and ours, 2026-12-25.
+- **Decided:** the tip by Brett, 2026-12-25 (dashboard D156, "follow"). What stays is not part of that answer: it is main's own behaviour (#37343), which scx follows (PF8061), confirmed by scx's coordinator and ours, 2026-12-25.
 - **Tests:** engine `a_lugs_round_tip_follows_the_side_that_is_moved`, `a_round_end_of_half_a_turn_or_more_stays_when_a_side_is_moved`.
 - **Status:** in the port, since round 42 or earlier (checked at leans of 1° to 5°, on a link and on a slot).
 

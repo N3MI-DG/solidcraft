@@ -123,7 +123,9 @@ fn refused_on(b: Option<&Body>, op: &str, wall: Option<f64>, e: OffsetError) -> 
         )),
         // An offset made by moving the faces, refused as a move is: OffsetError's own words for it
         // are general, the move's say what is in the way.
-        OffsetError::Local(e @ scx_local::LocalError::Refused(scx_local::LocalRefusal::Move(_))) => KernelError::Failed(format!("{op}: {e}")),
+        OffsetError::Local(e @ scx_local::LocalError::Refused(scx_local::LocalRefusal::Move(_))) => {
+            leaves_no_solid(op, &e).unwrap_or_else(|| KernelError::Failed(format!("{op}: {e}")))
+        }
         // What the moved faces do there, where scx says it (PF7212).
         OffsetError::Unsupported(OffsetUnsupported::TopologyChanges { cause: Some(cause), .. }) => {
             let (said, at) = topology_words(b, cause);
@@ -224,12 +226,22 @@ fn ids(b: &Body, faces: &[usize]) -> Result<Vec<FaceId>> {
 
 /// Refuses `made`, what `op` left of a body by moving its faces, where no solid of it is left: a
 /// face moved onto or past the far side. Where another lump is left, that lump is the result.
-/// Replaced by scx's own refusal (`NoSolid`, PF8079) at the next pin.
+/// scx refuses most of these itself, which says the same ([`leaves_no_solid`]).
 pub(crate) fn solid_left(op: &str, made: &scx_brep::Brep) -> Result<()> {
     if made.faces().next().is_some() {
         return Ok(());
     }
-    Err(KernelError::Failed(format!("{op}: the face moves onto or past the far side, so nothing of the body would be left")))
+    Err(nothing_left(op))
+}
+
+fn nothing_left(op: &str) -> KernelError {
+    KernelError::Failed(format!("{op}: the face moves onto or past the far side, so nothing of the body would be left"))
+}
+
+/// The refusal of `op` where scx says that the move leaves no solid (`NoSolid`, PF8079), in the words of
+/// [`solid_left`]; `None` for any other.
+pub(crate) fn leaves_no_solid(op: &str, e: &scx_local::LocalError) -> Option<KernelError> {
+    matches!(e, scx_local::LocalError::Refused(scx_local::LocalRefusal::Move(scx_local::MoveRefusal::NoSolid { .. }))).then(|| nothing_left(op))
 }
 
 /// `brep` and `changes` from operation `what` on `input`, held with its history over `[input]`, and
@@ -635,7 +647,7 @@ pub(crate) fn transform_face(b: &Body, at: Vec3, translate: Vec3, origin: Vec3, 
         return Ok(b.unchanged_step());
     }
     let brep = b.scx()?;
-    let refused = |e: scx_local::LocalError| KernelError::Failed(format!("{NAME}: {e}"));
+    let refused = |e: scx_local::LocalError| leaves_no_solid(NAME, &e).unwrap_or_else(|| KernelError::Failed(format!("{NAME}: {e}")));
     let axis = || vector([axis.x, axis.y, axis.z]).normalized().ok_or_else(|| KernelError::Invalid(format!("{NAME}: a zero axis")));
     let (at, by) = (point([origin.x, origin.y, origin.z]), vector([translate.x, translate.y, translate.z]));
     // A turn and a shift are one rigid motion, the turn first: one rebuild, with no body between that may refuse.

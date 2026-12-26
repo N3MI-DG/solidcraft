@@ -3275,44 +3275,41 @@ fn a_link(big: f64, [sin, cos]: [f64; 2]) -> Session {
 }
 
 /// A round end that turns through half a turn or more is the boss the sides run into, and stays where it
-/// was drawn when Offset Face moves a side (behaviour decision 169): moved out, the side ends in a step on
-/// the end's old tangent point; moved in, it cuts the end. Truth from the drawn sizes.
+/// was drawn when Offset Face moves a side (behaviour decision 169), and with it the smaller end of the
+/// same link: moved out, the side ends in a step on each end's old tangent point; moved in, it cuts
+/// both. Truth from the drawn sizes.
 ///
-/// The link's small end turns through less than half a turn and follows: its centre is its radius from
-/// both sides. Its area is the polygon through the centres and the ends of the arcs, and the two sectors.
-/// The slot's ends turn through exactly half a turn and both stay: moved in, the side cuts the two
-/// half rounds, which together lose one segment of the circle.
+/// Test change: this wanted the link's small end, under half a turn, to follow the side as a lug's tip
+/// does. Main keeps both ends of a link (#37343), and scx does so since 0e7e87b547 (PF8061).
+///
+/// With `length` the side between the two tangent points, a side moved by `by` adds or takes the strip
+/// `length x by`. Moved in, it also cuts each end beyond its tangent point: half of the segment of the
+/// circle of radius `q` that lies past the chord `q + by` from its centre. The slot's sides are 40 long,
+/// the link's `40 cos`, its centres being 40 apart and its sides leaning by the angle of `sin`.
 #[test]
 fn a_round_end_of_half_a_turn_or_more_stays_when_a_side_is_moved() {
     let sin = 5.0_f64 / 40.0;
     let cos = (1.0 - sin * sin).sqrt();
     let turn = 2.0 * sin.det_acos();
+    // The link: the sides' two trapezoids between the ends' radii, and the two sectors.
+    let link = 40.0 * cos * (10.0 + 5.0) + (2.0 * PI - turn) / 2.0 * 100.0 + turn / 2.0 * 25.0;
+    let slot = 400.0 + 25.0 * PI;
     for by in [2.0_f64, 0.5, -0.5, -2.0] {
-        let mut s = a_link(10.0, [sin, cos]);
-        run(&mut s, "solid.offset_face", json!({"faces": [[20.0 + 7.5 * sin, 7.5 * cos, 3]], "body": "Link", "distance": by}));
-        // The small end's centre, 5 + by from the old upper side's line and 5 from the lower's.
-        let (x, y) = ((10.0 + by / 2.0 - 5.0) / sin, by / (2.0 * cos));
-        // What the big end's arc loses beyond the two tangent points, and where it then ends.
-        let lost = if by < 0.0 { ((10.0 + by) / 10.0).det_acos() } else { 0.0 };
-        let from = cos.det_atan2(sin) + lost;
-        let mut points = vec![[10.0 * sin, -10.0 * cos], [0.0, 0.0], [10.0 * from.det_cos(), 10.0 * from.det_sin()]];
-        if by > 0.0 {
-            points.push([(10.0 + by) * sin, (10.0 + by) * cos]);
+        for (what, big, normal, face, drawn, length) in [
+            ("link", 10.0, [sin, cos], [20.0 + 7.5 * sin, 7.5 * cos, 3.0], link, 40.0 * cos),
+            ("slot", 5.0, [0.0, 1.0], [20.0, 5.0, 3.0], slot, 40.0),
+        ] {
+            let mut s = a_link(big, normal);
+            assert!((body_volume(&mut s, "Link") - 6.0 * drawn).abs() < 1e-6, "{what} as drawn");
+            run(&mut s, "solid.offset_face", json!({"faces": [face], "body": "Link", "distance": by}));
+            let cut = |q: f64| {
+                let t = ((q + by.min(0.0)) / q).det_acos();
+                q * q * (t - t.det_sin() * t.det_cos()) / 2.0
+            };
+            let want = 6.0 * (drawn + length * by - cut(big) - cut(5.0));
+            let got = body_volume(&mut s, "Link");
+            assert!((got - want).abs() < 1e-6, "{what}, moved by {by}: {got}, wanted {want}");
         }
-        points.extend([[x + 5.0 * sin, y + 5.0 * cos], [x, y], [x + 5.0 * sin, y - 5.0 * cos]]);
-        let around = points.iter().zip(points.iter().cycle().skip(1));
-        let polygon = around.map(|(p, q)| p[0] * q[1] - q[0] * p[1]).sum::<f64>().abs() / 2.0;
-        let want = 6.0 * (polygon + (2.0 * PI - turn - lost) / 2.0 * 100.0 + turn / 2.0 * 25.0);
-        let got = body_volume(&mut s, "Link");
-        assert!((got - want).abs() < 1e-6, "link, moved by {by}: {got}, wanted {want}");
-
-        let mut s = a_link(5.0, [0.0, 1.0]);
-        run(&mut s, "solid.offset_face", json!({"faces": [[20, 5, 3]], "body": "Link", "distance": by}));
-        let y = 5.0 + by.min(0.0);
-        let segment = 25.0 * (y / 5.0).det_acos() - y * (25.0 - y * y).sqrt();
-        let want = 6.0 * (400.0 + 25.0 * PI + 40.0 * by - segment);
-        let got = body_volume(&mut s, "Link");
-        assert!((got - want).abs() < 1e-6, "slot, moved by {by}: {got}, wanted {want}");
     }
 }
 

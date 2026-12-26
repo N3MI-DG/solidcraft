@@ -151,7 +151,13 @@ pub(crate) fn offset_faces(_k: &ScxKernel, body: &dyn HeldBody, at: &[Vec3], dis
         let b = ours(body)?;
         let faces = picked(b, at)?;
         let asks: Vec<(FaceId, Length)> = faces.iter().map(|&f| (f, Length::from_mm(distance))).collect();
-        let done = with_cx(|cx| scx_offset::offset_faces(&b.body, &asks, Join::Extend, cx)).map_err(|e| scx_refused("offset_faces", e.kind(), &e))?;
+        let done = with_cx(|cx| scx_offset::offset_faces(&b.body, &asks, Join::Extend, cx)).map_err(|e| {
+            let gone = match &e {
+                scx_offset::OffsetError::Local(e) => crate::offset_backend::leaves_no_solid("offset faces", e),
+                _ => None,
+            };
+            gone.map_or_else(|| scx_refused("offset_faces", e.kind(), &e), |gone| BackendError::Failed(gone.to_string()))
+        })?;
         crate::offset_backend::solid_left("offset faces", &done.body).map_err(|e| BackendError::Failed(e.to_string()))?;
         crate::scx::warned::say_all("offset", Some(&b.as_body()), &done.report.warnings);
         made(done.body, &done.changes, &[b])
@@ -179,7 +185,10 @@ pub(crate) fn transform_face(
         let face = b.ids().faces.get(i).copied().ok_or_else(|| BackendError::Failed(format!("scx picks: face {i} is not the body's")))?;
         let turn = angle != 0.0;
         let shift = translate.x != 0.0 || translate.y != 0.0 || translate.z != 0.0;
-        let refused = |e: scx_local::LocalError| scx_refused("transform_face (move_faces)", e.kind(), &e);
+        let refused = |e: scx_local::LocalError| {
+            crate::offset_backend::leaves_no_solid("transform face", &e)
+                .map_or_else(|| scx_refused("transform_face (move_faces)", e.kind(), &e), |gone| BackendError::Failed(gone.to_string()))
+        };
         with_cx(|cx| {
             let axis = || vector([axis.x, axis.y, axis.z]).normalized().ok_or_else(|| BackendError::Invalid("transform face: a zero axis".into()));
             let (at, by) = (point([origin.x, origin.y, origin.z]), vector([translate.x, translate.y, translate.z]));
