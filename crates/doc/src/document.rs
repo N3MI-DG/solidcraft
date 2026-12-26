@@ -1618,10 +1618,11 @@ pub enum FeatureKind {
         overflow: FilletOverflow,
         /// Where a round's end stands on a curved face that stops at the wall under the round: whether
         /// it ends on that face's tangent plane there (`tangent`, what a new fillet gets) or on the
-        /// face carried on (`follow`), scx PF6136, behaviour decision 182. Always written. A fillet
-        /// saved without it reads as `follow` ([`FilletEnd::missing`]), as every build before made it
-        /// (`format/pending/fillet-curved-end.rs`).
-        #[serde(default = "FilletEnd::missing")]
+        /// face carried on (`follow`), scx PF6136, behaviour decision 182. Written wherever someone
+        /// chose, a new fillet's `tangent` too. A fillet saved without it reads as
+        /// [`FilletEnd::Unsaid`] and is saved without it again, so that it can always be told from
+        /// one asked to follow (`format/pending/fillet-curved-end.rs`).
+        #[serde(default = "FilletEnd::missing", skip_serializing_if = "FilletEnd::is_unsaid")]
         curved_end: FilletEnd,
         /// The radii a fillet with `fit: reduce` was saved with by another version, each with what
         /// it rounded; it keeps them where it rounds the same ([`crate::SavedRadii`],
@@ -5041,23 +5042,32 @@ pub enum FilletEnd {
     Tangent,
     /// On the face carried on under the round; refused where it can't be.
     Follow,
+    /// Nobody chose: a fillet saved before the choice existed. It is built as every build before it
+    /// built its rounds ([`solidcraft_kernel::RoundEnd::UNSAID`]), and is never written.
+    #[serde(skip_deserializing)]
+    Unsaid,
 }
 
 impl FilletEnd {
     /// What a new fillet gets.
     pub const NEW: FilletEnd = FilletEnd::Tangent;
 
-    /// What a fillet saved without the field reads as, for serde: every build before followed the
-    /// face, so those designs keep their shape.
+    /// What a fillet saved without the field reads as, for serde.
     pub fn missing() -> Self {
-        FilletEnd::Follow
+        FilletEnd::Unsaid
     }
 
-    /// The word `curved_end` takes in `solid.fillet` and a design saves.
-    pub fn word(self) -> &'static str {
+    /// Whether nobody chose, so a design doesn't write the field.
+    pub fn is_unsaid(&self) -> bool {
+        *self == FilletEnd::Unsaid
+    }
+
+    /// The word `curved_end` takes in `solid.fillet` and a design saves; `None` where nobody chose.
+    pub fn word(self) -> Option<&'static str> {
         match self {
-            FilletEnd::Tangent => "tangent",
-            FilletEnd::Follow => "follow",
+            FilletEnd::Tangent => Some("tangent"),
+            FilletEnd::Follow => Some("follow"),
+            FilletEnd::Unsaid => None,
         }
     }
 
@@ -5066,6 +5076,7 @@ impl FilletEnd {
         match self {
             FilletEnd::Tangent => solidcraft_kernel::RoundEnd::Tangent,
             FilletEnd::Follow => solidcraft_kernel::RoundEnd::Follow,
+            FilletEnd::Unsaid => solidcraft_kernel::RoundEnd::UNSAID,
         }
     }
 }

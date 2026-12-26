@@ -120,6 +120,12 @@ pub enum RoundEnd {
     Follow,
 }
 
+impl RoundEnd {
+    /// How a round ends where nobody chose: one of a design saved before the choice, or one a feature
+    /// other than a Fillet makes. As every round was built before the choice.
+    pub const UNSAID: RoundEnd = RoundEnd::Follow;
+}
+
 /// The second side of an unequal chamfer: a distance along the other face, or the angle the
 /// chamfer makes with the first face.
 #[derive(Clone, Copy, Debug, PartialEq)]

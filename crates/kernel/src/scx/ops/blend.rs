@@ -270,7 +270,7 @@ pub(crate) fn chamfers_meet_held() -> ChamfersMeet {
 thread_local! {
     /// How this thread's rounds end on a curved face that stops at the wall under them
     /// ([`round_end_scope`]).
-    static ROUND_END: std::cell::Cell<RoundEnd> = const { std::cell::Cell::new(RoundEnd::Follow) };
+    static ROUND_END: std::cell::Cell<RoundEnd> = const { std::cell::Cell::new(RoundEnd::UNSAID) };
 }
 
 /// What [`round_end_scope`] holds: this thread's rounds end its way until it is dropped, when the
@@ -290,7 +290,7 @@ impl Drop for RoundEndScope {
 
 /// Every round this thread makes whose end stands on a curved face that stops at the wall ends there
 /// as `end` says until the returned scope is dropped (scx's `BlendOptions::surface_extension`,
-/// PF6136). With none held, [`RoundEnd::Follow`], as every round was built before the choice.
+/// PF6136). With none held, [`RoundEnd::UNSAID`], as every round was built before the choice.
 pub fn round_end_scope(end: RoundEnd) -> RoundEndScope {
     RoundEndScope { before: ROUND_END.with(|c| c.replace(end)), own_thread: std::marker::PhantomData }
 }

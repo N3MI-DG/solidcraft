@@ -1725,8 +1725,14 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
                 options.push(Field::toggle("keep_edges", "Keep Edges", &mut keep_edges).enabled(applies).with_help(help));
             }
             // How its rounds end on a curved face that stops at the wall: on its tangent plane, as a new
-            // fillet's do, or on the face carried on, as a fillet saved before the option does.
-            let was_end = usize::from(d.extra.get(CURVED_END).and_then(Value::as_str) == Some("follow"));
+            // fillet's do, or on the face carried on, as a fillet saved before the option does: it shows
+            // so, and sends no word until the row is changed.
+            let unsaid = || {
+                d.editing
+                    .and_then(|(id, _)| app.session.doc.feature(id))
+                    .is_some_and(|f| matches!(&f.kind, solidcraft_engine::doc::FeatureKind::Fillet { curved_end, .. } if curved_end.is_unsaid()))
+            };
+            let was_end = usize::from(d.extra.get(CURVED_END).and_then(Value::as_str).map_or_else(unsaid, |word| word == "follow"));
             let mut end = was_end;
             let ends: Vec<_> = CURVED_ENDS.iter().map(|(label, _)| *label).collect();
             if !*chamfer && !full_round {
@@ -4776,7 +4782,7 @@ mod tests {
 
     /// Decision 182: a fillet's Round's End row sends nothing for a new fillet, whose rounds end on the tangent
     /// plane, and the word of the choice made. Editing sends the fillet's own choice, so an edit never
-    /// changes it.
+    /// changes it. A fillet saved before the choice has none: it sends nothing, and OK alone leaves it so.
     #[test]
     fn a_fillets_curved_end_row_maps_to_curved_end() {
         let mut h = fillet_harness();
@@ -4793,12 +4799,34 @@ mod tests {
         assert_eq!(sent(&h), Some(json!("tangent")));
         h.step(&json!({"widget":"Cancel"})).unwrap();
         h.frames(2);
-        for word in ["tangent", "follow"] {
+        for word in [Some("tangent"), Some("follow"), None] {
             h.app.run("solid.fillet", json!({"edges": [[5.0, 0.0, 5.0]], "radius": "1", "curved_end": word})).unwrap();
             let saved = h.app.session.doc.features.last().unwrap().id;
+            if word.is_none() {
+                // as a design saved before the choice reads
+                let f = h.app.session.doc.features.last_mut().unwrap();
+                let FeatureKind::Fillet { curved_end, .. } = &mut f.kind else { panic!("{f:?}") };
+                *curved_end = solidcraft_engine::doc::FilletEnd::missing();
+            }
             h.app.edit_feature(saved);
             h.frames(4);
-            assert_eq!(sent(&h), Some(json!(word)));
+            assert_eq!(sent(&h), word.map(|word| json!(word)));
+            if word.is_none() {
+                h.step(&json!({"widget":"OK"})).unwrap();
+                h.frames(4);
+                let kept = |h: &Harness| match &h.app.session.doc.feature(saved).unwrap().kind {
+                    FeatureKind::Fillet { curved_end, .. } => curved_end.word(),
+                    other => panic!("{other:?}"),
+                };
+                assert_eq!(kept(&h), None, "OK alone writes no choice");
+                h.app.edit_feature(saved);
+                h.frames(4);
+                // the row shows Follow the Face, so Tangent is a change, and picking either writes it
+                choose(&mut h, "ui.fillet_curved_end", "ui.fillet_curved_end_tangent");
+                assert_eq!(sent(&h), Some(json!("tangent")));
+                choose(&mut h, "ui.fillet_curved_end", "ui.fillet_curved_end_follow");
+                assert_eq!(sent(&h), Some(json!("follow")));
+            }
             h.step(&json!({"widget":"Cancel"})).unwrap();
             h.frames(2);
             h.app.run("timeline.delete", json!({"features": [saved]})).unwrap();
