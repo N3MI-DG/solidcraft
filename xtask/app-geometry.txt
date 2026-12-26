@@ -808,8 +808,6 @@ crates/engine/src/cmd/component.rs:absolute_target normalized=1
 crates/engine/src/cmd/component.rs:keep_joints components=3
 crates/engine/src/cmd/component.rs:move_occurrence normalized=1
 crates/engine/src/cmd/component_align.rs:align dot=1,vector_fn=2
-crates/engine/src/cmd/component_clone.rs:build_to triangles=2
-crates/engine/src/cmd/component_clone.rs:mesh_distance components=1,cross=2,dot=6,triangles=1
 crates/engine/src/cmd/component_extract.rs:surface_agreement vector_fn=1
 crates/engine/src/cmd/component_link.rs:design_images vector_fn=1
 crates/engine/src/cmd/component_link.rs:placement_transform normalized=1

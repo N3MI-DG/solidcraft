@@ -3012,6 +3012,7 @@ fn a_coil_follows_its_sketch() {
             start_angle: None,
             clockwise: false,
             end_cut: Default::default(),
+            sizing: None,
             operation: Operation::NewBody,
             targets: Vec::new(),
             target_features: Vec::new(),

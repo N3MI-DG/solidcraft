@@ -735,7 +735,7 @@ fn check_construction(s: &solidcraft_engine::Session, want: &Value, tol: f64, c:
 /// large for the geometry (`TooLarge`, shown as "not supported yet" before each kind had its own
 /// words, decision 38), by the words each kind begins with (`KERNEL_ERROR_PREFIXES`).
 fn unsupported(e: &str) -> bool {
-    ["not supported yet: ", "unported (", "too large: "].iter().any(|w| e.contains(w))
+    ["not supported yet: ", "unported (", "too large: "].iter().any(|w| e.contains(w)) || solidcraft_engine::kernel::blend_too_large(e)
 }
 
 /// A panic caught by the engine or the kernel guard.

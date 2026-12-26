@@ -67,6 +67,20 @@ pub fn names_largest_fit(why: &str) -> bool {
     why.contains("that fits is ") || why.contains("it builds at ")
 }
 
+/// Whether a failure's words are a blend's refusal as too large for its faces
+/// ([`crate::KernelError::TooLarge`]): the kernel's limit there, not a failure of it.
+pub fn blend_too_large(why: &str) -> bool {
+    [
+        "larger than the faces beside its edges allow",
+        // a variable round's room
+        "the room for the blend runs out",
+        "close to a point at both ends",
+    ]
+    .iter()
+    .any(|words| why.contains(words))
+        || names_largest_fit(why)
+}
+
 /// Where `why` names a smaller size to use, in any of the forms [`names_largest_fit`] lists.
 fn fit_clause(why: &str) -> Option<std::ops::Range<usize>> {
     let start = why.find("it builds at ").or_else(|| why.find("the largest "))?;

@@ -16,6 +16,7 @@ use scx_curve::Curve;
 use serde::{Deserialize, Serialize};
 use solidcraft_kernel::datum::DatumRefusal;
 use solidcraft_kernel::{self as kernel, FaceSurface};
+use solidcraft_sketch::ExactCurve;
 use solidcraft_values::{Plane, Vec2, Vec3};
 
 use crate::eval::{ModelBody, ModelState};
@@ -747,31 +748,84 @@ pub(crate) fn shared_ends<E: AsRef<[Vec3]>>(ends: &[E]) -> Vec<Vec3> {
 }
 
 /// The exact curves of a sketch curve, each with its interval, in drawing order: the curve
-/// itself, not its points.
+/// itself, not its points; a curve known only as points as its polyline ([`read_sketch_curve`]).
 fn sketch_curves(st: &ModelState, sketch: u64, curve: &str) -> Result<Vec<(Curve, [f64; 2])>> {
     let ss = st.sketch(sketch).ok_or_else(|| DocError::Unknown(format!("sketch {sketch}")))?;
+    read_sketch_curve(ss, curve).map(|(pieces, _)| pieces)
+}
+
+/// Why a sketch curve has no exact form ([`exact_sketch_curve`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotExact {
+    /// The sketch has no curve of that id.
+    Missing,
+    /// A brush stroke.
+    Brush,
+    /// Known only as points: a curve projected onto a face, an iso curve, a polyline.
+    Points,
+    /// A planar free-form curve with no exact form here (a degree above 9, or rational spans
+    /// other than conics).
+    Degree,
+    /// A traced intersection curve.
+    Intersection,
+}
+
+/// The exact record curves of curve `curve` of `ss` (a sketch already in the frame it is read in),
+/// each with its interval, in drawing order; or why it has none ([`NotExact`]), where
+/// [`sketch_curves`] would give its points instead.
+///
+/// # Errors
+/// A curve with no length, or with numbers that are not finite.
+pub(crate) fn exact_sketch_curve(ss: &crate::SolvedSketch, curve: &str) -> Result<std::result::Result<Vec<(Curve, [f64; 2])>, NotExact>> {
+    if !ss.sketch.wires.iter().any(|wire| wire.id == curve) && ss.sketch.curve_index(curve).is_none() {
+        return Ok(Err(NotExact::Missing));
+    }
+    // A traced intersection has no curve here at all, so it is told before the pieces are read.
+    let traced = |wire: &solidcraft_sketch::Wire| wire.exact.iter().any(|c| matches!(c.curve, ExactCurve::SurfaceIntersection { .. }));
+    if ss.sketch.wires.iter().any(|wire| wire.id == curve && wire.ink_diameter.is_none() && traced(wire)) {
+        return Ok(Err(NotExact::Intersection));
+    }
+    Ok(match read_sketch_curve(ss, curve)? {
+        (pieces, None) => Ok(pieces),
+        (_, Some(why)) => Err(why),
+    })
+}
+
+/// The record curves of curve `curve` of `ss`, each with its interval, in drawing order, and why
+/// they are not its exact form when they are not ([`NotExact`]): one reading of a sketch curve,
+/// which [`sketch_curves`] takes as it is and [`exact_sketch_curve`] only where it is exact.
+fn read_sketch_curve(ss: &crate::SolvedSketch, curve: &str) -> Result<(Vec<(Curve, [f64; 2])>, Option<NotExact>)> {
     if let Some(wire) = ss.sketch.wires.iter().find(|wire| wire.id == curve) {
+        // A brush stroke is ink, never a curve to follow exactly, whatever it is drawn through.
+        let brush = wire.ink_diameter.is_some().then_some(NotExact::Brush);
         // Evaluation has already mapped wires into this component's frame. Their coordinates
         // are independent of the sketch plane; applying it again would move the path twice.
         if let Some(arc) = &wire.arc {
             let sweep = solidcraft_sketch::arc_sweep(arc);
-            return Ok(vec![kernel::datum::arc_curve(arc.center, arc.normal, arc.radius, arc.start, sweep)?]);
+            return Ok((vec![kernel::datum::arc_curve(arc.center, arc.normal, arc.radius, arc.start, sweep)?], brush));
         }
         let no_curve = || bad(format!("curve `{curve}` has numbers that make no curve"));
         if let Some(c) = wire.control_curve() {
-            return Ok(vec![(c.curve.to_scx().ok_or_else(no_curve)?, c.interval)]);
+            return Ok((vec![(c.curve.to_scx().ok_or_else(no_curve)?, c.interval)], brush));
         }
         if wire.fit.len() >= 3 {
             let spline = kernel::PathPiece::Spline { fit: wire.fit.clone(), reversed: false };
             if let Some(spans) = spline.spans()? {
-                return Ok(kernel::datum::record_curves(&spans)?);
+                return Ok((kernel::datum::record_curves(&spans)?, brush));
             }
         }
         if let [a, b] = wire.fit.as_slice() {
-            return Ok(vec![(crate::scx_values::line_through(*a, *b).ok_or_else(|| bad(format!("curve `{curve}` has no length")))?, [0.0, 1.0])]);
+            let line = crate::scx_values::line_through(*a, *b).ok_or_else(|| bad(format!("curve `{curve}` has no length")))?;
+            return Ok((vec![(line, [0.0, 1.0])], brush));
         }
         if !wire.exact.is_empty() {
-            return wire.exact.iter().map(|c| Ok((c.curve.to_scx().ok_or_else(no_curve)?, c.interval))).collect();
+            // A traced intersection has no curve of scx's ([`ExactCurve::to_scx`]), so both readers
+            // refuse it: the exact one by its name, the other as a curve that can't be made.
+            let is = |kind: fn(&ExactCurve) -> bool| wire.exact.iter().any(|c| kind(&c.curve));
+            let traced = is(|c| matches!(c, ExactCurve::SurfaceIntersection { .. })).then_some(NotExact::Intersection);
+            let points = is(|c| matches!(c, ExactCurve::Polyline { .. })).then_some(NotExact::Points);
+            let pieces = wire.exact.iter().map(|c| Ok((c.curve.to_scx().ok_or_else(no_curve)?, c.interval))).collect::<Result<Vec<_>>>()?;
+            return Ok((pieces, brush.or(traced).or(points)));
         }
         if wire.pts.len() < 2 {
             return Err(bad(format!("curve `{curve}` has no length")));
@@ -779,18 +833,23 @@ fn sketch_curves(st: &ModelState, sketch: u64, curve: &str) -> Result<Vec<(Curve
         // A polyline's parameter runs from 0 at its first point to its last point's index.
         let last = (wire.pts.len() - 1) as f64;
         let points = wire.pts.iter().map(|p| [p.x, p.y, p.z]).collect();
-        let polyline = solidcraft_sketch::ExactCurve::Polyline { points }.to_scx().ok_or_else(no_curve)?;
-        return Ok(vec![(polyline, [0.0, last])]);
+        let polyline = ExactCurve::Polyline { points }.to_scx().ok_or_else(no_curve)?;
+        return Ok((vec![(polyline, [0.0, last])], Some(brush.unwrap_or(NotExact::Points))));
     }
     let ci = ss.sketch.curve_index(curve).ok_or_else(|| DocError::Unknown(format!("curve `{curve}`")))?;
+    // Lines, arcs and circles are exact from their analytic form; a free-form curve without an
+    // exact form here is read as its polyline segments.
     let pieces = ss.sketch.exact_pieces(ci);
+    let freeform = ss.sketch.curves.get(ci).is_some_and(|c| c.kind.is_freeform());
+    let why = (freeform && ss.sketch.exact_segs(ci).is_none()).then_some(NotExact::Degree);
     if pieces.is_empty() {
         return Err(bad(format!("curve `{curve}` has no length")));
     }
-    pieces
+    let curves = pieces
         .iter()
         .map(|s| kernel::sketch_record_curve(&ss.plane, s).ok_or_else(|| bad(format!("curve `{curve}` has numbers that are not finite"))))
-        .collect()
+        .collect::<Result<Vec<_>>>()?;
+    Ok((curves, why))
 }
 
 /// A sketch curve that is a straight line, as it is drawn now: (a point on it, unit direction).

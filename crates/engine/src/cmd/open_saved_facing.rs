@@ -83,7 +83,7 @@ pub(super) fn keep_midsurface_facing(s: &mut Session, saved: &SavedModel) -> Vec
     if features.is_empty() {
         return Vec::new();
     }
-    let (Ok(after), Ok(last)) = (saved.states_after(&features), saved.final_state()) else { return Vec::new() };
+    let (Ok(after), Ok(last)) = (saved.states_kept_after(&features), saved.final_state()) else { return Vec::new() };
     let turned = |s: &Session| -> Turned {
         let mut all: Turned = Default::default();
         for &id in &features {
@@ -257,7 +257,7 @@ pub(super) fn not_compared(doc: &Document, model: &Model, saved: &SavedModel) ->
         return Vec::new();
     }
     let ids: Vec<u64> = used.iter().map(|(id, _)| *id).collect();
-    let (Ok(after), Ok(last)) = (saved.states_after(&ids), saved.final_state()) else { return Vec::new() };
+    let (Ok(after), Ok(last)) = (saved.states_kept_after(&ids), saved.final_state()) else { return Vec::new() };
     let name = |id: u64| doc.feature(id).map_or_else(|| format!("F{id}"), |f| f.name.clone());
     let mut said = Vec::new();
     for (id, dependent) in used {
