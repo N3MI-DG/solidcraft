@@ -1881,7 +1881,8 @@ fn a_threaded_rims_chamfer_below_a_counterbore_does_not_notch_its_wall() {
     // the largest that fits is where the margin's reach r + 1.125 d meets the wall at 6.2:
     // (6.2 - 5.0528) / 1.125 = 1.0197
     let e = chamfer_refused(&mut block(), [0.0, 5.1, 25.0], 1.1, "d 1.1 below the counterbore");
-    assert!(e.contains("the largest distance that fits is 1.019 mm"), "{e}");
+    // Test change: a refusal names a size that builds, not the largest that fits (behaviour decision 181).
+    assert!(e.contains("it builds at a distance of 1.019 mm"), "{e}");
 }
 
 /// #12993's first order on its tapped hole: the 1 mm chamfer of the drawn 10.2 mm hole's rim,

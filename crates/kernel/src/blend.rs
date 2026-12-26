@@ -31,51 +31,72 @@ pub(crate) fn too_large(msg: &str) -> KernelError {
     KernelError::TooLarge(msg.into())
 }
 
-/// The note on a blend's refusal as too large that names the largest `size` (radius, distance)
-/// that fits: "the largest radius that fits is 3 mm". The kernel's own sized refusals and a fillet
-/// feature's search for the size ([`fillet_max`]) word it alike.
+/// The note naming the largest `size` that fits where that is a limit of the shape itself, as a weld
+/// bead's leg on a face too narrow for it: "the largest leg that fits is 3 mm". A blend's refusal said
+/// it of radii and distances too until APP-101, so designs hold such words and they are still read.
 pub fn largest_fit_note(size: &str, largest: f64) -> String {
     format!("the largest {size} that fits is {} mm", trimmed_mm(largest))
 }
 
-/// The note naming the largest scale of a two-sided chamfer's distances that fits: "the largest
-/// that fits is 0.6 times the distances given".
-pub fn scale_fit_note(scale: f64) -> String {
-    format!("the largest that fits is {} times the distances given", trimmed_mm(scale))
-}
-
 /// The note on a blend's refusal as too large that names a smaller `size` it builds at: "it
 /// builds at a radius of 2.5 mm" (the pin's `built_fit_note`). Not "the largest": building is not
-/// monotone in the size.
+/// monotone in the size, and scx names a size that builds, never that no larger one does.
 pub fn built_fit_note(size: &str, builds: f64) -> String {
     format!("it builds at a {size} of {} mm", trimmed_mm(builds))
 }
 
-/// Whether a refusal already names the largest size that fits ([`largest_fit_note`]) or one it
-/// builds at ([`built_fit_note`]).
+/// What is added to a size found by building smaller ones ([`FitSearch`]).
+const FOUND: &str = ", the largest size found";
+
+/// [`built_fit_note`] for the size a search by building candidates found ([`fillet_max`]): "it builds at a
+/// radius of 2.5 mm, the largest size found". The search met no larger one that builds, which does
+/// not prove that there is none.
+pub fn found_fit_note(size: &str, largest: f64) -> String {
+    format!("{}{FOUND}", built_fit_note(size, largest))
+}
+
+/// [`found_fit_note`] for the scale of a two-sided chamfer's distances: "it builds at 0.6 times the
+/// distances given, the largest size found".
+pub fn scale_fit_note(scale: f64) -> String {
+    format!("it builds at {} times the distances given{FOUND}", trimmed_mm(scale))
+}
+
+/// Whether a refusal names a smaller size to use: one it builds at ([`built_fit_note`],
+/// [`found_fit_note`], [`scale_fit_note`]) or the largest that fits ([`largest_fit_note`]).
 pub fn names_largest_fit(why: &str) -> bool {
-    why.contains("that fits is ") || why.contains("it builds at a ")
+    why.contains("that fits is ") || why.contains("it builds at ")
 }
 
-/// `why` with the largest size that fits it names ([`largest_fit_note`]) replaced by `largest`:
-/// the kernel may name the size less a margin (34.99 where 35 builds), a feature's search the
-/// largest it built. `why` itself where it names none.
-pub fn with_fit_note(why: &str, size: &str, largest: f64) -> String {
-    let Some(start) = why.find("the largest ") else { return why.to_owned() };
-    let Some(len) = why.get(start..).and_then(|rest| rest.find(" mm")) else { return why.to_owned() };
-    let (head, tail) = (why.get(..start).unwrap_or_default(), why.get(start + len + 3..).unwrap_or_default());
-    format!("{head}{}{tail}", largest_fit_note(size, largest))
+/// Where `why` names a smaller size to use, in any of the forms [`names_largest_fit`] lists.
+fn fit_clause(why: &str) -> Option<std::ops::Range<usize>> {
+    let start = why.find("it builds at ").or_else(|| why.find("the largest "))?;
+    let rest = why.get(start..)?;
+    let unit = [" mm", " times the distances given"].iter().filter_map(|unit| Some(rest.find(unit)? + unit.len())).min()?;
+    let mut end = start + unit;
+    for more in [" on the larger side", FOUND] {
+        if why.get(end..).is_some_and(|rest| rest.starts_with(more)) {
+            end += more.len();
+        }
+    }
+    Some(start..end)
 }
 
-/// `why` without the largest size that fits it names ([`largest_fit_note`]): the clause
-/// "the largest … that fits is … mm" and the "; " or ": " before it. `why` itself where it
+/// `why` with the smaller size it names ([`names_largest_fit`]) replaced by `largest`, the size a
+/// search built: the kernel may name a smaller one (34.99 where 35 builds). `why` itself where it
 /// names none.
+pub fn with_fit_note(why: &str, size: &str, largest: f64) -> String {
+    let Some(clause) = fit_clause(why) else { return why.to_owned() };
+    let (head, tail) = (why.get(..clause.start).unwrap_or_default(), why.get(clause.end..).unwrap_or_default());
+    format!("{head}{}{tail}", found_fit_note(size, largest))
+}
+
+/// `why` without the smaller size it names ([`names_largest_fit`]): the clause and the "; " or ": "
+/// before it. `why` itself where it names none.
 pub fn without_fit_note(why: &str) -> String {
-    let Some(start) = why.find("the largest ") else { return why.to_owned() };
-    let Some(len) = why.get(start..).and_then(|rest| rest.find(" mm")) else { return why.to_owned() };
-    let head = why.get(..start).unwrap_or_default();
+    let Some(clause) = fit_clause(why) else { return why.to_owned() };
+    let head = why.get(..clause.start).unwrap_or_default();
     let head = head.strip_suffix("; ").or_else(|| head.strip_suffix(": ")).unwrap_or(head);
-    format!("{head}{}", why.get(start + len + 3..).unwrap_or_default())
+    format!("{head}{}", why.get(clause.end..).unwrap_or_default())
 }
 
 pub(crate) use solidcraft_kernel_api::modelling::trimmed_mm;
@@ -1468,6 +1489,7 @@ pub(crate) fn named_point(why: &str) -> Option<Vec3> {
 /// `None` where the refusal names no usable positive size.
 pub fn named_blend_fit(why: &str) -> Option<BlendFit> {
     let positive = |n: &str| n.parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0);
+    let scale = |after: &str| after.split_once(" times the distances given").and_then(|(number, _)| positive(number)).map(BlendFit::Scale);
     // A size it builds at ([`built_fit_note`]), typed as the largest that fits is.
     if let Some((_, built)) = why.split_once("it builds at a ") {
         let (kind, after) = built.split_once(" of ")?;
@@ -1479,6 +1501,9 @@ pub fn named_blend_fit(why: &str) -> Option<BlendFit> {
             "distance" => Some(BlendFit::Distance(v)),
             _ => None,
         };
+    }
+    if let Some((_, after)) = why.split_once("it builds at ") {
+        return scale(after);
     }
     let (_, rest) = why.split_once("the largest ")?;
     if let Some(after) = rest.strip_prefix("radius that fits is ") {
@@ -1494,8 +1519,7 @@ pub fn named_blend_fit(why: &str) -> Option<BlendFit> {
         return positive(number).map(BlendFit::Distance);
     }
     if let Some(after) = rest.strip_prefix("that fits is ") {
-        let (number, _) = after.split_once(" times the distances given")?;
-        return positive(number).map(BlendFit::Scale);
+        return scale(after);
     }
     None
 }
@@ -4085,6 +4109,24 @@ mod tests {
         );
         assert_eq!(without_fit_note("too large: the largest distance that fits is 1.6 mm"), "too large");
         assert_eq!(without_fit_note("the trim leaks"), "the trim leaks");
+        // The words since APP-101: a size it builds at, one a search found, a scale.
+        for (note, fit) in [
+            (built_fit_note("radius", 3.75), BlendFit::Radius(3.75)),
+            (built_fit_note("chord width", 1.25), BlendFit::Chord(1.25)),
+            (found_fit_note("distance", 11.99), BlendFit::Distance(11.99)),
+            (scale_fit_note(0.6), BlendFit::Scale(0.6)),
+        ] {
+            let why = format!("too large, at the edge at (1, 2, 3); {note} (tangent chain)");
+            assert!(names_largest_fit(&why), "{why}");
+            assert_eq!(named_blend_fit(&why), Some(fit), "{why}");
+            assert_eq!(without_fit_note(&why), "too large, at the edge at (1, 2, 3) (tangent chain)");
+            let found = format!("too large, at the edge at (1, 2, 3); {} (tangent chain)", found_fit_note("radius", 4.0));
+            assert_eq!(with_fit_note(&why, "radius", 4.0), found);
+        }
+        assert_eq!(named_fit(&scale_fit_note(0.6)), None, "a scale is no size");
+        assert_eq!(named_fit(&found_fit_note("distance", 11.99)), Some(11.99));
+        let old = "too large; the largest radius that fits is 3.75 mm";
+        assert_eq!(with_fit_note(old, "radius", 4.0), "too large; it builds at a radius of 4 mm, the largest size found");
     }
 
     /// Typed blend fit parsing distinguishes radius, chord width, chamfer distance and two-sided
@@ -5284,8 +5326,12 @@ mod tests {
                 assert_eq!(made.faces(0.01).unwrap().len(), faces + 1, "{how} {d}");
             }
         }
+        // Test change: scx names no size here (0), which was worded as "the largest distance that fits is
+        // 0 mm". A size is named only where it can be used (behaviour decision 181). 85 is more than the
+        // walls' 80.
         let too_large = crate::chamfer(&body, &pick, 85.0).map(|_| ()).unwrap_err().to_string();
-        assert!(too_large.contains("that fits"), "{too_large}");
+        assert!(too_large.contains("larger than the faces beside its edges allow") && !too_large.contains(" 0 mm"), "{too_large}");
+        assert!(named_blend_fit(&too_large).is_none_or(|fit| matches!(fit, BlendFit::Distance(d) if d > 0.0 && d <= 80.0)), "{too_large}");
     }
 
     /// A D-shaped boss (R17.5, flats 16.5 from its axis, 18.5 tall) on a block 67.5 x 40.5 x 47

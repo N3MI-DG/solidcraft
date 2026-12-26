@@ -276,7 +276,8 @@ fn a_feature_refused_at_a_narrow_bump_names_it() {
     let mut s = wall(0.3);
     for (id, params, reason) in [
         ("solid.fillet", json!({"edges": [[8, 0, 5]], "radius": 50}), "it builds at a radius of 3.99 mm"),
-        ("solid.chamfer", json!({"edges": [[8, 0, 5]], "distance": 50}), "the largest distance that fits is 11.99 mm"),
+        // Test change: a refusal names a size that builds, not the largest that fits (behaviour decision 181).
+        ("solid.chamfer", json!({"edges": [[8, 0, 5]], "distance": 50}), "it builds at a distance of 11.99 mm"),
         ("solid.shell", json!({"faces": [[4, -2, 10]], "thickness": 2.5}), "the wall may be too thick"),
         ("solid.shell", json!({"faces": [[4, -2, 10]], "thickness": 6}), "the wall may be too thick"),
         ("solid.offset_face", json!({"faces": [[5, 0, 5]], "distance": -5}), "the face may move in too far"),

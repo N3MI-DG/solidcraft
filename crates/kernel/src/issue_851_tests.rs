@@ -385,8 +385,9 @@ fn a_ball_as_wide_as_the_round_it_rolls_on_is_refused_saying_why() {
     // edge, and no round ends at the edge's end.
     assert!(why.contains("the ball is as wide as a face it rolls on") && why.contains("no round ends"), "{why}");
     // 2 less the kernel's fit margin.
+    // Test change: a refusal names a size that builds, not the largest that fits (behaviour decision 181).
     let largest: f64 = why
-        .split_once("the largest radius that fits is ")
+        .split_once("it builds at a radius of ")
         .and_then(|(_, n)| n.split_once(" mm"))
         .and_then(|(n, _)| n.parse().ok())
         .unwrap_or_else(|| panic!("{why}"));

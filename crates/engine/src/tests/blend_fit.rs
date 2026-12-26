@@ -79,8 +79,9 @@ fn an_equal_chamfer_wider_than_its_wall_is_refused_naming_the_largest_that_fits(
         let e = s.execute("solid.chamfer", &json!({"edges": edge, "distance": d})).unwrap_err().to_string();
         assert!(!e.contains("1001"), "{d}: {e}");
         assert!(e.contains("the chamfer is larger than the faces beside its edges allow"), "{d}: {e}");
+        // Test change: a refusal names a size that builds, not the largest that fits (behaviour decision 181).
         let named: f64 = e
-            .split_once("the largest distance that fits is ")
+            .split_once("it builds at a distance of ")
             .and_then(|(_, rest)| rest.split_once(" mm"))
             .and_then(|(n, _)| n.parse().ok())
             .unwrap_or_else(|| panic!("{d}: no distance named: {e}"));
@@ -365,7 +366,8 @@ fn shallow_ellipse_boss_on_plate() -> Session {
 }
 
 fn assert_shallow_boss_fillet_refusal(error: &str) {
-    assert!(error.contains("the largest radius that fits is 0.3 mm"), "{error}");
+    // Test change: a refusal names a size that builds, not the largest that fits (behaviour decision 181).
+    assert!(error.contains("it builds at a radius of 0.3 mm"), "{error}");
     assert!(!error.contains("SMLib"), "{error}");
 }
 
@@ -1198,8 +1200,9 @@ fn a_huge_round_whose_corner_fails_is_reduced_to_one_that_builds() {
     // Test change (round 25, scx sc-911 G5 [154], PF2590): the pin could not build the corner
     // and named no size; scx refuses the exact fit naming the largest radius that fits, 9.99:
     // between the 9 that builds and the 10 that fails, as the search below finds them.
+    // Test change: a refusal names a size that builds, not the largest that fits (behaviour decision 181).
     let fit = e
-        .split("the largest radius that fits is ")
+        .split("it builds at a radius of ")
         .nth(1)
         .and_then(|rest| rest.split(" mm").next())
         .and_then(|r| r.parse::<f64>().ok())
@@ -1999,7 +2002,8 @@ fn a_reduced_round_saved_by_0_69_0_whose_radius_parameter_changes_says_so() {
     assert_eq!(radii(&s, "Foot round"), Some(vec![0.999, 0.999]));
     run(&mut s, "parameters.change", json!({"name": "rr", "expression": "1.6"}));
     let said = warning(&s, "Foot round");
-    assert!(said.contains("the radius is reduced to") && said.contains("the largest that fits"), "{said}");
+    // Test change: the size a search found is said as found, not as proved the largest (behaviour decision 181).
+    assert!(said.contains("the radius is reduced to") && said.contains("the largest found that fits"), "{said}");
     assert!(said.contains("from 1.5 mm to 0.999 mm") && said.contains("worked out again"), "{said}");
     run(&mut s, "parameters.change", json!({"name": "rr", "expression": "1.5"}));
     assert_eq!(radii(&s, "Foot round"), Some(vec![0.999, 0.999]));

@@ -1477,3 +1477,15 @@ Each entry says:
 - **Decided:** the coordinator, 2026-12-25.
 - **Tests:** engine `a_step_that_builds_again_does_not_double_the_body_kept_for_it` (two files of round 42), `a_kept_body_that_builds_again_stays_the_only_one`, `a_kept_body_that_builds_again_beside_the_window_stays_the_only_one`, `a_kept_body_saved_beside_the_rebuilt_one_leaves_both`, `a_linked_part_that_reads_again_is_the_files_own_on_opening`.
 - **Status:** in the port.
+
+### 181. A refusal names a size that builds, not the largest that fits (scx PF9047, APP-98, APP-101)
+- **The case:** a round or chamfer is refused as too large, and the message names a smaller size.
+- **Before:** "the largest radius that fits is 3 mm". scx only knows that the size it names builds. A larger one may build too, so the promise could be wrong.
+- **Now:** "it builds at a radius of 3 mm". Where SolidCraft itself searched the sizes by building them: "it builds at a radius of 3 mm, the largest size found". A round reduced to fit says "the largest found that fits these edges". For a chamfer with two distances: "it builds at 0.6 times the distances given, the largest size found".
+- **No size known:** where scx names none (it gives 0), the message names none. It used to say "the largest distance that fits is 0 mm".
+- **Use This Size** works with the new words and with those older designs were saved with. Where a refusal says that a blend would break through into a hollow, SolidCraft's own search may now replace the size scx named by the larger one it found.
+- **Welds:** a weld drawn smaller than asked names both sizes: "The weld doesn't build at throat a = 3 mm here: it is drawn at a = 2.25 mm, the next smaller size tried." Where the joint itself limits a leg, the message says how much room there is, and a bead's "largest leg that fits" stays: that is measured on the face, not searched.
+- **Shapes:** none changes.
+- **Decided:** scx's coordinator and ours, 2026-12-25.
+- **Tests:** kernel `blend::tests` (the notes, old and new, read back), `a_corner_chamfer_beside_a_separate_circular_tube_builds`; weld `a_weld_drawn_smaller_names_both_sizes`; the tests listed under D181 in xtask/port-test-changes.txt.
+- **Status:** in the port.
