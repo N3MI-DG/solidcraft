@@ -5407,8 +5407,8 @@ fn keep_one_plane(before: &FeatureKind, after: &mut FeatureKind, params: &Value)
 }
 
 /// A fillet keeps how its rounds end on a curved face (`curved_end`, behaviour decision 182) whatever
-/// a redefine changes, unless its `params` say it: one saved before the choice keeps following the
-/// face.
+/// a redefine changes, unless its `params` say it: one saved before the choice stays without one, and
+/// keeps its shape.
 fn keep_curved_end(before: &FeatureKind, after: &mut FeatureKind, params: &Value) {
     if params.get("curved_end").is_some_and(|v| !v.is_null()) {
         return;

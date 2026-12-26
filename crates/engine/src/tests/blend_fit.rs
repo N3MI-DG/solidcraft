@@ -2881,9 +2881,9 @@ fn log_round(r: f64, follow: bool) -> f64 {
 
 /// The upright edge of the block on a log rounded (scx PF6136, behaviour decision 182). A new round ends on
 /// the log's tangent plane, one asked to follow on the log carried on: 374.057 and 378.161 mm3 at 9.
-/// Every save writes the choice. A design saved without it follows the log, also after its radius is
-/// edited, and says so when it is saved again. An edit that doesn't name the choice keeps it, one
-/// that does changes it, and a pattern's copy ends as the round it copies.
+/// Both are written. A design saved without the choice follows the log, also after its radius is
+/// edited, and is saved without it again, by a script of its steps too: only an edit that names a
+/// choice writes one. An edit that doesn't keeps it, and a pattern's copy ends as the round it copies.
 #[test]
 fn a_round_over_a_log_ends_on_its_tangent_plane_or_follows_it_as_asked() {
     fn without(v: &mut serde_json::Value) {
@@ -2933,14 +2933,30 @@ fn a_round_over_a_log_ends_on_its_tangent_plane_or_follows_it_as_asked() {
             );
             taken(&mut opened, log_round(5.0, follow), &format!("{what}, redefined"));
             let word = if follow { "follow" } else { "tangent" };
-            assert!(opened.doc.to_json().contains(&format!("\"curved_end\": \"{word}\"")), "{what}");
+            let says = |s: &Session, word: &str| s.doc.to_json().contains(&format!("\"curved_end\": \"{word}\""));
+            if missing {
+                assert!(!opened.doc.to_json().contains("curved_end"), "{what}: nobody chose");
+                let script = run(&mut opened, "timeline.export_script", json!({}));
+                assert!(!script.to_string().contains("curved_end"), "{what}: {script}");
+                let mut again = Session::default();
+                for step in script["script"]["commands"].as_array().unwrap() {
+                    run(&mut again, step["command"].as_str().unwrap(), step["params"].clone());
+                }
+                taken(&mut again, log_round(5.0, true), &format!("{what}, from its script"));
+                assert!(!again.doc.to_json().contains("curved_end"), "{what}: from its script");
+            } else {
+                assert!(says(&opened, word), "{what}");
+            }
             let other = if follow { "tangent" } else { "follow" };
-            run(
-                &mut opened,
-                "timeline.redefine",
-                json!({"feature": "Fillet1", "command": "solid.fillet", "params": {"edges": edge, "radius": 5, "tangent_chain": false, "curved_end": other}}),
-            );
-            taken(&mut opened, log_round(5.0, !follow), &format!("{what}, changed to {other}"));
+            for other in if missing { vec!["follow", "tangent"] } else { vec![other] } {
+                run(
+                    &mut opened,
+                    "timeline.redefine",
+                    json!({"feature": "Fillet1", "command": "solid.fillet", "params": {"edges": edge, "radius": 5, "tangent_chain": false, "curved_end": other}}),
+                );
+                taken(&mut opened, log_round(5.0, other == "follow"), &format!("{what}, changed to {other}"));
+                assert!(says(&opened, other), "{what}, changed to {other}");
+            }
         }
 
         // its mirrored copy at the other end
