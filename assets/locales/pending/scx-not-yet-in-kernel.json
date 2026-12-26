@@ -1,0 +1,202 @@
+{
+  "en": {
+    "diagnostic.face_points_driven": "not supported yet: moving a face's control points by an expression",
+    "diagnostic.tspline_sheets": "not supported yet: T-splines with star points, changed point weights, squares split in two, attached sides, a filled opening or a replaced face",
+    "diagnostic.wire_blend_order": "not supported yet: a 3D blend curve smoother than Tangent. Choose Tangent."
+  },
+  "ar": {
+    "diagnostic.face_points_driven": "غير مدعوم بعد: تحريك نقاط التحكم في وجه بواسطة تعبير",
+    "diagnostic.tspline_sheets": "غير مدعوم بعد: أسطح T-spline ذات نقاط نجمة أو أوزان نقاط معدّلة أو مربعات مقسومة إلى نصفين أو جوانب مربوطة أو فتحة مملوءة أو وجه مستبدل",
+    "diagnostic.wire_blend_order": "غير مدعوم بعد: منحنى مزج ثلاثي الأبعاد أكثر سلاسة من المماس. اختر المماس."
+  },
+  "bg": {
+    "diagnostic.face_points_driven": "все още не се поддържа: преместване на контролните точки на лице чрез израз",
+    "diagnostic.tspline_sheets": "все още не се поддържа: T-сплайни със звездни точки, променени тегла на точки, квадрати, разделени на две, прикрепени страни, запълнен отвор или заменено лице",
+    "diagnostic.wire_blend_order": "все още не се поддържа: 3D крива на преход, по-гладка от допирателна. Изберете допирателна."
+  },
+  "bs": {
+    "diagnostic.face_points_driven": "još nije podržano: pomjeranje kontrolnih tačaka lica pomoću izraza",
+    "diagnostic.tspline_sheets": "još nije podržano: T-spline površine sa zvjezdastim tačkama, promijenjenim težinama tačaka, kvadratima podijeljenim na dva dijela, vezanim stranama, popunjenim otvorom ili zamijenjenim licem",
+    "diagnostic.wire_blend_order": "još nije podržano: 3D prelazna kriva glađa od tangentne. Odaberite tangentnu."
+  },
+  "ca": {
+    "diagnostic.face_points_driven": "encara no és compatible: moure els punts de control d'una cara amb una expressió",
+    "diagnostic.tspline_sheets": "encara no és compatible: T-splines amb punts estrella, pesos de punts modificats, quadrats dividits en dos, costats adjuntats, una obertura emplenada o una cara substituïda",
+    "diagnostic.wire_blend_order": "encara no és compatible: una corba de transició 3D més suau que Tangent. Trieu Tangent."
+  },
+  "cs": {
+    "diagnostic.face_points_driven": "zatím není podporováno: posun řídicích bodů plochy výrazem",
+    "diagnostic.tspline_sheets": "zatím není podporováno: T-spline s hvězdicovými body, změněnými vahami bodů, čtverci rozdělenými na dva, připojenými stranami, vyplněným otvorem nebo nahrazenou plochou",
+    "diagnostic.wire_blend_order": "zatím není podporováno: 3D přechodová křivka hladší než tečná. Zvolte tečnou návaznost."
+  },
+  "da": {
+    "diagnostic.face_points_driven": "understøttes ikke endnu: flytning af en flades kontrolpunkter med et udtryk",
+    "diagnostic.tspline_sheets": "understøttes ikke endnu: T-splines med stjernepunkter, ændrede punktvægte, felter delt i to, tilknyttede sider, en udfyldt åbning eller en erstattet flade",
+    "diagnostic.wire_blend_order": "understøttes ikke endnu: en 3D-overgangskurve, der er glattere end tangent. Vælg tangent."
+  },
+  "de": {
+    "diagnostic.face_points_driven": "noch nicht unterstützt: Kontrollpunkte einer Fläche über einen Ausdruck verschieben",
+    "diagnostic.tspline_sheets": "noch nicht unterstützt: T-Splines mit Sternpunkten, geänderten Punktgewichten, in zwei geteilten Quadraten, angebundenen Seiten, einer gefüllten Öffnung oder einer ersetzten Fläche",
+    "diagnostic.wire_blend_order": "noch nicht unterstützt: eine 3D-Übergangskurve, die glatter als Tangential ist. Wählen Sie Tangential."
+  },
+  "en-GB": {
+    "diagnostic.face_points_driven": "not supported yet: moving a face's control points by an expression",
+    "diagnostic.tspline_sheets": "not supported yet: T-splines with star points, changed point weights, squares split in two, attached sides, a filled opening or a replaced face",
+    "diagnostic.wire_blend_order": "not supported yet: a 3D blend curve smoother than Tangent. Choose Tangent."
+  },
+  "es": {
+    "diagnostic.face_points_driven": "aún no se admite: mover los puntos de control de una cara mediante una expresión",
+    "diagnostic.tspline_sheets": "aún no se admite: T-splines con puntos estrella, pesos de puntos modificados, cuadrados divididos en dos, lados vinculados, una abertura rellenada o una cara reemplazada",
+    "diagnostic.wire_blend_order": "aún no se admite: una curva de transición 3D más suave que Tangente. Elija Tangente."
+  },
+  "eu": {
+    "diagnostic.face_points_driven": "oraindik ez da onartzen: aurpegi baten kontrol-puntuak adierazpen baten bidez mugitzea",
+    "diagnostic.tspline_sheets": "oraindik ez da onartzen: izar-puntuak, aldatutako puntu-pisuak, bitan zatitutako karratuak, erantsitako aldeak, betetako irekidura edo ordeztutako aurpegia dituzten T-splineak",
+    "diagnostic.wire_blend_order": "oraindik ez da onartzen: Ukitzailea baino leunagoa den 3D trantsizio-kurba. Aukeratu Ukitzailea."
+  },
+  "fi": {
+    "diagnostic.face_points_driven": "ei vielä tuettu: pinnan ohjauspisteiden siirtäminen lausekkeella",
+    "diagnostic.tspline_sheets": "ei vielä tuettu: T-splinit, joissa on tähtipisteitä, muutettuja pistepainoja, kahtia jaettuja ruutuja, kiinnitettyjä sivuja, täytetty aukko tai korvattu pinta",
+    "diagnostic.wire_blend_order": "ei vielä tuettu: tangenttia sileämpi 3D-siirtymäkäyrä. Valitse Tangentti."
+  },
+  "fr": {
+    "diagnostic.face_points_driven": "pas encore pris en charge : déplacement des points de contrôle d'une face par une expression",
+    "diagnostic.tspline_sheets": "pas encore pris en charge : T-splines avec points étoiles, poids de points modifiés, carrés divisés en deux, côtés attachés, ouverture remplie ou face remplacée",
+    "diagnostic.wire_blend_order": "pas encore pris en charge : courbe de raccord 3D plus lisse que Tangence. Choisissez Tangence."
+  },
+  "gl": {
+    "diagnostic.face_points_driven": "aínda non se admite: mover os puntos de control dunha cara mediante unha expresión",
+    "diagnostic.tspline_sheets": "aínda non se admite: T-splines con puntos estrela, pesos de puntos cambiados, cadrados divididos en dous, lados vinculados, unha abertura enchida ou unha cara substituída",
+    "diagnostic.wire_blend_order": "aínda non se admite: unha curva de transición 3D máis suave ca Tanxente. Escolla Tanxente."
+  },
+  "he": {
+    "diagnostic.face_points_driven": "עדיין לא נתמך: הזזת נקודות הבקרה של פאה באמצעות ביטוי",
+    "diagnostic.tspline_sheets": "עדיין לא נתמך: משטחי T-spline עם נקודות כוכב, משקלי נקודות ששונו, ריבועים שפוצלו לשניים, צדדים מחוברים, פתח ממולא או פאה שהוחלפה",
+    "diagnostic.wire_blend_order": "עדיין לא נתמך: עקומת מעבר תלת-ממדית חלקה יותר ממשיק. בחרו משיק."
+  },
+  "hi": {
+    "diagnostic.face_points_driven": "अभी समर्थित नहीं: किसी फलक के नियंत्रण बिंदुओं को व्यंजक से खिसकाना",
+    "diagnostic.tspline_sheets": "अभी समर्थित नहीं: तारा बिंदुओं, बदले गए बिंदु भारों, दो भागों में बँटे वर्गों, जुड़ी भुजाओं, भरे गए छिद्र या बदले गए फलक वाले T-spline",
+    "diagnostic.wire_blend_order": "अभी समर्थित नहीं: स्पर्शरेखा से अधिक चिकना 3D ब्लेंड वक्र। स्पर्शरेखा चुनें।"
+  },
+  "hr": {
+    "diagnostic.face_points_driven": "još nije podržano: pomicanje kontrolnih točaka lica pomoću izraza",
+    "diagnostic.tspline_sheets": "još nije podržano: T-spline plohe sa zvjezdastim točkama, promijenjenim težinama točaka, kvadratima podijeljenima na dva dijela, vezanim stranicama, ispunjenim otvorom ili zamijenjenim licem",
+    "diagnostic.wire_blend_order": "još nije podržano: 3D prijelazna krivulja glađa od tangentne. Odaberite tangentnu."
+  },
+  "hu": {
+    "diagnostic.face_points_driven": "még nem támogatott: egy lap vezérlőpontjainak mozgatása kifejezéssel",
+    "diagnostic.tspline_sheets": "még nem támogatott: T-spline csillagpontokkal, módosított pontsúlyokkal, kettéosztott négyzetekkel, csatolt oldalakkal, kitöltött nyílással vagy cserélt lappal",
+    "diagnostic.wire_blend_order": "még nem támogatott: az Érintőnél simább 3D átmeneti görbe. Válassza az Érintő lehetőséget."
+  },
+  "id": {
+    "diagnostic.face_points_driven": "belum didukung: memindahkan titik kontrol suatu muka dengan ekspresi",
+    "diagnostic.tspline_sheets": "belum didukung: T-spline dengan titik bintang, bobot titik yang diubah, persegi yang dibagi dua, sisi yang ditautkan, bukaan yang diisi, atau muka yang diganti",
+    "diagnostic.wire_blend_order": "belum didukung: kurva peralihan 3D yang lebih halus dari Tangen. Pilih Tangen."
+  },
+  "it": {
+    "diagnostic.face_points_driven": "non ancora supportato: spostare i punti di controllo di una faccia con un'espressione",
+    "diagnostic.tspline_sheets": "non ancora supportato: T-spline con punti stella, pesi dei punti modificati, quadrati divisi in due, lati collegati, un'apertura riempita o una faccia sostituita",
+    "diagnostic.wire_blend_order": "non ancora supportato: una curva di raccordo 3D più liscia di Tangente. Scegliere Tangente."
+  },
+  "ja": {
+    "diagnostic.face_points_driven": "まだサポートされていません: 式による面の制御点の移動",
+    "diagnostic.tspline_sheets": "まだサポートされていません: スターポイント、変更した点の重み、2 分割した四角形、接続した辺、埋めた開口部、または置き換えた面をもつ T スプライン",
+    "diagnostic.wire_blend_order": "まだサポートされていません: 接線より滑らかな 3D ブレンド曲線。接線を選択してください。"
+  },
+  "ka": {
+    "diagnostic.face_points_driven": "ჯერ არ არის მხარდაჭერილი: წახნაგის საკონტროლო წერტილების გადატანა გამოსახულებით",
+    "diagnostic.tspline_sheets": "ჯერ არ არის მხარდაჭერილი: T-სპლაინები ვარსკვლავური წერტილებით, შეცვლილი წერტილების წონებით, ორად გაყოფილი კვადრატებით, მიმაგრებული გვერდებით, შევსებული ღიობით ან შეცვლილი წახნაგით",
+    "diagnostic.wire_blend_order": "ჯერ არ არის მხარდაჭერილი: მხებზე უფრო გლუვი 3D გარდამავალი მრუდი. აირჩიეთ მხები."
+  },
+  "ko": {
+    "diagnostic.face_points_driven": "아직 지원되지 않음: 수식으로 면의 제어점 이동",
+    "diagnostic.tspline_sheets": "아직 지원되지 않음: 별점, 변경된 점 가중치, 둘로 분할된 사각형, 연결된 변, 채워진 개구부 또는 바뀐 면이 있는 T-스플라인",
+    "diagnostic.wire_blend_order": "아직 지원되지 않음: 접선보다 매끄러운 3D 블렌드 곡선. 접선을 선택하세요."
+  },
+  "lo": {
+    "diagnostic.face_points_driven": "ຍັງບໍ່ຮອງຮັບ: ການຍ້າຍຈຸດຄວບຄຸມຂອງໜ້າດ້ວຍນິພົດ",
+    "diagnostic.tspline_sheets": "ຍັງບໍ່ຮອງຮັບ: T-spline ທີ່ມີຈຸດດາວ, ນ້ຳໜັກຈຸດທີ່ປ່ຽນແປງ, ສີ່ຫຼ່ຽມທີ່ແບ່ງເປັນສອງ, ດ້ານທີ່ເຊື່ອມຕໍ່, ຊ່ອງເປີດທີ່ຕື່ມແລ້ວ ຫຼື ໜ້າທີ່ຖືກແທນ",
+    "diagnostic.wire_blend_order": "ຍັງບໍ່ຮອງຮັບ: ເສັ້ນໂຄ້ງປະສານ 3D ທີ່ລຽບກວ່າເສັ້ນສຳຜັດ. ເລືອກເສັ້ນສຳຜັດ."
+  },
+  "lv": {
+    "diagnostic.face_points_driven": "vēl netiek atbalstīts: skaldnes vadības punktu pārvietošana ar izteiksmi",
+    "diagnostic.tspline_sheets": "vēl netiek atbalstīts: T-splaini ar zvaigžņu punktiem, mainītiem punktu svariem, uz pusēm sadalītiem kvadrātiem, piesaistītām malām, aizpildītu atvērumu vai aizstātu skaldni",
+    "diagnostic.wire_blend_order": "vēl netiek atbalstīts: 3D pārejas līkne, kas ir gludāka par pieskari. Izvēlieties Pieskare."
+  },
+  "ms": {
+    "diagnostic.face_points_driven": "belum disokong: menggerakkan titik kawalan sesuatu muka dengan ungkapan",
+    "diagnostic.tspline_sheets": "belum disokong: T-spline dengan titik bintang, pemberat titik yang diubah, segi empat yang dibahagi dua, sisi yang dipautkan, bukaan yang diisi atau muka yang diganti",
+    "diagnostic.wire_blend_order": "belum disokong: lengkung peralihan 3D yang lebih licin daripada Tangen. Pilih Tangen."
+  },
+  "nb": {
+    "diagnostic.face_points_driven": "støttes ikke ennå: flytting av kontrollpunktene på en flate med et uttrykk",
+    "diagnostic.tspline_sheets": "støttes ikke ennå: T-spliner med stjernepunkter, endrede punktvekter, ruter delt i to, tilknyttede sider, en fylt åpning eller en erstattet flate",
+    "diagnostic.wire_blend_order": "støttes ikke ennå: en 3D-overgangskurve som er glattere enn Tangent. Velg Tangent."
+  },
+  "nl": {
+    "diagnostic.face_points_driven": "nog niet ondersteund: controlepunten van een vlak verplaatsen met een expressie",
+    "diagnostic.tspline_sheets": "nog niet ondersteund: T-splines met sterpunten, gewijzigde puntgewichten, in tweeën gedeelde vierkanten, gekoppelde zijden, een gevulde opening of een vervangen vlak",
+    "diagnostic.wire_blend_order": "nog niet ondersteund: een 3D-overgangscurve die vloeiender is dan Tangentieel. Kies Tangentieel."
+  },
+  "pl": {
+    "diagnostic.face_points_driven": "jeszcze nieobsługiwane: przesuwanie punktów kontrolnych ściany za pomocą wyrażenia",
+    "diagnostic.tspline_sheets": "jeszcze nieobsługiwane: T-splajny z punktami gwiaździstymi, zmienionymi wagami punktów, kwadratami podzielonymi na dwa, dołączonymi bokami, wypełnionym otworem lub zastąpioną ścianą",
+    "diagnostic.wire_blend_order": "jeszcze nieobsługiwane: krzywa przejścia 3D gładsza niż Styczność. Wybierz Styczność."
+  },
+  "pt-BR": {
+    "diagnostic.face_points_driven": "ainda não há suporte: mover os pontos de controle de uma face por uma expressão",
+    "diagnostic.tspline_sheets": "ainda não há suporte: T-splines com pontos estrela, pesos de pontos alterados, quadrados divididos em dois, lados vinculados, uma abertura preenchida ou uma face substituída",
+    "diagnostic.wire_blend_order": "ainda não há suporte: uma curva de transição 3D mais suave que Tangente. Escolha Tangente."
+  },
+  "pt-PT": {
+    "diagnostic.face_points_driven": "ainda não suportado: mover os pontos de controlo de uma face através de uma expressão",
+    "diagnostic.tspline_sheets": "ainda não suportado: T-splines com pontos estrela, pesos de pontos alterados, quadrados divididos em dois, lados ligados, uma abertura preenchida ou uma face substituída",
+    "diagnostic.wire_blend_order": "ainda não suportado: uma curva de transição 3D mais suave do que Tangente. Escolha Tangente."
+  },
+  "ro": {
+    "diagnostic.face_points_driven": "încă nu este acceptat: mutarea punctelor de control ale unei fețe printr-o expresie",
+    "diagnostic.tspline_sheets": "încă nu este acceptat: T-spline cu puncte stea, ponderi de puncte modificate, pătrate împărțite în două, laturi atașate, o deschidere umplută sau o față înlocuită",
+    "diagnostic.wire_blend_order": "încă nu este acceptat: o curbă de racordare 3D mai netedă decât Tangent. Alegeți Tangent."
+  },
+  "ru": {
+    "diagnostic.face_points_driven": "пока не поддерживается: перемещение контрольных точек грани с помощью выражения",
+    "diagnostic.tspline_sheets": "пока не поддерживается: T-сплайны со звёздными точками, изменёнными весами точек, квадратами, разделёнными надвое, присоединёнными сторонами, заполненным отверстием или заменённой гранью",
+    "diagnostic.wire_blend_order": "пока не поддерживается: 3D-кривая перехода более гладкая, чем «Касание». Выберите «Касание»."
+  },
+  "sr": {
+    "diagnostic.face_points_driven": "још није подржано: померање контролних тачака лица помоћу израза",
+    "diagnostic.tspline_sheets": "још није подржано: T-сплајнови са звездастим тачкама, промењеним тежинама тачака, квадратима подељеним на два дела, везаним странама, попуњеним отвором или замењеним лицем",
+    "diagnostic.wire_blend_order": "још није подржано: 3D прелазна крива глађа од тангентне. Изаберите Тангентно."
+  },
+  "sv": {
+    "diagnostic.face_points_driven": "stöds inte ännu: att flytta en ytas kontrollpunkter med ett uttryck",
+    "diagnostic.tspline_sheets": "stöds inte ännu: T-splines med stjärnpunkter, ändrade punktvikter, rutor delade i två, anslutna sidor, en fylld öppning eller en ersatt yta",
+    "diagnostic.wire_blend_order": "stöds inte ännu: en 3D-övergångskurva som är mjukare än Tangent. Välj Tangent."
+  },
+  "tr": {
+    "diagnostic.face_points_driven": "henüz desteklenmiyor: bir yüzün kontrol noktalarını ifadeyle taşıma",
+    "diagnostic.tspline_sheets": "henüz desteklenmiyor: yıldız noktaları, değiştirilmiş nokta ağırlıkları, ikiye bölünmüş kareleri, bağlanmış kenarları, doldurulmuş açıklığı veya değiştirilmiş yüzü olan T-spline'lar",
+    "diagnostic.wire_blend_order": "henüz desteklenmiyor: Teğet'ten daha pürüzsüz bir 3B geçiş eğrisi. Teğet'i seçin."
+  },
+  "uk": {
+    "diagnostic.face_points_driven": "поки не підтримується: переміщення контрольних точок грані за допомогою виразу",
+    "diagnostic.tspline_sheets": "поки не підтримується: T-сплайни із зірковими точками, зміненими вагами точок, квадратами, поділеними навпіл, приєднаними сторонами, заповненим отвором або заміненою гранню",
+    "diagnostic.wire_blend_order": "поки не підтримується: 3D-крива переходу, плавніша за «Дотична». Виберіть «Дотична»."
+  },
+  "vi": {
+    "diagnostic.face_points_driven": "chưa được hỗ trợ: di chuyển điểm điều khiển của một mặt bằng biểu thức",
+    "diagnostic.tspline_sheets": "chưa được hỗ trợ: T-spline có điểm sao, trọng số điểm đã thay đổi, ô vuông chia đôi, biên đã gắn, lỗ mở được lấp hoặc mặt được thay",
+    "diagnostic.wire_blend_order": "chưa được hỗ trợ: đường cong chuyển tiếp 3D mượt hơn Tiếp tuyến. Hãy chọn Tiếp tuyến."
+  },
+  "zh": {
+    "diagnostic.face_points_driven": "尚不支持：用表达式移动面的控制点",
+    "diagnostic.tspline_sheets": "尚不支持：带有星点、已更改的点权重、一分为二的方格、已连接的边界、已填充的开口或已替换的面的 T 样条",
+    "diagnostic.wire_blend_order": "尚不支持：比“相切”更光滑的三维混合曲线。请选择“相切”。"
+  },
+  "zh-TW": {
+    "diagnostic.face_points_driven": "尚不支援：以運算式移動面的控制點",
+    "diagnostic.tspline_sheets": "尚不支援：具有星點、已變更的點權重、一分為二的方格、已連接的邊界、已填滿的開口或已取代的面的 T 雲形線",
+    "diagnostic.wire_blend_order": "尚不支援：比「相切」更平滑的 3D 混成曲線。請選擇「相切」。"
+  }
+}

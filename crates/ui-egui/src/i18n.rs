@@ -675,6 +675,9 @@ impl LocaleNames for Locale {
             "diagnostic.pattern_spacing_coordinate_range",
             "diagnostic.blend_open_rim",
             "diagnostic.boolean_pole_between_faces",
+            "diagnostic.tspline_sheets",
+            "diagnostic.wire_blend_order",
+            "diagnostic.face_points_driven",
             "diagnostic.emboss_across_axis",
             "diagnostic.thread_flat_face",
             "diagnostic.drawing_dimension_reads_zero_horizontal",
@@ -783,6 +786,9 @@ pub fn tr_engine_error(error: &str) -> String {
         .or_else(|| translated_detail(locale, text, "diagnostic.emboss_across_axis"))
         .or_else(|| translated_detail(locale, text, "diagnostic.thread_flat_face"))
         .or_else(|| translated_detail(locale, text, "diagnostic.boolean_pole_between_faces"))
+        .or_else(|| translated_detail(locale, text, "diagnostic.tspline_sheets"))
+        .or_else(|| translated_detail(locale, text, "diagnostic.wire_blend_order"))
+        .or_else(|| translated_detail(locale, text, "diagnostic.face_points_driven"))
     {
         return message;
     }
@@ -1020,6 +1026,29 @@ mod tests {
         let translated = format!("invalid input: boolean: {german}");
         assert_eq!(super::tr_engine_error(&message), translated);
         assert_eq!(Locale::for_language("de").diagnostic(&format!("Cut1: {message}")), format!("Cut1: {translated}"));
+    }
+
+    /// What waits for scx is refused with the catalog's English, so it reads in the user's language
+    /// in a command error and on a feature: T-spline sheets (PF6035), a 3D blend past Tangent
+    /// (PF8064) and a face's control points moved by an expression (PF9511).
+    #[test]
+    fn what_waits_for_the_kernel_is_refused_in_the_users_language() {
+        install();
+        let _scope = scope("de");
+        for (id, words) in [
+            (
+                "diagnostic.tspline_sheets",
+                solidcraft_engine::kernel::KernelError::Unsupported(solidcraft_engine::kernel::tspline::NOT_BUILT.into()).to_string(),
+            ),
+            ("diagnostic.wire_blend_order", solidcraft_engine::sketch::WIRE_BLEND_ORDER_NOT_BUILT.to_string()),
+            ("diagnostic.face_points_driven", solidcraft_engine::kernel::nets::NetEditRefused::WeightedMoves.to_string()),
+        ] {
+            let (english, german) = (Locale::for_language("en").text(id), Locale::for_language("de").text(id));
+            assert_eq!(words, english, "{id}");
+            assert_ne!(english, german, "{id}");
+            assert_eq!(super::tr_engine_error(&format!("invalid parameters for `x`: {english}")), german, "{id}");
+            assert_eq!(Locale::for_language("de").diagnostic(&format!("T1: {english}")), format!("T1: {german}"), "{id}");
+        }
     }
 
     #[test]

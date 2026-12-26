@@ -10,10 +10,12 @@
 //! draws them), with the kernel's pixel helpers; the mark's exact place on its edge is the
 //! command's, which projects the point onto the edge.
 
-use solidcraft_values::Vec3;
 use egui::{Pos2, Shape, Stroke};
-use solidcraft_kernel::form_maths;
+use solidcraft_kernel::form_curves::segment_proximity;
+use solidcraft_kernel::form_queries::{transform, view as form_maths};
+use solidcraft_kernel::scx_values::point3;
 use solidcraft_theme::Tokens;
+use solidcraft_values::Vec3;
 
 use crate::{SolveApp, dialogs::Kind, viewport::Proj};
 
@@ -106,7 +108,7 @@ pub(crate) fn taken(proj: &Proj, marks: &[(Vec3, bool)], besides: Option<Vec3>, 
 /// edges' display polylines (`rim`, world), each piece as the view shows it. The point is on the
 /// polyline; the mark command puts it on the exact edge.
 pub(crate) fn nearest_on_rim(proj: &Proj, rim: &[Vec<Vec3>], p: Pos2) -> Option<(Vec3, f32)> {
-    let flat = |s: Pos2| Vec3::new(f64::from(s.x), f64::from(s.y), 0.0);
+    let flat = |s: Pos2| point3(Vec3::new(f64::from(s.x), f64::from(s.y), 0.0));
     let mut best: Option<(Vec3, f32)> = None;
     for line in rim {
         let shown: Vec<(Vec3, Pos2)> = line.iter().filter_map(|w| Some((*w, screen(proj, *w)?))).collect();
@@ -118,8 +120,8 @@ pub(crate) fn nearest_on_rim(proj: &Proj, rim: &[Vec<Vec3>], p: Pos2) -> Option<
             }
             // How far along the piece the nearest point lies on screen, carried to the piece in
             // the world (a piece too short to have a direction is its start).
-            let along = form_maths::segment_proximity(flat(p), flat(*sa), flat(*sb)).map_or(0.0, |(t, _)| t);
-            best = Some((form_maths::translate(*a, *b - *a, along), off));
+            let along = segment_proximity(flat(p), flat(*sa), flat(*sb)).map_or(0.0, |(t, _)| t);
+            best = Some((transform::translate(*a, *b - *a, along), off));
         }
     }
     best

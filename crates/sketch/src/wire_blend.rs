@@ -116,6 +116,10 @@ fn coordinates(p: &Vec3) -> [f64; 3] {
     [p.x, p.y, p.z]
 }
 
+/// The refusal of a blend above Tangent (G1), in the words of the catalogs'
+/// `diagnostic.wire_blend_order`.
+pub const WIRE_BLEND_ORDER_NOT_BUILT: &str = "not supported yet: a 3D blend curve smoother than Tangent. Choose Tangent.";
+
 /// What a blend above G1 takes from a curve's end: the place, the curve's derivatives there in its
 /// own parameter, first to fourth, and whether the parameter runs the way the blend does.
 type EndJet = (Vec3, [Vec3; MAX_BLEND_ORDER], bool);
@@ -126,8 +130,8 @@ type EndJet = (Vec3, [Vec3; MAX_BLEND_ORDER], bool);
 ///
 /// HAND-OFF POINT: scx has no such Bézier in space yet (PF8064), so it is refused by name. When it
 /// has, this is the one place to call it from.
-fn bezier_between(_leaves: &EndJet, _arrives: &EndJet, order: usize) -> Result<Vec<Vec3>> {
-    Err(SketchError::Invalid(format!("not supported yet: a 3D blend curve of G{order}; choose Tangent (G1)")))
+fn bezier_between(_leaves: &EndJet, _arrives: &EndJet, _order: usize) -> Result<Vec<Vec3>> {
+    Err(SketchError::Invalid(WIRE_BLEND_ORDER_NOT_BUILT.into()))
 }
 
 impl Wire {

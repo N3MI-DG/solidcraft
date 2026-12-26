@@ -1564,3 +1564,15 @@ Each entry says:
 - **Truth:** a block 20 wide and 40 high on a log of radius 20, its edge rounded by 9. The integral over the round's section gives 374.057 mm³ down to the tangent plane, and 378.161 down to the log carried on.
 - **Decided:** Tangent as the default, Follow as an option that fails where it can't, and no automatic choice: Brett, 2026-12-23 (chat, D120). That a saved round without the choice follows, and so do rounds without a Fillet: the coordinators of scx and of this port, 2026-12-25, not Brett.
 - **Tests:** engine `a_round_over_a_log_ends_on_its_tangent_plane_or_follows_it_as_asked`, `a_round_over_a_cone_says_that_it_follows_it`; kernel `map_on_threads_carries_the_round_end_scope`; UI `a_fillets_curved_end_row_maps_to_curved_end`.
+
+### 183. What main's newer features need from scx and scx doesn't have yet is refused by name
+- **The case:** SolidCraft main d917cbe37f has features whose maths is new in solidcore and not in scx yet. Their commands, dialogs and saved form are in this port.
+- **T-spline Surface (#38282, scx PF6035):** a polygon start and other cages with star points, a changed point weight, a square split in two, a side attached to edges or to sketch curves, Fill Opening and Replace Face with T-spline are refused with one sentence: "not supported yet: T-splines with star points, changed point weights, squares split in two, attached sides, a filled opening or a replaced face". The rectangular grid, its moves, splits in four and merges work as before.
+- **A move on a cage of unequal weights** is refused with the same sentence. The hidden points beside the edge would take a wrong share of it, and the sheet's edge would leave its edge points.
+- **3D Blend Curve (#35062, scx PF8064):** Tangent builds. Curvature and smoother are refused with "not supported yet: a 3D blend curve smoother than Tangent. Choose Tangent." It is never built at Tangent in their place. One that main saved keeps its shape and is reported when its curves move.
+- **Edit Face (#37565, scx PF9511):** a control point move that follows an expression is refused with "not supported yet: moving a face's control points by an expression".
+- **Designs saved by main** open and keep everything these features saved. The feature that can't be built says so, and no part of it is built.
+- **Where the T-spline refusals are:** all in `crates/kernel/src/tspline/sheets.rs`, which scx's sheets replace. Main's tests of what is refused stay in the tree and fail until then.
+- **Decided:** the coordinators of this port, 2026-12-25; who builds the T-spline sheets in scx is Brett's to decide.
+- **Tests:** kernel `what_waits_for_scx_is_refused_by_name`, `a_plain_cage_answers_the_new_calls`; engine `what_waits_for_the_kernel_is_refused_by_name_and_changes_nothing`; UI `what_waits_for_the_kernel_is_refused_in_the_users_language`.
+- **Status:** in the port, not built or run yet.

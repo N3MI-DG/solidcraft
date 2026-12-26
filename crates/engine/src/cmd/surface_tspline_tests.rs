@@ -378,6 +378,33 @@ fn hostile_edits_are_refused_and_change_nothing() {
     }
 }
 
+/// Until scx has the T-spline sheets of main's #38282 (PF6035), each command that needs them is
+/// refused with the one sentence that names them, and the design stays as it was: no part of the
+/// work is kept. When this test fails because a command builds, its own test above or below holds
+/// it, and its line here goes.
+#[test]
+fn what_waits_for_the_kernel_is_refused_by_name_and_changes_nothing() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"corner": [200, 0, 0], "length": 40, "width": 40, "height": 20, "body_name": "Pocketed"}));
+    run(&mut s, "solid.box", json!({"corner": [210, 10, 10], "length": 20, "width": 20, "height": 10, "operation": "cut", "targets": ["Pocketed"]}));
+    block_then_sheet(&mut s, 3);
+    let before = s.doc.clone();
+    let words = format!("not supported yet: {}", solidcraft_kernel::tspline::NOT_BUILT);
+    for (id, p) in [
+        ("surface.tspline", json!({"size": [40, 30], "spans": [3, 3], "sides": 5})),
+        ("surface.tspline.split", json!({"feature": "Sheet", "squares": [[1.5, 1.5]], "cut": "lengthwise"})),
+        ("surface.tspline.weight", json!({"feature": "Sheet", "points": [[60, 60, 0]], "by": 2})),
+        ("surface.tspline.weight_range", json!({"feature": "Sheet", "points": [[60, 60, 0]]})),
+        ("surface.tspline.attach", json!({"feature": "Sheet", "side": "t0", "edges": [[60, 0, 20]], "order": "g0"})),
+        ("surface.tspline.fill", json!({"edges": [[220, 10, 20], [230, 20, 20], [220, 30, 20], [210, 20, 20]], "order": "g0", "spans": 4})),
+        ("surface.tspline.replace", json!({"face": [205, 5, 20]})),
+    ] {
+        let error = s.execute(id, &p).map_or_else(|e| e.to_string(), |r| format!("built: {r}"));
+        assert!(error.contains(&words), "{id}: {error}");
+        assert_eq!(s.doc, before, "{id} changes nothing");
+    }
+}
+
 /// A 120 × 120 × 20 mm block in front of the sheet (y from −120 to 0), made before it, whose top
 /// edge along y = 0 runs from (0, 0, 20) to (120, 0, 20); then the 4 × 4 bicubic grid (or a linear
 /// one) over 120 × 120 mm with its corner at the origin, named `Sheet`. Its side t0 (t's first grid

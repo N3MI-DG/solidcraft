@@ -47,6 +47,7 @@ use serde::{Deserialize, Serialize};
 use solidcraft_kernel::api::Vec3;
 use solidcraft_kernel::tspline::{self as kt, TChart, TJoin, TRun, TSide, TSplineDef, TSplineError};
 use solidcraft_kernel::{Body, Construction, Continuity};
+use solidcraft_math::vec_geom::{self, Vec3Geom as _};
 
 use crate::construct::NotExact;
 use crate::forms::Placement;
@@ -895,8 +896,7 @@ fn check_attached(attached: &[Attachment], definition: &Definition) -> Result<()
             )));
         }
         for order in std::iter::once(a.order).chain(a.edge_orders.iter().map(|e| e.order)) {
-            solidcraft_kernel::built_by(order, Construction::TsplineAttach)
-                .map_err(|solidcraft_kernel::api::NotBuilt(why)| invalid(format!("{side}: {why}")))?;
+            takes_order(&side, order)?;
         }
     }
     // Two names of one side of the sheet: the kernel would refuse them too, but only as a bad
@@ -1037,8 +1037,7 @@ fn check_start(feature: &str, definition: &Definition, start: &Start, sewn: Opti
                 return Err(invalid(format!("{feature}: a linear fill meets its rim at Touch (g0) only; a cubic one also at Tangent and Curvature")));
             }
             for order in std::iter::once(rim.order).chain(rim.edge_orders.iter().map(|e| e.order)) {
-                solidcraft_kernel::built_by(order, Construction::TsplineAttach)
-                    .map_err(|solidcraft_kernel::api::NotBuilt(why)| invalid(format!("{feature}: {RIM}: {why}")))?;
+                takes_order(&format!("{feature}: {RIM}"), order)?;
             }
             if let Some(s) = sewn
                 && s.body != rim.body
@@ -1064,8 +1063,7 @@ fn check_start(feature: &str, definition: &Definition, start: &Start, sewn: Opti
                 return Err(invalid(format!("{feature}: a linear replacement meets the face's neighbours at Touch (g0) only, asked for outright")));
             }
             for order in orders {
-                solidcraft_kernel::built_by(order, Construction::TsplineAttach)
-                    .map_err(|solidcraft_kernel::api::NotBuilt(why)| invalid(format!("{feature}: {FACE}: {why}")))?;
+                takes_order(&format!("{feature}: {FACE}"), order)?;
             }
         }
     }
@@ -1648,21 +1646,13 @@ pub fn with_pin(attached: &[Attachment], flips: &[kt::TFlip], chart: usize, side
     let mut out = attached.to_vec();
     let a = out.iter_mut().find(|a| a.side == side && a.chart == chart).ok_or_else(|| invalid(format!("{word} is not attached")))?;
     let own: Vec<&kt::TFlip> = flips.iter().filter(|f| f.side == side.kernel() && f.chart == chart).collect();
-    // Of points equally near, the first; a point whose distance is not finite is passed over.
-    let nearest = |at: Vec3| {
-        let away = own.iter().enumerate().map(|(k, f)| (k, f.at.dist(at))).filter(|(_, d)| d.is_finite());
-        away.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(k, _)| k)
-    };
+    let nearest = |at: Vec3| vec_geom::nearest_point(own.iter().enumerate().map(|(k, f)| (k, f.at)), at);
     let k = nearest(edge)
         .ok_or_else(|| invalid(format!("{word} has no edge with two faces beside it to choose between (a side continues a face at G1 and G2)")))?;
     let flip = own.get(k).ok_or_else(|| invalid("the edge's widget is missing"))?;
     a.pins.retain(|p| nearest(p.edge.0) != Some(k));
     if let Some(face) = face {
-        let away = flip.faces.iter().map(|q| (*q, q.dist(face))).filter(|(_, d)| d.is_finite());
-        let chosen = away
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(q, _)| q)
-            .ok_or_else(|| invalid("the edge has no face to continue"))?;
+        let chosen = vec_geom::nearest_point(flip.faces.iter().map(|q| (*q, *q)), face).ok_or_else(|| invalid("the edge has no face to continue"))?;
         a.pins.push(FacePin { edge: Position(flip.at), edge_name: String::new(), face: Position(chosen), face_name: String::new() });
     }
     Ok(out)
@@ -1850,8 +1840,23 @@ fn invalid(m: impl Into<String>) -> DocError {
     DocError::Invalid(m.into())
 }
 
+/// The kernel's answer to a T-spline call. One that waits for scx ([`kt::NOT_BUILT`]) keeps its own
+/// words alone, so every step refuses with the one sentence the catalogs have.
 fn spline_err(e: TSplineError) -> DocError {
-    invalid(format!("T-spline: {e}"))
+    match e {
+        TSplineError::Unsupported(why) => DocError::Kernel(solidcraft_kernel::KernelError::Unsupported(why.into())),
+        TSplineError::Invalid(why) => invalid(format!("T-spline: {why}")),
+    }
+}
+
+/// Refuse an order an attached side cannot take, naming `what` (the side, a fill's rim, a replaced
+/// face).
+fn takes_order(what: &str, order: Continuity) -> Result<()> {
+    match solidcraft_kernel::built_by(order, Construction::TsplineAttach) {
+        Ok(_) => Ok(()),
+        Err(solidcraft_kernel::KernelError::Invalid(why)) => Err(invalid(format!("{what}: {why}"))),
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// An edit of the cage with what it did besides what it was asked ([`Definition::split_report`],
@@ -2103,7 +2108,7 @@ impl Definition {
     pub fn nearest_point(&self, at: Vec3) -> Option<usize> {
         let hidden = self.frame_points().ok()?;
         let cage = self.placed_points().into_iter().enumerate().filter(|(k, _)| !hidden.get(*k).copied().unwrap_or(true));
-        solidcraft_math::vec_geom::nearest_point(cage, at)
+        vec_geom::nearest_point(cage, at)
     }
 
     /// This T-spline with cage points `moves` moved, each `(index, offset)` with the offset in the

@@ -180,7 +180,12 @@ fn fail(m: impl std::fmt::Display) -> KernelError {
 // and builds the sheet by [`tspline_sheet`] on scx. Errors keep the maths' words.
 
 use solidcraft_geom::tspline::{Segment, TMesh};
-pub use solidcraft_kernel_api::tspline::{CageSquare, TRun, TSplineDef, TSplineError};
+pub use solidcraft_kernel_api::tspline::{CageSquare, TChart, TJoin, TRun, TSide, TSplineDef, TSplineError};
+
+/// Several charts, star points, weights, attached sides, fills and replacements: main's calls,
+/// refused by name until scx has them.
+mod sheets;
+pub use sheets::*;
 
 fn invalid_def(e: SplineError) -> TSplineError {
     TSplineError::Invalid(e.to_string().into())
@@ -188,6 +193,7 @@ fn invalid_def(e: SplineError) -> TSplineError {
 
 /// The T-spline `ts` describes, checked.
 fn spline(ts: &TSplineDef) -> std::result::Result<TSpline, TSplineError> {
+    sheets::one_chart(ts)?;
     let segments: Vec<Segment> = ts
         .runs
         .iter()
@@ -234,7 +240,16 @@ fn plain(ts: &TSpline) -> TSplineDef {
             }
         }
     }
-    TSplineDef { degree: ts.degree(), s: mesh.s_knots().to_vec(), t: mesh.t_knots().to_vec(), runs, points: ts.points(), weights: ts.weights() }
+    TSplineDef {
+        degree: ts.degree(),
+        s: mesh.s_knots().to_vec(),
+        t: mesh.t_knots().to_vec(),
+        runs,
+        points: ts.points(),
+        weights: ts.weights(),
+        charts: Vec::new(),
+        joins: Vec::new(),
+    }
 }
 
 /// A flat cage over `size` (along x and y, its corner at the origin): `spans` squares each way,
@@ -277,42 +292,50 @@ pub fn cage_lines(ts: &TSplineDef) -> std::result::Result<Vec<[usize; 2]>, TSpli
 /// As [`check`].
 pub fn cage_squares(ts: &TSplineDef) -> std::result::Result<Vec<CageSquare>, TSplineError> {
     let squares = spline(ts)?.cage_squares().map_err(invalid_def)?;
-    Ok(squares.into_iter().map(|q| CageSquare { at: q.at, point: q.point, outline: q.outline }).collect())
+    Ok(squares.into_iter().map(|q| CageSquare { at: q.at, point: q.point, outline: q.outline, chart: 0, star: None }).collect())
 }
 
 /// `delta`, one move per control point, with the frame points' moves set so the edge follows the
 /// cage's edge points.
 ///
 /// # Errors
-/// As [`check`].
+/// As [`check`]; [`NOT_BUILT`] for a cage whose points have different weights.
 pub fn edge_shares(ts: &TSplineDef, delta: &mut [solidcraft_values::Vec3]) -> std::result::Result<(), TSplineError> {
-    spline(ts)?.edge_shares(delta);
+    let spline = spline(ts)?;
+    sheets::equal_weights(ts)?;
+    spline.edge_shares(delta);
     Ok(())
 }
 
-/// `ts` with the squares that hold the parameter points `squares` split in four.
+/// `ts` with the squares that hold the parameter points `squares`, each `(chart, [s, t])`, split in
+/// four.
 ///
 /// # Errors
-/// As [`check`]; a point in no square.
-pub fn split(ts: &TSplineDef, squares: &[[f64; 2]]) -> std::result::Result<TSplineDef, TSplineError> {
-    spline(ts)?.split_squares(squares).map(|t| plain(&t)).map_err(invalid_def)
+/// As [`check`]; a point in no square, a chart the cage does not have.
+pub fn split(ts: &TSplineDef, squares: &[(usize, [f64; 2])]) -> std::result::Result<TSplit, TSplineError> {
+    let made = spline(ts)?.split_squares(&sheets::plain_squares(squares)?).map_err(invalid_def)?;
+    Ok(TSplit { cage: plain(&made), round_star: Vec::new(), closed: Vec::new() })
 }
 
-/// `ts` with the squares that hold the parameter points `squares` made one.
+/// `ts` with the squares that hold the parameter points `squares`, each `(chart, [s, t])`, made one.
 ///
 /// # Errors
-/// As [`check`]; squares that do not make a rectangle.
-pub fn merge(ts: &TSplineDef, squares: &[[f64; 2]]) -> std::result::Result<TSplineDef, TSplineError> {
-    spline(ts)?.merge_squares(squares).map(|t| plain(&t)).map_err(invalid_def)
+/// As [`check`]; squares that do not make a rectangle, a chart the cage does not have.
+pub fn merge(ts: &TSplineDef, squares: &[(usize, [f64; 2])]) -> std::result::Result<TSplineDef, TSplineError> {
+    spline(ts)?.merge_squares(&sheets::plain_squares(squares)?).map(|t| plain(&t)).map_err(invalid_def)
 }
 
 /// `ts` as a surface body ([`tspline_sheet`] on scx); with `one_face`, its grid lines carried
 /// across first so the sheet is one tensor face.
 ///
 /// # Errors
-/// [`KernelError::Invalid`] for a T-spline the maths refuses; scx's refusal of the sheet.
+/// [`KernelError::Invalid`] for a T-spline the maths refuses, [`KernelError::Unsupported`] for one
+/// that waits for scx ([`NOT_BUILT`]); scx's refusal of the sheet.
 pub fn sheet(ts: &TSplineDef, one_face: bool) -> Result<Body> {
-    let spline = spline(ts).map_err(|e| KernelError::Invalid(format!("T-spline: {e}")))?;
+    let spline = spline(ts).map_err(|e| match e {
+        TSplineError::Unsupported(why) => KernelError::Unsupported(why.into()),
+        TSplineError::Invalid(why) => KernelError::Invalid(format!("T-spline: {why}")),
+    })?;
     if one_face { tspline_sheet(&spline.as_one_tensor()) } else { tspline_sheet(&spline) }
 }
 
@@ -333,8 +356,8 @@ mod api_tests {
             assert_eq!(back.cage_lines(), ts.cage_lines());
             assert_eq!(back.frame_vertices(), ts.frame_vertices());
         }
-        assert_eq!(split(&plain(&flat), &[[1.5, 1.5]]).unwrap(), plain(&split_once));
-        let merged = merge(&plain(&split_once), &[[1.25, 1.25], [1.75, 1.25], [1.25, 1.75], [1.75, 1.75]]).unwrap();
+        assert_eq!(split(&plain(&flat), &[(0, [1.5, 1.5])]).unwrap().cage, plain(&split_once));
+        let merged = merge(&plain(&split_once), &[(0, [1.25, 1.25]), (0, [1.75, 1.25]), (0, [1.25, 1.75]), (0, [1.75, 1.75])]).unwrap();
         assert_eq!(merged, plain(&flat));
     }
 

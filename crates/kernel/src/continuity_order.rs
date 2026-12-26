@@ -159,6 +159,11 @@ pub enum Construction {
     /// A surface extension that continues its surface (`surface.extend` `mode`): tangent (G1) or
     /// curvature continuous (G2). A natural extension (the surface itself) is not an order.
     Extend,
+    /// A T-spline Surface's side attached to a chain of another body's edges
+    /// (`surface.tspline.attach`): the side meets the chain (G0), and the faces beside it in tangent
+    /// plane (G1) or curvature (G2). A linear cage attaches at G0 only. The orders main's format
+    /// saves; the sheet itself waits for scx (`crate::tspline::NOT_BUILT`).
+    TsplineAttach,
 }
 
 impl Construction {
@@ -167,7 +172,7 @@ impl Construction {
         match self {
             Construction::Patch => (Continuity::G0, Continuity::G4),
             Construction::Bridge => (Continuity::G0, Continuity::G3),
-            Construction::Network => (Continuity::G0, Continuity::G2),
+            Construction::Network | Construction::TsplineAttach => (Continuity::G0, Continuity::G2),
             Construction::Match => (Continuity::G1, Construction::Bridge.orders().1),
             Construction::BlendCurve => (Continuity::G1, Continuity::G4),
             Construction::LoftEnds => (Continuity::G0, Continuity::G3),
@@ -198,6 +203,7 @@ impl Construction {
             Construction::Fillet => "a fillet",
             Construction::FilletCorner => "a fillet's corners",
             Construction::Extend => "a surface extension",
+            Construction::TsplineAttach => "a T-spline side attached to edges",
         }
     }
 }
