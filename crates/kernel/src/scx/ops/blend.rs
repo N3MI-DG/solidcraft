@@ -127,7 +127,8 @@ pub(crate) fn within_voids<T>(kept: bool, f: impl FnOnce() -> T) -> T {
 /// change the rounds of a weld, a thread or a saved Fillet without a word (decision 182).
 pub(crate) fn scoped_options(opts: &BlendOptions) -> std::borrow::Cow<'_, BlendOptions> {
     let overflow = match OVERFLOW.with(std::cell::Cell::get) {
-        Some(FilletOverflow::KeepEdges) => scx_blend::EdgeOverflow::KeepEdges,
+        // Riding a sharp edge part way (main's #35264) is not in scx yet (PF8066): it keeps edges.
+        Some(FilletOverflow::KeepEdges | FilletOverflow::RideEdges) => scx_blend::EdgeOverflow::KeepEdges,
         Some(FilletOverflow::RollPast) | None => scx_blend::EdgeOverflow::RollPast,
     };
     let voids = if voids_kept() { scx_blend::Voids::Keep } else { opts.voids };
@@ -158,6 +159,15 @@ impl FilletOverflowScope {
     #[must_use]
     pub fn kept_edges(&self) -> bool {
         EDGES_KEPT.with(std::cell::Cell::get) != self.kept_at
+    }
+
+    /// Whether a round refused on this thread since the scope was made would build rolling on a
+    /// sharp edge where its contact line leaves its face partway
+    /// ([`FilletOverflow::RideEdges`]). Never on scx, which has no such round yet (PF8066): the
+    /// refusal stands and nothing is built a second time.
+    #[must_use]
+    pub fn left_a_ride(&self) -> bool {
+        false
     }
 }
 
