@@ -25,6 +25,43 @@ fn a_fillet_over_a_tube_leaves_nothing_in_its_bores() {
     assert!((volume(&mut s) - before).abs() < 1e-9, "the part is as it was");
 }
 
+/// A block under a wall that leans over its floor, 3 up for each 1 out, and a tube of radius 0.5 standing 0.2
+/// above the floor, 1 from the wall's foot, with a bore of radius 0.25 through the part. A chamfer along
+/// the foot covers the tube's ring and leaves the bore open (behaviour decision 170), or it is refused.
+/// Built with the floor carried on under it, which closes the bore's mouth, it left the ring out and
+/// came out short with nothing said: 168.866 mm³ for 170.127 at 3.
+#[test]
+fn a_chamfer_over_a_tube_is_never_built_short() {
+    let slope = 3.0 / 10.0_f64.sqrt();
+    let strips = 20_000_u32;
+    for d in [3.0, 4.0] {
+        let mut s = Session::default();
+        run(&mut s, "sketch.create", json!({"plane": "YZ", "name": "S"}));
+        run(&mut s, "sketch.line", json!({"points": [[-20, -5], [15, -5], [15, 12], [-4, 12], [0, 0], [-20, 0]], "closed": true}));
+        run(&mut s, "solid.extrude", json!({"sketch": "S", "distance": 40, "body_name": "B"}));
+        run(&mut s, "solid.cylinder", json!({"base": [20, -1, -1], "axis": [0, 0, 1], "radius": 0.5, "height": 1.2, "operation": "join"}));
+        run(&mut s, "solid.cylinder", json!({"base": [20, -1, -5], "axis": [0, 0, 1], "radius": 0.25, "height": 30, "operation": "cut"}));
+        let before = volume(&mut s);
+        // what the chamfer's wedge holds above `floor` within `r` of the tube's axis, in strips across it
+        let column = |r: f64, floor: f64| -> f64 {
+            (0..strips)
+                .map(|i| {
+                    let across = r * (2.0 * (f64::from(i) + 0.5) / f64::from(strips) - 1.0);
+                    let y = 1.0 - across;
+                    let top = (3.0 * y).min((d - y) * d * slope / (d - d / 10.0_f64.sqrt()));
+                    2.0 * (r * r - across * across).sqrt() * (top - floor).max(0.0) * 2.0 * r / f64::from(strips)
+                })
+                .sum()
+        };
+        let own = (column(0.5, 0.0) - column(0.25, 0.0)) - (column(0.5, 0.2) - column(0.25, 0.2));
+        let want = 0.5 * d * d * slope * 40.0 - column(0.25, 0.0) - own;
+        match s.execute("solid.chamfer", &json!({"edges": [[5, 0, 0]], "distance": d})) {
+            Ok(_) => assert!((volume(&mut s) - before - want).abs() < 1e-4, "{d}: {} for {want}", volume(&mut s) - before),
+            Err(_) => assert!((volume(&mut s) - before).abs() < 1e-9, "{d}: the part is as it was"),
+        }
+    }
+}
+
 /// A wall leaning 50° over a floor, and a hole right through the floor whose cut ends 1 above it,
 /// so it nicks the wall too. A chamfer of 2 along the wall's foot runs over the hole and keeps it
 /// open: the chamfer adds its own triangle less the hole's column through it. While it is built,
