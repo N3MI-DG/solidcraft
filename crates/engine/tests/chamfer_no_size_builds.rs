@@ -34,8 +34,9 @@ fn a_chamfer_no_size_of_which_builds_says_why_not_too_large() {
     assert!(e.contains("larger than the faces beside its edges allow"), "{e}");
     assert!(!e.contains("not supported yet"), "{e}");
     assert!(!e.contains("(status 1001)"), "{e}");
+    // Test change: a refusal names a size that builds, not the largest that fits (behaviour decision 181).
     let fit = e
-        .split("the largest distance that fits is ")
+        .split("it builds at a distance of ")
         .nth(1)
         .and_then(|rest| rest.split(" mm").next())
         .and_then(|d| d.parse::<f64>().ok())

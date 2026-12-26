@@ -100,7 +100,7 @@ impl From<BackendError> for KernelError {
             BackendError::TooLarge { why, largest } => {
                 let why = match largest {
                     Some(size) if size.is_finite() && size > 0.0 && !crate::blend::names_largest_fit(&why) => {
-                        format!("{why}; {}", crate::blend::largest_fit_note("radius", size))
+                        format!("{why}; {}", crate::blend::built_fit_note("radius", size))
                     }
                     _ => why,
                 };

@@ -77,3 +77,51 @@ fn a_ball_saved_while_its_poles_were_edges_is_read() {
     assert_eq!(said, "");
     assert!(!s.is_dirty() && (volume(&mut s) - want).abs() < 1e-6);
 }
+
+/// Two designs round 42 saved with a step it could not build: it kept that body as it was saved, with nothing
+/// to take away. This build makes the step again, and the design still shows one body, the kept one, not both
+/// in one place (behaviour decision 180). Undo shows the rebuilt one alone, and Use Rebuilt Body too.
+///
+/// - `ring-slide-unbuilt-scx-record-31.sc`: a ring 3 / 1 slid 0.3 along Y, 66.415574118 mm³ (`solid_sweep_saved.rs`
+///   has the integral), saved short by 0.70.0 with 63.760104203.
+/// - `ball-hole-unbuilt-scx-record-31.sc`: a ball of radius 5 less a hole of radius 3 from its middle out,
+///   126 pi (`step_ball_blind_hole_saved.rs`), of which 0.69.0 saved the piece cut off: the rest, `500 pi / 3 -
+///   126 pi`, is 122 pi / 3.
+#[test]
+fn a_step_that_builds_again_does_not_double_the_body_kept_for_it() {
+    let pi = std::f64::consts::PI;
+    for (file, name, kept, rebuilt) in [
+        ("ring-slide-unbuilt-scx-record-31.sc", "Slid", 63.760104203, 66.415574118),
+        ("ball-hole-unbuilt-scx-record-31.sc", "Ball", 122.0 * pi / 3.0, 126.0 * pi),
+    ] {
+        let of = |s: &Session| -> Vec<f64> {
+            let state = s.model.state();
+            let named = state.bodies.iter().filter(|b| b.name.starts_with(name));
+            named.map(|b| solidcraft_kernel::measure(&b.body).unwrap().volume).collect()
+        };
+        let one = |s: &Session, want: f64, when: &str| {
+            let got = of(s);
+            assert!(got.len() == 1 && rel(got[0], want) < 1e-6, "{file}, {when}: {got:?} for {want}");
+            assert!(s.model.state().body(name).is_some(), "{file}, {when}: its name is kept");
+        };
+        let (mut s, said) = opened(file);
+        one(&s, kept, "opened");
+        assert!(said.contains(&format!("{name} came out differently")) && said.contains("builds again now"), "{said}");
+        assert_eq!(s.doc.features.iter().filter(|f| f.name.contains("Saved Model")).count(), 1, "{file}");
+        let features = s.doc.features.len();
+        run(&mut s, "edit.undo", json!({}));
+        one(&s, rebuilt, "undone");
+        run(&mut s, "edit.redo", json!({}));
+        one(&s, kept, "redone");
+        // Saved and opened again: as it is, with nothing more to say.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("again.sc");
+        run(&mut s, "file.save_as", json!({"path": path}));
+        let mut again = Session::default();
+        run(&mut again, "doc.open", json!({"path": path}));
+        one(&again, kept, "opened again");
+        assert!(again.doc.features.len() == features && !again.is_dirty(), "{file}");
+        run(&mut s, "timeline.use_rebuilt", json!({"bodies": [name]}));
+        one(&s, rebuilt, "the rebuilt body used");
+    }
+}

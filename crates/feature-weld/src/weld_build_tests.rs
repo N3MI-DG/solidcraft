@@ -3507,10 +3507,32 @@ fn a_fillet_too_large_names_the_sliverleg_that_fits() {
     let fits = super::leg_that_fits(&crate::weld_fillet::FilletRefusal::Kernel(kernel)).expect("a leg named");
     assert!((fits - 0.9999999405964032).abs() < 1e-12, "{fits}");
     let words = WeldBuildRefusal::LegTooLarge { fits }.to_string();
-    assert!(words.contains("the largest leg that fits is 1.00 mm") && !words.contains("not supported"), "{words}");
+    // Test change: said as the room there is, a limit of the joint (behaviour decision 181).
+    assert!(words.contains("there is room for a leg of up to 1.00 mm") && !words.contains("not supported"), "{words}");
     let told = WeldNotice::JointsTooNarrow { count: 2, fits: Some(fits) }.text().unwrap();
     assert!(told.starts_with("2 of the joints are too narrow") && told.contains("1.00 mm"), "{told}");
     assert_eq!(super::leg_that_fits(&crate::weld_fillet::FilletRefusal::NoCorner { joint: 1 }), None);
+}
+
+/// APP-98: a weld drawn smaller than asked names both sizes, by what the size measures, and never says that
+/// the smaller one is the largest that fits.
+#[test]
+fn a_weld_drawn_smaller_names_both_sizes() {
+    use super::{SmallerSize, WeldNotice};
+    use crate::weld_fillet::FilletSize;
+    let told = |asked, share, smaller| WeldNotice::SizeReduced { share, asked, smaller }.text().unwrap();
+    assert_eq!(
+        told(Some(FilletSize::Throat(3.0)), 0.75, SmallerSize::Tried),
+        "The weld doesn't build at throat a = 3 mm here: it is drawn at a = 2.25 mm, the next smaller size tried."
+    );
+    assert_eq!(
+        told(Some(FilletSize::Legs([8.0, 8.0])), 0.98, SmallerSize::Fits),
+        "The weld doesn't build at leg z = 8 mm here: it is drawn at z = 7.84 mm, a size the joint has room for."
+    );
+    assert_eq!(
+        told(Some(FilletSize::Legs([4.0, 6.0])), 0.5, SmallerSize::Tried),
+        "The weld doesn't build at legs z1 = 4 mm, z2 = 6 mm here: it is drawn at z1 = 2 mm, z2 = 3 mm, the next smaller size tried."
+    );
 }
 
 /// SE26: a stake weld clicked at both ends of a ring web (radius 50, 1.2 thick) runs straight
@@ -4287,7 +4309,7 @@ fn a_fillet_at_a_sheet_s_end_on_a_curved_sheet_is_made_with_the_sheet_s_thicknes
     let s = saved("fillet", &[("a", 3.0)], vec![("line", line)], |s| s.face = "flat".into());
     let weld = build_weld(&s, &parts).unwrap();
     assert_eq!(weld.bodies.len(), 1);
-    assert!(weld.notices.iter().any(|n| matches!(n, WeldNotice::SizeReduced { share } if *share < 1.0)), "{:?}", weld.notices);
+    assert!(weld.notices.iter().any(|n| matches!(n, WeldNotice::SizeReduced { share, .. } if *share < 1.0)), "{:?}", weld.notices);
     // the bead runs the sheets' whole width, beside the upper sheet's end
     let bead = weld.bodies[0].exact_bounds().unwrap();
     assert!((bead.min.x + 20.0).abs() < 1e-6 && (bead.max.x - 20.0).abs() < 1e-6, "{bead:?}");

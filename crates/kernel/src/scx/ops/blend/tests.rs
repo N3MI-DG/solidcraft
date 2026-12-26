@@ -223,7 +223,7 @@ fn a_chamfer_too_wide_for_the_rounded_corners_is_refused_in_its_own_words() {
     let (built, _) = chamfered_rounded_block(10.0);
     let e = built.unwrap_err();
     let KernelError::TooLarge(text) = &e else { panic!("{e:?}") };
-    assert!(text.contains("the largest distance that fits is "), "{text}");
+    assert!(text.contains("it builds at a distance of "), "{text}");
     assert!(!text.contains("ball") && !text.contains("roll"), "{text}");
     let fit = crate::named_fit(text).unwrap();
     assert!((9.5..10.0).contains(&fit), "{text}");

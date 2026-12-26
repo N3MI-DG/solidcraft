@@ -248,9 +248,12 @@ pub enum WeldNotice {
         run: [[f64; 3]; 2],
         sections: Vec<crate::weld_fillet::PlacedSection>,
     },
-    /// The size asked for does not fit the joint: the weld is built at `share` of it (0 to 1).
+    /// The weld does not build at the size `asked` for: it is built at `share` of it (0 to 1),
+    /// which is `smaller`.
     SizeReduced {
         share: f64,
+        asked: Option<FilletSize>,
+        smaller: SmallerSize,
     },
     /// The root bead asked for is too high for the root opening: it is drawn `height` high, or
     /// not at all (the joint is closed at the root).
@@ -320,13 +323,42 @@ pub enum WeldNotice {
     Curved(String),
 }
 
+/// Which smaller size a weld that does not build at the size asked for is built at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SmallerSize {
+    /// One the joint has room for: the thinner sheet's thickness, or a little under what the kernel names.
+    Fits,
+    /// The first of a few smaller ones tried that builds; one between may build too.
+    Tried,
+}
+
+/// `v` to two decimals, without the zeros at its end.
+fn hundredths(v: f64) -> String {
+    format!("{v:.2}").trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
 impl WeldNotice {
     /// The notice in words, for the ones the weld tool shows next to its preview; `None` for the
     /// rest (they have no text yet).
     pub fn text(&self) -> Option<String> {
         match self {
-            Self::SizeReduced { share } => {
-                Some(format!("The size is too large for this joint: the weld is drawn at {:.0} % of it, the largest that fits.", share * 100.0))
+            Self::SizeReduced { share, asked, smaller } => {
+                let smaller = match smaller {
+                    SmallerSize::Fits => "a size the joint has room for",
+                    SmallerSize::Tried => "the next smaller size tried",
+                };
+                let (what, was, is) = match asked {
+                    Some(FilletSize::Throat(a)) => ("throat ", format!("a = {} mm", hundredths(*a)), format!("a = {} mm", hundredths(a * share))),
+                    Some(FilletSize::Legs([z1, z2])) if (z1 - z2).abs() < 1e-9 => {
+                        ("leg ", format!("z = {} mm", hundredths(*z1)), format!("z = {} mm", hundredths(z1 * share)))
+                    }
+                    Some(FilletSize::Legs([z1, z2])) => {
+                        let legs = |k: f64| format!("z1 = {} mm, z2 = {} mm", hundredths(z1 * k), hundredths(z2 * k));
+                        ("legs ", legs(1.0), legs(*share))
+                    }
+                    None => ("", "the size asked for".to_owned(), format!("{:.0} % of it", share * 100.0)),
+                };
+                Some(format!("The weld doesn't build at {what}{was} here: it is drawn at {is}, {smaller}."))
             }
             Self::RootBead { height: Some(height) } => {
                 Some(format!("The root opening is too narrow for the root bead asked for: it is drawn {height:.1} mm high."))
@@ -345,14 +377,14 @@ impl WeldNotice {
             )),
             Self::PicksSkipped { count } => Some(format!("{count} of the picks name no inside corner and were left out.")),
             Self::JointsTooNarrow { count, fits } => Some(match fits {
-                Some(fits) => format!("{count} of the joints are too narrow for this size and were left out: the largest leg that fits there is {fits:.2} mm."),
+                Some(fits) => format!("{count} of the joints are too narrow for this size and were left out: there is room there for a leg of up to {fits:.2} mm."),
                 None => format!("{count} of the joints are too narrow for this size and were left out."),
             }),
             Self::JointsLost { count, why } => {
                 Some(format!("{count} of the weld's joints are gone and were left out ({why}): the rest is built. They come back with their part."))
             }
             Self::FaceHeightReduced { asked, height } => Some(format!(
-                "A convex face {asked:.2} mm high does not fit on this narrow fillet: it is drawn {height:.2} mm high, the most that fits."
+                "A convex face {asked:.2} mm high does not fit on this narrow fillet: it is drawn {height:.2} mm high, a little under the room there is."
             )),
             Self::LegCapped { part, rising, asked, legs } => {
                 let face = if *rising { "the face rising from the joint" } else { "the face along the joint" };
@@ -829,7 +861,7 @@ pub enum WeldBuildRefusal {
     WrongJoint(&'static str),
     /// A fillet's size does not fit its joint (a leg running off its face): `fits` is the largest
     /// of its size `key` (z or a) that does, rounded down to 0.1 (FG11).
-    #[error("size {key} {asked} does not fit this joint: the largest that fits is {fits}")]
+    #[error("size {key} {asked} does not fit this joint: there is room for {fits}")]
     TooLarge { key: &'static str, asked: f64, fits: f64 },
     /// The parts are farther apart than the weld may bridge ([`crate::weld_joints::max_gap`]):
     /// no bead across open space.
@@ -838,7 +870,7 @@ pub enum WeldBuildRefusal {
     TooFarApart { gap: f64, max: f64, what: &'static str, standard: &'static str },
     /// A fillet no joint of which takes its size, nor any smaller size tried: the largest leg the
     /// kernel found to fit (item 26: in the kernel's words this was "not supported yet").
-    #[error("the weld is too large for this joint: the largest leg that fits is {fits:.2} mm; set a smaller size")]
+    #[error("the weld is too large for this joint: there is room for a leg of up to {fits:.2} mm; set a smaller size")]
     LegTooLarge { fits: f64 },
     /// A wall's end stands farther off the other wall of its part than an outside corner weld
     /// bridges ([`notch_fill`]).
@@ -2284,7 +2316,7 @@ fn build_parts(settings: &WeldSettings, parts: &[(&str, &Body)], task: Option<&W
         let capped = curved_sheet_cap(s, parts);
         let got = curved::build(capped.as_ref().map_or(s, |(c, _)| c), parts, &joint, task).map(|mut built| {
             if let Some(share) = capped.as_ref().map(|c| c.1) {
-                built.notices.push(WeldNotice::SizeReduced { share });
+                built.notices.push(WeldNotice::SizeReduced { share, asked: fillet_size(s).ok(), smaller: SmallerSize::Fits });
             }
             built
         });
@@ -3360,9 +3392,16 @@ fn fillet(s: &WeldSettings, parts: &[(&str, &Body)], level: Level) -> Result<(Bu
                 Some(match fillet_side(&fitted, parts, level, false, around.clone(), 0.0, false) {
                     Ok((mut got, start)) => {
                         let share = fits / asked;
-                        match got.notices.iter_mut().find_map(|n| if let WeldNotice::SizeReduced { share: k } = n { Some(k) } else { None }) {
-                            Some(k) => *k *= share,
-                            None => got.notices.push(WeldNotice::SizeReduced { share }),
+                        let size = fillet_size(s).ok();
+                        match got.notices.iter_mut().find_map(|n| match n {
+                            WeldNotice::SizeReduced { share: k, asked, .. } => Some((k, asked)),
+                            _ => None,
+                        }) {
+                            Some((k, asked)) => {
+                                *k *= share;
+                                *asked = size;
+                            }
+                            None => got.notices.push(WeldNotice::SizeReduced { share, asked: size, smaller: SmallerSize::Fits }),
                         }
                         Ok((got, start))
                     }
@@ -5085,7 +5124,7 @@ fn fillet_side(
                 let mut notices = short;
                 notices.extend(holed);
                 if share < 1.0 {
-                    notices.push(WeldNotice::SizeReduced { share });
+                    notices.push(WeldNotice::SizeReduced { share, asked: Some(size), smaller: SmallerSize::Fits });
                 }
                 // runs along bends ending in reliefs: on round the corners (SM16)
                 // shortcut: not with a size cut to a sheet or deep penetration's roots (which pair
@@ -5282,7 +5321,7 @@ fn fillet_side(
         let _span = solidcraft_profile::span("weld", "fillet_try_smaller");
         if let Some((k, fits)) = steps.into_iter().filter(|k| *k > 0.0 && *k < 1.0).find_map(|k| attempt(smaller(k)).ok().map(|f| (k, f))) {
             built = Ok(fits);
-            shrunk = Some(k);
+            shrunk = Some((k, if told.is_some() { SmallerSize::Fits } else { SmallerSize::Tried }));
         }
     }
     // the joints made directly stand even where the rest make no bead, at any size tried above
@@ -5328,8 +5367,8 @@ fn fillet_side(
             if let Some(run) = f.run.filter(|_| s.spans.is_some()) {
                 notices.push(sections_told(run, f.sections, second));
             }
-            if let Some(share) = shrunk {
-                notices.push(WeldNotice::SizeReduced { share });
+            if let Some((share, smaller)) = shrunk {
+                notices.push(WeldNotice::SizeReduced { share, asked: Some(size), smaller });
             }
             if skipped > 0 {
                 notices.push(WeldNotice::PicksSkipped { count: skipped });
@@ -5339,7 +5378,7 @@ fn fillet_side(
             bodies.extend(f.more);
             // deep penetration (s, larger than the throat): the metal fused past the corner
             if let Some(&deep) = s.size.get("s") {
-                let k = shrunk.unwrap_or(1.0);
+                let k = shrunk.map_or(1.0, |(k, _)| k);
                 let used = match size {
                     FilletSize::Legs([z1, z2]) => FilletSize::Legs([z1 * k, z2 * k]),
                     FilletSize::Throat(a) => FilletSize::Throat(a * k),

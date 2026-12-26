@@ -5151,12 +5151,75 @@ fn mitred_elbow(upright: &Body, level: &Body) -> Body {
     boolean(&low, &high, BoolOp::Union).unwrap().unwrap()
 }
 
+/// What a chamfer of `d` changes at each half of the mitre of two tubes of radius `r`, axes z and -x, mitred
+/// at `(0, 0, 2r)`: what it adds on the inner half and takes off the outer one.
+///
+/// At the angle `t` round the upright tube the mitre's ellipse is at `(r cos t, r sin t, 2r - r cos t)`. The
+/// plane square to it there cuts that tube in a curve, `h` down from the edge at the angle
+/// `t + asin(h sin t / r)`; the other tube's is its mirror image in the mitre's plane. Each foot is `d`
+/// along its curve from the edge. On the inner half, near the points where the tubes are tangent, that would
+/// be past the tube's line at `y = ±r`: there the foot is on that line (`h = r cos t / sin t`) and the chord
+/// in the plane the tubes touch in, up to the tangent point. Between the two curves and the chord lies
+/// `2 ∫ |n| dv`, `n` off the mitre's plane and `v` in it square to the edge; swept along the edge, whose
+/// curvature is `-sqrt(2) / (r (1 + sin² t)^1.5)` on `v`, by Pappus' rule (Gauss's 5 points on 24 stretches).
+fn mitre_chamfer_volumes(r: f64, d: f64) -> [f64; 2] {
+    fn sum(from: f64, to: f64, pieces: usize, f: &dyn Fn(f64) -> f64) -> f64 {
+        let at = [0.0, 0.538_469_310_105_683, -0.538_469_310_105_683, 0.906_179_845_938_664, -0.906_179_845_938_664];
+        let weight = [128.0 / 225.0, 0.478_628_670_499_366_5, 0.478_628_670_499_366_5, 0.236_926_885_056_189_1, 0.236_926_885_056_189_1];
+        let half = (to - from) / (2 * pieces) as f64;
+        let mut all = 0.0;
+        for i in 0..pieces {
+            for (a, w) in at.iter().zip(weight) {
+                all += w * half * f(from + half * ((2 * i + 1) as f64 + a));
+            }
+        }
+        all
+    }
+    // How fast the tube's curve goes `h` down, and the `h` that is `d` along it (Newton).
+    let speed = |s: f64, h: f64| (1.0 + s * s / (1.0 - (s * h / r) * (s * h / r))).sqrt();
+    let foot = |t: f64| {
+        let s = t.det_sin();
+        (0..20).fold(d / (1.0 + s * s).sqrt(), |h, _| h - (sum(0.0, h, 4, &|h| speed(s, h)) - d) / speed(s, h))
+    };
+    let section = |t: f64, deep: f64| {
+        let (s, c, two) = (t.det_sin(), t.det_cos(), 2f64.sqrt());
+        let q = (1.0 + s * s).sqrt();
+        let part = |h: f64| {
+            let turn = (s * h / r).det_asin();
+            let (at, rate) = (t + turn, s / (r * turn.det_cos()));
+            let (dx, dy) = (r * (at.det_cos() - c), r * (at.det_sin() - s));
+            let v = (c * (dx + h) / two + two * s * dy) / q;
+            let dv = (c * (1.0 - r * at.det_sin() * rate) / two + two * s * r * at.det_cos() * rate) / q;
+            (dx - h).abs() / two * (1.0 + v * two / (r * q * q * q)) * dv
+        };
+        2.0 * sum(0.0, deep, 4, &part).abs() * r * q
+    };
+    let line = |t: f64| r * t.det_cos() / t.det_sin();
+    let (mut fits, mut past) = (0.5, PI / 2.0);
+    for _ in 0..60 {
+        let middle = (fits + past) / 2.0;
+        if line(middle) > foot(middle) {
+            fits = middle;
+        } else {
+            past = middle;
+        }
+    }
+    let inner = sum(0.0, fits, 24, &|t| section(t, foot(t))) + sum(fits, PI / 2.0, 24, &|t| section(t, line(t)));
+    [2.0 * inner, 2.0 * sum(PI / 2.0, PI, 24, &|t| section(t, foot(t)))]
+}
+
 /// A mitred elbow's ellipse is cut where its tubes are tangent, at (0, ±40, 80), however the
 /// tubes were made: from cylinders, whose seams cut the ellipse elsewhere and whose join leaves
 /// another vertex on it, or revolved with each tube's seam at one of those points. Each half,
-/// rounded or chamfered alone or with the other in one blend, is one face (the tubes' seams
-/// turned through one end of the half, its pieces joined), and Delete Face takes each off,
-/// both together giving back the elbow.
+/// rounded alone or with the other in one blend, is one face (the tubes' seams turned through
+/// one end of the half, its pieces joined), and Delete Face takes each off, both together giving
+/// back the elbow.
+///
+/// A chamfered half is three faces (decision 178): the chamfer, and at each tangent point a small flat
+/// end. Its volume is the sections' ([`mitre_chamfer_volumes`]). Delete Face takes the three off together, and
+/// refuses one of them alone. One chamfer on both halves waits for scx's PF9400, Delete Face on the inner
+/// half's three faces for PF9401. With the tubes' seams at the tangent points Delete Face is refused on either half
+/// ("loop 0 of face f0 is open in uv"), which is red here too.
 #[test]
 fn a_mitred_elbows_halves_are_blended_and_deleted_as_one_face_each() {
     let rect = |u0: f64, u1: f64, v0: f64, v1: f64| Region2 {
@@ -5178,6 +5241,7 @@ fn a_mitred_elbows_halves_are_blended_and_deleted_as_one_face_each() {
             ),
         ),
     ];
+    let mut wrong: Vec<String> = Vec::new();
     for (name, elbow) in &elbows {
         assert!(elbow.validity().is_empty(), "{name}: {:?}", elbow.validity());
         let mitre: Vec<usize> = (0..elbow.edge_count()).filter(|e| edge_points(elbow, *e).iter().all(|p| (p.x + p.z - 80.0).abs() < 1e-6)).collect();
@@ -5189,14 +5253,23 @@ fn a_mitred_elbows_halves_are_blended_and_deleted_as_one_face_each() {
         let mids: Vec<Vec3> = mitre.iter().map(|&e| edge_middle(elbow, e)).collect();
         let volume = measure(elbow).unwrap().volume;
         for size in [5.0, 12.0] {
-            for (what, picks, rounds) in [
-                ("inner", mids.iter().copied().filter(|p| p.x > 1e-6).collect::<Vec<_>>(), 1),
-                ("outer", mids.iter().copied().filter(|p| p.x < -1e-6).collect(), 1),
-                ("both", mids.clone(), 2),
+            let [added, taken] = mitre_chamfer_volumes(40.0, size / 2.0);
+            for (what, picks, halves, change) in [
+                ("inner", mids.iter().copied().filter(|p| p.x > 1e-6).collect::<Vec<_>>(), 1, added),
+                ("outer", mids.iter().copied().filter(|p| p.x < -1e-6).collect(), 1, -taken),
+                ("both", mids.clone(), 2, added - taken),
             ] {
-                for (kind, blended) in [("fillet", fillet(elbow, &picks, size)), ("chamfer", chamfer(elbow, &picks, size / 2.0))] {
+                for (kind, faces, blended) in
+                    [("fillet", halves, fillet(elbow, &picks, size)), ("chamfer", 3 * halves, chamfer(elbow, &picks, size / 2.0))]
+                {
                     let at = format!("{name}, {what} {kind} of {size}");
-                    let b = blended.unwrap_or_else(|e| panic!("{at}: {e}"));
+                    let b = match blended {
+                        Ok(b) => b,
+                        Err(e) => {
+                            wrong.push(format!("{at}: {e}"));
+                            continue;
+                        }
+                    };
                     assert!(b.validity().is_empty(), "{at}: {:?}", b.validity());
                     let made: Vec<usize> = b
                         .history()
@@ -5207,18 +5280,34 @@ fn a_mitred_elbows_halves_are_blended_and_deleted_as_one_face_each() {
                         .filter(|(_, f)| f.change == crate::history::Change::Generated)
                         .map(|(i, _)| i)
                         .collect();
-                    assert_eq!(made.len(), rounds, "{at}: {made:?}");
-                    for f in &made {
-                        let healed = delete_faces(&b, &[*f]).unwrap_or_else(|e| panic!("{at}, deleting face {f}: {e}"));
-                        assert!(healed.validity().is_empty(), "{at}, deleting face {f}: {:?}", healed.validity());
+                    assert_eq!(made.len(), faces, "{at}: {made:?}");
+                    if kind == "chamfer" {
+                        let area: f64 = made.iter().map(|&f| b.face_area(f).unwrap().unwrap()).sum();
+                        let got = measure(&b).unwrap().volume - volume;
+                        assert!((got - change).abs() < 1e-6 * area, "{at}: {got} mm³ more, {change} by its sections, {area} mm² of chamfer");
                     }
-                    let healed = delete_faces(&b, &made).unwrap_or_else(|e| panic!("{at}, deleting all: {e}"));
-                    let got = measure(&healed).unwrap().volume;
-                    assert!(rel(got, volume) < 1e-6, "{at}, deleting all: volume {got}, the elbow's {volume}");
+                    for f in &made {
+                        match delete_faces(&b, &[*f]) {
+                            Ok(healed) if kind == "fillet" => {
+                                assert!(healed.validity().is_empty(), "{at}, deleting face {f}: {:?}", healed.validity());
+                            }
+                            Ok(_) => wrong.push(format!("{at}: one of a half's three faces, {f}, was deleted alone")),
+                            Err(e) if kind == "fillet" => wrong.push(format!("{at}, deleting face {f}: {e}")),
+                            Err(_) => {}
+                        }
+                    }
+                    match delete_faces(&b, &made) {
+                        Ok(healed) => {
+                            let got = measure(&healed).unwrap().volume;
+                            assert!(rel(got, volume) < 1e-6, "{at}, deleting all: volume {got}, the elbow's {volume}");
+                        }
+                        Err(e) => wrong.push(format!("{at}, deleting all: {e}")),
+                    }
                 }
             }
         }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// A round larger than a narrow concave round on its tangent chain is refused at once, naming

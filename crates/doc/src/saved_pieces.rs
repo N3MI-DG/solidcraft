@@ -63,6 +63,20 @@ struct SavedNames {
     faces: Vec<String>,
 }
 
+/// Whether a round's whole warning is the sentence the releases wrote for a radius reduced to fit.
+/// They joined whatever else a round had to say, a lost pick too, to the same text, so this
+/// sentence alone says that no pick was lost.
+fn only_reduced(warning: &serde_json::Value) -> bool {
+    let sizes = |s: &str| s.split(", ").all(|n| n.parse::<f64>().is_ok_and(|n| n.is_finite() && n > 0.0));
+    let count = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let Some(rest) = warning.as_str().and_then(|w| w.strip_prefix("the radius is reduced to ")) else { return false };
+    if let Some(size) = rest.strip_suffix(" mm, the largest that fits these edges") {
+        return sizes(size);
+    }
+    let some = rest.strip_suffix(" edges, the largest that fits them").and_then(|r| r.split_once(" mm on "));
+    some.is_some_and(|(size, edges)| sizes(size) && edges.split_once(" of ").is_some_and(|(n, all)| count(n) && count(all)))
+}
+
 impl SavedPieces {
     /// Those of a saved model's records (`model` of the container's manifest), which the caller has
     /// found to be a release's for exactly the design being read. `None` when they do not read.
@@ -71,12 +85,13 @@ impl SavedPieces {
     }
 
     /// The faces of `body` in the model that the round or chamfer `id` was given, which ran without a
-    /// word: one that builds may have left out a pick it lost and said so, and nothing saved with a
-    /// warning tells which kind it is. `before` is the feature just before it in the design.
+    /// word, or with none but that its radius was reduced to fit ([`only_reduced`]): one that builds
+    /// may have left out a pick it lost and said so, and nothing saved with a warning tells which
+    /// kind it is. `before` is the feature just before it in the design.
     fn given(&self, id: u64, before: u64, body: &str) -> Option<&[String]> {
         let at = self.features.iter().position(|f| f.id == id)?;
         let (last, own) = (self.features.get(at.checked_sub(1)?)?, self.features.get(at)?);
-        if last.id != before || !last.ran() || !own.ran() || own.warning.is_some() {
+        if last.id != before || !last.ran() || !own.ran() || !own.warning.as_ref().is_none_or(only_reduced) {
             return None;
         }
         let state = self.states.get(last.state?)?;

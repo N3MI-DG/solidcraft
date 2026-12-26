@@ -14904,8 +14904,9 @@ fn a_chamfer_whose_band_overlaps_a_chain_chamfer_is_refused_naming_a_size_that_b
         let e = s.execute("solid.chamfer", &slot_wall_chamfer(Some(window), 0.4)).unwrap_err().to_string();
         assert!(!e.contains("1001") && !e.contains("leak"), "{window:?}: {e}");
         assert!(e.contains("larger than the faces beside its edges allow"), "{window:?}: {e}");
+        // Test change: a refusal names a size that builds, not the largest that fits (behaviour decision 181).
         let named: f64 = e
-            .split_once("the largest distance that fits is ")
+            .split_once("it builds at a distance of ")
             .and_then(|(_, rest)| rest.split_once(" mm"))
             .and_then(|(n, _)| n.parse().ok())
             .unwrap_or_else(|| panic!("{window:?}: no distance named: {e}"));

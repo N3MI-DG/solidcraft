@@ -1782,7 +1782,7 @@ fn with_largest_fit(
             kernel::KernelError::TooLarge(kernel::with_fit_note(&why, size, largest).into())
         }
         Ok(kernel::FitSearch { found: Some((largest, _)), .. }) => {
-            kernel::KernelError::TooLarge(format!("{why}; {}", kernel::largest_fit_note(size, largest)).into())
+            kernel::KernelError::TooLarge(format!("{why}; {}", kernel::found_fit_note(size, largest)).into())
         }
         Ok(kernel::FitSearch { found: None, smallest_refused: Some((at, e)), tried, .. }) if e.failed_or_refused() => {
             no_size_builds(&format!("no {size} tried builds ({tried} tried, down to {} mm)", show_mm(at)), e.failed_words().unwrap_or_default())
@@ -1877,9 +1877,9 @@ fn reduced_note(used: &[f64], asked: f64) -> String {
     let shown = values.iter().map(|v| show_mm(*v)).collect::<Vec<_>>().join(", ");
     let n = used.iter().filter(|r| **r < asked).count();
     if n == used.len() && values.len() == 1 {
-        format!("the radius is reduced to {shown} mm, the largest that fits these edges")
+        format!("the radius is reduced to {shown} mm, the largest found that fits these edges")
     } else {
-        format!("the radius is reduced to {shown} mm on {n} of {} edges, the largest that fits them", used.len())
+        format!("the radius is reduced to {shown} mm on {n} of {} edges, the largest found that fits them", used.len())
     }
 }
 
@@ -36394,7 +36394,7 @@ fn chamfer_with_placed(
                 let why = match kernel::chamfer_sides_max_why(b, edges, d, s, flip) {
                     Ok(kernel::FitSearch { found: Some((scale, _)), .. }) => match s {
                         kernel::ChamferSide::Distance(_) => format!("{why}; {}", kernel::scale_fit_note(scale)),
-                        kernel::ChamferSide::Angle(_) => format!("{why}; {}", kernel::largest_fit_note("distance", d * scale)),
+                        kernel::ChamferSide::Angle(_) => format!("{why}; {}", kernel::found_fit_note("distance", d * scale)),
                     },
                     Ok(kernel::FitSearch { found: None, smallest_refused: Some((at, e)), tried, .. }) if e.failed_or_refused() => {
                         let tried = format!("no scale of its sizes tried builds ({tried} tried, down to {} times)", show_mm(at));
@@ -36424,7 +36424,7 @@ fn chamfer_with_placed(
             // does, the failure stands.
             Err(e) if e.failed_or_refused() && EVAL_VALIDATION.get() != kernel::Validation::Off => match kernel::chamfer_max_why(b, edges, d, None) {
                 Ok(kernel::FitSearch { found: Some((largest, _)), .. }) => {
-                    let fits = kernel::largest_fit_note("distance", largest);
+                    let fits = kernel::found_fit_note("distance", largest);
                     let why = e.failed_words().filter(|w| !w.is_empty()).map(|w| format!(" ({w})")).unwrap_or_default();
                     return Err(kernel::KernelError::TooLarge(
                         format!("the chamfer is larger than the faces beside its edges allow{why}; {fits}").into(),

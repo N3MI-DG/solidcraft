@@ -271,7 +271,7 @@ fn run(body: &Body, what: &str, chamfer_scale: bool, asks: &[BlendAsk], opts: &B
         // the largest a short search builds is the one offered.
         let refused = match (side_edge_fit(&e), &refused) {
             (Some(fits), KernelError::TooLarge(why)) if !chamfer_scale => match side_edge_search(brep, asks, opts, fits) {
-                Some(found) => KernelError::TooLarge(format!("{why}; {}", crate::blend::largest_fit_note(size_word(what), found)).into()),
+                Some(found) => KernelError::TooLarge(format!("{why}; {}", crate::blend::found_fit_note(size_word(what), found)).into()),
                 None => refused,
             },
             _ => refused,

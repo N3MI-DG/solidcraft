@@ -102,12 +102,14 @@ fn sorted(what: &str, scale: bool, e: &InsertError) -> Refusal {
     let too_large = |why: String, largest: Option<f64>| Refusal::TooLarge { why, largest };
     match e {
         InsertError::TooLarge { fits, .. } => {
-            let note = if scale {
-                format!("the largest that fits is {} mm on the larger side", crate::blend::trimmed_mm(*fits))
-            } else {
-                crate::blend::largest_fit_note(word, *fits)
+            // scx names 0 where it knows no size that builds: then none is offered.
+            let builds = (*fits > 0.0).then_some(*fits);
+            let note = match builds {
+                Some(size) if scale => format!("; {} on the larger side", crate::blend::built_fit_note("size", size)),
+                Some(size) => format!("; {}", crate::blend::built_fit_note(word, size)),
+                None => String::new(),
             };
-            too_large(format!("the {what} is larger than the faces beside its edges allow; {note}"), Some(*fits))
+            too_large(format!("the {what} is larger than the faces beside its edges allow{note}"), builds)
         }
         InsertError::BandsCross { .. } => too_large(
             format!("the {what} is larger than the faces beside its edges allow: the blends of two edges overlap on a face they share ({shown})"),
@@ -142,7 +144,7 @@ fn sorted(what: &str, scale: bool, e: &InsertError) -> Refusal {
             }
             | PlanError::IntoThePart { fits, .. },
         ) if *fits > 0.0 => {
-            let note = if scale { String::new() } else { format!("; {}", crate::blend::largest_fit_note(word, *fits)) };
+            let note = if scale { String::new() } else { format!("; {}", crate::blend::built_fit_note(word, *fits)) };
             too_large(format!("the {what} is larger than the faces beside its edges allow ({shown}){note}"), fit(*fits))
         }
         // The same refusals where scx names no size that builds (PF3343: a fit is named only
@@ -160,7 +162,7 @@ fn sorted(what: &str, scale: bool, e: &InsertError) -> Refusal {
         InsertError::Geom { cause: GeomError::PassesOverEndFace { fits, .. }, .. } if *fits > 0.0 => too_large(
             format!(
                 "the {what} is larger than the faces beside its edges allow: the round passes over the face it ends on ({shown}); {}",
-                crate::blend::largest_fit_note(word, *fits)
+                crate::blend::built_fit_note(word, *fits)
             ),
             Some(*fits),
         ),

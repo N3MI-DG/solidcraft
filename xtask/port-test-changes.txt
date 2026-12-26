@@ -152,7 +152,10 @@ crates/engine/src/tests/blend_fit.rs::a_chamfer_0_69_0_refused_under_a_post_or_a
 crates/engine/src/tests/blend_fit.rs::a_chamfer_that_would_free_a_pin_or_cut_past_a_slot_is_refused D125+D154+PF7468 both are built: the pin keeps its column (a test of its own), the chamfer stops flat where the picked edge ends
 crates/engine/src/tests/blend_fit.rs::a_huge_round_whose_corner_fails_is_reduced_to_one_that_builds PF2590 the pin could not build the corner and named no size
 crates/engine/src/tests/blend_fit.rs::a_pin_left_floating_by_a_round_saved_by_0_69_0_is_said_and_rebuilds_joined D134+D136+PF7858 the file asks keep_edges, so the rebuilt round ends at the step's foot (4020.097572 mm³) where main rolls past it (4019.306116)
+crates/engine/src/tests/blend_fit.rs::a_reduced_round_saved_by_0_69_0_whose_radius_parameter_changes_says_so D181 a refusal names a size that builds, not the largest that fits
 crates/engine/src/tests/blend_fit.rs::a_round_past_a_full_round_builds_the_pointed_arch_of_both_rounds D39+PF3326 past 3 the two rounds on each 6 mm end were refused as too large, naming 3 mm and the edge
+crates/engine/src/tests/blend_fit.rs::an_equal_chamfer_wider_than_its_wall_is_refused_naming_the_largest_that_fits D181 a refusal names a size that builds, not the largest that fits
+crates/engine/src/tests/blend_fit.rs::assert_shallow_boss_fillet_refusal D181 a refusal names a size that builds, not the largest that fits
 crates/engine/src/tests/blend_fit.rs::blends_crossing_each_other_build_their_ridge_and_crease D39+PF3326+PF3953 at 3 both were refused as too large, naming 2 mm
 crates/engine/src/tests/blend_fit.rs::chamfering_a_plate_and_a_hole_past_where_their_chamfers_meet_takes_the_overlap_once D26 main refused 0.8 mm as too large, naming 0.7781
 crates/engine/src/tests/blend_fit.rs::crease_round_too_large_for_a_narrow_round_reduces_to_fit unknown the pin refused 0.5 (its rail leaves the strip) and reduced it to between 0.38 and 0.41, taking off about...
@@ -164,6 +167,7 @@ crates/engine/src/tests/chord_g2_band_features.rs::a_round_0_69_0_lost_a_piece_o
 crates/engine/src/tests/chord_g2_band_features.rs::chord_and_g2_rounds_beside_a_pin_keep_it D125+PF7468 scx builds these rounds with the pin whole where main refuses them
 crates/engine/src/tests/chord_g2_band_features.rs::rounds_0_69_0_lost_a_pin_and_a_hole_to_say_so_when_opened D125+PF7468 the rebuild has the chord round and the pin, not a refusal
 crates/engine/src/tests/chord_g2_band_features.rs::rounds_that_would_remove_a_piece_of_a_short_pin_are_refused D125+PF7468 the rounds keep the pin, at the derived volume
+crates/engine/src/tests/drafted_off_xy_saved.rs::a_feature_refused_at_a_narrow_bump_names_it D181 a refusal names a size that builds, not the largest that fits
 crates/engine/src/tests/fillet_cone_run_out_saved.rs::a_round_run_out_onto_cone_frusta_saved_by_0_67_1_opens_rebuilt_on_the_cones D97 the round's ends capped by the cones and not by spline faces on them: the same solid, opened as rebuilt
 crates/engine/src/tests/fillet_inside_out_saved.rs::a_fillet_0_69_0_turned_inside_out_is_refused_when_its_design_is_opened unknown scx's reason is the true one (ruling 2026-12-23): the body is turned inside out
 crates/engine/src/tests/nudge_slivers.rs::rounds_that_overlap_are_still_refused D39 the rounds were the slab's two long top edges at 2, over half its 3.5 mm thickness, which rule B now...
@@ -176,6 +180,7 @@ crates/engine/src/tests/robustness.rs::rounds_wider_than_half_the_wall_meet_in_a
 crates/engine/src/tests/transform_face_through_saved.rs::a_block_0_69_0_lost_to_its_hollow_is_back_when_the_step_runs_again unknown main looks for solidcore's words of the refusal; scx refuses the same step in its own, and the test now names the step
 crates/engine/src/thread_tests.rs::a_modelled_thread_keeps_each_flank_as_one_face D58 the saved pick is a point of the exact flank (the face's spot projected onto it, as a named face's point...
 crates/engine/src/thread_tests.rs::a_tapped_hole_saved_with_half_turn_flanks_keeps_them_through_an_edit D25 main proved the old faces kept, split at every half turn (more than twice the continuous count)
+crates/engine/src/thread_tests.rs::a_threaded_rims_chamfer_below_a_counterbore_does_not_notch_its_wall D181 a refusal names a size that builds, not the largest that fits
 crates/engine/src/thread_tests.rs::offset_face_moves_a_named_m10_flank_and_reopens unknown the flank is the first exact screw face by its name here, not solidcore's F2:face:9 (scx's thread lists...
 crates/engine/src/thread_tests.rs::offset_face_moves_a_thread_flank_beside_root_pieces_a_few_roundings_apart unknown main checked the picked face is a sweep in the body's record
 crates/engine/src/thumbnail.rs::a_picture_meshes_its_bodies_at_once_and_draws_what_one_by_one_would D20 main's warmed each body's reference mesh (mesh_in_place) on threads and checked it was kept
@@ -250,6 +255,7 @@ crates/kernel/src/blend.rs::a_concave_chamfer_runs_on_past_where_its_face_turns_
 crates/kernel/src/blend.rs::a_concave_chamfer_that_fits_its_face_is_the_plain_chamfer D99+PF2094+PF5783 7 fitted only under solidcore's wedge offsets
 crates/kernel/src/blend.rs::a_concave_round_is_whole_where_it_stands_over_the_boss unknown one face from the edge alone, not two
 crates/kernel/src/blend.rs::a_concave_round_just_past_its_face_builds unknown one face from the edge alone, not two
+crates/kernel/src/blend.rs::a_corner_chamfer_beside_a_separate_circular_tube_builds D181 a refusal names a size that builds, not the largest that fits
 crates/kernel/src/blend.rs::a_distance_and_angle_chamfer_by_a_wall_runs_on_past_the_tops_end unknown this asserted scx refuses the chamfer plain (the concave chain's overflow, row BL16, not built)
 crates/kernel/src/blend.rs::a_distance_and_angle_chamfer_runs_on_past_where_its_face_turns_into_a_round unknown one face from the edge alone, not two
 crates/kernel/src/blend.rs::a_round_cutting_through_a_thin_wall_into_the_hollow_is_refused_naming_the_largest_that_fits PF5315 the refusal is the TooLarge kind, read from the typed error
@@ -287,6 +293,7 @@ crates/kernel/src/issue_1080_tests.rs::chamfers_crossing_each_other_build_a_ridg
 crates/kernel/src/issue_1080_tests.rs::open_pocket_chamfer D99+PF5783 the foot on the ball was the chord d, not d along its meridian
 crates/kernel/src/issue_32240_tests.rs::a_rim_cut_by_a_ball_blends_past_the_points_the_balls_rim_is_split_at D99+PF5783 a chamfer's foot on a ball was the chord d, not d round the ball
 crates/kernel/src/issue_32240_tests.rs::blended D99+PF5783 a chamfer's foot on a ball was the chord d, not d round the ball
+crates/kernel/src/issue_851_tests.rs::a_ball_as_wide_as_the_round_it_rolls_on_is_refused_saying_why D181 a refusal names a size that builds, not the largest that fits
 crates/kernel/src/loft_rails_tests.rs::sections_alike_within_a_millionth_share_their_knots_and_build PF4876 the outcome, not the count of knot lines (an internal of how the joint is held)
 crates/kernel/src/loft_rails_tests.rs::sections_of_an_arc_and_a_line_take_rails D6+PF8785 the rail is held to the tolerance ordered, 1e-4 of the sections' diagonal (0.006 mm); main asked 0.001
 crates/kernel/src/matchsurf_tests.rs::a_match_keeps_the_faces_holes_where_they_were unknown scx takes a cut chain's curves in any direction, so head to tail is checked as the loop runs them
@@ -330,6 +337,7 @@ crates/kernel/src/tests.rs::a_ball_less_a_strip_nearer_its_walls_than_the_resolu
 crates/kernel/src/tests.rs::a_block_shelled_closed_keeps_a_cavity_of_two_hundredths D32 a wall of half the height leaves a cavity thinner than the resolution: scx 1115 builds the block (60000 mm³, one shell)
 crates/kernel/src/tests.rs::a_corner_round_wider_than_its_faces_overflows_and_takes_the_corners_other_edges D18 the R5 picks are carried, not dropped, so each R5 round is cut too where it lies inside what R21 leaves
 crates/kernel/src/tests.rs::a_cut_by_a_screwed_disc_touching_a_groove_is_refused_not_returned_unchanged PF1543 scx answers this cut as unsupported, by name, and the pin cannot build it either (scx reply 1207b, PF1543)
+crates/kernel/src/tests.rs::a_mitred_elbows_halves_are_blended_and_deleted_as_one_face_each D178+PF1992 a chamfer keeps its distance all along the mitre, so a half has three faces and more volume; both halves and Delete Face wait for PF9400 and PF9401
 crates/kernel/src/tests.rs::a_regular_tetrahedron_filleted_on_every_edge_is_the_inner_one_grown PF5714 the edge and vertex tolerances were held under 1e-6, "tight" under the pin's body tolerance of 1e-7
 crates/kernel/src/tests.rs::a_regular_tetrahedron_grown_keeps_tight_edges_at_its_corner_balls PF5714 the edge and vertex tolerances were held under 1e-6, "tight" under the pin's body tolerance of 1e-7
 crates/kernel/src/tests.rs::a_shell_whose_walls_meet_leaves_the_body_solid_and_says_so D98 the words and the `faces` argument gave the top's index, not its number from 1

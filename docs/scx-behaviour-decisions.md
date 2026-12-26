@@ -1308,6 +1308,7 @@ Each entry says:
 - **Waits:** behind a feature that fails and may have changed the body, as every numbered name does. It is saved waiting. Our save replaces the release's model, so the evidence is gone by then: once the design is repaired the pick goes to the piece under its point if the wall is in pieces, else it asks. It is never widened later.
 - **Cost:** a release file that was saved without its model (it was too large, or left out), or whose round had any warning, asks for such an edge again, though it may be a seam's.
 - **Published rounds:** none has the version that marked such names, so no published build saved a design with the marks.
+- **A round reduced to fit (2026-12-25):** one warning no longer stands in the way: the sentence "the radius is reduced to … mm, the largest that fits these edges" (or "… on 2 of 4 edges, the largest that fits them"), when it is the whole warning. The releases joined everything a round had to say into one text, so a lost pick would stand beside it. Any other warning, or that sentence with anything added, still asks. A foot round that 0.69.0 reduced from 1.5 to 0.999 mm asked for its edge again on every open, though the edge is there. A file that an earlier scx build saved again no longer holds the release's model and keeps asking. Test: engine `a_reduced_round_saved_by_0_69_0_whose_radius_parameter_changes_says_so`.
 - **Decided:** the port coordinator, 2026-12-24, on the rule that an old design must not ask for an edge that is plainly still there; narrowed the same day after review to what the release's own model shows, and the exception for a varying radius added with the reviewer.
 - **Tests:** doc `a_blend_on_a_piece_solidcore_cut_at_a_seam_is_on_the_whole_edge`, `a_piece_that_may_not_be_a_seams_is_asked_for_again`, `a_law_along_a_piece_is_asked_for_again`, `a_law_along_every_piece_of_an_edge_is_on_the_whole_edge`, `a_law_that_may_run_otherwise_along_the_whole_edge_is_asked_for_again`, `a_piece_behind_a_failing_cut_waits_for_it`, `a_piece_of_a_cut_changed_since_is_asked_for_again`, `a_piece_that_waited_is_not_widened_later`, `a_piece_is_widened_only_where_the_release_made_the_round_without_a_word`; io `a_seams_piece_is_told_by_the_model_its_release_saved`; engine `a_g2_round_at_two_close_bosses_saved_by_0_69_0_reopens_as_saved_and_takes_another_size`, `a_slanted_flat_round_saved_by_0_67_1_reopens_matching_its_twin`.
 - **Status:** in the port.
@@ -1503,6 +1504,17 @@ Each entry says:
 - **No option** brings the plies or alternative shapes in as bodies.
 - **Tests:** kernel `a_saved_import_takes_the_placed_bodies_in_their_old_places`, `plies_are_no_bodies_of_a_new_import_and_stay_those_of_a_saved_one`, `an_alternative_shape_is_no_body_of_a_new_import_and_stays_one_of_a_saved_one`, `an_alternative_mesh_is_no_body_of_a_new_import`; engine `a_saved_import_keeps_its_plies_and_alternative_shapes_and_a_new_one_has_none`; doc `main_shapes_only_is_saved_only_on_imports_that_have_it`.
 
+### 178. A chamfer beside an edge whose faces turn tangent takes the distance asked (scx PF1992, D59, D70, D75)
+- **Before:** on the mitre of two equal tubes the kernel took the chamfer's offsets at the middle of the edge and kept them, so its feet stood only `d |cos t|` down the tubes at the angle `t` round them, and the chamfer narrowed to nothing at both tangent points. Two tubes of radius 40 mitred square: 26.6667 d² for each half of the mitre, small sizes; 166.667 mm³ at 2.5. Round 42 did the same.
+- **Now:** each foot stands `d` along its tube from the edge, in the plane square to the edge, all along it (decision 99): 53.3333 d² for each half, small sizes; at 2.5 the inner half gains 330.838 mm³ and the outer half loses 335.658.
+- **At the tangent points:** on the inner half the distance no longer fits near them. There each foot stays on its tube's straight line and the chord lies in the plane both tubes touch, so the chamfer ends in a flat triangle that runs to nothing at the tangent point. On the outer half the full distance fits to the end, and the chamfer ends square to the edge on the thin segment between the tube's section and its chord. A half therefore has three faces: the chamfer and two small flat ends. A round keeps one face for each half.
+- **Delete Face:** the three faces of a half are picked together.
+- **Saved designs:** open with the saved shape and say that the body came out differently (decision 97).
+- **Not yet:** one chamfer on both halves is refused (PF9400), and so is Delete Face on an inner half's three faces (PF9401). Round 42 did both. Where the tubes' own seams run through the tangent points, one chamfer on both halves builds, and Delete Face is refused on either half.
+- **Decided:** scx (Brett's D75, "narrow to fit"), relayed by the coordinator, 2026-12-25.
+- **Test:** kernel `a_mitred_elbows_halves_are_blended_and_deleted_as_one_face_each`, whose volumes are the sections' integral, worked out in the test.
+- **Status:** in the port.
+
 ### 179. A round or chamfer wider than the step it is on ends at the step's foot (scx PF7858, Brett's D134 to D136)
 - **The case:** a step 0.2 high on a block, and a round of 1 on its top edge, with "keep edges" (`overflow: keep_edges`, a new fillet's default). The step's side ends at its foot before the round does.
 - **Before:** every build on scx up to round 42 rolled past the foot whatever the setting, and said nothing. Main's solidcore does so for the design below too.
@@ -1512,6 +1524,30 @@ Each entry says:
 - **Truth:** with D(u) = u − (u√(1 − u²) + asin u)/2, the round on a 10 mm edge takes 10·D(0.6) = 0.382495 mm³ keeping the foot, and 10·(D(0.6) + 0.08) = 1.182495 past it. The chamfer of 1 keeping the foot takes 1 · 0.2 / 2 · 10 = 1.
 - **Decided:** Brett (D134 to D136); scx's coordinator confirmed 2026-12-25 that it covers saved designs with `keep_edges`.
 - **Tests:** engine `a_wide_round_or_chamfer_on_a_low_step_does_as_its_overflow_says`, `a_foot_that_cannot_be_kept_is_said_unless_the_user_chose_to_go_past`, `a_pin_left_floating_by_a_round_saved_by_0_69_0_is_said_and_rebuilds_joined`.
+
+### 180. A body kept as saved stays the only one when its feature builds again (APP-102)
+- **Before:** where a build could not make a feature, opening a design kept that feature's body as the base feature `<body> Saved Model`, with no Remove feature, since nothing was built to take away. Opened and saved so, and then opened by a build that makes the feature again, the design showed the rebuilt body and the kept one in one place, and could keep the body a second time (`<body> (2)`). SolidCraft main does this too (read, not run).
+- **Now:** the kept body stays the only one, with its name and everything placed on it. The rebuilt body is taken away by the same `Remove <body>` feature the keep adds elsewhere, just before the base feature, as part of the open's one undo step. No second base is made.
+- **Said:** that the body came out differently, how, and that the feature builds again. Nothing when the rebuilt body is proved the same as the kept one.
+- **Undo and Use Rebuilt Body:** both show the rebuilt body alone, with what was built on the kept one since moved to it.
+- **How the pair is known:** by the design, never by place or volume: a base feature the keep added without a Remove feature, a feature before it that makes a body of the name it was saved under, and the design's saved model, in which that body was not built. Two bodies the saved model shows beside each other were meant so and both stay. Where the saved model does not tell, both stay and the open says so.
+- **New files:** need nothing more: the saved model already records which features failed.
+- **Linked components:** a body kept only because its linked file could not be read is not a change of version. When this version reads the file's text again, the file's own body takes its place on opening, with no Remove feature, as Update Links does it.
+- **Decided:** the coordinator, 2026-12-25.
+- **Tests:** engine `a_step_that_builds_again_does_not_double_the_body_kept_for_it` (two files of round 42), `a_kept_body_that_builds_again_stays_the_only_one`, `a_kept_body_that_builds_again_beside_the_window_stays_the_only_one`, `a_kept_body_saved_beside_the_rebuilt_one_leaves_both`, `a_linked_part_that_reads_again_is_the_files_own_on_opening`.
+- **Status:** in the port.
+
+### 181. A refusal names a size that builds, not the largest that fits (scx PF9047, APP-98, APP-101)
+- **The case:** a round or chamfer is refused as too large, and the message names a smaller size.
+- **Before:** "the largest radius that fits is 3 mm". scx only knows that the size it names builds. A larger one may build too, so the promise could be wrong.
+- **Now:** "it builds at a radius of 3 mm". Where SolidCraft itself searched the sizes by building them: "it builds at a radius of 3 mm, the largest size found". A round reduced to fit says "the largest found that fits these edges". For a chamfer with two distances: "it builds at 0.6 times the distances given, the largest size found".
+- **No size known:** where scx names none (it gives 0), the message names none. It used to say "the largest distance that fits is 0 mm".
+- **Use This Size** works with the new words and with those older designs were saved with. Where a refusal says that a blend would break through into a hollow, SolidCraft's own search may now replace the size scx named by the larger one it found.
+- **Welds:** a weld drawn smaller than asked names both sizes: "The weld doesn't build at throat a = 3 mm here: it is drawn at a = 2.25 mm, the next smaller size tried." Where the joint itself limits a leg, the message says how much room there is, and a bead's "largest leg that fits" stays: that is measured on the face, not searched.
+- **Shapes:** none changes.
+- **Decided:** scx's coordinator and ours, 2026-12-25.
+- **Tests:** kernel `blend::tests` (the notes, old and new, read back), `a_corner_chamfer_beside_a_separate_circular_tube_builds`; weld `a_weld_drawn_smaller_names_both_sizes`; the tests listed under D181 in xtask/port-test-changes.txt.
+- **Status:** in the port.
 
 ### 182. A round ends on the tangent plane of a curved face that stops at the wall (scx PF6136, Brett's D120, APP-103)
 - **The case:** a round whose end stands on a curved face, and that face stops at the wall. An example is the upright edge of a block over the log it stands on, where block and log end flush.
