@@ -316,6 +316,7 @@ pub(crate) fn round_end() -> scx_blend::SurfaceExtension {
     match round_end_held() {
         RoundEnd::Tangent => scx_blend::SurfaceExtension::Tangent,
         RoundEnd::Follow => scx_blend::SurfaceExtension::Follow,
+        RoundEnd::FollowUnlessLevel => scx_blend::SurfaceExtension::FollowUnlessLevel,
     }
 }
 

@@ -327,7 +327,7 @@ mod tests {
         let tangent = crate::round_end_scope(RoundEnd::Tangent);
         assert!(map_on_threads(&items, 4, slow).iter().all(|r| *r == Some(RoundEnd::Tangent)));
         drop(tangent);
-        assert!(map_on_threads(&items, 4, slow).iter().all(|r| *r == Some(RoundEnd::Follow)));
+        assert!(map_on_threads(&items, 4, slow).iter().all(|r| *r == Some(RoundEnd::UNSAID)));
     }
 
     /// Keeping closed cavities closed ([`crate::with_voids_kept`]) reaches the worker threads, and

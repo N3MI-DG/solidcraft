@@ -118,16 +118,19 @@ pub enum ChamfersMeet {
 pub enum RoundEnd {
     /// On the face's tangent plane at the wall, straight on from it.
     Tangent,
-    /// On the face carried on under the round, as every round was built before the choice; refused
-    /// where the face ends or turns upright before the round is covered.
-    #[default]
+    /// On the face carried on under the round; refused where the face ends or turns upright before
+    /// the round is covered.
     Follow,
+    /// As [`RoundEnd::Follow`], but flat where the face is level at the wall: the end every round had
+    /// before the choice (scx PF9502). Nobody chooses it; it is [`RoundEnd::UNSAID`].
+    #[default]
+    FollowUnlessLevel,
 }
 
 impl RoundEnd {
     /// How a round ends where nobody chose: one of a design saved before the choice, or one a feature
     /// other than a Fillet makes. As every round was built before the choice.
-    pub const UNSAID: RoundEnd = RoundEnd::Follow;
+    pub const UNSAID: RoundEnd = RoundEnd::FollowUnlessLevel;
 }
 
 /// The second side of an unequal chamfer: a distance along the other face, or the angle the
