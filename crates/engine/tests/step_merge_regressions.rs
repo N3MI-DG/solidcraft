@@ -191,6 +191,7 @@ fn a_saved_import_keeps_its_plies_and_alternative_shapes_and_a_new_one_has_none(
             let id = doc.add_feature(kind, None).unwrap();
             let f = doc.feature_mut(id).unwrap();
             f.main_shapes_only = false;
+            f.construction_left_out = false;
             f.body_names = match body_index {
                 Some(i) => vec![saved[i].0.to_string()],
                 None => saved.iter().map(|(n, _)| n.to_string()).collect(),
@@ -201,7 +202,7 @@ fn a_saved_import_keeps_its_plies_and_alternative_shapes_and_a_new_one_has_none(
                 s.execute("solid.chamfer", &json!({"edges": [[11.5, 0, 3]], "distance": 1, "body": cut})).unwrap();
             }
             let json = s.doc.to_json();
-            assert!(!json.contains("main_shapes_only"));
+            assert!(!json.contains("main_shapes_only") && !json.contains("construction_left_out"));
             solidcraft_kernel::forget_recent_step_imports();
             let mut s = Session::new(Document::from_json(&json).unwrap());
             s.refresh();
@@ -230,6 +231,61 @@ fn a_saved_import_keeps_its_plies_and_alternative_shapes_and_a_new_one_has_none(
         again.refresh();
         assert!(are(&volumes(&again), &new), "{file}, opened again: {:?}", volumes(&again));
     }
+}
+
+/// Behaviour decision 186 (scx PF8881): in `construction_cubes.step` a block (a cube of 2 mm), a datum solid (3 mm)
+/// that is construction geometry of it, before it in the file, and a rib (4 mm). A design saved by round 42 or 43
+/// says `main_shapes_only` and nothing of construction geometry: the datum is a body in its old place, so the
+/// chamfer on it (1 mm on a 3 mm edge: 1.5 mm³), skipped bodies and a `body_index` stay on the bodies they
+/// had. A new import has the block and the rib and says what it left out, opened again too.
+#[test]
+fn a_saved_import_keeps_its_construction_bodies_and_a_new_one_has_none() {
+    use solidcraft_engine::doc::{Document, FeatureKind};
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/construction_cubes.step");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let saved: &[(&str, f64)] = &[("Datum", 27.0), ("Block", 8.0), ("Rib", 64.0)];
+    let design = |skip: Vec<u64>, body_index: Option<usize>, chamfer: bool| {
+        let mut doc = Document::new("Saved");
+        let kind = FeatureKind::Import { file: "a.step".into(), step: text.as_str().into(), components: Vec::new(), skip, records: None, body_index };
+        let id = doc.add_feature(kind, None).unwrap();
+        let f = doc.feature_mut(id).unwrap();
+        f.construction_left_out = false;
+        f.body_names = match body_index {
+            Some(i) => vec![saved[i].0.to_string()],
+            None => saved.iter().map(|(n, _)| n.to_string()).collect(),
+        };
+        let mut s = Session::new(doc);
+        s.refresh();
+        if chamfer {
+            s.execute("solid.chamfer", &json!({"edges": [[11.5, 0, 3]], "distance": 1, "body": "Datum"})).unwrap();
+        }
+        let json = s.doc.to_json();
+        assert!(json.contains("main_shapes_only") && !json.contains("construction_left_out"));
+        solidcraft_kernel::forget_recent_step_imports();
+        let mut s = Session::new(Document::from_json(&json).unwrap());
+        s.refresh();
+        for r in &s.model.results {
+            assert!(r.error.is_none(), "{:?}", r.error);
+        }
+        volumes(&s)
+    };
+    let whole = design(Vec::new(), None, true);
+    assert!(are(&whole, &[("Datum", 25.5), ("Block", 8.0), ("Rib", 64.0)]), "{whole:?}");
+    let skipped = design(vec![0, 1], None, false);
+    assert!(are(&skipped, &saved[2..]), "two skipped: {skipped:?}");
+    for (i, one) in saved.iter().enumerate() {
+        let got = design(Vec::new(), Some(i), false);
+        assert!(are(&got, &[*one]), "body {i}: {got:?}");
+    }
+    let mut s = crate::session();
+    let reply = s.execute("file.insert_step", &json!({"path": path})).unwrap();
+    let new = [("Block", 8.0), ("Rib", 64.0)];
+    assert!(are(&volumes(&s), &new), "{:?}", volumes(&s));
+    assert!(reply.to_string().contains("construction geometry"), "{reply}");
+    solidcraft_kernel::forget_recent_step_imports();
+    let mut again = Session::new(Document::from_json(&s.doc.to_json()).unwrap());
+    again.refresh();
+    assert!(are(&volumes(&again), &new), "opened again: {:?}", volumes(&again));
 }
 
 /// `loose-step-part-0.69.0.sc`, saved by SolidCraft 0.69.0 (`file.insert_step`), and

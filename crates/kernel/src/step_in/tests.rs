@@ -11855,7 +11855,7 @@ fn areas(imp: &StepImport) -> Vec<i64> {
     imp.bodies.iter().map(|b| measure(&b.body).unwrap().area).map(|a| if rel(a, a.round()) < 1e-9 { a.round() as i64 } else { -1 }).collect()
 }
 
-const SAVED_BEFORE: StepReadAs = StepReadAs { main_shapes_only: false, ..StepReadAs::NEW };
+const SAVED_BEFORE: StepReadAs = StepReadAs { main_shapes_only: false, construction_left_out: false, ..StepReadAs::NEW };
 
 /// Decision 177 (APP-91, scx PF8669): a new import has the plate and the rib and says the plies stay
 /// out. One of a design saved before reads the file as it did: the bodies of the products that are
@@ -11897,6 +11897,53 @@ fn an_alternative_shape_is_no_body_of_a_new_import_and_stays_one_of_a_saved_one(
         for (index, area) in then.into_iter().enumerate() {
             let one = step_import_selection_shared_mode(&text, Some(index), SAVED_BEFORE).unwrap();
             assert_eq!(areas(&one), [area], "{first}: saved body {index}");
+        }
+    }
+}
+
+/// A block (area 1) with a datum sheet (area 4) whose representation comes after the block's own and is
+/// tied to it as `tie`, a rib (area 9) after it, and the block's alternative shape (area 16).
+fn construction_file(tie: &str) -> String {
+    let mut t = String::new();
+    for (model, side) in [(1000, 1.0), (1100, 2.0), (1200, 3.0), (1300, 4.0)] {
+        t += &square_model(model, side, 0.0);
+    }
+    t += &product(5000, "Block");
+    t += &product(5200, "Rib");
+    t += &square_shape(6000, 1000, 5000);
+    t += "#6100=CONSTRUCTIVE_GEOMETRY_REPRESENTATION('supplemental geometry',(#1100),#20);\n";
+    t += &format!("#6102={tie}('','',#6000,#6100);\n");
+    t += &square_shape(6200, 1200, 5200);
+    t += &square_shape(6300, 1300, 5000);
+    t += "#6400=NAME_ATTRIBUTE('alternative shape representation',#6301);\n";
+    squares_file(&t)
+}
+
+/// Decision 186 (scx PF8881): a new import has the block and the rib, and says that the datum sheet
+/// stays out. A design saved by round 42 or 43 (`main_shapes_only`, but construction geometry still
+/// bodies) has the sheet where it was: with the block, before the rib, where a plain relationship
+/// ties the two; else at the end, as nothing placed it. One saved before both has the alternative
+/// too. A saved `body_index` finds the body it found.
+#[test]
+fn construction_geometry_is_no_body_of_a_new_import_and_stays_one_of_a_saved_one() {
+    let between = StepReadAs { construction_left_out: false, ..StepReadAs::NEW };
+    for (tie, then, before) in [
+        ("SHAPE_REPRESENTATION_RELATIONSHIP", vec![1, 4, 9], vec![1, 4, 16, 9]),
+        ("CONSTRUCTIVE_GEOMETRY_REPRESENTATION_RELATIONSHIP", vec![1, 9, 4], vec![1, 16, 9, 4]),
+    ] {
+        let text = construction_file(tie);
+        let new = step_import(&text).unwrap();
+        assert_eq!(areas(&new), [1, 9], "{tie}: {:?}", new.warnings);
+        let said: Vec<_> = new.warnings.iter().filter(|w| w.contains("construction geometry")).collect();
+        assert!(matches!(said[..], [w] if w.contains("(1 body left out)")), "{tie}: {:?}", new.warnings);
+        for (read_as, want) in [(between, then), (SAVED_BEFORE, before)] {
+            let saved = step_import_selection_shared_mode(&text, None, read_as).unwrap();
+            assert_eq!(areas(&saved), want, "{tie}, {read_as:?}: {:?}", saved.warnings);
+            assert!(!saved.warnings.iter().any(|w| w.contains("construction")), "{tie}: {:?}", saved.warnings);
+            for (index, area) in want.iter().enumerate() {
+                let one = step_import_selection_shared_mode(&text, Some(index), read_as).unwrap();
+                assert_eq!(areas(&one), [*area], "{tie}, {read_as:?}: saved body {index}");
+            }
         }
     }
 }

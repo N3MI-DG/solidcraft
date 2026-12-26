@@ -16,11 +16,15 @@ pub struct StepReadAs {
     /// parts are no bodies (`false`: they are, each in its place among the others, for designs
     /// saved before behaviour decision 177).
     pub main_shapes_only: bool,
+    /// The solids and surfaces of construction geometry (datum surfaces, sketches) are no bodies
+    /// (`false`: they are, each in its place among the others, for designs saved before behaviour
+    /// decision 186). Independent of `main_shapes_only`: some designs were saved between the two.
+    pub construction_left_out: bool,
 }
 
 impl StepReadAs {
     /// As a new import reads.
-    pub const NEW: StepReadAs = StepReadAs { closed_surface_models: true, main_shapes_only: true };
+    pub const NEW: StepReadAs = StepReadAs { closed_surface_models: true, main_shapes_only: true, construction_left_out: true };
 }
 
 impl Default for StepReadAs {
@@ -29,12 +33,40 @@ impl Default for StepReadAs {
     }
 }
 
+/// The bodies the version `read_as` is of had in `products`' list of them: its bodies, and those of
+/// construction geometry in their places among these where they were bodies then. The two lists
+/// go by instance, and in an instance by scx's numbers of the old places (PF8881).
+pub(super) fn listed_as(read_as: StepReadAs, products: &scx_step::ProductTree) -> Vec<&scx_step::PlacedBody> {
+    if read_as.construction_left_out {
+        return products.placed.iter().collect();
+    }
+    let mut sketched = products.placed_construction.iter().peekable();
+    let mut listed = Vec::with_capacity(products.placed.len() + products.placed_construction.len());
+    for p in &products.placed {
+        while let Some(s) = sketched.next_if(|s| (s.instance, s.number) < (p.instance, p.number)) {
+            listed.push(s);
+        }
+        listed.push(p);
+    }
+    listed.extend(sketched);
+    // A part that only construction geometry copies had no place of its own then: its bodies have
+    // numbers past the list's end. In a file with layers or alternative shapes those numbers are
+    // also what a body has that the older list, of all shapes together, did not count.
+    if let scx_step::OldPlaces::Counted(places) = products.old_places
+        && products.alternatives.is_empty()
+        && products.placed_layers.is_empty()
+    {
+        listed.retain(|p| p.number < places);
+    }
+    listed
+}
+
 /// The bodies `products` places, in the order the version `read_as` is of placed them. An import of a
 /// saved design counts its bodies along the list as it was, by scx's own numbers of its places
 /// (PF9229): that list ended after 10,000 bodies, one that two representations of a shape list
 /// counted twice. A body past its end is not in it, and comes after all others, as it did.
 pub(super) fn placed_as(read_as: StepReadAs, products: &scx_step::ProductTree) -> Vec<&scx_step::PlacedBody> {
-    let mut placed: Vec<_> = products.placed.iter().collect();
+    let mut placed = listed_as(read_as, products);
     if !read_as.main_shapes_only {
         let places = match products.old_places {
             scx_step::OldPlaces::Counted(places) => places,
@@ -117,5 +149,34 @@ mod tests {
         assert_eq!(order(saved, &counted), [2, 4, 1]);
         assert_eq!(order(StepReadAs::NEW, &counted), [1, 2, 3, 4]);
         assert_eq!(order(saved, &tree(scx_step::OldPlaces::Unknown)), [2, 4, 1, 3]);
+    }
+
+    /// Bodies 1, 3 and 6 of the parts and 2, 5 and 7 of construction geometry, in two instances, with
+    /// the old places 0, 2, 4 and 1, 3, 5 of a list of 6; body 8, of a part that only construction
+    /// geometry copies, had none. A design saved before takes the six in their old places, whether or
+    /// not it was saved when plies still were bodies; a new import takes the parts' alone.
+    #[test]
+    fn a_saved_import_takes_construction_bodies_in_their_old_places() {
+        let body = |body: u64, instance: usize, number: usize| scx_step::PlacedBody {
+            body,
+            kind: scx_p21::product::BodyKind::ManifoldSolidBrep,
+            representation: 10,
+            instance,
+            shape: 0,
+            mapped_by: Vec::new(),
+            world: scx_step::World::Unplaced(scx_step::Unplaced::NoTransformation { link: 1 }),
+            number,
+        };
+        let tree = scx_step::ProductTree {
+            placed: vec![body(1, 0, 0), body(3, 0, 2), body(6, 1, 4), body(8, 2, 6)],
+            placed_construction: vec![body(2, 0, 1), body(5, 1, 3), body(7, 1, 5)],
+            old_places: scx_step::OldPlaces::Counted(6),
+            ..Default::default()
+        };
+        let order = |read_as| placed_as(read_as, &tree).iter().map(|p| p.body).collect::<Vec<_>>();
+        let saved = StepReadAs { construction_left_out: false, ..StepReadAs::NEW };
+        assert_eq!(order(saved), [1, 2, 3, 5, 6, 7]);
+        assert_eq!(order(StepReadAs { main_shapes_only: false, ..saved }), [1, 2, 3, 5, 6, 7]);
+        assert_eq!(order(StepReadAs::NEW), [1, 3, 6, 8]);
     }
 }

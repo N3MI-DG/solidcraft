@@ -231,7 +231,9 @@ pub(super) fn prefetch_imports(
             None => {
                 let d = import_digests.get(f.id, step).unwrap_or(0);
                 let read_as = f.step_read_as();
-                let tag = 2 * u8::from(read_as.closed_surface_models) + 4 * u8::from(read_as.main_shapes_only);
+                let tag = 2 * u8::from(read_as.closed_surface_models)
+                    + 4 * u8::from(read_as.main_shapes_only)
+                    + 8 * u8::from(read_as.construction_left_out);
                 ((tag, d, step.len()), ImportPayload::Step { step: step.clone(), digest: d, read_as })
             }
         };

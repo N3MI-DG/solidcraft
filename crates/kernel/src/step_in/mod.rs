@@ -620,8 +620,19 @@ fn step_error_message(e: &scx_step::StepError) -> String {
     }
 }
 
-fn import_bodies(ex: &Exchange, opts: &scx_step::ReadOptions, workers: usize) -> std::result::Result<Built, scx_step::StepError> {
+fn import_bodies(
+    ex: &Exchange,
+    opts: &scx_step::ReadOptions,
+    read_as: StepReadAs,
+    workers: usize,
+) -> std::result::Result<Built, scx_step::StepError> {
     let mut read = scx_step::read(ex, opts)?;
+    if !read_as.construction_left_out {
+        // Bodies like the others then, in the one order of the file.
+        let construction = std::mem::take(&mut read.construction);
+        read.bodies.extend(construction);
+        read.bodies.sort_by_key(|b| b.number);
+    }
     let counter = crate::watch::Counter::new("converting", read.bodies.len());
     let made = crate::par::map_on_threads(&read.bodies, workers.max(1), |body| {
         // Once the work is stopped no further body is started (scx's own import does the same),
@@ -799,7 +810,7 @@ impl Reading {
             opts = opts.reading_closed_models(scx_step::ClosedModels::Surfaces);
         }
         let ex = self.ex.clone();
-        let imp = import_bodies(&ex, &opts, workers);
+        let imp = import_bodies(&ex, &opts, self.read_as, workers);
         // Stopped: the bodies stopped part way or never started are the import cancelled.
         if crate::watch::cancelled() || crate::stop::current().is_some_and(|s| s.is_stopped()) {
             return Err(crate::watch::cancelled_error("STEP import"));
@@ -926,13 +937,14 @@ impl Reading {
         // of its own: each of its bodies is also reached in another part through more mapped
         // items, the ones it is reached through here among them (the copies place what it
         // holds).
+        let listed = read_as::listed_as(self.read_as, products);
+        let bodies_of = |i: usize| listed.iter().filter(move |p| p.instance == i);
         let template = |i: usize| {
             products.instances.get(i).is_some_and(|inst| inst.parent.is_none())
                 && !products.instances.iter().any(|c| c.parent == Some(i))
-                && products.bodies_of(i).next().is_some()
-                && products.bodies_of(i).all(|p| {
-                    products
-                        .placed
+                && bodies_of(i).next().is_some()
+                && bodies_of(i).all(|p| {
+                    listed
                         .iter()
                         .any(|q| q.instance != i && q.body == p.body && q.mapped_by.len() > p.mapped_by.len() && q.mapped_by.ends_with(&p.mapped_by))
                 })
@@ -1321,6 +1333,17 @@ impl Reading {
                         count_of(layers.len())
                     );
                     self.note(IssueKind::File, None, 0, said);
+                }
+                // Solids and surfaces of datums and sketches, in the user's words. In a saved import
+                // they are bodies still.
+                scx_step::ImportWarning::ConstructionBodies { bodies } => {
+                    if self.read_as.construction_left_out {
+                        let said = format!(
+                            "the file has construction geometry (such as datum surfaces and sketches): its solids and surfaces are no parts and are not imported as bodies ({} left out)",
+                            count_of(*bodies)
+                        );
+                        self.note(IssueKind::File, None, 0, said);
+                    }
                 }
                 // Said below, with the meshes, which it does not count.
                 scx_step::ImportWarning::AlternativeBodies { .. } => {}

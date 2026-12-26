@@ -1506,6 +1506,7 @@ fn same_feature(a: &Feature, b: &Feature) -> bool {
         plate_face_history,
         closed_surface_models,
         main_shapes_only,
+        construction_left_out,
         pattern_names_in_order,
         pattern_names_by_place,
         made_component,
@@ -1542,6 +1543,7 @@ fn same_feature(a: &Feature, b: &Feature) -> bool {
         && *plate_face_history == b.plate_face_history
         && *closed_surface_models == b.closed_surface_models
         && *main_shapes_only == b.main_shapes_only
+        && *construction_left_out == b.construction_left_out
         && *pattern_names_in_order == b.pattern_names_in_order
         && *pattern_names_by_place == b.pattern_names_by_place
         && *made_component == b.made_component

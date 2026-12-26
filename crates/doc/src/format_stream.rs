@@ -3978,6 +3978,7 @@ pub(crate) fn deserialize_features<'de, D: Deserializer<'de>>(deserializer: D) -
                 plate_face_history: false,
                 closed_surface_models: false,
                 main_shapes_only: false,
+                construction_left_out: false,
                 pattern_names_in_order: w.pattern_names_in_order,
                 pattern_names_by_place: false,
                 made_component: w.made_component,
@@ -4039,6 +4040,8 @@ pub(crate) fn deserialize_features<'de, D: Deserializer<'de>>(deserializer: D) -
         #[serde(default)]
         main_shapes_only: bool,
         #[serde(default)]
+        construction_left_out: bool,
+        #[serde(default)]
         pattern_names_in_order: bool,
         #[serde(default)]
         made_component: Option<u64>,
@@ -4088,6 +4091,7 @@ pub(crate) fn deserialize_features<'de, D: Deserializer<'de>>(deserializer: D) -
                 plate_face_history: false,
                 closed_surface_models: w.closed_surface_models,
                 main_shapes_only: w.main_shapes_only,
+                construction_left_out: w.construction_left_out,
                 pattern_names_in_order: w.pattern_names_in_order,
                 pattern_names_by_place: false,
                 made_component: w.made_component,
@@ -4193,6 +4197,7 @@ pub(crate) fn deserialize_features<'de, D: Deserializer<'de>>(deserializer: D) -
                 plate_face_history: false,
                 closed_surface_models: false,
                 main_shapes_only: false,
+                construction_left_out: false,
                 pattern_names_in_order: w.pattern_names_in_order,
                 pattern_names_by_place: false,
                 made_component: w.made_component,

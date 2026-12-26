@@ -1578,3 +1578,13 @@ Each entry says:
 - **Decided:** the coordinators of this port, 2026-12-25; who builds the T-spline sheets in scx is Brett's to decide.
 - **Tests:** kernel `what_waits_for_scx_is_refused_by_name`, `a_plain_cage_answers_the_new_calls`, `a_whole_turn_or_more_beside_the_axis_is_a_ring`, `a_turn_that_is_not_built_says_why`; engine `what_waits_for_the_kernel_is_refused_by_name_and_changes_nothing`; UI `what_waits_for_the_kernel_is_refused_in_the_users_language`.
 - **Status:** in the port, not built or run yet.
+
+### 186. Construction geometry in a STEP file is no body of a new import (scx PF8881)
+- **The case:** a STEP file may hold construction geometry beside its parts: datum surfaces and sketches, as solids or surfaces in representations of their own.
+- **Before:** each of those solids and surfaces came in as a body among the parts.
+- **Now:** a new import has the parts' own bodies only, and says that it left construction geometry out, and how many bodies. One that a part's own shape lists too stays a body.
+- **Saved designs:** an import saved before has no `construction_left_out` and reads its file as it did: each of them is a body in its old place, by scx's own numbers of the old places, so names, skipped bodies, `body_index` and the features after it stay on the bodies they had. The mark is separate from `main_shapes_only` (decision 177), since rounds 42 and 43 saved designs with that one while these still were bodies.
+- **Links:** a linked STEP file is read as the version that made the link read it.
+- **Not changed:** meshes of construction geometry still come in as bodies.
+- **No option** brings the solids and surfaces in as bodies.
+- **Tests:** kernel `a_saved_import_takes_construction_bodies_in_their_old_places`, `construction_geometry_is_no_body_of_a_new_import_and_stays_one_of_a_saved_one`; engine `a_saved_import_keeps_its_construction_bodies_and_a_new_one_has_none`; doc `construction_left_out_is_saved_only_on_imports_that_have_it`.

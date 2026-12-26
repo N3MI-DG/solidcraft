@@ -546,7 +546,13 @@ pub(crate) fn realign_imports(doc: &mut solidcraft_doc::Document) -> Vec<std::sy
                     let mut h = std::collections::hash_map::DefaultHasher::new();
                     step.hash(&mut h);
                     (
-                        (2 * u8::from(read_as.closed_surface_models) + 4 * u8::from(read_as.main_shapes_only), h.finish(), step.len()),
+                        (
+                            2 * u8::from(read_as.closed_surface_models)
+                                + 4 * u8::from(read_as.main_shapes_only)
+                                + 8 * u8::from(read_as.construction_left_out),
+                            h.finish(),
+                            step.len(),
+                        ),
                         RealignPayload::Step(step.clone(), read_as),
                     )
                 }
