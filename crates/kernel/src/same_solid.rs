@@ -331,6 +331,8 @@ struct Run<'s> {
     /// For each edge (keyed as [`Self::forms`]), the other body's edges it was asked near all along its
     /// whole length ([`Run::near_whole`]).
     along: RefCell<BTreeMap<(bool, EdgeId), BTreeMap<EdgeId, Along>>>,
+    /// What was found of each stretch of an edge asked near a stretch of another ([`Run::stretch_near`]).
+    stretches: RefCell<BTreeMap<Stretches, bool>>,
     /// How many full tries at the certified gap of each face from each of the other body's ran out, keyed as
     /// [`Self::forms`] ([`Run::again`]).
     ran_out: RefCell<BTreeMap<(bool, FaceId, FaceId), u32>>,
@@ -338,6 +340,10 @@ struct Run<'s> {
     /// ([`Run::left_unsided`]): by connected lots.
     unsided: Vec<Lot>,
 }
+
+/// One question of [`Run::stretch_near`]: each edge with whether it is of the first body, and the ends of its
+/// stretch; and the reach asked. The numbers by their bits: only the very same question is known.
+type Stretches = ([(bool, EdgeId, [u64; 2]); 2], u64);
 
 /// Stretches left without a proven side that lie together ([`Run::left_unsided`]).
 #[derive(Clone, Copy)]
@@ -370,6 +376,7 @@ impl<'s> Run<'s> {
             forms: RefCell::default(),
             trims: RefCell::default(),
             along: RefCell::default(),
+            stretches: RefCell::default(),
             ran_out: RefCell::default(),
             unsided: Vec::new(),
         }
@@ -547,6 +554,32 @@ impl<'s> Run<'s> {
             known.within = Some(reach.mm());
         } else {
             known.not = Some(reach.mm());
+        }
+        Ok(near)
+    }
+
+    /// Whether the stretch `over` of `curve`, edge `e` of `from`, is proved within `reach` of the stretch
+    /// `beside` of `theirs`, edge `g` of `to` (`curve_curve_gap`; the same body, for two edges of one rim). Each
+    /// is asked once in a comparison: every part a face is cut into asks it again of the same rims. An
+    /// answer scx did not reach is kept only where it had all of [`PIECE_WORK`], the most any gets.
+    fn stretch_near(
+        &self,
+        (from, e, curve, over): (&Side<'_>, EdgeId, &Curve, &Extent1d),
+        (to, g, theirs, beside): (&Side<'_>, EdgeId, &Curve, &Extent1d),
+        reach: Length,
+    ) -> Result<bool, Stopped> {
+        let ends = |x: &Extent1d| [x.min().to_bits(), x.max().to_bits()];
+        let key = ([(from.first, e, ends(over)), (to.first, g, ends(beside))], reach.mm().to_bits());
+        let whole = self.work.saturating_sub(self.spent.get()) >= PIECE_WORK;
+        let mut budget = self.piece_budget();
+        if let Some(&known) = self.stretches.borrow().get(&key) {
+            return Ok(known);
+        }
+        let gap = curve_curve_gap(curve, over, theirs, beside, Aim::Against(reach.mm()), &mut budget, self.stop);
+        let answered = gap.is_ok();
+        let near = near_all_along(gap, reach)?;
+        if answered || whole {
+            self.stretches.borrow_mut().insert(key, near);
         }
         Ok(near)
     }
@@ -2123,7 +2156,7 @@ fn rim_on(run: &mut Run<'_>, part: &Part<'_>, cover: &Cover, to: &Side<'_>, e: E
             let near = if entire {
                 run.near_whole(part.from, e, to, g, within)?
             } else {
-                near_all_along(curve_curve_gap(curve, &over, gc, gi, Aim::Against(within.mm()), &mut run.piece_budget(), run.stop), within)?
+                run.stretch_near((part.from, e, curve, &over), (to, g, gc, gi), within)?
             };
             if near {
                 return Ok(true);
@@ -2221,9 +2254,7 @@ fn carried_on(
         }
         // Halving may prove the rest.
         lap = Lap::Middle;
-        let near = |beside: &Extent1d| {
-            near_all_along(curve_curve_gap(curve, &over, gc, beside, Aim::Against(reach.mm()), &mut run.piece_budget(), run.stop), reach)
-        };
+        let near = |beside: &Extent1d| run.stretch_near((to, e, curve, &over), (to, g, gc, beside), reach);
         if let Some(beside) = run_beside(run, to, g, gc, curve, over, across)?
             && near(&beside)?
         {
@@ -2401,7 +2432,7 @@ fn rim_not_through(run: &mut Run<'_>, part: &Part<'_>, cover: &Cover, to: &Side<
             let along = if entire {
                 run.near_whole(to, e, part.from, f, near)?
             } else {
-                near_all_along(curve_curve_gap(curve, &over, fc, fi, Aim::Against(near.mm()), &mut run.piece_budget(), run.stop), near)?
+                run.stretch_near((to, e, curve, &over), (part.from, f, fc, fi), near)?
             };
             if !along {
                 continue;
