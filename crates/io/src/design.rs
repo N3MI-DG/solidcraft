@@ -1385,7 +1385,11 @@ impl<R: Read + Seek> DesignContainerReader<R> {
         }
         let document = self.reader.document(max_design()).ok()?;
         match native_cache::read_manifest(&mut self.reader, &document).ok()? {
-            (manifest, CacheStanding::Stale) => native_cache::decode_geometry(&mut self.reader, manifest).ok(),
+            (manifest, CacheStanding::Stale) => {
+                let read = native_cache::decode_geometry(&mut self.reader, manifest).ok()?;
+                self.unread = read.unread;
+                read.model
+            }
             (_, CacheStanding::Current) => None,
         }
     }

@@ -327,6 +327,8 @@ impl SampledCheck {
             | Owed::DropTrace
             | Owed::FitPastProof
             | Owed::StripArea
+            // A turn of an edge's line on its face the integration did not find (PF8596).
+            | Owed::MissedRun
             | Owed::OtherWallGap => Self::EdgeOnFace,
             Owed::SurfaceHealth | Owed::SurfaceClosure | Owed::SizeSamples | Owed::PoleNormalMean | Owed::SampledCurveMinimum => Self::SurfaceQuality,
             Owed::ShapeSamples | Owed::SurfaceShapeSamples | Owed::SingularPiece | Owed::UnreadSpan | Owed::RoundedPole => Self::KnownShape,

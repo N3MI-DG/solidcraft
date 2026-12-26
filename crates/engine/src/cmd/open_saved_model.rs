@@ -198,11 +198,15 @@ fn inconsistent(saved: &ModelBody, rebuilt: &ModelBody) -> Option<String> {
 
 /// `what` and, when the volumes differ, both of them.
 fn with_volume(what: String, saved: &ModelBody, rebuilt: &ModelBody) -> String {
-    let volume = |b: &ModelBody| solidcraft_kernel::measure(&b.body).ok().map(|m| m.volume);
     match (volume(saved), volume(rebuilt)) {
         (Some(s), Some(r)) if (s - r).abs() > 1e-6 * s.abs().max(r.abs()).max(1.0) => format!("{what}; volume {s:.3} mm³ saved, {r:.3} mm³ rebuilt"),
         _ => what,
     }
+}
+
+/// The volume of `b` (mm³), where it can be measured.
+fn volume(b: &ModelBody) -> Option<f64> {
+    solidcraft_kernel::measure(&b.body).ok().map(|m| m.volume)
 }
 
 /// What the open says of a body kept as saved. A measured difference is always named. Where
@@ -463,8 +467,8 @@ impl Session {
         let changes = differing(&saved, &rebuilt);
         let bodies: Vec<&str> = changes.iter().map(|(body, _, _)| body.name.as_str()).collect();
         let hardware = hardware_differing(&saved, &rebuilt, &self.doc, &bodies);
-        let line = |(body, why, _): &(&ModelBody, Option<String>, bool)| {
-            let why = why.as_deref().unwrap_or_default();
+        let line = |(body, differs, _): &(&ModelBody, Differs, bool)| {
+            let (Differs::Changed(why) | Differs::Unverified(why)) = differs;
             let now = rebuilt.body(&body.name);
             let volumes = match (volume(body), now.and_then(volume)) {
                 // `why` has them where they differ, and always for a mesh.
@@ -474,7 +478,12 @@ impl Session {
                 (None, _) => String::new(),
             };
             let used = if now.is_some() { "the rebuilt body is used" } else { "the design is used without it" };
-            format!("{} came out differently when this version of SolidCraft rebuilt the design ({why}{volumes}): {used}", body.name)
+            let why = format!("{why}{volumes}");
+            let differs = match differs {
+                Differs::Changed(_) => Differs::Changed(why),
+                Differs::Unverified(_) => Differs::Unverified(why),
+            };
+            shown_line(&body.name, &differs, &format!(": {used}"))
         };
         changes.iter().map(line).chain(hardware).collect()
     }
