@@ -778,6 +778,48 @@ fn carried_on_failure((what, why): FailedStep) -> KernelError {
     KernelError::Failed(format!("the blend runs off the flat face beside its edge, and building it with that face carried on failed {what}: {why}"))
 }
 
+/// Whether the slab that carries a flat face on (`c`, `plane` its frame along and across the edge) closes
+/// an opening where the blend's material `fill` stands over it: a hole, a slot, a pocket or a notch, or a
+/// bore up through a boss. What the blend covers of the face's plane between the slab's two ends and
+/// `body` leaves empty just behind it is what the slab adds under the blend: past an outline that turns
+/// away (a rounded corner) that reaches both an end of the slab and as far out as the blend does; any
+/// other is an opening. A boss or a pin without one is material, and closes nothing. `size`: the body's.
+/// `None` where it could not be read.
+fn closes_opening(body: &Body, c: &scx_blend::CarriedFace, plane: &solidcraft_values::Plane, fill: &Body, size: f64) -> Option<bool> {
+    use solidcraft_values::{Loop2, Region2, Vec2};
+    let (o, x, y) = (plane.origin, plane.x, plane.y);
+    let row = |d: Vec3| [d.x, d.y, d.z, -d.dot(o)];
+    let across = crate::place_matrix(fill, [row(x), row(y), row(x.cross(y)), [0.0, 0.0, 0.0, 1.0]]).ok()?.exact_bounds().ok()?;
+    // The face lies on the side of the edge's line away from the other face's material.
+    let out = if c.other_side > 0.0 { across.min.y } else { across.max.y };
+    let near = (size * 1e-9).max(1e-6);
+    if out.abs() <= near {
+        return Some(false);
+    }
+    let [start, end] = c.ends;
+    let band = Region2 {
+        outer: Loop2::polygon(&[Vec2::new(0.0, 0.0), Vec2::new(c.length, 0.0), Vec2::new(c.length + end * out, out), Vec2::new(start * out, out)]),
+        holes: vec![],
+    };
+    let behind = crate::build::extrude(plane, &[band], -size * 1e-3, 0.0).ok()?.into_iter().next()?;
+    let Some(empty) = crate::boolean(&behind, body, crate::BoolOp::Cut).ok()? else { return Some(false) };
+    // How far a piece reaches, square to a line in the plane: whether it touches or crosses that line.
+    let reaches = |piece: &Region2, through: Vec2, along: Vec2| -> Option<bool> {
+        let square = Vec2::new(-along.y, along.x);
+        let (lo, hi) = crate::route::affine::region_extent_along(piece, square, near)?;
+        let at = through.dot(square) / along.dot(along).sqrt();
+        Some(lo - at <= 10.0 * near && hi - at >= -10.0 * near)
+    };
+    for piece in crate::planar_faces_on(&empty, plane, near).ok()?.iter().flat_map(|f| &f.regions) {
+        let far = reaches(piece, Vec2::new(0.0, out), Vec2::new(1.0, 0.0))?;
+        let ends = reaches(piece, Vec2::new(0.0, 0.0), Vec2::new(start, 1.0))? || reaches(piece, Vec2::new(c.length, 0.0), Vec2::new(end, 1.0))?;
+        if !(far && ends) {
+            return Some(true);
+        }
+    }
+    Some(false)
+}
+
 /// [`concave_overflow_round`]'s steps.
 fn carried_on_round(body: &Body, pick: Vec3, reach: f64, blend: impl Fn(&Body) -> Result<Body>) -> Result<Option<Body>> {
     use solidcraft_values::{Loop2, Plane, Region2, Vec2};
@@ -825,6 +867,11 @@ fn carried_on_round(body: &Body, pick: Vec3, reach: f64, blend: impl Fn(&Body) -
         // the face itself, by its index, for its sheet
         let what = "taking the flat face's sheet";
         let face = ids.face_index(c.face).ok_or_else(|| nothing(what))?;
+        // Where the slab closes an opening's mouth under the blend, the blend was built for another body, and
+        // comes out short or over the opening with nothing said (behaviour decision 170): not this recipe's.
+        if closes_opening(body, c, &plane, &fill, size) != Some(false) {
+            return Err(None);
+        }
         let sheet = crate::surfaces::face_sheet(body, face).map_err(failed(what))?;
         // The fill touches the edge, so it stands no further off the face's plane or the edge's
         // line than its own box is across.
