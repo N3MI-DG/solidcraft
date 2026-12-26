@@ -1454,3 +1454,14 @@ Each entry says:
 - **Decided:** the coordinator, 2026-12-25.
 - **Tests:** engine `saved_on_another_scx` (files of rounds 41 and 42), kernel `a_history_saved_while_poles_were_edges_keeps_each_edges_own_entry`, `a_linked_body_that_came_out_differently_is_said_on_every_open`, kernel `a_body_another_scx_stored_is_read_as_a_designs_own_and_never_as_a_caches`, io `the_scx_epoch_keys_the_cache`.
 - **Status:** in the port.
+
+### 178. A chamfer beside an edge whose faces turn tangent takes the distance asked (scx PF1992, D59, D70, D75)
+- **Before:** on the mitre of two equal tubes the kernel took the chamfer's offsets at the middle of the edge and kept them, so its feet stood only `d |cos t|` down the tubes at the angle `t` round them, and the chamfer narrowed to nothing at both tangent points. Two tubes of radius 40 mitred square: 26.6667 d² for each half of the mitre, small sizes; 166.667 mm³ at 2.5. Round 42 did the same.
+- **Now:** each foot stands `d` along its tube from the edge, in the plane square to the edge, all along it (decision 99): 53.3333 d² for each half, small sizes; at 2.5 the inner half gains 330.838 mm³ and the outer half loses 335.658.
+- **At the tangent points:** on the inner half the distance no longer fits near them. There each foot stays on its tube's straight line and the chord lies in the plane both tubes touch, so the chamfer ends in a flat triangle that runs to nothing at the tangent point. On the outer half the full distance fits to the end, and the chamfer ends square to the edge on the thin segment between the tube's section and its chord. A half therefore has three faces: the chamfer and two small flat ends. A round keeps one face for each half.
+- **Delete Face:** the three faces of a half are picked together.
+- **Saved designs:** open with the saved shape and say that the body came out differently (decision 97).
+- **Not yet:** one chamfer on both halves is refused (PF9400), and so is Delete Face on an inner half's three faces (PF9401). Round 42 did both. Where the tubes' own seams run through the tangent points, one chamfer on both halves builds, and Delete Face is refused on either half.
+- **Decided:** scx (Brett's D75, "narrow to fit"), relayed by the coordinator, 2026-12-25.
+- **Test:** kernel `a_mitred_elbows_halves_are_blended_and_deleted_as_one_face_each`, whose volumes are the sections' integral, worked out in the test.
+- **Status:** in the port.

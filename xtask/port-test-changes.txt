@@ -327,6 +327,7 @@ crates/kernel/src/tests.rs::a_ball_less_a_strip_nearer_its_walls_than_the_resolu
 crates/kernel/src/tests.rs::a_block_shelled_closed_keeps_a_cavity_of_two_hundredths D32 a wall of half the height leaves a cavity thinner than the resolution: scx 1115 builds the block (60000 mm³, one shell)
 crates/kernel/src/tests.rs::a_corner_round_wider_than_its_faces_overflows_and_takes_the_corners_other_edges D18 the R5 picks are carried, not dropped, so each R5 round is cut too where it lies inside what R21 leaves
 crates/kernel/src/tests.rs::a_cut_by_a_screwed_disc_touching_a_groove_is_refused_not_returned_unchanged PF1543 scx answers this cut as unsupported, by name, and the pin cannot build it either (scx reply 1207b, PF1543)
+crates/kernel/src/tests.rs::a_mitred_elbows_halves_are_blended_and_deleted_as_one_face_each D178+PF1992 a chamfer keeps its distance all along the mitre, so a half has three faces and more volume; both halves and Delete Face wait for PF9400 and PF9401
 crates/kernel/src/tests.rs::a_regular_tetrahedron_filleted_on_every_edge_is_the_inner_one_grown PF5714 the edge and vertex tolerances were held under 1e-6, "tight" under the pin's body tolerance of 1e-7
 crates/kernel/src/tests.rs::a_regular_tetrahedron_grown_keeps_tight_edges_at_its_corner_balls PF5714 the edge and vertex tolerances were held under 1e-6, "tight" under the pin's body tolerance of 1e-7
 crates/kernel/src/tests.rs::a_shell_whose_walls_meet_leaves_the_body_solid_and_says_so D98 the words and the `faces` argument gave the top's index, not its number from 1
