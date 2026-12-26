@@ -49,6 +49,9 @@ fn quiet(kind: &WarningKind) -> bool {
         | WarningKind::ShellReversed
         // Within the resolution, and `FeatureRemoved` beside it says so ([`super::removed_notices`]).
         | WarningKind::LensDropped { .. } | WarningKind::StripDropped { .. } | WarningKind::FeatureRemoved { .. }
+        // A chamfer that ends at the far edge of the face its distance is longer than: given only where the
+        // user chose to keep that edge (a new chamfer cuts past it), so it is as asked (decision 179).
+        | WarningKind::PickNotHonoured { why: NotHonoured::DistanceStopsAtEdge { .. } }
         // A net put on the sphere it is, by less than the resolution.
         | WarningKind::PolesMadePoints { .. } => true,
         // Whether a section crosses itself is searched the same way with Certify Geometry off,
@@ -201,15 +204,6 @@ fn not_honoured(what: &str, on: Option<&Body>, entity: Entity, why: NotHonoured,
             "the {what} at {}: whether it ends straight on from the face there, or on that face carried on, could not be checked",
             corner(on, vertex, sites)
         ),
-        NotHonoured::DistanceStopsAtEdge { edge } => {
-            let brep = on.and_then(|b| b.scx().ok());
-            let place = brep
-                .and_then(|b| scx_bodyq::edge_middle(b, edge))
-                .map_or_else(String::new, |p| format!(" at {}", at([p.x, p.y, p.z].map(Mm::new), sites)));
-            format!(
-                "the {what}: a distance is longer than the face it is measured on, so the {what} ends at that face's far edge{place} and its slope is not the one set"
-            )
-        }
         NotHonoured::RoundsNotOnChamfer => {
             let place = match entity {
                 Entity::Vertex(v) => corner(on, v, sites),

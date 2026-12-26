@@ -2682,10 +2682,14 @@ fn a_chamfer_under_a_pin_keeps_the_pin_on_its_column() {
 /// version), Body1 is said to have come out differently and is kept as saved; Undo shows the
 /// rebuilt one, in one piece.
 ///
+/// Test change: the file says `keep_edges`, and the round now ends at the step's foot as that asks
+/// (behaviour decision 179, scx PF7858; Brett's D134 to D136). Main rolls past the foot here, for
+/// `(int_0^0.6 + 0.4 x 0.2) x 10` less the column's `0.4 int_0.1^0.5`.
+///
 /// The volume: at `u` past where the round leaves the step's top it has dropped `1 - sqrt(1 - u^2)`,
-/// down to the floor at `u = 0.6`, and from there to the side it takes the step's 0.2. So a bare
-/// step loses `(int_0^0.6 + 0.4 x 0.2) x 10`, and the column kept under the pin, `u` from 0.1 to
-/// 0.5, is `0.4 int_0.1^0.5`.
+/// 0.2 at `u = 0.6`, which is the foot, so it leaves the top 0.6 in from the side. A bare step loses
+/// `int_0^0.6 x 10`. The pin stands from 0.5 to 0.9 in, so the column kept under it is `u` from 0
+/// to 0.1: `0.4 int_0^0.1`.
 #[test]
 fn a_pin_left_floating_by_a_round_saved_by_0_69_0_is_said_and_rebuilds_joined() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/fillet-pin-on-low-step-0.69.0.sc");
@@ -2700,9 +2704,77 @@ fn a_pin_left_floating_by_a_round_saved_by_0_69_0_is_said_and_rebuilds_joined() 
     run(&mut opened, "edit.undo", json!({}));
     assert_eq!(pieces(&opened), Some(1), "the pin stands on the round");
     let dropped = |u: f64| u - 0.5 * (u * (1.0 - u * u).sqrt() + u.det_asin());
-    let want = 4020.48 - 10.0 * (dropped(0.6) + 0.4 * 0.2) + 0.4 * (dropped(0.5) - dropped(0.1));
+    let want = 4020.48 - 10.0 * dropped(0.6) + 0.4 * dropped(0.1);
     let got = volume(&mut opened);
     assert!((got - want).abs() < 1e-6, "{got}, not {want}");
+}
+
+/// A block 20 x 10 x 20 with a step 10 x 10 and 0.2 high on it, as in that file.
+fn low_step(pin: bool) -> Session {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"corner": [0, 0, 0], "length": 20, "width": 10, "height": 20}));
+    run(&mut s, "solid.box", json!({"corner": [0, 0, 20], "length": 10, "width": 10, "height": 0.2, "operation": "join"}));
+    if pin {
+        run(&mut s, "solid.box", json!({"corner": [9.1, 5, 20.2], "length": 0.4, "width": 0.4, "height": 3, "operation": "join"}));
+    }
+    s
+}
+
+/// The round of that file asked each way (behaviour decision 179), with the pin and without. Rolled past
+/// the step's foot it takes what is worked out there. Keeping the foot, it runs from 0.6 in on the
+/// step's top to the foot and takes `10 int_0^0.6`; the pin's near face is at `u = 0.1` of it, so
+/// the column kept under the pin is `0.4 int_0^0.1`. The pin stands on the part both ways.
+///
+/// A chamfer of 1 keeping the foot runs from 1 in on the step's top to the foot: `1 x 0.2 / 2 x 10`.
+#[test]
+fn a_wide_round_or_chamfer_on_a_low_step_does_as_its_overflow_says() {
+    let dropped = |u: f64| u - 0.5 * (u * (1.0 - u * u).sqrt() + u.det_asin());
+    let (rolled, kept) = (10.0 * (dropped(0.6) + 0.4 * 0.2), 10.0 * dropped(0.6));
+    let (rolled_column, kept_column) = (0.4 * (dropped(0.5) - dropped(0.1)), 0.4 * dropped(0.1));
+    for (command, overflow, pin, taken) in [
+        ("solid.fillet", "roll_past", false, rolled),
+        ("solid.fillet", "keep_edges", false, kept),
+        ("solid.fillet", "roll_past", true, rolled - rolled_column),
+        ("solid.fillet", "keep_edges", true, kept - kept_column),
+        ("solid.chamfer", "keep_edges", false, 1.0),
+    ] {
+        let mut s = low_step(pin);
+        let before = volume(&mut s);
+        let size = if command == "solid.fillet" { "radius" } else { "distance" };
+        let made = run(&mut s, command, json!({"edges": [[10, 2, 20.2]], size: 1, "overflow": overflow}));
+        let got = before - volume(&mut s);
+        assert!((got - taken).abs() < 1e-6, "{command}, {overflow}, pin {pin}: {got}, not {taken}: {made}");
+        assert!(made["warning"].is_null(), "{command}, {overflow}, pin {pin}: {made}");
+        assert_eq!(solid_pieces(&s), 1, "{command}, {overflow}, pin {pin}");
+    }
+}
+
+/// The step's foot runs at a slant: the floor beside it falls 0.2 over the 10 mm of the edge. No one
+/// section ends on it, so a round or chamfer of 1 asked to keep it goes past it, and the feature
+/// says so in its own words; asked to go past, it builds the same and says nothing.
+#[test]
+fn a_foot_that_cannot_be_kept_is_said_unless_the_user_chose_to_go_past() {
+    for (command, size, words) in [
+        ("solid.fillet", "radius", "Couldn't keep the edge here, so the round rolls past it."),
+        ("solid.chamfer", "distance", "Couldn't keep the edge here, so the chamfer cuts past it."),
+    ] {
+        let mut built = Vec::new();
+        for overflow in ["keep_edges", "roll_past"] {
+            let mut s = Session::default();
+            run(&mut s, "solid.box", json!({"corner": [0, 0, 0], "length": 20, "width": 10, "height": 20}));
+            run(&mut s, "sketch.create", json!({"plane": "YZ", "offset": 10}));
+            run(&mut s, "sketch.line", json!({"points": [[0, 20], [10, 19.8], [10, 21], [0, 21], [0, 20]]}));
+            run(&mut s, "sketch.finish", json!({}));
+            run(&mut s, "solid.extrude", json!({"distance": 10, "operation": "cut"}));
+            assert!((volume(&mut s) - 3990.0).abs() < 1e-6, "the floor falls: {}", volume(&mut s));
+            run(&mut s, "solid.box", json!({"corner": [0, 0, 19], "length": 10, "width": 10, "height": 1.2, "operation": "join"}));
+            let made = run(&mut s, command, json!({"edges": [[10, 2, 20.2]], size: 1, "overflow": overflow}));
+            let said = made["warning"].as_str().unwrap_or_default().matches(words).count();
+            assert_eq!(said, usize::from(overflow == "keep_edges"), "{command}, {overflow}: {made}");
+            built.push(volume(&mut s));
+        }
+        assert!((built[0] - built[1]).abs() < 1e-6, "{command}: {built:?}");
+    }
 }
 
 /// #36291: a peg on the side of a step 0.2 high, 0.05 clear of the floor, is held by nothing but

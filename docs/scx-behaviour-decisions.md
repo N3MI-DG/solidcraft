@@ -1472,7 +1472,7 @@ Each entry says:
 - **Now:** every operation's warnings go through one place (`crates/kernel/src/scx/warned.rs`), which has words for each kind and names the point or face as every message does. The same words are said once a feature.
 - **New to the user:** a blend that runs on past the end of its edge, a chamfer that runs round the part, a tip too thin that was left out, a law measured by parameter (all blends), a sweep's corner that is not mitred, a section that may cross itself, a result that touches itself at one point or along a line, a separate piece or a face used up or an end that stops short outside Offset Face and Draft, a face left standing beside one that Offset Face moved past it, a face not drafted, a round that lost its radius, triangles left out of a mesh. On a STEP import: shapes read without a stated length or angle unit, and every note of the reader but those below.
 - **Left unsaid, on purpose:** what is sampled and not proved (decision 157 has a place for it); how exactly points and curves meet, which the check of the body judges; a shell turned the right way in the record; a net put on the sphere it is. A section not checked for crossing itself is said with Certify Geometry on only. Notes of a STEP file's meshes that this import doesn't use.
-- **Not said either:** a plate that stands round a boss pushed down into it with Offset Face. That is what was asked.
+- **Not said either:** a plate that stands round a boss pushed down into it with Offset Face. Nor the slope of a chamfer that ends at the edge the user chose to keep (decision 179). That is what was asked.
 - **A kind added later:** a kernel that warns of something this version has no words for is said as that, with the kernel's name for it. It is never dropped.
 - **Shapes:** none changes.
 - **Tests:** kernel `scx::warned::tests` and `a_part_whose_context_names_no_unit_says_what_it_is_read_in`.
@@ -1493,3 +1493,13 @@ Each entry says:
 - **`body_index`:** in a new import it counts the bodies a new import has.
 - **No option** brings the plies or alternative shapes in as bodies.
 - **Tests:** kernel `plies_are_no_bodies_of_a_new_import_and_stay_those_of_a_saved_one`, `an_alternative_shape_is_no_body_of_a_new_import_and_stays_one_of_a_saved_one`, `an_alternative_mesh_is_no_body_of_a_new_import`; engine `a_saved_import_keeps_its_plies_and_alternative_shapes_and_a_new_one_has_none`; doc `main_shapes_only_is_saved_only_on_imports_that_have_it`.
+
+### 179. A round or chamfer wider than the step it is on ends at the step's foot (scx PF7858, Brett's D134 to D136)
+- **The case:** a step 0.2 high on a block, and a round of 1 on its top edge, with "keep edges" (`overflow: keep_edges`, a new fillet's default). The step's side ends at its foot before the round does.
+- **Before:** every build on scx up to round 42 rolled past the foot whatever the setting, and said nothing. Main's solidcore does so for the design below too.
+- **Now:** the round is fitted to the foot. It leaves the step's top 0.6 in and ends on the foot. A chamfer runs from its distance on the top to the foot. "Roll past" still goes past it, as before.
+- **Saved designs:** every saved round or chamfer with `keep_edges` that rolled past a foot in silence changes when it is rebuilt. Opened, the design is shown as saved and says that it came out differently, as for any changed body.
+- **Where the foot can't be kept** (it runs at a slant, or shares a corner with another pick) the blend goes past it and the feature says so: "Couldn't keep the edge here, so the round rolls past it.", or for a chamfer "so the chamfer cuts past it.". With "roll past" chosen nothing is said.
+- **Truth:** with D(u) = u − (u√(1 − u²) + asin u)/2, the round on a 10 mm edge takes 10·D(0.6) = 0.382495 mm³ keeping the foot, and 10·(D(0.6) + 0.08) = 1.182495 past it. The chamfer of 1 keeping the foot takes 1 · 0.2 / 2 · 10 = 1.
+- **Decided:** Brett (D134 to D136); scx's coordinator confirmed 2026-12-25 that it covers saved designs with `keep_edges`.
+- **Tests:** engine `a_wide_round_or_chamfer_on_a_low_step_does_as_its_overflow_says`, `a_foot_that_cannot_be_kept_is_said_unless_the_user_chose_to_go_past`, `a_pin_left_floating_by_a_round_saved_by_0_69_0_is_said_and_rebuilds_joined`.

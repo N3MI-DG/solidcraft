@@ -150,6 +150,7 @@ crates/engine/src/tests.rs::renaming_a_split_body_evaluates_nothing D34 the spli
 crates/engine/src/tests/blend_fit.rs::a_chamfer_0_69_0_refused_under_a_post_or_across_a_slot_stays_refused_when_opened D125+D154+PF7468 both rebuild: the post on its column, the edge past the slot whole, at the derived volumes
 crates/engine/src/tests/blend_fit.rs::a_chamfer_that_would_free_a_pin_or_cut_past_a_slot_is_refused D125+D154+PF7468 both are built: the pin keeps its column (a test of its own), the chamfer stops flat where the picked edge ends
 crates/engine/src/tests/blend_fit.rs::a_huge_round_whose_corner_fails_is_reduced_to_one_that_builds PF2590 the pin could not build the corner and named no size
+crates/engine/src/tests/blend_fit.rs::a_pin_left_floating_by_a_round_saved_by_0_69_0_is_said_and_rebuilds_joined D134+D136+PF7858 the file asks keep_edges, so the rebuilt round ends at the step's foot (4020.097572 mm³) where main rolls past it (4019.306116)
 crates/engine/src/tests/blend_fit.rs::a_round_past_a_full_round_builds_the_pointed_arch_of_both_rounds D39+PF3326 past 3 the two rounds on each 6 mm end were refused as too large, naming 3 mm and the edge
 crates/engine/src/tests/blend_fit.rs::blends_crossing_each_other_build_their_ridge_and_crease D39+PF3326+PF3953 at 3 both were refused as too large, naming 2 mm
 crates/engine/src/tests/blend_fit.rs::chamfering_a_plate_and_a_hole_past_where_their_chamfers_meet_takes_the_overlap_once D26 main refused 0.8 mm as too large, naming 0.7781

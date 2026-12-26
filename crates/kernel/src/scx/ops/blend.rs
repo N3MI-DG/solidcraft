@@ -34,6 +34,14 @@ use solidcraft_kernel_api::modelling::{ChamferCorner, ChamfersMeet, FilletOverfl
 /// edge and rolls past it instead (main's wording, #30466; behaviour decision 51).
 pub const KEEP_EDGES_ROLLED_PAST: &str = "Couldn't keep the edge here, so the round rolls past it.";
 
+/// [`KEEP_EDGES_ROLLED_PAST`], for a chamfer (main's wording, #36390).
+pub const KEEP_EDGES_CHAMFER_CUT_PAST: &str = "Couldn't keep the edge here, so the chamfer cuts past it.";
+
+/// The words for a blend that could not keep the edge: a chamfer's or a round's.
+fn went_past(chamfer: bool) -> String {
+    if chamfer { KEEP_EDGES_CHAMFER_CUT_PAST } else { KEEP_EDGES_ROLLED_PAST }.to_string()
+}
+
 /// scx's blend of `asks` on `brep` under `opts`. Where scx refuses a lone round keeping the far
 /// edge of a face beside its edge (`InsertError::KeptEdge`, scx PF3892's default) for anything
 /// but a stop or a spent budget, the blend is asked again rolling past that edge
@@ -71,7 +79,7 @@ pub(crate) fn blend_keeping_or_rolling_past(
     match crate::scx::with_cx(|cx| scx_blend::blend_with(brep, asks, &rolling, cx)) {
         Ok(rolled) => {
             log::info!("a lone round could not keep the edge past its face ({e}); it rolls past it");
-            crate::validation::notice(KEEP_EDGES_ROLLED_PAST.to_string());
+            crate::validation::notice_once(went_past(asks.iter().all(|a| matches!(a.size, scx_blend::Size::Chamfer(_)))), Vec::new());
             Ok(rolled)
         }
         Err(_) => first,
@@ -422,7 +430,10 @@ pub(crate) fn unhonoured(before: &scx_brep::Brep, on: &Body, what: &str, warning
             }
             // Asked to keep the far edge, scx rolled past it itself: said as where we ask again
             // ([`blend_keeping_or_rolling_past`]).
-            NotHonoured::EdgeRolledPast => KEEP_EDGES_ROLLED_PAST.to_string(),
+            NotHonoured::EdgeRolledPast => {
+                crate::validation::notice_once(went_past(what == "chamfer"), Vec::new());
+                continue;
+            }
             // The body is right, with the corner scx makes by default ([`chamfer_options`]).
             NotHonoured::FlatChamferCorner { .. } => {
                 let corner = match w.entity {

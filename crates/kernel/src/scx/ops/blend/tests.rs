@@ -803,6 +803,9 @@ fn a_round_scx_rolls_past_the_edge_says_so_in_the_same_words() {
     let warning = Warning { entity: scx_brep::Entity::Edge(id), kind: WarningKind::PickNotHonoured { why: NotHonoured::EdgeRolledPast } };
     assert!(super::unhonoured(b.scx().unwrap(), &b, "fillet", &[warning]).is_empty());
     assert_eq!(crate::take_feature_notices(), vec![super::KEEP_EDGES_ROLLED_PAST.to_string()]);
+    // A chamfer in a chamfer's, once for all its edges.
+    assert!(super::unhonoured(b.scx().unwrap(), &b, "chamfer", &[warning, warning]).is_empty());
+    assert_eq!(crate::take_feature_notices(), vec![super::KEEP_EDGES_CHAMFER_CUT_PAST.to_string()]);
 }
 
 /// A blend whose read for cut edges ran out of work says that it is not known, not that nothing
