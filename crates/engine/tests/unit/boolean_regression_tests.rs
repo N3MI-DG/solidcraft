@@ -7544,6 +7544,53 @@ fn only_the_stitched_one_of_two_bodies_with_an_open_and_a_closed_shell_is_writte
     assert_eq!(written(&mut stitched, "stitched"), ([1, 1, 1], [1, 2]));
 }
 
+fn run_cmd(s: &mut Session, cmd: &str, p: serde_json::Value) -> serde_json::Value {
+    s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd}: {e}"))
+}
+
+/// Removing the history of a closed surface body leaves a surface: here a can of radius 10, 20 high,
+/// revolved about its axis, and one such can beside another that a trim opened. The kernel holds
+/// material in a closed can and only the model says it is a surface, so what is kept has to say so
+/// (APP-83). It has no volume and no solid is written of it, also once saved and opened again.
+#[test]
+fn a_closed_surface_without_its_history_is_still_a_surface() {
+    let dir = tempfile::tempdir().unwrap();
+    for trimmed in [false, true] {
+        let mut s = crate::session();
+        let mut run = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd}: {e}"));
+        run("sketch.create", json!({"plane": "XZ", "name": "S"}));
+        run("sketch.line", json!({"points": [[0, 0], [10, 0], [10, 20], [0, 20]]}));
+        run("sketch.line", json!({"points": [[0, 30], [10, 30], [10, 50], [0, 50]]}));
+        run("sketch.finish", json!({}));
+        let curves = if trimmed { json!(["l1", "l2", "l3", "l4", "l5", "l6"]) } else { json!(["l1", "l2", "l3"]) };
+        run("surface.revolve", json!({"sketch": "S", "axis": "Z", "curves": curves, "body_name": "Can"}));
+        if trimmed {
+            run("sketch.create", json!({"plane": "XY", "offset": -40, "name": "P"}));
+            run("sketch.rectangle.two_point", json!({"p0": [-15, -15], "p1": [15, 15]}));
+            run("sketch.finish", json!({}));
+            run("surface.patch", json!({"sketch": "P", "body_name": "Sheet"}));
+            run("surface.trim", json!({"body": "Can", "tool": {"body": "Sheet"}, "keep": [[5, 0, 0], [5, 0, -30]]}));
+        }
+        let area = sheet_of(&s, "Can").0;
+        run_cmd(&mut s, "body.remove_history", json!({"body": "Can"}));
+        let path = dir.path().join(format!("can-{trimmed}.sc"));
+        let check = |s: &mut Session, when: &str| {
+            let m = run_cmd(s, "inspect.measure", json!({}));
+            let can = m["bodies"].as_array().unwrap().iter().find(|b| b["name"] == "Can").unwrap_or_else(|| panic!("{when}: {m}"));
+            assert!(can["volume_mm3"].is_null(), "{when}: {can}");
+            assert!((can["area_mm2"].as_f64().unwrap() - area).abs() < area * 1e-9, "{when}: {can}");
+            let step = dir.path().join("can.step");
+            run_cmd(s, "file.export", json!({"path": step, "bodies": ["Can"]}));
+            assert_eq!(std::fs::read_to_string(&step).unwrap().matches("MANIFOLD_SOLID_BREP(").count(), 0, "{when}, trimmed: {trimmed}");
+        };
+        check(&mut s, "without its history");
+        run_cmd(&mut s, "file.save", json!({"path": path}));
+        let mut again = crate::session();
+        run_cmd(&mut again, "doc.open", json!({"path": path}));
+        check(&mut again, "opened again");
+    }
+}
+
 /// A solid is still no surface to trim: as the body to cut, as the cutting body and on either side
 /// of a mutual trim it is refused by name, and the design is left as it was. A saved trim whose
 /// surface an earlier edit closes into a solid is refused in the rebuild, and the solid stays: the

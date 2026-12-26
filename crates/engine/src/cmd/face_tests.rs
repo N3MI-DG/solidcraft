@@ -3199,6 +3199,123 @@ fn a_top_moved_down_past_a_shelf_at_its_edge_leaves_no_step() {
     }
 }
 
+/// A block 40 x 40 x 60 with a pocket 16 x 16 down to z = 40, and a block 10 high on the pocket's floor
+/// against one of its walls. The part's top is moved down by 15, to z = 45. A block that fills the wall
+/// from neighbour to neighbour is a step of it and is cut at the new top, as the same solid drawn as a
+/// stepped pocket is; one that ends short of the next wall stands, 5 above the new top (behaviour
+/// decision 167). Under the new top the part is 40 x 40 x 45 less the pocket's 16 x 16 x 5.
+#[test]
+fn a_top_moved_down_past_a_step_in_a_pocket_cuts_only_a_step_that_spans_its_wall() {
+    let bare = 1600. * 45. - 256. * 5.;
+    let cut = |x: i32, z: i32, length: i32| json!({"corner": [x, 12, z], "length": length, "width": 16, "height": 60 - z, "operation": "cut"});
+    let on_the_floor = |y: i32, width: i32| json!({"corner": [12, y, 40], "length": 6, "width": width, "height": 10, "operation": "join"});
+    let pocket = || cut(12, 40, 16);
+    for (name, steps, want) in [
+        ("spans the wall", [pocket(), on_the_floor(12, 16)], bare + 6. * 16. * 5.),
+        ("a stepped pocket", [cut(12, 50, 16), cut(18, 40, 10)], bare + 6. * 16. * 5.),
+        ("in a corner", [pocket(), on_the_floor(12, 10)], bare + 6. * 10. * 10.),
+        ("mid-wall", [pocket(), on_the_floor(15, 10)], bare + 6. * 10. * 10.),
+    ] {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length": 40, "width": 40, "height": 60, "body_name": "Part"}));
+        for step in steps {
+            run(&mut s, "solid.box", step);
+        }
+        run(&mut s, "solid.offset_face", json!({"faces": [[5, 5, 60]], "body": "Part", "distance": -15}));
+        let got = body_volume(&mut s, "Part");
+        assert!((got - want).abs() < 1e-6, "{name}: {got}, wanted {want}");
+    }
+}
+
+/// A lug 8 thick: square at x = 0, its sides leaning in by some degrees, its tip a round of radius 5 about
+/// (60, 0) that is tangent to both. One side is moved back, and out. The tip goes along: it keeps its
+/// radius and stays tangent to both sides (behaviour decision 169).
+///
+/// Across the line midway between the two sides the lug is the same above and below: half as wide at
+/// x = 0 as the sides are apart there, `w`. The tip's centre is on that line where the sides are the
+/// radius away, and the area is the four-sided part up to the tangent points and the arc's segment.
+#[test]
+fn a_lugs_round_tip_follows_the_side_that_is_moved() {
+    const TIP: f64 = 5.0;
+    for (lean, by) in [(2.0_f64, -1.5), (2.0, 0.5), (3.0, -0.5), (5.0, -1.5), (5.0, 0.5)] {
+        let (sin, cos) = lean.to_radians().det_sin_cos();
+        let slope = sin / cos;
+        let (x, y) = (60.0 + TIP * sin, TIP * cos);
+        let half = y + x * slope;
+        let mut s = Session::default();
+        run(&mut s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+        run(&mut s, "sketch.line", json!({"points": [[x, -y], [0, -half], [0, half], [x, y]]}));
+        run(&mut s, "sketch.arc.three_point", json!({"start": [x, y], "through": [65, 0], "end": [x, -y]}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "solid.extrude", json!({"sketch": "S", "distance": 8, "operation": "new", "body_name": "Lug"}));
+        let section = |w: f64| {
+            let to = (w - TIP / cos) / slope + TIP * sin;
+            (w + y) * to + TIP * TIP * (PI / 2.0 - lean.to_radians()) - TIP * cos * TIP * sin
+        };
+        assert!((body_volume(&mut s, "Lug") - 8.0 * section(half)).abs() < 1e-6, "{lean} degrees as drawn");
+        run(&mut s, "solid.offset_face", json!({"faces": [[20, half - 20.0 * slope, 4]], "body": "Lug", "distance": by}));
+        let (got, want) = (body_volume(&mut s, "Lug"), 8.0 * section(half + by / (2.0 * cos)));
+        assert!((got - want).abs() < 1e-6, "{lean} degrees, moved by {by}: {got}, wanted {want}");
+    }
+}
+
+/// An outline of a big round end of radius `big` about the origin and a small one of radius 5 about (40, 0),
+/// 6 thick, with the two straight sides tangent to both; `(sin, cos)` is the upper side's normal.
+fn a_link(big: f64, [sin, cos]: [f64; 2]) -> Session {
+    let mut s = Session::default();
+    let (a, b) = ([big * sin, big * cos], [40.0 + 5.0 * sin, 5.0 * cos]);
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+    run(&mut s, "sketch.line", json!({"points": [a, b]}));
+    run(&mut s, "sketch.arc.three_point", json!({"start": b, "through": [45, 0], "end": [b[0], -b[1]]}));
+    run(&mut s, "sketch.line", json!({"points": [[b[0], -b[1]], [a[0], -a[1]]]}));
+    run(&mut s, "sketch.arc.three_point", json!({"start": [a[0], -a[1]], "through": [-big, 0], "end": a}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"sketch": "S", "distance": 6, "operation": "new", "body_name": "Link"}));
+    s
+}
+
+/// A round end that turns through half a turn or more is the boss the sides run into, and stays where it
+/// was drawn when Offset Face moves a side (behaviour decision 169): moved out, the side ends in a step on
+/// the end's old tangent point; moved in, it cuts the end. Truth from the drawn sizes.
+///
+/// The link's small end turns through less than half a turn and follows: its centre is its radius from
+/// both sides. Its area is the polygon through the centres and the ends of the arcs, and the two sectors.
+/// The slot's ends turn through exactly half a turn and both stay: moved in, the side cuts the two
+/// half rounds, which together lose one segment of the circle.
+#[test]
+fn a_round_end_of_half_a_turn_or_more_stays_when_a_side_is_moved() {
+    let sin = 5.0_f64 / 40.0;
+    let cos = (1.0 - sin * sin).sqrt();
+    let turn = 2.0 * sin.det_acos();
+    for by in [2.0_f64, 0.5, -0.5, -2.0] {
+        let mut s = a_link(10.0, [sin, cos]);
+        run(&mut s, "solid.offset_face", json!({"faces": [[20.0 + 7.5 * sin, 7.5 * cos, 3]], "body": "Link", "distance": by}));
+        // The small end's centre, 5 + by from the old upper side's line and 5 from the lower's.
+        let (x, y) = ((10.0 + by / 2.0 - 5.0) / sin, by / (2.0 * cos));
+        // What the big end's arc loses beyond the two tangent points, and where it then ends.
+        let lost = if by < 0.0 { ((10.0 + by) / 10.0).det_acos() } else { 0.0 };
+        let from = cos.det_atan2(sin) + lost;
+        let mut points = vec![[10.0 * sin, -10.0 * cos], [0.0, 0.0], [10.0 * from.det_cos(), 10.0 * from.det_sin()]];
+        if by > 0.0 {
+            points.push([(10.0 + by) * sin, (10.0 + by) * cos]);
+        }
+        points.extend([[x + 5.0 * sin, y + 5.0 * cos], [x, y], [x + 5.0 * sin, y - 5.0 * cos]]);
+        let around = points.iter().zip(points.iter().cycle().skip(1));
+        let polygon = around.map(|(p, q)| p[0] * q[1] - q[0] * p[1]).sum::<f64>().abs() / 2.0;
+        let want = 6.0 * (polygon + (2.0 * PI - turn - lost) / 2.0 * 100.0 + turn / 2.0 * 25.0);
+        let got = body_volume(&mut s, "Link");
+        assert!((got - want).abs() < 1e-6, "link, moved by {by}: {got}, wanted {want}");
+
+        let mut s = a_link(5.0, [0.0, 1.0]);
+        run(&mut s, "solid.offset_face", json!({"faces": [[20, 5, 3]], "body": "Link", "distance": by}));
+        let y = 5.0 + by.min(0.0);
+        let segment = 25.0 * (y / 5.0).det_acos() - y * (25.0 - y * y).sqrt();
+        let want = 6.0 * (400.0 + 25.0 * PI + 40.0 * by - segment);
+        let got = body_volume(&mut s, "Link");
+        assert!((got - want).abs() < 1e-6, "slot, moved by {by}: {got}, wanted {want}");
+    }
+}
+
 /// A boss of 10 x 10 x 10 on a plate of 40 x 40 x 20, its top offset down into the plate past a closed
 /// void: a pocket of 10 x 10 is left where the boss stood, as deep as the top went below the plate's.
 /// Round 41 built this too: it must not be refused with the parts above.

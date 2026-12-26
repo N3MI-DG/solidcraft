@@ -553,7 +553,10 @@ impl HeldKernel for ScxKernel {
                     scx_paths::PathSweepCause::Folds(_) => BackendError::Invalid(crate::FOLDED_SWEEP.into()),
                     e => failed("boolean of a folded sweep", format!("{e:?}")),
                 })?;
-                warned::say_all(boolean_word(op), None, &done.report.warnings);
+                // Said by `pinched_boolean`, for a result that is one solid.
+                let pinched = |k: &scx_brep::op::WarningKind| matches!(k, scx_brep::op::WarningKind::Pinched { .. });
+                warned::say(boolean_word(op), None, &done.report.warnings, pinched);
+                pinched_boolean(&done.body, &done.report.warnings);
                 if done.body.faces().len() == 0 {
                     return Ok(None);
                 }
@@ -571,7 +574,10 @@ impl HeldKernel for ScxKernel {
                 let rule = scx_boolean::Rule { solid: &*solid, faces: scx_boolean::Faces::Where(&*faces) };
                 scx_boolean::combine(&sa, &sb, &rule, cx).map_err(|e| boolean_failed(e, [&sa, &sb]))
             })?;
-            warned::say_all(boolean_word(op), None, &done.report.warnings);
+            // Said by `pinched_boolean`, for a result that is one solid.
+            let pinched = |k: &scx_brep::op::WarningKind| matches!(k, scx_brep::op::WarningKind::Pinched { .. });
+            warned::say(boolean_word(op), None, &done.report.warnings, pinched);
+            pinched_boolean(&done.body, &done.report.warnings);
             if done.body.faces().len() == 0 {
                 return Ok(None);
             }
@@ -914,6 +920,32 @@ pub(crate) fn removed_notices(warnings: &[scx_brep::op::Warning]) {
     }
     if other > 0 {
         crate::validation::notice(format!("a region thinner than the model's resolution was left out{}", times(other)));
+    }
+}
+
+/// A feature notice where the operation's result touches itself at a point alone (scx's `Pinched`
+/// warnings, PF8581 and PF7206), said with the first point's place after `what`. The body is built as
+/// it is.
+pub(crate) fn pinched_notice(warnings: &[scx_brep::op::Warning], what: &str) {
+    let mut places = warnings.iter().filter_map(|w| match w.kind {
+        scx_brep::op::WarningKind::Pinched { at: [x, y, z] } => Some(solidcraft_values::Vec3::new(x.mm(), y.mm(), z.mm())),
+        _ => None,
+    });
+    let Some(first) = places.next() else { return };
+    crate::validation::warning_at(crate::failure::location::Site::point(first));
+    let more = match places.count() {
+        0 => String::new(),
+        n => format!(" and at {n} more"),
+    };
+    let at = crate::text::point_text(first);
+    crate::validation::notice(format!("{what} near {at}{more}: the parts on either side share only that point there"));
+}
+
+/// [`pinched_notice`] of a Boolean's result, where it is one solid. Solids that only touch are bodies
+/// of their own once the feature is made, and it says so itself.
+fn pinched_boolean(made: &scx_brep::Brep, warnings: &[scx_brep::op::Warning]) {
+    if made.regions().filter(|r| r.is_solid()).count() < 2 {
+        pinched_notice(warnings, "the result touches itself at a single point");
     }
 }
 

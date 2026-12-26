@@ -116,6 +116,11 @@ pub(crate) fn restore(k: &ScxKernel, stored: &StoredBody) -> Option<Result<Arc<d
     Some(store::read(stored).map(crate::scx::held))
 }
 
+/// A body a saved design keeps, stored by this build or by another one ([`store::read_saved`]).
+pub(crate) fn restore_saved(stored: &StoredBody) -> Result<Arc<dyn HeldBody>, BackendError> {
+    store::read_saved(stored).map(crate::scx::held)
+}
+
 pub(crate) fn is_sheet(b: &ScxBody) -> Option<bool> {
     // A sheet: a face with the same shell on both sides (an edge with one fin is no test: a
     // sphere's pole and a cone's apex edge have one), or faces bounding no material at all, a
@@ -685,8 +690,9 @@ pub(crate) fn prove(b: &ScxBody, faces: Option<&[u64]>) -> Option<Result<Vec<(u6
 }
 
 /// The model cache's form of an scx body: scx's own record (`scx_record`) under a header that
-/// names `scx_epoch::KEY` (the record format and the results epoch): any other key is a miss,
-/// and the design replays. scx's ids, and so SolidCraft's indices, come back as they were.
+/// names `scx_epoch::KEY` (the record format and the results epoch). To a cache any other key is a
+/// miss, and the design replays; a saved design's own body is read whichever build wrote it
+/// ([`store::read_saved`]). scx's ids, and so SolidCraft's indices, come back as they were.
 mod store {
     use super::*;
 
@@ -703,10 +709,25 @@ mod store {
         Ok(StoredBody { version: version(), bytes: out })
     }
 
+    /// What this build wrote, and nothing else: a cache's body stands for this build's own result.
     pub(super) fn read(stored: &StoredBody) -> Result<ScxBody, BackendError> {
         if stored.version != version() {
             return Err(invalid(format!("a body stored by {}, not {}", stored.version, version())));
         }
+        decode(stored)
+    }
+
+    /// What any build on scx wrote, in every record format scx reads, for a body kept as it was saved
+    /// (behaviour decision 174). Which build wrote it is not told to scx: what it then cannot read for
+    /// certain it refuses by name, and that stands.
+    pub(super) fn read_saved(stored: &StoredBody) -> Result<ScxBody, BackendError> {
+        if !stored.version.starts_with("scx ") {
+            return Err(invalid(format!("a body stored by {}, not scx", stored.version)));
+        }
+        decode(stored)
+    }
+
+    fn decode(stored: &StoredBody) -> Result<ScxBody, BackendError> {
         let scx = stored.bytes.strip_prefix(MAGIC.as_slice()).ok_or_else(|| invalid("not a stored scx body"))?;
         let doc = scx_brep::Document::default();
         let body = scx_record::decode(scx, &doc, scx_record::Limits::DEFAULT).map_err(|e| failed("restore: scx_record", e))?;

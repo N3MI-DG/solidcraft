@@ -2370,6 +2370,7 @@ mod robustness;
 mod round_both_pieces_saved;
 mod round_under_taller_wall_saved;
 mod rounded_loft_face;
+mod saved_on_another_scx;
 mod seam_point_follows_height_saved;
 mod shell_blind_beside_through_hole_saved;
 mod shell_lost_pocket_saved;
@@ -14846,33 +14847,59 @@ fn slot_wall_chamfer(window: Option<(f64, f64)>, distance: f64) -> Value {
     json!({"edges": edges, "distance": distance})
 }
 
+/// What a 0.4 mm chamfer along [`slot_wall_beside_a_rounded_groove`]'s chain takes off, from the drawn
+/// shape: the sections square to the edge added up along it, each bounded by 0.4 mm along the slope,
+/// the round or the groove, 0.4 mm down the slot's wall and the line between the two ends, and what
+/// of them lies past the slot's back wall or the block's front left out. On the flat slope a section
+/// is `0.4² / 2 · sin 72.61°` = 0.0763 mm² (the slope and the wall meet at `acos(sin 25° / √2)` =
+/// 72.61°), in the groove, where they meet at less, about 0.06, and the edge is about 4 mm long. The
+/// groove is taken as its strip is drawn, corners to 4 decimals: radius 2.9999712, axis 2.4999760
+/// above the slope. The sum is converged to 1e-8.
+const SLOT_CHAIN_CHAMFER: f64 = 0.273_478_137;
+/// The chamfer's area, 1.602 mm², and the window's, 0.2 by 0.4 · √2, times the design tolerance, 1e-6 mm:
+/// what the built faces may be off on average. scx fits a chamfer's face to 5e-6 mm, so a single point
+/// may be further off than that.
+const SLOT_CHAMFER_WITHIN: f64 = 1.7e-6;
+
+/// Test change (scx PF8867): the chain's chamfer was expected to take off 0.44378 mm³, more than
+/// the edge's 4 mm times the largest section, 0.31. It is [`SLOT_CHAIN_CHAMFER`], which the port builds from scx
+/// a141f51a92 on.
 #[test]
 fn a_chamfer_along_a_tangent_chain_into_a_round_is_not_refused_as_overlapping_itself() {
     // The chain alone at 0.4 mm builds: its chamfers meet at shared sections that lie well before
     // the edges' vertices on the slanted wall, and the band check no longer takes the third one's
-    // rail beside the end of the first edge for an overlap. Removed: 0.4438 (the case's interval
-    // in solidcore's corpus, worked out independently).
+    // rail beside the end of the first edge for an overlap.
     let mut s = slot_wall_beside_a_rounded_groove(None);
     let before = volume(&mut s);
     run(&mut s, "solid.chamfer", slot_wall_chamfer(None, 0.4));
     let removed = before - volume(&mut s);
-    assert!((removed - 0.44378).abs() < 0.003, "{removed}");
+    assert!((removed - SLOT_CHAIN_CHAMFER).abs() < SLOT_CHAMFER_WITHIN, "{removed}");
     // A window whose chamfer stays clear of the chain's on the wall (0.07 apart) builds with it,
     // each removing what it does alone.
     let mut s = slot_wall_beside_a_rounded_groove(Some((1.65, 5.10)));
     let before = volume(&mut s);
     run(&mut s, "solid.chamfer", slot_wall_chamfer(Some((1.65, 5.10)), 0.4));
     let removed = before - volume(&mut s);
-    assert!((removed - 0.44378 - 0.016).abs() < 0.003, "{removed}");
+    assert!((removed - SLOT_CHAIN_CHAMFER - 0.016).abs() < SLOT_CHAMFER_WITHIN, "{removed}");
 }
 
+/// Test change (scx PF8867): the windows at (1.75, 5.10) and (1.80, 5.05) were refused with the two
+/// others. That chamfer took off too much ([`SLOT_CHAIN_CHAMFER`]). Its rail lies 0.4 mm down the wall,
+/// square to the edge. The nearer upper corner of the window's chamfer, 0.4 above the window, lies
+/// 0.40177 and 0.40525 down for these two, so both fit, and each takes off what it does alone; for the
+/// other two it lies 0.38996 and 0.37861 down, past the rail.
 #[test]
 fn a_chamfer_whose_band_overlaps_a_chain_chamfer_is_refused_naming_a_size_that_builds() {
-    // Windows whose chamfer reaches past the chain's rail on the wall: by about 0.01, 3e-4 (as
-    // the band check samples it: less than the ten tolerances, 4e-4, it let through before, where
-    // the trim leaked), 0.016 and 0.029 mm. Each is refused as too large, not failed, naming a
-    // size that builds.
-    for window in [(1.75, 5.10), (1.80, 5.05), (1.90, 4.98), (1.95, 4.95)] {
+    for window in [(1.75, 5.10), (1.80, 5.05)] {
+        let mut s = slot_wall_beside_a_rounded_groove(Some(window));
+        let before = volume(&mut s);
+        run(&mut s, "solid.chamfer", slot_wall_chamfer(Some(window), 0.4));
+        let removed = before - volume(&mut s);
+        assert!((removed - SLOT_CHAIN_CHAMFER - 0.016).abs() < SLOT_CHAMFER_WITHIN, "{window:?}: {removed}");
+    }
+    // Windows whose chamfer reaches past the chain's rail on the wall. Each is refused as too large,
+    // not failed, naming a size that builds.
+    for window in [(1.90, 4.98), (1.95, 4.95)] {
         let mut s = slot_wall_beside_a_rounded_groove(Some(window));
         let e = s.execute("solid.chamfer", &slot_wall_chamfer(Some(window), 0.4)).unwrap_err().to_string();
         assert!(!e.contains("1001") && !e.contains("leak"), "{window:?}: {e}");

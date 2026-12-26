@@ -1416,6 +1416,24 @@ Each entry says:
 - **Decided:** Brett, 2026-12-25 (D159).
 - **Tests:** engine `chamfers_wider_than_their_flat_meet_in_a_ridge_unless_one_plane_is_asked`, `a_saved_chamfer_pair_keeps_the_shape_of_the_kernel_that_saved_it`; doc `a_chamfer_saved_before_the_choice_keeps_the_shape_its_kernel_built`; kernel `map_on_threads_carries_the_chamfers_meet_scope`; window `a_chamfers_one_plane_row_maps_to_one_plane`.
 
+### 169. A round tip follows the side that Offset Face moves, and a round end of half a turn or more stays (scx PF8061)
+- **The case:** a lug whose two sides lean towards each other, with a round tip (an arc under 180°) tangent to both. Offset Face moves one side, back or out.
+- **Before:** solidcore 0.68 refuses this where the sides lean by up to 2° each. From 3° its tip follows.
+- **Now:** the tip follows at every lean. It keeps its radius and stays tangent to both sides, so it moves back as well as out. At a lean of 2° and 1.5 mm in, it moves back by 21.49 mm.
+- **What stays:** a round end of 180° or more, such as the big end of a link or the ends of a slot. It is the boss the sides run into and stays where it was drawn. A side moved out ends in a step on it, and a side moved in cuts it.
+- **Truth:** worked out from the drawn sizes: the tip's centre is where both sides are its radius away.
+- **Decided:** the tip by Brett, 2026-12-25 (dashboard D156, "follow"). The end of 180° or more is not part of that answer: it is the shared reading of scx's coordinator and ours, 2026-12-25.
+- **Tests:** engine `a_lugs_round_tip_follows_the_side_that_is_moved`, `a_round_end_of_half_a_turn_or_more_stays_when_a_side_is_moved`.
+- **Status:** in the port, since round 42 or earlier (checked at leans of 1° to 5°, on a link and on a slot).
+
+### 170. A round or chamfer that runs over a low pin or tube covers it (scx PF8695, PF8899)
+- **The case:** a round or chamfer at the foot of a wall is large enough to run over a low pin or tube that stands in its way.
+- **To be:** the blend's material covers the pin, or the tube's ring. Only the bores stay open, and whatever stands out of the blend stays standing.
+- **Existing designs:** the saved body is kept where the rebuilt one differs, through the check on opening (decision 97).
+- **Truth:** the volumes come from the drawn sizes, not from another program.
+- **Decided:** Brett, 2026-12-25 (dashboard D160, "cover").
+- **Status:** not in the port yet; waits for scx PF8695 and PF8899. The tests of #38336 and #38410 change with it.
+
 ### 172. Offset Face says when the move uses up a face, such as a round whose wall is moved away (scx D163, APP-95)
 - **The case:** a block with a wall on it and a round at the wall's foot. The wall's top is moved down to the block. The round has nothing left to lean on.
 - **Before:** main's solidcore refuses this. The port up to round 42 built the plain block, without the round, and said nothing. A top moved down past its chamfer lost the chamfer in silence too, in main as well.
@@ -1425,6 +1443,28 @@ Each entry says:
 - **Existing designs:** they rebuild once to the same shape, and may show the new warning.
 - **Decided:** Brett, 2026-12-25 (D163, "drop").
 - **Tests:** engine `an_offset_face_that_uses_up_a_chamfer_says_so`, `an_offset_face_that_takes_a_rounds_wall_away_says_the_round_is_gone`.
+- **Status:** in the port.
+
+### 173. A STEP file whose flat contradicts its own loop: the loops decide (scx PF9330, main #25090)
+- **The case:** a ball cut flat, whose file says one thing with the flat's normal and the other with both loops' way round. By the normal the part is the cap above the cut. By the loops it is the rest of the ball.
+- **Before:** 0.68 read the cap (54.454 mm³ of a ball of radius 5 cut at 3). The port up to round 42 did too, but only because of where the sphere's poles lay: with a pole on each side of the cut it read the rest.
+- **Now:** both loops agree, so they are followed wherever the poles lie. The part is the rest of the ball (469.145 mm³), and the import says "1 faces turned over: their loops disagree with their same_sense".
+- **Unchanged:** a file whose dome's loop runs the same way as the flat's is still the cap.
+- **Existing designs:** one that keeps the file inside is compared with its saved shape on opening. It keeps the saved cap and says so, and Use Rebuilt Body shows the rest. A component linked to the file follows the file, as always: it shows the rest, and every open says that it came out differently.
+- **Decided:** scx's coordinator, 2026-12-25.
+- **Tests:** kernel `a_flat_that_contradicts_its_loop_is_turned_and_a_loop_run_like_the_flats_leaves_the_patch`, engine `a_body_that_differs_from_what_an_earlier_scx_saved_is_kept_as_saved`.
+- **Status:** in the port.
+
+### 174. A design saved on an earlier scx keeps its saved shapes (APP-99)
+- **Before:** a design's saved shapes were read back only by a build on the very same scx. Any other build said "its saved shape could not be read" of every body and showed the rebuild, so a changed result was never held against the saved one (decision 97 speaks of "another build", and this was not true of builds on another scx).
+- **Now:** a saved design's own shapes are read whichever scx wrote them, in every record format scx reads. They are then held against the rebuild as decision 97 says: the same is not mentioned, and a different or undecided one is kept as saved and said.
+- **Refused:** where scx cannot read a record for certain, it refuses it by name. The message is today's, and the bytes stay in the file (decision 123). SolidCraft never tells scx which build wrote a record to get past a refusal.
+- **Poles (decision 57):** builds up to round 41 counted a ball's poles and a cone's apex as edges. The history saved with such a body is brought to today's count by the body's own poles. Where it names edges of the bodies it was built from, whose poles are not known any more, it is left out and the shape is kept, as decision 123 does.
+- **Caches stay exact:** kept imports, kept opened designs and a saved model taken as current are only ever this build's own, on the same scx. The saved model now names scx's results epoch beside the digest of SolidCraft's source, so a build of the same source on another scx rebuilds and compares.
+- **Bodies without history (Remove History):** their shape is the design's own record and opened before too. Only the needless message is gone.
+- **Linked components:** a rebuild that came out differently was said on the first open and not on the next, because the first open kept its rebuild for a quicker second open. A rebuild of which the open said something is no longer kept.
+- **Decided:** the coordinator, 2026-12-25.
+- **Tests:** engine `saved_on_another_scx` (files of rounds 41 and 42), kernel `a_history_saved_while_poles_were_edges_keeps_each_edges_own_entry`, `a_linked_body_that_came_out_differently_is_said_on_every_open`, kernel `a_body_another_scx_stored_is_read_as_a_designs_own_and_never_as_a_caches`, io `the_scx_epoch_keys_the_cache`.
 - **Status:** in the port.
 
 ### 175. Every warning the kernel gives of a result is said on the feature

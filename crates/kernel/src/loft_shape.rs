@@ -728,7 +728,7 @@ pub fn loft_paired_points(
 /// segments on section `k`), and the caps.
 pub(crate) fn loft_body(made: scx_make::Made<scx_make::loft::LoftFaces>, counts: &[usize]) -> Result<crate::body::Body> {
     use solidcraft_kernel_api::history::{Change, FaceOrigin, FaceProv};
-    crate::validation::loft_angle_off(&made.faces.warnings);
+    crate::validation::loft_warnings(&made.faces.warnings);
     let faces = made.faces;
     let mut held = crate::scx::ScxBody::hold(made.body);
     let (face_ids, edge_count) = (held.ids().faces.clone(), held.ids().edges.len());

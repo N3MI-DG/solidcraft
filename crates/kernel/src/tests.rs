@@ -6207,3 +6207,26 @@ fn a_shell_open_at_a_cut_dome_runs_its_wall_on_to_the_outside() {
         assert!(s.validity().is_empty(), "cut {cut}: {:?}", s.validity());
     }
 }
+
+/// Two pockets of a block, one from the top and one from below, whose corners meet at (15, 15, 5) and
+/// nowhere else: the second cut says that the block touches itself there. Two blocks that only touch
+/// at a corner are two solids, which the feature makes two bodies of, so the Boolean says nothing.
+#[test]
+fn a_cut_whose_result_touches_itself_at_a_point_says_where() {
+    let bx = |lo: [f64; 3], hi: [f64; 3]| crate::box_solid(Vec3::from(lo), Vec3::from(hi)).unwrap();
+    let block = bx([0.0; 3], [30.0, 30.0, 10.0]);
+    let once = crate::boolean(&block, &bx([5.0, 5.0, 5.0], [15.0, 15.0, 12.0]), BoolOp::Cut).unwrap().unwrap();
+    let _ = crate::take_feature_notices();
+    let twice = crate::boolean(&once, &bx([15.0, 15.0, -2.0], [25.0, 25.0, 5.0]), BoolOp::Cut).unwrap().unwrap();
+    assert!((twice.volume_at(1e-9).unwrap() - (9000.0 - 500.0 - 500.0)).abs() < 1e-9);
+    let said = crate::take_feature_notices();
+    let want = "the result touches itself at a single point near (15, 15, 5): the parts on either side share only that point there";
+    assert_eq!(said, [want]);
+    // Said once: a later cut elsewhere doesn't repeat what the block already had.
+    let later = crate::boolean(&twice, &bx([26.0, 1.0, -2.0], [29.0, 4.0, 12.0]), BoolOp::Cut).unwrap().unwrap();
+    assert!((later.volume_at(1e-9).unwrap() - (8000.0 - 90.0)).abs() < 1e-9);
+    assert_eq!(crate::take_feature_notices(), Vec::<String>::new());
+    let two = crate::boolean(&bx([0.0; 3], [10.0; 3]), &bx([10.0; 3], [20.0; 3]), BoolOp::Union).unwrap().unwrap();
+    assert_eq!(two.material_region_count(), 2);
+    assert_eq!(crate::take_feature_notices(), Vec::<String>::new());
+}

@@ -1553,7 +1553,7 @@ fn loft_regions_by(sections: &[(Plane, Region2)], joins: LoftJoins, shape: &Loft
     }
     let degree = (sections.len() - 1).min(3);
     let made = crate::scx::with_cx(|cx| scx_make::loft::loft_capped_loops(&loops, degree, cx)).map_err(|e| loft_error(e, sections.len()))?;
-    crate::validation::loft_angle_off(&made.warnings());
+    crate::validation::loft_warnings(&made.warnings());
     // Each wall from the profile segments of the matched segments it covers.
     let mut roles: crate::surfaces::Roles = std::collections::HashMap::new();
     let mut name = |face: scx_brep::FaceId, sources: &[scx_make::loft::SectionCurve], l: usize| {

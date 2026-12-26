@@ -644,7 +644,7 @@ pub(crate) fn loft_to_point(
                 scx_make::loft::loft_rails_to_point(core::slice::from_ref(&s), p3(apex), &rails, rail_fit(fit), tolerance, cx)
                     .map_err(|e| loft_refused("scx_make::loft::loft_rails_to_point", e, 1))?
             };
-            crate::validation::loft_angle_off(&made.warnings());
+            crate::validation::loft_warnings(&made.warnings());
             let mut roles = Roles::default();
             roles.cap(made.faces.start, false);
             roles.cap(made.faces.end, true);
@@ -666,7 +666,7 @@ pub(crate) fn loft_to_point_tangent(
         with_cx(|cx| {
             let made =
                 scx_make::loft::loft_to_point_tangent(&s, p3(apex), cx).map_err(|e| loft_refused("scx_make::loft::loft_to_point_tangent", e, 1))?;
-            crate::validation::loft_angle_off(&made.warnings());
+            crate::validation::loft_warnings(&made.warnings());
             let mut roles = Roles::default();
             roles.cap(made.faces.start, false);
             roles.cap(made.faces.end, true);
@@ -702,7 +702,7 @@ pub(crate) fn loft(
                 scx_make::loft::loft_rails(&made_sections, &how, &rails, rail_fit(fit), tolerance, cx)
                     .map_err(|e| loft_refused("scx_make::loft::loft_rails", e, sections.len()))?
             };
-            crate::validation::loft_angle_off(&made.warnings());
+            crate::validation::loft_warnings(&made.warnings());
             let mut roles = Roles::default();
             roles.cap(made.faces.start, false);
             roles.cap(made.faces.end, true);

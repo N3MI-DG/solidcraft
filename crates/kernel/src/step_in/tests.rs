@@ -815,26 +815,28 @@ fn ball_cut_flat(normal: &str, flat: &str, rest: &str, axis: &str, reference: &s
     t
 }
 
-/// A plane beside a sphere face whose one loop runs clockwise settles nothing where it does not
-/// confirm the loop's way round (#25090), and the sphere face stays the patch its loop encloses:
-/// a dome, the sphere above z = 3 (axis along x, so the circle winds round neither its axis nor
-/// a pole), with the flat facing −z and the dome's loop run the same way as the flat's (the
-/// file's loop the wrong way round); and the flat facing −z with its loop run clockwise about its
-/// normal (the flat the wrong way round), the sphere's loop the other way from it, clockwise
-/// round the dome. Neither is completed into the rest of the sphere: the sphere face stays the
-/// patch above the plane its loop encloses, which with the disc bounds the dome whichever way
-/// the reader turns the two, 52π/3, the cap of height 2 of a sphere of radius 5,
-/// π·2²·(3·5 − 2)/3.
+/// A plane beside a sphere face whose one loop runs clockwise, where the two disagree (#25090). The circle
+/// winds round neither the sphere's axis (along x) nor a pole, and the flat faces −z in both files:
+/// the dome above z = 3, 52π/3, the cap of height 2 of a sphere of radius 5, π·2²·(3·5 − 2)/3.
+/// - The dome's loop run the same way as the flat's (the file's loop the wrong way round): the sphere
+///   face stays the patch its loop encloses, the dome.
+/// - The flat's loop run clockwise about its normal, and the sphere's the other way from it: the
+///   file contradicts itself, for the two loops bound the ball below the flat and the flat's
+///   normal says it is the dome above. Both loops agree, so they are followed and the flat is
+///   turned, which the import says: the ball less the dome, 500π/3 − 52π/3.
+///
+/// Test change: the second file was expected as the dome too. scx takes the way round of both loops
+/// over the flat's normal, whatever the sphere's axis (scx PF9330, behaviour decision 173).
 #[test]
-fn a_plane_that_does_not_confirm_a_sphere_faces_loop_leaves_it_the_patch() {
+fn a_flat_that_contradicts_its_loop_is_turned_and_a_loop_run_like_the_flats_leaves_the_patch() {
     use std::f64::consts::PI;
-    let volume = 52.0 * PI / 3.0;
-    for (what, normal, flat, rest) in
-        [("the dome's loop run like the flat's", "0.,0.,-1.", ".F.", ".F."), ("the flat clockwise", "0.,0.,-1.", ".T.", ".F.")]
-    {
-        let t = ball_cut_flat(normal, flat, rest, "1.,0.,0.", "0.,0.,1.");
+    let dome = 52.0 * PI / 3.0;
+    let rest_of_ball = 500.0 * PI / 3.0 - dome;
+    for (what, flat, rest, volume) in [("the dome's loop run like the flat's", ".F.", ".F.", dome), ("the flat clockwise", ".T.", ".F.", rest_of_ball)] {
+        let t = ball_cut_flat("0.,0.,-1.", flat, rest, "1.,0.,0.", "0.,0.,1.");
         let imp = step_import(&t).unwrap_or_else(|e| panic!("{what}: {e}"));
         assert!(!imp.warnings.iter().any(|w| w.contains("outside of their loops")), "{what}: {:?}", imp.warnings);
+        assert!(imp.warnings.iter().any(|w| w == "solid 'Ball': 1 faces turned over: their loops disagree with their same_sense"), "{what}: {:?}", imp.warnings);
         assert_eq!(imp.bodies.len(), 1, "{what}: {:?}", imp.warnings);
         assert!(imp.bodies[0].closed, "{what}: {:?}", imp.warnings);
         let m = measure(&imp.bodies[0].body).unwrap_or_else(|e| panic!("{what}: {e}"));

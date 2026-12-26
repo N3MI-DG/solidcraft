@@ -2331,7 +2331,7 @@ pub fn loft_sheet_planar_g1(sections: &[(Plane, Vec<Seg2>); 2], tangent_at: usiz
     let (first, last) = (first?, last?);
     let made =
         with_cx(|cx| scx_make::loft::loft_sheet_planar_g1(&first, &last, at, crown, faced, cx)).map_err(|e| sheet_loft_error(e, sections.len()))?;
-    crate::validation::loft_angle_off(&made.warnings());
+    crate::validation::loft_warnings(&made.warnings());
     // Each wall from the given segments it runs over, numbered section after section.
     let bases = section_bases(sections.iter().map(|(_, c)| c.len()));
     let mut roles = Roles::new();
@@ -2438,7 +2438,7 @@ fn open_sheet(made: scx_make::Made<scx_make::loft::LoftSheet>, bases: &[usize], 
         }
     }
     let (brep, roles) = faced(made.body, roles, sides)?;
-    crate::validation::loft_angle_off(&made.faces.warnings);
+    crate::validation::loft_warnings(&made.faces.warnings);
     Ok(fresh(brep, &roles, &[]))
 }
 
@@ -2593,7 +2593,7 @@ fn rails_space(
         scx_make::loft::loft_rails_space(&given, &rails, rail_fit(fit), tolerance, scx_make::loft::SpaceEnds::Open, cx)
             .map_err(|e| sheet_loft_error(e, count))
     })?;
-    crate::validation::loft_angle_off(&made.warnings());
+    crate::validation::loft_warnings(&made.warnings());
     let faces = match &made.faces.skin {
         scx_make::loft::SpaceSkin::Sheet(f) => vec![*f],
         scx_make::loft::SpaceSkin::Tube(fs) => fs.clone(),
@@ -2694,7 +2694,7 @@ fn capless_sheet(made: scx_make::Made<scx_make::loft::LoftFaces>, bases: &[usize
         (r.done.body, roles)
     };
     let (brep, roles) = faced(brep, roles, sides)?;
-    crate::validation::loft_angle_off(&made.faces.warnings);
+    crate::validation::loft_warnings(&made.faces.warnings);
     Ok(fresh(brep, &roles, &[]))
 }
 

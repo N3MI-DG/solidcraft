@@ -270,16 +270,6 @@ mod tests {
         crate::measure(b).unwrap().volume
     }
 
-    /// Two blocks of 10 mm that share the corner (10, 10, 10) alone: joined, they are 2000 mm3
-    /// held together by that point, and the feature says so once, naming it.
-    #[test]
-    fn a_join_that_holds_at_one_point_says_so() {
-        let (joined, notes) = said(|| crate::boolean(&block([0.0; 3], [10.0; 3]), &block([10.0; 3], [20.0; 3]), BoolOp::Union).unwrap().unwrap());
-        assert!((volume(&joined) - 2000.0).abs() < 1e-6, "{}", volume(&joined));
-        assert_eq!(notes.len(), 1, "{notes:?}");
-        assert!(notes[0].contains("touches itself at a single point, (10.000, 10.000, 10.000)"), "{notes:?}");
-    }
-
     /// Two blocks that overlap are joined without a word.
     #[test]
     fn a_plain_join_says_nothing() {
