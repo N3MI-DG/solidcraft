@@ -56,11 +56,61 @@ fn boundary_sides_match(on: &Body, other: &Body, point: Vec3, reach: f64) -> Res
     for direction in [Vec3::X, Vec3::Y, Vec3::Z, Vec3::new(1., 1., 1.), Vec3::new(1., 1., -1.), Vec3::new(1., -1., 1.), Vec3::new(1., -1., -1.)] {
         let sides = on.material_sides_at(on_point, direction)?;
         if sides != other.material_sides_at(closest.to, direction)? {
-            return Ok(false);
+            return clear_points_match(on, other, on_point, reach);
         }
         transition |= sides.negative != sides.positive;
     }
     Ok(transition)
+}
+
+/// The widest accuracy above its body's own tolerance that an edge or vertex of `body` states and
+/// that holds `point`, if one does.
+fn stated_accuracy_at(body: &Body, point: Vec3) -> Result<Option<f64>> {
+    let stated = |t: &f64| t.is_finite() && *t > body.tolerance();
+    let mut widest: Option<f64> = None;
+    for v in 0..body.vertex_count() {
+        if let (Some(t), Some(p)) = (body.vertex_tolerance(v).filter(stated), body.vertex_point(v))
+            && p.dist(point) <= t
+        {
+            widest = Some(widest.map_or(t, |w| w.max(t)));
+        }
+    }
+    for e in 0..body.edge_count() {
+        let Some(t) = body.edge_tolerance(e).filter(stated).filter(|t| widest.is_none_or(|w| *t > w)) else { continue };
+        if solidcraft_kernel::point_closest(point, body, Members::Edges(&[e]))?.is_some_and(|c| c.distance <= t) {
+            widest = Some(t);
+        }
+    }
+    Ok(widest)
+}
+
+/// Where `point`, on the wall of both bodies, lies within an accuracy that an edge or corner of one of
+/// them states, that body reads all the faces that meet there and the other only the wall, so their
+/// sides differ on one shape. The two are compared past that accuracy, where each reads its own stock
+/// and void: every point clear of both boundaries must agree, and both stock and void must be met.
+fn clear_points_match(a: &Body, b: &Body, point: Vec3, reach: f64) -> Result<bool> {
+    let Some(accuracy) = stated_accuracy_at(a, point)?.into_iter().chain(stated_accuracy_at(b, point)?).reduce(f64::max) else {
+        return Ok(false);
+    };
+    let clear = accuracy.max(reach);
+    let (mut material, mut void) = (false, false);
+    let axes = [Vec3::X, Vec3::Y, Vec3::Z, Vec3::new(1., 1., 1.), Vec3::new(1., 1., -1.), Vec3::new(1., -1., 1.), Vec3::new(1., -1., -1.)];
+    let points: Vec<Vec3> = axes.iter().flat_map(|&d| [point + d * (4. * clear), point - d * (4. * clear)]).collect();
+    for ((&p, class_a), class_b) in points.iter().zip(a.classify_points(&points)?).zip(b.classify_points(&points)?) {
+        if class_a == PointClass::OnBoundary
+            || class_b == PointClass::OnBoundary
+            || !boundary_distance(a, p, class_a)?.is_some_and(|distance| distance > clear)
+            || !boundary_distance(b, p, class_b)?.is_some_and(|distance| distance > clear)
+        {
+            continue;
+        }
+        if class_a != class_b {
+            return Ok(false);
+        }
+        material |= class_a == PointClass::Inside;
+        void |= class_a == PointClass::Outside;
+    }
+    Ok(material && void)
 }
 
 fn material_probes_match(a: &Body, b: &Body, points: &[Vec3], reach: f64) -> Result<bool> {
