@@ -175,11 +175,47 @@ fn line_and_arc(sk: &mut Sketch) -> (String, String) {
     (line, arc)
 }
 
+/// A curve's derivatives along its arc length, from its derivatives `d` in its own parameter, by
+/// power series in the parameter step: the velocity, its speed, the unit tangent as their quotient,
+/// and each next derivative as the last one's rate over the speed.
+fn unit_speed(d: &[Vec3]) -> Vec<Vec3> {
+    // (f / s) to as many terms as `f` has
+    let divided = |f: &[Vec3], s: &[f64]| {
+        let mut q: Vec<Vec3> = Vec::new();
+        for m in 0..f.len() {
+            let lower = (1..=m).fold(Vec3::ZERO, |sum, i| sum + q[m - i] * s[i]);
+            q.push((f[m] - lower) * (1.0 / s[0]));
+        }
+        q
+    };
+    let mut factorial = 1.0;
+    let mut velocity = Vec::new();
+    for (m, x) in d.iter().enumerate() {
+        factorial *= m.max(1) as f64;
+        velocity.push(*x * (1.0 / factorial));
+    }
+    let mut speed = vec![d[0].len()];
+    for m in 1..d.len() {
+        let square: f64 = (0..=m).map(|i| velocity[i].dot(velocity[m - i])).sum();
+        let cross: f64 = (1..m).map(|i| speed[i] * speed[m - i]).sum();
+        speed.push((square - cross) / (2.0 * speed[0]));
+    }
+    let mut e = divided(&velocity, &speed);
+    let mut out = vec![e[0]];
+    for _ in 1..d.len() {
+        let rate: Vec<Vec3> = e.iter().enumerate().skip(1).map(|(m, x)| *x * m as f64).collect();
+        e = divided(&rate, &speed);
+        out.push(e[0]);
+    }
+    out
+}
+
 /// The derivatives along its arc length of `curve` at `t`, read with its parameter (`rising`) or
 /// against it, as far as `order`.
-fn arc_length_jet(curve: &solidcraft_kernel::api::record::brep::Curve, t: f64, rising: bool, order: usize) -> Vec<Vec3> {
-    let d: Vec<Vec3> = curves::curve_derivatives(curve, t, order, rising).unwrap().unwrap().into_iter().skip(1).collect();
-    let mut e = cad_geom::hermite::unit_speed_derivatives(&d).unwrap();
+fn arc_length_jet(curve: &Curve, t: f64, rising: bool, order: usize) -> Vec<Vec3> {
+    let jet = curve.jet::<MAX_BLEND_ORDER>(t, if rising { Approach::Below } else { Approach::Above });
+    let d: Vec<Vec3> = jet.d.iter().take(order).map(|d| v(d.x, d.y, d.z)).collect();
+    let mut e = unit_speed(&d);
     if !rising {
         for (i, x) in e.iter_mut().enumerate() {
             if i % 2 == 0 {
@@ -193,7 +229,7 @@ fn arc_length_jet(curve: &solidcraft_kernel::api::record::brep::Curve, t: f64, r
 /// The blend `id`'s derivatives along its length at its start and its end, each read the way it
 /// runs.
 fn blend_jets(sk: &Sketch, id: &str, order: usize) -> (Vec<Vec3>, Vec<Vec3>) {
-    let c = wire(sk, id).control_curve().unwrap().curve;
+    let c = wire(sk, id).control_curve().unwrap().curve.to_scx().unwrap();
     (arc_length_jet(&c, 0.0, true, order), arc_length_jet(&c, 1.0, true, order))
 }
 
@@ -275,7 +311,7 @@ fn a_blend_meets_every_kind_of_curve_end_to_g3() {
     let edge = included(&mut sk, &bend_shown(), Some(bend(false)));
     let turned: Vec<Vec3> = bend_shown().iter().rev().map(|p| *p + v(0.0, 0.0, 20.0)).collect();
     let mut flipped = bend(true);
-    if let solidcraft_kernel::api::record::brep::Curve::Spline { points, .. } = &mut flipped.curve {
+    if let ExactCurve::Spline { points, .. } = &mut flipped.curve {
         for p in points.iter_mut() {
             p[2] += 20.0;
         }

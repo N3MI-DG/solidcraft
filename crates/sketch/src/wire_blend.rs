@@ -16,19 +16,22 @@
 //!
 //! G2 to G4 (#34066): one Bézier of degree 5, 7 or 9 whose derivatives along its arc length at
 //! each end are the curve's there (curvature vector, then its rate with the torsion, ...), from
-//! each curve's exact form at its end ([`Wire::end_piece`]) and the kernel's derivatives of it;
-//! the maths is [`cad_geom::hermite::blend_bezier`], which at G1 is the cubic above. A blend keeps
+//! each curve's exact form at its end ([`Wire::end_piece`]) and scx's derivatives of it. The
+//! Bézier through those derivatives is not in scx yet (PF8064), so a blend above G1 is refused by
+//! name ([`bezier_between`]), and one saved by main keeps its shape. A blend keeps
 //! what it was made on ([`WireBlend`]) and is made again from its curves after every solve of
 //! the sketch's 3D constraints and every move of their points ([`Sketch::follow_blends`]), so it
 //! follows a curve that moves or turns.
 
+use scx_curve::Curve;
+use scx_nurbs::Approach;
 use serde::{Deserialize, Serialize};
 use solidcraft_geom::prelude::*;
-use solidcraft_kernel::api::Vec3;
-use scx_curve::Curve;
+use solidcraft_values::Vec3;
 
+use crate::exact_curve::{ExactCurve, ExactFrame};
 use crate::model::{Result, Sketch, SketchError};
-use crate::wire::{Wire, WireCurve, WireSpace, drawn_control};
+use crate::wire::{Wire, WireCurve, WireSpace, arc_sweep, drawn_control};
 use crate::wire_solve::{ACCEPT, WireConstraintKind};
 
 /// Degree of the curve a 3D blend is kept as.
@@ -91,7 +94,7 @@ fn exact_leaving(piece: &WireCurve, at: Vec3, natural: WireEnd) -> Option<Vec3> 
     let curve = piece.curve.to_scx()?;
     let (here, other) = exact_end(piece, &curve, at, natural)?;
     // The derivative from inside the interval, where a spline has a knot at its end.
-    let side = if here <= other { scx_nurbs::Approach::Above } else { scx_nurbs::Approach::Below };
+    let side = if here <= other { Approach::Above } else { Approach::Below };
     let d = curve.jet::<1>(here, side).d[0];
     let tangent = Vec3::new(d.x, d.y, d.z).normalized().filter(|t| t.is_finite())?;
     Some(if here >= other { tangent } else { tangent * -1.0 })
@@ -108,9 +111,23 @@ fn holds_blend(kind: &WireConstraintKind, id: &str, count: usize) -> bool {
     inner || kind.wires().iter().filter(|w| **w == id).count() > ends
 }
 
-/// A point as the record keeps it.
+/// A point as the exact curves keep it.
 fn coordinates(p: &Vec3) -> [f64; 3] {
     [p.x, p.y, p.z]
+}
+
+/// What a blend above G1 takes from a curve's end: the place, the curve's derivatives there in its
+/// own parameter, first to fourth, and whether the parameter runs the way the blend does.
+type EndJet = (Vec3, [Vec3; MAX_BLEND_ORDER], bool);
+
+/// The control points of the Bézier of degree `2·order + 1` that leaves the first curve and
+/// arrives at the second with the derivatives they have along their arc lengths there, `order` of
+/// them.
+///
+/// HAND-OFF POINT: scx has no such Bézier in space yet (PF8064), so it is refused by name. When it
+/// has, this is the one place to call it from.
+fn bezier_between(_leaves: &EndJet, _arrives: &EndJet, order: usize) -> Result<Vec<Vec3>> {
+    Err(SketchError::Invalid(format!("not supported yet: a 3D blend curve of G{order}; choose Tangent (G1)")))
 }
 
 impl Wire {
@@ -152,8 +169,8 @@ impl Wire {
 
     /// The exact curve of the curve's piece at `end`, read where [`Wire::end_leaving`] reads its
     /// direction, the parameter of that end, and whether the parameter rises towards it (runs on
-    /// past it the way the curve leaves it): a line as itself, an arc as the kernel's exact arc
-    /// through its three points, a control point spline as its B-spline, a fit point spline as
+    /// past it the way the curve leaves it): a line as itself, an arc as its circle by the angle
+    /// from its start, a control point spline as its B-spline, a fit point spline as
     /// its end cubic, an included curve as its exact piece. `None` for a curve known only as its
     /// points, and for a 3D point.
     pub fn end_piece(&self, end: WireEnd) -> Option<(Curve, f64, bool)> {
@@ -161,12 +178,13 @@ impl Wire {
             return None;
         }
         let start = end == WireEnd::Start;
-        let unit = |curve: Curve| Some((curve, if start { 0.0 } else { 1.0 }, !start));
-        if self.arc.is_some() {
-            let [a, m, b] = self.fit.as_slice() else {
-                return None;
-            };
-            return unit(curves::arc_through([coordinates(a), coordinates(m), coordinates(b)]).ok()?);
+        let unit = |curve: ExactCurve| Some((curve.to_scx()?, if start { 0.0 } else { 1.0 }, !start));
+        if let Some(arc) = &self.arc {
+            let x = (arc.start - arc.center).normalized()?;
+            let y = arc.normal.cross(x).normalized()?;
+            let frame = ExactFrame { origin: coordinates(&arc.center), x_axis: coordinates(&x), y_axis: coordinates(&y) };
+            let circle = ExactCurve::Circle { frame, radius: arc.radius }.to_scx()?;
+            return Some((circle, if start { 0.0 } else { arc_sweep(arc) }, !start));
         }
         if self.link.is_none() && self.control.is_some() {
             return unit(self.control_curve()?.curve);
@@ -175,15 +193,16 @@ impl Wire {
             let pieces = solidcraft_geom::catmull_rom::beziers(&self.fit)?;
             let piece = if start { pieces.first() } else { pieces.last() }?;
             let knots = vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-            return unit(Curve::Spline { knots, points: piece.iter().map(coordinates).collect() });
+            return unit(ExactCurve::Spline { knots, points: piece.iter().map(coordinates).collect() });
         }
         if let Some(piece) = if start { self.exact.first() } else { self.exact.last() } {
             let at = *(if start { self.pts.first() } else { self.pts.last() })?;
-            let (here, other) = exact_end(piece, at, end)?;
-            return Some((piece.curve.clone(), here, here >= other));
+            let curve = piece.curve.to_scx()?;
+            let (here, other) = exact_end(piece, &curve, at, end)?;
+            return Some((curve, here, here >= other));
         }
         match self.fit.as_slice() {
-            [a, b] if self.link.is_none() => unit(Curve::Line { start: coordinates(a), end: coordinates(b) }),
+            [a, b] if self.link.is_none() => unit(ExactCurve::Line { start: coordinates(a), end: coordinates(b) }),
             _ => None,
         }
     }
@@ -218,10 +237,10 @@ impl Sketch {
     /// The control points of the blend from end `a` of one 3D curve to end `b` of another with
     /// continuity `order` (G1 to G4), and the coordinates the curves are kept in: at G1 those of
     /// [`Sketch::blend_control_points`]; above it the Bézier of degree `2·order + 1` that meets
-    /// each curve's derivatives along its arc length ([`cad_geom::hermite::blend_bezier`]), from
+    /// each curve's derivatives along its arc length ([`bezier_between`]), from
     /// the curve's exact form at that end ([`Wire::end_piece`]). Refused as
     /// [`Sketch::blend_control_points`] is, for an order out of range, and above G1 for a curve
-    /// known only as its points or with no derivatives that far at its end.
+    /// known only as its points or with no derivatives that far at its end; for now above G1 always.
     pub fn blend_control_points_to(&self, a: (&str, WireEnd), b: (&str, WireEnd), order: usize) -> Result<(Vec<Vec3>, WireSpace)> {
         if !(1..=MAX_BLEND_ORDER).contains(&order) {
             return Err(SketchError::Invalid(format!("a 3D blend's continuity is G1 to G{MAX_BLEND_ORDER}")));
@@ -231,23 +250,23 @@ impl Sketch {
             return Ok((g1.to_vec(), space));
         }
         let [pa, _, _, pb] = g1;
-        let read = |(id, end): (&str, WireEnd)| -> Result<(Vec<Vec3>, bool)> {
+        let read = |(id, end): (&str, WireEnd), at: Vec3, leaves: bool| -> Result<EndJet> {
             let w = self.wires.iter().find(|w| w.id == id).ok_or_else(|| SketchError::Unknown(id.to_string()))?;
             let (curve, t, rising) = w
                 .end_piece(end)
                 .ok_or_else(|| SketchError::Invalid(format!("`{id}` is known only as its points: it has no curvature for a blend above G1")))?;
             // The curve lies below `t` where its parameter rises to its end: the span that ends
             // there is the curve's, at a knot of a spline it is a piece of.
-            let d = curves::curve_derivatives(&curve, t, order, rising)
-                .map_err(|e| SketchError::Invalid(format!("`{id}`: {}", e.0)))?
-                .ok_or_else(|| SketchError::Invalid(format!("`{id}` has no derivatives up to order {order} at that end")))?;
-            Ok((d.into_iter().skip(1).collect(), rising))
+            let jet = curve.jet::<MAX_BLEND_ORDER>(t, if rising { Approach::Below } else { Approach::Above });
+            let d = jet.d.map(|d| Vec3::new(d.x, d.y, d.z));
+            if d.iter().take(order).any(|d| !d.is_finite()) || d.first().is_none_or(|d| d.len() <= 0.0) {
+                return Err(SketchError::Invalid(format!("`{id}` has no derivatives up to order {order} at that end")));
+            }
+            Ok((at, d, rising == leaves))
         };
-        let ((da, rising_a), (db, rising_b)) = (read(a)?, read(b)?);
         // The blend runs away from `a` and into `b`: `a`'s parameter runs with it where it rises
         // towards `a`'s end, `b`'s where it falls from `b`'s end into the curve.
-        let control = cad_geom::hermite::blend_bezier(pa, &da, !rising_a, pb, &db, rising_b)
-            .ok_or_else(|| SketchError::Invalid("the blend could not be built from the curves' derivatives at those ends".into()))?;
+        let control = bezier_between(&read(a, pa, true)?, &read(b, pb, false)?, order)?;
         Ok((control, space))
     }
 

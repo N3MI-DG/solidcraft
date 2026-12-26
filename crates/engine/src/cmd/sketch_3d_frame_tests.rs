@@ -3039,6 +3039,14 @@ fn blend_curve3d_joins_two_drawn_ends_with_the_tangent_cubic() {
     assert_eq!(s.doc.to_json(), before);
 }
 
+/// The unit tangent of `curve` at `t` and its curvature vector there.
+fn tangent_and_curvature(curve: &scx_curve::Curve, t: f64) -> (Vec3, Vec3) {
+    let side = if t > 0.0 { scx_nurbs::Approach::Below } else { scx_nurbs::Approach::Above };
+    let [d1, d2] = curve.jet::<2>(t, side).d.map(|d| Vec3::new(d.x, d.y, d.z));
+    let tangent = d1 * (1.0 / d1.len());
+    (tangent, (d2 - tangent * d2.dot(tangent)) * (1.0 / d1.dot(d1)))
+}
+
 /// #34066, the issue's example: the line (0, 0, 0)–(10, 0, 0) and the arc from A = (20, 5, 5)
 /// through (25, 10, 8) to (30, 15, 5), whose radius is R = 59/6 about C = (25, 10, −11/6) (its
 /// middle point is 3 above the chord's midpoint, a chord of half-length √50: R = (50 + 9)/6).
@@ -3055,10 +3063,7 @@ fn blend_curve3d_g2_meets_the_curvature_of_the_issues_line_and_arc_and_follows_t
     let id = r["curves"][0].as_str().unwrap().to_string();
     let jet = |s: &Session, wire: &str, t: f64| {
         let c = stored_wire(s, sketch, wire).control_curve().unwrap();
-        match solidcraft_kernel::curves::curve_at(&c.curve, t, solidcraft_kernel::curves::CurveOrder::Jet).unwrap().unwrap() {
-            solidcraft_kernel::curves::CurveAt::Jet { tangent, curvature, .. } => (tangent, curvature),
-            other => panic!("{other:?}"),
-        }
+        tangent_and_curvature(&c.curve.to_scx().unwrap(), t)
     };
     let blend = stored_wire(&s, sketch, &id);
     assert_eq!((blend.fit.len(), blend.control.map(|c| c.degree)), (6, Some(5)));
@@ -3073,11 +3078,7 @@ fn blend_curve3d_g2_meets_the_curvature_of_the_issues_line_and_arc_and_follows_t
     let sk = s.doc.sketch(sketch).unwrap();
     let new_arc = &sk.wires[sk.wire_index(&arc).unwrap()];
     let (piece, t, _) = new_arc.end_piece(solidcraft_sketch::WireEnd::Start).unwrap();
-    let Some(solidcraft_kernel::curves::CurveAt::Jet { curvature, .. }) =
-        solidcraft_kernel::curves::curve_at(&piece, t, solidcraft_kernel::curves::CurveOrder::Jet).unwrap()
-    else {
-        panic!("no jet");
-    };
+    let (_, curvature) = tangent_and_curvature(&piece, t);
     // Now the middle point is 5 above the chord: R = (50 + 25)/10 = 7.5.
     assert!((curvature.len() - 1.0 / 7.5).abs() < 1e-9, "{curvature:?}");
     near(jet(&s, &id, 1.0).1, curvature);
