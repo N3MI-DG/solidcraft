@@ -881,7 +881,7 @@ fn a_curve_that_turns_a_half_turn_makes_one_wall_however_its_profile_is_swept() 
     // two corners are square: each fills u^2, and the cubic turns by pi, which adds pi u^2 / 2.
     let taper = 5.0_f64.to_radians();
     let u = 5.0 * taper.det_tan();
-    let speed = |t: f64| ((36.0 - 72.0 * t).powi(2) + (48.0 * t * (1.0 - t)).powi(2)).sqrt();
+    let speed = |t: f64| ((36.0 - 72.0 * t).det_powi(2) + (48.0 * t * (1.0 - t)).det_powi(2)).sqrt();
     let steps = 2000;
     let simpson = |i: u32| {
         if i == 0 || i == steps {

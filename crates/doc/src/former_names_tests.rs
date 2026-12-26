@@ -1632,7 +1632,7 @@ fn on_spring(r: f64, z: f64, turn: f64) -> [f64; 3] {
 /// its name, and whether the design asks for the pick again.
 fn spring_face(name: &str, at: [f64; 3], by: By) -> (String, bool) {
     let mut doc = design(vec![spring()]);
-    doc.add_feature(kind(json!({"type": "offset_face", "faces": [at], "distance": "1"})), Some("Move".into())).unwrap();
+    doc.add_feature(kind(json!({"type": "offset_face", "faces": [at], "distance": "1"})), Some("Move")).unwrap();
     let mut file = saved(&doc, by);
     file["features"][1]["face_names"] = json!([name]);
     let opened = open(&file);
@@ -1731,7 +1731,7 @@ fn faces_of(features: &[Value]) -> Vec<(String, [f64; 3])> {
 fn a_wedges_and_a_domes_faces_saved_by_their_places_are_the_ones_under_their_points() {
     let picked = |features: &[Value], name: &str, at: [f64; 3]| {
         let mut doc = design(features.to_vec());
-        doc.add_feature(kind(json!({"type": "offset_face", "faces": [at], "distance": "1"})), Some("Move".into())).unwrap();
+        doc.add_feature(kind(json!({"type": "offset_face", "faces": [at], "distance": "1"})), Some("Move")).unwrap();
         let mut file = saved(&doc, By::Release);
         file["features"][features.len()]["face_names"] = json!([name]);
         let opened = open(&file);

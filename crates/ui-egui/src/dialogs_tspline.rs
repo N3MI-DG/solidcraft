@@ -27,7 +27,7 @@ use crate::{
 use serde_json::{Value, json};
 use solidcraft_engine::Sel;
 use solidcraft_engine::doc::expr::Kind as ValueKind;
-use solidcraft_engine::kernel::{Builds as _, Construction, Continuity};
+use solidcraft_engine::kernel::{Construction, Continuity};
 
 /// The degrees the form offers, in its order: (degree, message id of its name).
 const DEGREES: [(usize, &str); 2] = [(3, "ui.tspline.degree_cubic"), (1, "ui.tspline.degree_linear")];

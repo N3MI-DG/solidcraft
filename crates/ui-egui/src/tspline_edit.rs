@@ -68,7 +68,7 @@ use serde_json::{Value, json};
 use solidcraft_engine::Sel;
 use solidcraft_engine::doc::FeatureKind;
 use solidcraft_engine::doc::tspline_surface::is_shaped;
-use solidcraft_engine::kernel::{Builds as _, Construction, Continuity};
+use solidcraft_engine::kernel::{Construction, Continuity};
 use solidcraft_kernel::form_queries::view::{self as form_maths, Projection};
 use solidcraft_kernel::tspline::{MAX_WEIGHT, MIN_WEIGHT};
 use solidcraft_math::det::DetMath as _;
