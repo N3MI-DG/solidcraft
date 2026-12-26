@@ -1410,18 +1410,25 @@ fn a_cube_reduced_to_fit_saved_by_0_69_0_keeps_its_size() {
 
 /// A 10 x 25 x 9.9 bar with its four long edges asked at 6, reduced to fit, as SolidCraft 0.69.0
 /// saved it (`reduced-bar-long-edges-0.69.0.sc`): reduced to 4.95, so `(4 - pi) 4.95^2` is gone along
-/// 25. A refusal's suggestion may name another size than it did, but a reduced radius is still
-/// searched from the size it was: made new the bar comes out as 0.69.0 made it, and the saved file
-/// opens and rechecks with nothing to say.
+/// 25. The saved file opens and rechecks with nothing to say.
+///
+/// Test change (behaviour decision 39, rule B): main reduces the bar made new to 4.95 too, half its
+/// height. Two equal rounds that overlap on a face between parallel faces are a fit on scx: both keep
+/// their shape and meet in a sharp ridge. So the largest radius that fits is 5, half the width. The
+/// rounds of the lower edges are then one arc about (5, 5) and those of the upper ones one about
+/// (5, 4.9), and the section is the overlap of these two discs, `d = 0.1` apart:
+/// `2 r^2 acos(d / 2r) - (d / 2) sqrt(4 r^2 - d^2)`.
 #[test]
-fn a_bar_s_round_reduced_to_fit_comes_out_as_0_69_0_reduced_it() {
+fn a_bar_s_round_reduced_to_fit_meets_in_a_ridge_and_one_0_69_0_reduced_keeps_its_size() {
     let want = 25.0 * (10.0 * 9.9 - (4.0 - PI) * 4.95 * 4.95);
+    let (r, d) = (5.0f64, 0.1f64);
+    let ridged = 25.0 * (2.0 * r * r * (d / (2.0 * r)).det_acos() - 0.5 * d * (4.0 * r * r - d * d).sqrt());
     let mut fresh = Session::default();
     run(&mut fresh, "solid.box", json!({"length": 10, "width": 25, "height": 9.9, "corner": [0, 0, 0]}));
     let along = json!([[0, 12.5, 0], [10, 12.5, 0], [0, 12.5, 9.9], [10, 12.5, 9.9]]);
     run(&mut fresh, "solid.fillet", json!({"edges": along, "radius": 6, "fit": "reduce"}));
     let made = volume(&mut fresh);
-    assert!((made - want).abs() < 1e-6, "made here: {made} vs {want}");
+    assert!((made - ridged).abs() < 1e-6, "made here: {made} vs {ridged}");
 
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/reduced-bar-long-edges-0.69.0.sc");
     let mut opened = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
@@ -2549,24 +2556,29 @@ fn a_strip_round_beside_a_slot_saved_by_0_70_0_stays_as_saved() {
 }
 
 /// A corner cut 3 x 3 with a slot across one edge, both edges chamfered 2.6 with every piece picked,
-/// then a hole drilled clear of them, saved by 0.70.0. 0.70.0 cut the interrupted edge's chamfer on
-/// through the material beside the slot (the strip chamfered whole, then slotted: 7670.252043944).
-/// Each chamfer now runs over its own edge's length: 7671.149851841, both by the sections' areas. The
-/// design opens as saved, the rebuild says it came out differently and keeps it with the hole, and
-/// Undo gives the new shape, the hole still in it.
+/// then a hole drilled clear of them, saved by 0.70.0. The chamfer reaches past the slot's wall, so
+/// the edge the slot parts has one chamfer, which runs through behind the slot. The design opens and
+/// rebuilds as saved.
+///
+/// Test change (behaviour decision 188): main now runs each piece's chamfer over that piece alone,
+/// 7671.149851841 by the sections' areas, and says that the design came out differently. An ear stays
+/// between the two pieces there. The chamfer's section at the edge (0, 3) is the triangle (0, 3),
+/// (0, 5.6), (c, 3 - c) with `c = 2.6 / sqrt 2`, and the slot takes y from 0.9 to 3.9 over 1.5 of z.
+/// Past y = 3.9 the section leaves a triangle 1.7 by `1.7 c / (2.6 + c)`: 0.598539 over 1.5 is the ear,
+/// 0.897808, which the one chamfer takes too: 7670.252043944.
 #[test]
-fn a_strip_chamfer_beside_a_slot_saved_by_0_70_0_is_kept_and_says_so() {
-    let (saved, now) = (7670.252043944, 7671.149851841);
+fn a_strip_chamfer_beside_a_slot_saved_by_0_70_0_stays_as_saved() {
+    let c = 2.6 / 2.0f64.sqrt();
+    let ear = 1.5 * 0.5 * 1.7 * (1.7 * c / (2.6 + c));
+    let want = 7671.149851841 - ear;
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/strip-beside-slot-chamfer-0.70.0.sc");
     let mut opened = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
     run(&mut opened, "doc.open", json!({"path": path.to_string_lossy()}));
-    assert!((volume(&mut opened) - saved).abs() < 1e-6, "as saved: {}", volume(&mut opened));
+    assert!((volume(&mut opened) - want).abs() < 1e-6, "as saved: {}", volume(&mut opened));
     let said = opened.settle_recheck(true).join(" ");
-    assert!(said.contains("came out differently"), "{said}");
-    assert!((volume(&mut opened) - saved).abs() < 1e-6, "kept as saved: {}", volume(&mut opened));
-    run(&mut opened, "edit.undo", json!({}));
-    assert!((volume(&mut opened) - now).abs() < 1e-6, "rebuilt: {}", volume(&mut opened));
-    assert!(opened.model.results.iter().all(|r| r.error.is_none()), "the hole still builds");
+    assert!(!said.contains("came out differently"), "{said}");
+    assert!((volume(&mut opened) - want).abs() < 1e-6, "rebuilt: {}", volume(&mut opened));
+    assert!(opened.model.results.iter().all(|r| r.error.is_none()), "{said}");
 }
 
 /// A strip's end edge picked besides its two sides (#36478: a 20 cube's upright edge chamfered 1,
@@ -3362,12 +3374,22 @@ fn a_round_over_a_cone_says_that_it_follows_it() {
 }
 
 /// #36291: a peg on the side of a step 0.2 high, 0.05 clear of the floor, is held by nothing but
-/// the side wall. A round of 1 on the step's top edge takes that whole wall, so the peg comes
-/// loose whatever is kept: the round is built, and its reply says Body1 is in two pieces. The same
-/// round without the peg leaves one piece and says nothing of it.
+/// the side wall. A round of 1 on the step's top edge takes that whole wall. The peg's walls are
+/// carried on to the round, so the body stays one piece and nothing is said of pieces.
+///
+/// Test change (behaviour decision 187): main left the peg loose, in two pieces, and said so.
+///
+/// The ball touches the top (z = 20.2) and passes through the step's foot at (10, 20), so its centre is
+/// at x = 9.4, z = 19.2. It takes `0.6 - (0.24 + asin(0.6) / 2)` of the section along 10. The peg adds
+/// its own 0.08 and, over z from 20.05 to 20.15, what lies between the round's surface
+/// `x = 9.4 + sqrt(1 - (z - 19.2)^2)` and the wall's old place, 0.4 wide.
 #[test]
-fn a_round_that_cuts_a_peg_loose_is_built_and_says_so() {
-    for (peg, pieces) in [(true, 2), (false, 1)] {
+fn a_peg_on_a_wall_a_round_takes_is_carried_on_to_the_round() {
+    // The area under the unit circle from 0 to u.
+    let under = |u: f64| 0.5 * (u * (1.0 - u * u).sqrt() + u.det_asin());
+    let bare = 4020.0 - 10.0 * (0.6 - under(0.6));
+    let with_peg = bare + 0.08 + 0.4 * (0.6 * 0.1 - (under(0.95) - under(0.85)));
+    for (peg, want) in [(true, with_peg), (false, bare)] {
         let mut s = Session::default();
         run(&mut s, "solid.box", json!({"length": 20, "width": 10, "height": 20, "corner": [0, 0, 0]}));
         run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 0.2, "corner": [0, 0, 20]}));
@@ -3378,10 +3400,11 @@ fn a_round_that_cuts_a_peg_loose_is_built_and_says_so() {
         }
         run(&mut s, "solid.combine", json!({"target": "Body1", "tools": tools, "operation": "join"}));
         let reply = run(&mut s, "solid.fillet", json!({"edges": [[10, 2, 20.2]], "radius": 1}));
-        let state = s.model.state();
-        assert_eq!(state.body("Body1").unwrap().body.material_region_count(), pieces, "{reply}");
+        assert_eq!(s.model.state().body("Body1").unwrap().body.material_region_count(), 1, "{reply}");
         let warning = reply["warning"].as_str().unwrap_or_default();
-        assert_eq!(warning.contains("Body1 is now 2 separate pieces"), peg, "{reply}");
+        assert!(!warning.contains("separate pieces"), "{reply}");
+        let made = volume(&mut s);
+        assert!((made - want).abs() < 1e-6, "peg {peg}: {made}, not {want}");
     }
 }
 

@@ -1589,3 +1589,19 @@ Each entry says:
 - **No option** brings the solids and surfaces in as bodies.
 - **A part whose shape names no length unit** while its other shapes name two is read at 1 mm per unit, as before, and the import says so.
 - **Tests:** kernel `a_saved_import_takes_construction_bodies_in_their_old_places`, `construction_geometry_is_no_body_of_a_new_import_and_stays_one_of_a_saved_one`, `a_part_with_no_length_unit_beside_two_is_read_in_mm_and_said_without_record_numbers`; engine `a_saved_import_keeps_its_construction_bodies_and_a_new_one_has_none`; doc `construction_left_out_is_saved_only_on_imports_that_have_it`.
+
+### 187. A feature that loses all it stands on to a round or chamfer is carried on to the new surface
+- **The case:** a small peg stands on the side of a low step, clear of the floor, and a round on the step's top edge takes that whole side (SolidCraft #36291).
+- **Before (main):** the peg came loose. The body was in two pieces and a warning said so.
+- **Rule:** the feature's walls run on to the round or chamfer if its whole foot lands there, and only through material that this same blend took away. The body is then one piece. If the foot doesn't land whole, the blend is refused and the feature named. A loose piece is never the result.
+- **What is said:** nothing today; scx may later report that it carried the feature on.
+- **Decided:** scx's coordinator and reviewer, 2026-12-25.
+- **Status:** the peg builds so. The refusal for a boss whose foot doesn't land is not in scx yet (PF8065).
+- **Tests:** engine `a_peg_on_a_wall_a_round_takes_is_carried_on_to_the_round` (volumes 4019.704281 mm³ with the peg and 4019.617506 without, derived in the test).
+
+### 188. An edge a slot parts gets one round or chamfer that runs through behind the slot (scx PF9591, Brett's D161)
+- **The case:** a slot, through or blind, parts an edge. Both pieces are picked, and the round or chamfer reaches past the slot's wall.
+- **Main (0.71):** each piece has a blend over its own length. An ear stays between the two that no pick can remove.
+- **Now:** it is one blend, which takes the ear too, as 0.70.0 did. scx differs from main here on purpose.
+- **Decided:** Brett's D161; scx's coordinator and reviewer confirmed 2026-12-25 that it covers a slot, through or blind.
+- **Tests:** engine `a_strip_chamfer_beside_a_slot_saved_by_0_70_0_stays_as_saved` (the ear derived in the test).

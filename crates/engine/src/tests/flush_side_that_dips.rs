@@ -1,7 +1,12 @@
 use super::*;
 
 /// Runs `commands`, each with its parameters; the last must combine two bodies. The volume of what it
-/// leaves, or its error.
+/// leaves, all of it closed, or its error.
+///
+/// Test change (scx on the port): this demanded one body. Where the side rises off the box's top between
+/// two dips, the overlap lies in pieces that do not touch, and scx gives each as a body of its own. The
+/// integrals the tests compare with are those of the whole overlap, so the pieces are added up; the
+/// bounds are main's.
 fn combined(commands: &[(&str, Value)]) -> std::result::Result<f64, String> {
     let mut s = Session::default();
     let ((id, params), before) = commands.split_last().expect("commands");
@@ -11,8 +16,16 @@ fn combined(commands: &[(&str, Value)]) -> std::result::Result<f64, String> {
     s.execute(id, params).map_err(|e| e.to_string())?;
     let m = run(&mut s, "inspect.measure", json!({}));
     let bodies = m["bodies"].as_array().unwrap();
-    assert_eq!(bodies.len(), 1, "{m}");
-    Ok(bodies[0]["volume_mm3"].as_f64().unwrap())
+    assert!(!bodies.is_empty() && bodies.iter().all(|b| b["closed"] == true), "{m}");
+    Ok(bodies.iter().map(|b| b["volume_mm3"].as_f64().unwrap()).sum())
+}
+
+/// Whether `why` is the refusal of the kernel's boolean.
+///
+/// Test change (scx on the port): the tests that take a refusal knew SMLib's words only; scx names its own
+/// boolean at the start of its refusal.
+fn boolean_refused(why: &str) -> bool {
+    why.contains("SMLib boolean") || why.starts_with("scx boolean: ")
 }
 
 /// #36862: a plate whose side is within 6e-5 of a box's top from x = 1.354 on, and starts 7.6e-6 below
@@ -83,7 +96,7 @@ fn a_box_cut_by_a_side_that_changes_sides_along_its_top_is_right_or_refused() {
         .collect();
     match combined(&commands) {
         Ok(volume) => assert!((volume - 761.546451860475).abs() < 1e-3, "{volume}"),
-        Err(why) => assert!(why.contains("SMLib boolean"), "{why}"),
+        Err(why) => assert!(boolean_refused(&why), "{why}"),
     }
 }
 
@@ -112,7 +125,7 @@ fn an_overlap_beside_a_touch_and_a_shallow_crossing_is_whole_or_refused() {
     ];
     let near = |volume: std::result::Result<f64, String>, exact: f64| match volume {
         Ok(volume) => assert!((volume - exact).abs() < 1e-4, "{volume}"),
-        Err(why) => assert!(why.contains("SMLib boolean"), "{why}"),
+        Err(why) => assert!(boolean_refused(&why), "{why}"),
     };
     near(combined(&commands), 0.226227);
     // the plate cut by the box, which is made
@@ -197,7 +210,7 @@ fn a_second_dip_before_a_flush_run_is_not_lost() {
         commands.push(("solid.combine", json!({"target": "Plate", "tools": ["Box"], "operation": operation})));
         match combined(&commands) {
             Ok(volume) => assert!((volume - exact).abs() < 2e-4, "{operation}: {volume}"),
-            Err(why) => assert!(why.contains("SMLib boolean"), "{operation}: {why}"),
+            Err(why) => assert!(boolean_refused(&why), "{operation}: {why}"),
         }
     }
 }

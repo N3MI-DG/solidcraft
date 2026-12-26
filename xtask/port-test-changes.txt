@@ -149,12 +149,15 @@ crates/engine/src/tests.rs::fillet_fit_reduce_keeps_the_radius_where_it_fits D39
 crates/engine/src/tests.rs::fillet_fit_reduce_uses_the_largest_radius_that_fits D39 the edges too large were the 14 x 6 x 10 box's four uprights at 3.5, reduced to 3, the box then widened to 8
 crates/engine/src/tests.rs::fillet_fit_taper_follows_the_room_along_the_edge PF5378+PF5401 against the wall R3 was asserted refused and tapered down to 1.8 mm
 crates/engine/src/tests.rs::renaming_a_split_body_evaluates_nothing D34 the split's other piece kept its name (Caisson (1))
+crates/engine/src/tests/blend_fit.rs::a_bar_s_round_reduced_to_fit_meets_in_a_ridge_and_one_0_69_0_reduced_keeps_its_size D39+PF3326 main reduced the new bar to 4.95, half its height; on scx 5 fits, the rounds meeting in a ridge
 crates/engine/src/tests/blend_fit.rs::a_chamfer_0_69_0_refused_under_a_post_or_across_a_slot_stays_refused_when_opened D125+D154+PF7468 both rebuild: the post on its column, the edge past the slot whole, at the derived volumes
 crates/engine/src/tests/blend_fit.rs::a_chamfer_that_would_free_a_pin_or_cut_past_a_slot_is_refused D125+D154+PF7468 both are built: the pin keeps its column (a test of its own), the chamfer stops flat where the picked edge ends
 crates/engine/src/tests/blend_fit.rs::a_huge_round_whose_corner_fails_is_reduced_to_one_that_builds PF2590 the pin could not build the corner and named no size
+crates/engine/src/tests/blend_fit.rs::a_peg_on_a_wall_a_round_takes_is_carried_on_to_the_round D187 main left the peg loose and said two pieces; scx carries its walls on to the round
 crates/engine/src/tests/blend_fit.rs::a_pin_left_floating_by_a_round_saved_by_0_69_0_is_said_and_rebuilds_joined D134+D136+PF7858 the file asks keep_edges, so the rebuilt round ends at the step's foot (4020.097572 mm³) where main rolls past it (4019.306116)
 crates/engine/src/tests/blend_fit.rs::a_reduced_round_saved_by_0_69_0_whose_radius_parameter_changes_says_so D181 a refusal names a size that builds, not the largest that fits
 crates/engine/src/tests/blend_fit.rs::a_round_past_a_full_round_builds_the_pointed_arch_of_both_rounds D39+PF3326 past 3 the two rounds on each 6 mm end were refused as too large, naming 3 mm and the edge
+crates/engine/src/tests/blend_fit.rs::a_strip_chamfer_beside_a_slot_saved_by_0_70_0_stays_as_saved D188+PF9591 the parted edge gets one chamfer behind the slot, as 0.70.0 saved it; main leaves an ear between the pieces
 crates/engine/src/tests/blend_fit.rs::an_equal_chamfer_wider_than_its_wall_is_refused_naming_the_largest_that_fits D181 a refusal names a size that builds, not the largest that fits
 crates/engine/src/tests/blend_fit.rs::assert_shallow_boss_fillet_refusal D181 a refusal names a size that builds, not the largest that fits
 crates/engine/src/tests/blend_fit.rs::blends_crossing_each_other_build_their_ridge_and_crease D39+PF3326+PF3953 at 3 both were refused as too large, naming 2 mm
@@ -171,6 +174,8 @@ crates/engine/src/tests/chord_g2_band_features.rs::rounds_that_would_remove_a_pi
 crates/engine/src/tests/drafted_off_xy_saved.rs::a_feature_refused_at_a_narrow_bump_names_it D181 a refusal names a size that builds, not the largest that fits
 crates/engine/src/tests/fillet_cone_run_out_saved.rs::a_round_run_out_onto_cone_frusta_saved_by_0_67_1_opens_rebuilt_on_the_cones D97 the round's ends capped by the cones and not by spline faces on them: the same solid, opened as rebuilt
 crates/engine/src/tests/fillet_inside_out_saved.rs::a_fillet_0_69_0_turned_inside_out_is_refused_when_its_design_is_opened unknown scx's reason is the true one (ruling 2026-12-23): the body is turned inside out
+crates/engine/src/tests/flush_side_that_dips.rs::boolean_refused unknown scx names its own boolean at the start of its refusal, SMLib's words were asked
+crates/engine/src/tests/flush_side_that_dips.rs::combined unknown the overlap lies in pieces that do not touch, and scx gives each as a body: their volumes are added up
 crates/engine/src/tests/nudge_slivers.rs::rounds_that_overlap_are_still_refused D39 the rounds were the slab's two long top edges at 2, over half its 3.5 mm thickness, which rule B now...
 crates/engine/src/tests/offset_over_features.rs::a_move_that_would_lose_a_pin_is_refused_and_names_it D125+PF7468 the move keeps the pin, at the derived volume
 crates/engine/src/tests/patch_half_discs_saved.rs::a_patch_whose_edges_cannot_be_worked_out_still_opens unknown the port's look for former edge numbers finds all three picks, the same edges and the same face as without the field

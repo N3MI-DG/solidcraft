@@ -8354,7 +8354,7 @@ fn an_imported_part_combines_the_same_measured_or_not_and_as_saved_by_0_69_0() {
     assert!(!opened.rechecking() && !said.contains("differently"), "{said}");
     let rebuilt = Session::new(solidcraft_doc::Document::from_json(&opened.doc.to_json()).unwrap());
     let mut new = crate::session();
-    let part = crates.join("../kernel-solidcore/tests/fixtures/edges-off-their-faces.step");
+    let part = crates.join("../kernel/tests/fixtures/edges-off-their-faces.step");
     new.execute("doc.open", &json!({"path": part, "reuse_import": false})).unwrap();
     new.execute(
         "solid.box",

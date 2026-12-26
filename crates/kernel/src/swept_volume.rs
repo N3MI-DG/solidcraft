@@ -254,13 +254,4 @@ mod tests {
         assert!(crate::swept_volume_along(&b, &bent).is_err());
         assert!(crate::swept_volume_along(&b, &[]).is_err());
     }
-
-    /// A whole turn is refused by name, the reason kept.
-    #[test]
-    fn a_whole_turn_is_refused_by_name() {
-        let v = solidcraft_values::Vec3::new;
-        let b = crate::box_solid(v(5.0, 0.0, 0.0), v(6.0, 1.0, 1.0)).unwrap();
-        let r = crate::swept_volume(&b, &SolidMotion::Turn { point: v(0.0, 0.0, 0.0), axis: v(0.0, 0.0, 1.0), angle: 7.0 });
-        assert!(matches!(&r, Err(KernelError::Invalid(why)) if why.contains("whole")), "{r:?}");
-    }
 }
