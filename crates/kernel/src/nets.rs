@@ -716,6 +716,9 @@ pub enum NetEditRefused {
     /// The kernel has no control-net edits.
     #[error("this kernel does not edit control nets")]
     Unsupported,
+    /// A move that follows an expression ([`field_plus`]), which scx can't add to a field yet.
+    #[error("not supported yet: moving a face's control points by an expression")]
+    WeightedMoves,
     /// The kernel failed: why.
     #[error("the edit failed: {0}")]
     Failed(String),
@@ -742,6 +745,7 @@ impl NetEditRefused {
             NetEditRefused::TooManySamples { .. } => "too_many_samples",
             NetEditRefused::Argument(_) => "argument",
             NetEditRefused::Unsupported => "unsupported",
+            NetEditRefused::WeightedMoves => "weighted_moves",
             NetEditRefused::Failed(_) => "failed",
             NetEditRefused::Stopped(_) => "stopped",
         }
@@ -1069,6 +1073,7 @@ mod edit_tests {
             NetEditRefused::TooManySamples { samples: 10, max: 5 },
             NetEditRefused::Argument("no face"),
             NetEditRefused::Unsupported,
+            NetEditRefused::WeightedMoves,
             NetEditRefused::Failed("why".into()),
             NetEditRefused::Stopped("cancelled".into()),
         ];
@@ -1162,6 +1167,27 @@ pub struct FieldLocks {
 pub struct PointMove {
     pub at: [usize; 2],
     pub by: [f64; 3],
+}
+
+/// Control points moved together by one displacement, each by its weight of it: what an Edit Face
+/// adds to its field for a move that follows an expression ([`field_plus`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct WeightedMove {
+    /// Each point's `(u, v)` index in the field's net and its weight: 1 moves it all the way.
+    pub points: Vec<([usize; 2], f64)>,
+    /// The displacement, in the body's units.
+    pub by: [f64; 3],
+}
+
+/// `field` with each of `moves` added: its points displaced by its displacement, each by its
+/// weight of it. No moves give the field back as it is.
+///
+/// scx has no such sum yet (PF9511), so any move is refused by name rather than left out (#37565).
+///
+/// # Errors
+/// [`NetEditRefused::WeightedMoves`] for any move.
+pub fn field_plus(field: &FaceField, moves: &[WeightedMove]) -> Result<FaceField, NetEditRefused> {
+    if moves.is_empty() { Ok(field.clone()) } else { Err(NetEditRefused::WeightedMoves) }
 }
 
 /// scx's offset field from the interface's ([`FaceField`]).
