@@ -807,10 +807,15 @@ fn carried_on_failure((what, why): FailedStep) -> KernelError {
 /// other is an opening. A boss or a pin without one is material, and closes nothing. `size`: the body's.
 /// `None` where it could not be read.
 fn closes_opening(body: &Body, c: &scx_blend::CarriedFace, plane: &solidcraft_values::Plane, fill: &Body, size: f64) -> Option<bool> {
+    use scx_num::{
+        math::{Affine, plane_offset_square_to},
+        vector2d::Point2,
+    };
     use solidcraft_values::{Loop2, Region2, Vec2};
-    let (o, x, y) = (plane.origin, plane.x, plane.y);
-    let row = |d: Vec3| [d.x, d.y, d.z, -d.dot(o)];
-    let across = crate::place_matrix(fill, [row(x), row(y), row(x.cross(y)), [0.0, 0.0, 0.0, 1.0]]).ok()?.exact_bounds().ok()?;
+    let onto = Affine::into_plane_frame(crate::body::xp(plane.origin), crate::body::xv(plane.x), crate::body::xv(plane.y)).ok()?;
+    let (x, y, z, by) = (onto.x_axis(), onto.y_axis(), onto.z_axis(), onto.translation_part());
+    let onto = [[x.x, y.x, z.x, by.x], [x.y, y.y, z.y, by.y], [x.z, y.z, z.z, by.z], [0.0, 0.0, 0.0, 1.0]];
+    let across = crate::place_matrix(fill, onto).ok()?.exact_bounds().ok()?;
     // The face lies on the side of the edge's line away from the other face's material.
     let out = if c.other_side > 0.0 { across.min.y } else { across.max.y };
     let near = (size * 1e-9).max(1e-6);
@@ -826,9 +831,11 @@ fn closes_opening(body: &Body, c: &scx_blend::CarriedFace, plane: &solidcraft_va
     let Some(empty) = crate::boolean(&behind, body, crate::BoolOp::Cut).ok()? else { return Some(false) };
     // How far a piece reaches, square to a line in the plane: whether it touches or crosses that line.
     let reaches = |piece: &Region2, through: Vec2, along: Vec2| -> Option<bool> {
-        let square = Vec2::new(-along.y, along.x);
-        let (lo, hi) = crate::route::affine::region_extent_along(piece, square, near)?;
-        let at = through.dot(square) / along.dot(along).sqrt();
+        let line = scx_num::frame::Frame2::new(Point2::new(through.x, through.y), scx_num::vector2d::Vec2::new(along.x, along.y))?;
+        let square = line.y();
+        let (lo, hi) = crate::route::planar::loose_loop(&piece.outer)?.extent_along(square, near).ok()?;
+        let normal = crate::body::xv(Vec3::new(square.x, square.y, 0.0));
+        let at = plane_offset_square_to(&Affine::IDENTITY, crate::body::xp(Vec3::new(through.x, through.y, 0.0)), normal, normal).ok()??;
         Some(lo - at <= 10.0 * near && hi - at >= -10.0 * near)
     };
     for piece in crate::planar_faces_on(&empty, plane, near).ok()?.iter().flat_map(|f| &f.regions) {
