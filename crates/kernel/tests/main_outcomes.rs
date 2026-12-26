@@ -252,7 +252,7 @@ fn a_shell_sees_a_roof_that_bulges_out_between_its_edges() {
 /// The round is the envelope of the balls whose radius the law gives, as our variable fillet has
 /// been since decision 2, and as main's test of this case has it. The other reading is a round
 /// whose section square to the edge is a circle of the law's radius: scx builds that too when it is
-/// asked for it (`LawRound::CrossSection`), and its own test of #38212 does. It would fill 0.014 mm³
+/// asked for it (`LawRound::CrossSection`), and its own test of #38212 does. It would fill 0.015 mm³
 /// more here, which this test tells apart.
 ///
 /// The part is 20 long between its corners and 10 wide; its ends are arcs of radius 13 about (∓2, 0),

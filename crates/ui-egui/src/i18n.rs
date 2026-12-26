@@ -678,6 +678,10 @@ impl LocaleNames for Locale {
             "diagnostic.tspline_sheets",
             "diagnostic.wire_blend_order",
             "diagnostic.face_points_driven",
+            "diagnostic.sweep_turn_tilted",
+            "diagnostic.sweep_turn_axis_inside",
+            "diagnostic.sweep_turn_gap",
+            "diagnostic.sweep_turn_corner",
             "diagnostic.emboss_across_axis",
             "diagnostic.thread_flat_face",
             "diagnostic.drawing_dimension_reads_zero_horizontal",
@@ -789,6 +793,10 @@ pub fn tr_engine_error(error: &str) -> String {
         .or_else(|| translated_detail(locale, text, "diagnostic.tspline_sheets"))
         .or_else(|| translated_detail(locale, text, "diagnostic.wire_blend_order"))
         .or_else(|| translated_detail(locale, text, "diagnostic.face_points_driven"))
+        .or_else(|| translated_detail(locale, text, "diagnostic.sweep_turn_tilted"))
+        .or_else(|| translated_detail(locale, text, "diagnostic.sweep_turn_axis_inside"))
+        .or_else(|| translated_detail(locale, text, "diagnostic.sweep_turn_gap"))
+        .or_else(|| translated_detail(locale, text, "diagnostic.sweep_turn_corner"))
     {
         return message;
     }
@@ -1030,18 +1038,21 @@ mod tests {
 
     /// What waits for scx is refused with the catalog's English, so it reads in the user's language
     /// in a command error and on a feature: T-spline sheets (PF6035), a 3D blend past Tangent
-    /// (PF8064) and a face's control points moved by an expression (PF9511).
+    /// (PF8064), a face's control points moved by an expression (PF9511) and turns of a Solid Sweep
+    /// (PF6722).
     #[test]
     fn what_waits_for_the_kernel_is_refused_in_the_users_language() {
         install();
         let _scope = scope("de");
+        let unsupported = |words: &str| solidcraft_engine::kernel::KernelError::Unsupported(words.into()).to_string();
         for (id, words) in [
-            (
-                "diagnostic.tspline_sheets",
-                solidcraft_engine::kernel::KernelError::Unsupported(solidcraft_engine::kernel::tspline::NOT_BUILT.into()).to_string(),
-            ),
+            ("diagnostic.tspline_sheets", unsupported(solidcraft_engine::kernel::tspline::NOT_BUILT)),
             ("diagnostic.wire_blend_order", solidcraft_engine::sketch::WIRE_BLEND_ORDER_NOT_BUILT.to_string()),
             ("diagnostic.face_points_driven", solidcraft_engine::kernel::nets::NetEditRefused::WeightedMoves.to_string()),
+            ("diagnostic.sweep_turn_tilted", unsupported(solidcraft_engine::kernel::WHOLE_TURN_TILTED)),
+            ("diagnostic.sweep_turn_axis_inside", unsupported(solidcraft_engine::kernel::TURN_AXIS_INSIDE)),
+            ("diagnostic.sweep_turn_gap", solidcraft_engine::kernel::TURN_GAP.to_string()),
+            ("diagnostic.sweep_turn_corner", solidcraft_engine::kernel::TURN_CORNER.to_string()),
         ] {
             let (english, german) = (Locale::for_language("en").text(id), Locale::for_language("de").text(id));
             assert_eq!(words, english, "{id}");

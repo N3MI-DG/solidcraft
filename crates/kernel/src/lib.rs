@@ -752,6 +752,7 @@ pub use solidcraft_kernel_api::PATH_JOIN;
 /// The cosine between two directions of any length: main's `solidcraft_kernel` name for it.
 pub use solidcraft_math::affine::direction_cosine;
 pub use support::{leaves_support_edge, trim_and_union};
+pub use swept_volume::{TURN_AXIS_INSIDE, TURN_CORNER, TURN_GAP, WHOLE_TURN_TILTED};
 pub use swept_volume::{swept_parts, swept_volume_along, swept_volume_direct};
 
 /// A display mesh whose triangle sides run along the guides ([`Body::mesh_with_guides`]).
