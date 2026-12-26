@@ -1565,7 +1565,8 @@ Each entry says:
 - **Decided:** Tangent as the default, Follow as an option that fails where it can't, and no automatic choice: Brett, 2026-12-23 (chat, D120). That a saved round without the choice follows, and so do rounds without a Fillet: the coordinators of scx and of this port, 2026-12-25, not Brett.
 - **Tests:** engine `a_round_over_a_log_ends_on_its_tangent_plane_or_follows_it_as_asked`, `a_round_over_a_cone_says_that_it_follows_it`; kernel `map_on_threads_carries_the_round_end_scope`; UI `a_fillets_curved_end_row_maps_to_curved_end`.
 
-### 183. What main's newer features need from scx and scx doesn't have yet is refused by name
+### 185. What main's newer features need from scx and scx doesn't have yet is refused by name
+- **Numbers:** 183 is APP-104 and 184 is APP-106; their entries come with their own branches.
 - **The case:** SolidCraft main d917cbe37f has features whose maths is new in solidcore and not in scx yet. Their commands, dialogs and saved form are in this port.
 - **T-spline Surface (#38282, scx PF6035):** a polygon start and other cages with star points, a changed point weight, a square split in two, a side attached to edges or to sketch curves, Fill Opening and Replace Face with T-spline are refused with one sentence: "not supported yet: T-splines with star points, changed point weights, squares split in two, attached sides, a filled opening or a replaced face". The rectangular grid, its moves, splits in four and merges work as before.
 - **A move on a cage of unequal weights** is refused with the same sentence. The hidden points beside the edge would take a wrong share of it, and the sheet's edge would leave its edge points.
