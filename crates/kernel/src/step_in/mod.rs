@@ -1345,6 +1345,15 @@ impl Reading {
                         self.note(IssueKind::File, None, 0, said);
                     }
                 }
+                // Not met while the import assumes units where a file names none: the shape is then read at
+                // 1 mm per unit, and that is said. In words all the same, should scx say it there too.
+                scx_step::ImportWarning::LengthUnitsDiffer { bodies, named: [(_, one), (_, other)], .. } => {
+                    let said = format!(
+                        "a part's shape names no length unit, and the part's other shapes name two different ones ({one} mm and {other} mm), so it is not known which it is in: the size and place of {} may be wrong",
+                        count_of(bodies.len())
+                    );
+                    self.note(IssueKind::File, None, 0, said);
+                }
                 // Said below, with the meshes, which it does not count.
                 scx_step::ImportWarning::AlternativeBodies { .. } => {}
                 // Said once, below.

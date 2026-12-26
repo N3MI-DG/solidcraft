@@ -11948,6 +11948,26 @@ fn construction_geometry_is_no_body_of_a_new_import_and_stays_one_of_a_saved_one
     }
 }
 
+/// A block whose representation names no length unit, with two sketches of it, one in millimetres
+/// and one in metres: it is read at 1 mm per unit (area 1), and the import says so without a record
+/// number.
+#[test]
+fn a_part_with_no_length_unit_beside_two_is_read_in_mm_and_said_without_record_numbers() {
+    let mut t = square_model(1000, 1.0, 0.0);
+    t += &product(5000, "Block");
+    t += &context(30, "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT($,.METRE.))");
+    t += "#40=(GEOMETRIC_REPRESENTATION_CONTEXT(3)REPRESENTATION_CONTEXT('',''));\n";
+    t += &square_shape(6000, 1000, 5000).replace("#20)", "#40)");
+    for (rep, context) in [(6100, 20), (6200, 30)] {
+        t += &format!("#{rep}=CONSTRUCTIVE_GEOMETRY_REPRESENTATION('',(#1000),#{context});\n");
+        t += &format!("#{}=SHAPE_REPRESENTATION_RELATIONSHIP('','',#6000,#{rep});\n", rep + 1);
+    }
+    let imp = step_import(&squares_file(&t)).unwrap();
+    assert_eq!(areas(&imp), [1]);
+    assert!(imp.warnings.iter().any(|w| w.contains("names no length unit") && w.contains("1 mm per unit")), "{:?}", imp.warnings);
+    assert!(!imp.warnings.iter().any(|w| w.contains('#')), "{:?}", imp.warnings);
+}
+
 /// Decision 177: an alternative shape given as a mesh stays out too, and is said.
 #[test]
 fn an_alternative_mesh_is_no_body_of_a_new_import() {

@@ -1587,4 +1587,5 @@ Each entry says:
 - **Links:** a linked STEP file is read as the version that made the link read it.
 - **Not changed:** meshes of construction geometry still come in as bodies.
 - **No option** brings the solids and surfaces in as bodies.
-- **Tests:** kernel `a_saved_import_takes_construction_bodies_in_their_old_places`, `construction_geometry_is_no_body_of_a_new_import_and_stays_one_of_a_saved_one`; engine `a_saved_import_keeps_its_construction_bodies_and_a_new_one_has_none`; doc `construction_left_out_is_saved_only_on_imports_that_have_it`.
+- **A part whose shape names no length unit** while its other shapes name two is read at 1 mm per unit, as before, and the import says so.
+- **Tests:** kernel `a_saved_import_takes_construction_bodies_in_their_old_places`, `construction_geometry_is_no_body_of_a_new_import_and_stays_one_of_a_saved_one`, `a_part_with_no_length_unit_beside_two_is_read_in_mm_and_said_without_record_numbers`; engine `a_saved_import_keeps_its_construction_bodies_and_a_new_one_has_none`; doc `construction_left_out_is_saved_only_on_imports_that_have_it`.
