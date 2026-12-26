@@ -11385,8 +11385,8 @@ mod corner_tests {
     /// Setback picked at a turn about a sharp edge under the default turn (t2, PF5526 (a)): the
     /// box's two r 4 bottom edges at (0, 0, 0), the upright edge left sharp. The default turn
     /// builds the body `turn: swept` builds (its positive control: the rounds stop short of the
-    /// corner and one patch fills it, 13 faces, V ≈ 7837.093, not asserted: no closed form). The
-    /// plain Mitre turn, with no
+    /// corner and one patch fills it, V ≈ 7862.862, not asserted: the patch is an optimised fill
+    /// without a closed form). The plain Mitre turn, with no
     /// Setback pick, is closed form (8 faces): the two rounds' cuts, 2 · 20 · 16 (1 - π/4), less
     /// their overlap in the corner, ∫₀⁴ (4 - √(16 - t²))² dt = 320/3 - 32π, so V = 8000 - 640
     /// (1 - π/4) + 320/3 - 32π ≈ 7868.791; the patch takes more of the corner than the mitre does.
@@ -11396,6 +11396,13 @@ mod corner_tests {
     /// setback corner cannot both honour (it would replace the mitre), so it now refuses by name
     /// at the corner (`explicit_turn`) rather than quietly building the mitre. The closed form is
     /// kept as its own assertion on the plain Mitre turn, where nothing is picked.
+    ///
+    /// Test change (scx PF8521): 14 faces for 13. A fill has two faces a side, and the sharp upright
+    /// now counts as a side, a round of radius 0: 3 · 2 fill faces, the box's 6 and the 2 rounds.
+    /// The patch bends one way and is no deeper than the ball that rounds all three edges, so inside
+    /// the corner cube of side r at least the ball's octant is left, 4/3 π r³ / 8 ≈ 33.510 at r 4
+    /// (measured 37.230). What the patch takes beyond the mitre is the corner's own shape, so it
+    /// grows with r³: eight times as much at r 4 as at r 2 (measured 5.92868 and 0.741085).
     #[test]
     fn setback_at_a_turn_under_the_default_turn_is_the_swept_patch_not_the_mitre() {
         let at = |turn: Option<&str>, picks: bool| {
@@ -11430,8 +11437,24 @@ mod corner_tests {
         assert!((default.volume - swept.volume).abs() < 1e-9 * swept.volume, "{default:?} vs {swept:?}");
         assert!((default.area - swept.area).abs() < 1e-9 * swept.area, "{default:?} vs {swept:?}");
         assert_eq!((default.faces, default.edges), (swept.faces, swept.edges), "{default:?} vs {swept:?}");
-        assert_eq!(default.faces, 13, "{default:?}");
+        assert_eq!(default.faces, 3 * 2 + 6 + 2, "{default:?}");
         assert!(default.volume < mitre_v - 1.0, "the patch takes more than the mitre: {} vs {mitre_v}", default.volume);
+
+        let setback = json!({"corner_styles": [{"vertex": [0, 0, 0], "corner": "setback"}]});
+        let (mut cube, reply) = box_fillet(two(), setback);
+        assert!(reply.is_ok(), "{reply:?}");
+        run(&mut cube, "solid.box", &json!({"length": 4, "width": 4, "height": 4, "operation": "intersect", "targets": ["B"]}));
+        let left = built(&cube, "B").0.volume;
+        assert!(left >= 64.0 * pi / 6.0, "in the corner cube the patch is no deeper than the ball: {left}");
+
+        let mut small = Session::default();
+        run(&mut small, "solid.box", &json!({"length": 20, "width": 20, "height": 20, "body_name": "B"}));
+        run(&mut small, "solid.fillet", &json!({"edges": two(), "radius": 2, "corner_styles": [{"vertex": [0, 0, 0], "corner": "setback"}]}));
+        let small = built(&small, "B").0;
+        let small_mitre = 8000.0 - 160.0 * (1.0 - pi / 4.0) + 8.0 * (5.0 / 3.0 - pi / 2.0);
+        let (taken, small_taken) = (mitre_v - default.volume, small_mitre - small.volume);
+        assert_eq!(small.faces, default.faces, "{small:?}");
+        assert!((taken - 8.0 * small_taken).abs() < 1e-3 * taken, "the corner grows with r³: {taken} vs 8 × {small_taken}");
     }
 
     /// A refused pick made off its vertex names the pick by its index (peer review of PF5892,

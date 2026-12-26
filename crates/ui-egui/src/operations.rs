@@ -1434,7 +1434,7 @@ mod tests {
             let mut rects = Vec::new();
             let raw = egui::RawInput { events: vec![egui::Event::PointerMoved(pointer)], ..Default::default() };
             let mut output = ctx.run_ui(raw, |ui| {
-                let (shown, _) = notices::stack(ui, free, None, Place::Corner, module, &sink, None, |_| None);
+                let (shown, _) = notices::stack(ui, |_| free, Place::Corner, module, &sink, None, |_| None);
                 rects = shown.iter().map(|p| p.toast.rect).collect();
             });
             output.textures_delta.clear();

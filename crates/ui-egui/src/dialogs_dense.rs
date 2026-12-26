@@ -3868,6 +3868,10 @@ mod tests {
     /// what OK sends, so the lug's join, 5 mm from the block's bottom edge, does not round that
     /// edge instead; a row's remove button drops one; OK with one left asks first, and Drop
     /// missing edges and apply applies the round on the edges that are left.
+    ///
+    /// Test change: the form has one row more (End on Curved Face, behaviour decision 182), so at this window height
+    /// the question and its button come up from under the fold, by the dialog's own scroll. The test waits
+    /// for it and wants the button in sight.
     #[test]
     fn edit_feature_lists_the_edges_an_upstream_edit_removed_and_drops_them_on_request() {
         let mut h = Harness::new();
@@ -3919,6 +3923,11 @@ mod tests {
         assert_eq!(d.error.as_deref(), Some(MISSING_EDGES));
         assert!(scenario::handle_at("dialog:create_issue").is_none(), "guidance, not a failure to report");
         assert_eq!(h.app.session.doc.feature(round).map(|f| f.edge_names.len()), Some(5));
+        // The scroll is animated.
+        h.frames(30);
+        let viewport = scenario::rect_of("dialog:body:viewport").expect("the dialog's fields");
+        let button = scenario::handle_at("dialog:drop_missing_edges").expect("the button scrolls into view");
+        assert!(viewport.contains(button), "{button:?} in {viewport:?}");
         h.step(&json!({"click":{"handle":"dialog:drop_missing_edges"}})).unwrap();
         for _ in 0..200 {
             if h.app.dialog.is_none() {
@@ -4804,7 +4813,7 @@ mod tests {
             let saved = h.app.session.doc.features.last().unwrap().id;
             if word.is_none() {
                 // as a design saved before the choice reads
-                let f = h.app.session.doc.features.last_mut().unwrap();
+                let f = h.app.session.doc_mut().features.last_mut().unwrap();
                 let FeatureKind::Fillet { curved_end, .. } = &mut f.kind else { panic!("{f:?}") };
                 *curved_end = solidcraft_engine::doc::FilletEnd::missing();
             }

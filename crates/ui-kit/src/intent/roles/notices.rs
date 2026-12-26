@@ -100,15 +100,12 @@ fn kept_room(free: Rect, place: toast::Place, last: Rect, pointer: Option<egui::
 }
 
 /// The notices of `module` (only `only`, where given), each a toast, stacked up from the bottom of
-/// `free`; one the pointer is on keeps its place while that is free (`kept_room`) and leaves room for
-/// the ones above it. Where `fallback`
-/// is given, the whole stack goes there instead unless every toast fits in `free` (a corner below a
-/// tool's window can be too short for all of them, #27918).
-#[allow(clippy::too_many_arguments)]
+/// the place `room` gives for the height the whole stack needs at a toast's full width (a corner
+/// below a tool's window can be too short for all of them, #27918); one the pointer is on keeps its
+/// place while that is free (`kept_room`) and leaves room for the ones above it.
 pub fn stack<'a>(
     ui: &Ui,
-    free: Rect,
-    fallback: Option<Rect>,
+    room: impl Fn(f32) -> Rect,
     place: toast::Place,
     module: &'a Described,
     sink: &IntentSink,
@@ -176,10 +173,15 @@ pub fn stack<'a>(
             })
         })
     };
-    let mut free = match fallback {
-        Some(other) if !fits(free, &cards) => other,
-        _ => free,
-    };
+    // Laid out in a place of full width and more height than any stack has.
+    let ample = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(toast::WIDTH, 1.0e6));
+    let heights = cards.iter().filter_map(|card| {
+        let (labels, tips) = card.extras();
+        let extras =
+            toast::Extras { close: card.close_handle.as_deref(), card_hint: card.card_hint.as_deref(), countdown: card.countdown, tips: &tips };
+        toast::height(ui, ample, place, card.text.clone(), &labels, extras)
+    });
+    let mut free = room((heights.map(|height| height + gap).sum::<f32>() - gap).max(0.0));
     let mut shown = Vec::new();
     let mut activated = false;
     let pointer = ui.input(|i| i.pointer.hover_pos());
