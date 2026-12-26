@@ -1,14 +1,44 @@
 use super::*;
 use solidcraft_derive::json;
 
+/// What the fillet of 3.672 at the wall's foot, 40 long, adds over the tube with its two bores, and
+/// what stands above the floor within 0.6 of the tube's axis afterwards. The wall goes 4.8 out for
+/// each 12 up; the tube's axis is 1.8487 from the foot. The fillet covers the tube's ring and leaves
+/// both bores open, and what of the tip stands out of it stays (behaviour decision 170).
+fn fillet_over_the_tube(tube: f64, bore: f64, tip: f64) -> [f64; 2] {
+    // `turn` is what the fillet's arc turns through, and `reach` is how far from the foot it
+    // touches the floor
+    let r = 3.672_f64;
+    let slope = (4.8_f64 * 4.8 + 12.0 * 12.0).sqrt();
+    let turn = (4.8 / slope).det_acos();
+    let reach = r * (12.0 / slope) / (1.0 + 4.8 / slope);
+    let section = reach * r - r * r * turn / 2.0;
+    // the fillet's height over the floor, `y` from the foot
+    let fill = |y: f64| if y < reach { r - (r * r - (reach - y) * (reach - y)).sqrt() } else { 0.0 };
+    // `height` over the circle of `radius` round the tube's axis, in strips along the wall
+    let over = |radius: f64, height: &dyn Fn(f64) -> f64| -> f64 {
+        let strips = 20_000_u32;
+        (0..strips)
+            .map(|i| {
+                let across = radius * (2.0 * (f64::from(i) + 0.5) / f64::from(strips) - 1.0);
+                height(1.8487 + across) * 2.0 * (radius * radius - across * across).sqrt() * 2.0 * radius / f64::from(strips)
+            })
+            .sum()
+    };
+    let ring = |radius: f64, height: &dyn Fn(f64) -> f64| over(radius, height) - 2.0 * over(bore, height);
+    let own = ring(tube, &|y| fill(y).min(tip));
+    [40.0 * section - 2.0 * over(bore, &fill) - own, ring(0.6, &|y| fill(y).max(tip))]
+}
+
 /// A block with a wall that leans over its floor, and a tube on the floor beside the wall's foot
 /// whose tip pokes 0.0544 out of the floor, with two bores right through the part. A fillet of
-/// 3.672 along the foot runs over the tube. The tube keeps its own shape there: its tip stays
-/// whole, nothing lies on top of it, and both bores stay open. Built with the wall carried on past
-/// its foot, the fillet once filled both bores from there up to the floor, 1.03 mm³ of it.
+/// 3.672 along the foot runs over the tube: it covers the tube's ring, and both bores stay open.
+/// Built with the wall carried on past its foot, the fillet once filled both bores from there up to
+/// the floor, 1.03 mm³ of it.
 ///
-/// By hand: the fillet adds its section times its length, less what of that lies inside the tube's
-/// outer circle.
+/// Test change: main (#38336) leaves the ring open too and adds 44.07919 mm³. By behaviour decision
+/// 170 the fillet covers it and adds 44.11619, by [`fillet_over_the_tube`]; scx c1155d612a builds
+/// that (PF8695, PF8899).
 #[test]
 fn a_fillet_over_a_tube_leaves_nothing_in_its_bores() {
     let mut s = Session::default();
@@ -32,31 +62,15 @@ fn a_fillet_over_a_tube_leaves_nothing_in_its_bores() {
     assert!((built - before).abs() < 1e-5, "{built} against {before}");
 
     run(&mut s, "solid.fillet", json!({"edges": [[3, -10, 10]], "radius": 3.672}));
-    // the wall goes 4.8 out for each 12 up: `turn` is what the fillet's arc turns through, and
-    // `reach` is how far from the foot it touches the floor
-    let r = 3.672_f64;
-    let slope = (4.8_f64 * 4.8 + 12.0 * 12.0).sqrt();
-    let turn = (4.8 / slope).det_acos();
-    let reach = r * (12.0 / slope) / (1.0 + 4.8 / slope);
-    let section = reach * r - r * r * turn / 2.0;
-    // the fill over the tube, in strips along the wall, each `y` from the foot
-    let strips = 20_000_u32;
-    let over_tube: f64 = (0..strips)
-        .map(|i| {
-            let across = tube * (2.0 * (f64::from(i) + 0.5) / f64::from(strips) - 1.0);
-            let y = 1.8487 + across;
-            let height = r - (r * r - (reach - y) * (reach - y)).sqrt();
-            height * 2.0 * (tube * tube - across * across).sqrt() * 2.0 * tube / f64::from(strips)
-        })
-        .sum();
-    let expected = before + 40.0 * section - over_tube;
+    let [added, above] = fillet_over_the_tube(tube, bore, tip);
+    let expected = before + added;
     let filleted = volume(&mut s);
     assert!((filleted - expected).abs() < 1e-5, "{filleted} against {expected}");
 
-    // only what is inside a column of 0.6 around the tube's axis, which holds both bores: the tube
-    // up to its own top less the bores, so nothing in them, nothing on the tip, and none of it gone
+    // only what is inside a column of 0.6 around the tube's axis, which holds both bores: the block,
+    // the tube's tip and the fillet over it, less the bores, so nothing in them
     run(&mut s, "solid.cylinder", json!({"radius": 0.6, "height": 13, "base": [8.7405, -11.8487, -1], "axis": [0, 0, 1], "operation": "intersect"}));
-    let (inside, column) = (volume(&mut s), (PI * 0.36 - bores) * (10.0 + tip));
+    let (inside, column) = (volume(&mut s), (PI * 0.36 - bores) * 10.0 + above);
     assert!((inside - column).abs() < 1e-6, "{inside} against {column}");
 }
 
@@ -200,8 +214,11 @@ fn both_edges_of_a_low_step_are_rounded_where_the_rounds_meet() {
 
 /// The part of [`a_fillet_over_a_tube_leaves_nothing_in_its_bores`] with the wall's top edge
 /// rounded by 3 first, so that the wall runs on into a face that turns back. The fillet over the
-/// tube at the wall's foot adds what it adds there without that round: the tip stays whole and both
-/// bores stay open.
+/// tube at the wall's foot adds what it adds there without that round: it covers the tube's ring and
+/// both bores stay open.
+///
+/// Test change: main (#38410) leaves the ring open too; here the fillet covers it (behaviour decision
+/// 170, [`fillet_over_the_tube`]).
 #[test]
 fn a_round_on_the_wall_s_top_does_not_let_the_bores_be_filled() {
     let mut s = Session::default();
@@ -229,26 +246,14 @@ fn a_round_on_the_wall_s_top_does_not_let_the_bores_be_filled() {
     assert!((built - before).abs() < 1e-5, "{built} against {before}");
 
     run(&mut s, "solid.fillet", json!({"edges": [[3, -10, 10]], "radius": 3.672}));
-    let r = 3.672_f64;
-    let reach = r * half;
-    let section = r * r * (half - turn / 2.0);
-    // the fill over the tube, in strips along the wall, each `y` from the foot
-    let strips = 20_000_u32;
-    let over_tube: f64 = (0..strips)
-        .map(|i| {
-            let across = tube * (2.0 * (f64::from(i) + 0.5) / f64::from(strips) - 1.0);
-            let y = 1.8487 + across;
-            let height = r - (r * r - (reach - y) * (reach - y)).sqrt();
-            height * 2.0 * (tube * tube - across * across).sqrt() * 2.0 * tube / f64::from(strips)
-        })
-        .sum();
-    let expected = before + 40.0 * section - over_tube;
+    let [added, above] = fillet_over_the_tube(tube, bore, tip);
+    let expected = before + added;
     let filleted = volume(&mut s);
     assert!((filleted - expected).abs() < 1e-5, "{filleted} against {expected}");
 
-    // inside a column of 0.6 around the tube's axis, which holds both bores: the tube up to its own
-    // top less the bores, and nothing else
+    // inside a column of 0.6 around the tube's axis, which holds both bores: the block, the tube's
+    // tip and the fillet over it, less the bores
     run(&mut s, "solid.cylinder", json!({"radius": 0.6, "height": 13, "base": [8.7405, -11.8487, -1], "axis": [0, 0, 1], "operation": "intersect"}));
-    let (inside, column) = (volume(&mut s), (PI * 0.36 - bores) * (10.0 + tip));
+    let (inside, column) = (volume(&mut s), (PI * 0.36 - bores) * 10.0 + above);
     assert!((inside - column).abs() < 1e-6, "{inside} against {column}");
 }

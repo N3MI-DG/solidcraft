@@ -180,6 +180,8 @@ crates/engine/src/tests/rim_blend_past_the_side_saved.rs::a_refused_rim_blend_bu
 crates/engine/src/tests/robustness.rs::rounds_wider_than_half_the_wall_meet_in_a_mitre_and_never_open_the_surface D39 radius 1 was refused, as the pin refuses it
 crates/engine/src/tests/transform_face_through_saved.rs::a_block_0_69_0_lost_to_its_hollow_is_back_when_the_step_runs_again unknown main looks for solidcore's words of the refusal; scx refuses the same step in its own, and the test now names the step
 crates/engine/src/tests/tube_under_a_fillet.rs::a_chamfer_0_70_0_filled_a_bore_with_says_so_when_opened D160+PF8899 the rebuilt chamfer was refused; it covers the tube and leaves the bore open, at the derived volume
+crates/engine/src/tests/tube_under_a_fillet.rs::a_fillet_over_a_tube_leaves_nothing_in_its_bores D170+PF8695+PF8899 the fillet covers the tube's ring and leaves the bores open, at the derived volume
+crates/engine/src/tests/tube_under_a_fillet.rs::a_round_on_the_wall_s_top_does_not_let_the_bores_be_filled D170+PF8695+PF8899 the fillet covers the tube's ring and leaves the bores open, at the derived volume
 crates/engine/src/thread_tests.rs::a_modelled_thread_keeps_each_flank_as_one_face D58 the saved pick is a point of the exact flank (the face's spot projected onto it, as a named face's point...
 crates/engine/src/thread_tests.rs::a_tapped_hole_saved_with_half_turn_flanks_keeps_them_through_an_edit D25 main proved the old faces kept, split at every half turn (more than twice the continuous count)
 crates/engine/src/thread_tests.rs::a_threaded_rims_chamfer_below_a_counterbore_does_not_notch_its_wall D181 a refusal names a size that builds, not the largest that fits

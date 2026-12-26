@@ -1433,7 +1433,8 @@ Each entry says:
 - **Existing designs:** the saved body is kept where the rebuilt one differs, through the check on opening (decision 97).
 - **Truth:** the volumes come from the drawn sizes, not from another program.
 - **Decided:** Brett, 2026-12-25 (dashboard D160, "cover").
-- **Status:** not in the port yet; waits for scx PF8695 and PF8899. The tests of #38336 and #38410 change with it.
+- **Tests:** engine `a_fillet_over_a_tube_leaves_nothing_in_its_bores` (44.11619 mm³ for main's 44.07919), `a_round_on_the_wall_s_top_does_not_let_the_bores_be_filled`, `a_chamfer_over_a_tube_is_never_built_short`, `a_chamfer_0_70_0_filled_a_bore_with_says_so_when_opened`.
+- **Status:** in the port, on scx c1155d612a (PF8695, PF8899).
 
 ### 171. A round or chamfer beside a side that turns out by more than 10° ends on that side's plane, and says when it no longer reaches the top (APP-93)
 - **The case:** the side next to the picked edge turns out by more than 10° at the edge's end, straight or as an arc. The blend is large.
