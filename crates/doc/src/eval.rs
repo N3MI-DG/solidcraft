@@ -13299,9 +13299,9 @@ impl Model {
                         .get(i)
                         .filter(current)
                         .filter(|old| {
-                            failed_sketch
-                                .as_ref()
-                                .is_none_or(|(e, cause)| old.skipped || self.taken_as_saved(old) || (old.error.as_ref() == Some(e) && old.cause == *cause))
+                            failed_sketch.as_ref().is_none_or(|(e, cause)| {
+                                old.skipped || self.taken_as_saved(old) || (old.error.as_ref() == Some(e) && old.cause == *cause)
+                            })
                         })
                         .filter(|old| old.skipped || reads_no_moved)
                         .filter(|old| old.skipped || legacy_current(eval_doc, f, &state, &old.state))

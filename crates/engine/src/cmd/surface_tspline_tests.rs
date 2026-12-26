@@ -2,9 +2,9 @@
 //! lifts the sheet by its blending function's value; refining keeps the sheet; hostile edits are
 //! refused and leave the design as it was.
 
-use solidcraft_math::det::DetMath;
 use serde_json::Value;
 use solidcraft_derive::json;
+use solidcraft_math::det::DetMath;
 
 use crate::Session;
 
