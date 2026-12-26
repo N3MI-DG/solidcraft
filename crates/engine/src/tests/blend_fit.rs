@@ -2804,7 +2804,11 @@ fn a_blend_beside_a_side_turned_out_by_30_degrees_says_when_it_no_longer_reaches
         let half = (s * s - from * from).sqrt();
         let area = (s * s * PI / 2.0 - from * half - s * s * (from / s).det_asin()) / 2.0;
         let moment = half * half * half / 3.0;
-        10.0 * (s * w - area) - slope * (s * w * w / 2.0 - (s * area - moment))
+        // The top is 10 wide: a larger round keeps its far edge (behaviour decision 179), so it lies
+        // that much higher than one that touches the top.
+        let past = (s - 10.0).max(0.0);
+        let higher = s - (s * s - past * past).sqrt();
+        10.0 * (s * w - area) - slope * (s * w * w / 2.0 - (s * area - moment)) - higher * (10.0 * w - slope * w * w / 2.0)
     };
     let t = 30_f64.to_radians();
     let arc = |by: f64| [-30.0 * t.det_cos() + 30.0 * (t + by).det_cos(), 10.0 - 30.0 * t.det_sin() + 30.0 * (t + by).det_sin()];
@@ -2829,7 +2833,15 @@ fn a_blend_beside_a_side_turned_out_by_30_degrees_says_when_it_no_longer_reaches
             run(&mut part, "sketch.finish", json!({}));
             run(&mut part, "solid.extrude", json!({"sketch": "S", "distance": 20, "body_name": "B"}));
             let before = volume(&mut part);
-            let made = run(&mut part, command, json!({"edges": [[0, 5, 20]], size: s, "tangent_chain": false}));
+            let asked = json!({"edges": [[0, 5, 20]], size: s, "tangent_chain": false});
+            if bent && command == "solid.chamfer" {
+                // scx builds no such chamfer beside an arc: it is refused by name, and the part stays.
+                let said = part.execute(command, &asked).unwrap_err().to_string();
+                assert!(said.contains("too large") && said.contains("1.62 mm"), "{what}: {said}");
+                assert!((volume(&mut part) - before).abs() < 1e-9, "{what}");
+                continue;
+            }
+            let made = run(&mut part, command, asked);
             let got = before - volume(&mut part);
             assert!((got - taken).abs() < 1e-6, "{what}: {got}, not {taken}: {made}");
             let said = made["warning"].as_str().unwrap_or_default();

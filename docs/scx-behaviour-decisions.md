@@ -1440,7 +1440,8 @@ Each entry says:
 - **Before:** up to round 42 a round of 9.9 beside a straight side turned out by 30° was refused, one of 10 built with nothing said, and beside an arc every size was refused.
 - **Now:** at every size the blend is its section between the planes at its two ends. For an arc that is its tangent plane where the edge ends. Past a certain size nothing is left of the edge's length up at the top, so the blend no longer reaches that face. It is built, and the feature says: "the fillet no longer reaches face 3 beside its edge. It still does up to 5.773502 mm". The size is rounded down, and left out where it is not known. For a chamfer with two distances it is the larger one.
 - **Where it can't be checked** the feature says "could not check whether the fillet still reaches both faces beside the edge at …". On a body of spline faces, a chamfer beside an arc turned out by 30° says so at any size, also a small one.
-- **Truth:** on an edge 10 long beside a side turned out by 30°, the plane leaves 10 − √3·x of it at x in from the face, so the blend reaches the top up to 10/√3 = 5.7735 mm. The integral gives 43.272190 mm³ for a round of 5, 131.923313 for 9.9 and 174.859973 for 12.
+- **Known limit:** a chamfer beside an arc turned out by 30° is refused above 1.62 mm ("too large"), as it was in every build before.
+- **Truth:** on an edge 10 long beside a side turned out by 30°, the plane leaves 10 − √3·x of it at x in from the face, so the blend reaches the top up to 10/√3 = 5.7735 mm. The integral gives 43.272190 mm³ for a round of 5, 131.923313 for 9.9 and, on a top 10 wide whose far edge a larger round keeps (decision 179), 170.014837 for 12.
 - **Decided:** scx's coordinator, 2026-12-25, for rounds and chamfers.
 - **Tests:** engine `a_blend_beside_a_side_turned_out_by_30_degrees_says_when_it_no_longer_reaches_the_top`.
 
@@ -1557,6 +1558,7 @@ Each entry says:
 - **Chamfers** don't have the choice: they keep their distances, whatever their end.
 - **Saved designs:** a Fillet saved without the choice, by any build, follows the face and keeps its shape, also when it is edited. Every save writes the choice. Rounds that belong to no Fillet (weld, thread, taper, Surface Fillet) follow the face, as they do today. A pattern's or a mirror's copy ends as the round it copies.
 - **Known limit:** a new round that meets an earlier one at a corner is made again together with it, and then both end as the new one says.
+- **Known limit:** where an edge runs square into a cylinder wall that is tangent there (decision 102), round 42 ended the round on the tangent plane. scx's Follow runs on past it, so a saved round there takes a little more when it is built again (6.879450 mm³ for 6.867259 at 2 mm).
 - **Known limit (scx PF9454):** Offset Face on a wall beside a round that ends on its tangent plane is refused (the log example's side and end face, by 2 mm in or out), where round 42, whose rounds followed the face, built it. The top moves and the round keeps its end.
 - **Truth:** a block 20 wide and 40 high on a log of radius 20, its edge rounded by 9. The integral over the round's section gives 374.057 mm³ down to the tangent plane, and 378.161 down to the log carried on.
 - **Decided:** Tangent as the default, Follow as an option that fails where it can't, and no automatic choice: Brett, 2026-12-23 (chat, D120). That a saved round without the choice follows, and so do rounds without a Fillet: the coordinators of scx and of this port, 2026-12-25, not Brett.
