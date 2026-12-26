@@ -2777,6 +2777,67 @@ fn a_foot_that_cannot_be_kept_is_said_unless_the_user_chose_to_go_past() {
     }
 }
 
+/// A round or chamfer of the 10 mm top edge of a part whose next side turns out by 30 degrees, straight or
+/// as an arc of 30 tangent to that direction (behaviour decision 171). It ends on the plane that side
+/// starts in, at every size. `x` in from the picked face, that plane leaves `10 - sqrt(3) x` of the edge's
+/// length, so past `x = 10 / sqrt(3)` nothing is left, and a larger blend no longer reaches the top: the
+/// feature says so and names the size up to which it does.
+///
+/// What it takes is the integral of that length times the depth: `s - x` for a chamfer of `s`, and
+/// `s - sqrt(s^2 - (s - x)^2)` for a round of `s`. The round's is in closed form in `u = s - x`.
+#[test]
+fn a_blend_beside_a_side_turned_out_by_30_degrees_says_when_it_no_longer_reaches_the_top() {
+    let slope = 3.0_f64.sqrt();
+    let reach = 10.0 / slope;
+    let chamfer = |s: f64| {
+        let w = s.min(reach);
+        10.0 * (s * w - w * w / 2.0) - slope * (s * w * w / 2.0 - w * w * w / 3.0)
+    };
+    let round = |s: f64| {
+        let w = s.min(reach);
+        let from = s - w;
+        // the integrals of the ball's half chord, and of `u` times it, from `from` to `s`
+        let half = (s * s - from * from).sqrt();
+        let area = (s * s * PI / 2.0 - from * half - s * s * (from / s).det_asin()) / 2.0;
+        let moment = half * half * half / 3.0;
+        10.0 * (s * w - area) - slope * (s * w * w / 2.0 - (s * area - moment))
+    };
+    let t = 30_f64.to_radians();
+    let arc = |by: f64| [-30.0 * t.det_cos() + 30.0 * (t + by).det_cos(), 10.0 - 30.0 * t.det_sin() + 30.0 * (t + by).det_sin()];
+    for bent in [false, true] {
+        let end = if bent { arc(0.2) } else { [-6.0 * t.det_sin(), 10.0 + 6.0 * t.det_cos()] };
+        for (command, size, s, taken) in [
+            ("solid.fillet", "radius", 5.0, round(5.0)),
+            ("solid.fillet", "radius", 9.9, round(9.9)),
+            ("solid.fillet", "radius", 12.0, round(12.0)),
+            ("solid.chamfer", "distance", 5.0, chamfer(5.0)),
+            ("solid.chamfer", "distance", 9.9, chamfer(9.9)),
+        ] {
+            let what = format!("{command} {s}, {}", if bent { "arc" } else { "straight" });
+            let mut part = Session::default();
+            run(&mut part, "sketch.create", json!({"plane": "XY", "name": "S"}));
+            run(&mut part, "sketch.line", json!({"points": [[0, 10], [0, 0], [10, 0], [10, end[1]], end]}));
+            if bent {
+                run(&mut part, "sketch.arc.three_point", json!({"start": end, "through": arc(0.1), "end": [0, 10]}));
+            } else {
+                run(&mut part, "sketch.line", json!({"points": [end, [0, 10]]}));
+            }
+            run(&mut part, "sketch.finish", json!({}));
+            run(&mut part, "solid.extrude", json!({"sketch": "S", "distance": 20, "body_name": "B"}));
+            let before = volume(&mut part);
+            let made = run(&mut part, command, json!({"edges": [[0, 5, 20]], size: s, "tangent_chain": false}));
+            let got = before - volume(&mut part);
+            assert!((got - taken).abs() < 1e-6, "{what}: {got}, not {taken}: {made}");
+            let said = made["warning"].as_str().unwrap_or_default();
+            assert_eq!(said.matches("no longer reaches").count(), usize::from(s > reach), "{what}: {made}");
+            if let Some((_, rest)) = said.split_once("It still does up to ") {
+                let named: f64 = rest.split_once(" mm").and_then(|(n, _)| n.parse().ok()).unwrap();
+                assert!(named <= reach && named > reach - 1e-3, "{what}: {named}, not {reach}");
+            }
+        }
+    }
+}
+
 /// #36291: a peg on the side of a step 0.2 high, 0.05 clear of the floor, is held by nothing but
 /// the side wall. A round of 1 on the step's top edge takes that whole wall, so the peg comes
 /// loose whatever is kept: the round is built, and its reply says Body1 is in two pieces. The same

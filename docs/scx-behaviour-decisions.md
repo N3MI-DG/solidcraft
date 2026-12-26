@@ -1434,6 +1434,15 @@ Each entry says:
 - **Decided:** Brett, 2026-12-25 (dashboard D160, "cover").
 - **Status:** not in the port yet; waits for scx PF8695 and PF8899. The tests of #38336 and #38410 change with it.
 
+### 171. A round or chamfer beside a side that turns out by more than 10° ends on that side's plane, and says when it no longer reaches the top (APP-93)
+- **The case:** the side next to the picked edge turns out by more than 10° at the edge's end, straight or as an arc. The blend is large.
+- **Before:** up to round 42 a round of 9.9 beside a straight side turned out by 30° was refused, one of 10 built with nothing said, and beside an arc every size was refused.
+- **Now:** at every size the blend is its section between the planes at its two ends. For an arc that is its tangent plane where the edge ends. Past a certain size nothing is left of the edge's length up at the top, so the blend no longer reaches that face. It is built, and the feature says: "the fillet no longer reaches face 3 beside its edge. It still does up to 5.773502 mm". The size is rounded down, and left out where it is not known. For a chamfer with two distances it is the larger one.
+- **Where it can't be checked** the feature says "could not check whether the fillet still reaches both faces beside the edge at …". On a body of spline faces, a chamfer beside an arc turned out by 30° says so at any size, also a small one.
+- **Truth:** on an edge 10 long beside a side turned out by 30°, the plane leaves 10 − √3·x of it at x in from the face, so the blend reaches the top up to 10/√3 = 5.7735 mm. The integral gives 43.272190 mm³ for a round of 5, 131.923313 for 9.9 and 174.859973 for 12.
+- **Decided:** scx's coordinator, 2026-12-25, for rounds and chamfers.
+- **Tests:** engine `a_blend_beside_a_side_turned_out_by_30_degrees_says_when_it_no_longer_reaches_the_top`.
+
 ### 172. Offset Face says when the move uses up a face, such as a round whose wall is moved away (scx D163, APP-95)
 - **The case:** a block with a wall on it and a round at the wall's foot. The wall's top is moved down to the block. The round has nothing left to lean on.
 - **Before:** main's solidcore refuses this. The port up to round 42 built the plain block, without the round, and said nothing. A top moved down past its chamfer lost the chamfer in silence too, in main as well.

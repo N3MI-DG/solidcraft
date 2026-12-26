@@ -92,6 +92,18 @@ fn numbered(on: Option<&Body>, f: FaceId, sites: &mut Vec<Site>) -> String {
     }
 }
 
+/// The edge of the body taken that `entity` is, in words by its middle, kept in `sites` with the edge.
+fn edge_place(on: Option<&Body>, entity: Entity, sites: &mut Vec<Site>) -> String {
+    let Entity::Edge(e) = entity else { return "its edge".to_string() };
+    let Some((b, p)) = on.and_then(|b| Some((b, scx_bodyq::edge_middle(b.scx().ok()?, e)?))) else { return "its edge".to_string() };
+    let place = at([p.x, p.y, p.z].map(Mm::new), sites);
+    if let (Some(site), Some(i)) = (sites.last_mut(), b.edge_index(e)) {
+        site.edge = Some(i);
+        site.body = Some(b.clone());
+    }
+    format!("the edge at {place}")
+}
+
 /// The words of one warning.
 fn words(what: &str, on: Option<&Body>, w: &Warning, sites: &mut Vec<Site>) -> String {
     match w.kind {
@@ -171,6 +183,21 @@ fn words(what: &str, on: Option<&Body>, w: &Warning, sites: &mut Vec<Site>) -> S
             let stays = numbered(on, passed, sites);
             let (far, side) = (trimmed_mm(above.mm().abs()), if above.mm() < 0.0 { "below" } else { "above" });
             format!("{stays} was not picked and stays: at {place} it now lies {far} mm {side} the moved face. Pick it too to move both")
+        }
+        WarningKind::BlendLostContact { face: f, up_to } => {
+            let named = numbered(on, f, sites);
+            // `up_to` is a size as asked: the radius, or the distance, of two the larger. Shown rounded
+            // down, so that the size shown does reach.
+            let still = up_to.map_or_else(String::new, |m| {
+                let size = trimmed_mm((m.mm() * 1e6).floor() / 1e6);
+                let of_two = if what == "chamfer" { " (of two distances, the larger)" } else { "" };
+                format!(". It still does up to {size} mm{of_two}")
+            });
+            format!("the {what} no longer reaches {named} beside its edge{still}")
+        }
+        WarningKind::BlendContactsUnread => {
+            let place = edge_place(on, w.entity, sites);
+            format!("could not check whether the {what} still reaches both faces beside {place}")
         }
         // The quiet ones, and what a later scx adds.
         other => {
