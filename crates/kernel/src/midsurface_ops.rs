@@ -829,6 +829,16 @@ pub fn sides_on_line(polygon: &[[f64; 3]], line: &Line, near: &Near) -> Result<V
     sides_along(polygon, &Along::Line(*line), near.coincidence().mm())
 }
 
+/// `polygon` (a planar outline, no repeated closing point) without its slits: a slit is a side run
+/// out along a line and back, as a wall that starts at a sheet's edge and stops inside it leaves.
+/// `None` where there is none to take out.
+///
+/// scx has no such operation yet (PF9511), so none is ever taken out here: a sheet with a slit
+/// goes on to be built from its outline as it is, and is refused there as before (#38185).
+pub fn without_slits(_polygon: &[[f64; 3]]) -> Result<Option<Vec<[f64; 3]>>> {
+    Ok(None)
+}
+
 /// `polygon` with its edge `edge` moved onto `line`, its neighbours stretched to meet it, or why
 /// it was not moved ([`EdgeMove`]), as scx tells it (`scx_bodyq::move_edge_onto_line`).
 ///
