@@ -1491,11 +1491,13 @@ fn cutter_names(floor: &[Piece], spans: &[usize]) -> Vec<String> {
 /// for each curve whose spans meet at `joints` (where the kernel cannot make it so, a face for each span).
 fn revolved(plane: &Plane, region: &Region2, at: Vec2, dir: Vec2, angle: f64, joints: &Joints) -> Result<Body> {
     let one_curve = |s: &Seg2, t: &Seg2| joints.joins(s, t);
-    let whole = kernel::revolve_whole_sides(plane, std::slice::from_ref(region), at, dir, angle, &one_curve).ok();
-    let mut bodies = match whole {
-        Some(bodies) => bodies,
-        None => kernel::revolve(plane, std::slice::from_ref(region), at, dir, angle)?,
-    };
+    // What the kernel says of the tool alone (a wall of it narrower than the resolution) is no news of the
+    // part: what cutting with it does to the part is said by the cut.
+    let (made, _of_the_tool) = kernel::noted(|| match kernel::revolve_whole_sides(plane, std::slice::from_ref(region), at, dir, angle, &one_curve) {
+        Ok(bodies) => Ok(bodies),
+        Err(_) => kernel::revolve(plane, std::slice::from_ref(region), at, dir, angle),
+    });
+    let mut bodies = made?;
     match (bodies.pop(), bodies.is_empty()) {
         (Some(body), true) => Ok(body),
         _ => Err(DocError::Invalid("the rounded end of a tooth space is not one solid".into())),

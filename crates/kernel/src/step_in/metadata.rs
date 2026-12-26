@@ -80,7 +80,8 @@ impl Properties {
             let Some(representation) = reps.get(&property).copied() else { continue };
             let shown = if name.is_empty() { description.clone() } else { name.clone() };
             let Some(value) = property_value(ex, representation) else {
-                if !name.eq_ignore_ascii_case("geometric validation property") {
+                // The figures a file states for its parts and assemblies, which scx reads (`validation`).
+                if !["geometric validation property", "assembly validation property"].iter().any(|n| name.eq_ignore_ascii_case(n)) {
                     out.warnings.push(format!("property `{shown}` has no text value; skipped"));
                 }
                 continue;
