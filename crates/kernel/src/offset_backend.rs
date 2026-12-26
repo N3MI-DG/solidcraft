@@ -48,7 +48,8 @@ fn refused_on(b: Option<&Body>, op: &str, wall: Option<f64>, e: OffsetError) -> 
         )),
         // scx PF4533: a face moved in, or a wall, past the room the pin's sampled room test finds
         // is NoRoom, as the pin names it; the same words as a wall that collapses.
-        OffsetError::Collapses { .. } | OffsetError::NoSolid | OffsetError::NoRoom { .. } if op == "offset faces" => {
+        OffsetError::Collapses { .. } | OffsetError::NoSolid if op == "offset faces" => no_room_left(op),
+        OffsetError::NoRoom { .. } if op == "offset faces" => {
             KernelError::Invalid(format!("{op}: the face moves in too far: it leaves no room inside the body"))
         }
         // The pin's PastSide and FaceCloses (#18564, #19904), in main's words.
@@ -232,6 +233,11 @@ pub(crate) fn solid_left(op: &str, made: &scx_brep::Brep) -> Result<()> {
         return Ok(());
     }
     Err(nothing_left(op))
+}
+
+/// The refusal of `op`, an offset that leaves no solid.
+pub(crate) fn no_room_left(op: &str) -> KernelError {
+    KernelError::Invalid(format!("{op}: the face moves in too far: it leaves no room inside the body, so nothing of the body would be left"))
 }
 
 fn nothing_left(op: &str) -> KernelError {

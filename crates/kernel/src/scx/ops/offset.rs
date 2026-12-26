@@ -154,6 +154,7 @@ pub(crate) fn offset_faces(_k: &ScxKernel, body: &dyn HeldBody, at: &[Vec3], dis
         let done = with_cx(|cx| scx_offset::offset_faces(&b.body, &asks, Join::Extend, cx)).map_err(|e| {
             let gone = match &e {
                 scx_offset::OffsetError::Local(e) => crate::offset_backend::leaves_no_solid("offset faces", e),
+                scx_offset::OffsetError::NoSolid => Some(crate::offset_backend::no_room_left("offset faces")),
                 _ => None,
             };
             gone.map_or_else(|| scx_refused("offset_faces", e.kind(), &e), |gone| BackendError::Failed(gone.to_string()))
