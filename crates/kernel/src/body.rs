@@ -3258,6 +3258,23 @@ impl Body {
         Ok(best)
     }
 
+    /// Where `p` lies against `mesh`, this mesh body's own facets.
+    fn classify_in_mesh(&self, mesh: &solidcraft_geom::Mesh, p: Vec3) -> PointClass {
+        let tolerance = self.tolerance();
+        let near = mesh
+            .triangles
+            .iter()
+            .filter_map(|t| mesh.tri(t))
+            .any(|[a, b, c]| solidcraft_geom::compare::closest_on_triangle(p, a, b, c).dist(p) <= tolerance);
+        if near {
+            PointClass::OnBoundary
+        } else if mesh.contains(p) {
+            PointClass::Inside
+        } else {
+            PointClass::Outside
+        }
+    }
+
     /// Where `p` lies against the body (`scx_bodyq::classify_point`): in its material, outside
     /// it, or within its tolerance of its boundary. A mesh body classifies by its triangles.
     pub fn classify_point(&self, p: Vec3) -> Result<PointClass> {
@@ -3266,20 +3283,7 @@ impl Body {
             return Err(KernelError::Invalid(format!("point classification: the point {p} is not finite")));
         }
         if let Some(m) = &self.mesh {
-            let mesh = m.to_mesh();
-            let tolerance = self.tolerance();
-            let near = mesh
-                .triangles
-                .iter()
-                .filter_map(|t| mesh.tri(t))
-                .any(|[a, b, c]| solidcraft_geom::compare::closest_on_triangle(p, a, b, c).dist(p) <= tolerance);
-            return Ok(if near {
-                PointClass::OnBoundary
-            } else if mesh.contains(p) {
-                PointClass::Inside
-            } else {
-                PointClass::Outside
-            });
+            return Ok(self.classify_in_mesh(&m.to_mesh(), p));
         }
         let body = self.scx()?;
         let (mut budget, stop) = work();
@@ -4031,6 +4035,14 @@ impl Body {
 
     /// Where each point lies against the body ([`Body::classify_point`]).
     pub fn classify_points(&self, points: &[Vec3]) -> Result<Vec<PointClass>> {
+        if let Some(m) = &self.mesh {
+            if let Some(p) = points.iter().find(|p| !p.is_finite()) {
+                return Err(KernelError::Invalid(format!("point classification: the point {p} is not finite")));
+            }
+            // One copy of the facets for the whole batch.
+            let mesh = m.to_mesh();
+            return Ok(points.iter().map(|&p| self.classify_in_mesh(&mesh, p)).collect());
+        }
         points.iter().map(|&p| self.classify_point(p)).collect()
     }
 

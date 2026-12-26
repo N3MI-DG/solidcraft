@@ -2559,7 +2559,7 @@ crates/kernel/src/blend_variable.rs:EdgeSetup::new normalized=1
 crates/kernel/src/blend_variable.rs:edge_frame acos=1,dot=5
 crates/kernel/src/blend_variable.rs:extension_fits cross=1,dot=4,normalized=1
 crates/kernel/src/body.rs:Body::bare components=3
-crates/kernel/src/body.rs:Body::classify_point closest_on_triangle=1,triangles=1
+crates/kernel/src/body.rs:Body::classify_in_mesh closest_on_triangle=1,triangles=1
 crates/kernel/src/body.rs:Body::crossed_faces cross=1,dot=2
 crates/kernel/src/body.rs:Body::face_line_hit normalized=1
 crates/kernel/src/body.rs:Body::face_picks normalized=1

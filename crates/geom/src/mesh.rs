@@ -84,6 +84,32 @@ impl Aabb3 {
     pub fn diagonal(&self) -> f64 {
         self.size().len()
     }
+    /// The point at the given fractions of the way from the least to the greatest corner.
+    #[must_use]
+    pub fn point_at_fractions(&self, fractions: Vec3) -> Vec3 {
+        let between = |low: f64, high: f64, fraction: f64| {
+            if low.is_sign_negative() == high.is_sign_negative() {
+                low + (high - low) * fraction
+            } else {
+                // The difference between corners of opposite signs can overflow even inside the box.
+                (1.0 - fraction) * low + fraction * high
+            }
+        };
+        Vec3::new(
+            between(self.min.x, self.max.x, fractions.x),
+            between(self.min.y, self.max.y, fractions.y),
+            between(self.min.z, self.max.z, fractions.z),
+        )
+    }
+    /// The sum of the distances of its two corners from the origin, scaled before measuring.
+    #[must_use]
+    pub fn scaled_corner_lengths(&self, scale: f64) -> f64 {
+        let length = |corner: Vec3| {
+            let p = corner * scale;
+            p.x.det_hypot(p.y).det_hypot(p.z)
+        };
+        length(self.min) + length(self.max)
+    }
     /// Which side of a plane holds this box, given its least and greatest signed heights.
     /// Positive is the normal's side. A crossing or an uncertain side gives `None`.
     /// The ordinary half-space cut counts contact within a billionth of the box scale
