@@ -832,11 +832,17 @@ fn a_flat_that_contradicts_its_loop_is_turned_and_a_loop_run_like_the_flats_leav
     use std::f64::consts::PI;
     let dome = 52.0 * PI / 3.0;
     let rest_of_ball = 500.0 * PI / 3.0 - dome;
-    for (what, flat, rest, volume) in [("the dome's loop run like the flat's", ".F.", ".F.", dome), ("the flat clockwise", ".T.", ".F.", rest_of_ball)] {
+    for (what, flat, rest, volume) in
+        [("the dome's loop run like the flat's", ".F.", ".F.", dome), ("the flat clockwise", ".T.", ".F.", rest_of_ball)]
+    {
         let t = ball_cut_flat("0.,0.,-1.", flat, rest, "1.,0.,0.", "0.,0.,1.");
         let imp = step_import(&t).unwrap_or_else(|e| panic!("{what}: {e}"));
         assert!(!imp.warnings.iter().any(|w| w.contains("outside of their loops")), "{what}: {:?}", imp.warnings);
-        assert!(imp.warnings.iter().any(|w| w == "solid 'Ball': 1 faces turned over: their loops disagree with their same_sense"), "{what}: {:?}", imp.warnings);
+        assert!(
+            imp.warnings.iter().any(|w| w == "solid 'Ball': 1 faces turned over: their loops disagree with their same_sense"),
+            "{what}: {:?}",
+            imp.warnings
+        );
         assert_eq!(imp.bodies.len(), 1, "{what}: {:?}", imp.warnings);
         assert!(imp.bodies[0].closed, "{what}: {:?}", imp.warnings);
         let m = measure(&imp.bodies[0].body).unwrap_or_else(|e| panic!("{what}: {e}"));

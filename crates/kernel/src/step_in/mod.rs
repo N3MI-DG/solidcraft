@@ -938,7 +938,7 @@ impl Reading {
                 })
         };
         let mut seen_placements: HashSet<(usize, u64, [[u64; 4]; 4])> = HashSet::new();
-        for p in &products.placed {
+        for p in read_as::placed_as(self.read_as, products) {
             if template(p.instance) {
                 continue;
             }
