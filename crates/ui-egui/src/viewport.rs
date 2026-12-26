@@ -15891,19 +15891,12 @@ pub(crate) fn transient_messages(app: &mut SolveApp, ui: &egui::Ui, viewport: Re
     obstacles.extend(readout);
     obstacles.extend(app.operations.rect);
     let view = window_message_rect(app, viewport);
-    let mut free = crate::viewport_layout::free_rect(view, &obstacles).shrink(t.space_8);
-    let mut fallback = None;
-    if ToastPlace::current(ui.ctx()) == ToastPlace::Corner {
-        free = corner_free(view, &obstacles);
-        // The corner itself, under a tool's window that ends above it, where the whole stack
-        // fits there; else where `corner_free` puts it, beside the window (#27918).
-        if let Some(band) = corner_band(view, &obstacles).filter(|band| *band != free) {
-            fallback = Some(free);
-            free = band;
-        }
-    }
     crate::notice_host::prepare(app, ui.ctx());
-    shown.extend(crate::notice_host::paint(app, ui, free, fallback, None));
+    let corner = ToastPlace::current(ui.ctx()) == ToastPlace::Corner;
+    let room = |height: f32| {
+        if corner { corner_room(view, &obstacles, height) } else { crate::viewport_layout::free_rect(view, &obstacles).shrink(t.space_8) }
+    };
+    shown.extend(crate::notice_host::paint(app, ui, room, None));
     obstacles.extend_from_slice(&shown);
     // The navigation bar is the chip's anchor, so it doesn't count as something to move past.
     let nav = app.viewport.layout.as_ref().map(|l| l.navigation);
@@ -15942,6 +15935,21 @@ impl ToastPlace {
 // mouse offer's Calibrate…, Use Direct Driver and Never show again, #7971); longer text wraps.
 pub(crate) use crate::ui_kit::toast::{WIDTH as TOAST_WIDTH, countdown_left};
 
+/// Where a corner stack `height` tall goes: the corner itself, under a tool's window that ends above
+/// it, where the whole stack fits there; else the first column beside what covers the corner that has
+/// the height (#27918). Where none has it, [`corner_free`]'s place.
+pub(crate) fn corner_room(view: Rect, obstacles: &[Rect], height: f32) -> Rect {
+    if let Some(band) = corner_band(view, obstacles, height) {
+        return band;
+    }
+    let least = height.max(MIN_CORNER_HEIGHT);
+    let free = corner_column(view, obstacles, least);
+    if least > MIN_CORNER_HEIGHT && free.height() < least { corner_free(view, obstacles) } else { free }
+}
+
+/// The least height [`corner_free`] takes: room for a one-line toast.
+const MIN_CORNER_HEIGHT: f32 = 64.0;
+
 /// Where the corner stack may go: the largest free rect in a `TOAST_WIDTH` column at the right of
 /// `view`, clear of `obstacles` (the axis view at the top, the view toolbar when a narrow
 /// window brings it under the column, docked panels), less the usual margin. A pane at the right
@@ -15950,6 +15958,11 @@ pub(crate) use crate::ui_kit::toast::{WIDTH as TOAST_WIDTH, countdown_left};
 /// candidate column that is `TOAST_WIDTH` wide and high enough wins, otherwise the best of the rest:
 /// a tall enough place beats a flat one, then the wider.
 pub(crate) fn corner_free(view: Rect, obstacles: &[Rect]) -> Rect {
+    corner_column(view, obstacles, MIN_CORNER_HEIGHT)
+}
+
+/// [`corner_free`] for a place at least `min_height` tall.
+fn corner_column(view: Rect, obstacles: &[Rect], min_height: f32) -> Rect {
     let t = Tokens::get();
     let width = TOAST_WIDTH + 2.0 * t.space_8;
     // The column's right edge: the view's, then each obstacle's left edge, nearest the corner first (at most 16).
@@ -15957,7 +15970,6 @@ pub(crate) fn corner_free(view: Rect, obstacles: &[Rect]) -> Rect {
     let mut lefts: Vec<f32> = obstacles.iter().filter(|o| o.is_finite() && o.left() < view.right()).map(|o| o.left()).collect();
     lefts.sort_by(|a, b| b.total_cmp(a));
     rights.extend(lefts.into_iter().take(16));
-    let min_height = 8.0 * t.space_8; // room for a one-line toast
     let mut best = Rect::NOTHING;
     let (mut best_fits, mut best_tall) = (false, false);
     for right in rights {
@@ -15981,14 +15993,14 @@ pub(crate) fn corner_free(view: Rect, obstacles: &[Rect]) -> Rect {
     best
 }
 
-/// The bottom-right corner column's lowest free part, its full toast width, under whatever ends
-/// above it (a tool's window at the right edge): `None` where there is no room for a toast there,
-/// or nothing covers the column (where [`corner_free`] is the corner already).
-pub(crate) fn corner_band(view: Rect, obstacles: &[Rect]) -> Option<Rect> {
+/// The bottom-right corner column's lowest free part that a stack `height` tall fits in, its full
+/// toast width, under whatever ends above it (a tool's window at the right edge): `None` where there
+/// is no such room.
+pub(crate) fn corner_band(view: Rect, obstacles: &[Rect], height: f32) -> Option<Rect> {
     let t = Tokens::get();
     let left = (view.right() - TOAST_WIDTH - 2.0 * t.space_8).max(view.left());
     let column = Rect::from_min_max(pos2(left, view.top()), view.max);
-    let band = lowest_band(column, obstacles, 10.0 * t.space_8)?.shrink(t.space_8);
+    let band = lowest_band(column, obstacles, height + 2.0 * t.space_8)?.shrink(t.space_8);
     (band.width() >= TOAST_WIDTH - 0.5).then_some(band)
 }
 

@@ -1047,8 +1047,8 @@ fn toast_stays_in_free_content_above_history_and_navigation() {
                     let free = corner_free(view, &obstacles);
                     // Under a tool's window that ends above the corner, the corner itself where
                     // the toast fits there (#27918).
-                    let band = super::corner_band(view, &obstacles);
                     if let Some(toast) = crate::scenario::rect_of("toast") {
+                        let band = super::corner_band(view, &obstacles, toast.height());
                         assert!(toast.is_finite() && toast.is_positive());
                         assert!(content.contains_rect(toast), "{mode:?}, {scale}, {width}x{height}: {toast:?}");
                         for obstacle in &obstacles {
@@ -3955,10 +3955,19 @@ fn corner_toasts_stay_in_the_corner_under_a_window_that_ends_above_it() {
     let view = Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 886.0));
     let axis = Rect::from_min_max(pos2(1600.0 - 8.0 - 110.0, 8.0), pos2(1592.0, 118.0));
     let window = Rect::from_min_max(pos2(1330.0, 278.0), pos2(1592.0, 795.0));
-    let free = super::corner_band(view, &[axis, window]).unwrap_or(Rect::NOTHING);
+    let free = super::corner_band(view, &[axis, window], 8.0 * t.space_8).unwrap_or(Rect::NOTHING);
     assert!((free.right() - (view.right() - t.space_8)).abs() < 0.01, "{free:?}");
     assert!((free.bottom() - (view.bottom() - t.space_8)).abs() < 0.01, "{free:?}");
     assert!(free.width() >= TOAST_WIDTH - 0.5 && !free.intersects(window), "{free:?}");
+    // Under a wide window the room is the column's largest free part, yet lower than a long
+    // message: the message asks for its height and goes beside the window, not into that room.
+    let view = Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 992.0));
+    let window = Rect::from_min_max(pos2(1269.0, 100.0), pos2(1592.0, 828.0));
+    let under = super::corner_room(view, &[window], 36.0);
+    assert!(under.top() >= window.bottom() && under.height() >= 36.0 && under.width() >= TOAST_WIDTH - 0.5, "{under:?}");
+    assert_eq!(corner_free(view, &[window]), under);
+    let beside = super::corner_room(view, &[window], 250.0);
+    assert!(beside.right() <= window.left() && beside.height() >= 250.0 && beside.width() >= TOAST_WIDTH - 0.5, "{beside:?}");
     // In the window: a toast opened with a tool's window lies where it lay without one.
     use crate::ui_kit::NavigationEdge;
     for edge in [NavigationEdge::Top, NavigationEdge::Bottom] {
