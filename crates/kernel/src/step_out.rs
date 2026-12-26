@@ -233,6 +233,9 @@ pub fn step_export_bodies_with_pmi(
 /// ([`crate::take_export_provenance`]): a sampled or deferred body is written as built and says
 /// so in the file (scx's `Provenance`).
 fn written_text(written: sw::Written) -> String {
+    for (part, omitted) in &written.omitted {
+        log::debug!("STEP export: not in the file, of part {part}: {omitted:?}");
+    }
     let (file, provenance) = written.into_parts();
     crate::validation::note_export_provenance(provenance.lines());
     file.text
