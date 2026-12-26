@@ -1116,7 +1116,10 @@ fn blind_m10_floor_shell(length: f64, floor: f64) -> f64 {
 /// shell takes π(R + t)² · `more` less off, R = 5.
 #[test]
 fn a_closed_shell_of_a_blind_m10_tap_ending_near_its_floor_builds() {
-    let per_mm = std::f64::consts::PI * (5.0_f64 + 2.196).powi(2);
+    let per_mm = {
+        let bore: f64 = 5.0 + 2.196;
+        std::f64::consts::PI * (bore * bore)
+    };
     let (length, more) = (19.06, 0.44);
     for gap in [0.3, 1.0] {
         let floor = 40.0 - length - gap;
