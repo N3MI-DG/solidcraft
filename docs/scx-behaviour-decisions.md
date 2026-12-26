@@ -1512,3 +1512,16 @@ Each entry says:
 - **Truth:** with D(u) = u − (u√(1 − u²) + asin u)/2, the round on a 10 mm edge takes 10·D(0.6) = 0.382495 mm³ keeping the foot, and 10·(D(0.6) + 0.08) = 1.182495 past it. The chamfer of 1 keeping the foot takes 1 · 0.2 / 2 · 10 = 1.
 - **Decided:** Brett (D134 to D136); scx's coordinator confirmed 2026-12-25 that it covers saved designs with `keep_edges`.
 - **Tests:** engine `a_wide_round_or_chamfer_on_a_low_step_does_as_its_overflow_says`, `a_foot_that_cannot_be_kept_is_said_unless_the_user_chose_to_go_past`, `a_pin_left_floating_by_a_round_saved_by_0_69_0_is_said_and_rebuilds_joined`.
+
+### 182. A round ends on the tangent plane of a curved face that stops at the wall (scx PF6136, Brett's D120, APP-103)
+- **The case:** a round whose end stands on a curved face, and that face stops at the wall. An example is the upright edge of a block over the log it stands on, where block and log end flush.
+- **Before:** solidcore and every build on scx so far carried the curved face on under the round and ended the round on it.
+- **Now:** a new Fillet has a choice, "Round's End on a Curved Face" (`curved_end`). "Tangent", the default, ends the round on that face's tangent plane, straight on from it. "Follow the Face" ends it on the face carried on, and fails with the reason where the face can't be. There is no automatic choice. A face that is there under the whole round ends it either way.
+- **Where Tangent can't be built yet** (the face's slope changes along the wall, or the edge is curved and the plane leans to it) the round follows the face, and the feature says so.
+- **Chamfers** don't have the choice: they keep their distances, whatever their end.
+- **Saved designs:** a Fillet saved without the choice, by any build, follows the face and keeps its shape, also when it is edited. Every save writes the choice. Rounds that belong to no Fillet (weld, thread, taper, Surface Fillet) follow the face, as they do today. A pattern's or a mirror's copy ends as the round it copies.
+- **Known limit:** a new round that meets an earlier one at a corner is made again together with it, and then both end as the new one says.
+- **Known limit (scx PF9454):** Offset Face on a wall beside a round that ends on its tangent plane is refused (the log example's side and end face, by 2 mm in or out), where round 42, whose rounds followed the face, built it. The top moves and the round keeps its end.
+- **Truth:** a block 20 wide and 40 high on a log of radius 20, its edge rounded by 9. The integral over the round's section gives 374.057 mm³ down to the tangent plane, and 378.161 down to the log carried on.
+- **Decided:** Tangent as the default, Follow as an option that fails where it can't, and no automatic choice: Brett, 2026-12-23 (chat, D120). That a saved round without the choice follows, and so do rounds without a Fillet: the coordinators of scx and of this port, 2026-12-25, not Brett.
+- **Tests:** engine `a_round_over_a_log_ends_on_its_tangent_plane_or_follows_it_as_asked`, `a_round_over_a_cone_says_that_it_follows_it`; kernel `map_on_threads_carries_the_round_end_scope`; UI `a_fillets_curved_end_row_maps_to_curved_end`.

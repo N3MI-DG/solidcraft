@@ -666,6 +666,7 @@ pub(super) fn blend_setback_open(body: &Body, kind: Kind, edges: &[Vec3], sizes:
     if super::voids_kept() {
         opts.voids = scx_blend::Voids::Keep;
     }
+    opts.surface_extension = super::round_end();
     let brep = body.scx()?;
     let open = crate::scx::with_cx(|cx| scx_blend::blend_open(brep, &asks, &opts, cx));
     #[cfg(test)]

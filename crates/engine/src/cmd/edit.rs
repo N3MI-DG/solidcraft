@@ -3309,6 +3309,7 @@ fn convert_blend_kind(kind: &FeatureKind, target: Option<BlendTarget>) -> std::r
             tangent_chain,
             edge_radii,
             overflow: _,
+            curved_end: _,
             saved_radii: _,
         } => {
             let to = target.unwrap_or(BlendTarget::Chamfer);
@@ -3407,6 +3408,7 @@ fn convert_blend_kind(kind: &FeatureKind, target: Option<BlendTarget>) -> std::r
                     tangent_chain: *tangent_chain,
                     edge_radii: Vec::new(),
                     overflow: FilletOverflow::NEW,
+                    curved_end: solidcraft_doc::FilletEnd::NEW,
                     saved_radii: Vec::new(),
                 },
                 warnings,
@@ -5404,6 +5406,18 @@ fn keep_one_plane(before: &FeatureKind, after: &mut FeatureKind, params: &Value)
     }
 }
 
+/// A fillet keeps how its rounds end on a curved face (`curved_end`, behaviour decision 182) whatever
+/// a redefine changes, unless its `params` say it: one saved before the choice keeps following the
+/// face.
+fn keep_curved_end(before: &FeatureKind, after: &mut FeatureKind, params: &Value) {
+    if params.get("curved_end").is_some_and(|v| !v.is_null()) {
+        return;
+    }
+    if let (FeatureKind::Fillet { curved_end: held, .. }, FeatureKind::Fillet { curved_end, .. }) = (before, after) {
+        *curved_end = *held;
+    }
+}
+
 /// A loft saved without `angle_along_end` gets it at the edit that first gives it an end angle:
 /// without an angle both rules make the same loft, so there is no shape to keep. A saved angle is a
 /// plain number, never an expression or a variable, and no configuration column changes it, so a
@@ -6429,6 +6443,7 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     let on_its_rails = keep_rails_leaning_for_the_same_loft(&old, &mut new);
     keep_loft_marks(&old.kind, &mut new.kind, &params);
     keep_one_plane(&old.kind, &mut new.kind, &params);
+    keep_curved_end(&old.kind, &mut new.kind, &params);
     keep_pick_clamped_for_the_same_picks(&old, &mut new);
     let resized = keep_saved_radii_for_the_same_round(s, &old, &mut new);
     keep_to_snapped_face_on_the_same_pick(&old, &mut new);

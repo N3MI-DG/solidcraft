@@ -109,6 +109,17 @@ pub enum ChamfersMeet {
     OnePlane,
 }
 
+/// How a round ends on a curved face that stops at the wall under it (scx PF6136).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RoundEnd {
+    /// On the face's tangent plane at the wall, straight on from it.
+    Tangent,
+    /// On the face carried on under the round, as every round was built before the choice; refused
+    /// where the face ends or turns upright before the round is covered.
+    #[default]
+    Follow,
+}
+
 /// The second side of an unequal chamfer: a distance along the other face, or the angle the
 /// chamfer makes with the first face.
 #[derive(Clone, Copy, Debug, PartialEq)]

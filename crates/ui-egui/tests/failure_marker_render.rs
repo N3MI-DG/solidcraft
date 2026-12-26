@@ -50,6 +50,7 @@ fn a_failed_rounds_mark_is_drawn_over_the_model() {
             tangent_chain: true,
             edge_radii: Vec::new(),
             overflow: solidcraft_engine::doc::FilletOverflow::RollPast,
+            curved_end: solidcraft_engine::doc::FilletEnd::NEW,
             saved_radii: Vec::new(),
         };
         let id = doc.add_feature(kind, None).unwrap();

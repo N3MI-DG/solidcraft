@@ -454,7 +454,7 @@ pub(super) fn fillet_option_applies(extra: &serde_json::Map<String, Value>, key:
         "radius2" | "mid" | "smooth" => extra.get("type").and_then(Value::as_str) == Some("variable"),
         "radii" | "knots" => extra.get("type").and_then(Value::as_str) == Some("spline"),
         "swap_ends" => matches!(extra.get("type").and_then(Value::as_str), Some("variable" | "spline")),
-        "tangent_chain" | "overflow" => extra.get("type").and_then(Value::as_str) != Some("full_round"),
+        "tangent_chain" | "overflow" | CURVED_END => extra.get("type").and_then(Value::as_str) != Some("full_round"),
         "fit" => constant,
         "corner" => constant && exact,
         // Saved distances go with every corner style the command sets back (Auto, Setback, G2),
@@ -662,6 +662,13 @@ fn chamfer_one_plane_row(host: &mut impl ToolBody, extra: &mut serde_json::Map<S
         extra.insert(ONE_PLANE.into(), json!(on));
     }
 }
+
+/// A fillet dialog's choice of how its rounds end on a curved face, in its `extra`, sent under this
+/// name to `solid.fillet` (scx PF6136, behaviour decision 182).
+pub(super) const CURVED_END: &str = "curved_end";
+
+/// The choices of a fillet's Round's End row: each label and the word it sends.
+const CURVED_ENDS: [(&str, &str); 2] = [("ui.fillet_curved_end_tangent", "tangent"), ("ui.fillet_curved_end_follow", "follow")];
 
 /// The `corner` a chamfer dialog's `extra` sends to `solid.chamfer`: its Corners choice for an
 /// equal-distance chamfer (`equal`), none for the default Mitre or a chamfer of two distances or
@@ -1717,6 +1724,14 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
                 let help = if applies { tr!("ui.fillet_keep_edges_tip") } else { tr!("ui.fillet_keep_edges_not_yet") };
                 options.push(Field::toggle("keep_edges", "Keep Edges", &mut keep_edges).enabled(applies).with_help(help));
             }
+            // How its rounds end on a curved face that stops at the wall: on its tangent plane, as a new
+            // fillet's do, or on the face carried on, as a fillet saved before the option does.
+            let was_end = usize::from(d.extra.get(CURVED_END).and_then(Value::as_str) == Some("follow"));
+            let mut end = was_end;
+            let ends: Vec<_> = CURVED_ENDS.iter().map(|(label, _)| *label).collect();
+            if !*chamfer && !full_round {
+                options.push(Field::choice("fillet_curved_end", "ui.fillet_curved_end", &mut end, &ends).with_help(tr!("ui.fillet_curved_end_tip")));
+            }
             options.push(Field::toggle("preview", "Preview", &mut d.preview_enabled).with_help(tr!("ui.fillet_options_tip")));
             options.push(
                 Field::toggle("color_edges", "ui.fillet_color_edges", &mut app.preferences.hover_edge_lit)
@@ -1725,6 +1740,9 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
             render(host, [Field::section("fillet_options", "Options", true, options)]);
             if keep_edges != kept_edges {
                 d.extra.insert("overflow".into(), json!(if keep_edges { "keep_edges" } else { "roll_past" }));
+            }
+            if let Some((_, word)) = CURVED_ENDS.get(end).filter(|_| end != was_end) {
+                d.extra.insert(CURVED_END.into(), json!(word));
             }
             if !*chamfer && matches!(rtype, 2 | 4) {
                 enter |= variable_fillet_rows(host, &app.session, &mut d.extra, rtype, radius, &mut d.mode_drafts.fillet_stations);
@@ -4750,6 +4768,37 @@ mod tests {
             let (cmd, p) = commands.first().unwrap();
             assert_eq!((cmd.as_str(), &p["command"]), ("timeline.redefine", &json!("solid.chamfer")), "{p}");
             assert_eq!(p["params"]["overflow"], json!(overflow), "{p}");
+            h.step(&json!({"widget":"Cancel"})).unwrap();
+            h.frames(2);
+            h.app.run("timeline.delete", json!({"features": [saved]})).unwrap();
+        }
+    }
+
+    /// Decision 182: a fillet's Round's End row sends nothing for a new fillet, whose rounds end on the tangent
+    /// plane, and the word of the choice made. Editing sends the fillet's own choice, so an edit never
+    /// changes it.
+    #[test]
+    fn a_fillets_curved_end_row_maps_to_curved_end() {
+        let mut h = fillet_harness();
+        set_edges(&mut h, 1);
+        let sent = |h: &Harness| {
+            let commands = apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap();
+            let p = commands.first().unwrap().1.clone();
+            p.get("params").unwrap_or(&p).get("curved_end").cloned()
+        };
+        assert_eq!(sent(&h), None);
+        choose(&mut h, "ui.fillet_curved_end", "ui.fillet_curved_end_follow");
+        assert_eq!(sent(&h), Some(json!("follow")));
+        choose(&mut h, "ui.fillet_curved_end", "ui.fillet_curved_end_tangent");
+        assert_eq!(sent(&h), Some(json!("tangent")));
+        h.step(&json!({"widget":"Cancel"})).unwrap();
+        h.frames(2);
+        for word in ["tangent", "follow"] {
+            h.app.run("solid.fillet", json!({"edges": [[5.0, 0.0, 5.0]], "radius": "1", "curved_end": word})).unwrap();
+            let saved = h.app.session.doc.features.last().unwrap().id;
+            h.app.edit_feature(saved);
+            h.frames(4);
+            assert_eq!(sent(&h), Some(json!(word)));
             h.step(&json!({"widget":"Cancel"})).unwrap();
             h.frames(2);
             h.app.run("timeline.delete", json!({"features": [saved]})).unwrap();

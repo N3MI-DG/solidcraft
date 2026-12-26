@@ -3057,6 +3057,7 @@ fn a_fillet_that_cannot_keep_its_edges_rolls_past_and_says_so() {
                     tangent_chain: true,
                     edge_radii: Vec::new(),
                     overflow,
+                    curved_end: crate::FilletEnd::NEW,
                     saved_radii: Vec::new(),
                 },
                 None,
@@ -3188,6 +3189,7 @@ fn box_fillet_cut_timeline() {
             tangent_chain: true,
             edge_radii: Vec::new(),
             overflow: crate::FilletOverflow::RollPast,
+            curved_end: crate::FilletEnd::NEW,
             saved_radii: Vec::new(),
         },
         None,
@@ -3293,6 +3295,7 @@ fn errors_are_reported_not_fatal() {
             tangent_chain: true,
             edge_radii: Vec::new(),
             overflow: crate::FilletOverflow::RollPast,
+            curved_end: crate::FilletEnd::NEW,
             saved_radii: Vec::new(),
         },
         None,
@@ -5303,6 +5306,7 @@ fn fillet_setbacks_default_to_none_and_round_trip() {
         tangent_chain: true,
         edge_radii: Vec::new(),
         overflow: crate::FilletOverflow::RollPast,
+        curved_end: crate::FilletEnd::NEW,
         saved_radii: Vec::new(),
     };
     let back: FeatureKind = serde_json::from_value(serde_json::to_value(&set).unwrap()).unwrap();
@@ -5403,6 +5407,7 @@ fn fillet_edge_radii_default_to_none_round_trip_and_are_checked() {
         tangent_chain,
         edge_radii: radii.iter().map(|r| (*r).into()).collect(),
         overflow: crate::FilletOverflow::RollPast,
+        curved_end: crate::FilletEnd::NEW,
         saved_radii: Vec::new(),
     };
     let each = fillet(&["1", "2 mm"], false, Default::default());
@@ -10117,6 +10122,7 @@ fn normal_rib_to_next_face_stops_at_shelled_rounded_cavity() {
                 tangent_chain: false,
                 edge_radii: Vec::new(),
                 overflow: crate::FilletOverflow::RollPast,
+                curved_end: crate::FilletEnd::NEW,
                 saved_radii: Vec::new(),
             },
             Some("Round"),

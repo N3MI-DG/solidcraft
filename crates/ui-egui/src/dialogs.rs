@@ -15511,6 +15511,10 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
             if let FeatureKind::Fillet { overflow, .. } | FeatureKind::Chamfer { overflow, .. } = &f.kind {
                 d.extra.insert("overflow".into(), json!(overflow.word()));
             }
+            // And how the fillet's rounds end on a curved face (decision 182).
+            if let FeatureKind::Fillet { curved_end, .. } = &f.kind {
+                d.extra.insert(dense::CURVED_END.into(), json!(curved_end.word()));
+            }
             // And how the chamfer's own chamfers meet over a flat narrower than two of them (decision 168).
             if let FeatureKind::Chamfer { one_plane, .. } = &f.kind {
                 d.extra.insert(dense::ONE_PLANE.into(), json!(one_plane));

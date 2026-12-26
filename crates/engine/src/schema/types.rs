@@ -1123,6 +1123,14 @@ keyword_param!(
     "What a round bigger than a face beside its edge does at that face's far edge: keep_edges (the default for a new fillet) ends the round on that edge, so the edge and the face beyond it stay where they are; roll_past rolls the round past the edge on the face continued and swallows it, as fillets were built before the option (and as a fillet in a design saved without it rebuilds). Applies to a lone constant round; other fillets roll past. Matching ignores case."
 );
 keyword_param!(
+    /// `solid.fillet`'s `curved_end`.
+    FilletCurvedEndParam,
+    "curved_end",
+    &["tangent", "follow"],
+    "tangent or follow",
+    "How a round ends where the curved face under its end stops at the wall, such as a block's edge over the log the block stands on: tangent (the default for a new fillet) ends it on that face's tangent plane, straight on from the face; follow ends it on the face carried on under the round, and is refused where the face can't be (fillets were built so before the option, and a fillet in a design saved without it rebuilds so). A face that is there under the whole round ends it either way. Matching ignores case."
+);
+keyword_param!(
     /// `solid.fillet`'s `turn`.
     FilletTurnParam,
     "turn",

@@ -20746,6 +20746,14 @@ fn chamfers_meet_scope(kind: &FeatureKind) -> Option<kernel::ChamfersMeetScope> 
     Some(kernel::chamfers_meet_scope(if *one_plane { kernel::ChamfersMeet::OnePlane } else { kernel::ChamfersMeet::Ridge }))
 }
 
+/// Held while the rounds of `kind` are built: they end on a curved face that stops at the wall as the
+/// Fillet says ([`FeatureKind::Fillet::curved_end`], behaviour decision 182). `None` for any other
+/// feature, whose rounds follow the face.
+fn round_end_scope(kind: &FeatureKind) -> Option<kernel::RoundEndScope> {
+    let FeatureKind::Fillet { curved_end, .. } = kind else { return None };
+    Some(kernel::round_end_scope(curved_end.kernel()))
+}
+
 /// The blended body of [`blend_body`], with the stage its last blend started from (the input,
 /// or the body after the edges before the last for a blend made one edge at a time), the radii a
 /// fitted fillet used and the edges it tapered. Every type, fit, corner and setback of `f` is
@@ -20767,6 +20775,8 @@ fn blend_raw(
     };
     // And what two of its chamfers leave of a flat narrower than both (decision 168).
     let _meet_scope = chamfers_meet_scope(&f.kind);
+    // And how a Fillet's rounds end on a curved face that stops at the wall (decision 182).
+    let _end_scope = round_end_scope(&f.kind);
     // And what it does at the far edge of a face it is bigger than (#36390), for the same reason.
     let _overflow_scope = match &f.kind {
         FeatureKind::Chamfer { overflow, .. } => Some(kernel::fillet_overflow_scope(overflow.kernel())),
@@ -33397,6 +33407,8 @@ fn replay_planned(
             if let Some(batch) = pending.take() {
                 flush_cut_batch(doc, vals, f, st, &inputs, own, batch, &mut missed, &mut total, warning, sources)?;
             }
+            // Its rounds end as the copied fillet's do.
+            let _end_scope = round_end_scope(&src.kind);
             // Edge replay cannot establish which face should disappear at the destination,
             // or whether the copied walls there are still parallel and the same distance apart.
             if matches!(src.kind, FeatureKind::Fillet { style: crate::FilletStyle::FullRound, .. }) {
@@ -36893,6 +36905,8 @@ fn eval_feature(
     };
     // And what two of its chamfers leave of a flat narrower than both (decision 168).
     let _meet_scope = chamfers_meet_scope(&f.kind);
+    // And how a Fillet's rounds end on a curved face that stops at the wall (decision 182).
+    let _end_scope = round_end_scope(&f.kind);
     // A fillet keeping the edges past its faces that fails where rolling past them builds rolls
     // past, saying so: keeping the edge never refuses a fillet that built before (#30466).
     let keeping_edges = matches!(&f.kind, FeatureKind::Fillet { overflow: crate::FilletOverflow::KeepEdges, fit, style, .. } if fit.is_exact() && style.is_constant())
@@ -42587,6 +42601,7 @@ mod chain_tests {
                 tangent_chain: true,
                 edge_radii: Vec::new(),
                 overflow: crate::FilletOverflow::RollPast,
+                curved_end: crate::FilletEnd::NEW,
                 saved_radii: Vec::new(),
             },
             None,
@@ -42667,6 +42682,7 @@ mod chain_tests {
             tangent_chain,
             edge_radii: Vec::new(),
             overflow: crate::FilletOverflow::RollPast,
+            curved_end: crate::FilletEnd::NEW,
             saved_radii: Vec::new(),
         }
     }
@@ -43624,6 +43640,7 @@ mod named_face_lookup_tests {
             tangent_chain: false,
             edge_radii: Vec::new(),
             overflow: crate::FilletOverflow::RollPast,
+            curved_end: crate::FilletEnd::NEW,
             saved_radii: Vec::new(),
         };
         let src = doc.add_feature(kind, None).unwrap();

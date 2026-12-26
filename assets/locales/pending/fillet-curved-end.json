@@ -1,0 +1,50 @@
+{
+  "en": {
+    "ui.fillet_curved_end": "Round's End on a Curved Face",
+    "ui.fillet_curved_end_tangent": "Tangent",
+    "ui.fillet_curved_end_follow": "Follow the Face",
+    "ui.fillet_curved_end_tip": "Where the curved face under a round's end stops at the wall, such as the edge of a block over the log it stands on.\nTangent: the round ends on that face's tangent plane, straight on from it.\nFollow the Face: the round ends on the face carried on under it, as fillets made before this option do. Where the face can't be carried on, the fillet fails."
+  },
+  "de": {
+    "ui.fillet_curved_end": "Rundungsende auf gekrümmter Fläche",
+    "ui.fillet_curved_end_tangent": "Tangential",
+    "ui.fillet_curved_end_follow": "Der Fläche folgen",
+    "ui.fillet_curved_end_tip": "Wenn die gekrümmte Fläche unter dem Ende einer Rundung an der Wand aufhört, etwa an der Kante eines Blocks über dem Rundstab, auf dem er steht.\nTangential: Die Rundung endet auf der Tangentialebene dieser Fläche, gerade weiter.\nDer Fläche folgen: Die Rundung endet auf der fortgesetzten Fläche, wie Verrundungen vor dieser Option. Lässt sich die Fläche nicht fortsetzen, schlägt die Verrundung fehl."
+  },
+  "ar": {
+    "ui.fillet_curved_end": "نهاية التقويس على وجه منحنٍ",
+    "ui.fillet_curved_end_tangent": "مماس",
+    "ui.fillet_curved_end_follow": "اتباع الوجه",
+    "ui.fillet_curved_end_tip": "عندما يتوقف الوجه المنحني تحت نهاية التقويس عند الجدار، مثل حافة كتلة فوق الأسطوانة التي تقف عليها.\nمماس: ينتهي التقويس على المستوى المماس لذلك الوجه، باستقامة منه.\nاتباع الوجه: ينتهي التقويس على امتداد الوجه تحته، كما في التقويسات المنشأة قبل هذا الخيار. وإذا تعذّر مدّ الوجه يفشل التقويس."
+  },
+  "he": {
+    "ui.fillet_curved_end": "קצה העיגול על פאה עקומה",
+    "ui.fillet_curved_end_tangent": "משיק",
+    "ui.fillet_curved_end_follow": "לפי הפאה",
+    "ui.fillet_curved_end_tip": "כשהפאה העקומה שמתחת לקצה העיגול נעצרת בקיר, כמו קצה של בלוק מעל הגליל שעליו הוא עומד.\nמשיק: העיגול מסתיים במישור המשיק של הפאה, בהמשך ישר ממנה.\nלפי הפאה: העיגול מסתיים על המשך הפאה מתחתיו, כמו עיגולי פינות שנוצרו לפני אפשרות זו. אם אי אפשר להמשיך את הפאה, העיגול נכשל."
+  },
+  "ja": {
+    "ui.fillet_curved_end": "曲面上のラウンドの端",
+    "ui.fillet_curved_end_tangent": "接線",
+    "ui.fillet_curved_end_follow": "面に沿う",
+    "ui.fillet_curved_end_tip": "ラウンドの端の下にある曲面が壁で途切れる場合です（丸棒の上に立つブロックのエッジなど）。\n接線：ラウンドはその面の接平面で終わり、面からまっすぐ続きます。\n面に沿う：ラウンドは延長した面の上で終わります（このオプション以前のフィレットと同じ）。面を延長できない場合、フィレットは失敗します。"
+  },
+  "ko": {
+    "ui.fillet_curved_end": "곡면 위 라운드의 끝",
+    "ui.fillet_curved_end_tangent": "접선",
+    "ui.fillet_curved_end_follow": "면 따라가기",
+    "ui.fillet_curved_end_tip": "라운드 끝 아래의 곡면이 벽에서 끝나는 경우입니다. 예: 둥근 봉 위에 선 블록의 모서리.\n접선: 라운드가 그 면의 접평면에서 끝나 면에서 곧게 이어집니다.\n면 따라가기: 라운드가 연장된 면 위에서 끝납니다. 이 옵션 이전의 필렛과 같습니다. 면을 연장할 수 없으면 필렛이 실패합니다."
+  },
+  "vi": {
+    "ui.fillet_curved_end": "Đầu bo tròn trên mặt cong",
+    "ui.fillet_curved_end_tangent": "Tiếp tuyến",
+    "ui.fillet_curved_end_follow": "Theo mặt",
+    "ui.fillet_curved_end_tip": "Khi mặt cong dưới đầu bo tròn dừng lại ở vách, chẳng hạn cạnh của một khối trên thanh tròn mà khối đứng lên.\nTiếp tuyến: bo tròn kết thúc trên mặt phẳng tiếp tuyến của mặt đó, đi thẳng tiếp từ mặt.\nTheo mặt: bo tròn kết thúc trên phần kéo dài của mặt, như các bo tròn được tạo trước tùy chọn này. Nếu không kéo dài được mặt, bo tròn sẽ thất bại."
+  },
+  "zh": {
+    "ui.fillet_curved_end": "曲面上的圆角端部",
+    "ui.fillet_curved_end_tangent": "相切",
+    "ui.fillet_curved_end_follow": "沿面延续",
+    "ui.fillet_curved_end_tip": "圆角端部下方的曲面在壁面处终止时的处理方式，例如立在圆棒上的方块的边。\n相切：圆角止于该面的切平面，从该面平直延续。\n沿面延续：圆角止于延伸后的面，与此选项之前创建的圆角相同。如果该面无法延伸，圆角将失败。"
+  }
+}

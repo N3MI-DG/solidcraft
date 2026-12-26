@@ -28,7 +28,7 @@ use crate::body::Body;
 use crate::scx::ScxBody;
 use crate::scx::gaps::{Gap, unported};
 use crate::{FilletTurn, KernelError, Result};
-use solidcraft_kernel_api::modelling::{ChamferCorner, ChamfersMeet, FilletOverflow};
+use solidcraft_kernel_api::modelling::{ChamferCorner, ChamfersMeet, FilletOverflow, RoundEnd};
 
 /// The feature notice of a lone round that could not keep the far edge of a face beside its
 /// edge and rolls past it instead (main's wording, #30466; behaviour decision 51).
@@ -122,17 +122,20 @@ pub(crate) fn within_voids<T>(kept: bool, f: impl FnOnce() -> T) -> T {
 /// `opts` with the edge overflow of the [`FilletOverflowScope`] this thread holds, or rolling
 /// past where none is held (the pin's kernel default, #30466; g1056
 /// `round_past_a_thin_tilted_disc_side_builds`), and closed cavities kept closed inside
-/// [`crate::with_voids_kept`].
+/// [`crate::with_voids_kept`]. Its rounds end on a curved face that stops at the wall as the
+/// [`RoundEndScope`] says, or on the face carried on where none is held: scx's own default would
+/// change the rounds of a weld, a thread or a saved Fillet without a word (decision 182).
 pub(crate) fn scoped_options(opts: &BlendOptions) -> std::borrow::Cow<'_, BlendOptions> {
     let overflow = match OVERFLOW.with(std::cell::Cell::get) {
         Some(FilletOverflow::KeepEdges) => scx_blend::EdgeOverflow::KeepEdges,
         Some(FilletOverflow::RollPast) | None => scx_blend::EdgeOverflow::RollPast,
     };
     let voids = if voids_kept() { scx_blend::Voids::Keep } else { opts.voids };
-    if opts.edge_overflow == overflow && opts.voids == voids {
+    let surface_extension = round_end();
+    if opts.edge_overflow == overflow && opts.voids == voids && opts.surface_extension == surface_extension {
         std::borrow::Cow::Borrowed(opts)
     } else {
-        std::borrow::Cow::Owned(BlendOptions { edge_overflow: overflow, voids, ..opts.clone() })
+        std::borrow::Cow::Owned(BlendOptions { edge_overflow: overflow, voids, surface_extension, ..opts.clone() })
     }
 }
 
@@ -262,6 +265,48 @@ pub fn chamfers_meet_scope(meet: ChamfersMeet) -> ChamfersMeetScope {
 /// [`crate::par::map_on_threads`] to take.
 pub(crate) fn chamfers_meet_held() -> ChamfersMeet {
     CHAMFERS_MEET.with(std::cell::Cell::get)
+}
+
+thread_local! {
+    /// How this thread's rounds end on a curved face that stops at the wall under them
+    /// ([`round_end_scope`]).
+    static ROUND_END: std::cell::Cell<RoundEnd> = const { std::cell::Cell::new(RoundEnd::Follow) };
+}
+
+/// What [`round_end_scope`] holds: this thread's rounds end its way until it is dropped, when the
+/// way held before it is back. It belongs to its thread.
+#[must_use = "the choice holds only while the scope is kept"]
+#[derive(Debug)]
+pub struct RoundEndScope {
+    before: RoundEnd,
+    own_thread: std::marker::PhantomData<*const ()>,
+}
+
+impl Drop for RoundEndScope {
+    fn drop(&mut self) {
+        ROUND_END.with(|c| c.set(self.before));
+    }
+}
+
+/// Every round this thread makes whose end stands on a curved face that stops at the wall ends there
+/// as `end` says until the returned scope is dropped (scx's `BlendOptions::surface_extension`,
+/// PF6136). With none held, [`RoundEnd::Follow`], as every round was built before the choice.
+pub fn round_end_scope(end: RoundEnd) -> RoundEndScope {
+    RoundEndScope { before: ROUND_END.with(|c| c.replace(end)), own_thread: std::marker::PhantomData }
+}
+
+/// The choice this thread's [`RoundEndScope`] holds, for the worker threads of
+/// [`crate::par::map_on_threads`] to take.
+pub(crate) fn round_end_held() -> RoundEnd {
+    ROUND_END.with(std::cell::Cell::get)
+}
+
+/// [`round_end_held`] as scx takes it.
+pub(crate) fn round_end() -> scx_blend::SurfaceExtension {
+    match round_end_held() {
+        RoundEnd::Tangent => scx_blend::SurfaceExtension::Tangent,
+        RoundEnd::Follow => scx_blend::SurfaceExtension::Follow,
+    }
 }
 
 /// What every chamfer takes besides its sizes: where an edge it fills and one it cuts meet beside

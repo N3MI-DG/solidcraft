@@ -764,6 +764,7 @@ pub(super) fn placement_local_feature_in(doc: &Document, f: &Feature, before: &M
             tangent_chain: _,
             edge_radii: _,
             overflow: _,
+            curved_end: _,
             saved_radii: _,
         }
         | FeatureKind::Chamfer { edges: _, distance: _, distance2: _, angle: _, flip: _, body, tangent_chain: _, measure: _, corner: _, one_plane: _, overflow: _ } => {

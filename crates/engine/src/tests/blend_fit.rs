@@ -2838,6 +2838,125 @@ fn a_blend_beside_a_side_turned_out_by_30_degrees_says_when_it_no_longer_reaches
     }
 }
 
+/// A block 100 x 20 x 40 that stands on a log of radius 20 and the same length: the log's axis is the
+/// block's bottom, and its sides stop on the log at `z = sqrt(300)`.
+fn block_on_a_log() -> Session {
+    let mut s = Session::default();
+    run(&mut s, "solid.cylinder", json!({"base": [0, 0, 0], "axis": [1, 0, 0], "radius": 20, "height": 100, "body_name": "Part"}));
+    run(&mut s, "solid.box", json!({"corner": [0, -10, 0], "length": 100, "width": 20, "height": 40, "operation": "join"}));
+    s
+}
+
+/// What a round of `r` takes off the block's upright edge at its end, down to the log carried on under
+/// it (`follow`) or to the log's tangent plane where the side stops on it: at `u` in from the side, a
+/// width of `r - sqrt(r^2 - (r - u)^2)`, from the top down to the end. With `u = r (1 - cos t)` that
+/// is smooth, and Simpson's rule with 2000 steps is exact to rounding.
+fn log_round(r: f64, follow: bool) -> f64 {
+    let at = |t: f64| {
+        let u = r * (1.0 - t.det_cos());
+        let end = if follow { (400.0 - (u - 10.0) * (u - 10.0)).sqrt() } else { 300.0_f64.sqrt() + u / 3.0_f64.sqrt() };
+        r * (1.0 - t.det_sin()) * (40.0 - end) * r * t.det_sin()
+    };
+    let steps = 2000_u32;
+    let h = PI / 2.0 / f64::from(steps);
+    let inner: f64 = (1..steps).map(|i| at(f64::from(i) * h) * if i % 2 == 1 { 4.0 } else { 2.0 }).sum();
+    h / 3.0 * (at(0.0) + inner + at(PI / 2.0))
+}
+
+/// The upright edge of the block on a log rounded (scx PF6136, behaviour decision 182). A new round ends on
+/// the log's tangent plane, one asked to follow on the log carried on: 374.057 and 378.161 mm3 at 9.
+/// Every save writes the choice. A design saved without it follows the log, also after its radius is
+/// edited, and says so when it is saved again. An edit that doesn't name the choice keeps it, one
+/// that does changes it, and a pattern's copy ends as the round it copies.
+#[test]
+fn a_round_over_a_log_ends_on_its_tangent_plane_or_follows_it_as_asked() {
+    fn without(v: &mut serde_json::Value) {
+        match v {
+            serde_json::Value::Object(m) => {
+                m.remove("curved_end");
+                m.values_mut().for_each(without);
+            }
+            serde_json::Value::Array(a) => a.iter_mut().for_each(without),
+            _ => {}
+        }
+    }
+    let edge = json!([[100, -10, 30]]);
+    let whole = volume(&mut block_on_a_log());
+    let taken = |s: &mut Session, want: f64, what: &str| {
+        let got = whole - volume(s);
+        assert!((got - want).abs() < 1e-6, "{what}: {got}, not {want}");
+    };
+    for (asked, follow) in [(None, false), (Some("tangent"), false), (Some("follow"), true)] {
+        let word = if follow { "follow" } else { "tangent" };
+        let mut s = block_on_a_log();
+        let mut p = json!({"edges": edge, "radius": 9, "tangent_chain": false});
+        if let Some(asked) = asked {
+            p["curved_end"] = json!(asked);
+        }
+        let made = run(&mut s, "solid.fillet", p);
+        assert!(made["warning"].is_null(), "{asked:?}: {made}");
+        taken(&mut s, log_round(9.0, follow), word);
+        let saved = s.doc.to_json();
+        assert!(saved.contains(&format!("\"curved_end\": \"{word}\"")), "{saved}");
+
+        // opened again as saved, and as a build before the choice saved it
+        for (missing, follow) in [(false, follow), (true, true)] {
+            let mut file: serde_json::Value = serde_json::from_str(&saved).unwrap();
+            if missing {
+                without(&mut file);
+            }
+            let mut opened = Session::new(solidcraft_doc::Document::from_json(&file.to_string()).unwrap());
+            let what = format!("{word}, saved {} the choice", if missing { "without" } else { "with" });
+            taken(&mut opened, log_round(9.0, follow), &what);
+            run(&mut opened, "timeline.edit", json!({"feature": "Fillet1", "set": {"radius": "3 mm"}}));
+            taken(&mut opened, log_round(3.0, follow), &format!("{what}, edited"));
+            run(
+                &mut opened,
+                "timeline.redefine",
+                json!({"feature": "Fillet1", "command": "solid.fillet", "params": {"edges": edge, "radius": 5, "tangent_chain": false}}),
+            );
+            taken(&mut opened, log_round(5.0, follow), &format!("{what}, redefined"));
+            let word = if follow { "follow" } else { "tangent" };
+            assert!(opened.doc.to_json().contains(&format!("\"curved_end\": \"{word}\"")), "{what}");
+            let other = if follow { "tangent" } else { "follow" };
+            run(
+                &mut opened,
+                "timeline.redefine",
+                json!({"feature": "Fillet1", "command": "solid.fillet", "params": {"edges": edge, "radius": 5, "tangent_chain": false, "curved_end": other}}),
+            );
+            taken(&mut opened, log_round(5.0, !follow), &format!("{what}, changed to {other}"));
+        }
+
+        // its mirrored copy at the other end
+        run(&mut s, "solid.mirror", json!({"features": ["Fillet1"], "plane": {"origin": [50, 0, 0], "normal": [1, 0, 0]}}));
+        taken(&mut s, 2.0 * log_round(9.0, follow), &format!("{word}, and its mirrored copy"));
+    }
+    let e = block_on_a_log().execute("solid.fillet", &json!({"edges": edge, "radius": 9, "curved_end": "auto"})).unwrap_err().to_string();
+    assert!(e.contains("unknown curved_end `auto` (tangent or follow)"), "{e}");
+}
+
+/// The same block on a cone 20 to 15 in radius: where the side stops on it the cone's slope changes along
+/// the wall, so no one plane is its tangent plane there. A round asked to end on it follows the cone,
+/// takes what one asked to follow takes, and says so; one asked to follow says nothing.
+#[test]
+fn a_round_over_a_cone_says_that_it_follows_it() {
+    let mut built = Vec::new();
+    for word in ["tangent", "follow"] {
+        let mut s = Session::default();
+        run(&mut s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+        run(&mut s, "sketch.line", json!({"points": [[0, 0], [100, 0], [100, 20], [0, 15]], "closed": true}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "solid.revolve", json!({"sketch": "S", "axis": "X", "angle": "360 deg", "operation": "new", "body_name": "Part"}));
+        run(&mut s, "solid.box", json!({"corner": [0, -10, 0], "length": 100, "width": 20, "height": 40, "operation": "join"}));
+        let before = volume(&mut s);
+        let made = run(&mut s, "solid.fillet", json!({"edges": [[100, -10, 30]], "radius": 3, "tangent_chain": false, "curved_end": word}));
+        let said = made["warning"].as_str().unwrap_or_default();
+        assert_eq!(said.contains("on the face there carried on, not straight on from it"), word == "tangent", "{word}: {made}");
+        built.push(before - volume(&mut s));
+    }
+    assert!((built[0] - built[1]).abs() < 1e-6 && built[0] > 40.0, "{built:?}");
+}
+
 /// #36291: a peg on the side of a step 0.2 high, 0.05 clear of the floor, is held by nothing but
 /// the side wall. A round of 1 on the step's top edge takes that whole wall, so the peg comes
 /// loose whatever is kept: the round is built, and its reply says Body1 is in two pieces. The same

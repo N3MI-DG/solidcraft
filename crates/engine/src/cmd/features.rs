@@ -253,6 +253,7 @@ pub static COMMANDS: &[CommandSpec] = &[
             "corner?: auto|setback|rolling_ball|g2 (auto, the default (rolling, from older scripts, is the same): each corner as its kind builds it, pieces of the rolling ball's sphere where three equal blends meet, tangent to each blend; setback: the rounds stop short of each corner and one smooth patch fills it; rolling_ball: the rolling ball's surface, refused with the reason named (rolling_ball_unequal_radii, rolling_ball_sharp_edge) where no single ball rounds the corner; corner_styles?: [{vertex: [x,y,z], corner: auto|setback|rolling_ball}, …] overrides it per corner, one pick per corner (a second at the same corner is refused, blend_corner_pick_twice); a curvature round's corners are always g2 patches, between its own sections; g2: each corner where three or more rounded edges meet, and every edge there is rounded, is set back (1.5 × the radius along each edge unless `setbacks` names it) and filled with a patch meeting the rounds and the faces round it to the second order (curvature-continuous seams, clear of the points where a round's section ends on a face), constant-radius exact fillets only, refused where it cannot be built); ",
             "setbacks?: [{vertex: [x,y,z], distance: expr}, …] (corner setbacks: the corner at the vertex nearest `vertex`, where every edge meeting it is rounded, starts its patch `distance` along each of those edges from the vertex, past where the rounds would meet (past the radius at a square corner), so the rounds blend through a larger patch; one distance for all of a corner's edges; constant-radius exact fillets only; with `corner: g2`, the G2 patch's corners); ",
             "turn?: mitre|swept (where two rounds turn round a sharp, straight, convex side edge square to both on a plane, such as the rounds along a boss's base at its upright edges: mitre, the default, runs them on to meet in a mitre; swept ends them at the side edge and fills the corner with their section revolved about it, a torus; swept takes type: constant, corner: rolling, no setbacks and fit: exact or reduce, and is refused with the reason where the rounds are unequal or the side edge is concave, curved or tangent); ",
+            "curved_end?: tangent|follow (where the curved face under a round's end stops at the wall, such as a block's edge over the log it stands on: tangent, the default, ends the round on that face's tangent plane; follow ends it on the face carried on, and is refused where the face can't be); ",
             "fit?: exact|reduce|taper (exact, the default: a radius too large for the geometry around the edges is refused, naming the largest that fits; keep_edge is kept for older scripts: the same as exact; reduce: where it doesn't fit it is reduced to the largest that does, one radius for edges sharing a face; the smallest used is returned as `radius_applied`, each edge's as `radii_applied: [{edge: [x,y,z], radius}]`, and noted in the feature's warning; taper: along each straight edge between planar faces where it doesn't fit, the radius follows the room there as a smooth spline, down to 0 where a face closes to a point, noted in the feature's warning)",
             feature_common_doc!(),
         )),
@@ -4576,6 +4577,13 @@ fn fillet(s: &mut Session, p: &Value) -> Result<Value> {
     // What a round bigger than a face beside its edge does at that face's far edge: a new
     // fillet keeps it (#30466); `roll_past` rolls past it and swallows it, as before.
     let overflow = overflow_param(p, cmd)?.unwrap_or(solidcraft_doc::FilletOverflow::NEW);
+    // How its rounds end on a curved face that stops at the wall (behaviour decision 182).
+    let curved_end = match str_(p, "curved_end").map(str::to_ascii_lowercase).as_deref() {
+        None => solidcraft_doc::FilletEnd::NEW,
+        Some("tangent") => solidcraft_doc::FilletEnd::Tangent,
+        Some("follow") => solidcraft_doc::FilletEnd::Follow,
+        Some(o) => return Err(bad(cmd, format!("unknown curved_end `{o}` (tangent or follow)"))),
+    };
     let tangent_chain = bool_(p, "tangent_chain").unwrap_or(!full_round && !between);
     if !edge_radii.is_empty()
         && (!style.is_constant()
@@ -4602,6 +4610,7 @@ fn fillet(s: &mut Session, p: &Value) -> Result<Value> {
         tangent_chain,
         edge_radii,
         overflow,
+        curved_end,
         saved_radii: Vec::new(),
     };
     let mut out = match &face_picked {

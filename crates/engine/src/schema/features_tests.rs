@@ -284,6 +284,7 @@ fn schemas_and_the_key_check_agree() {
             "body_names",
             "corner",
             "corner_styles",
+            "curved_end",
             "distance",
             "distance2",
             "edge_radii",

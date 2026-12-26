@@ -1616,6 +1616,13 @@ pub enum FeatureKind {
         /// ([`FilletOverflow::MISSING`], `format/v89/fillet-overflow.rs`).
         #[serde(default = "FilletOverflow::missing")]
         overflow: FilletOverflow,
+        /// Where a round's end stands on a curved face that stops at the wall under the round: whether
+        /// it ends on that face's tangent plane there (`tangent`, what a new fillet gets) or on the
+        /// face carried on (`follow`), scx PF6136, behaviour decision 182. Always written. A fillet
+        /// saved without it reads as `follow` ([`FilletEnd::missing`]), as every build before made it
+        /// (`format/pending/fillet-curved-end.rs`).
+        #[serde(default = "FilletEnd::missing")]
+        curved_end: FilletEnd,
         /// The radii a fillet with `fit: reduce` was saved with by another version, each with what
         /// it rounded; it keeps them where it rounds the same ([`crate::SavedRadii`],
         /// `format/pending/fillet-saved-radii.rs`). Empty for a new fillet and one whose radius,
@@ -5021,6 +5028,44 @@ impl FilletOverflow {
         match self {
             FilletOverflow::KeepEdges => solidcraft_kernel::FilletOverflow::KeepEdges,
             FilletOverflow::RollPast => solidcraft_kernel::FilletOverflow::RollPast,
+        }
+    }
+}
+
+/// How a round ends on a curved face that stops at the wall under it, such as a block's edge over
+/// the log it stands on (scx PF6136, behaviour decision 182).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FilletEnd {
+    /// On the face's tangent plane at the wall, straight on from it. What a new fillet gets.
+    Tangent,
+    /// On the face carried on under the round; refused where it can't be.
+    Follow,
+}
+
+impl FilletEnd {
+    /// What a new fillet gets.
+    pub const NEW: FilletEnd = FilletEnd::Tangent;
+
+    /// What a fillet saved without the field reads as, for serde: every build before followed the
+    /// face, so those designs keep their shape.
+    pub fn missing() -> Self {
+        FilletEnd::Follow
+    }
+
+    /// The word `curved_end` takes in `solid.fillet` and a design saves.
+    pub fn word(self) -> &'static str {
+        match self {
+            FilletEnd::Tangent => "tangent",
+            FilletEnd::Follow => "follow",
+        }
+    }
+
+    /// The kernel's choice.
+    pub fn kernel(self) -> solidcraft_kernel::RoundEnd {
+        match self {
+            FilletEnd::Tangent => solidcraft_kernel::RoundEnd::Tangent,
+            FilletEnd::Follow => solidcraft_kernel::RoundEnd::Follow,
         }
     }
 }

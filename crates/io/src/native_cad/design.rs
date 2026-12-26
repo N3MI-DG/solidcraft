@@ -814,6 +814,7 @@ impl Builder {
                     tangent_chain: true,
                     // As a new fillet: keep the edges past a face the round is bigger than.
                     overflow: solidcraft_doc::FilletOverflow::NEW,
+                    curved_end: solidcraft_doc::FilletEnd::NEW,
                     saved_radii: Vec::new(),
                 }
             } else {

@@ -92,6 +92,8 @@ pub fn map_on_threads<T: Sync, R: Send>(items: &[T], max_threads: usize, f: impl
     let corner = crate::scx::ops::blend::chamfer_corner_held();
     // And what two of its chamfers leave of a flat narrower than both (decision 168).
     let meet = crate::scx::ops::blend::chamfers_meet_held();
+    // And how a Fillet's rounds end on a curved face that stops at the wall (decision 182).
+    let end = crate::scx::ops::blend::round_end_held();
     // And whether a blend may open a closed cavity (#34666).
     let voids = crate::scx::ops::blend::voids_kept();
     let caller = std::thread::current().id();
@@ -100,6 +102,7 @@ pub fn map_on_threads<T: Sync, R: Send>(items: &[T], max_threads: usize, f: impl
         let _retry = crate::rigor::CertifiedRetry::follows(retried);
         let _corner = crate::chamfer_corner_scope(corner);
         let _meet = crate::chamfers_meet_scope(meet);
+        let _end = crate::round_end_scope(end);
         let (r, kept) = crate::scx::ops::blend::within_overflow(overflow, || {
             crate::rigor::with_rigor(rigor, || {
                 crate::tolerance_heal::within_held(held_heal, || {
@@ -308,6 +311,23 @@ mod tests {
         assert!(map_on_threads(&items, 4, slow).iter().all(|r| *r == Some(ChamfersMeet::OnePlane)));
         drop(plane);
         assert!(map_on_threads(&items, 4, slow).iter().all(|r| *r == Some(ChamfersMeet::Ridge)));
+    }
+
+    /// How rounds end on a curved face reaches the worker threads (decision 182), and is gone from them
+    /// when the scope is dropped.
+    #[test]
+    fn map_on_threads_carries_the_round_end_scope() {
+        use crate::RoundEnd;
+        use crate::scx::ops::blend::round_end_held;
+        let items: Vec<u32> = (0..64).collect();
+        let slow = |_: &u32| {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            round_end_held()
+        };
+        let tangent = crate::round_end_scope(RoundEnd::Tangent);
+        assert!(map_on_threads(&items, 4, slow).iter().all(|r| *r == Some(RoundEnd::Tangent)));
+        drop(tangent);
+        assert!(map_on_threads(&items, 4, slow).iter().all(|r| *r == Some(RoundEnd::Follow)));
     }
 
     /// Keeping closed cavities closed ([`crate::with_voids_kept`]) reaches the worker threads, and

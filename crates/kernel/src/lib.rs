@@ -850,6 +850,9 @@ pub use scx::ops::blend::{ChamfersMeetScope, chamfers_meet_scope};
 /// The overflow this thread's fillets take while the scope is held, as scx's
 /// `BlendOptions::edge_overflow`, and whether a blend made meanwhile kept an edge.
 pub use scx::ops::blend::{FilletOverflowScope, fillet_overflow_scope};
+/// How the rounds made while the scope is held end on a curved face that stops at the wall under
+/// them, as scx's `BlendOptions` takes it (scx PF6136, behaviour decision 182).
+pub use scx::ops::blend::{RoundEndScope, round_end_scope};
 
 /// What [`chamfers_as_before_scope`] holds: nothing to restore, as scx's chamfers have one way.
 #[must_use = "the setting holds only while the scope is kept"]
@@ -902,7 +905,7 @@ pub fn offset_cause(e: &KernelError) -> Option<OffsetCause> {
 
 /// What a lone constant round bigger than a face beside its edge does at that face's far edge
 /// (#30466): kernel-api's value, the Fillet feature's setting.
-pub use solidcraft_kernel_api::modelling::{ChamferCorner, ChamfersMeet, FilletOverflow};
+pub use solidcraft_kernel_api::modelling::{ChamferCorner, ChamfersMeet, FilletOverflow, RoundEnd};
 /// How rounds close where they meet at a vertex, for the whole blend and per corner.
 pub use solidcraft_kernel_api::modelling::{CornerStyle, CornerStyles};
 pub use stop::Stop;
