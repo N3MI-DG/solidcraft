@@ -1465,3 +1465,15 @@ Each entry says:
 - **Decided:** scx (Brett's D75, "narrow to fit"), relayed by the coordinator, 2026-12-25.
 - **Test:** kernel `a_mitred_elbows_halves_are_blended_and_deleted_as_one_face_each`, whose volumes are the sections' integral, worked out in the test.
 - **Status:** in the port.
+
+### 180. A body kept as saved stays the only one when its feature builds again (APP-102)
+- **Before:** where a build could not make a feature, opening a design kept that feature's body as the base feature `<body> Saved Model`, with no Remove feature, since nothing was built to take away. Opened and saved so, and then opened by a build that makes the feature again, the design showed the rebuilt body and the kept one in one place, and could keep the body a second time (`<body> (2)`). SolidCraft main does this too (read, not run).
+- **Now:** the kept body stays the only one, with its name and everything placed on it. The rebuilt body is taken away by the same `Remove <body>` feature the keep adds elsewhere, just before the base feature, as part of the open's one undo step. No second base is made.
+- **Said:** that the body came out differently, how, and that the feature builds again. Nothing when the rebuilt body is proved the same as the kept one.
+- **Undo and Use Rebuilt Body:** both show the rebuilt body alone, with what was built on the kept one since moved to it.
+- **How the pair is known:** by the design, never by place or volume: a base feature the keep added without a Remove feature, a feature before it that makes a body of the name it was saved under, and the design's saved model, in which that body was not built. Two bodies the saved model shows beside each other were meant so and both stay. Where the saved model does not tell, both stay and the open says so.
+- **New files:** need nothing more: the saved model already records which features failed.
+- **Linked components:** a body kept only because its linked file could not be read is not a change of version. When this version reads the file's text again, the file's own body takes its place on opening, with no Remove feature, as Update Links does it.
+- **Decided:** the coordinator, 2026-12-25.
+- **Tests:** engine `a_step_that_builds_again_does_not_double_the_body_kept_for_it` (two files of round 42), `a_kept_body_that_builds_again_stays_the_only_one`, `a_kept_body_that_builds_again_beside_the_window_stays_the_only_one`, `a_kept_body_saved_beside_the_rebuilt_one_leaves_both`, `a_linked_part_that_reads_again_is_the_files_own_on_opening`.
+- **Status:** in the port.

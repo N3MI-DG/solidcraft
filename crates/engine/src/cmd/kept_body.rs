@@ -234,17 +234,7 @@ impl Session {
         }
         let mut doc = (*self.doc).clone();
         for (base, name) in built {
-            let Some(at) = doc.feature_index(base) else { continue };
-            let (component, marker) = (doc.features.get(at).map_or(0, |f| f.component), doc.marker);
-            let taken = |n: &str| doc.features.iter().any(|f| f.name == n);
-            let called = format!("Remove {name}");
-            let called = if taken(&called) { solidcraft_doc::copy_name(&called, taken) } else { called };
-            doc.marker = Some(at);
-            let added = doc.add_feature(FeatureKind::Remove { bodies: vec![BodyName(name)], body_features: Vec::new() }, Some(&called));
-            doc.marker = marker.map(|m| if added.is_ok() && m > at { m + 1 } else { m });
-            if let Some(f) = added.ok().and_then(|id| doc.feature_mut(id)) {
-                f.component = component;
-            }
+            take_away_before(&mut doc, base, &name, vec![BodyName(name.clone())]);
         }
         self.set_doc(doc);
         self.refresh();
@@ -318,6 +308,27 @@ impl Session {
             }
         }
         changed
+    }
+}
+
+/// Take `bodies`, the rebuilt body `name` and its pieces, away just before the base feature `base` that
+/// brings the saved one in, by the Remove feature an open adds where the body is still built. Whether
+/// it could be added.
+pub(super) fn take_away_before(doc: &mut Document, base: u64, name: &str, bodies: Vec<BodyName>) -> bool {
+    let Some(at) = doc.feature_index(base) else { return false };
+    let (component, marker) = (doc.features.get(at).map_or(0, |f| f.component), doc.marker);
+    let taken = |n: &str| doc.features.iter().any(|f| f.name == n);
+    let called = format!("Remove {name}");
+    let called = if taken(&called) { solidcraft_doc::copy_name(&called, taken) } else { called };
+    doc.marker = Some(at);
+    let added = doc.add_feature(FeatureKind::Remove { bodies, body_features: Vec::new() }, Some(&called));
+    doc.marker = marker.map(|m| if added.is_ok() && m > at { m + 1 } else { m });
+    match added.ok().and_then(|id| doc.feature_mut(id)) {
+        Some(f) => {
+            f.component = component;
+            true
+        }
+        None => false,
     }
 }
 
@@ -529,8 +540,7 @@ pub(super) fn use_linked_again(s: &mut Session, link: u64) -> Vec<String> {
     }
     match use_rebuilt(s, &json!({"bodies": names})) {
         Ok(reply) => {
-            let mut said =
-                vec![format!("{}: the file can be read again, so its own body is shown in place of the one kept as saved", names.join(", "))];
+            let mut said = vec![linked_again(&names)];
             for f in reply.get("failing").and_then(Value::as_array).into_iter().flatten() {
                 said.push(format!("{}: {}", f["feature"].as_str().unwrap_or_default(), f["error"].as_str().unwrap_or_default()));
             }
@@ -540,11 +550,19 @@ pub(super) fn use_linked_again(s: &mut Session, link: u64) -> Vec<String> {
     }
 }
 
+/// What is said when the bodies `names` of a link are its file's own again.
+pub(super) fn linked_again(names: &[impl AsRef<str>]) -> String {
+    format!(
+        "{}: the file can be read again, so its own body is shown in place of the one kept as saved",
+        names.iter().map(AsRef::as_ref).collect::<Vec<&str>>().join(", ")
+    )
+}
+
 /// `timeline.use_rebuilt`: delete the two features that keep a body as saved, and the saved bodies
 /// the features before them no longer build. What was built or put on the saved body's faces since
 /// (later features, joints, face appearances) moves to the same faces of the rebuilt body, where it
 /// has them.
-fn use_rebuilt(s: &mut Session, p: &Value) -> Result<Value> {
+pub(super) fn use_rebuilt(s: &mut Session, p: &Value) -> Result<Value> {
     let worked = super::working_features(s);
     let rolled_back = s.doc.marker.is_some().then(|| (s.doc.clone(), s.model.clone()));
     // What names the saved faces may be past the history marker: read with the whole history built.

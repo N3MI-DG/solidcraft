@@ -1136,3 +1136,185 @@ fn an_inserted_file_that_reads_only_in_part_now_keeps_the_rest_as_saved() {
         }
     }
 }
+
+/// A design saved by a build that could not make its box, 10 x 20 x 30: the box is kept as saved, and a
+/// hole of radius 3 was cut through it since. The design as `height` makes the box now, with that saved model.
+fn saved_with_an_unbuilt_box(dir: &std::path::Path, height: &str) -> std::path::PathBuf {
+    let mut whole = Session::default();
+    whole.execute("parameters.add", &json!({"name": "h", "expression": "30 mm"})).unwrap();
+    whole.execute("solid.box", &json!({"body_name": "Block", "length": 10, "width": 20, "height": "h"})).unwrap();
+    let with_height = |doc: &solidcraft_doc::Document, height: &str| {
+        let mut doc = doc.clone();
+        doc.params.iter_mut().find(|p| p.name == "h").unwrap().expr = format!("{height} mm");
+        doc
+    };
+    let unbuilt = with_stale_model(dir, "unbuilt.sc", &with_height(&whole.doc, "0"), &whole.model.saved(&whole.doc).unwrap());
+    let mut s = Session::default();
+    s.execute("doc.open", &json!({"path": unbuilt})).unwrap();
+    let names: Vec<&str> = s.doc.features.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["Box1", "Block Saved Model"], "nothing was built to take away");
+    s.execute("solid.cylinder", &json!({"radius": 3, "height": 40, "base": [5, 10, -5], "operation": "cut", "name": "Hole"})).unwrap();
+    with_stale_model(dir, "built-again.sc", &with_height(&s.doc, height), &s.model.saved(&s.doc).unwrap())
+}
+
+/// The volume of a box 10 x 20 x `height` with a hole of radius 3 through it.
+fn holed(height: f64) -> f64 {
+    (200.0 - 9.0 * std::f64::consts::PI) * height
+}
+
+fn shows_one_block(s: &Session, height: f64, when: &str) {
+    let got = volumes(s);
+    assert!(got.len() == 1 && got[0].0 == "Block" && (got[0].1 - holed(height)).abs() < 1e-6 * holed(height), "{when}: {got:?}");
+}
+
+/// The same, with every feature built.
+fn one_block(s: &Session, height: f64, when: &str) {
+    shows_one_block(s, height, when);
+    assert!(s.model.results.iter().all(|r| r.error.is_none()), "{when}: {:?}", s.model.results);
+}
+
+fn told(reply: &Value) -> String {
+    let warnings = reply["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str);
+    warnings.filter(|w| !w.starts_with("This design was built on the kernel route")).collect::<Vec<_>>().join("\n")
+}
+
+/// A box that builds again behind the body kept for it (behaviour decision 180): one body, the kept one, with
+/// the hole cut in it since. The rebuilt one is taken away by a Remove feature before the kept one, in one
+/// undo step that leads to the rebuilt box alone, with the hole. It is said when the two differ, and not when
+/// they are the same.
+#[test]
+fn a_kept_body_that_builds_again_stays_the_only_one() {
+    let dir = tempfile::tempdir().unwrap();
+    for height in [31.0, 30.0] {
+        let path = saved_with_an_unbuilt_box(dir.path(), &height.to_string());
+        let mut s = Session::default();
+        let said = told(&s.execute("doc.open", &json!({"path": path})).unwrap());
+        one_block(&s, 30.0, "opened");
+        let names: Vec<&str> = s.doc.features.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["Box1", "Remove Block", "Block Saved Model", "Hole"]);
+        if height == 30.0 {
+            assert_eq!(said, "");
+        } else {
+            assert!(said.contains("Block came out differently") && said.contains("Box1 did not build when the design was saved"), "{said}");
+        }
+        assert_eq!(s.undo.len(), 1);
+        s.execute("edit.undo", &json!({})).unwrap();
+        one_block(&s, height, "undone");
+        s.execute("edit.redo", &json!({})).unwrap();
+        one_block(&s, 30.0, "redone");
+
+        // Saved so, and opened by another build again: nothing is added and nothing is said.
+        let again = with_stale_model(dir.path(), "again.sc", &s.doc, &s.model.saved(&s.doc).unwrap());
+        let mut reopened = Session::default();
+        let said = told(&reopened.execute("doc.open", &json!({"path": again})).unwrap());
+        assert_eq!(said, "");
+        assert_eq!(reopened.doc.features, s.doc.features);
+        assert!(reopened.undo.is_empty() && !reopened.is_dirty());
+
+        s.execute("timeline.use_rebuilt", &json!({"bodies": ["Block"]})).unwrap();
+        one_block(&s, height, "the rebuilt body used");
+    }
+}
+
+/// The same in a window, which shows the saved model at once and rebuilds beside it, with and without an edit
+/// before the rebuild has ended.
+#[test]
+fn a_kept_body_that_builds_again_beside_the_window_stays_the_only_one() {
+    let dir = tempfile::tempdir().unwrap();
+    for height in [31.0, 30.0] {
+        for edited in [false, true] {
+            let when = format!("height {height}, edited {edited}");
+            let path = saved_with_an_unbuilt_box(dir.path(), &height.to_string());
+            let mut s = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
+            s.execute("doc.open", &json!({"path": path})).unwrap();
+            // As it was saved, with the box that did not build then.
+            shows_one_block(&s, 30.0, &when);
+            assert!(s.rechecking(), "{when}");
+            if edited {
+                s.execute("parameters.add", &json!({"name": "spare", "expression": "5 mm"})).unwrap();
+            }
+            let steps = s.undo.len();
+            let said = s.settle_recheck(true).join("\n");
+            one_block(&s, 30.0, &when);
+            assert_eq!(said.contains("Block came out differently"), height != 30.0, "{when}: {said}");
+            assert_eq!(s.undo.len(), steps + 1, "{when}");
+            s.execute("edit.undo", &json!({})).unwrap();
+            one_block(&s, height, &format!("{when}, undone"));
+        }
+    }
+}
+
+/// Two bodies the saved model shows in one place were meant to stand there: a kept body whose Remove feature
+/// was deleted before the design was saved. Both stay.
+#[test]
+fn a_kept_body_saved_beside_the_rebuilt_one_leaves_both() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = saved_with_an_unbuilt_box(dir.path(), "31");
+    let mut s = Session::default();
+    s.execute("doc.open", &json!({"path": path})).unwrap();
+    s.execute("timeline.delete", &json!({"features": ["Remove Block"]})).unwrap();
+    let shown = volumes(&s);
+    assert_eq!(shown.len(), 2, "{shown:?}");
+    let both = with_stale_model(dir.path(), "both.sc", &s.doc, &s.model.saved(&s.doc).unwrap());
+    let mut opened = Session::default();
+    let said = told(&opened.execute("doc.open", &json!({"path": both})).unwrap());
+    assert_eq!(said, "");
+    assert_eq!(volumes(&opened), shown);
+    assert_eq!(opened.doc.features, s.doc.features);
+}
+
+/// A linked part kept as saved while this version could not read its file's text (behaviour decision 180): once
+/// a version reads it again, the part is the file's own on opening, as Update Links makes it, with no Remove
+/// feature in front of the link. Undo shows the kept one. Update Links goes on following the file.
+#[test]
+fn a_linked_part_that_reads_again_is_the_files_own_on_opening() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |s: &mut Session, id: &str, p: Value| s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"));
+    let part = dir.path().join("part.step");
+    let export = |side: i32| {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length": side, "width": side, "height": side, "body_name": "Part"}));
+        run(&mut s, "file.export", json!({"path": part}));
+    };
+    export(10);
+    let mut s = Session::default();
+    run(&mut s, "file.insert_step", json!({"path": part}));
+    let saved = s.model.saved(&s.doc).unwrap();
+    let link = s.doc.links.values().next().unwrap().feature;
+    let readable = s.doc.feature(link).unwrap().kind.clone();
+    let mut doc = (*s.doc).clone();
+    let solidcraft_doc::FeatureKind::Import { step, records, .. } = &mut doc.feature_mut(link).unwrap().kind else { panic!("an import") };
+    (*step, *records) = (step.replace("MANIFOLD_SOLID_BREP", "MANIFOLD_LOST_BREP").as_str().into(), None);
+    let refused = with_stale_model(dir.path(), "refused.sc", &doc, &saved);
+    let mut s = Session::default();
+    run(&mut s, "doc.open", json!({"path": refused}));
+    assert_eq!(s.kept_as_saved().iter().map(|k| k.remove).collect::<Vec<_>>(), [None], "{:?}", volumes(&s));
+    // The version that reads it: here, the text as it was.
+    let mut doc = (*s.doc).clone();
+    doc.feature_mut(link).unwrap().kind = readable;
+    let again = with_stale_model(dir.path(), "again.sc", &doc, &s.model.saved(&s.doc).unwrap());
+    for window in [true, false] {
+        let mut s = Session::default();
+        if window {
+            s.open_stale = Some(Box::new(|_| panic!("nothing view-only is shown")));
+        }
+        let mut said = run(&mut s, "doc.open", json!({"path": again}))["warnings"].to_string();
+        said.push_str(&s.settle_recheck(true).join(" "));
+        let one = |s: &Session, volume: f64, when: &str| {
+            let now = volumes(s);
+            assert!(now.len() == 1 && (now[0].1 - volume).abs() < 1e-6, "window {window}, {when}: {now:?}");
+        };
+        one(&s, 1000.0, "opened");
+        assert!(said.contains("its own body is shown"), "{said}");
+        let kept = |s: &Session| s.doc.features.iter().any(|f| f.name.contains("Saved Model") || f.name.starts_with("Remove"));
+        assert!(!kept(&s), "the file's own body");
+        run(&mut s, "edit.undo", json!({}));
+        one(&s, 1000.0, "undone");
+        assert!(kept(&s), "the kept one");
+        run(&mut s, "edit.redo", json!({}));
+        export(12);
+        run(&mut s, "component.update_links", json!({}));
+        one(&s, 1728.0, "the links updated");
+        export(10);
+    }
+}
