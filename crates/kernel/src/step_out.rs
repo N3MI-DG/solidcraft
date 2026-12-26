@@ -61,7 +61,9 @@ pub(crate) const PREPROCESSOR: &str = "SolidCraft";
 /// context states the loosest accuracy of the bodies, so a reader that sews by it alone sews
 /// every edge (#11997).
 fn options(h: &StepHeader) -> WriteOptions {
-    let mut o = WriteOptions::default().stating(ContextUncertainty::Loosest);
+    // An export hands on the file alone, so a record that does not write refuses it: left out by scx it would be
+    // missing from the file with nothing said.
+    let mut o = WriteOptions::default().stating(ContextUncertainty::Loosest).refusing_unwritable();
     o.file_name.name = h.file_name.clone();
     o.file_name.time_stamp = h.time_stamp.clone();
     o.file_name.author = vec![h.author.clone()];
