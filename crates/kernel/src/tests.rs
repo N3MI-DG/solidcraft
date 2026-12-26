@@ -5215,7 +5215,7 @@ fn mitre_chamfer_volumes(r: f64, d: f64) -> [f64; 2] {
 /// one end of the half, its pieces joined), and Delete Face takes each off, both together giving
 /// back the elbow.
 ///
-/// A chamfered half is three faces (decision 178): the chamfer, and at each tangent point a small flat
+/// Test change: main wants one face a chamfered half. It is three (decision 178): the chamfer, and at each tangent point a small flat
 /// end. Its volume is the sections' ([`mitre_chamfer_volumes`]). Delete Face takes the three off together, and
 /// refuses one of them alone. One chamfer on both halves waits for scx's PF9400, Delete Face on the inner
 /// half's three faces for PF9401. With the tubes' seams at the tangent points Delete Face is refused on either half

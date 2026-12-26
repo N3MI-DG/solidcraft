@@ -25,6 +25,28 @@ fn a_fillet_over_a_tube_leaves_nothing_in_its_bores() {
     assert!((volume(&mut s) - before).abs() < 1e-9, "the part is as it was");
 }
 
+/// What a chamfer of `d` along a wall's foot, 40 long, adds over a tube whose bore stays open: the wall leans
+/// over the floor, 3 up for each 1 out, and the tube, of radius 0.5 with a bore of 0.25, stands 0.2 above
+/// the floor, its axis 1 from the foot. The chamfer's wedge less the bore's column through it and the ring
+/// that was there.
+fn chamfer_over_a_tube(d: f64) -> f64 {
+    let slope = 3.0 / 10.0_f64.sqrt();
+    let strips = 20_000_u32;
+    // what the chamfer's wedge holds above `floor` within `r` of the tube's axis, in strips across it
+    let column = |r: f64, floor: f64| -> f64 {
+        (0..strips)
+            .map(|i| {
+                let across = r * (2.0 * (f64::from(i) + 0.5) / f64::from(strips) - 1.0);
+                let y = 1.0 - across;
+                let top = (3.0 * y).min((d - y) * d * slope / (d - d / 10.0_f64.sqrt()));
+                2.0 * (r * r - across * across).sqrt() * (top - floor).max(0.0) * 2.0 * r / f64::from(strips)
+            })
+            .sum()
+    };
+    let own = (column(0.5, 0.0) - column(0.25, 0.0)) - (column(0.5, 0.2) - column(0.25, 0.2));
+    0.5 * d * d * slope * 40.0 - column(0.25, 0.0) - own
+}
+
 /// A block under a wall that leans over its floor, 3 up for each 1 out, and a tube of radius 0.5 standing 0.2
 /// above the floor, 1 from the wall's foot, with a bore of radius 0.25 through the part. A chamfer along
 /// the foot covers the tube's ring and leaves the bore open (behaviour decision 170), or it is refused.
@@ -32,8 +54,6 @@ fn a_fillet_over_a_tube_leaves_nothing_in_its_bores() {
 /// came out short with nothing said: 168.866 mm³ for 170.127 at 3.
 #[test]
 fn a_chamfer_over_a_tube_is_never_built_short() {
-    let slope = 3.0 / 10.0_f64.sqrt();
-    let strips = 20_000_u32;
     for d in [3.0, 4.0] {
         let mut s = Session::default();
         run(&mut s, "sketch.create", json!({"plane": "YZ", "name": "S"}));
@@ -42,19 +62,7 @@ fn a_chamfer_over_a_tube_is_never_built_short() {
         run(&mut s, "solid.cylinder", json!({"base": [20, -1, -1], "axis": [0, 0, 1], "radius": 0.5, "height": 1.2, "operation": "join"}));
         run(&mut s, "solid.cylinder", json!({"base": [20, -1, -5], "axis": [0, 0, 1], "radius": 0.25, "height": 30, "operation": "cut"}));
         let before = volume(&mut s);
-        // what the chamfer's wedge holds above `floor` within `r` of the tube's axis, in strips across it
-        let column = |r: f64, floor: f64| -> f64 {
-            (0..strips)
-                .map(|i| {
-                    let across = r * (2.0 * (f64::from(i) + 0.5) / f64::from(strips) - 1.0);
-                    let y = 1.0 - across;
-                    let top = (3.0 * y).min((d - y) * d * slope / (d - d / 10.0_f64.sqrt()));
-                    2.0 * (r * r - across * across).sqrt() * (top - floor).max(0.0) * 2.0 * r / f64::from(strips)
-                })
-                .sum()
-        };
-        let own = (column(0.5, 0.0) - column(0.25, 0.0)) - (column(0.5, 0.2) - column(0.25, 0.2));
-        let want = 0.5 * d * d * slope * 40.0 - column(0.25, 0.0) - own;
+        let want = chamfer_over_a_tube(d);
         match s.execute("solid.chamfer", &json!({"edges": [[5, 0, 0]], "distance": d})) {
             Ok(_) => assert!((volume(&mut s) - before - want).abs() < 1e-4, "{d}: {} for {want}", volume(&mut s) - before),
             Err(_) => assert!((volume(&mut s) - before).abs() < 1e-9, "{d}: the part is as it was"),
@@ -97,8 +105,10 @@ fn a_chamfer_over_a_hole_that_nicks_the_wall_is_built() {
 /// the block under a wall that leans over its floor, with a tube of radius 0.5 standing 0.2 above
 /// the floor, a bore of radius 0.25 from 5 below the floor up through the wall, and a chamfer of
 /// 3, which filled the bore under the floor with no error. Opened, it is shown as saved. The
-/// rebuild says it came out differently and keeps the saved one. Undo shows the rebuild: the
-/// chamfer refused, and the part as it was before it.
+/// rebuild says it came out differently and keeps the saved one. Undo shows the rebuild.
+///
+/// Test change: the rebuilt chamfer was refused, and is built since scx c1155d612a (PF8899): it covers
+/// the tube's ring and leaves the bore open (behaviour decision 170), by [`chamfer_over_a_tube`].
 #[test]
 fn a_chamfer_0_70_0_filled_a_bore_with_says_so_when_opened() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/chamfer-filled-tube-bore-0.70.0.sc");
@@ -116,7 +126,7 @@ fn a_chamfer_0_70_0_filled_a_bore_with_says_so_when_opened() {
     assert!((volume(&mut s) - saved).abs() < 1e-9, "kept as saved");
     run(&mut s, "edit.undo", json!({}));
     let errors: Vec<&String> = s.model.results.iter().filter_map(|r| r.error.as_ref()).collect();
-    assert_eq!(errors.len(), 1, "the chamfer is refused: {errors:?}");
-    let rebuilt = volume(&mut s);
-    assert!((rebuilt - before).abs() < 1e-5, "{rebuilt} against {before}");
+    assert!(errors.is_empty(), "the chamfer is built: {errors:?}");
+    let (rebuilt, want) = (volume(&mut s), before + chamfer_over_a_tube(3.0));
+    assert!((rebuilt - want).abs() < 1e-4, "{rebuilt} against {want}");
 }

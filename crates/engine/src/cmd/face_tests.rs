@@ -3177,10 +3177,17 @@ fn a_top_moved_down_past_a_holes_floor_in_a_cavity_leaves_no_step() {
 
 /// The same fault at the outline of the moved face: a cylinder of radius 20, 60 high, with a shelf cut
 /// at its side down to z = 40 and a closed void of 4 x 4 x 4. Its top moved down by 30, past both,
-/// leaves the cylinder 30 high, or is refused in words and leaves the part as it was (scx PF8465).
+/// leaves the cylinder 30 high and what stood under the shelf, 10 higher, or is refused in words and leaves
+/// the part as it was (scx PF8465).
+///
+/// Test change: the shelf's strip had to go too. A face moved past the one beside it cuts its own area alone
+/// and leaves that one standing (scx D129, Brett's answer), as Press/Pull does: Offset Face builds that, Transform
+/// Face refuses it still (scx PF8482).
 #[test]
 fn a_top_moved_down_past_a_shelf_at_its_edge_leaves_no_step() {
-    let whole = PI * 400. * 30.;
+    // the segment of the disc past x = 12: its sector less its triangle
+    let segment = 400. * 0.6_f64.det_acos() - 12. * 16.;
+    let left = PI * 400. * 30. + segment * 10.;
     for (command, params) in [
         ("solid.offset_face", json!({"faces": [[-15, 0, 60]], "body": "Part", "distance": -30})),
         ("solid.transform_face", json!({"face": [-15, 0, 60], "body": "Part", "translate": [0, 0, -30]})),
@@ -3193,7 +3200,7 @@ fn a_top_moved_down_past_a_shelf_at_its_edge_leaves_no_step() {
         let moved = s.execute(command, &params);
         let got = body_volume(&mut s, "Part");
         match moved {
-            Ok(out) if out["error"].is_null() => assert!((got - whole).abs() < 1e-4, "{command}: {got}, wanted {whole}"),
+            Ok(out) if out["error"].is_null() => assert!((got - left).abs() < 1e-4, "{command}: {got}, wanted {left}"),
             refused => assert!((got - before).abs() < 1e-6, "{command}: {got}, {refused:?}"),
         }
     }
