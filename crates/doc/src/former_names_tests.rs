@@ -1431,7 +1431,8 @@ fn a_piece_of_a_cut_changed_since_is_asked_for_again() {
 /// The release's model has the piece on the body before the round, but not that the round had it: the
 /// round was suppressed, or after the history marker, or ran with a warning, as when one of two
 /// picks was lost and the other built. The pick is asked for again, the one of the wall's own name
-/// beside it left as it is; the same model of a round that ran clean widens both.
+/// beside it left as it is; the same model of a round that ran clean widens both, and so does one
+/// whose whole warning is that its radius was reduced to fit.
 #[test]
 fn a_piece_is_widened_only_where_the_release_made_the_round_without_a_word() {
     let flat = design(vec![cylinder([0.0, 0.0, 0.0], "10", "new_body"), cut_through([-20.0, 6.0, -5.0], "40")]);
@@ -1443,6 +1444,8 @@ fn a_piece_is_widened_only_where_the_release_made_the_round_without_a_word() {
         model
     };
     let lost = "1 edge is no longer there and was left out";
+    let reduced = "the radius is reduced to 0.999 mm, the largest that fits these edges";
+    let some_reduced = "the radius is reduced to 0.5, 1.707 mm on 2 of 4 edges, the largest that fits them";
     let mut wrong = Vec::new();
     for (what, model, asks) in [
         ("made", release_model(&file, &PIECES), false),
@@ -1450,6 +1453,11 @@ fn a_piece_is_widened_only_where_the_release_made_the_round_without_a_word() {
         ("the round without a word of having run", with(2, "skipped", Value::Null), true),
         ("the step before skipped", with(1, "skipped", json!(true)), true),
         ("a pick lost", with(2, "warning", json!(lost)), true),
+        ("reduced to fit", with(2, "warning", json!(reduced)), false),
+        ("some reduced to fit", with(2, "warning", json!(some_reduced)), false),
+        ("a pick lost, then reduced", with(2, "warning", json!(format!("{lost}; {reduced}"))), true),
+        ("reduced, then a pick lost", with(2, "warning", json!(format!("{reduced}; {lost}"))), true),
+        ("some reduced, then a pick lost", with(2, "warning", json!(format!("{some_reduced}; {lost}"))), true),
         ("a warning of a newer kind", with(2, "warning", json!({"key": "blend.lost"})), true),
         ("the round failed", with(2, "errored", json!(true)), true),
     ] {
